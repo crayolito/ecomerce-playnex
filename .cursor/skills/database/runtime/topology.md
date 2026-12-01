@@ -5,7 +5,7 @@
 ## Hosts
 | Host | vCPU | RAM | Servicios que lo comparten | Notas |
 |---|---|---|---|---|
-| (pendiente) | ? | ? | PlayNexStore (Next.js), Dokploy | completar al primer deploy |
+| VPS Hostinger `187.127.17.128` | ? (medir post go-live) | ? (medir post go-live) | Dokploy panel `:3000`; ElayBet (existente); PlayNexStore Next (Dokploy, dominio `playnexstore.com`) | Allowlist Vemper = esta IP. DNS apex/`www` deben apuntar acá (no a `2.57.91.91`). Sizing vCPU/RAM pendiente de medir. |
 
 ## Observabilidad
 | Exporter / agente | Destino | Estado hoy | Intervalo | Costo si el destino cae |
@@ -28,4 +28,4 @@
 - Job recurrente: ≤ 20 queries por corrida independientemente del volumen (batch/include, no loop); ≤ 30 s con 500 ítems; un solo proceso a la vez.
 - Endpoint público: p95 ≤ 500 ms con el volumen real de la tabla.
 
-_Última actualización: 2026-11-28 — greenfield PlayNexStore; completar al primer deploy._
+_Última actualización: 2026-12-01 — primer deploy Dokploy PlayNexStore (`playnexstore.com`); sizing CPU/RAM aún pendiente._

@@ -22,13 +22,14 @@ export function useCountUp(target: number): number {
   const [value, setValue] = useState(0);
 
   useEffect(() => {
-    if (!Number.isFinite(target)) {
-      setValue(0);
-      return;
-    }
+    // Los formatters de dinero (formatBs / formatPrice) exigen entero >= 0.
+    // Coercion acá: prefer-reduced-motion y el frame final no pueden filtrar float.
+    const safeTarget = Number.isFinite(target)
+      ? Math.max(0, Math.round(target))
+      : 0;
 
     if (prefersReducedMotion()) {
-      setValue(target);
+      setValue(safeTarget);
       return;
     }
 
@@ -38,7 +39,7 @@ export function useCountUp(target: number): number {
     const tick = (now: number) => {
       const elapsed = now - start;
       const t = Math.min(1, elapsed / DURATION_MS);
-      setValue(Math.round(target * easeOutCubic(t)));
+      setValue(Math.round(safeTarget * easeOutCubic(t)));
       if (t < 1) {
         frame = requestAnimationFrame(tick);
       }

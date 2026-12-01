@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { CartPromotion } from "../../../../data/cart-view.types";
 import { formatVariantPrice } from "@/features/product-detail/lib/format-variant-price";
 import type { CartTotals } from "../lib/cart-totals";
@@ -7,11 +8,17 @@ type OrderSummaryProps = {
   itemCount: number;
   promotion?: CartPromotion | null;
   checkoutDisabled: boolean;
+  /** Si se pasa, el CTA es button (p. ej. selección de método de pago). */
   onCheckout?: () => void;
+  /** Destino del Link cuando no hay onCheckout. Default: /checkout/pago. */
+  checkoutHref?: string;
 };
 
 const CTA_CLASS =
-  "inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100";
+  "inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
+
+const CTA_DISABLED_CLASS =
+  "inline-flex min-h-11 w-full cursor-not-allowed items-center justify-center rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text opacity-40";
 
 /**
  * Resumen del carrito — componente propio (no extender PriceBreakdown).
@@ -22,6 +29,7 @@ export function OrderSummary({
   promotion,
   checkoutDisabled,
   onCheckout,
+  checkoutHref = "/checkout/pago",
 }: OrderSummaryProps) {
   const productoLabel =
     itemCount === 1 ? "1 producto" : `${itemCount} productos`;
@@ -73,15 +81,33 @@ export function OrderSummary({
         </dl>
 
         <div className="hidden lg:block">
-          <button
-            type="button"
-            data-testid="cart-checkout-cta"
-            disabled={checkoutDisabled}
-            onClick={onCheckout}
-            className={CTA_CLASS}
-          >
-            Proceder al pago →
-          </button>
+          {onCheckout ? (
+            <button
+              type="button"
+              data-testid="cart-checkout-cta"
+              disabled={checkoutDisabled}
+              onClick={onCheckout}
+              className={`${CTA_CLASS} disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100`}
+            >
+              Proceder al pago →
+            </button>
+          ) : checkoutDisabled ? (
+            <span
+              data-testid="cart-checkout-cta"
+              aria-disabled="true"
+              className={CTA_DISABLED_CLASS}
+            >
+              Proceder al pago →
+            </span>
+          ) : (
+            <Link
+              href={checkoutHref}
+              data-testid="cart-checkout-cta"
+              className={CTA_CLASS}
+            >
+              Proceder al pago →
+            </Link>
+          )}
         </div>
 
         <p className="hidden items-center justify-center gap-1.5 text-xs text-muted lg:flex">

@@ -320,7 +320,7 @@ export function RegisterForm({
           ¿Ya tenés cuenta?{" "}
           <Link
             href="/login"
-            className="font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="inline-flex min-h-11 items-center font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             Iniciá sesión
           </Link>

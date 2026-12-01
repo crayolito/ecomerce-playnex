@@ -1,9 +1,13 @@
+import Link from "next/link";
 import { formatVariantPrice } from "@/features/product-detail/lib/format-variant-price";
 
 type CartBottomBarProps = {
   totalCentavos: number;
   checkoutDisabled: boolean;
+  /** Si se pasa, el CTA es button (p. ej. selección de método de pago). */
   onCheckout?: () => void;
+  /** Destino del Link cuando no hay onCheckout. Default: /checkout/pago. */
+  checkoutHref?: string;
 };
 
 const CTA_CLASS =
@@ -17,6 +21,7 @@ export function CartBottomBar({
   totalCentavos,
   checkoutDisabled,
   onCheckout,
+  checkoutHref = "/checkout/pago",
 }: CartBottomBarProps) {
   return (
     <div
@@ -31,15 +36,33 @@ export function CartBottomBar({
             {formatVariantPrice(totalCentavos)}
           </p>
         </div>
-        <button
-          type="button"
-          data-testid="cart-checkout-cta-mobile"
-          disabled={checkoutDisabled}
-          onClick={onCheckout}
-          className={CTA_CLASS}
-        >
-          Proceder al pago →
-        </button>
+        {onCheckout ? (
+          <button
+            type="button"
+            data-testid="cart-checkout-cta-mobile"
+            disabled={checkoutDisabled}
+            onClick={onCheckout}
+            className={CTA_CLASS}
+          >
+            Proceder al pago →
+          </button>
+        ) : checkoutDisabled ? (
+          <span
+            data-testid="cart-checkout-cta-mobile"
+            aria-disabled="true"
+            className={`${CTA_CLASS} cursor-not-allowed opacity-40 hover:brightness-100`}
+          >
+            Proceder al pago →
+          </span>
+        ) : (
+          <Link
+            href={checkoutHref}
+            data-testid="cart-checkout-cta-mobile"
+            className={CTA_CLASS}
+          >
+            Proceder al pago →
+          </Link>
+        )}
       </div>
     </div>
   );

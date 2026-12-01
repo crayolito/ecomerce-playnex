@@ -105,7 +105,7 @@ export function CreateTicketModal({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className="w-full max-w-lg rounded-xl bg-surface p-5 shadow-elevate-lg motion-safe:animate-[pns-panel-in_180ms_cubic-bezier(0.23,1,0.32,1)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action sm:p-6"
+        className="max-h-[min(36rem,calc(100dvh-2rem))] w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl bg-surface p-5 shadow-elevate-lg motion-safe:animate-[pns-panel-in_180ms_cubic-bezier(0.23,1,0.32,1)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action sm:p-6"
         onClick={(event) => event.stopPropagation()}
         data-testid="create-ticket-modal"
       >

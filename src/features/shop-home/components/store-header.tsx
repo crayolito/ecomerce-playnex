@@ -58,27 +58,32 @@ export function StoreHeader({
     <header className="sticky top-0 z-40 border-b border-surface bg-bg/95 backdrop-blur-sm">
       <HeaderUtilityBar />
 
-      <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-2.5">
+      <div className="mx-auto flex max-w-6xl items-center gap-1.5 px-4 py-2.5 sm:gap-2">
         <Link
           href="/"
-          className="inline-flex shrink-0 items-center gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          aria-label="PlayNexStore"
+          className="inline-flex min-h-11 shrink-0 items-center gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         >
           <Image
             src="/brand/logo.jpeg"
-            alt="PlayNexStore"
+            alt=""
             width={40}
             height={40}
             priority
             className="h-9 w-9 object-contain sm:h-10 sm:w-10"
           />
-          <WordMark sizeClassName="text-sm font-semibold tracking-tight sm:text-lg" />
+          {/* WordMark oculto en el viewport más angosto: la fila no cabe con logo + saldo + 3 iconos. */}
+          <WordMark
+            className="hidden sm:inline"
+            sizeClassName="text-sm font-semibold tracking-tight sm:text-lg"
+          />
         </Link>
 
         <nav className="hidden shrink-0 items-center lg:flex" aria-label="Categorías">
           <CategoryNav categories={categories} layout="row" />
         </nav>
 
-        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-2">
           <button
             type="button"
             aria-label={isSearchOpen ? "Cerrar buscador" : "Abrir buscador"}
@@ -103,7 +108,7 @@ export function StoreHeader({
               onChange={(event) =>
                 setCurrency(resolveCurrency(event.target.value))
               }
-              className="min-h-11 cursor-pointer rounded-l-lg bg-surface py-2 pl-2.5 pr-1 text-sm text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              className="min-h-11 cursor-pointer rounded-lg bg-surface py-2 pl-2 pr-1 text-sm text-muted sm:rounded-l-lg sm:rounded-r-none sm:pl-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
               {CURRENCY_OPTIONS.map((option) => (
                 <option key={option} value={option}>
@@ -111,9 +116,10 @@ export function StoreHeader({
                 </option>
               ))}
             </select>
+            {/* Saldo solo desde sm: en 375px la fila no alcanza; se muestra en el menú móvil. */}
             <span
               data-testid="header-wallet-balance"
-              className="border-l border-bg px-2.5 text-sm font-semibold tabular-nums text-text"
+              className="hidden border-l border-bg px-2.5 text-sm font-semibold tabular-nums text-text sm:inline"
             >
               {balanceLabel}
             </span>
@@ -187,6 +193,15 @@ export function StoreHeader({
           aria-label="Menú móvil"
           className="border-t border-surface px-4 py-3 lg:hidden"
         >
+          <div className="mb-3 rounded-lg bg-surface px-3 py-2 sm:hidden">
+            <p className="text-xs font-medium text-muted">Saldo disponible</p>
+            <p
+              data-testid="header-wallet-balance-mobile"
+              className="mt-0.5 text-sm font-semibold tabular-nums text-text"
+            >
+              {balanceLabel}
+            </p>
+          </div>
           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
             Categorías
           </p>

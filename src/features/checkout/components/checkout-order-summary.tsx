@@ -1,0 +1,55 @@
+import { formatVariantPrice } from "@/features/product-detail/lib/format-variant-price";
+
+type CheckoutOrderSummaryProps = {
+  subtotalCentavos: number;
+  discountCentavos: number;
+  itemCount: number;
+};
+
+/**
+ * Resumen de checkout — propio (no extender OrderSummary del carrito ni PriceBreakdown).
+ * Descuento en text-success cuando aplica.
+ */
+export function CheckoutOrderSummary({
+  subtotalCentavos,
+  discountCentavos,
+  itemCount,
+}: CheckoutOrderSummaryProps) {
+  const showDiscount = discountCentavos > 0;
+  const totalCentavos = subtotalCentavos - discountCentavos;
+  const productoLabel =
+    itemCount === 1 ? "1 producto" : `${itemCount} productos`;
+
+  return (
+    <section
+      data-testid="checkout-order-summary"
+      className="rounded-2xl bg-surface p-3.5 shadow-elevate-md sm:p-4"
+    >
+      <h2 className="text-base font-semibold text-text">Resumen del pedido</h2>
+      <dl className="mt-4 flex flex-col gap-2 text-sm">
+        <div className="flex items-center justify-between gap-3">
+          <dt className="text-muted">Subtotal ({productoLabel})</dt>
+          <dd className="tabular-nums text-text">
+            {formatVariantPrice(subtotalCentavos)}
+          </dd>
+        </div>
+
+        {showDiscount ? (
+          <div className="flex items-center justify-between gap-3">
+            <dt className="text-success">Descuento</dt>
+            <dd className="tabular-nums text-success">
+              −{formatVariantPrice(discountCentavos)}
+            </dd>
+          </div>
+        ) : null}
+
+        <div className="flex items-center justify-between gap-3 border-t border-bg pt-2">
+          <dt className="font-semibold text-text">Total</dt>
+          <dd className="font-semibold tabular-nums text-text">
+            {formatVariantPrice(totalCentavos)}
+          </dd>
+        </div>
+      </dl>
+    </section>
+  );
+}

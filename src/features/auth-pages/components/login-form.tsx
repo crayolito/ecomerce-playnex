@@ -206,7 +206,7 @@ export function LoginForm({ preview }: LoginFormProps) {
               </label>
               <a
                 href="#"
-                className="text-xs font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                className="inline-flex min-h-11 items-center text-xs font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
               >
                 ¿Olvidaste tu contraseña?
               </a>
@@ -271,7 +271,7 @@ export function LoginForm({ preview }: LoginFormProps) {
           ¿No tenés cuenta?{" "}
           <Link
             href="/register"
-            className="font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="inline-flex min-h-11 items-center font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             Registrate
           </Link>

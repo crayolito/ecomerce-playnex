@@ -16,7 +16,7 @@ export function PromoBanner({ promo }: PromoBannerProps) {
   return (
     <div
       data-testid="header-promo-banner"
-      className="flex h-14 items-center justify-center px-4 text-sm text-text sm:h-16"
+      className="flex min-h-14 items-center justify-center px-4 py-2 text-sm text-text sm:min-h-16"
       style={{
         backgroundImage:
           "linear-gradient(90deg, var(--color-brand) 0%, var(--color-action) 50%, var(--color-brand) 100%)",

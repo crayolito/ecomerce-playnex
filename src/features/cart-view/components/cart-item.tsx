@@ -6,16 +6,26 @@ import { formatVariantPrice } from "@/features/product-detail/lib/format-variant
 import { lineTotalCentavos } from "../lib/cart-totals";
 import { ProductTile } from "./product-tile";
 
-type CartItemProps = {
+type CartItemEditableProps = {
   item: CartItemModel;
+  readOnly?: false;
   onQuantityChange: (id: string, quantity: number) => void;
   onRemove: (id: string) => void;
 };
 
+type CartItemReadOnlyProps = {
+  item: CartItemModel;
+  readOnly: true;
+};
+
+type CartItemProps = CartItemEditableProps | CartItemReadOnlyProps;
+
 const STEPPER_BTN =
   "flex min-h-11 min-w-11 items-center justify-center rounded-md text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100";
 
-export function CartItem({ item, onQuantityChange, onRemove }: CartItemProps) {
+export function CartItem(props: CartItemProps) {
+  const { item } = props;
+  const isReadOnly = props.readOnly === true;
   const isOos = !item.disponible;
   const qtyLabelId = `cart-qty-${item.id}`;
   const lineTotal = lineTotalCentavos(item);
@@ -31,18 +41,28 @@ export function CartItem({ item, onQuantityChange, onRemove }: CartItemProps) {
         isOos ? "opacity-60" : "",
       ].join(" ")}
     >
-      <button
-        type="button"
-        aria-label={`Eliminar ${item.nombre}`}
-        onClick={() => onRemove(item.id)}
-        className="absolute top-3 right-3 flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-[filter,color] duration-150 ease-out hover:text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-      >
-        <TrashIcon />
-      </button>
+      {!isReadOnly ? (
+        <button
+          type="button"
+          aria-label={`Eliminar ${item.nombre}`}
+          onClick={() => {
+            if (props.readOnly) return;
+            props.onRemove(item.id);
+          }}
+          className="absolute top-3 right-3 flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-[filter,color] duration-150 ease-out hover:text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+        >
+          <TrashIcon />
+        </button>
+      ) : null}
 
       <ProductTile src={item.imagenUrl} alt={item.nombre} />
 
-      <div className="flex min-w-0 flex-1 flex-col gap-3 pr-10">
+      <div
+        className={[
+          "flex min-w-0 flex-1 flex-col gap-3",
+          isReadOnly ? "" : "pr-10",
+        ].join(" ")}
+      >
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-semibold text-text">{item.nombre}</h2>
@@ -66,22 +86,36 @@ export function CartItem({ item, onQuantityChange, onRemove }: CartItemProps) {
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted">Entrega:</span>
             <span className="text-text">{item.requiredFieldValue}</span>
+            {!isReadOnly ? (
             <Link
               href={`/productos/${item.productId}`}
-              className="font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              className="inline-flex min-h-11 items-center font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
               Editar
             </Link>
+            ) : null}
           </div>
         ) : null}
 
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <CompactQuantityStepper
-            value={item.cantidad}
-            labelId={qtyLabelId}
-            disabled={isOos}
-            onChange={(next) => onQuantityChange(item.id, next)}
-          />
+          {isReadOnly ? (
+            <p className="text-sm text-muted">
+              Cantidad:{" "}
+              <span className="font-medium tabular-nums text-text">
+                {item.cantidad}
+              </span>
+            </p>
+          ) : (
+            <CompactQuantityStepper
+              value={item.cantidad}
+              labelId={qtyLabelId}
+              disabled={isOos}
+              onChange={(next) => {
+                if (props.readOnly) return;
+                props.onQuantityChange(item.id, next);
+              }}
+            />
+          )}
 
           <div className="flex flex-col items-end gap-0.5">
             <p className="text-xs text-muted tabular-nums">
