@@ -1,0 +1,6 @@
+#!/bin/sh
+# SDD — instalación: sh .cursor/setup.sh (git config core.hooksPath .cursor/githooks)
+# 1) ¿el diff exige spec?  2) ¿lo que se commitea fue verificado (recibo + presupuesto)?
+ROOT="$(git rev-parse --show-toplevel)"
+node "$ROOT/.cursor/scripts/sdd/sdd-gate.mjs" pre-commit || exit 1
+node "$ROOT/.cursor/scripts/sdd/check-receipt.mjs" || exit 1

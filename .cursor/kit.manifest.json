@@ -1,0 +1,11 @@
+{
+  "comment": "Qué es KIT (se sincroniza desde la fuente) y qué es LOCAL (de este proyecto, sync-kit JAMÁS lo toca).",
+  "local": [
+    "sdd.paths.json",
+    "sdd.receipt.json",
+    "mcp.json",
+    "rules/project.mdc",
+    "kit.manifest.json",
+    "contracts.lock.json"
+  ]
+}

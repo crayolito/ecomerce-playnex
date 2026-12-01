@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300" role="img" aria-label="Producto gift card">
+  <rect width="400" height="300" fill="#151c2b"/>
+  <rect x="70" y="80" width="260" height="140" rx="12" fill="#000295"/>
+  <rect x="70" y="130" width="260" height="24" fill="#2563EB"/>
+  <rect x="160" y="80" width="20" height="140" fill="#FFFFFF" opacity="0.25"/>
+</svg>

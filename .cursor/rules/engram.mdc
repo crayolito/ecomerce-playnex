@@ -1,0 +1,14 @@
+---
+description: Memoria persistente Engram — cuándo guardar, cuándo buscar, recuperación tras reset. Detalle completo en herramientas-detalle.mdc.
+alwaysApply: true
+---
+
+# Engram — memoria (resumen siempre activo)
+
+- **Tras compaction o context reset:** `mem_context` ANTES de seguir.
+- **Guardá sin que te lo pidan (`mem_save`):** bugfix (causa raíz + fix), decisión de arquitectura o spec, descubrimiento no obvio, deuda aceptada. Título corto + Qué/Por qué/Dónde/Aprendido. **Nunca** secretos, tokens ni datos personales.
+- **Buscá (`mem_search`)** cuando el dev dice "recordá" / "como habíamos quedado", y en el paso 0 de `sdd-explore`.
+- **El repo gana:** una memoria nunca reemplaza `explore.md`, `spec.md` ni `topology.md`; si los contradice, gana el repo.
+- **Cierre de trabajo significativo:** `mem_session_summary`.
+- **Engram caído:** avisá UNA vez y seguí con los artefactos del repo. Nunca bloquea.
+- Proyecto ambiguo, `topic_key`, `capture_prompt`, qué tools usa el agente: `herramientas-detalle.mdc`.

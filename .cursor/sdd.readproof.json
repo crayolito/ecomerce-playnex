@@ -1,0 +1,7 @@
+{
+  "comment": "Prueba de lectura: qué reglas bajo demanda tiene que haber leído cada agente. Cada archivo termina con 'Código de lectura: xxxxxxxx' (hash de su contenido); el artefacto copia 'Lectura: <ruta> <código>' y el gate lo compara. Si la regla cambia, el código cambia y hay que releerla. Después de editar una regla listada: node .cursor/scripts/sdd/read-proof.mjs stamp",
+  "required": {
+    "explore.md": ["rules/constitution-codigo.mdc", "rules/herramientas-detalle.mdc"],
+    "spec.md": ["rules/constitution-codigo.mdc", "rules/constitution-fases.mdc"]
+  }
+}

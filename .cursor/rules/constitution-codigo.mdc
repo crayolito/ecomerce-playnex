@@ -1,0 +1,53 @@
+---
+description: Constitución — reglas de código (SOLID, API y errores, Testing fuente única, Logging, Escalabilidad, Frontend, Comentarios). Misma autoridad que constitution.mdc.
+globs: **/*.ts,**/*.tsx,**/*.js,**/*.jsx,**/*.mjs,**/*.cjs,**/*.vue,**/*.svelte,**/*.html,**/*.css,**/*.scss,**/*.sql,**/*.prisma,**/*.py,**/*.cs,**/*.go,**/*.java
+alwaysApply: false
+---
+
+# Constitución — reglas de código
+
+> Parte de la constitución (misma autoridad que `constitution.mdc`). Vive aparte para no cargarse en cada mensaje: se adjunta sola al tocar archivos de código y los agentes `sdd-*` la leen completa con prueba de lectura (el código del final lo verifica el gate). Toda referencia "constitución → Testing / SOLID / API / Frontend" apunta a este archivo.
+
+## SOLID y dependencias — no negociable
+
+- SOLID siempre; dependencias solo hacia adentro (el dominio no importa framework/ORM/HTTP). **Lo verifica `.dependency-cruiser.cjs` en el recibo (`npm run sdd:arch`), no vos de memoria**: una violación es ❌ de verify.
+- Lógica en su capa: negocio→dominio, orquestación→caso de uso, HTTP→controller, datos→repository. Enforcement: `patterns-by-layer.mdc`. Atomicidad, patrones y gating de arquitectura: `constitution-fases.mdc`.
+
+## Comentarios — cross-stack
+
+El comentario explica el **por qué**; el código, el **qué**. Sin autoría, sin código muerto, TODO con ticket. Criterio profundo: `.cursor/skills/code-comments/SKILL.md`.
+
+## API y errores — piso
+
+- URLs sustantivos plural; códigos HTTP correctos; éxito `{ data, meta? }`; error **RFC 9457** con `code` y `correlationId` (fuente única: `.cursor/skills/error-contract/SKILL.md`).
+- Toda lista se pagina. Cambiar/quitar lo que un consumidor usa es BREAKING → versionar o deprecar (expand-contract).
+- Errores de negocio = tipos con `code`; el texto lo pone el cliente por catálogo. Error tragado = prohibido. Manejador global siempre.
+
+## Testing — OBLIGATORIO por escala (FUENTE ÚNICA)
+
+> Un verify sin tests es un sello vacío. Tests **ejecutados**: `apply` los corre, `verify` los vuelve a correr. Rojo o sin correr = no está hecho.
+
+1. **CRUD trivial** → happy path ejecutado.
+2. **Flujo con lógica** → happy path + caminos de error + casos borde. Solo happy path = NO probado.
+3. **Camino crítico** (dinero, fulfillment, webhooks, auth) → nivel 2 + recovery de fallo parcial + segundo eje (concurrencia/contrato/tiempo/invariantes) + mutation: detalle completo en `constitution-fases.mdc`. Sin eso, no se archiva.
+
+- Tests con BD (integración/concurrencia) → **BD efímera local Docker** por proyecto, migraciones reales, teardown garantizado. **QA = PROD**: solo migraciones, jamás target de tests; URL de QA en config de tests = ❌. Detalle: `.cursor/skills/test-infra/SKILL.md`.
+- Opt-out SOLO: prototipo declarado por el dev Y no camino crítico. Dinero/auth jamás.
+- Anti-sobreingeniería no es escudo para saltarse la escala.
+
+## Logging — OPT-IN (excepción: eventos de seguridad, siempre)
+
+Cuando se pide: `backend-reference/references/logging.md`. En dinero/auth el agente puede recomendarlo una vez.
+
+## Escalabilidad y anti-sobreingeniería
+
+- Paginar siempre; indexar lo filtrado seguido; operaciones lentas asíncronas.
+- No Clean Architecture en un CRUD, ni DDD sin dominio complejo, ni patrones cuyo problema no reconocés. Primero el problema, después la herramienta.
+
+## Frontend — piso
+
+- Seguridad frontend (XSS, tokens, CSP) y accesibilidad WCAG AA: siempre activas, mismo estatus que Seguridad.
+- El frontend nunca es frontera de confianza. Separación presentación/estado/datos; ningún componente importa HTTP directo.
+- Componentes de datos y conformidad visual: reglas en `constitution-fases.mdc`. Regla glob al tocar UI: `frontend-layers.mdc`. Precedencia: constitución > skill de framework > frontend-reference.
+
+Código de lectura: 2c261a0a

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="40" viewBox="0 0 96 40" role="img" aria-label="Pago QR">
+  <rect width="96" height="40" rx="6" fill="#151c2b"/>
+  <rect x="28" y="8" width="10" height="10" fill="#94aeb8"/>
+  <rect x="58" y="8" width="10" height="10" fill="#94aeb8"/>
+  <rect x="28" y="22" width="10" height="10" fill="#94aeb8"/>
+  <rect x="42" y="14" width="12" height="12" fill="#2563EB"/>
+</svg>

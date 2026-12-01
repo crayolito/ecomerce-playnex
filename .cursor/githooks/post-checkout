@@ -1,0 +1,3 @@
+#!/bin/sh
+# CodeGraph — índice fresco tras cambiar de rama. No falla si codegraph no está.
+[ -d "$(git rev-parse --show-toplevel)/.codegraph" ] && command -v codegraph >/dev/null 2>&1 && codegraph index >/dev/null 2>&1 || true

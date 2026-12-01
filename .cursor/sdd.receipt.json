@@ -1,0 +1,15 @@
+{
+  "$comment": "Gates del recibo, en orden. Ajustá los comandos a los scripts reales del proyecto; los que no existan, borralos. Un gate que no corre no da recibo.",
+  "gates": {
+    "index": "node -e \"const r=require('child_process').spawnSync('codegraph',['index'],{stdio:'inherit',shell:true});if(r.error)console.log('codegraph no instalado, skip');process.exit(0)\"",
+    "typecheck": "npx tsc --noEmit",
+    "lint": "npm run lint",
+    "arch": "node .cursor/scripts/sdd/arch-guard.mjs src",
+    "unit": "npx vitest run",
+    "test:pg": "npm run test:pg",
+    "sdd-self-test": "node --test .cursor/scripts/sdd/*.test.mjs"
+  },
+  "budget": {
+    "maxLines": 400
+  }
+}

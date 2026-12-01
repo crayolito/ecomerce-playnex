@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "codegraph": {
+      "command": "cmd",
+      "args": ["/c", "C:\\Users\\JSAHONERO\\AppData\\Roaming\\npm\\codegraph.cmd", "serve", "--mcp"]
+    },
+    "engram": {
+      "command": "C:\\Users\\JSAHONERO\\go\\bin\\engram.exe",
+      "args": ["mcp", "--tools=agent", "--project", "playnexstore"]
+    },
+    "dokploy-mcp": {
+      "command": "node",
+      "args": [
+        "C:\\Users\\JSAHONERO\\Desktop\\CHAMBA EXTRA\\PLAYNEXSTORE\\ecommerce\\.cursor\\scripts\\run-dokploy-mcp.mjs"
+      ]
+    }
+  }
+}

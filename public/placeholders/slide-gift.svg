@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="480" viewBox="0 0 1200 480" role="img" aria-label="Slide gift card">
+  <rect width="1200" height="480" fill="#151c2b"/>
+  <rect x="80" y="80" width="1040" height="320" rx="16" fill="#000295" opacity="0.45"/>
+  <rect x="420" y="160" width="360" height="160" rx="12" fill="#2563EB" opacity="0.85"/>
+  <rect x="470" y="210" width="260" height="24" rx="4" fill="#FFFFFF" opacity="0.9"/>
+  <rect x="510" y="250" width="180" height="16" rx="4" fill="#94aeb8" opacity="0.9"/>
+</svg>

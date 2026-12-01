@@ -1,0 +1,12 @@
+---
+description: CodeGraph (codegraph_explore) primero para preguntas estructurales del código cuando existe .codegraph/. Detalle completo en herramientas-detalle.mdc.
+alwaysApply: true
+---
+
+# CodeGraph — resumen siempre activo
+
+- Si existe `.codegraph/`: toda pregunta estructural ("cómo funciona X", "qué llama a X", "qué rompo si cambio X") → **`codegraph_explore` primero**. Tratá lo devuelto como ya leído; solo re-abrí un archivo si trae banner ⚠️ de staleness.
+- **Antes de crear una función, helper o hook nuevo:** `codegraph_explore` buscando uno equivalente. Si existe, se reusa o se extiende.
+- grep/read solo para lo que el grafo no cubre: no-código (configs, docs, SQL), texto literal, o si el grafo no devolvió lo buscado.
+- Sin `.codegraph/`: herramientas normales; mencioná una vez que `codegraph init` lo habilita.
+- CLI para subagentes, índice fresco, evidencia en `explore.md`: `herramientas-detalle.mdc`.

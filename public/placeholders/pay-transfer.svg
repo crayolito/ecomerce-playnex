@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="40" viewBox="0 0 96 40" role="img" aria-label="Transferencia">
+  <rect width="96" height="40" rx="6" fill="#151c2b"/>
+  <path d="M20 20 H70 M60 12 L72 20 L60 28" fill="none" stroke="#94aeb8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

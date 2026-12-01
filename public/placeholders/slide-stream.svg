@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="480" viewBox="0 0 1200 480" role="img" aria-label="Slide streaming">
+  <rect width="1200" height="480" fill="#151c2b"/>
+  <circle cx="300" cy="240" r="120" fill="#000295" opacity="0.5"/>
+  <circle cx="900" cy="240" r="120" fill="#2563EB" opacity="0.45"/>
+  <rect x="360" y="180" width="480" height="120" rx="16" fill="#0B0F19" opacity="0.7"/>
+  <polygon points="560,210 560,270 620,240" fill="#FFFFFF"/>
+</svg>

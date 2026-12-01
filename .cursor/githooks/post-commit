@@ -1,0 +1,3 @@
+#!/bin/sh
+# SDD — registra en specs/_bypass.log todo commit que tocó señales spec-required sin recibo (--no-verify, amend).
+node "$(git rev-parse --show-toplevel)/.cursor/scripts/sdd/sdd-gate.mjs" post-commit || true

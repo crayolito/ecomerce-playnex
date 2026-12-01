@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="40" viewBox="0 0 96 40" role="img" aria-label="Tarjeta">
+  <rect width="96" height="40" rx="6" fill="#151c2b"/>
+  <rect x="18" y="10" width="60" height="20" rx="3" fill="#000295"/>
+  <rect x="18" y="16" width="60" height="5" fill="#2563EB"/>
+</svg>

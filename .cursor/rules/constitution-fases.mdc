@@ -1,0 +1,85 @@
+---
+description: Detalle normativo de la constitución para fases SDD. Cargar OBLIGATORIAMENTE al inicio de sdd-spec, sdd-verify, sdd-audit, sdd-design y sdd-propose (y en sdd-apply si el cambio es camino crítico). Contiene la seguridad situacional, tests de seguridad, el segundo eje de testing, deuda técnica/riesgo, cascade/backups y atomicidad. Es la MISMA constitución — solo vive acá para no ocupar contexto en cada turno.
+alwaysApply: false
+---
+
+# Constitución — detalle de fases
+
+> Este archivo ES parte de la constitución (misma autoridad). El piso siempre-activo vive en `constitution.mdc`; esto es el detalle que consumen las fases. Ninguna fase que lo requiera puede correr sin cargarlo.
+
+## Higiene del rulebook — cada incidente produce un gate, no un párrafo
+
+- Un hallazgo de incidente se cierra con UNA de estas tres cosas: una señal nueva en `sdd.paths.json`, una pregunta nueva en `## Propiedades del cambio` de `sdd-explore`, o un test/gate en `sdd.receipt.json`. Si no cabe en ninguna, el mecanismo de fallo todavía no se entendió.
+- Prohibido agregar anécdotas de incidentes a reglas o agentes. Postmortems: `.cursor/templates/postmortem.md` (una sola pregunta obligatoria: ¿qué gate determinista lo hubiera rechazado?).
+- Prosa que describe un incidente cuyo gate ya existe se borra y se reemplaza por el nombre del gate.
+
+## Deuda técnica — el disparador es el COSTO, no la fealdad
+
+- Código feo que funciona y nadie toca = deuda quieta, no cuesta nada hoy: se deja.
+- Gatillos para tocar legacy (uno de dos): (a) un feature/bug te OBLIGA a entrar ahí, o (b) el módulo te frena seguido (la deuda crece). Sin uno de esos, no se toca.
+- Boy scout: mejorás SOLO la rebanada que el feature te hizo tocar, no el módulo entero.
+- Migración total de arquitectura: el agente NUNCA la inicia. Si el dev la pide, primero se discute costo y qué se rompe.
+
+## Riesgo ≠ tamaño — ejes distintos
+
+- Tamaño = cuánto trabajo. Riesgo = qué pasa si sale mal y si se revierte. 3 líneas en pagos = chico y altísimo riesgo.
+- `explore` clasifica AMBOS. Riesgo alto → cambio escalonado con rollback por paso (lo fuerza `propose`), nunca big-bang. Playbook de legacy riesgoso: `.cursor/skills/backend-reference/references/refactor-legacy.md` (opt-in).
+
+## Datos destructivos — detalle
+
+- **Cascade sobre datos de negocio = 🔴.** `sdd-explore`/`sdd-audit` lo marcan; si el diseño lo pide, se declara guardia (confirmación + audit log) en el endpoint destructivo — un `CASCADE` mudo que borra en silencio no se aprueba.
+- **Producción no va sin respaldo declarado.** Antes de go-live tiene que existir dump diario automático (retención 7–14 días). "El rollback es volver un paso" vale para migraciones de esquema; NO cubre datos borrados — para eso está el dump. Sin backup declarado, producción no se aprueba.
+- Detalle, comandos y checklist: `.cursor/skills/backend-reference/references/data-safety.md`.
+
+## Arquitectura — atomicidad y patrones
+
+- Atomicidad: caso de uso que toca varios repositories → todo o nada (Unit of Work). El caso de uso define el límite; la infra lo implementa.
+- Patrones de diseño: cada uno responde a una señal de problema, no se adoptan de catálogo. Tabla: `.cursor/skills/backend-reference/references/patterns.md`.
+- Clean Architecture en backends con lógica de negocio real; NO en CRUD simple, MVP o prototipo (ahí, algo liviano). DDD: lo evalúa `explore` por complejidad de dominio (gating: `backend-reference/references/ddd.md`).
+
+## Seguridad situacional — automática ante la señal (situacional ≠ opcional)
+
+| Señal | Control |
+|---|---|
+| API pública o endpoint de auth | Rate limiting: backoff por IP + señales por cuenta; nunca lockout duro solo por email (DoS contra la víctima). 429 + `Retry-After`. |
+| Sesiones por cookies | CSRF (token o `SameSite`). Bearer en header: no aplica. |
+| JWT | Expiración corta, algoritmo explícito (rechazar `none`), invalidación al logout. *(API2)* |
+| Backend hace requests a URLs del usuario | SSRF: allowlist de dominios, solo HTTPS, bloquear IPs internas/metadata. *(API7)* |
+| Subida de archivos | Validar tipo/tamaño/contenido; fuera del webroot; nunca ejecutar lo subido. |
+| API consumida por navegador | CORS restringido + headers de seguridad (helmet o equivalente). *(A02)* |
+| Se consumen APIs de terceros | Validar la respuesta antes de actuar: estado y montos coinciden. *(API10)* |
+| Dependencias de terceros en CI | Lockfile fijo (`npm ci`), escaneo de vulnerabilidades, deploy bloqueado con críticas/altas. *(A03)* |
+| Mutación crítica reintenteable (pagos, órdenes) | Idempotency key: mismo resultado ante repetición, sin re-ejecutar. La atomicidad no cubre esto: dos requests atómicos = dos cobros. |
+| Llamada a servicio externo | Timeout explícito SIEMPRE; reintentos con backoff SOLO en operaciones idempotentes. |
+| Checkout / e-commerce (antifraude) | Umbrales de monto + score → normal / delay / revisión manual. Inspector (DevTools) abierto en checkout → revisión manual obligatoria (techo, igual que umbral alto). Señal cliente endurece, nunca fija precios. |
+
+Mapeo OWASP 2025 + API Top 10 2023, disparadores y ejemplos: `.cursor/skills/backend-reference/references/security.md`.
+
+### Tests de seguridad — obligatorios cuando el control aplica
+
+- IDOR: userB pide recurso de userA → **403**. BFLA: sin rol → **403**, sin token → **401**. Mass assignment: campo prohibido en el body → se ignora. Flujo crítico: valor manipulado desde el cliente → el servidor usa el propio.
+- `sdd-verify` los exige junto con la escala de Testing: el de seguridad prueba que no te exploten; el funcional, que la plata llega y se recupera.
+
+## Testing — nivel 3 (camino crítico) en detalle
+
+Todo lo del nivel 2 + **recovery de fallo parcial** según los controles que Seguridad disparó: Unit of Work → test de que un fallo a mitad revierte todo; idempotency key → retry devuelve el MISMO resultado sin re-ejecutar; webhook **saliente** → test de timeout y respuesta inválida; webhook **entrante** → segundo eje (dedup/replay/concurrencia). Además, **mutation testing** sobre el módulo (Stryker) si está configurado; si no está y el cambio es camino crítico, `verify` ofrece configurarlo UNA vez (setup por stack en `.cursor/skills/mutation-testing/SKILL.md`) sin bloquear. Sin recovery testeado, el camino crítico **no está hecho y no se archiva**.
+
+### Segundo eje — la DIMENSIÓN de la falla (solo camino crítico)
+
+La escala mide *cuánta lógica*; no alcanza para *dónde* falla de verdad. En camino crítico, por cada señal presente agregá su clase de test como criterio de aceptación (lo pone `sdd-spec`, lo verifica `sdd-verify`). No es catálogo: es señal → control, igual que Seguridad.
+
+| Señal en el flujo | Falla que NADIE ve sin el test | Clase de test obligatoria |
+|---|---|---|
+| **Concurrencia** — misma fila/clave tocada en paralelo (dedup de webhook, saldo, stock, idempotency key) | TOCTOU: dos requests pasan el check antes de que uno escriba → doble cobro / doble entrega. El test secuencial ("retry mismo resultado") NO la ve. | Test de concurrencia sobre **BD real** (no mock): N ejecuciones en paralelo → 1 efecto. El mock del repo oculta el unique constraint / upsert atómico que da la garantía. |
+| **Cruza un contrato** entre servicios (front↔back, servicio↔servicio) | Un lado cambia el shape de `{ data } / { error: { code } }`, ambos suites verdes con su propio mock, prod roto. | **Contract test** contra el MISMO artefacto de contrato (provider lo verifica, consumer lo consume) — no dos mocks independientes. |
+| **Depende del tiempo** — expiry, TTL, backoff, ventana (JWT, idempotency key, `Retry-After`, revisión de fraude) | La rama de expiración nunca se ejercita; suite flaky por reloj real. | Reloj inyectable/congelable; cero `Date.now()`/`new Date()` en la lógica bajo test. |
+| **Muta invariante de dinero/estado** — saldo, precio, umbral | El caso borde que no enumeraste rompe el invariante. | **Property-based** sobre el invariante (saldo ≥ 0, suma conservada, `f(f(x)) = f(x)`) — solo el módulo crítico, hace pareja con mutation. |
+
+> Reglas del segundo eje: la key de idempotencia entrante deriva del **evento lógico**, no del id de entrega (`svixId`/`messageId` nuevo = misma re-entrega → el test de Concurrencia debe cubrir re-entrega con id distinto); la ausencia de una señal se **declara**, no se asume; señal presente sin su test = camino crítico **no hecho** (misma vara que el recovery). Cómo escribir cada clase: `backend-reference/references/testing.md`, `nestjs-reference/references/testing-nest.md`, `frontend-reference/references/testing.md`.
+
+## Frontend — detalle de fase
+
+- Componentes de datos — por naturaleza del dato, no por tamaño actual: colección que vive en el backend y crece nace con patrón de consumo (paginación/load more/scroll), búsqueda server-side con debounce y estados loading/vacío/error — aunque hoy tenga 4 ítems. Nunca "traer todo y filtrar en cliente". Colección cerrada (enum) → lista simple. Pedido literal de lista pelada sobre colección que crece → regla del pedido incompleto. Criterio completo: `.cursor/skills/frontend-reference/references/state-data.md`.
+- Conformidad visual — el aspecto es una DECISIÓN del proyecto, nunca el default del modelo. Con UI previa → extender el sistema visual existente, valores solo desde la fuente única de tokens, token faltante → regla del pedido incompleto. Decisión estética solo sin UI previa o a pedido, aprobada en checkpoint antes de codear. Piso de oficio: iconos de un set real (nunca emoji/unicode como icono), superficies del navegador tematizadas, motion con curva propia < 300ms. Criterio único: `.cursor/skills/frontend-reference/references/design-language.md`.
+
+Código de lectura: e3160314

@@ -1,0 +1,48 @@
+---
+description: Pipeline SDD y reglas del orquestador. Cargar OBLIGATORIAMENTE al arrancar cualquier ciclo SDD (ruta mediana o grande de sdd-workflow), antes de delegar la primera fase. No hace falta para la ruta trivial/inline.
+alwaysApply: false
+---
+
+# Pipeline SDD — fases, handoff y skills
+
+> El router de tamaño y el triage viven en `sdd-workflow.mdc` (siempre activo). Esto es el detalle que consume el ciclo.
+
+## Pipeline completo y artefactos
+
+1. `sdd-init` — crea `specs/<feature>/` para los artefactos. Solo en features nuevas/grandes.
+2. `sdd-explore` — investiga el código existente (read-only). Mapea patrones, capas, flujos conectados, **riesgo** y **complejidad de dominio**.
+3. `sdd-propose` — propone enfoque + alternativa (peso según complejidad de dominio; plan escalonado si riesgo alto). **🔔 Checkpoint:** el dev aprueba la dirección.
+4. `sdd-spec` — escribe `spec.md`: problema, scope, criterios de aceptación. **🛑 Acá se aplica la regla del pedido incompleto.** **🔔 Checkpoint.**
+5. `sdd-design` — `design.md`: capas afectadas, contratos, dónde vive la lógica, límites de transacción, bump de versión. Si el proyecto arranca de CERO (greenfield), la estructura inicial sale de `.cursor/skills/backend-reference/references/greenfield-skeleton.md`. **Si la feature toca frontend y el proyecto NO tiene UI todavía (no hay archivos que disparen los globs de `frontend-layers.mdc`), la estructura inicial de front sale de `.cursor/skills/frontend-reference/references/greenfield-skeleton.md` — y como no hay UI previa, `design-language.md` entra en modo CREACIÓN (cuatro decisiones aprobadas en checkpoint antes de codear).** Elegir nivel de cada skeleton con el dev, 🔔. **🔔 Checkpoint.**
+6. `sdd-tasks` — `tasks.md`: tareas chicas y ordenadas.
+7. `sdd-apply` — implementa siguiendo `tasks.md` y la constitución. Un solo escritor.
+8. `sdd-verify` — verifica contra la constitución y los criterios de aceptación.
+9. `sdd-archive` — resume qué cambió, por qué y cómo probar. Deja la deuda anotada explícita.
+10. **Cierre de memoria (el padre, no la subagente):** tras archive, corré `mem_session_summary` (engram). Las subagentes pueden no tener las tools MCP; este paso es tuyo.
+11. **Memoria del explore (el padre):** al recibir `explore.md`, guardalo con `mem_save` (`capture_prompt: false`, `topic_key` si el tema evoluciona). Cursor no tiene hooks de sesión: **paso 0 de toda sesión SDD es `mem_context`**, antes de clasificar el pedido.
+
+## Reglas del orquestador
+
+- **CodeGraph primero para preguntas estructurales** (regla `codegraph.mdc`): el padre y toda subagente usan `codegraph_explore`/CLI antes de grep/read cuando existe `.codegraph/`. Explore obtiene flujos conectados y blast radius de ahí, no crawleando archivos.
+- No pases de fase si la anterior dejó algo incompleto. No "rellenes" huecos en silencio (ver regla del pedido incompleto en la constitución).
+- Máximo 4 subagentes concurrentes en Cursor: el pipeline es secuencial, no paralelo.
+- En los checkpoints (🔔) parás y esperás al dev. No avances solo.
+- **Testing entra SIEMPRE en spec/apply/verify para implementación nueva** según la escala de 3 niveles de la constitución (→ Testing, fuente única — acá no se copia). Verify la usa como gate de archive. Logging de debug sigue opt-in; logging de seguridad, siempre. Tests de caracterización en refactor: `.cursor/skills/backend-reference/references/refactor-legacy.md`.
+- **Handoff entre fases (vos, el padre, sos el cable):** el reporte de `explore` (riesgo, flujos conectados, patrón detectado) se escribe SIEMPRE como **`specs/<feature>/explore.md`** — ese artefacto es la fuente de verdad: versionado, revisable por el dev, y sobrevive a cualquier caída de MCP. Además guardalo en **engram** (`mem_save`) como caché de recuperación rápida. Pasáselo explícito a propose/spec/tasks/verify al delegarles. Tras un context reset: `mem_context` primero; si engram no está disponible, leé `specs/<feature>/explore.md`. **Si engram falla, el pipeline NO se detiene** — el artefacto alcanza. Lo mismo con la deuda aceptada en la regla del pedido incompleto: queda en `spec.md` y, si hay engram, también en `mem_save`.
+
+## Skills — cargá SOLO ante la señal (índices, nunca árboles completos)
+
+| Señal en la tarea | Cargá |
+|---|---|
+| Migraciones, esquema, deploy | `database/SKILL.md` (verify/audit corren su checklist) |
+| Tests de integración HTTP+BD, Docker de tests, túneles | `test-infra/SKILL.md` (BD efímera local; QA = PROD, jamás target) |
+| Nivel 3 + mutation testing (Stryker) | `mutation-testing/SKILL.md` (mutate acotado al módulo crítico) |
+| Define/cambia/consume un error de API | `error-contract/SKILL.md` — transversal back y front; endpoint nuevo SIEMPRE lo dispara |
+| Toca UI (componentes, estilos, rutas cliente) | índice de `frontend-reference`; UI nueva de backend ES UI |
+| Explore detectó Angular / NestJS / Next.js | + índice de `angular-reference` / `nestjs-reference` / `nextjs-reference` (Next: `rol-por-archivo.md` siempre) |
+| Cron, poll, cola, worker, job recurrente | `backend-reference/references/jobs-scheduling.md` |
+| Audit o review de código generado por IA | `anti-slop/SKILL.md` |
+
+- **Prueba de lectura:** `explore.md` y `spec.md` llevan `Lectura: .cursor/rules/<regla> <código>` por cada regla que exige `sdd.readproof.json` (código = última línea de la regla). El gate lo compara; al delegar, recordáselo al subagente.
+- Precedencia: constitución > skill de framework > referencia base. Full-stack: ambos índices, nunca todas las referencias.
+- **Trazabilidad:** toda fase cierra con `📚 Referencias cargadas: [lista]` (o `ninguna`). No cargues una referencia solo para que figure.

@@ -1,0 +1,43 @@
+{
+  "comment": "Preset FRONTEND — copiá a .cursor/sdd.paths.json y ajustá. Señales de UI sensible, no de backend.",
+  "specRequired": {
+    "paths": [
+      "src/**/auth/**",
+      "src/**/checkout/**",
+      "src/**/payment*/**",
+      "src/**/interceptor*",
+      "src/**/guard*",
+      "src/environments/**",
+      "next.config.*",
+      "angular.json",
+      "vite.config.*",
+      "Dockerfile",
+      "nixpacks.toml"
+    ],
+    "diffPatterns": [
+      {
+        "regex": "localStorage\\.(set|get)Item\\([^)]*token",
+        "reason": "token en localStorage: decisión de seguridad, no de conveniencia"
+      },
+      {
+        "regex": "dangerouslySetInnerHTML|\\[innerHTML\\]",
+        "reason": "inyección de HTML: superficie XSS"
+      },
+      {
+        "regex": "process\\.env\\.NEXT_PUBLIC_|import\\.meta\\.env\\.VITE_",
+        "reason": "variable expuesta al cliente: verificar que no sea secreto"
+      },
+      {
+        "regex": "cdn\\.tailwindcss\\.com",
+        "reason": "Tailwind por CDN: solo demo, nunca producción (css-responsive.md)"
+      }
+    ]
+  },
+  "specsDir": "specs",
+  "bypassLog": "specs/_bypass.log",
+  "ignore": [
+    "specs/**",
+    "**/*.lock",
+    "**/*.svg"
+  ]
+}

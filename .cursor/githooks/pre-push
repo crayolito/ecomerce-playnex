@@ -1,0 +1,3 @@
+#!/bin/sh
+# SDD — vuelve a correr el gate sobre el rango que se pushea y lista los commits con bypass.
+node "$(git rev-parse --show-toplevel)/.cursor/scripts/sdd/sdd-gate.mjs" pre-push

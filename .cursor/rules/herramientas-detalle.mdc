@@ -1,0 +1,39 @@
+---
+description: Protocolo completo de Engram (memoria) y CodeGraph (índice de código). Lo leen los agentes sdd-* con prueba de lectura; el resumen siempre activo vive en engram.mdc y codegraph.mdc.
+alwaysApply: false
+---
+
+# Herramientas — protocolo completo
+
+> El resumen que siempre está en contexto vive en `engram.mdc` y `codegraph.mdc`. Este archivo es el detalle: lo leen completo `sdd-explore`, `sdd-spec` y `sdd-archive` (prueba de lectura al final).
+
+## Engram — protocolo de memoria
+
+Tenés memoria persistente vía MCP: `mem_save`, `mem_search`, `mem_context`, `mem_session_summary`, `mem_current_project`.
+
+- **Primera llamada de la sesión (si vas a escribir memoria):** `mem_current_project` — confirmá qué proyecto detectó Engram antes de guardar. Si un write devuelve `ambiguous_project`, NO adivines: pedile al dev que elija de `available_projects` y reintentá con `project` + `project_choice_reason`.
+- **Cuándo guardar (`mem_save`), sin esperar que te lo pidan:** bugfix resuelto (causa raíz + fix), decisión de arquitectura o de spec, descubrimiento no obvio del codebase, deuda aceptada en la regla del pedido incompleto, reporte de `sdd-explore` (riesgo + flujos conectados). Formato: título corto + Qué/Por qué/Dónde/Aprendido.
+- **Saves automatizados del pipeline SDD** (explore, archive): pasá `capture_prompt: false` — el prompt del dev no aporta ahí.
+- **Decisiones que evolucionan** (arquitectura, spec de un tema recurrente): usá `mem_suggest_topic_key` y guardá con ese `topic_key` para que el tema se ACTUALICE en vez de duplicarse.
+- **Qué NUNCA se guarda:** secretos, tokens, credenciales, datos personales — aunque aparezcan en el código explorado.
+- **Cuándo buscar (`mem_search`):** siempre en el paso 0 de `sdd-explore` (sección `## Memoria previa consultada`, la exige el gate) y cuando el dev dice "recordá"/"como habíamos quedado". Sobre un resultado que vas a usar: `mem_timeline`/`mem_get_observation` antes de actuar; el resumen de search no alcanza.
+- **Una memoria nunca reemplaza a `explore.md`, `spec.md` ni `database/runtime/topology.md`.** Si contradice al repo, gana el repo; marcá la memoria para `mem_review` en vez de repetirla.
+- **Tools en uso:** `mem_current_project`, `mem_context`, `mem_search`, `mem_timeline`, `mem_get_observation`, `mem_save`, `mem_suggest_topic_key`, `mem_session_summary`. `mem_review` es del dev (mensual). `mem_update`/`mem_delete` no las usa el agente: para evolucionar, `topic_key`.
+- **Cierre de sesión:** al terminar trabajo significativo, `mem_session_summary` (Goal/Discoveries/Accomplished/Next Steps/Files).
+- **Tras compaction o context reset:** llamá `mem_context` para recuperar el estado ANTES de continuar.
+- **Si engram no está disponible** (MCP caído, binario ausente, otra máquina): no falles ni bloquees el trabajo. Avisá UNA vez y seguí con los artefactos del repo (`specs/<feature>/explore.md`, `spec.md`, `design.md`), que son la fuente de verdad. Engram es caché de conveniencia, nunca el único canal de un handoff.
+
+## CodeGraph — el índice ya existe, no lo reconstruyas a mano
+
+Si el proyecto tiene `.codegraph/`, hay un grafo pre-indexado de símbolos, llamadas y dependencias.
+
+- **Primera opción para toda pregunta estructural** ("cómo funciona X", "cómo llega X a Y", "qué llama a X", "qué rompo si cambio X", mapear un área): llamá `codegraph_explore`. Una llamada devuelve el código fuente relevante agrupado por archivo, los call paths (incluyendo saltos de dynamic dispatch que grep no ve) y el blast radius.
+- **Tratá el código devuelto como ya leído.** No lo re-verifiques con grep ni re-abras los archivos. Única excepción: si la respuesta trae banner ⚠️ de staleness sobre un archivo, leé ESE archivo directo.
+- **grep/read quedan para lo que el grafo no cubre:** contenido no-código (configs, docs, SQL suelto), búsqueda por texto literal, o cuando `codegraph_explore` no devolvió lo buscado.
+- **Subagentes (sdd-*):** si la tool MCP no está disponible en tu contexto, usá el equivalente CLI: `codegraph explore "<pregunta>"` (misma salida). También: `codegraph callers <símbolo>`, `codegraph impact <símbolo>`, `codegraph node <símbolo|archivo>`.
+- **Índice fresco de forma determinista:** `codegraph index` corre como primer gate de `sdd.receipt.json` y en los hooks `post-checkout`/`post-merge`; el banner ⚠️ de staleness es el respaldo, no el mecanismo.
+- **Antes de crear una función, helper o hook nuevo:** `codegraph_explore` buscando uno equivalente. Si existe, se reusa o se extiende — duplicar helpers es el defecto más frecuente del código generado.
+- **Evidencia en el artefacto:** `explore.md` lleva `## Blast radius (codegraph)` con la salida de `codegraph impact` por símbolo tocado (el gate exige la sección).
+- Si `.codegraph/` no existe, no falles ni lo crees por iniciativa: usá las herramientas normales y mencioná una vez que `codegraph init` habilitaría el índice.
+
+Código de lectura: 801a70f1

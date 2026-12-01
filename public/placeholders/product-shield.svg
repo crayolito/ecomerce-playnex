@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300" role="img" aria-label="Producto licencia privacidad">
+  <rect width="400" height="300" fill="#151c2b"/>
+  <path d="M200 60 L300 110 V180 C300 230 240 260 200 270 C160 260 100 230 100 180 V110 Z" fill="#000295"/>
+  <path d="M170 160 L190 180 L240 130" fill="none" stroke="#2563EB" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

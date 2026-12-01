@@ -1,0 +1,33 @@
+---
+description: Orquestación SDD — cuánto proceso según tamaño, triage de contrato y sesiones frescas. Siempre activa; el pipeline completo vive en sdd-pipeline.mdc.
+alwaysApply: true
+---
+
+# Workflow SDD — el agente padre orquesta
+
+> La `constitution.mdc` SIEMPRE manda sobre cualquier fase. Esto define el PROCESO; la constitución define las REGLAS.
+> En Cursor el orquestador sos vos (el agente padre): delegás a las subagentes `sdd-*` con el Task tool, en orden, y parás en los checkpoints.
+> Cursor Plan Mode es el disparador de UI; el ciclo y los artefactos son los del SDD (handshake: artefactos en `specs/`, no en `.cursor/plans`).
+
+## Dos ejes distintos — no los confundas
+
+- **Tamaño de tarea** (trivial/mediana/grande) → rutea cuánto PROCESO corrés (esta sección).
+- **Riesgo** y **complejidad de dominio** → deciden CÓMO se aborda (escalonado vs directo, Clean/DDD vs liviano). Los evalúa `sdd-explore`, no esta clasificación de tamaño.
+- Una tarea chica puede ser de altísimo riesgo (3 líneas en pagos) y una grande de bajo riesgo. No derives riesgo del tamaño.
+
+## Escalá por tamaño — no corras 9 fases para un fix de 10 líneas
+
+- **Trivial** (1 archivo, sin lógica ni flujo nuevo): inline, sin delegar. Si agrega lógica o un flujo → es mediana, aunque sea chico. Esta ruta no tiene `verify`: **corré la suite antes de cerrar** (roja o sin correr = no hecho). **Nunca triviales por tamaño:** área sensible (disparo de la constitución), migraciones/esquema, arranque/deploy (1 línea en nixpacks puede ser un apagón). **UI tocada** — incluida la pantalla que refleja un cambio de backend — corre el gate de Lenguaje visual de `sdd-verify` (punto Frontend) aunque el resto vaya inline.
+- **Mediana** (1 endpoint, feature acotada): `explore` -> `spec` (checkpoint) -> `apply` -> `verify`. Saltá propose/design/tasks si no aportan.
+- **Grande** (varios archivos, capas, flujos conectados): pipeline completo.
+
+> Antes de codear, aplicá el umbral de Planificación de la constitución. Respaldo determinista: gate `sdd-gate.mjs` — diseñá sabiendo que va a correr y que la aprobación la sella el dev (`sdd-gate.mjs approve`).
+
+## Pipeline y reglas del orquestador → `sdd-pipeline.mdc`
+
+Al arrancar un ciclo SDD (ruta mediana o grande), **cargá `sdd-pipeline.mdc` ANTES de delegar la primera fase**: ahí viven las 10 fases + cierre de memoria, el handoff entre fases, los checkpoints y la tabla de skills por señal. La ruta trivial/inline no lo necesita.
+
+## Siempre activas (aunque no haya ciclo SDD)
+
+- **TRIAGE DE CONTRATO (no negociable):** endpoint nuevo → PRIMERO el contrato en el repo (openapi/tipos compartidos), después el código. Renombrar o cambiar CUALQUIER campo que viaje en un request/response (body, query params, shape de respuesta), o tocar BD, dinero o auth → **SDD completo obligatorio**, aunque el pedido suene a "solo renombrar" o "chiquito". Un rename de campo de API ES un cambio de contrato con flujos conectados. Jamás inline, jamás en un chat casual.
+- **SESIONES FRESCAS (regla de higiene de contexto):** cada fase SDD corre en contexto nuevo (subagente o chat nuevo). Si una conversación ya lleva muchos turnos y aparece un cambio que dispara triage → NO lo hagas ahí: indicá abrir sesión SDD nueva. La adherencia a las reglas se degrada a medida que la sesión se alarga; el gate de pre-commit es el respaldo, no la sesión fresca.

@@ -1,0 +1,148 @@
+# Ronda 5 — always-on a la mitad sin perder reglas + Tailwind (2026-09-22)
+
+| Cambio | Dónde |
+|---|---|
+| Always-on 20 220 → 13 822 bytes (−32%). No se borró ninguna regla: se movieron a archivos que se cargan solos o con prueba | `rules/*.mdc` |
+| Reglas de código (SOLID, API, **Testing fuente única**, Logging, Escalabilidad, Frontend, Comentarios) → `constitution-codigo.mdc`: se adjunta sola por glob al tocar código; misma autoridad; la constitución deja un puntero | `rules/constitution.mdc`, `rules/constitution-codigo.mdc` |
+| Engram y CodeGraph: resumen siempre activo (lo que el agente necesita en cualquier chat); detalle completo sin cambios en `herramientas-detalle.mdc` | `rules/engram.mdc`, `rules/codegraph.mdc`, `rules/herramientas-detalle.mdc` |
+| Workflow: rama trivial reescrita más corta, mismo contenido | `rules/sdd-workflow.mdc` |
+| **Prueba de lectura:** cada regla bajo demanda termina con `Código de lectura` (hash de su contenido); explore/spec copian `Lectura: <regla> <código>`; el gate rechaza si falta o es viejo. Las líneas `Lectura:` no invalidan la aprobación. Si una regla cambia, las specs en curso deben releerla. Límite: prueba que el archivo se abrió entero, no que se entendió | `scripts/sdd/read-proof.mjs`, `sdd.readproof.json`, `sdd-gate.mjs`, agentes explore/spec/apply/archive + carga obligatoria |
+| Aviso si falta `sdd.readproof.json` (antes: control apagado sin avisar) | `sdd-gate.mjs` |
+| Tailwind: el kit pone reglas y el proyecto elige en ADR; fuente de diseño en Tailwind (Stitch) + objetivo fidelidad → Tailwind local; valores del export → `@theme`, sin apagar el lint; nunca CDN; una sola fuente de tokens (`@theme`); mezcla con Modules solo con `var(--token)`, sin `@apply`/`@reference` | `frontend-reference/references/css-responsive.md`, `design-lint.md`, índice |
+| Señal de gate: `cdn.tailwindcss.com` | `templates/sdd.paths.frontend.json`, `templates/sdd.paths.nextjs.json` |
+| Tests del mecanismo: sin líneas → rechaza; con líneas correctas → pasa sin re-aprobar; regla cambiada → rechaza por código viejo; reglas del kit selladas al día | `scripts/sdd/read-proof.test.mjs` |
+
+Descartado: inyectar reglas con el hook `sessionStart` de Cursor (bugs reportados: el contexto no llega al agente). Reglas que se cargan porque el modelo "decide" por la `description`: no se usan para nada crítico.
+
+Tests: 35/35.
+
+---
+
+# Ronda 4 — Next.js, jobs/cron y código generado por IA (2026-09-22)
+
+Supuesto de runtime: Next self-hosted (VPS/Dokploy) por defecto; Vercel como sección condicional (`deploy-runtime.md`).
+
+| Cambio | Dónde |
+|---|---|
+| Skill `nextjs-reference` (índice + 8 referencias): rol por archivo, estructura feature-based, actions/routes/errores, auth (proxy.ts optimista, DAL decide), cache Next 16, deploy/runtime, testing (async RSC → E2E), versiones con fecha | `skills/nextjs-reference/` |
+| Detección de Next en explore (+ declarar runtime y versión) y en la tabla de skills del pipeline | `agents/sdd-explore.md`, `rules/sdd-pipeline.mdc` |
+| Choque `frontend-layers` vs Server Components: resuelto por precedencia (skill de framework manda) + 1 línea puntero | `rules/frontend-layers.mdc`, `nextjs-reference/references/rol-por-archivo.md` |
+| `patterns-by-layer` ciego a Next: globs `route.ts`, `actions.ts`, `use-cases.ts`, `dal/`, `data.ts` + mapeo de rol | `rules/patterns-by-layer.mdc` |
+| Contrato de errores sin HTTP status (Server Actions): mismos `code`/`correlationId`, esperados se retornan | `skills/error-contract/SKILL.md` |
+| Observabilidad: `onRequestError` = "manejador global siempre" de la constitución; tracing sigue opt-in. Sin tocar la constitución | `nextjs-reference/references/actions-routes-errores.md` |
+| Presets Next: señales (no exige spec por cada action; sí en áreas sensibles, proxy, instrumentation, cron, webhooks, DAL, `'use cache'`) y capas (5 reglas, probadas con violaciones sembradas) | `templates/sdd.paths.nextjs.json`, `templates/dependency-cruiser.nextjs.cjs` |
+| Jobs/cron: ¿reloj o reacción?, escalera por escala, in-process vs proceso aparte, aislamiento de CPU (`nice`/`ionice`, `--cpus`/`CPUQuota`), 4 propiedades (auth, idempotente, sin solapamiento, heartbeat) | `backend-reference/references/jobs-scheduling.md` (+ punteros en explore, pipeline, Nest ecosistema, audit) |
+| `topology.md`: columnas "dónde corre" y "límite CPU/RAM" por job | `skills/database/runtime/topology.md` |
+| Señal de scheduler in-process (`cron.schedule`, `CronJob`, `scheduleJob`) en presets backend y default | `templates/sdd.paths.backend.json`, `sdd.paths.json` |
+| **Gate `arch` daba verde falso con TypeScript ≥ 7** (npm instala 7.0.2 por defecto; dependency-cruiser 18 cruza 0 módulos). `arch-guard.mjs` falla si hay violaciones O si cruzó 0 módulos; `setup.sh` avisa la versión de TS | `scripts/sdd/arch-guard.mjs`, `sdd.receipt.json`, `setup.sh`, headers de depcruise |
+| Código IA: validar en la frontera y confiar adentro; prohibido tapar síntomas / debilitar asserts sin declarar; buscar helper existente con CodeGraph antes de crear | `rules/constitution.mdc` (2 líneas), `rules/codegraph.mdc` (1 línea) |
+| Skill `anti-slop` (solo audit/verify/review): YAGNI y familia, smells de especulación, 6 defectos típicos con severidad y dónde se hacen cumplir; herramientas opcionales, ninguna como gate | `skills/anti-slop/SKILL.md`, `agents/sdd-audit.md`, `agents/sdd-verify.md` (1b: asserts no debilitados) |
+| Test del kit: presets de señales y configs de capas válidos | `scripts/sdd/presets.test.mjs` |
+
+Descartado a propósito (y por qué): tabla de proveedores de BD (se desactualiza; el dato de adquisición de Neon del borrador era incorrecto — fue may-2025); cifras de encuestas sobre PRs de IA (no verificadas); catálogo completo de 22 smells en contexto (costo de tokens sin uso); `deslop`/`slop-scan` como gate (proyectos jóvenes).
+
+Always-on: 19 523 → 20 220 bytes (+3.6%, solo las 3 líneas de código IA). Tests: 31/31. Probe del gate con preset Next: dispara en proxy, cron, `'use cache'` y scheduler in-process; no dispara en una action común.
+
+---
+
+# Ronda 3 — multi-repo sin monorepo (2026-09-20)
+
+| Cambio | Dónde |
+|---|---|
+| `sync-kit.mjs`: una fuente única del kit, sync por proyecto respetando lo local (`kit.manifest.json` → "local"); restaura `+x` de hooks; `--dry` | `scripts/sync-kit.mjs`, `kit.manifest.json` |
+| `contract-pin.mjs`: pin por hash del contrato del back en el front (`contracts.lock.json`), `check` como gate del recibo — reemplaza el gate cruzado que dos repos no permiten; test nuevo | `scripts/sdd/contract-pin.mjs`, `receipt.test.mjs` |
+| Presets de señales por lado | `templates/sdd.paths.frontend.json`, `templates/sdd.paths.backend.json` |
+| INICIO: instalación Caso A (un repo) / Caso B (repos separados) | `INICIO.md` |
+
+Tests: 25/25.
+
+---
+
+# Ronda 2 — endurecimiento del gate + reducción de contexto (2026-09-20)
+
+| # | Cambio | Dónde |
+|---|---|---|
+| 2 | Spec cerrada se mueve a `specs/_done/` (el gate ignora `_*`); test nuevo | `agents/sdd-archive.md`, `gate.test.mjs` |
+| 3 | Globs anchos (`src/**`, <2 segmentos literales) no cubren y se rechazan nombrándolos | `sdd-gate.mjs` |
+| 4 | El recibo debe incluir TODOS los gates de `sdd.receipt.json` con exit 0 y el mismo comando — recibo forjado `gates:{}` ya no pasa; test nuevo | `check-receipt.mjs`, `receipt.test.mjs` |
+| 5 | Aprobación con hash: `Aprobado por dev: FECHA sha256:xxxx`, sellada con `sdd-gate.mjs approve specs/<feature>`; editar el spec la invalida; tests nuevos | `sdd-gate.mjs`, `agents/sdd-spec.md`, `INICIO.md` |
+| 6-8 | Always-on 25.3 KB → 19.5 KB: pipeline+orquestador a `sdd-pipeline.mdc` (bajo demanda), skills como tabla, prosa que duplica gates recortada; triage y sesiones frescas quedan siempre activas | `rules/sdd-workflow.mdc`, `rules/sdd-pipeline.mdc` |
+| 9 | "Higiene del rulebook" sale del always-on → `constitution-fases.mdc` | `rules/constitution*.mdc` |
+| 11 | ODD mínimo: sección "Autorización — antes que todo" (solo lectura, 1 pregunta, delegar a 4+ archivos / ~20 tool calls) | `rules/constitution.mdc` |
+| 12 | Sección "Anti-invención" (verificar APIs, `null` ante lo no verificable, sin `any` para callar tsc) | `rules/constitution.mdc` |
+| 13 | Triage: endpoint nuevo → contrato en el repo PRIMERO | `rules/sdd-workflow.mdc` |
+| 14 | Una sola fuente de fixtures (mock=seed=tests) | `rules/project.mdc` |
+| 16 | Resto de plantilla `<módulo-crítico-N>` eliminado | `rules/project.mdc` |
+| — | Hooks a LF + exec-bit restaurado en el test del hook (fallaba en Linux al copiar sin `+x`) | `githooks/*`, `receipt.test.mjs` |
+
+Tests: 24/24 verdes (`node --test .cursor/scripts/sdd/*.test.mjs`). Migración: specs viejas aprobadas por fecha quedan INVÁLIDAS a propósito — re-sellalas con `approve` o movelas a `specs/_done/`. PENDIENTE (no aplicado): rotar la key de Dokploy fuera de `mcp.json` e indexar docs en Cursor.
+
+---
+
+# Mejoras al `.cursor` — los 8 puntos
+
+| # | Mejora | Dónde |
+|---|---|---|
+| 1 | Ruteo por diff en pre-commit/pre-push (señales, no juicio del agente); cada rechazo nombra el comando que lo resuelve | `.cursor/scripts/sdd/sdd-gate.mjs`, `.cursor/sdd.paths.json` |
+| 2 | Checkpoint verificable (`Aprobado por dev: YYYY-MM-DD` + `## Paths en scope`) | `agents/sdd-spec.md`, gate |
+| 3 | `## Propiedades del cambio` (6 preguntas por propiedad, no por dominio; el gate exige la sección) | `agents/sdd-explore.md` |
+| 4 | Criterios de spec derivados: recurrente → N/T/V + solapamiento; externo → contrato + semántica + paridad | `agents/sdd-spec.md` |
+| 5 | Gates en verify + cómo escribir los dos tests (conteo de queries, paridad) | `agents/sdd-verify.md`, `backend-reference/references/testing.md`, checklist `database/SKILL.md` |
+| 6 | `runtime/topology.md` como fuente de verdad del entorno | `skills/database/runtime/topology.md` (+ sección en `database/SKILL.md`) |
+| 7 | Bypass con rastro: post-commit compara tree aprobado vs HEAD; `--no-verify` queda en `specs/_bypass.log` con hash y motivo; pre-push lo lista | `.cursor/scripts/sdd/sdd-gate.mjs` |
+| 8 | Higiene: incidente → señal/pregunta/gate, nunca párrafo; plantilla de postmortem; anécdotas de incidentes con gate existente recortadas | `rules/constitution.mdc`, `templates/postmortem.md`, trims en `database/SKILL.md`, `sdd-verify.md`, `sdd-workflow.mdc` |
+
+## Instalar
+Todo vive en `.cursor/`. `cp -r .cursor <repo>/ && sh .cursor/setup.sh`. Guía: `.cursor/INICIO.md`.
+
+## (histórico) Instalar sobre lo que ya tenías
+```bash
+cp -r .cursor scripts .githooks <repo>/   # .cursor/scripts/sdd/{check,verify}-receipt.mjs y receipt.test.mjs quedan iguales
+cd <repo> && npm run sdd:hooks             # (core.hooksPath .githooks — como ya lo tenías)
+node --test .cursor/scripts/sdd/                   # 16 tests: 8 del recibo (tuyos) + 8 del gate
+```
+Qué cambió respecto a tu `.cursor/githooks/pre-commit`: ahora encadena `sdd-gate.mjs pre-commit` **antes** de `check-receipt.mjs`. Se agregan `post-commit` (registro de bypass) y `pre-push` (gate sobre el rango + lista de bypasses). Nada de tu receipt se toca.
+
+Cómo se reparten: el **gate** decide *si hace falta spec* (señales del diff); el **recibo** decide *si lo que se commitea fue verificado* (tree hash + 400 líneas). El bypass se detecta comparando `HEAD^{tree}` con `.sdd/receipt.json.tree` — no hay marker propio. Si falta `.cursor/sdd.paths.json`, el gate avisa y se desactiva; el recibo sigue bloqueando.
+
+## Convenciones nuevas que el agente y vos tienen que cumplir
+- `specs/<feature>/explore.md` tiene `## Propiedades del cambio`.
+- `specs/<feature>/spec.md` tiene `## Paths en scope` (globs) y termina en `Aprobado por dev: YYYY-MM-DD` (la fecha la ponés vos; el agente deja `PENDIENTE`).
+- `specs/_bypass.log` se commitea; nunca se edita a mano.
+- `database/runtime/topology.md`: completalo antes del próximo cambio recurrente. Hoy tiene `?`.
+
+## Primer paso sugerido
+1. `bash scripts/install-sdd-hooks.sh`
+2. Correr el gate sobre el rango del incidente del sábado: `git diff --name-only b9abbd3~1..b9abbd3` y `node .cursor/scripts/sdd/sdd-gate.mjs pre-push` con ese rango — tiene que rechazar. Si no rechaza, falta una señal en `sdd.paths.json` (ajustá los globs a tu estructura real de carpetas: los que puse son suposiciones).
+3. Completar `topology.md`.
+
+## Suposiciones que verificar
+- Globs en `sdd.paths.json` (`src/**/wallet/**`, `src/**/v2/**`, etc.) — ajustar a la estructura real.
+- Node ≥ 18 disponible en los hooks (igual que el recibo).
+- `.sdd/` en `.gitignore` (como en tu `receipt.test.mjs`); si no, el post-commit lee un recibo stale y puede registrar falsos bypass.
+- `origin/HEAD` existe para el pre-push de ramas nuevas (si no, cae al root commit).
+
+## Engram + CodeGraph (agregado después)
+- `explore.md` ahora exige **tres** secciones, chequeadas por el gate: `## Memoria previa consultada` (Engram: qué se leyó, con IDs, o "sin resultados"/"no disponible"), `## Blast radius (codegraph)` (salida de `codegraph impact` por símbolo, o "sin .codegraph/"), `## Propiedades del cambio`.
+- Engram deja de ser solo-escritura: `mem_search` + `mem_get_observation` en paso 0 de explore; `mem_context` como paso 0 de toda sesión SDD; el **padre** hace el `mem_save` del explore (no la subagente). Tools en uso: 8 + `mem_review` mensual tuyo. `engram.mdc` lista cuáles no usa el agente.
+- CodeGraph: `codegraph index` en `post-checkout`/`post-merge` (hooks nuevos) y **agregalo como primer gate en tu `sdd.receipt.json`**: `"index": "codegraph index"`.
+- Verificación inicial sugerida: `engram stats` / `engram projects list` — si Virtumall tiene pocas observaciones, los saves de la subagente nunca llegaron.
+
+## Criterio senior/arquitecto (ADR, número medido, NFR, fitness function)
+- `decisions/` + `.cursor/templates/adr.md` (formato MADR 4.0 reducido: status/contexto/opciones/decisión/consecuencias/confirmación; inmutable, `superseded by`).
+- `sdd-design`: sección `## ADR` obligatoria si explore marcó no-reversible / consumidor externo o la propuesta agrega componente de runtime; si no aplica, se declara "puerta de doble sentido".
+- `sdd-propose`: `## Evidencia medida` obligatoria antes de agregar cola/cache/realtime/scheduler/exporter (número, fuente, fecha, auditoría de chatty I/O). Sin número → "seguir con lo simple y medir".
+- `sdd-spec`: NFR pedido → costo al lado + pregunta "¿qué decisión se rompe si llega más tarde?" al checkpoint. Línea opcional `ADR: decisions/NNNN-x.md`; el gate exige que exista y esté `accepted` (test nuevo, 9/9).
+- `.dependency-cruiser.cjs`: fitness function de capas. `npm i -D dependency-cruiser`, script `sdd:arch`, y agregalo como gate en `sdd.receipt.json`. **Las regex de paths son una suposición** (`<módulo>/{domain,application,infrastructure,presentation}`): ajustalas a tu estructura real antes de activarlo como gate.
+
+## Archivos de integración
+- `.cursor/sdd.receipt.json` y `.cursor/setup.sh` reemplazan a `sdd.receipt.example.json` y `package.scripts.snippet.json`; ya no hace falta tocar `package.json`.
+
+## (histórico) Archivos de integración
+- `sdd.receipt.example.json`: tus gates + `index` (CodeGraph), `arch` (dependency-cruiser) y `sdd-self-test`. Copiá sobre tu `sdd.receipt.json`.
+- `package.scripts.snippet.json`: scripts `sdd:arch`, `sdd:gate`, `sdd:test` y la devDependency.
+
+## Qué es de gentle-ai y qué no (para que no haya confusión)
+- **De gentle-ai (upstream):** la *idea* de recibo atado al tree hash y validado en commit/push/PR, y la de "riesgo derivado por evidencia, no por juicio del agente". Upstream lo implementa dentro del binario Go (`gentle-ai review …`), que instala sus propios hooks; no publica `.cursor/githooks/` ni `scripts/` como los tuyos. Y hoy sus gates son **informativos** por diseño (no bloquean).
+- **Tuyo (ya lo tenías):** `.cursor/scripts/sdd/{check,verify}-receipt.mjs` + `.cursor/githooks/pre-commit` — port casero y más estricto que upstream (bloquea).
+- **Mío (nuevo):** `.cursor/scripts/sdd/sdd-gate.mjs`, `sdd.paths.json`, `post-commit`/`pre-push`/`post-checkout`/`post-merge`, `gate.test.mjs`, plantillas, `decisions/`, `.dependency-cruiser.cjs`. Sigue la forma de tus scripts, no la del binario de gentle-ai. Si un día querés migrar al binario, lo que se pierde es el bloqueo; lo que se gana es el freeze del candidato y la review nativa.

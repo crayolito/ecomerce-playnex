@@ -1,0 +1,77 @@
+{
+  "comment": "Preset NEXT.JS (frontend + backend en un repo) — copiá a .cursor/sdd.paths.json y ajustá a TUS features críticas. No exige spec por cada Server Action (eso empujaría a --no-verify): exige spec donde la action/route toca un área sensible, o donde cambia el borde (proxy, instrumentation, config, cron, webhooks, DAL).",
+  "specRequired": {
+    "paths": [
+      "**/features/auth/**",
+      "**/features/checkout/**",
+      "**/features/payment*/**",
+      "**/features/wallet/**",
+      "**/app/**/auth/**",
+      "**/app/**/checkout/**",
+      "**/app/api/cron/**",
+      "**/app/api/webhooks/**",
+      "**/app/api/v*/**",
+      "**/dal/**",
+      "proxy.ts",
+      "src/proxy.ts",
+      "middleware.ts",
+      "src/middleware.ts",
+      "instrumentation.ts",
+      "src/instrumentation.ts",
+      "next.config.*",
+      "vercel.json",
+      "prisma/schema.prisma",
+      "prisma/migrations/**",
+      "Dockerfile*",
+      "nixpacks.toml",
+      "docker-compose*.yml",
+      ".github/workflows/**"
+    ],
+    "diffPatterns": [
+      {
+        "regex": "['\"]use cache['\"]|cacheComponents",
+        "reason": "cache de Next: verificar que no cachea datos por usuario (fuga entre sesiones)"
+      },
+      {
+        "regex": "export const runtime\\s*=",
+        "reason": "cambio de runtime (edge/node): APIs y conexiones a BD distintas"
+      },
+      {
+        "regex": "cron\\.schedule\\(|new CronJob\\(|schedule\\.scheduleJob\\(|setInterval\\(",
+        "reason": "scheduler/loop in-process: en Next corre una vez por instancia (jobs-scheduling.md)"
+      },
+      {
+        "regex": "experimental_taint|dangerouslySetInnerHTML",
+        "reason": "frontera de datos al cliente / superficie XSS"
+      },
+      {
+        "regex": "localStorage\\.(set|get)Item\\([^)]*token",
+        "reason": "token en localStorage: decisión de seguridad, no de conveniencia"
+      },
+      {
+        "regex": "process\\.env\\.NEXT_PUBLIC_",
+        "reason": "variable expuesta al cliente: verificar que no sea secreto"
+      },
+      {
+        "regex": "\\b(DROP|TRUNCATE)\\b",
+        "reason": "operación destructiva de datos"
+      },
+      {
+        "regex": "onDelete:\\s*['\"]?(Cascade|CASCADE)",
+        "reason": "cascade sobre datos de negocio"
+      },
+      {
+        "regex": "cdn\\.tailwindcss\\.com",
+        "reason": "Tailwind por CDN: solo demo, nunca producción (css-responsive.md)"
+      }
+    ]
+  },
+  "specsDir": "specs",
+  "bypassLog": "specs/_bypass.log",
+  "ignore": [
+    "specs/**",
+    "**/*.lock",
+    "**/*.svg",
+    "**/*.snap"
+  ]
+}

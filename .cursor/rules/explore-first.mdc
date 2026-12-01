@@ -1,0 +1,12 @@
+---
+description: Compuerta de planificación. Antes de escribir cualquier plan, el análisis de impacto (sdd-explore) corre primero. Evita que el Plan Mode nativo de Cursor planifique de memoria sin blast radius.
+alwaysApply: true
+---
+
+# Explorar antes de planificar — sin `explore.md` no hay plan
+
+Cuando vas a PLANIFICAR (Plan Mode activo, o disparó el umbral de la constitución → Planificación), tu PRIMERA acción es delegar a `sdd-explore` y esperar `specs/<feature>/explore.md`. No escribas un plan de memoria ni dejes que el plan nativo de Cursor sustituya ese paso.
+
+- El plan (nativo o SDD) se construye SOBRE `explore.md`, nunca antes: el blast radius y la lista de flujos conectados salen de ahí (`codegraph.mdc` + `sdd-workflow.mdc`).
+- Un plan que no está respaldado por un `explore.md` es un plan ciego → rebótalo y corré `explore` primero. Esta es la causa raíz de "el flujo se arregla pero rompe a otros": sin explore, los flujos conectados nunca entran al plan.
+- Única excepción: cambio trivial según `sdd-workflow.mdc` (1 archivo, sin lógica ni flujo nuevo, reversible). Ahí no hace falta explore.

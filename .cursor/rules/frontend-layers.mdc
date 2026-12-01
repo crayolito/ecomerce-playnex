@@ -1,0 +1,44 @@
+---
+description: Reglas mínimas siempre-activas al tocar archivos de frontend (componentes, hooks, estilos, páginas). El detalle vive en .cursor/skills/frontend-reference/ — esta regla solo fuerza lo innegociable y apunta a la referencia correcta.
+globs: **/components/**,**/hooks/**,**/composables/**,**/pages/**,**/src/app/**,**/views/**,**/features/**,**/*.component.ts,**/*.component.html,**/*.directive.ts,**/*.pipe.ts,**/*.tsx,**/*.jsx,**/*.vue,**/*.svelte,**/*.css,**/*.scss
+alwaysApply: false
+---
+
+# Reglas por capa — Frontend
+
+> Detalle y ejemplos: `.cursor/skills/frontend-reference/` (cargar SOLO la referencia que la tarea necesita).
+> Agnóstico de framework: mismo criterio en React/Next/Vue/Angular/Svelte, cambia la sintaxis.
+> **Next.js:** esta regla aplica completa a `'use client'`. Server Components, Server Actions y `route.ts` son código de servidor aunque sean `.tsx`/estén en `app/`: qué aplica a cada uno → `.cursor/skills/nextjs-reference/references/rol-por-archivo.md` (manda por precedencia).
+> **Regla de mantenimiento (para humanos y agente):** este archivo solo APUNTA y resume — el criterio vive en una única referencia de `frontend-reference/`. Nunca agregues ni edites criterio acá: hacelo en la referencia y, si hace falta, actualizá el resumen. Si este archivo contradice una referencia, la referencia manda y esto se corrige.
+
+## Separación de responsabilidades — pregunta obligatoria antes de escribir un componente
+
+¿Esta lógica es de **presentación** (props → render → eventos), de **estado** (hook/composable que orquesta), o de **acceso a datos** (fetch/facade)? Nunca mezcles fetch directo dentro de un componente de presentación — extraelo a un hook o capa de datos. Un componente nunca importa un cliente HTTP directamente (Facade, espejo de "el controller nunca tiene lógica de negocio" del backend).
+
+## Naming — no es estilo opcional
+
+Componentes `PascalCase` · hooks `use` + camelCase · handlers `handleX` / props `onX` · booleanos `is/has/can/should` · constantes `UPPER_SNAKE_CASE` · archivos no-componente `kebab-case`. Un hook cuyo nombre necesita "And" viola responsabilidad única → dividilo antes de seguir.
+
+## Estado — las tres categorías, siempre explícitas
+
+Local (UI) / Global (sesión, tema) / Servidor (copia temporal de datos del backend). Estado de servidor va con librería especializada (React Query/SWR/Apollo), nunca reimplementación manual de loading/error en un store. No guardes derivable como estado. Detalle: `.cursor/skills/frontend-reference/references/state-data.md`.
+
+## Componentes de datos — por naturaleza del dato, no por tamaño actual
+
+Colección que vive en el backend y crece (productos, usuarios, órdenes) → el componente nace con consumo paginado, búsqueda server-side si el usuario busca, y estados loading/vacío/error — aunque hoy tenga 4 ítems. Colección cerrada (enum, opciones fijas) → lista simple. Pedido literal de "lista pelada" sobre colección unbounded → regla del pedido incompleto. Criterio completo: `.cursor/skills/frontend-reference/references/state-data.md`.
+
+## Siempre activas (NO opt-in — mismo estatus que Seguridad en la constitución)
+
+- **Seguridad frontend**: cero `innerHTML`/`v-html`/`dangerouslySetInnerHTML` con contenido de usuario sin sanitizar (DOMPurify); tokens evaluados contra superficie XSS real (nunca localStorage por default); validación de cliente es UX, la real vive en el servidor. Detalle: `.cursor/skills/frontend-reference/references/security.md`.
+- **Accesibilidad AA (baseline)**: HTML semántico antes que ARIA; operable por teclado; foco visible y gestionado en routing SPA; labels reales en inputs; contraste AA. Detalle: `.cursor/skills/frontend-reference/references/accessibility.md`.
+- **Lenguaje visual**: el aspecto NUNCA sale del default del modelo. Proyecto con UI → modo conformidad elevada: extendé el componente existente y aplicá el oficio (jerarquía, ritmo de spacing, 5 estados, motion, terminación) con los tokens existentes, cero literales de color/spacing/tipografía, token faltante → regla del pedido incompleto (PARÁ y avisá). Sin UI previa o a pedido del dev → modo creación: cuatro decisiones (color, tipografía, layout, elemento signature) escritas y auto-criticadas ANTES de codear. **Piso de oficio innegociable — vale aunque NO cargues la referencia:** iconos de un set real (nunca emoji/unicode como icono, un solo stroke/peso, alineación óptica, cero icono de relleno); superficies del navegador tematizadas (selección, caret, scrollbar, focus ring, `tabular-nums`); sombra con offset+blur (no halo de color); motion con curva con carácter y < 300ms, nunca `transition: all`. Detalle y defaults prohibidos: `.cursor/skills/frontend-reference/references/design-language.md` — cargala ANTES de escribir UI nueva y declará el modo, aunque la tarea sea chica o vaya por ruta trivial. **LEER ANTES DE EDITAR (conformidad): antes de tocar un componente que ya existe, leé y CITÁ el valor actual de lo que vas a modificar — el token de color/hover, el token de spacing, el estado que ya está definido. Prohibido reescribir de memoria un estilo que ya existe: regenerar el hover o el padding sin haber leído el valor actual es lo que produce hover roto (blanco sobre blanco), botones apretados y estilos que contradicen lo que ya estaba bien. Si no leíste el token/estado actual, NO edites. Un valor nuevo donde ya había uno funcionando = pedido incompleto: pará y avisá, no "mejores" por iniciativa.**
+- **CSS**: scoping real (Modules/CSS-in-JS/utility, nunca global suelto); mobile-first; unidades relativas en tipografía; touch targets ≥24px. Detalle: `.cursor/skills/frontend-reference/references/css-responsive.md`.
+
+## Testing (OBLIGATORIO) y observabilidad (opt-in)
+
+- **Tests: NO son opt-in.** Aplica la escala de 3 niveles de la constitución (→ Testing, fuente única). Cómo escribirlos: `.cursor/skills/frontend-reference/references/testing.md` (Testing Trophy).
+- **Observabilidad: SÍ es opt-in.** No se agrega por iniciativa. Cuando se pide: `.cursor/skills/frontend-reference/references/observability.md`.
+
+## Anti-sobreingeniería
+
+No apliques patrón (Container/Presentational, Facade extra, Context, estado global) sin un problema real y actual que lo justifique. Rule of Three para extraer hooks. No micro-frontends ni monorepo tooling sin señal real (ver `.cursor/skills/frontend-reference/references/architecture-scale.md`).

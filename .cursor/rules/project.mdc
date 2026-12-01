@@ -1,0 +1,35 @@
+---
+description: Configuración específica de ESTE proyecto (módulos críticos, particularidades). La constitución es genérica y reusable; lo que cambia por proyecto vive acá.
+alwaysApply: true
+---
+
+# Config del proyecto — PlayNexStore (ecommerce Next.js)
+
+## Identidad
+
+- **Producto:** PlayNexStore — ecommerce (catálogo, carrito, checkout, pedidos).
+- **Stack:** Next.js App Router (frontend + backend en el mismo repo: pages/UI + Route Handlers / Server Actions).
+- **Engram project:** `playnexstore` (`.engram/config.json` + `mcp.json`).
+- **Runtime asumido:** self-hosted (`next start` / Dokploy). Vercel solo si se decide explícito.
+
+## Áreas críticas (disparo barato de Planificación — constitución)
+
+Hasta que existan carpetas reales, estas son las señales de negocio. Cuando nazcan features, alineá globs en `sdd.paths.json`.
+
+- **Auth / sesión** — login, registro, cookies de sesión, roles
+- **Catálogo / productos** — precios de lista, stock visible, media
+- **Carrito / checkout** — precios servidor, totales, impuestos/envío
+- **Pagos** — pasarela, webhooks, idempotency
+- **Pedidos** — estados, cancelación, fulfillment
+- **Admin** — mutaciones privilegiadas sobre catálogo/pedidos/usuarios
+
+## Datos de prueba — una sola fuente
+
+- Los fixtures viven en UN lugar del repo (`/data` o `test/fixtures`) y los consumen mock del front, seed de la DB y tests. Prohibido que cada lado invente datos propios.
+- Campo que el origen no da con certeza → `null` en el fixture, nunca un valor plausible inventado (constitución → Anti-invención).
+
+## Env
+
+- Secretos solo en `.env.local` / entorno de deploy (nunca commiteados).
+- Plantilla pública: `.env.example`.
+- Variables `NEXT_PUBLIC_*` = solo datos no secretos (expuestos al browser).

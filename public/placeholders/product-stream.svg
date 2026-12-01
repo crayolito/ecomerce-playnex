@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300" role="img" aria-label="Producto streaming">
+  <rect width="400" height="300" fill="#151c2b"/>
+  <rect x="60" y="70" width="280" height="160" rx="12" fill="#0B0F19"/>
+  <polygon points="175,120 175,180 235,150" fill="#2563EB"/>
+</svg>

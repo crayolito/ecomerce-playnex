@@ -1,0 +1,41 @@
+{
+  "comment": "Preset BACKEND — copiá a .cursor/sdd.paths.json y ajustá a TUS módulos críticos.",
+  "specRequired": {
+    "paths": [
+      "src/**/wallet/**",
+      "src/**/checkout/**",
+      "src/**/payment*/**",
+      "src/**/auth/**",
+      "src/**/*.cron.ts",
+      "**/migrations/**",
+      "prisma/schema.prisma",
+      "Dockerfile",
+      "nixpacks.toml",
+      "docker-compose*.yml"
+    ],
+    "diffPatterns": [
+      {
+        "regex": "@Cron\\(",
+        "reason": "job periódico"
+      },
+      {
+        "regex": "cron\\.schedule\\(|new CronJob\\(|schedule\\.scheduleJob\\(|setInterval\\(",
+        "reason": "scheduler/loop in-process: ¿reloj o reacción?, ¿in-process o proceso aparte? (jobs-scheduling.md)"
+      },
+      {
+        "regex": "\\b(DROP|TRUNCATE)\\b",
+        "reason": "operación destructiva de datos"
+      },
+      {
+        "regex": "onDelete:\\s*['\"]?(Cascade|CASCADE)",
+        "reason": "cascade sobre datos de negocio"
+      }
+    ]
+  },
+  "specsDir": "specs",
+  "bypassLog": "specs/_bypass.log",
+  "ignore": [
+    "specs/**",
+    "**/*.lock"
+  ]
+}

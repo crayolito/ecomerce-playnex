@@ -1,0 +1,33 @@
+#!/bin/sh
+# Instala el kit SDD en el proyecto actual. Idempotente. Ejecutar desde la raíz del repo: sh .cursor/setup.sh
+set -e
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "✖ No es un repo git. git init primero."; exit 1; }
+cd "$ROOT"
+command -v node >/dev/null || { echo "✖ Falta Node ≥18."; exit 1; }
+
+git config core.hooksPath .cursor/githooks
+chmod +x .cursor/githooks/* .cursor/setup.sh 2>/dev/null || true
+
+grep -qx '.sdd/' .gitignore 2>/dev/null || printf '\n# SDD receipt (local, no se commitea)\n.sdd/\n' >> .gitignore
+mkdir -p specs decisions
+[ -f specs/README.md ]     || printf '# specs/\nUn directorio por feature: explore.md, spec.md, design.md, tasks.md, verify.md. Lo escribe el pipeline SDD; `_bypass.log` lo escribe el hook post-commit.\n' > specs/README.md
+[ -f decisions/README.md ] || printf '# decisions/\nUn archivo por decisión de un solo sentido (ADR). Plantilla: `.cursor/templates/adr.md`. Inmutables una vez `accepted`; se reemplazan con `superseded by`.\n' > decisions/README.md
+touch specs/_bypass.log
+
+if [ -f package.json ] && ! grep -q '"dependency-cruiser"' package.json; then
+  npm i -D dependency-cruiser >/dev/null 2>&1 && echo "✓ dependency-cruiser instalado" || echo "⚠ no pude instalar dependency-cruiser; el gate 'arch' del recibo va a fallar hasta que lo instales"
+fi
+
+if [ -f package.json ]; then
+  TSV=$(node -p "try{require('typescript/package.json').version}catch(e){''}" 2>/dev/null)
+  case "$TSV" in 7*|8*|9*) echo "⚠ TypeScript $TSV: dependency-cruiser no lo soporta (el gate 'arch' falla con '0 módulos cruzados'). Fijá: npm i -D typescript@5";; esac
+fi
+
+node --test .cursor/scripts/sdd/*.test.mjs >/dev/null 2>&1 && echo "✓ tests del kit SDD: verdes" || echo "⚠ tests del kit SDD fallan: corré node --test .cursor/scripts/sdd/*.test.mjs"
+
+echo
+echo "Listo. Ahora, por proyecto (ver .cursor/INICIO.md):"
+echo "  1. .cursor/sdd.paths.json        → globs de paths sensibles de ESTE repo"
+echo "  2. .cursor/sdd.receipt.json      → comandos reales (typecheck, lint, tests)"
+echo "  3. .cursor/dependency-cruiser.cjs → regex de capas según tu estructura"
+echo "  4. .cursor/skills/database/runtime/topology.md → números reales de prod"
