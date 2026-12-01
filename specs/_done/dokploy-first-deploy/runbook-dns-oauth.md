@@ -2,7 +2,9 @@
 
 **Dominio canónico:** `https://playnexstore.com`  
 **VPS / allowlist Vemper:** `187.127.17.128`  
-**Estado DNS 2026-12-01 (pre-fix):** apex/`www` resolvían a `2.57.91.91` (incorrecto).
+**Estado DNS 2026-12-01:** apex/`www` aún resuelven a `2.57.91.91` (parking Hostinger).  
+**Evidencia app en VPS:** `curl -k -H "Host: playnexstore.com" https://187.127.17.128/` → HTML con `<title>PlayNexStore</title>` (Dokploy Traefik OK).  
+Hasta corregir el A record, `https://playnexstore.com` muestra la página “Parked Domain” de Hostinger, **no** la app.
 
 ## 1. DNS Hostinger (obligatorio para HTTPS)
 
