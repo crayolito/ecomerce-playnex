@@ -1,7 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { RelatedProduct } from "../../../../data/product-detail.types";
-import { formatPrice } from "@/features/shop-home/lib/format-price";
 
 type ProductTileMiniProps = {
   product: RelatedProduct;
@@ -9,22 +8,16 @@ type ProductTileMiniProps = {
 
 /**
  * Vista rápida de relacionado — NO reutilizar ProductCard del Home.
- * Solo imagen + nombre (1 línea) + precio "Desde …". Toda la tarjeta es el link.
+ * Imagen dominante (~80–85% del alto) + nombre (1 línea). Sin precio/categoría/CTA.
  */
 export function ProductTileMini({ product }: ProductTileMiniProps) {
-  const priceLabel = formatPrice({
-    amountCents: product.fromPriceCentavos,
-    kind: "desde",
-    currency: "USD",
-  });
-
   return (
     <Link
       href={`/productos/${product.id}`}
-      className="group flex w-36 shrink-0 flex-col gap-2 sm:w-auto"
+      className="group flex flex-col gap-2"
       data-testid="product-tile-mini"
     >
-      <div className="aspect-square w-full overflow-hidden rounded-xl bg-surface">
+      <div className="aspect-[4/5] w-full overflow-hidden rounded-xl bg-surface">
         <Image
           src={product.imageSrc}
           alt={product.imageAlt}
@@ -35,7 +28,6 @@ export function ProductTileMini({ product }: ProductTileMiniProps) {
         />
       </div>
       <p className="truncate text-sm font-medium text-text">{product.name}</p>
-      <p className="text-xs tabular-nums text-muted">{priceLabel}</p>
     </Link>
   );
 }
