@@ -33,10 +33,10 @@ function toRelatedProduct(product: Product): RelatedProduct {
   };
 }
 
-/** Relacionados: misma categoría, excluye el actual, 6–8 ítems. */
+/** Relacionados: misma categoría, excluye el actual, una fila corta (≤6). */
 export function getRelatedProducts(
   product: Product,
-  limit = 8,
+  limit = 6,
 ): RelatedProduct[] {
   return productDetailMocks.products
     .filter(

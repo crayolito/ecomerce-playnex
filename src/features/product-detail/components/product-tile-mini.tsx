@@ -7,17 +7,16 @@ type ProductTileMiniProps = {
 };
 
 /**
- * Vista rápida de relacionado — NO reutilizar ProductCard del Home.
- * Imagen dominante (~80–85% del alto) + nombre (1 línea). Sin precio/categoría/CTA.
+ * Tile chico de una fila: imagen cuadrada + nombre en 1 línea.
  */
 export function ProductTileMini({ product }: ProductTileMiniProps) {
   return (
     <Link
       href={`/productos/${product.id}`}
-      className="group flex flex-col gap-2"
+      className="group flex min-w-0 flex-col gap-1.5"
       data-testid="product-tile-mini"
     >
-      <div className="aspect-[4/5] w-full overflow-hidden rounded-xl bg-surface">
+      <div className="aspect-square w-full overflow-hidden rounded-lg bg-surface">
         <Image
           src={product.imageSrc}
           alt={product.imageAlt}
@@ -27,7 +26,9 @@ export function ProductTileMini({ product }: ProductTileMiniProps) {
           className="h-full w-full object-cover transition-[filter] duration-150 ease-out group-hover:brightness-110"
         />
       </div>
-      <p className="truncate text-sm font-medium text-text">{product.name}</p>
+      <p className="truncate text-xs font-medium text-text sm:text-sm">
+        {product.name}
+      </p>
     </Link>
   );
 }

@@ -6,12 +6,14 @@ type ProductHeroProps = {
   product: Product;
 };
 
-/** ProductTile fijo (120–160px). */
+/** ProductTile fijo (120–160px), centrado sobre la categoría. */
 const TILE_PX = 144;
-/** Alto del banner de categoría (compacto). */
-const BANNER_PX = 160;
+/** Alto del banner de categoría. */
+const BANNER_PX = 168;
 /** Cuánto sobresale el tile por debajo del banner. */
-const TILE_OVERHANG_PX = 48;
+const TILE_OVERHANG_PX = 40;
+/** Espacio extra bajo el tile para categoría + título centrados. */
+const TITLE_BLOCK_PX = 72;
 
 function PromotionBadge({
   porcentajeDescuento,
@@ -57,9 +59,8 @@ function ProductTile({ src, alt }: { src: string; alt: string }) {
 }
 
 /**
- * Banner de categoría compacto + ProductTile ENCIMA (sobresale abajo).
- * Alturas/posicionamiento en style inline: utilities inset/h-* no están
- * entrando al CSS generado en este entorno.
+ * Imagen de categoría a todo el ancho + imagen de producto centrada encima.
+ * Sin pegar el tile a los bordes laterales de la tienda.
  */
 export function ProductHero({ product }: ProductHeroProps) {
   const tileSrc = product.tileSrc ?? product.imageSrc;
@@ -70,10 +71,9 @@ export function ProductHero({ product }: ProductHeroProps) {
     <header
       className="relative w-full bg-bg"
       data-testid="product-hero"
-      style={{ paddingBottom: TILE_OVERHANG_PX }}
+      style={{ paddingBottom: TILE_OVERHANG_PX + TITLE_BLOCK_PX }}
     >
       <div className="relative w-full" style={{ height: BANNER_PX }}>
-        {/* Capa categoría: full-bleed bajo el header */}
         <div
           className="overflow-hidden"
           style={{
@@ -109,7 +109,7 @@ export function ProductHero({ product }: ProductHeroProps) {
               width: "100%",
               height: "100%",
               background:
-                "linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 75%, transparent) 40%, color-mix(in srgb, var(--color-bg) 35%, transparent) 100%)",
+                "linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 70%, transparent) 45%, color-mix(in srgb, var(--color-bg) 30%, transparent) 100%)",
               pointerEvents: "none",
               zIndex: 10,
             }}
@@ -122,7 +122,7 @@ export function ProductHero({ product }: ProductHeroProps) {
           ) : null}
         </div>
 
-        {/* Tile sobre la categoría, colgando hacia el contenido */}
+        {/* Tile + título centrados (no al borde lateral) */}
         <div
           className="z-20"
           style={{
@@ -133,16 +133,13 @@ export function ProductHero({ product }: ProductHeroProps) {
             transform: `translateY(${TILE_OVERHANG_PX}px)`,
           }}
         >
-          <div className="mx-auto flex w-full max-w-6xl flex-row items-end gap-4 px-4 sm:gap-5 sm:px-6">
+          <div className="mx-auto flex w-full max-w-6xl flex-col items-center gap-3 px-4 text-center sm:px-6">
             <ProductTile src={tileSrc} alt={tileAlt} />
-            <div
-              className="min-w-0 flex-1"
-              style={{ paddingBottom: TILE_OVERHANG_PX + 8 }}
-            >
-              <p className="text-sm font-semibold uppercase tracking-wide text-muted sm:text-base">
+            <div className="min-w-0 max-w-xl" style={{ paddingBottom: 4 }}>
+              <p className="text-sm font-semibold uppercase tracking-wide text-muted">
                 {product.category}
               </p>
-              <h1 className="mt-1 line-clamp-2 text-xl font-bold tracking-tight text-text sm:text-2xl lg:text-3xl">
+              <h1 className="mt-1 line-clamp-2 text-xl font-bold tracking-tight text-text sm:text-2xl">
                 {product.name}
               </h1>
             </div>

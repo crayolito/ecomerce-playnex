@@ -64,8 +64,8 @@ async function ProductDetailBody({ params }: ProductDetailPageProps) {
 function ProductDetailFallback() {
   return (
     <div className="flex flex-col" aria-busy="true" aria-live="polite">
-      <div className="w-full bg-surface" style={{ height: 148 }} />
-      <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 pt-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)] lg:gap-14">
+      <div className="w-full bg-surface" style={{ height: 168 }} />
+      <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 pt-14 sm:px-6 md:grid-cols-[minmax(0,1.55fr)_minmax(260px,0.9fr)] md:gap-8">
         <div className="flex flex-col gap-4">
           <div className="h-8 w-2/3 rounded-md bg-surface" />
           <div className="h-24 w-full rounded-md bg-surface" />

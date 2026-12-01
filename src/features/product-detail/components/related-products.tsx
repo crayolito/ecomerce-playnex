@@ -7,7 +7,7 @@ type RelatedProductsProps = {
 };
 
 /**
- * Grid fijo 2 / 4–5. Título corto y claro, sin ruido.
+ * Una sola fila compacta: pocos ítems, sin forzar scroll largo.
  */
 export function RelatedProducts({ products, category }: RelatedProductsProps) {
   if (products.length === 0) {
@@ -17,17 +17,17 @@ export function RelatedProducts({ products, category }: RelatedProductsProps) {
   return (
     <section
       aria-labelledby="related-products-heading"
-      className="mt-8 flex flex-col gap-4 border-t border-surface pt-8"
+      className="flex flex-col gap-3 border-t border-surface pt-6"
       data-testid="related-products"
     >
       <h2
         id="related-products-heading"
-        className="text-base font-semibold text-text"
+        className="text-sm font-semibold text-text"
       >
-        Similares · {category}
+        También te puede interesar · {category}
       </h2>
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-5">
+      <div className="grid grid-cols-4 gap-3 sm:grid-cols-5 md:grid-cols-6">
         {products.map((product) => (
           <ProductTileMini key={product.id} product={product} />
         ))}

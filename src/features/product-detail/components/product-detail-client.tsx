@@ -82,17 +82,16 @@ export function ProductDetailClient({ product }: ProductDetailClientProps) {
   const modalOpen = modalKind !== null;
   const modalPreset =
     modalKind === "variant" ? variantUnavailableModal : paymentFailedModal;
-  const relatedProducts = getRelatedProducts(product, 8);
+  const relatedProducts = getRelatedProducts(product, 6);
 
   return (
     <div className="flex flex-col">
-      {/* Full-bleed bajo el Header: imagen horizontal a todo el ancho */}
       <ProductHero product={product} />
 
-      {/* Espacio bajo el tile colgante; separación clara entre precios y resumen */}
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-12 px-4 pb-10 pt-12 sm:px-6 sm:pt-14">
-        <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] lg:items-start lg:gap-16 xl:gap-20">
-          <div className="flex flex-col gap-10">
+      {/* 2 columnas: precios | resumen — bien encajadas */}
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 pb-10 pt-14 sm:px-6 sm:pt-16">
+        <div className="grid gap-8 md:grid-cols-[minmax(0,1.55fr)_minmax(260px,0.9fr)] md:items-start md:gap-8 lg:gap-10">
+          <div className="flex flex-col gap-8">
             <VariantSelector
               variants={product.variants}
               selectedVariantId={selectedVariantId}
