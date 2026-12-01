@@ -20,7 +20,7 @@ export function VariantSelector({
   return (
     <section aria-labelledby="variant-step-heading" className="flex flex-col gap-4">
       <h2 id="variant-step-heading" className="text-base font-semibold text-text">
-        1. Selecciona tu variante
+        Selecciona el precio
       </h2>
 
       <div className="grid grid-cols-3 gap-3">
