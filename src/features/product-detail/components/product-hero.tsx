@@ -7,7 +7,11 @@ type ProductHeroProps = {
 };
 
 /** ProductTile fijo (120–160px). */
-const TILE_PX = 136;
+const TILE_PX = 144;
+/** Alto del banner de categoría (compacto). */
+const BANNER_PX = 160;
+/** Cuánto sobresale el tile por debajo del banner. */
+const TILE_OVERHANG_PX = 48;
 
 function PromotionBadge({
   porcentajeDescuento,
@@ -19,7 +23,8 @@ function PromotionBadge({
   const label = etiqueta?.trim() || "Oferta";
   return (
     <div
-      className="absolute right-4 top-4 z-30 flex items-center gap-2 sm:right-6"
+      className="absolute z-30 flex items-center gap-2"
+      style={{ top: 12, right: 16 }}
       data-testid="promotion-badge"
     >
       <span className="rounded-md bg-brand px-2.5 py-1 text-xs font-semibold text-text">
@@ -36,7 +41,7 @@ function ProductTile({ src, alt }: { src: string; alt: string }) {
   return (
     <div
       data-testid="product-tile"
-      className="shrink-0 overflow-hidden rounded-xl bg-surface shadow-[0_4px_16px_rgba(0,0,0,0.4)] ring-1 ring-surface"
+      className="shrink-0 overflow-hidden rounded-xl bg-surface shadow-[0_8px_24px_rgba(0,0,0,0.55)] ring-1 ring-surface"
       style={{ width: TILE_PX, height: TILE_PX }}
     >
       <Image
@@ -52,8 +57,9 @@ function ProductTile({ src, alt }: { src: string; alt: string }) {
 }
 
 /**
- * Banner full-bleed bajo el Header.
- * Imagen panorámica a todo el ancho; tile + textos alineados al gutters de la tienda (max-w-6xl).
+ * Banner de categoría compacto + ProductTile ENCIMA (sobresale abajo).
+ * Alturas/posicionamiento en style inline: utilities inset/h-* no están
+ * entrando al CSS generado en este entorno.
  */
 export function ProductHero({ product }: ProductHeroProps) {
   const tileSrc = product.tileSrc ?? product.imageSrc;
@@ -62,42 +68,81 @@ export function ProductHero({ product }: ProductHeroProps) {
 
   return (
     <header
-      className="relative w-full overflow-hidden bg-bg"
+      className="relative w-full bg-bg"
       data-testid="product-hero"
+      style={{ paddingBottom: TILE_OVERHANG_PX }}
     >
-      <div
-        className="relative w-full aspect-[5/2] sm:aspect-[3/1]"
-        style={{ minHeight: TILE_PX + 64 }}
-      >
-        <Image
-          src={product.imageSrc}
-          alt={product.imageAlt}
-          width={product.imageWidth}
-          height={product.imageHeight}
-          unoptimized
-          priority
-          className="absolute inset-0 z-0 h-full w-full object-cover"
-        />
-
+      <div className="relative w-full" style={{ height: BANNER_PX }}>
+        {/* Capa categoría: full-bleed bajo el header */}
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[65%] bg-gradient-to-t from-bg via-bg/70 to-transparent"
-        />
-
-        {showPromo && product.promotion ? (
-          <PromotionBadge
-            porcentajeDescuento={product.promotion.porcentajeDescuento}
-            etiqueta={product.promotion.etiqueta}
+          className="overflow-hidden"
+          style={{
+            position: "absolute",
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+          }}
+        >
+          <Image
+            src={product.imageSrc}
+            alt={product.imageAlt}
+            width={product.imageWidth}
+            height={product.imageHeight}
+            unoptimized
+            priority
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+            }}
           />
-        ) : null}
+          <div
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: "100%",
+              height: "100%",
+              background:
+                "linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 75%, transparent) 40%, color-mix(in srgb, var(--color-bg) 35%, transparent) 100%)",
+              pointerEvents: "none",
+              zIndex: 10,
+            }}
+          />
+          {showPromo && product.promotion ? (
+            <PromotionBadge
+              porcentajeDescuento={product.promotion.porcentajeDescuento}
+              etiqueta={product.promotion.etiqueta}
+            />
+          ) : null}
+        </div>
 
-        {/* Overlay alineado a los márgenes razonables de la tienda */}
-        <div className="absolute inset-x-0 bottom-0 z-20">
-          <div className="mx-auto flex w-full max-w-6xl flex-row items-center gap-4 px-4 pb-5 pt-3 sm:gap-5 sm:px-6 sm:pb-6">
+        {/* Tile sobre la categoría, colgando hacia el contenido */}
+        <div
+          className="z-20"
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            bottom: 0,
+            transform: `translateY(${TILE_OVERHANG_PX}px)`,
+          }}
+        >
+          <div className="mx-auto flex w-full max-w-6xl flex-row items-end gap-4 px-4 sm:gap-5 sm:px-6">
             <ProductTile src={tileSrc} alt={tileAlt} />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm text-muted">{product.category}</p>
-              <h1 className="mt-1 line-clamp-2 text-2xl font-bold tracking-tight text-text sm:text-3xl">
+            <div
+              className="min-w-0 flex-1"
+              style={{ paddingBottom: TILE_OVERHANG_PX + 8 }}
+            >
+              <p className="text-sm font-semibold uppercase tracking-wide text-muted sm:text-base">
+                {product.category}
+              </p>
+              <h1 className="mt-1 line-clamp-2 text-xl font-bold tracking-tight text-text sm:text-2xl lg:text-3xl">
                 {product.name}
               </h1>
             </div>

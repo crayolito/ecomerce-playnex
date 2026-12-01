@@ -89,9 +89,9 @@ export function ProductDetailClient({ product }: ProductDetailClientProps) {
       {/* Full-bleed bajo el Header: imagen horizontal a todo el ancho */}
       <ProductHero product={product} />
 
-      {/* Aire claro entre el banner y el bloque de compra / precios */}
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 pb-10 pt-10 sm:gap-12 sm:px-6 sm:pt-12">
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] lg:items-start lg:gap-10">
+      {/* Espacio bajo el tile colgante; separación clara entre precios y resumen */}
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-12 px-4 pb-10 pt-12 sm:px-6 sm:pt-14">
+        <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] lg:items-start lg:gap-16 xl:gap-20">
           <div className="flex flex-col gap-10">
             <VariantSelector
               variants={product.variants}
