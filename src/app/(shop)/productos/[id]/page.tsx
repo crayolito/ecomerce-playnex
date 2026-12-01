@@ -35,7 +35,7 @@ export default function ProductDetailPage({ params }: ProductDetailPageProps) {
         cartCount={cartCount}
       />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-8 pt-4 sm:px-6 sm:pt-5">
         <Suspense fallback={<ProductDetailFallback />}>
           <ProductDetailBody params={params} />
         </Suspense>
