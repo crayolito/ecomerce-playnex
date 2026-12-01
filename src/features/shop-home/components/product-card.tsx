@@ -1,4 +1,6 @@
 import Image from "next/image";
+import Link from "next/link";
+import { getProductById } from "../../../../data/product-detail";
 import type { Badge, Product } from "../../../../data/shop-home.types";
 import { formatPrice } from "../lib/format-price";
 import { CategoryIcon } from "./category-icon";
@@ -15,8 +17,14 @@ const BADGE_LABEL: Record<Badge, string> = {
   "mas-vendido": "Más vendido",
 };
 
+const CTA_CLASS =
+  "min-h-10 rounded-lg bg-action px-4 py-2 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100";
+
 export function ProductCard({ product }: ProductCardProps) {
   const isSoldOut = product.stock === "agotado";
+  const hasDetail = Boolean(getProductById(product.id));
+  const canNavigate = !isSoldOut && hasDetail;
+  const detailHref = `/productos/${product.id}`;
 
   return (
     <article className="flex h-full flex-col overflow-hidden rounded-xl bg-surface">
@@ -26,14 +34,27 @@ export function ProductCard({ product }: ProductCardProps) {
             {BADGE_LABEL[product.badge]}
           </span>
         ) : null}
-        <Image
-          src={product.imageSrc}
-          alt={product.imageAlt}
-          width={product.imageWidth}
-          height={product.imageHeight}
-          unoptimized
-          className="h-full w-full object-cover"
-        />
+        {canNavigate ? (
+          <Link href={detailHref} className="block h-full w-full">
+            <Image
+              src={product.imageSrc}
+              alt={product.imageAlt}
+              width={product.imageWidth}
+              height={product.imageHeight}
+              unoptimized
+              className="h-full w-full object-cover"
+            />
+          </Link>
+        ) : (
+          <Image
+            src={product.imageSrc}
+            alt={product.imageAlt}
+            width={product.imageWidth}
+            height={product.imageHeight}
+            unoptimized
+            className="h-full w-full object-cover"
+          />
+        )}
       </div>
 
       <div className="flex flex-1 flex-col gap-3 p-4">
@@ -42,7 +63,18 @@ export function ProductCard({ product }: ProductCardProps) {
           <span>{product.category}</span>
         </div>
 
-        <h3 className="text-base font-semibold text-text">{product.name}</h3>
+        {canNavigate ? (
+          <h3 className="text-base font-semibold text-text">
+            <Link
+              href={detailHref}
+              className="transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            >
+              {product.name}
+            </Link>
+          </h3>
+        ) : (
+          <h3 className="text-base font-semibold text-text">{product.name}</h3>
+        )}
 
         <p className="truncate text-sm text-muted">{product.description}</p>
 
@@ -54,13 +86,20 @@ export function ProductCard({ product }: ProductCardProps) {
           {isSoldOut ? "Agotado" : "En stock"}
         </p>
 
-        <button
-          type="button"
-          disabled={isSoldOut}
-          className="min-h-10 rounded-lg bg-action px-4 py-2 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100"
-        >
-          Comprar
-        </button>
+        {canNavigate ? (
+          <Link
+            href={detailHref}
+            className={[CTA_CLASS, "inline-flex items-center justify-center"].join(
+              " ",
+            )}
+          >
+            Comprar
+          </Link>
+        ) : (
+          <button type="button" disabled className={CTA_CLASS}>
+            Comprar
+          </button>
+        )}
       </div>
     </article>
   );
