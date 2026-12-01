@@ -10,8 +10,8 @@ type RequiredFieldsFormProps = {
 
 /**
  * Campos desde RequiredField[] del mock — sin hardcode de labels.
- * Estados visuales: vacío / error (touched+vacío en required) / default (con valor).
- * Sin validación de formato email.
+ * Estados visuales: vacío / completado / error (touched+vacío en required).
+ * Sin validación de formato.
  */
 export function RequiredFieldsForm({
   fields,
@@ -32,7 +32,7 @@ export function RequiredFieldsForm({
           ? "error"
           : isEmpty
             ? "empty"
-            : "default";
+            : "completed";
 
         const inputId = `field-${field.id}`;
         const errorId = `${inputId}-error`;
@@ -87,13 +87,13 @@ export function RequiredFieldsForm({
                 aria-describedby={showError ? errorId : undefined}
                 onChange={(event) => onChange(field.id, event.target.value)}
                 onBlur={() => onBlur(field.id)}
-                className={["min-h-10", sharedClassName].join(" ")}
+                className={["min-h-11", sharedClassName].join(" ")}
               />
             )}
 
             {showError ? (
               <p id={errorId} role="alert" className="text-xs text-action">
-                Completá este campo para continuar.
+                Este campo es requerido
               </p>
             ) : null}
           </div>

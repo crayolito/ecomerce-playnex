@@ -109,7 +109,7 @@ export function StatusModal({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className="mx-auto w-full max-w-lg rounded-2xl border border-surface bg-surface p-5 sm:p-6 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+        className="mx-auto w-full max-w-lg rounded-2xl border border-surface bg-surface p-5 shadow-elevate-lg outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action sm:p-6"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex flex-col gap-4">
@@ -128,14 +128,14 @@ export function StatusModal({
             <button
               type="button"
               onClick={onPrimary}
-              className="min-h-11 rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              className="elevate-interactive min-h-11 rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
               {primaryLabel}
             </button>
             <button
               type="button"
               onClick={onSecondary}
-              className="min-h-11 rounded-lg px-4 py-2.5 text-sm font-medium text-muted transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              className="elevate-interactive min-h-11 rounded-lg px-4 py-2.5 text-sm font-medium text-muted hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
               {secondaryLabel}
             </button>

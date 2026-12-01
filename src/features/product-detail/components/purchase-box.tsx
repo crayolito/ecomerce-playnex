@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type {
   Product,
   RequiredField,
@@ -15,12 +16,16 @@ type PurchaseBoxProps = {
   quantity: number;
   fieldValues: Record<string, string>;
   fieldTouched: Record<string, boolean>;
+  pedidoHref: string;
   onQuantityChange: (qty: number) => void;
   onFieldChange: (fieldId: string, value: string) => void;
   onFieldBlur: (fieldId: string) => void;
-  /** Dispara el flujo mock de Continuar (status modal en el padre). */
-  onContinue: () => void;
+  /** Oculta el CTA desktop cuando el bottom bar mobile lo reemplaza en viewport angosto. */
+  hideMobileCta?: boolean;
 };
+
+const CTA_CLASS =
+  "inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100";
 
 function requiredFieldsFilled(
   fields: RequiredField[],
@@ -31,21 +36,31 @@ function requiredFieldsFilled(
     .every((field) => (values[field.id] ?? "").trim() !== "");
 }
 
+/**
+ * Contenido de la caja de compra.
+ * Sticky vive en el <aside> del layout padre (lg+).
+ * En mobile el CTA vive en PurchaseBottomBar.
+ */
 export function PurchaseBox({
   product,
   selectedVariant,
   quantity,
   fieldValues,
   fieldTouched,
+  pedidoHref,
   onQuantityChange,
   onFieldChange,
   onFieldBlur,
-  onContinue,
+  hideMobileCta = true,
 }: PurchaseBoxProps) {
+  const variantAvailable =
+    selectedVariant !== null && selectedVariant.stock === "available";
+
   const canContinue =
-    selectedVariant !== null &&
+    variantAvailable &&
     requiredFieldsFilled(product.requiredFields, fieldValues);
 
+  const stepperDisabled = !variantAvailable;
   const maxQuantity = selectedVariant?.maxQuantity;
   const unitEffective = selectedVariant
     ? effectiveUnitPriceCentavos(
@@ -55,17 +70,17 @@ export function PurchaseBox({
     : null;
 
   return (
-    <aside
+    <div
       aria-label="Caja de compra"
-      className="rounded-2xl border border-surface bg-surface p-4 lg:sticky lg:top-24"
+      className="rounded-2xl bg-surface p-3.5 shadow-elevate-md sm:p-4"
     >
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4 sm:gap-5">
         <div className="flex flex-col gap-1">
           <h2 className="text-base font-semibold text-text">Resumen del pedido</h2>
           <p className="text-sm text-muted">
             {selectedVariant && unitEffective !== null
               ? `${selectedVariant.name} · ${formatVariantPrice(unitEffective)}`
-              : "Elegí un precio para continuar"}
+              : "Elegí una variante para continuar"}
           </p>
         </div>
 
@@ -73,6 +88,7 @@ export function PurchaseBox({
           value={quantity}
           min={1}
           max={maxQuantity}
+          disabled={stepperDisabled}
           onChange={onQuantityChange}
         />
 
@@ -90,18 +106,48 @@ export function PurchaseBox({
           serviceFeeCentavos={product.serviceFeeCentavos}
         />
 
-        {/* CTA mock: abre StatusModal en el padre (sin checkout real). */}
-        <button
-          type="button"
-          disabled={!canContinue}
-          onClick={() => {
-            if (canContinue) onContinue();
-          }}
-          className="min-h-11 w-full rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100"
-        >
-          Continuar
-        </button>
+        <div className={hideMobileCta ? "hidden lg:block" : undefined}>
+          {canContinue ? (
+            <Link href={pedidoHref} className={CTA_CLASS}>
+              Continuar
+            </Link>
+          ) : (
+            <button type="button" disabled className={CTA_CLASS}>
+              Continuar
+            </button>
+          )}
+        </div>
       </div>
-    </aside>
+    </div>
   );
+}
+
+export function computePurchaseCanContinue(
+  product: Product,
+  selectedVariant: Variant | null,
+  fieldValues: Record<string, string>,
+): boolean {
+  const variantAvailable =
+    selectedVariant !== null && selectedVariant.stock === "available";
+  return (
+    variantAvailable &&
+    requiredFieldsFilled(product.requiredFields, fieldValues)
+  );
+}
+
+export function computePurchaseTotalCentavos(
+  product: Product,
+  selectedVariant: Variant | null,
+  quantity: number,
+): number | null {
+  if (!selectedVariant) return null;
+  const unit = effectiveUnitPriceCentavos(
+    selectedVariant.precioCentavos,
+    product.promotion,
+  );
+  const fee =
+    typeof product.serviceFeeCentavos === "number"
+      ? product.serviceFeeCentavos
+      : 0;
+  return unit * quantity + fee;
 }

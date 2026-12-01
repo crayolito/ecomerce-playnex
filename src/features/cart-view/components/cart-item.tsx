@@ -1,0 +1,216 @@
+"use client";
+
+import Link from "next/link";
+import type { CartItem as CartItemModel } from "../../../../data/cart-view.types";
+import { formatVariantPrice } from "@/features/product-detail/lib/format-variant-price";
+import { lineTotalCentavos } from "../lib/cart-totals";
+import { ProductTile } from "./product-tile";
+
+type CartItemProps = {
+  item: CartItemModel;
+  onQuantityChange: (id: string, quantity: number) => void;
+  onRemove: (id: string) => void;
+};
+
+const STEPPER_BTN =
+  "flex min-h-11 min-w-11 items-center justify-center rounded-md text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100";
+
+export function CartItem({ item, onQuantityChange, onRemove }: CartItemProps) {
+  const isOos = !item.disponible;
+  const qtyLabelId = `cart-qty-${item.id}`;
+  const lineTotal = lineTotalCentavos(item);
+  const hasEditableField =
+    typeof item.requiredFieldValue === "string" &&
+    item.requiredFieldValue.trim() !== "";
+
+  return (
+    <article
+      data-testid={isOos ? "cart-item-oos" : "cart-item"}
+      className={[
+        "elevate-interactive relative flex flex-col gap-4 rounded-2xl border border-surface bg-surface p-4 sm:flex-row sm:gap-5",
+        isOos ? "opacity-60" : "",
+      ].join(" ")}
+    >
+      <button
+        type="button"
+        aria-label={`Eliminar ${item.nombre}`}
+        onClick={() => onRemove(item.id)}
+        className="absolute top-3 right-3 flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-[filter,color] duration-150 ease-out hover:text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+      >
+        <TrashIcon />
+      </button>
+
+      <ProductTile src={item.imagenUrl} alt={item.nombre} />
+
+      <div className="flex min-w-0 flex-1 flex-col gap-3 pr-10">
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold text-text">{item.nombre}</h2>
+            {isOos ? (
+              <span className="rounded-md border border-surface bg-bg px-2 py-0.5 text-xs font-medium text-muted">
+                Ya no disponible
+              </span>
+            ) : null}
+            {item.entregaInstantanea ? (
+              <span className="rounded-md border border-surface bg-bg px-2 py-0.5 text-xs font-medium text-action">
+                Entrega instantánea
+              </span>
+            ) : null}
+          </div>
+          <p className="text-sm text-muted">
+            {item.categoria} · {item.varianteNombre}
+          </p>
+        </div>
+
+        {hasEditableField ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-muted">Entrega:</span>
+            <span className="text-text">{item.requiredFieldValue}</span>
+            <Link
+              href={`/productos/${item.productId}`}
+              className="font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            >
+              Editar
+            </Link>
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <CompactQuantityStepper
+            value={item.cantidad}
+            labelId={qtyLabelId}
+            disabled={isOos}
+            onChange={(next) => onQuantityChange(item.id, next)}
+          />
+
+          <div className="flex flex-col items-end gap-0.5">
+            <p className="text-xs text-muted tabular-nums">
+              {formatVariantPrice(item.precioUnitarioCentavos)} × {item.cantidad}
+            </p>
+            <p className="text-sm font-semibold tabular-nums text-text">
+              {formatVariantPrice(lineTotal)}
+            </p>
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function CompactQuantityStepper({
+  value,
+  labelId,
+  disabled,
+  onChange,
+  min = 1,
+}: {
+  value: number;
+  labelId: string;
+  disabled: boolean;
+  onChange: (next: number) => void;
+  min?: number;
+}) {
+  const atMin = disabled || value <= min;
+
+  return (
+    <div className="flex flex-col gap-1">
+      <span id={labelId} className="sr-only">
+        Cantidad
+      </span>
+      <div
+        className={[
+          "inline-flex items-center gap-1 rounded-lg bg-bg p-1",
+          disabled ? "opacity-40" : "",
+        ].join(" ")}
+        role="group"
+        aria-labelledby={labelId}
+        aria-disabled={disabled || undefined}
+      >
+        <button
+          type="button"
+          aria-label="Disminuir cantidad"
+          disabled={atMin}
+          onClick={() => onChange(Math.max(min, value - 1))}
+          className={STEPPER_BTN}
+        >
+          <MinusIcon />
+        </button>
+        <span
+          aria-live="polite"
+          className="min-w-10 text-center text-sm font-medium tabular-nums text-text"
+        >
+          {value}
+        </span>
+        <button
+          type="button"
+          aria-label="Aumentar cantidad"
+          disabled={disabled}
+          onClick={() => onChange(value + 1)}
+          className={STEPPER_BTN}
+        >
+          <PlusIcon />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function MinusIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M3.5 8h9"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M8 3.5v9M3.5 8h9"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 6h18" />
+      <path d="M8 6V4h8v2" />
+      <path d="M19 6l-1 14H6L5 6" />
+      <path d="M10 11v6" />
+      <path d="M14 11v6" />
+    </svg>
+  );
+}

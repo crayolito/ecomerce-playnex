@@ -1,0 +1,113 @@
+import type { CartPromotion } from "../../../../data/cart-view.types";
+import { formatVariantPrice } from "@/features/product-detail/lib/format-variant-price";
+import type { CartTotals } from "../lib/cart-totals";
+
+type OrderSummaryProps = {
+  totals: CartTotals;
+  itemCount: number;
+  promotion?: CartPromotion | null;
+  checkoutDisabled: boolean;
+  onCheckout?: () => void;
+};
+
+const CTA_CLASS =
+  "inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100";
+
+/**
+ * Resumen del carrito — componente propio (no extender PriceBreakdown).
+ */
+export function OrderSummary({
+  totals,
+  itemCount,
+  promotion,
+  checkoutDisabled,
+  onCheckout,
+}: OrderSummaryProps) {
+  const productoLabel =
+    itemCount === 1 ? "1 producto" : `${itemCount} productos`;
+
+  return (
+    <div
+      data-testid="order-summary"
+      className="rounded-2xl bg-surface p-3.5 shadow-elevate-md sm:p-4"
+    >
+      <div className="flex flex-col gap-4 sm:gap-5">
+        <h2 className="text-base font-semibold text-text">
+          Resumen del pedido
+        </h2>
+
+        <dl className="flex flex-col gap-2 text-sm">
+          <div className="flex items-center justify-between gap-3">
+            <dt className="text-muted">Subtotal ({productoLabel})</dt>
+            <dd className="tabular-nums text-text">
+              {formatVariantPrice(totals.subtotalCentavos)}
+            </dd>
+          </div>
+
+          {totals.showDiscount ? (
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-action">
+                {promotion?.etiqueta?.trim() || "Descuento"}
+              </dt>
+              <dd className="tabular-nums text-action">
+                −{formatVariantPrice(totals.descuentoCentavos)}
+              </dd>
+            </div>
+          ) : null}
+
+          {totals.showFee ? (
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-muted">Cargo de servicio</dt>
+              <dd className="tabular-nums text-text">
+                {formatVariantPrice(totals.feeCentavos)}
+              </dd>
+            </div>
+          ) : null}
+
+          <div className="flex items-center justify-between gap-3 border-t border-bg pt-2">
+            <dt className="font-semibold text-text">Total</dt>
+            <dd className="font-semibold tabular-nums text-text">
+              {formatVariantPrice(totals.totalCentavos)}
+            </dd>
+          </div>
+        </dl>
+
+        <div className="hidden lg:block">
+          <button
+            type="button"
+            data-testid="cart-checkout-cta"
+            disabled={checkoutDisabled}
+            onClick={onCheckout}
+            className={CTA_CLASS}
+          >
+            Proceder al pago →
+          </button>
+        </div>
+
+        <p className="hidden items-center justify-center gap-1.5 text-xs text-muted lg:flex">
+          <LockIcon />
+          <span>Pago seguro y encriptado</span>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function LockIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </svg>
+  );
+}

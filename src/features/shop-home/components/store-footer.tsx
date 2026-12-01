@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { FooterLinkGroup } from "../../../../data/shop-home.types";
+import { WordMark } from "@/components/word-mark";
 
 type StoreFooterProps = {
   description: string;
@@ -28,7 +29,7 @@ export function StoreFooter({
               height={48}
               className="h-12 w-12 object-contain"
             />
-            <span className="text-lg font-semibold text-text">PlayNexStore</span>
+            <WordMark />
           </Link>
           <p className="max-w-sm text-sm text-muted">{description}</p>
           <ul className="flex items-center gap-2" aria-label="Redes sociales">
@@ -36,7 +37,7 @@ export function StoreFooter({
               <a
                 href="#"
                 aria-label="Instagram de PlayNexStore"
-                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-muted transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
               >
                 <InstagramIcon />
               </a>
@@ -45,7 +46,7 @@ export function StoreFooter({
               <a
                 href="#"
                 aria-label="X de PlayNexStore"
-                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-muted transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
               >
                 <XIcon />
               </a>
@@ -54,7 +55,7 @@ export function StoreFooter({
               <a
                 href="#"
                 aria-label="YouTube de PlayNexStore"
-                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-muted transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
               >
                 <YouTubeIcon />
               </a>
@@ -73,7 +74,7 @@ export function StoreFooter({
                   <li key={link.label}>
                     <a
                       href={link.href}
-                      className="text-sm text-muted transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                      className="inline-flex min-h-11 items-center text-sm text-muted transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
                     >
                       {link.label}
                     </a>
@@ -87,9 +88,7 @@ export function StoreFooter({
 
       <div className="border-t border-bg">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <p className="text-sm font-semibold tracking-tight text-text">
-            PlayNexStore
-          </p>
+          <WordMark sizeClassName="text-sm font-semibold tracking-tight" />
           <p className="text-xs text-muted">{copyright}</p>
         </div>
       </div>

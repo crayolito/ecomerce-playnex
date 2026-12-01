@@ -7,7 +7,7 @@ type RelatedProductsProps = {
 };
 
 /**
- * Una sola fila compacta: pocos ítems, sin forzar scroll largo.
+ * Grid fijo (no carrusel): 2 cols móvil, 4–5 desktop.
  */
 export function RelatedProducts({ products, category }: RelatedProductsProps) {
   if (products.length === 0) {
@@ -17,7 +17,7 @@ export function RelatedProducts({ products, category }: RelatedProductsProps) {
   return (
     <section
       aria-labelledby="related-products-heading"
-      className="flex flex-col gap-3 border-t border-surface pt-6"
+      className="flex flex-col gap-3 border-t border-surface pt-5 sm:pt-6"
       data-testid="related-products"
     >
       <h2
@@ -27,7 +27,7 @@ export function RelatedProducts({ products, category }: RelatedProductsProps) {
         También te puede interesar · {category}
       </h2>
 
-      <div className="grid grid-cols-4 gap-3 sm:grid-cols-5 md:grid-cols-6">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-4 lg:grid-cols-5">
         {products.map((product) => (
           <ProductTileMini key={product.id} product={product} />
         ))}

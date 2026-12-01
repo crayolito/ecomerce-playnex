@@ -7,6 +7,13 @@
   --color-text: #FFFFFF;
   --color-muted: #94aeb8;
   --color-action: #2563EB;
+  --color-success: #34d399;
+  --color-warning: #fbbf24;
+  --color-danger: #f87171;
+  /* Elevación — 3 niveles (offset + blur, sin halo de color) */
+  --elevation-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --elevation-md: 0 4px 14px rgba(0, 0, 0, 0.42);
+  --elevation-lg: 0 8px 24px rgba(0, 0, 0, 0.55);
 }
 
 @theme inline {
@@ -16,7 +23,13 @@
   --color-text: var(--color-text);
   --color-muted: var(--color-muted);
   --color-action: var(--color-action);
+  --color-success: var(--color-success);
+  --color-warning: var(--color-warning);
+  --color-danger: var(--color-danger);
   --font-sans: var(--font-sora);
+  --shadow-elevate-sm: var(--elevation-sm);
+  --shadow-elevate-md: var(--elevation-md);
+  --shadow-elevate-lg: var(--elevation-lg);
 }
 
 body {
@@ -34,4 +47,73 @@ body {
 :focus-visible {
   outline: 2px solid var(--color-action);
   outline-offset: 2px;
+}
+
+@keyframes pns-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes pns-panel-in {
+    from {
+      opacity: 1;
+      transform: none;
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+/**
+ * PDP layout del brief — Tailwind a veces no emite grid-cols-[1fr_380px]
+ * (mezcla fr+px). Mantiene la clase exacta del prompt en el JSX.
+ */
+@layer utilities {
+  @media (width >= 64rem) {
+    .lg\:grid-cols-\[1fr_380px\] {
+      grid-template-columns: 1fr 380px;
+    }
+  }
+
+  /**
+   * Interacción con elevación: sombra reposo → hover + lift -2px.
+   * Usar en cards/botones/links interactivos; no mezclar con sombras literales.
+   */
+  .elevate-interactive {
+    box-shadow: var(--elevation-sm);
+    transition:
+      box-shadow 180ms ease-out,
+      transform 180ms ease-out,
+      filter 150ms ease-out;
+  }
+
+  .elevate-interactive:hover {
+    box-shadow: var(--elevation-md);
+    transform: translateY(-2px);
+  }
+
+  .elevate-interactive:active {
+    box-shadow: var(--elevation-sm);
+    transform: translateY(0);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .elevate-interactive {
+      transition: filter 150ms ease-out;
+    }
+
+    .elevate-interactive:hover,
+    .elevate-interactive:active {
+      transform: none;
+    }
+  }
 }

@@ -2,6 +2,7 @@ type QuantityStepperProps = {
   value: number;
   min?: number;
   max?: number;
+  disabled?: boolean;
   onChange: (next: number) => void;
 };
 
@@ -9,10 +10,12 @@ export function QuantityStepper({
   value,
   min = 1,
   max,
+  disabled = false,
   onChange,
 }: QuantityStepperProps) {
-  const atMin = value <= min;
-  const atMax = typeof max === "number" ? value >= max : false;
+  const atMin = disabled || value <= min;
+  const atMax =
+    disabled || (typeof max === "number" ? value >= max : false);
 
   return (
     <div className="flex flex-col gap-2">
@@ -20,16 +23,20 @@ export function QuantityStepper({
         Cantidad
       </span>
       <div
-        className="inline-flex items-center gap-1 rounded-lg bg-surface p-1"
+        className={[
+          "inline-flex items-center gap-1 rounded-lg bg-surface p-1",
+          disabled ? "opacity-40" : "",
+        ].join(" ")}
         role="group"
         aria-labelledby="qty-label"
+        aria-disabled={disabled || undefined}
       >
         <button
           type="button"
           aria-label="Disminuir cantidad"
           disabled={atMin}
           onClick={() => onChange(Math.max(min, value - 1))}
-          className="flex min-h-10 min-w-10 items-center justify-center rounded-md text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100"
+          className="flex min-h-11 min-w-11 items-center justify-center rounded-md text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100"
         >
           <MinusIcon />
         </button>
@@ -48,7 +55,7 @@ export function QuantityStepper({
               typeof max === "number" ? Math.min(max, value + 1) : value + 1,
             )
           }
-          className="flex min-h-10 min-w-10 items-center justify-center rounded-md text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100"
+          className="flex min-h-11 min-w-11 items-center justify-center rounded-md text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100"
         >
           <PlusIcon />
         </button>

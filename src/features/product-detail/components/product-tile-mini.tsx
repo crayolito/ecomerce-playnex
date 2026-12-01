@@ -7,16 +7,17 @@ type ProductTileMiniProps = {
 };
 
 /**
- * Tile chico de una fila: imagen cuadrada + nombre en 1 línea.
+ * Imagen dominante (~80–85% del alto con tile cuadrado + 1 línea de texto) +
+ * nombre truncado. Sin precio, categoría, badge ni botón. Toda la tarjeta es link.
  */
 export function ProductTileMini({ product }: ProductTileMiniProps) {
   return (
     <Link
       href={`/productos/${product.id}`}
-      className="group flex min-w-0 flex-col gap-1.5"
+      className="elevate-interactive group flex min-w-0 flex-col gap-1.5 rounded-lg"
       data-testid="product-tile-mini"
     >
-      <div className="aspect-square w-full overflow-hidden rounded-lg bg-surface">
+      <div className="aspect-square w-full overflow-hidden rounded-lg bg-surface shadow-elevate-sm">
         <Image
           src={product.imageSrc}
           alt={product.imageAlt}

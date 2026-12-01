@@ -9,6 +9,14 @@ export type Badge =
 
 export type StockStatus = "en-stock" | "agotado";
 
+/** Plataforma de entrega / consumo del producto digital. */
+export type ProductPlatform =
+  | "digital"
+  | "mobile"
+  | "pc"
+  | "console"
+  | "streaming";
+
 /** Precio en centavos enteros — nunca float como fuente de verdad. */
 export type Price = {
   amountCents: number;
@@ -28,6 +36,20 @@ export type HeaderCategory = {
   id: string;
   label: string;
   href: string;
+  /** Ícono del set CategoryIcon ya usado en ProductCard/FeatureCard. */
+  icon: CategoryIconId;
+  /** Línea corta bajo el label en el panel de categorías. */
+  description: string;
+};
+
+/** Franja promocional bajo el header. Si `active` es false, PromoBanner no renderiza. */
+export type HeaderPromo = {
+  id: string;
+  message: string;
+  href: string;
+  ctaLabel: string;
+  icon: CategoryIconId;
+  active: boolean;
 };
 
 export type Product = {
@@ -43,6 +65,9 @@ export type Product = {
   badge: Badge | null;
   price: Price;
   stock: StockStatus;
+  platform: ProductPlatform;
+  /** Ventas mock (entero ≥ 0) — orden "más vendidos". */
+  soldCount: number;
 };
 
 export type Slide = {
@@ -83,7 +108,11 @@ export type PaymentMethod = {
 export type ShopHomeMocks = {
   cartCount: number;
   currencyLabel: string;
+  /** Saldo de billetera en centavos de Bs. Misma cifra que `accountMocks.user.saldoCentavos`. */
+  walletBalanceCentavos: number;
   categories: HeaderCategory[];
+  /** Oferta activa del chrome; `null` o `active: false` → sin franja. */
+  activePromo: HeaderPromo | null;
   slides: Slide[];
   /** Fixture de verificación: un solo slide → HeroCarousel oculta flechas/dots. */
   slidesSingle: Slide[];

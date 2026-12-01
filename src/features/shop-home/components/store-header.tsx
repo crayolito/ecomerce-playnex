@@ -2,33 +2,66 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useId, useState } from "react";
-import type { HeaderCategory } from "../../../../data/shop-home.types";
+import { useEffect, useId, useRef, useState } from "react";
+import type {
+  HeaderCategory,
+  HeaderPromo,
+} from "../../../../data/shop-home.types";
+import { WordMark } from "@/components/word-mark";
+import { formatBs } from "@/features/account/lib/format-bs";
+import { CategoryNav } from "./category-nav";
+import { HeaderUtilityBar } from "./header-utility-bar";
+import { PromoBanner } from "./promo-banner";
+
+const CURRENCY_OPTIONS = ["USD", "VES"] as const;
+
+type StoreCurrency = (typeof CURRENCY_OPTIONS)[number];
 
 type StoreHeaderProps = {
   categories: HeaderCategory[];
   currencyLabel: string;
+  /** Centavos enteros de Bs. El header solo muestra el saldo; no convierte. */
+  walletBalanceCentavos: number;
   cartCount: number;
+  /** Oferta activa; null / inactive → PromoBanner no renderiza. */
+  activePromo: HeaderPromo | null;
 };
+
+function resolveCurrency(label: string): StoreCurrency {
+  return label === "VES" ? "VES" : "USD";
+}
 
 export function StoreHeader({
   categories,
   currencyLabel,
+  walletBalanceCentavos,
   cartCount,
+  activePromo,
 }: StoreHeaderProps) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
+  const [currency, setCurrency] = useState<StoreCurrency>(
+    resolveCurrency(currencyLabel),
+  );
   const searchId = useId();
   const menuId = useId();
-  const categoriesId = useId();
+  const currencyId = useId();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const balanceLabel = formatBs(walletBalanceCentavos);
+
+  useEffect(() => {
+    if (!isSearchOpen) return;
+    searchInputRef.current?.focus();
+  }, [isSearchOpen]);
 
   return (
     <header className="sticky top-0 z-40 border-b border-surface bg-bg/95 backdrop-blur-sm">
-      <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:gap-4">
+      <HeaderUtilityBar />
+
+      <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-2.5">
         <Link
           href="/"
-          className="shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          className="inline-flex shrink-0 items-center gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         >
           <Image
             src="/brand/logo.jpeg"
@@ -36,97 +69,72 @@ export function StoreHeader({
             width={40}
             height={40}
             priority
-            className="h-10 w-10 object-contain"
+            className="h-9 w-9 object-contain sm:h-10 sm:w-10"
           />
+          <WordMark sizeClassName="text-sm font-semibold tracking-tight sm:text-lg" />
         </Link>
 
-        <nav className="hidden items-center md:flex" aria-label="Categorías">
-          <div className="relative">
-            <button
-              type="button"
-              aria-expanded={isCategoriesOpen}
-              aria-controls={categoriesId}
-              onClick={() => setIsCategoriesOpen((open) => !open)}
-              className="inline-flex min-h-10 min-w-10 items-center gap-2 rounded-lg px-3 text-sm text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-            >
-              Categorías
-              <ChevronIcon className="h-4 w-4 text-muted" />
-            </button>
-            {isCategoriesOpen ? (
-              <ul
-                id={categoriesId}
-                className="absolute left-0 top-full z-50 mt-2 min-w-48 rounded-lg bg-surface p-2 shadow-lg shadow-bg"
-              >
-                {categories.map((category) => (
-                  <li key={category.id}>
-                    <a
-                      href={category.href}
-                      className="block rounded-md px-3 py-2 text-sm text-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-                    >
-                      {category.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
+        <nav className="hidden shrink-0 items-center lg:flex" aria-label="Categorías">
+          <CategoryNav categories={categories} layout="row" />
         </nav>
 
-        <form
-          role="search"
-          className="hidden min-w-0 flex-1 md:block"
-          onSubmit={(event) => event.preventDefault()}
-        >
-          <label htmlFor={searchId} className="sr-only">
-            Buscar productos
-          </label>
-          <div className="relative">
-            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-            <input
-              id={searchId}
-              type="search"
-              name="q"
-              placeholder="Buscar productos"
-              className="w-full rounded-lg border border-surface bg-surface py-2.5 pl-10 pr-3 text-sm text-text placeholder:text-muted caret-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-            />
-          </div>
-        </form>
-
-        <div className="ml-auto flex items-center gap-1 sm:gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
           <button
             type="button"
             aria-label={isSearchOpen ? "Cerrar buscador" : "Abrir buscador"}
             aria-expanded={isSearchOpen}
+            aria-controls={searchId}
             onClick={() => setIsSearchOpen((open) => !open)}
-            className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-text md:hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             <SearchIcon className="h-5 w-5" />
           </button>
 
-          <button
-            type="button"
-            aria-label={`Moneda ${currencyLabel}`}
-            className="hidden min-h-10 items-center rounded-lg px-3 text-sm text-muted sm:inline-flex focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          <div
+            data-testid="header-currency"
+            className="inline-flex min-h-11 items-center rounded-lg bg-surface"
           >
-            {currencyLabel}
-          </button>
+            <label htmlFor={currencyId} className="sr-only">
+              Moneda
+            </label>
+            <select
+              id={currencyId}
+              value={currency}
+              onChange={(event) =>
+                setCurrency(resolveCurrency(event.target.value))
+              }
+              className="min-h-11 cursor-pointer rounded-l-lg bg-surface py-2 pl-2.5 pr-1 text-sm text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            >
+              {CURRENCY_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+            <span
+              data-testid="header-wallet-balance"
+              className="border-l border-bg px-2.5 text-sm font-semibold tabular-nums text-text"
+            >
+              {balanceLabel}
+            </span>
+          </div>
 
           <a
-            href="#"
+            href="/carrito"
             aria-label="Carrito"
-            className="relative inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             <CartIcon className="h-5 w-5" />
             {cartCount > 0 ? (
-              <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-action px-1 text-[10px] font-medium text-text">
+              <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-action px-1 text-[10px] font-medium tabular-nums text-text">
                 {cartCount}
               </span>
             ) : null}
           </a>
 
           <a
-            href="#"
-            className="hidden min-h-10 items-center rounded-lg px-3 text-sm font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 md:inline-flex focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            href="/login"
+            className="elevate-interactive hidden min-h-11 items-center rounded-lg bg-action px-3 text-sm font-medium text-text hover:brightness-125 active:brightness-90 lg:flex focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             Login
           </a>
@@ -137,62 +145,62 @@ export function StoreHeader({
             aria-expanded={isMenuOpen}
             aria-controls={menuId}
             onClick={() => setIsMenuOpen((open) => !open)}
-            className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-text md:hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 lg:hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             <MenuIcon className="h-5 w-5" open={isMenuOpen} />
           </button>
         </div>
       </div>
 
-      {isSearchOpen ? (
-        <div className="border-t border-surface px-4 py-3 md:hidden">
-          <form role="search" onSubmit={(event) => event.preventDefault()}>
-            <label htmlFor={`${searchId}-mobile`} className="sr-only">
-              Buscar productos
-            </label>
-            <div className="relative">
-              <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-              <input
-                id={`${searchId}-mobile`}
-                type="search"
-                name="q"
-                placeholder="Buscar productos"
-                className="w-full rounded-lg border border-surface bg-surface py-2.5 pl-10 pr-3 text-sm text-text placeholder:text-muted caret-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-              />
-            </div>
-          </form>
-        </div>
-      ) : null}
+      {/* Siempre montado (hidden) para mismo árbol SSR/CSR — evita hydration mismatch. */}
+      <div
+        id={searchId}
+        hidden={!isSearchOpen}
+        className={
+          isSearchOpen
+            ? "border-t border-surface px-4 py-3 motion-safe:animate-[pns-panel-in_200ms_cubic-bezier(0.23,1,0.32,1)]"
+            : "border-t border-surface px-4 py-3"
+        }
+      >
+        <form role="search" onSubmit={(event) => event.preventDefault()}>
+          <label htmlFor={`${searchId}-input`} className="sr-only">
+            Buscar productos
+          </label>
+          <div className="relative mx-auto max-w-xl">
+            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+            <input
+              ref={searchInputRef}
+              id={`${searchId}-input`}
+              type="search"
+              name="q"
+              placeholder="Buscar productos"
+              tabIndex={isSearchOpen ? 0 : -1}
+              className="w-full rounded-lg border border-surface bg-surface py-2.5 pl-10 pr-3 text-sm text-text placeholder:text-muted caret-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            />
+          </div>
+        </form>
+      </div>
 
       {isMenuOpen ? (
         <nav
           id={menuId}
           aria-label="Menú móvil"
-          className="border-t border-surface px-4 py-3 md:hidden"
+          className="border-t border-surface px-4 py-3 lg:hidden"
         >
           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
             Categorías
           </p>
-          <ul className="mb-4 space-y-1">
-            {categories.map((category) => (
-              <li key={category.id}>
-                <a
-                  href={category.href}
-                  className="block min-h-10 rounded-md px-2 py-2 text-sm text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-                >
-                  {category.label}
-                </a>
-              </li>
-            ))}
-          </ul>
+          <CategoryNav categories={categories} layout="stack" />
           <a
-            href="#"
-            className="inline-flex min-h-10 items-center rounded-lg px-2 text-sm font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            href="/login"
+            className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             Login
           </a>
         </nav>
       ) : null}
+
+      <PromoBanner promo={activePromo} />
     </header>
   );
 }
@@ -235,25 +243,6 @@ function CartIcon({ className }: { className?: string }) {
       <path d="M6 6l-1-3H2" />
       <circle cx="9" cy="20" r="1" />
       <circle cx="17" cy="20" r="1" />
-    </svg>
-  );
-}
-
-function ChevronIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      width="16"
-      height="16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M6 9l6 6 6-6" />
     </svg>
   );
 }

@@ -6,14 +6,11 @@ type ProductHeroProps = {
   product: Product;
 };
 
-/** ProductTile fijo (120–160px), centrado sobre la categoría. */
-const TILE_PX = 144;
-/** Alto del banner de categoría. */
-const BANNER_PX = 168;
-/** Cuánto sobresale el tile por debajo del banner. */
-const TILE_OVERHANG_PX = 40;
-/** Espacio extra bajo el tile para categoría + título centrados. */
-const TITLE_BLOCK_PX = 72;
+/** Desktop: 144px (rango 120–160 del brief). Mobile: 96px. */
+const TILE_DESKTOP_PX = 144;
+
+/** Elevación lg del sistema (tokens en globals.css). */
+const TILE_SHADOW = "shadow-elevate-lg";
 
 function PromotionBadge({
   porcentajeDescuento,
@@ -25,8 +22,7 @@ function PromotionBadge({
   const label = etiqueta?.trim() || "Oferta";
   return (
     <div
-      className="absolute z-30 flex items-center gap-2"
-      style={{ top: 12, right: 16 }}
+      className="absolute top-3 right-4 z-30 flex items-center gap-2"
       data-testid="promotion-badge"
     >
       <span className="rounded-md bg-brand px-2.5 py-1 text-xs font-semibold text-text">
@@ -43,14 +39,16 @@ function ProductTile({ src, alt }: { src: string; alt: string }) {
   return (
     <div
       data-testid="product-tile"
-      className="shrink-0 overflow-hidden rounded-xl bg-surface shadow-[0_8px_24px_rgba(0,0,0,0.55)] ring-1 ring-surface"
-      style={{ width: TILE_PX, height: TILE_PX }}
+      className={[
+        "h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-surface ring-1 ring-surface sm:h-36 sm:w-36",
+        TILE_SHADOW,
+      ].join(" ")}
     >
       <Image
         src={src}
         alt={alt}
-        width={TILE_PX}
-        height={TILE_PX}
+        width={TILE_DESKTOP_PX}
+        height={TILE_DESKTOP_PX}
         unoptimized
         className="h-full w-full object-cover"
       />
@@ -59,8 +57,10 @@ function ProductTile({ src, alt }: { src: string; alt: string }) {
 }
 
 /**
- * Imagen de categoría a todo el ancho + imagen de producto centrada encima.
- * Sin pegar el tile a los bordes laterales de la tienda.
+ * Dos capas en un solo bloque:
+ * 1) Fondo panorámico (~3:1) + gradiente oscuro abajo→arriba.
+ * 2) Overlay inferior: ProductTile (izq) + categoría/título (derecha, flex-1).
+ * min-height acompaña al tile (96px mobile / 144px sm+) para que no desborde.
  */
 export function ProductHero({ product }: ProductHeroProps) {
   const tileSrc = product.tileSrc ?? product.imageSrc;
@@ -68,22 +68,10 @@ export function ProductHero({ product }: ProductHeroProps) {
   const showPromo = isPromotionActive(product.promotion);
 
   return (
-    <header
-      className="relative w-full bg-bg"
-      data-testid="product-hero"
-      style={{ paddingBottom: TILE_OVERHANG_PX + TITLE_BLOCK_PX }}
-    >
-      <div className="relative w-full" style={{ height: BANNER_PX }}>
-        <div
-          className="overflow-hidden"
-          style={{
-            position: "absolute",
-            top: 0,
-            right: 0,
-            bottom: 0,
-            left: 0,
-          }}
-        >
+    <header className="relative w-full bg-bg" data-testid="product-hero">
+      <div className="relative w-full aspect-[3/1] min-h-32 sm:min-h-44">
+        {/* Capa fondo */}
+        <div className="absolute inset-0 z-0 overflow-hidden">
           <Image
             src={product.imageSrc}
             alt={product.imageAlt}
@@ -91,51 +79,23 @@ export function ProductHero({ product }: ProductHeroProps) {
             height={product.imageHeight}
             unoptimized
             priority
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-            }}
+            className="absolute inset-0 h-full w-full object-cover"
           />
           <div
             aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-10"
             style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              width: "100%",
-              height: "100%",
               background:
                 "linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 70%, transparent) 45%, color-mix(in srgb, var(--color-bg) 30%, transparent) 100%)",
-              pointerEvents: "none",
-              zIndex: 10,
             }}
           />
-          {showPromo && product.promotion ? (
-            <PromotionBadge
-              porcentajeDescuento={product.promotion.porcentajeDescuento}
-              etiqueta={product.promotion.etiqueta}
-            />
-          ) : null}
         </div>
 
-        {/* Tile + título centrados (no al borde lateral) */}
-        <div
-          className="z-20"
-          style={{
-            position: "absolute",
-            left: 0,
-            right: 0,
-            bottom: 0,
-            transform: `translateY(${TILE_OVERHANG_PX}px)`,
-          }}
-        >
-          <div className="mx-auto flex w-full max-w-6xl flex-col items-center gap-3 px-4 text-center sm:px-6">
+        {/* Capa superpuesta — esquina inferior izquierda */}
+        <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-4 sm:px-6">
+          <div className="mx-auto flex w-full max-w-6xl items-center gap-4">
             <ProductTile src={tileSrc} alt={tileAlt} />
-            <div className="min-w-0 max-w-xl" style={{ paddingBottom: 4 }}>
+            <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold uppercase tracking-wide text-muted">
                 {product.category}
               </p>
@@ -145,6 +105,13 @@ export function ProductHero({ product }: ProductHeroProps) {
             </div>
           </div>
         </div>
+
+        {showPromo && product.promotion ? (
+          <PromotionBadge
+            porcentajeDescuento={product.promotion.porcentajeDescuento}
+            etiqueta={product.promotion.etiqueta}
+          />
+        ) : null}
       </div>
     </header>
   );

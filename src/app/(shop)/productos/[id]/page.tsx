@@ -21,7 +21,9 @@ export default function ProductDetailPage({ params }: ProductDetailPageProps) {
   const {
     cartCount,
     currencyLabel,
+    walletBalanceCentavos,
     categories,
+    activePromo,
     footerGroups,
     footerDescription,
     copyright,
@@ -32,7 +34,9 @@ export default function ProductDetailPage({ params }: ProductDetailPageProps) {
       <StoreHeader
         categories={categories}
         currencyLabel={currencyLabel}
+        walletBalanceCentavos={walletBalanceCentavos}
         cartCount={cartCount}
+        activePromo={activePromo}
       />
 
       <main className="flex w-full flex-1 flex-col">
@@ -64,8 +68,8 @@ async function ProductDetailBody({ params }: ProductDetailPageProps) {
 function ProductDetailFallback() {
   return (
     <div className="flex flex-col" aria-busy="true" aria-live="polite">
-      <div className="w-full bg-surface" style={{ height: 168 }} />
-      <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 pt-14 sm:px-6 md:grid-cols-[minmax(0,1.55fr)_minmax(260px,0.9fr)] md:gap-8">
+      <div className="aspect-[3/1] w-full min-h-[176px] bg-surface" />
+      <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 pt-8 sm:px-6 md:grid-cols-[minmax(0,1.55fr)_minmax(260px,0.9fr)] md:gap-8">
         <div className="flex flex-col gap-4">
           <div className="h-8 w-2/3 rounded-md bg-surface" />
           <div className="h-24 w-full rounded-md bg-surface" />

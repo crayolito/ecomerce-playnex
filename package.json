@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:catalog": "node src/features/category-listing/lib/filter-sort-products.smoke.mjs",
+    "test:account-progress": "node src/features/account/lib/subscription-progress.smoke.mjs"
   },
   "dependencies": {
     "next": "16.4.6",

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Sora } from "next/font/google";
+import { ToastProviderShell } from "@/components/toast-provider-shell";
 import "./globals.css";
 
 const sora = Sora({
@@ -20,7 +21,9 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="es" className={`${sora.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col font-sans">{children}</body>
+      <body className="min-h-full flex flex-col font-sans">
+        <ToastProviderShell>{children}</ToastProviderShell>
+      </body>
     </html>
   );
 }

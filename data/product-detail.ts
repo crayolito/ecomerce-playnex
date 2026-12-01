@@ -13,6 +13,14 @@ const emailField: RequiredField = {
   inputType: "email",
 };
 
+const userIdField: RequiredField = {
+  id: "user-id",
+  label: "ID de usuario",
+  required: true,
+  placeholder: "Tu ID en el juego o plataforma",
+  inputType: "text",
+};
+
 function denominationVariants(
   prefix: string,
   amounts: number[],
@@ -26,6 +34,9 @@ function denominationVariants(
   }));
 }
 
+/** Seis montos → 2 filas × 3 cols (default + selected + out_of_stock en mock). */
+const SIX_AMOUNTS = [1000, 2500, 5000, 7500, 10000, 15000];
+
 function thinProduct(input: {
   id: string;
   name: string;
@@ -35,9 +46,12 @@ function thinProduct(input: {
   tileSrc: string;
   tileAlt: string;
   variantPrefix: string;
-  amounts: number[];
+  amounts?: number[];
   promotion?: Product["promotion"];
+  requiredFields?: RequiredField[];
+  description?: string;
 }): Product {
+  const amounts = input.amounts ?? SIX_AMOUNTS;
   return {
     id: input.id,
     name: input.name,
@@ -48,23 +62,27 @@ function thinProduct(input: {
     imageHeight: 400,
     tileSrc: input.tileSrc,
     tileAlt: input.tileAlt,
-    description: `${input.name}: producto digital genérico de la categoría ${input.category}.`,
+    description:
+      input.description ??
+      `${input.name} es un producto digital de la categoría ${input.category}. Elegí la variante que necesitás, completá los datos de entrega y continuá al siguiente paso. Entrega inmediata al correo o ID indicado una vez confirmado el pedido.`,
     howItWorks:
-      "Seleccioná la variante, completá el correo de entrega y continuá al pago (próximamente).",
+      "1) Seleccioná la variante. 2) Completá los campos requeridos. 3) Continuá al pedido (mock). Las instrucciones de canje llegan al dato de contacto indicado.",
     terms:
-      "Producto digital de mock. Copy genérico PlayNexStore; sin marcas de terceros.",
+      "Producto digital de mock PlayNexStore. No reembolsable una vez entregado. El comprador es responsable de los datos cargados. Copy genérico; sin marcas de terceros.",
     serviceFeeCentavos: 50,
     promotion: input.promotion ?? null,
-    requiredFields: [emailField],
-    variants: denominationVariants(input.variantPrefix, input.amounts),
+    requiredFields: input.requiredFields ?? [emailField],
+    variants: denominationVariants(input.variantPrefix, amounts),
   };
 }
 
 /**
  * Fuente única de mocks para la PDP.
- * - Gift Cards: prod-gift (+6 relacionados misma categoría).
- * - Streaming: prod-stream (+6 relacionados misma categoría).
+ * - Cada id de shopHomeMocks.products tiene entrada (thin o full).
+ * - Related-only (prod-gift-games, etc.) se mantienen para RelatedProducts.
+ * - Variantes: múltiplos de 3, mínimo 6 (3 estados visuales en el grid).
  * - Imágenes solo de /public/placeholders existentes.
+ * - Una sola moneda (USD vía formatVariantPrice).
  */
 export const productDetailMocks: ProductDetailMocks = {
   products: [
@@ -79,9 +97,9 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-gift.svg",
       tileAlt: "Ícono de gift card digital",
       description:
-        "Código digital genérico para tiendas online y entretenimiento. Elegí la denominación, indicá el correo de entrega y recibí el código por email.",
+        "Código digital genérico para tiendas online y entretenimiento. Elegí la denominación que necesitás y indicá el correo donde querés recibir el código. La entrega es automática una vez confirmado el pedido. Ideal para regalar o recargar saldo sin pasos extra.",
       howItWorks:
-        "1) Seleccioná la denominación. 2) Indicá el correo donde entregamos el código. 3) Completá el pago en el siguiente paso (próximamente). El código llega al correo indicado una vez confirmado el pedido.",
+        "1) Seleccioná la denominación. 2) Completá correo e ID si aplica. 3) Continuá al pedido (mock). El código llega al correo indicado una vez confirmado.",
       terms:
         "Producto digital no reembolsable una vez entregado el código. El comprador es responsable de la dirección de correo. PlayNexStore no se asocia a marcas de terceros; el mock usa denominaciones genéricas del mismo producto.",
       serviceFeeCentavos: 50,
@@ -90,17 +108,8 @@ export const productDetailMocks: ProductDetailMocks = {
         porcentajeDescuento: 20,
         etiqueta: "Oferta",
       },
-      requiredFields: [
-        emailField,
-        {
-          id: "note",
-          label: "Nota",
-          required: false,
-          placeholder: "Opcional — mensaje para el destinatario",
-          inputType: "textarea",
-        },
-      ],
-      variants: denominationVariants("gift", [1000, 2500, 5000, 7500, 10000, 15000]),
+      requiredFields: [emailField, userIdField],
+      variants: denominationVariants("gift", SIX_AMOUNTS),
     },
     thinProduct({
       id: "prod-gift-store",
@@ -111,7 +120,6 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-gift.svg",
       tileAlt: "Ícono gift card tienda",
       variantPrefix: "gift-store",
-      amounts: [1500, 3000, 6000],
     }),
     thinProduct({
       id: "prod-gift-games",
@@ -122,7 +130,6 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-game.svg",
       tileAlt: "Ícono gift card juegos",
       variantPrefix: "gift-games",
-      amounts: [2000, 4000, 8000],
       promotion: { activa: true, porcentajeDescuento: 10, etiqueta: "Oferta" },
     }),
     thinProduct({
@@ -134,7 +141,6 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-stream.svg",
       tileAlt: "Ícono gift card música",
       variantPrefix: "gift-music",
-      amounts: [999, 1999, 3999],
     }),
     thinProduct({
       id: "prod-gift-wallet",
@@ -145,7 +151,6 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-wallet.svg",
       tileAlt: "Ícono gift card billetera",
       variantPrefix: "gift-wallet",
-      amounts: [2500, 5000, 10000],
     }),
     thinProduct({
       id: "prod-gift-mobile",
@@ -156,7 +161,7 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-mobile.svg",
       tileAlt: "Ícono gift card recarga",
       variantPrefix: "gift-mobile",
-      amounts: [500, 1000, 2000],
+      amounts: [500, 1000, 2000, 3000, 5000, 10000],
     }),
     thinProduct({
       id: "prod-gift-soft",
@@ -167,7 +172,7 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-shield.svg",
       tileAlt: "Ícono gift card software",
       variantPrefix: "gift-soft",
-      amounts: [1299, 2599, 5199],
+      amounts: [1299, 2599, 3899, 5199, 7799, 10399],
     }),
     {
       id: "prod-stream",
@@ -180,9 +185,9 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-stream.svg",
       tileAlt: "Ícono de suscripción streaming",
       description:
-        "Acceso digital a un plan de contenido bajo demanda. Elegí la duración, indicá el correo de la cuenta y recibí las instrucciones de activación por email.",
+        "Acceso digital a un plan de contenido bajo demanda. Elegí la duración del plan e indicá el correo de la cuenta a activar. Recibís las instrucciones de canje por email. Sin trucos: el mock muestra el flujo completo de selección hasta continuar.",
       howItWorks:
-        "1) Seleccioná el plan. 2) Indicá el correo de la cuenta. 3) Completá el pago (próximamente). Las instrucciones llegan al correo indicado.",
+        "1) Seleccioná el plan. 2) Indicá el correo de la cuenta. 3) Continuá al pedido (mock). Las instrucciones llegan al correo indicado.",
       terms:
         "Producto digital sujeto a los términos del proveedor de contenido. PlayNexStore usa copy genérico; no representa marcas de terceros.",
       serviceFeeCentavos: 50,
@@ -242,7 +247,7 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-stream.svg",
       tileAlt: "Ícono streaming básico",
       variantPrefix: "stream-basic",
-      amounts: [799, 1999, 3499],
+      amounts: [799, 1999, 3499, 4999, 6499, 8999],
     }),
     thinProduct({
       id: "prod-stream-plus",
@@ -253,7 +258,7 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-stream.svg",
       tileAlt: "Ícono streaming plus",
       variantPrefix: "stream-plus",
-      amounts: [1299, 2999, 5499],
+      amounts: [1299, 2999, 5499, 6999, 8499, 10999],
     }),
     thinProduct({
       id: "prod-stream-kids",
@@ -264,7 +269,7 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-gift.svg",
       tileAlt: "Ícono streaming kids",
       variantPrefix: "stream-kids",
-      amounts: [599, 1499, 2799],
+      amounts: [599, 1499, 2799, 3599, 4499, 5999],
     }),
     thinProduct({
       id: "prod-stream-sports",
@@ -275,7 +280,7 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-game.svg",
       tileAlt: "Ícono streaming deportes",
       variantPrefix: "stream-sports",
-      amounts: [1599, 3999, 6999],
+      amounts: [1599, 3999, 6999, 8999, 10999, 12999],
     }),
     thinProduct({
       id: "prod-stream-music",
@@ -286,7 +291,7 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-mobile.svg",
       tileAlt: "Ícono streaming música",
       variantPrefix: "stream-music",
-      amounts: [499, 1299, 2499],
+      amounts: [499, 1299, 2499, 3499, 4499, 5999],
     }),
     thinProduct({
       id: "prod-stream-cinema",
@@ -297,8 +302,290 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-shield.svg",
       tileAlt: "Ícono streaming cine",
       variantPrefix: "stream-cinema",
-      amounts: [899, 2199, 4199],
+      amounts: [899, 2199, 4199, 5499, 6999, 8999],
       promotion: { activa: true, porcentajeDescuento: 15, etiqueta: "Oferta" },
+    }),
+    thinProduct({
+      id: "prod-gift-limited",
+      name: "Gift Card Edición Limitada",
+      category: "Gift Cards",
+      imageSrc: "/placeholders/slide-gift.svg",
+      imageAlt: "Fondo gift card edición limitada",
+      tileSrc: "/placeholders/product-gift.svg",
+      tileAlt: "Ícono gift card edición limitada",
+      variantPrefix: "gift-limited",
+      amounts: [5000, 7500, 10000, 12500, 15000, 20000],
+    }),
+    thinProduct({
+      id: "prod-gift-gaming",
+      name: "Gift Card Gaming Store",
+      category: "Gift Cards",
+      imageSrc: "/placeholders/slide-gift.svg",
+      imageAlt: "Fondo gift card gaming store",
+      tileSrc: "/placeholders/product-gift.svg",
+      tileAlt: "Ícono gift card gaming",
+      variantPrefix: "gift-gaming",
+      amounts: [1800, 3600, 5400, 7200, 9000, 12600],
+    }),
+    thinProduct({
+      id: "prod-gift-console",
+      name: "Gift Card Consola",
+      category: "Gift Cards",
+      imageSrc: "/placeholders/slide-gift.svg",
+      imageAlt: "Fondo gift card consola",
+      tileSrc: "/placeholders/product-gift.svg",
+      tileAlt: "Ícono gift card consola",
+      variantPrefix: "gift-console",
+      amounts: [3200, 4800, 6400, 8000, 9600, 12800],
+    }),
+    thinProduct({
+      id: "prod-gift-mobile-app",
+      name: "Gift Card App Store",
+      category: "Gift Cards",
+      imageSrc: "/placeholders/slide-gift.svg",
+      imageAlt: "Fondo gift card app store",
+      tileSrc: "/placeholders/product-gift.svg",
+      tileAlt: "Ícono gift card app store",
+      variantPrefix: "gift-app",
+      amounts: [1500, 3000, 4500, 6000, 7500, 10000],
+    }),
+    thinProduct({
+      id: "prod-stream-family",
+      name: "Streaming Familiar",
+      category: "Streaming",
+      imageSrc: "/placeholders/slide-stream.svg",
+      imageAlt: "Fondo streaming familiar",
+      tileSrc: "/placeholders/product-stream.svg",
+      tileAlt: "Ícono streaming familiar",
+      variantPrefix: "stream-family-plan",
+      amounts: [2199, 4399, 6599, 8799, 10999, 13199],
+    }),
+    thinProduct({
+      id: "prod-mobile",
+      name: "Recarga Móvil",
+      category: "Recargas",
+      imageSrc: "/placeholders/slide-mobile.svg",
+      imageAlt: "Fondo recarga móvil",
+      tileSrc: "/placeholders/product-mobile.svg",
+      tileAlt: "Ícono recarga móvil",
+      variantPrefix: "mobile",
+      amounts: [500, 1000, 1500, 2000, 3000, 5000],
+      requiredFields: [emailField, userIdField],
+    }),
+    thinProduct({
+      id: "prod-mobile-xl",
+      name: "Recarga Móvil XL",
+      category: "Recargas",
+      imageSrc: "/placeholders/slide-mobile.svg",
+      imageAlt: "Fondo recarga móvil XL",
+      tileSrc: "/placeholders/product-mobile.svg",
+      tileAlt: "Ícono recarga móvil XL",
+      variantPrefix: "mobile-xl",
+      amounts: [1200, 2400, 3600, 4800, 6000, 8400],
+      requiredFields: [emailField, userIdField],
+    }),
+    thinProduct({
+      id: "prod-mobile-data",
+      name: "Pack Datos Móvil",
+      category: "Recargas",
+      imageSrc: "/placeholders/slide-mobile.svg",
+      imageAlt: "Fondo pack datos móvil",
+      tileSrc: "/placeholders/product-mobile.svg",
+      tileAlt: "Ícono pack datos",
+      variantPrefix: "mobile-data",
+      amounts: [750, 1500, 2250, 3000, 4500, 6000],
+      requiredFields: [emailField, userIdField],
+    }),
+    thinProduct({
+      id: "prod-mobile-intl",
+      name: "Recarga Internacional",
+      category: "Recargas",
+      imageSrc: "/placeholders/slide-mobile.svg",
+      imageAlt: "Fondo recarga internacional",
+      tileSrc: "/placeholders/product-mobile.svg",
+      tileAlt: "Ícono recarga internacional",
+      variantPrefix: "mobile-intl",
+      amounts: [2500, 5000, 7500, 10000, 12500, 15000],
+      requiredFields: [emailField, userIdField],
+    }),
+    thinProduct({
+      id: "prod-game",
+      name: "Crédito Gaming",
+      category: "Gaming",
+      imageSrc: "/placeholders/product-game.svg",
+      imageAlt: "Fondo crédito gaming",
+      tileSrc: "/placeholders/product-game.svg",
+      tileAlt: "Ícono crédito gaming",
+      variantPrefix: "game",
+      amounts: [1500, 3000, 4500, 6000, 7500, 10000],
+      requiredFields: [emailField, userIdField],
+    }),
+    thinProduct({
+      id: "prod-game-pass",
+      name: "Pase Gaming Mensual",
+      category: "Gaming",
+      imageSrc: "/placeholders/product-game.svg",
+      imageAlt: "Fondo pase gaming",
+      tileSrc: "/placeholders/product-game.svg",
+      tileAlt: "Ícono pase gaming",
+      variantPrefix: "game-pass",
+      amounts: [899, 1799, 2699, 3599, 4499, 5399],
+    }),
+    thinProduct({
+      id: "prod-game-points",
+      name: "Puntos Gaming",
+      category: "Gaming",
+      imageSrc: "/placeholders/product-game.svg",
+      imageAlt: "Fondo puntos gaming",
+      tileSrc: "/placeholders/product-game.svg",
+      tileAlt: "Ícono puntos gaming",
+      variantPrefix: "game-points",
+      amounts: [1100, 2200, 3300, 4400, 5500, 7700],
+      requiredFields: [emailField, userIdField],
+    }),
+    thinProduct({
+      id: "prod-game-console-xl",
+      name: "Crédito Consola XL",
+      category: "Gaming",
+      imageSrc: "/placeholders/product-game.svg",
+      imageAlt: "Fondo crédito consola XL",
+      tileSrc: "/placeholders/product-game.svg",
+      tileAlt: "Ícono crédito consola XL",
+      variantPrefix: "game-console-xl",
+      amounts: [4500, 6000, 7500, 9000, 12000, 15000],
+      requiredFields: [emailField, userIdField],
+    }),
+    thinProduct({
+      id: "prod-wallet",
+      name: "Billetera Digital",
+      category: "Billeteras",
+      imageSrc: "/placeholders/slide-gift.svg",
+      imageAlt: "Fondo billetera digital",
+      tileSrc: "/placeholders/product-wallet.svg",
+      tileAlt: "Ícono billetera digital",
+      variantPrefix: "wallet",
+      amounts: [2000, 4000, 6000, 8000, 10000, 15000],
+    }),
+    thinProduct({
+      id: "prod-wallet-express",
+      name: "Billetera Express",
+      category: "Billeteras",
+      imageSrc: "/placeholders/slide-mobile.svg",
+      imageAlt: "Fondo billetera express",
+      tileSrc: "/placeholders/product-wallet.svg",
+      tileAlt: "Ícono billetera express",
+      variantPrefix: "wallet-express",
+      amounts: [800, 1600, 2400, 3200, 4800, 6400],
+    }),
+    thinProduct({
+      id: "prod-wallet-pro",
+      name: "Billetera Pro",
+      category: "Billeteras",
+      imageSrc: "/placeholders/slide-gift.svg",
+      imageAlt: "Fondo billetera pro",
+      tileSrc: "/placeholders/product-wallet.svg",
+      tileAlt: "Ícono billetera pro",
+      variantPrefix: "wallet-pro",
+      amounts: [5500, 7500, 9500, 11500, 13500, 16500],
+    }),
+    thinProduct({
+      id: "prod-vpn",
+      name: "Licencia Soft Privacidad",
+      category: "Software",
+      imageSrc: "/placeholders/slide-stream.svg",
+      imageAlt: "Fondo licencia privacidad",
+      tileSrc: "/placeholders/product-shield.svg",
+      tileAlt: "Ícono licencia privacidad",
+      variantPrefix: "soft-vpn",
+      amounts: [1299, 2599, 3899, 5199, 7799, 10399],
+    }),
+    thinProduct({
+      id: "prod-soft-office",
+      name: "Licencia Soft Oficina",
+      category: "Software",
+      imageSrc: "/placeholders/slide-stream.svg",
+      imageAlt: "Fondo licencia oficina",
+      tileSrc: "/placeholders/product-shield.svg",
+      tileAlt: "Ícono licencia oficina",
+      variantPrefix: "soft-office",
+      amounts: [2999, 4499, 5999, 7499, 8999, 11999],
+    }),
+    thinProduct({
+      id: "prod-soft-security",
+      name: "Suite Seguridad",
+      category: "Software",
+      imageSrc: "/placeholders/slide-stream.svg",
+      imageAlt: "Fondo suite seguridad",
+      tileSrc: "/placeholders/product-shield.svg",
+      tileAlt: "Ícono suite seguridad",
+      variantPrefix: "soft-security",
+      amounts: [3499, 4999, 6499, 7999, 9999, 12999],
+    }),
+    thinProduct({
+      id: "prod-soft-cloud",
+      name: "Almacenamiento Cloud",
+      category: "Software",
+      imageSrc: "/placeholders/slide-gift.svg",
+      imageAlt: "Fondo almacenamiento cloud",
+      tileSrc: "/placeholders/product-shield.svg",
+      tileAlt: "Ícono almacenamiento cloud",
+      variantPrefix: "soft-cloud",
+      amounts: [699, 1399, 2099, 2799, 3499, 4899],
+    }),
+    thinProduct({
+      id: "prod-soft-design",
+      name: "Licencia Soft Diseño",
+      category: "Software",
+      imageSrc: "/placeholders/slide-stream.svg",
+      imageAlt: "Fondo licencia diseño",
+      tileSrc: "/placeholders/product-shield.svg",
+      tileAlt: "Ícono licencia diseño",
+      variantPrefix: "soft-design",
+      amounts: [4200, 6300, 8400, 10500, 12600, 16800],
+    }),
+    thinProduct({
+      id: "prod-music-plan",
+      name: "Plan Música Digital",
+      category: "Música",
+      imageSrc: "/placeholders/slide-stream.svg",
+      imageAlt: "Fondo plan música digital",
+      tileSrc: "/placeholders/product-stream.svg",
+      tileAlt: "Ícono plan música",
+      variantPrefix: "music-plan",
+      amounts: [699, 1399, 2099, 2799, 3499, 4899],
+    }),
+    thinProduct({
+      id: "prod-music-family",
+      name: "Música Familiar",
+      category: "Música",
+      imageSrc: "/placeholders/slide-stream.svg",
+      imageAlt: "Fondo música familiar",
+      tileSrc: "/placeholders/product-stream.svg",
+      tileAlt: "Ícono música familiar",
+      variantPrefix: "music-family",
+      amounts: [1199, 2399, 3599, 4799, 5999, 7199],
+    }),
+    thinProduct({
+      id: "prod-ent-pack",
+      name: "Pack Entretenimiento",
+      category: "Entretenimiento",
+      imageSrc: "/placeholders/slide-gift.svg",
+      imageAlt: "Fondo pack entretenimiento",
+      tileSrc: "/placeholders/product-gift.svg",
+      tileAlt: "Ícono pack entretenimiento",
+      variantPrefix: "ent-pack",
+      amounts: [1899, 2899, 3899, 4899, 5899, 7899],
+    }),
+    thinProduct({
+      id: "prod-ent-combo",
+      name: "Combo Digital Entretenimiento",
+      category: "Entretenimiento",
+      imageSrc: "/placeholders/slide-gift.svg",
+      imageAlt: "Fondo combo entretenimiento",
+      tileSrc: "/placeholders/product-gift.svg",
+      tileAlt: "Ícono combo entretenimiento",
+      variantPrefix: "ent-combo",
+      amounts: [2499, 3999, 5499, 6999, 8499, 9999],
     }),
   ],
 };

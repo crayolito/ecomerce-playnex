@@ -11,8 +11,8 @@ type ProductInfoProps = {
 
 const TABS: { id: ProductInfoTab; label: string }[] = [
   { id: "description", label: "Descripción" },
-  { id: "how", label: "Cómo funciona" },
-  { id: "terms", label: "Términos" },
+  { id: "how", label: "Cómo funciona / Cómo canjear" },
+  { id: "terms", label: "Términos y condiciones" },
 ];
 
 export function ProductInfo({ product }: ProductInfoProps) {
@@ -49,7 +49,7 @@ export function ProductInfo({ product }: ProductInfoProps) {
               tabIndex={isActive ? 0 : -1}
               onClick={() => setActiveTab(tab.id)}
               className={[
-                "min-h-10 px-3 py-2 text-sm font-medium transition-[filter,color] duration-150 ease-out",
+                "min-h-11 px-3 py-2 text-sm font-medium transition-[filter,color] duration-150 ease-out",
                 "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
                 isActive
                   ? "border-b-2 border-action text-text"

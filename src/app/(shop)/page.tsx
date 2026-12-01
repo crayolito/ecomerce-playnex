@@ -6,11 +6,15 @@ import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
 import { WhyUsSection } from "@/features/shop-home/components/why-us-section";
 
+const FEATURED_HOME_LIMIT = 8;
+
 export default function ShopHomePage() {
   const {
     cartCount,
     currencyLabel,
+    walletBalanceCentavos,
     categories,
+    activePromo,
     slides,
     products,
     features,
@@ -20,12 +24,18 @@ export default function ShopHomePage() {
     copyright,
   } = shopHomeMocks;
 
+  const featuredProducts = products
+    .filter((product) => product.badge !== null)
+    .slice(0, FEATURED_HOME_LIMIT);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <StoreHeader
         categories={categories}
         currencyLabel={currencyLabel}
+        walletBalanceCentavos={walletBalanceCentavos}
         cartCount={cartCount}
+        activePromo={activePromo}
       />
 
       <HeroCarousel slides={slides} autoplayMs={6000} />
@@ -36,7 +46,7 @@ export default function ShopHomePage() {
         <ProductsSection
           title="Ofertas destacadas"
           subtitle="Gift cards, suscripciones, recargas y más — entrega digital."
-          products={products}
+          products={featuredProducts}
         />
 
         <WhyUsSection

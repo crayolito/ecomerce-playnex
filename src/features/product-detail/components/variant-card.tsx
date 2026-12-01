@@ -46,13 +46,13 @@ export function VariantCard({
         if (!isOutOfStock) onSelect(variant.id);
       }}
       className={[
-        "flex min-h-16 w-full flex-col items-start justify-center gap-1 rounded-xl border px-3 py-3 text-left transition-[filter,border-color,background-color] duration-150 ease-out",
+        "flex min-h-16 w-full flex-col items-start justify-center gap-1 rounded-xl border px-3 py-3 text-left transition-[filter,border-color,background-color,box-shadow,transform] duration-150 ease-out",
         "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
         isOutOfStock
           ? "cursor-not-allowed border-surface bg-surface/60 text-muted opacity-50"
           : selected
-            ? "border-action bg-surface text-text"
-            : "border-surface bg-surface text-text hover:brightness-125 active:brightness-90",
+            ? "elevate-interactive border-action bg-surface text-text shadow-elevate-sm"
+            : "elevate-interactive border-surface bg-surface text-text hover:brightness-125 active:brightness-90",
       ].join(" ")}
     >
       <span className="flex w-full items-center justify-between gap-2">
