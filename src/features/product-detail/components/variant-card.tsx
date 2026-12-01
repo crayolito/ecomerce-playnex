@@ -1,14 +1,30 @@
-import type { Variant } from "../../../../data/product-detail.types";
-import { formatVariant } from "../lib/format-variant-price";
+import type {
+  Promotion,
+  Variant,
+} from "../../../../data/product-detail.types";
+import { formatVariantPrice } from "../lib/format-variant-price";
+import {
+  effectiveUnitPriceCentavos,
+  isPromotionActive,
+} from "../lib/promotion-price";
 
 type VariantCardProps = {
   variant: Variant;
   selected: boolean;
   onSelect: (variantId: string) => void;
+  promotion?: Promotion | null;
 };
 
-export function VariantCard({ variant, selected, onSelect }: VariantCardProps) {
+export function VariantCard({
+  variant,
+  selected,
+  onSelect,
+  promotion,
+}: VariantCardProps) {
   const isOutOfStock = variant.stock === "out_of_stock";
+  const promoOn = isPromotionActive(promotion);
+  const listPrice = variant.precioCentavos;
+  const salePrice = effectiveUnitPriceCentavos(listPrice, promotion);
 
   const testId = isOutOfStock
     ? "variant-card-out-of-stock"
@@ -39,10 +55,44 @@ export function VariantCard({ variant, selected, onSelect }: VariantCardProps) {
             : "border-surface bg-surface text-text hover:brightness-125 active:brightness-90",
       ].join(" ")}
     >
-      <span className="text-sm font-semibold">{variant.name}</span>
-      <span className="text-xs tabular-nums text-muted">
-        {isOutOfStock ? "Agotado" : formatVariant(variant)}
+      <span className="flex w-full items-center justify-between gap-2">
+        <span className="text-sm font-semibold">{variant.name}</span>
+        {selected && !isOutOfStock ? (
+          <svg
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="shrink-0 text-action"
+            aria-hidden="true"
+          >
+            <path d="M5 12l5 5L20 7" />
+          </svg>
+        ) : null}
       </span>
+
+      {isOutOfStock ? (
+        <span className="rounded bg-muted/20 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted">
+          Agotado
+        </span>
+      ) : promoOn ? (
+        <span className="flex flex-wrap items-baseline gap-1.5">
+          <span className="text-xs tabular-nums text-muted line-through">
+            {formatVariantPrice(listPrice)}
+          </span>
+          <span className="text-sm font-medium tabular-nums text-text">
+            {formatVariantPrice(salePrice)}
+          </span>
+        </span>
+      ) : (
+        <span className="text-xs tabular-nums text-muted">
+          {formatVariantPrice(listPrice)}
+        </span>
+      )}
     </button>
   );
 }

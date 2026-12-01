@@ -3,7 +3,8 @@ import type {
   RequiredField,
   Variant,
 } from "../../../../data/product-detail.types";
-import { formatVariant } from "../lib/format-variant-price";
+import { formatVariantPrice } from "../lib/format-variant-price";
+import { effectiveUnitPriceCentavos } from "../lib/promotion-price";
 import { PriceBreakdown } from "./price-breakdown";
 import { QuantityStepper } from "./quantity-stepper";
 import { RequiredFieldsForm } from "./required-fields-form";
@@ -46,6 +47,12 @@ export function PurchaseBox({
     requiredFieldsFilled(product.requiredFields, fieldValues);
 
   const maxQuantity = selectedVariant?.maxQuantity;
+  const unitEffective = selectedVariant
+    ? effectiveUnitPriceCentavos(
+        selectedVariant.precioCentavos,
+        product.promotion,
+      )
+    : null;
 
   return (
     <aside
@@ -56,8 +63,8 @@ export function PurchaseBox({
         <div className="flex flex-col gap-1">
           <h2 className="text-base font-semibold text-text">Tu selección</h2>
           <p className="text-sm text-muted">
-            {selectedVariant
-              ? `${selectedVariant.name} · ${formatVariant(selectedVariant)}`
+            {selectedVariant && unitEffective !== null
+              ? `${selectedVariant.name} · ${formatVariantPrice(unitEffective)}`
               : "Elegí una variante para continuar"}
           </p>
         </div>
@@ -78,7 +85,7 @@ export function PurchaseBox({
         />
 
         <PriceBreakdown
-          unitPriceCentavos={selectedVariant?.precioCentavos ?? null}
+          unitPriceCentavos={unitEffective}
           quantity={quantity}
           serviceFeeCentavos={product.serviceFeeCentavos}
         />

@@ -89,6 +89,7 @@ export function ProductDetailClient({ product }: ProductDetailClientProps) {
           variants={product.variants}
           selectedVariantId={selectedVariantId}
           onSelect={handleSelectVariant}
+          promotion={product.promotion}
         />
         <ProductInfo product={product} />
       </div>

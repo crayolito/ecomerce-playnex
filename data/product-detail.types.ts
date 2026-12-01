@@ -3,10 +3,18 @@
 /** Stock de variante — independiente de StockStatus Home (`en-stock` | `agotado`). */
 export type VariantStock = "available" | "out_of_stock";
 
+export type Promotion = {
+  activa: boolean;
+  /** Entero 1–99. El precio efectivo se calcula en centavos, nunca float. */
+  porcentajeDescuento: number;
+  /** Texto del badge; default visual "Oferta" / "-N%" si ausente. */
+  etiqueta?: string;
+};
+
 export type Variant = {
   id: string;
   name: string;
-  /** Precio unitario en centavos enteros — nunca float. */
+  /** Precio de lista en centavos enteros — nunca float. */
   precioCentavos: number;
   stock: VariantStock;
   /** Tope de qty en el stepper UI; opcional. */
@@ -30,6 +38,9 @@ export type Product = {
   imageAlt: string;
   imageWidth: number;
   imageHeight: number;
+  /** Imagen del tile superpuesto; por defecto se usa imageSrc. */
+  tileSrc?: string;
+  tileAlt?: string;
   description: string;
   howItWorks: string;
   terms: string;
@@ -37,6 +48,7 @@ export type Product = {
   requiredFields: RequiredField[];
   /** Cargo de servicio en centavos; ausente/`null` = sin fee. */
   serviceFeeCentavos?: number | null;
+  promotion?: Promotion | null;
 };
 
 export type ProductDetailMocks = {

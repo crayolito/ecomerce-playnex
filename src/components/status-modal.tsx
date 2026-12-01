@@ -95,7 +95,7 @@ export function StatusModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/80 p-4"
+      className="fixed inset-0 z-50 flex min-h-dvh items-center justify-center bg-bg/80 p-4 sm:p-6"
       data-testid="status-modal"
       data-status={status}
       onClick={() => {
@@ -109,7 +109,7 @@ export function StatusModal({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className="w-full max-w-md rounded-2xl border border-surface bg-surface p-5 shadow-none outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+        className="mx-auto w-full max-w-lg rounded-2xl border border-surface bg-surface p-5 sm:p-6 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex flex-col gap-4">
