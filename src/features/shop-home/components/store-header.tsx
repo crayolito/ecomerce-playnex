@@ -25,7 +25,7 @@ export function StoreHeader({
 
   return (
     <header className="sticky top-0 z-40 border-b border-surface bg-bg/95 backdrop-blur-sm">
-      <div className="mx-auto flex max-w-7xl items-center gap-3 px-3 py-3 sm:gap-4 sm:px-4">
+      <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:gap-4 sm:px-6">
         <Link
           href="/"
           className="shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
@@ -145,7 +145,7 @@ export function StoreHeader({
       </div>
 
       {isSearchOpen ? (
-        <div className="border-t border-surface px-3 py-3 sm:px-4 md:hidden">
+        <div className="border-t border-surface px-4 py-3 md:hidden">
           <form role="search" onSubmit={(event) => event.preventDefault()}>
             <label htmlFor={`${searchId}-mobile`} className="sr-only">
               Buscar productos
@@ -168,7 +168,7 @@ export function StoreHeader({
         <nav
           id={menuId}
           aria-label="Menú móvil"
-          className="border-t border-surface px-3 py-3 sm:px-4 md:hidden"
+          className="border-t border-surface px-4 py-3 md:hidden"
         >
           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
             Categorías

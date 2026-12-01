@@ -89,7 +89,7 @@ export function ProductDetailClient({ product }: ProductDetailClientProps) {
       {/* Full-bleed bajo el Header: imagen horizontal a todo el ancho */}
       <ProductHero product={product} />
 
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-3 pb-8 pt-6 sm:px-4">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 pb-8 pt-6 sm:px-6">
         <div className="grid gap-6 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] lg:items-start lg:gap-8">
           <div className="flex flex-col gap-8">
             <VariantSelector

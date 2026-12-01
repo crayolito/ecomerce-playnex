@@ -10,7 +10,7 @@ export function PaymentMethods({ label, methods }: PaymentMethodsProps) {
   return (
     <section
       aria-labelledby="payment-methods-heading"
-      className="mx-auto w-full max-w-7xl px-3 py-10 sm:px-4"
+      className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6"
     >
       <h2
         id="payment-methods-heading"

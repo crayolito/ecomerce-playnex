@@ -65,7 +65,7 @@ function ProductDetailFallback() {
   return (
     <div className="flex flex-col" aria-busy="true" aria-live="polite">
       <div className="aspect-[3/1] min-h-48 w-full bg-surface" />
-      <div className="mx-auto grid w-full max-w-7xl gap-6 px-3 pt-6 sm:px-4 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)]">
+      <div className="mx-auto grid w-full max-w-6xl gap-6 px-4 pt-6 sm:px-6 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)]">
         <div className="flex flex-col gap-4">
           <div className="h-8 w-2/3 rounded-md bg-surface" />
           <div className="h-24 w-full rounded-md bg-surface" />
