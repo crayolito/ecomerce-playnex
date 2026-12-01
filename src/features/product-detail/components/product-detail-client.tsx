@@ -2,6 +2,11 @@
 
 import { useState } from "react";
 import type { Product } from "../../../../data/product-detail.types";
+import {
+  paymentFailedModal,
+  variantUnavailableModal,
+} from "../../../../data/status-modal";
+import { StatusModal } from "../../../components/status-modal";
 import { ProductHero } from "./product-hero";
 import { ProductInfo } from "./product-info";
 import { PurchaseBox } from "./purchase-box";
@@ -11,10 +16,21 @@ type ProductDetailClientProps = {
   product: Product;
 };
 
+type ModalKind = null | "variant" | "payment";
+
 function emptyFieldMap(product: Product): Record<string, string> {
   return Object.fromEntries(
     product.requiredFields.map((field) => [field.id, ""]),
   );
+}
+
+/**
+ * Simulación UI-only de variante “stale”:
+ * mayor denominación available (gift-100 / $100) — la última available antes de gift-150 OOS.
+ * Continuar con esa id → warning; con cualquier otra available → error de pago mock.
+ */
+function isStaleVariantSimulation(variantId: string): boolean {
+  return variantId === "gift-100";
 }
 
 export function ProductDetailClient({ product }: ProductDetailClientProps) {
@@ -28,6 +44,7 @@ export function ProductDetailClient({ product }: ProductDetailClientProps) {
   const [fieldTouched, setFieldTouched] = useState<Record<string, boolean>>(
     {},
   );
+  const [modalKind, setModalKind] = useState<ModalKind>(null);
 
   const selectedVariant =
     product.variants.find((variant) => variant.id === selectedVariantId) ??
@@ -40,6 +57,29 @@ export function ProductDetailClient({ product }: ProductDetailClientProps) {
       setQuantity(next.maxQuantity);
     }
   }
+
+  function handleContinue() {
+    if (!selectedVariantId) return;
+    if (isStaleVariantSimulation(selectedVariantId)) {
+      setModalKind("variant");
+      return;
+    }
+    setModalKind("payment");
+  }
+
+  function closeModal() {
+    setModalKind(null);
+  }
+
+  function handleVariantPrimary() {
+    setSelectedVariantId(null);
+    setQuantity(1);
+    closeModal();
+  }
+
+  const modalOpen = modalKind !== null;
+  const modalPreset =
+    modalKind === "variant" ? variantUnavailableModal : paymentFailedModal;
 
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] lg:items-start">
@@ -66,6 +106,19 @@ export function ProductDetailClient({ product }: ProductDetailClientProps) {
         onFieldBlur={(fieldId) => {
           setFieldTouched((prev) => ({ ...prev, [fieldId]: true }));
         }}
+        onContinue={handleContinue}
+      />
+
+      <StatusModal
+        open={modalOpen}
+        status={modalPreset.status}
+        title={modalPreset.title}
+        description={modalPreset.description}
+        primaryLabel={modalPreset.primaryLabel}
+        onPrimary={
+          modalKind === "variant" ? handleVariantPrimary : closeModal
+        }
+        onSecondary={closeModal}
       />
     </div>
   );

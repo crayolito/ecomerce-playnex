@@ -17,6 +17,8 @@ type PurchaseBoxProps = {
   onQuantityChange: (qty: number) => void;
   onFieldChange: (fieldId: string, value: string) => void;
   onFieldBlur: (fieldId: string) => void;
+  /** Dispara el flujo mock de Continuar (status modal en el padre). */
+  onContinue: () => void;
 };
 
 function requiredFieldsFilled(
@@ -37,6 +39,7 @@ export function PurchaseBox({
   onQuantityChange,
   onFieldChange,
   onFieldBlur,
+  onContinue,
 }: PurchaseBoxProps) {
   const canContinue =
     selectedVariant !== null &&
@@ -80,10 +83,13 @@ export function PurchaseBox({
           serviceFeeCentavos={product.serviceFeeCentavos}
         />
 
-        {/* CTA presentacional: habilitado = noop (sin checkout). */}
+        {/* CTA mock: abre StatusModal en el padre (sin checkout real). */}
         <button
           type="button"
           disabled={!canContinue}
+          onClick={() => {
+            if (canContinue) onContinue();
+          }}
           className="min-h-11 w-full rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100"
         >
           Continuar
