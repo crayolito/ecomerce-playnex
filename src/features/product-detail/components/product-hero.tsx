@@ -6,8 +6,8 @@ type ProductHeroProps = {
   product: Product;
 };
 
-/** Tamaño fijo del ProductTile (dentro del rango 120–160px). No flex-grow. */
-const TILE_PX = 140;
+/** Tamaño fijo del ProductTile (120–160px). No flex-grow. */
+const TILE_PX = 144;
 
 function PromotionBadge({
   porcentajeDescuento,
@@ -19,7 +19,7 @@ function PromotionBadge({
   const label = etiqueta?.trim() || "Oferta";
   return (
     <div
-      className="absolute right-3 top-3 z-30 flex items-center gap-2 sm:right-4 sm:top-4"
+      className="absolute right-3 top-3 z-30 flex items-center gap-2 sm:right-5 sm:top-4"
       data-testid="promotion-badge"
     >
       <span className="rounded-md bg-brand px-2.5 py-1 text-xs font-semibold text-text">
@@ -32,13 +32,7 @@ function PromotionBadge({
   );
 }
 
-function ProductTile({
-  src,
-  alt,
-}: {
-  src: string;
-  alt: string;
-}) {
+function ProductTile({ src, alt }: { src: string; alt: string }) {
   return (
     <div
       data-testid="product-tile"
@@ -58,11 +52,9 @@ function ProductTile({
 }
 
 /**
- * ESTRUCTURA OBLIGATORIA (no reinterpretar):
- * - Capa 1: imagen panorámica full-width (~3:1) + gradiente oscuro abajo→arriba
- * - Capa 2: ProductTile superpuesto esquina inferior izquierda (tamaño fijo)
- * - Derecha del tile: categoría + h1 (flex-1, centrados al tile), sin invadir el tile
- * El tile vive DENTRO de la imagen de fondo, nunca fuera.
+ * Banner horizontal full-bleed bajo el Header.
+ * Capa 1: imagen panorámica a todo el ancho.
+ * Capa 2: ProductTile abajo-izquierda + categoría/título a su derecha.
  */
 export function ProductHero({ product }: ProductHeroProps) {
   const tileSrc = product.tileSrc ?? product.imageSrc;
@@ -71,15 +63,13 @@ export function ProductHero({ product }: ProductHeroProps) {
 
   return (
     <header
-      className="relative w-full overflow-hidden rounded-2xl bg-surface"
+      className="relative w-full overflow-hidden bg-surface"
       data-testid="product-hero"
     >
-      {/* Marco del hero: panorama 3:1; min-height garantiza que el tile quepa DENTRO */}
       <div
         className="relative w-full aspect-[3/1]"
-        style={{ minHeight: TILE_PX + 48 }}
+        style={{ minHeight: TILE_PX + 56 }}
       >
-        {/* Capa 1 — fondo */}
         <Image
           src={product.imageSrc}
           alt={product.imageAlt}
@@ -90,10 +80,9 @@ export function ProductHero({ product }: ProductHeroProps) {
           className="absolute inset-0 z-0 h-full w-full object-cover"
         />
 
-        {/* Gradiente oscuro de abajo hacia arriba (legibilidad) */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[55%] bg-gradient-to-t from-bg via-bg/75 to-transparent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[60%] bg-gradient-to-t from-bg via-bg/80 to-transparent"
         />
 
         {showPromo && product.promotion ? (
@@ -103,13 +92,13 @@ export function ProductHero({ product }: ProductHeroProps) {
           />
         ) : null}
 
-        {/* Capa 2 + texto: anclados al borde inferior IZQUIERDO, SOBRE el fondo */}
-        <div className="absolute inset-x-0 bottom-0 z-20 p-4 sm:p-5">
-          <div className="flex flex-row items-center gap-3 sm:gap-4">
+        <div className="absolute inset-x-0 bottom-0 z-20 px-3 pb-4 pt-2 sm:px-4 sm:pb-5">
+          <div className="mx-auto flex w-full max-w-7xl flex-row items-center gap-3 sm:gap-4">
             <ProductTile src={tileSrc} alt={tileAlt} />
-
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-muted">{product.category}</p>
+              <p className="text-xs font-medium uppercase tracking-wide text-muted sm:text-sm">
+                {product.category}
+              </p>
               <h1 className="mt-0.5 line-clamp-2 text-xl font-bold tracking-tight text-text sm:text-2xl lg:text-3xl">
                 {product.name}
               </h1>

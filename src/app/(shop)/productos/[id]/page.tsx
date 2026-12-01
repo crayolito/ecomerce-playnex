@@ -35,7 +35,7 @@ export default function ProductDetailPage({ params }: ProductDetailPageProps) {
         cartCount={cartCount}
       />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-8 pt-4 sm:px-6 sm:pt-5">
+      <main className="flex w-full flex-1 flex-col">
         <Suspense fallback={<ProductDetailFallback />}>
           <ProductDetailBody params={params} />
         </Suspense>
@@ -63,17 +63,15 @@ async function ProductDetailBody({ params }: ProductDetailPageProps) {
 
 function ProductDetailFallback() {
   return (
-    <div
-      className="grid gap-8 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)]"
-      aria-busy="true"
-      aria-live="polite"
-    >
-      <div className="flex flex-col gap-4">
-        <div className="aspect-[5/3] w-full rounded-2xl bg-surface" />
-        <div className="h-8 w-2/3 rounded-md bg-surface" />
-        <div className="h-24 w-full rounded-md bg-surface" />
+    <div className="flex flex-col" aria-busy="true" aria-live="polite">
+      <div className="aspect-[3/1] min-h-48 w-full bg-surface" />
+      <div className="mx-auto grid w-full max-w-7xl gap-6 px-3 pt-6 sm:px-4 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)]">
+        <div className="flex flex-col gap-4">
+          <div className="h-8 w-2/3 rounded-md bg-surface" />
+          <div className="h-24 w-full rounded-md bg-surface" />
+        </div>
+        <div className="h-80 rounded-2xl bg-surface" />
       </div>
-      <div className="h-80 rounded-2xl bg-surface" />
     </div>
   );
 }

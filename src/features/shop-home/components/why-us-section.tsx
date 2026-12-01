@@ -15,7 +15,7 @@ export function WhyUsSection({
   return (
     <section
       aria-labelledby="why-us-heading"
-      className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6"
+      className="mx-auto w-full max-w-7xl px-3 py-12 sm:px-4"
     >
       <div className="mb-8 max-w-2xl">
         <h2 id="why-us-heading" className="text-2xl font-semibold text-text">

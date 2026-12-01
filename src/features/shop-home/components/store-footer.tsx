@@ -15,7 +15,7 @@ export function StoreFooter({
 }: StoreFooterProps) {
   return (
     <footer className="border-t border-surface bg-surface">
-      <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.2fr_2fr]">
+      <div className="mx-auto grid max-w-7xl gap-10 px-3 py-12 sm:px-4 md:grid-cols-[1.2fr_2fr]">
         <div className="space-y-4">
           <Link
             href="/"
@@ -86,7 +86,7 @@ export function StoreFooter({
       </div>
 
       <div className="border-t border-bg">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-3 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-4">
           <p className="text-sm font-semibold tracking-tight text-text">
             PlayNexStore
           </p>

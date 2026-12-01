@@ -13,7 +13,7 @@ export function ProductsSection({
   products,
 }: ProductsSectionProps) {
   return (
-    <section aria-labelledby="products-heading" className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6">
+    <section aria-labelledby="products-heading" className="mx-auto w-full max-w-7xl px-3 py-12 sm:px-4">
       <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 id="products-heading" className="text-2xl font-semibold text-text">

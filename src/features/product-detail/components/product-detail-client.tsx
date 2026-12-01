@@ -85,37 +85,44 @@ export function ProductDetailClient({ product }: ProductDetailClientProps) {
   const relatedProducts = getRelatedProducts(product, 8);
 
   return (
-    <div className="flex flex-col gap-10">
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] lg:items-start">
-        <div className="flex flex-col gap-8">
-          <ProductHero product={product} />
-          <VariantSelector
-            variants={product.variants}
-            selectedVariantId={selectedVariantId}
-            onSelect={handleSelectVariant}
-            promotion={product.promotion}
+    <div className="flex flex-col">
+      {/* Full-bleed bajo el Header: imagen horizontal a todo el ancho */}
+      <ProductHero product={product} />
+
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-3 pb-8 pt-6 sm:px-4">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] lg:items-start lg:gap-8">
+          <div className="flex flex-col gap-8">
+            <VariantSelector
+              variants={product.variants}
+              selectedVariantId={selectedVariantId}
+              onSelect={handleSelectVariant}
+              promotion={product.promotion}
+            />
+            <ProductInfo product={product} />
+          </div>
+
+          <PurchaseBox
+            product={product}
+            selectedVariant={selectedVariant}
+            quantity={quantity}
+            fieldValues={fieldValues}
+            fieldTouched={fieldTouched}
+            onQuantityChange={setQuantity}
+            onFieldChange={(fieldId, value) => {
+              setFieldValues((prev) => ({ ...prev, [fieldId]: value }));
+            }}
+            onFieldBlur={(fieldId) => {
+              setFieldTouched((prev) => ({ ...prev, [fieldId]: true }));
+            }}
+            onContinue={handleContinue}
           />
-          <ProductInfo product={product} />
         </div>
 
-        <PurchaseBox
-          product={product}
-          selectedVariant={selectedVariant}
-          quantity={quantity}
-          fieldValues={fieldValues}
-          fieldTouched={fieldTouched}
-          onQuantityChange={setQuantity}
-          onFieldChange={(fieldId, value) => {
-            setFieldValues((prev) => ({ ...prev, [fieldId]: value }));
-          }}
-          onFieldBlur={(fieldId) => {
-            setFieldTouched((prev) => ({ ...prev, [fieldId]: true }));
-          }}
-          onContinue={handleContinue}
+        <RelatedProducts
+          products={relatedProducts}
+          category={product.category}
         />
       </div>
-
-      <RelatedProducts products={relatedProducts} />
 
       <StatusModal
         open={modalOpen}

@@ -3,16 +3,14 @@ import { ProductTileMini } from "./product-tile-mini";
 
 type RelatedProductsProps = {
   products: RelatedProduct[];
-  title?: string;
+  /** Categoría del producto actual — título compacto "Más en …" */
+  category: string;
 };
 
 /**
- * Debajo de ProductInfo. Grid fijo (sin carrusel): 2 cols móvil, 4–5 desktop.
+ * Grid fijo (2 / 4–5). Título corto: no el copy largo de marketing.
  */
-export function RelatedProducts({
-  products,
-  title = "También te puede interesar",
-}: RelatedProductsProps) {
+export function RelatedProducts({ products, category }: RelatedProductsProps) {
   if (products.length === 0) {
     return null;
   }
@@ -20,17 +18,17 @@ export function RelatedProducts({
   return (
     <section
       aria-labelledby="related-products-heading"
-      className="mt-10 flex flex-col gap-4 border-t border-surface pt-10"
+      className="mt-6 flex flex-col gap-3 border-t border-surface pt-6"
       data-testid="related-products"
     >
       <h2
         id="related-products-heading"
-        className="text-lg font-semibold text-text"
+        className="text-sm font-medium text-muted"
       >
-        {title}
+        Más en {category}
       </h2>
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
         {products.map((product) => (
           <ProductTileMini key={product.id} product={product} />
         ))}

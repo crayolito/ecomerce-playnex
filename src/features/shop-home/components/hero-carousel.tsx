@@ -126,7 +126,7 @@ export function HeroCarousel({ slides, autoplayMs = 0 }: HeroCarouselProps) {
       }}
     >
       <div
-        className="relative mx-auto max-w-6xl py-6 focus-within:outline-none"
+        className="relative mx-auto max-w-7xl py-6 focus-within:outline-none"
         tabIndex={0}
         onKeyDown={handleKeyDown}
         aria-describedby={regionId}
@@ -138,7 +138,7 @@ export function HeroCarousel({ slides, autoplayMs = 0 }: HeroCarouselProps) {
           aria-live="polite"
           onScroll={handleScroll}
           className={`flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden ${
-            showControls ? "px-[8%]" : "px-4 sm:px-6"
+            showControls ? "px-[6%]" : "px-3 sm:px-4"
           }`}
         >
           {slides.map((slide, slideIndex) => {
