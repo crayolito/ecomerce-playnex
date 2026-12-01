@@ -7,9 +7,11 @@ import {
   variantUnavailableModal,
 } from "../../../../data/status-modal";
 import { StatusModal } from "../../../components/status-modal";
+import { getRelatedProducts } from "../lib/related-products";
 import { ProductHero } from "./product-hero";
 import { ProductInfo } from "./product-info";
 import { PurchaseBox } from "./purchase-box";
+import { RelatedProducts } from "./related-products";
 import { VariantSelector } from "./variant-selector";
 
 type ProductDetailClientProps = {
@@ -80,35 +82,40 @@ export function ProductDetailClient({ product }: ProductDetailClientProps) {
   const modalOpen = modalKind !== null;
   const modalPreset =
     modalKind === "variant" ? variantUnavailableModal : paymentFailedModal;
+  const relatedProducts = getRelatedProducts(product, 8);
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] lg:items-start">
-      <div className="flex flex-col gap-8">
-        <ProductHero product={product} />
-        <VariantSelector
-          variants={product.variants}
-          selectedVariantId={selectedVariantId}
-          onSelect={handleSelectVariant}
-          promotion={product.promotion}
+    <div className="flex flex-col gap-10">
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] lg:items-start">
+        <div className="flex flex-col gap-8">
+          <ProductHero product={product} />
+          <VariantSelector
+            variants={product.variants}
+            selectedVariantId={selectedVariantId}
+            onSelect={handleSelectVariant}
+            promotion={product.promotion}
+          />
+          <ProductInfo product={product} />
+        </div>
+
+        <PurchaseBox
+          product={product}
+          selectedVariant={selectedVariant}
+          quantity={quantity}
+          fieldValues={fieldValues}
+          fieldTouched={fieldTouched}
+          onQuantityChange={setQuantity}
+          onFieldChange={(fieldId, value) => {
+            setFieldValues((prev) => ({ ...prev, [fieldId]: value }));
+          }}
+          onFieldBlur={(fieldId) => {
+            setFieldTouched((prev) => ({ ...prev, [fieldId]: true }));
+          }}
+          onContinue={handleContinue}
         />
-        <ProductInfo product={product} />
       </div>
 
-      <PurchaseBox
-        product={product}
-        selectedVariant={selectedVariant}
-        quantity={quantity}
-        fieldValues={fieldValues}
-        fieldTouched={fieldTouched}
-        onQuantityChange={setQuantity}
-        onFieldChange={(fieldId, value) => {
-          setFieldValues((prev) => ({ ...prev, [fieldId]: value }));
-        }}
-        onFieldBlur={(fieldId) => {
-          setFieldTouched((prev) => ({ ...prev, [fieldId]: true }));
-        }}
-        onContinue={handleContinue}
-      />
+      <RelatedProducts products={relatedProducts} />
 
       <StatusModal
         open={modalOpen}

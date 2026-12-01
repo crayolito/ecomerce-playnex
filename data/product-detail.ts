@@ -1,10 +1,70 @@
-import type { Product, ProductDetailMocks } from "./product-detail.types";
+import type {
+  Product,
+  ProductDetailMocks,
+  RequiredField,
+  Variant,
+} from "./product-detail.types";
+
+const emailField: RequiredField = {
+  id: "delivery-email",
+  label: "Correo de entrega",
+  required: true,
+  placeholder: "nombre@ejemplo.com",
+  inputType: "email",
+};
+
+function denominationVariants(
+  prefix: string,
+  amounts: number[],
+): Variant[] {
+  return amounts.map((cents, index) => ({
+    id: `${prefix}-${cents}`,
+    name: `$${cents / 100}`,
+    precioCentavos: cents,
+    stock: index === amounts.length - 1 ? "out_of_stock" : "available",
+    maxQuantity: 5,
+  }));
+}
+
+function thinProduct(input: {
+  id: string;
+  name: string;
+  category: string;
+  imageSrc: string;
+  imageAlt: string;
+  tileSrc: string;
+  tileAlt: string;
+  variantPrefix: string;
+  amounts: number[];
+  promotion?: Product["promotion"];
+}): Product {
+  return {
+    id: input.id,
+    name: input.name,
+    category: input.category,
+    imageSrc: input.imageSrc,
+    imageAlt: input.imageAlt,
+    imageWidth: 1200,
+    imageHeight: 400,
+    tileSrc: input.tileSrc,
+    tileAlt: input.tileAlt,
+    description: `${input.name}: producto digital genérico de la categoría ${input.category}.`,
+    howItWorks:
+      "Seleccioná la variante, completá el correo de entrega y continuá al pago (próximamente).",
+    terms:
+      "Producto digital de mock. Copy genérico PlayNexStore; sin marcas de terceros.",
+    serviceFeeCentavos: 50,
+    promotion: input.promotion ?? null,
+    requiredFields: [emailField],
+    variants: denominationVariants(input.variantPrefix, input.amounts),
+  };
+}
 
 /**
  * Fuente única de mocks para la PDP.
- * - `prod-gift`: con promoción activa (-20%).
- * - `prod-stream`: sin promoción (contraste visual).
- * - Moneda display: USD (vía formatPrice kind fijo).
+ * - Gift Cards: prod-gift (+6 relacionados misma categoría).
+ * - Streaming: prod-stream (+6 relacionados misma categoría).
+ * - Imágenes solo de /public/placeholders existentes.
  */
 export const productDetailMocks: ProductDetailMocks = {
   products: [
@@ -31,13 +91,7 @@ export const productDetailMocks: ProductDetailMocks = {
         etiqueta: "Oferta",
       },
       requiredFields: [
-        {
-          id: "delivery-email",
-          label: "Correo de entrega",
-          required: true,
-          placeholder: "nombre@ejemplo.com",
-          inputType: "email",
-        },
+        emailField,
         {
           id: "note",
           label: "Nota",
@@ -46,51 +100,75 @@ export const productDetailMocks: ProductDetailMocks = {
           inputType: "textarea",
         },
       ],
-      variants: [
-        {
-          id: "gift-10",
-          name: "$10",
-          precioCentavos: 1000,
-          stock: "available",
-          maxQuantity: 10,
-        },
-        {
-          id: "gift-25",
-          name: "$25",
-          precioCentavos: 2500,
-          stock: "available",
-          maxQuantity: 10,
-        },
-        {
-          id: "gift-50",
-          name: "$50",
-          precioCentavos: 5000,
-          stock: "available",
-          maxQuantity: 8,
-        },
-        {
-          id: "gift-75",
-          name: "$75",
-          precioCentavos: 7500,
-          stock: "available",
-          maxQuantity: 5,
-        },
-        {
-          id: "gift-100",
-          name: "$100",
-          precioCentavos: 10000,
-          stock: "available",
-          maxQuantity: 5,
-        },
-        {
-          id: "gift-150",
-          name: "$150",
-          precioCentavos: 15000,
-          stock: "out_of_stock",
-          maxQuantity: 3,
-        },
-      ],
+      variants: denominationVariants("gift", [1000, 2500, 5000, 7500, 10000, 15000]),
     },
+    thinProduct({
+      id: "prod-gift-store",
+      name: "Gift Card Tienda Online",
+      category: "Gift Cards",
+      imageSrc: "/placeholders/slide-gift.svg",
+      imageAlt: "Fondo gift card tienda online",
+      tileSrc: "/placeholders/product-gift.svg",
+      tileAlt: "Ícono gift card tienda",
+      variantPrefix: "gift-store",
+      amounts: [1500, 3000, 6000],
+    }),
+    thinProduct({
+      id: "prod-gift-games",
+      name: "Gift Card Juegos",
+      category: "Gift Cards",
+      imageSrc: "/placeholders/slide-gift.svg",
+      imageAlt: "Fondo gift card juegos",
+      tileSrc: "/placeholders/product-game.svg",
+      tileAlt: "Ícono gift card juegos",
+      variantPrefix: "gift-games",
+      amounts: [2000, 4000, 8000],
+      promotion: { activa: true, porcentajeDescuento: 10, etiqueta: "Oferta" },
+    }),
+    thinProduct({
+      id: "prod-gift-music",
+      name: "Gift Card Música",
+      category: "Gift Cards",
+      imageSrc: "/placeholders/slide-gift.svg",
+      imageAlt: "Fondo gift card música",
+      tileSrc: "/placeholders/product-stream.svg",
+      tileAlt: "Ícono gift card música",
+      variantPrefix: "gift-music",
+      amounts: [999, 1999, 3999],
+    }),
+    thinProduct({
+      id: "prod-gift-wallet",
+      name: "Gift Card Billetera",
+      category: "Gift Cards",
+      imageSrc: "/placeholders/slide-gift.svg",
+      imageAlt: "Fondo gift card billetera",
+      tileSrc: "/placeholders/product-wallet.svg",
+      tileAlt: "Ícono gift card billetera",
+      variantPrefix: "gift-wallet",
+      amounts: [2500, 5000, 10000],
+    }),
+    thinProduct({
+      id: "prod-gift-mobile",
+      name: "Gift Card Recarga",
+      category: "Gift Cards",
+      imageSrc: "/placeholders/slide-mobile.svg",
+      imageAlt: "Fondo gift card recarga",
+      tileSrc: "/placeholders/product-mobile.svg",
+      tileAlt: "Ícono gift card recarga",
+      variantPrefix: "gift-mobile",
+      amounts: [500, 1000, 2000],
+    }),
+    thinProduct({
+      id: "prod-gift-soft",
+      name: "Gift Card Software",
+      category: "Gift Cards",
+      imageSrc: "/placeholders/slide-gift.svg",
+      imageAlt: "Fondo gift card software",
+      tileSrc: "/placeholders/product-shield.svg",
+      tileAlt: "Ícono gift card software",
+      variantPrefix: "gift-soft",
+      amounts: [1299, 2599, 5199],
+    }),
     {
       id: "prod-stream",
       name: "Suscripción Streaming",
@@ -109,15 +187,7 @@ export const productDetailMocks: ProductDetailMocks = {
         "Producto digital sujeto a los términos del proveedor de contenido. PlayNexStore usa copy genérico; no representa marcas de terceros.",
       serviceFeeCentavos: 50,
       promotion: null,
-      requiredFields: [
-        {
-          id: "delivery-email",
-          label: "Correo de entrega",
-          required: true,
-          placeholder: "nombre@ejemplo.com",
-          inputType: "email",
-        },
-      ],
+      requiredFields: [emailField],
       variants: [
         {
           id: "stream-1m",
@@ -163,6 +233,73 @@ export const productDetailMocks: ProductDetailMocks = {
         },
       ],
     },
+    thinProduct({
+      id: "prod-stream-basic",
+      name: "Streaming Básico",
+      category: "Streaming",
+      imageSrc: "/placeholders/slide-stream.svg",
+      imageAlt: "Fondo streaming básico",
+      tileSrc: "/placeholders/product-stream.svg",
+      tileAlt: "Ícono streaming básico",
+      variantPrefix: "stream-basic",
+      amounts: [799, 1999, 3499],
+    }),
+    thinProduct({
+      id: "prod-stream-plus",
+      name: "Streaming Plus",
+      category: "Streaming",
+      imageSrc: "/placeholders/slide-stream.svg",
+      imageAlt: "Fondo streaming plus",
+      tileSrc: "/placeholders/product-stream.svg",
+      tileAlt: "Ícono streaming plus",
+      variantPrefix: "stream-plus",
+      amounts: [1299, 2999, 5499],
+    }),
+    thinProduct({
+      id: "prod-stream-kids",
+      name: "Streaming Kids",
+      category: "Streaming",
+      imageSrc: "/placeholders/slide-stream.svg",
+      imageAlt: "Fondo streaming kids",
+      tileSrc: "/placeholders/product-gift.svg",
+      tileAlt: "Ícono streaming kids",
+      variantPrefix: "stream-kids",
+      amounts: [599, 1499, 2799],
+    }),
+    thinProduct({
+      id: "prod-stream-sports",
+      name: "Streaming Deportes",
+      category: "Streaming",
+      imageSrc: "/placeholders/slide-stream.svg",
+      imageAlt: "Fondo streaming deportes",
+      tileSrc: "/placeholders/product-game.svg",
+      tileAlt: "Ícono streaming deportes",
+      variantPrefix: "stream-sports",
+      amounts: [1599, 3999, 6999],
+    }),
+    thinProduct({
+      id: "prod-stream-music",
+      name: "Streaming Música",
+      category: "Streaming",
+      imageSrc: "/placeholders/slide-stream.svg",
+      imageAlt: "Fondo streaming música",
+      tileSrc: "/placeholders/product-mobile.svg",
+      tileAlt: "Ícono streaming música",
+      variantPrefix: "stream-music",
+      amounts: [499, 1299, 2499],
+    }),
+    thinProduct({
+      id: "prod-stream-cinema",
+      name: "Streaming Cine",
+      category: "Streaming",
+      imageSrc: "/placeholders/slide-stream.svg",
+      imageAlt: "Fondo streaming cine",
+      tileSrc: "/placeholders/product-shield.svg",
+      tileAlt: "Ícono streaming cine",
+      variantPrefix: "stream-cinema",
+      amounts: [899, 2199, 4199],
+      promotion: { activa: true, porcentajeDescuento: 15, etiqueta: "Oferta" },
+    }),
   ],
 };
 

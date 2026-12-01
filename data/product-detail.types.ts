@@ -51,6 +51,19 @@ export type Product = {
   promotion?: Promotion | null;
 };
 
+/** Vista rápida para RelatedProducts — no es el ProductCard del Home. */
+export type RelatedProduct = {
+  id: string;
+  name: string;
+  category: string;
+  imageSrc: string;
+  imageAlt: string;
+  imageWidth: number;
+  imageHeight: number;
+  /** Precio más bajo disponible (centavos), ya con promo si aplica. */
+  fromPriceCentavos: number;
+};
+
 export type ProductDetailMocks = {
   products: Product[];
 };
