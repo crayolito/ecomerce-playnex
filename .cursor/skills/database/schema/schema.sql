@@ -762,8 +762,10 @@ END $$;
 COMMIT;
 
 -- ---------------------------------------------------------------------
--- Recomendado en produccion (ajusta el nombre del rol de tu app):
---   REVOKE DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public FROM app_rw;
---   GRANT DELETE ON product_images, jobs, provider_requests TO app_rw;
+-- Recomendado en produccion/QA (roles app reales; migrador es dueño de objetos):
+--   REVOKE DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public FROM playnex_app_prod;
+--   GRANT DELETE ON product_images, jobs, provider_requests TO playnex_app_prod;
+--   REVOKE DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public FROM playnex_app_qa;
+--   GRANT DELETE ON product_images, jobs, provider_requests TO playnex_app_qa;
 -- Nada mas se borra: orders, payments, deliveries, audit_log, etc. son historial.
 -- ---------------------------------------------------------------------
