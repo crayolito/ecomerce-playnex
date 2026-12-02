@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
+import { use, useMemo } from "react";
+import { io } from "next/cache";
 import {
   daysUntilCutoff,
   renewalUrgency,
@@ -23,6 +24,10 @@ export function SubscriptionRenewalBar({
   fechaInicio,
   fechaCorte,
 }: SubscriptionRenewalBarProps) {
+  // cacheComponents: sin io() la lectura de "hoy" cae en el shell prerenderizado
+  // (build: unstable value `new Date()`). Suspende en prerender y se lee al hidratar.
+  use(io());
+
   // Derived from props + "today"; no effect/setState (lint set-state-in-effect).
   const progress = useMemo(() => {
     const today = new Date();
@@ -71,6 +76,19 @@ export function SubscriptionRenewalBar({
       >
         {label}
       </p>
+    </div>
+  );
+}
+
+/**
+ * Placeholder con la misma caja que la barra (`mt-2 space-y-1.5`, `h-1.5`, label
+ * `text-xs`) para que el fallback de `<Suspense>` no produzca layout shift.
+ */
+export function SubscriptionRenewalBarSkeleton() {
+  return (
+    <div className="mt-2 space-y-1.5" aria-hidden="true">
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-bg" />
+      <div className="h-4" />
     </div>
   );
 }
