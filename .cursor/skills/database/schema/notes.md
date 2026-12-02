@@ -36,7 +36,7 @@ Fuente de verdad documental de este ciclo. Debe coincidir con comentario de role
 - Invariante futura: rotar `orders.access_token_hash` de los **últimos 10** pedidos del correo solicitado; respuesta **genérica** (no filtrar existencia); **rate limit** cuando nazca el endpoint.
 - Implementación HTTP = Won't de Base (feature propia posterior).
 
-## Runtime de bases (Dokploy) — decisión aprobada, sin provisionar hasta spec
+## Runtime de bases (Dokploy) — decisión aprobada; provisionar solo con OK DEV
 
 - Una instancia PostgreSQL 18 (`pg-prod`). Valores iniciales de memoria (validar con `docker stats`): límite **1536 MB**, reserva **512 MB**, `shared_buffers` **384 MB**, `effective_cache_size` **1 GB**, `work_mem` **4 MB**, `max_connections` **60**, alerta al **75%** de RAM del contenedor.
 - Prerrequisito del host (paso 0, lo aplica el DEV): +2 GB de swap **antes** de crear la instancia, más evidencia de `free -m` y `docker stats`. Cada acción Dokploy exige OK del DEV + rollback por paso.

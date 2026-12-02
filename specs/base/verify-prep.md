@@ -1,8 +1,9 @@
 # Verify prep — Base (Unidad 14)
 
 > Artefacto de cierre apply (tareas 51–53). **No** es el veredicto de `sdd-verify`.  
-> Fecha: 2026-12-01. HEAD repo al armar: `69b28de` (`docs(ops): gate go-live backups 7-14d destino DEV`).  
-> Commits Base repo: `eedd4c0` … `69b28de` (Unidades 2–6, 10, 12, 13 + ADR).
+> Fecha original: 2026-12-01. **Refresco docs:** 2026-12-02.  
+> HEAD al refrescar: tip `main` post-higiene (`chore: versionar mcp local y spec de catalogo sellada`).  
+> Commits Base repo: `eedd4c0` … `69b28de` (Unidades 2–6, 10, 12, 13 + ADR) + posteriores: tooling `a66441c`, zod `21ac476`, runbooks U7–U8 `e6cec70`, U9/U11 `78669ff`, grants gated `7691b1c`.
 
 ---
 
@@ -42,14 +43,14 @@ Leyenda de estado:
 | 4 Schema/notes roles | REPO | `86210ed` |
 | 5 dbmate `0001` | REPO | `c4e885f` (+ `SDD_SIZE_EXCEPTION` en ese commit) |
 | 6 Keyring | REPO | `979b2f8` |
-| 7 Create PG | OPS | ❌ pendiente |
-| 8 Bases/roles/grants | OPS | ❌ pendiente |
+| 7 Create PG | OPS | ❌ pendiente (runbook `docs/runbook-u7-pg-prod.md`) |
+| 8 Bases/roles/grants | OPS | ❌ pendiente (runbook + script local no versionado) |
 | 9 Migrate host + topology | OPS+REPO | ❌ pendiente (`topology.md` sin `pg-prod`) |
 | 10 Harness refuse | REPO | `8d8b25e` |
-| 11 CONNECT + allowlist tests | REPO+PG | ❌ pendiente (prereq 8–10) |
+| 11 CONNECT + allowlist tests | REPO+PG | 🟡 PARCIAL — suites en repo (`7691b1c`) **GATED** sin `playnex_test`; runbook U11 listo |
 | 12 Invariantes | REPO | `1248184` |
 | 13 Backups gate | REPO+DEV | `69b28de` (destino DEV ❌) |
-| 14 Verify prep | REPO docs | este archivo |
+| 14 Verify prep | REPO docs | este archivo (refresco 2026-12-02) |
 
 ---
 
@@ -85,7 +86,7 @@ scripts/verify-migrations.mjs
 | Sin secretos commiteados | ✅ `.env.example` solo placeholders vacíos; sin passwords/keyring reales en diff |
 | Sin Cloudinary job | ✅ Solo docs de deuda/contrato futuro; sin job runtime |
 | Sin big-bang ops | ✅ Cero commits create PG + migrate + env; Unidades 7–9 no ejecutadas |
-| Worktree ajeno (no Base) | ⚠️ Presente pero **fuera** de este stage: `M .cursor/mcp.json`, `?? api-vemper.md`, resto `?? specs/base/` (artefactos SDD previos). **No** incluir en commit Unidad 14 |
+| Worktree ajeno (no Base) | ✅ Higiene 2026-12-02: `mcp.json` + `specs/catalogo/` versionados. Local exclude: `api-vemper.md`, `u8-apply-remote.sh`, `specs/acceso/` (sin sello / otra sesión). **No** stagear Acceso desde Base |
 
 ---
 
@@ -120,12 +121,12 @@ scripts/verify-migrations.mjs
 
 | Pieza | Estado |
 |---|---|
-| `npm run sdd:verify` | **AUSENTE** en `package.json` (scripts SDD en `.cursor/scripts/sdd/` existen; no hay wrapper npm ni `sdd.receipt.json` cableado al proyecto) |
-| `npm run sdd:arch` / `.dependency-cruiser.cjs` | **AUSENTE** — kit lo menciona; no instalado en este repo |
-| `npm run lint` | **Rojo** (exit 1): 9 errors / 3 warnings en UI previa (`qr-payment-view.tsx` y otros) — **preexistente**, fuera del diff Base |
-| Recibo `=== RECIBO SDD ===` | No generable hasta exista script `sdd:verify` + gates configurados |
+| `npm run sdd:verify` | ✅ Cableado (`a66441c`): `node .cursor/scripts/sdd/verify-receipt.mjs` + `.cursor/sdd.receipt.json` |
+| `npm run sdd:arch` / dependency-cruiser | ✅ `arch-guard.mjs` en gates del recibo (warnings de features→features preexistentes; exit 0) |
+| `npm run lint` | ✅ Exit 0 en corrida 2026-12-02 (warnings TanStack Table; 0 errors) |
+| Recibo `=== RECIBO SDD ===` | Generable: requiere worktree = index (sin `??` ni cambios unstaged) |
 
-**Implicación para `sdd-verify`:** la fase verify puede (1) validar checklist + correr los tres `test:*` de arriba + anti-scope, y (2) marcar gates formales de recibo/lint/arch como ⚠️ NO EJECUTADO / deuda tooling — **o** el DEV decide cablear `sdd:verify` antes. Esta Unidad 14 **no** cablea tooling ni lanza verify.
+**Implicación para `sdd-verify`:** el recibo formal ya corre. Lo que bloquea verify/archive **completo** de Base sigue siendo paso 0 + OPS 7–9 + happy path PG de Unidad 11, no la ausencia de tooling.
 
 ### Antes de un verify “completo” (criterios Base cerrados)
 

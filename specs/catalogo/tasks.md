@@ -1,7 +1,7 @@
 # Tasks — Catálogo y precios (`catalogo`)
 
 > Spec: `specs/catalogo/spec.md` · Design: `specs/catalogo/design.md` · Explore: `specs/catalogo/explore.md`  
-> Gate formal / approve DEV: **2026-12-02** · Apply: **PARADO** hasta Acceso + Zod en `main`.  
+> Gate formal / approve DEV: **2026-12-02** · Apply: **PARADO** hasta Acceso (P2) en `main`.  
 > Orden: L1 → L2 → L3 → L4 → L5 → A1 → A2 → A3 → A4.  
 > **Sin tocar `src/` ni `package.json`** en esta sesión.
 
@@ -15,7 +15,7 @@ Antes de que `sdd-apply` toque `src/`, **todos** deben estar en verde o STOP exp
 |---|---|---|
 | P1 | **OK explícito DEV** (`approve`) | **VERDE** 2026-12-02 |
 | P2 | pool/DAL + sesión + roles — fase **Acceso** (`specs/acceso/`), **no** Base | **ROJO — esperar Acceso en `main`** (no inventar) |
-| P3 | Zod en `dependencies` — **chore aparte** | **ROJO — esperar chore Zod en `main`** (no inventar) |
+| P3 | Zod en `dependencies` — **chore aparte** | **VERDE** `zod@4.6.7` en `main` (`21ac476`) |
 | P4 | **No tocar `.cursor/`** en esta feature | Vigente |
 | P5 | Deudas 1/3/5 siguen explícitas | Documentado |
 
@@ -322,7 +322,7 @@ Unidades que lo superan: ninguna
 **`sdd-apply` NO arranca** hasta:
 
 1. OK explícito del DEV a spec/design/tasks + `sdd-gate.mjs approve specs/catalogo`, y  
-2. Preflight P2 (Acceso en `main`) + P3 (chore Zod en `main`) en verde.
+2. Preflight P2 (Acceso en `main`) en verde. P3 (Zod) ya está en `main`.
 
 Gate approve formal puede quedar **PENDIENTE** en esta corrida de artefactos; este `tasks.md` igual queda listo para el checkpoint.
 
