@@ -10,7 +10,8 @@
 > **Apply: AUTORIZADO** por DEV 2026-12-02 (“segui ok”) — tras `sdd-gate.mjs approve`.  
 > Preflight: P1 docs OK · **P2 Argon2 OK** · **P6 pg OK** · P3 integración gated · P4/P5 vigentes.
 
-**Artefactos verificados en disco:** `explore.md` ✅ · `spec.md` ✅ · `design.md` ✅
+**Artefactos verificados en disco:** `explore.md` ✅ · `spec.md` ✅ · `design.md` ✅  
+**Archivada:** 2026-12-02 → `specs/acceso/archive.md` (verify PASS con deuda; bloqueante de deploy ajeno en archive §7).
 
 ---
 
