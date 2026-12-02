@@ -31,11 +31,12 @@ ssh -N -L 15437:127.0.0.1:5432 <user>@187.127.17.128
 
 ## Tests HTTP+BD — excepción consciente a `test-infra`
 
-- La skill `test-infra` fija el contenedor local `virtumall-test` (`127.0.0.1:15437`). **PlayNex no usa ese contenedor.**
+- La skill `test-infra` fija el contenedor local `virtumall-test` (`127.0.0.1:15437`). **PlayNex no usa ese contenedor.** Verify **no** exige compose `virtumall-test`.
+- Harness: `scripts/pg-test-harness.mjs` (+ `scripts/pg-test-harness.test.mjs`). Suite: `npm run test:pg-harness`.
 - Los tests apuntan a la base `playnex_test` en la instancia Dokploy, con rol `playnex_test`, vía el túnel SSH al puerto local `15437`.
-- El runner se niega a ejecutar si el nombre de la base no termina en `_test` o si el rol no es `playnex_test`.
-- Cargar el esquema **una vez** por corrida; aislar cada test con transacción + rollback (o limpieza equivalente). Pool máximo: **5** conexiones.
-- Nunca apuntar suites a `playnexstore` ni a `playnexstore_qa`.
+- El runner se niega a ejecutar si el nombre de la base no termina en `_test` (`TEST_DB_REFUSED`) o si el rol no es `playnex_test` (`TEST_ROLE_REFUSED`); DSN a `playnexstore` / `playnexstore_qa` → `TEST_DSN_FORBIDDEN`. Guards **antes** de abrir conexión.
+- Cargar el esquema **una vez** por corrida (dbmate `0001`); aislar cada test con transacción + rollback. Pool máximo: **5** conexiones.
+- Nunca apuntar suites a `playnexstore` ni a `playnexstore_qa`. Happy path PG queda gated hasta OPS + túnel.
 
 ## Migraciones (decisión)
 

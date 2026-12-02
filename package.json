@@ -14,6 +14,7 @@
     "test:checkout-discount": "node src/features/checkout/lib/checkout-discount.smoke.mjs",
     "test:migrations": "node scripts/verify-migrations.mjs",
     "test:keyring": "node --test scripts/keyring-blob.test.mjs",
+    "test:pg-harness": "node --test scripts/pg-test-harness.test.mjs",
     "dbmate": "node scripts/dbmate.mjs",
     "email:dev": "email dev --dir emails --port 3001"
   },
@@ -32,6 +33,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "pg": "^8.23.1",
     "react-email": "^6.11.18",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
