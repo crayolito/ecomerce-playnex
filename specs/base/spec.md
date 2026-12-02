@@ -22,24 +22,30 @@
 
 ## Paths en scope
 
-```
-.cursor/skills/database/schema/**
-.cursor/skills/database/runtime/topology.md
-.cursor/sdd.paths.json
-db/migrations/**
-dbmate* 
-.env.example
-scripts/**
-docs/**/tunnel*.md
-docs/**/postgres*.md
-database/runtime/topology.md
-```
+- `.cursor/skills/database/schema/**`
+- `.cursor/skills/database/runtime/topology.md`
+- `.cursor/sdd.paths.json`
+- `db/migrations/**`
+- `scripts/dbmate.mjs`
+- `scripts/keyring-blob.mjs`
+- `scripts/keyring-blob.test.mjs`
+- `scripts/pg-test-harness.mjs`
+- `scripts/pg-test-harness.test.mjs`
+- `scripts/verify-migrations.mjs`
+- `scripts/pg-grants.test.mjs`
+- `docs/postgres-tunnel.md`
+- `docs/dbmate-migrate.md`
+- `docs/backups-go-live.md`
+- `docs/runbook-u7-pg-prod.md`
+- `docs/runbook-u8-roles-grants.md`
+- `docs/runbook-u9-migrate-topology.md`
+- `docs/runbook-u11-grants-tests.md`
 
-> Notas:
-> - `dbmate*` cubre config/binario declarado en repo si se agrega (p.ej. `.dbmate.yml`, script wrapper). Si solo hay CLI global, el glob no introduce ruido.
-> - `scripts/**` = harness de test que nazca (`pg-test-harness`, runners).
-> - Docs de túnel solo si se materializan en un md del repo (si viven solo en notes del skill, el path de schema ya las cubre).
-> - **NO** en scope: features de catálogo/checkout/pagos, `Dockerfile*`, mutaciones Dokploy vía MCP en esta fase de escritura de artefacto (apply post-aprobación: Environment solo tras pasos del plan; **no** crear PG/claves en design).
+## Notas de paths
+
+> Gate: cada glob necesita ≥2 segmentos literales (sin comodines). Por eso no se usan `scripts/**`, `dbmate*` ni `docs/**/runbook*`.
+> `./.env.example` = plantilla en raíz (dos segmentos literales para el gate).
+> **NO** en scope: features de catálogo/checkout/pagos, `Dockerfile*`, mutaciones Dokploy vía MCP en esta fase de escritura de artefacto (apply post-aprobación: Environment solo tras pasos del plan; **no** crear PG/claves en design).
 
 ---
 
@@ -286,4 +292,4 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias cargadas: [database/SKILL.md, database/schema/notes.md, database/runtime/topology.md, test-infra/SKILL.md, nextjs-reference/references/deploy-runtime.md, backend-reference/references/data-safety.md, backend-reference/references/jobs-scheduling.md, constitution-codigo.mdc, constitution-fases.mdc, specs/base/explore.md]
 
-Aprobado por dev: 2026-12-02 sha256:5a5429fc5321
+Aprobado por dev: 2026-12-02 sha256:004c56d606e9
