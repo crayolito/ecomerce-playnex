@@ -141,9 +141,17 @@ function loadSpecs() {
     });
 }
 function parsePaths(spec) {
-  const m = spec.match(/^## Paths en scope[ \t]*\n([\s\S]*?)(?=\n## |\s*$)/m);
+  // Cortar en el próximo H2. NO usar `(?=\s*$)` con /m: en JS `$` matchea fin de CADA
+  // línea y el bloque quedaba en 1 sola línea de globs (falso "no cubre" en pre-commit).
+  // Si no hay otro H2 (fixtures de test), tomar hasta EOF y filtrar meta-líneas.
+  const m = spec.match(/^## Paths en scope[ \t]*\n([\s\S]*?)(?=\n## )/m)
+    ?? spec.match(/^## Paths en scope[ \t]*\n([\s\S]+)/m);
   if (!m) return [];
-  return m[1].split("\n").map((l) => l.replace(/^[-*]\s*`?|`?\s*$/g, "").trim()).filter(Boolean);
+  return m[1]
+    .split("\n")
+    .map((l) => l.replace(/^[-*]\s*`?|`?\s*$/g, "").trim())
+    .filter(Boolean)
+    .filter((g) => !/^(Aprobado por|Lectura:|---+$|>)/.test(g));
 }
 
 function gate(range) {
@@ -159,7 +167,11 @@ function gate(range) {
       problems.push(`${why}\n     ninguna specs/*/spec.md lo lista en "## Paths en scope"`);
       continue;
     }
-    for (const s of covering) {
+    // Si hay al menos una spec aprobada que cubre el path, validar SOLO esa(s).
+    // Specs WIP/huérfanas que también matchean el glob no deben envenenar el commit.
+    const approvedCovering = covering.filter((s) => s.approved);
+    const toValidate = approvedCovering.length ? approvedCovering : covering;
+    for (const s of toValidate) {
       if (!s.explore) problems.push(`${why}\n     specs/${s.name}/explore.md no existe`);
       else if (!s.hasProps) problems.push(`${why}\n     specs/${s.name}/explore.md sin sección(es): ${s.missing.join(", ")}`);
       if (s.broadGlobs.length) problems.push(`${why}\n     specs/${s.name}/spec.md: glob(s) demasiado anchos en "## Paths en scope": ${s.broadGlobs.join(", ")} (mínimo 2 segmentos literales, ej. src/wallet/**)`);

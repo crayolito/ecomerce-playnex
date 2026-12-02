@@ -45,14 +45,22 @@ export function CreateTicketModal({
   const [producto, setProducto] = useState(productOptions[0] ?? "");
   const [tipo, setTipo] = useState<AccountSupportTicketTipo>("acceso_fallido");
   const [descripcion, setDescripcion] = useState("");
+  const [wasOpen, setWasOpen] = useState(open);
+
+  // Reset form when the modal opens (adjust state during render — React docs).
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setProducto(productOptions[0] ?? "");
+      setTipo("acceso_fallido");
+      setDescripcion("");
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
-    setProducto(productOptions[0] ?? "");
-    setTipo("acceso_fallido");
-    setDescripcion("");
     panelRef.current?.focus();
-  }, [open, productOptions]);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;

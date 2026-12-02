@@ -20,6 +20,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import {
@@ -291,12 +292,13 @@ function FullTable<TData>({
   /**
    * useSearchParams en SSR puede devolver vacío y en cliente la query real
    * (p. ej. ?q=Streaming) → mismatch de hidratación. Montamos la tabla
-   * filtrada solo en cliente.
+   * filtrada solo en cliente (useSyncExternalStore: false en SSR, true en client).
    */
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
 
   if (!mounted) {
     return (

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type {
   HeaderCategory,
   Product,
@@ -51,7 +51,14 @@ export function CategoryListingClient({
   const headingId = useId();
   const [filters, setFilters] = useState<ProductListFilters>(DEFAULT_FILTERS);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [filtersForPage, setFiltersForPage] = useState(filters);
   const [sheetOpen, setSheetOpen] = useState(false);
+
+  // Reset pagination when filters change (adjust state during render).
+  if (filters !== filtersForPage) {
+    setFiltersForPage(filters);
+    setVisibleCount(PAGE_SIZE);
+  }
 
   const lockedCategory =
     initialCategoryId === null
@@ -68,10 +75,6 @@ export function CategoryListingClient({
     () => filterAndSortProducts(products, filters, categories),
     [products, filters, categories],
   );
-
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-  }, [filters]);
 
   const visibleProducts = filteredProducts.slice(0, visibleCount);
   const canLoadMore = visibleCount < filteredProducts.length;

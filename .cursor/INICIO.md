@@ -40,6 +40,8 @@ sh .cursor/setup.sh                   # hooks, .gitignore, specs/, decisions/, d
 
 `setup.sh` es idempotente: se puede correr de nuevo sin romper nada. Deja el kit activo con valores por defecto; lo que sigue es adaptarlo a ESTE repo.
 
+**Hooks (obligatorio en este clon):** `git config core.hooksPath .cursor/githooks` (o `sh .cursor/setup.sh`). Sin eso el pre-commit del kit no corre.
+
 ## Los 4 archivos que se ajustan por proyecto
 
 | Archivo | Qué ajustar | Si no lo hacés |

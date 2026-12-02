@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useMemo } from "react";
 import {
   daysUntilCutoff,
   renewalUrgency,
@@ -19,37 +19,20 @@ const TONE_BAR: Record<RenewalUrgency, string> = {
   urgent: "bg-danger",
 };
 
-type ProgressState = {
-  daysLeft: number;
-  urgency: RenewalUrgency;
-  percent: number;
-};
-
 export function SubscriptionRenewalBar({
   fechaInicio,
   fechaCorte,
 }: SubscriptionRenewalBarProps) {
-  const [progress, setProgress] = useState<ProgressState | null>(null);
-
-  useEffect(() => {
+  // Derived from props + "today"; no effect/setState (lint set-state-in-effect).
+  const progress = useMemo(() => {
     const today = new Date();
     const daysLeft = daysUntilCutoff(fechaCorte, today);
-    setProgress({
+    return {
       daysLeft,
       urgency: renewalUrgency(daysLeft),
       percent: subscriptionElapsedPercent(fechaInicio, fechaCorte, today),
-    });
+    };
   }, [fechaInicio, fechaCorte]);
-
-  if (!progress) {
-    return (
-      <div
-        className="mt-2 h-1.5 w-full rounded-full bg-bg"
-        data-testid="subscription-renewal-bar"
-        aria-hidden="true"
-      />
-    );
-  }
 
   const { daysLeft, urgency, percent } = progress;
   const label =

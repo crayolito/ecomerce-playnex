@@ -27,10 +27,16 @@ export function AdminImportModal({
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
+  const [wasOpen, setWasOpen] = useState(open);
+
+  // Reset textarea when the modal opens (adjust state during render).
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setText("");
+  }
 
   useEffect(() => {
     if (!open) return;
-    setText("");
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     panelRef.current?.focus();

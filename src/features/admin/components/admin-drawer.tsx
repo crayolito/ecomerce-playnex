@@ -50,10 +50,7 @@ export function AdminDrawer({
   }, [open, onClose]);
 
   useEffect(() => {
-    if (!open) {
-      setKeyboardInset(0);
-      return;
-    }
+    if (!open) return;
 
     const vv = window.visualViewport;
     if (!vv) return;
@@ -64,14 +61,18 @@ export function AdminDrawer({
       setKeyboardInset(inset);
     }
 
-    syncInset();
+    // Subscribe first; initial sync via rAF (no sync setState in effect body).
+    const frame = requestAnimationFrame(syncInset);
     vv.addEventListener("resize", syncInset);
     vv.addEventListener("scroll", syncInset);
     return () => {
+      cancelAnimationFrame(frame);
       vv.removeEventListener("resize", syncInset);
       vv.removeEventListener("scroll", syncInset);
     };
   }, [open]);
+
+  const effectiveInset = open ? keyboardInset : 0;
 
   useEffect(() => {
     if (!open) return;
@@ -116,7 +117,7 @@ export function AdminDrawer({
       <div
         ref={panelRef}
         tabIndex={-1}
-        style={keyboardInset > 0 ? { paddingBottom: keyboardInset } : undefined}
+        style={effectiveInset > 0 ? { paddingBottom: effectiveInset } : undefined}
         className="absolute inset-y-0 right-0 flex h-dvh w-full max-w-lg flex-col border-l border-surface bg-surface shadow-elevate-lg outline-none motion-safe:animate-[pns-panel-in_200ms_cubic-bezier(0.23,1,0.32,1)] md:w-[min(28rem,100vw)]"
       >
         <header className="flex items-center gap-3 border-b border-surface px-4 py-3">

@@ -5,7 +5,7 @@
     "typecheck": "npx tsc --noEmit",
     "lint": "npm run lint",
     "arch": "node .cursor/scripts/sdd/arch-guard.mjs src",
-    "unit": "npx vitest run",
+    "unit": "npm run test:unit",
     "test:pg": "npm run test:pg",
     "sdd-self-test": "node --test .cursor/scripts/sdd/*.test.mjs"
   },

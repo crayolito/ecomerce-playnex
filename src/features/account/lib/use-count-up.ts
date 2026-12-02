@@ -16,7 +16,7 @@ function prefersReducedMotion(): boolean {
 /**
  * Anima un entero de 0 al valor final (~600ms, ease-out).
  * SSR y primer paint del cliente usan 0 para no romper hidratación.
- * Con reduced-motion salta al valor final en el effect.
+ * Con reduced-motion salta al valor final en el primer frame.
  */
 export function useCountUp(target: number): number {
   const [value, setValue] = useState(0);
@@ -29,8 +29,8 @@ export function useCountUp(target: number): number {
       : 0;
 
     if (prefersReducedMotion()) {
-      setValue(safeTarget);
-      return;
+      const frame = requestAnimationFrame(() => setValue(safeTarget));
+      return () => cancelAnimationFrame(frame);
     }
 
     let frame = 0;
@@ -45,8 +45,11 @@ export function useCountUp(target: number): number {
       }
     };
 
-    setValue(0);
-    frame = requestAnimationFrame(tick);
+    // Reset + first tick only inside rAF (no sync setState in effect body).
+    frame = requestAnimationFrame((now) => {
+      setValue(0);
+      tick(now);
+    });
     return () => cancelAnimationFrame(frame);
   }, [target]);
 

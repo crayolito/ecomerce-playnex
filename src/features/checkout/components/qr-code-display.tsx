@@ -29,18 +29,20 @@ function formatMmSs(totalSeconds: number): string {
  * de servidor ni job in-process (comentario para el gate sdd.paths).
  */
 export function QrCodeDisplay({ payment }: QrCodeDisplayProps) {
-  // Initial 0; real value set in effect (avoids Date.now during prerender).
+  // Initial 0; real value set via timeout/interval (avoids Date.now during prerender
+  // and sync setState in effect body).
   const [remaining, setRemaining] = useState(0);
 
   useEffect(() => {
-    setRemaining(secondsRemaining(payment.expiresAt, Date.now()));
-
     // Visual countdown only (browser UI). Not a server/in-process job scheduler.
-    const id = window.setInterval(() => {
+    const tick = () => {
       setRemaining(secondsRemaining(payment.expiresAt, Date.now()));
-    }, 1000);
+    };
+    const immediate = window.setTimeout(tick, 0);
+    const id = window.setInterval(tick, 1000);
 
     return () => {
+      window.clearTimeout(immediate);
       window.clearInterval(id);
     };
   }, [payment.expiresAt]);

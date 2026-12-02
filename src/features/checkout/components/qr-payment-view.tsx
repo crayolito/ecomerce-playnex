@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { QrPaymentProps } from "../../../../data/checkout-pago.types";
 import { PaymentDetails } from "./payment-details";
 import { QrCodeDisplay } from "./qr-code-display";
@@ -20,22 +20,37 @@ const INSTRUCTIONS = [
   "Esperá la confirmación automática del pago.",
 ] as const;
 
+function buildPayment(
+  paymentBase: Omit<QrPaymentProps, "expiresAt">,
+  countdownInitialSeconds: number,
+): QrPaymentProps {
+  return {
+    ...paymentBase,
+    expiresAt: new Date(
+      Date.now() + countdownInitialSeconds * 1000,
+    ).toISOString(),
+  };
+}
+
 /**
  * Paso 3: pago con QR Boliviano.
- * `expiresAt` se arma en el cliente (useEffect) — evita Date.now en prerender.
+ * `expiresAt` se arma en el cliente (adjust-during-render) — evita Date.now en prerender
+ * y setState síncrono en useEffect.
  */
 export function QrPaymentView({
   paymentBase,
   countdownInitialSeconds,
 }: QrPaymentViewProps) {
   const [payment, setPayment] = useState<QrPaymentProps | null>(null);
+  const [boundSeconds, setBoundSeconds] = useState<number | null>(null);
 
-  useEffect(() => {
-    const expiresAt = new Date(
-      Date.now() + countdownInitialSeconds * 1000,
-    ).toISOString();
-    setPayment({ ...paymentBase, expiresAt });
-  }, [paymentBase, countdownInitialSeconds]);
+  // Client-only init / rebind when countdown seed changes (no effect setState).
+  if (typeof window !== "undefined") {
+    if (payment === null || boundSeconds !== countdownInitialSeconds) {
+      setBoundSeconds(countdownInitialSeconds);
+      setPayment(buildPayment(paymentBase, countdownInitialSeconds));
+    }
+  }
 
   if (!payment) {
     return (
