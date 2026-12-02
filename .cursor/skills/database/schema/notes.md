@@ -48,7 +48,7 @@ Fuente de verdad documental de este ciclo. Debe coincidir con comentario de role
 ssh -N -L 15437:127.0.0.1:5432 <user>@187.127.17.128
 ```
 
-- Backups: dump diario + retención 7–14 días **requerido**. Destino lo configura el DEV (Dokploy / S3-compatible); las llaves **no** pasan por el agente. Sin destino → bloquea go-live con datos reales, **no** la aprobación de `specs/base`.
+- Backups: dump diario + retención **7–14 días** **requerido**. Destino lo configura el DEV (Dokploy y/o S3-compatible); las llaves **no** pasan por el agente. Sin destino declarado por DEV → código **`GO_LIVE_DATA_BLOCKED`** (bloquea go-live con datos reales en verify/archive). **No** bloquea `sdd-gate approve` ni apply de unidades repo. Checklist DEV + detalle: `docs/backups-go-live.md`.
 
 ## Tests HTTP+BD — excepción consciente a `test-infra`
 
