@@ -1,0 +1,43 @@
+import { ERROR_HTTP_STATUS, defaultTitleForCode, type AccesoError } from "./codes";
+
+export type ProblemDetails = {
+  type: string;
+  title: string;
+  status: number;
+  detail: string;
+  instance?: string;
+  code: string;
+  correlationId: string;
+  errors?: Array<{ field: string; code: string; message?: string }>;
+};
+
+const INTERNALS_RE = /(stack|password|dsn|database_url|token_hash|pg_|\.sql\b|node_modules)/i;
+
+export function sanitizePublicText(text: string, fallback: string): string {
+  const trimmed = text.trim();
+  if (!trimmed || INTERNALS_RE.test(trimmed)) return fallback;
+  return trimmed;
+}
+
+export function toProblemDetails(error: AccesoError, opts?: { instance?: string }): ProblemDetails {
+  const status = ERROR_HTTP_STATUS[error.code] ?? 500;
+  const title = sanitizePublicText(error.title ?? defaultTitleForCode(error.code), defaultTitleForCode(error.code));
+  const detail = sanitizePublicText(error.detail ?? title, title);
+  const body: ProblemDetails = {
+    type: "about:blank", title, status, detail, code: error.code, correlationId: error.correlationId,
+  };
+  if (opts?.instance) body.instance = opts.instance;
+  if (error.fields && Object.keys(error.fields).length > 0) {
+    body.errors = Object.entries(error.fields).flatMap(([field, codes]) => codes.map((code) => ({ field, code })));
+  }
+  return body;
+}
+
+export function toProblemResponse(error: AccesoError, opts?: { instance?: string }): Response {
+  const body = toProblemDetails(error, opts);
+  const headers = new Headers({ "Content-Type": "application/problem+json" });
+  if (error.code === "RATE_LIMITED" && typeof error.retryAfterSec === "number" && error.retryAfterSec >= 0) {
+    headers.set("Retry-After", String(Math.ceil(error.retryAfterSec)));
+  }
+  return new Response(JSON.stringify(body), { status: body.status, headers });
+}

@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "command",
+  "commandRunner": { "command": "node scripts/run-acceso-tests.mjs" },
+  "mutate": [
+    "src/lib/tokens/opaque-token.ts",
+    "src/lib/session/session-policy.ts",
+    "src/lib/session/revoke-session.ts",
+    "src/lib/session/revoke-all-sessions.ts",
+    "src/lib/session/get-session.ts"
+  ],
+  "incremental": true,
+  "thresholds": { "high": 80, "low": 60, "break": null },
+  "reporters": ["clear-text", "progress"],
+  "timeoutMS": 60000,
+  "concurrency": 2,
+  "disableBail": true
+}
