@@ -13,6 +13,7 @@
     "test:order-confirmation": "node src/features/order-confirmation/lib/format-credentials.smoke.mjs",
     "test:checkout-discount": "node src/features/checkout/lib/checkout-discount.smoke.mjs",
     "test:migrations": "node scripts/verify-migrations.mjs",
+    "test:keyring": "node --test scripts/keyring-blob.test.mjs",
     "dbmate": "node scripts/dbmate.mjs",
     "email:dev": "email dev --dir emails --port 3001"
   },
