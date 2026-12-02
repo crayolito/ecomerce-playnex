@@ -18,7 +18,8 @@
     "test:migrations": "node scripts/verify-migrations.mjs",
     "test:keyring": "node --test scripts/keyring-blob.test.mjs",
     "test:pg-harness": "node --test scripts/pg-test-harness.test.mjs",
-    "test:pg": "npm run test:pg-harness",
+    "test:pg-grants": "node --test scripts/pg-grants.test.mjs",
+    "test:pg": "npm run test:pg-harness && npm run test:pg-grants",
     "dbmate": "node scripts/dbmate.mjs",
     "email:dev": "email dev --dir emails --port 3001"
   },
