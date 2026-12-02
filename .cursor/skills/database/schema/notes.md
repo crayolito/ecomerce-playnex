@@ -6,21 +6,42 @@
 - **Estado del runtime:** baseline dbmate `db/migrations/0001_baseline.sql` (= este `schema.sql`). ORM/cliente BD de app aún no cableados. Migrate = paso deploy aparte (`.dbmate.yml` + `scripts/dbmate.mjs`); **no** al boot Next. Apply en host gated a OK DEV + Unidades OPS.
 - No usar Virtumall ni Prisma como fuente de verdad de este schema.
 
-## Borrado (excepción explícita a `data-safety.md`)
+## Borrado e invariantes (AC-E1…E3) — excepción explícita a `data-safety.md`
+
+Fuente de verdad documental de este ciclo. Debe coincidir con comentario de roles/allowlist en `schema.sql` (footer post-`COMMIT`) y con grants OPS (allowlist DELETE). **No inventar** política distinta a schema/spec.
+
+### Soft-delete vs hard-delete (AC-E1)
 
 - Soft-delete (`deleted_at`): solo `products`, `product_variants`, `categories`, `users`.
 - `storefront_pages` **no** usa `deleted_at`. El ciclo de vida va en `page_versions.status` (`draft` → `published` → `archived`).
-- Nunca se borran: `orders`, `payments`, `wallet_ledger`, `audit_log` (y el resto del historial de negocio).
+- **Nunca se borran** (historial de negocio): `orders`, `payments`, `wallet_ledger`, `audit_log`. DDL refuerza append-only en `wallet_ledger` y `audit_log` (`forbid_mutation`). Comentario schema: historial (`orders`, `payments`, `deliveries`, `audit_log`, etc.).
 - Hard-delete + backup de retención operativa: `jobs`, `webhook_events.raw_body`, `provider_requests`, tokens vencidos (cuando existan fuera de tabla dedicada).
-- `product_images`: hard-delete permitido (referencia a Cloudinary). El borrado del asset en Cloudinary corre en un **job**, **fuera** de la transacción de BD.
+- **Allowlist DELETE de rol app** (grants PG = comentario `schema.sql`): solo `product_images`, `jobs`, `provider_requests`. App **sin** `DELETE`/`TRUNCATE` fuera de esa lista. Allowlist PG ≠ permiso de ejercitar delete en runtime Base.
+
+### `product_images` + Cloudinary (AC-E2) — contrato futuro / Won't Base
+
+- **Cuando exista** el job (fase Catálogo): `DELETE` de la fila en **TX de BD**; borrado del asset en Cloudinary **fuera** de esa TX.
+- Lock de solapamiento: dos corridas concurrentes → **una sola** ejecuta.
+- Presupuestos futuros (topology default): ≤ **20** queries/corrida, ≤ **30 s** con **500** ítems.
+- **Won't de Base:** no hay job Cloudinary ni hard-delete runtime en este ciclo.
+
+### Veda Must #14 + deuda Catálogo (visible)
+
+- Hasta Catálogo: el código de Base **no** borra filas de `product_images`; el admin **no** ofrece eliminar imagen.
+- El job Cloudinary delete + hard-delete runtime = **deuda explícita de fase Catálogo** (no silenciosa; archive debe listarla).
+
+### Recuperar pedido (AC-E3) — solo documentación; sin HTTP en Base
+
+- **Sin** tabla dedicada de tokens de recuperación.
+- Invariante futura: rotar `orders.access_token_hash` de los **últimos 10** pedidos del correo solicitado; respuesta **genérica** (no filtrar existencia); **rate limit** cuando nazca el endpoint.
+- Implementación HTTP = Won't de Base (feature propia posterior).
 
 ## Runtime de bases (Dokploy) — decisión aprobada, sin provisionar hasta spec
 
 - Una instancia PostgreSQL 18 (`pg-prod`). Valores iniciales de memoria (validar con `docker stats`): límite **1536 MB**, reserva **512 MB**, `shared_buffers` **384 MB**, `effective_cache_size` **1 GB**, `work_mem` **4 MB**, `max_connections` **60**, alerta al **75%** de RAM del contenedor.
 - Prerrequisito del host (paso 0, lo aplica el DEV): +2 GB de swap **antes** de crear la instancia, más evidencia de `free -m` y `docker stats`. Cada acción Dokploy exige OK del DEV + rollback por paso.
 - Tres bases en la misma instancia: `playnexstore`, `playnexstore_qa`, `playnex_test`.
-- Cinco roles: `playnex_app_prod` + `playnex_migrator_prod` (solo `playnexstore`); `playnex_app_qa` + `playnex_migrator_qa` (solo `playnexstore_qa`); `playnex_test` (dueño de `playnex_test`). Cada base: `REVOKE CONNECT FROM PUBLIC` y `GRANT CONNECT` solo a sus roles. El migrador es dueño de los objetos; la app recibe privilegios con `ALTER DEFAULT PRIVILEGES`. Sin `DELETE`/`TRUNCATE` salvo `product_images`, `jobs`, `provider_requests`.
-- Hasta la fase Catálogo (job Cloudinary): el código **no** borra filas de `product_images` y el admin **no** ofrece eliminar imagen.
+- Cinco roles: `playnex_app_prod` + `playnex_migrator_prod` (solo `playnexstore`); `playnex_app_qa` + `playnex_migrator_qa` (solo `playnexstore_qa`); `playnex_test` (dueño de `playnex_test`). Cada base: `REVOKE CONNECT FROM PUBLIC` y `GRANT CONNECT` solo a sus roles. El migrador es dueño de los objetos; la app recibe privilegios con `ALTER DEFAULT PRIVILEGES`. Sin `DELETE`/`TRUNCATE` salvo `product_images`, `jobs`, `provider_requests` (detalle + veda Must #14 → sección Borrado e invariantes).
 - Postgres escucha **solo** en `127.0.0.1` del VPS (nunca puerto público). Acceso desde la máquina del DEV:
 
 ```bash
