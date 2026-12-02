@@ -2,11 +2,12 @@
   "mcpServers": {
     "codegraph": {
       "command": "cmd",
-      "args": ["/c", "C:\\Users\\JSAHONERO\\AppData\\Roaming\\npm\\codegraph.cmd", "serve", "--mcp"]
-    },
-    "engram": {
-      "command": "C:\\Users\\JSAHONERO\\go\\bin\\engram.exe",
-      "args": ["mcp", "--tools=agent", "--project", "playnexstore"]
+      "args": [
+        "/c",
+        "C:\\Users\\JSAHONERO\\AppData\\Roaming\\npm\\codegraph.cmd",
+        "serve",
+        "--mcp"
+      ]
     },
     "dokploy-mcp": {
       "command": "node",
