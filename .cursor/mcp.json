@@ -9,6 +9,10 @@
         "--mcp"
       ]
     },
+    "engram": {
+      "command": "C:\\Users\\JSAHONERO\\go\\bin\\engram.exe",
+      "args": ["mcp", "--tools=agent", "--project", "playnexstore"]
+    },
     "dokploy-mcp": {
       "command": "node",
       "args": [
