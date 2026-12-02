@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+/**
+ * Wrapper dbmate — PlayNexStore.
+ * Migrate = paso de deploy aparte (nunca boot Next / Dockerfile CMD).
+ *
+ * Uso:
+ *   node scripts/dbmate.mjs status|up|down|new <name>
+ *
+ * Requiere binario `dbmate` en PATH y DATABASE_URL / DBMATE_DATABASE_URL
+ * (rol migrador o playnex_test vía túnel :15437).
+ */
+import { readFileSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const configPath = join(root, ".dbmate.yml");
+
+function loadConfig() {
+  const defaults = {
+    migrations_dir: "db/migrations",
+    schema_file: ".cursor/skills/database/schema/schema.sql",
+  };
+  if (!existsSync(configPath)) return defaults;
+  const text = readFileSync(configPath, "utf8");
+  const out = { ...defaults };
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\s*(migrations_dir|schema_file)\s*:\s*(.+?)\s*$/);
+    if (m) out[m[1]] = m[2].replace(/^["']|["']$/g, "");
+  }
+  return out;
+}
+
+function findDbmate() {
+  const probe = spawnSync("dbmate", ["--version"], {
+    encoding: "utf8",
+    shell: true,
+  });
+  if (probe.status === 0) return "dbmate";
+  console.error(
+    "dbmate no está en PATH. Instalá el CLI (https://github.com/amacneil/dbmate) antes de migrar.",
+  );
+  process.exit(1);
+}
+
+const cfg = loadConfig();
+const args = process.argv.slice(2);
+if (args.length === 0) {
+  console.error("Uso: node scripts/dbmate.mjs <status|up|down|new> ...");
+  console.error(
+    "Migrate es paso de deploy aparte — no lo corras desde el boot de Next.",
+  );
+  process.exit(1);
+}
+
+const url = process.env.DBMATE_DATABASE_URL || process.env.DATABASE_URL;
+if (!url) {
+  console.error(
+    "Falta DATABASE_URL o DBMATE_DATABASE_URL (DSN del migrador / playnex_test).",
+  );
+  process.exit(1);
+}
+
+const dbmate = findDbmate();
+const migrationsDir = resolve(root, cfg.migrations_dir);
+const schemaFile = resolve(root, cfg.schema_file);
+
+const result = spawnSync(
+  dbmate,
+  [
+    "--migrations-dir",
+    migrationsDir,
+    "--schema-file",
+    schemaFile,
+    ...args,
+  ],
+  {
+    cwd: root,
+    env: { ...process.env, DATABASE_URL: url },
+    stdio: "inherit",
+    shell: true,
+  },
+);
+
+process.exit(result.status ?? 1);

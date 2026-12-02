@@ -1,0 +1,10 @@
+# PlayNexStore — configuración dbmate (leída por scripts/dbmate.mjs).
+# Migrar es un PASO DE DEPLOY APARTE: no cablear a Dockerfile CMD,
+# next start, ni instrumentation. Fallo de migrate = deploy rojo;
+# el servicio Next previo sigue sirviendo.
+#
+# URL: DATABASE_URL o DBMATE_DATABASE_URL (rol migrador / playnex_test).
+# Túnel local: 127.0.0.1:15437 — ver docs/postgres-tunnel.md y docs/dbmate-migrate.md.
+
+migrations_dir: db/migrations
+schema_file: .cursor/skills/database/schema/schema.sql

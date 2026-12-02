@@ -3,7 +3,7 @@
 - **Producto:** PlayNex Store (ecommerce).
 - **DDL canónico:** `schema.sql` en este directorio — PostgreSQL **v1.1** (billetera / saldo propio).
 - **Motor:** PostgreSQL **18** (`uuidv7()` nativo). En versiones anteriores reemplazar `DEFAULT uuidv7()` por `gen_random_uuid()` o generar UUIDv7 en la app.
-- **Estado del runtime:** aún **no** hay migraciones versionadas, ORM ni cliente de BD cableados en la app Next. Este archivo es la fuente de verdad del esquema para agentes y diseño; **no** se ejecuta DDL en el ciclo de andamiaje.
+- **Estado del runtime:** baseline dbmate `db/migrations/0001_baseline.sql` (= este `schema.sql`). ORM/cliente BD de app aún no cableados. Migrate = paso deploy aparte (`.dbmate.yml` + `scripts/dbmate.mjs`); **no** al boot Next. Apply en host gated a OK DEV + Unidades OPS.
 - No usar Virtumall ni Prisma como fuente de verdad de este schema.
 
 ## Borrado (excepción explícita a `data-safety.md`)
@@ -39,6 +39,6 @@ ssh -N -L 15437:127.0.0.1:5432 <user>@187.127.17.128
 
 ## Migraciones (decisión)
 
-- SQL plano versionado con **dbmate**, como paso de deploy **aparte** (no al boot).
-- `0001` = contenido actual de `schema.sql`. Después, todo cambio va por migración y `schema.sql` se regenera.
+- SQL plano versionado con **dbmate**, como paso de deploy **aparte** (no al boot). Ver `docs/dbmate-migrate.md`.
+- `0001_baseline.sql` = contenido actual de `schema.sql`. Después, todo cambio va por migración y `schema.sql` se regenera (`schema_file` en `.dbmate.yml`).
 - Comentario de roles en `schema.sql` alineado a `playnex_app_prod` / `playnex_app_qa` con allowlist DELETE `product_images`, `jobs`, `provider_requests`; sin ALTER de tablas de negocio en este ciclo (DDL de negocio entra por dbmate `0001`).
