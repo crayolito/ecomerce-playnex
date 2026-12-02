@@ -44,7 +44,7 @@ export function CartBottomBar({
             onClick={onCheckout}
             className={CTA_CLASS}
           >
-            Proceder al pago →
+            Proceder al pago
           </button>
         ) : checkoutDisabled ? (
           <span
@@ -52,7 +52,7 @@ export function CartBottomBar({
             aria-disabled="true"
             className={`${CTA_CLASS} cursor-not-allowed opacity-40 hover:brightness-100`}
           >
-            Proceder al pago →
+            Proceder al pago
           </span>
         ) : (
           <Link
@@ -60,7 +60,7 @@ export function CartBottomBar({
             data-testid="cart-checkout-cta-mobile"
             className={CTA_CLASS}
           >
-            Proceder al pago →
+            Proceder al pago
           </Link>
         )}
       </div>

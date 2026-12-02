@@ -44,7 +44,7 @@ export function CategoryNav({ categories, layout }: CategoryNavProps) {
           data-testid="header-see-all-categories"
           className={seeAllClass}
         >
-          Ver todas →
+          Ver todas
         </Link>
       </li>
     </ul>

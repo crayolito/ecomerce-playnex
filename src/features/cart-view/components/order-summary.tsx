@@ -89,7 +89,7 @@ export function OrderSummary({
               onClick={onCheckout}
               className={`${CTA_CLASS} disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100`}
             >
-              Proceder al pago →
+              Proceder al pago
             </button>
           ) : checkoutDisabled ? (
             <span
@@ -97,7 +97,7 @@ export function OrderSummary({
               aria-disabled="true"
               className={CTA_DISABLED_CLASS}
             >
-              Proceder al pago →
+              Proceder al pago
             </span>
           ) : (
             <Link
@@ -105,7 +105,7 @@ export function OrderSummary({
               data-testid="cart-checkout-cta"
               className={CTA_CLASS}
             >
-              Proceder al pago →
+              Proceder al pago
             </Link>
           )}
         </div>
