@@ -1,16 +1,16 @@
 # Explore — Catálogo y precios (PlayNexStore)
 
-> Feature: `catalogo` · Repo: ecommerce · Fecha exploración: 2026-12-01  
-> Dirección **YA CERRADA** (no reabrir): lectura tienda primero, admin después. Precios solo vía SQL `unit_price()`; front nunca calcula. Sin carrito/checkout en scope.
+> Feature: `catalogo` · Repo: ecommerce · Fecha exploración: 2026-12-03  
+> **ENMIENDA stakeholders (2026-12-03):** invalida la dirección “todo en Bs / un `list_price` + SQL `unit_price(...)` para venta”. Nueva dirección: **4 precios por variante** (client/reseller × BOB/USD), `auto_convert` opcional, FX global append-only, selector **BOB/USD**. Sin carrito/checkout en scope de implementación; sí contrato consumible.
 
 ## Memoria previa consultada
 
-- Engram MCP no disponible en esta sesión → memoria previa vía Engram no se pudo consultar; se continúa con evidencia del repo (`specs/`, schema, `src/`, `data/`).
+- Sesión nueva sin memoria del chat anterior. Engram no bloquea: evidencia del repo (`specs/catalogo/*` previos, `specs/acceso/*`, `specs/base/*`, `specs/checkout/*`, `specs/pagos/*`, schema, `src/`, `data/`).
 
 ## CodeGraph
 
-- Existe `.codegraph/` (`codegraph.db`). MCP `codegraph_explore` falló al registrar el cliente; se usó **CLI** `codegraph explore` / `codegraph impact` / `codegraph callers` con éxito.
-- Anotación única: si el MCP vuelve a caer, el CLI alcanza para blast radius.
+- Existe `.codegraph/`. MCP `codegraph_explore` usado sobre precio/formato/selector (`formatPrice`, `formatVariantPrice`, `StoreHeader`, mocks PDP).
+- Blast radius display: `formatPrice` → product-card, order-summary emails, format-variant-price; selector moneda en `store-header`.
 
 ---
 
@@ -20,247 +20,153 @@
 
 | Ruta | Archivo | Fuente de datos |
 |---|---|---|
-| `/` (home) | `src/app/(shop)/page.tsx` | `shopHomeMocks` — hero/footer/métodos de pago mock; destacados = `products.filter(badge).slice(0, 8)` |
-| `/catalogo` | `src/app/(shop)/catalogo/page.tsx` | `shopHomeMocks.categories` + `products` → `CategoryListingClient` |
-| `/categoria/[slug]` | `src/app/(shop)/categoria/[slug]/page.tsx` | mock + `getCategoryBySlug` / `getProductsForCategory` |
-| `/categorias/[slug]` | `src/app/(shop)/categorias/[slug]/page.tsx` | redirect legacy → `/categoria/{slug}` |
-| `/productos/[id]` | `src/app/(shop)/productos/[id]/page.tsx` | `getProductById` + `productDetailMocks`; `generateStaticParams` por **id** |
+| `/` (home) | `src/app/(shop)/page.tsx` | `shopHomeMocks` |
+| `/catalogo` | `src/app/(shop)/catalogo/page.tsx` | mocks → `CategoryListingClient` |
+| `/categoria/[slug]` | `src/app/(shop)/categoria/[slug]/page.tsx` | mock |
+| `/productos/[id]` | `src/app/(shop)/productos/[id]/page.tsx` | `productDetailMocks`; params por **id** |
 
-- Links PDP: `ProductCard` → `` `/productos/${product.id}` `` (`src/features/shop-home/components/product-card.tsx`). Schema ya tiene `products.slug` UNIQUE activo — tensión `[id]` → `[slug]`.
-- Moneda display mock: **USD** (`data/shop-home.ts` `currencyLabel: "USD"`; `formatVariantPrice` fuerza `currency: "USD"`). Dirección cerrada: todo en **Bs**.
-- Imágenes: paths locales / placeholders vía `next/image`; **sin SDK Cloudinary** en `src/` ni en `package.json` dependencies.
-- `page_versions` / CMS home: existen en schema (`storefront_pages`, `page_versions`) — **fuera de scope** (home solo conecta destacados; hero/footer siguen mock).
+- Schema ya tiene `products.slug` UNIQUE activo — tensión `[id]` → `[slug]`.
+- Moneda display mock: **USD** (`data/shop-home.ts`); tipos `Price.currency: "USD" | "VES"`.
+- Selector header: opciones `["USD", "VES"]` en `src/features/shop-home/components/store-header.tsx` — **VES = bolívar venezolano, NO es BOB**. Estado local; no convierte precios.
+- Imágenes: placeholders; **sin** SDK Cloudinary en deps de app.
+- `page_versions` / CMS home: fuera de scope (home solo destacados).
 
-### Precio en cliente (conflicto con dirección)
+### Precio en cliente (conflicto con dirección nueva)
 
-- `effectiveUnitPriceCentavos` (`src/features/product-detail/lib/promotion-price.ts`) calcula promo en JS (centavos, % truncado).
-- Callers: `PurchaseBox`, `VariantCard`, `related-products` (`lowestAvailablePriceCentavos` / `toRelatedProduct`).
-- `PriceBreakdown` multiplica `unitPriceCentavos * quantity` (+ fee opcional) en cliente — display aritmético, no `unit_price` SQL.
-- Comentarios en `order-summary` / `checkout-order-summary`: **no** extender `PriceBreakdown` (otros flujos de dinero UI).
+- `effectiveUnitPriceCentavos` calcula promo en JS.
+- Callers: `PurchaseBox`, `VariantCard`, `related-products`.
+- `PriceBreakdown` multiplica centavos × qty en cliente.
+- Dirección nueva: el front **nunca** convierte ni elige columna; recibe `ResolvedUnitPrice` del servidor.
 
 ### Admin — UI mock
 
-- `AdminProductsView`: estado local desde `adminMocks.products`; drawer CRUD en memoria; sin BD.
-- `/admin/configuracion`: `AdminPlaceholderView` — sin formulario `store_settings`.
-- Sin pantallas dedicadas de variantes/categorías/descuentos con fechas (producto admin es fila plana: `variantCount`, `precioBaseCentavos`).
-- `canAccessAdmin(role)` (`src/features/admin/lib/can-access-admin.ts`): solo `role === "admin"` — consumido por `AdminGuard` / layout. Comentario: **no es auth real**.
-- `AdminSessionContext`: rol mock en cliente.
+- CRUD productos en memoria; `/admin/configuracion` placeholder.
+- Sin pantalla de tipo de cambio; sin 4 precios por variante.
+- `canAccessAdmin`: solo `role === "admin"` (mock; auth real = fase Acceso).
 
-### Schema / SQL (fuente de verdad precios)
+### Schema / SQL (baseline `0001`)
 
-- `unit_price(list_price, promo_pct, reseller_pct, cost_bob, min_margin_pct, step)` — `.cursor/skills/database/schema/schema.sql` ~62–71 (espejo `db/migrations/0001_baseline.sql`).
-- `list_price_from_cost(...)` existe — **NO llamar en esta fase** (deuda Vemper).
-- `store_settings`: `reseller_discount_pct`, `min_margin_pct`, `price_rounding_step` (+ `default_commission_pct` fuera de UI de esta fase).
-- Variantes: CHECK fuerza `own_stock|manual_chat` ⇒ `price_mode=fixed` y `provider_variant_id IS NULL`; `commission` ata a provider — **sin filas commission esta fase** (RIESGO 2 cerrado).
-- `reseller_price_override` columna presente, comment schema: sin uso.
-- Promo: `discount_pct` + ventana `discount_starts_at` / `discount_ends_at`.
-- Disponibilidad: view `v_variant_availability`.
-- `input_schema` jsonb en `product_variants` (default `[]`).
-- `cost_currency` acepta USD|BOB en schema; fase: validador admin **solo BOB**, sin ALTER.
-- `audit_log` tabla existe en schema; **cero** lecturas/escrituras desde `src/`.
-
-### Tooling / dependencias ausentes en app
+Fuente: `.cursor/skills/database/schema/schema.sql` (+ espejo `db/migrations/0001_baseline.sql`).
 
 | Pieza | Estado |
 |---|---|
-| Zod | **No** en `package.json` dependencies (sí transitivo en lockfile vía otras deps). Deuda apply cuando se suelte veda `package.json`. |
-| Cloudinary SDK | Ausente |
-| `pg` / ORM en runtime app | `pg` solo en **devDependencies** (tests/migrations); **sin DAL** (`src/dal/` vacío / inexistente) |
-| Sesión / role server | Sin `proxy.ts` / `middleware.ts`; auth pages son prototipo sin Server Action |
-| Rate limit | Sin implementación en `src/` |
-| Audit desde app | Sin |
-| `'use cache'` | **Cero** matches en `src/` hoy |
-| `cacheComponents` | `true` en `next.config.ts` (+ `output: "standalone"`) |
+| `product_variants.list_price` | `numeric(14,2) NOT NULL` — comentario histórico Bs |
+| `price_mode` fixed\|commission | Commission + provider fuera de venta propia esta fase |
+| `discount_*`, `reseller_price_override` | Columnas presentes; **overlays pendientes stakeholders** — no dependen del resolver nuevo |
+| `cost_amount` / `cost_currency` | USD\|BOB; Vemper/comisión = pregunta abierta |
+| `unit_price(...)` SQL | Promo + reseller% + piso margen — **legado fuera del camino de venta** tras enmienda |
+| `list_price_from_cost(...)` | Existe; **no** llamar en venta hasta stakeholders |
+| `exchange_rates` | Append-only (`forbid_mutation` UPDATE/DELETE); `base` USD / `quote` BOB |
+| `store_settings` | `reseller_discount_pct`, `min_margin_pct`, `price_rounding_step`, `default_commission_pct` |
+| `orders.currency` | `CHECK (currency = 'BOB')` — desalineado con contrato multi-moneda |
+| `auto_convert` / 4 columnas precio | **No existen** — migración aditiva `0002` documentada |
 
-### Next / runtime
+### Acceso / Base / Checkout / Pagos (contratos vecinos)
 
-- `next@16.4.6` — Active LTS según `nextjs-reference/references/versiones-seguridad.md` (verificado skill; patch mensual es tarea periódica del dev).
-- Runtime: **self-hosted** (`output: "standalone"`, Dokploy / `playnexstore.com` en `database/runtime/topology.md`).
-
----
-
-## 2. Patrones a seguir
-
-1. **Feature folders** bajo `src/features/<nombre>/` (components + lib) + thin pages en `src/app/(shop|admin)/…`.
-2. **Fixtures únicos** en `/data` (`shop-home`, `product-detail`, `admin`) — shop, seed futuro y tests deben compartir forma; no inventar mocks paralelos.
-3. **Tokens** en `src/app/globals.css` (`--color-*`, elevaciones, `@theme inline`) — UI en modo **conformidad** (frontend-reference): extender, no redescribir.
-4. **Suspense** alrededor de `params` / listing — ya usado por requisito `cacheComponents` (PDP, catálogo, auth, carrito).
-5. **Server Components** por defecto; `'use client'` en hojas interactivas (`CategoryListingClient`, `ProductDetailClient`, admin tables).
-6. **DAL futuro**: patrón skill Next → módulos `import 'server-only'` (hoy no existe; Rule of Three sugiere `features/<x>/data.ts` hasta compartir entidades).
-7. **Errores**: RFC 9457 / `{ ok:false, error:{ code, correlationId } }` vía error-contract — aún no hay Route Handlers/Actions de catálogo; al nacer, no inventar formato.
-8. **RequiredFieldsForm**: no renombrar; mapper front de `input_schema` v1 → props actuales (`RequiredField`: `id`, `label`, `required`, `placeholder`, `inputType`). Pintar en PDP; **sin cablear checkout**.
+- **Acceso:** `getSession()` → `null` \| `customer` \| `reseller` \| `admin`. Catálogo mapea audiencia precio. Admin A* exige `admin`.
+- **Base:** PG 18, dbmate, harness `playnex_test`, retención backups. Job Cloudinary delete = deuda Catálogo (notes.md).
+- **Checkout** (`specs/checkout/*`): aún “todo en Bs” + `unit_price()` en TX create; freeze en `order_items`. **Desalineado** con 4 precios / BOB\|USD — Catálogo no reescribe esos artefactos.
+- **Pagos** (`specs/pagos/*`): `qr_bob`, `binance_pay`, wallet; montos desde `orders.total` BOB. Contrato Catálogo: BOB→QR, USD→Binance; implementación = Pagos.
 
 ---
 
-## 3. Blast radius (codegraph)
+## 2. Dirección cerrada (enmienda — no reabrir sin stakeholders)
 
-### Símbolos / impactos CLI
-
-| Símbolo | Impacto resumido (codegraph) |
-|---|---|
-| `PriceBreakdown` | → `PurchaseBox` → `ProductDetailClient` (2 callers directos; sin tests en hops) |
-| `effectiveUnitPriceCentavos` | → `PurchaseBox`, `computePurchaseTotalCentavos`, `VariantCard`/`VariantSelector`, `related-products` (`lowestAvailablePriceCentavos`, `toRelatedProduct`) — **13** símbolos afectados |
-| `getProductById` | → `ProductDetailBody`, `ProductCard`, `getRelatedProducts`, smoke catálogo |
-| `RequiredFieldsForm` | → `PurchaseBox` (sin tests) |
-| `canAccessAdmin` | → `AdminGuard` → `admin/layout`; duplicado lógico en `admin.smoke.mjs` |
-| `CatalogoPage` (dispatch) | → `StoreHeader`, `CategoryListingClient`, `StoreFooter` |
-| `formatVariantPrice` | grafo reportó impacto estrecho; callers reales vía `PriceBreakdown` + admin products view (import directo) |
-
-### Flujos conectados (tabla obligatoria)
-
-| Flujo conectado | ¿El cambio lo TOCA? | ¿Tiene test hoy? | Nivel actual / requerido |
-|---|---|---|---|
-| Home destacados (`ShopHomePage` / `ProductsSection` / `ProductCard`) | **sí** — conecta productos reales + precio desde SQL; href slug | smoke parcial vía catálogo/`getProductById` en filter smoke | happy path UI mock / **happy+errores+bordes** (lógica listado+precio) |
-| `/catalogo` + filtros (`filterAndSortProducts`, `CategoryListingClient`) | **sí** — datos SQL + precio por rol | **sí** smoke `test:catalog` (filtro/sort + algo PDP) | happy+algunos bordes filtro / **nivel 2** (lógica) |
-| `/categoria/[slug]` | **sí** — misma listing + resolve slug | indirecto (helpers) | parcial / **nivel 2** |
-| PDP `/productos/[id]`→`[slug]` (`ProductDetailClient`, variantes, stock UI) | **sí** — slug, disponibilidad view, precio dinámico, input_schema paint | smoke catálogo toca helpers; **no** precio SQL ni slug | mock happy / **nivel 3** en tramo precio (dinero) |
-| Precio unitario SQL `unit_price` + lectura rol (guest/customer vs reseller) | **sí** — corazón de la feature | **no** (cero tests SQL precio) | sin tests / **nivel 3** + segundo eje |
-| Promo ventana (`discount_*`) | **sí** — `promo_pct` solo si vigente | **no** (solo `effectiveUnitPriceCentavos` client, sin fechas) | sin tests tiempo / **nivel 3** señal **Depende del tiempo** |
-| `store_settings` (3 campos) → siguiente lectura | **sí** (admin write + shop read) | **no** | sin tests / **nivel 2–3** (afecta dinero) |
-| Admin productos/variantes/categorías CRUD | **sí** (slice admin) | smoke admin = facets/`canAccessAdmin` **duplicado**, no CRUD real | sin tests persistencia / **nivel 2** + authz tests |
-| `input_schema` Zod server-only + mapper → `RequiredFieldsForm` | **sí** (validación admin; paint PDP) | **no** | sin tests / **nivel 2** (lógica validación) |
-| `v_variant_availability` | **sí** — stock visible tienda | **no** | sin tests / **nivel 2** |
-| `canAccessAdmin` / sesión admin real | **sí** cuando deje de ser mock | smoke role string | UI-only / **authz real nivel 3** (BFLA) |
-| Carrito / checkout / OrderSummary | **no** (scope explícito; no cablear) | n/a | — |
-| `list_price_from_cost` / commission / exchange_rates / Vemper sync | **no** (deuda) | n/a | — |
-| `page_versions` / CMS | **no** | n/a | — |
-| Cloudinary delete / carga stock | **no** | n/a | — |
-
-**Candidato #1 a romperse en silencio:** lectura de precio por audiencia (`unit_price` + rol) **sin tests** y con `cacheComponents: true` — fuga guest↔reseller o HTML cacheado con importe wrong.
+1. **Tienda primero, admin después** (slices L* → A*).
+2. Precio de venta = **resolver servidor** por `roleAudience` × `currency` ∈ {BOB, USD}; front no calcula.
+3. Cuatro montos editables por variante + flag `auto_convert`.
+4. `auto_convert=true`: verdad = USD del rol; BOB = `round_up_to_step(usd * latest_usd_bob_rate, price_rounding_step)` al **leer** y al **comprar** (Checkout). No batch de BOB almacenados.
+5. FX global: insert append-only en `exchange_rates`; invalida caché de precios.
+6. Sin cablear carrito/checkout/Vemper en apply Catálogo; sí **contrato** `ResolvedUnitPrice`.
+7. Preguntas abiertas (diseño **sin** depender): descuento variante+fechas, reseller% global, comisión Vemper, piso margen.
 
 ---
 
-## 4. Propiedades del cambio
+## 3. Flujos conectados
 
-| Propiedad | Respuesta |
-|---|---|
-| **Reversible** | Código/UI: sí (revert PR). Datos admin (productos, list_price, settings): quedan filas — no es solo revert de código. **No 100% reversible en datos** → riesgo mínimo MEDIO. Sin migraciones ALTER en fase. |
-| **Quién consume** | Tienda web propia + panel admin. **No** partner/API externa en esta fase. Guest y reseller son audiencias del mismo HTML surface (riesgo de mezcla vía caché, no consumidor externo de contrato HTTP público versionado). Cruza contrato **front↔SQL/DTO interno**. |
-| **Cuándo corre** | Request-driven (RSC/Actions). **No** cron/cola en scope. `topology.md`: jobs vacíos hoy. |
-| **Qué volumen** | `topology.md` tablas grandes: **sin números** (filas hoy = desconocido). Catálogo inicial esperado bajo (decenas–cientos); sin cifra inventada → spec debe pedir N o fixture volumen cuando haya seed. |
-| **Dinero / auth / datos sensibles** | **Sí** — precios (Bs), `list_price`, descuentos, margen; authz admin; rol reseller vs customer. → **riesgo ALTO**. |
-| **Infra** | Sin ALTER/migración nueva planeada; runtime ya `standalone`. Gate `sdd.paths` no lista globs de catálogo/productos — tensión (abajo). Toca señal `cacheComponents` / posible `'use cache'` en design → diffPattern de cache en gate. |
-
----
-
-## 5. RIESGO 1 — Caché (validación)
-
-### Hechos del repo
-
-- `next.config.ts`: `cacheComponents: true`, `output: "standalone"`.
-- `cache-render.md` (Next 16): nada se cachea salvo `'use cache'`; **cachear datos por usuario sin key de audiencia = fuga**.
-- Hoy: **ningún** `'use cache'` en `src/`. Rutas shop usan Suspense; PDP/`generateStaticParams` con mocks estáticos.
-
-### Hipótesis → veredicto
-
-| Hipótesis | Veredicto |
-|---|---|
-| Ninguna fn que llame `unit_price` o devuelva importe lleva `'use cache'` | **Aún no existen** esas fns; regla de diseño: **prohibido** marcarlas `'use cache'`. |
-| Texto/imagen pueden cachearse con tag sin precio | **Válida** como estrategia — shell/catálogo estático sin montos. |
-| Nodo precio dinámico lee rol del request + SQL; Suspense si el padre cacheado traga al hijo | **Obligatoria** con `cacheComponents`. |
-| Criterio rechazo: HTML/caché de invitado con precio reseller | **Criterio de aceptación / test** — no solo prosa. |
-| Audiencias: public vs reseller (guest ≡ customer en número: `reseller_pct=0`) | Alineado a schema comments + dirección cerrada. |
-
-### Estrategia recomendada para `design.md`
-
-1. **Capas de render por ruta shop:**  
-   - Shell (header sin wallet real si aplica, footer, texto, imágenes Cloudinary por `public_id`): elegible a cache/tag **sin** importes.  
-   - **PriceSlot** (Server Component **dinámico**, sin `'use cache'`): lee sesión/rol → `reseller_pct` 0 o `store_settings.reseller_discount_pct` → SQL `unit_price(...)` con promo vigente o 0 → DTO solo display Bs.  
-2. Si el padre usa `'use cache'`, el PriceSlot **debe** ir en `<Suspense>` boundary propio (no tragado por el cache del padre).  
-3. **Clave de audiencia:** no mezclar HTML public/reseller; guest y customer comparten número (`reseller_pct=0`) pero **nunca** servir cache reseller a public.  
-4. Invalidación: tags de catálogo/producto para texto/media; settings/descuento → la **siguiente lectura dinámica** refleja precio (no reescribe `list_price`). Preferir `updateTag`/`revalidateTag(tag, profile)` según mutación admin (Next 16: 2º arg obligatorio).  
-5. Test/regresión: snapshot o assert de respuesta — invitado no ve precio reseller (criterio rechazo).  
-6. `generateStaticParams` actual por id mock: al pasar a SQL+slug, **no** prerender precios por audiencia en estático.
-
----
-
-## 6. RIESGO 2 — list_price commission
-
-- **Cerrado:** sin filas `price_mode=commission` (CHECK exige `provider_variant_id`). Sin ALTER. Sin UI commission/exchange_rates. Deuda Vemper: commission, pantallas, recálculo transaccional `list_price` / `list_price_from_cost`.
-
----
-
-## 7. Dependencias Acceso / Zod (declaración; corrección DEV 2026-12-02)
-
-**Base no entrega** DAL ni sesión/roles (fuera de alcance de Base). Los entrega la fase **Acceso** (`specs/acceso/`). Zod = chore aparte.
-
-| Dependencia | ¿Existe? | Implicación |
+| Flujo | Relación | En scope Catálogo? |
 |---|---|---|
-| DAL `server-only` + pool PG | **No** | **Espera Acceso** en `main`; catálogo no inventa pool |
-| Sesión server + role (`customer`/`reseller`/`admin`) | **No** (solo mock admin client) | **Espera Acceso**; precio por rol y authz admin bloquean apply |
-| Zod | **No** en deps directas | **Espera chore Zod** en `main`; no tocar `package.json` en catálogo |
-| Cloudinary | **No** SDK | URL desde `public_id` + config env; sin delete en fase |
-| Rate limit + audit logging | Schema `audit_log` sí; app **no** | constitution-fases: mutaciones admin → audit; API pública → rate limit — **deuda a cerrar o explícita en spec** |
-| Gate `sdd.paths.json` | Sin glob `**/features/product*/**`, `**/features/category*/**`, `**/features/shop-home/**`, `**/app/**/catalogo/**`, `**/app/**/productos/**` | Cambios de catálogo pueden commitearse sin spec salvo migración/cache regex — **tensión**: agregar señales en apply/spec o aceptar bypass consciente |
+| Resolver precio rol+moneda + FX | Corazón | **SÍ** |
+| Selector BOB/USD (fix VES) | Display | **SÍ** |
+| Caché role+currency / PriceSlot | Riesgo fuga | **SÍ** |
+| Admin 4 precios + auto_convert + FX | Mutación dinero | **SÍ** |
+| Migración `0002` columnas | Schema aditivo | **SÍ** (doc + apply post-gate) |
+| Create order freeze moneda | Checkout | **Contrato solo** |
+| Cobro QR/Binance | Pagos | **Contrato solo** |
+| Vemper commission / list_price_from_cost | Futuro | **NO** (pregunta abierta) |
+| `page_versions` CMS | — | **NO** |
 
 ---
 
-## 8. Tensiones (no resolver acá — mapear)
+## 4. Blast radius
 
-1. **Ruta `[id]` → `[slug]`** + `ProductCard`/`generateStaticParams` + redirects.  
-2. **`PriceBreakdown` / `effectiveUnitPriceCentavos`** calculan en cliente vs “SOLO `unit_price` SQL”. Redirect: display recibe importe ya resuelto; eliminar/evitar aritmética de descuento en front.  
-3. **USD mocks** vs **Bs** schema/dirección.  
-4. **`RequiredField.id`** vs contrato `input_schema.key` — mapper, sin renombrar componente.  
-5. **Zod ausente** + veda package.json.  
-6. **Gate sdd.paths** sin globs de catálogo.  
-7. **Admin auth** UI-only vs mutaciones que tocan dinero/catálogo.  
-8. **Home**: destacados reales vs resto mock (sin `page_versions`).
+- **DTO / formatters:** `formatPrice`, `formatVariantPrice`, tipos `data/shop-home.types`, PDP mocks.
+- **Header:** `StoreHeader` selector VES→BOB.
+- **DAL futuro:** `unit-price-args` deja de armar args de `unit_price()` SQL; nace **price-resolver** (TS + queries columnas/FX).
+- **Checkout/Pagos specs:** consumidores del contrato; reapertura en sus fases (diferidos).
+- **Schema:** `product_variants` + uso de `exchange_rates`; `list_price` se mantiene (backfill); sin DROP `unit_price` function.
 
 ---
 
-## 9. Clasificación
+## 5. Caché (riesgo #1)
 
-| Eje | Valor | Justificación |
+- `cacheComponents: true` en Next; hoy casi sin `'use cache'` en precio.
+- Estrategia: shell/media cacheable **sin** montos; **PriceSlot** dinámico (sesión + moneda del request).
+- Clave de audiencia: **rol + moneda**. Tests rechazo: guest no ve reseller; respuesta BOB no embebe USD incorrecto (y viceversa).
+- Append FX o write admin precios → invalidar tags `catalog:price*` / `catalog:fx`.
+- **Prohibido** `'use cache'` en cualquier fn que resuelva o devuelva importe.
+
+---
+
+## 6. Complejidad de dominio y riesgo
+
+| Eje | Valor | Por qué |
 |---|---|---|
-| **Tamaño** | **Grande** | Varias rutas shop + admin CRUD + settings + schema SQL + validación input_schema + Cloudinary display + posible DAL/sesión |
-| **Complejidad de dominio** | **Media-alta** | Reglas de precio (promo ventana, reseller %, piso margen, step) viven en SQL; UI es CRUD + lectura. No exige DDD/Clean completo; sí DAL fino + tests nivel 3 en precio |
-| **Tipo** | Feature sobre UI mock (acoplamiento a fixtures) + schema ya listo | Intervención greenfield de datos sobre skin existente |
-| **Framework** | Next.js App Router 16.4.6, self-hosted standalone | Skills nextjs-reference cargadas |
-| **Riesgo** | **ALTO** | Dinero (precios) + authz admin + caché multi-audiencia + ausencia DAL/sesión/tests de precio |
+| Tamaño | **Grande** | Varias capas, migración, admin FX, front moneda, contrato cross-fase |
+| Riesgo | **ALTO** | Dinero, multi-audiencia caché, FX, desalineación Checkout/Pagos |
+| Dominio | **Alto** | 4 listas + auto_convert + freeze; overlays stakeholders aplazados |
 
-Refactor legacy formal: **no** (no hay motor de precios legacy en server; hay que **reemplazar** cálculo client). Plan escalonado ya está en la dirección (tienda → admin) — no big-bang.
+Escalonado de apply (post-gate): M0 migración `0002` → L1 resolver+tests → L2–L5 tienda → A3/A4/A-FX. Rollback por paso = revert migración aditiva / feature flags no inventados: slices apagables dejando mocks solo si no se mergeó M0 en prod sin backfill.
 
 ---
 
-## 10. Estado de tests — huecos y segundo eje
+## 7. Nivel de tests hoy
 
-### Huecos de nivel (deuda visible)
+| Flujo | Tests |
+|---|---|
+| Precio SQL / resolver | **Cero** |
+| Selector moneda | **Cero** (UI mock) |
+| FX | **Cero** |
+| Admin authz precio | Depende Acceso |
 
-- Precio SQL / audiencia: **sin tests** → requerido **nivel 3**.  
-- Promo por ventana temporal: **sin tests**.  
-- Admin CRUD persistente + BFLA: **sin tests** (smoke facetas ≠ producto).  
-- `input_schema` Zod: **sin tests** (y sin Zod instalado).  
-- Disponibilidad `v_variant_availability`: **sin tests**.  
-- Cache fuga guest/reseller: **sin tests**.
-
-### Segundo eje (camino crítico precio)
-
-| Señal | ¿Presente? | ¿Cubierta hoy? |
-|---|---|---|
-| **Concurrencia** | Baja en lectura; admin writes concurrentes a misma variante posibles | **No** — deuda dimensión si spec incluye writes concurrentes |
-| **Cruza un contrato** | DTO precio front↔DAL; `input_schema` v1 | **No** — deuda contract/parity |
-| **Depende del tiempo** | Ventana promo | **No** — reloj inyectable requerido |
-| **Muta invariante de dinero/estado** | `unit_price` ≥ piso margen; guest no ve reseller | **No** — property/invariante + test audiencia |
+Camino crítico dinero → **nivel 3** + segundo eje (tiempo si hay ventana futura; invariante conversión; contract DTO) + **mutation** sobre resolver/FX.
 
 ---
 
-## 11. Seguridad situacional disparada (constitution-fases)
+## 8. Tensiones explícitas
 
-- Mutaciones admin catálogo/settings → **autorización por rol**, allowlist campos, **audit_log**, validación frontera.  
-- Lectura precio → valor crítico **solo servidor**.  
-- Endpoints/actions públicos de catálogo → **rate limiting** cuando existan.  
-- CSRF si cookies de sesión.  
-- Tests seguridad: BFLA admin, mass assignment en update producto/variante, manipulación de precio desde cliente ignorada.
+1. Spec/design/tasks **previos** (2026-12-02) aprobaban “todo en Bs” + Won’t `exchange_rates`/ALTER → **invalidar** aprobación; gate **sin** sellar hasta DEV.
+2. Checkout/Pagos docs asumen BOB + `unit_price()` → diferidos dueños.
+3. Mock VES vs dominio BOB.
+4. `list_price` NOT NULL vs 4 columnas nuevas (backfill + exigir USD al publicar).
+5. Apply sigue necesitando **Acceso** en main (sesión/roles).
 
 ---
 
-## 12. Verdict propose
+## 9. Seguridad situacional disparada
 
-La dirección cerrada **cubre** el riesgo ALTO operativo mediante: (1) slices tienda→admin, (2) estrategia de caché documentada arriba para `design.md`, (3) exclusiones commission/Vemper/checkout, (4) precios solo SQL.
+- Mutaciones admin precios/FX → authz admin, allowlist, audit_log, **rate limit**, validación frontera.
+- Lectura/compra precio → valor crítico **solo servidor**; cliente no impone monto.
+- CSRF si cookies de sesión (Acceso).
+- Tests: BFLA admin, mass assignment, manipulación moneda/monto ignorada, FX missing → error contrato.
 
-**dirección cerrada alcanza; propose omitido**
+---
 
-Queda como deuda explícita para spec (no reabre dirección): **Acceso** (DAL/sesión/roles) y **chore Zod** deben estar en `main` antes del apply; rate limit/audit; globs `sdd.paths`; tests nivel 3 precio + tiempo + audiencia caché.
+## 10. Verdict propose
+
+Dirección de enmienda **cerrada por stakeholders** (4 precios + auto_convert + FX + BOB/USD). Propose formal **omitido**. Riesgo ALTO se mitiga con slices + caché documentada + contrato cross-fase + máx. 3 diferidos.
+
+**dirección enmienda alcanza; propose omitido**
 
 ---
 
@@ -269,4 +175,4 @@ Queda como deuda explícita para spec (no reabre dirección): **Acceso** (DAL/se
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a  
 Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
 
-📚 Referencias cargadas: [nextjs-reference/references/rol-por-archivo.md, nextjs-reference/references/cache-render.md, nextjs-reference/references/versiones-seguridad.md (runtime/LTS), database/SKILL.md + schema/schema.sql (+ baseline mirror), database/runtime/topology.md, frontend-reference/SKILL.md (índice, modo conformidad), error-contract/SKILL.md, constitution-fases.mdc]
+📚 Referencias cargadas: [sdd-pipeline.mdc, constitution-fases.mdc, database/SKILL.md + schema/schema.sql + notes.md, nextjs-reference/cache-render + rol-por-archivo, frontend-reference (índice), error-contract/SKILL.md, mutation-testing (señal), test-infra (señal), codegraph_explore precio/header, specs/acceso|base|checkout|pagos]
