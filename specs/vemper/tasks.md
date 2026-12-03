@@ -98,7 +98,7 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 | 3.4 | Marcar `missing_since` sin borrar; **nunca** tocar `is_enabled` ni `products.status`. |
 | 3.5 | Descargar imagen (HTTPS, host allowlist, `image/*`, ≤5 MB) y subir a Cloudinary; persistir `image_public_id` + `image_hash`. |
 | 3.6 | Propagar `cost_amount`/`cost_currency='USD'` a variantes vinculadas (nunca el precio). |
-| 3.7 | Transición de saldo: `provider_balance_last_usd`, dedup con `provider_low_balance_alerted`. |
+| 3.7 | Transición de saldo: `provider_balance_last_usd`, dedup con `provider_low_balance_alerted`. `v_variant_availability` **fail-closed**: oculta si balance/umbral NULL o último sync `ok` > 45 min (3 intervalos). |
 | 3.8 | `provider_sync_runs` con `status`, `items_seen/changed`, `balance`, `error` redactado. |
 | 3.9 | `purge_provider_requests(5000)` una vez al día. |
 | 3.10 | Test de concurrencia: dos invocaciones → una ejecuta. Test invariante: `is_enabled` sin cambios. |
@@ -127,22 +127,22 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 ---
 
-## U5 — Crear orden de proveedor (**BLOQUEADA por NV-1, NV-2**)
+## U5 — Ejecutar intent de proveedor (**BLOQUEADA por NV-1, NV-2**)
 
-**Precondición:** U1 + U2 + U3; NV-1 y NV-2 verificados.
+**Precondición:** U1 + U2 + U3; NV-1 y NV-2 verificados. **Entrega `0007` ya inserta el intent** `provider_orders(pending)` en su TX-Release; esta unidad lo ejecuta, no lo crea.
 **Archivos:** `application/create-provider-order.ts`, `ports/provider-fulfillment-port.ts`, `domain/order-lifecycle.ts`, `data/provider-orders.ts`.
 **AC:** AC-V15 … AC-V20.
 
 | # | Tarea |
 |---|---|
-| 5.1 | Función pura `canCreateAttempt(existing)` y cálculo de `attempt_no`. |
-| 5.2 | `idempotency_key = '<order_item_id>-<attempt_no>'`. |
-| 5.3 | No crear si hay orden `pending|processing|completed|unknown`; manejar `UNIQUE` como "ya existe" leyendo, nunca reintentando create. |
-| 5.4 | Chequeo previo de saldo conocido; si bajo → `pending` + `next_retry_at` + alerta, sin llamar al proveedor. |
-| 5.5 | Llamada HTTP fuera de TX; persistir outcome en TX corta con `request/response_payload` y `correlation_id`. |
-| 5.6 | `completed` → `deliveries` cifrada + `order_item.fulfillment_status='delivered'` en la misma TX. |
-| 5.7 | `400` → `failed` + alerta + resolución por chat; sin texto del proveedor. |
-| 5.8 | Tests de concurrencia (dos workers), reintento con misma clave, y `attempt_no` solo tras `failed` definitivo. |
+| 5.1 | Función pura que valida el intent (`status='pending'`) y que no haya otra orden viva; `attempt_no`/`idempotency_key` vienen de Entrega (no se recalculan). |
+| 5.2 | Usar la `idempotency_key` del intent (formato `<order_item_id>-<attempt_no>`); nunca generar una nueva. |
+| 5.3 | No llamar al proveedor si hay otra orden `processing|completed|unknown`; el `UNIQUE(provider,idempotency_key)` es la red final (no se INSERTa un segundo intent). |
+| 5.4 | Chequeo previo de saldo conocido; si bajo → dejar `pending` + `next_retry_at` + alerta, sin llamar al proveedor. |
+| 5.5 | Llamada HTTP fuera de TX; persistir outcome en TX corta con `request/response_payload` y `correlation_id` (UPDATE del intent). |
+| 5.6 | `delivered` → invocar `completeProviderDelivery(...)` de Entrega (ella escribe `deliveries` cifrada + `order_item.fulfillment_status='delivered'` + estado del pedido). |
+| 5.7 | `failed` (400) → `failed` + alerta + resolución por chat; sin texto del proveedor. |
+| 5.8 | Tests de concurrencia (dos workers, mismo intent), reintento con misma clave, y `attempt_no` solo tras `failed` definitivo. |
 | 5.9 | **Mutation** sobre `order-lifecycle.ts` y el guard de no-doble-compra. |
 
 **Mutation obligatorio:** idempotencia/no doble compra.
@@ -151,7 +151,7 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 ## U6 — Webhook + sondeo (**BLOQUEADA por NV-1, NV-3, NV-6, NV-7**)
 
-**Precondición:** U5 operativa; NV-1, NV-3, NV-6, NV-7 verificados.
+**Precondición:** U5 operativa; NV-1, NV-3, NV-6, NV-7 verificados. Opera sobre los intents `provider_orders` que **Entrega** dejó en `pending`.
 **Archivos:** `domain/signature.ts`, `application/handle-webhook.ts`, `application/reconcile-provider-order.ts`, `application/retry-pending-orders.ts`, `src/app/api/webhooks/vemper/route.ts`, `src/app/api/internal/jobs/vemper-tick/route.ts`, `data/{webhook-events,provider-orders}.ts`.
 **AC:** AC-V21 … AC-V25.
 
@@ -163,7 +163,7 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 | 6.4 | `reconcile`: `GET /orders/:id` **antes** de decidir; nunca confiar en el body. |
 | 6.5 | Tick protegido con `CRON_SECRET` + advisory lock distinto; lote ≤50 `FOR UPDATE SKIP LOCKED`. |
 | 6.6 | Backoff 1m→120m + jitter; `unknown` > 24 h → alerta y fin de sondeo automático. |
-| 6.7 | Entrega idempotente (`uq_deliveries_one_delivered`). |
+| 6.7 | `completed` → invocar `completeProviderDelivery` de Entrega (escribe `deliveries` + estado del pedido); `uq_deliveries_one_delivered` impide doble. |
 | 6.8 | Tests: firma válida/inválida/longitud distinta; webhook duplicado no reprocesa; timeout→`unknown` no habilita nueva orden. |
 | 6.9 | **Mutation** sobre `signature.ts` y `reconcile` (estados desconocidos). |
 
@@ -179,7 +179,7 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 | # | Tarea |
 |---|---|
-| 7.1 | Alerta única por transición de saldo bajo; reset al recuperarse. |
+| 7.1 | Alerta única por transición de saldo bajo; reset al recuperarse. Test fail-closed: balance NULL / umbral NULL / sync stale → `provider_*` oculto. |
 | 7.2 | Alerta única por `provider_order` fallido / máximo de reintentos. |
 | 7.3 | Cola admin de fallos con acción "resolver por chat" (sin botón de reintento manual). |
 | 7.4 | Historial de `provider_sync_runs` (saldo, ítems, error, fecha). |
@@ -196,7 +196,7 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 |---|---|
 | 8.1 | Suite completa en `playnex_test`: migraciones reales, transacción + rollback. |
 | 8.2 | Stryker acotado a: `domain/order-lifecycle.ts`, `domain/error-classification.ts`, `domain/signature.ts`, `application/create-provider-order.ts`, `application/reconcile-provider-order.ts`. |
-| 8.3 | Segundo eje: concurrencia (create doble), contrato (error RFC 9457), tiempo (backoff/unknown), invariantes (nunca publica, nunca segunda orden). |
+| 8.3 | Segundo eje: concurrencia (intent doble), contrato (error RFC 9457), tiempo (backoff/unknown/45 min stale), invariantes (nunca publica, nunca segunda orden, visibilidad fail-closed). |
 | 8.4 | Confirmar cero mocks/stubs en producción; cero `any` para silenciar typecheck. |
 | 8.5 | Verificar `provider_requests` sin secretos ni PII. |
 | 8.6 | `npm run build` y typecheck verdes. |

@@ -59,14 +59,14 @@ Conclusión: **la mayor parte del modelo de Vemper ya está en la línea base**.
 | Checkout `0004` (en planeación) | `orders.fx_rate_to_bob` congelado por pedido; `order_items` snapshot |
 | Pagos `0005` | Emite `order.paid` en `post_payment`; `payments.method_code`; reembolso |
 | Antifraude `0006` | Consume `order.paid`; emite `order.release` en `fulfillment`; retención `retencion`/`demora` |
-| Entrega/Chat `0007` (en paralelo) | **Define** `ProviderFulfillmentPort`; al escribir esto solo existe `specs/entrega-chat/explore.md` (sin puerto aún) → puerto propuesto mínimo marcado **RECONCILIAR** |
+| Entrega/Chat `0007` | **Define/posee** `ProviderFulfillmentPort`; Vemper implementa el mismo contrato (idéntico). Entrega es el único consumidor de `order.release` e inserta el intent en `provider_orders` |
 
 ---
 
 ## 2. Dirección cerrada (no reabrir)
 
 1. **API v2 únicamente**; precios en **USD**; saldo **prepago** vía `GET /balance`.
-2. Saldo bajo: **alertar** y **ocultar productos**; umbral en `store_settings.provider_low_balance_usd`.
+2. Saldo bajo: **alertar** y **ocultar productos**; umbral en `store_settings.provider_low_balance_usd`. **Fail-closed** ante saldo desconocido (NULL/stale).
 3. **No hay webhooks de stock**: solo `order.completed` y `order.failed`. La disponibilidad se mantiene por **sync periódico** (10–15 min) al espejo `provider_variants`/`provider_sync_runs`.
 4. **Sync nunca publica**: escribe solo el espejo; el admin habilita cada variante (`is_enabled`).
 5. **Single-flight**: advisory lock de un solo vuelo; dos corridas simultáneas → una ejecuta.
@@ -119,11 +119,11 @@ Conclusión: **la mayor parte del modelo de Vemper ya está en la línea base**.
 | Cliente HTTP con timeouts y clasificación de errores | **SÍ** |
 | Sync + espejo + saldo + imágenes Cloudinary | **SÍ** |
 | Linking admin de variantes + precio derivado (modelo Catálogo) | **SÍ** |
-| `ProviderFulfillmentPort` (crear orden, estado, entrega) | **SÍ** (puerto mínimo RECONCILIAR con `0007`) |
+| `ProviderFulfillmentPort` (ejecuta intent, estado, entrega) | **SÍ** (contrato idéntico al de `0007`; sin RECONCILIAR) |
 | Webhook + sondeo con backoff/jitter | **SÍ** |
 | Alertas saldo bajo / fallo + observabilidad + retención | **SÍ** |
 | Cobro/reembolso | **NO** (Pagos `0005`) |
-| Release antifraude | **NO** (consumidor; `0006` emite) |
+| Release antifraude | **NO**: no consume `order.release`. Antifraude `0006` emite; **Entrega `0007` es el único consumidor**. Vemper ejecuta el intent que Entrega deja en `provider_orders`. |
 | Checkout freeze `fx_rate_to_bob` | **NO** (`0004`); consumimos el tipo de cambio del resolver de Catálogo |
 
 ---
@@ -163,8 +163,8 @@ Ninguna llamada real en esta sesión. Se ejecutarán como llamadas de **solo lec
 
 1. **Catálogo `0003` vs baseline**: `price_mode`/`commission_pct`/`list_price` quedan **legado**; `0008` relaja los CHECKs sin tocar el modelo de 4 slots. Ver `design.md` §3.
 2. **`v_variant_availability`**: su redefinición para saldo bajo debe ser consumida por Catálogo; se marca **RECONCILIAR** (Catálogo aún no aplicado).
-3. **`ProviderFulfillmentPort`**: `entrega-chat` (`0007`) lo define; no existe en disco. Se propone mínimo y se marca **RECONCILIAR**.
-4. **Saldo desconocido**: si el sync nunca corrió o `balance` es NULL, la visibilidad no se oculta (fail-open de catálogo) pero se alerta estado `unknown`. Decisión a validar con DEV.
+3. **`ProviderFulfillmentPort`**: `entrega-chat` (`0007`) es dueño del contrato; Vemper lo implementa **idéntico** (`isAvailable()` + `fulfill(req)` → `delivered|pending|failed(retryable)`). Sin RECONCILIAR.
+4. **Saldo desconocido (Q-V1, resuelta)**: **fail-closed**. Si `balance` es NULL, el umbral es NULL o el último `provider_sync_runs` con `status='ok'` tiene más de 3 intervalos (45 min), la variante `provider_*` **se oculta**.
 5. **`schema.sql` y `notes.md` están modificados en el worktree** por otra sesión; esta fase **no** los toca ni los commitea.
 
 ---

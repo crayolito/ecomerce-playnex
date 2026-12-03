@@ -31,13 +31,13 @@ PostgreSQL (rol app) · Vemper API v2 · Cloudinary
 |---|---|---|
 | Cliente Vemper (interfaz) | `src/features/vemper/ports/vemper-client.ts` | Puerto |
 | Cliente HTTP real | `src/features/vemper/adapters/http-vemper-client.ts` | Adapter · `server-only` |
-| Puerto de fulfillment | `src/features/vemper/ports/provider-fulfillment-port.ts` | **RECONCILIAR** con `0007` |
+| Puerto de fulfillment | `src/features/vemper/ports/provider-fulfillment-port.ts` | Implementa el contrato canónico de `0007` |
 | Lifecycle puro | `src/features/vemper/domain/order-lifecycle.ts` | Dominio puro |
 | Clasificación de errores | `src/features/vemper/domain/error-classification.ts` | Dominio puro |
 | Firma webhook | `src/features/vemper/domain/signature.ts` | Dominio puro |
 | Sync | `src/features/vemper/application/sync-catalog.ts` | Caso de uso |
 | Linking admin | `src/features/vemper/application/link-provider-variant.ts` | Caso de uso |
-| Crear orden | `src/features/vemper/application/create-provider-order.ts` | Caso de uso |
+| Ejecutar intent | `src/features/vemper/application/create-provider-order.ts` | Caso de uso (intent lo inserta Entrega) |
 | Reconciliar orden | `src/features/vemper/application/reconcile-provider-order.ts` | Caso de uso |
 | Webhook | `src/features/vemper/application/handle-webhook.ts` | Caso de uso |
 | Reintentos pendientes | `src/features/vemper/application/retry-pending-orders.ts` | Caso de uso |
@@ -95,7 +95,11 @@ ALTER TABLE store_settings
   ADD COLUMN IF NOT EXISTS provider_low_balance_alerted boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS provider_low_balance_alerted_at timestamptz;
 
--- 5) Disponibilidad: oculta variantes de proveedor cuando el saldo está bajo.
+-- 5) Disponibilidad: FAIL-CLOSED para proveedor (Q-V1 resuelta).
+--    Se oculta si: balance NULL, umbral NULL, saldo bajo, o último sync 'ok'
+--    más viejo que 3 intervalos del sync (3 × 15 min = 45 min).
+--    Constante derivada: PROVIDER_SYNC_STALE_INTERVALS = 3; si el sync pasa a
+--    10 min, el tope baja a 30 min sin cambiar la regla.
 CREATE OR REPLACE VIEW v_variant_availability AS
 SELECT v.id AS variant_id,
        v.product_id,
@@ -108,11 +112,18 @@ SELECT v.id AS variant_id,
                 SELECT 1 FROM stock_units su
                 WHERE su.variant_id = v.id AND su.status = 'available')
               WHEN 'manual_chat' THEN true
-              ELSE COALESCE(pv.is_active AND pv.missing_since IS NULL
-                            AND (pv.stock IS NULL OR pv.stock > 0), false)
-                   AND (ss.provider_low_balance_usd IS NULL
-                        OR ss.provider_balance_last_usd IS NULL
-                        OR ss.provider_balance_last_usd >= ss.provider_low_balance_usd)
+              ELSE (
+                COALESCE(pv.is_active AND pv.missing_since IS NULL
+                         AND (pv.stock IS NULL OR pv.stock > 0), false)
+                AND ss.provider_low_balance_usd IS NOT NULL
+                AND ss.provider_balance_last_usd IS NOT NULL
+                AND ss.provider_balance_last_usd >= ss.provider_low_balance_usd
+                AND EXISTS (
+                  SELECT 1 FROM provider_sync_runs r
+                  WHERE r.provider = 'vemper'
+                    AND r.status = 'ok'
+                    AND r.finished_at >= now() - interval '45 minutes')
+              )
             END) AS is_available
 FROM product_variants v
 JOIN products p ON p.id = v.product_id
@@ -310,7 +321,8 @@ export interface VemperClient {
 - Actualizar `provider_balance_last_usd = balance` siempre.
 - Si `low` y `provider_low_balance_alerted = false` → emitir **una** alerta admin, `provider_low_balance_alerted = true`, `provider_low_balance_alerted_at = now()`.
 - Si deja de estar bajo → `alerted = false` (permite la próxima alerta futura).
-- `balance IS NULL` o umbral NULL: **no** ocultar y marcar estado `unknown` en la alerta. Decisión a validar con DEV (hoy fail-open de catálogo).
+- `balance IS NULL`, umbral NULL o último sync `status='ok'` más viejo que 45 min (3 intervalos) → **ocultar** (fail-closed, decisión DEV). La vista `v_variant_availability` es la fuente de verdad; no existe rama "fail-open".
+- La alerta de saldo (`provider_low_balance_alerted`) solo cubre el caso "bajo"; los casos NULL/stale se reflejan en el estado de la corrida (`provider_sync_runs`) y en la vista, sin inventar una alerta distinta.
 
 ### 5.4 Presupuesto
 
@@ -353,36 +365,32 @@ Server Action o Route Handler admin (`src/app/(admin)/admin/proveedores/**`), `r
 
 ---
 
-## 7. `ProviderFulfillmentPort` — propuesta mínima (**RECONCILIAR**)
+## 7. `ProviderFulfillmentPort` — contrato canónico (IDÉNTICO a `0007`)
 
-> `specs/entrega-chat` (`0007`) es la fase dueña del puerto. Al escribir esto solo existe `specs/entrega-chat/explore.md`; el puerto **aún no está definido**. Esta es una propuesta mínima; **no** se crea un segundo puerto. Antes del apply de cualquiera de las dos fases, reconciliar nombres y tipos.
+> `specs/entrega-chat` (`0007`) es la fase **dueña** del contrato. Vemper lo implementa tal cual; **no** se crea un segundo puerto ni se renombran firmas.
 
 ```ts
-export type FulfillmentRequest = {
-  orderItemId: string;
-  attemptNo: number;
-  idempotencyKey: string;        // `<order_item_id>-<attempt_no>`
-  providerVariantId: string;     // provider_variants.id
-  providerProductId: string | null;
-  inputData: Record<string, unknown>; // validado contra input_schema
+export type ProviderFulfillmentRequest = {
+  orderItemId: string; orderId: string;
+  providerVariantId: string; externalPriceId: string;
+  quantity: number; inputData: Record<string, unknown>;
+  idempotencyKey: string;      // "<order_item_id>-<attempt_no>"
   correlationId: string;
 };
-
-export type FulfillmentOutcome =
-  | { kind: 'completed'; externalOrderId: string; deliveredAt: Date; content: string }
-  | { kind: 'processing'; externalOrderId: string | null }
-  | { kind: 'failed'; reason: 'business' | 'insufficient_balance' }
-  | { kind: 'transient'; retryAfterMs: number | null }
-  | { kind: 'unknown' };
-
+export type ProviderFulfillmentResult =
+  | { kind: 'delivered'; content: unknown; externalOrderId: string | null; costTotalUsd: string | null }
+  | { kind: 'pending'; externalOrderId: string | null }
+  | { kind: 'failed'; code: string; retryable: boolean };
 export interface ProviderFulfillmentPort {
-  fulfill(req: FulfillmentRequest): Promise<FulfillmentOutcome>;
-  reconcile(orderItemId: string): Promise<FulfillmentOutcome>;
+  isAvailable(): boolean;
+  fulfill(req: ProviderFulfillmentRequest): Promise<ProviderFulfillmentResult>;
 }
 ```
 
-- `content` es el dato entregable (código o mensaje de recarga); se cifra en la app y se guarda en `deliveries.content_enc`. La clave **no** vive en la BD.
-- `0007` puede renombrar `fulfill`/`reconcile` o cambiar `FulfillmentOutcome`. Se adapta en `application`, nunca duplicando puertos.
+- `content` es el dato entregable (código o mensaje de recarga). Vemper **no** lo cifra ni lo persiste: lo devuelve y **Entrega** cifra y escribe `deliveries.content_enc` dentro de `completeProviderDelivery(...)`. La clave **no** vive en la BD.
+- **Timeouts:** `fulfill()` con timeout propio; al vencer ⇒ `provider_orders.status='unknown'` + `next_retry_at` y reintento con la **misma** `idempotency_key`. Un timeout **nunca** es `failed` definitivo.
+- **Reconciliación:** no es un método del puerto; Vemper la hace por sondeo (`vemper-tick`) y webhook sobre `provider_orders`.
+- La llamada HTTP vive en `adapters/http-vemper-client.ts`, **fuera** de toda TX.
 
 ---
 
@@ -391,27 +399,29 @@ export interface ProviderFulfillmentPort {
 ### 8.1 Estado y transiciones
 
 ```
-pending ──create──► processing ──getOrder/ webhook──► completed
-   │                    │
-   │                    ├──► failed   (400 / definitivo / máx reintentos)
-   │                    └──► unknown  (timeout / 5xx / respuesta ambigua)
+pending (intent de Entrega) ──fulfill──► processing ──getOrder/webhook──► completed
+   │                                          │
+   │                                          ├──► failed   (400 / definitivo / máx reintentos)
+   │                                          └──► unknown  (timeout / 5xx / respuesta ambigua)
    └──saldo bajo──► pending (next_retry_at)
 ```
 
 - Un solo registro vivo por `order_item_id` (`uq_provider_orders_one_live` incluye `completed`): la BD impide una segunda orden viva.
 - `unknown` **no** es `failed`: no habilita `attempt_no+1`.
 
-### 8.2 Crear orden (`create-provider-order`)
+### 8.2 Ejecutar el intent (`create-provider-order` / `fulfill-provider-order`)
 
-1. Leer órdenes del `order_item_id`.
-2. Si existe alguna en `pending|processing|completed|unknown` → **no crear**; devolver `processing`/`completed` (o disparar reconcile). `completed` no se reintenta.
-3. Si no hay, `attempt_no = 1`. Si la última es `failed` **definitivo**, `attempt_no = last.attempt_no + 1`.
-4. `idempotency_key = '<order_item_id>-<attempt_no>'`.
-5. Comprobar saldo conocido: `provider_balance_last_usd` vs umbral. Si está bajo → no llamar, `pending` + `next_retry_at`, alerta admin (`PROVIDER_BALANCE_LOW`).
-6. Llamada HTTP **fuera de TX**.
-7. TX corta: `INSERT provider_orders` (`status` según outcome, `request_payload`, `response_payload`, `correlation_id`, `cost_total_usd`, `next_retry_at`). Si el `INSERT` choca con `UNIQUE` (carrera), **leer la existente** y no reintentar create.
-8. `completed` → TX `deliveries` cifrada + `order_item.fulfillment_status='delivered'` + `order_item`/`orders` según corresponda (la transición de pedido la orquesta entrega; Vemper entrega el ítem).
-9. `failed` (400) → `order_items.fulfillment_status='failed'`, `failure_reason` interno (sin texto del proveedor), alerta, resolución por chat.
+**Dueño del intent:** Entrega (`0007`) inserta `provider_orders(status='pending', idempotency_key='<order_item_id>-<attempt_no>')` en su TX-Release. Vemper **no** crea el intent; lo ejecuta.
+
+1. Leer el intent `provider_orders` del `order_item_id` con `status='pending'`.
+2. Si existe otro en `processing|completed|unknown` → **no llamar**; devolver `pending`. Si el intent ya está `completed`, no se toca. `completed` no se reintenta.
+3. `attempt_no` e `idempotency_key` **vienen del intent** (los fija Entrega); Vemper no los recalcula. Una segunda ejecución del mismo intent nunca crea otra orden (`UNIQUE(provider, idempotency_key)`).
+4. Comprobar saldo conocido: `provider_balance_last_usd` vs umbral. Si está bajo → no llamar, dejar `pending` + `next_retry_at`, alerta admin (`PROVIDER_BALANCE_LOW`).
+5. Llamada HTTP **fuera de TX**.
+6. TX corta: `UPDATE provider_orders` (`status` según outcome, `request_payload`, `response_payload`, `correlation_id`, `cost_total_usd`, `next_retry_at`). Si el intent no existe (carrera/expiración), no se inventa: se sale y se alerta.
+7. `delivered` → invoca `completeProviderDelivery(...)` de Entrega: ella escribe `deliveries` cifrada + `order_item.fulfillment_status='delivered'` + transición de `orders` + recálculo del pedido.
+8. `failed` (400) → `provider_orders.status='failed'`, `order_items.fulfillment_status='failed'`, `failure_reason` interno (sin texto del proveedor), alerta, resolución por chat.
+9. `pending`/timeout → `processing`/`unknown` + `next_retry_at`; reintento con la **misma** key.
 
 ### 8.3 Reintentos automáticos
 
@@ -441,8 +451,8 @@ pending ──create──► processing ──getOrder/ webhook──► comple
 
 ### 9.3 Entrega
 
-- `completed` → `deliveries` (`source='provider'`, `content_enc` cifrado, `delivered_at`) y `order_items.fulfillment_status='delivered'` en la **misma TX**. `uq_deliveries_one_delivered` impide doble entrega.
-- La transición final de `orders` y la comunicación al cliente pertenecen a Entrega (`0007`); Vemper entrega el ítem y deja el estado consistente.
+- `completed` → Vemper invoca `completeProviderDelivery(...)` de Entrega, que en **una sola TX** escribe `deliveries` (`source='provider'`, `content_enc` cifrado, `delivered_at`), deja `order_items.fulfillment_status='delivered'` y hace la transición de `orders` (`fulfilling → completed`). `uq_deliveries_one_delivered` impide doble entrega.
+- Vemper **no** escribe `deliveries` ni `orders`: entrega el ítem y delega la persistencia cifrada + transición al caso de uso de Entrega.
 
 ---
 
@@ -488,9 +498,10 @@ pending ──create──► processing ──getOrder/ webhook──► comple
 | `domain/order-lifecycle.ts` (canCreateAttempt, attempt_no) | 3 | **Sí** — idempotencia/no doble compra |
 | `domain/error-classification.ts` (400 vs 5xx/429/timeout) | 3 | **Sí** |
 | `domain/signature.ts` (timing-safe, longitud) | 3 | **Sí** — firma de webhook |
-| `create-provider-order` (concurrencia, unique violation) | 3 | Integración + mutación del lifecycle |
+| `create-provider-order` (ejecuta el intent de Entrega, concurrencia, unique) | 3 | Integración + mutación del lifecycle |
 | `reconcile-provider-order` (unknown, webhook duplicado, GET antes de decidir) | 3 | **Sí** — estados desconocidos |
 | `sync-catalog` (single-flight, nunca publica, saldo) | 3 | Invariante + concurrencia |
+| `v_variant_availability` **fail-closed** (balance NULL, umbral NULL, sync `ok` > 45 min → oculto) | 3 | Integración (la vista es SQL) |
 | `link-provider-variant` (allowlist, no persistir precio) | 2 | No |
 | `purge_provider_requests` | 2 | No |
 
@@ -502,7 +513,7 @@ Harness: `playnex_test`, migraciones `0001`+`0002`+`0003`+`0008`, transacción +
 
 | # | Ítem | Dueño | Disparador |
 |---|---|---|---|
-| 1 | Cron Dokploy `vemper-sync`/`vemper-tick` | ops/deploy | Go-live |
+| 1 | Entrada de cron **única** de ops (script que llama en secuencia a pagos, antifraude, entrega, `vemper-sync`, `vemper-tick`, checkout; cada endpoint conserva su advisory lock) | ops/deploy | Go-live |
 | 2 | Reembolso automático en `fulfillment_failed` | Pagos `0005` | Primer `400` real |
 | 3 | Purga de imágenes huérfanas en Cloudinary | Vemper ops/Catálogo | Primer `missing_since` con imagen |
 
@@ -512,6 +523,6 @@ Harness: `playnex_test`, migraciones `0001`+`0002`+`0003`+`0008`, transacción +
 
 Diseño listo para revisión DEV. Gate **sin sellar**.
 
-**RECONCILIAR antes del apply:** `0007` (puerto), Catálogo `0003` (allowlist + vista), y resolver los NV-1…NV-7.
+**RECONCILIAR antes del apply:** Catálogo `0003` (allowlist + vista) y resolver los NV-1…NV-7. El contrato del puerto con `0007` ya está alineado (idéntico).
 
 📚 Referencias: [spec.md, explore.md, schema.sql, 0001_baseline, specs/catalogo, specs/pagos, specs/antifraude, specs/entrega-chat (solo explore), jobs-scheduling, error-contract, mutation-testing, database/notes, security]

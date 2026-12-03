@@ -15,7 +15,7 @@
 | P3 | `0006_antifraude.sql` aplicada (productor `order.release`) | A verificar en apply | Si no existe, el tick queda sin insumo real |
 | P4 | `0007` aplicada en `playnex_test` (gated) | A verificar | Orden `0003→0006→0007` |
 | P5 | Grants de `jobs`, `stock_units`, `provider_orders`, `deliveries`, `conversations`, `messages`, `refunds` | A verificar | 0007 agrega los de chat/deliveries; el resto puede venir de fases previas |
-| P6 | **`Q-KEYRING-KEY-SOURCE` resuelto** | **NO VERIFICADO** | Sin clave AES-256 no se puede descifrar/entregar stock. Sin resolver: fallo tipado + alerta, nunca fingir |
+| P6 | **`Q-KEYRING-KEY-SOURCE`** | **RESUELTO por diseño** (§3.1 del design, Unidad 0) | Cargador server-only único; la clave real la aporta el DEV. Sin ella, `own_stock` falla tipado |
 | P7 | **`Q-STOCK-PAYLOAD-SHAPE`** | **NO VERIFICADO** | Passthrough, no interpretar |
 | P8 | **`Q-VEMPER-FULFILLMENT-API`** | **NO VERIFICADO** | Solo puerto; sin adapter real |
 | P9 | `sdd.paths.json`: agregar `**/features/entrega/**`, `**/features/chat/**` | Tarea de apply | No se edita config en SOLO SPECS |
@@ -25,10 +25,23 @@
 
 ---
 
-## Unidad 0 — Cierre documental
+## Unidad 0 — Keyring (cargador server-only único)
 
-- [ ] 0.1 DEV revisa `explore/spec/design/tasks/STATUS`.
-- [ ] 0.2 DEV sella gate (humano) **después** de aprobar.
+**AC:** AC-E3, AC-E4, AC-Q3, AC-S3. **Cierra `Q-KEYRING-KEY-SOURCE` por diseño.**
+
+- [ ] 0.1 `src/lib/crypto/data-keyring.ts` (`import "server-only"`): **única** puerta a la clave. Lee `PLAYNEX_DATA_KEYRING` como keyring (byte de versión de clave + claves, una por tienda); API `getActiveKey()`/`getKeyByVersion(v)`.
+- [ ] 0.2 Nunca loguea ni incluye el valor en errores/`audit_log`/DTO; fallo tipado `CONFIG_MISSING`/`KEYRING_INVALID` si falta o es inválida.
+- [ ] 0.3 **No genera ni escribe claves**: la clave real la aporta/rota el DEV (Dokploy/`.env.local`). Prohibido hardcodear o derivar sin declarar; sin clave → `own_stock` falla tipado + alerta.
+- [ ] 0.4 Tests: sin env → error tipado; el valor nunca aparece en mensajes/logs; rotación por byte de versión.
+
+**MUTATION OBLIGATORIA:** manejo de error / no-fuga de `data-keyring.ts`.
+
+---
+
+## Unidad 0a — Cierre documental
+
+- [ ] 0a.1 DEV revisa `explore/spec/design/tasks/STATUS`.
+- [ ] 0a.2 DEV sella gate (humano) **después** de aprobar.
 
 ---
 
@@ -62,10 +75,10 @@
 
 ## Unidad 3 — Keyring wrapper (descifrado/cifrado)
 
-**AC:** AC-E3, AC-E4, AC-Q3. **Depende de P6.**
+**AC:** AC-E3, AC-E4, AC-Q3. **Depende de U0.**
 
-- [ ] 3.1 `entrega/infra/keyring.ts` (`server-only`): usa **exactamente** `scripts/keyring-blob.mjs` (`decodeKeyringBlob`/`encodeKeyringBlob`/`parseKeyringEnvValue`); no reimplementa AES.
-- [ ] 3.2 Origen de la clave: leer de un `DataKeyPort` explícito. **No inventar KDF.** Si P6 no está resuelto → `CONFIG_MISSING` tipado (nunca clave hardcodeada).
+- [ ] 3.1 `entrega/infra/keyring.ts` (`server-only`): consume el **cargador único** de U0 (`src/lib/crypto/data-keyring.ts`) y usa **exactamente** `scripts/keyring-blob.mjs` (`decodeKeyringBlob`/`encodeKeyringBlob`); no reimplementa AES ni lee env directamente.
+- [ ] 3.2 Toda obtención de clave pasa por el cargador de U0 (`getActiveKey`/`getKeyByVersion`). Sin clave → `CONFIG_MISSING` tipado (nunca clave hardcodeada).
 - [ ] 3.3 Tests: ida y vuelta, blob corto/tag inválido → error tipado; no filtra plaintext en el error.
 
 **MUTATION OBLIGATORIA:** wrapper de descifrado/cifrado (manejo de error y no-fuga).
@@ -95,19 +108,19 @@
 
 ---
 
-## Unidad 6 — `ProviderFulfillmentPort`
+## Unidad 6 — `ProviderFulfillmentPort` (contrato) + intent
 
-**AC:** AC-E7, AC-E8. **Depende de P8.**
+**AC:** AC-E7, AC-E8. **Depende de P8 y de U5.**
 
-- [ ] 6.1 `entrega/ports/provider-fulfillment-port.ts` (interfaz de §2 del spec).
-- [ ] 6.2 Resolución del puerto: sin implementación activa → `isAvailable()===false`; **prohibido** un fake que devuelva `delivered`.
-- [ ] 6.3 Intento en TX (`provider_orders` pending, `idempotency_key='<item>-<attempt>'`), llamada **fuera** de TX con timeout, `TX-ProviderResult`.
-- [ ] 6.4 Reintentos: `unknown`/timeout con **misma** key; backoff `min(30s·2^(n-1), 30min)`; `PROVIDER_MAX_ATTEMPTS=3`; `failed` definitivo → ítem `failed` + attention.
-- [ ] 6.5 `completeProviderDelivery(...)` para que la fase Vemper entregue por webhook.
-- [ ] 6.6 Sweep de `provider_orders` reintentables en el tick.
-- [ ] 6.7 Tests: sin puerto, timeout, pending, failed retryable/definitivo, misma key.
+- [ ] 6.1 `entrega/ports/provider-fulfillment-port.ts`: contrato **canónico** (idéntico al de Vemper `0008`): `ProviderFulfillmentRequest`, `ProviderFulfillmentResult` (`delivered|pending|failed(retryable)`), `isAvailable()`, `fulfill(req)`.
+- [ ] 6.2 Sin implementación activa → `isAvailable()===false`; **prohibido** un fake que devuelva `delivered`.
+- [ ] 6.3 **Entrega inserta el intent** `provider_orders(status='pending', idempotency_key='<order_item_id>-<attempt_no>')` en la TX-Release (`ON CONFLICT DO NOTHING`). **No** llama HTTP: la ejecución es de Vemper.
+- [ ] 6.4 `completeProviderDelivery(...)` (esta fase): `TX-ProviderResult` idempotente que escribe `deliveries` + ítem `delivered` + estado del pedido; Vemper la invoca al `completed`.
+- [ ] 6.5 Entrega **no** implementa sweep ni reintentos de `provider_orders` (son de Vemper); solo marca `failed(PROVIDER_PORT_UNAVAILABLE)` cuando no hay puerto.
+- [ ] 6.6 Tests: sin puerto, intent único por `idempotency_key`, doble `completeProviderDelivery` no duplica delivery, contrato idéntico a Vemper.
+- [ ] 6.7 Verificar el contrato contra `specs/vemper/spec.md` §3.1 (firma y resultados idénticos).
 
-**No mutation** del adapter real (no existe). Mutation del ruteo/estado en U2/U5.
+**No mutation** del adapter real (no existe en esta fase). Mutation del ruteo/estado en U2/U5.
 
 ---
 
@@ -192,6 +205,7 @@
 - [ ] 12.4 `npm run sdd:verify` (receipt) y `typecheck` sin `any` para silenciar.
 - [ ] 12.5 Actualizar `schema.sql` canónico (chore) y `sdd.paths.json` (P9).
 - [ ] 12.6 Revisar que no quedaron `TODO`/stubs/mocks en caminos reales.
+- [ ] 12.7 Dejar documentado el diferido de ops: **entrada de cron única** que llama en secuencia a los ticks (pagos, antifraude, entrega, vemper-sync, vemper-tick, checkout); cada endpoint conserva su advisory lock propio.
 
 ---
 

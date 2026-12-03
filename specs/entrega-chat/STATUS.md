@@ -17,17 +17,18 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 
 ## Decisiones registradas (no reabrir sin enmienda)
 
-- **Tick DEDICADO** `POST /api/internal/jobs/fulfillment-tick`. Motivo: Antifraude fija que su tick no consume `fulfillment`; Pagos fija que su tick no consume `post_payment`; presupuesto y modo de fallo distintos (llamadas a proveedor, descifrado). Bearer `CRON_SECRET` timing-safe + advisory lock propio.
+- **Tick DEDICADO** `POST /api/internal/jobs/fulfillment-tick`. Motivo: Antifraude fija que su tick no consume `fulfillment`; Pagos fija que su tick no consume `post_payment`; presupuesto y modo de fallo distintos (descifrado/cifrado local, escritura de entregas; **sin** llamadas al proveedor). Bearer `CRON_SECRET` timing-safe + advisory lock propio.
 - **`order.release` duplicado = no-op por ítem.** No se apoya solo en `uq_jobs_dedup` (solo cubre `pending|processing`): lock de pedido + *claim* guardado por estado + `UNIQUE (order_item_id) WHERE status='delivered'`.
 - **Chat sobre pedido `completed`:** `order_issue` y `general` permitidos; `manual_request` rechazado (ya no hay ítem `awaiting_manual`).
 - **Stock `reserved` en rechazo antifraude:** lo libera `releaseStockForOrder` (dueño Checkout) en la TX de `paid→cancelled`; Entrega **no** recibe release en un rechazo y un release espurio sobre `cancelled` es no-op + audit. El fallo propio de `own_stock` **no** libera unidades (evita revender stock ilegible): quedan `reserved` para la TTL de Checkout + alerta.
 - **Polling 5 s, no SSE.** 30 chats abiertos ≈ 12–18 queries/s con índice y `LIMIT 50`; SSE añade conexiones persistentes + heartbeat + bus de broadcast y compite por el event loop de 2 vCPU con checkout. Backoff a 30 s con pestaña oculta; stop al cerrar. Revisar con ADR si > ~200 concurrentes o segunda réplica.
 - **`own_stock`:** una sola `delivery` por ítem con `quantity` unidades; descifrado/cifrado **local** (AES-GCM), no API externa en TX. Faltante o blob corrupto → `failed` tipado, sin entrega parcial.
-- **`provider_*`:** `ProviderFulfillmentPort` definido aquí; implementación real = fase Vemper. Sin implementación activa → `failed(PROVIDER_PORT_UNAVAILABLE)` + alerta; **jamás** se finge entrega. Llamada **fuera** de TX; idempotencia por `provider_orders.idempotency_key`.
+- **`provider_*`:** `ProviderFulfillmentPort` definido aquí (contrato canónico, dueño `0007`). **Entrega inserta el intent** `provider_orders(status='pending', idempotency_key='<order_item_id>-<attempt_no>')` en su TX-Release; la **ejecución** (llamada HTTP, fuera de TX) es de Vemper (`vemper-tick`), que actualiza `processing/completed/failed/unknown` y reintenta. Al `completed`, Vemper invoca `completeProviderDelivery(...)` (de esta fase) que escribe `deliveries` + estado del pedido. Sin implementación activa → `failed(PROVIDER_PORT_UNAVAILABLE)` + alerta; **jamás** se finge entrega.
 - **Estados:** Pagos dueño de `paid`; Entrega dueña de `fulfilling` y `completed`. `completed` solo si todos los ítems ∈ `delivered|cancelled` y hay ≥1 `delivered`. `needs_attention` monótono (Entrega solo eleva; nunca baja).
 - **Entrega manual:** `delivered_by` desde sesión (admin), nunca del body; `audit_log` sin contenido; rate limit.
 - **Alerta `awaiting_manual`:** 15–30 min configurable (`manual_fulfillment_alert_minutes`, default 20); señal derivada en admin + `audit_log` dedup 6 h; **no** toca `needs_attention`.
 - **Chat:** solo texto; lo abre el cliente; temas `manual_request|order_issue|general`; invitado por token (hash en BD, reusa `hashOpaqueToken`); una `general` abierta por usuario; auto-cierre por inactividad; `kind='credential'` reservado y hoy texto plano.
+- **Retención operativa del chat:** `purge_expired_chat` **se mantiene** como **excepción documentada** a "nada se borra" (justificación: credenciales en texto plano en `messages.body`). Excluye conversaciones con `refunds` (rastro financiero) y respeta `chat_retention_days`.
 - **Reembolsos:** el chat solo **solicita** vía `PaymentRefundPort` (sin montos, sin lógica de dinero); Pagos resuelve y escribe `refunds.conversation_id`. Invitado ⇒ `original_method` manual (decisión cerrada).
 - **Fallos de entrega:** estado en `order_items.fulfillment_status='failed'` + `failure_reason` + `needs_attention`; vista admin propia. Separado de `fraud_decisions` y de la señal de Pagos.
 - **Migración `0007`:** **sí hace falta, pero es chica y aditiva** (3 columnas de settings, 5 índices, `purge_expired_chat`, grants). No crea tablas de entrega/chat: ya existen en `0001`.
@@ -42,6 +43,7 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 | **Pagos** | Dueño de `paid`; servicio de reembolso recibe `conversationId` y decide monto/destino; escribe `refunds` | Puerto `PaymentRefundPort` |
 | **Checkout** | Reserva `own_stock` (`reserved`+`reserved_until`), emite token de pedido, TTL de reserva | Dependencia de orden `0004` |
 | **Catálogo** | Deja `stock_units.payload_enc` cifrado; shape del JSON no especificado | **NO VERIFICADO** |
+| **Vemper** | Implementa el `ProviderFulfillmentPort` (idéntico); ejecuta el intent `provider_orders` que Entrega inserta (HTTP fuera de TX); llama `completeProviderDelivery` al `completed` | **ALINEADO** (sin RECONCILIAR) |
 | **Acceso** | `getSession`, `hashOpaqueToken`/`verifyOpaqueToken`, rate limit, error-contract | Reutilizado tal cual |
 
 ---
@@ -57,17 +59,44 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 
 ---
 
+## Tabla de cruce FINAL (post-alineación con `vemper`)
+
+| Eje | Entrega (`0007`) | Vemper (`0008`) | Vecino | Sin contradicción |
+|---|---|---|---|---|
+| **Puerto** | **Dueña** de `ProviderFulfillmentPort` (contrato canónico) | Implementa el mismo contrato; **no** crea un segundo puerto | — | Firma idéntica: `isAvailable()` + `fulfill(req)`; `delivered\|pending\|failed(retryable)` |
+| **Cola `fulfillment/order.release`** | **Único consumidor** | **No consume** | Antifraude `0006` emite | ✔ |
+| **`provider_orders`** | INSERT intent `pending` + `idempotency_key` en TX-Release | UPDATE `processing/completed/failed/unknown` + `retry_*` + payloads | — | ✔ |
+| **Llamada HTTP al proveedor** | **No** | `fulfill()` **fuera** de TX | — | ✔ (nunca API externa en TX) |
+| **`deliveries` (source='provider')** | Escribe vía `completeProviderDelivery(...)` | Invoca `completeProviderDelivery` al `completed` | — | ✔ (una sola delivery) |
+| **`deliveries` (own_stock/manual)** | Escribe | No toca | — | ✔ |
+| **Estados de `orders`** | Dueña de `fulfilling`/`completed` | No escribe `orders` | Pagos dueño de `paid` | ✔ |
+| **Migración** | `0007_entrega_chat.sql` (aditiva) | `0008_vemper.sql` (aditiva) | `0003→0004→0005→0006→0007→0008` | ✔ |
+| **`v_variant_availability`** | Consume | **Redefine** con fail-closed | Catálogo `0003` consume | ✔ |
+| **Retención** | `purge_expired_chat` (retención operativa; excluye refunds) | `purge_provider_requests` (90 d) | — | ✔ |
+
+### NO VERIFICADO vigente (no bloquea specs)
+
+| ID | Dato | Impacto / dueño |
+|---|---|---|
+| `Q-STOCK-PAYLOAD-SHAPE` | Shape JSON de `stock_units.payload_enc` | Passthrough; Catálogo/inventario |
+| `Q-VEMPER-FULFILLMENT-API` | Endpoints/payloads/estados de Vemper | Bloquea ejecución real del puerto (Vemper U0) |
+| `Q-PROVIDER-SETTLEMENT` | Pago al proveedor y reintento definitivo | Pagos/Vemper |
+| `Q-CHECKOUT-ORDER-ISSUE-INDEX` | Si `0004` crea "unique order_issue open" | `IF NOT EXISTS` + verificación en apply |
+| Formato del keyring de claves | `PLAYNEX_DATA_KEYRING` como keyring (byte de versión, clave por tienda) | El DEV define el formato y aporta la clave |
+
+---
+
 ## Preguntas abiertas / NO VERIFICADO
 
 | ID | Pregunta | Estado | Impacto |
 |---|---|---|---|
-| `Q-KEYRING-KEY-SOURCE` | Origen runtime de la clave AES-256 de 32 bytes. `.env.example` documenta `PLAYNEX_DATA_KEYRING` como **blob**; `scripts/keyring-blob.mjs` exige una clave externa y **ningún módulo de `src/` la carga/deriva** | **NO VERIFICADO** | Bloquea descifrado real de `payload_enc`; sin clave → fallo tipado + alerta (no se finge) |
+| `Q-KEYRING-KEY-SOURCE` | Origen runtime de la clave AES-256 de 32 bytes. **RESUELTA por diseño**: un **cargador server-only único** lee `PLAYNEX_DATA_KEYRING` como **keyring con byte de versión de clave** (una clave distinta por tienda), jamás en BD ni en logs; es la **Unidad 0** de `tasks.md`. La clave real **solo la aporta el usuario** (el agente no la genera ni la escribe). Sin clave → `own_stock` falla tipado + alerta | **RESUELTA (diseño)**; clave real = acción del usuario | Define cómo se descifra `payload_enc` |
 | `Q-STOCK-PAYLOAD-SHAPE` | Estructura JSON de `stock_units.payload_enc` | **NO VERIFICADO** | Entrega hace passthrough; no interpreta |
 | `Q-VEMPER-FULFILLMENT-API` | Endpoints/payloads/estados de Vemper | **NO VERIFICADO** | Solo puerto; sin adapter |
 | `Q-PROVIDER-SETTLEMENT` | Pago al proveedor y reintento definitivo | **NO VERIFICADO** | Política de reintento documentada; conciliación fuera |
 | `Q-CHECKOUT-ORDER-ISSUE-INDEX` | Si `0004` crea el índice de `order_issue` | **NO VERIFICADO** | `IF NOT EXISTS` + verificación en apply |
 
-Ninguna bloquea la aprobación de **specs**; P6/P8 sí bloquean partes del **apply**.
+Ninguna bloquea la aprobación de **specs**; P7/P8 sí bloquean partes del **apply**.
 
 ---
 
@@ -76,7 +105,7 @@ Ninguna bloquea la aprobación de **specs**; P6/P8 sí bloquean partes del **app
 | # | Ítem | Fase dueña | Disparador |
 |---|---|---|---|
 | 1 | Implementación real de `ProviderFulfillmentPort` (Vemper) | Vemper | Credenciales + API verificada |
-| 2 | Cron Dokploy que dispara `fulfillment-tick` | ops/deploy | Go-live del cron (ruta + secreto son Must) |
+| 2 | Entrada de cron **única** de ops: un script que llama en secuencia a los ticks (pagos, antifraude, `fulfillment-tick`, `vemper-sync`, `vemper-tick`, checkout); cada endpoint conserva su advisory lock | ops/deploy | Go-live del cron (ruta + secreto son Must) |
 | 3 | Cifrado en reposo de `messages.kind='credential'` | Chat post-launch | Revisión de seguridad post-lanzamiento |
 
 ---
@@ -87,7 +116,7 @@ Ninguna bloquea la aprobación de **specs**; P6/P8 sí bloquean partes del **app
 2. DEV revisa y aprueba **`design.md`**.
 3. Tras OK: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/entrega-chat` (lo sella el DEV).
 4. Apply en **sesión nueva** siguiendo `tasks.md` (no en este chat).
-5. Resolver `Q-KEYRING-KEY-SOURCE` antes de la unidad 3 y `Q-VEMPER-FULFILLMENT-API` antes de la unidad 6.
+5. `Q-KEYRING-KEY-SOURCE` **resuelto por diseño** (Unidad 0: cargador server-only único). El DEV aporta la clave real antes de la unidad 3. `Q-VEMPER-FULFILLMENT-API` sigue **NO VERIFICADO**: bloquea la ejecución real del puerto, no el contrato.
 
 ---
 

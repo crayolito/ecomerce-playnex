@@ -26,12 +26,12 @@ El riesgo real es doble compra: crear una segunda orden en el proveedor mientras
 2. **Sync de catálogo + saldo** cada 10–15 min al espejo (`provider_variants`, `provider_sync_runs`) con **advisory lock de un solo vuelo**. El sync **nunca** publica ni enciende `is_enabled`.
 3. **Imágenes**: descargar la imagen del proveedor y **re-subirla a Cloudinary propio**; persistir **solo `public_id`**.
 4. **Vinculación admin** de `provider_code`/`provider_topup` a `provider_variants`, con **precio derivado** por el modelo de Catálogo (costo USD × tipo de cambio × margen), calculado en servidor y **nunca almacenado**.
-5. **`ProviderFulfillmentPort`**: crear orden, consultar estado y entregar. Puerto propuesto mínimo, marcado **RECONCILIAR** con `specs/entrega-chat` (`0007`).
-6. **Idempotencia** `order_id = <order_item_id>-<attempt_no>`; **prohibido** crear segunda orden con la primera `processing`/`unknown`; `attempt_no` solo sube tras `failed` definitivo.
+5. **`ProviderFulfillmentPort`**: contrato **canónico e idéntico** al de `specs/entrega-chat` (`0007`): `isAvailable()` + `fulfill(req)` → `delivered | pending | failed(retryable)`; el estado se confirma por sondeo/webhook sobre `provider_orders`. **No** se crea un segundo puerto y **no** se consume `order.release` (consumidor único = Entrega). Al `completed`, Vemper invoca `completeProviderDelivery(...)` de Entrega.
+6. **Idempotencia** `idempotency_key = <order_item_id>-<attempt_no>`. Entrega inserta el intent `provider_orders(pending)` en su TX-Release; Vemper lo ejecuta (HTTP **fuera** de TX) y actualiza `processing/completed/failed/unknown`. **Prohibido** crear una segunda orden con la primera `processing`/`unknown`; `attempt_no` solo sube tras `failed` definitivo.
 7. **Webhook** (`order.completed`/`order.failed`): body crudo + `timingSafeEqual`, `event_id = <order_id>:<status>`, solo dispara y luego `GET /orders/:id`.
 8. **Sondeo lento de respaldo** con backoff + jitter para `processing`/`unknown`.
 9. **Clasificación de errores**: `timeout`/`5xx`/`429` → reintento (misma clave); `400` → `fulfillment_failed` + alerta + resolución por chat. Un job reintenta al recuperarse el saldo; **sin botón manual**.
-10. **Alertas**: saldo bajo (`store_settings.provider_low_balance_usd`) y fallo de fulfillment; **ocultar productos** cuando el saldo está bajo.
+10. **Alertas**: saldo bajo (`store_settings.provider_low_balance_usd`) y fallo de fulfillment; **ocultar productos fail-closed** cuando el saldo está bajo o desconocido (balance/umbral NULL o sync `ok` > 3 intervalos).
 11. **Observabilidad**: `provider_requests` con `correlationId` y **retención de 90 días**.
 12. **Migración `0008_vemper.sql`** aditiva que reconcilia los CHECKs con Catálogo `0003`, agrega `image_public_id` y el estado de alerta, y redefine la vista de disponibilidad.
 13. **El proveedor es invisible para el cliente**: nombre, ids, texto de error y estructura del proveedor no salen en DTOs ni mensajes.
@@ -44,7 +44,7 @@ El riesgo real es doble compra: crear una segunda orden en el proveedor mientras
 ### Won't
 
 - Cobro, reembolso y `order.paid` (Pagos `0005`).
-- `order.release`/score antifraude (Antifraude `0006`).
+- Consumir `order.release` / score antifraude (Antifraude `0006` emite; **Entrega `0007` consume**; Vemper solo ejecuta el intent).
 - Freeze de `fx_rate_to_bob` y creación de pedidos (Checkout `0004`).
 - Webhooks de stock: **no existen** en Vemper.
 - Editar `schema.sql` canónico, `package.json`, `.cursor/` o Dokploy.
@@ -52,7 +52,7 @@ El riesgo real es doble compra: crear una segunda orden en el proveedor mientras
 
 ---
 
-## 3. Invariantes (no negociables)
+## 3. Invariantes y contrato del puerto (no negociables)
 
 | ID | Invariante |
 |---|---|
@@ -68,6 +68,43 @@ El riesgo real es doble compra: crear una segunda orden en el proveedor mientras
 | **INV-10** | `400` de negocio de Vemper **no se parsea por texto**: se trata como fallo de negocio uniforme; su texto nunca llega al cliente. |
 | **INV-11** | Secretos solo en env; nunca en `provider_requests`, `provider_orders`, logs ni errores. |
 | **INV-12** | `provider_requests` se purga a 90 días; `webhook_events` es historial de negocio y no se borra por esta fase. |
+| **INV-13** | **Visibilidad fail-closed**: se ocultan las variantes `provider_*` si `provider_balance_last_usd IS NULL`, `provider_low_balance_usd IS NULL`, `balance < umbral`, o el último `provider_sync_runs` con `status='ok'` es más viejo que 3 intervalos del sync (45 min). |
+| **INV-14** | **Entrega es el único consumidor de `order.release`**. Vemper **no** lee esa cola: ejecuta el intent `provider_orders(pending)` que Entrega deja en su TX-Release. |
+
+---
+
+## 3.1 Contrato canónico del puerto (IDÉNTICO a `specs/entrega-chat/spec.md` §2)
+
+`specs/entrega-chat` (`0007`) es la fase **dueña** del contrato. Vemper lo implementa tal cual; **no** se duplica ni se renombra.
+
+```ts
+type ProviderFulfillmentRequest = {
+  orderItemId: string; orderId: string;
+  providerVariantId: string; externalPriceId: string;
+  quantity: number; inputData: Record<string, unknown>;
+  idempotencyKey: string;      // "<order_item_id>-<attempt_no>"
+  correlationId: string;
+};
+type ProviderFulfillmentResult =
+  | { kind: "delivered"; content: unknown; externalOrderId: string | null; costTotalUsd: string | null }
+  | { kind: "pending"; externalOrderId: string | null }
+  | { kind: "failed"; code: string; retryable: boolean };
+interface ProviderFulfillmentPort {
+  isAvailable(): boolean;
+  fulfill(req: ProviderFulfillmentRequest): Promise<ProviderFulfillmentResult>;
+}
+```
+
+| Responsabilidad | Entrega (`0007`) | Vemper (`0008`) |
+|---|---|---|
+| INSERT intent `provider_orders(pending)` + `idempotency_key` | **Sí** (TX-Release) | No |
+| Llamada HTTP al proveedor | No | **Sí** (`fulfill`, fuera de TX) |
+| UPDATE `provider_orders` `processing/completed/failed/unknown`, `retry_*`, payloads | No | **Sí** |
+| `deliveries(source='provider')` + ítem `delivered` + estado del pedido | **Sí** (vía `completeProviderDelivery`) | Invoca |
+| `provider_requests`, `webhook_events`, `provider_variants`, `provider_sync_runs` | No | **Sí** |
+
+- **Timeout:** `fulfill()` con timeout propio; al vencer ⇒ `provider_orders.status='unknown'` + `next_retry_at`, reintento con la **misma** `idempotency_key`. Un timeout **nunca** es `failed` definitivo.
+- **`failed` con `retryable=true`** ⇒ reintento con la misma key; **`retryable=false`** (400 de negocio) ⇒ `failed` definitivo + alerta + resolución por chat.
 
 ---
 
@@ -98,12 +135,12 @@ El riesgo real es doble compra: crear una segunda orden en el proveedor mientras
 
 ### Fulfillment / idempotencia
 
-- **AC-V15** Crear orden genera `idempotency_key = <order_item_id>-<attempt_no>` y persiste `request_payload` con `correlation_id`.
-- **AC-V16** Con una orden `processing`/`unknown` viva para el mismo `order_item_id`, un segundo intento **no** llama create: reutiliza o consulta la existente (test de concurrencia y de reintento).
+- **AC-V15** El intent `provider_orders(pending)` lo inserta **Entrega** en su TX-Release con `idempotency_key = <order_item_id>-<attempt_no>`; Vemper lo ejecuta y persiste `request_payload`/`response_payload` con `correlation_id`.
+- **AC-V16** Con una orden `processing`/`unknown` viva para el mismo `order_item_id`, Vemper **no** crea un nuevo intent ni llama al proveedor: reutiliza/consulta la existente (test de concurrencia y de reintento).
 - **AC-V17** `attempt_no` solo incrementa cuando la orden previa está `failed` de forma definitiva; nunca por timeout.
 - **AC-V18** `timeout`/`5xx`/`429` dejan la orden en `processing`/`unknown` y programan `next_retry_at`; `400` la deja `failed` y emite alerta.
-- **AC-V19** El detalle de entrega se persiste en `deliveries` (`source='provider'`, contenido cifrado) en la misma TX que marca `completed`; nunca hay doble entrega (`uq_deliveries_one_delivered`).
-- **AC-V20** Si el saldo es insuficiente, no se crea orden en Vemper; la orden queda `pending` con `next_retry_at` y se reintenta cuando el saldo se recupera.
+- **AC-V19** El detalle de entrega se persiste en `deliveries` (`source='provider'`, contenido cifrado) en la misma TX que marca `completed` (vía `completeProviderDelivery` de Entrega); nunca hay doble entrega (`uq_deliveries_one_delivered`).
+- **AC-V20** Si el saldo es insuficiente, no se llama al proveedor; el intent queda `pending` con `next_retry_at` y se reintenta cuando el saldo se recupera.
 
 ### Webhook / sondeo
 
@@ -115,7 +152,7 @@ El riesgo real es doble compra: crear una segunda orden en el proveedor mientras
 
 ### Alertas / observabilidad
 
-- **AC-V26** `balance < provider_low_balance_usd` oculta las variantes `provider_*` en la disponibilidad y genera **una sola** alerta por transición (dedup), no una por corrida.
+- **AC-V26** **Fail-closed.** Se ocultan las variantes `provider_*` en la disponibilidad si (a) `provider_balance_last_usd IS NULL`, (b) `provider_low_balance_usd IS NULL`, (c) `balance < provider_low_balance_usd`, o (d) el último `provider_sync_runs` con `status='ok'` es más viejo que **3 intervalos** del sync (3 × 15 min = **45 min**). La alerta es **una sola** por transición (dedup), no una por corrida.
 - **AC-V27** El fallo de fulfillment (`400` o máximo de reintentos) genera alerta admin una vez por `provider_order`.
 - **AC-V28** `provider_requests` conserva 90 días; la purga es por lotes y no bloquea el tick.
 
@@ -152,7 +189,7 @@ El riesgo real es doble compra: crear una segunda orden en el proveedor mientras
 
 | # | Ítem | Motivo | Fase dueña | Disparador |
 |---|---|---|---|---|
-| 1 | Cron Dokploy de `vemper-sync` y `vemper-tick` | No se ejecuta nada en el servidor en esta fase | ops/deploy | Go-live del proveedor |
+| 1 | Entrada de cron **única** de ops: un script que llama en secuencia a los ticks (pagos, antifraude, entrega, `vemper-sync`, `vemper-tick`, checkout). Cada endpoint conserva su advisory lock propio | No se ejecuta nada en el servidor en esta fase | ops/deploy | Go-live del proveedor |
 | 2 | Reembolso automático al cliente en `fulfillment_failed` | La resolución es por chat (entrega manual o reembolso) según hecho cerrado | Pagos `0005` | Primer caso real de `400` |
 | 3 | Purga de imágenes huérfanas en Cloudinary de variantes `missing_since` | Requiere job de assets fuera de la TX | Vemper ops / Catálogo | Primera imagen huérfana detectada |
 

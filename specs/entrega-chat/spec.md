@@ -36,11 +36,11 @@ Sin Entrega, un pedido pagado y liberado por Antifraude **nunca se entrega**. Si
 
 | Slice | Qué |
 |---|---|
-| **E0** | Migración `0007_entrega_chat.sql` aditiva: settings de alerta/auto-cierre/retención, índices de conversación y de cola de atención, función de purga de chat. Sin DROP ni cambios a línea base |
+| **E0** | Migración `0007_entrega_chat.sql` aditiva: settings de alerta/auto-cierre/retención, índices de conversación y de cola de atención, función de purga de chat (retención operativa documentada). Sin `DROP` ni cambios a línea base |
 | **E1** | Consumidor `fulfillment/order.release` + tick **dedicado** `POST /api/internal/jobs/fulfillment-tick` (Bearer `CRON_SECRET` timing-safe, advisory lock propio, lote acotado, idempotente, observable) |
 | **E2** | `own_stock`: reclamar ítem, descifrar `payload_enc` con keyring, escribir **un** `deliveries.content_enc` cifrado con la cantidad exacta, marcar unidades `delivered`; si falta stock → `failed` tipado sin entrega parcial |
 | **E3** | `manual_chat` → `awaiting_manual`; entrega manual admin con `delivered_by` obligatorio (sesión servidor), `audit_log` sin contenido; alerta de `awaiting_manual` sin conversación tras `manual_fulfillment_alert_minutes` |
-| **E4** | `provider_code`/`provider_topup`: puerto `ProviderFulfillmentPort` (interfaz de esta fase). Sin implementación activa → `failed` tipado (`PROVIDER_PORT_UNAVAILABLE`) + alerta. Llamada **fuera** de TX |
+| **E4** | `provider_code`/`provider_topup`: puerto `ProviderFulfillmentPort` (dueño: esta fase). Entrega **inserta el intent** `provider_orders(pending)`; **Vemper** ejecuta `fulfill` (llamada HTTP **fuera** de TX) y actualiza el estado. Sin implementación activa → `failed` tipado (`PROVIDER_PORT_UNAVAILABLE`) + alerta |
 | **E5** | Transiciones `paid → fulfilling → completed` (todos los ítems `delivered|cancelled` y al menos uno `delivered`); `needs_attention=true` ante fallo (monótono) |
 | **E6** | Vista cliente: contenido entregado visible solo con **sesión dueña** o **token de acceso del pedido**; DTO allowlist; sin logs; `no-store` |
 | **E7** | Cola de fallos de entrega **separada** de la cola antifraude y de la señal de Pagos: deriva de `order_items.fulfillment_status='failed'` + `failure_reason` + `needs_attention` |
@@ -117,8 +117,9 @@ interface ProviderFulfillmentPort {
 }
 ```
 
-- La **implementación real** es de la fase Vemper. Esta fase entrega el puerto + ausencia controlada.
-- `fulfill` se invoca **fuera** de cualquier transacción (regla: nunca API externa dentro de TX).
+- La **implementación real** es de la fase Vemper. Esta fase es **dueña del contrato**; Vemper lo implementa tal cual.
+- **Entrega no ejecuta `fulfill`**: en su TX-Release inserta el intent `provider_orders(status='pending', idempotency_key='<order_item_id>-<attempt_no>')`. La **ejecución** (llamada HTTP, siempre **fuera** de TX) es de Vemper (`vemper-tick`), que actualiza `processing/completed/failed/unknown` y reintenta con la misma `idempotency_key`.
+- Al `completed`, Vemper invoca `completeProviderDelivery(...)` (de esta fase), que escribe `deliveries` + `orders` + ítem `delivered`.
 - El shape real de la API Vemper es **NO VERIFICADO** (`Q-VEMPER-FULFILLMENT-API`).
 
 ### 3. `PaymentRefundPort` (salida hacia Pagos)
@@ -162,7 +163,7 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 | **AC-E5** | `manual_chat` → `awaiting_manual` sin crear `delivery`; el admin entrega una sola vez; `delivered_by` sale de la sesión, nunca del body. |
 | **AC-E6** | Entrega manual duplicada → `DELIVERY_ALREADY_DONE` (409) y **no** crea segunda `delivery`. |
 | **AC-E7** | `provider_*` sin puerto disponible → ítem `failed` con `PROVIDER_PORT_UNAVAILABLE`, `needs_attention=true`, sin `delivery` `delivered`. |
-| **AC-E8** | `provider_*` con puerto: la llamada externa ocurre **fuera** de TX; un timeout deja `provider_orders` reintentable con la **misma** `idempotency_key`. |
+| **AC-E8** | `provider_*`: Entrega inserta el intent `provider_orders(pending)`; la llamada externa (`fulfill`) la hace Vemper **fuera** de TX; un timeout deja `provider_orders.status='unknown'` + `next_retry_at`, reintentable con la **misma** `idempotency_key` (nunca `failed` definitivo por timeout). |
 | **AC-E9** | Fallo de un ítem no bloquea los demás: los ítems sanos se entregan y el pedido queda `fulfilling` con `needs_attention=true`. |
 | **AC-E10** | `orders.needs_attention` se eleva a `true` ante fallo; Entrega **nunca** lo baja (no pisa señales de Pagos). |
 | **AC-E11** | `awaiting_manual` con antigüedad ≥ `manual_fulfillment_alert_minutes` y **sin** conversación `manual_request` abierta del ítem → aparece en la vista admin de atención (señal derivada) una sola vez por ventana. |
@@ -196,7 +197,7 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 | **AC-S5** | Entradas validadas en el servidor en cada endpoint/action (Zod o equivalente ya usado); rol verificado por endpoint. |
 | **AC-S6** | Rate limit en chat, creación de conversación y entrega manual admin. |
 | **AC-S7** | `audit_log` de entrega manual incluye actor admin, `entity_type/id`, IP; **no** incluye credenciales ni `content_enc`. |
-| **AC-S8** | Purga de chat respeta retención y **excluye** conversaciones con `refunds` (rastro financiero). |
+| **AC-S8** | `purge_expired_chat` es **retención operativa documentada** (excepción explícita a "nada se borra"; justificación: credenciales en texto plano en `messages.body`); respeta `chat_retention_days` y **excluye** conversaciones con `refunds` (rastro financiero). |
 | **AC-M1** | `0007_entrega_chat.sql` aplica y revierte limpio en `playnex_test` (gated); sin tocar `0001`/`0002` ni `schema.sql` canónico. |
 | **AC-Q1** | Suite nivel 3 verde (integración con `playnex_test`) + mutation sobre descifrado, cifrado, entrega y transiciones. |
 | **AC-Q2** | Errores RFC 9457 con `code` + `correlationId`; sin internals en `detail`. |
@@ -209,7 +210,7 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 | # | Ítem | Fase dueña | Disparador |
 |---|---|---|---|
 | 1 | Implementación real de `ProviderFulfillmentPort` (Vemper) | Vemper | Credenciales + API verificada (`Q-VEMPER-FULFILLMENT-API`) |
-| 2 | Cron Dokploy que dispara `fulfillment-tick` | ops/deploy | Go-live del cron (la ruta + secreto sí son Must) |
+| 2 | Entrada de cron **única** de ops: un script que llama en secuencia a los ticks (pagos, antifraude, `fulfillment-tick`, `vemper-sync`, `vemper-tick`, checkout); cada endpoint conserva su advisory lock | ops/deploy | Go-live del cron (la ruta + secreto sí son Must) |
 | 3 | Cifrado en reposo de `messages.kind='credential'` | Chat (post-launch) | Revisión de seguridad post-lanzamiento; hoy texto plano es decisión aceptada |
 
 Sin más diferidos. Ninguno bloquea un camino crítico.
@@ -218,7 +219,7 @@ Sin más diferidos. Ninguno bloquea un camino crítico.
 
 | ID | Pregunta | Estado | Dueño |
 |---|---|---|---|
-| `Q-KEYRING-KEY-SOURCE` | ¿De dónde sale la clave AES-256 de 32 bytes en runtime? `.env.example` documenta `PLAYNEX_DATA_KEYRING` como blob y `keyring-blob.mjs` exige una clave externa que ningún módulo carga | **NO VERIFICADO** | Base/ops (apply verifica antes de descifrar) |
+| `Q-KEYRING-KEY-SOURCE` | Origen de la clave AES-256. **RESUELTA por diseño**: cargador server-only único que lee `PLAYNEX_DATA_KEYRING` como **keyring con byte de versión de clave** (una clave distinta por tienda); jamás en BD ni en logs; **Unidad 0** de `tasks.md`. La clave real la aporta el usuario | **RESUELTA (diseño)** | Entrega/U0 (sin clave → `own_stock` falla tipado + alerta) |
 | `Q-STOCK-PAYLOAD-SHAPE` | Shape JSON de `stock_units.payload_enc` | **NO VERIFICADO** | Catálogo/inventario |
 | `Q-VEMPER-FULFILLMENT-API` | Endpoints/payloads/semántica de Vemper | **NO VERIFICADO** | Vemper |
 | `Q-PROVIDER-SETTLEMENT` | Pago al proveedor y política de reintento definitivo | **NO VERIFICADO** | Pagos/Vemper |

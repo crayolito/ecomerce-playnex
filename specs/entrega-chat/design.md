@@ -34,7 +34,7 @@
 ### 2.1 Tick compartido vs dedicado → **DEDICADO**
 
 - `POST /api/internal/jobs/fulfillment-tick`, `Authorization: Bearer <CRON_SECRET>` (comparación `timingSafeEqual` con chequeo de longitud), advisory lock **propio**.
-- Motivo: (a) Antifraude fija por contrato que su tick **no** consume `fulfillment`; (b) Pagos fija que su tick **no** consume `post_payment`; (c) el presupuesto del tick de entrega es distinto (llamadas externas al proveedor, descifrado); (d) aislar un proveedor lento evita frenar el gate de fraude.
+- Motivo: (a) Antifraude fija por contrato que su tick **no** consume `fulfillment`; (b) Pagos fija que su tick **no** consume `post_payment`; (c) el presupuesto del tick de entrega es distinto (descifrado/cifrado local y escritura de entregas, sin llamadas externas); (d) separar el dominio de entrega del gate de fraude y del cobro.
 - Presupuesto: lote de **≤ 5 pedidos** y **≤ 20 queries base** por corrida, **≤ 25 s**; si el lote excede, corta y deja el resto para el próximo tick. `statement_timeout` global = 15 s.
 
 ### 2.2 `order.release` duplicado → **no-op idempotente por ítem**
@@ -107,7 +107,7 @@ src/features/entrega/
   ports/
     provider-fulfillment-port.ts
   infra/
-    keyring.ts              # wrapper server-only sobre scripts/keyring-blob.mjs
+    keyring.ts              # wrapper server-only: consume el cargador único (ver abajo)
     advisory-lock.ts
     tick.ts
   actions/
@@ -134,6 +134,15 @@ app/(admin)/admin/conversaciones/page.tsx
 Dependencias hacia adentro: `app` → `application` → `domain | data | ports`. `domain` **no** importa `pg`, `next/*`, `server-only`. `infra/keyring` sí es `server-only`.
 
 **Regla de no-import:** `features/chat` **no** importa `features/pagos` ni `features/checkout`; solo su puerto. `features/entrega` no importa adapters de proveedor.
+
+### 3.1 Keyring (Unidad 0 — `Q-KEYRING-KEY-SOURCE` resuelto por diseño)
+
+- **Un único cargador server-only** (`src/lib/crypto/data-keyring.ts`, `import "server-only"`) es la **única** puerta a la clave; ningún otro módulo lee `PLAYNEX_DATA_KEYRING`.
+- Lee `PLAYNEX_DATA_KEYRING` como **keyring**: un **byte de versión de clave** + las claves (una distinta por tienda). No se acepta la clave en BD, en `store_settings` ni en query string.
+- Nunca se loguea el valor, ni va en errores, `audit_log`, `deliveries` ni `messages`.
+- API tipada: `getActiveKey(): Buffer`, `getKeyByVersion(v): Buffer`. `infra/keyring.ts` la usa con `encodeKeyringBlob`/`decodeKeyringBlob` (formato de `scripts/keyring-blob.mjs`, sin reimplementar AES).
+- **Sin clave o clave inválida** ⇒ error tipado (`CONFIG_MISSING`/`KEYRING_INVALID`) y `own_stock` falla tipado + alerta. **Jamás** se finge entrega ni se genera una clave en código.
+- **La clave real la aporta/rota el usuario** (Dokploy/`.env.local`); el agente no la genera ni la escribe. El layout exacto y la rotación los define el usuario (operativo **NO VERIFICADO**, no se inventa).
 
 ---
 
@@ -341,10 +350,10 @@ function canCreateConversation(input: { topic; order; item; viewer }): { ok: tru
    - `skip` → nada.
    - `manual` → *claim* `pending|reserved → awaiting_manual` (guarded update).
    - `own_stock` → *claim* `pending|reserved → processing`; ver §6.2.
-   - `provider` → si `!port.isAvailable()`: `failed(PROVIDER_PORT_UNAVAILABLE)` + attention; si disponible: *claim* `processing`, `INSERT provider_orders (...) ON CONFLICT (provider,idempotency_key) DO NOTHING`, guardar ids para post-TX.
+   - `provider` → si `!port.isAvailable()`: `failed(PROVIDER_PORT_UNAVAILABLE)` + attention; si disponible: `INSERT provider_orders (status='pending', idempotency_key='<order_item_id>-<attempt_no>') ON CONFLICT (provider,idempotency_key) DO NOTHING` y `order_item.fulfillment_status='processing'`. **No se llama al proveedor en esta TX**: la ejecución es de Vemper (§6.4).
 5. Recalcular estado del pedido (§5.2); `UPDATE orders SET status, completed_at, needs_attention`.
 6. `jobs.status='done'`, `finished_at=now()`.
-7. **COMMIT**. Recién después: llamadas a proveedor (§6.4).
+7. **COMMIT**. Entrega no hace ninguna llamada externa: solo deja el intent `pending`; Vemper lo ejecuta después.
 
 ### 6.2 Deliver own_stock (dentro de TX-Release; crypto local, no API)
 
@@ -373,34 +382,39 @@ function canCreateConversation(input: { topic; order; item; viewer }): { ok: tru
 
 `delivered_by` sale de `getSession()` (rol `admin`), **jamás** del body. Rate limit `delivery.manual:admin:<userId>`.
 
-### 6.4 Provisión al proveedor (fuera de TX)
+### 6.4 Provisión al proveedor (ejecuta Vemper, fuera de TX)
+
+Entrega **no** invoca el puerto: deja el intent `provider_orders(pending)` en la TX-Release. La ejecución la hace **Vemper** (`vemper-tick` / webhook), siempre fuera de TX.
 
 ```mermaid
 sequenceDiagram
-  participant Tick
+  participant TickE as fulfillment-tick (Entrega)
   participant DB
+  participant TickV as vemper-tick (Vemper)
   participant Port as ProviderFulfillmentPort
-  Tick->>DB: TX-Release (intent provider_orders pending)
-  DB-->>Tick: commit
-  Tick->>Port: fulfill(req, idempotencyKey, timeout)
+  TickE->>DB: TX-Release: INSERT provider_orders(pending)
+  DB-->>TickE: commit
+  TickV->>DB: claim intent pending
+  TickV->>Port: fulfill(req, idempotencyKey, timeout)
   alt delivered
-    Port-->>Tick: {kind:delivered, content}
-    Tick->>DB: TX-ProviderResult (delivery delivered + item delivered + order state)
+    Port-->>TickV: {kind:delivered, content}
+    TickV->>DB: provider_orders completed
+    TickV->>TickE: completeProviderDelivery(...)
+    TickE->>DB: TX-ProviderResult (delivery + item delivered + order state)
   else pending
-    Port-->>Tick: {kind:pending}
-    Tick->>DB: provider_orders processing + next_retry_at
+    Port-->>TickV: {kind:pending}
+    TickV->>DB: provider_orders processing + next_retry_at
   else failed
-    Port-->>Tick: {kind:failed, retryable}
-    Tick->>DB: retry con backoff o item failed + attention
+    Port-->>TickV: {kind:failed, retryable}
+    TickV->>DB: retry con backoff o failed definitivo
   end
 ```
 
-- `isAvailable()===false` → **no** se llama nada; ítem `failed(PROVIDER_PORT_UNAVAILABLE)`.
-- Timeout ⇒ `provider_orders.status='unknown'` + `retry_count++`; reintento con **la misma** `idempotency_key`. `attempt_no` solo sube tras `failed` definitivo (comentario del schema).
-- Backoff: `next_retry_at = now() + min(30s × 2^(retry_count-1), 30min)`; `PROVIDER_MAX_ATTEMPTS = 3` (constante documentada).
-- Tras max intentos → `failed(PROVIDER_FULFILLMENT_FAILED)` + attention + alerta.
-- El tick barre `provider_orders` con `next_retry_at <= now()` (lote acotado) para reintentar.
-- Entrega de Vemper por webhook (fase Vemper) llama `completeProviderDelivery({ providerOrderId, content, externalOrderId, costTotalUsd })`, que ejecuta `TX-ProviderResult`.
+- `isAvailable()===false` en la TX-Release → **no** se inserta intent; ítem `failed(PROVIDER_PORT_UNAVAILABLE)` + attention.
+- Timeout ⇒ `provider_orders.status='unknown'` + `retry_count++`; reintento con **la misma** `idempotency_key`. `attempt_no` solo sube tras `failed` definitivo.
+- Backoff y tope de intentos los fija Vemper (`PROVIDER_MAX_ATTEMPTS`); tras el tope → `failed` + attention + alerta.
+- El barrido de `provider_orders` reintentables es de **Vemper**, **no** del `fulfillment-tick`.
+- `completeProviderDelivery({ providerOrderId, content, externalOrderId, costTotalUsd })` (de esta fase) es el punto por el que Vemper entrega: ejecuta `TX-ProviderResult` y actualiza el pedido.
 
 ### 6.5 Chat
 
@@ -431,13 +445,13 @@ sequenceDiagram
 - **Auth:** `Authorization: Bearer <CRON_SECRET>`; `timingSafeEqual` con longitudes iguales; 401 `INTERNAL_TICK_UNAUTHORIZED` (sin loguear el secreto).
 - **Lock:** `pg_try_advisory_lock(TICK_NAMESPACE, FULFILLMENT_TICK_ID)`; falso → `200 {skipped:"locked"}`. Constantes propias, distintas de Pagos/Antifraude (se verifica en apply y se documentan).
 - **Pasos:**
-  1. Recuperar jobs `processing` colgados (`locked_at < now()-5min`) → `pending`.
+  1. Recuperar jobs `processing` colgados (`locked_at < now() - 5min`) → `pending`.
   2. Reclamar hasta 5 jobs `fulfillment/order.release` con `FOR UPDATE SKIP LOCKED`.
-  3. Procesar cada uno (TX-Release + proveedor fuera de TX).
-  4. Barrer `provider_orders` reintentables (≤5).
-  5. Alertar `awaiting_manual` vencidos (≤20).
-  6. Auto-cerrar conversaciones inactivas (≤20).
-  7. `SELECT purge_expired_chat(200)`.
+  3. Procesar cada uno (TX-Release; solo deja intents `provider_orders(pending)`, **sin** llamadas externas).
+  4. Alertar `awaiting_manual` vencidos (≤20).
+  5. Auto-cerrar conversaciones inactivas (≤20).
+  6. `SELECT purge_expired_chat(200)`.
+- El barrido de `provider_orders` reintentables y las llamadas al proveedor viven en **`vemper-tick`**, no aquí.
 - **Fallo por job:** si `attempts >= max_attempts` → `status='dead'` + `needs_attention` + alerta; si no → `pending` + `run_at=now()+backoff` + `last_error` (sin secretos).
 - **Observabilidad:** log inicio/fin/duración/ítems/`correlationId` + heartbeat; si no hay monitor externo configurado, el heartbeat es el log estructurado (no se inventa proveedor).
 - **Sin `setInterval` ni scheduler en `instrumentation.ts`** (jobs-scheduling).
@@ -570,7 +584,7 @@ Harness: BD efímera local Docker / `playnex_test` (gated). Prohibido target QA/
 | P1 | `0006` (Antifraude) debe existir para que haya productor real | Apply verifica orden `0003→0006→0007` |
 | P2 | Checkout `0004` “unique order_issue open” | `IF NOT EXISTS` + verificación en apply |
 | P3 | Grants de `jobs`, `stock_units`, `provider_orders` | Verificar en apply (no se asumen) |
-| P4 | `Q-KEYRING-KEY-SOURCE` **NO VERIFICADO** | Apply no descifra hasta resolverlo; sin clave no se entrega stock (falla tipada + alerta) |
+| P4 | `Q-KEYRING-KEY-SOURCE` | **RESUELTO por diseño** (§3.1): cargador server-only único, keyring con byte de versión, clave por tienda. Sin clave real (la aporta el DEV) no se descifra stock: falla tipada + alerta |
 | P5 | `Q-STOCK-PAYLOAD-SHAPE` **NO VERIFICADO** | Entrega hace passthrough, no interpreta |
 | P6 | `Q-VEMPER-FULFILLMENT-API` **NO VERIFICADO** | Puerto sin impl activa |
 | P7 | `sdd.paths.json` sin `features/entrega|chat` | Agregar en apply |
