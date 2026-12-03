@@ -156,6 +156,28 @@ SELECT has_database_privilege('playnex_migrator_qa', 'playnexstore_qa', 'CONNECT
 
 Tras allowlist DELETE aplicada: intento `DELETE` en tabla fuera de allowlist con rol app → `insufficient_privilege`.
 
+## Resultado de ejecución (2026-12-03) — verificado
+
+Bases y roles ya existían (creados con `.cursor/scripts/u8-apply-remote.sh`, greenfield). Verificación real:
+
+| Check | Obtenido | Estado |
+|---|---|---|
+| Bases | `playnexstore` (owner `playnex_migrator_prod`), `playnexstore_qa` (owner `playnex_migrator_qa`), `playnex_test` (owner `playnex_test`), + `postgres` | OK |
+| Roles | `playnex_app_prod`, `playnex_migrator_prod`, `playnex_app_qa`, `playnex_migrator_qa`, `playnex_test` — todos `LOGIN`, ninguno `SUPERUSER` | OK |
+| CONNECT prod | `app_prod→prod=true`, `app_prod→qa=false`, `app_qa→qa=true`, `app_qa→prod=false`, `test→test=true`, `test→prod=false`, `mig_prod→prod=true`, `mig_qa→qa=true` | OK |
+| Schema `public` | `app` USAGE=true, `migrator` CREATE=true | OK |
+| Default ACL (prod) | `playnex_migrator_prod` → `playnex_app_prod`: tablas `arw`, secuencias `rU` | OK |
+| Default ACL (qa) | `playnex_migrator_qa` → `playnex_app_qa`: tablas `arw`, secuencias `rU` | OK |
+| Allowlist DELETE (prod, `app_prod`) | `product_images`=true, `jobs`=true, `provider_requests`=true | OK |
+| DELETE denegado (prod) | `categories`=false, `orders`=false | OK |
+| TRUNCATE denegado (prod) | `categories`=false | OK |
+| `sessions` (prod, `app_prod`) | SELECT/INSERT/UPDATE=true, DELETE=false | OK |
+| `purge_expired_sessions()` EXECUTE | `app_prod`=true, `app_qa`=true | OK |
+| Allowlist DELETE (qa, `app_qa`) | 3 tablas allowlist=true, `categories`=false | OK |
+
+**Pendiente (DEV):** volcar `DATABASE_URL` al env del servicio Dokploy (prod y QA). La API/panel de esta instancia (`v0.28.8`) no expuso el listado de aplicaciones al agente (`application.search` → 404), por lo que **no** se modificó ningún env de servicio. Ver `Siguiente`.
+
+
 ## Rollback (aún **sin** datos de negocio)
 
 Solo con OK DEV:

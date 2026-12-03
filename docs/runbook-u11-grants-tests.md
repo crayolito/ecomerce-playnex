@@ -74,3 +74,23 @@ No tocar `playnexstore` / `playnexstore_qa`.
 |---|---|
 | `PG_GRANTS_GATED` | Sin DSN test válido o PG inalcanzable |
 | `PG_GRANTS_FIXTURE_GATED` | Falta `playnex_grants_probe` |
+
+## Resultado de ejecución (2026-12-03)
+
+Fixture `playnex_grants_probe` creado en `playnex_test` (`NOLOGIN`, `GRANT ... TO playnex_test`, allowlist DELETE). `DATABASE_URL_TEST` escrito en `.env.local` (gitignored).
+
+| Suite | Resultado |
+|---|---|
+| `npm run test:pg-harness` | **11/12 verde**. Falla `AC-D2 happy path` por el bug de quoting de `scripts/dbmate.mjs` con rutas que tienen espacios (`ensureSchemaOnce: dbmate up falló (exit 3): No help topic for 'EXTRA\PLAYNEXSTORE\ecommerce\db\migrations'`). No es un problema de infra ni de grants. |
+| `npm run test:pg-grants` | **2/3 verde**. Falla el assert de `TRUNCATE` porque la suite ejecuta `DELETE` denegado y luego `TRUNCATE` **en la misma transacción**: tras el primer error PG aborta la TX y la siguiente sentencia devuelve `25P02 current transaction is aborted`, no `insufficient_privilege`. Bug de orden en el test, no de ACL. |
+
+Verificación manual equivalente (una sesión/transacción por sentencia, `SET ROLE playnex_grants_probe`):
+
+| Sentencia | Resultado |
+|---|---|
+| `DELETE FROM product_images / jobs / provider_requests WHERE false` | `DELETE 0` (permitido) |
+| `DELETE FROM orders / categories WHERE false` | `ERROR: permission denied` |
+| `TRUNCATE TABLE categories` | `ERROR: permission denied` |
+| `TRUNCATE TABLE jobs` | `ERROR: permission denied` (solo hay `DELETE`, no `TRUNCATE`) |
+
+**Deuda abierta (2):** (a) quoting de `scripts/dbmate.mjs`; (b) `pg-grants.test.mjs` debe usar una transacción por assert negativo. Ninguna se tocó en esta sesión (fuera del alcance autorizado).

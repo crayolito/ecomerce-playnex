@@ -61,6 +61,28 @@ Fila de referencia a copiar (ajustar host row existente si hace falta):
 |---|---|---|---|---|---|---|
 | `pg-prod` | VPS `187.127.17.128` | **1536 MB** / **512 MB** | `shared_buffers` **384MB**; `effective_cache_size` **1GB**; `work_mem` **4MB**; `max_connections` **60** | `127.0.0.1:5432` | **75%** RAM contenedor | Túnel DEV `:15437`; 3 DB / 5 roles |
 
+## Resultado de ejecución (2026-12-03) — verificado
+
+Túnel `ssh -N -L 15437:127.0.0.1:5432` activo; `pg_isready -h 127.0.0.1 -p 15437` → *aceptando conexiones*.
+
+| Check | Obtenido | Estado |
+|---|---|---|
+| Túnel | `pg_isready` OK | OK |
+| dbmate | `2.38.2` (binario fuera del repo) | OK |
+| `playnex_test` | `schema_migrations` = `0001,0002`; 30 tablas; 3 triggers append-only; `purge_expired_sessions()`; `uuidv7()` OK | OK |
+| `playnexstore_qa` | `0001,0002`; 30 tablas; 3 triggers; purge fn; `uuidv7()` OK | OK |
+| `playnexstore` | `0001,0002`; 30 tablas; 3 triggers; purge fn; `uuidv7()` OK | OK |
+| Triggers append-only | `audit_log`, `exchange_rates`, `wallet_ledger` | OK |
+| Allowlist DELETE post-migrate | aplicada en prod y QA (ver runbook U8) | OK |
+| `schema.sql` en repo | **no** modificado (`--no-dump-schema`) | OK |
+
+### Desviaciones operativas (documentadas, no son fallos de infra)
+
+1. **`scripts/dbmate.mjs` no funciona si la ruta del repo tiene espacios** (Windows: `CHAMBA EXTRA`): arma el comando con `shell: true` y `--migrations-dir <ruta con espacios>` sin comillas → dbmate recibe argumentos partidos (`No help topic for 'EXTRA\PLAYNEXSTORE\ecommerce\db\migrations'`). Se migró invocando `dbmate` directo con `--migrations-dir` a una copia de `db/migrations` en ruta sin espacios. **Deuda: corregir el quoting del wrapper.**
+2. **dbmate 2.x envuelve cada migración en su propia transacción** y no existe `--no-transaction`; los archivos `0001`/`0002` incluyen `BEGIN;/COMMIT;` → `pq: unexpected transaction status idle`. Se aplicaron las copias temporales **sin** esas dos líneas (misma DDL; la transacción la provee dbmate).
+3. `playnex_test` se re-migró desde cero tras dejar `public` sin `USAGE` para `PUBLIC` (efecto de recrear el schema); se restauró `GRANT USAGE ON SCHEMA public TO PUBLIC` para mantener paridad con prod/QA.
+
+
 ## Verificación unidad
 
 | Check | Comando / criterio |
