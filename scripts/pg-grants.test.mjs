@@ -168,20 +168,27 @@ test("AC-T1 allowlist DELETE + TRUNCATE vía playnex_grants_probe (GATED)", asyn
       return;
     }
 
+    // Allowlist: mismos privilegios en una TX (sin error → TX sigue viva).
     await withTestTransaction(pool, async (client) => {
       await client.query(`SET LOCAL ROLE ${GRANTS_PROBE_ROLE}`);
-
       for (const table of ALLOWLIST_DELETE) {
         // DELETE 0 filas = privilegio OK (no insufficient_privilege)
         await client.query(`DELETE FROM ${table} WHERE false`);
       }
+    });
 
+    // Cada assert negativo en SU propia TX: un error PG aborta la TX (25P02).
+    await withTestTransaction(pool, async (client) => {
+      await client.query(`SET LOCAL ROLE ${GRANTS_PROBE_ROLE}`);
       await assert.rejects(
         () => client.query(`DELETE FROM categories WHERE false`),
         (err) => isInsufficientPrivilege(err),
         "DELETE fuera de allowlist → insufficient_privilege",
       );
+    });
 
+    await withTestTransaction(pool, async (client) => {
+      await client.query(`SET LOCAL ROLE ${GRANTS_PROBE_ROLE}`);
       await assert.rejects(
         () => client.query(`TRUNCATE TABLE categories`),
         (err) => isInsufficientPrivilege(err),

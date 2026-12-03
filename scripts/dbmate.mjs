@@ -8,6 +8,9 @@
  *
  * Requiere binario `dbmate` en PATH y DATABASE_URL / DBMATE_DATABASE_URL
  * (rol migrador o playnex_test vía túnel :15437).
+ *
+ * Spawn de migrate con shell:false para que rutas con espacios (Windows)
+ * lleguen como un solo argv a dbmate.
  */
 import { readFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -32,55 +35,107 @@ function loadConfig() {
   return out;
 }
 
+/**
+ * Resuelve ruta absoluta a dbmate(.exe) para spawn con shell:false
+ * (Windows no ejecuta .cmd/.exe del PATH sin shell).
+ * @returns {string}
+ */
+function resolveDbmatePath() {
+  const finder = process.platform === "win32" ? "where.exe" : "which";
+  const found = spawnSync(finder, ["dbmate"], {
+    encoding: "utf8",
+    shell: false,
+  });
+  if (found.status === 0) {
+    const first = found.stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .find(Boolean);
+    if (first) return first;
+  }
+  return "dbmate";
+}
+
 function findDbmate() {
   const probe = spawnSync("dbmate", ["--version"], {
     encoding: "utf8",
     shell: true,
   });
-  if (probe.status === 0) return "dbmate";
+  if (probe.status === 0) return resolveDbmatePath();
   console.error(
     "dbmate no está en PATH. Instalá el CLI (https://github.com/amacneil/dbmate) antes de migrar.",
   );
   process.exit(1);
 }
 
-const cfg = loadConfig();
-const args = process.argv.slice(2);
-if (args.length === 0) {
-  console.error("Uso: node scripts/dbmate.mjs <status|up|down|new> ...");
-  console.error(
-    "Migrate es paso de deploy aparte — no lo corras desde el boot de Next.",
-  );
-  process.exit(1);
+/**
+ * Spec de spawn para migrate: shell:false + argv con rutas completas
+ * (espacios intactos — no pasar por cmd.exe).
+ *
+ * @param {{ bin?: string, migrationsDir: string, schemaFile: string, args?: string[] }} opts
+ * @returns {{ command: string, args: string[], options: { shell: false } }}
+ */
+export function buildDbmateSpawnSpec({
+  bin = "dbmate",
+  migrationsDir,
+  schemaFile,
+  args = [],
+}) {
+  return {
+    command: bin,
+    args: [
+      "--migrations-dir",
+      migrationsDir,
+      "--schema-file",
+      schemaFile,
+      ...args,
+    ],
+    options: { shell: false },
+  };
 }
 
-const url = process.env.DBMATE_DATABASE_URL || process.env.DATABASE_URL;
-if (!url) {
-  console.error(
-    "Falta DATABASE_URL o DBMATE_DATABASE_URL (DSN del migrador / playnex_test).",
-  );
-  process.exit(1);
-}
+function main(argv) {
+  const cfg = loadConfig();
+  if (argv.length === 0) {
+    console.error("Uso: node scripts/dbmate.mjs <status|up|down|new> ...");
+    console.error(
+      "Migrate es paso de deploy aparte — no lo corras desde el boot de Next.",
+    );
+    process.exit(1);
+  }
 
-const dbmate = findDbmate();
-const migrationsDir = resolve(root, cfg.migrations_dir);
-const schemaFile = resolve(root, cfg.schema_file);
+  const url = process.env.DBMATE_DATABASE_URL || process.env.DATABASE_URL;
+  if (!url) {
+    console.error(
+      "Falta DATABASE_URL o DBMATE_DATABASE_URL (DSN del migrador / playnex_test).",
+    );
+    process.exit(1);
+  }
 
-const result = spawnSync(
-  dbmate,
-  [
-    "--migrations-dir",
+  const dbmate = findDbmate();
+  const migrationsDir = resolve(root, cfg.migrations_dir);
+  const schemaFile = resolve(root, cfg.schema_file);
+  const spec = buildDbmateSpawnSpec({
+    bin: dbmate,
     migrationsDir,
-    "--schema-file",
     schemaFile,
-    ...args,
-  ],
-  {
+    args: argv,
+  });
+
+  const result = spawnSync(spec.command, spec.args, {
     cwd: root,
     env: { ...process.env, DATABASE_URL: url },
     stdio: "inherit",
-    shell: true,
-  },
-);
+    ...spec.options,
+  });
 
-process.exit(result.status ?? 1);
+  process.exit(result.status ?? 1);
+}
+
+const isDirect =
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirect) {
+  main(process.argv.slice(2));
+}
