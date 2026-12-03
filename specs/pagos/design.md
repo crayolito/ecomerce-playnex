@@ -1,325 +1,234 @@
 # Design — Pagos y billetera
 
-> Feature: `pagos` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-03  
-> Fuentes: `specs/pagos/spec.md` + `specs/pagos/explore.md`.  
-> **🔔 Checkpoint aprobación DEV: PENDIENTE**  
-> Propose omitido como archivo aparte: dirección + alternativa viven aquí (§Enfoque).
+> Feature: `pagos` · Fecha: 2026-12-03 · Enmienda multi-moneda  
+> Fuentes: `spec.md` + `explore.md`. Catálogo = dueño precios (no redefinir).  
+> **🔔 Checkpoint DEV: PENDIENTE** · Gate **sin sellar**.
 
 ---
 
-## Enfoque y alternativa (propose embebido)
+## Enfoque y alternativa
 
-| | Enfoque elegido (A) | Alternativa más simple (B) |
+| | A (elegido) | B |
 |---|---|---|
-| Cola | Tabla `jobs` ya en baseline + tick HTTP con `CRON_SECRET` | pg-boss / Redis |
-| Confirmación | Webhook disparador → consulta oficial; poll lento backup | Solo poll agresivo |
-| Capas | Feature `payments` + lib puro montos/firma; routes/actions delgados | Todo en route handlers |
-| Externos | Adapters tras Q1–Q3; núcleo wallet primero | Esperar ambos proveedores para cualquier apply |
+| Cola | `jobs` + tick | pg-boss/Redis |
+| Post-pago | Emitir `order.paid` en cola `post_payment` (extensión antifraude) | Encolar `fulfillment` directo |
+| Moneda | Matriz método↔moneda en use-case; montos en currency del order | Convertir todo a BOB al pagar |
+| Externos | Adapters gated; núcleo BOB wallet primero | Esperar ambos providers |
 
-**Elegido A.** Criterio: menos runtime nuevo en VPS compartido; cumple jobs-scheduling nivel 0–2; riesgo ALTO exige plan escalonado (núcleo → adapters).
-
-**Plan escalonado (rollback por paso):**
-
-1. `0004` + dominio montos/idempotencia/ledger helpers + tests  
-2. Wallet pay + expire + job enqueue + tick stub  
-3. Refunds + admin acción + UI billetera  
-4. UI checkout/pago cableada a métodos enabled  
-5. Adapters Binance/QR **solo** tras Q1–Q3  
-Rollback: revert commit del paso; DDL `0004` down si aún no hay filas de negocio (dump antes si las hay).
+**Escalonado:** (1) migración+money multi-currency compare (2) wallet BOB+expire+evento (3) refunds (4) UI por moneda (5) tick (6) Stryker (7) adapters. Rollback por paso; dump antes de down con datos.
 
 ---
 
-## Versión del contrato
+## Límites de ownership (no redefinir)
 
-- **HTTP nuevo** (interno + webhooks + create/get pago): versión implícita v1 sin prefix `/v1` (mismo patrón tienda). Agregar fields = expand; quitar/renombrar = BREAKING.  
-- **Evento `order.paid`**: contrato fijo abajo; cambiar shape = BREAKING para fase Entrega.  
-- **DDL `0004`**: aditiva.
+| Dueño | Qué |
+|---|---|
+| **Catálogo** | 4 precios/variante, `auto_convert`, `exchange_rates`, redondeo al leer/comprar |
+| **Checkout** | Crear order, `currency`, totales/snapshots, `pending_payment`, token acceso, stock |
+| **Pagos** | payments/webhooks/wallet ledger runtime, confirm, expire, refunds de esta fase, evento `order.paid` |
+| **Antifraude** (futuro) | Consumir `order.paid` y gatear entrega |
+| **Entrega** | Cumplir tras gate |
+
+Pagos **no** llama resolución de precio de catálogo al confirmar: lee el **order congelado**.
+
+Preguntas abiertas (no depender): descuentos variante, reseller global, comisión Vemper, piso margen (`Q-CAT-DISC`).
 
 ---
 
-## Contrato con Checkout — PROPUESTO (reconciliar)
+## Contrato Checkout — PROPUESTO (RECONCILIAR)
 
-> **Marca: RECONCILIAR** cuando exista `specs/checkout/`. No hay `specs/checkout/` hoy.
+Disco `specs/checkout/` aún “solo BOB / unit_price”. Marca **RECONCILIAR** cuando Checkout adopte moneda.
 
-### OrdenSnapshot (lectura Pagos)
+### OrderSnapshot (lectura Pagos)
 
 ```ts
 type OrderSnapshot = {
-  id: string;                 // uuid
+  id: string;
   publicCode: string;
   buyerType: 'guest' | 'customer' | 'reseller';
   userId: string | null;
   guestEmail: string | null;
-  totalBob: string;           // numeric as string
-  currency: 'BOB';
-  status: 'pending_payment' | 'paid' | 'fulfilling' | 'completed' | 'expired' | 'cancelled';
+  currency: 'BOB' | 'USD';
+  total: string;              // numeric en currency del pedido
+  status: OrderStatus;
   expiresAt: string | null;   // ISO UTC
   needsAttention: boolean;
-  accessTokenHash: Uint8Array | null; // solo server
+  accessTokenHash: Uint8Array | null; // server only
 };
 ```
 
-### Transiciones que escribe Pagos
+Authz: sesión dueña **o** token vs `access_token_hash` (helper Acceso). Emisión token = Checkout.
 
-| Desde | Hacia | Quién |
-|---|---|---|
-| `pending_payment` | `paid` | confirm wallet o consulta oficial OK + monto igual |
-| `pending_payment` | `expired` | job expiración |
-| `paid` | — | Pagos **no** escribe más estados de pedido |
-
-Campos escritos: `status`, `paid_at`, `needs_attention`, `updated_at`.
-
-### Authz pedido
-
-- Sesión: `session.userId === order.userId`.  
-- Invitado / link: opaque token → hash timing-safe vs `orders.access_token_hash` (helper Acceso). Checkout define emisión del token; Pagos solo verifica.
+Escritura Pagos: `status`, `paid_at`, `needs_attention`, payments/refunds/ledger/webhook_events/audit/jobs.
 
 ---
 
-## Capas y paths
+## Capas / paths
 
-```
-app/(shop)/checkout/pago/**          page (RSC) — carga datos, pasa props
-app/api/payments/**                  Controllers HTTP (create/get) opcional si no Actions
-app/api/webhooks/binance-pay/**      Controller webhook (raw body)
-app/api/webhooks/qr-bob/**           Controller webhook (tras Q3)
-app/api/internal/jobs/tick/route.ts  Controller tick
-features/checkout/**                 Presentación (conformidad)
-features/payments/actions.ts         Controllers Action
-features/payments/use-cases.ts       Orquestación TX
-features/payments/data.ts            Repos SQL server-only
-features/payments/money.ts           Puro: compare amounts
-features/payments/idempotency.ts     Puro: keys / decide replay
-features/payments/webhook-verify.ts  Puro/adapter: verify signature
-features/payments/providers/*        Adapters HTTP externos (gated Q1–Q3)
-features/account/**                  Lectura ledger UI
-lib/db/*, lib/session/*, lib/errors/*, lib/rate-limit/*  Reuso Acceso
-db/migrations/0004_pagos.sql
-```
+Sin cambio de dirección de dependencias vs design previo:
 
-Dependencias **hacia adentro**: UI → actions/use-cases → data → pool. Providers no importan UI. `money`/`idempotency` sin `pg`/`next`.
+`app` routes/actions → `features/payments/use-cases` → `data` → pool;  
+`money.ts` / `idempotency.ts` / `webhook-verify.ts` puros;  
+`providers/*` gated;  
+UI checkout conformidad;  
+migración provisional `db/migrations/0005_pagos.sql`.
 
 ---
 
-## Máquina de estados
-
-### Pedido (subset Pagos)
+## Matriz moneda ↔ método
 
 ```
-pending_payment --[confirm OK]--> paid --> (Entrega consume job)
-pending_payment --[expires_at]--> expired
-expired --[late provider OK]--> expired (refund; needs_attention)
+order.currency=BOB → allow { qr_bob, wallet? }
+  wallet? = userId != null && method enabled
+order.currency=USD → allow { binance_pay }
 ```
 
-### Pago
-
-```
-created → pending → confirmed
-                 → failed | expired | mismatch
-```
-
-Reglas:
-
-- ≤1 `confirmed` / order (`uq_payments_one_confirmed`).  
-- ≤1 abierto `created|pending` / order (`0004`).  
-- `mismatch` no es `confirmed`.  
-- Confirmación externa: webhook → query; nunca confiar solo en el push.
+Violation → `CURRENCY_METHOD_MISMATCH` (o `FORBIDDEN`).
 
 ---
 
-## Límites de transacción
+## Payments — cambio aditivo (`amount_bob` existe)
 
-### TX-WalletPay
+Schema hoy: `currency`, `amount_expected`, `amount_received`, `amount_bob NOT NULL`, `rate_to_bob`.
 
-1. `BEGIN`  
-2. Lock order `FOR UPDATE` — status debe ser `pending_payment` y `expires_at > now`  
-3. Lock wallet `FOR UPDATE` (crear wallet `ON CONFLICT DO NOTHING` antes si falta)  
-4. Insert payment `pending`→ path directo a confirmed en misma TX  
-5. Insert `wallet_ledger` `purchase_debit` amount negativo, key `pay:<paymentId>`  
-6. Update payment `confirmed` + `amount_received = amount_bob`  
-7. Update order `paid` + `paid_at`  
-8. Insert job `order.paid`  
-9. `COMMIT`  
-Sin HTTP.
+**Propuesta aditiva (migración Pagos):**
+
+1. Constraint método↔moneda (app + CHECK opcional):  
+   - `wallet`\|`qr_bob` ⇒ `currency='BOB'`  
+   - `binance_pay` ⇒ `currency='USD'` (o valor cerrado en **Q-USD-USDT**)
+2. `amount_expected` / `amount_received` = montos en `payments.currency` (= `orders.currency`).  
+   Confirmación: `amount_received` ≈ `amount_expected` (misma moneda; compare numeric).
+3. `amount_bob`:  
+   - **BOB:** `NOT NULL`, `amount_bob = amount_expected`.  
+   - **USD:** hacer **nullable** (DROP NOT NULL) — opcional snapshot informativo vía `rate_to_bob` al crear/confirmar; **no** usar para validar confirmación.  
+4. No borrar columnas; expand-contract.
+
+Ledger/wallet siempre BOB → solo pagos BOB tocan `purchase_debit` / `refund_credit`.
+
+---
+
+## TX (resumen)
+
+### TX-WalletPay (solo BOB)
+
+Lock order (`pending_payment`, currency=BOB, not expired) + wallet → debit → payment confirmed (`amount_received=amount_expected`) → order paid → job `order.paid`. Sin HTTP.
 
 ### TX-ConfirmExternal
 
-1. Tras query OK y firma previa validada  
-2. Lock order + evaluar status  
-3. Si `pending_payment` y monto igual → confirmed + paid + job  
-4. Si `expired` → refund path (TX-Refund)  
-5. Si monto ≠ → `mismatch` + TX-Refund  
-6. Si ya `paid` con otro payment → refund path para este cobro  
-Unique violations = idempotencia / ganador de carrera.
+Tras query OK: si pending + monto OK en moneda pedido → confirmed+paid+job; si expired/mismatch/otro confirmed → refund path (USD: no wallet hasta Q-USD-REFUND).
 
 ### TX-Refund
 
-- Insert `refunds`  
-- Si destination wallet: ensure wallet; insert `refund_credit` key `refund:<refundId>`  
-- Set `needs_attention`  
-- `audit_log`  
-- Un crédito por refund (unique).
+Insert refund; si destination=wallet (solo BOB+user): un `refund_credit`; needs_attention; audit.
 
 ### TX-Expire
 
-- Order → `expired`; open payments → `expired`.
+Order+open payments → expired.
 
 ---
 
-## Evento `order.paid` (contrato Entrega)
+## Evento `order.paid` — extensión antifraude
+
+**Interfaz que Pagos expone (estable):**
 
 ```json
 {
-  "queue": "fulfillment",
+  "queue": "post_payment",
   "type": "order.paid",
   "dedup_key": "order.paid:<orderId>",
   "payload": {
     "orderId": "<uuid>",
     "paymentId": "<uuid>",
-    "paidAt": "<ISO-8601 UTC>"
+    "paidAt": "<ISO-8601 UTC>",
+    "currency": "BOB|USD",
+    "amount": "<numeric string>"
   }
 }
 ```
 
-Consumidor: **fase Entrega** (diferido #3). Pagos solo inserta.
-
----
-
-## Webhooks y poll
-
-1. Leer `request.text()` / raw bytes **antes** de `JSON.parse`.  
-2. Verificar firma (algoritmo = Q2 / Q3). Constant-time compare de digest/HMAC.  
-3. Inválida → 401/400 + security log (ip, ts, source, correlationId) — **sin** raw body.  
-4. Válida → upsert lógico `webhook_events`; si `processed_at` set → return 200.  
-5. Encolar/ejecutar query oficial; aplicar TX-ConfirmExternal.  
-6. Marcar `processed_at`.
-
-Poll job: `type=payments.poll`, payload `{ paymentId }`, `run_at` = now + backoff(attempt)+jitter. Max attempts acotado. Webhook puede `UPDATE jobs SET run_at=now()` del poll pendiente.
-
----
-
-## Providers (diseño de puertos; implementaciones gated)
-
-```ts
-interface PaymentProvider {
-  readonly code: 'binance_pay' | 'qr_bob';
-  createPayment(input: CreateProviderInput): Promise<ProviderCreateResult>;
-  queryPayment(providerRef: string): Promise<ProviderQueryResult>;
-  verifyWebhook(headers: Headers, rawBody: string): Promise<WebhookVerifyResult>;
-}
+```mermaid
+flowchart LR
+  pagos[Pagos TX paid] -->|insert job order.paid| postQ[queue post_payment]
+  postQ --> antifraude[Antifraude futuro]
+  antifraude -->|ya / demora / retenido| entrega[Entrega]
 ```
 
-Hasta Q1–Q3: **no** registrar adapters en el composition root. `wallet` no implementa este puerto.
-
-### Binance (borrador post-Q1/Q2)
-
-- Create: `POST /binancepay/openapi/v2/order`  
-- Query: `POST /binancepay/openapi/v2/order/query`  
-- Outbound sign: HMAC-SHA512 payload `timestamp\nnonce\nbody\n`  
-- Webhook: según Q2 (RSA certs **o** HMAC — uno)
-
-### QR Bs (borrador post-Q3)
-
-- OpenBCB o ATC según elección.  
-- Si webhook sin firma de body (ATC): verificar header secreto + **obligatorio** query antes de confirmar.
+- Pagos **no** conoce el gate: solo inserta el job.  
+- Antifraude (fase posterior) puede ser el consumidor único de `post_payment` y encolar fulfillment cuando proceda.  
+- Cambiar consumidores **no** exige cambiar Pagos si se respeta esta interfaz.  
+- `specs/antifraude/` no existe: no diseñar scoring aquí.
 
 ---
 
-## API / Actions (borrador)
+## Webhooks / poll
 
-| Superficie | Auth | Notas |
-|---|---|---|
-| `createPayment` Action o `POST /api/payments` | sesión o order token | rate limit |
-| `getPayment` | idem | allowlist |
-| `POST /api/webhooks/binance-pay` | firma proveedor | raw body |
-| `POST /api/webhooks/qr-bob` | firma/header según Q3 | raw body |
-| `POST /api/internal/jobs/tick` | `Authorization: Bearer CRON_SECRET` | timingSafeEqual |
-| Admin `completeOriginalMethodRefund` | `role===admin` | audit_log |
+Igual criterio previo: raw body → verify (Q-firma / Q-QR) → event row → query oficial → TX. Poll job por pago abierto; webhook adelanta `run_at`.
 
-Errores: extender `codes.ts` — ejemplos: `PAYMENT_METHOD_DISABLED`, `ORDER_NOT_PAYABLE`, `PAYMENT_EXPIRED`, `WALLET_INSUFFICIENT`, `AMOUNT_MISMATCH`, `WEBHOOK_INVALID`, `REFUND_NOT_FOUND`. Mapear HTTP vía error-contract. UI cataloga mensajes.
-
-Unidades monetarias:
-
-- BD / dominio: `numeric` BOB 2 decimales (string en TS).  
-- UI: centavos enteros (`QrPaymentProps.amountCentavos`) = `round(total*100)` con helper único testeado.
+Binance: create/query docs oficiales; settlement USD/USDT = Q-USD-USDT.  
+QR: sin cliente hasta Q-QR.
 
 ---
 
-## Migración `0004_pagos.sql` (contenido previsto)
+## API (borrador)
+
+| Superficie | Notas |
+|---|---|
+| create/get payment | authz; rate limit; matriz moneda |
+| webhooks binance / qr-bob | raw body |
+| tick | CRON_SECRET timingSafeEqual |
+| admin completeOriginalMethodRefund | role admin + audit |
+
+Errores: extender codes (`CURRENCY_METHOD_MISMATCH`, `WALLET_CURRENCY`, `AMOUNT_MISMATCH`, …). UI por catálogo.
+
+Display: BOB/USD formatters existentes; centavos solo donde el contrato UI lo pida — helper único testeado por moneda.
+
+---
+
+## Migración provisional `0005_pagos.sql`
 
 ```sql
 -- migrate:up
 CREATE UNIQUE INDEX uq_payments_one_open
-  ON payments (order_id)
-  WHERE status IN ('created', 'pending');
+  ON payments (order_id) WHERE status IN ('created', 'pending');
 
 CREATE UNIQUE INDEX uq_ledger_one_reversal_per_payment
-  ON wallet_ledger (payment_id)
-  WHERE entry_type = 'purchase_reversal';
+  ON wallet_ledger (payment_id) WHERE entry_type = 'purchase_reversal';
+
+ALTER TABLE payments ALTER COLUMN amount_bob DROP NOT NULL;
+-- app enforce: BOB => amount_bob IS NOT NULL AND amount_bob = amount_expected
 
 -- migrate:down
+ALTER TABLE payments ALTER COLUMN amount_bob SET NOT NULL; -- solo si no hay NULLs
 DROP INDEX IF EXISTS uq_ledger_one_reversal_per_payment;
 DROP INDEX IF EXISTS uq_payments_one_open;
 ```
 
-Sin DROP de tablas de negocio. Sin CASCADE nuevos. Grants: sin ampliar DELETE allowlist.
+Números de migración **provisionales** (nada aplicado). Regenerar `schema.sql` vía dbmate en apply. Sin CASCADE de historial.
 
-Tras apply migrate: regenerar `schema.sql` con dbmate (`schema_file`) — skill database.
+**Nota:** Checkout debe permitir `orders.currency` ∈ {BOB,USD} **antes** — eso es migración Checkout, no Pagos.
 
 ---
 
 ## UI conformidad
 
-- Reusar `PaymentMethodStep`, cards, `QrPaymentView`, `QrCodeDisplay`, `PaymentDetails`.  
-- Mapear ids UI: `binance_pay` / `qr_bob` / `wallet` (dejar de usar `binance-pay`, `qr-boliviano`, `paypal`).  
-- Server Components cargan métodos enabled + order totals; client solo interacción.  
-- Countdown: `expiresAt` ISO del pago server.  
-- Billetera cuenta: listar `wallet_ledger` del user (paginado); saldos header desde `wallets`.  
-- Tokens `bg|surface|text|muted|action|warning|brand|success|danger`; cero hex producto.
+- Métodos filtrados por `order.currency`.  
+- QR solo flujo BOB.  
+- Binance: CTA/redirect `checkout_url` (sin PayPal).  
+- Wallet card solo BOB+sesión.  
+- Countdown desde `expiresAt` server.  
+- Tokens-only.
 
 ---
 
-## Testing design
+## Testing / mutation
 
-| Módulo mutate (Stryker) | Por qué |
-|---|---|
-| `features/payments/money.ts` | compare montos |
-| `features/payments/idempotency.ts` | replay / keys |
-| `features/payments/webhook-verify.ts` | firma |
-| `features/payments/use-cases.ts` (débito decide) | wallet path |
-
-Runner: detectar `node --test` → Stryker **command** runner si no hay vitest/jest. Thresholds high 80 / low 60; break solo en esos archivos con acuerdo. Instalar deps en apply (toca `package.json`).
-
-Integración: harness `playnex_test`; TX rollback por test; concurrencia real (`Promise.all` dos clients).
-
-Clock: inyectar `Clock` como Acceso.
+Mutate: `money.ts` (compare multi-currency), idempotency, webhook-verify, decide débito (rechazo USD).  
+Integración `playnex_test`; carreras; clock. Stryker en apply (P5).
 
 ---
 
-## Seguridad situacional (checklist)
+## Seguridad situacional
 
-| Señal | Control |
-|---|---|
-| Webhook entrante | Firma raw body + dedup + no log body |
-| API pública create | Rate limit + authz objeto |
-| Cron tick | Bearer secreto timing-safe |
-| Dinero | Server-side amounts; allowlist writes |
-| Idempotency | keys ledger + webhook_events + job dedup |
-| SSRF | Providers solo hosts allowlist oficiales |
-| Multi-réplica rate limit | Deuda heredada Acceso |
+Webhook firma; rate limit; cron secreto; montos server-side; allowlist; idempotency keys; hosts provider allowlist; deuda rate-limit multi-réplica heredada.
 
----
-
-## Observabilidad
-
-- Security log: webhook invalid, authz deny, admin refund.  
-- Tick: start/end/duration/items/`correlationId`.  
-- Logging debug opt-in; nunca secretos.
-
----
-
-## Fuera de este design
-
-Vemper, deliveries, chat, admin methods UI, recarga wallet, Dokploy cron apply, Auth.js.
-
-📚 Referencias cargadas: [constitution-fases.mdc, constitution-codigo.mdc, specs/pagos/spec.md, explore.md, database/SKILL.md, jobs-scheduling.md, data-safety.md, security.md, error-contract, mutation-testing, nextjs rol-por-archivo/deploy-runtime, patterns-by-layer, frontend conformidad]
+📚 Referencias cargadas: [constitution-fases/codigo, spec/explore pagos, schema payments, specs/catalogo ownership, specs/checkout, jobs-scheduling, data-safety, security, error-contract, mutation-testing]

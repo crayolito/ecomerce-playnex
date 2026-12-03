@@ -2,70 +2,72 @@
 
 ## Estado del ciclo
 
-| Fase | Artefacto | Estado |
-|---|---|---|
-| Explore | `explore.md` | Escrito |
-| Propose | (embebido en `design.md` §Enfoque) | Escrito; **🔔 aprobación dirección PENDIENTE** |
-| Spec | `spec.md` | Escrito; **🔔 aprobación PENDIENTE** |
-| Design | `design.md` | Escrito; **🔔 aprobación PENDIENTE** |
-| Tasks | `tasks.md` | Escrito; apply **NO** autorizado |
-| Apply / Verify / Archive | — | No iniciados |
+| Fase | Estado |
+|---|---|
+| Explore / Spec / Design / Tasks | **Enmendados** (multi-moneda + extensión antifraude) |
+| Checkpoints aprobación | **PENDIENTE DEV** |
+| `sdd-gate approve specs/pagos` | **NO sellado** (pedido explícito) |
+| Apply / Verify / Archive | No iniciados |
 
-Sello `sdd-gate.mjs approve specs/pagos`: **no emitido**.
+## Enmienda stakeholders (esta sesión)
 
-## Decisiones cerradas (no reabrir)
+Reemplaza “todo en Bs” / confirmar solo total BOB:
 
-- Métodos: `binance_pay`, `qr_bob`, `wallet`; pedido en Bs (`BOB`).
-- Dueño Checkout hasta `pending_payment`; Pagos: `pending_payment` → `paid` | `expired`.
-- Confirmación: webhook (firma raw body) dispara → consulta oficial confirma; poll lento backup.
-- Wallet: débito + paid + job en una TX; invitado sin billetera; sin recarga.
-- Reembolsos: wallet (cliente) / original_method manual (invitado); un crédito por refund; una acción admin + audit.
-- Al paid: encolar `order.paid` (`fulfillment`); no entregar en esta fase.
-- Migración reservada: **`0004`** (Checkout reserva `0003`; no existe aún).
-- Cola: tabla `jobs` existente (no pg-boss/Redis en este ciclo).
-- Opt-out prototipo de checkout-pago: **invalidado** para dinero.
+- Pedido con moneda; pago confirma en **esa** moneda.  
+- BOB → `qr_bob` \| `wallet`; USD → `binance_pay`; USD **sin** wallet.  
+- Catálogo dueño 4 precios + `auto_convert` + FX; Checkout dueño order; Pagos solo su fase.  
+- Evento `order.paid` en cola `post_payment` (extensión antifraude antes de entrega).  
+- Migración Pagos provisional **`0005`**; orden: Acceso → Catálogo-precios → Checkout → Pagos → Antifraude.
 
-## Preguntas abiertas (bloqueantes para adapters U7)
+## Lectura Catálogo / Antifraude
 
-1. **Q1 Binance moneda:** A tasa USDT verificable / B fiat BOB si merchant lo soporta / C dejar off.  
-2. **Q2 Firma webhook Binance:** A RSA-SHA256+certs / B HMAC-SHA512 — una sola.  
-3. **Q3 Proveedor QR Bs:** OpenBCB / ATC Red Enlace / otro documentado / ninguno aún.
+- `specs/catalogo/*` en disco (mtime 2026-12-02): aún `unit_price` / solo Bs / Won’t FX.  
+  Instrucción DEV: Catálogo es fuente de verdad del **nuevo** modelo — Pagos **no redefine** columnas; marca **Q-RECON**.  
+- `specs/antifraude/`: **no existe**. Solo punto de extensión del evento.  
+- `specs/checkout/`: existe; aún solo BOB — **RECONCILIAR**.
 
-## Qué falta aprobar (DEV)
+## Decisiones cerradas
 
-1. Spec (`spec.md`) — criterios AC + diferidos.  
-2. Design (`design.md`) — capas, TX, contrato Checkout provisional, evento job.  
-3. Dirección escalonada (design §Enfoque A).  
-4. Luego: `sdd-gate.mjs approve specs/pagos` antes de apply.  
-5. Antes de U7: Q1–Q3 + credenciales en env.  
-6. Antes de U6 Stryker: OK para tocar `package.json` (P5 tasks).
+- Dueño Checkout → `pending_payment`; Pagos → `paid` \| `expired`.  
+- Confirmación: webhook + consulta oficial; monto en moneda del pedido.  
+- Wallet solo BOB, atómica con paid + job; sin recarga.  
+- Cola evento: `post_payment` / `order.paid` (no fulfillment directo).  
+- Opt-out prototipo invalidado.  
+- Gate approve: no sellar en esta enmienda.
+
+## Preguntas abiertas (para vos)
+
+1. **Q-firma** — webhook Binance RSA vs HMAC.  
+2. **Q-QR** — proveedor QR Bs.  
+3. **Q-USD-USDT** — `USD` pedido vs `USDT` Binance en `payments.currency`.  
+4. **Q-USD-REFUND** — ¿acreditar wallet BOB tras Binance? Default docs: **no**; solo `original_method`.  
+5. **Q-CAT-DISC** — descuentos/comisión/margen (no asumir).  
+6. **Q-RECON** — cuándo Catálogo/Checkout en disco reflejan multi-moneda.
 
 ## Diferidos (≤3)
 
-| # | Ítem | Fase dueña | Disparador |
+| # | Ítem | Fase | Disparador |
 |---|---|---|---|
-| 1 | Cliente Binance productivo | pagos | Q1+Q2 + creds |
-| 2 | Cliente QR productivo | pagos | Q3 + creds |
-| 3 | Consumir `order.paid` | entrega | Ciclo Entrega |
+| 1 | Adapter Binance | pagos | Q-firma + Q-USD-USDT + creds |
+| 2 | Adapter QR | pagos | Q-QR + creds |
+| 3 | Consumir `order.paid` | antifraude / entrega | Esas fases |
 
-## Contrato Checkout
+## Qué falta aprobar
 
-`specs/checkout/` **no existe**. Contrato propuesto en `design.md` marcado **RECONCILIAR**.
-
-## Engram
-
-MCP Engram no disponible en la sesión de escritura. No bloquea. Artefactos en `specs/pagos/` son la fuente de verdad.
+1. Spec + design enmendados.  
+2. Luego (cuando digas): `sdd-gate.mjs approve specs/pagos`.  
+3. P5 Stryker antes de U6; P2 antes de U7.
 
 ## Siguiente paso
 
-1. DEV responde Q1–Q3 (o confirma “adapters después”) y **aprueba** spec/design.  
-2. `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/pagos` (comando exacto según scripts del repo).  
-3. Abrir sesión apply (`sdd-apply`) U1→U6; U7 gated.  
-4. No codear en el chat de specs; sesión fresca para apply.
+1. Responder preguntas abiertas + aprobar artefactos.  
+2. Asegurar enmienda Catálogo/Checkout en disco (Q-RECON).  
+3. Sesión apply fresca tras approve.
 
-## Commit de esta carpeta
+## Commit
 
 - Pathspec: `specs/pagos/` únicamente.  
-- Autor: identidad git del DEV (`user.name` / `user.email` locales).  
+- Autor: identidad git local del DEV.  
 - Sin `Co-authored-by` / atribución IA.  
-- Sin `--no-verify`.
+- Sin `--no-verify`.  
+- Commit previo ciclo: `e50f65b`; esta enmienda = commit nuevo sobre ese.
