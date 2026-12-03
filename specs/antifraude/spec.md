@@ -1,25 +1,25 @@
-# Spec — Antifraude (nivel A)
+# Spec — Antifraude (nivel A + nivel B)
 
-> Feature: `antifraude` · Fecha: 2026-12-03  
+> Feature: `antifraude` · Fecha: 2026-12-03 (enmienda nivel B)  
 > Blast: `specs/antifraude/explore.md`.  
 > **🔔 Checkpoint aprobación DEV: PENDIENTE** (gate **sin sellar**).  
 > Camino crítico nivel 3. Opt-out prototipo **prohibido**.  
-> Nivel B: documento `nivel-b.md` — **condicional**, no Must de esta spec.
+> Nivel B: **Must** de esta fase — ver también `nivel-b.md` (ACTIVO).
 
 ---
 
 ## ⚠️ FLUJOS SIN COBERTURA
 
-- Gate post-pago, puntaje, demora, retención, approve/reject→refund: **sin código hoy** → suite nivel 3 nueva.  
+- Gate post-pago, puntaje, demora, retención, approve/reject→refund, controles B: **sin código hoy** → suite nivel 3 nueva.  
 - Consumir `order.release` / entrega / Vemper: **fuera** (Entrega).  
-- Listas negras / fingerprint / multi-cuenta: **fuera** salvo activación Nivel B.  
-- Crear pedido / cobro / webhooks: **fuera** (Checkout / Pagos).
+- Crear pedido / cobro / webhooks: **fuera** (Checkout / Pagos) salvo puertos que esas fases deben llamar.  
+- Cron Dokploy que dispara `fraud-tick`: **fuera** (ops); la ruta HTTP sí es Must.
 
 ---
 
 ## Problema
 
-PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes de la entrega. Sin esto, o se entrega a ciegas o se copia el gap de Virtumall (entregar/liquidar y mezclar fallos operativos con fraude). Hace falta un antifraude unificado: puntaje testeable, demora o retención **antes** de iniciar entrega, cola admin separada, umbrales todos editables, y cero exposición de score al cliente.
+PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes de la entrega ni controles tempranos de abuso (IP, dominios desechables, multi-cuenta, fingerprint). Sin esto se entrega a ciegas o se copia el gap Virtumall. Hace falta antifraude unificado: puntaje testeable, demora/retención **antes** de entrega, capas B en registro/login/checkout, fail-closed, umbrales editables, privacidad y cero exposición de score al cliente.
 
 ---
 
@@ -28,82 +28,127 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
 ### Must
 
 1. **Puntaje puro (sin I/O)**  
-   Función pura con señales comunes: alto valor, monto revisión manual, cuenta/correo nuevo, primera compra, ráfaga, pago cripto (`binance_pay`).  
-   Defaults de puntos: 30 / 20 / 20 / 10 / 15 / 5 (todos editables en config).  
+   Función pura con señales: alto valor, monto revisión manual, cuenta/correo nuevo, primera compra, ráfaga, pago cripto (`binance_pay`).  
+   Defaults de puntos: 30 / 20 / 20 / 10 / 15 / 5 (todos editables).  
    Bandas editables: demora default ≥ 31; retención default ≥ 51.  
    Retención también si monto (en BOB ref) ≥ umbral revisión manual.  
-   Demora solo si **no** hay retención, score ≥ banda media **y** `delay_minutes > 0`. Si minutos = 0 → outcome `normal` (admin ve el knob).  
-   «Solo alto valor» con defaults (30 pts) **no** demora sola; para demorar por alto valor el admin baja la banda media (p.ej. a 30).  
-   No copiar la regla oculta de Vemper “monto alto ⇒ delay aparte del score”.
+   Demora solo si **no** hay retención, score ≥ banda media **y** `delay_minutes > 0`. Si minutos = 0 → outcome `normal`.  
+   «Solo alto valor» con defaults (30 pts) **no** demora sola.  
+   Controles B **no** suman puntos inventados (knobs de puntos B nacen en 0; admin puede subirlos). Hit duro B en gate **fuerza** `retencion` (override), igual que monto revisión manual.
 
-2. **Moneda de referencia**  
-   Umbrales en **BOB**. El monto del pedido (`payload.amount` / `orders.total`) se convierte a BOB con tasa inyectada; se persiste la tasa usada en la decisión.  
-   Pedido ya en BOB → tasa 1. Pedido USD → tasa vigente `exchange_rates` (USD→BOB) inyectada por el caso de uso.  
-   No usar el nominal crudo de pasarela como umbral.
+2. **Moneda de referencia + tasa congelada**  
+   Umbrales en **BOB**. Monto del pedido → BOB con tasa **congelada en el pedido** al comprar (`fxRateUsed` del contrato Catálogo→Checkout).  
+   Pedido BOB → tasa 1. Pedido USD → tasa congelada del order; se persiste en la decisión.  
+   **No** leer último `exchange_rates` al evaluar. **No** usar `payments.rate_to_bob` para umbrales.  
+   Sin tasa congelada en pedido USD → fail-closed (retención / `ASSESSMENT_FAILED` o code de tasa ausente).
 
 3. **Señales por tipo de comprador**  
-   - **Guest:** antigüedad / primera compra / ráfaga por `guest_email` (citext), no por `users`.  
-   - **Customer / reseller:** por `user_id` + `users.created_at`; el historial **incluye** pedidos guest previos con el mismo email del usuario (vincular cuenta no “borra” primera compra).  
-   - Reseller: sin exención; monto = total servidor (ya con descuento).  
-   - Ráfaga: ventana default 60 min, umbral count default 3; status ≠ `expired`; incluye el pedido actual.  
-   - Primera compra “previa”: status ∈ `paid|fulfilling|completed` **excluyendo** el pedido actual.  
+   - **Guest:** antigüedad / primera compra / ráfaga por `guest_email` (citext).  
+   - **Customer / reseller:** por `user_id` + `users.created_at`; historial **incluye** pedidos guest previos con el mismo email.  
+   - Reseller: sin exención.  
+   - Ráfaga: ventana default 60 min, count default 3; status ≠ `expired`; incluye pedido actual.  
+   - Primera compra previa: status ∈ `paid|fulfilling|completed` excluyendo actual.  
    - Cuenta/correo nuevo: edad &lt; umbral horas (default 24).
 
 4. **Gate al pasar a `paid`**  
-   Consumir job Pagos: `queue=post_payment`, `type=order.paid`, `dedup_key=order.paid:<orderId>`, payload `{ orderId, paymentId, paidAt, currency, amount }` (**interfaz estable Pagos — no cambiarla**).  
+   Consumir job Pagos: `queue=post_payment`, `type=order.paid`, `dedup_key=order.paid:<orderId>`, payload `{ orderId, paymentId, paidAt, currency, amount }` (**interfaz estable — no cambiarla**).  
    Resultado: `normal` | `demora` | `retención`.  
-   **Antes** de iniciar entrega: no escribir `fulfilling`, no llamar proveedor, no liquidar.  
-   - `normal` → encolar `order.release` (`dedup_key=order.release:<orderId>`).  
-   - `demora` → job `fraud.delay` con `run_at = now + delay_minutes`; al vencer, si sigue en demora y no rechazado → `order.release`.  
+   **Antes** de iniciar entrega: no `fulfilling`, no proveedor, no liquidar.  
+   - `normal` → `order.release` (`dedup_key=order.release:<orderId>`).  
+   - `demora` → job `fraud.delay` con `run_at`; al vencer, si sigue demora y no rechazado → `order.release`.  
    - `retención` → sin job de entrega; espera admin.  
-   Pedido permanece `paid` durante demora/retención. Stock `reserved` **no** se libera (expire Checkout solo toca `pending_payment`).
+   Pedido permanece `paid` en demora/retención. Stock `reserved` **no** se libera.
 
-5. **Config en BD + admin**  
-   Singleton `fraud_settings` (o equivalente). **Todos** los umbrales/puntos/bandas/`enabled`/`delay_minutes` editables desde admin.  
-   Seed: `enabled=false`; umbrales de monto **NULL** (no inventar 100/500); no se puede `enabled=true` sin ambos montos y con `manual_review >= high_value`.  
-   Resto de knobs: defaults del núcleo compartido.  
+5. **FAIL-CLOSED del puntaje**  
+   - `enabled=false` explícito → outcome `normal` + decisión `SKIPPED` + `order.release` (apagar ≠ fallo).  
+   - Error, timeout, config inválida/ausente, tasa USD ausente → **no** encolar `order.release`. Reintentar job solo si aún no hay decisión terminal.  
+   - Al timeout / max attempts → fila `assessment_failed`, outcome `retencion`, entra cola admin; log de seguridad + `audit_log` (sin email/IP comprador).  
+   - Tras `assessment_failed`, reintentos **no** liberan. Solo approve admin → `order.release`.  
+   - Alerta = cola + audit + log (sin inventar mailer).  
+   - Job demora **no** corre sobre hold por fallo.
+
+6. **Config en BD + admin**  
+   Singleton `fraud_settings`. **Todos** los umbrales/puntos/bandas/`enabled`/`delay_minutes` **y** toggles/caps nivel B editables desde admin.  
+   Seed: `enabled=false`; umbrales de monto **NULL** (no inventar 100/500); no `enabled=true` sin ambos montos y `manual_review >= high_value`.  
+   Toggles B default **apagados**; caps defaults documentados Vemper: `max_accounts_per_ip_24h=3`, `max_accounts_per_fingerprint=1`.  
    Validación en frontera; `audit_log` en cada cambio.
 
-6. **Fail-closed vs skip**  
-   - `enabled=false` explícito → outcome `normal` + decisión `SKIPPED` (no traba ventas).  
-   - Config ausente / inválida / error de evaluación → **no** encolar entrega; reintentar job; al agotar intentos → retención operativa con señal `ASSESSMENT_FAILED` (cola antifraude; **no** marcar ítems `failed`).
-
 7. **Cola admin separada**  
-   Lista solo demoras y retenciones antifraude (tabla `fraud_decisions` / vistas sobre ella).  
-   **No** mezclar con `fulfillment_status=failed` ni con `needs_attention` de Pagos.  
-   Acciones:  
-   - **Aprobar** (retención): encolar `order.release` + audit + evento decisión.  
-   - **Rechazar** (motivo obligatorio): misma TX — order `paid→cancelled`, liberar stock reservado (puerto Checkout), ítems → `cancelled`, disparar reembolso Pagos (wallet si `user_id` + BOB; guest / USD → `original_method` requested según contrato Pagos).  
-   Idempotencia: segundo approve/reject no duplica job ni crédito ledger.  
+   Lista demoras y retenciones antifraude (incl. `assessment_failed` y holds por hit B).  
+   **No** mezclar con `fulfillment_status=failed` ni `needs_attention` Pagos.  
+   - **Aprobar** (retención): `order.release` + audit + evento.  
+   - **Rechazar** (motivo obligatorio): misma TX — `paid→cancelled`, liberar stock (puerto Checkout), ítems `cancelled`, refund Pagos (wallet si `user_id`+BOB; guest/USD → `original_method` según contrato Pagos).  
+   Idempotencia: segundo approve/reject no duplica job ni crédito.  
    Rate limit + `role===admin`. Allowlist de campos.
 
 8. **Eventos append-only + audit**  
-   Cada assessment / skip / approve / reject / delay-release escribe fila append-only (trigger `forbid_mutation`).  
-   Contenido: códigos de señal, score, montos BOB, foto de umbrales, tasa, actor, `order_id`. **Sin** email ni IP del comprador.
+   Assessment / skip / approve / reject / delay-release / assessment_failed / bloqueos B escriben filas append-only (`forbid_mutation`).  
+   Contenido: códigos, score, montos BOB, foto umbrales, tasa, actor, `order_id`. **Sin** email, IP ni fingerprint del comprador.
 
 9. **Cliente**  
-   DTO pedido sin score, señales, `release_at`, motivos.  
-   Mientras gate no liberó entrega: label genérico **«Procesando»** (cubre `paid` en demora/retención y `fulfilling`).  
+   DTO pedido sin score, señales, `release_at`, motivos, hash.  
+   Gate no liberó → label **«Procesando»**.  
    Cancelado/reembolsado: sin copy de “fraude”.
 
-10. **Migración aditiva**  
-    Provisional `db/migrations/0006_antifraude.sql` (después de Pagos `0005`). Orden: Acceso → Catálogo-precios → Checkout → Pagos → **Antifraude**.  
-    Sin editar `0001`/`0002`/`schema.sql` a mano en apply (regenerar vía dbmate). Sin CASCADE de historial. Sin nuevos valores en CHECK `orders.status`.
+10. **Nivel B — listas IP**  
+    Tabla `antifraud_blocked_ips`. Check en **registro, login, checkout guest y checkout cuenta**.  
+    Gate: si `orders.created_ip` ∈ lista → fuerza `retencion`.  
+    Admin CRUD + audit + rate limit. Evento de bloqueo sin password body.
 
-11. **Seguridad**  
-    Rate limit mutaciones admin; authz admin; allowlist lectura/escritura; montos/umbrales solo servidor; logs sin PII comprador ni secretos; errores RFC 9457 / Actions con `code` + `correlationId`; UTC.
+11. **Nivel B — dominios desechables**  
+    Tabla `antifraud_blocked_domains` (citext). Toggle en settings.  
+    Check en **registro y checkout guest**. Login **no** revalida dominio ya aceptado.  
+    Gate: dominio del correo del pedido listado → fuerza `retencion`.  
+    Rechazo borde: error genérico `ACCESS_NOT_ALLOWED` (sin enumerar “está en blacklist”).
 
-12. **Testing nivel 3**  
-    Mutation (Stryker) acotada a puntaje puro + decide gate (bandas, monto revisión, enabled, fail-closed).  
-    Plus: guest vs account, conversión moneda, race approve vs delay, reject sin entrega / sin doble crédito, assert DTO sin score, rate limit admin, retención (evento sin email/IP; append-only), limpieza (payload jobs solo ids; decisiones no se borran).  
+12. **Nivel B — multi-cuenta**  
+    Caps editables: max cuentas por IP / ventana (default 24 h, default max 3); max cuentas por fingerprint (default 1).  
+    Evaluación multi-IP **solo en registro**.  
+    Fingerprint tope: registro, login, checkout guest (invitado: rechazar si hash ya en tope de cuentas).  
+    Señales admin: grupos IP → cuentas (solo admin).
+
+13. **Nivel B — fingerprint**  
+    Header `X-Device-Fingerprint`; servidor hashea SHA-256; allowlist charset/longitud.  
+    Persistencia cuenta: hash + `user_id` + first/last seen (**sin** UA/país).  
+    Toggle off → ausencia de header no bloquea. Toggle on → header ausente **rechaza** (fail-closed del control).  
+    Nunca única frontera de confianza.  
+    Dependencia cliente: candidato `@fingerprintjs/fingerprintjs` — **verificar paquete/API en apply** antes de tocar `package.json`; sin stub. Specs no fijan versión.
+
+14. **Nivel B — fail-closed en borde**  
+    Si lectura de lista/settings falla o timeout en registro/login/checkout → **rechazar** la acción + alerta admin. Distinto de toggle apagado (skip).
+
+15. **Privacidad / retención / purga**  
+    Ver tabla explore + design. Correo solo en tablas de negocio.  
+    Purga vía `fraud-tick`: observaciones IP fuera de ventana; fingerprints de users soft-deleted; contexto checkout tras decisión terminal o expire/cancel sin decisión.  
+    Hard-delete solo tablas operativas B (grant DELETE explícito). `fraud_decisions`/eventos: nunca DELETE.  
+    `orders.created_ip` no se anonimiza en esta fase.  
+    Go-live dump diario 7–14 d no se relaja.
+
+16. **Tick dedicado**  
+    `POST /api/internal/jobs/fraud-tick` + `CRON_SECRET` timingSafeEqual + advisory lock propio.  
+    Consume `post_payment` (`order.paid`) y `fraud` (`fraud.delay`) + purga operativa.  
+    **No** consume `fulfillment`. **No** modifica el tick de Pagos.  
+    Presupuesto ≤20 queries, ≤30 s; lote acotado; autenticado, idempotente, sin solapamiento, observable + heartbeat.  
+    Motivo: contrato Pagos (`tick` no consume `post_payment`); evita mezclar expire/poll con señales.
+
+17. **Migración aditiva**  
+    `db/migrations/0006_antifraude.sql` (A+B) después de Pagos `0005`.  
+    Orden fijo: Acceso `0002` → Catálogo `0003` → Checkout `0004` → Pagos `0005` → Antifraude `0006`.  
+    Sin editar `0001`/`0002`/`schema.sql` a mano (regenerar vía dbmate en apply). Sin CASCADE de historial. Sin nuevos valores en CHECK `orders.status`.
+
+18. **Seguridad**  
+    Rate limit mutaciones admin y bordes auth/checkout; authz admin; allowlist; montos/umbrales solo servidor; logs sin PII comprador ni secretos; errores RFC 9457 / Actions con `code` + `correlationId`; UTC.
+
+19. **Testing nivel 3**  
+    Mutation (Stryker) acotada a: puntaje puro, `decide` (bandas, monto, enabled, fail-closed, timeout, override B), controles puros B (IP, dominio, tope). Mutante vivo = ❌.  
+    Plus: guest vs account, tasa congelada, race approve vs delay, reject sin doble crédito, DTO sin score, rate limit, retención/purga, append-only, tick lock, bordes B.  
     Sin TODO, stubs ni mocks de producción que fingen `paid` o refund.
 
 ### Should
 
-- Codes `FRAUD_*` en catálogo Acceso/errors.  
-- Admin UI cola + settings (conformidad tokens existentes).  
-- Heartbeat / métricas mínimas de cola (count delay / hold).  
-- Extender tick existente o tick dedicado documentado para `post_payment` + `fraud` (lock, ≤20 queries, ≤30 s).
+- Codes `FRAUD_*` / `ACCESS_NOT_ALLOWED` en catálogo.  
+- Admin UI cola + settings + CRUD listas B (tokens existentes).  
+- Heartbeat / métricas mínimas (count delay / hold / bloqueos).
 
 ### Won't
 
@@ -111,12 +156,13 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
 - PayPal / mismatch.  
 - KYC con documentos.  
 - Antifraude de referidos.  
-- Listas IP/dominios, multi-cuenta, fingerprint (**Nivel B**).  
-- Recargas wallet / score en login.  
+- Recargas wallet / score en login (más allá de checks B).  
 - Consumir `order.release` / Vemper / chat.  
-- Editar `specs/pagos` o `specs/checkout` en esta sesión (solo RECONCILIAR documentado).  
+- Editar `specs/pagos`, `specs/catalogo`, `specs/acceso` o inventar `specs/checkout` en esta sesión.  
+- Extender tick Pagos.  
 - Cron Dokploy desde el agente.  
-- Inventar montos seed de umbral.
+- Inventar montos seed de umbral.  
+- Mailer de alerta.
 
 ---
 
@@ -124,58 +170,75 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
 
 ### Puntaje / moneda
 
-1. **AC-S1** Inputs dados → score = suma exacta de factores activos; reasons/códigos estables.  
-2. **AC-S2** Monto ≥ high_value → +pts high_value; ≥ manual_review → +pts manual + outcome retención aunque score &lt; banda alta.  
-3. **AC-S3** Score ∈ [banda_media, banda_alta) y delay_minutes&gt;0 → `demora`; delay_minutes=0 → `normal`.  
+1. **AC-S1** Inputs dados → score = suma exacta; codes estables.  
+2. **AC-S2** Monto ≥ high_value → +pts; ≥ manual_review → +pts + retención aunque score &lt; banda alta.  
+3. **AC-S3** Score ∈ [banda_media, banda_alta) y delay_minutes&gt;0 → `demora`; delay=0 → `normal`.  
 4. **AC-S4** Score ≥ banda_alta → `retención`.  
-5. **AC-S5** Solo high_value (30) con defaults → `normal` (no demora).  
+5. **AC-S5** Solo high_value (30) defaults → `normal`.  
 6. **AC-S6** `binance_pay` → +crypto; `qr_bob`/`wallet` → 0 crypto.  
-7. **AC-S7** Monto USD + tasa inyectada → comparación en BOB; tasa persistida en decisión.  
-8. **AC-S8** Guest usa email; customer/reseller usan cuenta + guest histórico mismo email.
+7. **AC-S7** Monto USD + tasa **congelada** inyectada → comparación BOB; tasa persistida; **no** lee `exchange_rates` vigente.  
+8. **AC-S8** Guest usa email; customer/reseller usan cuenta + guest histórico.  
+9. **AC-S9** Hit duro B (IP/dominio/tope fingerprint) en gate → `retencion` aunque score bajo.
 
-### Gate
+### Gate / fail-closed
 
-9. **AC-G1** Tras `order.paid`, sin `order.release` hasta normal / delay vencido / approve.  
-10. **AC-G2** `enabled=false` → `order.release` + decisión SKIPPED.  
-11. **AC-G3** Config inválida → no release; tras max attempts → retención `ASSESSMENT_FAILED`.  
-12. **AC-G4** Dedup: reprocess `order.paid` no duplica `order.release` ni decisiones contradictorias.  
-13. **AC-G5** Pedido permanece `paid` en demora/retención; stock reserved intacto.
+10. **AC-G1** Tras `order.paid`, sin `order.release` hasta normal / delay vencido / approve.  
+11. **AC-G2** `enabled=false` → `order.release` + SKIPPED.  
+12. **AC-G3** Error/timeout/tasa ausente → no release; tras max attempts → `assessment_failed` retención; reintento posterior no libera.  
+13. **AC-G4** Dedup: reprocess no duplica `order.release` ni decisiones contradictorias.  
+14. **AC-G5** Pedido `paid` en demora/retención; stock reserved intacto.  
+15. **AC-G6** Delay job no-op si hold por `assessment_failed` o rejected/approved.
 
 ### Admin / refund
 
-14. **AC-A1** Cola lista solo fraud delay/hold; 0 filas de fulfillment failed / needs_attention Pagos.  
-15. **AC-A2** Approve hold → un `order.release`; audit + decision event.  
-16. **AC-A3** Reject → cancelled + stock released + refund path Pagos; motivo required; idempotente.  
-17. **AC-A4** Non-admin → `FORBIDDEN`; rate limit → `RATE_LIMITED` (o code Acceso vigente).  
-18. **AC-A5** PUT settings: no enable sin montos; manual_review &lt; high_value → 422; todos los knobs visibles/editables.
+16. **AC-A1** Cola solo fraud delay/hold; 0 filas fulfillment failed / needs_attention.  
+17. **AC-A2** Approve → un `order.release`; audit + event.  
+18. **AC-A3** Reject → cancelled + stock + refund Pagos; motivo required; idempotente.  
+19. **AC-A4** Non-admin → `FORBIDDEN`; rate limit → `RATE_LIMITED`.  
+20. **AC-A5** PUT settings: no enable sin montos; manual_review &lt; high_value → 422; knobs A+B visibles.
 
-### Cliente / PII
+### Nivel B
 
-19. **AC-C1** Respuesta comprador sin `fraudScore` / signals / reasons / releaseAt.  
-20. **AC-C2** Label «Procesando» en paid+hold/delay.  
-21. **AC-P1** Filas `fraud_decisions` sin email/IP; job payload solo ids.  
-22. **AC-P2** UPDATE/DELETE en `fraud_decisions` falla (append-only).
+21. **AC-B1** IP listada → rechazo registro/login/checkout con `ACCESS_NOT_ALLOWED`; evento admin con code interno.  
+22. **AC-B2** Dominio listado + toggle on → rechazo registro/checkout guest.  
+23. **AC-B3** Registro con IP que ya alcanzó cap en ventana → rechazo.  
+24. **AC-B4** Fingerprint toggle on + header ausente → rechazo; toggle off + ausente → pasa.  
+25. **AC-B5** Checkout guest con fingerprint en tope de cuentas → rechazo.  
+26. **AC-B6** Fallo/timeout lectura listas en borde → rechazo + alerta (no allow).  
+27. **AC-B7** Admin CRUD IP/dominios: authz + RL + audit.
 
-### Migración / tests
+### Cliente / PII / purga
 
-23. **AC-M1** `0006_antifraude.sql` up/down en `playnex_test` (gated); sin tocar baseline.  
-24. **AC-T1** Suite nivel 3 verde (unit + integración gated).  
-25. **AC-T2** Stryker mutate score+gate: mutante vivo = ❌ verify.  
-26. **AC-T3** Assert negativo: cero DevTools/PayPal/KYC/referrals/fingerprint en diff de nivel A.
+28. **AC-C1** Respuesta comprador sin `fraudScore` / signals / reasons / releaseAt / fingerprint.  
+29. **AC-C2** Label «Procesando» en paid+hold/delay.  
+30. **AC-P1** `fraud_decisions` / eventos sin email/IP/hash; job payload solo ids.  
+31. **AC-P2** UPDATE/DELETE en `fraud_decisions` falla.  
+32. **AC-P3** Purga: observaciones IP fuera de ventana eliminadas; fingerprint de user soft-deleted eliminado; contexto checkout post-terminal eliminado; dump-policy documentada.
+
+### Tick / migración / tests
+
+33. **AC-TCK1** `fraud-tick` consume `post_payment`+`fraud`; no `fulfillment`; lock; CRON_SECRET; ≤20q/≤30s.  
+34. **AC-TCK2** Tick Pagos **sin** cambio de contrato (sigue sin consumir `post_payment`).  
+35. **AC-M1** `0006_antifraude.sql` up/down en `playnex_test` (gated); tablas A+B; sin tocar baseline.  
+36. **AC-T1** Suite nivel 3 verde.  
+37. **AC-T2** Stryker mutate score+decide+controles B: mutante vivo = ❌.  
+38. **AC-T3** Assert negativo: cero DevTools/PayPal/KYC docs/referrals en diff.
 
 ---
 
-## Escala de testing (constitución)
+## Escala de testing
 
 | Flujo | Nivel |
 |---|---|
-| `assessFraudScore` / decide outcome | **3** + mutation |
-| Gate worker `order.paid` | **3** (idempotencia + fail-closed) |
-| Delay job vs approve race | **3** (tiempo + concurrencia) |
-| Reject → refund | **3** (invariante un crédito) |
-| Admin settings / cola | 2–3 |
-| DTO cliente | 2 (contrato / assert negativo) |
-| Tick | 2 |
+| `assessFraudScore` / `decideOutcome` | **3** + mutation |
+| Controles B puros | **3** + mutation |
+| Gate worker `order.paid` | **3** |
+| Delay vs approve / assessment_failed | **3** |
+| Reject → refund | **3** |
+| Bordes registro/login/checkout | **3** |
+| Admin settings / cola / listas | 2–3 |
+| DTO cliente | 2 |
+| Tick + purga | 2–3 |
 
 ---
 
@@ -184,21 +247,24 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
 | # | Ítem | Fase dueña | Disparador |
 |---|---|---|---|
 | 1 | Consumir `order.release` e iniciar entrega | `entrega` | Abrir ciclo Entrega |
-| 2 | Nivel B (IP/dominios/multi-cuenta/fingerprint) | `antifraude` | Stakeholders confirman en STATUS |
-| 3 | Renumerar `0006` si chocan migraciones | `antifraude` | Al apply de la migración |
+| 2 | Cron Dokploy que llama `fraud-tick` | `ops/deploy` | Go-live del cron (ruta+secreto sí en tasks) |
 
-Sin más diferidos silenciosos.
+Sin más diferidos. Nivel B **incluido**. Número migración `0006` **fijo**.
 
 ---
 
 ## Pedido incompleto / deuda
 
-Ninguna deuda aceptada en Must. Si DEV pide activar Nivel B sin ciclo nuevo → 🛑 y abrir enmienda.  
-RECONCILIAR documentado (no deuda de esta fase): Checkout/Catálogo en disco aún BOB/`unit_price`; Pagos ya define BOB\|USD — antifraude implementa conversión y no redefine columnas de precio.
+Ninguna deuda aceptada en Must.  
+RECONCILIAR documentado (no deuda de esta fase):  
+- Catálogo STATUS aún muestra migración provisional `0002_*` vs número cerrado **`0003`**.  
+- Pagos STATUS aún dice antifraude «no existe».  
+- Checkout sin carpeta `specs/checkout/`: freeze `fxRateUsed` + puerto `assertCheckoutAllowed` → sesión Checkout `0004`.  
+- Acceso: cablear puertos B en apply sin reescribir `specs/acceso/`.
 
 ---
 
-Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a  
-Lectura: .cursor/rules/constitution-fases.mdc e3160314
+Lectura: .cursor/rules/constitution-codigo.mdc 2ec5e90d  
+Lectura: .cursor/rules/constitution-fases.mdc f7fcd5fa
 
-📚 Referencias cargadas: [constitution-codigo, constitution-fases, explore antifraude, specs/pagos evento post_payment, error-contract señal, data-safety, mutation-testing señal, jobs-scheduling señal]
+📚 Referencias cargadas: [constitution-codigo, constitution-fases, explore antifraude enmienda, specs/pagos evento, error-contract, data-safety, mutation-testing, jobs-scheduling]
