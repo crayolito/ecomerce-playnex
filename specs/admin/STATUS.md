@@ -1,0 +1,180 @@
+# STATUS — `specs/admin`
+
+> Feature: **Superficie admin restante** (inventario/stock propio, pedidos, clientes/revendedores, dashboard, configuración consolidada)
+> Proyecto: PlayNexStore `ecommerce` · Fecha: 2026-12-03
+> Fase ejecutada: **SOLO SPECS** (`explore → spec → design → tasks → STATUS`).
+> **Aprobación DEV: PENDIENTE** · **Gate sin sellar** (`sdd-gate.mjs approve` NO se ejecutó) · **Apply NO ejecutado**.
+
+---
+
+## 1. Estado de los artefactos
+
+| Artefacto | Path | Estado | Contenido |
+|---|---|---|---|
+| Explore | `specs/admin/explore.md` | ✅ escrito | Evidencia de `schema.sql`/`0001`/`0002`, front mock, blast radius, matriz de cobertura, riesgo ALTO, `NV-ADM-*` |
+| Spec | `specs/admin/spec.md` | ✅ escrito | Problema, D1–D15, MoSCoW, AC-INV/ORD/CLI/DASH/CFG/SEC/PROC, testing + mutation, códigos, diferidos, NO VERIFICADO |
+| Design | `specs/admin/design.md` | ✅ escrito | ADR-1..6, capas/paths, contratos, TX, queries, actions+errores, DTO/PII, migración, UI, mutation set |
+| Tasks | `specs/admin/tasks.md` | ✅ escrito | U0–U8, dependencias, mapa tarea→AC, bloqueos |
+| Status | `specs/admin/STATUS.md` | ✅ este archivo | Cierre de fase y traspaso a apply |
+
+**No se escribió código de aplicación.** Sin cambios en `package.json`, `schema.sql`, `.cursor/`, Dokploy ni specs vecinas.
+
+---
+
+## 2. Matriz de cobertura (ruta → dueño)
+
+| Ruta admin | Superficie | Dueño | Acción de esta fase |
+|---|---|---|---|
+| `/admin/productos` | Productos/variantes/4 slots/FX | Catálogo `0003` (A1–A4, A-FX) | **Referenciar** |
+| `/admin/entregas-manuales` | Cola manual + entrega | Entrega `0007` | **Referenciar** |
+| `/admin/soporte`, `/admin/tickets` | Chat/inbox | Entrega `0007` | **Referenciar** (alias) |
+| `/admin/proveedores` | Sync/linking/saldo | Vemper `0008` | **Referenciar** |
+| `/admin/configuracion` (fraude) | `fraud_settings` | Antifraude `0006` | **Referenciar** |
+| `/admin/configuracion` (catálogo/FX) | `price_rounding_step`, `exchange_rates` | Catálogo `0003` | **Referenciar** |
+| **`/admin/inventario`** | Stock propio (importar/listar/anular) | **admin** | **Planificar** |
+| **`/admin/pedidos`** | Listado/detalle/despeje atención | **admin** | **Planificar** |
+| **`/admin/clientes`** | Usuarios/revendedores | **admin** | **Planificar** |
+| **`/admin`** | Dashboard | **admin** | **Planificar** |
+| **`/admin/configuracion`** | Consolidación de settings | **admin** | **Planificar** |
+
+---
+
+## 3. Decisiones fijadas (detalle en `spec.md` §3 / `design.md` §2)
+
+| # | Decisión | Estado |
+|---|---|---|
+| D1 | Un solo admin, sin `permissions[]`; authz server-side + RL + audit en toda mutación | Fijada |
+| D2 | Payload v1 `{ v:1, fields:[{label,value}] }` (mismo formato que entrega manual) | Fijada |
+| D3 | 1 línea/fila = 1 unidad; 1 columna → label `Código`; CSV con cabecera → labels de cabecera | Fijada |
+| D4 | Límites: ≤20 campos, `value` ≤2000, `label` ≤40, blob ≤4 KiB | Fijada |
+| D5 | `content_hash` = HMAC-SHA256 con clave HKDF dedicada (`playnex:stock:content-hash:v1`) | Fijada |
+| D6 | Reusar keyring único de Entrega; sin segundo cargador; sin columnas de versión | Fijada |
+| D7 | `void` solo desde `available`, con motivo; nunca borrar | Fijada |
+| D8 | Cancelación manual `pending_payment` **diferida** (DIF-1) | Fijada |
+| D9 | Admin **no** cambia estado de pedido; solo despeja `needs_attention` | Fijada |
+| D10 | Suspender/revocar ⇒ `revokeAllSessions`; revocar ⇒ invalidar `catalog:price*`; autorizar no revoca | Fijada |
+| D11 | Respetar `anonymized_at` (masking); anonimizar **diferido** (DIF-2) | Fijada |
+| D12 | Nada se borra (soft delete/estados) | Fijada |
+| D13 | Admin nunca ve contenido entregado | Fijada |
+| D14 | `numeric`/string para dinero; UTC; ventas por moneda | Fijada |
+| D15 | Sin API externa dentro de TX (import cifra/hashea local) | Fijada |
+
+---
+
+## 4. Migración `0009`
+
+- **El diseño NO la requiere**: `0001` ya trae `stock_import_batches`, `stock_units`, `users.role/status/reseller_*`, `orders.needs_attention`, `store_settings.low_stock_threshold`, `audit_log`.
+- **Decisión:** `0009` **no se reserva**. En apply (U0.8/U1) se corre `EXPLAIN (ANALYZE, BUFFERS)`.
+  - Si los listados son aceptables → **se libera el número** (Cuenta ya usa `0010`; dejar `0009` vacío no rompe nada).
+  - Si falta un índice → `0009_admin_indexes.sql` **aditiva** con solo los índices demostrados (`users(created_at DESC,id)`, `orders(guest_email)` si Checkout no lo trae, `stock_units(variant_id,status)`).
+- **Prohibido** meter en `0009` columnas para versionar la clave (la versión vive en el blob del keyring).
+
+---
+
+## 5. Riesgos y mitigaciones
+
+| # | Riesgo | Mitigación en el diseño |
+|---|---|---|
+| R1 | **Import masivo con credenciales en claro** en logs/errores/audit | `errors` guarda `{row,reason,detail}` estructural, **nunca** el valor; audit sin contenido |
+| R2 | **Doble import / duplicados** entre réplicas | `UNIQUE (variant_id, content_hash)` + `ON CONFLICT DO NOTHING` + test de concurrencia |
+| R3 | **Reutilizar la clave de cifrado para HMAC** | HKDF con `info` dedicado; test explícito `k_hash ≠ k_enc` |
+| R4 | **Segundo cargador de keyring** (dos fuentes de verdad) | Solo `src/lib/crypto/data-keyring.ts` (Entrega); admin compone |
+| R5 | **Escalar privilegios / auto-ascenso** | Guardas SQL `id <> actor`, `role <> 'admin'`, `deleted/anonymized`; `ck_reseller_not_self` |
+| R6 | **Revocar revendedor y dejar sesión/caché viva** | `revokeAllSessions` en TX + invalidación post-commit |
+| R7 | **Admin “marca pagado” y salta Pagos** | ADR-5: no se muta `orders.status`; allowlist |
+| R8 | **Fuga de contenido entregado** en listado/detalle/log | DTO sin `payload_enc`/`content_enc`; allowlist de lectura |
+| R9 | **Mezclar BOB y USD** en dashboard | Sumas `GROUP BY currency`; test de no-mezcla |
+| R10 | **Render roto en Entrega** (`units[].fields`) | RECONCILIAR-2 + AC-INV-15 + decisión en U0.6 |
+| R11 | **Métrica inventada** si falta `0006`/`0007`/`0008` | `unavailable: true` / banner; nunca valor plausible |
+
+---
+
+## 6. NO VERIFICADO / preguntas abiertas
+
+| ID | Dato | Estado | Dueño |
+|---|---|---|---|
+| `NV-ADM-1` | API/formato de `src/lib/crypto/data-keyring.ts` (Entrega U0) | NO VERIFICADO | Entrega `0007` / apply |
+| `NV-ADM-2` | `crypto.hkdfSync` en el runtime de Dokploy | NO VERIFICADO | apply (alternativa HMAC manual) |
+| `NV-ADM-3` | Tag/API de invalidación de precio de Catálogo | NO VERIFICADO | Catálogo `0003` |
+| `NV-ADM-4` | `orders.currency BOB\|USD` + `ix_guest_email` | NO VERIFICADO | Checkout `0004` |
+| `NV-ADM-5` | `fraud_settings` + `provider_balance_last_usd` | NO VERIFICADO | Antifraude `0006` / Vemper `0008` |
+| `NV-ADM-6` | `ix_order_items_awaiting_manual` | NO VERIFICADO | Entrega `0007` |
+| `NV-ADM-7` | Firma final de `revokeAllSessions` | NO VERIFICADO | Acceso / apply |
+
+Ninguna bloquea la aprobación; todas condicionan unidades concretas (ver `tasks.md` §U0).
+
+---
+
+## 7. Diferidos (3 / máximo 3)
+
+| # | Ítem | Motivo | Fase dueña | Disparador |
+|---|---|---|---|---|
+| DIF-1 | Cancelación manual `pending_payment` | Carrera con Pagos; el pedido expira solo y Checkout libera stock; post-pago = reembolso | Checkout `0004` | Primer caso real |
+| DIF-2 | Acción de anonimizar usuario desde admin | Sub-flujo de privacidad (retención, PII, pedidos/soporte) | `cuenta` / data-privacy | Pedido legal o del DEV |
+| DIF-3 | Materializar métricas del dashboard | Sobreingeniería con volumen bajo | `admin` (ciclo 2) | p95 > 500 ms o > 100k pedidos |
+
+Ninguno bloquea el primer hito.
+
+---
+
+## 8. Reconciliaciones con vecinas (no se editaron specs ajenas)
+
+| # | Ítem | Acción |
+|---|---|---|
+| RECONCILIAR-1 | `CredentialFieldKey` es union cerrada; el payload necesita label libre | Ampliar el tipo del front (aditivo) o tipo propio en apply |
+| RECONCILIAR-2 | `flattenForView` de Entrega no reconoce `units[].fields` | Requisito de contrato (AC-INV-15); coordinar en U0.6 |
+| RECONCILIAR-3 | Constantes mock 10 / 12 h | Reemplazar por `store_settings.low_stock_threshold` y `manual_fulfillment_alert_minutes` |
+| RECONCILIAR-4 | `AdminUser.permissions[]` | Eliminar (D1) |
+| RECONCILIAR-5 | Acciones destructivas del mock (borrar / marcar pagado / cambiar estado) | Eliminar (ADR-5) |
+| RECONCILIAR-6 | `Q-MIGRATION-0009` | Decidir en apply con `EXPLAIN`; si no, liberar |
+| RECONCILIAR-7 | `sdd.paths.json` sin `**/features/admin/**` | Agregar en U0.7 (apply) |
+
+---
+
+## 9. Verificación de la fase
+
+| Check | Resultado |
+|---|---|
+| Solo se escribieron archivos en `specs/admin/` | ✅ |
+| `package.json` intacto | ✅ |
+| `db/` y `schema.sql` intactos | ✅ |
+| `.cursor/` intacto | ✅ |
+| Dokploy intacto | ✅ |
+| Specs vecinas intactas | ✅ |
+| Gate sellado | ❌ **NO** (correcto: lo sella el DEV) |
+| `sdd-apply` ejecutado | ❌ **NO** (correcto: sesión nueva) |
+
+### Cómo lo verifica el DEV
+
+```bash
+git status --porcelain          # solo specs/admin/* (más lo ya staged de cuenta, ajeno a este commit)
+git diff --stat -- package.json db .cursor
+npm run sdd:verify              # sin cambios de app, no debe romper
+```
+
+---
+
+## 10. Próximos pasos (fuera de esta sesión)
+
+1. DEV revisa `explore → spec → design → tasks` y responde las preguntas de §6 (o las acepta como bloqueos de apply).
+2. DEV aprueba la spec y sella: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/admin`.
+3. Sesión nueva de **apply**, empezando por **U0 (preflight)** y **U2 (contratos puros)**; U1 (migración) solo con evidencia.
+4. Cierre: `sdd-verify` + mutation + `STATUS` con evidencia real.
+
+---
+
+## 11. Notas de commit
+
+- Commit **solo** de `specs/admin/` con pathspec explícito.
+- Autor = identidad git local (`CrayolitoBC <jsahonero@bancosol.com.bo>`).
+- **Sin** `Co-authored-by` ni atribución IA/Cursor/agente. **Sin** `--no-verify`.
+- Verificación obligatoria: `git log -1 --format=%B | grep -i co-authored` → **vacío**.
+
+---
+
+## 12. Lectura
+
+Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
+Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
+
+📚 Referencias: `specs/admin/{explore,spec,design,tasks}.md`, `schema.sql`/`0001`, `db/migrations/0002`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `src/lib/**`, `src/features/admin/**`, `data/admin*.ts`.

@@ -1,0 +1,189 @@
+# Tasks — Admin (superficie restante)
+
+> Feature: `admin` · Fecha: 2026-12-03 · **Aprobación DEV: PENDIENTE** · **Gate sin sellar** · Apply **BLOQUEADO** hasta aprobación + `sdd-gate approve specs/admin`.
+> Ejecutar en **sesión nueva**, por unidades, respetando los bloqueos de §Matriz de dependencias.
+
+---
+
+## Reglas de ejecución
+
+- Una unidad = un PR chico y revisable. No se mezclan unidades en un commit.
+- Antes de escribir código: leer `constitution-codigo.mdc` (prueba de lectura) y citar el token/estado actual de la UI que se toca (regla `frontend-layers`).
+- Tests obligatorios por unidad (§Testing). Rojo o sin correr = no hecho.
+- Ninguna unidad toca `schema.sql` canónico ni migraciones `0001`–`0008`/`0010`.
+- Nada destructivo: prohibido `DELETE` de negocio; `void`/`suspended`/allowlist.
+
+---
+
+## U0 — Preflight de verificación (solo lectura)
+
+> Bloquea U2/U4/U5/U6 según tabla. No se asume ningún `NV-ADM-*`.
+
+- [ ] 0.1 Verificar existencia y API de `src/lib/crypto/data-keyring.ts` (`getActiveKey`, versión de clave, `encodeKeyringBlob`/`decodeKeyringBlob`). Si no existe: registrar `BLOQUEADO-U2` en `STATUS.md` y **no** crear un cargador paralelo.
+- [ ] 0.2 Verificar `crypto.hkdfSync` en el runtime de Dokploy (Node ≥ 18) o dejar la ruta HKDF manual testeada (vector RFC 5869). Registrar la decisión.
+- [ ] 0.3 Verificar si Checkout `0004` está aplicado (`orders.currency BOB|USD`, `ix_guest_email`). Si no, las consultas multi-moneda/email quedan **feature-detect** (solo BOB).
+- [ ] 0.4 Verificar `fraud_settings` (`0006`), `provider_balance_last_usd` (`0008`), `ix_order_items_awaiting_manual` (`0007`). Sin ellas, el dashboard marca `unavailable` (no inventa).
+- [ ] 0.5 Verificar la firma real de `revokeAllSessions` (`{client, clock}`) y el tag de precio de Catálogo (`catalog:price*`).
+- [ ] 0.6 Verificar el formato de render de Entrega para `units[].fields` (**RECONCILIAR-2**). Si Entrega no lo soporta en esta ventana, decidir con el DEV la forma plana alternativa y registrarlo.
+- [ ] 0.7 Agregar `**/features/admin/**` a `.cursor/sdd.paths.json` (solo en apply; el gate ya dispara por `db/migrations/**`).
+- [ ] 0.8 Registrar en `STATUS.md` el resultado de `EXPLAIN` que decide si se crea `0009` (§U1).
+
+**Criterio de cierre:** cada `NV-ADM-*` con respuesta y evidencia (comando/ruta), o bloqueo escrito.
+
+---
+
+## U1 — Migración `0009` (condicional)
+
+- [ ] 1.1 Ejecutar `EXPLAIN (ANALYZE, BUFFERS)` de: listado de clientes (orden `created_at DESC, id`), listado de pedidos por email, conteo de `stock_units` por variante.
+- [ ] 1.2 Si el plan es aceptable → **no** crear migración; documentar **liberación de `0009`** en `STATUS.md`.
+- [ ] 1.3 Si hace falta → `db/migrations/0009_admin_indexes.sql` **aditiva** con solo los índices demostrados (`CREATE INDEX …`), `down` = `DROP INDEX IF EXISTS`. Sin columnas nuevas de clave.
+- [ ] 1.4 Verificar apply/rollback en `playnex_test` (o documentar gated).
+
+**AC:** §9 de `spec.md`. **Bloqueo:** U0.8.
+
+---
+
+## U2 — Contratos puros de stock (dominio + infra de crypto)
+
+- [ ] 2.1 `domain/stock-payload.ts`: `UnitPayloadV1`, `validateUnitPayload` (20 campos, label 40, value 2000, blob 4096), tipos de error.
+- [ ] 2.2 `domain/stock-canonical.ts`: `canonicalizeUnit` determinista (trim + NFC + orden por `label`,`value`).
+- [ ] 2.3 `domain/stock-import.ts`: `parseImportText` (1 columna, `,`/`;`/tab, cabecera, comillas RFC 4180), `maxRows=1000`, rechazos `{row,reason,detail}` **sin contenido**.
+- [ ] 2.4 `domain/stock-state.ts`: `canVoid(status)` (solo `available`), motivo requerido 1..500.
+- [ ] 2.5 `infra/crypto.ts` (server-only): compone keyring de Entrega + HKDF/HMAC; **prohibido** reimplementar AES o el parser del keyring.
+- [ ] 2.6 Tests unitarios de 2.1–2.4 (bordes: 20/21 campos, 40/41 label, 2000/2001 value, 4096/4097 blob, 1000/1001 filas, comillas, columnas inconsistentes).
+- [ ] 2.7 Tests de 2.5: round-trip cifrar→descifrar, `k_hash ≠ k_enc`, mismo canonical ⇒ mismo hash, cambio de valor ⇒ hash distinto.
+- [ ] 2.8 **Mutation** (Stryker) sobre `stock-payload`, `stock-canonical`, `stock-import`, `stock-state`.
+
+**AC:** AC-INV-1..4, AC-INV-6. **Bloqueo:** U0.1, U0.2.
+
+---
+
+## U3 — Inventario: importación + listado + anulación
+
+- [ ] 3.1 `data/stock-batches.ts` / `data/stock-units.ts`: inserts/selects parametrizados; conteos por variante; nunca exponer `payload_enc`/`content_hash`.
+- [ ] 3.2 `application/import-stock.ts`: parse→validar→cifrar/hashear (fuera de TX)→`withTransaction` (lote + unidades `ON CONFLICT DO NOTHING` en chunks ≤ 200 + contadores); lote > 1000 → `STOCK_IMPORT_TOO_LARGE`.
+- [ ] 3.3 `application/list-inventory.ts`: variantes `own_stock` + conteos + `low_stock_threshold` de BD + paginación server-side.
+- [ ] 3.4 `application/void-stock-unit.ts`: `UPDATE ... WHERE status='available'` + audit; guards 404/409/422.
+- [ ] 3.5 `actions/import-stock.ts` y `actions/void-stock-unit.ts` (`'use server'`): `requireAdmin` + Zod + rate limit + audit.
+- [ ] 3.6 Pantalla `/admin/inventario` real: `DataTable` + `AdminImportModal` extendido (resultado real con rechazos por fila), estados loading/vacío/error/éxito, `aria-live`.
+- [ ] 3.7 Tests nivel 3: 1 columna, CSV con cabecera, comillas, filas inválidas, duplicados intra/inter lote, concurrencia (2 imports → 1 unidad), TX atómica, variante no `own_stock` → 422.
+- [ ] 3.8 Tests de anulación: `available`→`void`; `reserved`/`delivered` → 409; motivo vacío → 422; inexistente → 404; audit sin contenido.
+- [ ] 3.9 Tests de stock bajo: umbral desde `store_settings` (no constante); cambiar setting cambia `isLowStock`.
+- [ ] 3.10 **IDOR/BFLA:** sin sesión → 401; `customer`/`reseller` → 403; input manipulado/extra → `VALIDATION_FAILED`/ignorado; variante inexistente → 404.
+- [ ] 3.11 **Mutation** sobre `application/import-stock.ts`.
+
+**AC:** AC-INV-5..15, AC-SEC-1..5. **Bloqueo:** U2, U0.1, U0.6.
+
+---
+
+## U4 — Pedidos admin
+
+- [ ] 4.1 `data/orders.ts`: listado dinámico parametrizado (status, needs_attention, currency, email) + paginación `(created_at DESC, id)`; detalle con items/payments/refunds `id`/`conversations.id`; **sin** `content_enc`/`payload_enc`.
+- [ ] 4.2 `application/list-orders.ts` / `get-order.ts`: DTO allowlist (`OrderRowDTO`/`OrderDetailDTO`); `failure_reason` visible (interno) pero nunca al cliente.
+- [ ] 4.3 `application/clear-order-attention.ts`: `UPDATE ... WHERE needs_attention=true` + `reason` + audit; idempotente; 404 si no existe.
+- [ ] 4.4 `actions/clear-order-attention.ts`: guard admin + Zod + RL + audit sin email.
+- [ ] 4.5 Pantallas `/admin/pedidos` y `/admin/pedidos/[id]` reales: quitar "marcar pagado", "cambiar estado" y "eliminar"; filtros server-side; drawer/detalle; enlaces a conversación y reembolso (referencias).
+- [ ] 4.6 Tests: filtros combinados; paginación; detalle sin contenido; despeje idempotente; intento de cambiar estado → `ORDER_STATUS_READONLY`; seller/anonimizado no aplica aquí.
+- [ ] 4.7 **IDOR/BFLA:** 401 sin sesión, 403 no-admin, pedido inexistente 404, campos extra ignorados.
+
+**AC:** AC-ORD-1..6, AC-SEC-6. **Bloqueo:** U0.3 (filtros moneda/email), U0.4 (nada crítico).
+
+---
+
+## U5 — Clientes / revendedores
+
+- [ ] 5.1 `domain/user-roles.ts`: guardas puras (self, admin, deleted, anonymized, estado).
+- [ ] 5.2 `data/users.ts`: listado paginado + filtros rol/estado + email (exacto/prefix); gasto **por moneda** (`paid|fulfilling|completed`).
+- [ ] 5.3 `application/list-users.ts`: DTO con `maskedEmail` cuando `anonymized_at`; sin `password_hash`/sesiones.
+- [ ] 5.4 `application/suspend-user.ts` / `reactivate-user.ts`: TX (`UPDATE` guardado + `revokeAllSessions` al suspender + audit); self/admin → 403.
+- [ ] 5.5 `application/grant-reseller.ts`: `UPDATE` con `reseller_authorized_by/at` (constraints), sin revocar.
+- [ ] 5.6 `application/revoke-reseller.ts`: `UPDATE` a `customer` + `revokeAllSessions` + audit; **post-commit** `PriceCachePort.invalidateRolePrices()`.
+- [ ] 5.7 `ports/price-cache-port.ts` + implementación con `revalidateTag("catalog:price")` (feature-detect; no-op correcto si no hay caché).
+- [ ] 5.8 `actions/user-status.ts` / `user-role.ts`: guard admin + Zod + RL + audit (sin email/nombre).
+- [ ] 5.9 Pantalla `/admin/clientes` real: badges de rol/estado, acciones con confirmación, masking, sin borrado.
+- [ ] 5.10 Tests nivel 3: suspender (sesión revocada + `getSession` null), reactivar, autorizar (constraints `ck_reseller_*`), revocar (rol + sesiones + invalidación), self/admin/deleted/anonymized → 403, concurrencia suspender+login.
+- [ ] 5.11 **Mutation** sobre `user-roles` y `revoke-reseller`.
+- [ ] 5.12 **IDOR/BFLA:** 401/403, id inexistente 404, no actuar sobre el admin ni uno mismo, campos extra ignorados.
+
+**AC:** AC-CLI-1..8. **Bloqueo:** U0.5, U0.7 (tag de precio).
+
+---
+
+## U6 — Dashboard + Configuración
+
+- [ ] 6.1 `data/metrics.ts`: pedidos por estado; ventas **por moneda**; manual vencidos (setting Entrega); stock bajo; saldo proveedor y cola fraude con feature-detect.
+- [ ] 6.2 `application/get-dashboard-metrics.ts`: DTO con `unavailable`/`fxMissing`; `no-store`.
+- [ ] 6.3 Pantalla `/admin` real: `StatCard` por bloque, moneda explícita, banner FX faltante, enlaces a pantallas dueñas; sin `asOfDate` mock.
+- [ ] 6.4 `application/get-config-overview.ts`: tabla de propiedad (setting → pantalla dueña), valores actuales, `fxMissing`.
+- [ ] 6.5 `application/update-low-stock-threshold.ts` + `actions/update-settings.ts`: validación entera ≥ 0, `updated_by`/`updated_at`, RL, audit.
+- [ ] 6.6 Pantalla `/admin/configuracion` real: solo `low_stock_threshold` editable; resto solo lectura con enlace a Catálogo A4/A-FX, Antifraude, Entrega, Checkout, Vemper.
+- [ ] 6.7 Tests: pedido USD no suma BOB; estados sin dinero excluidos; FX ausente ⇒ banner; cambio de umbral ⇒ audit; valor inválido ⇒ 422.
+- [ ] 6.8 **Mutation** sobre `get-dashboard-metrics.ts`.
+
+**AC:** AC-DASH-1..8, AC-CFG-1..4. **Bloqueo:** U0.4 (bloques condicionales).
+
+---
+
+## U7 — Wiring de authz real y retiro de mocks
+
+- [ ] 7.1 `infra/require-admin.ts` (`getSession` + rol) reutilizable por actions y RSC.
+- [ ] 7.2 `src/app/(admin)/admin/layout.tsx` **server**: `getSession`; `null` → `/login`; `role!=='admin'` → `/` (UX). Retirar `adminMocks.session`/`AdminSessionProvider` de las 5 rutas huérfanas.
+- [ ] 7.3 `AdminGuard` de cliente se conserva solo como UX (no frontera) o se retira del shell; documentar.
+- [ ] 7.4 Eliminar `permissions[]` de `AdminUser`, `data/admin.ts` y de las pantallas cableadas.
+- [ ] 7.5 Retirar `ADMIN_STOCK_LOW_THRESHOLD`/`ADMIN_MANUAL_WAIT_HOURS_THRESHOLD` de las pantallas cableadas.
+- [ ] 7.6 Mantener mocks de las rutas vecinas (productos, entregas, proveedores, soporte) hasta que sus fases las cableen.
+- [ ] 7.7 Test de frontera: RSC/action sin sesión no renderiza datos; `role!=='admin'` no accede (401/403 o redirect UX).
+
+**AC:** AC-SEC-1, AC-PROC-1.
+
+---
+
+## U8 — Suite transversal de seguridad y verificación
+
+- [ ] 8.1 Suite **IDOR/BFLA por acción** (matriz): 401 sin sesión, 403 no-admin, 404 entidad inexistente, 409 guards de estado, 422 validación.
+- [ ] 8.2 Rate limit por acción (bajo/sobre umbral, `Retry-After`).
+- [ ] 8.3 `audit_log` de cada mutación sin email/nombre/contenido/hash (test de allowlist).
+- [ ] 8.4 Contract test del envelope v1 ↔ render de Entrega (AC-INV-15).
+- [ ] 8.5 `npm run sdd:verify` / lint / typecheck / arch (`.dependency-cruiser.cjs`) verdes.
+- [ ] 8.6 Correr toda la suite (unidad + integración no gated) y adjuntar evidencia en `STATUS.md`.
+- [ ] 8.7 Actualizar `STATUS.md`: unidades cerradas, `0009` creada o liberada, deudas y pendientes.
+
+---
+
+## Matriz de dependencias
+
+| Unidad | Depende de | Bloqueos potenciales |
+|---|---|---|
+| U0 | — | — |
+| U1 | U0.8 | Evidencia `EXPLAIN` |
+| U2 | U0.1, U0.2 | Keyring y HKDF |
+| U3 | U2, U0.6 | Keyring real (`NV-ADM-1`), render Entrega (`RECONCILIAR-2`) |
+| U4 | U3 (helpers), U0.3 | `orders.currency`/`ix_guest_email` (Checkout `0004`) |
+| U5 | U2, U0.5, U0.7 | Tag de precio de Catálogo (`NV-ADM-3`) |
+| U6 | U4/U5 (DTO), U0.4 | `0006`/`0007`/`0008` |
+| U7 | U3–U6 | — |
+| U8 | todas | — |
+
+---
+
+## Mapa tarea → AC
+
+| Unidad | AC cubiertos |
+|---|---|
+| U1 | §9 (migración) |
+| U2 | AC-INV-1..4, AC-INV-6 |
+| U3 | AC-INV-5..15, AC-SEC-1..5 |
+| U4 | AC-ORD-1..6, AC-SEC-6 |
+| U5 | AC-CLI-1..8 |
+| U6 | AC-DASH-1..8, AC-CFG-1..4 |
+| U7 | AC-SEC-1, AC-PROC-1 |
+| U8 | AC-SEC-2..8, AC-INV-15 |
+
+---
+
+## Checkpoint
+
+**Aprobación DEV: PENDIENTE.** Gate **sin sellar**. Este `tasks.md` **no** autoriza ejecución.
+
+Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
+Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
