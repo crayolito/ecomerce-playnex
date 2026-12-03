@@ -1,7 +1,8 @@
 # Design — Catálogo y precios (PlayNexStore)
 
-> Feature: `catalogo` · Enmienda 2026-12-03 · **Aprobación DEV: PENDIENTE** (gate sin sellar)  
-> Parte de: `specs/catalogo/explore.md` + `specs/catalogo/spec.md` (enmienda 4 precios / BOB-USD)
+> Feature: `catalogo` · Enmienda stakeholders **2ª** (2026-12-03) · **Aprobación DEV: PENDIENTE** (gate sin sellar)  
+> Fuentes: `specs/catalogo/explore.md` + `specs/catalogo/spec.md`  
+> Invalida: design con `auto_convert` + migración `0002_catalogo`; numeración corregida a **`0003`**.
 
 ## 1. Capas y ubicación
 
@@ -11,43 +12,57 @@
 | App Router (admin) | CRUD + FX | `src/app/admin/...` |
 | Features UI | Presentación; sin HTTP/SQL | `src/features/{shop-home,category-listing,product-detail,admin}/` |
 | DAL `server-only` | Queries, resolver precio | `.../data.ts`, `src/features/product-detail/lib/price-resolver.ts` |
-| Acceso (externo) | `getSession`, `getPool` | fase Acceso |
-| PostgreSQL | Columnas precio, `exchange_rates`, views | migración `0002` |
+| Acceso (externo) | `getSession`, `getPool` | fase Acceso (`0002_sessions` aplicado) |
+| PostgreSQL | 4 slots (modo/monto/margen), `exchange_rates`, cost | migración **`0003_catalogo_precios.sql`** |
 
 ```
-UI → Server Action / RSC → price-resolver (server-only) → SQL columnas/FX
+UI → Server Action / RSC → price-resolver (server-only) → SQL slots + FX + cost
                          ↘ audit_log / rate-limit (admin)
 ```
 
 **Regla:** dominio de precio no importa Next cookies directo; sesión entra como `SessionDTO | null` + `currency: 'BOB'|'USD'`.
 
-## 2. Migración aditiva `0002_catalogo_precios.sql` (documentada; no aplicada en esta sesión)
+## 2. Migración aditiva `0003_catalogo_precios.sql`
 
-Archivo planificado: `db/migrations/0002_catalogo_precios.sql` (número **provisional**; **antes** de Checkout `0003`).
+- Archivo: `db/migrations/0003_catalogo_precios.sql`
+- **Orden:** después de `0002_sessions` (aplicado), **antes** de Checkout `0004` y Pagos `0005`.
+- **Modo:** aditivo; **sin** DROP `list_price` ni función `unit_price()`.
+
+### 2.1 Columnas por slot (×4: client/reseller × BOB/USD)
+
+Cada slot `price_{audience}_{currency}`:
+
+| Columna | Tipo | Reglas |
+|---|---|---|
+| `price_{audience}_{currency}_mode` | `text` NOT NULL DEFAULT `'manual'` | CHECK ∈ {`manual`, `derived`} |
+| `price_{audience}_{currency}_amount` | `numeric(14,2)` NULL | Si `manual`: obligatorio al publicar; si `derived`: **no** fuente de verdad (no persistir amount calculado) |
+| `price_{audience}_{currency}_margin_pct` | `numeric(8,4)` NULL | Si `derived`: obligatorio ≥ 0; si `manual`: ignorado |
+
+`cost_amount` / `cost_currency` (baseline USD\|BOB) alimentan slots derivados.
 
 ```sql
--- PseudodDL (evidencia columnas nuevas; apply real post-gate)
+-- PseudodDL (apply post-gate; nombres definitivos en migración real)
 ALTER TABLE product_variants
-  ADD COLUMN price_client_bob     numeric(14,2) CHECK (price_client_bob IS NULL OR price_client_bob >= 0),
-  ADD COLUMN price_client_usd     numeric(14,2) CHECK (price_client_usd IS NULL OR price_client_usd >= 0),
-  ADD COLUMN price_reseller_bob   numeric(14,2) CHECK (price_reseller_bob IS NULL OR price_reseller_bob >= 0),
-  ADD COLUMN price_reseller_usd   numeric(14,2) CHECK (price_reseller_usd IS NULL OR price_reseller_usd >= 0),
-  ADD COLUMN auto_convert         boolean NOT NULL DEFAULT false;
+  ADD COLUMN price_client_bob_mode text NOT NULL DEFAULT 'manual'
+    CHECK (price_client_bob_mode IN ('manual', 'derived')),
+  ADD COLUMN price_client_bob_amount numeric(14,2) CHECK (... >= 0 OR NULL),
+  ADD COLUMN price_client_bob_margin_pct numeric(8,4) CHECK (... >= 0 OR NULL),
+  -- ... repetir client_usd, reseller_bob, reseller_usd ...
 
 UPDATE product_variants
-SET price_client_bob = list_price,
-    price_reseller_bob = list_price
-WHERE price_client_bob IS NULL;
+SET price_client_bob_mode = 'manual',
+    price_client_bob_amount = list_price,
+    price_reseller_bob_mode = 'manual',
+    price_reseller_bob_amount = list_price
+WHERE price_client_bob_amount IS NULL;
 
+-- USD slots: sin backfill de monto → incompletos hasta admin
 -- NO DROP list_price; NO DROP FUNCTION unit_price
--- exchange_rates ya existe (append-only) — sin cambio estructural obligatorio
 ```
 
-Post-migrate: regenerar `schema.sql` vía dbmate (`schema_file`) en la sesión de apply — **no** en esta sesión de specs.
+Post-migrate: regenerar `schema.sql` vía dbmate en sesión apply — **no** en esta sesión de specs.
 
-`list_price` permanece NOT NULL (baseline); admin de publicación exige USD del rol cuando se habilita variante (`is_enabled`) según validación frontera (`VARIANT_PRICE_INCOMPLETE`).
-
-Función SQL `unit_price(...)`: **fuera del camino de venta**; permanece en baseline por expand-contract. Checkout futuro usa el mismo resolver TS/SQL de Catálogo (paquete compartido o import `server-only`), no la función legado.
+`list_price` permanece NOT NULL (baseline); compatibilidad legado hasta expand Checkout.
 
 ## 3. Resolver de precio
 
@@ -56,51 +71,62 @@ Función SQL `unit_price(...)`: **fuera del camino de venta**; permanece en base
 ```ts
 type ResolvePriceInput = {
   variantId: string;
-  session: SessionDTO | null; // Acceso
+  session: SessionDTO | null;
   currency: "BOB" | "USD";
 };
-
-// Output = ResolvedUnitPrice (spec)
+// Output = ResolvedUnitPrice (spec): variantId, amount, currency, roleAudience,
+// priceMode manual|derived, fxRateUsed string|null — sin costo/margen/provider
 ```
 
-### 3.2 Algoritmo
+### 3.2 Visibilidad (audiencia)
 
-1. Validar `currency` ∈ {BOB, USD} else `PRICE_CURRENCY_INVALID`.
-2. `roleAudience = session?.role === 'reseller' ? 'reseller' : 'client'`.
-3. Cargar variante habilitada + no deleted + producto visible; else not found / unavailable (código designado en apply; sin filtrar internos).
-4. Leer `auto_convert` + columnas del rol.
-5. Si `currency === 'USD'` o `!auto_convert`: tomar columna `price_{audience}_{currency}`; NULL → `VARIANT_PRICE_INCOMPLETE`.
-6. Si `auto_convert && currency === 'BOB'`: exigir USD del rol; leer **último** `exchange_rates` ORDER BY `created_at DESC` (o `id` UUIDv7) WHERE base USD quote BOB; sin fila → `FX_RATE_MISSING`; `amount = round_up_to_step(usd * rate, store_settings.price_rounding_step)`; set `fxRateUsed = rate`.
-7. Retornar DTO; **no** aplicar `reseller_discount_pct`, `discount_*`, `min_margin_pct`, commission.
+| Sesión | `roleAudience` |
+|---|---|
+| Sin sesión, `customer`, admin navegando tienda | `client` |
+| `reseller` (sesión válida) | `reseller` |
 
-### 3.3 Redondeo
+Caché de display: clave **rol + moneda**; asserts anti-fuga guest↔reseller y BOB↔USD.
 
-Reutilizar semántica SQL existente `round_up_to_step` (misma regla en TS solo si se testea paridad con property; preferible llamar SQL IMMUTABLE en query de resolución para una sola fuente). Design elige: **una query SQL** que selecciona columna + opcionalmente calcula `round_up_to_step(usd * rate, step)` en el SELECT cuando `auto_convert`. El TS solo elige parámetros (audiencia, currency) — superficie Stryker = selector de args + armado de query, no una segunda aritmética divergente.
+### 3.3 Algoritmo
 
-### 3.4 Reloj / FX
+1. Validar `currency` ∈ {BOB, USD} → else `PRICE_CURRENCY_INVALID`. **VES prohibido.**
+2. Determinar `roleAudience` (tabla arriba).
+3. Cargar variante habilitada + producto visible; políticas fulfillment.
+4. Leer modo del slot `price_{audience}_{currency}_mode`.
+5. **Manual:** `amount = stored amount`; NULL → `VARIANT_PRICE_INCOMPLETE`; `priceMode = manual`; `fxRateUsed = null` salvo auditoría interna (no expuesta).
+6. **Derivado:** exige `cost_amount` + `cost_currency` + `margin_pct` ≥ 0 en slot.
+   - Convertir costo a moneda del slot con **último** `exchange_rates` (USD→BOB append-only).
+   - Costo USD→BOB: `× rate`; costo BOB→USD: `÷ rate`; sin rate cuando hace falta → `FX_RATE_MISSING`; `fxRateUsed = rate` (string).
+   - `amount = round_up_to_step(cost_in_currency × (1 + margin_pct/100), store_settings.price_rounding_step)`.
+   - **Nunca** INSERT/UPDATE del amount derivado en BD; **nunca** job batch de recálculo.
+7. **Piso único:** si costo conocido, `amount >= cost_in_same_currency` (misma regla de redondeo); si no → `PRICE_BELOW_COST`.
+8. **ELIMINADO del camino:** descuentos variante/fechas, `reseller_discount_pct`, `min_margin_pct` como piso aparte, `unit_price()` SQL, `list_price_from_cost` en venta.
+9. Retornar `ResolvedUnitPrice`.
 
-- “Último rate” = append más reciente; no UPDATE.
-- Tests: insertar rate R1, resolver, insertar R2, resolver distinto; R1 intacto.
+### 3.4 Redondeo
+
+Una fuente aritmética (TS **o** SQL inmutable en query — elegir en apply; property test paridad). `price_rounding_step` desde `store_settings`.
+
+### 3.5 Reloj / FX
+
+- Último rate = fila más reciente append-only.
+- Tests: R1 resolve, insert R2, siguiente lectura cambia; R1 intacto.
 
 ## 4. Caché
 
 | Pieza | Cacheable? |
 |---|---|
-| Shell categoría/PDP (títulos, media `public_id`) | Sí, con tags `catalog:product:{id}` etc. |
+| Shell categoría/PDP (títulos, media) | Sí + tags producto |
 | PriceSlot / cualquier importe | **No** `'use cache'` |
-| Lista que embebe precios | Dinámica o PriceSlot por ítem |
+| Lista con precios | PriceSlot dinámico por ítem o RSC dinámico |
 
-Invalidación: mutación A3 precios / A-FX / A4 step → `revalidateTag('catalog:price')` + `catalog:fx`.
-
-Asserts: guest vs reseller; BOB vs USD.
+Invalidación: A3 precios / A-FX / A4 step → `revalidateTag('catalog:price*')`, `catalog:fx`.
 
 ## 5. Front moneda
 
-- `StoreHeader`: opciones `["BOB","USD"]`; eliminar `VES`.
-- Tipos `data/shop-home.types.ts`: `currency: "BOB" | "USD"`.
-- Preferencia: estado cliente (header); RSC dinámicos reciben moneda vía searchParam, cookie no-secreta, o prop desde client boundary — **design de apply**: searchParam `?currency=` o header prop a PriceSlot; default `BOB`.
-- `formatPrice` / `formatVariantPrice`: usan `currency` del DTO; nunca asumen USD fijo.
-- Eliminar uso de `effectiveUnitPriceCentavos` para descuentos; display = `amount` resuelto.
+- Selector **BOB | USD**; retirar VES de tipos y header.
+- Front **nunca** convierte ni elige columna; solo muestra `ResolvedUnitPrice.amount`.
+- Retirar `effectiveUnitPriceCentavos` y lógica promo cliente.
 
 ## 6. Admin
 
@@ -108,93 +134,68 @@ Asserts: guest vs reseller; BOB vs USD.
 
 | Permitido | Rechazado |
 |---|---|
-| name, sku, fulfillment `own_stock`\|`manual_chat`, `price_mode=fixed` (fijo servidor), 4 precios, `auto_convert`, `is_enabled`, `input_schema` v1, position | provider_*, commission, `price_mode=commission`, cost USD como driver de venta, `reseller_price_override` write |
+| 4 slots (modo + monto o margen), `is_enabled`, `input_schema` v1, fulfillment `own_stock`\|`manual_chat`, `price_mode=fixed` | `provider_*` write, `price_mode=commission`, commission, Vemper sync |
 
-Con `auto_convert=true`: UI marca BOB como preview (server) / no escribe BOB como fuente; exige `price_*_usd` del rol aplicable.
+Derivado: UI puede mostrar preview servidor; **no** persistir amount calculado.
 
 ### 6.2 FX (A-FX)
 
-- Form: rate > 0, monedas fijas USD→BOB.
-- Action: INSERT only; rate limit; audit (after = nueva fila).
-- No UI de UPDATE/DELETE (trigger DB refuerza).
+INSERT `exchange_rates` USD→BOB only; rate limit; audit; sin UPDATE/DELETE expuesto.
 
 ### 6.3 Settings (A4)
 
-- Writable: `price_rounding_step` (efecto FX).
-- Visible sin efecto resolver: `reseller_discount_pct`, `min_margin_pct` (copy UI: “sin efecto en precio hasta definición stakeholders” o solo lectura) — **sin aplicar** en L1.
-- No UI `default_commission_pct`.
+- **Efecto resolver:** `price_rounding_step` únicamente.
+- `reseller_discount_pct`, `min_margin_pct`: columna baseline puede quedar; **sin efecto** en resolver (lectura o oculto).
 
-### 6.4 Authz / rate limit / audit
+### 6.4 Authz
 
-- Cada Server Action: `getSession()` → admin else 401/403.
-- Rate limit memoria (patrón Acceso); asunción 1 réplica documentada.
-- `audit_log` before/after JSON allowlisted.
+Admin + rate limit + `audit_log` allowlist (patrón Acceso).
 
-## 7. Errores
-
-| code | status | Notas |
-|---|---|---|
-| `PRICE_CURRENCY_INVALID` | 422 | |
-| `FX_RATE_MISSING` | 503 | Catálogo no puede cotizar BOB auto |
-| `VARIANT_PRICE_INCOMPLETE` | 422 | |
-| `VARIANT_POLICY_VIOLATION` | 422 | |
-| `INPUT_SCHEMA_INVALID` | 422 | `errors[]` |
-| `CATALOG_UNAVAILABLE` | 503 | |
-| `UNAUTHENTICATED` | 401 | |
-| `FORBIDDEN` | 403 | |
-| `RATE_LIMITED` | 429 | `Retry-After` |
-
-`Content-Type: application/problem+json`; `correlationId` obligatorio.
-
-## 8. Contrato Checkout / Pagos (no implementado aquí)
+## 7. Contrato Checkout / Pagos (no implementado en apply Catálogo)
 
 ```
-Catalog.resolve(variant, session, currency)
-  → ResolvedUnitPrice
+Catalog.resolve → ResolvedUnitPrice
 
-Checkout.createOrder (fase Checkout):
-  for each line: resolve again inside TX
-  persist order.currency, order_items amounts, fx_rate snapshot
-  ignore client-posted prices
+Checkout (0004):
+  re-resolve en TX create; congela amount + currency + orders.fx_rate_to_bob
 
-Pagos (fase Pagos):
-  if order.currency == BOB → qr_bob
-  if order.currency == USD → binance_pay
-  amount from order.total (frozen)
+Pagos:
+  cobra orders.total en orders.currency; reembolso wallet BOB usa fx congelado (fase Pagos)
 ```
 
-Señal: `specs/checkout` y `specs/pagos` actuales asumen solo BOB + `unit_price()` SQL — **reopen** en diferidos 1–2.
-
-## 9. Testing
+## 8. Testing
 
 | Módulo | Nivel |
 |---|---|
-| price-resolver + FX | 3 + mutation + property conversión |
-| Admin writes | 2 + BFLA + mass assignment + rate limit |
-| UI selector | happy + no VES |
-| Caché audiencia | assert HTML/payload |
+| Resolver manual/derivado + FX + piso costo | 3 + mutation Stryker + invariante |
+| Admin 4 slots / FX | 2 + BFLA |
+| Caché audiencia | asserts payload/HTML |
 
-Harness: `scripts/pg-test-harness.mjs` → `playnex_test` vía túnel; guards DSN. Cargar migraciones `0001`+`0002` en corrida de integración post-M0.
+Harness: `playnex_test`; migraciones `0001`+`0002`+`0003` en integración post-M0.
 
-## 10. Orden de implementación (post-gate)
+## 9. Orden post-gate
 
-1. Acceso en main (preflight).
-2. M0 migración `0002`.
-3. L1 resolver + Stryker.
-4. L2–L5 tienda + selector BOB/USD.
-5. A1–A2.
-6. A3 + A4 + A-FX.
-7. Verify (constitution + AC + mutation).
+1. Preflight Acceso en `main`.
+2. M0 `0003`.
+3. L1 resolver + mutation.
+4. L2–L5 + selector.
+5. A1–A4 + A-FX.
+6. Verify.
 
-## 11. Qué NO se diseña
+## 10. Diferidos (Catálogo)
 
-- Create order, payments adapters, Vemper sync.
-- Aplicación de overlays pendientes stakeholders.
-- Cambios a `specs/checkout|pagos` en esta sesión.
-- Edits a `schema.sql` / Dokploy / package.json aquí.
+| # | Ítem | Dueño |
+|---|---|---|
+| 1 | Freeze create order + `fx_rate_to_bob` | Checkout `0004` |
+| 2 | Job Cloudinary delete imágenes | Catálogo ops |
 
-## 12. Checkpoint
+## 11. Checkpoint
 
-Diseño listo para revisión DEV. **No** avanzar apply ni `sdd-gate approve` sin OK.
+Diseño listo para revisión DEV. Gate **sin sellar**.
 
-📚 Referencias cargadas: [constitution-fases.mdc, constitution-codigo.mdc, specs/catalogo/explore.md, specs/catalogo/spec.md, database/SKILL.md + schema.sql + notes.md, error-contract/SKILL.md, mutation-testing/SKILL.md, test-infra/SKILL.md, nextjs-reference/rol-por-archivo.md, nextjs-reference/cache-render.md, frontend-reference/SKILL.md]
+## Prueba de lectura
+
+Lectura: .cursor/rules/constitution-codigo.mdc **2c261a0a**  
+Lectura: .cursor/rules/constitution-fases.mdc **e3160314**
+
+📚 Referencias: [specs/catalogo/explore.md, spec.md, database/SKILL.md, error-contract, mutation-testing, test-infra, nextjs-reference/cache-render]

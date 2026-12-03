@@ -1,78 +1,92 @@
-# STATUS — Catálogo (2026-12-03)
+# STATUS — Catálogo (enmienda 2ª, 2026-12-03)
 
 ## Estado del ciclo
 
 | Artefacto | Estado |
 |---|---|
-| `explore.md` | Reescrito (enmienda 4 precios / BOB-USD) |
-| `spec.md` | Reescrito — **aprobación DEV PENDIENTE** (invalidada la del 2026-12-02) |
-| `design.md` | Reescrito — **aprobación DEV PENDIENTE** |
-| `tasks.md` | Reescrito (apply bloqueado hasta aprobaciones + Acceso + gate) |
-| Código / migración `0002` | **No empezado** (fuera de esta sesión de specs) |
+| `explore.md` | OK — contiene **ENMIENDA stakeholders (2026-12-03, 2ª)** y migración **`0003`** |
+| `spec.md` | Reescrito — **aprobación DEV PENDIENTE** |
+| `design.md` | Reescrito (`0003`, manual/derivado) — **PENDIENTE** |
+| `tasks.md` | Alineado `0003` — apply bloqueado |
+| Código / migración `0003` | **No empezado** |
 | Gate `sdd-gate approve` | **SIN sellar** |
 
-Propose: omitido (dirección stakeholders cerrada en enmienda).
+Propose: omitido (dirección cerrada).
+
+**Preguntas abiertas Catálogo:** ninguna.
 
 ---
 
-## Decisiones registradas (enmienda — no reabrir sin stakeholders)
+## Decisiones registradas (2ª enmienda)
 
-- Cuatro precios por variante: `price_client_bob|usd`, `price_reseller_bob|usd` + `auto_convert`.
-- Venta: resolver servidor por rol×moneda; **no** SQL `unit_price(...)` ni overlays pendientes.
-- `auto_convert`: BOB = USD × último `exchange_rates` (USD→BOB) con `price_rounding_step`; sin batch de BOB derivados.
-- Selector tienda: **BOB/USD** (VES eliminado del modelo).
-- Caché: PriceSlot dinámico; clave audiencia **rol + moneda**; FX/precios invalidan tags.
-- Admin: 4 precios, toggle auto_convert, pantalla FX append-only, rate limit + audit.
-- Migración documentada: **`0002_catalogo_precios.sql`** aditiva, antes de Checkout `0003`.
-- Contrato `ResolvedUnitPrice` para Checkout/Pagos; BOB→`qr_bob`, USD→Binance (Pagos implementa).
-- Pedido congela amount+currency (+fx); cambios posteriores no lo afectan (Checkout).
-- Sin cablear checkout/pagos/Vemper en apply Catálogo.
-- Máx. 3 diferidos; sin TODO/stubs de producción.
+- Cuatro precios por variante; cada slot **manual** (monto almacenado) o **derivado** (cost×(1+margin)); derivado solo en servidor al leer/comprar.
+- **Eliminado:** descuentos variante/fechas, `reseller_discount_pct`, `min_margin_pct` como piso. Validación: precio ≥ costo conocido.
+- Migración **`0003_catalogo_precios.sql`** (post `0002_sessions`, pre Checkout `0004`).
+- `ResolvedUnitPrice` sin costo/margen/provider en DTO público.
+- Visibilidad: client sin reseller session; caché rol+moneda.
+- Diferidos (2): Checkout freeze; Cloudinary delete job.
 
 ---
 
-## Preguntas abiertas para el DEV
+## Tabla cruzada Catálogo ↔ Pagos ↔ vecinos
 
-1. **Descuentos por variante con fechas** — ¿vuelven al resolver? ¿cómo interactúan con los 4 precios?
-2. **Descuento global revendedor** (`reseller_discount_pct`) — ¿se aplica encima del precio reseller?
-3. **Comisión sobre costo Vemper** / `list_price_from_cost` — ¿entra y cuándo?
-4. **Piso de margen** (`min_margin_pct`) — ¿acota el precio resuelto?
+| Tema | Catálogo | Pagos | Diferencias pendientes (Checkout / Antifraude) |
+|---|---|---|---|
+| Moneda | Display BOB\|USD; VES prohibido | Pedido BOB\|USD; BOB→qr_bob\|wallet; USD→binance_pay | Schema orders.currency CHECK solo BOB. checkout-pago UI PayPal+amountCentavos. Antifraude umbrales BOB; copy reseller menciona descuento |
+| Campos moneda/FX | 4 slots + ResolvedUnitPrice + exchange_rates + price_rounding_step | payments.currency=orders.currency; amount_expected in order currency; amount_bob NOT NULL; Binance snapshot aparte | Checkout must add orders.fx_rate_to_bob in 0004; order_items still has promo/reseller discount pcts |
+| Tipo de cambio | Latest USD→BOB for derived+cost floor | Refund USD uses frozen order rate | Antifraude still uses live rate for score — fix in their session |
+| Estados | Does not write orders | pending_payment→paid\|expired | Checkout owns until pending_payment; Antifraude keeps paid during delay/hold |
+| Evento pagado | N/A | Inserts order.paid post_payment | Antifraude consumes; reject still says wallet only user+BOB and original_method guest/USD — conflicts |
+| Migraciones | 0003 | 0005 | 0002 sessions applied; Checkout 0004; Antifraude 0006 |
+
+---
+
+## Flujo cross-fase (plan)
+
+```mermaid
+flowchart TB
+  subgraph catalogo [Catálogo 0003]
+    R[Resolver manual/derivado] --> DTO[ResolvedUnitPrice]
+  end
+  subgraph checkout [Checkout 0004]
+    DTO --> CO[Create order: freeze amount+currency+fx_rate_to_bob]
+    CO --> PP[pending_payment]
+  end
+  subgraph pagos [Pagos 0005]
+    PP -->|confirm adapters| PAID[orders.paid]
+    PAID --> JOB[insert job order.paid queue post_payment]
+  end
+  subgraph vecinos [Vecinos sin editar en estas specs]
+    JOB --> AF[Antifraude 0006]
+    AF --> ENT[Entrega]
+  end
+```
+
+```mermaid
+flowchart LR
+  pagosTx[Pagos TX paid] -->|insert job order.paid| postQ[queue post_payment]
+  postQ --> antifraude[Antifraude]
+  antifraude -->|ya / demora / retenido| entrega[Entrega]
+```
+
+---
+
+## Diferidos Catálogo (2 / máx 3)
+
+| # | Ítem | Dueño | Disparador |
+|---|---|---|---|
+| 1 | Create order re-resuelve; `orders.currency` BOB\|USD; freeze `fx_rate_to_bob` | Checkout `0004` | Gate Catálogo + apply |
+| 2 | Job hard-delete `product_images` + Cloudinary | Catálogo ops | Post-CRUD imágenes |
 
 ---
 
 ## Qué falta aprobar
 
-1. Aprobar o enmendar **`spec.md`** (enmienda).
-2. Aprobar o enmendar **`design.md`**.
-3. Responder preguntas 1–4 (no bloquean el diseño del resolver base).
-4. Tras OK: `node .cursor/scripts/sdd/sdd-gate.mjs approve` **antes** de apply.
-5. Apply en **sesión nueva** siguiendo `tasks.md` (Acceso en `main` primero).
+1. Aprobar `spec.md` + `design.md`.
+2. `node .cursor/scripts/sdd/sdd-gate.mjs approve` — **solo tras OK DEV** (hoy **sin sellar**).
+3. Sesión apply nueva según `tasks.md`.
 
----
+## Prueba de lectura
 
-## Diferidos (3)
-
-| # | Ítem | Dueño | Disparador |
-|---|---|---|---|
-| 1 | Create order re-resuelve; `orders.currency` BOB\|USD; freeze | Checkout | Gate Catálogo + reopen vs contrato |
-| 2 | Cobro BOB=`qr_bob` / USD=Binance | Pagos | Tras Checkout multi-moneda |
-| 3 | Job hard-delete `product_images` + Cloudinary | Catálogo ops | Post-CRUD imágenes + OK retención |
-
----
-
-## Siguiente paso
-
-1. DEV revisa `specs/catalogo/{explore,spec,design,tasks,STATUS}.md` y responde preguntas.
-2. DEV aprueba spec + design → sellar gate.
-3. Sesión SDD fresca → M0 migración → L1… según `tasks.md`.
-4. Abrir reopen Checkout/Pagos cuando toque diferidos 1–2 (no en el apply Catálogo).
-
----
-
-## Reglas y skills usadas en esta sesión de specs
-
-**Reglas:** `constitution.mdc`, `constitution-codigo.mdc`, `constitution-fases.mdc`, `sdd-workflow.mdc`, `sdd-pipeline.mdc`, `explore-first.mdc`, `project.mdc`, `codegraph.mdc`, `engram.mdc`, `herramientas-detalle.mdc` (prueba de lectura).
-
-**Skills / refs:** `database` (schema/notes), `error-contract`, `mutation-testing`, `test-infra`, `frontend-reference` (índice), `nextjs-reference` (cache-render, rol-por-archivo).
-
-**Agentes:** escritura de artefactos de corrido por orquestador (enmienda); checkpoints marcados pendientes sin detenerse; gate sin sellar.
+Lectura: .cursor/rules/constitution-codigo.mdc **2c261a0a**  
+Lectura: .cursor/rules/constitution-fases.mdc **e3160314**

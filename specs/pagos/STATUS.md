@@ -1,73 +1,96 @@
-# STATUS — Pagos y billetera (2026-12-03)
+# STATUS — Pagos (enmienda 2ª, 2026-12-03)
 
 ## Estado del ciclo
 
-| Fase | Estado |
+| Artefacto | Estado |
 |---|---|
-| Explore / Spec / Design / Tasks | **Enmendados** (multi-moneda + extensión antifraude) |
-| Checkpoints aprobación | **PENDIENTE DEV** |
-| `sdd-gate approve specs/pagos` | **NO sellado** (pedido explícito) |
-| Apply / Verify / Archive | No iniciados |
+| `explore.md` | Reescrito enmienda 2ª |
+| `spec.md` | Reescrito — reembolso **siempre** wallet BOB con `user_id`; **Q-GUEST-REFUND** abierta |
+| `design.md` | Binance real; `amount_bob` NOT NULL — **PENDIENTE** |
+| `tasks.md` | Alineado `0005` |
+| Código / `0005` | **No empezado** |
+| Gate | **SIN sellar** |
 
-## Enmienda stakeholders (esta sesión)
+---
 
-Reemplaza “todo en Bs” / confirmar solo total BOB:
+## Decisiones cerradas (2ª)
 
-- Pedido con moneda; pago confirma en **esa** moneda.  
-- BOB → `qr_bob` \| `wallet`; USD → `binance_pay`; USD **sin** wallet.  
-- Catálogo dueño 4 precios + `auto_convert` + FX; Checkout dueño order; Pagos solo su fase.  
-- Evento `order.paid` en cola `post_payment` (extensión antifraude antes de entrega).  
-- Migración Pagos provisional **`0005`**; orden: Acceso → Catálogo-precios → Checkout → Pagos → Antifraude.
+- Reembolso con `user_id`: **siempre** wallet BOB (USD usa `orders.fx_rate_to_bob` congelado, half-up 14,2).
+- `amount_bob` **NOT NULL** en `0005` (revert DROP NOT NULL previo).
+- Binance: cliente real con credenciales; disabled sin env; **no stub PAID**.
+- QR: manual admin v1; adapter real diferido #1.
+- Evento `order.paid` / `post_payment` sin cambios de interfaz.
+- No editar Antifraude `0006`.
 
-## Lectura Catálogo / Antifraude
+---
 
-- `specs/catalogo/*` en disco (mtime 2026-12-02): aún `unit_price` / solo Bs / Won’t FX.  
-  Instrucción DEV: Catálogo es fuente de verdad del **nuevo** modelo — Pagos **no redefine** columnas; marca **Q-RECON**.  
-- `specs/antifraude/`: **no existe**. Solo punto de extensión del evento.  
-- `specs/checkout/`: existe; aún solo BOB — **RECONCILIAR**.
+## Tabla cruzada Catálogo ↔ Pagos ↔ vecinos
 
-## Decisiones cerradas
-
-- Dueño Checkout → `pending_payment`; Pagos → `paid` \| `expired`.  
-- Confirmación: webhook + consulta oficial; monto en moneda del pedido.  
-- Wallet solo BOB, atómica con paid + job; sin recarga.  
-- Cola evento: `post_payment` / `order.paid` (no fulfillment directo).  
-- Opt-out prototipo invalidado.  
-- Gate approve: no sellar en esta enmienda.
-
-## Preguntas abiertas (para vos)
-
-1. **Q-firma** — webhook Binance RSA vs HMAC.  
-2. **Q-QR** — proveedor QR Bs.  
-3. **Q-USD-USDT** — `USD` pedido vs `USDT` Binance en `payments.currency`.  
-4. **Q-USD-REFUND** — ¿acreditar wallet BOB tras Binance? Default docs: **no**; solo `original_method`.  
-5. **Q-CAT-DISC** — descuentos/comisión/margen (no asumir).  
-6. **Q-RECON** — cuándo Catálogo/Checkout en disco reflejan multi-moneda.
-
-## Diferidos (≤3)
-
-| # | Ítem | Fase | Disparador |
+| Tema | Catálogo | Pagos | Diferencias pendientes (Checkout / Antifraude) |
 |---|---|---|---|
-| 1 | Adapter Binance | pagos | Q-firma + Q-USD-USDT + creds |
-| 2 | Adapter QR | pagos | Q-QR + creds |
-| 3 | Consumir `order.paid` | antifraude / entrega | Esas fases |
+| Moneda | Display BOB\|USD; VES prohibido | Pedido BOB\|USD; BOB→qr_bob\|wallet; USD→binance_pay | Schema orders.currency CHECK solo BOB. checkout-pago UI PayPal+amountCentavos. Antifraude umbrales BOB; copy reseller menciona descuento |
+| Campos moneda/FX | 4 slots + ResolvedUnitPrice + exchange_rates + price_rounding_step | payments.currency=orders.currency; amount_expected in order currency; amount_bob NOT NULL; Binance snapshot aparte | Checkout must add orders.fx_rate_to_bob in 0004; order_items still has promo/reseller discount pcts |
+| Tipo de cambio | Latest USD→BOB for derived+cost floor | Refund USD uses frozen order rate | Antifraude still uses live rate for score — fix in their session |
+| Estados | Does not write orders | pending_payment→paid\|expired | Checkout owns until pending_payment; Antifraude keeps paid during delay/hold |
+| Evento pagado | N/A | Inserts order.paid post_payment | Antifraude consumes; reject still says wallet only user+BOB and original_method guest/USD — conflicts |
+| Migraciones | 0003 | 0005 | 0002 sessions applied; Checkout 0004; Antifraude 0006 |
 
-## Qué falta aprobar
+---
 
-1. Spec + design enmendados.  
-2. Luego (cuando digas): `sdd-gate.mjs approve specs/pagos`.  
-3. P5 Stryker antes de U6; P2 antes de U7.
+## Flujo cross-fase (plan)
 
-## Siguiente paso
+```mermaid
+flowchart TB
+  subgraph catalogo [Catálogo 0003]
+    R[Resolver manual/derivado] --> DTO[ResolvedUnitPrice]
+  end
+  subgraph checkout [Checkout 0004]
+    DTO --> CO[Create order: freeze amount+currency+fx_rate_to_bob]
+    CO --> PP[pending_payment]
+  end
+  subgraph pagos [Pagos 0005]
+    PP -->|confirm adapters| PAID[orders.paid]
+    PAID --> JOB[insert job order.paid queue post_payment]
+  end
+  subgraph vecinos [Vecinos sin editar en estas specs]
+    JOB --> AF[Antifraude 0006]
+    AF --> ENT[Entrega]
+  end
+```
 
-1. Responder preguntas abiertas + aprobar artefactos.  
-2. Asegurar enmienda Catálogo/Checkout en disco (Q-RECON).  
-3. Sesión apply fresca tras approve.
+```mermaid
+flowchart LR
+  pagosTx[Pagos TX paid] -->|insert job order.paid| postQ[queue post_payment]
+  postQ --> antifraude[Antifraude]
+  antifraude -->|ya / demora / retenido| entrega[Entrega]
+```
 
-## Commit
+---
 
-- Pathspec: `specs/pagos/` únicamente.  
-- Autor: identidad git local del DEV.  
-- Sin `Co-authored-by` / atribución IA.  
-- Sin `--no-verify`.  
-- Commit previo ciclo: `e50f65b`; esta enmienda = commit nuevo sobre ese.
+## Preguntas abiertas
+
+| ID | Estado |
+|---|---|
+| **Q-GUEST-REFUND** | **ABIERTA** — opciones A/B/C en `spec.md` |
+
+---
+
+## Diferidos Pagos (2)
+
+| # | Ítem | Disparador |
+|---|---|---|
+| 1 | Adapter QR proveedor real | Proveedor + credenciales |
+| 2 | Implementar política guest | Resolución Q-GUEST-REFUND |
+
+---
+
+## Qué falta
+
+1. DEV aprueba spec + design.
+2. Checkout `0004` listo para `fx_rate_to_bob`.
+3. Sellar gate → apply sesión nueva.
+
+## Prueba de lectura
+
+Lectura: .cursor/rules/constitution-codigo.mdc **2c261a0a**  
+Lectura: .cursor/rules/constitution-fases.mdc **e3160314**
