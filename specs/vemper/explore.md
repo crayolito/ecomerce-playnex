@@ -1,0 +1,176 @@
+# Explore — Vemper (proveedor de fulfillment)
+
+> Feature: `vemper` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-03
+> Fase **specs-only**. Migración reservada **`0008_vemper.sql`** (aditiva).
+> Ninguna llamada a la API real en esta sesión (sin credenciales). Todo dato no confirmado se lista como **NO VERIFICADO**.
+> Aprobación DEV: **PENDIENTE** · Gate: **sin sellar**.
+
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
+
+---
+
+## 0. Memoria previa
+
+Sesión nueva. Evidencia leída del repo: `schema.sql` (v1.1 = `0001`+`0002`), `db/migrations/0001_baseline.sql`, `0002_sessions.sql`, `specs/catalogo/{explore,spec,design,STATUS}.md`, `specs/pagos/{design,STATUS}.md`, `specs/antifraude/{design,STATUS}.md`, `specs/acceso/design.md`, `specs/checkout/explore.md`, `specs/checkout-pago/spec.md`, `specs/checkout-ui/spec.md`, `data/admin.types.ts`, `data/admin.ts`, `src/features/admin/components/admin-proveedores-view.tsx`, `.cursor/skills/database/schema/notes.md`, `.cursor/skills/backend-reference/references/jobs-scheduling.md`, `.cursor/skills/error-contract/SKILL.md`, `.cursor/skills/mutation-testing/SKILL.md`, `.cursor/sdd.paths.json`.
+CodeGraph: indexado y consultado para `provider_*`, `fulfillment`, `admin supplier`.
+
+---
+
+## 1. Qué existe hoy (evidencia)
+
+### 1.1 Schema baseline — tablas y columnas del proveedor YA existen
+
+`schema.sql` (equivale a `0001_baseline` + `0002_sessions`) ya define:
+
+| Pieza | Evidencia | Estado |
+|---|---|---|
+| `provider_variants` | `schema.sql` L230–249: `provider`, `external_price_id UNIQUE(provider, external_price_id)`, `external_product_id`, `external_title`, `external_name`, `currency`, `cost numeric(14,4)`, `stock`, `is_active`, `additional_fields jsonb`, `raw jsonb`, `last_seen_at`, `missing_since` | Lista; **sin** `image_public_id` (Cloudinary) |
+| `provider_sync_runs` | `schema.sql` L250–261: `status running\|ok\|failed`, `items_seen`, `items_changed`, `balance numeric(14,2)`, `error`, `started_at`, `finished_at` | Lista; sirve de fuente del saldo de la última corrida |
+| `provider_orders` | `schema.sql` L470–499: `order_item_id`, `attempt_no`, `idempotency_key`, `external_order_id`, `status pending\|processing\|completed\|failed\|unknown`, `cost_total_usd`, `request_payload`, `response_payload`, `correlation_id`, `last_error`, `retry_count`, `next_retry_at` | Lista; **ya trae** `UNIQUE(provider, idempotency_key)` y `uq_provider_orders_one_live` (pending/processing/completed/unknown por `order_item_id`) |
+| `provider_requests` | `schema.sql` L501–513: método, endpoint, status, duración, `correlation_id`, `error`, `created_at`; comentario "retención (ej. 90 días)" | Lista; retención ya declarada |
+| `webhook_events` | `schema.sql` L515–531: `source`, `event_id`, `event_type`, `raw_body`, `payload`, `provider_order_id`, `processed_at`, `UNIQUE(source, event_id)` | Lista; soporta `source='vemper'` |
+| `deliveries` | `schema.sql` L535–553: `source own_stock\|provider\|admin_manual`, `content_enc`, `uq_deliveries_one_delivered` | Lista |
+| `store_settings.provider_low_balance_usd` | `schema.sql` L151: `numeric(14,2)` NULL | Existe; **sin** estado de alerta (dedup) |
+| `v_variant_availability` | `schema.sql` L762–779: disponibilidad derivada; para `provider_*` usa `pv.is_active`, `missing_since`, `stock` | Existe; **no** considera saldo bajo del proveedor |
+| `jobs` | `schema.sql` L737–755: cola con `dedup_key` único parcial | Lista; reutilizable |
+
+Conclusión: **la mayor parte del modelo de Vemper ya está en la línea base**. `0008` es de reconciliación y de columnas faltantes, no de creación desde cero.
+
+### 1.2 Conflicto real con Catálogo `0003`
+
+- `ck_variant_provider_link` (`schema.sql` L289–298) exige: `provider_code|provider_topup` → `provider_variant_id IS NOT NULL` **Y** `price_mode = 'commission'`; `own_stock|manual_chat` → `provider_variant_id IS NULL` **Y** `price_mode = 'fixed'`.
+- `ck_variant_commission_needs_cost` (L297–298) exige `cost_amount IS NOT NULL` cuando `price_mode='commission'`.
+- Catálogo (`specs/catalogo/design.md` §2 y §6.1, migración `0003`) reemplaza el precio por **4 slots** `price_{client,reseller}_{bob,usd}_{mode,amount,margin_pct}` con `mode ∈ manual|derived`; su allowlist admin **rechaza** `provider_*` y `price_mode='commission'`.
+- Por lo tanto el CHECK del baseline queda **incompatible** con el modelo de precios vigente: `price_mode`/`commission_pct`/`list_price` dejan de ser la fuente del precio.
+
+### 1.3 Frontend / admin
+
+- `AdminSupplier` (`data/admin.types.ts` L102–109) es **mock**: `connectionType api|manual`, `status activo|inactivo|sin_configurar`, `lastSyncAt`. `AdminProveedoresView` solo lista; no vincula variantes ni muestra saldo.
+- No existe UI de linking ni de alertas de proveedor. El front real de admin de catálogo (`0003`) tampoco existe aún.
+- Todo el admin de proveedores actual es mock; el linking real nace en esta fase.
+
+### 1.4 Vecinos (contratos ya fijados)
+
+| Fase | Contrato que usamos |
+|---|---|
+| Acceso `0002` | `getPool()`, `getSession()`, `withTransaction`, `errors/codes`, rate-limit `checkRateLimit`, cookie/CSRF |
+| Catálogo `0003` | `ResolvedUnitPrice`; slots manual/derivado; `cost_amount`/`cost_currency` alimentan derivados; `exchange_rates` último; `price_rounding_step` |
+| Checkout `0004` (en planeación) | `orders.fx_rate_to_bob` congelado por pedido; `order_items` snapshot |
+| Pagos `0005` | Emite `order.paid` en `post_payment`; `payments.method_code`; reembolso |
+| Antifraude `0006` | Consume `order.paid`; emite `order.release` en `fulfillment`; retención `retencion`/`demora` |
+| Entrega/Chat `0007` (en paralelo) | **Define** `ProviderFulfillmentPort`; al escribir esto solo existe `specs/entrega-chat/explore.md` (sin puerto aún) → puerto propuesto mínimo marcado **RECONCILIAR** |
+
+---
+
+## 2. Dirección cerrada (no reabrir)
+
+1. **API v2 únicamente**; precios en **USD**; saldo **prepago** vía `GET /balance`.
+2. Saldo bajo: **alertar** y **ocultar productos**; umbral en `store_settings.provider_low_balance_usd`.
+3. **No hay webhooks de stock**: solo `order.completed` y `order.failed`. La disponibilidad se mantiene por **sync periódico** (10–15 min) al espejo `provider_variants`/`provider_sync_runs`.
+4. **Sync nunca publica**: escribe solo el espejo; el admin habilita cada variante (`is_enabled`).
+5. **Single-flight**: advisory lock de un solo vuelo; dos corridas simultáneas → una ejecuta.
+6. Idempotencia de creación: `order_id = <order_item_id>-<attempt_no>`. **Nunca** crear una segunda orden mientras la primera esté `processing` o en estado **desconocido** (único daño real: comprar doble).
+7. Webhook: **body crudo** + `timingSafeEqual`; el webhook solo **dispara** y luego `GET /orders/:id`; no trae id de evento → `event_id = <order_id>:<status>`.
+8. Sondeo lento de respaldo con **backoff + jitter**.
+9. `timeout`/`5xx`/`429` → **reintento automático** (misma clave). `400` → `fulfillment_failed` + **alerta** + resolución por chat (entrega manual o reembolso). Un job reintenta cuando se recupera el saldo; **sin botón manual**.
+10. Errores de negocio del proveedor: **todos comparten un 400**; no parsear texto para decidir lógica; **no** reenviar texto del proveedor al cliente.
+11. Una llave activa por usuario de Vemper; llaves distintas por tienda (env).
+12. Imágenes del proveedor se **re-suben a Cloudinary propio**; solo se guarda `public_id`.
+13. **El proveedor es invisible para el cliente**: nombre, ids y errores.
+
+---
+
+## 3. Blast radius
+
+| Superficie | Qué toca esta fase |
+|---|---|
+| `product_variants` | CHECKs relajados en `0008`; linking admin; `cost_amount`/`cost_currency` actualizados desde el espejo; **precio nunca almacenado** por Vemper |
+| `provider_variants` | upsert del sync; `image_public_id` nuevo |
+| `provider_sync_runs` | corrida + saldo; alerta de saldo bajo |
+| `provider_orders` | ciclo de creación/reintento/estado desconocido |
+| `provider_requests` | observabilidad + retención |
+| `webhook_events` | firma + inserción idempotente |
+| `deliveries` | entrega del proveedor (contenido cifrado) |
+| `store_settings` | umbral ya existe; estado de alerta nuevo |
+| `v_variant_availability` | **redefinición** para ocultar por saldo bajo (RECONCILIAR con Catálogo) |
+| Front admin | linking de variantes; alertas de saldo/fallo |
+| Jobs/cron | `vemper-sync`, `vemper-tick` (Dokploy, nivel 1) |
+
+**No** se toca: `orders`, `payments`, `wallet_ledger`, `fraud_*`, `sessions`, `schema.sql` canónico.
+
+---
+
+## 4. Riesgo / dominio
+
+| Eje | Valor |
+|---|---|
+| Tamaño | **Grande** (varios archivos, capas, flujos conectados) |
+| Riesgo | **ALTO** — dinero (saldo prepago y costo), fulfillment, webhooks, idempotencia, proveedor externo |
+| Dominio | Alto — ciclo de orden con estados desconocidos, reconciliación con Catálogo, single-flight |
+| Tests hoy | Cero sobre proveedor. Camino crítico → nivel 3 + recuperación de fallo parcial + segundo eje (concurrencia/contrato/tiempo) + mutation |
+
+---
+
+## 5. Flujos conectados
+
+| Flujo | En scope |
+|---|---|
+| Cliente HTTP con timeouts y clasificación de errores | **SÍ** |
+| Sync + espejo + saldo + imágenes Cloudinary | **SÍ** |
+| Linking admin de variantes + precio derivado (modelo Catálogo) | **SÍ** |
+| `ProviderFulfillmentPort` (crear orden, estado, entrega) | **SÍ** (puerto mínimo RECONCILIAR con `0007`) |
+| Webhook + sondeo con backoff/jitter | **SÍ** |
+| Alertas saldo bajo / fallo + observabilidad + retención | **SÍ** |
+| Cobro/reembolso | **NO** (Pagos `0005`) |
+| Release antifraude | **NO** (consumidor; `0006` emite) |
+| Checkout freeze `fx_rate_to_bob` | **NO** (`0004`); consumimos el tipo de cambio del resolver de Catálogo |
+
+---
+
+## 6. Seguridad situacional detectada
+
+- **Authz por función**: linking de variantes solo `admin`; rate limit en la acción.
+- **Allowlist de escritura**: linking solo campos permitidos (`fulfillment_type`, `provider_variant_id`, `input_schema`, slots de margen/modo, `is_enabled`); nunca body entero.
+- **Webhook**: verificar firma sobre body crudo en tiempo constante; insertar solo con firma válida; inválidos al log de seguridad (no ocupan `event_id`).
+- **Secretos**: API key y secreto de webhook solo en env; nunca en logs (`provider_requests.error` se redacta).
+- **SSRF**: URLs de imagen del proveedor se descargan con allowlist de host/HTTPS y límite de tamaño.
+- **Idempotencia** en órdenes, webhooks y movimientos (aquí: órdenes y webhooks).
+- **El proveedor nunca visible**: DTOs de cliente y mensajes de error no exponen nombre, ids ni texto del proveedor.
+- **Retención**: `provider_requests` 90 días; purga en lote; `webhook_events` append-only de negocio.
+
+---
+
+## 7. NO VERIFICADO (tareas de verificación, no supuestos)
+
+Ninguna llamada real en esta sesión. Se ejecutarán como llamadas de **solo lectura** por el usuario con credenciales:
+
+| ID | Dato no confirmado | Bloquea |
+|---|---|---|
+| **NV-1** | `external_order_id` vs el `order_id` que enviamos: la documentación los mezcla. ¿Qué devuelve create y qué pide `GET /orders/:id`? | U5 (creación), U6 (webhook/sondeo) |
+| **NV-2** | Forma real del payload de ejemplo de create-order (campos obligatorios, tipos, cómo viaja `order_id`). | U5 |
+| **NV-3** | Límite de tasa de `GET /orders/:id` (headers/cuota). | U6 (sondeo), U2 (backoff) |
+| **NV-4** | Campo exacto que pide cada producto de recarga; debe coincidir con la key del `input_schema` de la variante. | U4 (linking/field mapping) |
+| **NV-5** | Formato exacto de autenticación (header/nombre de la llave). | U2 |
+| **NV-6** | Esquema y header de firma del webhook (algoritmo, campo del body). El hecho cerrado solo fija "body crudo + `timingSafeEqual`". | U6 |
+| **NV-7** | Forma del payload de `order.completed`/`order.failed` (campos y estado). | U6 |
+
+> Regla: si una unidad depende de un NV no resuelto, **no arranca**; se documenta en `STATUS.md` como pregunta abierta. Nunca se inventa el campo.
+
+---
+
+## 8. Tensiones / reconciliaciones
+
+1. **Catálogo `0003` vs baseline**: `price_mode`/`commission_pct`/`list_price` quedan **legado**; `0008` relaja los CHECKs sin tocar el modelo de 4 slots. Ver `design.md` §3.
+2. **`v_variant_availability`**: su redefinición para saldo bajo debe ser consumida por Catálogo; se marca **RECONCILIAR** (Catálogo aún no aplicado).
+3. **`ProviderFulfillmentPort`**: `entrega-chat` (`0007`) lo define; no existe en disco. Se propone mínimo y se marca **RECONCILIAR**.
+4. **Saldo desconocido**: si el sync nunca corrió o `balance` es NULL, la visibilidad no se oculta (fail-open de catálogo) pero se alerta estado `unknown`. Decisión a validar con DEV.
+5. **`schema.sql` y `notes.md` están modificados en el worktree** por otra sesión; esta fase **no** los toca ni los commitea.
+
+---
+
+## 9. Verdict
+
+Riesgo ALTO con dirección cerrada. Propose **omitido** por pedido explícito (hechos cerrados). Pasa a `spec.md`.
+
+📚 Referencias: [schema.sql, 0001_baseline, 0002_sessions, specs/catalogo, specs/pagos, specs/antifraude, specs/acceso, specs/checkout, specs/checkout-pago, specs/checkout-ui, jobs-scheduling, error-contract, mutation-testing, database/notes, codegraph]
