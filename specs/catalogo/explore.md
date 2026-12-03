@@ -1,7 +1,7 @@
 # Explore — Catálogo y precios (PlayNexStore)
 
 > Feature: `catalogo` · Repo: ecommerce · Fecha: 2026-12-03  
-> **ENMIENDA stakeholders (2026-12-03, 2ª):** invalida `auto_convert` + 4 montos siempre almacenados. Nueva dirección: **4 precios** (client/reseller × BOB/USD), cada uno **MANUAL** (almacenado) o **DERIVADO** = costo × (1+margen) calculado en servidor al leer y al comprar; nunca persistido ni recalculado en batch. Sin descuentos por variante/fechas, sin `reseller_discount_pct`, sin piso `min_margin_pct` como mecanismo aparte. Validación única: precio ≥ costo cuando el costo es conocido. Migración **`0003`** (Acceso ya aplicó `0002_sessions`).
+> **ENMIENDA stakeholders (2026-12-03, 2ª + corta FX/Vemper):** **4 precios** (client/reseller × BOB/USD), cada uno **MANUAL** (almacenado) o **DERIVADO** = costo × (1+margen) calculado en servidor al leer y al comprar; nunca persistido ni recalculado en batch. Sin descuentos por variante/fechas, sin `reseller_discount_pct`, sin piso `min_margin_pct` como mecanismo aparte. Validación única: precio ≥ costo cuando el costo es conocido. Migración **`0003`** (Acceso ya aplicó `0002_sessions`). Checkout congela `fx_rate_to_bob` **SIEMPRE** (BOB y USD). Vemper `0008` redefine `v_variant_availability` (Catálogo consume); `price_mode`/`commission_pct`/`list_price` = LEGADO.
 
 ## Memoria previa consultada
 
@@ -65,8 +65,9 @@ Dirección nueva: el front **nunca** elige columna ni convierte; recibe `Resolve
 6. Eliminados del resolver: descuentos variante/fechas, `reseller_discount_pct`, piso `min_margin_pct` aparte.
 7. Validación única: si hay costo, precio resuelto ≥ costo en esa moneda (`PRICE_BELOW_COST`).
 8. Visibilidad: guest/customer/admin-en-tienda → audiencia `client`; reseller solo con sesión `reseller`. Caché por rol + moneda.
-9. Contrato `ResolvedUnitPrice` para Checkout/Pagos. Pedido congela amount+currency+`fx_rate_to_bob` (Checkout `0004`).
+9. Contrato `ResolvedUnitPrice` para Checkout/Pagos. Pedido congela amount+currency+`fx_rate_to_bob` **SIEMPRE** (BOB y USD; Checkout `0004`).
 10. Sin cablear create order / adapters en apply Catálogo.
+11. Vemper `0008`: redefine `v_variant_availability` (Catálogo consume); linking `provider_*` fuera de A3; `price_mode`/`commission_pct`/`list_price` = LEGADO.
 
 ---
 
@@ -122,10 +123,10 @@ Cero sobre resolver/FX. Camino crítico → nivel 3 + mutation + invariante conv
 
 ## 8. Tensiones
 
-1. Enmienda previa `auto_convert` / migración `0002_catalogo` → **invalidada**; numeración corregida a **`0003`**.
-2. `specs/checkout/` ausente; schema orders solo BOB; checkout-pago UI desalineada — diferido Checkout.
-3. Mock VES vs dominio BOB.
-4. Apply necesita Acceso en main.
+1. Schema `orders.currency` CHECK solo BOB y UI checkout-pago desalineada — diferido Checkout `0004` (congela `fx_rate_to_bob` SIEMPRE).
+2. Mock VES vs dominio BOB|USD.
+3. Apply necesita Acceso en main.
+4. Vemper redefine `v_variant_availability` y el linking `provider_*`; Catálogo solo consume / no redefine (anotaciones a/b/c en spec).
 
 ---
 

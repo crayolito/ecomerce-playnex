@@ -1,8 +1,8 @@
 # Design — Catálogo y precios (PlayNexStore)
 
-> Feature: `catalogo` · Enmienda stakeholders **2ª** (2026-12-03) · **Aprobación DEV: PENDIENTE** (gate sin sellar)  
+> Feature: `catalogo` · Enmienda stakeholders **2ª** + corta FX/Vemper (2026-12-03) · **Aprobación DEV: PENDIENTE** (gate sin sellar)  
 > Fuentes: `specs/catalogo/explore.md` + `specs/catalogo/spec.md`  
-> Invalida: design con `auto_convert` + migración `0002_catalogo`; numeración corregida a **`0003`**.
+> Migración **`0003_catalogo_precios.sql`** (post Acceso `0002_sessions`).
 
 ## 1. Capas y ubicación
 
@@ -134,9 +134,14 @@ Invalidación: A3 precios / A-FX / A4 step → `revalidateTag('catalog:price*')`
 
 | Permitido | Rechazado |
 |---|---|
-| 4 slots (modo + monto o margen), `is_enabled`, `input_schema` v1, fulfillment `own_stock`\|`manual_chat`, `price_mode=fixed` | `provider_*` write, `price_mode=commission`, commission, Vemper sync |
+| 4 slots (modo + monto o margen), `is_enabled`, `input_schema` v1, fulfillment `own_stock`\|`manual_chat`, `price_mode=fixed` (marcador CHECK, no precio) | `provider_*` write, `price_mode=commission`, commission, Vemper sync |
 
 Derivado: UI puede mostrar preview servidor; **no** persistir amount calculado.
+
+**Cruce Vemper (Catálogo no redefine):**
+- **(a)** `v_variant_availability`: la redefine Vemper `0008` (fail-closed por saldo). Catálogo la **consume**; `0003` no hace `CREATE OR REPLACE`.
+- **(b)** Linking variante↔`provider_variants` y slots derivados de `provider_*` = superficie `admin/proveedores` (Vemper), fuera de A3.
+- **(c)** `price_mode` / `commission_pct` / `list_price` = **LEGADO** (Vemper `0008`): sin DROP en `0003`; resolver no los lee para cobrar; backfill BOB desde `list_price` se mantiene.
 
 ### 6.2 FX (A-FX)
 
@@ -157,10 +162,15 @@ Admin + rate limit + `audit_log` allowlist (patrón Acceso).
 Catalog.resolve → ResolvedUnitPrice
 
 Checkout (0004):
-  re-resolve en TX create; congela amount + currency + orders.fx_rate_to_bob
+  re-resolve en TX create
+  congela amount + currency + orders.fx_rate_to_bob SIEMPRE (BOB y USD)
+  numeric(14,6) NOT NULL > 0; nunca fx=1
+  sin fila exchange_rates → FX_RATE_MISSING (no crea pedido)
+  ResolvedUnitPrice.fxRateUsed puede ser null (slot sin conversión) — distinto de la columna del pedido
 
 Pagos:
-  cobra orders.total en orders.currency; reembolso wallet BOB usa fx congelado (fase Pagos)
+  cobra orders.total en orders.currency
+  reembolso: user_id → wallet BOB (USD × fx_rate_to_bob congelado); invitado → original_method manual
 ```
 
 ## 8. Testing
@@ -186,7 +196,7 @@ Harness: `playnex_test`; migraciones `0001`+`0002`+`0003` en integración post-M
 
 | # | Ítem | Dueño |
 |---|---|---|
-| 1 | Freeze create order + `fx_rate_to_bob` | Checkout `0004` |
+| 1 | Freeze create order + `fx_rate_to_bob` **SIEMPRE** (BOB y USD) | Checkout `0004` |
 | 2 | Job Cloudinary delete imágenes | Catálogo ops |
 
 ## 11. Checkpoint

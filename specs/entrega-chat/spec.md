@@ -168,6 +168,8 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 | **AC-E10** | `orders.needs_attention` se eleva a `true` ante fallo; Entrega **nunca** lo baja (no pisa señales de Pagos). |
 | **AC-E11** | `awaiting_manual` con antigüedad ≥ `manual_fulfillment_alert_minutes` y **sin** conversación `manual_request` abierta del ítem → aparece en la vista admin de atención (señal derivada) una sola vez por ventana. |
 | **AC-E12** | `orders.completed_at` se setea solo al completar; un pedido `cancelled` no se “completa”. |
+| **AC-E13** | `flattenForView` sobre unidad Admin **D2** `{ v:1, fields:[{label,value}] }` emite **una fila `{label,value}` por campo** (orden preservado); **no** incluye `v` ni JSON crudo. Límites de vista: ≤20 campos/unidad, label ≤40, value ≤2000, máx **50** filas totales (exceso se trunca en la vista; el blob almacenado no se muta). Passthrough: Entrega **no** valida ni reescribe el contenido al armar `units[]`. |
+| **AC-E14** | `flattenForView` se exporta desde `src/features/entrega/domain/content-envelope.ts` con `import "server-only"` e es importable por `features/cuenta` (cierra `Q-ENTREGA-FLATTEN-EXPORT`). Tests usan `scripts/stub-server-only.mjs`. |
 
 ## AC — Chat
 
@@ -220,7 +222,8 @@ Sin más diferidos. Ninguno bloquea un camino crítico.
 | ID | Pregunta | Estado | Dueño |
 |---|---|---|---|
 | `Q-KEYRING-KEY-SOURCE` | Origen de la clave AES-256. **RESUELTA por diseño**: cargador server-only único que lee `PLAYNEX_DATA_KEYRING` como **keyring con byte de versión de clave** (una clave distinta por tienda); jamás en BD ni en logs; **Unidad 0** de `tasks.md`. La clave real la aporta el usuario | **RESUELTA (diseño)** | Entrega/U0 (sin clave → `own_stock` falla tipado + alerta) |
-| `Q-STOCK-PAYLOAD-SHAPE` | Shape JSON de `stock_units.payload_enc` | **NO VERIFICADO** | Catálogo/inventario |
+| `Q-STOCK-PAYLOAD-SHAPE` | Shape JSON de `stock_units.payload_enc` | **CERRADA (vista)** — Admin D2 `{v:1,fields[]}`; Entrega aplana en vista y hace **passthrough** del blob (no valida/reescribe) | Admin produce; Entrega consume |
+| `Q-ENTREGA-FLATTEN-EXPORT` | Path importable de `flattenForView` | **CERRADA** — `src/features/entrega/domain/content-envelope.ts` (`server-only`) | Entrega (Cuenta importa) |
 | `Q-VEMPER-FULFILLMENT-API` | Endpoints/payloads/semántica de Vemper | **NO VERIFICADO** | Vemper |
 | `Q-PROVIDER-SETTLEMENT` | Pago al proveedor y política de reintento definitivo | **NO VERIFICADO** | Pagos/Vemper |
 | `Q-CHECKOUT-ORDER-ISSUE-INDEX` | Si `0004` crea “unique order_issue open” | **NO VERIFICADO** | Checkout (apply coordina) |

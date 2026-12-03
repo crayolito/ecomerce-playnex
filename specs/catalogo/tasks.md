@@ -1,7 +1,7 @@
 # Tasks — Catálogo y precios (PlayNexStore)
 
-> Enmienda stakeholders **2ª** (2026-12-03) · Apply **bloqueado** hasta: aprobación DEV spec+design + `sdd-gate approve` + Acceso en `main`.  
-> Esta sesión: **solo artefactos**; no implementar código.
+> Enmienda stakeholders **2ª** + corta FX/Vemper (2026-12-03) · Apply **bloqueado** hasta: aprobación DEV spec+design + `sdd-gate approve` + Acceso en `main`.  
+> Esta sesión: **solo artefactos**; no implementar código. Freeze `fx_rate_to_bob` = **SIEMPRE** (contrato Checkout).
 
 ## Preflight
 
@@ -21,7 +21,7 @@
 - No TODO/stubs de producción.
 - Máx. **2** diferidos (spec).
 
-**Contrato only:** Checkout freeze; Pagos cobro — no cablear en apply Catálogo.
+**Contrato only:** Checkout freeze `fx_rate_to_bob` SIEMPRE (BOB y USD); Pagos cobro — no cablear en apply Catálogo. Consumir `v_variant_availability` (Vemper redefine); no redefinir en `0003`.
 
 ---
 

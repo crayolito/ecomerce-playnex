@@ -1,12 +1,12 @@
-# STATUS — Catálogo (enmienda 2ª, 2026-12-03)
+# STATUS — Catálogo (enmienda 2ª + corta FX/Vemper, 2026-12-03)
 
 ## Estado del ciclo
 
 | Artefacto | Estado |
 |---|---|
-| `explore.md` | OK — contiene **ENMIENDA stakeholders (2026-12-03, 2ª)** y migración **`0003`** |
+| `explore.md` | OK — migración **`0003`**; freeze FX SIEMPRE; cruce Vemper (a)(b)(c) |
 | `spec.md` | Reescrito — **aprobación DEV PENDIENTE** |
-| `design.md` | Reescrito (`0003`, manual/derivado) — **PENDIENTE** |
+| `design.md` | Reescrito (`0003`, manual/derivado, freeze SIEMPRE) — **PENDIENTE** |
 | `tasks.md` | Alineado `0003` — apply bloqueado |
 | Código / migración `0003` | **No empezado** |
 | Gate `sdd-gate approve` | **SIN sellar** |
@@ -17,27 +17,35 @@ Propose: omitido (dirección cerrada).
 
 ---
 
-## Decisiones registradas (2ª enmienda)
+## Decisiones registradas (2ª + corta)
 
 - Cuatro precios por variante; cada slot **manual** (monto almacenado) o **derivado** (cost×(1+margin)); derivado solo en servidor al leer/comprar.
 - **Eliminado:** descuentos variante/fechas, `reseller_discount_pct`, `min_margin_pct` como piso. Validación: precio ≥ costo conocido.
 - Migración **`0003_catalogo_precios.sql`** (post `0002_sessions`, pre Checkout `0004`).
-- `ResolvedUnitPrice` sin costo/margen/provider en DTO público.
+- `ResolvedUnitPrice` sin costo/margen/provider en DTO público; `fxRateUsed` puede ser `null` (distinto de `orders.fx_rate_to_bob`).
 - Visibilidad: client sin reseller session; caché rol+moneda.
-- Diferidos (2): Checkout freeze; Cloudinary delete job.
+- **`orders.fx_rate_to_bob` se congela SIEMPRE** (BOB y USD) en Checkout `0004`; nunca centinela `1`; sin tasa → `FX_RATE_MISSING`.
+- **(a)** Vemper redefine `v_variant_availability` (fail-closed por saldo); Catálogo la consume; `0003` no la redefine.
+- **(b)** Linking variante↔`provider_variants` y slots derivados `provider_*` = superficie admin Vemper, fuera del allowlist A3.
+- **(c)** `price_mode` / `commission_pct` / `list_price` = **LEGADO** (Vemper `0008`); sin DROP; resolver no los lee para cobrar.
+- Diferidos (2): Checkout freeze (implementación); Cloudinary delete job.
 
 ---
 
-## Tabla cruzada Catálogo ↔ Pagos ↔ vecinos
+## Tabla de cruce FINAL (Catálogo ↔ Checkout ↔ Pagos ↔ Vemper ↔ vecinos)
 
-| Tema | Catálogo | Pagos | Diferencias pendientes (Checkout / Antifraude) |
-|---|---|---|---|
-| Moneda | Display BOB\|USD; VES prohibido | Pedido BOB\|USD; BOB→qr_bob\|wallet; USD→binance_pay | Schema orders.currency CHECK solo BOB. checkout-pago UI PayPal+amountCentavos. Antifraude umbrales BOB; copy reseller menciona descuento |
-| Campos moneda/FX | 4 slots + ResolvedUnitPrice + exchange_rates + price_rounding_step | payments.currency=orders.currency; amount_expected in order currency; amount_bob NOT NULL; Binance snapshot aparte | Checkout must add orders.fx_rate_to_bob in 0004; order_items still has promo/reseller discount pcts |
-| Tipo de cambio | Latest USD→BOB for derived+cost floor | Refund USD uses frozen order rate | Antifraude still uses live rate for score — fix in their session |
-| Estados | Does not write orders | pending_payment→paid\|expired | Checkout owns until pending_payment; Antifraude keeps paid during delay/hold |
-| Evento pagado | N/A | Inserts order.paid post_payment | Antifraude consumes; reject still says wallet only user+BOB and original_method guest/USD — conflicts |
-| Migraciones | 0003 | 0005 | 0002 sessions applied; Checkout 0004; Antifraude 0006 |
+| Tema | Valor cerrado |
+|---|---|
+| Moneda | Display y pedido `BOB`\|`USD` (`0004` relaja CHECK). VES prohibido. BOB→`qr_bob`\|`wallet`; USD→`binance_pay`. |
+| Columna FX congelada | `orders.fx_rate_to_bob numeric(14,6) NOT NULL > 0`, congelada **SIEMPRE** (BOB y USD), la crea Checkout `0004`. Distintas: `payments.rate_to_bob` (informativo), `order_items.cost_fx_rate` (NULL si BOB), `exchange_rates.rate` (vigente), `ResolvedUnitPrice.fxRateUsed` (puede ser null). |
+| Precios Catálogo | 4 slots + `ResolvedUnitPrice` + `exchange_rates` + `price_rounding_step`. Resolver no usa `list_price`/`price_mode`/`commission_pct` para cobrar. |
+| **(a) Disponibilidad** | Vemper `0008` **redefine** `v_variant_availability` (fail-closed por saldo). Catálogo y Entrega **consumen**; `0003` no hace `CREATE OR REPLACE`. |
+| **(b) Linking provider** | Variante↔`provider_variants` + slots derivados `provider_*` = admin Vemper (`admin/proveedores`). Allowlist A3 sigue rechazando `provider_*`/commission. |
+| **(c) LEGADO** | `price_mode` / `commission_pct` / `list_price` quedan LEGADO (Vemper `0008`); sin DROP en `0003`; backfill BOB desde `list_price` se mantiene. |
+| Estados del pedido | Catálogo no escribe `orders`. `pending_payment`/`expired` = Checkout; `paid` = Pagos; `fulfilling`/`completed` = Entrega; `cancelled` = Antifraude(reject)/soporte. |
+| Evento pagado | Pagos inserta job `order.paid` (`queue=post_payment`). Antifraude consume → `order.release`. |
+| Reembolsos | `user_id` → wallet BOB (USD: `total × fx_rate_to_bob` congelado, half-up 14,2). Invitado → `original_method` manual. **Q-GUEST-REFUND cerrada** en Pagos. |
+| Migraciones | Acceso `0002` → Catálogo `0003` → Checkout `0004` → Pagos `0005` → Antifraude `0006` → Entrega `0007` → Vemper `0008`. |
 
 ---
 
@@ -45,20 +53,21 @@ Propose: omitido (dirección cerrada).
 
 ```mermaid
 flowchart TB
-  subgraph catalogo [Catálogo 0003]
+  subgraph catalogo [Catalogo 0003]
     R[Resolver manual/derivado] --> DTO[ResolvedUnitPrice]
   end
   subgraph checkout [Checkout 0004]
-    DTO --> CO[Create order: freeze amount+currency+fx_rate_to_bob]
+    DTO --> CO[Create order: freeze amount+currency+fx_rate_to_bob ALWAYS]
     CO --> PP[pending_payment]
   end
   subgraph pagos [Pagos 0005]
     PP -->|confirm adapters| PAID[orders.paid]
     PAID --> JOB[insert job order.paid queue post_payment]
   end
-  subgraph vecinos [Vecinos sin editar en estas specs]
+  subgraph vecinos [Vecinos]
     JOB --> AF[Antifraude 0006]
-    AF --> ENT[Entrega]
+    AF --> ENT[Entrega 0007]
+    V[Vemper 0008] -->|redefine v_variant_availability| CAT_VIEW[Catalogo consume vista]
   end
 ```
 
@@ -75,10 +84,17 @@ flowchart LR
 
 | # | Ítem | Dueño | Disparador |
 |---|---|---|---|
-| 1 | Create order re-resuelve; `orders.currency` BOB\|USD; freeze `fx_rate_to_bob` | Checkout `0004` | Gate Catálogo + apply |
+| 1 | Create order re-resuelve; `orders.currency` BOB\|USD; freeze `fx_rate_to_bob` **SIEMPRE** | Checkout `0004` | Gate Catálogo + apply |
 | 2 | Job hard-delete `product_images` + Cloudinary | Catálogo ops | Post-CRUD imágenes |
 
 ---
+
+## Enmienda corta (2026-12-03)
+
+- Freeze FX condicional → **SIEMPRE** (BOB y USD).
+- Anotaciones (a)(b)(c) Vemper; tabla de cruce FINAL sin contradicciones con Pagos/Checkout/Entrega.
+- Commit pathspec: `specs/catalogo/` **y** `specs/entrega-chat/` (misma enmienda).
+- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**.
 
 ## Qué falta aprobar
 

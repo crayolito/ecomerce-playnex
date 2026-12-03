@@ -61,13 +61,13 @@
 
 ## Unidad 2 — Dominio puro de Entrega
 
-**AC:** AC-E1, AC-E2, AC-E9, AC-E12, AC-T1.
+**AC:** AC-E1, AC-E2, AC-E9, AC-E12, AC-E13, AC-E14, AC-T1.
 
 - [ ] 2.1 `entrega/domain/types.ts` (estados, planes, códigos).
 - [ ] 2.2 `entrega/domain/order-state.ts` (`nextOrderState`, atención monótona).
 - [ ] 2.3 `entrega/domain/delivery-plan.ts` (`planItem` por `fulfillment_type`).
-- [ ] 2.4 `entrega/domain/content-envelope.ts` (envelope v1 + `flattenForView` allowlist).
-- [ ] 2.5 Tests unitarios: transiciones, todos cancelados, mezcla, quantity, límites de flatten.
+- [ ] 2.4 `src/features/entrega/domain/content-envelope.ts`: `import "server-only"`; envelope v1; `export function flattenForView` (importable por Cuenta). D2 `{v:1,fields[]}` → filas `{label,value}`; passthrough (no muta input); fallback no-D2; topes vista ≤20 campos / label≤40 / value≤2000 / máx 50 filas.
+- [ ] 2.5 Tests unitarios: transiciones, todos cancelados, mezcla, quantity; **flatten D2** (filas label/value, sin `v`, topes 20/40/2000/50, input intacto); fallback no-D2; módulo carga con `scripts/stub-server-only.mjs`.
 
 **MUTATION OBLIGATORIA:** `order-state.ts`, `delivery-plan.ts`.
 
@@ -141,13 +141,13 @@
 
 ## Unidad 8 — Vista cliente del contenido entregado
 
-**AC:** AC-S3, AC-S4, AC-E3.
+**AC:** AC-S3, AC-S4, AC-E3, AC-E13, AC-E14.
 
-- [ ] 8.1 `entrega/application/get-order-delivery-view.ts`: autoriza dueño/token; descifra; `flattenForView`; DTO allowlist.
+- [ ] 8.1 `entrega/application/get-order-delivery-view.ts`: autoriza dueño/token; descifra; `flattenForView` (import del módulo U2); DTO allowlist.
 - [ ] 8.2 Cablear `/pedido/[id]` (RSC) a datos reales; `no-store`; estados `awaiting_manual|delivered|failed|processing`.
 - [ ] 8.3 Reusar `CredentialsSection`/`CredentialFields`/`ManualDeliveryPending`/`StatusBanner`; sin cambios de tokens.
 - [ ] 8.4 Copy de `failed` genérico (sin `failure_reason`).
-- [ ] 8.5 Tests: dueño OK, invitado con token OK, sin token 403/404, admin **no** ve contenido.
+- [ ] 8.5 Tests: dueño OK, invitado con token OK, sin token 403/404, admin **no** ve contenido; unidad D2 importada ⇒ filas `{label,value}` en el DTO (sin `v` ni JSON crudo).
 
 **Mutation OBLIGATORIA:** `canRevealOrderContent` (en `access-policy`, compartida con chat).
 

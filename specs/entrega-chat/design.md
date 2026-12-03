@@ -91,7 +91,7 @@ src/features/entrega/
     types.ts
     delivery-plan.ts        # qué hacer por fulfillment_type
     order-state.ts          # paid→fulfilling→completed + attention
-    content-envelope.ts     # envelope v1 + flatten allowlist
+    content-envelope.ts     # envelope v1 + flattenForView (server-only export; D2 + passthrough)
     errors.ts
   application/
     consume-release.ts      # orquesta TX-Release + llamadas fuera de TX
@@ -306,18 +306,22 @@ Reglas:
 ### 5.3 Envelope de contenido (v1)
 
 ```ts
+type StockUnitPayloadV1 = { v: 1; fields: Array<{ label: string; value: string }> }; // Admin D2
+
 type DeliveredContentV1 =
-  | { v: 1; kind: "stock"; units: unknown[] }                       // una entrada por unidad reservada
+  | { v: 1; kind: "stock"; units: unknown[] }                       // una entrada por unidad reservada (passthrough)
   | { v: 1; kind: "manual"; fields: Array<{ label: string; value: string }> }
   | { v: 1; kind: "provider"; result: unknown };
 ```
 
-- Entrega **no interpreta** el JSON de `stock_units.payload_enc` (`Q-STOCK-PAYLOAD-SHAPE` NO VERIFICADO): lo descifra y lo coloca tal cual en `units[]`. No reescribe ni normaliza el contenido.
-- `flattenForView(content)` (server-only) produce `{label,value}[]` con allowlist:
-  - `manual.fields` → tal cual (labels de un catálogo fijo, `value` ≤ 2000 chars).
-  - `stock.units` → primitivas: `Código N`; objetos: una fila por clave primitiva (máx. 20 claves, valor ≤ 2000 chars); estructuras anidadas → `JSON.stringify` truncado.
-  - `provider.result` → mismo criterio que `stock`.
-  - Máximo 50 filas. Nunca se devuelve el blob ni bytes.
+- **Almacenamiento (passthrough):** al armar `{ v:1, kind:"stock", units }`, cada `payload_enc` descifrado se copia **tal cual** en `units[]`. Entrega **no valida, no normaliza y no reescribe** el blob (`Q-STOCK-PAYLOAD-SHAPE`: vista = Admin D2; blob = passthrough).
+- **Export:** `flattenForView` vive en `src/features/entrega/domain/content-envelope.ts` con `import "server-only"` y se exporta para que **Cuenta** lo importe (cierra `Q-ENTREGA-FLATTEN-EXPORT`). Una sola implementación; tests con `scripts/stub-server-only.mjs`.
+- `flattenForView(content)` produce `{label,value}[]` (nunca blob ni bytes). Límites **solo de la vista** (excederlos no falla la entrega ni muta el input):
+  - `manual.fields` → filas `{label,value}` (value ≤ 2000).
+  - `stock.units` con forma Admin **D2** `{ v:1, fields:[{label,value}] }` → **una fila `{label,value}` por campo**, en orden; **no** emite `v` ni JSON crudo. Por unidad: ≤20 campos; label ≤40 (recorte); value ≤2000 (recorte). Campo que no sea `{label,value}` string → omitido de la vista.
+  - Unidad **no-D2** → fallback: primitivas `Código N`; objetos: una fila por clave primitiva (máx. 20 claves, valor ≤ 2000); anidadas → `JSON.stringify` truncado.
+  - `provider.result` → mismo criterio que unidad no-D2.
+  - Tope global **50 filas** en todo el aplanado.
 
 ### 5.4 Política de acceso (pura)
 
@@ -553,6 +557,7 @@ Texto visible = catálogo del cliente; `detail` sin internals (patrón `sanitize
 | `entrega/infra/keyring.ts` (wrapper) | Encode/decode y manejo de error tipado |
 | `chat/domain/access-policy.ts` | Dueño/token/admin (IDOR) |
 | `chat/application/post-message.ts` | Guardas de estado + participante |
+| `entrega/domain/content-envelope.ts` (`flattenForView`) | D2 → filas label/value; topes vista; passthrough (no muta input) |
 
 ### Nivel 3 (integración `playnex_test`)
 
@@ -585,7 +590,7 @@ Harness: BD efímera local Docker / `playnex_test` (gated). Prohibido target QA/
 | P2 | Checkout `0004` “unique order_issue open” | `IF NOT EXISTS` + verificación en apply |
 | P3 | Grants de `jobs`, `stock_units`, `provider_orders` | Verificar en apply (no se asumen) |
 | P4 | `Q-KEYRING-KEY-SOURCE` | **RESUELTO por diseño** (§3.1): cargador server-only único, keyring con byte de versión, clave por tienda. Sin clave real (la aporta el DEV) no se descifra stock: falla tipada + alerta |
-| P5 | `Q-STOCK-PAYLOAD-SHAPE` **NO VERIFICADO** | Entrega hace passthrough, no interpreta |
+| P5 | `Q-STOCK-PAYLOAD-SHAPE` | Vista = Admin D2 `{v:1,fields[]}`; blob = passthrough (no valida/reescribe). `flattenForView` exportado server-only |
 | P6 | `Q-VEMPER-FULFILLMENT-API` **NO VERIFICADO** | Puerto sin impl activa |
 | P7 | `sdd.paths.json` sin `features/entrega|chat` | Agregar en apply |
 | P8 | `specs/pagos` `Q-GUEST-REFUND` | Esta fase fija `original_method` manual; Pagos alinea |

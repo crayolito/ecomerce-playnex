@@ -1,6 +1,6 @@
 # Spec — Catálogo y precios (PlayNexStore)
 
-> **Estado aprobación:** PENDIENTE DEV (enmienda 2026-12-03, 2ª). Invalidan: aprobación 2026-12-02 (“todo en Bs” + `unit_price()`) y enmienda intermedia `auto_convert` / migración `0002_catalogo`. Gate **sin** sellar.
+> **Estado aprobación:** PENDIENTE DEV (enmienda 2026-12-03, 2ª + corta FX/Vemper). Invalidan: aprobación 2026-12-02 (“todo en Bs” + `unit_price()`). Migración **`0003_catalogo_precios.sql`** (post Acceso `0002_sessions`). Gate **sin** sellar.
 
 ⚠️ FLUJOS SIN COBERTURA (revisar antes de aprobar)
 - Resolver manual/derivado + FX + piso costo → **nivel 3 + mutation + invariante**
@@ -38,7 +38,7 @@ La tienda y el admin viven sobre mocks. El front calcula promo en cliente y mues
 | **L5** | Home: solo destacados (`is_featured`, tope 8). Hero/footer siguen fixture |
 | **A1** | Admin categorías: CRUD soft-delete, authz, audit, rate limit, lista paginada |
 | **A2** | Admin productos: igual + `public_id`/cover. **SIN** upload widget. **SIN** borrar `product_images` |
-| **A3** | Admin variantes: `own_stock`\|`manual_chat`, `price_mode=fixed`, **4 slots** (modo manual/derivado + monto o margen), `is_enabled`, `input_schema` v1; rechaza `provider_*`/commission write. Audit + rate limit |
+| **A3** | Admin variantes: `own_stock`\|`manual_chat`, `price_mode=fixed` (marcador CHECK, **no** precio), **4 slots** (modo manual/derivado + monto o margen), `is_enabled`, `input_schema` v1; rechaza `provider_*`/commission write. Audit + rate limit. Linking `provider_*` ↔ `provider_variants` y slots derivados de variantes proveedor = superficie **Vemper** (`admin/proveedores`), fuera de A3 |
 | **A4** | `store_settings`: **`price_rounding_step`** alimenta redondeo. `reseller_discount_pct` / `min_margin_pct` **fuera del resolver** (UI solo lectura o no expuestos como drivers de precio). TX + audit |
 | **A-FX** | Admin tipo de cambio: INSERT `exchange_rates` (USD→BOB); sin UPDATE/DELETE; invalida caché; rate limit; audit |
 
@@ -52,8 +52,12 @@ La tienda y el admin viven sobre mocks. El front calcula promo en cliente y mues
 - Margen aplica a **cualquier** variante con costo conocido (no solo proveedor). Admin esta fase no da de alta `provider_*` (Won't Vemper).
 - **ELIMINADOS** del resolver (Won't explícito, no diferido): descuentos por variante/fechas, `reseller_discount_pct`, piso `min_margin_pct` como mecanismo aparte. Columnas baseline permanecen; `0003` no las DROPea.
 - Validación única: si costo conocido, `amount >= cost_in_same_currency` (tras redondeo documentado); si no → `PRICE_BELOW_COST` al leer y al comprar. No recalcular solo.
-- Pedido (contrato Checkout): re-resuelve; congela `amount` + `currency` + `orders.fx_rate_to_bob` (tasa vigente al comprar; requerida si el pedido es USD o si la resolución usó FX). Cambios posteriores de precio/FX **no** mutan el snapshot.
+- Pedido (contrato Checkout): re-resuelve; congela `amount` + `currency` + `orders.fx_rate_to_bob` **SIEMPRE** (BOB y USD): `numeric(14,6) NOT NULL > 0`, tasa vigente al comprar, **nunca** el centinela `1`. Sin fila en `exchange_rates` → `FX_RATE_MISSING` y no se crea el pedido. Cambios posteriores de precio/FX **no** mutan el snapshot. Distinto de `ResolvedUnitPrice.fxRateUsed` (puede ser `null` si el slot no convirtió).
 - Pagos (contrato): `currency=BOB` → `qr_bob` / wallet; `currency=USD` → Binance Pay. Catálogo no implementa cobro.
+- **Cruce Vemper (anotaciones; Catálogo no redefine):**
+  - **(a)** Vemper `0008` redefine `v_variant_availability` (fail-closed por saldo). Catálogo **consume** la vista; `0003` **no** hace `CREATE OR REPLACE`.
+  - **(b)** Vínculo variante↔`provider_variants` y slots derivados de `provider_*` = admin Vemper, fuera del allowlist A3.
+  - **(c)** `price_mode` / `commission_pct` / `list_price` quedan **LEGADO** (Vemper `0008`): `0003` no los DROPea; el resolver **no** los lee para cobrar; backfill BOB desde `list_price` se mantiene.
 
 ### Must — caché
 
@@ -83,9 +87,10 @@ La tienda y el admin viven sobre mocks. El front calcula promo en cliente y mues
 
 - Cablear carrito/checkout/create order (solo contrato).
 - Implementar clientes Binance/QR (fase Pagos).
-- Sync Vemper / `price_mode=commission` / UI commission.
+- Sync Vemper / UI commission / alta `provider_*` desde A3 (linking = Vemper).
 - Aplicar descuento variante, reseller% global, o piso `min_margin_pct` en el resolver.
-- DROP `list_price` o función `unit_price` en `0003`.
+- DROP `list_price` / `price_mode` / `commission_pct` o función `unit_price` en `0003` (quedan **LEGADO**).
+- Redefinir `v_variant_availability` en `0003` (dueño: Vemper `0008`).
 - Hard delete filas de negocio; borrar imágenes / job Cloudinary (diferido #2).
 - Upload widget Cloudinary; CMS `page_versions`.
 - Reescribir `specs/checkout-*` / `specs/antifraude/*` / `specs/acceso/*`.
@@ -113,8 +118,8 @@ DTO público **sin** costo, margen, ni datos de proveedor.
 | Consumidor | Obligación |
 |---|---|
 | Catálogo (tienda) | Resuelve para display; moneda del request |
-| Checkout | En TX create: **re-resuelve** ignorando monto cliente; persiste snapshot; expande `orders.currency` a BOB\|USD; congela `orders.fx_rate_to_bob` (migración Checkout `0004`) |
-| Pagos | Cobra `orders.total` en `orders.currency`; reembolso wallet BOB usa tasa congelada del pedido |
+| Checkout | En TX create: **re-resuelve** ignorando monto cliente; persiste snapshot; expande `orders.currency` a BOB\|USD; congela `orders.fx_rate_to_bob` **SIEMPRE** (BOB y USD; migración Checkout `0004`) |
+| Pagos | Cobra `orders.total` en `orders.currency`; reembolso: `user_id` → wallet BOB (USD con `fx_rate_to_bob` congelado); invitado → `original_method` manual |
 
 ## Códigos de error (contrato)
 
@@ -196,13 +201,13 @@ DTO público **sin** costo, margen, ni datos de proveedor.
 
 ## Pedido incompleto / deuda aceptada
 
-Ninguna deuda de pricing abierta: descuentos/reseller%/min_margin quedan **Won't** explícitos (no diferidos). Única pregunta abierta de dinero cross-fase vive en **Pagos** (reembolso invitado).
+Ninguna deuda de pricing abierta: descuentos/reseller%/min_margin quedan **Won't** explícitos (no diferidos). Reembolso invitado = `original_method` manual (**Q-GUEST-REFUND cerrada** en Pagos).
 
 ## Diferidos (2 / máx 3)
 
 | # | Ítem | Dueño | Disparador |
 |---|---|---|---|
-| 1 | Create order re-resuelve; `orders.currency` BOB\|USD; freeze amount+`fx_rate_to_bob` | Checkout | Gate Catálogo + apply `0004` |
+| 1 | Create order re-resuelve; `orders.currency` BOB\|USD; freeze amount+`fx_rate_to_bob` **SIEMPRE** | Checkout | Gate Catálogo + apply `0004` |
 | 2 | Job hard-delete `product_images` + Cloudinary | Catálogo ops | Post-CRUD imágenes + OK retención |
 
 ## Apply gate
@@ -214,7 +219,7 @@ Ninguna deuda de pricing abierta: descuentos/reseller%/min_margin quedan **Won't
 
 ## Preguntas abiertas
 
-Ninguna de Catálogo. (Reembolso guest → ver `specs/pagos`.)
+Ninguna de Catálogo.
 
 ## Prueba de lectura
 

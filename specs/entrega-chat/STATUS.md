@@ -32,6 +32,8 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 - **Reembolsos:** el chat solo **solicita** vía `PaymentRefundPort` (sin montos, sin lógica de dinero); Pagos resuelve y escribe `refunds.conversation_id`. Invitado ⇒ `original_method` manual (decisión cerrada).
 - **Fallos de entrega:** estado en `order_items.fulfillment_status='failed'` + `failure_reason` + `needs_attention`; vista admin propia. Separado de `fraud_decisions` y de la señal de Pagos.
 - **Migración `0007`:** **sí hace falta, pero es chica y aditiva** (3 columnas de settings, 5 índices, `purge_expired_chat`, grants). No crea tablas de entrega/chat: ya existen en `0001`.
+- **Payload stock (Admin D2):** vista = `{ v:1, fields:[{label,value}] }` → una fila por campo en `flattenForView`; blob = **passthrough** (no valida/reescribe). Límites de vista ≤20 campos, label ≤40, value ≤2000, máx 50 filas.
+- **`flattenForView` export:** `src/features/entrega/domain/content-envelope.ts` (`server-only`); Cuenta importa (cierra `Q-ENTREGA-FLATTEN-EXPORT`).
 
 ---
 
@@ -41,9 +43,11 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 |---|---|---|
 | **Antifraude** | Emite `fulfillment/order.release` (`{orderId,paymentId,releasedAt,via}`, dedup `order.release:<orderId>`); Entrega = único consumidor. Rechazo: `releaseStockForOrder` (Checkout) en la TX | Adoptado; no se edita |
 | **Pagos** | Dueño de `paid`; servicio de reembolso recibe `conversationId` y decide monto/destino; escribe `refunds` | Puerto `PaymentRefundPort` |
-| **Checkout** | Reserva `own_stock` (`reserved`+`reserved_until`), emite token de pedido, TTL de reserva | Dependencia de orden `0004` |
-| **Catálogo** | Deja `stock_units.payload_enc` cifrado; shape del JSON no especificado | **NO VERIFICADO** |
-| **Vemper** | Implementa el `ProviderFulfillmentPort` (idéntico); ejecuta el intent `provider_orders` que Entrega inserta (HTTP fuera de TX); llama `completeProviderDelivery` al `completed` | **ALINEADO** (sin RECONCILIAR) |
+| **Checkout** | Reserva `own_stock` (`reserved`+`reserved_until`), emite token de pedido, TTL de reserva; congela `fx_rate_to_bob` SIEMPRE (BOB y USD) | Dependencia de orden `0004` |
+| **Admin** | Produce `stock_units.payload_enc` con envelope **D2** `{v:1,fields[]}` | Vista alineada (AC-E13) |
+| **Catálogo** | Consume `v_variant_availability` (Vemper redefine); no define shape de payload stock | Alineado |
+| **Cuenta** | Importa `flattenForView` server-only; no reimplementa | `Q-ENTREGA-FLATTEN-EXPORT` cerrada |
+| **Vemper** | Implementa el `ProviderFulfillmentPort` (idéntico); ejecuta el intent `provider_orders` que Entrega inserta (HTTP fuera de TX); llama `completeProviderDelivery` al `completed`; redefine `v_variant_availability` fail-closed | **ALINEADO** |
 | **Acceso** | `getSession`, `hashOpaqueToken`/`verifyOpaqueToken`, rate limit, error-contract | Reutilizado tal cual |
 
 ---
@@ -59,7 +63,7 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 
 ---
 
-## Tabla de cruce FINAL (post-alineación con `vemper`)
+## Tabla de cruce FINAL (post-enmienda flatten + alineación Vemper/Catálogo)
 
 | Eje | Entrega (`0007`) | Vemper (`0008`) | Vecino | Sin contradicción |
 |---|---|---|---|---|
@@ -68,17 +72,18 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 | **`provider_orders`** | INSERT intent `pending` + `idempotency_key` en TX-Release | UPDATE `processing/completed/failed/unknown` + `retry_*` + payloads | — | ✔ |
 | **Llamada HTTP al proveedor** | **No** | `fulfill()` **fuera** de TX | — | ✔ (nunca API externa en TX) |
 | **`deliveries` (source='provider')** | Escribe vía `completeProviderDelivery(...)` | Invoca `completeProviderDelivery` al `completed` | — | ✔ (una sola delivery) |
-| **`deliveries` (own_stock/manual)** | Escribe | No toca | — | ✔ |
+| **`deliveries` (own_stock/manual)** | Escribe | No toca | Admin produce payload D2 en stock | ✔ |
 | **Estados de `orders`** | Dueña de `fulfilling`/`completed` | No escribe `orders` | Pagos dueño de `paid` | ✔ |
-| **Migración** | `0007_entrega_chat.sql` (aditiva) | `0008_vemper.sql` (aditiva) | `0003→0004→0005→0006→0007→0008` | ✔ |
-| **`v_variant_availability`** | Consume | **Redefine** con fail-closed | Catálogo `0003` consume | ✔ |
+| **FX congelado** | No toca | No aplica (costo USD espejo) | Checkout `0004` congela `fx_rate_to_bob` **SIEMPRE** (BOB y USD) | ✔ |
+| **Migración** | `0007_entrega_chat.sql` (aditiva) | `0008_vemper.sql` (aditiva) | Acceso `0002` → Catálogo `0003` → Checkout `0004` → Pagos `0005` → Antifraude `0006` → `0007` → `0008` | ✔ |
+| **`v_variant_availability`** | Consume (no redefine) | **Redefine** fail-closed por saldo | Catálogo `0003` consume (no redefine) | ✔ |
+| **Aplanado vista / Cuenta** | `flattenForView` D2 + passthrough; export `content-envelope.ts` server-only | — | Cuenta importa; Admin D2 produce | ✔ (cierra `Q-ENTREGA-FLATTEN-EXPORT`) |
 | **Retención** | `purge_expired_chat` (retención operativa; excluye refunds) | `purge_provider_requests` (90 d) | — | ✔ |
 
 ### NO VERIFICADO vigente (no bloquea specs)
 
 | ID | Dato | Impacto / dueño |
 |---|---|---|
-| `Q-STOCK-PAYLOAD-SHAPE` | Shape JSON de `stock_units.payload_enc` | Passthrough; Catálogo/inventario |
 | `Q-VEMPER-FULFILLMENT-API` | Endpoints/payloads/estados de Vemper | Bloquea ejecución real del puerto (Vemper U0) |
 | `Q-PROVIDER-SETTLEMENT` | Pago al proveedor y reintento definitivo | Pagos/Vemper |
 | `Q-CHECKOUT-ORDER-ISSUE-INDEX` | Si `0004` crea "unique order_issue open" | `IF NOT EXISTS` + verificación en apply |
@@ -90,8 +95,9 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 
 | ID | Pregunta | Estado | Impacto |
 |---|---|---|---|
-| `Q-KEYRING-KEY-SOURCE` | Origen runtime de la clave AES-256 de 32 bytes. **RESUELTA por diseño**: un **cargador server-only único** lee `PLAYNEX_DATA_KEYRING` como **keyring con byte de versión de clave** (una clave distinta por tienda), jamás en BD ni en logs; es la **Unidad 0** de `tasks.md`. La clave real **solo la aporta el usuario** (el agente no la genera ni la escribe). Sin clave → `own_stock` falla tipado + alerta | **RESUELTA (diseño)**; clave real = acción del usuario | Define cómo se descifra `payload_enc` |
-| `Q-STOCK-PAYLOAD-SHAPE` | Estructura JSON de `stock_units.payload_enc` | **NO VERIFICADO** | Entrega hace passthrough; no interpreta |
+| `Q-KEYRING-KEY-SOURCE` | Origen runtime de la clave AES-256 de 32 bytes. **RESUELTA por diseño**: un **cargador server-only único** lee `PLAYNEX_DATA_KEYRING` como **keyring con byte de versión de clave** (una clave distinta por tienda), jamás en BD ni en logs; es la **Unidad 0** de `tasks.md`. La clave real **solo la aporta el usuario**. Sin clave → `own_stock` falla tipado + alerta | **RESUELTA (diseño)**; clave real = acción del usuario | Define cómo se descifra `payload_enc` |
+| `Q-STOCK-PAYLOAD-SHAPE` | Estructura JSON de `stock_units.payload_enc` | **CERRADA (vista)** — Admin D2; Entrega aplana + passthrough | AC-E13 |
+| `Q-ENTREGA-FLATTEN-EXPORT` | Path importable de `flattenForView` | **CERRADA** — `src/features/entrega/domain/content-envelope.ts` (`server-only`) | Cuenta U0.5 / AC-E14 |
 | `Q-VEMPER-FULFILLMENT-API` | Endpoints/payloads/estados de Vemper | **NO VERIFICADO** | Solo puerto; sin adapter |
 | `Q-PROVIDER-SETTLEMENT` | Pago al proveedor y reintento definitivo | **NO VERIFICADO** | Política de reintento documentada; conciliación fuera |
 | `Q-CHECKOUT-ORDER-ISSUE-INDEX` | Si `0004` crea el índice de `order_issue` | **NO VERIFICADO** | `IF NOT EXISTS` + verificación en apply |
@@ -120,13 +126,12 @@ Ninguna bloquea la aprobación de **specs**; P7/P8 sí bloquean partes del **app
 
 ---
 
-## Commit de esta carpeta
+## Enmienda corta (2026-12-03) — flatten D2 + export
 
-- Pathspec: `specs/entrega-chat/` **únicamente**.
-- Autor: identidad git local del DEV (`user.name` / `user.email`).
-- Sin `Co-authored-by` ni atribución a IA/Cursor/agente.
-- Sin `--no-verify`.
-- Verificación: `git log -1 --format=%B | grep -i co-authored` debe salir vacío.
+- Spec/design/tasks/STATUS: AC-E13/E14; vista D2; passthrough; export server-only.
+- Commit pathspec: `specs/entrega-chat/` **y** `specs/catalogo/` (misma enmienda).
+- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**.
+- Autor: identidad git local del DEV. Sin `Co-authored-by`. Sin `--no-verify`.
 
 ---
 

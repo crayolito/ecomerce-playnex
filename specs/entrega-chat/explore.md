@@ -147,7 +147,8 @@ flowchart TD
 | **Pagos** | Dueño de `paid`. `orders.paid` → job `post_payment/order.paid`. Reembolso: `user_id` ⇒ wallet BOB; invitado ⇒ `original_method` manual (la fase Pagos tiene `Q-GUEST-REFUND` abierta — esta spec la resuelve del lado chat como **manual**, ver reconciliaciones) |
 | **Antifraude** | Emite `order.release` (unique consumidor = Entrega). Rechazo: `paid→cancelled`, libera stock vía puerto, ítems `cancelled`, refund Pagos. Cola admin antifraude **no** mezcla `fulfillment_status=failed` ni `needs_attention` |
 | **Checkout** | Reserva `own_stock` (`reserved` + `reserved_until`), congela precio/moneda/FX, emite token de acceso del pedido. `0004` menciona "unique order_issue open" → posible solape de índice con chat (reconciliar) |
-| **Catálogo** | Deja `stock_units.payload_enc` cifrado; el shape del JSON **no está definido en specs** (NO VERIFICADO) |
+| **Catálogo / Admin** | Stock propio: Admin escribe `payload_enc` con envelope **D2** `{ v:1, fields:[{label,value}] }`. Entrega descifra/passthrough al envelope `kind:"stock"` y aplana en vista con `flattenForView` |
+| **Cuenta** | Reusa descifrado + `flattenForView` exportado (server-only); no reimplementa aplanado |
 | **Vemper** | Implementa el `ProviderFulfillmentPort` (contrato idéntico, dueño `0007`); ejecuta el intent `provider_orders` que Entrega inserta (HTTP fuera de TX) y llama `completeProviderDelivery` al `completed` |
 | **Acceso** | `getSession`, `hashOpaqueToken`/`verifyOpaqueToken`, rate limit en memoria (1 réplica), error-contract |
 
@@ -164,7 +165,8 @@ flowchart TD
 | ID | Dato | Estado |
 |---|---|---|
 | `Q-KEYRING-KEY-SOURCE` | Origen en runtime de la clave AES-256 de 32 bytes. `.env.example` documenta `PLAYNEX_DATA_KEYRING` como **blob** (versión+nonce+ct+tag) y `scripts/keyring-blob.mjs` exige una clave externa; **ningún módulo de `src/` la carga o deriva** | **RESUELTA por diseño** (Unidad 0): cargador server-only único; `PLAYNEX_DATA_KEYRING` como **keyring con byte de versión de clave**, una clave por tienda, nunca en BD/logs. La clave real la aporta el usuario |
-| `Q-STOCK-PAYLOAD-SHAPE` | Estructura JSON de `stock_units.payload_enc` (la define Catálogo/inventario; no hay código que la escriba) | **NO VERIFICADO** |
+| `Q-STOCK-PAYLOAD-SHAPE` | Estructura JSON de `stock_units.payload_enc` | **CERRADA (vista)** — Admin D2 `{v:1,fields[]}`; Entrega: passthrough al almacenar + aplanado D2 en `flattenForView` |
+| `Q-ENTREGA-FLATTEN-EXPORT` | Path exportable de `flattenForView` para Cuenta | **CERRADA** — `src/features/entrega/domain/content-envelope.ts` (`server-only`) |
 | `Q-VEMPER-FULFILLMENT-API` | Endpoints, payloads, entrega de códigos y semántica de estado de Vemper | **NO VERIFICADO** |
 | `Q-PROVIDER-SETTLEMENT` | Quién paga el costo al proveedor y cuándo; reintentos definitivos | **NO VERIFICADO** |
 | `Q-CHECKOUT-ORDER-ISSUE-INDEX` | Si Checkout `0004` crea el índice "unique order_issue open" | **NO VERIFICADO** (coordinar en apply) |
