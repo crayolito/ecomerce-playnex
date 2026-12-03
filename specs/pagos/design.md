@@ -1,6 +1,6 @@
 # Design — Pagos y billetera (PlayNexStore)
 
-> Enmienda **2ª** 2026-12-03 · Aprobación DEV **PENDIENTE** (gate sin sellar)  
+> Enmienda **alineación 2026-12-03** · Aprobación DEV **PENDIENTE** (**gate sin sellar**)
 > Fuentes: `specs/pagos/explore.md` + `specs/pagos/spec.md`
 
 ## 1. Capas
@@ -12,16 +12,18 @@ checkout/pago UI → Server Actions / Route Handlers
   → db: payments, wallet_ledger, webhook_events, jobs
 ```
 
-- Montos y moneda **solo servidor** desde `orders` congelado.
+- Montos y moneda **solo servidor** desde `orders` congelado (`orders.total`, `orders.currency`, `orders.fx_rate_to_bob`).
 - Catálogo no entra aquí.
 
 ## 2. `amount_bob` (NOT NULL)
 
 | Momento | Regla |
 |---|---|
-| Create payment BOB | `amount_bob = amount_expected` (BOB) |
-| Create payment USD | `amount_bob = round_half_up(orders.total_usd × orders.fx_rate_to_bob, 14, 2)` — requiere `fx_rate_to_bob` NOT NULL en order USD |
+| Create payment BOB | `amount_bob = orders.total` (BOB) |
+| Create payment USD | `amount_bob = round_half_up(orders.total × orders.fx_rate_to_bob, 14, 2)` — `fx_rate_to_bob` NOT NULL en el pedido (congelada siempre por Checkout `0004`) |
 | Confirm / ledger | Mantener NOT NULL; refunds y wallet usan esta columna para equivalente BOB |
+
+**Columnas reales:** el total del pedido es `orders.total` (numeric, en `orders.currency`). **No existe `orders.total_usd`.** `payments.amount_expected` va en `orders.currency`; `payments.rate_to_bob` es informativo (no se usa para umbrales ni refunds de decisión).
 
 **Revert:** migración `0005` **no** hace `ALTER COLUMN amount_bob DROP NOT NULL`.
 
@@ -35,7 +37,7 @@ checkout/pago UI → Server Actions / Route Handlers
 
 - `fiatCurrency = USD`, `fiatAmount = orders.total` (string decimal).
 - Guardar en `payments`: `provider_ref`, snapshot JSON (fiat + settlement hints).
-- Preferir settlement USDT en respuesta Create Order v3; **no** mezclar USDT fee con USD total en comparación de confirmación.
+- **`payment_methods.binance_pay.currency='USDT'` es etiqueta interna del seed**, no la moneda del pago: el pago es `payments.currency = orders.currency = 'USD'`.
 
 ### 3.3 Confirm
 
@@ -43,11 +45,15 @@ checkout/pago UI → Server Actions / Route Handlers
 - PAID si estado proveedor + snapshot `currency` + `totalFee` (campo fiat documentado en integración) coincide con expectativa del pago USD.
 - **Nunca:** `totalFee` USDT == `amount_expected` USD.
 
-### 3.4 Requests
+### 3.4 Settlement — NO VERIFICADO
+
+La moneda/forma real de liquidación (settlement) de Binance Pay **NO VERIFICADO** en repo. Se verifica contra la **doc oficial de Binance Pay** en apply (tarea de verificación en `tasks.md`) antes de fijar cualquier comparación de settlement. Mientras no se confirme, no se afirma ni se codifica una moneda de liquidación.
+
+### 3.5 Requests
 
 - Firmas request: **HMAC-SHA512** según doc Binance Pay.
 
-### 3.5 Sin credenciales
+### 3.6 Sin credenciales
 
 - No registrar adapter activo; método disabled; tests usan mocks **solo en test**, no en prod.
 
@@ -74,21 +80,26 @@ interface QrBobPort {
 
 ```text
 ledger_credit:
-  amount_bob = round_half_up(order.total * order.fx_rate_to_bob, 14, 2)  -- if order.currency = USD
-  amount_bob = order.total_bob_equivalent or payments.amount_bob         -- if BOB
+  amount_bob = round_half_up(orders.total × orders.fx_rate_to_bob, 14, 2)  -- if order.currency = USD
+  amount_bob = orders.total                                             -- if order.currency = BOB
+  destination = 'wallet'
 ```
 
 - Una fila ledger por refund.
 - Log evento seguridad: refund + userId + orderId.
 
-### 6.2 Guest — bloqueado hasta Q-GUEST-REFUND
+### 6.2 Guest (sin `user_id`) — `original_method` MANUAL (resuelta)
 
-- Código ej. `REFUND_GUEST_POLICY_UNDEFINED` (422/501 según error-contract).
-- Sin INSERT ledger.
+- `INSERT refunds (order_id, payment_id, amount_bob, destination='original_method', status='requested')`.
+- `amount_bob`: pedido BOB → `orders.total`; pedido USD → `round_half_up(orders.total × orders.fx_rate_to_bob, 14,2)` (registro del equivalente BOB).
+- **Sin** fila `wallet_ledger`.
+- El admin completa la devolución por el método original y marca `status='done'` con `processed_by`, `processed_at`, `external_ref` (CHECK `ck_refund_done`).
+- Alerta/registro en cola admin de reembolsos pendientes.
+- Ya **no** existe `REFUND_GUEST_POLICY_UNDEFINED`.
 
 ### 6.3 Late payment / mismatch
 
-- Paths existentes; USD late: refund registrado si `user_id` con regla 6.1; guest según política futura.
+- Paths existentes; USD late: refund registrado con regla 6.1 (user) o 6.2 (guest).
 
 ## 7. Evento antifraude
 
@@ -106,6 +117,7 @@ ledger_credit:
   }
 }
 ```
+`amount` = `orders.total` en `orders.currency`.
 
 ```mermaid
 flowchart LR
@@ -141,15 +153,17 @@ DROP INDEX IF EXISTS uq_payments_one_open;
 | create/get payment | authz; matriz moneda |
 | webhooks `/api/webhooks/binance-pay` | raw body RSA |
 | QR confirm admin | role admin + audit |
+| refund guest mark-done (admin) | role admin + audit + `processed_by`/`processed_at`/`external_ref` |
 | tick interno | `CRON_SECRET` |
 
-Errores: `CURRENCY_METHOD_MISMATCH`, `WALLET_CURRENCY`, `AMOUNT_MISMATCH`, `REFUND_GUEST_POLICY_UNDEFINED`, …
+Errores: `CURRENCY_METHOD_MISMATCH`, `WALLET_CURRENCY`, `AMOUNT_MISMATCH`, `REFUND_ALREADY_DONE`, `FORBIDDEN`.
 
 ## 10. Testing
 
-- Nivel 3: wallet+paid+job; idempotencia webhook; refund USD con fx congelado; guest sin ledger.
+- Nivel 3: wallet+paid+job; idempotencia webhook; refund USD con `orders.fx_rate_to_bob` congelado; guest refund `original_method` sin ledger; admin mark-done.
 - Mutation: `money.ts` compare; HMAC verify helper.
 - Binance: integración sandbox opcional en CI si secrets; sino contract tests con recorded fixtures.
+- Assert: cero uso de `total_usd`.
 
 ## 11. Seguridad
 
@@ -157,7 +171,7 @@ Errores: `CURRENCY_METHOD_MISMATCH`, `WALLET_CURRENCY`, `AMOUNT_MISMATCH`, `REFU
 
 ## Prueba de lectura
 
-Lectura: .cursor/rules/constitution-codigo.mdc **2c261a0a**  
+Lectura: .cursor/rules/constitution-codigo.mdc **2c261a0a**
 Lectura: .cursor/rules/constitution-fases.mdc **e3160314**
 
-📚 Referencias: [spec.md, explore.md, schema payments, error-contract, data-safety, jobs-scheduling]
+📚 Referencias: [spec.md, explore.md, schema payments/refunds/wallet_ledger, error-contract, data-safety, jobs-scheduling]

@@ -36,10 +36,10 @@ Rollback = revertir unidad; dump antes de cualquier down con datos.
 | Fase | Contrato |
 |---|---|
 | **Pagos** | Emite `order.paid` en `post_payment` (interfaz estable). Antifraude **consume**. Reject llama TX-Refund / `original_method`. Tick Pagos **no** se toca. |
-| **Checkout** | Puerto `releaseStockForOrder` en reject. Puerto `assertCheckoutAllowed` (B) antes de create. Persistencia `fxRateUsed` (o nombre de columna Checkout) en order al freeze. Expire **no** toca `paid`. **RECONCILIAR** en sesión Checkout (`0004`) — no existe `specs/checkout/` hoy. |
+| **Checkout** | Puerto `releaseStockForOrder` en reject. Puerto `assertCheckoutAllowed` (B) antes de create. Checkout `0004` crea y congela **`orders.fx_rate_to_bob`** (NOT NULL, también en pedidos BOB). Expire **no** toca `paid`. |
 | **Entrega** | Único consumidor de `order.release`. Diferido #1. |
 | **Acceso** | `getSession`, rate-limit, errors/codes, pool/TX. Puertos `assertRegistrationAllowed` / `assertLoginAllowed` en apply (no reescribir `specs/acceso/`). |
-| **Catálogo** | Contrato freeze: amount + currency + `fxRateUsed`. Antifraude **lee tasa del pedido**, no redefine precios ni columnas Catálogo. Drift: STATUS Catálogo aún dice migración `0002_*` vs número cerrado **`0003`**. |
+| **Catálogo** | Contrato freeze: `orders.total` + `orders.currency` + **`orders.fx_rate_to_bob`**. Antifraude **lee la tasa del pedido**, no redefine precios ni columnas Catálogo. |
 
 ---
 
@@ -171,11 +171,11 @@ Conversión: `toBob(amount, currency, frozenRate)` puro; BOB→rate `1`; USD→`
 | age | now − MIN(created_at) orders by email | now − `users.created_at` |
 | priorPaidLike | count same email status∈paid\|fulfilling\|completed AND id≠current | user_id **OR** guest_email=user.email |
 | recent | ventana, status≠expired | igual |
-| amountBob | convert(payload.amount, payload.currency, **order.frozenFxRate**) | igual |
+| amountBob | convert(payload.amount, payload.currency, **orders.fx_rate_to_bob**) | igual |
 | method | `payments.method_code` | igual |
 | hardHold | IP listada / dominio listado / fingerprint over cap (contexto order) | igual |
 
-**Tasa:** leer del pedido (columna que Checkout congela, p.ej. `fx_rate_used` / contrato `fxRateUsed`). **No** `SELECT` último `exchange_rates`. **No** `payments.rate_to_bob` para umbrales. Ausente en USD → `CURRENCY_RATE_MISSING` → fail-closed.
+**Tasa:** leer **`orders.fx_rate_to_bob`** del pedido (columna que Checkout `0004` crea y congela siempre, también en BOB). **No** `SELECT` último `exchange_rates`. **No** `payments.rate_to_bob` para umbrales. Ausente o no positiva → `CURRENCY_RATE_MISSING` → fail-closed.
 
 ---
 
@@ -419,6 +419,7 @@ Solo si última abierta = demora (no `assessment_failed`). Insert `delay_release
 ### TX-Approve / TX-Reject
 
 Igual diseño previo A: approve→release; reject→cancel+stock+refund Pagos+cancel delay; audit; idempotente.
+Refund en reject según Pagos: **user** → wallet BOB (pedido USD con `orders.fx_rate_to_bob`); **guest** → `destination='original_method'` manual (sin ledger) + alerta admin (admin cierra con `processed_by`/`processed_at`/`external_ref`).
 
 ### Purga operativa (fraud-tick)
 

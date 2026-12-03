@@ -1,39 +1,41 @@
-# STATUS — Pagos (enmienda 2ª, 2026-12-03)
+# STATUS — Pagos (enmienda alineación, 2026-12-03)
 
 ## Estado del ciclo
 
 | Artefacto | Estado |
 |---|---|
-| `explore.md` | Reescrito enmienda 2ª |
-| `spec.md` | Reescrito — reembolso **siempre** wallet BOB con `user_id`; **Q-GUEST-REFUND** abierta |
-| `design.md` | Binance real; `amount_bob` NOT NULL — **PENDIENTE** |
+| `explore.md` | Enmendado (alineación) |
+| `spec.md` | Enmendado — **aprobación DEV: PENDIENTE**; **Q-GUEST-REFUND cerrada** |
+| `design.md` | Enmendado — total real `orders.total`; guest `original_method`; Binance settlement **NO VERIFICADO** |
 | `tasks.md` | Alineado `0005` |
 | Código / `0005` | **No empezado** |
-| Gate | **SIN sellar** |
+| Gate | **gate sin sellar** |
 
 ---
 
-## Decisiones cerradas (2ª)
+## Decisiones cerradas (alineación)
 
 - Reembolso con `user_id`: **siempre** wallet BOB (USD usa `orders.fx_rate_to_bob` congelado, half-up 14,2).
-- `amount_bob` **NOT NULL** en `0005` (revert DROP NOT NULL previo).
-- Binance: cliente real con credenciales; disabled sin env; **no stub PAID**.
+- Reembolso invitado (**Q-GUEST-REFUND RESUELTA**): `refunds.destination='original_method'`, MANUAL por método original; admin `done` con `processed_by`/`processed_at`/`external_ref`; **sin ledger**. Se elimina `REFUND_GUEST_POLICY_UNDEFINED`.
+- `amount_bob` **NOT NULL** en `0005` (revert DROP NOT NULL previo); pedido BOB = `orders.total`; USD = `orders.total × orders.fx_rate_to_bob`.
+- Total del pedido = `orders.total` en `orders.currency`; **no existe `orders.total_usd`**.
+- Binance: cliente real con credenciales; disabled sin env; **no stub PAID**. `payment_methods.binance_pay.currency='USDT'` = etiqueta interna; moneda de liquidación **NO VERIFICADO** (verificar doc oficial).
 - QR: manual admin v1; adapter real diferido #1.
 - Evento `order.paid` / `post_payment` sin cambios de interfaz.
-- No editar Antifraude `0006`.
+- No editar Antifraude `0006`; Antifraude reject alineado a estas reglas.
 
 ---
 
-## Tabla cruzada Catálogo ↔ Pagos ↔ vecinos
+## Tabla de cruce final (sin contradicciones)
 
-| Tema | Catálogo | Pagos | Diferencias pendientes (Checkout / Antifraude) |
-|---|---|---|---|
-| Moneda | Display BOB\|USD; VES prohibido | Pedido BOB\|USD; BOB→qr_bob\|wallet; USD→binance_pay | Schema orders.currency CHECK solo BOB. checkout-pago UI PayPal+amountCentavos. Antifraude umbrales BOB; copy reseller menciona descuento |
-| Campos moneda/FX | 4 slots + ResolvedUnitPrice + exchange_rates + price_rounding_step | payments.currency=orders.currency; amount_expected in order currency; amount_bob NOT NULL; Binance snapshot aparte | Checkout must add orders.fx_rate_to_bob in 0004; order_items still has promo/reseller discount pcts |
-| Tipo de cambio | Latest USD→BOB for derived+cost floor | Refund USD uses frozen order rate | Antifraude still uses live rate for score — fix in their session |
-| Estados | Does not write orders | pending_payment→paid\|expired | Checkout owns until pending_payment; Antifraude keeps paid during delay/hold |
-| Evento pagado | N/A | Inserts order.paid post_payment | Antifraude consumes; reject still says wallet only user+BOB and original_method guest/USD — conflicts |
-| Migraciones | 0003 | 0005 | 0002 sessions applied; Checkout 0004; Antifraude 0006 |
+| Tema | Fuente de verdad (repo) | Checkout (0004) | Pagos (0005) | Antifraude (0006) |
+|---|---|---|---|---|
+| Moneda del pedido | `orders.currency` ∈ {BOB,USD}; VES prohibido | Fija `currency` al crear; BOB→`qr_bob`\|`wallet` (wallet solo `user_id`); USD→`binance_pay` | `payments.currency = orders.currency`; `amount_expected` en esa moneda | Umbrales en BOB; convierte el monto del pedido a BOB |
+| Columnas de moneda y FX | `orders.currency`; `orders.fx_rate_to_bob` numeric(14,6) NOT NULL >0; `orders.total` en `orders.currency`; **no existe `total_usd`** | Crea `orders.fx_rate_to_bob` (0004); lo congela SIEMPRE (también BOB) | Lee `orders.fx_rate_to_bob` congelado para refund USD; `payments.amount_bob` NOT NULL; `rate_to_bob` informativo | Lee `orders.fx_rate_to_bob` congelado; nunca tasa viva ni `payments.rate_to_bob` |
+| Estados del pedido | CHECK baseline: `pending_payment, paid, fulfilling, completed, expired, cancelled`; sin valores nuevos | Dueño de `pending_payment`/`expired` | `pending_payment`→`paid` (+job); no escribe `fulfilling` | Mantiene `paid` en demora/retención; reject→`cancelled` |
+| Evento de pagado | tabla `jobs` | NO lo emite | Inserta `queue=post_payment`, `type=order.paid`, `dedup_key=order.paid:<orderId>` en la TX de paid | Lo consume; emite `order.release` (`queue=fulfillment`) |
+| Números de migración | `0001` baseline + `0002` sessions aplicadas | **0004** | **0005** | **0006** |
+| Reembolsos | `refunds` (`amount_bob`, `destination` wallet\|original_method, `status`, `processed_by`/`processed_at`, `external_ref`) | N/A (expone ports) | `user_id`→wallet BOB (USD con `fx_rate_to_bob`); guest→`original_method` manual, sin ledger | reject: guest→refund `original_method` + alerta; user→wallet BOB |
 
 ---
 
@@ -41,56 +43,46 @@
 
 ```mermaid
 flowchart TB
-  subgraph catalogo [Catálogo 0003]
+  subgraph catalogo [Catalogo 0003]
     R[Resolver manual/derivado] --> DTO[ResolvedUnitPrice]
   end
   subgraph checkout [Checkout 0004]
-    DTO --> CO[Create order: freeze amount+currency+fx_rate_to_bob]
+    DTO --> CO[Create order: freeze total+currency+fx_rate_to_bob]
     CO --> PP[pending_payment]
   end
   subgraph pagos [Pagos 0005]
     PP -->|confirm adapters| PAID[orders.paid]
     PAID --> JOB[insert job order.paid queue post_payment]
   end
-  subgraph vecinos [Vecinos sin editar en estas specs]
+  subgraph vecinos [Vecinos]
     JOB --> AF[Antifraude 0006]
     AF --> ENT[Entrega]
   end
-```
-
-```mermaid
-flowchart LR
-  pagosTx[Pagos TX paid] -->|insert job order.paid| postQ[queue post_payment]
-  postQ --> antifraude[Antifraude]
-  antifraude -->|ya / demora / retenido| entrega[Entrega]
 ```
 
 ---
 
 ## Preguntas abiertas
 
-| ID | Estado |
-|---|---|
-| **Q-GUEST-REFUND** | **ABIERTA** — opciones A/B/C en `spec.md` |
+Ninguna. **Q-GUEST-REFUND cerrada.**
 
 ---
 
-## Diferidos Pagos (2)
+## Diferidos Pagos (1)
 
 | # | Ítem | Disparador |
 |---|---|---|
 | 1 | Adapter QR proveedor real | Proveedor + credenciales |
-| 2 | Implementar política guest | Resolución Q-GUEST-REFUND |
 
 ---
 
 ## Qué falta
 
 1. DEV aprueba spec + design.
-2. Checkout `0004` listo para `fx_rate_to_bob`.
+2. Checkout `0004` listo con `orders.fx_rate_to_bob`.
 3. Sellar gate → apply sesión nueva.
 
 ## Prueba de lectura
 
-Lectura: .cursor/rules/constitution-codigo.mdc **2c261a0a**  
+Lectura: .cursor/rules/constitution-codigo.mdc **2c261a0a**
 Lectura: .cursor/rules/constitution-fases.mdc **e3160314**

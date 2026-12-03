@@ -13,7 +13,7 @@
 |---|---|---|
 | P1 | OK DEV spec/design + `sdd-gate approve specs/antifraude` | **PENDIENTE — no sellar ahora** |
 | P2 | Pagos `0005` + evento `order.paid` (interfaz estable) | Documentar en apply |
-| P3 | Checkout `0004`: `fxRateUsed` congelada + puerto stock + llama `assertCheckoutAllowed` | Contrato; RECONCILIAR sesión Checkout |
+| P3 | Checkout `0004`: `orders.fx_rate_to_bob` congelada + puerto stock + llama `assertCheckoutAllowed` | Contrato |
 | P4 | Acceso: cablear `assertRegistrationAllowed` / `assertLoginAllowed` | Apply (no reescribir specs/acceso) |
 | P5 | `playnex_test` integración | Gated |
 | P6 | OK Stryker / tocar `package.json` | PENDIENTE apply |
@@ -96,9 +96,9 @@
 
 21. [ ] Review-queue delay|hold (incl. assessment_failed); excluye failed/needs_attention.  
 22. [ ] `approve-hold.ts` + audit + release.  
-23. [ ] `reject-hold.ts`: reason; cancel; stock port; refund Pagos; cancel delay; idempotente.  
-24. [ ] Authz admin + rate limit.  
-25. [ ] Tests: race approve vs delay; un crédito; FORBIDDEN.
+23. [ ] `reject-hold.ts`: reason; cancel; stock port; refund Pagos (user→wallet BOB con `orders.fx_rate_to_bob`; guest→`original_method` manual sin ledger + alerta admin); cancel delay; idempotente.
+24. [ ] Authz admin + rate limit.
+25. [ ] Tests: race approve vs delay; un crédito (user); guest sin ledger + mark-done; FORBIDDEN.
 
 **Commit sugerido:** `feat(antifraude): cola admin approve reject`
 

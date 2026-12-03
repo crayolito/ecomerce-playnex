@@ -37,10 +37,10 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
    Controles B **no** suman puntos inventados (knobs de puntos B nacen en 0; admin puede subirlos). Hit duro B en gate **fuerza** `retencion` (override), igual que monto revisión manual.
 
 2. **Moneda de referencia + tasa congelada**  
-   Umbrales en **BOB**. Monto del pedido → BOB con tasa **congelada en el pedido** al comprar (`fxRateUsed` del contrato Catálogo→Checkout).  
-   Pedido BOB → tasa 1. Pedido USD → tasa congelada del order; se persiste en la decisión.  
+   Umbrales en **BOB**. Monto del pedido (`orders.total`) → BOB con la tasa **congelada en el pedido** al comprar: **`orders.fx_rate_to_bob`** (columna única, NOT NULL, creada por Checkout `0004`; se congela también en pedidos BOB).  
+   Pedido BOB → el monto ya está en BOB (no se multiplica); pedido USD → `orders.total × orders.fx_rate_to_bob`; la tasa se persiste en la decisión.  
    **No** leer último `exchange_rates` al evaluar. **No** usar `payments.rate_to_bob` para umbrales.  
-   Sin tasa congelada en pedido USD → fail-closed (retención / `ASSESSMENT_FAILED` o code de tasa ausente).
+   Sin `orders.fx_rate_to_bob` en el pedido → fail-closed (retención / `ASSESSMENT_FAILED` o `CURRENCY_RATE_MISSING`).
 
 3. **Señales por tipo de comprador**  
    - **Guest:** antigüedad / primera compra / ráfaga por `guest_email` (citext).  
@@ -77,8 +77,10 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
    Lista demoras y retenciones antifraude (incl. `assessment_failed` y holds por hit B).  
    **No** mezclar con `fulfillment_status=failed` ni `needs_attention` Pagos.  
    - **Aprobar** (retención): `order.release` + audit + evento.  
-   - **Rechazar** (motivo obligatorio): misma TX — `paid→cancelled`, liberar stock (puerto Checkout), ítems `cancelled`, refund Pagos (wallet si `user_id`+BOB; guest/USD → `original_method` según contrato Pagos).  
-   Idempotencia: segundo approve/reject no duplica job ni crédito.  
+   - **Rechazar** (motivo obligatorio): misma TX — `paid→cancelled`, liberar stock (puerto Checkout), ítems `cancelled`, refund con el flujo de Pagos:
+     - **Usuario con `user_id`:** refund wallet BOB (pedido USD convertido con `orders.fx_rate_to_bob`; pedido BOB `orders.total`). Una entrada ledger por refund.
+     - **Invitado sin `user_id`:** refund `destination='original_method'` (devolución manual por el método original) + alerta/registro al admin; **sin** ledger de billetera; el admin lo cierra con `processed_by`/`processed_at`/`external_ref`.
+   Idempotencia: segundo approve/reject no duplica job ni crédito/refund.
    Rate limit + `role===admin`. Allowlist de campos.
 
 8. **Eventos append-only + audit**  
@@ -176,7 +178,7 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
 4. **AC-S4** Score ≥ banda_alta → `retención`.  
 5. **AC-S5** Solo high_value (30) defaults → `normal`.  
 6. **AC-S6** `binance_pay` → +crypto; `qr_bob`/`wallet` → 0 crypto.  
-7. **AC-S7** Monto USD + tasa **congelada** inyectada → comparación BOB; tasa persistida; **no** lee `exchange_rates` vigente.  
+7. **AC-S7** Monto USD + `orders.fx_rate_to_bob` **congelada** inyectada → comparación BOB; tasa persistida; **no** lee `exchange_rates` vigente ni `payments.rate_to_bob`.  
 8. **AC-S8** Guest usa email; customer/reseller usan cuenta + guest histórico.  
 9. **AC-S9** Hit duro B (IP/dominio/tope fingerprint) en gate → `retencion` aunque score bajo.
 
@@ -193,7 +195,7 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
 
 16. **AC-A1** Cola solo fraud delay/hold; 0 filas fulfillment failed / needs_attention.  
 17. **AC-A2** Approve → un `order.release`; audit + event.  
-18. **AC-A3** Reject → cancelled + stock + refund Pagos; motivo required; idempotente.  
+18. **AC-A3** Reject → `cancelled` + stock liberado + refund Pagos; motivo required; idempotente. Guest → refund `original_method` manual (sin ledger) + alerta admin; user → wallet BOB (USD con `orders.fx_rate_to_bob`).  
 19. **AC-A4** Non-admin → `FORBIDDEN`; rate limit → `RATE_LIMITED`.  
 20. **AC-A5** PUT settings: no enable sin montos; manual_review &lt; high_value → 422; knobs A+B visibles.
 
@@ -256,10 +258,10 @@ Sin más diferidos. Nivel B **incluido**. Número migración `0006` **fijo**.
 ## Pedido incompleto / deuda
 
 Ninguna deuda aceptada en Must.  
-RECONCILIAR documentado (no deuda de esta fase):  
-- Catálogo STATUS aún muestra migración provisional `0002_*` vs número cerrado **`0003`**.  
-- Pagos STATUS aún dice antifraude «no existe».  
-- Checkout sin carpeta `specs/checkout/`: freeze `fxRateUsed` + puerto `assertCheckoutAllowed` → sesión Checkout `0004`.  
+Alineación con vecinos (resuelta en enmienda 2026-12-03, no deuda):  
+- Catálogo = migración **`0003`** (manual/derivado).  
+- Pagos = `0005`; evento `order.paid` estable; refund user→wallet BOB, guest→`original_method`.  
+- Checkout = `0004`; crea `orders.fx_rate_to_bob` (congelada siempre) + `orders.currency` BOB|USD + puerto `assertCheckoutAllowed`.  
 - Acceso: cablear puertos B en apply sin reescribir `specs/acceso/`.
 
 ---

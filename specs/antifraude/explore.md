@@ -1,20 +1,20 @@
-# Explore — Antifraude (enmienda nivel B)
+# Explore — Antifraude (enmienda nivel B + alineación)
 
-> Feature: `antifraude` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-03  
-> **Enmienda:** Nivel B entra (IP / dominios / multi-cuenta / fingerprint). KYC docs y DevTools **fuera**.  
-> **Única escritura de esta fase:** `specs/antifraude/`. Sin código de app / `package.json` / `schema.sql` / `.cursor/` / Dokploy / otros specs.  
-> Referencias `docs/referencia/antifraude-{virtumall,vemper}.md` = **otros productos**: se adaptan, no se copian.  
-> Camino crítico (dinero + fulfillment gate + bordes auth) → nivel **3**. Opt-out prototipo **prohibido**.  
-> Sesión fresca, sin memoria Engram (pedido explícito).
+> Feature: `antifraude` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-03
+> **Enmienda:** Nivel B entra (IP / dominios / multi-cuenta / fingerprint). KYC docs y DevTools **fuera**.
+> **Enmienda de alineación (misma fecha):** tasa congelada = `orders.fx_rate_to_bob` (nombre único, no `fxRateUsed`); reject cubre guest (`original_method`) y user (wallet BOB); `specs/checkout/` **ya existe**.
+> **Única escritura de esta fase:** `specs/antifraude/`. Sin código de app / `package.json` / `schema.sql` / `.cursor/` / Dokploy / otros specs.
+> Referencias `docs/referencia/antifraude-{virtumall,vemper}.md` = **otros productos**: se adaptan, no se copian.
+> Camino crítico (dinero + fulfillment gate + bordes auth) → nivel **3**. Opt-out prototipo **prohibido**.
 
 ---
 
 ## Memoria previa consultada
 
 - Engram: **no** consultado (sesión sin memoria por instrucción).
-- Fuente de verdad = artefactos en disco + schema + docs de referencia + enmienda aprobada.
-- Leídos: `docs/referencia/antifraude-{virtumall,vemper}.md`; `.cursor/skills/database/schema/{schema.sql,notes.md}`; `specs/pagos/*`; `specs/catalogo/*` (enmienda 4 precios); `specs/acceso/*`; artefactos previos `specs/antifraude/*`; `jobs-scheduling.md`; `data-safety.md`.
-- `specs/checkout/`: **no existe** en disco (solo `checkout-pago` / `checkout-ui` legacy). Contrato freeze FX = dueño Checkout en sesión aparte.
+- Fuente de verdad = artefactos en disco + schema + docs de referencia.
+- Leídos: `docs/referencia/antifraude-{virtumall,vemper}.md`; `.cursor/skills/database/schema/{schema.sql,notes.md}`; `specs/pagos/*`; `specs/checkout/*`; `specs/catalogo/*`; `specs/acceso/*`; artefactos previos `specs/antifraude/*`; `jobs-scheduling.md`; `data-safety.md`.
+- `specs/checkout/`: **existe** en disco; `0004` crea `orders.fx_rate_to_bob` (congelada siempre) y `orders.currency` BOB|USD.
 - CodeGraph: sin símbolos `fraud*` en PlayNex. Acceso: `getSession`, rate-limit. UI mock sin antifraude.
 
 ---
@@ -24,7 +24,7 @@
 1. Núcleo de puntaje compartido Virtumall/Vemper (30/20/20/10/15/5) + bandas 31/51; PlayNex **no** copia DevTools, PayPal, KYC docs ni referidos.
 2. Pagos marca `paid` e inserta `queue=post_payment` / `type=order.paid` (payload con `currency` + `amount`); **no** inicia entrega.
 3. Antifraude consume ese evento → gate `normal` \| `demora` \| `retención` **antes** de cualquier entrega; emite `order.release`.
-4. Umbrales en **BOB**; pedido USD convierte con la tasa **congelada en el pedido** al comprar (`fxRateUsed` contrato Catálogo→Checkout); si falta → fail-closed retención.
+4. Umbrales en **BOB**; pedido USD convierte con `orders.fx_rate_to_bob` **congelada en el pedido** por Checkout `0004`; si falta → fail-closed retención.
 5. Fail-closed: error/timeout del puntaje → retención + alerta admin (cola/audit/log); **nunca** libera solo.
 6. **Nivel B ENTRA:** listas IP/dominios, multi-cuenta, fingerprint — registro / login / checkout invitado (+ IP también checkout cuenta); se combina con A (hit duro fuerza retención en gate).
 7. Compradores `guest` \| `customer` \| `reseller`. Cola admin **separada**. Cliente solo «Procesando»; sin score/razones.
@@ -88,13 +88,13 @@ Bandas: score ≥ 31 → demora (si minutos &gt; 0); ≥ 51 **o** monto ≥ manu
 | Pieza | Estado |
 |---|---|
 | Código antifraude | **Ausente** |
-| `specs/antifraude/` | Enmienda esta sesión (A+B) |
-| `specs/pagos/` | Evento `order.paid` en `post_payment` definido; tick **no** consume esa cola; migración provisional **`0005`** |
-| `specs/checkout/` | **No existe**; freeze `fxRateUsed` + `orders.currency` BOB\|USD = contrato Catálogo → dueño Checkout `0004` (RECONCILIAR en sesión Checkout) |
-| `specs/catalogo/` | Enmienda 4 precios + `auto_convert` + freeze FX; STATUS aún documenta migración provisional `0002_catalogo_precios` (**diferencia**: decisión números fija Catálogo = **`0003`**) |
-| Acceso | `getSession`, pool, TX, RFC 9457, rate-limit, rol `admin`; **0002 aplicada** (`0002_sessions.sql`) |
+| `specs/antifraude/` | Enmienda esta sesión (A+B + alineación) |
+| `specs/pagos/` | Evento `order.paid` en `post_payment`; tick **no** consume esa cola; migración **`0005`**; refund guest = `original_method` |
+| `specs/checkout/` | **Existe**; `0004` crea `orders.fx_rate_to_bob` (congelada siempre) + `orders.currency` BOB\|USD |
+| `specs/catalogo/` | ResolvedUnitPrice manual/derivado + migración **`0003`** |
+| Acceso | `getSession`, pool, TX, RFC 9457, rate-limit, rol `admin`; **0002 aplicada** |
 | Schema | `orders` (buyer_type, guest_email, created_ip, status, currency CHECK BOB hoy), `payments` (`rate_to_bob` informativo), `jobs`, `audit_log`, `exchange_rates` — **sin** knobs fraude ni tablas B |
-| Migraciones aplicadas | `0001`, `0002` (Acceso). Provisionales: Catálogo **`0003`**, Checkout **`0004`**, Pagos **`0005`**, Antifraude **`0006`** |
+| Migraciones aplicadas | `0001`, `0002`. Planificadas: Catálogo `0003`, Checkout `0004`, Pagos `0005`, Antifraude `0006` |
 | UI pedidos | Mock — sin score |
 
 ---
@@ -134,13 +134,13 @@ Bandas: score ≥ 31 → demora (si minutos &gt; 0); ≥ 51 **o** monto ≥ manu
 
 | Señal | Guest | Customer / Reseller |
 |---|---|---|
-| Alto valor / revisión monto | `orders.total` convertido a BOB con **tasa congelada** | Igual |
+| Alto valor / revisión monto | `orders.total` convertido a BOB con **`orders.fx_rate_to_bob`** | Igual |
 | Cuenta/correo nuevo | Ahora − `MIN(created_at)` pedidos con ese `guest_email` | `users.created_at` |
 | Primera compra | 0 pedidos previos mismo email en `paid\|fulfilling\|completed` | Misma + pedidos guest previos con email del user |
 | Ráfaga | Pedidos del email en ventana (default 60m), status ≠ `expired`, incluye actual | Por `user_id` (+ guest mismo email) |
 | Cripto | `payments.method_code = binance_pay` | Igual |
 
-Monto de scoring: total del pedido en su moneda → BOB con tasa **congelada en el pedido** (BOB→1; USD→`fxRateUsed` del order). **No** usar último `exchange_rates` al evaluar. **No** usar `payments.rate_to_bob` (informativo Pagos). Sin tasa USD → fail-closed.
+Monto de scoring: `orders.total` en su moneda → BOB con `orders.fx_rate_to_bob` **congelada en el pedido** (BOB también guarda la tasa; el monto BOB no se multiplica). **No** usar último `exchange_rates` al evaluar. **No** usar `payments.rate_to_bob` (informativo Pagos). Sin `orders.fx_rate_to_bob` válida → fail-closed.
 
 Revendedor: **sin** exención; monto ya lleva descuento servidor.
 
@@ -196,36 +196,35 @@ Grant DELETE **nuevo y explícito** solo tablas operativas B. Go-live: dump diar
 |---|---|
 | Entregar antes de gate | Solo Entrega consume `order.release` |
 | Cola heterogénea | Tabla/cola propia; no `needs_attention` ni `failed` |
-| Multi-moneda / tasa | Solo tasa congelada del pedido; falta → retención |
+| Multi-moneda / tasa | Solo `orders.fx_rate_to_bob` congelada; falta → retención |
 | Config rota → liberar ventas | `enabled=false` → skip; error/timeout → retención |
 | Race approve vs delay | UPDATE condicional + dedup `order.release` |
 | Listas caídas abren alta | Fail-closed en borde |
 | Fingerprint spoofable | Nunca única frontera; allowlist + hash servidor |
-| Disco Catálogo/Pagos/Checkout desalineados en números/STATUS | Señalar diferencias; **no** editar otros specs |
 
 ---
 
-## Diferencias con otros specs (consume, no edita)
+## Alineación con otros specs (consume, no edita)
 
-| Spec | Situación en disco | Antifraude |
+| Spec | Contrato alineado | Antifraude |
 |---|---|---|
-| `specs/pagos/` | Interfaz `order.paid` estable; STATUS aún dice antifraude «no existe» / catálogo `unit_price` | Adopta evento; **no** edita Pagos |
-| `specs/catalogo/` | 4 precios + freeze FX; STATUS migración provisional `0002_*` | Consume contrato freeze; números: Catálogo = **`0003`** (señalar drift) |
-| `specs/checkout/` | Ausente | Contrato: `fxRateUsed` + puerto `assertCheckoutAllowed` → sesión Checkout `0004` |
+| `specs/pagos/` | `order.paid` estable en `post_payment`; refund user→wallet BOB, guest→`original_method` | Adopta evento y reglas de refund; **no** edita Pagos |
+| `specs/catalogo/` | ResolvedUnitPrice + `0003` | Consume contrato freeze; no redefine precios |
+| `specs/checkout/` | `0004`: `orders.fx_rate_to_bob` NOT NULL; `currency` BOB\|USD; puerto `assertCheckoutAllowed` | Lee `orders.fx_rate_to_bob`; llama puerto B |
 | `specs/acceso/` | Construido / archive | Puertos B en apply; **no** reescribe Acceso |
 
 ---
 
 ## Diferidos previstos (≤3, formalizados en spec)
 
-1. Consumir `order.release` — fase **entrega**.  
-2. Cron Dokploy que dispara `fraud-tick` — fase **ops/deploy**.  
+1. Consumir `order.release` — fase **entrega**.
+2. Cron Dokploy que dispara `fraud-tick` — fase **ops/deploy**.
 
-Nivel B **no** es diferido. Renumerar `0006` **no** es diferido (número fijo).
+Nivel B **no** es diferido. `0006` **no** es diferido (número fijo).
 
 ---
 
-Lectura: .cursor/rules/constitution-codigo.mdc 2ec5e90d  
+Lectura: .cursor/rules/constitution-codigo.mdc 2ec5e90d
 Lectura: .cursor/rules/herramientas-detalle.mdc 417c72cd
 
-📚 Referencias cargadas: [constitution-codigo, herramientas-detalle, schema.sql orders/payments/jobs/audit_log/exchange_rates, notes.md data-safety, specs/pagos evento post_payment, specs/catalogo freeze FX, specs/acceso, docs/referencia antifraude virtumall+vemper, jobs-scheduling, data-safety]
+📚 Referencias cargadas: [constitution-codigo, herramientas-detalle, schema.sql orders/payments/jobs/audit_log/exchange_rates, notes.md data-safety, specs/pagos evento post_payment, specs/checkout 0004, specs/catalogo freeze FX, specs/acceso, docs/referencia antifraude virtumall+vemper, jobs-scheduling, data-safety]
