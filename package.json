@@ -22,7 +22,9 @@
     "test:pg": "npm run test:pg-harness && npm run test:pg-grants",
     "dbmate": "node scripts/dbmate.mjs",
     "email:dev": "email dev --dir emails --port 3001",
-    "test:acceso": "node scripts/run-acceso-tests.mjs"
+    "test:acceso": "node scripts/run-acceso-tests.mjs",
+    "test:catalogo": "node scripts/run-catalogo-tests.mjs",
+    "test:mutation:catalogo": "npx stryker run stryker.catalogo.config.json"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",
@@ -37,6 +39,7 @@
   },
   "devDependencies": {
     "@react-email/ui": "^6.11.18",
+    "@stryker-mutator/core": "10.1.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/pg": "^8.23.1",

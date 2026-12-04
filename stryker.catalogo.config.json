@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "command",
+  "commandRunner": { "command": "node scripts/run-catalogo-tests.mjs" },
+  "mutate": [
+    "src/features/product-detail/lib/price-resolver.ts",
+    "src/features/product-detail/lib/price-fx.ts",
+    "src/features/product-detail/lib/price-floor.ts"
+  ],
+  "incremental": true,
+  "thresholds": { "high": 80, "low": 60, "break": 100 },
+  "reporters": ["clear-text", "progress"],
+  "timeoutMS": 60000,
+  "concurrency": 2,
+  "disableBail": true
+}
