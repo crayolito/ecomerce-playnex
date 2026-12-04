@@ -13,6 +13,20 @@
 - Existe `.codegraph/`. Blast radius display: `formatPrice` → product-card, order-summary; selector moneda en `StoreHeader` (hoy USD|VES).
 - Sin resolver de precio servidor hoy; mocks + `effectiveUnitPriceCentavos` en cliente.
 
+## Propiedades del cambio
+
+- Migración aditiva `0003_catalogo_precios.sql`: 4 slots (client/reseller × BOB/USD) con modo `manual`|`derived`, monto y margen; backfill BOB desde `list_price`.
+- Sin DROP de `list_price` ni de `unit_price()`; sin `CREATE OR REPLACE` de `v_variant_availability`.
+- Resolver servidor `ResolvedUnitPrice` (manual/derivado + FX + piso de costo); sin create order ni adapters de pago en este apply.
+- Caché por rol+moneda; selector UI BOB|USD (retirar VES); admin 4 slots + FX append-only con rate limit y audit.
+
+## Blast radius (codegraph)
+
+- Formatters, StoreHeader, mocks `data/*`, futuros DAL `price-resolver`.
+- Schema: columnas aditivas en `product_variants`; `list_price` se mantiene (backfill); sin DROP `unit_price()`.
+- Checkout/Pagos: consumidores del contrato; sus fases implementan freeze/cobro.
+- Callers UI: product-card, order-summary, rutas shop/admin de catálogo y productos.
+
 ---
 
 ## 1. Qué existe hoy (evidencia)

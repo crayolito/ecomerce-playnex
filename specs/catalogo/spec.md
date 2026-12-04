@@ -2,6 +2,28 @@
 
 > **Estado aprobación:** PENDIENTE DEV (enmienda 2026-12-03, 2ª + corta FX/Vemper). Invalidan: aprobación 2026-12-02 (“todo en Bs” + `unit_price()`). Migración **`0003_catalogo_precios.sql`** (post Acceso `0002_sessions`). Gate **sin** sellar.
 
+## Paths en scope
+
+- `db/migrations/0003*`
+- `.cursor/skills/database/schema/schema.sql`
+- `src/features/product-detail/**`
+- `src/features/category-listing/**`
+- `src/features/shop-home/**`
+- `src/features/admin/**`
+- `src/app/(shop)/catalogo/**`
+- `src/app/(shop)/categoria/**`
+- `src/app/(shop)/productos/**`
+- `src/app/(admin)/admin/productos/**`
+- `src/app/(admin)/admin/configuracion/**`
+- `src/lib/errors/**`
+- `tests/catalogo/**`
+- `data/shop-home.ts`
+- `data/shop-home.types.ts`
+- `data/product-detail.ts`
+- `data/product-detail.types.ts`
+- `stryker.catalogo.config.json`
+- `specs/catalogo/**`
+
 ⚠️ FLUJOS SIN COBERTURA (revisar antes de aprobar)
 - Resolver manual/derivado + FX + piso costo → **nivel 3 + mutation + invariante**
 - Caché fuga guest↔reseller y BOB↔USD → **AC rechazo HTML/payload**

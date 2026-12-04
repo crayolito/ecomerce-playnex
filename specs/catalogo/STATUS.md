@@ -5,11 +5,11 @@
 | Artefacto | Estado |
 |---|---|
 | `explore.md` | OK — migración **`0003`**; freeze FX SIEMPRE; cruce Vemper (a)(b)(c) |
-| `spec.md` | Reescrito — **aprobación DEV PENDIENTE** |
-| `design.md` | Reescrito (`0003`, manual/derivado, freeze SIEMPRE) — **PENDIENTE** |
-| `tasks.md` | Alineado `0003` — apply bloqueado |
+| `spec.md` | Paths en scope + AC listos — **aprobación DEV PENDIENTE** (sello externo) |
+| `design.md` | Reescrito (`0003`, manual/derivado, freeze SIEMPRE) — listo para sello vía spec |
+| `tasks.md` | Alineado `0003` — apply espera sello |
 | Código / migración `0003` | **No empezado** |
-| Gate `sdd-gate approve` | **SIN sellar** |
+| Gate `sdd-gate approve` | **SIN sellar** (el DEV corre approve) |
 
 Propose: omitido (dirección cerrada).
 
