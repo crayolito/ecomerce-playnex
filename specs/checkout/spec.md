@@ -58,10 +58,10 @@ Propagar: **FX_RATE_MISSING**, VARIANT_PRICE_INCOMPLETE, PRICE_CURRENCY_INVALID.
 Create 10/10min IP · Recover 5/h IP · Poll 60/min IP · Claim 10/h IP · Link 10/h user
 
 ## Captcha
-Turnstile (elegido) vs hCaptcha vs reCAPTCHA — verify server pre-TX. Aplica **create guest** y **recover**; fallo → `CAPTCHA_FAILED`.
+**Cloudflare Turnstile** (cerrado). Verify server-side pre-TX en `src/features/checkout/lib/turnstile/verify.ts`: `POST https://challenges.cloudflare.com/turnstile/v0/siteverify` (JSON o form: `secret` + `response`, `remoteip` opcional). Token ≤2048 chars, validez 300 s, un solo uso. `success: false` / timeout / secret ausente → `CAPTCHA_FAILED` (falla cerrada, sin bypass). Superficies: guest create + recuperar mis pedidos (recover). Nombres de variables site/secret = **NO VERIFICADO** (no están en `.env.example`).
 
 ## Email
-Puerto tipado; **Postmark recomendado** / Resend / SES; Gmail descartado; adapter bloqueado hasta OK DEV.
+Puerto tipado `TransactionalEmail` (firma alineada con `specs/cuenta/design.md` §5). Adaptador concreto: **Gmail SMTP** post-commit (nunca dentro de TX). Variables verificadas en `.env.example`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` (app password). From distinto de `SMTP_USER` = **NO VERIFICADO**. Riesgo aceptado: topes Gmail (500 personal/trial o 2000 Workspace/día; 100 destinatarios SMTP), app password, entregabilidad débil de enlaces-credencial. Migrar a Postmark/Resend/SES = diferido #2 de `specs/cuenta` (no se suma un 4º diferido aquí).
 
 ## Reembolso invitados (RESUELTA — dueño Pagos)
 Invitado sin `user_id` → `refunds.destination='original_method'`, devolución MANUAL por el método original; admin la marca `done` con `processed_by`/`processed_at`/`external_ref`; **sin** ledger de billetera. Usuarios con `user_id` → siempre wallet BOB (convertido con `orders.fx_rate_to_bob`). Ver `specs/pagos/`.

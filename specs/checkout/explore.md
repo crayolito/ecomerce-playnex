@@ -42,8 +42,11 @@ FUERA: paid, order.paid emit, order.release, entrega, cupón, DevTools.
 2. email_verified_at — Acceso
 3. Consumir order.release — Entrega
 
+## Cerrado (enmienda correo + captcha 2026-12-03)
+- Email: **Gmail SMTP** implementa el puerto `TransactionalEmail` (envío post-commit). Variables verificadas en `.env.example`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`. From distinto de `SMTP_USER` = **NO VERIFICADO**. Riesgo Gmail aceptado (topes diarios, app password, entregabilidad); migrar a proveedor transaccional = diferido #2 de `specs/cuenta`.
+- Captcha: **Cloudflare Turnstile** Must (guest create + recover). Verify: `POST https://challenges.cloudflare.com/turnstile/v0/siteverify` → `CAPTCHA_FAILED`. Nombres de variables site/secret = **NO VERIFICADO** (no están en `.env.example`); sin secret ⇒ falla cerrada.
+
 ## Abiertas DEV
-- Email: Postmark recomendado vs Resend vs SES
 - Reembolso invitados: **RESUELTA** por Pagos (=`original_method` manual), dueño Pagos; no es pregunta de Checkout.
 
 📚 Referencias: constitution-codigo, herramientas-detalle, database schema/notes, jobs-scheduling, security, specs cruzados, codegraph

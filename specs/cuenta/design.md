@@ -249,7 +249,7 @@ Reglas de integración:
 2. **Fuera de TX**: el caso de uso commitea el token y **después** llama `port.send(...)`. Si el envío falla, no se revierte el token (el usuario puede reenviar).
 3. **Idempotency key**: `"<purpose>:<userId>:<tokenId>"` para que el proveedor deduplique reintentos.
 4. **Sin token en logs/analytics**: el `verifyUrl`/`resetUrl` contiene el plaintext; se construye en memoria y se pasa al puerto. El adapter **no** debe loguear `variables`.
-5. **Vendor**: Postmark recomendado por Checkout; cualquiera que implemente el puerto. **No** se instala SDK en esta fase.
+5. **Vendor**: **Gmail SMTP** (cerrado). El adaptador concreto implementa este puerto leyendo `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` (verificados en `.env.example`; comentario “Gmail app password”). From distinto de `SMTP_USER` = **NO VERIFICADO**. Envío post-commit. Riesgo aceptado (topes 500/2000 msgs/día, app password, entregabilidad); migrar a Postmark/Resend/SES = diferido #2.
 
 Plantillas (`emails/cuenta/*.tsx`) reusan `emails/components/email-shell.tsx` y `emails/lib/email-brand.ts`. **No** reusan `getOrderSupportWhatsAppHref`.
 
@@ -281,7 +281,7 @@ Respuesta **siempre** `202 { ok: true }`. Nunca 409 por email existente (D10/AC-
 ```
 1. Zod (VALIDATION_FAILED)
 2. rate limit register:ip + register:email (RATE_LIMITED)
-3. Turnstile verify server-side, fuera de TX (CAPTCHA_FAILED)
+3. Turnstile verify server-side via Checkout module → siteverify, fuera de TX (CAPTCHA_FAILED)
 4. hashPassword (Argon2id, fuera de TX; es CPU)
 5. TX:
      INSERT INTO users (email, password_hash, full_name, phone, role, status)
@@ -348,7 +348,7 @@ Detalles:
 ```
 1. Zod { email, turnstileToken }
 2. rate limit reset:ip + reset:account   (RATE_LIMITED → 429 con Retry-After)
-3. Turnstile verify (fuera de TX)         (CAPTCHA_FAILED)
+3. Turnstile verify via Checkout siteverify (fuera de TX) (CAPTCHA_FAILED)
 4. TX:
      SELECT id, email, full_name FROM users
        WHERE lower(email::text)=lower($1) AND deleted_at IS NULL AND anonymized_at IS NULL AND status='active'
@@ -703,20 +703,20 @@ Cada paso es un PR chico encadenado; si un paso rompe, se revierte solo ese paso
 
 | ID | Qué | Acción |
 |---|---|---|
-| `Q-CHECKOUT-EMAIL-PORT` | Firma real de `TransactionalEmail` | Mapper en `src/lib/account/`; **no** fork. Marcar en el PR de apply |
+| `Q-CHECKOUT-EMAIL-PORT` | Firma alineada en specs; código aún ausente | Mapper en `src/lib/account/` si hace falta; **no** fork. Marcar en el PR de apply |
 | `Q-CHECKOUT-LINK-CLAIM` | Ruta/action y payload del vínculo de invitado | El bloque de `/cuenta/ordenes` se cablea al contrato real |
-| `Q-EMAIL-VENDOR` | Postmark/Resend/SES | Sin adapter real; el envío se prueba con doble del puerto |
-| `Q-TURNSTILE-KEYS` | Keys | Sin keys ⇒ Turnstile falla cerrado; no se agrega bypass |
 | `Q-MIGRATION-0009` | Slot libre | `0010` reservado; no se toca |
 | `Q-ORDERS-CURRENCY` | `orders.currency` BOB\|USD (Checkout `0004`) | El DTO lleva `currency`; el formateo respeta la moneda |
 | `Q-ENTREGA-FLATTEN-EXPORT` | Si `flattenForView` de Entrega es importable | Si no, RECONCILIAR antes de reimplementar |
+
+> Cerrado: Gmail SMTP + Cloudflare Turnstile. Nombres env Turnstile site/secret = **NO VERIFICADO** (falla cerrada).
 
 ---
 
 ## 16. Lo que este design **no** hace
 
 - No implementa cambio de correo (diferido #1).
-- No elige ni instala proveedor de correo.
+- No migra a Postmark/Resend/SES (diferido #2); el adaptador Gmail SMTP sí entra.
 - No implementa chat, entrega ni vínculo de invitado (los reusa).
 - No toca `sessions` fuera de la función nueva `revokeAllSessionsExcept`.
 - No modifica `getSession`, `login`, `cookie`, ni políticas de Acceso.

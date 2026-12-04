@@ -53,7 +53,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 
 | # | Tema | Decisión | Por qué |
 |---|---|---|---|
-| D1 | ¿Login sin verificar? | **Permitido.** El login no bloquea por `email_verified_at`; la cuenta muestra banner persistente “Verificá tu correo” con reenvío | `specs/acceso` ya cerró que `email_verified_at` **no** entra en el fail-closed (AC-S4.4) ni bloquea login (AC-S5.6). Bloquear ahora rompería un contrato sellado y, con el vendor de correo todavía sin elegir, dejaría cuentas atrapadas sin forma de verificarse. La verificación gatea **solo** el vínculo de pedidos de invitado, que es donde hay dinero |
+| D1 | ¿Login sin verificar? | **Permitido.** El login no bloquea por `email_verified_at`; la cuenta muestra banner persistente “Verificá tu correo” con reenvío | `specs/acceso` ya cerró que `email_verified_at` **no** entra en el fail-closed (AC-S4.4) ni bloquea login (AC-S5.6). Bloquear ahora rompería un contrato sellado; con Gmail SMTP como vendor (riesgo de entregabilidad) el banner + reenvío evita cuentas atrapadas. La verificación gatea **solo** el vínculo de pedidos de invitado, que es donde hay dinero |
 | D2 | Cambio de correo | **DIFERIDO #1** (no entra en este ciclo) | Requiere sub-flujo propio: verificar el correo nuevo con propósito `change_email`, confirmación en ambos correos, y decidir qué pasa con pedidos ya vinculados al correo viejo. Infla una feature ya grande y toca el mismo invariante que el vínculo de invitado. Entra cuando el DEV lo pida |
 | D3 | ¿Qué es “giftcards”? | **Contenido digital entregado** (códigos/claves) de ítems `own_stock` / `provider_code` / `provider_topup` ya entregados | Es el único contenido real que la tienda produce. Se lee de `deliveries.content_enc` vía el aplanado allowlist de Entrega (`flattenForView`), **nunca** el blob. Estado “usada” no existe en BD hoy → la UI muestra el estado derivado de la entrega, no inventa un flag |
 | D4 | Registro | **Entra en este ciclo** (caso de uso server + cableado de `/register`) | Es el disparador natural de la verificación para cuentas nuevas (sin registro, `email_verify` solo aplicaría a usuarios preexistentes). Reusa primitivas de Acceso; **no** reabre la decisión de sesión |
@@ -101,7 +101,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 ### Won't (explícito)
 
 - Cambio de correo (diferido #1).
-- Adapter real del proveedor de correo y elección de vendor.
+- Migrar Gmail SMTP → proveedor transaccional (diferido #2); el adaptador Gmail **sí** entra en apply.
 - Recarga de billetera / depósitos / cualquier mutación de saldo.
 - Avatar, 2FA, país, WhatsApp como canal en `/cuenta/*`.
 - Implementar el chat o el vínculo de pedidos de invitado (se reusan).
@@ -150,7 +150,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 ### V5 — Recuperación de contraseña (Must)
 
 23. **AC-R1** `POST /api/auth/password-reset/request` con `{ email, turnstileToken }`: **siempre** responde `{ ok: true }` (200/202) — cuenta inexistente, suspendida, anonimizada o borrada → misma respuesta. Nunca crea token para cuentas no elegibles.
-24. **AC-R2** Turnstile se verifica **server-side** antes de cualquier query de cuenta; fallo ⇒ `CAPTCHA_FAILED`. Se reusa el verificador de Checkout (RECONCILIAR si aún no existe).
+24. **AC-R2** Cloudflare Turnstile se verifica **server-side** (módulo Checkout `src/features/checkout/lib/turnstile/verify.ts` → `POST https://challenges.cloudflare.com/turnstile/v0/siteverify`) antes de cualquier query de cuenta; fallo / timeout / secret ausente ⇒ `CAPTCHA_FAILED`. Sin bypass. Nombres env site/secret = **NO VERIFICADO**.
 25. **AC-R3** `POST /api/auth/password-reset/complete` con `{ token, newPassword }`: valida política (D8); consume token (AC-T3); `UPDATE users SET password_hash = …`; `revokeAllSessions(userId)`; crea sesión nueva y setea cookie. Todo en **una TX** salvo el set-cookie (post-commit).
 26. **AC-R4** Token inválido/vencido/usado ⇒ `TOKEN_INVALID` genérico. Contraseña que no cumple política ⇒ `PASSWORD_POLICY_VIOLATION` con `fields` (no revela nada de la cuenta).
 27. **AC-R5** Tras completar, cualquier cookie de sesión previa del usuario deja de autenticar.
@@ -214,7 +214,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 | `PASSWORD_POLICY_VIOLATION` | 422 | No cumple mínimo 8 / máximo 128 (`fields`) |
 | `CURRENT_PASSWORD_INVALID` | 422 | Cambio de contraseña con actual incorrecta |
 | `EMAIL_NOT_VERIFIED` | 403 | Vínculo de invitado sin correo verificado (lo emite Checkout; se propaga) |
-| `CAPTCHA_FAILED` | 422 | Turnstile inválido (lo emite Checkout; se reusa) |
+| `CAPTCHA_FAILED` | 422 | Turnstile inválido / siteverify fallido / secret ausente (módulo Checkout; se reusa) |
 | `RESOURCE_NOT_FOUND` | 404 | Recurso ajeno/inexistente en lecturas de cuenta |
 | `RATE_LIMITED` (reuso) | 429 | Con `Retry-After` |
 | `VALIDATION_FAILED` (reuso) | 422 | Zod |
@@ -276,12 +276,12 @@ Nota: rate-limit multi-réplica sigue siendo deuda de Acceso; esta feature no la
 ```
 🛑 El pedido tal cual deja deuda:
 - Falta / se saltea: cambio de correo | Costo: el usuario con correo equivocado no puede corregirlo solo (soporte manual) | Para cerrarlo: diferido #1 (propósito change_email + doble confirmación)
-- Falta / se saltea: adapter real de correo + vendor | Costo: sin envío real no hay verificación ni reset end-to-end (sí el mecanismo y los tests con doble) | Para cerrarlo: OK DEV del vendor + credenciales
+- Falta / se saltea: migrar Gmail SMTP → proveedor transaccional | Costo: topes diarios y entregabilidad débil de enlaces | Para cerrarlo: diferido #2 (disparador abajo)
 - Falta / se saltea: vínculo histórico masivo de pedidos de invitado | Costo: pedidos viejos se vinculan uno a uno con el mecanismo de Checkout | Para cerrarlo: diferido #3
 ¿Lo cerramos bien, o lo dejo como deuda explícita?
 ```
 
-**Propuesta:** los tres quedan como **diferidos explícitos** con motivo, fase dueña y disparador (abajo). Ninguno es un `TODO` ni un stub: el mecanismo de cuenta funciona completo con el puerto.
+**Propuesta:** los tres quedan como **diferidos explícitos** con motivo, fase dueña y disparador (abajo). Ninguno es un `TODO` ni un stub: el mecanismo de cuenta funciona con el puerto + adaptador Gmail SMTP.
 
 ---
 
@@ -290,7 +290,7 @@ Nota: rate-limit multi-réplica sigue siendo deuda de Acceso; esta feature no la
 | # | Ítem | Motivo | Fase dueña | Disparador |
 |---|---|---|---|---|
 | 1 | Cambio de correo | Requiere verificar el correo nuevo + confirmación en el viejo + decidir pedidos ya vinculados | `cuenta` (ciclo 2) | Pedido explícito del DEV / post-lanzamiento |
-| 2 | Adapter real del proveedor de correo y plantillas finales | Vendor sin decidir (Postmark/Resend/SES) y sin credenciales; el puerto lo aísla | ops + `cuenta` | Decisión DEV del vendor |
+| 2 | Migrar Gmail SMTP → proveedor transaccional (Postmark/Resend/SES) | Gmail no es transaccional: tope 500/2000 msgs/día, app password, entregabilidad débil de enlaces verificación/reset/credencial | ops + `cuenta` | Volumen cerca del tope, fallos repetidos de enlaces (rebote/spam), o pedido DEV antes de escalar |
 | 3 | Vínculo masivo/retroactivo de pedidos de invitado | El mecanismo de Checkout vincula por pedido; el bulk necesita criterio anti-abuso | `checkout` | Definición de `Link`/`claim` en Checkout |
 
 ---
@@ -299,12 +299,12 @@ Nota: rate-limit multi-réplica sigue siendo deuda de Acceso; esta feature no la
 
 | ID | Dato | Efecto |
 |---|---|---|
-| `Q-CHECKOUT-EMAIL-PORT` | Firma de `TransactionalEmail` (no está en el repo) | Se consume la forma esperada; RECONCILIAR en apply |
+| `Q-CHECKOUT-EMAIL-PORT` | Firma alineada en specs; código del puerto aún no existe | Se consume la forma de `design.md` §5; RECONCILIAR en apply |
 | `Q-CHECKOUT-LINK-CLAIM` | Contrato de `Link`/`claim` + `EMAIL_NOT_VERIFIED` | El bloque de órdenes se adapta al contrato real |
-| `Q-EMAIL-VENDOR` | Postmark/Resend/SES + credenciales | Sin envío real; tests con doble del puerto |
-| `Q-TURNSTILE-KEYS` | Site/secret keys | Sin keys, Turnstile falla cerrado (no se saltea) |
 | `Q-MIGRATION-0009` | Slot libre | `0010` reservado por el DEV |
 | `Q-ORDERS-CURRENCY` | `orders.currency` BOB\|USD depende de Checkout `0004` | DTO de monto soporta ambas; display por moneda |
+
+> Cerrado: vendor = **Gmail SMTP** (`SMTP_HOST`/`SMTP_PORT`/`SMTP_SECURE`/`SMTP_USER`/`SMTP_PASS`). Captcha = **Cloudflare Turnstile**. Nombres env Turnstile site/secret = **NO VERIFICADO** (falla cerrada).
 
 ---
 

@@ -7,15 +7,36 @@ unit_price/reseller% → ResolvedUnitPrice · 0003 → **0004** · amountBob →
 
 ## ADR
 - A: jobs Postgres SKIP LOCKED para expire/email
-- B: Turnstile (vs hCaptcha/reCAPTCHA) verify pre-TX → CAPTCHA_FAILED
-- C: TransactionalEmail puerto; Postmark recomendado; vendor bloqueado
+- B: **Cloudflare Turnstile** verify pre-TX → `CAPTCHA_FAILED` (módulo único; Cuenta lo reusa)
+- C: Puerto `TransactionalEmail`; adaptador **Gmail SMTP** (variables `.env.example`); riesgo Gmail aceptado; migrar a proveedor transaccional = diferido #2 de Cuenta
 
 ## Capas
 Actions (Zod/RL/Turnstile) → use-cases → data/repos → ports: CatalogPricePort | StartPaymentPort | TransactionalEmail | ReleaseStockPort
 
 Mig: `db/migrations/0004_checkout.sql`
-Turnstile: `src/features/checkout/lib/turnstile/verify.ts`
+Turnstile: `src/features/checkout/lib/turnstile/verify.ts` — `POST https://challenges.cloudflare.com/turnstile/v0/siteverify` (`secret` + `response`; `remoteip` opcional). Nombres env site/secret = **NO VERIFICADO**; sin secret ⇒ falla cerrada.
 Tests: `tests/checkout/**` + Stryker mutate totales/moneda/idempotencia
+
+## Puerto `TransactionalEmail` (dueño Checkout; Cuenta consume)
+
+Firma alineada con `specs/cuenta/design.md` §5 (sin segundo puerto):
+
+```ts
+type TransactionalEmailMessage =
+  | { template: "cuenta.email_verify"; to: string; variables: { fullName: string; verifyUrl: string; expiresInHours: number } }
+  | { template: "cuenta.password_reset"; to: string; variables: { fullName: string; resetUrl: string; expiresInMinutes: number } }
+  | { template: "cuenta.account_exists"; to: string; variables: { fullName: string; loginUrl: string; forgotUrl: string } };
+
+type SendResult =
+  | { ok: true; providerMessageId: string | null }
+  | { ok: false; code: string; retryable: boolean };
+
+interface TransactionalEmailPort {
+  send(message: TransactionalEmailMessage & { correlationId: string; idempotencyKey: string }): Promise<SendResult>;
+}
+```
+
+Adaptador Gmail SMTP: lee `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`; render de plantilla + envío **después** del commit. No loguear `variables` (pueden contener tokens). From ≠ `SMTP_USER` = **NO VERIFICADO**.
 
 ## Mig 0004 (conceptual)
 - CHECK currency IN (BOB, USD)
@@ -66,6 +87,6 @@ Checkout no inserta payments ni emite order.paid. Cadena: Pagos paid → post_pa
 pending_payment/expired = Checkout · paid = Pagos · fulfilling/completed = Entrega
 
 ## Pendientes DEV
-Aprobar spec+design · email vendor · Turnstile keys. Reembolso invitados: **resuelto** (Pagos, `original_method`).
+Aprobar spec+design. Gate sin sellar. (Email vendor y Turnstile cerrados en esta enmienda; nombres Turnstile env = NO VERIFICADO.) Reembolso invitados: **resuelto** (Pagos, `original_method`).
 
 📚 Referencias: constitution-codigo, constitution-fases, database, error-contract, jobs-scheduling, security, explore, spec

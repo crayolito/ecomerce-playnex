@@ -82,7 +82,7 @@ No se edita `schema.sql` canónico; el dump regenerado es un chore fuera de cicl
 
 1. No hay caso de uso de **registro** (`/register` es UI estática). Sin registro no hay disparo natural de verificación para cuentas nuevas.
 2. No hay **tokens de un solo uso** ni purga.
-3. No hay **puerto de correo implementado**. `package.json` tiene `@react-email/components` y script `email:dev`, y hay plantillas en `emails/` (entrega manual / credenciales), pero **no** hay cliente de envío (ni Postmark, ni Resend, ni SES; `.env.example` solo trae SMTP Gmail comentado, que Checkout descarta).
+3. No hay **puerto de correo implementado**. `package.json` tiene `@react-email/components` y script `email:dev`, y hay plantillas en `emails/` (entrega manual / credenciales), pero **no** hay cliente de envío. Vendor cerrado: **Gmail SMTP** (variables en `.env.example`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`); el adaptador implementa el puerto `TransactionalEmail` de Checkout.
 4. Las rutas `/cuenta/*` no tienen guard de sesión ni datos reales.
 
 ---
@@ -91,7 +91,7 @@ No se edita `schema.sql` canónico; el dump regenerado es un chore fuera de cicl
 
 `specs/checkout/` (aprobación DEV **pendiente**, gate sin sellar) define en su `spec.md`/`design.md`:
 
-- puerto tipado **`TransactionalEmail`** (vendor “Postmark recomendado”, bloqueado hasta OK DEV);
+- puerto tipado **`TransactionalEmail`** (adaptador **Gmail SMTP**; firma alineada en ambas specs);
 - **Turnstile** Must en guest create + recover; verify server **pre-TX**; `CAPTCHA_FAILED`;
 - `Link` de pedidos de invitado + `EMAIL_NOT_VERIFIED`;
 - `recover` de pedidos (últimos 10) genérico + Turnstile.
@@ -136,7 +136,7 @@ Del prompt DEV + `specs/acceso`:
 | Anti-enumeración | Respuestas **siempre genéricas** (registro, recuperación, reenvío) |
 | Rate limit | Login, registro, recuperación, verificación |
 | Turnstile | Registro + “olvidé mi contraseña” |
-| Correo | Reusar puerto `TransactionalEmail` de Checkout. **No** definir otro. Vendor pendiente DEV (el puerto lo aísla) |
+| Correo | Reusar puerto `TransactionalEmail` de Checkout. **No** definir otro. Vendor: **Gmail SMTP** (riesgo aceptado; migrar a transaccional = diferido #2) |
 | Billetera | **Sin recarga**: solo saldo + ledger de solo lectura, BOB |
 | Front | Quitar 2FA, avatar, país, WhatsApp como canal |
 | Migración | `0010` aditiva |
@@ -198,18 +198,18 @@ Segundo eje obligatorio: **concurrencia** (doble consumo de token), **tiempo** (
 
 | ID | Dato | Estado | Dueño |
 |---|---|---|---|
-| `Q-CHECKOUT-EMAIL-PORT` | Firma exacta del puerto `TransactionalEmail` (no está en el repo) | **NO VERIFICADO** | Checkout / cuenta-apply (RECONCILIAR) |
+| `Q-CHECKOUT-EMAIL-PORT` | Firma del puerto `TransactionalEmail` alineada en specs; **código aún no existe** en el repo | **NO VERIFICADO** (código) | Checkout / cuenta-apply (RECONCILIAR) |
 | `Q-CHECKOUT-LINK-CLAIM` | Contrato exacto de `Link`/`claim` de pedidos de invitado y semántica de `EMAIL_NOT_VERIFIED` | **NO VERIFICADO** | Checkout |
-| `Q-EMAIL-VENDOR` | Proveedor de correo (Postmark/Resend/SES) y credenciales | **NO VERIFICADO** | DEV |
-| `Q-TURNSTILE-KEYS` | Site/secret keys de Turnstile | **NO VERIFICADO** | DEV / ops |
 | `Q-MIGRATION-0009` | Slot `0009` sin asignar (¿reservado?) | **NO VERIFICADO** | DEV |
 | `Q-ORDERS-CURRENCY` | `orders.currency` CHECK solo `BOB` en `0001`; Checkout `0004` lo amplía a `BOB|USD` | **NO VERIFICADO** (dependencia de orden) | Checkout |
+
+> Cerrado (no son preguntas): vendor = Gmail SMTP; captcha = Cloudflare Turnstile. Nombres env Turnstile site/secret = **NO VERIFICADO** (no están en `.env.example`; falla cerrada). Ver tabla de cruce en `STATUS.md`.
 
 ---
 
 ## 11. Fuera de scope de esta feature
 
-- Implementar el proveedor de correo real o elegir vendor (solo el consumo del puerto).
+- Migrar Gmail SMTP → Postmark/Resend/SES (diferido #2); el consumo del puerto + adaptador Gmail sí entra.
 - Cambiar la decisión de sesión de Acceso (cookie/Argon2/TTLs).
 - Reimplementar el chat de Entrega o el vínculo de pedidos (se reusan).
 - Recarga de billetera (explícitamente eliminada).

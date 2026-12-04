@@ -12,7 +12,7 @@
 |---|---|---|---|
 | U0.1 | Releer `constitution.mdc` + `constitution-codigo.mdc` + `constitution-fases.mdc` y registrar prueba de lectura en el PR | Hashes de lectura | No se leyeron |
 | U0.2 | Verificar si Checkout ya publicó el puerto `TransactionalEmail` (path + firma) y el `Link`/`claim` | Decisión: consumir tal cual / mapper | No existe → implementar el **consumo contra la forma de `design.md §5`** y marcar RECONCILIAR (no fork) |
-| U0.3 | Verificar claves Turnstile (`site`/`secret`) y vendor de correo | `.env.local` con valores o falla cerrada | Sin `secret` ⇒ Turnstile falla cerrado (no se agrega bypass) |
+| U0.3 | Turnstile: nombres site/secret **NO VERIFICADO** (no en `.env.example`); vendor correo = Gmail SMTP (`SMTP_*`) | Sin secret Turnstile ⇒ falla cerrada; `SMTP_*` presentes para adapter | Sin `secret` ⇒ Turnstile falla cerrado (no se agrega bypass) |
 | U0.4 | Confirmar slot `0009` libre y `0010` disponible | `ls db/migrations` | `0010` tomado → parar y renumerar con el DEV |
 | U0.5 | Verificar `flattenForView` de Entrega exportado | Path del import | No exportado → RECONCILIAR antes de U9 |
 | U0.6 | Verificar Stryker (`npx stryker --version`) | Instalado o plan de instalación en el PR de U2 | Sin mutation no se cierra el ciclo (AC-Q3) |
@@ -75,7 +75,7 @@
 | **Paths** | `src/lib/account/password-reset.ts`, `src/lib/account/change-password.ts`, `src/lib/session/revoke-all-sessions.ts` (agregar `revokeAllSessionsExcept`), `src/app/api/auth/password-reset/{request,complete}/route.ts`, `src/app/api/account/password/route.ts`, `src/app/(auth)/recuperar-contrasena/page.tsx`, tests |
 | **Qué** | Solicitud genérica + Turnstile + rate limit; completar con TX única (consume → update hash → revokeAll → createSession) y cookie post-commit; cambio de contraseña con actual y revocación selectiva |
 | **Reusa** | `hashPassword`, `verifyPassword`, `revokeAllSessions`, `createSession`, `setSessionCookie`, `readSessionCookie` |
-| **Tests** | Respuesta idéntica para cuenta inexistente/suspendida/borrada; Turnstile inválido; token inválido no cambia hash; reset revoca todo; cambio conserva la actual; concurrencia de dos cambios; `CURRENT_PASSWORD_INVALID` |
+| **Tests** | Respuesta idéntica para cuenta inexistente/suspendida/borrada; Turnstile: token inválido/ausente, siteverify `success:false`, timeout/red, secret ausente → `CAPTCHA_FAILED` sin crear token; fuera de TX; sin log del token; token inválido no cambia hash; reset revoca todo; cambio conserva la actual; concurrencia de dos cambios; `CURRENT_PASSWORD_INVALID` |
 | **Mutation** | `password-reset.ts` (orden de operaciones) y `revoke-all-sessions.ts` |
 | **AC** | AC-R1…R6, AC-P9 (parte password), AC-Q2 |
 | **Pronóstico** | ~250 líneas + 2 páginas ~120 + tests ~260 |
@@ -87,7 +87,7 @@
 | **Paths** | `src/lib/account/register-user.ts`, `src/lib/account/password-policy.ts`, `src/app/api/auth/register/route.ts`, `src/app/(auth)/register/page.tsx`, `src/features/auth-pages/components/register-form.tsx`, tests |
 | **Qué** | Zod estricto (sin `role`), rate limit, Turnstile, Argon2 siempre (anti-timing), INSERT o rama existente, token + correo post-commit, `202 { ok: true }` uniforme, **sin** sesión (D10) |
 | **No** | No reabre login ni política de sesión de Acceso |
-| **Tests** | Alta nueva vs email existente = misma respuesta/status; no crea usuario duplicado; rol `customer` fijo; sin cookie; Turnstile falla; rate limit |
+| **Tests** | Alta nueva vs email existente = misma respuesta/status; no crea usuario duplicado; rol `customer` fijo; sin cookie; Turnstile falla (`CAPTCHA_FAILED`, secret ausente, timeout) sin crear usuario; rate limit |
 | **AC** | AC-G1…G6 |
 | **Pronóstico** | ~160 líneas + UI ~80 + tests ~150 |
 

@@ -6,8 +6,8 @@
 ## Preflight
 - [ ] P0 Acceso main + contrato ResolvedUnitPrice (Catálogo 0003)
 - [ ] P1 Gate approve specs/checkout
-- [ ] P2 Email vendor (bloquea solo adapter)
-- [ ] P3 Turnstile keys
+- [ ] P2 Adaptador Gmail SMTP del puerto `TransactionalEmail` (variables `SMTP_*` de `.env.example`; envío post-commit)
+- [ ] P3 Turnstile: nombres site/secret **NO VERIFICADO** — sin secret ⇒ falla cerrada (no bypass)
 - [ ] P4 Tasa USD→BOB cargada (go-live) + aviso admin sin tasa (contrato Catálogo A-FX)
 
 ## U0 — codes + input_schema + mig 0004
@@ -33,8 +33,8 @@
 14. [ ] Claim + link
 
 ## U4 — puertos
-15. [ ] Turnstile verify (create guest + recover)
-16. [ ] TransactionalEmail port (adapter tras P2)
+15. [ ] Turnstile verify (`siteverify`; guest create + recover; tests: token inválido/ausente, `success:false`, timeout/red, secret ausente → `CAPTCHA_FAILED`; fuera de TX; sin log del token; fallo no crea pedido)
+16. [ ] TransactionalEmail port + adaptador Gmail SMTP (P2); firma alineada con Cuenta §5
 17. [ ] StartPaymentPort tipado multi-moneda (binding = diferido Pagos)
 
 ## U5 — UI
