@@ -28,7 +28,7 @@ function denominationVariants(
   return amounts.map((cents, index) => ({
     id: `${prefix}-${cents}`,
     name: `$${cents / 100}`,
-    precioCentavos: cents,
+    price: { amount: `${Math.trunc(cents / 100)}.${String(cents % 100).padStart(2, "0")}`, currency: "USD" },
     stock: index === amounts.length - 1 ? "out_of_stock" : "available",
     maxQuantity: 5,
   }));
@@ -47,13 +47,13 @@ function thinProduct(input: {
   tileAlt: string;
   variantPrefix: string;
   amounts?: number[];
-  promotion?: Product["promotion"];
   requiredFields?: RequiredField[];
   description?: string;
 }): Product {
   const amounts = input.amounts ?? SIX_AMOUNTS;
   return {
     id: input.id,
+    slug: input.id,
     name: input.name,
     category: input.category,
     imageSrc: input.imageSrc,
@@ -70,7 +70,6 @@ function thinProduct(input: {
     terms:
       "Producto digital de mock PlayNexStore. No reembolsable una vez entregado. El comprador es responsable de los datos cargados. Copy genérico; sin marcas de terceros.",
     serviceFeeCentavos: 50,
-    promotion: input.promotion ?? null,
     requiredFields: input.requiredFields ?? [emailField],
     variants: denominationVariants(input.variantPrefix, amounts),
   };
@@ -82,12 +81,13 @@ function thinProduct(input: {
  * - Related-only (prod-gift-games, etc.) se mantienen para RelatedProducts.
  * - Variantes: múltiplos de 3, mínimo 6 (3 estados visuales en el grid).
  * - Imágenes solo de /public/placeholders existentes.
- * - Una sola moneda (USD vía formatVariantPrice).
+ * - Precios con la forma del DTO resuelto (`amount` string + `currency`); sin promo cliente.
  */
 export const productDetailMocks: ProductDetailMocks = {
   products: [
     {
       id: "prod-gift",
+      slug: "prod-gift",
       name: "Gift Card Digital",
       category: "Gift Cards",
       imageSrc: "/placeholders/slide-gift.svg",
@@ -103,11 +103,6 @@ export const productDetailMocks: ProductDetailMocks = {
       terms:
         "Producto digital no reembolsable una vez entregado el código. El comprador es responsable de la dirección de correo. PlayNexStore no se asocia a marcas de terceros; el mock usa denominaciones genéricas del mismo producto.",
       serviceFeeCentavos: 50,
-      promotion: {
-        activa: true,
-        porcentajeDescuento: 20,
-        etiqueta: "Oferta",
-      },
       requiredFields: [emailField, userIdField],
       variants: denominationVariants("gift", SIX_AMOUNTS),
     },
@@ -130,7 +125,6 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-game.svg",
       tileAlt: "Ícono gift card juegos",
       variantPrefix: "gift-games",
-      promotion: { activa: true, porcentajeDescuento: 10, etiqueta: "Oferta" },
     }),
     thinProduct({
       id: "prod-gift-music",
@@ -176,6 +170,7 @@ export const productDetailMocks: ProductDetailMocks = {
     }),
     {
       id: "prod-stream",
+      slug: "prod-stream",
       name: "Suscripción Streaming",
       category: "Streaming",
       imageSrc: "/placeholders/slide-stream.svg",
@@ -191,48 +186,47 @@ export const productDetailMocks: ProductDetailMocks = {
       terms:
         "Producto digital sujeto a los términos del proveedor de contenido. PlayNexStore usa copy genérico; no representa marcas de terceros.",
       serviceFeeCentavos: 50,
-      promotion: null,
       requiredFields: [emailField],
       variants: [
         {
           id: "stream-1m",
           name: "1 mes",
-          precioCentavos: 999,
+          price: { amount: "9.99", currency: "USD" },
           stock: "available",
           maxQuantity: 5,
         },
         {
           id: "stream-3m",
           name: "3 meses",
-          precioCentavos: 2499,
+          price: { amount: "24.99", currency: "USD" },
           stock: "available",
           maxQuantity: 5,
         },
         {
           id: "stream-6m",
           name: "6 meses",
-          precioCentavos: 4499,
+          price: { amount: "44.99", currency: "USD" },
           stock: "available",
           maxQuantity: 3,
         },
         {
           id: "stream-12m",
           name: "12 meses",
-          precioCentavos: 7999,
+          price: { amount: "79.99", currency: "USD" },
           stock: "available",
           maxQuantity: 3,
         },
         {
           id: "stream-family",
           name: "Familiar",
-          precioCentavos: 12999,
+          price: { amount: "129.99", currency: "USD" },
           stock: "available",
           maxQuantity: 2,
         },
         {
           id: "stream-annual-plus",
           name: "Anual Plus",
-          precioCentavos: 14999,
+          price: { amount: "149.99", currency: "USD" },
           stock: "out_of_stock",
           maxQuantity: 1,
         },
@@ -303,7 +297,6 @@ export const productDetailMocks: ProductDetailMocks = {
       tileAlt: "Ícono streaming cine",
       variantPrefix: "stream-cinema",
       amounts: [899, 2199, 4199, 5499, 6999, 8999],
-      promotion: { activa: true, porcentajeDescuento: 15, etiqueta: "Oferta" },
     }),
     thinProduct({
       id: "prod-gift-limited",

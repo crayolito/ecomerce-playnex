@@ -1,23 +1,15 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import {
-  getProductById,
-  productDetailMocks,
-} from "../../../../../data/product-detail";
 import { shopHomeMocks } from "../../../../../data/shop-home";
+import { CatalogErrorState } from "@/features/category-listing/components/catalog-error-state";
 import { ProductDetailClient } from "@/features/product-detail/components/product-detail-client";
+import { loadProductDetail } from "@/features/product-detail/data";
+import { PRODUCT_NOT_FOUND } from "@/lib/errors/codes";
+import { BusinessError } from "@/lib/errors/problem";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
 
-type ProductDetailPageProps = {
-  params: Promise<{ id: string }>;
-};
-
-export function generateStaticParams() {
-  return productDetailMocks.products.map((product) => ({ id: product.id }));
-}
-
-export default function ProductDetailPage({ params }: ProductDetailPageProps) {
+export default function ProductDetailPage({ params }: PageProps<"/productos/[slug]">) {
   const {
     cartCount,
     currencyLabel,
@@ -54,15 +46,34 @@ export default function ProductDetailPage({ params }: ProductDetailPageProps) {
   );
 }
 
-async function ProductDetailBody({ params }: ProductDetailPageProps) {
-  const { id } = await params;
-  const product = getProductById(id);
+async function ProductDetailBody({ params }: Pick<PageProps<"/productos/[slug]">, "params">) {
+  const { slug } = await params;
 
-  if (!product) {
-    notFound();
+  let data: Awaited<ReturnType<typeof loadProductDetail>> | null = null;
+  let errorCode: string | null = null;
+  try {
+    data = await loadProductDetail(slug);
+  } catch (error) {
+    if (!(error instanceof BusinessError)) throw error;
+    errorCode = error.code;
   }
 
-  return <ProductDetailClient product={product} />;
+  if (errorCode === PRODUCT_NOT_FOUND) notFound();
+  if (data === null) {
+    return (
+      <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
+        <CatalogErrorState code={errorCode ?? PRODUCT_NOT_FOUND} />
+      </div>
+    );
+  }
+
+  return (
+    <ProductDetailClient
+      key={data.product.id}
+      product={data.product}
+      relatedProducts={data.relatedProducts}
+    />
+  );
 }
 
 function ProductDetailFallback() {

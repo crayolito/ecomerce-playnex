@@ -1,4 +1,21 @@
 import { ERROR_HTTP_STATUS, defaultTitleForCode, type AccesoError } from "./codes";
+import { newCorrelationId } from "./correlation";
+
+/** Error de negocio con `code` estable; el texto lo pone el cliente por catálogo. */
+export class BusinessError extends Error implements AccesoError {
+  readonly code: string;
+  readonly correlationId: string;
+  readonly detail: string;
+
+  constructor(code: string, detail?: string, correlationId: string = newCorrelationId()) {
+    const title = defaultTitleForCode(code);
+    super(detail ?? title);
+    this.name = "BusinessError";
+    this.code = code;
+    this.correlationId = correlationId;
+    this.detail = detail ?? title;
+  }
+}
 
 export type ProblemDetails = {
   type: string;

@@ -27,6 +27,8 @@ const result = spawnSync(
     "./scripts/stub-server-only.mjs",
     "--experimental-strip-types",
     "--test",
+    // migration-0003 hace dbmate down/up sobre playnex_test: en paralelo rompe las suites que leen los slots.
+    "--test-concurrency=1",
     ...files,
   ],
   { cwd: root, stdio: "inherit", env: process.env, shell: false },

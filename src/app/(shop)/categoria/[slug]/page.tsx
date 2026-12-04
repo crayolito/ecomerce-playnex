@@ -1,23 +1,14 @@
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
 import { shopHomeMocks } from "../../../../../data/shop-home";
-import { CategoryListingClient } from "@/features/category-listing/components/category-listing-client";
-import {
-  getCategoryBySlug,
-  getProductsForCategory,
-} from "@/features/category-listing/lib/resolve-category-products";
+import { CatalogListing } from "@/features/category-listing/components/catalog-listing";
+import { parsePageParam } from "@/features/category-listing/lib/catalog-queries";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
 
-type CategoriaPageProps = {
-  params: Promise<{ slug: string }>;
-};
-
-export function generateStaticParams() {
-  return shopHomeMocks.categories.map((category) => ({ slug: category.id }));
-}
-
-export default function CategoriaPage({ params }: CategoriaPageProps) {
+export default function CategoriaPage({
+  params,
+  searchParams,
+}: PageProps<"/categoria/[slug]">) {
   const {
     cartCount,
     currencyLabel,
@@ -41,7 +32,7 @@ export default function CategoriaPage({ params }: CategoriaPageProps) {
 
       <main className="flex w-full flex-1 flex-col">
         <Suspense fallback={<CategoriaListingFallback />}>
-          <CategoriaListingBody params={params} />
+          <CategoriaListingBody params={params} searchParams={searchParams} />
         </Suspense>
       </main>
 
@@ -54,23 +45,13 @@ export default function CategoriaPage({ params }: CategoriaPageProps) {
   );
 }
 
-async function CategoriaListingBody({ params }: CategoriaPageProps) {
-  const { slug } = await params;
-  const category = getCategoryBySlug(shopHomeMocks.categories, slug);
-
-  if (!category) {
-    notFound();
-  }
-
-  const products = getProductsForCategory(shopHomeMocks.products, category);
-
-  return (
-    <CategoryListingClient
-      categories={shopHomeMocks.categories}
-      products={products}
-      initialCategoryId={slug}
-    />
-  );
+async function CategoriaListingBody({
+  params,
+  searchParams,
+}: Pick<PageProps<"/categoria/[slug]">, "params" | "searchParams">) {
+  const [{ slug }, { page }] = await Promise.all([params, searchParams]);
+  // Slug inexistente/oculto/borrado: CatalogListing responde notFound().
+  return <CatalogListing categorySlug={slug} page={parsePageParam(page)} />;
 }
 
 function CategoriaListingFallback() {
@@ -86,8 +67,7 @@ function CategoriaListingFallback() {
         <div className="h-4 w-full max-w-md rounded bg-surface" />
       </div>
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:gap-8">
-        <div className="h-64 w-full shrink-0 rounded-xl bg-surface lg:w-1/4" />
-        <div className="grid min-w-0 flex-1 grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <div className="grid min-w-0 flex-1 grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
           <div className="aspect-[4/3] rounded-xl bg-surface" />
           <div className="aspect-[4/3] rounded-xl bg-surface" />
           <div className="aspect-[4/3] rounded-xl bg-surface" />

@@ -13,7 +13,7 @@ type ProductTileMiniProps = {
 export function ProductTileMini({ product }: ProductTileMiniProps) {
   return (
     <Link
-      href={`/productos/${product.id}`}
+      href={`/productos/${product.slug}`}
       className="elevate-interactive group flex min-w-0 flex-col gap-1.5 rounded-lg"
       data-testid="product-tile-mini"
     >

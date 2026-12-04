@@ -1,30 +1,39 @@
 "use client";
 
 import { useState } from "react";
-import type { Product } from "../../../../data/product-detail.types";
-import { getRelatedProducts } from "../lib/related-products";
+import type {
+  Product,
+  RelatedProduct,
+} from "../../../../data/product-detail.types";
 import { ProductHero } from "./product-hero";
 import { ProductInfo } from "./product-info";
 import { PurchaseBottomBar } from "./purchase-bottom-bar";
 import {
   PurchaseBox,
   computePurchaseCanContinue,
-  computePurchaseTotalCentavos,
+  computePurchaseTotal,
 } from "./purchase-box";
 import { RelatedProducts } from "./related-products";
 import { VariantSelector } from "./variant-selector";
 
 type ProductDetailClientProps = {
   product: Product;
+  relatedProducts: RelatedProduct[];
 };
 
+/** Un valor por campo de cualquier variante: cambiar de variante no pierde lo ya escrito. */
 function emptyFieldMap(product: Product): Record<string, string> {
-  return Object.fromEntries(
-    product.requiredFields.map((field) => [field.id, ""]),
-  );
+  const fields = [
+    ...product.requiredFields,
+    ...product.variants.flatMap((variant) => variant.requiredFields ?? []),
+  ];
+  return Object.fromEntries(fields.map((field) => [field.id, ""]));
 }
 
-export function ProductDetailClient({ product }: ProductDetailClientProps) {
+export function ProductDetailClient({
+  product,
+  relatedProducts,
+}: ProductDetailClientProps) {
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(
     null,
   );
@@ -48,18 +57,13 @@ export function ProductDetailClient({ product }: ProductDetailClientProps) {
     }
   }
 
-  const relatedProducts = getRelatedProducts(product, 8);
-  const pedidoHref = `/pedido/${product.id}`;
+  const pedidoHref = `/pedido/${product.slug}`;
   const canContinue = computePurchaseCanContinue(
     product,
     selectedVariant,
     fieldValues,
   );
-  const totalCentavos = computePurchaseTotalCentavos(
-    product,
-    selectedVariant,
-    quantity,
-  );
+  const total = computePurchaseTotal(product, selectedVariant, quantity);
 
   return (
     <div className="flex flex-col">
@@ -81,7 +85,6 @@ export function ProductDetailClient({ product }: ProductDetailClientProps) {
                 variants={product.variants}
                 selectedVariantId={selectedVariantId}
                 onSelect={handleSelectVariant}
-                promotion={product.promotion}
               />
               <ProductInfo product={product} />
             </div>
@@ -113,7 +116,7 @@ export function ProductDetailClient({ product }: ProductDetailClientProps) {
       </div>
 
       <PurchaseBottomBar
-        totalCentavos={totalCentavos}
+        total={total}
         canContinue={canContinue}
         pedidoHref={pedidoHref}
       />

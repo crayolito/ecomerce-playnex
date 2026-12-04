@@ -1,10 +1,10 @@
-import type { Product } from "../../../../data/shop-home.types";
+import type { CatalogCardProduct } from "../../../../data/shop-home.types";
 import { ProductCard } from "./product-card";
 
 type ProductsSectionProps = {
   title: string;
   subtitle: string;
-  products: Product[];
+  products: CatalogCardProduct[];
 };
 
 export function ProductsSection({

@@ -1,6 +1,5 @@
 import Image from "next/image";
 import type { Product } from "../../../../data/product-detail.types";
-import { isPromotionActive } from "../lib/promotion-price";
 
 type ProductHeroProps = {
   product: Product;
@@ -11,29 +10,6 @@ const TILE_DESKTOP_PX = 144;
 
 /** Elevación lg del sistema (tokens en globals.css). */
 const TILE_SHADOW = "shadow-elevate-lg";
-
-function PromotionBadge({
-  porcentajeDescuento,
-  etiqueta,
-}: {
-  porcentajeDescuento: number;
-  etiqueta?: string;
-}) {
-  const label = etiqueta?.trim() || "Oferta";
-  return (
-    <div
-      className="absolute top-3 right-4 z-30 flex items-center gap-2"
-      data-testid="promotion-badge"
-    >
-      <span className="rounded-md bg-brand px-2.5 py-1 text-xs font-semibold text-text">
-        {label}
-      </span>
-      <span className="rounded-md bg-action px-2.5 py-1 text-xs font-semibold tabular-nums text-text">
-        -{porcentajeDescuento}%
-      </span>
-    </div>
-  );
-}
 
 function ProductTile({ src, alt }: { src: string; alt: string }) {
   return (
@@ -65,7 +41,6 @@ function ProductTile({ src, alt }: { src: string; alt: string }) {
 export function ProductHero({ product }: ProductHeroProps) {
   const tileSrc = product.tileSrc ?? product.imageSrc;
   const tileAlt = product.tileAlt ?? product.imageAlt;
-  const showPromo = isPromotionActive(product.promotion);
 
   return (
     <header className="relative w-full bg-bg" data-testid="product-hero">
@@ -105,13 +80,6 @@ export function ProductHero({ product }: ProductHeroProps) {
             </div>
           </div>
         </div>
-
-        {showPromo && product.promotion ? (
-          <PromotionBadge
-            porcentajeDescuento={product.promotion.porcentajeDescuento}
-            etiqueta={product.promotion.etiqueta}
-          />
-        ) : null}
       </div>
     </header>
   );

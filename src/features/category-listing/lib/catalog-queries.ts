@@ -1,0 +1,170 @@
+import type { CatalogCardProduct } from "../../../../data/shop-home.types";
+import type { Queryable } from "../../product-detail/lib/price-fx";
+import { resolveCover, type CoverRow } from "./cover-url";
+
+/**
+ * Lecturas de catálogo de la tienda (sin importes: el precio lo resuelve `resolveUnitPrice`).
+ * Visible = producto activo, no borrado, categoría activa (o sin categoría) y ≥1 variante habilitada.
+ */
+
+export const CATALOG_PAGE_SIZE = 12;
+export const CATALOG_MAX_PAGE = 500;
+const DESCRIPTION_EXCERPT_CHARS = 160;
+const CARD_IMAGE_FALLBACK_SIZE = { width: 640, height: 480 };
+
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SLUG_MAX_LENGTH = 120;
+
+export function isValidSlug(value: string): boolean {
+  return value.length > 0 && value.length <= SLUG_MAX_LENGTH && SLUG_RE.test(value);
+}
+
+/** Página llega sin validar (query string): se acota a un entero ≥1. */
+export function parsePageParam(raw: string | string[] | undefined): number {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (!value || !/^\d{1,6}$/.test(value)) return 1;
+  const page = Number(value);
+  return page >= 1 && page <= CATALOG_MAX_PAGE ? page : 1;
+}
+
+export type CatalogCategory = { id: string; slug: string; name: string };
+
+export type CatalogPage = {
+  items: CatalogCardProduct[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+};
+
+export type CatalogPageOptions = {
+  page: number;
+  pageSize?: number;
+  /** Slug ya validado; `null` = todas las categorías. */
+  categorySlug?: string | null;
+  featuredOnly?: boolean;
+  cloudName: string | undefined;
+};
+
+const ELIGIBLE_PRODUCTS_CTE = `
+  eligible AS (
+    SELECT p.id, p.slug, p.title, p.description, p.position,
+           c.name AS category_name, c.slug AS category_slug,
+           array_agg(v.id::text ORDER BY v.position, v.created_at, v.id) AS variant_ids,
+           bool_or(COALESCE(a.is_available, false)) AS is_available
+    FROM products p
+    LEFT JOIN categories c ON c.id = p.category_id
+    JOIN product_variants v ON v.product_id = p.id AND v.deleted_at IS NULL AND v.is_enabled
+    LEFT JOIN v_variant_availability a ON a.variant_id = v.id
+    WHERE p.deleted_at IS NULL AND p.status = 'active'
+      AND (p.category_id IS NULL OR (c.deleted_at IS NULL AND c.status = 'active'))
+      AND ($1::text IS NULL OR c.slug = $1::text)
+      AND (NOT $2::boolean OR p.is_featured)
+    GROUP BY p.id, c.id
+  )`;
+
+type CardRow = CoverRow & {
+  id: string;
+  slug: string;
+  title: string;
+  description: string | null;
+  category_name: string | null;
+  category_slug: string | null;
+  variant_ids: string[];
+  is_available: boolean;
+};
+
+function excerpt(text: string | null): string | null {
+  const trimmed = text?.trim();
+  if (!trimmed) return null;
+  return trimmed.length > DESCRIPTION_EXCERPT_CHARS
+    ? `${trimmed.slice(0, DESCRIPTION_EXCERPT_CHARS).trimEnd()}…`
+    : trimmed;
+}
+
+function toCard(row: CardRow, cloudName: string | undefined): CatalogCardProduct {
+  const cover = resolveCover(row, cloudName, CARD_IMAGE_FALLBACK_SIZE);
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.title,
+    description: excerpt(row.description),
+    categoryName: row.category_name,
+    categorySlug: row.category_slug,
+    imageSrc: cover.src,
+    imageAlt: row.title,
+    imageWidth: cover.width,
+    imageHeight: cover.height,
+    isAvailable: row.is_available,
+    variantIds: row.variant_ids,
+  };
+}
+
+export async function queryCatalogPage(
+  db: Queryable,
+  options: CatalogPageOptions,
+): Promise<CatalogPage> {
+  const pageSize = options.pageSize ?? CATALOG_PAGE_SIZE;
+  const categorySlug = options.categorySlug ?? null;
+  const featuredOnly = options.featuredOnly ?? false;
+  const filterParams = [categorySlug, featuredOnly];
+
+  const count = await db.query<{ total: string }>(
+    `WITH ${ELIGIBLE_PRODUCTS_CTE} SELECT count(*)::text AS total FROM eligible`,
+    filterParams,
+  );
+  const total = Number(count.rows[0].total);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(Math.max(1, options.page), totalPages);
+
+  const rows = await db.query<CardRow>(
+    `WITH ${ELIGIBLE_PRODUCTS_CTE}
+     SELECT e.id, e.slug, e.title, e.description, e.category_name, e.category_slug,
+            e.variant_ids, e.is_available,
+            cover.public_id, cover.version, cover.width, cover.height
+     FROM eligible e
+     LEFT JOIN LATERAL (
+       SELECT i.public_id, i.version, i.width, i.height
+       FROM product_images i
+       WHERE i.product_id = e.id
+       ORDER BY i.is_cover DESC, i.position, i.created_at, i.id
+       LIMIT 1
+     ) cover ON true
+     ORDER BY e.position, lower(e.title), e.id
+     LIMIT $3 OFFSET $4`,
+    [...filterParams, pageSize, (page - 1) * pageSize],
+  );
+
+  return {
+    items: rows.rows.map((row) => toCard(row, options.cloudName)),
+    page,
+    pageSize,
+    total,
+    totalPages,
+  };
+}
+
+export async function queryActiveCategories(db: Queryable): Promise<CatalogCategory[]> {
+  const result = await db.query<CatalogCategory>(
+    `SELECT id, slug, name
+     FROM categories
+     WHERE deleted_at IS NULL AND status = 'active'
+     ORDER BY position, lower(name), id`,
+  );
+  return result.rows;
+}
+
+/** `null` si el slug es inválido, no existe, está oculta o borrada (la página responde 404). */
+export async function queryCategoryBySlug(
+  db: Queryable,
+  slug: string,
+): Promise<CatalogCategory | null> {
+  if (!isValidSlug(slug)) return null;
+  const result = await db.query<CatalogCategory>(
+    `SELECT id, slug, name
+     FROM categories
+     WHERE slug = $1 AND deleted_at IS NULL AND status = 'active'`,
+    [slug],
+  );
+  return result.rows[0] ?? null;
+}

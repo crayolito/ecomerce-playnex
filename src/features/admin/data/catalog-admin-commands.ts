@@ -1,0 +1,122 @@
+import {
+  runAdminMutation,
+  runAdminRead,
+  type ActionResult,
+  type AdminDeps,
+} from "./admin-mutation";
+import * as ops from "./catalog-admin-ops";
+import {
+  assertVariantPolicy,
+  categoryCreateSchema,
+  categoryUpdateSchema,
+  fxPublishSchema,
+  idSchema,
+  pageSchema,
+  productCoverSchema,
+  productCreateSchema,
+  productUpdateSchema,
+  settingsUpdateSchema,
+  variantCreateSchema,
+  variantListSchema,
+  variantUpdateSchema,
+} from "./catalog-schemas";
+import { VALIDATION_FAILED } from "../../../lib/errors/codes";
+import { BusinessError } from "../../../lib/errors/problem";
+
+/**
+ * Comandos admin del catálogo (A1–A4 + A-FX) ligados a un `AdminDeps`. Las Server Actions
+ * (`../actions/*`) los instancian con las dependencias reales; los tests, con un pool de prueba.
+ */
+export function catalogCommands(deps: AdminDeps) {
+  return {
+    // A1 — categorías (CRUD con soft-delete)
+    createCategory: (raw: unknown) =>
+      runAdminMutation(deps, raw, {
+        action: "catalog.category.create", entityType: "category", invalidate: null,
+        schema: categoryCreateSchema, mutate: (c, input) => ops.createCategory(c, input),
+      }),
+    updateCategory: (raw: unknown) =>
+      runAdminMutation(deps, raw, {
+        action: "catalog.category.update", entityType: "category", invalidate: null,
+        schema: categoryUpdateSchema, mutate: (c, input) => ops.updateCategory(c, input),
+      }),
+    deleteCategory: (raw: unknown) =>
+      runAdminMutation(deps, raw, {
+        action: "catalog.category.delete", entityType: "category", invalidate: null,
+        schema: idSchema, mutate: (c, input) => ops.softDeleteCategory(c, input),
+      }),
+    listCategories: (raw: unknown) => listWith(deps, "catalog.category.list", raw, (db, page) => ops.listCategories(db, page)),
+
+    // A2 — productos (+ cover por public_id)
+    createProduct: (raw: unknown) =>
+      runAdminMutation(deps, raw, {
+        action: "catalog.product.create", entityType: "product", invalidate: null,
+        schema: productCreateSchema, mutate: (c, input) => ops.createProduct(c, input),
+      }),
+    updateProduct: (raw: unknown) =>
+      runAdminMutation(deps, raw, {
+        action: "catalog.product.update", entityType: "product", invalidate: null,
+        schema: productUpdateSchema, mutate: (c, input) => ops.updateProduct(c, input),
+      }),
+    deleteProduct: (raw: unknown) =>
+      runAdminMutation(deps, raw, {
+        action: "catalog.product.delete", entityType: "product", invalidate: null,
+        schema: idSchema, mutate: (c, input) => ops.softDeleteProduct(c, input),
+      }),
+    setProductCover: (raw: unknown) =>
+      runAdminMutation(deps, raw, {
+        action: "catalog.product.cover", entityType: "product", invalidate: null,
+        schema: productCoverSchema, mutate: (c, input) => ops.setProductCover(c, input),
+      }),
+    listProducts: (raw: unknown) => listWith(deps, "catalog.product.list", raw, (db, page) => ops.listProducts(db, page)),
+
+    // A3 — variantes: precios cambian lo que ven los compradores → invalida catalog:price
+    createVariant: (raw: unknown) =>
+      runAdminMutation(deps, raw, {
+        action: "catalog.variant.create", entityType: "variant", invalidate: "price",
+        precheck: assertVariantPolicy, schema: variantCreateSchema, mutate: (c, input) => ops.createVariant(c, input),
+      }),
+    updateVariant: (raw: unknown) =>
+      runAdminMutation(deps, raw, {
+        action: "catalog.variant.update", entityType: "variant", invalidate: "price",
+        precheck: assertVariantPolicy, schema: variantUpdateSchema, mutate: (c, input) => ops.updateVariant(c, input),
+      }),
+    listVariants: (raw: unknown) =>
+      runAdminRead(deps, "catalog.variant.list", async (db) => {
+        const parsed = variantListSchema.safeParse(raw);
+        if (!parsed.success) throw new BusinessError(VALIDATION_FAILED);
+        return ops.listVariants(db, parsed.data);
+      }),
+
+    // A4 — settings (price_rounding_step)
+    updateSettings: (raw: unknown) =>
+      runAdminMutation(deps, raw, {
+        action: "catalog.settings.update", entityType: "store_settings", invalidate: "price",
+        schema: settingsUpdateSchema, mutate: (c, input, actor) => ops.updateSettings(c, input, actor),
+      }),
+    readSettings: () => runAdminRead(deps, "catalog.settings.read", (db) => ops.readSettings(db)),
+
+    // A-FX — tipo de cambio USD→BOB (append-only)
+    publishFxRate: (raw: unknown) =>
+      runAdminMutation(deps, raw, {
+        action: "catalog.fx.publish", entityType: "exchange_rate", invalidate: "fx",
+        schema: fxPublishSchema, mutate: (c, input, actor) => ops.publishFxRate(c, input, actor),
+      }),
+    listFxRates: () => runAdminRead(deps, "catalog.fx.list", (db) => ops.listFxRates(db)),
+  };
+}
+
+export type CatalogCommands = ReturnType<typeof catalogCommands>;
+
+async function listWith<T>(
+  deps: AdminDeps,
+  action: string,
+  raw: unknown,
+  read: (db: Parameters<Parameters<typeof runAdminRead>[2]>[0], page: number) => Promise<T>,
+): Promise<ActionResult<T>> {
+  return runAdminRead(deps, action, async (db) => {
+    const parsed = pageSchema.safeParse(raw ?? {});
+    if (!parsed.success) throw new BusinessError(VALIDATION_FAILED);
+    return read(db, parsed.data.page);
+  });
+}

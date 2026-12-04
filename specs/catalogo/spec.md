@@ -16,12 +16,20 @@
 - `src/app/(admin)/admin/productos/**`
 - `src/app/(admin)/admin/configuracion/**`
 - `src/lib/errors/**`
+- `src/lib/cache/**`
+- `src/lib/currency/**`
+- `src/lib/log/**`
 - `tests/catalogo/**`
 - `data/shop-home.ts`
 - `data/shop-home.types.ts`
 - `data/product-detail.ts`
 - `data/product-detail.types.ts`
+- `data/admin.ts`
 - `scripts/run-catalogo-tests.mjs`
+- `scripts/run-catalogo-mutation-tests.mjs`
+- `scripts/run-catalogo-mutation-tests-2phase.mjs`
+- `src/app/(shop)/page.tsx`
+- `src/app/(shop)/categorias/**`
 - `specs/catalogo/**`
 
 ## FLUJOS SIN COBERTURA (revisar antes de aprobar)
@@ -251,4 +259,4 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias cargadas: [specs/catalogo/explore.md, constitution-fases.mdc, constitution-codigo.mdc, database/schema/schema.sql, error-contract/SKILL.md, mutation-testing/SKILL.md, test-infra/SKILL.md, nextjs-reference/cache-render.md]
 
-Aprobado por dev: 2026-12-04 sha256:b2af74f8063f
+Aprobado por dev: 2026-12-04 sha256:91634e756a8f

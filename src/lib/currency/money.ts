@@ -1,0 +1,48 @@
+import type { StoreCurrency } from "./store-currency";
+
+/**
+ * Display de dinero. El monto llega como string decimal ya resuelto por el servidor
+ * (`ResolvedUnitPrice.amount`, numeric(14,2)); acá solo se formatea y se multiplica por una
+ * cantidad entera. Nunca convierte moneda ni elige columna de precio.
+ */
+const AMOUNT_RE = /^(\d+)(?:\.(\d{1,2}))?$/;
+
+export function amountToCents(amount: string): number {
+  const match = AMOUNT_RE.exec(amount);
+  if (!match) throw new Error("amountToCents: monto decimal inválido");
+  const whole = Number(match[1]);
+  const fraction = Number((match[2] ?? "").padEnd(2, "0"));
+  const cents = whole * 100 + fraction;
+  if (!Number.isSafeInteger(cents)) throw new Error("amountToCents: monto fuera de rango");
+  return cents;
+}
+
+export function centsToAmount(cents: number): string {
+  if (!Number.isSafeInteger(cents) || cents < 0) {
+    throw new Error("centsToAmount: centavos debe ser un entero >= 0");
+  }
+  const whole = Math.trunc(cents / 100);
+  const fraction = cents % 100;
+  return `${whole}.${fraction < 10 ? `0${fraction}` : fraction}`;
+}
+
+export function formatCents(cents: number, currency: StoreCurrency): string {
+  return `${currency} ${centsToAmount(cents)}`;
+}
+
+export function formatMoney(amount: string, currency: StoreCurrency): string {
+  return formatCents(amountToCents(amount), currency);
+}
+
+/** Total de línea: monto unitario × cantidad entera (aritmética entera sobre centavos). */
+export function multiplyAmountByQuantity(amount: string, quantity: number): number {
+  if (!Number.isSafeInteger(quantity) || quantity < 1) {
+    throw new Error("multiplyAmountByQuantity: cantidad debe ser un entero >= 1");
+  }
+  return amountToCents(amount) * quantity;
+}
+
+/** Negativo si a < b, 0 si iguales, positivo si a > b. */
+export function compareAmounts(a: string, b: string): number {
+  return amountToCents(a) - amountToCents(b);
+}

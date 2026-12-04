@@ -1,18 +1,21 @@
-import { formatVariantPrice } from "../lib/format-variant-price";
+import type { VariantPrice } from "../../../../data/product-detail.types";
+import { formatCents, multiplyAmountByQuantity } from "../../../lib/currency/money";
 
 type PriceBreakdownProps = {
-  unitPriceCentavos: number | null;
+  /** Importe unitario ya resuelto por el servidor; null = sin variante o sin precio. */
+  unitPrice: VariantPrice | null;
   quantity: number;
   serviceFeeCentavos?: number | null;
 };
 
 export function PriceBreakdown({
-  unitPriceCentavos,
+  unitPrice,
   quantity,
   serviceFeeCentavos,
 }: PriceBreakdownProps) {
-  const hasUnit = unitPriceCentavos !== null;
-  const subtotalCentavos = hasUnit ? unitPriceCentavos * quantity : 0;
+  const subtotalCentavos = unitPrice
+    ? multiplyAmountByQuantity(unitPrice.amount, quantity)
+    : 0;
   const feeCentavos =
     typeof serviceFeeCentavos === "number" ? serviceFeeCentavos : 0;
   const totalCentavos = subtotalCentavos + feeCentavos;
@@ -23,15 +26,15 @@ export function PriceBreakdown({
       <div className="flex items-center justify-between gap-3">
         <dt className="text-muted">Subtotal</dt>
         <dd className="tabular-nums text-text">
-          {hasUnit ? formatVariantPrice(subtotalCentavos) : "—"}
+          {unitPrice ? formatCents(subtotalCentavos, unitPrice.currency) : "—"}
         </dd>
       </div>
 
-      {showFee ? (
+      {showFee && unitPrice ? (
         <div className="flex items-center justify-between gap-3">
           <dt className="text-muted">Cargo de servicio</dt>
           <dd className="tabular-nums text-text">
-            {formatVariantPrice(feeCentavos)}
+            {formatCents(feeCentavos, unitPrice.currency)}
           </dd>
         </div>
       ) : null}
@@ -39,7 +42,7 @@ export function PriceBreakdown({
       <div className="flex items-center justify-between gap-3 border-t border-surface pt-2">
         <dt className="font-semibold text-text">Total</dt>
         <dd className="font-semibold tabular-nums text-text">
-          {hasUnit ? formatVariantPrice(totalCentavos) : "—"}
+          {unitPrice ? formatCents(totalCentavos, unitPrice.currency) : "—"}
         </dd>
       </div>
     </dl>

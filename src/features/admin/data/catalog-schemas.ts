@@ -1,0 +1,202 @@
+import { z } from "zod";
+import { VARIANT_POLICY_VIOLATION } from "../../../lib/errors/codes";
+import { BusinessError } from "../../../lib/errors/problem";
+
+/**
+ * Allowlist de escritura del catálogo: `strictObject` en todo — un campo no listado es un error
+ * (nunca se pasa el body entero al SQL). Montos/márgenes viajan como string decimal.
+ */
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const PUBLIC_ID_RE = /^[A-Za-z0-9][A-Za-z0-9/_-]{0,199}$/;
+
+export const uuid = z.string().regex(UUID_RE);
+const slug = z.string().min(1).max(120).regex(SLUG_RE);
+const shortText = (max: number) => z.string().trim().min(1).max(max);
+const longText = z.string().trim().max(5000);
+const position = z.number().int().min(0).max(100_000);
+const status = z.enum(["active", "hidden"]);
+
+// numeric(14,2) monto de venta; numeric(8,4) margen %; numeric(14,4) costo; numeric(14,6) tasa.
+const amount = z.string().regex(/^\d{1,12}(\.\d{1,2})?$/);
+const marginPct = z.string().regex(/^\d{1,4}(\.\d{1,4})?$/);
+const costAmount = z.string().regex(/^\d{1,10}(\.\d{1,4})?$/);
+const fxRate = z.string().regex(/^\d{1,8}(\.\d{1,6})?$/);
+const roundingStep = z.string().regex(/^\d{1,4}(\.\d{1,2})?$/);
+
+const isPositive = (value: string): boolean => Number(value) > 0;
+
+// ---- A1 categorías ----------------------------------------------------------
+
+export const categoryCreateSchema = z.strictObject({
+  name: shortText(80),
+  slug,
+  position: position.optional(),
+  status: status.optional(),
+  imagePublicId: z.string().regex(PUBLIC_ID_RE).nullable().optional(),
+});
+
+export const categoryUpdateSchema = z.strictObject({
+  id: uuid,
+  name: shortText(80).optional(),
+  slug: slug.optional(),
+  position: position.optional(),
+  status: status.optional(),
+  imagePublicId: z.string().regex(PUBLIC_ID_RE).nullable().optional(),
+});
+
+export const idSchema = z.strictObject({ id: uuid });
+
+export const pageSchema = z.strictObject({ page: z.number().int().min(1).max(500).default(1) });
+
+// ---- A2 productos -----------------------------------------------------------
+
+const productFields = {
+  categoryId: uuid.nullable(),
+  title: shortText(160),
+  slug,
+  description: longText.nullable(),
+  requirements: longText.nullable(),
+  instructions: longText.nullable(),
+  isFeatured: z.boolean(),
+  position,
+  status,
+};
+
+export const productCreateSchema = z.strictObject({
+  title: productFields.title,
+  slug: productFields.slug,
+  categoryId: productFields.categoryId.optional(),
+  description: productFields.description.optional(),
+  requirements: productFields.requirements.optional(),
+  instructions: productFields.instructions.optional(),
+  isFeatured: productFields.isFeatured.optional(),
+  position: productFields.position.optional(),
+  status: productFields.status.optional(),
+});
+
+export const productUpdateSchema = z.strictObject({
+  id: uuid,
+  title: productFields.title.optional(),
+  slug: productFields.slug.optional(),
+  categoryId: productFields.categoryId.optional(),
+  description: productFields.description.optional(),
+  requirements: productFields.requirements.optional(),
+  instructions: productFields.instructions.optional(),
+  isFeatured: productFields.isFeatured.optional(),
+  position: productFields.position.optional(),
+  status: productFields.status.optional(),
+});
+
+/** Cover por `public_id` de Cloudinary ya subido; sin widget de upload y sin borrar imágenes. */
+export const productCoverSchema = z.strictObject({
+  productId: uuid,
+  publicId: z.string().regex(PUBLIC_ID_RE),
+  version: z.number().int().min(0).nullable().optional(),
+  width: z.number().int().min(1).max(20_000).nullable().optional(),
+  height: z.number().int().min(1).max(20_000).nullable().optional(),
+  format: z.string().regex(/^[a-z0-9]{2,5}$/).nullable().optional(),
+});
+
+// ---- A3 variantes -----------------------------------------------------------
+
+/**
+ * Un slot es manual (monto) o derivado (margen). Derivado NO acepta `amount`: el importe calculado
+ * nunca se persiste (spec §2); el resolver lo calcula al leer.
+ */
+export const slotSchema = z.discriminatedUnion("mode", [
+  z.strictObject({ mode: z.literal("manual"), amount }),
+  z.strictObject({ mode: z.literal("derived"), marginPct }),
+]);
+export type SlotInput = z.infer<typeof slotSchema>;
+
+export const slotsSchema = z.strictObject({
+  clientBob: slotSchema.optional(),
+  clientUsd: slotSchema.optional(),
+  resellerBob: slotSchema.optional(),
+  resellerUsd: slotSchema.optional(),
+});
+
+const fulfillment = z.enum(["own_stock", "manual_chat"]);
+const costCurrency = z.enum(["USD", "BOB"]);
+
+const variantBase = {
+  name: shortText(120),
+  fulfillmentType: fulfillment,
+  isEnabled: z.boolean(),
+  position,
+  slots: slotsSchema,
+  // `unknown` + chequeo aparte: un input_schema roto debe salir como INPUT_SCHEMA_INVALID, no VALIDATION_FAILED.
+  inputSchema: z.unknown(),
+  costAmount: costAmount.nullable(),
+  costCurrency: costCurrency.nullable(),
+};
+
+export const variantCreateSchema = z
+  .strictObject({
+    productId: uuid,
+    name: variantBase.name,
+    fulfillmentType: variantBase.fulfillmentType,
+    isEnabled: variantBase.isEnabled.optional(),
+    position: variantBase.position.optional(),
+    slots: variantBase.slots.optional(),
+    inputSchema: variantBase.inputSchema.optional(),
+    costAmount: variantBase.costAmount.optional(),
+    costCurrency: variantBase.costCurrency.optional(),
+  })
+  .refine((v) => (v.costAmount == null) === (v.costCurrency == null), {
+    path: ["costAmount"],
+    message: "cost pair",
+  });
+
+export const variantUpdateSchema = z
+  .strictObject({
+    id: uuid,
+    name: variantBase.name.optional(),
+    isEnabled: variantBase.isEnabled.optional(),
+    position: variantBase.position.optional(),
+    slots: variantBase.slots.optional(),
+    inputSchema: variantBase.inputSchema.optional(),
+    costAmount: variantBase.costAmount.optional(),
+    costCurrency: variantBase.costCurrency.optional(),
+  })
+  // Costo y moneda viajan juntos y ambos null o ambos con valor (ck_variant_cost_pair).
+  .refine(
+    (v) =>
+      (v.costAmount === undefined) === (v.costCurrency === undefined) &&
+      (v.costAmount == null) === (v.costCurrency == null),
+    { path: ["costAmount"], message: "cost pair" },
+  );
+
+export const variantListSchema = z.strictObject({ productId: uuid });
+
+/**
+ * Política de variantes (A3): lo de proveedor/comisión es de la superficie Vemper. Se revisa sobre el
+ * input CRUDO para devolver VARIANT_POLICY_VIOLATION (y no un genérico "campo desconocido").
+ */
+export function assertVariantPolicy(raw: unknown): void {
+  if (typeof raw !== "object" || raw === null) return;
+  for (const [key, value] of Object.entries(raw)) {
+    const normalized = key.toLowerCase().replace(/_/g, "");
+    const isProviderOrCommission = normalized.startsWith("provider") || normalized.includes("commission");
+    const isNonFixedPriceMode = normalized === "pricemode" && value !== "fixed";
+    const isProviderFulfillment =
+      normalized === "fulfillmenttype" && typeof value === "string" && value.startsWith("provider_");
+    if (isProviderOrCommission || isNonFixedPriceMode || isProviderFulfillment) {
+      throw new BusinessError(VARIANT_POLICY_VIOLATION);
+    }
+  }
+}
+
+// ---- A4 settings / A-FX -----------------------------------------------------
+
+/** Única perilla de A4 con efecto en el resolver. reseller%/min_margin% NO se aceptan (strict). */
+export const settingsUpdateSchema = z.strictObject({
+  priceRoundingStep: roundingStep.refine(isPositive),
+});
+
+export const fxPublishSchema = z.strictObject({
+  rate: fxRate.refine(isPositive),
+  note: z.string().trim().min(1).max(200).optional(),
+});

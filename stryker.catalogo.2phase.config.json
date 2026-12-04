@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "command",
+  "commandRunner": { "command": "node scripts/run-catalogo-mutation-tests-2phase.mjs" },
+  "mutate": [
+    "src/features/product-detail/lib/price-resolver.ts",
+    "src/features/product-detail/lib/price-fx.ts",
+    "src/features/product-detail/lib/price-floor.ts",
+    "src/features/product-detail/lib/price-decimal.ts"
+  ],
+  "incremental": false,
+  "thresholds": { "high": 80, "low": 60, "break": null },
+  "reporters": ["clear-text", "progress", "json"],
+  "jsonReporter": { "fileName": "reports/mutation/catalogo-2phase.json" },
+  "timeoutMS": 120000,
+  "concurrency": 1,
+  "disableBail": true
+}
