@@ -21,10 +21,11 @@
 - `data/shop-home.types.ts`
 - `data/product-detail.ts`
 - `data/product-detail.types.ts`
-- `stryker.catalogo.config.json`
+- `scripts/run-catalogo-tests.mjs`
 - `specs/catalogo/**`
 
-⚠️ FLUJOS SIN COBERTURA (revisar antes de aprobar)
+## FLUJOS SIN COBERTURA (revisar antes de aprobar)
+
 - Resolver manual/derivado + FX + piso costo → **nivel 3 + mutation + invariante**
 - Caché fuga guest↔reseller y BOB↔USD → **AC rechazo HTML/payload**
 - Admin 4 slots (modo/monto/margen) + FX append-only + rate limit → **nivel 2 + BFLA**
@@ -250,4 +251,4 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias cargadas: [specs/catalogo/explore.md, constitution-fases.mdc, constitution-codigo.mdc, database/schema/schema.sql, error-contract/SKILL.md, mutation-testing/SKILL.md, test-infra/SKILL.md, nextjs-reference/cache-render.md]
 
-Aprobado por dev: 2026-12-04 sha256:9141755c24de
+Aprobado por dev: 2026-12-04 sha256:b2af74f8063f
