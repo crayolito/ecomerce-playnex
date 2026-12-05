@@ -44,7 +44,7 @@ _Commit sugerido:_ `feat(catalogo): migración 0003 precios 4 slots manual/deriv
 6. [ ] **Errores RFC 9457:** `PRICE_CURRENCY_INVALID`, `FX_RATE_MISSING`, `VARIANT_PRICE_INCOMPLETE`, `PRICE_BELOW_COST`, `PRICE_MODE_INVALID`.
 7. [ ] **Tests integración PG:** client vs reseller; BOB vs USD; derivado con cost USD+rate; guest≡customer.
 8. [ ] **Invariante:** derivado = round_up(cost×(1+m/100)); property conversión.
-9. [ ] **Stryker** acotado al resolver; mutantes vivos = ❌.
+9. [x] **Stryker** acotado al resolver; mutantes vivos = ❌. **U1.9 cierre 2026-12-05:** A local score **100**, **174 killed / 0 survived / 0 timeout** (~**12 min**, `timeoutMS=20000`, PG `127.0.0.1:5433`). Gate `mutation:catalogo:gate` (incremental false, break 100): exit **0**, **0 survived**, compare vs A local **PASS** (solo Timeout↔Killed permitido; flips=0), wall ~**15–17 min** — ver `docs/mutation-catalogo.md`.
 10. [ ] **Assert negativo:** no `unit_price(`; no reseller%/promo/min_margin.
 
 _Commit:_ `feat(catalogo): L1 resolver manual/derivado con mutation`

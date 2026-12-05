@@ -54,10 +54,11 @@ ssh -N -L 15437:127.0.0.1:5432 <user>@187.127.17.128
 
 - La skill `test-infra` fija el contenedor local `virtumall-test` (`127.0.0.1:15437`). **PlayNex no usa ese contenedor.** Verify **no** exige compose `virtumall-test`.
 - Harness: `scripts/pg-test-harness.mjs` (+ `scripts/pg-test-harness.test.mjs`). Suite: `npm run test:pg-harness`.
-- Los tests apuntan a la base `playnex_test` en la instancia Dokploy, con rol `playnex_test`, vía el túnel SSH al puerto local `15437`.
+- **Target preferido (DEV / mutation):** contenedor Docker descartable `postgres:18` publicado solo en loopback **`127.0.0.1:5433`**, BD/rol `playnex_test`. Setup: `reports/mutation/_setup-local-pg-tuned.mjs` (tmpfs + durability off solo en este contenedor) + `reports/mutation/_dbmate-local-up.mjs`. DSN de ejemplo en `reports/mutation/local-pg.env` (gitignore vía `reports/`). Cómo correr diario/gate: `docs/mutation-catalogo.md`.
+- **Alternativa ops:** misma BD/rol en la instancia Dokploy vía túnel SSH al puerto local **`15437`** (ver `docs/postgres-tunnel.md`). Mutation/Stryker **rechaza** `:15437` salvo `ALLOW_TUNNEL_MUTATION=1` (`scripts/mutation-infra-guard.mjs`); fallos ECONN* escriben `reports/mutation/INFRA_FAIL`. **`npx stryker run` directo no está protegido** — usá `npm run mutation:catalogo*`.
 - El runner se niega a ejecutar si el nombre de la base no termina en `_test` (`TEST_DB_REFUSED`) o si el rol no es `playnex_test` (`TEST_ROLE_REFUSED`); DSN a `playnexstore` / `playnexstore_qa` → `TEST_DSN_FORBIDDEN`. Guards **antes** de abrir conexión.
 - Cargar el esquema **una vez** por corrida (dbmate `0001`); aislar cada test con transacción + rollback. Pool máximo: **5** conexiones.
-- Nunca apuntar suites a `playnexstore` ni a `playnexstore_qa`. Happy path PG queda gated hasta OPS + túnel.
+- Nunca apuntar suites a `playnexstore` ni a `playnexstore_qa`. Happy path PG gated hasta DSN válido + PG arriba.
 
 ## Migraciones (decisión)
 

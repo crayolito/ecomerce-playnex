@@ -1,6 +1,14 @@
 #!/usr/bin/env node
 /**
- * Harness PG PlayNexStore — solo `playnex_test` vía túnel :15437.
+ * Harness PG PlayNexStore — solo `playnex_test`.
+ *
+ * Target preferido (DEV / mutation / CI local):
+ *   Docker descartable `postgres:18` en loopback `127.0.0.1:5433`
+ *   (ver `reports/mutation/_setup-local-pg-tuned.mjs` + `local-pg.env`).
+ *
+ * Alternativa ops (VPS): túnel SSH `127.0.0.1:15437` → pg-prod Dokploy.
+ * Mutation/Stryker rechaza :15437 salvo `ALLOW_TUNNEL_MUTATION=1`
+ * (`scripts/mutation-infra-guard.mjs`).
  *
  * Excepción consciente a test-infra (Virtumall / `virtumall-test`):
  * PlayNex NO usa compose `virtumall-test`. verify no exige ese contenedor.
@@ -21,7 +29,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const PLAYNEX_TEST_ROLE = "playnex_test";
 export const PLAYNEX_TEST_DB = "playnex_test";
 export const PLAYNEX_TEST_HOST = "127.0.0.1";
-export const PLAYNEX_TEST_PORT = 15437;
+/** Puerto preferido: PG test local Docker (loopback). Túnel VPS = 15437. */
+export const PLAYNEX_TEST_PORT = 5433;
+export const PLAYNEX_TEST_TUNNEL_PORT = 15437;
 export const MAX_POOL_SIZE = 5;
 
 export const TEST_DB_REFUSED = "TEST_DB_REFUSED";
@@ -36,7 +46,7 @@ export const FORBIDDEN_DATABASES = Object.freeze([
 ]);
 
 export const VIRTUMALL_EXCEPTION =
-  "PlayNex no usa virtumall-test; harness → playnex_test vía túnel :15437.";
+  "PlayNex no usa virtumall-test; harness → playnex_test en Docker local :5433 (preferido) o túnel VPS :15437.";
 
 export class HarnessError extends Error {
   /**
