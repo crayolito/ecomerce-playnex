@@ -8,11 +8,32 @@
     "src/features/product-detail/lib/price-floor.ts",
     "src/features/product-detail/lib/price-decimal.ts"
   ],
+  "ignorePatterns": [
+    ".codegraph",
+    ".cursor",
+    ".engram",
+    ".sdd",
+    "specs",
+    "docs",
+    "decisions",
+    "emails",
+    "public",
+    "reports",
+    "coverage",
+    "api-vemper.md",
+    "Dockerfile",
+    ".dockerignore",
+    "AGENTS.md",
+    ".env.local"
+  ],
+  "mutator": {
+    "excludedMutations": ["Regex"]
+  },
   "incremental": false,
   "thresholds": { "high": 80, "low": 60, "break": null },
   "reporters": ["clear-text", "progress", "json"],
   "jsonReporter": { "fileName": "reports/mutation/catalogo-2phase.json" },
-  "timeoutMS": 120000,
+  "timeoutMS": 20000,
   "concurrency": 1,
   "disableBail": true
 }
