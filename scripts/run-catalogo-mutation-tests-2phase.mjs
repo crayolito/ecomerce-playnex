@@ -10,8 +10,15 @@
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  assertMutationDbUrl,
+  clearInfraFail,
+  handleSuiteResult,
+} from "./mutation-infra-guard.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+clearInfraFail();
 
 /** Tests Sin BD en price-resolver.test.ts (prefijos de nombre; no pisa "piso de costo:"). */
 const UNIT_NAME_PATTERN =
@@ -32,14 +39,26 @@ function runNodeTest(args) {
       "--test-concurrency=1",
       ...args,
     ],
-    { cwd: root, stdio: "inherit", env: process.env, shell: false },
+    {
+      cwd: root,
+      encoding: "utf8",
+      env: process.env,
+      shell: false,
+      windowsHide: true,
+    },
   );
+}
+
+function emit(result) {
+  if (result.stdout) process.stdout.write(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
 }
 
 // Fase 1a: promo (archivo entero; no toca PG).
 const promo = runNodeTest(["tests/catalogo/promotion-price.characterization.test.ts"]);
+emit(promo);
 if ((promo.status ?? 1) !== 0) {
-  process.exit(promo.status ?? 1);
+  handleSuiteResult(promo);
 }
 
 // Fase 1b: unitarios de price-resolver (mocks; el archivo se carga pero no abre pool).
@@ -48,9 +67,16 @@ const units = runNodeTest([
   UNIT_NAME_PATTERN,
   "tests/catalogo/price-resolver.test.ts",
 ]);
+emit(units);
 if ((units.status ?? 1) !== 0) {
-  process.exit(units.status ?? 1);
+  handleSuiteResult(units);
 }
+
+// Guard anti-remoto antes de abrir PG (fase 2).
+assertMutationDbUrl(
+  process.env.DATABASE_URL_TEST || process.env.DATABASE_URL,
+  "2phase-pg",
+);
 
 // Fase 2: integración PG — solo si las fases 1 pasaron.
 const integration = runNodeTest([
@@ -58,5 +84,5 @@ const integration = runNodeTest([
   INTEGRATION_NAME_PATTERN,
   "tests/catalogo/price-resolver.test.ts",
 ]);
-
-process.exit(integration.status ?? 1);
+emit(integration);
+handleSuiteResult(integration);

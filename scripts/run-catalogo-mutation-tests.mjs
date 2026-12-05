@@ -3,12 +3,23 @@
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  assertMutationDbUrl,
+  clearInfraFail,
+  handleSuiteResult,
+} from "./mutation-infra-guard.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const files = [
   "tests/catalogo/promotion-price.characterization.test.ts",
   "tests/catalogo/price-resolver.test.ts",
 ];
+
+clearInfraFail();
+assertMutationDbUrl(
+  process.env.DATABASE_URL_TEST || process.env.DATABASE_URL,
+  "catalogo-mutation",
+);
 
 const result = spawnSync(
   process.execPath,
@@ -20,6 +31,14 @@ const result = spawnSync(
     "--test-concurrency=1",
     ...files,
   ],
-  { cwd: root, stdio: "inherit", env: process.env, shell: false },
+  {
+    cwd: root,
+    encoding: "utf8",
+    env: process.env,
+    shell: false,
+    windowsHide: true,
+  },
 );
-process.exit(result.status ?? 1);
+if (result.stdout) process.stdout.write(result.stdout);
+if (result.stderr) process.stderr.write(result.stderr);
+handleSuiteResult(result);

@@ -14,6 +14,7 @@
  */
 import { readFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,6 +37,47 @@ function loadConfig() {
 }
 
 /**
+ * Candidatos fuera del PATH del proceso (shells de agente suelen traer PATH mínimo).
+ * @returns {string[]}
+ */
+function fallbackDbmateBins() {
+  const home = homedir();
+  const local = process.env.LOCALAPPDATA || "";
+  const dirs = [
+    join(home, "bin"),
+    join(home, "go", "bin"),
+    join(home, "scoop", "shims"),
+    local ? join(local, "Temp", "dbmate-bin") : null,
+    local ? join(local, "Microsoft", "WinGet", "Links") : null,
+  ].filter(Boolean);
+  const names =
+    process.platform === "win32" ? ["dbmate.exe", "dbmate"] : ["dbmate"];
+  /** @type {string[]} */
+  const out = [];
+  for (const dir of dirs) {
+    for (const name of names) {
+      out.push(join(dir, name));
+    }
+  }
+  return out;
+}
+
+/**
+ * Si el binario está fuera del PATH, prepende su dir para hijos (Stryker / node --test).
+ * @param {string} binPath
+ */
+function prependBinDirToPath(binPath) {
+  const dir = dirname(binPath);
+  const key = process.platform === "win32" ? "Path" : "PATH";
+  const cur = process.env[key] || process.env.PATH || "";
+  const parts = cur.split(process.platform === "win32" ? ";" : ":");
+  if (parts.some((p) => p.toLowerCase() === dir.toLowerCase())) return;
+  const next = `${dir}${process.platform === "win32" ? ";" : ":"}${cur}`;
+  process.env.PATH = next;
+  if (process.platform === "win32") process.env.Path = next;
+}
+
+/**
  * Resuelve ruta absoluta a dbmate(.exe) para spawn con shell:false
  * (Windows no ejecuta .cmd/.exe del PATH sin shell).
  * @returns {string}
@@ -53,19 +95,47 @@ function resolveDbmatePath() {
       .find(Boolean);
     if (first) return first;
   }
+  for (const cand of fallbackDbmateBins()) {
+    if (existsSync(cand)) return cand;
+  }
   return "dbmate";
 }
 
-function findDbmate() {
+/**
+ * Asegura dbmate usable en este proceso y en hijos (PATH).
+ * @returns {string} ruta al binario
+ */
+export function ensureDbmateOnPath() {
   const probe = spawnSync("dbmate", ["--version"], {
     encoding: "utf8",
     shell: true,
   });
-  if (probe.status === 0) return resolveDbmatePath();
-  console.error(
-    "dbmate no está en PATH. Instalá el CLI (https://github.com/amacneil/dbmate) antes de migrar.",
+  if (probe.status === 0) {
+    const resolved = resolveDbmatePath();
+    if (resolved !== "dbmate") prependBinDirToPath(resolved);
+    return resolved;
+  }
+  for (const cand of fallbackDbmateBins()) {
+    if (!existsSync(cand)) continue;
+    prependBinDirToPath(cand);
+    const again = spawnSync(cand, ["--version"], {
+      encoding: "utf8",
+      shell: false,
+    });
+    if (again.status === 0) return cand;
+  }
+  throw new Error(
+    "dbmate no está en PATH ni en ~/bin (u otros fallbacks). Instalá el CLI: https://github.com/amacneil/dbmate",
   );
-  process.exit(1);
+}
+
+function findDbmate() {
+  try {
+    return ensureDbmateOnPath();
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
 }
 
 /**
