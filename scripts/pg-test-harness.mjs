@@ -7,19 +7,20 @@
  *   (ver `reports/mutation/_setup-local-pg-tuned.mjs` + `local-pg.env`).
  *
  * Alternativa ops (VPS): túnel SSH `127.0.0.1:15437` → pg-prod Dokploy.
- * Mutation/Stryker rechaza :15437 salvo `ALLOW_TUNNEL_MUTATION=1`
- * (`scripts/mutation-infra-guard.mjs`).
+ * Abrir pool / runners rechazan :15437 salvo `ALLOW_TUNNEL_TEST=1` o
+ * `ALLOW_TUNNEL_MUTATION=1`.
  *
  * Excepción consciente a test-infra (Virtumall / `virtumall-test`):
  * PlayNex NO usa compose `virtumall-test`. verify no exige ese contenedor.
  * Fuente: `.cursor/skills/database/schema/notes.md` § Tests HTTP+BD.
  *
  * Contrato:
- * - Guards ANTES de abrir conexión (TEST_DSN_FORBIDDEN / TEST_DB_REFUSED / TEST_ROLE_REFUSED)
+ * - Guards ANTES de abrir conexión (TEST_DSN_FORBIDDEN / TEST_DB_REFUSED / TEST_ROLE_REFUSED / TEST_REMOTE_REFUSED)
  * - Schema dbmate 0001 una vez por corrida
  * - Cada test: UNA TX + ROLLBACK
  * - Pool max ≤ 5
  */
+import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,7 +38,11 @@ export const MAX_POOL_SIZE = 5;
 export const TEST_DB_REFUSED = "TEST_DB_REFUSED";
 export const TEST_ROLE_REFUSED = "TEST_ROLE_REFUSED";
 export const TEST_DSN_FORBIDDEN = "TEST_DSN_FORBIDDEN";
+export const TEST_REMOTE_REFUSED = "TEST_REMOTE_REFUSED";
 export const TEST_HARNESS_GATED = "TEST_HARNESS_GATED";
+
+const LOCAL_PG_ENV_PATH = join(root, "reports/mutation/local-pg.env");
+let localPgEnvLoaded = false;
 
 /** Bases de app/QA — jamás target de suites. */
 export const FORBIDDEN_DATABASES = Object.freeze([
@@ -135,8 +140,68 @@ export function assertAllowedTestDsn(connectionString) {
   return info;
 }
 
-/** DSN de test: DATABASE_URL_TEST gana; fallback DATABASE_URL. */
+/** Túnel VPS solo con permiso explícito (mutation o suites generales). */
+export function isTunnelTestAllowed(env = process.env) {
+  return env.ALLOW_TUNNEL_TEST === "1" || env.ALLOW_TUNNEL_MUTATION === "1";
+}
+
+/**
+ * Anti-remoto para conexiones reales: loopback + rechaza :15437 sin allow.
+ * No vive en assertAllowedTestDsn para no romper fixtures unitarios con puerto 15437.
+ *
+ * @param {string} connectionString
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export function assertLocalTestDbUrl(connectionString, env = process.env) {
+  const info = parseDatabaseUrl(connectionString);
+  const host = info.hostname;
+  const port = info.port || "5432";
+  const local =
+    host === "127.0.0.1" || host === "localhost" || host === "::1";
+  if (!local) {
+    throw new HarnessError(
+      TEST_REMOTE_REFUSED,
+      `${TEST_REMOTE_REFUSED}: host ${host} no es loopback — usá PG local :${PLAYNEX_TEST_PORT}`,
+    );
+  }
+  if (
+    port === String(PLAYNEX_TEST_TUNNEL_PORT) &&
+    !isTunnelTestAllowed(env)
+  ) {
+    throw new HarnessError(
+      TEST_REMOTE_REFUSED,
+      `${TEST_REMOTE_REFUSED}: puerto ${PLAYNEX_TEST_TUNNEL_PORT} es túnel VPS — usá PG local :${PLAYNEX_TEST_PORT} (o ALLOW_TUNNEL_TEST=1)`,
+    );
+  }
+  return info;
+}
+
+/**
+ * Si no hay DSN en env, carga `reports/mutation/local-pg.env` (no pisa vars ya seteadas).
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export function loadLocalPgEnvIfNeeded(env = process.env) {
+  if (localPgEnvLoaded) return { loaded: false, reason: "already" };
+  localPgEnvLoaded = true;
+  const has =
+    (env.DATABASE_URL_TEST || env.DATABASE_URL || "").trim().length > 0;
+  if (has) return { loaded: false, reason: "env-present" };
+  if (!existsSync(LOCAL_PG_ENV_PATH)) {
+    return { loaded: false, reason: "no-file" };
+  }
+  for (const line of readFileSync(LOCAL_PG_ENV_PATH, "utf8").split(/\r?\n/)) {
+    if (!line || line.startsWith("#") || !line.includes("=")) continue;
+    const i = line.indexOf("=");
+    const k = line.slice(0, i);
+    const v = line.slice(i + 1);
+    if (!env[k]) env[k] = v;
+  }
+  return { loaded: true, reason: "local-pg.env" };
+}
+
+/** DSN de test: DATABASE_URL_TEST gana; fallback DATABASE_URL; si vacío → local-pg.env. */
 export function resolveTestDatabaseUrl(env = process.env) {
+  loadLocalPgEnvIfNeeded(env);
   return (
     (env.DATABASE_URL_TEST || env.DATABASE_URL || "").trim() || null
   );
@@ -160,7 +225,9 @@ export function buildPoolConfig(connectionString) {
  * @param {typeof import('pg').Pool} [PoolCtor]
  */
 export async function openHarnessPool(connectionString, PoolCtor) {
+  // Contrato rol/DB primero (fixtures unitarios usan :15437); anti-remoto después.
   const config = buildPoolConfig(connectionString);
+  assertLocalTestDbUrl(connectionString);
   const Pool =
     PoolCtor ??
     (await import("pg")).default.Pool ??
@@ -186,6 +253,7 @@ export function wasSchemaAppliedThisRun() {
  */
 export function ensureSchemaOnce(connectionString) {
   assertAllowedTestDsn(connectionString);
+  assertLocalTestDbUrl(connectionString);
   if (schemaAppliedThisRun) return { skipped: true };
 
   const bin = join(root, "scripts/dbmate.mjs");

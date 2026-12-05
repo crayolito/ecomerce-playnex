@@ -8,6 +8,11 @@
 import { mkdirSync, writeFileSync, unlinkSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  assertAllowedTestDsn,
+  assertLocalTestDbUrl,
+  loadLocalPgEnvIfNeeded,
+} from "./pg-test-harness.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const INFRA_FAIL_PATH = resolve(ROOT, "reports/mutation/INFRA_FAIL");
@@ -24,33 +29,30 @@ export function clearInfraFail() {
  * @param {string} [label]
  */
 export function assertMutationDbUrl(url, label = "mutation-db") {
-  if (!url || typeof url !== "string") {
+  loadLocalPgEnvIfNeeded();
+  const resolved =
+    (url && String(url).trim()) ||
+    process.env.DATABASE_URL_TEST ||
+    process.env.DATABASE_URL ||
+    "";
+  if (!resolved) {
     throw new Error(`[${label}] falta DATABASE_URL_TEST / DATABASE_URL`);
   }
-  let parsed;
   try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`[${label}] DSN no parseable`);
-  }
-  const host = parsed.hostname;
-  const port = parsed.port || "5432";
-  const db = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
-  const local =
-    host === "127.0.0.1" || host === "localhost" || host === "::1";
-  if (!local) {
-    throw new Error(`[${label}] ABORT anti-remoto: host ${host} no es loopback`);
-  }
-  if (port === "15437" && process.env.ALLOW_TUNNEL_MUTATION !== "1") {
-    throw new Error(
-      `[${label}] ABORT anti-remoto: puerto 15437 es túnel VPS — usá PG local :5433 (o ALLOW_TUNNEL_MUTATION=1)`,
+    assertAllowedTestDsn(resolved);
+    const info = assertLocalTestDbUrl(resolved);
+    console.log(
+      `[guard] ${label} host=${info.hostname} port=${info.port || "5432"} db=${info.database}`,
     );
+    return {
+      host: info.hostname,
+      port: info.port || "5432",
+      db: info.database,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`[${label}] ${msg}`);
   }
-  if (db && db !== "playnex_test" && !db.endsWith("_test")) {
-    throw new Error(`[${label}] ABORT: db=${db} no es *_test`);
-  }
-  console.log(`[guard] ${label} host=${host} port=${port} db=${db}`);
-  return { host, port, db };
 }
 
 /**

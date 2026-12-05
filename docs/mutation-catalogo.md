@@ -1,6 +1,6 @@
 # Mutation testing — catálogo (precios)
 
-Postgres de test **solo local** (loopback). Los tests de mutación son destructivos (esquema/TX); nunca contra el VPS vía túnel salvo `ALLOW_TUNNEL_MUTATION=1` (no recomendado).
+Postgres de test **solo local** (loopback). Los tests de mutación son destructivos (esquema/TX); nunca contra el VPS vía túnel salvo `ALLOW_TUNNEL_MUTATION=1` / `ALLOW_TUNNEL_TEST=1` (no recomendado). Suites generales con BD: `docs/pg-test-local.md`.
 
 ## Levantar Postgres local (descartable, afinado)
 

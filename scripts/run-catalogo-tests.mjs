@@ -3,6 +3,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  assertLocalTestDbUrl,
+  loadLocalPgEnvIfNeeded,
+  resolveTestDatabaseUrl,
+} from "./pg-test-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dir = join(root, "tests/catalogo");
@@ -18,6 +23,19 @@ const files = readdirSync(dir)
 if (files.length === 0) {
   console.error("run-catalogo-tests: no hay *.test.ts / *.test.mjs");
   process.exit(1);
+}
+
+loadLocalPgEnvIfNeeded();
+const url = resolveTestDatabaseUrl();
+if (url) {
+  const info = assertLocalTestDbUrl(url);
+  console.log(
+    `[test:catalogo] BD host=${info.hostname} port=${info.port || "5432"} db=${info.database}`,
+  );
+} else {
+  console.log(
+    "[test:catalogo] sin DATABASE_URL_TEST — happy paths PG quedan gated",
+  );
 }
 
 const result = spawnSync(
