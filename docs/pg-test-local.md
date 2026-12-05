@@ -26,8 +26,16 @@ DSN en `reports/mutation/local-pg.env` (gitignored). El harness lo carga **solo 
 ## Guards
 
 - `assertAllowedTestDsn` — rol/DB (`playnex_test`).
-- `assertLocalTestDbUrl` — loopback + rechazo `:15437` sin allow (en `openHarnessPool`, `ensureSchemaOnce`, runners Acceso/Catálogo y mutation).
+- `assertLocalTestDbUrl` — loopback + rechazo `:15437` sin allow (`openHarnessPool`, `ensureSchemaOnce`, runners Acceso/Catálogo, `verify-migrations`, `migration-0003`, mutation).
 - Mutation además: `INFRA_FAIL` + exit 75 (`docs/mutation-catalogo.md`).
+
+## npm scripts
+
+| Script | Qué corre | BD | wall medido |
+|--------|-----------|----|------------:|
+| `npm run test:unit` | smokes + keyring + dbmate unit | no | **~23 s** (overhead npm×7; tests ~3 s) |
+| `npm run test:integration` | acceso + catálogo + `test:pg` | sí (local) | **~44 s** |
+| `npm test` | unit luego integration | mixto | ~67 s |
 
 ## Tiempos de referencia (2026-12-05, PG local `:5433`)
 

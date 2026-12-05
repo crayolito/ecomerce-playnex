@@ -16,6 +16,10 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  assertLocalTestDbUrl,
+  loadLocalPgEnvIfNeeded,
+} from "./pg-test-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const migrationPath = join(root, "db/migrations/0001_baseline.sql");
@@ -101,7 +105,13 @@ function assertFailPropagation() {
 }
 
 function databaseUrl() {
-  return process.env.DBMATE_DATABASE_URL || process.env.DATABASE_URL || "";
+  loadLocalPgEnvIfNeeded();
+  return (
+    process.env.DBMATE_DATABASE_URL ||
+    process.env.DATABASE_URL_TEST ||
+    process.env.DATABASE_URL ||
+    ""
+  );
 }
 
 function assertTestDatabaseUrl(url) {
@@ -120,6 +130,14 @@ function assertTestDatabaseUrl(url) {
     !/playnexstore(?:_qa)?$/i.test(dbName),
     "TEST_DSN_FORBIDDEN: no usar playnexstore / playnexstore_qa",
   );
+  try {
+    const info = assertLocalTestDbUrl(url);
+    console.log(
+      `verify-migrations PG host=${info.hostname} port=${info.port || "5432"} db=${info.database}`,
+    );
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+  }
 }
 
 function runDbmate(args, envExtra = {}, migrationsDir) {

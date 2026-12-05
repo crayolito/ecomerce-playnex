@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 import {
   assertAllowedTestDsn,
+  assertLocalTestDbUrl,
   isHappyPathAvailable,
   resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
@@ -64,6 +65,7 @@ test("AC-M0 apply/assert/rollback gated playnex_test", async (t) => {
   const raw = resolveTestDatabaseUrl();
   assert.ok(raw);
   assertAllowedTestDsn(raw);
+  assertLocalTestDbUrl(raw);
   const url = withSslDisable(raw);
 
   const up = dbmate("up", url);
