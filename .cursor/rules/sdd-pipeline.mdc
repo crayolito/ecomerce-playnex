@@ -35,7 +35,7 @@ alwaysApply: false
 | Señal en la tarea | Cargá |
 |---|---|
 | Migraciones, esquema, deploy | `database/SKILL.md` (verify/audit corren su checklist) |
-| Tests de integración HTTP+BD, Docker de tests, túneles | `test-infra/SKILL.md` (BD efímera local; QA = PROD, jamás target) |
+| Tests de integración HTTP+BD, Docker de tests | `test-infra/SKILL.md` (BD local; política → topology Entornos de datos) |
 | Nivel 3 + mutation testing (Stryker) | `mutation-testing/SKILL.md` (mutate acotado al módulo crítico) |
 | Define/cambia/consume un error de API | `error-contract/SKILL.md` — transversal back y front; endpoint nuevo SIEMPRE lo dispara |
 | Toca UI (componentes, estilos, rutas cliente) | índice de `frontend-reference`; UI nueva de backend ES UI |
