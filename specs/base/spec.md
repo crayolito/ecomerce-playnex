@@ -1,3 +1,5 @@
+# BANNER SDD (base): destino de tests = Docker local 127.0.0.1:5433 (cluster_name=playnex-local-test). :15437 = legacy (PLAYNEX_ALLOW_LEGACY_TEST_PORT=1). Fuente: docs/pg-test-local.md + scripts/pg-test-harness.mjs. No reintroducir :15437 como canónico en specs/docs/reglas.
+
 # Spec — base (infra datos + secretos)
 
 > Contrato de la feature. Riesgo **ALTO** (explore). `sdd-propose` **omitido y confirmado por el DEV** (2026-12-01): mitigación = plan escalonado + verificación + rollback por paso + **OK explícito del DEV antes de cada acción en Dokploy**. Sellar con `sdd-gate.mjs approve`.

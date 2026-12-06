@@ -23,9 +23,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const PLAYNEX_TEST_ROLE = "playnex_test";
 export const PLAYNEX_TEST_DB = "playnex_test";
 export const PLAYNEX_TEST_HOST = "127.0.0.1";
-/** Puerto canónico: PG test local Docker (loopback). */
+/** Puerto canónico: PG test local Docker (loopback). No invertir con LEGACY. */
 export const PLAYNEX_TEST_PORT = 5433;
-/** Puerto legacy (túnel SSH histórico). Rechazado sin flag. */
+/** Puerto legacy (túnel SSH histórico / Virtumall). Rechazado sin flag. */
 export const PLAYNEX_LEGACY_TEST_PORT = 15437;
 /** @deprecated Usar PLAYNEX_LEGACY_TEST_PORT. */
 export const PLAYNEX_TEST_TUNNEL_PORT = PLAYNEX_LEGACY_TEST_PORT;

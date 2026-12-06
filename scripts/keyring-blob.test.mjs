@@ -128,5 +128,5 @@ test("segundo eje contrato: DSN roles documentados en .env.example", () => {
   assert.match(example, /playnex_app_/);
   assert.match(example, /playnex_migrator_/);
   assert.match(example, /playnex_test/);
-  assert.match(example, /127\.0\.0\.1:15437/);
+  assert.match(example, /127\.0\.0\.1:5433/);
 });
