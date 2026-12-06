@@ -79,6 +79,82 @@ async function seed(c: PoolClient): Promise<string> {
   return v.rows[0].id;
 }
 
+test("token pedido A no abre pedido B (ORDER_NOT_FOUND, sin filtrar existencia)", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    const variantId = await seed(c);
+    const deps = {
+      pool: savepointPool(c),
+      startPayment: {
+        async start() {
+          return { ok: true as const, providerRef: null };
+        },
+      },
+      captcha: { async verify() {} },
+    };
+    const orderA = await createOrder(
+      {
+        lines: [{ variantId, quantity: 1 }],
+        currency: "BOB",
+        methodCode: "qr_bob",
+        guestEmail: "order-a@test.local",
+        idempotencyKey: `acc-a-${randomUUID()}`,
+        session: null,
+        correlationId: randomUUID(),
+      },
+      deps,
+    );
+    const orderB = await createOrder(
+      {
+        lines: [{ variantId, quantity: 1 }],
+        currency: "BOB",
+        methodCode: "qr_bob",
+        guestEmail: "order-b@test.local",
+        idempotencyKey: `acc-b-${randomUUID()}`,
+        session: null,
+        correlationId: randomUUID(),
+      },
+      deps,
+    );
+
+    const viewA = await getOrderByAccessToken(c, orderA.accessToken);
+    assert.equal(viewA.orderId, orderA.orderId);
+    assert.notEqual(viewA.orderId, orderB.orderId);
+
+    const viewB = await getOrderByAccessToken(c, orderB.accessToken);
+    assert.equal(viewB.orderId, orderB.orderId);
+
+    // Token A nunca revela/abre B; código idéntico a token inexistente.
+    await assert.rejects(
+      () => getOrderByAccessToken(c, orderA.accessToken + "x"),
+      (e: unknown) => e instanceof BusinessError && e.code === ORDER_NOT_FOUND,
+    );
+    await assert.rejects(
+      () =>
+        claimOrderIssue({
+          db: c,
+          orderId: orderB.orderId,
+          session: null,
+          guestEmail: "order-a@test.local",
+        }),
+      (e: unknown) => e instanceof BusinessError && e.code === ORDER_NOT_FOUND,
+    );
+    await assert.rejects(
+      () =>
+        claimOrderIssue({
+          db: c,
+          orderId: randomUUID(),
+          session: null,
+          guestEmail: "order-a@test.local",
+        }),
+      (e: unknown) => e instanceof BusinessError && e.code === ORDER_NOT_FOUND,
+    );
+  });
+});
+
 test("get-by-token + recover + claim + link EMAIL_NOT_VERIFIED", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");

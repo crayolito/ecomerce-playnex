@@ -6,7 +6,10 @@ import {
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import type { SessionDTO } from "../../../lib/session/types";
-import { hashOpaqueToken } from "../../../lib/tokens/opaque-token";
+import {
+  hashOpaqueToken,
+  verifyOpaqueToken,
+} from "../../../lib/tokens/opaque-token";
 import type { Queryable } from "../../product-detail/lib/price-fx";
 
 export type OrderAccessView = {
@@ -37,6 +40,25 @@ const ALLOWLIST = [
   "updated_at",
 ] as const;
 
+function asHashBuffer(value: unknown): Buffer | null {
+  if (Buffer.isBuffer(value)) return value;
+  if (value instanceof Uint8Array) return Buffer.from(value);
+  return null;
+}
+
+/**
+ * Comparación timing-safe del plaintext contra el hash almacenado.
+ * Fallo → siempre ORDER_NOT_FOUND (sin filtrar existencia).
+ */
+export function assertAccessTokenMatchesHash(
+  plaintextToken: string,
+  storedHash: Buffer,
+): void {
+  if (!verifyOpaqueToken(plaintextToken, storedHash)) {
+    throw new BusinessError(ORDER_NOT_FOUND);
+  }
+}
+
 export async function getOrderByAccessToken(
   db: Queryable,
   plaintextToken: string,
@@ -57,15 +79,19 @@ export async function getOrderByAccessToken(
     guest_email: string | null;
     user_id: string | null;
     updated_at: Date;
+    access_token_hash: Buffer;
   }>(
-    `SELECT ${ALLOWLIST.join(", ")}
+    `SELECT ${ALLOWLIST.join(", ")}, access_token_hash
      FROM orders
      WHERE access_token_hash = $1
      LIMIT 1`,
     [hash],
   );
   const row = result.rows[0];
-  if (!row) throw new BusinessError(ORDER_NOT_FOUND);
+  const stored = row ? asHashBuffer(row.access_token_hash) : null;
+  // Mismo código si no existe o el hash no verifica (sin filtrar existencia).
+  if (!row || !stored) throw new BusinessError(ORDER_NOT_FOUND);
+  assertAccessTokenMatchesHash(plaintextToken, stored);
   return {
     orderId: row.id,
     publicCode: row.public_code,
