@@ -2,13 +2,11 @@
 /**
  * Harness PG PlayNexStore — solo `playnex_test`.
  *
- * Target preferido (DEV / mutation / CI local):
- *   Docker descartable `postgres:18` en loopback `127.0.0.1:5433`
+ * Target canónico (DEV / mutation / CI local):
+ *   Docker descartable `postgres:18` en loopback `127.0.0.1:15437`
  *   (ver `reports/mutation/_setup-local-pg-tuned.mjs` + `local-pg.env`).
  *
- * Alternativa ops (VPS): túnel SSH `127.0.0.1:15437` → pg-prod Dokploy.
- * Abrir pool / runners rechazan :15437 salvo `ALLOW_TUNNEL_TEST=1` o
- * `ALLOW_TUNNEL_MUTATION=1`.
+ * Túnel SSH a VPS: retirado. Solo loopback; sin ALLOW_TUNNEL_*.
  *
  * Excepción consciente a test-infra (Virtumall / `virtumall-test`):
  * PlayNex NO usa compose `virtumall-test`. verify no exige ese contenedor.
@@ -30,8 +28,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const PLAYNEX_TEST_ROLE = "playnex_test";
 export const PLAYNEX_TEST_DB = "playnex_test";
 export const PLAYNEX_TEST_HOST = "127.0.0.1";
-/** Puerto preferido: PG test local Docker (loopback). Túnel VPS = 15437. */
-export const PLAYNEX_TEST_PORT = 5433;
+/** Puerto canónico: PG test local Docker (loopback). */
+export const PLAYNEX_TEST_PORT = 15437;
+/** @deprecated Túnel VPS retirado; alias histórico del puerto local. */
 export const PLAYNEX_TEST_TUNNEL_PORT = 15437;
 export const MAX_POOL_SIZE = 5;
 
@@ -51,7 +50,7 @@ export const FORBIDDEN_DATABASES = Object.freeze([
 ]);
 
 export const VIRTUMALL_EXCEPTION =
-  "PlayNex no usa virtumall-test; harness → playnex_test en Docker local :5433 (preferido) o túnel VPS :15437.";
+  "PlayNex no usa virtumall-test; harness → playnex_test en Docker local :15437 (loopback).";
 
 export class HarnessError extends Error {
   /**
@@ -140,37 +139,30 @@ export function assertAllowedTestDsn(connectionString) {
   return info;
 }
 
-/** Túnel VPS solo con permiso explícito (mutation o suites generales). */
-export function isTunnelTestAllowed(env = process.env) {
-  return env.ALLOW_TUNNEL_TEST === "1" || env.ALLOW_TUNNEL_MUTATION === "1";
+/**
+ * @deprecated Túnel VPS retirado; siempre false. Conservado por callers legacy.
+ * @param {NodeJS.ProcessEnv} [_env]
+ */
+export function isTunnelTestAllowed(_env = process.env) {
+  return false;
 }
 
 /**
- * Anti-remoto para conexiones reales: loopback + rechaza :15437 sin allow.
- * No vive en assertAllowedTestDsn para no romper fixtures unitarios con puerto 15437.
+ * Anti-remoto para conexiones reales: solo loopback.
+ * :15437 es el puerto canónico de PG test local Docker (no túnel).
  *
  * @param {string} connectionString
- * @param {NodeJS.ProcessEnv} [env]
+ * @param {NodeJS.ProcessEnv} [_env]
  */
-export function assertLocalTestDbUrl(connectionString, env = process.env) {
+export function assertLocalTestDbUrl(connectionString, _env = process.env) {
   const info = parseDatabaseUrl(connectionString);
   const host = info.hostname;
-  const port = info.port || "5432";
   const local =
     host === "127.0.0.1" || host === "localhost" || host === "::1";
   if (!local) {
     throw new HarnessError(
       TEST_REMOTE_REFUSED,
       `${TEST_REMOTE_REFUSED}: host ${host} no es loopback — usá PG local :${PLAYNEX_TEST_PORT}`,
-    );
-  }
-  if (
-    port === String(PLAYNEX_TEST_TUNNEL_PORT) &&
-    !isTunnelTestAllowed(env)
-  ) {
-    throw new HarnessError(
-      TEST_REMOTE_REFUSED,
-      `${TEST_REMOTE_REFUSED}: puerto ${PLAYNEX_TEST_TUNNEL_PORT} es túnel VPS — usá PG local :${PLAYNEX_TEST_PORT} (o ALLOW_TUNNEL_TEST=1)`,
     );
   }
   return info;
@@ -225,7 +217,7 @@ export function buildPoolConfig(connectionString) {
  * @param {typeof import('pg').Pool} [PoolCtor]
  */
 export async function openHarnessPool(connectionString, PoolCtor) {
-  // Contrato rol/DB primero (fixtures unitarios usan :15437); anti-remoto después.
+  // Contrato rol/DB primero; anti-remoto (solo loopback) después.
   const config = buildPoolConfig(connectionString);
   assertLocalTestDbUrl(connectionString);
   const Pool =

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Guard anti-remoto + INFRA_FAIL para suites de mutación catálogo.
- * - Rechaza DSN no-loopback y puerto túnel :15437 (salvo ALLOW_TUNNEL_MUTATION=1).
+ * - Rechaza DSN no-loopback. Puerto canónico local: :15437 (sin ALLOW_TUNNEL).
  * - Si la suite falla por caídas de red/PG, escribe reports/mutation/INFRA_FAIL
  *   para que el pipeline invalide el paso (no contar como mutante killed).
  */

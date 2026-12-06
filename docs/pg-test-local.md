@@ -5,7 +5,7 @@ Política: `.cursor/skills/database/runtime/topology.md` → **Entornos de datos
 Target: Docker `postgres:18` en loopback, BD/rol `playnex_test`.
 Nunca VPS / Dokploy / host no-loopback → `TEST_REMOTE_REFUSED`.
 
-Puerto canónico de política: `127.0.0.1:15437`. El harness en `scripts/` puede preferir `:5433` y tratar `:15437` como túnel histórico → deuda de scripts.
+Puerto canónico: `127.0.0.1:15437` (Docker local loopback). Túnel VPS retirado; el harness acepta solo loopback, sin `ALLOW_TUNNEL_*`.
 
 ## Levantar
 

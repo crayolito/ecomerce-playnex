@@ -6,6 +6,28 @@
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
+## Paths en scope
+
+- `db/migrations/0004*`
+- `.cursor/skills/database/schema/schema.sql`
+- `src/features/checkout/**`
+- `src/app/(shop)/checkout/**`
+- `src/app/(shop)/pedido/**`
+- `src/lib/errors/**`
+- `src/lib/db/**`
+- `src/lib/jobs/**`
+- `tests/checkout/**`
+- `data/checkout.ts`
+- `data/checkout.types.ts`
+- `data/checkout-pago.ts`
+- `data/checkout-pago.types.ts`
+- `scripts/pg-test-harness.mjs`
+- `scripts/run-checkout-tests.mjs`
+- `scripts/run-checkout-mutation-tests.mjs`
+- `docs/pg-test-local.md`
+- `.cursor/skills/database/schema/notes.md`
+- `specs/checkout/**`
+
 ## Dominio cerrado
 - Precio: re-resolve TX vía **ResolvedUnitPrice**. Sin unit_price() venta. Sin descuentos variante/fechas. Sin reseller_discount_pct.
 - Audiencia: guest/customer/admin tienda → client; solo sesión reseller → reseller.
@@ -74,3 +96,5 @@ Invitado sin `user_id` → `refunds.destination='original_method'`, devolución 
 Checkpoint aprobación — **PENDIENTE**.
 
 📚 Referencias: constitution-codigo, constitution-fases, error-contract, mutation-testing, database, security, jobs-scheduling, explore.md
+
+Aprobado por dev: 2026-12-06 sha256:3b49d58fb32f

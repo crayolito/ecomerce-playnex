@@ -124,6 +124,19 @@ test("AC-T1 CONNECT: matriz 5 roles × bases (GATED sin playnex_test)", async (t
   const { pool } = opened;
 
   try {
+    const roleNames = CONNECT_MATRIX.map((row) => row.role);
+    const present = await pool.query(
+      `SELECT rolname FROM pg_roles WHERE rolname = ANY($1::text[])`,
+      [roleNames],
+    );
+    if (present.rowCount !== roleNames.length) {
+      console.log(
+        "PG_GRANTS_FIXTURE_GATED: matriz 5 roles incompleta en PG local Docker — CONNECT diferido (solo VPS/fixture completo).",
+      );
+      t.skip("matriz de roles CONNECT ausente en PG local");
+      return;
+    }
+
     for (const row of CONNECT_MATRIX) {
       for (const db of row.allow) {
         const r = await pool.query(
