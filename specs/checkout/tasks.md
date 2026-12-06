@@ -16,13 +16,13 @@
 3. [x] `0004_checkout.sql` (`currency` BOB|USD, `price_audience`, `fx_rate_to_bob` NOT NULL >0, backfill última tasa o FAIL) + tests mig gated
 
 ## U1 — create dinero
-4. [ ] CatalogPricePort consume ResolvedUnitPrice (cero unit_price SQL venta)
-5. [ ] FX pre-TX: lookup última `exchange_rates`; sin tasa → `FX_RATE_MISSING` sin escrituras (BOB y USD)
-6. [ ] DAL stock SKIP LOCKED + ReleaseStockPort
-7. [ ] Repo orders freeze (`fx_rate_to_bob` siempre, incl. BOB)
-8. [ ] Snapshots `order_items` (list_price=unit_price, pct=0, costo DERIVADO vs MANUAL)
-9. [ ] createOrder TX + StartPayment post-commit
-10. [ ] Tests nivel 3 dinero/moneda/idempotencia/FX ausente
+4. [x] CatalogPricePort consume ResolvedUnitPrice (cero unit_price SQL venta)
+5. [x] FX pre-TX: lookup última `exchange_rates`; sin tasa → `FX_RATE_MISSING` sin escrituras (BOB y USD)
+6. [x] DAL stock SKIP LOCKED + ReleaseStockPort
+7. [x] Repo orders freeze (`fx_rate_to_bob` siempre, incl. BOB)
+8. [x] Snapshots `order_items` (list_price=unit_price, pct=0, costo DERIVADO vs MANUAL)
+9. [x] createOrder TX + StartPayment post-commit
+10. [x] Tests nivel 3 dinero/moneda/idempotencia/FX ausente
 
 ## U2 — expire
 11. [ ] Expire job + sweep + carrera vs paid

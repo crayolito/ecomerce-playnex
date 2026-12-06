@@ -1,0 +1,65 @@
+import "server-only";
+import { INSUFFICIENT_STOCK } from "../../../lib/errors/codes";
+import { BusinessError } from "../../../lib/errors/problem";
+import type { Queryable } from "../../product-detail/lib/price-fx";
+
+/**
+ * Reserva unidades own_stock con SKIP LOCKED (misma TX que el pedido).
+ * `order_item_id` obligatorio en estado reserved (CHECK baseline).
+ */
+export async function reserveOwnStock(input: {
+  db: Queryable;
+  variantId: string;
+  orderItemId: string;
+  quantity: number;
+  reservedUntil: Date;
+}): Promise<void> {
+  const result = await input.db.query<{ id: string }>(
+    `WITH picked AS (
+       SELECT id
+       FROM stock_units
+       WHERE variant_id = $1
+         AND status = 'available'
+       ORDER BY created_at ASC, id ASC
+       FOR UPDATE SKIP LOCKED
+       LIMIT $2
+     )
+     UPDATE stock_units su
+     SET status = 'reserved',
+         order_item_id = $3,
+         reserved_until = $4,
+         updated_at = now()
+     FROM picked
+     WHERE su.id = picked.id
+     RETURNING su.id`,
+    [
+      input.variantId,
+      input.quantity,
+      input.orderItemId,
+      input.reservedUntil.toISOString(),
+    ],
+  );
+  if ((result.rowCount ?? result.rows.length) < input.quantity) {
+    throw new BusinessError(INSUFFICIENT_STOCK);
+  }
+}
+
+export async function releaseStockForOrder(input: {
+  db: Queryable;
+  orderId: string;
+}): Promise<number> {
+  const result = await input.db.query<{ id: string }>(
+    `UPDATE stock_units su
+     SET status = 'available',
+         order_item_id = NULL,
+         reserved_until = NULL,
+         updated_at = now()
+     FROM order_items oi
+     WHERE oi.order_id = $1
+       AND su.order_item_id = oi.id
+       AND su.status = 'reserved'
+     RETURNING su.id`,
+    [input.orderId],
+  );
+  return result.rowCount ?? result.rows.length;
+}

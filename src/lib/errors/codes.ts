@@ -17,6 +17,15 @@ export const VARIANT_POLICY_VIOLATION = "VARIANT_POLICY_VIOLATION";
 export const INPUT_SCHEMA_INVALID = "INPUT_SCHEMA_INVALID";
 export const CAPTCHA_FAILED = "CAPTCHA_FAILED";
 export const CURRENCY_METHOD_MISMATCH = "CURRENCY_METHOD_MISMATCH";
+export const IDEMPOTENCY_CONFLICT = "IDEMPOTENCY_CONFLICT";
+export const VARIANT_UNAVAILABLE = "VARIANT_UNAVAILABLE";
+export const INSUFFICIENT_STOCK = "INSUFFICIENT_STOCK";
+export const INPUT_DATA_INVALID = "INPUT_DATA_INVALID";
+export const GUEST_EMAIL_MISMATCH = "GUEST_EMAIL_MISMATCH";
+export const WALLET_NOT_FOR_GUEST = "WALLET_NOT_FOR_GUEST";
+export const EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED";
+export const ORDER_NOT_FOUND = "ORDER_NOT_FOUND";
+export const START_PAYMENT_FAILED = "START_PAYMENT_FAILED";
 
 export const ERROR_HTTP_STATUS: Record<string, number> = {
   [UNAUTHENTICATED]: 401,
@@ -39,6 +48,15 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [INPUT_SCHEMA_INVALID]: 422,
   [CAPTCHA_FAILED]: 422,
   [CURRENCY_METHOD_MISMATCH]: 422,
+  [IDEMPOTENCY_CONFLICT]: 409,
+  [VARIANT_UNAVAILABLE]: 409,
+  [INSUFFICIENT_STOCK]: 409,
+  [INPUT_DATA_INVALID]: 422,
+  [GUEST_EMAIL_MISMATCH]: 422,
+  [WALLET_NOT_FOR_GUEST]: 422,
+  [EMAIL_NOT_VERIFIED]: 403,
+  [ORDER_NOT_FOUND]: 404,
+  [START_PAYMENT_FAILED]: 502,
   CONFIG_MISSING: 500,
 };
 
@@ -71,6 +89,15 @@ const DEFAULT_TITLES: Record<string, string> = {
   [INPUT_SCHEMA_INVALID]: "Esquema de campos inválido",
   [CAPTCHA_FAILED]: "Verificación anti-bot fallida",
   [CURRENCY_METHOD_MISMATCH]: "Método de pago no válido para la moneda",
+  [IDEMPOTENCY_CONFLICT]: "Clave de idempotencia en conflicto",
+  [VARIANT_UNAVAILABLE]: "Variante no disponible",
+  [INSUFFICIENT_STOCK]: "Stock insuficiente",
+  [INPUT_DATA_INVALID]: "Datos de entrada inválidos",
+  [GUEST_EMAIL_MISMATCH]: "Email de invitado no coincide",
+  [WALLET_NOT_FOR_GUEST]: "Billetera no disponible para invitados",
+  [EMAIL_NOT_VERIFIED]: "Email no verificado",
+  [ORDER_NOT_FOUND]: "Pedido no encontrado",
+  [START_PAYMENT_FAILED]: "No se pudo iniciar el pago",
   CONFIG_MISSING: "Configuración incompleta",
 };
 

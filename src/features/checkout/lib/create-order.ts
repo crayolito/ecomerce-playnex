@@ -1,0 +1,502 @@
+import "server-only";
+import type { PoolClient } from "pg";
+import {
+  centsToAmount,
+  multiplyAmountByQuantity,
+} from "../../../lib/currency/money";
+import {
+  FX_RATE_MISSING,
+  INPUT_DATA_INVALID,
+  START_PAYMENT_FAILED,
+  VALIDATION_FAILED,
+  VARIANT_UNAVAILABLE,
+} from "../../../lib/errors/codes";
+import { BusinessError } from "../../../lib/errors/problem";
+import type { SessionDTO } from "../../../lib/session/types";
+import { generateOpaqueToken } from "../../../lib/tokens/opaque-token";
+import { multiplyDecimal } from "../../product-detail/lib/price-decimal";
+import {
+  loadLatestUsdToBobRate,
+  type Queryable,
+  type StoreCurrency,
+} from "../../product-detail/lib/price-fx";
+import { resolveUnitPrice } from "../../product-detail/lib/price-resolver";
+import {
+  assertSameIdempotencyRequest,
+  CREATE_ORDER_IDEMPOTENCY_SCOPE,
+  hashIdempotencyRequest,
+  lookupIdempotencyKey,
+  saveIdempotencyKey,
+} from "./idempotency";
+import { assertPaymentMethodAllowed } from "./method-matrix";
+import type {
+  CaptchaPort,
+  CatalogPricePort,
+  StartPaymentPort,
+} from "./ports";
+import { reserveOwnStock } from "./stock";
+
+export const ORDER_PENDING_TTL_MS = 20 * 60 * 1000;
+
+export type CreateOrderLineInput = {
+  variantId: string;
+  quantity: number;
+  inputData?: Record<string, unknown>;
+};
+
+export type CreateOrderInput = {
+  lines: CreateOrderLineInput[];
+  currency: string;
+  methodCode: string;
+  guestEmail?: string | null;
+  captchaToken?: string | null;
+  idempotencyKey: string;
+  session: SessionDTO | null;
+  correlationId: string;
+  clientIp?: string | null;
+  /** Precios/totales del cliente — se ignoran (AC-C). */
+  clientQuotedTotal?: unknown;
+  clientQuotedPrices?: unknown;
+};
+
+export type CreateOrderResult = {
+  orderId: string;
+  publicCode: string;
+  accessToken: string;
+  currency: StoreCurrency;
+  total: string;
+  priceAudience: "client" | "reseller";
+  fxRateToBob: string;
+  expiresAt: string;
+  status: "pending_payment";
+  startPayment: { ok: true; providerRef: string | null } | { ok: false; code: string };
+};
+
+export type CreateOrderDeps = {
+  pool: Queryable & { connect(): Promise<PoolClient> };
+  prices?: CatalogPricePort;
+  startPayment: StartPaymentPort;
+  captcha?: CaptchaPort;
+  clock?: { now(): Date };
+};
+
+type VariantSnap = {
+  id: string;
+  product_title: string;
+  variant_name: string;
+  fulfillment_type: string;
+  cost_amount: string | null;
+  cost_currency: StoreCurrency | null;
+};
+
+type LineBuilt = {
+  variantId: string;
+  quantity: number;
+  inputData: Record<string, unknown>;
+  listPrice: string;
+  unitPrice: string;
+  lineTotal: string;
+  fulfillmentType: string;
+  productTitle: string;
+  variantName: string;
+  priceMode: "manual" | "derived";
+  costAmount: string | null;
+  costCurrency: StoreCurrency | null;
+  costFxRate: string | null;
+  costBob: string | null;
+};
+
+function isStoreCurrency(value: string): value is StoreCurrency {
+  return value === "BOB" || value === "USD";
+}
+
+function audienceFor(session: SessionDTO | null): "client" | "reseller" {
+  return session?.role === "reseller" ? "reseller" : "client";
+}
+
+function buyerTypeOf(session: SessionDTO | null): "guest" | "customer" | "reseller" {
+  if (!session) return "guest";
+  if (session.role === "reseller") return "reseller";
+  return "customer";
+}
+
+async function loadVariantSnap(
+  db: PoolClient,
+  variantId: string,
+): Promise<VariantSnap> {
+  const result = await db.query<VariantSnap>(
+    `SELECT v.id,
+            p.title AS product_title,
+            v.name AS variant_name,
+            v.fulfillment_type,
+            v.cost_amount::text AS cost_amount,
+            v.cost_currency AS cost_currency
+     FROM product_variants v
+     JOIN products p ON p.id = v.product_id
+     WHERE v.id = $1
+       AND v.deleted_at IS NULL
+       AND v.is_enabled
+       AND p.deleted_at IS NULL
+       AND p.status = 'active'`,
+    [variantId],
+  );
+  const row = result.rows[0];
+  if (!row) throw new BusinessError(VARIANT_UNAVAILABLE);
+  // own_stock: la disponibilidad real se decide en SKIP LOCKED (INSUFFICIENT_STOCK),
+  // no en la vista — evita TOCTOU que convierta la carrera en VARIANT_UNAVAILABLE.
+  if (row.fulfillment_type !== "own_stock") {
+    const avail = await db.query<{ ok: boolean }>(
+      `SELECT COALESCE(is_available, false) AS ok
+       FROM v_variant_availability WHERE variant_id = $1`,
+      [variantId],
+    );
+    if (!avail.rows[0]?.ok) throw new BusinessError(VARIANT_UNAVAILABLE);
+  }
+  return row;
+}
+
+function costSnapshot(input: {
+  priceMode: "manual" | "derived";
+  costAmount: string | null;
+  costCurrency: StoreCurrency | null;
+  fxRateToBob: string;
+  orderCurrency: StoreCurrency;
+}): {
+  costAmount: string | null;
+  costCurrency: StoreCurrency | null;
+  costFxRate: string | null;
+  costBob: string | null;
+} {
+  if (input.costAmount === null || input.costCurrency === null) {
+    return {
+      costAmount: null,
+      costCurrency: null,
+      costFxRate: null,
+      costBob: null,
+    };
+  }
+  if (input.priceMode === "derived") {
+    const costBob =
+      input.costCurrency === "BOB"
+        ? input.costAmount
+        : multiplyDecimal(input.costAmount, input.fxRateToBob);
+    return {
+      costAmount: input.costAmount,
+      costCurrency: input.costCurrency,
+      costFxRate: input.fxRateToBob,
+      costBob,
+    };
+  }
+  // MANUAL: costo si está; cost_fx_rate NULL; cost_bob si conocido.
+  const costBob =
+    input.costCurrency === "BOB"
+      ? input.costAmount
+      : multiplyDecimal(input.costAmount, input.fxRateToBob);
+  return {
+    costAmount: input.costAmount,
+    costCurrency: input.costCurrency,
+    costFxRate: null,
+    costBob,
+  };
+}
+
+/**
+ * Crea pedido + freeze + reserva stock. Turnstile/FX pre-TX. StartPayment post-commit fail-closed.
+ */
+export async function createOrder(
+  input: CreateOrderInput,
+  deps: CreateOrderDeps,
+): Promise<CreateOrderResult> {
+  if (!input.idempotencyKey || input.idempotencyKey.length > 128) {
+    throw new BusinessError(VALIDATION_FAILED);
+  }
+  if (!Array.isArray(input.lines) || input.lines.length === 0) {
+    throw new BusinessError(VALIDATION_FAILED);
+  }
+  if (!isStoreCurrency(input.currency)) {
+    throw new BusinessError(VALIDATION_FAILED);
+  }
+
+  const isGuest = input.session === null;
+  if (isGuest) {
+    const email = (input.guestEmail ?? "").trim().toLowerCase();
+    if (!email || !email.includes("@")) {
+      throw new BusinessError(INPUT_DATA_INVALID);
+    }
+    if (deps.captcha) {
+      await deps.captcha.verify({
+        token: input.captchaToken,
+        remoteIp: input.clientIp ?? null,
+      });
+    }
+  }
+
+  assertPaymentMethodAllowed({
+    currency: input.currency,
+    methodCode: input.methodCode,
+    isGuest,
+  });
+
+  const requestHash = hashIdempotencyRequest({
+    lines: input.lines,
+    currency: input.currency,
+    methodCode: input.methodCode,
+    guestEmail: isGuest ? (input.guestEmail ?? "").trim().toLowerCase() : null,
+    userId: input.session?.userId ?? null,
+  });
+
+  // Idempotencia + FX fuera de la TX de dinero (lookup); FX fail-closed sin escrituras.
+  const prior = await lookupIdempotencyKey({
+    db: deps.pool,
+    scope: CREATE_ORDER_IDEMPOTENCY_SCOPE,
+    key: input.idempotencyKey,
+  });
+  if (prior) {
+    assertSameIdempotencyRequest(prior.requestHash, requestHash);
+    return prior.response as CreateOrderResult;
+  }
+
+  const fxRate = await loadLatestUsdToBobRate(deps.pool);
+  if (fxRate === null) {
+    throw new BusinessError(FX_RATE_MISSING);
+  }
+
+  const clock = deps.clock ?? { now: () => new Date() };
+  const now = clock.now();
+  const expiresAt = new Date(now.getTime() + ORDER_PENDING_TTL_MS);
+  const priceAudience = audienceFor(input.session);
+  const buyerType = buyerTypeOf(input.session);
+  const prices: CatalogPricePort = deps.prices ?? {
+    resolve: ({ variantId, session, currency, db }) =>
+      resolveUnitPrice({
+        variantId,
+        session,
+        currency,
+        pool: db as never,
+      }),
+  };
+
+  const client = await deps.pool.connect();
+  let committed: {
+    orderId: string;
+    publicCode: string;
+    accessToken: string;
+    total: string;
+    resultBase: Omit<CreateOrderResult, "startPayment">;
+  } | null = null;
+
+  try {
+    await client.query("BEGIN");
+
+    const lines: LineBuilt[] = [];
+    let subtotalCents = 0;
+
+    for (const line of input.lines) {
+      if (!Number.isSafeInteger(line.quantity) || line.quantity < 1) {
+        throw new BusinessError(VALIDATION_FAILED);
+      }
+      const snap = await loadVariantSnap(client, line.variantId);
+      const price = await prices.resolve({
+        variantId: line.variantId,
+        session: input.session,
+        currency: input.currency,
+        db: client,
+      });
+      if (price.currency !== input.currency) {
+        throw new BusinessError(VALIDATION_FAILED);
+      }
+      const lineCents = multiplyAmountByQuantity(price.amount, line.quantity);
+      subtotalCents += lineCents;
+      const costs = costSnapshot({
+        priceMode: price.priceMode,
+        costAmount: snap.cost_amount,
+        costCurrency: snap.cost_currency,
+        fxRateToBob: fxRate,
+        orderCurrency: input.currency,
+      });
+      lines.push({
+        variantId: line.variantId,
+        quantity: line.quantity,
+        inputData: line.inputData ?? {},
+        listPrice: price.amount,
+        unitPrice: price.amount,
+        lineTotal: centsToAmount(lineCents),
+        fulfillmentType: snap.fulfillment_type,
+        productTitle: snap.product_title,
+        variantName: snap.variant_name,
+        priceMode: price.priceMode,
+        ...costs,
+      });
+    }
+
+    const total = centsToAmount(subtotalCents);
+    const { plaintext, hash } = generateOpaqueToken();
+
+    const orderIns = await client.query<{
+      id: string;
+      public_code: string;
+    }>(
+      `INSERT INTO orders (
+         user_id, guest_email, buyer_type, access_token_hash, status,
+         currency, subtotal, discount_total, total, expires_at, created_ip,
+         price_audience, fx_rate_to_bob
+       ) VALUES (
+         $1, $2, $3, $4, 'pending_payment',
+         $5, $6::numeric, 0, $6::numeric, $7, $8::inet,
+         $9, $10::numeric
+       )
+       RETURNING id, public_code`,
+      [
+        isGuest ? null : input.session!.userId,
+        isGuest ? (input.guestEmail ?? "").trim().toLowerCase() : null,
+        buyerType,
+        hash,
+        input.currency,
+        total,
+        expiresAt.toISOString(),
+        input.clientIp ?? null,
+        priceAudience,
+        fxRate,
+      ],
+    );
+    const order = orderIns.rows[0];
+
+    for (const line of lines) {
+      const itemIns = await client.query<{ id: string }>(
+        `INSERT INTO order_items (
+           order_id, variant_id, product_title, variant_name, fulfillment_type,
+           quantity, list_price, promo_discount_pct, reseller_discount_pct,
+           unit_price, line_total, cost_amount, cost_currency, cost_fx_rate, cost_bob,
+           input_data, fulfillment_status
+         ) VALUES (
+           $1, $2, $3, $4, $5,
+           $6, $7::numeric, 0, 0,
+           $8::numeric, $9::numeric, $10::numeric, $11, $12::numeric, $13::numeric,
+           $14::jsonb, 'reserved'
+         ) RETURNING id`,
+        [
+          order.id,
+          line.variantId,
+          line.productTitle,
+          line.variantName,
+          line.fulfillmentType,
+          line.quantity,
+          line.listPrice,
+          line.unitPrice,
+          line.lineTotal,
+          line.costAmount,
+          line.costCurrency,
+          line.costFxRate,
+          line.costBob,
+          JSON.stringify(line.inputData),
+        ],
+      );
+      const orderItemId = itemIns.rows[0].id;
+      if (line.fulfillmentType === "own_stock") {
+        await reserveOwnStock({
+          db: client,
+          variantId: line.variantId,
+          orderItemId,
+          quantity: line.quantity,
+          reservedUntil: expiresAt,
+        });
+      }
+    }
+
+    await client.query(
+      `INSERT INTO jobs (queue, type, payload, run_at, dedup_key)
+       VALUES ('checkout', 'order.expire', $1::jsonb, $2, $3)`,
+      [
+        JSON.stringify({ orderId: order.id }),
+        expiresAt.toISOString(),
+        `order.expire:${order.id}`,
+      ],
+    );
+
+    const resultBase: Omit<CreateOrderResult, "startPayment"> = {
+      orderId: order.id,
+      publicCode: order.public_code,
+      accessToken: plaintext,
+      currency: input.currency,
+      total,
+      priceAudience,
+      fxRateToBob: fxRate,
+      expiresAt: expiresAt.toISOString(),
+      status: "pending_payment",
+    };
+
+    await saveIdempotencyKey({
+      db: client,
+      scope: CREATE_ORDER_IDEMPOTENCY_SCOPE,
+      key: input.idempotencyKey,
+      requestHash,
+      response: { ...resultBase, startPayment: { ok: true, providerRef: null } },
+      now,
+    });
+
+    await client.query("COMMIT");
+    committed = {
+      orderId: order.id,
+      publicCode: order.public_code,
+      accessToken: plaintext,
+      total,
+      resultBase,
+    };
+  } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      /* original manda */
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  if (!committed) throw new Error("createOrder: commit sin resultado");
+
+  // StartPayment post-commit: fallo tipado no borra el pedido (fail-closed, sin fingir paid).
+  let startPayment: CreateOrderResult["startPayment"];
+  try {
+    const sp = await deps.startPayment.start({
+      orderId: committed.orderId,
+      publicCode: committed.publicCode,
+      amount: committed.total,
+      currency: input.currency as StoreCurrency,
+      buyerType,
+      userId: isGuest ? null : input.session!.userId,
+      priceAudience,
+      fxRateToBob: fxRate,
+      expiresAt: expiresAt.toISOString(),
+      methodCode: input.methodCode as never,
+      correlationId: input.correlationId,
+    });
+    if (sp.ok) {
+      startPayment = { ok: true, providerRef: sp.providerRef };
+    } else {
+      startPayment = { ok: false, code: sp.code || START_PAYMENT_FAILED };
+    }
+  } catch {
+    startPayment = { ok: false, code: START_PAYMENT_FAILED };
+  }
+
+  const finalResult: CreateOrderResult = { ...committed.resultBase, startPayment };
+
+  // Actualiza respuesta idempotente con el outcome real de StartPayment (best-effort).
+  try {
+    await deps.pool.query(
+      `UPDATE idempotency_keys
+       SET response = $3::jsonb
+       WHERE scope = $1 AND key = $2`,
+      [
+        CREATE_ORDER_IDEMPOTENCY_SCOPE,
+        input.idempotencyKey,
+        JSON.stringify(finalResult),
+      ],
+    );
+  } catch {
+    /* no tapa el resultado del create */
+  }
+
+  return finalResult;
+}
