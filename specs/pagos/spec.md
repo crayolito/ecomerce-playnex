@@ -134,3 +134,5 @@ Lectura: .cursor/rules/constitution-codigo.mdc **2c261a0a**
 Lectura: .cursor/rules/constitution-fases.mdc **e3160314**
 
 📚 Referencias: [explore.md, specs/catalogo/spec.md, specs/checkout/spec.md, constitution-fases, error-contract, data-safety, mutation-testing]
+
+Aprobado por dev: 2026-12-06 sha256:ace2202cf122
