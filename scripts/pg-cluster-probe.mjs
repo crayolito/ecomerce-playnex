@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 import pg from "pg";
 const url = process.argv[2];
 const expected = process.argv[3];
