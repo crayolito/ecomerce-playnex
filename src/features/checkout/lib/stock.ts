@@ -3,6 +3,15 @@ import { INSUFFICIENT_STOCK } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import type { Queryable } from "../../product-detail/lib/price-fx";
 
+/** pg a veces omite rowCount; rows.length es el respaldo. */
+export function affectedRowCount(result: {
+  rowCount?: number | null;
+  rows: readonly unknown[];
+}): number {
+  if (result.rowCount != null) return result.rowCount;
+  return result.rows.length;
+}
+
 /**
  * Reserva unidades own_stock con SKIP LOCKED (misma TX que el pedido).
  * `order_item_id` obligatorio en estado reserved (CHECK baseline).
@@ -39,7 +48,7 @@ export async function reserveOwnStock(input: {
       input.reservedUntil.toISOString(),
     ],
   );
-  if ((result.rowCount ?? result.rows.length) < input.quantity) {
+  if (affectedRowCount(result) < input.quantity) {
     throw new BusinessError(INSUFFICIENT_STOCK);
   }
 }
@@ -61,5 +70,5 @@ export async function releaseStockForOrder(input: {
      RETURNING su.id`,
     [input.orderId],
   );
-  return result.rowCount ?? result.rows.length;
+  return affectedRowCount(result);
 }

@@ -5,7 +5,8 @@ import { BusinessError } from "../../../lib/errors/problem";
 import type { Queryable } from "../../product-detail/lib/price-fx";
 
 export const CREATE_ORDER_IDEMPOTENCY_SCOPE = "checkout.create_order";
-const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+/** 24h en ms (literal para no dejar aritmética equivalente a mutación). */
+export const IDEMPOTENCY_TTL_MS = 86_400_000;
 
 export function hashIdempotencyRequest(payload: unknown): Buffer {
   return createHash("sha256")
@@ -45,7 +46,7 @@ export async function saveIdempotencyKey(input: {
   response: unknown;
   now?: Date;
 }): Promise<void> {
-  const now = input.now ?? new Date();
+  const now = input.now !== undefined ? input.now : new Date();
   const expiresAt = new Date(now.getTime() + IDEMPOTENCY_TTL_MS);
   await input.db.query(
     `INSERT INTO idempotency_keys (scope, key, request_hash, response, created_at, expires_at)
@@ -66,10 +67,8 @@ export function assertSameIdempotencyRequest(
   stored: Buffer,
   incoming: Buffer,
 ): void {
-  if (
-    stored.length !== incoming.length ||
-    !stored.equals(incoming)
-  ) {
+  // Buffer.equals ya corta en distinto length; no duplicar el check (mutante equivalente).
+  if (!stored.equals(incoming)) {
     throw new BusinessError(IDEMPOTENCY_CONFLICT);
   }
 }
