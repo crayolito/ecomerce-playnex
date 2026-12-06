@@ -1,11 +1,6 @@
 import "server-only";
 import type { PoolClient } from "pg";
 import {
-  centsToAmount,
-  multiplyAmountByQuantity,
-} from "../../../lib/currency/money";
-import {
-  FX_RATE_MISSING,
   INPUT_DATA_INVALID,
   START_PAYMENT_FAILED,
   VALIDATION_FAILED,
@@ -14,13 +9,24 @@ import {
 import { BusinessError } from "../../../lib/errors/problem";
 import type { SessionDTO } from "../../../lib/session/types";
 import { generateOpaqueToken } from "../../../lib/tokens/opaque-token";
-import { multiplyDecimal } from "../../product-detail/lib/price-decimal";
 import {
   loadLatestUsdToBobRate,
   type Queryable,
   type StoreCurrency,
 } from "../../product-detail/lib/price-fx";
 import { resolveUnitPrice } from "../../product-detail/lib/price-resolver";
+import {
+  addLineToSubtotal,
+  costSnapshot,
+  ORDER_PENDING_TTL_MS,
+  totalFromSubtotalCents,
+} from "./create-order-money";
+import {
+  audienceFor,
+  buyerTypeOf,
+  isStoreCurrency,
+} from "./create-order-party";
+import { freezeFxRateToBob } from "./fx-freeze";
 import {
   assertSameIdempotencyRequest,
   CREATE_ORDER_IDEMPOTENCY_SCOPE,
@@ -34,9 +40,10 @@ import type {
   CatalogPricePort,
   StartPaymentPort,
 } from "./ports";
+import { planOwnStockReservations } from "./stock-reserve-plan";
 import { reserveOwnStock } from "./stock";
 
-export const ORDER_PENDING_TTL_MS = 20 * 60 * 1000;
+export { ORDER_PENDING_TTL_MS };
 
 export type CreateOrderLineInput = {
   variantId: string;
@@ -106,20 +113,6 @@ type LineBuilt = {
   costBob: string | null;
 };
 
-function isStoreCurrency(value: string): value is StoreCurrency {
-  return value === "BOB" || value === "USD";
-}
-
-function audienceFor(session: SessionDTO | null): "client" | "reseller" {
-  return session?.role === "reseller" ? "reseller" : "client";
-}
-
-function buyerTypeOf(session: SessionDTO | null): "guest" | "customer" | "reseller" {
-  if (!session) return "guest";
-  if (session.role === "reseller") return "reseller";
-  return "customer";
-}
-
 async function loadVariantSnap(
   db: PoolClient,
   variantId: string,
@@ -153,51 +146,6 @@ async function loadVariantSnap(
     if (!avail.rows[0]?.ok) throw new BusinessError(VARIANT_UNAVAILABLE);
   }
   return row;
-}
-
-function costSnapshot(input: {
-  priceMode: "manual" | "derived";
-  costAmount: string | null;
-  costCurrency: StoreCurrency | null;
-  fxRateToBob: string;
-  orderCurrency: StoreCurrency;
-}): {
-  costAmount: string | null;
-  costCurrency: StoreCurrency | null;
-  costFxRate: string | null;
-  costBob: string | null;
-} {
-  if (input.costAmount === null || input.costCurrency === null) {
-    return {
-      costAmount: null,
-      costCurrency: null,
-      costFxRate: null,
-      costBob: null,
-    };
-  }
-  if (input.priceMode === "derived") {
-    const costBob =
-      input.costCurrency === "BOB"
-        ? input.costAmount
-        : multiplyDecimal(input.costAmount, input.fxRateToBob);
-    return {
-      costAmount: input.costAmount,
-      costCurrency: input.costCurrency,
-      costFxRate: input.fxRateToBob,
-      costBob,
-    };
-  }
-  // MANUAL: costo si está; cost_fx_rate NULL; cost_bob si conocido.
-  const costBob =
-    input.costCurrency === "BOB"
-      ? input.costAmount
-      : multiplyDecimal(input.costAmount, input.fxRateToBob);
-  return {
-    costAmount: input.costAmount,
-    costCurrency: input.costCurrency,
-    costFxRate: null,
-    costBob,
-  };
 }
 
 /**
@@ -256,10 +204,7 @@ export async function createOrder(
     return prior.response as CreateOrderResult;
   }
 
-  const fxRate = await loadLatestUsdToBobRate(deps.pool);
-  if (fxRate === null) {
-    throw new BusinessError(FX_RATE_MISSING);
-  }
+  const fxRate = freezeFxRateToBob(await loadLatestUsdToBobRate(deps.pool));
 
   const clock = deps.clock ?? { now: () => new Date() };
   const now = clock.now();
@@ -305,8 +250,8 @@ export async function createOrder(
       if (price.currency !== input.currency) {
         throw new BusinessError(VALIDATION_FAILED);
       }
-      const lineCents = multiplyAmountByQuantity(price.amount, line.quantity);
-      subtotalCents += lineCents;
+      const rolled = addLineToSubtotal(subtotalCents, price.amount, line.quantity);
+      subtotalCents = rolled.nextSubtotalCents;
       const costs = costSnapshot({
         priceMode: price.priceMode,
         costAmount: snap.cost_amount,
@@ -320,7 +265,7 @@ export async function createOrder(
         inputData: line.inputData ?? {},
         listPrice: price.amount,
         unitPrice: price.amount,
-        lineTotal: centsToAmount(lineCents),
+        lineTotal: rolled.lineTotal,
         fulfillmentType: snap.fulfillment_type,
         productTitle: snap.product_title,
         variantName: snap.variant_name,
@@ -329,7 +274,7 @@ export async function createOrder(
       });
     }
 
-    const total = centsToAmount(subtotalCents);
+    const total = totalFromSubtotalCents(subtotalCents);
     const { plaintext, hash } = generateOpaqueToken();
 
     const orderIns = await client.query<{
@@ -361,6 +306,7 @@ export async function createOrder(
     );
     const order = orderIns.rows[0];
 
+    const orderItemIds: string[] = [];
     for (const line of lines) {
       const itemIns = await client.query<{ id: string }>(
         `INSERT INTO order_items (
@@ -391,16 +337,25 @@ export async function createOrder(
           JSON.stringify(line.inputData),
         ],
       );
-      const orderItemId = itemIns.rows[0].id;
-      if (line.fulfillmentType === "own_stock") {
-        await reserveOwnStock({
-          db: client,
-          variantId: line.variantId,
-          orderItemId,
-          quantity: line.quantity,
-          reservedUntil: expiresAt,
-        });
-      }
+      orderItemIds.push(itemIns.rows[0].id);
+    }
+
+    const reservePlan = planOwnStockReservations(lines);
+    const ownStockIndexes = lines
+      .map((line, index) =>
+        line.fulfillmentType === "own_stock" ? index : -1,
+      )
+      .filter((index) => index >= 0);
+    for (let p = 0; p < reservePlan.length; p++) {
+      const lineIndex = ownStockIndexes[p];
+      const item = reservePlan[p];
+      await reserveOwnStock({
+        db: client,
+        variantId: item.variantId,
+        orderItemId: orderItemIds[lineIndex],
+        quantity: item.quantity,
+        reservedUntil: expiresAt,
+      });
     }
 
     await client.query(
