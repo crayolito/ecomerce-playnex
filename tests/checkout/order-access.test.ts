@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, test } from "node:test";
+import type { Pool, PoolClient } from "pg";
+import {
+  ensureSchemaOnce,
+  isHappyPathAvailable,
+  openHarnessPool,
+  resolveTestDatabaseUrl,
+  withTestTransaction,
+} from "../../scripts/pg-test-harness.mjs";
+import {
+  EMAIL_NOT_VERIFIED,
+  ORDER_NOT_FOUND,
+} from "../../src/lib/errors/codes.ts";
+import { BusinessError } from "../../src/lib/errors/problem.ts";
+import {
+  createOrder,
+  type CreateOrderDeps,
+} from "../../src/features/checkout/lib/create-order.ts";
+import {
+  claimOrderIssue,
+  getOrderByAccessToken,
+  linkGuestOrderToUser,
+  recoverOrdersByGuestEmail,
+} from "../../src/features/checkout/lib/order-access.ts";
+
+let sharedPool: Pool | null = null;
+
+async function testPool(): Promise<Pool> {
+  if (!sharedPool) {
+    const url = resolveTestDatabaseUrl();
+    assert.ok(url);
+    ensureSchemaOnce(url);
+    sharedPool = await openHarnessPool(url);
+  }
+  return sharedPool;
+}
+
+after(async () => {
+  if (sharedPool) await sharedPool.end();
+});
+
+function savepointPool(c: PoolClient): CreateOrderDeps["pool"] {
+  const wrapper = {
+    query: (text: string, params?: unknown[]) => {
+      if (text === "BEGIN") return c.query("SAVEPOINT checkout_access");
+      if (text === "COMMIT") return c.query("RELEASE SAVEPOINT checkout_access");
+      if (text === "ROLLBACK") return c.query("ROLLBACK TO SAVEPOINT checkout_access");
+      return c.query(text, params);
+    },
+    release: () => {},
+  };
+  return {
+    connect: async () => wrapper as unknown as PoolClient,
+    query: (text: string, params?: unknown[]) => c.query(text, params),
+  } as CreateOrderDeps["pool"];
+}
+
+async function seed(c: PoolClient): Promise<string> {
+  await c.query(
+    `INSERT INTO exchange_rates (base_currency, quote_currency, rate, note)
+     VALUES ('USD','BOB',6.96,'access-test')`,
+  );
+  const slug = `acc-${randomUUID().slice(0, 8)}`;
+  const p = await c.query<{ id: string }>(
+    `INSERT INTO products (title, slug, status) VALUES ($1,$2,'active') RETURNING id`,
+    [`T-${slug}`, slug],
+  );
+  const v = await c.query<{ id: string }>(
+    `INSERT INTO product_variants (
+       product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
+       price_client_bob_mode, price_client_bob_amount,
+       price_reseller_bob_mode, price_reseller_bob_amount
+     ) VALUES ($1,'v','manual_chat','fixed',10,true,'manual',10,'manual',10)
+     RETURNING id`,
+    [p.rows[0].id],
+  );
+  return v.rows[0].id;
+}
+
+test("get-by-token + recover + claim + link EMAIL_NOT_VERIFIED", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    const variantId = await seed(c);
+    const created = await createOrder(
+      {
+        lines: [{ variantId, quantity: 1 }],
+        currency: "BOB",
+        methodCode: "qr_bob",
+        guestEmail: "access@test.local",
+        idempotencyKey: `acc-${randomUUID()}`,
+        session: null,
+        correlationId: randomUUID(),
+      },
+      {
+        pool: savepointPool(c),
+        startPayment: { async start() { return { ok: true, providerRef: null }; } },
+        captcha: { async verify() {} },
+      },
+    );
+
+    const view = await getOrderByAccessToken(c, created.accessToken);
+    assert.equal(view.orderId, created.orderId);
+    assert.equal(view.publicCode, created.publicCode);
+
+    await assert.rejects(
+      () => getOrderByAccessToken(c, "not-a-real-token"),
+      (e: unknown) => e instanceof BusinessError && e.code === ORDER_NOT_FOUND,
+    );
+
+    const recovered = await recoverOrdersByGuestEmail(c, "access@test.local");
+    assert.ok(recovered.some((r) => r.publicCode === created.publicCode));
+    const empty = await recoverOrdersByGuestEmail(c, "nobody@test.local");
+    assert.equal(empty.length, 0);
+
+    const claim1 = await claimOrderIssue({
+      db: c,
+      orderId: created.orderId,
+      session: null,
+      guestEmail: "access@test.local",
+    });
+    const claim2 = await claimOrderIssue({
+      db: c,
+      orderId: created.orderId,
+      session: null,
+      guestEmail: "access@test.local",
+    });
+    assert.equal(claim1.conversationId, claim2.conversationId);
+
+    const user = await c.query<{ id: string }>(
+      `INSERT INTO users (email, password_hash, role) VALUES ($1,'x','customer') RETURNING id`,
+      [`u-${randomUUID()}@test.local`],
+    );
+    await assert.rejects(
+      () =>
+        linkGuestOrderToUser({
+          db: c,
+          orderId: created.orderId,
+          session: { userId: user.rows[0].id, role: "customer" },
+          emailVerified: false,
+        }),
+      (e: unknown) => e instanceof BusinessError && e.code === EMAIL_NOT_VERIFIED,
+    );
+  });
+});

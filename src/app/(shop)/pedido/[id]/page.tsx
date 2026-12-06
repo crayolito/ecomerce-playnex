@@ -4,10 +4,14 @@ import {
   orderConfirmationMocks,
 } from "../../../../../data/order-confirmation";
 import { shopHomeMocks } from "../../../../../data/shop-home";
+import { OrderAccessPanel } from "@/features/checkout/components/order-access-panel";
+import { getOrderByAccessToken } from "@/features/checkout/lib/order-access";
 import { OrderConfirmationView } from "@/features/order-confirmation/components/order-confirmation-view";
 import { OrderNotFound } from "@/features/order-confirmation/components/order-not-found";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
+import { getPool } from "@/lib/db/pool";
+import { BusinessError } from "@/lib/errors/problem";
 
 type PedidoPageProps = {
   params: Promise<{ id: string }>;
@@ -56,12 +60,33 @@ export default function PedidoPage({ params }: PedidoPageProps) {
 
 async function PedidoBody({ params }: PedidoPageProps) {
   const { id } = await params;
-  const order = getOrderConfirmationById(id);
 
-  if (!order) {
-    return <OrderNotFound />;
+  // Token opaco de acceso (base64url largo) → panel real; ids mock cortos → confirmación UI.
+  if (id.length >= 20) {
+    let live;
+    try {
+      live = await getOrderByAccessToken(getPool(), decodeURIComponent(id));
+    } catch (err) {
+      if (err instanceof BusinessError) return <OrderNotFound />;
+      throw err;
+    }
+    return (
+      <OrderAccessPanel
+        token={id}
+        initial={{
+          publicCode: live.publicCode,
+          status: live.status,
+          total: live.total,
+          currency: live.currency,
+          expiresAt: live.expiresAt,
+          updatedAt: live.updatedAt,
+        }}
+      />
+    );
   }
 
+  const order = getOrderConfirmationById(id);
+  if (!order) return <OrderNotFound />;
   return (
     <OrderConfirmationView
       order={order}

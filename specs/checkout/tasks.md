@@ -25,24 +25,24 @@
 10. [x] Tests nivel 3 dinero/moneda/idempotencia/FX ausente
 
 ## U2 — expire
-11. [ ] Expire job + sweep + carrera vs paid
+11. [x] Expire job + sweep + carrera vs paid
 
 ## U3 — acceso
-12. [ ] Get-by-token + poll
-13. [ ] Recover + **Turnstile (CAPTCHA_FAILED)** + RL
-14. [ ] Claim + link
+12. [x] Get-by-token + poll
+13. [x] Recover + **Turnstile (CAPTCHA_FAILED)** + RL
+14. [x] Claim + link
 
 ## U4 — puertos
-15. [ ] Turnstile verify (`siteverify`; guest create + recover; tests: token inválido/ausente, `success:false`, timeout/red, secret ausente → `CAPTCHA_FAILED`; fuera de TX; sin log del token; fallo no crea pedido)
-16. [ ] TransactionalEmail port + adaptador Gmail SMTP (P2); firma alineada con Cuenta §5
-17. [ ] StartPaymentPort tipado multi-moneda (binding = diferido Pagos)
+15. [x] Turnstile verify (`siteverify`; guest create + recover; tests: token inválido/ausente, `success:false`, timeout/red, secret ausente → `CAPTCHA_FAILED`; fuera de TX; sin log del token; fallo no crea pedido)
+16. [x] TransactionalEmail port + adaptador Gmail SMTP (P2); firma alineada con Cuenta §5
+17. [x] StartPaymentPort tipado multi-moneda (binding = diferido Pagos)
 
 ## U5 — UI
-18. [ ] Checkout sin cupón; moneda; Turnstile guest
-19. [ ] /pedido/[token]
+18. [x] Checkout sin cupón; moneda; Turnstile guest
+19. [x] /pedido/[token]
 
 ## U6 — mutation + verify
-20. [ ] Stryker mutate set
+20. [x] Stryker mutate set
 21. [ ] Suite PG + sdd:verify
 
 ## Diferidos

@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Stryker sandboxes (gitignored) — no deben entrar al gate lint.
+    ".stryker-tmp/**",
+    "reports/**",
   ]),
 ]);
 
