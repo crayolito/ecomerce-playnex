@@ -15,6 +15,8 @@ export const CATALOG_UNAVAILABLE = "CATALOG_UNAVAILABLE";
 export const CATALOG_CONFLICT = "CATALOG_CONFLICT";
 export const VARIANT_POLICY_VIOLATION = "VARIANT_POLICY_VIOLATION";
 export const INPUT_SCHEMA_INVALID = "INPUT_SCHEMA_INVALID";
+export const CAPTCHA_FAILED = "CAPTCHA_FAILED";
+export const CURRENCY_METHOD_MISMATCH = "CURRENCY_METHOD_MISMATCH";
 
 export const ERROR_HTTP_STATUS: Record<string, number> = {
   [UNAUTHENTICATED]: 401,
@@ -35,6 +37,8 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [CATALOG_CONFLICT]: 409,
   [VARIANT_POLICY_VIOLATION]: 422,
   [INPUT_SCHEMA_INVALID]: 422,
+  [CAPTCHA_FAILED]: 422,
+  [CURRENCY_METHOD_MISMATCH]: 422,
   CONFIG_MISSING: 500,
 };
 
@@ -65,6 +69,8 @@ const DEFAULT_TITLES: Record<string, string> = {
   [CATALOG_CONFLICT]: "Conflicto con el estado actual del catálogo",
   [VARIANT_POLICY_VIOLATION]: "Cambio no permitido sobre la variante",
   [INPUT_SCHEMA_INVALID]: "Esquema de campos inválido",
+  [CAPTCHA_FAILED]: "Verificación anti-bot fallida",
+  [CURRENCY_METHOD_MISMATCH]: "Método de pago no válido para la moneda",
   CONFIG_MISSING: "Configuración incompleta",
 };
 

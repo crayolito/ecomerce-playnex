@@ -11,9 +11,9 @@
 - [ ] P4 Tasa USD→BOB cargada (go-live) + aviso admin sin tasa (contrato Catálogo A-FX)
 
 ## U0 — codes + input_schema + mig 0004
-1. [ ] Codes + CAPTCHA_FAILED + CURRENCY_METHOD_MISMATCH + FX_RATE_MISSING
-2. [ ] input-schema.v1 si ausente
-3. [ ] `0004_checkout.sql` (`currency` BOB|USD, `price_audience`, `fx_rate_to_bob` NOT NULL >0, backfill última tasa o FAIL) + tests mig gated
+1. [x] Codes + CAPTCHA_FAILED + CURRENCY_METHOD_MISMATCH + FX_RATE_MISSING
+2. [x] input-schema.v1 si ausente
+3. [x] `0004_checkout.sql` (`currency` BOB|USD, `price_audience`, `fx_rate_to_bob` NOT NULL >0, backfill última tasa o FAIL) + tests mig gated
 
 ## U1 — create dinero
 4. [ ] CatalogPricePort consume ResolvedUnitPrice (cero unit_price SQL venta)
