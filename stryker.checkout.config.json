@@ -4,10 +4,13 @@
   "commandRunner": { "command": "node scripts/run-checkout-mutation-tests.mjs" },
   "coverageAnalysis": "off",
   "mutate": [
-    "src/features/checkout/lib/create-order.ts",
     "src/features/checkout/lib/method-matrix.ts",
     "src/features/checkout/lib/idempotency.ts",
-    "src/features/checkout/lib/stock.ts"
+    "src/features/checkout/lib/stock.ts",
+    "src/features/checkout/lib/create-order-money.ts",
+    "src/features/checkout/lib/create-order-party.ts",
+    "src/features/checkout/lib/fx-freeze.ts",
+    "src/features/checkout/lib/stock-reserve-plan.ts"
   ],
   "ignorePatterns": [
     ".codegraph",
@@ -29,7 +32,7 @@
   "thresholds": { "high": 80, "low": 60, "break": 100 },
   "reporters": ["clear-text", "progress", "json"],
   "jsonReporter": { "fileName": "reports/mutation/checkout.json" },
-  "timeoutMS": 60000,
-  "concurrency": 1,
+  "timeoutMS": 30000,
+  "concurrency": 4,
   "disableBail": true
 }

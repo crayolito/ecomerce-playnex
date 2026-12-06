@@ -42,8 +42,8 @@
 19. [x] /pedido/[token]
 
 ## U6 — mutation + verify
-20. [x] Stryker mutate set
-21. [ ] Suite PG + sdd:verify
+20. [x] Stryker mutate set (módulos puros money/party/fx/stock-plan + method-matrix/idempotency/stock; break 100; create-order orquestación = test:checkout PG)
+21. [x] Suite PG + sdd:verify
 
 ## Diferidos
 1. Adapter Pagos + order.paid

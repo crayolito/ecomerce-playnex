@@ -1,23 +1,19 @@
 #!/usr/bin/env node
 /**
- * Suite acotada para Stryker checkout (dinero / captcha / expire / acceso).
+ * Suite Stryker checkout: SOLO units sin I/O (ms).
+ * create-order.ts (orquestación PG) fuera del mutate set — cubierto por test:checkout nivel 3.
+ * Si un run futuro reintroduce tests PG: concurrency 1 (BD compartida :5433) o BD por worker.
  */
 import { spawnSync } from "node:child_process";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertMutationDbUrl } from "./mutation-infra-guard.mjs";
-import { loadLocalPgEnvIfNeeded } from "./pg-test-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-loadLocalPgEnvIfNeeded();
-assertMutationDbUrl(process.env.DATABASE_URL_TEST || process.env.DATABASE_URL);
 
-/** Sin migration-0004: down/up rompe paralelismo/estado compartido (mismo criterio que catálogo). */
 const files = [
-  "tests/checkout/create-order.test.ts",
-  "tests/checkout/expire-order.test.ts",
-  "tests/checkout/turnstile.test.ts",
-  "tests/checkout/order-access.test.ts",
+  "tests/checkout/idempotency-stock.unit.test.ts",
+  "tests/checkout/create-order-pure.unit.test.ts",
+  "tests/checkout/order-access-token.unit.test.ts",
 ];
 
 const result = spawnSync(

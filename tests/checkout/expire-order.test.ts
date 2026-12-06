@@ -149,6 +149,16 @@ test("sweep ≤20 SKIP LOCKED marca done", async (t) => {
     return;
   }
   await withTestTransaction(await testPool(), async (c) => {
+    // Aislar: jobs pending ajenos (commiteados) son visibles y roban el LIMIT del sweep.
+    // Al rollback de la TX de test, estos UPDATEs se revierten.
+    await c.query(
+      `UPDATE jobs
+       SET run_at = now() + interval '1 day'
+       WHERE queue = 'checkout'
+         AND type = 'order.expire'
+         AND status IN ('pending', 'processing')`,
+    );
+
     await seedRate(c);
     const variantId = await seedManualVariant(c);
     const created = await createOrder(
@@ -167,11 +177,10 @@ test("sweep ≤20 SKIP LOCKED marca done", async (t) => {
         captcha: { async verify() {} },
       },
     );
-    // Forzar run_at pasado
+    const dedup = `order.expire:${created.orderId}`;
     await c.query(
-      `UPDATE jobs SET run_at = now() - interval '1 minute'
-       WHERE dedup_key = $1`,
-      [`order.expire:${created.orderId}`],
+      `UPDATE jobs SET run_at = now() - interval '1 minute' WHERE dedup_key = $1`,
+      [dedup],
     );
 
     const out = await sweepExpireJobs({
@@ -183,7 +192,7 @@ test("sweep ≤20 SKIP LOCKED marca done", async (t) => {
     assert.ok(out.expired >= 1);
     const job = await c.query<{ status: string }>(
       `SELECT status FROM jobs WHERE dedup_key = $1`,
-      [`order.expire:${created.orderId}`],
+      [dedup],
     );
     assert.equal(job.rows[0].status, "done");
   });
