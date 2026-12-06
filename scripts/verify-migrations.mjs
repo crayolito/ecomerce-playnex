@@ -17,8 +17,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  assertAllowedTestDsn,
   assertLocalTestDbUrl,
+  assertTestClusterIdentity,
   loadLocalPgEnvIfNeeded,
+  resolveTestDatabaseUrl,
 } from "./pg-test-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -108,30 +111,16 @@ function databaseUrl() {
   loadLocalPgEnvIfNeeded();
   return (
     process.env.DBMATE_DATABASE_URL ||
-    process.env.DATABASE_URL_TEST ||
-    process.env.DATABASE_URL ||
+    resolveTestDatabaseUrl() ||
     ""
   );
 }
 
 function assertTestDatabaseUrl(url) {
-  let parsed;
   try {
-    parsed = new URL(url);
-  } catch {
-    fail("DATABASE_URL inválida");
-  }
-  const dbName = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
-  assert(
-    dbName.endsWith("_test"),
-    `TEST_DB_REFUSED: verify-migrations solo contra *_test (recibió ${dbName || "(vacío)"})`,
-  );
-  assert(
-    !/playnexstore(?:_qa)?$/i.test(dbName),
-    "TEST_DSN_FORBIDDEN: no usar playnexstore / playnexstore_qa",
-  );
-  try {
-    const info = assertLocalTestDbUrl(url);
+    const info = assertAllowedTestDsn(url);
+    assertLocalTestDbUrl(url);
+    assertTestClusterIdentity(url);
     console.log(
       `verify-migrations PG host=${info.hostname} port=${info.port || "5432"} db=${info.database}`,
     );
@@ -222,7 +211,7 @@ assertFailPropagation();
 const url = databaseUrl();
 if (!url) {
   console.log(
-    "VERIFY_MIGRATIONS_GATED: sin DATABASE_URL/DBMATE_DATABASE_URL — apply PG queda para Unidades OPS (túnel + playnex_test).",
+    "VERIFY_MIGRATIONS_GATED: sin DATABASE_URL/DBMATE_DATABASE_URL — apply PG queda para Docker local playnex_test :5433.",
   );
   console.log("AC-T5 artefacto OK (estructural + fail-propagation).");
   process.exit(0);

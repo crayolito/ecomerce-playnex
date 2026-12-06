@@ -22,11 +22,16 @@ import {
   VIRTUMALL_EXCEPTION,
   __resetSchemaOnceFlag,
   assertAllowedTestDsn,
+  assertLocalTestDbUrl,
   buildPoolConfig,
   ensureSchemaOnce,
   isHappyPathAvailable,
   openHarnessPool,
+  PLAYNEX_TEST_PORT,
+  PLAYNEX_LEGACY_TEST_PORT,
   resolveTestDatabaseUrl,
+  TEST_PORT_REFUSED,
+  TEST_REMOTE_REFUSED,
   wasSchemaAppliedThisRun,
   withTestTransaction,
 } from "./pg-test-harness.mjs";
@@ -34,7 +39,7 @@ import {
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const harnessPath = join(root, "scripts/pg-test-harness.mjs");
 
-function dsn(user, database, host = "127.0.0.1", port = 15437) {
+function dsn(user, database, host = "127.0.0.1", port = PLAYNEX_TEST_PORT) {
   return `postgresql://${user}@${host}:${port}/${database}`;
 }
 
@@ -86,6 +91,69 @@ test("AC-T3 refuse wrong rol → TEST_ROLE_REFUSED", () => {
     () => assertAllowedTestDsn(url),
     (err) => err instanceof HarnessError && err.code === TEST_ROLE_REFUSED,
   );
+});
+
+test("assertLocalTestDbUrl: host remoto → TEST_REMOTE_REFUSED", () => {
+  const url = dsn(PLAYNEX_TEST_ROLE, "playnex_test", "10.0.0.5", PLAYNEX_TEST_PORT);
+  assert.throws(
+    () => assertLocalTestDbUrl(url),
+    (err) => err instanceof HarnessError && err.code === TEST_REMOTE_REFUSED,
+  );
+});
+
+test("assertLocalTestDbUrl: puerto legacy 15437 sin flag → TEST_PORT_REFUSED", () => {
+  const url = dsn(
+    PLAYNEX_TEST_ROLE,
+    "playnex_test",
+    "127.0.0.1",
+    PLAYNEX_LEGACY_TEST_PORT,
+  );
+  assert.throws(
+    () => assertLocalTestDbUrl(url, {}),
+    (err) => err instanceof HarnessError && err.code === TEST_PORT_REFUSED,
+  );
+});
+
+test("assertLocalTestDbUrl: puerto legacy con PLAYNEX_ALLOW_LEGACY_TEST_PORT=1 OK (sin cluster)", () => {
+  const url = dsn(
+    PLAYNEX_TEST_ROLE,
+    "playnex_test",
+    "127.0.0.1",
+    PLAYNEX_LEGACY_TEST_PORT,
+  );
+  const info = assertLocalTestDbUrl(url, {
+    PLAYNEX_ALLOW_LEGACY_TEST_PORT: "1",
+  });
+  assert.equal(Number(info.port), PLAYNEX_LEGACY_TEST_PORT);
+});
+
+test("assertLocalTestDbUrl: puerto canónico 5433 OK", () => {
+  const url = dsn(PLAYNEX_TEST_ROLE, "playnex_test");
+  const info = assertLocalTestDbUrl(url);
+  assert.equal(Number(info.port), PLAYNEX_TEST_PORT);
+});
+
+test("isHappyPathAvailable exige loopback+puerto (no solo rol/DB)", () => {
+  const prev = process.env.DATABASE_URL_TEST;
+  try {
+    process.env.DATABASE_URL_TEST = dsn(
+      PLAYNEX_TEST_ROLE,
+      "playnex_test",
+      "8.8.8.8",
+      PLAYNEX_TEST_PORT,
+    );
+    assert.equal(isHappyPathAvailable(), false);
+    process.env.DATABASE_URL_TEST = dsn(
+      PLAYNEX_TEST_ROLE,
+      "playnex_test",
+      "127.0.0.1",
+      PLAYNEX_LEGACY_TEST_PORT,
+    );
+    assert.equal(isHappyPathAvailable(), false);
+  } finally {
+    if (prev === undefined) delete process.env.DATABASE_URL_TEST;
+    else process.env.DATABASE_URL_TEST = prev;
+  }
 });
 
 test("AC-D1 / TEST_DSN_FORBIDDEN: playnexstore y playnexstore_qa", () => {
@@ -180,7 +248,7 @@ test("AC-D5 excepción Virtumall documentada en notes + harness", () => {
   assert.match(notes, /virtumall-test/i);
   assert.match(notes, /excepción consciente/i);
   assert.match(notes, /playnex_test/);
-  assert.match(notes, /15437/);
+  assert.match(notes, /5433|15437/);
 
   const harnessSrc = readFileSync(harnessPath, "utf8");
   assert.match(harnessSrc, /virtumall-test/);
@@ -214,7 +282,7 @@ test("AC-D2 happy path schema 1× + TX rollback (GATED sin playnex_test)", async
   const url = resolveTestDatabaseUrl();
   if (!url || !isHappyPathAvailable()) {
     console.log(
-      "TEST_HARNESS_GATED: sin DATABASE_URL_TEST/DATABASE_URL válido a playnex_test — happy path diferido (Unidades OPS + túnel).",
+      "TEST_HARNESS_GATED: sin DATABASE_URL_TEST/DATABASE_URL válido a playnex_test — happy path diferido (Docker local :5433).",
     );
     t.skip("playnex_test no disponible");
     return;

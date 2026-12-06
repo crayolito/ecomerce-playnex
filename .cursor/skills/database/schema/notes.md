@@ -16,7 +16,7 @@ Política de entornos: **`.cursor/skills/database/runtime/topology.md` → secci
 
 ## Tests HTTP+BD — excepción consciente a `test-infra`
 
-- La skill `test-infra` fija el contenedor local `virtumall-test` (`127.0.0.1:15437`). **PlayNex no usa ese contenedor.** Verify **no** exige compose `virtumall-test`.
+- La skill `test-infra` (Virtumall) hablaba de `virtumall-test` en `:15437`. **PlayNex no usa ese contenedor** (excepción consciente). PlayNex: Docker `playnex_test` en `127.0.0.1:5433` con `cluster_name=playnex-local-test`. Verify **no** exige compose `virtumall-test`.
 - Harness: `scripts/pg-test-harness.mjs`. Target LOCAL loopback, BD/rol `playnex_test`. Doc: `docs/pg-test-local.md`.
 
 ## Migraciones (decisión)

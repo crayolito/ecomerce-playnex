@@ -16,6 +16,7 @@ import {
   assertMutationDbUrl,
   clearInfraFail,
 } from "./mutation-infra-guard.mjs";
+import { loadLocalPgEnvIfNeeded } from "./pg-test-harness.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const STRYKER_BIN = resolve(
@@ -37,19 +38,7 @@ if (!configRel) {
   process.exit(2);
 }
 
-function loadLocalPgEnv() {
-  const p = resolve(ROOT, "reports/mutation/local-pg.env");
-  if (!existsSync(p)) return;
-  for (const line of readFileSync(p, "utf8").split(/\r?\n/)) {
-    if (!line || line.startsWith("#") || !line.includes("=")) continue;
-    const i = line.indexOf("=");
-    const k = line.slice(0, i);
-    const v = line.slice(i + 1);
-    if (!process.env[k]) process.env[k] = v;
-  }
-}
-
-loadLocalPgEnv();
+loadLocalPgEnvIfNeeded();
 clearInfraFail();
 
 const url = process.env.DATABASE_URL_TEST || process.env.DATABASE_URL;

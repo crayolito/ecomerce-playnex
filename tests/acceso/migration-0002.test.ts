@@ -4,7 +4,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { assertAllowedTestDsn, isHappyPathAvailable, resolveTestDatabaseUrl } from "../../scripts/pg-test-harness.mjs";
+import {
+  assertAllowedTestDsn,
+  assertLocalTestDbUrl,
+  assertTestClusterIdentity,
+  isHappyPathAvailable,
+  resolveTestDatabaseUrl,
+} from "../../scripts/pg-test-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const migrationPath = join(root, "db/migrations/0002_sessions.sql");
@@ -26,6 +32,8 @@ test("AC-S4.1 apply/rollback gated", (t) => {
   const url = resolveTestDatabaseUrl();
   assert.ok(url);
   assertAllowedTestDsn(url);
+  assertLocalTestDbUrl(url);
+  assertTestClusterIdentity(url);
   for (const cmd of ["up", "down", "up"]) {
     const r: SpawnSyncReturns<string> = spawnSync(process.execPath, [join(root, "scripts/dbmate.mjs"), cmd], {
       cwd: root,

@@ -9,6 +9,7 @@ import {
   assertMutationDbUrl,
   clearInfraFail,
 } from "./mutation-infra-guard.mjs";
+import { loadLocalPgEnvIfNeeded } from "./pg-test-harness.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const STRYKER_BIN = resolve(
@@ -16,21 +17,12 @@ const STRYKER_BIN = resolve(
   "node_modules/@stryker-mutator/core/bin/stryker.js",
 );
 
-function loadLocalPgEnv() {
-  const p = resolve(ROOT, "reports/mutation/local-pg.env");
-  if (!existsSync(p)) return;
-  for (const line of readFileSync(p, "utf8").split(/\r?\n/)) {
-    if (!line || line.startsWith("#") || !line.includes("=")) continue;
-    const i = line.indexOf("=");
-    const k = line.slice(0, i);
-    const v = line.slice(i + 1);
-    if (!process.env[k]) process.env[k] = v;
-  }
-}
-
-loadLocalPgEnv();
+loadLocalPgEnvIfNeeded();
 assertMutationDbUrl(process.env.DATABASE_URL_TEST || process.env.DATABASE_URL);
 clearInfraFail();
+console.log(
+  "[mutation:checkout] npx stryker run directo no está protegido; usá npm run mutation:checkout",
+);
 
 const child = spawn(
   process.execPath,
@@ -39,6 +31,9 @@ const child = spawn(
 );
 
 child.on("exit", (code) => {
-  if (existsSync(INFRA_FAIL_PATH)) process.exit(INFRA_FAIL_EXIT);
+  if (existsSync(INFRA_FAIL_PATH)) {
+    console.error(readFileSync(INFRA_FAIL_PATH, "utf8"));
+    process.exit(INFRA_FAIL_EXIT);
+  }
   process.exit(code ?? 1);
 });

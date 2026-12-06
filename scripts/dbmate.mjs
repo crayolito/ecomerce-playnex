@@ -6,17 +6,25 @@
  * Uso:
  *   node scripts/dbmate.mjs status|up|down|new <name>
  *
- * Requiere binario `dbmate` en PATH y DATABASE_URL / DBMATE_DATABASE_URL
- * (rol migrador o playnex_test vía túnel :15437).
- *
- * Spawn de migrate con shell:false para que rutas con espacios (Windows)
- * lleguen como un solo argv a dbmate.
+ * Política de destino:
+ * - DSN de test (`*_test`): mismos guards estrictos que el harness
+ *   (loopback + puerto canónico + cluster_name).
+ * - DSN no-test (prod/QA): imprime host/BD; exige
+ *   DBMATE_CONFIRM_DATABASE=<nombre_exacto_bd>; `down` además exige
+ *   DBMATE_ALLOW_DOWN=<nombre_exacto_bd>.
  */
 import { readFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  assertAllowedTestDsn,
+  assertLocalTestDbUrl,
+  assertTestClusterIdentity,
+  isTestDatabaseUrl,
+  parseDatabaseUrl,
+} from "./pg-test-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const configPath = join(root, ".dbmate.yml");
@@ -63,7 +71,6 @@ function fallbackDbmateBins() {
 }
 
 /**
- * Si el binario está fuera del PATH, prepende su dir para hijos (Stryker / node --test).
  * @param {string} binPath
  */
 function prependBinDirToPath(binPath) {
@@ -78,8 +85,6 @@ function prependBinDirToPath(binPath) {
 }
 
 /**
- * Resuelve ruta absoluta a dbmate(.exe) para spawn con shell:false
- * (Windows no ejecuta .cmd/.exe del PATH sin shell).
  * @returns {string}
  */
 function resolveDbmatePath() {
@@ -102,7 +107,6 @@ function resolveDbmatePath() {
 }
 
 /**
- * Asegura dbmate usable en este proceso y en hijos (PATH).
  * @returns {string} ruta al binario
  */
 export function ensureDbmateOnPath() {
@@ -139,11 +143,7 @@ function findDbmate() {
 }
 
 /**
- * Spec de spawn para migrate: shell:false + argv con rutas completas
- * (espacios intactos — no pasar por cmd.exe).
- *
  * @param {{ bin?: string, migrationsDir: string, schemaFile: string, args?: string[] }} opts
- * @returns {{ command: string, args: string[], options: { shell: false } }}
  */
 export function buildDbmateSpawnSpec({
   bin = "dbmate",
@@ -164,6 +164,60 @@ export function buildDbmateSpawnSpec({
   };
 }
 
+/**
+ * Política de destino antes de spawn. Exportada para tests (destino simulado).
+ *
+ * @param {string} connectionString
+ * @param {string[]} argv comandos dbmate (up|down|…)
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {{ skipCluster?: boolean }} [opts] tests unitarios sin PG
+ * @returns {{ mode: "test" | "ops", info: ReturnType<typeof parseDatabaseUrl> }}
+ */
+export function assertDbmateTargetPolicy(
+  connectionString,
+  argv,
+  env = process.env,
+  opts = {},
+) {
+  const info = parseDatabaseUrl(connectionString);
+  const cmd = (argv[0] || "").toLowerCase();
+  const isDown = cmd === "down";
+
+  if (isTestDatabaseUrl(connectionString)) {
+    assertAllowedTestDsn(connectionString);
+    assertLocalTestDbUrl(connectionString, env);
+    if (!opts.skipCluster) {
+      assertTestClusterIdentity(connectionString);
+    }
+    console.log(
+      `[dbmate] target=test host=${info.hostname} port=${info.port} db=${info.database}`,
+    );
+    return { mode: "test", info };
+  }
+
+  // Ops / prod / QA: sin identidad de test; confirmación explícita por nombre de BD.
+  console.log(
+    `[dbmate] target=ops host=${info.hostname} port=${info.port} db=${info.database}`,
+  );
+  const confirm = (env.DBMATE_CONFIRM_DATABASE || "").trim();
+  if (!confirm || confirm !== info.database) {
+    throw new Error(
+      `DBMATE_CONFIRM_REQUIRED: destino no-test db=${info.database} host=${info.hostname}. ` +
+        `Re-ejecutá con DBMATE_CONFIRM_DATABASE=${info.database}`,
+    );
+  }
+  if (isDown) {
+    const allowDown = (env.DBMATE_ALLOW_DOWN || "").trim();
+    if (!allowDown || allowDown !== info.database) {
+      throw new Error(
+        `DBMATE_DOWN_REFUSED: down sobre db=${info.database} requiere ` +
+          `DBMATE_ALLOW_DOWN=${info.database}`,
+      );
+    }
+  }
+  return { mode: "ops", info };
+}
+
 function main(argv) {
   const cfg = loadConfig();
   if (argv.length === 0) {
@@ -179,6 +233,13 @@ function main(argv) {
     console.error(
       "Falta DATABASE_URL o DBMATE_DATABASE_URL (DSN del migrador / playnex_test).",
     );
+    process.exit(1);
+  }
+
+  try {
+    assertDbmateTargetPolicy(url, argv, process.env);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
   }
 

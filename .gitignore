@@ -49,3 +49,4 @@ next-env.d.ts
 # Mutation / Stryker
 reports/
 .stryker-tmp/
+**/local-pg.env
