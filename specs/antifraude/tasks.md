@@ -62,10 +62,10 @@
 
 **AC:** AC-G1, AC-G5, AC-G6, AC-TCK1–TCK2, AC-P3 (parte A).
 
-11. [ ] `fraud.delay` + `process-delay.ts` con `FOR UPDATE`.  
-12. [ ] Route `POST /api/internal/jobs/fraud-tick`: CRON_SECRET, lock, consume `post_payment`+`fraud`; **no** fulfillment; **no** tocar tick Pagos.  
-13. [ ] Purga operativa A (sin tablas B si aún no existen / o no-op B).  
-14. [ ] Tests clock + tick lock.
+11. [x] `fraud.delay` + `process-delay.ts` con `FOR UPDATE`.  
+12. [x] Route `POST /api/internal/jobs/fraud-tick`: CRON_SECRET, lock, consume `post_payment`+`fraud`; **no** fulfillment; **no** tocar tick Pagos.  
+13. [x] Purga operativa A (sin tablas B si aún no existen / o no-op B).  
+14. [x] Tests clock + tick lock.
 
 **Commit sugerido:** `feat(antifraude): delay fraud-tick purga A`
 
