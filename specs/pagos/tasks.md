@@ -72,7 +72,7 @@
 
 ## Unidad 7 — UI conformidad
 
-20. [ ] `/checkout/pago` métodos por moneda; sin PayPal en lógica Pagos.
+20. [x] `/checkout/pago` métodos por moneda; sin PayPal en lógica Pagos.
 
 ---
 

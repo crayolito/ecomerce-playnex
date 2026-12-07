@@ -17,11 +17,11 @@ export type QrPaymentProps = {
 
 export type CheckoutPaymentMethodId =
   | "binance-pay"
-  | "paypal"
-  | "qr-boliviano";
+  | "qr-boliviano"
+  | "wallet";
 
 export type CheckoutPaymentMethodIcon =
-  | { kind: "stroke"; name: "binance" | "paypal" }
+  | { kind: "stroke"; name: "binance" | "wallet" }
   | { kind: "image"; src: string; alt: string; width: number; height: number };
 
 export type CheckoutPaymentMethod = {
@@ -29,7 +29,9 @@ export type CheckoutPaymentMethod = {
   name: string;
   description: string;
   icon: CheckoutPaymentMethodIcon;
-  /** Solo `qr-boliviano` navega en este ciclo; el resto es TODO. */
+  /** Monedas en las que el método aparece. */
+  currencies: Array<"BOB" | "USD">;
+  /** Solo `qr-boliviano` navega a pantalla QR. */
   navigatesToQr: boolean;
 };
 

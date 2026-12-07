@@ -88,7 +88,7 @@ function MethodIcon({ method }: { method: CheckoutPaymentMethod }) {
     return <BinanceStrokeIcon />;
   }
 
-  return <PaypalStrokeIcon />;
+  return <WalletStrokeIcon />;
 }
 
 function BinanceStrokeIcon() {
@@ -114,7 +114,7 @@ function BinanceStrokeIcon() {
   );
 }
 
-function PaypalStrokeIcon() {
+function WalletStrokeIcon() {
   return (
     <svg
       width="28"
@@ -128,8 +128,9 @@ function PaypalStrokeIcon() {
       className="text-muted"
       aria-hidden="true"
     >
-      <path d="M7 19l1.2-7.2c.2-1.2 1.2-2 2.4-2H16c2.2 0 3.8 1.5 3.4 3.5-.4 2-2.2 3.5-4.4 3.5H12l-.8 4.2H7z" />
-      <path d="M5 21l1.2-7.2c.2-1.2 1.2-2 2.4-2H14c2.2 0 3.8 1.5 3.4 3.5" />
+      <rect x="3" y="6" width="18" height="13" rx="2" />
+      <path d="M3 10h18" />
+      <path d="M16 14h2" />
     </svg>
   );
 }

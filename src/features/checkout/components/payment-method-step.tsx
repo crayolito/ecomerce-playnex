@@ -17,31 +17,31 @@ type PaymentMethodStepProps = {
   promotion?: CartPromotion | null;
 };
 
-/**
- * Paso 2 del checkout: selección de método + OrderSummary reutilizado.
- * Binance/PayPal: TODO sin pantalla. Solo QR Boliviano navega.
- */
-export function PaymentMethodStep({
-  methods,
-  totals,
-  itemCount,
-  promotion = null,
-}: PaymentMethodStepProps) {
-  const router = useRouter();
-  const [selectedId, setSelectedId] =
-    useState<CheckoutPaymentMethod["id"] | null>(null);
-
-  const selected = methods.find((m) => m.id === selectedId) ?? null;
-  const checkoutDisabled = selectedId === null;
-
-  function handleCheckout() {
-    if (!selected) return;
-    if (selected.navigatesToQr) {
-      router.push("/checkout/pago/qr");
-      return;
+  /**
+   * Paso 2 del checkout: selección de método + OrderSummary reutilizado.
+   * QR Boliviano navega; Binance/wallet esperan binding de create-order.
+   */
+  export function PaymentMethodStep({
+    methods,
+    totals,
+    itemCount,
+    promotion = null,
+  }: PaymentMethodStepProps) {
+    const router = useRouter();
+    const [selectedId, setSelectedId] =
+      useState<CheckoutPaymentMethod["id"] | null>(null);
+  
+    const selected = methods.find((m) => m.id === selectedId) ?? null;
+    const checkoutDisabled = selectedId === null;
+  
+    function handleCheckout() {
+      if (!selected) return;
+      if (selected.navigatesToQr) {
+        router.push("/checkout/pago/qr");
+        return;
+      }
+      // Binance / wallet: el create-order + StartPayment viven en el backend.
     }
-    // TODO: pantallas Binance Pay / PayPal — no construidas en este ciclo.
-  }
 
   return (
     <>
