@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import { BusinessError } from "../../../lib/errors/problem";
 import { FRAUD_NOT_IN_HOLD, ORDER_NOT_FOUND } from "../../../lib/errors/codes";
 import { cancelDelayJob, enqueueFraudJob, hasReleaseJob } from "../data/jobs";
+import { insertAntifraudEvent } from "../data/events";
 import {
   findAssessmentDecision,
   findResolutionDecision,
@@ -64,6 +65,12 @@ export async function approveHold(
   }
 
   await cancelDelayJob(db, order.id);
+  await insertAntifraudEvent(db, {
+    kind: "approved",
+    signalCode: "APPROVED",
+    actorUserId: input.adminUserId,
+    meta: { orderId: order.id },
+  });
   // Si el release ya existe (no debería con retención), no se duplica.
   if (!(await hasReleaseJob(db, order.id))) {
     await enqueueFraudJob(db, {

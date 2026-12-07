@@ -9,6 +9,7 @@ import {
 import { createRefund } from "../../payments/lib/refunds";
 import { releaseStockForOrder } from "../../checkout/lib/stock";
 import { cancelDelayJob } from "../data/jobs";
+import { insertAntifraudEvent } from "../data/events";
 import {
   findAssessmentDecision,
   findResolutionDecision,
@@ -83,6 +84,12 @@ export async function rejectHold(
   }
 
   await cancelDelayJob(db, order.id);
+  await insertAntifraudEvent(db, {
+    kind: "rejected",
+    signalCode: "REJECTED",
+    actorUserId: input.adminUserId,
+    meta: { orderId: order.id },
+  });
   await db.query(
     `UPDATE orders SET status = 'cancelled', updated_at = now()
      WHERE id = $1 AND status = 'paid'`,

@@ -84,8 +84,8 @@
 
 **AC:** AC-C1–C2, AC-P1–P2.
 
-19. [ ] Mapper «Procesando»; strip score/signals/hash.  
-20. [ ] Eventos append-only + forbid_mutation tests.
+19. [x] Mapper «Procesando»; strip score/signals/hash.  
+20. [x] Eventos append-only + forbid_mutation tests.
 
 **Commit sugerido:** `feat(antifraude): dto procesando y eventos`
 

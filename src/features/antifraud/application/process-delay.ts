@@ -7,6 +7,7 @@ import {
   isUniqueViolation,
 } from "../data/fraud-decisions";
 import { enqueueFraudJob } from "../data/jobs";
+import { insertAntifraudEvent } from "../data/events";
 import { lockOrder } from "../data/order-signals";
 
 export type ProcessDelayResult =
@@ -58,6 +59,11 @@ export async function processDelayRelease(
     throw err;
   }
 
+  await insertAntifraudEvent(db, {
+    kind: "delay_released",
+    signalCode: "DELAY_RELEASED",
+    meta: { orderId: order.id },
+  });
   await enqueueFraudJob(db, {
     type: "order.release",
     orderId: order.id,

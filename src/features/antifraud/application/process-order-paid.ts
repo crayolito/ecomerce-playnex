@@ -8,6 +8,7 @@ import {
   isUniqueViolation,
 } from "../data/fraud-decisions";
 import { enqueueFraudJob, hasReleaseJob } from "../data/jobs";
+import { insertAntifraudEvent } from "../data/events";
 import {
   loadPaymentMethod,
   loadSignalFacts,
@@ -251,6 +252,11 @@ export async function markAssessmentFailed(
       amountOriginal: order.total,
       fxRateToBob: order.fx_rate_to_bob,
       reason: input.code,
+    });
+    await insertAntifraudEvent(db, {
+      kind: "assessment_failed",
+      signalCode: input.code,
+      meta: { orderId: order.id, decision: "retencion" },
     });
     return true;
   } catch (err) {
