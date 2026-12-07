@@ -32,6 +32,10 @@ export const ORDER_NOT_PAYABLE = "ORDER_NOT_PAYABLE";
 export const WALLET_CURRENCY = "WALLET_CURRENCY";
 export const REFUND_ALREADY_DONE = "REFUND_ALREADY_DONE";
 export const INSUFFICIENT_WALLET = "INSUFFICIENT_WALLET";
+export const FRAUD_SETTINGS_INVALID = "FRAUD_SETTINGS_INVALID";
+export const FRAUD_NOT_IN_HOLD = "FRAUD_NOT_IN_HOLD";
+export const FRAUD_ALREADY_RESOLVED = "FRAUD_ALREADY_RESOLVED";
+export const FRAUD_REASON_REQUIRED = "FRAUD_REASON_REQUIRED";
 
 export const ERROR_HTTP_STATUS: Record<string, number> = {
   [UNAUTHENTICATED]: 401,
@@ -69,6 +73,10 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [WALLET_CURRENCY]: 422,
   [REFUND_ALREADY_DONE]: 409,
   [INSUFFICIENT_WALLET]: 409,
+  [FRAUD_SETTINGS_INVALID]: 422,
+  [FRAUD_NOT_IN_HOLD]: 409,
+  [FRAUD_ALREADY_RESOLVED]: 409,
+  [FRAUD_REASON_REQUIRED]: 422,
   CONFIG_MISSING: 500,
 };
 
@@ -116,6 +124,10 @@ const DEFAULT_TITLES: Record<string, string> = {
   [WALLET_CURRENCY]: "Billetera solo en BOB",
   [REFUND_ALREADY_DONE]: "Reembolso ya procesado",
   [INSUFFICIENT_WALLET]: "Saldo insuficiente",
+  [FRAUD_SETTINGS_INVALID]: "Configuración antifraude inválida",
+  [FRAUD_NOT_IN_HOLD]: "El pedido no está en revisión",
+  [FRAUD_ALREADY_RESOLVED]: "Revisión antifraude ya resuelta",
+  [FRAUD_REASON_REQUIRED]: "Motivo requerido",
   CONFIG_MISSING: "Configuración incompleta",
 };
 

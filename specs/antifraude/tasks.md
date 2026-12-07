@@ -73,10 +73,10 @@
 
 **AC:** AC-A1–A5, AC-GO1.
 
-15. [ ] GET/PUT settings; validación enable/thresholds; **aviso admin si enabled=false** (patrón FX_RATE_MISSING).  
-16. [ ] Review-queue delay|hold.  
-17. [ ] `approve-hold.ts` + `reject-hold.ts`: **misma TX** + `createRefund(PoolClient,…)` + stock port + `FOR UPDATE`; idempotente.  
-18. [ ] Authz admin + RL + tests race/idempotencia.
+15. [x] GET/PUT settings; validación enable/thresholds; **aviso admin si enabled=false** (patrón FX_RATE_MISSING).  
+16. [x] Review-queue delay|hold.  
+17. [x] `approve-hold.ts` + `reject-hold.ts`: **misma TX** + `createRefund(PoolClient,…)` + stock port + `FOR UPDATE`; idempotente.  
+18. [x] Authz admin + RL + tests race/idempotencia.
 
 **Commit sugerido:** `feat(antifraude): settings cola approve reject`
 
