@@ -1,7 +1,7 @@
 # Tasks — Antifraude (nivel A + nivel B) · enmienda cierre 2026-12-07
 
 > Feature: `antifraude`  
-> Explore/spec/design/nivel-b: en disco · **🔔 Aprobación DEV: PENDIENTE** · Gate **sin sellar** · Apply **NO** autorizado  
+> Explore/spec/design/nivel-b: en disco · Gate **sellado** 2026-12-07 · APPLY-A **en curso** (APPLY-B no)  
 > Un solo gate SDD; **dos bloques de apply** bajo ese gate: **APPLY-A** luego **APPLY-B** (B depende de A cerrado).  
 > Nivel B: **incluido**. Migración **`0006_antifraude.sql`**.
 
@@ -11,9 +11,9 @@
 
 | # | Gate | Estado |
 |---|---|---|
-| P1 | OK DEV spec/design + `sdd-gate approve specs/antifraude` | **PENDIENTE — no sellar ahora** |
+| P1 | OK DEV spec/design + `sdd-gate approve specs/antifraude` | **HECHO** sha256:77f1e80c9c89 |
 | P2 | Pagos `0005` + `order.paid` payload `{orderId,paymentId,paidAt,currency,amount}` | Verificado en cierre |
-| P3 | Checkout `0004` + puerto stock; **arreglo stock post-paid / release filtrado** | **BLOQUEANTE** (ver design §Stock) |
+| P3 | Checkout `0004` + puerto stock; **arreglo stock post-paid / release filtrado** | **HECHO** (D-STOCK-PAID + filtro release) |
 | P4 | Acceso: cablear bordes B; sobrevivir a reescritura registro Cuenta `0010` | APPLY-B |
 | P5 | `playnex_test` integración | Gated |
 | P6 | OK Stryker / tocar `package.json` | PENDIENTE apply |
@@ -26,15 +26,15 @@
 ## Unidad 0 — Docs / aprobación
 
 0. [x] Enmendar explore/spec/design/tasks/nivel-b/STATUS (sesión cierre 2026-12-07).  
-1. [ ] DEV aprueba spec + design.  
-2. [ ] `sdd-gate.mjs approve specs/antifraude` (humano; **no** en esta sesión).
+1. [x] DEV aprueba spec + design (“todo vos” APPLY-A).  
+2. [x] `sdd-gate.mjs approve specs/antifraude` (sellado 2026-12-07).
 
 ---
 
 # APPLY-A — score, gate, tick, admin reject, DTO, eventos, purga A
 
 > Cerrar APPLY-A completo antes de abrir APPLY-B.  
-> **Bloqueante previo:** defecto stock Checkout/Pagos (AC-G5 / design §Stock).
+> **Bloqueante previo:** D-STOCK-PAID **cerrado** (sweep paid + release filtrado).
 
 ## Unidad A1 — Migración `0006` (núcleo A) + dominio puro
 
@@ -144,7 +144,7 @@
 
 > Checkout ya filtró `releaseStockForOrder` a `expired`\|`cancelled` (`paid` = no-op). Falta el resto de AC-G5.
 
-- [ ] **D-STOCK-PAID:** en transición a `paid` (Pagos/`confirmPayment` o puerto Checkout), dejar stock no-liberable por TTL (`reserved_until=NULL` y/o status `allocated`/`sold`). Diseño + contrato antes de código.
+- [x] **D-STOCK-PAID:** cerrado sin tocar CHECK/`infinity`: único release path + test sweep expire sobre `paid` con TTL vencido (`expire-paid-sweep.test.ts`). `ck_stock_reserved_ttl` impide `reserved_until=NULL` en `reserved`.
 - [ ] **D-STOCK-REJECT:** reject Antifraude sobre `paid` → `cancelled` + `releaseStockForOrder` (ya permitido por filtro). Confirmar en design que el camino reject no depende de liberar mientras el pedido sigue `paid`.
 
 ## Fuera de tasks (explícito)

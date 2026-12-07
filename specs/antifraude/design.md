@@ -428,11 +428,11 @@ Solo si última abierta = demora (no `assessment_failed`). Insert `delay_release
 Refund: **user** → wallet BOB (USD con `orders.fx_rate_to_bob`); **guest** → `original_method` manual (sin ledger) + alerta admin.  
 Si el puerto dejara de aceptar TX → saga con estados explícitos + reintento (no aplica con la firma actual).
 
-### Stock en demora/retención (dependencia BLOQUEANTE)
+### Stock en demora/retención (D-STOCK-PAID cerrado)
 
 AC-G5 exige `reserved` intacto mientras `paid` en demora/retención.  
-**Hallazgo cierre 2026-12-07:** `releaseStockForOrder` no filtra `orders.status`; `confirmPayment` no limpia `reserved_until` al pasar a `paid`; sin sweeper TTL hoy.  
-**Bloquea APPLY-A** hasta arreglo en Checkout/Pagos (sesión dueña; **no** editar esas specs aquí): en `paid`, stock no-liberable por TTL; release solo desde expire/reject con filtro de status.
+**Cerrado 2026-12-07:** `releaseStockForOrder` filtra `orders.status IN ('expired','cancelled')`; `expireOrder` solo `pending_payment`; sweep sobre `paid` + TTL vencido no libera (`expire-paid-sweep.test.ts`).  
+`ck_stock_reserved_ttl` impide `reserved_until=NULL` con status `reserved` — no se toca el CHECK ni se usa infinity.
 
 ### Purga operativa (fraud-tick)
 

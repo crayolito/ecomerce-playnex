@@ -22,7 +22,7 @@ Propose: embebido en `design.md` §Enfoque.
 - Gate al consumir `order.paid` (`post_payment`); outcomes `normal` \| `demora` \| `retención`.
 - **AC-G4:** índice único parcial terminal en `fraud_decisions(order_id)` + `FOR UPDATE` en approve/reject/delay-release; **no** depender de `uq_jobs_dedup`.
 - **AC-A3:** reject en la **misma TX** vía `createRefund(PoolClient,…)` (Pagos acepta TX del llamador).
-- **AC-G5 / stock:** release filtrado `expired`\|`cancelled` **HECHO** en Checkout. Queda **BLOQUEANTE**: stock no-liberable por TTL en transición a `paid` (tasks D-STOCK-PAID).
+- **AC-G5 / stock / D-STOCK-PAID:** **CERRADO** 2026-12-07. Único `SET status='available'` = `releaseStockForOrder` (`stock.ts:67`; el `= 'available'` en `:31` es SELECT de pick). Filtro `orders.status IN ('expired','cancelled')`. Sweep expire sobre `paid` + `reserved_until` vencido → stock sigue `reserved` (`tests/checkout/expire-paid-sweep.test.ts` pass). `ck_stock_reserved_ttl` impide `reserved_until=NULL` con status `reserved` (sin tocar CHECK / sin infinity).
 - Mutation: sobreviviente **real** = ❌; equivalentes documentados (patrón Pagos).
 - Go-live: `enabled=true` + umbrales; aviso admin si `enabled=false` (patrón `FX_RATE_MISSING`).
 - Fingerprint: MIT + API `load`/`get`/`visitorId` verificados 2026-12-07 (URLs en spec/design).
@@ -40,7 +40,7 @@ Propose: embebido en `design.md` §Enfoque.
 | Estados | CHECK baseline | Dueño `pending_payment`/`expired` | →`paid` + job | Mantiene `paid` en demora/retención; reject→`cancelled` |
 | `order.paid` | jobs | No emite | Inserta payload estable | Consume; emite `order.release` |
 | Reembolsos | `refunds` | Ports stock | `createRefund(PoolClient,…)` | Reject misma TX |
-| Stock demora | `stock_units` | Release filtrado **HECHO**; falta TTL/`allocated` en `paid` | confirm no limpia TTL | Exige reserved intacto (AC-G5) |
+| Stock demora | `stock_units` | Release filtrado + sweep paid OK (**D-STOCK-PAID cerrado**) | expire no toca `paid` | reserved intacto (AC-G5) |
 | Mig | | **0004** | **0005** | **0006** |
 
 ### Cruce Acceso / Cuenta (hooks B)
@@ -57,7 +57,7 @@ Propose: embebido en `design.md` §Enfoque.
 
 | # | Ítem | Dueño arreglo | Evidencia |
 |---|---|---|---|
-| 1 | Stock no-liberable por TTL al pasar a `paid` (`reserved_until` / `allocated`) | Checkout / Pagos (D-STOCK-PAID) | Filtro release **cerrado**; `confirm-payment.ts` aún no toca stock; AC-G5 parcial |
+| 1 | ~~Stock no-liberable por TTL al pasar a `paid`~~ | Checkout (D-STOCK-PAID) | **CERRADO** — grep 1 release path + `expire-paid-sweep.test.ts` ✔ |
 | 2 | (Orquestación) tick Pagos invoca expire de pedidos | Pagos/Checkout | `pagos-tick/route.ts:38-41` — deuda aceptada; no bloquea antifraude directo |
 
 ---
@@ -77,12 +77,11 @@ Ninguna de producto. Aprobación DEV + sello gate pendientes.
 
 ---
 
-## Qué falta aprobar
+## Apply en curso
 
-1. Aprobar o enmendar **`spec.md`** / **`design.md`**.
-2. Tras OK: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/antifraude` (**solo humano**).
-3. Resolver bloqueante stock en Checkout/Pagos.
-4. Apply en **sesión nueva**: APPLY-A completo → APPLY-B.
+1. Gate **sellado** · D-STOCK-PAID **cerrado**.
+2. Siguiente: APPLY-A unidades A1→A6 (sin APPLY-B).
+3. Evidencia U0: `rg "status\s*=\s*'available'" src/` → solo `stock.ts:31` (pick) + `:67` (release); test sweep paid ✔.
 
 ---
 
