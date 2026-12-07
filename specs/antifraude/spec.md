@@ -31,8 +31,6 @@
 - `./.env.example`
 - `specs/antifraude/**`
 
----
-
 ## ⚠️ FLUJOS SIN COBERTURA
 
 - Gate post-pago, puntaje, demora, retención, approve/reject→refund, controles B: **sin código hoy** → suite nivel 3 nueva.  
@@ -298,4 +296,4 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias cargadas: [constitution-codigo, constitution-fases, explore antifraude enmienda, specs/pagos evento, error-contract, data-safety, mutation-testing, jobs-scheduling]
 
-Aprobado por dev: 2026-12-07 sha256:77f1e80c9c89
+Aprobado por dev: 2026-12-07 sha256:5ef46ef42cb4
