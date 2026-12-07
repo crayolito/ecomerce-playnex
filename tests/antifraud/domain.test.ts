@@ -5,7 +5,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decideOutcome } from "../../src/features/antifraud/domain/decide.ts";
-import { toBob } from "../../src/features/antifraud/domain/money.ts";
+import {
+  compareBobAmounts,
+  toBob,
+} from "../../src/features/antifraud/domain/money.ts";
 import { assessFraudScore } from "../../src/features/antifraud/domain/score.ts";
 import type {
   FraudSettingsSnapshot,
@@ -222,4 +225,150 @@ test("umbrales NULL no comparan (no inventar umbral)", () => {
   const out = assessFraudScore(signals({ amountBob: "999999.00" }), s);
   assert.equal(out.score, 0);
   assert.deepEqual(out.codes, []);
+});
+
+test("AC-S1/S2 umbrales inclusivos: monto == umbral suma", () => {
+  const highValue = assessFraudScore(signals({ amountBob: "500.00" }), settings());
+  assert.equal(highValue.score, 30);
+  assert.deepEqual(highValue.codes, ["HIGH_VALUE"]);
+
+  const manualReview = assessFraudScore(
+    signals({ amountBob: "1000.00" }),
+    settings(),
+  );
+  assert.equal(manualReview.score, 50); // 30 alto valor + 20 revisión manual
+  assert.deepEqual(manualReview.codes, ["HIGH_VALUE", "MANUAL_REVIEW_AMOUNT"]);
+});
+
+test("cuenta nueva: edad nula o borde exacto no suman", () => {
+  const nullAge = assessFraudScore(
+    signals({ accountAgeHours: null }),
+    settings(),
+  );
+  assert.equal(nullAge.score, 0);
+  assert.deepEqual(nullAge.codes, []);
+
+  const exactEdge = assessFraudScore(
+    signals({ accountAgeHours: 24 }),
+    settings(),
+  );
+  assert.equal(exactEdge.score, 0);
+  assert.deepEqual(exactEdge.codes, []);
+});
+
+test("hardHoldCodes no duplica un code ya calculado", () => {
+  const out = assessFraudScore(
+    signals({
+      paymentMethod: "binance_pay",
+      hardHold: true,
+      hardHoldCodes: ["CRYPTO_PAYMENT"],
+    }),
+    settings(),
+  );
+  assert.equal(out.score, 5);
+  assert.deepEqual(out.codes, ["CRYPTO_PAYMENT"]);
+});
+
+test("ipBlocked suma solo con hit duro y valor > 0", () => {
+  const s = settings({ points: { ...settings().points, ipBlocked: 40 } });
+
+  const withHold = assessFraudScore(
+    signals({ hardHold: true, hardHoldCodes: ["IP_BLOCKED"] }),
+    s,
+  );
+  assert.equal(withHold.score, 40);
+  assert.deepEqual(withHold.codes, ["IP_BLOCKED"]);
+
+  const withoutHold = assessFraudScore(signals(), s);
+  assert.equal(withoutHold.score, 0);
+  assert.deepEqual(withoutHold.codes, []);
+});
+
+test("AC-S2 monto == revisión manual retiene aunque el score sea 0", () => {
+  assert.equal(
+    decideOutcome({
+      score: 0,
+      amountBob: "1000.00",
+      signals: signals(),
+      settings: settings(),
+    }),
+    "retencion",
+  );
+});
+
+test("umbral de revisión manual NULL no compara ni rompe la decisión", () => {
+  assert.equal(
+    decideOutcome({
+      score: 0,
+      amountBob: "999999.00",
+      signals: signals(),
+      settings: settings({ manualReviewThresholdBob: null }),
+    }),
+    "normal",
+  );
+});
+
+test("AC-S3 borde: score == banda media con delay>0 → demora", () => {
+  assert.equal(
+    decideOutcome({
+      score: 31,
+      amountBob: "100.00",
+      signals: signals(),
+      settings: settings(),
+    }),
+    "demora",
+  );
+});
+
+test("AC-S7 trim, formato y cola decimal en BOB", () => {
+  assert.equal(
+    toBob({ amount: " 100.00 ", currency: "BOB", frozenRate: null }),
+    "100.00",
+  );
+  assert.equal(toBob({ amount: "5", currency: "BOB", frozenRate: null }), "5.00");
+  assert.equal(
+    toBob({ amount: "0.5", currency: "BOB", frozenRate: null }),
+    "0.50",
+  );
+  assert.equal(
+    toBob({ amount: "0.05", currency: "BOB", frozenRate: null }),
+    "0.05",
+  );
+  assert.equal(
+    toBob({ amount: "1.005", currency: "BOB", frozenRate: null }),
+    "1.00",
+  );
+});
+
+test("AC-S7 decimal inválido → error estable, no NaN", () => {
+  assert.throws(
+    () => toBob({ amount: "abc", currency: "BOB", frozenRate: null }),
+    /decimal inválido/,
+  );
+  assert.throws(
+    () => toBob({ amount: "1.2.3", currency: "BOB", frozenRate: null }),
+    /decimal inválido/,
+  );
+});
+
+test("AC-S7 USD: producto sin fracción, escala exacta y half-up", () => {
+  assert.equal(toBob({ amount: "100", currency: "USD", frozenRate: "7" }), "700.00");
+  assert.equal(toBob({ amount: "1.5", currency: "USD", frozenRate: "2" }), "3.00");
+  assert.equal(toBob({ amount: "1.2", currency: "USD", frozenRate: "1.2" }), "1.44");
+  assert.equal(
+    toBob({ amount: "0.01", currency: "USD", frozenRate: "0.5" }),
+    "0.01",
+  );
+  assert.equal(
+    toBob({ amount: "0.0049", currency: "USD", frozenRate: "1" }),
+    "0.00",
+  );
+});
+
+test("AC-S1 comparación decimal exacta sin float", () => {
+  assert.equal(compareBobAmounts("1.5", "1.50"), 0);
+  assert.equal(compareBobAmounts(" 1.50 ", "1.5"), 0);
+  assert.equal(compareBobAmounts("100", "100.00"), 0);
+  assert.equal(compareBobAmounts("10.00", "9.99"), 1);
+  assert.equal(compareBobAmounts("9.99", "10.00"), -1);
 });

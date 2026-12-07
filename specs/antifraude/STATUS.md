@@ -9,7 +9,7 @@
 | `design.md` | Enmendado cierre 2026-12-07 — aprobado vía gate (misma sesión APPLY-A, “todo vos”) |
 | `tasks.md` | Partido **APPLY-A** / **APPLY-B** bajo un gate — APPLY-A en curso |
 | `nivel-b.md` | **ACTIVO** (Must de la fase) |
-| Código / migración `0006` | **No empezado** (tras Unidad 0) |
+| Código / migración `0006` | **APPLY-A cerrado** 2026-12-07 (A1–A6, commits `144deb7`…); APPLY-B no iniciado |
 | `sdd-gate approve specs/antifraude` | **sellado** 2026-12-07 sha256:77f1e80c9c89 |
 
 Propose: embebido en `design.md` §Enfoque.
@@ -79,9 +79,10 @@ Ninguna de producto. Aprobación DEV + sello gate pendientes.
 
 ## Apply en curso
 
-1. Gate **sellado** · D-STOCK-PAID **cerrado**.
-2. Siguiente: APPLY-A unidades A1→A6 (sin APPLY-B).
-3. Evidencia U0: `rg "status\s*=\s*'available'" src/` → solo `stock.ts:31` (pick) + `:67` (release); test sweep paid ✔.
+1. **APPLY-A cerrado** (2026-12-07): A1 migración+dominio · A2 gate fail-closed · A3 delay+tick+purga A · A4 settings+cola+approve/reject · A5 DTO cliente+eventos · A6 mutation.
+2. Evidencia U0: `rg "status\s*=\s*'available'" src/` → solo `stock.ts:31` (pick) + `:67` (release); test sweep paid ✔.
+3. Evidencia A6: `mutation:antifraud` 100.00 % (175/175, break 100) · `test:antifraud` 71/71. Equivalentes documentados con pragma en el nodo (sin disable por archivo).
+4. Siguiente: APPLY-B (B1→B3) en sesión fresca.
 
 ---
 

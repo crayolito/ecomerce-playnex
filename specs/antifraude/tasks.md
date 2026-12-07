@@ -93,8 +93,10 @@
 
 **AC:** AC-T1–T2 (subset A).
 
-21. [ ] Stryker `score`+`decide`(+toBob); sobreviviente real = ❌; equivalentes documentados.  
-22. [ ] Suite A verde; recibo verify prep.
+21. [x] Stryker `score`+`decide`(+toBob); sobreviviente real = ❌; equivalentes documentados.  
+22. [x] Suite A verde; recibo verify prep.  
+
+**Evidencia A6 (2026-12-07):** `npm run mutation:antifraud` → **100.00 %** (175 mutantes, 0 sobrevivientes, break 100 verde); `npm run test:antifraud` → **71/71** pass. Equivalentes neutralizados con pragma justificado en el nodo: `money.ts` (`format` scale=0 inalcanzable, `left<=right` con igualdad ya retornada, fallback de tasa no numérica → fail-closed) y `score.ts` (`ipBlocked>=0`/`true` con `ck points_* >= 0`: sumar 0 es no-op). Sin `Stryker disable` a nivel archivo.
 
 **Commit sugerido:** `test(antifraude): stryker score decide APPLY-A`
 

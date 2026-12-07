@@ -68,6 +68,8 @@ export function assessFraudScore(
     if (codes.includes(code)) continue;
     codes.push(code);
   }
+  // `ck points_* >= 0` en esquema: `>= 0` y `true` son equivalentes (ipBlocked=0 suma 0).
+  // Stryker disable next-line ConditionalExpression,EqualityOperator: con points no negativos el borde ipBlocked=0 suma 0 (no-op)
   if (signals.hardHold && settings.points.ipBlocked > 0) {
     score += settings.points.ipBlocked;
   }

@@ -21,16 +21,21 @@ function parse(value: string): Decimal {
 
 function format({ units, scale }: Decimal): string {
   const digits = units.toString().padStart(Math.max(scale, 0) + 1, "0");
+  // Stryker disable next-line ConditionalExpression: format() solo recibe scale=2; rama scale=0 inalcanzable
   if (scale === 0) return digits;
   return `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
 }
 
-/** Escala exacta (14,2) sin redondear: truncar la cola no aplica a BOB, que ya viene (14,2). */
+/**
+ * Escala exacta (14,2) sin redondear: truncar la cola no aplica a BOB, que ya
+ * viene (14,2). Divisor y multiplicador quedan en pow10(0) = 1 cuando la escala
+ * ya es 2, así no hay comparación con ramas equivalentes en el borde.
+ */
 function toScale2(value: string): string {
-  const d = parse(value);
-  if (d.scale === 2) return format(d);
-  if (d.scale < 2) return format({ units: d.units * pow10(2 - d.scale), scale: 2 });
-  return format({ units: d.units / pow10(d.scale - 2), scale: 2 });
+  const { units, scale } = parse(value);
+  const divisor = pow10(Math.max(0, scale - 2));
+  const multiplier = pow10(Math.max(0, 2 - scale));
+  return format({ units: (units / divisor) * multiplier, scale: 2 });
 }
 
 /** Negativo si a < b, 0 si iguales, positivo si a > b. Strings decimales, sin float. */
@@ -41,6 +46,7 @@ export function compareBobAmounts(a: string, b: string): number {
   const left = x.units * pow10(scale - x.scale);
   const right = y.units * pow10(scale - y.scale);
   if (left === right) return 0;
+  // Stryker disable next-line EqualityOperator: left<=right es equivalente (igualdad ya retornó)
   return left < right ? -1 : 1;
 }
 
@@ -58,8 +64,9 @@ export type ToBobInput = {
 export function toBob(input: ToBobInput): string | null {
   if (input.currency === "BOB") return toScale2(input.amount);
 
-  const rate = input.frozenRate?.trim() ?? "";
-  if (rate.length === 0) return null;
+  // `parse` ya normaliza (trim) y un fallback no numérico cae en catch → null.
+  // Stryker disable next-line StringLiteral: fallback no numérico también termina en null (fail-closed)
+  const rate = input.frozenRate ?? "";
 
   let parsedRate: Decimal;
   let parsedAmount: Decimal;
