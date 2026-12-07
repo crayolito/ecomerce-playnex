@@ -65,8 +65,8 @@
 
 ## Unidad 6 — Jobs / expire / tick
 
-18. [ ] Expire orders; poll backup; `order.paid` dedup.
-19. [ ] Tick `CRON_SECRET`.
+18. [x] Expire orders; poll backup; `order.paid` dedup.
+19. [x] Tick `CRON_SECRET`.
 
 ---
 
