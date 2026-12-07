@@ -40,11 +40,11 @@
 
 ## Unidad 3 — Binance adapter (real)
 
-8. [ ] Client HMAC-SHA512; create USD (`fiatAmount = orders.total`); persist snapshot.
-9. [ ] Webhook RSA + query PAID; confirm sin comparar USDT fee vs total USD.
-10. [ ] Feature flag `is_enabled` sin env.
-11. [ ] Tests contract + sandbox si credenciales CI.
-12. [ ] P5: verificar settlement contra doc oficial; documentar resultado (NO VERIFICADO hasta entonces).
+8. [x] Client HMAC-SHA512; create USD (`fiatAmount = orders.total`); persist snapshot.
+9. [x] Webhook RSA + query PAID; confirm sin comparar USDT fee vs total USD.
+10. [x] Feature flag `is_enabled` sin env.
+11. [x] Tests contract + sandbox si credenciales CI.
+12. [x] P5: verificar settlement contra doc oficial; documentar resultado (NO VERIFICADO hasta entonces).
 
 ---
 
