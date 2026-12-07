@@ -25,9 +25,9 @@
 
 ## Unidad 1 — Dominio money + create payment
 
-3. [ ] `money.ts`: compare decimales; `bobEquivalentFromUsd(total, fxFrozen)` con `orders.fx_rate_to_bob`.
-4. [ ] Create payment: matriz moneda↔método; populate `amount_bob` desde `orders.total` (BOB) o `orders.total × fx` (USD).
-5. [ ] Tests AC-M1, AC-M3, AC-NO-TOTAL-USD.
+3. [x] `money.ts`: compare decimales; `bobEquivalentFromUsd(total, fxFrozen)` con `orders.fx_rate_to_bob`.
+4. [x] Create payment: matriz moneda↔método; populate `amount_bob` desde `orders.total` (BOB) o `orders.total × fx` (USD).
+5. [x] Tests AC-M1, AC-M3, AC-NO-TOTAL-USD.
 
 ---
 
