@@ -140,12 +140,19 @@
 
 ---
 
+## Diseño separado — stock post-paid (NO implementado en esta sesión)
+
+> Checkout ya filtró `releaseStockForOrder` a `expired`\|`cancelled` (`paid` = no-op). Falta el resto de AC-G5.
+
+- [ ] **D-STOCK-PAID:** en transición a `paid` (Pagos/`confirmPayment` o puerto Checkout), dejar stock no-liberable por TTL (`reserved_until=NULL` y/o status `allocated`/`sold`). Diseño + contrato antes de código.
+- [ ] **D-STOCK-REJECT:** reject Antifraude sobre `paid` → `cancelled` + `releaseStockForOrder` (ya permitido por filtro). Confirmar en design que el camino reject no depende de liberar mientras el pedido sigue `paid`.
+
 ## Fuera de tasks (explícito)
 
 - Consumir `order.release` → Entrega (diferido #1).  
 - Cron Dokploy `fraud-tick` → ops (diferido #2).  
-- Editar specs/pagos, catalogo, acceso, checkout, cuenta → sesiones dueñas.  
-- Arreglo stock post-paid → Checkout/Pagos (bloqueante; no diferido).  
+- Editar specs/pagos, catalogo, acceso, checkout, cuenta → sesiones dueñas (salvo deuda orquestación documentada).  
+- Filtro release post-paid → **hecho en Checkout** (sesión stock); queda D-STOCK-PAID arriba.  
 - KYC / DevTools / PayPal / referidos → Won’t.
 
 ---

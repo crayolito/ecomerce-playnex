@@ -152,13 +152,14 @@ test("reserveOwnStock: rowCount === quantity OK (mata < → <= y if true)", asyn
   );
 });
 
-test("releaseStockForOrder: ejecuta UPDATE y devuelve affected", async () => {
-  let called = false;
+test("releaseStockForOrder: filtra orders.status expired|cancelled y devuelve affected", async () => {
+  let sqlText = "";
   const db = mockDb(async (sql: unknown) => {
-    called = /UPDATE\s+stock_units/i.test(String(sql));
+    sqlText = String(sql);
     return { rowCount: null, rows: [{ id: "a" }, { id: "b" }] };
   });
   const n = await releaseStockForOrder({ db, orderId: "ord-1" });
-  assert.equal(called, true);
+  assert.match(sqlText, /UPDATE\s+stock_units/i);
+  assert.match(sqlText, /o\.status\s+IN\s*\(\s*'expired'\s*,\s*'cancelled'\s*\)/i);
   assert.equal(n, 2);
 });

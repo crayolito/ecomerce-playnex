@@ -84,6 +84,10 @@
 
 - #1 Adapter QR real.
 
+## Deuda de orquestación (post-apply)
+
+- [ ] **Tick Checkout para expire:** hoy `pagos-tick` es el único disparador de `sweepExpireJobs` (TTL pedidos). Dueño de `expired` = Checkout; cuando exista cron/tick de Checkout, mover el sweep allí y dejar `pagos-tick` solo en poll/pagos. **No bloquear** apply Pagos.
+
 ## Prueba de lectura
 
 Lectura: .cursor/rules/constitution-codigo.mdc **2c261a0a**

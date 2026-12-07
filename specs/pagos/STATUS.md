@@ -8,7 +8,7 @@
 | `spec.md` | Enmendado — **aprobado** `Aprobado por dev: 2026-12-07 sha256:8e045702acf0` (sello en disco; no re-sellar) |
 | `design.md` | Enmendado — total real `orders.total`; guest `original_method`; Binance settlement **NO VERIFICADO** |
 | `tasks.md` | U0–U8 apply **HECHO** |
-| Código / `0005` | **Migración + money/wallet/Binance/QR/refunds/tick/UI + mutation** (HEAD apply hasta `46b2b84`) |
+| Código / `0005` | **Migración + money/wallet/Binance/QR/refunds/tick/UI + mutation** (HEAD apply hasta `937c5ff`) |
 | Gate | **SELLADO** — apply cerrado; re-sello DEV solo si hay cambio post-apply |
 
 ---
@@ -44,8 +44,8 @@
 | Punto | Hallazgo |
 |---|---|
 | `payment_methods.currency` | Usos en `src/`: `create-payment.ts:64-73` (SELECT `is_enabled, currency` — **solo chequea `is_enabled`**); `start-payment.ts:58/63` (toggle `is_enabled` binance). **Ninguno compara** contra `orders.currency`. Seed USDT = etiqueta (`0005_pagos.sql`) → **no** bloquea USD→binance_pay. |
-| Tick expire pedidos | `src/app/api/cron/pagos-tick/route.ts:38-41` llama `sweepExpireJobs` (Checkout). Escribe `expired` vía `expire-order.ts:19-22`. **DEFECTO de ownership de orquestación:** el tick de Pagos expira pedidos (no solo pagos). |
-| Carreras | Doble gasto wallet: `tests/pagos/wallet-pay.test.ts` «carrera: dos payWithWallet…». Confirm idempotente secuencial: mismo archivo «confirm idempotente…». **Falta** test dedicado de dos `confirmPayment` simultáneos y de pago tardío tras `orders.status=expired`. |
+| Tick expire pedidos | `pagos-tick/route.ts:38-41` → `sweepExpireJobs`. **Deuda de orquestación aceptada:** único disparador TTL hoy; no mover hasta exista tick Checkout. Dueño de escribir `expired` = Checkout. |
+| Carreras | Wallet: `wallet-pay.test.ts`. Confirm concurrente + pago tardío post-expire: `tests/pagos/confirm-race.test.ts` (verdes 2026-12-07). |
 | Mutation U8 | Score **94.94** (break 90); equivalentes documentados en money |
 
 ## Diferidos Pagos (1)
@@ -54,10 +54,9 @@
 |---|---|---|
 | 1 | Adapter QR proveedor real | Proveedor + credenciales |
 
-## Defectos abiertos (código; no corregidos aquí)
+## Deuda de orquestación (aceptada — no mover ahora)
 
-1. **Tick Pagos expira pedidos** (`pagos-tick` → `sweepExpireJobs`). Dueño de `expired` = Checkout; mover sweep a cron/tick de Checkout o documentar excepción explícita + contrato.
-2. **Carreras incompletas en suite:** sin prueba de dos confirmaciones simultáneas ni pago tardío post-expire (ver auditoría punto 9).
+1. **`pagos-tick` → `sweepExpireJobs`:** único disparador TTL de expire de pedidos. Dueño de `expired` = Checkout. Queda en `tasks.md` hasta cron/tick de Checkout.
 
 ## Qué falta
 
@@ -66,7 +65,7 @@
 
 ## Commit de este STATUS
 
-- Pathspec: `specs/pagos/STATUS.md` únicamente
+- Pathspec: `specs/pagos/STATUS.md` (junto a deuda orquestación / verify)
 - Autor: identidad git local · sin Co-authored-by · sin `--no-verify`
 
 ## Prueba de lectura

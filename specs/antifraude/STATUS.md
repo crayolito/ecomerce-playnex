@@ -22,7 +22,7 @@ Propose: embebido en `design.md` §Enfoque.
 - Gate al consumir `order.paid` (`post_payment`); outcomes `normal` \| `demora` \| `retención`.
 - **AC-G4:** índice único parcial terminal en `fraud_decisions(order_id)` + `FOR UPDATE` en approve/reject/delay-release; **no** depender de `uq_jobs_dedup`.
 - **AC-A3:** reject en la **misma TX** vía `createRefund(PoolClient,…)` (Pagos acepta TX del llamador).
-- **AC-G5 / stock:** dependencia **BLOQUEANTE** de apply hasta arreglo Checkout/Pagos (release filtrado + stock no-liberable por TTL en `paid`).
+- **AC-G5 / stock:** release filtrado `expired`\|`cancelled` **HECHO** en Checkout. Queda **BLOQUEANTE**: stock no-liberable por TTL en transición a `paid` (tasks D-STOCK-PAID).
 - Mutation: sobreviviente **real** = ❌; equivalentes documentados (patrón Pagos).
 - Go-live: `enabled=true` + umbrales; aviso admin si `enabled=false` (patrón `FX_RATE_MISSING`).
 - Fingerprint: MIT + API `load`/`get`/`visitorId` verificados 2026-12-07 (URLs en spec/design).
@@ -40,7 +40,7 @@ Propose: embebido en `design.md` §Enfoque.
 | Estados | CHECK baseline | Dueño `pending_payment`/`expired` | →`paid` + job | Mantiene `paid` en demora/retención; reject→`cancelled` |
 | `order.paid` | jobs | No emite | Inserta payload estable | Consume; emite `order.release` |
 | Reembolsos | `refunds` | Ports stock | `createRefund(PoolClient,…)` | Reject misma TX |
-| Stock demora | `stock_units` | **DEFECTO abierto** (bloquea apply) | confirm no limpia TTL | Exige reserved intacto (AC-G5) |
+| Stock demora | `stock_units` | Release filtrado **HECHO**; falta TTL/`allocated` en `paid` | confirm no limpia TTL | Exige reserved intacto (AC-G5) |
 | Mig | | **0004** | **0005** | **0006** |
 
 ### Cruce Acceso / Cuenta (hooks B)
@@ -57,8 +57,8 @@ Propose: embebido en `design.md` §Enfoque.
 
 | # | Ítem | Dueño arreglo | Evidencia |
 |---|---|---|---|
-| 1 | Stock `reserved` post-`paid` + `releaseStockForOrder` sin filtro de `orders.status` | Checkout / Pagos | `stock.ts:61-70`; `confirm-payment.ts` no toca stock; AC-G5 |
-| 2 | (Orquestación) tick Pagos invoca expire de pedidos | Pagos/Checkout | `pagos-tick/route.ts:38-41` — reportado; no bloquea antifraude directo |
+| 1 | Stock no-liberable por TTL al pasar a `paid` (`reserved_until` / `allocated`) | Checkout / Pagos (D-STOCK-PAID) | Filtro release **cerrado**; `confirm-payment.ts` aún no toca stock; AC-G5 parcial |
+| 2 | (Orquestación) tick Pagos invoca expire de pedidos | Pagos/Checkout | `pagos-tick/route.ts:38-41` — deuda aceptada; no bloquea antifraude directo |
 
 ---
 
