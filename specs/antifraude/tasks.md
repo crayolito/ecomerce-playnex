@@ -40,10 +40,10 @@
 
 **AC:** AC-M1, AC-S1–S9 (dominio), AC-P2, AC-G4 (índice).
 
-3. [ ] `0006_antifraude.sql`: `fraud_settings` (seed enabled=false, montos NULL); `fraud_decisions` append-only + **índice único parcial terminal por `order_id`**; `antifraud_events`; grants; down limpio.  
-4. [ ] Regenerar `schema.sql` vía dbmate.  
-5. [ ] `domain/score.ts` + `decide.ts` + `toBob` + tests unitarios.  
-6. [ ] Contract types snapshot/signals.
+3. [x] `0006_antifraude.sql`: `fraud_settings` (seed enabled=false, montos NULL); `fraud_decisions` append-only + **índice único parcial terminal por `order_id`**; `antifraud_events`; grants; down limpio.  
+4. [x] Regenerar `schema.sql` vía dbmate.  
+5. [x] `domain/score.ts` + `decide.ts` + `toBob` + tests unitarios.  
+6. [x] Contract types snapshot/signals.
 
 **Commit sugerido:** `feat(antifraude): migracion 0006 nucleo A y dominio`
 
@@ -51,10 +51,10 @@
 
 **AC:** AC-G1–G6, AC-S7–S9, AC-P1.
 
-7. [ ] `order-signals.ts` + `assess-order.ts` + `process-order-paid.ts` (tasa congelada; hardHold stub-ready).  
-8. [ ] `enabled=false` → SKIPPED + release.  
-9. [ ] Fail-closed error/timeout/tasa → retry / `assessment_failed`.  
-10. [ ] Tests: idempotencia **vía índice + FOR UPDATE**, no solo dedup jobs; payload sin PII.
+7. [x] `order-signals.ts` + `assess-order.ts` + `process-order-paid.ts` (tasa congelada; hardHold stub-ready).  
+8. [x] `enabled=false` → SKIPPED + release.  
+9. [x] Fail-closed error/timeout/tasa → retry / `assessment_failed`.  
+10. [x] Tests: idempotencia **vía índice + FOR UPDATE**, no solo dedup jobs; payload sin PII.
 
 **Commit sugerido:** `feat(antifraude): gate order.paid fail-closed`
 
