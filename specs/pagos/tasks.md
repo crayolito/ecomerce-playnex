@@ -50,8 +50,8 @@
 
 ## Unidad 4 — QR manual v1
 
-13. [ ] `QrBobPort` + manual admin confirm + audit.
-14. [ ] UI BOB qr_bob only.
+13. [x] `QrBobPort` + manual admin confirm + audit.
+14. [x] UI BOB qr_bob only.
 
 ---
 
