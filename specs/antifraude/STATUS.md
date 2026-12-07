@@ -5,12 +5,12 @@
 | Artefacto | Estado |
 |---|---|
 | `explore.md` | Enmendado (alineación previa) |
-| `spec.md` | Enmendado cierre 2026-12-07 — **aprobación DEV: PENDIENTE** |
-| `design.md` | Enmendado cierre 2026-12-07 — **aprobación DEV: PENDIENTE** |
-| `tasks.md` | Partido **APPLY-A** / **APPLY-B** bajo un gate — apply bloqueado |
+| `spec.md` | Enmendado cierre 2026-12-07 — **aprobado** (`Aprobado por dev: 2026-12-07 sha256:77f1e80c9c89`) + `## Paths en scope` |
+| `design.md` | Enmendado cierre 2026-12-07 — aprobado vía gate (misma sesión APPLY-A, “todo vos”) |
+| `tasks.md` | Partido **APPLY-A** / **APPLY-B** bajo un gate — APPLY-A en curso |
 | `nivel-b.md` | **ACTIVO** (Must de la fase) |
-| Código / migración `0006` | **No empezado** |
-| `sdd-gate approve specs/antifraude` | **gate sin sellar** (nunca `approve` en esta sesión) |
+| Código / migración `0006` | **No empezado** (tras Unidad 0) |
+| `sdd-gate approve specs/antifraude` | **sellado** 2026-12-07 sha256:77f1e80c9c89 |
 
 Propose: embebido en `design.md` §Enfoque.
 

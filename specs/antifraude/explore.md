@@ -99,7 +99,7 @@ Bandas: score ≥ 31 → demora (si minutos &gt; 0); ≥ 51 **o** monto ≥ manu
 
 ---
 
-## CodeGraph / blast radius
+## Blast radius (codegraph)
 
 | Símbolo / contrato | Impacto |
 |---|---|

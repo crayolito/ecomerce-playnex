@@ -2,9 +2,34 @@
 
 > Feature: `antifraude` · Fecha: 2026-12-03 (enmienda nivel B)  
 > Blast: `specs/antifraude/explore.md`.  
-> **🔔 Checkpoint aprobación DEV: PENDIENTE** (gate **sin sellar**).  
 > Camino crítico nivel 3. Opt-out prototipo **prohibido**.  
 > Nivel B: **Must** de esta fase — ver también `nivel-b.md` (ACTIVO).
+
+## Paths en scope
+
+- `db/migrations/0006*`
+- `.cursor/skills/database/schema/schema.sql`
+- `.cursor/skills/database/schema/notes.md`
+- `src/features/antifraud/**`
+- `src/features/checkout/lib/stock.ts`
+- `src/features/checkout/lib/expire-order.ts`
+- `src/features/payments/lib/confirm-payment.ts`
+- `src/app/api/internal/jobs/fraud-tick/**`
+- `src/app/admin/**/fraud*/**`
+- `src/lib/errors/**`
+- `src/lib/db/**`
+- `src/lib/jobs/**`
+- `src/lib/rate-limit/**`
+- `tests/antifraud/**`
+- `tests/checkout/release-stock-paid.test.ts`
+- `tests/checkout/expire-paid-sweep.test.ts`
+- `scripts/run-antifraud-tests.mjs`
+- `scripts/run-antifraud-mutation-tests.mjs`
+- `scripts/pg-test-harness.mjs`
+- `docs/mutation-antifraud.md`
+- `docs/pg-test-local.md`
+- `./.env.example`
+- `specs/antifraude/**`
 
 ---
 
@@ -272,3 +297,5 @@ Lectura: .cursor/rules/constitution-codigo.mdc 2ec5e90d
 Lectura: .cursor/rules/constitution-fases.mdc f7fcd5fa
 
 📚 Referencias cargadas: [constitution-codigo, constitution-fases, explore antifraude enmienda, specs/pagos evento, error-contract, data-safety, mutation-testing, jobs-scheduling]
+
+Aprobado por dev: 2026-12-07 sha256:77f1e80c9c89
