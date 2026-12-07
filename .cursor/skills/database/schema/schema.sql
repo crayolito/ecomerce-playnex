@@ -1,8 +1,4 @@
---
--- PostgreSQL database dump
---
-
-\restrict dLpoiNRUpDUkfxhVcoBqhiexUdjRo6OPpoHvfv5AtKqGv6cxVP9xh21htc3tlZV
+\restrict dbmate
 
 -- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
 -- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
@@ -156,6 +152,36 @@ SET default_tablespace = '';
 SET default_table_access_method = heap;
 
 --
+-- Name: antifraud_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.antifraud_events (
+    id bigint NOT NULL,
+    kind text NOT NULL,
+    signal_code text NOT NULL,
+    actor_type text NOT NULL,
+    actor_user_id uuid,
+    meta jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT antifraud_events_actor_type_check CHECK ((actor_type = ANY (ARRAY['system'::text, 'user'::text])))
+);
+
+
+--
+-- Name: antifraud_events_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.antifraud_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.antifraud_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: audit_log; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -265,6 +291,100 @@ CREATE TABLE public.exchange_rates (
     created_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT exchange_rates_rate_check CHECK ((rate > (0)::numeric))
+);
+
+
+--
+-- Name: fraud_decisions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fraud_decisions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    order_id uuid NOT NULL,
+    payment_id uuid,
+    kind text NOT NULL,
+    outcome text,
+    score integer,
+    signal_codes text[] DEFAULT '{}'::text[] NOT NULL,
+    amount_bob numeric(14,2),
+    currency character(3),
+    amount_original numeric(14,2),
+    fx_rate_to_bob numeric(14,6),
+    settings_snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
+    actor_type text DEFAULT 'system'::text NOT NULL,
+    actor_user_id uuid,
+    reason text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_fraud_decisions_actor CHECK ((((actor_type = 'system'::text) AND (actor_user_id IS NULL)) OR ((actor_type = 'user'::text) AND (actor_user_id IS NOT NULL)))),
+    CONSTRAINT ck_fraud_decisions_outcome CHECK ((((kind = 'assessment'::text) AND (outcome IS NOT NULL)) OR ((kind = 'skipped'::text) AND (outcome = 'normal'::text)) OR ((kind = 'assessment_failed'::text) AND (outcome = 'retencion'::text)) OR (kind = ANY (ARRAY['delay_released'::text, 'approved'::text, 'rejected'::text])))),
+    CONSTRAINT ck_fraud_decisions_reject_reason CHECK (((kind <> 'rejected'::text) OR ((reason IS NOT NULL) AND (length(btrim(reason)) > 0)))),
+    CONSTRAINT fraud_decisions_actor_type_check CHECK ((actor_type = ANY (ARRAY['system'::text, 'user'::text]))),
+    CONSTRAINT fraud_decisions_amount_bob_check CHECK ((amount_bob >= (0)::numeric)),
+    CONSTRAINT fraud_decisions_amount_original_check CHECK ((amount_original >= (0)::numeric)),
+    CONSTRAINT fraud_decisions_currency_check CHECK ((currency = ANY (ARRAY['BOB'::bpchar, 'USD'::bpchar]))),
+    CONSTRAINT fraud_decisions_fx_rate_to_bob_check CHECK ((fx_rate_to_bob > (0)::numeric)),
+    CONSTRAINT fraud_decisions_kind_check CHECK ((kind = ANY (ARRAY['assessment'::text, 'skipped'::text, 'delay_released'::text, 'approved'::text, 'rejected'::text, 'assessment_failed'::text]))),
+    CONSTRAINT fraud_decisions_outcome_check CHECK ((outcome = ANY (ARRAY['normal'::text, 'demora'::text, 'retencion'::text]))),
+    CONSTRAINT fraud_decisions_score_check CHECK ((score >= 0))
+);
+
+
+--
+-- Name: fraud_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fraud_settings (
+    id boolean DEFAULT true NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    high_value_threshold_bob numeric(14,2),
+    manual_review_threshold_bob numeric(14,2),
+    delay_minutes integer DEFAULT 30 NOT NULL,
+    score_delay_at integer DEFAULT 31 NOT NULL,
+    score_hold_at integer DEFAULT 51 NOT NULL,
+    points_high_value integer DEFAULT 30 NOT NULL,
+    points_manual_review integer DEFAULT 20 NOT NULL,
+    points_new_account integer DEFAULT 20 NOT NULL,
+    points_first_purchase integer DEFAULT 10 NOT NULL,
+    points_burst integer DEFAULT 15 NOT NULL,
+    points_crypto integer DEFAULT 5 NOT NULL,
+    points_ip_blocked integer DEFAULT 0 NOT NULL,
+    points_disposable_email integer DEFAULT 0 NOT NULL,
+    points_multi_account integer DEFAULT 0 NOT NULL,
+    new_account_max_hours integer DEFAULT 24 NOT NULL,
+    burst_window_minutes integer DEFAULT 60 NOT NULL,
+    burst_count integer DEFAULT 3 NOT NULL,
+    block_ip_enabled boolean DEFAULT false NOT NULL,
+    block_disposable_email_enabled boolean DEFAULT false NOT NULL,
+    multi_account_enabled boolean DEFAULT false NOT NULL,
+    fingerprint_enabled boolean DEFAULT false NOT NULL,
+    max_accounts_per_ip_24h integer DEFAULT 3 NOT NULL,
+    max_accounts_per_fingerprint integer DEFAULT 1 NOT NULL,
+    multi_account_window_hours integer DEFAULT 24 NOT NULL,
+    updated_by uuid,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_fraud_bands CHECK ((score_hold_at >= score_delay_at)),
+    CONSTRAINT ck_fraud_enable_thresholds CHECK (((enabled = false) OR ((high_value_threshold_bob IS NOT NULL) AND (manual_review_threshold_bob IS NOT NULL) AND (manual_review_threshold_bob >= high_value_threshold_bob)))),
+    CONSTRAINT fraud_settings_burst_count_check CHECK ((burst_count > 0)),
+    CONSTRAINT fraud_settings_burst_window_minutes_check CHECK ((burst_window_minutes > 0)),
+    CONSTRAINT fraud_settings_delay_minutes_check CHECK (((delay_minutes >= 0) AND (delay_minutes <= 1440))),
+    CONSTRAINT fraud_settings_high_value_threshold_bob_check CHECK (((high_value_threshold_bob IS NULL) OR (high_value_threshold_bob >= (0)::numeric))),
+    CONSTRAINT fraud_settings_id_check CHECK (id),
+    CONSTRAINT fraud_settings_manual_review_threshold_bob_check CHECK (((manual_review_threshold_bob IS NULL) OR (manual_review_threshold_bob >= (0)::numeric))),
+    CONSTRAINT fraud_settings_max_accounts_per_fingerprint_check CHECK ((max_accounts_per_fingerprint > 0)),
+    CONSTRAINT fraud_settings_max_accounts_per_ip_24h_check CHECK ((max_accounts_per_ip_24h > 0)),
+    CONSTRAINT fraud_settings_multi_account_window_hours_check CHECK ((multi_account_window_hours > 0)),
+    CONSTRAINT fraud_settings_new_account_max_hours_check CHECK ((new_account_max_hours > 0)),
+    CONSTRAINT fraud_settings_points_burst_check CHECK ((points_burst >= 0)),
+    CONSTRAINT fraud_settings_points_crypto_check CHECK ((points_crypto >= 0)),
+    CONSTRAINT fraud_settings_points_disposable_email_check CHECK ((points_disposable_email >= 0)),
+    CONSTRAINT fraud_settings_points_first_purchase_check CHECK ((points_first_purchase >= 0)),
+    CONSTRAINT fraud_settings_points_high_value_check CHECK ((points_high_value >= 0)),
+    CONSTRAINT fraud_settings_points_ip_blocked_check CHECK ((points_ip_blocked >= 0)),
+    CONSTRAINT fraud_settings_points_manual_review_check CHECK ((points_manual_review >= 0)),
+    CONSTRAINT fraud_settings_points_multi_account_check CHECK ((points_multi_account >= 0)),
+    CONSTRAINT fraud_settings_points_new_account_check CHECK ((points_new_account >= 0)),
+    CONSTRAINT fraud_settings_score_delay_at_check CHECK ((score_delay_at >= 0)),
+    CONSTRAINT fraud_settings_score_hold_at_check CHECK ((score_hold_at >= 0))
 );
 
 
@@ -972,6 +1092,14 @@ ALTER TABLE public.webhook_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTI
 
 
 --
+-- Name: antifraud_events antifraud_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_events
+    ADD CONSTRAINT antifraud_events_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: audit_log audit_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1017,6 +1145,22 @@ ALTER TABLE ONLY public.deliveries
 
 ALTER TABLE ONLY public.exchange_rates
     ADD CONSTRAINT exchange_rates_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: fraud_decisions fraud_decisions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fraud_decisions
+    ADD CONSTRAINT fraud_decisions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: fraud_settings fraud_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fraud_settings
+    ADD CONSTRAINT fraud_settings_pkey PRIMARY KEY (id);
 
 
 --
@@ -1349,6 +1493,20 @@ CREATE INDEX ix_exchange_rates_pair_time ON public.exchange_rates USING btree (b
 
 
 --
+-- Name: ix_fraud_decisions_open_queue; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_fraud_decisions_open_queue ON public.fraud_decisions USING btree (created_at) WHERE ((kind = ANY (ARRAY['assessment'::text, 'assessment_failed'::text])) AND (outcome = ANY (ARRAY['demora'::text, 'retencion'::text])));
+
+
+--
+-- Name: ix_fraud_decisions_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_fraud_decisions_order ON public.fraud_decisions USING btree (order_id, created_at DESC);
+
+
+--
 -- Name: ix_idempotency_keys_expires_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1580,6 +1738,20 @@ CREATE UNIQUE INDEX uq_deliveries_one_delivered ON public.deliveries USING btree
 
 
 --
+-- Name: uq_fraud_decisions_assessment_per_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_fraud_decisions_assessment_per_order ON public.fraud_decisions USING btree (order_id) WHERE (kind = ANY (ARRAY['assessment'::text, 'skipped'::text, 'assessment_failed'::text]));
+
+
+--
+-- Name: uq_fraud_decisions_resolution_per_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_fraud_decisions_resolution_per_order ON public.fraud_decisions USING btree (order_id) WHERE (kind = ANY (ARRAY['approved'::text, 'rejected'::text, 'delay_released'::text]));
+
+
+--
 -- Name: uq_jobs_dedup; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1706,6 +1878,13 @@ CREATE UNIQUE INDEX uq_variants_provider_active ON public.product_variants USING
 
 
 --
+-- Name: antifraud_events trg_antifraud_events_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_antifraud_events_append_only BEFORE DELETE OR UPDATE ON public.antifraud_events FOR EACH ROW EXECUTE FUNCTION public.forbid_mutation();
+
+
+--
 -- Name: audit_log trg_audit_log_append_only; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -1738,6 +1917,20 @@ CREATE TRIGGER trg_deliveries_updated_at BEFORE UPDATE ON public.deliveries FOR 
 --
 
 CREATE TRIGGER trg_exchange_rates_append_only BEFORE DELETE OR UPDATE ON public.exchange_rates FOR EACH ROW EXECUTE FUNCTION public.forbid_mutation();
+
+
+--
+-- Name: fraud_decisions trg_fraud_decisions_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_fraud_decisions_append_only BEFORE DELETE OR UPDATE ON public.fraud_decisions FOR EACH ROW EXECUTE FUNCTION public.forbid_mutation();
+
+
+--
+-- Name: fraud_settings trg_fraud_settings_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_fraud_settings_updated_at BEFORE UPDATE ON public.fraud_settings FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -1860,6 +2053,14 @@ CREATE TRIGGER trg_wallets_updated_at BEFORE UPDATE ON public.wallets FOR EACH R
 
 
 --
+-- Name: antifraud_events antifraud_events_actor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_events
+    ADD CONSTRAINT antifraud_events_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES public.users(id);
+
+
+--
 -- Name: audit_log audit_log_actor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1921,6 +2122,38 @@ ALTER TABLE ONLY public.deliveries
 
 ALTER TABLE ONLY public.exchange_rates
     ADD CONSTRAINT exchange_rates_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: fraud_decisions fraud_decisions_actor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fraud_decisions
+    ADD CONSTRAINT fraud_decisions_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: fraud_decisions fraud_decisions_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fraud_decisions
+    ADD CONSTRAINT fraud_decisions_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id);
+
+
+--
+-- Name: fraud_decisions fraud_decisions_payment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fraud_decisions
+    ADD CONSTRAINT fraud_decisions_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES public.payments(id);
+
+
+--
+-- Name: fraud_settings fraud_settings_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fraud_settings
+    ADD CONSTRAINT fraud_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
 
 
 --
@@ -2223,5 +2456,17 @@ ALTER TABLE ONLY public.webhook_events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict dLpoiNRUpDUkfxhVcoBqhiexUdjRo6OPpoHvfv5AtKqGv6cxVP9xh21htc3tlZV
+\unrestrict dbmate
 
+
+--
+-- Dbmate schema migrations
+--
+
+INSERT INTO public.schema_migrations (version) VALUES
+    ('0001'),
+    ('0002'),
+    ('0003'),
+    ('0004'),
+    ('0005'),
+    ('0006');

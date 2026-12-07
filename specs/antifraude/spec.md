@@ -293,8 +293,8 @@ Alineación con vecinos (resuelta en enmienda 2026-12-03, no deuda):
 
 ---
 
-Lectura: .cursor/rules/constitution-codigo.mdc 2ec5e90d  
-Lectura: .cursor/rules/constitution-fases.mdc f7fcd5fa
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a  
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias cargadas: [constitution-codigo, constitution-fases, explore antifraude enmienda, specs/pagos evento, error-contract, data-safety, mutation-testing, jobs-scheduling]
 
