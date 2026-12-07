@@ -1,23 +1,32 @@
-# STATUS — Checkout (enmienda alineación + correo/captcha 2026-12-03)
+# STATUS — Checkout (cierre verificado 2026-12-07)
 
-## Estado
+## Estado del ciclo
+
 | Artefacto | Estado |
 |---|---|
-| explore/spec/design/tasks | Enmendados — **aprobación DEV: PENDIENTE** |
-| Código / mig 0004 | No empezado |
-| sdd-gate approve | **gate sin sellar** |
+| `explore.md` / `spec.md` / `design.md` / `tasks.md` | En disco; sello en `spec.md`: `Aprobado por dev: 2026-12-06 sha256:3b49d58fb32f` |
+| Código / mig `0004` | **HECHO** en main (`411b07d`…`e918062` + IDOR `7fb1de3` + BOM probe `f39e48c`) |
+| `tasks.md` U0–U6 | Marcadas `[x]` (incl. tarea 21 suite PG + sdd:verify) |
+| Gate | **SELLADO** vía línea de aprobación en `spec.md` (no re-sellar en esta sesión) |
 
-## Decisiones
-- ResolvedUnitPrice; sin unit_price venta; sin descuentos variante/% reseller
-- Freeze currency/total/unitarios/price_audience/**`orders.fx_rate_to_bob`** (nombre único; siempre, también BOB)
-- FX ausente (sin fila `exchange_rates`) → **`FX_RATE_MISSING`** sin crear nada (BOB y USD) + requisito go-live + aviso admin + test
-- BOB qr|wallet; USD binance_pay; **Turnstile Must en create guest + recover**; sin DevTools
-- Snapshots `order_items`: `list_price`=amount resuelto (=`unit_price`), `promo_discount_pct`=0, `reseller_discount_pct`=0; costo DERIVADO vs MANUAL explícito
-- Mig **0004**; orden Acceso 0002 → Catálogo 0003 → Checkout 0004 → Pagos 0005 → Antifraude 0006
-- Pagos emite order.paid; Checkout no
-- Email: **Gmail SMTP** implementa `TransactionalEmail` (post-commit); variables `SMTP_*` de `.env.example`
-- Captcha: **Cloudflare Turnstile** (`siteverify`); nombres env site/secret = **NO VERIFICADO**
-- Mutation totales/moneda/idempotencia; máx 3 diferidos
+> Corrección 2026-12-07: el STATUS previo decía «código no empezado / gate sin sellar». Eso **contradecía** el historial git y el sello en `spec.md`. Lo real = apply Checkout cerrado en código; STATUS era basura documental.
+
+## Evidencia de cierre (auditoría solo lectura)
+
+| Ítem | Evidencia | Veredicto |
+|---|---|---|
+| Apply U0–U6 | Commits `411b07d`, `b7f4cab`, `3a5db4c`, `bab47bf`, `1ccf899`, `e918062` | HECHO |
+| IDOR token A≠B | `tests/checkout/order-access.test.ts` («token pedido A no abre pedido B»); fix `7fb1de3` | HECHO |
+| BOM `pg-cluster-probe` | `f39e48c`; file hoy empieza `23 21` (`#!`), sin UTF-8 BOM | HECHO |
+| Dueño `orders.status='expired'` | `src/features/checkout/lib/expire-order.ts:19-22` (`expireOrder`) | Checkout escribe |
+| Liberación stock | `releaseStockForOrder` (`stock.ts:61-70`) **no** filtra `orders.status`; `expireOrder` solo llama tras `pending_payment→expired`. En `paid`, `confirmPayment` **no** toca `stock_units`/`reserved_until`. Sin sweeper por `reserved_until` en `src/` | DEFECTO latente (ver antifraude) |
+
+## Decisiones (sin reabrir)
+
+- ResolvedUnitPrice; freeze `currency`/`total`/`fx_rate_to_bob`; FX ausente → `FX_RATE_MISSING`
+- BOB `qr_bob`|`wallet`; USD `binance_pay`; Turnstile guest create+recover
+- Mig **0004**; Pagos emite `order.paid`; Checkout no
+- Email Gmail SMTP; Captcha Turnstile (nombres env site/secret = NO VERIFICADO)
 
 ## Tabla de cruce final (Checkout ↔ Pagos ↔ Antifraude)
 
@@ -34,26 +43,20 @@
 
 | Tema | Valor cerrado |
 |---|---|
-| Correo | **Gmail SMTP** implementa el puerto `TransactionalEmail`. Envío **post-commit** (nunca en TX). Variables verificadas en `.env.example`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`. From distinto de `SMTP_USER` = **NO VERIFICADO**. |
-| Riesgo Gmail | **Aceptado.** Topes (ventana 24 h): 500 msgs (Gmail personal / Workspace trial) o 2000 (Workspace pago); 100 destinatarios por mensaje SMTP. `SMTP_PASS` = app password (2FA). Entregabilidad débil de enlaces verificación/reset/credencial (reputación compartida, sin webhooks de rebote). Tipo de cuenta real = **NO VERIFICADO**. Fuentes: Google IMAP/SMTP docs (2026-11-03), límites Workspace. |
-| Diferido migrar vendor | Diferido **#2 de `specs/cuenta`**: cambiar a Postmark/Resend/SES. Dueño ops + `cuenta`. Disparador: volumen cerca del tope, fallos repetidos de enlaces (rebote/spam), o pedido DEV antes de escalar. |
-| Captcha | **Cloudflare Turnstile**. Módulo único dueño Checkout: `src/features/checkout/lib/turnstile/verify.ts`. Endpoint: `POST https://challenges.cloudflare.com/turnstile/v0/siteverify` (`secret` + `response`; `remoteip` opcional). Fallo → `CAPTCHA_FAILED` (422). Superficies: Checkout guest create + recover; Cuenta registro + olvidé contraseña. Nombres env site/secret = **NO VERIFICADO**; sin secret ⇒ falla cerrada, sin bypass. |
-| Puerto | Firma de `specs/cuenta/design.md` §5, copiada en `specs/checkout/design.md`. Un solo puerto; Cuenta consume (mapper si hace falta; sin fork). |
-
-## Abiertas DEV
-_(ninguna sobre email/captcha — cerradas en esta enmienda)_
+| Correo | **Gmail SMTP** implementa el puerto `TransactionalEmail`. Envío **post-commit**. Variables `.env.example`: `SMTP_*`. |
+| Captcha | **Cloudflare Turnstile** (`siteverify`). Superficies: Checkout guest create + recover; Cuenta registro + olvidé. Nombres env = **NO VERIFICADO**. |
 
 ## Diferidos
-1. Adapter Pagos — Pagos
+
+1. Adapter Pagos — Pagos (binding StartPayment ya existe en Pagos)
 2. email_verified_at — Acceso
 3. order.release — Entrega
 
-> Migrar Gmail → proveedor transaccional = **diferido #2 de `specs/cuenta`** (no se suma un 4º aquí).
+## Defectos abiertos (código; no corregidos en esta sesión)
 
-## Commit
-Pathspec `specs/checkout/` + `specs/cuenta/` · autor git local · sin Co-authored-by · sin --no-verify · gate sin sellar · **aprobación DEV: PENDIENTE**
+1. **Stock reserved post-paid:** `releaseStockForOrder` no une `orders.status`; `paid` no limpia/`null` `reserved_until` ni pasa unidades a estado no-liberable. Hoy no hay sweeper TTL → pérdida activa no demostrada; hueco **bloquea** demora/retención Antifraude > TTL (arreglo esperado en Checkout/Pagos, no en esta carpeta).
 
-## Reglas/skills
-constitution(+codigo/fases), sdd-workflow/pipeline, explore-first, project, codegraph, engram (no usado).
-Skills: database, error-contract, mutation-testing, jobs-scheduling, security, test-infra señal.
-Agentes sdd-explore/spec/design/tasks + orquestador (enmienda correo/captcha).
+## Commit de este STATUS
+
+- Pathspec: `specs/checkout/STATUS.md` únicamente
+- Autor: identidad git local · sin Co-authored-by · sin `--no-verify`
