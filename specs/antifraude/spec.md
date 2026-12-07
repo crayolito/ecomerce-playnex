@@ -57,7 +57,7 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
    - `normal` → `order.release` (`dedup_key=order.release:<orderId>`).  
    - `demora` → job `fraud.delay` con `run_at`; al vencer, si sigue demora y no rechazado → `order.release`.  
    - `retención` → sin job de entrega; espera admin.  
-   Pedido permanece `paid` en demora/retención. Stock `reserved` **no** se libera.
+   Pedido permanece `paid` en demora/retención. Stock `reserved` **no** se libera. **Apply bloqueado** hasta que Checkout/Pagos dejen el stock de `paid` no-liberable por TTL (ver AC-G5).
 
 5. **FAIL-CLOSED del puntaje**  
    - `enabled=false` explícito → outcome `normal` + decisión `SKIPPED` + `order.release` (apagar ≠ fallo).  
@@ -71,13 +71,14 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
    Singleton `fraud_settings`. **Todos** los umbrales/puntos/bandas/`enabled`/`delay_minutes` **y** toggles/caps nivel B editables desde admin.  
    Seed: `enabled=false`; umbrales de monto **NULL** (no inventar 100/500); no `enabled=true` sin ambos montos y `manual_review >= high_value`.  
    Toggles B default **apagados**; caps defaults documentados Vemper: `max_accounts_per_ip_24h=3`, `max_accounts_per_fingerprint=1`.  
-   Validación en frontera; `audit_log` en cada cambio.
+   Validación en frontera; `audit_log` en cada cambio.  
+   **Requisito salida a producción:** antifraude `enabled=true` **con** umbrales de monto cargados (ambos NOT NULL y `manual_review >= high_value`). Mientras `enabled=false`, aviso visible en admin (mismo patrón que `FX_RATE_MISSING` / aviso admin Checkout-Catálogo): no silencioso.
 
 7. **Cola admin separada**  
    Lista demoras y retenciones antifraude (incl. `assessment_failed` y holds por hit B).  
    **No** mezclar con `fulfillment_status=failed` ni `needs_attention` Pagos.  
    - **Aprobar** (retención): `order.release` + audit + evento.  
-   - **Rechazar** (motivo obligatorio): misma TX — `paid→cancelled`, liberar stock (puerto Checkout), ítems `cancelled`, refund con el flujo de Pagos:
+   - **Rechazar** (motivo obligatorio): misma TX del llamador (`FOR UPDATE` + `createRefund(PoolClient,…)` de Pagos) — `paid→cancelled`, liberar stock (puerto Checkout), ítems `cancelled`, refund:
      - **Usuario con `user_id`:** refund wallet BOB (pedido USD convertido con `orders.fx_rate_to_bob`; pedido BOB `orders.total`). Una entrada ledger por refund.
      - **Invitado sin `user_id`:** refund `destination='original_method'` (devolución manual por el método original) + alerta/registro al admin; **sin** ledger de billetera; el admin lo cierra con `processed_by`/`processed_at`/`external_ref`.
    Idempotencia: segundo approve/reject no duplica job ni crédito/refund.
@@ -114,7 +115,7 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
     Persistencia cuenta: hash + `user_id` + first/last seen (**sin** UA/país).  
     Toggle off → ausencia de header no bloquea. Toggle on → header ausente **rechaza** (fail-closed del control).  
     Nunca única frontera de confianza.  
-    Dependencia cliente: candidato `@fingerprintjs/fingerprintjs` — **verificar paquete/API en apply** antes de tocar `package.json`; sin stub. Specs no fijan versión.
+    Dependencia cliente: `@fingerprintjs/fingerprintjs` — **verificado 2026-12-07** en fuente oficial: licencia **MIT** desde v5.0.0 ([licensing.md](https://github.com/fingerprintjs/fingerprintjs/blob/master/docs/licensing.md), [LICENSE](https://github.com/fingerprintjs/fingerprintjs/blob/master/LICENSE)); API actual `FingerprintJS.load({ monitoring?: boolean })` → `agent.get()` → `visitorId` ([api.md](https://github.com/fingerprintjs/fingerprintjs/blob/master/docs/api.md)). Preferir `monitoring: false` en prod. Specs **no** fijan versión ni tocan `package.json` (install = APPLY-B).
 
 14. **Nivel B — fail-closed en borde**  
     Si lectura de lista/settings falla o timeout en registro/login/checkout → **rechazar** la acción + alerta admin. Distinto de toggle apagado (skip).
@@ -142,7 +143,7 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
     Rate limit mutaciones admin y bordes auth/checkout; authz admin; allowlist; montos/umbrales solo servidor; logs sin PII comprador ni secretos; errores RFC 9457 / Actions con `code` + `correlationId`; UTC.
 
 19. **Testing nivel 3**  
-    Mutation (Stryker) acotada a: puntaje puro, `decide` (bandas, monto, enabled, fail-closed, timeout, override B), controles puros B (IP, dominio, tope). Mutante vivo = ❌.  
+    Mutation (Stryker) acotada a: puntaje puro, `decide` (bandas, monto, enabled, fail-closed, timeout, override B), controles puros B (IP, dominio, tope). **«Mutante vivo = ❌» aplica solo a sobrevivientes REALES**; mutantes **equivalentes** se documentan con justificación por mutante (mismo criterio que Pagos U8 / `specs/pagos/STATUS.md`).  
     Plus: guest vs account, tasa congelada, race approve vs delay, reject sin doble crédito, DTO sin score, rate limit, retención/purga, append-only, tick lock, bordes B.  
     Sin TODO, stubs ni mocks de producción que fingen `paid` o refund.
 
@@ -187,15 +188,15 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
 10. **AC-G1** Tras `order.paid`, sin `order.release` hasta normal / delay vencido / approve.  
 11. **AC-G2** `enabled=false` → `order.release` + SKIPPED.  
 12. **AC-G3** Error/timeout/tasa ausente → no release; tras max attempts → `assessment_failed` retención; reintento posterior no libera.  
-13. **AC-G4** Dedup: reprocess no duplica `order.release` ni decisiones contradictorias.  
-14. **AC-G5** Pedido `paid` en demora/retención; stock reserved intacto.  
+13. **AC-G4** Idempotencia **en base** (no solo jobs): índice único parcial `fraud_decisions(order_id)` donde `kind` ∈ decisiones terminales (`assessment` con outcome terminal, `skipped`, `approved`, `rejected`, `assessment_failed`, `delay_released` — una fila terminal viva por pedido según design). Más `SELECT … FOR UPDATE` del pedido en **approve**, **reject** y **delay-release**. Reprocess no duplica `order.release` ni decisiones contradictorias. **Prohibido** depender de `uq_jobs_dedup` (solo cubre `pending`/`processing`).  
+14. **AC-G5** Pedido `paid` en demora/retención; stock `reserved` intacto. **Dependencia BLOQUEANTE de apply:** hoy `releaseStockForOrder` no filtra `orders.status` y `paid` no limpia/`null` `reserved_until` ni pasa unidades a estado no-liberable (`stock.ts` / `confirm-payment.ts`). Arreglo esperado **en Checkout/Pagos** (sesión dueña; no editar esas specs aquí): en transición a `paid`, fijar stock no-liberable por TTL (`reserved_until=NULL` o status `allocated`/`sold`) y exigir que cualquier release una `orders.status ∈ ('expired','cancelled')` o solo se invoque desde expire/reject. Sin ese arreglo, demora/retención > TTL default (15 min) deja reserved vencido vulnerable.  
 15. **AC-G6** Delay job no-op si hold por `assessment_failed` o rejected/approved.
 
 ### Admin / refund
 
 16. **AC-A1** Cola solo fraud delay/hold; 0 filas fulfillment failed / needs_attention.  
 17. **AC-A2** Approve → un `order.release`; audit + event.  
-18. **AC-A3** Reject → `cancelled` + stock liberado + refund Pagos; motivo required; idempotente. Guest → refund `original_method` manual (sin ledger) + alerta admin; user → wallet BOB (USD con `orders.fx_rate_to_bob`).  
+18. **AC-A3** Reject atómico en **la misma TX del llamador**: `createRefund(db: PoolClient, …)` de Pagos **acepta** la transacción abierta (no abre pool propio) → cancel `paid→cancelled` + liberar stock (puerto Checkout) + `createRefund` + cancel delay + audit/evento en **una** TX; motivo required; idempotente vía AC-G4 (FOR UPDATE + índice terminal). Guest → refund `original_method` manual (sin ledger) + alerta admin; user → wallet BOB (USD con `orders.fx_rate_to_bob`). Si en el futuro el puerto dejara de aceptar TX → **saga** idempotente con estados explícitos y criterio de reintento (no aplica hoy).  
 19. **AC-A4** Non-admin → `FORBIDDEN`; rate limit → `RATE_LIMITED`.  
 20. **AC-A5** PUT settings: no enable sin montos; manual_review &lt; high_value → 422; knobs A+B visibles.
 
@@ -223,8 +224,9 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
 34. **AC-TCK2** Tick Pagos **sin** cambio de contrato (sigue sin consumir `post_payment`).  
 35. **AC-M1** `0006_antifraude.sql` up/down en `playnex_test` (gated); tablas A+B; sin tocar baseline.  
 36. **AC-T1** Suite nivel 3 verde.  
-37. **AC-T2** Stryker mutate score+decide+controles B: mutante vivo = ❌.  
-38. **AC-T3** Assert negativo: cero DevTools/PayPal/KYC docs/referrals en diff.
+37. **AC-T2** Stryker mutate score+decide+controles B: sobreviviente **real** = ❌; equivalentes documentados con justificación por mutante (como Pagos).  
+38. **AC-T3** Assert negativo: cero DevTools/PayPal/KYC docs/referrals en diff.  
+39. **AC-GO1** Go-live: `enabled=true` + umbrales monto cargados; admin muestra aviso mientras `enabled=false` (patrón `FX_RATE_MISSING`).
 
 ---
 
