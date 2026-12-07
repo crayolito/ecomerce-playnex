@@ -8,6 +8,7 @@ import {
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import { amountBobFromOrder } from "./money";
+import { resolveRefundDestination } from "./refund-policy";
 
 export type CreateRefundResult = {
   refundId: string;
@@ -53,7 +54,9 @@ export async function createRefund(
     fxRateToBob: order.fx_rate_to_bob,
   });
 
-  if (order.user_id) {
+  const destination = resolveRefundDestination(order.user_id);
+  if (destination === "wallet") {
+    if (!order.user_id) throw new BusinessError(VALIDATION_FAILED);
     await db.query(
       `INSERT INTO wallets (user_id, balance) VALUES ($1, 0)
        ON CONFLICT (user_id) DO NOTHING`,

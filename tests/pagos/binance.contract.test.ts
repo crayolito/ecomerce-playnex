@@ -33,6 +33,8 @@ test("HMAC-SHA512 estable + timing-safe equal", () => {
     true,
   );
   assert.equal(binancePaySignaturesEqual(sig, "0".repeat(128)), false);
+  assert.equal(binancePaySignaturesEqual(sig, "abc"), false);
+  assert.equal(binancePaySignaturesEqual("ab", "abc"), false);
 });
 
 test("RSA webhook verify sobre body crudo", () => {
@@ -59,6 +61,14 @@ test("RSA webhook verify sobre body crudo", () => {
       rawBody: rawBody + "x",
       signatureBase64: signature,
       publicKeyPem: createPublicKey(pemPub).export({ type: "spki", format: "pem" }).toString(),
+    }),
+    false,
+  );
+  assert.equal(
+    verifyBinanceWebhookSignature({
+      rawBody,
+      signatureBase64: "not-base64-!!!",
+      publicKeyPem: "not-a-pem",
     }),
     false,
   );

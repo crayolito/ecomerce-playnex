@@ -78,7 +78,7 @@
 
 ## Unidad 8 — Verify
 
-21. [ ] Suite nivel 3 + Stryker acotado; gate sin sellar hasta DEV.
+21. [x] Suite nivel 3 + Stryker acotado; gate sin sellar hasta DEV.
 
 ## Diferidos (no en apply inicial)
 

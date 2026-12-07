@@ -7,9 +7,9 @@
 | `explore.md` | Enmendado (alineación) |
 | `spec.md` | Enmendado — **aprobado** `2026-12-06 sha256:ace2202cf122`; **Q-GUEST-REFUND cerrada** |
 | `design.md` | Enmendado — total real `orders.total`; guest `original_method`; Binance settlement **NO VERIFICADO** |
-| `tasks.md` | U0–U7 apply; U8 verify pendiente |
-| Código / `0005` | **Migración + money/wallet/Binance/QR/refunds/tick/UI** |
-| Gate | **SELLADO** (apply en curso) |
+| `tasks.md` | U0–U8 apply **HECHO** |
+| Código / `0005` | **Migración + money/wallet/Binance/QR/refunds/tick/UI + mutation** |
+| Gate | **SELLADO** — apply cerrado; re-sello DEV solo si hay cambio post-apply |
 
 ---
 
@@ -76,11 +76,16 @@ Ninguna. **Q-GUEST-REFUND cerrada.**
 
 ---
 
+## Mutation (U8)
+
+- Set: `money.ts`, `binance-hmac.ts`, `binance-webhook-verify.ts`, `refund-policy.ts`
+- Score **94.94** (break 90; 4 mutantes equivalentes en early-return/compare de `money.ts`)
+- Wall 15m; corrida ~2m; reporte `reports/mutation/pagos.json`
+
 ## Qué falta
 
-1. DEV aprueba spec + design.
-2. Checkout `0004` listo con `orders.fx_rate_to_bob`.
-3. Sellar gate → apply sesión nueva.
+1. `sdd-verify` / archive del ciclo (padre).
+2. Re-sello DEV solo si cambia contrato post-apply.
 
 ## Prueba de lectura
 

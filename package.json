@@ -30,6 +30,7 @@
     "test:checkout": "node scripts/run-checkout-tests.mjs",
     "test:pagos": "node scripts/run-pagos-tests.mjs",
     "mutation:checkout": "node scripts/run-checkout-mutation.mjs",
+    "mutation:pagos": "node scripts/run-pagos-mutation.mjs",
     "test:mutation:catalogo": "npm run mutation:catalogo",
     "mutation:catalogo": "node scripts/run-stryker-catalogo.mjs daily",
     "mutation:catalogo:2phase": "node scripts/run-stryker-catalogo.mjs 2phase",
