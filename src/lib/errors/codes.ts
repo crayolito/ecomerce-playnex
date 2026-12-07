@@ -31,6 +31,7 @@ export const AMOUNT_MISMATCH = "AMOUNT_MISMATCH";
 export const ORDER_NOT_PAYABLE = "ORDER_NOT_PAYABLE";
 export const WALLET_CURRENCY = "WALLET_CURRENCY";
 export const REFUND_ALREADY_DONE = "REFUND_ALREADY_DONE";
+export const INSUFFICIENT_WALLET = "INSUFFICIENT_WALLET";
 
 export const ERROR_HTTP_STATUS: Record<string, number> = {
   [UNAUTHENTICATED]: 401,
@@ -67,6 +68,7 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [ORDER_NOT_PAYABLE]: 409,
   [WALLET_CURRENCY]: 422,
   [REFUND_ALREADY_DONE]: 409,
+  [INSUFFICIENT_WALLET]: 409,
   CONFIG_MISSING: 500,
 };
 
@@ -113,6 +115,7 @@ const DEFAULT_TITLES: Record<string, string> = {
   [ORDER_NOT_PAYABLE]: "El pedido no admite pago",
   [WALLET_CURRENCY]: "Billetera solo en BOB",
   [REFUND_ALREADY_DONE]: "Reembolso ya procesado",
+  [INSUFFICIENT_WALLET]: "Saldo insuficiente",
   CONFIG_MISSING: "Configuración incompleta",
 };
 

@@ -33,8 +33,8 @@
 
 ## Unidad 2 — Wallet BOB
 
-6. [ ] TX purchase debit + paid + job.
-7. [ ] Rechazo USD/guest; tests nivel 3 + carreras.
+6. [x] TX purchase debit + paid + job.
+7. [x] Rechazo USD/guest; tests nivel 3 + carreras.
 
 ---
 
