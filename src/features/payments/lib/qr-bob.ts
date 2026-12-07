@@ -27,7 +27,8 @@ export class ManualQrBobAdapter implements QrBobPort {
     };
   }
 
-  async queryStatus(_providerRef: string): Promise<QrBobStatus> {
+  async queryStatus(providerRef: string): Promise<QrBobStatus> {
+    void providerRef;
     return "pending";
   }
 }

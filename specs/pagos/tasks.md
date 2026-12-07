@@ -57,9 +57,9 @@
 
 ## Unidad 5 — Refunds
 
-15. [ ] Refund con `user_id`: **siempre** wallet BOB (BOB y USD orders) con `orders.fx_rate_to_bob` congelado.
-16. [ ] Refund guest: `destination='original_method'`, `status='requested'`, **sin ledger**; admin mark-done con `processed_by`/`processed_at`/`external_ref` + audit.
-17. [ ] Tests fx congelado fijo; guest sin fila `wallet_ledger`; mark-done idempotente.
+15. [x] Refund con `user_id`: **siempre** wallet BOB (BOB y USD orders) con `orders.fx_rate_to_bob` congelado.
+16. [x] Refund guest: `destination='original_method'`, `status='requested'`, **sin ledger**; admin mark-done con `processed_by`/`processed_at`/`external_ref` + audit.
+17. [x] Tests fx congelado fijo; guest sin fila `wallet_ledger`; mark-done idempotente.
 
 ---
 
