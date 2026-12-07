@@ -5,11 +5,11 @@
 | Artefacto | Estado |
 |---|---|
 | `explore.md` | Enmendado (alineación) |
-| `spec.md` | Enmendado — **aprobación DEV: PENDIENTE**; **Q-GUEST-REFUND cerrada** |
+| `spec.md` | Enmendado — **aprobado** `2026-12-06 sha256:ace2202cf122`; **Q-GUEST-REFUND cerrada** |
 | `design.md` | Enmendado — total real `orders.total`; guest `original_method`; Binance settlement **NO VERIFICADO** |
-| `tasks.md` | Alineado `0005` |
-| Código / `0005` | **No empezado** |
-| Gate | **gate sin sellar** |
+| `tasks.md` | U0 en apply |
+| Código / `0005` | **Migración aplicada en playnex_test** |
+| Gate | **SELLADO** |
 
 ---
 

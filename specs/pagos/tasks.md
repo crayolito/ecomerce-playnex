@@ -6,7 +6,7 @@
 
 | ID | Check | Estado |
 |---|---|---|
-| P1 | Spec+design + gate | **ROJO** (gate sin sellar) |
+| P1 | Spec+design + gate | **VERDE** (sellado 2026-12-06) |
 | P2 | Catálogo contrato aprobado (opcional bloqueo blando) | Paralelo |
 | P3 | Checkout `0004` aplicado con `orders.fx_rate_to_bob` | **Requerido** antes refund USD |
 | P4 | Harness `playnex_test` | Base |
@@ -18,8 +18,8 @@
 
 ## Unidad 0 — Migración `0005`
 
-1. [ ] Escribir `db/migrations/0005_pagos.sql` (índices; **sin** DROP NOT NULL `amount_bob`).
-2. [ ] Apply en `playnex_test`; regenerar schema en sesión apply.
+1. [x] Escribir `db/migrations/0005_pagos.sql` (índices; **sin** DROP NOT NULL `amount_bob`).
+2. [x] Apply en `playnex_test`; regenerar schema en sesión apply.
 
 ---
 

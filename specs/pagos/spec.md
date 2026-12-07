@@ -2,9 +2,34 @@
 
 > Feature: `pagos` · Enmienda **alineación 2026-12-03**
 > Blast: `specs/pagos/explore.md`.
-> **Checkpoint DEV: PENDIENTE** — **gate sin sellar**. Camino crítico nivel 3.
+> Camino crítico nivel 3.
 
----
+## Paths en scope
+
+- `db/migrations/0005*`
+- `.cursor/skills/database/schema/schema.sql`
+- `.cursor/skills/database/schema/notes.md`
+- `src/features/payments/**`
+- `src/features/wallet/**`
+- `src/features/checkout/**`
+- `src/app/(shop)/checkout/**`
+- `src/app/api/webhooks/**`
+- `src/app/api/cron/**`
+- `src/lib/errors/**`
+- `src/lib/db/**`
+- `src/lib/jobs/**`
+- `src/lib/rate-limit/**`
+- `tests/pagos/**`
+- `tests/payments/**`
+- `tests/wallet/**`
+- `data/checkout-pago.ts`
+- `data/checkout-pago.types.ts`
+- `scripts/run-pagos-tests.mjs`
+- `scripts/run-pagos-mutation-tests.mjs`
+- `scripts/pg-test-harness.mjs`
+- `docs/pg-test-local.md`
+- `./.env.example`
+- `specs/pagos/**`
 
 ## ⚠️ FLUJOS SIN COBERTURA
 
@@ -130,9 +155,9 @@ Ninguna. **Q-GUEST-REFUND cerrada** (=`original_method` manual).
 
 ## Prueba de lectura
 
-Lectura: .cursor/rules/constitution-codigo.mdc **2c261a0a**
-Lectura: .cursor/rules/constitution-fases.mdc **e3160314**
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias: [explore.md, specs/catalogo/spec.md, specs/checkout/spec.md, constitution-fases, error-contract, data-safety, mutation-testing]
 
-Aprobado por dev: 2026-12-06 sha256:ace2202cf122
+Aprobado por dev: 2026-12-07 sha256:8e045702acf0
