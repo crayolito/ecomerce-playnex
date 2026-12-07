@@ -372,3 +372,20 @@ test("AC-S1 comparación decimal exacta sin float", () => {
   assert.equal(compareBobAmounts("10.00", "9.99"), 1);
   assert.equal(compareBobAmounts("9.99", "10.00"), -1);
 });
+
+test("AC-S9 rama ipBlocked: puntos B > 0 solo suman con hit duro", () => {
+  // Sin guarda `> 0` (ck points_ip_blocked >= 0): con hit suma 25; sin hit no suma.
+  // `hardHold` → `false` lo mata `conHit`; `hardHold` → `true` lo mata `sinHit`.
+  const s = settings({ points: { ...settings().points, ipBlocked: 25 } });
+
+  const conHit = assessFraudScore(
+    signals({ hardHold: true, hardHoldCodes: ["IP_BLOCKED"] }),
+    s,
+  );
+  assert.equal(conHit.score, 25);
+  assert.deepEqual(conHit.codes, ["IP_BLOCKED"]);
+
+  const sinHit = assessFraudScore(signals({ hardHold: false }), s);
+  assert.equal(sinHit.score, 0);
+  assert.deepEqual(sinHit.codes, []);
+});

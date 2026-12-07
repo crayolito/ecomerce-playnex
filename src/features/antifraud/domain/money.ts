@@ -21,8 +21,6 @@ function parse(value: string): Decimal {
 
 function format({ units, scale }: Decimal): string {
   const digits = units.toString().padStart(Math.max(scale, 0) + 1, "0");
-  // Stryker disable next-line ConditionalExpression: format() solo recibe scale=2; rama scale=0 inalcanzable
-  if (scale === 0) return digits;
   return `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
 }
 

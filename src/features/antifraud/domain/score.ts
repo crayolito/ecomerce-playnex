@@ -68,9 +68,11 @@ export function assessFraudScore(
     if (codes.includes(code)) continue;
     codes.push(code);
   }
-  // `ck points_* >= 0` en esquema: `>= 0` y `true` son equivalentes (ipBlocked=0 suma 0).
-  // Stryker disable next-line ConditionalExpression,EqualityOperator: con points no negativos el borde ipBlocked=0 suma 0 (no-op)
-  if (signals.hardHold && settings.points.ipBlocked > 0) {
+  // `ck points_ip_blocked >= 0` (0006): sumar 0 es no-op, así que la guarda
+  // `ipBlocked > 0` es redundante y solo produce un mutante equivalente
+  // (`> 0` → `true` con ipBlocked=0 suma 0 y no cambia el resultado). Sin guarda,
+  // el hit duro basta y no hace falta ningún `Stryker disable` en esta rama.
+  if (signals.hardHold) {
     score += settings.points.ipBlocked;
   }
 
