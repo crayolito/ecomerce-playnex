@@ -7,7 +7,22 @@
     "src/lib/session/session-policy.ts",
     "src/lib/session/revoke-session.ts",
     "src/lib/session/revoke-all-sessions.ts",
-    "src/lib/session/get-session.ts"
+    "src/lib/session/get-session.ts",
+    "src/lib/net/client-ip.ts"
+  ],
+  "ignorePatterns": [
+    ".codegraph",
+    ".cursor",
+    ".engram",
+    ".sdd",
+    ".next",
+    "specs",
+    "docs",
+    "decisions",
+    "emails",
+    "public",
+    "reports",
+    "coverage"
   ],
   "incremental": true,
   "thresholds": { "high": 80, "low": 60, "break": null },

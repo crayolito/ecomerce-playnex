@@ -17,6 +17,7 @@ import type { Queryable } from "../../product-detail/lib/price-fx";
 
 export type RegistrationEdgeInput = {
   email: string;
+  /** IP ya resuelta por `resolveClientIp` (src/lib/net/client-ip.ts); null si no hay IP confiable. */
   ip: string | null;
   fingerprintHeader?: string | null;
   now?: Date;

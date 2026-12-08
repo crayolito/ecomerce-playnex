@@ -11,7 +11,13 @@ import { isSessionRole, type SessionDTO, type SessionRole } from "../session/typ
 import { parseLoginBody } from "./login-schema";
 import { verifyPassword } from "./password";
 
-export type LoginInput = { email: string; password: string; ip?: string; existingToken?: string | null };
+export type LoginInput = {
+  email: string;
+  password: string;
+  /** IP ya resuelta por `resolveClientIp` (src/lib/net/client-ip.ts); null si no hay IP confiable. */
+  ip?: string | null;
+  existingToken?: string | null;
+};
 export type LoginResult =
   | { ok: true; data: { session: SessionDTO; setCookie: SessionCookieFlags } }
   | { ok: false; error: AccesoError };
