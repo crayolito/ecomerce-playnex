@@ -12,8 +12,8 @@
 - `provider_*`: `ProviderFulfillmentPort` sin implementación activa → **fallo tipado**, jamás fingir entrega.
 - Máquina `paid → fulfilling → completed` + `needs_attention` → **nivel 3 + mutation** (transiciones).
 - Vista cliente de contenido entregado (sesión dueña o token) → **nivel 3** (IDOR/BOLA) + DTO allowlist.
-- Chat: conversaciones/mensajes/token invitado/rate limit/auto-cierre → **nivel 3 + mutation** (authz).
-- Reembolso desde chat = **puerto a Pagos**; el chat no calcula dinero.
+- Soporte por **acciones tipadas** (solicitudes): token invitado/rate limit/cierre → **nivel 3 + mutation** (authz). Sin texto libre.
+- Reembolso desde chat = **puerto a Pagos**; el chat no calcula dinero. La decisión es del **admin** (cola ORD).
 
 ## Problema
 
@@ -27,8 +27,8 @@ Sin Entrega, un pedido pagado y liberado por Antifraude **nunca se entrega**. Si
 2. `own_stock`: se descifra el stock reservado, se entrega **exactamente** lo reservado y el cliente lo ve con sesión dueña o token del pedido.
 3. `manual_chat`: el ítem queda `awaiting_manual`, el admin entrega con `delivered_by` + `audit_log`, y a los 15–30 min sin conversación se alerta.
 4. `provider_*`: se invoca el puerto; sin implementación activa el ítem queda `failed` **tipado** y alertado, nunca se finge entrega.
-5. Chat de soporte funcional (texto), con autorización por participante, rate limit y auto-cierre.
-6. Reembolsos/cancelaciones se coordinan en el chat y **se ejecutan** invocando el servicio de reembolso de Pagos (`refunds.conversation_id`).
+5. Soporte por **acciones tipadas** (botones), sin conversación libre: la única entrada de texto es una **nota corta opcional** (≤ 280, sin HTML), autorizada por participante y con rate limit.
+6. El cliente **solicita** reembolso con una acción tipada; se registra `refunds.status='requested'` y **decide el admin** en la cola de solicitudes (Admin ORD). Reembolso de usuario registrado = billetera BOB (`wallet_ledger`); invitado = `original_method` manual (estado registrado, coordinación fuera del sistema).
 
 ## Scope (MoSCoW)
 
@@ -36,7 +36,7 @@ Sin Entrega, un pedido pagado y liberado por Antifraude **nunca se entrega**. Si
 
 | Slice | Qué |
 |---|---|
-| **E0** | Migración `0007_entrega_chat.sql` aditiva: settings de alerta/auto-cierre/retención, índices de conversación y de cola de atención, función de purga de chat (retención operativa documentada). Sin `DROP` ni cambios a línea base |
+| **E0** | Migración `0007_entrega_chat.sql` aditiva: `conversations.note` (nota corta opcional), setting de alerta de entrega manual, índices de unicidad de solicitudes y de cola de atención, e índice único de reembolso activo por conversación. **Sin** purga ni settings de auto-cierre/retención (eliminados por la enmienda 1h). Sin `DROP` ni cambios a línea base |
 | **E1** | Consumidor `fulfillment/order.release` + tick **dedicado** `POST /api/internal/jobs/fulfillment-tick` (Bearer `CRON_SECRET` timing-safe, advisory lock propio, lote acotado, idempotente, observable) |
 | **E2** | `own_stock`: reclamar ítem, descifrar `payload_enc` con keyring, escribir **un** `deliveries.content_enc` cifrado con la cantidad exacta, marcar unidades `delivered`; si falta stock → `failed` tipado sin entrega parcial |
 | **E3** | `manual_chat` → `awaiting_manual`; entrega manual admin con `delivered_by` obligatorio (sesión servidor), `audit_log` sin contenido; alerta de `awaiting_manual` sin conversación tras `manual_fulfillment_alert_minutes` |
@@ -51,25 +51,25 @@ Sin Entrega, un pedido pagado y liberado por Antifraude **nunca se entrega**. Si
 
 | Slice | Qué |
 |---|---|
-| **C1** | Backend de conversaciones/mensajes: crear, listar propias, leer mensajes desde cursor, enviar, cerrar. Autorización por participante (usuario dueño, invitado por token, admin) |
-| **C2** | Validación de entrada servidor (body 1..4000, trim, tema válido) y rate limit por conversación y por actor |
-| **C3** | Reglas de tema: `manual_request` solo con `order_item_id` en `awaiting_manual`; `order_issue` requiere prueba de acceso al pedido; `general` requiere sesión y **una sola abierta por usuario** |
-| **C4** | Auto-cierre por inactividad (`chat_auto_close_minutes`) en el tick; mensaje `system` de cierre |
-| **C5** | Reembolso/cancelación: el chat **solicita** vía `PaymentRefundPort` (sin lógica de dinero); Pagos decide monto/destino y escribe `refunds.conversation_id`. Invitado ⇒ `original_method` manual |
-| **C6** | UI cliente y admin cableadas sobre los componentes existentes, con conformidad visual (tokens, 5 estados, accesibilidad AA) |
+| **C1** | Soporte por **acciones tipadas**: crear solicitud (tema + nota opcional), listar propias, consultar estado y cerrar. Autorización por participante (usuario dueño, invitado por token, admin). **Sin mensajes de texto libre ni hilo**: `messages` **no se usa** (design §2.6 y §4 bis) |
+| **C2** | Validación de entrada servidor: `action` ∈ catálogo cerrado; `note` opcional (trim + NFC, 1..280, sin etiquetas HTML ni caracteres de control); nunca `body` libre ni monto |
+| **C3** | Reglas de tema: `manual_request` solo con `order_item_id` en `awaiting_manual`; `order_issue`/`refund_request` requieren prueba de acceso al pedido; `general` requiere sesión y **una sola abierta por usuario** |
+| **C4** | Cierre **determinístico**: la solicitud se cierra al resolverse (entrega manual del ítem, refund `done|rejected`) y por acción `close_request` del participante o del admin. **Sin barrido por inactividad** (se elimina `chat_auto_close_minutes`) |
+| **C5** | Reembolso/cancelación: acción `refund_request` → `PaymentRefundPort.requestRefund` (solo crea `refunds.status='requested'`); **decide el admin** en Admin ORD; invitado ⇒ `original_method` manual. El chat **no** acredita, no calcula monto y no promete plazo |
+| **C6** | UI cliente y admin cableadas sobre los componentes existentes, **solo botones/acciones** (sin `Composer` ni polling), con conformidad visual (tokens, 5 estados, accesibilidad AA) |
 
 ### Must — calidad / seguridad (transversal)
 
 - Errores **RFC 9457** en todo Route Handler y shape `{code, correlationId}` en Actions.
 - Rate limit en chat, entrega manual admin y creación de conversaciones; tick autenticado.
-- Logging de seguridad: authz denegada, entrega manual, solicitud de reembolso, fallo de tick auth (sin contenido, sin tokens).
+- Logging de seguridad: authz denegada, entrega manual, solicitud de reembolso, decisión de reembolso, fallo de tick auth (sin contenido, sin tokens).
 - Camino crítico (entrega, descifrado, transiciones, authz de chat) → **nivel 3 + mutation**.
-- Retención definida y ejecutable (purga de chat).
+- Retención: **sin purga**. No se persiste texto libre ni credenciales (solo la nota ≤ 280 y `refunds.reason`), así que el historial de soporte se retiene con el del pedido (design §4 bis).
 - Prohibidos TODO, stubs y mocks de producción en caminos reales.
 
 ### Should
 
-- Inbox admin de conversaciones con paginación y filtro por estado.
+- Bandeja admin de solicitudes con paginación y filtro por estado.
 - Badge derivado de "entrega manual vencida" en la cola admin.
 - Registro `audit_log` de transiciones de estado del pedido con `via` del release.
 - Métricas/logs de tick (inicio/fin/duración/ítems/correlationId).
@@ -78,10 +78,10 @@ Sin Entrega, un pedido pagado y liberado por Antifraude **nunca se entrega**. Si
 
 - Implementar el adapter real de Vemper (fase Vemper; aquí solo el puerto).
 - Mailer/notificaciones externas (no hay proveedor verificado; no se inventa).
-- Chat con adjuntos, imágenes o audio (solo texto).
-- SSE / WebSocket.
+- Mensajes de texto libre, hilo de conversación, adjuntos, imágenes o audio.
+- Polling, SSE o WebSocket (la vista se re-renderiza en servidor al ejecutar la acción).
 - Mostrar credenciales entregadas en el panel admin (solo estado y metadata).
-- Lógica de dinero en chat (montos, saldos, conciliación).
+- Lógica de dinero en chat (montos, saldos, conciliación) y ejecución del reembolso desde el chat.
 - Cancelación de ítems individuales / reembolsos parciales desde chat más allá de la solicitud.
 
 ## Contratos de entrada/salida
@@ -133,7 +133,8 @@ interface ProviderFulfillmentPort {
 ```ts
 type RefundRequestInput = {
   conversationId: string; orderId: string; orderItemId?: string;
-  reason: string; requestedByUserId: string | null;
+  reason: string | null;              // nota tipada ≤ 280 (sin HTML); null si no hay
+  requestedByUserId: string | null;   // null = invitado
 };
 type RefundRequestResult =
   | { kind: "requested"; refundId: string }
@@ -141,9 +142,11 @@ type RefundRequestResult =
 interface PaymentRefundPort { requestRefund(input: RefundRequestInput): Promise<RefundRequestResult>; }
 ```
 
-- El chat **no** envía montos ni destino: los resuelve Pagos contra `orders`/`payments` (servidor).
-- **Contrato endurecido (enmienda 2026-12-08):** `requestRefund` **solo** crea `refunds.status='requested'` (+ `refunds.conversation_id`); **no** acredita billetera, **no** escribe `wallet_ledger`, **no** marca `done`. El chat nunca acredita. Ítem ya `delivered` ⇒ la solicitud queda marcada para decisión de admin (AC-C13).
-- **Verificado en repo (2026-12-08):** no existe hoy ninguna superficie ni acción que apruebe `refunds.status='requested'`. `adminMarkRefundDone` (`src/features/payments/lib/refunds.ts:117-168`) existe pero **solo lo llaman tests** (`tests/pagos/refunds.test.ts:155,162`): no hay action, route ni pantalla. Además, el `createRefund` actual **acredita billetera de inmediato** para pedidos con usuario (`refunds.ts:57-100`: `status='done'` + `wallet_ledger 'refund_credit'`), que es justamente lo que el chat **no** puede hacer. → `Q-REFUND-APPROVAL-OWNER` (abierta, para el DEV).
+- El chat **no** envía montos ni destino: Pagos los resuelve en servidor (`amount_bob` con `amountBobFromOrder`/fx congelado, `payment_id` = último pago confirmado, `destination='wallet'` si `orders.user_id` existe y `original_method` si es invitado).
+- **Contrato (enmienda 1h, vinculante):** `requestRefund` **solo** crea `refunds.status='requested'` (+ `conversation_id`, `reason`), **idempotente por conversación** (si ya hay un `requested|done` de ese `conversation_id`, devuelve ese `refundId` y no inserta; un `rejected` previo permite una nueva solicitud). **No** escribe `wallet_ledger`, **no** marca `done`, **no** acredita.
+- **Decisión: Admin ORD.** El admin aprueba o rechaza desde la cola de solicitudes (`specs/admin`, sección ORD). Aprobada: usuario registrado ⇒ **billetera BOB** (misma regla de `createRefund`: `refunds.status='done'` + `wallet_ledger` `refund_credit` idempotente); invitado ⇒ `original_method` **manual** (el admin coordina fuera del sistema y la spec **solo registra el estado**). Rechazada ⇒ `status='rejected'` + motivo en `audit_log`.
+- **Ejecución en Pagos (no en el chat ni en Admin):** hoy no existe un caso de uso que apruebe una solicitud. `createRefund` (`src/features/payments/lib/refunds.ts:24`) **no sirve tal cual para aprobar**: inserta una fila **nueva** `done` y acredita, dejando la `requested` colgada. Pagos debe exponer `approveRefundRequest(refundId, actorUserId)` que **actualiza la fila `requested` existente** (`done` + `processed_by/at`, ledger con `idempotency_key='refund:<refundId>'`) y `rejectRefundRequest(refundId, actorUserId, reason)`. Dependencia de apply (ver `NV-PAG-REFUND-APPROVE`), no de esta spec.
+- **Ítem ya `delivered`:** la solicitud nace igual `requested`; la decisión es **solo** del admin (AC-C13). El chat no decide, no ejecuta y no promete plazo.
 
 ### 4. DTO de vista cliente (allowlist)
 
@@ -185,19 +188,19 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 
 | # | Criterio verificable |
 |---|---|
-| **AC-C1** | Un usuario autenticado crea `general`; un segundo intento reutiliza la conversación abierta (una sola `general` abierta por usuario). |
-| **AC-C2** | Invitado crea `order_issue`/`manual_request` solo presentando el **token de acceso del pedido**; sin token o con token inválido → `CHAT_ORDER_ACCESS_DENIED` (403/404 sin filtrar existencia). |
-| **AC-C3** | Leer/enviar en una conversación ajena (usuario o invitado) → `CHAT_NOT_PARTICIPANT` (403); el admin sí puede. |
+| **AC-C1** | Un usuario autenticado crea una solicitud `general`; un segundo intento reutiliza la solicitud abierta (una sola `general` abierta por usuario). Crear una solicitud **no** escribe ninguna fila en `messages`. |
+| **AC-C2** | Invitado crea `order_issue`/`manual_request` solo presentando el **token de acceso del pedido**; sin token o con token inválido → `CHAT_ORDER_ACCESS_DENIED` (403/404 sin filtrar existencia). El `guest_email` se copia de `orders.guest_email` (nunca del body). |
+| **AC-C3** | Actuar o leer una solicitud ajena (usuario o invitado) → `CHAT_NOT_PARTICIPANT` (403); el admin sí puede. |
 | **AC-C4** | `manual_request` sobre un ítem que no está `awaiting_manual` → `CHAT_TOPIC_INVALID` (422). |
 | **AC-C5** | `general` sin sesión → `CHAT_GENERAL_REQUIRES_SESSION` (401); `order_issue` sobre pedido `completed` → permitido; `manual_request` sobre pedido `completed` → 422. |
-| **AC-C6** | Mensaje vacío/solo espacios o > 4000 → `MESSAGE_BODY_INVALID` (422); se guarda trim y `sender_type` correcto. |
-| **AC-C7** | Rate limit por conversación y por actor → `CHAT_RATE_LIMITED` (429 + `Retry-After`). |
-| **AC-C8** | Conversación `open` sin actividad > `chat_auto_close_minutes` → `closed` con `closed_at`, mensaje `system` y sin borrar historial. |
-| **AC-C9** | Enviar a conversación `closed` → `CHAT_CONVERSATION_CLOSED` (409). |
-| **AC-C10** | Solicitud de reembolso: el chat llama `PaymentRefundPort.requestRefund` con `conversationId` + `reason`; **no** envía monto ni destino. La implementación de Pagos **solo crea** `refunds.status='requested'` con `refunds.conversation_id`: **no** acredita billetera, **no** escribe `wallet_ledger`, **no** marca `done`. El chat **nunca** acredita ni informa “reembolsado”. |
-| **AC-C11** | Reembolso de invitado se registra como `destination='original_method'` (manual) y queda `requested`; **no** se crea crédito de billetera desde chat. |
-| **AC-C12** | Mensajes se guardan en texto plano (`kind='text'`), `kind='credential'` queda reservado y no se cifra todavía (diferido #3). |
-| **AC-C13** | **Ítem ya `delivered` ⇒ decisión de admin.** `requestRefund` sobre una conversación cuyo `order_item_id` tiene `order_items.fulfillment_status='delivered'` no resuelve dinero: crea la solicitud `requested` marcada `requires_admin_decision` (en la solicitud) bajo `audit_log` `chat.refund.admin_required`; el chat responde “solicitud registrada, en revisión” sin prometer plazo ni destino. Un ítem no entregado (`awaiting_manual`/`failed`) usa el mismo puerto sin esa marca. Ver `Q-REFUND-APPROVAL-OWNER`. |
+| **AC-C6** | **Nota opcional:** `note` null o 1..280 tras trim + NFC; con etiqueta HTML (`<`/`>`), caracteres de control o > 280 → `CHAT_NOTE_INVALID` (422). Se guarda tal cual en `conversations.note` (texto plano, se renderiza como texto, nunca `dangerouslySetInnerHTML`). **No existe `body` libre ni el código `MESSAGE_BODY_INVALID`** en este módulo. |
+| **AC-C7** | Rate limit por actor y por solicitud → `CHAT_RATE_LIMITED` (429 + `Retry-After`). |
+| **AC-C8** | **Cierre determinístico (sin TTL):** la solicitud `open` pasa a `closed` con `closed_at` cuando (a) la entrega manual del ítem se completa, (b) el refund vinculado llega a `done|rejected`, o (c) el participante/admin ejecuta `close_request`. No hay barrido por inactividad ni `chat_auto_close_minutes`; el historial no se borra. |
+| **AC-C9** | Actuar sobre una solicitud `closed` → `CHAT_CONVERSATION_CLOSED` (409). |
+| **AC-C10** | **Solicitud de reembolso:** acción `refund_request` → `PaymentRefundPort.requestRefund` con `conversationId` + `reason` (nota ≤ 280), **sin** monto ni destino. Pagos **solo crea** `refunds.status='requested'` con `conversation_id`: **no** acredita billetera, **no** escribe `wallet_ledger`, **no** marca `done`. Repetir la acción devuelve el mismo `refundId` (idempotente por conversación). El chat **nunca** acredita ni informa “reembolsado”. |
+| **AC-C11** | Reembolso de invitado se registra como `destination='original_method'` (manual) y queda `requested`; **no** se crea crédito de billetera desde chat. La aprobación manual del admin solo cambia el estado (AC-ORD-9 de Admin). |
+| **AC-C12** | **Sin mensajes.** `messages` no recibe filas: no hay `body` libre, ni `kind='text'`, ni `kind='credential'`. La única entrada de texto es `conversations.note` (y su copia en `refunds.reason`), ≤ 280. |
+| **AC-C13** | **Ítem ya `delivered` ⇒ decisión de admin.** `requestRefund` sobre una conversación cuyo `order_item_id` tiene `order_items.fulfillment_status='delivered'` no resuelve dinero: crea la solicitud `requested` bajo `audit_log` `chat.refund.admin_required`; el chat responde “solicitud registrada, en revisión” sin prometer plazo ni destino. La decisión es **solo** del admin, igual que cualquier otra solicitud. |
 
 ## AC — Seguridad / datos / calidad
 
@@ -210,7 +213,7 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 | **AC-S5** | Entradas validadas en el servidor en cada endpoint/action (Zod o equivalente ya usado); rol verificado por endpoint. |
 | **AC-S6** | Rate limit en chat, creación de conversación y entrega manual admin. |
 | **AC-S7** | `audit_log` de entrega manual incluye actor admin, `entity_type/id`, IP; **no** incluye credenciales ni `content_enc`. |
-| **AC-S8** | `purge_expired_chat` es **retención operativa documentada** (excepción explícita a "nada se borra"; justificación: credenciales en texto plano en `messages.body`); respeta `chat_retention_days` y **excluye** conversaciones con `refunds` (rastro financiero). Implementación sin tabla temporal (CTE con dos `DELETE`, ver design §4). |
+| **AC-S8** | **Retención sin purga (enmienda 1h).** El módulo de soporte no persiste texto libre ni credenciales: la única entrada es `conversations.note` y su copia en `refunds.reason` (≤ 280). Ese dato se retiene con el historial del pedido, igual que `audit_log`/`deliveries`. Se **eliminan** `purge_expired_chat`, `chat_retention_days` y la función `SECURITY DEFINER` asociada (ver design §4 bis). Una purga de PII, si el DEV la quiere, es decisión aparte y no se inventa aquí. |
 | **AC-S9** | **Token en URL (`?t=`) en `/pedido/*` y `/chat/*`:** la respuesta declara `Referrer-Policy: no-referrer` (y `Cache-Control: no-store`), no hay analytics/trackers ni `fetch` a terceros con la URL completa, y el token no aparece en logs de acceso ni de aplicación (se redacta `t` del path/query antes de loguear). El enlace interno que conserva `?t=` no se envía a `Referer` de ningún recurso externo (cero recursos externos en esas rutas). |
 | **AC-M1** | `0007_entrega_chat.sql` aplica y revierte limpio en `playnex_test` (gated); sin tocar `0001`/`0002` ni `schema.sql` canónico. |
 | **AC-Q1** | Suite nivel 3 verde (integración con `playnex_test`) + mutation sobre descifrado, cifrado, entrega y transiciones. |
@@ -231,9 +234,8 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 |---|---|---|---|
 | 1 | Implementación real de `ProviderFulfillmentPort` (Vemper) | Vemper | Credenciales + API verificada (`Q-VEMPER-FULFILLMENT-API`) |
 | 2 | Entrada de cron **única** de ops: un script que llama en secuencia a los ticks (pagos, antifraude, `fulfillment-tick`, `vemper-sync`, `vemper-tick`, checkout); cada endpoint conserva su advisory lock | ops/deploy | Go-live del cron (la ruta + secreto sí son Must) |
-| 3 | Cifrado en reposo de `messages.kind='credential'` | Chat (post-launch) | Revisión de seguridad post-lanzamiento; hoy texto plano es decisión aceptada |
 
-Sin más diferidos. Ninguno bloquea un camino crítico.
+Sin más diferidos. El anterior #3 (cifrado de `messages.kind='credential'`) **desaparece**: no hay mensajes ni credenciales en el módulo de soporte. Ninguno bloquea un camino crítico.
 
 ## Preguntas abiertas / NO VERIFICADO (se documentan, no bloquean specs)
 
@@ -245,13 +247,16 @@ Sin más diferidos. Ninguno bloquea un camino crítico.
 | `Q-VEMPER-FULFILLMENT-API` | Endpoints/payloads/semántica de Vemper | **NO VERIFICADO** | Vemper |
 | `Q-PROVIDER-SETTLEMENT` | Pago al proveedor y política de reintento definitivo | **NO VERIFICADO** | Pagos/Vemper |
 | `Q-CHECKOUT-ORDER-ISSUE-INDEX` | Si `0004` crea “unique order_issue open” | **NO VERIFICADO** | Checkout (apply coordina) |
-| `Q-REFUND-APPROVAL-OWNER` | **¿Quién aprueba un `refunds.status='requested'`?** Hoy **nadie**: `adminMarkRefundDone` existe solo en lib + tests, sin action/route/pantalla, y no hay ninguna otra vía. Este spec **no** inventa pantalla ni dueño: `requestRefund` deja la solicitud `requested` y el chat nunca acredita. El DEV decide dueño (Pagos/Admin) y superficie antes de que el chat pueda prometer un reembolso | **ABIERTA — PREGUNTA PARA EL DEV** | DEV |
+| `Q-REFUND-APPROVAL-OWNER` | **¿Quién aprueba un `refunds.status='requested'`?** **RESUELTA (DEV, enmienda 1h):** decide el **admin** en la cola de solicitudes de Admin (sección ORD); la ejecución del dinero queda en Pagos (`approveRefundRequest`/`rejectRefundRequest`). El chat solo crea `requested` | **RESUELTA (DEV)** | Admin (superficie) + Pagos (ejecución) |
+| `Q-REFUND-GUEST-CONTACT` | **¿Cómo se contacta al invitado** para coordinar el reembolso `original_method`? La solicitud guarda el `guest_email` copiado de `orders.guest_email` (`conversations.guest_email`) y el admin coordina fuera del sistema; **no** hay mailer verificado. Falta decidir canal (correo del pedido, teléfono, otro) y quién redacta | **ABIERTA — PREGUNTA PARA EL DEV** | DEV |
+| `NV-PAG-REFUND-APPROVE` | `approveRefundRequest`/`rejectRefundRequest` **no existen** en `src/features/payments` (hay `createRefund`, que inserta una fila nueva y acredita, y `adminMarkRefundDone`, que solo usan los tests). Sin ellos, la decisión del admin no se puede ejecutar | **NO VERIFICADO — depende de Pagos** | Pagos (apply) |
 
 ## Reconciliaciones (documentadas; no se editan specs vecinas)
 
-1. **Pagos `Q-GUEST-REFUND`**: esta fase fija la decisión del DEV — invitado ⇒ `original_method` **manual** y **toda** solicitud del chat nace `status='requested'`. Pagos debe exponer una entrada que **no** acredite billetera al solicitar (hoy `createRefund` acredita `done` + `wallet_ledger` para pedidos con usuario: `src/features/payments/lib/refunds.ts:57-100`); el crédito, si corresponde, es decisión posterior del dueño de `Q-REFUND-APPROVAL-OWNER`.
+1. **Pagos `Q-GUEST-REFUND` + decisión 1h**: esta fase fija la decisión del DEV — invitado ⇒ `original_method` **manual**, toda solicitud nace `status='requested'` y **decide el admin** (Admin ORD). Pagos debe exponer (a) una entrada que **no** acredite al solicitar (hoy `createRefund` acredita `done` + `wallet_ledger` para pedidos con usuario: `src/features/payments/lib/refunds.ts:57-100`) y (b) `approveRefundRequest`/`rejectRefundRequest` que operen sobre la fila `requested` existente (`NV-PAG-REFUND-APPROVE`).
 2. **Checkout “unique order_issue open”**: si `0004` ya lo crea, `0007` no lo duplica (se usa `IF NOT EXISTS` y se verifica en apply).
 3. **`sdd.paths.json`**: faltan `**/features/entrega/**` y `**/features/chat/**` como señales; se agregan en apply (no se edita config en SOLO SPECS). El gate igual se dispara por `db/migrations/**` y `**/app/api/v*/**`.
+4. **`messages` queda sin uso**: la tabla existe en `0001` y **no se borra** (prohibido destructivo). No se lee, no se escribe y no se le otorgan grants nuevos; ver design §4 bis y §13 (P10).
 
 ## Criterios de verificación de la fase
 

@@ -1,7 +1,7 @@
 # Tasks — Entrega + Chat (PlayNexStore)
 
 > Feature: `entrega-chat` · Fecha: 2026-12-03 · **Aprobación DEV: PENDIENTE** · Gate **sin sellar** · Apply **NO** autorizado.
-> Orden: U0 → U1 `0007` → U2 dominio → U3 keyring → U4 data → U5 release/own_stock/manual_chat/tick → U6 provider → U7 admin manual + reintento + liberación + alerta → U8 vista cliente → U9 chat backend → U10 refund → U11 UI → U12 tests/mutation/verify.
+> Orden: U0 → U1 `0007` → U2 dominio → U3 keyring → U4 data → U5 release/own_stock/manual_chat/tick → U6 provider → U7 admin manual + reintento + liberación + alerta → U8 vista cliente → U9 solicitudes (acciones tipadas) → U10 reembolso (solicitud) → U11 UI → U12 tests/mutation/verify.
 > Cada unidad termina verde (suite ejecutada) antes de pasar a la siguiente.
 
 ---
@@ -14,13 +14,14 @@
 | P2 | `sdd-gate.mjs approve specs/entrega-chat` | **PENDIENTE** | Lo sella el DEV |
 | P3 | `0006_antifraude.sql` aplicada (productor `order.release`) | A verificar en apply | Si no existe, el tick queda sin insumo real |
 | P4 | `0007` aplicada en `playnex_test` (gated) | A verificar | Orden `0003→0006→0007` |
-| P5 | Grants de `jobs`, `stock_units`, `provider_orders`, `deliveries`, `conversations`, `messages`, `refunds` | A verificar | 0007 agrega los de chat/deliveries; el resto puede venir de fases previas |
+| P5 | Grants de `jobs`, `stock_units`, `provider_orders`, `deliveries`, `conversations`, `refunds` | A verificar | `0007` no otorga grants nuevos sobre `messages` (sin uso) ni crea funciones |
 | P6 | **`Q-KEYRING-KEY-SOURCE`** | **RESUELTO por diseño** (§3.1 del design, Unidad 0) | Cargador server-only único; la clave real la aporta el DEV. Sin ella, `own_stock` falla tipado |
 | P7 | **`Q-STOCK-PAYLOAD-SHAPE`** | **NO VERIFICADO** | Passthrough, no interpretar |
 | P8 | **`Q-VEMPER-FULFILLMENT-API`** | **NO VERIFICADO** | Solo puerto; sin adapter real |
 | P9 | `sdd.paths.json`: agregar `**/features/entrega/**`, `**/features/chat/**` | Tarea de apply | No se edita config en SOLO SPECS |
 | P10 | Stryker disponible / OK para tocar `package.json` en apply | **PENDIENTE** | Igual que fases vecinas |
 | P11 | **GL-1** ninguna variante `provider_*` habilitada | **BLOQUEANTE de go-live** | Hoy `v_variant_availability` la marca disponible (`0001_baseline.sql:724-741`). Verificar en apply y en go-live: `SELECT id,name FROM product_variants WHERE fulfillment_type IN ('provider_code','provider_topup') AND is_enabled` = 0 filas. El disable es operativo (Admin/Catálogo), no de esta fase |
+| P12 | `NV-PAG-REFUND-APPROVE`: `approveRefundRequest`/`rejectRefundRequest` en Pagos | **BLOQUEANTE de la decisión de reembolsos** (Admin ORD) | `createRefund` inserta una fila nueva; aprobar debe actualizar la `requested` existente. Si Pagos no lo expone, no se simula: la pantalla queda bloqueada |
 
 **Asserts negativos:** no tocar `0001/0002` ni `schema.sql`; no `DROP`/`TRUNCATE` de historial; no scheduler en `instrumentation.ts`; no `setInterval`; no API externa dentro de TX; no stubs que finjan entrega/reembolso; no montos en chat; no revelar contenido a admin; no loguear credenciales/tokens; no editar specs vecinas.
 
@@ -48,14 +49,14 @@
 
 ## Unidad 1 — Migración `0007_entrega_chat.sql`
 
-**AC:** AC-M1, AC-E11, AC-C8, AC-S8.
+**AC:** AC-M1, AC-E11, AC-S8.
 
-- [ ] 1.1 Crear `db/migrations/0007_entrega_chat.sql` con el DDL de `design.md` §4 (3 columnas en `store_settings`, 5 índices, `purge_expired_chat`, grants).
-- [ ] 1.1b `purge_expired_chat` **sin tabla temporal**: CTE `victims` materializado una vez consumido por ambos `DELETE`. Si el plan lo pide, dos `DELETE` con la misma subconsulta; prohibido `CREATE TEMP TABLE`.
+- [ ] 1.1 Crear `db/migrations/0007_entrega_chat.sql` con el DDL de `design.md` §4: `conversations.note` + `ck_conv_note_length`, `store_settings.manual_fulfillment_alert_minutes`, 3 índices únicos de solicitudes, `uq_refunds_one_active_per_conversation`, `ix_conversations_order_item` e índices de cola de atención.
+- [ ] 1.1b **Sin `purge_expired_chat`, sin `chat_retention_days`, sin `chat_auto_close_minutes` y sin `SECURITY DEFINER`** (eliminados por la enmienda 1h). No tocar `messages`.
 - [ ] 1.2 `npm run dbmate -- up` en `playnex_test` (gated) y `down` limpio; sin tocar `schema.sql` canónico.
 - [ ] 1.3 Regenerar `schema.sql` vía dbmate **en apply** (chore fuera de specs).
 - [ ] 1.4 Verificar que `uq_conversations_one_open_order_issue` no colisiona con Checkout `0004` (`Q-CHECKOUT-ORDER-ISSUE-INDEX`).
-- [ ] 1.5 Verificar grants efectivos (`INSERT/SELECT/UPDATE`, sin `DELETE`) y `EXECUTE` de la purga.
+- [ ] 1.5 Verificar grants efectivos (`INSERT/SELECT/UPDATE`, sin `DELETE`) sobre `conversations`/`refunds`; **ningún** grant nuevo a `messages`.
 
 **No mutation** (SQL). Test de migración up/down.
 
@@ -159,47 +160,48 @@
 
 ---
 
-## Unidad 9 — Chat backend
+## Unidad 9 — Solicitudes (acciones tipadas, sin mensajes)
 
 **AC:** AC-C1..AC-C9, AC-C12, AC-S5.
 
-- [ ] 9.1 `chat/domain/{types,access-policy,topic-policy,message-policy}.ts`.
-- [ ] 9.2 `chat/data/{conversations,messages,refunds}.ts` (queries parametrizadas; guarded insert/update).
-- [ ] 9.3 `create-conversation.ts`: reglas de tema, una `general` por usuario, token de invitado (hash en BD, plaintext una vez).
-- [ ] 9.4 `list-messages.ts` (`after` + `LIMIT 50`), `post-message.ts` (guarded open + participante), `close-conversation.ts`, `auto-close.ts`.
-- [ ] 9.5 Route Handlers `/api/chat/conversations/**` con RFC 9457.
-- [ ] 9.6 Rate limit por conversación y por actor; `Retry-After`.
-- [ ] 9.7 Tests nivel 3: general duplicada, IDOR, token inválido, body inválido, cerrada, auto-cierre, rate limit.
+- [ ] 9.1 `chat/domain/{types,access-policy,topic-policy,action-catalog,note-policy}.ts` (puros; catálogo cerrado de acciones y validación de `note`).
+- [ ] 9.2 `chat/data/{conversations,refunds}.ts` (parametrizadas; guarded insert/update). **No** existe `data/messages.ts`.
+- [ ] 9.3 `create-request.ts`: tema/autorización, `note` (design §2.6), una `general` por usuario, token de invitado (hash en BD, plaintext una vez), `guest_email` copiado de `orders.guest_email`.
+- [ ] 9.4 `list-requests.ts`/`get-request.ts` (RSC, paginado server-side), `close-request.ts` y `close-on-resolve.ts` (lo invocan la entrega manual y la decisión de refund). **No** hay `post-message`/`list-messages`/`auto-close`.
+- [ ] 9.5 Route Handlers `/api/chat/conversations/**` (`GET/POST`, `[id]/close`, `[id]/refund-requests`) con RFC 9457; **no** existe `[id]/messages`.
+- [ ] 9.6 Rate limit por actor y por solicitud; `Retry-After`.
+- [ ] 9.7 Tests nivel 3: general duplicada, IDOR, token inválido, nota inválida (> 280 / HTML / control), cerrada, cierre por resolución, rate limit, `SELECT count(*) FROM messages` = 0.
 
-**MUTATION OBLIGATORIA:** `access-policy.ts` + `post-message.ts` (**authz de chat**).
+**MUTATION OBLIGATORIA:** `access-policy.ts` + `create-request.ts` (**authz de solicitudes**).
 
 ---
 
-## Unidad 10 — Reembolso por puerto
+## Unidad 10 — Reembolso por puerto (solicitud; la decisión es de Admin ORD)
 
 **AC:** AC-C10, AC-C11, AC-C13, AC-S5.
 
-- [ ] 10.1 `chat/ports/payment-refund-port.ts` (contrato: solo crea `refunds.status='requested'`).
-- [ ] 10.2 `request-refund.ts`: valida participante + vínculo; **no** envía monto; llama el puerto; **no** escribe `wallet_ledger` ni `refunds.status='done'`.
+- [ ] 10.1 `chat/ports/payment-refund-port.ts` (contrato: **solo** crea `refunds.status='requested'`, idempotente por conversación).
+- [ ] 10.2 `request-refund.ts`: valida participante + vínculo; **no** envía monto; copia `conversations.note` a `refunds.reason`; llama el puerto; **no** escribe `wallet_ledger` ni `refunds.status='done'`.
 - [ ] 10.3 Endpoint `POST /api/chat/conversations/[id]/refund-requests`.
-- [ ] 10.4 Invitado: el puerto resuelve `original_method` (manual); chat no crea ledger.
-- [ ] 10.4b **AC-C13:** ítem `delivered` ⇒ solicitud `requested` con marca `requires_admin_decision` + `audit_log chat.refund.admin_required`; respuesta “en revisión” sin plazo.
-- [ ] 10.4c **No reusar `createRefund`** (acredita `done` + `wallet_ledger` para usuarios: `src/features/payments/lib/refunds.ts`): el puerto expone su propio `INSERT` `requested`.
-- [ ] 10.5 Tests: input correcto (sin monto), invitado, no participante, motivo vacío, ítem `delivered` ⇒ `requested` + audit y **cero** filas en `wallet_ledger`.
+- [ ] 10.4 Invitado: el puerto resuelve `original_method` (manual); el chat no crea ledger ni promete fecha.
+- [ ] 10.4b **AC-C13:** ítem `delivered` ⇒ solicitud `requested` + `audit_log chat.refund.admin_required`; respuesta “en revisión” sin plazo. La decisión es solo del admin.
+- [ ] 10.4c **No reusar `createRefund`** (inserta fila nueva y acredita `done` + `wallet_ledger` para usuarios: `src/features/payments/lib/refunds.ts:24`): el puerto expone su propio `INSERT` `requested`.
+- [ ] 10.4d La aprobación/rechazo vive en Admin ORD y depende de `approveRefundRequest`/`rejectRefundRequest` de Pagos (**P12**). Si no existen, la pantalla queda bloqueada: **no** se simula ni se acredita desde el chat.
+- [ ] 10.5 Tests: input correcto (sin monto), invitado, no participante, nota > 280, ítem `delivered` ⇒ `requested` + audit, **cero** filas en `wallet_ledger`, **cero** `status='done'`, **cero** filas en `messages`; dos POST seguidos ⇒ **una** fila de `refunds`.
 
-**Mutation OBLIGATORIA:** guardas de `request-refund.ts` (participante/vínculo/destino).
+**Mutation OBLIGATORIA:** guardas de `request-refund.ts` (participante/vínculo/destino/idempotencia).
 
 ---
 
-## Unidad 11 — UI Chat (cliente + admin)
+## Unidad 11 — UI de solicitudes (cliente + admin)
 
-**AC:** AC-C6, AC-C8, conformidad visual.
+**AC:** AC-C6, AC-C8, AC-S9, conformidad visual.
 
-- [ ] 11.1 `/chat` y `/chat/[id]`: hilo, composer, estados (loading/vacío/error/cerrado/deshabilitado), `aria-live`.
-- [ ] 11.2 Polling 5 s visible / 30 s oculto / stop al cerrar; `after` cursor.
+- [ ] 11.1 `/chat` y `/chat/[id]`: **botones de acción** + nota opcional (contador, máx. 280) + estado de la solicitud; sin hilo, sin `Composer`, sin `ChatThread`; estados loading/vacío/error/cerrado/deshabilitado.
+- [ ] 11.2 Tras ejecutar la acción: `revalidatePath` + render RSC. **Sin polling**, sin cursor `after`, sin backoff.
 - [ ] 11.2b **AC-S9:** `/chat` y `/chat/[id]` con `?t=` → `Referrer-Policy: no-referrer`, ningún analytics, token redactado en logs.
-- [ ] 11.3 `/admin/conversaciones`: inbox paginado + drawer de hilo; sin revelar contenido entregado.
-- [ ] 11.4 Accesibilidad AA y tokens existentes (citar valores antes de editar).
+- [ ] 11.3 `/admin/conversaciones`: bandeja paginada de solicitudes (tabla, sin hilo); sin revelar contenido entregado.
+- [ ] 11.4 Nota renderizada como texto plano (aviso "no compartas códigos ni contraseñas"); accesibilidad AA y tokens existentes.
 - [ ] 11.5 Tests de render/navegación (nivel 1–2).
 
 **No mutation** (UI); verificación de conformidad visual en verify.
@@ -229,8 +231,8 @@
 | U7 | `entrega/application/deliver-manual.ts` | Entrega manual/actor |
 | U7 | `entrega/domain/retry-policy.ts` | **Allowlist de reintento (AC-E16)** |
 | U8/U9 | `entrega|chat/domain/access-policy.ts` | Authz (IDOR/BOLA) |
-| U9 | `chat/application/post-message.ts` | Guardas de estado/participante |
-| U10 | `chat/application/request-refund.ts` | Reembolso (sin dinero) |
+| U9 | `chat/application/create-request.ts` | Guardas de tema/autorización/nota |
+| U10 | `chat/application/request-refund.ts` | Reembolso (sin dinero, idempotente) |
 
 ---
 

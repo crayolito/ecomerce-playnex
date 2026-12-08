@@ -258,6 +258,34 @@ RETURNING id;
 - Detalle: `orders` + `order_items` + `payments` + `refunds` (referencia) + `conversations.id` (si existe). **Nunca** `deliveries.content_enc` ni `stock_units.payload_enc`.
 - Despeje: `UPDATE orders SET needs_attention=false WHERE id=$1 AND needs_attention=true RETURNING id, public_code`.
 
+### 6.3b Solicitudes de reembolso (ORD)
+
+```sql
+-- cola de decisión (FIFO). Sin contenido entregado.
+SELECT r.id, r.order_id, r.order_item_id, r.amount_bob, r.destination,
+       r.created_at, r.conversation_id, r.requested_by,
+       o.public_code, o.user_id,
+       COALESCE(u.email::text, o.guest_email::text) AS client_email,
+       u.anonymized_at,
+       oi.product_title AS item_title,
+       COALESCE(oi.fulfillment_status = 'delivered', false) AS item_delivered
+FROM refunds r
+JOIN orders o            ON o.id = r.order_id
+LEFT JOIN order_items oi ON oi.id = r.order_item_id   -- order_item_id es NULL-able
+LEFT JOIN users u        ON u.id = o.user_id
+WHERE r.status = 'requested'
+  AND ($1::text IS NULL OR r.destination = $1)        -- filtro opcional
+ORDER BY r.created_at ASC, r.id
+LIMIT $2 OFFSET $3;
+```
+
+- `client_email` es el **contacto** que el admin necesita para coordinar el reembolso manual de invitado (`COALESCE(users.email, orders.guest_email)`); si `users.anonymized_at IS NOT NULL` el DTO lo **enmascara** en la capa de aplicación (misma regla que AC-CLI-2), no en SQL.
+
+- Aprobar/rechazar **no** se implementa acá: Admin llama a Pagos (`approveRefundRequest`/`rejectRefundRequest`). La única escritura local es `audit_log`.
+- `amount_bob` y `destination` se **leen** de la solicitud; nunca se recalculan ni se aceptan del cliente.
+- Invitado (`o.user_id IS NULL`) ⇒ `original_method`: `done` + `external_ref` opcional; **cero** `wallet_ledger`.
+- Registrado ⇒ `wallet`: Pagos actualiza la fila `requested` a `done` y escribe `wallet_ledger` `refund_credit` (`idempotency_key='refund:<refundId>'`); el `UNIQUE` parcial impide el doble crédito.
+
 ### 6.4 Clientes
 
 ```sql
@@ -294,13 +322,15 @@ GROUP BY currency;
 | `importStockAction` | Server Action | admin + RL | `{ variantId, text, filename? }` | `{ ok:true, data:{ batchId, total, valid, rejected, errors[] } }` |
 | `voidStockUnitAction` | Server Action | admin + RL | `{ unitId, reason }` | `{ ok:true, data:{ id, status:"void" } }` |
 | `clearOrderAttentionAction` | Server Action | admin + RL | `{ orderId, reason }` | `{ ok:true, data:{ id } }` |
+| `approveRefundAction` | Server Action | admin + RL | `{ refundId, externalRef? }` | `{ ok:true, data:{ id, status:"done" } }` |
+| `rejectRefundAction` | Server Action | admin + RL | `{ refundId, reason }` | `{ ok:true, data:{ id, status:"rejected" } }` |
 | `setUserStatusAction` | Server Action | admin + RL | `{ userId, status: "active"|"suspended" }` | `{ ok:true, data:{ id, status } }` |
 | `setResellerAction` | Server Action | admin + RL | `{ userId, action: "grant"|"revoke" }` | `{ ok:true, data:{ id, role } }` |
 | `updateLowStockThresholdAction` | Server Action | admin + RL | `{ value: number }` | `{ ok:true, data:{ lowStockThreshold } }` |
-| `/admin`, `/admin/inventario`, `/admin/pedidos`, `/admin/pedidos/[id]`, `/admin/clientes`, `/admin/configuracion` | RSC | admin (server) | query params de filtro/página | HTML |
+| `/admin`, `/admin/inventario`, `/admin/pedidos`, `/admin/pedidos/[id]`, `/admin/pedidos/reembolsos`, `/admin/clientes`, `/admin/configuracion` | RSC | admin (server) | query params de filtro/página | HTML |
 
 - Error shape (Acceso): `{ ok:false, error:{ code, correlationId, fields? } }`; en HTTP, RFC 9457 con `application/problem+json`.
-- Rate limits (por actor + acción): `admin:stock-import:*` 20/h; `admin:stock-void:*` 120/h; `admin:order-attention:*` 120/h; `admin:user-role:*` 30/h; `admin:user-status:*` 30/h; `admin:settings:*` 30/h. Excedido → `RATE_LIMITED` + `Retry-After`.
+- Rate limits (por actor + acción): `admin:stock-import:*` 20/h; `admin:stock-void:*` 120/h; `admin:order-attention:*` 120/h; `admin:user-role:*` 30/h; `admin:user-status:*` 30/h; `admin:settings:*` 30/h; `admin:refund-approve:*` 60/h; `admin:refund-reject:*` 60/h. Excedido → `RATE_LIMITED` + `Retry-After`.
 - **Allowlist de entrada** (AC-SEC-5): cada action lee solo sus campos; Zod (ya en `dependencies`) valida tipo/rango/longitud.
 - `variantId`/`unitId`/`orderId`/`userId` se validan como UUID (o se devuelve `VALIDATION_FAILED`/404).
 
@@ -315,6 +345,7 @@ GROUP BY currency;
 | `ImportResultDTO` | `batchId`, `total`, `valid`, `rejected`, `errors[{row,reason,detail?}]` | valores rechazados (evita PII/credenciales) |
 | `OrderRowDTO` | `id`, `publicCode`, `status`, `currency`, `total`, `needsAttention`, `createdAt`, `clientLabel` | contenido entregado, `access_token_hash` |
 | `OrderDetailDTO` | + `items[]` (snapshot, qty, `unitPrice`, `lineTotal`, `fulfillmentStatus`, `failureReason`), `payments[]`, `conversationId`, `refundIds` | `deliveries.content_enc`, `payload_enc`, `stock_units` |
+| `RefundRequestRowDTO` | `refundId`, `orderCode`, `clientLabel` ("Invitado" si `user_id IS NULL`), `clientEmail` (contacto; enmascarado si `anonymized_at`), `itemTitle`, `amountBob` (string), `destination`, `requestedAt`, `itemDelivered` | contenido entregado, `payload_enc`/`content_enc`, tokens, `access_token_hash`, `password_hash` |
 | `CustomerRowDTO` | `id`, `name`, `email` (o `maskedEmail`), `role`, `status`, `createdAt`, `lastLoginAt`, `spentBob`, `spentUsd` | `password_hash`, `sessions`, tokens, `reseller_authorized_by` crudo |
 | `DashboardDTO` | contadores y montos por moneda (string), banderas `unavailable`/`fxMissing` | email, contenido, precios resueltos por rol |
 | `ConfigOverviewDTO` | tabla de propiedad (setting → pantalla), valores actuales, `fxMissing` | secretos, claves del keyring |
@@ -397,11 +428,12 @@ Excluir: DTO types, SQL literal, componentes de página, `admin-ui.ts`.
 - Void: `available`→`void`; `reserved`/`delivered`/`void` → 409; motivo vacío → 422; inexistente → 404.
 - Usuarios: suspender (sesiones revocadas, `getSession` null), reactivar, autorizar (constraints), revocar (rol + sesiones + invalida caché), self/admin/deleted/anonymized → 403.
 - Pedidos: filtros combinados, despeje idempotente, audit sin email, intento de cambiar estado rechazado.
+- Reembolsos: cola solo `requested` (FIFO, filtros); aprobar registrado ⇒ `done` + 1 asiento `refund_credit`; aprobar invitado ⇒ `done` + `external_ref`, **cero** `wallet_ledger` y `wallets` intacta; rechazar ⇒ `rejected` + audit con motivo; 2 aprobaciones concurrentes ⇒ 1 asiento y 409 la segunda; `refundId` inexistente ⇒ 404; destino/tipo incompatible ⇒ 409; ítem `delivered` se lista y se decide igual.
 - Dashboard: pedido USD no suma BOB; `pending_payment`/`cancelled`/`expired` excluidos; FX ausente ⇒ banner.
 
 ### Segundo eje
 
-- **Concurrencia:** import duplicado simultáneo (1 unidad); suspender + login concurrente (fail-closed); doble despeje de atención.
+- **Concurrencia:** import duplicado simultáneo (1 unidad); suspender + login concurrente (fail-closed); doble despeje de atención; doble aprobación de reembolso (1 asiento).
 - **Contrato:** envelope v1 ↔ render de Entrega (`RECONCILIAR-2`, §13); DTO allowlist sin contenido.
 - **Tiempo:** `Clock` inyectable para umbrales de entrega manual y ventana del dashboard.
 - **Invariantes:** `content_hash` único por variante; `void` solo `available`; `needs_attention` baja sólo por admin; sesiones revocadas no autentican.
@@ -414,7 +446,7 @@ Excluir: DTO types, SQL literal, componentes de página, `admin-ui.ts`.
 |---|---|---|
 | **RECONCILIAR-1** | `data/order-confirmation.types.ts` usa `CredentialFieldKey` **union cerrada**; el payload necesita label libre | En apply: ampliar el tipo del front a `{ label: string; value: string }` (aditivo) o crear un tipo de entrega propio; no se rompe `CredentialFields` |
 | **RECONCILIAR-2** | **RESUELTO (enmienda 2026-12-08).** Entrega `0007` fija el contrato: `flattenForView` (en `src/features/entrega/domain/content-envelope.ts`, `server-only`) **reconoce `units[].fields`** (`{label,value}`) y lo rinde igual que `manual.fields`; el blob es passthrough. Admin importa **solo** `{v:1,fields[]}` (AC-INV-1) — sin forma plana alternativa ni decisión abierta | Sin acción en apply: se verifica el export en U0 |
-| **RECONCILIAR-8** | `Q-REFUND-APPROVAL-OWNER` (Entrega, ABIERTA): hoy nadie aprueba `refunds.status='requested'` (no hay action/route/pantalla; `adminMarkRefundDone` solo lo llaman tests) | Admin **no** crea la pantalla ni el dueño; CFG/ORD la referencian como dependencia y el enlace de reembolso (AC-ORD-6) sigue siendo **referencia**, no ejecución |
+| **RECONCILIAR-8** | `Q-REFUND-APPROVAL-OWNER` **RESUELTA (DEV, enmienda 1h):** el admin decide en `/admin/pedidos/reembolsos`; Pagos ejecuta (`approveRefundRequest`/`rejectRefundRequest`). Antes: nadie aprobaba `refunds.status='requested'` (no hay action/route/pantalla; `adminMarkRefundDone` solo lo llaman tests) | Admin implementa **superficie + action** (U4); Pagos implementa el caso de uso (`NV-ADM-8`). No se simula: sin el caso de uso de Pagos la acción queda bloqueada |
 | **RECONCILIAR-3** | `ADMIN_STOCK_LOW_THRESHOLD = 10` / `ADMIN_MANUAL_WAIT_HOURS_THRESHOLD = 12` (mock) | Se retiran; se leen `store_settings.low_stock_threshold` y `manual_fulfillment_alert_minutes` |
 | **RECONCILIAR-4** | `AdminUser.permissions[]` | Se elimina del tipo y del mock (D1) |
 | **RECONCILIAR-5** | Acciones destructivas del mock (`delete`, `mark-paid`, `cambiar estado`) | Se eliminan de las pantallas cableadas (ADR-5) |

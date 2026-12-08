@@ -12,7 +12,7 @@
 | Artefacto | Path | Estado | Contenido |
 |---|---|---|---|
 | Explore | `specs/admin/explore.md` | ✅ escrito | Evidencia de `schema.sql`/`0001`/`0002`, front mock, blast radius, matriz de cobertura, riesgo ALTO, `NV-ADM-*` |
-| Spec | `specs/admin/spec.md` | ✅ escrito | Problema, D1–D15, MoSCoW, AC-INV/ORD/CLI/DASH/CFG/SEC/PROC, testing + mutation, códigos, diferidos, NO VERIFICADO |
+| Spec | `specs/admin/spec.md` | ✅ escrito | Problema, D1–D16, MoSCoW, AC-INV/ORD/CLI/DASH/CFG/SEC/PROC, testing + mutation, códigos, diferidos, NO VERIFICADO |
 | Design | `specs/admin/design.md` | ✅ escrito | ADR-1..6, capas/paths, contratos, TX, queries, actions+errores, DTO/PII, migración, UI, mutation set |
 | Tasks | `specs/admin/tasks.md` | ✅ escrito | U0–U8, dependencias, mapa tarea→AC, bloqueos |
 | Status | `specs/admin/STATUS.md` | ✅ este archivo | Cierre de fase y traspaso a apply |
@@ -33,6 +33,7 @@
 | `/admin/configuracion` (catálogo/FX) | `price_rounding_step`, `exchange_rates` | Catálogo `0003` | **Referenciar** |
 | **`/admin/inventario`** | Stock propio (importar/listar/anular) | **admin** | **Planificar** |
 | **`/admin/pedidos`** | Listado/detalle/despeje atención | **admin** | **Planificar** |
+| **`/admin/pedidos/reembolsos`** | Cola de solicitudes `requested` + decisión (aprobar/rechazar) | **admin** (superficie) + Pagos (ejecución) | **Planificar** |
 | **`/admin/clientes`** | Usuarios/revendedores | **admin** | **Planificar** |
 | **`/admin`** | Dashboard | **admin** | **Planificar** |
 | **`/admin/configuracion`** | Consolidación de settings | **admin** | **Planificar** |
@@ -58,6 +59,7 @@
 | D13 | Admin nunca ve contenido entregado | Fijada |
 | D14 | `numeric`/string para dinero; UTC; ventas por moneda | Fijada |
 | D15 | Sin API externa dentro de TX (import cifra/hashea local) | Fijada |
+| D16 | **Decisión de reembolsos en Admin ORD** (enmienda 1h): el admin aprueba/rechaza `refunds.status='requested'` en `/admin/pedidos/reembolsos`; Pagos ejecuta el dinero (`approveRefundRequest`/`rejectRefundRequest`). Registrado ⇒ billetera BOB; invitado ⇒ `original_method` manual (solo estado + `external_ref`) | Fijada |
 
 ---
 
@@ -101,6 +103,8 @@
 | `NV-ADM-5` | `fraud_settings` + `provider_balance_last_usd` | **`fraud_settings` EXISTE** (`0006:10`); `provider_balance_last_usd` **NO EXISTE** (`0008` no aplicada) | Antifraude `0006` / Vemper `0008` |
 | `NV-ADM-6` | `ix_order_items_awaiting_manual` | **NO EXISTE** (`0007` no aplicada) ⇒ métrica `unavailable` | Entrega `0007` |
 | `NV-ADM-7` | Firma final de `revokeAllSessions` | NO VERIFICADO | Acceso / apply |
+| `NV-ADM-8` | `approveRefundRequest`/`rejectRefundRequest` en Pagos | **NO EXISTEN** (solo `createRefund`, que inserta fila nueva y acredita, y `adminMarkRefundDone`, usado por tests) | U4: `BLOQUEADO-U4-REFUND`; no se simula |
+| `Q-REFUND-GUEST-CONTACT` | Canal para contactar al invitado y coordinar el reembolso `original_method` (¿`orders.guest_email`? ¿teléfono?) | **ABIERTA (DEV)** — no hay mailer verificado. La cola muestra `clientEmail` como contacto | DEV (bloquea operación, no specs) |
 
 Ninguna bloquea la aprobación; todas condicionan unidades concretas (ver `tasks.md` §U0).
 
@@ -129,7 +133,7 @@ Ninguno bloquea el primer hito.
 | RECONCILIAR-5 | Acciones destructivas del mock (borrar / marcar pagado / cambiar estado) | Eliminar (ADR-5) |
 | RECONCILIAR-6 | `Q-MIGRATION-0009` | Decidir en apply con `EXPLAIN`; si no, liberar |
 | RECONCILIAR-7 | `sdd.paths.json` sin `**/features/admin/**` | Agregar en U0.7 (apply) |
-| RECONCILIAR-8 | `Q-REFUND-APPROVAL-OWNER` (Entrega, ABIERTA): nadie aprueba `refunds.status='requested'` | Admin solo referencia; no crea pantalla/dueño (AC-CFG-5) |
+| RECONCILIAR-8 | **Pagos expone `approveRefundRequest`/`rejectRefundRequest`** (enmienda 1h): actualizan la fila `requested` existente, nunca `createRefund`. Registrado ⇒ `done` + `wallet_ledger`; invitado ⇒ `done` + `external_ref`. **Hoy no existen** (`NV-ADM-8`) | Pagos + Admin (design §6.3b, tasks U0.9/U4) |
 
 ---
 
@@ -139,7 +143,16 @@ Ninguno bloquea el primer hito.
 - **NV-ADM-4 RESUELTO:** `ck_orders_currency CHECK (currency IN ('BOB','USD'))` (`0004:7-10`) e `ix_orders_guest_email` (`0004:51-53`) ya existen.
 - **NV-ADM-5/6 actualizados:** `fraud_settings` existe (`0006:10`); `provider_balance_last_usd` (`0008`) e `ix_order_items_awaiting_manual` (`0007`) **no** existen → bloques del dashboard `unavailable` (AC-DASH-3/5). Migraciones presentes: `0001`–`0006`.
 - **RECONCILIAR-2 RESUELTO:** Entrega confirma `flattenForView` con `units[].fields`; sin forma plana alternativa ni decisión abierta.
-- **Q-REFUND-APPROVAL-OWNER referenciada** (AC-ORD-6, AC-CFG-5, RECONCILIAR-8): nadie aprueba hoy `refunds.status='requested'`; Admin **no** crea pantalla ni dueño.
+- **`Q-REFUND-APPROVAL-OWNER` RESUELTA (enmienda 1h, DEV):** el **admin** decide desde `/admin/pedidos/reembolsos` (D16, AC-ORD-7..12). Deja de ser referencia ajena: Admin es dueño de la superficie de decisión; Pagos ejecuta el dinero.
+- **`Q-REFUND-GUEST-CONTACT` ABIERTA (enmienda 1h):** cómo se contacta al invitado para el reembolso manual (¿`orders.guest_email`?). No bloquea la superficie de decisión; sí el copy final del aviso.
+
+### Enmienda 1h (2026-12-08) — cola de reembolsos y ejecución en Pagos
+
+Vínculo con `specs/entrega-chat` (misma decisión DEV). Cambios:
+- **Spec:** nueva **D16**; MoSCoW ORD suma la cola de reembolsos; **AC-ORD-7..12** (cola FIFO, aprobar registrado, aprobar invitado, rechazar con motivo, ítem `delivered`, sin precios/contenido); AC-CFG-5 ya no dice "no hay dueño"; códigos `REFUND_NOT_FOUND`/`REFUND_ALREADY_PROCESSED`/`REFUND_ACTION_NOT_ALLOWED`/`REFUND_REJECT_REASON_REQUIRED`.
+- **Design:** §6.3b query FIFO de `refunds.status='requested'`; §7 `approveRefundAction`/`rejectRefundAction`; §8 `RefundRequestRowDTO`; §12 criterios de test; §13 reconciliaciones.
+- **Tasks:** U0.9 (preflight de contratos Pagos) y U4.8–U4.15 (data/port/use cases/action/pantalla/tests/mutation).
+- **Aprobación DEV:** la decisión es vinculante; el gate sigue **sin sellar** hasta `sdd-gate.mjs approve specs/admin`.
 - Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**. Sin `Co-authored-by`, sin `--no-verify`.
 
 ---

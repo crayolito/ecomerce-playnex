@@ -27,6 +27,7 @@
 - [ ] 0.6 Verificar el export de `flattenForView` de Entrega (`src/features/entrega/domain/content-envelope.ts`, reconoce `units[].fields`) — **RECONCILIAR-2 RESUELTO**, ya no hay decisión de forma plana alternativa.
 - [ ] 0.7 Agregar `**/features/admin/**` a `.cursor/sdd.paths.json` (solo en apply; el gate ya dispara por `db/migrations/**`).
 - [ ] 0.8 Registrar en `STATUS.md` el resultado de `EXPLAIN` que decide si se crea `0009` (§U1).
+- [ ] 0.9 **Reembolsos:** verificar si Pagos expone `approveRefundRequest`/`rejectRefundRequest`. Hoy **no** existen (`src/features/payments/lib/refunds.ts` tiene `createRefund`, que inserta fila nueva y acredita, y `adminMarkRefundDone`, usado solo por tests). Si faltan: registrar `BLOQUEADO-U4-REFUND` y **no** simular ni acreditar desde Admin.
 
 **Criterio de cierre:** cada `NV-ADM-*` con respuesta y evidencia (comando/ruta), o bloqueo escrito.
 
@@ -85,8 +86,16 @@
 - [ ] 4.5 Pantallas `/admin/pedidos` y `/admin/pedidos/[id]` reales: quitar "marcar pagado", "cambiar estado" y "eliminar"; filtros server-side; drawer/detalle; enlaces a conversación y reembolso (referencias).
 - [ ] 4.6 Tests: filtros combinados; paginación; detalle sin contenido; despeje idempotente; intento de cambiar estado → `ORDER_STATUS_READONLY`; seller/anonimizado no aplica aquí.
 - [ ] 4.7 **IDOR/BFLA:** 401 sin sesión, 403 no-admin, pedido inexistente 404, campos extra ignorados.
+- [ ] 4.8 `data/refund-requests.ts`: cola FIFO de `refunds.status='requested'` (design §6.3b), parametrizada, con `clientEmail` (contacto, enmascarado si `anonymized_at`), `itemDelivered` y `clientLabel`; **sin** contenido entregado.
+- [ ] 4.9 `ports/refund-decision-port.ts` + adapter que llama Pagos `approveRefundRequest`/`rejectRefundRequest`. Admin **no** calcula montos, no toca `wallets` ni `wallet_ledger`.
+- [ ] 4.10 `application/approve-refund.ts` / `reject-refund.ts`: guardas de estado (`requested`), destino/tipo (`wallet` ↔ registrado; `original_method` ↔ invitado), motivo de rechazo 1..300, `audit_log` (`refund.approve`/`refund.reject`) sin email ni contenido; mapear 404/409.
+- [ ] 4.11 `actions/refund-decision.ts`: `requireAdmin` + Zod (allowlist: `refundId`, `externalRef?`, `reason`) + rate limit + audit.
+- [ ] 4.12 Pantalla `/admin/pedidos/reembolsos`: `DataTable` FIFO, filtros por `destination` y búsqueda, badge "ítem ya entregado", confirmación con advertencia para invitado ("coordinar por fuera") y campo `external_ref` opcional; estados loading/vacío/error; `no-store`.
+- [ ] 4.13 Tests nivel 3: aprobar registrado ⇒ `done` + 1 asiento `refund_credit`; aprobar invitado ⇒ `done` + `external_ref` y **cero** ledger/`wallets` intacta; rechazar ⇒ `rejected` + audit con motivo; 2 aprobaciones concurrentes ⇒ 1 asiento y 409; `refundId` inexistente 404; destino incompatible 409; ítem `delivered` se decide igual; cola no muestra `done|rejected`.
+- [ ] 4.14 **IDOR/BFLA + audit:** sin sesión 401, no-admin 403, input extra ignorado, audit sin PII/contenido.
+- [ ] 4.15 **Mutation** sobre las guardas de `approve-refund`/`reject-refund` (estado/destino/tipo). El caso de uso de dinero es de Pagos: no se muta desde Admin.
 
-**AC:** AC-ORD-1..6, AC-SEC-6. **Bloqueo:** U0.3 (filtros moneda/email), U0.4 (nada crítico).
+**AC:** AC-ORD-1..12, AC-SEC-6. **Bloqueo:** U0.3 (filtros moneda/email), U0.4 (nada crítico), U0.9 (Pagos `approveRefundRequest`/`rejectRefundRequest`).
 
 ---
 
@@ -158,7 +167,7 @@
 | U1 | U0.8 | Evidencia `EXPLAIN` |
 | U2 | U0.1, U0.2 | Keyring y HKDF |
 | U3 | U2, U0.6 | Keyring real (`NV-ADM-1`); render Entrega: **contrato cerrado** (`RECONCILIAR-2` resuelto) |
-| U4 | U3 (helpers), U0.3 | `orders.currency`/`ix_guest_email`: **verificados en `0004`** (re-verificar en apply) |
+| U4 | U3 (helpers), U0.3, U0.9 | `orders.currency`/`ix_guest_email`: **verificados en `0004`** (re-verificar en apply); Pagos `approveRefundRequest`/`rejectRefundRequest` **no existen** → `BLOQUEADO-U4-REFUND` |
 | U5 | U2, U0.5, U0.7 | Tag de precio de Catálogo (`NV-ADM-3`) |
 | U6 | U4/U5 (DTO), U0.4 | `0006` **existe**; `0007`/`0008` no ⇒ bloques `unavailable` |
 | U7 | U3–U6 | — |
@@ -173,7 +182,7 @@
 | U1 | §9 (migración) |
 | U2 | AC-INV-1..4, AC-INV-6 |
 | U3 | AC-INV-5..15, AC-SEC-1..5 |
-| U4 | AC-ORD-1..6, AC-SEC-6 |
+| U4 | AC-ORD-1..12, AC-SEC-6 |
 | U5 | AC-CLI-1..8 |
 | U6 | AC-DASH-1..8, AC-CFG-1..5 |
 | U7 | AC-SEC-1, AC-PROC-1 |

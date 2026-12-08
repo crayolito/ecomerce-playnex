@@ -158,7 +158,7 @@ flowchart TD
 2. **`order.release` duplicado** → no-op idempotente por ítem + unique de entrega.
 3. **Chat sobre pedido `completed`** → permitido para `order_issue` / `general`; `manual_request` solo en `awaiting_manual`.
 4. **Stock `reserved` si el pedido se rechaza** → puerto `releaseStockForOrder` (lo invoca Antifraude) + liberación propia si un ítem `own_stock` falla.
-5. **SSE vs polling** → polling 5s con backoff (justificación numérica en design §9).
+5. **SSE vs polling** → ~~polling 5s con backoff (justificación numérica en design §9)~~ **SUPERADO (enmienda 1h, DEV):** no hay conversación libre ni mensajes; sin hilo no hay nada que sondear. Ver `design.md` §2.5 y §4 bis.
 
 ## 7. NO VERIFICADO (marcar como tarea; nunca dar por cierto)
 
