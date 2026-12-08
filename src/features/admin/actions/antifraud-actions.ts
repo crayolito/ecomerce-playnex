@@ -22,3 +22,23 @@ export async function approveFraudHoldAction(raw: unknown) {
 export async function rejectFraudHoldAction(raw: unknown) {
   return fraudAdminCommands(adminDeps()).reject(raw);
 }
+
+export async function listFraudBlockedListsAction() {
+  return fraudAdminCommands(adminDeps()).listBlockedLists();
+}
+
+export async function addFraudBlockedIpAction(raw: unknown) {
+  return fraudAdminCommands(adminDeps()).addBlockedIp(raw);
+}
+
+export async function removeFraudBlockedIpAction(raw: unknown) {
+  return fraudAdminCommands(adminDeps()).removeBlockedIp(raw);
+}
+
+export async function addFraudBlockedDomainAction(raw: unknown) {
+  return fraudAdminCommands(adminDeps()).addBlockedDomain(raw);
+}
+
+export async function removeFraudBlockedDomainAction(raw: unknown) {
+  return fraudAdminCommands(adminDeps()).removeBlockedDomain(raw);
+}

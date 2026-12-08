@@ -392,3 +392,80 @@ test("AC-A4 cola de revisión lista hold y excluye normales/resueltos", async (t
     assert.ok(!after.data.some((row) => row.orderId === hold.orderId));
   });
 });
+
+test("AC-B8 listas admin: alta/listado/baja con audit_log y actor admin", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    const adminId = await seedAdmin(c);
+    const commands = fraudAdminCommands(depsFor(c, "admin"));
+
+    const added = await commands.addBlockedIp({
+      ip: "203.0.113.90",
+      reason: "abuso",
+    });
+    assert.equal(added.ok, true, JSON.stringify(added));
+
+    const domain = await commands.addBlockedDomain({ domain: "Desechable.TEST" });
+    assert.equal(domain.ok, true, JSON.stringify(domain));
+    if (domain.ok) assert.equal(domain.data.domain, "desechable.test");
+
+    const lists = await commands.listBlockedLists();
+    assert.equal(lists.ok, true);
+    if (!lists.ok) return;
+    assert.ok(lists.data.ips.some((row) => row.ip === "203.0.113.90"));
+    assert.ok(lists.data.domains.some((row) => row.domain === "desechable.test"));
+
+    const audits = await c.query<{ action: string; actor_user_id: string }>(
+      `SELECT action, actor_user_id FROM audit_log
+       WHERE action IN ('antifraud.blocked_ip.add', 'antifraud.blocked_domain.add')
+       ORDER BY action`,
+    );
+    assert.deepEqual(
+      audits.rows.map((row) => row.action),
+      ["antifraud.blocked_domain.add", "antifraud.blocked_ip.add"],
+    );
+    for (const row of audits.rows) assert.equal(row.actor_user_id, adminId);
+
+    const removed = await commands.removeBlockedIp({ ip: "203.0.113.90" });
+    assert.equal(removed.ok, true, JSON.stringify(removed));
+    const after = await commands.listBlockedLists();
+    assert.equal(after.ok, true);
+    if (after.ok) {
+      assert.ok(!after.data.ips.some((row) => row.ip === "203.0.113.90"));
+    }
+  });
+});
+
+test("AC-B8 listas admin: no-admin, duplicado, entrada ausente y validación", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await seedAdmin(c);
+
+    const forbidden = await fraudAdminCommands(depsFor(c, "customer")).addBlockedIp({
+      ip: "203.0.113.91",
+    });
+    assert.equal(forbidden.ok, false);
+    if (!forbidden.ok) assert.equal(forbidden.error.code, "FORBIDDEN");
+
+    const commands = fraudAdminCommands(depsFor(c, "admin"));
+    assert.equal((await commands.addBlockedIp({ ip: "203.0.113.92" })).ok, true);
+
+    const duplicate = await commands.addBlockedIp({ ip: "203.0.113.92" });
+    assert.equal(duplicate.ok, false);
+    if (!duplicate.ok) assert.equal(duplicate.error.code, "CATALOG_CONFLICT");
+
+    const missing = await commands.removeBlockedIp({ ip: "203.0.113.99" });
+    assert.equal(missing.ok, false);
+    if (!missing.ok) assert.equal(missing.error.code, "FRAUD_LIST_ENTRY_NOT_FOUND");
+
+    const invalid = await commands.addBlockedIp({ ip: "no-es-ip" });
+    assert.equal(invalid.ok, false);
+    if (!invalid.ok) assert.equal(invalid.error.code, "VALIDATION_FAILED");
+  });
+});
