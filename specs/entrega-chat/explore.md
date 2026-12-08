@@ -177,6 +177,37 @@ flowchart TD
 2. `specs/checkout/design.md` menciona "unique order_issue open". Si `0004` lo crea, `0007` no debe duplicarlo; se usará `CREATE UNIQUE INDEX IF NOT EXISTS` y se verifica en apply.
 3. `sdd.paths.json` no incluye `**/features/entrega/**` ni `**/features/chat/**`. Sí incluye `db/migrations/**` y `**/app/api/v*/**`, así que el gate ya se dispara por la migración y las rutas; agregar las dos señales es tarea de apply (no se edita config en SOLO SPECS).
 
+## Propiedades del cambio
+
+- **Aditivo, cero destructivo.** `0007_entrega_chat.sql` solo agrega columnas, índices y **una** función; no crea tablas (el modelo vive en `0001`), no borra filas y no toca `0001`/`0002` ni `schema.sql` canónico (AC-M1).
+- **Módulos nuevos, no modificados.** `src/features/entrega/**` y `src/features/chat/**` **no existen hoy** (verificado: 0 archivos en el árbol). `src/lib/crypto/` tampoco existe: `data-keyring.ts` es nuevo (U0).
+- **Consume infra de Acceso sin modificarla:** `getSession` (`src/lib/session/get-session.ts`), `hashOpaqueToken`/`verifyOpaqueToken` (`src/lib/tokens/opaque-token.ts`), rate limit, error-contract.
+- **Un solo insumo de vecinos: el job `fulfillment/order.release`.** Payload verificado en `src/features/antifraud/data/jobs.ts:40-45` → `{ orderId, paymentId, releasedAt, via }`. Entrega no edita Antifraude, Pagos, Checkout ni Catálogo.
+- **Headers HTTP fuera de alcance.** `Referrer-Policy: no-referrer` + `Cache-Control: no-store` de `/pedido/:path*` los emite `src/proxy.ts` de Storefront (enmienda 3); Entrega **no** toca `next.config.ts` ni agrega middleware propio (AC-S9).
+- **Contratos sin implementación activa → fallo tipado, nunca simulación.** `ProviderFulfillmentPort` (Vemper) y `PaymentRefundPort` (Pagos) son puertos: sin adapter, `PROVIDER_PORT_UNAVAILABLE` y decisión de refund bloqueada; prohibido fingir entrega o acreditar desde el chat.
+- **`citext` disponible** en la BD para el contacto de soporte (`db/migrations/0001_baseline.sql:32`).
+- **`messages` queda sin uso:** existe en `0001`, no se borra, y esta fase no la lee, no la escribe y no le otorga grants.
+
+## Memoria previa consultada
+
+- `mem_search` (engram, proyecto `playnexstore`), query `"entrega chat fulfillment order.release 0007 keyring"` → **0 resultados** (2026-12-08, sesión de apply). No hay memoria previa que contradiga al repo.
+- La sesión de SOLO SPECS original corrió **sin `mem_*`** por pedido explícito (ver §0). Fuente de verdad: `specs/entrega-chat/{spec,design,tasks}.md`, `db/migrations/`, `src/` y `schema.sql` canónico.
+- Contrato de `order.release` reconfirmado contra el **código**, no contra memoria: `src/features/antifraud/data/jobs.ts:40-45`.
+
+## Blast radius (codegraph)
+
+`codegraph impact` / `codegraph explore` sobre los símbolos que esta fase **lee o hereda** (ninguno se modifica):
+
+| Símbolo | Símbolos afectados | Evidencia |
+|---|---|---|
+| `releaseStockForOrder` | 13 | `src/features/checkout/lib/stock.ts:61`; `antifraud/application/reject-hold.ts:38`; `antifraud/admin/commands.ts:147`; `checkout/lib/expire-order.ts:14,44`; `tests/checkout/expire-order.test.ts`; `tests/pagos/confirm-race.test.ts` |
+| `enqueueFraudJob` | 19 | `antifraud/data/jobs.ts:16`; `approve-hold.ts:24`; `admin/commands.ts:147`; `process-delay.ts:27`; `fraud-tick.ts:150`; `tests/antifraud/process-delay.test.ts` |
+| `createRefund` | 6 | `payments/lib/refunds.ts:24`; `antifraud/application/reject-hold.ts:38`; `antifraud/admin/commands.ts:147`; `tests/pagos/refunds.test.ts` |
+| `flattenForView` | 0 | **no existe** todavía; se crea en U2 (`entrega/domain/content-envelope.ts`) |
+
+- **Riesgo de adyacencia:** `reject-hold.ts:38` y `fraudAdminCommands:147` tocan **stock y reembolsos**. Esta fase no los edita, pero un cambio de contrato en `createRefund`/`releaseStockForOrder` los rompe; por eso el reembolso entra por `PaymentRefundPort` propio y `requestRefund` **no** reutiliza `createRefund` (AC-C10).
+- **Precedente de ruta de tick:** `src/app/api/internal/jobs/fraud-tick/route.ts` (Bearer + advisory lock). Se sigue el patrón, no se reimplementa distinto.
+
 ## 9. Evidencia de comandos (esta sesión)
 
 - `git status --short` → solo `schema.sql` / `notes.md` modificados por fuera (no se tocan).
@@ -188,3 +219,6 @@ flowchart TD
 ---
 
 📚 Referencias cargadas: `constitution.mdc`, `constitution-codigo.mdc`, `constitution-fases.mdc`, `sdd-workflow.mdc`, `sdd-pipeline.mdc`, `explore-first.mdc`, `project.mdc`, `codegraph.mdc`, `engram.mdc` (sin `mem_*` por pedido), `jobs-scheduling.md`, `database/SKILL.md`, `error-contract/SKILL.md`, `mutation-testing/SKILL.md`, `test-infra` (señal), `nextjs-reference` (rol por archivo), `frontend-layers.mdc`.
+
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1

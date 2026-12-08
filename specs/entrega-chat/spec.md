@@ -4,6 +4,14 @@
 > Explore: `explore.md` · Design: `design.md` · Tasks: `tasks.md` · Migración reservada: **`0007_entrega_chat.sql`** (aditiva y mínima; **no aplicada**).
 > Obedece `.cursor` completo. Lo que el repo diga gana sobre estas specs (`schema.sql`, `db/migrations/`, `src/`).
 
+## Paths en scope
+
+- `src/features/entrega/**`
+- `src/features/chat/**`
+- `src/lib/crypto/**`
+- `db/migrations/0007_entrega_chat.sql`
+- `src/app/api/internal/jobs/fulfillment-tick/**`
+
 ## Enmienda 2 (2026-12-08) — vinculante
 
 1. **Contacto del reembolso de invitado (Q-REFUND-GUEST-CONTACT, RESUELTA por el DEV):** la solicitud de reembolso de un invitado toma el **correo del pedido** (`orders.guest_email` → `conversations.guest_email`) y un **WhatsApp opcional** capturado en el formulario de solicitud (E.164 validado, **nunca logueado**, visible **solo** en Admin ORD, purgado **30 días después del estado terminal** del refund). El reembolso se coordina **fuera del sistema**: la spec solo registra estados.
@@ -285,4 +293,7 @@ Sin más diferidos. El anterior #3 (cifrado de `messages.kind='credential'`) **d
 
 📚 Referencias: `explore.md`, `specs/antifraude/{spec,design}.md`, `specs/pagos/{spec,design}.md`, `specs/checkout/design.md`, `specs/catalogo/{spec,design}.md`, `database/SKILL.md` (schema), `error-contract`, `jobs-scheduling`, `mutation-testing`, `test-infra`, `nextjs-reference`, `frontend-layers`.
 
-Aprobado por dev: 2026-12-08 sha256:662f3a670319
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
+
+Aprobado por dev: 2026-12-08 sha256:f2dac0b6a8c1
