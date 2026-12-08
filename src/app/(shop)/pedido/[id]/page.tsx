@@ -6,6 +6,8 @@ import {
 import { shopHomeMocks } from "../../../../../data/shop-home";
 import { OrderAccessPanel } from "@/features/checkout/components/order-access-panel";
 import { getOrderByAccessToken } from "@/features/checkout/lib/order-access";
+import { getOrderDeliveryView } from "@/features/entrega/application/get-order-delivery-view";
+import { OrderDeliverySection } from "@/features/entrega/components/order-delivery-section";
 import { OrderConfirmationView } from "@/features/order-confirmation/components/order-confirmation-view";
 import { OrderNotFound } from "@/features/order-confirmation/components/order-not-found";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
@@ -64,24 +66,29 @@ async function PedidoBody({ params }: PedidoPageProps) {
   // Token opaco de acceso (base64url largo) → panel real; ids mock cortos → confirmación UI.
   if (id.length >= 20) {
     let live;
+    let delivery: Awaited<ReturnType<typeof getOrderDeliveryView>>;
     try {
       live = await getOrderByAccessToken(getPool(), decodeURIComponent(id));
+      delivery = await getOrderDeliveryView({ token: decodeURIComponent(id) });
     } catch (err) {
       if (err instanceof BusinessError) return <OrderNotFound />;
       throw err;
     }
     return (
-      <OrderAccessPanel
-        token={id}
-        initial={{
-          publicCode: live.publicCode,
-          status: live.status,
-          total: live.total,
-          currency: live.currency,
-          expiresAt: live.expiresAt,
-          updatedAt: live.updatedAt,
-        }}
-      />
+      <div className="flex flex-col gap-4">
+        <OrderAccessPanel
+          token={id}
+          initial={{
+            publicCode: live.publicCode,
+            status: live.status,
+            total: live.total,
+            currency: live.currency,
+            expiresAt: live.expiresAt,
+            updatedAt: live.updatedAt,
+          }}
+        />
+        <OrderDeliverySection view={delivery} />
+      </div>
     );
   }
 

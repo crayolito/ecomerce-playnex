@@ -6,6 +6,8 @@
       "**/features/checkout/**",
       "**/features/payment*/**",
       "**/features/wallet/**",
+      "**/features/entrega/**",
+      "**/features/chat/**",
       "**/app/**/auth/**",
       "**/app/**/checkout/**",
       "**/app/api/cron/**",

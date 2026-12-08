@@ -1,0 +1,105 @@
+import {
+  DELIVERY_ALREADY_DONE,
+  DELIVERY_CONTENT_INVALID,
+  DELIVERY_ITEM_NOT_MANUAL,
+} from "../../../lib/errors/codes";
+import { BusinessError } from "../../../lib/errors/problem";
+import { insertAudit } from "../data/audit";
+import type { Queryable } from "../data/db";
+import { insertDeliveredDelivery, isUniqueViolation } from "../data/deliveries";
+import {
+  findOrderIdByItem,
+  listItemStatusesByOrder,
+  lockItemById,
+  markItemDelivered,
+} from "../data/order-items";
+import { applyOrderState, lockOrderForUpdate } from "../data/orders";
+import { buildManualEnvelope, normalizeManualFields } from "../domain/content-envelope";
+import { nextOrderState } from "../domain/order-state";
+import type { DeliveryField } from "../domain/types";
+import { sealContent } from "../infra/keyring";
+import { closeOnResolve } from "../../chat/application/close-on-resolve";
+
+export type ManualDeliveryResult = {
+  orderId: string;
+  itemId: string;
+  deliveryId: string;
+};
+
+/**
+ * TX-ManualDelivery (design §6.3). Corre dentro de una TX ya abierta.
+ * `actorUserId` viene de la sesión admin, nunca del body.
+ */
+export async function deliverManual(
+  db: Queryable,
+  input: {
+    itemId: string;
+    actorUserId: string;
+    fields: DeliveryField[];
+    ip: string | null;
+  },
+): Promise<ManualDeliveryResult> {
+  // Mismo orden de locks que TX-Release: pedido → ítem.
+  const orderId = await findOrderIdByItem(db, input.itemId);
+  if (!orderId) throw new BusinessError(DELIVERY_ITEM_NOT_MANUAL);
+  const order = await lockOrderForUpdate(db, orderId);
+  if (!order) throw new BusinessError(DELIVERY_ITEM_NOT_MANUAL);
+
+  const item = await lockItemById(db, input.itemId);
+  if (!item) throw new BusinessError(DELIVERY_ITEM_NOT_MANUAL);
+  if (item.fulfillmentType !== "manual_chat") {
+    throw new BusinessError(DELIVERY_ITEM_NOT_MANUAL);
+  }
+  if (item.fulfillmentStatus === "delivered") {
+    throw new BusinessError(DELIVERY_ALREADY_DONE);
+  }
+  if (item.fulfillmentStatus !== "awaiting_manual") {
+    throw new BusinessError(DELIVERY_ITEM_NOT_MANUAL);
+  }
+
+  const fields = normalizeManualFields(input.fields);
+  if (!fields) throw new BusinessError(DELIVERY_CONTENT_INVALID);
+
+  const contentEnc = sealContent(buildManualEnvelope(fields));
+
+  let deliveryId: string;
+  try {
+    deliveryId = await insertDeliveredDelivery(db, {
+      orderItemId: item.id,
+      source: "admin_manual",
+      contentEnc,
+      deliveredBy: input.actorUserId,
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new BusinessError(DELIVERY_ALREADY_DONE);
+    throw error;
+  }
+
+  if (!(await markItemDelivered(db, item.id, ["awaiting_manual"]))) {
+    throw new BusinessError(DELIVERY_ALREADY_DONE);
+  }
+
+  const statuses = await listItemStatusesByOrder(db, item.orderId);
+  const next = nextOrderState(
+    order.status,
+    statuses.map((row) => ({ status: row.status })),
+  );
+  if (next.kind === "transition") {
+    await applyOrderState(db, item.orderId, next);
+  }
+
+  await insertAudit(db, {
+    actorType: "user",
+    actorUserId: input.actorUserId,
+    action: "delivery.manual",
+    entityType: "order_item",
+    entityId: item.id,
+    after: { deliveryId },
+    ip: input.ip,
+  });
+
+  // AC-C8: la entrega manual resuelve la solicitud `manual_request` del ítem.
+  await closeOnResolve(db, { orderItemId: item.id });
+
+  return { orderId: item.orderId, itemId: item.id, deliveryId };
+}

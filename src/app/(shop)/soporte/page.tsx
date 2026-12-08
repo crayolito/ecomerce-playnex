@@ -1,11 +1,14 @@
 import { shopHomeMocks } from "../../../../data/shop-home";
 import { supportMocks } from "../../../../data/support";
+import type { SupportChannel } from "../../../../data/support.types";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
 import { WhyUsSection } from "@/features/shop-home/components/why-us-section";
 import { SupportChannelsSection } from "@/features/support/components/support-channels-section";
+import { getSupportContact } from "@/features/entrega/data/settings";
+import { getPool } from "@/lib/db/pool";
 
-export default function SupportPage() {
+export default async function SupportPage() {
   const {
     cartCount,
     currencyLabel,
@@ -17,7 +20,32 @@ export default function SupportPage() {
     copyright,
   } = shopHomeMocks;
 
-  const { copy, channels, trustFeatures } = supportMocks;
+  const { copy, channels: mockChannels, trustFeatures } = supportMocks;
+  const support = await getSupportContact(getPool());
+
+  // AC-S9/enmienda 2: los canales salen de `store_settings` (NULL = no se inventa).
+  const channels: SupportChannel[] = mockChannels.flatMap((channel) => {
+    if (channel.id !== "whatsapp") return [channel];
+    if (!support.whatsapp) return [];
+    return [
+      {
+        ...channel,
+        href: `https://wa.me/${support.whatsapp.replace(/\D/g, "")}`,
+      },
+    ];
+  });
+  if (support.email) {
+    channels.push({
+      id: "email",
+      icon: "chat",
+      tag: "Correo",
+      title: "Correo",
+      description: "Escribinos y te respondemos a la brevedad.",
+      buttonLabel: "Escribir por correo",
+      variant: "external-link",
+      href: `mailto:${support.email}`,
+    });
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

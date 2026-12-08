@@ -1,0 +1,379 @@
+import type { Queryable } from "../../entrega/data/db";
+import type { ChatStatus, ChatTopic, RefundStatus } from "../domain/types";
+
+export type ConversationRow = {
+  id: string;
+  userId: string | null;
+  guestEmail: string | null;
+  orderId: string | null;
+  orderItemId: string | null;
+  topic: ChatTopic;
+  status: ChatStatus;
+  note: string | null;
+  accessTokenHash: Buffer | null;
+  closedAt: Date | null;
+  createdAt: Date;
+};
+
+export type ConversationWithRefundRow = ConversationRow & {
+  refundId: string | null;
+  refundStatus: RefundStatus | null;
+  refundAmountBob: string | null;
+  refundDestination: "wallet" | "original_method" | null;
+  refundProcessedAt: Date | null;
+  orderCode: string | null;
+  clientEmail: string | null;
+};
+
+type RawRow = {
+  id: string;
+  user_id: string | null;
+  guest_email: string | null;
+  order_id: string | null;
+  order_item_id: string | null;
+  topic: ChatTopic;
+  status: ChatStatus;
+  note: string | null;
+  access_token_hash: Buffer | null;
+  closed_at: Date | null;
+  created_at: Date;
+  refund_id: string | null;
+  refund_status: RefundStatus | null;
+  refund_amount_bob: string | null;
+  refund_destination: "wallet" | "original_method" | null;
+  refund_processed_at: Date | null;
+  order_code: string | null;
+  client_email: string | null;
+};
+
+const SELECT_CONVERSATION = `SELECT c.id, c.user_id, c.guest_email::text AS guest_email, c.order_id,
+       c.order_item_id, c.topic, c.status, c.note, c.access_token_hash,
+       c.closed_at, c.created_at,
+       r.id AS refund_id, r.status AS refund_status, r.amount_bob::text AS refund_amount_bob,
+       r.destination AS refund_destination, r.processed_at AS refund_processed_at,
+       o.public_code AS order_code,
+       COALESCE(u.email::text, c.guest_email::text) AS client_email
+FROM conversations c
+LEFT JOIN LATERAL (
+  SELECT id, status, amount_bob, destination, processed_at
+  FROM refunds
+  WHERE conversation_id = c.id
+  ORDER BY created_at DESC
+  LIMIT 1
+) r ON true
+LEFT JOIN orders o ON o.id = c.order_id
+LEFT JOIN users u ON u.id = c.user_id`;
+
+function mapRow(row: RawRow): ConversationWithRefundRow {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    guestEmail: row.guest_email,
+    orderId: row.order_id,
+    orderItemId: row.order_item_id,
+    topic: row.topic,
+    status: row.status,
+    note: row.note,
+    accessTokenHash: row.access_token_hash,
+    closedAt: row.closed_at,
+    createdAt: row.created_at,
+    refundId: row.refund_id,
+    refundStatus: row.refund_status,
+    refundAmountBob: row.refund_amount_bob,
+    refundDestination: row.refund_destination,
+    refundProcessedAt: row.refund_processed_at,
+    orderCode: row.order_code,
+    clientEmail: row.client_email,
+  };
+}
+
+export async function insertConversation(
+  db: Queryable,
+  input: {
+    userId: string | null;
+    guestEmail: string | null;
+    orderId: string | null;
+    orderItemId: string | null;
+    topic: ChatTopic;
+    note: string | null;
+    accessTokenHash: Buffer | null;
+  },
+): Promise<ConversationRow | null> {
+  const result = await db.query<RawRow>(
+    `INSERT INTO conversations
+       (user_id, guest_email, order_id, order_item_id, topic, note, access_token_hash)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT DO NOTHING
+     RETURNING id, user_id, guest_email::text AS guest_email, order_id, order_item_id,
+               topic, status, note, access_token_hash, closed_at, created_at,
+               NULL::uuid AS refund_id, NULL::text AS refund_status,
+               NULL::text AS refund_amount_bob, NULL::text AS refund_destination,
+               NULL::timestamptz AS refund_processed_at, NULL::text AS order_code,
+               NULL::text AS client_email`,
+    [
+      input.userId,
+      input.guestEmail,
+      input.orderId,
+      input.orderItemId,
+      input.topic,
+      input.note,
+      input.accessTokenHash,
+    ],
+  );
+  const row = result.rows[0];
+  return row ? mapRow(row) : null;
+}
+
+export async function findConversationById(
+  db: Queryable,
+  id: string,
+): Promise<ConversationWithRefundRow | null> {
+  const result = await db.query<RawRow>(
+    `${SELECT_CONVERSATION} WHERE c.id = $1 LIMIT 1`,
+    [id],
+  );
+  const row = result.rows[0];
+  return row ? mapRow(row) : null;
+}
+
+export async function findOpenGeneralByUser(
+  db: Queryable,
+  userId: string,
+): Promise<ConversationWithRefundRow | null> {
+  const result = await db.query<RawRow>(
+    `${SELECT_CONVERSATION}
+     WHERE c.user_id = $1 AND c.topic = 'general' AND c.status = 'open'
+     ORDER BY c.created_at DESC LIMIT 1`,
+    [userId],
+  );
+  const row = result.rows[0];
+  return row ? mapRow(row) : null;
+}
+
+export async function findOpenByOrderIssue(
+  db: Queryable,
+  orderId: string,
+): Promise<ConversationWithRefundRow | null> {
+  const result = await db.query<RawRow>(
+    `${SELECT_CONVERSATION}
+     WHERE c.order_id = $1 AND c.topic = 'order_issue' AND c.status = 'open'
+     ORDER BY c.created_at DESC LIMIT 1`,
+    [orderId],
+  );
+  const row = result.rows[0];
+  return row ? mapRow(row) : null;
+}
+
+export async function findOpenByManualItem(
+  db: Queryable,
+  orderItemId: string,
+): Promise<ConversationWithRefundRow | null> {
+  const result = await db.query<RawRow>(
+    `${SELECT_CONVERSATION}
+     WHERE c.order_item_id = $1 AND c.topic = 'manual_request' AND c.status = 'open'
+     ORDER BY c.created_at DESC LIMIT 1`,
+    [orderItemId],
+  );
+  const row = result.rows[0];
+  return row ? mapRow(row) : null;
+}
+
+export async function listByUser(
+  db: Queryable,
+  userId: string,
+  input: { limit: number; offset: number },
+): Promise<ConversationWithRefundRow[]> {
+  const result = await db.query<RawRow>(
+    `${SELECT_CONVERSATION}
+     WHERE c.user_id = $1
+     ORDER BY c.created_at DESC
+     LIMIT $2 OFFSET $3`,
+    [userId, input.limit, input.offset],
+  );
+  return result.rows.map(mapRow);
+}
+
+export async function listByOrderId(
+  db: Queryable,
+  orderId: string,
+  input: { limit: number; offset: number },
+): Promise<ConversationWithRefundRow[]> {
+  const result = await db.query<RawRow>(
+    `${SELECT_CONVERSATION}
+     WHERE c.order_id = $1
+     ORDER BY c.created_at DESC
+     LIMIT $2 OFFSET $3`,
+    [orderId, input.limit, input.offset],
+  );
+  return result.rows.map(mapRow);
+}
+
+export async function listForAdmin(
+  db: Queryable,
+  input: { limit: number; offset: number },
+): Promise<ConversationWithRefundRow[]> {
+  const result = await db.query<RawRow>(
+    `${SELECT_CONVERSATION}
+     ORDER BY c.created_at DESC
+     LIMIT $1 OFFSET $2`,
+    [input.limit, input.offset],
+  );
+  return result.rows.map(mapRow);
+}
+
+/** `0` filas ⇒ caller decide (inexistente, ajeno o ya cerrada). */export async function closeOwnConversation(
+  db: Queryable,
+  input: { id: string; userId: string },
+): Promise<number> {
+  const result = await db.query(
+    `UPDATE conversations
+     SET status = 'closed', closed_at = now(), closed_by = $2, updated_at = now()
+     WHERE id = $1 AND status = 'open' AND user_id = $2`,
+    [input.id, input.userId],
+  );
+  return result.rowCount ?? 0;
+}
+
+export async function closeGuestConversation(
+  db: Queryable,
+  input: { id: string; tokenHash: Buffer },
+): Promise<number> {
+  const result = await db.query(
+    `UPDATE conversations
+     SET status = 'closed', closed_at = now(), closed_by = NULL, updated_at = now()
+     WHERE id = $1 AND status = 'open' AND access_token_hash = $2`,
+    [input.id, input.tokenHash],
+  );
+  return result.rowCount ?? 0;
+}
+
+export async function closeConversationAsAdmin(
+  db: Queryable,
+  input: { id: string; adminUserId: string },
+): Promise<number> {
+  const result = await db.query(
+    `UPDATE conversations
+     SET status = 'closed', closed_at = now(), closed_by = $2, updated_at = now()
+     WHERE id = $1 AND status = 'open'`,
+    [input.id, input.adminUserId],
+  );
+  return result.rowCount ?? 0;
+}
+
+/** Cierre determinístico por resolución (AC-C8): entrega manual del ítem. */
+export async function closeOpenByOrderItem(
+  db: Queryable,
+  orderItemId: string,
+): Promise<number> {
+  const result = await db.query(
+    `UPDATE conversations
+     SET status = 'closed', closed_at = now(), updated_at = now()
+     WHERE order_item_id = $1 AND topic = 'manual_request' AND status = 'open'`,
+    [orderItemId],
+  );
+  return result.rowCount ?? 0;
+}
+
+/** Cierre determinístico por resolución (AC-C8): refund `done|rejected`. */
+export async function closeOpenByConversation(
+  db: Queryable,
+  conversationId: string,
+): Promise<number> {
+  const result = await db.query(
+    `UPDATE conversations
+     SET status = 'closed', closed_at = now(), updated_at = now()
+     WHERE id = $1 AND status = 'open'`,
+    [conversationId],
+  );
+  return result.rowCount ?? 0;
+}
+
+export type ChatOrderRow = {
+  id: string;
+  userId: string | null;
+  guestEmail: string | null;
+  status: string;
+  accessTokenHash: Buffer | null;
+};
+
+const SELECT_CHAT_ORDER = `SELECT id, user_id, guest_email::text AS guest_email,
+       status, access_token_hash
+FROM orders`;
+
+function mapOrder(row: {
+  id: string;
+  user_id: string | null;
+  guest_email: string | null;
+  status: string;
+  access_token_hash: Buffer | null;
+}): ChatOrderRow {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    guestEmail: row.guest_email,
+    status: row.status,
+    accessTokenHash: row.access_token_hash,
+  };
+}
+
+export async function findOrderForChatById(
+  db: Queryable,
+  orderId: string,
+): Promise<ChatOrderRow | null> {
+  const result = await db.query<{
+    id: string;
+    user_id: string | null;
+    guest_email: string | null;
+    status: string;
+    access_token_hash: Buffer | null;
+  }>(`${SELECT_CHAT_ORDER} WHERE id = $1 LIMIT 1`, [orderId]);
+  const row = result.rows[0];
+  return row ? mapOrder(row) : null;
+}
+
+export async function findOrderForChatByTokenHash(
+  db: Queryable,
+  tokenHash: Buffer,
+): Promise<ChatOrderRow | null> {
+  const result = await db.query<{
+    id: string;
+    user_id: string | null;
+    guest_email: string | null;
+    status: string;
+    access_token_hash: Buffer | null;
+  }>(`${SELECT_CHAT_ORDER} WHERE access_token_hash = $1 LIMIT 1`, [tokenHash]);
+  const row = result.rows[0];
+  return row ? mapOrder(row) : null;
+}
+
+export type ChatItemRow = {
+  id: string;
+  orderId: string;
+  fulfillmentStatus: string;
+  fulfillmentType: string;
+};
+
+export async function findItemForChat(
+  db: Queryable,
+  itemId: string,
+): Promise<ChatItemRow | null> {
+  const result = await db.query<{
+    id: string;
+    order_id: string;
+    fulfillment_status: string;
+    fulfillment_type: string;
+  }>(
+    `SELECT id, order_id, fulfillment_status, fulfillment_type
+     FROM order_items WHERE id = $1 LIMIT 1`,
+    [itemId],
+  );
+  const row = result.rows[0];
+  return row
+    ? {
+        id: row.id,
+        orderId: row.order_id,
+        fulfillmentStatus: row.fulfillment_status,
+        fulfillmentType: row.fulfillment_type,
+      }
+    : null;
+}

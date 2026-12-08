@@ -79,6 +79,28 @@ $$;
 
 
 --
+-- Name: purge_refund_guest_contact(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.purge_refund_guest_contact() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  purged integer;
+BEGIN
+  UPDATE refunds
+     SET guest_whatsapp = NULL, updated_at = now()
+   WHERE guest_whatsapp IS NOT NULL
+     AND status IN ('done', 'rejected')
+     AND COALESCE(processed_at, updated_at) <= now() - interval '30 days';
+  GET DIAGNOSTICS purged = ROW_COUNT;
+  RETURN purged;
+END;
+$$;
+
+
+--
 -- Name: round_up_to_step(numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -293,7 +315,9 @@ CREATE TABLE public.conversations (
     closed_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    note text,
     CONSTRAINT ck_conv_issue_needs_order CHECK (((topic <> 'order_issue'::text) OR (order_id IS NOT NULL))),
+    CONSTRAINT ck_conv_note_length CHECK (((note IS NULL) OR ((length(note) >= 1) AND (length(note) <= 280)))),
     CONSTRAINT ck_conv_party CHECK (((user_id IS NOT NULL) OR (guest_email IS NOT NULL))),
     CONSTRAINT conversations_status_check CHECK ((status = ANY (ARRAY['open'::text, 'closed'::text]))),
     CONSTRAINT conversations_topic_check CHECK ((topic = ANY (ARRAY['manual_request'::text, 'order_issue'::text, 'general'::text])))
@@ -894,7 +918,9 @@ CREATE TABLE public.refunds (
     processed_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    guest_whatsapp text,
     CONSTRAINT ck_refund_done CHECK (((status <> 'done'::text) OR ((processed_by IS NOT NULL) AND (processed_at IS NOT NULL)))),
+    CONSTRAINT ck_refund_guest_whatsapp_e164 CHECK (((guest_whatsapp IS NULL) OR (guest_whatsapp ~ '^\+[1-9][0-9]{7,14}$'::text))),
     CONSTRAINT refunds_amount_bob_check CHECK ((amount_bob > (0)::numeric)),
     CONSTRAINT refunds_destination_check CHECK ((destination = ANY (ARRAY['wallet'::text, 'original_method'::text]))),
     CONSTRAINT refunds_status_check CHECK ((status = ANY (ARRAY['requested'::text, 'done'::text, 'rejected'::text])))
@@ -992,6 +1018,11 @@ CREATE TABLE public.store_settings (
     reservation_ttl_minutes integer DEFAULT 15 NOT NULL,
     updated_by uuid,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    manual_fulfillment_alert_minutes integer DEFAULT 20 NOT NULL,
+    support_email public.citext,
+    support_whatsapp text,
+    CONSTRAINT ck_settings_manual_alert_minutes CHECK (((manual_fulfillment_alert_minutes >= 15) AND (manual_fulfillment_alert_minutes <= 30))),
+    CONSTRAINT ck_settings_support_whatsapp_e164 CHECK (((support_whatsapp IS NULL) OR (support_whatsapp ~ '^\+[1-9][0-9]{7,14}$'::text))),
     CONSTRAINT store_settings_default_commission_pct_check CHECK ((default_commission_pct >= (0)::numeric)),
     CONSTRAINT store_settings_id_check CHECK (id),
     CONSTRAINT store_settings_low_stock_threshold_check CHECK ((low_stock_threshold >= 0)),
@@ -1627,6 +1658,13 @@ CREATE INDEX ix_conversations_order ON public.conversations USING btree (order_i
 
 
 --
+-- Name: ix_conversations_order_item; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_conversations_order_item ON public.conversations USING btree (order_item_id) WHERE (order_item_id IS NOT NULL);
+
+
+--
 -- Name: ix_conversations_user; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1694,6 +1732,20 @@ CREATE INDEX ix_messages_conversation ON public.messages USING btree (conversati
 --
 
 CREATE INDEX ix_messages_unread ON public.messages USING btree (conversation_id) WHERE (read_at IS NULL);
+
+
+--
+-- Name: ix_order_items_awaiting_manual; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_order_items_awaiting_manual ON public.order_items USING btree (updated_at) WHERE (fulfillment_status = 'awaiting_manual'::text);
+
+
+--
+-- Name: ix_order_items_failed; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_order_items_failed ON public.order_items USING btree (updated_at) WHERE (fulfillment_status = 'failed'::text);
 
 
 --
@@ -1900,6 +1952,20 @@ CREATE UNIQUE INDEX uq_categories_slug_active ON public.categories USING btree (
 
 
 --
+-- Name: uq_conversations_one_open_general_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_conversations_one_open_general_user ON public.conversations USING btree (user_id) WHERE ((status = 'open'::text) AND (topic = 'general'::text) AND (user_id IS NOT NULL));
+
+
+--
+-- Name: uq_conversations_one_open_manual_request; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_conversations_one_open_manual_request ON public.conversations USING btree (order_item_id) WHERE ((status = 'open'::text) AND (topic = 'manual_request'::text) AND (order_item_id IS NOT NULL));
+
+
+--
 -- Name: uq_conversations_one_open_order_issue; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2023,6 +2089,13 @@ CREATE UNIQUE INDEX uq_provider_orders_external ON public.provider_orders USING 
 --
 
 CREATE UNIQUE INDEX uq_provider_orders_one_live ON public.provider_orders USING btree (order_item_id) WHERE (status = ANY (ARRAY['pending'::text, 'processing'::text, 'completed'::text, 'unknown'::text]));
+
+
+--
+-- Name: uq_refunds_one_active_per_conversation; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_refunds_one_active_per_conversation ON public.refunds USING btree (conversation_id) WHERE ((conversation_id IS NOT NULL) AND (status = ANY (ARRAY['requested'::text, 'done'::text])));
 
 
 --
@@ -2675,6 +2748,7 @@ ALTER TABLE ONLY public.webhook_events
 \unrestrict dbmate
 
 
+
 --
 -- Dbmate schema migrations
 --
@@ -2685,4 +2759,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0003'),
     ('0004'),
     ('0005'),
-    ('0006');
+    ('0006'),
+    ('0007');

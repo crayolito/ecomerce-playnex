@@ -1,9 +1,5 @@
-import type { CredentialField } from "../../../../data/order-confirmation.types";
+export type CredentialFieldLike = { label: string; value: string };
 
-/**
- * Arma el texto plano para copiar al portapapeles.
- * Un campo por línea: "Label: valor".
- */
-export function formatCredentialsText(fields: CredentialField[]): string {
+export function formatCredentialsText(fields: ReadonlyArray<CredentialFieldLike>): string {
   return fields.map((field) => `${field.label}: ${field.value}`).join("\n");
 }
