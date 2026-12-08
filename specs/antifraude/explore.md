@@ -99,7 +99,7 @@ Bandas: score ≥ 31 → demora (si minutos &gt; 0); ≥ 51 **o** monto ≥ manu
 
 ---
 
-## CodeGraph / blast radius
+## Blast radius (codegraph)
 
 | Símbolo / contrato | Impacto |
 |---|---|
@@ -224,7 +224,7 @@ Nivel B **no** es diferido. `0006` **no** es diferido (número fijo).
 
 ---
 
-Lectura: .cursor/rules/constitution-codigo.mdc 2ec5e90d
-Lectura: .cursor/rules/herramientas-detalle.mdc 417c72cd
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
 
 📚 Referencias cargadas: [constitution-codigo, herramientas-detalle, schema.sql orders/payments/jobs/audit_log/exchange_rates, notes.md data-safety, specs/pagos evento post_payment, specs/checkout 0004, specs/catalogo freeze FX, specs/acceso, docs/referencia antifraude virtumall+vemper, jobs-scheduling, data-safety]

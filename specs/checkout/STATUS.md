@@ -5,7 +5,7 @@
 | Artefacto | Estado |
 |---|---|
 | `explore.md` / `spec.md` / `design.md` / `tasks.md` | En disco; sello en `spec.md`: `Aprobado por dev: 2026-12-06 sha256:3b49d58fb32f` |
-| Código / mig `0004` | **HECHO** en main (`411b07d`…`e918062` + IDOR `7fb1de3` + BOM probe `f39e48c`) |
+| Código / mig `0004` | **HECHO** en main (`3204e9b`…`a315825` + IDOR `633141d` + BOM probe `ca0f307`) |
 | `tasks.md` U0–U6 | Marcadas `[x]` (incl. tarea 21 suite PG + sdd:verify) |
 | Gate | **SELLADO** vía línea de aprobación en `spec.md` (no re-sellar en esta sesión) |
 
@@ -15,11 +15,11 @@
 
 | Ítem | Evidencia | Veredicto |
 |---|---|---|
-| Apply U0–U6 | Commits `411b07d`, `b7f4cab`, `3a5db4c`, `bab47bf`, `1ccf899`, `e918062` | HECHO |
-| IDOR token A≠B | `tests/checkout/order-access.test.ts` («token pedido A no abre pedido B»); fix `7fb1de3` | HECHO |
-| BOM `pg-cluster-probe` | `f39e48c`; file hoy empieza `23 21` (`#!`), sin UTF-8 BOM | HECHO |
+| Apply U0–U6 | Commits `3204e9b`, `fd85c2c`, `14046c4`, `1e50dd0`, `587aa6f`, `a315825` | HECHO |
+| IDOR token A≠B | `tests/checkout/order-access.test.ts` («token pedido A no abre pedido B»); fix `633141d` | HECHO |
+| BOM `pg-cluster-probe` | `ca0f307`; file hoy empieza `23 21` (`#!`), sin UTF-8 BOM | HECHO |
 | Dueño `orders.status='expired'` | `src/features/checkout/lib/expire-order.ts:19-22` (`expireOrder`) | Checkout escribe |
-| Liberación stock | `releaseStockForOrder` (`stock.ts:61-70`) **no** filtra `orders.status`; `expireOrder` solo llama tras `pending_payment→expired`. En `paid`, `confirmPayment` **no** toca `stock_units`/`reserved_until`. Sin sweeper por `reserved_until` en `src/` | DEFECTO latente (ver antifraude) |
+| Liberación stock | `releaseStockForOrder` filtra `orders.status IN ('expired','cancelled')` (`stock.ts`); `paid` = no-op. `expireOrder` libera tras `pending_payment→expired`. `confirmPayment` **no** limpia `reserved_until` en `paid`. Sin sweeper por `reserved_until` en `src/` | Filtro **HECHO** (AC-E / AC-G5); queda TTL/`allocated` en paid |
 
 ## Decisiones (sin reabrir)
 
@@ -52,11 +52,14 @@
 2. email_verified_at — Acceso
 3. order.release — Entrega
 
-## Defectos abiertos (código; no corregidos en esta sesión)
+## Defectos / deuda abiertos
 
-1. **Stock reserved post-paid:** `releaseStockForOrder` no une `orders.status`; `paid` no limpia/`null` `reserved_until` ni pasa unidades a estado no-liberable. Hoy no hay sweeper TTL → pérdida activa no demostrada; hueco **bloquea** demora/retención Antifraude > TTL (arreglo esperado en Checkout/Pagos, no en esta carpeta).
+1. **Stock post-paid (parcial):** filtro de release **cerrado** (`expired`\|`cancelled`). Queda: en transición a `paid`, limpiar/`null` `reserved_until` o pasar a estado no-liberable por TTL (`allocated`/`sold`) — diseño Antifraude (no implementado aquí). Sin sweeper TTL en `src/`.
+2. **Orquestación expire vía Pagos:** `pagos-tick` sigue invocando `sweepExpireJobs` (único disparador TTL hoy). Dueño de `expired` = Checkout; **deuda de orquestación** — no mover hasta exista tick/cron de Checkout. Ver `specs/pagos/STATUS.md` / `tasks.md`.
+
+> Contrato Checkout sellado: **AC-E** («expire condicional; no-op si paid»). El filtro en `releaseStockForOrder` refuerza ese invariante; **no** requiere re-aprobación. AC-G5 (Antifraude) ya exigía el filtro de status.
 
 ## Commit de este STATUS
 
-- Pathspec: `specs/checkout/STATUS.md` únicamente
+- Pathspec: `specs/checkout/STATUS.md` (junto al fix stock / verify)
 - Autor: identidad git local · sin Co-authored-by · sin `--no-verify`

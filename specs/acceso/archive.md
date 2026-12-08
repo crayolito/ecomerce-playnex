@@ -1,7 +1,7 @@
 # Archive — Acceso (DAL + sesión + roles)
 
 > Feature: `acceso` · Repo: PlayNexStore `ecommerce` · Archivada: 2026-12-02  
-> Estado verify: **PASS con deuda** · Código: `0be147f` · Cierre de docs: `f7bed23` · **sin diff de código** vs HEAD.  
+> Estado verify: **PASS con deuda** · Código: `516d743` · Cierre de docs: `8885817` · **sin diff de código** vs HEAD.  
 > Recibo `npm run sdd:verify`: **exit 0** · tree `4a1cae07ac1a` · gates **7/7** verdes.  
 > Gate: spec sellado `2026-12-02 sha256:c5a63831e3ad` (ver §9).  
 > ⚠️ **Deploy bloqueado por un defecto preexistente y ajeno a Acceso** → §7.
@@ -210,7 +210,7 @@ Error occurred prerendering page "/cuenta/ordenes".
 |---|---|
 | Causa | `new Date()` en `useMemo` de un Client Component prerenderizado: `src/features/account/components/subscription-renewal-bar.tsx:28` |
 | Config que lo activa | `cacheComponents: true` en `next.config.ts` |
-| ¿Es de Acceso? | **No.** Preexistente: cero diff vs HEAD (`f7bed23`). Acceso no toca `src/features/account/**`. |
+| ¿Es de Acceso? | **No.** Preexistente: cero diff vs HEAD (`8885817`). Acceso no toca `src/features/account/**`. |
 | Owner | Feature **account/UI** (no Acceso) |
 | Fix aplicado | `use(io())` de `next/cache` en la barra (suspende en prerender, lee "hoy" al hidratar) + `<Suspense fallback={<SubscriptionRenewalBarSkeleton />}>` en `order-list-item.tsx` con skeleton de la **misma** caja (`mt-2 space-y-1.5` / `h-1.5 bg-bg` / label `text-xs`) → sin layout shift |
 | Verificación | `npm run build` exit 0; `/cuenta/ordenes` se prerenderiza con el skeleton y la barra resuelve al hidratar. `tsc`, `lint` (0 errors) y `test:account-progress` verdes |
@@ -225,11 +225,11 @@ Documentado en `specs/tooling-verify/spec.md` (Must 5) — este fix cierra un bl
 
 ```bash
 # Revertir el commit de la feature (incluye deps, migración, tests y scripts)
-git revert --no-edit 0be147f
+git revert --no-edit 516d743
 ```
 
-- `f7bed23` solo actualiza `specs/base/STATUS.md`; no hace falta revertirlo para desactivar Acceso.
-- El revert también quita `specs/acceso/**` (se agregaron en `0be147f`). Si querés conservar los artefactos SDD como registro, recuperalos después con `git checkout 0be147f -- specs/acceso`; no son runtime.
+- `8885817` solo actualiza `specs/base/STATUS.md`; no hace falta revertirlo para desactivar Acceso.
+- El revert también quita `specs/acceso/**` (se agregaron en `516d743`). Si querés conservar los artefactos SDD como registro, recuperalos después con `git checkout 516d743 -- specs/acceso`; no son runtime.
 - El revert devuelve `pg` a `devDependencies` y quita `server-only` / `@node-rs/argon2`; el lockfile queda coherente.
 
 ### Base de datos (`0002`)
@@ -266,7 +266,7 @@ npm run sdd:verify  # recibo del árbol revertido
 | Sello del gate | `Aprobado por dev: 2026-12-02 sha256:c5a63831e3ad` |
 | Digest recalculado del `spec.md` actual | `c5a63831e3ad` — **coincide** (válido) |
 | Recibo verify | tree `4a1cae07ac1a49b2b2ed7984ca8c9fb4b8b3dc30`, HEAD `f7bed2305165…` |
-| Estado del árbol | código **sin diff** vs `f7bed23`; solo se agregaron `specs/acceso/archive.md` y la marca de archive en `tasks.md` |
+| Estado del árbol | código **sin diff** vs `8885817`; solo se agregaron `specs/acceso/archive.md` y la marca de archive en `tasks.md` |
 
 | Gate del recibo | Exit |
 |---|---|

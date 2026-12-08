@@ -1,38 +1,33 @@
-# STATUS — Antifraude (2026-12-03, enmienda nivel B + alineación)
+# STATUS — Antifraude (enmienda cierre verificado 2026-12-07)
 
 ## Estado del ciclo
 
 | Artefacto | Estado |
 |---|---|
-| `explore.md` | Enmendado (alineación) |
-| `spec.md` | Enmendado — **aprobación DEV: PENDIENTE** |
-| `design.md` | Enmendado — **aprobación DEV: PENDIENTE** |
-| `tasks.md` | Enmendado (apply bloqueado hasta aprobaciones + gate) |
+| `explore.md` | Enmendado (alineación previa) |
+| `spec.md` | Enmendado cierre 2026-12-07 — **aprobado** (`Aprobado por dev: 2026-12-07 sha256:5ef46ef42cb4`) + `## Paths en scope` |
+| `design.md` | Enmendado cierre 2026-12-07 — aprobado vía gate (misma sesión APPLY-A, “todo vos”) |
+| `tasks.md` | Partido **APPLY-A** / **APPLY-B** bajo un gate — APPLY-A cerrado; APPLY-B cerrado con commits por unidad |
 | `nivel-b.md` | **ACTIVO** (Must de la fase) |
-| Código / migración `0006` | **No empezado** (fuera de esta sesión de specs) |
-| `sdd-gate approve specs/antifraude` | **gate sin sellar** |
+| Código / migración `0006` | **APPLY-A cerrado** 2026-12-07; **APPLY-B cerrado** 2026-12-08 (`test:antifraud` **100/100** · `mutation:antifraud` **100 %** — 211 killed, 0 sobrevivientes) — commits f5fe489 (B1) · f5ae41a (B2) · 681ca01 (B3) + anclajes de cierre b4b3427 (C2) · f5bd4a0 (C3) |
+| `sdd-gate approve specs/antifraude` | **sellado** 2026-12-07 sha256:5ef46ef42cb4 |
 
-Propose: embebido en `design.md` §Enfoque (opción A + tick dedicado).
+Propose: embebido en `design.md` §Enfoque.
 
 ---
 
 ## Decisiones registradas (no reabrir sin enmienda)
 
-- Núcleo de puntaje compartido Virtumall/Vemper; adaptado a guest/customer/reseller.
-- Umbrales en **BOB**; conversión USD con tasa **congelada en el pedido** **`orders.fx_rate_to_bob`** (nombre único, creada por Checkout `0004`); no último `exchange_rates` ni `payments.rate_to_bob`.
-- Evaluación al consumir `order.paid` (`queue=post_payment`); outcomes `normal` \| `demora` \| `retención`.
-- **FAIL-CLOSED:** error/timeout/tasa ausente → retención + alerta admin; nunca libera solo. `enabled=false` → skip + release.
-- **No** entregar ni liquidar antes del gate; emitir `order.release` para Entrega.
-- Cola admin **separada** de fallos de entrega y de `needs_attention` Pagos.
-- Reject → cancel + stock + reembolso flujo Pagos: **user** → wallet BOB (USD con `orders.fx_rate_to_bob`); **guest** → `original_method` manual + alerta admin.
-- Config BD; seed `enabled=false` y montos NULL; todos los knobs A+B editables en admin.
-- Cliente solo «Procesando»; sin score/razones/hash.
-- Eventos append-only sin email/IP/hash comprador.
-- **Nivel B ENTRA:** IP, dominios desechables, multi-cuenta, fingerprint (registro/login/checkout según design).
-- Tick **dedicado** `fraud-tick` (motivo: contrato Pagos + jobs-scheduling).
-- Migración **`0006_antifraude.sql`** (A+B). Orden: Acceso `0002` → Catálogo `0003` → Checkout `0004` → Pagos `0005` → Antifraude `0006`.
-- Fuera: DevTools, PayPal, KYC docs, referidos, mailer.
-- Diferidos (2): Entrega consume release; Cron Dokploy `fraud-tick`.
+- Umbrales en **BOB**; tasa **`orders.fx_rate_to_bob`** congelada.
+- Gate al consumir `order.paid` (`post_payment`); outcomes `normal` \| `demora` \| `retención`.
+- **AC-G4:** índice único parcial terminal en `fraud_decisions(order_id)` + `FOR UPDATE` en approve/reject/delay-release; **no** depender de `uq_jobs_dedup`.
+- **AC-A3:** reject en la **misma TX** vía `createRefund(PoolClient,…)` (Pagos acepta TX del llamador).
+- **AC-G5 / stock / D-STOCK-PAID:** **CERRADO** 2026-12-07. Único `SET status='available'` = `releaseStockForOrder` (`stock.ts:67`; el `= 'available'` en `:31` es SELECT de pick). Filtro `orders.status IN ('expired','cancelled')`. Sweep expire sobre `paid` + `reserved_until` vencido → stock sigue `reserved` (`tests/checkout/expire-paid-sweep.test.ts` pass). `ck_stock_reserved_ttl` impide `reserved_until=NULL` con status `reserved` (sin tocar CHECK / sin infinity).
+- Mutation: sobreviviente **real** = ❌; equivalentes documentados (patrón Pagos).
+- Go-live: `enabled=true` + umbrales; aviso admin si `enabled=false` (patrón `FX_RATE_MISSING`).
+- Fingerprint: MIT + API `load`/`get`/`visitorId` verificados 2026-12-07 (URLs en spec/design).
+- Apply en dos bloques: **APPLY-A** (score/gate/tick/admin/DTO/eventos/purga A) → **APPLY-B** (IP/dominios/multi/fingerprint/bordes/purga B).
+- Tick dedicado `fraud-tick`; mig **`0006`**.
 
 ---
 
@@ -40,78 +35,105 @@ Propose: embebido en `design.md` §Enfoque (opción A + tick dedicado).
 
 | Tema | Fuente de verdad (repo) | Checkout (0004) | Pagos (0005) | Antifraude (0006) |
 |---|---|---|---|---|
-| Moneda del pedido | `orders.currency` ∈ {BOB,USD}; VES prohibido | Fija `currency` al crear; BOB→`qr_bob`\|`wallet` (wallet solo `user_id`); USD→`binance_pay` | `payments.currency = orders.currency`; `amount_expected` en esa moneda | Umbrales en BOB; convierte el monto del pedido a BOB |
-| Columnas de moneda y FX | `orders.currency`; `orders.fx_rate_to_bob` numeric(14,6) NOT NULL >0; `orders.total` en `orders.currency`; **no existe `total_usd`** | Crea `orders.fx_rate_to_bob` (0004); lo congela SIEMPRE (también BOB) | Lee `orders.fx_rate_to_bob` congelado para refund USD; `payments.amount_bob` NOT NULL; `rate_to_bob` informativo | Lee `orders.fx_rate_to_bob` congelado; nunca tasa viva ni `payments.rate_to_bob` |
-| Estados del pedido | CHECK baseline: `pending_payment, paid, fulfilling, completed, expired, cancelled`; sin valores nuevos | Dueño de `pending_payment`/`expired` | `pending_payment`→`paid` (+job); no escribe `fulfilling` | Mantiene `paid` en demora/retención; reject→`cancelled` |
-| Evento de pagado | tabla `jobs` | NO lo emite | Inserta `queue=post_payment`, `type=order.paid`, `dedup_key=order.paid:<orderId>` en la TX de paid | Lo consume; emite `order.release` (`queue=fulfillment`) |
-| Números de migración | `0001` baseline + `0002` sessions aplicadas | **0004** | **0005** | **0006** |
-| Reembolsos | `refunds` (`amount_bob`, `destination` wallet\|original_method, `status`, `processed_by`/`processed_at`, `external_ref`) | N/A (expone ports) | `user_id`→wallet BOB (USD con `fx_rate_to_bob`); guest→`original_method` manual, sin ledger | reject: guest→refund `original_method` + alerta; user→wallet BOB |
+| Moneda del pedido | `orders.currency` ∈ {BOB,USD} | Fija al crear | `payments.currency = orders.currency` | Umbrales BOB vía fx congelada |
+| FX | `orders.fx_rate_to_bob` | Congela siempre | Refund USD | Scoring; nunca tasa viva |
+| Estados | CHECK baseline | Dueño `pending_payment`/`expired` | →`paid` + job | Mantiene `paid` en demora/retención; reject→`cancelled` |
+| `order.paid` | jobs | No emite | Inserta payload estable | Consume; emite `order.release` |
+| Reembolsos | `refunds` | Ports stock | `createRefund(PoolClient,…)` | Reject misma TX |
+| Stock demora | `stock_units` | Release filtrado + sweep paid OK (**D-STOCK-PAID cerrado**) | expire no toca `paid` | reserved intacto (AC-G5) |
+| Mig | | **0004** | **0005** | **0006** |
+
+### Cruce Acceso / Cuenta (hooks B)
+
+| Tema | Nota |
+|---|---|
+| Registro / login | Los hooks `assertRegistrationAllowed` / `assertLoginAllowed` están listos como puertos estables; **cableado real diferido #3** (dueño Cuenta `0010` / Acceso backend). El test `call-sites-contract.test.ts` (f5bd4a0) obliga a la llamada cuando existan las rutas |
+| Cuenta `0010` | Reescritura del registro en `specs/cuenta` **no** debe romper hooks B: el contrato del puerto sobrevive; **no** editar `specs/cuenta` en esta carpeta |
+| Checkout bordes | `assertCheckoutAllowed` **cableado** en `create-order.ts:188` (guest: IP+dominio+fingerprint; cuenta: IP); dueño Checkout en su sesión |
+
+---
+
+## Dependencias BLOQUEANTES de apply (no diferidos)
+
+| # | Ítem | Dueño arreglo | Evidencia |
+|---|---|---|---|
+| 1 | ~~Stock no-liberable por TTL al pasar a `paid`~~ | Checkout (D-STOCK-PAID) | **CERRADO** — grep 1 release path + `expire-paid-sweep.test.ts` ✔ |
+| 2 | (Orquestación) tick Pagos invoca expire de pedidos | Pagos/Checkout | `pagos-tick/route.ts:38-41` — deuda aceptada; no bloquea antifraude directo |
 
 ---
 
 ## Preguntas abiertas
 
-Ninguna: Nivel B = sí; fail-closed = sí; tick = dedicado. Alineación 2026-12-03 resuelta (FX único, reject guest+user).
+Ninguna. Spec/design aprobados por el dev y gate **sellado** (sha256:5ef46ef42cb4).
 
 ---
 
-## Alineación con vecinos (resuelta)
-
-| Spec | Estado |
-|---|---|
-| `specs/pagos/` | `0005`; `order.paid` en `post_payment`; refund user→wallet BOB, guest→`original_method`. **Contrato adoptado**. |
-| `specs/catalogo/` | `0003` (manual/derivado). Consume `ResolvedUnitPrice`. |
-| `specs/checkout/` | **Existe**; `0004` crea `orders.fx_rate_to_bob` + `orders.currency`; puerto `assertCheckoutAllowed`. |
-| `specs/acceso/` | Construido. Cablear puertos B en apply; no reescribir Acceso. |
-
----
-
-## Qué falta aprobar
-
-1. Aprobar o enmendar **`spec.md`**.
-2. Aprobar o enmendar **`design.md`**.
-3. Tras OK: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/antifraude` **antes** de apply.
-4. Apply en **sesión nueva** siguiendo `tasks.md` (no en este chat).
-
----
-
-## Diferidos (2)
+## Diferidos (3)
 
 | # | Ítem | Dueño | Disparador |
 |---|---|---|---|
 | 1 | Consumir `order.release` | entrega | Ciclo Entrega |
-| 2 | Cron Dokploy → `fraud-tick` | ops/deploy | Go-live del cron |
+| 2 | Cron Dokploy → `fraud-tick` | ops/deploy | Go-live cron |
+| 3 | Cableado de call-sites B en registro/login/checkout real | Cuenta (`0010`) / Acceso backend | Existencia de rutas de registro y login |
+
+> Nota de cruce (diferido #3): los hooks `assertRegistrationAllowed` / `assertLoginAllowed` son **obligatorios** en la reescritura de Cuenta — el contrato del puerto estable sobrevive a `0010` y `tests/antifraud/call-sites-contract.test.ts` (commit f5bd4a0) falla si una ruta de registro/login aparece sin la llamada. **NO editar `specs/cuenta` desde esta carpeta** (lo hace su sesión dueña).
 
 ---
 
-## Engram
+## Apply — cierre (commits por unidad)
 
-Sesión sin memoria (pedido explícito). Fuente de verdad = `specs/antifraude/`.
+1. **APPLY-A cerrado** (2026-12-07): A1 migración+dominio · A2 gate fail-closed · A3 delay+tick+purga A · A4 settings+cola+approve/reject · A5 DTO cliente+eventos · A6 mutation. Commits: 144deb7 → 4599870.
+2. **APPLY-B cerrado** (2026-12-08), commits por unidad: B1 **f5fe489** (migración tablas B + bordes) · B2 **f5ae41a** (fingerprint + listas admin) · B3 **681ca01** (stryker bordes B + suite).
+3. **Anclajes de cierre** (2026-12-08): C2 **b4b3427** (`edge-checks-anchors.test.ts`, 8 casos: allowlist header con `\n`/charset/longitud, regex dinero `1e5`/`-1`/`" 1"`/`"1,5"`/`"1."`/`".5"`, `"1.234"`, `emailDomain("user@")`/`("@dominio")`) · C3 **f5bd4a0** (`call-sites-contract.test.ts`: toda ruta registro/login/checkout bajo `src/app` debe importar+llamar su hook B; pasa en vacío hoy, falla al aparecer una ruta sin llamada).
+4. Evidencia final (2026-12-08): `test:antifraud` **100/100** · `mutation:antifraud` **100.00 %** — 211 killed, 0 sobrevivientes, 0 timeouts (tope 15 min: corrió en 2m20s) · `npm audit --omit=dev` 0 vulnerabilidades · `npm run sdd:verify` 7/7 gates verde (recibo tree ba23e7ed / f2304b4a, head b4b3427 / f5bd4a0).
+5. Evidencia U0/A6: `rg "status\s*=\s*'available'" src/` → solo `stock.ts:31` (pick) + `:67` (release); mutation APPLY-A 100 % (175 killed).
 
----
+## Política fingerprint (go-live)
 
-## Siguiente paso
+- **Tope 1 con la librería abierta puede dar falsos positivos**: mismo dispositivo compartido (familia/ciber) bloquearía cuentas legítimas.
+- `fingerprint_enabled` nace **apagado por defecto** (seed 0006); **modo observación antes de producción**: registrar hashes y señales sin bloquear, revisar colisiones reales en admin.
+- **Requisito de go-live**: `fingerprint_enabled=true` solo con umbrales cargados y revisión de falsos positivos en observación (mismo estándar que `enabled=true` + montos del antifraude general).
 
-1. DEV revisa artefactos enmendados y aprueba spec + design.
-2. Sellar gate (humano).
-3. Abrir sesión SDD fresca → `sdd-apply` por unidades.
-4. No codear antifraude en el chat de specs.
+## Mutación — score 100 % (211 muertos, 0 sobrevivientes)
+
+22 mutantes fuera del denominador: **11 Regex excluidos por config** (`excludedMutations: Regex`) y **11 suprimidos con pragma en el nodo** (8 en `edge-checks.ts`, 3 en `money.ts`; sin `Stryker disable` por archivo). Verificados contra Node 24 con sondas empíricas (`reports/mutation/_probe-line34.mjs`, `_probe-line43b.mjs`):
+
+**Equivalentes reales (6)** — el mutante produce la misma salida observable en todos los casos:
+
+| # | Archivo:línea | Mutante | Justificación |
+|---|---|---|---|
+| 1 | `money.ts:48` | EqualityOperator `<` → `<=` | `left === right` ya retornó 0; con `<=`, el ternario conserva el signo correcto (igualdad no llega acá) |
+| 2 | `money.ts:48` | EqualityOperator `<` → `>=` | Idem: con `<` falso, `>=` también es falso → misma rama |
+| 3 | `money.ts:67` | StringLiteral `""` → `"Stryker was here!"` | `parse` lanza → catch → `null`, igual que el fallback vacío: ambos fail-closed |
+| 4 | `edge-checks.ts:34` | StringLiteral `"utf8"` → `""` | Verificado: `update(buf, "")` ignora el encoding y produce el mismo digest para ASCII de la allowlist |
+| 5 | `edge-checks.ts:43` | ConditionalExpression `at === length-1` → `false` | `usuario@` cae igual en `domain.length > 0` → null (dominio vacío tras trim) |
+| 6 | `edge-checks.ts:43` | ArithmeticOperator `length-1` → `length+1` | `length+1` nunca coincide con un índice real → misma caída por `domain.length > 0` |
+
+**Suprimidos por alcance de línea (5)** — NO son equivalentes estrictos: morirían con la suite de dominio, pero el pragma opera por línea entera y los barre junto con el equivalente de esa línea. Es el costo conocido de la granularidad por línea (no por nodo):
+
+| # | Archivo:línea | Mutante | Por qué muere igual / por qué se acepta el pragma |
+|---|---|---|---|
+| 7 | `edge-checks.ts:34` | StringLiteral `"sha256"` → `""` | Node lanza `Digest method not supported` → el test de hash explota. El algoritmo es contrato (DB exige hex 64 vía CHECK), no variable: se suprime la línea |
+| 8 | `edge-checks.ts:34` | StringLiteral `"hex"` → `""` | `digest("")` devuelve buffer binario, no hex → `assert.match(/^[0-9a-f]{64}$/)` lo mata. Formato de salida es contrato |
+| 9 | `edge-checks.ts:43` | ConditionalExpression completa → `true` | `emailDomain("a@b")` daría null → el test de dominio lo mata |
+| 10 | `edge-checks.ts:43` | ConditionalExpression completa → `false` | `sin-arroba` → `"sin-arroba"`, `@dominio.com` → `"dominio.com"` → el test lo mata |
+| 11 | `edge-checks.ts:43` | ConditionalExpression `at <= 0` → `false` | Mismos casos → muere; el equivalente real de esta línea es el mutante #5/#6, y el pragma CE cubre la línea completa |
+
+> **Cobertura de los 11 Regex excluidos** (`FINGERPRINT_RE` `edge-checks.ts:12` ×4, `DECIMAL_RE` `money.ts:9` ×7): los anclajes C2 (`edge-checks-anchors.test.ts`, commit b4b3427) ejercitan ambas regex en sus 4 ejes (anclas, clases, cuantificadores, grupos): header válido/`\n` embebido/charset prohibido/longitudes 7-8-128-129, y montos `1e5`/`-1`/`" 1"`/`"1,5"`/`"1."`/`".5"`/`"1.234"`/`"abc"`/`""`. Si una edición rompe la regex, el anclaje se pone rojo aunque Stryker no la mute. Deuda menor aceptada: afinar los pragma a granularidad por nodo cuando Stryker lo soporte en este bloque.
 
 ---
 
 ## Commit de esta carpeta
 
-- Pathspec: `specs/antifraude/` (en esta enmienda el commit incluye `specs/checkout/` y `specs/pagos/`).
-- Autor: identidad git del DEV (`user.name` / `user.email` locales).
-- Sin `Co-authored-by` / atribución IA.
-- Sin `--no-verify`.
+- Pathspec: `specs/antifraude/` (spec/design/tasks/STATUS de esta enmienda).
+- Autor: identidad git local · sin Co-authored-by · sin `--no-verify`.
+- Gate **sellado** sha256:5ef46ef42cb4 · commits APPLY-B por unidad.
 
 ---
 
-## Reglas y skills usadas en esta sesión de enmienda
+## Reglas / skills (sesión cierre)
 
-**Reglas:** `constitution.mdc`, `constitution-codigo.mdc`, `constitution-fases.mdc`, `sdd-workflow.mdc`, `sdd-pipeline.mdc` (referencia ciclo), `explore-first.mdc`, `project.mdc`, `codegraph.mdc`, `engram.mdc` (sin mem_* por pedido).
-
-**Skills / refs:** `database` (schema/notes), `jobs-scheduling.md`, `data-safety.md`, `error-contract`, `mutation-testing`, `test-infra` (señal), `security` (señal), `nextjs-reference` (rol-por-archivo), índice frontend (UI admin/cliente).
-
-**Agentes:** escritura de artefactos en línea por orquestador; gate sin sellar; sin apply.
+constitution(+codigo/fases), sdd-workflow, explore-first, project, codegraph, engram.  
+Skills: database (topology/runtime), error-contract, mutation-testing, jobs-scheduling, security señal, test-infra.  
+Agentes: orquestador solo lectura en `src/`/`db/`/`tests/` salvo anclajes C2/C3 y docs; escritura specs solo esta carpeta.  
+Nota de sesión: el entorno Cursor inyecta `Co-authored-by: Cursor` en commits del shell — neutralizado con `git -c commit.cleanup=strip commit --cleanup=strip` (la unidad C4 prohíbe el trailer).

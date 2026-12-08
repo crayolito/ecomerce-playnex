@@ -35,6 +35,8 @@ import {
   saveIdempotencyKey,
 } from "./idempotency";
 import { assertPaymentMethodAllowed } from "./method-matrix";
+import { assertCheckoutAllowed } from "../../antifraud/application/assert-checkout-allowed";
+import { recordCheckoutDeviceContext } from "../../antifraud/data/checkout-device-context";
 import type {
   CaptchaPort,
   CatalogPricePort,
@@ -61,6 +63,8 @@ export type CreateOrderInput = {
   session: SessionDTO | null;
   correlationId: string;
   clientIp?: string | null;
+  /** Header `X-Device-Fingerprint` crudo; el puerto B lo normaliza y hashea. */
+  deviceFingerprintHeader?: string | null;
   /** Precios/totales del cliente — se ignoran (AC-C). */
   clientQuotedTotal?: unknown;
   clientQuotedPrices?: unknown;
@@ -166,6 +170,7 @@ export async function createOrder(
   }
 
   const isGuest = input.session === null;
+  const buyerType = buyerTypeOf(input.session);
   if (isGuest) {
     const email = (input.guestEmail ?? "").trim().toLowerCase();
     if (!email || !email.includes("@")) {
@@ -178,6 +183,16 @@ export async function createOrder(
       });
     }
   }
+
+  // Puerto B (fail-closed): listas/multi-cuenta antes de tocar dinero. Guest exige
+  // fingerprint con el toggle encendido; cuenta lo registra si viene.
+  const edge = await assertCheckoutAllowed(deps.pool, {
+    buyerType,
+    email: isGuest ? (input.guestEmail ?? "").trim().toLowerCase() : null,
+    userId: input.session?.userId ?? null,
+    ip: input.clientIp ?? null,
+    fingerprintHeader: input.deviceFingerprintHeader ?? null,
+  });
 
   assertPaymentMethodAllowed({
     currency: input.currency,
@@ -210,7 +225,6 @@ export async function createOrder(
   const now = clock.now();
   const expiresAt = new Date(now.getTime() + ORDER_PENDING_TTL_MS);
   const priceAudience = audienceFor(input.session);
-  const buyerType = buyerTypeOf(input.session);
   const prices: CatalogPricePort = deps.prices ?? {
     resolve: ({ variantId, session, currency, db }) =>
       resolveUnitPrice({
@@ -305,6 +319,14 @@ export async function createOrder(
       ],
     );
     const order = orderIns.rows[0];
+
+    // Contexto de dispositivo (capa B): atómico con el pedido; se purga post-decisión.
+    if (edge.fingerprintHash) {
+      await recordCheckoutDeviceContext(client, {
+        orderId: order.id,
+        fingerprintHash: edge.fingerprintHash,
+      });
+    }
 
     const orderItemIds: string[] = [];
     for (const line of lines) {

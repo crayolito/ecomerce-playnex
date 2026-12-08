@@ -257,6 +257,10 @@ Igual núcleo A + codes B en `signal_codes`. Campos: order_id, payment_id, kind,
 Kinds: `assessment|skipped|delay_released|approved|rejected|assessment_failed`.  
 Trigger `forbid_mutation`. Índices order + open hold/delay.
 
+**Idempotencia en base (AC-G4):** índice único parcial sobre `order_id` para filas **terminales** (p. ej. `WHERE kind IN ('skipped','approved','rejected','assessment_failed','delay_released') OR (kind='assessment' AND outcome IN ('normal','demora','retencion'))` — exact predicate en apply; una decisión terminal viva por pedido).  
+`approve` / `reject` / `delay-release`: `SELECT … FROM orders WHERE id=$1 FOR UPDATE` **antes** de mutar.  
+**No** confiar en `uq_jobs_dedup` (solo `pending`/`processing`).
+
 ### Tablas nivel B
 
 ```sql
@@ -418,8 +422,17 @@ Solo si última abierta = demora (no `assessment_failed`). Insert `delay_release
 
 ### TX-Approve / TX-Reject
 
-Igual diseño previo A: approve→release; reject→cancel+stock+refund Pagos+cancel delay; audit; idempotente.
-Refund en reject según Pagos: **user** → wallet BOB (pedido USD con `orders.fx_rate_to_bob`); **guest** → `destination='original_method'` manual (sin ledger) + alerta admin (admin cierra con `processed_by`/`processed_at`/`external_ref`).
+`FOR UPDATE` del pedido (AC-G4). approve→release; reject→cancel+stock+refund Pagos+cancel delay; audit; idempotente.
+
+**Reject atómico (AC-A3):** puerto Pagos `createRefund(db: PoolClient, {orderId, paymentId, requestedBy})` **acepta la TX del llamador** → toda la saga reject en **una** TX compartida.  
+Refund: **user** → wallet BOB (USD con `orders.fx_rate_to_bob`); **guest** → `original_method` manual (sin ledger) + alerta admin.  
+Si el puerto dejara de aceptar TX → saga con estados explícitos + reintento (no aplica con la firma actual).
+
+### Stock en demora/retención (D-STOCK-PAID cerrado)
+
+AC-G5 exige `reserved` intacto mientras `paid` en demora/retención.  
+**Cerrado 2026-12-07:** `releaseStockForOrder` filtra `orders.status IN ('expired','cancelled')`; `expireOrder` solo `pending_payment`; sweep sobre `paid` + TTL vencido no libera (`expire-paid-sweep.test.ts`).  
+`ck_stock_reserved_ttl` impide `reserved_until=NULL` con status `reserved` — no se toca el CHECK ni se usa infinity.
 
 ### Purga operativa (fraud-tick)
 
@@ -500,14 +513,26 @@ Retención: ver Must #15. Go-live backup 7–14 d intacto.
 
 **Mutate set:** `domain/score.ts`, `domain/decide.ts`, `domain/edge-checks.ts` (+ `toBob`).  
 **Integración:** TX-Assess fail-closed, delay vs approve, assessment_failed no auto-release, reject ledger, settings, DTO, append-only, tick lock, purga, bordes B.  
-Harness: `playnex_test` gated. Stryker: OK `package.json` en apply (P5).
+Harness: `playnex_test` gated. Stryker: OK `package.json` en apply (P6).  
+**Mutantes:** «vivo = ❌» solo sobrevivientes **reales**; equivalentes → justificación por mutante en STATUS/recibo (patrón Pagos U8).
 
 ---
 
-## Fingerprint dependencia (apply)
+## Go-live / aviso admin
 
-Candidato: `@fingerprintjs/fingerprintjs` (referencia Vemper).  
-Antes de install: verificar paquete en registry + API real (anti-invención). Si no verifica → 🛑, sin stub. Specs **no** escriben versión ni tocan `package.json`.
+Producción exige `fraud_settings.enabled=true` + umbrales de monto cargados.  
+Mientras `enabled=false`: banner/aviso admin (mismo patrón UX que `FX_RATE_MISSING`).
+
+---
+
+## Fingerprint dependencia (APPLY-B)
+
+`@fingerprintjs/fingerprintjs` — **verificado 2026-12-07**:
+- Licencia MIT (v5+): https://github.com/fingerprintjs/fingerprintjs/blob/master/docs/licensing.md
+- LICENSE: https://github.com/fingerprintjs/fingerprintjs/blob/master/LICENSE
+- API: `FingerprintJS.load({ monitoring: false })` → `get()` → `visitorId` — https://github.com/fingerprintjs/fingerprintjs/blob/master/docs/api.md  
+
+Install solo en APPLY-B; specs **no** tocan `package.json` ni fijan versión.
 
 ---
 

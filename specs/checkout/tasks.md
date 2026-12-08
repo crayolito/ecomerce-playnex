@@ -45,7 +45,12 @@
 20. [x] Stryker mutate set (módulos puros money/party/fx/stock-plan + method-matrix/idempotency/stock; break 100; create-order orquestación = test:checkout PG)
 21. [x] Suite PG + sdd:verify
 
+## Post-cierre (2026-12-07)
+
+22. [x] `releaseStockForOrder` filtra `orders.status IN ('expired','cancelled')` — `paid` no-op (`tests/checkout/release-stock-paid.test.ts`)
+
 ## Diferidos
 1. Adapter Pagos + order.paid
 2. email_verified_at Acceso
 3. order.release Entrega
+4. Orquestación: tick/cron Checkout para `sweepExpireJobs` (hoy vive en `pagos-tick`; deuda aceptada)

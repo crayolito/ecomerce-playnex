@@ -1,0 +1,8 @@
+#!/bin/sh
+# Reject AI/agent authorship trailers in commit messages.
+msg_file="$1"
+if grep -qiE '^(Co-authored-by:.*(Cursor|Claude)|Made-with:|.*Generated with)' "$msg_file"; then
+  echo "commit-msg: rejected AI/agent trailer (Co-authored-by Cursor/Claude, Made-with, Generated with)" >&2
+  exit 1
+fi
+exit 0

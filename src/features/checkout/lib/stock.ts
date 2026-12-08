@@ -53,6 +53,11 @@ export async function reserveOwnStock(input: {
   }
 }
 
+/**
+ * Libera reserved solo si el pedido aún sostiene esa reserva vía ciclo de vida
+ * (`expired` tras expireOrder, `cancelled` tras reject). Pedido `paid` = no-op
+ * (AC-E Checkout / AC-G5 Antifraude: stock reserved intacto).
+ */
 export async function releaseStockForOrder(input: {
   db: Queryable;
   orderId: string;
@@ -64,9 +69,11 @@ export async function releaseStockForOrder(input: {
          reserved_until = NULL,
          updated_at = now()
      FROM order_items oi
+     JOIN orders o ON o.id = oi.order_id
      WHERE oi.order_id = $1
        AND su.order_item_id = oi.id
        AND su.status = 'reserved'
+       AND o.status IN ('expired', 'cancelled')
      RETURNING su.id`,
     [input.orderId],
   );
