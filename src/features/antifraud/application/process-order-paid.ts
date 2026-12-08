@@ -9,6 +9,8 @@ import {
 } from "../data/fraud-decisions";
 import { enqueueFraudJob, hasReleaseJob } from "../data/jobs";
 import { insertAntifraudEvent } from "../data/events";
+import { isDomainBlocked, isIpBlocked } from "../data/blocked-lists";
+import { emailDomain } from "../domain/edge-checks";
 import {
   loadPaymentMethod,
   loadSignalFacts,
@@ -101,7 +103,7 @@ export async function processOrderPaid(
     return { status: "skipped_disabled", decisionId };
   }
 
-  const [paymentMethod, facts] = await Promise.all([
+  const [paymentMethod, facts, ipHit, domainHit] = await Promise.all([
     loadPaymentMethod(db, { orderId: order.id, paymentId: input.paymentId }),
     loadSignalFacts(db, {
       orderId: order.id,
@@ -111,7 +113,15 @@ export async function processOrderPaid(
       burstWindowMinutes: settings.burstWindowMinutes,
       now,
     }),
+    // Spec §10/§11: en el gate la pertenencia a la lista fuerza retención,
+    // con independencia de los toggles de borde (red de seguridad post-pago).
+    isIpBlocked(db, order.created_ip),
+    isDomainBlocked(db, emailDomain(order.buyer_email ?? "")),
   ]);
+
+  const hardHoldCodes: FraudSignalCode[] = [];
+  if (ipHit) hardHoldCodes.push("IP_BLOCKED");
+  if (domainHit) hardHoldCodes.push("DISPOSABLE_EMAIL");
 
   const assessment = assessOrder(
     {
@@ -122,6 +132,8 @@ export async function processOrderPaid(
       accountAgeHours: facts.accountAgeHours,
       priorPaidLikeCount: facts.priorPaidLikeCount,
       recentOrdersInWindow: facts.recentOrdersInWindow,
+      hardHold: hardHoldCodes.length > 0,
+      hardHoldCodes,
     },
     settings,
   );

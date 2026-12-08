@@ -1,3 +1,7 @@
+--
+-- PostgreSQL database dump
+--
+
 \restrict dbmate
 
 -- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
@@ -152,6 +156,32 @@ SET default_tablespace = '';
 SET default_table_access_method = heap;
 
 --
+-- Name: antifraud_blocked_domains; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.antifraud_blocked_domains (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    domain public.citext NOT NULL,
+    reason text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: antifraud_blocked_ips; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.antifraud_blocked_ips (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    ip inet NOT NULL,
+    reason text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: antifraud_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -229,6 +259,19 @@ CREATE TABLE public.categories (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     deleted_at timestamp with time zone,
     CONSTRAINT categories_status_check CHECK ((status = ANY (ARRAY['active'::text, 'hidden'::text])))
+);
+
+
+--
+-- Name: checkout_device_context; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checkout_device_context (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    order_id uuid NOT NULL,
+    fingerprint_hash text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checkout_device_context_fingerprint_hash_check CHECK ((fingerprint_hash ~ '^[0-9a-f]{64}$'::text))
 );
 
 
@@ -859,6 +902,18 @@ CREATE TABLE public.refunds (
 
 
 --
+-- Name: registration_ip_observations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.registration_ip_observations (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_id uuid NOT NULL,
+    ip inet NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -957,6 +1012,20 @@ CREATE TABLE public.storefront_pages (
     title text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: user_device_fingerprints; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.user_device_fingerprints (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_id uuid NOT NULL,
+    fingerprint_hash text NOT NULL,
+    first_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT user_device_fingerprints_fingerprint_hash_check CHECK ((fingerprint_hash ~ '^[0-9a-f]{64}$'::text))
 );
 
 
@@ -1092,6 +1161,38 @@ ALTER TABLE public.webhook_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTI
 
 
 --
+-- Name: antifraud_blocked_domains antifraud_blocked_domains_domain_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_blocked_domains
+    ADD CONSTRAINT antifraud_blocked_domains_domain_key UNIQUE (domain);
+
+
+--
+-- Name: antifraud_blocked_domains antifraud_blocked_domains_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_blocked_domains
+    ADD CONSTRAINT antifraud_blocked_domains_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: antifraud_blocked_ips antifraud_blocked_ips_ip_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_blocked_ips
+    ADD CONSTRAINT antifraud_blocked_ips_ip_key UNIQUE (ip);
+
+
+--
+-- Name: antifraud_blocked_ips antifraud_blocked_ips_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_blocked_ips
+    ADD CONSTRAINT antifraud_blocked_ips_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: antifraud_events antifraud_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1113,6 +1214,22 @@ ALTER TABLE ONLY public.audit_log
 
 ALTER TABLE ONLY public.categories
     ADD CONSTRAINT categories_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checkout_device_context checkout_device_context_order_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checkout_device_context
+    ADD CONSTRAINT checkout_device_context_order_id_key UNIQUE (order_id);
+
+
+--
+-- Name: checkout_device_context checkout_device_context_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checkout_device_context
+    ADD CONSTRAINT checkout_device_context_pkey PRIMARY KEY (id);
 
 
 --
@@ -1332,6 +1449,14 @@ ALTER TABLE ONLY public.refunds
 
 
 --
+-- Name: registration_ip_observations registration_ip_observations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.registration_ip_observations
+    ADD CONSTRAINT registration_ip_observations_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1396,6 +1521,22 @@ ALTER TABLE ONLY public.storefront_pages
 
 
 --
+-- Name: user_device_fingerprints uq_user_device_fingerprints; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_device_fingerprints
+    ADD CONSTRAINT uq_user_device_fingerprints UNIQUE (user_id, fingerprint_hash);
+
+
+--
+-- Name: user_device_fingerprints user_device_fingerprints_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_device_fingerprints
+    ADD CONSTRAINT user_device_fingerprints_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1455,6 +1596,20 @@ CREATE INDEX ix_audit_entity ON public.audit_log USING btree (entity_type, entit
 --
 
 CREATE INDEX ix_audit_time ON public.audit_log USING btree (created_at DESC);
+
+
+--
+-- Name: ix_checkout_device_context_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_checkout_device_context_created ON public.checkout_device_context USING btree (created_at);
+
+
+--
+-- Name: ix_checkout_device_context_hash; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_checkout_device_context_hash ON public.checkout_device_context USING btree (fingerprint_hash);
 
 
 --
@@ -1654,6 +1809,20 @@ CREATE INDEX ix_refunds_order ON public.refunds USING btree (order_id);
 
 
 --
+-- Name: ix_registration_ip_observations_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_registration_ip_observations_created ON public.registration_ip_observations USING btree (created_at);
+
+
+--
+-- Name: ix_registration_ip_observations_ip_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_registration_ip_observations_ip_created ON public.registration_ip_observations USING btree (ip, created_at DESC);
+
+
+--
 -- Name: ix_sessions_expires_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1686,6 +1855,13 @@ CREATE INDEX ix_stock_order_item ON public.stock_units USING btree (order_item_i
 --
 
 CREATE INDEX ix_stock_reserved_expiry ON public.stock_units USING btree (reserved_until) WHERE (status = 'reserved'::text);
+
+
+--
+-- Name: ix_user_device_fingerprints_hash; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_user_device_fingerprints_hash ON public.user_device_fingerprints USING btree (fingerprint_hash);
 
 
 --
@@ -2053,6 +2229,22 @@ CREATE TRIGGER trg_wallets_updated_at BEFORE UPDATE ON public.wallets FOR EACH R
 
 
 --
+-- Name: antifraud_blocked_domains antifraud_blocked_domains_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_blocked_domains
+    ADD CONSTRAINT antifraud_blocked_domains_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: antifraud_blocked_ips antifraud_blocked_ips_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_blocked_ips
+    ADD CONSTRAINT antifraud_blocked_ips_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
 -- Name: antifraud_events antifraud_events_actor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2066,6 +2258,14 @@ ALTER TABLE ONLY public.antifraud_events
 
 ALTER TABLE ONLY public.audit_log
     ADD CONSTRAINT audit_log_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: checkout_device_context checkout_device_context_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checkout_device_context
+    ADD CONSTRAINT checkout_device_context_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id);
 
 
 --
@@ -2325,6 +2525,14 @@ ALTER TABLE ONLY public.refunds
 
 
 --
+-- Name: registration_ip_observations registration_ip_observations_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.registration_ip_observations
+    ADD CONSTRAINT registration_ip_observations_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
 -- Name: sessions sessions_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2378,6 +2586,14 @@ ALTER TABLE ONLY public.stock_units
 
 ALTER TABLE ONLY public.store_settings
     ADD CONSTRAINT store_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
+-- Name: user_device_fingerprints user_device_fingerprints_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_device_fingerprints
+    ADD CONSTRAINT user_device_fingerprints_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
 
 
 --

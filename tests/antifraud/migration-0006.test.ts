@@ -26,31 +26,37 @@ function withSslDisable(url: string): string {
   return u.toString();
 }
 
-test("AC-M1 archivo 0006 aditivo, solo núcleo A, sin CASCADE ni tablas B", () => {
+test("AC-M1 archivo 0006 aditivo, núcleo A + capa B, sin CASCADE ni tocar orders", () => {
   assert.equal(existsSync(migrationPath), true);
   const raw = readFileSync(migrationPath, "utf8");
   assert.match(raw, /migrate:up/);
   assert.match(raw, /migrate:down/);
   // Los asserts negativos miran SQL, no comentarios.
   const sql = raw.replace(/--.*$/gm, "");
-  for (const t of ["fraud_settings", "fraud_decisions", "antifraud_events"]) {
-    assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS ${t}\\b`));
-    assert.match(sql, new RegExp(`DROP TABLE IF EXISTS ${t};`));
-  }
-  assert.match(sql, /forbid_mutation/);
-  assert.match(sql, /uq_fraud_decisions_assessment_per_order/);
-  assert.match(sql, /uq_fraud_decisions_resolution_per_order/);
-  assert.doesNotMatch(sql, /\bCASCADE\b/i);
-  assert.doesNotMatch(sql, /\bALTER\s+TABLE\s+orders\b/i);
-  for (const b of [
+  for (const t of [
+    "fraud_settings",
+    "fraud_decisions",
+    "antifraud_events",
     "antifraud_blocked_ips",
     "antifraud_blocked_domains",
     "registration_ip_observations",
     "user_device_fingerprints",
     "checkout_device_context",
   ]) {
-    assert.doesNotMatch(sql, new RegExp(`CREATE TABLE[^;]*${b}`));
+    assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS ${t}\\b`));
+    assert.match(sql, new RegExp(`DROP TABLE IF EXISTS ${t};`));
   }
+  assert.match(sql, /forbid_mutation/);
+  assert.match(sql, /uq_fraud_decisions_assessment_per_order/);
+  assert.match(sql, /uq_fraud_decisions_resolution_per_order/);
+  assert.match(sql, /uq_user_device_fingerprints/);
+  // DELETE explícito solo en tablas operativas; A sigue append-only.
+  assert.match(sql, /GRANT SELECT, INSERT, DELETE ON antifraud_blocked_ips, antifraud_blocked_domains/);
+  assert.match(sql, /GRANT SELECT, INSERT, DELETE ON registration_ip_observations/);
+  assert.match(sql, /REVOKE UPDATE, DELETE, TRUNCATE ON fraud_decisions, antifraud_events/);
+  assert.doesNotMatch(sql, /\bCASCADE\b/i);
+  assert.doesNotMatch(sql, /\bALTER\s+TABLE\s+orders\b/i);
+  assert.doesNotMatch(sql, /GRANT[^;]*DELETE[^;]*(fraud_decisions|antifraud_events)/i);
 });
 
 test("AC-M1/P2/G4 esquema gated playnex_test", async (t) => {
@@ -103,14 +109,73 @@ test("AC-M1/P2/G4 esquema gated playnex_test", async (t) => {
     assert.equal(s.max_accounts_per_ip_24h, 3);
     assert.equal(s.max_accounts_per_fingerprint, 1);
 
-    // Sin tablas B ni columnas de fraude en orders.
+    // Capa B: tablas presentes (aplicadas por la misma 0006).
     const tables = await db.query<{ table_name: string }>(
       `SELECT table_name FROM information_schema.tables
-       WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
+       WHERE table_schema = 'public' AND table_name = ANY($1::text[])
+       ORDER BY table_name`,
       [["antifraud_blocked_ips", "antifraud_blocked_domains", "registration_ip_observations",
         "user_device_fingerprints", "checkout_device_context"]],
     );
-    assert.equal(tables.rowCount, 0);
+    assert.deepEqual(
+      tables.rows.map((r) => r.table_name),
+      [
+        "antifraud_blocked_domains",
+        "antifraud_blocked_ips",
+        "checkout_device_context",
+        "registration_ip_observations",
+        "user_device_fingerprints",
+      ],
+    );
+
+    // Listas y operativas B: probar constraints y grants dentro de una TX con ROLLBACK.
+    await db.query("BEGIN");
+    try {
+      // Listas: unicidad y rechazo de IP/dominio duplicado.
+      await db.query(
+        `INSERT INTO antifraud_blocked_ips (ip, reason) VALUES ('203.0.113.9', 'prueba')`,
+      );
+      await expectFail(
+        "IP duplicada",
+        `INSERT INTO antifraud_blocked_ips (ip) VALUES ('203.0.113.9')`,
+        [], /uq_|duplicate key|unique/i,
+      );
+      await expectFail("IP inválida", `INSERT INTO antifraud_blocked_ips (ip) VALUES ('no-es-ip')`, [], /inet|invalid/i);
+      await db.query(`INSERT INTO antifraud_blocked_domains (domain) VALUES ('desechable.test')`);
+      await expectFail(
+        "dominio duplicado (citext)",
+        `INSERT INTO antifraud_blocked_domains (domain) VALUES ('DESECHABLE.test')`,
+        [], /uq_|duplicate key|unique/i,
+      );
+
+      // Fingerprints: solo hash SHA-256 hex de 64.
+      const fpUser = await db.query<{ id: string }>(
+        `INSERT INTO users (email, password_hash) VALUES ('fp-a1@example.test', 'x') RETURNING id`,
+      );
+      const fpUserId = fpUser.rows[0].id;
+      await db.query(
+        `INSERT INTO user_device_fingerprints (user_id, fingerprint_hash) VALUES ($1, $2)`,
+        [fpUserId, "a".repeat(64)],
+      );
+      await expectFail(
+        "hash no hex",
+        `INSERT INTO user_device_fingerprints (user_id, fingerprint_hash) VALUES ($1, 'zz')`,
+        [fpUserId], /fingerprint_hash|check/i,
+      );
+      await expectFail(
+        "fingerprint duplicado por usuario",
+        `INSERT INTO user_device_fingerprints (user_id, fingerprint_hash) VALUES ($1, $2)`,
+        [fpUserId, "a".repeat(64)], /uq_user_device_fingerprints|duplicate key/i,
+      );
+
+      // Operativas B se pueden borrar (grant DELETE) — dentro de la TX del test.
+      await db.query(`DELETE FROM registration_ip_observations`);
+      await db.query(`DELETE FROM user_device_fingerprints`);
+      await db.query(`DELETE FROM checkout_device_context`);
+    } finally {
+      await db.query("ROLLBACK");
+    }
+
     const orderCols = await db.query(
       `SELECT 1 FROM information_schema.columns
        WHERE table_name = 'orders' AND column_name ILIKE '%fraud%'`,

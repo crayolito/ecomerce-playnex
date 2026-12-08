@@ -6,7 +6,8 @@ export type AntifraudEventKind =
   | "approved"
   | "rejected"
   | "delay_released"
-  | "skipped";
+  | "skipped"
+  | "edge_denied";
 
 export type AntifraudEventInput = {
   kind: AntifraudEventKind;

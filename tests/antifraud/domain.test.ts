@@ -10,6 +10,12 @@ import {
   toBob,
 } from "../../src/features/antifraud/domain/money.ts";
 import { assessFraudScore } from "../../src/features/antifraud/domain/score.ts";
+import {
+  emailDomain,
+  fingerprintSha256,
+  isOverCap,
+  normalizeFingerprintHeader,
+} from "../../src/features/antifraud/domain/edge-checks.ts";
 import type {
   FraudSettingsSnapshot,
   FraudSignals,
@@ -388,4 +394,47 @@ test("AC-S9 rama ipBlocked: puntos B > 0 solo suman con hit duro", () => {
   const sinHit = assessFraudScore(signals({ hardHold: false }), s);
   assert.equal(sinHit.score, 0);
   assert.deepEqual(sinHit.codes, []);
+});
+
+// ---------------------------------------------------------------------------
+// Capa B pura: allowlist/hash/fingerprint, dominio de email y topes.
+// ---------------------------------------------------------------------------
+
+test("B fingerprint: normaliza trim y respeta allowlist de charset", () => {
+  assert.equal(normalizeFingerprintHeader(undefined), null);
+  assert.equal(normalizeFingerprintHeader(null), null);
+  assert.equal(normalizeFingerprintHeader("  Abcdef.123_-:  "), "Abcdef.123_-:");
+  assert.equal(normalizeFingerprintHeader("abcdefg1"), "abcdefg1");
+  assert.equal(normalizeFingerprintHeader("abcdefg"), null); // 7 < mínimo
+  assert.equal(normalizeFingerprintHeader("abcdefg1!"), null); // charset inválido
+  assert.equal(normalizeFingerprintHeader(" has space "), null);
+  assert.equal(normalizeFingerprintHeader("a".repeat(128)), "a".repeat(128));
+  assert.equal(normalizeFingerprintHeader("a".repeat(129)), null);
+});
+
+test("B fingerprint: hash SHA-256 estable en hex", () => {
+  assert.equal(
+    fingerprintSha256("abc"),
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  );
+  assert.equal(fingerprintSha256("abc").length, 64);
+  assert.notEqual(fingerprintSha256("abc"), fingerprintSha256("abd"));
+});
+
+test("B dominio de email: extrae y normaliza sin inventar", () => {
+  assert.equal(emailDomain("User@Example.COM"), "example.com");
+  assert.equal(emailDomain("user@ example.com "), "example.com");
+  assert.equal(emailDomain("a@b"), "b");
+  assert.equal(emailDomain("sin-arroba"), null);
+  assert.equal(emailDomain("@dominio.com"), null); // @ en posición 0
+  assert.equal(emailDomain("usuario@"), null); // @ al final
+  assert.equal(emailDomain("usuario@   "), null); // dominio vacío tras trim
+});
+
+test("B tope: inclusivo en el máximo permitido", () => {
+  assert.equal(isOverCap(2, 3), false);
+  assert.equal(isOverCap(3, 3), true);
+  assert.equal(isOverCap(4, 3), true);
+  assert.equal(isOverCap(0, 1), false);
+  assert.equal(isOverCap(1, 1), true);
 });

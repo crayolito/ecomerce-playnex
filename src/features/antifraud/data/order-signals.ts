@@ -10,6 +10,8 @@ export type OrderRow = {
   fx_rate_to_bob: string;
   user_id: string | null;
   guest_email: string | null;
+  /** Correo del comprador: `guest_email` o el de la cuenta (solo para el check de dominio). */
+  buyer_email: string | null;
   created_ip: string | null;
   created_at: string;
 };
@@ -23,14 +25,16 @@ export async function lockOrder(
   orderId: string,
 ): Promise<OrderRow | null> {
   const result = await db.query<OrderRow>(
-    `SELECT id, status, currency, total::text AS total,
-            fx_rate_to_bob::text AS fx_rate_to_bob,
-            user_id, guest_email::text AS guest_email,
-            created_ip::text AS created_ip,
-            created_at::text AS created_at
-     FROM orders
-     WHERE id = $1
-     FOR UPDATE`,
+    `SELECT o.id, o.status, o.currency, o.total::text AS total,
+            o.fx_rate_to_bob::text AS fx_rate_to_bob,
+            o.user_id, o.guest_email::text AS guest_email,
+            COALESCE(o.guest_email::text, u.email::text) AS buyer_email,
+            o.created_ip::text AS created_ip,
+            o.created_at::text AS created_at
+     FROM orders o
+     LEFT JOIN users u ON u.id = o.user_id
+     WHERE o.id = $1
+     FOR UPDATE OF o`,
     [orderId],
   );
   return result.rows[0] ?? null;

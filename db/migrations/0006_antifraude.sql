@@ -1,7 +1,7 @@
 -- migrate:up
--- Antifraude (APPLY-A, núcleo A): settings singleton + decisiones y eventos append-only.
+-- Antifraude (APPLY-A núcleo A + APPLY-B capa B): settings singleton, decisiones
+-- y eventos append-only + listas y datos operativos de borde.
 -- Aditiva: sin columnas en orders, sin nuevos valores en CHECK orders.status.
--- Tablas de nivel B (listas, observaciones, fingerprints, contexto checkout) -> APPLY-B.
 -- fraud_settings ya incluye los knobs B como columnas (default apagado).
 
 -- ---------------------------------------------------------------------
@@ -139,6 +139,69 @@ CREATE TRIGGER trg_antifraud_events_append_only
   FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
 
 -- ---------------------------------------------------------------------
+-- Nivel B — listas de bloqueo (admin CRUD + audit_log; sin PII del comprador).
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS antifraud_blocked_ips (
+  id uuid PRIMARY KEY DEFAULT uuidv7(),
+  ip inet NOT NULL UNIQUE,
+  reason text,
+  created_by uuid REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS antifraud_blocked_domains (
+  id uuid PRIMARY KEY DEFAULT uuidv7(),
+  domain citext NOT NULL UNIQUE,
+  reason text,
+  created_by uuid REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- ---------------------------------------------------------------------
+-- Nivel B — datos operativos (purga vía fraud-tick; grants DELETE explícitos).
+-- ---------------------------------------------------------------------
+-- Observación por IP al registrar (base del tope multi-cuenta por ventana).
+CREATE TABLE IF NOT EXISTS registration_ip_observations (
+  id uuid PRIMARY KEY DEFAULT uuidv7(),
+  user_id uuid NOT NULL REFERENCES users(id),
+  ip inet NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS ix_registration_ip_observations_ip_created
+  ON registration_ip_observations (ip, created_at DESC);
+CREATE INDEX IF NOT EXISTS ix_registration_ip_observations_created
+  ON registration_ip_observations (created_at);
+
+-- Fingerprints de dispositivo por cuenta: solo hash SHA-256, sin UA ni país.
+CREATE TABLE IF NOT EXISTS user_device_fingerprints (
+  id uuid PRIMARY KEY DEFAULT uuidv7(),
+  user_id uuid NOT NULL REFERENCES users(id),
+  fingerprint_hash text NOT NULL
+    CHECK (fingerprint_hash ~ '^[0-9a-f]{64}$'),
+  first_seen_at timestamptz NOT NULL DEFAULT now(),
+  last_seen_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_user_device_fingerprints UNIQUE (user_id, fingerprint_hash)
+);
+
+CREATE INDEX IF NOT EXISTS ix_user_device_fingerprints_hash
+  ON user_device_fingerprints (fingerprint_hash);
+
+-- Contexto de dispositivo del checkout (guest y cuenta); se purga post-terminal.
+CREATE TABLE IF NOT EXISTS checkout_device_context (
+  id uuid PRIMARY KEY DEFAULT uuidv7(),
+  order_id uuid NOT NULL UNIQUE REFERENCES orders(id),
+  fingerprint_hash text NOT NULL
+    CHECK (fingerprint_hash ~ '^[0-9a-f]{64}$'),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS ix_checkout_device_context_hash
+  ON checkout_device_context (fingerprint_hash);
+CREATE INDEX IF NOT EXISTS ix_checkout_device_context_created
+  ON checkout_device_context (created_at);
+
+-- ---------------------------------------------------------------------
 -- Grants (roles app solo si existen; patrón 0002/0004).
 -- ---------------------------------------------------------------------
 DO $$
@@ -151,14 +214,28 @@ BEGIN
       EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON fraud_decisions, antifraud_events FROM %I', r);
       EXECUTE format('GRANT SELECT, UPDATE ON fraud_settings TO %I', r);
       EXECUTE format('REVOKE INSERT, DELETE, TRUNCATE ON fraud_settings FROM %I', r);
+      -- Listas: CRUD admin; DELETE explícito (quitar un bloqueo), sin UPDATE.
+      EXECUTE format('GRANT SELECT, INSERT, DELETE ON antifraud_blocked_ips, antifraud_blocked_domains TO %I', r);
+      EXECUTE format('REVOKE UPDATE, TRUNCATE ON antifraud_blocked_ips, antifraud_blocked_domains FROM %I', r);
+      -- Operativas: INSERT/SELECT y DELETE para la purga; UPDATE solo donde hay upsert.
+      EXECUTE format('GRANT SELECT, INSERT, DELETE ON registration_ip_observations TO %I', r);
+      EXECUTE format('REVOKE UPDATE, TRUNCATE ON registration_ip_observations FROM %I', r);
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON user_device_fingerprints, checkout_device_context TO %I', r);
+      EXECUTE format('REVOKE TRUNCATE ON user_device_fingerprints, checkout_device_context FROM %I', r);
     END IF;
   END LOOP;
 END $$;
 
 -- migrate:down
--- DESTRUCTIVO: borra historial de decisiones/eventos. Dump local previo obligatorio
--- (constitución → datos destructivos). Sin CASCADE: nada más depende de estas tablas.
+-- DESTRUCTIVO: borra historial de decisiones/eventos y datos operativos B.
+-- Dump local previo obligatorio (constitución → datos destructivos). Sin CASCADE:
+-- nada más depende de estas tablas después de borrar las de borde.
 
+DROP TABLE IF EXISTS checkout_device_context;
+DROP TABLE IF EXISTS user_device_fingerprints;
+DROP TABLE IF EXISTS registration_ip_observations;
+DROP TABLE IF EXISTS antifraud_blocked_domains;
+DROP TABLE IF EXISTS antifraud_blocked_ips;
 DROP TABLE IF EXISTS antifraud_events;
 DROP TABLE IF EXISTS fraud_decisions;
 DROP TABLE IF EXISTS fraud_settings;
