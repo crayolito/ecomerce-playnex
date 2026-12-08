@@ -47,7 +47,7 @@ Fuente: `db/migrations/0001_baseline.sql` y `db/migrations/0002_sessions.sql`.
 | `wallets.balance numeric(14,2) CHECK (>=0)` | Existe | Saldo BOB solo lectura |
 | `wallet_ledger` (`entry_type`, `amount`, `balance_after`, `created_at`, único `idempotency_key`) | Existe, append-only | Ledger solo lectura |
 | `conversations.user_id`, `topic`, `status`, `last_message_at` | Existe | `/cuenta/soporte-garantias` = lista de conversaciones propias |
-| `messages` | Existe | El hilo se abre en el chat de Entrega (`/chat/[id]`), no se reimplementa |
+| `messages` | Existe (sin uso) | **Enmienda 2:** el hilo `/chat/[id]` **no existe**; la solicitud se abre en la superficie de Entrega-Chat (`/cuenta/soporte-garantias`). Cuenta no lee `messages` ni reimplementa el chat |
 | `audit_log` | Existe | Eventos de seguridad (verificación, reset, cambio de password) |
 | `jobs` | Existe | Envío de correo asíncrono (patrón Checkout) |
 

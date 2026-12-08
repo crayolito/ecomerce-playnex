@@ -4,6 +4,8 @@
 > Fuente: `specs/cuenta/spec.md` (aprobación DEV **PENDIENTE**) + código real (`src/lib/**`, `db/migrations/**`).
 > **Gate sin sellar.** Sin código de app en esta fase.
 > Principio: **reusar** primitivas de Acceso, Checkout, Pagos y Entrega. Esta fase **no** las reescribe.
+>
+> **Enmienda 2:** WhatsApp no es canal de soporte (§10.6); `WalletDTO` con `balance` string + `ledger[]` (§10.5); sin `/chat/[id]` ni “crear ticket”; recarga/2FA/avatar se retiran de la UI.
 
 ---
 
@@ -282,8 +284,11 @@ Respuesta **siempre** `202 { ok: true }`. Nunca 409 por email existente (D10/AC-
 1. Zod (VALIDATION_FAILED)
 2. rate limit register:ip + register:email (RATE_LIMITED)
 3. Turnstile verify server-side via Checkout module → siteverify, fuera de TX (CAPTCHA_FAILED)
-4. hashPassword (Argon2id, fuera de TX; es CPU)
-5. TX:
+4. assertRegistrationAllowed(db, { email, ip, fingerprintHeader })   -- Antifraude, ANTES de hashear
+     deny → ACCESS_NOT_ALLOWED (403); event interno en antifraud_events; sin usuario/token/correo
+     ok   → { fingerprintHash }
+5. hashPassword (Argon2id, fuera de TX; es CPU)
+6. TX:
      INSERT INTO users (email, password_hash, full_name, phone, role, status)
        VALUES ($1,$2,$3,$4,'customer','active')
        ON CONFLICT (uq_users_email_active) DO NOTHING            -- o SELECT previo FOR UPDATE
@@ -291,11 +296,14 @@ Respuesta **siempre** `202 { ok: true }`. Nunca 409 por email existente (D10/AC-
      si INSERT devolvió fila  → issue-user-token(email_verify)
      si no (email existente)  → no token
    COMMIT
-6. post-commit:
+7. post-commit:
+     recordRegistrationFacts(db, { userId, ip, fingerprintHash })   -- observación; su fallo se loguea y NO revierte
      nuevo      → port.send(cuenta.email_verify)
      existente  → port.send(cuenta.account_exists)
-7. responder 202 { ok: true }
+8. responder 202 { ok: true }
 ```
+
+**Orden del puerto (no negociable, AC-G7/G8):** `assertRegistrationAllowed` corre **antes** de Argon2 y del `INSERT` — un IP/dominio/fingerprint bloqueado no debe costar hashing ni crear fila. El deny es `BusinessError(ACCESS_NOT_ALLOWED)`: un único código 403 sin enumerar la regla (`src/features/antifraud/application/edge-deny.ts:25-46`), y el puerto es fail-closed ante error de IO (`failClosedEdge`, `:49-67`) — jamás convierte un fallo de lectura de listas en un alta. `recordRegistrationFacts` va **después** del commit (necesita `userId`), y su fallo no rompe la respuesta.
 
 Detalles:
 
@@ -333,7 +341,7 @@ Detalles:
 
 ### 7.3 Página `/verificar-correo`
 
-- Server Component público, `dynamic = "force-dynamic"`, `headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }`.
+- Server Component público, `dynamic = "force-dynamic"`. Los headers `Cache-Control: no-store` + `Referrer-Policy: no-referrer` **no** se declaran acá (no existe segment config `headers`): los emite el `src/proxy.ts` de **Storefront** (matcher `/verificar-correo/:path*`, AC-S6/enmienda 3).
 - Lee `token` de `searchParams`; **no** consume en el render (escáner de correo / prefetch). Renderiza un botón “Confirmar mi correo” que hace `POST` al endpoint.
 - Si no hay token ⇒ estado “link incompleto”, sin llamar al backend.
 - Tras éxito: CTA a `/login` (o `/cuenta` si ya hay sesión).
@@ -376,12 +384,17 @@ Puntos finos:
      consume-user-token(password_reset)    -- 0 filas → TOKEN_INVALID
      UPDATE users SET password_hash=$1, updated_at=now() WHERE id=$userId
      revokeAllSessions(userId, { client, clock })
+     assertLoginAllowed(db, { userId, ip, fingerprintHeader })   -- Antifraude, ANTES de crear la sesión
+        deny → BusinessError(ACCESS_NOT_ALLOWED) 403; rollback de esta TX
      createSession({ userId, role, client, clock })   -- devuelve plaintext
    COMMIT
 5. post-commit: setSessionCookie(plaintext)
 6. log de seguridad (userId, outcome)
 7. 200 { ok: true, session: { userId, role } }
 ```
+
+- **Orden del puerto (AC-R7):** `assertLoginAllowed` va **después** de consumir el token y actualizar el hash, y **antes** de `createSession`. Motivo: quien completa el reset ya probó control del correo; el borde de login es el último control antes de entregar una sesión nueva (IP en lista corta `IP_BLOCKED`). Un deny hace rollback de la TX — el token **no** queda consumido y la contraseña **no** cambia, así que el usuario puede reintentar; el deny no filtra nada más allá de `ACCESS_NOT_ALLOWED`.
+- `assertLoginAllowed` **no** revalida dominio ni tope de IP; sí IP en lista y fingerprint (con `userId` ya resuelto, registra `last_seen`/`upsert` del fingerprint: `src/features/antifraud/application/assert-login-allowed.ts:29-63`).
 
 - `createSession` (Acceso) devuelve `plaintext`; la cookie se setea **post-commit** (patrón `rotation-order`). Si el commit falla, no hay cookie.
 - El rol se lee de la fila del usuario dentro de la TX (nunca del body).
@@ -514,16 +527,22 @@ SELECT oi.id AS order_item_id, oi.product_title, oi.quantity,
 
 `POST /api/account/deliveries/[orderItemId]/content`:
 
+```ts
+// Autorización: política de Entrega, no un filtro propio de Cuenta (AC-P6b).
+const order = await loadOrderForReveal(orderItemId);           // { userId, accessTokenHash }
+if (!canRevealOrderContent(order, { kind: "user", userId }))    // src/features/entrega/domain/access-policy.ts
+  throw new BusinessError(RESOURCE_NOT_FOUND);                  // 404, sin filtrar existencia
+```
+
 ```sql
 SELECT d.content_enc, d.source
   FROM deliveries d
-  JOIN order_items oi ON oi.id = d.order_item_id
-  JOIN orders o ON o.id = oi.order_id
  WHERE d.order_item_id = $1 AND d.status = 'delivered'
-   AND o.user_id = $2
  LIMIT 1;
 ```
 
+- **Autorización primero, query después:** `canRevealOrderContent(order, viewer)` es la **única** regla (dueño por `user_id`, o token de pedido en el flujo de invitado). Cuenta **no** reimplementa `o.user_id = $1`: si Entrega cambia la política (p. ej. permitir token aunque haya sesión), Cuenta la hereda. `viewer` es `{kind:'user', userId}` porque aquí siempre hay sesión.
+- **Dependencia de apply:** si `canRevealOrderContent`/`flattenForView` aún no existen (Entrega U2 sin cerrar), U9 **se bloquea**, no se sustituye por un filtro ad-hoc (ver §14 y `tasks.md` U0.4).
 - Descifrado con el keyring de Entrega y aplanado con su `flattenForView` (allowlist). Si esa función no está exportada ⇒ **RECONCILIAR** (no reimplementar el descifrado).
 - Límites: ≤ 50 filas, `label` ≤ 80, `value` ≤ 2000; truncar y marcar `truncated`.
 - `no-store`, `RESOURCE_NOT_FOUND` si no hay fila.
@@ -541,9 +560,24 @@ SELECT id, entry_type, amount::text AS amount, balance_after::text AS balance_af
  LIMIT 25;
 ```
 
+- **`WalletDTO` (contrato que consume la UI):**
+  ```ts
+  type WalletDTO = {
+    balance: string;              // numeric → text, formateado en servidor (BOB)
+    ledger: Array<{
+      id: string;
+      type: string;               // wallet_ledger.entry_type (allowlist; no se inventa un enum nuevo)
+      amount: string;             // numeric → text, sin signo
+      balanceAfter: string;       // numeric → text
+      createdAt: string;          // ISO-8601
+      ref?: string | null;        // `note` de wallet_ledger (visible)
+    }>;
+    nextCursor: string | null;
+  };
+  ```
 - `numeric → text` en SQL: el cliente nunca hace aritmética con floats. Formato BOB en UI (`formatBs` ya existe).
 - Sin `idempotency_key`, `refund_id`, `payment_id`, `created_by`.
-- Sin recarga: se elimina el bloque y los handlers de `account-wallet.tsx`.
+- Sin recarga: se elimina el bloque y los handlers de `account-wallet.tsx` (enmienda 2).
 
 ### 10.6 `/cuenta/soporte-garantias` — `account-conversations.ts`
 
@@ -557,7 +591,8 @@ SELECT c.id, c.topic, c.status, c.last_message_at, o.public_code
 ```
 
 - Sólo `user_id = session.userId`; invitado no aplica (esa pantalla es de sesión).
-- Enlace a `/chat/[id]` (Entrega). Esta fase no lee `messages`.
+- El detalle de una solicitud se abre **dentro de la superficie de Entrega-Chat** (`/cuenta/soporte-garantias`); **no** hay `/chat/[id]` (enmienda 2: esas rutas y sus tokens se eliminaron). Cuenta no define una ruta de detalle nueva. Esta fase no lee `messages`.
+- Sin canal WhatsApp: el WhatsApp solo aparece como contacto de reembolso del invitado en Admin ORD (Entrega-Chat) y como `store_settings.support_whatsapp` en `/pedido` y `/soporte`.
 
 ### 10.7 `/cuenta/ajustes` — `account-summary.ts` + `POST /api/account/profile`
 
@@ -582,8 +617,8 @@ SELECT c.id, c.topic, c.status, c.last_message_at, o.public_code
 
 ### 11.2 Headers y caché
 
-- `/cuenta/*`, `/api/account/*`, `/verificar-correo`, `/recuperar-contrasena`:
-  `Cache-Control: no-store`, `Pragma: no-cache`, `Referrer-Policy: no-referrer` (en páginas con token).
+- `/cuenta/*`, `/api/account/*`: `Cache-Control: no-store`, `Pragma: no-cache`, `Referrer-Policy: no-referrer` en las respuestas del Route Handler/RSC.
+- **`/verificar-correo` y `/recuperar-contrasena` (rutas con token en query):** los headers los emite el **único `src/proxy.ts` de Storefront** (dueño del archivo; matcher `/verificar-correo/:path*` + `/recuperar-contrasena/:path*`, AC-SF-18). Cuenta **no** crea `middleware.ts`, **no** agrega `headers()` en `next.config.ts` y **no** declara `headers` como segment config (no existe). Test: las dos rutas responden con `no-store`/`no-referrer` en HTML y `?_rsc=`; un path fuera del matcher queda como control negativo.
 - `export const dynamic = "force-dynamic"` en cada `page.tsx` de cuenta.
 - Prohibido `'use cache'`, `revalidate` compartido, `fetch` con `next: { revalidate }` sobre datos de usuario.
 
@@ -658,6 +693,9 @@ Campos: `level:"security"`, `type`, `correlationId`, `userId?`, `ip`, `outcome`,
 | Token vencido (`expires_at == now`) | Tiempo | AC-T4 |
 | Usuario anonimizado/borrado/suspendido no emite | Fail-closed | AC-T5 |
 | Registro email existente = misma respuesta | Anti-enum | AC-G2 |
+| Registro con deny de borde (IP/dominio/fingerprint) ⇒ sin usuario, sin token, sin correo | Frontera Antifraude | AC-G7 |
+| `recordRegistrationFacts` falla post-commit ⇒ el registro sigue siendo válido | Resiliencia | AC-G8 |
+| Reset `complete` con deny de login ⇒ rollback; token no consumido, password sin cambiar | Frontera + TX | AC-R7 |
 | Turnstile inválido no crea usuario | Frontera | AC-G4 |
 | Reset: token consumido + password actualizado + todas revocadas (atómico) | TX | AC-R3, AC-Q2 |
 | Cambio de password: actual sobrevive, otras revocadas | Sesiones | AC-P9 |
@@ -682,18 +720,22 @@ Config: Stryker (`@stryker-mutator/core`) se agrega en apply (cambio de `package
 
 ## 14. Orden de apply (para `tasks.md`)
 
-1. `0010` + tests de migración (gated).
-2. Dominio de tokens + tests + mutation.
-3. Puerto de correo (consumo) + plantillas.
-4. Verificación (endpoints + página) + tests.
-5. Reset + cambio de password (incl. `revokeAllSessionsExcept`) + tests + mutation.
-6. Registro + cableado `/register`.
-7. `/cuenta` shell + `/cuenta/ordenes` (+ vínculo RECONCILIAR).
-8. `/cuenta/giftcards` + contenido on demand.
-9. `/cuenta/billetera` (sin recarga).
-10. `/cuenta/soporte-garantias`.
-11. `/cuenta/ajustes` (sin avatar/país/2FA).
-12. Limpieza de mocks + errores nuevos + `test:cuenta` en `test:unit`.
+**Bloque A — primero (sin dependencia de Entrega):** V1, V2, V3, V4, V5, V6, V7, V8, V10, V12.
+**Bloque B — después de que Entrega cierre content-envelope y chat:** **V9** (giftcards) y **V11** (soporte). Requieren `canRevealOrderContent`, `flattenForView` y `conversations` de Entrega ya en el árbol.
+
+1. **V1** `0010` + tests de migración (gated).
+2. **V2** Dominio de tokens + tests + mutation.
+3. **V3** Puerto de correo (consumo) + plantillas.
+4. **V4** Verificación (endpoints + página) + tests.
+5. **V5** Reset + cambio de password (incl. `revokeAllSessionsExcept`) + tests + mutation.
+6. **V6** Registro (con `assertRegistrationAllowed`/`recordRegistrationFacts`) + cableado `/register`.
+7. **V7** `/cuenta` shell.
+8. **V8** `/cuenta/ordenes` (+ vínculo RECONCILIAR).
+9. **V10** `/cuenta/billetera` (sin recarga).
+10. **V12** `/cuenta/ajustes` (sin avatar/país/2FA).
+11. **Bloque B — V9** `/cuenta/giftcards` + contenido on demand (usa `canRevealOrderContent` + `flattenForView` de Entrega; sin filtro propio).
+12. **Bloque B — V11** `/cuenta/soporte-garantias` (usa `conversations` de Entrega; sin mock ni WhatsApp).
+13. Limpieza de mocks + errores nuevos + `test:cuenta` en `test:unit`.
 
 Cada paso es un PR chico encadenado; si un paso rompe, se revierte solo ese paso (la migración es aditiva, no hay big-bang).
 
@@ -707,7 +749,9 @@ Cada paso es un PR chico encadenado; si un paso rompe, se revierte solo ese paso
 | `Q-CHECKOUT-LINK-CLAIM` | Ruta/action y payload del vínculo de invitado | El bloque de `/cuenta/ordenes` se cablea al contrato real |
 | `Q-MIGRATION-0009` | Slot libre | `0010` reservado; no se toca |
 | `Q-ORDERS-CURRENCY` | `orders.currency` BOB\|USD (Checkout `0004`) | El DTO lleva `currency`; el formateo respeta la moneda |
-| `Q-ENTREGA-FLATTEN-EXPORT` | Si `flattenForView` de Entrega es importable | Si no, RECONCILIAR antes de reimplementar |
+| `Q-ENTREGA-FLATTEN-EXPORT` | Si `flattenForView` y `canRevealOrderContent` de Entrega son importables | **CERRADO en specs** (`content-envelope.ts` + `access-policy.ts`, ambos `server-only`); en apply se verifica el export. Si no está, U9/U11 **se bloquean** (no se reimplementa el filtro) |
+| `Q-ACCESO-HTTP-LOGIN` | **`src/app/api/auth/` no existe**; no hay Route Handler ni Server Action de login (solo el use case `login()` + UI mock). Deuda de Acceso | **No bloquea** esta feature (reset usa `createSession`, `/cuenta` usa `getSession`). Si el DEV quiere login real, el cableado es de Acceso; se registra como dependencia blanda |
+| `Q-ANTIFRAUDE-EDGE-ORDER` | Orden verificado del puerto: `assertRegistrationAllowed` antes de Argon2/`INSERT`; `assertLoginAllowed` antes de `createSession` en reset | Implementado tal cual en §6.2/§8.2; deny = `ACCESS_NOT_ALLOWED` con rollback |
 
 > Cerrado: Gmail SMTP + Cloudflare Turnstile. Nombres env Turnstile site/secret = **NO VERIFICADO** (falla cerrada).
 
@@ -720,7 +764,7 @@ Cada paso es un PR chico encadenado; si un paso rompe, se revierte solo ese paso
 - No implementa chat, entrega ni vínculo de invitado (los reusa).
 - No toca `sessions` fuera de la función nueva `revokeAllSessionsExcept`.
 - No modifica `getSession`, `login`, `cookie`, ni políticas de Acceso.
-- No recarga billetera, no avatar, no 2FA, no país, no WhatsApp.
+- No recarga billetera, no avatar, no 2FA, no país, no “crear ticket”; **no** hay canal WhatsApp en `/cuenta/*` (el WhatsApp es solo contacto de reembolso del invitado en Entrega-Chat y `support_whatsapp` en `/pedido`/`/soporte`). Los mocks se retiran de la UI (U14b).
 
 ---
 

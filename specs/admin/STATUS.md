@@ -12,9 +12,9 @@
 | Artefacto | Path | Estado | Contenido |
 |---|---|---|---|
 | Explore | `specs/admin/explore.md` | ✅ escrito | Evidencia de `schema.sql`/`0001`/`0002`, front mock, blast radius, matriz de cobertura, riesgo ALTO, `NV-ADM-*` |
-| Spec | `specs/admin/spec.md` | ✅ escrito | Problema, D1–D15, MoSCoW, AC-INV/ORD/CLI/DASH/CFG/SEC/PROC, testing + mutation, códigos, diferidos, NO VERIFICADO |
-| Design | `specs/admin/design.md` | ✅ escrito | ADR-1..6, capas/paths, contratos, TX, queries, actions+errores, DTO/PII, migración, UI, mutation set |
-| Tasks | `specs/admin/tasks.md` | ✅ escrito | U0–U8, dependencias, mapa tarea→AC, bloqueos |
+| Spec | `specs/admin/spec.md` | ✅ escrito + enmienda 3 | Problema, D1–D18, MoSCoW, AC-INV/ORD (hasta AC-ORD-17)/CLI/DASH/CFG/SEC/PROC, testing + mutation, códigos, diferidos, NO VERIFICADO, §11.1 resuelta |
+| Design | `specs/admin/design.md` | ✅ escrito + enmienda 3 | ADR-1..7, capas/paths, contratos, TX, queries (incl. §6.3c), actions+errores, DTO/PII, migración, UI, mutation set, §13.1 resuelta |
+| Tasks | `specs/admin/tasks.md` | ✅ escrito + enmienda 3 | U0–U10, dependencias, mapa tarea→AC, bloqueos |
 | Status | `specs/admin/STATUS.md` | ✅ este archivo | Cierre de fase y traspaso a apply |
 
 **No se escribió código de aplicación.** Sin cambios en `package.json`, `schema.sql`, `.cursor/`, Dokploy ni specs vecinas.
@@ -26,16 +26,18 @@
 | Ruta admin | Superficie | Dueño | Acción de esta fase |
 |---|---|---|---|
 | `/admin/productos` | Productos/variantes/4 slots/FX | Catálogo `0003` (A1–A4, A-FX) | **Referenciar** |
-| `/admin/entregas-manuales` | Cola manual + entrega | Entrega `0007` | **Referenciar** |
+| `/admin/entregas-manuales` | Cola manual + entrega | Entrega `0007` | **Referenciar**; Admin **retira del mock** “Credenciales/notificar” (D17, U9.3) |
 | `/admin/soporte`, `/admin/tickets` | Chat/inbox | Entrega `0007` | **Referenciar** (alias) |
 | `/admin/proveedores` | Sync/linking/saldo | Vemper `0008` | **Referenciar** |
 | `/admin/configuracion` (fraude) | `fraud_settings` | Antifraude `0006` | **Referenciar** |
 | `/admin/configuracion` (catálogo/FX) | `price_rounding_step`, `exchange_rates` | Catálogo `0003` | **Referenciar** |
 | **`/admin/inventario`** | Stock propio (importar/listar/anular) | **admin** | **Planificar** |
 | **`/admin/pedidos`** | Listado/detalle/despeje atención | **admin** | **Planificar** |
+| **`/admin/pedidos/reembolsos`** | Cola de solicitudes `requested` + decisión (aprobar/rechazar) | **admin** (superficie) + Pagos (ejecución) | **Planificar** |
+| **`/admin/pedidos` (pestaña "Pagos por confirmar")** | Confirmación manual de QR BOB (enmienda 3) | **admin** (superficie) + Pagos (`adminConfirmQrBobPayment`) | **Planificar (U10)** |
 | **`/admin/clientes`** | Usuarios/revendedores | **admin** | **Planificar** |
 | **`/admin`** | Dashboard | **admin** | **Planificar** |
-| **`/admin/configuracion`** | Consolidación de settings | **admin** | **Planificar** |
+| **`/admin/configuracion`** | Consolidación de settings + `support_email`/`support_whatsapp` (enmienda 2) | **admin** | **Planificar** |
 
 ---
 
@@ -47,7 +49,7 @@
 | D2 | Payload v1 `{ v:1, fields:[{label,value}] }` (mismo formato que entrega manual) | Fijada |
 | D3 | 1 línea/fila = 1 unidad; 1 columna → label `Código`; CSV con cabecera → labels de cabecera | Fijada |
 | D4 | Límites: ≤20 campos, `value` ≤2000, `label` ≤40, blob ≤4 KiB | Fijada |
-| D5 | `content_hash` = HMAC-SHA256 con clave HKDF dedicada (`playnex:stock:content-hash:v1`) | Fijada |
+| D5 | `content_hash` = HMAC-SHA256 con clave HKDF dedicada (`playnex:stock:content-hash:v1`) sobre **`getKeyByVersion(1)`** — **nunca** la clave activa (rotación rompería el dedupe) | Fijada (enmienda 2026-12-08) |
 | D6 | Reusar keyring único de Entrega; sin segundo cargador; sin columnas de versión | Fijada |
 | D7 | `void` solo desde `available`, con motivo; nunca borrar | Fijada |
 | D8 | Cancelación manual `pending_payment` **diferida** (DIF-1) | Fijada |
@@ -58,6 +60,9 @@
 | D13 | Admin nunca ve contenido entregado | Fijada |
 | D14 | `numeric`/string para dinero; UTC; ventas por moneda | Fijada |
 | D15 | Sin API externa dentro de TX (import cifra/hashea local) | Fijada |
+| D16 | **Decisión de reembolsos en Admin ORD** (enmienda 1h): el admin aprueba/rechaza `refunds.status='requested'` en `/admin/pedidos/reembolsos`; Pagos ejecuta el dinero (`approveRefundRequest`/`rejectRefundRequest`). Registrado ⇒ billetera BOB; invitado ⇒ `original_method` manual (solo estado + `external_ref`) | Fijada |
+| D17 | **Acciones inexistentes** (enmienda 2): nada de eliminar pedidos/clientes, “marcar pagado” (solo Pagos confirma) ni “enviar credenciales” libre (solo Entrega entrega); se retiran del mock, sin sustituto | Fijada |
+| D18 | **Confirmación manual de QR BOB = Admin ORD, superficie** (enmienda 3): `confirmQrBobPaymentAction` (`requireAdmin` + RL + audit `admin.qr_confirm`) delega en Pagos `adminConfirmQrBobPayment`; monto de la DB; idempotente; `features/pagos` sin cambios | Fijada |
 
 ---
 
@@ -78,13 +83,14 @@
 | R1 | **Import masivo con credenciales en claro** en logs/errores/audit | `errors` guarda `{row,reason,detail}` estructural, **nunca** el valor; audit sin contenido |
 | R2 | **Doble import / duplicados** entre réplicas | `UNIQUE (variant_id, content_hash)` + `ON CONFLICT DO NOTHING` + test de concurrencia |
 | R3 | **Reutilizar la clave de cifrado para HMAC** | HKDF con `info` dedicado; test explícito `k_hash ≠ k_enc` |
+| R3b | **`k_hash` derivado de la clave activa** ⇒ rotar la clave cambia todos los hashes y el dedupe se rompe (re-importa stock duplicado) | IKM = `getKeyByVersion(1)` fija; la versión 1 se conserva para siempre; test de rotación v1→v2 con mismo hash y `DUPLICATE` |
 | R4 | **Segundo cargador de keyring** (dos fuentes de verdad) | Solo `src/lib/crypto/data-keyring.ts` (Entrega); admin compone |
 | R5 | **Escalar privilegios / auto-ascenso** | Guardas SQL `id <> actor`, `role <> 'admin'`, `deleted/anonymized`; `ck_reseller_not_self` |
 | R6 | **Revocar revendedor y dejar sesión/caché viva** | `revokeAllSessions` en TX + invalidación post-commit |
 | R7 | **Admin “marca pagado” y salta Pagos** | ADR-5: no se muta `orders.status`; allowlist |
 | R8 | **Fuga de contenido entregado** en listado/detalle/log | DTO sin `payload_enc`/`content_enc`; allowlist de lectura |
 | R9 | **Mezclar BOB y USD** en dashboard | Sumas `GROUP BY currency`; test de no-mezcla |
-| R10 | **Render roto en Entrega** (`units[].fields`) | RECONCILIAR-2 + AC-INV-15 + decisión en U0.6 |
+| R10 | **Render roto en Entrega** (`units[].fields`) | **Cerrado:** `flattenForView` reconoce `units[].fields` (Entrega, enmienda 2026-12-08); AC-INV-15 verifica el export en U0.6 |
 | R11 | **Métrica inventada** si falta `0006`/`0007`/`0008` | `unavailable: true` / banner; nunca valor plausible |
 
 ---
@@ -96,10 +102,12 @@
 | `NV-ADM-1` | API/formato de `src/lib/crypto/data-keyring.ts` (Entrega U0) | NO VERIFICADO | Entrega `0007` / apply |
 | `NV-ADM-2` | `crypto.hkdfSync` en el runtime de Dokploy | NO VERIFICADO | apply (alternativa HMAC manual) |
 | `NV-ADM-3` | Tag/API de invalidación de precio de Catálogo | NO VERIFICADO | Catálogo `0003` |
-| `NV-ADM-4` | `orders.currency BOB\|USD` + `ix_guest_email` | NO VERIFICADO | Checkout `0004` |
-| `NV-ADM-5` | `fraud_settings` + `provider_balance_last_usd` | NO VERIFICADO | Antifraude `0006` / Vemper `0008` |
-| `NV-ADM-6` | `ix_order_items_awaiting_manual` | NO VERIFICADO | Entrega `0007` |
+| `NV-ADM-4` | `orders.currency BOB\|USD` + `ix_guest_email` | **RESUELTO (2026-12-08)**: `0004_checkout.sql:7-10` y `:51-53`. Migraciones presentes: `0001`–`0006` | Checkout `0004` |
+| `NV-ADM-5` | `fraud_settings` + `provider_balance_last_usd` | **`fraud_settings` EXISTE** (`0006:10`); `provider_balance_last_usd` **NO EXISTE** (`0008` no aplicada) | Antifraude `0006` / Vemper `0008` |
+| `NV-ADM-6` | `ix_order_items_awaiting_manual` | **NO EXISTE** (`0007` no aplicada) ⇒ métrica `unavailable` | Entrega `0007` |
 | `NV-ADM-7` | Firma final de `revokeAllSessions` | NO VERIFICADO | Acceso / apply |
+| `NV-ADM-8` | `approveRefundRequest`/`rejectRefundRequest` en Pagos | **NO EXISTEN** (solo `createRefund`, que inserta fila nueva y acredita, y `adminMarkRefundDone`, usado por tests) | U4: `BLOQUEADO-U4-REFUND`; no se simula |
+| `Q-REFUND-GUEST-CONTACT` | Canal para contactar al invitado y coordinar el reembolso `original_method` (¿`orders.guest_email`? ¿teléfono?) | **ABIERTA (DEV)** — no hay mailer verificado. La cola muestra `clientEmail` como contacto | DEV (bloquea operación, no specs) |
 
 Ninguna bloquea la aprobación; todas condicionan unidades concretas (ver `tasks.md` §U0).
 
@@ -122,12 +130,50 @@ Ninguno bloquea el primer hito.
 | # | Ítem | Acción |
 |---|---|---|
 | RECONCILIAR-1 | `CredentialFieldKey` es union cerrada; el payload necesita label libre | Ampliar el tipo del front (aditivo) o tipo propio en apply |
-| RECONCILIAR-2 | `flattenForView` de Entrega no reconoce `units[].fields` | Requisito de contrato (AC-INV-15); coordinar en U0.6 |
+| RECONCILIAR-2 | `flattenForView` de Entrega no reconocía `units[].fields` | **RESUELTO (2026-12-08):** Entrega fija `content-envelope.ts` que aplana `units[].fields`; Admin importa solo `{v:1,fields[]}`. Verificar export en U0.6 |
 | RECONCILIAR-3 | Constantes mock 10 / 12 h | Reemplazar por `store_settings.low_stock_threshold` y `manual_fulfillment_alert_minutes` |
 | RECONCILIAR-4 | `AdminUser.permissions[]` | Eliminar (D1) |
 | RECONCILIAR-5 | Acciones destructivas del mock (borrar / marcar pagado / cambiar estado) | Eliminar (ADR-5) |
 | RECONCILIAR-6 | `Q-MIGRATION-0009` | Decidir en apply con `EXPLAIN`; si no, liberar |
 | RECONCILIAR-7 | `sdd.paths.json` sin `**/features/admin/**` | Agregar en U0.7 (apply) |
+| RECONCILIAR-8 | **Pagos expone `approveRefundRequest`/`rejectRefundRequest`** (enmienda 1h): actualizan la fila `requested` existente, nunca `createRefund`. Registrado ⇒ `done` + `wallet_ledger`; invitado ⇒ `done` + `external_ref`. **Hoy no existen** (`NV-ADM-8`) | Pagos + Admin (design §6.3b, tasks U0.9/U4) |
+
+---
+
+## 8b. Enmienda (2026-12-08) — hash estable, estado real de migraciones, refunds
+
+- **D5 / AC-INV-6 / test de rotación:** `k_hash = HKDF-SHA256(getKeyByVersion(1), "playnex:stock:content-hash:v1")`, **nunca** `getActiveKey()`. Rotar la clave activa no cambia el hash ⇒ el `UNIQUE (variant_id, content_hash)` sigue deduplicando. Invariante: la versión 1 del keyring **no se retira**. Design §4.3 y tasks 2.5/2.7 actualizados.
+- **NV-ADM-4 RESUELTO:** `ck_orders_currency CHECK (currency IN ('BOB','USD'))` (`0004:7-10`) e `ix_orders_guest_email` (`0004:51-53`) ya existen.
+- **NV-ADM-5/6 actualizados:** `fraud_settings` existe (`0006:10`); `provider_balance_last_usd` (`0008`) e `ix_order_items_awaiting_manual` (`0007`) **no** existen → bloques del dashboard `unavailable` (AC-DASH-3/5). Migraciones presentes: `0001`–`0006`.
+- **RECONCILIAR-2 RESUELTO:** Entrega confirma `flattenForView` con `units[].fields`; sin forma plana alternativa ni decisión abierta.
+- **`Q-REFUND-APPROVAL-OWNER` RESUELTA (enmienda 1h, DEV):** el **admin** decide desde `/admin/pedidos/reembolsos` (D16, AC-ORD-7..12). Deja de ser referencia ajena: Admin es dueño de la superficie de decisión; Pagos ejecuta el dinero.
+- **`Q-REFUND-GUEST-CONTACT` ABIERTA (enmienda 1h):** cómo se contacta al invitado para el reembolso manual (¿`orders.guest_email`?). No bloquea la superficie de decisión; sí el copy final del aviso.
+
+### Enmienda 1h (2026-12-08) — cola de reembolsos y ejecución en Pagos
+
+Vínculo con `specs/entrega-chat` (misma decisión DEV). Cambios:
+- **Spec:** nueva **D16**; MoSCoW ORD suma la cola de reembolsos; **AC-ORD-7..12** (cola FIFO, aprobar registrado, aprobar invitado, rechazar con motivo, ítem `delivered`, sin precios/contenido); AC-CFG-5 ya no dice "no hay dueño"; códigos `REFUND_NOT_FOUND`/`REFUND_ALREADY_PROCESSED`/`REFUND_ACTION_NOT_ALLOWED`/`REFUND_REJECT_REASON_REQUIRED`.
+- **Design:** §6.3b query FIFO de `refunds.status='requested'`; §7 `approveRefundAction`/`rejectRefundAction`; §8 `RefundRequestRowDTO`; §12 criterios de test; §13 reconciliaciones.
+- **Tasks:** U0.9 (preflight de contratos Pagos) y U4.8–U4.15 (data/port/use cases/action/pantalla/tests/mutation).
+- **Aprobación DEV:** la decisión es vinculante; el gate sigue **sin sellar** hasta `sdd-gate.mjs approve specs/admin`.
+- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**. Sin `Co-authored-by`, sin `--no-verify`.
+
+### Enmienda 2 (2026-12-08) — acciones inexistentes, contacto de soporte, authz por action
+
+- **D17 / AC-ORD-13..15 / tasks U9:** el panel **no** elimina pedidos ni clientes, **no** “marca pagado” y **no** envía credenciales libremente. Evidencia del mock retirado: `admin-orders-view.tsx:140,146,258-260` (eliminar/marcar pagado), `admin-customers-view.tsx:99,122-124` (eliminar clientes), `admin-entregas-view.tsx:74,210,230` (credenciales). Sustitutos: estados, suspensión, flujo de Entrega y confirmación de pago de Pagos.
+- **`Q-REFUND-GUEST-CONTACT` RESUELTA (DEV):** correo del pedido + WhatsApp **opcional** E.164 capturado por Entrega-Chat en la solicitud; visible **solo** en Admin ORD (`refunds.guest_whatsapp`, DTO `RefundRequestRowDTO`), nunca en listados/DTO de cliente/logs; purgado a los **30 días** del estado terminal (`purge_refund_guest_contact`, DDL 0007). **AC-ORD-16**, design §6.3b/§8, tasks U4.16.
+- **Contacto del admin en CFG:** `store_settings.support_email`/`support_whatsapp` editables en `/admin/configuracion` (E.164/email o `NULL`), leídos en `/pedido` y `/soporte`; `updateSupportContactAction` (design §7), **AC-CFG-6**, tasks U6.9/6.10. Depende de DDL 0007 (`NV-ADM-9` → “no disponible” si no está aplicada).
+- **AC-SEC-9:** **cada** action valida rol en servidor; `AdminGuard` de cliente es cosmético y su bypass (POST/RSC directo) devuelve 401/403. Matriz action→test 401/403 con test de regresión que falla si falta una action (tasks 7.8/8.8).
+- **AC-PROC-2:** `WIRE` depende del **APPLY de Acceso** (`getSession` real); sin él, `BLOQUEADO-U7` y no se cablea contra mocks.
+- **Superficies sin dueño (§13.1):** ~~`Q-ADM-START-PAYMENT` y `Q-ADM-QR-MANUAL` ABIERTAS~~ → **RESUELTAS en la enmienda 3** (abajo).
+- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**.
+
+### Enmienda 3 (2026-12-08) — superficies resueltas y QR manual
+
+- **`Q-ADM-START-PAYMENT` → Storefront** (`POST /api/orders`, `POST /api/orders/[token]/payment`): Admin **no** participa ni agrega unidad.
+- **`Q-ADM-QR-MANUAL` → Admin ORD (U10, AC-ORD-17):** `confirmQrBobPaymentAction` + pestaña "Pagos por confirmar" en `/admin/pedidos`. Expone los errores **reales** de `adminConfirmQrBobPayment` (`qr-bob.ts:39-87`): `ORDER_NOT_FOUND` 404, `FORBIDDEN` 403 (método ≠ `qr_bob`), `ORDER_NOT_PAYABLE` 409; doble confirmación ⇒ `alreadyConfirmed:true` sin segundo job; monto solo de `payments.amount_expected`. **No** se modifica `features/pagos`.
+- **Dependencia:** APPLY de Acceso (`requireAdmin`/`getSession` real) ⇒ `BLOQUEADO-U10` hasta entonces. Es la dependencia que cierra la venta `qr_bob` de punta a punta (`GL-SF-1` de Storefront).
+- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**.
 
 ---
 

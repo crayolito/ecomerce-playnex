@@ -4,6 +4,10 @@
 > Fuente: `specs/admin/explore.md` (evidencia del repo) + decisiones cerradas del DEV.
 > **Única escritura de esta fase:** artefactos en `specs/admin/`. Sin código, sin `package.json`, sin `schema.sql`, sin `.cursor/`, sin Dokploy, sin `sdd-gate approve`, sin `sdd-apply`.
 > **Aprobación DEV: PENDIENTE** · **Gate sin sellar**.
+>
+> **Enmienda 3 (2026-12-08):** se resuelven las dos superficies sin dueño de §11.1. **`Q-ADM-START-PAYMENT` → Storefront** (Admin no participa: el disparo vive en `POST /api/orders` / `POST /api/orders/[token]/payment`). **`Q-ADM-QR-MANUAL` → Admin ORD**: Action wrapper (`requireAdmin` + rate limit + auditoría + idempotencia) sobre `adminConfirmQrBobPayment` (Pagos, sin cambios) + pantalla "Pagos por confirmar" en `/admin/pedidos` (AC-ORD-17, §5.2). Depende del **APPLY de Acceso** (`getSession` real) igual que el resto de ORD. Es la dependencia que cierra la venta QR de punta a punta en Storefront (`GL-SF-1`).
+>
+> **Enmienda 2 (2026-12-08):** prohibidas por diseño **eliminar pedidos**, **eliminar clientes**, **“marcar pagados”** (el pago lo confirma **solo** Pagos) y **“enviar credenciales”** libre; se retiran del mock (AC-ORD-13..15, D17). Contacto del admin (`store_settings.support_email`/`support_whatsapp`) editable en **CFG** y WhatsApp opcional del invitado visible **solo** en ORD (dependencia de Entrega `0007`). Toda action valida rol **en servidor** (AC-SEC-9). Superficies sin dueño registradas en §11.1.
 
 ---
 
@@ -18,7 +22,7 @@
 - `specs/admin/**`
 - **Migración `db/migrations/0009_*`**: solo si el apply la demuestra necesaria (§9). Si no, el número se libera.
 
-**Fuera de scope (se referencia, no se toca):** `features/catalogo|productos` (Catálogo `0003`), `features/entrega|chat` (`0007`), `features/pagos` (`0005`), `features/antifraude` (`0006`), `features/vemper` (`0008`), `features/cuenta` (`0010`), `schema.sql` canónico, migraciones `0001`–`0008` y `0010`.
+**Fuera de scope (se referencia, no se toca):** `features/catalogo|productos` (Catálogo `0003`), `features/entrega|chat` (`0007`), `features/pagos` (`0005` — Admin **invoca** su caso de uso de reembolso, no lo implementa), `features/antifraude` (`0006`), `features/vemper` (`0008`), `features/cuenta` (`0010`), `schema.sql` canónico, migraciones `0001`–`0008` y `0010`.
 
 ---
 
@@ -26,9 +30,18 @@
 
 El panel admin existe **solo como maqueta**: las rutas renderizan datos de `data/admin.ts`, el `layout.tsx` inyecta `adminMocks.session` y `AdminGuard` es un guard de cliente (`router.replace("/login")`). No hay `src/app/api/`, no hay capa de datos admin, y varias acciones del mock son **inaceptables en producción** (borrar pedidos/clientes, "marcar pagado", cambiar estado de pedido).
 
+**Enmienda 2 — acciones que NO existen y se retiran del mock** (evidencia verificada en el repo):
+
+| Acción del mock | Evidencia | Por qué no existe |
+|---|---|---|
+| **Eliminar pedidos** | `src/features/admin/components/admin-orders-view.tsx:140,258-260` | El pedido es historial financiero; estados (`cancelled`/`expired`) lo reemplazan; nada se borra (D12) |
+| **Eliminar clientes** | `src/features/admin/components/admin-customers-view.tsx:99,122-124` | Soft delete/anonimización son de `cuenta`/privacidad (DIF-2); el admin solo suspende/reactiva |
+| **“Marcar pagado”** | `admin-orders-view.tsx:146-153` | El pago lo confirma **solo Pagos** (webhook/consulta al proveedor o confirmación manual de QR, `specs/pagos/spec.md:79`); admin no muta `orders.status` (D9, AC-ORD-4) |
+| **“Enviar credenciales” libre** | `src/features/admin/components/admin-entregas-view.tsx:74,210,230` | La entrega es de Entrega (`0007`): cifra, enruta y audita; admin no redacta ni envía credenciales por su cuenta |
+
 Además, sin **inventario de stock propio** la tienda no puede cumplir su primer hito: `own_stock` no tendría unidades `available`, y Entrega no tendría qué descifrar. Entrega `0007` dejó `Q-STOCK-PAYLOAD-SHAPE` **NO VERIFICADO** y hace *passthrough*; esa forma y su límite deben cerrarse aquí.
 
-Falta también la operación diaria: listar/depurar pedidos con `needs_attention`, gestionar clientes y revendedores, ver un dashboard con métricas reales (sin mezclar monedas) y una configuración consolidada que no duplique a Catálogo/Antifraude.
+Falta también la operación diaria: listar/depurar pedidos con `needs_attention`, **resolver las solicitudes de reembolso** que registra el soporte (`refunds.status='requested'`, hoy sin superficie), gestionar clientes y revendedores, ver un dashboard con métricas reales (sin mezclar monedas) y una configuración consolidada que no duplique a Catálogo/Antifraude.
 
 ---
 
@@ -40,7 +53,7 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 | **D2** | **Payload de unidad v1** = `{ "v": 1, "fields": [ { "label": string, "value": string } ] }`. Es el mismo formato `{label,value}` que ya usa la entrega manual, así Entrega lo muestra sin trabajo extra. |
 | **D3** | **Importación:** una línea (o fila CSV) = una unidad. Una sola columna → un campo con label `"Código"`. CSV con cabecera → las labels salen de la cabecera (sirve para código+PIN, correo+clave). |
 | **D4** | **Límites del payload:** ≤ 20 campos por unidad; `value` ≤ 2000 caracteres; `label` ≤ 40 caracteres; blob JSON total ≤ 4096 bytes (4 KiB). |
-| **D5** | **`content_hash`** = HMAC-SHA256 sobre el contenido **normalizado** (trim + NFC + orden fijo de campos) con una **clave derivada aparte** de la de cifrado (HKDF-SHA256 del key activo, `info` dedicado `playnex:stock:content-hash:v1`). **Nunca** se reutiliza la clave AES-GCM. |
+| **D5** | **`content_hash`** = HMAC-SHA256 sobre el contenido **normalizado** (trim + NFC + orden fijo de campos) con una **clave derivada aparte** de la de cifrado: `k_hash = HKDF-SHA256(ikm = getKeyByVersion(1), info = "playnex:stock:content-hash:v1")`, tomando la **versión fija 1** del keyring de Entrega. **Nunca** se reutiliza la clave AES-GCM y **nunca** se deriva de la clave activa: si dependiera de `getActiveKey()`, rotar la clave cambiaría todos los hashes y `UNIQUE (variant_id, content_hash)` dejaría de deduplicar (el mismo stock se re-importaría como nuevo). Invariante operativa: la versión 1 **se conserva para siempre** en el keyring aunque rote la activa. |
 | **D6** | **Cifrado:** se reusa el **cargador único server-only** de Entrega (Unidad 0, `src/lib/crypto/data-keyring.ts`) y su `encodeKeyringBlob`/`decodeKeyringBlob`. **No** se crea otro cargador. **No** se agregan columnas para versionar la clave: la versión vive en el blob del keyring. |
 | **D7** | **Estado de unidad:** se importa `available`; se anula a `void` **con motivo obligatorio**; `reserved`/`delivered` **no** se anulan desde admin. **Nunca se borra** una unidad. |
 | **D8** | **Cancelación manual de pedido** (`pending_payment`): **diferida** (DIF-1). Motivo: carrera con Pagos (si el cliente paga o se confirma el QR mientras se cancela, queda dinero cobrado sobre un pedido cancelado). El pedido ya expira solo y Checkout libera el stock. Después del pago, se resuelve por reembolso. |
@@ -51,6 +64,9 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 | **D13** | **Admin no ve contenido entregado**: nunca `stock_units.payload_enc`, `deliveries.content_enc` ni créditos entregados. Ve metadatos de unidades (id, estado, fechas) y estados de entrega. |
 | **D14** | **Dinero** siempre `numeric` (string en DTO), **nunca** float; **todo** en UTC (`timestamptz`). Ventas **por moneda**, sin sumar BOB con USD. |
 | **D15** | **Sin API externa dentro de una transacción.** La importación cifra/hashea **local** (no es API externa); no se llama a Vemper ni a pasarelas desde admin. |
+| **D16** | **Decisión de reembolsos = Admin ORD (enmienda 1h).** El admin aprueba o rechaza `refunds.status='requested'` desde `/admin/pedidos/reembolsos`. Admin es **superficie**; la ejecución (lock, ledger, idempotencia) vive en **Pagos** (`approveRefundRequest`/`rejectRefundRequest`). Admin **no** calcula montos: usa `refunds.amount_bob`/`destination` ya fijados al solicitar. Usuario registrado ⇒ billetera BOB; invitado ⇒ `original_method` manual (solo estado + `external_ref`). Ítem ya `delivered`: la solicitud existe y la decisión es solo del admin. |
+| **D18** | **Confirmación manual de QR BOB = Admin ORD (enmienda 3).** La operación de dinero sigue siendo de **Pagos** (`adminConfirmQrBobPayment`, `qr-bob.ts:39-87`: lock `FOR UPDATE`, exige `method_code='qr_bob'`, delega en `confirmPayment` dentro de la misma TX y escribe `audit_log payments.qr_bob.confirm`). Admin aporta **solo la superficie**: Action `confirmQrBobPaymentAction` con `requireAdmin` + rate limit + audit de la acción y la pestaña "Pagos por confirmar" en `/admin/pedidos`. El monto se usa de `payments.amount_expected` (nunca del cliente). Idempotente por `paymentId`. `features/pagos` **no se modifica**. Depende del APPLY de Acceso. |
+| **D17** | **Acciones inexistentes (enmienda 2, no reabrir):** el panel **no** elimina pedidos ni clientes, **no** “marca pagado” (solo Pagos confirma) y **no** envía credenciales libremente (solo Entrega entrega). No se implementan endpoints ni actions; se **retiran del mock**. Sustitutos permitidos: estados (`void`/`cancelled`/`rejected`), suspender/reactivar, el flujo de Entrega y la confirmación de pago **de Pagos** |
 
 ---
 
@@ -66,7 +82,8 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 - **ORD — Pedidos admin**
   - Listado paginado con filtros (estado, `needs_attention`, moneda, email) y detalle **sin** contenido entregado.
   - Acción **despejar `needs_attention`** con audit; no re-eleva.
-  - Enlaces (no ejecución) a conversación (Entrega `0007`) y a reembolso (Pagos `0005`).
+  - Enlaces (no ejecución) a la solicitud de soporte del pedido (Entrega `0007`) y a los reembolsos del pedido (Pagos `0005`).
+  - **Solicitudes de reembolso:** cola `refunds.status='requested'` (pedido, cliente, monto, destino, antigüedad) y decisión **Aprobar / Rechazar**. Registrado ⇒ billetera BOB; invitado ⇒ `original_method` manual (se registra el estado, la coordinación es fuera del sistema). **Sin cálculo de dinero en la pantalla.**
 - **CLI — Clientes / revendedores**
   - Listado paginado con filtros (rol, estado) y gasto **por moneda** (sin mezclar).
   - Suspender/reactivar; autorizar/revocar revendedor respetando `ck_reseller_authorized` y `ck_reseller_not_self`; revocación de sesiones y caché según D10.
@@ -74,11 +91,16 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 - **DASH — Dashboard**
   - Pedidos por estado; ventas **por moneda** (BOB y USD separadas); ítems `awaiting_manual` vencidos; stock bajo; saldo del proveedor; cola antifraude; aviso de tipo de cambio faltante.
 - **CFG — Configuración consolidada**
-  - Índice de qué setting edita qué pantalla (sin duplicar Catálogo A4/A-FX ni Antifraude); editable aquí **solo** lo que pertenece a admin (`low_stock_threshold`); aviso visible si no hay tipo de cambio.
+  - Índice de qué setting edita qué pantalla (sin duplicar Catálogo A4/A-FX ni Antifraude); editable aquí **solo** lo que pertenece a admin (`low_stock_threshold`) más **el contacto público de soporte** (`store_settings.support_email`, `support_whatsapp`, enmienda 2) que se muestra en `/pedido` y `/soporte`; aviso visible si no hay tipo de cambio.
+- **ORD (enmienda 3) — Confirmación manual de QR BOB**
+  - Pestaña "Pagos por confirmar" (`qr_bob` en `created|pending`) + Action idempotente `confirmQrBobPaymentAction` que delega en Pagos; monto solo de la DB; 401/403/404/409 reales; doble confirmación no duplica job ni dinero (AC-ORD-17).
 - **SEC — Transversal**
   - Authz `admin` en servidor en **cada** acción; rate limit; `audit_log` sin datos sensibles; IDOR/BFLA testeados; DTO allowlist; `no-store`.
 - **WIRE — Authz real del panel**
-  - Reemplazar `adminMocks.session`/`AdminGuard` mock por `getSession()` real en servidor (layout/RSC) + guard de servidor; el guard de cliente queda como UX, **nunca** como frontera.
+  - Reemplazar `adminMocks.session`/`AdminGuard` mock por `getSession()` real en servidor (layout/RSC) + guard de servidor; el guard de cliente queda como UX, **nunca** como frontera. **Dependencia dura:** `getSession()`/sesión con cookie real los entrega el **APPLY de Acceso**; hasta que esté, WIRE no se cablea contra un mock (ver AC-PROC-2).
+- **ORD (enmienda 2)** — contacto del admin y del invitado:
+  - **CFG** edita `support_email` (citext) y `support_whatsapp` (E.164); lectura pública en `/pedido` y `/soporte` (Entrega-Chat).
+  - **ORD** muestra `refunds.guest_whatsapp` (opcional, capturado por Entrega-Chat al solicitar) **solo** a admin, en la cola de reembolsos; nunca en listados de pedidos, DTO de cliente, logs ni audit.
 
 ### Should
 
@@ -95,7 +117,8 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 
 - Cancelar pedidos `pending_payment` desde admin (D8 / DIF-1).
 - Anonimizar usuarios desde admin (D11 / DIF-2).
-- Cambiar estado de pedido, "marcar pagado", borrar pedidos/clientes (D9/D12).
+- Cambiar estado de pedido, **“marcar pagado”**, **eliminar pedidos/clientes** (D9/D12/D17): no hay endpoint ni action; el mock se retira (AC-ORD-13..15).
+- **“Enviar credenciales” libre** desde admin (D17): la entrega y la notificación son de Entrega (`0007`); admin solo consulta metadatos (D13).
 - Ver/descargar contenido entregado (D13).
 - Editar `exchange_rates`, `fraud_settings`, `price_rounding_step`, `chat_*` desde esta pantalla (dueños: Catálogo/Antifraude/Entrega).
 - Home dinámico, cuenta del cliente, verificación de correo (otras sesiones).
@@ -114,7 +137,10 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 3. **AC-INV-3 (parseo — CSV con cabecera)** Si la primera línea tiene ≥ 2 columnas y es cabecera: las labels salen de la cabecera (trim; no vacías; sin duplicados); cada fila siguiente produce una unidad con un campo por columna en orden. Filas con nº de columnas ≠ cabecera → rechazada. CSV entrecomillado (RFC 4180 básico: comillas dobles, comas y saltos dentro de comillas) es soportado.
 4. **AC-INV-4 (rechazo por fila)** Toda fila inválida (payload vacío, > 20 campos, label > 40, value > 2000, blob > 4096, columnas inconsistentes, JSON no serializable) **no** aborta el lote: se rechaza y se registra en `stock_import_batches.errors` (jsonb) con `{ row: <n>, reason: <code>, detail?: <sin contenido> }`. `total_rows/valid_rows/rejected_rows` cuadran (`valid + rejected = total`).
 5. **AC-INV-5 (cifrado)** `payload_enc` se produce con el cargador único de Entrega (Unidad 0). **No** existe un segundo lector de `PLAYNEX_DATA_KEYRING`. Sin clave/`:keyring` inválido → error tipado (`CONFIG_MISSING`/`KEYRING_INVALID`) y **cero** unidades insertadas (no se finge importación).
-6. **AC-INV-6 (hash)** `content_hash = HMAC-SHA256(k_hash, canonical_v1)` donde `canonical_v1` aplica trim + NFC a `label`/`value`, ordena `fields` por (`label`, `value`) y serializa determinísticamente; `k_hash = HKDF-SHA256(ikm = clave activa, info = "playnex:stock:content-hash:v1")`. Test: dos importaciones del mismo contenido normalizado con espacios distintos (trim) generan el **mismo** hash; cambiar un `value` genera otro; **`k_hash ≠ clave de cifrado`** (test explícito de separación de propósito).
+6. **AC-INV-6 (hash)** `content_hash = HMAC-SHA256(k_hash, canonical_v1)` donde `canonical_v1` aplica trim + NFC a `label`/`value`, ordena `fields` por (`label`, `value`) y serializa determinísticamente; `k_hash = HKDF-SHA256(ikm = getKeyByVersion(1), info = "playnex:stock:content-hash:v1")`.
+   - **Estabilidad ante rotación (obligatorio):** `k_hash` **no** depende de la clave activa. Test: con `getActiveKey()` rotada a la versión 2, el hash del **mismo** contenido normalizado es **idéntico** al calculado con la versión 1 activa (el `UNIQUE` sigue deduplicando); un test que derive de `getActiveKey()` debe **fallar** por diseño.
+   - Test: dos importaciones del mismo contenido normalizado con espacios distintos (trim) generan el **mismo** hash; cambiar un `value` genera otro.
+   - Test explícito de separación de propósito: `k_hash ≠ clave de cifrado` **ni** HKDF con otro `info`.
 7. **AC-INV-7 (idempotencia)** Reimportar el mismo contenido en la misma variante no inserta duplicados: `INSERT ... ON CONFLICT (variant_id, content_hash) DO NOTHING`. Los duplicados cuentan como `rejected` con `reason: "DUPLICATE"` (no como error de validación). Dos importaciones concurrentes del mismo contenido dejan **exactamente una** unidad (test de concurrencia).
 8. **AC-INV-8 (atomicidad del lote)** La creación del lote y la inserción de las unidades válidas ocurren en **una** transacción; si la TX falla, no queda lote huérfano ni unidades parciales. La fila de lote se inserta con sus contadores finales.
 9. **AC-INV-9 (límites de lote)** Un lote acepta hasta **1000 filas**; por encima → `STOCK_IMPORT_TOO_LARGE` (no se procesa) y no se inserta nada.
@@ -123,7 +149,7 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 12. **AC-INV-12 (anular)** Solo unidades `available` pasan a `void` con `void_reason` no vacío (≤ 500) y `order_item_id` NULL (respeta `ck_stock_status_link`). Anular `reserved`/`delivered`/`void` → `STOCK_UNIT_NOT_VOIDABLE` (409). Unidad inexistente → `STOCK_UNIT_NOT_FOUND` (404). Nunca `DELETE`.
 13. **AC-INV-13 (sole un tipo)** Solo variantes `fulfillment_type='own_stock'` aceptan importación/anulación; otra → `STOCK_VARIANT_NOT_OWN_STOCK` (422).
 14. **AC-INV-14 (authz/RL/audit)** Importar y anular exigen `role === 'admin'` en servidor, rate limit y `audit_log` (`stock.import`, `stock.unit.void`) con `before/after` **sin** contenido ni `payload_enc`.
-15. **AC-INV-15 (render compatible)** El envelope v1 se presenta al cliente como pares `{label, value}` (misma presentación que la entrega manual). Requiere que `flattenForView` de Entrega `0007` reconozca `units[].fields` (RECONCILIAR-2 en `design.md` §13). Test de contrato: unidad importada ⇒ filas label/value en el render, **sin** mostrar `v` ni JSON crudo.
+15. **AC-INV-15 (render compatible)** El envelope v1 se presenta al cliente como pares `{label, value}` (misma presentación que la entrega manual). Contrato **cerrado** con Entrega (RECONCILIAR-2 **RESUELTO** en `design.md` §13): `flattenForView` reconoce `units[].fields`; Admin importa **solo** `{v:1,fields[]}`. Test de contrato: unidad importada ⇒ filas label/value en el render, **sin** mostrar `v` ni JSON crudo.
 
 ### 5.2 ORD — Pedidos admin
 
@@ -132,48 +158,69 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 17. **AC-ORD-3 (despejar `needs_attention`)** Acción `UPDATE orders SET needs_attention = false WHERE id = $1 AND needs_attention = true`. Si ya es `false` → **idempotente** (no error, no-op con audit opcional). Exige un `reason` no vacío (≤ 300) y escribe `audit_log` (`order.attention.clear`) con `{reason}` (sin email). `order` inexistente → `ORDER_NOT_FOUND` (404).
 18. **AC-ORD-4 (no mutar estado)** Ninguna acción admin cambia `orders.status` ni `order_items.fulfillment_status`. Cualquier intento en el wire se rechaza por allowlist (`ORDER_STATUS_READONLY`).
 19. **AC-ORD-5 (cancelación diferida)** No existe acción de cancelación manual en este ciclo. La spec documenta el motivo (D8) y la condición de retomada: solo si no hay `payments` en `created|pending`, `UPDATE ... WHERE status='pending_payment'`, liberar stock vía `StockReleasePort` (Checkout) y audit.
-20. **AC-ORD-6 (enlaces)** El DTO expone `conversationId` (si existe una conversación del pedido, Entrega `0007`) y `refundIds`/`hasRefund` (Pagos `0005`) como **referencias**; no se ejecuta reembolso desde admin.
+20. **AC-ORD-6 (referencias del pedido)** El DTO expone `conversationId` (solicitud de soporte del pedido, Entrega `0007`) y `refundIds`/`hasRefund` (Pagos `0005`) como **referencias**; el detalle **no** responde la solicitud ni ejecuta reembolsos. La decisión de un reembolso vive en la cola dedicada (AC-ORD-7..12), no en el detalle del pedido.
+21. **AC-ORD-7 (cola de solicitudes)** `/admin/pedidos/reembolsos` lista **solo** `refunds.status='requested'`, paginado en servidor y ordenado FIFO por `created_at ASC, id`. Filtros: `destination` (`wallet|original_method`) y búsqueda por `public_code`/email. DTO: `refundId`, `orderCode`, `clientLabel` ("Invitado" si `orders.user_id IS NULL`), `clientEmail` (contacto para coordinar el reembolso manual; enmascarado si `users.anonymized_at IS NOT NULL`, misma regla que AC-CLI-2), `amountBob` (string `numeric`), `destination`, `requestedAt`, `itemTitle`, `itemDelivered` (bool). **Nunca** contenido entregado, `payload_enc`, `content_enc` ni tokens. `no-store`.
+22. **AC-ORD-8 (aprobar — usuario registrado ⇒ billetera BOB)** `approveRefund(refundId)` exige `orders.user_id IS NOT NULL` y `destination='wallet'` (si no ⇒ `REFUND_ACTION_NOT_ALLOWED` 409). Ejecuta Pagos `approveRefundRequest(refundId, actorUserId)`: lock `SELECT ... FROM refunds WHERE id=$1 AND status='requested' FOR UPDATE` (0 filas ⇒ `REFUND_ALREADY_PROCESSED` 409), `UPDATE refunds SET status='done', processed_by=$actor, processed_at=now()`, `INSERT wallet_ledger` `refund_credit` con `amount = refunds.amount_bob`, `refund_id`, `idempotency_key='refund:<refundId>'` (el `UNIQUE` parcial `uq_ledger_one_credit_per_refund` impide doble crédito) y `audit_log` `refund.approve`. **Ningún monto llega del cliente ni se recalcula en Admin.**
+23. **AC-ORD-9 (aprobar — invitado ⇒ `original_method` manual)** `approveRefund(refundId)` exige `orders.user_id IS NULL` y `destination='original_method'` (si no ⇒ 409). Pagos `approveRefundRequest` hace `UPDATE refunds SET status='done', processed_by=$actor, processed_at=now(), external_ref=$ref WHERE id=$1 AND status='requested'` — **sin** `wallet_ledger` y **sin** tocar `wallets`. `external_ref` opcional (≤ 120, texto) es la referencia de la devolución manual; la transferencia se coordina **fuera del sistema**. La UI lo advierte antes de confirmar. `audit_log` `refund.approve` sin monto ni datos del cliente.
+24. **AC-ORD-10 (rechazar)** `rejectRefund(refundId, reason)` con `reason` obligatorio (trim 1..300) ejecuta Pagos `rejectRefundRequest`: `UPDATE refunds SET status='rejected', processed_by=$actor, processed_at=now() WHERE id=$1 AND status='requested'` (0 filas ⇒ `REFUND_ALREADY_PROCESSED` 409) + `audit_log` `refund.reject` con `{reason}`. **No** hay columna nueva para el motivo: vive en `audit_log`. `reason` vacío ⇒ `REFUND_REJECT_REASON_REQUIRED` (422).
+25. **AC-ORD-11 (ítem ya `delivered`)** La cola **incluye** las solicitudes sobre ítems `order_items.fulfillment_status='delivered'` y las marca visualmente ("ítem ya entregado"). No se resuelven automáticamente ni revierten la entrega: la decisión es **solo** del admin y sigue AC-ORD-8/9. Un ítem no entregado (`awaiting_manual|failed`) usa exactamente la misma cola.
+26. **AC-ORD-12 (authz/RL/audit + concurrencia)** Aprobar y rechazar exigen `role='admin'` en servidor, rate limit (`admin:refund-approve:*`, `admin:refund-reject:*`) y `audit_log` con `actor_user_id`, `entity_type='refund'`, `entity_id`, `ip`; sin email, sin monto del cliente, sin contenido. `refundId` inexistente ⇒ `REFUND_NOT_FOUND` (404, sin filtrar). Dos aprobaciones concurrentes ⇒ **una** fila en `wallet_ledger` y la segunda recibe 409. Tests IDOR/BFLA: sin sesión 401, `customer`/`reseller` 403, input extra ignorado.
+26b. **AC-ORD-13 (no se elimina nada)** **No existe** action/endpoint de eliminar pedidos ni clientes; cualquier `DELETE` simulado se rechaza por allowlist (`VALIDATION_FAILED` 422) y, si se intentara sobre el repositorio, la fila sigue existiendo. Sustitutos: estados (`cancelled`/`expired`, `void`, `rejected`) y suspensión/reactivación de usuario. Test: el mock deja de ofrecer “Eliminar seleccionados” en pedidos y clientes; `grep -R "Eliminar pedidos\|Eliminar clientes" src/features/admin` vacío tras el retiro (tasks U-RET).
+26c. **AC-ORD-14 (“marcar pagado” no existe)** Ninguna action admin escribe `orders.status` ni `payments.status` por sí misma: el pago lo confirma **solo Pagos** (`confirmPayment`/webhook/consulta o la confirmación manual de QR de `specs/pagos/spec.md:79`). La **única** excepción es AC-ORD-17, que delega la mutación en `adminConfirmQrBobPayment` (Pagos, misma TX y audit de Pagos). Un intento con `status='paid'` en el body se rechaza (`ORDER_STATUS_READONLY` 422) y no escala privilegios. Test: mock sin la acción “Marcar pagado”; POST manipulado ⇒ 422 sin cambio en BD.
+26d. **AC-ORD-15 (“enviar credenciales” libre no existe)** Admin **no** redacta ni envía credenciales: solo Entrega entrega (cifra, enruta y audita). No hay action de envío desde admin; el mock de `admin-entregas-view.tsx` (“Credenciales enviadas”, “Marcar como entregado y notificar”) se retira. Test: no existe ruta/action de envío y el DOM admin no ofrece el control.
+26f. **AC-ORD-17 (confirmación manual de QR — `Q-ADM-QR-MANUAL` RESUELTA)**  
+    - **Superficie:** `/admin/pedidos` gana la pestaña **"Pagos por confirmar"**: lista de `payments` con `method_code='qr_bob'` y `status IN ('created','pending')` (orden por `created_at ASC`), con `public_code` del pedido, `amount_expected` (string), `currency`, `created_at`, `expires_at` y `legible` de vencido. Paginado en servidor. `no-store`.
+    - **Action** `confirmQrBobPaymentAction({ paymentId })` (`'use server'`): 1) `requireAdmin()` en servidor (AC-SEC-9); 2) Zod allowlist: **solo** `paymentId` UUID — el monto **jamás** llega del cliente; 3) rate limit `admin:qr-confirm:*` 60/h por actor; 4) abre TX y llama **Pagos** `adminConfirmQrBobPayment(client, { paymentId, adminUserId, ip })` (`qr-bob.ts:39-87`) — **Admin no escribe** `payments`/`orders`; 5) `COMMIT`; 6) devuelve `{ paymentId, orderId, alreadyConfirmed }`.
+    - **Códigos reales de la lib (sin inventar):** `paymentId` inexistente → `ORDER_NOT_FOUND` 404; método ≠ `qr_bob` → `FORBIDDEN` 403; pago en estado terminal no confirmado (`expired|failed|mismatch`) → `ORDER_NOT_PAYABLE` 409 (lo emite `confirmPayment` tras el lock); pago ya `confirmed` → **idempotente** `alreadyConfirmed:true` (no error, no doble audit de dinero); pedido fuera de `pending_payment` → `ORDER_NOT_PAYABLE` 409. La mutación usa el `amount_expected` de la DB, nunca un monto cliente.
+    - **Auditoría:** la escribe Pagos (`payments.qr_bob.confirm` con `actor_user_id`, `before/after`, `ip`) **en la misma TX**; Admin **no** duplica el evento de dinero. El wrapper solo registra el evento de seguridad de la acción (`admin.qr_confirm` con `actorUserId`, `ip`, `correlationId`, `orderId` — sin email ni monto). Nunca loguea `display_payload`/`qr_payload`.
+    - **Concurrencia (TOCTOU):** dos confirmaciones simultáneas ⇒ el `FOR UPDATE` de `adminConfirmQrBobPayment` serializa; la segunda recibe `alreadyConfirmed:true` y **no** duplica el `jobs 'order.paid'` (dedup `order.paid:<orderId>` ya existente).
+    - **Tests (nivel 3, PG real):** (a) confirmar `qr_bob pending` ⇒ `payments.status='confirmed'`, `orders.status='paid'`, 1 job `order.paid`, audit `payments.qr_bob.confirm`; (b) doble confirmación ⇒ 2.ª `alreadyConfirmed:true`, 1 job, 1 fila `wallet_ledger`/ninguna; (c) **monto:** body con `amount` extra ⇒ 422 `VALIDATION_FAILED` y el pago se confirma con `amount_expected` de la DB; (d) **IDOR/BFLA:** sin sesión 401, `customer`/`reseller` 403, `paymentId` inexistente 404, pago de otro método 403; (e) pago `expired` ⇒ 409 `ORDER_NOT_PAYABLE`; (f) la pestaña no lista `wallet`/`binance_pay`.
+26e. **AC-ORD-16 (WhatsApp del invitado — solo Admin ORD)** Si existe, `refunds.guest_whatsapp` (opcional, E.164, capturado por Entrega-Chat) se muestra **solo** en la cola de reembolsos (Admin ORD) y en el detalle de la solicitud; **nunca** en listados de pedidos, DTO de cliente, `audit_log` ni logs. No es editable desde admin (solo lectura). Se purga a los 30 días del estado terminal (`purge_refund_guest_contact`, Entrega `0007`). Tests: DTO de pedido sin el campo; audit sin el valor.
 
 ### 5.3 CLI — Clientes / revendedores
 
-21. **AC-CLI-1 (listado)** Paginado en servidor; filtros por `role` y `status`; muestra `id`, nombre, email (o enmascarado), rol, estado, `created_at`, `last_login_at`. Orden por `created_at DESC, id`.
-22. **AC-CLI-2 (masking)** Si `anonymized_at IS NOT NULL`, el email se muestra enmascarado (`a***@dominio`) y las acciones de rol/estado se deshabilitan con `USER_ACTION_NOT_ALLOWED`. Si `deleted_at IS NOT NULL`, el usuario no se lista por defecto (o se lista marcado y sin acciones).
-23. **AC-CLI-3 (suspender/reactivar)** `UPDATE users SET status='suspended' WHERE id=$1 AND role <> 'admin' AND id <> $actor AND deleted_at IS NULL AND anonymized_at IS NULL`. Reactivar: `status='active'` con las mismas guardas. No se puede suspender al admin ni a uno mismo → `USER_ACTION_NOT_ALLOWED` (403). Usuario inexistente → `USER_NOT_FOUND` (404).
-24. **AC-CLI-4 (suspender revoca)** Suspender ejecuta `revokeAllSessions(userId)` (misma operación o post-commit garantizado). Test: tras suspender, `getSession` con el token previo devuelve `null` **y** la fila de sesión queda `revoked_at` no nulo.
-25. **AC-CLI-5 (autorizar revendedor)** `UPDATE users SET role='reseller', reseller_authorized_by=$actor, reseller_authorized_at=now() WHERE id=$1 AND role='customer' AND id <> $actor AND deleted_at IS NULL AND anonymized_at IS NULL AND status='active'`. Cumple `ck_reseller_authorized` y `ck_reseller_not_self`. Estado no esperado → `RESELLER_STATE_INVALID` (409). Autorizarse a sí mismo → `USER_ACTION_NOT_ALLOWED`.
-26. **AC-CLI-6 (revocar revendedor)** `UPDATE users SET role='customer', reseller_authorized_by=NULL, reseller_authorized_at=NULL WHERE id=$1 AND role='reseller'`. Después: `revokeAllSessions(userId)` + invalidación del tag de precios por rol (vía puerto, ver design). Test: el siguiente cálculo de precio deja de usar el descuento de revendedor; la sesión previa queda revocada.
-27. **AC-CLI-7 (sin secretos)** El DTO nunca incluye `password_hash`, tokens, hashes ni `sessions`. `audit_log` de cambios de rol/estado guarda solo `{role, status, reseller_authorized_at}` (sin email ni nombre).
-28. **AC-CLI-8 (gasto por moneda)** El total gastado se calcula **por moneda** (`orders.currency`), sumando solo pedidos en estados con dinero real (`paid|fulfilling|completed`). Nunca se suman BOB con USD ni se incluyen `cancelled`/`expired`/`pending_payment`.
+27. **AC-CLI-1 (listado)** Paginado en servidor; filtros por `role` y `status`; muestra `id`, nombre, email (o enmascarado), rol, estado, `created_at`, `last_login_at`. Orden por `created_at DESC, id`.
+28. **AC-CLI-2 (masking)** Si `anonymized_at IS NOT NULL`, el email se muestra enmascarado (`a***@dominio`) y las acciones de rol/estado se deshabilitan con `USER_ACTION_NOT_ALLOWED`. Si `deleted_at IS NOT NULL`, el usuario no se lista por defecto (o se lista marcado y sin acciones).
+29. **AC-CLI-3 (suspender/reactivar)** `UPDATE users SET status='suspended' WHERE id=$1 AND role <> 'admin' AND id <> $actor AND deleted_at IS NULL AND anonymized_at IS NULL`. Reactivar: `status='active'` con las mismas guardas. No se puede suspender al admin ni a uno mismo → `USER_ACTION_NOT_ALLOWED` (403). Usuario inexistente → `USER_NOT_FOUND` (404).
+30. **AC-CLI-4 (suspender revoca)** Suspender ejecuta `revokeAllSessions(userId)` (misma operación o post-commit garantizado). Test: tras suspender, `getSession` con el token previo devuelve `null` **y** la fila de sesión queda `revoked_at` no nulo.
+31. **AC-CLI-5 (autorizar revendedor)** `UPDATE users SET role='reseller', reseller_authorized_by=$actor, reseller_authorized_at=now() WHERE id=$1 AND role='customer' AND id <> $actor AND deleted_at IS NULL AND anonymized_at IS NULL AND status='active'`. Cumple `ck_reseller_authorized` y `ck_reseller_not_self`. Estado no esperado → `RESELLER_STATE_INVALID` (409). Autorizarse a sí mismo → `USER_ACTION_NOT_ALLOWED`.
+32. **AC-CLI-6 (revocar revendedor)** `UPDATE users SET role='customer', reseller_authorized_by=NULL, reseller_authorized_at=NULL WHERE id=$1 AND role='reseller'`. Después: `revokeAllSessions(userId)` + invalidación del tag de precios por rol (vía puerto, ver design). Test: el siguiente cálculo de precio deja de usar el descuento de revendedor; la sesión previa queda revocada.
+33. **AC-CLI-7 (sin secretos)** El DTO nunca incluye `password_hash`, tokens, hashes ni `sessions`. `audit_log` de cambios de rol/estado guarda solo `{role, status, reseller_authorized_at}` (sin email ni nombre).
+34. **AC-CLI-8 (gasto por moneda)** El total gastado se calcula **por moneda** (`orders.currency`), sumando solo pedidos en estados con dinero real (`paid|fulfilling|completed`). Nunca se suman BOB con USD ni se incluyen `cancelled`/`expired`/`pending_payment`.
 
 ### 5.4 DASH — Dashboard
 
-29. **AC-DASH-1 (pedidos por estado)** Conteo por `status` en una ventana definida (p. ej. últimos 30 días, parámetro en servidor) + total de `needs_attention`.
-30. **AC-DASH-2 (ventas por moneda)** Dos cifras **separadas**: ventas BOB y ventas USD (cuando `0004` exista), excluyendo `cancelled`/`expired`/`pending_payment`. Test: un pedido USD no incrementa el total BOB ni al revés. Valores `numeric` (string) sumados en SQL, nunca float.
-31. **AC-DASH-3 (manual vencidos)** Conteo de `order_items.fulfillment_status='awaiting_manual'` con `updated_at <= now() - manual_fulfillment_alert_minutes` (setting de Entrega `0007`; fallback no inventado: si la migración `0007` no está aplicada, el bloque se muestra como "no disponible").
-32. **AC-DASH-4 (stock bajo)** Conteo de variantes `own_stock` con `available_count < low_stock_threshold`.
-33. **AC-DASH-5 (saldo proveedor)** Último `provider_balance_last_usd` (Vemper `0008`) + estado de alerta; si la columna no existe (migración no aplicada) → "no disponible", nunca un valor inventado.
-34. **AC-DASH-6 (cola antifraude)** Conteo de decisiones abiertas delay/hold (Antifraude `0006`); si no existe la tabla → "no disponible".
-35. **AC-DASH-7 (FX faltante)** Si no hay fila en `exchange_rates`, banner visible "Tipo de cambio no cargado" con enlace a la pantalla dueña (Catálogo A-FX). No se inventa una tasa.
-36. **AC-DASH-8 (server-side, sin mezcla)** Todas las métricas se calculan en servidor, `no-store`, sin `'use cache'` y sin precios de revendedor mezclados con precios de cliente (usa `orders.total` congelado, no el resolver de Catálogo).
+35. **AC-DASH-1 (pedidos por estado)** Conteo por `status` en una ventana definida (p. ej. últimos 30 días, parámetro en servidor) + total de `needs_attention`.
+36. **AC-DASH-2 (ventas por moneda)** Dos cifras **separadas**: ventas BOB y ventas USD (cuando `0004` exista), excluyendo `cancelled`/`expired`/`pending_payment`. Test: un pedido USD no incrementa el total BOB ni al revés. Valores `numeric` (string) sumados en SQL, nunca float.
+37. **AC-DASH-3 (manual vencidos)** Conteo de `order_items.fulfillment_status='awaiting_manual'` con `updated_at <= now() - manual_fulfillment_alert_minutes` (setting de Entrega `0007`; fallback no inventado: si la migración `0007` no está aplicada, el bloque se muestra como "no disponible").
+38. **AC-DASH-4 (stock bajo)** Conteo de variantes `own_stock` con `available_count < low_stock_threshold`.
+39. **AC-DASH-5 (saldo proveedor)** Último `provider_balance_last_usd` (Vemper `0008`) + estado de alerta; si la columna no existe (migración no aplicada) → "no disponible", nunca un valor inventado.
+40. **AC-DASH-6 (cola antifraude)** Conteo de decisiones abiertas delay/hold (Antifraude `0006`); si no existe la tabla → "no disponible".
+41. **AC-DASH-7 (FX faltante)** Si no hay fila en `exchange_rates`, banner visible "Tipo de cambio no cargado" con enlace a la pantalla dueña (Catálogo A-FX). No se inventa una tasa.
+42. **AC-DASH-8 (server-side, sin mezcla)** Todas las métricas se calculan en servidor, `no-store`, sin `'use cache'` y sin precios de revendedor mezclados con precios de cliente (usa `orders.total` congelado, no el resolver de Catálogo).
 
 ### 5.5 CFG — Configuración consolidada
 
-37. **AC-CFG-1 (dueño único por setting)** Existe una **tabla de propiedad** visible: `price_rounding_step` → Catálogo A4; `exchange_rates` → Catálogo A-FX; `fraud_settings` → Antifraude; `chat_*`/`manual_fulfillment_alert_minutes` → Entrega; `reservation_ttl_minutes` → Checkout; `provider_low_balance_usd` → Vemper; `low_stock_threshold` → Admin (esta fase). Ninguna pantalla duplica el editor de otra.
-38. **AC-CFG-2 (editable aquí)** Solo `store_settings.low_stock_threshold` se edita en `/admin/configuracion` (entero ≥ 0). El resto se muestra en **solo lectura** con enlace a su pantalla dueña.
-39. **AC-CFG-3 (aviso FX)** El bloque de tipo de cambio muestra la tasa vigente o, si no hay ninguna, el aviso de AC-DASH-7.
-40. **AC-CFG-4 (validación/audit)** Cambio de setting: validación entera en servidor, `updated_by`/`updated_at`, rate limit y `audit_log` (`settings.update`) con `before/after` acotado al campo.
+43. **AC-CFG-1 (dueño único por setting)** Existe una **tabla de propiedad** visible: `price_rounding_step` → Catálogo A4; `exchange_rates` → Catálogo A-FX; `fraud_settings` → Antifraude; `chat_*`/`manual_fulfillment_alert_minutes` → Entrega; `reservation_ttl_minutes` → Checkout; `provider_low_balance_usd` → Vemper; `low_stock_threshold` **y** `support_email`/`support_whatsapp` → Admin (esta fase). Ninguna pantalla duplica el editor de otra.
+44. **AC-CFG-2 (editable aquí)** Solo `store_settings.low_stock_threshold` (entero ≥ 0), `support_email` (email o `NULL`) y `support_whatsapp` (E.164 o `NULL`) se editan en `/admin/configuracion` (AC-CFG-6). El resto se muestra en **solo lectura** con enlace a su pantalla dueña.
+45. **AC-CFG-3 (aviso FX)** El bloque de tipo de cambio muestra la tasa vigente o, si no hay ninguna, el aviso de AC-DASH-7.
+46. **AC-CFG-4 (validación/audit)** Cambio de setting: validación entera en servidor, `updated_by`/`updated_at`, rate limit y `audit_log` (`settings.update`) con `before/after` acotado al campo.
+47. **AC-CFG-5 (reembolsos)** El bloque de operación enlaza la cola de solicitudes (`/admin/pedidos/reembolsos`, AC-ORD-7..12), que es la pantalla **dueña** de la decisión. `Q-REFUND-APPROVAL-OWNER` queda **RESUELTA** (el admin decide; Pagos ejecuta) y `NV-PAG-REFUND-APPROVE` condiciona el apply de la cola, no su diseño. Ninguna otra pantalla (detalle del pedido, configuración) ejecuta reembolsos.
+47b. **AC-CFG-6 (contacto de soporte — enmienda 2)** `/admin/configuracion` edita `store_settings.support_email` (validación de email en servidor; `NULL` permitido) y `store_settings.support_whatsapp` (E.164 `^\+[1-9][0-9]{7,14}$` o `NULL`). Ambos son **lectura pública** en `/pedido` y `/soporte` (Entrega-Chat); `NULL` se renderiza como “sin canal configurado”, **nunca** un dato inventado. Cambio con `updated_by`/`updated_at`, rate limit y `audit_log` (`settings.update`) acotado a `{support_email?, support_whatsapp?}`, sin el valor anterior si es `NULL`. Tests: valor inválido ⇒ `SETTINGS_INVALID` 422; sin sesión 401; `customer` 403.
 
 ### 5.6 SEC / PROC — Transversal
 
-41. **AC-SEC-1 (BFLA)** Toda acción/RSC admin: `getSession()` en servidor; `null` → `UNAUTHENTICATED` (401); `role !== 'admin'` → `FORBIDDEN` (403). **Ninguna** decisión de authz se toma en cliente.
-42. **AC-SEC-2 (rate limit)** Toda mutación admin aplica `checkRateLimit` con clave por acción+actor (`admin:stock-import:*`, `admin:stock-void:*`, `admin:order-attention:*`, `admin:user-role:*`, `admin:user-status:*`, `admin:settings:*`); excedido → `RATE_LIMITED` + `Retry-After` en HTTP.
-43. **AC-SEC-3 (audit sin sensibles)** `audit_log` en **toda** mutación con `actor_type='user'`, `actor_user_id` de la sesión, `entity_type`, `entity_id`, `before/after` allowlist, `ip`. **Prohibido**: contenido entregado, `payload_enc`, `content_hash` en claro, `password_hash`, tokens, email/nombre en `before/after`.
-44. **AC-SEC-4 (IDOR/BFLA por acción)** Cada acción admin tiene tests: sin sesión → 401; `customer`/`reseller` → 403; admin con input manipulado (id de otro recurso / campos extra) → allowlist/guardas. Para `user-*`: admin no puede actuar sobre su propio id ni sobre el admin.
-45. **AC-SEC-5 (mass assignment)** Las escrituras usan **allowlist de campos**; nunca el body completo al ORM/SQL. Campos desconocidos se ignoran o rechazan (`VALIDATION_FAILED`).
-46. **AC-SEC-6 (sin contenido)** Audit, logs y DTO de admin no exponen contenido entregado (AC-D13).
-47. **AC-SEC-7 (sin API externa en TX)** Ninguna operación admin llama a servicios externos dentro de una TX (la importación cifra/hashea localmente).
-48. **AC-SEC-8 (timestamps/dinero)** Todo `timestamptz` en UTC; sumas monetarias con `numeric` en SQL y serialización a string en el DTO; cero `float`.
-49. **AC-PROC-1 (gate)** `sdd-apply` **NO** arranca hasta (a) OK DEV a esta spec y (b) `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/admin`. Esta sesión **no** corre approve ni apply.
+48. **AC-SEC-1 (BFLA)** Toda acción/RSC admin: `getSession()` en servidor; `null` → `UNAUTHENTICATED` (401); `role !== 'admin'` → `FORBIDDEN` (403). **Ninguna** decisión de authz se toma en cliente.
+49. **AC-SEC-2 (rate limit)** Toda mutación admin aplica `checkRateLimit` con clave por acción+actor (`admin:stock-import:*`, `admin:stock-void:*`, `admin:order-attention:*`, `admin:user-role:*`, `admin:user-status:*`, `admin:settings:*`); excedido → `RATE_LIMITED` + `Retry-After` en HTTP.
+50. **AC-SEC-3 (audit sin sensibles)** `audit_log` en **toda** mutación con `actor_type='user'`, `actor_user_id` de la sesión, `entity_type`, `entity_id`, `before/after` allowlist, `ip`. **Prohibido**: contenido entregado, `payload_enc`, `content_hash` en claro, `password_hash`, tokens, email/nombre en `before/after`.
+51. **AC-SEC-4 (IDOR/BFLA por acción)** Cada acción admin tiene tests: sin sesión → 401; `customer`/`reseller` → 403; admin con input manipulado (id de otro recurso / campos extra) → allowlist/guardas. Para `user-*`: admin no puede actuar sobre su propio id ni sobre el admin.
+52. **AC-SEC-5 (mass assignment)** Las escrituras usan **allowlist de campos**; nunca el body completo al ORM/SQL. Campos desconocidos se ignoran o rechazan (`VALIDATION_FAILED`).
+53. **AC-SEC-6 (sin contenido)** Audit, logs y DTO de admin no exponen contenido entregado (AC-D13).
+54. **AC-SEC-7 (sin API externa en TX)** Ninguna operación admin llama a servicios externos dentro de una TX (la importación cifra/hashea localmente).
+55. **AC-SEC-8 (timestamps/dinero)** Todo `timestamptz` en UTC; sumas monetarias con `numeric` en SQL y serialización a string en el DTO; cero `float`.
+55b. **AC-SEC-9 (cada action valida rol en servidor — enmienda 2)** **Toda** Server Action/Route Handler/RSC de admin ejecuta la verificación en servidor (`getSession()` + `role === 'admin'`) **dentro** del handler, antes de leer o escribir. `AdminGuard` (`src/features/admin/components/admin-guard.tsx`) es **cosmético**: solo redirige UX y **no** protege nada; saltarlo (POST/RSC directo, JS deshabilitado, URL manipulada) debe devolver 401/403 sin efectos. Existe una **matriz action → prueba 401/403** que enumera **todas** las actions exportadas; ninguna action queda sin su test. Un test de regresión importa el módulo de actions y falla si aparece una action sin entrada en la matriz.
+55c. **AC-PROC-2 (dependencia de APPLY de Acceso — enmienda 2)** `WIRE` y la authz real dependen del **APPLY de Acceso** (`getSession()` con cookie de sesión real, `revokeAllSessions`): mientras Acceso no lo haya aplicado, admin **no** se cablea contra `adminMocks.session` ni contra un guard de cliente; WIRE se declara **bloqueado** y el resto del admin se implementa con el contrato de `getSession` ya definido (sin fork). La dependencia se registra en el PR de apply.
+56. **AC-PROC-1 (gate)** `sdd-apply` **NO** arranca hasta (a) OK DEV a esta spec y (b) `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/admin`. Esta sesión **no** corre approve ni apply.
 
 ---
 
@@ -187,6 +234,8 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 | Anulación de unidad (estados) | **3** | invariantes (`available`→`void`; nunca `reserved`/`delivered`) | **Sí** |
 | Cambios de rol/estado de usuario | **3** | **concurrencia** + contrato (constraints `ck_reseller_*`) | **Sí** |
 | Despeje `needs_attention` | 2–3 | invariante (no re-eleva; monótono hacia abajo solo admin) | No |
+| Decisiones de reembolso (aprobar/rechazar) | **3** | **concurrencia** (2 aprobaciones ⇒ 1 asiento) + contrato (404/409) + invitado sin ledger | **Sí** (guardas del caso de uso en Pagos) |
+| Confirmación manual QR (`confirmQrBobPaymentAction`, AC-ORD-17) | **3** | **concurrencia** (doble confirmación ⇒ `alreadyConfirmed`, 1 job) + contrato (monto solo de DB; 401/403/404/409) | No (el caso de uso de dinero es de Pagos, ya mutado allí) |
 | Dashboard (ventas por moneda) | **3** | invariante (no mezcla BOB/USD; excluye estados sin dinero) | **Sí** |
 | Config (`low_stock_threshold`) | 2 | contrato | No |
 | Authz de cada acción (IDOR/BFLA) | 2–3 | contrato de error (401/403/404/409) | No |
@@ -231,8 +280,14 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 | `SETTINGS_INVALID` | 422 | Valor de setting fuera de rango |
 | `KEYRING_INVALID` | 500 | Keyring corrupto (import) |
 | `CONFIG_MISSING` | 500 | Clave/entorno ausente (ya existe) |
+| `REFUND_NOT_FOUND` | 404 | `refundId` inexistente (sin filtrar) |
+| `REFUND_ALREADY_PROCESSED` | 409 | La solicitud ya no está `requested` (otra aprobación/rechazo ganó) |
+| `REFUND_ACTION_NOT_ALLOWED` | 409 | `destination`/tipo de pedido incompatible con la acción (wallet vs `original_method`) |
+| `REFUND_REJECT_REASON_REQUIRED` | 422 | Rechazo sin motivo |
 
 Se reutilizan `UNAUTHENTICATED` (401), `FORBIDDEN` (403), `RATE_LIMITED` (429), `VALIDATION_FAILED` (422).
+
+**AC-ORD-17 no introduce códigos nuevos:** usa los **reales** de Pagos (`qr-bob.ts`/`confirm-payment.ts`): `ORDER_NOT_FOUND` 404, `FORBIDDEN` 403 (método ≠ `qr_bob`), `ORDER_NOT_PAYABLE` 409 (estado terminal no confirmado o pedido ya no `pending_payment`).
 
 ---
 
@@ -265,12 +320,26 @@ Ninguno bloquea el primer hito. Condición de retomada de DIF-1 queda escrita en
 | `NV-ADM-1` | API/formato del cargador keyring de Entrega (U0) | U3 (cifrado/hash real) |
 | `NV-ADM-2` | `crypto.hkdfSync` disponible en el runtime del host | U3 (alternativa HMAC manual testeada) |
 | `NV-ADM-3` | Tag/API de invalidación de precio de Catálogo | U6 (revocación de revendedor, parte de caché) |
-| `NV-ADM-4` | `orders.currency BOB\|USD` + `ix_guest_email` (Checkout `0004`) | U4 (filtros multi-moneda/email) |
-| `NV-ADM-5` | `fraud_settings` (`0006`) y `provider_balance_last_usd` (`0008`) | U5 (bloques del dashboard) |
-| `NV-ADM-6` | `ix_order_items_awaiting_manual` (`0007`) | U5 (métrica de vencidos) |
+| `NV-ADM-4` | ~~`orders.currency` + `ix_guest_email`~~ **RESUELTO (2026-12-08):** `orders.currency` con `CHECK (currency IN ('BOB','USD'))` en `0004_checkout.sql:7-10`; `ix_orders_guest_email` parcial en `0004_checkout.sql:51-53`. Migraciones presentes hoy: `0001`–`0006` | U4 desbloqueada (filtros por moneda/email) |
+| `NV-ADM-5` | `fraud_settings` **EXISTE** (`0006_antifraude.sql:10`). `provider_balance_last_usd` **NO EXISTE**: `0008_vemper.sql` aún no está en el repo | U5: cola antifraude real; saldo del proveedor se muestra **"no disponible"** hasta Vemper (AC-DASH-5), nunca un valor inventado |
+| `NV-ADM-6` | `ix_order_items_awaiting_manual` **NO EXISTE**: `0007_entrega_chat.sql` aún no está en el repo | U5: métrica de `awaiting_manual` vencidos **"no disponible"** hasta que Entrega aplique `0007` (AC-DASH-3) |
 | `NV-ADM-7` | Firma final de `revokeAllSessions` | U6 (revocación) |
+| `NV-ADM-8` | `approveRefundRequest`/`rejectRefundRequest` en Pagos: hoy `src/features/payments/lib/refunds.ts` solo tiene `createRefund` (inserta fila nueva y acredita) y `adminMarkRefundDone` (solo lo usan tests) | U4 (`/admin/pedidos/reembolsos`): sin esos casos de uso la acción **no** se implementa ni se simula |
+| `NV-ADM-9` | `store_settings.support_email`/`support_whatsapp` y `refunds.guest_whatsapp` **NO EXISTEN**: `0007_entrega_chat.sql` aún no está en el repo (mismo estado que `NV-ADM-6`) | CFG (AC-CFG-6) y ORD (AC-ORD-16) leen/escriben solo si la migración está aplicada; si no ⇒ bloque “no disponible”, nunca un dato inventado |
 
 Se resuelven en `U0` (preflight de lectura). **No** se asume ninguno.
+
+### 11.1 Superficies sin dueño — enmienda 3: ambas RESUELTAS
+
+Verificado contra el repo y las specs (V3: `qr-bob.ts:39-87`; callers actuales = solo tests).
+
+| Superficie | Qué dice el repo/specs | Dueño registrado | Estado |
+|---|---|---|---|
+| **Iniciar pago (`start-payment`)** | Dominio en Pagos (`start-payment.ts:49`); Checkout lo compone en `createOrder` | **Storefront** (`specs/storefront` D2/§4.3: `POST /api/orders` y `POST /api/orders/[token]/payment`; T12/T14) | **RESUELTA `Q-ADM-START-PAYMENT`** — Admin **no** participa |
+| **Confirmación manual de pago QR** | Pagos define la operación (`specs/pagos/spec.md:79`; `adminConfirmQrBobPayment` en `qr-bob.ts:39-87`, hoy sin caller de producción) | **Admin ORD** (AC-ORD-17: action wrapper + pestaña "Pagos por confirmar"); Pagos sigue siendo dueño de la mutación | **RESUELTA `Q-ADM-QR-MANUAL`** — depende del APPLY de Acceso (`requireAdmin`/`getSession`) y no cambia `features/pagos` |
+| **Aprobación de reembolsos** | Admin ORD decide (`/admin/pedidos/reembolsos`), Pagos ejecuta | **Admin ORD** (D16, AC-ORD-7..12) | **RESUELTA** — se referencia como dependencia (`NV-PAG-REFUND-APPROVE`) |
+
+**Regla:** la action de AC-ORD-17 es **wrapper**: valida rol, aplica rate limit, abre TX y delega en Pagos. Admin **no** duplica la escritura de `payments`/`orders` ni el `audit_log` de dinero; el mock "Marcar pagado" sigue retirado (AC-ORD-14).
 
 ---
 
@@ -285,6 +354,8 @@ Se resuelven en `U0` (preflight de lectura). **No** se asume ninguno.
 ```
 
 **Propuesta:** aceptar como **deuda explícita** (DIF-1..DIF-3), tal como el DEV ya decidió para la cancelación.
+
+**Enmienda 2 — preguntas abiertas adicionales:** ~~`Q-ADM-START-PAYMENT` y `Q-ADM-QR-MANUAL`~~ → **ambas RESUELTAS en la enmienda 3** (§11.1): iniciar pago es de Storefront; la confirmación manual de QR es de Admin ORD (AC-ORD-17), sin tocar Pagos.
 
 ---
 

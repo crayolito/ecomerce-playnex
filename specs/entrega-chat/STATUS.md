@@ -20,18 +20,24 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 - **Tick DEDICADO** `POST /api/internal/jobs/fulfillment-tick`. Motivo: Antifraude fija que su tick no consume `fulfillment`; Pagos fija que su tick no consume `post_payment`; presupuesto y modo de fallo distintos (descifrado/cifrado local, escritura de entregas; **sin** llamadas al proveedor). Bearer `CRON_SECRET` timing-safe + advisory lock propio.
 - **`order.release` duplicado = no-op por ítem.** No se apoya solo en `uq_jobs_dedup` (solo cubre `pending|processing`): lock de pedido + *claim* guardado por estado + `UNIQUE (order_item_id) WHERE status='delivered'`.
 - **Chat sobre pedido `completed`:** `order_issue` y `general` permitidos; `manual_request` rechazado (ya no hay ítem `awaiting_manual`).
-- **Stock `reserved` en rechazo antifraude:** lo libera `releaseStockForOrder` (dueño Checkout) en la TX de `paid→cancelled`; Entrega **no** recibe release en un rechazo y un release espurio sobre `cancelled` es no-op + audit. El fallo propio de `own_stock` **no** libera unidades (evita revender stock ilegible): quedan `reserved` para la TTL de Checkout + alerta.
-- **Polling 5 s, no SSE.** 30 chats abiertos ≈ 12–18 queries/s con índice y `LIMIT 50`; SSE añade conexiones persistentes + heartbeat + bus de broadcast y compite por el event loop de 2 vCPU con checkout. Backoff a 30 s con pestaña oculta; stop al cerrar. Revisar con ADR si > ~200 concurrentes o segunda réplica.
+- **Stock `reserved` en rechazo antifraude:** lo libera `releaseStockForOrder` (dueño Checkout) en la TX de `paid→cancelled`; Entrega **no** recibe release en un rechazo y un release espurio sobre `cancelled` es no-op + audit. El fallo propio de `own_stock` **no** libera unidades al marcar `failed` (evita revender stock ilegible). **Corrección D-STOCK-PAID (enmienda 2026-12-08):** tras el pago, **ninguna TTL** reclama esas unidades — `releaseStockForOrder` solo actúa con `orders.status IN ('expired','cancelled')` (`src/features/checkout/lib/stock.ts:63-78`) y el sweep de expiración solo mueve `pending_payment→expired` (`expire-order.ts:11-22`). Quien las libera/reutiliza es **Entrega, por acción admin explícita**: `releaseFailedItemStock` (`reserved→void`, AC-E17) o el reintento `retryFailedItem` que reutiliza las mismas unidades (AC-E16).
+- **Soporte por acciones tipadas, sin conversación libre.** El chat deja de ser un hilo: se ejecuta una **acción** (botón) y, opcionalmente, una **nota** corta (≤ 280, sin HTML). La tabla `messages` **no se usa** (ni se borra); la solicitud vive en `conversations` (`note`) + `refunds`. Enmienda 1h.
+- **Sin tiempo real.** Se elimina el polling 5 s/30 s, el cursor `after` y el backoff: la vista es RSC y se revalida con `revalidatePath` tras la acción. Sin SSE/WebSocket.
+- **Cierre determinístico, sin TTL.** La solicitud cierra al entregarse el ítem, al resolverse el refund (`done|rejected`) o por `close_request`; se elimina el sweep por inactividad (`chat_auto_close_minutes`).
 - **`own_stock`:** una sola `delivery` por ítem con `quantity` unidades; descifrado/cifrado **local** (AES-GCM), no API externa en TX. Faltante o blob corrupto → `failed` tipado, sin entrega parcial.
 - **`provider_*`:** `ProviderFulfillmentPort` definido aquí (contrato canónico, dueño `0007`). **Entrega inserta el intent** `provider_orders(status='pending', idempotency_key='<order_item_id>-<attempt_no>')` en su TX-Release; la **ejecución** (llamada HTTP, fuera de TX) es de Vemper (`vemper-tick`), que actualiza `processing/completed/failed/unknown` y reintenta. Al `completed`, Vemper invoca `completeProviderDelivery(...)` (de esta fase) que escribe `deliveries` + estado del pedido. Sin implementación activa → `failed(PROVIDER_PORT_UNAVAILABLE)` + alerta; **jamás** se finge entrega.
 - **Estados:** Pagos dueño de `paid`; Entrega dueña de `fulfilling` y `completed`. `completed` solo si todos los ítems ∈ `delivered|cancelled` y hay ≥1 `delivered`. `needs_attention` monótono (Entrega solo eleva; nunca baja).
 - **Entrega manual:** `delivered_by` desde sesión (admin), nunca del body; `audit_log` sin contenido; rate limit.
 - **Alerta `awaiting_manual`:** 15–30 min configurable (`manual_fulfillment_alert_minutes`, default 20); señal derivada en admin + `audit_log` dedup 6 h; **no** toca `needs_attention`.
-- **Chat:** solo texto; lo abre el cliente; temas `manual_request|order_issue|general`; invitado por token (hash en BD, reusa `hashOpaqueToken`); una `general` abierta por usuario; auto-cierre por inactividad; `kind='credential'` reservado y hoy texto plano.
-- **Retención operativa del chat:** `purge_expired_chat` **se mantiene** como **excepción documentada** a "nada se borra" (justificación: credenciales en texto plano en `messages.body`). Excluye conversaciones con `refunds` (rastro financiero) y respeta `chat_retention_days`.
-- **Reembolsos:** el chat solo **solicita** vía `PaymentRefundPort` (sin montos, sin lógica de dinero); Pagos resuelve y escribe `refunds.conversation_id`. Invitado ⇒ `original_method` manual (decisión cerrada).
+- **Chat (solicitudes):** solo **acciones tipadas** (`create_request`, `refund_request`, `close_request`), sin mensajes de texto libre; nota opcional ≤ 280 sin HTML. Temas `manual_request|order_issue|general`; invitado por token (hash en BD, reusa `hashOpaqueToken`); una `general` abierta por usuario. `kind='credential'` y `messages` **no se usan**.
+- **Retención:** **sin purga del historial**. Se eliminan `purge_expired_chat`, `chat_retention_days` y su función `SECURITY DEFINER`: la justificación era "credenciales en texto plano en `messages.body`", y ya no hay mensajes. La nota (≤ 280) se retiene con el historial del pedido. **Enmienda 2:** única excepción, `purge_refund_guest_contact()` pone `refunds.guest_whatsapp = NULL` 30 días después del estado terminal.
+- **Reembolsos:** el chat solo **solicita** vía `PaymentRefundPort.requestRefund`, que **solo crea `refunds.status='requested'`** (idempotente por conversación; nunca `wallet_ledger`, nunca `done`; **no** reutiliza `createRefund`). **Decide el admin** en la cola de solicitudes de Admin (sección ORD): usuario registrado ⇒ billetera BOB (ledger); invitado ⇒ `original_method` manual (solo se registra el estado). Ítem ya `delivered` ⇒ decisión solo del admin. `Q-REFUND-APPROVAL-OWNER` **RESUELTA**. **Enmienda 2:** `Q-REFUND-GUEST-CONTACT` **RESUELTA** — correo del pedido + WhatsApp opcional (E.164) capturado en la solicitud; visible solo Admin ORD; purgado a los 30 días del estado terminal.
+- **Token y rutas (enmienda 2):** la ruta real es `/pedido/[id]` con el token en el **segmento** (`src/app/(shop)/pedido/[id]/page.tsx:62-81`), nunca `?t=`; **no** existen rutas `/chat` (registrado en `/cuenta/soporte-garantias`, invitado en `/pedido/[id]`). los headers `Referrer-Policy: no-referrer` + `Cache-Control: no-store` de `/pedido/:path*` los emite el `src/proxy.ts` de Storefront (enmienda 3); token redactado en logs.
+- **Contacto del admin (enmienda 2):** `store_settings.support_email`/`support_whatsapp`; edición en Admin CFG, lectura en `/pedido/[id]` y `/soporte`.
 - **Fallos de entrega:** estado en `order_items.fulfillment_status='failed'` + `failure_reason` + `needs_attention`; vista admin propia. Separado de `fraud_decisions` y de la señal de Pagos.
-- **Migración `0007`:** **sí hace falta, pero es chica y aditiva** (3 columnas de settings, 5 índices, `purge_expired_chat`, grants). No crea tablas de entrega/chat: ya existen en `0001`.
+- **Config vs dato (AC-E15):** `CONFIG_MISSING`/`KEYRING_INVALID` (y error de BD/transporte) **abortan la TX** y el job va a backoff → `dead` + alerta al agotar `max_attempts`; **ningún ítem** pasa a `failed`. Solo fallos de datos (conteo distinto, blob corrupto) marcan el ítem `failed`.
+- **Ruta de fallos:** `retryFailedItem` (AC-E16) reintenta **solo** códigos reintentables (`OWN_STOCK_UNIT_COUNT_MISMATCH`, `OWN_STOCK_PAYLOAD_INVALID`, `PROVIDER_PORT_UNAVAILABLE`, `PROVIDER_FULFILLMENT_FAILED`) re-encolando `order.release` con `INSERT` directo (no `enqueueFraudJob`: corta con un job `done`). Permanentes (`UNKNOWN_FULFILLMENT_TYPE`, `PROVIDER_VARIANT_MISSING`) no reintentan: quedan visibles y se resuelven con AC-E17 o reembolso.
+- **Migración `0007`:** **sí hace falta, pero es mínima y aditiva** (`conversations.note` + check, 1 setting de alerta, **`store_settings.support_email`/`support_whatsapp`**, **`refunds.guest_whatsapp` + check E.164**, 3 índices únicos de solicitudes, índice único de refund activo por conversación, índices de cola y `purge_refund_guest_contact()`). **Sin** purga de chat, sin settings de chat y con **una sola** función `SECURITY DEFINER` (la del WhatsApp del invitado, enmienda 2). No crea tablas de entrega/chat: ya existen en `0001`; `messages` queda sin uso.
 - **Payload stock (Admin D2):** vista = `{ v:1, fields:[{label,value}] }` → una fila por campo en `flattenForView`; blob = **passthrough** (no valida/reescribe). Límites de vista ≤20 campos, label ≤40, value ≤2000, máx 50 filas.
 - **`flattenForView` export:** `src/features/entrega/domain/content-envelope.ts` (`server-only`); Cuenta importa (cierra `Q-ENTREGA-FLATTEN-EXPORT`).
 
@@ -42,7 +48,7 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 | Fase | Contrato | Estado |
 |---|---|---|
 | **Antifraude** | Emite `fulfillment/order.release` (`{orderId,paymentId,releasedAt,via}`, dedup `order.release:<orderId>`); Entrega = único consumidor. Rechazo: `releaseStockForOrder` (Checkout) en la TX | Adoptado; no se edita |
-| **Pagos** | Dueño de `paid`; servicio de reembolso recibe `conversationId` y decide monto/destino; escribe `refunds` | Puerto `PaymentRefundPort` |
+| **Pagos** | Dueño de `paid` y de `refunds`: `requestRefund` (solo `requested`) y `approveRefundRequest`/`rejectRefundRequest` (decisión del admin). Chat/Entrega no acreditan | Puerto `PaymentRefundPort`; decisión ejecutada en Pagos (`NV-PAG-REFUND-APPROVE`) |
 | **Checkout** | Reserva `own_stock` (`reserved`+`reserved_until`), emite token de pedido, TTL de reserva; congela `fx_rate_to_bob` SIEMPRE (BOB y USD) | Dependencia de orden `0004` |
 | **Admin** | Produce `stock_units.payload_enc` con envelope **D2** `{v:1,fields[]}` | Vista alineada (AC-E13) |
 | **Catálogo** | Consume `v_variant_availability` (Vemper redefine); no define shape de payload stock | Alineado |
@@ -78,7 +84,7 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 | **Migración** | `0007_entrega_chat.sql` (aditiva) | `0008_vemper.sql` (aditiva) | Acceso `0002` → Catálogo `0003` → Checkout `0004` → Pagos `0005` → Antifraude `0006` → `0007` → `0008` | ✔ |
 | **`v_variant_availability`** | Consume (no redefine) | **Redefine** fail-closed por saldo | Catálogo `0003` consume (no redefine) | ✔ |
 | **Aplanado vista / Cuenta** | `flattenForView` D2 + passthrough; export `content-envelope.ts` server-only | — | Cuenta importa; Admin D2 produce | ✔ (cierra `Q-ENTREGA-FLATTEN-EXPORT`) |
-| **Retención** | `purge_expired_chat` (retención operativa; excluye refunds) | `purge_provider_requests` (90 d) | — | ✔ |
+| **Retención** | **Sin purga**: no hay mensajes ni credenciales; la nota ≤ 280 se retiene con el historial del pedido | `purge_provider_requests` (90 d) | — | ✔ |
 
 ### NO VERIFICADO vigente (no bloquea specs)
 
@@ -101,18 +107,22 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 | `Q-VEMPER-FULFILLMENT-API` | Endpoints/payloads/estados de Vemper | **NO VERIFICADO** | Solo puerto; sin adapter |
 | `Q-PROVIDER-SETTLEMENT` | Pago al proveedor y reintento definitivo | **NO VERIFICADO** | Política de reintento documentada; conciliación fuera |
 | `Q-CHECKOUT-ORDER-ISSUE-INDEX` | Si `0004` crea el índice de `order_issue` | **NO VERIFICADO** | `IF NOT EXISTS` + verificación en apply |
+| `Q-REFUND-APPROVAL-OWNER` | **¿Quién aprueba `refunds.status='requested'`?** **RESUELTA (DEV, enmienda 1h):** decide el **admin** en la cola de solicitudes de Admin (sección ORD); la ejecución del dinero queda en Pagos (`approveRefundRequest`/`rejectRefundRequest`). El chat solo crea `requested` | **RESUELTA (DEV)** | Admin (superficie) + Pagos (ejecución) |
+| `Q-REFUND-GUEST-CONTACT` | **¿Cómo se contacta al invitado** para coordinar el reembolso `original_method`? La solicitud guarda `guest_email` copiado de `orders.guest_email` y el admin coordina fuera del sistema; no hay mailer verificado. Falta decidir canal y quién redacta | **ABIERTA — PREGUNTA PARA EL DEV** | Bloquea la operación real del reembolso de invitado, no los specs |
+| `NV-PAG-REFUND-APPROVE` | `approveRefundRequest`/`rejectRefundRequest` **no existen** en Pagos (`createRefund` inserta fila nueva y acredita; `adminMarkRefundDone` solo lo usan tests) | **NO VERIFICADO** | Bloquea la pantalla de decisión de Admin ORD; no se simula |
 
-Ninguna bloquea la aprobación de **specs**; P7/P8 sí bloquean partes del **apply**.
+Ninguna bloquea la aprobación de **specs**; P7/P8/P12 sí bloquean partes del **apply** y `Q-REFUND-GUEST-CONTACT` bloquea la operación manual del reembolso de invitado.
 
 ---
 
-## Diferidos (3 / máximo 3)
+## Diferidos (2 / máximo 3)
 
 | # | Ítem | Fase dueña | Disparador |
 |---|---|---|---|
 | 1 | Implementación real de `ProviderFulfillmentPort` (Vemper) | Vemper | Credenciales + API verificada |
 | 2 | Entrada de cron **única** de ops: un script que llama en secuencia a los ticks (pagos, antifraude, `fulfillment-tick`, `vemper-sync`, `vemper-tick`, checkout); cada endpoint conserva su advisory lock | ops/deploy | Go-live del cron (ruta + secreto son Must) |
-| 3 | Cifrado en reposo de `messages.kind='credential'` | Chat post-launch | Revisión de seguridad post-lanzamiento |
+
+El anterior #3 (cifrado de `messages.kind='credential'`) se eliminó: no hay mensajes ni credenciales en el módulo.
 
 ---
 
@@ -132,6 +142,43 @@ Ninguna bloquea la aprobación de **specs**; P7/P8 sí bloquean partes del **app
 - Commit pathspec: `specs/entrega-chat/` **y** `specs/catalogo/` (misma enmienda).
 - Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**.
 - Autor: identidad git local del DEV. Sin `Co-authored-by`. Sin `--no-verify`.
+
+---
+
+## Enmienda (2026-12-08) — config vs dato, retry/liberación, refund, seguridad de rutas, GL-1
+
+- **AC-E15** (nuevo): `CONFIG_MISSING`/`KEYRING_INVALID` no marcan ítems `failed`; el job reintenta con backoff y va a `dead` + alerta al agotar `max_attempts`. Solo fallos de datos marcan el ítem. design §6.2/§7 actualizados.
+- **AC-E16** (nuevo): `retryFailedItem` guardado (`failed→pending` solo para allowlist), audit `delivery.retry`, rate limit, re-encola `order.release` con `INSERT` directo. design §6.7/§8, tasks U7.
+- **AC-E17** (nuevo): `releaseFailedItemStock` (`reserved→void` con motivo; nunca `available`). design §6.8; **corrige design §2.4 D-STOCK-PAID**: ninguna TTL reclama `reserved` de pedidos `paid`; el dueño es Entrega por acción admin.
+- **AC-S9** (enmienda 2, corregido en enmienda 3): el token va en el **segmento** de `/pedido/[id]` (nunca `?t=`); **no** hay rutas de UI `/chat`. Los headers `Referrer-Policy: no-referrer` + `Cache-Control: no-store` los emite el **`src/proxy.ts` de Storefront** (dueño; matcher `/pedido/:path*`), **no** `next.config.ts`; token redactado en logs. tasks U8.2b/U11.2b.
+- **Reembolso:** `requestRefund` solo crea `refunds.status='requested'`; **no** reutiliza `createRefund` (acredita `done` + `wallet_ledger`); ítem `delivered` ⇒ decisión admin (AC-C13); `Q-REFUND-APPROVAL-OWNER` **RESUELTA** (decide el admin, ejecuta Pagos); **`Q-REFUND-GUEST-CONTACT` RESUELTA (enmienda 2)**: correo del pedido + WhatsApp opcional E.164, visible solo Admin ORD, purgado a 30 días (AC-C14).
+- **GL-1:** ninguna variante `provider_*` habilitada hasta que Vemper cierre (hoy `v_variant_availability` la marca disponible). tasks P11 + design §13 P9.
+- **`purge_expired_chat`**: ~~sin tabla temporal~~ **eliminado** por la enmienda 1h (no hay mensajes ni credenciales que purgar).
+- **Payload `order.release`** verificado contra repo: `src/features/antifraud/data/jobs.ts:39-50` coincide con el spec; sin cambios de contrato.
+- Comando de sello (lo ejecuta el DEV): `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/entrega-chat`.
+- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**. Sin `Co-authored-by`, sin `--no-verify`.
+
+---
+
+## Enmienda 1h (2026-12-08) — acciones tipadas, sin polling ni purga, decisión de reembolsos
+
+**Spec/design/tasks/STATUS actualizados.** Ninguna fila queda con el modelo anterior.
+
+- **El chat no es conversación libre:** catálogo cerrado de acciones (`create_request`, `refund_request`, `close_request`) sin mensajes; nota opcional ≤ 280, trim+NFC, sin HTML ni control chars, render como texto. `messages` **no se usa** (no se borra). AC-C1..C13 reescritos; design §2.6 nueva.
+- **Se elimina (y por qué):** polling 5 s/30 s/cursor (design §2.5, ver tabla §4 bis), `purge_expired_chat` + `chat_retention_days` + `SECURITY DEFINER` (su motivo eran credenciales en `messages.body`), `chat_auto_close_minutes` + sweep (cierre determinístico), `read_at`/no leídos, el diferido #3, el endpoint `[id]/messages` y `MESSAGE_BODY_INVALID`. Lista completa en design §4 bis.
+- **`0007` se achica:** `conversations.note` + check, `manual_fulfillment_alert_minutes`, 3 índices únicos de solicitudes, `uq_refunds_one_active_per_conversation`, índices de cola. Nada destructivo.
+- **Reembolsos:** `requestRefund` solo crea `requested` (idempotente por conversación, `reason` = nota, `amount_bob`/`destination` resueltos en servidor). **Decide el admin** en Admin ORD (`/admin/pedidos/reembolsos`). Usuario registrado ⇒ billetera BOB; invitado ⇒ `original_method` manual (solo estado). **Corrección:** aprobar **no** puede llamar `createRefund` tal cual (inserta fila nueva y acredita); Pagos debe exponer `approveRefundRequest`/`rejectRefundRequest` sobre la fila `requested` (design §6.5, `NV-PAG-REFUND-APPROVE`).
+- **Preguntas:** `Q-REFUND-APPROVAL-OWNER` **RESUELTA** (admin); nueva **`Q-REFUND-GUEST-CONTACT`** abierta (¿cómo se contacta al invitado: correo del pedido?).
+- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**. Sin `Co-authored-by`, sin `--no-verify`.
+
+---
+
+## Enmienda 3 (2026-12-08) — headers delegados y dueño del DTO
+
+- **E1 — AC-S9 reescrito:** los headers de `/pedido/:path*` los emite el **único** `src/proxy.ts` de Storefront (AC-SF-18). Entrega **no** implementa headers, **no** toca `next.config.ts` y **no** duplica el matcher. Evidencia de cobertura: test HTTP de Storefront sobre HTML y RSC.
+- **E2 — AC-E18 (nuevo):** Entrega es dueña de `OrderDeliveryViewDTO`/`OrderDeliveryItemDTO` y de su lector (`application/get-order-delivery-view.ts`: authz, descifrado, `flattenForView`, allowlist). Exporta además `ports/order-delivery-view-port.ts` (`getOrderDeliveryView({ orderId })`) para que **Storefront** lo consuma y no duplique query ni allowlist. Prohibido un `order-delivery-view.ts` fuera de `features/entrega`.
+- **E3 — rutas confirmadas:** `grep` de `/chat` en spec/design/tasks no deja rutas de **UI** (solo `api/chat/**`, que es API) y **no** queda `?t=`; el token viaja en el segmento.
+- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**. Sin `Co-authored-by`, sin `--no-verify`.
 
 ---
 
