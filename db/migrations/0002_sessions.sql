@@ -1,7 +1,5 @@
 -- migrate:up
 
-BEGIN;
-
 CREATE TABLE sessions (
   id            uuid PRIMARY KEY DEFAULT uuidv7(),
   user_id       uuid NOT NULL REFERENCES users(id),
@@ -51,13 +49,7 @@ BEGIN
   END IF;
 END $$;
 
-COMMIT;
-
 -- migrate:down
-
-BEGIN;
 
 DROP FUNCTION IF EXISTS purge_expired_sessions();
 DROP TABLE IF EXISTS sessions;
-
-COMMIT;

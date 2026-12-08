@@ -27,7 +27,9 @@
 -- ni log de correos (usa jobs).
 -- =====================================================================
 
-BEGIN;
+-- dbmate ya envuelve la migración en una transacción: un BEGIN/COMMIT propio
+-- cierra la TX de dbmate y rompe el apply en una base nueva
+-- ("unexpected transaction status idle"). No agregar transacciones explícitas.
 
 CREATE EXTENSION IF NOT EXISTS citext;
 
@@ -760,8 +762,6 @@ BEGIN
          FOR EACH ROW EXECUTE FUNCTION set_updated_at()', t, t);
   END LOOP;
 END $$;
-
-COMMIT;
 
 -- ---------------------------------------------------------------------
 -- Recomendado en produccion/QA (roles app reales; migrador es dueño de objetos):

@@ -20,6 +20,7 @@ import {
   assertAllowedTestDsn,
   assertLocalTestDbUrl,
   assertTestClusterIdentity,
+  ensureTestDatabase,
   loadLocalPgEnvIfNeeded,
   resolveTestDatabaseUrl,
 } from "./pg-test-harness.mjs";
@@ -59,8 +60,25 @@ function assertBaselineEquivalent() {
   assert(end > start, "marcadores migrate mal formados");
   let body = mig.slice(start, end).replace(/^\n+/, "");
   if (!body.endsWith("\n")) body += "\n";
-  assert(body === canon, "0001 no es equivalente al schema.sql canónico");
-  ok("0001 equivalente a schema.sql (AC-B1)");
+
+  // `schema.sql` es un dump ACUMULADO (0001..0007; ver e7cb7f5 / 3204e9b): comparar
+  // 0001 byte a byte contra él es imposible por diseño y el assert anterior quedó
+  // obsoleto desde que se regeneró el dump. Invariante verificable sin BD:
+  // schema.sql es un SUPERCONJUNTO de 0001 (toda tabla del baseline está en el dump).
+  // `pg_dump` califica (`CREATE TABLE public.users`); 0001 no. Normalizar a tabla.
+  const tablesOf = (text) =>
+    [...text.matchAll(/CREATE TABLE (?:IF NOT EXISTS )?(?:"?(\w+)"?\.)?"?(\w+)"?/g)].map(
+      (m) => m[2],
+    );
+  const baselineTables = tablesOf(body);
+  assert(baselineTables.length > 0, "0001 no crea tablas: baseline sospechoso");
+  const canonTables = new Set(tablesOf(canon));
+  const missing = baselineTables.filter((t) => !canonTables.has(t));
+  assert(
+    missing.length === 0,
+    `schema.sql no contiene tablas de 0001: ${missing.join(", ")}`,
+  );
+  ok(`0001 ⊂ schema.sql (${baselineTables.length} tablas del baseline presentes)`);
 }
 
 /** AC-B3: boot / Dockerfile sin migrate. */
@@ -177,8 +195,16 @@ function runPgSuite(url) {
     );
   }
 
-  console.log("PG suite: happy path dbmate up…");
-  const up = runDbmate(["up"], { DATABASE_URL: url });
+  console.log("PG suite: happy path bootstrap (dbmate up + precondiciones)…");
+  const up = spawnSync(
+    process.execPath,
+    [join(root, "scripts/pg-test-bootstrap.mjs")],
+    {
+      cwd: root,
+      env: { ...process.env, DATABASE_URL: url, DBMATE_DATABASE_URL: url },
+      encoding: "utf8",
+    },
+  );
   if (up.status !== 0) {
     console.error(up.stdout || "");
     console.error(up.stderr || "");
@@ -208,13 +234,29 @@ assertBaselineEquivalent();
 assertBootWithoutMigrate();
 assertFailPropagation();
 
+const requireDb = process.argv.includes("--require");
+
 const url = databaseUrl();
 if (!url) {
+  if (requireDb || process.env.PLAYNEX_REQUIRE_DB === "1") {
+    fail(
+      "TEST_DB_REQUIRED: sin DATABASE_URL/DBMATE_DATABASE_URL — fail-closed (--require/PLAYNEX_REQUIRE_DB=1).",
+    );
+  }
   console.log(
     "VERIFY_MIGRATIONS_GATED: sin DATABASE_URL/DBMATE_DATABASE_URL — apply PG queda para Docker local playnex_test :5433.",
   );
   console.log("AC-T5 artefacto OK (estructural + fail-propagation).");
   process.exit(0);
+}
+
+try {
+  const ready = await ensureTestDatabase(url);
+  console.log(
+    `verify-migrations DB ${ready.database} (${ready.created ? "creada" : "existente"}, cluster=${ready.cluster_name})`,
+  );
+} catch (err) {
+  fail(err instanceof Error ? err.message : String(err));
 }
 
 runPgSuite(url);

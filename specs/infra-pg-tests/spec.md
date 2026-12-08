@@ -12,9 +12,16 @@
 - `scripts/pg-grants.test.mjs`
 - `scripts/pg-test-preflight.mjs`
 - `scripts/pg-test-up.mjs`
+- `scripts/pg-test-up.test.mjs`
 - `scripts/pg-test-db.mjs`
+- `scripts/pg-test-db.test.mjs`
+- `scripts/pg-test-bootstrap.mjs`
+- `scripts/pg-test-isolation.test.mjs`
+- `scripts/install-sdd-pg-gates.mjs`
 - `scripts/dbmate.mjs`
 - `scripts/verify-migrations.mjs`
+- `db/migrations/0001_baseline.sql`
+- `db/migrations/0002_sessions.sql`
 - `docs/pg-test-local.md`
 
 > `package.json` se edita en la misma unidad (scripts `pg:up`, `pg:db:*`, `test:pg` fail-closed) pero **no** se lista acá: no es una señal de `.cursor/sdd.paths.json` y agregarlo como glob de 1 segmento lo marcaría “demasiado ancho”. `.cursor/sdd.{paths,receipt}.json` los aplica el **dev** con el JSON exacto de `design.md` §7 (el agente no edita `.cursor/`).
@@ -57,7 +64,7 @@ Dejar la infraestructura de tests con:
 
 **In scope:** harness (puerto único + derivación/saneado de nombre + `ensureTestDatabase` + preflight), `pg-test-preflight.mjs`, `pg-test-up.mjs`, `pg-test-db.mjs`, `dbmate.mjs` (policy test/ops), `verify-migrations.mjs` (fail-closed), tests del harness/grants, `docs/pg-test-local.md`, scripts de `package.json`, y el JSON exacto de `.cursor/sdd.{paths,receipt}.json` para que el dev lo aplique. **Los 5 runners no cambian de código:** consumen `resolveTestDatabaseUrl` (que ahora deriva el nombre) y el fail-closed vive en el preflight del gate.
 
-**Out of scope:** `src/**`; migraciones nuevas (`db/migrations/**` no cambia; la normalización de `0007` es merge/cherry-pick entre ramas); reescribir `specs/_done/cuenta/**` (evidencia histórica de `:5434`); `topology.md` (política; solo si el dev lo pide); Stryker/concurrencia de mutación (queda como deuda declarada).
+**Out of scope:** `src/**`; **migraciones nuevas o renumeradas** (no se agrega ninguna; la normalización de `0007` es merge/cherry-pick entre ramas). Única excepción, declarada en “Desvíos”: quitar `BEGIN;/COMMIT;` explícitos de `0001`/`0002` porque rompían el apply en base nueva (el esquema resultante no cambia). Fuera también: reescribir `specs/_done/cuenta/**` (evidencia histórica de `:5434`); `topology.md` (política; solo si el dev lo pide); Stryker/concurrencia de mutación (queda como deuda declarada).
 
 ## Criterios de aceptación
 
@@ -166,13 +173,63 @@ Escala: **nivel 2** (flujo con lógica) + **nivel 3 acotado** al aislamiento par
 - **D2** `specs/_done/cuenta/**` documenta `PLAYNEX_TEST_PORT=5434` como evidencia histórica; no se reescribe (historia archivada).
 - **D3** `topology.md` no se actualiza en esta unidad; si el dev quiere la forma literal `playnex_test_<slug>`, es una edición de política aparte (y el guard cambia con ella).
 - **D4** `0010_cuenta.sql` deja el hueco `0008/0009`; no se renumera para no tocar una migración commiteada.
+- **D5** La tasa USD→BOB del bootstrap (`6.960000`) está duplicada en varios `tests/checkout/*` y en `pg-test-bootstrap.mjs`; unificar en `/data` o `test/fixtures` en una unidad aparte (regla “datos de prueba — una sola fuente”).
+- **D6** `schema.sql` es un dump acumulado (no el baseline `0001`). Si se quiere un invariante fuerte `0001 == schema`, hay que regenerar uno de los dos como decisión de esquema aparte; acá solo se declaró `0001 ⊂ schema`.
+- **D7** `pg-test-up.mjs` no usa `docker` real en sus tests (clasificación y argv puros); el `docker run` se prueba por ejecución manual (`npm run pg:up`), no en CI.
 
-## Preguntas abiertas
+## Preguntas abiertas — **resueltas** (delegación del dev: “decidilo vos”, 2026-12-08)
 
-- **Q1** Forma exacta del nombre. La regla `*_test` obliga a `playnex_<slug>_test`; la decisión literal era `playnex_test_<slug>`. **Propuesta:** `playnex_<slug>_test` (cumple la regla sin tocar `.cursor/`). Si el dev insiste en la literal, actualiza `topology.md` + guard y el gate se re-sella.
-- **Q2** ¿El árbol principal siempre `playnex_test`? **Propuesta:** sí; override `PLAYNEX_TEST_DB` por sesión.
-- **Q3** ¿Se conserva `0010` con hueco? **Propuesta:** sí.
-- **Q4** ¿Tope de tiempo del recibo? **Propuesta:** 10 min, con fallback a gate separado.
+- **Q1 → `playnex_<slug>_test`.** Gana la regla `topology.md:19` (`*_test`). No se toca `.cursor/`. La forma literal `playnex_test_<slug>` queda rechazada por el guard (documentado en AC-PG-05).
+- **Q2 → sí**, el árbol principal siempre `playnex_test`; override por sesión `PLAYNEX_TEST_DB`.
+- **Q3 → sí**, `0010` conserva el hueco `0008/0009` (no se renumera una migración commiteada).
+- **Q4 → 10 min**, con fallback documentado a gate separado si la medición lo supera.
+
+## Desvíos declarados en apply (2026-12-08)
+
+Cambios que el apply necesitó y que la spec original no preveía. Se declaran acá antes de
+tocar el código (constitución → “modificar un assert existente se declara en spec.md”).
+
+1. **`playnex_<slug>_test`** implementado (Q1). Sanitización, derivación por worktree y
+   `ensureTestDatabase` en `openHarnessPool` antes del cluster probe.
+2. **`0001_baseline.sql` / `0002_sessions.sql`: se quitaron `BEGIN;`/`COMMIT;` explícitos de
+   `migrate:up` (y de `migrate:down` en 0002).** `dbmate` ya envuelve cada migración en una
+   transacción; el `COMMIT` interno cerraba la TX de dbmate y **toda base nueva** fallaba con
+   `pq: unexpected transaction status idle` (0001) y no llegaba a aplicar el resto. Sin esto,
+   AC-PG-06/17 son imposibles (no se puede bootstrapear una base por worktree). El esquema
+   resultante no cambia; las bases ya migradas no re-ejecutan.
+3. **`scripts/pg-test-bootstrap.mjs` (nuevo).** `dbmate up` con `--no-dump-schema` (evita
+   reescribir el `schema.sql` del kit con un dump parcial) + la **precondición que el propio
+   `0004_checkout.sql` exige**: si falta la tasa USD→BOB, inserta `6.960000` (valor de los
+   fixtures de `tests/checkout/*`, no inventado) y reintenta UNA vez. `ensureSchemaOnce` y el
+   test de aislamiento lo usan.
+4. **`scripts/verify-migrations.mjs`: se reemplazó el assert `body === schema.sql`.** Ese
+   assert quedó obsoleto cuando `schema.sql` pasó a ser un **dump acumulado** (commits
+   `3204e9b`…`ea88ab1`): comparaba el baseline `0001` (772 líneas) contra el dump completo
+   (2764). Estaba **rojo antes de esta unidad** y no era gate del recibo. Nuevo invariante
+   verificable sin BD: `0001 ⊂ schema.sql` (las 28 tablas del baseline están en el dump).
+5. **`scripts/install-sdd-pg-gates.mjs` (nuevo).** Sustituye el “JSON exacto para copiar”:
+   aplica `sdd.paths.json`/`sdd.receipt.json` de forma idempotente y con backup, para que el
+   dev lo corra con **un comando** (el agente sigue sin editar `.cursor/`).
+6. **AC-PG-16, precisión:** el happy path del harness (`AC-D2`) aplica `dbmate up`
+   **idempotente** sobre la base derivada (en el árbol principal, `playnex_test`), como ya
+   hacía antes de esta unidad; la verificación de `0007` sigue yendo a base scratch/worktree.
+
+## Estado de implementación (apply)
+
+**Hecho y verificado en este árbol**
+
+- AC-PG-01, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 17, 20: código + tests verdes
+  (`npm test`, `npm run test:pg`, `npm run test:pg-isolation`, `npm run test:migrations`).
+- AC-PG-18/19: implementados como **instalador** (`node scripts/install-sdd-pg-gates.mjs`),
+  **sin aplicar** `.cursor/` (el agente no lo edita; lo corre el dev).
+
+**Pendiente del dev (no lo puede hacer el agente: destructivo o en otra rama)**
+
+- AC-PG-02: `git revert 8a497e7` en `feat/cuenta-app`.
+- AC-PG-03/14: dump de `playnex_test` (ambos contenedores) y retiro de `playnex-pg-test-5434`
+  (`docker rm -f`), que `pg:up` rechaza mientras exista.
+- AC-PG-15: incorporar `0007` a `feat/acceso-app` y `feat/cuenta-app`.
+- AC-PG-18/19: correr el instalador y `npm run sdd:verify`.
 
 ---
 
@@ -181,4 +238,4 @@ Escala: **nivel 2** (flujo con lógica) + **nivel 3 acotado** al aislamiento par
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: PENDIENTE
+Aprobado por dev: 2026-12-08 sha256:4f154686b368

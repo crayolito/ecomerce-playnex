@@ -50,3 +50,6 @@ next-env.d.ts
 reports/
 .stryker-tmp/
 **/local-pg.env
+
+# Dumps locales de la BD de test (nunca se commitean)
+/backups/

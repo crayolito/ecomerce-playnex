@@ -15,6 +15,8 @@ import {
   FORBIDDEN_DATABASES,
   HarnessError,
   MAX_POOL_SIZE,
+  PLAYNEX_TEST_DB,
+  PLAYNEX_TEST_DB_RE,
   PLAYNEX_TEST_ROLE,
   TEST_DB_REFUSED,
   TEST_DSN_FORBIDDEN,
@@ -26,7 +28,13 @@ import {
   buildPoolConfig,
   ensureSchemaOnce,
   isHappyPathAvailable,
+  loadLocalPgEnvIfNeeded,
   openHarnessPool,
+  parseDatabaseUrl,
+  assertAllowedTestDbName,
+  deriveWorktreeDbName,
+  sanitizeWorktreeSlug,
+  withDatabaseName,
   PLAYNEX_TEST_PORT,
   PLAYNEX_LEGACY_TEST_PORT,
   resolveTestDatabaseUrl,
@@ -38,6 +46,11 @@ import {
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const harnessPath = join(root, "scripts/pg-test-harness.mjs");
+
+// Hidrata process.env desde reports/mutation/local-pg.env UNA vez, antes de los
+// tests que guardan/restauran DATABASE_URL_TEST (si no, el primero la borra y el
+// resto queda "gated" por un artefacto del test, no por la BD).
+loadLocalPgEnvIfNeeded();
 
 function dsn(user, database, host = "127.0.0.1", port = PLAYNEX_TEST_PORT) {
   return `postgresql://${user}@${host}:${port}/${database}`;
@@ -281,6 +294,11 @@ test("CLI assert-dsn wrong role → exit ≠ 0 TEST_ROLE_REFUSED", () => {
 test("AC-D2 happy path schema 1× + TX rollback (GATED sin playnex_test)", async (t) => {
   const url = resolveTestDatabaseUrl();
   if (!url || !isHappyPathAvailable()) {
+    if (process.env.PLAYNEX_REQUIRE_DB === "1") {
+      assert.fail(
+        "PLAYNEX_REQUIRE_DB=1: sin DATABASE_URL_TEST/DATABASE_URL válido — fail-closed (Docker local :5433).",
+      );
+    }
     console.log(
       "TEST_HARNESS_GATED: sin DATABASE_URL_TEST/DATABASE_URL válido a playnex_test — happy path diferido (Docker local :5433).",
     );
@@ -339,6 +357,11 @@ test("AC-D2 happy path schema 1× + TX rollback (GATED sin playnex_test)", async
         msg,
       )
     ) {
+      if (process.env.PLAYNEX_REQUIRE_DB === "1") {
+        assert.fail(
+          `PLAYNEX_REQUIRE_DB=1: PG no alcanzable (${msg.split("\n")[0]}) — fail-closed.`,
+        );
+      }
       console.log(
         `TEST_HARNESS_GATED: PG no alcanzable (${msg.split("\n")[0]}) — happy diferido.`,
       );
@@ -349,4 +372,126 @@ test("AC-D2 happy path schema 1× + TX rollback (GATED sin playnex_test)", async
   } finally {
     if (pool) await pool.end();
   }
+});
+
+// ---------------------------------------------------------------------------
+// Aislamiento por nombre de base (infra-pg-tests / AC-PG-01, 04, 05)
+// ---------------------------------------------------------------------------
+
+test("AC-PG-04 sanitize del slug: minúsculas, `_`, sin prefijo playnex_, 40 chars", () => {
+  assert.equal(sanitizeWorktreeSlug("playnex-cuenta"), "cuenta");
+  assert.equal(sanitizeWorktreeSlug("PLAYNEX Acceso"), "acceso");
+  assert.equal(sanitizeWorktreeSlug("a/b  c"), "a_b_c");
+  assert.equal(sanitizeWorktreeSlug("__x__"), "x");
+  assert.equal(sanitizeWorktreeSlug("   "), "default");
+  assert.equal(sanitizeWorktreeSlug("x".repeat(80)).length, 40);
+});
+
+test("AC-PG-04 deriva base: principal → playnex_test; worktree → playnex_<slug>_test", () => {
+  assert.equal(
+    deriveWorktreeDbName({
+      env: {},
+      root: "C:/repo/ecommerce",
+      mainWorktree: "C:/repo/ecommerce",
+    }),
+    "playnex_test",
+  );
+  assert.equal(
+    deriveWorktreeDbName({
+      env: {},
+      root: "C:/repo/playnex-cuenta",
+      mainWorktree: "C:/repo/ecommerce",
+    }),
+    "playnex_cuenta_test",
+  );
+  // ≤ 63 chars (identificador PG)
+  assert.ok(`playnex_${"x".repeat(40)}_test`.length <= 63);
+});
+
+test("AC-PG-04 PLAYNEX_TEST_DB override validado (no texto libre)", () => {
+  assert.equal(
+    deriveWorktreeDbName({
+      env: { PLAYNEX_TEST_DB: "playnex_sesion2_test" },
+      root: "C:/repo/ecommerce",
+      mainWorktree: "C:/repo/ecommerce",
+    }),
+    "playnex_sesion2_test",
+  );
+  assert.throws(
+    () =>
+      deriveWorktreeDbName({
+        env: { PLAYNEX_TEST_DB: "playnexstore" },
+        root: "C:/repo/ecommerce",
+        mainWorktree: "C:/repo/ecommerce",
+      }),
+    (err) => err instanceof HarnessError && err.code === TEST_DB_REFUSED,
+  );
+});
+
+test("AC-PG-05 guard: playnex_test y playnex_<slug>_test OK; otro nombre refuse", () => {
+  assert.ok(PLAYNEX_TEST_DB_RE.test(PLAYNEX_TEST_DB));
+  assert.ok(PLAYNEX_TEST_DB_RE.test("playnex_cuenta_test"));
+  assert.ok(!PLAYNEX_TEST_DB_RE.test("otra_test"));
+  assert.ok(!PLAYNEX_TEST_DB_RE.test("playnex_test_alpha")); // forma literal: requiere override de la regla
+  assert.ok(!PLAYNEX_TEST_DB_RE.test("playnexstore"));
+
+  assert.equal(
+    assertAllowedTestDsn(dsn(PLAYNEX_TEST_ROLE, "playnex_cuenta_test")).database,
+    "playnex_cuenta_test",
+  );
+  assert.throws(
+    () => assertAllowedTestDsn(dsn(PLAYNEX_TEST_ROLE, "otra_test")),
+    (err) => err instanceof HarnessError && err.code === TEST_DB_REFUSED,
+  );
+  assert.throws(
+    () => assertAllowedTestDbName("playnex_test_alpha"),
+    (err) => err instanceof HarnessError && err.code === TEST_DB_REFUSED,
+  );
+});
+
+test("AC-PG-01 puerto único: :5434 refuse; PLAYNEX_TEST_PORT no se lee del entorno", () => {
+  const url5434 = dsn(PLAYNEX_TEST_ROLE, "playnex_test", "127.0.0.1", 5434);
+  assert.throws(
+    () => assertLocalTestDbUrl(url5434, {}),
+    (err) => err instanceof HarnessError && err.code === TEST_PORT_REFUSED,
+  );
+  assert.equal(PLAYNEX_TEST_PORT, 5433);
+  assert.doesNotMatch(
+    readFileSync(harnessPath, "utf8"),
+    /process\.env\.PLAYNEX_TEST_PORT/,
+    "el puerto no debe ser configurable por env",
+  );
+});
+
+test("AC-PG-04 resolveTestDatabaseUrl deriva sin pisar nombres ya válidos", () => {
+  const base = dsn(PLAYNEX_TEST_ROLE, "playnex_test");
+  const withOverride = resolveTestDatabaseUrl({
+    DATABASE_URL_TEST: base,
+    PLAYNEX_TEST_DB: "playnex_sesion9_test",
+  });
+  assert.equal(parseDatabaseUrl(withOverride).database, "playnex_sesion9_test");
+
+  const already = dsn(PLAYNEX_TEST_ROLE, "playnex_otro_test");
+  assert.equal(
+    parseDatabaseUrl(resolveTestDatabaseUrl({ DATABASE_URL_TEST: already })).database,
+    "playnex_otro_test",
+  );
+
+  const forbidden = dsn(PLAYNEX_TEST_ROLE, "playnexstore");
+  assert.throws(
+    () => assertAllowedTestDsn(resolveTestDatabaseUrl({ DATABASE_URL_TEST: forbidden })),
+    (err) => err instanceof HarnessError && err.code === TEST_DSN_FORBIDDEN,
+  );
+});
+
+test("withDatabaseName conserva credenciales y cambia solo el path", () => {
+  const url = withDatabaseName(
+    "postgresql://playnex_test:s3cr3t@127.0.0.1:5433/playnex_test",
+    "postgres",
+  );
+  const info = parseDatabaseUrl(url);
+  assert.equal(info.database, "postgres");
+  assert.equal(info.user, "playnex_test");
+  assert.equal(info.port, "5433");
+  assert.equal(info.password, "s3cr3t");
 });

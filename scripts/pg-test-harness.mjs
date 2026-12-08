@@ -15,13 +15,20 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export const PLAYNEX_TEST_ROLE = "playnex_test";
 export const PLAYNEX_TEST_DB = "playnex_test";
+/**
+ * Regla `topology.md:19` (runner de tests: base `*_test`).
+ * Acepta `playnex_test` (DEV/worktree principal) y `playnex_<slug>_test`
+ * (aislamiento por worktree/sesión). La forma literal `playnex_test_<slug>`
+ * NO cumple la regla; requeriría editar la política.
+ */
+export const PLAYNEX_TEST_DB_RE = /^playnex_(?:[a-z0-9]+_)*test$/;
 export const PLAYNEX_TEST_HOST = "127.0.0.1";
 /** Puerto canónico: PG test local Docker (loopback). No invertir con LEGACY. */
 export const PLAYNEX_TEST_PORT = 5433;
@@ -40,6 +47,9 @@ export const TEST_REMOTE_REFUSED = "TEST_REMOTE_REFUSED";
 export const TEST_PORT_REFUSED = "TEST_PORT_REFUSED";
 export const TEST_CLUSTER_REFUSED = "TEST_CLUSTER_REFUSED";
 export const TEST_HARNESS_GATED = "TEST_HARNESS_GATED";
+export const TEST_DB_UNREACHABLE = "TEST_DB_UNREACHABLE";
+export const TEST_DB_DUPLICATE_CONTAINER = "TEST_DB_DUPLICATE_CONTAINER";
+export const TEST_DB_PASSWORD_MISSING = "TEST_DB_PASSWORD_MISSING";
 
 const LOCAL_PG_ENV_PATH = join(root, "reports/mutation/local-pg.env");
 const CLUSTER_PROBE = join(root, "scripts/pg-cluster-probe.mjs");
@@ -99,6 +109,7 @@ export function parseDatabaseUrl(connectionString) {
   return {
     href: connectionString,
     user,
+    password: decodeURIComponent(parsed.password || ""),
     database,
     hostname: parsed.hostname,
     port: parsed.port || "5432",
@@ -106,13 +117,103 @@ export function parseDatabaseUrl(connectionString) {
 }
 
 /**
- * ¿El DSN apunta a una base de test? (sufijo `_test`).
+ * Cambia SOLO el nombre de base del DSN (conserva credenciales/host/puerto/query).
+ * @param {string} connectionString
+ * @param {string} database nombre ya validado
+ */
+export function withDatabaseName(connectionString, database) {
+  const url = new URL(connectionString);
+  url.pathname = `/${database}`;
+  return url.toString();
+}
+
+/**
+ * Slug apto como nombre de base: minúsculas, `_` como separador, sin prefijo
+ * `playnex_` (playnex-cuenta → cuenta), máx. 40 chars.
+ * @param {string} raw
+ */
+export function sanitizeWorktreeSlug(raw) {
+  const slug = String(raw ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .replace(/^playnex_/, "")
+    .slice(0, 40)
+    .replace(/^_+|_+$/g, "");
+  return slug || "default";
+}
+
+/**
+ * @param {string} database
+ * @param {string} [label]
+ */
+export function assertAllowedTestDbName(database, label = "db") {
+  if (!database || !PLAYNEX_TEST_DB_RE.test(database)) {
+    throw new HarnessError(
+      TEST_DB_REFUSED,
+      `${TEST_DB_REFUSED}: ${label} debe ser playnex_test o playnex_<slug>_test (recibió ${database || "(vacío)"})`,
+    );
+  }
+  return database;
+}
+
+/** @param {string} a @param {string} b */
+function samePath(a, b) {
+  const norm = (p) => {
+    const abs = resolve(p).replace(/[\\/]+$/, "");
+    return process.platform === "win32" ? abs.toLowerCase() : abs;
+  };
+  return norm(a) === norm(b);
+}
+
+/** @returns {string | null} */
+function gitTopLevel() {
+  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+    cwd: root,
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+/** Primera entrada de `git worktree list` = worktree principal. */
+function mainWorktreePath() {
+  const r = spawnSync("git", ["worktree", "list", "--porcelain"], {
+    cwd: root,
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  if (r.status !== 0) return null;
+  const line = r.stdout.split(/\r?\n/).find((l) => l.startsWith("worktree "));
+  return line ? line.slice("worktree ".length).trim() : null;
+}
+
+/**
+ * Base de test de ESTE worktree/sesión.
+ * Orden: `PLAYNEX_TEST_DB` explícito → worktree principal = playnex_test →
+ * playnex_<slug>_test. `root`/`mainWorktree` inyectables para tests.
+ * @param {{ env?: NodeJS.ProcessEnv, root?: string | null, mainWorktree?: string | null }} [opts]
+ */
+export function deriveWorktreeDbName(opts = {}) {
+  const env = opts.env ?? process.env;
+  const explicit = (env.PLAYNEX_TEST_DB || "").trim();
+  if (explicit) return assertAllowedTestDbName(explicit, "PLAYNEX_TEST_DB");
+
+  const here = opts.root ?? gitTopLevel();
+  const main = opts.mainWorktree ?? mainWorktreePath();
+  if (!here || !main) return PLAYNEX_TEST_DB; // sin git: comportamiento histórico
+  if (samePath(here, main)) return PLAYNEX_TEST_DB;
+  return `playnex_${sanitizeWorktreeSlug(basename(here))}_test`;
+}
+
+/**
+ * ¿El DSN apunta a una base de test de PlayNex? (`playnex_test` | `playnex_<slug>_test`).
  * @param {string} connectionString
  */
 export function isTestDatabaseUrl(connectionString) {
   try {
     const info = parseDatabaseUrl(connectionString);
-    return Boolean(info.database && info.database.endsWith("_test"));
+    return PLAYNEX_TEST_DB_RE.test(info.database);
   } catch {
     return false;
   }
@@ -120,10 +221,11 @@ export function isTestDatabaseUrl(connectionString) {
 
 /**
  * Guards de contrato env/DSN — NO abre conexión.
- * Orden: forbid prod/qa → sufijo `_test` → rol `playnex_test`.
+ * Orden: forbid prod/qa → rol `playnex_test` → nombre `playnex_test|playnex_<slug>_test`.
+ * El rol va antes del nombre para que un DSN con rol ajeno conserve TEST_ROLE_REFUSED.
  *
  * @param {string} connectionString
- * @returns {{ user: string, database: string, hostname: string, port: string, href: string }}
+ * @returns {{ user: string, password: string, database: string, hostname: string, port: string, href: string }}
  */
 export function assertAllowedTestDsn(connectionString) {
   const info = parseDatabaseUrl(connectionString);
@@ -139,17 +241,17 @@ export function assertAllowedTestDsn(connectionString) {
     );
   }
 
-  if (!db || !db.endsWith("_test")) {
-    throw new HarnessError(
-      TEST_DB_REFUSED,
-      `${TEST_DB_REFUSED}: nombre DB debe terminar en _test (recibió ${db || "(vacío)"})`,
-    );
-  }
-
   if (info.user !== PLAYNEX_TEST_ROLE) {
     throw new HarnessError(
       TEST_ROLE_REFUSED,
       `${TEST_ROLE_REFUSED}: rol debe ser ${PLAYNEX_TEST_ROLE} (recibió ${info.user || "(vacío)"})`,
+    );
+  }
+
+  if (!PLAYNEX_TEST_DB_RE.test(db)) {
+    throw new HarnessError(
+      TEST_DB_REFUSED,
+      `${TEST_DB_REFUSED}: nombre DB debe ser playnex_test o playnex_<slug>_test (recibió ${db || "(vacío)"})`,
     );
   }
 
@@ -255,7 +357,7 @@ export function resolveAndAssertTestUrl(env = process.env, opts = {}) {
   const verifyCluster = opts.verifyCluster !== false;
   const label = opts.label || "test-db";
   loadLocalPgEnvIfNeeded(env);
-  const url = (env.DATABASE_URL_TEST || env.DATABASE_URL || "").trim() || null;
+  const url = resolveTestDatabaseUrl(env) || null;
   if (!url) {
     throw new HarnessError(
       TEST_HARNESS_GATED,
@@ -298,12 +400,112 @@ export function loadLocalPgEnvIfNeeded(env = process.env) {
   return { loaded: true, reason: "local-pg.env" };
 }
 
-/** DSN crudo sin asserts (usar `resolveAndAssertTestUrl` en paths reales). */
+/**
+ * DSN sin asserts (usar `resolveAndAssertTestUrl` en paths reales), con el
+ * nombre de base derivado para este worktree/sesión.
+ *
+ * Deriva SOLO cuando el DSN trae `playnex_test` (la base del DEV) o cuando hay
+ * `PLAYNEX_TEST_DB` explícito. Cualquier otro nombre se deja intacto para que
+ * los guards sigan rechazándolo con su código específico.
+ *
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {string | null}
+ */
 export function resolveTestDatabaseUrl(env = process.env) {
   loadLocalPgEnvIfNeeded(env);
-  return (
-    (env.DATABASE_URL_TEST || env.DATABASE_URL || "").trim() || null
-  );
+  const raw = (env.DATABASE_URL_TEST || env.DATABASE_URL || "").trim();
+  if (!raw) return null;
+  let info;
+  try {
+    info = parseDatabaseUrl(raw);
+  } catch {
+    return raw; // DSN roto: que los guards expliquen qué falla
+  }
+  const explicit = (env.PLAYNEX_TEST_DB || "").trim();
+  if (explicit) {
+    return withDatabaseName(raw, assertAllowedTestDbName(explicit, "PLAYNEX_TEST_DB"));
+  }
+  if (info.database !== PLAYNEX_TEST_DB) return raw;
+  const derived = deriveWorktreeDbName({ env });
+  return derived === info.database ? raw : withDatabaseName(raw, derived);
+}
+
+/**
+ * Crea el DSN de la base de mantenimiento (`postgres`) del mismo cluster.
+ * Uso interno de `ensureTestDatabase`.
+ * @param {string} connectionString
+ */
+export function maintenanceDatabaseUrl(connectionString) {
+  return withDatabaseName(connectionString, "postgres");
+}
+
+/**
+ * Crea la base de test si falta (idempotente) dentro del MISMO cluster.
+ * Verifica `cluster_name` sobre la conexión de mantenimiento ANTES de escribir.
+ *
+ * @param {string} connectionString
+ * @param {{ env?: NodeJS.ProcessEnv, timeoutMs?: number }} [opts]
+ * @returns {Promise<{ created: boolean, database: string, cluster_name: string }>}
+ */
+export async function ensureTestDatabase(connectionString, opts = {}) {
+  const info = assertAllowedTestDsn(connectionString);
+  assertLocalTestDbUrl(connectionString, opts.env ?? process.env);
+  const target = info.database;
+
+  const pg = (await import("pg")).default ?? (await import("pg"));
+  const client = new pg.Client({
+    connectionString: maintenanceDatabaseUrl(connectionString),
+    connectionTimeoutMillis: opts.timeoutMs ?? 5000,
+  });
+
+  try {
+    await client.connect();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new HarnessError(
+      TEST_DB_UNREACHABLE,
+      `${TEST_DB_UNREACHABLE}: no se pudo conectar para crear ${target} (${msg.split("\n")[0]})`,
+    );
+  }
+
+  try {
+    const cluster = await client.query("SHOW cluster_name");
+    const got = cluster.rows[0]?.cluster_name ?? "";
+    if (got !== PLAYNEX_TEST_CLUSTER_NAME) {
+      throw new HarnessError(
+        TEST_CLUSTER_REFUSED,
+        `${TEST_CLUSTER_REFUSED}: cluster_name=${got} esperado=${PLAYNEX_TEST_CLUSTER_NAME}`,
+      );
+    }
+
+    const exists = await client.query(
+      "SELECT 1 FROM pg_database WHERE datname = $1",
+      [target],
+    );
+    if (exists.rowCount === 1) {
+      return { created: false, database: target, cluster_name: got };
+    }
+
+    try {
+      // target ya validado por PLAYNEX_TEST_DB_RE → identificador sin comillas raras.
+      await client.query(
+        `CREATE DATABASE "${target}" OWNER "${PLAYNEX_TEST_ROLE}"`,
+      );
+      return { created: true, database: target, cluster_name: got };
+    } catch (err) {
+      const code = err && typeof err === "object" ? err.code : undefined;
+      if (code === "42P04") {
+        return { created: false, database: target, cluster_name: got }; // carrera
+      }
+      throw err;
+    }
+  } finally {
+    try {
+      await client.end();
+    } catch {
+      /* ignore */
+    }
+  }
 }
 
 /**
@@ -327,6 +529,9 @@ export async function openHarnessPool(connectionString, PoolCtor) {
   const config = buildPoolConfig(connectionString);
   assertLocalTestDbUrl(connectionString);
   if (!PoolCtor) {
+    // La base del worktree puede no existir todavía: se crea en el mismo cluster
+    // (con verify de cluster_name) antes de abrir el pool.
+    await ensureTestDatabase(connectionString);
     assertTestClusterIdentity(connectionString);
   }
   const Pool =
@@ -358,8 +563,10 @@ export function ensureSchemaOnce(connectionString) {
   assertTestClusterIdentity(connectionString);
   if (schemaAppliedThisRun) return { skipped: true };
 
-  const bin = join(root, "scripts/dbmate.mjs");
-  const result = spawnSync(process.execPath, [bin, "up"], {
+  // Bootstrap = ensure base + dbmate up (sin dumpear el schema del kit) + la
+  // precondición de tasa USD→BOB que exige 0004. Idempotente.
+  const bin = join(root, "scripts/pg-test-bootstrap.mjs");
+  const result = spawnSync(process.execPath, [bin], {
     cwd: root,
     env: {
       ...process.env,
@@ -371,7 +578,7 @@ export function ensureSchemaOnce(connectionString) {
   if (result.status !== 0) {
     const detail = `${result.stderr || ""}\n${result.stdout || ""}`.trim();
     throw new Error(
-      `ensureSchemaOnce: dbmate up falló (exit ${result.status}): ${detail}`,
+      `ensureSchemaOnce: bootstrap falló (exit ${result.status}): ${detail}`,
     );
   }
   schemaAppliedThisRun = true;

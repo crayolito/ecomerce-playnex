@@ -208,6 +208,15 @@ El agente **no edita `.cursor/`**. El dev aplica estos dos archivos (guardando c
 }
 ```
 
+**Apply (2026-12-08):** este JSON y el de §7.2 los aplica **un comando** —
+`node scripts/install-sdd-pg-gates.mjs` (idempotente, con backup). El agente no edita `.cursor/`.
+
+Ver `spec.md` → “Desvíos declarados en apply”: se agregó `scripts/pg-test-bootstrap.mjs`
+(`dbmate up` con `--no-dump-schema` + la precondición de tasa USD→BOB que exige `0004`, y
+`ensureSchemaOnce` pasa por ahí) y se quitaron los `BEGIN;/COMMIT;` explícitos de `0001`/`0002`
+— `dbmate` ya transacciona y el `COMMIT` interno rompía el apply en toda base nueva
+(`unexpected transaction status idle`), lo que bloqueaba AC-PG-06/17.
+
 **Costo:** los gates actuales suman ~4,2 min (`.sdd/receipt.json`); las 5 suites agregan ~2–4 min (estimado). Presupuesto ≤ 10 min. Si se excede, mover las 5 suites a un gate `test:db` separado y dejar `sdd:verify` con `test:pg` fail-closed.
 
 ### 7.2 `.cursor/sdd.paths.json` (señales nuevas)

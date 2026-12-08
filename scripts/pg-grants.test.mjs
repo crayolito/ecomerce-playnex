@@ -75,6 +75,11 @@ function isInsufficientPrivilege(err) {
 async function openOrSkip(t) {
   const url = resolveTestDatabaseUrl();
   if (!url || !isHappyPathAvailable()) {
+    if (process.env.PLAYNEX_REQUIRE_DB === "1") {
+      assert.fail(
+        "PLAYNEX_REQUIRE_DB=1: sin DATABASE_URL_TEST/DATABASE_URL válido — fail-closed (Docker local :5433).",
+      );
+    }
     console.log(
       "PG_GRANTS_GATED: sin DATABASE_URL_TEST/DATABASE_URL válido a playnex_test — CONNECT/DELETE diferidos.",
     );
@@ -97,9 +102,11 @@ async function openOrSkip(t) {
       }
     }
     if (isPgUnreachable(err)) {
-      console.log(
-        `PG_GRANTS_GATED: PG no alcanzable (${err instanceof Error ? err.message.split("\n")[0] : err})`,
-      );
+      const first = err instanceof Error ? err.message.split("\n")[0] : err;
+      if (process.env.PLAYNEX_REQUIRE_DB === "1") {
+        assert.fail(`PLAYNEX_REQUIRE_DB=1: PG no alcanzable (${first}) — fail-closed.`);
+      }
+      console.log(`PG_GRANTS_GATED: PG no alcanzable (${first})`);
       t.skip("PG playnex_test no alcanzable");
       return null;
     }
