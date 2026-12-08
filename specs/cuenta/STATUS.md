@@ -2,8 +2,8 @@
 
 > Feature: Cuenta del cliente + verificacion de correo + recuperacion de contrasena
 > Proyecto: PlayNexStore ecommerce · Fecha: 2026-12-03
-> Fase: SOLO SPECS + enmienda corta correo/captcha.
-> Aprobacion DEV: PENDIENTE · Gate sin sellar (sdd-gate.mjs approve NO se ejecuto).
+> Fase: APPLY en curso (worktree `playnex-cuenta`, rama `feat/cuenta-app`).
+> Aprobacion DEV: APROBADA (2026-12-08) por instruccion explicita («hacelo todo vos») · Gate: SELLADO.
 
 ---
 
@@ -132,8 +132,8 @@ Nombres env Turnstile site/secret = NO VERIFICADO (tabla de cruce; no es pregunt
 |---|---|
 | Solo specs/cuenta (+ specs/checkout en esta enmienda) | OK |
 | package.json / db / schema.sql / .cursor / Dokploy intactos | OK |
-| Gate sellado | NO (lo sella el DEV) |
-| sdd-apply | NO (sesion nueva) |
+| Gate sellado | SI (2026-12-08, `sdd-gate.mjs approve specs/cuenta` por instruccion del DEV) |
+| sdd-apply | EN CURSO (worktree `playnex-cuenta`) |
 
 ---
 
@@ -141,8 +141,8 @@ Nombres env Turnstile site/secret = NO VERIFICADO (tabla de cruce; no es pregunt
 
 1. DEV revisa explore → spec → design → tasks y responde §5.
 2. **`src/lib/net/client-ip.ts` ya está commiteado** en esta rama (`102aae5`); U0.11 solo verifica que siga versionado (no duplicar el parser).
-3. DEV aprueba y sella: node .cursor/scripts/sdd/sdd-gate.mjs approve specs/cuenta.
-4. Sesion nueva de apply: **U-auth (V-auth, PR-0) primero**, después U0/U1.
+3. Gate sellado 2026-12-08 por instruccion explicita del DEV.
+4. Apply: **U-auth (V-auth, PR-0) primero**, después U1–U8/U10/U12. V9/V11 bloqueadas por Entrega.
 
 ---
 

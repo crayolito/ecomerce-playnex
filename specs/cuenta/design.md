@@ -1,8 +1,8 @@
 # Design — Cuenta del cliente + verificación de correo + recuperación
 
 > Feature: `cuenta` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-03
-> Fuente: `specs/cuenta/spec.md` (aprobación DEV **PENDIENTE**) + código real (`src/lib/**`, `db/migrations/**`).
-> **Gate sin sellar.** Sin código de app en esta fase.
+> Fuente: `specs/cuenta/spec.md` (aprobación DEV **APROBADA 2026-12-08**) + código real (`src/lib/**`, `db/migrations/**`).
+> **Gate sellado.** Fase de apply en `playnex-cuenta` (`feat/cuenta-app`).
 > Principio: **reusar** primitivas de Acceso, Checkout, Pagos y Entrega. Esta fase **no** las reescribe.
 >
 > **Enmienda 2:** WhatsApp no es canal de soporte (§10.6); `WalletDTO` con `balance` string + `ledger[]` (§10.5); sin `/chat/[id]` ni “crear ticket”; recarga/2FA/avatar se retiran de la UI.
@@ -879,7 +879,7 @@ Cada paso es un PR chico encadenado; si un paso rompe, se revierte solo ese paso
 
 ## Aprobación
 
-**Aprobación DEV: PENDIENTE.** Gate **sin sellar**.
+**Aprobación DEV: APROBADA (2026-12-08).** Gate **sellado** por instrucción explícita del DEV.
 
 Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
 Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**

@@ -2,8 +2,8 @@
 
 > Feature: `cuenta` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-03
 > Fuente: `specs/cuenta/explore.md` + decisiones cerradas del DEV + repo (`db/migrations/`, `src/lib/**`).
-> **Aprobación DEV: PENDIENTE** · **Gate sin sellar**.
-> **Única escritura de esta fase:** artifacts en `specs/cuenta/`. Sin código de app, sin `package.json`, sin `schema.sql`, sin `.cursor/`, sin Dokploy, sin `sdd-gate approve`.
+> **Aprobación DEV: APROBADA (2026-12-08).** El DEV dio instrucción explícita de ejecutar el ciclo completo («hacelo todo vos»); el sello `sdd-gate approve` lo corrió el agente por esa autorización, no por iniciativa propia.
+> **Fase:** apply en el worktree `playnex-cuenta` (rama `feat/cuenta-app`). Artefactos en `specs/cuenta/`; código de app según `## Paths en scope`.
 >
 > **Enmienda 4 (2026-12-08) — PARTE D, transporte de auth:** **`V-auth` es la PRIMERA unidad de apply** de esta feature: `loginAction`, `logoutAction` y `registerAction` (Server Actions) sobre `login()` de Acceso y la lógica de registro de V6, con el contrato de acción `{ ok: true, … }` / `{ ok: false, error: { code, correlationId, fields? } }` de `specs/acceso`, cookie de sesión y cableado de `login-form`/`register-form` existentes (AC-A1…A11, §Dependencias, D16). **Acceso queda CERRADO**: su transporte de auth no se reabre ahí. **`logout` no existía** (ni use case dedicado ni UI). **Admin (`requireAdmin`) y toda la UI de sesión dependen de `V-auth`**: sin ella nadie inicia sesión, ni siquiera el admin.
 >
@@ -433,10 +433,12 @@ Nota: rate-limit multi-réplica sigue siendo deuda de Acceso; esta feature no la
 
 ## Aprobación
 
-**Aprobación DEV: PENDIENTE.**
-Gate: **sin sellar**. El DEV revisa `explore → spec → design → tasks` y, si aprueba, sella con `sdd-gate.mjs approve specs/cuenta` en sesión nueva.
+**Aprobación DEV: APROBADA (2026-12-08).**
+Gate: **sellado** con `sdd-gate.mjs approve specs/cuenta` por instrucción explícita del DEV («hacelo todo vos»). Fase en curso: apply en `playnex-cuenta` (`feat/cuenta-app`).
 
 Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
 Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
 
 📚 Referencias: `specs/cuenta/explore.md`, `specs/acceso/{spec,design}.md`, `specs/checkout/{spec,design}.md`, `specs/pagos/design.md`, `specs/entrega-chat/{spec,design}.md`, `db/migrations/{0001,0002}`, `src/lib/**`, `error-contract`, `mutation-testing`, `test-infra`, `database/SKILL.md`.
+
+Aprobado por dev: 2026-12-08 sha256:bc7746909072

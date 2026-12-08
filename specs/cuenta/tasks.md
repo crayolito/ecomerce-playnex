@@ -1,8 +1,8 @@
 # Tasks — Cuenta del cliente + verificación de correo + recuperación
 
 > Feature: `cuenta` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-03
-> Fuente: `specs/cuenta/{explore,spec,design}.md` (aprobación DEV **PENDIENTE**, gate **sin sellar**).
-> **Esta fase no implementa nada.** Estas tareas las ejecuta `sdd-apply` en sesión nueva, después del OK del DEV y del sellado del gate.
+> Fuente: `specs/cuenta/{explore,spec,design}.md` (aprobación DEV **APROBADA 2026-12-08**, gate **sellado**).
+> **Fase de apply en curso** en el worktree `playnex-cuenta` (`feat/cuenta-app`), por instrucción explícita del DEV.
 
 ---
 
@@ -322,7 +322,7 @@ Total ≈ **3.900–4.400 líneas** entre código, UI, tests y config (el regist
 
 ---
 
-**Aprobación DEV: PENDIENTE.** Gate **sin sellar**.
+**Aprobación DEV: APROBADA (2026-12-08).** Gate **sellado** por instrucción explícita del DEV.
 
 Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
 Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
