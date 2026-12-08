@@ -4,6 +4,8 @@
 > Fuente: `specs/cuenta/spec.md` (aprobación DEV **PENDIENTE**) + código real (`src/lib/**`, `db/migrations/**`).
 > **Gate sin sellar.** Sin código de app en esta fase.
 > Principio: **reusar** primitivas de Acceso, Checkout, Pagos y Entrega. Esta fase **no** las reescribe.
+>
+> **Enmienda 2:** WhatsApp no es canal de soporte (§10.6); `WalletDTO` con `balance` string + `ledger[]` (§10.5); sin `/chat/[id]` ni “crear ticket”; recarga/2FA/avatar se retiran de la UI.
 
 ---
 
@@ -558,9 +560,24 @@ SELECT id, entry_type, amount::text AS amount, balance_after::text AS balance_af
  LIMIT 25;
 ```
 
+- **`WalletDTO` (contrato que consume la UI):**
+  ```ts
+  type WalletDTO = {
+    balance: string;              // numeric → text, formateado en servidor (BOB)
+    ledger: Array<{
+      id: string;
+      type: string;               // wallet_ledger.entry_type (allowlist; no se inventa un enum nuevo)
+      amount: string;             // numeric → text, sin signo
+      balanceAfter: string;       // numeric → text
+      createdAt: string;          // ISO-8601
+      ref?: string | null;        // `note` de wallet_ledger (visible)
+    }>;
+    nextCursor: string | null;
+  };
+  ```
 - `numeric → text` en SQL: el cliente nunca hace aritmética con floats. Formato BOB en UI (`formatBs` ya existe).
 - Sin `idempotency_key`, `refund_id`, `payment_id`, `created_by`.
-- Sin recarga: se elimina el bloque y los handlers de `account-wallet.tsx`.
+- Sin recarga: se elimina el bloque y los handlers de `account-wallet.tsx` (enmienda 2).
 
 ### 10.6 `/cuenta/soporte-garantias` — `account-conversations.ts`
 
@@ -574,7 +591,8 @@ SELECT c.id, c.topic, c.status, c.last_message_at, o.public_code
 ```
 
 - Sólo `user_id = session.userId`; invitado no aplica (esa pantalla es de sesión).
-- Enlace a `/chat/[id]` (Entrega). Esta fase no lee `messages`.
+- El detalle de una solicitud se abre **dentro de la superficie de Entrega-Chat** (`/cuenta/soporte-garantias`); **no** hay `/chat/[id]` (enmienda 2: esas rutas y sus tokens se eliminaron). Cuenta no define una ruta de detalle nueva. Esta fase no lee `messages`.
+- Sin canal WhatsApp: el WhatsApp solo aparece como contacto de reembolso del invitado en Admin ORD (Entrega-Chat) y como `store_settings.support_whatsapp` en `/pedido` y `/soporte`.
 
 ### 10.7 `/cuenta/ajustes` — `account-summary.ts` + `POST /api/account/profile`
 
@@ -746,7 +764,7 @@ Cada paso es un PR chico encadenado; si un paso rompe, se revierte solo ese paso
 - No implementa chat, entrega ni vínculo de invitado (los reusa).
 - No toca `sessions` fuera de la función nueva `revokeAllSessionsExcept`.
 - No modifica `getSession`, `login`, `cookie`, ni políticas de Acceso.
-- No recarga billetera, no avatar, no 2FA, no país, no WhatsApp.
+- No recarga billetera, no avatar, no 2FA, no país, no “crear ticket”; **no** hay canal WhatsApp en `/cuenta/*` (el WhatsApp es solo contacto de reembolso del invitado en Entrega-Chat y `support_whatsapp` en `/pedido`/`/soporte`). Los mocks se retiran de la UI (U14b).
 
 ---
 

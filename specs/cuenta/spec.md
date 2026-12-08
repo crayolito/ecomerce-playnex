@@ -4,6 +4,8 @@
 > Fuente: `specs/cuenta/explore.md` + decisiones cerradas del DEV + repo (`db/migrations/`, `src/lib/**`).
 > **Aprobación DEV: PENDIENTE** · **Gate sin sellar**.
 > **Única escritura de esta fase:** artifacts en `specs/cuenta/`. Sin código de app, sin `package.json`, sin `schema.sql`, sin `.cursor/`, sin Dokploy, sin `sdd-gate approve`.
+>
+> **Enmienda 2 (2026-12-08):** WhatsApp **no** es canal de soporte (solo contacto de reembolso del invitado, ver `Q-REFUND-GUEST-CONTACT` en `specs/entrega-chat`); “crear ticket” fuera de alcance; recarga/2FA/avatar se retiran de la UI; la billetera consume `WalletDTO` (`balance` string + `ledger[]`). Ver E1/E2.
 
 ---
 
@@ -76,7 +78,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 3. Un usuario cambia su contraseña desde `/cuenta/ajustes`; las **otras** sesiones se revocan y la actual sobrevive.
 4. El invitado con correo verificado **vincula** sus pedidos usando el mecanismo de Checkout (no uno nuevo).
 5. `/cuenta/*` lee datos reales del usuario autenticado, con IDOR/BOLA cerrado, DTO allowlist y `no-store`.
-6. La billetera es **solo lectura** (saldo + ledger BOB); desaparecen recarga, avatar, 2FA, país y WhatsApp del front de cuenta.
+6. La billetera es **solo lectura** (saldo + ledger BOB) y la UI consume el `WalletDTO` (`balance` string + `ledger[]`). **Fuera del alcance de UI:** recarga, 2FA y avatar (se retiran los mocks; no se construyen). En `/cuenta/*` **no** hay canal WhatsApp: el WhatsApp aparece únicamente como dato de contacto del reembolso del invitado (capturado en la solicitud de Entrega-Chat) y como contacto del admin en `/pedido` y `/soporte`.
 7. Todo error sale por error-contract RFC 9457 con `code` + `correlationId`; ningún token ni código se loguea.
 
 ---
@@ -95,6 +97,8 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 | D8 | Longitud de contraseña | **Mínimo 8, máximo 128**, sin reglas de composición | NIST: longitud mínima y permitir frases largas; no exigir símbolos/mayúsculas. Aplica a registro, reset y cambio |
 | D9 | Envío de correo | **Post-commit**, nunca dentro de la TX de BD | Regla innegociable #1. La TX inserta el token y commitea; el envío ocurre después (directo por el puerto o encolado en `jobs` — RECONCILIAR con Checkout) |
 | D10 | ¿Registro crea sesión? | **No.** Registro responde `202 { ok: true }` genérico y el usuario inicia sesión después | Con anti-enumeración (AC-G2) una respuesta idéntica **no puede** entregar una cookie sólo en la rama “cuenta nueva”: el cliente no podría distinguir y quedaría un login fantasma. Sin cookie, ambas ramas son indistinguibles. D1 permite loguearse sin verificar, así que la UX no se rompe. No toca la política de sesión de Acceso |
+| **E1** | WhatsApp en `/cuenta` (enmienda 2) | **No hay canal WhatsApp en la UI de cuenta.** El WhatsApp solo existe como dato de contacto del reembolso del invitado (capturado en la solicitud de Entrega-Chat, E.164, visible solo en Admin ORD, purgado a 30 días) y como contacto del admin (`store_settings.support_whatsapp`) mostrado en `/pedido` y `/soporte` | Evita contradecir `Q-REFUND-GUEST-CONTACT` (decisión vinculante del DEV): el reembolso al invitado se coordina fuera del sistema y la spec solo registra estados. Un “canal WhatsApp de soporte” implicaría un flujo de mensajería que nadie especifica |
+| **E2** | Recarga / 2FA / avatar / crear ticket (enmienda 2) | **Fuera del alcance de UI**: se retiran los mocks, no se construyen. La billetera consume `WalletDTO` (`balance` string + `ledger[]`); la creación de solicitudes es de Entrega-Chat | El pedido DEV recorta el alcance; los mocks actuales simulan capacidades sin backend (`account-mock.ts`) y confunden al usuario. Crear ticket es una mutación de Entrega-Chat, no de Cuenta |
 
 ---
 
@@ -113,9 +117,9 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 | **V7** | `/cuenta` shell real: guard de sesión, layout sin mocks, resumen con estado de correo |
 | **V8** | `/cuenta/ordenes`: órdenes propias paginadas + estado; bloque de vínculo de invitado con `Link` de Checkout y `EMAIL_NOT_VERIFIED` |
 | **V9** | `/cuenta/giftcards`: contenido entregado del dueño; listado **sin** contenido; reveal on demand server-side autorizado con `canRevealOrderContent` de Entrega (sin filtro propio); `no-store` |
-| **V10** | `/cuenta/billetera`: saldo BOB + ledger solo lectura paginado; **se elimina la recarga** |
-| **V11** | `/cuenta/soporte-garantias`: conversaciones propias (`conversations.user_id`) que abren el chat de Entrega; se elimina el mock de tickets y el canal WhatsApp |
-| **V12** | `/cuenta/ajustes`: nombre, teléfono, cambio de contraseña (revoca otras), correo solo lectura + verificar/reenviar; se elimina avatar, país, 2FA |
+| **V10** | `/cuenta/billetera`: saldo BOB + ledger solo lectura paginado, consumiendo el `WalletDTO` (`balance` **string** + `ledger[]`); **se elimina la recarga** de la UI |
+| **V11** | `/cuenta/soporte-garantias`: conversaciones propias (`conversations.user_id`) que abren la solicitud de Entrega; se elimina el mock de tickets y el **canal** WhatsApp (el WhatsApp **no** es canal de soporte: solo es contacto de reembolso del invitado, purgado a 30 días, y contacto del admin en `/pedido` y `/soporte`) |
+| **V12** | `/cuenta/ajustes`: nombre, teléfono, cambio de contraseña (revoca otras), correo solo lectura + verificar/reenviar; **se retiran de la UI** avatar, país y 2FA |
 | **V13** | Seguridad transversal: IDOR por objeto en cada lectura, DTO allowlist, rate limits, logging de seguridad sin secretos, `no-store` |
 | **V14** | Tests nivel 3 + segundo eje + **mutation** en tokens (emisión/consumo/expiración) y revocación de sesiones |
 
@@ -134,8 +138,9 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 
 - Cambio de correo (diferido #1).
 - Migrar Gmail SMTP → proveedor transaccional (diferido #2); el adaptador Gmail **sí** entra en apply.
-- Recarga de billetera / depósitos / cualquier mutación de saldo.
-- Avatar, 2FA, país, WhatsApp como canal en `/cuenta/*`.
+- Recarga de billetera / depósitos / cualquier mutación de saldo. La UI **solo lee** `WalletDTO` (`balance` string + `ledger[]`); la recarga se retira de la UI.
+- **Crear ticket**: fuera de alcance. La creación de solicitudes/reembolsos es de Entrega-Chat (`/cuenta/soporte-garantias`); `/cuenta` solo lista y abre lo existente.
+- **Retirar de la UI** (no se construyen): recarga, avatar, 2FA, país y WhatsApp como canal en `/cuenta/*`.
 - Implementar el chat o el vínculo de pedidos de invitado (se reusan).
 - Editar `schema.sql`, specs vecinas, `.cursor/`, Dokploy.
 - `sdd-gate approve` / `sdd-apply` por el agente.
@@ -210,10 +215,10 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 39. **AC-P5** `/cuenta/giftcards` lista **solo** entregas de ítems de pedidos del usuario, `deliveries.status='delivered'`, `source`/`fulfillment_type` en `own_stock|provider_code|provider_topup`. La lista **no** incluye contenido.
 40. **AC-P6** `POST /api/account/deliveries/[orderItemId]/content` devuelve el contenido aplanado por la allowlist de Entrega (≤ 50 filas, valor ≤ 2000 chars), **solo** si el `order_item` pertenece a un pedido del usuario; si no ⇒ `RESOURCE_NOT_FOUND` (404, sin filtrar existencia). `no-store`. Rate limit.
 40b. **AC-P6b** El control de acceso del reveal usa `canRevealOrderContent(order, viewer)` de **Entrega** (`src/features/entrega/domain/access-policy.ts`, `server-only`; `order = {userId, accessTokenHash}`, `viewer = {kind:'user', userId}`), **sin** un filtro propio de Cuenta. Cuenta no reimplementa la política ni consulta `orders.user_id` por su cuenta: si Entrega cambia la regla, Cuenta la hereda. Si el módulo no existe todavía en apply (Entrega U2), el reveal **no** se cablea con un filtro ad-hoc: se declara bloqueado hasta que Entrega exporte el módulo.
-41. **AC-P7** `/cuenta/billetera` muestra saldo y `wallet_ledger` del usuario, paginado `id DESC`. **No** existe control de recarga. Montos se formatean desde `numeric` en servidor (string), nunca con aritmética float en cliente.
-42. **AC-P8** `/cuenta/soporte-garantias` lista **solo** `conversations.user_id = session.userId` (paginado, `no-store`) y cada una enlaza a `/chat/[id]` (Entrega). No hay “crear ticket” propio ni canal WhatsApp en esta pantalla.
+41. **AC-P7** `/cuenta/billetera` consume el `WalletDTO` (`balance` **string** formateado en servidor desde `numeric`, + `ledger[]` con `id`, `type`, `amount` string, `createdAt`, `ref`) paginado `id DESC`. **No** existe control de recarga ni mutación de saldo. Nunca se hace aritmética float en cliente.
+42. **AC-P8** `/cuenta/soporte-garantias` lista **solo** `conversations.user_id = session.userId` (paginado, `no-store`) y cada una abre su detalle **en la superficie que define Entrega-Chat** (`/cuenta/soporte-garantias`, C5); Cuenta no inventa una ruta de detalle ni un contrato de query propio. No hay “crear ticket” propio ni canal WhatsApp en esta pantalla: el WhatsApp es solo dato de contacto del reembolso del invitado (Entrega-Chat, AC-C14), nunca un canal.
 43. **AC-P9** `/cuenta/ajustes` permite editar `full_name` y `phone` (allowlist); correo es de **solo lectura** (D2); cambio de contraseña exige la actual (`CURRENT_PASSWORD_INVALID` si no coincide) y aplica D6; no hay avatar, país, 2FA ni desactivar cuenta.
-44. **AC-P10** Se eliminan del front de cuenta: `twoFactorEnabled`, sección Avatar/presets/upload, `<select>` de país, y el bloque WhatsApp de `account-support.tsx`. `data/account.ts` deja de alimentar `/cuenta/*` (los fixtures, si quedan para tests, viven en `tests/cuenta/fixtures`).
+44. **AC-P10** Se **retiran de la UI** de cuenta: `twoFactorEnabled`, sección Avatar/presets/upload, `<select>` de país, el bloque WhatsApp de `account-support.tsx`, **la recarga** de billetera y el mock de **crear ticket**. `data/account.ts` deja de alimentar `/cuenta/*` (los fixtures, si quedan para tests, viven en `tests/cuenta/fixtures`).
 
 ### V13 — Seguridad (Must)
 

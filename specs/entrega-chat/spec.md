@@ -1,8 +1,14 @@
 # Spec — Entrega + Chat (PlayNexStore)
 
-> **Estado aprobación: PENDIENTE DEV** · Fecha: 2026-12-03 · Gate **sin sellar**.
-> Explore: `explore.md` · Design: `design.md` · Tasks: `tasks.md` · Migración reservada: **`0007_entrega_chat.sql`** (aditiva y mínima).
+> **Estado aprobación: PENDIENTE DEV** · Fecha: 2026-12-03 · **Enmienda 2: 2026-12-08** · Gate **sin sellar**.
+> Explore: `explore.md` · Design: `design.md` · Tasks: `tasks.md` · Migración reservada: **`0007_entrega_chat.sql`** (aditiva y mínima; **no aplicada**).
 > Obedece `.cursor` completo. Lo que el repo diga gana sobre estas specs (`schema.sql`, `db/migrations/`, `src/`).
+
+## Enmienda 2 (2026-12-08) — vinculante
+
+1. **Contacto del reembolso de invitado (Q-REFUND-GUEST-CONTACT, RESUELTA por el DEV):** la solicitud de reembolso de un invitado toma el **correo del pedido** (`orders.guest_email` → `conversations.guest_email`) y un **WhatsApp opcional** capturado en el formulario de solicitud (E.164 validado, **nunca logueado**, visible **solo** en Admin ORD, purgado **30 días después del estado terminal** del refund). El reembolso se coordina **fuera del sistema**: la spec solo registra estados.
+2. **Contacto del admin:** `store_settings.support_email` / `store_settings.support_whatsapp`, editables en **Admin CFG** y visibles en `/pedido/[id]` y `/soporte`. Son datos de contacto, no un canal de chat.
+3. **Token del pedido:** la ruta real es `/pedido/[id]` con el **token en el segmento** (verificado en repo); **no** existe `?t=` y **no** existen rutas `/chat`. `Referrer-Policy: no-referrer` + `Cache-Control: no-store` vía `headers()` de `next.config.ts`; token redactado en logs.
 
 ## ⚠️ FLUJOS SIN COBERTURA (revisar antes de aprobar)
 
@@ -28,7 +34,7 @@ Sin Entrega, un pedido pagado y liberado por Antifraude **nunca se entrega**. Si
 3. `manual_chat`: el ítem queda `awaiting_manual`, el admin entrega con `delivered_by` + `audit_log`, y a los 15–30 min sin conversación se alerta.
 4. `provider_*`: se invoca el puerto; sin implementación activa el ítem queda `failed` **tipado** y alertado, nunca se finge entrega.
 5. Soporte por **acciones tipadas** (botones), sin conversación libre: la única entrada de texto es una **nota corta opcional** (≤ 280, sin HTML), autorizada por participante y con rate limit.
-6. El cliente **solicita** reembolso con una acción tipada; se registra `refunds.status='requested'` y **decide el admin** en la cola de solicitudes (Admin ORD). Reembolso de usuario registrado = billetera BOB (`wallet_ledger`); invitado = `original_method` manual (estado registrado, coordinación fuera del sistema).
+6. El cliente **solicita** reembolso con una acción tipada; se registra `refunds.status='requested'` y **decide el admin** en la cola de solicitudes (Admin ORD). Reembolso de usuario registrado = billetera BOB (`wallet_ledger`); invitado = `original_method` manual (estado registrado, coordinación fuera del sistema). Para el invitado, la solicitud captura el correo del pedido y un WhatsApp **opcional** que solo ve Admin ORD y se purga a los 30 días del estado terminal.
 
 ## Scope (MoSCoW)
 
@@ -36,13 +42,13 @@ Sin Entrega, un pedido pagado y liberado por Antifraude **nunca se entrega**. Si
 
 | Slice | Qué |
 |---|---|
-| **E0** | Migración `0007_entrega_chat.sql` aditiva: `conversations.note` (nota corta opcional), setting de alerta de entrega manual, índices de unicidad de solicitudes y de cola de atención, e índice único de reembolso activo por conversación. **Sin** purga ni settings de auto-cierre/retención (eliminados por la enmienda 1h). Sin `DROP` ni cambios a línea base |
+| **E0** | Migración `0007_entrega_chat.sql` aditiva: `conversations.note` (nota corta opcional), setting de alerta de entrega manual, índices de unicidad de solicitudes y de cola de atención, índice único de reembolso activo por conversación, **`refunds.guest_whatsapp`** (E.164, nullable), **`store_settings.support_email`/`support_whatsapp`** y la función acotada **`purge_refund_guest_contact()`** (30 días post-estado terminal). **Sin** purga de chat, sin settings de auto-cierre/retención y sin `SECURITY DEFINER` genérico (eliminados por la enmienda 1h; la única excepción es la purga del WhatsApp del invitado, decisión DEV de la enmienda 2). Sin `DROP` ni cambios a línea base |
 | **E1** | Consumidor `fulfillment/order.release` + tick **dedicado** `POST /api/internal/jobs/fulfillment-tick` (Bearer `CRON_SECRET` timing-safe, advisory lock propio, lote acotado, idempotente, observable) |
 | **E2** | `own_stock`: reclamar ítem, descifrar `payload_enc` con keyring, escribir **un** `deliveries.content_enc` cifrado con la cantidad exacta, marcar unidades `delivered`; si falta stock → `failed` tipado sin entrega parcial |
 | **E3** | `manual_chat` → `awaiting_manual`; entrega manual admin con `delivered_by` obligatorio (sesión servidor), `audit_log` sin contenido; alerta de `awaiting_manual` sin conversación tras `manual_fulfillment_alert_minutes` |
 | **E4** | `provider_code`/`provider_topup`: puerto `ProviderFulfillmentPort` (dueño: esta fase). Entrega **inserta el intent** `provider_orders(pending)`; **Vemper** ejecuta `fulfill` (llamada HTTP **fuera** de TX) y actualiza el estado. Sin implementación activa → `failed` tipado (`PROVIDER_PORT_UNAVAILABLE`) + alerta |
 | **E5** | Transiciones `paid → fulfilling → completed` (todos los ítems `delivered|cancelled` y al menos uno `delivered`); `needs_attention=true` ante fallo (monótono) |
-| **E6** | Vista cliente: contenido entregado visible solo con **sesión dueña** o **token de acceso del pedido**; DTO allowlist; sin logs; `no-store` |
+| **E6** | Vista cliente: contenido entregado visible solo con **sesión dueña** o **token de acceso del pedido** presentado en el **segmento** de `/pedido/[id]` (nunca en query string); DTO allowlist; sin logs; `no-store` |
 | **E7** | Cola de fallos de entrega **separada** de la cola antifraude y de la señal de Pagos: deriva de `order_items.fulfillment_status='failed'` + `failure_reason` + `needs_attention` |
 | **E8** | **Reintento admin de ítem `failed`**: acción guardada `failed → pending` (solo códigos reintentables) + `audit_log` + rate limit + re-encolar `order.release`; los fallos permanentes NO reintentan y su ruta queda documentada (§AC-E16) |
 | **E9** | **Liberación admin de unidades huérfanas**: `stock_units reserved` de un ítem `failed` definitivo pasan a `void` con motivo (nunca a `available`: no se revende stock ilegible), guardado y con `audit_log` (§AC-E17). Es la ÚNICA vía de liberación: ninguna TTL las reclama |
@@ -55,8 +61,9 @@ Sin Entrega, un pedido pagado y liberado por Antifraude **nunca se entrega**. Si
 | **C2** | Validación de entrada servidor: `action` ∈ catálogo cerrado; `note` opcional (trim + NFC, 1..280, sin etiquetas HTML ni caracteres de control); nunca `body` libre ni monto |
 | **C3** | Reglas de tema: `manual_request` solo con `order_item_id` en `awaiting_manual`; `order_issue`/`refund_request` requieren prueba de acceso al pedido; `general` requiere sesión y **una sola abierta por usuario** |
 | **C4** | Cierre **determinístico**: la solicitud se cierra al resolverse (entrega manual del ítem, refund `done|rejected`) y por acción `close_request` del participante o del admin. **Sin barrido por inactividad** (se elimina `chat_auto_close_minutes`) |
-| **C5** | Reembolso/cancelación: acción `refund_request` → `PaymentRefundPort.requestRefund` (solo crea `refunds.status='requested'`); **decide el admin** en Admin ORD; invitado ⇒ `original_method` manual. El chat **no** acredita, no calcula monto y no promete plazo |
-| **C6** | UI cliente y admin cableadas sobre los componentes existentes, **solo botones/acciones** (sin `Composer` ni polling), con conformidad visual (tokens, 5 estados, accesibilidad AA) |
+| **C5** | Reembolso/cancelación: acción `refund_request` → `PaymentRefundPort.requestRefund` (solo crea `refunds.status='requested'`); **decide el admin** en Admin ORD; invitado ⇒ `original_method` manual. El chat **no** acredita, no calcula monto y no promete plazo. **Invitado:** la solicitud toma el correo del pedido y un **WhatsApp opcional** (E.164, nunca logueado, visible solo Admin ORD, purgado 30 días post-estado terminal) |
+| **C6** | UI cliente y admin cableadas sobre los componentes existentes, **solo botones/acciones** (sin `Composer` ni polling), con conformidad visual (tokens, 5 estados, accesibilidad AA). Ubicaciones: registrado en `/cuenta/soporte-garantias` (superficie de Cuenta); invitado en `/pedido/[id]` (token del pedido); admin en `/admin/conversaciones`. **No** hay rutas `/chat` ni `/chat/[id]` |
+| **C7** | **Contacto de soporte (enmienda 2):** `/pedido/[id]` y `/soporte` muestran `store_settings.support_email`/`support_whatsapp` (lectura; dueño de la edición: Admin CFG). Si el setting es `NULL`, el bloque no muestra un canal inventado |
 
 ### Must — calidad / seguridad (transversal)
 
@@ -64,7 +71,7 @@ Sin Entrega, un pedido pagado y liberado por Antifraude **nunca se entrega**. Si
 - Rate limit en chat, entrega manual admin y creación de conversaciones; tick autenticado.
 - Logging de seguridad: authz denegada, entrega manual, solicitud de reembolso, decisión de reembolso, fallo de tick auth (sin contenido, sin tokens).
 - Camino crítico (entrega, descifrado, transiciones, authz de chat) → **nivel 3 + mutation**.
-- Retención: **sin purga**. No se persiste texto libre ni credenciales (solo la nota ≤ 280 y `refunds.reason`), así que el historial de soporte se retiene con el del pedido (design §4 bis).
+- Retención: **el historial no se purga**. No se persiste texto libre ni credenciales (solo la nota ≤ 280 y `refunds.reason`), así que el historial de soporte se retiene con el del pedido (design §4 bis). **Única excepción (enmienda 2):** `refunds.guest_whatsapp` se purga (a `NULL`) **30 días después** de que el refund llegue a estado terminal (`done|rejected`), vía `purge_refund_guest_contact()`. No hay purga de notas, conversaciones ni `messages`.
 - Prohibidos TODO, stubs y mocks de producción en caminos reales.
 
 ### Should
@@ -135,6 +142,7 @@ type RefundRequestInput = {
   conversationId: string; orderId: string; orderItemId?: string;
   reason: string | null;              // nota tipada ≤ 280 (sin HTML); null si no hay
   requestedByUserId: string | null;   // null = invitado
+  guestWhatsapp?: string | null;      // SOLO invitado: E.164 opcional; nunca se loguea
 };
 type RefundRequestResult =
   | { kind: "requested"; refundId: string }
@@ -143,8 +151,10 @@ interface PaymentRefundPort { requestRefund(input: RefundRequestInput): Promise<
 ```
 
 - El chat **no** envía montos ni destino: Pagos los resuelve en servidor (`amount_bob` con `amountBobFromOrder`/fx congelado, `payment_id` = último pago confirmado, `destination='wallet'` si `orders.user_id` existe y `original_method` si es invitado).
+- **Contacto del invitado (enmienda 2, vinculante):** `guestWhatsapp` es **opcional**, solo aplica a invitados (`requestedByUserId IS NULL`), se valida en servidor como E.164 (`^\+[1-9][0-9]{7,14}$`), se persiste en `refunds.guest_whatsapp` y **nunca** se loguea ni se devuelve al cliente. Cuenta como dato de coordinación, no como canal de soporte; la coordinación del reembolso ocurre **fuera del sistema** y la spec solo registra estados. Si viene en una solicitud de usuario registrado → se rechaza/ignora (`VALIDATION_FAILED`), no se persiste.
 - **Contrato (enmienda 1h, vinculante):** `requestRefund` **solo** crea `refunds.status='requested'` (+ `conversation_id`, `reason`), **idempotente por conversación** (si ya hay un `requested|done` de ese `conversation_id`, devuelve ese `refundId` y no inserta; un `rejected` previo permite una nueva solicitud). **No** escribe `wallet_ledger`, **no** marca `done`, **no** acredita.
 - **Decisión: Admin ORD.** El admin aprueba o rechaza desde la cola de solicitudes (`specs/admin`, sección ORD). Aprobada: usuario registrado ⇒ **billetera BOB** (misma regla de `createRefund`: `refunds.status='done'` + `wallet_ledger` `refund_credit` idempotente); invitado ⇒ `original_method` **manual** (el admin coordina fuera del sistema y la spec **solo registra el estado**). Rechazada ⇒ `status='rejected'` + motivo en `audit_log`.
+- **Visibilidad y purga del contacto del invitado (enmienda 2):** `refunds.guest_whatsapp` se muestra **solo** en Admin ORD (`specs/admin` AC-ORD-7); no se devuelve en DTO de cliente, no se escribe en `audit_log`, ni en logs de aplicación. `purge_refund_guest_contact()` lo deja en `NULL` **30 días después** de `status IN ('done','rejected')` (ancla: `COALESCE(processed_at, updated_at)`). El correo de contacto sigue siendo `conversations.guest_email` (copiado de `orders.guest_email`).
 - **Ejecución en Pagos (no en el chat ni en Admin):** hoy no existe un caso de uso que apruebe una solicitud. `createRefund` (`src/features/payments/lib/refunds.ts:24`) **no sirve tal cual para aprobar**: inserta una fila **nueva** `done` y acredita, dejando la `requested` colgada. Pagos debe exponer `approveRefundRequest(refundId, actorUserId)` que **actualiza la fila `requested` existente** (`done` + `processed_by/at`, ledger con `idempotency_key='refund:<refundId>'`) y `rejectRefundRequest(refundId, actorUserId, reason)`. Dependencia de apply (ver `NV-PAG-REFUND-APPROVE`), no de esta spec.
 - **Ítem ya `delivered`:** la solicitud nace igual `requested`; la decisión es **solo** del admin (AC-C13). El chat no decide, no ejecuta y no promete plazo.
 
@@ -160,7 +170,7 @@ type OrderDeliveryItemDTO = {
 type OrderDeliveryViewDTO = { publicCode: string; status: string; items: OrderDeliveryItemDTO[] };
 ```
 
-Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids internos de `stock_units`, `access_token_hash`.
+Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids internos de `stock_units`, `access_token_hash`, `guest_whatsapp`. El DTO de cliente tampoco devuelve `conversations.guest_email`; el WhatsApp del invitado solo lo lee Admin ORD (`specs/admin` AC-ORD-7).
 
 ## AC — Entrega
 
@@ -189,7 +199,7 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 | # | Criterio verificable |
 |---|---|
 | **AC-C1** | Un usuario autenticado crea una solicitud `general`; un segundo intento reutiliza la solicitud abierta (una sola `general` abierta por usuario). Crear una solicitud **no** escribe ninguna fila en `messages`. |
-| **AC-C2** | Invitado crea `order_issue`/`manual_request` solo presentando el **token de acceso del pedido**; sin token o con token inválido → `CHAT_ORDER_ACCESS_DENIED` (403/404 sin filtrar existencia). El `guest_email` se copia de `orders.guest_email` (nunca del body). |
+| **AC-C2** | Invitado crea `order_issue`/`manual_request` solo presentando el **token de acceso del pedido** desde `/pedido/[id]` (segmento; el Server Action lo recibe como argumento, nunca por query string); sin token o con token inválido → `CHAT_ORDER_ACCESS_DENIED` (403/404 sin filtrar existencia). El `guest_email` se copia de `orders.guest_email` (nunca del body). |
 | **AC-C3** | Actuar o leer una solicitud ajena (usuario o invitado) → `CHAT_NOT_PARTICIPANT` (403); el admin sí puede. |
 | **AC-C4** | `manual_request` sobre un ítem que no está `awaiting_manual` → `CHAT_TOPIC_INVALID` (422). |
 | **AC-C5** | `general` sin sesión → `CHAT_GENERAL_REQUIRES_SESSION` (401); `order_issue` sobre pedido `completed` → permitido; `manual_request` sobre pedido `completed` → 422. |
@@ -198,7 +208,8 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 | **AC-C8** | **Cierre determinístico (sin TTL):** la solicitud `open` pasa a `closed` con `closed_at` cuando (a) la entrega manual del ítem se completa, (b) el refund vinculado llega a `done|rejected`, o (c) el participante/admin ejecuta `close_request`. No hay barrido por inactividad ni `chat_auto_close_minutes`; el historial no se borra. |
 | **AC-C9** | Actuar sobre una solicitud `closed` → `CHAT_CONVERSATION_CLOSED` (409). |
 | **AC-C10** | **Solicitud de reembolso:** acción `refund_request` → `PaymentRefundPort.requestRefund` con `conversationId` + `reason` (nota ≤ 280), **sin** monto ni destino. Pagos **solo crea** `refunds.status='requested'` con `conversation_id`: **no** acredita billetera, **no** escribe `wallet_ledger`, **no** marca `done`. Repetir la acción devuelve el mismo `refundId` (idempotente por conversación). El chat **nunca** acredita ni informa “reembolsado”. |
-| **AC-C11** | Reembolso de invitado se registra como `destination='original_method'` (manual) y queda `requested`; **no** se crea crédito de billetera desde chat. La aprobación manual del admin solo cambia el estado (AC-ORD-9 de Admin). |
+| **AC-C11** | Reembolso de invitado se registra como `destination='original_method'` (manual) y queda `requested`; **no** se crea crédito de billetera desde chat. La solicitud toma el correo de `orders.guest_email` y acepta un `guestWhatsapp` **opcional** E.164 (si falta, queda `NULL`). La aprobación manual del admin solo cambia el estado (AC-ORD-9 de Admin); la coordinación del dinero ocurre **fuera del sistema**. |
+| **AC-C14** | **Contacto del invitado (enmienda 2).** `guestWhatsapp`: (a) solo se acepta si `orders.user_id IS NULL`; con usuario registrado → `VALIDATION_FAILED` y no se persiste; (b) se valida en servidor con `^\+[1-9][0-9]{7,14}$` (E.164) antes del INSERT; (c) se guarda en `refunds.guest_whatsapp`; (d) **no** aparece en DTO de cliente, logs, `audit_log` ni en la respuesta de la acción; (e) `purge_refund_guest_contact()` lo deja en `NULL` a los **30 días** de `status IN ('done','rejected')`. Test: mismo valor nunca en logs capturados; pasados 30 días el campo queda `NULL` y el resto de la fila intacta. |
 | **AC-C12** | **Sin mensajes.** `messages` no recibe filas: no hay `body` libre, ni `kind='text'`, ni `kind='credential'`. La única entrada de texto es `conversations.note` (y su copia en `refunds.reason`), ≤ 280. |
 | **AC-C13** | **Ítem ya `delivered` ⇒ decisión de admin.** `requestRefund` sobre una conversación cuyo `order_item_id` tiene `order_items.fulfillment_status='delivered'` no resuelve dinero: crea la solicitud `requested` bajo `audit_log` `chat.refund.admin_required`; el chat responde “solicitud registrada, en revisión” sin prometer plazo ni destino. La decisión es **solo** del admin, igual que cualquier otra solicitud. |
 
@@ -213,8 +224,8 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 | **AC-S5** | Entradas validadas en el servidor en cada endpoint/action (Zod o equivalente ya usado); rol verificado por endpoint. |
 | **AC-S6** | Rate limit en chat, creación de conversación y entrega manual admin. |
 | **AC-S7** | `audit_log` de entrega manual incluye actor admin, `entity_type/id`, IP; **no** incluye credenciales ni `content_enc`. |
-| **AC-S8** | **Retención sin purga (enmienda 1h).** El módulo de soporte no persiste texto libre ni credenciales: la única entrada es `conversations.note` y su copia en `refunds.reason` (≤ 280). Ese dato se retiene con el historial del pedido, igual que `audit_log`/`deliveries`. Se **eliminan** `purge_expired_chat`, `chat_retention_days` y la función `SECURITY DEFINER` asociada (ver design §4 bis). Una purga de PII, si el DEV la quiere, es decisión aparte y no se inventa aquí. |
-| **AC-S9** | **Token en URL (`?t=`) en `/pedido/*` y `/chat/*`:** la respuesta declara `Referrer-Policy: no-referrer` (y `Cache-Control: no-store`), no hay analytics/trackers ni `fetch` a terceros con la URL completa, y el token no aparece en logs de acceso ni de aplicación (se redacta `t` del path/query antes de loguear). El enlace interno que conserva `?t=` no se envía a `Referer` de ningún recurso externo (cero recursos externos en esas rutas). |
+| **AC-S8** | **Retención: historial sin purga; contacto del invitado con purga acotada (enmienda 2).** El módulo de soporte no persiste texto libre ni credenciales: la única entrada es `conversations.note` y su copia en `refunds.reason` (≤ 280), que se retienen con el historial del pedido igual que `audit_log`/`deliveries`. Se **eliminan** `purge_expired_chat`, `chat_retention_days` y su función `SECURITY DEFINER` (enmienda 1h). La **única** purga es `purge_refund_guest_contact()`, que pone `refunds.guest_whatsapp = NULL` **30 días** después de `status IN ('done','rejected')`; no borra la fila ni toca `reason`, `guest_email`, notas ni `messages`. |
+| **AC-S9** | **Token del pedido en el segmento de ruta (enmienda 2).** La ruta real es `/pedido/[id]` con el token opaco en el **segmento** (verificado: `src/app/(shop)/pedido/[id]/page.tsx:62-81`); **no** se usa `?t=` y **no** existen rutas `/chat` ni `/chat/[id]`. `next.config.ts` expone `headers()` con `source: '/pedido/:path*'` y emite `Referrer-Policy: no-referrer` + `Cache-Control: no-store`; no hay analytics/trackers ni `fetch` a terceros con la URL completa, y el token se **redacta del path** antes de cualquier log (nunca aparece completo). El invitado que actúa desde `/pedido/[id]` pasa el token al Server Action como argumento (no por query string) y se valida contra `access_token_hash`. |
 | **AC-M1** | `0007_entrega_chat.sql` aplica y revierte limpio en `playnex_test` (gated); sin tocar `0001`/`0002` ni `schema.sql` canónico. |
 | **AC-Q1** | Suite nivel 3 verde (integración con `playnex_test`) + mutation sobre descifrado, cifrado, entrega y transiciones. |
 | **AC-Q2** | Errores RFC 9457 con `code` + `correlationId`; sin internals en `detail`. |
@@ -248,7 +259,7 @@ Sin más diferidos. El anterior #3 (cifrado de `messages.kind='credential'`) **d
 | `Q-PROVIDER-SETTLEMENT` | Pago al proveedor y política de reintento definitivo | **NO VERIFICADO** | Pagos/Vemper |
 | `Q-CHECKOUT-ORDER-ISSUE-INDEX` | Si `0004` crea “unique order_issue open” | **NO VERIFICADO** | Checkout (apply coordina) |
 | `Q-REFUND-APPROVAL-OWNER` | **¿Quién aprueba un `refunds.status='requested'`?** **RESUELTA (DEV, enmienda 1h):** decide el **admin** en la cola de solicitudes de Admin (sección ORD); la ejecución del dinero queda en Pagos (`approveRefundRequest`/`rejectRefundRequest`). El chat solo crea `requested` | **RESUELTA (DEV)** | Admin (superficie) + Pagos (ejecución) |
-| `Q-REFUND-GUEST-CONTACT` | **¿Cómo se contacta al invitado** para coordinar el reembolso `original_method`? La solicitud guarda el `guest_email` copiado de `orders.guest_email` (`conversations.guest_email`) y el admin coordina fuera del sistema; **no** hay mailer verificado. Falta decidir canal (correo del pedido, teléfono, otro) y quién redacta | **ABIERTA — PREGUNTA PARA EL DEV** | DEV |
+| `Q-REFUND-GUEST-CONTACT` | **¿Cómo se contacta al invitado** para coordinar el reembolso `original_method`? **RESUELTA (DEV, enmienda 2):** correo del pedido (`orders.guest_email` → `conversations.guest_email`) + **WhatsApp opcional** capturado en el formulario de solicitud (E.164, no logueado, visible solo Admin ORD, purgado a los **30 días** del estado terminal). El reembolso se coordina fuera del sistema | **RESUELTA (DEV)** | Entrega/Chat (captura) + Admin ORD (visualización) |
 | `NV-PAG-REFUND-APPROVE` | `approveRefundRequest`/`rejectRefundRequest` **no existen** en `src/features/payments` (hay `createRefund`, que inserta una fila nueva y acredita, y `adminMarkRefundDone`, que solo usan los tests). Sin ellos, la decisión del admin no se puede ejecutar | **NO VERIFICADO — depende de Pagos** | Pagos (apply) |
 
 ## Reconciliaciones (documentadas; no se editan specs vecinas)
@@ -257,6 +268,9 @@ Sin más diferidos. El anterior #3 (cifrado de `messages.kind='credential'`) **d
 2. **Checkout “unique order_issue open”**: si `0004` ya lo crea, `0007` no lo duplica (se usa `IF NOT EXISTS` y se verifica en apply).
 3. **`sdd.paths.json`**: faltan `**/features/entrega/**` y `**/features/chat/**` como señales; se agregan en apply (no se edita config en SOLO SPECS). El gate igual se dispara por `db/migrations/**` y `**/app/api/v*/**`.
 4. **`messages` queda sin uso**: la tabla existe en `0001` y **no se borra** (prohibido destructivo). No se lee, no se escribe y no se le otorgan grants nuevos; ver design §4 bis y §13 (P10).
+5. **Token del pedido / rutas (enmienda 2):** la ruta real es `/pedido/[id]` y el **segmento** es el token (`src/app/(shop)/pedido/[id]/page.tsx:62-81`). Se elimina `?t=` de la spec y **no** se crean `/chat` ni `/chat/[id]`: la UI de solicitudes vive en `/cuenta/soporte-garantias` (registrado) y `/pedido/[id]` (invitado). `next.config.ts` gana `headers()` para `/pedido/:path*`.
+6. **Contacto del invitado (enmienda 2):** se reintroduce **una sola** función `SECURITY DEFINER` (`purge_refund_guest_contact`) para purgar `refunds.guest_whatsapp`, decisión explícita del DEV. No reabre `purge_expired_chat`, `chat_retention_days` ni la purga de notas/historial (siguen eliminadas por 1h).
+7. **Contacto del admin (enmienda 2):** `store_settings.support_email`/`support_whatsapp` son **propiedad de Admin CFG** (edición); esta fase solo los **lee** en `/pedido/[id]` y `/soporte`. `/soporte` no tenía spec dueña (mock de `data/support.ts`); la enmienda 2 asigna aquí el bloque de lectura, sin rediseño.
 
 ## Criterios de verificación de la fase
 

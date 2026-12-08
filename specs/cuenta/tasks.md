@@ -131,9 +131,9 @@
 | Campo | Detalle |
 |---|---|
 | **Paths** | `src/app/(cuenta)/cuenta/billetera/page.tsx`, `src/lib/account/queries/account-wallet.ts`, `src/features/cuenta/components/wallet/**`, tests |
-| **Qué** | Saldo (`numeric → text`) + ledger paginado; **se elimina** recarga, denominaciones y monto manual de `account-wallet.tsx` |
-| **Tests** | Sin wallet ⇒ saldo 0 y ledger vacío; ledger de otro usuario no aparece; DTO sin `idempotency_key`/`created_by`; no existe control de recarga en el DOM |
-| **AC** | AC-P7, AC-S2 |
+| **Qué** | **Adaptar la UI al `WalletDTO`**: `balance` **string** (`numeric → text` formateado en servidor) + `ledger[]` paginado (`id DESC`); **se elimina** recarga, denominaciones y monto manual de `account-wallet.tsx`. Cero aritmética float en cliente |
+| **Tests** | Sin wallet ⇒ saldo 0 (`"0.00"`) y ledger vacío; ledger de otro usuario no aparece; DTO sin `idempotency_key`/`created_by`; `balance` es string en el contrato; no existe control de recarga en el DOM |
+| **AC** | AC-P7, AC-P10, AC-S2 |
 | **Pronóstico** | ~90 líneas + ~60 test (neto negativo por borrar recarga) |
 
 ### U11 — `/cuenta/soporte-garantias`
@@ -141,7 +141,7 @@
 | Campo | Detalle |
 |---|---|
 | **Paths** | `src/app/(cuenta)/cuenta/soporte-garantias/page.tsx`, `src/lib/account/queries/account-conversations.ts`, `src/features/cuenta/components/support/**`, tests |
-| **Qué** | Lista de `conversations.user_id = session.userId`; link a `/chat/[id]`; se elimina el canal WhatsApp y el modal “crear ticket” de esta pantalla |
+| **Qué** | Lista de `conversations.user_id = session.userId`; abre el detalle **en la superficie que define Entrega-Chat** (`/cuenta/soporte-garantias`, C5) — **sin** `/chat/[id]`, que ya no existe; se elimina el canal WhatsApp y el modal **“crear ticket”** de esta pantalla (crear solicitud es de Entrega-Chat) |
 | **Dependencia** | **Bloque B:** requiere la migración/chat de Entrega (`conversations`, `messages`) en el árbol |
 | **Tests** | Conversación ajena no aparece; `no-store`; sin `guest_email`/`access_token_hash` en DTO |
 | **AC** | AC-P8, AC-S1, AC-S2 |
@@ -177,6 +177,18 @@
 | **Tests** | Suite completa verde; mutation sin mutantes vivos; sin `TODO`/stub/mocks en producción |
 | **AC** | AC-Q1…Q4, AC-P10 |
 | **Pronóstico** | ~60 líneas config + informe de mutation |
+
+### U14b — Retiro de UI (enmienda 2): recarga, 2FA, avatar, crear ticket
+
+| Campo | Detalle |
+|---|---|
+| **Paths** | `src/features/cuenta/components/**`, `src/app/(cuenta)/cuenta/**`, `src/features/account/**` (solo dejar de importar), tests de DOM |
+| **Qué** | Retirar de la UI de cuenta: control de **recarga** de billetera, **2FA** (`twoFactorEnabled`), **avatar** (presets/upload), `<select>` de país, bloque **WhatsApp** (`account-support.tsx`) y el mock de **crear ticket**. No se construyen reemplazos. `data/account.ts` deja de alimentar `/cuenta/*` |
+| **No** | No borra archivos de `features/account` de otras fases sin OK; solo elimina el render/import desde `/cuenta/*` |
+| **Tests** | DOM sin recarga/2FA/avatar/país/WhatsApp/crear ticket; `data/account.ts` sin importadores en `/cuenta/*`; `grep` de `twoFactorEnabled` y `account-support` vacío en `(cuenta)` |
+| **AC** | AC-P10, AC-P8 |
+| **Dependencia** | Ninguna de backend; puede ir en el mismo PR que U10/U11/U12 |
+| **Pronóstico** | ~80 líneas eliminadas + ~50 test |
 
 ---
 
@@ -217,6 +229,7 @@
 | U12 | AC-P9, AC-P10 |
 | U13 | AC-S1–S7, AC-Q5 |
 | U14 | AC-Q1–Q4, AC-Q2 |
+| U14b | AC-P10, AC-P8 |
 
 ---
 
@@ -260,6 +273,7 @@ Ningún PR necesita el anterior mergeado para compilar si se respetan los contra
 | U12 | ~340 | Medio |
 | U13 | ~190 | Medio |
 | U14 | ~120 + mutation | Medio |
+| U14b | ~80 eliminadas + ~50 test | Bajo (solo UI) |
 
 Total ≈ **3.900–4.400 líneas** entre código, UI, tests y config. Es una fase **grande**; el pipeline completo se justifica (auth + dinero + datos personales).
 
@@ -271,7 +285,7 @@ Total ≈ **3.900–4.400 líneas** entre código, UI, tests y config. Es una fa
 - No tocar `sdd.paths.json` antes de tiempo: la señal `**/features/cuenta/**` se agrega en el PR-1 si el gate no dispara por `db/migrations/**`.
 - No cambiar `getSession`, `login`, `cookie`, TTLs de sesión ni Argon2 params.
 - No definir un segundo puerto de correo ni instalar SDK de proveedor.
-- No crear endpoints de recarga, avatar, 2FA, país, WhatsApp.
+- No crear endpoints de recarga, avatar, 2FA, país, WhatsApp **ni de “crear ticket”** (crear solicitud es de Entrega-Chat); en la UI esos controles se **retiran** (U14b).
 - No exponer contenido entregado en listados, logs o `audit_log`.
 - No `any`/casts para silenciar typecheck; no relajar asserts; no `TODO`/stub/mocks en producción.
 - No `sdd-gate approve` desde el agente.

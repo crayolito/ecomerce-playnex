@@ -12,9 +12,9 @@
 | Artefacto | Path | Estado | Contenido |
 |---|---|---|---|
 | Explore | `specs/admin/explore.md` | ✅ escrito | Evidencia de `schema.sql`/`0001`/`0002`, front mock, blast radius, matriz de cobertura, riesgo ALTO, `NV-ADM-*` |
-| Spec | `specs/admin/spec.md` | ✅ escrito | Problema, D1–D16, MoSCoW, AC-INV/ORD/CLI/DASH/CFG/SEC/PROC, testing + mutation, códigos, diferidos, NO VERIFICADO |
-| Design | `specs/admin/design.md` | ✅ escrito | ADR-1..6, capas/paths, contratos, TX, queries, actions+errores, DTO/PII, migración, UI, mutation set |
-| Tasks | `specs/admin/tasks.md` | ✅ escrito | U0–U8, dependencias, mapa tarea→AC, bloqueos |
+| Spec | `specs/admin/spec.md` | ✅ escrito + enmienda 2 | Problema, D1–D17, MoSCoW, AC-INV/ORD/CLI/DASH/CFG/SEC/PROC, testing + mutation, códigos, diferidos, NO VERIFICADO, superficies sin dueño (§11.1) |
+| Design | `specs/admin/design.md` | ✅ escrito + enmienda 2 | ADR-1..6, capas/paths, contratos, TX, queries, actions+errores, DTO/PII, migración, UI, mutation set, §13.1 |
+| Tasks | `specs/admin/tasks.md` | ✅ escrito + enmienda 2 | U0–U9, dependencias, mapa tarea→AC, bloqueos |
 | Status | `specs/admin/STATUS.md` | ✅ este archivo | Cierre de fase y traspaso a apply |
 
 **No se escribió código de aplicación.** Sin cambios en `package.json`, `schema.sql`, `.cursor/`, Dokploy ni specs vecinas.
@@ -26,7 +26,7 @@
 | Ruta admin | Superficie | Dueño | Acción de esta fase |
 |---|---|---|---|
 | `/admin/productos` | Productos/variantes/4 slots/FX | Catálogo `0003` (A1–A4, A-FX) | **Referenciar** |
-| `/admin/entregas-manuales` | Cola manual + entrega | Entrega `0007` | **Referenciar** |
+| `/admin/entregas-manuales` | Cola manual + entrega | Entrega `0007` | **Referenciar**; Admin **retira del mock** “Credenciales/notificar” (D17, U9.3) |
 | `/admin/soporte`, `/admin/tickets` | Chat/inbox | Entrega `0007` | **Referenciar** (alias) |
 | `/admin/proveedores` | Sync/linking/saldo | Vemper `0008` | **Referenciar** |
 | `/admin/configuracion` (fraude) | `fraud_settings` | Antifraude `0006` | **Referenciar** |
@@ -36,7 +36,7 @@
 | **`/admin/pedidos/reembolsos`** | Cola de solicitudes `requested` + decisión (aprobar/rechazar) | **admin** (superficie) + Pagos (ejecución) | **Planificar** |
 | **`/admin/clientes`** | Usuarios/revendedores | **admin** | **Planificar** |
 | **`/admin`** | Dashboard | **admin** | **Planificar** |
-| **`/admin/configuracion`** | Consolidación de settings | **admin** | **Planificar** |
+| **`/admin/configuracion`** | Consolidación de settings + `support_email`/`support_whatsapp` (enmienda 2) | **admin** | **Planificar** |
 
 ---
 
@@ -60,6 +60,7 @@
 | D14 | `numeric`/string para dinero; UTC; ventas por moneda | Fijada |
 | D15 | Sin API externa dentro de TX (import cifra/hashea local) | Fijada |
 | D16 | **Decisión de reembolsos en Admin ORD** (enmienda 1h): el admin aprueba/rechaza `refunds.status='requested'` en `/admin/pedidos/reembolsos`; Pagos ejecuta el dinero (`approveRefundRequest`/`rejectRefundRequest`). Registrado ⇒ billetera BOB; invitado ⇒ `original_method` manual (solo estado + `external_ref`) | Fijada |
+| D17 | **Acciones inexistentes** (enmienda 2): nada de eliminar pedidos/clientes, “marcar pagado” (solo Pagos confirma) ni “enviar credenciales” libre (solo Entrega entrega); se retiran del mock, sin sustituto | Fijada |
 
 ---
 
@@ -154,6 +155,16 @@ Vínculo con `specs/entrega-chat` (misma decisión DEV). Cambios:
 - **Tasks:** U0.9 (preflight de contratos Pagos) y U4.8–U4.15 (data/port/use cases/action/pantalla/tests/mutation).
 - **Aprobación DEV:** la decisión es vinculante; el gate sigue **sin sellar** hasta `sdd-gate.mjs approve specs/admin`.
 - Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**. Sin `Co-authored-by`, sin `--no-verify`.
+
+### Enmienda 2 (2026-12-08) — acciones inexistentes, contacto de soporte, authz por action
+
+- **D17 / AC-ORD-13..15 / tasks U9:** el panel **no** elimina pedidos ni clientes, **no** “marca pagado” y **no** envía credenciales libremente. Evidencia del mock retirado: `admin-orders-view.tsx:140,146,258-260` (eliminar/marcar pagado), `admin-customers-view.tsx:99,122-124` (eliminar clientes), `admin-entregas-view.tsx:74,210,230` (credenciales). Sustitutos: estados, suspensión, flujo de Entrega y confirmación de pago de Pagos.
+- **`Q-REFUND-GUEST-CONTACT` RESUELTA (DEV):** correo del pedido + WhatsApp **opcional** E.164 capturado por Entrega-Chat en la solicitud; visible **solo** en Admin ORD (`refunds.guest_whatsapp`, DTO `RefundRequestRowDTO`), nunca en listados/DTO de cliente/logs; purgado a los **30 días** del estado terminal (`purge_refund_guest_contact`, DDL 0007). **AC-ORD-16**, design §6.3b/§8, tasks U4.16.
+- **Contacto del admin en CFG:** `store_settings.support_email`/`support_whatsapp` editables en `/admin/configuracion` (E.164/email o `NULL`), leídos en `/pedido` y `/soporte`; `updateSupportContactAction` (design §7), **AC-CFG-6**, tasks U6.9/6.10. Depende de DDL 0007 (`NV-ADM-9` → “no disponible” si no está aplicada).
+- **AC-SEC-9:** **cada** action valida rol en servidor; `AdminGuard` de cliente es cosmético y su bypass (POST/RSC directo) devuelve 401/403. Matriz action→test 401/403 con test de regresión que falla si falta una action (tasks 7.8/8.8).
+- **AC-PROC-2:** `WIRE` depende del **APPLY de Acceso** (`getSession` real); sin él, `BLOQUEADO-U7` y no se cablea contra mocks.
+- **Superficies sin dueño (§13.1):** `Q-ADM-START-PAYMENT` y `Q-ADM-QR-MANUAL` **ABIERTAS** — ninguna spec asigna la superficie que dispara `start-payment` ni la pantalla/action de confirmación manual de QR (Pagos define la operación, no la UI). Admin **no** las implementa ni simula.
+- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**.
 
 ---
 

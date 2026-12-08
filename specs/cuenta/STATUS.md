@@ -12,9 +12,9 @@
 | Artefacto | Path | Estado | Contenido |
 |---|---|---|---|
 | Explore | specs/cuenta/explore.md | escrito + enmienda | Schema real, Acceso, front mock, blast radius, riesgo ALTO, Gmail SMTP + Turnstile cerrados |
-| Spec | specs/cuenta/spec.md | escrito + enmienda | D1-D10, MoSCoW, AC, diferidos (migrar vendor = #2), NO VERIFICADO |
+| Spec | specs/cuenta/spec.md | escrito + enmienda 2 | D1-D10, E1-E2, MoSCoW, AC, diferidos (migrar vendor = #2), NO VERIFICADO |
 | Design | specs/cuenta/design.md | escrito + enmienda | DDL 0010, puerto correo (vendor Gmail), Turnstile siteverify |
-| Tasks | specs/cuenta/tasks.md | escrito + enmienda | U0-U14, preflight Turnstile/Gmail, tests captcha |
+| Tasks | specs/cuenta/tasks.md | escrito + enmienda 2 | U0-U14 (+U14b retiro de UI), preflight Turnstile/Gmail, tests captcha |
 | Status | specs/cuenta/STATUS.md | este archivo | Cierre + tabla de cruce correo/captcha |
 
 No se escribio codigo de aplicacion. Sin cambios en package.json, schema.sql, .cursor/, Dokploy, ni specs fuera de checkout+cuenta.
@@ -94,7 +94,7 @@ Nombres env Turnstile site/secret = NO VERIFICADO (tabla de cruce; no es pregunt
 
 1. Checkout — firma TransactionalEmail alineada; codigo aun no existe → RECONCILIAR en apply.
 2. Checkout recover — comparte Turnstile; modulo unico.
-3. Entrega-chat — reusa flattenForView y /chat/[id].
+3. Entrega-chat — reusa flattenForView y la superficie `/cuenta/soporte-garantias`; **`/chat/[id]` no existe** (enmienda 2).
 4. Pagos — billetera solo lectura.
 5. Acceso — unico cambio aditivo: revokeAllSessionsExcept. **Verificado 2026-12-08:** use cases `login`/`createSession`/`getSession`/`revokeAllSessions` existen; **no** existe transporte HTTP de login (`src/app/api/auth/` ausente, `/login` mock) → deuda de Acceso, no bloqueante para Cuenta.
 6. sdd.paths.json — falta senal features/cuenta (apply).
@@ -143,6 +143,15 @@ Nombres env Turnstile site/secret = NO VERIFICADO (tabla de cruce; no es pregunt
 - **D15 (AC-PROC.2):** orden de apply V1–V8, V10, V12 primero; **V9 y V11 después** de que Entrega cierre content-envelope + chat (PR-9/PR-10). tasks §4.
 - **Estado de Acceso (verificado):** use cases existen; sin transporte HTTP de login → deuda de Acceso, **no** bloqueante (reset usa `createSession`, `/cuenta` usa `getSession`).
 - Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**. Sin `Co-authored-by`, sin `--no-verify`.
+
+---
+
+## 13. Enmienda 2 (2026-12-08) — WhatsApp no es canal, recorte de UI, WalletDTO
+
+- **E1 (AC-P8, AC-P10):** `/cuenta/*` **no** tiene canal WhatsApp. El WhatsApp es solo dato de contacto del reembolso del invitado (Entrega-Chat, E.164, visible solo en Admin ORD, purgado a 30 días, `Q-REFUND-GUEST-CONTACT` ya resuelta) y `store_settings.support_whatsapp` visible en `/pedido` y `/soporte`. Corregidas `spec.md` (~6, ~79, V11, Won't, AC-P8), `design.md` §10.6 y §16.
+- **E2 (AC-P7, AC-P10):** se **retiran de la UI** recarga de billetera, 2FA, avatar y el mock de “crear ticket”; **crear ticket queda fuera de alcance** (la creación de solicitudes es de Entrega-Chat). La billetera consume `WalletDTO` (`balance` **string** + `ledger[]`) — `design.md` §10.5. Nueva unidad **U14b** (retiro de UI) y U10/U11 actualizadas; matriz §3 y pronóstico §5 alineados.
+- Sin cambios en `/chat/[id]`: esa ruta **no existe** tras la enmienda 1h; `/cuenta/soporte-garantias` abre el detalle en la superficie de Entrega-Chat (U11).
+- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**.
 
 ---
 

@@ -28,6 +28,8 @@
 - [ ] 0.7 Agregar `**/features/admin/**` a `.cursor/sdd.paths.json` (solo en apply; el gate ya dispara por `db/migrations/**`).
 - [ ] 0.8 Registrar en `STATUS.md` el resultado de `EXPLAIN` que decide si se crea `0009` (§U1).
 - [ ] 0.9 **Reembolsos:** verificar si Pagos expone `approveRefundRequest`/`rejectRefundRequest`. Hoy **no** existen (`src/features/payments/lib/refunds.ts` tiene `createRefund`, que inserta fila nueva y acredita, y `adminMarkRefundDone`, usado solo por tests). Si faltan: registrar `BLOQUEADO-U4-REFUND` y **no** simular ni acreditar desde Admin.
+- [ ] 0.10 **Acceso (enmienda 2, AC-PROC-2):** verificar si el APPLY de Acceso ya entregó `getSession()` con cookie real y `revokeAllSessions`. Si no: registrar `BLOQUEADO-U7` y **no** cablear contra `adminMocks.session` ni contra un guard de cliente.
+- [ ] 0.11 **Enmienda 2:** verificar si `0007_entrega_chat.sql` ya está aplicada con `store_settings.support_email`/`support_whatsapp` y `refunds.guest_whatsapp`. Si no: CFG/ORD muestran “no disponible” (`NV-ADM-9`), **no** se inventan columnas ni valores.
 
 **Criterio de cierre:** cada `NV-ADM-*` con respuesta y evidencia (comando/ruta), o bloqueo escrito.
 
@@ -83,7 +85,7 @@
 - [ ] 4.2 `application/list-orders.ts` / `get-order.ts`: DTO allowlist (`OrderRowDTO`/`OrderDetailDTO`); `failure_reason` visible (interno) pero nunca al cliente.
 - [ ] 4.3 `application/clear-order-attention.ts`: `UPDATE ... WHERE needs_attention=true` + `reason` + audit; idempotente; 404 si no existe.
 - [ ] 4.4 `actions/clear-order-attention.ts`: guard admin + Zod + RL + audit sin email.
-- [ ] 4.5 Pantallas `/admin/pedidos` y `/admin/pedidos/[id]` reales: quitar "marcar pagado", "cambiar estado" y "eliminar"; filtros server-side; drawer/detalle; enlaces a conversación y reembolso (referencias).
+- [ ] 4.5 Pantallas `/admin/pedidos` y `/admin/pedidos/[id]` reales: **quitar** “marcar pagado”, “cambiar estado” y “eliminar” (`admin-orders-view.tsx:140,146,258-260`); filtros server-side; drawer/detalle; enlaces a conversación y reembolso (referencias).
 - [ ] 4.6 Tests: filtros combinados; paginación; detalle sin contenido; despeje idempotente; intento de cambiar estado → `ORDER_STATUS_READONLY`; seller/anonimizado no aplica aquí.
 - [ ] 4.7 **IDOR/BFLA:** 401 sin sesión, 403 no-admin, pedido inexistente 404, campos extra ignorados.
 - [ ] 4.8 `data/refund-requests.ts`: cola FIFO de `refunds.status='requested'` (design §6.3b), parametrizada, con `clientEmail` (contacto, enmascarado si `anonymized_at`), `itemDelivered` y `clientLabel`; **sin** contenido entregado.
@@ -94,6 +96,8 @@
 - [ ] 4.13 Tests nivel 3: aprobar registrado ⇒ `done` + 1 asiento `refund_credit`; aprobar invitado ⇒ `done` + `external_ref` y **cero** ledger/`wallets` intacta; rechazar ⇒ `rejected` + audit con motivo; 2 aprobaciones concurrentes ⇒ 1 asiento y 409; `refundId` inexistente 404; destino incompatible 409; ítem `delivered` se decide igual; cola no muestra `done|rejected`.
 - [ ] 4.14 **IDOR/BFLA + audit:** sin sesión 401, no-admin 403, input extra ignorado, audit sin PII/contenido.
 - [ ] 4.15 **Mutation** sobre las guardas de `approve-refund`/`reject-refund` (estado/destino/tipo). El caso de uso de dinero es de Pagos: no se muta desde Admin.
+- [ ] 4.16 **WhatsApp del invitado (AC-ORD-16):** el DTO de la cola incluye `guestWhatsapp` (solo si `0007` aplicada; `NULL` si no) y se muestra **solo** en `/admin/pedidos/reembolsos` y en el detalle de la solicitud. Test: `OrderDetailDTO`/`OrderRowDTO` **no** lo incluyen; `audit_log` del approve/reject sin el valor.
+- [ ] 4.17 **AC-ORD-13/14 (retiro funcional):** test de que no existe action/endpoint de eliminar pedidos ni de marcar pagado: POST con `action=delete|mark-paid` ⇒ 404/`VALIDATION_FAILED` y la BD no cambia. Complementa U9 (retiro del DOM).
 
 **AC:** AC-ORD-1..12, AC-SEC-6. **Bloqueo:** U0.3 (filtros moneda/email), U0.4 (nada crítico), U0.9 (Pagos `approveRefundRequest`/`rejectRefundRequest`).
 
@@ -125,9 +129,11 @@
 - [ ] 6.3 Pantalla `/admin` real: `StatCard` por bloque, moneda explícita, banner FX faltante, enlaces a pantallas dueñas; sin `asOfDate` mock.
 - [ ] 6.4 `application/get-config-overview.ts`: tabla de propiedad (setting → pantalla dueña), valores actuales, `fxMissing`.
 - [ ] 6.5 `application/update-low-stock-threshold.ts` + `actions/update-settings.ts`: validación entera ≥ 0, `updated_by`/`updated_at`, RL, audit.
-- [ ] 6.6 Pantalla `/admin/configuracion` real: solo `low_stock_threshold` editable; resto solo lectura con enlace a Catálogo A4/A-FX, Antifraude, Entrega, Checkout, Vemper.
+- [ ] 6.6 Pantalla `/admin/configuracion` real: `low_stock_threshold` **y** `support_email`/`support_whatsapp` editables (AC-CFG-6); resto solo lectura con enlace a Catálogo A4/A-FX, Antifraude, Entrega, Checkout, Vemper.
 - [ ] 6.7 Tests: pedido USD no suma BOB; estados sin dinero excluidos; FX ausente ⇒ banner; cambio de umbral ⇒ audit; valor inválido ⇒ 422.
 - [ ] 6.8 **Mutation** sobre `get-dashboard-metrics.ts`.
+- [ ] 6.9 **Contacto de soporte (AC-CFG-6):** `actions/update-settings.ts` acepta allowlist `{ lowStockThreshold?, supportEmail?: string|null, supportWhatsapp?: string|null }`; email validado en servidor, WhatsApp E.164 (`^\+[1-9][0-9]{7,14}$`), `NULL` permitido. `audit_log` acotado (sin el valor previo si es `NULL`).
+- [ ] 6.10 Tests de 6.9: WhatsApp inválido ⇒ `SETTINGS_INVALID` 422; email inválido ⇒ 422; `NULL` limpia el canal; sin sesión 401; `customer` 403; el valor persiste y `/pedido`/`/soporte` lo leen (contrato de Entrega-Chat).
 
 **AC:** AC-DASH-1..8, AC-CFG-1..4. **Bloqueo:** U0.4 (bloques condicionales).
 
@@ -142,6 +148,7 @@
 - [ ] 7.5 Retirar `ADMIN_STOCK_LOW_THRESHOLD`/`ADMIN_MANUAL_WAIT_HOURS_THRESHOLD` de las pantallas cableadas.
 - [ ] 7.6 Mantener mocks de las rutas vecinas (productos, entregas, proveedores, soporte) hasta que sus fases las cableen.
 - [ ] 7.7 Test de frontera: RSC/action sin sesión no renderiza datos; `role!=='admin'` no accede (401/403 o redirect UX).
+- [ ] 7.8 **Matriz action → 401/403 (AC-SEC-9):** enumerar **todas** las actions exportadas; test que importa el módulo de actions y **falla** si alguna no tiene entrada en la matriz. Test de bypass del `AdminGuard`: POST al Route Handler sin pasar por la UI ⇒ 401/403 (el guard de cliente no se usa como frontera).
 
 **AC:** AC-SEC-1, AC-PROC-1.
 
@@ -156,6 +163,22 @@
 - [ ] 8.5 `npm run sdd:verify` / lint / typecheck / arch (`.dependency-cruiser.cjs`) verdes.
 - [ ] 8.6 Correr toda la suite (unidad + integración no gated) y adjuntar evidencia en `STATUS.md`.
 - [ ] 8.7 Actualizar `STATUS.md`: unidades cerradas, `0009` creada o liberada, deudas y pendientes.
+- [ ] 8.8 **Cobertura de authz por action (AC-SEC-9):** la suite IDOR/BFLA enumera todas las actions y falla si falta una; incluye el intento de bypass del `AdminGuard` de cliente.
+
+---
+
+## U9 — Retiro de acciones inexistentes del mock (enmienda 2)
+
+> Del front **mock**, no se implementa nada: estas acciones **no existen** por diseño (D17). Se eliminan del DOM y de `data/admin.ts`.
+
+- [ ] 9.1 `admin-orders-view.tsx`: retirar “Eliminar seleccionados” (`:140`) y “Marcar pagado” (`:146-153`, toast `:153`), incluido el diálogo “Eliminar pedidos” (`:258-260`).
+- [ ] 9.2 `admin-customers-view.tsx`: retirar “Eliminar seleccionados” (`:99`) y el diálogo “Eliminar clientes” (`:122-124`).
+- [ ] 9.3 `admin-entregas-view.tsx`: retirar “Credenciales enviadas” (`:74`), “Marcar como entregado y notificar al cliente” (`:210`) y el bloque “Credenciales” (`:230`). La entrega es de Entrega (`0007`).
+- [ ] 9.4 Sin acciones huérfanas: `grep -R "Eliminar pedidos\|Eliminar clientes\|Marcar pagado\|Credenciales enviadas" src/features/admin` vacío; ningún handler/estado queda sin uso (sin `TODO`).
+- [ ] 9.5 Tests de DOM: las tres pantallas no ofrecen esas acciones; los botones de fila solo exponen lo permitido (suspender/reactivar, despejar `needs_attention`, enlaces de solo lectura).
+- [ ] 9.6 **No** tocar los mocks de productos/proveedores/soporte más allá de lo listado (los cablean otras fases); si aparece “Eliminar productos” (`admin-products-view.tsx:257,402`), se registra como defecto ajeno, **no** se retira en esta unidad.
+
+**AC:** AC-ORD-13, AC-ORD-14, AC-ORD-15, AC-SEC-9. **Depende de:** U7 (layout real). **No** depende de BD.
 
 ---
 
@@ -169,9 +192,10 @@
 | U3 | U2, U0.6 | Keyring real (`NV-ADM-1`); render Entrega: **contrato cerrado** (`RECONCILIAR-2` resuelto) |
 | U4 | U3 (helpers), U0.3, U0.9 | `orders.currency`/`ix_guest_email`: **verificados en `0004`** (re-verificar en apply); Pagos `approveRefundRequest`/`rejectRefundRequest` **no existen** → `BLOQUEADO-U4-REFUND` |
 | U5 | U2, U0.5, U0.7 | Tag de precio de Catálogo (`NV-ADM-3`) |
-| U6 | U4/U5 (DTO), U0.4 | `0006` **existe**; `0007`/`0008` no ⇒ bloques `unavailable` |
-| U7 | U3–U6 | — |
+| U6 | U4/U5 (DTO), U0.4, U0.11 | `0006` **existe**; `0007`/`0008` no ⇒ bloques `unavailable` (`support_*`/`guest_whatsapp` incluidos) |
+| U7 | U3–U6, **APPLY de Acceso** (U0.10) | Sin `getSession` real ⇒ `BLOQUEADO-U7` (AC-PROC-2); no se cablea contra mocks |
 | U8 | todas | — |
+| U9 | U7 | — (solo DOM/mock) |
 
 ---
 
@@ -182,11 +206,12 @@
 | U1 | §9 (migración) |
 | U2 | AC-INV-1..4, AC-INV-6 |
 | U3 | AC-INV-5..15, AC-SEC-1..5 |
-| U4 | AC-ORD-1..12, AC-SEC-6 |
+| U4 | AC-ORD-1..12, AC-ORD-16, AC-SEC-6 |
 | U5 | AC-CLI-1..8 |
-| U6 | AC-DASH-1..8, AC-CFG-1..5 |
-| U7 | AC-SEC-1, AC-PROC-1 |
-| U8 | AC-SEC-2..8, AC-INV-15 |
+| U6 | AC-DASH-1..8, AC-CFG-1..6 |
+| U7 | AC-SEC-1, AC-SEC-9, AC-PROC-1, AC-PROC-2 |
+| U8 | AC-SEC-2..9, AC-INV-15 |
+| U9 | AC-ORD-13..15, AC-SEC-9 |
 
 ---
 

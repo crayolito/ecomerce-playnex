@@ -51,12 +51,13 @@
 
 **AC:** AC-M1, AC-E11, AC-S8.
 
-- [ ] 1.1 Crear `db/migrations/0007_entrega_chat.sql` con el DDL de `design.md` §4: `conversations.note` + `ck_conv_note_length`, `store_settings.manual_fulfillment_alert_minutes`, 3 índices únicos de solicitudes, `uq_refunds_one_active_per_conversation`, `ix_conversations_order_item` e índices de cola de atención.
-- [ ] 1.1b **Sin `purge_expired_chat`, sin `chat_retention_days`, sin `chat_auto_close_minutes` y sin `SECURITY DEFINER`** (eliminados por la enmienda 1h). No tocar `messages`.
+- [ ] 1.1 Crear `db/migrations/0007_entrega_chat.sql` con el DDL de `design.md` §4: `conversations.note` + `ck_conv_note_length`, `store_settings.manual_fulfillment_alert_minutes`, **`store_settings.support_email`/`support_whatsapp`**, **`refunds.guest_whatsapp` + check E.164**, 3 índices únicos de solicitudes, `uq_refunds_one_active_per_conversation`, `ix_conversations_order_item`, índices de cola de atención y la función **`purge_refund_guest_contact()`** (30 días post-estado terminal).
+- [ ] 1.1b **Sin `purge_expired_chat`, sin `chat_retention_days`, sin `chat_auto_close_minutes`** (eliminados por la enmienda 1h). **Única** función `SECURITY DEFINER`: `purge_refund_guest_contact()` (enmienda 2), con `REVOKE ALL FROM PUBLIC` y `GRANT EXECUTE` a prod/qa. No tocar `messages`.
 - [ ] 1.2 `npm run dbmate -- up` en `playnex_test` (gated) y `down` limpio; sin tocar `schema.sql` canónico.
 - [ ] 1.3 Regenerar `schema.sql` vía dbmate **en apply** (chore fuera de specs).
 - [ ] 1.4 Verificar que `uq_conversations_one_open_order_issue` no colisiona con Checkout `0004` (`Q-CHECKOUT-ORDER-ISSUE-INDEX`).
-- [ ] 1.5 Verificar grants efectivos (`INSERT/SELECT/UPDATE`, sin `DELETE`) sobre `conversations`/`refunds`; **ningún** grant nuevo a `messages`.
+- [ ] 1.5 Verificar grants efectivos (`INSERT/SELECT/UPDATE`, sin `DELETE`) sobre `conversations`/`refunds`; **ningún** grant nuevo a `messages`; `GRANT EXECUTE` de `purge_refund_guest_contact` presente en prod/qa.
+- [ ] 1.6 Test de `purge_refund_guest_contact()`: `done|rejected` con `processed_at` de hace 31 días ⇒ `guest_whatsapp = NULL` y `reason`/`guest_email` intactos; hace 29 días ⇒ no purga; `requested` ⇒ no purga; sin `guest_whatsapp` ⇒ no-op.
 
 **No mutation** (SQL). Test de migración up/down.
 
@@ -147,11 +148,12 @@
 
 ## Unidad 8 — Vista cliente del contenido entregado
 
-**AC:** AC-S3, AC-S4, AC-E3, AC-E13, AC-E14.
+**AC:** AC-S3, AC-S4, AC-S9, AC-E3, AC-E13, AC-E14, AC-C7.
 
 - [ ] 8.1 `entrega/application/get-order-delivery-view.ts`: autoriza dueño/token; descifra; `flattenForView` (import del módulo U2); DTO allowlist.
-- [ ] 8.2 Cablear `/pedido/[id]` (RSC) a datos reales; `no-store`; estados `awaiting_manual|delivered|failed|processing`.
-- [ ] 8.2b **AC-S9:** `Referrer-Policy: no-referrer` en la respuesta de `/pedido/[id]` (también con `?t=`), cero analytics/trackers/beacons, y el token redactado en logs (`redactToken`) — el log no debe contener el `t=` completo.
+- [ ] 8.2 Cablear `/pedido/[id]` (RSC) a datos reales con el **token en el segmento** (ruta existente; nunca `?t=`); `no-store`; estados `awaiting_manual|delivered|failed|processing`.
+- [ ] 8.2b **AC-S9:** agregar `headers()` en `next.config.ts` para `source: '/pedido/:path*'` con `Referrer-Policy: no-referrer` y `Cache-Control: no-store`; cero analytics/trackers/beacons; token **redactado del path** en logs (`redactToken`). **No** existen rutas `/chat`: no se crean ni se referencian.
+- [ ] 8.2c **Contacto de soporte (enmienda 2):** `/pedido/[id]` y `/soporte` leen `store_settings.support_email`/`support_whatsapp` (solo lectura, `no-store`); si son `NULL`, no se muestra un canal inventado. El bloque de `/soporte` deja de tomar el WhatsApp de `data/support.ts`.
 - [ ] 8.3 Reusar `CredentialsSection`/`CredentialFields`/`ManualDeliveryPending`/`StatusBanner`; sin cambios de tokens.
 - [ ] 8.4 Copy de `failed` genérico (sin `failure_reason`).
 - [ ] 8.5 Tests: dueño OK, invitado con token OK, sin token 403/404, admin **no** ve contenido; unidad D2 importada ⇒ filas `{label,value}` en el DTO (sin `v` ni JSON crudo).
@@ -166,7 +168,7 @@
 
 - [ ] 9.1 `chat/domain/{types,access-policy,topic-policy,action-catalog,note-policy}.ts` (puros; catálogo cerrado de acciones y validación de `note`).
 - [ ] 9.2 `chat/data/{conversations,refunds}.ts` (parametrizadas; guarded insert/update). **No** existe `data/messages.ts`.
-- [ ] 9.3 `create-request.ts`: tema/autorización, `note` (design §2.6), una `general` por usuario, token de invitado (hash en BD, plaintext una vez), `guest_email` copiado de `orders.guest_email`.
+- [ ] 9.3 `create-request.ts`: tema/autorización, `note` (design §2.6), una `general` por usuario, token de invitado (token del pedido del segmento de `/pedido/[id]`, hash en BD), `guest_email` copiado de `orders.guest_email`.
 - [ ] 9.4 `list-requests.ts`/`get-request.ts` (RSC, paginado server-side), `close-request.ts` y `close-on-resolve.ts` (lo invocan la entrega manual y la decisión de refund). **No** hay `post-message`/`list-messages`/`auto-close`.
 - [ ] 9.5 Route Handlers `/api/chat/conversations/**` (`GET/POST`, `[id]/close`, `[id]/refund-requests`) con RFC 9457; **no** existe `[id]/messages`.
 - [ ] 9.6 Rate limit por actor y por solicitud; `Retry-After`.
@@ -178,16 +180,17 @@
 
 ## Unidad 10 — Reembolso por puerto (solicitud; la decisión es de Admin ORD)
 
-**AC:** AC-C10, AC-C11, AC-C13, AC-S5.
+**AC:** AC-C10, AC-C11, AC-C13, AC-C14, AC-S5.
 
 - [ ] 10.1 `chat/ports/payment-refund-port.ts` (contrato: **solo** crea `refunds.status='requested'`, idempotente por conversación).
 - [ ] 10.2 `request-refund.ts`: valida participante + vínculo; **no** envía monto; copia `conversations.note` a `refunds.reason`; llama el puerto; **no** escribe `wallet_ledger` ni `refunds.status='done'`.
+- [ ] 10.2b **Contacto del invitado (AC-C14):** `guestWhatsapp?` opcional, E.164 (`^\+[1-9][0-9]{7,14}$`) validado en servidor, solo si `orders.user_id IS NULL`; persiste en `refunds.guest_whatsapp`; nunca en logs/`audit_log`/DTO de cliente; con usuario registrado ⇒ `VALIDATION_FAILED`.
 - [ ] 10.3 Endpoint `POST /api/chat/conversations/[id]/refund-requests`.
 - [ ] 10.4 Invitado: el puerto resuelve `original_method` (manual); el chat no crea ledger ni promete fecha.
 - [ ] 10.4b **AC-C13:** ítem `delivered` ⇒ solicitud `requested` + `audit_log chat.refund.admin_required`; respuesta “en revisión” sin plazo. La decisión es solo del admin.
 - [ ] 10.4c **No reusar `createRefund`** (inserta fila nueva y acredita `done` + `wallet_ledger` para usuarios: `src/features/payments/lib/refunds.ts:24`): el puerto expone su propio `INSERT` `requested`.
 - [ ] 10.4d La aprobación/rechazo vive en Admin ORD y depende de `approveRefundRequest`/`rejectRefundRequest` de Pagos (**P12**). Si no existen, la pantalla queda bloqueada: **no** se simula ni se acredita desde el chat.
-- [ ] 10.5 Tests: input correcto (sin monto), invitado, no participante, nota > 280, ítem `delivered` ⇒ `requested` + audit, **cero** filas en `wallet_ledger`, **cero** `status='done'`, **cero** filas en `messages`; dos POST seguidos ⇒ **una** fila de `refunds`.
+- [ ] 10.5 Tests: input correcto (sin monto), invitado, no participante, nota > 280, ítem `delivered` ⇒ `requested` + audit, **cero** filas en `wallet_ledger`, **cero** `status='done'`, **cero** filas en `messages`; dos POST seguidos ⇒ **una** fila de `refunds`; `guestWhatsapp` ausente ⇒ `NULL`; inválido (sin `+`, letras, >14 dígitos) ⇒ `VALIDATION_FAILED`; con usuario registrado ⇒ `VALIDATION_FAILED`; el valor nunca aparece en logs capturados.
 
 **Mutation OBLIGATORIA:** guardas de `request-refund.ts` (participante/vínculo/destino/idempotencia).
 
@@ -195,11 +198,12 @@
 
 ## Unidad 11 — UI de solicitudes (cliente + admin)
 
-**AC:** AC-C6, AC-C8, AC-S9, conformidad visual.
+**AC:** AC-C6, AC-C7, AC-C8, AC-C14, AC-S9, conformidad visual.
 
-- [ ] 11.1 `/chat` y `/chat/[id]`: **botones de acción** + nota opcional (contador, máx. 280) + estado de la solicitud; sin hilo, sin `Composer`, sin `ChatThread`; estados loading/vacío/error/cerrado/deshabilitado.
+- [ ] 11.1 **UI de solicitudes sin rutas `/chat`:** registrado en `/cuenta/soporte-garantias` (Cuenta) y invitado en `/pedido/[id]`, con **botones de acción** + nota opcional (contador, máx. 280) + estado; sin hilo, sin `Composer`, sin `ChatThread`; estados loading/vacío/error/cerrado/deshabilitado. **No** se crean `/chat` ni `/chat/[id]`.
+- [ ] 11.1b **Formulario de reembolso del invitado:** correo del pedido (solo lectura) + **WhatsApp opcional** (E.164, label/ayuda, error inline AA); el valor no se refleja de vuelta ni se loguea.
 - [ ] 11.2 Tras ejecutar la acción: `revalidatePath` + render RSC. **Sin polling**, sin cursor `after`, sin backoff.
-- [ ] 11.2b **AC-S9:** `/chat` y `/chat/[id]` con `?t=` → `Referrer-Policy: no-referrer`, ningún analytics, token redactado en logs.
+- [ ] 11.2b **AC-S9:** el invitado opera sobre `/pedido/[id]` con el token del segmento; `Referrer-Policy: no-referrer` + `Cache-Control: no-store` llegan por `headers()` de `next.config.ts`; sin analytics; token redactado en logs. **No aplica** a `/cuenta/soporte-garantias` (no hay token).
 - [ ] 11.3 `/admin/conversaciones`: bandeja paginada de solicitudes (tabla, sin hilo); sin revelar contenido entregado.
 - [ ] 11.4 Nota renderizada como texto plano (aviso "no compartas códigos ni contraseñas"); accesibilidad AA y tokens existentes.
 - [ ] 11.5 Tests de render/navegación (nivel 1–2).

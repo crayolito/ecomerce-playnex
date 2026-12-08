@@ -3,6 +3,8 @@
 > Feature: `admin` · Fecha: 2026-12-03 · **Aprobación DEV: PENDIENTE** · **Gate sin sellar**
 > Fuentes: `specs/admin/explore.md` + `specs/admin/spec.md` + `schema.sql`/`0001` + `0002` + specs vecinas.
 > Propose embebido en §1. Riesgo **ALTO** → plan escalonado con rollback por unidad.
+>
+> **Enmienda 2 (2026-12-08):** acciones inexistentes (D17, tasks U9); `support_email`/`support_whatsapp` en CFG (§6–§8) y `refunds.guest_whatsapp` solo en ORD; rol validado **en cada action** (§4.1, AC-SEC-9); dependencia del APPLY de Acceso (§4.1, AC-PROC-2); superficies sin dueño en §13.1.
 
 ---
 
@@ -91,7 +93,7 @@ function canonicalizeUnit(u: UnitPayloadV1): string {
 
 ### ADR-5 — El admin no cambia el estado del pedido
 
-`orders.status` y `order_items.fulfillment_status` tienen dueño: Checkout (`pending_payment`/`expired`), Pagos (`paid`), Entrega (`fulfilling`/`completed`), Antifraude (rechazo). Admin **solo** baja `needs_attention` (señal monótona que las vecinas elevan). Esto elimina del mock: "marcar pagado", "cambiar estado" y "eliminar".
+`orders.status` y `order_items.fulfillment_status` tienen dueño: Checkout (`pending_payment`/`expired`), Pagos (`paid`), Entrega (`fulfilling`/`completed`), Antifraude (rechazo). Admin **solo** baja `needs_attention` (señal monótona que las vecinas elevan). Esto elimina del mock: “marcar pagado”, “cambiar estado”, “eliminar” **y “enviar credenciales”** (la entrega es de Entrega `0007`; D17). No hay operación sustituta: el admin consulta, no entrega.
 
 ### ADR-6 — Migración `0009`: no se reserva
 
@@ -161,6 +163,8 @@ async function requireAdmin(): Promise<AdminOk | AdminErr>;
 
 - `getSession() === null` → `UNAUTHENTICATED`; `role !== 'admin'` → `FORBIDDEN`.
 - Para RSC (páginas): `requireAdmin()` y `redirect('/login')`/`notFound()` como UX; **la frontera real** son las actions (AC-SEC-1).
+- **Cada action llama `requireAdmin()` dentro del handler** (AC-SEC-9): el `AdminGuard` de cliente (`src/features/admin/components/admin-guard.tsx`) es **cosmético** — solo redirige UX; saltarlo por POST/RSC directo **no** otorga acceso. Test de bypass obligatorio (tasks 7.8).
+- **Dependencia dura del APPLY de Acceso (AC-PROC-2):** `requireAdmin` consume `getSession()` con cookie/sesión real, que entrega el APPLY de Acceso. Mientras no exista, `WIRE`/`U7` quedan **bloqueados** (`BLOQUEADO-U7`): no se cablea `adminMocks.session` ni un guard de cliente como sustituto.
 
 ### 4.2 Importación
 
@@ -216,7 +220,7 @@ interface PriceCachePort { invalidateRolePrices(): void } // no-op si Catálogo 
 | **Autorizar revendedor** | **1 TX** | `UPDATE users SET role='reseller', reseller_authorized_by=$actor, reseller_authorized_at=now() WHERE <guardas>` + `audit_log`. Sin revocación. |
 | **Revocar revendedor** | **1 TX** + post | `UPDATE ... role='customer', authorized_*=NULL` + `revokeAllSessions` + `audit_log`; **después del commit** `priceCache.invalidateRolePrices()`. |
 | **Despejar atención** | **1 TX** | `UPDATE orders SET needs_attention=false WHERE id=$1 AND needs_attention=true RETURNING id` + `audit_log` (con `reason`). 0 filas y la fila existe ⇒ no-op idempotente. |
-| **Setting** | **1 TX** | `UPDATE store_settings SET low_stock_threshold=$1, updated_by=$actor WHERE id` + `audit_log`. |
+| **Setting** | **1 TX** | `UPDATE store_settings SET low_stock_threshold=$1, updated_by=$actor WHERE id` + `audit_log`. **Enmienda 2:** `support_email`/`support_whatsapp` siguen el mismo patrón (una action, allowlist propia, `updated_by`/`updated_at` + `audit_log`); `NULL` permitido para “sin canal configurado”. |
 | **Lecturas (listados/dashboard)** | sin TX | Queries independientes; staleness aceptable (panel operativo). |
 
 **Regla:** ninguna TX contiene llamadas externas (cifrado/HMAC son locales). La invalidación de caché va **post-commit**.
@@ -263,7 +267,7 @@ RETURNING id;
 ```sql
 -- cola de decisión (FIFO). Sin contenido entregado.
 SELECT r.id, r.order_id, r.order_item_id, r.amount_bob, r.destination,
-       r.created_at, r.conversation_id, r.requested_by,
+       r.created_at, r.conversation_id, r.requested_by, r.guest_whatsapp,
        o.public_code, o.user_id,
        COALESCE(u.email::text, o.guest_email::text) AS client_email,
        u.anonymized_at,
@@ -280,6 +284,7 @@ LIMIT $2 OFFSET $3;
 ```
 
 - `client_email` es el **contacto** que el admin necesita para coordinar el reembolso manual de invitado (`COALESCE(users.email, orders.guest_email)`); si `users.anonymized_at IS NOT NULL` el DTO lo **enmascara** en la capa de aplicación (misma regla que AC-CLI-2), no en SQL.
+- **`guest_whatsapp` (enmienda 2):** se selecciona **solo** en esta query de admin (cola de reembolsos) y se expone en `RefundRequestRowDTO`; **no** entra en `OrderRowDTO`/`OrderDetailDTO`, ni en listados de clientes, ni en `audit_log`/logs. La columna puede no existir si `0007` no está aplicada ⇒ la query se ejecuta con feature-detect y el campo sale `null` (“no disponible”), nunca inventado. No es editable desde Admin (la captura Entrega-Chat al solicitar).
 
 - Aprobar/rechazar **no** se implementa acá: Admin llama a Pagos (`approveRefundRequest`/`rejectRefundRequest`). La única escritura local es `audit_log`.
 - `amount_bob` y `destination` se **leen** de la solicitud; nunca se recalculan ni se aceptan del cliente.
@@ -327,6 +332,7 @@ GROUP BY currency;
 | `setUserStatusAction` | Server Action | admin + RL | `{ userId, status: "active"|"suspended" }` | `{ ok:true, data:{ id, status } }` |
 | `setResellerAction` | Server Action | admin + RL | `{ userId, action: "grant"|"revoke" }` | `{ ok:true, data:{ id, role } }` |
 | `updateLowStockThresholdAction` | Server Action | admin + RL | `{ value: number }` | `{ ok:true, data:{ lowStockThreshold } }` |
+| `updateSupportContactAction` | Server Action | admin + RL | `{ supportEmail?: string \| null, supportWhatsapp?: string \| null }` | `{ ok:true, data:{ supportEmail, supportWhatsapp } }` |
 | `/admin`, `/admin/inventario`, `/admin/pedidos`, `/admin/pedidos/[id]`, `/admin/pedidos/reembolsos`, `/admin/clientes`, `/admin/configuracion` | RSC | admin (server) | query params de filtro/página | HTML |
 
 - Error shape (Acceso): `{ ok:false, error:{ code, correlationId, fields? } }`; en HTTP, RFC 9457 con `application/problem+json`.
@@ -345,13 +351,14 @@ GROUP BY currency;
 | `ImportResultDTO` | `batchId`, `total`, `valid`, `rejected`, `errors[{row,reason,detail?}]` | valores rechazados (evita PII/credenciales) |
 | `OrderRowDTO` | `id`, `publicCode`, `status`, `currency`, `total`, `needsAttention`, `createdAt`, `clientLabel` | contenido entregado, `access_token_hash` |
 | `OrderDetailDTO` | + `items[]` (snapshot, qty, `unitPrice`, `lineTotal`, `fulfillmentStatus`, `failureReason`), `payments[]`, `conversationId`, `refundIds` | `deliveries.content_enc`, `payload_enc`, `stock_units` |
-| `RefundRequestRowDTO` | `refundId`, `orderCode`, `clientLabel` ("Invitado" si `user_id IS NULL`), `clientEmail` (contacto; enmascarado si `anonymized_at`), `itemTitle`, `amountBob` (string), `destination`, `requestedAt`, `itemDelivered` | contenido entregado, `payload_enc`/`content_enc`, tokens, `access_token_hash`, `password_hash` |
+| `RefundRequestRowDTO` | `refundId`, `orderCode`, `clientLabel` ("Invitado" si `user_id IS NULL`), `clientEmail` (contacto; enmascarado si `anonymized_at`), `guestWhatsapp` (contacto opcional del invitado; `null` si no hay o `0007` no aplicada), `itemTitle`, `amountBob` (string), `destination`, `requestedAt`, `itemDelivered` | contenido entregado, `payload_enc`/`content_enc`, tokens, `access_token_hash`, `password_hash` |
 | `CustomerRowDTO` | `id`, `name`, `email` (o `maskedEmail`), `role`, `status`, `createdAt`, `lastLoginAt`, `spentBob`, `spentUsd` | `password_hash`, `sessions`, tokens, `reseller_authorized_by` crudo |
 | `DashboardDTO` | contadores y montos por moneda (string), banderas `unavailable`/`fxMissing` | email, contenido, precios resueltos por rol |
-| `ConfigOverviewDTO` | tabla de propiedad (setting → pantalla), valores actuales, `fxMissing` | secretos, claves del keyring |
+| `ConfigOverviewDTO` | tabla de propiedad (setting → pantalla), valores actuales (`lowStockThreshold`, `supportEmail`, `supportWhatsapp`), `fxMissing` | secretos, claves del keyring |
 
 - **Admin ve email** (necesario para soporte) **pero nunca contenido entregado**. Si `anonymized_at`, email enmascarado.
-- **`audit_log`**: `before/after` solo allowlist (`{role,status}`, `{needs_attention}`, `{low_stock_threshold}`, contadores de lote, ids). **Prohibido**: email, nombre, contenido, hashes, tokens.
+- **`guestWhatsapp` (enmienda 2):** solo en `RefundRequestRowDTO` (cola ORD). **Prohibido** en `OrderRowDTO`, `OrderDetailDTO`, `CustomerRowDTO`, `DashboardDTO`, `audit_log` y logs.
+- **`audit_log`**: `before/after` solo allowlist (`{role,status}`, `{needs_attention}`, `{low_stock_threshold, support_email_set, support_whatsapp_set}`, contadores de lote, ids). **Prohibido**: email, nombre, teléfono/WhatsApp, contenido, hashes, tokens.
 - Logs: eventos de seguridad con `correlationId`, `actorUserId`, `action`, `ip`; **sin** contenido ni credenciales.
 - `Cache-Control: no-store` en todas las RSC admin; prohibido `'use cache'`.
 
@@ -383,6 +390,9 @@ Reglas: **aditiva**, sin `DROP`, sin `NOT NULL` en datos existentes, sin columna
 - Errores de acción: toast/inline con el texto del catálogo del cliente; el `code` no se traduce en el server.
 - **Accesibilidad AA:** tablas con headers reales, foco visible, labels reales, targets ≥ 24 px, `aria-busy` en carga.
 - **Números:** `tabular-nums` para montos/conteos; moneda explícita (BOB/USD) junto al importe; nunca sumar monedas en un mismo número.
+- **Enmienda 2 — retiro de acciones inexistentes** (D17/AC-ORD-13..15, tasks U9): se eliminan del DOM “Eliminar seleccionados” en pedidos (`admin-orders-view.tsx:140`, diálogo `:258-260`) y clientes (`admin-customers-view.tsx:99,122-124`), “Marcar pagado” (`admin-orders-view.tsx:146-153`) y “Credenciales enviadas”/“Marcar como entregado y notificar” (`admin-entregas-view.tsx:74,210,230`). **No** se reemplazan por otro botón: no existe la operación.
+- **Enmienda 2 — CFG:** `/admin/configuracion` agrega el bloque “Contacto de soporte” con `support_email` (input email) y `support_whatsapp` (E.164, placeholder `+591…`), ambos con “vaciar = sin canal”; se leen en `/pedido` y `/soporte`.
+- **Enmienda 2 — ORD:** la cola de reembolsos muestra `guestWhatsapp` cuando existe, con etiqueta “contacto declarado por el invitado (coordinación fuera del sistema)” y sin copiarlo a ningún otro lugar de la UI.
 
 ---
 
@@ -428,7 +438,9 @@ Excluir: DTO types, SQL literal, componentes de página, `admin-ui.ts`.
 - Void: `available`→`void`; `reserved`/`delivered`/`void` → 409; motivo vacío → 422; inexistente → 404.
 - Usuarios: suspender (sesiones revocadas, `getSession` null), reactivar, autorizar (constraints), revocar (rol + sesiones + invalida caché), self/admin/deleted/anonymized → 403.
 - Pedidos: filtros combinados, despeje idempotente, audit sin email, intento de cambiar estado rechazado.
-- Reembolsos: cola solo `requested` (FIFO, filtros); aprobar registrado ⇒ `done` + 1 asiento `refund_credit`; aprobar invitado ⇒ `done` + `external_ref`, **cero** `wallet_ledger` y `wallets` intacta; rechazar ⇒ `rejected` + audit con motivo; 2 aprobaciones concurrentes ⇒ 1 asiento y 409 la segunda; `refundId` inexistente ⇒ 404; destino/tipo incompatible ⇒ 409; ítem `delivered` se lista y se decide igual.
+- Reembolsos: cola solo `requested` (FIFO, filtros); aprobar registrado ⇒ `done` + 1 asiento `refund_credit`; aprobar invitado ⇒ `done` + `external_ref`, **cero** `wallet_ledger` y `wallets` intacta; rechazar ⇒ `rejected` + audit con motivo; 2 aprobaciones concurrentes ⇒ 1 asiento y 409 la segunda; `refundId` inexistente ⇒ 404; destino/tipo incompatible ⇒ 409; ítem `delivered` se lista y se decide igual. **Enmienda 2:** `guestWhatsapp` presente en el DTO de la cola y **ausente** en `OrderRowDTO`/`OrderDetailDTO`/`audit_log`.
+- Contacto de soporte (enmienda 2): WhatsApp E.164 válido persiste; inválido ⇒ 422; email inválido ⇒ 422; `NULL` limpia; audit sin el valor; `/pedido`/`/soporte` leen lo guardado (contrato de Entrega-Chat).
+- Retiro de UI (enmienda 2, tasks U9): el DOM de pedidos/clientes/entregas no ofrece eliminar, marcar pagado ni enviar credenciales; `grep` de los textos prohibidos en `src/features/admin` vacío.
 - Dashboard: pedido USD no suma BOB; `pending_payment`/`cancelled`/`expired` excluidos; FX ausente ⇒ banner.
 
 ### Segundo eje
@@ -449,9 +461,18 @@ Excluir: DTO types, SQL literal, componentes de página, `admin-ui.ts`.
 | **RECONCILIAR-8** | `Q-REFUND-APPROVAL-OWNER` **RESUELTA (DEV, enmienda 1h):** el admin decide en `/admin/pedidos/reembolsos`; Pagos ejecuta (`approveRefundRequest`/`rejectRefundRequest`). Antes: nadie aprobaba `refunds.status='requested'` (no hay action/route/pantalla; `adminMarkRefundDone` solo lo llaman tests) | Admin implementa **superficie + action** (U4); Pagos implementa el caso de uso (`NV-ADM-8`). No se simula: sin el caso de uso de Pagos la acción queda bloqueada |
 | **RECONCILIAR-3** | `ADMIN_STOCK_LOW_THRESHOLD = 10` / `ADMIN_MANUAL_WAIT_HOURS_THRESHOLD = 12` (mock) | Se retiran; se leen `store_settings.low_stock_threshold` y `manual_fulfillment_alert_minutes` |
 | **RECONCILIAR-4** | `AdminUser.permissions[]` | Se elimina del tipo y del mock (D1) |
-| **RECONCILIAR-5** | Acciones destructivas del mock (`delete`, `mark-paid`, `cambiar estado`) | Se eliminan de las pantallas cableadas (ADR-5) |
+| **RECONCILIAR-5** | Acciones destructivas del mock (`delete`, `mark-paid`, `cambiar estado`, **`enviar credenciales`**) | Se eliminan de las pantallas cableadas (ADR-5, D17, tasks U9): no existe operación sustituta |
 | **RECONCILIAR-6** | `specs/cuenta` tiene `0010`; `Q-MIGRATION-0009` | Admin decide `0009` en apply con evidencia; si no, se libera (§9) |
 | **RECONCILIAR-7** | `sdd.paths.json` sin señal `**/features/admin/**` | Se agrega en apply (U0); el gate igual dispara por `db/migrations/**` |
+| **RECONCILIAR-9** | `store_settings.support_email`/`support_whatsapp` y `refunds.guest_whatsapp` (enmienda 2) | **No** son de Admin: los crea Entrega `0007` (DDL 0007). Admin solo edita `support_*` (CFG) y lee `guest_whatsapp` (ORD); feature-detect si `0007` no está aplicada (`NV-ADM-9`) |
+
+### 13.1 Superficies sin dueño (enmienda 2)
+
+| Pregunta | Estado | Dueño actual | Acción de Admin |
+|---|---|---|---|
+| `Q-ADM-START-PAYMENT` — superficie (route handler/action/UI) que dispara `start-payment` | **ABIERTA** | Nadie la registra: Pagos tiene el dominio (`start-payment.ts:49`), Checkout lo compone en `createOrder` | **No** la implementa; candidato natural Checkout/Storefront |
+| `Q-ADM-QR-MANUAL` — pantalla/action de confirmación manual de pago QR | **ABIERTA** | Pagos `spec.md:79` define la operación; **ninguna spec** asigna la UI; `src/` no la tiene | **No** la implementa ni la simula en el mock (AC-ORD-14 retira “Marcar pagado”) |
+| Aprobación de reembolsos | **RESUELTA** | Admin ORD decide + Pagos ejecuta | Implementa superficie + action (U4); `NV-ADM-8` condiciona |
 
 ---
 
