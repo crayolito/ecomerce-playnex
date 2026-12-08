@@ -5,6 +5,8 @@
 > **Aprobación DEV: PENDIENTE** · **Gate sin sellar**.
 > **Única escritura de esta fase:** artifacts en `specs/cuenta/`. Sin código de app, sin `package.json`, sin `schema.sql`, sin `.cursor/`, sin Dokploy, sin `sdd-gate approve`.
 >
+> **Enmienda 4 (2026-12-08) — PARTE D, transporte de auth:** **`V-auth` es la PRIMERA unidad de apply** de esta feature: `loginAction`, `logoutAction` y `registerAction` (Server Actions) sobre `login()` de Acceso y la lógica de registro de V6, con el contrato de acción `{ ok: true, … }` / `{ ok: false, error: { code, correlationId, fields? } }` de `specs/acceso`, cookie de sesión y cableado de `login-form`/`register-form` existentes (AC-A1…A11, §Dependencias, D16). **Acceso queda CERRADO**: su transporte de auth no se reabre ahí. **`logout` no existía** (ni use case dedicado ni UI). **Admin (`requireAdmin`) y toda la UI de sesión dependen de `V-auth`**: sin ella nadie inicia sesión, ni siquiera el admin.
+>
 > **Enmienda 3 (2026-12-08):** las rutas con token (`/verificar-correo`, `/recuperar-contrasena` — el reset vive ahí) se agregan al **matcher del `src/proxy.ts` de Storefront** como dependencia; Cuenta **no** crea otro mecanismo de headers (AC-S6, §Dependencias). `/cuenta/*` mantiene `force-dynamic` + `no-store` propios.
 >
 > **Enmienda 2 (2026-12-08):** WhatsApp **no** es canal de soporte (solo contacto de reembolso del invitado, ver `Q-REFUND-GUEST-CONTACT` en `specs/entrega-chat`); “crear ticket” fuera de alcance; recarga/2FA/avatar se retiran de la UI; la billetera consume `WalletDTO` (`balance` string + `ledger[]`). Ver E1/E2.
@@ -17,17 +19,23 @@
 - `src/features/cuenta/**`
 - `src/app/(cuenta)/**`
 - `src/app/(auth)/register/page.tsx`
-- `src/app/(auth)/login/page.tsx` (solo banner/estado de verificación; no reabre login)
+- `src/app/(auth)/login/page.tsx` (transporte real de login por `V-auth` + banner/estado de verificación)
 - `src/app/(auth)/verificar-correo/**`
 - `src/app/(auth)/recuperar-contrasena/**`
 - `src/app/api/account/**`
-- `src/app/api/auth/register/**`
 - `src/app/api/auth/password-reset/**`
 - `src/lib/account/**`
+- `src/lib/auth/actions/**` (nuevo — `loginAction` / `logoutAction` / `registerAction`, enmienda 4)
+- `src/lib/net/**` (IP del cliente: **fuente única** `resolveClientIp`, enmienda 4)
+- `src/lib/session/**` (sesión por cookie: `setSessionCookie`/`clearSessionCookie`/`readSessionCookie` consumidos por `V-auth`; y `revokeAllSessionsExcept` aditivo, D6)
+- `src/features/auth-pages/**` (cableado de `login-form.tsx` y `register-form.tsx` al transporte de `V-auth`)
 - `src/lib/email/**` (consumo del puerto; **no** adapter real)
 - `emails/cuenta/**`
 - `tests/cuenta/**`
 - `specs/cuenta/**`
+
+> **Sin Route Handler nuevo de auth (enmienda 4):** el transporte es **Server Action**; no se crea `/api/auth/register` ni `/api/auth/login` en paralelo (un solo camino por operación). `src/app/api/auth/password-reset/**` se mantiene tal cual (V5).
+> **`src/lib/auth/login.ts`, `src/lib/session/{cookie,cookie-options,create-session,get-session,revoke-session}.ts` NO se modifican**: `V-auth` los **consume** (Acceso cerrado). Solo es aditivo `revokeAllSessionsExcept` (D6) en `src/lib/session/revoke-all-sessions.ts`.
 
 > `sdd.paths.json` **no** se edita en esta sesión. El gate igual dispara por `db/migrations/**`, `**/app/**/auth/**` y `**/features/auth/**`; en apply se agrega la señal `**/features/cuenta/**` (tarea de apply, no de esta spec).
 
@@ -35,7 +43,7 @@
 
 ## Dependencias — estado real verificado en repo (2026-12-08)
 
-**Acceso (login / sesión / revocación): casos de uso EXISTEN; transporte HTTP de login NO.** Verificado archivo:línea, no supuesto:
+**Acceso (login / sesión / revocación): casos de uso EXISTEN; el transporte se asigna a Cuenta (`V-auth`, enmienda 4).** Verificado archivo:línea, no supuesto:
 
 | Pieza | Archivo | Firma |
 |---|---|---|
@@ -43,12 +51,18 @@
 | Hash | `src/lib/auth/password.ts:6,10` | `hashPassword(plain): Promise<string>`, `verifyPassword(plain, hash): Promise<boolean>` (Argon2id) |
 | Crear sesión | `src/lib/session/create-session.ts:9` | `createSession(input)` (inserta `sessions` + payload de cookie) |
 | Leer sesión | `src/lib/session/get-session.ts:29` | `getSession(deps?): Promise<SessionDTO \| null>` |
+| Revocar una sesión | `src/lib/session/revoke-session.ts:8` | `revokeSession({ plaintext \| sessionId, client?, clock? }): Promise<number>` |
 | Revocar todo | `src/lib/session/revoke-all-sessions.ts:7` | `revokeAllSessions(userId)` |
 | Revocar “excepto la actual” | **NO EXISTE** | Se agrega en esta feature (D6) en el mismo archivo |
+| **Logout (use case / UI / acción)** | **NO EXISTE** | Lo agrega `V-auth` (enmienda 4): revoca la sesión actual + limpia cookie |
+| IP del cliente | `src/lib/net/client-ip.ts` (**commiteado en esta rama** `feat/cuenta-app` en `102aae5`; fuente única) | `resolveClientIp({ headers }, TRUST_PROXY_HOPS?) → string \| null` |
 
-- **`src/app/api/auth/` NO EXISTE** (verificado: `src/app/api/` solo tiene `cron/`, `internal/`, `webhooks/`). No hay Route Handler ni Server Action de login: `login()` está implementado y testeado pero **sin transporte público**; `/login` y `/register` hoy son UI mock (`src/features/auth-pages/**`, `src/app/(auth)/{login,register}/page.tsx`). Es deuda declarada en `specs/acceso/archive.md` (“Transporte HTTP / UI de login no cableado”), **dueño Acceso**, no de esta feature.
-- **No bloquea esta feature:** el reset (D5) crea la sesión nueva con `createSession()` directamente, y `/cuenta/*` guarda con `getSession()`; no se necesita el login HTTP. **Sí queda como dependencia blanda declarada** si el DEV quiere que un usuario recién registrado pueda loguearse desde `/login` real: ese cableado es de Acceso.
-- Lo único que **falta y es de esta feature** es `revokeAllSessionsExcept(userId, currentSessionId)` (`src/lib/session/**` está en scope).
+- **Acceso queda CERRADO (enmienda 4).** `specs/acceso/archive.md` declaró la deuda “Transporte HTTP / UI de login no cableado”; el DEV la **asigna a Cuenta** como `V-auth`. No se reabre `specs/acceso` ni se editan sus artefactos.
+- **Estado real:** `src/app/api/auth/` **NO EXISTE** (verificado: `src/app/api/` solo tiene `cron/`, `internal/`, `webhooks/`); no hay Route Handler ni Server Action de login/registro; `/login` y `/register` son **UI mock** (`src/features/auth-pages/**`, `src/app/(auth)/{login,register}/page.tsx`) con `onSubmit` que solo hace `preventDefault()`.
+- **Dependencia del transporte:** `V-auth` requiere `src/lib/net/client-ip.ts` **commiteado**; ya está en esta rama (`feat/cuenta-app`, `102aae5`). `U0.11` solo verifica que siga versionado (no se duplica el parser de `x-forwarded-for`).
+- **`V-auth` es la primera unidad de apply y bloquea TODO el login:** sin ella no hay forma de autenticarse en la app, **ni siquiera el admin** (`requireAdmin` en `src/features/admin/data/admin-mutation.ts:73` y `src/features/entrega/actions/run-admin-action.ts:75` depende de una sesión que solo se crea por `loginAction`). Toda la UI de sesión (topbar/estado de cuenta, `/cuenta/*`, `/login`, `/register`, logout) depende de la misma unidad.
+- Lo único que **falta y es de esta feature** en sesiones es `revokeAllSessionsExcept(userId, currentSessionId)` (`src/lib/session/**` está en scope).
+
 
 **Antifraude (puerto de borde): EXISTE. Esta fase lo consume, no lo reescribe.**
 
@@ -100,7 +114,11 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 | D7 | Tokens | Tabla nueva `user_tokens` en `0010` (no se reusa `sessions`) | `sessions` es autenticación; los tokens de un solo uso tienen otro ciclo (propósito, expiración corta, consumo). Mezclarlos rompería `getSession` y los grants de `0002` |
 | D8 | Longitud de contraseña | **Mínimo 8, máximo 128**, sin reglas de composición | NIST: longitud mínima y permitir frases largas; no exigir símbolos/mayúsculas. Aplica a registro, reset y cambio |
 | D9 | Envío de correo | **Post-commit**, nunca dentro de la TX de BD | Regla innegociable #1. La TX inserta el token y commitea; el envío ocurre después (directo por el puerto o encolado en `jobs` — RECONCILIAR con Checkout) |
-| D10 | ¿Registro crea sesión? | **No.** Registro responde `202 { ok: true }` genérico y el usuario inicia sesión después | Con anti-enumeración (AC-G2) una respuesta idéntica **no puede** entregar una cookie sólo en la rama “cuenta nueva”: el cliente no podría distinguir y quedaría un login fantasma. Sin cookie, ambas ramas son indistinguibles. D1 permite loguearse sin verificar, así que la UX no se rompe. No toca la política de sesión de Acceso |
+| D10 | ¿Registro crea sesión? | **No.** Registro responde `{ ok: true }` genérico (equivalente funcional del `202` del contrato HTTP: misma respuesta en ambas ramas y sin cookie) y el usuario inicia sesión después | Con anti-enumeración (AC-G2) una respuesta idéntica **no puede** entregar una cookie sólo en la rama “cuenta nueva”: el cliente no podría distinguir y quedaría un login fantasma. Sin cookie, ambas ramas son indistinguibles. D1 permite loguearse sin verificar, así que la UX no se rompe. No toca la política de sesión de Acceso |
+| **D16** | Transporte de auth (enmienda 4) | **`V-auth` en Cuenta, PRIMERA unidad de apply**: `loginAction`, `logoutAction` y `registerAction` (Server Actions) sobre `login()` de Acceso y la lógica de registro de V6, con el contrato de acción `{ ok: true, … }` / `{ ok: false, error: { code, correlationId, fields? } }`, cookie de sesión, IP **solo** desde `src/lib/net/client-ip.ts` y cableado de `login-form`/`register-form`. `logout` es **nuevo** (no existía). Acceso queda **CERRADO** (`specs/acceso` y `login()`/cookie no se editan) | `login()` está implementado y testeado pero **sin transporte público**: la app no puede iniciar sesión, **ni el admin** (`requireAdmin` depende de la sesión). Cuenta ya es dueña de la sesión de cookie (D5) y del registro (D4); partir el transporte entre dos fases produce dos implementaciones del mismo camino. La IP no se resuelve con `x-forwarded-for` ad-hoc: hay un módulo único y fail-closed (`TRUST_PROXY_HOPS`) |
+| **D17** | `registerAction` y el `202` (decisiones DEV 2026-12-08) | **`registerAction` es Server Action; la equivalencia observable del `202` queda ACEPTADA** (misma respuesta `{ ok: true }` en ambas ramas, sin cookie; no se exige `202` literal ni se abre Route Handler paralelo) | Un solo transporte por operación; la Action no emite status HTTP y forzar un Route Handler produciría dos caminos o dejaría el form fuera de contrato |
+| **D18** | `Q-ACCESO-LOGIN-HOOK` (decisiones DEV 2026-12-08) | **ACEPTADO tal como está:** pre-chequeo `assertLoginAllowed({userId:null})` antes de credenciales + chequeo por usuario antes de escribir la cookie; `login()` y Acceso no se editan | Acceso cerrado; el hook por usuario necesita `userId`, que solo existe post-`login()` |
+| **D19** | Anti-enumeración del registro (decisiones DEV 2026-12-08) | **Nuevo AC-A11:** el registro no filtra existencia del correo por tiempo ni efectos observables; ambas ramas ejecutan el mismo trabajo (Argon2 con hash señuelo si el correo existe) y el correo sale post-commit | Un `202` idéntico no basta si la rama existente hace menos trabajo (latencia observable) |
 | **E1** | WhatsApp en `/cuenta` (enmienda 2) | **No hay canal WhatsApp en la UI de cuenta.** El WhatsApp solo existe como dato de contacto del reembolso del invitado (capturado en la solicitud de Entrega-Chat, E.164, visible solo en Admin ORD, purgado a 30 días) y como contacto del admin (`store_settings.support_whatsapp`) mostrado en `/pedido` y `/soporte` | Evita contradecir `Q-REFUND-GUEST-CONTACT` (decisión vinculante del DEV): el reembolso al invitado se coordina fuera del sistema y la spec solo registra estados. Un “canal WhatsApp de soporte” implicaría un flujo de mensajería que nadie especifica |
 | **E2** | Recarga / 2FA / avatar / crear ticket (enmienda 2) | **Fuera del alcance de UI**: se retiran los mocks, no se construyen. La billetera consume `WalletDTO` (`balance` string + `ledger[]`); la creación de solicitudes es de Entrega-Chat | El pedido DEV recorta el alcance; los mocks actuales simulan capacidades sin backend (`account-mock.ts`) y confunden al usuario. Crear ticket es una mutación de Entrega-Chat, no de Cuenta |
 
@@ -112,6 +130,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 
 | Slice | Qué |
 |---|---|
+| **V-auth** (enmienda 4) | **Transporte de auth — PRIMERA unidad de apply.** Server Actions `loginAction`, `logoutAction`, `registerAction`: `login()` de Acceso + `assertLoginAllowed` **antes** de verificar credenciales y antes de crear la sesión; registro con la lógica de V6 (`assertRegistrationAllowed` **antes** de Argon2/INSERT, 202-equivalente sin auto-login); `logout` (revoca la sesión actual + limpia cookie, inexistente hasta ahora); cookie de sesión sobre `setSessionCookie`/`clearSessionCookie`; IP **solo** de `src/lib/net/client-ip.ts`; contrato de acción de `specs/acceso`; cableado de `login-form`/`register-form` |
 | **V1** | Migración `0010_cuenta.sql` aditiva: `user_tokens` (propósito, hash, expiración, consumo, invalidación), índices, `purge_expired_user_tokens()`, grants |
 | **V2** | Dominio de tokens: emitir (invalida el vigente previo), consumir (un solo uso, atómico), expirar; reusa `generateOpaqueToken`/`hashOpaqueToken` |
 | **V3** | Puerto de correo: consumo de `TransactionalEmail` (no se define otro) + 2 plantillas (`verificar-correo`, `recuperar-contrasena`) sin token en logs |
@@ -152,6 +171,20 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 ---
 
 ## Criterios de aceptación
+
+### V-auth — Transporte de auth (Must, **primera unidad de apply** — enmienda 4)
+
+1. **AC-A1** Existen `src/lib/auth/actions/{login,logout,register}.ts` con `"use server"` y son el **único** transporte de login/logout/registro: no se crea `src/app/api/auth/login` ni `/api/auth/register` (un camino por operación). Ninguna Server Action expone secretos al cliente; solo se importan desde `login-form.tsx` / `register-form.tsx`.
+2. **AC-A2** `loginAction` delega en `login()` de Acceso (no reimplementa credenciales) y devuelve el contrato de acción de `specs/acceso`: `{ ok: true }` o `{ ok: false, error: { code, correlationId, fields? } }` con los `code`s de Acceso (`INVALID_CREDENTIALS`, `RATE_LIMITED`, `VALIDATION_FAILED`) + `ACCESS_NOT_ALLOWED` del borde. La cookie se escribe **solo** en la rama `ok` con `setSessionCookie(plaintext)` post-commit (jamás con un `setCookie` fabricado).
+3. **AC-A3** **IP: fuente única `src/lib/net/client-ip.ts`.** Las acciones resuelven IP con `resolveClientIp({ headers: await headers() })`; **prohibido** leer `x-forwarded-for` directamente en `src/lib/auth/actions/**` o `src/features/auth-pages/**` (assert estático en test). `TRUST_PROXY_HOPS` ausente/inválido ⇒ IP `null` (**fail-closed**, sin confiar en el extremo izquierdo spoofeable). El módulo ya está **commiteado en esta rama** (`feat/cuenta-app`, `102aae5`); U0.11 solo verifica que siga versionado.
+4. **AC-A4** **Borde de Antifraude antes de verificar credenciales:** `loginAction` llama `assertLoginAllowed(db, { userId: null, ip, fingerprintHeader })` **antes** de `login()` (IP en lista + fingerprint requerido, fail-closed si las settings no se pueden leer). Un deny se propaga como `ACCESS_NOT_ALLOWED` (403) y **nunca** como `INVALID_CREDENTIALS` (no lo disfraza de credencial inválida). El chequeo por usuario del mismo puerto (tope de multi-cuenta por fingerprint) corre **después** de `login()` y **antes** de escribir la cookie: si deniega, se revoca la sesión recién creada (`revokeSession({plaintext})`), **no** se escribe cookie y la respuesta es `ACCESS_NOT_ALLOWED`. No se modifica `login()` (Acceso cerrado): el hook por usuario se cubre con este orden.
+5. **AC-A5** **Logout nuevo (no existía):** `logoutAction` lee la cookie (`readSessionCookie()`), revoca esa sesión (`revokeSession({ plaintext })`), limpia la cookie (`clearSessionCookie()`) y responde `{ ok: true }`. Sin cookie ⇒ `{ ok: true }` idempotente, sin error ni escritura. Tras el logout, la cookie revocada **no autentica** en el siguiente request (`getSession()` ⇒ `null`).
+6. **AC-A6** **Registro sin auto-login y sin enumeración:** `registerAction` ejecuta la lógica de V6 (AC-G1…G8) y responde `{ ok: true }` **idéntico** en alta nueva y correo existente, **sin cookie** y sin `userId`. **Equivalencia observable del `202` — ACEPTADA por el DEV (2026-12-08):** una Server Action no emite status HTTP; se preserva el `202` como equivalente observable (misma respuesta `{ ok: true }` en ambas ramas, sin cookie, sin filtrar existencia). No se exige `202` literal ni se abre un Route Handler paralelo (un solo camino por operación; design §2bis.5). `assertRegistrationAllowed` corre **antes** de Argon2 y del `INSERT`; deny ⇒ `ACCESS_NOT_ALLOWED` sin usuario/token/correo. `recordRegistrationFacts` post-commit.
+7. **AC-A7** **Anti-enumeración uniforme:** login responde `INVALID_CREDENTIALS` a email inexistente / suspendido / anonimizado / borrado / password incorrecta (mismo `code`, sin `fields`, sin `detail` que distinga); registro responde igual en ambas ramas; ningún mensaje incluye email, `userId` ni nombres de tabla. Ningún log de las acciones contiene `password`, `token` ni email completo.
+8. **AC-A8** **Formularios cableados:** `src/features/auth-pages/components/login-form.tsx` y `register-form.tsx` invocan las acciones (pending/disabled durante el envío; `fields` del error se mapean a errores inline; `RATE_LIMITED` muestra espera; error genérico en el resto). Se elimina el `onSubmit` que solo hacía `preventDefault()` ("frontera prototipo: sin red / sin Server Action de auth"). El botón de Google/OAuth sigue **fuera de alcance**.
+9. **AC-A9** **`V-auth` bloquea todo el login, incluido Admin:** se declara que `requireAdmin` (`src/features/admin/data/admin-mutation.ts:73`, `src/features/entrega/actions/run-admin-action.ts:75`) y toda la UI de sesión (`/cuenta/*`, `/login`, `/register`, logout, estado de sesión del storefront) dependen de `V-auth`. Sin `V-auth` no hay sesión que crear: el admin tampoco puede entrar. Prohibido un bypass temporal (cookie/seed/`role` fijo) para “destrabar” Admin.
+10. **AC-A10** **Tests:** `tests/cuenta/auth-actions.test.ts` (nivel 3 gated PG): login ok escribe cookie y error nunca; deny pre-lookup ⇒ `ACCESS_NOT_ALLOWED` sin sesión creada; deny por usuario ⇒ sesión revocada y sin cookie; logout idempotente e invalida; registro respuesta idéntica en ambas ramas **sin cookie**; IP: `x-forwarded-for` spoofeado en el extremo izquierdo se ignora y sin hops confiables ⇒ `null`; assert estático de que no hay lectura directa de `x-forwarded-for` en `src/lib/auth/actions/**`; contrato de acción (code/status-equivalente) compartido con `specs/acceso`.
+11. **AC-A11** **Anti-enumeración temporal/observable (registro):** el registro no filtra la existencia del correo por tiempo ni por efectos observables. Ambas ramas ejecutan el mismo trabajo: Zod → rate limit → Turnstile → `assertRegistrationAllowed` → `hashPassword` (en la rama de correo existente se hashea un **hash señuelo** fijo para gastar el mismo CPU Argon2id) → TX con la misma forma (INSERT condicionado o rama genérica) → COMMIT → `recordRegistrationFacts` → envío de correo **post-commit** (verificación en alta nueva; aviso de cuenta existente en la rama existente). El test demuestra la **misma estructura de ejecución** en ambas ramas (mismo orden y mismo número de pasos observables: `hashPassword` invocado, envío después del commit, misma respuesta `{ ok: true }`), sin medir tiempos exactos.
 
 ### V1 — Migración `0010` (Must)
 
@@ -201,9 +234,9 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 
 ### V6 — Registro (Must)
 
-29. **AC-G1** `POST /api/auth/register` con `{ fullName, email, phone?, password, turnstileToken }`: Zod en servidor; Turnstile; rate limit; Argon2id (Acceso) en la misma frontera.
-30. **AC-G2** Correo ya existente (activo) ⇒ **misma** respuesta `202 { ok: true }` que un alta nueva; no se crea un segundo usuario ni se emite token para el existente, y se envía al titular un correo “tu cuenta ya existe / recuperá tu contraseña”. Nunca “este correo ya está registrado”.
-31. **AC-G3** Registro exitoso: `INSERT users (role='customer')` + token `email_verify` + envío post-commit; `email_verified_at` queda `NULL`. **No** se crea sesión (D10): la respuesta es `202 { ok: true }` genérica y el usuario inicia sesión después (D1 permite login sin verificar).
+29. **AC-G1** `registerAction` (Server Action, `src/lib/auth/actions/register.ts`) con `{ fullName, email, phone?, password, turnstileToken }`: Zod en servidor; Turnstile; rate limit; Argon2id (Acceso) en la misma frontera.
+30. **AC-G2** Correo ya existente (activo) ⇒ **misma** respuesta `{ ok: true }` que un alta nueva; no se crea un segundo usuario ni se emite token para el existente, y se envía al titular un correo “tu cuenta ya existe / recuperá tu contraseña”. Nunca “este correo ya está registrado”.
+31. **AC-G3** Registro exitoso: `INSERT users (role='customer')` + token `email_verify` + envío post-commit; `email_verified_at` queda `NULL`. **No** se crea sesión (D10): la respuesta es `{ ok: true }` genérica y el usuario inicia sesión después (D1 permite login sin verificar).
 32. **AC-G4** Rate limit de registro por IP y por correo normalizado (tabla). Turnstile inválido ⇒ `CAPTCHA_FAILED` sin crear usuario.
 33. **AC-G5** Mutación concurrente del mismo correo: el índice `uq_users_email_active` evita duplicados; el segundo request cae en la rama genérica (sin error 500).
 34. **AC-G6** No se otorga `reseller` por registro (rol `customer`); no se acepta `role` del body (allowlist de campos).
@@ -249,7 +282,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 ### Apply gate (proceso)
 
 57. **AC-PROC.1** `sdd-apply` **no** arranca hasta: (a) OK explícito del DEV a spec + design + tasks, y (b) `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/cuenta` (lo sella el DEV). Esta sesión **no** corre approve ni apply.
-58. **AC-PROC.2** **Orden de apply por dependencia real:** U1–U8 y U12 (migración, tokens, correo, verificación, reset, registro, shell, órdenes, ajustes) primero; **U9 (giftcards) y U11 (soporte)** **después** de que Entrega cierre su *content envelope* (`flattenForView`, `canRevealOrderContent`) y su chat (`conversations`). No se cablea U9/U11 contra módulos de Entrega inexistentes. Detalle en `tasks.md` (U0.4).
+58. **AC-PROC.2** **Orden de apply por dependencia real:** **`V-auth` PRIMERO (PR-0)**, sola — sin ella no hay sesión y no se puede probar ninguna otra unidad (ni Admin). Luego U1–U8 y U12 (migración, tokens, correo, verificación, reset, shell, órdenes, ajustes); **U9 (giftcards) y U11 (soporte)** **después** de que Entrega cierre su *content envelope* (`flattenForView`, `canRevealOrderContent`) y su chat (`conversations`). No se cablea U9/U11 contra módulos de Entrega inexistentes. Detalle en `tasks.md` (U0.4).
 
 ---
 
@@ -306,15 +339,17 @@ Nota: rate-limit multi-réplica sigue siendo deuda de Acceso; esta feature no la
 
 | Flujo | Disposición | Test |
 |---|---|---|
-| Login | **No se modifica**; se agrega banner/CTA de verificación en UI. `email_verified_at` no bloquea (D1) | No-regresión unit Acceso |
-| Registro | **EN SCOPE** (nuevo) | Nivel 3 + mutation |
+| Login | **Caso de uso NO se modifica**; el **transporte sí** (`V-auth`: `loginAction` sobre `login()`, `assertLoginAllowed` pre-credenciales, cookie post-commit). Se agrega banner/CTA de verificación en UI. `email_verified_at` no bloquea (D1) | Nivel 3 acción + no-regresión unit Acceso |
+| Logout | **EN SCOPE (nuevo, no existía):** `logoutAction` revoca la sesión actual + limpia cookie, idempotente | Nivel 3 (cookie revocada no autentica) |
+| Registro | **EN SCOPE** (nuevo, transporte por `registerAction`; sin Route Handler) | Nivel 3 + mutation |
+| Admin (`requireAdmin`) / UI de sesión | **DEPENDE de `V-auth`** (AC-A9): `requireAdmin` de Admin y de Entrega exige una sesión que solo `loginAction` crea. Sin `V-auth` no entra nadie, ni el admin. No hay bypass | Nivel 3 login → `requireAdmin` |
 | Sesiones / `revokeAllSessions` | **EN SCOPE** (consumo + variante “excepto actual”) | Nivel 3 + mutation |
 | Vínculo pedidos invitado | **EN SCOPE** (gate verificado; reusa `Link` de Checkout) | Nivel 3 IDOR + RECONCILIAR |
 | Checkout `recover` | **Comparte contrato** (Turnstile + genérico). No se edita Checkout | RECONCILIAR |
 | Billetera / ledger | **EN SCOPE lectura** | Nivel 2–3 allowlist |
 | Entrega-chat | **EN SCOPE lectura** (`conversations.user_id`) | Nivel 3 IDOR |
 | Contenido entregado | **EN SCOPE lectura** (reusa `flattenForView`) | Nivel 3 IDOR + no-store |
-| Antifraude (borde) | **EN SCOPE consumo** (`assertRegistrationAllowed` en registro, `recordRegistrationFacts` post-commit, `assertLoginAllowed` en reset/complete). No se reescribe el puerto | Nivel 3 (deny ⇒ sin usuario / sin sesión) |
+| Antifraude (borde) | **EN SCOPE consumo** (`assertRegistrationAllowed` en registro, `recordRegistrationFacts` post-commit, `assertLoginAllowed` en login (`userId:null` pre-credenciales + `userId` pre-cookie) y en reset/complete). No se reescribe el puerto | Nivel 3 (deny ⇒ sin usuario / sin sesión / sin cookie) |
 | Catálogo / precios | **FUERA** (no afectado) | Assert sin caché compartida |
 | Migración `0010` | **EN SCOPE** | Apply/rollback gated |
 
@@ -352,6 +387,8 @@ Nota: rate-limit multi-réplica sigue siendo deuda de Acceso; esta feature no la
 | `Q-CHECKOUT-LINK-CLAIM` | Contrato de `Link`/`claim` + `EMAIL_NOT_VERIFIED` | El bloque de órdenes se adapta al contrato real |
 | `Q-MIGRATION-0009` | Slot libre | `0010` reservado por el DEV |
 | `Q-ORDERS-CURRENCY` | `orders.currency` BOB\|USD depende de Checkout `0004` | DTO de monto soporta ambas; display por moneda |
+| `Q-NET-CLIENT-IP` | **CERRADO (2026-12-08):** `src/lib/net/client-ip.ts` está **commiteado en esta rama** (`feat/cuenta-app`, `102aae5`) | `V-auth` lo consume; U0.11 solo verifica que siga versionado. Prohibido duplicar el parser de `x-forwarded-for` |
+| `Q-ACCESO-LOGIN-HOOK` | **ACEPTADO por el DEV (2026-12-08)** tal como está: `assertLoginAllowed` no se cablea dentro de `login()` (Acceso cerrado) y el chequeo por usuario necesita `userId` | `V-auth` hace el pre-chequeo (`userId: null`) antes de credenciales y el chequeo por usuario **antes de escribir la cookie** (deny ⇒ revoca la sesión recién creada). No se modifica `login()` |
 
 > Cerrado: vendor = **Gmail SMTP** (`SMTP_HOST`/`SMTP_PORT`/`SMTP_SECURE`/`SMTP_USER`/`SMTP_PASS`). Captcha = **Cloudflare Turnstile**. Nombres env Turnstile site/secret = **NO VERIFICADO** (falla cerrada).
 
@@ -361,6 +398,9 @@ Nota: rate-limit multi-réplica sigue siendo deuda de Acceso; esta feature no la
 
 - No escribir código de app, ni tocar `package.json`/`schema.sql`/`.cursor/`/Dokploy.
 - No sellar gate ni ejecutar apply.
+- No reabrir Acceso: `login()` y las piezas de cookie/sesión se **consumen**, no se editan (enmienda 4).
+- No crear un Route Handler HTTP de login/registro en paralelo a `V-auth` (un solo camino por operación).
+- No resolver la IP con `x-forwarded-for` ad-hoc: solo `src/lib/net/client-ip.ts`.
 - No definir un segundo puerto de email.
 - No reimplementar chat ni vínculo de invitado.
 - No recargar billetera, no avatar, no 2FA, no país, no WhatsApp en cuenta.
@@ -374,16 +414,20 @@ Nota: rate-limit multi-réplica sigue siendo deuda de Acceso; esta feature no la
 
 | Decisión | Spec | Design | Tasks |
 |---|---|---|---|
+| D16 transporte de auth (`V-auth`, Acceso cerrado) | AC-A1…A11, D16, §Dependencias | §2bis | U-auth |
+| D17 `registerAction` + equivalencia del `202` aceptada | AC-A6, D17 | §2bis.5 | U-auth (absorbe U6) |
+| D18 `Q-ACCESO-LOGIN-HOOK` aceptado | AC-A4, D18 | §2bis.3/§15 | U-auth |
+| D19 anti-enumeración temporal (AC-A11) | AC-A11, D19 | §6.2 | U-auth (absorbe U6) |
 | D1 login sin verificar | AC-P2, AC-P4 | §2 | U4, U8 |
 | D2 cambio de correo diferido | Dif. #1, AC-P9 | §2, §12 | U12 |
 | D3 giftcards = contenido entregado | AC-P5, AC-P6 | §7 | U9 |
-| D4 registro en scope | AC-G1–G6 | §6 | U6 |
+| D4 registro en scope | AC-G1–G6 | §6 | U-auth (absorbe U6) |
 | D5 reset crea sesión nueva | AC-R3 | §8 | U5 |
 | D6 cambio revoca otras | AC-P9, AC-S | §8 | U12 |
 | D7 tabla `user_tokens` | AC-M1–M5 | §4 | U1 |
 | D8 política de contraseña | AC-R4, AC-G1 | §9 | U5, U6, U12 |
 | D9 correo post-commit | AC-E2 | §5 | U3, U4, U5 |
-| D10 registro sin auto-login | AC-G2, AC-G3 | §6 | U6 |
+| D10 registro sin auto-login | AC-G2, AC-G3 | §6 | U-auth (absorbe U6) |
 
 ---
 
