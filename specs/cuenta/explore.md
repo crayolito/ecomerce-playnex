@@ -6,7 +6,7 @@
 
 ---
 
-## 0. Memoria previa
+## Memoria previa consultada
 
 Engram no se invocó en esta sesión (`mem_*` no disponible en el catálogo dinámico; el CLI `engram` no se usó para no bloquear). Fuente de verdad = artefactos en disco + repo. Se releyó `specs/acceso/*` completo antes de escribir.
 
@@ -145,7 +145,9 @@ Decisiones **delegadas a esta spec** (se fijan y justifican en `spec.md`): si el
 
 ---
 
-## 7. Blast radius (flujos conectados)
+## Blast radius (codegraph)
+
+> Flujos conectados según la evidencia del repo (ver §3 y §9). El grafo quedó re-indexado como primer gate del recibo; las llamadas citadas abajo salen de `src/lib/**` y `src/features/**` ya leídos en esta fase.
 
 | Flujo conectado | ¿El cambio lo TOCA? | Test hoy | Nivel requerido |
 |---|---|---|---|
@@ -219,9 +221,29 @@ Segundo eje obligatorio: **concurrencia** (doble consumo de token), **tiempo** (
 
 ---
 
+## Propiedades del cambio
+
+Resumen de las propiedades que disparan controles de la constitución (todas ya sustentadas en las secciones de arriba):
+
+| Propiedad | ¿Aplica? | Dónde |
+|---|---|---|
+| **Toqué datos personales** (email, password, sesión, pedidos, ledger) | **Sí** | §1, §3, §5 — registro, verificación, reset, panel de cuenta |
+| **Migración de esquema** | **Sí, aditiva** (`0010`: tabla de tokens + índices únicos + función de purga; rollback con `DROP`) | §2, §8 |
+| **Contrato que cruza capas/servicios** | **Sí** — contrato de Server Action `{ ok: true, … }` / `{ ok: false, error: { code, correlationId, fields? } }` (enmienda 4 de `spec.md`) y DTO allowlist en lecturas | §6, §7 |
+| **Dinero** | **Lectura solamente** — saldo/ledger BOB, sin recarga ni escritura | §5, §7 |
+| **Auth / sesión** | **Sí** — registro, verificación de correo, recuperación, revocación selectiva vs total | §3, §6 |
+| **Runtime (edge/node)** | **Sí** — Route Handlers con pool Postgres (node), más el matcher del `src/proxy.ts` de Storefront | §4, §7 |
+| **Caché compartida** | **Sí** — `/cuenta/*` con `force-dynamic` + `no-store` y DTO allowlist | §7 (candidato #1) |
+| **Antifraude** | **Sí** — señales pre-login (userId null) y post-login antes de emitir cookie (D12/D13/D18) | §4, §7 |
+
+Preguntas abiertas de esta fase: las de §10 (`Q-CHECKOUT-EMAIL-PORT`, `Q-CHECKOUT-LINK-CLAIM`, `Q-MIGRATION-0009`, `Q-ORDERS-CURRENCY`). No se agregan nuevas sin evidencia.
+
+---
+
 ## 12. Lectura
 
-Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
-Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
 
 📚 Referencias: `db/migrations/0001_baseline.sql`, `db/migrations/0002_sessions.sql`, `.cursor/skills/database/schema/schema.sql`, `specs/acceso/{explore,spec,design,tasks}.md`, `specs/checkout/{explore,spec,design,STATUS}.md`, `specs/pagos/{spec,design,STATUS}.md`, `specs/antifraude/STATUS.md`, `specs/entrega-chat/{spec,design,STATUS}.md`, `specs/catalogo/STATUS.md`, `src/lib/**`, `src/features/account/**`, `src/features/auth-pages/**`, `data/{account,auth-pages,support}.ts`, `emails/**`, `package.json`, `.env.example`, `.cursor/sdd.paths.json`.

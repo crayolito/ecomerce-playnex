@@ -1,19 +1,53 @@
-import type { ReactNode } from "react";
-import { accountMocks } from "../../../../data/account";
-import { AccountLayout } from "@/features/account/components/account-layout";
+import { Suspense, type ReactNode } from "react";
+import { redirect } from "next/navigation";
+import { getPool } from "@/lib/db/pool";
+import { loadAccountSummary } from "@/lib/account/queries/account-summary";
+import { CuentaShell } from "@/features/cuenta/components/cuenta-shell";
+import { getCuentaSession } from "@/features/cuenta/lib/current-session";
 
 type CuentaRouteLayoutProps = {
   children: ReactNode;
 };
 
+/**
+ * Guard de `/cuenta` (AC-P1): sin sesión se redirige a `/login?next=/cuenta`.
+ * La lectura de cookies vive dentro de `<Suspense>` (cacheComponents).
+ */
 export default function CuentaRouteLayout({ children }: CuentaRouteLayoutProps) {
-  const { user } = accountMocks;
+  return (
+    <Suspense fallback={<CuentaShellFallback />}>
+      <CuentaRouteLayoutBody>{children}</CuentaRouteLayoutBody>
+    </Suspense>
+  );
+}
+
+async function CuentaRouteLayoutBody({ children }: CuentaRouteLayoutProps) {
+  const session = await getCuentaSession();
+  if (!session) redirect("/login?next=/cuenta");
+
+  const summary = await loadAccountSummary(getPool(), session.userId);
+  if (!summary) redirect("/login?next=/cuenta");
 
   return (
-    <div className="flex min-h-full flex-1 flex-col bg-bg text-text">
-      <AccountLayout role={user.rol} user={user}>
-        {children}
-      </AccountLayout>
+    <CuentaShell
+      fullName={summary.fullName}
+      email={summary.email}
+      emailVerified={summary.emailVerified}
+    >
+      {children}
+    </CuentaShell>
+  );
+}
+
+function CuentaShellFallback() {
+  return (
+    <div className="flex min-h-dvh flex-1 bg-bg" aria-busy="true" aria-live="polite">
+      <div className="hidden w-64 border-r border-surface lg:block" />
+      <div className="flex-1 space-y-4 p-6">
+        <div className="h-8 w-48 rounded-md bg-surface" />
+        <div className="h-24 w-full rounded-xl bg-surface" />
+        <div className="h-24 w-full rounded-xl bg-surface" />
+      </div>
     </div>
   );
 }

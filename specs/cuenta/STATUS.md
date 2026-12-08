@@ -201,4 +201,40 @@ Nombres env Turnstile site/secret = NO VERIFICADO (tabla de cruce; no es pregunt
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Referencias: specs/cuenta/{explore,spec,design,tasks}.md, specs/checkout/{spec,design,STATUS}.md, .env.example.
+Referencias: specs/cuenta/{explore,spec,design,tasks}.md, specs/checkout/{spec,design}, .env.example.
+
+---
+
+## 17. Apply — evidencia (2026-12-08, worktree `playnex-cuenta`)
+
+### 17.1 Implementado (Bloque A)
+
+| Unidad | Archivos | Estado |
+|---|---|---|
+| U-auth | `src/features/auth-pages/actions/{auth-core,auth-actions}.ts`, `login-form`, `register-form`, `turnstile-slot`, `lib/{device-fingerprint,action-error-message}`, `src/app/(auth)/login/page.tsx`, `tests/cuenta/auth-actions.test.ts` | OK — 13 tests verdes |
+| U1 | `db/migrations/0010_cuenta.sql`, `tests/cuenta/migration-0010.test.ts` | OK (apply/down/up gated por `playnex_test`) |
+| U2 | `src/lib/account/tokens/*` | OK (sin cambios de contrato) |
+| U3 | `src/features/cuenta/lib/{email,smtp-transport}.ts` | OK con reconciliación R-1 |
+| U4 | `email-verification.ts`, `src/app/api/account/email-verification/{confirm,resend}/route.ts`, `src/app/(auth)/verificar-correo/page.tsx`, `verify-email-{banner,confirm}.tsx` | OK — consume en POST, GET no gasta el token |
+| U5 | `password-reset.ts`, `change-password.ts`, `src/app/api/auth/password-reset/{request,complete}/route.ts`, `src/app/api/account/password/route.ts`, `src/app/(auth)/recuperar-contrasena/page.tsx` | OK |
+| U7 | `src/app/(cuenta)/cuenta/{layout,page}.tsx`, `queries/account-summary.ts`, `cuenta-shell.tsx` | OK — guard `getSession()` → `/login?next=` |
+| U8 | `src/app/(cuenta)/cuenta/ordenes/page.tsx`, `queries/account-orders.ts` | OK — cursor `(created_at,id)`, sin columnas internas |
+| U10 | `src/app/(cuenta)/cuenta/billetera/page.tsx`, `queries/account-wallet.ts` | OK — solo lectura, `balance` string |
+| U12 | `src/app/(cuenta)/cuenta/ajustes/page.tsx`, `src/app/api/account/profile/route.ts`, `profile-form.tsx`, `password-form.tsx` | OK — sin avatar/país/2FA |
+| U13 | `src/lib/errors/{codes,problem}.ts`, `src/lib/account/{rate-limit-keys,security-log,links}.ts` | OK |
+| U14 (parcial) | `scripts/run-cuenta-tests.mjs`, `package.json` (`test:cuenta` en `test:unit`), `tests/cuenta/*` | OK — mutation queda pendiente (17.3) |
+
+### 17.2 Reconciliaciones registradas en apply
+
+- **R-1 (U3):** el puerto `TransactionalEmail` de Checkout renderiza texto plano dentro del adapter (`subjectFor`/`renderText`); no consume archivos `emails/cuenta/*.tsx`. Se **omiten las plantillas TSX** para no dejar código muerto; el contrato (template + variables + `idempotencyKey`, envío post-commit, sin token en logs) se cumple.
+- **R-2 (paths de U-auth):** `loginAction`/`logoutAction`/`registerAction` viven en `src/features/auth-pages/actions/**` y no en `src/lib/auth/actions/**` como decía `tasks.md`: `.cursor/dependency-cruiser.cjs` prohíbe `src/lib/**` → `src/features/**` (error), y estas actions consumen Antifraude + Cuenta. Se agregaron señales `**/features/auth-pages/**`, `**/features/cuenta/**`, `**/lib/account/**`, `**/lib/net/**` a `.cursor/sdd.paths.json`.
+- **R-3 (V9/V11):** `/cuenta/giftcards` y `/cuenta/soporte-garantias` quedan **bloqueadas** por Entrega (U0.5). Se reemplazaron los mocks por un placeholder honesto (sin datos inventados) y se retiraron del sidebar.
+- **R-4 (wallet `amount`):** se conserva el signo de `wallet_ledger.amount` (design §10.5 decía “sin signo”): el panel muestra abono/cargo y quitar el signo perdería información de la fuente.
+
+### 17.3 Diferidos reales que quedan abiertos
+
+| Ítem | Motivo | Disparador |
+|---|---|---|
+| Mutation testing (design §13.3) | Requiere Stryker configurado por feature; `test:cuenta` cubre invariantes con `node:test` | Cierre de U14 |
+| Tests nivel 3 con PG de U4/U5/U7/U8/U10/U12 | Requieren `DATABASE_URL_TEST` (contenedor `playnex-pg-test-5434`) | Corrida con harness local |
+| U9/U11 | Bloqueadas por Entrega (D15) | Entrega cierra `content-envelope` + chat |

@@ -19,7 +19,7 @@
 - `src/features/cuenta/**`
 - `src/app/(cuenta)/**`
 - `src/app/(auth)/register/page.tsx`
-- `src/app/(auth)/login/page.tsx` (transporte real de login por `V-auth` + banner/estado de verificación)
+- `src/app/(auth)/login/page.tsx`
 - `src/app/(auth)/verificar-correo/**`
 - `src/app/(auth)/recuperar-contrasena/**`
 - `src/app/api/account/**`
@@ -28,7 +28,7 @@
 - `src/lib/auth/actions/**` (nuevo — `loginAction` / `logoutAction` / `registerAction`, enmienda 4)
 - `src/lib/net/**` (IP del cliente: **fuente única** `resolveClientIp`, enmienda 4)
 - `src/lib/session/**` (sesión por cookie: `setSessionCookie`/`clearSessionCookie`/`readSessionCookie` consumidos por `V-auth`; y `revokeAllSessionsExcept` aditivo, D6)
-- `src/features/auth-pages/**` (cableado de `login-form.tsx` y `register-form.tsx` al transporte de `V-auth`)
+- `src/features/auth-pages/**`
 - `src/lib/email/**` (consumo del puerto; **no** adapter real)
 - `emails/cuenta/**`
 - `tests/cuenta/**`
@@ -38,8 +38,6 @@
 > **`src/lib/auth/login.ts`, `src/lib/session/{cookie,cookie-options,create-session,get-session,revoke-session}.ts` NO se modifican**: `V-auth` los **consume** (Acceso cerrado). Solo es aditivo `revokeAllSessionsExcept` (D6) en `src/lib/session/revoke-all-sessions.ts`.
 
 > `sdd.paths.json` **no** se edita en esta sesión. El gate igual dispara por `db/migrations/**`, `**/app/**/auth/**` y `**/features/auth/**`; en apply se agrega la señal `**/features/cuenta/**` (tarea de apply, no de esta spec).
-
----
 
 ## Dependencias — estado real verificado en repo (2026-12-08)
 
@@ -436,9 +434,9 @@ Nota: rate-limit multi-réplica sigue siendo deuda de Acceso; esta feature no la
 **Aprobación DEV: APROBADA (2026-12-08).**
 Gate: **sellado** con `sdd-gate.mjs approve specs/cuenta` por instrucción explícita del DEV («hacelo todo vos»). Fase en curso: apply en `playnex-cuenta` (`feat/cuenta-app`).
 
-Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
-Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias: `specs/cuenta/explore.md`, `specs/acceso/{spec,design}.md`, `specs/checkout/{spec,design}.md`, `specs/pagos/design.md`, `specs/entrega-chat/{spec,design}.md`, `db/migrations/{0001,0002}`, `src/lib/**`, `error-contract`, `mutation-testing`, `test-infra`, `database/SKILL.md`.
 
-Aprobado por dev: 2026-12-08 sha256:bc7746909072
+Aprobado por dev: 2026-12-08 sha256:102feb1a7bf6

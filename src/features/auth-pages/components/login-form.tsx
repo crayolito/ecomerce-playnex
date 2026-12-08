@@ -1,15 +1,21 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useId, useState, type FocusEvent, type FormEvent } from "react";
 import type { AuthUiPreviewState } from "../../../../data/auth-pages.types";
+import type { ActionErrorShape } from "@/lib/errors/action-error";
 import { WordMark } from "@/components/word-mark";
+import { loginAction } from "../actions/auth-actions";
+import { authActionMessage, fieldServerError } from "../lib/action-error-message";
+import { getDeviceFingerprint } from "../lib/device-fingerprint";
 import { AuthBrandLogo } from "./auth-brand-logo";
 import { AuthSupportFooter } from "./auth-support-footer";
 import { PasswordInput } from "./password-input";
 
 type LoginFormProps = {
   preview: AuthUiPreviewState;
+  nextPath?: string;
 };
 
 function GoogleGlyph({ className }: { className?: string }) {
@@ -73,10 +79,13 @@ function SpinnerIcon({ className }: { className?: string }) {
   );
 }
 
-export function LoginForm({ preview }: LoginFormProps) {
+export function LoginForm({ preview, nextPath }: LoginFormProps) {
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [touched, setTouched] = useState({ email: false, password: false });
+  const [pending, setPending] = useState(false);
+  const [actionError, setActionError] = useState<ActionErrorShape | null>(null);
 
   const emailId = useId();
   const passwordId = useId();
@@ -88,18 +97,47 @@ export function LoginForm({ preview }: LoginFormProps) {
   const passwordEmpty = password.trim() === "";
   const requiredEmpty = emailEmpty || passwordEmpty;
 
+  const serverEmailError = fieldServerError(actionError, "email");
+  const serverPasswordError = fieldServerError(actionError, "password");
+
   const emailFieldError =
-    preview.showFieldError || (touched.email && emailEmpty);
+    preview.showFieldError || (touched.email && emailEmpty) || serverEmailError !== null;
   const passwordFieldError =
-    preview.showFieldError || (touched.password && passwordEmpty);
+    preview.showFieldError || (touched.password && passwordEmpty) || serverPasswordError !== null;
 
-  const isLoading = preview.showLoading;
+  const isLoading = preview.showLoading || pending;
   const submitDisabled = requiredEmpty || isLoading;
+  const showSubmitError = preview.showSubmitError || actionError !== null;
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    // Frontera prototipo: sin red / sin Server Action de auth.
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setTouched({ email: true, password: true });
+    setActionError(null);
+    if (requiredEmpty || pending) return;
+
+    setPending(true);
+    try {
+      const deviceFingerprint = await getDeviceFingerprint();
+      const result = await loginAction({
+        email: email.trim(),
+        password,
+        deviceFingerprint,
+      });
+      if (!result.ok) {
+        setActionError(result);
+        return;
+      }
+      const target = nextPath && nextPath.startsWith("/") ? nextPath : "/cuenta";
+      router.replace(target);
+      router.refresh();
+    } catch {
+      setActionError({
+        ok: false,
+        error: { code: "NETWORK_ERROR", correlationId: "" },
+      });
+    } finally {
+      setPending(false);
+    }
   }
 
   function scrollFieldIntoView(event: FocusEvent<HTMLElement>) {
@@ -187,7 +225,7 @@ export function LoginForm({ preview }: LoginFormProps) {
                 data-testid="field-error"
                 className="text-xs text-action"
               >
-                Este campo es requerido
+                {serverEmailError ?? "Este campo es requerido"}
               </p>
             ) : null}
           </div>
@@ -205,7 +243,7 @@ export function LoginForm({ preview }: LoginFormProps) {
                 </span>
               </label>
               <a
-                href="#"
+                href="/recuperar-contrasena"
                 className="inline-flex min-h-11 items-center text-xs font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
               >
                 ¿Olvidaste tu contraseña?
@@ -230,19 +268,21 @@ export function LoginForm({ preview }: LoginFormProps) {
                 data-testid="field-error"
                 className="text-xs text-action"
               >
-                Este campo es requerido
+                {serverPasswordError ?? "Este campo es requerido"}
               </p>
             ) : null}
           </div>
 
-          {preview.showSubmitError ? (
+          {showSubmitError ? (
             <p
               id={submitErrorId}
               role="alert"
               data-testid="submit-error"
               className="rounded-lg border border-action px-3 py-2 text-sm text-action"
             >
-              No pudimos iniciar sesión. Revisá tus datos e intentá de nuevo.
+              {actionError
+                ? authActionMessage(actionError.error.code)
+                : "No pudimos iniciar sesión. Revisá tus datos e intentá de nuevo."}
             </p>
           ) : null}
 
@@ -252,7 +292,7 @@ export function LoginForm({ preview }: LoginFormProps) {
             disabled={submitDisabled}
             aria-busy={isLoading || undefined}
             aria-describedby={
-              preview.showSubmitError ? submitErrorId : undefined
+              showSubmitError ? submitErrorId : undefined
             }
             className="elevate-interactive inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-action px-4 text-sm font-semibold text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100 disabled:hover:transform-none"
           >

@@ -6,11 +6,16 @@ import type {
   AuthUiPreviewState,
   CountryOption,
 } from "../../../../data/auth-pages.types";
+import type { ActionErrorShape } from "@/lib/errors/action-error";
 import { WordMark } from "@/components/word-mark";
+import { registerAction } from "../actions/auth-actions";
+import { authActionMessage, fieldServerError } from "../lib/action-error-message";
+import { getDeviceFingerprint } from "../lib/device-fingerprint";
 import { AuthBrandLogo } from "./auth-brand-logo";
 import { AuthSupportFooter } from "./auth-support-footer";
 import { PasswordInput } from "./password-input";
 import { PhoneInput } from "./phone-input";
+import { TurnstileSlot } from "../../cuenta/components/turnstile-slot";
 
 type RegisterFormProps = {
   preview: AuthUiPreviewState;
@@ -55,6 +60,10 @@ export function RegisterForm({
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [pending, setPending] = useState(false);
+  const [actionError, setActionError] = useState<ActionErrorShape | null>(null);
+  const [succeeded, setSucceeded] = useState(false);
   const [touched, setTouched] = useState({
     name: false,
     phone: false,
@@ -79,19 +88,27 @@ export function RegisterForm({
   const requiredEmpty =
     nameEmpty || phoneEmpty || emailEmpty || passwordEmpty;
 
-  const nameFieldError = preview.showFieldError || (touched.name && nameEmpty);
+  const serverNameError = fieldServerError(actionError, "fullName");
+  const serverPhoneError = fieldServerError(actionError, "phone");
+  const serverEmailError = fieldServerError(actionError, "email");
+  const serverPasswordError = fieldServerError(actionError, "password");
+  const serverCaptchaError = fieldServerError(actionError, "turnstileToken");
+
+  const nameFieldError =
+    preview.showFieldError || (touched.name && nameEmpty) || serverNameError !== null;
   const phoneFieldError =
-    preview.showFieldError || (touched.phone && phoneEmpty);
+    preview.showFieldError || (touched.phone && phoneEmpty) || serverPhoneError !== null;
   const emailFieldError =
-    preview.showFieldError || (touched.email && emailEmpty);
+    preview.showFieldError || (touched.email && emailEmpty) || serverEmailError !== null;
   const passwordFieldError =
-    preview.showFieldError || (touched.password && passwordEmpty);
+    preview.showFieldError || (touched.password && passwordEmpty) || serverPasswordError !== null;
 
-  const isLoading = preview.showLoading;
-  const submitDisabled = requiredEmpty || isLoading;
+  const turnstileEmpty = turnstileToken.trim() === "";
+  const isLoading = preview.showLoading || pending;
+  const submitDisabled = requiredEmpty || turnstileEmpty || isLoading;
+  const showSubmitError = preview.showSubmitError || actionError !== null;
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    // Frontera prototipo: sin red / sin Server Action de auth.
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setTouched({
       name: true,
@@ -99,6 +116,33 @@ export function RegisterForm({
       email: true,
       password: true,
     });
+    setActionError(null);
+    if (requiredEmpty || turnstileEmpty || pending) return;
+
+    setPending(true);
+    try {
+      const deviceFingerprint = await getDeviceFingerprint();
+      const result = await registerAction({
+        fullName: name.trim(),
+        email: email.trim(),
+        phone: phone.trim() || undefined,
+        password,
+        turnstileToken: turnstileToken.trim(),
+        deviceFingerprint,
+      });
+      if (!result.ok) {
+        setActionError(result);
+        return;
+      }
+      setSucceeded(true);
+    } catch {
+      setActionError({
+        ok: false,
+        error: { code: "NETWORK_ERROR", correlationId: "" },
+      });
+    } finally {
+      setPending(false);
+    }
   }
 
   function scrollFieldIntoView(event: FocusEvent<HTMLElement>) {
@@ -131,6 +175,25 @@ export function RegisterForm({
           </div>
         </div>
 
+        {succeeded ? (
+          <div
+            data-testid="register-success"
+            role="status"
+            className="rounded-lg border border-surface p-4"
+          >
+            <h2 className="text-lg font-semibold text-text">Revisá tu correo</h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              Te enviamos un enlace para verificar tu cuenta. Cuando lo
+              confirmes, podés iniciar sesión.
+            </p>
+            <Link
+              href="/login"
+              className="mt-4 inline-flex min-h-11 items-center font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            >
+              Ir a iniciar sesión
+            </Link>
+          </div>
+        ) : (
         <form className="flex flex-col gap-4" onSubmit={handleSubmit} noValidate>
           <div className="flex flex-col gap-1.5">
             <label htmlFor={nameId} className="text-sm font-medium text-text">
@@ -168,7 +231,7 @@ export function RegisterForm({
                 data-testid="field-error"
                 className="text-xs text-action"
               >
-                Este campo es requerido
+                {serverNameError ?? "Este campo es requerido"}
               </p>
             ) : null}
           </div>
@@ -201,7 +264,7 @@ export function RegisterForm({
                 data-testid="field-error"
                 className="text-xs text-action"
               >
-                Este campo es requerido
+                {serverPhoneError ?? "Este campo es requerido"}
               </p>
             ) : null}
           </div>
@@ -242,7 +305,7 @@ export function RegisterForm({
                 data-testid="field-error"
                 className="text-xs text-action"
               >
-                Este campo es requerido
+                {serverEmailError ?? "Este campo es requerido"}
               </p>
             ) : null}
           </div>
@@ -279,19 +342,28 @@ export function RegisterForm({
                 data-testid="field-error"
                 className="text-xs text-action"
               >
-                Este campo es requerido
+                {serverPasswordError ?? "Este campo es requerido"}
               </p>
             ) : null}
           </div>
 
-          {preview.showSubmitError ? (
+          <TurnstileSlot
+            onToken={setTurnstileToken}
+            showError={serverCaptchaError !== null}
+            errorId="register-captcha-error"
+            description="Completá el captcha para crear tu cuenta."
+          />
+
+          {showSubmitError ? (
             <p
               id={submitErrorId}
               role="alert"
               data-testid="submit-error"
               className="rounded-lg border border-action px-3 py-2 text-sm text-action"
             >
-              No pudimos crear la cuenta. Revisá los datos e intentá de nuevo.
+              {actionError
+                ? authActionMessage(actionError.error.code)
+                : "No pudimos crear la cuenta. Revisá los datos e intentá de nuevo."}
             </p>
           ) : null}
 
@@ -301,7 +373,7 @@ export function RegisterForm({
             disabled={submitDisabled}
             aria-busy={isLoading || undefined}
             aria-describedby={
-              preview.showSubmitError ? submitErrorId : undefined
+              showSubmitError ? submitErrorId : undefined
             }
             className="elevate-interactive inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-action px-4 text-sm font-semibold text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100 disabled:hover:transform-none"
           >
@@ -315,6 +387,7 @@ export function RegisterForm({
             )}
           </button>
         </form>
+        )}
 
         <p className="mt-6 text-center text-sm text-muted">
           ¿Ya tenés cuenta?{" "}

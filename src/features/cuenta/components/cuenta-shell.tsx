@@ -1,0 +1,153 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useState, type ReactNode } from "react";
+import { WordMark } from "@/components/word-mark";
+import { logoutAction } from "../../auth-pages/actions/auth-actions";
+
+type CuentaShellProps = {
+  fullName: string | null;
+  email: string;
+  emailVerified: boolean;
+  children: ReactNode;
+};
+
+const NAV = [
+  { href: "/cuenta", label: "Resumen" },
+  { href: "/cuenta/ordenes", label: "Órdenes" },
+  { href: "/cuenta/billetera", label: "Billetera" },
+  { href: "/cuenta/ajustes", label: "Ajustes" },
+] as const;
+
+/**
+ * Shell de `/cuenta` (U7): navegación propia sin Header/Footer públicos.
+ * No incluye secciones bloqueadas por Entrega (`giftcards`, `soporte-garantias`).
+ */
+export function CuentaShell({ fullName, email, emailVerified, children }: CuentaShellProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  async function handleLogout() {
+    setLoggingOut(true);
+    try {
+      await logoutAction();
+      router.replace("/login");
+      router.refresh();
+    } finally {
+      setLoggingOut(false);
+    }
+  }
+
+  const nav = (
+    <nav aria-label="Secciones de cuenta" className="flex flex-col gap-1 p-3">
+      {NAV.map((item) => {
+        const active = pathname === item.href;
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={() => setMobileOpen(false)}
+            aria-current={active ? "page" : undefined}
+            className={[
+              "inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium transition-[filter,background-color] duration-150 ease-out",
+              "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
+              active
+                ? "bg-action text-text"
+                : "text-muted hover:bg-surface hover:text-text hover:brightness-110",
+            ].join(" ")}
+          >
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+
+  const accountBlock = (
+    <div className="border-t border-surface p-3">
+      <div className="rounded-lg bg-surface p-3">
+        <p className="truncate text-sm font-semibold text-text">
+          {fullName ?? "Tu cuenta"}
+        </p>
+        <p className="truncate text-xs text-muted">{email}</p>
+        <p className="mt-1 text-xs text-muted">
+          {emailVerified ? "Correo verificado" : "Correo sin verificar"}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={handleLogout}
+        disabled={loggingOut}
+        className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-surface px-3 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:opacity-50"
+      >
+        {loggingOut ? "Saliendo…" : "Cerrar sesión"}
+      </button>
+    </div>
+  );
+
+  return (
+    <div data-testid="cuenta-shell" className="flex min-h-dvh flex-1 bg-bg text-text">
+      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-surface lg:flex">
+        <div className="flex items-center gap-2 px-4 py-4">
+          <WordMark sizeClassName="text-lg font-semibold tracking-tight" />
+        </div>
+        <div className="flex-1 overflow-y-auto">{nav}</div>
+        {accountBlock}
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-surface bg-surface/95 px-4 py-3 lg:hidden">
+          <button
+            type="button"
+            aria-expanded={mobileOpen}
+            aria-controls="cuenta-mobile-drawer"
+            aria-label="Abrir menú de cuenta"
+            onClick={() => setMobileOpen(true)}
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          >
+            <span aria-hidden="true">☰</span>
+          </button>
+          <p className="text-sm font-semibold text-text">Mi cuenta</p>
+        </header>
+
+        <div className="relative min-w-0 flex-1">{children}</div>
+      </div>
+
+      {mobileOpen ? (
+        <div
+          id="cuenta-mobile-drawer"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menú de cuenta"
+          className="fixed inset-0 z-40 lg:hidden"
+        >
+          <button
+            type="button"
+            aria-label="Cerrar menú"
+            className="absolute inset-0 bg-bg/80"
+            onClick={() => setMobileOpen(false)}
+          />
+          <div className="absolute inset-y-0 left-0 flex w-[min(18rem,88vw)] flex-col border-r border-surface bg-bg shadow-elevate-lg">
+            <div className="flex items-center justify-end px-3 pt-3">
+              <button
+                type="button"
+                aria-label="Cerrar menú de cuenta"
+                onClick={() => setMobileOpen(false)}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              >
+                <span aria-hidden="true">✕</span>
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {nav}
+              {accountBlock}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
