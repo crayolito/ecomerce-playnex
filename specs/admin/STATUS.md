@@ -12,9 +12,9 @@
 | Artefacto | Path | Estado | Contenido |
 |---|---|---|---|
 | Explore | `specs/admin/explore.md` | ✅ escrito | Evidencia de `schema.sql`/`0001`/`0002`, front mock, blast radius, matriz de cobertura, riesgo ALTO, `NV-ADM-*` |
-| Spec | `specs/admin/spec.md` | ✅ escrito + enmienda 2 | Problema, D1–D17, MoSCoW, AC-INV/ORD/CLI/DASH/CFG/SEC/PROC, testing + mutation, códigos, diferidos, NO VERIFICADO, superficies sin dueño (§11.1) |
-| Design | `specs/admin/design.md` | ✅ escrito + enmienda 2 | ADR-1..6, capas/paths, contratos, TX, queries, actions+errores, DTO/PII, migración, UI, mutation set, §13.1 |
-| Tasks | `specs/admin/tasks.md` | ✅ escrito + enmienda 2 | U0–U9, dependencias, mapa tarea→AC, bloqueos |
+| Spec | `specs/admin/spec.md` | ✅ escrito + enmienda 3 | Problema, D1–D18, MoSCoW, AC-INV/ORD (hasta AC-ORD-17)/CLI/DASH/CFG/SEC/PROC, testing + mutation, códigos, diferidos, NO VERIFICADO, §11.1 resuelta |
+| Design | `specs/admin/design.md` | ✅ escrito + enmienda 3 | ADR-1..7, capas/paths, contratos, TX, queries (incl. §6.3c), actions+errores, DTO/PII, migración, UI, mutation set, §13.1 resuelta |
+| Tasks | `specs/admin/tasks.md` | ✅ escrito + enmienda 3 | U0–U10, dependencias, mapa tarea→AC, bloqueos |
 | Status | `specs/admin/STATUS.md` | ✅ este archivo | Cierre de fase y traspaso a apply |
 
 **No se escribió código de aplicación.** Sin cambios en `package.json`, `schema.sql`, `.cursor/`, Dokploy ni specs vecinas.
@@ -34,6 +34,7 @@
 | **`/admin/inventario`** | Stock propio (importar/listar/anular) | **admin** | **Planificar** |
 | **`/admin/pedidos`** | Listado/detalle/despeje atención | **admin** | **Planificar** |
 | **`/admin/pedidos/reembolsos`** | Cola de solicitudes `requested` + decisión (aprobar/rechazar) | **admin** (superficie) + Pagos (ejecución) | **Planificar** |
+| **`/admin/pedidos` (pestaña "Pagos por confirmar")** | Confirmación manual de QR BOB (enmienda 3) | **admin** (superficie) + Pagos (`adminConfirmQrBobPayment`) | **Planificar (U10)** |
 | **`/admin/clientes`** | Usuarios/revendedores | **admin** | **Planificar** |
 | **`/admin`** | Dashboard | **admin** | **Planificar** |
 | **`/admin/configuracion`** | Consolidación de settings + `support_email`/`support_whatsapp` (enmienda 2) | **admin** | **Planificar** |
@@ -61,6 +62,7 @@
 | D15 | Sin API externa dentro de TX (import cifra/hashea local) | Fijada |
 | D16 | **Decisión de reembolsos en Admin ORD** (enmienda 1h): el admin aprueba/rechaza `refunds.status='requested'` en `/admin/pedidos/reembolsos`; Pagos ejecuta el dinero (`approveRefundRequest`/`rejectRefundRequest`). Registrado ⇒ billetera BOB; invitado ⇒ `original_method` manual (solo estado + `external_ref`) | Fijada |
 | D17 | **Acciones inexistentes** (enmienda 2): nada de eliminar pedidos/clientes, “marcar pagado” (solo Pagos confirma) ni “enviar credenciales” libre (solo Entrega entrega); se retiran del mock, sin sustituto | Fijada |
+| D18 | **Confirmación manual de QR BOB = Admin ORD, superficie** (enmienda 3): `confirmQrBobPaymentAction` (`requireAdmin` + RL + audit `admin.qr_confirm`) delega en Pagos `adminConfirmQrBobPayment`; monto de la DB; idempotente; `features/pagos` sin cambios | Fijada |
 
 ---
 
@@ -163,7 +165,14 @@ Vínculo con `specs/entrega-chat` (misma decisión DEV). Cambios:
 - **Contacto del admin en CFG:** `store_settings.support_email`/`support_whatsapp` editables en `/admin/configuracion` (E.164/email o `NULL`), leídos en `/pedido` y `/soporte`; `updateSupportContactAction` (design §7), **AC-CFG-6**, tasks U6.9/6.10. Depende de DDL 0007 (`NV-ADM-9` → “no disponible” si no está aplicada).
 - **AC-SEC-9:** **cada** action valida rol en servidor; `AdminGuard` de cliente es cosmético y su bypass (POST/RSC directo) devuelve 401/403. Matriz action→test 401/403 con test de regresión que falla si falta una action (tasks 7.8/8.8).
 - **AC-PROC-2:** `WIRE` depende del **APPLY de Acceso** (`getSession` real); sin él, `BLOQUEADO-U7` y no se cablea contra mocks.
-- **Superficies sin dueño (§13.1):** `Q-ADM-START-PAYMENT` y `Q-ADM-QR-MANUAL` **ABIERTAS** — ninguna spec asigna la superficie que dispara `start-payment` ni la pantalla/action de confirmación manual de QR (Pagos define la operación, no la UI). Admin **no** las implementa ni simula.
+- **Superficies sin dueño (§13.1):** ~~`Q-ADM-START-PAYMENT` y `Q-ADM-QR-MANUAL` ABIERTAS~~ → **RESUELTAS en la enmienda 3** (abajo).
+- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**.
+
+### Enmienda 3 (2026-12-08) — superficies resueltas y QR manual
+
+- **`Q-ADM-START-PAYMENT` → Storefront** (`POST /api/orders`, `POST /api/orders/[token]/payment`): Admin **no** participa ni agrega unidad.
+- **`Q-ADM-QR-MANUAL` → Admin ORD (U10, AC-ORD-17):** `confirmQrBobPaymentAction` + pestaña "Pagos por confirmar" en `/admin/pedidos`. Expone los errores **reales** de `adminConfirmQrBobPayment` (`qr-bob.ts:39-87`): `ORDER_NOT_FOUND` 404, `FORBIDDEN` 403 (método ≠ `qr_bob`), `ORDER_NOT_PAYABLE` 409; doble confirmación ⇒ `alreadyConfirmed:true` sin segundo job; monto solo de `payments.amount_expected`. **No** se modifica `features/pagos`.
+- **Dependencia:** APPLY de Acceso (`requireAdmin`/`getSession` real) ⇒ `BLOQUEADO-U10` hasta entonces. Es la dependencia que cierra la venta `qr_bob` de punta a punta (`GL-SF-1` de Storefront).
 - Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**.
 
 ---

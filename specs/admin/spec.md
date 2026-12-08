@@ -5,6 +5,8 @@
 > **Única escritura de esta fase:** artefactos en `specs/admin/`. Sin código, sin `package.json`, sin `schema.sql`, sin `.cursor/`, sin Dokploy, sin `sdd-gate approve`, sin `sdd-apply`.
 > **Aprobación DEV: PENDIENTE** · **Gate sin sellar**.
 >
+> **Enmienda 3 (2026-12-08):** se resuelven las dos superficies sin dueño de §11.1. **`Q-ADM-START-PAYMENT` → Storefront** (Admin no participa: el disparo vive en `POST /api/orders` / `POST /api/orders/[token]/payment`). **`Q-ADM-QR-MANUAL` → Admin ORD**: Action wrapper (`requireAdmin` + rate limit + auditoría + idempotencia) sobre `adminConfirmQrBobPayment` (Pagos, sin cambios) + pantalla "Pagos por confirmar" en `/admin/pedidos` (AC-ORD-17, §5.2). Depende del **APPLY de Acceso** (`getSession` real) igual que el resto de ORD. Es la dependencia que cierra la venta QR de punta a punta en Storefront (`GL-SF-1`).
+>
 > **Enmienda 2 (2026-12-08):** prohibidas por diseño **eliminar pedidos**, **eliminar clientes**, **“marcar pagados”** (el pago lo confirma **solo** Pagos) y **“enviar credenciales”** libre; se retiran del mock (AC-ORD-13..15, D17). Contacto del admin (`store_settings.support_email`/`support_whatsapp`) editable en **CFG** y WhatsApp opcional del invitado visible **solo** en ORD (dependencia de Entrega `0007`). Toda action valida rol **en servidor** (AC-SEC-9). Superficies sin dueño registradas en §11.1.
 
 ---
@@ -63,6 +65,7 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 | **D14** | **Dinero** siempre `numeric` (string en DTO), **nunca** float; **todo** en UTC (`timestamptz`). Ventas **por moneda**, sin sumar BOB con USD. |
 | **D15** | **Sin API externa dentro de una transacción.** La importación cifra/hashea **local** (no es API externa); no se llama a Vemper ni a pasarelas desde admin. |
 | **D16** | **Decisión de reembolsos = Admin ORD (enmienda 1h).** El admin aprueba o rechaza `refunds.status='requested'` desde `/admin/pedidos/reembolsos`. Admin es **superficie**; la ejecución (lock, ledger, idempotencia) vive en **Pagos** (`approveRefundRequest`/`rejectRefundRequest`). Admin **no** calcula montos: usa `refunds.amount_bob`/`destination` ya fijados al solicitar. Usuario registrado ⇒ billetera BOB; invitado ⇒ `original_method` manual (solo estado + `external_ref`). Ítem ya `delivered`: la solicitud existe y la decisión es solo del admin. |
+| **D18** | **Confirmación manual de QR BOB = Admin ORD (enmienda 3).** La operación de dinero sigue siendo de **Pagos** (`adminConfirmQrBobPayment`, `qr-bob.ts:39-87`: lock `FOR UPDATE`, exige `method_code='qr_bob'`, delega en `confirmPayment` dentro de la misma TX y escribe `audit_log payments.qr_bob.confirm`). Admin aporta **solo la superficie**: Action `confirmQrBobPaymentAction` con `requireAdmin` + rate limit + audit de la acción y la pestaña "Pagos por confirmar" en `/admin/pedidos`. El monto se usa de `payments.amount_expected` (nunca del cliente). Idempotente por `paymentId`. `features/pagos` **no se modifica**. Depende del APPLY de Acceso. |
 | **D17** | **Acciones inexistentes (enmienda 2, no reabrir):** el panel **no** elimina pedidos ni clientes, **no** “marca pagado” (solo Pagos confirma) y **no** envía credenciales libremente (solo Entrega entrega). No se implementan endpoints ni actions; se **retiran del mock**. Sustitutos permitidos: estados (`void`/`cancelled`/`rejected`), suspender/reactivar, el flujo de Entrega y la confirmación de pago **de Pagos** |
 
 ---
@@ -89,6 +92,8 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
   - Pedidos por estado; ventas **por moneda** (BOB y USD separadas); ítems `awaiting_manual` vencidos; stock bajo; saldo del proveedor; cola antifraude; aviso de tipo de cambio faltante.
 - **CFG — Configuración consolidada**
   - Índice de qué setting edita qué pantalla (sin duplicar Catálogo A4/A-FX ni Antifraude); editable aquí **solo** lo que pertenece a admin (`low_stock_threshold`) más **el contacto público de soporte** (`store_settings.support_email`, `support_whatsapp`, enmienda 2) que se muestra en `/pedido` y `/soporte`; aviso visible si no hay tipo de cambio.
+- **ORD (enmienda 3) — Confirmación manual de QR BOB**
+  - Pestaña "Pagos por confirmar" (`qr_bob` en `created|pending`) + Action idempotente `confirmQrBobPaymentAction` que delega en Pagos; monto solo de la DB; 401/403/404/409 reales; doble confirmación no duplica job ni dinero (AC-ORD-17).
 - **SEC — Transversal**
   - Authz `admin` en servidor en **cada** acción; rate limit; `audit_log` sin datos sensibles; IDOR/BFLA testeados; DTO allowlist; `no-store`.
 - **WIRE — Authz real del panel**
@@ -161,8 +166,15 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 25. **AC-ORD-11 (ítem ya `delivered`)** La cola **incluye** las solicitudes sobre ítems `order_items.fulfillment_status='delivered'` y las marca visualmente ("ítem ya entregado"). No se resuelven automáticamente ni revierten la entrega: la decisión es **solo** del admin y sigue AC-ORD-8/9. Un ítem no entregado (`awaiting_manual|failed`) usa exactamente la misma cola.
 26. **AC-ORD-12 (authz/RL/audit + concurrencia)** Aprobar y rechazar exigen `role='admin'` en servidor, rate limit (`admin:refund-approve:*`, `admin:refund-reject:*`) y `audit_log` con `actor_user_id`, `entity_type='refund'`, `entity_id`, `ip`; sin email, sin monto del cliente, sin contenido. `refundId` inexistente ⇒ `REFUND_NOT_FOUND` (404, sin filtrar). Dos aprobaciones concurrentes ⇒ **una** fila en `wallet_ledger` y la segunda recibe 409. Tests IDOR/BFLA: sin sesión 401, `customer`/`reseller` 403, input extra ignorado.
 26b. **AC-ORD-13 (no se elimina nada)** **No existe** action/endpoint de eliminar pedidos ni clientes; cualquier `DELETE` simulado se rechaza por allowlist (`VALIDATION_FAILED` 422) y, si se intentara sobre el repositorio, la fila sigue existiendo. Sustitutos: estados (`cancelled`/`expired`, `void`, `rejected`) y suspensión/reactivación de usuario. Test: el mock deja de ofrecer “Eliminar seleccionados” en pedidos y clientes; `grep -R "Eliminar pedidos\|Eliminar clientes" src/features/admin` vacío tras el retiro (tasks U-RET).
-26c. **AC-ORD-14 (“marcar pagado” no existe)** Ninguna action admin escribe `orders.status` ni `payments.status`: el pago lo confirma **solo Pagos** (`confirmPayment`/webhook/consulta o confirmación manual de QR de `specs/pagos/spec.md:79`). Un intento con `status='paid'` en el body se rechaza (`ORDER_STATUS_READONLY` 422) y no escala privilegios. Test: mock sin la acción “Marcar pagado”; POST manipulado ⇒ 422 sin cambio en BD.
+26c. **AC-ORD-14 (“marcar pagado” no existe)** Ninguna action admin escribe `orders.status` ni `payments.status` por sí misma: el pago lo confirma **solo Pagos** (`confirmPayment`/webhook/consulta o la confirmación manual de QR de `specs/pagos/spec.md:79`). La **única** excepción es AC-ORD-17, que delega la mutación en `adminConfirmQrBobPayment` (Pagos, misma TX y audit de Pagos). Un intento con `status='paid'` en el body se rechaza (`ORDER_STATUS_READONLY` 422) y no escala privilegios. Test: mock sin la acción “Marcar pagado”; POST manipulado ⇒ 422 sin cambio en BD.
 26d. **AC-ORD-15 (“enviar credenciales” libre no existe)** Admin **no** redacta ni envía credenciales: solo Entrega entrega (cifra, enruta y audita). No hay action de envío desde admin; el mock de `admin-entregas-view.tsx` (“Credenciales enviadas”, “Marcar como entregado y notificar”) se retira. Test: no existe ruta/action de envío y el DOM admin no ofrece el control.
+26f. **AC-ORD-17 (confirmación manual de QR — `Q-ADM-QR-MANUAL` RESUELTA)**  
+    - **Superficie:** `/admin/pedidos` gana la pestaña **"Pagos por confirmar"**: lista de `payments` con `method_code='qr_bob'` y `status IN ('created','pending')` (orden por `created_at ASC`), con `public_code` del pedido, `amount_expected` (string), `currency`, `created_at`, `expires_at` y `legible` de vencido. Paginado en servidor. `no-store`.
+    - **Action** `confirmQrBobPaymentAction({ paymentId })` (`'use server'`): 1) `requireAdmin()` en servidor (AC-SEC-9); 2) Zod allowlist: **solo** `paymentId` UUID — el monto **jamás** llega del cliente; 3) rate limit `admin:qr-confirm:*` 60/h por actor; 4) abre TX y llama **Pagos** `adminConfirmQrBobPayment(client, { paymentId, adminUserId, ip })` (`qr-bob.ts:39-87`) — **Admin no escribe** `payments`/`orders`; 5) `COMMIT`; 6) devuelve `{ paymentId, orderId, alreadyConfirmed }`.
+    - **Códigos reales de la lib (sin inventar):** `paymentId` inexistente → `ORDER_NOT_FOUND` 404; método ≠ `qr_bob` → `FORBIDDEN` 403; pago en estado terminal no confirmado (`expired|failed|mismatch`) → `ORDER_NOT_PAYABLE` 409 (lo emite `confirmPayment` tras el lock); pago ya `confirmed` → **idempotente** `alreadyConfirmed:true` (no error, no doble audit de dinero); pedido fuera de `pending_payment` → `ORDER_NOT_PAYABLE` 409. La mutación usa el `amount_expected` de la DB, nunca un monto cliente.
+    - **Auditoría:** la escribe Pagos (`payments.qr_bob.confirm` con `actor_user_id`, `before/after`, `ip`) **en la misma TX**; Admin **no** duplica el evento de dinero. El wrapper solo registra el evento de seguridad de la acción (`admin.qr_confirm` con `actorUserId`, `ip`, `correlationId`, `orderId` — sin email ni monto). Nunca loguea `display_payload`/`qr_payload`.
+    - **Concurrencia (TOCTOU):** dos confirmaciones simultáneas ⇒ el `FOR UPDATE` de `adminConfirmQrBobPayment` serializa; la segunda recibe `alreadyConfirmed:true` y **no** duplica el `jobs 'order.paid'` (dedup `order.paid:<orderId>` ya existente).
+    - **Tests (nivel 3, PG real):** (a) confirmar `qr_bob pending` ⇒ `payments.status='confirmed'`, `orders.status='paid'`, 1 job `order.paid`, audit `payments.qr_bob.confirm`; (b) doble confirmación ⇒ 2.ª `alreadyConfirmed:true`, 1 job, 1 fila `wallet_ledger`/ninguna; (c) **monto:** body con `amount` extra ⇒ 422 `VALIDATION_FAILED` y el pago se confirma con `amount_expected` de la DB; (d) **IDOR/BFLA:** sin sesión 401, `customer`/`reseller` 403, `paymentId` inexistente 404, pago de otro método 403; (e) pago `expired` ⇒ 409 `ORDER_NOT_PAYABLE`; (f) la pestaña no lista `wallet`/`binance_pay`.
 26e. **AC-ORD-16 (WhatsApp del invitado — solo Admin ORD)** Si existe, `refunds.guest_whatsapp` (opcional, E.164, capturado por Entrega-Chat) se muestra **solo** en la cola de reembolsos (Admin ORD) y en el detalle de la solicitud; **nunca** en listados de pedidos, DTO de cliente, `audit_log` ni logs. No es editable desde admin (solo lectura). Se purga a los 30 días del estado terminal (`purge_refund_guest_contact`, Entrega `0007`). Tests: DTO de pedido sin el campo; audit sin el valor.
 
 ### 5.3 CLI — Clientes / revendedores
@@ -223,6 +235,7 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 | Cambios de rol/estado de usuario | **3** | **concurrencia** + contrato (constraints `ck_reseller_*`) | **Sí** |
 | Despeje `needs_attention` | 2–3 | invariante (no re-eleva; monótono hacia abajo solo admin) | No |
 | Decisiones de reembolso (aprobar/rechazar) | **3** | **concurrencia** (2 aprobaciones ⇒ 1 asiento) + contrato (404/409) + invitado sin ledger | **Sí** (guardas del caso de uso en Pagos) |
+| Confirmación manual QR (`confirmQrBobPaymentAction`, AC-ORD-17) | **3** | **concurrencia** (doble confirmación ⇒ `alreadyConfirmed`, 1 job) + contrato (monto solo de DB; 401/403/404/409) | No (el caso de uso de dinero es de Pagos, ya mutado allí) |
 | Dashboard (ventas por moneda) | **3** | invariante (no mezcla BOB/USD; excluye estados sin dinero) | **Sí** |
 | Config (`low_stock_threshold`) | 2 | contrato | No |
 | Authz de cada acción (IDOR/BFLA) | 2–3 | contrato de error (401/403/404/409) | No |
@@ -274,6 +287,8 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 
 Se reutilizan `UNAUTHENTICATED` (401), `FORBIDDEN` (403), `RATE_LIMITED` (429), `VALIDATION_FAILED` (422).
 
+**AC-ORD-17 no introduce códigos nuevos:** usa los **reales** de Pagos (`qr-bob.ts`/`confirm-payment.ts`): `ORDER_NOT_FOUND` 404, `FORBIDDEN` 403 (método ≠ `qr_bob`), `ORDER_NOT_PAYABLE` 409 (estado terminal no confirmado o pedido ya no `pending_payment`).
+
 ---
 
 ## 9. Migración `0009`
@@ -314,17 +329,17 @@ Ninguno bloquea el primer hito. Condición de retomada de DIF-1 queda escrita en
 
 Se resuelven en `U0` (preflight de lectura). **No** se asume ninguno.
 
-### 11.1 Superficies sin dueño (enmienda 2 — no se inventa dueño)
+### 11.1 Superficies sin dueño — enmienda 3: ambas RESUELTAS
 
-Verificado contra el repo y las specs: ninguna spec registra estas superficies; **no** se asignan a Admin sin AC explícito.
+Verificado contra el repo y las specs (V3: `qr-bob.ts:39-87`; callers actuales = solo tests).
 
-| Superficie | Qué dice hoy el repo/specs | Dueño registrado | Estado |
+| Superficie | Qué dice el repo/specs | Dueño registrado | Estado |
 |---|---|---|---|
-| **Iniciar pago (`start-payment`)** | Dominio en Pagos (`src/features/payments/lib/start-payment.ts:49`); Checkout lo compone en `createOrder`. **Ninguna spec registra la superficie** (route handler/action/UI) que dispara “pagar” | **Ninguno** | **PREGUNTA ABIERTA `Q-ADM-START-PAYMENT`** — candidato natural: Checkout/Storefront; Admin **no** la aloja |
-| **Confirmación manual de pago QR** | `specs/pagos/spec.md:79`: “el admin **confirma manualmente** pago QR + `audit_log` (idempotente)”; el estado/pago lo escribe Pagos. No hay pantalla ni action en `src/` (`grep confirmar` en admin/payments = vacío) | **Ninguno** (Pagos define la operación, no la UI) | **PREGUNTA ABIERTA `Q-ADM-QR-MANUAL`** — si Admin ORD la aloja, requiere AC propio + puerto de Pagos (Admin no muta `orders.status`); no entra en este ciclo |
+| **Iniciar pago (`start-payment`)** | Dominio en Pagos (`start-payment.ts:49`); Checkout lo compone en `createOrder` | **Storefront** (`specs/storefront` D2/§4.3: `POST /api/orders` y `POST /api/orders/[token]/payment`; T12/T14) | **RESUELTA `Q-ADM-START-PAYMENT`** — Admin **no** participa |
+| **Confirmación manual de pago QR** | Pagos define la operación (`specs/pagos/spec.md:79`; `adminConfirmQrBobPayment` en `qr-bob.ts:39-87`, hoy sin caller de producción) | **Admin ORD** (AC-ORD-17: action wrapper + pestaña "Pagos por confirmar"); Pagos sigue siendo dueño de la mutación | **RESUELTA `Q-ADM-QR-MANUAL`** — depende del APPLY de Acceso (`requireAdmin`/`getSession`) y no cambia `features/pagos` |
 | **Aprobación de reembolsos** | Admin ORD decide (`/admin/pedidos/reembolsos`), Pagos ejecuta | **Admin ORD** (D16, AC-ORD-7..12) | **RESUELTA** — se referencia como dependencia (`NV-PAG-REFUND-APPROVE`) |
 
-**Regla:** mientras `Q-ADM-START-PAYMENT`/`Q-ADM-QR-MANUAL` sigan abiertas, Admin **no** implementa ni simula esas acciones (ni en el mock). El mock de confirmación de pago se retira igual que “Marcar pagado” (AC-ORD-14).
+**Regla:** la action de AC-ORD-17 es **wrapper**: valida rol, aplica rate limit, abre TX y delega en Pagos. Admin **no** duplica la escritura de `payments`/`orders` ni el `audit_log` de dinero; el mock "Marcar pagado" sigue retirado (AC-ORD-14).
 
 ---
 
@@ -340,7 +355,7 @@ Verificado contra el repo y las specs: ninguna spec registra estas superficies; 
 
 **Propuesta:** aceptar como **deuda explícita** (DIF-1..DIF-3), tal como el DEV ya decidió para la cancelación.
 
-**Enmienda 2 — preguntas abiertas adicionales** (no son deuda aceptada; son dueño faltante, ver §11.1): `Q-ADM-START-PAYMENT` (superficie que dispara “pagar”) y `Q-ADM-QR-MANUAL` (pantalla/action de confirmación manual de QR). Admin no las implementa ni las simula hasta que el DEV decida el dueño.
+**Enmienda 2 — preguntas abiertas adicionales:** ~~`Q-ADM-START-PAYMENT` y `Q-ADM-QR-MANUAL`~~ → **ambas RESUELTAS en la enmienda 3** (§11.1): iniciar pago es de Storefront; la confirmación manual de QR es de Admin ORD (AC-ORD-17), sin tocar Pagos.
 
 ---
 

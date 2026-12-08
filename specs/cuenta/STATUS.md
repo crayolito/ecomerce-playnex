@@ -12,9 +12,9 @@
 | Artefacto | Path | Estado | Contenido |
 |---|---|---|---|
 | Explore | specs/cuenta/explore.md | escrito + enmienda | Schema real, Acceso, front mock, blast radius, riesgo ALTO, Gmail SMTP + Turnstile cerrados |
-| Spec | specs/cuenta/spec.md | escrito + enmienda 2 | D1-D10, E1-E2, MoSCoW, AC, diferidos (migrar vendor = #2), NO VERIFICADO |
-| Design | specs/cuenta/design.md | escrito + enmienda | DDL 0010, puerto correo (vendor Gmail), Turnstile siteverify |
-| Tasks | specs/cuenta/tasks.md | escrito + enmienda 2 | U0-U14 (+U14b retiro de UI), preflight Turnstile/Gmail, tests captcha |
+| Spec | specs/cuenta/spec.md | escrito + enmienda 3 | D1-D15, E1-E2, MoSCoW, AC (AC-S6 con headers delegados), diferidos, NO VERIFICADO |
+| Design | specs/cuenta/design.md | escrito + enmienda 3 | DDL 0010, puerto correo (Gmail), Turnstile siteverify, §11.2 con proxy de Storefront |
+| Tasks | specs/cuenta/tasks.md | escrito + enmienda 3 | U0-U14 (+U0.10 headers, U4/U5 con evidencia de headers), preflight Turnstile/Gmail, tests captcha |
 | Status | specs/cuenta/STATUS.md | este archivo | Cierre + tabla de cruce correo/captcha |
 
 No se escribio codigo de aplicacion. Sin cambios en package.json, schema.sql, .cursor/, Dokploy, ni specs fuera de checkout+cuenta.
@@ -52,6 +52,7 @@ No se escribio codigo de aplicacion. Sin cambios en package.json, schema.sql, .c
 | R3 | IDOR/BOLA en lecturas | Filtro session.userId; RESOURCE_NOT_FOUND |
 | R4 | Fuga contenido entregado | Listado sin contenido; reveal on demand; no-store |
 | R5 | Cache compartida | force-dynamic + no-store |
+| R11 | Rutas con token sin `no-referrer`/`no-store` (enmienda 3) | Dependencia de Storefront: `/verificar-correo` y `/recuperar-contrasena` van al matcher de su `src/proxy.ts` (AC-SF-18); Cuenta **no** crea middleware propio. Test HTTP en HTML y `?_rsc=` (U0.10/U4/U5) |
 | R6 | Llamada externa en TX | Envio post-commit |
 | R7 | Puerto TransactionalEmail sin codigo | Firma alineada; mapper; RECONCILIAR |
 | R8 | Tocar Acceso | Solo agrega revokeAllSessionsExcept |
@@ -151,6 +152,15 @@ Nombres env Turnstile site/secret = NO VERIFICADO (tabla de cruce; no es pregunt
 - **E1 (AC-P8, AC-P10):** `/cuenta/*` **no** tiene canal WhatsApp. El WhatsApp es solo dato de contacto del reembolso del invitado (Entrega-Chat, E.164, visible solo en Admin ORD, purgado a 30 días, `Q-REFUND-GUEST-CONTACT` ya resuelta) y `store_settings.support_whatsapp` visible en `/pedido` y `/soporte`. Corregidas `spec.md` (~6, ~79, V11, Won't, AC-P8), `design.md` §10.6 y §16.
 - **E2 (AC-P7, AC-P10):** se **retiran de la UI** recarga de billetera, 2FA, avatar y el mock de “crear ticket”; **crear ticket queda fuera de alcance** (la creación de solicitudes es de Entrega-Chat). La billetera consume `WalletDTO` (`balance` **string** + `ledger[]`) — `design.md` §10.5. Nueva unidad **U14b** (retiro de UI) y U10/U11 actualizadas; matriz §3 y pronóstico §5 alineados.
 - Sin cambios en `/chat/[id]`: esa ruta **no existe** tras la enmienda 1h; `/cuenta/soporte-garantias` abre el detalle en la superficie de Entrega-Chat (U11).
+- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**.
+
+---
+
+## 14. Enmienda 3 (2026-12-08) — headers de rutas con token
+
+- **C1 (AC-S6, AC-V6, §Dependencias, design §7.3/§11.2):** `/verificar-correo` y `/recuperar-contrasena` (el reset vive ahí; no hay `/reset`) se agregan al matcher del **único `src/proxy.ts` de Storefront** (`/verificar-correo/:path*`, `/recuperar-contrasena/:path*`), que emite `Cache-Control: no-store` + `Referrer-Policy: no-referrer` en HTML y RSC. Cuenta **no** crea `middleware.ts`, ni `headers()` en `next.config.ts`, ni declara `headers` como segment config (no existe; se retiró de design §7.3).
+- **Dependencia declarada:** Storefront es dueño del archivo; Cuenta solo verifica el matcher y que su página no pise headers. Si falta, `BLOQUEADO-U7-U8-headers` (U0.10), sin mecanismo alternativo.
+- **Tensión declarada:** estas rutas llevan el token en **query string** (link del correo), a diferencia del token-en-segmento de `/pedido`; se compensa con `no-referrer`, matcher propio y prohibición de loguear el query string.
 - Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**.
 
 ---

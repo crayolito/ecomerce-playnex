@@ -22,6 +22,8 @@
 
 > Si U0.2/U0.5 dan “no existe”, **no** se inventa: se implementa contra el contrato documentado y se abre RECONCILIAR con la fase dueña. Sin `TODO` en el código.
 
+| U0.10 | **Headers de rutas con token (enmienda 3):** verificar que el `src/proxy.ts` de Storefront incluya `/verificar-correo/:path*` y `/recuperar-contrasena/:path*` en el matcher. | Evidencia del matcher + test HTTP (HTML y `?_rsc=`) | Si falta ⇒ **no** crear `middleware.ts`/`headers()` en Cuenta: se abre dependencia con Storefront (`BLOQUEADO-U7-U8-headers`) |
+
 ---
 
 ## 1. Unidades de implementación (orden estricto)
@@ -65,8 +67,8 @@
 | Campo | Detalle |
 |---|---|
 | **Paths** | `src/lib/account/email-verification.ts`, `src/app/api/account/email-verification/{resend,confirm}/route.ts`, `src/app/(auth)/verificar-correo/page.tsx`, `src/features/cuenta/components/verify-email-banner.tsx`, tests |
-| **Qué** | Reenviar (sesión, rate limit, invalida anterior), confirmar (público, POST, TX: consume + `email_verified_at` monotónico), página con confirmación explícita (no consume en GET), `no-store` + `no-referrer` |
-| **Tests** | Reenvío invalida el previo; confirmar dos veces (idempotente); token vencido/usado/invalidado ⇒ mismo `TOKEN_INVALID`; escaneo del link no consume; log sin token |
+| **Qué** | Reenviar (sesión, rate limit, invalida anterior), confirmar (público, POST, TX: consume + `email_verified_at` monotónico), página con confirmación explícita (no consume en GET). `no-store` + `no-referrer` **vienen del `src/proxy.ts` de Storefront** (U0.10); la página solo `force-dynamic` y no pisa headers |
+| **Tests** | Reenvío invalida el previo; confirmar dos veces (idempotente); token vencido/usado/invalidado ⇒ mismo `TOKEN_INVALID`; escaneo del link no consume; log sin token; **headers presentes en HTML y `?_rsc=` de `/verificar-correo`** |
 | **AC** | AC-V1…V8, AC-S5, AC-S6 |
 | **Pronóstico** | ~170 líneas + página ~90 + tests ~180 |
 
@@ -77,7 +79,7 @@
 | **Paths** | `src/lib/account/password-reset.ts`, `src/lib/account/change-password.ts`, `src/lib/session/revoke-all-sessions.ts` (agregar `revokeAllSessionsExcept`), `src/app/api/auth/password-reset/{request,complete}/route.ts`, `src/app/api/account/password/route.ts`, `src/app/(auth)/recuperar-contrasena/page.tsx`, tests |
 | **Qué** | Solicitud genérica + Turnstile + rate limit; completar con TX única (consume → update hash → `revokeAllSessions` → **`assertLoginAllowed`** → `createSession`) y cookie post-commit; cambio de contraseña con actual y revocación selectiva |
 | **Reusa** | `hashPassword`, `verifyPassword`, `revokeAllSessions`, `createSession`, `setSessionCookie`, `readSessionCookie`, `assertLoginAllowed` (Antifraude) |
-| **Tests** | Respuesta idéntica para cuenta inexistente/suspendida/borrada; Turnstile: token inválido/ausente, siteverify `success:false`, timeout/red, secret ausente → `CAPTCHA_FAILED` sin crear token; fuera de TX; sin log del token; token inválido no cambia hash; reset revoca todo; **deny de `assertLoginAllowed` ⇒ rollback: token no consumido, hash sin cambiar, sin cookie**; cambio conserva la actual; concurrencia de dos cambios; `CURRENT_PASSWORD_INVALID` |
+| **Tests** | Respuesta idéntica para cuenta inexistente/suspendida/borrada; Turnstile: token inválido/ausente, siteverify `success:false`, timeout/red, secret ausente → `CAPTCHA_FAILED` sin crear token; fuera de TX; sin log del token; token inválido no cambia hash; reset revoca todo; **deny de `assertLoginAllowed` ⇒ rollback: token no consumido, hash sin cambiar, sin cookie**; cambio conserva la actual; concurrencia de dos cambios; `CURRENT_PASSWORD_INVALID`; headers de `/recuperar-contrasena` (HTML y `?_rsc=`) emitidos por el proxy de Storefront, no por la página |
 | **Mutation** | `password-reset.ts` (orden de operaciones) y `revoke-all-sessions.ts` |
 | **AC** | AC-R1…R8, AC-P9 (parte password), AC-Q2 |
 | **Pronóstico** | ~250 líneas + 2 páginas ~120 + tests ~260 |

@@ -3,6 +3,7 @@
 > Feature: `entrega-chat` · Fecha: 2026-12-03 · **Aprobación DEV: PENDIENTE** · Gate **sin sellar**
 > Fuentes: `explore.md` + `spec.md` + `db/migrations/{0001,0002}` + `specs/{antifraude,pagos,checkout,catalogo,acceso}` + `src/` + `data/`.
 > Propose embebido en §1 (opciones + elección). Riesgo **ALTO** → plan escalonado con rollback por paso.
+> **Enmienda 3 (2026-12-08):** headers de `/pedido/:path*` delegados al `src/proxy.ts` de Storefront (sin `next.config.ts` ni duplicado); Entrega exporta `OrderDeliveryViewDTO`/lector y `OrderDeliveryViewPort` para Storefront (§3).
 
 ---
 
@@ -126,6 +127,7 @@ src/features/entrega/
     provider-orders.ts  jobs.ts  settings.ts  audit.ts
   ports/
     provider-fulfillment-port.ts
+    order-delivery-view-port.ts   # contrato que consume Storefront (sin query propio)
   infra/
     keyring.ts              # wrapper server-only: consume el cargador único (ver abajo)
     advisory-lock.ts
@@ -147,12 +149,23 @@ app/api/chat/conversations/[id]/refund-requests/route.ts
 app/(cuenta)/cuenta/soporte-garantias/page.tsx   # UI registrado (superficie Cuenta)
 app/(shop)/pedido/[id]/page.tsx                  # UI invitado (token del segmento)
 app/(admin)/admin/conversaciones/page.tsx
-next.config.ts                                   # headers() para /pedido/:path*
+# headers de /pedido/:path*: los emite src/proxy.ts de STOREFRONT (dueño). Entrega NO toca next.config.ts
 ```
 
 Dependencias hacia adentro: `app` → `application` → `domain | data | ports`. `domain` **no** importa `pg`, `next/*`, `server-only`. `infra/keyring` sí es `server-only`.
 
 **Regla de no-import:** `features/chat` **no** importa `features/pagos` ni `features/checkout`; solo su puerto. `features/entrega` no importa adapters de proveedor.
+
+**Dueño del DTO de vista (enmienda 3).** `OrderDeliveryViewDTO` + `OrderDeliveryItemDTO` viven en `features/entrega/application/get-order-delivery-view.ts` (server-only) junto con el **único** query a `orders`/`order_items`/`deliveries`, el descifrado y la allowlist. Exportan:
+
+```ts
+// features/entrega/ports/order-delivery-view-port.ts
+type OrderDeliveryViewPort = {
+  getOrderDeliveryView(input: { orderId: string }): Promise<OrderDeliveryViewDTO>;
+};
+```
+
+Storefront implementa este puerto en su `GET /api/orders/[token]` (resuelve el token → `orderId` y delega) y en tests usa un stub con `content: null`. **No** existe un `order-delivery-view.ts` en `features/checkout` ni en `order-confirmation`: el duplicado queda prohibido (AC-E18).
 
 ### 3.1 Keyring (Unidad 0 — `Q-KEYRING-KEY-SOURCE` resuelto por diseño)
 
@@ -570,7 +583,7 @@ No altera `orders.status`, `needs_attention` ni `deliveries`. Es explícita y no
 | Superficie | Método | Auth | Notas |
 |---|---|---|---|
 | `/api/internal/jobs/fulfillment-tick` | POST | `CRON_SECRET` | Bearer timing-safe + advisory lock |
-| `/pedido/[id]` | GET (RSC) | sesión dueña o token en el **segmento** (nunca `?t=`) | `no-store` + `Referrer-Policy: no-referrer` (vía `headers()` de `next.config.ts`); DTO allowlist; sin analytics (AC-S9). Muestra el contacto de soporte de `store_settings` (solo lectura) |
+| `/pedido/[id]` | GET (RSC) | sesión dueña o token en el **segmento** (nunca `?t=`) | `no-store` + `Referrer-Policy: no-referrer` **desde `src/proxy.ts` de Storefront** (dueño; matcher `/pedido/:path*`), Entrega no los implementa; DTO allowlist; sin analytics (AC-S9). Muestra el contacto de soporte de `store_settings` (solo lectura) |
 | `deliverManualItem` (Action) | — | admin | `delivered_by` de sesión; audit; rate limit |
 | `retryFailedItem` (Action) | — | admin | `failed → pending` por allowlist (§6.7); audit `delivery.retry`; re-encola `order.release`; rate limit |
 | `releaseFailedItemStock` (Action) | — | admin | `reserved → void` con motivo (§6.8); audit `delivery.stock_released`; rate limit |
@@ -714,7 +727,7 @@ Harness: BD efímera local Docker / `playnex_test` (gated). Prohibido target QA/
 | P9 | **GL-1** variantes `provider_*` habilitadas | Verificado en repo: `v_variant_availability` devuelve disponible una variante `provider_*` con `provider_variants.is_active` (`0001_baseline.sql:724-741`) aunque Vemper no exista ⇒ hoy una compra puede terminar `failed(PROVIDER_PORT_UNAVAILABLE)` con el cliente ya pagado. Go-live exige `SELECT … FROM product_variants WHERE fulfillment_type IN ('provider_code','provider_topup') AND is_enabled` = 0 filas; el disable es operativo (Admin/Catálogo), esta fase no reescribe la vista |
 | P10 | `messages` sin uso | No se borra (destructivo prohibido); no se lee/escribe ni se otorgan grants nuevos. Verificar en apply que ningún módulo lo importa y que `SELECT count(*) FROM messages` no crece tras las solicitudes |
 | P11 | `Q-REFUND-GUEST-CONTACT` **RESUELTA (DEV, enmienda 2)** | Correo del pedido + WhatsApp opcional (E.164) capturado en la solicitud; visible solo Admin ORD; purgado a los 30 días del estado terminal (`purge_refund_guest_contact`). El reembolso se coordina fuera del sistema |
-| P12 | Ruta del token del pedido | **Verificado:** `/pedido/[id]` con el token en el segmento (`src/app/(shop)/pedido/[id]/page.tsx:62-81`). Se elimina `?t=` y las rutas `/chat`; `next.config.ts` `headers()` para `/pedido/:path*` |
+| P12 | Ruta del token del pedido | **Verificado:** `/pedido/[id]` con el token en el segmento (`src/app/(shop)/pedido/[id]/page.tsx:62-81`). Se elimina `?t=` y las rutas de UI `/chat`; los headers de `/pedido/:path*` los emite `src/proxy.ts` de **Storefront** (enmienda 3), no `next.config.ts` |
 | P13 | Contacto del admin | `store_settings.support_email`/`support_whatsapp` (enmienda 2). Edición: Admin CFG; lectura: `/pedido/[id]` y `/soporte`. Se verifica en apply que `data/support.ts` deja de alimentar el bloque de contacto |
 
 ---

@@ -148,11 +148,12 @@
 
 ## Unidad 8 — Vista cliente del contenido entregado
 
-**AC:** AC-S3, AC-S4, AC-S9, AC-E3, AC-E13, AC-E14, AC-C7.
+**AC:** AC-S3, AC-S4, AC-S9, AC-E3, AC-E13, AC-E14, AC-E18, AC-C7.
 
-- [ ] 8.1 `entrega/application/get-order-delivery-view.ts`: autoriza dueño/token; descifra; `flattenForView` (import del módulo U2); DTO allowlist.
+- [ ] 8.1 `entrega/application/get-order-delivery-view.ts`: autoriza dueño/token; descifra; `flattenForView` (import del módulo U2); DTO allowlist. **Dueño único** del query y del `OrderDeliveryViewDTO` (AC-E18).
+- [ ] 8.1b `entrega/ports/order-delivery-view-port.ts`: exporta `OrderDeliveryViewPort { getOrderDeliveryView({ orderId }) }` + los tipos DTO para que **Storefront** los consuma por puerto. Test de contrato del shape; prohibido crear el lector en `features/checkout`/`order-confirmation`.
 - [ ] 8.2 Cablear `/pedido/[id]` (RSC) a datos reales con el **token en el segmento** (ruta existente; nunca `?t=`); `no-store`; estados `awaiting_manual|delivered|failed|processing`.
-- [ ] 8.2b **AC-S9:** agregar `headers()` en `next.config.ts` para `source: '/pedido/:path*'` con `Referrer-Policy: no-referrer` y `Cache-Control: no-store`; cero analytics/trackers/beacons; token **redactado del path** en logs (`redactToken`). **No** existen rutas `/chat`: no se crean ni se referencian.
+- [ ] 8.2b **AC-S9:** verificar que `Referrer-Policy: no-referrer` + `Cache-Control: no-store` llegan por el **`src/proxy.ts` de Storefront** (matcher `/pedido/:path*`); **no** agregar `headers()` en `next.config.ts` ni otro middleware. Cero analytics/trackers/beacons; token **redactado del path** en logs (`redactToken`). **No** existen rutas de UI `/chat`: no se crean ni se referencian.
 - [ ] 8.2c **Contacto de soporte (enmienda 2):** `/pedido/[id]` y `/soporte` leen `store_settings.support_email`/`support_whatsapp` (solo lectura, `no-store`); si son `NULL`, no se muestra un canal inventado. El bloque de `/soporte` deja de tomar el WhatsApp de `data/support.ts`.
 - [ ] 8.3 Reusar `CredentialsSection`/`CredentialFields`/`ManualDeliveryPending`/`StatusBanner`; sin cambios de tokens.
 - [ ] 8.4 Copy de `failed` genérico (sin `failure_reason`).
@@ -203,7 +204,7 @@
 - [ ] 11.1 **UI de solicitudes sin rutas `/chat`:** registrado en `/cuenta/soporte-garantias` (Cuenta) y invitado en `/pedido/[id]`, con **botones de acción** + nota opcional (contador, máx. 280) + estado; sin hilo, sin `Composer`, sin `ChatThread`; estados loading/vacío/error/cerrado/deshabilitado. **No** se crean `/chat` ni `/chat/[id]`.
 - [ ] 11.1b **Formulario de reembolso del invitado:** correo del pedido (solo lectura) + **WhatsApp opcional** (E.164, label/ayuda, error inline AA); el valor no se refleja de vuelta ni se loguea.
 - [ ] 11.2 Tras ejecutar la acción: `revalidatePath` + render RSC. **Sin polling**, sin cursor `after`, sin backoff.
-- [ ] 11.2b **AC-S9:** el invitado opera sobre `/pedido/[id]` con el token del segmento; `Referrer-Policy: no-referrer` + `Cache-Control: no-store` llegan por `headers()` de `next.config.ts`; sin analytics; token redactado en logs. **No aplica** a `/cuenta/soporte-garantias` (no hay token).
+- [ ] 11.2b **AC-S9:** el invitado opera sobre `/pedido/[id]` con el token del segmento; `Referrer-Policy: no-referrer` + `Cache-Control: no-store` llegan por el **`src/proxy.ts` de Storefront** (no `next.config.ts`); sin analytics; token redactado en logs. **No aplica** a `/cuenta/soporte-garantias` (no hay token).
 - [ ] 11.3 `/admin/conversaciones`: bandeja paginada de solicitudes (tabla, sin hilo); sin revelar contenido entregado.
 - [ ] 11.4 Nota renderizada como texto plano (aviso "no compartas códigos ni contraseñas"); accesibilidad AA y tokens existentes.
 - [ ] 11.5 Tests de render/navegación (nivel 1–2).

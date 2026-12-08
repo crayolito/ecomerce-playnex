@@ -3,6 +3,8 @@
 > Base: `specs/storefront/spec.md` (checkpoint PENDIENTE) + `specs/storefront/explore.md` (riesgo ALTO).
 > **Gate sin sellar.** Este documento no autoriza apply.
 > Runtime: **Next.js 16.4.6** self-hosted (`output: "standalone"`, `cacheComponents: true`). Next 16 renombró `middleware` a **`proxy`** (verificado en `node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md:12-14`); este diseño usa `src/proxy.ts`.
+>
+> **Enmienda 3 (2026-12-08):** rutas de pago corregidas (§5, §5.1, §7: método en `/checkout/pago` **sin token**); `.strict()` **rechaza** (§3.1, §10); carrito sin moneda (§3.3); IP por helper (§4.2, AC-SF-28); semántica de fallo de pago (§4.3.6, AC-SF-30); DTO de entrega por puerto, sin lector duplicado (§2, §4.4); `qr_payload` de `qr_bob` **todavía no** existe en Pagos (V5) → T13 vigente.
 
 ## 1. Enfoque y alternativa descartada
 
@@ -32,11 +34,12 @@
 | `src/features/cart-view/lib/cart-storage.ts` | Adaptador | `localStorage` con guardas (SSR, cuota, JSON inválido) |
 | `src/features/cart-view/lib/cart-store.ts` | Estado cliente | `useSyncExternalStore` + hook `useCart` |
 | `src/features/cart-view/lib/method-id-map.ts` | Contrato UI↔backend | `binance-pay`→`binance_pay`, `qr-boliviano`→`qr_bob`, `wallet`→`wallet` |
-| `src/features/order-confirmation/lib/order-delivery-view.ts` | Repository (server-only) | Query allowlist `orders`+`order_items` → `OrderDeliveryViewDTO` |
+| `src/features/order-confirmation/lib/order-delivery-view-port.ts` | Puerto (server-only) | **Solo** el contrato `OrderDeliveryViewPort` que implementa Entrega (`get-order-delivery-view.ts`). Storefront no consulta `order_items` para armar el DTO ni duplica el lector (S11) |
 | `src/features/order-confirmation/lib/order-status-copy.ts` | Dominio puro | 6 estados → copy + variante visual |
 | `src/features/order-confirmation/lib/expiry-countdown.ts` | Dominio puro | `expires_at` + `nowMs` → segundos restantes (sin `Date.now()`) |
-| `src/proxy.ts` | Borde de transporte | `no-store` + `no-referrer` en `/pedido/:path*` y `/api/orders/:path*` |
-| `src/features/payments/lib/start-payment.ts` | Adapter (Pagos) | Añadir persistencia de `qr_payload`/`provider_ref` para `qr_bob` (manual v1) |
+| `src/proxy.ts` | Borde de transporte | `no-store` + `no-referrer` en `/pedido/:path*`, `/checkout/pago/:path*`, `/api/orders/:path*` + rutas con token de Cuenta. **Único mecanismo** (AC-SF-18) |
+| `src/lib/net/client-ip.ts` | Infra (server-only) | `resolveClientIp(request)`: hop confiable, `isIP`, fail-closed (AC-SF-28) |
+| `src/features/payments/lib/start-payment.ts` | Adapter (Pagos) | Añadir persistencia de `qr_payload`/`provider_ref` para `qr_bob` (manual v1). **Sigue vigente: hoy no persiste** (V5) |
 | `src/lib/currency/money.ts` | Presentación (fuente única) | Formateo BOB/USD; **no** se crea otro formateador |
 
 ## 3. Contratos
@@ -68,7 +71,8 @@ export const recoverRequestSchema = z.object({
 });
 ```
 
-- El body **nunca** admite `total`, `unitPrice`, `priceAudience`, `role` ni `userId`: el schema los descarta (mass assignment cerrado por Zod `.strict()`), y `createOrder` los ignora igual.
+- El body **nunca** admite `total`, `unitPrice`, `priceAudience`, `role`, `userId` ni `clientQuoted*`: todos los objetos de request usan **Zod `.strict()`**, y un campo desconocido **no se descarta: rechaza el request** con `422 VALIDATION_FAILED` (`fields` nombra el campo). El rechazo se prueba **en el borde** (route handler, cero filas); el hecho de que `createOrder` **ignore** `clientQuotedTotal`/`clientQuotedPrices` se prueba **en la lib** (`create-order.ts:68-70`), porque un caller interno no pasa por Zod. Son dos pruebas distintas y ambas son obligatorias (AC-SF-03).
+- `inputData` se valida no secreto y acotado (≤10 claves, key ≤40, value ≤500, ≤4 KiB serializado, sin `<`/`>` ni control) antes de llegar a `createOrder`, que lo persiste en `order_items.input_data` (jsonb) dentro de su TX (`create-order.ts:334-360`). Nunca se loguea ni se devuelve en el DTO (AC-SF-29).
 - Éxito: `{ data: ... }` (constitución → API). Error: `application/problem+json` con `code` + `correlationId` (`toProblemResponse`).
 
 ### 3.2 Respuestas
@@ -95,7 +99,7 @@ export const recoverRequestSchema = z.object({
                       status: "created" | "pending" | "confirmed" | "failed" | "expired" | "mismatch";
                       currency: "BOB" | "USD"; amountExpected: string; amountBob: string;
                       expiresAt: string | null; displayPayload: string | null; checkoutUrl: string | null };
-    items: OrderDeliveryItemDTO[];     // specs/entrega-chat/spec.md:164-170
+    items: OrderDeliveryViewDTO["items"]; // dueño: Entrega (spec/design de entrega-chat); se lee por OrderDeliveryViewPort
 } }
 ```
 
@@ -116,15 +120,16 @@ export type CartLine = {
 };
 export type CartState = {
   version: 1;
-  currency: "BOB" | "USD";   // monomoneda (D1)
+  // SIN moneda: se resuelve en quote/create con la cookie del selector (D1, enmienda 3)
   lines: CartLine[];
   updatedAt: string;
 };
 ```
 
 - `CART_STORAGE_KEY = "pnx.cart.v1"`, `MAX_LINES = 20`, `MAX_QTY_PER_LINE = 10`.
-- `readCartState(raw: string | null): CartState` **nunca lanza**: JSON inválido, versión distinta, línea sin `variantId` o cantidad inválida → estado vacío (con la moneda por defecto del request).
-- `toCreateOrderLines(state): CreateOrderLineInput[]` devuelve **solo** `variantId`, `quantity`, `inputData` — el precio no cruza la frontera.
+- `readCartState(raw: string | null): CartState` **nunca lanza**: JSON inválido, versión distinta (incluida una v1 vieja con `currency`), línea sin `variantId` o cantidad inválida → estado vacío. Una v1 con `currency` se **migra descartando** ese campo (no rompe el carrito del usuario).
+- La moneda entra como parámetro en el quote (`currency` del body) y la decide el mismo helper de cookie que el catálogo (`read-currency.ts`); cambiar el selector dispara un re-quote sin tocar `lines`. No hay "vaciar y cambiar".
+- `toCreateOrderLines(state): CreateOrderLineInput[]` devuelve **solo** `variantId`, `quantity`, `inputData` — el precio no cruza la frontera y la moneda viaja como campo del request, no del ítem.
 
 ## 4. Dónde vive cada lógica
 
@@ -140,7 +145,7 @@ export type CartState = {
 ### 4.2 Create order (borde)
 
 `POST /api/orders`:
-1. IP de `x-forwarded-for`; `assertRateLimit(CHECKOUT_RL.createIp(ip))`.
+1. IP con `resolveClientIp(request)` (AC-SF-28: hop confiable desde la derecha + `isIP`; **nunca** `x-forwarded-for` crudo); `assertRateLimit(CHECKOUT_RL.createIp(ip))`.
 2. `Idempotency-Key` requerido (1–128 chars) → si falta, `VALIDATION_FAILED`.
 3. `createOrderRequestSchema.safeParse(body)` → fallo = `VALIDATION_FAILED` con `fields`.
 4. `getSession()` (dependencia Acceso).
@@ -152,7 +157,7 @@ export type CartState = {
 
 ### 4.3 Start/retry payment
 
-`POST /api/orders/[token]/payment`:
+`POST /api/orders/[token]/payment` — se dispara desde `/pedido/[token]` (botón "Reintentar pago" cuando `status='pending_payment'`) o desde la pantalla de QR vencido; **no** desde `/checkout/pago` (ya no tiene token):
 1. Resolver orden por token (`getOrderByAccessToken`) → si no existe, `ORDER_NOT_FOUND`.
 2. `assertRateLimit(CHECKOUT_RL.pollIp(ip))` (reintento barato, misma ventana que el poll).
 3. `startOrderPayment({ pool, token, methodCode, correlationId })`:
@@ -160,9 +165,11 @@ export type CartState = {
    - Buscar pago abierto (`status IN ('created','pending')`). Si existe → **devolverlo** (idempotente; `uq_payments_one_open` ya lo garantiza).
    - Sin pago abierto → `startPaymentInTx(client, command)` (misma TX).
    - `COMMIT`.
-4. `qr_bob`: `startPaymentInTx` persiste `qr_payload` y `provider_ref='manual-qr:<paymentId>'` usando `ManualQrBobAdapter.createPaymentIntent` (payload determinístico, sin proveedor).
+4. `qr_bob`: **falta implementarlo en Pagos** (V5: `start-payment.ts` solo trata `binance_pay`; `createPayment` devuelve `providerRef: null`, no escribe `qr_payload`). T13 agrega en `startPaymentInTx`: `ManualQrBobAdapter.createPaymentIntent({paymentId, amountBob})` → `UPDATE payments SET qr_payload=$2, provider_ref=$3, updated_at=now()`. Payload determinístico, sin proveedor. AC de cierre: la suite `test:pagos` y `mutation:pagos` siguen verdes (diff mínimo, sin tocar binance/wallet).
 5. `binance_pay`: `checkout_url` ya se persiste (`start-payment.ts:90-109`); se devuelve al cliente.
-6. Fallo del proveedor → `200` con `{ data: { startPayment: { ok: false, code } } }`? **No**: el spec fija `PAYMENT_METHOD_DISABLED`/`START_PAYMENT_FAILED` como error HTTP. Se responde `422`/`502` con `code`, y la orden queda `pending_payment` (invariante de recovery).
+6. **Semántica de fallo (sin ambigüedad, AC-SF-30):**
+   - `POST /api/orders`: `createOrder` tuvo éxito pero `startPayment.ok=false` ⇒ **`201`** con `{ data: { ..., startPayment: { ok: false, code } } }`; la orden queda `pending_payment` y el usuario reintenta. No es 502: el pedido existe y es recuperable.
+   - `POST /api/orders/[token]/payment`: `PAYMENT_METHOD_DISABLED` ⇒ `422`; fallo no-tipado del proveedor ⇒ **`502 START_PAYMENT_FAILED`**; en ambos la orden queda `pending_payment` (invariante de recovery).
 
 ### 4.4 Lectura de pedido
 
@@ -170,13 +177,13 @@ export type CartState = {
 1. `assertRateLimit(CHECKOUT_RL.pollIp(ip))`.
 2. `getOrderByAccessToken(pool, token)` → `ORDER_NOT_FOUND` genérico (mismo código si no existe o el hash no verifica).
 3. Pago: última fila de `payments` del `order_id` por `created_at DESC` (allowlist).
-4. Ítems: `order_items` del pedido (`product_title`, `variant_name`, `quantity`, `fulfillment_status`); `content` = `null` (sin descifrado → dependencia Entrega). Se agrupa por `order_item` si en el futuro hay `deliveries`, sin cambiar el shape.
+4. Ítems: **los provee Entrega** por `OrderDeliveryViewPort` (`get-order-delivery-view`, dueño del query y del `OrderDeliveryViewDTO`). Storefront no consulta `order_items` para armar el DTO ni reimplementa la allowlist; en tests usa un stub con `content: null`. Si el puerto no está disponible todavía, `content` es `null` y el ítem conserva `fulfillmentStatus` (nunca se inventa contenido).
 5. `Cache-Control: no-store` + `Referrer-Policy: no-referrer` (también por `proxy.ts`).
 
 ### 4.5 Recover / claim / link
 
 - `recover`: Turnstile (misma `CaptchaPort`) → `assertRateLimit(CHECKOUT_RL.recoverIp(ip))` → `recoverOrdersByGuestEmail` → `200` con lista (posiblemente vacía).
-- `claim`: sesión o `{ guestEmail }` del body; `assertRateLimit(CHECKOUT_RL.claimIp(ip))` → `claimOrderIssue` → `{ conversationId }`.
+- `claim`: sesión o `{ guestEmail }` del body; `assertRateLimit(CHECKOUT_RL.claimIp(ip))` → `claimOrderIssue` → `{ conversationId }`. **Email incorrecto / pedido ajeno / inexistente → `404 ORDER_NOT_FOUND`** (el código real: `order-access.ts:176-187`; sin filtrar existencia). `GUEST_EMAIL_MISMATCH` no se usa en este endpoint.
 - `link`: sin sesión → `UNAUTHENTICATED`; sesión → `assertRateLimit(CHECKOUT_RL.linkUser(userId))` → `linkGuestOrderToUser({ emailVerified: false })` → `EMAIL_NOT_VERIFIED` (fail-closed hasta Acceso).
 
 ## 5. Frontend — composición y estado
@@ -185,8 +192,8 @@ export type CartState = {
 |---|---|---|---|
 | Carrito | `/carrito` | `useCart()` (cliente) | local; precios **estimados** rotulados |
 | Checkout | `/checkout` | `useCheckoutQuote()` → `POST /api/orders/quote` | estimado → total del servidor |
-| Pago / método | `/checkout/pago/[token]` | `GET /api/orders/[token]` | orden real; método fijo de la orden pagable |
-| QR | `/checkout/pago/[token]/qr` | mismo endpoint + `payment` | countdown desde `payment.expires_at` |
+| Pago / método | `/checkout/pago` (**sin token**) | quote + `POST /api/orders` | elige método, email invitado + Turnstile; crea el pedido |
+| QR | `/checkout/pago/[token]/qr` | `GET /api/orders/[token]` + `payment` | countdown desde `payment.expires_at` |
 | Pedido | `/pedido/[token]` | RSC inicial + poll `GET` cada 5 s | estado real |
 
 - **Hidratación:** `useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)` con `getServerSnapshot = () => null`; el primer render muestra esqueleto/vacío y el estado llega en `useEffect`-equivalente del store. Cero `localStorage` en render inicial (evita mismatch, AC-SF-04).
@@ -197,7 +204,9 @@ export type CartState = {
 
 ### 5.1 Rutas
 
-- `/checkout/pago` y `/checkout/pago/qr` **pasan a segmento con token**: `/checkout/pago/[token]` y `/checkout/pago/[token]/qr`. Motivo: el token no va en query (enmienda 2 de entrega-chat) y `proxy.ts` puede matchear `/checkout/pago/:path*` si se decide extender headers.
+- `/checkout/pago` queda **sin token**: es la pantalla de método + email invitado + Turnstile + `handleCheckout` (acá nace el pedido). No puede tener token porque todavía no existe.
+- Con token **solo** queda `/checkout/pago/[token]/qr` (vista del QR, lee `payment` del pedido). **Se elimina** `/checkout/pago/[token]` como pantalla de selección de método; ningún enlace la referencia (AC-SF-31).
+- Destino post-`201`: `qr_bob` → `/checkout/pago/[token]/qr`; `binance_pay` → `checkout_url`; `wallet` → `/pedido/[token]`.
 - `/pedido/[id]` se renombra a `/pedido/[token]` (mismo path real, cambia el nombre del segmento y desaparece la rama mock por longitud).
 - `/pedido/{slug}` deja de existir como destino: el CTA del PDP hace `addLine()` + `router.push("/carrito")`.
 
@@ -213,16 +222,19 @@ export type CartState = {
 ## 7. Flujo feliz y errores de negocio
 
 ```
-PDP ──addLine──> localStorage ──/carrito──> /checkout ──quote──> total servidor
+PDP ──addLine──> localStorage ──/carrito──> /checkout ──quote (cookie moneda)──> total servidor
                                                     │
-                                     elige método + email + captcha
+                              /checkout/pago (SIN token): método + email + captcha
                                                     ▼
                                       POST /api/orders (Idempotency-Key)
-                                      201 { orderId, accessToken, total, startPayment }
-                                                    ▼
-                       /checkout/pago/[token] ──GET estado──> payment
-                                                    ▼
-                       qr_bob: qr_payload (admin confirma) | binance_pay: checkout_url
+                         201 { orderId, accessToken, total, startPayment }
+                              │ startPayment.ok=false → 201, orden pending_payment
+                              ▼
+            ┌─────────────────┼──────────────────────────┐
+     qr_bob ▼          binance_pay ▼                wallet ▼
+ /checkout/pago/[token]/qr   checkout_url          /pedido/[token]
+   (admin confirma)      (externo, vuelve)      (pagado o pending reintenta)
+            └─────────────────┴──────────────────────────┘
                                                     ▼
                        poll GET /api/orders/[token] cada 5 s ──> paid
                                                     ▼
@@ -251,7 +263,8 @@ PDP ──addLine──> localStorage ──/carrito──> /checkout ──quot
 | Controllers create/quote (Zod, idempotencia, captcha, RL, matriz) | 3 | `tests/storefront/api-orders.test.ts` |
 | `order-payment` (reintento idempotente, qr_payload, disabled) | 3 | `tests/storefront/order-payment.test.ts` |
 | `order-read` + DTO allowlist | 3 | `tests/storefront/order-read.test.ts` |
-| `order-delivery-view` (allowlist, content null) | 3 | `tests/storefront/order-delivery-view.test.ts` |
+| `OrderDeliveryViewPort` (stub de Entrega; `content: null`; allowlist del DTO ajeno) | 3 | `tests/storefront/order-delivery-port.test.ts` |
+| `resolveClientIp` (hop confiable, spoofing, ausencia) | 2 | `tests/storefront/client-ip.test.ts` |
 | `recover/claim/link` borde (IDOR, captcha, RL) | 3 | `tests/storefront/order-access-api.test.ts` |
 | `order-status-copy`, `checkout-error-copy` (cobertura total) | 2 | `tests/storefront/copy.test.ts` |
 | `expiry-countdown` (reloj inyectado) | 2 | `tests/storefront/expiry-countdown.test.ts` |
@@ -271,7 +284,7 @@ Cada unidad deja el sistema funcionando y es revertible por sí sola:
 2. **U2 Carrito cliente** (no escribe server) → revert: la UI vuelve a mock.
 3. **U3 Quote + `/checkout` real** (solo lectura) → revert: `/checkout` vuelve al mock.
 4. **U4 Create order + start payment** (superficie pública, detrás de la UI nueva) → revert por unidad: borrar rutas; las órdenes creadas quedan y expiran por TTL (no se borran datos).
-5. **U5 `/checkout/pago/[token]` + QR real** → revert: UI anterior.
+5. **U5 `/checkout/pago` (método, sin token) + `/checkout/pago/[token]/qr` real** → revert: UI anterior.
 6. **U6 `/pedido/[token]` real + headers + poll** → revert: la página cae a `OrderNotFound`, sin fugas.
 7. **U7 recover/claim/link + CTA PDP** → revert: CTA vuelve a enlace neutro.
 8. **U8 Testing/mutation/docs/STATUS.**
@@ -284,7 +297,10 @@ Rollback de datos: **no hay migraciones**; lo único persistente son pedidos/pag
 |---|---|
 | Divergencia quote ↔ create | Mismos helpers puros + contract test que compara quote y total de la orden creada con el mismo carrito |
 | Doble submit | `Idempotency-Key` + `uq_payments_one_open` + test de concurrencia |
-| Precio del cliente usado por error | Zod `.strict()` descarta; `createOrder` ignora; test con `clientQuotedTotal` manipulado |
+| Precio del cliente usado por error | Zod `.strict()` **rechaza** (422); `createOrder` ignora `clientQuoted*`; dos tests: borde con campo extra y lib con `clientQuotedTotal` manipulado |
+| IP spoofeada en `x-forwarded-for` | `resolveClientIp` toma el hop confiable desde la derecha + `isIP`; rate limit/antifraude no confían en el valor izquierdo (AC-SF-28) |
+| `Cache-Control` pisado por Next | Test HTTP de AC-SF-18 sobre HTML y RSC; fallback documentado a `headers()` de `next.config.ts` |
+| Pagos sin `qr_payload` propio | T13 lo persiste; sin eso el QR no tiene payload y AC-SF-12 falla (test de Pagos) |
 | Token filtrado por Referer/analytics | `proxy.ts` con `no-referrer` + `no-store`; token en segmento; nunca en query |
 | `localStorage` indisponible | `cart-storage` con try/catch → carrito vacío; la compra sigue funcionando |
 | Pago abierto bloquea reintento | `startOrderPayment` devuelve el pago abierto en vez de crear otro |
@@ -299,4 +315,4 @@ Rollback de datos: **no hay migraciones**; lo único persistente son pedidos/pag
 
 ---
 
-📚 Referencias cargadas: constitution-codigo.mdc, constitution-fases.mdc, patterns-by-layer.mdc, frontend-layers.mdc, specs/storefront/{explore,spec}.md, specs/entrega-chat/spec.md, specs/checkout/spec.md, src/features/checkout/lib/{create-order,ports,order-access,rate-limit,method-matrix,idempotency}.ts, src/features/payments/lib/{start-payment,create-payment,qr-bob}.ts, src/lib/errors/{codes,problem}.ts, src/lib/currency/money.ts, db/migrations/0001_baseline.sql, node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md, node_modules/zod/v4/classic/schemas.d.ts
+📚 Referencias cargadas: constitution-codigo.mdc, constitution-fases.mdc, patterns-by-layer.mdc, frontend-layers.mdc, specs/storefront/{explore,spec}.md, specs/entrega-chat/{spec,design}.md, specs/admin/spec.md, specs/cuenta/spec.md, specs/checkout/spec.md, src/features/checkout/lib/{create-order,ports,order-access,rate-limit,method-matrix,idempotency}.ts, src/features/payments/lib/{start-payment,create-payment,qr-bob}.ts, src/lib/errors/{codes,problem}.ts, src/lib/currency/money.ts, db/migrations/0001_baseline.sql, node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md, node_modules/zod/v4/classic/schemas.d.ts

@@ -99,6 +99,14 @@ function canonicalizeUnit(u: UnitPayloadV1): string {
 
 El modelo ya existe. Solo con evidencia `EXPLAIN (ANALYZE, BUFFERS)` en apply se crea `0009_admin_indexes.sql` aditiva; si no, el número se libera. Ver §9.
 
+### ADR-7 — Confirmación manual de QR BOB: Admin es superficie, Pagos es dueño de la mutación (enmienda 3)
+
+- Superficie resuelta: `Q-ADM-QR-MANUAL` → **Admin ORD** (AC-ORD-17). `Q-ADM-START-PAYMENT` → **Storefront**, Admin no participa.
+- Admin **no** escribe `payments`/`orders`: abre TX y llama `adminConfirmQrBobPayment(client, { paymentId, adminUserId, ip })` (`src/features/payments/lib/qr-bob.ts:39-87`), que toma `FOR UPDATE` del pago, exige `method_code='qr_bob'`, delega en `confirmPayment` (misma TX) y escribe `audit_log payments.qr_bob.confirm`. `features/pagos` **no se modifica**.
+- El monto sale de `payments.amount_expected` leído en la lib; el body de la action **solo** acepta `paymentId` (UUID). Cualquier `amount`/`status` extra ⇒ `VALIDATION_FAILED`.
+- Errores **reales** de la lib: `ORDER_NOT_FOUND` 404, `FORBIDDEN` 403 (método ≠ `qr_bob`), `ORDER_NOT_PAYABLE` 409 (estado terminal / pedido ya no `pending_payment`). Pago ya `confirmed` ⇒ `alreadyConfirmed:true` (idempotente, sin segundo job).
+- Auditoría doble y deliberada: Pagos audita **el dinero** (`payments.qr_bob.confirm`) y Admin audita **la acción** (`admin.qr_confirm`, sin monto ni email). No se loguea `qr_payload`.
+
 ---
 
 ## 3. Capas y paths
@@ -117,6 +125,7 @@ src/features/admin/
     void-stock-unit.ts
     list-inventory.ts
     list-orders.ts  get-order.ts  clear-order-attention.ts
+    list-pending-qr-payments.ts  confirm-qr-payment.ts
     list-users.ts   suspend-user.ts  reactivate-user.ts
     grant-reseller.ts  revoke-reseller.ts
     get-dashboard-metrics.ts
@@ -126,6 +135,7 @@ src/features/admin/
     orders.ts  users.ts  settings.ts  exchange-rates.ts  audit.ts  metrics.ts
   ports/
     price-cache-port.ts      # invalidateRolePrices()
+    qr-confirm-port.ts       # confirmQrBob(client, { paymentId, adminUserId, ip }) → Pagos
   infra/
     crypto.ts                # server-only: compose keyring de Entrega
     require-admin.ts         # getSession + role
@@ -133,6 +143,7 @@ src/features/admin/
   actions/                   # 'use server'
     import-stock.ts  void-stock-unit.ts
     clear-order-attention.ts
+    confirm-qr-payment.ts
     user-status.ts  user-role.ts
     update-settings.ts
 src/app/(admin)/admin/
@@ -208,6 +219,19 @@ interface PriceCachePort { invalidateRolePrices(): void } // no-op si Catálogo 
 - Implementación: `revalidateTag("catalog:price")` cuando Catálogo exista (`NV-ADM-3`). Hasta entonces, no-op **correcto** (no hay caché de precios que invalidar), no un stub.
 - **No** se define `StockReleasePort` aquí: es de Checkout y solo se usaría si se retoma DIF-1.
 
+```ts
+// ports/qr-confirm-port.ts (interfaz pura; el adapter importa Pagos, no al revés)
+interface QrConfirmPort {
+  confirmQrBob(
+    client: PoolClient,
+    input: { paymentId: string; adminUserId: string; ip: string | null },
+  ): Promise<{ paymentId: string; orderId: string; alreadyConfirmed: boolean }>;
+}
+```
+
+- Adapter = `adminConfirmQrBobPayment` tal cual (`qr-bob.ts:39-87`). **Única** dependencia permitida de Admin hacia Pagos en esta unidad; sin copiar lógica de `confirmPayment` ni de estados.
+- El adapter **recibe el `PoolClient`** para participar de la TX de Admin: el lock, la transición y el audit de dinero ocurren en la misma transacción (invariante TOCTOU).
+
 ---
 
 ## 5. Límites de transacción (Unit of Work)
@@ -216,6 +240,7 @@ interface PriceCachePort { invalidateRolePrices(): void } // no-op si Catálogo 
 |---|---|---|
 | **Import** | **1 TX** (`withTransaction`) | Parseo + validación + cifrado + hash **antes** de la TX (puro/local). Dentro: `INSERT stock_import_batches` → `INSERT stock_units ... ON CONFLICT DO NOTHING` (chunks de ≤ 200) → `UPDATE` contadores del lote. |
 | **Anular unidad** | **1 TX** | `UPDATE stock_units SET status='void', void_reason=$2 WHERE id=$1 AND status='available' RETURNING id, variant_id`; si 0 filas → 404/409. `audit_log` en la misma TX. |
+| **Confirmar QR BOB** | **1 TX** | `BEGIN` → `adminConfirmQrBobPayment(client, …)` (lock de `payments` + `confirmPayment`: `payments`→`confirmed`, `orders`→`paid`, job `order.paid`, audit `payments.qr_bob.confirm`) → `audit_log admin.qr_confirm` → `COMMIT`. Sin llamada externa. |
 | **Suspender / reactivar** | **1 TX** | `UPDATE users ... WHERE <guardas>` (0 filas → 403/404) + `revokeAllSessions(userId, { client })` (solo suspender) + `audit_log`. |
 | **Autorizar revendedor** | **1 TX** | `UPDATE users SET role='reseller', reseller_authorized_by=$actor, reseller_authorized_at=now() WHERE <guardas>` + `audit_log`. Sin revocación. |
 | **Revocar revendedor** | **1 TX** + post | `UPDATE ... role='customer', authorized_*=NULL` + `revokeAllSessions` + `audit_log`; **después del commit** `priceCache.invalidateRolePrices()`. |
@@ -261,6 +286,24 @@ RETURNING id;
 - Listado dinámico con filtros **por parámetro** (nunca concatenar): `status`, `needs_attention`, `currency`, `email` (`o.guest_email = $x::citext OR u.email = $x::citext`), paginado por `(created_at DESC, id)`.
 - Detalle: `orders` + `order_items` + `payments` + `refunds` (referencia) + `conversations.id` (si existe). **Nunca** `deliveries.content_enc` ni `stock_units.payload_enc`.
 - Despeje: `UPDATE orders SET needs_attention=false WHERE id=$1 AND needs_attention=true RETURNING id, public_code`.
+
+### 6.3c Pagos por confirmar (QR manual, ORD)
+
+```sql
+-- solo qr_bob abierto; FIFO por antigüedad
+SELECT p.id, p.order_id, p.amount_expected::text AS amount_expected, p.currency,
+       p.status, p.created_at, p.expires_at, o.public_code
+FROM payments p
+JOIN orders o ON o.id = p.order_id
+WHERE p.method_code = 'qr_bob'
+  AND p.status IN ('created','pending')
+ORDER BY p.created_at ASC, p.id
+LIMIT $1 OFFSET $2;
+```
+
+- **Nunca** selecciona `p.qr_payload` ni `p.raw_confirmation` en el listado (no se loguea ni se renderiza el payload).
+- `expired` se deriva de `expires_at < now()` para el copy ("vencido"); el estado real del pago lo cambia el cron de Pagos, no esta pantalla.
+- El conteo del badge usa el mismo `WHERE` (sin `LIMIT`), parametrizado.
 
 ### 6.3b Solicitudes de reembolso (ORD)
 
@@ -327,6 +370,7 @@ GROUP BY currency;
 | `importStockAction` | Server Action | admin + RL | `{ variantId, text, filename? }` | `{ ok:true, data:{ batchId, total, valid, rejected, errors[] } }` |
 | `voidStockUnitAction` | Server Action | admin + RL | `{ unitId, reason }` | `{ ok:true, data:{ id, status:"void" } }` |
 | `clearOrderAttentionAction` | Server Action | admin + RL | `{ orderId, reason }` | `{ ok:true, data:{ id } }` |
+| `confirmQrBobPaymentAction` | Server Action | admin + RL | `{ paymentId }` (**solo**) | `{ ok:true, data:{ paymentId, orderId, alreadyConfirmed } }` |
 | `approveRefundAction` | Server Action | admin + RL | `{ refundId, externalRef? }` | `{ ok:true, data:{ id, status:"done" } }` |
 | `rejectRefundAction` | Server Action | admin + RL | `{ refundId, reason }` | `{ ok:true, data:{ id, status:"rejected" } }` |
 | `setUserStatusAction` | Server Action | admin + RL | `{ userId, status: "active"|"suspended" }` | `{ ok:true, data:{ id, status } }` |
@@ -336,7 +380,7 @@ GROUP BY currency;
 | `/admin`, `/admin/inventario`, `/admin/pedidos`, `/admin/pedidos/[id]`, `/admin/pedidos/reembolsos`, `/admin/clientes`, `/admin/configuracion` | RSC | admin (server) | query params de filtro/página | HTML |
 
 - Error shape (Acceso): `{ ok:false, error:{ code, correlationId, fields? } }`; en HTTP, RFC 9457 con `application/problem+json`.
-- Rate limits (por actor + acción): `admin:stock-import:*` 20/h; `admin:stock-void:*` 120/h; `admin:order-attention:*` 120/h; `admin:user-role:*` 30/h; `admin:user-status:*` 30/h; `admin:settings:*` 30/h; `admin:refund-approve:*` 60/h; `admin:refund-reject:*` 60/h. Excedido → `RATE_LIMITED` + `Retry-After`.
+- Rate limits (por actor + acción): `admin:stock-import:*` 20/h; `admin:stock-void:*` 120/h; `admin:order-attention:*` 120/h; `admin:user-role:*` 30/h; `admin:user-status:*` 30/h; `admin:settings:*` 30/h; `admin:refund-approve:*` 60/h; `admin:refund-reject:*` 60/h; `admin:qr-confirm:*` 60/h (por actor). Excedido → `RATE_LIMITED` + `Retry-After`.
 - **Allowlist de entrada** (AC-SEC-5): cada action lee solo sus campos; Zod (ya en `dependencies`) valida tipo/rango/longitud.
 - `variantId`/`unitId`/`orderId`/`userId` se validan como UUID (o se devuelve `VALIDATION_FAILED`/404).
 
@@ -352,6 +396,7 @@ GROUP BY currency;
 | `OrderRowDTO` | `id`, `publicCode`, `status`, `currency`, `total`, `needsAttention`, `createdAt`, `clientLabel` | contenido entregado, `access_token_hash` |
 | `OrderDetailDTO` | + `items[]` (snapshot, qty, `unitPrice`, `lineTotal`, `fulfillmentStatus`, `failureReason`), `payments[]`, `conversationId`, `refundIds` | `deliveries.content_enc`, `payload_enc`, `stock_units` |
 | `RefundRequestRowDTO` | `refundId`, `orderCode`, `clientLabel` ("Invitado" si `user_id IS NULL`), `clientEmail` (contacto; enmascarado si `anonymized_at`), `guestWhatsapp` (contacto opcional del invitado; `null` si no hay o `0007` no aplicada), `itemTitle`, `amountBob` (string), `destination`, `requestedAt`, `itemDelivered` | contenido entregado, `payload_enc`/`content_enc`, tokens, `access_token_hash`, `password_hash` |
+| `PendingQrPaymentDTO` | `paymentId`, `publicCode`, `amountExpected` (string), `currency`, `status`, `createdAt`, `expiresAt`, `isExpired` | `qr_payload`, `raw_confirmation`, `amount_received`, email del cliente, contenido |
 | `CustomerRowDTO` | `id`, `name`, `email` (o `maskedEmail`), `role`, `status`, `createdAt`, `lastLoginAt`, `spentBob`, `spentUsd` | `password_hash`, `sessions`, tokens, `reseller_authorized_by` crudo |
 | `DashboardDTO` | contadores y montos por moneda (string), banderas `unavailable`/`fxMissing` | email, contenido, precios resueltos por rol |
 | `ConfigOverviewDTO` | tabla de propiedad (setting → pantalla), valores actuales (`lowStockThreshold`, `supportEmail`, `supportWhatsapp`), `fxMissing` | secretos, claves del keyring |
@@ -392,6 +437,7 @@ Reglas: **aditiva**, sin `DROP`, sin `NOT NULL` en datos existentes, sin columna
 - **Números:** `tabular-nums` para montos/conteos; moneda explícita (BOB/USD) junto al importe; nunca sumar monedas en un mismo número.
 - **Enmienda 2 — retiro de acciones inexistentes** (D17/AC-ORD-13..15, tasks U9): se eliminan del DOM “Eliminar seleccionados” en pedidos (`admin-orders-view.tsx:140`, diálogo `:258-260`) y clientes (`admin-customers-view.tsx:99,122-124`), “Marcar pagado” (`admin-orders-view.tsx:146-153`) y “Credenciales enviadas”/“Marcar como entregado y notificar” (`admin-entregas-view.tsx:74,210,230`). **No** se reemplazan por otro botón: no existe la operación.
 - **Enmienda 2 — CFG:** `/admin/configuracion` agrega el bloque “Contacto de soporte” con `support_email` (input email) y `support_whatsapp` (E.164, placeholder `+591…`), ambos con “vaciar = sin canal”; se leen en `/pedido` y `/soporte`.
+- **Enmienda 3 — ORD "Pagos por confirmar":** nueva pestaña en `/admin/pedidos` con `DataTable` FIFO (`created_at ASC`) sobre `qr_bob` en `created|pending`; columnas pedido/monto (string + moneda)/creado/expira (badge "vencido"); acción de fila **Confirmar pago** con `AlertModal` de confirmación irreversible ("esto marca el pedido como pagado y dispara la entrega") y `externalRef` **no** aplica. Badge de conteo en la pestaña. Estados loading/vacío/error; `aria-live` en el resultado ("pago confirmado" / "ya estaba confirmado"); el payload del QR **no** se renderiza acá. Reusa `DataTable`, `AlertModal`, `toast` y las clases `ADMIN_*`; cero estilos nuevos.
 - **Enmienda 2 — ORD:** la cola de reembolsos muestra `guestWhatsapp` cuando existe, con etiqueta “contacto declarado por el invitado (coordinación fuera del sistema)” y sin copiarlo a ningún otro lugar de la UI.
 
 ---
@@ -441,6 +487,7 @@ Excluir: DTO types, SQL literal, componentes de página, `admin-ui.ts`.
 - Reembolsos: cola solo `requested` (FIFO, filtros); aprobar registrado ⇒ `done` + 1 asiento `refund_credit`; aprobar invitado ⇒ `done` + `external_ref`, **cero** `wallet_ledger` y `wallets` intacta; rechazar ⇒ `rejected` + audit con motivo; 2 aprobaciones concurrentes ⇒ 1 asiento y 409 la segunda; `refundId` inexistente ⇒ 404; destino/tipo incompatible ⇒ 409; ítem `delivered` se lista y se decide igual. **Enmienda 2:** `guestWhatsapp` presente en el DTO de la cola y **ausente** en `OrderRowDTO`/`OrderDetailDTO`/`audit_log`.
 - Contacto de soporte (enmienda 2): WhatsApp E.164 válido persiste; inválido ⇒ 422; email inválido ⇒ 422; `NULL` limpia; audit sin el valor; `/pedido`/`/soporte` leen lo guardado (contrato de Entrega-Chat).
 - Retiro de UI (enmienda 2, tasks U9): el DOM de pedidos/clientes/entregas no ofrece eliminar, marcar pagado ni enviar credenciales; `grep` de los textos prohibidos en `src/features/admin` vacío.
+- Confirmación QR (enmienda 3, AC-ORD-17): `qr_bob pending` → `payments.confirmed` + `orders.paid` + 1 job `order.paid` + audit `payments.qr_bob.confirm`; doble confirmación ⇒ `alreadyConfirmed:true`, 1 job; body con `amount` ⇒ 422 y se usa `amount_expected` de la DB; `paymentId` inexistente ⇒ 404; método ≠ `qr_bob` ⇒ 403; pago `expired` ⇒ 409; sin sesión 401 / `customer` 403; la pestaña no lista `wallet`/`binance_pay` y no expone `qr_payload`. **Concurrencia:** 2 confirmaciones simultáneas ⇒ 1 job y `alreadyConfirmed` en la segunda (el `FOR UPDATE` de Pagos serializa).
 - Dashboard: pedido USD no suma BOB; `pending_payment`/`cancelled`/`expired` excluidos; FX ausente ⇒ banner.
 
 ### Segundo eje
@@ -466,12 +513,12 @@ Excluir: DTO types, SQL literal, componentes de página, `admin-ui.ts`.
 | **RECONCILIAR-7** | `sdd.paths.json` sin señal `**/features/admin/**` | Se agrega en apply (U0); el gate igual dispara por `db/migrations/**` |
 | **RECONCILIAR-9** | `store_settings.support_email`/`support_whatsapp` y `refunds.guest_whatsapp` (enmienda 2) | **No** son de Admin: los crea Entrega `0007` (DDL 0007). Admin solo edita `support_*` (CFG) y lee `guest_whatsapp` (ORD); feature-detect si `0007` no está aplicada (`NV-ADM-9`) |
 
-### 13.1 Superficies sin dueño (enmienda 2)
+### 13.1 Superficies sin dueño — enmienda 3: ambas resueltas
 
-| Pregunta | Estado | Dueño actual | Acción de Admin |
+| Pregunta | Estado | Dueño | Acción de Admin |
 |---|---|---|---|
-| `Q-ADM-START-PAYMENT` — superficie (route handler/action/UI) que dispara `start-payment` | **ABIERTA** | Nadie la registra: Pagos tiene el dominio (`start-payment.ts:49`), Checkout lo compone en `createOrder` | **No** la implementa; candidato natural Checkout/Storefront |
-| `Q-ADM-QR-MANUAL` — pantalla/action de confirmación manual de pago QR | **ABIERTA** | Pagos `spec.md:79` define la operación; **ninguna spec** asigna la UI; `src/` no la tiene | **No** la implementa ni la simula en el mock (AC-ORD-14 retira “Marcar pagado”) |
+| `Q-ADM-START-PAYMENT` — superficie que dispara `start-payment` | **RESUELTA (enmienda 3)** | **Storefront**: `POST /api/orders` + `POST /api/orders/[token]/payment` (D2/§4.3, T12/T14) | **Ninguna**: no implementa ni simula |
+| `Q-ADM-QR-MANUAL` — pantalla/action de confirmación manual de QR | **RESUELTA (enmienda 3)** | **Admin ORD** (superficie) + **Pagos** (mutación, `qr-bob.ts:39-87`) | Implementa `confirmQrBobPaymentAction` + pestaña "Pagos por confirmar" (U10, AC-ORD-17); **no** modifica `features/pagos` |
 | Aprobación de reembolsos | **RESUELTA** | Admin ORD decide + Pagos ejecuta | Implementa superficie + action (U4); `NV-ADM-8` condiciona |
 
 ---
@@ -483,4 +530,4 @@ Excluir: DTO types, SQL literal, componentes de página, `admin-ui.ts`.
 Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
 Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
 
-📚 Referencias: `specs/admin/{explore,spec}.md`, `schema.sql`/`0001`, `db/migrations/0002`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `src/lib/**`, `src/features/admin/**`, `src/lib/errors/codes.ts`, `data/order-confirmation.types.ts`, `database/SKILL.md`, `error-contract`, `mutation-testing`, `test-infra`, `nextjs-reference`, `frontend-layers.mdc`.
+📚 Referencias: `specs/admin/{explore,spec}.md`, `specs/storefront/{spec,design}.md`, `src/features/payments/lib/{qr-bob,confirm-payment}.ts`, `schema.sql`/`0001`, `db/migrations/0002`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `src/lib/**`, `src/features/admin/**`, `src/lib/errors/codes.ts`, `data/order-confirmation.types.ts`, `database/SKILL.md`, `error-contract`, `mutation-testing`, `test-infra`, `nextjs-reference`, `frontend-layers.mdc`.

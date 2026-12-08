@@ -2,6 +2,7 @@
 
 > Feature: `admin` · Fecha: 2026-12-03 · **Aprobación DEV: PENDIENTE** · **Gate sin sellar** · Apply **BLOQUEADO** hasta aprobación + `sdd-gate approve specs/admin`.
 > Ejecutar en **sesión nueva**, por unidades, respetando los bloqueos de §Matriz de dependencias.
+> **Enmienda 3 (2026-12-08):** U10 nueva (confirmación manual de QR, `Q-ADM-QR-MANUAL` → Admin ORD). `Q-ADM-START-PAYMENT` → Storefront: Admin **no** agrega unidad para eso.
 
 ---
 
@@ -182,6 +183,25 @@
 
 ---
 
+## U10 — Confirmación manual de QR BOB (enmienda 3, `Q-ADM-QR-MANUAL`)
+
+> Superficie resuelta: **Admin ORD** decide; la mutación de dinero sigue en **Pagos** (`adminConfirmQrBobPayment`, `qr-bob.ts:39-87`). `features/pagos` **no** se toca.
+> **Bloqueo:** U7 / APPLY de Acceso (`requireAdmin` con `getSession` real). Sin eso ⇒ `BLOQUEADO-U10`.
+
+- [ ] 10.1 `data/pending-qr.ts`: listado FIFO parametrizado (`method_code='qr_bob'` AND `status IN ('created','pending')`, `created_at ASC, id`), paginado; **sin** `qr_payload`/`raw_confirmation`; conteo de badge con el mismo `WHERE`.
+- [ ] 10.2 `application/list-pending-qr-payments.ts`: `PendingQrPaymentDTO` (allowlist design §8) + `isExpired` derivado de `expires_at`; `no-store`.
+- [ ] 10.3 `ports/qr-confirm-port.ts` + adapter que importa `adminConfirmQrBobPayment` de Pagos y **recibe el `PoolClient`** de la TX de Admin.
+- [ ] 10.4 `application/confirm-qr-payment.ts`: abre TX, valida que el pago sea `qr_bob` (la lib igual lo hace), delega en el puerto, escribe `audit_log admin.qr_confirm` (`actorUserId`, `ip`, `correlationId`, `orderId`; sin email ni monto), `COMMIT`; mapea 404/403/409 reales.
+- [ ] 10.5 `actions/confirm-qr-payment.ts` (`'use server'`): `requireAdmin` + Zod **allowlist `{ paymentId: uuid }`** + rate limit `admin:qr-confirm:*` 60/h. **Prohibido** aceptar `amount`, `status` o cualquier campo extra (⇒ `VALIDATION_FAILED`, AC-SEC-5).
+- [ ] 10.6 UI `/admin/pedidos` — pestaña **"Pagos por confirmar"**: `DataTable` con pedido, `amount_expected` + moneda, `created_at`, `expires_at` (badge "vencido"), acción **Confirmar pago** con `AlertModal` irreversible, `aria-live` del resultado, estados loading/vacío/error. Reusar `DataTable`/`AlertModal`/`toast`/`ADMIN_*` (citar tokens antes de tocar).
+- [ ] 10.7 Tests nivel 3 (PG real): `pending`→`confirmed` + `orders.paid` + 1 job `order.paid` + audit `payments.qr_bob.confirm`; doble confirmación ⇒ `alreadyConfirmed:true`, 1 job; **monto:** body con `amount` ⇒ 422 y se usa `amount_expected` de la DB; `paymentId` inexistente 404; método ≠ `qr_bob` 403; `expired` 409; **concurrencia** 2 confirmaciones ⇒ 1 job.
+- [ ] 10.8 **IDOR/BFLA + audit:** sin sesión 401; `customer`/`reseller` 403; la pestaña no lista `wallet`/`binance_pay`; `audit_log` sin email/monto/`qr_payload`; el DTO no expone `qr_payload`.
+- [ ] 10.9 Registrar en la matriz action→401/403 (tasks 7.8) la nueva action.
+
+**AC:** AC-ORD-17, AC-ORD-14 (excepción delegada), AC-SEC-4, AC-SEC-5, AC-SEC-6, AC-SEC-9. **Depende de:** U7 (APPLY de Acceso). **No** modifica Pagos ni agrega migración.
+
+---
+
 ## Matriz de dependencias
 
 | Unidad | Depende de | Bloqueos potenciales |
@@ -196,6 +216,7 @@
 | U7 | U3–U6, **APPLY de Acceso** (U0.10) | Sin `getSession` real ⇒ `BLOQUEADO-U7` (AC-PROC-2); no se cablea contra mocks |
 | U8 | todas | — |
 | U9 | U7 | — (solo DOM/mock) |
+| U10 | U7, **APPLY de Acceso** (`requireAdmin`) | Sin `getSession` real ⇒ `BLOQUEADO-U10`; no se cablea contra mocks |
 
 ---
 
@@ -212,6 +233,7 @@
 | U7 | AC-SEC-1, AC-SEC-9, AC-PROC-1, AC-PROC-2 |
 | U8 | AC-SEC-2..9, AC-INV-15 |
 | U9 | AC-ORD-13..15, AC-SEC-9 |
+| U10 | AC-ORD-17, AC-ORD-14 (excepción delegada), AC-SEC-4..6, AC-SEC-9 |
 
 ---
 

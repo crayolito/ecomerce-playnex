@@ -5,6 +5,8 @@
 > **Aprobación DEV: PENDIENTE** · **Gate sin sellar**.
 > **Única escritura de esta fase:** artifacts en `specs/cuenta/`. Sin código de app, sin `package.json`, sin `schema.sql`, sin `.cursor/`, sin Dokploy, sin `sdd-gate approve`.
 >
+> **Enmienda 3 (2026-12-08):** las rutas con token (`/verificar-correo`, `/recuperar-contrasena` — el reset vive ahí) se agregan al **matcher del `src/proxy.ts` de Storefront** como dependencia; Cuenta **no** crea otro mecanismo de headers (AC-S6, §Dependencias). `/cuenta/*` mantiene `force-dynamic` + `no-store` propios.
+>
 > **Enmienda 2 (2026-12-08):** WhatsApp **no** es canal de soporte (solo contacto de reembolso del invitado, ver `Q-REFUND-GUEST-CONTACT` en `specs/entrega-chat`); “crear ticket” fuera de alcance; recarga/2FA/avatar se retiran de la UI; la billetera consume `WalletDTO` (`balance` string + `ledger[]`). Ver E1/E2.
 
 ---
@@ -60,6 +62,8 @@
 - `assertLoginAllowed` **no** revalida dominio ni tope de IP; sí IP en lista + fingerprint.
 
 **Entrega (revelado de contenido):** `canRevealOrderContent(order, viewer)` vive en `src/features/entrega/domain/access-policy.ts` (planificado en `specs/entrega-chat`, U2/U8). Cuenta **lo importa**, no reimplementa el filtro (V9).
+
+**Storefront (headers de rutas con token) — enmienda 3:** `/verificar-correo` y `/recuperar-contrasena` (donde vive el reset) se agregan al matcher del **único** `src/proxy.ts` de Storefront (`/verificar-correo/:path*`, `/recuperar-contrasena/:path*`), que emite `Cache-Control: no-store` + `Referrer-Policy: no-referrer` en HTML y RSC (AC-SF-18 de `specs/storefront`). **Cuenta no crea otro mecanismo** (ni `middleware.ts`, ni `headers()` en `next.config.ts`) y verifica que su página no pise esos headers. **Tensión declarada:** estas rutas llevan el token en **query string** (el link del correo), a diferencia del token-en-segmento de `/pedido`; se compensa con `no-referrer`, matcher propio y prohibición de loguear el query string (AC-S6).
 
 ---
 
@@ -180,7 +184,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 18. **AC-V3** Consumo `POST /api/account/email-verification/confirm` con `{ token }`: **POST**, no GET (un GET lo consumiría un escáner de correo o el prefetch del navegador). En éxito: `UPDATE users SET email_verified_at = now() WHERE id = $1 AND email_verified_at IS NULL`, en la **misma TX** del consumo.
 19. **AC-V4** Idempotencia: si el usuario ya estaba verificado y presenta un token válido, responde éxito sin error y sin tocar `email_verified_at` (monotónico, nunca se limpia).
 20. **AC-V5** Token inválido/vencido/usado/invalidado ⇒ **`TOKEN_INVALID`** (mismo code, sin distinguir), HTTP 422, sin revelar email ni estado.
-21. **AC-V6** La página `/verificar-correo?token=…` es pública, `no-store`, `no-referrer`; solo muestra el botón de confirmación; el `token` no se escribe en `localStorage` ni se loguea.
+21. **AC-V6** La página `/verificar-correo?token=…` es pública, `no-store`, `no-referrer` (headers del `src/proxy.ts` de Storefront, AC-S6); solo muestra el botón de confirmación; el `token` no se escribe en `localStorage` ni se loguea.
 22. **AC-V7** Verificado el correo, el banner desaparece y el bloque de vínculo de invitado en `/cuenta/ordenes` se habilita.
 23. **AC-V8** Reenviar **invalida** el token anterior: el link del correo previo responde `TOKEN_INVALID` y sólo el último emitido sirve (índice `uq_user_tokens_one_pending`).
 
@@ -227,7 +231,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 47. **AC-S3** `no-store` + render dinámico en todo `/cuenta/*` y en las APIs de cuenta; prohibido `'use cache'`/`revalidate` compartido. Sin precios de revendedor ni datos por usuario en caché compartida.
 48. **AC-S4** Rate limit (tabla) en registro, recuperación (request/complete), reenvío de verificación, cambio de contraseña y reveal de contenido; `RATE_LIMITED` + `Retry-After` cuando hay transporte HTTP.
 49. **AC-S5** Logging de seguridad **siempre**: verificación emitida/consumida, reset solicitado/completado, cambio de password, authz denegada, rate limit. Incluye `correlationId`, `userId` (si existe), IP; **nunca** token/código/password/email completo.
-50. **AC-S6** Tokens en URL tratados como secreto: `no-store`, `no-referrer`, sin analytics, sin logs de acceso con query string.
+50. **AC-S6** Tokens en URL tratados como secreto: `no-store`, `no-referrer`, sin analytics, sin logs de acceso con query string. **Los headers de `/verificar-correo` y `/recuperar-contrasena` los emite el único `src/proxy.ts` de Storefront** (dueño del archivo; matcher con ambas rutas, AC-SF-18 / enmienda 3); Cuenta **no** crea middleware, `headers()` en `next.config.ts` ni otro mecanismo — solo declara la dependencia y verifica que su página no pise los headers (enmienda 3).
 51. **AC-S7** Errores RFC 9457 (`code` + `correlationId`); `detail`/`title` sin internals (nombres de tabla, stack, DSN).
 
 ### V14 — Calidad / testing (Must)

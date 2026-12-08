@@ -341,7 +341,7 @@ Detalles:
 
 ### 7.3 Página `/verificar-correo`
 
-- Server Component público, `dynamic = "force-dynamic"`, `headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }`.
+- Server Component público, `dynamic = "force-dynamic"`. Los headers `Cache-Control: no-store` + `Referrer-Policy: no-referrer` **no** se declaran acá (no existe segment config `headers`): los emite el `src/proxy.ts` de **Storefront** (matcher `/verificar-correo/:path*`, AC-S6/enmienda 3).
 - Lee `token` de `searchParams`; **no** consume en el render (escáner de correo / prefetch). Renderiza un botón “Confirmar mi correo” que hace `POST` al endpoint.
 - Si no hay token ⇒ estado “link incompleto”, sin llamar al backend.
 - Tras éxito: CTA a `/login` (o `/cuenta` si ya hay sesión).
@@ -617,8 +617,8 @@ SELECT c.id, c.topic, c.status, c.last_message_at, o.public_code
 
 ### 11.2 Headers y caché
 
-- `/cuenta/*`, `/api/account/*`, `/verificar-correo`, `/recuperar-contrasena`:
-  `Cache-Control: no-store`, `Pragma: no-cache`, `Referrer-Policy: no-referrer` (en páginas con token).
+- `/cuenta/*`, `/api/account/*`: `Cache-Control: no-store`, `Pragma: no-cache`, `Referrer-Policy: no-referrer` en las respuestas del Route Handler/RSC.
+- **`/verificar-correo` y `/recuperar-contrasena` (rutas con token en query):** los headers los emite el **único `src/proxy.ts` de Storefront** (dueño del archivo; matcher `/verificar-correo/:path*` + `/recuperar-contrasena/:path*`, AC-SF-18). Cuenta **no** crea `middleware.ts`, **no** agrega `headers()` en `next.config.ts` y **no** declara `headers` como segment config (no existe). Test: las dos rutas responden con `no-store`/`no-referrer` en HTML y `?_rsc=`; un path fuera del matcher queda como control negativo.
 - `export const dynamic = "force-dynamic"` en cada `page.tsx` de cuenta.
 - Prohibido `'use cache'`, `revalidate` compartido, `fetch` con `next: { revalidate }` sobre datos de usuario.
 
