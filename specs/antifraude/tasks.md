@@ -1,7 +1,7 @@
 # Tasks — Antifraude (nivel A + nivel B) · enmienda cierre 2026-12-07
 
 > Feature: `antifraude`  
-> Explore/spec/design/nivel-b: en disco · Gate **sellado** 2026-12-07 · APPLY-A **cerrado** · APPLY-B **en disco sin commit** (evidencia mutation/verify pendiente)  
+> Explore/spec/design/nivel-b: en disco · Gate **sellado** 2026-12-07 · APPLY-A **cerrado** · APPLY-B **cerrado** (evidencia mutation/verify verde, commits por unidad)  
 > Un solo gate SDD; **dos bloques de apply** bajo ese gate: **APPLY-A** luego **APPLY-B** (B depende de A cerrado).  
 > Nivel B: **incluido**. Migración **`0006_antifraude.sql`**.
 
@@ -159,9 +159,10 @@
 
 ---
 
-## Diferidos (2)
+## Diferidos (3)
 
 | # | Ítem | Dueño | Disparador |
 |---|---|---|---|
 | 1 | Consumir `order.release` | entrega | Ciclo Entrega |
 | 2 | Cron Dokploy → `fraud-tick` | ops/deploy | Go-live cron |
+| 3 | Cablear `assertRegistrationAllowed` / `assertLoginAllowed` en las rutas reales de registro/login | Cuenta (`0010`) / Acceso backend | Existencia de rutas de registro y login (hoy no hay backend Acceso; el test `call-sites-contract.test.ts` obliga a la llamada cuando aparezcan) |
