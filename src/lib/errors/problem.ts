@@ -6,14 +6,21 @@ export class BusinessError extends Error implements AccesoError {
   readonly code: string;
   readonly correlationId: string;
   readonly detail: string;
+  readonly fields?: Record<string, string[]>;
 
-  constructor(code: string, detail?: string, correlationId: string = newCorrelationId()) {
+  constructor(
+    code: string,
+    detail?: string,
+    correlationId: string = newCorrelationId(),
+    fields?: Record<string, string[]>,
+  ) {
     const title = defaultTitleForCode(code);
     super(detail ?? title);
     this.name = "BusinessError";
     this.code = code;
     this.correlationId = correlationId;
     this.detail = detail ?? title;
+    if (fields && Object.keys(fields).length > 0) this.fields = fields;
   }
 }
 

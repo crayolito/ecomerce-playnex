@@ -38,6 +38,10 @@ export const FRAUD_ALREADY_RESOLVED = "FRAUD_ALREADY_RESOLVED";
 export const FRAUD_REASON_REQUIRED = "FRAUD_REASON_REQUIRED";
 export const ACCESS_NOT_ALLOWED = "ACCESS_NOT_ALLOWED";
 export const FRAUD_LIST_ENTRY_NOT_FOUND = "FRAUD_LIST_ENTRY_NOT_FOUND";
+export const TOKEN_INVALID = "TOKEN_INVALID";
+export const PASSWORD_POLICY_VIOLATION = "PASSWORD_POLICY_VIOLATION";
+export const CURRENT_PASSWORD_INVALID = "CURRENT_PASSWORD_INVALID";
+export const RESOURCE_NOT_FOUND = "RESOURCE_NOT_FOUND";
 
 export const ERROR_HTTP_STATUS: Record<string, number> = {
   [UNAUTHENTICATED]: 401,
@@ -81,6 +85,10 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [FRAUD_REASON_REQUIRED]: 422,
   [ACCESS_NOT_ALLOWED]: 403,
   [FRAUD_LIST_ENTRY_NOT_FOUND]: 404,
+  [TOKEN_INVALID]: 422,
+  [PASSWORD_POLICY_VIOLATION]: 422,
+  [CURRENT_PASSWORD_INVALID]: 422,
+  [RESOURCE_NOT_FOUND]: 404,
   CONFIG_MISSING: 500,
 };
 
@@ -134,6 +142,10 @@ const DEFAULT_TITLES: Record<string, string> = {
   [FRAUD_REASON_REQUIRED]: "Motivo requerido",
   [ACCESS_NOT_ALLOWED]: "Acceso no permitido",
   [FRAUD_LIST_ENTRY_NOT_FOUND]: "Entrada de lista no encontrada",
+  [TOKEN_INVALID]: "Enlace inválido o vencido",
+  [PASSWORD_POLICY_VIOLATION]: "Contraseña fuera de política",
+  [CURRENT_PASSWORD_INVALID]: "Contraseña actual incorrecta",
+  [RESOURCE_NOT_FOUND]: "Recurso no encontrado",
   CONFIG_MISSING: "Configuración incompleta",
 };
 
