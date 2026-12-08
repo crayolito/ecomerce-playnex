@@ -1,5 +1,6 @@
 "use client";
 
+import { Suspense } from "react";
 import type { AccountOrder } from "../../../../data/account.types";
 import { toast } from "@/components/toast";
 import {
@@ -15,7 +16,7 @@ import {
   BadgeDotIcon,
   BadgeXIcon,
 } from "./status-badge-icons";
-import { SubscriptionRenewalBar } from "./subscription-renewal-bar";
+import { SubscriptionRenewalBar, SubscriptionRenewalBarSkeleton } from "./subscription-renewal-bar";
 
 type OrderListItemProps = {
   order: AccountOrder;
@@ -64,10 +65,12 @@ export function OrderListItem({ order }: OrderListItemProps) {
         </dl>
 
         {showCutoff && order.fechaCorte ? (
-          <SubscriptionRenewalBar
-            fechaInicio={order.fechaInicio}
-            fechaCorte={order.fechaCorte}
-          />
+          <Suspense fallback={<SubscriptionRenewalBarSkeleton />}>
+            <SubscriptionRenewalBar
+              fechaInicio={order.fechaInicio}
+              fechaCorte={order.fechaCorte}
+            />
+          </Suspense>
         ) : null}
       </div>
 

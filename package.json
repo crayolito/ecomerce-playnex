@@ -9,7 +9,7 @@
     "lint": "eslint",
     "sdd:verify": "node .cursor/scripts/sdd/verify-receipt.mjs",
     "sdd:arch": "node .cursor/scripts/sdd/arch-guard.mjs src",
-    "test:unit": "npm run test:catalog && npm run test:account-progress && npm run test:admin && npm run test:order-confirmation && npm run test:checkout-discount && npm run test:keyring",
+    "test:unit": "npm run test:catalog && npm run test:account-progress && npm run test:admin && npm run test:order-confirmation && npm run test:checkout-discount && npm run test:keyring && npm run test:acceso",
     "test:catalog": "node src/features/category-listing/lib/filter-sort-products.smoke.mjs",
     "test:account-progress": "node src/features/account/lib/subscription-progress.smoke.mjs",
     "test:admin": "node src/features/admin/lib/admin.smoke.mjs",
@@ -21,26 +21,30 @@
     "test:pg-grants": "node --test scripts/pg-grants.test.mjs",
     "test:pg": "npm run test:pg-harness && npm run test:pg-grants",
     "dbmate": "node scripts/dbmate.mjs",
-    "email:dev": "email dev --dir emails --port 3001"
+    "email:dev": "email dev --dir emails --port 3001",
+    "test:acceso": "node scripts/run-acceso-tests.mjs"
   },
   "dependencies": {
+    "@node-rs/argon2": "^2.2.2",
     "@react-email/components": "^1.0.12",
     "@tanstack/react-table": "^8.21.3",
     "next": "16.4.6",
+    "pg": "^8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "server-only": "^0.0.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@react-email/ui": "^6.11.18",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "dependency-cruiser": "^18.9.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
-    "pg": "^8.23.1",
     "react-email": "^6.11.18",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
