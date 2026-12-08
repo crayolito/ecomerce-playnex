@@ -2,6 +2,8 @@
 -- PostgreSQL database dump
 --
 
+\restrict dLpoiNRUpDUkfxhVcoBqhiexUdjRo6OPpoHvfv5AtKqGv6cxVP9xh21htc3tlZV
+
 -- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
 -- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
 
@@ -16,13 +18,6 @@ SET check_function_bodies = false;
 SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
-
---
--- Name: public; Type: SCHEMA; Schema: -; Owner: -
---
-
--- *not* creating schema, since initdb creates it
-
 
 --
 -- Name: citext; Type: EXTENSION; Schema: -; Owner: -
@@ -1606,6 +1601,13 @@ CREATE UNIQUE INDEX uq_ledger_one_debit_per_payment ON public.wallet_ledger USIN
 
 
 --
+-- Name: uq_ledger_one_reversal_per_payment; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_ledger_one_reversal_per_payment ON public.wallet_ledger USING btree (payment_id) WHERE (entry_type = 'purchase_reversal'::text);
+
+
+--
 -- Name: uq_page_one_draft; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1624,6 +1626,13 @@ CREATE UNIQUE INDEX uq_page_one_published ON public.page_versions USING btree (p
 --
 
 CREATE UNIQUE INDEX uq_payments_one_confirmed ON public.payments USING btree (order_id) WHERE (status = 'confirmed'::text);
+
+
+--
+-- Name: uq_payments_one_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_payments_one_open ON public.payments USING btree (order_id) WHERE (status = ANY (ARRAY['created'::text, 'pending'::text]));
 
 
 --
@@ -2214,5 +2223,5 @@ ALTER TABLE ONLY public.webhook_events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict dSsTCC0pA4HIYLn8BDd1BJcHxmUaeLifBc6Qrcrc7xL6wbJ7HSFhjX2PvFu8VOj
+\unrestrict dLpoiNRUpDUkfxhVcoBqhiexUdjRo6OPpoHvfv5AtKqGv6cxVP9xh21htc3tlZV
 

@@ -1,5 +1,5 @@
 import { cartViewMocks } from "../../../../../data/cart-view";
-import { checkoutPagoMocks } from "../../../../../data/checkout-pago";
+import { methodsForCurrency } from "../../../../../data/checkout-pago";
 import { shopHomeMocks } from "../../../../../data/shop-home";
 import { computeCartTotals } from "@/features/cart-view/lib/cart-totals";
 import { PaymentMethodStep } from "@/features/checkout/components/payment-method-step";
@@ -8,6 +8,7 @@ import { StoreHeader } from "@/features/shop-home/components/store-header";
 
 /**
  * Checkout paso 2 — selección de método de pago (mock UI).
+ * Métodos filtrados por moneda del store (BOB|USD); sin PayPal.
  */
 export default function CheckoutPagoPage() {
   const cartState = cartViewMocks.filled;
@@ -27,6 +28,9 @@ export default function CheckoutPagoPage() {
     copyright,
   } = shopHomeMocks;
 
+  const currency = currencyLabel === "USD" ? "USD" : "BOB";
+  const methods = methodsForCurrency(currency);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <StoreHeader
@@ -39,7 +43,7 @@ export default function CheckoutPagoPage() {
 
       <main className="flex w-full flex-1 flex-col">
         <PaymentMethodStep
-          methods={checkoutPagoMocks.paymentMethods}
+          methods={methods}
           totals={totals}
           itemCount={totals.availableCount}
           promotion={cartState.promotion}

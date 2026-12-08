@@ -2,7 +2,7 @@ import type { CheckoutPagoMocks } from "./checkout-pago.types";
 
 /**
  * Fuente única de mocks para selección de método y pantalla QR.
- * Totales del pedido se derivan de `cartViewMocks.filled` en la page (no duplicar centavos).
+ * Sin PayPal en lógica Pagos (spec Won't).
  */
 export const checkoutPagoMocks: CheckoutPagoMocks = {
   paymentMethods: [
@@ -11,13 +11,7 @@ export const checkoutPagoMocks: CheckoutPagoMocks = {
       name: "Binance Pay",
       description: "Pagar con saldo de Binance.",
       icon: { kind: "stroke", name: "binance" },
-      navigatesToQr: false,
-    },
-    {
-      id: "paypal",
-      name: "PayPal",
-      description: "Pagar con cuenta PayPal.",
-      icon: { kind: "stroke", name: "paypal" },
+      currencies: ["USD"],
       navigatesToQr: false,
     },
     {
@@ -31,7 +25,16 @@ export const checkoutPagoMocks: CheckoutPagoMocks = {
         width: 96,
         height: 40,
       },
+      currencies: ["BOB"],
       navigatesToQr: true,
+    },
+    {
+      id: "wallet",
+      name: "Saldo de la tienda",
+      description: "Pagar con tu billetera en bolivianos.",
+      icon: { kind: "stroke", name: "wallet" },
+      currencies: ["BOB"],
+      navigatesToQr: false,
     },
   ],
   qrPayment: {
@@ -41,3 +44,11 @@ export const checkoutPagoMocks: CheckoutPagoMocks = {
   },
   countdownInitialSeconds: 1347,
 };
+
+export function methodsForCurrency(
+  currency: "BOB" | "USD",
+): CheckoutPagoMocks["paymentMethods"] {
+  return checkoutPagoMocks.paymentMethods.filter((m) =>
+    m.currencies.includes(currency),
+  );
+}

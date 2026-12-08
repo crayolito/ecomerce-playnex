@@ -26,6 +26,12 @@ export const WALLET_NOT_FOR_GUEST = "WALLET_NOT_FOR_GUEST";
 export const EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED";
 export const ORDER_NOT_FOUND = "ORDER_NOT_FOUND";
 export const START_PAYMENT_FAILED = "START_PAYMENT_FAILED";
+export const PAYMENT_METHOD_DISABLED = "PAYMENT_METHOD_DISABLED";
+export const AMOUNT_MISMATCH = "AMOUNT_MISMATCH";
+export const ORDER_NOT_PAYABLE = "ORDER_NOT_PAYABLE";
+export const WALLET_CURRENCY = "WALLET_CURRENCY";
+export const REFUND_ALREADY_DONE = "REFUND_ALREADY_DONE";
+export const INSUFFICIENT_WALLET = "INSUFFICIENT_WALLET";
 
 export const ERROR_HTTP_STATUS: Record<string, number> = {
   [UNAUTHENTICATED]: 401,
@@ -57,6 +63,12 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [EMAIL_NOT_VERIFIED]: 403,
   [ORDER_NOT_FOUND]: 404,
   [START_PAYMENT_FAILED]: 502,
+  [PAYMENT_METHOD_DISABLED]: 422,
+  [AMOUNT_MISMATCH]: 422,
+  [ORDER_NOT_PAYABLE]: 409,
+  [WALLET_CURRENCY]: 422,
+  [REFUND_ALREADY_DONE]: 409,
+  [INSUFFICIENT_WALLET]: 409,
   CONFIG_MISSING: 500,
 };
 
@@ -98,6 +110,12 @@ const DEFAULT_TITLES: Record<string, string> = {
   [EMAIL_NOT_VERIFIED]: "Email no verificado",
   [ORDER_NOT_FOUND]: "Pedido no encontrado",
   [START_PAYMENT_FAILED]: "No se pudo iniciar el pago",
+  [PAYMENT_METHOD_DISABLED]: "Método de pago no disponible",
+  [AMOUNT_MISMATCH]: "El monto no coincide",
+  [ORDER_NOT_PAYABLE]: "El pedido no admite pago",
+  [WALLET_CURRENCY]: "Billetera solo en BOB",
+  [REFUND_ALREADY_DONE]: "Reembolso ya procesado",
+  [INSUFFICIENT_WALLET]: "Saldo insuficiente",
   CONFIG_MISSING: "Configuración incompleta",
 };
 
