@@ -1,0 +1,1 @@
+2026-12-08  f1b426ea2a  tree=2655d38640  CrayolitoBC  señales=[scripts/install-sdd-pg-gates.mjs]  motivo="quitar .cursor.zip (artefacto del indexador colado en 7c59c5e); sin cambio funcional"
