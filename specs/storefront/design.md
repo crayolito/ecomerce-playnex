@@ -4,7 +4,7 @@
 > **Gate sin sellar.** Este documento no autoriza apply.
 > Runtime: **Next.js 16.4.6** self-hosted (`output: "standalone"`, `cacheComponents: true`). Next 16 renombró `middleware` a **`proxy`** (verificado en `node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md:12-14`); este diseño usa `src/proxy.ts`.
 >
-> **Enmienda 3 (2026-12-08):** rutas de pago corregidas (§5, §5.1, §7: método en `/checkout/pago` **sin token**); `.strict()` **rechaza** (§3.1, §10); carrito sin moneda (§3.3); IP por helper (§4.2, AC-SF-28); semántica de fallo de pago (§4.3.6, AC-SF-30); DTO de entrega por puerto, sin lector duplicado (§2, §4.4); `qr_payload` de `qr_bob` **todavía no** existe en Pagos (V5) → T13 vigente.
+> **Enmienda 3 (2026-12-08):** rutas de pago corregidas (§5, §5.1, §7: método en `/checkout/pago` **sin token**); borde **descarta** (`strip`) los campos prohibidos — superseded por enmienda 4 (§3.1, §10); carrito sin moneda (§3.3); IP por helper (§4.2, AC-SF-28); semántica de fallo de pago (§4.3.6, AC-SF-30); DTO de entrega por puerto, sin lector duplicado (§2, §4.4); `qr_payload` de `qr_bob` **todavía no** existe en Pagos (V5) → T13 vigente.
 
 ## 1. Enfoque y alternativa descartada
 
@@ -71,7 +71,7 @@ export const recoverRequestSchema = z.object({
 });
 ```
 
-- El body **nunca** admite `total`, `unitPrice`, `priceAudience`, `role`, `userId` ni `clientQuoted*`: todos los objetos de request usan **Zod `.strict()`**, y un campo desconocido **no se descarta: rechaza el request** con `422 VALIDATION_FAILED` (`fields` nombra el campo). El rechazo se prueba **en el borde** (route handler, cero filas); el hecho de que `createOrder` **ignore** `clientQuotedTotal`/`clientQuotedPrices` se prueba **en la lib** (`create-order.ts:68-70`), porque un caller interno no pasa por Zod. Son dos pruebas distintas y ambas son obligatorias (AC-SF-03).
+- El body **nunca** admite `total`, `unitPrice`, `priceAudience`, `role`, `userId` ni `clientQuoted*`: los objetos de request son `z.object` **sin** `.strict()`, así que los campos desconocidos se **descartan** (`strip`, comportamiento por defecto de Zod) y el request sigue. Ignorar ≠ aceptar: el valor nunca llega a `createOrder`, que recalcula todo en servidor (`create-order.ts:68-70`). **Una sola prueba** (AC-SF-03): `POST /api/orders` con `total`/`clientQuotedTotal` manipulados ⇒ `201` y `orders.total` es el del servidor. Rechazar con `422` quedó **descartado** (enmienda 4): un campo de más no debe tumbar una venta.
 - `inputData` se valida no secreto y acotado (≤10 claves, key ≤40, value ≤500, ≤4 KiB serializado, sin `<`/`>` ni control) antes de llegar a `createOrder`, que lo persiste en `order_items.input_data` (jsonb) dentro de su TX (`create-order.ts:334-360`). Nunca se loguea ni se devuelve en el DTO (AC-SF-29).
 - Éxito: `{ data: ... }` (constitución → API). Error: `application/problem+json` con `code` + `correlationId` (`toProblemResponse`).
 
@@ -297,7 +297,7 @@ Rollback de datos: **no hay migraciones**; lo único persistente son pedidos/pag
 |---|---|
 | Divergencia quote ↔ create | Mismos helpers puros + contract test que compara quote y total de la orden creada con el mismo carrito |
 | Doble submit | `Idempotency-Key` + `uq_payments_one_open` + test de concurrencia |
-| Precio del cliente usado por error | Zod `.strict()` **rechaza** (422); `createOrder` ignora `clientQuoted*`; dos tests: borde con campo extra y lib con `clientQuotedTotal` manipulado |
+| Precio del cliente usado por error | Zod `strip` descarta los campos desconocidos (sin `.strict()`); `createOrder` recalcula desde el servidor y `clientQuoted*` se ignora (`create-order.ts:68-70`); **un solo test**: body con `total` manipulado ⇒ `orders.total` del servidor |
 | IP spoofeada en `x-forwarded-for` | `resolveClientIp` toma el hop confiable desde la derecha + `isIP`; rate limit/antifraude no confían en el valor izquierdo (AC-SF-28) |
 | `Cache-Control` pisado por Next | Test HTTP de AC-SF-18 sobre HTML y RSC; fallback documentado a `headers()` de `next.config.ts` |
 | Pagos sin `qr_payload` propio | T13 lo persiste; sin eso el QR no tiene payload y AC-SF-12 falla (test de Pagos) |

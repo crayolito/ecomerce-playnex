@@ -11,9 +11,10 @@
 
 ## 1. Principios de diseño
 
-1. **Server-first**: lectura en Server Components; mutación en Route Handlers con error-contract RFC 9457. Nada de datos de cuenta en el cliente antes de renderizar.
-2. **Un solo camino de sesión**: `getSession()` de Acceso. Ninguna query de cuenta confía en `userId` del cliente.
+1. **Server-first**: lectura en Server Components; mutación en Route Handlers / Server Actions con error-contract RFC 9457. Nada de datos de cuenta en el cliente antes de renderizar.
+2. **Un solo camino de sesión**: `getSession()` de Acceso; **un solo camino de login/logout** (`V-auth`, Server Actions). Ninguna query de cuenta confía en `userId` del cliente.
 3. **Una sola fuente de token**: `generateOpaqueToken` / `hashOpaqueToken` de Acceso. SHA-256 de 32 bytes aleatorios ⇒ búsqueda por índice único, sin comparación secreta.
+3b. **Una sola fuente de IP**: `resolveClientIp` de `src/lib/net/client-ip.ts` para todo lo que `V-auth` audita o limita. Sin parsers ad-hoc.
 4. **Un solo puerto de correo**: el `TransactionalEmail` de Checkout. Esta fase no define otro.
 5. **TX corta**: toda llamada externa (proveedor de correo, Turnstile) **fuera** de la TX de BD.
 6. **DTO allowlist**: se mapea a mano; nunca `SELECT *` hacia la respuesta.
@@ -48,22 +49,120 @@ src/lib/account/                     ← dominio + casos de uso (server-only)
     types.ts                         DTOs públicos
 
 src/lib/session/revoke-all-sessions.ts   ← SE EXTIENDE: revokeAllSessionsExcept()
+src/lib/auth/actions/                    ← NUEVO (V-auth, enmienda 4: transporte de auth)
+  login.ts                               loginAction (server action)
+  logout.ts                              logoutAction (server action)
+  register.ts                            registerAction (server action)
+src/lib/net/client-ip.ts                 ← CONSUMIDO (fuente única de IP; pendiente de merge)
 src/app/(cuenta)/cuenta/**               ← páginas reales (Server Components) + actions
 src/app/(auth)/verificar-correo/page.tsx
 src/app/(auth)/recuperar-contrasena/page.tsx
-src/app/api/auth/{register,password-reset}/** 
+src/app/api/auth/password-reset/** 
 src/app/api/account/**                    ← resend/confirm/password/profile/deliveries
 src/features/cuenta/**                    ← UI (client components) sobre los componentes de `features/account`
+src/features/auth-pages/**                ← cableado de login-form / register-form (V-auth)
 emails/cuenta/*.tsx                       ← plantillas React Email
 tests/cuenta/*.test.ts                    ← nivel 3 (node --test + strip-types)
 scripts/run-cuenta-tests.mjs              ← runner (patrón `run-acceso-tests.mjs`)
 ```
+
+> **Sin Route Handler de login/registro:** `src/app/api/auth/` sigue sin existir para login/registro; el transporte es `V-auth` (Server Actions). `src/app/api/auth/password-reset/**` (V5) es la única superficie `/api/auth/*` y no cambia.
 
 **Qué NO se mueve:** `src/features/account/**` y `data/account.ts` se **reutilizan como base visual**. Se les quita el uso de mocks y los campos retirados; los componentes que quedan mock (p. ej. `subscription-renewal-bar`, `create-ticket-modal`) se dejan de importar en `/cuenta/*` y se marcan para limpieza en su fase dueña (no se borran archivos de otra feature sin OK).
 
 **Tipo `Clock`:** se reusa `src/lib/session/types.ts` (`{ now(): Date }`). No se unifican declaraciones duplicadas (refactor ajeno).
 
 ---
+
+## 2bis. Transporte de auth — `V-auth` (PRIMERA unidad de apply, enmienda 4)
+
+**Por qué acá:** Acceso dejó `login()` como caso de uso **sin transporte** (deuda declarada en `specs/acceso/archive.md`). El DEV asigna el transporte a Cuenta y **cierra Acceso**: `login()`, `revoke-session`, `cookie`, `cookie-options` y `create-session` se **consumen sin editar**.
+
+### 2bis.1 Contrato
+
+Se reusa el contrato de acción **existente** (`src/lib/errors/action-error.ts` + `ActionErrorSchema` en `src/lib/errors/shapes.ts`):
+
+```ts
+{ ok: true }                                   // éxito (sin datos: la UI navega)
+{ ok: false; error: { code: string; correlationId: string; fields?: Record<string, string[]> } }
+```
+
+`code` = el mismo del mapeo HTTP (`ERROR_HTTP_STATUS`); `detail`/`title` sin internals (AC-S7 de Acceso).
+
+### 2bis.2 Archivos
+
+| Archivo | Responsabilidad |
+|---|---|
+| `src/lib/auth/actions/login.ts` | `loginAction`: IP → pre-chequeo de borde → `login()` → chequeo por usuario → cookie |
+| `src/lib/auth/actions/logout.ts` | `logoutAction`: `readSessionCookie` → `revokeSession` → `clearSessionCookie` |
+| `src/lib/auth/actions/register.ts` | `registerAction`: transporte del UC de registro (§6), sin lógica propia |
+| `src/features/auth-pages/components/login-form.tsx` | cableado a `loginAction` (pending, `fields` inline, error genérico) |
+| `src/features/auth-pages/components/register-form.tsx` | cableado a `registerAction` (idem) |
+
+No se crea `src/app/api/auth/login` ni `/api/auth/register`: **un camino por operación**.
+
+### 2bis.3 `loginAction`
+
+```
+1. headers = await headers();  ip = resolveClientIp({ headers })        // null si TRUST_PROXY_HOPS falta/no es válido
+2. assertLoginAllowed(db, { userId: null, ip, fingerprintHeader })     // ANTES de credenciales (IP + fingerprint requerido)
+     deny → toActionError(ACCESS_NOT_ALLOWED) — no se toca la credencial
+3. result = login({ email, password, ip, existingToken: await readSessionCookie() })
+4. !result.ok → toActionError(result.error)                            // INVALID_CREDENTIALS / RATE_LIMITED / VALIDATION_FAILED
+5. assertLoginAllowed(db, { userId: result.data.session.userId, ip, fingerprintHeader })
+     deny → revokeSession({ plaintext: result.data.setCookie.value }) + clearSessionCookie() + ACCESS_NOT_ALLOWED
+6. setSessionCookie(result.data.setCookie.value)                       // post-commit
+7. return { ok: true }
+```
+
+Notas de diseño (no supuestos):
+
+- `login()` ya aplica rate limit de Acceso y rota la sesión existente dentro de una TX; la Action **no** reimplementa nada de eso.
+- `assertLoginAllowed` con `userId: null` es el caso documentado del puerto (“chequeo previo al lookup”, `assert-login-allowed.ts:28`): cubre IP en lista y exigencia de fingerprint **antes** de verificar credenciales (AC-A4).
+- El chequeo por usuario (tope de multi-cuenta por fingerprint) **necesita `userId`**, que sólo se conoce después de `login()`. Por eso corre **antes de escribir la cookie**: si deniega, se revoca la sesión recién creada y **la cookie nunca sale del servidor**. Es la única forma sin editar `login()` (Acceso cerrado) — declarado como `Q-ACCESO-LOGIN-HOOK`.
+- Un deny **nunca** se mapea a `INVALID_CREDENTIALS` (no disfraza el bloqueo de credencial inválida).
+
+### 2bis.4 `logoutAction`
+
+```
+1. plaintext = await readSessionCookie()
+2. si plaintext ≠ null → revokeSession({ plaintext })
+3. clearSessionCookie()
+4. return { ok: true }
+```
+
+Idempotente: sin cookie responde `{ ok: true }` sin escribir nada. No redirige dentro de la Action (la navegación la hace el cliente). Después del logout, `getSession()` con esa cookie devuelve `null`.
+
+### 2bis.5 `registerAction`
+
+Transporte fino sobre el UC de §6: Zod, rate limit, Turnstile, **`assertRegistrationAllowed` antes de Argon2/INSERT**, INSERT o rama existente, token + correo post-commit, `recordRegistrationFacts` post-commit. Respuesta **idéntica** en ambas ramas: `{ ok: true }` sin cookie y sin `userId`. AC-G1…G8 se cumplen igual que con Route Handler; cambia sólo el transporte.
+
+**Punto declarado (202 literal).** Una Server Action **no emite status HTTP**: el `202` del contrato se preserva como **equivalente observable** (misma respuesta en las dos ramas, sin cookie, sin filtrar existencia). Si se exige `202` literal, el transporte de registro tiene que ser un Route Handler (`POST /api/auth/register`) — pero eso abre **dos** transportes para el registro (Action para el form + Route Handler para el status) o deja el form fuera de contrato. Decisión registrada: se mantiene la Action y se documenta la equivalencia; **no** se da por cumplido un `202` literal que no existe.
+
+### 2bis.6 IP — fuente única
+
+`resolveClientIp({ headers })` de `src/lib/net/client-ip.ts` (módulo **pendiente de merge** desde `feat/acceso-app`, U0.11). Prohibido leer `x-forwarded-for` en `src/lib/auth/actions/**` y en `src/features/auth-pages/**` (assert estático). `TRUST_PROXY_HOPS` ausente/inválido ⇒ `null` (fail-closed, el extremo izquierdo es spoofeable).
+
+> Fuera de `V-auth` hay lecturas directas de `x-forwarded-for` (`src/features/entrega/actions/run-admin-action.ts:128`, `src/features/admin/data/admin-runtime.ts:13`, `src/app/api/webhooks/binance-pay/route.ts:12`). **No se tocan**: otra fase, otro riesgo aceptado. `V-auth` no hereda ese patrón.
+
+### 2bis.7 Dependencia dura: Admin y toda la UI de sesión
+
+`requireAdmin` (`src/features/admin/data/admin-mutation.ts:73`, `src/features/entrega/actions/run-admin-action.ts:75`) exige una sesión; `V-auth` es el **único** productor de sesión. Sin `V-auth` no entra nadie, **ni el admin** (AC-A9). Prohibido un bypass temporal (cookie/seed/rol fijo). Por eso es la primera unidad de apply.
+
+### 2bis.8 Tests
+
+`tests/cuenta/auth-actions.test.ts` (nivel 3, gated PG):
+
+- login ok escribe cookie; error y deny **nunca** escriben cookie.
+- deny pre-lookup ⇒ `ACCESS_NOT_ALLOWED` y **ninguna** fila de sesión nueva.
+- deny por usuario ⇒ sesión revocada y sin cookie.
+- logout idempotente; la cookie revocada no autentica en el siguiente request.
+- registro: respuesta idéntica en ambas ramas, **sin cookie**.
+- IP: `x-forwarded-for` con extremo izquierdo spoofeado se ignora; sin hops válidos ⇒ `null`; assert estático de que las actions no leen el header.
+- contrato: provider y consumer importan el **mismo** `ActionErrorSchema` (no dos mocks).
+
+---
+
 
 ## 3. Modelo de datos — `db/migrations/0010_cuenta.sql`
 
@@ -264,7 +363,9 @@ export const resetPasswordUrl = (t: string) => `${base}/recuperar-contrasena?tok
 
 ---
 
-## 6. Registro (`register-user.ts` + `POST /api/auth/register`)
+## 6. Registro (`register-user.ts` + `registerAction`)
+
+> **Transporte (enmienda 4):** el UC se expone por `registerAction` (Server Action, §2bis.5). **No** hay `POST /api/auth/register`. El contrato observable es `{ ok: true }` genérico en ambas ramas (equivalente funcional del `202`, sin cookie), no un status HTTP.
 
 ### 6.1 Contrato
 
@@ -276,7 +377,7 @@ export const resetPasswordUrl = (t: string) => `${base}/recuperar-contrasena?tok
 `password` | 8..128 (D8)
 `turnstileToken` | requerido, string no vacío
 
-Respuesta **siempre** `202 { ok: true }`. Nunca 409 por email existente (D10/AC-G2).
+Respuesta **siempre** `{ ok: true }` (202-equivalente). Nunca 409 por email existente (D10/AC-G2).
 
 ### 6.2 Flujo
 
@@ -300,7 +401,7 @@ Respuesta **siempre** `202 { ok: true }`. Nunca 409 por email existente (D10/AC-
      recordRegistrationFacts(db, { userId, ip, fingerprintHash })   -- observación; su fallo se loguea y NO revierte
      nuevo      → port.send(cuenta.email_verify)
      existente  → port.send(cuenta.account_exists)
-8. responder 202 { ok: true }
+8. responder { ok: true }   -- 202-equivalente: idéntico en ambas ramas, sin cookie
 ```
 
 **Orden del puerto (no negociable, AC-G7/G8):** `assertRegistrationAllowed` corre **antes** de Argon2 y del `INSERT` — un IP/dominio/fingerprint bloqueado no debe costar hashing ni crear fila. El deny es `BusinessError(ACCESS_NOT_ALLOWED)`: un único código 403 sin enumerar la regla (`src/features/antifraud/application/edge-deny.ts:25-46`), y el puerto es fail-closed ante error de IO (`failClosedEdge`, `:49-67`) — jamás convierte un fallo de lectura de listas en un alta. `recordRegistrationFacts` va **después** del commit (necesita `userId`), y su fallo no rompe la respuesta.
@@ -664,7 +765,9 @@ Campos: `level:"security"`, `type`, `correlationId`, `userId?`, `ip`, `outcome`,
 
 | Flujo | Feliz | Errores de negocio |
 |---|---|---|
-| Registro | 202 genérico; correo de verificación | `CAPTCHA_FAILED`, `RATE_LIMITED`, `VALIDATION_FAILED` |
+| **Login (`V-auth`)** | `{ ok: true }` + cookie post-commit | `INVALID_CREDENTIALS` (uniforme), `VALIDATION_FAILED`, `RATE_LIMITED`, `ACCESS_NOT_ALLOWED` (borde; sin crear/mantener sesión) |
+| **Logout (`V-auth`)** | `{ ok: true }`; sesión revocada + cookie limpia | ninguno (idempotente sin sesión) |
+| Registro | `{ ok: true }` genérico (equivalente al 202); correo de verificación; **sin** cookie | `CAPTCHA_FAILED`, `RATE_LIMITED`, `VALIDATION_FAILED`, `ACCESS_NOT_ALLOWED` (borde) |
 | Verificar | 200 + `email_verified_at` | `TOKEN_INVALID`, `RATE_LIMITED` |
 | Reenviar | 202 | `UNAUTHENTICATED`, `RATE_LIMITED` |
 | Reset solicitar | 202 siempre | `CAPTCHA_FAILED`, `RATE_LIMITED`, `VALIDATION_FAILED` |
@@ -720,9 +823,10 @@ Config: Stryker (`@stryker-mutator/core`) se agrega en apply (cambio de `package
 
 ## 14. Orden de apply (para `tasks.md`)
 
-**Bloque A — primero (sin dependencia de Entrega):** V1, V2, V3, V4, V5, V6, V7, V8, V10, V12.
+**Bloque A — primero (sin dependencia de Entrega):** **V-auth**, V1, V2, V3, V4, V5, V6, V7, V8, V10, V12.
 **Bloque B — después de que Entrega cierre content-envelope y chat:** **V9** (giftcards) y **V11** (soporte). Requieren `canRevealOrderContent`, `flattenForView` y `conversations` de Entrega ya en el árbol.
 
+0. **V-auth — PR-0, sola y primera** (enmienda 4): `src/lib/net/client-ip.ts` mergeado (U0.11) → `loginAction`/`logoutAction`/`registerAction` + cableado de `login-form`/`register-form` + `tests/cuenta/auth-actions.test.ts`. Sin esta unidad no hay sesión: **ni Admin puede operar** (AC-A9). El registro se transporta por la Action (V6 queda absorbida; no hay Route Handler de registro).
 1. **V1** `0010` + tests de migración (gated).
 2. **V2** Dominio de tokens + tests + mutation.
 3. **V3** Puerto de correo (consumo) + plantillas.
@@ -750,7 +854,9 @@ Cada paso es un PR chico encadenado; si un paso rompe, se revierte solo ese paso
 | `Q-MIGRATION-0009` | Slot libre | `0010` reservado; no se toca |
 | `Q-ORDERS-CURRENCY` | `orders.currency` BOB\|USD (Checkout `0004`) | El DTO lleva `currency`; el formateo respeta la moneda |
 | `Q-ENTREGA-FLATTEN-EXPORT` | Si `flattenForView` y `canRevealOrderContent` de Entrega son importables | **CERRADO en specs** (`content-envelope.ts` + `access-policy.ts`, ambos `server-only`); en apply se verifica el export. Si no está, U9/U11 **se bloquean** (no se reimplementa el filtro) |
-| `Q-ACCESO-HTTP-LOGIN` | **`src/app/api/auth/` no existe**; no hay Route Handler ni Server Action de login (solo el use case `login()` + UI mock). Deuda de Acceso | **No bloquea** esta feature (reset usa `createSession`, `/cuenta` usa `getSession`). Si el DEV quiere login real, el cableado es de Acceso; se registra como dependencia blanda |
+| `Q-ACCESO-HTTP-LOGIN` | **CERRADO por asignación (enmienda 4):** `src/app/api/auth/` no existe para login/registro; el transporte lo implementa `V-auth` en Cuenta como Server Actions. Acceso **no** se reabre | `login()` se consume tal cual; deny del borde y cookie post-commit viven en la Action (§2bis) |
+| `Q-NET-CLIENT-IP` | `src/lib/net/client-ip.ts` existe en `feat/acceso-app` y está **pendiente de merge** | `V-auth` no arranca sin el módulo (U0.11); prohibido duplicar el parser |
+| `Q-ACCESO-LOGIN-HOOK` | `assertLoginAllowed` no está cableado dentro de `login()` (Acceso cerrado); el chequeo por usuario necesita `userId` | Pre-chequeo (`userId:null`) antes de credenciales + chequeo por usuario antes de escribir la cookie; deny ⇒ revoca la sesión recién creada (§2bis.3) |
 | `Q-ANTIFRAUDE-EDGE-ORDER` | Orden verificado del puerto: `assertRegistrationAllowed` antes de Argon2/`INSERT`; `assertLoginAllowed` antes de `createSession` en reset | Implementado tal cual en §6.2/§8.2; deny = `ACCESS_NOT_ALLOWED` con rollback |
 
 > Cerrado: Gmail SMTP + Cloudflare Turnstile. Nombres env Turnstile site/secret = **NO VERIFICADO** (falla cerrada).
@@ -762,6 +868,9 @@ Cada paso es un PR chico encadenado; si un paso rompe, se revierte solo ese paso
 - No implementa cambio de correo (diferido #1).
 - No migra a Postmark/Resend/SES (diferido #2); el adaptador Gmail SMTP sí entra.
 - No implementa chat, entrega ni vínculo de invitado (los reusa).
+- No reabre Acceso: `login()`, `revoke-session`, `cookie`, `cookie-options` y `create-session` se **consumen** sin editar (§2bis).
+- No crea `src/app/api/auth/{login,register}`: el transporte de auth es `V-auth` (Server Actions), un camino por operación.
+- No resuelve IP con `x-forwarded-for` fuera de `src/lib/net/client-ip.ts` (y no migra las lecturas directas de Admin/Entrega/webhook: otra fase).
 - No toca `sessions` fuera de la función nueva `revokeAllSessionsExcept`.
 - No modifica `getSession`, `login`, `cookie`, ni políticas de Acceso.
 - No recarga billetera, no avatar, no 2FA, no país, no “crear ticket”; **no** hay canal WhatsApp en `/cuenta/*` (el WhatsApp es solo contacto de reembolso del invitado en Entrega-Chat y `support_whatsapp` en `/pedido`/`/soporte`). Los mocks se retiran de la UI (U14b).

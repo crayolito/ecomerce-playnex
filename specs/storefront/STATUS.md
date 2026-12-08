@@ -11,7 +11,7 @@
 | `design.md` | **EN DISCO** (capas, contratos Zod, límites de TX, mapa de tests, entrega escalonada) |
 | `tasks.md` | **EN DISCO** (U0–U8, 30 tareas con pathspec y verificación) |
 | Código / migración | **NO INICIADO** (apply no autorizado; no hay migraciones previstas) |
-| Gate | **SIN SELLAR** — `spec.md` termina en `Aprobado por dev: PENDIENTE` |
+| Gate | **SIN SELLAR** — `spec.md` conserva `Aprobado por dev: 2026-12-08 sha256:10d70f48be56`, que **no coincide** con el digest real `sha256:c1877d15a757` (enmiendas 3 y 4 cambiaron el cuerpo). Re-sellar **solo el DEV**: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/storefront` |
 
 ## Checkpoints pendientes del dev
 
