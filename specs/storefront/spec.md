@@ -315,4 +315,4 @@ Checkpoint DEV: **PENDIENTE**.
 
 📚 Referencias cargadas: constitution-codigo.mdc, constitution-fases.mdc, frontend-layers.mdc, specs/storefront/explore.md, specs/checkout/spec.md, specs/pagos/spec.md, specs/entrega-chat/spec.md, src/lib/errors/codes.ts, src/features/checkout/lib/{create-order,ports,order-access,rate-limit,method-matrix}.ts, src/features/payments/lib/{start-payment,create-payment,qr-bob}.ts, db/migrations/{0001_baseline,0004_checkout,0005_pagos}.sql, node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md
 
-Aprobado por dev: 2026-12-08 sha256:10d70f48be56
+Aprobado por dev: 2026-12-08 sha256:c1877d15a757

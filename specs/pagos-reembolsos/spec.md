@@ -142,4 +142,4 @@ Escala: **nivel 3** (camino crítico). Obligatorio, ejecutado, no opt-out.
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: PENDIENTE
+Aprobado por dev: 2026-12-08 sha256:41ed1f1369bd

@@ -6,9 +6,26 @@
 
 ---
 
-## 0. Memoria previa
+## Propiedades del cambio
 
-Engram no se invocó en esta sesión (`mem_*` no disponible en el catálogo dinámico; el CLI `engram` no se usó para no bloquear). Fuente de verdad = artefactos en disco + repo. Se releyó `specs/acceso/*` completo antes de escribir.
+| Eje | Valor | Evidencia |
+|---|---|---|
+| **Riesgo** | **ALTO** | Auth, tokens, recuperación de cuenta (account takeover si falla), IDOR en 6 lecturas, secretos en respuestas, caché compartida — ver `## 8. Riesgo y tamaño` |
+| **Tamaño** | **GRANDE** | 2 flujos de auth nuevos + registro + 6 pantallas + migración `0010` + puerto de correo + tests/mutation |
+| **Complejidad de dominio** | Media-Alta | Tokens de un solo uso con propósito, anti-enumeración, revocación selectiva vs total, vínculo de invitado |
+| **Reversible** | Parcial | Código reversible; `0010` deja tabla/datos de tokens (rollback DDL explícito) |
+| **Volumen** | Desconocido | No se inventa: fixtures chicos + mutation sobre la lógica; retención de tokens es operativa |
+| **Áreas sensibles disparadas** | auth/sesión, datos personales, migración/esquema | `constitution.mdc` → Planificación |
+
+**Consecuencias:** nivel 3 + mutation en registro/revocación/reset; `no-store` + DTO allowlist en cada lectura de `/cuenta/*`; apply/rollback de `0010` gated.
+
+---
+
+## Memoria previa consultada
+
+Se consultó Engram (`mem_search`, proyecto `playnexstore`) antes de escribir: **sin memoria específica de la fase `cuenta`**. Lo recuperable es de otro dominio (chat tipado #1737, pulido visual #1695, foundation #1646/#1648), así que no aporta decisiones a esta feature.
+
+Fuente de verdad = artefactos en disco + repo. Se releyó `specs/acceso/*` completo antes de escribir, y el repo gana sobre cualquier memoria.
 
 ---
 
@@ -145,7 +162,7 @@ Decisiones **delegadas a esta spec** (se fijan y justifican en `spec.md`): si el
 
 ---
 
-## 7. Blast radius (flujos conectados)
+## Blast radius (codegraph)
 
 | Flujo conectado | ¿El cambio lo TOCA? | Test hoy | Nivel requerido |
 |---|---|---|---|

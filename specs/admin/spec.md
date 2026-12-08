@@ -11,7 +11,7 @@
 
 ---
 
-## 1. Paths en scope
+## Paths en scope
 
 - `src/features/admin/**` (components existentes + nueva capa `data/`, `actions/`, `domain/`, `application/`, `ports/`)
 - `src/app/(admin)/admin/**` (las 5 rutas huérfanas + layout/authz)
@@ -367,3 +367,5 @@ Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
 Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
 
 📚 Referencias: `specs/admin/explore.md`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `schema.sql`/`0001`, `db/migrations/0002`, `src/lib/**`, `src/features/admin/**`, `data/admin*.ts`.
+
+Aprobado por dev: 2026-12-08 sha256:a6878cf281fb
