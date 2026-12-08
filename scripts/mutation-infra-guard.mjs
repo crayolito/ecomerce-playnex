@@ -1,17 +1,15 @@
 #!/usr/bin/env node
 /**
- * Guard anti-remoto + INFRA_FAIL para suites de mutación catálogo.
- * - Rechaza DSN no-loopback. Puerto canónico local: :15437 (sin ALLOW_TUNNEL).
- * - Si la suite falla por caídas de red/PG, escribe reports/mutation/INFRA_FAIL
- *   para que el pipeline invalide el paso (no contar como mutante killed).
+ * Guard anti-remoto + INFRA_FAIL para suites de mutación.
+ * - Usa `resolveAndAssertTestUrl` (rol/DB + loopback + puerto + cluster_name).
+ * - Si la suite falla por caídas de red/PG, escribe reports/mutation/INFRA_FAIL.
  */
 import { mkdirSync, writeFileSync, unlinkSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  assertAllowedTestDsn,
-  assertLocalTestDbUrl,
-  loadLocalPgEnvIfNeeded,
+  HarnessError,
+  resolveAndAssertTestUrl,
 } from "./pg-test-harness.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -29,21 +27,12 @@ export function clearInfraFail() {
  * @param {string} [label]
  */
 export function assertMutationDbUrl(url, label = "mutation-db") {
-  loadLocalPgEnvIfNeeded();
-  const resolved =
-    (url && String(url).trim()) ||
-    process.env.DATABASE_URL_TEST ||
-    process.env.DATABASE_URL ||
-    "";
-  if (!resolved) {
-    throw new Error(`[${label}] falta DATABASE_URL_TEST / DATABASE_URL`);
-  }
   try {
-    assertAllowedTestDsn(resolved);
-    const info = assertLocalTestDbUrl(resolved);
-    console.log(
-      `[guard] ${label} host=${info.hostname} port=${info.port || "5432"} db=${info.database}`,
-    );
+    if (url && String(url).trim()) {
+      process.env.DATABASE_URL_TEST =
+        process.env.DATABASE_URL_TEST || String(url).trim();
+    }
+    const { info } = resolveAndAssertTestUrl(process.env, { label });
     return {
       host: info.hostname,
       port: info.port || "5432",
@@ -51,7 +40,8 @@ export function assertMutationDbUrl(url, label = "mutation-db") {
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(`[${label}] ${msg}`);
+    const code = err instanceof HarnessError ? err.code : "MUTATION_DB";
+    throw new Error(`[${label}] ${code}: ${msg}`);
   }
 }
 

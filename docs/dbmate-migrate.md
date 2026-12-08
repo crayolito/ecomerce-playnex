@@ -14,9 +14,10 @@ Política de entornos: `.cursor/skills/database/runtime/topology.md` → **Entor
 
 ## Uso LOCAL (único target para agentes)
 
-1. Postgres Docker loopback con `playnex_test`. Ver `docs/pg-test-local.md`.
-2. DSN solo `localhost` / `127.0.0.1`. Si no → **parar**.
-3. `node scripts/dbmate.mjs status|up|dump` — dump regenera schema en LOCAL.
+1. Postgres Docker loopback `:5433` con `playnex_test` y `cluster_name=playnex-local-test`. Ver `docs/pg-test-local.md`.
+2. DSN de test: loopback + puerto canónico + cluster. Si no → **parar**.
+3. DSN no-test (prod/QA): `DBMATE_CONFIRM_DATABASE=<nombre_bd>`; `down` también exige `DBMATE_ALLOW_DOWN=<nombre_bd>`.
+4. `node scripts/dbmate.mjs status|up|dump` — dump regenera schema en LOCAL.
 
 ## Verificación
 

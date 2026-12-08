@@ -12,7 +12,7 @@ import { PaymentMethods } from "@/features/shop-home/components/payment-methods"
 import { AccountStep } from "./account-step";
 import { CheckoutOrderSummary } from "./checkout-order-summary";
 import { CheckoutWarningBanner } from "./checkout-warning-banner";
-import { DiscountCode } from "./discount-code";
+import { GuestTurnstileSlot } from "./guest-turnstile-slot";
 
 /**
  * Interruptor manual de sesión mock.
@@ -43,8 +43,7 @@ export function CheckoutViewClient({
   const router = useRouter();
   const [isLoggedIn, setIsLoggedIn] = useState(MOCK_IS_LOGGED_IN);
   const [guestEmail, setGuestEmail] = useState<string | null>(null);
-  const [appliedCode, setAppliedCode] = useState<string | null>(null);
-  const [discountCentavos, setDiscountCentavos] = useState(0);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
 
   const totals = useMemo(
     () =>
@@ -58,17 +57,13 @@ export function CheckoutViewClient({
 
   const hasOos = items.some((item) => !item.disponible);
   const resolvedEmail = isLoggedIn ? sessionEmail : guestEmail;
-  const canPay = Boolean(resolvedEmail) && !hasOos;
+  const captchaOk = isLoggedIn || Boolean(captchaToken);
+  const canPay = Boolean(resolvedEmail) && !hasOos && captchaOk;
 
   const countLabel =
     items.length === 1
       ? "1 producto en tu pedido"
       : `${items.length} productos en tu pedido`;
-
-  function handleDiscountApplied(code: string, amount: number) {
-    setAppliedCode(code);
-    setDiscountCentavos(amount);
-  }
 
   function handleContinueToPayment() {
     if (!resolvedEmail || !canPay) return;
@@ -133,15 +128,15 @@ export function CheckoutViewClient({
             }}
           />
 
-          <DiscountCode
-            subtotalCentavos={totals.subtotalCentavos}
-            appliedCode={appliedCode}
-            onApplied={handleDiscountApplied}
-          />
+          {!isLoggedIn ? (
+            <GuestTurnstileSlot
+              onToken={(token) => setCaptchaToken(token)}
+            />
+          ) : null}
 
           <CheckoutOrderSummary
             subtotalCentavos={totals.subtotalCentavos}
-            discountCentavos={discountCentavos}
+            discountCentavos={0}
             itemCount={totals.availableCount}
           />
 

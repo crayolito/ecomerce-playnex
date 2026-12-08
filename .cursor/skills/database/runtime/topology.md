@@ -28,7 +28,7 @@
 | Host | vCPU | RAM | Servicios que lo comparten | Notas |
 |---|---|---|---|---|
 | VPS Hostinger `187.127.17.128` | ? | **7940 MiB** (2026-12-03); swap 2 GiB | Dokploy; PlayNexStore; **`pg-prod` PG18** | Allowlist Vemper = esta IP. |
-| LOCAL (máquina DEV) | — | — | Docker `postgres:18` `playnex_test` (+ QA local) | Loopback. Puerto canónico `:15437` = PG local Docker (no túnel). |
+| LOCAL (máquina DEV) | — | — | Docker `postgres:18` `playnex_test` (+ QA local) | Loopback. Puerto canónico `:5433` + `cluster_name=playnex-local-test`. `:15437` legacy (túnel) rechazado. |
 
 ## Base de datos — `pg-prod` (producción en VPS)
 

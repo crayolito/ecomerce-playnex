@@ -1,0 +1,424 @@
+/**
+ * U1 — create dinero nivel 3 (FX, moneda, stock, idempotencia, StartPayment fail-closed).
+ */
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { after, test } from "node:test";
+import type { Pool, PoolClient } from "pg";
+import {
+  ensureSchemaOnce,
+  isHappyPathAvailable,
+  openHarnessPool,
+  resolveTestDatabaseUrl,
+  withTestTransaction,
+} from "../../scripts/pg-test-harness.mjs";
+import {
+  CURRENCY_METHOD_MISMATCH,
+  ERROR_HTTP_STATUS,
+  FX_RATE_MISSING,
+  IDEMPOTENCY_CONFLICT,
+  INSUFFICIENT_STOCK,
+  START_PAYMENT_FAILED,
+  WALLET_NOT_FOR_GUEST,
+} from "../../src/lib/errors/codes.ts";
+import { BusinessError } from "../../src/lib/errors/problem.ts";
+import {
+  createOrder,
+  type CreateOrderDeps,
+} from "../../src/features/checkout/lib/create-order.ts";
+import { assertPaymentMethodAllowed } from "../../src/features/checkout/lib/method-matrix.ts";
+import type { StartPaymentPort } from "../../src/features/checkout/lib/ports.ts";
+import { failClosedStartPayment } from "../../src/features/checkout/lib/start-payment-fail-closed.ts";
+
+let sharedPool: Pool | null = null;
+
+async function testPool(): Promise<Pool> {
+  if (!isHappyPathAvailable()) throw new Error("playnex_test no disponible");
+  if (!sharedPool) {
+    const url = resolveTestDatabaseUrl();
+    assert.ok(url);
+    ensureSchemaOnce(url);
+    sharedPool = await openHarnessPool(url);
+  }
+  return sharedPool;
+}
+
+after(async () => {
+  if (sharedPool) await sharedPool.end();
+});
+
+function savepointPool(c: PoolClient): CreateOrderDeps["pool"] {
+  const wrapper = {
+    query: (text: string, params?: unknown[]) => {
+      if (text === "BEGIN") return c.query("SAVEPOINT checkout_create");
+      if (text === "COMMIT") return c.query("RELEASE SAVEPOINT checkout_create");
+      if (text === "ROLLBACK") return c.query("ROLLBACK TO SAVEPOINT checkout_create");
+      return c.query(text, params);
+    },
+    release: () => {},
+  };
+  return {
+    connect: async () => wrapper as unknown as PoolClient,
+    query: (text: string, params?: unknown[]) => c.query(text, params),
+  } as CreateOrderDeps["pool"];
+}
+
+async function seedRate(c: PoolClient, rate = "6.960000"): Promise<void> {
+  await c.query(
+    `INSERT INTO exchange_rates (base_currency, quote_currency, rate, note)
+     VALUES ('USD', 'BOB', $1::numeric, 'checkout-test')`,
+    [rate],
+  );
+}
+
+async function seedProduct(
+  c: PoolClient,
+  opts?: { fulfillment?: string; listPrice?: string },
+): Promise<{ productId: string; variantId: string }> {
+  const slug = `chk-${randomUUID().slice(0, 8)}`;
+  const product = await c.query<{ id: string }>(
+    `INSERT INTO products (title, slug, status, description)
+     VALUES ($1, $2, 'active', 't') RETURNING id`,
+    [`P-${slug}`, slug],
+  );
+  const productId = product.rows[0].id;
+  const fulfillment = opts?.fulfillment ?? "own_stock";
+  const listPrice = opts?.listPrice ?? "10.00";
+  const variant = await c.query<{ id: string }>(
+    `INSERT INTO product_variants (
+       product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
+       price_client_bob_mode, price_client_bob_amount,
+       price_reseller_bob_mode, price_reseller_bob_amount
+     ) VALUES (
+       $1, 'v1', $2, 'fixed', $3::numeric, true,
+       'manual', $3::numeric, 'manual', $3::numeric
+     ) RETURNING id`,
+    [productId, fulfillment, listPrice],
+  );
+  return { productId, variantId: variant.rows[0].id };
+}
+
+async function seedStock(c: PoolClient, variantId: string, n: number): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    const payload = Buffer.from(`u-${i}-${randomUUID()}`);
+    const hash = createHash("sha256").update(payload).digest();
+    await c.query(
+      `INSERT INTO stock_units (variant_id, payload_enc, content_hash, status)
+       VALUES ($1, $2, $3, 'available')`,
+      [variantId, payload, hash],
+    );
+  }
+}
+
+const okStartPayment: StartPaymentPort = {
+  async start(cmd) {
+    return { ok: true, providerRef: `ref-${cmd.orderId.slice(0, 8)}` };
+  },
+};
+
+test("matriz métodos: mismatch y wallet guest", () => {
+  assert.throws(
+    () =>
+      assertPaymentMethodAllowed({
+        currency: "BOB",
+        methodCode: "binance_pay",
+        isGuest: false,
+      }),
+    (e: unknown) => e instanceof BusinessError && e.code === CURRENCY_METHOD_MISMATCH,
+  );
+  assert.throws(
+    () =>
+      assertPaymentMethodAllowed({
+        currency: "BOB",
+        methodCode: "wallet",
+        isGuest: true,
+      }),
+    (e: unknown) => e instanceof BusinessError && e.code === WALLET_NOT_FOR_GUEST,
+  );
+  assert.equal(ERROR_HTTP_STATUS[START_PAYMENT_FAILED], 502);
+  assert.equal(ERROR_HTTP_STATUS[INSUFFICIENT_STOCK], 409);
+});
+
+test("FX_RATE_MISSING pre-TX: cero escrituras orders/items/stock", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    const { variantId } = await seedProduct(c, { fulfillment: "manual_chat" });
+    const beforeOrders = await c.query(`SELECT count(*)::int AS n FROM orders`);
+    const base = savepointPool(c);
+    const noFxPool = {
+      connect: () => base.connect(),
+      query: async (text: string, params?: unknown[]) => {
+        if (/FROM\s+exchange_rates/i.test(text)) {
+          return { rows: [], rowCount: 0 };
+        }
+        return base.query(text, params);
+      },
+    } as CreateOrderDeps["pool"];
+    await assert.rejects(
+      () =>
+        createOrder(
+          {
+            lines: [{ variantId, quantity: 1 }],
+            currency: "BOB",
+            methodCode: "qr_bob",
+            guestEmail: "g@test.local",
+            idempotencyKey: `fx-${randomUUID()}`,
+            session: null,
+            correlationId: randomUUID(),
+            captchaToken: "skip",
+          },
+          {
+            pool: noFxPool,
+            startPayment: okStartPayment,
+            captcha: { async verify() {} },
+          },
+        ),
+      (e: unknown) => e instanceof BusinessError && e.code === FX_RATE_MISSING,
+    );
+    const afterOrders = await c.query(`SELECT count(*)::int AS n FROM orders`);
+    assert.equal(afterOrders.rows[0].n, beforeOrders.rows[0].n);
+    const items = await c.query(
+      `SELECT count(*)::int AS n FROM order_items WHERE variant_id = $1`,
+      [variantId],
+    );
+    assert.equal(items.rows[0].n, 0);
+  });
+});
+
+test("create BOB: freeze fx_rate_to_bob + snapshots + StartPayment fail-closed no borra", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await seedRate(c);
+    const { variantId } = await seedProduct(c, { fulfillment: "own_stock", listPrice: "25.50" });
+    await seedStock(c, variantId, 2);
+
+    const result = await createOrder(
+      {
+        lines: [{ variantId, quantity: 1 }],
+        currency: "BOB",
+        methodCode: "qr_bob",
+        guestEmail: "buyer@test.local",
+        idempotencyKey: `bob-${randomUUID()}`,
+        session: null,
+        correlationId: randomUUID(),
+        clientQuotedTotal: "1.00",
+      },
+      {
+        pool: savepointPool(c),
+        startPayment: failClosedStartPayment,
+        captcha: { async verify() {} },
+      },
+    );
+
+    assert.equal(result.status, "pending_payment");
+    assert.equal(result.currency, "BOB");
+    assert.equal(result.total, "25.50");
+    assert.equal(result.fxRateToBob, "6.960000");
+    assert.equal(result.priceAudience, "client");
+    assert.equal(result.startPayment.ok, false);
+    if (!result.startPayment.ok) {
+      assert.equal(result.startPayment.code, START_PAYMENT_FAILED);
+    }
+
+    const order = await c.query<{
+      status: string;
+      fx_rate_to_bob: string;
+      total: string;
+      price_audience: string;
+    }>(
+      `SELECT status, fx_rate_to_bob::text, total::text, price_audience
+       FROM orders WHERE id = $1`,
+      [result.orderId],
+    );
+    assert.equal(order.rows[0].status, "pending_payment");
+    assert.equal(order.rows[0].fx_rate_to_bob, "6.960000");
+    assert.equal(order.rows[0].total, "25.50");
+
+    const item = await c.query<{
+      list_price: string;
+      unit_price: string;
+      promo_discount_pct: string;
+      reseller_discount_pct: string;
+      line_total: string;
+    }>(
+      `SELECT list_price::text, unit_price::text, promo_discount_pct::text,
+              reseller_discount_pct::text, line_total::text
+       FROM order_items WHERE order_id = $1`,
+      [result.orderId],
+    );
+    assert.equal(item.rows[0].list_price, "25.50");
+    assert.equal(item.rows[0].unit_price, "25.50");
+    assert.equal(item.rows[0].promo_discount_pct, "0.00");
+    assert.equal(item.rows[0].reseller_discount_pct, "0.00");
+    assert.equal(item.rows[0].line_total, "25.50");
+
+    const reserved = await c.query(
+      `SELECT count(*)::int AS n FROM stock_units
+       WHERE variant_id = $1 AND status = 'reserved' AND order_item_id IS NOT NULL`,
+      [variantId],
+    );
+    assert.equal(reserved.rows[0].n, 1);
+  });
+});
+
+test("idempotencia: mismo key+body → mismo orderId; body distinto → CONFLICT", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await seedRate(c);
+    const { variantId } = await seedProduct(c, { fulfillment: "manual_chat" });
+    const key = `idem-${randomUUID()}`;
+    const deps = {
+      pool: savepointPool(c),
+      startPayment: okStartPayment,
+      captcha: { async verify() {} },
+    };
+    const first = await createOrder(
+      {
+        lines: [{ variantId, quantity: 1 }],
+        currency: "BOB",
+        methodCode: "qr_bob",
+        guestEmail: "idem@test.local",
+        idempotencyKey: key,
+        session: null,
+        correlationId: randomUUID(),
+      },
+      deps,
+    );
+    const second = await createOrder(
+      {
+        lines: [{ variantId, quantity: 1 }],
+        currency: "BOB",
+        methodCode: "qr_bob",
+        guestEmail: "idem@test.local",
+        idempotencyKey: key,
+        session: null,
+        correlationId: randomUUID(),
+      },
+      deps,
+    );
+    assert.equal(second.orderId, first.orderId);
+
+    await assert.rejects(
+      () =>
+        createOrder(
+          {
+            lines: [{ variantId, quantity: 2 }],
+            currency: "BOB",
+            methodCode: "qr_bob",
+            guestEmail: "idem@test.local",
+            idempotencyKey: key,
+            session: null,
+            correlationId: randomUUID(),
+          },
+          deps,
+        ),
+      (e: unknown) => e instanceof BusinessError && e.code === IDEMPOTENCY_CONFLICT,
+    );
+  });
+});
+
+test("stock insuficiente + concurrencia SKIP LOCKED: una gana", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  const pool = await testPool();
+  const setup = await pool.connect();
+  let variantId = "";
+  const orderIds: string[] = [];
+  try {
+    await setup.query("BEGIN");
+    await seedRate(setup);
+    const seeded = await seedProduct(setup, { fulfillment: "own_stock" });
+    variantId = seeded.variantId;
+    await seedStock(setup, variantId, 1);
+    await setup.query("COMMIT");
+  } catch (e) {
+    try {
+      await setup.query("ROLLBACK");
+    } catch {
+      /* ignore */
+    }
+    setup.release();
+    throw e;
+  }
+  setup.release();
+
+  try {
+    const mk = (email: string, key: string) =>
+      createOrder(
+        {
+          lines: [{ variantId, quantity: 1 }],
+          currency: "BOB",
+          methodCode: "qr_bob",
+          guestEmail: email,
+          idempotencyKey: key,
+          session: null,
+          correlationId: randomUUID(),
+        },
+        {
+          pool,
+          startPayment: okStartPayment,
+          captcha: { async verify() {} },
+        },
+      );
+
+    const settled = await Promise.allSettled([
+      mk("a@test.local", `conc-a-${randomUUID()}`),
+      mk("b@test.local", `conc-b-${randomUUID()}`),
+    ]);
+
+    const wins = settled.filter((s) => s.status === "fulfilled");
+    const losses = settled.filter((s) => s.status === "rejected");
+    assert.equal(wins.length, 1, "exactamente un create debe ganar el stock");
+    assert.equal(losses.length, 1);
+    const err = (losses[0] as PromiseRejectedResult).reason;
+    assert.ok(err instanceof BusinessError);
+    assert.equal(err.code, INSUFFICIENT_STOCK);
+    for (const w of wins) {
+      if (w.status === "fulfilled") orderIds.push(w.value.orderId);
+    }
+  } finally {
+    const cleaner = await pool.connect();
+    try {
+      await cleaner.query("BEGIN");
+      if (orderIds.length) {
+        await cleaner.query(`DELETE FROM jobs WHERE dedup_key = ANY($1::text[])`, [
+          orderIds.map((id) => `order.expire:${id}`),
+        ]);
+        await cleaner.query(`DELETE FROM order_items WHERE order_id = ANY($1::uuid[])`, [
+          orderIds,
+        ]);
+        await cleaner.query(`DELETE FROM orders WHERE id = ANY($1::uuid[])`, [orderIds]);
+        await cleaner.query(
+          `DELETE FROM idempotency_keys WHERE scope = 'checkout.create_order'`,
+        );
+      }
+      await cleaner.query(
+        `UPDATE stock_units SET status='available', order_item_id=NULL, reserved_until=NULL
+         WHERE variant_id = $1`,
+        [variantId],
+      );
+      await cleaner.query(`DELETE FROM stock_units WHERE variant_id = $1`, [variantId]);
+      await cleaner.query(`DELETE FROM product_variants WHERE id = $1`, [variantId]);
+      await cleaner.query("COMMIT");
+    } catch {
+      try {
+        await cleaner.query("ROLLBACK");
+      } catch {
+        /* ignore */
+      }
+    } finally {
+      cleaner.release();
+    }
+  }
+});

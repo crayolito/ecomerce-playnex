@@ -1,22 +1,17 @@
 #!/usr/bin/env node
 /**
- * Harness PG PlayNexStore — solo `playnex_test`.
+ * Harness PG PlayNexStore — solo `playnex_test` en Docker local.
  *
- * Target canónico (DEV / mutation / CI local):
- *   Docker descartable `postgres:18` en loopback `127.0.0.1:15437`
- *   (ver `reports/mutation/_setup-local-pg-tuned.mjs` + `local-pg.env`).
+ * Target canónico:
+ *   postgres:18 loopback `127.0.0.1:5433` con `-c cluster_name=playnex-local-test`
  *
- * Túnel SSH a VPS: retirado. Solo loopback; sin ALLOW_TUNNEL_*.
+ * Puerto legacy `:15437` (túnel histórico) → rechazado salvo
+ * `PLAYNEX_ALLOW_LEGACY_TEST_PORT=1`.
+ *
+ * Fuente de verdad DSN: `resolveAndAssertTestUrl()` (esta unidad).
  *
  * Excepción consciente a test-infra (Virtumall / `virtumall-test`):
- * PlayNex NO usa compose `virtumall-test`. verify no exige ese contenedor.
- * Fuente: `.cursor/skills/database/schema/notes.md` § Tests HTTP+BD.
- *
- * Contrato:
- * - Guards ANTES de abrir conexión (TEST_DSN_FORBIDDEN / TEST_DB_REFUSED / TEST_ROLE_REFUSED / TEST_REMOTE_REFUSED)
- * - Schema dbmate 0001 una vez por corrida
- * - Cada test: UNA TX + ROLLBACK
- * - Pool max ≤ 5
+ * PlayNex NO usa compose `virtumall-test`.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -28,20 +23,29 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const PLAYNEX_TEST_ROLE = "playnex_test";
 export const PLAYNEX_TEST_DB = "playnex_test";
 export const PLAYNEX_TEST_HOST = "127.0.0.1";
-/** Puerto canónico: PG test local Docker (loopback). */
-export const PLAYNEX_TEST_PORT = 15437;
-/** @deprecated Túnel VPS retirado; alias histórico del puerto local. */
-export const PLAYNEX_TEST_TUNNEL_PORT = 15437;
+/** Puerto canónico: PG test local Docker (loopback). No invertir con LEGACY. */
+export const PLAYNEX_TEST_PORT = 5433;
+/** Puerto legacy (túnel SSH histórico / Virtumall). Rechazado sin flag. */
+export const PLAYNEX_LEGACY_TEST_PORT = 15437;
+/** @deprecated Usar PLAYNEX_LEGACY_TEST_PORT. */
+export const PLAYNEX_TEST_TUNNEL_PORT = PLAYNEX_LEGACY_TEST_PORT;
+/** Identidad del contenedor local (`postgres -c cluster_name=...`). */
+export const PLAYNEX_TEST_CLUSTER_NAME = "playnex-local-test";
 export const MAX_POOL_SIZE = 5;
 
 export const TEST_DB_REFUSED = "TEST_DB_REFUSED";
 export const TEST_ROLE_REFUSED = "TEST_ROLE_REFUSED";
 export const TEST_DSN_FORBIDDEN = "TEST_DSN_FORBIDDEN";
 export const TEST_REMOTE_REFUSED = "TEST_REMOTE_REFUSED";
+export const TEST_PORT_REFUSED = "TEST_PORT_REFUSED";
+export const TEST_CLUSTER_REFUSED = "TEST_CLUSTER_REFUSED";
 export const TEST_HARNESS_GATED = "TEST_HARNESS_GATED";
 
 const LOCAL_PG_ENV_PATH = join(root, "reports/mutation/local-pg.env");
+const CLUSTER_PROBE = join(root, "scripts/pg-cluster-probe.mjs");
 let localPgEnvLoaded = false;
+/** @type {string | null} */
+let verifiedClusterUrl = null;
 
 /** Bases de app/QA — jamás target de suites. */
 export const FORBIDDEN_DATABASES = Object.freeze([
@@ -50,7 +54,7 @@ export const FORBIDDEN_DATABASES = Object.freeze([
 ]);
 
 export const VIRTUMALL_EXCEPTION =
-  "PlayNex no usa virtumall-test; harness → playnex_test en Docker local :15437 (loopback).";
+  "PlayNex no usa virtumall-test; harness → playnex_test en Docker local :5433 (cluster_name=playnex-local-test).";
 
 export class HarnessError extends Error {
   /**
@@ -102,11 +106,24 @@ export function parseDatabaseUrl(connectionString) {
 }
 
 /**
- * Guards de contrato env/DSN — NO abre conexión (recovery: sin conn a DB mala).
+ * ¿El DSN apunta a una base de test? (sufijo `_test`).
+ * @param {string} connectionString
+ */
+export function isTestDatabaseUrl(connectionString) {
+  try {
+    const info = parseDatabaseUrl(connectionString);
+    return Boolean(info.database && info.database.endsWith("_test"));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Guards de contrato env/DSN — NO abre conexión.
  * Orden: forbid prod/qa → sufijo `_test` → rol `playnex_test`.
  *
  * @param {string} connectionString
- * @returns {{ user: string, database: string, hostname: string, port: string }}
+ * @returns {{ user: string, database: string, hostname: string, port: string, href: string }}
  */
 export function assertAllowedTestDsn(connectionString) {
   const info = parseDatabaseUrl(connectionString);
@@ -140,7 +157,7 @@ export function assertAllowedTestDsn(connectionString) {
 }
 
 /**
- * @deprecated Túnel VPS retirado; siempre false. Conservado por callers legacy.
+ * @deprecated Túnel VPS retirado; siempre false.
  * @param {NodeJS.ProcessEnv} [_env]
  */
 export function isTunnelTestAllowed(_env = process.env) {
@@ -148,13 +165,12 @@ export function isTunnelTestAllowed(_env = process.env) {
 }
 
 /**
- * Anti-remoto para conexiones reales: solo loopback.
- * :15437 es el puerto canónico de PG test local Docker (no túnel).
+ * Anti-remoto + puerto canónico. `:15437` legacy rechazado salvo flag.
  *
  * @param {string} connectionString
- * @param {NodeJS.ProcessEnv} [_env]
+ * @param {NodeJS.ProcessEnv} [env]
  */
-export function assertLocalTestDbUrl(connectionString, _env = process.env) {
+export function assertLocalTestDbUrl(connectionString, env = process.env) {
   const info = parseDatabaseUrl(connectionString);
   const host = info.hostname;
   const local =
@@ -165,7 +181,98 @@ export function assertLocalTestDbUrl(connectionString, _env = process.env) {
       `${TEST_REMOTE_REFUSED}: host ${host} no es loopback — usá PG local :${PLAYNEX_TEST_PORT}`,
     );
   }
+
+  const portNum = Number(info.port || "5432");
+  const allowLegacy =
+    env.PLAYNEX_ALLOW_LEGACY_TEST_PORT === "1" ||
+    env.PLAYNEX_ALLOW_LEGACY_TEST_PORT === "true";
+
+  if (portNum === PLAYNEX_LEGACY_TEST_PORT && !allowLegacy) {
+    throw new HarnessError(
+      TEST_PORT_REFUSED,
+      `${TEST_PORT_REFUSED}: puerto ${PLAYNEX_LEGACY_TEST_PORT} es legacy (túnel). ` +
+        `Usá :${PLAYNEX_TEST_PORT} o PLAYNEX_ALLOW_LEGACY_TEST_PORT=1 (no recomendado).`,
+    );
+  }
+
+  if (portNum !== PLAYNEX_TEST_PORT && !(portNum === PLAYNEX_LEGACY_TEST_PORT && allowLegacy)) {
+    throw new HarnessError(
+      TEST_PORT_REFUSED,
+      `${TEST_PORT_REFUSED}: puerto ${portNum} no es :${PLAYNEX_TEST_PORT} ` +
+        `(ni legacy :${PLAYNEX_LEGACY_TEST_PORT} con flag)`,
+    );
+  }
+
   return info;
+}
+
+/**
+ * Verifica `SHOW cluster_name` = playnex-local-test (1× por URL/proceso).
+ * @param {string} connectionString
+ * @returns {{ skipped: boolean, cluster_name?: string }}
+ */
+export function assertTestClusterIdentity(connectionString) {
+  assertAllowedTestDsn(connectionString);
+  assertLocalTestDbUrl(connectionString);
+  if (verifiedClusterUrl === connectionString) {
+    return { skipped: true, cluster_name: PLAYNEX_TEST_CLUSTER_NAME };
+  }
+
+  const result = spawnSync(
+    process.execPath,
+    [CLUSTER_PROBE, connectionString, PLAYNEX_TEST_CLUSTER_NAME],
+    {
+      cwd: root,
+      encoding: "utf8",
+      windowsHide: true,
+    },
+  );
+  if (result.status !== 0) {
+    const detail = `${result.stderr || ""}\n${result.stdout || ""}`.trim();
+    throw new HarnessError(
+      TEST_CLUSTER_REFUSED,
+      `${TEST_CLUSTER_REFUSED}: ${detail || `exit ${result.status}`}`,
+    );
+  }
+  verifiedClusterUrl = connectionString;
+  return { skipped: false, cluster_name: PLAYNEX_TEST_CLUSTER_NAME };
+}
+
+/** @internal tests */
+export function __resetClusterIdentityCache() {
+  verifiedClusterUrl = null;
+}
+
+/**
+ * Fuente única: carga env → DSN → rol/DB → loopback/puerto → cluster_name.
+ * Imprime host:puerto:db (sin password).
+ *
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {{ verifyCluster?: boolean, label?: string }} [opts]
+ * @returns {{ url: string, info: ReturnType<typeof parseDatabaseUrl>, cluster_name: string }}
+ */
+export function resolveAndAssertTestUrl(env = process.env, opts = {}) {
+  const verifyCluster = opts.verifyCluster !== false;
+  const label = opts.label || "test-db";
+  loadLocalPgEnvIfNeeded(env);
+  const url = (env.DATABASE_URL_TEST || env.DATABASE_URL || "").trim() || null;
+  if (!url) {
+    throw new HarnessError(
+      TEST_HARNESS_GATED,
+      `${TEST_HARNESS_GATED}: falta DATABASE_URL_TEST / DATABASE_URL (playnex_test)`,
+    );
+  }
+  const info = assertAllowedTestDsn(url);
+  assertLocalTestDbUrl(url, env);
+  let cluster_name = PLAYNEX_TEST_CLUSTER_NAME;
+  if (verifyCluster) {
+    assertTestClusterIdentity(url);
+  }
+  console.log(
+    `[guard] ${label} host=${info.hostname} port=${info.port} db=${info.database}` +
+      (verifyCluster ? ` cluster=${cluster_name}` : " cluster=(deferred)"),
+  );
+  return { url, info, cluster_name };
 }
 
 /**
@@ -191,7 +298,7 @@ export function loadLocalPgEnvIfNeeded(env = process.env) {
   return { loaded: true, reason: "local-pg.env" };
 }
 
-/** DSN de test: DATABASE_URL_TEST gana; fallback DATABASE_URL; si vacío → local-pg.env. */
+/** DSN crudo sin asserts (usar `resolveAndAssertTestUrl` en paths reales). */
 export function resolveTestDatabaseUrl(env = process.env) {
   loadLocalPgEnvIfNeeded(env);
   return (
@@ -212,14 +319,16 @@ export function buildPoolConfig(connectionString) {
 }
 
 /**
- * Abre Pool solo después de guards. `PoolCtor` inyectable (tests / recovery).
+ * Abre Pool solo después de guards (+ cluster salvo PoolCtor de test).
  * @param {string} connectionString
  * @param {typeof import('pg').Pool} [PoolCtor]
  */
 export async function openHarnessPool(connectionString, PoolCtor) {
-  // Contrato rol/DB primero; anti-remoto (solo loopback) después.
   const config = buildPoolConfig(connectionString);
   assertLocalTestDbUrl(connectionString);
+  if (!PoolCtor) {
+    assertTestClusterIdentity(connectionString);
+  }
   const Pool =
     PoolCtor ??
     (await import("pg")).default.Pool ??
@@ -240,12 +349,13 @@ export function wasSchemaAppliedThisRun() {
 }
 
 /**
- * Aplica migraciones reales (dbmate up / 0001) una sola vez por proceso.
+ * Aplica migraciones reales (dbmate up) una sola vez por proceso.
  * @param {string} connectionString
  */
 export function ensureSchemaOnce(connectionString) {
   assertAllowedTestDsn(connectionString);
   assertLocalTestDbUrl(connectionString);
+  assertTestClusterIdentity(connectionString);
   if (schemaAppliedThisRun) return { skipped: true };
 
   const bin = join(root, "scripts/dbmate.mjs");
@@ -297,7 +407,7 @@ export async function withTestTransaction(pool, fn) {
 }
 
 /**
- * ¿Hay DSN elegible para happy path? (aún puede fallar si PG no está arriba).
+ * ¿DSN elegible para happy path? (rol/DB/loopback/puerto; cluster al abrir).
  * @param {NodeJS.ProcessEnv} [env]
  */
 export function isHappyPathAvailable(env = process.env) {
@@ -305,6 +415,7 @@ export function isHappyPathAvailable(env = process.env) {
   if (!url) return false;
   try {
     assertAllowedTestDsn(url);
+    assertLocalTestDbUrl(url, env);
     return true;
   } catch {
     return false;
@@ -319,18 +430,22 @@ export function isHappyPathAvailable(env = process.env) {
 async function main(argv) {
   const cmd = argv[0] || "assert-dsn";
   if (cmd === "assert-dsn") {
-    const url = argv[1] || resolveTestDatabaseUrl();
-    if (!url) {
-      console.error(
-        `${TEST_HARNESS_GATED}: falta DATABASE_URL_TEST / DATABASE_URL (playnex_test)`,
-      );
-      process.exit(2);
-    }
+    const urlArg = argv[1];
     try {
-      const info = assertAllowedTestDsn(url);
-      console.log(
-        `OK: DSN permitido db=${info.database} role=${info.user} pool≤${MAX_POOL_SIZE}`,
-      );
+      if (urlArg) {
+        assertAllowedTestDsn(urlArg);
+        assertLocalTestDbUrl(urlArg);
+        assertTestClusterIdentity(urlArg);
+        const info = parseDatabaseUrl(urlArg);
+        console.log(
+          `OK: host=${info.hostname} port=${info.port} db=${info.database} cluster=${PLAYNEX_TEST_CLUSTER_NAME} pool≤${MAX_POOL_SIZE}`,
+        );
+      } else {
+        const { info } = resolveAndAssertTestUrl();
+        console.log(
+          `OK: host=${info.hostname} port=${info.port} db=${info.database} cluster=${PLAYNEX_TEST_CLUSTER_NAME} pool≤${MAX_POOL_SIZE}`,
+        );
+      }
       console.log(`NOTE: ${VIRTUMALL_EXCEPTION}`);
       process.exit(0);
     } catch (err) {
