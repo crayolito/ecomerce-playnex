@@ -1,12 +1,15 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import { useCallback, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useMemo, useState, useTransition } from "react";
 import { toast } from "@/components/toast";
 import { CredentialFields } from "@/features/order-confirmation/components/credential-fields";
 import { formatAccountDate } from "@/features/account/lib/format-account-date";
-import { adminMocks } from "../../../../data/admin";
-import type { AdminManualDeliveryRow } from "../../../../data/admin.types";
+import { deliverManualItemAction } from "@/features/entrega/actions/deliver-manual-item";
+import { releaseFailedItemStockAction } from "@/features/entrega/actions/release-failed-item-stock";
+import { retryFailedItemAction } from "@/features/entrega/actions/retry-failed-item";
+import type { AdminDeliveryQueueRow } from "@/features/entrega/data/admin-queue";
 import {
   ADMIN_CTA_CLASS,
   ADMIN_INPUT_CLASS,
@@ -18,7 +21,6 @@ import {
   canMarkDelivered,
   draftToCredentialFields,
   EMPTY_CREDENTIAL_DRAFT,
-  filterPendingManualDeliveries,
   formatHoursWaiting,
   hoursWaiting,
   isWaitOverThreshold,
@@ -27,24 +29,28 @@ import {
 import { AdminDrawer } from "./admin-drawer";
 import { DataTable } from "./data-table";
 
-export function AdminEntregasView() {
-  const asOfDateTime = adminMocks.dashboard.asOfDateTime;
-  const [rows, setRows] = useState<AdminManualDeliveryRow[]>(() => [
-    ...adminMocks.manualDeliveries,
-  ]);
-  const [selected, setSelected] = useState<AdminManualDeliveryRow | null>(
+export function AdminEntregasView({
+  rows: initialRows,
+  alertMinutes,
+  asOfDateTime,
+}: {
+  rows: AdminDeliveryQueueRow[];
+  alertMinutes: number;
+  asOfDateTime: string;
+}) {
+  const router = useRouter();
+  const [pendingAction, startTransition] = useTransition();
+  const [rows, setRows] = useState<AdminDeliveryQueueRow[]>(() => initialRows);
+  const [selected, setSelected] = useState<AdminDeliveryQueueRow | null>(
     null,
   );
   const [draft, setDraft] = useState<ManualCredentialDraft>(
     EMPTY_CREDENTIAL_DRAFT,
   );
 
-  const pending = useMemo(
-    () => filterPendingManualDeliveries(rows),
-    [rows],
-  );
+  const pending = rows;
 
-  const openDeliver = useCallback((row: AdminManualDeliveryRow) => {
+  const openDeliver = useCallback((row: AdminDeliveryQueueRow) => {
     setSelected(row);
     setDraft(EMPTY_CREDENTIAL_DRAFT);
   }, []);
@@ -66,16 +72,69 @@ export function AdminEntregasView() {
       toast.error("Completá usuario o correo, contraseña y fecha de corte");
       return;
     }
-    setRows((prev) =>
-      prev.map((row) =>
-        row.id === selected.id ? { ...row, estado: "entregado" } : row,
-      ),
-    );
-    toast.success(`Credenciales enviadas a ${selected.clienteEmail}`);
-    closeDrawer();
-  }, [selected, draft, closeDrawer]);
+    const fields = draftToCredentialFields(draft).map((field) => ({
+      label: field.label,
+      value: field.value,
+    }));
+    startTransition(async () => {
+      const result = await deliverManualItemAction({
+        itemId: selected.id,
+        fields,
+      });
+      if (!result.ok) {
+        toast.error(`No se pudo completar (${result.error.code})`);
+        return;
+      }
+      setRows((prev) => prev.filter((row) => row.id !== selected.id));
+      toast.success(`Credenciales enviadas a ${selected.clienteEmail}`);
+      closeDrawer();
+      router.refresh();
+    });
+  }, [selected, draft, closeDrawer, router]);
 
-  const columns = useMemo<ColumnDef<AdminManualDeliveryRow, unknown>[]>(
+  const handleRetry = useCallback(
+    (row: AdminDeliveryQueueRow) => {
+      if (!window.confirm(`¿Reintentar la entrega de ${row.productoNombre}?`)) {
+        return;
+      }
+      startTransition(async () => {
+        const result = await retryFailedItemAction({ itemId: row.id });
+        if (!result.ok) {
+          toast.error(`No se pudo completar (${result.error.code})`);
+          return;
+        }
+        setRows((prev) => prev.filter((item) => item.id !== row.id));
+        toast.success("Reintento encolado");
+        router.refresh();
+      });
+    },
+    [router],
+  );
+
+  const handleRelease = useCallback(
+    (row: AdminDeliveryQueueRow) => {
+      const reason = window.prompt(
+        `Motivo para liberar el stock de ${row.productoNombre} (obligatorio):`,
+      );
+      if (reason === null) return;
+      startTransition(async () => {
+        const result = await releaseFailedItemStockAction({
+          itemId: row.id,
+          reason,
+        });
+        if (!result.ok) {
+          toast.error(`No se pudo completar (${result.error.code})`);
+          return;
+        }
+        setRows((prev) => prev.filter((item) => item.id !== row.id));
+        toast.success("Stock liberado con motivo registrado");
+        router.refresh();
+      });
+    },
+    [router],
+  );
+
+  const columns = useMemo<ColumnDef<AdminDeliveryQueueRow, unknown>[]>(
     () => [
       {
         id: "clienteEmail",
@@ -116,7 +175,7 @@ export function AdminEntregasView() {
         meta: { card: "secondary", label: "Espera" },
         cell: ({ getValue }) => {
           const hours = Number(getValue());
-          const over = isWaitOverThreshold(hours);
+          const over = isWaitOverThreshold(hours, alertMinutes / 60);
           return (
             <span
               className={[
@@ -134,21 +193,59 @@ export function AdminEntregasView() {
         enableSorting: false,
         header: "Acción",
         meta: { card: "secondary", label: "Acción" },
-        cell: ({ row }) => (
-          <button
-            type="button"
-            className={ADMIN_LINK_CLASS}
-            onClick={(e) => {
-              e.stopPropagation();
-              openDeliver(row.original);
-            }}
-          >
-            Entregar
-          </button>
-        ),
+        cell: ({ row }) => {
+          const item = row.original;
+          if (item.fulfillmentStatus === "awaiting_manual") {
+            return (
+              <button
+                type="button"
+                className={ADMIN_LINK_CLASS}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openDeliver(item);
+                }}
+              >
+                Entregar
+              </button>
+            );
+          }
+          return (
+            <div className="flex flex-wrap gap-2">
+              {item.canRetry ? (
+                <button
+                  type="button"
+                  disabled={pendingAction}
+                  className={ADMIN_LINK_CLASS}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleRetry(item);
+                  }}
+                >
+                  Reintentar
+                </button>
+              ) : null}
+              {item.canRelease ? (
+                <button
+                  type="button"
+                  disabled={pendingAction}
+                  className={ADMIN_LINK_CLASS}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleRelease(item);
+                  }}
+                >
+                  Liberar stock
+                </button>
+              ) : null}
+              {!item.canRetry && !item.canRelease ? (
+                <span className="text-xs text-muted">Sin acción automática</span>
+              ) : null}
+            </div>
+          );
+        },
       },
     ],
-    [asOfDateTime, openDeliver],
+    [asOfDateTime, alertMinutes, openDeliver, handleRetry, handleRelease, pendingAction],
   );
 
   return (
@@ -158,7 +255,8 @@ export function AdminEntregasView() {
           Entregas manuales
         </h1>
         <p className="text-sm text-muted">
-          Cola de ítems con entrega manual pendientes. Más de 12 h en rojo.
+          Cola de entregas manuales y fallos de fulfillment. Más de{" "}
+          {alertMinutes} min en rojo.
         </p>
       </header>
 
@@ -166,10 +264,12 @@ export function AdminEntregasView() {
         data={pending}
         columns={columns}
         getRowId={(row) => row.id}
-        onRowClick={openDeliver}
+        onRowClick={(row) => {
+          if (row.fulfillmentStatus === "awaiting_manual") openDeliver(row);
+        }}
         empty={{
           title: "Sin entregas pendientes",
-          body: "No hay ítems manuales esperando credenciales.",
+          body: "No hay entregas manuales ni fallos de fulfillment por resolver.",
         }}
         globalFilterFn={(row, _id, q) => {
           const needle = q.toLowerCase();

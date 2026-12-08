@@ -1,13 +1,13 @@
 "use client";
 
-import type { CredentialField } from "../../../../data/order-confirmation.types";
+import type { CredentialFieldLike } from "../lib/format-credentials";
 import { toast } from "@/components/toast";
 import { ACCOUNT_SECONDARY_CTA_CLASS } from "@/features/account/lib/account-ui";
 import { formatCredentialsText } from "../lib/format-credentials";
 import { CopyIcon } from "./order-confirmation-icons";
 
 type CredentialFieldsProps = {
-  fields: CredentialField[];
+  fields: ReadonlyArray<CredentialFieldLike>;
   /** Si true, muestra el título de la card a la izquierda del botón. */
   showTitle?: boolean;
   testId?: string;

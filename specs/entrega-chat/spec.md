@@ -8,6 +8,7 @@
 
 - `src/features/entrega/**`
 - `src/features/chat/**`
+- `src/app/api/chat/**`
 - `src/lib/crypto/**`
 - `db/migrations/0007_entrega_chat.sql`
 - `src/app/api/internal/jobs/fulfillment-tick/**`
@@ -296,4 +297,4 @@ Sin más diferidos. El anterior #3 (cifrado de `messages.kind='credential'`) **d
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: 2026-12-08 sha256:f2dac0b6a8c1
+Aprobado por dev: 2026-12-08 sha256:29c3115505cd

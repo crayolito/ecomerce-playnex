@@ -7,6 +7,32 @@
 
 ---
 
+## Propiedades del cambio
+
+| Eje | Valor | Evidencia |
+|---|---|---|
+| **Riesgo** | **ALTO** | Toca dinero (precio revendedor), stock propio (`stock_units`), autorización/roles (`users.role/status`) y señales que consumen otras fases (`orders.needs_attention`) — ver `## 6. Evaluación de riesgo` |
+| **Tamaño** | **GRANDE** | 5 superficies (INV/ORD/CLI/DASH/CFG) + migración `0009` + varias fases dueñas de estado |
+| **Complejidad de dominio** | Media-Alta | Cada superficie tiene un dueño distinto; admin solo despeja, nunca eleva `needs_attention` |
+| **Reversible** | Alta | Aditivo: soft delete / estados; sin DDL destructivo |
+| **Volumen** | Crece | Listados no acotados ⇒ paginación server-side obligatoria |
+| **Áreas sensibles disparadas** | admin (mutaciones privilegiadas), dinero, stock, auth/roles | `project.mdc` → módulos críticos |
+
+**Consecuencias:** escalonado con rollback por paso, mutation en stock/rol, IDOR/BFLA en **cada** acción admin, DTO allowlist, `no-store`.
+
+---
+
+## Memoria previa consultada
+
+Se consultó Engram (`mem_search`, proyecto `playnexstore`) antes de escribir. Resultados relevantes:
+
+- **#1737 (decision) — Enmienda 1h: chat tipado + cola reembolsos admin**: el chat pasa a acciones tipadas y el admin decide en `/admin/pedidos/reembolsos` (D16, AC-ORD-7..12). Confirma que la cola ORD de reembolsos pertenece a `entrega-chat`, no a esta fase.
+- **#1695 (decision) — Pulido visual extendido a resto del sitio**: `admin/page.tsx` ya recibió el pulido de elevación/targets; no re-tocar estética por iniciativa.
+
+No existe memoria de arquitectura específica de la fase `admin`. Fuente de verdad = repo + artefactos en disco (el repo gana sobre cualquier memoria).
+
+---
+
 ## 1. Objetivo de la fase
 
 Planificar **solo lo huérfano** del panel admin. Todo lo que ya cubre una spec vecina se **referencia**, no se duplica.
@@ -129,7 +155,7 @@ Piezas de infraestructura front relevantes:
 
 ---
 
-## 4. Blast radius
+## Blast radius (codegraph)
 
 ```
 specs/admin (esta fase)

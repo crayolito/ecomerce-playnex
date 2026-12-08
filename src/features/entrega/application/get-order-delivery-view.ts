@@ -1,0 +1,135 @@
+import "server-only";
+import { ORDER_ACCESS_DENIED } from "../../../lib/errors/codes";
+import { BusinessError } from "../../../lib/errors/problem";
+import { getPool } from "../../../lib/db/pool";
+import type { Queryable } from "../data/db";
+import { getSupportContact, type SupportContact } from "../data/settings";
+import type { DeliveryField, ItemStatus, OrderStatus } from "../domain/types";
+import {
+  canRevealOrderContent,
+  type SessionViewer,
+} from "../domain/access-policy";
+import { flattenForView } from "../domain/content-envelope";
+import { ContentDecodeError, openContent } from "../infra/keyring";
+
+export type OrderDeliveryItemDTO = {
+  productTitle: string;
+  variantName: string;
+  quantity: number;
+  fulfillmentStatus: ItemStatus;
+  deliveredAt: string | null;
+  /** Filas aplanadas SOLO si el ítem está `delivered` y el acceso fue autorizado. */
+  content: DeliveryField[] | null;
+};
+
+export type OrderDeliveryViewDTO = {
+  publicCode: string;
+  status: OrderStatus;
+  items: OrderDeliveryItemDTO[];
+  support: SupportContact;
+};
+
+/**
+ * Entrada del lector (AC-E18):
+ * - `token`: el lector verifica el hash del token del pedido (fuente de autorización).
+ * - `orderId`: el caller YA autorizó (sesión dueña o resolución del token de Storefront);
+ *   si además pasa `viewer`, se revalida contra la política pura.
+ */
+export type OrderDeliveryViewInput =
+  | { token: string }
+  | { orderId: string; viewer?: SessionViewer };
+
+type ViewRow = {
+  public_code: string;
+  status: OrderStatus;
+  user_id: string | null;
+  access_token_hash: Buffer | null;
+  item_id: string | null;
+  product_title: string | null;
+  variant_name: string | null;
+  quantity: number | null;
+  fulfillment_status: ItemStatus | null;
+  delivered_at: Date | null;
+  content_enc: Buffer | null;
+};
+
+const SELECT_VIEW = `SELECT o.public_code, o.status, o.user_id, o.access_token_hash,
+       oi.id AS item_id, oi.product_title, oi.variant_name, oi.quantity,
+       oi.fulfillment_status, d.delivered_at, d.content_enc
+FROM orders o
+LEFT JOIN order_items oi ON oi.order_id = o.id
+LEFT JOIN deliveries d ON d.order_item_id = oi.id AND d.status = 'delivered'
+WHERE `;
+
+function decodeContent(blob: Buffer | null, revealed: boolean): DeliveryField[] | null {
+  if (!blob || !revealed) return null;
+  try {
+    return flattenForView(openContent(blob).value);
+  } catch (error) {
+    if (error instanceof ContentDecodeError) return null;
+    throw error;
+  }
+}
+
+async function loadRows(db: Queryable, input: OrderDeliveryViewInput): Promise<ViewRow[]> {
+  if ("token" in input) {
+    const { hashOpaqueToken } = await import("../../../lib/tokens/opaque-token");
+    const result = await db.query<ViewRow>(
+      `${SELECT_VIEW}o.access_token_hash = $1 ORDER BY oi.created_at ASC, oi.id ASC`,
+      [hashOpaqueToken(input.token)],
+    );
+    return result.rows;
+  }
+  const result = await db.query<ViewRow>(
+    `${SELECT_VIEW}o.id = $1 ORDER BY oi.created_at ASC, oi.id ASC`,
+    [input.orderId],
+  );
+  return result.rows;
+}
+
+/**
+ * Único lector de `orders` + `order_items` + `deliveries` para la vista cliente
+ * (AC-E18). Nunca devuelve `failure_reason`, `content_enc`, `payload_enc` ni IDs internos.
+ */
+export async function getOrderDeliveryView(
+  input: OrderDeliveryViewInput,
+  db: Queryable = getPool(),
+): Promise<OrderDeliveryViewDTO> {
+  const rows = await loadRows(db, input);
+  const head = rows[0];
+  if (!head || !head.public_code) throw new BusinessError(ORDER_ACCESS_DENIED);
+
+  const resource = {
+    userId: head.user_id,
+    accessTokenHash: head.access_token_hash,
+  };
+
+  let revealed: boolean;
+  if ("token" in input) {
+    revealed = resource.accessTokenHash !== null;
+  } else if (input.viewer) {
+    revealed = canRevealOrderContent(resource, input.viewer);
+  } else {
+    // Puerto interno: Storefront resolvió el token o la sesión dueña antes de delegar.
+    revealed = true;
+  }
+  if (!revealed) throw new BusinessError(ORDER_ACCESS_DENIED);
+
+  const items: OrderDeliveryItemDTO[] = rows
+    .filter((row) => row.item_id !== null)
+    .map((row) => ({
+      productTitle: row.product_title ?? "",
+      variantName: row.variant_name ?? "",
+      quantity: row.quantity ?? 0,
+      fulfillmentStatus: row.fulfillment_status ?? "pending",
+      deliveredAt: row.delivered_at ? row.delivered_at.toISOString() : null,
+      content: decodeContent(row.content_enc, revealed),
+    }));
+
+  return {
+    publicCode: head.public_code,
+    status: head.status,
+    items,
+    support: await getSupportContact(db),
+  };
+}

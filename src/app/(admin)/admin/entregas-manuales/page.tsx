@@ -1,8 +1,26 @@
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { AdminEntregasView } from "@/features/admin/components/admin-entregas-view";
 import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
+import { listAdminDeliveryQueue } from "@/features/entrega/data/admin-queue";
+import { getManualAlertMinutes } from "@/features/entrega/data/settings";
+import { getPool } from "@/lib/db/pool";
+import { consoleSecuritySink } from "@/lib/log/security-event";
+import { getSession } from "@/lib/session/get-session";
 
-export default function AdminEntregasManualesPage() {
+export default async function AdminEntregasManualesPage() {
+  const session = await getSession();
+  if (!session || session.role !== "admin") {
+    consoleSecuritySink({
+      event: session ? "authz_denied" : "authn_missing",
+      action: "admin.delivery_queue",
+      userId: session?.userId ?? null,
+      ip: null,
+      at: new Date().toISOString(),
+    });
+    redirect("/login");
+  }
+
   return (
     <Suspense
       fallback={
@@ -12,7 +30,22 @@ export default function AdminEntregasManualesPage() {
         </div>
       }
     >
-      <AdminEntregasView />
+      <EntregasData />
     </Suspense>
+  );
+}
+
+async function EntregasData() {
+  const pool = getPool();
+  const [rows, alertMinutes] = await Promise.all([
+    listAdminDeliveryQueue(pool),
+    getManualAlertMinutes(pool),
+  ]);
+  return (
+    <AdminEntregasView
+      rows={rows}
+      alertMinutes={alertMinutes}
+      asOfDateTime={new Date().toISOString()}
+    />
   );
 }
