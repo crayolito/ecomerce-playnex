@@ -53,3 +53,6 @@ reports/
 
 # Dumps locales de la BD de test (nunca se commitean)
 /backups/
+
+# Artefacto del indexador (no es fuente)
+.cursor.zip

@@ -7,7 +7,12 @@
     "arch": "node .cursor/scripts/sdd/arch-guard.mjs src",
     "unit": "npm run test:unit",
     "test:pg": "npm run test:pg",
-    "sdd-self-test": "node --test .cursor/scripts/sdd/*.test.mjs"
+    "sdd-self-test": "node --test .cursor/scripts/sdd/*.test.mjs",
+    "test:entrega": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:entrega\"",
+    "test:pagos": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:pagos\"",
+    "test:antifraude": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:antifraud\"",
+    "test:checkout": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:checkout\"",
+    "test:acceso": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:acceso\""
   },
   "budget": {
     "maxLines": 400

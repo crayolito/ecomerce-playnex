@@ -216,20 +216,24 @@ tocar el código (constitución → “modificar un assert existente se declara 
 
 ## Estado de implementación (apply)
 
-**Hecho y verificado en este árbol**
+**Completo — 2026-12-08**
 
-- AC-PG-01, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 17, 20: código + tests verdes
-  (`npm test`, `npm run test:pg`, `npm run test:pg-isolation`, `npm run test:migrations`).
-- AC-PG-18/19: implementados como **instalador** (`node scripts/install-sdd-pg-gates.mjs`),
-  **sin aplicar** `.cursor/` (el agente no lo edita; lo corre el dev).
+| AC | Evidencia |
+|---|---|
+| PG-01, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 17, 20 | código + `npm test`, `test:pg`, `test:pg-isolation`, `test:migrations` verdes |
+| PG-02 | `feat/cuenta-app` `4aabd40`: revert de `8a497e7` (`rg process\.env\.PLAYNEX_TEST_PORT scripts/` → 0) |
+| PG-03, 14 | dumps `backups/pgtest-5433-playnex_test-20261208-190316.dump`, `…-5434-playnex_test-…`, `…-5434-scratch_test-…` (validados con `pg_restore --list`); `playnex-pg-test-5434` retirado sin `-v` (volumen conservado); `npm run pg:up` → un solo contenedor |
+| PG-15 | `feat/acceso-app` al día con `main` (0001…0007); `feat/cuenta-app` `0001…0007` + `0010` |
+| PG-18, 19 | `scripts/install-sdd-pg-gates.mjs` aplicado: `sdd.paths.json` +18 rutas y +2 `diffPatterns`; `sdd.receipt.json` +5 suites. `sdd:verify` **12/12 gates verdes en 9m49s** (bajo el tope de 10 min) |
 
-**Pendiente del dev (no lo puede hacer el agente: destructivo o en otra rama)**
+**Desvío en AC-PG-15 (cuenta):** se descartó el `merge main` completo (arrastraba la feature de
+entrega y 7 conflictos en código/specs, fuera de alcance). En su lugar, sync puntual de
+`0001/0002/0007` + revert del puerto (`4aabd40`), consciente con bypass registrado en
+`specs/_bypass.log` (la spec de migraciones vive en `main`, que es donde se aplica el gate).
 
-- AC-PG-02: `git revert 8a497e7` en `feat/cuenta-app`.
-- AC-PG-03/14: dump de `playnex_test` (ambos contenedores) y retiro de `playnex-pg-test-5434`
-  (`docker rm -f`), que `pg:up` rechaza mientras exista.
-- AC-PG-15: incorporar `0007` a `feat/acceso-app` y `feat/cuenta-app`.
-- AC-PG-18/19: correr el instalador y `npm run sdd:verify`.
+**Deuda abierta por la decisión de merge:** `feat/cuenta-app` conserva el harness viejo (sin
+derivación por worktree ni `ensureTestDatabase`); su base sigue siendo `playnex_test` hasta que
+se mergee `main` en esa rama. No bloquea el aislamiento del árbol principal.
 
 ---
 
@@ -238,4 +242,4 @@ tocar el código (constitución → “modificar un assert existente se declara 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: 2026-12-08 sha256:4f154686b368
+Aprobado por dev: 2026-12-08 sha256:71cca84e35b1
