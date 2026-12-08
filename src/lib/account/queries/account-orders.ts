@@ -3,6 +3,7 @@ import type { Queryable } from "../../db/queryable";
 import type { AccountOrderDTO, AccountOrderItemDTO, AccountOrdersDTO } from "../dto/types";
 
 const PAGE_SIZE = 20;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Cursor = { createdAt: string; id: string };
 
@@ -13,8 +14,10 @@ function parseCursor(raw: string | null | undefined): Cursor | null {
   if (separator <= 0) return null;
   const createdAt = raw.slice(0, separator);
   const id = raw.slice(separator + 1);
+  // Un cursor manipulado no debe llegar a `$2::uuid` (500): se ignora y se sirve la primera página.
+  if (!UUID_RE.test(id)) return null;
   const parsed = new Date(createdAt);
-  if (Number.isNaN(parsed.getTime()) || id.length === 0) return null;
+  if (Number.isNaN(parsed.getTime())) return null;
   return { createdAt: parsed.toISOString(), id };
 }
 

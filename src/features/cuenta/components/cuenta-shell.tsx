@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { WordMark } from "@/components/word-mark";
+import { CloseIcon, MenuIcon } from "../../account/components/account-nav-icons";
 import { logoutAction } from "../../auth-pages/actions/auth-actions";
 
 type CuentaShellProps = {
@@ -108,7 +109,7 @@ export function CuentaShell({ fullName, email, emailVerified, children }: Cuenta
             onClick={() => setMobileOpen(true)}
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
-            <span aria-hidden="true">☰</span>
+            <MenuIcon />
           </button>
           <p className="text-sm font-semibold text-text">Mi cuenta</p>
         </header>
@@ -138,7 +139,7 @@ export function CuentaShell({ fullName, email, emailVerified, children }: Cuenta
                 onClick={() => setMobileOpen(false)}
                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
               >
-                <span aria-hidden="true">✕</span>
+                <CloseIcon />
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">

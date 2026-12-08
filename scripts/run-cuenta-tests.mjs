@@ -41,6 +41,9 @@ const result = spawnSync(
     "./scripts/stub-server-only.mjs",
     "--experimental-strip-types",
     "--test",
+    // Serial: `migration-0010.test.ts` hace dbmate down/up (baja y recrea el
+    // esquema) y, en paralelo, los tests PG pueden ver `user_tokens` ausente.
+    "--test-concurrency=1",
     ...files,
   ],
   { cwd: root, stdio: "inherit", env: process.env, shell: false },

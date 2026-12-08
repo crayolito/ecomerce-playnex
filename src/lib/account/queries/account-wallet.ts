@@ -3,6 +3,18 @@ import type { Queryable } from "../../db/queryable";
 import type { WalletDTO, WalletLedgerEntryDTO } from "../dto/types";
 
 const PAGE_SIZE = 25;
+const BIGINT_MAX = BigInt("9223372036854775807");
+
+/**
+ * Cursor de ledger: entero no negativo dentro del rango de `bigint`. Un valor
+ * manipulado (`1e20`, `abc`) no debe llegar a `$2::bigint` (500): se ignora y
+ * se sirve la primera página.
+ */
+function parseWalletCursor(raw: string | null | undefined): string | null {
+  if (!raw || !/^\d{1,19}$/.test(raw)) return null;
+  const value = BigInt(raw);
+  return value <= BIGINT_MAX ? value.toString() : null;
+}
 
 type BalanceRow = { balance: string };
 type LedgerRow = {
@@ -24,7 +36,7 @@ export async function loadAccountWallet(
   userId: string,
   cursorRaw?: string | null,
 ): Promise<WalletDTO> {
-  const cursor = cursorRaw && /^\d+$/.test(cursorRaw) ? cursorRaw : null;
+  const cursor = parseWalletCursor(cursorRaw);
 
   const balanceResult = await db.query<BalanceRow>(
     `SELECT COALESCE(w.balance, 0)::text AS balance FROM wallets w WHERE w.user_id = $1`,
@@ -33,11 +45,13 @@ export async function loadAccountWallet(
   const balance = balanceResult.rows[0]?.balance ?? "0.00";
 
   const ledgerResult = await db.query<LedgerRow>(
+    // `wallet_ledger.id` CALIFICADO: `ORDER BY id` resolvería al alias `id::text`
+    // y ordenaría lexicográficamente (99 > 104), rompiendo el cursor.
     `SELECT id::text AS id, entry_type, amount::text AS amount,
             balance_after::text AS balance_after, note, created_at
        FROM wallet_ledger
       WHERE user_id = $1 AND ($2::bigint IS NULL OR id < $2::bigint)
-      ORDER BY id DESC
+      ORDER BY wallet_ledger.id DESC
       LIMIT $3`,
     [userId, cursor, PAGE_SIZE],
   );

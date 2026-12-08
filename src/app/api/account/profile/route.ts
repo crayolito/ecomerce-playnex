@@ -3,6 +3,7 @@ import { getPool } from "../../../../lib/db/pool";
 import { BusinessError, toProblemResponse } from "../../../../lib/errors/problem";
 import { UNAUTHENTICATED, VALIDATION_FAILED } from "../../../../lib/errors/codes";
 import { getSession } from "../../../../lib/session/get-session";
+import { updateAccountProfile } from "../../../../lib/account/queries/account-profile";
 
 export const runtime = "nodejs";
 
@@ -58,27 +59,16 @@ export async function PATCH(req: Request): Promise<Response> {
     );
   }
 
-  const result = await pool.query<{ full_name: string | null; phone: string | null }>(
-    `UPDATE users
-        SET full_name = COALESCE($2, full_name),
-            phone = CASE WHEN $3::boolean THEN $4 ELSE phone END,
-            updated_at = now()
-      WHERE id = $1 AND deleted_at IS NULL
-      RETURNING full_name, phone`,
-    [
-      session.userId,
-      parsed.data.fullName ?? null,
-      parsed.data.phone !== undefined,
-      parsed.data.phone ?? null,
-    ],
-  );
-  const row = result.rows[0];
-  if (!row) {
+  const updated = await updateAccountProfile(pool, session.userId, {
+    fullName: parsed.data.fullName,
+    phone: parsed.data.phone,
+  });
+  if (!updated) {
     return toProblemResponse(new BusinessError(UNAUTHENTICATED), { instance: INSTANCE });
   }
 
   return Response.json(
-    { data: { fullName: row.full_name, phone: row.phone } },
+    { data: { fullName: updated.fullName, phone: updated.phone } },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

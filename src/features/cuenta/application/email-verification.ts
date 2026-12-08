@@ -56,6 +56,7 @@ export async function confirmEmailVerification(
 
   const client = await pool.connect();
   let emailVerifiedAt: Date | string;
+  let verifiedUserId: string | null = null;
   try {
     await client.query("BEGIN");
     const consumed = await consumeUserToken({
@@ -65,6 +66,7 @@ export async function confirmEmailVerification(
       clock,
     });
     if (!consumed.ok) throw new BusinessError(TOKEN_INVALID);
+    verifiedUserId = consumed.userId;
 
     const updated = await client.query<{ email_verified_at: Date | string }>(
       `UPDATE users
@@ -100,7 +102,7 @@ export async function confirmEmailVerification(
   logSecurityEvent({
     type: "email_verify_consumed",
     correlationId,
-    userId: null,
+    userId: verifiedUserId,
     ip: input.ip,
   });
   return { emailVerifiedAt: new Date(emailVerifiedAt).toISOString() };

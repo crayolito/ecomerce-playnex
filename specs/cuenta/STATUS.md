@@ -222,7 +222,7 @@ Referencias: specs/cuenta/{explore,spec,design,tasks}.md, specs/checkout/{spec,d
 | U10 | `src/app/(cuenta)/cuenta/billetera/page.tsx`, `queries/account-wallet.ts` | OK — solo lectura, `balance` string |
 | U12 | `src/app/(cuenta)/cuenta/ajustes/page.tsx`, `src/app/api/account/profile/route.ts`, `profile-form.tsx`, `password-form.tsx` | OK — sin avatar/país/2FA |
 | U13 | `src/lib/errors/{codes,problem}.ts`, `src/lib/account/{rate-limit-keys,security-log,links}.ts` | OK |
-| U14 (parcial) | `scripts/run-cuenta-tests.mjs`, `package.json` (`test:cuenta` en `test:unit`), `tests/cuenta/*` | OK — mutation queda pendiente (17.3) |
+| U14 (parcial) | `scripts/run-cuenta-tests.mjs`, `package.json` (`test:cuenta` en `test:unit`), `tests/cuenta/*` | OK — mutation `mutation:cuenta` (17.4) |
 
 ### 17.2 Reconciliaciones registradas en apply
 
@@ -235,6 +235,20 @@ Referencias: specs/cuenta/{explore,spec,design,tasks}.md, specs/checkout/{spec,d
 
 | Ítem | Motivo | Disparador |
 |---|---|---|
-| Mutation testing (design §13.3) | Requiere Stryker configurado por feature; `test:cuenta` cubre invariantes con `node:test` | Cierre de U14 |
-| Tests nivel 3 con PG de U4/U5/U7/U8/U10/U12 | Requieren `DATABASE_URL_TEST` (contenedor `playnex-pg-test-5434`) | Corrida con harness local |
 | U9/U11 | Bloqueadas por Entrega (D15) | Entrega cierra `content-envelope` + chat |
+| **`BLOQUEADO-U7-U8-headers` (AC-S6/AC-V6)** | `src/proxy.ts` **no existe** en `feat/cuenta-app` (`git ls-files` vacío para `proxy.ts`/`middleware.ts`; `next.config.ts` sin `headers()`). La spec (enmienda 3) prohíbe que Cuenta cree middleware/headers propios: Storefront es dueño del matcher `/verificar-correo/:path*` + `/recuperar-contrasena/:path*`. Sin ese archivo, esas rutas con token en query string no emiten `Cache-Control: no-store` + `Referrer-Policy: no-referrer`. | Storefront mergea su `proxy.ts` a la rama base; ahí se verifica el matcher (test HTTP en HTML y `?_rsc=`) |
+
+Cerrados en 17.4 (no son deuda): mutation de las políticas de auth + revocación y los tests nivel 3 con PG. Deuda menor declarada: manejador global de errores (500 no `problem+json`, preexistente en el repo), `correlationId` no visible en la UI, sin token-lint de literales visuales, `correlationId` de 5xx sin reporte a observabilidad.
+
+### 17.4 Verify — evidencia (2026-12-08, `sdd-verify`)
+
+| Gate | Evidencia |
+|---|---|
+| Recibo | `DATABASE_URL_TEST=…:5434/playnex_test PLAYNEX_TEST_PORT=5434 npm run sdd:verify` → 7 gates exit 0 |
+| Runtime PG (endpoints/queries) | 16 casos contra `playnex_test` real: resumen/ajustes, pedidos paginados `(created_at,id)` + IDOR + cursor manipulado, billetera con cursor numérico (ids 79..104), perfil (allowlist), tokens (un solo vigente, vencido con reloj congelado, concurrencia 5→1), registro (nueva/existente con el mismo trabajo, carrera G5), cambio de password (revoca todas menos la actual, password actual inválida, política), reenvío de verificación, reset (hash + revoca sesiones + sesión nueva, rollback por política y por deny de borde), solicitud genérica anti-enumeración. **42 tests del módulo, 0 fail, 0 skipped** |
+| Bug corregido (verify) | `account-wallet.ts` usaba `ORDER BY id DESC` sobre el alias `id::text` → orden lexicográfico (99 > 104) y cursor roto al cruzar 100. Ahora `ORDER BY wallet_ledger.id DESC`; el test fija ids 79..104 (`OVERRIDING SYSTEM VALUE`) para que sea determinista |
+| Hardening (verify) | Cursor manipulado en pedidos (`|no-uuid`) y billetera (`1e20`, `-1`) ya no llega a `$n::uuid`/`$n::bigint` (antes 500): se ignora y se sirve la primera página |
+| Mutation (nivel 3) | `npm run mutation:cuenta` — Stryker sobre `password-policy.ts`, `user-token-policy.ts` y `revoke-all-sessions.ts` (AC-Q3): **100.00 % (66/66 killed, 0 survived)**. `OptionalChaining` excluido: el bag de opciones siempre se pasa (mutante equivalente) |
+| Lenguaje visual | El shell móvil usaba glifos `☰`/`✕` como ícono → reemplazados por `MenuIcon`/`CloseIcon` existentes (`src/features/account/components/account-nav-icons.tsx`). Cero hex/spacing literales en `features/cuenta`, `features/auth-pages`, `app/(cuenta)` |
+| Error contract | Rutas nuevas: POST-only, `toProblemResponse` (RFC 9457 con `code` + `correlationId`), `Cache-Control: no-store`; 401 antes de tocar el body en las rutas con sesión. El `UPDATE` de perfil salió del controller a `lib/account/queries/account-profile.ts` |
+| Higiene | Sin `console.log` de debug en `src/lib/account`, `features/cuenta`, `features/auth-pages`, `app/(cuenta)`, `app/api/account`, `app/api/auth/password-reset`; `email_verify_consumed` ahora loguea `userId` (antes `null`) |
