@@ -40,7 +40,7 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 | **D2** | **Payload de unidad v1** = `{ "v": 1, "fields": [ { "label": string, "value": string } ] }`. Es el mismo formato `{label,value}` que ya usa la entrega manual, así Entrega lo muestra sin trabajo extra. |
 | **D3** | **Importación:** una línea (o fila CSV) = una unidad. Una sola columna → un campo con label `"Código"`. CSV con cabecera → las labels salen de la cabecera (sirve para código+PIN, correo+clave). |
 | **D4** | **Límites del payload:** ≤ 20 campos por unidad; `value` ≤ 2000 caracteres; `label` ≤ 40 caracteres; blob JSON total ≤ 4096 bytes (4 KiB). |
-| **D5** | **`content_hash`** = HMAC-SHA256 sobre el contenido **normalizado** (trim + NFC + orden fijo de campos) con una **clave derivada aparte** de la de cifrado (HKDF-SHA256 del key activo, `info` dedicado `playnex:stock:content-hash:v1`). **Nunca** se reutiliza la clave AES-GCM. |
+| **D5** | **`content_hash`** = HMAC-SHA256 sobre el contenido **normalizado** (trim + NFC + orden fijo de campos) con una **clave derivada aparte** de la de cifrado: `k_hash = HKDF-SHA256(ikm = getKeyByVersion(1), info = "playnex:stock:content-hash:v1")`, tomando la **versión fija 1** del keyring de Entrega. **Nunca** se reutiliza la clave AES-GCM y **nunca** se deriva de la clave activa: si dependiera de `getActiveKey()`, rotar la clave cambiaría todos los hashes y `UNIQUE (variant_id, content_hash)` dejaría de deduplicar (el mismo stock se re-importaría como nuevo). Invariante operativa: la versión 1 **se conserva para siempre** en el keyring aunque rote la activa. |
 | **D6** | **Cifrado:** se reusa el **cargador único server-only** de Entrega (Unidad 0, `src/lib/crypto/data-keyring.ts`) y su `encodeKeyringBlob`/`decodeKeyringBlob`. **No** se crea otro cargador. **No** se agregan columnas para versionar la clave: la versión vive en el blob del keyring. |
 | **D7** | **Estado de unidad:** se importa `available`; se anula a `void` **con motivo obligatorio**; `reserved`/`delivered` **no** se anulan desde admin. **Nunca se borra** una unidad. |
 | **D8** | **Cancelación manual de pedido** (`pending_payment`): **diferida** (DIF-1). Motivo: carrera con Pagos (si el cliente paga o se confirma el QR mientras se cancela, queda dinero cobrado sobre un pedido cancelado). El pedido ya expira solo y Checkout libera el stock. Después del pago, se resuelve por reembolso. |
@@ -114,7 +114,10 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 3. **AC-INV-3 (parseo — CSV con cabecera)** Si la primera línea tiene ≥ 2 columnas y es cabecera: las labels salen de la cabecera (trim; no vacías; sin duplicados); cada fila siguiente produce una unidad con un campo por columna en orden. Filas con nº de columnas ≠ cabecera → rechazada. CSV entrecomillado (RFC 4180 básico: comillas dobles, comas y saltos dentro de comillas) es soportado.
 4. **AC-INV-4 (rechazo por fila)** Toda fila inválida (payload vacío, > 20 campos, label > 40, value > 2000, blob > 4096, columnas inconsistentes, JSON no serializable) **no** aborta el lote: se rechaza y se registra en `stock_import_batches.errors` (jsonb) con `{ row: <n>, reason: <code>, detail?: <sin contenido> }`. `total_rows/valid_rows/rejected_rows` cuadran (`valid + rejected = total`).
 5. **AC-INV-5 (cifrado)** `payload_enc` se produce con el cargador único de Entrega (Unidad 0). **No** existe un segundo lector de `PLAYNEX_DATA_KEYRING`. Sin clave/`:keyring` inválido → error tipado (`CONFIG_MISSING`/`KEYRING_INVALID`) y **cero** unidades insertadas (no se finge importación).
-6. **AC-INV-6 (hash)** `content_hash = HMAC-SHA256(k_hash, canonical_v1)` donde `canonical_v1` aplica trim + NFC a `label`/`value`, ordena `fields` por (`label`, `value`) y serializa determinísticamente; `k_hash = HKDF-SHA256(ikm = clave activa, info = "playnex:stock:content-hash:v1")`. Test: dos importaciones del mismo contenido normalizado con espacios distintos (trim) generan el **mismo** hash; cambiar un `value` genera otro; **`k_hash ≠ clave de cifrado`** (test explícito de separación de propósito).
+6. **AC-INV-6 (hash)** `content_hash = HMAC-SHA256(k_hash, canonical_v1)` donde `canonical_v1` aplica trim + NFC a `label`/`value`, ordena `fields` por (`label`, `value`) y serializa determinísticamente; `k_hash = HKDF-SHA256(ikm = getKeyByVersion(1), info = "playnex:stock:content-hash:v1")`.
+   - **Estabilidad ante rotación (obligatorio):** `k_hash` **no** depende de la clave activa. Test: con `getActiveKey()` rotada a la versión 2, el hash del **mismo** contenido normalizado es **idéntico** al calculado con la versión 1 activa (el `UNIQUE` sigue deduplicando); un test que derive de `getActiveKey()` debe **fallar** por diseño.
+   - Test: dos importaciones del mismo contenido normalizado con espacios distintos (trim) generan el **mismo** hash; cambiar un `value` genera otro.
+   - Test explícito de separación de propósito: `k_hash ≠ clave de cifrado` **ni** HKDF con otro `info`.
 7. **AC-INV-7 (idempotencia)** Reimportar el mismo contenido en la misma variante no inserta duplicados: `INSERT ... ON CONFLICT (variant_id, content_hash) DO NOTHING`. Los duplicados cuentan como `rejected` con `reason: "DUPLICATE"` (no como error de validación). Dos importaciones concurrentes del mismo contenido dejan **exactamente una** unidad (test de concurrencia).
 8. **AC-INV-8 (atomicidad del lote)** La creación del lote y la inserción de las unidades válidas ocurren en **una** transacción; si la TX falla, no queda lote huérfano ni unidades parciales. La fila de lote se inserta con sus contadores finales.
 9. **AC-INV-9 (límites de lote)** Un lote acepta hasta **1000 filas**; por encima → `STOCK_IMPORT_TOO_LARGE` (no se procesa) y no se inserta nada.
@@ -123,7 +126,7 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 12. **AC-INV-12 (anular)** Solo unidades `available` pasan a `void` con `void_reason` no vacío (≤ 500) y `order_item_id` NULL (respeta `ck_stock_status_link`). Anular `reserved`/`delivered`/`void` → `STOCK_UNIT_NOT_VOIDABLE` (409). Unidad inexistente → `STOCK_UNIT_NOT_FOUND` (404). Nunca `DELETE`.
 13. **AC-INV-13 (sole un tipo)** Solo variantes `fulfillment_type='own_stock'` aceptan importación/anulación; otra → `STOCK_VARIANT_NOT_OWN_STOCK` (422).
 14. **AC-INV-14 (authz/RL/audit)** Importar y anular exigen `role === 'admin'` en servidor, rate limit y `audit_log` (`stock.import`, `stock.unit.void`) con `before/after` **sin** contenido ni `payload_enc`.
-15. **AC-INV-15 (render compatible)** El envelope v1 se presenta al cliente como pares `{label, value}` (misma presentación que la entrega manual). Requiere que `flattenForView` de Entrega `0007` reconozca `units[].fields` (RECONCILIAR-2 en `design.md` §13). Test de contrato: unidad importada ⇒ filas label/value en el render, **sin** mostrar `v` ni JSON crudo.
+15. **AC-INV-15 (render compatible)** El envelope v1 se presenta al cliente como pares `{label, value}` (misma presentación que la entrega manual). Contrato **cerrado** con Entrega (RECONCILIAR-2 **RESUELTO** en `design.md` §13): `flattenForView` reconoce `units[].fields`; Admin importa **solo** `{v:1,fields[]}`. Test de contrato: unidad importada ⇒ filas label/value en el render, **sin** mostrar `v` ni JSON crudo.
 
 ### 5.2 ORD — Pedidos admin
 
@@ -132,7 +135,7 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 17. **AC-ORD-3 (despejar `needs_attention`)** Acción `UPDATE orders SET needs_attention = false WHERE id = $1 AND needs_attention = true`. Si ya es `false` → **idempotente** (no error, no-op con audit opcional). Exige un `reason` no vacío (≤ 300) y escribe `audit_log` (`order.attention.clear`) con `{reason}` (sin email). `order` inexistente → `ORDER_NOT_FOUND` (404).
 18. **AC-ORD-4 (no mutar estado)** Ninguna acción admin cambia `orders.status` ni `order_items.fulfillment_status`. Cualquier intento en el wire se rechaza por allowlist (`ORDER_STATUS_READONLY`).
 19. **AC-ORD-5 (cancelación diferida)** No existe acción de cancelación manual en este ciclo. La spec documenta el motivo (D8) y la condición de retomada: solo si no hay `payments` en `created|pending`, `UPDATE ... WHERE status='pending_payment'`, liberar stock vía `StockReleasePort` (Checkout) y audit.
-20. **AC-ORD-6 (enlaces)** El DTO expone `conversationId` (si existe una conversación del pedido, Entrega `0007`) y `refundIds`/`hasRefund` (Pagos `0005`) como **referencias**; no se ejecuta reembolso desde admin.
+20. **AC-ORD-6 (enlaces)** El DTO expone `conversationId` (si existe una conversación del pedido, Entrega `0007`) y `refundIds`/`hasRefund` (Pagos `0005`) como **referencias**; no se ejecuta reembolso desde admin. **Dependencia abierta:** `Q-REFUND-APPROVAL-OWNER` (Entrega) — hoy **nadie** aprueba un `refunds.status='requested'` (no hay action/route/pantalla; `adminMarkRefundDone` solo lo llaman tests). Admin **no** crea esa pantalla ni se apropia de la decisión: el enlace es solo referencia y el panel muestra el estado `requested` en solo lectura.
 
 ### 5.3 CLI — Clientes / revendedores
 
@@ -162,6 +165,7 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 38. **AC-CFG-2 (editable aquí)** Solo `store_settings.low_stock_threshold` se edita en `/admin/configuracion` (entero ≥ 0). El resto se muestra en **solo lectura** con enlace a su pantalla dueña.
 39. **AC-CFG-3 (aviso FX)** El bloque de tipo de cambio muestra la tasa vigente o, si no hay ninguna, el aviso de AC-DASH-7.
 40. **AC-CFG-4 (validación/audit)** Cambio de setting: validación entera en servidor, `updated_by`/`updated_at`, rate limit y `audit_log` (`settings.update`) con `before/after` acotado al campo.
+40b. **AC-CFG-5 (dependencia de reembolsos)** El bloque de configuración/operación referencia `Q-REFUND-APPROVAL-OWNER` (Entrega) como **dependencia abierta**: no existe hoy acción que apruebe `refunds.status='requested'`. Admin **no** crea pantalla, action ni dueño; solo muestra el estado y lo enlaza como referencia (AC-ORD-6). Cuando el DEV resuelva el dueño (Pagos/Admin), esa fase agrega la superficie, no esta.
 
 ### 5.6 SEC / PROC — Transversal
 
@@ -265,9 +269,9 @@ Ninguno bloquea el primer hito. Condición de retomada de DIF-1 queda escrita en
 | `NV-ADM-1` | API/formato del cargador keyring de Entrega (U0) | U3 (cifrado/hash real) |
 | `NV-ADM-2` | `crypto.hkdfSync` disponible en el runtime del host | U3 (alternativa HMAC manual testeada) |
 | `NV-ADM-3` | Tag/API de invalidación de precio de Catálogo | U6 (revocación de revendedor, parte de caché) |
-| `NV-ADM-4` | `orders.currency BOB\|USD` + `ix_guest_email` (Checkout `0004`) | U4 (filtros multi-moneda/email) |
-| `NV-ADM-5` | `fraud_settings` (`0006`) y `provider_balance_last_usd` (`0008`) | U5 (bloques del dashboard) |
-| `NV-ADM-6` | `ix_order_items_awaiting_manual` (`0007`) | U5 (métrica de vencidos) |
+| `NV-ADM-4` | ~~`orders.currency` + `ix_guest_email`~~ **RESUELTO (2026-12-08):** `orders.currency` con `CHECK (currency IN ('BOB','USD'))` en `0004_checkout.sql:7-10`; `ix_orders_guest_email` parcial en `0004_checkout.sql:51-53`. Migraciones presentes hoy: `0001`–`0006` | U4 desbloqueada (filtros por moneda/email) |
+| `NV-ADM-5` | `fraud_settings` **EXISTE** (`0006_antifraude.sql:10`). `provider_balance_last_usd` **NO EXISTE**: `0008_vemper.sql` aún no está en el repo | U5: cola antifraude real; saldo del proveedor se muestra **"no disponible"** hasta Vemper (AC-DASH-5), nunca un valor inventado |
+| `NV-ADM-6` | `ix_order_items_awaiting_manual` **NO EXISTE**: `0007_entrega_chat.sql` aún no está en el repo | U5: métrica de `awaiting_manual` vencidos **"no disponible"** hasta que Entrega aplique `0007` (AC-DASH-3) |
 | `NV-ADM-7` | Firma final de `revokeAllSessions` | U6 (revocación) |
 
 Se resuelven en `U0` (preflight de lectura). **No** se asume ninguno.

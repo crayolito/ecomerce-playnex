@@ -19,12 +19,12 @@
 
 > Bloquea U2/U4/U5/U6 según tabla. No se asume ningún `NV-ADM-*`.
 
-- [ ] 0.1 Verificar existencia y API de `src/lib/crypto/data-keyring.ts` (`getActiveKey`, versión de clave, `encodeKeyringBlob`/`decodeKeyringBlob`). Si no existe: registrar `BLOQUEADO-U2` en `STATUS.md` y **no** crear un cargador paralelo.
+- [ ] 0.1 Verificar existencia y API de `src/lib/crypto/data-keyring.ts` (`getActiveKey`, `getKeyByVersion`, `encodeKeyringBlob`/`decodeKeyringBlob`). Si no existe: registrar `BLOQUEADO-U2` en `STATUS.md` y **no** crear un cargador paralelo.
 - [ ] 0.2 Verificar `crypto.hkdfSync` en el runtime de Dokploy (Node ≥ 18) o dejar la ruta HKDF manual testeada (vector RFC 5869). Registrar la decisión.
-- [ ] 0.3 Verificar si Checkout `0004` está aplicado (`orders.currency BOB|USD`, `ix_guest_email`). Si no, las consultas multi-moneda/email quedan **feature-detect** (solo BOB).
-- [ ] 0.4 Verificar `fraud_settings` (`0006`), `provider_balance_last_usd` (`0008`), `ix_order_items_awaiting_manual` (`0007`). Sin ellas, el dashboard marca `unavailable` (no inventa).
+- [ ] 0.3 **Estado verificado (2026-12-08):** `0004_checkout.sql` ya tiene `ck_orders_currency CHECK (currency IN ('BOB','USD'))` (`:7-10`) e `ix_orders_guest_email` (`:51-53`); `0003`–`0006` aplicadas, `0007`/`0008` **aún no existen**. Re-verificar en apply antes de cablear filtros.
+- [ ] 0.4 **Estado verificado (2026-12-08):** `fraud_settings` **existe** (`0006_antifraude.sql:10`); `provider_balance_last_usd` (`0008`) e `ix_order_items_awaiting_manual` (`0007`) **no existen** ⇒ esos bloques del dashboard salen `unavailable` (AC-DASH-3/5), nunca inventados.
 - [ ] 0.5 Verificar la firma real de `revokeAllSessions` (`{client, clock}`) y el tag de precio de Catálogo (`catalog:price*`).
-- [ ] 0.6 Verificar el formato de render de Entrega para `units[].fields` (**RECONCILIAR-2**). Si Entrega no lo soporta en esta ventana, decidir con el DEV la forma plana alternativa y registrarlo.
+- [ ] 0.6 Verificar el export de `flattenForView` de Entrega (`src/features/entrega/domain/content-envelope.ts`, reconoce `units[].fields`) — **RECONCILIAR-2 RESUELTO**, ya no hay decisión de forma plana alternativa.
 - [ ] 0.7 Agregar `**/features/admin/**` a `.cursor/sdd.paths.json` (solo en apply; el gate ya dispara por `db/migrations/**`).
 - [ ] 0.8 Registrar en `STATUS.md` el resultado de `EXPLAIN` que decide si se crea `0009` (§U1).
 
@@ -49,9 +49,9 @@
 - [ ] 2.2 `domain/stock-canonical.ts`: `canonicalizeUnit` determinista (trim + NFC + orden por `label`,`value`).
 - [ ] 2.3 `domain/stock-import.ts`: `parseImportText` (1 columna, `,`/`;`/tab, cabecera, comillas RFC 4180), `maxRows=1000`, rechazos `{row,reason,detail}` **sin contenido**.
 - [ ] 2.4 `domain/stock-state.ts`: `canVoid(status)` (solo `available`), motivo requerido 1..500.
-- [ ] 2.5 `infra/crypto.ts` (server-only): compone keyring de Entrega + HKDF/HMAC; **prohibido** reimplementar AES o el parser del keyring.
+- [ ] 2.5 `infra/crypto.ts` (server-only): compone keyring de Entrega + HKDF/HMAC; **prohibido** reimplementar AES o el parser del keyring. **IKM = `getKeyByVersion(1)`** (versión fija), nunca `getActiveKey()`.
 - [ ] 2.6 Tests unitarios de 2.1–2.4 (bordes: 20/21 campos, 40/41 label, 2000/2001 value, 4096/4097 blob, 1000/1001 filas, comillas, columnas inconsistentes).
-- [ ] 2.7 Tests de 2.5: round-trip cifrar→descifrar, `k_hash ≠ k_enc`, mismo canonical ⇒ mismo hash, cambio de valor ⇒ hash distinto.
+- [ ] 2.7 Tests de 2.5: round-trip cifrar→descifrar, `k_hash ≠ k_enc`, mismo canonical ⇒ mismo hash, cambio de valor ⇒ hash distinto, **y test de rotación: con la activa en v1 y luego v2, `contentHashFor(mismoCanonical)` da los mismos bytes y el reimport sigue siendo `DUPLICATE`**.
 - [ ] 2.8 **Mutation** (Stryker) sobre `stock-payload`, `stock-canonical`, `stock-import`, `stock-state`.
 
 **AC:** AC-INV-1..4, AC-INV-6. **Bloqueo:** U0.1, U0.2.
@@ -157,10 +157,10 @@
 | U0 | — | — |
 | U1 | U0.8 | Evidencia `EXPLAIN` |
 | U2 | U0.1, U0.2 | Keyring y HKDF |
-| U3 | U2, U0.6 | Keyring real (`NV-ADM-1`), render Entrega (`RECONCILIAR-2`) |
-| U4 | U3 (helpers), U0.3 | `orders.currency`/`ix_guest_email` (Checkout `0004`) |
+| U3 | U2, U0.6 | Keyring real (`NV-ADM-1`); render Entrega: **contrato cerrado** (`RECONCILIAR-2` resuelto) |
+| U4 | U3 (helpers), U0.3 | `orders.currency`/`ix_guest_email`: **verificados en `0004`** (re-verificar en apply) |
 | U5 | U2, U0.5, U0.7 | Tag de precio de Catálogo (`NV-ADM-3`) |
-| U6 | U4/U5 (DTO), U0.4 | `0006`/`0007`/`0008` |
+| U6 | U4/U5 (DTO), U0.4 | `0006` **existe**; `0007`/`0008` no ⇒ bloques `unavailable` |
 | U7 | U3–U6 | — |
 | U8 | todas | — |
 
@@ -175,7 +175,7 @@
 | U3 | AC-INV-5..15, AC-SEC-1..5 |
 | U4 | AC-ORD-1..6, AC-SEC-6 |
 | U5 | AC-CLI-1..8 |
-| U6 | AC-DASH-1..8, AC-CFG-1..4 |
+| U6 | AC-DASH-1..8, AC-CFG-1..5 |
 | U7 | AC-SEC-1, AC-PROC-1 |
 | U8 | AC-SEC-2..8, AC-INV-15 |
 

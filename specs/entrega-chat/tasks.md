@@ -1,7 +1,7 @@
 # Tasks — Entrega + Chat (PlayNexStore)
 
 > Feature: `entrega-chat` · Fecha: 2026-12-03 · **Aprobación DEV: PENDIENTE** · Gate **sin sellar** · Apply **NO** autorizado.
-> Orden: U0 → U1 `0007` → U2 dominio → U3 keyring → U4 data → U5 release/own_stock/manual_chat/tick → U6 provider → U7 admin manual + alerta → U8 vista cliente → U9 chat backend → U10 refund → U11 UI → U12 tests/mutation/verify.
+> Orden: U0 → U1 `0007` → U2 dominio → U3 keyring → U4 data → U5 release/own_stock/manual_chat/tick → U6 provider → U7 admin manual + reintento + liberación + alerta → U8 vista cliente → U9 chat backend → U10 refund → U11 UI → U12 tests/mutation/verify.
 > Cada unidad termina verde (suite ejecutada) antes de pasar a la siguiente.
 
 ---
@@ -20,6 +20,7 @@
 | P8 | **`Q-VEMPER-FULFILLMENT-API`** | **NO VERIFICADO** | Solo puerto; sin adapter real |
 | P9 | `sdd.paths.json`: agregar `**/features/entrega/**`, `**/features/chat/**` | Tarea de apply | No se edita config en SOLO SPECS |
 | P10 | Stryker disponible / OK para tocar `package.json` en apply | **PENDIENTE** | Igual que fases vecinas |
+| P11 | **GL-1** ninguna variante `provider_*` habilitada | **BLOQUEANTE de go-live** | Hoy `v_variant_availability` la marca disponible (`0001_baseline.sql:724-741`). Verificar en apply y en go-live: `SELECT id,name FROM product_variants WHERE fulfillment_type IN ('provider_code','provider_topup') AND is_enabled` = 0 filas. El disable es operativo (Admin/Catálogo), no de esta fase |
 
 **Asserts negativos:** no tocar `0001/0002` ni `schema.sql`; no `DROP`/`TRUNCATE` de historial; no scheduler en `instrumentation.ts`; no `setInterval`; no API externa dentro de TX; no stubs que finjan entrega/reembolso; no montos en chat; no revelar contenido a admin; no loguear credenciales/tokens; no editar specs vecinas.
 
@@ -50,6 +51,7 @@
 **AC:** AC-M1, AC-E11, AC-C8, AC-S8.
 
 - [ ] 1.1 Crear `db/migrations/0007_entrega_chat.sql` con el DDL de `design.md` §4 (3 columnas en `store_settings`, 5 índices, `purge_expired_chat`, grants).
+- [ ] 1.1b `purge_expired_chat` **sin tabla temporal**: CTE `victims` materializado una vez consumido por ambos `DELETE`. Si el plan lo pide, dos `DELETE` con la misma subconsulta; prohibido `CREATE TEMP TABLE`.
 - [ ] 1.2 `npm run dbmate -- up` en `playnex_test` (gated) y `down` limpio; sin tocar `schema.sql` canónico.
 - [ ] 1.3 Regenerar `schema.sql` vía dbmate **en apply** (chore fuera de specs).
 - [ ] 1.4 Verificar que `uq_conversations_one_open_order_issue` no colisiona con Checkout `0004` (`Q-CHECKOUT-ORDER-ISSUE-INDEX`).
@@ -126,16 +128,19 @@
 
 ## Unidad 7 — Entrega manual admin + alerta
 
-**AC:** AC-E5, AC-E6, AC-E11, AC-S6, AC-S7.
+**AC:** AC-E5, AC-E6, AC-E11, AC-E15, AC-E16, AC-E17, AC-S6, AC-S7.
 
 - [ ] 7.1 `entrega/application/deliver-manual.ts` (TX-ManualDelivery §6.3) + `actions/deliver-manual-item.ts`.
 - [ ] 7.2 `delivered_by` desde `getSession()` (admin); rechazo si no admin; rate limit `delivery.manual:admin:<id>`.
 - [ ] 7.3 `audit_log` sin contenido; validación de `fields` (1..20, ≤2000).
 - [ ] 7.4 `alert-stale-manual.ts`: query de §6.6 + `audit_log` dedup 6 h.
 - [ ] 7.5 Cablear `/admin/entregas-manuales` a datos reales (umbral de settings) sin cambiar el lenguaje visual.
-- [ ] 7.6 Tests: doble entrega, no-admin, ítem no manual, audit sin contenido, staleness.
+- [ ] 7.6 **AC-E16:** `entrega/domain/retry-policy.ts` (allowlist cerrada) + `entrega/application/retry-failed-item.ts` + `actions/retry-failed-item.ts`: `failed → pending` guardado, `audit_log delivery.retry`, rate limit, re-encola `order.release` con `INSERT` directo (no `enqueueFraudJob`: corta si existe un job `done` con el mismo `dedup_key`).
+- [ ] 7.7 **AC-E17:** `entrega/application/release-failed-item-stock.ts` + `actions/release-failed-item-stock.ts`: `reserved → void` con motivo obligatorio, `audit_log delivery.stock_released`, rate limit; rechaza ítems no `own_stock`/no `failed`/sin unidades.
+- [ ] 7.8 Botones en la cola admin: “Reintentar” (solo códigos reintentables) y “Liberar stock” (solo `own_stock failed`), con confirmación y motivo; sin tokens nuevos.
+- [ ] 7.9 Tests: doble entrega, no-admin, ítem no manual, audit sin contenido, staleness, retry con código permanente → 409, retry concurrente → 1 solo job, release sobre `delivered` → 409.
 
-**Mutation OBLIGATORIA:** guardas de `deliver-manual.ts` (estado/actor).
+**Mutation OBLIGATORIA:** guardas de `deliver-manual.ts` (estado/actor) + `retry-policy.ts` (allowlist).
 
 ---
 
@@ -145,6 +150,7 @@
 
 - [ ] 8.1 `entrega/application/get-order-delivery-view.ts`: autoriza dueño/token; descifra; `flattenForView` (import del módulo U2); DTO allowlist.
 - [ ] 8.2 Cablear `/pedido/[id]` (RSC) a datos reales; `no-store`; estados `awaiting_manual|delivered|failed|processing`.
+- [ ] 8.2b **AC-S9:** `Referrer-Policy: no-referrer` en la respuesta de `/pedido/[id]` (también con `?t=`), cero analytics/trackers/beacons, y el token redactado en logs (`redactToken`) — el log no debe contener el `t=` completo.
 - [ ] 8.3 Reusar `CredentialsSection`/`CredentialFields`/`ManualDeliveryPending`/`StatusBanner`; sin cambios de tokens.
 - [ ] 8.4 Copy de `failed` genérico (sin `failure_reason`).
 - [ ] 8.5 Tests: dueño OK, invitado con token OK, sin token 403/404, admin **no** ve contenido; unidad D2 importada ⇒ filas `{label,value}` en el DTO (sin `v` ni JSON crudo).
@@ -171,13 +177,15 @@
 
 ## Unidad 10 — Reembolso por puerto
 
-**AC:** AC-C10, AC-C11, AC-S5.
+**AC:** AC-C10, AC-C11, AC-C13, AC-S5.
 
-- [ ] 10.1 `chat/ports/payment-refund-port.ts`.
-- [ ] 10.2 `request-refund.ts`: valida participante + vínculo; **no** envía monto; llama el puerto.
+- [ ] 10.1 `chat/ports/payment-refund-port.ts` (contrato: solo crea `refunds.status='requested'`).
+- [ ] 10.2 `request-refund.ts`: valida participante + vínculo; **no** envía monto; llama el puerto; **no** escribe `wallet_ledger` ni `refunds.status='done'`.
 - [ ] 10.3 Endpoint `POST /api/chat/conversations/[id]/refund-requests`.
 - [ ] 10.4 Invitado: el puerto resuelve `original_method` (manual); chat no crea ledger.
-- [ ] 10.5 Tests: input correcto (sin monto), invitado, no participante, motivo vacío.
+- [ ] 10.4b **AC-C13:** ítem `delivered` ⇒ solicitud `requested` con marca `requires_admin_decision` + `audit_log chat.refund.admin_required`; respuesta “en revisión” sin plazo.
+- [ ] 10.4c **No reusar `createRefund`** (acredita `done` + `wallet_ledger` para usuarios: `src/features/payments/lib/refunds.ts`): el puerto expone su propio `INSERT` `requested`.
+- [ ] 10.5 Tests: input correcto (sin monto), invitado, no participante, motivo vacío, ítem `delivered` ⇒ `requested` + audit y **cero** filas en `wallet_ledger`.
 
 **Mutation OBLIGATORIA:** guardas de `request-refund.ts` (participante/vínculo/destino).
 
@@ -189,6 +197,7 @@
 
 - [ ] 11.1 `/chat` y `/chat/[id]`: hilo, composer, estados (loading/vacío/error/cerrado/deshabilitado), `aria-live`.
 - [ ] 11.2 Polling 5 s visible / 30 s oculto / stop al cerrar; `after` cursor.
+- [ ] 11.2b **AC-S9:** `/chat` y `/chat/[id]` con `?t=` → `Referrer-Policy: no-referrer`, ningún analytics, token redactado en logs.
 - [ ] 11.3 `/admin/conversaciones`: inbox paginado + drawer de hilo; sin revelar contenido entregado.
 - [ ] 11.4 Accesibilidad AA y tokens existentes (citar valores antes de editar).
 - [ ] 11.5 Tests de render/navegación (nivel 1–2).
@@ -218,6 +227,7 @@
 | U3 | `entrega/infra/keyring.ts` | **Descifrado/cifrado** |
 | U5 | `entrega/application/deliver-own-stock.ts` | **Entrega de códigos** |
 | U7 | `entrega/application/deliver-manual.ts` | Entrega manual/actor |
+| U7 | `entrega/domain/retry-policy.ts` | **Allowlist de reintento (AC-E16)** |
 | U8/U9 | `entrega|chat/domain/access-policy.ts` | Authz (IDOR/BOLA) |
 | U9 | `chat/application/post-message.ts` | Guardas de estado/participante |
 | U10 | `chat/application/request-refund.ts` | Reembolso (sin dinero) |

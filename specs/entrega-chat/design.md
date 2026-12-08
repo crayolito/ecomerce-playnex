@@ -66,8 +66,10 @@ Además, `manual_request` exige `order_item_id` con `fulfillment_status='awaitin
   }
   ```
 - **Entrega no recibe `order.release` en un rechazo** (Antifraude no lo emite). Si llegara un release espurio sobre `cancelled` → no-op + `audit_log`.
-- **Fallo propio de Entrega en `own_stock`** (blob corrupto / faltan unidades): **no** libera las unidades (liberarlas podría revender stock ilegible o duplicar venta). Las deja `reserved` para que la TTL de Checkout (`reservation_ttl_minutes` + `ix_stock_reserved_expiry`) las reclame, marca el ítem `failed` y alerta.
-- Regla de no doble liberación: toda liberación está guardada por `status='reserved'` y por `order_item_id`; las unidades `delivered` nunca vuelven.
+- **Fallo propio de Entrega en `own_stock`** (blob corrupto / faltan unidades): **no** libera las unidades (liberarlas podría revender stock ilegible o duplicar venta). Las deja `reserved` atadas al `order_item`, marca el ítem `failed` y alerta.
+  - **Corrección D-STOCK-PAID (enmienda 2026-12-08):** ninguna TTL las reclama. Verificado en repo: `releaseStockForOrder` solo libera con `o.status IN ('expired','cancelled')` (`src/features/checkout/lib/stock.ts:63-78`) y el único sweep de expiración transiciona `pending_payment → expired` (`src/features/checkout/lib/expire-order.ts:11-22,42-50`); no hay ningún barrido sobre `stock_units.reserved_until` en `src/` (grep: solo `stock.ts` escribe esa columna). Un pedido `paid` con ítem `failed` **no** cae en ninguno de esos caminos ⇒ las unidades quedan `reserved` para siempre.
+  - **Dueño de la liberación = Entrega, por acción admin explícita (AC-E17, §6.8):** `releaseFailedItemStock` pasa `reserved → void` con motivo (nunca a `available`, para no revender contenido ilegible). No es automática ni por tiempo. La alternativa (reutilizar) es el reintento admin (AC-E16): si el stock se re-importó o el blob se corrigió, el ítem vuelve a `pending` y esas mismas unidades se reservan/entregan en el release siguiente.
+  - **Nunca** hay doble liberación: liberación guardada por `status='reserved'` + `order_item_id`; las unidades `delivered` nunca vuelven; `void` exige limpiar `order_item_id` (CHECK de baseline).
 
 ### 2.5 SSE vs polling → **polling 5 s con backoff**
 
@@ -141,7 +143,7 @@ Dependencias hacia adentro: `app` → `application` → `domain | data | ports`.
 - Lee `PLAYNEX_DATA_KEYRING` como **keyring**: un **byte de versión de clave** + las claves (una distinta por tienda). No se acepta la clave en BD, en `store_settings` ni en query string.
 - Nunca se loguea el valor, ni va en errores, `audit_log`, `deliveries` ni `messages`.
 - API tipada: `getActiveKey(): Buffer`, `getKeyByVersion(v): Buffer`. `infra/keyring.ts` la usa con `encodeKeyringBlob`/`decodeKeyringBlob` (formato de `scripts/keyring-blob.mjs`, sin reimplementar AES).
-- **Sin clave o clave inválida** ⇒ error tipado (`CONFIG_MISSING`/`KEYRING_INVALID`) y `own_stock` falla tipado + alerta. **Jamás** se finge entrega ni se genera una clave en código.
+- **Sin clave o clave inválida** ⇒ error tipado (`CONFIG_MISSING`/`KEYRING_INVALID`). **Semántica obligatoria (AC-E15):** es un fallo de **configuración**, no de datos ⇒ la TX-Release hace ROLLBACK y **ningún ítem** se marca `failed`; el job queda `pending` con backoff y, al agotar `max_attempts`, `dead` + alerta. **Jamás** se finge entrega ni se genera una clave en código.
 - **La clave real la aporta/rota el usuario** (Dokploy/`.env.local`); el agente no la genera ni la escribe. El layout exacto y la rotación los define el usuario (operativo **NO VERIFICADO**, no se inventa).
 
 ---
@@ -203,19 +205,22 @@ BEGIN
   SELECT s.chat_retention_days INTO retention_days FROM store_settings s WHERE s.id;
   IF retention_days IS NULL THEN RETURN 0; END IF;
 
-  CREATE TEMP TABLE IF NOT EXISTS _chat_victims (id uuid PRIMARY KEY) ON COMMIT DROP;
-  DELETE FROM _chat_victims;
-  INSERT INTO _chat_victims (id)
-    SELECT c.id FROM conversations c
+  -- Sin tabla temporal: un CTE materializa las víctimas una sola vez y lo usan
+  -- ambos DELETE. Mismo snapshot ⇒ no se borra un mensaje de una conversación
+  -- que sobrevive.
+  WITH victims AS (
+    SELECT c.id
+    FROM conversations c
     WHERE c.status = 'closed'
       AND c.closed_at IS NOT NULL
       AND c.closed_at < now() - make_interval(days => retention_days)
       AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.conversation_id = c.id)
     ORDER BY c.closed_at
-    LIMIT greatest(coalesce(batch_size, 200), 0);
-
-  DELETE FROM messages m USING _chat_victims v WHERE m.conversation_id = v.id;
-  DELETE FROM conversations c USING _chat_victims v WHERE c.id = v.id;
+    LIMIT greatest(coalesce(batch_size, 200), 0)
+  ), del_messages AS (
+    DELETE FROM messages m USING victims v WHERE m.conversation_id = v.id
+  )
+  DELETE FROM conversations c USING victims v WHERE c.id = v.id;
   GET DIAGNOSTICS deleted = ROW_COUNT;
   RETURN deleted;
 END $$;
@@ -259,7 +264,7 @@ COMMIT;
 
 - **No** crea tablas de entrega/chat (ya existen). **No** toca `0001/0002` ni `schema.sql` canónico.
 - `down` pierde valores de settings (vuelven a default al re-aplicar); no hay pérdida de historial.
-- `CREATE TEMP TABLE ... ON COMMIT DROP` evita CTE multi-DELETE frágil. Alternativa aceptable en apply: dos `DELETE` con subconsulta, si el plan lo prefiere.
+- `CTE` único (sin `CREATE TEMP TABLE`): `victims` se materializa una vez y lo consumen los dos `DELETE`. Alternativa aceptable solo si se mide mejor plan: dos `DELETE` con la misma subconsulta `SELECT` (duplica la lectura, mismo resultado). Prohibido volver a la tabla temporal.
 
 ---
 
@@ -362,13 +367,14 @@ function canCreateConversation(input: { topic; order; item; viewer }): { ok: tru
 ### 6.2 Deliver own_stock (dentro de TX-Release; crypto local, no API)
 
 1. `SELECT ... FROM stock_units WHERE order_item_id=$1 AND status='reserved' FOR UPDATE`.
-2. Si `count !== quantity` → ítem `failed(OWN_STOCK_UNIT_COUNT_MISMATCH)`; **no** entrega; **no** libera unidades; attention.
-3. Descifrar cada `payload_enc` → si falla → `failed(OWN_STOCK_PAYLOAD_INVALID)`; no entrega; unidades intactas.
-4. `envelope = {v:1,kind:'stock',units:[...]}` → `content_enc = encodeKeyringBlob(JSON.stringify(envelope), key)`.
-5. `INSERT deliveries (order_item_id, source='own_stock', status='delivered', content_enc, delivered_at=now())`.
-6. `UPDATE stock_units SET status='delivered', delivered_at=now(), reserved_until=NULL WHERE id = ANY(...) AND status='reserved'`.
-7. `UPDATE order_items SET fulfillment_status='delivered' WHERE id=$1 AND fulfillment_status='processing'`.
-8. Verificar que el paso 6 afectó exactamente `quantity` filas; si no, `RAISE` → rollback del ítem (la TX completa se reintenta).
+2. **Cargar la clave** (`getActiveKey`). Si falla (`CONFIG_MISSING`/`KEYRING_INVALID`) ⇒ **abortar la TX completa** con error de configuración: el ítem **no** pasa a `failed`, el pedido **no** cambia, el job va a backoff (§7, AC-E15). Es el único punto donde un error de keyring se propaga en vez de marcar el ítem.
+3. Si `count !== quantity` → ítem `failed(OWN_STOCK_UNIT_COUNT_MISMATCH)`; **no** entrega; **no** libera unidades; attention. **(Fallo de datos.)**
+4. Descifrar cada `payload_enc` → si el blob/tag es inválido → `failed(OWN_STOCK_PAYLOAD_INVALID)`; no entrega; unidades intactas. **(Fallo de datos.)**
+5. `envelope = {v:1,kind:'stock',units:[...]}` → `content_enc = encodeKeyringBlob(JSON.stringify(envelope), key)`.
+6. `INSERT deliveries (order_item_id, source='own_stock', status='delivered', content_enc, delivered_at=now())`.
+7. `UPDATE stock_units SET status='delivered', delivered_at=now(), reserved_until=NULL WHERE id = ANY(...) AND status='reserved'`.
+8. `UPDATE order_items SET fulfillment_status='delivered' WHERE id=$1 AND fulfillment_status='processing'`.
+9. Verificar que el paso 7 afectó exactamente `quantity` filas; si no, `RAISE` → rollback del ítem (la TX completa se reintenta).
 
 > El descifrado/cifrado es **local** (AES-GCM en proceso); no viola “nunca API externa en TX”. El costo es acotado por `quantity`.
 
@@ -428,7 +434,14 @@ sequenceDiagram
 | `postMessage` | 1 statement | `INSERT INTO messages ... SELECT ... FROM conversations c WHERE c.id=$1 AND c.status='open' AND <participante>`; 0 filas → `CHAT_CONVERSATION_CLOSED`/`CHAT_NOT_PARTICIPANT` |
 | `closeConversation` | 1 TX | `UPDATE ... WHERE id=$1 AND status='open' AND <participante>`; `INSERT` mensaje `system` |
 | `autoClose` (tick) | 1 TX por lote | `UPDATE ... WHERE status='open' AND coalesce(last_message_at,created_at) < now()-interval`; `INSERT` system por conversación |
-| `requestRefund` | **sin TX propia** | Validar participante + vínculo con pedido; llamar `PaymentRefundPort` (Pagos abre su TX) |
+| `requestRefund` | **sin TX propia** | Validar participante + vínculo con pedido; llamar `PaymentRefundPort.requestRefund` (Pagos abre su TX) |
+
+**Corrección de contrato `requestRefund` (enmienda 2026-12-08, AC-C10/AC-C13):**
+
+- El puerto de esta fase **solo** crea `refunds.status='requested'`. **Nunca** acredita `wallet_ledger` ni pasa a `done`. El chat no es un canal de pago: mueve dinero Pagos, no Entrega.
+- **NO reutilizar `createRefund`** tal cual: hoy, para usuario autenticado, inserta `status='done'` y **acredita la billetera en la misma operación** (`src/features/payments/lib/refunds.ts:createRefund`); solo deja `requested` en invitados. Envolverlo desde el chat acreditaría sin aprobación ⇒ doble crédito / self-service. `requestRefund` necesita su propio `INSERT ... status='requested'` + `refund_requested` en `audit_log`, sin tocar `wallet_ledger`.
+- **Ítem ya `delivered`:** no se puede "des-entregar"; la solicitud queda `requested` y exige **decisión de admin** (`Q-REFUND-APPROVAL-OWNER`). El chat no decide, no ejecuta y no promete plazo.
+- Hoy **no existe** pantalla ni server action de aprobación de reembolsos (`adminMarkRefundDone` existe en `src/features/payments/lib/refunds.ts` pero sin UI ni action que la invoque — verificado Parte 0). Registrado como pregunta abierta para el DEV, no se inventa pantalla ni dueño.
 
 - Invitado: al crear la conversación se genera token opaco (`generateOpaqueToken`), se guarda `access_token_hash` y se devuelve el plaintext **una vez** (mismo patrón que el token del pedido).
 - `messages.kind='credential'`: reservado. Hoy se guarda texto plano (decisión aceptada); el admin puede marcarlo, pero no se cifra (diferido #3).
@@ -439,6 +452,39 @@ sequenceDiagram
 2. Por ítem: `INSERT audit_log (actor_type='system', action='delivery.manual.stale', entity_type='order_item', entity_id, after={"minutes":N})` **solo si** no existe una alerta igual en las últimas 6 h (dedup por `created_at` + índice `ix_audit_entity`).
 3. La vista admin muestra los ítems vencidos (señal derivada). **No** se toca `orders.needs_attention` por staleness (evita ruido y pisar Pagos).
 4. Log estructurado `delivery.manual.stale` con `itemId` (sin email ni contenido).
+
+### 6.7 Reintento admin de un ítem `failed` (AC-E16)
+
+**TX-RetryItem(itemId, actorUserId, ip):**
+
+1. `SELECT oi.id, oi.order_id, oi.fulfillment_status, oi.failure_reason, o.status AS order_status FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE oi.id=$1 FOR UPDATE`.
+2. Si `fulfillment_status <> 'failed'` → `DELIVERY_RETRY_NOT_ALLOWED` (409).
+3. Si `failure_reason` ∉ allowlist reintentable → `DELIVERY_RETRY_NOT_ALLOWED` (409). Allowlist **cerrada** (`domain/retry-policy.ts`, puro):
+   - `OWN_STOCK_UNIT_COUNT_MISMATCH`, `OWN_STOCK_PAYLOAD_INVALID` (el admin re-importó/corrigió stock),
+   - `PROVIDER_PORT_UNAVAILABLE`, `PROVIDER_FULFILLMENT_FAILED` (Vemper disponible o fallo transitorio).
+   - **Permanentes (nunca reintentan):** `UNKNOWN_FULFILLMENT_TYPE`, `PROVIDER_VARIANT_MISSING`. Su ruta: quedan `failed` + `needs_attention` visible en la cola admin; se resuelven por AC-E17 (stock) o por decisión de reembolso del dueño de `Q-REFUND-APPROVAL-OWNER`. **No** hay reintento automático ni “marcar entregado”.
+4. `UPDATE order_items SET fulfillment_status='pending', failure_reason=NULL, updated_at=now() WHERE id=$1 AND fulfillment_status='failed' AND failure_reason = ANY($2)` (0 filas ⇒ 409).
+5. `INSERT INTO jobs (queue,type,payload,run_at,dedup_key) VALUES ('fulfillment','order.release', … , now(), 'order.release:'||order_id)`.
+   - **No reusar** `enqueueFraudJob` ni `hasReleaseJob`: ambos cortan si existe **cualquier** job con ese `dedup_key`, incluido uno `done` (`src/features/antifraud/data/jobs.ts:33-37,67-79`). La unicidad real la da `uq_jobs_dedup`, que solo cubre `pending|processing` (`0001_baseline.sql:717-718`), así que un `done` no bloquea el nuevo.
+6. `audit_log`: `action='delivery.retry'`, `entity_type='order_item'`, `after={failureReason:'<previo>'}`, `ip`. Sin contenido.
+7. **COMMIT.** Rate limit `delivery.retry:admin:<userId>`.
+
+El release siguiente entra por §6.1: el pedido está en `fulfilling` (o `paid`) y el ítem en `pending`, que el *claim* acepta (`pending|reserved`). La entrega sigue siendo idempotente (`UNIQUE (order_item_id) WHERE status='delivered'`).
+
+### 6.8 Liberación de unidades huérfanas de un ítem `failed` (AC-E17)
+
+**TX-ReleaseItemStock(itemId, reason, actorUserId, ip):**
+
+1. `SELECT oi.id, oi.order_id, oi.fulfillment_type, oi.fulfillment_status FROM order_items oi WHERE oi.id=$1 FOR UPDATE`.
+2. Si `fulfillment_type <> 'own_stock'` o `fulfillment_status <> 'failed'` → `STOCK_UNITS_RELEASE_NOT_ALLOWED` (409).
+3. `reason` obligatorio (trim, 1..300).
+4. `UPDATE stock_units SET status='void', order_item_id=NULL, reserved_until=NULL, void_reason=$2, updated_at=now() WHERE order_item_id=$1 AND status='reserved'`.
+   - 0 filas ⇒ `STOCK_UNITS_RELEASE_NOT_ALLOWED` (409, no hay nada que liberar).
+   - **Nunca** `available`: el contenido pudo ser ilegible; volver a `available` lo revendería. `void` es terminal y coincide con `ck_stock_status_link` (`void` ⇒ `order_item_id IS NULL`).
+5. `audit_log`: `action='delivery.stock_released'`, `entity_type='order_item'`, `after={units:<n>, reason}`, `ip`. Sin contenido.
+6. **COMMIT.** Rate limit `delivery.stock-release:admin:<userId>`.
+
+No altera `orders.status`, `needs_attention` ni `deliveries`. Es explícita y no automática: el operador la usa solo cuando decide no reintentar más (AC-E16).
 
 ---
 
@@ -456,7 +502,9 @@ sequenceDiagram
   5. Auto-cerrar conversaciones inactivas (≤20).
   6. `SELECT purge_expired_chat(200)`.
 - El barrido de `provider_orders` reintentables y las llamadas al proveedor viven en **`vemper-tick`**, no aquí.
-- **Fallo por job:** si `attempts >= max_attempts` → `status='dead'` + `needs_attention` + alerta; si no → `pending` + `run_at=now()+backoff` + `last_error` (sin secretos).
+- **Fallo por job:** hay dos clases y **no** se confunden (AC-E15):
+  - **Error de job/configuración** (`CONFIG_MISSING`, `KEYRING_INVALID`, error de BD, advisory/timeout): ROLLBACK de la TX-Release, **ningún ítem** cambia de estado; si `attempts >= max_attempts` → `status='dead'` + `needs_attention` + alerta; si no → `pending` + `run_at=now()+backoff` + `last_error` (sin secretos).
+  - **Fallo de datos de un ítem** (`OWN_STOCK_UNIT_COUNT_MISMATCH`, `OWN_STOCK_PAYLOAD_INVALID`): **sí** marca el ítem `failed` + `failure_reason` + `needs_attention`; el job termina `done` para ese pedido (los demás ítems ya se procesaron). No hay reintento automático: la salida es AC-E16 (reintento admin) o AC-E17 (liberar unidades).
 - **Observabilidad:** log inicio/fin/duración/ítems/`correlationId` + heartbeat; si no hay monitor externo configurado, el heartbeat es el log estructurado (no se inventa proveedor).
 - **Sin `setInterval` ni scheduler en `instrumentation.ts`** (jobs-scheduling).
 
@@ -467,15 +515,17 @@ sequenceDiagram
 | Superficie | Método | Auth | Notas |
 |---|---|---|---|
 | `/api/internal/jobs/fulfillment-tick` | POST | `CRON_SECRET` | Bearer timing-safe + advisory lock |
-| `/pedido/[id]` | GET (RSC) | sesión dueña o `?t=` | `no-store`; DTO allowlist |
+| `/pedido/[id]` | GET (RSC) | sesión dueña o `?t=` | `no-store`; DTO allowlist; **`Referrer-Policy: no-referrer`**; sin analytics (AC-S9) |
 | `deliverManualItem` (Action) | — | admin | `delivered_by` de sesión; audit; rate limit |
+| `retryFailedItem` (Action) | — | admin | `failed → pending` por allowlist (§6.7); audit `delivery.retry`; re-encola `order.release`; rate limit |
+| `releaseFailedItemStock` (Action) | — | admin | `reserved → void` con motivo (§6.8); audit `delivery.stock_released`; rate limit |
 | `/admin/entregas-manuales` | GET (RSC) | admin | cola + umbral de settings |
 | `/admin/conversaciones` | GET (RSC) | admin | inbox paginado |
 | `/api/chat/conversations` | GET/POST | sesión o token | crear/listar propias |
 | `/api/chat/conversations/[id]/messages` | GET/POST | participante | `?after=<id>&limit=50` |
 | `/api/chat/conversations/[id]/close` | POST | participante | cierre manual |
 | `/api/chat/conversations/[id]/refund-requests` | POST | participante | llama `PaymentRefundPort` |
-| `/chat`, `/chat/[id]` | GET | sesión o `?t=` | polling 5 s |
+| `/chat`, `/chat/[id]` | GET | sesión o `?t=` | polling 5 s; **`Referrer-Policy: no-referrer`**; sin analytics; token redactado en logs (AC-S9) |
 
 **Errores nuevos** (a `src/lib/errors/codes.ts` en apply; RFC 9457):
 
@@ -486,6 +536,8 @@ sequenceDiagram
 | `DELIVERY_ITEM_NOT_MANUAL` | 422 | entrega manual sobre ítem no manual |
 | `DELIVERY_ALREADY_DONE` | 409 | segunda entrega |
 | `DELIVERY_CONTENT_INVALID` | 422 | campos vacíos/oversize |
+| `DELIVERY_RETRY_NOT_ALLOWED` | 409 | ítem no `failed`, código permanente o carrera de retries (AC-E16) |
+| `STOCK_UNITS_RELEASE_NOT_ALLOWED` | 409 | no hay unidades `reserved` para liberar (AC-E17) |
 | `PROVIDER_PORT_UNAVAILABLE` | 503 (interno) | sin implementación activa |
 | `PROVIDER_FULFILLMENT_FAILED` | 502 (interno) | fallo definitivo del proveedor |
 | `CHAT_CONVERSATION_NOT_FOUND` | 404 | id inexistente/ajeno (no filtra existencia) |
@@ -558,6 +610,7 @@ Texto visible = catálogo del cliente; `detail` sin internals (patrón `sanitize
 | `chat/domain/access-policy.ts` | Dueño/token/admin (IDOR) |
 | `chat/application/post-message.ts` | Guardas de estado + participante |
 | `entrega/domain/content-envelope.ts` (`flattenForView`) | D2 → filas label/value; topes vista; passthrough (no muta input) |
+| `entrega/domain/retry-policy.ts` | Allowlist de códigos reintentables (AC-E16) |
 
 ### Nivel 3 (integración `playnex_test`)
 
@@ -570,6 +623,8 @@ Texto visible = catálogo del cliente; `detail` sin internals (patrón `sanitize
 - Reembolso: puerto recibe `conversationId` y **no** monto; invitado `original_method`.
 - Purga: no borra conversaciones con refunds; respeta retención.
 - Tick: auth, lock, presupuesto, stuck jobs.
+- **Config vs dato (AC-E15):** keyring ausente ⇒ la TX aborta, ningún ítem cambia, job con backoff hasta `dead` + alerta; blob corrupto o conteo distinto ⇒ ítem `failed` y job `done`.
+- **Reintento/liberación (AC-E16/E17):** `failed → pending` solo con código reintentable; job `order.release` con `dedup_key` existente en `done` **no** bloquea el nuevo; `retryFailedItem` concurrente deja 1 solo re-encolado (409 el segundo); `releaseFailedItemStock` pasa `reserved → void` con `order_item_id NULL`, nunca `available`, y falla si el ítem está `delivered`.
 
 ### Segundo eje
 
@@ -594,6 +649,7 @@ Harness: BD efímera local Docker / `playnex_test` (gated). Prohibido target QA/
 | P6 | `Q-VEMPER-FULFILLMENT-API` **NO VERIFICADO** | Puerto sin impl activa |
 | P7 | `sdd.paths.json` sin `features/entrega|chat` | Agregar en apply |
 | P8 | `specs/pagos` `Q-GUEST-REFUND` | Esta fase fija `original_method` manual; Pagos alinea |
+| P9 | **GL-1** variantes `provider_*` habilitadas | Verificado en repo: `v_variant_availability` devuelve disponible una variante `provider_*` con `provider_variants.is_active` (`0001_baseline.sql:724-741`) aunque Vemper no exista ⇒ hoy una compra puede terminar `failed(PROVIDER_PORT_UNAVAILABLE)` con el cliente ya pagado. Go-live exige `SELECT … FROM product_variants WHERE fulfillment_type IN ('provider_code','provider_topup') AND is_enabled` = 0 filas; el disable es operativo (Admin/Catálogo), esta fase no reescribe la vista |
 
 ---
 

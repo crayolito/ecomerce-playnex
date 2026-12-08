@@ -29,6 +29,38 @@
 
 ---
 
+## Dependencias — estado real verificado en repo (2026-12-08)
+
+**Acceso (login / sesión / revocación): casos de uso EXISTEN; transporte HTTP de login NO.** Verificado archivo:línea, no supuesto:
+
+| Pieza | Archivo | Firma |
+|---|---|---|
+| Login (caso de uso) | `src/lib/auth/login.ts:48` | `login(input: LoginInput, deps?: LoginDeps): Promise<LoginResult>` |
+| Hash | `src/lib/auth/password.ts:6,10` | `hashPassword(plain): Promise<string>`, `verifyPassword(plain, hash): Promise<boolean>` (Argon2id) |
+| Crear sesión | `src/lib/session/create-session.ts:9` | `createSession(input)` (inserta `sessions` + payload de cookie) |
+| Leer sesión | `src/lib/session/get-session.ts:29` | `getSession(deps?): Promise<SessionDTO \| null>` |
+| Revocar todo | `src/lib/session/revoke-all-sessions.ts:7` | `revokeAllSessions(userId)` |
+| Revocar “excepto la actual” | **NO EXISTE** | Se agrega en esta feature (D6) en el mismo archivo |
+
+- **`src/app/api/auth/` NO EXISTE** (verificado: `src/app/api/` solo tiene `cron/`, `internal/`, `webhooks/`). No hay Route Handler ni Server Action de login: `login()` está implementado y testeado pero **sin transporte público**; `/login` y `/register` hoy son UI mock (`src/features/auth-pages/**`, `src/app/(auth)/{login,register}/page.tsx`). Es deuda declarada en `specs/acceso/archive.md` (“Transporte HTTP / UI de login no cableado”), **dueño Acceso**, no de esta feature.
+- **No bloquea esta feature:** el reset (D5) crea la sesión nueva con `createSession()` directamente, y `/cuenta/*` guarda con `getSession()`; no se necesita el login HTTP. **Sí queda como dependencia blanda declarada** si el DEV quiere que un usuario recién registrado pueda loguearse desde `/login` real: ese cableado es de Acceso.
+- Lo único que **falta y es de esta feature** es `revokeAllSessionsExcept(userId, currentSessionId)` (`src/lib/session/**` está en scope).
+
+**Antifraude (puerto de borde): EXISTE. Esta fase lo consume, no lo reescribe.**
+
+| Pieza | Archivo | Firma |
+|---|---|---|
+| Registro | `src/features/antifraud/application/assert-registration-allowed.ts` | `assertRegistrationAllowed(db, {email, ip, fingerprintHeader?, now?}) → {fingerprintHash}` |
+| Observación post-INSERT | misma | `recordRegistrationFacts(db, {userId, ip, fingerprintHash})` |
+| Login | `src/features/antifraud/application/assert-login-allowed.ts` | `assertLoginAllowed(db, {userId, ip, fingerprintHeader?})` |
+
+- Ambos lanzan error de dominio (deny tipado vía `runEdge`) cuando bloquean; **no** devuelven boolean. En apply se propaga como el código que ya mapea Antifraude (no se inventa uno nuevo).
+- `assertLoginAllowed` **no** revalida dominio ni tope de IP; sí IP en lista + fingerprint.
+
+**Entrega (revelado de contenido):** `canRevealOrderContent(order, viewer)` vive en `src/features/entrega/domain/access-policy.ts` (planificado en `specs/entrega-chat`, U2/U8). Cuenta **lo importa**, no reimplementa el filtro (V9).
+
+---
+
 ## Problema
 
 `specs/acceso` dejó fuera verificación de correo, recuperación de contraseña y el endpoint de cambio de contraseña que dispara `revokeAllSessions`. `specs/checkout` arrastra `EMAIL_NOT_VERIFIED` y el vínculo de pedidos de invitado. Y las 6 rutas `/cuenta/*` son mock: no validan sesión, no leen BD, permiten “recargar saldo” y muestran tickets/avatares ficticios.
@@ -76,11 +108,11 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 | **V2** | Dominio de tokens: emitir (invalida el vigente previo), consumir (un solo uso, atómico), expirar; reusa `generateOpaqueToken`/`hashOpaqueToken` |
 | **V3** | Puerto de correo: consumo de `TransactionalEmail` (no se define otro) + 2 plantillas (`verificar-correo`, `recuperar-contrasena`) sin token en logs |
 | **V4** | **Verificación de correo**: emitir al registrarse, reenviar (rate limit), consumir; set de `email_verified_at` idempotente |
-| **V5** | **Recuperación de contraseña**: solicitud siempre genérica + Turnstile; completar con token; `revokeAllSessions` + sesión nueva; Argon2id |
-| **V6** | **Registro server**: Turnstile + rate limit + Argon2 + emisión de verificación; anti-enumeración; **sin** auto-login |
+| **V5** | **Recuperación de contraseña**: solicitud siempre genérica + Turnstile; completar con token; `revokeAllSessions` + `assertLoginAllowed` + sesión nueva; Argon2id |
+| **V6** | **Registro server**: `assertRegistrationAllowed` (Antifraude) → Turnstile + rate limit + Argon2 + emisión de verificación + `recordRegistrationFacts` post-commit; anti-enumeración; **sin** auto-login |
 | **V7** | `/cuenta` shell real: guard de sesión, layout sin mocks, resumen con estado de correo |
 | **V8** | `/cuenta/ordenes`: órdenes propias paginadas + estado; bloque de vínculo de invitado con `Link` de Checkout y `EMAIL_NOT_VERIFIED` |
-| **V9** | `/cuenta/giftcards`: contenido entregado del dueño; listado **sin** contenido; reveal on demand server-side; `no-store` |
+| **V9** | `/cuenta/giftcards`: contenido entregado del dueño; listado **sin** contenido; reveal on demand server-side autorizado con `canRevealOrderContent` de Entrega (sin filtro propio); `no-store` |
 | **V10** | `/cuenta/billetera`: saldo BOB + ledger solo lectura paginado; **se elimina la recarga** |
 | **V11** | `/cuenta/soporte-garantias`: conversaciones propias (`conversations.user_id`) que abren el chat de Entrega; se elimina el mock de tickets y el canal WhatsApp |
 | **V12** | `/cuenta/ajustes`: nombre, teléfono, cambio de contraseña (revoca otras), correo solo lectura + verificar/reenviar; se elimina avatar, país, 2FA |
@@ -155,6 +187,8 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 26. **AC-R4** Token inválido/vencido/usado ⇒ `TOKEN_INVALID` genérico. Contraseña que no cumple política ⇒ `PASSWORD_POLICY_VIOLATION` con `fields` (no revela nada de la cuenta).
 27. **AC-R5** Tras completar, cualquier cookie de sesión previa del usuario deja de autenticar.
 28. **AC-R6** Ningún log contiene `token`, `newPassword`, `password_hash` ni `email` completo (se loguea `userId` si existe y `correlationId`).
+28b. **AC-R7** **`reset/complete` pasa por el puerto de borde de login antes de crear la sesión.** Dentro de la misma TX: consumir token → `UPDATE password_hash` → `revokeAllSessions` → `assertLoginAllowed(db, { userId, ip, fingerprintHeader })` (`src/features/antifraud/application/assert-login-allowed.ts:29`) → crear sesión → COMMIT → set-cookie post-commit. Un deny lanza `BusinessError(ACCESS_NOT_ALLOWED)` (403) y hace **rollback**: el token **no** se consume y la contraseña **no** cambia (el usuario reintenta; el deny es por IP/fingerprint y no filtra nada más). El set-cookie, como siempre, es post-commit.
+28c. **AC-R8** El deny de Antifraude **no** se mezcla con el flujo anti-enumeración de AC-R1: la solicitud (`request`) nunca invoca el puerto de login (solo Turnstile + genérico); el puerto se consulta **solo** en `complete`, donde ya se prueba control del correo.
 
 ### V6 — Registro (Must)
 
@@ -164,6 +198,8 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 32. **AC-G4** Rate limit de registro por IP y por correo normalizado (tabla). Turnstile inválido ⇒ `CAPTCHA_FAILED` sin crear usuario.
 33. **AC-G5** Mutación concurrente del mismo correo: el índice `uq_users_email_active` evita duplicados; el segundo request cae en la rama genérica (sin error 500).
 34. **AC-G6** No se otorga `reseller` por registro (rol `customer`); no se acepta `role` del body (allowlist de campos).
+35. **AC-G7** **Puerto de borde de Antifraude ANTES de Argon2/INSERT.** El registro llama `assertRegistrationAllowed(db, { email, ip, fingerprintHeader })` (`src/features/antifraud/application/assert-registration-allowed.ts:35`) **antes** de hashear la contraseña y antes del `INSERT`. Un deny (IP en lista, dominio descartable, tope por IP, tope/ausencia de fingerprint, settings ilegibles) se propaga tal cual: `ACCESS_NOT_ALLOWED` (403, un solo código, sin enumerar la regla; el motivo interno queda en `antifraud_events` — `edge-deny.ts:25-46,49-67`). **No** se crea usuario, **no** se emite token, **no** se envía correo. Un deny **no** es un fallo de validación: no se reescribe como `VALIDATION_FAILED`.
+36. **AC-G8** **Observación post-commit.** Con el usuario ya creado (TX commiteada) se llama `recordRegistrationFacts(db, { userId, ip, fingerprintHash })` (`assert-registration-allowed.ts:81`) con el `fingerprintHash` que devolvió el puerto. Fuera de la TX del `INSERT`; su fallo se loguea y **no** revierte el registro ni se muestra al cliente. Sin `fingerprintHash` (toggle apagado y sin header) solo se registra la IP.
 
 ### V7–V12 — Páginas `/cuenta/*` (Must)
 
@@ -173,6 +209,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 38. **AC-P4** Bloque de vínculo: si `email_verified_at IS NULL` ⇒ CTA deshabilitada con copy “Verificá tu correo para vincular pedidos”; si está verificado ⇒ invoca el **mecanismo `Link` de Checkout** (no un endpoint nuevo) y traduce `EMAIL_NOT_VERIFIED` a ese estado.
 39. **AC-P5** `/cuenta/giftcards` lista **solo** entregas de ítems de pedidos del usuario, `deliveries.status='delivered'`, `source`/`fulfillment_type` en `own_stock|provider_code|provider_topup`. La lista **no** incluye contenido.
 40. **AC-P6** `POST /api/account/deliveries/[orderItemId]/content` devuelve el contenido aplanado por la allowlist de Entrega (≤ 50 filas, valor ≤ 2000 chars), **solo** si el `order_item` pertenece a un pedido del usuario; si no ⇒ `RESOURCE_NOT_FOUND` (404, sin filtrar existencia). `no-store`. Rate limit.
+40b. **AC-P6b** El control de acceso del reveal usa `canRevealOrderContent(order, viewer)` de **Entrega** (`src/features/entrega/domain/access-policy.ts`, `server-only`; `order = {userId, accessTokenHash}`, `viewer = {kind:'user', userId}`), **sin** un filtro propio de Cuenta. Cuenta no reimplementa la política ni consulta `orders.user_id` por su cuenta: si Entrega cambia la regla, Cuenta la hereda. Si el módulo no existe todavía en apply (Entrega U2), el reveal **no** se cablea con un filtro ad-hoc: se declara bloqueado hasta que Entrega exporte el módulo.
 41. **AC-P7** `/cuenta/billetera` muestra saldo y `wallet_ledger` del usuario, paginado `id DESC`. **No** existe control de recarga. Montos se formatean desde `numeric` en servidor (string), nunca con aritmética float en cliente.
 42. **AC-P8** `/cuenta/soporte-garantias` lista **solo** `conversations.user_id = session.userId` (paginado, `no-store`) y cada una enlaza a `/chat/[id]` (Entrega). No hay “crear ticket” propio ni canal WhatsApp en esta pantalla.
 43. **AC-P9** `/cuenta/ajustes` permite editar `full_name` y `phone` (allowlist); correo es de **solo lectura** (D2); cambio de contraseña exige la actual (`CURRENT_PASSWORD_INVALID` si no coincide) y aplica D6; no hay avatar, país, 2FA ni desactivar cuenta.
@@ -203,6 +240,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 ### Apply gate (proceso)
 
 57. **AC-PROC.1** `sdd-apply` **no** arranca hasta: (a) OK explícito del DEV a spec + design + tasks, y (b) `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/cuenta` (lo sella el DEV). Esta sesión **no** corre approve ni apply.
+58. **AC-PROC.2** **Orden de apply por dependencia real:** U1–U8 y U12 (migración, tokens, correo, verificación, reset, registro, shell, órdenes, ajustes) primero; **U9 (giftcards) y U11 (soporte)** **después** de que Entrega cierre su *content envelope* (`flattenForView`, `canRevealOrderContent`) y su chat (`conversations`). No se cablea U9/U11 contra módulos de Entrega inexistentes. Detalle en `tasks.md` (U0.4).
 
 ---
 
@@ -216,6 +254,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 | `EMAIL_NOT_VERIFIED` | 403 | Vínculo de invitado sin correo verificado (lo emite Checkout; se propaga) |
 | `CAPTCHA_FAILED` | 422 | Turnstile inválido / siteverify fallido / secret ausente (módulo Checkout; se reusa) |
 | `RESOURCE_NOT_FOUND` | 404 | Recurso ajeno/inexistente en lecturas de cuenta |
+| `ACCESS_NOT_ALLOWED` (reuso Antifraude) | 403 | Deny del borde en registro y en reset/complete (sin enumerar la regla) |
 | `RATE_LIMITED` (reuso) | 429 | Con `Retry-After` |
 | `VALIDATION_FAILED` (reuso) | 422 | Zod |
 
@@ -266,7 +305,8 @@ Nota: rate-limit multi-réplica sigue siendo deuda de Acceso; esta feature no la
 | Billetera / ledger | **EN SCOPE lectura** | Nivel 2–3 allowlist |
 | Entrega-chat | **EN SCOPE lectura** (`conversations.user_id`) | Nivel 3 IDOR |
 | Contenido entregado | **EN SCOPE lectura** (reusa `flattenForView`) | Nivel 3 IDOR + no-store |
-| Antifraude / Catálogo precios | **FUERA** (no afectado) | Assert sin caché compartida |
+| Antifraude (borde) | **EN SCOPE consumo** (`assertRegistrationAllowed` en registro, `recordRegistrationFacts` post-commit, `assertLoginAllowed` en reset/complete). No se reescribe el puerto | Nivel 3 (deny ⇒ sin usuario / sin sesión) |
+| Catálogo / precios | **FUERA** (no afectado) | Assert sin caché compartida |
 | Migración `0010` | **EN SCOPE** | Apply/rollback gated |
 
 ---

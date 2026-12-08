@@ -36,6 +36,10 @@ No se escribio codigo de aplicacion. Sin cambios en package.json, schema.sql, .c
 | D9 | Envio de correo post-commit, nunca en TX | Fijada |
 | D10 | Registro no auto-loguea: 202 { ok: true } sin cookie | Fijada |
 | D11 | Correo = Gmail SMTP sobre TransactionalEmail; captcha = Cloudflare Turnstile | Fijada (enmienda) |
+| D12 | Registro: `assertRegistrationAllowed` (Antifraude) **antes** de Argon2/INSERT; `recordRegistrationFacts` **post-commit** | Fijada (enmienda 2026-12-08) |
+| D13 | Reset/complete: `assertLoginAllowed` dentro de la TX, **antes** de `createSession`; deny ⇒ rollback (sin cookie) | Fijada (enmienda 2026-12-08) |
+| D14 | V9 giftcards: reveal autorizado con `canRevealOrderContent` de Entrega, **sin** filtro propio | Fijada (enmienda 2026-12-08) |
+| D15 | Orden de apply: V1–V8, V10, V12 primero; **V9 y V11** después de que Entrega cierre content-envelope + chat | Fijada (enmienda 2026-12-08) |
 
 ---
 
@@ -52,6 +56,7 @@ No se escribio codigo de aplicacion. Sin cambios en package.json, schema.sql, .c
 | R7 | Puerto TransactionalEmail sin codigo | Firma alineada; mapper; RECONCILIAR |
 | R8 | Tocar Acceso | Solo agrega revokeAllSessionsExcept |
 | R9 | Gmail SMTP (topes, app password, entregabilidad) | Riesgo aceptado; diferido #2 |
+| R10 | Registro sin puerto de borde (multicuenta por IP/fingerprint) | `assertRegistrationAllowed` antes de Argon2/INSERT; deny ⇒ `ACCESS_NOT_ALLOWED` sin usuario ni token |
 
 ---
 
@@ -75,7 +80,9 @@ Sin mas diferidos.
 | Q-CHECKOUT-LINK-CLAIM | Contrato Link/claim y EMAIL_NOT_VERIFIED | NO VERIFICADO | Checkout |
 | Q-MIGRATION-0009 | Slot 0009 sin asignar | NO VERIFICADO | DEV |
 | Q-ORDERS-CURRENCY | orders.currency BOB\|USD (Checkout 0004) | NO VERIFICADO | Checkout |
-| Q-ENTREGA-FLATTEN-EXPORT | Si flattenForView de Entrega es importable | NO VERIFICADO | Entrega |
+| Q-ENTREGA-FLATTEN-EXPORT | Si `flattenForView` **y** `canRevealOrderContent` de Entrega son importables | **CERRADO en specs** (routes fijas en Entrega: `content-envelope.ts` + `access-policy.ts`); en apply se verifica el export | Entrega / apply |
+| Q-ACCESO-HTTP-LOGIN | **`src/app/api/auth/` no existe**: no hay Route Handler ni Server Action de login; `/login` es UI mock | **NO BLOQUEANTE** (reset usa `createSession`; `/cuenta` usa `getSession`) | Acceso |
+| Q-ANTIFRAUDE-EDGE-ORDER | Orden de los puertos de borde (`assertRegistrationAllowed` pre-hash, `assertLoginAllowed` pre-`createSession`) | **VERIFICADO en repo** (firmas en `src/features/antifraud/application/*`) | Antifraude / apply |
 
 Resueltas (quitadas): Q-EMAIL-VENDOR, Q-TURNSTILE-KEYS.
 
@@ -89,7 +96,7 @@ Nombres env Turnstile site/secret = NO VERIFICADO (tabla de cruce; no es pregunt
 2. Checkout recover — comparte Turnstile; modulo unico.
 3. Entrega-chat — reusa flattenForView y /chat/[id].
 4. Pagos — billetera solo lectura.
-5. Acceso — unico cambio aditivo: revokeAllSessionsExcept.
+5. Acceso — unico cambio aditivo: revokeAllSessionsExcept. **Verificado 2026-12-08:** use cases `login`/`createSession`/`getSession`/`revokeAllSessions` existen; **no** existe transporte HTTP de login (`src/app/api/auth/` ausente, `/login` mock) → deuda de Acceso, no bloqueante para Cuenta.
 6. sdd.paths.json — falta senal features/cuenta (apply).
 7. schema.sql canonico — no se actualiza en esta fase.
 8. Deuda Acceso (rate-limit multi-replica) — sigue de Acceso.
@@ -128,7 +135,18 @@ Nombres env Turnstile site/secret = NO VERIFICADO (tabla de cruce; no es pregunt
 
 ---
 
-## 10. Lectura
+## 11. Enmienda (2026-12-08) — puertos de borde, orden de apply, V9
+
+- **D12 (AC-G7/G8):** el registro llama `assertRegistrationAllowed` **antes** de Argon2 y del `INSERT` (deny ⇒ `ACCESS_NOT_ALLOWED` 403, sin usuario/token/correo) y `recordRegistrationFacts` **post-commit** (su fallo no revierte el alta). design §6.2/tasks U6.
+- **D13 (AC-R7/R8):** `reset/complete` llama `assertLoginAllowed` dentro de la TX, **antes** de `createSession`; deny ⇒ rollback (token no consumido, hash sin cambiar, sin cookie). `request` nunca consulta el puerto de login.
+- **D14 (AC-P6b):** el reveal de giftcards autoriza con `canRevealOrderContent(order, {kind:'user',userId})` de Entrega — sin `JOIN ... o.user_id` propio.
+- **D15 (AC-PROC.2):** orden de apply V1–V8, V10, V12 primero; **V9 y V11 después** de que Entrega cierre content-envelope + chat (PR-9/PR-10). tasks §4.
+- **Estado de Acceso (verificado):** use cases existen; sin transporte HTTP de login → deuda de Acceso, **no** bloqueante (reset usa `createSession`, `/cuenta` usa `getSession`).
+- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**. Sin `Co-authored-by`, sin `--no-verify`.
+
+---
+
+## 12. Lectura
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314

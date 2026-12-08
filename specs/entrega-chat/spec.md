@@ -44,6 +44,8 @@ Sin Entrega, un pedido pagado y liberado por Antifraude **nunca se entrega**. Si
 | **E5** | Transiciones `paid → fulfilling → completed` (todos los ítems `delivered|cancelled` y al menos uno `delivered`); `needs_attention=true` ante fallo (monótono) |
 | **E6** | Vista cliente: contenido entregado visible solo con **sesión dueña** o **token de acceso del pedido**; DTO allowlist; sin logs; `no-store` |
 | **E7** | Cola de fallos de entrega **separada** de la cola antifraude y de la señal de Pagos: deriva de `order_items.fulfillment_status='failed'` + `failure_reason` + `needs_attention` |
+| **E8** | **Reintento admin de ítem `failed`**: acción guardada `failed → pending` (solo códigos reintentables) + `audit_log` + rate limit + re-encolar `order.release`; los fallos permanentes NO reintentan y su ruta queda documentada (§AC-E16) |
+| **E9** | **Liberación admin de unidades huérfanas**: `stock_units reserved` de un ítem `failed` definitivo pasan a `void` con motivo (nunca a `available`: no se revende stock ilegible), guardado y con `audit_log` (§AC-E17). Es la ÚNICA vía de liberación: ninguna TTL las reclama |
 
 ### Must — Chat
 
@@ -97,6 +99,10 @@ Sin Entrega, un pedido pagado y liberado por Antifraude **nunca se entrega**. Si
 
 Entrega **no** altera este contrato. `via` se registra en `audit_log` (metadata), no en columnas nuevas de `orders`.
 
+**Verificado en repo (2026-12-08):** el productor emite exactamente ese payload — `src/features/antifraud/data/jobs.ts:39-50` (`{orderId, paymentId, releasedAt: ISO, via: "normal"|"delay"|"approve"}`), cola `fulfillment` (`:57`) y `dedup_key = order.release:<orderId>` (`:30`). No hay divergencia que corregir.
+
+**Consumidor hoy: no existe.** En `src/` no hay ningún worker que reclame `queue='fulfillment'` (solo el productor lo menciona: `jobs.ts:5,57,74`). Este spec es el que lo crea (E1).
+
 ### 2. `ProviderFulfillmentPort` (salida de esta fase)
 
 ```ts
@@ -136,7 +142,8 @@ interface PaymentRefundPort { requestRefund(input: RefundRequestInput): Promise<
 ```
 
 - El chat **no** envía montos ni destino: los resuelve Pagos contra `orders`/`payments` (servidor).
-- La implementación vive en la fase Pagos. Chat solo depende del puerto.
+- **Contrato endurecido (enmienda 2026-12-08):** `requestRefund` **solo** crea `refunds.status='requested'` (+ `refunds.conversation_id`); **no** acredita billetera, **no** escribe `wallet_ledger`, **no** marca `done`. El chat nunca acredita. Ítem ya `delivered` ⇒ la solicitud queda marcada para decisión de admin (AC-C13).
+- **Verificado en repo (2026-12-08):** no existe hoy ninguna superficie ni acción que apruebe `refunds.status='requested'`. `adminMarkRefundDone` (`src/features/payments/lib/refunds.ts:117-168`) existe pero **solo lo llaman tests** (`tests/pagos/refunds.test.ts:155,162`): no hay action, route ni pantalla. Además, el `createRefund` actual **acredita billetera de inmediato** para pedidos con usuario (`refunds.ts:57-100`: `status='done'` + `wallet_ledger 'refund_credit'`), que es justamente lo que el chat **no** puede hacer. → `Q-REFUND-APPROVAL-OWNER` (abierta, para el DEV).
 
 ### 4. DTO de vista cliente (allowlist)
 
@@ -170,6 +177,9 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 | **AC-E12** | `orders.completed_at` se setea solo al completar; un pedido `cancelled` no se “completa”. |
 | **AC-E13** | `flattenForView` sobre unidad Admin **D2** `{ v:1, fields:[{label,value}] }` emite **una fila `{label,value}` por campo** (orden preservado); **no** incluye `v` ni JSON crudo. Límites de vista: ≤20 campos/unidad, label ≤40, value ≤2000, máx **50** filas totales (exceso se trunca en la vista; el blob almacenado no se muta). Passthrough: Entrega **no** valida ni reescribe el contenido al armar `units[]`. |
 | **AC-E14** | `flattenForView` se exporta desde `src/features/entrega/domain/content-envelope.ts` con `import "server-only"` e es importable por `features/cuenta` (cierra `Q-ENTREGA-FLATTEN-EXPORT`). Tests usan `scripts/stub-server-only.mjs`. |
+| **AC-E15** | **Fallo de configuración ≠ fallo de datos.** `CONFIG_MISSING` / `KEYRING_INVALID` (clave ausente o keyring corrupto) **no** marcan ningún ítem `failed` y **no** tocan `orders.status`/`needs_attention`/`deliveries`: la TX-Release hace ROLLBACK y el job queda `pending` con `attempts++` + `run_at = now() + backoff` + `last_error` (sin secreto); al llegar a `max_attempts` pasa a `dead` + alerta. Solo los fallos de **datos** (`OWN_STOCK_UNIT_COUNT_MISMATCH`, `OWN_STOCK_PAYLOAD_INVALID`) marcan el ítem `failed` con `failure_reason` y elevan `needs_attention`. |
+| **AC-E16** | **Reintento admin guardado.** Acción admin `retryFailedItem(orderItemId)` sobre un ítem `fulfillment_status='failed'` cuyo `failure_reason ∈ {OWN_STOCK_UNIT_COUNT_MISMATCH, OWN_STOCK_PAYLOAD_INVALID, PROVIDER_PORT_UNAVAILABLE, PROVIDER_FULFILLMENT_FAILED}`: `UPDATE order_items SET fulfillment_status='pending', failure_reason=NULL WHERE id=$1 AND fulfillment_status='failed' AND failure_reason = ANY(...)` (0 filas ⇒ `DELIVERY_RETRY_NOT_ALLOWED` 409) + `audit_log` `delivery.retry` (sin contenido) + rate limit + inserción de un job `fulfillment/order.release` nuevo. Códigos **permanentes** (`UNKNOWN_FULFILLMENT_TYPE`, `PROVIDER_VARIANT_MISSING`) **no** reintentan: el ítem queda `failed`+`needs_attention` y su ruta es AC-E17 o la decisión de reembolso (no hay reintento automático). |
+| **AC-E17** | **Unidades huérfanas.** Un ítem `own_stock` `failed` con unidades `reserved` no las reclama ninguna TTL (verificado: `releaseStockForOrder` filtra `o.status IN ('expired','cancelled')` — `src/features/checkout/lib/stock.ts:63-78` — y el único sweep expira `pending_payment` — `expire-order.ts:11-22,42-50`). La acción admin `releaseFailedItemStock(orderItemId, reason)` ejecuta `UPDATE stock_units SET status='void', order_item_id=NULL, reserved_until=NULL, void_reason=$2, updated_at=now() WHERE order_item_id=(SELECT id FROM order_items WHERE id=$1 AND fulfillment_status='failed' AND fulfillment_type='own_stock') AND status='reserved'` (guarded; 0 filas ⇒ `STOCK_UNITS_RELEASE_NOT_ALLOWED` 409) + `audit_log` `delivery.stock_released` + rate limit. **Nunca** pasa a `available`; **nunca** automática. |
 
 ## AC — Chat
 
@@ -184,9 +194,10 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 | **AC-C7** | Rate limit por conversación y por actor → `CHAT_RATE_LIMITED` (429 + `Retry-After`). |
 | **AC-C8** | Conversación `open` sin actividad > `chat_auto_close_minutes` → `closed` con `closed_at`, mensaje `system` y sin borrar historial. |
 | **AC-C9** | Enviar a conversación `closed` → `CHAT_CONVERSATION_CLOSED` (409). |
-| **AC-C10** | Solicitud de reembolso: el chat llama `PaymentRefundPort` con `conversationId` + `reason`; **no** envía monto; Pagos escribe `refunds.conversation_id`. |
-| **AC-C11** | Reembolso de invitado se registra como `destination='original_method'` (manual); **no** se crea crédito de billetera desde chat. |
+| **AC-C10** | Solicitud de reembolso: el chat llama `PaymentRefundPort.requestRefund` con `conversationId` + `reason`; **no** envía monto ni destino. La implementación de Pagos **solo crea** `refunds.status='requested'` con `refunds.conversation_id`: **no** acredita billetera, **no** escribe `wallet_ledger`, **no** marca `done`. El chat **nunca** acredita ni informa “reembolsado”. |
+| **AC-C11** | Reembolso de invitado se registra como `destination='original_method'` (manual) y queda `requested`; **no** se crea crédito de billetera desde chat. |
 | **AC-C12** | Mensajes se guardan en texto plano (`kind='text'`), `kind='credential'` queda reservado y no se cifra todavía (diferido #3). |
+| **AC-C13** | **Ítem ya `delivered` ⇒ decisión de admin.** `requestRefund` sobre una conversación cuyo `order_item_id` tiene `order_items.fulfillment_status='delivered'` no resuelve dinero: crea la solicitud `requested` marcada `requires_admin_decision` (en la solicitud) bajo `audit_log` `chat.refund.admin_required`; el chat responde “solicitud registrada, en revisión” sin prometer plazo ni destino. Un ítem no entregado (`awaiting_manual`/`failed`) usa el mismo puerto sin esa marca. Ver `Q-REFUND-APPROVAL-OWNER`. |
 
 ## AC — Seguridad / datos / calidad
 
@@ -199,13 +210,20 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 | **AC-S5** | Entradas validadas en el servidor en cada endpoint/action (Zod o equivalente ya usado); rol verificado por endpoint. |
 | **AC-S6** | Rate limit en chat, creación de conversación y entrega manual admin. |
 | **AC-S7** | `audit_log` de entrega manual incluye actor admin, `entity_type/id`, IP; **no** incluye credenciales ni `content_enc`. |
-| **AC-S8** | `purge_expired_chat` es **retención operativa documentada** (excepción explícita a "nada se borra"; justificación: credenciales en texto plano en `messages.body`); respeta `chat_retention_days` y **excluye** conversaciones con `refunds` (rastro financiero). |
+| **AC-S8** | `purge_expired_chat` es **retención operativa documentada** (excepción explícita a "nada se borra"; justificación: credenciales en texto plano en `messages.body`); respeta `chat_retention_days` y **excluye** conversaciones con `refunds` (rastro financiero). Implementación sin tabla temporal (CTE con dos `DELETE`, ver design §4). |
+| **AC-S9** | **Token en URL (`?t=`) en `/pedido/*` y `/chat/*`:** la respuesta declara `Referrer-Policy: no-referrer` (y `Cache-Control: no-store`), no hay analytics/trackers ni `fetch` a terceros con la URL completa, y el token no aparece en logs de acceso ni de aplicación (se redacta `t` del path/query antes de loguear). El enlace interno que conserva `?t=` no se envía a `Referer` de ningún recurso externo (cero recursos externos en esas rutas). |
 | **AC-M1** | `0007_entrega_chat.sql` aplica y revierte limpio en `playnex_test` (gated); sin tocar `0001`/`0002` ni `schema.sql` canónico. |
 | **AC-Q1** | Suite nivel 3 verde (integración con `playnex_test`) + mutation sobre descifrado, cifrado, entrega y transiciones. |
 | **AC-Q2** | Errores RFC 9457 con `code` + `correlationId`; sin internals en `detail`. |
 | **AC-Q3** | Cero `TODO`/stub/mocks en caminos reales; puertos sin implementación fallan tipado. |
 | **AC-T1** | Pedido sin ítems entregables (`cancelled` desde antifraude) → release no-op, sin `completed` espurio. |
 | **AC-T2** | Ítem `own_stock` con `quantity>1` entrega un solo `delivery` con N unidades (no N deliveries). |
+
+## Requisitos de go-live
+
+| # | Requisito |
+|---|---|
+| **GL-1** | **Ninguna variante `provider_*` (`provider_code`/`provider_topup`) habilitada hasta que Vemper cierre.** Hoy `v_variant_availability` **sí** puede devolver `is_available = true` para una variante `provider_*` habilitada: la rama `ELSE COALESCE(pv.is_active AND pv.missing_since IS NULL AND (pv.stock IS NULL OR pv.stock > 0), false)` (`db/migrations/0001_baseline.sql:724-741`, `LEFT JOIN provider_variants`) la marca disponible si el proveedor está activo — sin Vemper no hay quien entregue y el ítem terminaría `failed(PROVIDER_PORT_UNAVAILABLE)` con el cliente habiendo pagado. Verificación obligatoria en el preflight de apply y en el go-live: `SELECT id, name FROM product_variants WHERE fulfillment_type IN ('provider_code','provider_topup') AND is_enabled` debe devolver **0 filas**. El disable es operativo (Admin/Catálogo); esta fase no reescribe la vista (dueño Vemper) ni toca datos. |
 
 ## Diferidos (máximo 3)
 
@@ -227,10 +245,11 @@ Sin más diferidos. Ninguno bloquea un camino crítico.
 | `Q-VEMPER-FULFILLMENT-API` | Endpoints/payloads/semántica de Vemper | **NO VERIFICADO** | Vemper |
 | `Q-PROVIDER-SETTLEMENT` | Pago al proveedor y política de reintento definitivo | **NO VERIFICADO** | Pagos/Vemper |
 | `Q-CHECKOUT-ORDER-ISSUE-INDEX` | Si `0004` crea “unique order_issue open” | **NO VERIFICADO** | Checkout (apply coordina) |
+| `Q-REFUND-APPROVAL-OWNER` | **¿Quién aprueba un `refunds.status='requested'`?** Hoy **nadie**: `adminMarkRefundDone` existe solo en lib + tests, sin action/route/pantalla, y no hay ninguna otra vía. Este spec **no** inventa pantalla ni dueño: `requestRefund` deja la solicitud `requested` y el chat nunca acredita. El DEV decide dueño (Pagos/Admin) y superficie antes de que el chat pueda prometer un reembolso | **ABIERTA — PREGUNTA PARA EL DEV** | DEV |
 
 ## Reconciliaciones (documentadas; no se editan specs vecinas)
 
-1. **Pagos `Q-GUEST-REFUND`**: esta fase fija la decisión del DEV — invitado ⇒ `original_method` **manual**. Pagos debe implementar esa rama en su servicio de reembolso.
+1. **Pagos `Q-GUEST-REFUND`**: esta fase fija la decisión del DEV — invitado ⇒ `original_method` **manual** y **toda** solicitud del chat nace `status='requested'`. Pagos debe exponer una entrada que **no** acredite billetera al solicitar (hoy `createRefund` acredita `done` + `wallet_ledger` para pedidos con usuario: `src/features/payments/lib/refunds.ts:57-100`); el crédito, si corresponde, es decisión posterior del dueño de `Q-REFUND-APPROVAL-OWNER`.
 2. **Checkout “unique order_issue open”**: si `0004` ya lo crea, `0007` no lo duplica (se usa `IF NOT EXISTS` y se verifica en apply).
 3. **`sdd.paths.json`**: faltan `**/features/entrega/**` y `**/features/chat/**` como señales; se agregan en apply (no se edita config en SOLO SPECS). El gate igual se dispara por `db/migrations/**` y `**/app/api/v*/**`.
 

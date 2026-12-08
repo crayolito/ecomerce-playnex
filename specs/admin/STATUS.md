@@ -47,7 +47,7 @@
 | D2 | Payload v1 `{ v:1, fields:[{label,value}] }` (mismo formato que entrega manual) | Fijada |
 | D3 | 1 línea/fila = 1 unidad; 1 columna → label `Código`; CSV con cabecera → labels de cabecera | Fijada |
 | D4 | Límites: ≤20 campos, `value` ≤2000, `label` ≤40, blob ≤4 KiB | Fijada |
-| D5 | `content_hash` = HMAC-SHA256 con clave HKDF dedicada (`playnex:stock:content-hash:v1`) | Fijada |
+| D5 | `content_hash` = HMAC-SHA256 con clave HKDF dedicada (`playnex:stock:content-hash:v1`) sobre **`getKeyByVersion(1)`** — **nunca** la clave activa (rotación rompería el dedupe) | Fijada (enmienda 2026-12-08) |
 | D6 | Reusar keyring único de Entrega; sin segundo cargador; sin columnas de versión | Fijada |
 | D7 | `void` solo desde `available`, con motivo; nunca borrar | Fijada |
 | D8 | Cancelación manual `pending_payment` **diferida** (DIF-1) | Fijada |
@@ -78,13 +78,14 @@
 | R1 | **Import masivo con credenciales en claro** en logs/errores/audit | `errors` guarda `{row,reason,detail}` estructural, **nunca** el valor; audit sin contenido |
 | R2 | **Doble import / duplicados** entre réplicas | `UNIQUE (variant_id, content_hash)` + `ON CONFLICT DO NOTHING` + test de concurrencia |
 | R3 | **Reutilizar la clave de cifrado para HMAC** | HKDF con `info` dedicado; test explícito `k_hash ≠ k_enc` |
+| R3b | **`k_hash` derivado de la clave activa** ⇒ rotar la clave cambia todos los hashes y el dedupe se rompe (re-importa stock duplicado) | IKM = `getKeyByVersion(1)` fija; la versión 1 se conserva para siempre; test de rotación v1→v2 con mismo hash y `DUPLICATE` |
 | R4 | **Segundo cargador de keyring** (dos fuentes de verdad) | Solo `src/lib/crypto/data-keyring.ts` (Entrega); admin compone |
 | R5 | **Escalar privilegios / auto-ascenso** | Guardas SQL `id <> actor`, `role <> 'admin'`, `deleted/anonymized`; `ck_reseller_not_self` |
 | R6 | **Revocar revendedor y dejar sesión/caché viva** | `revokeAllSessions` en TX + invalidación post-commit |
 | R7 | **Admin “marca pagado” y salta Pagos** | ADR-5: no se muta `orders.status`; allowlist |
 | R8 | **Fuga de contenido entregado** en listado/detalle/log | DTO sin `payload_enc`/`content_enc`; allowlist de lectura |
 | R9 | **Mezclar BOB y USD** en dashboard | Sumas `GROUP BY currency`; test de no-mezcla |
-| R10 | **Render roto en Entrega** (`units[].fields`) | RECONCILIAR-2 + AC-INV-15 + decisión en U0.6 |
+| R10 | **Render roto en Entrega** (`units[].fields`) | **Cerrado:** `flattenForView` reconoce `units[].fields` (Entrega, enmienda 2026-12-08); AC-INV-15 verifica el export en U0.6 |
 | R11 | **Métrica inventada** si falta `0006`/`0007`/`0008` | `unavailable: true` / banner; nunca valor plausible |
 
 ---
@@ -96,9 +97,9 @@
 | `NV-ADM-1` | API/formato de `src/lib/crypto/data-keyring.ts` (Entrega U0) | NO VERIFICADO | Entrega `0007` / apply |
 | `NV-ADM-2` | `crypto.hkdfSync` en el runtime de Dokploy | NO VERIFICADO | apply (alternativa HMAC manual) |
 | `NV-ADM-3` | Tag/API de invalidación de precio de Catálogo | NO VERIFICADO | Catálogo `0003` |
-| `NV-ADM-4` | `orders.currency BOB\|USD` + `ix_guest_email` | NO VERIFICADO | Checkout `0004` |
-| `NV-ADM-5` | `fraud_settings` + `provider_balance_last_usd` | NO VERIFICADO | Antifraude `0006` / Vemper `0008` |
-| `NV-ADM-6` | `ix_order_items_awaiting_manual` | NO VERIFICADO | Entrega `0007` |
+| `NV-ADM-4` | `orders.currency BOB\|USD` + `ix_guest_email` | **RESUELTO (2026-12-08)**: `0004_checkout.sql:7-10` y `:51-53`. Migraciones presentes: `0001`–`0006` | Checkout `0004` |
+| `NV-ADM-5` | `fraud_settings` + `provider_balance_last_usd` | **`fraud_settings` EXISTE** (`0006:10`); `provider_balance_last_usd` **NO EXISTE** (`0008` no aplicada) | Antifraude `0006` / Vemper `0008` |
+| `NV-ADM-6` | `ix_order_items_awaiting_manual` | **NO EXISTE** (`0007` no aplicada) ⇒ métrica `unavailable` | Entrega `0007` |
 | `NV-ADM-7` | Firma final de `revokeAllSessions` | NO VERIFICADO | Acceso / apply |
 
 Ninguna bloquea la aprobación; todas condicionan unidades concretas (ver `tasks.md` §U0).
@@ -122,12 +123,24 @@ Ninguno bloquea el primer hito.
 | # | Ítem | Acción |
 |---|---|---|
 | RECONCILIAR-1 | `CredentialFieldKey` es union cerrada; el payload necesita label libre | Ampliar el tipo del front (aditivo) o tipo propio en apply |
-| RECONCILIAR-2 | `flattenForView` de Entrega no reconoce `units[].fields` | Requisito de contrato (AC-INV-15); coordinar en U0.6 |
+| RECONCILIAR-2 | `flattenForView` de Entrega no reconocía `units[].fields` | **RESUELTO (2026-12-08):** Entrega fija `content-envelope.ts` que aplana `units[].fields`; Admin importa solo `{v:1,fields[]}`. Verificar export en U0.6 |
 | RECONCILIAR-3 | Constantes mock 10 / 12 h | Reemplazar por `store_settings.low_stock_threshold` y `manual_fulfillment_alert_minutes` |
 | RECONCILIAR-4 | `AdminUser.permissions[]` | Eliminar (D1) |
 | RECONCILIAR-5 | Acciones destructivas del mock (borrar / marcar pagado / cambiar estado) | Eliminar (ADR-5) |
 | RECONCILIAR-6 | `Q-MIGRATION-0009` | Decidir en apply con `EXPLAIN`; si no, liberar |
 | RECONCILIAR-7 | `sdd.paths.json` sin `**/features/admin/**` | Agregar en U0.7 (apply) |
+| RECONCILIAR-8 | `Q-REFUND-APPROVAL-OWNER` (Entrega, ABIERTA): nadie aprueba `refunds.status='requested'` | Admin solo referencia; no crea pantalla/dueño (AC-CFG-5) |
+
+---
+
+## 8b. Enmienda (2026-12-08) — hash estable, estado real de migraciones, refunds
+
+- **D5 / AC-INV-6 / test de rotación:** `k_hash = HKDF-SHA256(getKeyByVersion(1), "playnex:stock:content-hash:v1")`, **nunca** `getActiveKey()`. Rotar la clave activa no cambia el hash ⇒ el `UNIQUE (variant_id, content_hash)` sigue deduplicando. Invariante: la versión 1 del keyring **no se retira**. Design §4.3 y tasks 2.5/2.7 actualizados.
+- **NV-ADM-4 RESUELTO:** `ck_orders_currency CHECK (currency IN ('BOB','USD'))` (`0004:7-10`) e `ix_orders_guest_email` (`0004:51-53`) ya existen.
+- **NV-ADM-5/6 actualizados:** `fraud_settings` existe (`0006:10`); `provider_balance_last_usd` (`0008`) e `ix_order_items_awaiting_manual` (`0007`) **no** existen → bloques del dashboard `unavailable` (AC-DASH-3/5). Migraciones presentes: `0001`–`0006`.
+- **RECONCILIAR-2 RESUELTO:** Entrega confirma `flattenForView` con `units[].fields`; sin forma plana alternativa ni decisión abierta.
+- **Q-REFUND-APPROVAL-OWNER referenciada** (AC-ORD-6, AC-CFG-5, RECONCILIAR-8): nadie aprueba hoy `refunds.status='requested'`; Admin **no** crea pantalla ni dueño.
+- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**. Sin `Co-authored-by`, sin `--no-verify`.
 
 ---
 

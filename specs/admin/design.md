@@ -184,12 +184,14 @@ function parseImportText(text: string, maxRows?: number): ParseResult;
 ```ts
 // infra/crypto.ts (server-only)
 function encryptUnitPayload(plaintext: string): Buffer;   // encodeKeyringBlob(utf8, getActiveKey())
-function contentHashFor(canonical: string): Buffer;        // HMAC-SHA256(hkdf(...), utf8)
+function contentHashFor(canonical: string): Buffer;        // HMAC-SHA256(hkdf(k1), utf8)
 function decryptUnitPayload(blob: Buffer): string;         // solo para tests/verificación; no se expone
 ```
 
+- **IKM del HKDF = `getKeyByVersion(1)`** (versión **fija 1** del keyring), **jamás** `getActiveKey()`. Si el IKM fuera la clave activa, cada rotación cambiaría `k_hash` de todo el stock y `UNIQUE (variant_id, content_hash)` dejaría de deduplicar ⇒ el mismo lote se re-insertaría como nuevo. Invariante operativa documentada: **la versión 1 no se retira del keyring** aunque rote la activa; rotar agrega una versión nueva, no borra la 1. Una rotación que elimine la 1 rompe el dedupe y debe rechazarse en el cargador (`KEYRING_INVALID`).
 - `hkdfSync` (`node:crypto`, Node ≥ 18) o, si no está en el runtime (`NV-ADM-2`), HKDF **manual** con `createHmac` (RFC 5869) — mismo resultado, testeado contra vector conocido.
 - `salt` vacío (`Buffer.alloc(0)`), `info` literal `playnex:stock:content-hash:v1`, `keylen = 32`.
+- **Test de rotación (obligatorio):** con la activa en v1 y luego en v2, `contentHashFor(mismoCanonical)` devuelve bytes **idénticos**; la segunda importación del mismo contenido sigue siendo `DUPLICATE`. Un test que derive de `getActiveKey()` debe fallar ⇒ guard contra la regresión.
 - El hash **no** se expone en DTO. Solo se usa para dedupe.
 
 ### 4.4 Puertos
@@ -411,7 +413,8 @@ Excluir: DTO types, SQL literal, componentes de página, `admin-ui.ts`.
 | # | Ítem | Acción |
 |---|---|---|
 | **RECONCILIAR-1** | `data/order-confirmation.types.ts` usa `CredentialFieldKey` **union cerrada**; el payload necesita label libre | En apply: ampliar el tipo del front a `{ label: string; value: string }` (aditivo) o crear un tipo de entrega propio; no se rompe `CredentialFields` |
-| **RECONCILIAR-2** | Entrega `0007` §5.3 aplana `stock.units` como "objetos: una fila por clave primitiva"; un unit `{v, fields:[…]}` se renderizaría mal | **Requisito de contrato:** `flattenForView` debe reconocer `units[].fields` (array `{label,value}`) y renderizarlo igual que `manual.fields`. Es un cambio pequeño en la fase Entrega; se coordina en apply. Si Entrega no puede en esta ventana, Admin debe poder emitir además una forma plana `{label: value}` — **decisión del DEV en U0** |
+| **RECONCILIAR-2** | **RESUELTO (enmienda 2026-12-08).** Entrega `0007` fija el contrato: `flattenForView` (en `src/features/entrega/domain/content-envelope.ts`, `server-only`) **reconoce `units[].fields`** (`{label,value}`) y lo rinde igual que `manual.fields`; el blob es passthrough. Admin importa **solo** `{v:1,fields[]}` (AC-INV-1) — sin forma plana alternativa ni decisión abierta | Sin acción en apply: se verifica el export en U0 |
+| **RECONCILIAR-8** | `Q-REFUND-APPROVAL-OWNER` (Entrega, ABIERTA): hoy nadie aprueba `refunds.status='requested'` (no hay action/route/pantalla; `adminMarkRefundDone` solo lo llaman tests) | Admin **no** crea la pantalla ni el dueño; CFG/ORD la referencian como dependencia y el enlace de reembolso (AC-ORD-6) sigue siendo **referencia**, no ejecución |
 | **RECONCILIAR-3** | `ADMIN_STOCK_LOW_THRESHOLD = 10` / `ADMIN_MANUAL_WAIT_HOURS_THRESHOLD = 12` (mock) | Se retiran; se leen `store_settings.low_stock_threshold` y `manual_fulfillment_alert_minutes` |
 | **RECONCILIAR-4** | `AdminUser.permissions[]` | Se elimina del tipo y del mock (D1) |
 | **RECONCILIAR-5** | Acciones destructivas del mock (`delete`, `mark-paid`, `cambiar estado`) | Se eliminan de las pantallas cableadas (ADR-5) |
