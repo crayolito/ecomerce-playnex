@@ -1,0 +1,184 @@
+# Spec — `infra-pg-tests` (PostgreSQL de tests: un contenedor `:5433`, aislamiento por nombre de base, gates fail-closed)
+
+> Fase: **sdd-spec** · Fecha: 2026-12-08 · Feature **nueva** · **SOLO SPECS** (no se implementa nada acá).
+> Explore: `explore.md` · Design: `design.md` · Tasks: `tasks.md`.
+> Base: auditoría del 2026-12-08 (dos contenedores: `playnex-pg-test` `:5433` y `playnex-pg-test-5434` `:5434`; commit `8a497e7` de `feat/cuenta-app` hizo configurable `PLAYNEX_TEST_PORT`).
+> Obedece `.cursor` completo. Si el repo contradice esta spec, gana el repo.
+
+## Paths en scope
+
+- `scripts/pg-test-harness.mjs`
+- `scripts/pg-test-harness.test.mjs`
+- `scripts/pg-grants.test.mjs`
+- `scripts/pg-test-preflight.mjs`
+- `scripts/pg-test-up.mjs`
+- `scripts/pg-test-db.mjs`
+- `scripts/dbmate.mjs`
+- `scripts/verify-migrations.mjs`
+- `docs/pg-test-local.md`
+
+> `package.json` se edita en la misma unidad (scripts `pg:up`, `pg:db:*`, `test:pg` fail-closed) pero **no** se lista acá: no es una señal de `.cursor/sdd.paths.json` y agregarlo como glob de 1 segmento lo marcaría “demasiado ancho”. `.cursor/sdd.{paths,receipt}.json` los aplica el **dev** con el JSON exacto de `design.md` §7 (el agente no edita `.cursor/`).
+
+## Problema
+
+1. Hay **dos** contenedores de test (`:5433` y `:5434`) y el harness de `feat/cuenta-app` acepta un puerto configurable (`8a497e7`), contra la política de un solo contenedor/puerto.
+2. El aislamiento entre worktrees no existe por nombre de base; el único camino usado fue un segundo contenedor, que duplica recursos y `cluster_name`.
+3. Los gates con BD **hacen skip** si la BD no responde (`explore.md` §2.5), así que `sdd:verify` puede emitir recibo sin haber probado nada contra PG.
+4. Las migraciones divergen entre worktrees (`0007` falta en `playnex-acceso` y `playnex-cuenta`; `0010` existe solo en `playnex-cuenta`), y no hay un orden seguro documentado.
+5. No hay recibo con las suites de negocio acordadas (`entrega`, `pagos`, `antifraude`, `checkout`, `acceso`).
+
+## ⚠️ Contradicción de regla (bloqueante — se reporta, no se esconde)
+
+- **La regla:** `.cursor/skills/database/runtime/topology.md:19` → “Runner de tests: base `*_test` y rol `playnex_test`”. El harness la ejecuta con `db.endsWith("_test")` (`scripts/pg-test-harness.mjs:142-146`).
+- **La decisión literal del dev:** `playnex_test_<slug>` (p. ej. `playnex_test_cuenta_app`) **no** termina en `_test` → viola la regla.
+- **Gana la regla** (instrucción del prompt): la forma que cumple **y** conserva el aislamiento es **`playnex_<slug>_test`** (p. ej. `playnex_cuenta_app_test`). `playnex_test` (el dev) sigue válida porque termina en `_test`.
+- **Si el dev prefiere la forma literal `playnex_test_<slug>`**, hay que cambiar la política (`.cursor/skills/database/runtime/topology.md`) y el guard; es un override explícito del dev, no una decisión del agente. El gate queda **sin sellar** hasta que lo confirme.
+- **Costo del cambio:** una función (`deriveWorktreeDbName`) + un regex (`PLAYNEX_TEST_DB_RE`). Todo el resto del diseño no depende de la forma.
+
+## Decisiones vinculantes (del dev)
+
+1. **Un solo contenedor y un solo puerto, `5433`.** Se elimina el puerto configurable y se conserva la guarda de puerto único. Se retira `playnex-pg-test-5434` (operación del dev, con dump previo).
+2. **Aislamiento por NOMBRE DE BASE** (`playnex_<slug>_test` para cumplir la regla `*_test`; ver contradicción arriba), creada si falta, dentro del **mismo** cluster. El DEV conserva `playnex_test`.
+3. **Los gates que dependen de la BD (`test:pg`) FALLAN, no hacen skip**, si la BD no responde dentro de `sdd:verify`. Mecanismo: preflight determinista fail-closed + `PLAYNEX_REQUIRE_DB=1`.
+4. **Suites del recibo:** `entrega`, `pagos`, `antifraude`, `checkout`, `acceso` (además de `test:pg`). Costo objetivo ≤ 10 min (se mide en apply; ver §Tiempo).
+5. **Arranque idempotente** que reutiliza el contenedor, lo crea con el `docker run` de `docs/pg-test-local.md` si falta, **se niega** a crear un segundo `playnex-pg-test*`, y un **comando guardado** para borrar la base de un worktree.
+
+## Objetivo
+
+Dejar la infraestructura de tests con:
+
+- Un único `playnex-pg-test` en `127.0.0.1:5433` con `cluster_name=playnex-local-test`.
+- `playnex_test` para el dev/árbol principal y `playnex_<slug>_test` por worktree/sesión, con saneado y creación idempotente.
+- `test:pg` y las suites fail-closed: sin BD, el recibo **no se emite**.
+- Un orden seguro de migraciones (`0007` preservada) con dump previo obligatorio y sin tocar `playnex_test`.
+- Dos worktrees corriendo suites en paralelo sin interferirse.
+
+## Alcance
+
+**In scope:** harness (puerto único + derivación/saneado de nombre + `ensureTestDatabase` + preflight), `pg-test-preflight.mjs`, `pg-test-up.mjs`, `pg-test-db.mjs`, `dbmate.mjs` (policy test/ops), `verify-migrations.mjs` (fail-closed), tests del harness/grants, `docs/pg-test-local.md`, scripts de `package.json`, y el JSON exacto de `.cursor/sdd.{paths,receipt}.json` para que el dev lo aplique. **Los 5 runners no cambian de código:** consumen `resolveTestDatabaseUrl` (que ahora deriva el nombre) y el fail-closed vive en el preflight del gate.
+
+**Out of scope:** `src/**`; migraciones nuevas (`db/migrations/**` no cambia; la normalización de `0007` es merge/cherry-pick entre ramas); reescribir `specs/_done/cuenta/**` (evidencia histórica de `:5434`); `topology.md` (política; solo si el dev lo pide); Stryker/concurrencia de mutación (queda como deuda declarada).
+
+## Criterios de aceptación
+
+### Un contenedor, un puerto
+
+- **AC-PG-01 (puerto único)** `PLAYNEX_TEST_PORT` es la constante **`5433`** y no lee `process.env`. `assertLocalTestDbUrl` rechaza `:5434` con `TEST_PORT_REFUSED` (igual que `:15437` sin flag). Test determinista: `PLAYNEX_TEST_PORT=5434 node --test scripts/pg-test-harness.test.mjs` deja la constante en `5433`.
+- **AC-PG-02 (revert de `8a497e7`)** En `feat/cuenta-app` se revierte `8a497e7` (`git revert 8a497e7`), de modo que el worktree `playnex-cuenta` vuelve a la constante `5433`. `rg "process\.env\.PLAYNEX_TEST_PORT"` → **cero** coincidencias en `scripts/`. El árbol principal **no** reintroduce la lectura.
+- **AC-PG-03 (un solo contenedor vivo)** El estado final del host es **un** `playnex-pg-test` en `:5433`; `docker ps` no muestra `playnex-pg-test-5434` ni otro `playnex-pg-test*`. El retiro del `:5434` lo hace el dev tras el dump (el agente no ejecuta `docker rm`).
+
+### Aislamiento por nombre de base
+
+- **AC-PG-04 (derivación)** `deriveWorktreeDbName()` resuelve:
+  - `PLAYNEX_TEST_DB` explícito (si está seteado) → ese nombre, validado;
+  - worktree principal (primera entrada de `git worktree list`, hoy `ecommerce`) → `playnex_test`;
+  - worktree no principal → `playnex_<slug>_test` con `slug = sanitize(basename(worktreePath))`;
+  - un DSN que ya trae un nombre válido (`playnex_test` o `playnex_<slug>_test`) se respeta (no se vuelve a derivar).
+  `sanitize()`: minúsculas; `[^a-z0-9]` → `_`; colapsa `_+`; recorta `_` de los extremos; recorta el prefijo `playnex_` si quedó (así `playnex-cuenta` → `cuenta`); vacío → `default`; trunca a 40 chars; el nombre completo ≤ 63 chars (límite de identificador PG).
+- **AC-PG-05 (guarda de nombre)** `assertAllowedTestDsn` / `isTestDatabaseUrl` aceptan `playnex_test` y `playnex_<slug>_test` (`^playnex_(?:[a-z0-9]+_)*test$`) y **rechazan** `playnexstore`, `playnexstore_qa`, cualquier otro nombre y cualquier rol distinto de `playnex_test`. El orden de chequeo es: prohibidos prod/QA → rol → nombre (así los tests existentes de rol conservan su código de error). La forma literal `playnex_test_<slug>` **no** pasa este guard: requiere el override de la regla (ver contradicción arriba).
+- **AC-PG-06 (crear si falta)** `pg-test-db ensure <nombre>` (y `ensureTestDatabase`, que `openHarnessPool` invoca antes de abrir el pool real y antes del cluster probe) conecta a la base de mantenimiento `postgres` del **mismo** host/puerto/rol y ejecuta `CREATE DATABASE "<nombre>" OWNER playnex_test` **solo si** `SELECT 1 FROM pg_database WHERE datname=$1` no devuelve fila. Es idempotente: segunda corrida no crea ni falla. No se conecta a `playnexstore`/`playnexstore_qa`.
+- **AC-PG-07 (el dev conserva `playnex_test`)** El worktree principal usa `playnex_test` por defecto; ninguna operación de esta unidad la **migra**, **dropea** ni **recrea**. `pg-test-db drop` sin `--force-dev` se niega si el nombre resuelto es `playnex_test`.
+- **AC-PG-08 (mismo cluster)** Todas las bases (`playnex_test`, `playnex_<slug>_test`) viven en el **mismo** contenedor `playnex-pg-test` y responden `SHOW cluster_name = playnex-local-test`. La guarda de cluster sigue siendo obligatoria antes de abrir el pool.
+
+### Fail-closed
+
+- **AC-PG-09 (preflight)** `scripts/pg-test-preflight.mjs --require`:
+  1. resuelve el DSN canónico (loopback + `:5433`, rol `playnex_test`);
+  2. verifica que el nombre de base resuelto sea válido y **crea la base si falta** (AC-PG-06);
+  3. conecta con timeout de 5 s; si no responde → `TEST_DB_UNREACHABLE` y **exit 1**;
+  4. verifica `SHOW cluster_name`; si no coincide → `TEST_CLUSTER_REFUSED` y **exit 1**;
+  5. imprime `[preflight] host=… port=5433 db=… cluster=…` **sin password**;
+  6. con `--run <cmd>`, ejecuta el comando con `PLAYNEX_REQUIRE_DB=1` y propaga su exit.
+  Sin `--require`, el preflight solo diagnostica (exit 0/1 informativo) para uso local.
+- **AC-PG-10 (recibo fail-closed)** El gate `test:pg` del recibo ejecuta `npm run test:pg`, que es `pg-test-preflight --require --run "…test:pg-harness && …test:pg-grants"`. Si la BD no responde, el gate sale ≠ 0 y **no se emite recibo**. `PLAYNEX_REQUIRE_DB=1` hace que `pg-test-harness.test.mjs` y `pg-grants.test.mjs` **fallen** (no `t.skip`) cuando el DSN existe pero la BD es inalcanzable.
+- **AC-PG-11 (suites fail-closed)** Cada gate de suite (`test:entrega`, `test:pagos`, `test:antifraude`, `test:checkout`, `test:acceso`) ejecuta `node scripts/pg-test-preflight.mjs --require --run "npm run test:<suite>"`. Sin BD, el gate falla; nunca “gated/skip”. El comando exacto está en `design.md` §7.1.
+
+### Arranque y limpieza
+
+- **AC-PG-12 (arranque idempotente)** `node scripts/pg-test-up.mjs`:
+  - si `playnex-pg-test` existe (running o stopped) → la reutiliza (si está stopped, `docker start`); no crea otra;
+  - si **no** existe y **no** hay ningún `playnex-pg-test*` → la crea con el `docker run` de `docs/pg-test-local.md:16-23` (imagen `postgres:18`, `-p 127.0.0.1:5433:5432`, `cluster_name=playnex-local-test`);
+  - si existe **cualquier** otro `playnex-pg-test*` (`playnex-pg-test-5434`, etc.) → **exit ≠ 0** con `TEST_DB_DUPLICATE_CONTAINER` y la lista; **no** crea un segundo y **no** borra nada;
+  - espera `pg_isready` (máx. 30 s) y verifica `cluster_name`;
+  - es idempotente: segunda corrida no crea ni falla; nunca imprime el password.
+- **AC-PG-13 (borrar base de un worktree)** `node scripts/pg-test-db.mjs drop <slug>` resuelve `playnex_<slug>_test`, exige `--yes` y (si hay conexiones) `--force` para `pg_terminate_backend`; **se niega** a dropear `playnex_test` salvo `--force-dev` + confirmación tipada. Antes de dropear, con `--dump` escribe un `pg_dump -Fc` con timestamp en `backups/`. El comando queda en `package.json` (`pg:db:drop`).
+
+### Orden seguro, migraciones y `playnex_test`
+
+- **AC-PG-14 (dump previo obligatorio)** Antes de cualquier operación destructiva o de retiro del `:5434`, el dev ejecuta un `pg_dump` con timestamp de `playnex_test` (cluster `:5433`) **y** del `playnex_test` del `:5434` (si tiene datos). Sin dump, no se borra nada. El dump se guarda fuera de git (`backups/`, ignorado).
+- **AC-PG-15 (mismas migraciones antes de tocar nada)** Antes de crear/medir bases por worktree:
+  1. `main` conserva `0001…0007` (con `0007_entrega_chat.sql`);
+  2. `feat/acceso-app` incorpora `0007` (merge/rebase de `main` o `cherry-pick` de `0007`);
+  3. `feat/cuenta-app` incorpora `0007` y conserva `0010_cuenta.sql` (no se renumera; no hay `0008/0009` en el repo);
+  4. verificación: `git ls-tree --name-only <rama> db/migrations/` devuelve el **mismo set** en las tres ramas.
+  Recién entonces se crean las bases por worktree.
+- **AC-PG-16 (migración sin tocar `playnex_test`)** La verificación de que `0007` aplica se hace en una base **scratch** (`playnex_mig0007_test`, creada y dropeada por `pg-test-db`), o en la base del worktree; **nunca** en `playnex_test`. `dbmate up` sobre `playnex_test` solo corre si el dev lo pide explícitamente con `PLAYNEX_TEST_DB=playnex_test` y su confirmación.
+- **AC-PG-17 (test de aislamiento paralelo)** Un test (`scripts/pg-test-isolation.test.mjs` o `.sh`) levanta **dos** bases (`playnex_<slugA>_test`, `playnex_<slugB>_test`) en el mismo `:5433`, aplica migraciones en ambas, escribe un marcador distinto en cada una y lanza dos suites en paralelo (`test:acceso` y `test:checkout`) con `PLAYNEX_TEST_DB` distinto. Criterio: **ambas exit 0**, los `[guard] … db=…` muestran bases distintas, el marcador de A no se ve en B y `SHOW cluster_name` es el mismo. Teardown: drop de ambas bases (guardado).
+
+### Contrato de configuración y documentación
+
+- **AC-PG-18 (señal en `sdd.paths.json`)** El dev agrega a `.cursor/sdd.paths.json` las rutas de `scripts/pg-test-harness.mjs` y `scripts/pg-test-*.mjs` (explícitas, 2 segmentos literales) y los `diffPatterns` de puerto (`process.env.PLAYNEX_TEST_PORT`, `\b5434\b`). JSON exacto en `design.md` §7.
+- **AC-PG-19 (recibo)** El dev reemplaza `.cursor/sdd.receipt.json` por el JSON de `design.md` §7: `test:pg` fail-closed + las 5 suites, cada una precedida por el preflight `--require`. `sdd:verify` verde con BD arriba; rojo sin BD.
+- **AC-PG-20 (documentación)** `docs/pg-test-local.md` documenta: un solo contenedor/puerto; `playnex_test` para el dev; `playnex_<slug>_test` por worktree; `pg:up`, `pg:db:ensure`, `pg:db:drop`; el dump previo; y que `:5434` está retirado. `topology.md` no se toca salvo pedido explícito.
+
+## Testing (nivel 2 — infraestructura; + el test de concurrencia de aislamiento)
+
+Escala: **nivel 2** (flujo con lógica) + **nivel 3 acotado** al aislamiento paralelo. No es dinero, pero un falso verde del gate es un riesgo de calidad.
+
+| Test | Archivo | Tipo | Cubre |
+|---|---|---|---|
+| Derivación + saneado (slugs con `/`, espacios, mayúsculas, vacío, >40) | `scripts/pg-test-harness.test.mjs` | unit puro | AC-PG-04, AC-PG-05 |
+| Puerto `:5434` rechazado; `PLAYNEX_TEST_PORT` no cambia la constante | `scripts/pg-test-harness.test.mjs` | unit puro | AC-PG-01 |
+| Nombre permitido/rechazado (prod/QA, rol, prefijo) | `scripts/pg-test-harness.test.mjs` | unit puro | AC-PG-05 |
+| `PLAYNEX_REQUIRE_DB=1` sin BD → fail (no skip) | `scripts/pg-test-harness.test.mjs`, `scripts/pg-grants.test.mjs` | unit + PG | AC-PG-10 |
+| `pg-test-db ensure` idempotente | `scripts/pg-test-db.test.mjs` | integración BD | AC-PG-06, AC-PG-13 |
+| `pg-test-up` reutiliza / se niega a duplicar | `scripts/pg-test-up.test.mjs` | unit (fake docker) | AC-PG-12 |
+| Aislamiento 2 worktrees en paralelo | `scripts/pg-test-isolation.test.mjs` | integración BD real | AC-PG-17 |
+| Recibo rojo sin BD | `.cursor/sdd.receipt.json` + `sdd:verify` | gate | AC-PG-10, AC-PG-11 |
+
+**Reglas de test:** la BD de test es **local Docker loopback** (`test-infra`); nunca VPS/prod/QA. Los tests de integración usan `withTestTransaction` y rollback. No se mockea la BD en el test de aislamiento (el mock oculta el `CREATE DATABASE`/constraint).
+
+## Tiempo (decisión 4)
+
+| Suite | Medición / estimación | Fuente |
+|---|---|---|
+| `test:pg` | 17,5 s | `.sdd/receipt.json` (stale) |
+| `test:antifraud` | 45,5 s | `reports/apply-b-resume.json` |
+| `test:checkout` | 18,8 s | Engram obs. 1718 |
+| `test:entrega` | ~20–40 s (estimado) | 5 archivos, 2 con PG |
+| `test:pagos` | ~30–60 s (estimado) | 10 archivos, 5 con PG |
+| `test:acceso` | ~30–60 s (estimado) | 11 archivos, 3 con PG |
+
+**Presupuesto:** `sdd:verify` ≤ **10 min**. Si la medición real lo supera, se mueven las 5 suites a un gate `test:db` separado (pre-push/CI) y `sdd:verify` conserva `test:pg` fail-closed. **[Estimación; se mide en apply.]**
+
+## Dependencias
+
+| Dependencia | Estado | Bloquea |
+|---|---|---|
+| Rol `playnex_test` con permiso `CREATE DATABASE` (superusuario del contenedor) | **[NO VERIFICADO]**; se valida en apply | AC-PG-06 |
+| `0007` incorporada a `feat/acceso-app` y `feat/cuenta-app` | **falta** hoy (explore §2.6) | AC-PG-15, AC-PG-17 |
+| Dump de `playnex_test` y del `:5434` | **pendiente** del dev | AC-PG-14 |
+| `docker`/`pg_isready`/`pg_dump` disponibles en el host | asumido (repo ya usa Docker) | AC-PG-12, AC-PG-14 |
+
+## Deuda declarada (no se corrige acá)
+
+- **D1** Stryker con `concurrency > 1` sigue necesitando BD por worker; el aislamiento por base lo habilita pero **no** se re-mide en esta unidad (`reports/mutation/isolation-parallel.json`).
+- **D2** `specs/_done/cuenta/**` documenta `PLAYNEX_TEST_PORT=5434` como evidencia histórica; no se reescribe (historia archivada).
+- **D3** `topology.md` no se actualiza en esta unidad; si el dev quiere la forma literal `playnex_test_<slug>`, es una edición de política aparte (y el guard cambia con ella).
+- **D4** `0010_cuenta.sql` deja el hueco `0008/0009`; no se renumera para no tocar una migración commiteada.
+
+## Preguntas abiertas
+
+- **Q1** Forma exacta del nombre. La regla `*_test` obliga a `playnex_<slug>_test`; la decisión literal era `playnex_test_<slug>`. **Propuesta:** `playnex_<slug>_test` (cumple la regla sin tocar `.cursor/`). Si el dev insiste en la literal, actualiza `topology.md` + guard y el gate se re-sella.
+- **Q2** ¿El árbol principal siempre `playnex_test`? **Propuesta:** sí; override `PLAYNEX_TEST_DB` por sesión.
+- **Q3** ¿Se conserva `0010` con hueco? **Propuesta:** sí.
+- **Q4** ¿Tope de tiempo del recibo? **Propuesta:** 10 min, con fallback a gate separado.
+
+---
+
+📚 Referencias: `explore.md`, `database/SKILL.md`, `database/runtime/topology.md`, `test-infra/SKILL.md`, `constitution-codigo.mdc` (Testing), `constitution-fases.mdc` (nivel 3 / segundo eje), `docs/pg-test-local.md`, `scripts/pg-test-harness.mjs`, `scripts/dbmate.mjs`, `scripts/verify-migrations.mjs`, `.cursor/sdd.{paths,receipt}.json`.
+
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
+
+Aprobado por dev: PENDIENTE
