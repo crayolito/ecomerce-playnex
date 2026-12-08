@@ -6,7 +6,8 @@
   "mutate": [
     "src/features/antifraud/domain/score.ts",
     "src/features/antifraud/domain/decide.ts",
-    "src/features/antifraud/domain/money.ts"
+    "src/features/antifraud/domain/money.ts",
+    "src/features/antifraud/domain/edge-checks.ts"
   ],
   "ignorePatterns": [
     ".codegraph",

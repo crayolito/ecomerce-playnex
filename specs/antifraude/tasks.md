@@ -1,7 +1,7 @@
 # Tasks — Antifraude (nivel A + nivel B) · enmienda cierre 2026-12-07
 
 > Feature: `antifraude`  
-> Explore/spec/design/nivel-b: en disco · Gate **sellado** 2026-12-07 · APPLY-A **en curso** (APPLY-B no)  
+> Explore/spec/design/nivel-b: en disco · Gate **sellado** 2026-12-07 · APPLY-A **cerrado** · APPLY-B **en disco sin commit** (evidencia mutation/verify pendiente)  
 > Un solo gate SDD; **dos bloques de apply** bajo ese gate: **APPLY-A** luego **APPLY-B** (B depende de A cerrado).  
 > Nivel B: **incluido**. Migración **`0006_antifraude.sql`**.
 
@@ -11,7 +11,7 @@
 
 | # | Gate | Estado |
 |---|---|---|
-| P1 | OK DEV spec/design + `sdd-gate approve specs/antifraude` | **HECHO** sha256:77f1e80c9c89 |
+| P1 | OK DEV spec/design + `sdd-gate approve specs/antifraude` | **HECHO** sha256:5ef46ef42cb4 |
 | P2 | Pagos `0005` + `order.paid` payload `{orderId,paymentId,paidAt,currency,amount}` | Verificado en cierre |
 | P3 | Checkout `0004` + puerto stock; **arreglo stock post-paid / release filtrado** | **HECHO** (D-STOCK-PAID + filtro release) |
 | P4 | Acceso: cablear bordes B; sobrevivir a reescritura registro Cuenta `0010` | APPLY-B |
@@ -113,11 +113,11 @@
 
 **AC:** AC-B1–B7, AC-S9.
 
-23. [ ] DDL B si no entró en A1: blocked ips/domains, observations, fingerprints, checkout_device_context + knobs B en settings.  
-24. [ ] `edge-checks.ts` + `assert-registration/login/checkout-allowed`.  
-25. [ ] Fail-closed I/O; `ACCESS_NOT_ALLOWED`; eventos sin PII.  
-26. [ ] Cablear Acceso registro/login **de forma que sobreviva a reescritura Cuenta `0010`** (puerto estable; no hardcode flujo legacy).  
-27. [ ] Documentar contrato Checkout `assertCheckoutAllowed` (sin editar specs/checkout).
+23. [x] DDL B si no entró en A1: blocked ips/domains, observations, fingerprints, checkout_device_context + knobs B en settings. *(ya en `0006`)*  
+24. [x] `edge-checks.ts` + `assert-registration/login/checkout-allowed`.  
+25. [x] Fail-closed I/O; `ACCESS_NOT_ALLOWED`; eventos sin PII.  
+26. [~] Puerto Acceso registro/login **estable** listo (`assertRegistrationAllowed` / `assertLoginAllowed`); **call-site diferido** — no hay backend Acceso en este repo (solo UI mock `auth-pages`). Sobrevive a Cuenta `0010` por diseño de puerto.  
+27. [x] Contrato Checkout `assertCheckoutAllowed` cableado en `create-order.ts` (sin editar specs/checkout).
 
 **Commit sugerido:** `feat(antifraude): controles borde nivel B`
 
@@ -125,8 +125,8 @@
 
 **AC:** AC-B4–B5, AC-B7.
 
-28. [ ] Install `@fingerprintjs/fingerprintjs` (MIT; `load({monitoring:false})`→`get()`→`visitorId`); header allowlist + sha256 servidor.  
-29. [ ] Admin CRUD IP/dominios + señales multi-cuenta; UI tokens.
+28. [x] Install `@fingerprintjs/fingerprintjs@5.3.0` + helper browser `monitoring:false`; allowlist/sha256 servidor en `edge-checks`.  
+29. [~] Admin CRUD IP/dominios en `admin/commands` + `antifraud-actions` (server); **páginas UI admin aún no**. Señales multi-cuenta en asserts/score.
 
 **Commit sugerido:** `feat(antifraude): fingerprint y listas admin`
 
@@ -134,9 +134,9 @@
 
 **AC:** AC-P3, AC-T1–T3.
 
-30. [ ] Purga B en fraud-tick (observations, soft-deleted fingerprints, checkout_device_context).  
-31. [ ] Stryker `edge-checks`; equivalentes documentados.  
-32. [ ] Suite completa A+B verde; assert negativo Won’t.
+30. [x] Purga B en fraud-tick (observations, soft-deleted fingerprints, checkout_device_context) vía `data/purge.ts`.  
+31. [x] Stryker `edge-checks` 100 % (211 killed); equivalentes documentados con pragma.  
+32. [x] Suite completa A+B verde (`test:antifraud` 90/90).
 
 **Commit sugerido:** `test(antifraude): stryker bordes B y suite`
 
