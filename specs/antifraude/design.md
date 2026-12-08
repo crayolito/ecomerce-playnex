@@ -1,0 +1,514 @@
+# Design — Antifraude (nivel A + nivel B)
+
+> Feature: `antifraude` · Fecha: 2026-12-03 (enmienda)  
+> Spec: `specs/antifraude/spec.md` · Explore: `explore.md` · Nivel B: `nivel-b.md` (ACTIVO)  
+> **🔔 Checkpoint aprobación DEV: PENDIENTE**  
+> Propose embebido (§Enfoque). Gate **sin sellar**.
+
+---
+
+## Enfoque
+
+| Opción | Descripción | Por qué |
+|---|---|---|
+| **A — Gate post-pago + capas B (elegida)** | Consumir `order.paid`; puntaje puro; demora/retención; emitir `order.release`; cola admin; controles B en bordes; tick dedicado | Cumple “no entregar antes”; alinea Vemper hold + capas 1–2; evita gap Virtumall |
+| B — Score solo en checkout | Flags al crear pedido | Dinero aún no capturado; señales de pago incompletas |
+| C — Mezclar en `needs_attention` / ítems failed | Una sola cola ops | Gap Virtumall |
+| D — Extender tick Pagos | Un solo endpoint tick | Rompe contrato Pagos (“no consume `post_payment`”) |
+
+**Escalonado (riesgo ALTO):**  
+1) migración `0006` A+B + puntaje/controles puros + tests  
+2) gate worker + decisiones append-only + fail-closed  
+3) delay job  
+4) bordes B (puertos Acceso/Checkout)  
+5) admin cola + reject→refund + listas  
+6) settings admin A+B  
+7) DTO cliente  
+8) `fraud-tick` + purga  
+9) Stryker  
+
+Rollback = revertir unidad; dump antes de cualquier down con datos.
+
+---
+
+## Contratos con otras fases
+
+| Fase | Contrato |
+|---|---|
+| **Pagos** | Emite `order.paid` en `post_payment` (interfaz estable). Antifraude **consume**. Reject llama TX-Refund / `original_method`. Tick Pagos **no** se toca. |
+| **Checkout** | Puerto `releaseStockForOrder` en reject. Puerto `assertCheckoutAllowed` (B) antes de create. Checkout `0004` crea y congela **`orders.fx_rate_to_bob`** (NOT NULL, también en pedidos BOB). Expire **no** toca `paid`. |
+| **Entrega** | Único consumidor de `order.release`. Diferido #1. |
+| **Acceso** | `getSession`, rate-limit, errors/codes, pool/TX. Puertos `assertRegistrationAllowed` / `assertLoginAllowed` en apply (no reescribir `specs/acceso/`). |
+| **Catálogo** | Contrato freeze: `orders.total` + `orders.currency` + **`orders.fx_rate_to_bob`**. Antifraude **lee la tasa del pedido**, no redefine precios ni columnas Catálogo. |
+
+---
+
+## Capas (Next App Router)
+
+```
+src/features/antifraud/
+  domain/
+    score.ts                 # puro: assessFraudScore
+    decide.ts                # puro: decideOutcome (+ hardOverride B)
+    edge-checks.ts           # puro: ipBlocked, domainBlocked, multiAccountCap, fingerprintCap
+    types.ts
+  application/
+    assess-order.ts
+    process-order-paid.ts
+    process-delay.ts
+    approve-hold.ts
+    reject-hold.ts
+    update-settings.ts
+    assert-registration-allowed.ts
+    assert-login-allowed.ts
+    assert-checkout-allowed.ts
+    register-fingerprint.ts
+    purge-operational.ts
+    admin-blocked-ips.ts
+    admin-blocked-domains.ts
+  data/
+    fraud-settings.ts
+    fraud-decisions.ts
+    order-signals.ts
+    blocked-ips.ts
+    blocked-domains.ts
+    registration-ip-observations.ts
+    user-device-fingerprints.ts
+    checkout-device-context.ts
+    antifraud-events.ts
+    jobs.ts
+  ports/
+    refund-port.ts
+    stock-release-port.ts
+app/api/internal/jobs/fraud-tick/route.ts
+app/admin/…/fraud-*/          # cola, settings, listas
+```
+
+Dependencias hacia adentro: UI/actions → application → domain | data. Domain **sin** `pg`/`next`.
+
+---
+
+## Dominio puro
+
+```ts
+type FraudSignalCode =
+  | 'HIGH_VALUE'
+  | 'MANUAL_REVIEW_AMOUNT'
+  | 'NEW_ACCOUNT_OR_EMAIL'
+  | 'FIRST_PURCHASE'
+  | 'BURST_ORDERS'
+  | 'CRYPTO_PAYMENT'
+  | 'IP_BLOCKED'
+  | 'DISPOSABLE_EMAIL'
+  | 'MULTI_ACCOUNT_IP'
+  | 'MULTI_ACCOUNT_FINGERPRINT'
+  | 'ASSESSMENT_FAILED'
+  | 'CURRENCY_RATE_MISSING'
+  | 'SKIPPED';
+
+type FraudSignals = {
+  amountBob: string;
+  paymentMethod: 'binance_pay' | 'qr_bob' | 'wallet' | string;
+  accountAgeHours: number | null;
+  priorPaidLikeCount: number;
+  recentOrdersInWindow: number;
+  hardHold: boolean; // hit B en gate
+  hardHoldCodes: FraudSignalCode[];
+};
+
+type FraudSettingsSnapshot = {
+  enabled: boolean;
+  highValueThresholdBob: string | null;
+  manualReviewThresholdBob: string | null;
+  delayMinutes: number;
+  scoreDelayAt: number;
+  scoreHoldAt: number;
+  points: {
+    highValue: number;
+    manualReview: number;
+    newAccount: number;
+    firstPurchase: number;
+    burst: number;
+    crypto: number;
+    // knobs B opcionales — default 0 (no inventar puntos)
+    ipBlocked: number;
+    disposableEmail: number;
+    multiAccount: number;
+  };
+  newAccountMaxHours: number;
+  burstWindowMinutes: number;
+  burstCount: number;
+  // Nivel B
+  blockIpEnabled: boolean;
+  blockDisposableEmailEnabled: boolean;
+  multiAccountEnabled: boolean;
+  fingerprintEnabled: boolean;
+  maxAccountsPerIp24h: number;      // default 3
+  maxAccountsPerFingerprint: number; // default 1
+  multiAccountWindowHours: number;   // default 24
+};
+
+type Outcome = 'normal' | 'demora' | 'retencion';
+```
+
+**Reglas `decideOutcome`:**  
+1. Caller marca skip (`enabled=false`) → `normal` (sin hard hold).  
+2. Si `hardHold` → `retencion`.  
+3. Si `manualReviewThresholdBob` set y `amountBob >=` → `retencion`.  
+4. Si `score >= scoreHoldAt` → `retencion`.  
+5. Si `score >= scoreDelayAt` && `delayMinutes > 0` → `demora`.  
+6. Else `normal`.
+
+Conversión: `toBob(amount, currency, frozenRate)` puro; BOB→rate `1`; USD→`frozenRate` del pedido. Sin rate → no inventar (caller fail-closed).
+
+---
+
+## Armado de señales (application)
+
+| Campo | Guest | Customer/Reseller |
+|---|---|---|
+| email key | `orders.guest_email` | `users.email` |
+| age | now − MIN(created_at) orders by email | now − `users.created_at` |
+| priorPaidLike | count same email status∈paid\|fulfilling\|completed AND id≠current | user_id **OR** guest_email=user.email |
+| recent | ventana, status≠expired | igual |
+| amountBob | convert(payload.amount, payload.currency, **orders.fx_rate_to_bob**) | igual |
+| method | `payments.method_code` | igual |
+| hardHold | IP listada / dominio listado / fingerprint over cap (contexto order) | igual |
+
+**Tasa:** leer **`orders.fx_rate_to_bob`** del pedido (columna que Checkout `0004` crea y congela siempre, también en BOB). **No** `SELECT` último `exchange_rates`. **No** `payments.rate_to_bob` para umbrales. Ausente o no positiva → `CURRENCY_RATE_MISSING` → fail-closed.
+
+---
+
+## Nivel B — puertos de borde
+
+### `assertRegistrationAllowed({ email, ip, fingerprintHeader })`
+
+Orden: (si toggle) IP → dominio → multi-IP → fingerprint cap → registrar observación IP + fingerprint.  
+Fallo I/O → reject + alerta.  
+OK → void. Deny → `ACCESS_NOT_ALLOWED` + evento append-only (code interno).
+
+### `assertLoginAllowed({ userId, ip, fingerprintHeader })`
+
+IP blacklist + fingerprint (upsert seen). Sin revalidar dominio. Multi-IP **no**. Fail-closed I/O.
+
+### `assertCheckoutAllowed({ buyerType, email?, userId?, ip, fingerprintHeader })`
+
+- Guest: IP + dominio + fingerprint (tope cuentas / header required si toggle on). Persistir `checkout_device_context` al crear order (Checkout llama y luego create).  
+- Cuenta: IP (+ fingerprint opcional no tope-bloqueo).  
+Fail-closed I/O.
+
+Fingerprint: normalizar header → validate allowlist → `sha256` hex. Nunca confiar solo en el valor cliente.
+
+---
+
+## Persistencia (migración `0006_antifraude.sql`)
+
+### `fraud_settings` (singleton)
+
+```sql
+CREATE TABLE fraud_settings (
+  id boolean PRIMARY KEY DEFAULT true CHECK (id),
+  enabled boolean NOT NULL DEFAULT false,
+  high_value_threshold_bob numeric(14,2)
+    CHECK (high_value_threshold_bob IS NULL OR high_value_threshold_bob >= 0),
+  manual_review_threshold_bob numeric(14,2)
+    CHECK (manual_review_threshold_bob IS NULL OR manual_review_threshold_bob >= 0),
+  delay_minutes integer NOT NULL DEFAULT 30
+    CHECK (delay_minutes >= 0 AND delay_minutes <= 1440),
+  score_delay_at integer NOT NULL DEFAULT 31 CHECK (score_delay_at >= 0),
+  score_hold_at integer NOT NULL DEFAULT 51 CHECK (score_hold_at >= 0),
+  points_high_value integer NOT NULL DEFAULT 30,
+  points_manual_review integer NOT NULL DEFAULT 20,
+  points_new_account integer NOT NULL DEFAULT 20,
+  points_first_purchase integer NOT NULL DEFAULT 10,
+  points_burst integer NOT NULL DEFAULT 15,
+  points_crypto integer NOT NULL DEFAULT 5,
+  points_ip_blocked integer NOT NULL DEFAULT 0,
+  points_disposable_email integer NOT NULL DEFAULT 0,
+  points_multi_account integer NOT NULL DEFAULT 0,
+  new_account_max_hours integer NOT NULL DEFAULT 24 CHECK (new_account_max_hours > 0),
+  burst_window_minutes integer NOT NULL DEFAULT 60 CHECK (burst_window_minutes > 0),
+  burst_count integer NOT NULL DEFAULT 3 CHECK (burst_count > 0),
+  -- Nivel B
+  block_ip_enabled boolean NOT NULL DEFAULT false,
+  block_disposable_email_enabled boolean NOT NULL DEFAULT false,
+  multi_account_enabled boolean NOT NULL DEFAULT false,
+  fingerprint_enabled boolean NOT NULL DEFAULT false,
+  max_accounts_per_ip_24h integer NOT NULL DEFAULT 3 CHECK (max_accounts_per_ip_24h > 0),
+  max_accounts_per_fingerprint integer NOT NULL DEFAULT 1 CHECK (max_accounts_per_fingerprint > 0),
+  multi_account_window_hours integer NOT NULL DEFAULT 24 CHECK (multi_account_window_hours > 0),
+  updated_by uuid REFERENCES users(id),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT ck_fraud_bands CHECK (score_hold_at >= score_delay_at),
+  CONSTRAINT ck_fraud_enable_thresholds CHECK (
+    enabled = false OR (
+      high_value_threshold_bob IS NOT NULL
+      AND manual_review_threshold_bob IS NOT NULL
+      AND manual_review_threshold_bob >= high_value_threshold_bob
+    )
+  )
+);
+INSERT INTO fraud_settings DEFAULT VALUES;
+```
+
+### `fraud_decisions` (append-only)
+
+Igual núcleo A + codes B en `signal_codes`. Campos: order_id, payment_id, kind, outcome, score, signal_codes, amount_bob, currency, amount_original, fx_rate_to_bob, settings_snapshot, actor_*, reason, created_at.  
+Kinds: `assessment|skipped|delay_released|approved|rejected|assessment_failed`.  
+Trigger `forbid_mutation`. Índices order + open hold/delay.
+
+### Tablas nivel B
+
+```sql
+CREATE TABLE antifraud_blocked_ips (
+  id uuid PRIMARY KEY DEFAULT uuidv7(),
+  ip inet NOT NULL UNIQUE,
+  reason text,
+  created_by uuid REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE antifraud_blocked_domains (
+  id uuid PRIMARY KEY DEFAULT uuidv7(),
+  domain citext NOT NULL UNIQUE,
+  reason text,
+  created_by uuid REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Operativa: purgable
+CREATE TABLE registration_ip_observations (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users(id),
+  ip inet NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_reg_ip_obs_ip_time ON registration_ip_observations (ip, created_at DESC);
+
+CREATE TABLE user_device_fingerprints (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users(id),
+  fingerprint_hash char(64) NOT NULL, -- sha256 hex
+  first_seen_at timestamptz NOT NULL DEFAULT now(),
+  last_seen_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, fingerprint_hash)
+);
+CREATE INDEX ix_udf_hash ON user_device_fingerprints (fingerprint_hash);
+
+CREATE TABLE checkout_device_context (
+  order_id uuid PRIMARY KEY REFERENCES orders(id),
+  fingerprint_hash char(64),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Append-only eventos de bloqueo borde
+CREATE TABLE antifraud_events (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  kind text NOT NULL,
+  signal_code text NOT NULL,
+  actor_type text NOT NULL CHECK (actor_type IN ('system', 'user')),
+  actor_user_id uuid REFERENCES users(id),
+  meta jsonb NOT NULL DEFAULT '{}', -- sin email/IP/hash crudos; ids ok
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TRIGGER trg_antifraud_events_append_only
+  BEFORE UPDATE OR DELETE ON antifraud_events
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+```
+
+Grants app:  
+- `fraud_decisions`, `antifraud_events`: SELECT/INSERT; **REVOKE DELETE**.  
+- `fraud_settings`: SELECT/UPDATE.  
+- Listas: SELECT/INSERT/UPDATE/DELETE (CRUD admin; dump si agente).  
+- Operativas (`registration_ip_observations`, `user_device_fingerprints`, `checkout_device_context`): SELECT/INSERT/UPDATE + **DELETE** explícito para purga.  
+
+Índice `guest_email` en orders: `CREATE INDEX IF NOT EXISTS` si Checkout `0004` aún no lo creó.
+
+**No** columnas fraude en `orders`. **No** nuevos valores en CHECK `orders.status`.
+
+---
+
+## Jobs
+
+### Entrada (Pagos — interfaz estable)
+
+```json
+{
+  "queue": "post_payment",
+  "type": "order.paid",
+  "dedup_key": "order.paid:<orderId>",
+  "payload": {
+    "orderId": "<uuid>",
+    "paymentId": "<uuid>",
+    "paidAt": "<ISO-8601 UTC>",
+    "currency": "BOB|USD",
+    "amount": "<numeric string>"
+  }
+}
+```
+
+### Salidas
+
+```json
+{
+  "queue": "fulfillment",
+  "type": "order.release",
+  "dedup_key": "order.release:<orderId>",
+  "payload": { "orderId": "<uuid>", "paymentId": "<uuid>", "releasedAt": "<ISO UTC>", "via": "normal|delay|approve" }
+}
+```
+
+```json
+{
+  "queue": "fraud",
+  "type": "fraud.delay",
+  "dedup_key": "fraud.delay:<orderId>",
+  "run_at": "<paidAt + delayMinutes>",
+  "payload": { "orderId": "<uuid>", "paymentId": "<uuid>", "decisionId": "<id>" }
+}
+```
+
+### Tick dedicado
+
+`POST /api/internal/jobs/fraud-tick`  
+- Auth: `Authorization: Bearer <CRON_SECRET>` timingSafeEqual.  
+- Advisory lock propio (namespace distinto al tick Pagos).  
+- Procesa: `post_payment` / `order.paid`, `fraud` / `fraud.delay`, purga operativa.  
+- **No** consume `fulfillment`.  
+- Presupuesto: ≤20 queries, ≤30 s, lote acotado.  
+- Observabilidad: inicio/fin/duración/ítems/`correlationId` + heartbeat.  
+- Vacío: una query + return.
+
+**Motivo (jobs-scheduling):** encolado nivel 0 en TX paid; drenaje nivel 2 SKIP LOCKED. Pagos ya fija que su `/jobs/tick` no consume `post_payment`. Extenderlo sería cambio de contrato ajeno y mezclaría expire/poll con señales. Cron Dokploy = diferido ops.
+
+```mermaid
+flowchart TD
+  paid[Pagos TX paid] -->|job order.paid| postQ[post_payment]
+  postQ --> fraudTick[fraud-tick]
+  fraudTick --> gate[processOrderPaid]
+  gate -->|normal o skipped| rel[order.release]
+  gate -->|demora| delayJob[fraud.delay]
+  gate -->|retencion| hold[espera admin]
+  delayJob -->|vence via fraud-tick| rel
+  hold -->|approve| rel
+  hold -->|reject| refund[Pagos refund + cancel]
+  edge[registro login checkout] -->|hit B| deny[ACCESS_NOT_ALLOWED]
+  edge -->|OK| continueFlow[flujo normal]
+  rel --> entrega[Entrega diferida]
+```
+
+---
+
+## Transacciones
+
+### TX-Assess (worker order.paid)
+
+1. Lock order (`paid`).  
+2. Si terminal fraud o `order.release` pending/done → no-op.  
+3. Settings; `enabled=false` → skipped + release.  
+4. Señales + tasa congelada + hardHold B; fallo/timeout/tasa ausente → throw (retry) / max → `assessment_failed` + retencion + audit/log alerta.  
+5. score + decide.  
+6. Insert assessment.  
+7. Enqueue release **o** fraud.delay **o** nada.  
+8. COMMIT. Sin HTTP.
+
+### TX-DelayRelease
+
+Solo si última abierta = demora (no `assessment_failed`). Insert `delay_released` + enqueue release. No-op si rejected/approved/failed.
+
+### TX-Approve / TX-Reject
+
+Igual diseño previo A: approve→release; reject→cancel+stock+refund Pagos+cancel delay; audit; idempotente.
+Refund en reject según Pagos: **user** → wallet BOB (pedido USD con `orders.fx_rate_to_bob`); **guest** → `destination='original_method'` manual (sin ledger) + alerta admin (admin cierra con `processed_by`/`processed_at`/`external_ref`).
+
+### Purga operativa (fraud-tick)
+
+DELETE lote:  
+- `registration_ip_observations` con `created_at` &lt; now − window.  
+- `user_device_fingerprints` join users soft-deleted.  
+- `checkout_device_context` si order tiene decisión terminal **o** status expire/cancel sin decisión.  
+
+Dump si el **agente** ejecuta delete destructivo manual; el job de purga es retenición operativa documentada (como `jobs`).
+
+---
+
+## API / Actions
+
+| Superficie | Auth | Notas |
+|---|---|---|
+| Admin review-queue | admin + RL | delay\|hold |
+| Admin approve/reject | admin + RL | |
+| Admin GET/PUT settings | admin + RL | knobs A+B |
+| Admin CRUD blocked IPs/domains | admin + RL | |
+| Admin multi-account signals / ip-groups | admin | allowlist |
+| `fraud-tick` | CRON_SECRET | |
+| Puertos B | llamados desde Acceso/Checkout server-only | sin endpoint público de score |
+
+Errores: `FRAUD_SETTINGS_INVALID`, `FRAUD_NOT_IN_HOLD`, `FRAUD_ALREADY_RESOLVED`, `FRAUD_REASON_REQUIRED`, `CURRENCY_RATE_MISSING`, `ACCESS_NOT_ALLOWED`.  
+RFC 9457 en routes; Actions `{ code, correlationId }`. Texto = catálogo cliente.
+
+Comprador: **cero** endpoints que expongan score/razones/hash.
+
+---
+
+## UI
+
+### Admin
+
+- Cola Demora / Retención (incl. assessment_failed).  
+- Settings: todos knobs A+B.  
+- CRUD IPs / dominios.  
+- Señales multi-cuenta / IP groups.  
+- Tokens-only.
+
+### Cliente
+
+- «Procesando» en paid+hold/delay.  
+- Errores borde: mensaje genérico vía `ACCESS_NOT_ALLOWED`.  
+- Fingerprint: script cliente solo si toggle productivamente on (apply verifica paquete).
+
+---
+
+## PII / data-safety
+
+| Guarda | No guarda / no expone |
+|---|---|
+| order_id, payment_id, codes, score, amount_bob, fx congelada, settings_snapshot | email, IP, UA, fingerprint crudo en decisions/events |
+| hash fingerprint en tablas operativas | hash en DTO cliente |
+| audit actor admin + IP admin | email/IP comprador en before/after |
+
+Retención: ver Must #15. Go-live backup 7–14 d intacto.
+
+---
+
+## Seguridad situacional
+
+| Señal | Control |
+|---|---|
+| Admin mutations | Authz + RL + audit |
+| Bordes auth/checkout | RL Acceso + fail-closed listas |
+| Tick | Bearer secret constant-time + lock |
+| Fingerprint header | Allowlist + hash servidor |
+| Config | Validación frontera + CHECK BD |
+| Cliente | Allowlist DTO |
+| Reject → dinero | Idempotencia refund Pagos |
+| Jobs | dedup_key unique pending/processing |
+
+---
+
+## Testing / mutation
+
+**Mutate set:** `domain/score.ts`, `domain/decide.ts`, `domain/edge-checks.ts` (+ `toBob`).  
+**Integración:** TX-Assess fail-closed, delay vs approve, assessment_failed no auto-release, reject ledger, settings, DTO, append-only, tick lock, purga, bordes B.  
+Harness: `playnex_test` gated. Stryker: OK `package.json` en apply (P5).
+
+---
+
+## Fingerprint dependencia (apply)
+
+Candidato: `@fingerprintjs/fingerprintjs` (referencia Vemper).  
+Antes de install: verificar paquete en registry + API real (anti-invención). Si no verifica → 🛑, sin stub. Specs **no** escriben versión ni tocan `package.json`.
+
+---
+
+📚 Referencias cargadas: [constitution-fases/codigo, spec/explore antifraude, specs/pagos evento, jobs-scheduling, data-safety, error-contract, security, mutation-testing, nextjs rol-por-archivo, database SKILL]

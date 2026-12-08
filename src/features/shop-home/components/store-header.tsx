@@ -2,34 +2,45 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
 import type {
   HeaderCategory,
   HeaderPromo,
 } from "../../../../data/shop-home.types";
 import { WordMark } from "@/components/word-mark";
 import { formatBs } from "@/features/account/lib/format-bs";
+import {
+  STORE_CURRENCIES,
+  parseStoreCurrency,
+  type StoreCurrency,
+} from "@/lib/currency/store-currency";
+import {
+  readStoredCurrency,
+  storeCurrencyPreference,
+  subscribeCurrencyPreference,
+} from "../lib/currency-preference";
 import { CategoryNav } from "./category-nav";
 import { HeaderUtilityBar } from "./header-utility-bar";
 import { PromoBanner } from "./promo-banner";
 
-const CURRENCY_OPTIONS = ["USD", "VES"] as const;
-
-type StoreCurrency = (typeof CURRENCY_OPTIONS)[number];
-
 type StoreHeaderProps = {
   categories: HeaderCategory[];
-  currencyLabel: string;
+  /** Moneda por defecto (SSR / sin preferencia guardada); el selector la sobreescribe con la cookie. */
+  currencyLabel: StoreCurrency;
   /** Centavos enteros de Bs. El header solo muestra el saldo; no convierte. */
   walletBalanceCentavos: number;
   cartCount: number;
   /** Oferta activa; null / inactive → PromoBanner no renderiza. */
   activePromo: HeaderPromo | null;
 };
-
-function resolveCurrency(label: string): StoreCurrency {
-  return label === "VES" ? "VES" : "USD";
-}
 
 export function StoreHeader({
   categories,
@@ -40,9 +51,15 @@ export function StoreHeader({
 }: StoreHeaderProps) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [currency, setCurrency] = useState<StoreCurrency>(
-    resolveCurrency(currencyLabel),
+  const router = useRouter();
+  const [, startRefresh] = useTransition();
+  // Snapshot de servidor = null → primer render con el default de props, sin hydration mismatch.
+  const storedCurrency = useSyncExternalStore(
+    subscribeCurrencyPreference,
+    readStoredCurrency,
+    () => null,
   );
+  const currency = storedCurrency ?? parseStoreCurrency(currencyLabel);
   const searchId = useId();
   const menuId = useId();
   const currencyId = useId();
@@ -105,12 +122,14 @@ export function StoreHeader({
             <select
               id={currencyId}
               value={currency}
-              onChange={(event) =>
-                setCurrency(resolveCurrency(event.target.value))
-              }
+              onChange={(event) => {
+                storeCurrencyPreference(parseStoreCurrency(event.target.value));
+                // Los importes los resuelve el servidor por moneda: hay que volver a pedirlos.
+                startRefresh(() => router.refresh());
+              }}
               className="min-h-11 cursor-pointer rounded-lg bg-surface py-2 pl-2 pr-1 text-sm text-muted sm:rounded-l-lg sm:rounded-r-none sm:pl-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
-              {CURRENCY_OPTIONS.map((option) => (
+              {STORE_CURRENCIES.map((option) => (
                 <option key={option} value={option}>
                   {option}
                 </option>

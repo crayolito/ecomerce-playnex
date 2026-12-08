@@ -6,7 +6,7 @@ import {
   BadgeClockIcon,
 } from "@/features/account/components/status-badge-icons";
 import { formatAccountDate } from "@/features/account/lib/format-account-date";
-import { formatPrice } from "@/features/shop-home/lib/format-price";
+import { formatVariantPrice } from "@/features/product-detail/lib/format-variant-price";
 import { orderStatusBadgeLabel } from "../lib/order-status";
 
 type OrderInfoBarProps = {
@@ -68,11 +68,7 @@ export function OrderInfoBar({ order }: OrderInfoBarProps) {
             data-testid="order-total"
             className="mt-0.5 text-lg font-semibold tabular-nums text-text"
           >
-            {formatPrice({
-              amountCents: order.totalCents,
-              kind: "fijo",
-              currency: "USD",
-            })}
+            {formatVariantPrice(order.totalCents)}
           </p>
         </div>
       ) : null}

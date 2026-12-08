@@ -1,0 +1,39 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "command",
+  "commandRunner": { "command": "node scripts/run-catalogo-mutation-tests.mjs" },
+  "mutate": [
+    "src/features/product-detail/lib/price-resolver.ts",
+    "src/features/product-detail/lib/price-fx.ts",
+    "src/features/product-detail/lib/price-floor.ts",
+    "src/features/product-detail/lib/price-decimal.ts"
+  ],
+  "ignorePatterns": [
+    ".codegraph",
+    ".cursor",
+    ".engram",
+    ".sdd",
+    "specs",
+    "docs",
+    "decisions",
+    "emails",
+    "public",
+    "reports",
+    "coverage",
+    "api-vemper.md",
+    "Dockerfile",
+    ".dockerignore",
+    "AGENTS.md",
+    ".env.local"
+  ],
+  "mutator": {
+    "excludedMutations": ["Regex"]
+  },
+  "incremental": true,
+  "thresholds": { "high": 80, "low": 60, "break": 100 },
+  "reporters": ["clear-text", "progress", "json"],
+  "jsonReporter": { "fileName": "reports/mutation/catalogo-incremental.json" },
+  "timeoutMS": 20000,
+  "concurrency": 1,
+  "disableBail": true
+}

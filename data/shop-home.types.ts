@@ -17,11 +17,35 @@ export type ProductPlatform =
   | "console"
   | "streaming";
 
-/** Precio en centavos enteros — nunca float como fuente de verdad. */
+/** Moneda de venta del contrato Catálogo (spec/catalogo): VES retirada. */
+export type StoreCurrency = "BOB" | "USD";
+
+/**
+ * Precio display con la forma de `ResolvedUnitPrice` (amount string decimal + currency).
+ * El front solo lo muestra; la resolución por rol/moneda vive en el servidor.
+ */
 export type Price = {
-  amountCents: number;
+  amount: string;
   kind: "fijo" | "desde";
-  currency: "USD" | "VES";
+  currency: StoreCurrency;
+};
+
+/** Tarjeta de catálogo leída de BD (sin importe: el precio entra por PriceSlot dinámico). */
+export type CatalogCardProduct = {
+  id: string;
+  slug: string;
+  name: string;
+  /** Extracto de `products.description`; null si el producto no tiene. */
+  description: string | null;
+  categoryName: string | null;
+  categorySlug: string | null;
+  imageSrc: string;
+  imageAlt: string;
+  imageWidth: number;
+  imageHeight: number;
+  isAvailable: boolean;
+  /** Variantes habilitadas; el PriceSlot resuelve el "desde" sobre estas. */
+  variantIds: string[];
 };
 
 export type CategoryIconId =
@@ -107,7 +131,7 @@ export type PaymentMethod = {
 
 export type ShopHomeMocks = {
   cartCount: number;
-  currencyLabel: string;
+  currencyLabel: StoreCurrency;
   /** Saldo de billetera en centavos de Bs. Misma cifra que `accountMocks.user.saldoCentavos`. */
   walletBalanceCentavos: number;
   categories: HeaderCategory[];

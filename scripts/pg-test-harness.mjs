@@ -1,17 +1,24 @@
 #!/usr/bin/env node
 /**
- * Harness PG PlayNexStore — solo `playnex_test` vía túnel :15437.
+ * Harness PG PlayNexStore — solo `playnex_test`.
+ *
+ * Target canónico (DEV / mutation / CI local):
+ *   Docker descartable `postgres:18` en loopback `127.0.0.1:15437`
+ *   (ver `reports/mutation/_setup-local-pg-tuned.mjs` + `local-pg.env`).
+ *
+ * Túnel SSH a VPS: retirado. Solo loopback; sin ALLOW_TUNNEL_*.
  *
  * Excepción consciente a test-infra (Virtumall / `virtumall-test`):
  * PlayNex NO usa compose `virtumall-test`. verify no exige ese contenedor.
  * Fuente: `.cursor/skills/database/schema/notes.md` § Tests HTTP+BD.
  *
  * Contrato:
- * - Guards ANTES de abrir conexión (TEST_DSN_FORBIDDEN / TEST_DB_REFUSED / TEST_ROLE_REFUSED)
+ * - Guards ANTES de abrir conexión (TEST_DSN_FORBIDDEN / TEST_DB_REFUSED / TEST_ROLE_REFUSED / TEST_REMOTE_REFUSED)
  * - Schema dbmate 0001 una vez por corrida
  * - Cada test: UNA TX + ROLLBACK
  * - Pool max ≤ 5
  */
+import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,13 +28,20 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const PLAYNEX_TEST_ROLE = "playnex_test";
 export const PLAYNEX_TEST_DB = "playnex_test";
 export const PLAYNEX_TEST_HOST = "127.0.0.1";
+/** Puerto canónico: PG test local Docker (loopback). */
 export const PLAYNEX_TEST_PORT = 15437;
+/** @deprecated Túnel VPS retirado; alias histórico del puerto local. */
+export const PLAYNEX_TEST_TUNNEL_PORT = 15437;
 export const MAX_POOL_SIZE = 5;
 
 export const TEST_DB_REFUSED = "TEST_DB_REFUSED";
 export const TEST_ROLE_REFUSED = "TEST_ROLE_REFUSED";
 export const TEST_DSN_FORBIDDEN = "TEST_DSN_FORBIDDEN";
+export const TEST_REMOTE_REFUSED = "TEST_REMOTE_REFUSED";
 export const TEST_HARNESS_GATED = "TEST_HARNESS_GATED";
+
+const LOCAL_PG_ENV_PATH = join(root, "reports/mutation/local-pg.env");
+let localPgEnvLoaded = false;
 
 /** Bases de app/QA — jamás target de suites. */
 export const FORBIDDEN_DATABASES = Object.freeze([
@@ -36,7 +50,7 @@ export const FORBIDDEN_DATABASES = Object.freeze([
 ]);
 
 export const VIRTUMALL_EXCEPTION =
-  "PlayNex no usa virtumall-test; harness → playnex_test vía túnel :15437.";
+  "PlayNex no usa virtumall-test; harness → playnex_test en Docker local :15437 (loopback).";
 
 export class HarnessError extends Error {
   /**
@@ -125,8 +139,61 @@ export function assertAllowedTestDsn(connectionString) {
   return info;
 }
 
-/** DSN de test: DATABASE_URL_TEST gana; fallback DATABASE_URL. */
+/**
+ * @deprecated Túnel VPS retirado; siempre false. Conservado por callers legacy.
+ * @param {NodeJS.ProcessEnv} [_env]
+ */
+export function isTunnelTestAllowed(_env = process.env) {
+  return false;
+}
+
+/**
+ * Anti-remoto para conexiones reales: solo loopback.
+ * :15437 es el puerto canónico de PG test local Docker (no túnel).
+ *
+ * @param {string} connectionString
+ * @param {NodeJS.ProcessEnv} [_env]
+ */
+export function assertLocalTestDbUrl(connectionString, _env = process.env) {
+  const info = parseDatabaseUrl(connectionString);
+  const host = info.hostname;
+  const local =
+    host === "127.0.0.1" || host === "localhost" || host === "::1";
+  if (!local) {
+    throw new HarnessError(
+      TEST_REMOTE_REFUSED,
+      `${TEST_REMOTE_REFUSED}: host ${host} no es loopback — usá PG local :${PLAYNEX_TEST_PORT}`,
+    );
+  }
+  return info;
+}
+
+/**
+ * Si no hay DSN en env, carga `reports/mutation/local-pg.env` (no pisa vars ya seteadas).
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export function loadLocalPgEnvIfNeeded(env = process.env) {
+  if (localPgEnvLoaded) return { loaded: false, reason: "already" };
+  localPgEnvLoaded = true;
+  const has =
+    (env.DATABASE_URL_TEST || env.DATABASE_URL || "").trim().length > 0;
+  if (has) return { loaded: false, reason: "env-present" };
+  if (!existsSync(LOCAL_PG_ENV_PATH)) {
+    return { loaded: false, reason: "no-file" };
+  }
+  for (const line of readFileSync(LOCAL_PG_ENV_PATH, "utf8").split(/\r?\n/)) {
+    if (!line || line.startsWith("#") || !line.includes("=")) continue;
+    const i = line.indexOf("=");
+    const k = line.slice(0, i);
+    const v = line.slice(i + 1);
+    if (!env[k]) env[k] = v;
+  }
+  return { loaded: true, reason: "local-pg.env" };
+}
+
+/** DSN de test: DATABASE_URL_TEST gana; fallback DATABASE_URL; si vacío → local-pg.env. */
 export function resolveTestDatabaseUrl(env = process.env) {
+  loadLocalPgEnvIfNeeded(env);
   return (
     (env.DATABASE_URL_TEST || env.DATABASE_URL || "").trim() || null
   );
@@ -150,7 +217,9 @@ export function buildPoolConfig(connectionString) {
  * @param {typeof import('pg').Pool} [PoolCtor]
  */
 export async function openHarnessPool(connectionString, PoolCtor) {
+  // Contrato rol/DB primero; anti-remoto (solo loopback) después.
   const config = buildPoolConfig(connectionString);
+  assertLocalTestDbUrl(connectionString);
   const Pool =
     PoolCtor ??
     (await import("pg")).default.Pool ??
@@ -176,6 +245,7 @@ export function wasSchemaAppliedThisRun() {
  */
 export function ensureSchemaOnce(connectionString) {
   assertAllowedTestDsn(connectionString);
+  assertLocalTestDbUrl(connectionString);
   if (schemaAppliedThisRun) return { skipped: true };
 
   const bin = join(root, "scripts/dbmate.mjs");

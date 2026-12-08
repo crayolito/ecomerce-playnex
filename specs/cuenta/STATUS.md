@@ -1,0 +1,136 @@
+# STATUS — specs/cuenta
+
+> Feature: Cuenta del cliente + verificacion de correo + recuperacion de contrasena
+> Proyecto: PlayNexStore ecommerce · Fecha: 2026-12-03
+> Fase: SOLO SPECS + enmienda corta correo/captcha.
+> Aprobacion DEV: PENDIENTE · Gate sin sellar (sdd-gate.mjs approve NO se ejecuto).
+
+---
+
+## 1. Estado de los artefactos
+
+| Artefacto | Path | Estado | Contenido |
+|---|---|---|---|
+| Explore | specs/cuenta/explore.md | escrito + enmienda | Schema real, Acceso, front mock, blast radius, riesgo ALTO, Gmail SMTP + Turnstile cerrados |
+| Spec | specs/cuenta/spec.md | escrito + enmienda | D1-D10, MoSCoW, AC, diferidos (migrar vendor = #2), NO VERIFICADO |
+| Design | specs/cuenta/design.md | escrito + enmienda | DDL 0010, puerto correo (vendor Gmail), Turnstile siteverify |
+| Tasks | specs/cuenta/tasks.md | escrito + enmienda | U0-U14, preflight Turnstile/Gmail, tests captcha |
+| Status | specs/cuenta/STATUS.md | este archivo | Cierre + tabla de cruce correo/captcha |
+
+No se escribio codigo de aplicacion. Sin cambios en package.json, schema.sql, .cursor/, Dokploy, ni specs fuera de checkout+cuenta.
+
+---
+
+## 2. Decisiones fijadas (detalle en spec.md)
+
+| # | Decision | Estado |
+|---|---|---|
+| D1 | Login sin verificar permitido; verificacion gatea solo vinculo pedidos invitado | Fijada |
+| D2 | Cambio de correo diferido (#1) | Fijada |
+| D3 | Giftcards = contenido digital entregado de items own_stock/provider_code/provider_topup completed | Fijada |
+| D4 | Registro entra en scope; reusa primitivas de Acceso | Fijada |
+| D5 | Reset: revokeAllSessions + sesion nueva | Fijada |
+| D6 | Cambio password: revoca todas menos la actual (revokeAllSessionsExcept) | Fijada |
+| D7 | Tokens en user_tokens (0010), no en sessions | Fijada |
+| D8 | Politica password 8..128, sin composicion | Fijada |
+| D9 | Envio de correo post-commit, nunca en TX | Fijada |
+| D10 | Registro no auto-loguea: 202 { ok: true } sin cookie | Fijada |
+| D11 | Correo = Gmail SMTP sobre TransactionalEmail; captcha = Cloudflare Turnstile | Fijada (enmienda) |
+
+---
+
+## 3. Riesgos y puntos de atencion
+
+| # | Riesgo | Mitigacion |
+|---|---|---|
+| R1 | Account takeover via reset | Token 32 bytes, hash BD, TTL 30 min, un solo uso, generico, revoke-all, mutation |
+| R2 | Consumo por escaner de correo | Confirmacion POST; render no consume |
+| R3 | IDOR/BOLA en lecturas | Filtro session.userId; RESOURCE_NOT_FOUND |
+| R4 | Fuga contenido entregado | Listado sin contenido; reveal on demand; no-store |
+| R5 | Cache compartida | force-dynamic + no-store |
+| R6 | Llamada externa en TX | Envio post-commit |
+| R7 | Puerto TransactionalEmail sin codigo | Firma alineada; mapper; RECONCILIAR |
+| R8 | Tocar Acceso | Solo agrega revokeAllSessionsExcept |
+| R9 | Gmail SMTP (topes, app password, entregabilidad) | Riesgo aceptado; diferido #2 |
+
+---
+
+## 4. Diferidos (3 / maximo 3)
+
+| # | Item | Motivo | Fase duena | Disparador |
+|---|---|---|---|---|
+| 1 | Cambio de correo | Sub-flujo completo | cuenta (ciclo 2) | Pedido explicito del DEV |
+| 2 | Migrar Gmail SMTP a proveedor transaccional (Postmark/Resend/SES) | Gmail no es transaccional: tope 500/2000 msgs/dia, app password, entregabilidad debil | ops + cuenta | Volumen cerca del tope, fallos repetidos de enlaces, o pedido DEV |
+| 3 | Vinculo masivo/retroactivo de pedidos de invitado | Bulk necesita criterio anti-abuso | checkout | Definicion de Link/claim en Checkout |
+
+Sin mas diferidos.
+
+---
+
+## 5. Preguntas abiertas / NO VERIFICADO
+
+| ID | Pregunta | Estado | Dueno |
+|---|---|---|---|
+| Q-CHECKOUT-EMAIL-PORT | Firma alineada en specs; codigo del puerto aun no existe | NO VERIFICADO (codigo) | Checkout / apply |
+| Q-CHECKOUT-LINK-CLAIM | Contrato Link/claim y EMAIL_NOT_VERIFIED | NO VERIFICADO | Checkout |
+| Q-MIGRATION-0009 | Slot 0009 sin asignar | NO VERIFICADO | DEV |
+| Q-ORDERS-CURRENCY | orders.currency BOB\|USD (Checkout 0004) | NO VERIFICADO | Checkout |
+| Q-ENTREGA-FLATTEN-EXPORT | Si flattenForView de Entrega es importable | NO VERIFICADO | Entrega |
+
+Resueltas (quitadas): Q-EMAIL-VENDOR, Q-TURNSTILE-KEYS.
+
+Nombres env Turnstile site/secret = NO VERIFICADO (tabla de cruce; no es pregunta abierta de vendor).
+
+---
+
+## 6. Desalineaciones / reconciliaciones
+
+1. Checkout — firma TransactionalEmail alineada; codigo aun no existe → RECONCILIAR en apply.
+2. Checkout recover — comparte Turnstile; modulo unico.
+3. Entrega-chat — reusa flattenForView y /chat/[id].
+4. Pagos — billetera solo lectura.
+5. Acceso — unico cambio aditivo: revokeAllSessionsExcept.
+6. sdd.paths.json — falta senal features/cuenta (apply).
+7. schema.sql canonico — no se actualiza en esta fase.
+8. Deuda Acceso (rate-limit multi-replica) — sigue de Acceso.
+
+---
+
+## 7. Tabla de cruce final (correo + captcha · Checkout ↔ Cuenta)
+
+| Tema | Valor cerrado |
+|---|---|
+| Correo | Gmail SMTP implementa el puerto TransactionalEmail. Envio post-commit (nunca en TX). Variables verificadas en .env.example: SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS. From distinto de SMTP_USER = NO VERIFICADO. |
+| Riesgo Gmail | Aceptado. Topes (ventana 24 h): 500 msgs (Gmail personal / Workspace trial) o 2000 (Workspace pago); 100 destinatarios por mensaje SMTP. SMTP_PASS = app password (2FA). Entregabilidad debil de enlaces verificacion/reset/credencial. Tipo de cuenta real = NO VERIFICADO. Fuentes: Google IMAP/SMTP docs (2026-11-03), limites Workspace. |
+| Diferido migrar vendor | Diferido #2 de specs/cuenta: cambiar a Postmark/Resend/SES. Dueno ops + cuenta. Disparador: volumen cerca del tope, fallos repetidos de enlaces (rebote/spam), o pedido DEV antes de escalar. |
+| Captcha | Cloudflare Turnstile. Modulo unico dueno Checkout: src/features/checkout/lib/turnstile/verify.ts. Endpoint: POST https://challenges.cloudflare.com/turnstile/v0/siteverify (secret + response; remoteip opcional). Fallo → CAPTCHA_FAILED (422). Superficies: Checkout guest create + recover; Cuenta registro + olvide contrasena. Nombres env site/secret = NO VERIFICADO; sin secret ⇒ falla cerrada, sin bypass. |
+| Puerto | Firma de specs/cuenta/design.md §5, copiada en specs/checkout/design.md. Un solo puerto; Cuenta consume (mapper si hace falta; sin fork). |
+
+---
+
+## 8. Verificacion de la fase
+
+| Check | Resultado |
+|---|---|
+| Solo specs/cuenta (+ specs/checkout en esta enmienda) | OK |
+| package.json / db / schema.sql / .cursor / Dokploy intactos | OK |
+| Gate sellado | NO (lo sella el DEV) |
+| sdd-apply | NO (sesion nueva) |
+
+---
+
+## 9. Proximos pasos (fuera de esta sesion)
+
+1. DEV revisa explore → spec → design → tasks y responde §5.
+2. DEV aprueba y sella: node .cursor/scripts/sdd/sdd-gate.mjs approve specs/cuenta.
+3. Sesion nueva de apply (U0 → U1).
+4. Cierre: sdd-verify + mutation + STATUS con evidencia.
+
+---
+
+## 10. Lectura
+
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
+
+Referencias: specs/cuenta/{explore,spec,design,tasks}.md, specs/checkout/{spec,design,STATUS}.md, .env.example.

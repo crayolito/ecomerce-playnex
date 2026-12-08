@@ -124,6 +124,19 @@ test("AC-T1 CONNECT: matriz 5 roles × bases (GATED sin playnex_test)", async (t
   const { pool } = opened;
 
   try {
+    const roleNames = CONNECT_MATRIX.map((row) => row.role);
+    const present = await pool.query(
+      `SELECT rolname FROM pg_roles WHERE rolname = ANY($1::text[])`,
+      [roleNames],
+    );
+    if (present.rowCount !== roleNames.length) {
+      console.log(
+        "PG_GRANTS_FIXTURE_GATED: matriz 5 roles incompleta en PG local Docker — CONNECT diferido (solo VPS/fixture completo).",
+      );
+      t.skip("matriz de roles CONNECT ausente en PG local");
+      return;
+    }
+
     for (const row of CONNECT_MATRIX) {
       for (const db of row.allow) {
         const r = await pool.query(
@@ -168,20 +181,27 @@ test("AC-T1 allowlist DELETE + TRUNCATE vía playnex_grants_probe (GATED)", asyn
       return;
     }
 
+    // Allowlist: mismos privilegios en una TX (sin error → TX sigue viva).
     await withTestTransaction(pool, async (client) => {
       await client.query(`SET LOCAL ROLE ${GRANTS_PROBE_ROLE}`);
-
       for (const table of ALLOWLIST_DELETE) {
         // DELETE 0 filas = privilegio OK (no insufficient_privilege)
         await client.query(`DELETE FROM ${table} WHERE false`);
       }
+    });
 
+    // Cada assert negativo en SU propia TX: un error PG aborta la TX (25P02).
+    await withTestTransaction(pool, async (client) => {
+      await client.query(`SET LOCAL ROLE ${GRANTS_PROBE_ROLE}`);
       await assert.rejects(
         () => client.query(`DELETE FROM categories WHERE false`),
         (err) => isInsufficientPrivilege(err),
         "DELETE fuera de allowlist → insufficient_privilege",
       );
+    });
 
+    await withTestTransaction(pool, async (client) => {
+      await client.query(`SET LOCAL ROLE ${GRANTS_PROBE_ROLE}`);
       await assert.rejects(
         () => client.query(`TRUNCATE TABLE categories`),
         (err) => isInsufficientPrivilege(err),

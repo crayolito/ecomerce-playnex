@@ -3,6 +3,7 @@ import type {
   Product,
   ProductPlatform,
 } from "../../../../data/shop-home.types";
+import { amountToCents } from "../../../lib/currency/money";
 
 export type SortKey =
   | "relevancia"
@@ -60,13 +61,13 @@ export function filterAndSortProducts(
     }
     if (
       filters.priceMinCents !== null &&
-      product.price.amountCents < filters.priceMinCents
+      amountToCents(product.price.amount) < filters.priceMinCents
     ) {
       return false;
     }
     if (
       filters.priceMaxCents !== null &&
-      product.price.amountCents > filters.priceMaxCents
+      amountToCents(product.price.amount) > filters.priceMaxCents
     ) {
       return false;
     }
@@ -84,7 +85,7 @@ export function filterAndSortProducts(
 
   if (filters.sort === "precio-asc") {
     sorted.sort((a, b) => {
-      const byPrice = a.price.amountCents - b.price.amountCents;
+      const byPrice = amountToCents(a.price.amount) - amountToCents(b.price.amount);
       return byPrice !== 0 ? byPrice : compareByName(a, b);
     });
     return sorted;
@@ -92,7 +93,7 @@ export function filterAndSortProducts(
 
   if (filters.sort === "precio-desc") {
     sorted.sort((a, b) => {
-      const byPrice = b.price.amountCents - a.price.amountCents;
+      const byPrice = amountToCents(b.price.amount) - amountToCents(a.price.amount);
       return byPrice !== 0 ? byPrice : compareByName(a, b);
     });
     return sorted;

@@ -232,7 +232,24 @@ CREATE TABLE product_variants (
                             ('own_stock', 'manual_chat', 'provider_code', 'provider_topup')),
   provider_variant_id     uuid REFERENCES provider_variants(id),
   price_mode              text NOT NULL CHECK (price_mode IN ('fixed', 'commission')),
-  list_price              numeric(14,2) NOT NULL CHECK (list_price >= 0),  -- Bs; en 'commission' lo recalcula el sync
+  list_price              numeric(14,2) NOT NULL CHECK (list_price >= 0),  -- LEGADO; backfill BOB slots
+  -- 0003_catalogo_precios: 4 slots (client/reseller × BOB/USD), manual|derived
+  price_client_bob_mode         text NOT NULL DEFAULT 'manual'
+                                  CHECK (price_client_bob_mode IN ('manual', 'derived')),
+  price_client_bob_amount       numeric(14,2) CHECK (price_client_bob_amount IS NULL OR price_client_bob_amount >= 0),
+  price_client_bob_margin_pct   numeric(8,4) CHECK (price_client_bob_margin_pct IS NULL OR price_client_bob_margin_pct >= 0),
+  price_client_usd_mode         text NOT NULL DEFAULT 'manual'
+                                  CHECK (price_client_usd_mode IN ('manual', 'derived')),
+  price_client_usd_amount       numeric(14,2) CHECK (price_client_usd_amount IS NULL OR price_client_usd_amount >= 0),
+  price_client_usd_margin_pct   numeric(8,4) CHECK (price_client_usd_margin_pct IS NULL OR price_client_usd_margin_pct >= 0),
+  price_reseller_bob_mode       text NOT NULL DEFAULT 'manual'
+                                  CHECK (price_reseller_bob_mode IN ('manual', 'derived')),
+  price_reseller_bob_amount     numeric(14,2) CHECK (price_reseller_bob_amount IS NULL OR price_reseller_bob_amount >= 0),
+  price_reseller_bob_margin_pct numeric(8,4) CHECK (price_reseller_bob_margin_pct IS NULL OR price_reseller_bob_margin_pct >= 0),
+  price_reseller_usd_mode       text NOT NULL DEFAULT 'manual'
+                                  CHECK (price_reseller_usd_mode IN ('manual', 'derived')),
+  price_reseller_usd_amount     numeric(14,2) CHECK (price_reseller_usd_amount IS NULL OR price_reseller_usd_amount >= 0),
+  price_reseller_usd_margin_pct numeric(8,4) CHECK (price_reseller_usd_margin_pct IS NULL OR price_reseller_usd_margin_pct >= 0),
   commission_pct          numeric(7,2) CHECK (commission_pct >= 0),        -- NULL => default global
   cost_amount             numeric(14,4) CHECK (cost_amount >= 0),
   cost_currency           char(3) CHECK (cost_currency IN ('USD', 'BOB')),

@@ -1,0 +1,298 @@
+# Spec — Admin (superficie restante)
+
+> Feature: `admin` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-03
+> Fuente: `specs/admin/explore.md` (evidencia del repo) + decisiones cerradas del DEV.
+> **Única escritura de esta fase:** artefactos en `specs/admin/`. Sin código, sin `package.json`, sin `schema.sql`, sin `.cursor/`, sin Dokploy, sin `sdd-gate approve`, sin `sdd-apply`.
+> **Aprobación DEV: PENDIENTE** · **Gate sin sellar**.
+
+---
+
+## 1. Paths en scope
+
+- `src/features/admin/**` (components existentes + nueva capa `data/`, `actions/`, `domain/`, `application/`, `ports/`)
+- `src/app/(admin)/admin/**` (las 5 rutas huérfanas + layout/authz)
+- `src/lib/errors/codes.ts` (solo **agregar** codes; no renombrar existentes)
+- `src/features/product-detail/lib/format-variant-price.ts` y formateadores afines (**solo lectura/consumo**)
+- `data/admin*.ts` (retirar mocks de las 5 superficies huérfanas; **no** se editan acá)
+- `tests/admin/**`
+- `specs/admin/**`
+- **Migración `db/migrations/0009_*`**: solo si el apply la demuestra necesaria (§9). Si no, el número se libera.
+
+**Fuera de scope (se referencia, no se toca):** `features/catalogo|productos` (Catálogo `0003`), `features/entrega|chat` (`0007`), `features/pagos` (`0005`), `features/antifraude` (`0006`), `features/vemper` (`0008`), `features/cuenta` (`0010`), `schema.sql` canónico, migraciones `0001`–`0008` y `0010`.
+
+---
+
+## 2. Problema
+
+El panel admin existe **solo como maqueta**: las rutas renderizan datos de `data/admin.ts`, el `layout.tsx` inyecta `adminMocks.session` y `AdminGuard` es un guard de cliente (`router.replace("/login")`). No hay `src/app/api/`, no hay capa de datos admin, y varias acciones del mock son **inaceptables en producción** (borrar pedidos/clientes, "marcar pagado", cambiar estado de pedido).
+
+Además, sin **inventario de stock propio** la tienda no puede cumplir su primer hito: `own_stock` no tendría unidades `available`, y Entrega no tendría qué descifrar. Entrega `0007` dejó `Q-STOCK-PAYLOAD-SHAPE` **NO VERIFICADO** y hace *passthrough*; esa forma y su límite deben cerrarse aquí.
+
+Falta también la operación diaria: listar/depurar pedidos con `needs_attention`, gestionar clientes y revendedores, ver un dashboard con métricas reales (sin mezclar monedas) y una configuración consolidada que no duplique a Catálogo/Antifraude.
+
+---
+
+## 3. Decisiones cerradas (no reabrir sin enmienda)
+
+| # | Decisión |
+|---|---|
+| **D1** | **Un solo administrador.** Sin `permissions[]` ni roles admin granulares. Toda mutación exige `role === 'admin'` verificado **en servidor**, rate limit y `audit_log`. |
+| **D2** | **Payload de unidad v1** = `{ "v": 1, "fields": [ { "label": string, "value": string } ] }`. Es el mismo formato `{label,value}` que ya usa la entrega manual, así Entrega lo muestra sin trabajo extra. |
+| **D3** | **Importación:** una línea (o fila CSV) = una unidad. Una sola columna → un campo con label `"Código"`. CSV con cabecera → las labels salen de la cabecera (sirve para código+PIN, correo+clave). |
+| **D4** | **Límites del payload:** ≤ 20 campos por unidad; `value` ≤ 2000 caracteres; `label` ≤ 40 caracteres; blob JSON total ≤ 4096 bytes (4 KiB). |
+| **D5** | **`content_hash`** = HMAC-SHA256 sobre el contenido **normalizado** (trim + NFC + orden fijo de campos) con una **clave derivada aparte** de la de cifrado (HKDF-SHA256 del key activo, `info` dedicado `playnex:stock:content-hash:v1`). **Nunca** se reutiliza la clave AES-GCM. |
+| **D6** | **Cifrado:** se reusa el **cargador único server-only** de Entrega (Unidad 0, `src/lib/crypto/data-keyring.ts`) y su `encodeKeyringBlob`/`decodeKeyringBlob`. **No** se crea otro cargador. **No** se agregan columnas para versionar la clave: la versión vive en el blob del keyring. |
+| **D7** | **Estado de unidad:** se importa `available`; se anula a `void` **con motivo obligatorio**; `reserved`/`delivered` **no** se anulan desde admin. **Nunca se borra** una unidad. |
+| **D8** | **Cancelación manual de pedido** (`pending_payment`): **diferida** (DIF-1). Motivo: carrera con Pagos (si el cliente paga o se confirma el QR mientras se cancela, queda dinero cobrado sobre un pedido cancelado). El pedido ya expira solo y Checkout libera el stock. Después del pago, se resuelve por reembolso. |
+| **D9** | **El admin no cambia el estado del pedido.** Solo **despeja** `needs_attention` (que Pagos/Entrega/Antifraude elevan) con audit. Estados `paid`/`fulfilling`/`completed` tienen dueño en las fases vecinas. |
+| **D10** | **Revocar revendedor** ⇒ `revokeAllSessions(userId)` + invalidar caché de precios por rol (`catalog:price*`). **Suspender** ⇒ `revokeAllSessions`. **Autorizar/ascender** a revendedor **no** revoca sesiones (el rol se relee por request). |
+| **D11** | **Anonimización:** el listado **respeta** `users.anonymized_at` (oculta el email y deshabilita acciones). La **acción** de anonimizar queda diferida (DIF-2). |
+| **D12** | **Nada se borra.** Soft delete donde el schema lo permite (`users.deleted_at`, `product…deleted_at`); en el resto, estados (`void`, `cancelled`, `rejected`). |
+| **D13** | **Admin no ve contenido entregado**: nunca `stock_units.payload_enc`, `deliveries.content_enc` ni créditos entregados. Ve metadatos de unidades (id, estado, fechas) y estados de entrega. |
+| **D14** | **Dinero** siempre `numeric` (string en DTO), **nunca** float; **todo** en UTC (`timestamptz`). Ventas **por moneda**, sin sumar BOB con USD. |
+| **D15** | **Sin API externa dentro de una transacción.** La importación cifra/hashea **local** (no es API externa); no se llama a Vemper ni a pasarelas desde admin. |
+
+---
+
+## 4. Scope (MoSCoW)
+
+### Must
+
+- **INV — Inventario / stock propio**
+  - Importación por pegado/CSV por variante `own_stock`, con parseo, validación y rechazo por fila en `stock_import_batches.errors` (`jsonb`).
+  - Cifrado (`payload_enc`) con el keyring de Entrega; `content_hash` HMAC con clave derivada; dedupe idempotente por `UNIQUE (variant_id, content_hash)`.
+  - Listado por variante con conteos `available/reserved/delivered/void` y umbral de stock bajo desde `store_settings.low_stock_threshold`; **sin** contenido en claro.
+  - Anulación de unidad `available` con motivo (nunca borrar).
+- **ORD — Pedidos admin**
+  - Listado paginado con filtros (estado, `needs_attention`, moneda, email) y detalle **sin** contenido entregado.
+  - Acción **despejar `needs_attention`** con audit; no re-eleva.
+  - Enlaces (no ejecución) a conversación (Entrega `0007`) y a reembolso (Pagos `0005`).
+- **CLI — Clientes / revendedores**
+  - Listado paginado con filtros (rol, estado) y gasto **por moneda** (sin mezclar).
+  - Suspender/reactivar; autorizar/revocar revendedor respetando `ck_reseller_authorized` y `ck_reseller_not_self`; revocación de sesiones y caché según D10.
+  - Respeto de `anonymized_at` y `deleted_at` (solo lectura/masking).
+- **DASH — Dashboard**
+  - Pedidos por estado; ventas **por moneda** (BOB y USD separadas); ítems `awaiting_manual` vencidos; stock bajo; saldo del proveedor; cola antifraude; aviso de tipo de cambio faltante.
+- **CFG — Configuración consolidada**
+  - Índice de qué setting edita qué pantalla (sin duplicar Catálogo A4/A-FX ni Antifraude); editable aquí **solo** lo que pertenece a admin (`low_stock_threshold`); aviso visible si no hay tipo de cambio.
+- **SEC — Transversal**
+  - Authz `admin` en servidor en **cada** acción; rate limit; `audit_log` sin datos sensibles; IDOR/BFLA testeados; DTO allowlist; `no-store`.
+- **WIRE — Authz real del panel**
+  - Reemplazar `adminMocks.session`/`AdminGuard` mock por `getSession()` real en servidor (layout/RSC) + guard de servidor; el guard de cliente queda como UX, **nunca** como frontera.
+
+### Should
+
+- Historial de lotes de importación por variante (últimos N con sus contadores y errores descargables como texto/JSON en pantalla).
+- Conteo de unidades por lote en el listado.
+- Búsqueda server-side por `public_code` y `guest_email` en pedidos.
+
+### Could
+
+- Exportar el resultado de una importación (rechazos) a CSV.
+- Filtro de rango de fechas en pedidos y clientes.
+
+### Won't (este ciclo)
+
+- Cancelar pedidos `pending_payment` desde admin (D8 / DIF-1).
+- Anonimizar usuarios desde admin (D11 / DIF-2).
+- Cambiar estado de pedido, "marcar pagado", borrar pedidos/clientes (D9/D12).
+- Ver/descargar contenido entregado (D13).
+- Editar `exchange_rates`, `fraud_settings`, `price_rounding_step`, `chat_*` desde esta pantalla (dueños: Catálogo/Antifraude/Entrega).
+- Home dinámico, cuenta del cliente, verificación de correo (otras sesiones).
+- Proveedores: se **referencia** la superficie de Vemper `0008`.
+- Permisos granulares / multi-admin.
+- Adapter real de proveedor o cualquier llamada externa.
+
+---
+
+## 5. Criterios de aceptación
+
+### 5.1 INV — Inventario / stock propio
+
+1. **AC-INV-1 (contrato v1)** Una unidad se cifra desde `{ v: 1, fields: [{ label, value }] }`; `v` es `1`; `fields` tiene 1..20 entradas; cada `label` es string no vacío ≤ 40 tras trim; cada `value` es string no vacío ≤ 2000 tras trim; el JSON serializado ≤ 4096 bytes.
+2. **AC-INV-2 (parseo — una columna)** Texto pegado sin delimitador (ni `,` ni `;` ni tab): cada línea no vacía produce una unidad con un único campo `{ label: "Código", value: <línea> }`.
+3. **AC-INV-3 (parseo — CSV con cabecera)** Si la primera línea tiene ≥ 2 columnas y es cabecera: las labels salen de la cabecera (trim; no vacías; sin duplicados); cada fila siguiente produce una unidad con un campo por columna en orden. Filas con nº de columnas ≠ cabecera → rechazada. CSV entrecomillado (RFC 4180 básico: comillas dobles, comas y saltos dentro de comillas) es soportado.
+4. **AC-INV-4 (rechazo por fila)** Toda fila inválida (payload vacío, > 20 campos, label > 40, value > 2000, blob > 4096, columnas inconsistentes, JSON no serializable) **no** aborta el lote: se rechaza y se registra en `stock_import_batches.errors` (jsonb) con `{ row: <n>, reason: <code>, detail?: <sin contenido> }`. `total_rows/valid_rows/rejected_rows` cuadran (`valid + rejected = total`).
+5. **AC-INV-5 (cifrado)** `payload_enc` se produce con el cargador único de Entrega (Unidad 0). **No** existe un segundo lector de `PLAYNEX_DATA_KEYRING`. Sin clave/`:keyring` inválido → error tipado (`CONFIG_MISSING`/`KEYRING_INVALID`) y **cero** unidades insertadas (no se finge importación).
+6. **AC-INV-6 (hash)** `content_hash = HMAC-SHA256(k_hash, canonical_v1)` donde `canonical_v1` aplica trim + NFC a `label`/`value`, ordena `fields` por (`label`, `value`) y serializa determinísticamente; `k_hash = HKDF-SHA256(ikm = clave activa, info = "playnex:stock:content-hash:v1")`. Test: dos importaciones del mismo contenido normalizado con espacios distintos (trim) generan el **mismo** hash; cambiar un `value` genera otro; **`k_hash ≠ clave de cifrado`** (test explícito de separación de propósito).
+7. **AC-INV-7 (idempotencia)** Reimportar el mismo contenido en la misma variante no inserta duplicados: `INSERT ... ON CONFLICT (variant_id, content_hash) DO NOTHING`. Los duplicados cuentan como `rejected` con `reason: "DUPLICATE"` (no como error de validación). Dos importaciones concurrentes del mismo contenido dejan **exactamente una** unidad (test de concurrencia).
+8. **AC-INV-8 (atomicidad del lote)** La creación del lote y la inserción de las unidades válidas ocurren en **una** transacción; si la TX falla, no queda lote huérfano ni unidades parciales. La fila de lote se inserta con sus contadores finales.
+9. **AC-INV-9 (límites de lote)** Un lote acepta hasta **1000 filas**; por encima → `STOCK_IMPORT_TOO_LARGE` (no se procesa) y no se inserta nada.
+10. **AC-INV-10 (listado)** El listado por variante devuelve `available/reserved/delivered/void` y `isLowStock` (ver AC-INV-11) **sin** `payload_enc`, sin contenido, sin `content_hash` en claro. Paginado en servidor.
+11. **AC-INV-11 (stock bajo)** `isLowStock = available_count < store_settings.low_stock_threshold`. El valor sale de BD (default `3`), **no** de una constante de mock. Cambiar el setting cambia `isLowStock` en la siguiente lectura.
+12. **AC-INV-12 (anular)** Solo unidades `available` pasan a `void` con `void_reason` no vacío (≤ 500) y `order_item_id` NULL (respeta `ck_stock_status_link`). Anular `reserved`/`delivered`/`void` → `STOCK_UNIT_NOT_VOIDABLE` (409). Unidad inexistente → `STOCK_UNIT_NOT_FOUND` (404). Nunca `DELETE`.
+13. **AC-INV-13 (sole un tipo)** Solo variantes `fulfillment_type='own_stock'` aceptan importación/anulación; otra → `STOCK_VARIANT_NOT_OWN_STOCK` (422).
+14. **AC-INV-14 (authz/RL/audit)** Importar y anular exigen `role === 'admin'` en servidor, rate limit y `audit_log` (`stock.import`, `stock.unit.void`) con `before/after` **sin** contenido ni `payload_enc`.
+15. **AC-INV-15 (render compatible)** El envelope v1 se presenta al cliente como pares `{label, value}` (misma presentación que la entrega manual). Requiere que `flattenForView` de Entrega `0007` reconozca `units[].fields` (RECONCILIAR-2 en `design.md` §13). Test de contrato: unidad importada ⇒ filas label/value en el render, **sin** mostrar `v` ni JSON crudo.
+
+### 5.2 ORD — Pedidos admin
+
+15. **AC-ORD-1 (listado)** Paginado en servidor con filtros combinables: `status` (enum del schema), `needs_attention` (bool), `currency` (BOB/USD cuando `0004` exista; hoy BOB), y búsqueda por email (`guest_email` o `users.email`). Orden por `created_at DESC, id`.
+16. **AC-ORD-2 (detalle sin contenido)** El detalle incluye pedido (`public_code`, `status`, `currency`, `subtotal`, `discount_total`, `total`, `needs_attention`, fechas), ítems (snapshot, `quantity`, `unit_price`, `line_total`, `fulfillment_status`, `failure_reason` interno) y pagos (método, estado, montos). **Nunca** `deliveries.content_enc`, `stock_units.payload_enc` ni créditos.
+17. **AC-ORD-3 (despejar `needs_attention`)** Acción `UPDATE orders SET needs_attention = false WHERE id = $1 AND needs_attention = true`. Si ya es `false` → **idempotente** (no error, no-op con audit opcional). Exige un `reason` no vacío (≤ 300) y escribe `audit_log` (`order.attention.clear`) con `{reason}` (sin email). `order` inexistente → `ORDER_NOT_FOUND` (404).
+18. **AC-ORD-4 (no mutar estado)** Ninguna acción admin cambia `orders.status` ni `order_items.fulfillment_status`. Cualquier intento en el wire se rechaza por allowlist (`ORDER_STATUS_READONLY`).
+19. **AC-ORD-5 (cancelación diferida)** No existe acción de cancelación manual en este ciclo. La spec documenta el motivo (D8) y la condición de retomada: solo si no hay `payments` en `created|pending`, `UPDATE ... WHERE status='pending_payment'`, liberar stock vía `StockReleasePort` (Checkout) y audit.
+20. **AC-ORD-6 (enlaces)** El DTO expone `conversationId` (si existe una conversación del pedido, Entrega `0007`) y `refundIds`/`hasRefund` (Pagos `0005`) como **referencias**; no se ejecuta reembolso desde admin.
+
+### 5.3 CLI — Clientes / revendedores
+
+21. **AC-CLI-1 (listado)** Paginado en servidor; filtros por `role` y `status`; muestra `id`, nombre, email (o enmascarado), rol, estado, `created_at`, `last_login_at`. Orden por `created_at DESC, id`.
+22. **AC-CLI-2 (masking)** Si `anonymized_at IS NOT NULL`, el email se muestra enmascarado (`a***@dominio`) y las acciones de rol/estado se deshabilitan con `USER_ACTION_NOT_ALLOWED`. Si `deleted_at IS NOT NULL`, el usuario no se lista por defecto (o se lista marcado y sin acciones).
+23. **AC-CLI-3 (suspender/reactivar)** `UPDATE users SET status='suspended' WHERE id=$1 AND role <> 'admin' AND id <> $actor AND deleted_at IS NULL AND anonymized_at IS NULL`. Reactivar: `status='active'` con las mismas guardas. No se puede suspender al admin ni a uno mismo → `USER_ACTION_NOT_ALLOWED` (403). Usuario inexistente → `USER_NOT_FOUND` (404).
+24. **AC-CLI-4 (suspender revoca)** Suspender ejecuta `revokeAllSessions(userId)` (misma operación o post-commit garantizado). Test: tras suspender, `getSession` con el token previo devuelve `null` **y** la fila de sesión queda `revoked_at` no nulo.
+25. **AC-CLI-5 (autorizar revendedor)** `UPDATE users SET role='reseller', reseller_authorized_by=$actor, reseller_authorized_at=now() WHERE id=$1 AND role='customer' AND id <> $actor AND deleted_at IS NULL AND anonymized_at IS NULL AND status='active'`. Cumple `ck_reseller_authorized` y `ck_reseller_not_self`. Estado no esperado → `RESELLER_STATE_INVALID` (409). Autorizarse a sí mismo → `USER_ACTION_NOT_ALLOWED`.
+26. **AC-CLI-6 (revocar revendedor)** `UPDATE users SET role='customer', reseller_authorized_by=NULL, reseller_authorized_at=NULL WHERE id=$1 AND role='reseller'`. Después: `revokeAllSessions(userId)` + invalidación del tag de precios por rol (vía puerto, ver design). Test: el siguiente cálculo de precio deja de usar el descuento de revendedor; la sesión previa queda revocada.
+27. **AC-CLI-7 (sin secretos)** El DTO nunca incluye `password_hash`, tokens, hashes ni `sessions`. `audit_log` de cambios de rol/estado guarda solo `{role, status, reseller_authorized_at}` (sin email ni nombre).
+28. **AC-CLI-8 (gasto por moneda)** El total gastado se calcula **por moneda** (`orders.currency`), sumando solo pedidos en estados con dinero real (`paid|fulfilling|completed`). Nunca se suman BOB con USD ni se incluyen `cancelled`/`expired`/`pending_payment`.
+
+### 5.4 DASH — Dashboard
+
+29. **AC-DASH-1 (pedidos por estado)** Conteo por `status` en una ventana definida (p. ej. últimos 30 días, parámetro en servidor) + total de `needs_attention`.
+30. **AC-DASH-2 (ventas por moneda)** Dos cifras **separadas**: ventas BOB y ventas USD (cuando `0004` exista), excluyendo `cancelled`/`expired`/`pending_payment`. Test: un pedido USD no incrementa el total BOB ni al revés. Valores `numeric` (string) sumados en SQL, nunca float.
+31. **AC-DASH-3 (manual vencidos)** Conteo de `order_items.fulfillment_status='awaiting_manual'` con `updated_at <= now() - manual_fulfillment_alert_minutes` (setting de Entrega `0007`; fallback no inventado: si la migración `0007` no está aplicada, el bloque se muestra como "no disponible").
+32. **AC-DASH-4 (stock bajo)** Conteo de variantes `own_stock` con `available_count < low_stock_threshold`.
+33. **AC-DASH-5 (saldo proveedor)** Último `provider_balance_last_usd` (Vemper `0008`) + estado de alerta; si la columna no existe (migración no aplicada) → "no disponible", nunca un valor inventado.
+34. **AC-DASH-6 (cola antifraude)** Conteo de decisiones abiertas delay/hold (Antifraude `0006`); si no existe la tabla → "no disponible".
+35. **AC-DASH-7 (FX faltante)** Si no hay fila en `exchange_rates`, banner visible "Tipo de cambio no cargado" con enlace a la pantalla dueña (Catálogo A-FX). No se inventa una tasa.
+36. **AC-DASH-8 (server-side, sin mezcla)** Todas las métricas se calculan en servidor, `no-store`, sin `'use cache'` y sin precios de revendedor mezclados con precios de cliente (usa `orders.total` congelado, no el resolver de Catálogo).
+
+### 5.5 CFG — Configuración consolidada
+
+37. **AC-CFG-1 (dueño único por setting)** Existe una **tabla de propiedad** visible: `price_rounding_step` → Catálogo A4; `exchange_rates` → Catálogo A-FX; `fraud_settings` → Antifraude; `chat_*`/`manual_fulfillment_alert_minutes` → Entrega; `reservation_ttl_minutes` → Checkout; `provider_low_balance_usd` → Vemper; `low_stock_threshold` → Admin (esta fase). Ninguna pantalla duplica el editor de otra.
+38. **AC-CFG-2 (editable aquí)** Solo `store_settings.low_stock_threshold` se edita en `/admin/configuracion` (entero ≥ 0). El resto se muestra en **solo lectura** con enlace a su pantalla dueña.
+39. **AC-CFG-3 (aviso FX)** El bloque de tipo de cambio muestra la tasa vigente o, si no hay ninguna, el aviso de AC-DASH-7.
+40. **AC-CFG-4 (validación/audit)** Cambio de setting: validación entera en servidor, `updated_by`/`updated_at`, rate limit y `audit_log` (`settings.update`) con `before/after` acotado al campo.
+
+### 5.6 SEC / PROC — Transversal
+
+41. **AC-SEC-1 (BFLA)** Toda acción/RSC admin: `getSession()` en servidor; `null` → `UNAUTHENTICATED` (401); `role !== 'admin'` → `FORBIDDEN` (403). **Ninguna** decisión de authz se toma en cliente.
+42. **AC-SEC-2 (rate limit)** Toda mutación admin aplica `checkRateLimit` con clave por acción+actor (`admin:stock-import:*`, `admin:stock-void:*`, `admin:order-attention:*`, `admin:user-role:*`, `admin:user-status:*`, `admin:settings:*`); excedido → `RATE_LIMITED` + `Retry-After` en HTTP.
+43. **AC-SEC-3 (audit sin sensibles)** `audit_log` en **toda** mutación con `actor_type='user'`, `actor_user_id` de la sesión, `entity_type`, `entity_id`, `before/after` allowlist, `ip`. **Prohibido**: contenido entregado, `payload_enc`, `content_hash` en claro, `password_hash`, tokens, email/nombre en `before/after`.
+44. **AC-SEC-4 (IDOR/BFLA por acción)** Cada acción admin tiene tests: sin sesión → 401; `customer`/`reseller` → 403; admin con input manipulado (id de otro recurso / campos extra) → allowlist/guardas. Para `user-*`: admin no puede actuar sobre su propio id ni sobre el admin.
+45. **AC-SEC-5 (mass assignment)** Las escrituras usan **allowlist de campos**; nunca el body completo al ORM/SQL. Campos desconocidos se ignoran o rechazan (`VALIDATION_FAILED`).
+46. **AC-SEC-6 (sin contenido)** Audit, logs y DTO de admin no exponen contenido entregado (AC-D13).
+47. **AC-SEC-7 (sin API externa en TX)** Ninguna operación admin llama a servicios externos dentro de una TX (la importación cifra/hashea localmente).
+48. **AC-SEC-8 (timestamps/dinero)** Todo `timestamptz` en UTC; sumas monetarias con `numeric` en SQL y serialización a string en el DTO; cero `float`.
+49. **AC-PROC-1 (gate)** `sdd-apply` **NO** arranca hasta (a) OK DEV a esta spec y (b) `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/admin`. Esta sesión **no** corre approve ni apply.
+
+---
+
+## 6. Testing — escala y segundo eje (fuente única: constitución → Testing)
+
+| Módulo | Nivel | Segundo eje | Mutation |
+|---|---|---|---|
+| Parseo de importación (1 col / CSV / cabecera / filas inválidas) | **3** | contrato (envelope v1), bordes (20 campos, 4 KiB, 1000 filas) | **Sí** |
+| Cifrado + `content_hash` (HKDF, separación de claves) | **3** | invariantes (mismo contenido ⇒ mismo hash; `k_hash ≠ k_enc`) | **Sí** |
+| Insert idempotente / concurrencia de import | **3** | **concurrencia** (2 importaciones → 1 unidad) | **Sí** |
+| Anulación de unidad (estados) | **3** | invariantes (`available`→`void`; nunca `reserved`/`delivered`) | **Sí** |
+| Cambios de rol/estado de usuario | **3** | **concurrencia** + contrato (constraints `ck_reseller_*`) | **Sí** |
+| Despeje `needs_attention` | 2–3 | invariante (no re-eleva; monótono hacia abajo solo admin) | No |
+| Dashboard (ventas por moneda) | **3** | invariante (no mezcla BOB/USD; excluye estados sin dinero) | **Sí** |
+| Config (`low_stock_threshold`) | 2 | contrato | No |
+| Authz de cada acción (IDOR/BFLA) | 2–3 | contrato de error (401/403/404/409) | No |
+
+- **Mutation obligatoria** en: importación/cifrado/hash de stock (AC-INV-2..8) y cambios de rol (AC-CLI-3..6). Si Stryker no está configurado, `verify` ofrece setup una vez sin bloquear el archive; los tests de comportamiento nivel 3 siguen siendo obligatorios.
+- **BD de tests:** efímera local Docker / `playnex_test` (gated). **QA = PROD prohibido**: nunca target de tests. Los tests de UI/sesión con PG quedan gated si no hay túnel, documentado.
+- **IDOR/BFLA:** matriz por acción (AC-SEC-4) ejecutada como suite explícita.
+
+---
+
+## 7. Seguridad situacional (disparada)
+
+| Señal | Control |
+|---|---|
+| API admin (mutaciones) | Rol admin server-side + rate limit + audit |
+| Subida/pegado de archivo | Validación de tamaño (filas y bytes), parseo sin ejecutar, sin path traversal (no se guarda el archivo) |
+| Cifrado en reposo | AES-GCM con keyring único; HMAC con clave derivada (separación de propósito) |
+| Roles / sesiones | Cambio de rol invalidando sesiones/caché; fail-closed de Acceso |
+| IDOR/BOLA | Acciones sobre usuarios: guardas self/admin/deleted/anonymized; objetos inexistentes → 404 sin filtrar |
+| DTO | Allowlist de lectura; jamás contenido ni secretos |
+| Inputs | Validación en frontera (Zod o equivalente), allowlist de campos, límites de longitud |
+| Logs | Eventos de seguridad (authz denegada, cambio de rol, suspensión, importación, anulación) sin secretos ni contenido |
+
+---
+
+## 8. Códigos de error nuevos (RFC 9457; se agregan a `codes.ts`)
+
+| Código | HTTP | Uso |
+|---|---|---|
+| `STOCK_VARIANT_NOT_OWN_STOCK` | 422 | Importar/anular sobre variante no `own_stock` |
+| `STOCK_IMPORT_TOO_LARGE` | 422 | > 1000 filas |
+| `STOCK_IMPORT_INVALID` | 422 | Lote sin filas válidas / formato irreconocible |
+| `STOCK_UNIT_NOT_FOUND` | 404 | Unidad inexistente |
+| `STOCK_UNIT_NOT_VOIDABLE` | 409 | Estado ≠ `available` |
+| `STOCK_VOID_REASON_REQUIRED` | 422 | Motivo vacío/oversize |
+| `ORDER_NOT_FOUND` | 404 | Pedido inexistente |
+| `ORDER_STATUS_READONLY` | 422 | Intento de cambiar `orders.status` |
+| `ORDER_ATTENTION_REASON_REQUIRED` | 422 | Despeje sin motivo |
+| `USER_NOT_FOUND` | 404 | Usuario inexistente |
+| `USER_ACTION_NOT_ALLOWED` | 403 | Self / admin / deleted / anonymized |
+| `RESELLER_STATE_INVALID` | 409 | Rol/estado inesperado para autorizar/revocar |
+| `SETTINGS_INVALID` | 422 | Valor de setting fuera de rango |
+| `KEYRING_INVALID` | 500 | Keyring corrupto (import) |
+| `CONFIG_MISSING` | 500 | Clave/entorno ausente (ya existe) |
+
+Se reutilizan `UNAUTHENTICATED` (401), `FORBIDDEN` (403), `RATE_LIMITED` (429), `VALIDATION_FAILED` (422).
+
+---
+
+## 9. Migración `0009`
+
+**El diseño no requiere `0009` de entrada.** El modelo de datos ya existe en `0001` (`stock_import_batches`, `stock_units`, `users`, `orders`, `store_settings`, `audit_log`).
+
+- **Solo** si el apply demuestra con `EXPLAIN (ANALYZE, BUFFERS)` que un listado admin es lento por falta de índice, se crea `db/migrations/0009_admin_indexes.sql` **aditiva** con los índices mínimos demostrados (candidatos: `users (created_at DESC, id)`, `orders (guest_email)` si Checkout `0004` no lo creó, `stock_units (variant_id, status)`).
+- Si no se demuestra, **el número `0009` se libera** (Cuenta ya tiene `0010`; dejar `0009` vacío no rompe nada).
+- **Prohibido** meter en `0009` columnas nuevas para versionar la clave: la versión vive en el blob del keyring (D6).
+
+---
+
+## 10. Diferidos (máximo 3)
+
+| # | Ítem | Motivo | Fase dueña | Disparador |
+|---|---|---|---|---|
+| **DIF-1** | Cancelación manual de pedido `pending_payment` | Carrera con Pagos: cancelar mientras se paga/confirma QR deja dinero cobrado sobre un pedido cancelado. El pedido ya expira solo y Checkout libera stock; post-pago se resuelve por reembolso | Checkout `0004` | Primer caso real que lo pida |
+| **DIF-2** | Acción de anonimizar usuario desde admin | Sub-flujo de privacidad (retención, anonimización de PII, impacto en pedidos/soporte) | `cuenta` / data-privacy | Pedido legal o del DEV |
+| **DIF-3** | Materializar métricas del dashboard (vista materializada/caché) | Hoy es sobreingeniería (volumen bajo); el cálculo directo alcanza | `admin` (ciclo 2) | p95 del dashboard > 500 ms o > 100k pedidos |
+
+Ninguno bloquea el primer hito. Condición de retomada de DIF-1 queda escrita en AC-ORD-5.
+
+---
+
+## 11. NO VERIFICADO (tareas de verificación, no supuestos)
+
+| ID | Dato | Bloquea |
+|---|---|---|
+| `NV-ADM-1` | API/formato del cargador keyring de Entrega (U0) | U3 (cifrado/hash real) |
+| `NV-ADM-2` | `crypto.hkdfSync` disponible en el runtime del host | U3 (alternativa HMAC manual testeada) |
+| `NV-ADM-3` | Tag/API de invalidación de precio de Catálogo | U6 (revocación de revendedor, parte de caché) |
+| `NV-ADM-4` | `orders.currency BOB\|USD` + `ix_guest_email` (Checkout `0004`) | U4 (filtros multi-moneda/email) |
+| `NV-ADM-5` | `fraud_settings` (`0006`) y `provider_balance_last_usd` (`0008`) | U5 (bloques del dashboard) |
+| `NV-ADM-6` | `ix_order_items_awaiting_manual` (`0007`) | U5 (métrica de vencidos) |
+| `NV-ADM-7` | Firma final de `revokeAllSessions` | U6 (revocación) |
+
+Se resuelven en `U0` (preflight de lectura). **No** se asume ninguno.
+
+---
+
+## 12. Pregunta de pedido incompleto
+
+```
+🛑 El pedido tal cual deja deuda (aceptar o cerrar en checkpoint):
+- Falta / se saltea: cancelación manual de pending_payment | Costo: el admin no puede cancelar a mano; depende de la expiración automática | Para cerrarlo: DIF-1, dueño Checkout 0004
+- Falta / se saltea: anonimización desde admin | Costo: PII solo se enmascara, no se anonimiza desde el panel | Para cerrarlo: DIF-2, dueño cuenta/privacidad
+- Falta / se saltea: editar fraud_settings / FX / price_rounding_step / chat_* desde esta pantalla | Costo: el admin usa las pantallas dueñas | Para cerrarlo: no aplica (es diseño: evitar duplicación)
+¿Lo cerramos bien, o lo dejo como deuda explícita?
+```
+
+**Propuesta:** aceptar como **deuda explícita** (DIF-1..DIF-3), tal como el DEV ya decidió para la cancelación.
+
+---
+
+## 13. Aprobación
+
+**Aprobación DEV: PENDIENTE.** Gate **sin sellar**. Apply **bloqueado** (AC-PROC-1).
+
+Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
+Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
+
+📚 Referencias: `specs/admin/explore.md`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `schema.sql`/`0001`, `db/migrations/0002`, `src/lib/**`, `src/features/admin/**`, `data/admin*.ts`.

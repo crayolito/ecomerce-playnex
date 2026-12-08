@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { formatVariantPrice } from "../lib/format-variant-price";
+import { formatCents } from "../../../lib/currency/money";
+import type { PurchaseTotal } from "./purchase-box";
 
 type PurchaseBottomBarProps = {
-  totalCentavos: number | null;
+  total: PurchaseTotal | null;
   canContinue: boolean;
   pedidoHref: string;
 };
@@ -15,7 +16,7 @@ const CTA_CLASS =
  * Desktop usa el CTA dentro de PurchaseBox (sticky aside).
  */
 export function PurchaseBottomBar({
-  totalCentavos,
+  total,
   canContinue,
   pedidoHref,
 }: PurchaseBottomBarProps) {
@@ -29,7 +30,7 @@ export function PurchaseBottomBar({
         <div className="min-w-0">
           <p className="text-xs text-muted">Total</p>
           <p className="truncate text-base font-semibold tabular-nums text-text">
-            {totalCentavos !== null ? formatVariantPrice(totalCentavos) : "—"}
+            {total ? formatCents(total.cents, total.currency) : "—"}
           </p>
         </div>
         {canContinue ? (

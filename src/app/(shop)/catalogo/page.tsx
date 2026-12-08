@@ -1,17 +1,17 @@
 import { Suspense } from "react";
 import { shopHomeMocks } from "../../../../data/shop-home";
-import { CategoryListingClient } from "@/features/category-listing/components/category-listing-client";
+import { CatalogListing } from "@/features/category-listing/components/catalog-listing";
+import { parsePageParam } from "@/features/category-listing/lib/catalog-queries";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
 
-export default function CatalogoPage() {
+export default function CatalogoPage({ searchParams }: PageProps<"/catalogo">) {
   const {
     cartCount,
     currencyLabel,
     walletBalanceCentavos,
     categories,
     activePromo,
-    products,
     footerGroups,
     footerDescription,
     copyright,
@@ -29,11 +29,7 @@ export default function CatalogoPage() {
 
       <main className="flex w-full flex-1 flex-col">
         <Suspense fallback={<CatalogListingFallback />}>
-          <CategoryListingClient
-            categories={categories}
-            products={products}
-            initialCategoryId={null}
-          />
+          <CatalogoBody searchParams={searchParams} />
         </Suspense>
       </main>
 
@@ -46,6 +42,11 @@ export default function CatalogoPage() {
   );
 }
 
+async function CatalogoBody({ searchParams }: Pick<PageProps<"/catalogo">, "searchParams">) {
+  const { page } = await searchParams;
+  return <CatalogListing categorySlug={null} page={parsePageParam(page)} />;
+}
+
 function CatalogListingFallback() {
   return (
     <div
@@ -56,16 +57,12 @@ function CatalogListingFallback() {
       <div className="flex flex-col gap-3">
         <div className="h-3 w-24 rounded bg-surface" />
         <div className="h-10 w-2/3 max-w-sm rounded-md bg-surface" />
-        <div className="h-4 w-full max-w-md rounded bg-surface" />
       </div>
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:gap-8">
-        <div className="h-64 w-full shrink-0 rounded-xl bg-surface lg:w-1/4" />
-        <div className="grid min-w-0 flex-1 grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-          <div className="aspect-[4/3] rounded-xl bg-surface" />
-          <div className="aspect-[4/3] rounded-xl bg-surface" />
-          <div className="aspect-[4/3] rounded-xl bg-surface" />
-          <div className="aspect-[4/3] rounded-xl bg-surface" />
-        </div>
+      <div className="grid min-w-0 flex-1 grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="aspect-[4/3] rounded-xl bg-surface" />
+        <div className="aspect-[4/3] rounded-xl bg-surface" />
+        <div className="aspect-[4/3] rounded-xl bg-surface" />
+        <div className="aspect-[4/3] rounded-xl bg-surface" />
       </div>
     </div>
   );

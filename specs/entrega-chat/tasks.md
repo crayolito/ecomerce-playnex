@@ -1,0 +1,227 @@
+# Tasks — Entrega + Chat (PlayNexStore)
+
+> Feature: `entrega-chat` · Fecha: 2026-12-03 · **Aprobación DEV: PENDIENTE** · Gate **sin sellar** · Apply **NO** autorizado.
+> Orden: U0 → U1 `0007` → U2 dominio → U3 keyring → U4 data → U5 release/own_stock/manual_chat/tick → U6 provider → U7 admin manual + alerta → U8 vista cliente → U9 chat backend → U10 refund → U11 UI → U12 tests/mutation/verify.
+> Cada unidad termina verde (suite ejecutada) antes de pasar a la siguiente.
+
+---
+
+## Preflight (bloqueantes de apply, no de specs)
+
+| # | Gate | Estado | Nota |
+|---|---|---|---|
+| P1 | DEV aprueba `spec.md` + `design.md` | **PENDIENTE** | No sellar desde esta sesión |
+| P2 | `sdd-gate.mjs approve specs/entrega-chat` | **PENDIENTE** | Lo sella el DEV |
+| P3 | `0006_antifraude.sql` aplicada (productor `order.release`) | A verificar en apply | Si no existe, el tick queda sin insumo real |
+| P4 | `0007` aplicada en `playnex_test` (gated) | A verificar | Orden `0003→0006→0007` |
+| P5 | Grants de `jobs`, `stock_units`, `provider_orders`, `deliveries`, `conversations`, `messages`, `refunds` | A verificar | 0007 agrega los de chat/deliveries; el resto puede venir de fases previas |
+| P6 | **`Q-KEYRING-KEY-SOURCE`** | **RESUELTO por diseño** (§3.1 del design, Unidad 0) | Cargador server-only único; la clave real la aporta el DEV. Sin ella, `own_stock` falla tipado |
+| P7 | **`Q-STOCK-PAYLOAD-SHAPE`** | **NO VERIFICADO** | Passthrough, no interpretar |
+| P8 | **`Q-VEMPER-FULFILLMENT-API`** | **NO VERIFICADO** | Solo puerto; sin adapter real |
+| P9 | `sdd.paths.json`: agregar `**/features/entrega/**`, `**/features/chat/**` | Tarea de apply | No se edita config en SOLO SPECS |
+| P10 | Stryker disponible / OK para tocar `package.json` en apply | **PENDIENTE** | Igual que fases vecinas |
+
+**Asserts negativos:** no tocar `0001/0002` ni `schema.sql`; no `DROP`/`TRUNCATE` de historial; no scheduler en `instrumentation.ts`; no `setInterval`; no API externa dentro de TX; no stubs que finjan entrega/reembolso; no montos en chat; no revelar contenido a admin; no loguear credenciales/tokens; no editar specs vecinas.
+
+---
+
+## Unidad 0 — Keyring (cargador server-only único)
+
+**AC:** AC-E3, AC-E4, AC-Q3, AC-S3. **Cierra `Q-KEYRING-KEY-SOURCE` por diseño.**
+
+- [ ] 0.1 `src/lib/crypto/data-keyring.ts` (`import "server-only"`): **única** puerta a la clave. Lee `PLAYNEX_DATA_KEYRING` como keyring (byte de versión de clave + claves, una por tienda); API `getActiveKey()`/`getKeyByVersion(v)`.
+- [ ] 0.2 Nunca loguea ni incluye el valor en errores/`audit_log`/DTO; fallo tipado `CONFIG_MISSING`/`KEYRING_INVALID` si falta o es inválida.
+- [ ] 0.3 **No genera ni escribe claves**: la clave real la aporta/rota el DEV (Dokploy/`.env.local`). Prohibido hardcodear o derivar sin declarar; sin clave → `own_stock` falla tipado + alerta.
+- [ ] 0.4 Tests: sin env → error tipado; el valor nunca aparece en mensajes/logs; rotación por byte de versión.
+
+**MUTATION OBLIGATORIA:** manejo de error / no-fuga de `data-keyring.ts`.
+
+---
+
+## Unidad 0a — Cierre documental
+
+- [ ] 0a.1 DEV revisa `explore/spec/design/tasks/STATUS`.
+- [ ] 0a.2 DEV sella gate (humano) **después** de aprobar.
+
+---
+
+## Unidad 1 — Migración `0007_entrega_chat.sql`
+
+**AC:** AC-M1, AC-E11, AC-C8, AC-S8.
+
+- [ ] 1.1 Crear `db/migrations/0007_entrega_chat.sql` con el DDL de `design.md` §4 (3 columnas en `store_settings`, 5 índices, `purge_expired_chat`, grants).
+- [ ] 1.2 `npm run dbmate -- up` en `playnex_test` (gated) y `down` limpio; sin tocar `schema.sql` canónico.
+- [ ] 1.3 Regenerar `schema.sql` vía dbmate **en apply** (chore fuera de specs).
+- [ ] 1.4 Verificar que `uq_conversations_one_open_order_issue` no colisiona con Checkout `0004` (`Q-CHECKOUT-ORDER-ISSUE-INDEX`).
+- [ ] 1.5 Verificar grants efectivos (`INSERT/SELECT/UPDATE`, sin `DELETE`) y `EXECUTE` de la purga.
+
+**No mutation** (SQL). Test de migración up/down.
+
+---
+
+## Unidad 2 — Dominio puro de Entrega
+
+**AC:** AC-E1, AC-E2, AC-E9, AC-E12, AC-E13, AC-E14, AC-T1.
+
+- [ ] 2.1 `entrega/domain/types.ts` (estados, planes, códigos).
+- [ ] 2.2 `entrega/domain/order-state.ts` (`nextOrderState`, atención monótona).
+- [ ] 2.3 `entrega/domain/delivery-plan.ts` (`planItem` por `fulfillment_type`).
+- [ ] 2.4 `src/features/entrega/domain/content-envelope.ts`: `import "server-only"`; envelope v1; `export function flattenForView` (importable por Cuenta). D2 `{v:1,fields[]}` → filas `{label,value}`; passthrough (no muta input); fallback no-D2; topes vista ≤20 campos / label≤40 / value≤2000 / máx 50 filas.
+- [ ] 2.5 Tests unitarios: transiciones, todos cancelados, mezcla, quantity; **flatten D2** (filas label/value, sin `v`, topes 20/40/2000/50, input intacto); fallback no-D2; módulo carga con `scripts/stub-server-only.mjs`.
+
+**MUTATION OBLIGATORIA:** `order-state.ts`, `delivery-plan.ts`.
+
+---
+
+## Unidad 3 — Keyring wrapper (descifrado/cifrado)
+
+**AC:** AC-E3, AC-E4, AC-Q3. **Depende de U0.**
+
+- [ ] 3.1 `entrega/infra/keyring.ts` (`server-only`): consume el **cargador único** de U0 (`src/lib/crypto/data-keyring.ts`) y usa **exactamente** `scripts/keyring-blob.mjs` (`decodeKeyringBlob`/`encodeKeyringBlob`); no reimplementa AES ni lee env directamente.
+- [ ] 3.2 Toda obtención de clave pasa por el cargador de U0 (`getActiveKey`/`getKeyByVersion`). Sin clave → `CONFIG_MISSING` tipado (nunca clave hardcodeada).
+- [ ] 3.3 Tests: ida y vuelta, blob corto/tag inválido → error tipado; no filtra plaintext en el error.
+
+**MUTATION OBLIGATORIA:** wrapper de descifrado/cifrado (manejo de error y no-fuga).
+
+---
+
+## Unidad 4 — Acceso a datos de Entrega
+
+- [ ] 4.1 `entrega/data/orders.ts`, `order-items.ts`, `stock-units.ts`, `deliveries.ts`, `provider-orders.ts`, `jobs.ts`, `settings.ts`, `audit.ts`.
+- [ ] 4.2 Queries parametrizadas; allowlist de columnas; `FOR UPDATE` donde corresponde.
+- [ ] 4.3 Tests de integración con `playnex_test`: locks, guarded updates, unique de delivery.
+
+---
+
+## Unidad 5 — Release + own_stock + manual_chat + tick
+
+**AC:** AC-E1, AC-E2, AC-E3, AC-E4, AC-E5, AC-E9, AC-E10, AC-S1, AC-S2.
+
+- [ ] 5.1 `entrega/application/consume-release.ts` (TX-Release §6.1).
+- [ ] 5.2 `deliver-own-stock.ts` (§6.2): claim, count exacto, descifrar, cifrar, `delivery` única, unidades `delivered`.
+- [ ] 5.3 `mark-awaiting-manual.ts` (guarded `pending|reserved → awaiting_manual`).
+- [ ] 5.4 `app/api/internal/jobs/fulfillment-tick/route.ts`: Bearer timing-safe, `pg_try_advisory_lock`, claim `FOR UPDATE SKIP LOCKED`, stuck recovery, presupuesto ≤5 pedidos/≤20 queries/≤25 s, mark done/dead con backoff.
+- [ ] 5.5 `audit_log` de `order.fulfilling` con `via`.
+- [ ] 5.6 Tests nivel 3: release duplicado, concurrente, quantity>1, faltante, blob corrupto, rollback parcial, pedido cancelado.
+
+**MUTATION OBLIGATORIA:** `deliver-own-stock.ts` (**entrega de códigos**) + `consume-release.ts` (idempotencia/transición).
+
+---
+
+## Unidad 6 — `ProviderFulfillmentPort` (contrato) + intent
+
+**AC:** AC-E7, AC-E8. **Depende de P8 y de U5.**
+
+- [ ] 6.1 `entrega/ports/provider-fulfillment-port.ts`: contrato **canónico** (idéntico al de Vemper `0008`): `ProviderFulfillmentRequest`, `ProviderFulfillmentResult` (`delivered|pending|failed(retryable)`), `isAvailable()`, `fulfill(req)`.
+- [ ] 6.2 Sin implementación activa → `isAvailable()===false`; **prohibido** un fake que devuelva `delivered`.
+- [ ] 6.3 **Entrega inserta el intent** `provider_orders(status='pending', idempotency_key='<order_item_id>-<attempt_no>')` en la TX-Release (`ON CONFLICT DO NOTHING`). **No** llama HTTP: la ejecución es de Vemper.
+- [ ] 6.4 `completeProviderDelivery(...)` (esta fase): `TX-ProviderResult` idempotente que escribe `deliveries` + ítem `delivered` + estado del pedido; Vemper la invoca al `completed`.
+- [ ] 6.5 Entrega **no** implementa sweep ni reintentos de `provider_orders` (son de Vemper); solo marca `failed(PROVIDER_PORT_UNAVAILABLE)` cuando no hay puerto.
+- [ ] 6.6 Tests: sin puerto, intent único por `idempotency_key`, doble `completeProviderDelivery` no duplica delivery, contrato idéntico a Vemper.
+- [ ] 6.7 Verificar el contrato contra `specs/vemper/spec.md` §3.1 (firma y resultados idénticos).
+
+**No mutation** del adapter real (no existe en esta fase). Mutation del ruteo/estado en U2/U5.
+
+---
+
+## Unidad 7 — Entrega manual admin + alerta
+
+**AC:** AC-E5, AC-E6, AC-E11, AC-S6, AC-S7.
+
+- [ ] 7.1 `entrega/application/deliver-manual.ts` (TX-ManualDelivery §6.3) + `actions/deliver-manual-item.ts`.
+- [ ] 7.2 `delivered_by` desde `getSession()` (admin); rechazo si no admin; rate limit `delivery.manual:admin:<id>`.
+- [ ] 7.3 `audit_log` sin contenido; validación de `fields` (1..20, ≤2000).
+- [ ] 7.4 `alert-stale-manual.ts`: query de §6.6 + `audit_log` dedup 6 h.
+- [ ] 7.5 Cablear `/admin/entregas-manuales` a datos reales (umbral de settings) sin cambiar el lenguaje visual.
+- [ ] 7.6 Tests: doble entrega, no-admin, ítem no manual, audit sin contenido, staleness.
+
+**Mutation OBLIGATORIA:** guardas de `deliver-manual.ts` (estado/actor).
+
+---
+
+## Unidad 8 — Vista cliente del contenido entregado
+
+**AC:** AC-S3, AC-S4, AC-E3, AC-E13, AC-E14.
+
+- [ ] 8.1 `entrega/application/get-order-delivery-view.ts`: autoriza dueño/token; descifra; `flattenForView` (import del módulo U2); DTO allowlist.
+- [ ] 8.2 Cablear `/pedido/[id]` (RSC) a datos reales; `no-store`; estados `awaiting_manual|delivered|failed|processing`.
+- [ ] 8.3 Reusar `CredentialsSection`/`CredentialFields`/`ManualDeliveryPending`/`StatusBanner`; sin cambios de tokens.
+- [ ] 8.4 Copy de `failed` genérico (sin `failure_reason`).
+- [ ] 8.5 Tests: dueño OK, invitado con token OK, sin token 403/404, admin **no** ve contenido; unidad D2 importada ⇒ filas `{label,value}` en el DTO (sin `v` ni JSON crudo).
+
+**Mutation OBLIGATORIA:** `canRevealOrderContent` (en `access-policy`, compartida con chat).
+
+---
+
+## Unidad 9 — Chat backend
+
+**AC:** AC-C1..AC-C9, AC-C12, AC-S5.
+
+- [ ] 9.1 `chat/domain/{types,access-policy,topic-policy,message-policy}.ts`.
+- [ ] 9.2 `chat/data/{conversations,messages,refunds}.ts` (queries parametrizadas; guarded insert/update).
+- [ ] 9.3 `create-conversation.ts`: reglas de tema, una `general` por usuario, token de invitado (hash en BD, plaintext una vez).
+- [ ] 9.4 `list-messages.ts` (`after` + `LIMIT 50`), `post-message.ts` (guarded open + participante), `close-conversation.ts`, `auto-close.ts`.
+- [ ] 9.5 Route Handlers `/api/chat/conversations/**` con RFC 9457.
+- [ ] 9.6 Rate limit por conversación y por actor; `Retry-After`.
+- [ ] 9.7 Tests nivel 3: general duplicada, IDOR, token inválido, body inválido, cerrada, auto-cierre, rate limit.
+
+**MUTATION OBLIGATORIA:** `access-policy.ts` + `post-message.ts` (**authz de chat**).
+
+---
+
+## Unidad 10 — Reembolso por puerto
+
+**AC:** AC-C10, AC-C11, AC-S5.
+
+- [ ] 10.1 `chat/ports/payment-refund-port.ts`.
+- [ ] 10.2 `request-refund.ts`: valida participante + vínculo; **no** envía monto; llama el puerto.
+- [ ] 10.3 Endpoint `POST /api/chat/conversations/[id]/refund-requests`.
+- [ ] 10.4 Invitado: el puerto resuelve `original_method` (manual); chat no crea ledger.
+- [ ] 10.5 Tests: input correcto (sin monto), invitado, no participante, motivo vacío.
+
+**Mutation OBLIGATORIA:** guardas de `request-refund.ts` (participante/vínculo/destino).
+
+---
+
+## Unidad 11 — UI Chat (cliente + admin)
+
+**AC:** AC-C6, AC-C8, conformidad visual.
+
+- [ ] 11.1 `/chat` y `/chat/[id]`: hilo, composer, estados (loading/vacío/error/cerrado/deshabilitado), `aria-live`.
+- [ ] 11.2 Polling 5 s visible / 30 s oculto / stop al cerrar; `after` cursor.
+- [ ] 11.3 `/admin/conversaciones`: inbox paginado + drawer de hilo; sin revelar contenido entregado.
+- [ ] 11.4 Accesibilidad AA y tokens existentes (citar valores antes de editar).
+- [ ] 11.5 Tests de render/navegación (nivel 1–2).
+
+**No mutation** (UI); verificación de conformidad visual en verify.
+
+---
+
+## Unidad 12 — Cierre técnico
+
+- [ ] 12.1 Suite nivel 3 completa en `playnex_test` (gated) + `npm run test:unit` + `npm run test:keyring`.
+- [ ] 12.2 Stryker sobre el mutate set; sin mutantes vivos en caminos críticos.
+- [ ] 12.3 `npm run sdd:arch` sin violaciones (domain sin `pg`/`next`; chat sin importar Pagos).
+- [ ] 12.4 `npm run sdd:verify` (receipt) y `typecheck` sin `any` para silenciar.
+- [ ] 12.5 Actualizar `schema.sql` canónico (chore) y `sdd.paths.json` (P9).
+- [ ] 12.6 Revisar que no quedaron `TODO`/stubs/mocks en caminos reales.
+- [ ] 12.7 Dejar documentado el diferido de ops: **entrada de cron única** que llama en secuencia a los ticks (pagos, antifraude, entrega, vemper-sync, vemper-tick, checkout); cada endpoint conserva su advisory lock propio.
+
+---
+
+## Mapa de mutation (resumen)
+
+| Unidad | Módulo | Camino |
+|---|---|---|
+| U2 | `entrega/domain/order-state.ts` | **Transiciones de estado** |
+| U2 | `entrega/domain/delivery-plan.ts` | Ruteo por tipo |
+| U3 | `entrega/infra/keyring.ts` | **Descifrado/cifrado** |
+| U5 | `entrega/application/deliver-own-stock.ts` | **Entrega de códigos** |
+| U7 | `entrega/application/deliver-manual.ts` | Entrega manual/actor |
+| U8/U9 | `entrega|chat/domain/access-policy.ts` | Authz (IDOR/BOLA) |
+| U9 | `chat/application/post-message.ts` | Guardas de estado/participante |
+| U10 | `chat/application/request-refund.ts` | Reembolso (sin dinero) |
+
+---
+
+📚 Referencias: `spec.md`, `design.md`, `explore.md`, `constitution-codigo.mdc` (Testing), `constitution-fases.mdc`, `mutation-testing`, `test-infra`, `database/SKILL.md`, `jobs-scheduling`, `error-contract`, `nextjs-reference`, `frontend-layers`.

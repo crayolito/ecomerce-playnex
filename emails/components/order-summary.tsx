@@ -1,7 +1,7 @@
 import { Column, Row, Section, Text } from "@react-email/components";
 import type { OrderConfirmation } from "../../data/order-confirmation.types";
 import { formatAccountDate } from "../../src/features/account/lib/format-account-date";
-import { formatPrice } from "../../src/features/shop-home/lib/format-price";
+import { formatVariantPrice } from "../../src/features/product-detail/lib/format-variant-price";
 import { emailBrand } from "../lib/email-brand";
 
 type OrderSummaryProps = {
@@ -9,11 +9,7 @@ type OrderSummaryProps = {
 };
 
 export function OrderSummary({ order }: OrderSummaryProps) {
-  const totalLabel = formatPrice({
-    amountCents: order.totalCents,
-    kind: "fijo",
-    currency: "USD",
-  });
+  const totalLabel = formatVariantPrice(order.totalCents);
 
   return (
     <Section

@@ -1,4 +1,13 @@
-import type { Promotion } from "../../../../data/product-detail.types";
+/**
+ * LEGADO — solo caracterización (tests/catalogo/promotion-price.characterization.test.ts).
+ * Retirado del camino de venta por spec/catalogo: la tienda muestra el importe del resolver
+ * servidor (ResolvedUnitPrice) y no aplica descuentos de variante/fechas en el cliente.
+ */
+export type Promotion = {
+  activa: boolean;
+  porcentajeDescuento: number;
+  etiqueta?: string;
+};
 
 /**
  * Precio efectivo en centavos tras promoción.

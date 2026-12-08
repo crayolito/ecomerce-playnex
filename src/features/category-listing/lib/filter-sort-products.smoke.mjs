@@ -49,12 +49,18 @@ try {
     '"./product-detail.types"',
     '"./product-detail.types.js"',
   );
+  const moneyJs = transpileToTemp("src/lib/currency/money.ts");
   const filterJs = transpileToTemp(
     "src/features/category-listing/lib/filter-sort-products.ts",
-  ).replace(
-    '"../../../../data/shop-home.types"',
-    JSON.stringify(pathToFileURL(join(tempDir, "shop-home.types.js")).href),
-  );
+  )
+    .replace(
+      '"../../../../data/shop-home.types"',
+      JSON.stringify(pathToFileURL(join(tempDir, "shop-home.types.js")).href),
+    )
+    .replace(
+      '"../../../lib/currency/money"',
+      JSON.stringify(pathToFileURL(join(tempDir, "money.js")).href),
+    );
 
   writeFileSync(join(tempDir, "account.types.js"), accountTypesJs);
   writeFileSync(join(tempDir, "account.js"), accountMocksJs);
@@ -62,6 +68,7 @@ try {
   writeFileSync(join(tempDir, "shop-home.js"), shopMocksJs);
   writeFileSync(join(tempDir, "product-detail.types.js"), detailTypesJs);
   writeFileSync(join(tempDir, "product-detail.js"), detailMocksJs);
+  writeFileSync(join(tempDir, "money.js"), moneyJs);
   writeFileSync(join(tempDir, "filter-sort-products.js"), filterJs);
 
   const { shopHomeMocks } = await import(
@@ -69,6 +76,9 @@ try {
   );
   const { getProductById } = await import(
     pathToFileURL(join(tempDir, "product-detail.js")).href
+  );
+  const { amountToCents } = await import(
+    pathToFileURL(join(tempDir, "money.js")).href
   );
   const { filterAndSortProducts } = await import(
     pathToFileURL(join(tempDir, "filter-sort-products.js")).href
@@ -130,7 +140,7 @@ try {
     assert.ok(out.length > 0, "precio: hay matches");
     assert.ok(
       out.every(
-        (p) => p.price.amountCents >= 1000 && p.price.amountCents <= 1500,
+        (p) => amountToCents(p.price.amount) >= 1000 && amountToCents(p.price.amount) <= 1500,
       ),
       "precio inclusivo",
     );
@@ -168,10 +178,10 @@ try {
     for (let i = 1; i < asc.length; i++) {
       const prev = asc[i - 1];
       const cur = asc[i];
-      if (prev.price.amountCents === cur.price.amountCents) {
+      if (amountToCents(prev.price.amount) === amountToCents(cur.price.amount)) {
         assert.ok(prev.name.localeCompare(cur.name) <= 0, "asc tie-break name");
       } else {
-        assert.ok(prev.price.amountCents < cur.price.amountCents, "precio-asc");
+        assert.ok(amountToCents(prev.price.amount) < amountToCents(cur.price.amount), "precio-asc");
       }
     }
 
@@ -183,10 +193,10 @@ try {
     for (let i = 1; i < desc.length; i++) {
       const prev = desc[i - 1];
       const cur = desc[i];
-      if (prev.price.amountCents === cur.price.amountCents) {
+      if (amountToCents(prev.price.amount) === amountToCents(cur.price.amount)) {
         assert.ok(prev.name.localeCompare(cur.name) <= 0, "desc tie-break name");
       } else {
-        assert.ok(prev.price.amountCents > cur.price.amountCents, "precio-desc");
+        assert.ok(amountToCents(prev.price.amount) > amountToCents(cur.price.amount), "precio-desc");
       }
     }
 

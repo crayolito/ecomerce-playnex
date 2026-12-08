@@ -9,7 +9,9 @@
     "lint": "eslint",
     "sdd:verify": "node .cursor/scripts/sdd/verify-receipt.mjs",
     "sdd:arch": "node .cursor/scripts/sdd/arch-guard.mjs src",
-    "test:unit": "npm run test:catalog && npm run test:account-progress && npm run test:admin && npm run test:order-confirmation && npm run test:checkout-discount && npm run test:keyring && npm run test:acceso",
+    "test:unit": "npm run test:catalog && npm run test:account-progress && npm run test:admin && npm run test:order-confirmation && npm run test:checkout-discount && npm run test:keyring && npm run test:dbmate",
+    "test:integration": "npm run test:acceso && npm run test:catalogo && npm run test:pg",
+    "test": "npm run test:unit && npm run test:integration",
     "test:catalog": "node src/features/category-listing/lib/filter-sort-products.smoke.mjs",
     "test:account-progress": "node src/features/account/lib/subscription-progress.smoke.mjs",
     "test:admin": "node src/features/admin/lib/admin.smoke.mjs",
@@ -17,12 +19,18 @@
     "test:checkout-discount": "node src/features/checkout/lib/checkout-discount.smoke.mjs",
     "test:migrations": "node scripts/verify-migrations.mjs",
     "test:keyring": "node --test scripts/keyring-blob.test.mjs",
+    "test:dbmate": "node --test scripts/dbmate.test.mjs",
     "test:pg-harness": "node --test scripts/pg-test-harness.test.mjs",
     "test:pg-grants": "node --test scripts/pg-grants.test.mjs",
     "test:pg": "npm run test:pg-harness && npm run test:pg-grants",
     "dbmate": "node scripts/dbmate.mjs",
     "email:dev": "email dev --dir emails --port 3001",
-    "test:acceso": "node scripts/run-acceso-tests.mjs"
+    "test:acceso": "node scripts/run-acceso-tests.mjs",
+    "test:catalogo": "node scripts/run-catalogo-tests.mjs",
+    "test:mutation:catalogo": "npm run mutation:catalogo",
+    "mutation:catalogo": "node scripts/run-stryker-catalogo.mjs daily",
+    "mutation:catalogo:2phase": "node scripts/run-stryker-catalogo.mjs 2phase",
+    "mutation:catalogo:gate": "node scripts/run-stryker-catalogo.mjs gate"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",
@@ -37,6 +45,7 @@
   },
   "devDependencies": {
     "@react-email/ui": "^6.11.18",
+    "@stryker-mutator/core": "10.1.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/pg": "^8.23.1",

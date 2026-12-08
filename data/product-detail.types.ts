@@ -1,24 +1,31 @@
-/** Tipos de mocks tipados para la PDP estática (product-detail). */
+/** Tipos de la PDP (product-detail): fixtures y DTO leído de BD comparten forma. */
+
+import type { StoreCurrency } from "./shop-home.types";
 
 /** Stock de variante — independiente de StockStatus Home (`en-stock` | `agotado`). */
 export type VariantStock = "available" | "out_of_stock";
 
-export type Promotion = {
-  activa: boolean;
-  /** Entero 1–99. El precio efectivo se calcula en centavos, nunca float. */
-  porcentajeDescuento: number;
-  /** Texto del badge; default visual "Oferta" / "-N%" si ausente. */
-  etiqueta?: string;
+/** Importe ya resuelto por el servidor (`ResolvedUnitPrice` sin internos): el front solo lo muestra. */
+export type VariantPrice = {
+  amount: string;
+  currency: StoreCurrency;
 };
 
 export type Variant = {
   id: string;
   name: string;
-  /** Precio de lista en centavos enteros — nunca float. */
-  precioCentavos: number;
+  /**
+   * Precio resuelto para el rol y la moneda del request; `null` si el servidor no pudo
+   * resolverlo (ver `priceErrorCode`). Nunca se calcula ni se convierte en el cliente.
+   */
+  price: VariantPrice | null;
+  /** Código de error de negocio del resolver cuando `price` es null (catálogo de copy en la UI). */
+  priceErrorCode?: string;
   stock: VariantStock;
   /** Tope de qty en el stepper UI; opcional. */
   maxQuantity?: number;
+  /** Campos a pedir (input_schema v1 de la variante); ausente = usar los del producto. */
+  requiredFields?: RequiredField[];
 };
 
 export type RequiredField = {
@@ -32,6 +39,8 @@ export type RequiredField = {
 
 export type Product = {
   id: string;
+  /** Segmento de URL `/productos/[slug]`. */
+  slug: string;
   name: string;
   category: string;
   imageSrc: string;
@@ -48,20 +57,18 @@ export type Product = {
   requiredFields: RequiredField[];
   /** Cargo de servicio en centavos; ausente/`null` = sin fee. */
   serviceFeeCentavos?: number | null;
-  promotion?: Promotion | null;
 };
 
 /** Vista rápida para RelatedProducts — no es el ProductCard del Home. */
 export type RelatedProduct = {
   id: string;
+  slug: string;
   name: string;
   category: string;
   imageSrc: string;
   imageAlt: string;
   imageWidth: number;
   imageHeight: number;
-  /** Precio más bajo disponible (centavos), ya con promo si aplica. */
-  fromPriceCentavos: number;
 };
 
 export type ProductDetailMocks = {

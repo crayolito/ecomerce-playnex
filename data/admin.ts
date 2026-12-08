@@ -81,9 +81,17 @@ const PRODUCT_SUPPLIER: Record<string, string | null> = {
   "prod-wallet-express": "sup-wallet",
 };
 
+/** Fixture de display: el monto string ya viene con 2 decimales (shape del DTO resuelto). */
+function amountStringToCents(amount: string): number {
+  const [whole = "0", fraction = ""] = amount.split(".");
+  return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+}
+
 function buildProducts(): AdminProductRow[] {
   return productDetailMocks.products.map((product) => {
-    const precios = product.variants.map((v) => v.precioCentavos);
+    const precios = product.variants.flatMap((v) =>
+      v.price ? [amountStringToCents(v.price.amount)] : [],
+    );
     const precioBaseCentavos =
       precios.length > 0 ? Math.min(...precios) : 0;
     return {

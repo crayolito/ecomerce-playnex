@@ -1,0 +1,349 @@
+# Spec — Cuenta del cliente + verificación de correo + recuperación
+
+> Feature: `cuenta` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-03
+> Fuente: `specs/cuenta/explore.md` + decisiones cerradas del DEV + repo (`db/migrations/`, `src/lib/**`).
+> **Aprobación DEV: PENDIENTE** · **Gate sin sellar**.
+> **Única escritura de esta fase:** artifacts en `specs/cuenta/`. Sin código de app, sin `package.json`, sin `schema.sql`, sin `.cursor/`, sin Dokploy, sin `sdd-gate approve`.
+
+---
+
+## Paths en scope
+
+- `db/migrations/0010_cuenta.sql`
+- `src/features/cuenta/**`
+- `src/app/(cuenta)/**`
+- `src/app/(auth)/register/page.tsx`
+- `src/app/(auth)/login/page.tsx` (solo banner/estado de verificación; no reabre login)
+- `src/app/(auth)/verificar-correo/**`
+- `src/app/(auth)/recuperar-contrasena/**`
+- `src/app/api/account/**`
+- `src/app/api/auth/register/**`
+- `src/app/api/auth/password-reset/**`
+- `src/lib/account/**`
+- `src/lib/email/**` (consumo del puerto; **no** adapter real)
+- `emails/cuenta/**`
+- `tests/cuenta/**`
+- `specs/cuenta/**`
+
+> `sdd.paths.json` **no** se edita en esta sesión. El gate igual dispara por `db/migrations/**`, `**/app/**/auth/**` y `**/features/auth/**`; en apply se agrega la señal `**/features/cuenta/**` (tarea de apply, no de esta spec).
+
+---
+
+## Problema
+
+`specs/acceso` dejó fuera verificación de correo, recuperación de contraseña y el endpoint de cambio de contraseña que dispara `revokeAllSessions`. `specs/checkout` arrastra `EMAIL_NOT_VERIFIED` y el vínculo de pedidos de invitado. Y las 6 rutas `/cuenta/*` son mock: no validan sesión, no leen BD, permiten “recargar saldo” y muestran tickets/avatares ficticios.
+
+Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo, no puede recuperar su contraseña, no puede cambiar la clave revocando las demás sesiones), el invitado que compró nunca puede reclamar sus pedidos y la cuenta muestra datos falsos.
+
+---
+
+## Outcomes
+
+1. Un usuario verifica su correo con un token de un solo uso; `users.email_verified_at` queda seteado una sola vez.
+2. Un usuario recupera su contraseña sin filtrar si la cuenta existe; al completar, **todas** las sesiones se revocan y se crea una nueva.
+3. Un usuario cambia su contraseña desde `/cuenta/ajustes`; las **otras** sesiones se revocan y la actual sobrevive.
+4. El invitado con correo verificado **vincula** sus pedidos usando el mecanismo de Checkout (no uno nuevo).
+5. `/cuenta/*` lee datos reales del usuario autenticado, con IDOR/BOLA cerrado, DTO allowlist y `no-store`.
+6. La billetera es **solo lectura** (saldo + ledger BOB); desaparecen recarga, avatar, 2FA, país y WhatsApp del front de cuenta.
+7. Todo error sale por error-contract RFC 9457 con `code` + `correlationId`; ningún token ni código se loguea.
+
+---
+
+## Decisiones (cerradas + delegadas, con justificación)
+
+| # | Tema | Decisión | Por qué |
+|---|---|---|---|
+| D1 | ¿Login sin verificar? | **Permitido.** El login no bloquea por `email_verified_at`; la cuenta muestra banner persistente “Verificá tu correo” con reenvío | `specs/acceso` ya cerró que `email_verified_at` **no** entra en el fail-closed (AC-S4.4) ni bloquea login (AC-S5.6). Bloquear ahora rompería un contrato sellado; con Gmail SMTP como vendor (riesgo de entregabilidad) el banner + reenvío evita cuentas atrapadas. La verificación gatea **solo** el vínculo de pedidos de invitado, que es donde hay dinero |
+| D2 | Cambio de correo | **DIFERIDO #1** (no entra en este ciclo) | Requiere sub-flujo propio: verificar el correo nuevo con propósito `change_email`, confirmación en ambos correos, y decidir qué pasa con pedidos ya vinculados al correo viejo. Infla una feature ya grande y toca el mismo invariante que el vínculo de invitado. Entra cuando el DEV lo pida |
+| D3 | ¿Qué es “giftcards”? | **Contenido digital entregado** (códigos/claves) de ítems `own_stock` / `provider_code` / `provider_topup` ya entregados | Es el único contenido real que la tienda produce. Se lee de `deliveries.content_enc` vía el aplanado allowlist de Entrega (`flattenForView`), **nunca** el blob. Estado “usada” no existe en BD hoy → la UI muestra el estado derivado de la entrega, no inventa un flag |
+| D4 | Registro | **Entra en este ciclo** (caso de uso server + cableado de `/register`) | Es el disparador natural de la verificación para cuentas nuevas (sin registro, `email_verify` solo aplicaría a usuarios preexistentes). Reusa primitivas de Acceso; **no** reabre la decisión de sesión |
+| D5 | Reset de contraseña | Consume token → `revokeAllSessions(userId)` → **crea sesión nueva** y setea cookie | El usuario acaba de probar control del correo; forzar un login extra no aporta seguridad y empeora la UX. Revocar todo antes de crear garantiza que ningún token viejo sobreviva |
+| D6 | Cambio de contraseña (ajustes) | Revoca **todas menos la actual** (`revokeAllSessionsExcept(userId, currentSessionId)`) | El pedido DEV dice “revoca otras sesiones”. Expulsar al usuario de la sesión en la que está escribiendo sería hostil y no está pedido |
+| D7 | Tokens | Tabla nueva `user_tokens` en `0010` (no se reusa `sessions`) | `sessions` es autenticación; los tokens de un solo uso tienen otro ciclo (propósito, expiración corta, consumo). Mezclarlos rompería `getSession` y los grants de `0002` |
+| D8 | Longitud de contraseña | **Mínimo 8, máximo 128**, sin reglas de composición | NIST: longitud mínima y permitir frases largas; no exigir símbolos/mayúsculas. Aplica a registro, reset y cambio |
+| D9 | Envío de correo | **Post-commit**, nunca dentro de la TX de BD | Regla innegociable #1. La TX inserta el token y commitea; el envío ocurre después (directo por el puerto o encolado en `jobs` — RECONCILIAR con Checkout) |
+| D10 | ¿Registro crea sesión? | **No.** Registro responde `202 { ok: true }` genérico y el usuario inicia sesión después | Con anti-enumeración (AC-G2) una respuesta idéntica **no puede** entregar una cookie sólo en la rama “cuenta nueva”: el cliente no podría distinguir y quedaría un login fantasma. Sin cookie, ambas ramas son indistinguibles. D1 permite loguearse sin verificar, así que la UX no se rompe. No toca la política de sesión de Acceso |
+
+---
+
+## Scope (MoSCoW)
+
+### Must
+
+| Slice | Qué |
+|---|---|
+| **V1** | Migración `0010_cuenta.sql` aditiva: `user_tokens` (propósito, hash, expiración, consumo, invalidación), índices, `purge_expired_user_tokens()`, grants |
+| **V2** | Dominio de tokens: emitir (invalida el vigente previo), consumir (un solo uso, atómico), expirar; reusa `generateOpaqueToken`/`hashOpaqueToken` |
+| **V3** | Puerto de correo: consumo de `TransactionalEmail` (no se define otro) + 2 plantillas (`verificar-correo`, `recuperar-contrasena`) sin token en logs |
+| **V4** | **Verificación de correo**: emitir al registrarse, reenviar (rate limit), consumir; set de `email_verified_at` idempotente |
+| **V5** | **Recuperación de contraseña**: solicitud siempre genérica + Turnstile; completar con token; `revokeAllSessions` + sesión nueva; Argon2id |
+| **V6** | **Registro server**: Turnstile + rate limit + Argon2 + emisión de verificación; anti-enumeración; **sin** auto-login |
+| **V7** | `/cuenta` shell real: guard de sesión, layout sin mocks, resumen con estado de correo |
+| **V8** | `/cuenta/ordenes`: órdenes propias paginadas + estado; bloque de vínculo de invitado con `Link` de Checkout y `EMAIL_NOT_VERIFIED` |
+| **V9** | `/cuenta/giftcards`: contenido entregado del dueño; listado **sin** contenido; reveal on demand server-side; `no-store` |
+| **V10** | `/cuenta/billetera`: saldo BOB + ledger solo lectura paginado; **se elimina la recarga** |
+| **V11** | `/cuenta/soporte-garantias`: conversaciones propias (`conversations.user_id`) que abren el chat de Entrega; se elimina el mock de tickets y el canal WhatsApp |
+| **V12** | `/cuenta/ajustes`: nombre, teléfono, cambio de contraseña (revoca otras), correo solo lectura + verificar/reenviar; se elimina avatar, país, 2FA |
+| **V13** | Seguridad transversal: IDOR por objeto en cada lectura, DTO allowlist, rate limits, logging de seguridad sin secretos, `no-store` |
+| **V14** | Tests nivel 3 + segundo eje + **mutation** en tokens (emisión/consumo/expiración) y revocación de sesiones |
+
+### Should
+
+- Inbox de cuenta con contador de órdenes pendientes derivado (sin queries N+1).
+- Mensaje de estado de correo en `/cuenta` (verificado / pendiente) con CTA de reenvío.
+- Enlace directo de cada orden al detalle de Entrega (`/pedido/[id]`) cuando el pedido es propio.
+
+### Could
+
+- “Reenviar verificación” desde `/login` post-intento sobre cuenta no verificada (sin filtrar existencia).
+- Job de purga periódica de tokens (hoy función invocable; el cron es de ops).
+
+### Won't (explícito)
+
+- Cambio de correo (diferido #1).
+- Migrar Gmail SMTP → proveedor transaccional (diferido #2); el adaptador Gmail **sí** entra en apply.
+- Recarga de billetera / depósitos / cualquier mutación de saldo.
+- Avatar, 2FA, país, WhatsApp como canal en `/cuenta/*`.
+- Implementar el chat o el vínculo de pedidos de invitado (se reusan).
+- Editar `schema.sql`, specs vecinas, `.cursor/`, Dokploy.
+- `sdd-gate approve` / `sdd-apply` por el agente.
+
+---
+
+## Criterios de aceptación
+
+### V1 — Migración `0010` (Must)
+
+1. **AC-M1** `db/migrations/0010_cuenta.sql` es **aditiva**: crea `user_tokens`; **no** modifica `0001`/`0002` ni `schema.sql`. Aplica y revierte limpio en `playnex_test` (gated).
+2. **AC-M2** `user_tokens` tiene: `id uuidv7 PK`, `user_id uuid NOT NULL REFERENCES users(id)`, `purpose text CHECK IN ('email_verify','password_reset')`, `token_hash bytea NOT NULL UNIQUE`, `expires_at timestamptz NOT NULL`, `consumed_at timestamptz`, `invalidated_at timestamptz`, `created_at timestamptz NOT NULL DEFAULT now()`; `CHECK (consumed_at IS NULL OR invalidated_at IS NULL)`.
+3. **AC-M3** Índice parcial `UNIQUE (user_id, purpose) WHERE consumed_at IS NULL AND invalidated_at IS NULL` (un token vigente por usuario y propósito).
+4. **AC-M4** `purge_expired_user_tokens()` `SECURITY DEFINER` con `search_path=public`: borra consumidos > 90 días, invalidados > 30 días y vencidos-sin-usar > 30 días. `REVOKE ALL ... FROM PUBLIC`; rol app con `SELECT/INSERT/UPDATE` y **sin** `DELETE` sobre `user_tokens`; `GRANT EXECUTE` de la purga (patrón `0002`).
+5. **AC-M5** `down` idempotente: `DROP FUNCTION IF EXISTS` + `DROP TABLE IF EXISTS`. Sin `DROP` de tablas preexistentes.
+
+### V2 — Dominio de tokens (Must)
+
+6. **AC-T1** Emisión: 32 bytes CSPRNG vía `generateOpaqueToken()`; en BD **solo** `hashOpaqueToken(plaintext)`; el plaintext **nunca** se persiste ni se loguea.
+7. **AC-T2** Emisión invalida el token vigente previo del mismo `(user_id, purpose)` en la **misma TX** (`invalidated_at = now()`), luego inserta el nuevo; el índice de AC-M3 nunca se viola.
+8. **AC-T3** Consumo atómico: `UPDATE ... SET consumed_at = now() WHERE token_hash = $1 AND purpose = $2 AND consumed_at IS NULL AND invalidated_at IS NULL AND expires_at > now() RETURNING user_id`. 0 filas ⇒ token inválido (mismo código para inexistente/vencido/usado/invalidado).
+9. **AC-T4** TTL: `email_verify` = **24 h**; `password_reset` = **30 min**. Reloj inyectable para tests de borde.
+10. **AC-T5** Usuario `deleted_at NOT NULL`, `anonymized_at NOT NULL` o `status <> 'active'` ⇒ **no** se emite token y el endpoint responde genérico (no se filtra el estado de la cuenta).
+11. **AC-T6** Mutation: matar mutantes en las guardas de estado (`consumed_at`, `invalidated_at`, `expires_at`) y en el `purpose`.
+
+### V3 — Puerto de correo (Must)
+
+12. **AC-E1** El envío usa el puerto **`TransactionalEmail`** de Checkout; esta feature **no** define un segundo puerto. Si la firma no cubre plantillas con variables ⇒ se marca **RECONCILIAR** en `design.md` y se adapta en apply (no se inventa).
+13. **AC-E2** El envío ocurre **después del commit** de la TX que creó el token. Ninguna llamada al proveedor dentro de una TX de BD.
+14. **AC-E3** Plantillas `emails/cuenta/verificar-correo.tsx` y `emails/cuenta/recuperar-contrasena.tsx`: link absoluto desde `NEXT_PUBLIC_APP_URL`, sin token en subject/preview, `Referrer-Policy: no-referrer` en la página destino.
+15. **AC-E4** Fallo de envío: no rompe la respuesta ni borra el token; queda log de seguridad sin token y el usuario puede reenviar (sujeto a rate limit).
+
+### V4 — Verificación de correo (Must)
+
+16. **AC-V1** Al registrarse (V6) se emite token `email_verify` y se envía el correo post-commit.
+17. **AC-V2** Reenvío `POST /api/account/email-verification/resend`: requiere sesión; usa el correo del **usuario de la sesión** (no un email del body); rate limit (ver tabla); respuesta genérica `{ ok: true }`.
+18. **AC-V3** Consumo `POST /api/account/email-verification/confirm` con `{ token }`: **POST**, no GET (un GET lo consumiría un escáner de correo o el prefetch del navegador). En éxito: `UPDATE users SET email_verified_at = now() WHERE id = $1 AND email_verified_at IS NULL`, en la **misma TX** del consumo.
+19. **AC-V4** Idempotencia: si el usuario ya estaba verificado y presenta un token válido, responde éxito sin error y sin tocar `email_verified_at` (monotónico, nunca se limpia).
+20. **AC-V5** Token inválido/vencido/usado/invalidado ⇒ **`TOKEN_INVALID`** (mismo code, sin distinguir), HTTP 422, sin revelar email ni estado.
+21. **AC-V6** La página `/verificar-correo?token=…` es pública, `no-store`, `no-referrer`; solo muestra el botón de confirmación; el `token` no se escribe en `localStorage` ni se loguea.
+22. **AC-V7** Verificado el correo, el banner desaparece y el bloque de vínculo de invitado en `/cuenta/ordenes` se habilita.
+23. **AC-V8** Reenviar **invalida** el token anterior: el link del correo previo responde `TOKEN_INVALID` y sólo el último emitido sirve (índice `uq_user_tokens_one_pending`).
+
+### V5 — Recuperación de contraseña (Must)
+
+23. **AC-R1** `POST /api/auth/password-reset/request` con `{ email, turnstileToken }`: **siempre** responde `{ ok: true }` (200/202) — cuenta inexistente, suspendida, anonimizada o borrada → misma respuesta. Nunca crea token para cuentas no elegibles.
+24. **AC-R2** Cloudflare Turnstile se verifica **server-side** (módulo Checkout `src/features/checkout/lib/turnstile/verify.ts` → `POST https://challenges.cloudflare.com/turnstile/v0/siteverify`) antes de cualquier query de cuenta; fallo / timeout / secret ausente ⇒ `CAPTCHA_FAILED`. Sin bypass. Nombres env site/secret = **NO VERIFICADO**.
+25. **AC-R3** `POST /api/auth/password-reset/complete` con `{ token, newPassword }`: valida política (D8); consume token (AC-T3); `UPDATE users SET password_hash = …`; `revokeAllSessions(userId)`; crea sesión nueva y setea cookie. Todo en **una TX** salvo el set-cookie (post-commit).
+26. **AC-R4** Token inválido/vencido/usado ⇒ `TOKEN_INVALID` genérico. Contraseña que no cumple política ⇒ `PASSWORD_POLICY_VIOLATION` con `fields` (no revela nada de la cuenta).
+27. **AC-R5** Tras completar, cualquier cookie de sesión previa del usuario deja de autenticar.
+28. **AC-R6** Ningún log contiene `token`, `newPassword`, `password_hash` ni `email` completo (se loguea `userId` si existe y `correlationId`).
+
+### V6 — Registro (Must)
+
+29. **AC-G1** `POST /api/auth/register` con `{ fullName, email, phone?, password, turnstileToken }`: Zod en servidor; Turnstile; rate limit; Argon2id (Acceso) en la misma frontera.
+30. **AC-G2** Correo ya existente (activo) ⇒ **misma** respuesta `202 { ok: true }` que un alta nueva; no se crea un segundo usuario ni se emite token para el existente, y se envía al titular un correo “tu cuenta ya existe / recuperá tu contraseña”. Nunca “este correo ya está registrado”.
+31. **AC-G3** Registro exitoso: `INSERT users (role='customer')` + token `email_verify` + envío post-commit; `email_verified_at` queda `NULL`. **No** se crea sesión (D10): la respuesta es `202 { ok: true }` genérica y el usuario inicia sesión después (D1 permite login sin verificar).
+32. **AC-G4** Rate limit de registro por IP y por correo normalizado (tabla). Turnstile inválido ⇒ `CAPTCHA_FAILED` sin crear usuario.
+33. **AC-G5** Mutación concurrente del mismo correo: el índice `uq_users_email_active` evita duplicados; el segundo request cae en la rama genérica (sin error 500).
+34. **AC-G6** No se otorga `reseller` por registro (rol `customer`); no se acepta `role` del body (allowlist de campos).
+
+### V7–V12 — Páginas `/cuenta/*` (Must)
+
+35. **AC-P1** Toda página bajo `/cuenta/*` exige sesión: `getSession() === null` ⇒ redirect a `/login?next=…` (navegación) o `UNAUTHENTICATED` (API). Nunca renderiza datos de otro usuario.
+36. **AC-P2** `/cuenta` muestra: nombre, estado de correo (verificado/pendiente + CTA reenvío), saldo BOB (0 si no hay fila `wallets`), cantidad de órdenes y últimos movimientos. Sin datos mock.
+37. **AC-P3** `/cuenta/ordenes` lista **solo** `orders.user_id = session.userId`, paginado (cursor por `created_at,id`), con `status` del pedido y estado por ítem según allowlist. `no-store`.
+38. **AC-P4** Bloque de vínculo: si `email_verified_at IS NULL` ⇒ CTA deshabilitada con copy “Verificá tu correo para vincular pedidos”; si está verificado ⇒ invoca el **mecanismo `Link` de Checkout** (no un endpoint nuevo) y traduce `EMAIL_NOT_VERIFIED` a ese estado.
+39. **AC-P5** `/cuenta/giftcards` lista **solo** entregas de ítems de pedidos del usuario, `deliveries.status='delivered'`, `source`/`fulfillment_type` en `own_stock|provider_code|provider_topup`. La lista **no** incluye contenido.
+40. **AC-P6** `POST /api/account/deliveries/[orderItemId]/content` devuelve el contenido aplanado por la allowlist de Entrega (≤ 50 filas, valor ≤ 2000 chars), **solo** si el `order_item` pertenece a un pedido del usuario; si no ⇒ `RESOURCE_NOT_FOUND` (404, sin filtrar existencia). `no-store`. Rate limit.
+41. **AC-P7** `/cuenta/billetera` muestra saldo y `wallet_ledger` del usuario, paginado `id DESC`. **No** existe control de recarga. Montos se formatean desde `numeric` en servidor (string), nunca con aritmética float en cliente.
+42. **AC-P8** `/cuenta/soporte-garantias` lista **solo** `conversations.user_id = session.userId` (paginado, `no-store`) y cada una enlaza a `/chat/[id]` (Entrega). No hay “crear ticket” propio ni canal WhatsApp en esta pantalla.
+43. **AC-P9** `/cuenta/ajustes` permite editar `full_name` y `phone` (allowlist); correo es de **solo lectura** (D2); cambio de contraseña exige la actual (`CURRENT_PASSWORD_INVALID` si no coincide) y aplica D6; no hay avatar, país, 2FA ni desactivar cuenta.
+44. **AC-P10** Se eliminan del front de cuenta: `twoFactorEnabled`, sección Avatar/presets/upload, `<select>` de país, y el bloque WhatsApp de `account-support.tsx`. `data/account.ts` deja de alimentar `/cuenta/*` (los fixtures, si quedan para tests, viven en `tests/cuenta/fixtures`).
+
+### V13 — Seguridad (Must)
+
+45. **AC-S1** **IDOR/BOLA:** toda lectura filtra por `user_id`/`order_item_id` derivado de la sesión; ningún `userId` se toma de body/query. Recurso ajeno ⇒ `RESOURCE_NOT_FOUND` (404), no 403 (no filtra existencia).
+46. **AC-S2** **DTO allowlist**: órdenes, giftcards, billetera, conversaciones y ajustes devuelven solo los campos declarados en `design.md`. Nunca `password_hash`, `access_token_hash`, `content_enc`, `payload_enc`, `failure_reason`, `cost_*`, `token_hash`.
+47. **AC-S3** `no-store` + render dinámico en todo `/cuenta/*` y en las APIs de cuenta; prohibido `'use cache'`/`revalidate` compartido. Sin precios de revendedor ni datos por usuario en caché compartida.
+48. **AC-S4** Rate limit (tabla) en registro, recuperación (request/complete), reenvío de verificación, cambio de contraseña y reveal de contenido; `RATE_LIMITED` + `Retry-After` cuando hay transporte HTTP.
+49. **AC-S5** Logging de seguridad **siempre**: verificación emitida/consumida, reset solicitado/completado, cambio de password, authz denegada, rate limit. Incluye `correlationId`, `userId` (si existe), IP; **nunca** token/código/password/email completo.
+50. **AC-S6** Tokens en URL tratados como secreto: `no-store`, `no-referrer`, sin analytics, sin logs de acceso con query string.
+51. **AC-S7** Errores RFC 9457 (`code` + `correlationId`); `detail`/`title` sin internals (nombres de tabla, stack, DSN).
+
+### V14 — Calidad / testing (Must)
+
+52. **AC-Q1** Tests nivel 3 en: emisión/consumo/expiración de token, registro, recuperación, revocación selectiva/total, y las 6 lecturas de cuenta (IDOR).
+53. **AC-Q2** Segundo eje:
+    - **Concurrencia:** dos consumos simultáneos del mismo token ⇒ exactamente uno gana; dos reenvíos simultáneos ⇒ un solo token vigente.
+    - **Tiempo:** clock inyectable; borde `expires_at == now()` ⇒ inválido.
+    - **Contrato:** DTO allowlist testeado campo por campo; `getSession` reusado sin cambiar su shape.
+    - **Invariante:** `email_verified_at` nunca se limpia; token consumido no vuelve a servir.
+54. **AC-Q3** **Mutation** sobre el módulo de tokens (emitir/consumir/expirar) y sobre la revocación al cambiar/resetear contraseña. Mutantes vivos = ❌.
+55. **AC-Q4** Cero `TODO`, stubs o mocks en caminos de producción. Fixtures de test en `tests/cuenta/fixtures` (fuente única).
+56. **AC-Q5** Errores nuevos en `src/lib/errors/codes.ts` con mapeo HTTP, siguiendo el patrón existente.
+
+### Apply gate (proceso)
+
+57. **AC-PROC.1** `sdd-apply` **no** arranca hasta: (a) OK explícito del DEV a spec + design + tasks, y (b) `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/cuenta` (lo sella el DEV). Esta sesión **no** corre approve ni apply.
+
+---
+
+## Códigos de error nuevos
+
+| Código | HTTP | Uso |
+|---|---|---|
+| `TOKEN_INVALID` | 422 | Token inexistente/vencido/usado/invalidado (mismo code siempre) |
+| `PASSWORD_POLICY_VIOLATION` | 422 | No cumple mínimo 8 / máximo 128 (`fields`) |
+| `CURRENT_PASSWORD_INVALID` | 422 | Cambio de contraseña con actual incorrecta |
+| `EMAIL_NOT_VERIFIED` | 403 | Vínculo de invitado sin correo verificado (lo emite Checkout; se propaga) |
+| `CAPTCHA_FAILED` | 422 | Turnstile inválido / siteverify fallido / secret ausente (módulo Checkout; se reusa) |
+| `RESOURCE_NOT_FOUND` | 404 | Recurso ajeno/inexistente en lecturas de cuenta |
+| `RATE_LIMITED` (reuso) | 429 | Con `Retry-After` |
+| `VALIDATION_FAILED` (reuso) | 422 | Zod |
+
+---
+
+## Rate limits (1 réplica, Map en memoria como Acceso)
+
+| Superficie | Key | Límite | Ventana |
+|---|---|---|---|
+| Registro | `register:ip:${ip}` | 5 | 1 h |
+| Registro | `register:email:${emailNorm}` | 3 | 1 h |
+| Recuperación — solicitud | `reset:ip:${ip}` | 5 | 1 h |
+| Recuperación — solicitud | `reset:account:${emailNorm}` | 3 | 1 h |
+| Recuperación — completar | `reset:complete:ip:${ip}` | 10 | 1 h |
+| Reenvío de verificación | `verify:resend:user:${userId}` | 3 | 1 h |
+| Reenvío de verificación | `verify:resend:ip:${ip}` | 5 | 1 h |
+| Cambio de contraseña | `password:change:user:${userId}` | 5 | 1 h |
+| Reveal de contenido | `delivery:content:user:${userId}` | 30 | 1 h |
+| Login | (existente, Acceso) | 10 IP / 5 cuenta | 15 min |
+
+Nota: rate-limit multi-réplica sigue siendo deuda de Acceso; esta feature no la cambia.
+
+---
+
+## DTO allowlist (resumen; detalle en `design.md`)
+
+| DTO | Incluye | Nunca incluye |
+|---|---|---|
+| `AccountSummaryDTO` | nombre, email verificado (bool), saldo BOB (string), counts | `password_hash`, tokens, `anonymized_at` |
+| `AccountOrderDTO` | `id`, `publicCode`, `status`, `createdAt`, `total`, `currency`, ítems (`productTitle`, `variantName`, `quantity`, `fulfillmentStatus`, `deliveredAt`) | `failure_reason`, `cost_*`, `access_token_hash`, `created_ip` |
+| `GiftcardListItemDTO` | `orderItemId`, `productTitle`, `quantity`, `deliveredAt`, `availableRows` (bool) | contenido, `content_enc`, `payload_enc` |
+| `DeliveryContentDTO` | `rows: { label, value }[]` (≤ 50) | blob, bytes, ids de `stock_units` |
+| `WalletDTO` | `balance` (string), `ledger[]` (`entryType`, `amount`, `balanceAfter`, `createdAt`, `note`) | `refund_id` internals, `idempotency_key`, `created_by` |
+| `ConversationListItemDTO` | `id`, `topic`, `status`, `lastMessageAt`, `orderCode?` | `guest_email`, `access_token_hash`, `sender_user_id` |
+| `AccountProfileDTO` | `fullName`, `phone`, `email`, `emailVerified` | `password_hash`, `role` sensible, tokens |
+
+---
+
+## Flujos conectados — disposición
+
+| Flujo | Disposición | Test |
+|---|---|---|
+| Login | **No se modifica**; se agrega banner/CTA de verificación en UI. `email_verified_at` no bloquea (D1) | No-regresión unit Acceso |
+| Registro | **EN SCOPE** (nuevo) | Nivel 3 + mutation |
+| Sesiones / `revokeAllSessions` | **EN SCOPE** (consumo + variante “excepto actual”) | Nivel 3 + mutation |
+| Vínculo pedidos invitado | **EN SCOPE** (gate verificado; reusa `Link` de Checkout) | Nivel 3 IDOR + RECONCILIAR |
+| Checkout `recover` | **Comparte contrato** (Turnstile + genérico). No se edita Checkout | RECONCILIAR |
+| Billetera / ledger | **EN SCOPE lectura** | Nivel 2–3 allowlist |
+| Entrega-chat | **EN SCOPE lectura** (`conversations.user_id`) | Nivel 3 IDOR |
+| Contenido entregado | **EN SCOPE lectura** (reusa `flattenForView`) | Nivel 3 IDOR + no-store |
+| Antifraude / Catálogo precios | **FUERA** (no afectado) | Assert sin caché compartida |
+| Migración `0010` | **EN SCOPE** | Apply/rollback gated |
+
+---
+
+## Pedido incompleto / deuda
+
+```
+🛑 El pedido tal cual deja deuda:
+- Falta / se saltea: cambio de correo | Costo: el usuario con correo equivocado no puede corregirlo solo (soporte manual) | Para cerrarlo: diferido #1 (propósito change_email + doble confirmación)
+- Falta / se saltea: migrar Gmail SMTP → proveedor transaccional | Costo: topes diarios y entregabilidad débil de enlaces | Para cerrarlo: diferido #2 (disparador abajo)
+- Falta / se saltea: vínculo histórico masivo de pedidos de invitado | Costo: pedidos viejos se vinculan uno a uno con el mecanismo de Checkout | Para cerrarlo: diferido #3
+¿Lo cerramos bien, o lo dejo como deuda explícita?
+```
+
+**Propuesta:** los tres quedan como **diferidos explícitos** con motivo, fase dueña y disparador (abajo). Ninguno es un `TODO` ni un stub: el mecanismo de cuenta funciona con el puerto + adaptador Gmail SMTP.
+
+---
+
+## Diferidos (3 / máximo 3)
+
+| # | Ítem | Motivo | Fase dueña | Disparador |
+|---|---|---|---|---|
+| 1 | Cambio de correo | Requiere verificar el correo nuevo + confirmación en el viejo + decidir pedidos ya vinculados | `cuenta` (ciclo 2) | Pedido explícito del DEV / post-lanzamiento |
+| 2 | Migrar Gmail SMTP → proveedor transaccional (Postmark/Resend/SES) | Gmail no es transaccional: tope 500/2000 msgs/día, app password, entregabilidad débil de enlaces verificación/reset/credencial | ops + `cuenta` | Volumen cerca del tope, fallos repetidos de enlaces (rebote/spam), o pedido DEV antes de escalar |
+| 3 | Vínculo masivo/retroactivo de pedidos de invitado | El mecanismo de Checkout vincula por pedido; el bulk necesita criterio anti-abuso | `checkout` | Definición de `Link`/`claim` en Checkout |
+
+---
+
+## NO VERIFICADO (tarea de verificación, no se da por cierto)
+
+| ID | Dato | Efecto |
+|---|---|---|
+| `Q-CHECKOUT-EMAIL-PORT` | Firma alineada en specs; código del puerto aún no existe | Se consume la forma de `design.md` §5; RECONCILIAR en apply |
+| `Q-CHECKOUT-LINK-CLAIM` | Contrato de `Link`/`claim` + `EMAIL_NOT_VERIFIED` | El bloque de órdenes se adapta al contrato real |
+| `Q-MIGRATION-0009` | Slot libre | `0010` reservado por el DEV |
+| `Q-ORDERS-CURRENCY` | `orders.currency` BOB\|USD depende de Checkout `0004` | DTO de monto soporta ambas; display por moneda |
+
+> Cerrado: vendor = **Gmail SMTP** (`SMTP_HOST`/`SMTP_PORT`/`SMTP_SECURE`/`SMTP_USER`/`SMTP_PASS`). Captcha = **Cloudflare Turnstile**. Nombres env Turnstile site/secret = **NO VERIFICADO** (falla cerrada).
+
+---
+
+## Anti-lista
+
+- No escribir código de app, ni tocar `package.json`/`schema.sql`/`.cursor/`/Dokploy.
+- No sellar gate ni ejecutar apply.
+- No definir un segundo puerto de email.
+- No reimplementar chat ni vínculo de invitado.
+- No recargar billetera, no avatar, no 2FA, no país, no WhatsApp en cuenta.
+- No exponer contenido entregado en el listado ni en logs.
+- No `any`/casts para silenciar typecheck; no tests relajados.
+- No editar specs vecinas (se documentan reconciliaciones en `STATUS.md`).
+
+---
+
+## Cobertura decisión → artefacto
+
+| Decisión | Spec | Design | Tasks |
+|---|---|---|---|
+| D1 login sin verificar | AC-P2, AC-P4 | §2 | U4, U8 |
+| D2 cambio de correo diferido | Dif. #1, AC-P9 | §2, §12 | U12 |
+| D3 giftcards = contenido entregado | AC-P5, AC-P6 | §7 | U9 |
+| D4 registro en scope | AC-G1–G6 | §6 | U6 |
+| D5 reset crea sesión nueva | AC-R3 | §8 | U5 |
+| D6 cambio revoca otras | AC-P9, AC-S | §8 | U12 |
+| D7 tabla `user_tokens` | AC-M1–M5 | §4 | U1 |
+| D8 política de contraseña | AC-R4, AC-G1 | §9 | U5, U6, U12 |
+| D9 correo post-commit | AC-E2 | §5 | U3, U4, U5 |
+| D10 registro sin auto-login | AC-G2, AC-G3 | §6 | U6 |
+
+---
+
+## Aprobación
+
+**Aprobación DEV: PENDIENTE.**
+Gate: **sin sellar**. El DEV revisa `explore → spec → design → tasks` y, si aprueba, sella con `sdd-gate.mjs approve specs/cuenta` en sesión nueva.
+
+Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
+Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
+
+📚 Referencias: `specs/cuenta/explore.md`, `specs/acceso/{spec,design}.md`, `specs/checkout/{spec,design}.md`, `specs/pagos/design.md`, `specs/entrega-chat/{spec,design}.md`, `db/migrations/{0001,0002}`, `src/lib/**`, `error-contract`, `mutation-testing`, `test-infra`, `database/SKILL.md`.

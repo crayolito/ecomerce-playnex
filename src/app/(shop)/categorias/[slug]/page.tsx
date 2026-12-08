@@ -1,18 +1,20 @@
+import { Suspense, type ReactNode } from "react";
 import { redirect } from "next/navigation";
-import { shopHomeMocks } from "../../../../../data/shop-home";
 
-type LegacyCategoriasPageProps = {
-  params: Promise<{ slug: string }>;
-};
-
-export function generateStaticParams() {
-  return shopHomeMocks.categories.map((category) => ({ slug: category.id }));
+/** Redirect legacy `/categorias/{slug}` → `/categoria/{slug}` (el slug lo valida la ruta destino). */
+export default function LegacyCategoriasRedirect({
+  params,
+}: PageProps<"/categorias/[slug]">) {
+  return (
+    <Suspense fallback={null}>
+      <LegacyRedirectBody params={params} />
+    </Suspense>
+  );
 }
 
-/** Redirect legacy `/categorias/{slug}` → `/categoria/{slug}`. */
-export default async function LegacyCategoriasRedirect({
+async function LegacyRedirectBody({
   params,
-}: LegacyCategoriasPageProps) {
+}: Pick<PageProps<"/categorias/[slug]">, "params">): Promise<ReactNode> {
   const { slug } = await params;
-  redirect(`/categoria/${slug}`);
+  redirect(`/categoria/${encodeURIComponent(slug)}`);
 }

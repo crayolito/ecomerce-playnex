@@ -1,8 +1,8 @@
-import type { Product } from "../../../../data/shop-home.types";
+import type { CatalogCardProduct } from "../../../../data/shop-home.types";
 import { ProductCard } from "@/features/shop-home/components/product-card";
 
 type CategoryProductGridProps = {
-  products: Product[];
+  products: CatalogCardProduct[];
 };
 
 export function CategoryProductGrid({ products }: CategoryProductGridProps) {
