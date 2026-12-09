@@ -29,6 +29,7 @@
     "pg:up": "node scripts/pg-test-up.mjs",
     "pg:db:ensure": "node scripts/pg-test-db.mjs ensure",
     "pg:db:list": "node scripts/pg-test-db.mjs list",
+    "pg:db:dump": "node scripts/pg-test-db.mjs dump",
     "pg:db:drop": "node scripts/pg-test-db.mjs drop",
     "dbmate": "node scripts/dbmate.mjs",
     "email:dev": "email dev --dir emails --port 3001",
