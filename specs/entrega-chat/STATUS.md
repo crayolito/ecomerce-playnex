@@ -108,10 +108,12 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 | `Q-PROVIDER-SETTLEMENT` | Pago al proveedor y reintento definitivo | **NO VERIFICADO** | Política de reintento documentada; conciliación fuera |
 | `Q-CHECKOUT-ORDER-ISSUE-INDEX` | Si `0004` crea el índice de `order_issue` | **NO VERIFICADO** | `IF NOT EXISTS` + verificación en apply |
 | `Q-REFUND-APPROVAL-OWNER` | **¿Quién aprueba `refunds.status='requested'`?** **RESUELTA (DEV, enmienda 1h):** decide el **admin** en la cola de solicitudes de Admin (sección ORD); la ejecución del dinero queda en Pagos (`approveRefundRequest`/`rejectRefundRequest`). El chat solo crea `requested` | **RESUELTA (DEV)** | Admin (superficie) + Pagos (ejecución) |
-| `Q-REFUND-GUEST-CONTACT` | **¿Cómo se contacta al invitado** para coordinar el reembolso `original_method`? La solicitud guarda `guest_email` copiado de `orders.guest_email` y el admin coordina fuera del sistema; no hay mailer verificado. Falta decidir canal y quién redacta | **ABIERTA — PREGUNTA PARA EL DEV** | Bloquea la operación real del reembolso de invitado, no los specs |
+| `Q-REFUND-GUEST-CONTACT` | **¿Cómo se contacta al invitado** para coordinar el reembolso `original_method`? | **RESUELTA (DEV, enmienda 3 de `spec.md`, 2026-12-09):** contacto = **email del pedido** (obligatorio en front y backend, `ck_order_buyer`) + **WhatsApp opcional** (enmienda 2); los cambios de estado del reembolso notifican por el puerto `TransactionalEmail` existente (AC-C16); el usuario ve el estado en texto simple **sin** motivo interno de rechazo; purga del WhatsApp a 30 días (ya vigente). La coordinación del dinero sigue fuera del sistema | **RESUELTA (DEV)** | No bloquea |
 | `NV-PAG-REFUND-APPROVE` | `approveRefundRequest`/`rejectRefundRequest` **no existen** en Pagos (`createRefund` inserta fila nueva y acredita; `adminMarkRefundDone` solo lo usan tests) | **NO VERIFICADO** | Bloquea la pantalla de decisión de Admin ORD; no se simula |
 
-Ninguna bloquea la aprobación de **specs**; P7/P8/P12 sí bloquean partes del **apply** y `Q-REFUND-GUEST-CONTACT` bloquea la operación manual del reembolso de invitado.
+Ninguna bloquea la aprobación de **specs**; P7/P8/P12 sí bloquean partes del **apply** (`Q-REFUND-GUEST-CONTACT` quedó RESUELTA por la enmienda 3 del 2026-12-09).
+
+> **Enmienda 3 «reembolso por ítem» (2026-12-09):** `spec.md` enmendado (AC-C10/C11/C15/C16, `PaymentRefundPort` con `orderItemId` obligatorio, contacto del invitado resuelto) y `design.md`/`tasks.md` alineados. Sello previo `sha256:29c3115505cd` queda invalidado. `NV-PAG-REFUND-APPROVE` ahora incluye los códigos nuevos (`REFUND_ITEM_NOT_IN_ORDER`, `REFUND_ITEM_ALREADY_ACTIVE`, `REFUND_EXCEEDS_ITEM_PAID`) y el prorrateo por línea de Pagos.
 
 ---
 

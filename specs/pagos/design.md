@@ -90,6 +90,8 @@ ledger_credit:
 
 ### 6.2 Guest (sin `user_id`) — `original_method` MANUAL (resuelta)
 
+> **Nota de enmienda 2026-12-09 «reembolso por ítem» (solo puntero — no invalida el sello de `spec.md`):** la enmienda vigente (**`specs/pagos-reembolsos`**, AC-R-21/22) ordena que **todo** refund lleve `order_item_id` (una fila por línea, monto prorrateado; `rejectHold` = filas por ítem). Los INSERT de §6.1/§6.2 de este design **se ejecutan ahora con `order_item_id` de la línea** (o una fila por línea en `rejectHold`); el monto pasa a ser el de la línea. Reglas destino (wallet BOB / `original_method`) **sin cambios**. Fuente de verdad: `specs/pagos-reembolsos/spec.md` (AC-R-01..23).
+
 - `INSERT refunds (order_id, payment_id, amount_bob, destination='original_method', status='requested')`.
 - `amount_bob`: pedido BOB → `orders.total`; pedido USD → `round_half_up(orders.total × orders.fx_rate_to_bob, 14,2)` (registro del equivalente BOB).
 - **Sin** fila `wallet_ledger`.

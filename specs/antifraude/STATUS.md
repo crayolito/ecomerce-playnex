@@ -5,12 +5,12 @@
 | Artefacto | Estado |
 |---|---|
 | `explore.md` | Enmendado (alineación previa) |
-| `spec.md` | Enmendado cierre 2026-12-07 — **aprobado** (`Aprobado por dev: 2026-12-07 sha256:5ef46ef42cb4`) + `## Paths en scope` |
+| `spec.md` | Enmendado cierre 2026-12-07 — aprobado (`sha256:5ef46ef42cb4`) + `## Paths en scope`; **enmienda 2026-12-09 «reembolso por ítem» + purga por DB lo invalida — PENDIENTE re-sello DEV** |
 | `design.md` | Enmendado cierre 2026-12-07 — aprobado vía gate (misma sesión APPLY-A, “todo vos”) |
 | `tasks.md` | Partido **APPLY-A** / **APPLY-B** bajo un gate — APPLY-A cerrado; APPLY-B cerrado con commits por unidad |
 | `nivel-b.md` | **ACTIVO** (Must de la fase) |
 | Código / migración `0006` | **APPLY-A cerrado** 2026-12-07; **APPLY-B cerrado** 2026-12-08 (`test:antifraud` **100/100** · `mutation:antifraud` **100 %** — 211 killed, 0 sobrevivientes) — commits f5fe489 (B1) · f5ae41a (B2) · 681ca01 (B3) + anclajes de cierre b4b3427 (C2) · f5bd4a0 (C3) |
-| `sdd-gate approve specs/antifraude` | **sellado** 2026-12-07 sha256:5ef46ef42cb4 |
+| `sdd-gate approve specs/antifraude` | **sellado** 2026-12-07 sha256:5ef46ef42cb4 — **invalidado por enmienda 2026-12-09**; re-sello DEV pendiente (`node .cursor/scripts/sdd/sdd-gate.mjs approve specs/antifraude`) |
 
 Propose: embebido en `design.md` §Enfoque.
 
@@ -64,7 +64,7 @@ Propose: embebido en `design.md` §Enfoque.
 
 ## Preguntas abiertas
 
-Ninguna. Spec/design aprobados por el dev y gate **sellado** (sha256:5ef46ef42cb4).
+Ninguna. Enmienda 2026-12-09 («reembolso por ítem» + purga por DB, decisión DEV) registrada en spec/design/tasks; el gate requiere **re-sello** del DEV antes de correr la unidad **APPLY-A2** (migración `0012` + route sin env).
 
 ---
 
@@ -83,6 +83,7 @@ Ninguna. Spec/design aprobados por el dev y gate **sellado** (sha256:5ef46ef42cb
 ## Apply — cierre (commits por unidad)
 
 1. **APPLY-A cerrado** (2026-12-07): A1 migración+dominio · A2 gate fail-closed · A3 delay+tick+purga A · A4 settings+cola+approve/reject · A5 DTO cliente+eventos · A6 mutation. Commits: 144deb7 → 4599870.
+2. **APPLY-A2 PENDIENTE** (enmienda 2026-12-09): purga con ventana por DB — migración `0012` + `route.ts` sin env + knob settings (AC-A6/A7/P3/TCK1). Corre **solo tras el re-sello DEV** (ver tasks.md, unidad APPLY-A2).
 2. **APPLY-B cerrado** (2026-12-08), commits por unidad: B1 **f5fe489** (migración tablas B + bordes) · B2 **f5ae41a** (fingerprint + listas admin) · B3 **681ca01** (stryker bordes B + suite).
 3. **Anclajes de cierre** (2026-12-08): C2 **b4b3427** (`edge-checks-anchors.test.ts`, 8 casos: allowlist header con `\n`/charset/longitud, regex dinero `1e5`/`-1`/`" 1"`/`"1,5"`/`"1."`/`".5"`, `"1.234"`, `emailDomain("user@")`/`("@dominio")`) · C3 **f5bd4a0** (`call-sites-contract.test.ts`: toda ruta registro/login/checkout bajo `src/app` debe importar+llamar su hook B; pasa en vacío hoy, falla al aparecer una ruta sin llamada).
 4. Evidencia final (2026-12-08): `test:antifraud` **100/100** · `mutation:antifraud` **100.00 %** — 211 killed, 0 sobrevivientes, 0 timeouts (tope 15 min: corrió en 2m20s) · `npm audit --omit=dev` 0 vulnerabilidades · `npm run sdd:verify` 7/7 gates verde (recibo tree ba23e7ed / f2304b4a, head b4b3427 / f5bd4a0).

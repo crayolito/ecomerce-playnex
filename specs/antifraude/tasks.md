@@ -104,6 +104,23 @@
 
 ---
 
+## Unidad APPLY-A2 — Purga con ventana por DB (enmienda 2026-12-09)
+
+> **Código post-cierre**: corre **solo después** del re-sello DEV de esta spec (`sdd-gate approve specs/antifraude`). Sin Q- abiertas: migración y firmas definidas en `spec.md` (AC-A6/A7, AC-P3, AC-TCK1).
+
+**AC:** AC-A6, AC-A7, AC-P3 (ventana), AC-TCK1 (purga).
+
+- [ ] A2.1 Migración **`db/migrations/0012_fraud_settings_purge_window.sql`** (dueño antifraude, aditiva): `ALTER TABLE fraud_settings ADD COLUMN purge_window_days integer NULL CHECK (purge_window_days IS NULL OR purge_window_days > 0);` — seed `NULL` (purga no corre), `down` = `DROP COLUMN`. Up/down en `playnex_test` (gated).
+- [ ] A2.2 `src/app/api/internal/jobs/fraud-tick/route.ts`: **eliminar** `purgeDaysFromEnv()` (`route.ts:19-23`) y su uso; `runFraudTick` recibe `purgeDays` leído de `fraud_settings.purge_window_days` (NULL ⇒ purga saltada con log, sin error).
+- [ ] A2.3 **Eliminar** la línea `# ANTIFRAUD_PURGE_DAYS=` de `.env.example` (placeholder muerto).
+- [ ] A2.4 GET/PUT settings de Antifraude: allowlist incluye `purge_window_days` (entero `> 0` o vacío ⇒ `NULL`); `audit_log` en cada cambio (AC-A7); knob visible/editable en la pantalla de settings.
+- [ ] A2.5 Tests: (a) up/down `0012` en `playnex_test`; (b) purga corre con ventana cargada y se salta con `NULL`; (c) negativo: `grep -r "ANTIFRAUD_" src/ .env.example` vacío tras apply; (d) settings PUT persiste el knob (contrato Admin AC-CFG-7).
+- [ ] A2.6 Mutation sobre el código modificado (`route.ts` lectura de settings / branch NULL) — sobreviviente real = ❌ (estándar AC-T2).
+
+**Commit sugerido:** `feat(antifraude): purge window por db sin env`
+
+---
+
 # APPLY-B — IP, dominios, multi-cuenta, fingerprint, bordes, purga B
 
 > **Depende de APPLY-A cerrado.**  

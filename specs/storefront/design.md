@@ -61,7 +61,7 @@ export const quoteRequestSchema = z.object({
 
 export const createOrderRequestSchema = quoteRequestSchema.extend({
   methodCode: z.enum(["qr_bob", "wallet", "binance_pay"]),
-  guestEmail: z.email().max(254).optional(),
+  guestEmail: z.email().max(254),   // OBLIGATORIO (enmienda 6): ck_order_buyer + contacto de reembolso
   captchaToken: z.string().max(2048).optional(),
 });
 

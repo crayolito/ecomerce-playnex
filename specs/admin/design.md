@@ -5,6 +5,8 @@
 > Propose embebido en §1. Riesgo **ALTO** → plan escalonado con rollback por unidad.
 >
 > **Enmienda 2 (2026-12-08):** acciones inexistentes (D17, tasks U9); `support_email`/`support_whatsapp` en CFG (§6–§8) y `refunds.guest_whatsapp` solo en ORD; rol validado **en cada action** (§4.1, AC-SEC-9); dependencia del APPLY de Acceso (§4.1, AC-PROC-2); superficies sin dueño en §13.1.
+>
+> **Enmienda «reembolso por ítem» + CFG antifraude (2026-12-09):** cola ORD por **ítem** (una activa por ítem, `uq_refunds_one_active_per_item` de Pagos `0011`; `amountBob` = prorrateo de la línea, sin monto global); `itemStatus` en `RefundRequestRowDTO`; **notificación de la decisión = Pagos** (`TransactionalEmail`, AC-ORD-17b — cero llamadas al puerto desde `features/admin`); **CFG expone el bloque Antifraude** (estado `fraud_settings` en solo lectura + enlace a su pantalla dueña; los umbrales se configuran desde Admin, **nunca por env** — AC-CFG-7). Sello previo invalidado.
 
 ---
 
@@ -305,20 +307,22 @@ LIMIT $1 OFFSET $2;
 - `expired` se deriva de `expires_at < now()` para el copy ("vencido"); el estado real del pago lo cambia el cron de Pagos, no esta pantalla.
 - El conteo del badge usa el mismo `WHERE` (sin `LIMIT`), parametrizado.
 
-### 6.3b Solicitudes de reembolso (ORD)
+### 6.3b Solicitudes de reembolso (ORD — por ítem, enmienda 2026-12-09)
 
 ```sql
--- cola de decisión (FIFO). Sin contenido entregado.
+-- cola de decisión (FIFO). Sin contenido entregado. Una fila por SOLICITUD (order_item_id
+-- obligatorio tras la enmienda por ítem de Pagos 0011: una activa por ítem).
 SELECT r.id, r.order_id, r.order_item_id, r.amount_bob, r.destination,
        r.created_at, r.conversation_id, r.requested_by, r.guest_whatsapp,
        o.public_code, o.user_id,
        COALESCE(u.email::text, o.guest_email::text) AS client_email,
        u.anonymized_at,
        oi.product_title AS item_title,
+       oi.fulfillment_status AS item_status,                       -- enmienda por ítem
        COALESCE(oi.fulfillment_status = 'delivered', false) AS item_delivered
 FROM refunds r
 JOIN orders o            ON o.id = r.order_id
-LEFT JOIN order_items oi ON oi.id = r.order_item_id   -- order_item_id es NULL-able
+LEFT JOIN order_items oi ON oi.id = r.order_item_id   -- tras la enmienda por ítem: NOT NULL en solicitudes nuevas; el LEFT queda para filas históricas/`createRefund` si las hubiera
 LEFT JOIN users u        ON u.id = o.user_id
 WHERE r.status = 'requested'
   AND ($1::text IS NULL OR r.destination = $1)        -- filtro opcional
@@ -327,6 +331,7 @@ LIMIT $2 OFFSET $3;
 ```
 
 - `client_email` es el **contacto** que el admin necesita para coordinar el reembolso manual de invitado (`COALESCE(users.email, orders.guest_email)`); si `users.anonymized_at IS NOT NULL` el DTO lo **enmascara** en la capa de aplicación (misma regla que AC-CLI-2), no en SQL.
+- **Enmienda por ítem (2026-12-09):** `amount_bob` de cada fila es el **monto prorrateado de la línea** (Pagos AC-R-21), **no** un monto global del pedido: varias filas del mismo pedido = varias solicitudes de ítems distintos. La cola ya no agrega por pedido y **no** muestra totales por pedido (eso vive en el detalle ORD, `refundIds`). La decisión opera **por solicitud/ítem**.
 - **`guest_whatsapp` (enmienda 2):** se selecciona **solo** en esta query de admin (cola de reembolsos) y se expone en `RefundRequestRowDTO`; **no** entra en `OrderRowDTO`/`OrderDetailDTO`, ni en listados de clientes, ni en `audit_log`/logs. La columna puede no existir si `0007` no está aplicada ⇒ la query se ejecuta con feature-detect y el campo sale `null` (“no disponible”), nunca inventado. No es editable desde Admin (la captura Entrega-Chat al solicitar).
 
 - Aprobar/rechazar **no** se implementa acá: Admin llama a Pagos (`approveRefundRequest`/`rejectRefundRequest`). La única escritura local es `audit_log`.
@@ -395,7 +400,7 @@ GROUP BY currency;
 | `ImportResultDTO` | `batchId`, `total`, `valid`, `rejected`, `errors[{row,reason,detail?}]` | valores rechazados (evita PII/credenciales) |
 | `OrderRowDTO` | `id`, `publicCode`, `status`, `currency`, `total`, `needsAttention`, `createdAt`, `clientLabel` | contenido entregado, `access_token_hash` |
 | `OrderDetailDTO` | + `items[]` (snapshot, qty, `unitPrice`, `lineTotal`, `fulfillmentStatus`, `failureReason`), `payments[]`, `conversationId`, `refundIds` | `deliveries.content_enc`, `payload_enc`, `stock_units` |
-| `RefundRequestRowDTO` | `refundId`, `orderCode`, `clientLabel` ("Invitado" si `user_id IS NULL`), `clientEmail` (contacto; enmascarado si `anonymized_at`), `guestWhatsapp` (contacto opcional del invitado; `null` si no hay o `0007` no aplicada), `itemTitle`, `amountBob` (string), `destination`, `requestedAt`, `itemDelivered` | contenido entregado, `payload_enc`/`content_enc`, tokens, `access_token_hash`, `password_hash` |
+| `RefundRequestRowDTO` | `refundId`, `orderCode`, `clientLabel` ("Invitado" si `user_id IS NULL`), `clientEmail` (contacto; enmascarado si `anonymized_at`), `guestWhatsapp` (contacto opcional del invitado; `null` si no hay o `0007` no aplicada), `itemTitle`, `itemStatus` (enmienda por ítem), `amountBob` (string; **prorrateo de la línea**, nunca global), `destination`, `requestedAt`, `itemDelivered` | contenido entregado, `payload_enc`/`content_enc`, tokens, `access_token_hash`, `password_hash`, motivo interno de rechazo |
 | `PendingQrPaymentDTO` | `paymentId`, `publicCode`, `amountExpected` (string), `currency`, `status`, `createdAt`, `expiresAt`, `isExpired` | `qr_payload`, `raw_confirmation`, `amount_received`, email del cliente, contenido |
 | `CustomerRowDTO` | `id`, `name`, `email` (o `maskedEmail`), `role`, `status`, `createdAt`, `lastLoginAt`, `spentBob`, `spentUsd` | `password_hash`, `sessions`, tokens, `reseller_authorized_by` crudo |
 | `DashboardDTO` | contadores y montos por moneda (string), banderas `unavailable`/`fxMissing` | email, contenido, precios resueltos por rol |
@@ -484,7 +489,7 @@ Excluir: DTO types, SQL literal, componentes de página, `admin-ui.ts`.
 - Void: `available`→`void`; `reserved`/`delivered`/`void` → 409; motivo vacío → 422; inexistente → 404.
 - Usuarios: suspender (sesiones revocadas, `getSession` null), reactivar, autorizar (constraints), revocar (rol + sesiones + invalida caché), self/admin/deleted/anonymized → 403.
 - Pedidos: filtros combinados, despeje idempotente, audit sin email, intento de cambiar estado rechazado.
-- Reembolsos: cola solo `requested` (FIFO, filtros); aprobar registrado ⇒ `done` + 1 asiento `refund_credit`; aprobar invitado ⇒ `done` + `external_ref`, **cero** `wallet_ledger` y `wallets` intacta; rechazar ⇒ `rejected` + audit con motivo; 2 aprobaciones concurrentes ⇒ 1 asiento y 409 la segunda; `refundId` inexistente ⇒ 404; destino/tipo incompatible ⇒ 409; ítem `delivered` se lista y se decide igual. **Enmienda 2:** `guestWhatsapp` presente en el DTO de la cola y **ausente** en `OrderRowDTO`/`OrderDetailDTO`/`audit_log`.
+- Reembolsos: cola solo `requested` **por ítem** (FIFO, filtros; una activa por ítem — enmienda 2026-12-09); aprobar registrado ⇒ `done` + 1 asiento `refund_credit`; aprobar invitado ⇒ `done` + `external_ref`, **cero** `wallet_ledger` y `wallets` intacta; rechazar ⇒ `rejected` + audit con motivo; 2 aprobaciones concurrentes ⇒ 1 asiento y 409 la segunda; `refundId` inexistente ⇒ 404; destino/tipo incompatible ⇒ 409; ítem `delivered` se lista y se decide igual. **Enmienda 2:** `guestWhatsapp` presente en el DTO de la cola y **ausente** en `OrderRowDTO`/`OrderDetailDTO`/`audit_log`. **Enmienda por ítem:** `amountBob` de la fila = prorrateo de la línea; **cero** llamadas al puerto de correo desde `features/admin` (notifica Pagos, AC-ORD-17b); motivo interno solo en `audit_log`.
 - Contacto de soporte (enmienda 2): WhatsApp E.164 válido persiste; inválido ⇒ 422; email inválido ⇒ 422; `NULL` limpia; audit sin el valor; `/pedido`/`/soporte` leen lo guardado (contrato de Entrega-Chat).
 - Retiro de UI (enmienda 2, tasks U9): el DOM de pedidos/clientes/entregas no ofrece eliminar, marcar pagado ni enviar credenciales; `grep` de los textos prohibidos en `src/features/admin` vacío.
 - Confirmación QR (enmienda 3, AC-ORD-17): `qr_bob pending` → `payments.confirmed` + `orders.paid` + 1 job `order.paid` + audit `payments.qr_bob.confirm`; doble confirmación ⇒ `alreadyConfirmed:true`, 1 job; body con `amount` ⇒ 422 y se usa `amount_expected` de la DB; `paymentId` inexistente ⇒ 404; método ≠ `qr_bob` ⇒ 403; pago `expired` ⇒ 409; sin sesión 401 / `customer` 403; la pestaña no lista `wallet`/`binance_pay` y no expone `qr_payload`. **Concurrencia:** 2 confirmaciones simultáneas ⇒ 1 job y `alreadyConfirmed` en la segunda (el `FOR UPDATE` de Pagos serializa).

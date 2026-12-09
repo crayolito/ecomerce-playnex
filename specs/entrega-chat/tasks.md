@@ -183,15 +183,17 @@
 
 **AC:** AC-C10, AC-C11, AC-C13, AC-C14, AC-S5.
 
-- [ ] 10.1 `chat/ports/payment-refund-port.ts` (contrato: **solo** crea `refunds.status='requested'`, idempotente por conversación).
-- [ ] 10.2 `request-refund.ts`: valida participante + vínculo; **no** envía monto; copia `conversations.note` a `refunds.reason`; llama el puerto; **no** escribe `wallet_ledger` ni `refunds.status='done'`.
+- [ ] 10.1 `chat/ports/payment-refund-port.ts` (contrato: **solo** crea `refunds.status='requested'`, idempotente por conversación; **`orderItemId` obligatorio — enmienda 3**).
+- [ ] 10.2 `request-refund.ts`: valida participante + vínculo con el **ítem elegido**; **no** envía monto; copia `conversations.note` a `refunds.reason`; llama el puerto; **no** escribe `wallet_ledger` ni `refunds.status='done'`.
 - [ ] 10.2b **Contacto del invitado (AC-C14):** `guestWhatsapp?` opcional, E.164 (`^\+[1-9][0-9]{7,14}$`) validado en servidor, solo si `orders.user_id IS NULL`; persiste en `refunds.guest_whatsapp`; nunca en logs/`audit_log`/DTO de cliente; con usuario registrado ⇒ `VALIDATION_FAILED`.
+- [ ] 10.2c **Selección de ítem (AC-C15, enmienda 3):** el action exige `orderItemId` (botones tipados; sin texto libre ni monto); `orderItemId` de otro pedido ⇒ `REFUND_ITEM_NOT_IN_ORDER`; el DTO expone estado por ítem en texto simple, **sin** motivo interno de rechazo.
+- [ ] 10.2d **Notificación (AC-C16, enmienda 3):** post-commit, `TransactionalEmail` (plantilla `pagos.refund_state`); texto simple sin motivo interno; fallo de envío blando.
 - [ ] 10.3 Endpoint `POST /api/chat/conversations/[id]/refund-requests`.
 - [ ] 10.4 Invitado: el puerto resuelve `original_method` (manual); el chat no crea ledger ni promete fecha.
 - [ ] 10.4b **AC-C13:** ítem `delivered` ⇒ solicitud `requested` + `audit_log chat.refund.admin_required`; respuesta “en revisión” sin plazo. La decisión es solo del admin.
 - [ ] 10.4c **No reusar `createRefund`** (inserta fila nueva y acredita `done` + `wallet_ledger` para usuarios: `src/features/payments/lib/refunds.ts:24`): el puerto expone su propio `INSERT` `requested`.
 - [ ] 10.4d La aprobación/rechazo vive en Admin ORD y depende de `approveRefundRequest`/`rejectRefundRequest` de Pagos (**P12**). Si no existen, la pantalla queda bloqueada: **no** se simula ni se acredita desde el chat.
-- [ ] 10.5 Tests: input correcto (sin monto), invitado, no participante, nota > 280, ítem `delivered` ⇒ `requested` + audit, **cero** filas en `wallet_ledger`, **cero** `status='done'`, **cero** filas en `messages`; dos POST seguidos ⇒ **una** fila de `refunds`; `guestWhatsapp` ausente ⇒ `NULL`; inválido (sin `+`, letras, >14 dígitos) ⇒ `VALIDATION_FAILED`; con usuario registrado ⇒ `VALIDATION_FAILED`; el valor nunca aparece en logs capturados.
+- [ ] 10.5 Tests: input correcto (sin monto, **con `orderItemId` del pedido**), invitado, no participante, nota > 280, ítem `delivered` ⇒ `requested` + audit, **cero** filas en `wallet_ledger`, **cero** `status='done'`, **cero** filas en `messages`; dos POST seguidos del **mismo ítem** ⇒ **una** fila de `refunds` + 409 la segunda (`REFUND_ITEM_ALREADY_ACTIVE`); dos POST de **ítems distintos** ⇒ 2 filas (enmienda 3); `orderItemId` ajeno ⇒ `REFUND_ITEM_NOT_IN_ORDER`; `guestWhatsapp` ausente ⇒ `NULL`; inválido (sin `+`, letras, >14 dígitos) ⇒ `VALIDATION_FAILED`; con usuario registrado ⇒ `VALIDATION_FAILED`; el valor nunca aparece en logs capturados; correo de estado sin motivo interno (adapter falso).
 
 **Mutation OBLIGATORIA:** guardas de `request-refund.ts` (participante/vínculo/destino/idempotencia).
 
@@ -202,7 +204,7 @@
 **AC:** AC-C6, AC-C7, AC-C8, AC-C14, AC-S9, conformidad visual.
 
 - [ ] 11.1 **UI de solicitudes sin rutas `/chat`:** registrado en `/cuenta/soporte-garantias` (Cuenta) y invitado en `/pedido/[id]`, con **botones de acción** + nota opcional (contador, máx. 280) + estado; sin hilo, sin `Composer`, sin `ChatThread`; estados loading/vacío/error/cerrado/deshabilitado. **No** se crean `/chat` ni `/chat/[id]`.
-- [ ] 11.1b **Formulario de reembolso del invitado:** correo del pedido (solo lectura) + **WhatsApp opcional** (E.164, label/ayuda, error inline AA); el valor no se refleja de vuelta ni se loguea.
+- [ ] 11.1b **Formulario de reembolso del invitado:** correo del pedido (solo lectura, **obligatorio** por `ck_order_buyer`) + **selección de ítem** (botones tipados con estado por ítem en texto simple, sin motivo interno — AC-C15) + **WhatsApp opcional** (E.164, label/ayuda, error inline AA); el valor no se refleja de vuelta ni se loguea.
 - [ ] 11.2 Tras ejecutar la acción: `revalidatePath` + render RSC. **Sin polling**, sin cursor `after`, sin backoff.
 - [ ] 11.2b **AC-S9:** el invitado opera sobre `/pedido/[id]` con el token del segmento; `Referrer-Policy: no-referrer` + `Cache-Control: no-store` llegan por el **`src/proxy.ts` de Storefront** (no `next.config.ts`); sin analytics; token redactado en logs. **No aplica** a `/cuenta/soporte-garantias` (no hay token).
 - [ ] 11.3 `/admin/conversaciones`: bandeja paginada de solicitudes (tabla, sin hilo); sin revelar contenido entregado.
@@ -237,7 +239,7 @@
 | U7 | `entrega/domain/retry-policy.ts` | **Allowlist de reintento (AC-E16)** |
 | U8/U9 | `entrega|chat/domain/access-policy.ts` | Authz (IDOR/BOLA) |
 | U9 | `chat/application/create-request.ts` | Guardas de tema/autorización/nota |
-| U10 | `chat/application/request-refund.ts` | Reembolso (sin dinero, idempotente) |
+| U10 | `chat/application/request-refund.ts` | Reembolso por ítem (sin dinero, idempotente; una activa por ítem — enmienda 3) |
 
 ---
 

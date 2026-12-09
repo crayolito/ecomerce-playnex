@@ -93,7 +93,7 @@ Catálogo cerrado (`chat/domain/action-catalog.ts`, puro):
 | Acción | Dónde | Efecto | Nota |
 |---|---|---|---|
 | `create_request` | `/cuenta/soporte-garantias` (registrado) o `/pedido/[id]` (invitado) | crea `conversations` (tema `manual_request`/`order_issue`/`general`) | `note` opcional ≤ 280 |
-| `refund_request` | solicitud abierta del pedido | `PaymentRefundPort.requestRefund` ⇒ `refunds.status='requested'` | reusa `note` como `refunds.reason`; invitado puede enviar `guestWhatsapp?` E.164 |
+| `refund_request` | solicitud abierta del pedido | `PaymentRefundPort.requestRefund` ⇒ `refunds.status='requested'` | reusa `note` como `refunds.reason`; **el usuario elige el ítem** (`orderItemId` obligatorio, botones tipados — enmienda 3); invitado puede enviar `guestWhatsapp?` E.164 |
 | `close_request` | solicitud propia / admin | `status='closed'` + `closed_at` | idempotente |
 
 - **No hay `post_message`, ni `body` libre, ni `sender_type` de cliente, ni hilo.** `messages` no se lee ni se escribe (§4 bis). `messages.read_at` y `ix_messages_unread` quedan sin uso.
@@ -490,16 +490,19 @@ sequenceDiagram
 | Caso de uso | Transacción | Guardas |
 |---|---|---|
 | `createRequest` | 1 TX | Validar tema/autorización + `note` (§2.6); `INSERT`; violación del unique ⇒ devolver la solicitud abierta existente (idempotente) |
-| `refundRequest` | **sin TX propia** | Validar participante + vínculo con pedido/ítem; `PaymentRefundPort.requestRefund` (Pagos abre su TX); idempotente por conversación (`uq_refunds_one_active_per_conversation`) |
+| `refundRequest` | **sin TX propia** | Validar participante + vínculo con pedido/**ítem elegido** (`orderItemId` obligatorio, enmienda 3); `PaymentRefundPort.requestRefund` (Pagos abre su TX); idempotente por conversación; **una activa por ítem** (`uq_refunds_one_active_per_item`) |
 | `closeRequest` | 1 TX | `UPDATE ... WHERE id=$1 AND status='open' AND <participante>`; idempotente (0 filas ⇒ ya cerrada, sin error) |
 | `closeOnResolve` | misma TX del resolvedor | entrega manual del ítem ⇒ cierra su `manual_request`; refund `done\|rejected` ⇒ cierra la solicitud vinculada |
 | ~~`postMessage` / `autoClose`~~ | **eliminados** | No hay mensajes ni TTL (§4 bis) |
 
-**Contrato `requestRefund` (enmienda 1h, AC-C10/AC-C13):**
+**Contrato `requestRefund` (enmienda 1h + enmienda 3 «por ítem», AC-C10/AC-C13/AC-C15):**
 
-- Solo crea `refunds.status='requested'` (+ `conversation_id`, `reason`, `guest_whatsapp`), con `amount_bob` calculado en servidor (`amountBobFromOrder` + `fx_rate_to_bob` congelado), `payment_id` = último pago confirmado y `destination` = `wallet` si `orders.user_id` existe, `original_method` si es invitado. **Nunca** `wallet_ledger` ni `done`.
+- Solo crea `refunds.status='requested'` (+ `conversation_id`, **`order_item_id` obligatorio y del pedido**, `reason`, `guest_whatsapp`), con `amount_bob` calculado en servidor (**prorrateo por línea**: `refundableBobByLine`, `refund-proration.ts` de Pagos + fx congelado), `payment_id` = único pago confirmado (`uq_payments_one_confirmed`, `0001:429`) y `destination` = `wallet` si `orders.user_id` existe, `original_method` si es invitado. **Nunca** `wallet_ledger` ni `done`.
+- **Una activa por ítem** (`uq_refunds_one_active_per_item`, `0011` de Pagos): repetir sobre el mismo ítem con solicitud activa ⇒ `REFUND_ITEM_ALREADY_ACTIVE`; ítems distintos ⇒ solicitudes independientes. Errores nuevos que el adapter mapea 1:1: `REFUND_ITEM_NOT_IN_ORDER` (404), `REFUND_ITEM_ALREADY_ACTIVE` (409), `REFUND_EXCEEDS_ITEM_PAID` (409).
 - **Contacto (enmienda 2):** si es invitado, `guestWhatsapp?` (E.164, opcional) se valida en servidor y se persiste en `refunds.guest_whatsapp`; solo lo lee Admin ORD. No se loguea, no va en DTO de cliente y se purga a los 30 días del estado terminal (`purge_refund_guest_contact`). Si llega con usuario registrado → `VALIDATION_FAILED`.
-- Idempotente: si ya hay `requested|done` en esa conversación, devuelve ese `refundId`; el índice único es la red de concurrencia.
+- Idempotente: si ya hay `requested|done` en esa conversación, devuelve ese `refundId`; el índice único es la red de concurrencia. **Enmienda 3:** la unicidad de **activas** vive por ítem (`uq_refunds_one_active_per_item`); el índice por conversación de `0007` queda sin cambios y su colisión en carrera se resuelve re-leyendo (idempotencia, no error).
+- **Notificación (enmienda 3, AC-C16):** post-commit, el adapter de correo usa el puerto `TransactionalEmail` de Checkout (plantilla `pagos.refund_state`); texto simple, sin motivo interno de rechazo, sin token de pedido (redirige a `/pedido/recuperar`). Fallo de envío blando, nunca revierte.
+- **Vista por ítem (enmienda 3, AC-C15):** el DTO de vista expone el estado de reembolso **por ítem** en texto simple; el motivo interno de rechazo jamás sale por DTO ni correo.
 
 **Corrección al "vía `createRefund`" del pedido:**
 

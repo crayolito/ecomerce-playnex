@@ -11,6 +11,8 @@
 | Código / `0005` | **Migración + money/wallet/Binance/QR/refunds/tick/UI + mutation** (HEAD apply hasta `937c5ff`) |
 | Gate | **SELLADO** — apply cerrado; re-sello DEV solo si hay cambio post-apply |
 
+> **Nota de enmienda 2026-12-09 «reembolso por ítem»:** la enmienda vigente vive en `specs/pagos-reembolsos` (AC-R-01..23) y **supersede** el flujo refund de este spec cerrado (todo refund con `order_item_id`, prorrateo por línea; wallet/`original_method` sin cambios). Puntero en `design.md` §6. El sello `8e045702acf0` de `spec.md` queda **intacto** (no se re-sella).
+
 ---
 
 ## Decisiones cerradas (alineación)

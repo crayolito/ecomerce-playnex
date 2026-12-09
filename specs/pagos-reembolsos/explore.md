@@ -3,6 +3,8 @@
 > Fase: **sdd-explore** · Fecha: 2026-12-08 · Feature **nueva** (`specs/pagos-reembolsos/`) · **SOLO SPECS** (no se toca `src/`, `db/` ni `tests/`).
 > Riesgo: **ALTO** (dinero). Dominio: **complejidad media** → caso de uso + dominio puro, sin Clean Architecture completa.
 > Fuente de verdad: el repo. Todo hallazgo de abajo lleva `archivo:línea`.
+>
+> **Nota de enmienda (2026-12-09, reembolso por ítem — NO altera este registro histórico):** este explore se escribió el 2026-12-08. Quedó **obsoleto** por el esquema real y la decisión DEV: (a) la afirmación «no hay constraint que impida dos `confirmed`» es **falsa** — `uq_payments_one_confirmed` existe en `0001_baseline.sql:429`; (b) **Q4 quedó RESUELTA por el DEV**: `rejectHold` reembolsa todos los ítems no reembolsados vía `createRefund` y está **exento** del tope por ítem (AC-R-22 de `spec.md`); (c) Q1/Q2/Q3 quedaron cerradas como DEC-1/2/3 en `spec.md` (prorrateo por línea, una activa por ítem, texto simple sin motivo interno). La verdad vigente vive en `spec.md`/`design.md`.
 
 ## 0. Cómo se hizo esta fase
 

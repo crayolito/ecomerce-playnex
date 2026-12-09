@@ -4,6 +4,8 @@
 > Blast: `specs/antifraude/explore.md`.  
 > Camino crítico nivel 3. Opt-out prototipo **prohibido**.  
 > Nivel B: **Must** de esta fase — ver también `nivel-b.md` (ACTIVO).
+>
+> **Enmienda «reembolso por ítem» (2026-12-09, decisión DEV — vinculante).** (1) **Rechazo de hold (§7 / AC-A3):** `createRefund` reembolsa **todos los ítems no reembolsados** del pedido (una fila `done` por `order_item_id`, monto prorrateado de la línea — AC-R-21/22 de `specs/pagos-reembolsos`), **exento** del tope por solicitud (excepción declarada). La firma de `createRefund(db, {orderId, paymentId, requestedBy})` **no cambia**. (2) **Configuración por Admin, nunca por env (contradicción de código corregida):** los umbrales **y las reglas** del antifraude viven en **`fraud_settings`** (singleton DB) y se editan desde el **Admin** (AC-A5 + AC-CFG-7 de `specs/admin`). **La ventana de retención de la purga NO es excepción**: hoy el código la lee del env (`process.env.ANTIFRAUD_PURGE_DAYS` en `src/app/api/internal/jobs/fraud-tick/route.ts:19-23` y placeholder `ANTIFRAUD_PURGE_DAYS` en `.env.example:34` — contradicción REAL con la decisión DEV, corregida aquí) ⇒ la enmienda **ordena**: (a) migración **`0012_fraud_settings_purge_window.sql`** (dueño antifraude, aditiva) que agrega `purge_window_days integer NULL CHECK (purge_window_days IS NULL OR purge_window_days > 0)` a `fraud_settings`, seed `NULL` (la purga **no corre** hasta que el admin la configure — fail-closed, mismo patrón que los montos seed `NULL`); (b) **eliminar** `purgeDaysFromEnv()` y el placeholder de `.env.example`; `runFraudTick` toma `purgeDays` de `fraud_settings.purge_window_days` (NULL ⇒ purga saltada con log, sin error); (c) knob editable en la pantalla de settings de Antifraude (AC-A5) y expuesto en CFG (AC-CFG-7 admin, solo lectura). Ninguna variable de entorno de antifraude queda en uso. Unidad nueva **APPLY-A2** en `tasks.md` (código post-cierre, requiere re-sello DEV primero). Sello previo `sha256:5ef46ef42cb4` queda **invalidado**; sello en **PENDIENTE** (solo el DEV).
 
 ## Paths en scope
 
@@ -95,6 +97,7 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
    Seed: `enabled=false`; umbrales de monto **NULL** (no inventar 100/500); no `enabled=true` sin ambos montos y `manual_review >= high_value`.  
    Toggles B default **apagados**; caps defaults documentados Vemper: `max_accounts_per_ip_24h=3`, `max_accounts_per_fingerprint=1`.  
    Validación en frontera; `audit_log` en cada cambio.  
+   **Ventana de retención de la purga (enmienda 2026-12-09):** `fraud_settings.purge_window_days` (knob editable por Admin; seed `NULL` ⇒ purga no corre — fail-closed). **Nunca** por env (`ANTIFRAUD_PURGE_DAYS` eliminado — AC-P3/AC-TCK1/AC-A6/AC-A7).  
    **Requisito salida a producción:** antifraude `enabled=true` **con** umbrales de monto cargados (ambos NOT NULL y `manual_review >= high_value`). Mientras `enabled=false`, aviso visible en admin (mismo patrón que `FX_RATE_MISSING` / aviso admin Checkout-Catálogo): no silencioso.
 
 7. **Cola admin separada**  
@@ -239,17 +242,19 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
 29. **AC-C2** Label «Procesando» en paid+hold/delay.  
 30. **AC-P1** `fraud_decisions` / eventos sin email/IP/hash; job payload solo ids.  
 31. **AC-P2** UPDATE/DELETE en `fraud_decisions` falla.  
-32. **AC-P3** Purga: observaciones IP fuera de ventana eliminadas; fingerprint de user soft-deleted eliminado; contexto checkout post-terminal eliminado; dump-policy documentada.
+32. **AC-P3** Purga: observaciones IP fuera de ventana eliminadas; fingerprint de user soft-deleted eliminado; contexto checkout post-terminal eliminado; dump-policy documentada. **Ventana de la purga (enmienda 2026-12-09):** configurable **solo** desde Admin sobre `fraud_settings.purge_window_days` (seed `NULL` ⇒ purga **no corre**, fail-closed); cero lecturas de env (`ANTIFRAUD_PURGE_DAYS` eliminado de `route.ts` y `.env.example`; test: grep de `process.env.ANTIFRAUD` en `src/` vacío).
 
 ### Tick / migración / tests
 
-33. **AC-TCK1** `fraud-tick` consume `post_payment`+`fraud`; no `fulfillment`; lock; CRON_SECRET; ≤20q/≤30s.  
+33. **AC-TCK1** `fraud-tick` consume `post_payment`+`fraud`; no `fulfillment`; lock; CRON_SECRET; ≤20q/≤30s. **Purga con ventana por DB (enmienda 2026-12-09):** `runFraudTick` lee `purgeDays` de `fraud_settings.purge_window_days` (NULL ⇒ purga saltada con log; nunca env).  
 34. **AC-TCK2** Tick Pagos **sin** cambio de contrato (sigue sin consumir `post_payment`).  
 35. **AC-M1** `0006_antifraude.sql` up/down en `playnex_test` (gated); tablas A+B; sin tocar baseline.  
 36. **AC-T1** Suite nivel 3 verde.  
 37. **AC-T2** Stryker mutate score+decide+controles B: sobreviviente **real** = ❌; equivalentes documentados con justificación por mutante (como Pagos).  
 38. **AC-T3** Assert negativo: cero DevTools/PayPal/KYC docs/referrals en diff.  
 39. **AC-GO1** Go-live: `enabled=true` + umbrales monto cargados; admin muestra aviso mientras `enabled=false` (patrón `FX_RATE_MISSING`).
+40. **AC-A6 (migración purga — enmienda 2026-12-09)** `0012_fraud_settings_purge_window.sql` (dueño antifraude, aditiva, reversible): agrega `purge_window_days integer NULL` con `CHECK (purge_window_days IS NULL OR purge_window_days > 0)` a `fraud_settings`; **sin** tocar otras columnas ni tablas; `down` = `ALTER TABLE fraud_settings DROP COLUMN purge_window_days` (sin datos destructivos: columna nueva sin dependencias). Up/down en `playnex_test` (gated, AC-M1 mismo estándar).
+41. **AC-A7 (settings admin — enmienda 2026-12-09)** La pantalla de settings de Antifraude edita `purge_window_days` (validación `> 0` entero o vacío ⇒ `NULL`), escribe `audit_log` (mismo estándar AC-A5), y `GET`/`PUT` settings incluyen el campo en su allowlist. Ningún knob de antifraude viaja por env: test negativo `grep "ANTIFRAUD_" src/ .env.example` vacío tras apply.
 
 ---
 
@@ -296,4 +301,4 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias cargadas: [constitution-codigo, constitution-fases, explore antifraude enmienda, specs/pagos evento, error-contract, data-safety, mutation-testing, jobs-scheduling]
 
-Aprobado por dev: 2026-12-07 sha256:5ef46ef42cb4
+Aprobado por dev: PENDIENTE (enmienda por ítem + purga por DB 2026-12-09 invalida el sello previo sha256:5ef46ef42cb4; solo el DEV)

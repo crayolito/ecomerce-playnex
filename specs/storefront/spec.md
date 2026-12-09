@@ -11,6 +11,8 @@
 > **Sello previo INVALIDADO:** el `Aprobado por dev: 2026-12-08 sha256:10d70f48be56` del final se calculó sobre el cuerpo anterior. Esta enmienda cambia el cuerpo ⇒ el hash ya **no** coincide (el gate lo detecta). Re-sellar **solo el DEV**: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/storefront`.
 >
 > **Enmienda 5 (2026-12-08) — vinculante (micro).** (a) **Puerto de entrega real (B4):** `src/features/entrega/ports/order-delivery-view-port.ts` **existe en `main`** y está cerrado (implementado por `get-order-delivery-view.ts`; el propio puerto declara «Contrato que consume Storefront (AC-E18)»): Storefront **lo reutiliza** — se elimina el stub de DTO y la creación de un `order-delivery-view-port.ts` propio en `order-confirmation/`. Firma verificada: `getOrderDeliveryView(input: OrderDeliveryViewInput): Promise<OrderDeliveryViewDTO>` con `OrderDeliveryViewInput = { token } | { orderId; viewer? }`. Actualiza la fila Entrega de §Dependencias y `AC-SF-17`; tasks T18 reescrito, design §2/§4.4/§8. (b) El sello vigente `sha256:c1877d15a757` queda **invalidado por esta enmienda** (el gate lo detecta). Re-sellar **solo el DEV**: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/storefront`.
+>
+> **Enmienda 6 «reembolso por ítem» (2026-12-09, decisión DEV — vinculante).** (a) **Email del invitado obligatorio** en front (`/checkout/pago`) y `createOrder` (AC-SF-32; `ck_order_buyer` ya lo garantiza en backend) + **correo de confirmación del pedido** con link `/pedido/[token]` e instrucciones si falla el pago, por el puerto `TransactionalEmail` (dueño Checkout, post-commit). (b) **Estado de reembolso por ítem** en `/pedido/[token]` (AC-SF-33): texto simple `solicitado / aprobado / completado / rechazado`, **sin** motivo interno de rechazo (solo `audit_log`), botón por ítem (superficie dueño: `specs/entrega-chat` AC-C15). (c) **Códigos nuevos** en el catálogo de copy en español: `REFUND_ITEM_NOT_IN_ORDER`, `REFUND_ITEM_ALREADY_ACTIVE`, `REFUND_EXCEEDS_ITEM_PAID`. (d) **Umbrales antifraude** se configuran desde el Admin (`fraud_settings`, pantalla CFG — AC-CFG-7 de `specs/admin`), **nunca por env** (go-live). El sello previo `sha256:c1877d15a757` queda **invalidado**; sello en **PENDIENTE** (solo el DEV).
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
@@ -111,15 +113,15 @@ Que un comprador real complete **PDP → carrito → checkout → pago → segui
 
 1. Carrito cliente con `variantId`/`quantity`/`inputData`/`display` (**sin moneda**), persistente y versionado, hidratación sin mismatch.
 2. `POST /api/orders/quote` de solo lectura (precio/stock/FX del servidor, sin escrituras).
-3. `POST /api/orders` con body validado, `Idempotency-Key`, Turnstile guest, rate limit y mapeo RFC 9457.
+3. `POST /api/orders` con body validado, `Idempotency-Key`, Turnstile guest, rate limit y mapeo RFC 9457. **Email del invitado OBLIGATORIO** (enmienda por ítem 2026-12-09, punto 3 del DEV): `guestEmail` requerido en el schema del borde y en la UI de `/checkout/pago` cuando el comprador es invitado — el backend ya lo garantiza con `ck_order_buyer` (`0001:299-301`); ausente/inválido ⇒ `VALIDATION_FAILED` con error inline. **Correo de confirmación del pedido** con el link `/pedido/[token]` y las instrucciones si falla el pago (reintentar desde el link o `/pedido/recuperar`), vía el puerto `TransactionalEmail` (dueño Checkout, envío post-commit).
 4. `POST /api/orders/[token]/payment` (iniciar/reintentar pago; devuelve el pago abierto si ya existe).
 5. `/checkout` real (sin mocks de sesión, email ni totales); `/checkout/pago` (**sin token**: método + email + captcha + create) y `/checkout/pago/[token]/qr` con datos de `payments`. No existe `/checkout/pago/[token]` como pantalla de método.
-6. `/pedido/[token]` real: 6 estados → copy español, ítems según `OrderDeliveryViewDTO`, poll 5 s, 404 genérica.
+6. `/pedido/[token]` real: 6 estados → copy español, ítems según `OrderDeliveryViewDTO`, poll 5 s, 404 genérica. **Estado de reembolso por ítem (enmienda por ítem):** cada ítem muestra su estado de reembolso en **texto simple** (`solicitado / aprobado / completado / rechazado`) cuando existe solicitud; **sin** el motivo interno de rechazo (solo `audit_log`, Admin), **sin** montos del cliente y con los **códigos de error nuevos** en el catálogo de copy (`REFUND_ITEM_NOT_IN_ORDER`, `REFUND_ITEM_ALREADY_ACTIVE`, `REFUND_EXCEEDS_ITEM_PAID`). El botón "pedir reembolso" opera **por ítem** (el usuario elige el ítem; superficie y acción: dueño `specs/entrega-chat` AC-C15).
 7. Headers `no-store`/`no-referrer` en `/pedido`, `/checkout/pago` y `/api/orders` (mecanismo único de `src/proxy.ts`).
 8. `POST /api/orders/recover` (Turnstile + 5/h) y `POST /api/orders/[token]/claim`.
 9. CTA del PDP: agrega al carrito y navega a `/carrito`; `/pedido/{slug}` deja de existir como destino.
 10. Un solo formateador de moneda; moneda obligatoria en el camino de venta.
-11. Catálogo de copy en español para **todos** los códigos de checkout/pagos.
+11. Catálogo de copy en español para **todos** los códigos de checkout/pagos (incluidos los 3 códigos de reembolso por ítem).
 12. Mapeo de ids de método de UI (`binance-pay`, `qr-boliviano`, `wallet`) a los reales (`binance_pay`, `qr_bob`, `wallet`).
 13. Testing nivel 3 del borde nuevo + nivel 2 de las piezas puras; mutation acotada.
 
@@ -203,6 +205,9 @@ Que un comprador real complete **PDP → carrito → checkout → pago → segui
 | **AC-SF-29** | **`inputData` no secreto (nuevo).** El schema del borde acepta `inputData` como `Record<string,string>` no secreto: ≤ 10 claves, key ≤ 40 chars, value ≤ 500 chars, sin `<`/`>` ni caracteres de control; el total serializado ≤ 4096 bytes. Se persiste **solo** en `order_items.input_data` (jsonb) dentro de la TX de `createOrder` (`create-order.ts:334-360`, `0001_baseline.sql:326`); nunca en logs, `audit_log` ni en el DTO de la API. Test: exceso → 422; valor guardado en DB = el validado; log/audit sin el valor. |
 | **AC-SF-30** | **Semántica de fallo de pago (nuevo, sin ambigüedad).** (a) `POST /api/orders`: si `createOrder` tuvo éxito pero `startPayment.ok=false`, responde **`201 { data: { ..., startPayment: { ok: false, code } } }`** y el pedido queda `pending_payment` (no es 502: la orden existe y se puede reintentar). (b) `POST /api/orders/[token]/payment`: `PAYMENT_METHOD_DISABLED` → `422`; cualquier fallo no-tipado del proveedor → **`502 START_PAYMENT_FAILED`** con `code` y la orden intacta en `pending_payment`. Test de ambos caminos + reintento exitoso reutilizando el pago abierto. |
 | **AC-SF-31** | **Coherencia de rutas (nuevo).** `/checkout/pago` es la pantalla de método **sin token** (email invitado + Turnstile + create). Tras `201`: `qr_bob` navega a `/checkout/pago/[token]/qr`, `binance_pay` a `checkout_url`, `wallet` a `/pedido/[token]`. Grep de `/checkout/pago/[token]` como pantalla de método = 0; no hay ningún enlace que mande a `/checkout/pago/[token]` sin QR. |
+
+| **AC-SF-32** | **Email del invitado obligatorio (nuevo, enmienda por ítem).** En `createOrderRequestSchema` `guestEmail` es **obligatorio** cuando no hay sesión (la UI lo exige en `/checkout/pago` antes de habilitar el CTA; backend: el `ck_order_buyer` de `0001:299-301` ya lo garantiza, el borde responde `VALIDATION_FAILED` con error inline). El **correo de confirmación del pedido** incluye el link `/pedido/[token]` y las instrucciones si el pago falla (reintento desde el link o `/pedido/recuperar`); se envía post-commit por el puerto `TransactionalEmail` (dueño Checkout). Test: invitado sin email ⇒ 422 + UI bloqueada; email del correo = el validado; el token del link coincide con el pedido creado. |
+| **AC-SF-33** | **Estado de reembolso por ítem (nuevo, enmienda por ítem).** La vista `/pedido/[token]` muestra por ítem el estado de reembolso en texto simple (`solicitado / aprobado / completado / rechazado`) cuando existe solicitud; **sin** el motivo interno de rechazo, **sin** montos del cliente y **sin** datos de coordinación del invitado (`guest_whatsapp` sigue excluido por AC-SF-17). El botón de solicitud opera por ítem (superficie: dueño `specs/entrega-chat` AC-C15). Test: 2 ítems con estados distintos ⇒ 2 copias correctas; el motivo interno no aparece en el HTML/RSC; códigos `REFUND_ITEM_NOT_IN_ORDER`/`REFUND_ITEM_ALREADY_ACTIVE`/`REFUND_EXCEEDS_ITEM_PAID` presentes en el catálogo de copy en español. |
 
 ## Contrato de errores (copy en español)
 
@@ -307,7 +312,7 @@ Fuente de códigos: `src/lib/errors/codes.ts:1-41`; HTTP: `ERROR_HTTP_STATUS` (`
 - Login, registro, recuperación de contraseña y verificación de email (dueño: `specs/acceso`).
 - Proveedores de pago, webhooks, refunds y conciliación (dueño: `specs/pagos`).
 - Fulfillment, chat de entrega y descifrado de credenciales (dueño: `specs/entrega-chat`).
-- Configuración de admin, umbrales antifraude y cola de reembolsos (dueño: `specs/admin`, `specs/antifraude`).
+- Configuración de admin, umbrales antifraude y cola de reembolsos (dueño: `specs/admin`, `specs/antifraude`). **Enmienda por ítem (2026-12-09):** los umbrales antifraude se configuran desde el **Admin** (`fraud_settings`, pantalla CFG/AC-CFG-7) — **nunca por env**.
 - Migraciones nuevas: no hay.
 
 ---
@@ -317,4 +322,4 @@ Checkpoint DEV: **PENDIENTE**.
 
 📚 Referencias cargadas: constitution-codigo.mdc, constitution-fases.mdc, frontend-layers.mdc, specs/storefront/explore.md, specs/checkout/spec.md, specs/pagos/spec.md, specs/entrega-chat/spec.md, src/lib/errors/codes.ts, src/features/checkout/lib/{create-order,ports,order-access,rate-limit,method-matrix}.ts, src/features/payments/lib/{start-payment,create-payment,qr-bob}.ts, db/migrations/{0001_baseline,0004_checkout,0005_pagos}.sql, node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md
 
-Aprobado por dev: 2026-12-08 sha256:c1877d15a757
+Aprobado por dev: PENDIENTE (enmienda 6 por ítem 2026-12-09 invalida el sello previo sha256:c1877d15a757; solo el DEV)

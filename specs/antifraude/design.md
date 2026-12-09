@@ -3,7 +3,8 @@
 > Feature: `antifraude` · Fecha: 2026-12-03 (enmienda)  
 > Spec: `specs/antifraude/spec.md` · Explore: `explore.md` · Nivel B: `nivel-b.md` (ACTIVO)  
 > **🔔 Checkpoint aprobación DEV: PENDIENTE**  
-> Propose embebido (§Enfoque). Gate **sin sellar**.
+> Propose embebido (§Enfoque). Gate **sin sellar**.  
+> **Enmienda «reembolso por ítem» + purga por DB (2026-12-09, decisión DEV — vinculante).** (1) **Reject-hold:** reembolsa **todos los ítems no reembolsados** vía `createRefund` (comportamiento definido en Pagos, AC-R-21/22 de `specs/pagos-reembolsos`; este design **no** cambia el flujo TX de AC-A3 — la firma `createRefund(db: PoolClient, …)` queda igual). (2) **Purga con ventana por DB:** migración **`0012_fraud_settings_purge_window.sql`** agrega `fraud_settings.purge_window_days` (seed `NULL` ⇒ purga saltada, fail-closed); `fraud-tick/route.ts` **elimina** `purgeDaysFromEnv()` (`route.ts:19-23`) y `.env.example` pierde `ANTIFRAUD_PURGE_DAYS` (AC-A6/AC-A7/AC-P3/AC-TCK1); knob editable en settings Admin, expuesto en CFG (AC-CFG-7 admin). Unidad **APPLY-A2** en `tasks.md`. Sello previo `5ef46ef42cb4` invalidado (re-sello DEV).
 
 ---
 
@@ -229,6 +230,8 @@ CREATE TABLE fraud_settings (
   new_account_max_hours integer NOT NULL DEFAULT 24 CHECK (new_account_max_hours > 0),
   burst_window_minutes integer NOT NULL DEFAULT 60 CHECK (burst_window_minutes > 0),
   burst_count integer NOT NULL DEFAULT 3 CHECK (burst_count > 0),
+  purge_window_days integer
+    CHECK (purge_window_days IS NULL OR purge_window_days > 0),  -- enmienda 2026-12-09 (migración `0012`): ventana de la purga; seed NULL ⇒ purga no corre; NUNCA env (AC-A6/AC-P3)
   -- Nivel B
   block_ip_enabled boolean NOT NULL DEFAULT false,
   block_disposable_email_enabled boolean NOT NULL DEFAULT false,
@@ -377,7 +380,7 @@ Grants app:
 `POST /api/internal/jobs/fraud-tick`  
 - Auth: `Authorization: Bearer <CRON_SECRET>` timingSafeEqual.  
 - Advisory lock propio (namespace distinto al tick Pagos).  
-- Procesa: `post_payment` / `order.paid`, `fraud` / `fraud.delay`, purga operativa.  
+- Procesa: `post_payment` / `order.paid`, `fraud` / `fraud.delay`, purga operativa. **Ventana de la purga** leída de `fraud_settings.purge_window_days` (seed `NULL` ⇒ purga saltada con log; **nunca** `process.env` — enmienda 2026-12-09, AC-TCK1). 
 - **No** consume `fulfillment`.  
 - Presupuesto: ≤20 queries, ≤30 s, lote acotado.  
 - Observabilidad: inicio/fin/duración/ítems/`correlationId` + heartbeat.  

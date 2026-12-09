@@ -89,12 +89,12 @@
 - [ ] 4.5 Pantallas `/admin/pedidos` y `/admin/pedidos/[id]` reales: **quitar** “marcar pagado”, “cambiar estado” y “eliminar” (`admin-orders-view.tsx:140,146,258-260`); filtros server-side; drawer/detalle; enlaces a conversación y reembolso (referencias).
 - [ ] 4.6 Tests: filtros combinados; paginación; detalle sin contenido; despeje idempotente; intento de cambiar estado → `ORDER_STATUS_READONLY`; seller/anonimizado no aplica aquí.
 - [ ] 4.7 **IDOR/BFLA:** 401 sin sesión, 403 no-admin, pedido inexistente 404, campos extra ignorados.
-- [ ] 4.8 `data/refund-requests.ts`: cola FIFO de `refunds.status='requested'` (design §6.3b), parametrizada, con `clientEmail` (contacto, enmascarado si `anonymized_at`), `itemDelivered` y `clientLabel`; **sin** contenido entregado.
-- [ ] 4.9 `ports/refund-decision-port.ts` + adapter que llama Pagos `approveRefundRequest`/`rejectRefundRequest`. Admin **no** calcula montos, no toca `wallets` ni `wallet_ledger`.
-- [ ] 4.10 `application/approve-refund.ts` / `reject-refund.ts`: guardas de estado (`requested`), destino/tipo (`wallet` ↔ registrado; `original_method` ↔ invitado), motivo de rechazo 1..300, `audit_log` (`refund.approve`/`refund.reject`) sin email ni contenido; mapear 404/409.
+- [ ] 4.8 `data/refund-requests.ts`: cola FIFO **por ítem** de `refunds.status='requested'` (design §6.3b, enmienda 2026-12-09), parametrizada, con `clientEmail` (contacto, enmascarado si `anonymized_at`), `itemTitle`, `itemStatus`, `itemDelivered` y `clientLabel`; `amountBob` = prorrateo de la línea (nunca global); **sin** contenido entregado ni totales por pedido.
+- [ ] 4.9 `ports/refund-decision-port.ts` + adapter que llama Pagos `approveRefundRequest`/`rejectRefundRequest`. Admin **no** calcula montos, no toca `wallets` ni `wallet_ledger`, **no** llama al puerto de correo (notifica Pagos, AC-ORD-17b).
+- [ ] 4.10 `application/approve-refund.ts` / `reject-refund.ts`: guardas de estado (`requested`), destino/tipo (`wallet` ↔ registrado; `original_method` ↔ invitado), motivo de rechazo 1..300, `audit_log` (`refund.approve`/`refund.reject`) sin email ni contenido; mapear 404/409 y los códigos por ítem de Pagos (`REFUND_ITEM_NOT_IN_ORDER` no aplica acá: la solicitud ya trae su ítem).
 - [ ] 4.11 `actions/refund-decision.ts`: `requireAdmin` + Zod (allowlist: `refundId`, `externalRef?`, `reason`) + rate limit + audit.
 - [ ] 4.12 Pantalla `/admin/pedidos/reembolsos`: `DataTable` FIFO, filtros por `destination` y búsqueda, badge "ítem ya entregado", confirmación con advertencia para invitado ("coordinar por fuera") y campo `external_ref` opcional; estados loading/vacío/error; `no-store`.
-- [ ] 4.13 Tests nivel 3: aprobar registrado ⇒ `done` + 1 asiento `refund_credit`; aprobar invitado ⇒ `done` + `external_ref` y **cero** ledger/`wallets` intacta; rechazar ⇒ `rejected` + audit con motivo; 2 aprobaciones concurrentes ⇒ 1 asiento y 409; `refundId` inexistente 404; destino incompatible 409; ítem `delivered` se decide igual; cola no muestra `done|rejected`.
+- [ ] 4.13 Tests nivel 3: aprobar registrado ⇒ `done` + 1 asiento `refund_credit`; aprobar invitado ⇒ `done` + `external_ref` y **cero** ledger/`wallets` intacta; rechazar ⇒ `rejected` + audit con motivo; 2 aprobaciones concurrentes ⇒ 1 asiento y 409; `refundId` inexistente 404; destino incompatible 409; ítem `delivered` se decide igual; cola no muestra `done|rejected`; **enmienda por ítem:** cola con 2 solicitudes activas de ítems distintos del mismo pedido (2 filas), `amountBob` por línea; **AC-ORD-17b:** cero llamadas al puerto de correo desde `features/admin` y motivo interno solo en `audit_log`.
 - [ ] 4.14 **IDOR/BFLA + audit:** sin sesión 401, no-admin 403, input extra ignorado, audit sin PII/contenido.
 - [ ] 4.15 **Mutation** sobre las guardas de `approve-refund`/`reject-refund` (estado/destino/tipo). El caso de uso de dinero es de Pagos: no se muta desde Admin.
 - [ ] 4.16 **WhatsApp del invitado (AC-ORD-16):** el DTO de la cola incluye `guestWhatsapp` (solo si `0007` aplicada; `NULL` si no) y se muestra **solo** en `/admin/pedidos/reembolsos` y en el detalle de la solicitud. Test: `OrderDetailDTO`/`OrderRowDTO` **no** lo incluyen; `audit_log` del approve/reject sin el valor.
@@ -130,7 +130,7 @@
 - [ ] 6.3 Pantalla `/admin` real: `StatCard` por bloque, moneda explícita, banner FX faltante, enlaces a pantallas dueñas; sin `asOfDate` mock.
 - [ ] 6.4 `application/get-config-overview.ts`: tabla de propiedad (setting → pantalla dueña), valores actuales, `fxMissing`.
 - [ ] 6.5 `application/update-low-stock-threshold.ts` + `actions/update-settings.ts`: validación entera ≥ 0, `updated_by`/`updated_at`, RL, audit.
-- [ ] 6.6 Pantalla `/admin/configuracion` real: `low_stock_threshold` **y** `support_email`/`support_whatsapp` editables (AC-CFG-6); resto solo lectura con enlace a Catálogo A4/A-FX, Antifraude, Entrega, Checkout, Vemper.
+- [ ] 6.6 Pantalla `/admin/configuracion` real: `low_stock_threshold` **y** `support_email`/`support_whatsapp` editables (AC-CFG-6); resto solo lectura con enlace a Catálogo A4/A-FX, Antifraude, Entrega, Checkout, Vemper. **AC-CFG-7 (enmienda 2026-12-09):** bloque **Antifraude** con estado del singleton `fraud_settings` (solo lectura, `enabled`, aviso si `false` — patrón `FX_RATE_MISSING`) + enlace a su pantalla dueña; **ningún** knob de antifraude editable por env (los umbrales se configuran desde Admin, AC-A5 de `specs/antifraude`).
 - [ ] 6.7 Tests: pedido USD no suma BOB; estados sin dinero excluidos; FX ausente ⇒ banner; cambio de umbral ⇒ audit; valor inválido ⇒ 422.
 - [ ] 6.8 **Mutation** sobre `get-dashboard-metrics.ts`.
 - [ ] 6.9 **Contacto de soporte (AC-CFG-6):** `actions/update-settings.ts` acepta allowlist `{ lowStockThreshold?, supportEmail?: string|null, supportWhatsapp?: string|null }`; email validado en servidor, WhatsApp E.164 (`^\+[1-9][0-9]{7,14}$`), `NULL` permitido. `audit_log` acotado (sin el valor previo si es `NULL`).
@@ -227,9 +227,9 @@
 | U1 | §9 (migración) |
 | U2 | AC-INV-1..4, AC-INV-6 |
 | U3 | AC-INV-5..15, AC-SEC-1..5 |
-| U4 | AC-ORD-1..12, AC-ORD-16, AC-SEC-6 |
+| U4 | AC-ORD-1..12, AC-ORD-16, AC-ORD-17b, AC-SEC-6 |
 | U5 | AC-CLI-1..8 |
-| U6 | AC-DASH-1..8, AC-CFG-1..6 |
+| U6 | AC-DASH-1..8, AC-CFG-1..7 |
 | U7 | AC-SEC-1, AC-SEC-9, AC-PROC-1, AC-PROC-2 |
 | U8 | AC-SEC-2..9, AC-INV-15 |
 | U9 | AC-ORD-13..15, AC-SEC-9 |
