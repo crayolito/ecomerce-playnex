@@ -4,9 +4,8 @@ import { readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  assertLocalTestDbUrl,
+  describeSuiteDatabase,
   loadLocalPgEnvIfNeeded,
-  resolveTestDatabaseUrl,
 } from "./pg-test-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -22,16 +21,14 @@ if (files.length === 0) {
 }
 
 loadLocalPgEnvIfNeeded();
-const url = resolveTestDatabaseUrl();
-if (url) {
-  const info = assertLocalTestDbUrl(url);
-  console.log(
-    `[test:acceso] BD host=${info.hostname} port=${info.port || "5432"} db=${info.database}`,
-  );
-} else {
-  console.log(
-    "[test:acceso] sin DATABASE_URL_TEST — happy paths PG quedan gated",
-  );
+{
+  // Un DSN inválido no debe salir como stack trace: mensaje + salida concreta.
+  const db = describeSuiteDatabase("acceso");
+  if (!db.ok) {
+    console.error(db.message);
+    process.exit(db.exitCode);
+  }
+  console.log(db.message);
 }
 
 const result = spawnSync(

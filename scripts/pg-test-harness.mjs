@@ -431,6 +431,70 @@ export function resolveTestDatabaseUrl(env = process.env) {
 }
 
 /**
+ * Diagnóstico de BD para los runners de suite (`scripts/run-*-tests.mjs`).
+ * NO lanza: devuelve un reporte con mensaje accionable — sin stack trace, que es
+ * lo que el dev lee cuando el gate lo frena.
+ *
+ * Semántica (igual que antes de este helper):
+ * - sin DSN → `ok:true` con aviso "gated" (el fail-closed lo da el preflight del recibo);
+ *   con `PLAYNEX_REQUIRE_DB=1` → `ok:false` exit 1.
+ * - DSN inválido o no loopback → `ok:false` exit 1 con el código del guard y la salida.
+ *
+ * @param {string} suite nombre corto (`checkout`, `pagos`, …)
+ * @param {{ env?: NodeJS.ProcessEnv }} [opts]
+ * @returns {{ ok: boolean, exitCode: number, message: string, info: ReturnType<typeof parseDatabaseUrl> | null }}
+ */
+export function describeSuiteDatabase(suite, opts = {}) {
+  const env = opts.env ?? process.env;
+  const label = `[test:${suite}]`;
+  const required = env.PLAYNEX_REQUIRE_DB === "1";
+  loadLocalPgEnvIfNeeded(env);
+  const url = resolveTestDatabaseUrl(env);
+
+  if (!url) {
+    if (required) {
+      return {
+        ok: false,
+        exitCode: 1,
+        info: null,
+        message:
+          `${label} PLAYNEX_REQUIRE_DB=1 y falta DATABASE_URL_TEST.\n` +
+          "   Corré: npm run pg:up   y poné DATABASE_URL_TEST en .env.local (:5433, rol playnex_test)",
+      };
+    }
+    return {
+      ok: true,
+      exitCode: 0,
+      info: null,
+      message: `${label} sin DATABASE_URL_TEST — los casos PG quedan gated (fail-closed en el recibo via preflight)`,
+    };
+  }
+
+  try {
+    const info = assertAllowedTestDsn(url);
+    assertLocalTestDbUrl(url, env);
+    return {
+      ok: true,
+      exitCode: 0,
+      info,
+      message: `${label} BD host=${info.hostname} port=${info.port || "5432"} db=${info.database}`,
+    };
+  } catch (err) {
+    const code = err && typeof err === "object" && err.code ? err.code : "TEST_DSN_REFUSED";
+    const detail = err instanceof Error ? err.message : String(err);
+    return {
+      ok: false,
+      exitCode: 1,
+      info: null,
+      message:
+        `${label} ${code}\n` +
+        `   ${detail.replace(/\n/g, "\n   ")}\n` +
+        "   Corré: npm run pg:up   y revisá DATABASE_URL_TEST en .env.local",
+    };
+  }
+}
+
+/**
  * Crea el DSN de la base de mantenimiento (`postgres`) del mismo cluster.
  * Uso interno de `ensureTestDatabase`.
  * @param {string} connectionString

@@ -94,6 +94,12 @@ Prueba de aceptación del aislamiento (dos bases, dos suites en paralelo):
 npm run test:pg-isolation
 ```
 
+## Presupuesto del recibo
+
+`sdd:verify` corre 12 gates con BD real: **≤ 15 min** (`budget.maxMinutes` en
+`.cursor/sdd.receipt.json`). Medición 2026-12-08: 9m49s. Si se supera, las 5 suites de negocio
+pasan a un gate `test:db` aparte y el recibo conserva `test:pg` fail-closed.
+
 ## Por qué solo LOCAL
 
 Suites con migración/TX son destructivas. Host+puerto solos no bastan: un túnel

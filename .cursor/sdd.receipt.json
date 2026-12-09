@@ -15,6 +15,8 @@
     "test:acceso": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:acceso\""
   },
   "budget": {
-    "maxLines": 400
+    "maxLines": 400,
+    "maxMinutes": 15,
+    "_maxMinutes": "12 gates con BD real. Medido 9m49s (2026-12-08): 10 min dejaba 11 s de margen y cualquier corrida lenta daba rojo falso. Si se supera 15 min, mover las 5 suites a un gate test:db aparte (spec infra-pg-tests)."
   }
 }

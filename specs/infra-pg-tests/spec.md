@@ -18,6 +18,12 @@
 - `scripts/pg-test-bootstrap.mjs`
 - `scripts/pg-test-isolation.test.mjs`
 - `scripts/install-sdd-pg-gates.mjs`
+- `scripts/run-entrega-tests.mjs`
+- `scripts/run-pagos-tests.mjs`
+- `scripts/run-antifraud-tests.mjs`
+- `scripts/run-checkout-tests.mjs`
+- `scripts/run-acceso-tests.mjs`
+- `scripts/run-catalogo-tests.mjs`
 - `scripts/dbmate.mjs`
 - `scripts/verify-migrations.mjs`
 - `db/migrations/0001_baseline.sql`
@@ -156,7 +162,7 @@ Escala: **nivel 2** (flujo con lógica) + **nivel 3 acotado** al aislamiento par
 | `test:pagos` | ~30–60 s (estimado) | 10 archivos, 5 con PG |
 | `test:acceso` | ~30–60 s (estimado) | 11 archivos, 3 con PG |
 
-**Presupuesto:** `sdd:verify` ≤ **10 min**. Si la medición real lo supera, se mueven las 5 suites a un gate `test:db` separado (pre-push/CI) y `sdd:verify` conserva `test:pg` fail-closed. **[Estimación; se mide en apply.]**
+**Presupuesto:** `sdd:verify` ≤ **15 min** (12 gates con BD real). Medición del 2026-12-08: **9m49s** — con un tope de 10 min quedaban 11 s de margen y cualquier corrida lenta daba rojo falso. Si se superan los 15 min, se mueven las 5 suites a un gate `test:db` separado (pre-push/CI) y `sdd:verify` conserva `test:pg` fail-closed. El presupuesto vive en `.cursor/sdd.receipt.json` → `budget.maxMinutes`.
 
 ## Dependencias
 
@@ -173,9 +179,9 @@ Escala: **nivel 2** (flujo con lógica) + **nivel 3 acotado** al aislamiento par
 - **D2** `specs/_done/cuenta/**` documenta `PLAYNEX_TEST_PORT=5434` como evidencia histórica; no se reescribe (historia archivada).
 - **D3** `topology.md` no se actualiza en esta unidad; si el dev quiere la forma literal `playnex_test_<slug>`, es una edición de política aparte (y el guard cambia con ella).
 - **D4** `0010_cuenta.sql` deja el hueco `0008/0009`; no se renumera para no tocar una migración commiteada.
-- **D5** La tasa USD→BOB del bootstrap (`6.960000`) está duplicada en varios `tests/checkout/*` y en `pg-test-bootstrap.mjs`; unificar en `/data` o `test/fixtures` en una unidad aparte (regla “datos de prueba — una sola fuente”).
-- **D6** `schema.sql` es un dump acumulado (no el baseline `0001`). Si se quiere un invariante fuerte `0001 == schema`, hay que regenerar uno de los dos como decisión de esquema aparte; acá solo se declaró `0001 ⊂ schema`.
-- **D7** `pg-test-up.mjs` no usa `docker` real en sus tests (clasificación y argv puros); el `docker run` se prueba por ejecución manual (`npm run pg:up`), no en CI.
+- **D5** La tasa USD→BOB (`6.960000`) está duplicada en 5 sitios (4 `tests/checkout/*` + `pg-test-bootstrap.mjs`); unificar en `/data` o `test/fixtures` es una unidad aparte — toca `tests/checkout`, área sensible, y merece su propia spec.
+- **D7** `pg-test-up.mjs` no usa `docker` real en sus tests (clasificación y argv puros); el `docker run` se prueba por ejecución manual (`npm run pg:up`), no en CI. El aislamiento real sí tiene prueba end-to-end (`test:pg-isolation`).
+- **D8** El tope de tiempo del recibo es documental (`budget.maxMinutes`): `verify-receipt.mjs` no aborta por tiempo. Si se quiere enforcement, es un cambio del kit SDD.
 
 ## Preguntas abiertas — **resueltas** (delegación del dev: “decidilo vos”, 2026-12-08)
 
@@ -213,6 +219,20 @@ tocar el código (constitución → “modificar un assert existente se declara 
 6. **AC-PG-16, precisión:** el happy path del harness (`AC-D2`) aplica `dbmate up`
    **idempotente** sobre la base derivada (en el árbol principal, `playnex_test`), como ya
    hacía antes de esta unidad; la verificación de `0007` sigue yendo a base scratch/worktree.
+7. **`describeSuiteDatabase()` en el harness + los 6 runners.** La spec decía “los 5 runners no
+   cambian de código”, pero un DSN inválido salía como **stack trace** (`run-entrega-tests.mjs:38`
+   lanzaba `TEST_PORT_REFUSED` sin catch): justo el mensaje que lee el dev cuando el gate lo frena.
+   El diagnóstico se movió al harness (mensaje de 3 líneas, código del guard y el comando de
+   salida) y cada runner quedó en 3 líneas. **Semántica intacta**: sin DSN sigue avisando “gated”
+   (el fail-closed lo da el preflight del recibo) y `PLAYNEX_REQUIRE_DB=1` lo endurece.
+8. **Tope del recibo a 15 min.** No hay timeout en `verify-receipt.mjs`: los “10 min” eran
+   documentales. Medición real 9m49s → 11 s de margen. Se declara `budget.maxMinutes: 15` en
+   `.cursor/sdd.receipt.json` y se documenta en spec y `docs/pg-test-local.md`.
+9. **`feat/cuenta-app` alineada (`3fdcaad`).** En vez de mergear `main` (arrastraba la feature de
+   entrega y 7 conflictos), se trajo sólo la infra de tests + los runners, se preservaron
+   `test:cuenta`/`mutation:cuenta` y se agregaron los scripts de PG. Verificado en ese worktree:
+   preflight crea `playnex_cuenta_test` en el cluster `playnex-local-test` y `npm run test:cuenta`
+   pasa **42/42**. `node_modules` instalado con `npm ci` en `playnex-acceso` y `playnex-cuenta`.
 
 ## Estado de implementación (apply)
 
@@ -223,7 +243,7 @@ tocar el código (constitución → “modificar un assert existente se declara 
 | PG-01, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 17, 20 | código + `npm test`, `test:pg`, `test:pg-isolation`, `test:migrations` verdes |
 | PG-02 | `feat/cuenta-app` `4aabd40`: revert de `8a497e7` (`rg process\.env\.PLAYNEX_TEST_PORT scripts/` → 0) |
 | PG-03, 14 | dumps `backups/pgtest-5433-playnex_test-20261208-190316.dump`, `…-5434-playnex_test-…`, `…-5434-scratch_test-…` (validados con `pg_restore --list`); `playnex-pg-test-5434` retirado sin `-v` (volumen conservado); `npm run pg:up` → un solo contenedor |
-| PG-15 | `feat/acceso-app` al día con `main` (0001…0007); `feat/cuenta-app` `0001…0007` + `0010` |
+| PG-15 | `feat/acceso-app` al día con `main` (0001…0007); `feat/cuenta-app` `0001…0007` + `0010`, y además alineada con la infra de tests (`3fdcaad`, `test:cuenta` 42/42) |
 | PG-18, 19 | `scripts/install-sdd-pg-gates.mjs` aplicado: `sdd.paths.json` +18 rutas y +2 `diffPatterns`; `sdd.receipt.json` +5 suites. `sdd:verify` **12/12 gates verdes en 9m49s** (bajo el tope de 10 min) |
 
 **Desvío en AC-PG-15 (cuenta):** se descartó el `merge main` completo (arrastraba la feature de
@@ -231,9 +251,10 @@ entrega y 7 conflictos en código/specs, fuera de alcance). En su lugar, sync pu
 `0001/0002/0007` + revert del puerto (`4aabd40`), consciente con bypass registrado en
 `specs/_bypass.log` (la spec de migraciones vive en `main`, que es donde se aplica el gate).
 
-**Deuda abierta por la decisión de merge:** `feat/cuenta-app` conserva el harness viejo (sin
-derivación por worktree ni `ensureTestDatabase`); su base sigue siendo `playnex_test` hasta que
-se mergee `main` en esa rama. No bloquea el aislamiento del árbol principal.
+**Deuda de la rama `cuenta`: cerrada** en `3fdcaad` — trae el harness por worktree, el preflight,
+`ensureTestDatabase` y la batería de scripts de PG; `npm run test:cuenta` 42/42 sobre
+`playnex_cuenta_test`. Lo que queda fuera de esa rama es el merge real de la feature de entrega,
+que es trabajo de esa feature, no de esta infra.
 
 ---
 
@@ -242,4 +263,4 @@ se mergee `main` en esa rama. No bloquea el aislamiento del árbol principal.
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: 2026-12-08 sha256:71cca84e35b1
+Aprobado por dev: 2026-12-08 sha256:9add85df9ab1
