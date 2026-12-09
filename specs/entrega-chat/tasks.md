@@ -1,6 +1,6 @@
 # Tasks — Entrega + Chat (PlayNexStore)
 
-> Feature: `entrega-chat` · Fecha: 2026-12-03 · **Aprobación DEV: PENDIENTE** · Gate **sin sellar** · Apply **NO** autorizado.
+> Feature: `entrega-chat` · Fecha: 2026-12-03 · **Aprobación DEV: APROBADA** (sello 2026-12-09) · Apply requiere su propia sesión.
 > Orden: U0 → U1 `0007` → U2 dominio → U3 keyring → U4 data → U5 release/own_stock/manual_chat/tick → U6 provider → U7 admin manual + reintento + liberación + alerta → U8 vista cliente → U9 solicitudes (acciones tipadas) → U10 reembolso (solicitud) → U11 UI → U12 tests/mutation/verify.
 > Cada unidad termina verde (suite ejecutada) antes de pasar a la siguiente.
 
@@ -10,8 +10,8 @@
 
 | # | Gate | Estado | Nota |
 |---|---|---|---|
-| P1 | DEV aprueba `spec.md` + `design.md` | **PENDIENTE** | No sellar desde esta sesión |
-| P2 | `sdd-gate.mjs approve specs/entrega-chat` | **PENDIENTE** | Lo sella el DEV |
+| P1 | DEV aprueba `spec.md` + `design.md` | **CUMPLIDO** (sello 2026-12-09, autorización explícita) | — |
+| P2 | `sdd-gate.mjs approve specs/entrega-chat` | **CUMPLIDO** (2026-12-09) | — |
 | P3 | `0006_antifraude.sql` aplicada (productor `order.release`) | A verificar en apply | Si no existe, el tick queda sin insumo real |
 | P4 | `0007` aplicada en `playnex_test` (gated) | A verificar | Orden `0003→0006→0007` |
 | P5 | Grants de `jobs`, `stock_units`, `provider_orders`, `deliveries`, `conversations`, `refunds` | A verificar | `0007` no otorga grants nuevos sobre `messages` (sin uso) ni crea funciones |

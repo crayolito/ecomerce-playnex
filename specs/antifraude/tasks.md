@@ -106,7 +106,7 @@
 
 ## Unidad APPLY-A2 — Purga con ventana por DB (enmienda 2026-12-09)
 
-> **Código post-cierre**: corre **solo después** del re-sello DEV de esta spec (`sdd-gate approve specs/antifraude`). Sin Q- abiertas: migración y firmas definidas en `spec.md` (AC-A6/A7, AC-P3, AC-TCK1).
+> **Código post-cierre**: corre **solo después** del sello de esta spec (ya emitido 2026-12-09). Sin Q- abiertas: migración y firmas definidas en `spec.md` (AC-A6/A7, AC-P3, AC-TCK1).
 
 **AC:** AC-A6, AC-A7, AC-P3 (ventana), AC-TCK1 (purga).
 

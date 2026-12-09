@@ -1,6 +1,6 @@
 # Tasks — Storefront (camino de venta real)
 
-> Base: `specs/storefront/{spec,design}.md`. **Apply NO autorizado**: falta el sello del dev (`Aprobado por dev` + `sdd-gate.mjs approve specs/storefront`) y el checkpoint de design.
+> Base: `specs/storefront/{spec,design}.md`. **Apply autorizado a partir del sello 2026-12-09** (`Aprobado por dev` en `spec.md`); el checkpoint de design se ejecuta en su sesión de apply.
 > Un solo escritor. Una unidad = un commit por pathspec (`git add <paths>` + `git commit -m "..."`). Sin `--no-verify`, sin trailers de IA.
 > Antes de tocar cada componente existente: leer y citar el token/estado vigente (`frontend-layers.mdc` → conformidad).
 

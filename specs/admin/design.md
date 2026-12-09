@@ -1,6 +1,6 @@
 # Design — Admin (superficie restante)
 
-> Feature: `admin` · Fecha: 2026-12-03 · **Aprobación DEV: PENDIENTE** · **Gate sin sellar**
+> Feature: `admin` · Fecha: 2026-12-03 · **Aprobación DEV: APROBADA** (sello 2026-12-09)
 > Fuentes: `specs/admin/explore.md` + `specs/admin/spec.md` + `schema.sql`/`0001` + `0002` + specs vecinas.
 > Propose embebido en §1. Riesgo **ALTO** → plan escalonado con rollback por unidad.
 >

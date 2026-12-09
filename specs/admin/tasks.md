@@ -1,6 +1,6 @@
 # Tasks — Admin (superficie restante)
 
-> Feature: `admin` · Fecha: 2026-12-03 · **Aprobación DEV: PENDIENTE** · **Gate sin sellar** · Apply **BLOQUEADO** hasta aprobación + `sdd-gate approve specs/admin`.
+> Feature: `admin` · Fecha: 2026-12-03 · **Aprobación DEV: APROBADA** (sello 2026-12-09) · Apply requiere su propia sesión (`sdd-gate approve specs/admin` ya ejecutado).
 > Ejecutar en **sesión nueva**, por unidades, respetando los bloqueos de §Matriz de dependencias.
 > **Enmienda 3 (2026-12-08):** U10 nueva (confirmación manual de QR, `Q-ADM-QR-MANUAL` → Admin ORD). `Q-ADM-START-PAYMENT` → Storefront: Admin **no** agrega unidad para eso.
 
@@ -239,7 +239,7 @@
 
 ## Checkpoint
 
-**Aprobación DEV: PENDIENTE.** Gate **sin sellar**. Este `tasks.md` **no** autoriza ejecución.
+**Aprobación DEV: APROBADA** (sellado 2026-12-09). Este `tasks.md` no autoriza ejecución por sí solo: el apply corre en sesión propia.
 
 Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
 Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**

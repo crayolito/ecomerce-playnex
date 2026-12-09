@@ -1,6 +1,6 @@
 # Design — Storefront (camino de venta real)
 
-> Base: `specs/storefront/spec.md` (checkpoint PENDIENTE) + `specs/storefront/explore.md` (riesgo ALTO).
+> Base: `specs/storefront/spec.md` (checkpoint APROBADO — sello 2026-12-09) + `specs/storefront/explore.md` (riesgo ALTO).
 > **Gate sin sellar.** Este documento no autoriza apply.
 > Runtime: **Next.js 16.4.6** self-hosted (`output: "standalone"`, `cacheComponents: true`). Next 16 renombró `middleware` a **`proxy`** (verificado en `node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md:12-14`); este diseño usa `src/proxy.ts`.
 >

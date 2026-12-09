@@ -1,7 +1,7 @@
 # Spec — Storefront (camino de venta real)
 
 > Fuente: `specs/storefront/explore.md` (riesgo **ALTO**, camino crítico de dinero) + decisiones del dev 2026-12-08.
-> **Checkpoint DEV: PENDIENTE**. Gate **sin sellar** (`sdd-gate.mjs approve` NO ejecutado en esta sesión).
+> **Checkpoint DEV: APROBADO** — spec sellada 2026-12-09 (autorización explícita del DEV a este agente; hash vigente en la línea final del archivo).
 > Esta feature construye el **borde** de la venta real. El núcleo de dinero ya existe y está probado nivel 3; lo que falta es la superficie HTTP, el carrito real y la UI que consume datos reales.
 >
 > **Enmienda 3 (2026-12-08) — vinculante.** Corrige: (a) coherencia de rutas de pago (método se elige en `/checkout/pago` **sin token**); (b) headers por `src/proxy.ts` con matcher obligatorio (Storefront es dueño); (c) catálogo de errores 22 + `UNAUTHENTICATED` = 23 + fallback; (d) **SUPERADO por la enmienda 4**: el borde descarta (`strip`) los campos prohibidos, no los rechaza; (e) `claim` con email incorrecto = `ORDER_NOT_FOUND` (V4); (f) `D-STOCK-PAID` **CERRADA** (V7); (g) carrito **sin moneda** (se decide en quote/create); (h) IP por helper/proxy confiable (V1); (i) semántica de fallo de pago sin ambigüedad; (j) Pagos **todavía no** persiste `qr_payload` (V5) → la unidad sigue; (k) DTO de entrega propiedad de Entrega; (l) dependencia explícita de la confirmación admin de QR; (m) `inputData` no secreto con límites.
@@ -12,7 +12,7 @@
 >
 > **Enmienda 5 (2026-12-08) — vinculante (micro).** (a) **Puerto de entrega real (B4):** `src/features/entrega/ports/order-delivery-view-port.ts` **existe en `main`** y está cerrado (implementado por `get-order-delivery-view.ts`; el propio puerto declara «Contrato que consume Storefront (AC-E18)»): Storefront **lo reutiliza** — se elimina el stub de DTO y la creación de un `order-delivery-view-port.ts` propio en `order-confirmation/`. Firma verificada: `getOrderDeliveryView(input: OrderDeliveryViewInput): Promise<OrderDeliveryViewDTO>` con `OrderDeliveryViewInput = { token } | { orderId; viewer? }`. Actualiza la fila Entrega de §Dependencias y `AC-SF-17`; tasks T18 reescrito, design §2/§4.4/§8. (b) El sello vigente `sha256:c1877d15a757` queda **invalidado por esta enmienda** (el gate lo detecta). Re-sellar **solo el DEV**: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/storefront`.
 >
-> **Enmienda 6 «reembolso por ítem» (2026-12-09, decisión DEV — vinculante).** (a) **Email del invitado obligatorio** en front (`/checkout/pago`) y `createOrder` (AC-SF-32; `ck_order_buyer` ya lo garantiza en backend) + **correo de confirmación del pedido** con link `/pedido/[token]` e instrucciones si falla el pago, por el puerto `TransactionalEmail` (dueño Checkout, post-commit). (b) **Estado de reembolso por ítem** en `/pedido/[token]` (AC-SF-33): texto simple `solicitado / aprobado / completado / rechazado`, **sin** motivo interno de rechazo (solo `audit_log`), botón por ítem (superficie dueño: `specs/entrega-chat` AC-C15). (c) **Códigos nuevos** en el catálogo de copy en español: `REFUND_ITEM_NOT_IN_ORDER`, `REFUND_ITEM_ALREADY_ACTIVE`, `REFUND_EXCEEDS_ITEM_PAID`. (d) **Umbrales antifraude** se configuran desde el Admin (`fraud_settings`, pantalla CFG — AC-CFG-7 de `specs/admin`), **nunca por env** (go-live). El sello previo `sha256:c1877d15a757` queda **invalidado**; sello en **PENDIENTE** (solo el DEV).
+> **Enmienda 6 «reembolso por ítem» (2026-12-09, decisión DEV — vinculante).** (a) **Email del invitado obligatorio** en front (`/checkout/pago`) y `createOrder` (AC-SF-32; `ck_order_buyer` ya lo garantiza en backend) + **correo de confirmación del pedido** con link `/pedido/[token]` e instrucciones si falla el pago, por el puerto `TransactionalEmail` (dueño Checkout, post-commit). (b) **Estado de reembolso por ítem** en `/pedido/[token]` (AC-SF-33): texto simple `solicitado / aprobado / completado / rechazado`, **sin** motivo interno de rechazo (solo `audit_log`), botón por ítem (superficie dueño: `specs/entrega-chat` AC-C15). (c) **Códigos nuevos** en el catálogo de copy en español: `REFUND_ITEM_NOT_IN_ORDER`, `REFUND_ITEM_ALREADY_ACTIVE`, `REFUND_EXCEEDS_ITEM_PAID`. (d) **Umbrales antifraude** se configuran desde el Admin (`fraud_settings`, pantalla CFG — AC-CFG-7 de `specs/admin`), **nunca por env** (go-live). El sello previo `sha256:c1877d15a757` quedó invalidado; **re-sellado 2026-12-09** (autorización explícita del DEV a este agente; hash vigente en la línea final del archivo).
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
@@ -317,9 +317,9 @@ Fuente de códigos: `src/lib/errors/codes.ts:1-41`; HTTP: `ERROR_HTTP_STATUS` (`
 
 ---
 
-Checkpoint DEV: **PENDIENTE**.
+Checkpoint DEV: **APROBADO** (sellado 2026-12-09; hash vigente en la línea de sello).
 
 
 📚 Referencias cargadas: constitution-codigo.mdc, constitution-fases.mdc, frontend-layers.mdc, specs/storefront/explore.md, specs/checkout/spec.md, specs/pagos/spec.md, specs/entrega-chat/spec.md, src/lib/errors/codes.ts, src/features/checkout/lib/{create-order,ports,order-access,rate-limit,method-matrix}.ts, src/features/payments/lib/{start-payment,create-payment,qr-bob}.ts, db/migrations/{0001_baseline,0004_checkout,0005_pagos}.sql, node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md
 
-Aprobado por dev: PENDIENTE (enmienda 6 por ítem 2026-12-09 invalida el sello previo sha256:c1877d15a757; solo el DEV)
+Aprobado por dev: 2026-12-09 sha256:312ffa15809c

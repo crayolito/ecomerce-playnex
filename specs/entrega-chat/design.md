@@ -737,7 +737,7 @@ Harness: BD efímera local Docker / `playnex_test` (gated). Prohibido target QA/
 
 ## 14. Checkpoint
 
-**Diseño listo para revisión DEV. Aprobación PENDIENTE. Gate SIN sellar.** No se autoriza apply desde esta sesión.
+**Diseño listo para apply. Aprobación APROBADA (sello 2026-12-09).** El apply corre en sesión propia.
 
 ---
 

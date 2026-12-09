@@ -2,8 +2,8 @@
 
 > Feature: `antifraude` · Fecha: 2026-12-03 (enmienda)  
 > Spec: `specs/antifraude/spec.md` · Explore: `explore.md` · Nivel B: `nivel-b.md` (ACTIVO)  
-> **🔔 Checkpoint aprobación DEV: PENDIENTE**  
-> Propose embebido (§Enfoque). Gate **sin sellar**.  
+> **🔔 Checkpoint aprobación DEV: APROBADO** (sello 2026-12-09, autorización explícita del DEV a este agente)  
+> Propose embebido (§Enfoque). Gate **sellado 2026-12-09**.  
 > **Enmienda «reembolso por ítem» + purga por DB (2026-12-09, decisión DEV — vinculante).** (1) **Reject-hold:** reembolsa **todos los ítems no reembolsados** vía `createRefund` (comportamiento definido en Pagos, AC-R-21/22 de `specs/pagos-reembolsos`; este design **no** cambia el flujo TX de AC-A3 — la firma `createRefund(db: PoolClient, …)` queda igual). (2) **Purga con ventana por DB:** migración **`0012_fraud_settings_purge_window.sql`** agrega `fraud_settings.purge_window_days` (seed `NULL` ⇒ purga saltada, fail-closed); `fraud-tick/route.ts` **elimina** `purgeDaysFromEnv()` (`route.ts:19-23`) y `.env.example` pierde `ANTIFRAUD_PURGE_DAYS` (AC-A6/AC-A7/AC-P3/AC-TCK1); knob editable en settings Admin, expuesto en CFG (AC-CFG-7 admin). Unidad **APPLY-A2** en `tasks.md`. Sello previo `5ef46ef42cb4` invalidado (re-sello DEV).
 
 ---

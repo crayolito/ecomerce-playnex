@@ -5,11 +5,11 @@
 | Artefacto | Estado |
 |---|---|
 | `explore.md` | Escrito — evidencia de repo (schema, migraciones, front, infra) |
-| `spec.md` | Escrito — **aprobación DEV PENDIENTE** |
-| `design.md` | Escrito — **aprobación DEV PENDIENTE** |
+| `spec.md` | Enmendado (enmienda 3 por ítem, commit `9e99401`) — **SELLADA 2026-12-09** (autorización explícita del DEV a este agente) |
+| `design.md` | Enmendado (enmienda 3) — aprobación vía sello de la spec (checkpoint registrado) |
 | `tasks.md` | Escrito (apply bloqueado hasta aprobaciones + gate) |
 | Código / migración `0007` | **No empezado** (fuera de esta sesión SOLO SPECS) |
-| `sdd-gate approve specs/entrega-chat` | **NO sellado** |
+| `sdd-gate approve specs/entrega-chat` | **SELLADO 2026-12-09** (hash vigente en la línea final de `spec.md`) |
 
 Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 
@@ -158,7 +158,7 @@ El anterior #3 (cifrado de `messages.kind='credential'`) se eliminó: no hay men
 - **`purge_expired_chat`**: ~~sin tabla temporal~~ **eliminado** por la enmienda 1h (no hay mensajes ni credenciales que purgar).
 - **Payload `order.release`** verificado contra repo: `src/features/antifraud/data/jobs.ts:39-50` coincide con el spec; sin cambios de contrato.
 - Comando de sello (lo ejecuta el DEV): `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/entrega-chat`.
-- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**. Sin `Co-authored-by`, sin `--no-verify`.
+- Aprobación DEV: **APROBADA** (sellado 2026-12-09). Sin `Co-authored-by`, sin `--no-verify`.
 
 ---
 
@@ -171,7 +171,7 @@ El anterior #3 (cifrado de `messages.kind='credential'`) se eliminó: no hay men
 - **`0007` se achica:** `conversations.note` + check, `manual_fulfillment_alert_minutes`, 3 índices únicos de solicitudes, `uq_refunds_one_active_per_conversation`, índices de cola. Nada destructivo.
 - **Reembolsos:** `requestRefund` solo crea `requested` (idempotente por conversación, `reason` = nota, `amount_bob`/`destination` resueltos en servidor). **Decide el admin** en Admin ORD (`/admin/pedidos/reembolsos`). Usuario registrado ⇒ billetera BOB; invitado ⇒ `original_method` manual (solo estado). **Corrección:** aprobar **no** puede llamar `createRefund` tal cual (inserta fila nueva y acredita); Pagos debe exponer `approveRefundRequest`/`rejectRefundRequest` sobre la fila `requested` (design §6.5, `NV-PAG-REFUND-APPROVE`).
 - **Preguntas:** `Q-REFUND-APPROVAL-OWNER` **RESUELTA** (admin); nueva **`Q-REFUND-GUEST-CONTACT`** abierta (¿cómo se contacta al invitado: correo del pedido?).
-- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**. Sin `Co-authored-by`, sin `--no-verify`.
+- Aprobación DEV: **APROBADA** (sellado 2026-12-09). Sin `Co-authored-by`, sin `--no-verify`.
 
 ---
 
@@ -180,7 +180,7 @@ El anterior #3 (cifrado de `messages.kind='credential'`) se eliminó: no hay men
 - **E1 — AC-S9 reescrito:** los headers de `/pedido/:path*` los emite el **único** `src/proxy.ts` de Storefront (AC-SF-18). Entrega **no** implementa headers, **no** toca `next.config.ts` y **no** duplica el matcher. Evidencia de cobertura: test HTTP de Storefront sobre HTML y RSC.
 - **E2 — AC-E18 (nuevo):** Entrega es dueña de `OrderDeliveryViewDTO`/`OrderDeliveryItemDTO` y de su lector (`application/get-order-delivery-view.ts`: authz, descifrado, `flattenForView`, allowlist). Exporta además `ports/order-delivery-view-port.ts` (`getOrderDeliveryView({ orderId })`) para que **Storefront** lo consuma y no duplique query ni allowlist. Prohibido un `order-delivery-view.ts` fuera de `features/entrega`.
 - **E3 — rutas confirmadas:** `grep` de `/chat` en spec/design/tasks no deja rutas de **UI** (solo `api/chat/**`, que es API) y **no** queda `?t=`; el token viaja en el segmento.
-- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**. Sin `Co-authored-by`, sin `--no-verify`.
+- Aprobación DEV: **APROBADA** (sellado 2026-12-09). Sin `Co-authored-by`, sin `--no-verify`.
 
 ---
 

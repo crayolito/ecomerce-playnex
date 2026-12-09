@@ -3,7 +3,7 @@
 > Feature: `admin` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-03
 > Fuente: `specs/admin/explore.md` (evidencia del repo) + decisiones cerradas del DEV.
 > **Única escritura de esta fase:** artefactos en `specs/admin/`. Sin código, sin `package.json`, sin `schema.sql`, sin `.cursor/`, sin Dokploy, sin `sdd-gate approve`, sin `sdd-apply`.
-> **Aprobación DEV: PENDIENTE** · **Gate sin sellar**.
+> **Aprobación DEV: APROBADA** — sellada 2026-12-09 (hash vigente en la línea final del archivo).
 >
 > **Enmienda 3 (2026-12-08):** se resuelven las dos superficies sin dueño de §11.1. **`Q-ADM-START-PAYMENT` → Storefront** (Admin no participa: el disparo vive en `POST /api/orders` / `POST /api/orders/[token]/payment`). **`Q-ADM-QR-MANUAL` → Admin ORD**: Action wrapper (`requireAdmin` + rate limit + auditoría + idempotencia) sobre `adminConfirmQrBobPayment` (Pagos, sin cambios) + pantalla "Pagos por confirmar" en `/admin/pedidos` (AC-ORD-17, §5.2). Depende del **APPLY de Acceso** (`getSession` real) igual que el resto de ORD. Es la dependencia que cierra la venta QR de punta a punta en Storefront (`GL-SF-1`).
 >
@@ -363,11 +363,11 @@ Verificado contra el repo y las specs (V3: `qr-bob.ts:39-87`; callers actuales =
 
 ## 13. Aprobación
 
-**Aprobación DEV: PENDIENTE.** Gate **sin sellar**. Apply **bloqueado** (AC-PROC-1).
+**Aprobación DEV: APROBADA** (sellada 2026-12-09). Apply según su propio proceso (AC-PROC-1).
 
 Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
 Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
 
 📚 Referencias: `specs/admin/explore.md`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `schema.sql`/`0001`, `db/migrations/0002`, `src/lib/**`, `src/features/admin/**`, `data/admin*.ts`.
 
-Aprobado por dev: PENDIENTE (enmienda por ítem + CFG antifraude 2026-12-09 invalida el sello previo sha256:a6878cf281fb; solo el DEV)
+Aprobado por dev: 2026-12-09 sha256:8f6a96281609

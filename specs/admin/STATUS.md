@@ -3,7 +3,7 @@
 > Feature: **Superficie admin restante** (inventario/stock propio, pedidos, clientes/revendedores, dashboard, configuración consolidada)
 > Proyecto: PlayNexStore `ecommerce` · Fecha: 2026-12-03
 > Fase ejecutada: **SOLO SPECS** (`explore → spec → design → tasks → STATUS`).
-> **Aprobación DEV: PENDIENTE** · **Gate sin sellar** (`sdd-gate.mjs approve` NO se ejecutó) · **Apply NO ejecutado**.
+> **Aprobación DEV: APROBADA** (sello 2026-12-09, autorización explícita del DEV a este agente) · **Apply NO ejecutado** (sesión nueva).
 
 ---
 
@@ -155,8 +155,8 @@ Vínculo con `specs/entrega-chat` (misma decisión DEV). Cambios:
 - **Spec:** nueva **D16**; MoSCoW ORD suma la cola de reembolsos; **AC-ORD-7..12** (cola FIFO, aprobar registrado, aprobar invitado, rechazar con motivo, ítem `delivered`, sin precios/contenido); AC-CFG-5 ya no dice "no hay dueño"; códigos `REFUND_NOT_FOUND`/`REFUND_ALREADY_PROCESSED`/`REFUND_ACTION_NOT_ALLOWED`/`REFUND_REJECT_REASON_REQUIRED`.
 - **Design:** §6.3b query FIFO de `refunds.status='requested'`; §7 `approveRefundAction`/`rejectRefundAction`; §8 `RefundRequestRowDTO`; §12 criterios de test; §13 reconciliaciones.
 - **Tasks:** U0.9 (preflight de contratos Pagos) y U4.8–U4.15 (data/port/use cases/action/pantalla/tests/mutation).
-- **Aprobación DEV:** la decisión es vinculante; el gate sigue **sin sellar** hasta `sdd-gate.mjs approve specs/admin`.
-- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**. Sin `Co-authored-by`, sin `--no-verify`.
+- **Aprobación DEV:** la decisión es vinculante; gate sellado 2026-12-09 (autorización explícita del DEV a este agente).
+- Aprobación DEV: **APROBADA** (sellado 2026-12-09). Sin `Co-authored-by`, sin `--no-verify`.
 
 ### Enmienda 2 (2026-12-08) — acciones inexistentes, contacto de soporte, authz por action
 
@@ -166,14 +166,14 @@ Vínculo con `specs/entrega-chat` (misma decisión DEV). Cambios:
 - **AC-SEC-9:** **cada** action valida rol en servidor; `AdminGuard` de cliente es cosmético y su bypass (POST/RSC directo) devuelve 401/403. Matriz action→test 401/403 con test de regresión que falla si falta una action (tasks 7.8/8.8).
 - **AC-PROC-2:** `WIRE` depende del **APPLY de Acceso** (`getSession` real); sin él, `BLOQUEADO-U7` y no se cablea contra mocks.
 - **Superficies sin dueño (§13.1):** ~~`Q-ADM-START-PAYMENT` y `Q-ADM-QR-MANUAL` ABIERTAS~~ → **RESUELTAS en la enmienda 3** (abajo).
-- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**.
+- Aprobación DEV: **APROBADA** (sellado 2026-12-09).
 
 ### Enmienda 3 (2026-12-08) — superficies resueltas y QR manual
 
 - **`Q-ADM-START-PAYMENT` → Storefront** (`POST /api/orders`, `POST /api/orders/[token]/payment`): Admin **no** participa ni agrega unidad.
 - **`Q-ADM-QR-MANUAL` → Admin ORD (U10, AC-ORD-17):** `confirmQrBobPaymentAction` + pestaña "Pagos por confirmar" en `/admin/pedidos`. Expone los errores **reales** de `adminConfirmQrBobPayment` (`qr-bob.ts:39-87`): `ORDER_NOT_FOUND` 404, `FORBIDDEN` 403 (método ≠ `qr_bob`), `ORDER_NOT_PAYABLE` 409; doble confirmación ⇒ `alreadyConfirmed:true` sin segundo job; monto solo de `payments.amount_expected`. **No** se modifica `features/pagos`.
 - **Dependencia:** APPLY de Acceso (`requireAdmin`/`getSession` real) ⇒ `BLOQUEADO-U10` hasta entonces. Es la dependencia que cierra la venta `qr_bob` de punta a punta (`GL-SF-1` de Storefront).
-- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**.
+- Aprobación DEV: **APROBADA** (sellado 2026-12-09).
 
 ---
 
@@ -187,7 +187,7 @@ Vínculo con `specs/entrega-chat` (misma decisión DEV). Cambios:
 | `.cursor/` intacto | ✅ |
 | Dokploy intacto | ✅ |
 | Specs vecinas intactas | ✅ |
-| Gate sellado | ❌ **NO** (correcto: lo sella el DEV) |
+| Gate sellado | ✅ (2026-12-09, autorización explícita del DEV) |
 | `sdd-apply` ejecutado | ❌ **NO** (correcto: sesión nueva) |
 
 ### Cómo lo verifica el DEV

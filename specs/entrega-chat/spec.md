@@ -1,6 +1,6 @@
 # Spec — Entrega + Chat (PlayNexStore)
 
-> **Estado aprobación: PENDIENTE DEV** · Fecha: 2026-12-03 · **Enmienda 2: 2026-12-08** · **Enmienda 3: 2026-12-08** (headers delegados a `src/proxy.ts` de Storefront; Entrega exporta `OrderDeliveryViewDTO`, su lector y el puerto) · Gate **sin sellar**.
+> **Estado aprobación: APROBADO** (sellada 2026-12-09; hash vigente en la línea final del archivo) · Fecha: 2026-12-03 · **Enmienda 2: 2026-12-08** · **Enmienda 3: 2026-12-08** (headers delegados a `src/proxy.ts` de Storefront; Entrega exporta `OrderDeliveryViewDTO`, su lector y el puerto).
 > Explore: `explore.md` · Design: `design.md` · Tasks: `tasks.md` · Migración reservada: **`0007_entrega_chat.sql`** (aditiva y mínima; **no aplicada**).
 > Obedece `.cursor` completo. Lo que el repo diga gana sobre estas specs (`schema.sql`, `db/migrations/`, `src/`).
 
@@ -306,4 +306,4 @@ Sin más diferidos. El anterior #3 (cifrado de `messages.kind='credential'`) **d
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: PENDIENTE (enmienda 3 por ítem 2026-12-09 invalida el sello previo sha256:29c3115505cd; solo el DEV)
+Aprobado por dev: 2026-12-09 sha256:b663bcc08c33
