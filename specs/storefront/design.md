@@ -34,7 +34,7 @@
 | `src/features/cart-view/lib/cart-storage.ts` | Adaptador | `localStorage` con guardas (SSR, cuota, JSON inválido) |
 | `src/features/cart-view/lib/cart-store.ts` | Estado cliente | `useSyncExternalStore` + hook `useCart` |
 | `src/features/cart-view/lib/method-id-map.ts` | Contrato UI↔backend | `binance-pay`→`binance_pay`, `qr-boliviano`→`qr_bob`, `wallet`→`wallet` |
-| `src/features/order-confirmation/lib/order-delivery-view-port.ts` | Puerto (server-only) | **Solo** el contrato `OrderDeliveryViewPort` que implementa Entrega (`get-order-delivery-view.ts`). Storefront no consulta `order_items` para armar el DTO ni duplica el lector (S11) |
+| `src/features/entrega/ports/order-delivery-view-port.ts` | Puerto (server-only, **existente en `main`**) | Puerto **real** de Entrega (`getOrderDeliveryView(input): Promise<OrderDeliveryViewDTO>`), ya commiteado — enmienda 5 (B4): Storefront **lo importa y consume**; no se crea `order-delivery-view-port.ts` en `order-confirmation/` ni stub de DTO |
 | `src/features/order-confirmation/lib/order-status-copy.ts` | Dominio puro | 6 estados → copy + variante visual |
 | `src/features/order-confirmation/lib/expiry-countdown.ts` | Dominio puro | `expires_at` + `nowMs` → segundos restantes (sin `Date.now()`) |
 | `src/proxy.ts` | Borde de transporte | `no-store` + `no-referrer` en `/pedido/:path*`, `/checkout/pago/:path*`, `/api/orders/:path*` + rutas con token de Cuenta. **Único mecanismo** (AC-SF-18) |
@@ -177,7 +177,7 @@ export type CartState = {
 1. `assertRateLimit(CHECKOUT_RL.pollIp(ip))`.
 2. `getOrderByAccessToken(pool, token)` → `ORDER_NOT_FOUND` genérico (mismo código si no existe o el hash no verifica).
 3. Pago: última fila de `payments` del `order_id` por `created_at DESC` (allowlist).
-4. Ítems: **los provee Entrega** por `OrderDeliveryViewPort` (`get-order-delivery-view`, dueño del query y del `OrderDeliveryViewDTO`). Storefront no consulta `order_items` para armar el DTO ni reimplementa la allowlist; en tests usa un stub con `content: null`. Si el puerto no está disponible todavía, `content` es `null` y el ítem conserva `fulfillmentStatus` (nunca se inventa contenido).
+4. Ítems: **los provee Entrega por su puerto real** `src/features/entrega/ports/order-delivery-view-port.ts` (`getOrderDeliveryView`, enmienda 5/B4: ya existe en `main`, implementado por `get-order-delivery-view.ts`, dueño del query y del `OrderDeliveryViewDTO`). Storefront **lo importa y consume**; no crea puerto propio ni stub, no consulta `order_items` para armar el DTO ni reimplementa la allowlist; en tests usa un adapter de test del tipo del puerto con `content: null`. Si el acceso no está autorizado para revelar, `content` es `null` y el ítem conserva `fulfillmentStatus` (nunca se inventa contenido).
 5. `Cache-Control: no-store` + `Referrer-Policy: no-referrer` (también por `proxy.ts`).
 
 ### 4.5 Recover / claim / link
@@ -263,7 +263,7 @@ PDP ──addLine──> localStorage ──/carrito──> /checkout ──quot
 | Controllers create/quote (Zod, idempotencia, captcha, RL, matriz) | 3 | `tests/storefront/api-orders.test.ts` |
 | `order-payment` (reintento idempotente, qr_payload, disabled) | 3 | `tests/storefront/order-payment.test.ts` |
 | `order-read` + DTO allowlist | 3 | `tests/storefront/order-read.test.ts` |
-| `OrderDeliveryViewPort` (stub de Entrega; `content: null`; allowlist del DTO ajeno) | 3 | `tests/storefront/order-delivery-port.test.ts` |
+| `OrderDeliveryViewPort` **real de Entrega** (`src/features/entrega/ports/order-delivery-view-port.ts`, enmienda 5/B4); adapter de test con `content: null`; allowlist del DTO ajeno | 3 | `tests/storefront/order-delivery-port.test.ts` |
 | `resolveClientIp` (hop confiable, spoofing, ausencia) | 2 | `tests/storefront/client-ip.test.ts` |
 | `recover/claim/link` borde (IDOR, captcha, RL) | 3 | `tests/storefront/order-access-api.test.ts` |
 | `order-status-copy`, `checkout-error-copy` (cobertura total) | 2 | `tests/storefront/copy.test.ts` |

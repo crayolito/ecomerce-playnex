@@ -87,14 +87,14 @@
 
 ## U6 — `/pedido/[token]` real
 
-- [ ] **T18 — Puerto de vista de entrega.** `src/features/order-confirmation/lib/order-delivery-view-port.ts`: **solo** el tipo `OrderDeliveryViewPort` que implementa Entrega (`get-order-delivery-view.ts`, dueña del query y del `OrderDeliveryViewDTO`). Storefront **no** crea `order-delivery-view.ts` ni consulta `order_items` para armar el DTO. En tests, stub con `content: null`. **AC:** AC-SF-17.
+- [ ] **T18 — Consumir el puerto real de Entrega.** El puerto ya existe en `main`: `src/features/entrega/ports/order-delivery-view-port.ts` (`getOrderDeliveryView(input): Promise<OrderDeliveryViewDTO>`, enmienda 5/B4). Storefront **lo importa** en `src/features/checkout/lib/order-read.ts` y **no** crea `order-delivery-view-port.ts` en `order-confirmation/` ni stub de DTO; consulta `order_items` solo el lector de Entrega. En tests, adapter de test del tipo del puerto con `content: null`. **AC:** AC-SF-17.
 - [ ] **T19 — Copy de estados.** `src/features/order-confirmation/lib/order-status-copy.ts`: 6 estados + fallback, con variante visual por estado. **AC:** AC-SF-16.
 - [ ] **T20 — `GET /api/orders/[token]`.** `src/features/checkout/lib/order-read.ts` + route handler: orden + último pago + ítems, `CHECKOUT_RL.pollIp`, `ORDER_NOT_FOUND` genérico. **AC:** AC-SF-15, AC-SF-17.
 - [ ] **T21 — Página y poll.** Renombrar a `/pedido/[token]`, borrar la rama mock por longitud, `StatusBanner` con copy real, `OrderAccessPanel` con poll real de 5 s (hook `use-order-status`), 404 genérica. **AC:** AC-SF-14, AC-SF-15, AC-SF-16.
 - [ ] **T22 — Headers (`src/proxy.ts`).** Crear `src/proxy.ts` (Storefront es dueño del archivo) con matcher **obligatorio**: `/pedido/:path*`, `/checkout/pago/:path*`, `/api/orders/:path*` **+ rutas con token de Cuenta** (`/verificar-correo/:path*`, `/recuperar-contrasena/:path*`) → `Cache-Control: no-store` + `Referrer-Policy: no-referrer` en HTML **y** payloads RSC (`?_rsc=`). **No** duplicar el mecanismo en `next.config.ts` (V2: `proxy.ts` corre antes de cerrar HTML y RSC). **AC:** AC-SF-18.
   - Verifica: `tests/storefront/order-read.test.ts`, `order-delivery-port.test.ts`, `pedido-smoke.test.tsx`, `headers.test.ts` (assert sobre HTML y `?_rsc=`).
 
-**Commit U6** — pathspec: `src/features/checkout/lib/order-read.ts`, `src/app/api/orders/[token]/route.ts`, `src/app/(shop)/pedido/`, `src/features/order-confirmation/`, `src/proxy.ts`, `data/order-confirmation*`, `tests/storefront/`.
+**Commit U6** — pathspec: `src/features/checkout/lib/order-read.ts`, `src/app/api/orders/[token]/route.ts`, `src/app/(shop)/pedido/`, `src/features/order-confirmation/`, `src/proxy.ts`, `data/order-confirmation*`, `tests/storefront/` — **sin** `src/features/order-confirmation/lib/order-delivery-view-port.ts` (el puerto real vive en `src/features/entrega/ports/`, ya en `main`; enmienda 5/B4).
 
 ---
 

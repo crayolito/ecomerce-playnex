@@ -7,11 +7,11 @@
 | Artefacto | Estado |
 |---|---|
 | `explore.md` | **EN DISCO** (sdd-explore · riesgo **ALTO** · camino crítico de dinero) |
-| `spec.md` | **EN DISCO** (MoSCoW, 31 AC tras enmienda 3, dependencias, testing/mutation, contradicciones resueltas) |
-| `design.md` | **EN DISCO** (capas, contratos Zod, límites de TX, mapa de tests, entrega escalonada) |
-| `tasks.md` | **EN DISCO** (U0–U8, 30 tareas con pathspec y verificación) |
+| `spec.md` | **EN DISCO + SELLADA por el DEV** (2026-12-08, commit `3acb123`): el sello vigente es `Aprobado por dev: 2026-12-08 sha256:c1877d15a757` (enmienda 4; dígesto verificado 2026-12-09). **La enmienda 5 (2026-12-09, puerto real de Entrega/B4) lo invalida** hasta el re-sello |
+| `design.md` | **EN DISCO** (capas, contratos Zod, límites de TX, mapa de tests, entrega escalonada; enmienda 5 actualiza §2/§4.4/§8) |
+| `tasks.md` | **EN DISCO** (U0–U8, 30 tareas con pathspec y verificación; enmienda 5 reescribe T18) |
 | Código / migración | **NO INICIADO** (apply no autorizado; no hay migraciones previstas) |
-| Gate | **SIN SELLAR** — `spec.md` conserva `Aprobado por dev: 2026-12-08 sha256:10d70f48be56`, que **no coincide** con el digest real `sha256:c1877d15a757` (enmiendas 3 y 4 cambiaron el cuerpo). Re-sellar **solo el DEV**: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/storefront` |
+| Gate | **SIN SELLAR** — `spec.md` lleva `Aprobado por dev: 2026-12-08 sha256:c1877d15a757` (válido al cierre de la enmienda 4, commit `3acb123`), que la **enmienda 5 de 2026-12-09 vuelve a invalidar** (cambió el cuerpo; el gate lo detecta). Re-sellar **solo el DEV**: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/storefront` |
 
 ## Checkpoints pendientes del dev
 
