@@ -207,9 +207,9 @@ Parecía que `$1` metía el `id` (primer param) en la columna `jsonb`. **Falso**
 
 `tests/pagos/refund-notification.test.ts:5-7` decía que el worker y la plantilla "todavía no existen". Ambos existen (`email-tick` + `transactional-email.ts`); el comentario ahora describe el contrato real.
 
-### D-07 🟡 Fechas futuras fijas en tests de Admin
+### D-07 ✅ (corregido) Fechas futuras fijas en tests de Admin
 
-`tests/admin/refund-queue.test.ts:175-186,220-251,300` y `tests/admin/orders-list.test.ts:108-110,172` siembran `2030-*`. Sobre una BD compartida y con consultas que comparan contra `now()`, el fixture deja de ser determinista cuando el reloj se acerque y ordena por un futuro que ninguna regla de negocio contempla. Debería derivarse de un reloj congelado / offsets relativos.
+`tests/admin/refund-queue.test.ts:175-186,220-251,300` y `tests/admin/orders-list.test.ts:108-110,172` siembran `2030-*`. Sobre una BD compartida y con consultas que comparan contra `now()`, el fixture deja de ser determinista cuando el reloj se acerque y ordena por un futuro que ninguna regla de negocio contempla. Corregido: ambos archivos usan `at(offset)` sobre una base fija de 2024 (mismo orden relativo, sin año lejano).
 
 ### D-08 🟡 Flake de `AC-R1/R2` (`tests/cuenta/runtime.integration.test.ts:667`)
 

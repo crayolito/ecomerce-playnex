@@ -20,6 +20,17 @@ import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts"
 import { FORBIDDEN, UNAUTHENTICATED } from "../../src/lib/errors/codes.ts";
 import type { SessionDTO } from "../../src/lib/session/types.ts";
 
+
+/**
+ * Fechas del fixture relativas a una base fija, nunca al reloj real ni a un año
+ * lejano: sobre una BD compartida un "2030" deja de ser pasado cuando el reloj
+ * se acerque y ordena por un futuro que ninguna regla de negocio contempla.
+ */
+const BASE_TS = Date.UTC(2024, 0, 1, 10, 0, 0);
+function at(offset: number): string {
+  return new Date(BASE_TS + offset * 60_000).toISOString();
+}
+
 const available = isHappyPathAvailable();
 let sharedPool: Pool | null = null;
 
@@ -172,18 +183,18 @@ test("AC-ORD-7: FIFO ascendente, solo solicitudes activas y una fila por ítem",
   await withTestTransaction(pool, async (c) => {
     const admin = await seedAdmin(c);
     const order = await seedOrderWithItem(c);
-    const first = await seedRefund(c, order, { createdAt: "2030-05-01T10:00:00Z", amountBob: "10.00" });
-    const second = await seedRefund(c, await seedOrderWithItem(c), { createdAt: "2030-05-02T10:00:00Z" });
-    const third = await seedRefund(c, await seedOrderWithItem(c), { createdAt: "2030-05-03T10:00:00Z" });
+    const first = await seedRefund(c, order, { createdAt: at(0), amountBob: "10.00" });
+    const second = await seedRefund(c, await seedOrderWithItem(c), { createdAt: at(1) });
+    const third = await seedRefund(c, await seedOrderWithItem(c), { createdAt: at(2) });
     // Terminales: no entran en ninguna sección.
     await seedRefund(c, await seedOrderWithItem(c), {
       status: "done",
-      createdAt: "2030-05-04T10:00:00Z",
+      createdAt: at(3),
       actorId: admin.userId,
     });
     await seedRefund(c, await seedOrderWithItem(c), {
       status: "rejected",
-      createdAt: "2030-05-05T10:00:00Z",
+      createdAt: at(4),
       actorId: admin.userId,
     });
 
@@ -217,10 +228,10 @@ test("AC-ORD-7: dos solicitudes de ítems distintos del mismo pedido ⇒ dos fil
          FROM order_items WHERE id = $2 RETURNING id`,
       [order.orderId, order.itemId],
     );
-    const a = await seedRefund(c, order, { amountBob: "69.60", createdAt: "2030-06-01T10:00:00Z" });
+    const a = await seedRefund(c, order, { amountBob: "69.60", createdAt: at(10) });
     const b = await c.query<{ id: string }>(
       `INSERT INTO refunds (order_id, payment_id, order_item_id, amount_bob, destination, status, created_at)
-       VALUES ($1, $2, $3, 139.20, 'wallet', 'requested', '2030-06-02T10:00:00Z') RETURNING id`,
+       VALUES ($1, $2, $3, 139.20, 'wallet', 'requested', '${at(11)}') RETURNING id`,
       [order.orderId, order.paymentId, itemTwo.rows[0].id],
     );
     const bId = b.rows[0].id;
@@ -242,13 +253,13 @@ test("AC-ORD-7/16: filtros, búsqueda, etiquetas y WhatsApp del invitado", { ski
     const registered = await seedOrderWithItem(c, { userId: randomUUID(), fullName: "Ana Pérez" });
     const guestOrder = await seedOrderWithItem(c, { guestWhatsapp: "+59170000001" });
     const anonymized = await seedOrderWithItem(c, { userId: randomUUID(), anonymized: true });
-    const walletRefund = await seedRefund(c, registered, { createdAt: "2030-07-01T10:00:00Z" });
+    const walletRefund = await seedRefund(c, registered, { createdAt: at(20) });
     const guestRefund = await seedRefund(c, guestOrder, {
       destination: "original_method",
       guestWhatsapp: "+59170000001",
-      createdAt: "2030-07-02T10:00:00Z",
+      createdAt: at(21),
     });
-    const anonRefund = await seedRefund(c, anonymized, { createdAt: "2030-07-03T10:00:00Z" });
+    const anonRefund = await seedRefund(c, anonymized, { createdAt: at(22) });
 
     const byDestination = await listRefundQueue(depsFor(c, admin), {
       status: "requested",
@@ -297,7 +308,7 @@ test("AC-ORD-7: keyset sin repetir filas entre páginas", { skip: !available }, 
     for (const day of ["01", "02", "03"]) {
       ids.push(
         await seedRefund(c, await seedOrderWithItem(c), {
-          createdAt: `2030-08-${day}T10:00:00Z`,
+          createdAt: at(30 + Number(day)),
         }),
       );
     }

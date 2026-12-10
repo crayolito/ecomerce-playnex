@@ -18,6 +18,17 @@ import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts"
 import { ERROR_HTTP_STATUS } from "../../src/lib/errors/codes.ts";
 import type { SessionDTO } from "../../src/lib/session/types.ts";
 
+
+/**
+ * Fechas del fixture relativas a una base fija, nunca al reloj real ni a un año
+ * lejano: sobre una BD compartida un "2030" deja de ser pasado cuando el reloj
+ * se acerque y ordena por un futuro que ninguna regla de negocio contempla.
+ */
+const BASE_TS = Date.UTC(2024, 0, 1, 10, 0, 0);
+function at(offset: number): string {
+  return new Date(BASE_TS + offset * 60_000).toISOString();
+}
+
 const available = isHappyPathAvailable();
 let sharedPool: Pool | null = null;
 
@@ -105,9 +116,9 @@ test("lista pedidos de más nuevo a más viejo y enmascara al anonimizado", { sk
     const admin = await seedAdmin(c);
     const anonymized = await seedUser(c, true);
     // Fechas futuras: la base de test es compartida y acumula filas con `now()`.
-    const older = await seedOrder(c, { createdAt: "2030-01-01T10:00:00Z" });
-    const newer = await seedOrder(c, { createdAt: "2030-02-01T10:00:00Z" });
-    const hidden = await seedOrder(c, { createdAt: "2030-03-01T10:00:00Z", userId: anonymized, email: "nadie@test.local" });
+    const older = await seedOrder(c, { createdAt: at(0) });
+    const newer = await seedOrder(c, { createdAt: at(1) });
+    const hidden = await seedOrder(c, { createdAt: at(2), userId: anonymized, email: "nadie@test.local" });
 
     // La base de test es compartida: se compara el orden relativo de lo sembrado acá.
     const result = await listOrders(depsFor(c, admin), { limit: 50 });
@@ -169,7 +180,7 @@ test("pagina por keyset sin repetir filas entre páginas", { skip: !available },
     const admin = await seedAdmin(c);
     const ids: string[] = [];
     for (const day of ["01", "02", "03"]) {
-      ids.push((await seedOrder(c, { createdAt: `2030-04-${day}T10:00:00Z` })).id);
+      ids.push((await seedOrder(c, { createdAt: at(10 + Number(day)) })).id);
     }
     const mine = new Set(ids);
     const seen: string[] = [];
