@@ -8,10 +8,7 @@ import {
   toProblemResponse,
 } from "../../../../../lib/errors/problem";
 import { getSession } from "../../../../../lib/session/get-session";
-import {
-  getOrderByAccessToken,
-  linkGuestOrderToUser,
-} from "../../../../../features/checkout/lib/order-access";
+import { linkOrderForSession } from "../../../../../features/checkout/lib/link-order";
 import {
   assertRateLimit,
   CHECKOUT_RL,
@@ -41,8 +38,9 @@ function problem(error: unknown): Response {
 
 /**
  * `POST /api/orders/[token]/link` — vincular pedido de invitado a la cuenta (AC-SF-21).
- * Sin sesión → `401 UNAUTHENTICATED`; con sesión sin email verificado → `403
- * EMAIL_NOT_VERIFIED` (fail-closed hasta que Acceso exponga el flag).
+ * Sin sesión → `401 UNAUTHENTICATED`; con sesión cuyo `emailVerified` del
+ * read-model de Cuenta es `false` (o la cuenta no existe) → `403
+ * EMAIL_NOT_VERIFIED` (fail-closed); verificado → `200 { linked: true }`.
  */
 export async function POST(
   request: Request,
@@ -58,16 +56,8 @@ export async function POST(
     assertRateLimit(CHECKOUT_RL.linkUser(session.userId));
 
     const pool = getPool();
-    const order = await getOrderByAccessToken(pool, token);
-    await linkGuestOrderToUser({
-      db: pool,
-      orderId: order.orderId,
-      session,
-      // Acceso todavía no expone el flag verificado: se trata como no verificado.
-      emailVerified: false,
-    });
+    await linkOrderForSession({ db: pool, token, session });
     return Response.json({ data: { linked: true } }, { status: 200, headers: NO_STORE });
   } catch (error) {
     return problem(error);
-  }
-}
+  }}
