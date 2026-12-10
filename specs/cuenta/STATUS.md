@@ -7,6 +7,23 @@
 
 ---
 
+## 0. Ciclo 2 (2026-12-10) — SOLO SPECS, sello PENDIENTE
+
+> Reapertura desde `specs/_done/cuenta` (inverso del archivo `be45ae9`). Base: `main` `c936d1f` (merges de `feat/storefront-app`, `feat/pagos-reembolsos-app`, `feat/admin-wire`; `sdd:verify` verde). **No se escribió código de app ni migraciones.**
+
+| Ítem | Estado |
+|---|---|
+| U9 giftcards | **DESBLOQUEADA** contra el contrato real de Entrega (`flattenForView`, `canRevealOrderContent`) |
+| U11 soporte-garantías | **Alineada** al `requestRefund` por ítem (`REFUND_ORDER_NOT_RELEASED` 409, copy genérico) |
+| Correos de reembolso (`jobs` outbox) | **Gap propuesto**: consumidor + plantilla `pagos.refund_state`; dueño **Checkout** (DECISIÓN DEV) |
+| Email verificado Storefront | Resuelto vía read-model de Cuenta en `specs/storefront` (D8/AC-SF-21), sin tocar Acceso |
+| AC-S6 / AC-V6 headers | **Probados** por `tests/storefront/headers.test.ts` |
+
+- **Contradicciones cruzadas:** ver `spec.md` §«Reconciliaciones y contradicciones (cruce de specs, ciclo 2)» (C-C2C-1…6).
+- **Sello:** `Aprobado por dev: PENDIENTE`. El DEV debe sellar con `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/cuenta`.
+
+---
+
 ## 1. Estado de los artefactos
 
 | Artefacto | Path | Estado | Contenido |

@@ -240,6 +240,26 @@ Preguntas abiertas de esta fase: las de §10 (`Q-CHECKOUT-EMAIL-PORT`, `Q-CHECKO
 
 ---
 
+## Ciclo 2 — re-exploración (2026-12-10) — U9/U11 desbloqueadas + correos de reembolso
+
+> Reapertura SOLO SPECS. La evidencia cambió desde el ciclo original: Entrega-Chat, Storefront, Pagos-Reembolsos y Admin-Wire ya están en `main` (`c936d1f`). Todo lo de abajo se verificó archivo:línea en esta sesión; el grafo se re-indexó como primer gate del recibo.
+
+### Blast radius (codegraph) — ciclo 2
+
+| Flujo conectado | ¿El cambio lo TOCA? | Evidencia real | Nivel |
+|---|---|---|---|
+| **U9 giftcards / reveal** | **Sí (desbloquea)** | `flattenForView` (`src/features/entrega/domain/content-envelope.ts:109-150`); `canRevealOrderContent` (`src/features/entrega/domain/access-policy.ts:20-34`, firma `resource + viewer{role}`); `deliveries` (`db/migrations/0001_baseline.sql:501-517`); `order_items.fulfillment_type` (`0001:235`) | Nivel 3 (IDOR + secretos) |
+| **U11 soporte-garantías** | **Sí (desbloquea)** | `listByUser` (`src/features/chat/data/conversations.ts:181-195`); `requestRefund` (`src/features/payments/lib/request-refund.ts:129-299`); `REFUND_ORDER_NOT_RELEASED` (`src/features/payments/lib/request-refund.ts:154-156`); `PaymentRefundPort` (`specs/entrega-chat/design.md` §contrato) | Nivel 3 (IDOR + contrato) |
+| **Correos de reembolso (`jobs`)** | **Sí (gap)** | productor `enqueueRefundStateJob` (`src/features/payments/lib/refund-notification.ts:25-52`); puerto `TransactionalEmail` sólo 3 plantillas (`src/features/checkout/lib/email/transactional-email.ts:5-32`); sin worker de `queue='email'` | Nivel 3 (outbox/recovery) |
+| **Email verificado Storefront** | **Sí (contrato)** | `SessionDTO` sin flag (`src/lib/session/types.ts:2`); `loadAccountSettings → AccountSettingsDTO.emailVerified` (`src/lib/account/queries/account-summary.ts:55-73`); `link` hardcodea `emailVerified:false` (`src/app/api/orders/[token]/link/route.ts:59-69`); `linkGuestOrderToUser` (`src/features/checkout/lib/order-access.ts:233-254`) | Nivel 3 (authz) |
+| **Headers `/verificar-correo`, `/recuperar-contrasena`** | **No cambia; se refleja estado** | `tests/storefront/headers.test.ts` (matcher + `no-store`/`no-referrer` en HTML y RSC) | Ya probado |
+
+**Riesgo del ciclo 2:** MEDIO. No se toca código; la enmienda alinea specs con contratos ya mergeados/sellados. El único gap real (worker/plantilla de reembolso) queda como propuesta cross-spec (**DECISIÓN DEV**), no como implementación.
+
+**Contradicciones detectadas:** ver `spec.md` §«Reconciliaciones y contradicciones (cruce de specs, ciclo 2)» (C-C2C-1…6). Destacan: `viewer` sin `role` (resuelto), estado por ítem vs último refund por conversación (**DECISIÓN DEV**, owner Chat), `fulfillment_type` vs `deliveries.source` (resuelto), dueño del worker de correo (**DECISIÓN DEV**), email verificado vía Cuenta (resuelto en `specs/storefront`), nombre `AccountProfileDTO` vs `AccountSettingsDTO` (alias).
+
+---
+
 ## 12. Lectura
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a

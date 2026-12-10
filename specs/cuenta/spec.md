@@ -10,6 +10,15 @@
 > **Enmienda 3 (2026-12-08):** las rutas con token (`/verificar-correo`, `/recuperar-contrasena` — el reset vive ahí) se agregan al **matcher del `src/proxy.ts` de Storefront** como dependencia; Cuenta **no** crea otro mecanismo de headers (AC-S6, §Dependencias). `/cuenta/*` mantiene `force-dynamic` + `no-store` propios.
 >
 > **Enmienda 2 (2026-12-08):** WhatsApp **no** es canal de soporte (solo contacto de reembolso del invitado, ver `Q-REFUND-GUEST-CONTACT` en `specs/entrega-chat`); “crear ticket” fuera de alcance; recarga/2FA/avatar se retiran de la UI; la billetera consume `WalletDTO` (`balance` string + `ledger[]`). Ver E1/E2.
+>
+> **Enmienda ciclo 2 (2026-12-10) — SOLO SPECS, sello PENDIENTE.** Reabre la spec archivada `specs/_done/cuenta` para alinear dependencias ya cerradas en `main` y reflejar el estado real de pruebas:
+> 1. **U9 giftcards DESBLOQUEADA**: el contrato real de Entrega ya está en `main` (`flattenForView` en `src/features/entrega/domain/content-envelope.ts`; `canRevealOrderContent` en `src/features/entrega/domain/access-policy.ts`). Se reconcilian AC-P5/P6/P6b con las firmas y columnas reales.
+> 2. **U11 soporte-garantías** alineada al contrato final de `requestRefund` **por ítem** (`src/features/payments/lib/request-refund.ts`): `conversationId` + `orderItemId`, `REFUND_ORDER_NOT_RELEASED` 409 con copy genérico y sin monto/destino del cliente. Ver AC-P8.
+> 3. **Correos de reembolso (outbox `jobs`) — gap cross-spec.** El productor existe (`src/features/payments/lib/refund-notification.ts`), pero **no** hay consumidor ni plantilla `pagos.refund_state`. Propuesta de unidad + dueño + AC en §«Ciclo 2 — Correos de reembolso» (**DECISIÓN DEV**).
+> 4. **Email verificado para Storefront**: se resuelve del lado de Storefront leyendo `emailVerified` del read-model de Cuenta, no de Acceso (decisión sellada de Acceso intacta). Enmienda corta en `specs/storefront` (D8 y AC-SF-21), fuera de este archivo.
+> 5. **AC-S6 / AC-V6 (headers de rutas con token)**: estado real reflejado — cubiertos por `tests/storefront/headers.test.ts` (HTML y RSC de `/verificar-correo` y `/recuperar-contrasena`, matcher y control negativo).
+>
+> Sello: `Aprobado por dev: PENDIENTE` (esta sesión **no** sella). Los cambios de contrato de API/BD/migraciones quedan listados como DEUDA o DECISIÓN DEV; no se implementa código de app.
 
 ---
 
@@ -215,7 +224,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 18. **AC-V3** Consumo `POST /api/account/email-verification/confirm` con `{ token }`: **POST**, no GET (un GET lo consumiría un escáner de correo o el prefetch del navegador). En éxito: `UPDATE users SET email_verified_at = now() WHERE id = $1 AND email_verified_at IS NULL`, en la **misma TX** del consumo.
 19. **AC-V4** Idempotencia: si el usuario ya estaba verificado y presenta un token válido, responde éxito sin error y sin tocar `email_verified_at` (monotónico, nunca se limpia).
 20. **AC-V5** Token inválido/vencido/usado/invalidado ⇒ **`TOKEN_INVALID`** (mismo code, sin distinguir), HTTP 422, sin revelar email ni estado.
-21. **AC-V6** La página `/verificar-correo?token=…` es pública, `no-store`, `no-referrer` (headers del `src/proxy.ts` de Storefront, AC-S6); solo muestra el botón de confirmación; el `token` no se escribe en `localStorage` ni se loguea.
+21. **AC-V6** La página `/verificar-correo?token=…` es pública, `no-store`, `no-referrer` (headers del `src/proxy.ts` de Storefront, AC-S6); solo muestra el botón de confirmación; el `token` no se escribe en `localStorage` ni se loguea. **Estado ciclo 2:** la parte de headers está **probada** por `tests/storefront/headers.test.ts` (cubre `/verificar-correo?token=…` y `/verificar-correo/token` en HTML y RSC `?_rsc=`); el resto (página pública, confirmación en POST, token no persistido) sigue siendo de Cuenta.
 22. **AC-V7** Verificado el correo, el banner desaparece y el bloque de vínculo de invitado en `/cuenta/ordenes` se habilita.
 23. **AC-V8** Reenviar **invalida** el token anterior: el link del correo previo responde `TOKEN_INVALID` y sólo el último emitido sirve (índice `uq_user_tokens_one_pending`).
 
@@ -247,11 +256,15 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 36. **AC-P2** `/cuenta` muestra: nombre, estado de correo (verificado/pendiente + CTA reenvío), saldo BOB (0 si no hay fila `wallets`), cantidad de órdenes y últimos movimientos. Sin datos mock.
 37. **AC-P3** `/cuenta/ordenes` lista **solo** `orders.user_id = session.userId`, paginado (cursor por `created_at,id`), con `status` del pedido y estado por ítem según allowlist. `no-store`.
 38. **AC-P4** Bloque de vínculo: si `email_verified_at IS NULL` ⇒ CTA deshabilitada con copy “Verificá tu correo para vincular pedidos”; si está verificado ⇒ invoca el **mecanismo `Link` de Checkout** (no un endpoint nuevo) y traduce `EMAIL_NOT_VERIFIED` a ese estado.
-39. **AC-P5** `/cuenta/giftcards` lista **solo** entregas de ítems de pedidos del usuario, `deliveries.status='delivered'`, `source`/`fulfillment_type` en `own_stock|provider_code|provider_topup`. La lista **no** incluye contenido.
+39. **AC-P5** `/cuenta/giftcards` lista **solo** entregas de ítems de pedidos del usuario (`orders.user_id = session.userId`), con `deliveries.status='delivered'` y `deliveries.content_enc IS NOT NULL`, y filtro por **`order_items.fulfillment_type IN ('own_stock','provider_code','provider_topup')`** (contenido digital). **Reconciliación ciclo 2 (el repo gana):** el filtro de tipo es `order_items.fulfillment_type`; `deliveries.source` es otra columna (`own_stock|provider|admin_manual`, `0001:501-515`) y **no** comparte los códigos de `fulfillment_type` (`0001:235`). La lista **no** incluye contenido: nunca se selecciona `deliveries.content_enc`.
 40. **AC-P6** `POST /api/account/deliveries/[orderItemId]/content` devuelve el contenido aplanado por la allowlist de Entrega (≤ 50 filas, valor ≤ 2000 chars), **solo** si el `order_item` pertenece a un pedido del usuario; si no ⇒ `RESOURCE_NOT_FOUND` (404, sin filtrar existencia). `no-store`. Rate limit.
-40b. **AC-P6b** El control de acceso del reveal usa `canRevealOrderContent(order, viewer)` de **Entrega** (`src/features/entrega/domain/access-policy.ts`, `server-only`; `order = {userId, accessTokenHash}`, `viewer = {kind:'user', userId}`), **sin** un filtro propio de Cuenta. Cuenta no reimplementa la política ni consulta `orders.user_id` por su cuenta: si Entrega cambia la regla, Cuenta la hereda. Si el módulo no existe todavía en apply (Entrega U2), el reveal **no** se cablea con un filtro ad-hoc: se declara bloqueado hasta que Entrega exporte el módulo.
+40b. **AC-P6b (reconciliado ciclo 2)** El control de acceso del reveal usa `canRevealOrderContent(resource, viewer)` de **Entrega** (`src/features/entrega/domain/access-policy.ts`, ya en `main`), **sin** un filtro propio de Cuenta. Firma real: `resource = OwnedResource { userId: string | null; accessTokenHash: Buffer | null }`; `viewer: SessionViewer` = `{ kind:'user'; userId: string; role:'customer'|'reseller'|'admin' } | { kind:'guest'; token: string | null } | { kind:'none' }` (`access-policy.ts:10-39`). En U9 siempre hay sesión, así que se pasa `{ kind:'user', userId: session.userId, role: session.role }` (**no** omitir `role`: la firma real lo exige; el boceto previo `{kind:'user', userId}` estaba incompleto). Cuenta no reimplementa la política ni consulta `orders.user_id` por su cuenta: si Entrega cambia la regla, Cuenta la hereda. **U9 desbloqueada:** `canRevealOrderContent` y `flattenForView` (`src/features/entrega/domain/content-envelope.ts`, export `flattenForView(content) → DeliveryField[]`, límites `VIEW_MAX_ROWS=50` / `VIEW_MAX_VALUE=2000`) ya existen en `main`; el reveal se cablea en apply sin filtro ad-hoc.
 41. **AC-P7** `/cuenta/billetera` consume el `WalletDTO` (`balance` **string** formateado en servidor desde `numeric`, + `ledger[]` con `id`, `type`, `amount` string, `createdAt`, `ref`) paginado `id DESC`. **No** existe control de recarga ni mutación de saldo. Nunca se hace aritmética float en cliente.
-42. **AC-P8** `/cuenta/soporte-garantias` lista **solo** `conversations.user_id = session.userId` (paginado, `no-store`) y cada una abre su detalle **en la superficie que define Entrega-Chat** (`/cuenta/soporte-garantias`, C5); Cuenta no inventa una ruta de detalle ni un contrato de query propio. No hay “crear ticket” propio ni canal WhatsApp en esta pantalla: el WhatsApp es solo dato de contacto del reembolso del invitado (Entrega-Chat, AC-C14), nunca un canal.
+42. **AC-P8 (reconciliado ciclo 2 — `requestRefund` por ítem)** `/cuenta/soporte-garantias` lista **solo** `conversations.user_id = session.userId` (paginado, `no-store`) **consumiendo el lector público de Entrega-Chat** (`listByUser`, hoy en `src/features/chat/data/conversations.ts:181-195`), sin duplicar la query en Cuenta. Cada conversación abre su detalle **en la superficie que define Entrega-Chat** (`/cuenta/soporte-garantias`, AC-C6/C15); Cuenta no inventa una ruta de detalle ni un contrato de query propio.
+    - **Acción de reembolso = contrato final por ítem** (`src/features/payments/lib/request-refund.ts:129-299`): `requestRefund(db, { conversationId, orderId, orderItemId, reason, requestedByUserId, guestWhatsapp? }, orderRelease)`. El usuario **elige el ítem** (`orderItemId` obligatorio, botones tipados, AC-C15); `reason` ≤ 280 sin HTML; **nunca** manda monto ni destino (server-side). La acción del chat (`refund_request`, `PaymentRefundPort`) devuelve el mismo `refundId` si se repite sobre la misma conversación + ítem (idempotente, AC-R-02).
+    - **Compuerta antifraude:** si Pagos responde `REFUND_ORDER_NOT_RELEASED` (409, `request-refund.ts:154-156`; pedido no liberado por antifraude o sin evaluación), la pantalla muestra un **copy genérico** —sin mencionar antifraude, retención, score ni revisión— y **no** crea nada (AC-R-24/AC-C10). Otros 409 del contrato (`REFUND_ITEM_ALREADY_ACTIVE`, `REFUND_EXCEEDS_ITEM_PAID`) y `REFUND_ITEM_NOT_IN_ORDER` (404) se mapean por su copy; el motivo interno de rechazo **nunca** se muestra (solo `audit_log`, Admin).
+    - **Estado por ítem:** el texto simple `solicitado / aprobado / completado / rechazado` y el botón por ítem son **propiedad de Entrega-Chat** (AC-C15) y de `/pedido/[token]` (AC-SF-33 de Storefront). Cuenta **no** reimplementa el estado por ítem ni lo deriva de un `refund` suelto; si el DTO de la conversación solo expone el último refund, eso es un gap del **dueño Chat**, no de Cuenta (ver contradicción C-C2C-2 abajo).
+    - Sin “crear ticket” propio ni canal WhatsApp en esta pantalla: el WhatsApp es solo dato de contacto del reembolso del invitado (Entrega-Chat, AC-C14), nunca un canal.
 43. **AC-P9** `/cuenta/ajustes` permite editar `full_name` y `phone` (allowlist); correo es de **solo lectura** (D2); cambio de contraseña exige la actual (`CURRENT_PASSWORD_INVALID` si no coincide) y aplica D6; no hay avatar, país, 2FA ni desactivar cuenta.
 44. **AC-P10** Se **retiran de la UI** de cuenta: `twoFactorEnabled`, sección Avatar/presets/upload, `<select>` de país, el bloque WhatsApp de `account-support.tsx`, **la recarga** de billetera y el mock de **crear ticket**. `data/account.ts` deja de alimentar `/cuenta/*` (los fixtures, si quedan para tests, viven en `tests/cuenta/fixtures`).
 
@@ -262,7 +275,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 47. **AC-S3** `no-store` + render dinámico en todo `/cuenta/*` y en las APIs de cuenta; prohibido `'use cache'`/`revalidate` compartido. Sin precios de revendedor ni datos por usuario en caché compartida.
 48. **AC-S4** Rate limit (tabla) en registro, recuperación (request/complete), reenvío de verificación, cambio de contraseña y reveal de contenido; `RATE_LIMITED` + `Retry-After` cuando hay transporte HTTP.
 49. **AC-S5** Logging de seguridad **siempre**: verificación emitida/consumida, reset solicitado/completado, cambio de password, authz denegada, rate limit. Incluye `correlationId`, `userId` (si existe), IP; **nunca** token/código/password/email completo.
-50. **AC-S6** Tokens en URL tratados como secreto: `no-store`, `no-referrer`, sin analytics, sin logs de acceso con query string. **Los headers de `/verificar-correo` y `/recuperar-contrasena` los emite el único `src/proxy.ts` de Storefront** (dueño del archivo; matcher con ambas rutas, AC-SF-18 / enmienda 3); Cuenta **no** crea middleware, `headers()` en `next.config.ts` ni otro mecanismo — solo declara la dependencia y verifica que su página no pise los headers (enmienda 3).
+50. **AC-S6** Tokens en URL tratados como secreto: `no-store`, `no-referrer`, sin analytics, sin logs de acceso con query string. **Los headers de `/verificar-correo` y `/recuperar-contrasena` los emite el único `src/proxy.ts` de Storefront** (dueño del archivo; matcher con ambas rutas, AC-SF-18 / enmienda 3); Cuenta **no** crea middleware, `headers()` en `next.config.ts` ni otro mecanismo — solo declara la dependencia y verifica que su página no pise los headers (enmienda 3). **Estado ciclo 2 (probado):** `tests/storefront/headers.test.ts` ya verifica el matcher completo y `Cache-Control: no-store` + `Referrer-Policy: no-referrer` en HTML y RSC (`?_rsc=`) para `/verificar-correo?token=…`, `/verificar-correo/token`, `/recuperar-contrasena?token=…` y `/recuperar-contrasena/token`, con control negativo fuera del matcher. No queda deuda de test de headers del lado de Cuenta.
 51. **AC-S7** Errores RFC 9457 (`code` + `correlationId`); `detail`/`title` sin internals (nombres de tabla, stack, DSN).
 
 ### V14 — Calidad / testing (Must)
@@ -280,7 +293,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 ### Apply gate (proceso)
 
 57. **AC-PROC.1** `sdd-apply` **no** arranca hasta: (a) OK explícito del DEV a spec + design + tasks, y (b) `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/cuenta` (lo sella el DEV). Esta sesión **no** corre approve ni apply.
-58. **AC-PROC.2** **Orden de apply por dependencia real:** **`V-auth` PRIMERO (PR-0)**, sola — sin ella no hay sesión y no se puede probar ninguna otra unidad (ni Admin). Luego U1–U8 y U12 (migración, tokens, correo, verificación, reset, shell, órdenes, ajustes); **U9 (giftcards) y U11 (soporte)** **después** de que Entrega cierre su *content envelope* (`flattenForView`, `canRevealOrderContent`) y su chat (`conversations`). No se cablea U9/U11 contra módulos de Entrega inexistentes. Detalle en `tasks.md` (U0.4).
+58. **AC-PROC.2 (actualizado ciclo 2)** **Orden de apply por dependencia real:** **`V-auth` PRIMERO (PR-0)**, sola — sin ella no hay sesión y no se puede probar ninguna otra unidad (ni Admin). Luego U1–U8 y U12 (migración, tokens, correo, verificación, reset, shell, órdenes, ajustes). **U9 (giftcards) y U11 (soporte) quedan DESBLOQUEADAS en este ciclo:** `main` ya contiene `flattenForView` (`src/features/entrega/domain/content-envelope.ts`), `canRevealOrderContent` (`src/features/entrega/domain/access-policy.ts`) y `conversations`/`listByUser` (`src/features/chat/data/conversations.ts`), y el contrato `requestRefund` por ítem (`src/features/payments/lib/request-refund.ts`). Se cablean contra esos artefactos reales; no se reimplementa filtro, descifrado, chat ni reembolso. Detalle en `tasks.md` (U0.4/PR-9/PR-10).
 
 ---
 
@@ -329,7 +342,9 @@ Nota: rate-limit multi-réplica sigue siendo deuda de Acceso; esta feature no la
 | `DeliveryContentDTO` | `rows: { label, value }[]` (≤ 50) | blob, bytes, ids de `stock_units` |
 | `WalletDTO` | `balance` (string), `ledger[]` (`entryType`, `amount`, `balanceAfter`, `createdAt`, `note`) | `refund_id` internals, `idempotency_key`, `created_by` |
 | `ConversationListItemDTO` | `id`, `topic`, `status`, `lastMessageAt`, `orderCode?` | `guest_email`, `access_token_hash`, `sender_user_id` |
-| `AccountProfileDTO` | `fullName`, `phone`, `email`, `emailVerified` | `password_hash`, `role` sensible, tokens |
+| `AccountProfileDTO` **(= `AccountSettingsDTO` en código)** | `fullName`, `phone`, `email`, `emailVerified` | `password_hash`, `role` sensible, tokens |
+
+> **Reconciliación de nombre (ciclo 2):** el spec usa `AccountProfileDTO`; el repo expone el mismo contrato como **`AccountSettingsDTO`** (`src/lib/account/dto/types.ts:58-63`) y lo lee con **`loadAccountSettings(db, userId)`** (`src/lib/account/queries/account-summary.ts:55-73`), que devuelve `emailVerified: boolean` derivado de `users.email_verified_at`. No existe un tipo `AccountProfileDTO` en `src/`; se mantiene el nombre del spec como alias conceptual y se cita el símbolo real. `loadAccountSummary` (`account-summary.ts:25-46`) expone el mismo flag en `AccountSummaryDTO`.
 
 ---
 
@@ -367,6 +382,27 @@ Nota: rate-limit multi-réplica sigue siendo deuda de Acceso; esta feature no la
 
 ---
 
+## Ciclo 2 — Correos de reembolso (outbox `jobs`) — propuesta de unidad
+
+**Gap verificado (2026-12-10).** Los cambios de estado del reembolso encolan un job en `jobs` dentro de la misma TX (`src/features/payments/lib/refund-notification.ts:25-52`): `queue='email'`, `type='pagos.refund_state'`, `dedup_key='refund:<refundId>:<status>'`, `payload={ template:'pagos.refund_state', to, refundId, status }`, con `status ∈ requested|approved|done|rejected`. Hoy **no existe consumidor** de `queue='email'` (los ticks existentes son `fulfillment-tick`, `fraud-tick` y `pagos-tick`; este último sólo hace expire sweep + poll Binance) ni **plantilla** `pagos.refund_state` (el puerto `TransactionalEmail` sólo declara `cuenta.email_verify`, `cuenta.password_reset` y `cuenta.account_exists`, `src/features/checkout/lib/email/transactional-email.ts:5-32`). Resultado: el job queda en outbox y **nunca se envía**.
+
+**Quién es el dueño (evidencia del repo).** El **puerto** `TransactionalEmail` es **de Checkout** (`specs/checkout/design.md:20` "dueño Checkout; Cuenta consume"); su archivo y su render viven en `src/features/checkout/lib/email/transactional-email.ts`, y `src/lib/jobs/**` está en el **scope de Checkout** (`specs/checkout/spec.md:18`). Cuenta **compone** el adaptador Gmail SMTP (`src/features/cuenta/lib/email.ts:14-26`) pero no define el contrato. Propuesta: dueño **Checkout**; Cuenta sigue componiendo el adaptador.
+
+**Unidad propuesta (consumidor + plantilla) — owner: Checkout.**
+- **Plantilla:** agregar al union `TransactionalEmailMessage` la variante `{ template:'pagos.refund_state'; to; variables:{ orderCode?: string | null; status: 'solicitado'|'aprobado'|'completado'|'rechazado' } }` con render **texto simple** (sin motivo interno de rechazo, sin montos internos, sin datos de otro usuario). El `payload` del job ya trae `refundId`/`status`/`to`; el consumidor resuelve `orderCode` desde el pedido o lo omite.
+- **Consumidor/worker:** claim de `jobs` `queue='email' AND type='pagos.refund_state'` con `FOR UPDATE SKIP LOCKED`, envío por el puerto `TransactionalEmail`, `markJobDone` / `requeueJob` (backoff) / `markJobDead` según `SendResult { ok, retryable }`. Idempotente por `dedup_key` + estado del job. Cableado en un tick interno autenticado (nuevo `/api/internal/jobs/email-tick` con Bearer `CRON_SECRET`, o extensión del tick existente), nunca en el caso de uso.
+- **AC propuestas (a sellar por el DEV en el spec owner):**
+  - **AC-RE-1** El consumidor procesa sólo `queue='email' AND type='pagos.refund_state'`, con claim `SKIP LOCKED`, y actualiza el job a `done|pending|dead`; un job ya `done` no reenvía (dedup + estado).
+  - **AC-RE-2** Render en texto simple del estado; **nunca** incluye `reason`, `guest_whatsapp`, montos internos, tokens ni datos de otro usuario.
+  - **AC-RE-3** `SendResult { ok:false, retryable:true }` ⇒ `requeueJob` con backoff; `retryable:false` o `attempts >= max_attempts` ⇒ `dead` con alerta; el estado del reembolso **no** se revierte.
+  - **AC-RE-4** El productor (`enqueueRefundStateJob`) no cambia: sigue en la TX de la decisión; el consumidor no abre la TX del reembolso.
+
+**DECISIÓN DEV — dueño del consumidor.** Mi propuesta es **Checkout** (puerto + `src/lib/jobs/**`). Alternativa: **Cuenta** es dueña del worker genérico de email (ya compone el adaptador) y Checkout sólo extiende el union del puerto; en ese caso la unidad se documenta en `specs/cuenta` y los AC-RE se mueven allí. **No** se implementa acá: cualquiera de las dos opciones exige un commit de código en el spec owner (fuera de esta enmienda SOLO SPECS).
+
+**Contradicción detectada (a resolver por el DEV).** `specs/pagos-reembolsos/spec.md` AC-R-10b dice "el envío lo hace el worker ... a través del puerto `TransactionalEmail` existente (dueño Checkout)" y `tests/pagos/refund-notification.test.ts:5-7` declara "el worker real y la plantilla `pagos.refund_state` son de Checkout y todavía no existen". Esta enmienda **no** contradice esa titularidad: confirma Checkout como dueño y deja el gap como deuda cross-spec. Si el DEV elige Cuenta, hay que corregir AC-R-10b y el comentario del test en el mismo ciclo.
+
+---
+
 ## Diferidos (3 / máximo 3)
 
 | # | Ítem | Motivo | Fase dueña | Disparador |
@@ -374,6 +410,19 @@ Nota: rate-limit multi-réplica sigue siendo deuda de Acceso; esta feature no la
 | 1 | Cambio de correo | Requiere verificar el correo nuevo + confirmación en el viejo + decidir pedidos ya vinculados | `cuenta` (ciclo 2) | Pedido explícito del DEV / post-lanzamiento |
 | 2 | Migrar Gmail SMTP → proveedor transaccional (Postmark/Resend/SES) | Gmail no es transaccional: tope 500/2000 msgs/día, app password, entregabilidad débil de enlaces verificación/reset/credencial | ops + `cuenta` | Volumen cerca del tope, fallos repetidos de enlaces (rebote/spam), o pedido DEV antes de escalar |
 | 3 | Vínculo masivo/retroactivo de pedidos de invitado | El mecanismo de Checkout vincula por pedido; el bulk necesita criterio anti-abuso | `checkout` | Definición de `Link`/`claim` en Checkout |
+
+---
+
+## Reconciliaciones y contradicciones (cruce de specs, ciclo 2)
+
+Verificado contra el repo y las specs vecinas (`specs/entrega-chat`, `specs/pagos-reembolsos`, `specs/checkout`, `specs/storefront`). Lo que depende de decisión del DEV queda marcado.
+
+- **C-C2C-1 — `canRevealOrderContent` (Cuenta ↔ Entrega).** El spec/design pedían `viewer = {kind:'user', userId}`; la firma real exige `role` (`src/features/entrega/domain/access-policy.ts:10-39`). **Resuelto:** AC-P6b pasa `{kind:'user', userId, role: session.role}`.
+- **C-C2C-2 — estado de reembolso por ítem (Cuenta ↔ Entrega-Chat).** `specs/pagos-reembolsos` AC-R-02/AC-R-04b y `specs/entrega-chat` AC-C15 definen **una solicitud por ítem** (un pedido puede tener varios refunds). El lector actual de chat (`listByUser`, `src/features/chat/data/conversations.ts:181-195`) devuelve **un** refund (el último) por conversación, no el estado por ítem. **DECISIÓN DEV:** el estado por ítem lo debe exponer el DTO de Entrega-Chat (owner `specs/entrega-chat`, AC-C15) y no derivarse en Cuenta. Mientras el DTO no lo exponga, `/cuenta/soporte-garantias` no inventa estado por ítem: lista la conversación y el último estado, y se registra como deuda del owner Chat.
+- **C-C2C-3 — giftcards: `fulfillment_type` vs `deliveries.source`.** El spec usaba "`source`/`fulfillment_type`" de forma ambigua; el filtro digital correcto es `order_items.fulfillment_type IN ('own_stock','provider_code','provider_topup')` (`db/migrations/0001_baseline.sql:235`); `deliveries.source ∈ own_stock|provider|admin_manual` (`0001:501-515`) no comparte esos códigos. **Resuelto:** AC-P5 usa `fulfillment_type` + `deliveries.status='delivered'` + `content_enc IS NOT NULL`.
+- **C-C2C-4 — correos de reembolso (Cuenta ↔ Checkout ↔ Pagos).** El productor (Pagos, `refund-notification.ts`) y el dueño esperado del worker/plantilla (Checkout, AC-R-10b) coinciden; falta la unidad. **DECISIÓN DEV:** dueño Checkout (propuesta en §Ciclo 2) vs worker genérico en Cuenta.
+- **C-C2C-5 — email verificado para Storefront (Storefront ↔ Cuenta ↔ Acceso).** `specs/storefront` D8 decía "fail-closed hasta que Acceso exponga el flag". Acceso está **sellado** y `SessionDTO` sigue sin `emailVerified` (`src/lib/session/types.ts:2`). **Resuelto fuera de este archivo:** Storefront lee `emailVerified` del read-model de Cuenta (`AccountSettingsDTO`/`loadAccountSettings`) vía su superficie pública; no se toca Acceso. Ver enmienda en `specs/storefront` D8/AC-SF-21.
+- **C-C2C-6 — nombre del DTO.** `AccountProfileDTO` (spec) = `AccountSettingsDTO` (código). Ver nota en §DTO allowlist; no se renombra el tipo existente.
 
 ---
 
@@ -431,12 +480,13 @@ Nota: rate-limit multi-réplica sigue siendo deuda de Acceso; esta feature no la
 
 ## Aprobación
 
-**Aprobación DEV: APROBADA (2026-12-08).**
-Gate: **sellado** con `sdd-gate.mjs approve specs/cuenta` por instrucción explícita del DEV («hacelo todo vos»). Fase en curso: apply en `playnex-cuenta` (`feat/cuenta-app`).
+**Aprobación DEV (ciclo original): APROBADA (2026-12-08).** Gate sellado con `sdd-gate.mjs approve specs/cuenta` por instrucción explícita del DEV («hacelo todo vos»). Fase original: apply en `playnex-cuenta` (`feat/cuenta-app`).
+
+**Ciclo 2 (enmienda 2026-12-10): sello PENDIENTE.** Reapertura SOLO SPECS (U9/U11 desbloqueadas, correos de reembolso y estado de headers). El DEV debe revisar y sellar con `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/cuenta`; esta sesión **no** sella.
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias: `specs/cuenta/explore.md`, `specs/acceso/{spec,design}.md`, `specs/checkout/{spec,design}.md`, `specs/pagos/design.md`, `specs/entrega-chat/{spec,design}.md`, `db/migrations/{0001,0002}`, `src/lib/**`, `error-contract`, `mutation-testing`, `test-infra`, `database/SKILL.md`.
 
-Aprobado por dev: 2026-12-08 sha256:102feb1a7bf6
+Aprobado por dev: PENDIENTE
