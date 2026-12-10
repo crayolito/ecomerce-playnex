@@ -7,11 +7,11 @@
 | Artefacto | Estado |
 |---|---|
 | `explore.md` | **EN DISCO** (sdd-explore · riesgo **ALTO** · camino crítico de dinero) |
-| `spec.md` | **EN DISCO + SELLADA** (re-sello 2026-12-09 sobre la enmienda 6, commit `9e99401`, autorización explícita del DEV a este agente) |
+| `spec.md` | **EN DISCO — ENMIENDA 7 (2026-12-10), sello PENDIENTE** (el `sha256:312ffa15809c` del 2026-12-09 quedó invalidado al cambiar D8/AC-SF-21: `link` lee `emailVerified` del read-model de Cuenta) |
 | `design.md` | **EN DISCO** (capas, contratos Zod, límites de TX, mapa de tests, entrega escalonada; enmienda 5 actualiza §2/§4.4/§8) |
 | `tasks.md` | **EN DISCO** (U0–U8, 30 tareas con pathspec y verificación; enmienda 5 reescribe T18) |
 | Código / migración | **APLICADO** (U0–U8 en 8 commits; sin migraciones nuevas) |
-| Gate | **SELLADO 2026-12-09** (re-sello sobre enmienda 6, hash vigente en la línea final de `spec.md`) |
+| Gate | **PENDIENTE de re-sello** por la enmienda 7 (solo el DEV: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/storefront`) |
 
 ## Checkpoints pendientes del dev
 
@@ -22,6 +22,7 @@
    - `claim` responde **404 `ORDER_NOT_FOUND`** (el código real de `order-access.ts`), sin filtrar existencia (AC-SF-20).
    - Headers por **`src/proxy.ts`** (Next 16, verificado en `node_modules/next/dist/docs`), matcher con `/pedido/:path*`, `/checkout/pago/:path*`, `/api/orders/:path*` + rutas con token de Cuenta (AC-SF-18).
 4. **Sello del gate**: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/storefront` — **solo el dev**, no el agente.
+5. **Enmienda 7 (2026-12-10) — pendiente de decisión y re-sello:** `link` pasa a leer `emailVerified` del read-model de Cuenta (`AccountSettingsDTO` vía `loadAccountSettings`) en vez de esperar a Acceso; Acceso queda sellado y sin cambios. El dev aprueba la enmienda y re-sella el gate antes de implementarla.
 
 ## Alcance de la feature
 
@@ -43,7 +44,7 @@
 | QR BOB confirmado por admin (v1 manual) | Pagos | copy explícito; **dependencia bloqueante de go-live**: sin la pantalla "Pagos por confirmar" de Admin ORD no hay venta de punta a punta (S12) |
 | `start-payment.ts` no persiste `qr_payload`/`provider_ref` para `qr_bob` | Pagos | **CERRADA** (U4/T13, commit `9832cd5`): `qr_bob` persiste `qr_payload` + `provider_ref`; cierre en `test:pagos` + `mutation:pagos` |
 | Rate limit in-memory (1 réplica) y dos módulos de rate limit sin unificar | repo | declarado, no se unifica. Todos los límites de esta feature son **por réplica** (1 en el deploy actual): recover 5/h, claim 10/h, link 10/h por usuario |
-| `link` bloqueado por falta de `emailVerified` en sesión | Acceso | fail-closed `EMAIL_NOT_VERIFIED` (403). Cuando Acceso exponga el flag, se cambia solo el guard de `src/app/api/orders/[token]/link/route.ts` |
+| `link` sin `emailVerified` en sesión | Acceso (sellado) | fail-closed `EMAIL_NOT_VERIFIED` (403); **enmienda 7 (2026-12-10):** el guard lee el flag del read-model de Cuenta (`loadAccountSettings` → `AccountSettingsDTO.emailVerified`) y lo pasa a `linkGuestOrderToUser`; `null` ⇒ fail-closed. No se toca Acceso |
 | QR BOB se confirma a mano desde Admin ORD | Pagos/Admin | **bloqueante de go-live**: `/checkout/pago/[token]/qr` muestra el QR real y el copy de confirmación manual; sin la pantalla "Pagos por confirmar" de Admin ORD la venta `qr_bob` no cierra de punta a punta (S12) |
 
 ## Contradicciones registradas (no se editaron specs ajenas)
