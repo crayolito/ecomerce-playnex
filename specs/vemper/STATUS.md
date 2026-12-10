@@ -11,7 +11,7 @@
 | `spec.md` | Escrito v2 — **aprobación DEV PENDIENTE** |
 | `design.md` | Escrito v2 — **aprobación DEV PENDIENTE** |
 | `tasks.md` | Escrito v2 — apply **BLOQUEADO** por NV-Z y NV-1…NV-7 |
-| Código / migración `0008` | **No empezado** (fuera de esta sesión) |
+| Código / migración `0008` | `0008` y el cliente ZonaMovie ya están en `feat/proveedores-apply`; probe de Vemper en `feat/vemper-apply` |
 | `sdd-gate approve specs/vemper` | **NO sellado** |
 | Aprobación DEV | **PENDIENTE** |
 
@@ -88,7 +88,31 @@ Residual (no bloquea): tope horario exacto de contraseñas, límite por minuto y
 
 ### Vemper — NO VERIFICADO (`NV-1…NV-7`)
 
-Sin cambios respecto de la v1 (ver `spec.md` §7). Todas se resuelven en **U0** con llamadas de **solo lectura** que ejecuta el usuario.
+#### U0 — estado al 2026-12-10 (sesión de apply `feat/vemper-apply`)
+
+| Comprobación | Resultado |
+|---|---|
+| Credenciales en el entorno del probe (`.env.local`) | `VEMPER_API_KEY` **presente** (68 caracteres) · `VEMPER_SECRET_KEY` **presente** (64) · `VEMPER_WEBHOOK_SECRET` **vacía** |
+| URL base en el entorno | **FALTA**: no hay `VEMPER_API_BASE_URL` ni `VEMPER_API_URL` |
+| URL base en el repo (todas las ramas, docs y specs) | **No aparece** ninguna URL de Vemper |
+| Documentación de la API en el repo | **No existe** (`docs/proveedores/` solo tiene `zonamovie-api.md`) |
+| `scripts/vemper-probe.mjs` | Escrito y testeado (40 tests). Se ejecuta con `node --env-file=…`; **falla cerrado** sin URL: `probe_sin_config`, cero peticiones |
+
+> El probe **nunca** lee el archivo de entorno (lo carga Node) y nunca imprime la clave ni cabeceras de petición; de las de respuesta solo publica la allowlist de rate limit (`retry-after`, `x-ratelimit-*`), que es el dato de NV-3.
+
+#### Qué falta exactamente por NV
+
+| NV | Dato que falta | Unidad bloqueada |
+|---|---|---|
+| **NV-1** | Identificador que devuelve create-order y el que acepta `GET /orders/{id}` | U5, U6 |
+| **NV-2** | Payload real de create-order (campos obligatorios/opcionales, tipos) | U5 |
+| **NV-3** | Límite de `GET /orders/{id}` y si manda `Retry-After` (el probe lo captura en cuanto haya URL) | U6 |
+| **NV-4** | Campo que pide cada producto de recarga y su key en el payload | U4 |
+| **NV-5** | **URL base** + nombre/formato exacto del header de auth (el probe prueba 4 variantes en cuanto haya URL) | U2 |
+| **NV-6** | Header, algoritmo y formato de la firma del webhook | U6 |
+| **NV-7** | Payload de `order.completed` / `order.failed` y qué trae el entregable | U6 |
+
+Ninguna NV se marca como verificada por inferencia: la longitud de `VEMPER_API_KEY` (68 caracteres, forma de JWT) **sugiere** `Authorization: Bearer`, pero eso lo confirma el probe, no la forma del string.
 
 ### Decisiones de producto pendientes
 
@@ -156,12 +180,13 @@ flowchart TB
 
 ## Qué falta
 
-1. DEV revisa y aprueba `spec.md` + `design.md` (D-1…D-7).
-2. Aprobar las **enmiendas A-1/A-2/A-3** en `specs/entrega-chat`.
-3. Ejecutar **U0** (Vemper) y **Z0** (ZonaMovie) de verificación sólo lectura y cerrar `NV-*`.
-4. Cargar `provider_accounts` real (saldo, umbral, tasa) cuando el dev aporte los valores.
-5. Sellamiento del gate por el DEV: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/vemper` — **no lo sella el agente**.
-6. Apply en sesión nueva, por unidades, **ZonaMovie primero**.
+1. **DEV:** aportar la **URL base** de la API v2 de Vemper (no existe en el entorno ni en el repo) y la documentación de payloads/firma (NV-1/2/4/6/7). Sin eso, U2–U8 siguen bloqueadas por dato.
+2. Con la URL, correr `node --env-file=/root/proyectos/ecommerce/.env.local scripts/vemper-probe.mjs` → cierra NV-5 (y parcial NV-3) y deja `docs/proveedores/vemper-samples.md`.
+3. DEV revisa y aprueba `spec.md` + `design.md` (D-1…D-7).
+4. Aprobar las **enmiendas A-1/A-2/A-3** en `specs/entrega-chat`.
+5. Cargar `provider_accounts` real (saldo, umbral, tasa) cuando el dev aporte los valores.
+6. Sellamiento del gate por el DEV: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/vemper` — **no lo sella el agente**.
+7. Apply en sesión nueva, por unidades, **ZonaMovie primero**.
 
 ---
 
