@@ -269,3 +269,68 @@ Cerrados en 17.4 (no son deuda): mutation de las políticas de auth + revocació
 | Lenguaje visual | El shell móvil usaba glifos `☰`/`✕` como ícono → reemplazados por `MenuIcon`/`CloseIcon` existentes (`src/features/account/components/account-nav-icons.tsx`). Cero hex/spacing literales en `features/cuenta`, `features/auth-pages`, `app/(cuenta)` |
 | Error contract | Rutas nuevas: POST-only, `toProblemResponse` (RFC 9457 con `code` + `correlationId`), `Cache-Control: no-store`; 401 antes de tocar el body en las rutas con sesión. El `UPDATE` de perfil salió del controller a `lib/account/queries/account-profile.ts` |
 | Higiene | Sin `console.log` de debug en `src/lib/account`, `features/cuenta`, `features/auth-pages`, `app/(cuenta)`, `app/api/account`, `app/api/auth/password-reset`; `email_verify_consumed` ahora loguea `userId` (antes `null`) |
+
+---
+
+## 18. Apply ciclo 2 — evidencia (2026-12-10, worktree `playnex-cuenta-apply2`)
+
+### 18.1 U9 — `/cuenta/giftcards` (parcial, AC-P5)
+
+| Ítem | Detalle |
+|---|---|
+| Implementado | `src/lib/account/queries/account-giftcards.ts` + `AccountGiftcardDTO`/`AccountGiftcardsDTO` en `src/lib/account/dto/types.ts` + `tests/cuenta/giftcards.integration.test.ts` |
+| Query (AC-P5, tal cual el spec) | `orders.user_id = $1`, `deliveries.status='delivered'`, `deliveries.content_enc IS NOT NULL`, `order_items.fulfillment_type IN ('own_stock','provider_code','provider_topup')`; nunca selecciona `content_enc`; `LIMIT 50` |
+| Tests | Aislamiento por usuario; exclusión de `manual_chat` y de entregas no `delivered`; allowlist exacta del DTO; tope de 50 filas |
+| Commit | `9d78676 feat(cuenta): listar contenido digital entregado del usuario (AC-P5)` — 264 líneas, `sdd:verify` exit 0 |
+| Sin cambios | No hay ruta de reveal, ni botón “Ver contenido”, ni UI de giftcards en este commit |
+
+### 18.2 Deuda declarada — AC-P6 / AC-P6b (reveal por ítem): DIFERIDOS
+
+| Campo | Detalle |
+|---|---|
+| **Qué falta** | `POST /api/account/deliveries/[orderItemId]/content` (contenido aplanado ≤50 filas / valor ≤2000, `no-store`, rate limit) y su botón en `/cuenta/giftcards` |
+| **Por qué** | `design.md §10.4` ordena descifrar con el keyring de Entrega, lo que obliga a Cuenta a importar `features/entrega/infra/keyring` (`features-se-consumen-por-indice`). Entrega **no expone** lector por ítem: su único puerto (`OrderDeliveryViewPort`) es por pedido y su `OrderDeliveryItemDTO` no lleva `orderItemId`, así que el ítem clickeado no puede mapearse a una fila sin tocar un contrato sellado |
+| **Dueño** | **Entrega** |
+| **Resuelve** | Enmienda de `specs/entrega-chat` que exponga un **lector sellado por ítem** (p. ej. `ports/delivery-content-port.ts` + application que valide con `canRevealOrderContent`, descifre con su keyring y aplane con `flattenForView`); Cuenta lo consume por ese puerto y se ajusta `design.md §10.4` |
+| **Mientras tanto** | El contenido entregado **se ve en `/pedido/[token]`** (Storefront); `/cuenta/giftcards` lista sin contenido y el reveal falla cerrado (la ruta no existe ⇒ 404) |
+| **Reuso** | La implementación ya escrita del reveal (caso de uso + ruta + UI + tests) está guardada fuera del repo en `/root/proyectos/_parking-cuenta-u9-b/` para retomarla en la enmienda |
+
+### 18.3 Desviación de SQL a reconciliar
+
+- **AC-P5 se aplicó tal cual el spec.** `design.md §10.4` agrega además `o.status = 'completed'` y `oi.fulfillment_status = 'delivered'`, que el AC no pide. **No se agregó** el filtro más estricto; queda para reconciliar en la misma enmienda de Entrega (§18.2).
+
+### 18.4 Correos de reembolso (AC-RE-1…4) — IMPLEMENTADO (owner Checkout, autorizado por el DEV)
+
+| Ítem | Detalle |
+|---|---|
+| Plantilla | Variante `pagos.refund_state` en el union `TransactionalEmailMessage` (`src/features/checkout/lib/email/transactional-email.ts`): texto simple con el estado traducido (`solicitado/aprobado/completado/rechazado`) y `orderCode` opcional |
+| Consumidor | `src/features/checkout/lib/email/refund-state-email.ts`: claim `queue='email' AND type='pagos.refund_state'` con `FOR UPDATE SKIP LOCKED`, reusando los helpers de jobs de Entrega (`markJobDone`/`markJobDead`/`requeueJob`); recupera `processing` colgados y no reenvía un `dedup_key` ya `done` |
+| Tick | `POST /api/internal/jobs/email-tick` con Bearer `CRON_SECRET` timing-safe (patrón de `fulfillment-tick`). Cola propia: no consume `fulfillment` ni `post_payment` |
+| AC-RE-2 | El render nunca incluye `reason`, `guest_whatsapp`, montos, tokens ni datos de otro usuario: el test inspecciona el **cuerpo y el asunto reales** del adapter |
+| AC-RE-3 | `retryable` ⇒ `pending` con backoff; `retryable:false` o intentos agotados ⇒ `dead` + alerta estructurada (`email.refund_state.dead`) |
+| AC-RE-4 | El productor no cambia y el consumidor **no** lee ni escribe `refunds`: un fallo de correo nunca revierte el estado |
+| Flujo punta a punta | `tests/checkout/refund-state-email-flow.test.ts`: `requestRefund` → job → tick → correo «solicitado»; `approveRefundRequest` → job → tick → correo «completado»; 2 jobs `done`, 2 correos, cero duplicados al repetir el tick |
+| Commits | `1755846` (plantilla + worker), `855b2c5` (tests del worker), `8439444` (tick + tests de auth) |
+
+**Deuda menor:** el comentario de `tests/pagos/refund-notification.test.ts:5-7` («el worker real… todavía no existen») quedó desactualizado; `tests/pagos` es del owner Pagos y no se tocó en esta unidad.
+
+### 18.5 U11 — `/cuenta/soporte-garantias` (AC-P8) — IMPLEMENTADO
+
+| Ítem | Detalle |
+|---|---|
+| Lector | `listRequests` de Entrega-Chat (`listByUser`) con el `userId` de la sesión: Cuenta **no** duplica la query ni crea ruta de detalle (prohibido por la spec) |
+| UI | `src/features/cuenta/components/support/support-requests-list.tsx` + etiquetas de tipo/estado de solicitud y de reembolso en `status-labels.ts`. Sin WhatsApp, sin «crear ticket», sin mock |
+| Tests | Aislamiento por usuario (terceros e invitados fuera), allowlist exacta del DTO (sin `guest_email`, hash, `order_id`), motivo interno de rechazo fuera del DTO, rechazo sin sesión, pantalla `force-dynamic` sin canales retirados |
+| Commit | `26193b2` |
+| Reconciliación | `tasks.md` preveía `src/lib/account/queries/account-conversations.ts`; **no se creó** porque `src/lib/**` no puede importar `src/features/**` (arch-guard `compartido-no-importa-features`, severidad error). La página consume el feature directamente desde `app/` |
+
+### 18.6 Storefront D8 / AC-SF-21 — IMPLEMENTADO
+
+| Ítem | Detalle |
+|---|---|
+| Cambio | `POST /api/orders/[token]/link` resuelve `emailVerified` con `loadAccountSettings(pool, session.userId)`; la lógica vive en `src/features/checkout/lib/link-order.ts` (`linkOrderForSession`) con loader inyectable |
+| Caminos | sin sesión ⇒ 401 `UNAUTHENTICATED`; `emailVerified=false` o cuenta inexistente (`null`) ⇒ 403 `EMAIL_NOT_VERIFIED` fail-closed; verificado ⇒ 200 `{ linked: true }`; token inválido/ya vinculado ⇒ 404 (sin cambio) |
+| Sin tocar | `SessionDTO` y Acceso (sellados): el flag es de Cuenta; el loader recibe el `userId` de la **sesión**, nunca un id del request (test de IDOR) |
+| Tests | `tests/storefront/link-order.test.ts`: tres caminos con fake del loader + pedido de invitado real en PG, status HTTP real vía `toProblemResponse`, 404, y guard de regresión contra `emailVerified: false` hardcodeado |
+| Commit | `67e76e4` |
+| Pendiente del owner | `specs/storefront/design.md:187` y `tasks.md:105` siguen describiendo el flag hardcodeado (deriva ítem 12 de esa spec): se alinean cuando Storefront lo selle |

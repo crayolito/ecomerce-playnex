@@ -61,3 +61,17 @@ export type AccountSettingsDTO = {
   phone: string | null;
   emailVerified: boolean;
 };
+
+/** Ítem entregado con contenido digital (AC-P5). El contenido NO viaja acá. */
+export type AccountGiftcardDTO = {
+  orderItemId: string;
+  productTitle: string;
+  variantName: string;
+  quantity: number;
+  /** ISO-8601. */
+  deliveredAt: string;
+};
+
+export type AccountGiftcardsDTO = {
+  giftcards: AccountGiftcardDTO[];
+};
