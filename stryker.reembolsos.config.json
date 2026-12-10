@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1 tests/pagos/refund-state.test.ts tests/pagos/refund-proration.test.ts"
+  },
+  "coverageAnalysis": "off",
+  "mutate": [
+    "src/features/payments/lib/refund-state.ts",
+    "src/features/payments/lib/refund-proration.ts"
+  ],
+  "ignorePatterns": [
+    ".codegraph",
+    ".cursor",
+    ".engram",
+    ".sdd",
+    "specs",
+    "docs",
+    "decisions",
+    "emails",
+    "public",
+    "reports",
+    "coverage"
+  ],
+  "mutator": {
+    "excludedMutations": ["Regex", "StringLiteral", "TemplateLiteral", "ObjectLiteral", "ArrayDeclaration"]
+  },
+  "incremental": false,
+  "reporters": ["clear-text", "progress"],
+  "timeoutMS": 30000,
+  "concurrency": 4
+}
