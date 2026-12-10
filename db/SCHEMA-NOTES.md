@@ -1,0 +1,57 @@
+# SCHEMA-NOTES — Snapshot final del esquema (`db/schema.sql`)
+
+> Generado 2026-12-10 en el worktree `playnex-schema` (rama `chore/schema-snapshot`, base 74e5a06).
+> Fuente: migraciones `0001`–`0007` de main aplicadas con `scripts/pg-test-bootstrap.mjs`
+> (guardas de DSN + `--no-dump-schema`, no toca el kit) a base vacía `playnex_schema_src_test`
+> (PG 18.7, contenedor único `playnex-pg-test` :5433, `cluster_name=playnex-local-test`).
+> Volcado con `pg_dump --schema-only --no-owner --no-privileges` vía `dbmate dump`.
+> El bloque final `INSERT INTO schema_migrations` (versiones `0001`–`0007`) se agrega a mano:
+> `--schema-only` no vuelca data. Regeneración canónica: `dbmate dump` en LOCAL
+> (`.cursor/skills/database/schema/notes.md:24`). El resultado es byte a byte idéntico al
+> esquema canónico del kit (`schema.sql` del skill), que queda como espejo; esta copia en
+> `db/` es la verdad única versionada junto a las migraciones.
+> Verificación roundtrip: segunda base vacía (`playnex_verify_test`) cargada SOLO con
+> `db/schema.sql` → `pg_dump` nuevo → `diff` VACÍO contra las primeras 2749 líneas.
+
+## Acceso
+- Tablas: `users` (email `citext`, soft-delete), `sessions` (hash de token, `revoked_at`/`expires_at`).
+- Funciones: `purge_expired_sessions()` (SECURITY DEFINER; purga sesiones revocadas/vencidas >30 días).
+- Índices: `ix_sessions_user_active` (parcial), `ix_sessions_expires_at`.
+
+## Catálogo
+- Tablas: `categories`, `products`, `product_variants` (12 slots `price_{audience}_{currency}_{mode,amount,margin_pct}` + `list_price`/`price_mode` legado), `product_images`, `storefront_pages`* , `page_versions`*.
+- Funciones: `round_up_to_step` / `list_price_from_cost` (IMMUTABLE), `unit_price`, `forbid_mutation` (append-only).
+- Proveedor: `provider_orders`, `provider_variants`, `provider_sync_runs`, `provider_requests` (integración Vemper, allowlist DELETE).
+
+## Checkout
+- Tablas: `orders` (`currency BOB|USD`, `price_audience client|reseller`, `fx_rate_to_bob` congelado), `order_items` (snapshot), `idempotency_keys`, `exchange_rates` (append-only), `store_settings`.
+- Índices: `ix_orders_guest_email` (parcial, creado por `0004`), unicidad de negocio por constraint.
+
+## Pagos
+- Tablas: `payments`, `payment_methods`, `wallets` (saldo), `wallet_ledger` (append-only + reversa única por pago), `webhook_events`, `jobs`, `refunds` (invitados + `order_item_id` del baseline).
+- Índices: `uq_ledger_one_reversal_per_payment` (parcial sobre `wallet_ledger(payment_id)`).
+
+## Antifraude
+- Tablas: `fraud_settings`, `fraud_decisions` (append-only), `antifraud_events` (append-only), `antifraud_blocked_ips`, `antifraud_blocked_domains`, `registration_ip_observations`, `user_device_fingerprints`, `checkout_device_context`, `audit_log` (append-only).
+- Trigger: `trg_fraud_settings_updated_at`.
+
+## Entrega + Chat
+- Tablas: `deliveries` (contenido cifrado), `conversations` (+ `note` de entrega), `messages`, `stock_units`, `stock_import_batches`.
+- Función: `purge_refund_guest_contact` (SECURITY DEFINER; anoniza WhatsApp de refunds cerrados tras 30 días).
+- Trigger: `trg_messages_touch_conversation`.
+
+## Enums y triggers transversales
+- Sin `CREATE TYPE`: los estados son `text` + constraint `CHECK` (fuente: `db/schema.sql`, cero `CREATE TYPE`).
+- Triggers globales de `0001`: `trg_<tabla>_updated_at` (loop `DO` sobre toda tabla con `updated_at`; 18 instancias), `trg_wallet_ledger_apply`, `trg_wallet_ledger_append_only`, `trg_exchange_rates_append_only`, `trg_audit_log_append_only`; antifraude agrega `trg_fraud_decisions_append_only` y `trg_antifraud_events_append_only`.
+
+## Migraciones NO incluidas (planeadas; qué cambiarían)
+- **0008 vemper** — no existe en ninguna rama ni worktree (solo `specs/vemper/`; `STATUS.md:11` «No empezado»). Previsto: reconcilia CHECKs de `price_mode` con Catálogo `0003`, agrega `provider_variants.image_public_id`/`image_hash` y estado de alerta, redefine la vista de disponibilidad y `purge_provider_requests()` (`specs/vemper/spec.md:36`, `design.md:89-156`).
+- **0009 admin** — no existe (solo `specs/admin/`, apply sin ejecutar). Previsto: índices aditivos `users(created_at DESC, id)` y `stock_units(variant_id, status)` (`specs/admin/design.md:419,421`); el de `orders(guest_email)` ya existe en `0004` (ver H3).
+- **0010 cuenta** — existe en la rama `origin/feat/cuenta-app` (commit `1942b3c`; leída con `git show`, sin modificar). Cambios: tabla `user_tokens` (purpose `email_verify|password_reset`, `token_hash` único, 3 CHECKs de consistencia), 4 índices (2 parciales), función `purge_expired_user_tokens()` y grants condicionales a roles app prod/qa.
+- **0011 pagos-reembolsos** — no existe como migración en ninguna rama (`spec/reembolso-por-item` trae solo specs de la enmienda); reformulada por ítem (`specs/pagos-reembolsos/spec.md:7`). Previsto (AC-R-18, `spec.md:101`): relaja `ck_refund_status` para incluir `'approved'`, agrega `refunds.approved_by`/`approved_at` + `ck_refund_approved`, índice único `uq_refunds_one_active_per_item` y índice de tope por ítem; `uq_refunds_one_active_per_conversation` de `0007` queda tal cual.
+
+## Auditoría contra specs sellados (hallazgos)
+- **H1 — Sin exigencia DDL faltante.** Todo DDL exigido por los 12 specs sellados existe en `0001`–`0007` (ejemplos con evidencia: `ix_orders_guest_email` → `db/schema.sql:1783`; `conversations.note` → `specs/entrega-chat/design.md:191`; slots de precio → `specs/catalogo/design.md:44-49`; tablas antifraude → `specs/antifraude/design.md:209-318`). Lo único ausente es exactamente lo planeado en `0008`–`0011`.
+- **H2 — Heredadas del baseline sin consumidor de negocio.** `storefront_pages` (`db/schema.sql:1040`) y `page_versions` (`db/schema.sql:634`, marcadas * arriba) no aparecen en `specs/*/spec.md` sellados como exigencia DDL ni tienen consumidor en `src/`; solo las nombra la documentación del baseline (`specs/base/explore.md`) y la planeación del CMS (`specs/catalogo/spec.md:126`). Son de `0001`: no se tocan acá.
+- **H3 — Micro-inconsistencia detectada (se reporta, no se corrige).** `specs/admin/design.md:420` afirma que el índice sobre `orders(guest_email)` está «ausente tras Checkout 0004», pero `0004_checkout.sql` ya lo crea (`db/schema.sql:1783`). Inofensivo: la propuesta es `CREATE INDEX IF NOT EXISTS`.
+- `schema_migrations` (`db/schema.sql:946`) es infraestructura de dbmate, no negocio: la consumen dbmate y `scripts/pg-test-harness.test.mjs:349`.
