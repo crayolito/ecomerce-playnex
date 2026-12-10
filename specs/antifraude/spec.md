@@ -5,7 +5,9 @@
 > Camino crítico nivel 3. Opt-out prototipo **prohibido**.  
 > Nivel B: **Must** de esta fase — ver también `nivel-b.md` (ACTIVO).
 >
-> **Enmienda «reembolso por ítem» (2026-12-09, decisión DEV — vinculante).** (1) **Rechazo de hold (§7 / AC-A3):** `createRefund` reembolsa **todos los ítems no reembolsados** del pedido (una fila `done` por `order_item_id`, monto prorrateado de la línea — AC-R-21/22 de `specs/pagos-reembolsos`), **exento** del tope por solicitud (excepción declarada). La firma de `createRefund(db, {orderId, paymentId, requestedBy})` **no cambia**. (2) **Configuración por Admin, nunca por env (contradicción de código corregida):** los umbrales **y las reglas** del antifraude viven en **`fraud_settings`** (singleton DB) y se editan desde el **Admin** (AC-A5 + AC-CFG-7 de `specs/admin`). **La ventana de retención de la purga NO es excepción**: hoy el código la lee del env (`process.env.ANTIFRAUD_PURGE_DAYS` en `src/app/api/internal/jobs/fraud-tick/route.ts:19-23` y placeholder `ANTIFRAUD_PURGE_DAYS` en `.env.example:34` — contradicción REAL con la decisión DEV, corregida aquí) ⇒ la enmienda **ordena**: (a) migración **`0012_fraud_settings_purge_window.sql`** (dueño antifraude, aditiva) que agrega `purge_window_days integer NULL CHECK (purge_window_days IS NULL OR purge_window_days > 0)` a `fraud_settings`, seed `NULL` (la purga **no corre** hasta que el admin la configure — fail-closed, mismo patrón que los montos seed `NULL`); (b) **eliminar** `purgeDaysFromEnv()` y el placeholder de `.env.example`; `runFraudTick` toma `purgeDays` de `fraud_settings.purge_window_days` (NULL ⇒ purga saltada con log, sin error); (c) knob editable en la pantalla de settings de Antifraude (AC-A5) y expuesto en CFG (AC-CFG-7 admin, solo lectura). Ninguna variable de entorno de antifraude queda en uso. Unidad nueva **APPLY-A2** en `tasks.md` (código post-cierre, requiere re-sello DEV primero). Sello previo `sha256:5ef46ef42cb4` quedó invalidado; **re-sellado 2026-12-09** (autorización explícita del DEV a este agente; hash vigente en la línea final del archivo).
+> **Enmienda «reembolso por ítem» (2026-12-09, decisión DEV — vinculante).** (1) **Rechazo de hold (§7 / AC-A3):** `createRefund` reembolsa **todos los ítems no reembolsados** del pedido (una fila `done` por `order_item_id`, monto prorrateado de la línea — AC-R-21/22 de `specs/pagos-reembolsos`), **exento** del tope por solicitud (excepción declarada). La firma de `createRefund(db, {orderId, paymentId, requestedBy})` **no cambia**. (2) **Configuración por Admin, nunca por env (contradicción de código corregida):** los umbrales **y las reglas** del antifraude viven en **`fraud_settings`** (singleton DB) y se editan desde el **Admin** (AC-A5 + AC-CFG-7 de `specs/admin`). **La ventana de retención de la purga NO es excepción**: hoy el código la lee del env (`process.env.ANTIFRAUD_PURGE_DAYS` en `src/app/api/internal/jobs/fraud-tick/route.ts:19-23` y placeholder `ANTIFRAUD_PURGE_DAYS` en `.env.example:34` — contradicción REAL con la decisión DEV, corregida aquí) ⇒ la enmienda **ordena**: (a) migración **`0012_fraud_settings_purge_window.sql`** (dueño antifraude, aditiva) que agrega `purge_window_days integer NULL CHECK (purge_window_days IS NULL OR purge_window_days > 0)` a `fraud_settings`, seed `NULL` (la purga **no corre** hasta que el admin la configure — fail-closed, mismo patrón que los montos seed `NULL`); (b) **eliminar** `purgeDaysFromEnv()` y el placeholder de `.env.example`; `runFraudTick` toma `purgeDays` de `fraud_settings.purge_window_days` (NULL ⇒ purga saltada con log, sin error); (c) knob editable en la pantalla de settings de Antifraude (AC-A5) y expuesto en CFG (AC-CFG-7 admin, solo lectura). Ninguna variable de entorno de antifraude queda en uso. Unidad nueva **APPLY-A2** en `tasks.md` (código post-cierre, requiere re-sello DEV primero). Sello previo `sha256:5ef46ef42cb4` quedó invalidado; re-sellado 2026-12-09 (autorización explícita del DEV a este agente). **Cierre de huecos 2026-12-10:** decisiones DP-1 y DP-4 **cerradas**; spec **sellada 2026-12-10** (`sha256:af66ff99eab4`).
+>
+> **Enmienda «cierre de huecos» (2026-12-10, SOLO SPECS):** Antifraude implementa el adapter del puerto **`OrderReleasePort`** de Pagos (`isReleasedForRefund`), que `requestRefund` usa como compuerta (AC-A9). **`rejectHold` con un ítem que ya tiene solicitud activa queda CERRADO (DP-1, decisión DEV 2026-12-10):** reutiliza la fila activa en la misma TX con lock `orders → refunds` (`requested`⇒`done` + ledger del usuario; `approved`⇒`done` sin ledger; `done`⇒no-op), exenta del tope (AC-A3). El orden de locks `orders → refunds` es único y obligatorio en todos los paths (DP-4 cerrada). La configuración por Admin cubre **cada columna editable** de `fraud_settings` (AC-A5, AC-CFG-7 de `specs/admin`).
 
 ## Paths en scope
 
@@ -222,9 +224,17 @@ PlayNex captura el pago y encola `order.paid`, pero no hay gate de riesgo antes 
 
 16. **AC-A1** Cola solo fraud delay/hold; 0 filas fulfillment failed / needs_attention.  
 17. **AC-A2** Approve → un `order.release`; audit + event.  
-18. **AC-A3** Reject atómico en **la misma TX del llamador**: `createRefund(db: PoolClient, …)` de Pagos **acepta** la transacción abierta (no abre pool propio) → cancel `paid→cancelled` + liberar stock (puerto Checkout) + `createRefund` + cancel delay + audit/evento en **una** TX; motivo required; idempotente vía AC-G4 (FOR UPDATE + índice terminal). Guest → refund `original_method` manual (sin ledger) + alerta admin; user → wallet BOB (USD con `orders.fx_rate_to_bob`). Si en el futuro el puerto dejara de aceptar TX → **saga** idempotente con estados explícitos y criterio de reintento (no aplica hoy).  
+18. **AC-A3** Reject atómico en **la misma TX del llamador**: `createRefund(db: PoolClient, …)` de Pagos **acepta** la transacción abierta (no abre pool propio) → cancel `paid→cancelled` + liberar stock (puerto Checkout) + `createRefund` + cancel delay + audit/evento en **una** TX; motivo required; idempotente vía AC-G4 (FOR UPDATE + índice terminal). Guest → refund `original_method` manual (sin ledger) + alerta admin; user → wallet BOB (USD con `orders.fx_rate_to_bob`). Si en el futuro el puerto dejara de aceptar TX → **saga** idempotente con estados explícitos y criterio de reintento (no aplica hoy).
+    **Ítem con solicitud activa al rechazar el hold (decisión DEV 2026-12-10 — DP-1 cerrada).** Regla determinista: dentro de la misma TX y con lock en orden **`orders → refunds`** (`SELECT … FROM orders WHERE id=$1 FOR UPDATE` y luego `SELECT … FROM refunds WHERE order_item_id = ANY($items) AND status IN ('requested','approved','done') FOR UPDATE`), por cada `order_item`:
+    - **Sin** fila de refund ⇒ inserta `refunds(status='done')` (`destination` según usuario, AC-R-22).
+    - Con fila **`requested`** ⇒ **reutilizar**: `UPDATE … SET status='done', processed_at=now()` + ledger `refund_credit` (`idempotency_key='refund:<id>'`) si el pedido tiene usuario; **no** inserta una segunda fila. Invitado: sin ledger.
+    - Con fila **`approved`** (ya se coordinó `original_method`) ⇒ `UPDATE … SET status='done', processed_at=now()` **sin** ledger (no se acredita dos veces ni se duplica la devolución manual; el admin coordina fuera del sistema).
+    - Con fila **`done`** ⇒ no-op.
+    - Todas las transiciones escriben `audit_log` `refund.done` con `actor_type='system'` (sin montos del cliente ni datos personales) y encolan el job de correo `refund:<id>:done` en la misma TX.
+    Exento del tope por solicitud (excepción declarada, igual que AC-R-22). **Invariante:** ningún ítem queda con dos filas ni recibe doble crédito; la red es `uq_refunds_one_active_per_item` (Pagos `0011`).  
 19. **AC-A4** Non-admin → `FORBIDDEN`; rate limit → `RATE_LIMITED`.  
-20. **AC-A5** PUT settings: no enable sin montos; manual_review &lt; high_value → 422; knobs A+B visibles.
+20. **AC-A5** PUT settings: no enable sin montos; manual_review &lt; high_value → 422; knobs A+B visibles. **Cada columna editable de `fraud_settings` tiene exactamente un control** (mismo inventario que AC-CFG-7 de `specs/admin`): `enabled`, `high_value_threshold_bob`, `manual_review_threshold_bob`, `delay_minutes`, `score_delay_at`, `score_hold_at`, los 9 `points_*`, `new_account_max_hours`, `burst_window_minutes`, `burst_count`, `fingerprint_enabled`, `max_accounts_per_fingerprint`, `multi_account_enabled`, `max_accounts_per_ip_24h`, `multi_account_window_hours`, `block_ip_enabled`, `block_disposable_email_enabled` y `purge_window_days` (enmienda 2026-12-09); el texto de cada control coincide con su `CHECK`/regla real; `id`/`updated_by`/`updated_at` nunca vienen del cliente. Test de contrato por `information_schema.columns`: columna editable sin control ⇒ falla. **Nada de umbrales solo-BD ni solo-env** (`grep -R "process.env.*FRAUD" src/features/antifraud` vacío).
+20b. **AC-A9 (adapter `OrderReleasePort` — cierre 2026-12-10)** Antifraude implementa `src/features/antifraud/adapters/order-release-port.ts` para la interfaz **de Pagos** (`isReleasedForRefund(db: PoolClient, orderId): Promise<boolean>`), leyendo la **decisión efectiva** del pedido: la última fila de `fraud_decisions` por `created_at DESC, id DESC` (`SELECT kind, outcome FROM fraud_decisions WHERE order_id=$1 ORDER BY created_at DESC, id DESC LIMIT 1`, bajo el `PoolClient` de la TX del llamador). Regla **pura** en `src/features/antifraud/domain/is-released.ts`: `sin fila ⇒ false`; `kind ∈ {approved, delay_released} ⇒ true`; `kind='skipped'` o (`kind='assessment'` con `outcome='normal'`) ⇒ `true`; cualquier otra cosa (`demora`, `retencion`, `assessment_failed`, `rejected`) ⇒ `false`. **No** escribe nada, **no** importa `features/payments` (el adapter implementa la interfaz, no la importa al revés) y **no** hay ciclo (`no-circular`). Es la misma función que usa Pagos como compuerta de `requestRefund` (AC-R-24) — una sola fuente de verdad. Tests: unit de la regla (todas las combinaciones) + contract test contra la interfaz de Pagos; el copy del error (en Pagos) no menciona antifraude.
 
 ### Nivel B
 
@@ -285,12 +295,23 @@ Sin más diferidos. Nivel B **incluido**. Número migración `0006` **fijo**.
 
 ---
 
+## Decisiones cerradas por el DEV (cierre 2026-12-10)
+
+| ID | Decisión | Regla adoptada | Dónde vive |
+|---|---|---|---|
+| **DP-1** | **`rejectHold` cuando un ítem ya tiene solicitud activa (`requested\|approved`)** | **CERRADA — se reutiliza la fila activa**, no se inserta otra: misma TX, lock `orders → refunds`; `requested` ⇒ `done` + ledger del usuario (invitado sin ledger); `approved` ⇒ `done` sin ledger (ya coordinada); `done` ⇒ no-op. Exenta del tope. Nunca doble crédito | AC-A3, design §TX-Reject, `tasks` A3.6 |
+| **DP-4** | **Orden de lock entre `rejectHold` y `adminMarkRefundDone`** | **CERRADA — `orders → refunds`**, nunca al revés, en `rejectHold`, `approve`/`reject`/`adminMarkRefundDone` y `createRefund`. Es lo que evita el deadlock sobre el mismo ítem | AC-A3, design §TX-Reject, `specs/pagos-reembolsos` DEC-10 |
+
+**No queda ninguna decisión abierta que bloquee el apply de esta spec.**
+
+---
+
 ## Pedido incompleto / deuda
 
 Ninguna deuda aceptada en Must.  
 Alineación con vecinos (resuelta en enmienda 2026-12-03, no deuda):  
 - Catálogo = migración **`0003`** (manual/derivado).  
-- Pagos = `0005`; evento `order.paid` estable; refund user→wallet BOB, guest→`original_method`.  
+- Pagos = `0005`; evento `order.paid` estable; refund automático del rechazo (`rejectHold`): registrado ⇒ `wallet` BOB, invitado ⇒ `original_method` (el destino de una solicitud manual lo elige el admin al aprobar).  
 - Checkout = `0004`; crea `orders.fx_rate_to_bob` (congelada siempre) + `orders.currency` BOB|USD + puerto `assertCheckoutAllowed`.  
 - Acceso: cablear puertos B en apply sin reescribir `specs/acceso/`.
 
@@ -301,4 +322,4 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias cargadas: [constitution-codigo, constitution-fases, explore antifraude enmienda, specs/pagos evento, error-contract, data-safety, mutation-testing, jobs-scheduling]
 
-Aprobado por dev: 2026-12-09 sha256:5e679ee6b2d2
+Aprobado por dev: 2026-12-10 sha256:d02851950a5e

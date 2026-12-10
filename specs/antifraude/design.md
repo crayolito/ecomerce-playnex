@@ -5,6 +5,8 @@
 > **🔔 Checkpoint aprobación DEV: APROBADO** (sello 2026-12-09, autorización explícita del DEV a este agente)  
 > Propose embebido (§Enfoque). Gate **sellado 2026-12-09**.  
 > **Enmienda «reembolso por ítem» + purga por DB (2026-12-09, decisión DEV — vinculante).** (1) **Reject-hold:** reembolsa **todos los ítems no reembolsados** vía `createRefund` (comportamiento definido en Pagos, AC-R-21/22 de `specs/pagos-reembolsos`; este design **no** cambia el flujo TX de AC-A3 — la firma `createRefund(db: PoolClient, …)` queda igual). (2) **Purga con ventana por DB:** migración **`0012_fraud_settings_purge_window.sql`** agrega `fraud_settings.purge_window_days` (seed `NULL` ⇒ purga saltada, fail-closed); `fraud-tick/route.ts` **elimina** `purgeDaysFromEnv()` (`route.ts:19-23`) y `.env.example` pierde `ANTIFRAUD_PURGE_DAYS` (AC-A6/AC-A7/AC-P3/AC-TCK1); knob editable en settings Admin, expuesto en CFG (AC-CFG-7 admin). Unidad **APPLY-A2** en `tasks.md`. Sello previo `5ef46ef42cb4` invalidado (re-sello DEV).
+>
+> **Enmienda «cierre de huecos» (2026-12-10, SOLO SPECS):** (1) adapter del puerto **`OrderReleasePort`** de Pagos (`domain/is-released.ts` + `adapters/order-release-port.ts`) que responde `isReleasedForRefund` (AC-A9). (2) `rejectHold` con ítem que ya tiene solicitud activa: **DP-1 CERRADA** — reutiliza la fila (`requested`⇒`done` + ledger; `approved`⇒`done` sin ledger; `done`⇒no-op) con lock `orders → refunds` (§TX-Reject). (3) Settings: un control por **cada columna editable** de `fraud_settings` (AC-A5 ↔ AC-CFG-7). Sello previo invalidado; **a sellar por el DEV**.
 
 ---
 
@@ -36,11 +38,40 @@ Rollback = revertir unidad; dump antes de cualquier down con datos.
 
 | Fase | Contrato |
 |---|---|
-| **Pagos** | Emite `order.paid` en `post_payment` (interfaz estable). Antifraude **consume**. Reject llama TX-Refund / `original_method`. Tick Pagos **no** se toca. |
+| **Pagos** | Emite `order.paid` en `post_payment` (interfaz estable). Antifraude **consume**. Reject llama TX-Refund / `original_method`. Tick Pagos **no** se toca. **Cierre 2026-12-10:** Antifraude **implementa** `OrderReleasePort` de Pagos (`isReleasedForRefund`, AC-A9); Pagos lo inyecta en `requestRefund` como compuerta (`REFUND_ORDER_NOT_RELEASED`). |
 | **Checkout** | Puerto `releaseStockForOrder` en reject. Puerto `assertCheckoutAllowed` (B) antes de create. Checkout `0004` crea y congela **`orders.fx_rate_to_bob`** (NOT NULL, también en pedidos BOB). Expire **no** toca `paid`. |
 | **Entrega** | Único consumidor de `order.release`. Diferido #1. |
 | **Acceso** | `getSession`, rate-limit, errors/codes, pool/TX. Puertos `assertRegistrationAllowed` / `assertLoginAllowed` en apply (no reescribir `specs/acceso/`). |
 | **Catálogo** | Contrato freeze: `orders.total` + `orders.currency` + **`orders.fx_rate_to_bob`**. Antifraude **lee la tasa del pedido**, no redefine precios ni columnas Catálogo. |
+
+### `OrderReleasePort` — implementación de Antifraude (AC-A9, cierre 2026-12-10)
+
+```ts
+// Declarada por Pagos: src/features/payments/ports/order-release-port.ts
+export type OrderReleasePort = {
+  /** ¿El pedido tiene una decisión efectiva que permite reembolsar? (lee con el PoolClient de la TX) */
+  isReleasedForRefund(db: PoolClient, orderId: string): Promise<boolean>;
+};
+
+// Implementación: src/features/antifraud/domain/is-released.ts (puro)
+export function isReleasedForRefund(input: {
+  kind: FraudDecisionKind | null;   // última fila por created_at DESC, id DESC
+  outcome: FraudOutcome | null;
+}): boolean {
+  if (input.kind === null) return false;                    // sin evaluación
+  if (input.kind === 'approved' || input.kind === 'delay_released') return true;
+  if (input.kind === 'skipped') return true;                // evaluación saltada = normal
+  if (input.kind === 'assessment' && input.outcome === 'normal') return true;
+  return false;                                             // demora | retencion | assessment_failed | rejected
+}
+
+// Adapter: src/features/antifraud/adapters/order-release-port.ts (server-only)
+// SELECT kind, outcome FROM fraud_decisions WHERE order_id=$1 ORDER BY created_at DESC, id DESC LIMIT 1
+```
+
+- **Read-only**: no inserta decisiones, no encola jobs, no toca `orders.status`.
+- **Una sola fuente de verdad:** la regla vive en `domain/is-released.ts` de Antifraude; Pagos la consume vía el puerto. Un test unitario de Pagos usa un stub del puerto, no una copia de la regla.
+- **Ciclo**: Antifraude importa el **tipo** de Pagos; Pagos **no** importa Antifraude. El composition root cablea el adapter.
 
 ---
 
@@ -52,6 +83,7 @@ src/features/antifraud/
     score.ts                 # puro: assessFraudScore
     decide.ts                # puro: decideOutcome (+ hardOverride B)
     edge-checks.ts           # puro: ipBlocked, domainBlocked, multiAccountCap, fingerprintCap
+    is-released.ts           # puro: isReleasedForRefund (AC-A9, cierre 2026-12-10)
     types.ts
   application/
     assess-order.ts
@@ -81,11 +113,15 @@ src/features/antifraud/
   ports/
     refund-port.ts
     stock-release-port.ts
+  adapters/
+    order-release-port.ts    # implementa OrderReleasePort de Pagos (AC-A9, cierre 2026-12-10)
 app/api/internal/jobs/fraud-tick/route.ts
 app/admin/…/fraud-*/          # cola, settings, listas
 ```
 
 Dependencias hacia adentro: UI/actions → application → domain | data. Domain **sin** `pg`/`next`.
+
+**Regla del adapter (cierre 2026-12-10):** Antifraude **implementa** la interfaz `OrderReleasePort` que **declara** Pagos (`src/features/payments/ports/order-release-port.ts`). Antifraude importa **solo el tipo** de la interfaz; Pagos no importa Antifraude. El cableado concreto (el adapter) vive en Antifraude y se inyecta desde el composition root de Pagos, así no hay ciclo `antifraud → payments` (`no-circular`).
 
 ---
 
@@ -253,6 +289,8 @@ CREATE TABLE fraud_settings (
 );
 INSERT INTO fraud_settings DEFAULT VALUES;
 ```
+
+**Pantalla de settings (AC-A5, cierre 2026-12-10):** el formulario de Antifraude **no** ofrece campos sueltos: recorre el inventario de **columnas editables** (`enabled`, `high_value_threshold_bob`, `manual_review_threshold_bob`, `delay_minutes`, `score_delay_at`, `score_hold_at`, los 9 `points_*`, `new_account_max_hours`, `burst_window_minutes`, `burst_count`, `purge_window_days`, `block_ip_enabled`, `block_disposable_email_enabled`, `multi_account_enabled`, `fingerprint_enabled`, `max_accounts_per_ip_24h`, `max_accounts_per_fingerprint`, `multi_account_window_hours`) y renderiza **un control por columna** con el texto derivado de su `CHECK` (p. ej. `delay_minutes` = “minutos (0–1440)”; `max_accounts_per_fingerprint` = “solo aplica con huella activa”). `id`/`updated_by`/`updated_at` nunca vienen del cliente. Test de contrato por `information_schema.columns` (columna editable sin control ⇒ falla), espejo de AC-CFG-7 de `specs/admin`. Ningún umbral por env.
 
 ### `fraud_decisions` (append-only)
 
@@ -430,6 +468,13 @@ Solo si última abierta = demora (no `assessment_failed`). Insert `delay_release
 **Reject atómico (AC-A3):** puerto Pagos `createRefund(db: PoolClient, {orderId, paymentId, requestedBy})` **acepta la TX del llamador** → toda la saga reject en **una** TX compartida.  
 Refund: **user** → wallet BOB (USD con `orders.fx_rate_to_bob`); **guest** → `original_method` manual (sin ledger) + alerta admin.  
 Si el puerto dejara de aceptar TX → saga con estados explícitos + reintento (no aplica con la firma actual).
+
+**Ítem con solicitud activa — DP-1 cerrada (decisión DEV 2026-12-10):** antes de reembolsar, la TX toma los locks en orden fijo `orders → refunds` (`SELECT … FROM orders WHERE id=$1 FOR UPDATE`, luego `SELECT … FROM refunds WHERE order_item_id = ANY($items) AND status IN ('requested','approved','done') FOR UPDATE`) y, por cada `order_item`:
+1. **sin** fila de refund ⇒ `createRefund` inserta `done` (comportamiento vigente, AC-R-22);
+2. con `requested` ⇒ **reutiliza** la fila (`status='done'`, `processed_at=now()`; ledger `refund_credit` con `idempotency_key='refund:<id>'` si el pedido tiene usuario), **sin** insertar otra;
+3. con `approved` ⇒ `status='done'`, `processed_at=now()`, **sin** ledger (la devolución manual ya se coordinó; no se acredita dos veces);
+4. con `done` ⇒ no-op.
+Cada transición escribe `audit_log` `refund.done` con `actor_type='system'` y encola `refund:<id>:done` en la misma TX. Exento del tope por solicitud. El orden `orders → refunds` es el mismo que usan `approve`/`reject`/`adminMarkRefundDone` (DP-4 cerrada) para no generar deadlock.
 
 ### Stock en demora/retención (D-STOCK-PAID cerrado)
 

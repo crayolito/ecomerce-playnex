@@ -3,7 +3,7 @@
 > Feature: **Superficie admin restante** (inventario/stock propio, pedidos, clientes/revendedores, dashboard, configuración consolidada)
 > Proyecto: PlayNexStore `ecommerce` · Fecha: 2026-12-03
 > Fase ejecutada: **SOLO SPECS** (`explore → spec → design → tasks → STATUS`).
-> **Aprobación DEV: APROBADA** (sello 2026-12-09, autorización explícita del DEV a este agente) · **Apply NO ejecutado** (sesión nueva).
+> **Aprobación DEV: SELLADA 2026-12-10** (`sha256:5042bad0c02b`; incluye la decisión DP-3) · **Apply NO ejecutado** (sesión nueva).
 
 ---
 
@@ -12,8 +12,8 @@
 | Artefacto | Path | Estado | Contenido |
 |---|---|---|---|
 | Explore | `specs/admin/explore.md` | ✅ escrito | Evidencia de `schema.sql`/`0001`/`0002`, front mock, blast radius, matriz de cobertura, riesgo ALTO, `NV-ADM-*` |
-| Spec | `specs/admin/spec.md` | ✅ escrito + enmienda 3 | Problema, D1–D18, MoSCoW, AC-INV/ORD (hasta AC-ORD-17)/CLI/DASH/CFG/SEC/PROC, testing + mutation, códigos, diferidos, NO VERIFICADO, §11.1 resuelta |
-| Design | `specs/admin/design.md` | ✅ escrito + enmienda 3 | ADR-1..7, capas/paths, contratos, TX, queries (incl. §6.3c), actions+errores, DTO/PII, migración, UI, mutation set, §13.1 resuelta |
+| Spec | `specs/admin/spec.md` | ✅ escrito + enmienda 3 + cierre 2026-12-10 — **SELLADA 2026-12-10** (`sha256:5042bad0c02b`) | Problema, D1–D18, MoSCoW, AC-INV/ORD (hasta AC-ORD-17, destino al aprobar)/CLI/DASH/CFG (AC-CFG-7 por columna)/SEC/PROC, testing + mutation, códigos, diferidos, NO VERIFICADO, §11.1 resuelta, §12 DP-3 cerrada |
+| Design | `specs/admin/design.md` | ✅ escrito + enmienda 3 + cierre 2026-12-10 | ADR-1..7, capas/paths, contratos, TX, queries (incl. §6.3c), actions+errores, DTO/PII, migración, UI (destino al aprobar), mutation set, §13.1 resuelta |
 | Tasks | `specs/admin/tasks.md` | ✅ escrito + enmienda 3 | U0–U10, dependencias, mapa tarea→AC, bloqueos |
 | Status | `specs/admin/STATUS.md` | ✅ este archivo | Cierre de fase y traspaso a apply |
 
@@ -202,10 +202,12 @@ npm run sdd:verify              # sin cambios de app, no debe romper
 
 ## 10. Próximos pasos (fuera de esta sesión)
 
-1. DEV revisa `explore → spec → design → tasks` y responde las preguntas de §6 (o las acepta como bloqueos de apply).
+1. DEV revisa `explore → spec → design → tasks` y responde las preguntas de §6 (o las acepta como bloqueos de apply). **DP-3 cerrada** (2026-12-10): no hay superficie de ajuste manual de saldo; Admin mueve dinero solo con `refund_credit` (`spec.md` §12).
 2. DEV aprueba la spec y sella: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/admin`.
 3. Sesión nueva de **apply**, empezando por **U0 (preflight)** y **U2 (contratos puros)**; U1 (migración) solo con evidencia.
 4. Cierre: `sdd-verify` + mutation + `STATUS` con evidencia real.
+
+> **Enmienda de cierre 2026-12-10:** ver `specs/pagos-reembolsos` (destino al aprobar, outbox, `REFUND_ORDER_NOT_RELEASED`, `0011`). Admin cambia: botones "Acreditar a saldo" / "Coordinar devolución" / "Marcar devuelto" / "Rechazar" (AC-ORD-8/9/9b/10), `approved` visible en "Devoluciones a coordinar", notificación por outbox (AC-ORD-17b) y CFG Antifraude **columna por columna** (AC-CFG-7). Sello previo invalidado.
 
 ---
 
