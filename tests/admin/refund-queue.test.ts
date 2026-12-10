@@ -340,7 +340,7 @@ test("AC-ORD-12/16: sin sesión 401, customer 403 y sin WhatsApp en DTOs de pedi
   assert.doesNotMatch(ordersDto, /guestWhatsapp|guest_whatsapp/);
   assert.doesNotMatch(orderDetailDto, /guestWhatsapp|guest_whatsapp/);
 
-  // Estático: Admin no envía correo ni escribe la outbox (eso es de Pagos).
+  // Estático: Admin no ENVÍA correo ni escribe la outbox (eso es de Pagos).
   const adminDir = new URL("../../src/features/admin/", import.meta.url);
   const files: string[] = [];
   const walk = (dir: string) => {
@@ -352,10 +352,19 @@ test("AC-ORD-12/16: sin sesión 401, customer 403 y sin WhatsApp en DTOs de pedi
   };
   walk(adminDir.pathname);
   // Sin comentarios: los comentarios del allowlist nombran las columnas prohibidas.
-  const sources = files
-    .map((file) => readFileSync(file, "utf8"))
-    .map((source) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, ""));
+  const strip = (source: string) =>
+    source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  const sources = files.map((file) => strip(readFileSync(file, "utf8")));
   assert.ok(sources.every((source) => !/TransactionalEmail|refund-notification/.test(source)));
   assert.ok(sources.every((source) => !/INSERT\s+INTO\s+jobs/i.test(source)));
-  assert.ok(sources.every((source) => !/content_enc|payload_enc/.test(source)));
+  // D13 prohíbe LEER/mostrar contenido; AC-INV-5 manda ESCRIBIR `payload_enc` en
+  // la importación de stock (U3). El único módulo que nombra la columna es el
+  // writer de stock-units; cualquier otro módulo que la nombre es una fuga.
+  const stockWriter = "data/stock-units.ts";
+  const readPaths = files
+    .filter((file) => !file.endsWith(`/features/admin/${stockWriter}`))
+    .map((file) => strip(readFileSync(file, "utf8")));
+  assert.ok(readPaths.every((source) => !/content_enc|payload_enc/.test(source)));
+  const writerSource = readFileSync(new URL(`../../src/features/admin/${stockWriter}`, import.meta.url), "utf8");
+  assert.match(writerSource, /INSERT INTO stock_units/, "el writer de U3 inserta con la columna cifrada");
 });

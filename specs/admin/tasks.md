@@ -64,17 +64,17 @@
 
 ## U3 — Inventario: importación + listado + anulación
 
-- [ ] 3.1 `data/stock-batches.ts` / `data/stock-units.ts`: inserts/selects parametrizados; conteos por variante; nunca exponer `payload_enc`/`content_hash`.
-- [ ] 3.2 `application/import-stock.ts`: parse→validar→cifrar/hashear (fuera de TX)→`withTransaction` (lote + unidades `ON CONFLICT DO NOTHING` en chunks ≤ 200 + contadores); lote > 1000 → `STOCK_IMPORT_TOO_LARGE`.
-- [ ] 3.3 `application/list-inventory.ts`: variantes `own_stock` + conteos + `low_stock_threshold` de BD + paginación server-side.
-- [ ] 3.4 `application/void-stock-unit.ts`: `UPDATE ... WHERE status='available'` + audit; guards 404/409/422.
-- [ ] 3.5 `actions/import-stock.ts` y `actions/void-stock-unit.ts` (`'use server'`): `requireAdmin` + Zod + rate limit + audit.
-- [ ] 3.6 Pantalla `/admin/inventario` real: `DataTable` + `AdminImportModal` extendido (resultado real con rechazos por fila), estados loading/vacío/error/éxito, `aria-live`.
-- [ ] 3.7 Tests nivel 3: 1 columna, CSV con cabecera, comillas, filas inválidas, duplicados intra/inter lote, concurrencia (2 imports → 1 unidad), TX atómica, variante no `own_stock` → 422.
-- [ ] 3.8 Tests de anulación: `available`→`void`; `reserved`/`delivered` → 409; motivo vacío → 422; inexistente → 404; audit sin contenido.
-- [ ] 3.9 Tests de stock bajo: umbral desde `store_settings` (no constante); cambiar setting cambia `isLowStock`.
-- [ ] 3.10 **IDOR/BFLA:** sin sesión → 401; `customer`/`reseller` → 403; input manipulado/extra → `VALIDATION_FAILED`/ignorado; variante inexistente → 404.
-- [ ] 3.11 **Mutation** sobre `application/import-stock.ts`.
+- [x] 3.1 `data/stock-batches.ts` / `data/stock-units.ts`: inserts/selects parametrizados; conteos por variante; nunca exponer `payload_enc`/`content_hash`.
+- [x] 3.2 `application/import-stock.ts`: parse→validar→cifrar/hashear (fuera de TX)→`withTransaction` (lote + unidades `ON CONFLICT DO NOTHING` en chunks ≤ 200 + contadores); lote > 1000 → `STOCK_IMPORT_TOO_LARGE`.
+- [x] 3.3 `application/list-inventory.ts`: variantes `own_stock` + conteos + `low_stock_threshold` de BD + paginación server-side.
+- [x] 3.4 `application/void-stock-unit.ts`: `UPDATE ... WHERE status='available'` + audit; guards 404/409/422.
+- [x] 3.5 `actions/import-stock.ts` y `actions/void-stock-unit.ts` (`'use server'`): `requireAdmin` + Zod + rate limit + audit.
+- [x] 3.6 Pantalla `/admin/inventario` real: `DataTable` + `AdminImportModal` extendido (resultado real con rechazos por fila), estados loading/vacío/error/éxito, `aria-live`.
+- [x] 3.7 Tests nivel 3: 1 columna, CSV con cabecera, comillas, filas inválidas, duplicados intra/inter lote, concurrencia (2 imports → 1 unidad), TX atómica, variante no `own_stock` → 422.
+- [x] 3.8 Tests de anulación: `available`→`void`; `reserved`/`delivered` → 409; motivo vacío → 422; inexistente → 404; audit sin contenido.
+- [x] 3.9 Tests de stock bajo: umbral desde `store_settings` (no constante); cambiar setting cambia `isLowStock`.
+- [x] 3.10 **IDOR/BFLA:** sin sesión → 401; `customer`/`reseller` → 403; input manipulado/extra → `VALIDATION_FAILED`/ignorado; variante inexistente → 404.
+- [x] 3.11 **Mutation** sobre `application/import-stock.ts` — 97.56% (break 90); 2 mutantes equivalentes documentados en `STATUS.md`.
 
 **AC:** AC-INV-5..15, AC-SEC-1..5. **Bloqueo:** U2, U0.1, U0.6.
 
