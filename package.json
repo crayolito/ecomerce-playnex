@@ -40,6 +40,8 @@
     "test:cuenta": "node scripts/run-cuenta-tests.mjs",
     "mutation:cuenta": "node scripts/run-cuenta-mutation.mjs",
     "test:pagos": "node scripts/run-pagos-tests.mjs",
+    "test:storefront": "node scripts/run-storefront-tests.mjs",
+    "mutation:storefront": "node scripts/run-storefront-mutation.mjs",
     "mutation:checkout": "node scripts/run-checkout-mutation.mjs",
     "mutation:pagos": "node scripts/run-pagos-mutation.mjs",
     "test:mutation:catalogo": "npm run mutation:catalogo",

@@ -18,6 +18,11 @@ import type {
 import { WordMark } from "@/components/word-mark";
 import { formatBs } from "@/features/account/lib/format-bs";
 import {
+  getServerCartSnapshot,
+  readCartSnapshot,
+  subscribeCartStore,
+} from "@/features/cart-view/lib/cart-store";
+import {
   STORE_CURRENCIES,
   parseStoreCurrency,
   type StoreCurrency,
@@ -59,6 +64,16 @@ export function StoreHeader({
     readStoredCurrency,
     () => null,
   );
+  // Badge del carrito: `null` en SSR/hidratación → default por props; luego el store real.
+  const cartState = useSyncExternalStore(
+    subscribeCartStore,
+    readCartSnapshot,
+    getServerCartSnapshot,
+  );
+  const liveCartCount =
+    cartState === null
+      ? cartCount
+      : cartState.lines.reduce((total, line) => total + line.quantity, 0);
   const currency = storedCurrency ?? parseStoreCurrency(currencyLabel);
   const searchId = useId();
   const menuId = useId();
@@ -150,9 +165,9 @@ export function StoreHeader({
             className="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             <CartIcon className="h-5 w-5" />
-            {cartCount > 0 ? (
+            {liveCartCount > 0 ? (
               <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-action px-1 text-[10px] font-medium tabular-nums text-text">
-                {cartCount}
+                {liveCartCount}
               </span>
             ) : null}
           </a>

@@ -1,18 +1,27 @@
-import type { QrPaymentProps } from "../../../../data/checkout-pago.types";
-import { formatVariantPrice } from "@/features/product-detail/lib/format-variant-price";
+import { formatMoney } from "@/lib/currency/money";
+import type { StoreCurrency } from "@/lib/currency/store-currency";
 
 type PaymentDetailsProps = {
-  payment: Pick<
-    QrPaymentProps,
-    "amountCentavos" | "description" | "movementId"
-  >;
+  /** Monto decimal del servidor (`payments.amount_expected`), 2 decimales. */
+  amount: string;
+  currency: StoreCurrency;
+  publicCode: string;
+  /** `payments.id`: única referencia que el borde expone (sin `provider_ref`). */
+  paymentId: string;
+  expired: boolean;
 };
 
 /**
- * Columna derecha del paso QR: monto, descripción, ID y aviso.
- * Presentacional puro — props desde el contrato QrPaymentProps.
+ * Columna derecha del paso QR: monto, pedido y referencia. Presentacional puro.
+ * Copy de QR manual: el pago lo confirma un administrador, no una detección automática.
  */
-export function PaymentDetails({ payment }: PaymentDetailsProps) {
+export function PaymentDetails({
+  amount,
+  currency,
+  publicCode,
+  paymentId,
+  expired,
+}: PaymentDetailsProps) {
   return (
     <div
       data-testid="payment-details"
@@ -25,19 +34,19 @@ export function PaymentDetails({ payment }: PaymentDetailsProps) {
           Monto a pagar
         </p>
         <p className="text-2xl font-bold tabular-nums text-action sm:text-3xl">
-          {formatVariantPrice(payment.amountCentavos)}
+          {formatMoney(amount, currency)}
         </p>
       </div>
 
       <dl className="flex flex-col gap-3 text-sm">
         <div className="flex flex-col gap-0.5">
-          <dt className="text-muted">Descripción</dt>
-          <dd className="text-text">{payment.description}</dd>
+          <dt className="text-muted">Pedido</dt>
+          <dd className="text-text">{publicCode}</dd>
         </div>
         <div className="flex flex-col gap-0.5">
-          <dt className="text-muted">ID de movimiento</dt>
+          <dt className="text-muted">Referencia de pago</dt>
           <dd className="break-all font-medium tabular-nums text-text">
-            {payment.movementId}
+            {paymentId}
           </dd>
         </div>
       </dl>
@@ -46,8 +55,9 @@ export function PaymentDetails({ payment }: PaymentDetailsProps) {
         role="status"
         className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed text-warning"
       >
-        Asegúrate de pagar el monto exacto mostrado arriba. El sistema
-        detectará tu pago automáticamente.
+        {expired
+          ? "El pago expiró y no se cobró. Reintentá el pago desde el detalle del pedido."
+          : "Pagá el monto exacto mostrado arriba. Un administrador confirmará tu pago."}
       </div>
     </div>
   );

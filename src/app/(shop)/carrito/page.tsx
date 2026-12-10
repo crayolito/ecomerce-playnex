@@ -1,34 +1,27 @@
 import { Suspense } from "react";
-import { cartViewMocks } from "../../../../data/cart-view";
 import { shopHomeMocks } from "../../../../data/shop-home";
 import { CartViewClient } from "@/features/cart-view/components/cart-view-client";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
-
-type CartPageProps = {
-  searchParams: Promise<{ empty?: string }>;
-};
+import { readCurrencyPreference } from "@/lib/currency/read-currency";
 
 /**
- * Vista Carrito (mock estático).
- * Default filled; `?empty=1` → EmptyCart.
- * Suspense alrededor de `searchParams` — mismo requisito cacheComponents que PDP/pedido.
+ * Vista Carrito real: las líneas viven en `localStorage` (store cliente), la moneda
+ * del display se lee de la cookie del selector. Sin `cartViewMocks`.
+ * Suspense alrededor de cookies/headers — mismo requisito que PDP/pedido.
  */
-export default function CartPage({ searchParams }: CartPageProps) {
+export default function CartPage() {
   return (
     <Suspense fallback={<CartPageFallback />}>
-      <CartPageBody searchParams={searchParams} />
+      <CartPageBody />
     </Suspense>
   );
 }
 
-async function CartPageBody({ searchParams }: CartPageProps) {
-  const params = await searchParams;
-  const isEmpty = params.empty === "1";
-  const cartState = isEmpty ? cartViewMocks.empty : cartViewMocks.filled;
+async function CartPageBody() {
+  const currency = await readCurrencyPreference();
 
   const {
-    currencyLabel,
     walletBalanceCentavos,
     categories,
     activePromo,
@@ -37,24 +30,19 @@ async function CartPageBody({ searchParams }: CartPageProps) {
     copyright,
   } = shopHomeMocks;
 
-  const cartCount = cartState.items.length;
-
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <StoreHeader
         categories={categories}
-        currencyLabel={currencyLabel}
+        currencyLabel={currency}
         walletBalanceCentavos={walletBalanceCentavos}
-        cartCount={cartCount}
+        // El badge real lo hidrata el store del carrito en el cliente.
+        cartCount={0}
         activePromo={activePromo}
       />
 
       <main className="flex w-full flex-1 flex-col">
-        <CartViewClient
-          initialItems={cartState.items}
-          promotion={cartState.promotion}
-          serviceFeeCentavos={cartState.serviceFeeCentavos}
-        />
+        <CartViewClient currency={currency} />
       </main>
 
       <StoreFooter

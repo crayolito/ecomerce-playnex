@@ -1,10 +1,16 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type {
   Product,
   RelatedProduct,
 } from "../../../../data/product-detail.types";
+import { useCart } from "../../cart-view/lib/use-cart";
+import {
+  buildPdpCartLine,
+  type PdpCartLine,
+} from "../lib/build-pdp-cart-line";
 import { ProductHero } from "./product-hero";
 import { ProductInfo } from "./product-info";
 import { PurchaseBottomBar } from "./purchase-bottom-bar";
@@ -12,6 +18,7 @@ import {
   PurchaseBox,
   computePurchaseCanContinue,
   computePurchaseTotal,
+  fieldsForVariant,
 } from "./purchase-box";
 import { RelatedProducts } from "./related-products";
 import { VariantSelector } from "./variant-selector";
@@ -34,6 +41,8 @@ export function ProductDetailClient({
   product,
   relatedProducts,
 }: ProductDetailClientProps) {
+  const router = useRouter();
+  const { addLine } = useCart();
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(
     null,
   );
@@ -57,13 +66,31 @@ export function ProductDetailClient({
     }
   }
 
-  const pedidoHref = `/pedido/${product.slug}`;
   const canContinue = computePurchaseCanContinue(
     product,
     selectedVariant,
     fieldValues,
   );
   const total = computePurchaseTotal(product, selectedVariant, quantity);
+
+  /**
+   * CTA del PDP (AC-SF-22): agrega la línea al carrito del cliente y navega a `/carrito`.
+   * `inputData` sale SOLO de los campos de la variante elegida (formato = claves del
+   * `input_schema`); el precio viaja como snapshot de display, nunca como verdad.
+   */
+  function handleContinue() {
+    if (!selectedVariant || !selectedVariant.price) return;
+    const line: PdpCartLine | null = buildPdpCartLine({
+      product,
+      variant: selectedVariant,
+      quantity,
+      fieldValues,
+      fields: fieldsForVariant(product, selectedVariant),
+    });
+    if (!line) return;
+    addLine(line);
+    router.push("/carrito");
+  }
 
   return (
     <div className="flex flex-col">
@@ -96,7 +123,7 @@ export function ProductDetailClient({
                 quantity={quantity}
                 fieldValues={fieldValues}
                 fieldTouched={fieldTouched}
-                pedidoHref={pedidoHref}
+                onContinue={handleContinue}
                 onQuantityChange={setQuantity}
                 onFieldChange={(fieldId, value) => {
                   setFieldValues((prev) => ({ ...prev, [fieldId]: value }));
@@ -118,7 +145,7 @@ export function ProductDetailClient({
       <PurchaseBottomBar
         total={total}
         canContinue={canContinue}
-        pedidoHref={pedidoHref}
+        onContinue={handleContinue}
       />
     </div>
   );

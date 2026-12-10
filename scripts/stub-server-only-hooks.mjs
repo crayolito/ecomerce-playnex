@@ -1,12 +1,18 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const stubUrl = pathToFileURL(
-  join(dirname(fileURLToPath(import.meta.url)), "server-only-empty.mjs"),
-).href;
+const scriptDir = dirname(fileURLToPath(import.meta.url));
+
+const stubUrl = pathToFileURL(join(scriptDir, "server-only-empty.mjs")).href;
 
 const headersStubUrl = pathToFileURL(
-  join(dirname(fileURLToPath(import.meta.url)), "next-headers-stub.mjs"),
+  join(scriptDir, "next-headers-stub.mjs"),
+).href;
+
+// `next` no publica `exports`: en Node un `import "next/server"` no resuelve y hay que
+// apuntar al archivo. Next lo resuelve con su bundler, así que el .js es el mismo módulo.
+const nextServerUrl = pathToFileURL(
+  join(scriptDir, "../node_modules/next/server.js"),
 ).href;
 
 export async function resolve(specifier, context, nextResolve) {
@@ -15,6 +21,9 @@ export async function resolve(specifier, context, nextResolve) {
   }
   if (specifier === "next/headers") {
     return { shortCircuit: true, url: headersStubUrl };
+  }
+  if (specifier === "next/server") {
+    return { shortCircuit: true, url: nextServerUrl };
   }
   if (
     (specifier.startsWith("./") || specifier.startsWith("../")) &&

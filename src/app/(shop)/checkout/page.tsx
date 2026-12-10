@@ -1,17 +1,33 @@
-import { cartViewMocks } from "../../../../data/cart-view";
-import { accountMocks } from "../../../../data/account";
+import { Suspense } from "react";
 import { shopHomeMocks } from "../../../../data/shop-home";
 import { CheckoutViewClient } from "@/features/checkout/components/checkout-view-client";
+import { loadSessionEmail } from "@/features/checkout/lib/load-session-email";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
+import { readCurrencyPreference } from "@/lib/currency/read-currency";
+import { getSession } from "@/lib/session/get-session";
 
 /**
- * Checkout (UI mock).
- * Solo ítems disponibles: el CTA del carrito ya bloquea si hay OOS.
+ * Checkout real: ítems del store del carrito (cliente) y cotización del servidor.
+ * La sesión se resuelve en el servidor; el invitado completa su correo en `/checkout/pago`.
+ * Suspense alrededor de cookies/DB — mismo requisito cacheComponents que PDP/pedido.
  */
 export default function CheckoutPage() {
+  return (
+    <Suspense fallback={<CheckoutPageFallback />}>
+      <CheckoutPageBody />
+    </Suspense>
+  );
+}
+
+async function CheckoutPageBody() {
+  const [session, currency] = await Promise.all([
+    getSession(),
+    readCurrencyPreference(),
+  ]);
+  const sessionEmail = await loadSessionEmail(session);
+
   const {
-    currencyLabel,
     walletBalanceCentavos,
     categories,
     activePromo,
@@ -20,9 +36,6 @@ export default function CheckoutPage() {
     copyright,
     paymentMethods,
   } = shopHomeMocks;
-
-  const items = cartViewMocks.filled.items.filter((item) => item.disponible);
-  const cartCount = items.length;
 
   const legalGroup = footerGroups.find((group) => group.title === "Legal");
   const termsHref =
@@ -34,16 +47,16 @@ export default function CheckoutPage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <StoreHeader
         categories={categories}
-        currencyLabel={currencyLabel}
+        currencyLabel={currency}
         walletBalanceCentavos={walletBalanceCentavos}
-        cartCount={cartCount}
+        cartCount={0}
         activePromo={activePromo}
       />
 
       <main className="flex w-full flex-1 flex-col">
         <CheckoutViewClient
-          items={items}
-          sessionEmail={accountMocks.user.email}
+          sessionEmail={sessionEmail}
+          currency={currency}
           paymentMethodsLabel="Métodos de pago"
           paymentMethods={paymentMethods}
           termsHref={termsHref}
@@ -56,6 +69,28 @@ export default function CheckoutPage() {
         groups={footerGroups}
         copyright={copyright}
       />
+    </div>
+  );
+}
+
+function CheckoutPageFallback() {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="h-14 w-full bg-surface" aria-hidden="true" />
+      <main
+        className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6"
+        aria-busy="true"
+        aria-live="polite"
+      >
+        <div className="h-8 w-48 rounded-md bg-surface" />
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_380px]">
+          <div className="flex flex-col gap-4">
+            <div className="h-36 rounded-2xl bg-surface" />
+            <div className="h-36 rounded-2xl bg-surface" />
+          </div>
+          <div className="h-64 rounded-2xl bg-surface" />
+        </div>
+      </main>
     </div>
   );
 }

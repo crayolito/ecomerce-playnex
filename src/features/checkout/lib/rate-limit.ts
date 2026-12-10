@@ -34,6 +34,11 @@ export function __resetCheckoutRateLimits(): void {
 }
 
 export const CHECKOUT_RL = {
+  quoteIp: (ip: string): RateLimitRule => ({
+    key: `checkout:quote:${ip}`,
+    limit: 30,
+    windowMs: 60 * 1000,
+  }),
   createIp: (ip: string): RateLimitRule => ({
     key: `checkout:create:${ip}`,
     limit: 10,

@@ -3,12 +3,12 @@ import { formatCents, formatMoney } from "../../../lib/currency/money";
 import type { StoreCurrency } from "../../../lib/currency/store-currency";
 
 /**
- * Display de centavos enteros (carrito, checkout y admin siguen en centavos USD de fixture).
- * La moneda llega por parámetro; el default conserva el comportamiento previo de esos consumidores.
+ * Display de centavos enteros. La moneda es OBLIGATORIA: un default convertiría el
+ * importe de un método BOB en USD en pantalla (AC-SF-23).
  */
 export function formatVariantPrice(
   precioCentavos: number,
-  currency: StoreCurrency = "USD",
+  currency: StoreCurrency,
 ): string {
   return formatCents(precioCentavos, currency);
 }

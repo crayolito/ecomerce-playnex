@@ -181,7 +181,8 @@ export async function claimOrderIssue(input: {
     }
   } else {
     const email = (input.guestEmail ?? "").trim().toLowerCase();
-    if (!email || email !== row.guest_email) {
+    const orderEmail = (row.guest_email ?? "").trim().toLowerCase();
+    if (!email || email !== orderEmail) {
       throw new BusinessError(ORDER_NOT_FOUND);
     }
   }

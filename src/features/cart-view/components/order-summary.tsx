@@ -1,17 +1,21 @@
 import Link from "next/link";
 import type { CartPromotion } from "../../../../data/cart-view.types";
-import { formatVariantPrice } from "@/features/product-detail/lib/format-variant-price";
+import { formatCents } from "@/lib/currency/money";
+import type { StoreCurrency } from "@/lib/currency/store-currency";
 import type { CartTotals } from "../lib/cart-totals";
 
 type OrderSummaryProps = {
   totals: CartTotals;
   itemCount: number;
+  currency: StoreCurrency;
   promotion?: CartPromotion | null;
   checkoutDisabled: boolean;
   /** Si se pasa, el CTA es button (p. ej. selección de método de pago). */
   onCheckout?: () => void;
   /** Destino del Link cuando no hay onCheckout. Default: /checkout/pago. */
   checkoutHref?: string;
+  /** Carrito: el total mostrado es estimate del cliente, no el del servidor. */
+  estimated?: boolean;
 };
 
 const CTA_CLASS =
@@ -26,10 +30,12 @@ const CTA_DISABLED_CLASS =
 export function OrderSummary({
   totals,
   itemCount,
+  currency,
   promotion,
   checkoutDisabled,
   onCheckout,
   checkoutHref = "/checkout/pago",
+  estimated = false,
 }: OrderSummaryProps) {
   const productoLabel =
     itemCount === 1 ? "1 producto" : `${itemCount} productos`;
@@ -48,7 +54,7 @@ export function OrderSummary({
           <div className="flex items-center justify-between gap-3">
             <dt className="text-muted">Subtotal ({productoLabel})</dt>
             <dd className="tabular-nums text-text">
-              {formatVariantPrice(totals.subtotalCentavos)}
+              {formatCents(totals.subtotalCentavos, currency)}
             </dd>
           </div>
 
@@ -58,7 +64,7 @@ export function OrderSummary({
                 {promotion?.etiqueta?.trim() || "Descuento"}
               </dt>
               <dd className="tabular-nums text-action">
-                −{formatVariantPrice(totals.descuentoCentavos)}
+                −{formatCents(totals.descuentoCentavos, currency)}
               </dd>
             </div>
           ) : null}
@@ -67,7 +73,7 @@ export function OrderSummary({
             <div className="flex items-center justify-between gap-3">
               <dt className="text-muted">Cargo de servicio</dt>
               <dd className="tabular-nums text-text">
-                {formatVariantPrice(totals.feeCentavos)}
+                {formatCents(totals.feeCentavos, currency)}
               </dd>
             </div>
           ) : null}
@@ -75,10 +81,16 @@ export function OrderSummary({
           <div className="flex items-center justify-between gap-3 border-t border-bg pt-2">
             <dt className="font-semibold text-text">Total</dt>
             <dd className="font-semibold tabular-nums text-text">
-              {formatVariantPrice(totals.totalCentavos)}
+              {formatCents(totals.totalCentavos, currency)}
             </dd>
           </div>
         </dl>
+
+        {estimated ? (
+          <p className="text-xs text-muted" data-testid="cart-estimated-note">
+            Precio estimado. El total final se confirma en el checkout.
+          </p>
+        ) : null}
 
         <div className="hidden lg:block">
           {onCheckout ? (
