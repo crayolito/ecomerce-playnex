@@ -269,3 +269,32 @@ Cerrados en 17.4 (no son deuda): mutation de las políticas de auth + revocació
 | Lenguaje visual | El shell móvil usaba glifos `☰`/`✕` como ícono → reemplazados por `MenuIcon`/`CloseIcon` existentes (`src/features/account/components/account-nav-icons.tsx`). Cero hex/spacing literales en `features/cuenta`, `features/auth-pages`, `app/(cuenta)` |
 | Error contract | Rutas nuevas: POST-only, `toProblemResponse` (RFC 9457 con `code` + `correlationId`), `Cache-Control: no-store`; 401 antes de tocar el body en las rutas con sesión. El `UPDATE` de perfil salió del controller a `lib/account/queries/account-profile.ts` |
 | Higiene | Sin `console.log` de debug en `src/lib/account`, `features/cuenta`, `features/auth-pages`, `app/(cuenta)`, `app/api/account`, `app/api/auth/password-reset`; `email_verify_consumed` ahora loguea `userId` (antes `null`) |
+
+---
+
+## 18. Apply ciclo 2 — evidencia (2026-12-10, worktree `playnex-cuenta-apply2`)
+
+### 18.1 U9 — `/cuenta/giftcards` (parcial, AC-P5)
+
+| Ítem | Detalle |
+|---|---|
+| Implementado | `src/lib/account/queries/account-giftcards.ts` + `AccountGiftcardDTO`/`AccountGiftcardsDTO` en `src/lib/account/dto/types.ts` + `tests/cuenta/giftcards.integration.test.ts` |
+| Query (AC-P5, tal cual el spec) | `orders.user_id = $1`, `deliveries.status='delivered'`, `deliveries.content_enc IS NOT NULL`, `order_items.fulfillment_type IN ('own_stock','provider_code','provider_topup')`; nunca selecciona `content_enc`; `LIMIT 50` |
+| Tests | Aislamiento por usuario; exclusión de `manual_chat` y de entregas no `delivered`; allowlist exacta del DTO; tope de 50 filas |
+| Commit | `9d78676 feat(cuenta): listar contenido digital entregado del usuario (AC-P5)` — 264 líneas, `sdd:verify` exit 0 |
+| Sin cambios | No hay ruta de reveal, ni botón “Ver contenido”, ni UI de giftcards en este commit |
+
+### 18.2 Deuda declarada — AC-P6 / AC-P6b (reveal por ítem): DIFERIDOS
+
+| Campo | Detalle |
+|---|---|
+| **Qué falta** | `POST /api/account/deliveries/[orderItemId]/content` (contenido aplanado ≤50 filas / valor ≤2000, `no-store`, rate limit) y su botón en `/cuenta/giftcards` |
+| **Por qué** | `design.md §10.4` ordena descifrar con el keyring de Entrega, lo que obliga a Cuenta a importar `features/entrega/infra/keyring` (`features-se-consumen-por-indice`). Entrega **no expone** lector por ítem: su único puerto (`OrderDeliveryViewPort`) es por pedido y su `OrderDeliveryItemDTO` no lleva `orderItemId`, así que el ítem clickeado no puede mapearse a una fila sin tocar un contrato sellado |
+| **Dueño** | **Entrega** |
+| **Resuelve** | Enmienda de `specs/entrega-chat` que exponga un **lector sellado por ítem** (p. ej. `ports/delivery-content-port.ts` + application que valide con `canRevealOrderContent`, descifre con su keyring y aplane con `flattenForView`); Cuenta lo consume por ese puerto y se ajusta `design.md §10.4` |
+| **Mientras tanto** | El contenido entregado **se ve en `/pedido/[token]`** (Storefront); `/cuenta/giftcards` lista sin contenido y el reveal falla cerrado (la ruta no existe ⇒ 404) |
+| **Reuso** | La implementación ya escrita del reveal (caso de uso + ruta + UI + tests) está guardada fuera del repo en `/root/proyectos/_parking-cuenta-u9-b/` para retomarla en la enmienda |
+
+### 18.3 Desviación de SQL a reconciliar
+
+- **AC-P5 se aplicó tal cual el spec.** `design.md §10.4` agrega además `o.status = 'completed'` y `oi.fulfillment_status = 'delivered'`, que el AC no pide. **No se agregó** el filtro más estricto; queda para reconciliar en la misma enmienda de Entrega (§18.2).
