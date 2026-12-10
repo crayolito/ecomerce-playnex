@@ -104,9 +104,10 @@ test("lista pedidos de más nuevo a más viejo y enmascara al anonimizado", { sk
   await withTestTransaction(pool, async (c) => {
     const admin = await seedAdmin(c);
     const anonymized = await seedUser(c, true);
-    const older = await seedOrder(c, { createdAt: "2026-01-01T10:00:00Z" });
-    const newer = await seedOrder(c, { createdAt: "2026-02-01T10:00:00Z" });
-    const hidden = await seedOrder(c, { createdAt: "2026-03-01T10:00:00Z", userId: anonymized, email: "nadie@test.local" });
+    // Fechas futuras: la base de test es compartida y acumula filas con `now()`.
+    const older = await seedOrder(c, { createdAt: "2030-01-01T10:00:00Z" });
+    const newer = await seedOrder(c, { createdAt: "2030-02-01T10:00:00Z" });
+    const hidden = await seedOrder(c, { createdAt: "2030-03-01T10:00:00Z", userId: anonymized, email: "nadie@test.local" });
 
     // La base de test es compartida: se compara el orden relativo de lo sembrado acá.
     const result = await listOrders(depsFor(c, admin), { limit: 50 });
@@ -168,13 +169,13 @@ test("pagina por keyset sin repetir filas entre páginas", { skip: !available },
     const admin = await seedAdmin(c);
     const ids: string[] = [];
     for (const day of ["01", "02", "03"]) {
-      ids.push((await seedOrder(c, { createdAt: `2026-04-${day}T10:00:00Z` })).id);
+      ids.push((await seedOrder(c, { createdAt: `2030-04-${day}T10:00:00Z` })).id);
     }
     const mine = new Set(ids);
     const seen: string[] = [];
     const seenIds = new Set<string>();
     let cursor: string | undefined;
-    for (let page = 0; page < 20; page += 1) {
+    for (let page = 0; page < 60; page += 1) {
       const result = await listOrders(depsFor(c, admin), { limit: 2, cursor });
       assert.equal(result.ok, true);
       if (!result.ok) return;
