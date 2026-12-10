@@ -13,6 +13,8 @@ export type LockedOrderItem = {
   inputData: Record<string, unknown>;
   providerVariantId: string | null;
   externalPriceId: string | null;
+  /** Proveedor real de la variante (A-2): alimenta `isAvailable` y el intent. */
+  provider: string | null;
   failureReason: string | null;
 };
 
@@ -28,6 +30,7 @@ type RawItemRow = {
   input_data: Record<string, unknown>;
   provider_variant_id: string | null;
   external_price_id: string | null;
+  provider: string | null;
   failure_reason: string | null;
 };
 
@@ -44,13 +47,14 @@ function mapItem(row: RawItemRow): LockedOrderItem {
     inputData: row.input_data ?? {},
     providerVariantId: row.provider_variant_id,
     externalPriceId: row.external_price_id,
+    provider: row.provider,
     failureReason: row.failure_reason,
   };
 }
 
 const SELECT_ITEM = `SELECT oi.id, oi.order_id, oi.variant_id, oi.product_title, oi.variant_name,
        oi.fulfillment_type, oi.fulfillment_status, oi.quantity, oi.input_data,
-       oi.failure_reason, v.provider_variant_id, pv.external_price_id
+       oi.failure_reason, v.provider_variant_id, pv.external_price_id, pv.provider
 FROM order_items oi
 JOIN product_variants v ON v.id = oi.variant_id
 LEFT JOIN provider_variants pv ON pv.id = v.provider_variant_id`;

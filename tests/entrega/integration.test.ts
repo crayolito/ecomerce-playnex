@@ -56,7 +56,11 @@ async function seedUser(c: PoolClient, role: "customer" | "admin" = "customer"):
   return id;
 }
 
-async function seedVariant(c: PoolClient, type: FulfillmentType): Promise<string> {
+async function seedVariant(
+  c: PoolClient,
+  type: FulfillmentType,
+  provider = "vemper",
+): Promise<string> {
   const productId = randomUUID();
   await c.query(
     `INSERT INTO products (id, title, slug, status) VALUES ($1, $2, $3, 'active')`,
@@ -66,9 +70,9 @@ async function seedVariant(c: PoolClient, type: FulfillmentType): Promise<string
   if (type === "provider_code") {
     const providerVariantId = randomUUID();
     await c.query(
-      `INSERT INTO provider_variants (id, external_price_id, cost, is_active)
-       VALUES ($1, $2, 1, true)`,
-      [providerVariantId, `ext-${providerVariantId}`],
+      `INSERT INTO provider_variants (id, provider, external_price_id, cost, is_active)
+       VALUES ($1, $2, $3, 1, true)`,
+      [providerVariantId, provider, `ext-${providerVariantId}`],
     );
     await c.query(
       `INSERT INTO product_variants
@@ -292,6 +296,38 @@ test("provider sin puerto activo ⇒ failed PROVIDER_PORT_UNAVAILABLE, sin inten
     assert.equal(item.rows[0].failure_reason, "PROVIDER_PORT_UNAVAILABLE");
     const intents = await c.query(`SELECT 1 FROM provider_orders WHERE order_item_id = $1`, [itemId]);
     assert.equal(intents.rows.length, 0);
+  });
+});
+
+test("provider: isAvailable recibe el proveedor de la variante y el intent lo persiste (A-1/A-2)", { skip: !hasDb }, async () => {
+  const p = await pool();
+  await withTestTransaction(p, async (c) => {
+    const user = await seedUser(c);
+    const orderId = await seedOrder(c, { userId: user });
+    const variantId = await seedVariant(c, "provider_code", "zonamovie");
+    const itemId = await seedItem(c, { orderId, variantId, type: "provider_code" });
+
+    const seen: string[] = [];
+    const port = {
+      isAvailable: (provider: string) => {
+        seen.push(provider);
+        return provider === "zonamovie";
+      },
+      fulfill: async () => ({ kind: "pending" as const, externalOrderId: null }),
+    };
+
+    const outcome = await consumeRelease(c, {
+      payload: { orderId, via: "test" },
+      providerPort: port,
+    });
+
+    assert.deepEqual(seen, ["zonamovie"]);
+    assert.equal(outcome.providerIntents, 1);
+    const intents = await c.query<{ provider: string; status: string }>(
+      `SELECT provider, status FROM provider_orders WHERE order_item_id = $1`,
+      [itemId],
+    );
+    assert.deepEqual(intents.rows, [{ provider: "zonamovie", status: "pending" }]);
   });
 });
 
@@ -677,8 +713,8 @@ test("provider result: completeProviderDelivery idempotente (una sola delivery)"
     const providerOrderId = randomUUID();
     await c.query(
       `INSERT INTO provider_orders
-         (id, order_item_id, attempt_no, idempotency_key, status)
-       VALUES ($1, $2, 1, $3, 'processing')`,
+         (id, order_item_id, provider, attempt_no, idempotency_key, status)
+       VALUES ($1, $2, 'vemper', 1, $3, 'processing')`,
       [providerOrderId, itemId, `${itemId}-1`],
     );
 

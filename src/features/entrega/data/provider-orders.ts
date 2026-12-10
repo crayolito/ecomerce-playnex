@@ -7,15 +7,23 @@ export type LockedProviderOrder = {
   idempotencyKey: string;
 };
 
+/**
+ * A-2: el `provider` del intent se resuelve desde `provider_variants` (join por
+ * `product_variants.provider_variant_id`). Nunca un literal ni un default: si el
+ * vínculo no resuelve no se inserta nada (el caller falla tipado).
+ */
 export async function insertProviderIntent(
   db: Queryable,
-  input: { orderItemId: string; idempotencyKey: string },
+  input: { orderItemId: string; variantId: string; idempotencyKey: string },
 ): Promise<boolean> {
   const result = await db.query(
     `INSERT INTO provider_orders (order_item_id, provider, idempotency_key, status)
-     VALUES ($1, 'vemper', $2, 'pending')
+     SELECT $1, pv.provider, $2, 'pending'
+     FROM product_variants v
+     JOIN provider_variants pv ON pv.id = v.provider_variant_id
+     WHERE v.id = $3
      ON CONFLICT DO NOTHING`,
-    [input.orderItemId, input.idempotencyKey],
+    [input.orderItemId, input.idempotencyKey, input.variantId],
   );
   return (result.rowCount ?? 0) > 0;
 }

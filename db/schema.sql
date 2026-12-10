@@ -100,6 +100,32 @@ $$;
 
 
 --
+-- Name: purge_provider_requests(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.purge_provider_requests(max_rows integer DEFAULT 5000) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  deleted_count integer;
+BEGIN
+  WITH victims AS (
+    SELECT id FROM provider_requests
+    WHERE created_at < now() - interval '90 days'
+    ORDER BY created_at
+    LIMIT max_rows
+  )
+  DELETE FROM provider_requests pr
+  USING victims v
+  WHERE pr.id = v.id;
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  RETURN deleted_count;
+END;
+$$;
+
+
+--
 -- Name: purge_refund_guest_contact(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -780,10 +806,9 @@ CREATE TABLE public.product_variants (
     CONSTRAINT ck_price_reseller_usd_amount CHECK (((price_reseller_usd_amount IS NULL) OR (price_reseller_usd_amount >= (0)::numeric))),
     CONSTRAINT ck_price_reseller_usd_margin CHECK (((price_reseller_usd_margin_pct IS NULL) OR (price_reseller_usd_margin_pct >= (0)::numeric))),
     CONSTRAINT ck_price_reseller_usd_mode CHECK ((price_reseller_usd_mode = ANY (ARRAY['manual'::text, 'derived'::text]))),
-    CONSTRAINT ck_variant_commission_needs_cost CHECK (((price_mode <> 'commission'::text) OR (cost_amount IS NOT NULL))),
     CONSTRAINT ck_variant_cost_pair CHECK (((cost_amount IS NULL) = (cost_currency IS NULL))),
     CONSTRAINT ck_variant_discount_window CHECK (((discount_starts_at IS NULL) OR (discount_ends_at IS NULL) OR (discount_ends_at > discount_starts_at))),
-    CONSTRAINT ck_variant_provider_link CHECK ((((fulfillment_type = ANY (ARRAY['provider_code'::text, 'provider_topup'::text])) AND (provider_variant_id IS NOT NULL) AND (price_mode = 'commission'::text)) OR ((fulfillment_type = ANY (ARRAY['own_stock'::text, 'manual_chat'::text])) AND (provider_variant_id IS NULL) AND (price_mode = 'fixed'::text)))),
+    CONSTRAINT ck_variant_provider_link CHECK ((((fulfillment_type = ANY (ARRAY['provider_code'::text, 'provider_topup'::text])) AND (provider_variant_id IS NOT NULL)) OR ((fulfillment_type = ANY (ARRAY['own_stock'::text, 'manual_chat'::text])) AND (provider_variant_id IS NULL)))),
     CONSTRAINT product_variants_commission_pct_check CHECK ((commission_pct >= (0)::numeric)),
     CONSTRAINT product_variants_cost_amount_check CHECK ((cost_amount >= (0)::numeric)),
     CONSTRAINT product_variants_cost_currency_check CHECK ((cost_currency = ANY (ARRAY['USD'::bpchar, 'BOB'::bpchar]))),
@@ -818,13 +843,42 @@ CREATE TABLE public.products (
 
 
 --
+-- Name: provider_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.provider_accounts (
+    provider text NOT NULL,
+    display_name text NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    cost_currency text DEFAULT 'USD'::text NOT NULL,
+    credits_usd_rate numeric(14,6),
+    balance_amount numeric(14,4),
+    low_balance_threshold numeric(14,4),
+    balance_checked_at timestamp with time zone,
+    low_balance_alerted_at timestamp with time zone,
+    sync_interval_minutes integer DEFAULT 15 NOT NULL,
+    stale_after_intervals integer DEFAULT 3 NOT NULL,
+    has_webhooks boolean DEFAULT false NOT NULL,
+    idempotency_window_seconds integer,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_provider_accounts_rate CHECK (((cost_currency <> 'CREDITS'::text) OR (credits_usd_rate IS NOT NULL))),
+    CONSTRAINT provider_accounts_cost_currency_check CHECK ((cost_currency = ANY (ARRAY['USD'::text, 'CREDITS'::text]))),
+    CONSTRAINT provider_accounts_credits_usd_rate_check CHECK (((credits_usd_rate IS NULL) OR (credits_usd_rate > (0)::numeric))),
+    CONSTRAINT provider_accounts_idempotency_window_seconds_check CHECK (((idempotency_window_seconds IS NULL) OR (idempotency_window_seconds > 0))),
+    CONSTRAINT provider_accounts_provider_check CHECK ((provider ~ '^[a-z][a-z0-9_]{1,31}$'::text)),
+    CONSTRAINT provider_accounts_stale_after_intervals_check CHECK ((stale_after_intervals > 0)),
+    CONSTRAINT provider_accounts_sync_interval_minutes_check CHECK ((sync_interval_minutes > 0))
+);
+
+
+--
 -- Name: provider_orders; Type: TABLE; Schema: public; Owner: -
 --
 
 CREATE TABLE public.provider_orders (
     id uuid DEFAULT uuidv7() NOT NULL,
     order_item_id uuid NOT NULL,
-    provider text DEFAULT 'vemper'::text NOT NULL,
+    provider text NOT NULL,
     attempt_no integer DEFAULT 1 NOT NULL,
     idempotency_key text NOT NULL,
     external_order_id text,
@@ -850,7 +904,7 @@ CREATE TABLE public.provider_orders (
 CREATE TABLE public.provider_requests (
     id bigint NOT NULL,
     provider_order_id uuid,
-    provider text DEFAULT 'vemper'::text NOT NULL,
+    provider text NOT NULL,
     method text NOT NULL,
     endpoint text NOT NULL,
     status_code integer,
@@ -881,7 +935,7 @@ ALTER TABLE public.provider_requests ALTER COLUMN id ADD GENERATED ALWAYS AS IDE
 
 CREATE TABLE public.provider_sync_runs (
     id uuid DEFAULT uuidv7() NOT NULL,
-    provider text DEFAULT 'vemper'::text NOT NULL,
+    provider text NOT NULL,
     status text DEFAULT 'running'::text NOT NULL,
     items_seen integer,
     items_changed integer,
@@ -899,7 +953,7 @@ CREATE TABLE public.provider_sync_runs (
 
 CREATE TABLE public.provider_variants (
     id uuid DEFAULT uuidv7() NOT NULL,
-    provider text DEFAULT 'vemper'::text NOT NULL,
+    provider text NOT NULL,
     external_price_id text NOT NULL,
     external_product_id text,
     external_title text,
@@ -914,6 +968,10 @@ CREATE TABLE public.provider_variants (
     missing_since timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    image_public_id text,
+    image_hash text,
+    cost_source_amount numeric(14,4),
+    cost_source_currency character(3),
     CONSTRAINT provider_variants_cost_check CHECK ((cost >= (0)::numeric)),
     CONSTRAINT provider_variants_stock_check CHECK ((stock >= 0))
 );
@@ -1144,11 +1202,18 @@ CREATE VIEW public.v_variant_availability AS
                FROM public.stock_units su
               WHERE ((su.variant_id = v.id) AND (su.status = 'available'::text))))
             WHEN 'manual_chat'::text THEN true
-            ELSE COALESCE((pv.is_active AND (pv.missing_since IS NULL) AND ((pv.stock IS NULL) OR (pv.stock > 0))), false)
+            WHEN 'provider_code'::text THEN COALESCE((pv.is_active AND (pv.missing_since IS NULL) AND ((pv.stock IS NULL) OR (pv.stock > 0)) AND pa.enabled AND (pa.balance_amount IS NOT NULL) AND (pa.low_balance_threshold IS NOT NULL) AND (pa.balance_amount >= pa.low_balance_threshold) AND ((pv.additional_fields ->> 'is_trial'::text) IS DISTINCT FROM 'true'::text) AND (EXISTS ( SELECT 1
+               FROM public.provider_sync_runs r
+              WHERE ((r.provider = pv.provider) AND (r.status = 'ok'::text) AND (r.finished_at >= (now() - make_interval(mins => (pa.sync_interval_minutes * pa.stale_after_intervals)))))))), false)
+            WHEN 'provider_topup'::text THEN COALESCE((pv.is_active AND (pv.missing_since IS NULL) AND ((pv.stock IS NULL) OR (pv.stock > 0)) AND pa.enabled AND (pa.balance_amount IS NOT NULL) AND (pa.low_balance_threshold IS NOT NULL) AND (pa.balance_amount >= pa.low_balance_threshold) AND ((pv.additional_fields ->> 'is_trial'::text) IS DISTINCT FROM 'true'::text) AND (EXISTS ( SELECT 1
+               FROM public.provider_sync_runs r
+              WHERE ((r.provider = pv.provider) AND (r.status = 'ok'::text) AND (r.finished_at >= (now() - make_interval(mins => (pa.sync_interval_minutes * pa.stale_after_intervals)))))))), false)
+            ELSE false
         END) AS is_available
-   FROM ((public.product_variants v
+   FROM (((public.product_variants v
      JOIN public.products p ON ((p.id = v.product_id)))
-     LEFT JOIN public.provider_variants pv ON ((pv.id = v.provider_variant_id)));
+     LEFT JOIN public.provider_variants pv ON ((pv.id = v.provider_variant_id)))
+     LEFT JOIN public.provider_accounts pa ON ((pa.provider = pv.provider)));
 
 
 --
@@ -1473,6 +1538,14 @@ ALTER TABLE ONLY public.product_variants
 
 ALTER TABLE ONLY public.products
     ADD CONSTRAINT products_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: provider_accounts provider_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_accounts
+    ADD CONSTRAINT provider_accounts_pkey PRIMARY KEY (provider);
 
 
 --
@@ -1995,6 +2068,13 @@ CREATE INDEX ix_user_tokens_expires_at ON public.user_tokens USING btree (expire
 --
 
 CREATE INDEX ix_user_tokens_user_purpose ON public.user_tokens USING btree (user_id, purpose, created_at DESC);
+
+
+--
+-- Name: ix_users_created_at_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_users_created_at_id ON public.users USING btree (created_at DESC, id);
 
 
 --
@@ -2858,19 +2938,3 @@ ALTER TABLE ONLY public.webhook_events
 
 \unrestrict dbmate
 
-
---
--- Dbmate schema migrations
---
-
-INSERT INTO public.schema_migrations (version) VALUES
-    ('0001'),
-    ('0002'),
-    ('0003'),
-    ('0004'),
-    ('0005'),
-    ('0006'),
-    ('0007'),
-    ('0010'),
-    ('0011'),
-    ('0013');
