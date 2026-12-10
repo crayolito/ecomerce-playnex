@@ -5,9 +5,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { POST } from "../../src/app/api/internal/jobs/provider-tick/route.ts";
+import { POST as POST_SYNC } from "../../src/app/api/internal/jobs/provider-sync/route.ts";
 
-function request(authorization?: string): Request {
-  return new Request("http://localhost/api/internal/jobs/provider-tick", {
+function request(authorization?: string, path = "provider-tick"): Request {
+  return new Request(`http://localhost/api/internal/jobs/${path}`, {
     method: "POST",
     headers: authorization ? { authorization } : {},
   });
@@ -36,4 +37,14 @@ test("provider-tick: token de longitud distinta no filtra por timing", async () 
   process.env.CRON_SECRET = "super-secret";
   const res = await POST(request("Bearer super-secret-mas-largo"));
   assert.equal(res.status, 401);
+});
+
+test("provider-sync: sin Bearer o con secreto ausente → 401 sin tocar la BD", async () => {
+  process.env.CRON_SECRET = "super-secret";
+  const noAuth = await POST_SYNC(request(undefined, "provider-sync"));
+  assert.equal(noAuth.status, 401);
+
+  delete process.env.CRON_SECRET;
+  const missing = await POST_SYNC(request("Bearer super-secret", "provider-sync"));
+  assert.equal(missing.status, 401);
 });
