@@ -137,7 +137,10 @@ export function rateLimitEvidence(headers) {
   return found;
 }
 
-/** Config desde el entorno. `null` = falta la URL: no se inventa ni se adivina. */
+/**
+ * Config desde el entorno. `null` = falta la URL: no se inventa ni se adivina.
+ * @param {Record<string, string | undefined>} [env]
+ */
 export function readConfig(env = process.env) {
   const apiKey = (env.VEMPER_API_KEY ?? "").trim();
   const baseUrl = (env.VEMPER_API_BASE_URL ?? env.VEMPER_API_URL ?? "").trim();
