@@ -1,0 +1,338 @@
+/**
+ * U3 — importación de stock propio (AC-INV-1..9, AC-INV-13, AC-SEC-1..6).
+ * PG real, TX + ROLLBACK por test; la concurrencia usa dos conexiones+commit.
+ */
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { after, test } from "node:test";
+import type { Pool, PoolClient } from "pg";
+import {
+  ensureSchemaOnce,
+  isHappyPathAvailable,
+  openHarnessPool,
+  resolveTestDatabaseUrl,
+  withTestTransaction,
+} from "../../scripts/pg-test-harness.mjs";
+import { importStock } from "../../src/features/admin/application/import-stock.ts";
+import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
+import { decryptUnitPayload } from "../../src/features/admin/infra/crypto.ts";
+import { ERROR_HTTP_STATUS } from "../../src/lib/errors/codes.ts";
+import type { SessionDTO } from "../../src/lib/session/types.ts";
+
+const available = isHappyPathAvailable();
+let sharedPool: Pool | null = null;
+
+const KEY = randomBytes(32);
+function installKeyring(): void {
+  process.env.PLAYNEX_DATA_KEYRING = Buffer.concat([
+    Buffer.from([1]),
+    Buffer.from([1]),
+    KEY,
+  ]).toString("base64");
+}
+installKeyring();
+
+async function testPool(): Promise<Pool> {
+  if (!sharedPool) {
+    const url = resolveTestDatabaseUrl();
+    assert.ok(url);
+    ensureSchemaOnce(url);
+    sharedPool = await openHarnessPool(url);
+  }
+  return sharedPool;
+}
+
+after(async () => {
+  if (sharedPool) await sharedPool.end();
+});
+
+function savepointPool(c: PoolClient): AdminDeps["pool"] {
+  const wrapper = {
+    query: (text: string, params?: unknown[]) => {
+      if (text === "BEGIN") return c.query("SAVEPOINT imp");
+      if (text === "COMMIT") return c.query("RELEASE SAVEPOINT imp");
+      if (text === "ROLLBACK") return c.query("ROLLBACK TO SAVEPOINT imp");
+      return c.query(text, params);
+    },
+    release: () => {},
+  };
+  return {
+    connect: async () => wrapper,
+    query: (text: string, params?: unknown[]) => c.query(text, params),
+  } as unknown as AdminDeps["pool"];
+}
+
+function depsFor(client: PoolClient, session: SessionDTO | null): AdminDeps {
+  return {
+    getSession: async () => session,
+    getIp: async () => "203.0.113.10",
+    pool: savepointPool(client),
+    invalidate: () => {},
+    securitySink: () => {},
+  };
+}
+
+/** TX real (BEGIN/COMMIT) para el test de concurrencia entre conexiones. */
+function realDeps(pool: Pool, session: SessionDTO | null): AdminDeps {
+  return {
+    getSession: async () => session,
+    getIp: async () => null,
+    pool,
+    invalidate: () => {},
+    securitySink: () => {},
+  };
+}
+
+async function seedAdmin(c: PoolClient): Promise<SessionDTO> {
+  const userId = randomUUID();
+  await c.query(`INSERT INTO users (id, email, password_hash, role) VALUES ($1, $2, 'x', 'admin')`, [
+    userId,
+    `admin-${userId}@test.local`,
+  ]);
+  return { userId, role: "admin" };
+}
+
+async function seedVariant(
+  c: PoolClient,
+  fulfillmentType: "own_stock" | "manual_chat" = "own_stock",
+): Promise<{ productId: string; variantId: string }> {
+  const product = await c.query<{ id: string }>(
+    `INSERT INTO products (title, slug, status) VALUES ($1, $2, 'active') RETURNING id::text AS id`,
+    [`Producto ${randomUUID().slice(0, 8)}`, `p-${randomUUID()}`],
+  );
+  const variant = await c.query<{ id: string }>(
+    `INSERT INTO product_variants (product_id, name, fulfillment_type, price_mode, list_price)
+     VALUES ($1::uuid, $2, $3, 'fixed', 10) RETURNING id::text AS id`,
+    [product.rows[0].id, `Variante ${randomUUID().slice(0, 6)}`, fulfillmentType],
+  );
+  return { productId: product.rows[0].id, variantId: variant.rows[0].id };
+}
+
+async function unitCount(c: PoolClient, variantId: string): Promise<number> {
+  const result = await c.query<{ count: number }>(
+    `SELECT count(*)::int AS count FROM stock_units WHERE variant_id = $1::uuid`,
+    [variantId],
+  );
+  return result.rows[0].count;
+}
+
+test("una columna: 3 códigos ⇒ 3 unidades available cifradas y audit sin contenido", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const { variantId } = await seedVariant(c);
+    const result = await importStock(depsFor(c, admin), {
+      variantId,
+      text: "CODIGO-1\nCODIGO-2\nCODIGO-3\n",
+      filename: "lote.csv",
+    });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.deepEqual(
+      { total: result.data.total, valid: result.data.valid, rejected: result.data.rejected },
+      { total: 3, valid: 3, rejected: 0 },
+    );
+    assert.equal(await unitCount(c, variantId), 3);
+
+    const batch = await c.query<{ total_rows: number; valid_rows: number; rejected_rows: number }>(
+      `SELECT total_rows, valid_rows, rejected_rows FROM stock_import_batches WHERE id = $1::uuid`,
+      [result.data.batchId],
+    );
+    assert.deepEqual(batch.rows[0], { total_rows: 3, valid_rows: 3, rejected_rows: 0 });
+
+    const payload = await c.query<{ payload_enc: Buffer }>(
+      `SELECT payload_enc FROM stock_units WHERE variant_id = $1::uuid ORDER BY created_at LIMIT 1`,
+      [variantId],
+    );
+    assert.match(decryptUnitPayload(payload.rows[0].payload_enc), /"label":"Código","value":"CODIGO-1"/);
+
+    const audit = await c.query<{ action: string; after: Record<string, unknown> }>(
+      `SELECT action, after FROM audit_log WHERE entity_id = $1 AND action = 'stock.import'`,
+      [result.data.batchId],
+    );
+    assert.equal(audit.rows.length, 1);
+    assert.deepEqual(audit.rows[0].after, { total_rows: 3, valid_rows: 3, rejected_rows: 0 });
+    assert.doesNotMatch(JSON.stringify(audit.rows[0].after), /CODIGO/);
+  });
+});
+
+test("CSV con cabecera y comillas: labels de la cabecera y coma dentro de comillas", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const { variantId } = await seedVariant(c);
+    const result = await importStock(depsFor(c, admin), {
+      variantId,
+      text: 'Usuario,Clave\nana,"a,b"\nluis,c\n',
+    });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.data.valid, 2);
+
+    const payload = await c.query<{ payload_enc: Buffer }>(
+      `SELECT payload_enc FROM stock_units WHERE variant_id = $1::uuid ORDER BY created_at LIMIT 1`,
+      [variantId],
+    );
+    assert.match(
+      decryptUnitPayload(payload.rows[0].payload_enc),
+      /"fields":\[\{"label":"Clave","value":"a,b"\},\{"label":"Usuario","value":"ana"\}\]/,
+    );
+  });
+});
+
+test("filas inválidas no abortan el lote y el rechazo no lleva el valor", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const { variantId } = await seedVariant(c);
+    const secret = "X".repeat(2001);
+    const result = await importStock(depsFor(c, admin), {
+      variantId,
+      text: `OK-1\n${secret}\n\nOK-2\n`,
+    });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.data.total, 3);
+    assert.equal(result.data.valid, 2);
+    assert.equal(result.data.rejected, 1);
+    assert.equal(result.data.errors[0].reason, "VALUE_TOO_LONG");
+    assert.equal(result.data.valid + result.data.rejected, result.data.total);
+    assert.doesNotMatch(JSON.stringify(result.data.errors), /XXXX/);
+  });
+});
+
+test("duplicados intra e inter lote ⇒ DUPLICATE, nunca error de validación", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const { variantId } = await seedVariant(c);
+    const first = await importStock(depsFor(c, admin), { variantId, text: "A\nA\nB\n" });
+    assert.equal(first.ok, true);
+    if (!first.ok) return;
+    assert.deepEqual({ valid: first.data.valid, rejected: first.data.rejected }, { valid: 2, rejected: 1 });
+    assert.equal(first.data.errors[0].reason, "DUPLICATE");
+    assert.equal(await unitCount(c, variantId), 2);
+
+    const again = await importStock(depsFor(c, admin), { variantId, text: "A\nB\n" });
+    assert.equal(again.ok, true);
+    if (!again.ok) return;
+    assert.deepEqual({ valid: again.data.valid, rejected: again.data.rejected }, { valid: 0, rejected: 2 });
+    assert.ok(again.data.errors.every((row) => row.reason === "DUPLICATE"));
+    assert.equal(await unitCount(c, variantId), 2);
+  });
+});
+
+test("más de 1000 filas ⇒ STOCK_IMPORT_TOO_LARGE y cero escrituras", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const { variantId } = await seedVariant(c);
+    const text = Array.from({ length: 1001 }, (_, i) => `C-${i}`).join("\n");
+    const result = await importStock(depsFor(c, admin), { variantId, text });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(ERROR_HTTP_STATUS[result.error.code as "STOCK_IMPORT_TOO_LARGE"], 422);
+    assert.equal(await unitCount(c, variantId), 0);
+  });
+});
+
+test("variante no own_stock ⇒ 422; sin sesión 401; customer 403; campo extra 422", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const manual = await seedVariant(c, "manual_chat");
+    const notOwn = await importStock(depsFor(c, admin), { variantId: manual.variantId, text: "A" });
+    assert.equal(notOwn.ok, false);
+    if (!notOwn.ok) assert.equal(notOwn.error.code, "STOCK_VARIANT_NOT_OWN_STOCK");
+
+    const own = await seedVariant(c);
+    const anonymous = await importStock(depsFor(c, null), { variantId: own.variantId, text: "A" });
+    assert.equal(anonymous.ok, false);
+    if (!anonymous.ok) assert.equal(anonymous.error.code, "UNAUTHENTICATED");
+
+    const customer = await importStock(depsFor(c, { userId: randomUUID(), role: "customer" }), {
+      variantId: own.variantId,
+      text: "A",
+    });
+    assert.equal(customer.ok, false);
+    if (!customer.ok) assert.equal(customer.error.code, "FORBIDDEN");
+
+    const extra = await importStock(depsFor(c, admin), {
+      variantId: own.variantId,
+      text: "A",
+      status: "available",
+    } as never);
+    assert.equal(extra.ok, false);
+    if (!extra.ok) assert.equal(extra.error.code, "VALIDATION_FAILED");
+  });
+});
+
+test("sin keyring ⇒ CONFIG_MISSING y cero unidades/lotes (AC-INV-5)", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const { variantId } = await seedVariant(c);
+    delete process.env.PLAYNEX_DATA_KEYRING;
+    try {
+      const result = await importStock(depsFor(c, admin), { variantId, text: "A\nB" });
+      assert.equal(result.ok, false);
+      if (!result.ok) assert.equal(result.error.code, "CONFIG_MISSING");
+    } finally {
+      installKeyring();
+    }
+    assert.equal(await unitCount(c, variantId), 0);
+    const batches = await c.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM stock_import_batches WHERE variant_id = $1::uuid`,
+      [variantId],
+    );
+    assert.equal(batches.rows[0].count, 0);
+  });
+});
+
+test("concurrencia: dos importaciones simultáneas dejan exactamente una unidad", { skip: !available }, async () => {
+  const pool = await testPool();
+  // Fixtures de id fijo: `audit_log` es append-only y referencia al actor, así
+  // que el usuario/variante se conservan entre corridas (las unidades no).
+  const adminId = "00000000-0000-4000-8000-0000000000a4";
+  const productId = "00000000-0000-4000-8000-0000000000b4";
+  const variantId = "00000000-0000-4000-8000-0000000000c4";
+  const admin: SessionDTO = { userId: adminId, role: "admin" };
+  await pool.query(
+    `INSERT INTO users (id, email, password_hash, role) VALUES ($1, 'admin-stock-concurrency@test.local', 'x', 'admin')
+     ON CONFLICT (id) DO NOTHING`,
+    [adminId],
+  );
+  await pool.query(
+    `INSERT INTO products (id, title, slug, status) VALUES ($1, 'Concurrencia stock', 'concurrencia-stock', 'active')
+     ON CONFLICT (id) DO NOTHING`,
+    [productId],
+  );
+  await pool.query(
+    `INSERT INTO product_variants (id, product_id, name, fulfillment_type, price_mode, list_price)
+     VALUES ($1, $2, 'Concurrente', 'own_stock', 'fixed', 10)
+     ON CONFLICT (id) DO NOTHING`,
+    [variantId, productId],
+  );
+
+  const cleanup = async () => {
+    await pool.query(`DELETE FROM stock_units WHERE variant_id = $1::uuid`, [variantId]);
+    await pool.query(`DELETE FROM stock_import_batches WHERE variant_id = $1::uuid`, [variantId]);
+  };
+  await cleanup();
+
+  const run = () => importStock(realDeps(pool, admin), { variantId, text: "CONCURRENTE" });
+
+  try {
+    const [a, b] = await Promise.all([run(), run()]);
+    assert.equal(a.ok, true);
+    assert.equal(b.ok, true);
+    const valid = [a, b].reduce((sum, item) => sum + (item.ok ? item.data.valid : 0), 0);
+    assert.equal(valid, 1, "solo una importación inserta la unidad");
+    const count = await pool.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM stock_units WHERE variant_id = $1::uuid`,
+      [variantId],
+    );
+    assert.equal(count.rows[0].count, 1);
+  } finally {
+    await cleanup();
+  }
+});
