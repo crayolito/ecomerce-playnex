@@ -1,8 +1,8 @@
 import type { CheckoutPagoMocks } from "./checkout-pago.types";
 
 /**
- * Fuente única de mocks para selección de método y pantalla QR.
- * Sin PayPal en lógica Pagos (spec Won't).
+ * Fuente única de la lista de métodos de pago (copy + iconos).
+ * Sin PayPal en lógica Pagos (spec Won't). Sin datos de QR: salen de `payments`.
  */
 export const checkoutPagoMocks: CheckoutPagoMocks = {
   paymentMethods: [
@@ -17,7 +17,7 @@ export const checkoutPagoMocks: CheckoutPagoMocks = {
     {
       id: "qr-boliviano",
       name: "QR Boliviano",
-      description: "Escanear un código QR desde tu banco.",
+      description: "Pagar con un código QR desde tu banco.",
       icon: {
         kind: "image",
         src: "/placeholders/pay-qr.svg",
@@ -37,12 +37,6 @@ export const checkoutPagoMocks: CheckoutPagoMocks = {
       navigatesToQr: false,
     },
   ],
-  qrPayment: {
-    qrImageUrl: "/placeholders/qr-payment.svg",
-    movementId: "mock-mov-001",
-    description: "Pedido PlayNexStore",
-  },
-  countdownInitialSeconds: 1347,
 };
 
 export function methodsForCurrency(

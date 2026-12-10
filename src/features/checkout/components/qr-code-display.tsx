@@ -1,76 +1,60 @@
-"use client";
-
-import Image from "next/image";
-import { useEffect, useState } from "react";
-import type { QrPaymentProps } from "../../../../data/checkout-pago.types";
+import { formatRemaining } from "../../order-confirmation/lib/expiry-countdown";
 
 type QrCodeDisplayProps = {
-  /** Contrato completo para un solo punto de conexión API. */
-  payment: QrPaymentProps;
+  /** Payload determinístico del pago (`payments.qr_payload`): se muestra tal cual. */
+  displayPayload: string;
+  /** Segundos restantes ya calculados con el reloj inyectado; `null` = todavía sin tick. */
+  remainingSeconds: number | null;
+  expired: boolean;
 };
 
-function secondsRemaining(expiresAt: string, nowMs: number): number {
-  const end = Date.parse(expiresAt);
-  if (Number.isNaN(end)) return 0;
-  return Math.max(0, Math.floor((end - nowMs) / 1000));
-}
-
-function formatMmSs(totalSeconds: number): string {
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-}
-
 /**
- * Imagen QR + countdown visual.
- * Lee `qrImageUrl` y `expiresAt` del contrato; no hace fetch.
- *
- * Timer: setInterval en el browser solo para UI. No es un scheduler
- * de servidor ni job in-process (comentario para el gate sdd.paths).
+ * Código de pago + countdown (AC-SF-13). Presentacional puro: no lee el reloj, no hace
+ * fetch y no inventa una imagen de QR que el proveedor manual no entrega.
  */
-export function QrCodeDisplay({ payment }: QrCodeDisplayProps) {
-  // Initial 0; real value set via timeout/interval (avoids Date.now during prerender
-  // and sync setState in effect body).
-  const [remaining, setRemaining] = useState(0);
-
-  useEffect(() => {
-    // Visual countdown only (browser UI). Not a server/in-process job scheduler.
-    const tick = () => {
-      setRemaining(secondsRemaining(payment.expiresAt, Date.now()));
-    };
-    const immediate = window.setTimeout(tick, 0);
-    const id = window.setInterval(tick, 1000);
-
-    return () => {
-      window.clearTimeout(immediate);
-      window.clearInterval(id);
-    };
-  }, [payment.expiresAt]);
-
+export function QrCodeDisplay({
+  displayPayload,
+  remainingSeconds,
+  expired,
+}: QrCodeDisplayProps) {
   return (
-    <div
-      data-testid="qr-code-display"
-      className="flex flex-col items-center gap-4"
-    >
-      <div className="flex w-full max-w-xs items-center justify-center rounded-2xl border border-surface bg-surface p-4 shadow-elevate-sm sm:p-5">
-        <Image
-          src={payment.qrImageUrl}
-          alt="Código QR para pagar"
-          width={240}
-          height={240}
-          unoptimized
-          className="h-auto w-full max-w-[240px]"
-        />
+    <div data-testid="qr-code-display" className="flex flex-col items-center gap-4">
+      <div className="w-full max-w-md rounded-2xl border border-surface bg-surface p-4 shadow-elevate-sm sm:p-5">
+        <p className="text-xs font-medium uppercase tracking-wide text-muted">
+          Código de pago
+        </p>
+        <p className="mt-2 break-all font-mono text-sm leading-relaxed text-text select-all">
+          {displayPayload}
+        </p>
       </div>
 
-      <p
-        data-testid="qr-countdown"
-        className="inline-flex items-center gap-2 rounded-full border border-surface bg-surface px-4 py-2 text-lg font-semibold tabular-nums text-text shadow-elevate-sm sm:text-xl"
-        aria-live="polite"
-      >
-        <CountdownClockIcon />
-        <span>{formatMmSs(remaining)}</span>
-      </p>
+      {expired ? (
+        <p
+          data-testid="qr-expired"
+          role="status"
+          className="inline-flex items-center gap-2 rounded-full border border-danger/40 bg-danger/10 px-4 py-2 text-sm font-semibold text-danger"
+        >
+          El pago expiró
+        </p>
+      ) : remainingSeconds === null ? (
+        <p
+          data-testid="qr-countdown"
+          className="inline-flex items-center gap-2 rounded-full border border-surface bg-surface px-4 py-2 text-lg font-semibold tabular-nums text-text shadow-elevate-sm sm:text-xl"
+          aria-live="polite"
+        >
+          {/* Primer render (servidor e hidratación): sin `Date.now()` ni mismatch. */}
+          <span>—</span>
+        </p>
+      ) : (
+        <p
+          data-testid="qr-countdown"
+          className="inline-flex items-center gap-2 rounded-full border border-surface bg-surface px-4 py-2 text-lg font-semibold tabular-nums text-text shadow-elevate-sm sm:text-xl"
+          aria-live="polite"
+        >
+          <CountdownClockIcon />
+          <span>{formatRemaining(remainingSeconds)}</span>
+        </p>
+      )}
     </div>
   );
 }
