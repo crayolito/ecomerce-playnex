@@ -17,6 +17,7 @@ import {
   REFUND_ACTION_NOT_ALLOWED,
   REFUND_ALREADY_PROCESSED,
   REFUND_NOT_FOUND,
+  REFUND_REJECT_REASON_REQUIRED,
   VALIDATION_FAILED,
 } from "../../src/lib/errors/codes.ts";
 import { BusinessError } from "../../src/lib/errors/problem.ts";
@@ -27,6 +28,7 @@ import {
   createRefund,
 } from "../../src/features/payments/lib/refunds.ts";
 import { requestRefund } from "../../src/features/payments/lib/request-refund.ts";
+import { rejectRefundRequest } from "../../src/features/payments/lib/reject-refund.ts";
 import type { OrderReleasePort } from "../../src/features/payments/ports/order-release-port.ts";
 
 const released: OrderReleasePort = { isReleasedForRefund: async () => true };
@@ -863,5 +865,201 @@ test(
       await pool.query(`DELETE FROM orders WHERE id = $1`, [orderId]);
       await pool.query(`DELETE FROM wallets WHERE user_id = $1`, [userId]);
     }
+  },
+);
+
+test(
+  "AC-R-10/11: rechazo deja rejected + audit con motivo + job refund:<id>:rejected",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const admin = await seedUser(c, "admin");
+      const fixture = await seedFixture(c, {
+        userId: null,
+        lineTotals: ["7.00"],
+        paidBob: "7.00",
+      });
+      const refundId = await seedRequested(c, fixture, {
+        requestedByUserId: null,
+      });
+
+      const result = await rejectRefundRequest(c, {
+        refundId,
+        actorUserId: admin,
+        reason: "  comprobante inválido  ",
+        ip: "127.0.0.1",
+      });
+      assert.equal(result.status, "rejected");
+      assert.equal(result.amountBob, "7.00");
+
+      const row = await c.query<{
+        status: string;
+        processed_by: string;
+        processed_at: string | null;
+      }>(
+        `SELECT status, processed_by, processed_at::text AS processed_at
+         FROM refunds WHERE id = $1`,
+        [refundId],
+      );
+      assert.equal(row.rows[0].status, "rejected");
+      assert.equal(row.rows[0].processed_by, admin);
+      assert.ok(row.rows[0].processed_at);
+
+      const audit = await c.query<{ before: unknown; after: { reason: string } }>(
+        `SELECT before, after FROM audit_log
+         WHERE action = 'refund.reject' AND entity_id = $1`,
+        [refundId],
+      );
+      assert.equal(audit.rowCount, 1);
+      assert.deepEqual(audit.rows[0].before, { status: "requested" });
+      assert.equal(audit.rows[0].after.reason, "comprobante inválido");
+
+      const job = await c.query(
+        `SELECT 1 FROM jobs WHERE dedup_key = $1`,
+        [`refund:${refundId}:rejected`],
+      );
+      assert.equal(job.rowCount, 1);
+    });
+  },
+);
+
+test(
+  "AC-R-10: motivo vacío o de 301 caracteres ⇒ REFUND_REJECT_REASON_REQUIRED",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const admin = await seedUser(c, "admin");
+      const fixture = await seedFixture(c, {
+        userId: null,
+        lineTotals: ["4.00", "3.00"],
+        paidBob: "7.00",
+      });
+      const first = await seedRequested(c, fixture, {
+        itemIndex: 0,
+        requestedByUserId: null,
+      });
+      const second = await seedRequested(c, fixture, {
+        itemIndex: 1,
+        requestedByUserId: null,
+      });
+
+      for (const [refundId, reason] of [
+        [first, "   "],
+        [second, "x".repeat(301)],
+      ] as const) {
+        await assert.rejects(
+          () =>
+            rejectRefundRequest(c, {
+              refundId,
+              actorUserId: admin,
+              reason,
+              ip: null,
+            }),
+          (err: unknown) =>
+            err instanceof BusinessError &&
+            err.code === REFUND_REJECT_REASON_REQUIRED,
+        );
+      }
+      const rows = await c.query<{ status: string }>(
+        `SELECT status FROM refunds WHERE id = ANY($1::uuid[])`,
+        [[first, second]],
+      );
+      assert.deepEqual(
+        rows.rows.map((row) => row.status),
+        ["requested", "requested"],
+      );
+    });
+  },
+);
+
+test(
+  "AC-R-11: rechazar un refund ya done ⇒ REFUND_ALREADY_PROCESSED",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const userId = await seedUser(c);
+      const admin = await seedUser(c, "admin");
+      const fixture = await seedFixture(c, {
+        userId,
+        lineTotals: ["6.00"],
+        paidBob: "6.00",
+      });
+      const refundId = await seedRequested(c, fixture, {
+        requestedByUserId: userId,
+      });
+      await approveRefundRequest(c, {
+        refundId,
+        actorUserId: admin,
+        destination: "wallet",
+        ip: null,
+      });
+
+      await assert.rejects(
+        () =>
+          rejectRefundRequest(c, {
+            refundId,
+            actorUserId: admin,
+            reason: "tarde",
+            ip: null,
+          }),
+        (err: unknown) =>
+          err instanceof BusinessError &&
+          err.code === REFUND_ALREADY_PROCESSED,
+      );
+      const row = await c.query<{ status: string }>(
+        `SELECT status FROM refunds WHERE id = $1`,
+        [refundId],
+      );
+      assert.equal(row.rows[0].status, "done");
+    });
+  },
+);
+
+test(
+  "AC-R-13: el rechazo libera el ítem y una nueva solicitud pasa",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const admin = await seedUser(c, "admin");
+      const fixture = await seedFixture(c, {
+        userId: null,
+        lineTotals: ["9.00"],
+        paidBob: "9.00",
+      });
+      const refundId = await seedRequested(c, fixture, {
+        requestedByUserId: null,
+      });
+      await rejectRefundRequest(c, {
+        refundId,
+        actorUserId: admin,
+        reason: "duplicado",
+        ip: null,
+      });
+
+      const retry = await requestRefund(
+        c,
+        {
+          conversationId: fixture.conversationId,
+          orderId: fixture.orderId,
+          orderItemId: fixture.itemIds[0],
+          reason: "reintento",
+          requestedByUserId: null,
+        },
+        released,
+      );
+      assert.equal(retry.kind, "requested");
+      const rows = await c.query<{ status: string }>(
+        `SELECT status FROM refunds WHERE order_item_id = $1 ORDER BY created_at, id`,
+        [fixture.itemIds[0]],
+      );
+      assert.deepEqual(
+        rows.rows.map((row) => row.status),
+        ["rejected", "requested"],
+      );
+    });
   },
 );
