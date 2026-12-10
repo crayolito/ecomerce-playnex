@@ -209,11 +209,13 @@ Parecía que `$1` metía el `id` (primer param) en la columna `jsonb`. **Falso**
 
 ### D-07 ✅ (corregido) Fechas futuras fijas en tests de Admin
 
-`tests/admin/refund-queue.test.ts:175-186,220-251,300` y `tests/admin/orders-list.test.ts:108-110,172` siembran `2030-*`. Sobre una BD compartida y con consultas que comparan contra `now()`, el fixture deja de ser determinista cuando el reloj se acerque y ordena por un futuro que ninguna regla de negocio contempla. Corregido: ambos archivos usan `at(offset)` sobre una base fija de 2024 (mismo orden relativo, sin año lejano).
+`tests/admin/refund-queue.test.ts:175-186,220-251,300` y `tests/admin/orders-list.test.ts:108-110,172` siembran `2030-*`. Sobre una BD compartida y con consultas que comparan contra `now()`, el fixture deja de ser determinista cuando el reloj se acerque y ordena por un futuro que ninguna regla de negocio contempla. Corregido: ambos archivos usan `at(offset)` **relativo al ahora** (`now() + offset`). Un primer intento con base fija de 2024 puso el gate rojo: la BD de test es compartida y acumula filas con `now()`, y esas filas quedaban fuera de la primera página — el `2030` estaba ahí por eso. La fecha relativa mantiene el aislamiento sin fijar un año.
 
-### D-08 🟡 Flake de `AC-R1/R2` (`tests/cuenta/runtime.integration.test.ts:667`)
+### D-08 🟡 `AC-R1/R2`: no reproducido, hazard latente eliminado
 
-Hipótesis con evidencia: `nextIp()` (`:61-64`) cicla **250 IPs** (`ipCounter % 250`) mientras el limitador de reset es estado **en memoria del proceso** (`src/lib/rate-limit/memory-rate-limit.ts`). Cuando el archivo ejecuta suficientes casos —o el runner reutiliza el proceso— se repite una IP ya consumida en la ventana y el UC lanza `RATE_LIMITED`, que el test no espera. Confirmar con corridas repetidas antes de tocar; el fix correcto es IP única por test (UUID/`randomInt`), no ampliar la ventana.
+**Estado real:** 5 corridas del archivo y 3 de la suite completa quedaron verdes, así que **el flake no se reprodujo**. Lo que sí es verificable es el hazard que lo haría posible:
+
+Hipótesis: `nextIp()` (`:61-64`) cicla **250 IPs** (`ipCounter % 250`) mientras el limitador de reset es estado **en memoria del proceso** (`src/lib/rate-limit/memory-rate-limit.ts`). Cuando el archivo ejecuta suficientes casos —o el runner reutiliza el proceso— se repite una IP ya consumida en la ventana y el UC lanza `RATE_LIMITED`, que el test no espera. Se eliminó el hazard sin tocar la ventana del limitador: `nextIp()` ahora usa dos octetos de contador (`198.51.<bloque>.<host>`, idem el otro archivo), así que no hay reciclado de IP en ninguna corrida. Si el flake reaparece, la hipótesis ya no puede ser la colisión de bucket.
 
 ### D-09 🟡 `test:storefront` no es gate del recibo
 

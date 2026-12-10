@@ -22,13 +22,13 @@ import type { SessionDTO } from "../../src/lib/session/types.ts";
 
 
 /**
- * Fechas del fixture relativas a una base fija, nunca al reloj real ni a un año
- * lejano: sobre una BD compartida un "2030" deja de ser pasado cuando el reloj
- * se acerque y ordena por un futuro que ninguna regla de negocio contempla.
+ * Fechas del fixture relativas al ahora: la BD de test es compartida y acumula
+ * filas con `now()`, así que lo sembrado tiene que quedar por encima sin fijar
+ * un año lejano (un "2030" fijo deja de estar en el futuro cuando el reloj se
+ * acerca y ordena por un rango que ninguna regla de negocio contempla).
  */
-const BASE_TS = Date.UTC(2024, 0, 1, 10, 0, 0);
-function at(offset: number): string {
-  return new Date(BASE_TS + offset * 60_000).toISOString();
+function at(offsetMinutes: number): string {
+  return new Date(Date.now() + offsetMinutes * 60_000).toISOString();
 }
 
 const available = isHappyPathAvailable();
