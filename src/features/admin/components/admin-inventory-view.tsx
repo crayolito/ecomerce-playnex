@@ -1,17 +1,23 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import { useCallback, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "@/components/toast";
 import { importStockAction } from "../actions/import-stock";
 import { listInventoryAction } from "../actions/inventory";
 import type { InventoryDTO, InventoryVariantDTO } from "../application/list-inventory";
-import { ADMIN_CTA_CLASS, ADMIN_PAGE_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import {
+  ADMIN_CTA_CLASS,
+  ADMIN_INPUT_CLASS,
+  ADMIN_PAGE_CLASS,
+  ADMIN_SECONDARY_CTA_CLASS,
+} from "../lib/admin-ui";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminImportModal, type ImportSubmitInput } from "./admin-import-modal";
 import { DataTable } from "./data-table";
 
 const PAGE_LIMIT = 50;
+const SEARCH_DEBOUNCE_MS = 300;
 
 /**
  * AC-INV-10/11 — inventario real de variantes `own_stock`: conteos por estado,
@@ -23,7 +29,16 @@ export function AdminInventoryView({ initial }: { initial: InventoryDTO }) {
   const [nextCursor, setNextCursor] = useState<string | null>(initial.nextCursor);
   const [loadError, setLoadError] = useState<{ code: string; correlationId: string } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const [isPending, startTransition] = useTransition();
+  const searchTimer = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);
+    },
+    [],
+  );
 
   const columns = useMemo<ColumnDef<InventoryVariantDTO, unknown>[]>(
     () => [
@@ -81,37 +96,52 @@ export function AdminInventoryView({ initial }: { initial: InventoryDTO }) {
     [],
   );
 
-  const loadPage = useCallback((cursor: string | null) => {
-    startTransition(async () => {
-      const result = await listInventoryAction({
-        ...(cursor ? { cursor } : {}),
-        limit: PAGE_LIMIT,
+  /**
+   * Búsqueda y paginación SIEMPRE en servidor (AC-INV-10): filtrar en cliente
+   * sobre la página cargada esconde variantes que están en la página 2.
+   */
+  const fetchPage = useCallback(
+    (options: { q: string; cursor?: string | null; append: boolean }) => {
+      startTransition(async () => {
+        const result = await listInventoryAction({
+          ...(options.q ? { q: options.q } : {}),
+          ...(options.cursor ? { cursor: options.cursor } : {}),
+          limit: PAGE_LIMIT,
+        });
+        if (!result.ok) {
+          setLoadError(result.error);
+          return;
+        }
+        setLoadError(null);
+        setRows((current) => {
+          if (!options.append) return result.data.items;
+          const seen = new Set(current.map((row) => row.variantId));
+          return [...current, ...result.data.items.filter((row) => !seen.has(row.variantId))];
+        });
+        setNextCursor(result.data.nextCursor);
       });
-      if (!result.ok) {
-        setLoadError(result.error);
-        return;
-      }
-      setLoadError(null);
-      setRows((current) => {
-        const seen = new Set(current.map((row) => row.variantId));
-        return [...current, ...result.data.items.filter((row) => !seen.has(row.variantId))];
-      });
-      setNextCursor(result.data.nextCursor);
-    });
-  }, []);
+    },
+    [],
+  );
 
-  const reload = useCallback(() => {
-    startTransition(async () => {
-      const result = await listInventoryAction({ limit: PAGE_LIMIT });
-      if (!result.ok) {
-        setLoadError(result.error);
-        return;
-      }
-      setLoadError(null);
-      setRows(result.data.items);
-      setNextCursor(result.data.nextCursor);
-    });
-  }, []);
+  const loadPage = useCallback(
+    (cursor: string | null) => fetchPage({ q: query.trim(), cursor, append: true }),
+    [fetchPage, query],
+  );
+
+  const reload = useCallback(
+    () => fetchPage({ q: query.trim(), append: false }),
+    [fetchPage, query],
+  );
+
+  function onQueryChange(value: string) {
+    setQuery(value);
+    if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);
+    searchTimer.current = window.setTimeout(() => {
+      searchTimer.current = null;
+      fetchPage({ q: value.trim(), append: false });
+    }, SEARCH_DEBOUNCE_MS);
+  }
 
   const variants = useMemo(
     () =>
@@ -155,23 +185,38 @@ export function AdminInventoryView({ initial }: { initial: InventoryDTO }) {
         </ConfigAlert>
       ) : null}
 
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor="inventory-search" className="sr-only">
+          Buscar producto o variante
+        </label>
+        <input
+          id="inventory-search"
+          type="search"
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+          placeholder="Buscar producto o variante…"
+          className={`${ADMIN_INPUT_CLASS} max-w-sm`}
+          data-testid="admin-inventory-search"
+        />
+        {query.trim() ? (
+          <span className="text-xs text-muted" aria-live="polite">
+            Filtrando por “{query.trim()}” en el servidor
+          </span>
+        ) : null}
+      </div>
+
       <DataTable
         data={rows}
         columns={columns}
         getRowId={(row) => row.variantId}
         status={isPending ? "loading" : "ready"}
         empty={{
-          title: "Sin inventario",
-          body: "No hay variantes de stock propio para mostrar.",
+          title: query.trim() ? "Sin coincidencias" : "Sin inventario",
+          body: query.trim()
+            ? "Ninguna variante de stock propio coincide con la búsqueda."
+            : "No hay variantes de stock propio para mostrar.",
           ctaLabel: "Importar códigos",
           onCtaClick: () => setImportOpen(true),
-        }}
-        globalFilterFn={(row, _id, q) => {
-          const needle = q.toLowerCase();
-          return (
-            row.original.productTitle.toLowerCase().includes(needle) ||
-            row.original.variantName.toLowerCase().includes(needle)
-          );
         }}
         testId="admin-inventory-table"
       />

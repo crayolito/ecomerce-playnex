@@ -44,6 +44,8 @@ export type InventoryDTO = {
 const pageSchema = z.strictObject({
   cursor: z.string().max(160).optional(),
   limit: z.number().int().min(1).max(100).default(50),
+  /** Búsqueda server-side por producto o variante (allowlist: solo el texto). */
+  q: z.string().trim().max(80).optional(),
 });
 
 const unitsSchema = z.strictObject({
@@ -119,6 +121,7 @@ export async function listInventory(
     const page = await readInventoryVariants(db, {
       cursor: parsed.data.cursor ? decodeCursor(parsed.data.cursor) : undefined,
       limit: parsed.data.limit,
+      ...(parsed.data.q ? { q: parsed.data.q } : {}),
     });
     return {
       items: page.items.map(toVariantDTO),

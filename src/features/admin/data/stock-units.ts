@@ -82,13 +82,20 @@ function toVariantRow(row: VariantDbRow): StockVariantRow {
  */
 export async function readInventoryVariants(
   db: DB,
-  input: { cursor?: StockVariantCursor; limit: number },
+  input: { cursor?: StockVariantCursor; limit: number; q?: string },
 ): Promise<{ items: StockVariantRow[]; nextCursor: StockVariantCursor | null }> {
   const params: unknown[] = [];
   let keyset = "";
+  let search = "";
+  // `strpos` en vez de `ILIKE '%…%'`: el `%`/`_` del usuario no es wildcard.
+  if (input.q) {
+    params.push(input.q);
+    search = ` AND (strpos(lower(p.title), lower($${params.length})) > 0
+                 OR strpos(lower(v.name), lower($${params.length})) > 0)`;
+  }
   if (input.cursor) {
     params.push(input.cursor.position, input.cursor.id);
-    keyset = ` AND (v.position, v.id) > ($1::int, $2::uuid)`;
+    keyset = ` AND (v.position, v.id) > ($${params.length - 1}::int, $${params.length}::uuid)`;
   }
   params.push(input.limit + 1);
 
@@ -109,7 +116,7 @@ export async function readInventoryVariants(
        LEFT JOIN counts c ON c.variant_id = v.id
       WHERE v.fulfillment_type = 'own_stock'
         AND v.deleted_at IS NULL
-        AND p.deleted_at IS NULL${keyset}
+        AND p.deleted_at IS NULL${search}${keyset}
       ORDER BY v.position ASC, v.id ASC
       LIMIT $${params.length}`,
     params,

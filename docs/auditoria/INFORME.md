@@ -187,9 +187,9 @@ const sql = set.sql.replace(/\binput_schema = (\$\d+)/, "input_schema = $1::json
 
 Parecía que `$1` metía el `id` (primer param) en la columna `jsonb`. **Falso**: en `String.replace`, `$1` es el **grupo capturado** de la regex, o sea el placeholder real (`$N`), y el resultado es `input_schema = $N::jsonb`. Verificado ejecutando el camino completo (`updateVariant` creando y cambiando `inputSchema`): pasa y guarda el jsonb correcto. Se agrega test de regresión (`tests/catalogo/admin-catalog.test.ts`, "A3 regression: updateVariant con inputSchema…") para que un futuro "limpiar el `$1`" no rompa el cast.
 
-### D-02 🟠 Inventario: búsqueda en cliente sobre la página cargada
+### D-02 ✅ (corregido) Inventario: búsqueda en cliente sobre la página cargada
 
-`src/features/admin/components/admin-inventory-view.tsx:169-175` define `globalFilterFn` que filtra **en memoria** los `rows` ya cargados. Con paginación keyset de 50 (`:13`) el usuario busca y "no encuentra" variantes que existen en la página 2. Falta búsqueda server-side con debounce (constitución → Frontend: componentes de datos).
+`src/features/admin/components/admin-inventory-view.tsx:169-175` define `globalFilterFn` que filtra **en memoria** los `rows` ya cargados. Con paginación keyset de 50 (`:13`) el usuario busca y "no encuentra" variantes que existen en la página 2. Corregido: `q` viaja a `readInventoryVariants` (strpos parametrizado, sin semántica de comodines), validado por zod (≤80) y la vista debouncea 300 ms y resetea el cursor. Test cubre título, nombre de variante, case-insensitive, `%` literal y largo excedido.
 
 ### D-03 🟠 El selector de variante del import solo ve la página cargada
 
