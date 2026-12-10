@@ -1,7 +1,7 @@
 # Spec — Storefront (camino de venta real)
 
 > Fuente: `specs/storefront/explore.md` (riesgo **ALTO**, camino crítico de dinero) + decisiones del dev 2026-12-08.
-> **Checkpoint DEV: APROBADO** — spec sellada 2026-12-09 (autorización explícita del DEV a este agente; hash vigente en la línea final del archivo).
+> **Checkpoint DEV: PENDIENTE de re-sello** — spec sellada 2026-12-09 (`sha256:312ffa15809c`) y **enmendada** el 2026-12-10 (enmienda 7, `link` con el read-model de Cuenta); el hash anterior quedó invalidado.
 > Esta feature construye el **borde** de la venta real. El núcleo de dinero ya existe y está probado nivel 3; lo que falta es la superficie HTTP, el carrito real y la UI que consume datos reales.
 >
 > **Enmienda 3 (2026-12-08) — vinculante.** Corrige: (a) coherencia de rutas de pago (método se elige en `/checkout/pago` **sin token**); (b) headers por `src/proxy.ts` con matcher obligatorio (Storefront es dueño); (c) catálogo de errores 22 + `UNAUTHENTICATED` = 23 + fallback; (d) **SUPERADO por la enmienda 4**: el borde descarta (`strip`) los campos prohibidos, no los rechaza; (e) `claim` con email incorrecto = `ORDER_NOT_FOUND` (V4); (f) `D-STOCK-PAID` **CERRADA** (V7); (g) carrito **sin moneda** (se decide en quote/create); (h) IP por helper/proxy confiable (V1); (i) semántica de fallo de pago sin ambigüedad; (j) Pagos **todavía no** persiste `qr_payload` (V5) → la unidad sigue; (k) DTO de entrega propiedad de Entrega; (l) dependencia explícita de la confirmación admin de QR; (m) `inputData` no secreto con límites.
@@ -14,8 +14,14 @@
 >
 > **Enmienda 6 «reembolso por ítem» (2026-12-09, decisión DEV — vinculante).** (a) **Email del invitado obligatorio** en front (`/checkout/pago`) y `createOrder` (AC-SF-32; `ck_order_buyer` ya lo garantiza en backend) + **correo de confirmación del pedido** con link `/pedido/[token]` e instrucciones si falla el pago, por el puerto `TransactionalEmail` (dueño Checkout, post-commit). (b) **Estado de reembolso por ítem** en `/pedido/[token]` (AC-SF-33): texto simple `solicitado / aprobado / completado / rechazado`, **sin** motivo interno de rechazo (solo `audit_log`), botón por ítem (superficie dueño: `specs/entrega-chat` AC-C15). (c) **Códigos nuevos** en el catálogo de copy en español: `REFUND_ITEM_NOT_IN_ORDER`, `REFUND_ITEM_ALREADY_ACTIVE`, `REFUND_EXCEEDS_ITEM_PAID`. (d) **Umbrales antifraude** se configuran desde el Admin (`fraud_settings`, pantalla CFG — AC-CFG-7 de `specs/admin`), **nunca por env** (go-live). El sello previo `sha256:c1877d15a757` quedó invalidado; **re-sellado 2026-12-09** (autorización explícita del DEV a este agente; hash vigente en la línea final del archivo).
 
+> **Enmienda 7 (2026-12-10) — vinculante (ciclo 2 de Cuenta).** (a) **`link` deja de esperar a Acceso:** `emailVerified` se lee del **read-model de Cuenta** (`AccountSettingsDTO.emailVerified` vía `loadAccountSettings`), no de `SessionDTO`. Acceso está **sellado** (`SessionDTO { userId, role }`, `src/lib/session/types.ts:1-2`) y no se toca. (b) El guard de `src/app/api/orders/[token]/link/route.ts` pasa a resolver el flag con `loadAccountSettings(pool, session.userId)` y lo entrega a `linkGuestOrderToUser({ …, emailVerified })` (`order-access.ts:233-241`), que ya lo recibe como input: **no** cambia la firma del dominio ni los códigos de error. (c) `settings === null` (usuario borrado/inexistente) ⇒ `emailVerified = false` ⇒ `403 EMAIL_NOT_VERIFIED` (fail-closed). (d) `AC-SF-21` se reescribe con el camino verificado; `AC-SF-24` **no cambia** (no hay códigos nuevos). El sello previo `sha256:312ffa15809c` queda **invalidado** por esta enmienda; re-sellar **solo el DEV**: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/storefront`.
+
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
+Lectura: src/lib/account/dto/types.ts 725c6b66
+Lectura: src/lib/account/queries/account-summary.ts 382b7215
+Lectura: src/app/api/orders/[token]/link/route.ts 62d6b3be
+Lectura: src/features/checkout/lib/order-access.ts f12be490
 
 ## Paths en scope
 
@@ -103,9 +109,11 @@ Que un comprador real complete **PDP → carrito → checkout → pago → segui
 - `Idempotency-Key` obligatorio (header). La clave se genera por intento de compra y se reutiliza en reintentos; si el carrito cambia, se genera nueva. Scope/TTL ya existen (`idempotency.ts:7-8`, 24 h).
 - Turnstile solo para invitado (create + recover), falla cerrada, según `specs/checkout/spec.md:40,44,79-80`.
 
-### D8 — `link` falla cerrado hasta que Acceso exponga verificación
+### D8 — `link` verifica el email con el read-model de Cuenta (Acceso sellado)
 
-- `SessionDTO` no tiene `emailVerified` (`src/lib/session/types.ts:1-2`). El endpoint existe y responde `403 EMAIL_NOT_VERIFIED` hasta que Acceso exponga el flag. No se implementa verificación acá.
+- `SessionDTO` **no** tiene `emailVerified` (`src/lib/session/types.ts:1-2`) y Acceso está **sellado**: no se toca. El flag se lee del read-model de Cuenta: **`AccountSettingsDTO.emailVerified`** (`src/lib/account/dto/types.ts:58-63`) vía **`loadAccountSettings(db, userId)`** (`src/lib/account/queries/account-summary.ts:55-73`), que lo deriva de `users.email_verified_at`.
+- El guard vive en `POST /api/orders/[token]/link`: `loadAccountSettings(pool, session.userId)` → `linkGuestOrderToUser({ …, emailVerified })` (`order-access.ts:233-241`). `null` (usuario inexistente/borrado) ⇒ `emailVerified = false` ⇒ **fail-closed** `403 EMAIL_NOT_VERIFIED`. La verificación del correo (envío/consumo del token) sigue siendo de Acceso/Cuenta, **fuera** de esta feature; Storefront solo **lee** el flag del propio `session.userId` (sin IDOR: no recibe un `userId` de cliente).
+- No hay códigos de error nuevos: `EMAIL_NOT_VERIFIED` (403) y `UNAUTHENTICATED` (401) ya están en el catálogo (AC-SF-24).
 
 ## MoSCoW
 
@@ -127,7 +135,7 @@ Que un comprador real complete **PDP → carrito → checkout → pago → segui
 
 ### Should
 
-1. `POST /api/orders/[token]/link` (fail-closed `EMAIL_NOT_VERIFIED`).
+1. `POST /api/orders/[token]/link` (verifica `emailVerified` del read-model de Cuenta; sin sesión `401`, sin verificar `403`).
 2. Página `/pedido/recuperar` que use `recover` (Turnstile) y liste los últimos 10.
 3. Badge de cantidad en el header y contador de líneas en `/carrito`.
 4. Vaciar carrito desde `/carrito` y desde el resumen del pedido confirmado.
@@ -153,13 +161,13 @@ Que un comprador real complete **PDP → carrito → checkout → pago → segui
 
 | Dueño | Qué aporta / bloquea | Evidencia |
 |---|---|---|
-| **Acceso** | `getSession()` → `SessionDTO { userId, role }`. **No** aporta `emailVerified` todavía → `link` bloqueado. Login/registro fuera de esta feature. | `src/lib/session/get-session.ts:29-41`, `types.ts:1-2`; `specs/acceso/spec.md` |
+| **Acceso** | `getSession()` → `SessionDTO { userId, role }`. **No** aporta `emailVerified` (decisión sellada, no se toca): el flag se lee de Cuenta (enmienda 7). Login/registro fuera de esta feature. | `src/lib/session/get-session.ts:29-41`, `types.ts:1-2`; `specs/acceso/spec.md` |
 | **Pagos** | `StartPaymentPort` real, `payments` (estados, `expires_at`, `qr_payload`, `checkout_url`), `confirmPayment`, QR BOB **manual**. Esta feature **no** implementa proveedores. **`start-payment.ts` hoy NO persiste `qr_payload`/`provider_ref` para `qr_bob`** (solo binance: `start-payment.ts:78-110`; `createPayment` devuelve `providerRef: null`: `create-payment.ts:135-140`) → la unidad T13 (diff mínimo en Pagos) sigue vigente. | `src/features/payments/lib/start-payment.ts:49`, `create-payment.ts:110-140`, `qr-bob.ts:17-32` |
 | **Entrega** | **Dueña de `OrderDeliveryViewDTO` y de su lector** (`OrderDeliveryItemDTO`/`OrderDeliveryViewDTO`, `specs/entrega-chat/spec.md` §4). El **puerto real ya existe en `main`**: `src/features/entrega/ports/order-delivery-view-port.ts` (enmienda 5, B4 — `getOrderDeliveryView(input): Promise<OrderDeliveryViewDTO>`, implementado por `get-order-delivery-view.ts`). Storefront **lo importa y consume**; **no** crea un `order-delivery-view-port.ts` propio ni un stub: en tests usa el tipo del puerto con un adapter de test que responde `content: null`. El descifrado de `deliveries.content_enc` sigue siendo de Entrega. | `src/features/entrega/ports/order-delivery-view-port.ts` (AC-E18), `specs/entrega-chat/spec.md` §4, design §3 |
 | **Catálogo** | `resolveUnitPrice` (`ResolvedUnitPrice`), FX USD→BOB, disponibilidad de variante. | `src/features/product-detail/lib/price-resolver.ts`, `price-fx.ts` |
 | **Antifraude** | `assertCheckoutAllowed` ya invocado por `createOrder`; esta feature no cambia umbrales. | `create-order.ts:189-195` |
 | **Admin** | **Dependencia dura de venta:** confirma QR BOB manual (`adminConfirmQrBobPayment`, `qr-bob.ts:39-87`). Hoy **no tiene caller de producción** (solo tests, V3): la pantalla "Pagos por confirmar" + action wrapper son de Admin/ORD (enmienda 3 de `specs/admin`). Sin esa superficie, un `qr_bob` queda `pending` para siempre → **no hay venta de punta a punta**. También atiende la cola de reembolsos. | `qr-bob.ts:39-87`, `tests/pagos/qr-bob.test.ts:16,80-89` |
-| **Cuenta** | Rutas con token `/verificar-correo` y `/recuperar-contrasena` (el reset vive bajo `recuperar-contrasena`; no existe `/reset`) necesitan el mismo `no-store`/`no-referrer`. Se agregan al matcher de `src/proxy.ts` de esta feature; Cuenta **no** crea otro mecanismo. | `specs/cuenta/spec.md` §Dependencias, design §11.2 |
+| **Cuenta** | Rutas con token `/verificar-correo` y `/recuperar-contrasena` (el reset vive bajo `recuperar-contrasena`; no existe `/reset`) necesitan el mismo `no-store`/`no-referrer`. Se agregan al matcher de `src/proxy.ts` de esta feature; Cuenta **no** crea otro mecanismo. **Read-model de verificación (enmienda 7):** expone `AccountSettingsDTO.emailVerified` con `loadAccountSettings(db, userId)`; Storefront lo **consume en lectura** para `link` (AC-SF-21). | `specs/cuenta/spec.md` §Dependencias, design §11.2; `src/lib/account/dto/types.ts:58-63`, `src/lib/account/queries/account-summary.ts:55-73` |
 
 ## Requisitos de go-live
 
@@ -194,7 +202,7 @@ Que un comprador real complete **PDP → carrito → checkout → pago → segui
 | **AC-SF-18** | Un **único** `src/proxy.ts` (dueño Storefront) aplica `Referrer-Policy: no-referrer` + `Cache-Control: no-store` con matcher obligatorio `/pedido/:path*`, `/checkout/pago/:path*`, `/api/orders/:path*` y, por dependencia, `/verificar-correo/:path*` + `/recuperar-contrasena/:path*`. Evidencia: test HTTP que cubre **HTML y payload RSC** (`?_rsc=`) de cada path y un path fuera del matcher (control negativo). Si la respuesta dinámica pisa `Cache-Control`, se traslada el matcher a `headers()` de `next.config.ts` y se re-ejecuta el mismo test. |
 | **AC-SF-19** | `POST /api/orders/recover` con Turnstile + 5/h: email inexistente → `200` con lista vacía (nunca revela existencia); email existente → hasta 10 pedidos. |
 | **AC-SF-20** | Claim (alineado al código real, V4): sesión dueña → `conversationId` (idempotente, reutiliza la abierta); usuario B sobre pedido de A → `404 ORDER_NOT_FOUND`; invitado con **email incorrecto** → `404 ORDER_NOT_FOUND` (`order-access.ts:184-186`), **mismo** código que "no existe", sin datos del pedido y sin distinguir existencia. `GUEST_EMAIL_MISMATCH` **no** se usa en este flujo. |
-| **AC-SF-21** | Link: sin sesión → `401 UNAUTHENTICATED`; con sesión sin `emailVerified` → `403 EMAIL_NOT_VERIFIED` (fail-closed). |
+| **AC-SF-21** | Link (**enmienda 7**): sin sesión → `401 UNAUTHENTICATED`; con sesión cuyo `AccountSettingsDTO.emailVerified` = `false` (o `loadAccountSettings` = `null`) → `403 EMAIL_NOT_VERIFIED` (fail-closed); con sesión y `emailVerified` = `true` → vincula el pedido de invitado del token (la autoridad es la posesión del token, igual que la lectura: `linkGuestOrderToUser` no compara email) y responde `200 { data: { linked: true } }`; pedido ya vinculado o inexistente → `404 ORDER_NOT_FOUND`. El flag sale de Cuenta (`loadAccountSettings`, `src/lib/account/queries/account-summary.ts:55-73`), **nunca** de un campo del body ni de `SessionDTO`. Evidencia: test del route con un adapter/fake de `loadAccountSettings` (true/false/null) y un pedido real en PG. |
 | **AC-SF-22** | CTA del PDP: click agrega la línea (con `variantId`, cantidad e `inputData` de los campos requeridos) y navega a `/carrito`; ningún flujo navega a `/pedido/{slug}`. |
 | **AC-SF-23** | Moneda: `formatVariantPrice` exige moneda (sin default); carrito/checkout/pago/pedido usan solo `src/lib/currency/money.ts`; grep de `formatBs|formatUsdFace|formatUsdtFromBs` en esas vistas = 0; QR BOB muestra Bs y Binance muestra USD, cada uno con la moneda del pedido. |
 | **AC-SF-24** | Catálogo de errores: **23 códigos** = los 22 aplicables al camino de venta + `UNAUTHENTICATED` (el 401 que exige AC-SF-21), todos con copy en español, más un **fallback genérico** para códigos desconocidos ("Algo salió mal. Probá de nuevo."). Un test recorre la lista cerrada y falla si falta uno; otro test pasa un código inventado y exige el fallback; la UI nunca muestra `detail` crudo del servidor. |
@@ -279,7 +287,7 @@ Fuente de códigos: `src/lib/errors/codes.ts:1-41`; HTTP: `ERROR_HTTP_STATUS` (`
 | `payment_methods.currency='USDT'` vs `orders.currency='USD'` | Falta comparación método↔orden | Storefront mapea por **código**, no por la columna `currency`; la inconsistencia queda registrada como deuda de Pagos. |
 | QR BOB **manual** (admin confirma) | El usuario no ve confirmación automática | Copy explícito: "un administrador va a confirmar tu pago"; sin promesa de detección automática. |
 | Rate limit in-memory, 1 réplica | En multi-instancia no limita global | **Won't** en esta feature; se declara. |
-| `link` bloqueado por Acceso | Un invitado no puede vincular su pedido | Fail-closed `EMAIL_NOT_VERIFIED`; dependencia declarada. |
+| `link` sin `emailVerified` en sesión | Un invitado no verificado no puede vincular su pedido | Fail-closed `EMAIL_NOT_VERIFIED`; el flag se obtiene del read-model de Cuenta (`loadAccountSettings`), no de Acceso (enmienda 7). |
 | Quote vs create: dos rutas de resolución de precio | Divergencia silenciosa | Ambas llaman las **mismas** funciones (`resolveUnitPrice`, `loadLatestUsdToBobRate`, `totalFromSubtotalCents`); contract test compara quote contra total de create en el mismo carrito. |
 | `content` de entrega siempre `null` | La confirmación no muestra credenciales todavía | Dependencia de Entrega; el DTO ya tiene el campo. |
 
@@ -306,10 +314,11 @@ Fuente de códigos: `src/lib/errors/codes.ts:1-41`; HTTP: `ERROR_HTTP_STATUS` (`
 9. `specs/checkout/spec.md:30` lista 10 códigos; el catálogo real tiene **22 aplicables al camino de venta + `UNAUTHENTICATED` = 23** (AC-SF-24). Esta spec cubre los 23 + fallback.
 10. `specs/storefront/design.md` declaraba un `order-delivery-view.ts` propio; el dueño del DTO/lector es **Entrega** (enmienda 3). Se elimina el duplicado (S11). **Enmienda 5 (B4):** el puerto real `src/features/entrega/ports/order-delivery-view-port.ts` ya está en `main` y se reutiliza; el stub/plantilla de `order-confirmation/lib/order-delivery-view-port.ts` quedó eliminado de tasks/design. El sello previo `10d70f48be56` quedó invalidado por las enmiendas 3/4; el `c1877d15a757` queda invalidado por la 5 (ver cabecera).
 11. La spec pre-enmienda fijaba carrito monomoneda y `/checkout/pago/[token]` como pantalla de método; ambas se corrigen (D1/D3). El sello previo queda invalidado (ver cabecera).
+12. **Deriva por la enmienda 7 (2026-12-10):** `specs/storefront/design.md:187` y `tasks.md:105` todavía describen `linkGuestOrderToUser({ emailVerified: false })` hardcodeado. El contrato vigente es D8/AC-SF-21 (leer `AccountSettingsDTO.emailVerified` con `loadAccountSettings`). Se alinean al implementar la unidad de `link`; no se tocaron en esta enmienda para no reescribir design/tasks antes de que el dev selle.
 
 ## Fuera de alcance
 
-- Login, registro, recuperación de contraseña y verificación de email (dueño: `specs/acceso`).
+- Login, registro, recuperación de contraseña y **emisión/consumo** de la verificación de email (dueño: `specs/acceso`/`specs/cuenta`). Storefront solo **lee** el flag ya verificado del read-model de Cuenta para `link` (enmienda 7).
 - Proveedores de pago, webhooks, refunds y conciliación (dueño: `specs/pagos`).
 - Fulfillment, chat de entrega y descifrado de credenciales (dueño: `specs/entrega-chat`).
 - Configuración de admin, umbrales antifraude y cola de reembolsos (dueño: `specs/admin`, `specs/antifraude`). **Enmienda por ítem (2026-12-09):** los umbrales antifraude se configuran desde el **Admin** (`fraud_settings`, pantalla CFG/AC-CFG-7) — **nunca por env**.
@@ -317,9 +326,9 @@ Fuente de códigos: `src/lib/errors/codes.ts:1-41`; HTTP: `ERROR_HTTP_STATUS` (`
 
 ---
 
-Checkpoint DEV: **APROBADO** (sellado 2026-12-09; hash vigente en la línea de sello).
+Checkpoint DEV: **PENDIENTE de re-sello** — la enmienda 7 (2026-12-10) cambió el cuerpo e invalidó el sello `sha256:312ffa15809c`. Re-sella **solo el DEV** con `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/storefront`.
 
 
-📚 Referencias cargadas: constitution-codigo.mdc, constitution-fases.mdc, frontend-layers.mdc, specs/storefront/explore.md, specs/checkout/spec.md, specs/pagos/spec.md, specs/entrega-chat/spec.md, src/lib/errors/codes.ts, src/features/checkout/lib/{create-order,ports,order-access,rate-limit,method-matrix}.ts, src/features/payments/lib/{start-payment,create-payment,qr-bob}.ts, db/migrations/{0001_baseline,0004_checkout,0005_pagos}.sql, node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md
+📚 Referencias cargadas: constitution-codigo.mdc, constitution-fases.mdc, frontend-layers.mdc, specs/storefront/explore.md, specs/checkout/spec.md, specs/pagos/spec.md, specs/entrega-chat/spec.md, specs/cuenta/spec.md, src/lib/errors/codes.ts, src/features/checkout/lib/{create-order,ports,order-access,rate-limit,method-matrix}.ts, src/features/payments/lib/{start-payment,create-payment,qr-bob}.ts, db/migrations/{0001_baseline,0004_checkout,0005_pagos}.sql, node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md, src/lib/account/dto/types.ts, src/lib/account/queries/account-summary.ts, src/app/api/orders/[token]/link/route.ts (enmienda 7)
 
-Aprobado por dev: 2026-12-09 sha256:312ffa15809c
+Aprobado por dev: PENDIENTE
