@@ -1,63 +1,52 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import type {
-  CartItem as CartItemModel,
-  CartPromotion,
-} from "../../../../data/cart-view.types";
 import type { StoreCurrency } from "@/lib/currency/store-currency";
-import { computeCartTotals } from "../lib/cart-totals";
+import type { CartTotals } from "../lib/cart-totals";
+import { estimateTotals, lineKey } from "../lib/cart-state";
+import { toCartItemView } from "../lib/cart-view-model";
+import { useCart } from "../lib/use-cart";
 import { CartBottomBar } from "./cart-bottom-bar";
 import { CartItem } from "./cart-item";
 import { EmptyCart } from "./empty-cart";
 import { OrderSummary } from "./order-summary";
 
 type CartViewClientProps = {
-  initialItems: CartItemModel[];
   currency: StoreCurrency;
-  promotion?: CartPromotion | null;
-  serviceFeeCentavos?: number | null;
 };
 
-export function CartViewClient({
-  initialItems,
-  currency,
-  promotion = null,
-  serviceFeeCentavos = null,
-}: CartViewClientProps) {
-  const [items, setItems] = useState<CartItemModel[]>(initialItems);
+/**
+ * Carrito real: lee `localStorage` vía store (nunca `cartViewMocks`).
+ * Primer render sin storage → esqueleto; hidratado y vacío → EmptyCart (AC-SF-04).
+ */
+export function CartViewClient({ currency }: CartViewClientProps) {
+  const { state, removeLine, setQuantity, clear } = useCart();
 
-  function handleQuantityChange(id: string, quantity: number) {
-    setItems((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, cantidad: Math.max(1, quantity) } : item,
-      ),
-    );
+  if (state === null) {
+    return <CartSkeleton />;
   }
 
-  function handleRemove(id: string) {
-    setItems((prev) => prev.filter((item) => item.id !== id));
-  }
-
-  function handleClearCart() {
-    setItems([]);
-  }
-
-  if (items.length === 0) {
+  if (state.lines.length === 0) {
     return <EmptyCart />;
   }
 
-  const totals = computeCartTotals({
-    items,
-    promotion,
-    serviceFeeCentavos,
-  });
-  const hasOos = items.some((item) => !item.disponible);
+  const estimate = estimateTotals(state);
+  const lineCount = state.lines.length;
   const countLabel =
-    items.length === 1
+    lineCount === 1
       ? "1 producto en tu carrito"
-      : `${items.length} productos en tu carrito`;
+      : `${lineCount} productos en tu carrito`;
+
+  // Solo display: el total real lo calcula el servidor en el quote.
+  const totals: CartTotals = {
+    subtotalCentavos: estimate.subtotalCentavos,
+    descuentoCentavos: 0,
+    feeCentavos: 0,
+    showFee: false,
+    showDiscount: false,
+    totalCentavos: estimate.subtotalCentavos,
+    availableCount: lineCount,
+  };
 
   return (
     <>
@@ -82,7 +71,7 @@ export function CartViewClient({
             <p className="text-sm text-muted">{countLabel}</p>
             <button
               type="button"
-              onClick={handleClearCart}
+              onClick={clear}
               className="inline-flex min-h-11 items-center text-sm font-medium text-muted transition-[filter,color] duration-150 ease-out hover:text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
               Vaciar carrito
@@ -93,16 +82,19 @@ export function CartViewClient({
         <div className="relative z-10 grid grid-cols-1 gap-5 lg:grid-cols-[1fr_380px] lg:gap-6">
           <div className="flex flex-col gap-3 sm:gap-4">
             <ul className="flex list-none flex-col gap-3 p-0 sm:gap-4">
-              {items.map((item) => (
-                <li key={item.id}>
-                  <CartItem
-                    item={item}
-                    currency={currency}
-                    onQuantityChange={handleQuantityChange}
-                    onRemove={handleRemove}
-                  />
-                </li>
-              ))}
+              {state.lines.map((line) => {
+                const key = lineKey(line);
+                return (
+                  <li key={key}>
+                    <CartItem
+                      item={toCartItemView(line, key)}
+                      currency={currency}
+                      onQuantityChange={(_, quantity) => setQuantity(key, quantity)}
+                      onRemove={() => removeLine(key)}
+                    />
+                  </li>
+                );
+              })}
             </ul>
 
             <Link
@@ -117,19 +109,40 @@ export function CartViewClient({
             <OrderSummary
               totals={totals}
               currency={currency}
-              itemCount={totals.availableCount}
-              promotion={promotion}
-              checkoutDisabled={hasOos}
+              itemCount={lineCount}
+              checkoutDisabled={false}
+              estimated
             />
           </aside>
         </div>
       </div>
 
       <CartBottomBar
-        totalCentavos={totals.totalCentavos}
+        totalCentavos={estimate.subtotalCentavos}
         currency={currency}
-        checkoutDisabled={hasOos}
+        checkoutDisabled={false}
+        estimated
       />
     </>
+  );
+}
+
+function CartSkeleton() {
+  return (
+    <div
+      className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-8 sm:px-6"
+      aria-busy="true"
+      aria-live="polite"
+    >
+      <div className="h-8 w-56 rounded-md bg-surface" />
+      <div className="h-4 w-40 rounded-md bg-surface" />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_380px]">
+        <div className="flex flex-col gap-4">
+          <div className="h-36 rounded-2xl bg-surface" />
+          <div className="h-36 rounded-2xl bg-surface" />
+        </div>
+        <div className="h-64 rounded-2xl bg-surface" />
+      </div>
+    </div>
   );
 }

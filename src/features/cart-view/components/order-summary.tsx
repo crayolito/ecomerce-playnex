@@ -14,6 +14,8 @@ type OrderSummaryProps = {
   onCheckout?: () => void;
   /** Destino del Link cuando no hay onCheckout. Default: /checkout/pago. */
   checkoutHref?: string;
+  /** Carrito: el total mostrado es estimate del cliente, no el del servidor. */
+  estimated?: boolean;
 };
 
 const CTA_CLASS =
@@ -33,6 +35,7 @@ export function OrderSummary({
   checkoutDisabled,
   onCheckout,
   checkoutHref = "/checkout/pago",
+  estimated = false,
 }: OrderSummaryProps) {
   const productoLabel =
     itemCount === 1 ? "1 producto" : `${itemCount} productos`;
@@ -82,6 +85,12 @@ export function OrderSummary({
             </dd>
           </div>
         </dl>
+
+        {estimated ? (
+          <p className="text-xs text-muted" data-testid="cart-estimated-note">
+            Precio estimado. El total final se confirma en el checkout.
+          </p>
+        ) : null}
 
         <div className="hidden lg:block">
           {onCheckout ? (

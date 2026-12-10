@@ -1,11 +1,18 @@
-import type { CartItem, CartPromotion } from "../../../../data/cart-view.types";
+import type { CartPromotion } from "../../../../data/cart-view.types";
 
-export function lineTotalCentavos(item: CartItem): number {
+/** Forma mínima para totales de display (mock y carrito real son asignables). */
+export type CartTotalsItem = {
+  precioUnitarioCentavos: number;
+  cantidad: number;
+  disponible: boolean;
+};
+
+export function lineTotalCentavos(item: CartTotalsItem): number {
   return item.precioUnitarioCentavos * item.cantidad;
 }
 
 export type CartTotalsInput = {
-  items: CartItem[];
+  items: CartTotalsItem[];
   promotion?: CartPromotion | null;
   serviceFeeCentavos?: number | null;
 };

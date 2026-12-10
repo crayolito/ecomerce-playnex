@@ -10,6 +10,8 @@ type CartBottomBarProps = {
   onCheckout?: () => void;
   /** Destino del Link cuando no hay onCheckout. Default: /checkout/pago. */
   checkoutHref?: string;
+  /** Carrito: el importe es estimate del cliente, no el del servidor. */
+  estimated?: boolean;
 };
 
 const CTA_CLASS =
@@ -25,6 +27,7 @@ export function CartBottomBar({
   checkoutDisabled,
   onCheckout,
   checkoutHref = "/checkout/pago",
+  estimated = false,
 }: CartBottomBarProps) {
   return (
     <div
@@ -34,7 +37,9 @@ export function CartBottomBar({
     >
       <div className="mx-auto flex w-full max-w-6xl items-center gap-3">
         <div className="min-w-0">
-          <p className="text-xs text-muted">Total</p>
+          <p className="text-xs text-muted">
+            {estimated ? "Total estimado" : "Total"}
+          </p>
           <p className="truncate text-base font-semibold tabular-nums text-text">
             {formatCents(totalCentavos, currency)}
           </p>

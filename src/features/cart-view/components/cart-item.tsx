@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import type { CartItem as CartItemModel } from "../../../../data/cart-view.types";
 import { formatCents } from "@/lib/currency/money";
 import type { StoreCurrency } from "@/lib/currency/store-currency";
 import { lineTotalCentavos } from "../lib/cart-totals";
+import type { CartItemView as CartItemModel } from "../lib/cart-view-model";
 import { ProductTile } from "./product-tile";
 
 type CartItemEditableProps = {
@@ -82,7 +82,8 @@ export function CartItem(props: CartItemProps) {
             ) : null}
           </div>
           <p className="text-sm text-muted">
-            {item.categoria} · {item.varianteNombre}
+            {item.categoria ? `${item.categoria} · ` : ""}
+            {item.varianteNombre}
           </p>
         </div>
 
@@ -90,7 +91,7 @@ export function CartItem(props: CartItemProps) {
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted">Entrega:</span>
             <span className="text-text">{item.requiredFieldValue}</span>
-            {!isReadOnly ? (
+            {!isReadOnly && item.productId ? (
             <Link
               href={`/productos/${item.productId}`}
               className="inline-flex min-h-11 items-center font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
