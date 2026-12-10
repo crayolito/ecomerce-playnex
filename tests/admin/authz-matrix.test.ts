@@ -30,6 +30,7 @@ const AUTHZ_MATRIX: ReadonlySet<string> = new Set([
   "listOrdersAction",
   "getOrderAction",
   "clearOrderAttentionAction",
+  "listRefundQueueAction",
 ]);
 
 function exportedActionNames(): string[] {
