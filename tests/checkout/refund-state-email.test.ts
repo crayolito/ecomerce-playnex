@@ -160,6 +160,37 @@ test("AC-RE-1: un job por transición, sin duplicados, y solo la cola email", as
   });
 });
 
+test("AC-RE-1: el correo lleva el código de pedido del job y descarta uno inválido", async (t) => {
+  if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const withCode = randomUUID();
+    await insertJob(c, {
+      payload: { ...payloadFor(withCode, "done"), orderCode: "PX-001042" },
+      dedupKey: `refund:${withCode}:done`,
+    });
+    const garbage = randomUUID();
+    await insertJob(c, {
+      payload: { ...payloadFor(garbage, "done"), orderCode: "x".repeat(41) },
+      dedupKey: `refund:${garbage}:done`,
+    });
+
+    const { port, sent } = fakePort();
+    const result = await runRefundEmailTick({ db: c, emailPort: port, workerId: "test" });
+
+    assert.equal(result.sent, 2);
+    const variables = new Map(
+      sent.map((message) => [
+        message.idempotencyKey,
+        message.variables as { status: string; orderCode?: string },
+      ]),
+    );
+    assert.equal(variables.get(`refund:${withCode}:done`)?.orderCode, "PX-001042");
+    // Frontera: un código fuera de rango no se reenvía a la plantilla.
+    assert.equal(variables.get(`refund:${garbage}:done`)?.orderCode, undefined);
+  });
+});
+
 test("AC-RE-1: un dedup_key ya enviado no reenvía", async (t) => {
   if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
   const pool = await testPool();

@@ -42,8 +42,9 @@ export async function rejectRefundRequest(
     id: string;
     guest_email: string | null;
     user_email: string | null;
+    public_code: string;
   }>(
-    `SELECT o.id, o.guest_email, u.email AS user_email
+    `SELECT o.id, o.guest_email, o.public_code, u.email AS user_email
      FROM orders o
      LEFT JOIN users u ON u.id = o.user_id
      WHERE o.id = $1
@@ -112,7 +113,12 @@ export async function rejectRefundRequest(
 
   const to = order.user_email ?? order.guest_email;
   if (to) {
-    await enqueueRefundStateJob(db, { refundId: refund.id, status: "rejected", to });
+    await enqueueRefundStateJob(db, {
+      refundId: refund.id,
+      status: "rejected",
+      to,
+      orderCode: order.public_code,
+    });
   }
 
   return {

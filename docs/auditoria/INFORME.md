@@ -159,9 +159,9 @@ Es a la vez status incorrecto (debería ser 500/502/503 opaco) y **error tragado
 
 `zonamovie` (`http-zonamovie-client.ts:117-118`, `AbortController`), `turnstile` (`verify.ts:52-53`), Binance (`binance-client.ts:57`, `AbortSignal.timeout(15_000)`). 🟡 SMTP no fija timeout propio (`transactional-email.ts:87-99` delega en el transport inyectado).
 
-### C-06 🟡 El correo de reembolso nunca lleva `orderCode`
+### C-06 ✅ (corregido) El correo de reembolso no llevaba `orderCode`
 
-`src/features/payments/lib/refund-notification.ts:41-49` no encola `orderCode`; `src/features/checkout/lib/email/refund-state-email.ts:226-230` no lo pasa. La plantilla lo soporta (`transactional-email.ts:41,127-131`) pero **el dato no llega**: el usuario recibe "Estado de tu solicitud" sin saber de qué pedido.
+`src/features/payments/lib/refund-notification.ts:41-49` no encola `orderCode`; `src/features/checkout/lib/email/refund-state-email.ts:226-230` no lo pasa. La plantilla lo soporta (`transactional-email.ts:41,127-131`) pero **el dato no llegaba**. Corregido: los 6 puntos de encolado pasan `orderCode` desde `orders.public_code`, el worker lo valida en la frontera (≤40 chars) y el test fija payload y variables.
 
 ### C-07 🟡 Camino 200 del `email-tick` sin prueba
 
@@ -201,9 +201,9 @@ Parecía que `$1` metía el `id` (primer param) en la columna `jsonb`. **Falso**
 
 `specs/admin/STATUS.md:109` y `specs/admin/tasks.md:31,214` afirman que `approveRefundRequest`/`rejectRefundRequest` **no existen**. Con `feat/pagos-reembolsos-app` mergeada sí existen, y Admin ya delega en ellas (`src/features/admin/application/approve-refund.ts`). El bloqueo debe reconciliarse (spec sellada → **enmienda**, §F).
 
-### D-06 🟡 Comentario obsoleto en un test
+### D-06 ✅ (corregido) Comentario obsoleto en un test
 
-`tests/pagos/refund-notification.test.ts:5-7`: *"el worker real y la plantilla `pagos.refund_state` son de Checkout y todavía no existen"*. Ambos existen (`email-tick` + `transactional-email.ts`).
+`tests/pagos/refund-notification.test.ts:5-7` decía que el worker y la plantilla "todavía no existen". Ambos existen (`email-tick` + `transactional-email.ts`); el comentario ahora describe el contrato real.
 
 ### D-07 🟡 Fechas futuras fijas en tests de Admin
 
