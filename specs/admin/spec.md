@@ -391,4 +391,4 @@ Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
 
 📚 Referencias: `specs/admin/explore.md`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `schema.sql`/`0001`, `db/migrations/0002`, `src/lib/**`, `src/features/admin/**`, `data/admin*.ts`.
 
-Aprobado por dev: 2026-12-10 sha256:5042bad0c02b
+Aprobado por dev: 2026-12-10 sha256:7e3795491af0

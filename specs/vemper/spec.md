@@ -379,3 +379,5 @@ Aprobación DEV: PENDIENTE
 Gate: SIN SELLAR
 Apply: NO iniciado
 ```
+
+Aprobado por dev: 2026-12-10 sha256:39739ccaeb62
