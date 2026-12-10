@@ -536,6 +536,12 @@ test("purge_refund_guest_contact: 30 días, estados terminales y fila intacta", 
        VALUES ($1, $2, 'binance_pay', 'created', 'USDT', 1, 1)`,
       [paymentId, orderId],
     );
+    // 0013: todo refund nuevo exige ítem (AC-R-22).
+    const itemId = await seedItem(c, {
+      orderId,
+      variantId: await seedVariant(c, "own_stock"),
+      type: "own_stock",
+    });
 
     async function seedRefund(input: {
       status: "requested" | "done" | "rejected";
@@ -545,15 +551,16 @@ test("purge_refund_guest_contact: 30 días, estados terminales y fila intacta", 
       const id = randomUUID();
       await c.query(
         `INSERT INTO refunds
-           (id, order_id, payment_id, amount_bob, destination, status, reason,
-            guest_whatsapp, processed_by, processed_at)
-         VALUES ($1, $2, $3, 10, 'original_method', $4, 'motivo',
-                 $5, $6, CASE WHEN $7::int IS NULL THEN NULL
-                              ELSE now() - ($7::int * interval '1 day') END)`,
+           (id, order_id, payment_id, order_item_id, amount_bob, destination,
+            status, reason, guest_whatsapp, processed_by, processed_at)
+         VALUES ($1, $2, $3, $4, 10, 'original_method', $5, 'motivo',
+                 $6, $7, CASE WHEN $8::int IS NULL THEN NULL
+                              ELSE now() - ($8::int * interval '1 day') END)`,
         [
           id,
           orderId,
           paymentId,
+          itemId,
           input.status,
           input.whatsapp,
           input.status === "requested" ? null : admin,
