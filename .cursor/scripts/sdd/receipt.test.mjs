@@ -96,6 +96,17 @@ test('>400 líneas → bloquea; con SDD_SIZE_EXCEPTION pasa', () => {
   r.done();
 });
 
+test('los hooks se versionan ejecutables: un clon no necesita chmod manual', (t) => {
+  // `setup.sh` hace chmod en disco, pero el bit no se versiona: si el índice
+  // dice 100644, todo clon/CI/worktree arranca con el gate completo apagado.
+  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: here, encoding: 'utf8' }).trim();
+  const out = execFileSync('git', ['ls-files', '-s', '.cursor/githooks'], { cwd: root, encoding: 'utf8' });
+  const modes = out.split('\n').filter(Boolean).map((line) => line.split(' ')[0]);
+  if (modes.length === 0) return t.skip('este repo no versiona .cursor/githooks');
+  for (const mode of modes)
+    assert.equal(mode, '100755', `hook versionado en modo ${mode}: git update-index --chmod=+x .cursor/githooks/*`);
+});
+
 test('el hook real bloquea git commit y deja pasar con recibo', () => {
   const r = mkRepo(OK);
   cpSync(join(here, '..', '..', 'githooks'), join(r.dir, '.cursor', 'githooks'), { recursive: true });
