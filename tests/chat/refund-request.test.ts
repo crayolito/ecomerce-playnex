@@ -17,6 +17,7 @@ import {
 import { BusinessError } from "../../src/lib/errors/problem.ts";
 import { generateOpaqueToken } from "../../src/lib/tokens/opaque-token.ts";
 import {
+  CHAT_REFUND_LIMIT,
   requestRefund,
   type RequestRefundView,
 } from "../../src/features/chat/application/request-refund.ts";
@@ -343,8 +344,16 @@ test(
     await withTestTransaction(pool, async (c) => {
       const fixture = await seedFixture(c, { registered: false, lineTotals: ["10.00"] });
       // El último excede el máximo E.164 (15 dígitos): 16 dígitos no matchean
-      // AC-C14(b) `^\+[1-9][0-9]{7,14}$`.
-      const invalid = ["123", "abc", "+1234", "+1234567890123456"];
+      // AC-C14(b) `^\+[1-9][0-9]{7,14}$`. Los dos primeros muerden el ancla y
+      // el mínimo del patrón.
+      const invalid = [
+        "123",
+        "abc",
+        "+1234",
+        "abc+59171234567",
+        "+5911234",
+        "+1234567890123456",
+      ];
       for (const guestWhatsapp of invalid) {
         await assert.rejects(
           requestRefund(c, {
@@ -545,14 +554,16 @@ test(
         entity_type: string;
         entity_id: string;
         actor_user_id: string | null;
+        after: Record<string, unknown> | null;
       }>(
-        `SELECT action, entity_type, entity_id, actor_user_id
+        `SELECT action, entity_type, entity_id, actor_user_id, after
          FROM audit_log WHERE action = 'chat.refund.admin_required'`,
       );
       assert.equal(audit.rowCount, 1);
       assert.equal(audit.rows[0].entity_type, "refund");
       assert.equal(audit.rows[0].entity_id, view.refundId);
       assert.equal(audit.rows[0].actor_user_id, fixture.userId);
+      assert.equal(audit.rows[0].after?.orderItemId, fixture.itemIds[0]);
     });
   },
 );
@@ -758,3 +769,247 @@ test(
     });
   },
 );
+
+/**
+ * Puerto espía: prueba que las guardas del chat cortan ANTES de llamar a Pagos
+ * (mutante que salta una guarda no llega a producir una solicitud).
+ */
+function spyPort(): { port: PaymentRefundPort; calls: () => number } {
+  let calls = 0;
+  return {
+    calls: () => calls,
+    port: {
+      async requestRefund() {
+        calls += 1;
+        return { kind: "requested", refundId: randomUUID() };
+      },
+    },
+  };
+}
+
+test(
+  "conversación inexistente ⇒ CHAT_CONVERSATION_NOT_FOUND y el puerto no se llama",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, { registered: true, lineTotals: ["10.00"] });
+      const spy = spyPort();
+      await assert.rejects(
+        requestRefund(c, {
+          conversationId: randomUUID(),
+          orderItemId: fixture.itemIds[0],
+          viewer: viewerFor(fixture),
+          port: spy.port,
+        }),
+        rejectsWith("CHAT_CONVERSATION_NOT_FOUND"),
+      );
+      assert.equal(spy.calls(), 0);
+    });
+  },
+);
+
+test(
+  "conversación general (sin pedido) ⇒ CHAT_TOPIC_INVALID sin tocar Pagos",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, { registered: true, lineTotals: ["10.00"] });
+      const userId = fixture.userId;
+      assert.ok(userId);
+      const general = await c.query<{ id: string }>(
+        `INSERT INTO conversations (user_id, topic, status)
+         VALUES ($1, 'general', 'open') RETURNING id`,
+        [userId],
+      );
+      const spy = spyPort();
+      await assert.rejects(
+        requestRefund(c, {
+          conversationId: general.rows[0].id,
+          orderItemId: fixture.itemIds[0],
+          viewer: viewerFor(fixture),
+          port: spy.port,
+        }),
+        rejectsWith("CHAT_TOPIC_INVALID"),
+      );
+      assert.equal(spy.calls(), 0);
+    });
+  },
+);
+
+test(
+  "rate limit: 10 solicitudes por minuto por actor ⇒ CHAT_RATE_LIMITED",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, { registered: true, lineTotals: ["10.00"] });
+      const call = () =>
+        requestRefund(c, {
+          conversationId: fixture.conversationId,
+          orderItemId: fixture.itemIds[0],
+          viewer: viewerFor(fixture),
+          port: chatPort(c),
+        });
+      for (let i = 0; i < CHAT_REFUND_LIMIT; i += 1) await call();
+      await assert.rejects(call(), rejectsWith("CHAT_RATE_LIMITED"));
+    });
+  },
+);
+
+test(
+  "rate limit: dos participantes de la misma solicitud no comparten cupo",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, { registered: true, lineTotals: ["10.00"] });
+      const owner = viewerFor(fixture);
+      const admin: ChatViewer = { kind: "user", userId: randomUUID(), role: "admin" };
+      const call = (viewer: ChatViewer) =>
+        requestRefund(c, {
+          conversationId: fixture.conversationId,
+          orderItemId: fixture.itemIds[0],
+          viewer,
+          port: chatPort(c),
+        });
+      // 6 + 5 = 11 solicitudes en el mismo minuto, pero 2 actores: ni una 429.
+      for (let i = 0; i < 6; i += 1) await call(owner);
+      for (let i = 0; i < 5; i += 1) await call(admin);
+      const rows = await c.query(`SELECT 1 FROM refunds WHERE order_id = $1`, [
+        fixture.orderId,
+      ]);
+      assert.equal(rows.rowCount, 1);
+    });
+  },
+);
+
+test(
+  "ítem de otro pedido: corta antes de Pagos (el puerto no se llama)",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, { registered: true, lineTotals: ["10.00"] });
+      const other = await seedFixture(c, { registered: true, lineTotals: ["5.00"] });
+      const spy = spyPort();
+      await assert.rejects(
+        requestRefund(c, {
+          conversationId: fixture.conversationId,
+          orderItemId: other.itemIds[0],
+          viewer: viewerFor(fixture),
+          port: spy.port,
+        }),
+        rejectsWith("REFUND_ITEM_NOT_IN_ORDER"),
+      );
+      assert.equal(spy.calls(), 0);
+    });
+  },
+);
+
+test(
+  "puerto que rechaza ⇒ BusinessError con el código del puerto y 0 filas",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, { registered: true, lineTotals: ["10.00"] });
+      const rejecting: PaymentRefundPort = {
+        requestRefund: async () => ({
+          kind: "rejected",
+          code: "REFUND_ORDER_NOT_RELEASED",
+        }),
+      };
+      await assert.rejects(
+        requestRefund(c, {
+          conversationId: fixture.conversationId,
+          orderItemId: fixture.itemIds[0],
+          viewer: viewerFor(fixture),
+          port: rejecting,
+        }),
+        rejectsWith("REFUND_ORDER_NOT_RELEASED"),
+      );
+      const rows = await c.query(`SELECT 1 FROM refunds WHERE order_id = $1`, [
+        fixture.orderId,
+      ]);
+      assert.equal(rows.rowCount, 0);
+    });
+  },
+);
+
+test(
+  "guestWhatsapp: null explícito, valor no-string y espacios alrededor",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, {
+        registered: false,
+        lineTotals: ["10.00", "20.00"],
+      });
+      const viewer = viewerFor(fixture);
+
+      const withNull = await requestRefund(c, {
+        conversationId: fixture.conversationId,
+        orderItemId: fixture.itemIds[0],
+        viewer,
+        port: chatPort(c),
+        guestWhatsapp: null,
+      });
+      const nullRow = await c.query<{ guest_whatsapp: string | null }>(
+        `SELECT guest_whatsapp FROM refunds WHERE id = $1`,
+        [withNull.refundId],
+      );
+      assert.equal(nullRow.rows[0].guest_whatsapp, null);
+
+      await assert.rejects(
+        requestRefund(c, {
+          conversationId: fixture.conversationId,
+          orderItemId: fixture.itemIds[1],
+          viewer,
+          port: chatPort(c),
+          guestWhatsapp: 59171234567,
+        }),
+        rejectsWith("VALIDATION_FAILED"),
+      );
+
+      const padded = await requestRefund(c, {
+        conversationId: fixture.conversationId,
+        orderItemId: fixture.itemIds[1],
+        viewer,
+        port: chatPort(c),
+        guestWhatsapp: "  +59171234567  ",
+      });
+      const paddedRow = await c.query<{ guest_whatsapp: string | null }>(
+        `SELECT guest_whatsapp FROM refunds WHERE id = $1`,
+        [padded.refundId],
+      );
+      assert.equal(paddedRow.rows[0].guest_whatsapp, "+59171234567");
+    });
+  },
+);
+
+test(
+  "ítem no entregado: no escribe el audit de revisión del admin",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, { registered: true, lineTotals: ["10.00"] });
+      const view = await requestRefund(c, {
+        conversationId: fixture.conversationId,
+        orderItemId: fixture.itemIds[0],
+        viewer: viewerFor(fixture),
+        port: chatPort(c),
+      });
+      const audit = await c.query(
+        `SELECT 1 FROM audit_log
+         WHERE action = 'chat.refund.admin_required' AND entity_id = $1`,
+        [view.refundId],
+      );
+      assert.equal(audit.rowCount, 0);
+    });
+  },
+);
+
