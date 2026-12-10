@@ -74,7 +74,8 @@ export function timeoutFailure(): ProviderFailure {
 /** `Retry-After` (segundos o fecha HTTP) → ms; `null` si no es interpretable. */
 export function parseRetryAfterMs(raw: string | null, nowMs: number): number | null {
   if (!raw) return null;
-  const seconds = Number(raw.trim());
+  // `Number` ya recorta espacios; un decimal no negativo es la forma en segundos.
+  const seconds = Number(raw);
   if (Number.isFinite(seconds) && seconds >= 0) {
     return Math.round(seconds * 1000);
   }
