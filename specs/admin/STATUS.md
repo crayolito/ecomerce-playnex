@@ -12,7 +12,7 @@
 | Artefacto | Path | Estado | Contenido |
 |---|---|---|---|
 | Explore | `specs/admin/explore.md` | ✅ escrito | Evidencia de `schema.sql`/`0001`/`0002`, front mock, blast radius, matriz de cobertura, riesgo ALTO, `NV-ADM-*` |
-| Spec | `specs/admin/spec.md` | ✅ escrito + enmienda 3 + **cierre 2026-12-10** | Problema, D1–D18, MoSCoW, AC-INV/ORD (hasta AC-ORD-17, destino al aprobar)/CLI/DASH/CFG (AC-CFG-7 por columna)/SEC/PROC, testing + mutation, códigos, diferidos, NO VERIFICADO, §11.1 resuelta, DP-3 |
+| Spec | `specs/admin/spec.md` | ✅ escrito + enmienda 3 + **cierre 2026-12-10** | Problema, D1–D18, MoSCoW, AC-INV/ORD (hasta AC-ORD-17, destino al aprobar)/CLI/DASH/CFG (AC-CFG-7 por columna)/SEC/PROC, testing + mutation, códigos, diferidos, NO VERIFICADO, §11.1 resuelta, §12 DP-3 cerrada |
 | Design | `specs/admin/design.md` | ✅ escrito + enmienda 3 + cierre 2026-12-10 | ADR-1..7, capas/paths, contratos, TX, queries (incl. §6.3c), actions+errores, DTO/PII, migración, UI (destino al aprobar), mutation set, §13.1 resuelta |
 | Tasks | `specs/admin/tasks.md` | ✅ escrito + enmienda 3 | U0–U10, dependencias, mapa tarea→AC, bloqueos |
 | Status | `specs/admin/STATUS.md` | ✅ este archivo | Cierre de fase y traspaso a apply |
@@ -202,7 +202,7 @@ npm run sdd:verify              # sin cambios de app, no debe romper
 
 ## 10. Próximos pasos (fuera de esta sesión)
 
-1. DEV revisa `explore → spec → design → tasks` y responde las preguntas de §6 (o las acepta como bloqueos de apply), **y resuelve DP-3** (ajuste manual de saldo `admin_adjustment`: no existe superficie; ver `spec.md` §12).
+1. DEV revisa `explore → spec → design → tasks` y responde las preguntas de §6 (o las acepta como bloqueos de apply). **DP-3 cerrada** (2026-12-10): no hay superficie de ajuste manual de saldo; Admin mueve dinero solo con `refund_credit` (`spec.md` §12).
 2. DEV aprueba la spec y sella: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/admin`.
 3. Sesión nueva de **apply**, empezando por **U0 (preflight)** y **U2 (contratos puros)**; U1 (migración) solo con evidencia.
 4. Cierre: `sdd-verify` + mutation + `STATUS` con evidencia real.

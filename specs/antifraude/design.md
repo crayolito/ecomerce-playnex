@@ -6,7 +6,7 @@
 > Propose embebido (§Enfoque). Gate **sellado 2026-12-09**.  
 > **Enmienda «reembolso por ítem» + purga por DB (2026-12-09, decisión DEV — vinculante).** (1) **Reject-hold:** reembolsa **todos los ítems no reembolsados** vía `createRefund` (comportamiento definido en Pagos, AC-R-21/22 de `specs/pagos-reembolsos`; este design **no** cambia el flujo TX de AC-A3 — la firma `createRefund(db: PoolClient, …)` queda igual). (2) **Purga con ventana por DB:** migración **`0012_fraud_settings_purge_window.sql`** agrega `fraud_settings.purge_window_days` (seed `NULL` ⇒ purga saltada, fail-closed); `fraud-tick/route.ts` **elimina** `purgeDaysFromEnv()` (`route.ts:19-23`) y `.env.example` pierde `ANTIFRAUD_PURGE_DAYS` (AC-A6/AC-A7/AC-P3/AC-TCK1); knob editable en settings Admin, expuesto en CFG (AC-CFG-7 admin). Unidad **APPLY-A2** en `tasks.md`. Sello previo `5ef46ef42cb4` invalidado (re-sello DEV).
 >
-> **Enmienda «cierre de huecos» (2026-12-10, SOLO SPECS):** (1) adapter del puerto **`OrderReleasePort`** de Pagos (`domain/is-released.ts` + `adapters/order-release-port.ts`) que responde `isReleasedForRefund` (AC-A9). (2) `rejectHold` con ítem que ya tiene solicitud activa: **DP-1**, comportamiento propuesto en TX-Reject, no implementado hasta el OK del DEV. (3) Settings: un control por **cada columna editable** de `fraud_settings` (AC-A5 ↔ AC-CFG-7). Sello previo invalidado; **PENDIENTE** (lo sella el DEV).
+> **Enmienda «cierre de huecos» (2026-12-10, SOLO SPECS):** (1) adapter del puerto **`OrderReleasePort`** de Pagos (`domain/is-released.ts` + `adapters/order-release-port.ts`) que responde `isReleasedForRefund` (AC-A9). (2) `rejectHold` con ítem que ya tiene solicitud activa: **DP-1 CERRADA** — reutiliza la fila (`requested`⇒`done` + ledger; `approved`⇒`done` sin ledger; `done`⇒no-op) con lock `orders → refunds` (§TX-Reject). (3) Settings: un control por **cada columna editable** de `fraud_settings` (AC-A5 ↔ AC-CFG-7). Sello previo invalidado; **a sellar por el DEV**.
 
 ---
 
@@ -469,11 +469,12 @@ Solo si última abierta = demora (no `assessment_failed`). Insert `delay_release
 Refund: **user** → wallet BOB (USD con `orders.fx_rate_to_bob`); **guest** → `original_method` manual (sin ledger) + alerta admin.  
 Si el puerto dejara de aceptar TX → saga con estados explícitos + reintento (no aplica con la firma actual).
 
-**Ítem con solicitud activa — DP-1 (DECISIÓN PARA EL DEV, propuesta determinista; no implementada):** antes de reembolsar, la TX toma los locks en orden fijo `orders → refunds` (`SELECT … FROM orders WHERE id=$1 FOR UPDATE`, luego `SELECT … FROM refunds WHERE order_item_id = ANY($items) AND status IN ('requested','approved') FOR UPDATE`) y, por cada `order_item`:
-1. **sin** solicitud activa ⇒ `createRefund` inserta `done` (comportamiento actual, AC-R-22);
+**Ítem con solicitud activa — DP-1 cerrada (decisión DEV 2026-12-10):** antes de reembolsar, la TX toma los locks en orden fijo `orders → refunds` (`SELECT … FROM orders WHERE id=$1 FOR UPDATE`, luego `SELECT … FROM refunds WHERE order_item_id = ANY($items) AND status IN ('requested','approved','done') FOR UPDATE`) y, por cada `order_item`:
+1. **sin** fila de refund ⇒ `createRefund` inserta `done` (comportamiento vigente, AC-R-22);
 2. con `requested` ⇒ **reutiliza** la fila (`status='done'`, `processed_at=now()`; ledger `refund_credit` con `idempotency_key='refund:<id>'` si el pedido tiene usuario), **sin** insertar otra;
-3. con `approved` ⇒ `status='done'`, `processed_at=now()`, **sin** ledger (la devolución manual ya se coordinó; no se acredita dos veces).
-Exento del tope por solicitud. **Hasta el OK del DEV no se implementa** y `rejectHold` no toca ítems con solicitud activa. El orden `orders → refunds` es el mismo que usa `adminMarkRefundDone` (DP-4) para no generar deadlock.
+3. con `approved` ⇒ `status='done'`, `processed_at=now()`, **sin** ledger (la devolución manual ya se coordinó; no se acredita dos veces);
+4. con `done` ⇒ no-op.
+Cada transición escribe `audit_log` `refund.done` con `actor_type='system'` y encola `refund:<id>:done` en la misma TX. Exento del tope por solicitud. El orden `orders → refunds` es el mismo que usan `approve`/`reject`/`adminMarkRefundDone` (DP-4 cerrada) para no generar deadlock.
 
 ### Stock en demora/retención (D-STOCK-PAID cerrado)
 

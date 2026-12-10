@@ -5,7 +5,7 @@
 
 > **Enmienda «reembolso por ítem» (2026-12-09):** reembolso por línea de `order_items`, una solicitud activa por ítem, tope por ítem con prorrateo puro (`refund-proration.ts`, mutation), `createRefund` por ítems exento del tope, notificación por el puerto `TransactionalEmail`. Evidencia de esquema: `refunds.order_item_id` **ya existe** (`0001_baseline.sql:571`, nullable) ⇒ **columna, no tabla hija** (justificado en §2); `uq_payments_one_confirmed` (`0001:429`) garantiza un único pago confirmado; `orders.status` no soporta `refunded` (`0001:286-287`) y el pedido **no** cambia de estado (AC-R-23).
 >
-> **Enmienda «cierre de huecos» (2026-12-10, SOLO SPECS):** (1) `0011` **dropea** `uq_refunds_one_active_per_conversation`; idempotencia = conversación + ítem (§2, §5.1). (2) Compuerta antifraude por `OrderReleasePort` (§3) y código nuevo `REFUND_ORDER_NOT_RELEASED`. (3) El **admin elige el destino** al aprobar (§3/§5.2); la solicitud nace con destino provisional. (4) Correo por **outbox** en la misma TX (§5). (5) `CHECK (order_item_id IS NOT NULL)` **no** se agrega: hay llamadores que insertan sin ítem (DP-2, §2). (6) CFG antifraude: un control por columna editable (duelo `specs/admin`).
+> **Enmienda «cierre de huecos» (2026-12-10, SOLO SPECS):** (1) `0011` **dropea** `uq_refunds_one_active_per_conversation`; idempotencia = conversación + ítem (§2, §5.1). (2) Compuerta antifraude por `OrderReleasePort` (§3) y código nuevo `REFUND_ORDER_NOT_RELEASED`. (3) El **admin elige el destino** al aprobar (§3/§5.2); la solicitud nace con destino provisional. (4) Correo por **outbox** en la misma TX (§5). (5) `CHECK (order_item_id IS NOT NULL)` **no** se agrega en `0011`: va en `0013` con `NOT VALID` después de AC-R-22 (DP-2 cerrada, §2). (6) CFG antifraude: un control por columna editable (dueño `specs/admin`). (7) `rejectHold` **reutiliza** la solicitud activa del ítem con lock `orders → refunds` (§5.5, DP-1 cerrada).
 
 ## 1. Capas y archivos
 
@@ -31,7 +31,7 @@ El feature `payments` del repo usa `lib/` plano con `server-only` (`payments/lib
 
 **DECISIÓN — columna vs tabla hija (enmienda por ítem):** la relación refund↔ítem es **columna** (`refunds.order_item_id`), no tabla hija. Razón con el esquema real: la columna **ya existe** en el baseline (`0001_baseline.sql:571`, nullable, FK a `order_items`) — el modelo de dominio desde `0001` ya contempla el refund de un ítem puntual, y `admin`/`entrega-chat` ya leen `oi.product_title AS item_title` vía `LEFT JOIN order_items oi ON oi.id = r.order_item_id` (`specs/admin/design.md:321`); una tabla hija `refund_items` duplicaría la relación, rompería ese JOIN vigente y complicaría el ledger (`wallet_ledger.refund_id` sigue apuntando a la fila de refund). El `NOT NULL` **no** se agrega: `createRefund` del flujo antifraude y `adminMarkRefundDone` operan con la fila existente y el costo de backfill no aporta invariante (el tope por ítem con `WHERE order_item_id IS NOT NULL` ya es cerrado); se declara como restricción de aplicación (`REFUND_ITEM_NOT_IN_ORDER` si falta).
 
-**DECISIÓN — `CHECK (order_item_id IS NOT NULL) NOT VALID` (re-verificada 2026-12-10):** **NO** se agrega. Grep de llamadores de `createRefund`: único llamador productivo `antifraud/application/reject-hold.ts:99` y los tests; `createRefund` inserta **sin** `order_item_id` en sus dos ramas (`refunds.ts:66-75` wallet, `:102-107` guest). Un CHECK —aun `NOT VALID`— aplica a filas **nuevas** y rompería ese path hasta que AC-R-22 inserte por ítem. Queda como **pendiente DEV (DP-2)**: si se decide, va con AC-R-22 implementado, `NOT VALID` (sin backfill) y migración propia.
+**DECISIÓN — `CHECK (order_item_id IS NOT NULL) NOT VALID` (re-verificada 2026-12-10, cerrada):** **NO** se agrega en `0011`. Grep de llamadores de `createRefund`: único llamador productivo `antifraud/application/reject-hold.ts:99` y los tests; `createRefund` inserta **sin** `order_item_id` en sus dos ramas (`refunds.ts:66-75` wallet, `:102-107` guest). Un CHECK —aun `NOT VALID`— aplica a filas **nuevas** y rompería ese path hasta que AC-R-22 inserte por ítem. **Decidido:** va en la migración `0013_pagos_refund_item_not_null.sql` (dueña esta fase, aditiva) con `ALTER TABLE refunds ADD CONSTRAINT ck_refund_item_not_null CHECK (order_item_id IS NOT NULL) NOT VALID;` — sin backfill y **sin** `VALIDATE CONSTRAINT` (las filas históricas quedan `NULL` y eso es aceptado); `down` = `DROP CONSTRAINT IF EXISTS ck_refund_item_not_null`. **Precondición de apply:** AC-R-22 ya aplicado (todos los paths insertan con ítem); si se adelanta, `rejectHold` empieza a fallar.
 
 ```sql
 -- migrate:up
@@ -88,7 +88,7 @@ ALTER TABLE refunds ADD CONSTRAINT ck_refund_status
 - ✅ `users(id)` — existe: `0001_baseline.sql` tabla `users` (PK `id`, referenciada por `refunds.requested_by:577`).
 - ⚠️ **Nombre del CHECK de `status`:** `0001:574` es un `CHECK` **inline** sin nombre explícito ⇒ PG lo nombra `refunds_status_check`. El `down`/nombre puede variar si otra migración lo recreó; el DDL usa `DROP CONSTRAINT IF EXISTS` con **ambos** nombres candidatos y el apply verifica con `test:pg`. `test:pg` reconstruye desde cero: si el nombre real difiere, el gate lo muestra.
 - ⚠️ **`uq_refunds_one_active_per_item` es nuevo en `0011`** (no depende de `0007`). El índice por conversación de `0007:58-60` (`requested|done`) **se dropea** en `0011` (DEC-6): con una conversación por pedido y varios refunds (uno por ítem), mantenerlo bloquearía la segunda solicitud. El `DROP INDEX` no borra filas; su `down` lo recrea y **falla cerrado** si ya hay dos activas de la misma conversación.
-- Sin `NOT NULL`/`CHECK` nuevo sobre `order_item_id` (DP-2): `createRefund` inserta sin ítem hoy. Sin backfill.
+- Sin `NOT NULL`/`CHECK` nuevo sobre `order_item_id` **en `0011`** (DP-2 cerrada): `createRefund` inserta sin ítem hoy; el `CHECK … NOT VALID` va en `0013` después de AC-R-22, sin backfill.
 
 **Orden de deploys:** `0011` es expand puro; el código nuevo (`approved`) requiere `0011` aplicada. Si el código llega antes, `requestRefund`/`approve` fallan cerrado con `REFUND_STATE_UNSUPPORTED` (nunca simulan). Ver §9.
 
@@ -303,6 +303,34 @@ Reglas (una sola fuente, testeable sin BD):
 
 Sin cambios de firma; `external_ref` sigue obligatorio y `requested` se conserva para filas históricas de `createRefund` invitado.
 
+### 5.5 `createRefund` — rechazo de hold con reutilización (DP-1 cerrada)
+
+```
+1. SELECT orders ... FOR UPDATE                                  (lock #1 — orden FIJO)
+     - status: paid|cancelled (regla vigente)
+2. SELECT id FROM order_items WHERE order_id=$1                  (ítems del pedido)
+3. SELECT id, status, order_item_id, amount_bob
+     FROM refunds WHERE order_item_id = ANY($items)
+       AND status IN ('requested','approved','done') FOR UPDATE  (lock #2)
+4. monto por línea: refundableBobByLine(...)                     [AC-R-21]
+5. por ítem:
+   a. sin fila activa ni done  -> INSERT refunds(done, order_item_id, amount_bob)
+   b. status='requested'       -> UPDATE ... SET status='done', processed_at=now()
+                                  [usuario] INSERT wallet_ledger refund_credit
+                                            idempotency_key='refund:<id>'
+                                  [invitado] sin ledger
+   c. status='approved'        -> UPDATE ... SET status='done', processed_at=now()
+                                  SIN ledger (devolución manual ya coordinada)
+   d. status='done'            -> no-op
+   e. caso b/c: INSERT audit_log refund.done (actor_type='system')
+6. INSERT jobs dedup_key='refund:<id>:done' por cada fila que pasó a done  [AC-R-10b]
+```
+
+- **Exento del tope por solicitud** en (a),(b),(c) (DECISIÓN DEV 4 / DEC-4).
+- **Nunca dos filas del mismo ítem**: la reutilización evita el `INSERT` que violaría `uq_refunds_one_active_per_item`; la carrera entre dos rechazos del mismo pedido la corta el `FOR UPDATE` del pedido (idempotencia por AC-G4 de Antifraude).
+- **Cero doble crédito**: el `UPDATE … WHERE status='requested'` es idempotente y `uq_ledger_one_credit_per_refund` es la última línea de defensa.
+- **Orden de locks `orders → refunds`** idéntico a §5.2/§5.3/§5.4 (DEC-10): no hay deadlock entre el rechazo automático y la acción del admin sobre el mismo ítem.
+
 ## 6. Errores de negocio ↔ `code`
 
 | Situación | `code` | HTTP | ¿Existe en `codes.ts`? |
@@ -323,7 +351,7 @@ Los **9 códigos nuevos** se agregan a `ERROR_HTTP_STATUS` y `defaultTitleForCod
 
 ## 7. Archivo compartido `src/lib/errors/codes.ts` (coordinación explícita)
 
-- **No** está en `## Paths en scope` de esta spec **a propósito**: mientras esté `PENDIENTE`, el gate (`sdd-gate.mjs:168-181`) validaría esa spec para cualquier commit que toque `codes.ts` y bloquearía a las fases que ya lo editan (Admin ORD, Entrega-Chat).
+- **No** está en `## Paths in scope` de esta spec **a propósito**: `codes.ts` lo editan varias fases (Admin ORD, Entrega-Chat, Pagos); si esta spec lo reclamara, cualquier commit de otra fase quedaría validado contra ella. La **edición** la hace la unidad de apply que reclame el archivo y la declara en su propio scope.
 - El **contrato** de códigos sí queda fijado en §6. La **edición** se hace en la unidad de apply que reclame el archivo; esa unidad (o la spec que la cubre) debe declararlo en su `## Paths en scope`.
 - **Riesgo declarado:** hoy `specs/admin/spec.md` **no tiene** `## Paths en scope` (verificado), así que ningún commit de Admin pasaría el gate. Se reporta como bloqueo de `specs/admin`, no se compensa con prosa.
 
@@ -366,7 +394,7 @@ Ningún paso borra datos ni deja el sistema peor que antes: P1 es expand puro; P
 - No se agrega estado `refunded` a `orders` ni se toca `payments.status` (AC-R-23: el enum no lo soporta y el pedido no cambia de estado).
 - No se crea tabla hija `refund_items`: la columna `refunds.order_item_id` del baseline alcanza (§2, DEC).
 - No se agrega un segundo puerto de correo: la notificación usa el `TransactionalEmail` existente vía outbox (AC-R-10b).
-- No se agrega `CHECK (order_item_id IS NOT NULL)` mientras `createRefund` inserte sin ítem (DP-2).
+- `CHECK (order_item_id IS NOT NULL)` **no** va en `0011`; en `0013` con `NOT VALID` y solo después de AC-R-22 (DP-2 cerrada).
 - Pagos **no** consulta `fraud_decisions` ni importa `features/antifraud`: lee por `OrderReleasePort` (AC-R-24).
 - No se crea un índice nuevo por conversación: se elimina el de `0007`; la unicidad es por ítem (DEC-6).
 

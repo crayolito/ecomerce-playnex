@@ -4,7 +4,7 @@
 > Orden = orden de merge. Cada unidad es un commit propio verificado (`npm run sdd:verify` por commit: el recibo se ata a árbol+HEAD).
 > Migración reservada: **`0011_pagos_reembolsos.sql`**.
 > **Enmienda «reembolso por ítem» (2026-12-09):** reembolso por línea, una activa por ítem, prorrateo puro con mutation, `createRefund` por ítems (exento del tope), notificación por `TransactionalEmail`.
-> **Enmienda «cierre de huecos» (2026-12-10):** `0011` dropea el índice por conversación de `0007`; idempotencia = conversación + ítem; compuerta antifraude por `OrderReleasePort` (código `REFUND_ORDER_NOT_RELEASED`); destino elegido por el admin al aprobar (`wallet|original_method`) + "Marcar devuelto" (approved→done); correo por **outbox** en la misma TX; **no** se agrega `CHECK (order_item_id IS NOT NULL)` (DP-2).
+> **Enmienda «cierre de huecos» (2026-12-10):** `0011` dropea el índice por conversación de `0007`; idempotencia = conversación + ítem; compuerta antifraude por `OrderReleasePort` (código `REFUND_ORDER_NOT_RELEASED`); destino elegido por el admin al aprobar (`wallet|original_method`) + "Marcar devuelto" (approved→done); correo por **outbox** en la misma TX; **no** se agrega `CHECK (order_item_id IS NOT NULL)` en `0011` (va en `0013`, DP-2 cerrada); `rejectHold` reutiliza la solicitud activa (DP-1 cerrada).
 
 ## Convenciones
 
@@ -114,7 +114,11 @@
 
 ## U6 — Cierre de la fase
 
-- [ ] **T6.1 — Regresión**: `npm run test:pagos` completo con `tests/pagos/refunds.test.ts` (asserts actualizados solo por AC-R-20: fila global → Σ por ítem) y `npm run test:antifraud` (reject-hold intacto, exento del tope por AC-R-22; DP-1 no implementada).
+- [ ] **T6.1 — Regresión**: `npm run test:pagos` completo con `tests/pagos/refunds.test.ts` (asserts actualizados solo por AC-R-20: fila global → Σ por ítem) y `npm run test:antifraud` (reject-hold con reutilización de AC-R-22, exento del tope).
+- [ ] **T6.1b — `rejectHold` con solicitud activa (DP-1 cerrada)**: `tests/pagos/refunds.test.ts` + `tests/antifraude/reject-hold` — ítem con `requested` de **usuario** ⇒ **1** fila (`requested→done`), **1** asiento `refund_credit`, **0** inserciones nuevas; ítem con `requested` de **invitado** ⇒ `done` sin ledger; ítem con `approved` ⇒ `done` **sin** ledger nuevo y sin segunda fila; ítem `done` ⇒ no-op; ítem sin fila ⇒ alta como hoy; dos rechazos concurrentes del mismo pedido ⇒ un solo efecto (lock `orders → refunds`).
+  - **AC:** AC-R-22.
+- [ ] **T6.1c — Migración `0013` (DP-2 cerrada)**: `db/migrations/0013_pagos_refund_item_not_null.sql` con `CHECK (order_item_id IS NOT NULL) NOT VALID` (sin backfill, sin `VALIDATE`), `down` = `DROP CONSTRAINT`; up/down en `playnex_test` **después** de AC-R-22; insert sin ítem ⇒ falla; filas históricas `NULL` siguen legibles.
+  - **AC:** AC-R-18(g).
 - [ ] **T6.2 — Outbox de notificación (AC-R-10b/10c)**: `tests/pagos/refund-notification.test.ts` — cada transición (`requested/approved/done/rejected`) inserta **1** job en `jobs` en la misma TX con `dedup_key='refund:<id>:<status>'`; repetir no duplica (`uq_jobs_dedup`); el worker falso consume el job y llama a `TransactionalEmail` una vez; el payload no lleva el motivo interno ni token; fallo del `INSERT` del job revierte la transición.
   - **AC:** AC-R-10b, AC-R-10c.
 - [ ] **T6.3 — Verify**: `npm run sdd:verify` verde sobre el árbol final; `npm run sdd:arch`.
@@ -130,11 +134,11 @@
 | 4 | Códigos en `codes.ts` reclamados por una spec aprobada | Admin ORD / esta fase | Gate bloquea el commit de U5 |
 | 5 | **Worker de outbox de `jobs` + plantilla de reembolso** (dueño Checkout; AC-R-10b) | Checkout | U6 no puede cablear el consumo: se declara bloqueado, no se inventa un segundo puerto ni envío directo |
 
-## Decisiones pendientes para el DEV
+## Decisiones cerradas por el DEV (2026-12-10)
 
-- **DP-1 — `rejectHold` con solicitud activa del ítem** (AC-R-22): propuesta de reutilizar/completar la fila activa en la misma TX con lock `orders→refunds`, exenta del tope. **No** se implementa hasta que el DEV la cierre.
-- **DP-2 — `CHECK (order_item_id IS NOT NULL) NOT VALID`**: **no** se agrega porque `createRefund` inserta sin ítem hoy (`refunds.ts:66-75,102-107`). Si se decide, va después de AC-R-22 y en migración propia.
-- **DP-3 — ajuste manual de saldo en Admin**: no existe (`admin_adjustment` solo en el CHECK del ledger); se reporta, **no** se agrega.
+- **DP-1 — `rejectHold` con solicitud activa del ítem ⇒ CERRADA**: reutiliza la fila activa en la misma TX con lock `orders → refunds` (`requested`⇒`done` + ledger del usuario; `approved`⇒`done` sin ledger; `done`⇒no-op), exenta del tope. **Se implementa** en T6.1b / AC-R-22.
+- **DP-2 — `CHECK (order_item_id IS NOT NULL)` ⇒ CERRADA**: **no** va en `0011`; va en `0013` con `NOT VALID` (sin backfill ni `VALIDATE`) después de AC-R-22. **Se implementa** en T6.1c.
+- **DP-3 — ajuste manual de saldo en Admin ⇒ CERRADA (fuera de alcance)**: no se agrega (`admin_adjustment` solo existe en el CHECK del ledger); el reembolso a billetera usa `refund_credit`. Cualquier caso real va a un ciclo propio. **No genera tarea.**
 
 ## Fuera de alcance (no se implementa acá)
 
