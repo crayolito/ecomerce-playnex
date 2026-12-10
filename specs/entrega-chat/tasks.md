@@ -51,7 +51,7 @@
 
 **AC:** AC-M1, AC-E11, AC-S8.
 
-- [ ] 1.1 Crear `db/migrations/0007_entrega_chat.sql` con el DDL de `design.md` §4: `conversations.note` + `ck_conv_note_length`, `store_settings.manual_fulfillment_alert_minutes`, **`store_settings.support_email`/`support_whatsapp`**, **`refunds.guest_whatsapp` + check E.164**, 3 índices únicos de solicitudes, `uq_refunds_one_active_per_conversation`, `ix_conversations_order_item`, índices de cola de atención y la función **`purge_refund_guest_contact()`** (30 días post-estado terminal).
+- [ ] 1.1 Crear `db/migrations/0007_entrega_chat.sql` con el DDL de `design.md` §4: `conversations.note` + `ck_conv_note_length`, `store_settings.manual_fulfillment_alert_minutes`, **`store_settings.support_email`/`support_whatsapp`**, **`refunds.guest_whatsapp` + check E.164**, 3 índices únicos de solicitudes, `uq_refunds_one_active_per_conversation` (lo **dropea** `0011` de Pagos; `0007` no se edita), `ix_conversations_order_item`, índices de cola de atención y la función **`purge_refund_guest_contact()`** (30 días post-estado terminal).
 - [ ] 1.1b **Sin `purge_expired_chat`, sin `chat_retention_days`, sin `chat_auto_close_minutes`** (eliminados por la enmienda 1h). **Única** función `SECURITY DEFINER`: `purge_refund_guest_contact()` (enmienda 2), con `REVOKE ALL FROM PUBLIC` y `GRANT EXECUTE` a prod/qa. No tocar `messages`.
 - [ ] 1.2 `npm run dbmate -- up` en `playnex_test` (gated) y `down` limpio; sin tocar `schema.sql` canónico.
 - [ ] 1.3 Regenerar `schema.sql` vía dbmate **en apply** (chore fuera de specs).
@@ -183,17 +183,17 @@
 
 **AC:** AC-C10, AC-C11, AC-C13, AC-C14, AC-S5.
 
-- [ ] 10.1 `chat/ports/payment-refund-port.ts` (contrato: **solo** crea `refunds.status='requested'`, idempotente por conversación; **`orderItemId` obligatorio — enmienda 3**).
+- [ ] 10.1 `chat/ports/payment-refund-port.ts` (contrato: **solo** crea `refunds.status='requested'`, idempotente **conversación + ítem**; **`orderItemId` obligatorio — enmienda 3**; el resultado puede ser `REFUND_ORDER_NOT_RELEASED`).
 - [ ] 10.2 `request-refund.ts`: valida participante + vínculo con el **ítem elegido**; **no** envía monto; copia `conversations.note` a `refunds.reason`; llama el puerto; **no** escribe `wallet_ledger` ni `refunds.status='done'`.
 - [ ] 10.2b **Contacto del invitado (AC-C14):** `guestWhatsapp?` opcional, E.164 (`^\+[1-9][0-9]{7,14}$`) validado en servidor, solo si `orders.user_id IS NULL`; persiste en `refunds.guest_whatsapp`; nunca en logs/`audit_log`/DTO de cliente; con usuario registrado ⇒ `VALIDATION_FAILED`.
 - [ ] 10.2c **Selección de ítem (AC-C15, enmienda 3):** el action exige `orderItemId` (botones tipados; sin texto libre ni monto); `orderItemId` de otro pedido ⇒ `REFUND_ITEM_NOT_IN_ORDER`; el DTO expone estado por ítem en texto simple, **sin** motivo interno de rechazo.
-- [ ] 10.2d **Notificación (AC-C16, enmienda 3):** post-commit, `TransactionalEmail` (plantilla `pagos.refund_state`); texto simple sin motivo interno; fallo de envío blando.
+- [ ] 10.2d **Notificación (AC-C16, enmienda 3 + cierre 2026-12-10):** la transición encola en `jobs` en la misma TX (`dedup_key='refund:<id>:<status>'`); el consumidor usa `TransactionalEmail` (plantilla `pagos.refund_state`); texto simple sin motivo interno; sin envío directo/post-commit.
 - [ ] 10.3 Endpoint `POST /api/chat/conversations/[id]/refund-requests`.
 - [ ] 10.4 Invitado: el puerto resuelve `original_method` (manual); el chat no crea ledger ni promete fecha.
 - [ ] 10.4b **AC-C13:** ítem `delivered` ⇒ solicitud `requested` + `audit_log chat.refund.admin_required`; respuesta “en revisión” sin plazo. La decisión es solo del admin.
 - [ ] 10.4c **No reusar `createRefund`** (inserta fila nueva y acredita `done` + `wallet_ledger` para usuarios: `src/features/payments/lib/refunds.ts:24`): el puerto expone su propio `INSERT` `requested`.
 - [ ] 10.4d La aprobación/rechazo vive en Admin ORD y depende de `approveRefundRequest`/`rejectRefundRequest` de Pagos (**P12**). Si no existen, la pantalla queda bloqueada: **no** se simula ni se acredita desde el chat.
-- [ ] 10.5 Tests: input correcto (sin monto, **con `orderItemId` del pedido**), invitado, no participante, nota > 280, ítem `delivered` ⇒ `requested` + audit, **cero** filas en `wallet_ledger`, **cero** `status='done'`, **cero** filas en `messages`; dos POST seguidos del **mismo ítem** ⇒ **una** fila de `refunds` + 409 la segunda (`REFUND_ITEM_ALREADY_ACTIVE`); dos POST de **ítems distintos** ⇒ 2 filas (enmienda 3); `orderItemId` ajeno ⇒ `REFUND_ITEM_NOT_IN_ORDER`; `guestWhatsapp` ausente ⇒ `NULL`; inválido (sin `+`, letras, >14 dígitos) ⇒ `VALIDATION_FAILED`; con usuario registrado ⇒ `VALIDATION_FAILED`; el valor nunca aparece en logs capturados; correo de estado sin motivo interno (adapter falso).
+- [ ] 10.5 Tests: input correcto (sin monto, **con `orderItemId` del pedido**), invitado, no participante, nota > 280, ítem `delivered` ⇒ `requested` + audit, **cero** filas en `wallet_ledger`, **cero** `status='done'`, **cero** filas en `messages`; dos POST seguidos del **mismo ítem** desde la **misma conversación** ⇒ **una** fila de `refunds` y el **mismo `refundId`** (idempotente); una activa del mismo ítem desde **otra** conversación ⇒ `REFUND_ITEM_ALREADY_ACTIVE` (409); dos POST de **ítems distintos** ⇒ 2 filas (enmienda 3); pedido no liberado por antifraude ⇒ `REFUND_ORDER_NOT_RELEASED` y copy genérico; `orderItemId` ajeno ⇒ `REFUND_ITEM_NOT_IN_ORDER`; `guestWhatsapp` ausente ⇒ `NULL`; inválido (sin `+`, letras, >14 dígitos) ⇒ `VALIDATION_FAILED`; con usuario registrado ⇒ `VALIDATION_FAILED`; el valor nunca aparece en logs capturados; correo de estado sin motivo interno (adapter falso).
 
 **Mutation OBLIGATORIA:** guardas de `request-refund.ts` (participante/vínculo/destino/idempotencia).
 

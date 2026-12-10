@@ -106,7 +106,7 @@
 
 ## Unidad APPLY-A2 — Purga con ventana por DB (enmienda 2026-12-09)
 
-> **Código post-cierre**: corre **solo después** del sello de esta spec (ya emitido 2026-12-09). Sin Q- abiertas: migración y firmas definidas en `spec.md` (AC-A6/A7, AC-P3, AC-TCK1).
+> **Código post-cierre**: corre **solo después** del sello de esta spec (**PENDIENTE**, enmienda de cierre 2026-12-10). Sin Q- abiertas: migración y firmas definidas en `spec.md` (AC-A6/A7, AC-P3, AC-TCK1).
 
 **AC:** AC-A6, AC-A7, AC-P3 (ventana), AC-TCK1 (purga).
 
@@ -118,6 +118,22 @@
 - [ ] A2.6 Mutation sobre el código modificado (`route.ts` lectura de settings / branch NULL) — sobreviviente real = ❌ (estándar AC-T2).
 
 **Commit sugerido:** `feat(antifraude): purge window por db sin env`
+
+---
+
+## Unidad APPLY-A3 — Compuerta de reembolso + settings por columna (cierre 2026-12-10)
+
+> **Código post-cierre**: corre **solo después** del sello de esta spec (**PENDIENTE**). DP-1/DP-4 quedan **fuera** de esta unidad: el caso "ítem con solicitud activa" no se implementa hasta el OK del DEV.
+
+**AC:** AC-A9 (puerto), AC-A5 (un control por columna).
+
+- [ ] A3.1 `src/features/antifraud/domain/is-released.ts`: `isReleasedForRefund({kind, outcome})` puro con la tabla de AC-A9 (sin fila/`demora`/`retencion`/`assessment_failed`/`rejected` ⇒ `false`; `approved`/`delay_released`/`skipped`/`assessment+normal` ⇒ `true`). Unit con todas las combinaciones.
+- [ ] A3.2 `src/features/antifraud/adapters/order-release-port.ts`: implementa `OrderReleasePort` de Pagos; `SELECT kind, outcome FROM fraud_decisions WHERE order_id=$1 ORDER BY created_at DESC, id DESC LIMIT 1` con el `PoolClient` recibido; **read-only**. Contract test contra la interfaz de Pagos; `no-circular` verde.
+- [ ] A3.3 Cablear el adapter en el composition root de Pagos (`requestRefund` lo recibe; Pagos **no** importa `features/antifraud`). Test de integración: pedido sin decisión/demora/retención ⇒ `false`; `normal`/`skipped`/`approved`/`delay_released` ⇒ `true`.
+- [ ] A3.4 Pantalla de settings de Antifraude: **un control por cada columna editable** de `fraud_settings` (inventario de AC-A5) con el texto derivado de su `CHECK`; `purge_window_days` incluido; `id`/`updated_by`/`updated_at` fuera del form. Test de contrato por `information_schema.columns` (columna editable sin control ⇒ ❌).
+- [ ] A3.5 Mutation sobre `domain/is-released.ts` — sobreviviente real = ❌ (estándar AC-T2); `grep -R "process.env.*FRAUD" src/features/antifraud` vacío.
+
+**Commit sugerido:** `feat(antifraude): order release port y settings por columna`
 
 ---
 

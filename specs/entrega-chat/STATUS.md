@@ -1,15 +1,15 @@
-# STATUS — Entrega + Chat (2026-12-03)
+# STATUS — Entrega + Chat (2026-12-03, enmendado 2026-12-10)
 
 ## Estado del ciclo
 
 | Artefacto | Estado |
 |---|---|
 | `explore.md` | Escrito — evidencia de repo (schema, migraciones, front, infra) |
-| `spec.md` | Enmendado (enmienda 3 por ítem, commit `9e99401`) — **SELLADA 2026-12-09** (autorización explícita del DEV a este agente) |
-| `design.md` | Enmendado (enmienda 3) — aprobación vía sello de la spec (checkpoint registrado) |
+| `spec.md` | Enmendado (enmienda 3 + **cierre de huecos 2026-12-10**) — **SELLO PENDIENTE (lo sella el DEV)** |
+| `design.md` | Enmendado (enmienda 3 + cierre de huecos 2026-12-10) — aprobación vía sello de la spec |
 | `tasks.md` | Escrito (apply bloqueado hasta aprobaciones + gate) |
 | Código / migración `0007` | **No empezado** (fuera de esta sesión SOLO SPECS) |
-| `sdd-gate approve specs/entrega-chat` | **SELLADO 2026-12-09** (hash vigente en la línea final de `spec.md`) |
+| `sdd-gate approve specs/entrega-chat` | **PENDIENTE** (lo sella el DEV) |
 
 Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 
@@ -31,7 +31,7 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 - **Alerta `awaiting_manual`:** 15–30 min configurable (`manual_fulfillment_alert_minutes`, default 20); señal derivada en admin + `audit_log` dedup 6 h; **no** toca `needs_attention`.
 - **Chat (solicitudes):** solo **acciones tipadas** (`create_request`, `refund_request`, `close_request`), sin mensajes de texto libre; nota opcional ≤ 280 sin HTML. Temas `manual_request|order_issue|general`; invitado por token (hash en BD, reusa `hashOpaqueToken`); una `general` abierta por usuario. `kind='credential'` y `messages` **no se usan**.
 - **Retención:** **sin purga del historial**. Se eliminan `purge_expired_chat`, `chat_retention_days` y su función `SECURITY DEFINER`: la justificación era "credenciales en texto plano en `messages.body`", y ya no hay mensajes. La nota (≤ 280) se retiene con el historial del pedido. **Enmienda 2:** única excepción, `purge_refund_guest_contact()` pone `refunds.guest_whatsapp = NULL` 30 días después del estado terminal.
-- **Reembolsos:** el chat solo **solicita** vía `PaymentRefundPort.requestRefund`, que **solo crea `refunds.status='requested'`** (idempotente por conversación; nunca `wallet_ledger`, nunca `done`; **no** reutiliza `createRefund`). **Decide el admin** en la cola de solicitudes de Admin (sección ORD): usuario registrado ⇒ billetera BOB (ledger); invitado ⇒ `original_method` manual (solo se registra el estado). Ítem ya `delivered` ⇒ decisión solo del admin. `Q-REFUND-APPROVAL-OWNER` **RESUELTA**. **Enmienda 2:** `Q-REFUND-GUEST-CONTACT` **RESUELTA** — correo del pedido + WhatsApp opcional (E.164) capturado en la solicitud; visible solo Admin ORD; purgado a los 30 días del estado terminal.
+- **Reembolsos:** el chat solo **solicita** vía `PaymentRefundPort.requestRefund`, que **solo crea `refunds.status='requested'`** (idempotente por conversación; nunca `wallet_ledger`, nunca `done`; **no** reutiliza `createRefund`). **Decide el admin** en la cola de solicitudes de Admin (sección ORD): **el destino lo elige el admin al aprobar** — `wallet` (solo registrado, ledger `refund_credit`, `requested→done` en la misma TX) u `original_method` (registrado o invitado: `requested→approved` y luego `adminMarkRefundDone`); el destino de la solicitud es provisional. Ítem ya `delivered` ⇒ decisión solo del admin. `Q-REFUND-APPROVAL-OWNER` **RESUELTA**. **Enmienda 2:** `Q-REFUND-GUEST-CONTACT` **RESUELTA** — correo del pedido + WhatsApp opcional (E.164) capturado en la solicitud; visible solo Admin ORD; purgado a los 30 días del estado terminal. **Cierre 2026-12-10:** idempotencia **conversación + ítem** (una activa por ítem; `0011` de Pagos dropea `uq_refunds_one_active_per_conversation`), solicitud bloqueada con `REFUND_ORDER_NOT_RELEASED` si el pedido no está liberado por Antifraude (copy genérico) y notificación por outbox (`jobs`, `dedup_key='refund:<id>:<status>'`).
 - **Token y rutas (enmienda 2):** la ruta real es `/pedido/[id]` con el token en el **segmento** (`src/app/(shop)/pedido/[id]/page.tsx:62-81`), nunca `?t=`; **no** existen rutas `/chat` (registrado en `/cuenta/soporte-garantias`, invitado en `/pedido/[id]`). los headers `Referrer-Policy: no-referrer` + `Cache-Control: no-store` de `/pedido/:path*` los emite el `src/proxy.ts` de Storefront (enmienda 3); token redactado en logs.
 - **Contacto del admin (enmienda 2):** `store_settings.support_email`/`support_whatsapp`; edición en Admin CFG, lectura en `/pedido/[id]` y `/soporte`.
 - **Fallos de entrega:** estado en `order_items.fulfillment_status='failed'` + `failure_reason` + `needs_attention`; vista admin propia. Separado de `fraud_decisions` y de la señal de Pagos.

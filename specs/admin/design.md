@@ -6,7 +6,7 @@
 >
 > **Enmienda 2 (2026-12-08):** acciones inexistentes (D17, tasks U9); `support_email`/`support_whatsapp` en CFG (§6–§8) y `refunds.guest_whatsapp` solo en ORD; rol validado **en cada action** (§4.1, AC-SEC-9); dependencia del APPLY de Acceso (§4.1, AC-PROC-2); superficies sin dueño en §13.1.
 >
-> **Enmienda «reembolso por ítem» + CFG antifraude (2026-12-09):** cola ORD por **ítem** (una activa por ítem, `uq_refunds_one_active_per_item` de Pagos `0011`; `amountBob` = prorrateo de la línea, sin monto global); `itemStatus` en `RefundRequestRowDTO`; **notificación de la decisión = Pagos** (`TransactionalEmail`, AC-ORD-17b — cero llamadas al puerto desde `features/admin`); **CFG expone el bloque Antifraude** (estado `fraud_settings` en solo lectura + enlace a su pantalla dueña; los umbrales se configuran desde Admin, **nunca por env** — AC-CFG-7). Sello previo invalidado.
+> **Enmienda «reembolso por ítem» + CFG antifraude (2026-12-09; cierre 2026-12-10):** cola ORD por **ítem** (una activa por ítem, `uq_refunds_one_active_per_item` de Pagos `0011`; `amountBob` = prorrateo de la línea, sin monto global); `itemStatus` en `RefundRequestRowDTO`; **el destino lo elige el admin al aprobar** (`wallet` ⇒ `requested→done`; `original_method` ⇒ `requested→approved` y "Marcar devuelto" `approved→done`); **notificación = outbox de Pagos** (`jobs` en la misma TX + `TransactionalEmail`, AC-ORD-17b — cero llamadas al puerto desde `features/admin`); **CFG edita `fraud_settings` columna por columna** vía el puerto `FraudSettingsPort` (implementado por Antifraude; nunca por env — AC-CFG-7). Sello previo invalidado.
 
 ---
 
@@ -334,10 +334,11 @@ LIMIT $2 OFFSET $3;
 - **Enmienda por ítem (2026-12-09):** `amount_bob` de cada fila es el **monto prorrateado de la línea** (Pagos AC-R-21), **no** un monto global del pedido: varias filas del mismo pedido = varias solicitudes de ítems distintos. La cola ya no agrega por pedido y **no** muestra totales por pedido (eso vive en el detalle ORD, `refundIds`). La decisión opera **por solicitud/ítem**.
 - **`guest_whatsapp` (enmienda 2):** se selecciona **solo** en esta query de admin (cola de reembolsos) y se expone en `RefundRequestRowDTO`; **no** entra en `OrderRowDTO`/`OrderDetailDTO`, ni en listados de clientes, ni en `audit_log`/logs. La columna puede no existir si `0007` no está aplicada ⇒ la query se ejecuta con feature-detect y el campo sale `null` (“no disponible”), nunca inventado. No es editable desde Admin (la captura Entrega-Chat al solicitar).
 
-- Aprobar/rechazar **no** se implementa acá: Admin llama a Pagos (`approveRefundRequest`/`rejectRefundRequest`). La única escritura local es `audit_log`.
-- `amount_bob` y `destination` se **leen** de la solicitud; nunca se recalculan ni se aceptan del cliente.
-- Invitado (`o.user_id IS NULL`) ⇒ `original_method`: `done` + `external_ref` opcional; **cero** `wallet_ledger`.
-- Registrado ⇒ `wallet`: Pagos actualiza la fila `requested` a `done` y escribe `wallet_ledger` `refund_credit` (`idempotency_key='refund:<refundId>'`); el `UNIQUE` parcial impide el doble crédito.
+- Aprobar/rechazar/marcar devuelto **no** se implementa acá: Admin llama a Pagos (`approveRefundRequest`/`rejectRefundRequest`/`adminMarkRefundDone`). La única escritura local es `audit_log`.
+- `amount_bob` se **lee** de la solicitud; nunca se recalcula ni se acepta del cliente. **El destino lo elige el admin** con dos acciones distintas (`wallet` / `original_method`); el `destination` de la solicitud es provisional.
+- Registrado ⇒ "Acreditar a saldo" (`wallet`): Pagos actualiza `requested→done` y escribe `wallet_ledger` `refund_credit` (`idempotency_key='refund:<refundId>'`); el `UNIQUE` parcial impide el doble crédito. Invitado ⇒ solo "Coordinar devolución".
+- "Coordinar devolución" (`original_method`, registrado o invitado): Pagos pasa `requested→approved` (+ `external_ref` opcional) **sin** ledger; el dinero se transfiere fuera del sistema y "Marcar devuelto" hace `approved→done` en la sección "Devoluciones a coordinar" de la misma pantalla.
+- Cada transición encola el job de outbox `refund:<refundId>:<status>` **dentro de la TX de Pagos** (nunca en Admin, nunca post-commit).
 
 ### 6.4 Clientes
 
@@ -365,6 +366,7 @@ GROUP BY currency;
 - Manual vencidos: `SELECT count(*) FROM order_items WHERE fulfillment_status='awaiting_manual' AND updated_at <= now() - make_interval(mins => $1)`.
 - Stock bajo: `SELECT count(*) FROM (… available < low_stock_threshold …) t`.
 - Saldo proveedor / cola fraude / FX: **feature-detect** por existencia de tabla/columna; si falta, el bloque se marca `unavailable: true` (nunca un valor inventado).
+- **CFG Antifraude (cierre 2026-12-10):** Admin **no** importa `features/antifraud`; define `ports/fraud-settings-port.ts` (`getFraudSettings(): Promise<FraudSettingsDTO>` / `updateFraudSettings(patch: FraudSettingsPatch, actorUserId): Promise<FraudSettingsDTO>`), implementado por Antifraude. `FraudSettingsPatch` es una allowlist **columna por columna** (25 columnas editables de `fraud_settings`: `enabled`, ambos umbrales, `delay_minutes`, `score_delay_at`, `score_hold_at`, 9 `points_*`, `new_account_max_hours`, `burst_window_minutes`, `burst_count`, `fingerprint_enabled`, `max_accounts_per_fingerprint`, `multi_account_enabled`, `max_accounts_per_ip_24h`, `multi_account_window_hours`, `block_ip_enabled`, `block_disposable_email_enabled`); el puerto valida contra los `CHECK` reales y devuelve `SETTINGS_INVALID`. Un test de contrato lee `information_schema.columns` y exige un control por columna editable: si Antifraude agrega una columna y no la expone, el test falla. `id`/`updated_by`/`updated_at` nunca vienen del cliente.
 
 ---
 
@@ -376,12 +378,15 @@ GROUP BY currency;
 | `voidStockUnitAction` | Server Action | admin + RL | `{ unitId, reason }` | `{ ok:true, data:{ id, status:"void" } }` |
 | `clearOrderAttentionAction` | Server Action | admin + RL | `{ orderId, reason }` | `{ ok:true, data:{ id } }` |
 | `confirmQrBobPaymentAction` | Server Action | admin + RL | `{ paymentId }` (**solo**) | `{ ok:true, data:{ paymentId, orderId, alreadyConfirmed } }` |
-| `approveRefundAction` | Server Action | admin + RL | `{ refundId, externalRef? }` | `{ ok:true, data:{ id, status:"done" } }` |
+| `approveRefundToWalletAction` | Server Action | admin + RL | `{ refundId }` (**solo**) | `{ ok:true, data:{ id, status:"done" } }` |
+| `approveRefundToOriginalMethodAction` | Server Action | admin + RL | `{ refundId, externalRef? }` | `{ ok:true, data:{ id, status:"approved" } }` |
+| `adminMarkRefundDoneAction` | Server Action | admin + RL | `{ refundId, externalRef }` (obligatorio, firma existente) | `{ ok:true, data:{ id, status:"done" } }` |
 | `rejectRefundAction` | Server Action | admin + RL | `{ refundId, reason }` | `{ ok:true, data:{ id, status:"rejected" } }` |
 | `setUserStatusAction` | Server Action | admin + RL | `{ userId, status: "active"|"suspended" }` | `{ ok:true, data:{ id, status } }` |
 | `setResellerAction` | Server Action | admin + RL | `{ userId, action: "grant"|"revoke" }` | `{ ok:true, data:{ id, role } }` |
 | `updateLowStockThresholdAction` | Server Action | admin + RL | `{ value: number }` | `{ ok:true, data:{ lowStockThreshold } }` |
 | `updateSupportContactAction` | Server Action | admin + RL | `{ supportEmail?: string \| null, supportWhatsapp?: string \| null }` | `{ ok:true, data:{ supportEmail, supportWhatsapp } }` |
+| `updateFraudSettingsAction` | Server Action | admin + RL | `FraudSettingsPatch` (**allowlist por columna**, ver §6.7) | `{ ok:true, data:{ settings } }` |
 | `/admin`, `/admin/inventario`, `/admin/pedidos`, `/admin/pedidos/[id]`, `/admin/pedidos/reembolsos`, `/admin/clientes`, `/admin/configuracion` | RSC | admin (server) | query params de filtro/página | HTML |
 
 - Error shape (Acceso): `{ ok:false, error:{ code, correlationId, fields? } }`; en HTTP, RFC 9457 con `application/problem+json`.
@@ -444,6 +449,7 @@ Reglas: **aditiva**, sin `DROP`, sin `NOT NULL` en datos existentes, sin columna
 - **Enmienda 2 — CFG:** `/admin/configuracion` agrega el bloque “Contacto de soporte” con `support_email` (input email) y `support_whatsapp` (E.164, placeholder `+591…`), ambos con “vaciar = sin canal”; se leen en `/pedido` y `/soporte`.
 - **Enmienda 3 — ORD "Pagos por confirmar":** nueva pestaña en `/admin/pedidos` con `DataTable` FIFO (`created_at ASC`) sobre `qr_bob` en `created|pending`; columnas pedido/monto (string + moneda)/creado/expira (badge "vencido"); acción de fila **Confirmar pago** con `AlertModal` de confirmación irreversible ("esto marca el pedido como pagado y dispara la entrega") y `externalRef` **no** aplica. Badge de conteo en la pestaña. Estados loading/vacío/error; `aria-live` en el resultado ("pago confirmado" / "ya estaba confirmado"); el payload del QR **no** se renderiza acá. Reusa `DataTable`, `AlertModal`, `toast` y las clases `ADMIN_*`; cero estilos nuevos.
 - **Enmienda 2 — ORD:** la cola de reembolsos muestra `guestWhatsapp` cuando existe, con etiqueta “contacto declarado por el invitado (coordinación fuera del sistema)” y sin copiarlo a ningún otro lugar de la UI.
+- **Cierre 2026-12-10 — ORD (botones por fila):** en la sección "Solicitudes" (`requested`), **"Acreditar a saldo"** (solo si `clientRegistered`; oculto para invitado) y **"Coordinar devolución"** (todos), ambas con `AlertModal` (irreversible, muestran el monto y que el correo lo dispara Pagos), más **"Rechazar"** (motivo obligatorio). En la sección **"Devoluciones a coordinar"** (`approved`), **"Marcar devuelto"** (`externalRef` obligatorio: firma existente de `adminMarkRefundDone`) y **"Rechazar"**. Ningún botón deja elegir monto ni destino para el invitado; el destino se elige con el botón, no con un `<select>` ambiguo.
 
 ---
 
@@ -489,7 +495,7 @@ Excluir: DTO types, SQL literal, componentes de página, `admin-ui.ts`.
 - Void: `available`→`void`; `reserved`/`delivered`/`void` → 409; motivo vacío → 422; inexistente → 404.
 - Usuarios: suspender (sesiones revocadas, `getSession` null), reactivar, autorizar (constraints), revocar (rol + sesiones + invalida caché), self/admin/deleted/anonymized → 403.
 - Pedidos: filtros combinados, despeje idempotente, audit sin email, intento de cambiar estado rechazado.
-- Reembolsos: cola solo `requested` **por ítem** (FIFO, filtros; una activa por ítem — enmienda 2026-12-09); aprobar registrado ⇒ `done` + 1 asiento `refund_credit`; aprobar invitado ⇒ `done` + `external_ref`, **cero** `wallet_ledger` y `wallets` intacta; rechazar ⇒ `rejected` + audit con motivo; 2 aprobaciones concurrentes ⇒ 1 asiento y 409 la segunda; `refundId` inexistente ⇒ 404; destino/tipo incompatible ⇒ 409; ítem `delivered` se lista y se decide igual. **Enmienda 2:** `guestWhatsapp` presente en el DTO de la cola y **ausente** en `OrderRowDTO`/`OrderDetailDTO`/`audit_log`. **Enmienda por ítem:** `amountBob` de la fila = prorrateo de la línea; **cero** llamadas al puerto de correo desde `features/admin` (notifica Pagos, AC-ORD-17b); motivo interno solo en `audit_log`.
+- Reembolsos: cola solo `requested` **por ítem** (FIFO, filtros; una activa por ítem — enmienda 2026-12-09) + sección "Devoluciones a coordinar" (`approved`); "Acreditar a saldo" (registrado) ⇒ `done` + 1 asiento `refund_credit`; "Coordinar devolución" (registrado o invitado) ⇒ `approved` + `external_ref`, **cero** `wallet_ledger` y `wallets` intacta; "Marcar devuelto" ⇒ `approved→done`; rechazar (`requested|approved`) ⇒ `rejected` + audit con motivo; 2 aprobaciones concurrentes ⇒ 1 asiento y 409 la segunda; `refundId` inexistente ⇒ 404; acción incompatible ⇒ 409; ítem `delivered` se lista y se decide igual. **Enmienda 2:** `guestWhatsapp` presente en el DTO de la cola y **ausente** en `OrderRowDTO`/`OrderDetailDTO`/`audit_log`. **Cierre 2026-12-10:** `amountBob` de la fila = prorrateo de la línea; **cero** llamadas al puerto de correo y **cero** inserts en `jobs` desde `features/admin` (la outbox la escribe Pagos, AC-ORD-17b); cada control de `fraud_settings` validado contra su `CHECK` y el test de contrato por `information_schema`; motivo interno solo en `audit_log`.
 - Contacto de soporte (enmienda 2): WhatsApp E.164 válido persiste; inválido ⇒ 422; email inválido ⇒ 422; `NULL` limpia; audit sin el valor; `/pedido`/`/soporte` leen lo guardado (contrato de Entrega-Chat).
 - Retiro de UI (enmienda 2, tasks U9): el DOM de pedidos/clientes/entregas no ofrece eliminar, marcar pagado ni enviar credenciales; `grep` de los textos prohibidos en `src/features/admin` vacío.
 - Confirmación QR (enmienda 3, AC-ORD-17): `qr_bob pending` → `payments.confirmed` + `orders.paid` + 1 job `order.paid` + audit `payments.qr_bob.confirm`; doble confirmación ⇒ `alreadyConfirmed:true`, 1 job; body con `amount` ⇒ 422 y se usa `amount_expected` de la DB; `paymentId` inexistente ⇒ 404; método ≠ `qr_bob` ⇒ 403; pago `expired` ⇒ 409; sin sesión 401 / `customer` 403; la pestaña no lista `wallet`/`binance_pay` y no expone `qr_payload`. **Concurrencia:** 2 confirmaciones simultáneas ⇒ 1 job y `alreadyConfirmed` en la segunda (el `FOR UPDATE` de Pagos serializa).

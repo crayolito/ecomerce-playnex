@@ -5,12 +5,12 @@
 | Artefacto | Estado |
 |---|---|
 | `explore.md` | Enmendado (alineación previa) |
-| `spec.md` | Enmendado cierre 2026-12-07 (`sha256:5ef46ef42cb4`) + `## Paths en scope`; **enmienda 2026-12-09 «reembolso por ítem» + purga por DB — RE-SELLADO 2026-12-09** (hash vigente en la línea final de `spec.md`) |
-| `design.md` | Enmendado cierre 2026-12-07 — aprobado vía gate (misma sesión APPLY-A, “todo vos”) |
+| `spec.md` | Enmendado cierre 2026-12-07 (`sha256:5ef46ef42cb4`) + `## Paths en scope`; enmienda 2026-12-09 «reembolso por ítem» + purga por DB; **enmienda de cierre 2026-12-10 — SELLO PENDIENTE (lo sella el DEV)** |
+| `design.md` | Enmendado cierre 2026-12-07, 2026-12-09 y **2026-12-10** (`OrderReleasePort`, DP-1/DP-4, settings por columna) — aprobación vía sello de la spec |
 | `tasks.md` | Partido **APPLY-A** / **APPLY-B** bajo un gate — APPLY-A cerrado; APPLY-B cerrado con commits por unidad |
 | `nivel-b.md` | **ACTIVO** (Must de la fase) |
 | Código / migración `0006` | **APPLY-A cerrado** 2026-12-07; **APPLY-B cerrado** 2026-12-08 (`test:antifraud` **100/100** · `mutation:antifraud` **100 %** — 211 killed, 0 sobrevivientes) — commits f5fe489 (B1) · f5ae41a (B2) · 681ca01 (B3) + anclajes de cierre b4b3427 (C2) · f5bd4a0 (C3) |
-| `sdd-gate approve specs/antifraude` | **sellado** 2026-12-07 `5ef46ef42cb4` → **RE-SELLADO 2026-12-09** tras la enmienda (hash vigente en `spec.md`) |
+| `sdd-gate approve specs/antifraude` | **PENDIENTE** (lo sella el DEV tras la enmienda de cierre 2026-12-10) |
 
 Propose: embebido en `design.md` §Enfoque.
 
@@ -88,6 +88,7 @@ Ninguna. Enmienda 2026-12-09 («reembolso por ítem» + purga por DB, decisión 
 3. **Anclajes de cierre** (2026-12-08): C2 **b4b3427** (`edge-checks-anchors.test.ts`, 8 casos: allowlist header con `\n`/charset/longitud, regex dinero `1e5`/`-1`/`" 1"`/`"1,5"`/`"1."`/`".5"`, `"1.234"`, `emailDomain("user@")`/`("@dominio")`) · C3 **f5bd4a0** (`call-sites-contract.test.ts`: toda ruta registro/login/checkout bajo `src/app` debe importar+llamar su hook B; pasa en vacío hoy, falla al aparecer una ruta sin llamada).
 4. Evidencia final (2026-12-08): `test:antifraud` **100/100** · `mutation:antifraud` **100.00 %** — 211 killed, 0 sobrevivientes, 0 timeouts (tope 15 min: corrió en 2m20s) · `npm audit --omit=dev` 0 vulnerabilidades · `npm run sdd:verify` 7/7 gates verde (recibo tree ba23e7ed / f2304b4a, head b4b3427 / f5bd4a0).
 5. Evidencia U0/A6: `rg "status\s*=\s*'available'" src/` → solo `stock.ts:31` (pick) + `:67` (release); mutation APPLY-A 100 % (175 killed).
+6. **Enmienda de cierre 2026-12-10 (SOLO SPECS, sello PENDIENTE):** (a) adapter `OrderReleasePort` (`domain/is-released.ts` + `adapters/order-release-port.ts`, AC-A9) para la compuerta de `requestRefund` de Pagos; (b) `rejectHold` con ítem de solicitud activa = **DP-1** (propuesta determinista con lock `orders → refunds`, no implementada hasta el OK del DEV) + **DP-4** (orden de locks); (c) settings: un control por **cada columna editable** de `fraud_settings` (AC-A5 ↔ AC-CFG-7). Unidad nueva **APPLY-A3**. Sello previo invalidado.
 
 ## Política fingerprint (go-live)
 

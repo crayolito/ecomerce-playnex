@@ -229,7 +229,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_conversations_one_open_manual_request
   ON conversations (order_item_id)
   WHERE status = 'open' AND topic = 'manual_request' AND order_item_id IS NOT NULL;
 
--- Un reembolso activo por conversación (un 'rejected' previo permite reintentar)
+-- Un reembolso activo por conversación (un 'rejected' previo permite reintentar).
+-- ⚠️ CIERRE 2026-12-10: `0011` (Pagos) DROPEA este índice. Un pedido tiene UNA conversación
+-- `order_issue` y varios refunds (uno por ítem); la unicidad vigente es `uq_refunds_one_active_per_item`.
+-- NO se edita `0007` (la migración ya escrita queda así); el `down` de `0011` lo recrea.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_refunds_one_active_per_conversation
   ON refunds (conversation_id)
   WHERE conversation_id IS NOT NULL AND status IN ('requested', 'done');
@@ -305,7 +308,7 @@ COMMIT;
 - **No** crea tablas de entrega/chat (ya existen). **No** toca `0001/0002` ni `schema.sql` canónico. **No** toca `messages` (queda sin uso, §4 bis).
 - `down` pierde el valor del setting (vuelve a default al re-aplicar), los contactos de soporte y el WhatsApp de invitado; no hay pérdida de historial financiero.
 - Grants: se dejan los de `0001/0002`; `0007` **no** otorga permisos nuevos sobre `messages` (no se usa). **Única** función `SECURITY DEFINER`: `purge_refund_guest_contact()` (enmienda 2), con `REVOKE ALL ... FROM PUBLIC` y `GRANT EXECUTE` a `playnex_app_prod`/`playnex_app_qa` (patrón `0002`). Las columnas nuevas de `refunds`/`store_settings` heredan el grant de tabla existente; se verifica en apply (P5) y no se otorgan grants de tabla nuevos.
-- `uq_refunds_one_active_per_conversation` es la red de concurrencia de `requestRefund`: dos solicitudes simultáneas de la misma conversación dejan exactamente una.
+- ~~`uq_refunds_one_active_per_conversation` es la red de concurrencia de `requestRefund`~~ **Corregido 2026-12-10:** ese índice **se dropea** en `0011` (Pagos). Con una conversación por pedido y varios refunds (uno por ítem), la red de concurrencia y la unicidad de activas es **`uq_refunds_one_active_per_item`**; repetir la solicitud del mismo ítem es idempotente (mismo `refundId`). El índice de `0007` queda en el archivo de `0007` (no se edita) y su `down` de `0011` lo recrea.
 - **Purga de contacto (enmienda 2):** `purge_refund_guest_contact()` corre por cron de ops (invocable; el cron es de ops, igual que la purga de tokens de Cuenta). Solo deja `guest_whatsapp = NULL` 30 días después de `done|rejected`; no borra filas y no toca `reason`/`guest_email`/notas. Su fallo no bloquea nada y no se loguea el valor purgado.
 
 ### 4 bis. Qué elimina la enmienda 1h y por qué
@@ -490,31 +493,32 @@ sequenceDiagram
 | Caso de uso | Transacción | Guardas |
 |---|---|---|
 | `createRequest` | 1 TX | Validar tema/autorización + `note` (§2.6); `INSERT`; violación del unique ⇒ devolver la solicitud abierta existente (idempotente) |
-| `refundRequest` | **sin TX propia** | Validar participante + vínculo con pedido/**ítem elegido** (`orderItemId` obligatorio, enmienda 3); `PaymentRefundPort.requestRefund` (Pagos abre su TX); idempotente por conversación; **una activa por ítem** (`uq_refunds_one_active_per_item`) |
+| `refundRequest` | **sin TX propia** | Validar participante + vínculo con pedido/**ítem elegido** (`orderItemId` obligatorio, enmienda 3); `PaymentRefundPort.requestRefund` (Pagos abre su TX); idempotente **conversación + ítem**; **una activa por ítem** (`uq_refunds_one_active_per_item`); si Pagos responde `REFUND_ORDER_NOT_RELEASED`, copy genérico |
 | `closeRequest` | 1 TX | `UPDATE ... WHERE id=$1 AND status='open' AND <participante>`; idempotente (0 filas ⇒ ya cerrada, sin error) |
 | `closeOnResolve` | misma TX del resolvedor | entrega manual del ítem ⇒ cierra su `manual_request`; refund `done\|rejected` ⇒ cierra la solicitud vinculada |
 | ~~`postMessage` / `autoClose`~~ | **eliminados** | No hay mensajes ni TTL (§4 bis) |
 
 **Contrato `requestRefund` (enmienda 1h + enmienda 3 «por ítem», AC-C10/AC-C13/AC-C15):**
 
-- Solo crea `refunds.status='requested'` (+ `conversation_id`, **`order_item_id` obligatorio y del pedido**, `reason`, `guest_whatsapp`), con `amount_bob` calculado en servidor (**prorrateo por línea**: `refundableBobByLine`, `refund-proration.ts` de Pagos + fx congelado), `payment_id` = único pago confirmado (`uq_payments_one_confirmed`, `0001:429`) y `destination` = `wallet` si `orders.user_id` existe, `original_method` si es invitado. **Nunca** `wallet_ledger` ni `done`.
+- Solo crea `refunds.status='requested'` (+ `conversation_id`, **`order_item_id` obligatorio y del pedido**, `reason`, `guest_whatsapp`), con `amount_bob` calculado en servidor (**prorrateo por línea**: `refundableBobByLine`, `refund-proration.ts` de Pagos + fx congelado), `payment_id` = único pago confirmado (`uq_payments_one_confirmed`, `0001:429`) y `destination` **provisional** = `wallet` si `orders.user_id` existe, `original_method` si es invitado (el admin elige el destino final al aprobar). **Nunca** `wallet_ledger` ni `done`.
 - **Una activa por ítem** (`uq_refunds_one_active_per_item`, `0011` de Pagos): repetir sobre el mismo ítem con solicitud activa ⇒ `REFUND_ITEM_ALREADY_ACTIVE`; ítems distintos ⇒ solicitudes independientes. Errores nuevos que el adapter mapea 1:1: `REFUND_ITEM_NOT_IN_ORDER` (404), `REFUND_ITEM_ALREADY_ACTIVE` (409), `REFUND_EXCEEDS_ITEM_PAID` (409).
 - **Contacto (enmienda 2):** si es invitado, `guestWhatsapp?` (E.164, opcional) se valida en servidor y se persiste en `refunds.guest_whatsapp`; solo lo lee Admin ORD. No se loguea, no va en DTO de cliente y se purga a los 30 días del estado terminal (`purge_refund_guest_contact`). Si llega con usuario registrado → `VALIDATION_FAILED`.
-- Idempotente: si ya hay `requested|done` en esa conversación, devuelve ese `refundId`; el índice único es la red de concurrencia. **Enmienda 3:** la unicidad de **activas** vive por ítem (`uq_refunds_one_active_per_item`); el índice por conversación de `0007` queda sin cambios y su colisión en carrera se resuelve re-leyendo (idempotencia, no error).
-- **Notificación (enmienda 3, AC-C16):** post-commit, el adapter de correo usa el puerto `TransactionalEmail` de Checkout (plantilla `pagos.refund_state`); texto simple, sin motivo interno de rechazo, sin token de pedido (redirige a `/pedido/recuperar`). Fallo de envío blando, nunca revierte.
+- Idempotente **conversación + ítem**: si ya hay `requested|approved|done` de ese ítem en esa conversación, devuelve ese `refundId`; otra conversación con el mismo ítem ⇒ `REFUND_ITEM_ALREADY_ACTIVE`. La red de concurrencia es `uq_refunds_one_active_per_item`; el índice por conversación de `0007` **se dropea** en `0011` (cierre 2026-12-10) y **no** hay rama de “colisión por conversación”.
+- **Compuerta (cierre 2026-12-10):** si Pagos responde `REFUND_ORDER_NOT_RELEASED`, el chat no crea nada y muestra copy genérico sin mencionar antifraude (AC-C10).
+- **Notificación (enmienda 3 + cierre 2026-12-10, AC-C16):** la transición encola un job en `jobs` en la misma TX (`dedup_key='refund:<id>:<status>'`); el worker consume `jobs` y usa el puerto `TransactionalEmail` de Checkout (plantilla `pagos.refund_state`); texto simple, sin motivo interno de rechazo, sin token de pedido (redirige a `/pedido/recuperar`). No hay envío directo/post-commit.
 - **Vista por ítem (enmienda 3, AC-C15):** el DTO de vista expone el estado de reembolso **por ítem** en texto simple; el motivo interno de rechazo jamás sale por DTO ni correo.
 
 **Corrección al "vía `createRefund`" del pedido:**
 
 - ❌ Aprobar llamando `createRefund` tal cual.
 - 💡 Hoy `createRefund` (`src/features/payments/lib/refunds.ts:24`) **inserta una fila nueva** `status='done'` y acredita el ledger para pedidos con usuario; usado para aprobar, deja la fila `requested` colgada y registra un segundo reembolso del mismo pedido.
-- ✅ Pagos expone `approveRefundRequest(refundId, actorUserId)` que **actualiza la fila `requested` existente** (`status='done'`, `processed_by/at`) y escribe `wallet_ledger` con `idempotency_key='refund:<refundId>'` (reusa `amountBobFromOrder`/`resolveRefundDestination`; no la lógica de inserción); y `rejectRefundRequest(refundId, actorUserId, reason)` ⇒ `status='rejected'`. Monto y destino quedan fijados al solicitar; no se recalculan al aprobar.
+- ✅ Pagos expone `approveRefundRequest(refundId, actorUserId, destination)` que **actualiza la fila `requested` existente**: `destination='wallet'` (solo registrado) ⇒ `status='done'` + `wallet_ledger` con `idempotency_key='refund:<refundId>'` en la misma TX; `destination='original_method'` (registrado o invitado) ⇒ `status='approved'` y luego `adminMarkRefundDone`; y `rejectRefundRequest(refundId, actorUserId, reason)` ⇒ `status='rejected'` (desde `requested|approved`). **El destino lo elige el admin al aprobar**; el de la solicitud es provisional y el monto no se recalcula (cierre 2026-12-10).
 - Mientras esos casos de uso no existan (`NV-PAG-REFUND-APPROVE`), la pantalla de Admin ORD queda **bloqueada**; no se simula.
 
 **Decisión (Admin ORD, `specs/admin` §5.2):**
 
 - Cola `refunds.status='requested'` con pedido, cliente, monto, destino y antigüedad. Aprobar/Rechazar exige rol admin, rate limit y `audit_log` (`refund.approve`/`refund.reject` con motivo); la pantalla **no** calcula dinero.
-- Usuario registrado ⇒ billetera BOB (ledger idempotente). Invitado ⇒ `original_method` **manual**: el estado pasa a `done` con `processed_by/at` y `external_ref` opcional; la transferencia se coordina **fuera del sistema**.
+- El admin elige al aprobar: **Acreditar a saldo** (`wallet`, solo registrado, ledger idempotente) o **Coordinar devolución** (`original_method`, registrado o invitado: `approved` → "Marcar devuelto" con `external_ref`; la transferencia se coordina **fuera del sistema**). Invitado: **solo** `original_method`.
 - Ítem ya `delivered`: la solicitud existe igual; la decisión es solo del admin (AC-C13).
 - Invitado: al crear la solicitud se genera token opaco (`generateOpaqueToken`), se guarda `access_token_hash` y se devuelve el plaintext **una vez** (mismo patrón que el token del pedido). `guest_email` se copia de `orders.guest_email`; `Q-REFUND-GUEST-CONTACT` queda **RESUELTA (DEV, enmienda 2)**: correo del pedido + WhatsApp opcional del formulario, coordinación fuera del sistema y purga a 30 días.
 
@@ -594,7 +598,7 @@ No altera `orders.status`, `needs_attention` ni `deliveries`. Es explícita y no
 | `/admin/conversaciones` | GET (RSC) | admin | bandeja de solicitudes paginada (sin hilo) |
 | `/api/chat/conversations` | GET/POST | sesión (registrado) o token de pedido (invitado) | crear (acción + nota + `guestWhatsapp?`) / listar propias |
 | `/api/chat/conversations/[id]/close` | POST | participante | `close_request` (idempotente) |
-| `/api/chat/conversations/[id]/refund-requests` | POST | participante | `refund_request` → `PaymentRefundPort` (idempotente por conversación) |
+| `/api/chat/conversations/[id]/refund-requests` | POST | participante | `refund_request` → `PaymentRefundPort` (idempotente conversación + ítem) |
 | `/cuenta/soporte-garantias` | GET (RSC) | sesión | UI de solicitudes del **registrado** (Cuenta); botones/acciones, sin polling (AC-S9 no aplica: no hay token) |
 | `/soporte` | GET (RSC) | pública | contacto de soporte de `store_settings` (solo lectura; sin datos de pedido ni token) |
 
@@ -698,7 +702,7 @@ Texto visible = catálogo del cliente; `detail` sin internals (patrón `sanitize
 - `provider` sin puerto → failed tipado; con puerto fake → timeout/reintento misma key; pending.
 - Pedido `cancelled` + release espurio → no-op.
 - Chat: crear general duplicada (idempotente), IDOR, token inválido, rate limit, nota inválida (> 280/HTML), `close_request`, cierre al resolverse, actuar sobre cerrada.
-- Reembolso: puerto recibe `conversationId` + `reason` y **no** monto; idempotente por conversación (2 POST ⇒ 1 fila); invitado `original_method`; **cero** filas en `wallet_ledger` y **cero** `status='done'` al solicitar.
+- Reembolso: puerto recibe `conversationId` + `orderItemId` + `reason` y **no** monto; idempotente conversación + ítem (2 POST del mismo ítem ⇒ 1 fila); `destination` provisional; **cero** filas en `wallet_ledger` y **cero** `status='done'` al solicitar; `REFUND_ORDER_NOT_RELEASED` ⇒ copy genérico.
 - **Sin mensajes:** `SELECT count(*) FROM messages` = 0 tras crear/cerrar solicitudes y tras solicitar reembolso.
 - Tick: auth, lock, presupuesto, stuck jobs; sin pasos de auto-cierre ni purga.
 - **Config vs dato (AC-E15):** keyring ausente ⇒ la TX aborta, ningún ítem cambia, job con backoff hasta `dead` + alerta; blob corrupto o conteo distinto ⇒ ítem `failed` y job `done`.
