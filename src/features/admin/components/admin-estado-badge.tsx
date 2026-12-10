@@ -7,12 +7,10 @@ import {
 } from "@/features/account/components/status-badge-icons";
 import {
   customerRoleLabel,
-  orderEstadoLabel,
   productEstadoLabel,
 } from "../../../../data/admin";
 import type {
   AdminCustomerRow,
-  AdminOrderEstado,
   AdminProductEstado,
 } from "../../../../data/admin.types";
 import type { OrderStatus } from "../application/list-orders";
@@ -70,28 +68,6 @@ export function ProductEstadoBadge({
     );
   return (
     <StatusBadge label={productEstadoLabel(estado)} tone={tone} icon={icon} />
-  );
-}
-
-export function OrderEstadoBadge({ estado }: { estado: AdminOrderEstado }) {
-  const tone =
-    estado === "entregado"
-      ? "success"
-      : estado === "pagado"
-        ? "action"
-        : estado === "pendiente"
-          ? "warning"
-          : "danger";
-  const icon =
-    estado === "pendiente" ? (
-      <BadgeClockIcon />
-    ) : estado === "cancelado" ? (
-      <BadgeXIcon />
-    ) : (
-      <BadgeCheckIcon />
-    );
-  return (
-    <StatusBadge label={orderEstadoLabel(estado)} tone={tone} icon={icon} />
   );
 }
 
