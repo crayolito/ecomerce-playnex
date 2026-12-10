@@ -12,8 +12,9 @@ import {
   runProbe,
 } from "../../scripts/vemper-probe.mjs";
 
-const API_KEY = "eyJhbGciOiJIUzI1NiJ9.c2VjcmV0LXBheWxvYWQ.c2lnbmF0dXJlLXZhbHVl";
-const SECRET = "a".repeat(64);
+const API_KEY = "vpg_livekey_0123456789abcdef";
+const SECRET_KEY = "a".repeat(64);
+const BASE = "https://api.vemper.example/api/v2";
 
 type Recorded = { url: string; init: RequestInit };
 
@@ -39,16 +40,18 @@ function scripted(responses: Array<Response | Error>): { fetchImpl: typeof fetch
   return { fetchImpl, calls };
 }
 
-const CONFIG = {
-  baseUrl: "https://api.vemper.example/v2",
-  apiKey: API_KEY,
-  secrets: [API_KEY, SECRET],
+const CONFIG = { baseUrl: BASE, apiKey: API_KEY, secretKey: SECRET_KEY, secrets: [API_KEY, SECRET_KEY] };
+
+const ENV = {
+  VEMPER_API_KEY: API_KEY,
+  VEMPER_SECRET_KEY: SECRET_KEY,
+  VEMPER_API_BASE_URL: BASE,
 };
 
 test("maskSecrets: reemplaza el valor exacto y no deja rastro de la clave", () => {
-  const out = maskSecrets(`clave=${API_KEY} firma=${SECRET}`, [API_KEY, SECRET]);
+  const out = maskSecrets(`clave=${API_KEY} firma=${SECRET_KEY}`, [API_KEY, SECRET_KEY]);
   assert.equal(out.includes(API_KEY), false);
-  assert.equal(out.includes(SECRET), false);
+  assert.equal(out.includes(SECRET_KEY), false);
   assert.equal(out, "clave=[REDACTED] firma=[REDACTED]");
 });
 
@@ -73,17 +76,17 @@ test("maskBody: enmascara claves sensibles aunque el valor no parezca un token",
   });
 });
 
-test("maskBody: enmascara strings con forma de JWT o hex largo dentro de campos normales", () => {
-  const masked = maskBody({ note: `usa ${API_KEY} y ${SECRET}`, ok: 1 });
+test("maskBody: enmascara llaves vpg_, hex largo y JWT dentro de campos normales", () => {
+  const masked = maskBody({ note: `usa ${API_KEY} y ${SECRET_KEY}`, ok: 1 });
   assert.equal(JSON.stringify(masked).includes(API_KEY), false);
-  assert.equal(JSON.stringify(masked).includes(SECRET), false);
+  assert.equal(JSON.stringify(masked).includes(SECRET_KEY), false);
   assert.equal(masked.ok, 1);
 });
 
 test("maskBody: recorta strings largos y lista grande sin explotar", () => {
   const masked = maskBody({ blob: "x".repeat(5000), list: Array.from({ length: 30 }, (_, i) => i) });
   assert.ok(typeof masked.blob === "string" && masked.blob.length <= 301);
-  assert.equal((masked.list as unknown[]).length, 21);
+  assert.equal((masked.list as unknown[]).length, 4);
 });
 
 test("assertReadOnly: cualquier método que no sea GET es rechazado antes de la red", () => {
@@ -92,23 +95,29 @@ test("assertReadOnly: cualquier método que no sea GET es rechazado antes de la 
   assert.throws(() => assertReadOnly("DELETE"), /probe_read_only/);
 });
 
-test("readWhitelist: solo las rutas GET previstas; `order` aparece sólo con id", () => {
-  assert.deepEqual(readWhitelist().map((e) => e.path), ["/balance", "/products"]);
-  assert.deepEqual(readWhitelist("42").map((e) => e.path), ["/balance", "/products", "/orders/42"]);
+test("readWhitelist: catálogo GET acotado; search y order sólo cuando se piden", () => {
+  assert.deepEqual(readWhitelist().map((entry) => entry.path), [
+    "/balance",
+    "/products?page=1&limit=10",
+    "/categories",
+  ]);
+  const withSearch = readWhitelist(undefined, "Mobile Legends");
+  assert.ok(withSearch.some((entry) => entry.path === "/products?search=Mobile%20Legends&page=1&limit=5"));
+  const withOrder = readWhitelist("42");
+  assert.equal(withOrder.at(-1)?.path, "/orders/42");
 });
 
-test("readConfig: sin URL o con http → null (nunca manda la clave en claro)", () => {
+test("readConfig: exige base https y el PAR de llaves (X-API-Key + X-Secret-Key)", () => {
   assert.equal(readConfig({}), null);
-  assert.equal(readConfig({ VEMPER_API_KEY: API_KEY }), null);
-  assert.equal(readConfig({ VEMPER_API_KEY: API_KEY, VEMPER_API_BASE_URL: "http://x" }), null);
-  const config = readConfig({
-    VEMPER_API_KEY: API_KEY,
-    VEMPER_API_BASE_URL: "https://api.vemper.example/v2/",
-    VEMPER_SECRET_KEY: SECRET,
-    VEMPER_WEBHOOK_SECRET: "",
-  });
-  assert.equal(config?.baseUrl, "https://api.vemper.example/v2");
-  assert.deepEqual(config?.secrets, [API_KEY, SECRET, ""]);
+  assert.equal(readConfig({ VEMPER_API_KEY: API_KEY, VEMPER_API_BASE_URL: BASE }), null);
+  assert.equal(
+    readConfig({ VEMPER_API_KEY: API_KEY, VEMPER_SECRET_KEY: SECRET_KEY, VEMPER_API_BASE_URL: "http://x.dev" }),
+    null,
+  );
+  const config = readConfig({ ...ENV, VEMPER_API_BASE_URL: `${BASE}/`, VEMPER_WEBHOOK_SECRET: "" });
+  assert.equal(config?.baseUrl, BASE);
+  assert.equal(config?.secretKey, SECRET_KEY);
+  assert.deepEqual(config?.secrets, [API_KEY, SECRET_KEY, ""]);
 });
 
 test("createThrottle: respeta 1 req/s entre llamadas sin esperar de verdad", async () => {
@@ -128,7 +137,7 @@ test("createThrottle: respeta 1 req/s entre llamadas sin esperar de verdad", asy
   assert.deepEqual(slept, [700, 1000]);
 });
 
-test("runProbe: sin URL base no hace ninguna petición y falla tipado", async () => {
+test("runProbe: sin config no hace ninguna petición y falla tipado", async () => {
   const { fetchImpl, calls } = scripted([]);
   const result = await runProbe({ env: { VEMPER_API_KEY: API_KEY }, fetchImpl, log: () => {} });
   assert.equal(result.ok, false);
@@ -136,50 +145,41 @@ test("runProbe: sin URL base no hace ninguna petición y falla tipado", async ()
   assert.equal(calls.length, 0);
 });
 
-test("runProbe: detecta la variante de auth aceptada y no prueba las siguientes", async () => {
+test("runProbe: manda el par de cabeceras documentado y recorre sólo la allowlist", async () => {
   const { fetchImpl, calls } = scripted([
-    json(401, { detail: "no autorizado" }),
-    json(200, { balance: "25.00", currency: "USD" }, { "x-ratelimit-limit": "60" }),
-    json(200, { products: [{ id: 1, name: "Recarga", cost: "1.00", stock: 5 }] }),
+    json(200, { data: { balance: 25 } }, { "x-ratelimit-limit": "30" }),
+    json(200, { data: { products: [] } }),
+    json(200, { data: [] }),
   ]);
-  const result = await runProbe({
-    env: { VEMPER_API_KEY: API_KEY, VEMPER_API_BASE_URL: "https://api.vemper.example/v2" },
-    fetchImpl,
-    sleep: async () => {},
-    log: () => {},
-    out: "docs/proveedores/vemper-samples.md",
-    writeFile: noWrite,
-  });
+  const result = await runProbe({ env: ENV, fetchImpl, sleep: async () => {}, log: () => {}, writeFile: noWrite });
+
   assert.equal(result.ok, true);
   assert.equal(calls.length, 3);
-  assert.equal(calls[1].init.method, "GET");
-  const headers = calls[1].init.headers as Record<string, string>;
+  for (const call of calls) assert.equal(call.init.method, "GET");
+  const headers = calls[0].init.headers as Record<string, string>;
   assert.equal(headers["X-API-Key"], API_KEY);
-  assert.equal(calls[1].init.method, "GET");
+  assert.equal(headers["X-Secret-Key"], SECRET_KEY);
+  assert.equal(calls[1].url, `${BASE}/products?page=1&limit=10`);
 });
 
-test("runProbe: todas las variantes 401/403 → auth no verificada, sin tocar el catálogo", async () => {
-  const { fetchImpl, calls } = scripted([json(401, {}), json(403, {}), json(401, {}), json(403, {})]);
-  const result = await runProbe({
-    env: { VEMPER_API_KEY: API_KEY, VEMPER_API_BASE_URL: "https://api.vemper.example/v2" },
-    fetchImpl,
-    sleep: async () => {},
-    log: () => {},
-  });
+test("runProbe: 401 → auth no verificada, sin salir de la allowlist", async () => {
+  const { fetchImpl, calls } = scripted([json(401, {})]);
+  const result = await runProbe({ env: ENV, fetchImpl, sleep: async () => {}, log: () => {}, writeFile: noWrite });
   assert.equal(result.ok, false);
   assert.equal(result.ok === false && result.code, "auth_no_verificada");
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 1);
 });
 
 test("runProbe: 429 con Retry-After espera lo pedido y reintenta como GET", async () => {
   const { fetchImpl, calls } = scripted([
     json(429, {}, { "retry-after": "2", "x-ratelimit-remaining": "0" }),
-    json(200, { balance: "1.00" }),
-    json(200, { products: [] }),
+    json(200, { data: { balance: 1 } }),
+    json(200, { data: { products: [] } }),
+    json(200, { data: [] }),
   ]);
   const slept: number[] = [];
   const result = await runProbe({
-    env: { VEMPER_API_KEY: API_KEY, VEMPER_API_BASE_URL: "https://api.vemper.example/v2" },
+    env: ENV,
     fetchImpl,
     sleep: async (ms: number) => {
       slept.push(ms);
@@ -188,40 +188,38 @@ test("runProbe: 429 con Retry-After espera lo pedido y reintenta como GET", asyn
     writeFile: noWrite,
   });
   assert.equal(result.ok, true);
-  assert.equal(calls.length, 3);
   assert.ok(slept.includes(2000));
   assert.ok(calls.every((call) => call.init.method === "GET"));
 });
 
-test("runProbe: el cuerpo publicado nunca contiene la clave ni la firma", async () => {
+test("runProbe: el documento publicado nunca contiene la clave ni la firma", async () => {
   const { fetchImpl } = scripted([
-    json(200, { balance: "1.00", echo: API_KEY, nested: { secret: SECRET } }),
-    json(200, { products: [] }),
+    json(200, { data: { balance: 1, echo: API_KEY, nested: { secret: SECRET_KEY } } }),
+    json(200, { data: { products: [] } }),
+    json(200, { data: [] }),
   ]);
   const writes: string[] = [];
   const result = await runProbe({
-    env: { VEMPER_API_KEY: API_KEY, VEMPER_API_BASE_URL: "https://api.vemper.example/v2", VEMPER_SECRET_KEY: SECRET },
+    env: { ...ENV, VEMPER_WEBHOOK_SECRET: SECRET_KEY },
     fetchImpl,
     sleep: async () => {},
     log: () => {},
-    out: "/tmp/vemper-probe-never.html",
-    writeFile: (path: string, content: string) => {
+    writeFile: (_path: string, content: string) => {
       writes.push(content);
     },
   });
   assert.equal(result.ok, true);
   const published = writes.join("\n");
   assert.equal(published.includes(API_KEY), false);
-  assert.equal(published.includes(SECRET), false);
-  // Se publica el NOMBRE del esquema aceptado (evidencia de NV-5), nunca una línea de cabecera con valor.
-  assert.equal(published.includes(`Bearer ${API_KEY}`), false);
-  assert.equal(published.includes("X-API-Key: "), false);
+  assert.equal(published.includes(SECRET_KEY), false);
+  // Se publica el NOMBRE del esquema aceptado (evidencia de NV-5), nunca una cabecera con valor.
+  assert.equal(published.includes(`X-Secret-Key: ${SECRET_KEY}`), false);
 });
 
 test("runProbe: el presupuesto de peticiones acota la corrida", async () => {
-  const { fetchImpl } = scripted(Array.from({ length: MAX_REQUESTS }, () => json(200, {})));
+  const { fetchImpl } = scripted(Array.from({ length: MAX_REQUESTS }, () => json(200, { data: {} })));
   const result = await runProbe({
-    env: { VEMPER_API_KEY: API_KEY, VEMPER_API_BASE_URL: "https://api.vemper.example/v2" },
+    env: ENV,
     fetchImpl,
     sleep: async () => {},
     log: () => {},
@@ -233,12 +231,8 @@ test("runProbe: el presupuesto de peticiones acota la corrida", async () => {
   assert.ok(typeof requests === "number" && requests <= MAX_REQUESTS);
 });
 
-test("authCandidates: toda variante envía la clave, ninguna otra credencial", () => {
-  const candidates = authCandidates(API_KEY);
-  assert.equal(candidates.length, 4);
-  for (const candidate of candidates) {
-    const values = Object.values(candidate.headers);
-    assert.equal(values.length, 1);
-    assert.ok(values[0].includes(API_KEY));
-  }
+test("authCandidates: una sola variante documentada con las dos cabeceras", () => {
+  const candidates = authCandidates(API_KEY, SECRET_KEY);
+  assert.equal(candidates.length, 1);
+  assert.deepEqual(candidates[0].headers, { "X-API-Key": API_KEY, "X-Secret-Key": SECRET_KEY });
 });

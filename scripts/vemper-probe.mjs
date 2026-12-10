@@ -22,7 +22,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const DEFAULT_OUT = "docs/proveedores/vemper-samples.md";
 export const MIN_INTERVAL_MS = 1000;
 export const MAX_REQUESTS = 8;
-export const MAX_STRING = 300;
+export const MAX_STRING = 160;
+/** Tope de elementos por arreglo en el documento publicado (es evidencia de forma, no catálogo). */
+export const MAX_ARRAY_ITEMS = 3;
 
 /** Único método permitido: un GET no crea pedidos ni mueve saldo. */
 export const READ_ONLY_METHOD = "GET";
@@ -36,7 +38,7 @@ const SENSITIVE_KEY_RE =
 const SECRET_SHAPE_RES = [
   /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, // JWT
   /\b[A-Fa-f0-9]{32,}\b/g, // hex largo (llaves/HMAC)
-  /\b(?:sk|ak|pk)_[A-Za-z0-9]{12,}\b/g, // llaves con prefijo
+  /\b(?:sk|ak|pk|vpg)_[A-Za-z0-9_-]{12,}\b/g, // llaves con prefijo (Vemper: vpg_)
 ];
 
 /**
@@ -72,8 +74,8 @@ export function maskBody(value, depth = 0) {
   }
   if (typeof value !== "object") return value;
   if (Array.isArray(value)) {
-    const head = value.slice(0, 20).map((item) => maskBody(item, depth + 1));
-    return value.length > 20 ? [...head, `… (${value.length} ítems)`] : head;
+    const head = value.slice(0, MAX_ARRAY_ITEMS).map((item) => maskBody(item, depth + 1));
+    return value.length > MAX_ARRAY_ITEMS ? [...head, `… (${value.length} ítems)`] : head;
   }
   const out = {};
   for (const [key, inner] of Object.entries(value)) {
@@ -82,14 +84,13 @@ export function maskBody(value, depth = 0) {
   return out;
 }
 
-/** Variantes de auth a probar, en orden. Todas son GET: probar no cuesta nada. */
-export function authCandidates(apiKey) {
-  return [
-    { label: "Authorization: Bearer", headers: { Authorization: `Bearer ${apiKey}` } },
-    { label: "X-API-Key", headers: { "X-API-Key": apiKey } },
-    { label: "X-Api-Key", headers: { "X-Api-Key": apiKey } },
-    { label: "api-key", headers: { "api-key": apiKey } },
-  ];
+/**
+ * Auth documentada (`https://vemper.games/api-docs`, v2.1): par de cabeceras
+ * `X-API-Key` + `X-Secret-Key`. Se deja como lista de una sola variante: si el
+ * proveedor la rechaza es config, no un header con otro nombre.
+ */
+export function authCandidates(apiKey, secretKey) {
+  return [{ label: "X-API-Key + X-Secret-Key", headers: { "X-API-Key": apiKey, "X-Secret-Key": secretKey } }];
 }
 
 export const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -117,11 +118,21 @@ export function assertReadOnly(method) {
 }
 
 /** Allowlist de endpoints: sin parámetros libres ni POST. */
-export function readWhitelist(orderId) {
+export function readWhitelist(orderId, search) {
   const paths = [
     { name: "balance", path: "/balance", closes: "saldo (forma del body)" },
-    { name: "products", path: "/products", closes: "catálogo (campos por producto)" },
+    // Paginado explícito: sin page+limit el proveedor devuelve TODO el catálogo.
+    { name: "products", path: "/products?page=1&limit=10", closes: "catálogo (campos por producto/precio)" },
+    { name: "categories", path: "/categories", closes: "categorías" },
   ];
+  if (search) {
+    // `search` es texto del catálogo, no una ruta: se codifica y se pagina corto.
+    paths.push({
+      name: "products-search",
+      path: `/products?search=${encodeURIComponent(search)}&page=1&limit=5`,
+      closes: "campos adicionales por producto (NV-4)",
+    });
+  }
   if (orderId) {
     paths.push({ name: "order", path: `/orders/${encodeURIComponent(orderId)}`, closes: "estado de orden (NV-1)" });
   }
@@ -138,13 +149,14 @@ export function rateLimitEvidence(headers) {
 }
 
 /**
- * Config desde el entorno. `null` = falta la URL: no se inventa ni se adivina.
+ * Config desde el entorno. `null` = falta la URL o el par de llaves: no se adivina.
  * @param {Record<string, string | undefined>} [env]
  */
 export function readConfig(env = process.env) {
   const apiKey = (env.VEMPER_API_KEY ?? "").trim();
+  const secretKey = (env.VEMPER_SECRET_KEY ?? "").trim();
   const baseUrl = (env.VEMPER_API_BASE_URL ?? env.VEMPER_API_URL ?? "").trim();
-  if (!apiKey || !baseUrl) return null;
+  if (!apiKey || !secretKey || !baseUrl) return null;
   try {
     if (new URL(baseUrl).protocol !== "https:") return null;
   } catch {
@@ -153,7 +165,8 @@ export function readConfig(env = process.env) {
   return {
     baseUrl: baseUrl.replace(/\/+$/, ""),
     apiKey,
-    secrets: [apiKey, (env.VEMPER_SECRET_KEY ?? "").trim(), (env.VEMPER_WEBHOOK_SECRET ?? "").trim()],
+    secretKey,
+    secrets: [apiKey, secretKey, (env.VEMPER_WEBHOOK_SECRET ?? "").trim()],
   };
 }
 
@@ -221,9 +234,9 @@ export function renderMarkdown({ generatedAt, baseUrlHost, auth, reads, orderId 
     "",
   ];
   if (auth.winner) {
-    lines.push(`**VERIFICADO (parcial):** el proveedor acepta \`${auth.winner.label}\`.`);
+    lines.push(`**VERIFICADO:** el proveedor acepta \`${auth.winner.label}\`.`);
   } else {
-    lines.push("**SIN VERIFICAR:** ninguna variante probada fue aceptada (todas 401/403).");
+    lines.push("**SIN VERIFICAR:** la autenticación fue rechazada (401/403).");
   }
   lines.push("", "| Variante | Status |", "|---|---|");
   for (const attempt of auth.attempts) lines.push(`| \`${attempt.label}\` | ${attempt.status} |`);
@@ -247,9 +260,9 @@ export function renderMarkdown({ generatedAt, baseUrlHost, auth, reads, orderId 
   lines.push(
     "| NV | Estado | Qué falta |",
     "|---|---|---|",
-    `| NV-1 | ${orderId ? "ver bloque \`orders\`" : "ABIERTA"} | ${orderId ? "confirmar id devuelto vs aceptado" : "id de una orden existente (`--order <id>`) o crear una de prueba controlada"} |`,
+    `| NV-1 | ${orderId ? "ver bloque \`orders\`" : "ABIERTA en runtime"} | ${orderId ? "confirmar id devuelto vs aceptado" : "id de una orden existente (`--order <id>`)"} |`,
     "| NV-2 | ABIERTA | payload real de create-order (documento del proveedor) |",
-    "| NV-4 | ABIERTA | campo por producto (ver `products` arriba si trae `fields`) |",
+    "| NV-4 | ABIERTA | campo por producto (ver `products` arriba si trae `additional_fields_required`) |",
     "| NV-6 | ABIERTA | esquema y header de firma del webhook |",
     "| NV-7 | ABIERTA | payload de `order.completed` / `order.failed` |",
     "",
@@ -264,6 +277,7 @@ export async function runProbe(options = {}) {
   if (!config) {
     const missing = [];
     if (!(env.VEMPER_API_KEY ?? "").trim()) missing.push("VEMPER_API_KEY");
+    if (!(env.VEMPER_SECRET_KEY ?? "").trim()) missing.push("VEMPER_SECRET_KEY");
     if (!((env.VEMPER_API_BASE_URL ?? env.VEMPER_API_URL) ?? "").trim()) missing.push("VEMPER_API_BASE_URL");
     log(`✖ probe_sin_config: falta ${missing.join(", ")} (o la URL no es https).`);
     return { ok: false, code: "probe_sin_config", missing };
@@ -278,7 +292,7 @@ export async function runProbe(options = {}) {
     throttle: createThrottle({ now: options.now, sleep: sleepPort }),
   };
 
-  const candidates = authCandidates(config.apiKey);
+  const candidates = authCandidates(config.apiKey, config.secretKey);
   const auth = await detectAuth(ctx, candidates);
   if (!auth.winner) {
     log("✖ auth_no_verificada: ninguna variante de auth fue aceptada (401/403 en todas).");
@@ -287,7 +301,7 @@ export async function runProbe(options = {}) {
   log(`✓ auth aceptada con la variante #${auth.attempts.length}: ${auth.winner.label}`);
 
   const reads = [auth.first];
-  for (const entry of readWhitelist(options.orderId)) {
+  for (const entry of readWhitelist(options.orderId, options.search)) {
     // `/balance` ya se leyó al detectar la auth: no se repite (mínimo de peticiones).
     if (reads.some((read) => read.path === entry.path)) continue;
     const result = await readOnce(ctx, { path: entry.path, headers: auth.winner.headers, label: entry.name });
@@ -313,14 +327,17 @@ export async function runProbe(options = {}) {
 }
 
 async function main(argv) {
+  const argvList = argv;
   const arg = (name) => {
-    const hit = argv.find((value) => value.startsWith(`--${name}=`));
-    return hit ? hit.slice(name.length + 3) : undefined;
+    const prefixed = argvList.find((value) => value.startsWith(`--${name}=`));
+    if (prefixed) return prefixed.slice(name.length + 3);
+    const index = argvList.indexOf(`--${name}`);
+    return index >= 0 ? argvList[index + 1] : undefined;
   };
-  const result = await runProbe({ orderId: arg("order"), out: arg("out") });
+  const result = await runProbe({ orderId: arg("order"), search: arg("search"), out: arg("out") });
   if (!result.ok) {
     if (result.code === "probe_sin_config") {
-      console.error("Necesito VEMPER_API_BASE_URL (https) y VEMPER_API_KEY en el entorno del probe.");
+      console.error("Necesito VEMPER_API_BASE_URL (https), VEMPER_API_KEY y VEMPER_SECRET_KEY en el entorno del probe.");
       console.error("Exportá la URL y corré: node --env-file=/root/proyectos/ecommerce/.env.local scripts/vemper-probe.mjs");
     }
     process.exit(2);
