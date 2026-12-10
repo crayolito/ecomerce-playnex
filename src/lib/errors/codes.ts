@@ -55,6 +55,14 @@ export const DELIVERY_ALREADY_DONE = "DELIVERY_ALREADY_DONE";
 export const DELIVERY_CONTENT_INVALID = "DELIVERY_CONTENT_INVALID";
 export const DELIVERY_RETRY_NOT_ALLOWED = "DELIVERY_RETRY_NOT_ALLOWED";
 export const STOCK_UNITS_RELEASE_NOT_ALLOWED = "STOCK_UNITS_RELEASE_NOT_ALLOWED";
+
+// Admin — inventario de stock propio (specs/admin §8)
+export const STOCK_VARIANT_NOT_OWN_STOCK = "STOCK_VARIANT_NOT_OWN_STOCK";
+export const STOCK_IMPORT_TOO_LARGE = "STOCK_IMPORT_TOO_LARGE";
+export const STOCK_IMPORT_INVALID = "STOCK_IMPORT_INVALID";
+export const STOCK_UNIT_NOT_FOUND = "STOCK_UNIT_NOT_FOUND";
+export const STOCK_UNIT_NOT_VOIDABLE = "STOCK_UNIT_NOT_VOIDABLE";
+export const STOCK_VOID_REASON_REQUIRED = "STOCK_VOID_REASON_REQUIRED";
 export const PROVIDER_PORT_UNAVAILABLE = "PROVIDER_PORT_UNAVAILABLE";
 export const PROVIDER_FULFILLMENT_FAILED = "PROVIDER_FULFILLMENT_FAILED";
 
@@ -132,6 +140,12 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [DELIVERY_CONTENT_INVALID]: 422,
   [DELIVERY_RETRY_NOT_ALLOWED]: 409,
   [STOCK_UNITS_RELEASE_NOT_ALLOWED]: 409,
+  [STOCK_VARIANT_NOT_OWN_STOCK]: 422,
+  [STOCK_IMPORT_TOO_LARGE]: 422,
+  [STOCK_IMPORT_INVALID]: 422,
+  [STOCK_UNIT_NOT_FOUND]: 404,
+  [STOCK_UNIT_NOT_VOIDABLE]: 409,
+  [STOCK_VOID_REASON_REQUIRED]: 422,
   [PROVIDER_PORT_UNAVAILABLE]: 503,
   [PROVIDER_FULFILLMENT_FAILED]: 502,
   [CHAT_CONVERSATION_NOT_FOUND]: 404,
@@ -218,6 +232,12 @@ const DEFAULT_TITLES: Record<string, string> = {
   [DELIVERY_CONTENT_INVALID]: "Contenido de entrega inválido",
   [DELIVERY_RETRY_NOT_ALLOWED]: "Reintento de entrega no permitido",
   [STOCK_UNITS_RELEASE_NOT_ALLOWED]: "No hay unidades reservadas para liberar",
+  [STOCK_VARIANT_NOT_OWN_STOCK]: "La variante no usa stock propio",
+  [STOCK_IMPORT_TOO_LARGE]: "El lote supera el máximo de filas",
+  [STOCK_IMPORT_INVALID]: "Archivo de importación inválido",
+  [STOCK_UNIT_NOT_FOUND]: "Unidad de stock no encontrada",
+  [STOCK_UNIT_NOT_VOIDABLE]: "La unidad no se puede anular en su estado actual",
+  [STOCK_VOID_REASON_REQUIRED]: "Motivo de anulación requerido",
   [PROVIDER_PORT_UNAVAILABLE]: "Proveedor no disponible",
   [PROVIDER_FULFILLMENT_FAILED]: "Entrega del proveedor fallida",
   [CHAT_CONVERSATION_NOT_FOUND]: "Solicitud no encontrada",
