@@ -1,0 +1,124 @@
+import "server-only";
+import type { Pool } from "pg";
+
+/**
+ * Detalle del pedido (AC-ORD-2/6, design §6.3). Allowlist: nunca
+ * `deliveries.content_enc` ni `stock_units.payload_enc`; los ítems traen
+ * `failure_reason` interno, no el contenido.
+ */
+
+type DB = Pick<Pool, "query">;
+
+export type OrderDetailRow = {
+  order: {
+    id: string;
+    publicCode: string;
+    status: string;
+    currency: string;
+    buyerType: string;
+    subtotal: string;
+    discountTotal: string;
+    total: string;
+    needsAttention: boolean;
+    createdAt: string;
+    paidAt: string | null;
+    completedAt: string | null;
+    expiresAt: string | null;
+    clientEmail: string | null;
+    clientAnonymized: boolean;
+  };
+  items: {
+    id: string;
+    productTitle: string;
+    variantName: string;
+    quantity: number;
+    unitPrice: string;
+    lineTotal: string;
+    fulfillmentStatus: string;
+    failureReason: string | null;
+  }[];
+  payments: {
+    id: string;
+    methodCode: string;
+    status: string;
+    amountExpected: string;
+    currency: string;
+    createdAt: string;
+    confirmedAt: string | null;
+  }[];
+  refundIds: string[];
+  conversationId: string | null;
+};
+
+export async function readOrderDetail(db: DB, orderId: string): Promise<OrderDetailRow | null> {
+  const order = await db.query<OrderDetailRow["order"]>(
+    `SELECT o.id::text AS "id",
+            o.public_code AS "publicCode",
+            o.status,
+            o.currency,
+            o.buyer_type AS "buyerType",
+            o.subtotal::text AS "subtotal",
+            o.discount_total::text AS "discountTotal",
+            o.total::text AS "total",
+            o.needs_attention AS "needsAttention",
+            o.created_at::text AS "createdAt",
+            o.paid_at::text AS "paidAt",
+            o.completed_at::text AS "completedAt",
+            o.expires_at::text AS "expiresAt",
+            COALESCE(u.email::text, o.guest_email::text) AS "clientEmail",
+            COALESCE(u.anonymized_at IS NOT NULL, false) AS "clientAnonymized"
+       FROM orders o
+       LEFT JOIN users u ON u.id = o.user_id
+      WHERE o.id = $1::uuid`,
+    [orderId],
+  );
+  const row = order.rows[0];
+  if (!row) return null;
+
+  const [items, payments, refunds, conversations] = await Promise.all([
+    db.query<OrderDetailRow["items"][number]>(
+      `SELECT i.id::text AS "id",
+              i.product_title AS "productTitle",
+              i.variant_name AS "variantName",
+              i.quantity,
+              i.unit_price::text AS "unitPrice",
+              i.line_total::text AS "lineTotal",
+              i.fulfillment_status AS "fulfillmentStatus",
+              i.failure_reason AS "failureReason"
+         FROM order_items i
+        WHERE i.order_id = $1::uuid
+        ORDER BY i.created_at ASC, i.id ASC`,
+      [orderId],
+    ),
+    db.query<OrderDetailRow["payments"][number]>(
+      `SELECT p.id::text AS "id",
+              p.method_code AS "methodCode",
+              p.status,
+              p.amount_expected::text AS "amountExpected",
+              p.currency,
+              p.created_at::text AS "createdAt",
+              p.confirmed_at::text AS "confirmedAt"
+         FROM payments p
+        WHERE p.order_id = $1::uuid
+        ORDER BY p.created_at ASC, p.id ASC`,
+      [orderId],
+    ),
+    db.query<{ id: string }>(
+      `SELECT r.id::text AS "id" FROM refunds r WHERE r.order_id = $1::uuid ORDER BY r.created_at ASC, r.id ASC`,
+      [orderId],
+    ),
+    db.query<{ id: string }>(
+      `SELECT c.id::text AS "id" FROM conversations c WHERE c.order_id = $1::uuid
+        ORDER BY c.created_at DESC, c.id DESC LIMIT 1`,
+      [orderId],
+    ),
+  ]);
+
+  return {
+    order: row,
+    items: items.rows,
+    payments: payments.rows,
+    refundIds: refunds.rows.map((r) => r.id),
+    conversationId: conversations.rows[0]?.id ?? null,
+  };
+}
