@@ -1,7 +1,8 @@
-# Design — Vemper (proveedor de fulfillment)
+# Design — Proveedores v2 (fulfillment automático multi-proveedor)
 
-> Feature: `vemper` · Fecha: 2026-12-03 · Migración **`0008_vemper.sql`** (aditiva)
-> Fuentes: `specs/vemper/explore.md` + `specs/vemper/spec.md`
+> Feature: `vemper` (carpeta histórica; el alcance es **N proveedores**) · v2: 2026-12-10 · v1: 2026-12-03
+> Migración **`0008`** (aditiva) — **reservada, no se escribe en esta fase**
+> Fuentes: `specs/vemper/explore.md` + `specs/vemper/spec.md` + código de `main` (`619561d`)
 > **Aprobación DEV: PENDIENTE** · **Gate: sin sellar**
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
@@ -9,29 +10,50 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 ---
 
+## 0. Enmienda v2 (2026-12-10)
+
+La v1 asumía **un** proveedor (Vemper) y un modelo global de saldo. Esta v2:
+
+| Qué | Antes (v1) | Ahora (v2) |
+|---|---|---|
+| Saldo / umbral / alerta | `store_settings.provider_low_balance_usd` (una columna) | `provider_accounts` (**una fila por proveedor**) |
+| Proveedor en el SQL | `DEFAULT 'vemper'` + `'vemper'` literal en el INSERT del intent | `provider` entra por dato; `DEFAULT` eliminado |
+| Vista de disponibilidad | `ELSE` genérico + `r.provider = 'vemper'` literal + `CROSS JOIN store_settings` | ramas explícitas `provider_code`/`provider_topup` + `LEFT JOIN provider_accounts`, **sin literales** |
+| Costo | sólo USD | USD canónico, con `cost_source_*` y `credits_usd_rate` por proveedor |
+| Idempotencia | misma clave + retry | **reconciliar antes de reintentar** cuando la ventana del proveedor venció (ZonaMovie: 10 min) |
+| Webhooks | obligatorios | opcionales por proveedor (`has_webhooks`); ZonaMovie **no** los tiene |
+| Puerto | `isAvailable()` global | **enmiendas A-1/A-2/A-3** en `specs/entrega-chat` (dueño) |
+
+El detalle normativo vive en `specs/vemper/spec.md` §3. Acá queda cómo se implementa.
+
+---
+
 ## 1. Capas y ubicación
 
 ```
-app/api/webhooks/vemper/route.ts            # HTTP: firma + insert idempotente
-app/api/internal/jobs/vemper-sync/route.ts  # HTTP: Bearer CRON_SECRET
-app/api/internal/jobs/vemper-tick/route.ts  # HTTP: Bearer CRON_SECRET
+app/api/webhooks/<provider>/route.ts        # HTTP: firma + insert idempotente (sólo has_webhooks)
+app/api/internal/jobs/provider-sync/route.ts # HTTP: Bearer CRON_SECRET (por proveedor)
+app/api/internal/jobs/provider-tick/route.ts # HTTP: Bearer CRON_SECRET (por proveedor)
   ↓
 features/vemper/application/*               # casos de uso (orquestación)
   ↓                                          (sin next/*, sin pg directo)
-features/vemper/domain/*                    # puro: lifecycle, clasificación, firma
-features/vemper/ports/*                     # interfaces (cliente, fulfillment, cloudinary, alertas)
+features/vemper/domain/*                    # puro: lifecycle, clasificación, firma, reconciliación
+features/vemper/ports/*                     # interfaces (cliente, fulfillment, cloudinary, alertas, cuentas)
   ↓
-features/vemper/data/*                      # SQL (pool de Acceso)
-features/vemper/adapters/*                  # HTTP Vemper, Cloudinary
+features/vemper/data/*                      # SQL (pool de Acceso) — incluye provider_accounts
+features/vemper/adapters/<provider>/*       # HTTP de cada proveedor, Cloudinary
   ↓
-PostgreSQL (rol app) · Vemper API v2 · Cloudinary
+PostgreSQL (rol app) · API v2 Vemper · API ZonaMovie · Cloudinary
 ```
 
 | Pieza | Path previsto | Rol |
 |---|---|---|
-| Cliente Vemper (interfaz) | `src/features/vemper/ports/vemper-client.ts` | Puerto |
-| Cliente HTTP real | `src/features/vemper/adapters/http-vemper-client.ts` | Adapter · `server-only` |
-| Puerto de fulfillment | `src/features/vemper/ports/provider-fulfillment-port.ts` | Implementa el contrato canónico de `0007` |
+| Cuentas por proveedor | `src/features/vemper/data/provider-accounts.ts` | SQL de `provider_accounts` |
+| Cliente (interfaz) | `src/features/vemper/ports/provider-client.ts` | Puerto genérico |
+| Cliente Vemper | `src/features/vemper/adapters/vemper/http-vemper-client.ts` | Adapter · `server-only` |
+| Cliente ZonaMovie | `src/features/vemper/adapters/zonamovie/http-zonamovie-client.ts` | Adapter · `server-only` (`X-API-Key`) |
+| Puerto de fulfillment | `src/features/vemper/ports/provider-fulfillment-port.ts` | Implementa el contrato canónico de `0007` + enmiendas A-1/A-3 |
+| Reconciliación | `src/features/vemper/domain/reconcile-window.ts` | Dominio puro (ventana, reloj inyectable) |
 | Lifecycle puro | `src/features/vemper/domain/order-lifecycle.ts` | Dominio puro |
 | Clasificación de errores | `src/features/vemper/domain/error-classification.ts` | Dominio puro |
 | Firma webhook | `src/features/vemper/domain/signature.ts` | Dominio puro |
@@ -89,17 +111,49 @@ ALTER TABLE product_variants DROP CONSTRAINT IF EXISTS ck_variant_commission_nee
 ALTER TABLE provider_variants ADD COLUMN IF NOT EXISTS image_public_id text;
 ALTER TABLE provider_variants ADD COLUMN IF NOT EXISTS image_hash text;
 
--- 4) Estado de alerta de saldo (dedup por transición) en el singleton de settings.
-ALTER TABLE store_settings
-  ADD COLUMN IF NOT EXISTS provider_balance_last_usd numeric(14,2),
-  ADD COLUMN IF NOT EXISTS provider_low_balance_alerted boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS provider_low_balance_alerted_at timestamptz;
+-- 4) Cuenta POR PROVEEDOR: saldo, umbral, tasa crédito→USD, capacidades.
+--    Reemplaza el uso de store_settings.provider_low_balance_usd (que queda legado).
+CREATE TABLE IF NOT EXISTS provider_accounts (
+  provider                  text PRIMARY KEY
+                            CHECK (provider ~ '^[a-z][a-z0-9_]{1,31}$'),
+  display_name              text NOT NULL,
+  enabled                   boolean NOT NULL DEFAULT false,
+  cost_currency             text NOT NULL DEFAULT 'USD'
+                            CHECK (cost_currency IN ('USD', 'CREDITS')),
+  credits_usd_rate          numeric(14,6)
+                            CHECK (credits_usd_rate IS NULL OR credits_usd_rate > 0),
+  balance_amount            numeric(14,4),
+  low_balance_threshold     numeric(14,4),
+  balance_checked_at        timestamptz,
+  low_balance_alerted_at    timestamptz,
+  sync_interval_minutes     integer NOT NULL DEFAULT 15
+                            CHECK (sync_interval_minutes > 0),
+  stale_after_intervals     integer NOT NULL DEFAULT 3
+                            CHECK (stale_after_intervals > 0),
+  has_webhooks              boolean NOT NULL DEFAULT false,
+  idempotency_window_seconds integer
+                            CHECK (idempotency_window_seconds IS NULL
+                                   OR idempotency_window_seconds > 0),
+  updated_at                timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT ck_provider_accounts_rate
+    CHECK (cost_currency <> 'CREDITS' OR credits_usd_rate IS NOT NULL)
+);
 
--- 5) Disponibilidad: FAIL-CLOSED para proveedor (Q-V1 resuelta).
---    Se oculta si: balance NULL, umbral NULL, saldo bajo, o último sync 'ok'
---    más viejo que 3 intervalos del sync (3 × 15 min = 45 min).
---    Constante derivada: PROVIDER_SYNC_STALE_INTERVALS = 3; si el sync pasa a
---    10 min, el tope baja a 30 min sin cambiar la regla.
+-- 5) Origen del costo en créditos (auditoría); el costo canónico sigue en USD.
+ALTER TABLE provider_variants
+  ADD COLUMN IF NOT EXISTS cost_source_amount numeric(14,4),
+  ADD COLUMN IF NOT EXISTS cost_source_currency character(3);
+
+-- 6) Ningún proveedor literal: fuera los DEFAULT 'vemper'.
+ALTER TABLE provider_orders      ALTER COLUMN provider DROP DEFAULT;
+ALTER TABLE provider_requests    ALTER COLUMN provider DROP DEFAULT;
+ALTER TABLE provider_sync_runs   ALTER COLUMN provider DROP DEFAULT;
+ALTER TABLE provider_variants    ALTER COLUMN provider DROP DEFAULT;
+
+-- 7) Disponibilidad: FAIL-CLOSED POR PROVEEDOR, sin literales de proveedor.
+--    Se oculta si el proveedor no tiene cuenta, está deshabilitado, saldo/umbral
+--    NULL, saldo bajo, o su último sync 'ok' es más viejo que
+--    sync_interval_minutes × stale_after_intervals (default 15 × 3 = 45 min).
 CREATE OR REPLACE VIEW v_variant_availability AS
 SELECT v.id AS variant_id,
        v.product_id,
@@ -112,23 +166,44 @@ SELECT v.id AS variant_id,
                 SELECT 1 FROM stock_units su
                 WHERE su.variant_id = v.id AND su.status = 'available')
               WHEN 'manual_chat' THEN true
-              ELSE (
-                COALESCE(pv.is_active AND pv.missing_since IS NULL
-                         AND (pv.stock IS NULL OR pv.stock > 0), false)
-                AND ss.provider_low_balance_usd IS NOT NULL
-                AND ss.provider_balance_last_usd IS NOT NULL
-                AND ss.provider_balance_last_usd >= ss.provider_low_balance_usd
-                AND EXISTS (
-                  SELECT 1 FROM provider_sync_runs r
-                  WHERE r.provider = 'vemper'
-                    AND r.status = 'ok'
-                    AND r.finished_at >= now() - interval '45 minutes')
-              )
+              WHEN 'provider_code' THEN
+                COALESCE(
+                  pv.is_active
+                  AND pv.missing_since IS NULL
+                  AND (pv.stock IS NULL OR pv.stock > 0)
+                  AND pa.enabled
+                  AND pa.balance_amount IS NOT NULL
+                  AND pa.low_balance_threshold IS NOT NULL
+                  AND pa.balance_amount >= pa.low_balance_threshold
+                  AND EXISTS (
+                    SELECT 1 FROM provider_sync_runs r
+                    WHERE r.provider = pv.provider
+                      AND r.status = 'ok'
+                      AND r.finished_at >= now() - make_interval(
+                            mins => pa.sync_interval_minutes * pa.stale_after_intervals)),
+                  false)
+              WHEN 'provider_topup' THEN
+                COALESCE(
+                  pv.is_active
+                  AND pv.missing_since IS NULL
+                  AND (pv.stock IS NULL OR pv.stock > 0)
+                  AND pa.enabled
+                  AND pa.balance_amount IS NOT NULL
+                  AND pa.low_balance_threshold IS NOT NULL
+                  AND pa.balance_amount >= pa.low_balance_threshold
+                  AND EXISTS (
+                    SELECT 1 FROM provider_sync_runs r
+                    WHERE r.provider = pv.provider
+                      AND r.status = 'ok'
+                      AND r.finished_at >= now() - make_interval(
+                            mins => pa.sync_interval_minutes * pa.stale_after_intervals)),
+                  false)
+              ELSE false  -- antes: ELSE trataba cualquier tipo desconocido como proveedor
             END) AS is_available
 FROM product_variants v
 JOIN products p ON p.id = v.product_id
 LEFT JOIN provider_variants pv ON pv.id = v.provider_variant_id
-CROSS JOIN store_settings ss;
+LEFT JOIN provider_accounts pa ON pa.provider = pv.provider;
 
 -- 6) Retención de provider_requests (90 días) por lotes, acotada al rol app.
 CREATE OR REPLACE FUNCTION purge_provider_requests(max_rows integer DEFAULT 5000)
@@ -207,11 +282,19 @@ LEFT JOIN provider_variants pv ON pv.id = v.provider_variant_id;
 
 DROP FUNCTION IF EXISTS purge_provider_requests(integer);
 
-ALTER TABLE store_settings
-  DROP COLUMN IF EXISTS provider_low_balance_alerted_at,
-  DROP COLUMN IF EXISTS provider_low_balance_alerted,
-  DROP COLUMN IF EXISTS provider_balance_last_usd;
+-- Restaurar los DEFAULT 'vemper' (para que el `down` deje el esquema como estaba).
+ALTER TABLE provider_orders      ALTER COLUMN provider SET DEFAULT 'vemper';
+ALTER TABLE provider_requests    ALTER COLUMN provider SET DEFAULT 'vemper';
+ALTER TABLE provider_sync_runs   ALTER COLUMN provider SET DEFAULT 'vemper';
+ALTER TABLE provider_variants    ALTER COLUMN provider SET DEFAULT 'vemper';
 
+ALTER TABLE provider_variants
+  DROP COLUMN IF EXISTS cost_source_currency,
+  DROP COLUMN IF EXISTS cost_source_amount;
+
+DROP TABLE IF EXISTS provider_accounts;
+
+-- store_settings.provider_low_balance_usd NO se toca: nunca se agregó en 0008.
 ALTER TABLE provider_variants
   DROP COLUMN IF EXISTS image_hash,
   DROP COLUMN IF EXISTS image_public_id;
@@ -315,14 +398,24 @@ export interface VemperClient {
 
 **INV-8:** ningún paso toca `product_variants.is_enabled` ni `products.status`.
 
-### 5.3 Saldo bajo y alerta (dedup)
+### 5.3 Saldo bajo y alerta (dedup, **por proveedor**)
 
-- `low = provider_low_balance_usd IS NOT NULL AND balance < provider_low_balance_usd`.
-- Actualizar `provider_balance_last_usd = balance` siempre.
-- Si `low` y `provider_low_balance_alerted = false` → emitir **una** alerta admin, `provider_low_balance_alerted = true`, `provider_low_balance_alerted_at = now()`.
-- Si deja de estar bajo → `alerted = false` (permite la próxima alerta futura).
-- `balance IS NULL`, umbral NULL o último sync `status='ok'` más viejo que 45 min (3 intervalos) → **ocultar** (fail-closed, decisión DEV). La vista `v_variant_availability` es la fuente de verdad; no existe rama "fail-open".
-- La alerta de saldo (`provider_low_balance_alerted`) solo cubre el caso "bajo"; los casos NULL/stale se reflejan en el estado de la corrida (`provider_sync_runs`) y en la vista, sin inventar una alerta distinta.
+- Se leen `provider_accounts.balance_amount` / `low_balance_threshold` **de ese proveedor** (`cost_currency` puede ser `USD` o `CREDITS`: la comparación es en la misma unidad, nunca mezclada).
+- `low = balance IS NOT NULL AND threshold IS NOT NULL AND balance < threshold`.
+- Actualizar `provider_accounts.balance_amount = balance` y `balance_checked_at = now()` siempre.
+- Si `low` y `low_balance_alerted_at IS NULL` → emitir **una** alerta admin y setear `low_balance_alerted_at = now()`.
+- Si deja de estar bajo → `low_balance_alerted_at = NULL` (permite la próxima alerta futura).
+- `balance NULL`, umbral NULL, `enabled=false`, o último sync `status='ok'` de **ese** proveedor más viejo que `sync_interval_minutes × stale_after_intervals` → **ocultar** (fail-closed). La vista `v_variant_availability` es la fuente de verdad; no existe rama "fail-open".
+- La alerta de saldo cubre sólo el caso "bajo"; NULL/stale se reflejan en el estado de la corrida y en la vista, sin inventar una alerta distinta.
+
+### 5.5 Proveedor en créditos (ZonaMovie)
+
+- `GET /plans` devuelve el precio en **créditos**; `GET /credits` (o `GET /me`) el saldo. El espejo guarda **USD**:
+  `provider_variants.cost = round_half_up(creditos × provider_accounts.credits_usd_rate, 4)`
+  y conserva el origen en `cost_source_amount` (créditos) / `cost_source_currency = 'CREDITS'`.
+- `credits_usd_rate` obligatoria cuando `cost_currency='CREDITS'` (CHECK `ck_provider_accounts_rate`). Sin tasa → la variante **no** se publica y la corrida registra el motivo, no un costo inventado.
+- Cambiar la tasa **no** reescribe filas ya calculadas: impacta el próximo sync (el precio se deriva, no se persiste).
+- `is_trial: true` de `GET /plans` se refleja en el espejo para poder excluir los planes de prueba de la vista pública.
 
 ### 5.4 Presupuesto
 
@@ -365,9 +458,11 @@ Server Action o Route Handler admin (`src/app/(admin)/admin/proveedores/**`), `r
 
 ---
 
-## 7. `ProviderFulfillmentPort` — contrato canónico (IDÉNTICO a `0007`)
+## 7. `ProviderFulfillmentPort` — contrato canónico (**enmendado**; dueño `specs/entrega-chat`)
 
-> `specs/entrega-chat` (`0007`) es la fase **dueña** del contrato. Vemper lo implementa tal cual; **no** se crea un segundo puerto ni se renombran firmas.
+> `specs/entrega-chat` es la fase **dueña** del contrato. Esta fase lo **implementa**, no crea un segundo puerto. Las tres enmiendas (A-1, A-2, A-3) se aprueban y aplican **en el spec dueño**; acá se describe cómo las consume el adapter.
+
+**Contrato vigente hoy** (`src/features/entrega/ports/provider-fulfillment-port.ts`):
 
 ```ts
 export type ProviderFulfillmentRequest = {
@@ -387,10 +482,61 @@ export interface ProviderFulfillmentPort {
 }
 ```
 
-- `content` es el dato entregable (código o mensaje de recarga). Vemper **no** lo cifra ni lo persiste: lo devuelve y **Entrega** cifra y escribe `deliveries.content_enc` dentro de `completeProviderDelivery(...)`. La clave **no** vive en la BD.
-- **Timeouts:** `fulfill()` con timeout propio; al vencer ⇒ `provider_orders.status='unknown'` + `next_retry_at` y reintento con la **misma** `idempotency_key`. Un timeout **nunca** es `failed` definitivo.
-- **Reconciliación:** no es un método del puerto; Vemper la hace por sondeo (`vemper-tick`) y webhook sobre `provider_orders`.
-- La llamada HTTP vive en `adapters/http-vemper-client.ts`, **fuera** de toda TX.
+**Contrato propuesto (enmienda, ver `specs/entrega-chat` §2.1):**
+
+```ts
+export type ProviderFulfillmentRequest = {
+  orderItemId: string; orderId: string;
+  provider: string;                       // A-1: 'vemper' | 'zonamovie' | ...
+  providerVariantId: string; externalPriceId: string;
+  quantity: number; inputData: Record<string, unknown>;
+  idempotencyKey: string;                 // lógica: "<order_item_id>-<attempt_no>"
+  attemptNo: number;                      // A-3
+  previousAttemptAt: string | null;       // A-3: ISO del último intento HTTP
+  externalRef: string;                    // A-3: "playnex:<order_item_id>"
+  correlationId: string;
+};
+export interface ProviderFulfillmentPort {
+  isAvailable(provider: string): boolean; // A-1
+  fulfill(req: ProviderFulfillmentRequest): Promise<ProviderFulfillmentResult>;
+  reconcile?(req: ProviderFulfillmentRequest): Promise<ProviderFulfillmentResult>; // A-3
+}
+```
+
+- **A-1**: sin `provider` el puerto no puede elegir adapter entre dos proveedores; `isAvailable()` global deja de tener sentido.
+- **A-2**: el intent lo inserta Entrega con `provider` resuelto desde `provider_variants.provider` (hoy `insertProviderIntent` escribe `'vemper'` a mano).
+- **A-3**: `reconcile` es **opcional** en el contrato y **obligatorio** para proveedores con `idempotency_window_seconds` no NULL o `has_webhooks=false`.
+- `content` es el dato entregable (código de Vemper, credenciales de ZonaMovie). El adapter **no** lo cifra ni lo persiste: lo devuelve y **Entrega** cifra y escribe `deliveries.content_enc` en `completeProviderDelivery(...)`.
+- **Timeouts:** `fulfill()` con timeout propio; al vencer ⇒ `provider_orders.status='unknown'` + `next_retry_at`, reintento con la **misma** clave lógica. Un timeout **nunca** es `failed` definitivo.
+- La llamada HTTP vive en `adapters/http-<provider>-client.ts`, **fuera** de toda TX.
+
+### 7.1 Reconciliación con ventana corta (A-3)
+
+Caso ZonaMovie: `Idempotency-Key` válido **10 minutos**, **sin webhooks**. Reintentar después de la ventana con la misma cabecera crearía una **segunda línea**.
+
+```
+fulfill(req):
+  0. preflight: provider_accounts.enabled AND saldo conocido y suficiente
+     (ZonaMovie además exige el permiso "Ver credenciales" visto en GET /me)
+  1. si provider_accounts.idempotency_window_seconds IS NULL → crear directo (comportamiento actual)
+  2. si previousAttemptAt IS NULL                      → crear directo (primer intento)
+  3. si now - previousAttemptAt < ventana              → reintentar con Idempotency-Key NUEVA
+                                                          (la anterior ya no sirve; el proveedor deduplica)
+  4. si now - previousAttemptAt >= ventana             → RECONCILIAR PRIMERO:
+       GET /lines?per_page=200&page=N  (paginado, tope de páginas, backoff)
+         · comparar notes == "playnex:<order_item_id>" del lado nuestro
+         · existe → GET /lines/{id}?credentials=false, adoptar estado + external id, NO crear
+         · no existe → crear con Idempotency-Key nueva y notes = externalRef
+       · ambigüedad/429/error de lectura → `unknown`, reintentar la reconciliación;
+         JAMÁS crear a ciegas.
+```
+
+- **`GET /lines` no filtra por `notes`**: la API expone `status`, `expiring_days`, `username`, `owner_id`, `page`, `per_page`. La correlación es un scan paginado del lado nuestro con tope explícito (cada página cuenta al rate limit).
+- **`GET /lines/{id}?credentials=false`** para estado: sin permiso de credenciales y sin consumir el tope horario de contraseñas. La lectura con credenciales (`GET /lines/{id}`) se hace **una vez**, al entregar.
+- El campo `notes` es la **clave de correlación** hacia el proveedor; se escribe al crear.
+- `reconcile` **nunca crea**: sólo lee y adopta. Es la garantía de INV-15.
+- Con reloj congelado se prueban los cuatro bordes de la ventana (AC-V39…AC-V41).
+
 
 ---
 
@@ -416,7 +562,7 @@ pending (intent de Entrega) ──fulfill──► processing ──getOrder/web
 1. Leer el intent `provider_orders` del `order_item_id` con `status='pending'`.
 2. Si existe otro en `processing|completed|unknown` → **no llamar**; devolver `pending`. Si el intent ya está `completed`, no se toca. `completed` no se reintenta.
 3. `attempt_no` e `idempotency_key` **vienen del intent** (los fija Entrega); Vemper no los recalcula. Una segunda ejecución del mismo intent nunca crea otra orden (`UNIQUE(provider, idempotency_key)`).
-4. Comprobar saldo conocido: `provider_balance_last_usd` vs umbral. Si está bajo → no llamar, dejar `pending` + `next_retry_at`, alerta admin (`PROVIDER_BALANCE_LOW`).
+4. Comprobar saldo conocido **del proveedor del intent** (`provider_accounts.balance_amount` vs `low_balance_threshold`). Si está bajo o desconocido → no llamar, dejar `pending` + `next_retry_at`, alerta admin (`PROVIDER_BALANCE_LOW`).
 5. Llamada HTTP **fuera de TX**.
 6. TX corta: `UPDATE provider_orders` (`status` según outcome, `request_payload`, `response_payload`, `correlation_id`, `cost_total_usd`, `next_retry_at`). Si el intent no existe (carrera/expiración), no se inventa: se sale y se alerta.
 7. `delivered` → invoca `completeProviderDelivery(...)` de Entrega: ella escribe `deliveries` cifrada + `order_item.fulfillment_status='delivered'` + transición de `orders` + recálculo del pedido.
@@ -434,7 +580,9 @@ pending (intent de Entrega) ──fulfill──► processing ──getOrder/web
 
 ## 9. Webhook + sondeo
 
-### 9.1 Ruta `POST /api/webhooks/vemper`
+> **Solo para proveedores con `provider_accounts.has_webhooks = true`** (Vemper). ZonaMovie **no** tiene webhooks: su estado se resuelve **sólo** por sondeo/reconciliación (§9.4).
+
+### 9.1 Ruta `POST /api/webhooks/<provider>`
 
 1. Leer **body crudo** (`request.text()`; no JSON antes de verificar).
 2. Verificar firma `timingSafeEqual` (longitudes distintas → `false` sin comparación parcial). Header/algoritmo: **NV-6**.
@@ -453,6 +601,15 @@ pending (intent de Entrega) ──fulfill──► processing ──getOrder/web
 
 - `completed` → Vemper invoca `completeProviderDelivery(...)` de Entrega, que en **una sola TX** escribe `deliveries` (`source='provider'`, `content_enc` cifrado, `delivered_at`), deja `order_items.fulfillment_status='delivered'` y hace la transición de `orders` (`fulfilling → completed`). `uq_deliveries_one_delivered` impide doble entrega.
 - Vemper **no** escribe `deliveries` ni `orders`: entrega el ítem y delega la persistencia cifrada + transición al caso de uso de Entrega.
+
+### 9.4 Proveedor sin webhooks (ZonaMovie)
+
+- No hay evento entrante: la única fuente de verdad es la lectura (`GET /lines`).
+- `provider-<provider>-tick` selecciona intents `pending|processing|unknown` con `next_retry_at <= now()` `FOR UPDATE SKIP LOCKED` y, **antes** de crear, aplica la reconciliación de §7.1.
+- Estado: `GET /lines/{id}?credentials=false` (barato, sin permiso, sin tope horario). Entrega: `GET /lines/{id}` **una vez**, con permiso y consumiendo tope — sólo cuando la línea está activa y hay que entregar credenciales.
+- `unknown` no se abandona a las 24 h como en Vemper: se sigue sondeando con backoff tope 120 min hasta resolver o hasta que el admin decida (cola admin). Un `unknown` huérfano es peor que un sondeo de más.
+- **Eventos de negocio**: al no haber webhook, `webhook_events` no se alimenta con este proveedor; el historial queda en `provider_requests` + `provider_orders`.
+- **Permiso**: si `GET /me` no trae *Ver credenciales de líneas*, el proveedor no se habilita (AC-V46): el `POST /lines` respondería 403 **antes** de cobrar.
 
 ---
 
@@ -500,12 +657,16 @@ pending (intent de Entrega) ──fulfill──► processing ──getOrder/web
 | `domain/signature.ts` (timing-safe, longitud) | 3 | **Sí** — firma de webhook |
 | `create-provider-order` (ejecuta el intent de Entrega, concurrencia, unique) | 3 | Integración + mutación del lifecycle |
 | `reconcile-provider-order` (unknown, webhook duplicado, GET antes de decidir) | 3 | **Sí** — estados desconocidos |
-| `sync-catalog` (single-flight, nunca publica, saldo) | 3 | Invariante + concurrencia |
-| `v_variant_availability` **fail-closed** (balance NULL, umbral NULL, sync `ok` > 45 min → oculto) | 3 | Integración (la vista es SQL) |
+| `domain/reconcile-window.ts` (ventana corta: dentro/fuera, línea encontrada/no) | 3 | **Sí** — doble compra |
+| `provider_accounts` + `v_variant_availability` (**fail-closed por proveedor**: sin fila, `enabled=false`, balance NULL, umbral NULL, saldo < umbral, sync viejo) | 3 | Integración (la vista es SQL) |
+| `sync-catalog` (single-flight **por proveedor**, nunca publica, saldo, costo en créditos) | 3 | Invariante + concurrencia |
+| `v_variant_availability` **fail-closed** (balance NULL, umbral NULL, sync `ok` > `intervalo × stale` → oculto) | 3 | Integración (la vista es SQL) |
 | `link-provider-variant` (allowlist, no persistir precio) | 2 | No |
 | `purge_provider_requests` | 2 | No |
 
-Harness: `playnex_test`, migraciones `0001`+`0002`+`0003`+`0008`, transacción + rollback, pool ≤ 5. Stryker acotado a `src/features/vemper/domain/**` + `application/create-provider-order.ts` + `application/reconcile-provider-order.ts`.
+Harness: `playnex_proveedores_test` en `playnex-pg-test` (`127.0.0.1:5433`), migraciones `0001`+`0002`+`0003`+`0007`+`0008`, transacción + rollback, pool ≤ 5. Reloj inyectable en toda la lógica de ventana/backoff (segundo eje §Tiempo). Stryker acotado a `src/features/vemper/domain/**` + `application/create-provider-order.ts` + `application/reconcile-provider-order.ts`.
+
+**Segundo eje obligatorio**: concurrencia (dos workers, mismo intent → 1 efecto), tiempo (ventana de idempotencia, backoff, staleness del sync), invariantes (saldo ≥ 0 por proveedor, nunca segunda línea, visibilidad fail-closed).
 
 ---
 
@@ -513,9 +674,11 @@ Harness: `playnex_test`, migraciones `0001`+`0002`+`0003`+`0008`, transacción +
 
 | # | Ítem | Dueño | Disparador |
 |---|---|---|---|
-| 1 | Entrada de cron **única** de ops (script que llama en secuencia a pagos, antifraude, entrega, `vemper-sync`, `vemper-tick`, checkout; cada endpoint conserva su advisory lock) | ops/deploy | Go-live |
+| 1 | Entrada de cron **única** de ops (script que llama en secuencia a pagos, antifraude, entrega, `provider-sync`, `provider-tick`, checkout; cada endpoint conserva su advisory lock **por proveedor**) | ops/deploy | Go-live |
 | 2 | Reembolso automático en `fulfillment_failed` | Pagos `0005` | Primer `400` real |
-| 3 | Purga de imágenes huérfanas en Cloudinary | Vemper ops/Catálogo | Primer `missing_since` con imagen |
+| 3 | Purga de imágenes huérfanas en Cloudinary | ops/Catálogo | Primer `missing_since` con imagen |
+
+> **Spec futura (no diferido):** `specs/proveedores-renovaciones` — renovar suscripción y convertir plan. La v1 sólo **crea** líneas y demos.
 
 ---
 

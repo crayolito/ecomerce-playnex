@@ -1,6 +1,7 @@
-# Tasks — Vemper (fulfillment automático)
+# Tasks — Proveedores v2 (fulfillment automático multi-proveedor)
 
-> Feature: `vemper` · Fecha: 2026-12-03 · Migración **`0008_vemper.sql`** (aditiva)
+> Feature: `vemper` (carpeta histórica; alcance **N proveedores**) · v2: 2026-12-10 · v1: 2026-12-03
+> Migración **`0008`** (aditiva) — **reservada, no se escribe en esta fase**
 > Fuentes: `specs/vemper/spec.md` + `specs/vemper/design.md`
 > **Aprobación DEV: PENDIENTE** · **Gate: sin sellar** · **Apply: NO iniciado**
 > Regla: una unidad por sesión/PR cuando toque camino crítico. Ninguna unidad arranca sin cumplir su precondición.
@@ -12,6 +13,14 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 ## Bloqueos por NO VERIFICADO
 
+### ZonaMovie — VERIFICADO (`docs/proveedores/zonamovie-api.md`, commit `48d0d70`)
+
+Rutas, auth (`X-API-Key`), saldo en créditos (`GET /credits`), planes con `is_trial`, `GET /lines` paginado con `notes` (sin filtro por notes), `POST /lines` con `plan_id`/`notes`/`Idempotency-Key` (10 min) y `GET /lines/{id}?credentials=false` están **documentados y verificados**. **No hay webhooks.**
+
+Residual (no bloquea): tope horario exacto de contraseñas, límite por minuto exacto, largo máximo de `notes`. Se confirman al configurar el proveedor.
+
+### Vemper (`NV-1…NV-7`) — sin cambios respecto de la v1
+
 | ID | Se necesita para | Unidad bloqueada |
 |---|---|---|
 | **NV-1** `external_order_id` vs `order_id` | crear/consultar orden | **U5, U6** |
@@ -22,7 +31,7 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 | **NV-6** esquema/header de firma | webhook | **U6** |
 | **NV-7** payload de `order.completed`/`order.failed` | `event_id`/reconcile | **U6** |
 
-> U0 resuelve estos puntos con llamadas de **solo lectura** ejecutadas por el usuario. Mientras un NV siga abierto, su unidad queda **BLOQUEADA**; no se implementa con un valor inventado.
+> U0/Z0 resuelven estos puntos con llamadas de **solo lectura** ejecutadas por el usuario. Mientras un NV siga abierto, su unidad queda **BLOQUEADA**; no se implementa con un valor inventado.
 
 ---
 
@@ -53,14 +62,101 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 | # | Tarea |
 |---|---|
-| 1.1 | Escribir `-- migrate:up` con el DDL de `design.md` §2.2 (checks, columnas, vista, función de purga, grants). |
-| 1.2 | Escribir `-- migrate:down` (vista original, drop función/columnas, checks `NOT VALID`). |
-| 1.3 | Verificar en `playnex_test`: aplicar `0001`+`0002`+`0003`+`0008`; luego `down`; luego `up` otra vez. |
+| 1.1 | Escribir `-- migrate:up` con el DDL de `design.md` §2.2 (checks, `provider_accounts`, columnas, vista, función de purga, grants). |
+| 1.2 | Escribir `-- migrate:down` (vista original, drop función/columnas, `DROP TABLE provider_accounts`, restaurar `DEFAULT 'vemper'`, checks `NOT VALID`). |
+| 1.3 | Verificar en `playnex_proveedores_test`: aplicar `0001`+`0002`+`0003`+`0007`+`0008`; luego `down`; luego `up` otra vez. |
 | 1.4 | Caso borde: variante `provider_code` con `provider_variant_id` y `price_mode='fixed'` debe **pasar** el CHECK nuevo. |
 | 1.5 | Verificar que `price_mode`/`commission_pct`/`list_price` siguen existiendo y NOT NULL donde corresponde. |
-| 1.6 | No tocar `schema.sql` canónico (regeneración = chore fuera de esta fase). |
+| 1.6 | **`provider_accounts`**: semilla vacía (sin filas) — los valores reales los carga el dev. Verificar CHECK `ck_provider_accounts_rate` (créditos sin tasa → rechazo) y `provider ~ '^[a-z][a-z0-9_]{1,31}$'`. |
+| 1.7 | **Quitar los `DEFAULT 'vemper'`** de `provider_orders`/`provider_requests`/`provider_sync_runs`/`provider_variants` y verificar que ningún INSERT existente dependa del default (hoy `insertProviderIntent` lo escribe explícito: **enmienda A-2**). |
+| 1.8 | **Vista v2**: sin literales de proveedor, `ELSE false` explícito, `LEFT JOIN provider_accounts`. Verificar paridad de columnas con la vista actual (Catálogo la consume). |
+| 1.9 | No tocar `schema.sql` canónico (regeneración = chore fuera de esta fase). |
 
-**No mutation** (DDL); sí test de aplicación/rollback.
+**No mutation** (DDL); sí test de aplicación/rollback y de la matriz fail-closed de la vista.
+
+---
+
+## Z1 — Cliente ZonaMovie (`X-API-Key`)
+
+**Precondición:** ninguna (contrato verificado en `docs/proveedores/zonamovie-api.md`).
+**Archivos:** `adapters/zonamovie/http-zonamovie-client.ts`, `domain/error-classification.ts` (compartido), `data/provider-requests.ts`.
+**AC:** AC-V1…AC-V4 (por proveedor), AC-V33, AC-V46.
+
+| # | Tarea |
+|---|---|
+| Z1.1 | Adapter con `X-API-Key` desde env; **nunca** en logs ni en `provider_requests`. |
+| Z1.2 | Timeouts (conexión/total) + `AbortController`; clasificación compartida con Vemper. |
+| Z1.3 | `Idempotency-Key` por intento HTTP; registrar en `provider_requests` sin bodies sensibles. |
+| Z1.4 | Test: sin `X-API-Key` → `FULFILLMENT_NOT_CONFIGURED` (503), sin llamada externa. |
+| Z1.5 | Base `https://zone593.com:2096/api/v1/public`; `X-API-Key` en cabecera; errores con `detail`; `429` respeta `Retry-After`. |
+| Z1.6 | Preflight `GET /me`: sin permiso *Ver credenciales de líneas* → proveedor `enabled=false` (AC-V46). |
+
+**Mutation:** `error-classification.ts` (compartido).
+
+---
+
+## Z2 — Sync de planes/bouquets + créditos
+
+**Precondición:** U1 aplicada.
+**Archivos:** `application/sync-catalog.ts` (compartido), `data/provider-variants.ts`, `data/provider-accounts.ts`.
+**AC:** AC-V5…AC-V10, AC-V34, AC-V36, AC-V37.
+
+| # | Tarea |
+|---|---|
+| Z2.1 | Advisory lock **por proveedor** (`hashtext('zonamovie:sync')`). |
+| Z2.2 | `GET /plans` (precio en créditos, `bouquets`, `is_trial`) + `GET /credits` (saldo); upsert por `(provider, external_price_id)`. |
+| Z2.3 | Convertir costo: `credits × credits_usd_rate` half-up 4; guardar `cost_source_amount`/`cost_source_currency='CREDITS'`. |
+| Z2.4 | Sin `credits_usd_rate` → no publicar el costo (corrida con motivo), nunca inventarlo. |
+| Z2.5 | `provider_accounts`: actualizar `balance_amount` (créditos), `balance_checked_at`, alerta con dedup. |
+| Z2.6 | Test: cambiar la tasa no reescribe filas ya calculadas. |
+
+---
+
+## Z3 — Crear línea con ventana corta + reconciliación
+
+**Precondición:** U1 + Z1 + Z2; **enmiendas A-1/A-2/A-3 aprobadas** en `specs/entrega-chat`.
+**Archivos:** `application/create-provider-order.ts`, `domain/reconcile-window.ts`, `data/provider-orders.ts`.
+**AC:** AC-V15…AC-V20, AC-V39…AC-V43.
+
+| # | Tarea |
+|---|---|
+| Z3.1 | Leer el intent `provider_orders(pending)` de Entrega con `provider='zonamovie'` (A-2). |
+| Z3.2 | `domain/reconcile-window.ts` puro con reloj inyectable: decide crear vs reconciliar (4 bordes). |
+| Z3.3 | `reconcile`: paginar `GET /lines?per_page=200&page=N` con tope + backoff y comparar `notes == "playnex:<order_item_id>"` del lado nuestro (la API **no** filtra por notes); si existe, leer `GET /lines/{id}?credentials=false` y adoptar estado + `external_order_id`. |
+| Z3.4 | Crear con `POST /lines` `{"plan_id": N}`, `Idempotency-Key` nueva y `notes = externalRef`; **nunca** reusar una vencida. Manejar `ignored_fields`. |
+| Z3.5 | Ambiguo → `unknown` + `next_retry_at`; reintentar reconciliación, jamás crear a ciegas. |
+| Z3.6 | Tests: reloj congelado (dentro/fuera de ventana, encontrada/no encontrada), concurrencia 2 workers → 1 efecto, scan truncado por tope → `unknown` (nunca crear). |
+| Z3.7 | Guardar siempre usuario/contraseña **de la respuesta** de `POST /lines` (el proveedor puede generarlos e ignorar los enviados). |
+
+**Mutation obligatorio:** `reconcile-window.ts` + guard de no-doble-compra.
+
+---
+
+## Z4 — Sondeo sin webhooks
+
+**Precondición:** Z3 operativa.
+**Archivos:** `application/reconcile-provider-order.ts`, `application/retry-pending-orders.ts`, `src/app/api/internal/jobs/provider-tick/route.ts`.
+**AC:** AC-V24, AC-V42.
+
+| # | Tarea |
+|---|---|
+| Z4.1 | Tick protegido con `CRON_SECRET` + advisory lock por proveedor; lote ≤ 50 `FOR UPDATE SKIP LOCKED`. |
+| Z4.2 | Sin evento entrante: `unknown` **no** se abandona a las 24 h; backoff tope 120 min. |
+| Z4.3 | Estado con `GET /lines/{id}?credentials=false` (barato); entrega con `GET /lines/{id}` **una vez** (permiso + tope horario) → `completeProviderDelivery(...)` de Entrega con usuario, contraseña, servidor y enlaces M3U/EPG. |
+| Z4.4 | Test: no se espera webhook; el ítem `unknown` se resuelve por sondeo. |
+
+---
+
+## Z5 — Demos / planes de prueba
+
+**Precondición:** ninguna (`is_trial` verificado en `GET /plans`).
+**AC:** AC-V47.
+
+| # | Tarea |
+|---|---|
+| Z5.1 | Reflejar `is_trial` en el espejo (`provider_variants.raw`/`additional_fields`), sin columna nueva. |
+| Z5.2 | Gate: un plan de prueba **no** se publica al público; sólo demo controlada. |
+| Z5.3 | Test: plan de prueba no aparece en la vista de disponibilidad pública. |
 
 ---
 
@@ -98,7 +194,7 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 | 3.4 | Marcar `missing_since` sin borrar; **nunca** tocar `is_enabled` ni `products.status`. |
 | 3.5 | Descargar imagen (HTTPS, host allowlist, `image/*`, ≤5 MB) y subir a Cloudinary; persistir `image_public_id` + `image_hash`. |
 | 3.6 | Propagar `cost_amount`/`cost_currency='USD'` a variantes vinculadas (nunca el precio). |
-| 3.7 | Transición de saldo: `provider_balance_last_usd`, dedup con `provider_low_balance_alerted`. `v_variant_availability` **fail-closed**: oculta si balance/umbral NULL o último sync `ok` > 45 min (3 intervalos). |
+| 3.7 | Transición de saldo **por proveedor**: `provider_accounts.balance_amount`/`balance_checked_at`, dedup con `low_balance_alerted_at`. `v_variant_availability` **fail-closed**: oculta si no hay fila, `enabled=false`, balance/umbral NULL o último sync `ok` > `sync_interval_minutes × stale_after_intervals`. |
 | 3.8 | `provider_sync_runs` con `status`, `items_seen/changed`, `balance`, `error` redactado. |
 | 3.9 | `purge_provider_requests(5000)` una vez al día. |
 | 3.10 | Test de concurrencia: dos invocaciones → una ejecuta. Test invariante: `is_enabled` sin cambios. |
@@ -124,19 +220,20 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 | 4.7 | Test BFLA: customer/reseller → `FORBIDDEN`; sin sesión → `UNAUTHENTICATED`. |
 | 4.8 | Test: el monto derivado **no** se persiste; ninguna columna de precio cambia por linking. |
 | 4.9 | `input_schema` mapeado a las keys verificadas en NV-4. |
+| 4.10 | **Tomar la pantalla `/admin/proveedores`** hoy mock (`src/features/admin/components/admin-proveedores-view.tsx` + `adminMocks.suppliers`): reemplazar `AdminSupplier` inventado por datos reales de `provider_accounts`/`provider_sync_runs`. Coordinar con Admin (su spec la declara fuera de su scope y la referencia acá). Retirar el mock en el mismo PR, no dejarlo al lado. |
 
 ---
 
 ## U5 — Ejecutar intent de proveedor (**BLOQUEADA por NV-1, NV-2**)
 
-**Precondición:** U1 + U2 + U3; NV-1 y NV-2 verificados. **Entrega `0007` ya inserta el intent** `provider_orders(pending)` en su TX-Release; esta unidad lo ejecuta, no lo crea.
+**Precondición:** U1 + U2 + U3; NV-1 y NV-2 verificados. **Entrega `0007` ya inserta el intent** `provider_orders(pending)` en su TX-Release; esta unidad lo ejecuta, no lo crea. Requiere **A-1/A-2** aprobadas en `specs/entrega-chat`.
 **Archivos:** `application/create-provider-order.ts`, `ports/provider-fulfillment-port.ts`, `domain/order-lifecycle.ts`, `data/provider-orders.ts`.
 **AC:** AC-V15 … AC-V20.
 
 | # | Tarea |
 |---|---|
 | 5.1 | Función pura que valida el intent (`status='pending'`) y que no haya otra orden viva; `attempt_no`/`idempotency_key` vienen de Entrega (no se recalculan). |
-| 5.2 | Usar la `idempotency_key` del intent (formato `<order_item_id>-<attempt_no>`); nunca generar una nueva. |
+| 5.2 | Usar la `idempotency_key` del intent (formato `<order_item_id>-<attempt_no>`); nunca generar una nueva. El `provider` del intent viene de `provider_variants.provider` (**A-2**), no de un literal. |
 | 5.3 | No llamar al proveedor si hay otra orden `processing|completed|unknown`; el `UNIQUE(provider,idempotency_key)` es la red final (no se INSERTa un segundo intent). |
 | 5.4 | Chequeo previo de saldo conocido; si bajo → dejar `pending` + `next_retry_at` + alerta, sin llamar al proveedor. |
 | 5.5 | Llamada HTTP fuera de TX; persistir outcome en TX corta con `request/response_payload` y `correlation_id` (UPDATE del intent). |
@@ -206,13 +303,19 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 ## Orden sugerido
 
 ```
-U0 (verificación) ─┬─► U1 ─► U2 ─► U3 ─┬─► U4 (NV-4)
-                   │                    ├─► U5 (NV-1/2)
-                   │                    └─► U6 (NV-1/3/6/7)
-                   └──────────────────────────► U7 ─► U8
+U0 (Vemper: verificación) ─┬─► U1 ─► Z1 ─► Z2 ─► Z3 ─► Z4 ─► Z5   ◄── ZonaMovie primero
+                            │
+                            └─► U2 ─► U3 ─┬─► U4 (NV-4)
+                                          ├─► U5 (NV-1/2)
+                                          └─► U6 (NV-1/3/6/7)
+                                              └─► U7 ─► U8
 ```
 
-**No se arranca U4/U5/U6** hasta que su NV esté verificado. U1–U3 pueden avanzar con la verificación en paralelo.
+**Por qué ZonaMovie primero:** su contrato está documentado (menos NV abiertos), **no** usa webhooks (elimina la maquinaria más frágil) y ejercita el caso más difícil de la generalización —créditos, tasa, ventana de idempotencia de 10 min y reconciliación—. Si el modelo aguanta ZonaMovie, Vemper entra como un adapter más.
+
+**No se arranca U4/U5/U6** hasta que su NV esté verificado. **U1, Z1 y la parte de saldo de U7** pueden avanzar con la verificación en paralelo.
+
+**Fuera de la v1:** renovar y convertir → `specs/proveedores-renovaciones` (no se toca acá).
 
 ---
 

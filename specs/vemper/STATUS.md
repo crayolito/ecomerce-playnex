@@ -1,91 +1,120 @@
-# STATUS — Vemper (2026-12-03)
+# STATUS — Proveedores v2 (2026-12-10)
+
+> Carpeta histórica `specs/vemper`; el alcance es **N proveedores** (Vemper + ZonaMovie).
+> Base de trabajo: `spec/proveedores` desde `main` `48d0d70` (incluye `docs/proveedores/zonamovie-api.md`).
 
 ## Estado del ciclo
 
 | Artefacto | Estado |
 |---|---|
-| `explore.md` | OK — baseline + vecinos + blast radius + **NV-1…NV-7** |
-| `spec.md` | Escrito — **aprobación DEV PENDIENTE** |
-| `design.md` | Escrito — **aprobación DEV PENDIENTE** |
-| `tasks.md` | Escrito — apply **BLOQUEADO** por NV y por gate |
+| `explore.md` | OK — actualizado a v2 con el código real de `main` (`619561d`) y el contrato de ZonaMovie |
+| `spec.md` | Escrito v2 — **aprobación DEV PENDIENTE** |
+| `design.md` | Escrito v2 — **aprobación DEV PENDIENTE** |
+| `tasks.md` | Escrito v2 — apply **BLOQUEADO** por NV-Z y NV-1…NV-7 |
 | Código / migración `0008` | **No empezado** (fuera de esta sesión) |
 | `sdd-gate approve specs/vemper` | **NO sellado** |
 | Aprobación DEV | **PENDIENTE** |
 
-Modo: **specs-only**. Sin código, sin `package.json`, sin `schema.sql`, sin `.cursor/`, sin Dokploy, sin servidor.
+Modo: **specs-only**. Sin código, sin migraciones, sin `package.json`, sin `schema.sql`, sin `.cursor/`, sin Dokploy, sin servidor.
+
+---
+
+## Qué cambió en la v2
+
+La v1 (2026-12-03) se escribió antes de que Entrega `0007`, Pagos `0005` y Admin estuvieran en `main`, y asume un solo proveedor. La v2 corrige contra el código real:
+
+| # | Hallazgo en `main` | Corrección en v2 |
+|---|---|---|
+| 1 | `ProviderFulfillmentPort` **existe** con `isAvailable()` sin proveedor | Enmiendas A-1/A-2/A-3 en `specs/entrega-chat` (dueño) |
+| 2 | `insertProviderIntent` escribe **`'vemper'` a mano** (`src/features/entrega/data/provider-orders.ts:15-17`) | A-2: `provider` sale de `provider_variants.provider` |
+| 3 | `completeProviderDelivery` **existe** y ya es idempotente | Se invoca tal cual; no se duplica |
+| 4 | `provider_orders`/`provider_requests`/`provider_sync_runs`/`provider_variants` tienen `DEFAULT 'vemper'` | `0008` los elimina |
+| 5 | `v_variant_availability` **no** mira saldo ni frescura; el `ELSE` trata cualquier tipo desconocido como proveedor | Vista v2: ramas explícitas, `ELSE false`, `LEFT JOIN provider_accounts` |
+| 6 | Saldo/umbral **globales** (`store_settings.provider_low_balance_usd`) | `provider_accounts` (una fila por proveedor) |
+| 7 | `/admin/proveedores` es **mock** con `AdminSupplier` inventado | U4 lo toma y retira el mock; Admin ya lo declara fuera de su scope |
+| 8 | ZonaMovie: ventana de idempotencia **10 min** y **sin webhooks** | Reconciliar antes de reintentar (`GET /lines` por `notes`) |
 
 ---
 
 ## Decisiones registradas (no reabrir sin enmienda)
 
-- API **v2** únicamente; precios en **USD**; saldo prepago `GET /balance`.
-- Sync 10–15 min al espejo `provider_variants`/`provider_sync_runs`, **advisory lock** de un solo vuelo; **nunca publica** (`is_enabled` lo decide el admin).
-- Sin webhooks de stock: solo `order.completed`/`order.failed`.
-- Idempotencia `order_id = <order_item_id>-<attempt_no>`; **nunca** segunda orden con la primera `processing`/`unknown`.
-- **NO** consume `order.release` (consumidor único = Entrega). Entrega inserta el intent `provider_orders(pending)` en su TX-Release; Vemper lo ejecuta (`fulfill` fuera de TX), actualiza estado y reintenta. Al `completed` invoca `completeProviderDelivery` de Entrega.
-- Webhook: body crudo + `timingSafeEqual`; `event_id = <order_id>:<status>`; solo dispara y luego `GET /orders/:id`.
-- `timeout`/`5xx`/`429` → reintento (misma clave); `400` → `fulfillment_failed` + alerta + chat. Reintento automático al recuperar saldo; **sin botón manual**.
-- Errores de negocio 400 uniformes: no parsear texto; no reenviar texto del proveedor.
-- Proveedor invisible; imágenes re-subidas a Cloudinary (`public_id` únicamente).
-- **Migración `0008` aditiva**: `price_mode`/`commission_pct`/`list_price` quedan **legado**.
-- Diferidos: 3 con motivo/dueño/disparador.
+- **Modelo multi-proveedor**: `provider_accounts` con saldo, umbral, alerta, `cost_currency`, `credits_usd_rate`, `sync_interval_minutes`, `stale_after_intervals`, `has_webhooks`, `idempotency_window_seconds`.
+- **Ningún proveedor literal en SQL**: `provider` entra por dato (variante → intent → adapter).
+- **Costo canónico USD**; créditos se convierten con la tasa del proveedor y el origen queda auditado (`cost_source_amount`/`cost_source_currency`).
+- **Fail-closed por proveedor** en la vista: sin fila, `enabled=false`, saldo/umbral NULL, saldo < umbral o sync viejo → oculto.
+- **Reconciliar antes de crear** cuando la ventana de idempotencia venció: adjuntar la línea existente, nunca crear a ciegas.
+- **ZonaMovie primero**, Vemper después con sus NV cerrados.
+- **v1 sólo crea líneas y demos**: renovar y convertir → `specs/proveedores-renovaciones`.
+- **`provider_code` basta** para ZonaMovie en v1 (`DECISIÓN DEV D-1`).
+- Sin webhooks de stock (ninguno de los dos los tiene).
+- Proveedor invisible para el cliente; imágenes re-subidas a Cloudinary (`public_id` únicamente).
 
 ---
 
-## Migración `0008` — reconciliación con Catálogo `0003`
+## Migración `0008` — reservada (no escrita en esta fase)
 
 | Acción | Detalle |
 |---|---|
-| `DROP` + `ADD ck_variant_provider_link` | Exige solo el vínculo `provider_variant_id`↔`fulfillment_type`; sin `price_mode` |
-| `DROP ck_variant_commission_needs_cost` | El costo lo exige el resolver de Catálogo para slots derivados |
-| `price_mode` / `commission_pct` / `list_price` | **LEGADO** — sin DROP; no se leen para precio; `list_price=0` inerte en variantes nuevas |
-| `provider_variants.image_public_id`/`image_hash` | Imagen propia en Cloudinary |
-| `store_settings.provider_balance_last_usd`/`_alerted`/`_alerted_at` | Alerta de saldo con dedup |
-| `CREATE OR REPLACE VIEW v_variant_availability` | Oculta proveedor **fail-closed** (balance/umbral NULL o último sync `ok` > 45 min) |
-| `purge_provider_requests(max_rows)` | Retención 90 días por lotes |
-| `down` | No destructivo; checks con `NOT VALID` |
+| `CREATE TABLE provider_accounts` | saldo/umbral/tasa/capacidades por proveedor |
+| `DROP DEFAULT` | `provider_orders`, `provider_requests`, `provider_sync_runs`, `provider_variants` |
+| `provider_variants.cost_source_amount` / `cost_source_currency` | origen del costo en créditos |
+| `DROP` + `ADD ck_variant_provider_link` | sin acoplar a `price_mode` |
+| `DROP ck_variant_commission_needs_cost` | el costo lo exige el resolver de Catálogo |
+| `CREATE OR REPLACE VIEW v_variant_availability` | fail-closed por proveedor, sin literales |
+| `purge_provider_requests(max_rows)` | retención 90 días por lotes |
+| `down` | no destructivo; checks `NOT VALID`; restaura `DEFAULT 'vemper'` y dropea `provider_accounts` |
+| `store_settings.provider_low_balance_usd` | **legado inerte** (`DECISIÓN DEV D-2`) |
 
-> `0003` puede aplicarse antes o después de `0008` sin conflicto.
+> `0003` puede aplicarse antes o después de `0008` sin conflicto. Migraciones presentes hoy en `main`: `0001`–`0007`, `0010`, `0011`, `0013` → **`0008` sigue libre**.
 
 ---
 
 ## Preguntas abiertas
 
-### NO VERIFICADO (bloquean unidades)
+### ZonaMovie — VERIFICADO (`docs/proveedores/zonamovie-api.md`)
 
-| ID | Dato | Bloquea | Estado |
-|---|---|---|---|
-| **NV-1** | `external_order_id` vs nuestro `order_id` | U5, U6 | **ABIERTA** |
-| **NV-2** | payload real de create-order | U5 | **ABIERTA** |
-| **NV-3** | rate limit de `GET /orders/:id` | U6 | **ABIERTA** |
-| **NV-4** | campo por producto vs `input_schema` | U4 | **ABIERTA** |
-| **NV-5** | header/nombre de auth | U2 (integración) | **ABIERTA** |
-| **NV-6** | esquema/header de firma del webhook | U6 | **ABIERTA** |
-| **NV-7** | payload de `order.completed`/`order.failed` | U6 | **ABIERTA** |
+| Dato | Verificado |
+|---|---|
+| Base / auth | `https://zone593.com:2096/api/v1/public` + `X-API-Key` |
+| Saldo | `GET /credits` (créditos) y `GET /me` |
+| Catálogo | `GET /plans` (créditos, `bouquets`, `is_trial`) |
+| Líneas | `GET /lines` paginado (`per_page` ≤ 200) **con `notes`, sin filtro por notes** |
+| Ficha | `GET /lines/{id}` (credenciales, permiso + tope horario) y `?credentials=false` (barato, sin permiso) |
+| Crear | `POST /lines` `{"plan_id": N}` + `notes` + `Idempotency-Key` (10 min) |
+| Renovar/convertir | existen en la API; **fuera de la v1** |
+| Webhooks | **no existen** |
 
-Todas se resuelven en **U0** con llamadas de **solo lectura** que ejecuta el usuario. Ninguna se asume.
+Residual (no bloquea): tope horario exacto de contraseñas, límite por minuto y largo máximo de `notes`.
 
-### Decisión de producto a validar
+### Vemper — NO VERIFICADO (`NV-1…NV-7`)
+
+Sin cambios respecto de la v1 (ver `spec.md` §7). Todas se resuelven en **U0** con llamadas de **solo lectura** que ejecuta el usuario.
+
+### Decisiones de producto pendientes
 
 | ID | Pregunta | Propuesta actual |
 |---|---|---|
-| **Q-V1** | Con `balance` NULL (sync nunca corrió), umbral NULL o último sync exitoso más viejo que 3 intervalos, ¿ocultar o mostrar? | **RESUELTA — fail-closed.** Se ocultan las variantes `provider_*`; se actualizan la vista `v_variant_availability`, AC-V26 y los tests. |
+| **D-1** | ¿`provider_code` basta para ZonaMovie? | **Sí** en v1; `provider_account` sólo si hace falta distinguir en reporting |
+| **D-2** | `store_settings.provider_low_balance_usd`: ¿drop o legado? | **Legado inerte** |
+| **D-3** | Unidad del saldo/umbral de ZonaMovie | **Créditos**; USD sólo para el costo |
+| **D-4** | ¿ZonaMovie primero? | **Sí** |
+| **D-5** | ¿El doc de ZonaMovie es la fuente definitiva? | **Sí**, pero sus datos se cargan por config, no se inventan en fixtures |
+| **D-6** | ¿`reconcile` como método **opcional** del puerto? | **Sí** |
+| **D-7** | ¿Renovar/convertir va a spec futura propia? | **Sí**: `specs/proveedores-renovaciones` |
 
 ---
 
-## Tabla cruzada con vecinos
+## Tabla cruzada con los specs tocados
 
-| Tema | Vemper | Vecino | Reconciliación |
+| Tema | Este spec (Proveedores v2) | Vecino | Estado |
 |---|---|---|---|
-| Precio | Derivado por Catálogo; nunca almacenado | Catálogo `0003` | Allowlist de `0003` rechaza `provider_*`/`commission`; linking es superficie aparte. **RECONCILIAR** |
-| Disponibilidad | `v_variant_availability` con saldo bajo | Catálogo consume la vista | **RECONCILIAR** que Catálogo use la misma vista |
-| FX | Consume `exchange_rates` vía resolver | Catálogo `0003` | Sin cambio de contrato |
-| FX congelado | No aplica (costo USD del espejo) | Checkout `0004` (`fx_rate_to_bob`) | Sin acoplamiento directo |
-| Pago | No cobra | Pagos `0005` (`order.paid`) | Fuera de scope |
-| Release | **NO** consume `order.release`. Implementa `ProviderFulfillmentPort`, el sync, el webhook y el sondeo; ejecuta el *intent* que Entrega dejó en `provider_orders` | Antifraude `0006` emite; **Entrega `0007` es el único consumidor** | **ALINEADO**. Vemper entrega el ítem; la transición de `orders` la hace Entrega vía `completeProviderDelivery` |
-| Puerto | `ProviderFulfillmentPort` **contrato canónico idéntico** al de `0007` | Entrega/Chat `0007` (dueño del contrato) | **ALINEADO** (sin RECONCILIAR) |
-| `provider_orders` | **Ejecuta** el intent (UPDATE `processing/completed/failed/unknown`, reintenta) | Entrega `0007` **inserta el intent `pending`** en su TX-Release | `idempotency_key = <order_item_id>-<attempt_no>`; `UNIQUE(provider,idempotency_key)` |
-| Migraciones | `0008` | `0003` Catálogo → `0004` Checkout → `0005` Pagos → `0006` Antifraude → `0007` Entrega → `0008` Vemper | Orden confirmado |
+| **Puerto** | Lo **implementa**; no lo redefine | `specs/entrega-chat` (dueño) | **ENMIENDA A-1/A-2/A-3** aplicada en el dueño, marcada aparte |
+| **Intent `provider_orders`** | Lo **ejecuta** | Entrega inserta `pending` (`0007`) | Reconciliado: el `provider` del intent es dato (A-2) |
+| **`v_variant_availability`** | La **redefine** (0008) | Catálogo `0003` la **consume** | Reconciliado: mismas columnas, sin literales |
+| **`/admin/proveedores`** | **Dueño** de la superficie real | Admin la declara **fuera de su scope** y la referencia | Reconciliado: U4 toma la pantalla y retira el mock |
+| **`provider_low_balance_usd`** | Deja de leerla | Admin `AC-CFG-1` la lista como setting de Vemper | Reconciliado: pasa a `provider_accounts` (enmienda en Admin) |
+| **`provider_balance_last_usd`** | Reemplazada por `provider_accounts.balance_amount` | Admin `AC-DASH-5` la espera de `0008` | Reconciliado: dashboard lee por proveedor (enmienda en Admin) |
+| **`fulfillment_type`** | `provider_code` reutilizado | Entrega/Admin/Catálogo ya lo soportan | Sin cambio de contrato en v1 |
 
 ---
 
@@ -93,90 +122,54 @@ Todas se resuelven en **U0** con llamadas de **solo lectura** que ejecuta el usu
 
 ```mermaid
 flowchart TB
-  subgraph sync [Sync 10-15 min]
-    V[Vemper GET /products + /balance] --> M[(provider_variants + sync_runs)]
-    M --> C[cost a product_variants vinculadas]
-    M --> A[alerta saldo bajo + ocultar]
+  subgraph sync [Sync por proveedor]
+    P[GET catálogo + saldo] --> M[(provider_variants + provider_sync_runs)]
+    M --> A[(provider_accounts: saldo/tasa/alerta)]
+    M --> C[cost USD a product_variants vinculadas]
+    A --> V[v_variant_availability fail-closed]
   end
   subgraph admin [Admin]
     L[linking variante] --> S[slots derivados + is_enabled]
+    L --> UI[/admin/proveedores real/]
   end
   subgraph fulfill [Fulfillment]
-    E[Entrega 0007: TX-Release inserta intent] -->|provider_orders pending| PO[(provider_orders)]
-    PO -->|pending| VT[vemper-tick: fulfill HTTP fuera TX]
-    VT -->|processing/unknown| PO2[(provider_orders update + retry misma key)]
-    VT -->|completed| CD[completeProviderDelivery Entrega -> deliveries]
-    W[webhook firmado] --> VT
+    E[Entrega: TX-Release inserta intent con provider] --> PO[(provider_orders pending)]
+    PO --> VT[tick del proveedor: fulfill HTTP fuera TX]
+    VT -->|ventana vencida| R[reconcile GET /lines por notes]
+    R -->|existe| AD[adoptar línea]
+    R -->|no existe| VT
+    VT -->|completed| CD[completeProviderDelivery de Entrega]
+    W[webhook, sólo has_webhooks] --> VT
     VT -->|400| F[failed + alerta + chat]
   end
 ```
 
 ---
 
-## Tabla de cruce FINAL (post-alineación con `0007`)
+## Deuda y notas de esta fase
 
-| Eje | Entrega (`0007`) | Vemper (`0008`) | Vecino | Sin contradicción |
-|---|---|---|---|---|
-| **Puerto** | Define/posee `ProviderFulfillmentPort` (contrato canónico) | Implementa el mismo contrato; **no** crea un segundo puerto | — | Firma idéntica: `isAvailable()` + `fulfill(req)`; `delivered\|pending\|failed(retryable)` |
-| **Cola `fulfillment/order.release`** | **Único consumidor** | **No consume** | Antifraude `0006` emite | ✔ |
-| **`provider_orders` (escritura)** | INSERT intent `pending` + `idempotency_key` en TX-Release | UPDATE `processing/completed/failed/unknown` + `retry_*` + payloads | — | ✔ |
-| **Llamada HTTP al proveedor** | **No** (solo delega) | `fulfill()` **fuera** de TX (`vemper-tick`) | — | ✔ (INV-1) |
-| **`deliveries` (source='provider')** | Escribe vía `completeProviderDelivery(...)` | Invoca `completeProviderDelivery` al `completed` | — | ✔ (una sola delivery) |
-| **`deliveries` (own_stock/manual)** | Escribe | No toca | — | ✔ |
-| **Estados de `orders`** | Dueña de `fulfilling`/`completed` | No escribe `orders` | Pagos dueño de `paid` | ✔ |
-| **Migración** | `0007_entrega_chat.sql` (aditiva) | `0008_vemper.sql` (aditiva) | `0003→0004→0005→0006→0007→0008` | ✔ |
-| **`v_variant_availability`** | Consume (no redefine) | **Redefine** con fail-closed | Catálogo `0003` consume | ✔ (ocultar si balance/umbral NULL o sync > 3 intervalos) |
-| **Retención** | `purge_expired_chat` (retención operativa) | `purge_provider_requests` (90 d) | — | ✔ |
-
-### NO VERIFICADO vigente (no bloquea specs)
-
-| ID | Dato | Dueño |
-|---|---|---|
-| NV-1…NV-7 | API/payloads/firma/rate-limit de Vemper | U0 (verificación solo lectura, la ejecuta el usuario) |
-| `Q-STOCK-PAYLOAD-SHAPE` | Shape JSON de `stock_units.payload_enc` | Catálogo/inventario |
-| `Q-PROVIDER-SETTLEMENT` | Pago al proveedor y reintento definitivo | Pagos/Vemper |
-| `Q-GUEST-REFUND` | Pagos debe implementar `original_method` manual (decisión cerrada; alinea en otra sesión) | Pagos |
-| Formato del keyring de claves | `PLAYNEX_DATA_KEYRING` como *keyring* (byte de versión, clave por tienda); la clave la aporta el usuario | Entrega/ops |
-
----
-
-## Diferidos (3 / máximo 3)
-
-| # | Ítem | Motivo | Dueño | Disparador |
-|---|---|---|---|---|
-| 1 | Entrada de cron **única** de ops: un script que llama en secuencia a los ticks (pagos, antifraude, entrega, `vemper-sync`, `vemper-tick`, checkout). Cada endpoint conserva su advisory lock propio | No se ejecuta nada en el servidor en specs | ops/deploy | Go-live |
-| 2 | Reembolso automático en `fulfillment_failed` | Resolución por chat según hecho cerrado | Pagos `0005` | Primer `400` real |
-| 3 | Purga de imágenes huérfanas en Cloudinary | Requiere job de assets fuera de TX | Vemper ops/Catálogo | Primer `missing_since` con imagen |
+- **`AC-R1/R2 runtime` (Cuenta) es flaky**: falló 2 de 5 corridas del verify base sin cambios de código que lo expliquen. Fuera de alcance; se registra para su fase dueña.
+- **`docs/proveedores/zonamovie-api.md` llegó a `main` durante esta fase** (commit `48d0d70`). La spec se corrigió contra ese documento: reconciliación por scan paginado (no hay filtro por `notes`), preflight del permiso *Ver credenciales*, lecturas baratas con `credentials=false` y demos por `is_trial`.
+- `specs/admin/spec.md:27` menciona "migraciones `0001`–`0008` y `0010`": falta `0011` y `0013` en esa enumeración (drift menor, se corrige en el commit de Admin).
 
 ---
 
 ## Qué falta
 
-1. DEV revisa y aprueba `spec.md` + `design.md`.
-2. Ejecutar **U0** (verificación solo lectura) y cerrar NV-1…NV-7.
-3. Reconciliar con Catálogo `0003` (allowlist + vista). El puerto con `0007` ya quedó alineado (contrato canónico idéntico).
-4. Sellamiento del gate por el DEV: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/vemper` — **no lo sella el agente**.
-5. Apply en sesión nueva, por unidades, respetando bloqueos.
-
----
-
-## Commit de esta carpeta
-
-- Pathspec: `specs/vemper/` únicamente.
-- Autor: identidad git local del DEV (`CrayolitoBC <jsahonero@bancosol.com.bo>`).
-- **Sin** `Co-authored-by` ni atribución IA/Cursor/agente.
-- **Sin** `--no-verify`.
-- `schema.sql` y `notes.md` están modificados en el worktree por otra sesión: **no** se incluyen en este commit.
+1. DEV revisa y aprueba `spec.md` + `design.md` (D-1…D-7).
+2. Aprobar las **enmiendas A-1/A-2/A-3** en `specs/entrega-chat`.
+3. Ejecutar **U0** (Vemper) y **Z0** (ZonaMovie) de verificación sólo lectura y cerrar `NV-*`.
+4. Cargar `provider_accounts` real (saldo, umbral, tasa) cuando el dev aporte los valores.
+5. Sellamiento del gate por el DEV: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/vemper` — **no lo sella el agente**.
+6. Apply en sesión nueva, por unidades, **ZonaMovie primero**.
 
 ---
 
 ## Reglas y skills usadas
 
-**Reglas:** `constitution.mdc`, `constitution-codigo.mdc`, `constitution-fases.mdc`, `sdd-workflow.mdc`, `sdd-pipeline.mdc`, `explore-first.mdc`, `project.mdc`, `codegraph.mdc`, `engram.mdc` (sin `mem_*` por pedido).
+**Reglas:** `constitution.mdc`, `constitution-codigo.mdc`, `constitution-fases.mdc`, `sdd-workflow.mdc`, `explore-first.mdc`, `project.mdc`, `codegraph.mdc`, `engram.mdc`.
 
-**Skills / refs:** `database` (schema/notes), `jobs-scheduling`, `error-contract`, `mutation-testing`, `test-infra` (señal), `security`, `data-safety` (retención), `nextjs-reference` (rol por archivo).
-
-**Agentes:** artefactos escritos en línea por el orquestador; gate sin sellar; sin apply.
+**Skills / refs:** `database` (schema), `error-contract`, `mutation-testing`, `test-infra`, `backend-reference`, `data-safety` (retención).
 
 ---
 
@@ -185,4 +178,4 @@ flowchart TB
 Lectura: .cursor/rules/constitution-codigo.mdc **2c261a0a**
 Lectura: .cursor/rules/constitution-fases.mdc **e3160314**
 
-📚 Referencias: [specs/vemper/explore.md, spec.md, design.md, tasks.md, schema.sql, specs/catalogo, specs/pagos, specs/antifraude, specs/acceso, specs/checkout, jobs-scheduling, error-contract, mutation-testing]
+📚 Referencias: [specs/vemper/{explore,spec,design,tasks}.md, db/schema.sql, db/migrations/, src/features/entrega/{ports,application,data}, src/features/admin/components/admin-proveedores-view.tsx, data/admin.ts, specs/{catalogo,entrega-chat,admin}]

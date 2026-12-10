@@ -1,7 +1,7 @@
-# Explore — Vemper (proveedor de fulfillment)
+# Explore — Proveedores v2 (fulfillment automático multi-proveedor)
 
-> Feature: `vemper` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-03
-> Fase **specs-only**. Migración reservada **`0008_vemper.sql`** (aditiva).
+> Feature: `vemper` (carpeta histórica; alcance **N proveedores**) · Repo: PlayNexStore `ecommerce` · v2: 2026-12-10 · v1: 2026-12-03
+> Fase **specs-only**. Migración reservada **`0008`** (aditiva) — **no se escribe en esta fase**.
 > Ninguna llamada a la API real en esta sesión (sin credenciales). Todo dato no confirmado se lista como **NO VERIFICADO**.
 > Aprobación DEV: **PENDIENTE** · Gate: **sin sellar**.
 
@@ -66,7 +66,7 @@ Conclusión: **la mayor parte del modelo de Vemper ya está en la línea base**.
 ## 2. Dirección cerrada (no reabrir)
 
 1. **API v2 únicamente**; precios en **USD**; saldo **prepago** vía `GET /balance`.
-2. Saldo bajo: **alertar** y **ocultar productos**; umbral en `store_settings.provider_low_balance_usd`. **Fail-closed** ante saldo desconocido (NULL/stale).
+2. Saldo bajo: **alertar** y **ocultar productos**; umbral **por proveedor** en `provider_accounts.low_balance_threshold` (`store_settings.provider_low_balance_usd` queda legado). **Fail-closed** ante saldo desconocido (NULL/stale).
 3. **No hay webhooks de stock**: solo `order.completed` y `order.failed`. La disponibilidad se mantiene por **sync periódico** (10–15 min) al espejo `provider_variants`/`provider_sync_runs`.
 4. **Sync nunca publica**: escribe solo el espejo; el admin habilita cada variante (`is_enabled`).
 5. **Single-flight**: advisory lock de un solo vuelo; dos corridas simultáneas → una ejecuta.
@@ -169,7 +169,54 @@ Ninguna llamada real en esta sesión. Se ejecutarán como llamadas de **solo lec
 
 ---
 
-## 9. Verdict
+## 10. Actualización v2 (2026-12-10) — repaso contra el código real
+
+> Base: `main` `619561d` (merges de `feat/admin-2`, `feat/entrega-u10`, `spec/cuenta-ciclo2`). Verificado leyendo el repo, no de memoria.
+
+### 10.1 Lo que la v1 daba por futuro y **ya existe**
+
+| Pieza | Estado real | Evidencia |
+|---|---|---|
+| `ProviderFulfillmentPort` | **Existe** | `src/features/entrega/ports/provider-fulfillment-port.ts:28-31` |
+| `unavailableProviderPort` | **Existe** (falla tipado) | `:34-37` |
+| `completeProviderDelivery` | **Existe** e idempotente | `src/features/entrega/application/complete-provider-delivery.ts:32-102` |
+| Insert del intent | **Ya lo hace Entrega** | `src/features/entrega/application/consume-release.ts:127-134` |
+| Envelope de entrega | `{ v:1, kind:"provider", result }` | `src/features/entrega/domain/content-envelope.ts:34-36` |
+| Migraciones | `0001`–`0007`, `0010`, `0011`, `0013` | `db/migrations/` → **`0008` sigue libre** |
+
+### 10.2 Lo que la v1 **no** vio y ahora es bloqueante
+
+1. **`'vemper'` hardcodeado en el INSERT del intent** (`src/features/entrega/data/provider-orders.ts:15-17`):
+   ```sql
+   INSERT INTO provider_orders (order_item_id, provider, idempotency_key, status)
+   VALUES ($1, 'vemper', $2, 'pending')
+   ```
+   Con dos proveedores, **toda** compra queda como Vemper. Es la enmienda **A-2**.
+2. **`DEFAULT 'vemper'`** en `provider_orders`, `provider_requests`, `provider_sync_runs`, `provider_variants` (`db/schema.sql:827,853,884,902`).
+3. **`v_variant_availability`**: `ELSE` genérico + `LEFT JOIN provider_variants` y **sin** saldo/frescura (`db/schema.sql:1143-1151`). No hay ningún `'vemper'` literal en la vista actual, pero tampoco hay condición de proveedor.
+4. **Saldo global**: `store_settings.provider_low_balance_usd` (`db/schema.sql:1040`) — una sola columna para todos.
+5. **`/admin/proveedores` es mock**: `src/features/admin/components/admin-proveedores-view.tsx` usa `adminMocks.suppliers` con `AdminSupplier` (`data/admin.types.ts:101-108`: `id`, `name`, `connectionType: api|manual`, `status: activo|inactivo|sin_configurar`, `lastSyncAt`) y nombres inventados ("StreamHub LatAm", "GiftCodes Wholesale", "Recargas Manuales BO" — `data/admin.ts:364-384`).
+6. **`specs/admin` ya le cedió la pantalla**: `specs/admin/spec.md:127` ("Proveedores: se **referencia** la superficie de Vemper `0008`") y `specs/admin/spec.md:27` la lista como fuera de scope. Pero **`AC-DASH-5`** (`:201`) sigue esperando `provider_balance_last_usd`, una columna **global** que `0008` ya no va a crear así.
+7. **`specs/catalogo` la cedió también**: `specs/catalogo/spec.md:72,89,124` asignan vista + linking a Vemper `0008`. Confirma que la pantalla es de esta fase, no de Admin.
+
+### 10.3 Blast radius de la generalización (codegraph)
+
+- `ProviderFulfillmentPort` → 6 callers (`consume-release.ts`, `entrega/infra/tick.ts`, el propio port) + `tests/entrega/integration.test.ts`. **Tocar la firma es cambio de contrato**: va por `specs/entrega-chat`.
+- `completeProviderDelivery` → 1 caller. No hace falta tocarla.
+- `fulfillment_type` en `src/`: `entrega/domain/types.ts:23`, `entrega/domain/delivery-plan.ts:17`, `entrega/application/consume-release.ts:155` → agregar un tipo nuevo son **3 archivos + 3 CHECKs en BD**; reutilizar `provider_code` es **cero**.
+- `provider_variants` ya tiene `UNIQUE(provider, external_price_id)` (`db/schema.sql:1523`) y `provider_orders` ya tiene `UNIQUE(provider, idempotency_key)` (`:1491`) y `uq_provider_orders_one_live(order_item_id)` (`:2172`): **el modelo multi-proveedor del baseline alcanza**; lo que falta es el dinero y el ruteo.
+
+### 10.4 Riesgo
+
+Sigue **ALTO** (dinero + fulfillment + doble compra), ahora con **dos** contratos externos y una ventana de idempotencia más corta. Se mantiene el enfoque escalonado y **ZonaMovie primero**.
+
+### 10.5 Contrato de ZonaMovie (verificado en `48d0d70`)
+
+`docs/proveedores/zonamovie-api.md` llegó a `main` durante la fase. Corrige supuestos de la primera pasada de la v2: `GET /lines` **no** filtra por `notes` (la reconciliación es scan paginado), el permiso *Ver credenciales* es precondición operativa (`POST /lines` da 403 **antes** de cobrar), `GET /lines/{id}?credentials=false` es la lectura barata y los demos se marcan con `is_trial`. Ver `spec.md` §3.7.
+
+---
+
+## 9. Verdict (vigente)
 
 Riesgo ALTO con dirección cerrada. Propose **omitido** por pedido explícito (hechos cerrados). Pasa a `spec.md`.
 
