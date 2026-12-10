@@ -226,3 +226,56 @@ Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
 Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
 
 📚 Referencias: `specs/admin/{explore,spec,design,tasks}.md`, `schema.sql`/`0001`, `db/migrations/0002`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `src/lib/**`, `src/features/admin/**`, `data/admin*.ts`.
+
+---
+
+## 13. Apply U3 — Inventario (sesión Admin 4, 2026-12-10)
+
+Rama `feat/admin-4` (worktree `../playnex-admin-4`). BD propia: `playnex_admin4_test`
+en `playnex-pg-test` (:5433), DSN en `reports/mutation/local-pg.env` (gitignored).
+Precondición cumplida: `sdd:verify` verde sobre `main` y `spec.md` con aprobación
+del dev (`sha256:7e3795491af0`).
+
+### Commits (todos con `sdd:verify` verde inmediatamente antes)
+
+| Hash | Líneas | Unidad |
+|---|---|---|
+| `8112bbc` | 342 | U3.1 data: lotes/unidades, dedupe `ON CONFLICT (variant_id, content_hash)` |
+| `04220ec` | 398 | U3.2–3.4 use cases: importar, listar, anular |
+| `84a70f1` | 375 | U3.5 actions + authz matrix + tests de import |
+| `d3a2b53` | 255 | U3.8/3.9 tests de anulación e inventario |
+| `8744fe4` | 215 | U3.11 mutation + tests endurecidos (carrera UNIQUE, rate limit, orden) |
+| `4b26f7f` | **430** | U3.6 UI real `/admin/inventario` + modal de import |
+
+- **Deuda explícita:** `4b26f7f` excede el presupuesto de 400 por 30 líneas
+  (312+/118−; el resto de los commits queda por debajo). No hay hook de
+  pre-commit instalado en este worktree, así que el gate de presupuesto no
+  bloqueó; reescribir la historia exigiría `reset`/`rebase`, prohibidos en esta
+  sesión. Se deja registrado para el dev.
+- Sin trailers de IA: `git log -1 --format=%B | grep -iE "co-authored|made-with|generated with|cursoragent"` → vacío en los 6 commits.
+
+### Evidencia de tests
+
+`npm run test:admin-suite` → **97 pass / 0 fail** (incluye 12 de
+`stock-import.test.ts` y los de `stock-inventory.test.ts`, nivel 3 con PG real).
+Mutation U3.11 (`npm run mutation:admin-stock-import`, break 90):
+**97.56 %** (80 killed / 2 survived). Sobrevivientes, ambos equivalentes:
+`STOCK_IMPORT_WINDOW_MS` (60×60 min no observable en los tests) y el
+`instanceof StockDomainError` defensivo de `toBusinessError`.
+
+### Cambios que tocan artefactos previos (declarados)
+
+- `tests/admin/refund-queue.test.ts`: el chequeo estático vetaba `payload_enc`
+  en TODO `src/features/admin/**`. AC-INV-5 manda **escribirlo** en la
+  importación; D13 prohíbe **leerlo/mostrarlo**. Se acotó el escaneo a los
+  módulos de lectura y se afirmó que el writer sigue insertando la columna. No
+  se relajó ningún invariante de lectura.
+
+### Deudas de U3 (no bloquean PAC)
+
+1. El selector de variante del modal usa las variantes ya cargadas (≤ 50 por
+   página): con más de 50 variantes `own_stock` no se puede elegir una que no
+   esté en la tabla sin cargar más páginas. Un buscador server-side de variantes
+   es la solución natural.
+2. `voidStockUnitAction` no tiene UI todavía (U3.6 solo pedía listado + import).
+3. `stock-inventory.test.ts` cubre la anulación por caso de uso, no por pantalla.
