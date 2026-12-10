@@ -51,7 +51,8 @@
     "test:antifraud": "node scripts/run-antifraud-tests.mjs",
     "test:admin-suite": "node scripts/run-admin-tests.mjs",
     "mutation:antifraud": "node scripts/run-antifraud-mutation.mjs",
-    "mutation:admin": "node node_modules/@stryker-mutator/core/bin/stryker.js run stryker.admin.config.json"
+    "mutation:admin": "node node_modules/@stryker-mutator/core/bin/stryker.js run stryker.admin.config.json",
+    "mutation:admin-stock-import": "node node_modules/@stryker-mutator/core/bin/stryker.js run stryker.admin-stock-import.config.json"
   },
   "dependencies": {
     "@fingerprintjs/fingerprintjs": "5.3.0",

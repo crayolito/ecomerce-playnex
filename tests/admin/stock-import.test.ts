@@ -62,6 +62,32 @@ function savepointPool(c: PoolClient): AdminDeps["pool"] {
   } as unknown as AdminDeps["pool"];
 }
 
+/** Simula una carrera: el pre-chequeo de hashes "no ve" nada y el UNIQUE decide. */
+function precheckMissDeps(c: PoolClient, session: SessionDTO): AdminDeps {
+  const wrapped = {
+    query: (text: string, params?: unknown[]) => {
+      if (text === "BEGIN") return c.query("SAVEPOINT imp");
+      if (text === "COMMIT") return c.query("RELEASE SAVEPOINT imp");
+      if (text === "ROLLBACK") return c.query("ROLLBACK TO SAVEPOINT imp");
+      if (/FROM\s+stock_units/.test(text) && /content_hash/.test(text)) {
+        return Promise.resolve({ rows: [], rowCount: 0 });
+      }
+      return c.query(text, params);
+    },
+    release: () => {},
+  };
+  return {
+    getSession: async () => session,
+    getIp: async () => null,
+    pool: {
+      connect: async () => wrapped,
+      query: (text: string, params?: unknown[]) => c.query(text, params),
+    } as unknown as AdminDeps["pool"],
+    invalidate: () => {},
+    securitySink: () => {},
+  };
+}
+
 function depsFor(client: PoolClient, session: SessionDTO | null): AdminDeps {
   return {
     getSession: async () => session,
@@ -124,7 +150,7 @@ test("una columna: 3 códigos ⇒ 3 unidades available cifradas y audit sin cont
     const result = await importStock(depsFor(c, admin), {
       variantId,
       text: "CODIGO-1\nCODIGO-2\nCODIGO-3\n",
-      filename: "lote.csv",
+      filename: "  lote.csv  ",
     });
     assert.equal(result.ok, true);
     if (!result.ok) return;
@@ -134,11 +160,21 @@ test("una columna: 3 códigos ⇒ 3 unidades available cifradas y audit sin cont
     );
     assert.equal(await unitCount(c, variantId), 3);
 
-    const batch = await c.query<{ total_rows: number; valid_rows: number; rejected_rows: number }>(
-      `SELECT total_rows, valid_rows, rejected_rows FROM stock_import_batches WHERE id = $1::uuid`,
+    const batch = await c.query<{
+      filename: string | null;
+      total_rows: number;
+      valid_rows: number;
+      rejected_rows: number;
+    }>(
+      `SELECT filename, total_rows, valid_rows, rejected_rows FROM stock_import_batches WHERE id = $1::uuid`,
       [result.data.batchId],
     );
-    assert.deepEqual(batch.rows[0], { total_rows: 3, valid_rows: 3, rejected_rows: 0 });
+    assert.deepEqual(batch.rows[0], {
+      filename: "lote.csv",
+      total_rows: 3,
+      valid_rows: 3,
+      rejected_rows: 0,
+    });
 
     const payload = await c.query<{ payload_enc: Buffer }>(
       `SELECT payload_enc FROM stock_units WHERE variant_id = $1::uuid ORDER BY created_at LIMIT 1`,
@@ -146,11 +182,16 @@ test("una columna: 3 códigos ⇒ 3 unidades available cifradas y audit sin cont
     );
     assert.match(decryptUnitPayload(payload.rows[0].payload_enc), /"label":"Código","value":"CODIGO-1"/);
 
-    const audit = await c.query<{ action: string; after: Record<string, unknown> }>(
-      `SELECT action, after FROM audit_log WHERE entity_id = $1 AND action = 'stock.import'`,
+    const audit = await c.query<{
+      action: string;
+      entity_type: string;
+      after: Record<string, unknown>;
+    }>(
+      `SELECT action, entity_type, after FROM audit_log WHERE entity_id = $1 AND action = 'stock.import'`,
       [result.data.batchId],
     );
     assert.equal(audit.rows.length, 1);
+    assert.equal(audit.rows[0].entity_type, "stock_batch");
     assert.deepEqual(audit.rows[0].after, { total_rows: 3, valid_rows: 3, rejected_rows: 0 });
     assert.doesNotMatch(JSON.stringify(audit.rows[0].after), /CODIGO/);
   });
@@ -210,15 +251,57 @@ test("duplicados intra e inter lote ⇒ DUPLICATE, nunca error de validación", 
     assert.equal(first.ok, true);
     if (!first.ok) return;
     assert.deepEqual({ valid: first.data.valid, rejected: first.data.rejected }, { valid: 2, rejected: 1 });
-    assert.equal(first.data.errors[0].reason, "DUPLICATE");
+    assert.deepEqual(first.data.errors, [
+      { row: 2, reason: "DUPLICATE", detail: "same content in batch" },
+    ]);
     assert.equal(await unitCount(c, variantId), 2);
 
     const again = await importStock(depsFor(c, admin), { variantId, text: "A\nB\n" });
     assert.equal(again.ok, true);
     if (!again.ok) return;
     assert.deepEqual({ valid: again.data.valid, rejected: again.data.rejected }, { valid: 0, rejected: 2 });
-    assert.ok(again.data.errors.every((row) => row.reason === "DUPLICATE"));
+    assert.deepEqual(again.data.errors, [
+      { row: 1, reason: "DUPLICATE", detail: "already in variant" },
+      { row: 2, reason: "DUPLICATE", detail: "already in variant" },
+    ]);
     assert.equal(await unitCount(c, variantId), 2);
+  });
+});
+
+test("rechazos ordenados por fila aunque el duplicado se detecte después (AC-INV-7)", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const { variantId } = await seedVariant(c);
+    const tooLong = "X".repeat(2001);
+    // Fila 2 duplicada (se detecta en el bucle) y fila 3 inválida (se detecta en el parseo).
+    const result = await importStock(depsFor(c, admin), { variantId, text: `CODIGO-1\nCODIGO-1\n${tooLong}\n` });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.deepEqual({ valid: result.data.valid, rejected: result.data.rejected }, { valid: 1, rejected: 2 });
+    assert.deepEqual(
+      result.data.errors.map((row) => ({ row: row.row, reason: row.reason, detail: row.detail })),
+      [
+        { row: 2, reason: "DUPLICATE", detail: "same content in batch" },
+        { row: 3, reason: "VALUE_TOO_LONG", detail: "field 1 value length 2001" },
+      ],
+    );
+  });
+});
+
+test("texto sin filas útiles ⇒ STOCK_IMPORT_INVALID y cero lotes (AC-INV-2)", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const { variantId } = await seedVariant(c);
+    const result = await importStock(depsFor(c, admin), { variantId, text: "  \n\t\n  " });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, "STOCK_IMPORT_INVALID");
+    const batches = await c.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM stock_import_batches WHERE variant_id = $1::uuid`,
+      [variantId],
+    );
+    assert.equal(batches.rows[0].count, 0);
   });
 });
 
@@ -288,6 +371,49 @@ test("sin keyring ⇒ CONFIG_MISSING y cero unidades/lotes (AC-INV-5)", { skip: 
   });
 });
 
+test("carrera perdida contra el UNIQUE ⇒ DUPLICATE de conflicto, nunca error (AC-INV-7)", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const { variantId } = await seedVariant(c);
+    const first = await importStock(depsFor(c, admin), { variantId, text: "CARRERA" });
+    assert.equal(first.ok, true);
+
+    // El pre-chequeo no ve el hash ya cargado; el INSERT ON CONFLICT DO NOTHING no devuelve fila.
+    const raced = await importStock(precheckMissDeps(c, admin), { variantId, text: "CARRERA" });
+    assert.equal(raced.ok, true);
+    if (!raced.ok) return;
+    assert.deepEqual(
+      { valid: raced.data.valid, rejected: raced.data.rejected },
+      { valid: 0, rejected: 1 },
+    );
+    assert.deepEqual(raced.data.errors, [
+      { row: 1, reason: "DUPLICATE", detail: "conflict with concurrent import" },
+    ]);
+    assert.equal(await unitCount(c, variantId), 1);
+  });
+});
+
+test("rate limit: 20/h por actor y clave separada por actor", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const adminA = await seedAdmin(c);
+    const adminB = await seedAdmin(c);
+    const { variantId } = await seedVariant(c);
+    let last: Awaited<ReturnType<typeof importStock>> | null = null;
+    for (let i = 0; i < 20; i += 1) {
+      last = await importStock(depsFor(c, adminA), { variantId, text: `A-${i}` });
+      assert.equal(last.ok, true);
+    }
+    // Otro actor no hereda el contador: con la clave colapsada, este sería el 21.º.
+    const other = await importStock(depsFor(c, adminB), { variantId, text: "B-0" });
+    assert.equal(other.ok, true);
+    const exceeded = await importStock(depsFor(c, adminA), { variantId, text: "A-20" });
+    assert.equal(exceeded.ok, false);
+    if (!exceeded.ok) assert.equal(exceeded.error.code, "RATE_LIMITED");
+  });
+});
+
 test("concurrencia: dos importaciones simultáneas dejan exactamente una unidad", { skip: !available }, async () => {
   const pool = await testPool();
   // Fixtures de id fijo: `audit_log` es append-only y referencia al actor, así
@@ -327,6 +453,10 @@ test("concurrencia: dos importaciones simultáneas dejan exactamente una unidad"
     assert.equal(b.ok, true);
     const valid = [a, b].reduce((sum, item) => sum + (item.ok ? item.data.valid : 0), 0);
     assert.equal(valid, 1, "solo una importación inserta la unidad");
+    // El perdedor reporta el conflicto real (pre-check o UNIQUE), nunca un error de validación.
+    const rejected = [a, b].flatMap((item) => (item.ok ? item.data.errors : []));
+    assert.equal(rejected.length, 1);
+    assert.match(rejected[0].detail ?? "", /^(already in variant|conflict with concurrent import)$/);
     const count = await pool.query<{ count: number }>(
       `SELECT count(*)::int AS count FROM stock_units WHERE variant_id = $1::uuid`,
       [variantId],
