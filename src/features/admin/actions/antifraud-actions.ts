@@ -7,10 +7,6 @@ export async function readFraudSettingsAction() {
   return fraudAdminCommands(adminDeps()).readSettings();
 }
 
-export async function updateFraudSettingsAction(raw: unknown) {
-  return fraudAdminCommands(adminDeps()).updateSettings(raw);
-}
-
 export async function listFraudQueueAction() {
   return fraudAdminCommands(adminDeps()).listQueue();
 }
