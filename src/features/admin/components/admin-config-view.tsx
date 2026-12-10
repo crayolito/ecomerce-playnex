@@ -1,0 +1,206 @@
+"use client";
+
+import { useId, useState, useTransition, type FormEvent } from "react";
+import { toast } from "@/components/toast";
+import { defaultTitleForCode } from "@/lib/errors/codes";
+import { updateFraudSettingsAction } from "../actions/update-fraud-settings";
+import { updateLowStockThresholdAction, updateSupportContactAction } from "../actions/update-settings";
+import type { ConfigOverview } from "../data/settings";
+import { FRAUD_SETTINGS_FIELDS } from "../lib/fraud-settings-fields";
+import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_PAGE_CLASS } from "../lib/admin-ui";
+import type { FraudSettingsDTO, FraudSettingsPatch } from "../ports/fraud-settings-port";
+import { ConfigAlert, ConfigCard, ConfigField } from "./admin-config-cards";
+import { AdminConfigOwnership } from "./admin-config-ownership";
+
+type FormErrors = { alerts?: string; contact?: string; fraud?: string };
+
+/** Código + texto de catálogo + correlación; nunca stack ni SQL. */
+function errorLine(error: { code: string; correlationId: string }): string {
+  return `${error.code}: ${defaultTitleForCode(error.code)} · ref. ${error.correlationId}`;
+}
+
+/** Estado editable del formulario antifraude: texto para no perder lo tipeado. */
+function draftOf(settings: FraudSettingsDTO) {
+  const text: Record<string, string> = {};
+  const bools: Record<string, boolean> = {};
+  for (const field of FRAUD_SETTINGS_FIELDS) {
+    const value = settings[field.key];
+    if (field.kind === "switch") bools[field.key] = value === true;
+    else if (value !== null) text[field.key] = String(value);
+  }
+  return { text, bools };
+}
+
+/**
+ * Patch de las 25 columnas. Forma/rango se validan acá para no perder el valor
+ * tipeado; los CHECK reales siguen siendo del servidor (Antifraude).
+ */
+function buildPatch(text: Record<string, string>, bools: Record<string, boolean>) {
+  const patch: FraudSettingsPatch = {};
+  for (const field of FRAUD_SETTINGS_FIELDS) {
+    const raw = (text[field.key] ?? "").trim();
+    if (field.kind === "switch") {
+      Object.assign(patch, { [field.key]: bools[field.key] === true });
+      continue;
+    }
+    if (raw === "" && field.kind === "money" && field.nullable) {
+      Object.assign(patch, { [field.key]: null });
+      continue;
+    }
+    if (raw === "") return { message: `${field.label}: valor requerido.` };
+    const value = Number(raw);
+    const inRange = value >= (field.min ?? 0) && (field.max === undefined || value <= field.max);
+    const valid = field.kind === "money" ? /^\d{1,12}(\.\d{1,2})?$/.test(raw) && inRange : Number.isInteger(value) && inRange;
+    if (!valid) return { message: `${field.label}: valor fuera de rango (mínimo ${field.min ?? 0}).` };
+    Object.assign(patch, { [field.key]: field.kind === "money" ? raw : value });
+  }
+  return { patch };
+}
+
+export function AdminConfigView({ overview, fraudSettings }: { overview: ConfigOverview; fraudSettings: FraudSettingsDTO }) {
+  const baseId = useId();
+  const [threshold, setThreshold] = useState(() => String(overview.lowStockThreshold));
+  const [email, setEmail] = useState(overview.supportEmail ?? "");
+  const [whatsapp, setWhatsapp] = useState(overview.supportWhatsapp ?? "");
+  const [settings, setSettings] = useState(fraudSettings);
+  const [draft, setDraft] = useState(() => draftOf(fraudSettings));
+  const [errors, setErrors] = useState<FormErrors>({});
+  const [pending, startTransition] = useTransition();
+
+  const setError = (key: keyof FormErrors, message?: string) => setErrors((prev) => ({ ...prev, [key]: message }));
+  const setText = (key: string, value: string) => setDraft((prev) => ({ ...prev, text: { ...prev.text, [key]: value } }));
+  const setBool = (key: string, value: boolean) => setDraft((prev) => ({ ...prev, bools: { ...prev.bools, [key]: value } }));
+
+  const handleThreshold = (event: FormEvent) => {
+    event.preventDefault();
+    const value = Number(threshold.trim());
+    if (!Number.isInteger(value) || value < 0) return setError("alerts", "El umbral debe ser un entero mayor o igual a 0.");
+    startTransition(async () => {
+      const result = await updateLowStockThresholdAction({ value });
+      if (!result.ok) return setError("alerts", errorLine(result.error));
+      setError("alerts");
+      setThreshold(String(result.data.lowStockThreshold));
+      toast.success("Umbral de stock bajo actualizado");
+    });
+  };
+
+  const handleContact = (event: FormEvent) => {
+    event.preventDefault();
+    startTransition(async () => {
+      const result = await updateSupportContactAction({
+        supportEmail: email.trim() === "" ? null : email.trim(),
+        supportWhatsapp: whatsapp.trim() === "" ? null : whatsapp.trim(),
+      });
+      if (!result.ok) return setError("contact", errorLine(result.error));
+      setError("contact");
+      setEmail(result.data.supportEmail ?? "");
+      setWhatsapp(result.data.supportWhatsapp ?? "");
+      toast.success("Contacto de soporte actualizado");
+    });
+  };
+
+  const handleFraud = (event: FormEvent) => {
+    event.preventDefault();
+    const built = buildPatch(draft.text, draft.bools);
+    if ("message" in built) return setError("fraud", built.message);
+    startTransition(async () => {
+      const result = await updateFraudSettingsAction(built.patch);
+      if (!result.ok) return setError("fraud", errorLine(result.error));
+      setError("fraud");
+      setSettings(result.data.settings);
+      setDraft(draftOf(result.data.settings));
+      toast.success("Configuración antifraude guardada");
+    });
+  };
+
+  return (
+    <main data-testid="admin-configuracion" className={ADMIN_PAGE_CLASS}>
+      <header className="space-y-1">
+        <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">Configuración</h1>
+        <p className="text-sm leading-relaxed text-muted">
+          Editables acá: umbral de stock, contacto de soporte y motor antifraude. El resto se edita en su pantalla dueña.
+        </p>
+      </header>
+
+      {overview.fxMissing ? (
+        <ConfigAlert tone="warning">
+          Tipo de cambio no cargado: la tienda no puede calcular precios en BOB. Cargalo en Catálogo y precios.
+        </ConfigAlert>
+      ) : null}
+
+      <ConfigCard title="Alertas y contacto"
+        description="Umbral global de stock bajo y canales públicos de soporte. Un campo vacío deja el canal sin configurar.">
+        <form onSubmit={handleThreshold} className="flex flex-col gap-3 sm:flex-row sm:items-end" aria-busy={pending}>
+          <div className="w-full sm:max-w-xs">
+            <ConfigField id={`${baseId}-low-stock`} label="Umbral de stock bajo (unidades)"
+              help="Entero ≥ 0; se compara contra las unidades disponibles." helpId={`${baseId}-low-stock-help`}>
+              <input id={`${baseId}-low-stock`} type="number" inputMode="numeric" min={0} step={1} value={threshold}
+                aria-describedby={`${baseId}-low-stock-help`} onChange={(event) => setThreshold(event.target.value)}
+                className={`${ADMIN_INPUT_CLASS} tabular-nums`} />
+            </ConfigField>
+          </div>
+          <button type="submit" className={`${ADMIN_CTA_CLASS} w-fit`} disabled={pending}>Guardar umbral</button>
+        </form>
+        {errors.alerts ? <ConfigAlert tone="error">{errors.alerts}</ConfigAlert> : null}
+
+        <form onSubmit={handleContact} className="space-y-3" aria-busy={pending}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <ConfigField id={`${baseId}-support-email`} label="Email de soporte"
+              help="Se muestra en /pedido y /soporte; vacío = sin canal." helpId={`${baseId}-support-email-help`}>
+              <input id={`${baseId}-support-email`} type="email" autoComplete="email" placeholder="soporte@playnexstore.com"
+                value={email} aria-describedby={`${baseId}-support-email-help`} onChange={(event) => setEmail(event.target.value)}
+                className={ADMIN_INPUT_CLASS} />
+            </ConfigField>
+            <ConfigField id={`${baseId}-support-whatsapp`} label="WhatsApp de soporte"
+              help="Formato E.164, por ejemplo +59170000000; vacío = sin canal." helpId={`${baseId}-support-whatsapp-help`}>
+              <input id={`${baseId}-support-whatsapp`} type="tel" inputMode="tel" placeholder="+591..." value={whatsapp}
+                aria-describedby={`${baseId}-support-whatsapp-help`} onChange={(event) => setWhatsapp(event.target.value)}
+                className={ADMIN_INPUT_CLASS} />
+            </ConfigField>
+          </div>
+          <button type="submit" className={`${ADMIN_CTA_CLASS} w-fit`} disabled={pending}>Guardar contacto</button>
+        </form>
+        {errors.contact ? <ConfigAlert tone="error">{errors.contact}</ConfigAlert> : null}
+      </ConfigCard>
+
+      <ConfigCard title="Antifraude"
+        description="Cada control es una columna editable de fraud_settings; los rangos y reglas cruzadas los valida Antifraude.">
+        {!settings.enabled ? (
+          <ConfigAlert tone="warning">
+            Motor desactivado: guardar estos valores no lo activa. Solo el interruptor «Motor activo» lo habilita.
+          </ConfigAlert>
+        ) : null}
+        <form onSubmit={handleFraud} className="space-y-4" aria-busy={pending}>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {FRAUD_SETTINGS_FIELDS.map((field) => {
+              const id = `${baseId}-${field.key}`;
+              const helpId = `${id}-help`;
+              return (
+                <ConfigField key={field.key} id={id} label={field.label} help={field.help} helpId={helpId}>
+                  {field.kind === "switch" ? (
+                    <input id={id} type="checkbox" role="switch" aria-describedby={helpId} checked={draft.bools[field.key] === true}
+                      onChange={(event) => setBool(field.key, event.target.checked)}
+                      className="mt-3 h-5 w-5 self-start rounded border-surface accent-[var(--color-action)]" />
+                  ) : (
+                    <input id={id} type="number" inputMode={field.kind === "money" ? "decimal" : "numeric"} min={field.min}
+                      max={field.max} step={field.kind === "money" ? 0.01 : 1} placeholder={field.nullable ? "Sin valor" : undefined}
+                      value={draft.text[field.key] ?? ""} aria-describedby={helpId}
+                      onChange={(event) => setText(field.key, event.target.value)}
+                      className={`${ADMIN_INPUT_CLASS} tabular-nums`} />
+                  )}
+                </ConfigField>
+              );
+            })}
+          </div>
+          {errors.fraud ? <ConfigAlert tone="error">{errors.fraud}</ConfigAlert> : null}
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="submit" className={ADMIN_CTA_CLASS} disabled={pending}>Guardar antifraude</button>
+            <p className="text-xs text-muted">Se envían las 25 columnas editables; id, updated_by y updated_at los fija el servidor.</p>
+          </div>
+        </form>
+      </ConfigCard>
+
+      <AdminConfigOwnership />
+    </main>
+  );
+}
