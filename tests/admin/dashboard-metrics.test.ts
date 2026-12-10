@@ -60,13 +60,19 @@ function savepointPool(c: PoolClient): AdminDeps["pool"] {
   } as unknown as AdminDeps["pool"];
 }
 
-function depsFor(client: PoolClient, session: SessionDTO | null): DashboardDeps {
+type SinkEvent = Parameters<NonNullable<AdminDeps["securitySink"]>>[0];
+
+function depsFor(
+  client: PoolClient,
+  session: SessionDTO | null,
+  events: SinkEvent[] = [],
+): DashboardDeps {
   return {
     getSession: async () => session,
     getIp: async () => null,
     pool: savepointPool(client),
     invalidate: () => {},
-    securitySink: () => {},
+    securitySink: (event) => events.push(event),
     enterRequestScope: async () => {},
   };
 }
@@ -172,10 +178,14 @@ test("fuente ausente ⇒ unavailable, sin valor inventado", { skip: !available }
 
 test("sin sesión ⇒ UNAUTHENTICATED; customer ⇒ FORBIDDEN", { skip: !available }, async () => {
   await withTestTransaction(await testPool(), async (client) => {
-    const anon = await getDashboardMetrics(depsFor(client, null));
+    const anonEvents: SinkEvent[] = [];
+    const anon = await getDashboardMetrics(depsFor(client, null, anonEvents));
     assert.ok(!anon.ok);
     assert.equal(anon.error.code, "UNAUTHENTICATED");
     assert.equal(ERROR_HTTP_STATUS.UNAUTHENTICATED, 401);
+    // El action id viaja al sink de seguridad: si se vacía, el log miente.
+    assert.equal(anonEvents[0]?.event, "authn_missing");
+    assert.equal(anonEvents[0]?.action, "dashboard.read");
 
     const customer = await getDashboardMetrics(
       depsFor(client, { userId: randomUUID(), role: "customer" }),
@@ -198,10 +208,15 @@ test("days: default 30; fuera de 1..365 ⇒ VALIDATION_FAILED", { skip: !availab
     assert.ok(ok.ok);
     assert.equal(ok.data.days, 7);
 
-    for (const days of [0, 366]) {
+    for (const [days, code] of [
+      [0, "too_small"],
+      [366, "too_big"],
+    ] as const) {
       const bad = await getDashboardMetrics(deps, { days });
       assert.ok(!bad.ok);
       assert.equal(bad.error.code, "VALIDATION_FAILED");
+      // El detalle acota el problema al campo: "algo falló" no es diagnosticable.
+      assert.ok(bad.error.fields?.days?.includes(code), `fields.days=${bad.error.fields?.days}`);
     }
   });
 });

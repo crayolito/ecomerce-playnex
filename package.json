@@ -48,7 +48,8 @@
     "mutation:catalogo:gate": "node scripts/run-stryker-catalogo.mjs gate",
     "test:antifraud": "node scripts/run-antifraud-tests.mjs",
     "test:admin-suite": "node scripts/run-admin-tests.mjs",
-    "mutation:antifraud": "node scripts/run-antifraud-mutation.mjs"
+    "mutation:antifraud": "node scripts/run-antifraud-mutation.mjs",
+    "mutation:admin": "node node_modules/@stryker-mutator/core/bin/stryker.js run stryker.admin.config.json"
   },
   "dependencies": {
     "@fingerprintjs/fingerprintjs": "5.3.0",
