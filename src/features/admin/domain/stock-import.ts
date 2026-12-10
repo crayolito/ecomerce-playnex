@@ -155,9 +155,6 @@ export function parseImportText(
   if (delimiter === null) return parseSingleColumn(text, maxRows);
 
   const records = parseDelimited(text, delimiter).filter((record) => !isBlankRecord(record));
-  if (records.length === 0) {
-    throw new StockDomainError("STOCK_IMPORT_INVALID", "empty import");
-  }
 
   // Una "cabecera" de una sola celda no es cabecera: el delimitador estaba
   // entre comillas y el texto es de una columna (design §4.2: header con ≥ 2).

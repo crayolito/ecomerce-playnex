@@ -42,57 +42,78 @@ test("payload: límites de campos 20/21 (AC-INV-1)", () => {
   }
 
   const over = [...atLimit, { label: "L21", value: "v" }];
-  const rejected = validateUnitPayload(over);
-  assert.equal(rejected.ok, false);
-  if (!rejected.ok) assert.equal(rejected.reason, "TOO_MANY_FIELDS");
+  assert.deepEqual(validateUnitPayload(over), {
+    ok: false,
+    reason: "TOO_MANY_FIELDS",
+    detail: "field count 21",
+  });
 });
 
 test("payload: sin campos y campo vacío se rechazan", () => {
   const empty = validateUnitPayload([]);
-  assert.equal(empty.ok, false);
-  if (!empty.ok) assert.equal(empty.reason, "EMPTY_PAYLOAD");
+  assert.deepEqual(empty, { ok: false, reason: "EMPTY_PAYLOAD", detail: "no fields" });
 
   const blankLabel = validateUnitPayload([{ label: "   ", value: "x" }]);
-  assert.equal(blankLabel.ok, false);
-  if (!blankLabel.ok) assert.equal(blankLabel.reason, "FIELD_INVALID");
+  assert.deepEqual(blankLabel, {
+    ok: false,
+    reason: "FIELD_INVALID",
+    detail: "field 1 label is empty",
+  });
 
   const blankValue = validateUnitPayload([{ label: "Usuario", value: "  " }]);
-  assert.equal(blankValue.ok, false);
-  if (!blankValue.ok) assert.equal(blankValue.reason, "FIELD_INVALID");
+  assert.deepEqual(blankValue, {
+    ok: false,
+    reason: "FIELD_INVALID",
+    detail: "field 1 value is empty",
+  });
 
-  const notText = validateUnitPayload([{ label: "Usuario", value: 42 }]);
-  assert.equal(notText.ok, false);
-  if (!notText.ok) assert.equal(notText.reason, "FIELD_INVALID");
+  const notTextLabel = validateUnitPayload([{ label: 42, value: "x" }]);
+  assert.deepEqual(notTextLabel, {
+    ok: false,
+    reason: "FIELD_INVALID",
+    detail: "field 1 is not text",
+  });
+
+  const notTextValue = validateUnitPayload([{ label: "Usuario", value: 42 }]);
+  assert.deepEqual(notTextValue, {
+    ok: false,
+    reason: "FIELD_INVALID",
+    detail: "field 1 is not text",
+  });
 });
 
 test("payload: label 40/41 y value 2000/2001 (AC-INV-1)", () => {
   const labelAtLimit = validateUnitPayload([
+    { label: "Usuario", value: "v" },
     { label: repeat("a", MAX_LABEL_LENGTH), value: "v" },
   ]);
   assert.equal(labelAtLimit.ok, true);
 
   const labelOver = validateUnitPayload([
+    { label: "Usuario", value: "v" },
     { label: repeat("a", MAX_LABEL_LENGTH + 1), value: "v" },
   ]);
-  assert.equal(labelOver.ok, false);
-  if (!labelOver.ok) {
-    assert.equal(labelOver.reason, "LABEL_TOO_LONG");
-    assert.match(labelOver.detail, /length 41/);
-  }
+  assert.deepEqual(labelOver, {
+    ok: false,
+    reason: "LABEL_TOO_LONG",
+    detail: "field 2 label length 41",
+  });
 
   const valueAtLimit = validateUnitPayload([
-    { label: "Usuario", value: repeat("v", MAX_VALUE_LENGTH) },
+    { label: "Usuario", value: "v" },
+    { label: "Clave", value: repeat("v", MAX_VALUE_LENGTH) },
   ]);
   assert.equal(valueAtLimit.ok, true);
 
   const valueOver = validateUnitPayload([
-    { label: "Usuario", value: repeat("v", MAX_VALUE_LENGTH + 1) },
+    { label: "Usuario", value: "v" },
+    { label: "Clave", value: repeat("v", MAX_VALUE_LENGTH + 1) },
   ]);
-  assert.equal(valueOver.ok, false);
-  if (!valueOver.ok) {
-    assert.equal(valueOver.reason, "VALUE_TOO_LONG");
-    assert.match(valueOver.detail, /length 2001/);
-  }
+  assert.deepEqual(valueOver, {
+    ok: false,
+    reason: "VALUE_TOO_LONG",
+    detail: "field 2 value length 2001",
+  });
 });
 
 test("payload: trim + NFC normalizan antes de medir", () => {
@@ -166,6 +187,24 @@ test("canonical: trim + NFC + orden por (label, value)", () => {
   const ordered = JSON.parse(a) as { fields: Array<{ label: string; value: string }> };
   assert.deepEqual(ordered.fields.map((field) => field.label), ["Clave", "Usuario"]);
 
+  // Misma label, distinto value: el desempate es por value, no por orden de entrada.
+  assert.equal(
+    canonicalizeUnit({
+      v: 1,
+      fields: [
+        { label: "X", value: "b" },
+        { label: "X", value: "a" },
+      ],
+    }),
+    JSON.stringify({
+      v: 1,
+      fields: [
+        { label: "X", value: "a" },
+        { label: "X", value: "b" },
+      ],
+    }),
+  );
+
   const decomposed = canonicalizeUnit({
     v: 1,
     fields: [{ label: "Usuario", value: "Jose\u0301" }],
@@ -190,6 +229,22 @@ test("import: una columna sin delimitador ⇒ label Código (AC-INV-2)", () => {
   // Row = línea física del texto.
   assert.equal(result.rows[0].row, 1);
   assert.equal(result.rows[1].row, 3);
+
+  // Sin salto final: la última línea también es una unidad.
+  const noTrailingNewline = parseImportText("solo");
+  assert.equal(noTrailingNewline.totalRows, 1);
+  assert.equal(noTrailingNewline.rows[0].payload.fields[0].value, "solo");
+  assert.equal(noTrailingNewline.rows[0].row, 1);
+});
+
+test("import: una columna rechaza la fila inválida sin abortar (AC-INV-4)", () => {
+  const longValue = repeat("v", MAX_VALUE_LENGTH + 1);
+  const result = parseImportText(`ok1\n${longValue}\nok2`);
+  assert.equal(result.totalRows, 3);
+  assert.equal(result.rows.length, 2);
+  assert.deepEqual(result.rejected, [
+    { row: 2, reason: "VALUE_TOO_LONG", detail: "field 1 value length 2001" },
+  ]);
 });
 
 test("import: CSV con cabecera (AC-INV-3)", () => {
@@ -201,6 +256,56 @@ test("import: CSV con cabecera (AC-INV-3)", () => {
     { label: "Clave", value: "pw1" },
   ]);
   assert.equal(result.rows[1].row, 3);
+
+  // La cabecera se recorta (trim) antes de usarse como label.
+  const padded = parseImportText(" Usuario , Clave \nana,pw\n");
+  assert.deepEqual(
+    padded.rows[0].payload.fields.map((field) => field.label),
+    ["Usuario", "Clave"],
+  );
+
+  // Sin salto final el último registro tampoco se pierde.
+  const noTrailingNewline = parseImportText("Usuario,Clave\nana,pw");
+  assert.equal(noTrailingNewline.rows.length, 1);
+});
+
+test("import: CRLF y comillas (AC-INV-3)", () => {
+  const crlf = parseImportText("Usuario,Clave\r\nana,pw\r\nluis,px\r\n");
+  assert.equal(crlf.rows.length, 2);
+  assert.deepEqual(crlf.rows[1].payload.fields, [
+    { label: "Usuario", value: "luis" },
+    { label: "Clave", value: "px" },
+  ]);
+  assert.equal(crlf.rows[1].row, 3);
+
+  // Un `\r` que no precede a `\n` es contenido, no un salto.
+  const loneCr = parseImportText("Usuario,Clave\na\rb,c\n");
+  assert.equal(loneCr.rows[0].payload.fields[0].value, "a\rb");
+
+  // Registro con salto dentro de comillas: `row` es la línea donde arranca.
+  const quoted = parseImportText('Usuario,Nota\nana,"x\ny"\npepe,pz\n');
+  assert.equal(quoted.rows[0].row, 2);
+  assert.equal(quoted.rows[1].row, 4);
+  assert.equal(quoted.rows[0].payload.fields[1].value, "x\ny");
+
+  // Delimitador únicamente dentro de comillas: celda única ⇒ una columna.
+  const quotedSingle = parseImportText('"a,b"');
+  assert.equal(quotedSingle.totalRows, 1);
+  assert.equal(quotedSingle.rows[0].payload.fields[0].value, '"a,b"');
+
+  // Línea en blanco entre registros: se ignora, no es un rechazo.
+  const withBlank = parseImportText("Usuario,Clave\nana,pw\n\nluis,px\n");
+  assert.equal(withBlank.totalRows, 2);
+  assert.deepEqual(withBlank.rejected, []);
+
+  // Delimitador final: el registro existe con el último campo vacío (se rechaza)
+  // y no se pierde la fila.
+  const trailingDelimiter = parseImportText("Usuario,Clave\nana,");
+  assert.equal(trailingDelimiter.totalRows, 1);
+  assert.equal(trailingDelimiter.rows.length, 0);
+  assert.deepEqual(trailingDelimiter.rejected, [
+    { row: 2, reason: "FIELD_INVALID", detail: "field 2 value is empty" },
+  ]);
 });
 
 test("import: delimitador tab y punto y coma", () => {
@@ -243,10 +348,10 @@ test("import: filas inválidas se rechazan sin abortar el lote (AC-INV-4)", () =
   assert.equal(result.rows.length, 2);
   assert.equal(result.rejected.length, 3);
   assert.equal(result.rows.length + result.rejected.length, result.totalRows);
-  assert.deepEqual(result.rejected.map((row) => row.reason), [
-    "FIELD_INVALID",
-    "VALUE_TOO_LONG",
-    "COLUMNS_MISMATCH",
+  assert.deepEqual(result.rejected, [
+    { row: 3, reason: "FIELD_INVALID", detail: "field 1 value is empty" },
+    { row: 4, reason: "VALUE_TOO_LONG", detail: "field 2 value length 2001" },
+    { row: 5, reason: "COLUMNS_MISMATCH", detail: "expected 2 columns, got 1" },
   ]);
   // Nada del contenido de la fila viaja en el rechazo.
   for (const rejected of result.rejected) {
@@ -259,12 +364,16 @@ test("import: cabecera vacía o duplicada invalida el lote (AC-INV-3)", () => {
   assert.throws(
     () => parseImportText("Usuario,\nana,pw"),
     (error: unknown) =>
-      error instanceof StockDomainError && error.code === "STOCK_IMPORT_INVALID",
+      error instanceof StockDomainError &&
+      error.code === "STOCK_IMPORT_INVALID" &&
+      error.message === "header has empty labels",
   );
   assert.throws(
     () => parseImportText("Usuario,Usuario\nana,pw"),
     (error: unknown) =>
-      error instanceof StockDomainError && error.code === "STOCK_IMPORT_INVALID",
+      error instanceof StockDomainError &&
+      error.code === "STOCK_IMPORT_INVALID" &&
+      error.message === "header has duplicate labels",
   );
 });
 
@@ -278,8 +387,16 @@ test("import: 1000 filas pasan, 1001 se rechazan completas (AC-INV-9)", () => {
   assert.throws(
     () => parseImportText(overLimit),
     (error: unknown) =>
-      error instanceof StockDomainError && error.code === "STOCK_IMPORT_TOO_LARGE",
+      error instanceof StockDomainError &&
+      error.code === "STOCK_IMPORT_TOO_LARGE" &&
+      error.message === "rows exceed 1000",
   );
+
+  const csvAtLimit = [
+    "Usuario,Clave",
+    ...Array.from({ length: DEFAULT_MAX_ROWS }, (_, i) => `u${i},pw`),
+  ].join("\n");
+  assert.equal(parseImportText(csvAtLimit).rows.length, DEFAULT_MAX_ROWS);
 
   const csvOver = ["Usuario,Clave", ...Array.from({ length: DEFAULT_MAX_ROWS + 1 }, (_, i) => `u${i},pw`)].join("\n");
   assert.throws(
