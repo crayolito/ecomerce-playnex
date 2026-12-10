@@ -27,6 +27,19 @@ export type TransactionalEmailMessage =
         loginUrl: string;
         forgotUrl: string;
       };
+    }
+  /**
+   * Estado del reembolso (AC-RE-2). Texto simple: el estado traducido y, si el
+   * consumidor lo resolvió, el código público del pedido. Nunca motivo interno
+   * de rechazo, montos internos, tokens ni datos de otro usuario.
+   */
+  | {
+      template: "pagos.refund_state";
+      to: string;
+      variables: {
+        status: "solicitado" | "aprobado" | "completado" | "rechazado";
+        orderCode?: string | null;
+      };
     };
 
 export type SendResult =
@@ -95,6 +108,8 @@ function subjectFor(template: TransactionalEmailMessage["template"]): string {
       return "Restablecer contraseña";
     case "cuenta.account_exists":
       return "Ya tenés una cuenta";
+    case "pagos.refund_state":
+      return "Actualización de tu reembolso";
     default:
       return "PlayNexStore";
   }
@@ -109,6 +124,12 @@ function renderText(message: TransactionalEmailMessage): string {
       return `Hola ${message.variables.fullName},\n\nReset: ${message.variables.resetUrl}\nExpira en ${message.variables.expiresInMinutes} min.`;
     case "cuenta.account_exists":
       return `Hola ${message.variables.fullName},\n\nLogin: ${message.variables.loginUrl}\nOlvidé: ${message.variables.forgotUrl}`;
+    case "pagos.refund_state": {
+      const line = `Estado de tu solicitud de reembolso: ${message.variables.status}.`;
+      return message.variables.orderCode
+        ? `${line}\nPedido: ${message.variables.orderCode}`
+        : line;
+    }
     default:
       return "";
   }
