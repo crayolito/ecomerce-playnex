@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import type { AdminUser } from "../../../../data/admin.types";
 import {
   AdminCustomersIcon,
   AdminDashboardIcon,
@@ -17,7 +16,7 @@ import {
 } from "./admin-nav-icons";
 
 type AdminSidebarProps = {
-  user: AdminUser;
+  user: { nombre: string };
   onNavigate?: () => void;
 };
 

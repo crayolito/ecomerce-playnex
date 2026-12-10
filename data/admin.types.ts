@@ -14,7 +14,6 @@ export type AdminUser = {
   nombre: string;
   email: string;
   role: "admin";
-  permissions: string[];
 };
 
 export type AdminProductEstado = "activo" | "borrador" | "agotado";
@@ -140,10 +139,6 @@ export type AdminDashboardMocks = {
 };
 
 export type AdminMocks = {
-  session: {
-    user: AdminUser;
-    theme: AdminTheme;
-  };
   dashboard: AdminDashboardMocks;
   products: AdminProductRow[];
   orders: AdminOrderRow[];

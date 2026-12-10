@@ -7,10 +7,6 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
-function canAccessAdmin(role) {
-  return role === "admin";
-}
-
 const FACET_PREFIX = "f.";
 
 function parsePositiveInt(raw, fallback) {
@@ -95,11 +91,6 @@ function stockTone(disponibles, threshold = 10) {
   if (disponibles < threshold) return "warning";
   return "ok";
 }
-
-// --- canAccessAdmin ---
-assert(canAccessAdmin("admin") === true, "admin puede entrar");
-assert(canAccessAdmin(null) === false, "null no entra");
-assert(canAccessAdmin("cliente") === false, "cliente no entra");
 
 // --- URL codec roundtrip ---
 const encoded = serializeTableSearchParams({

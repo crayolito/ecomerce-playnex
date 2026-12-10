@@ -703,24 +703,6 @@ function buildSupportTickets(): AdminSupportTicketRow[] {
 }
 
 export const adminMocks: AdminMocks = {
-  session: {
-    user: {
-      nombre: "Admin PlayNex",
-      email: "admin@playnex.store",
-      role: "admin",
-      permissions: [
-        "products",
-        "orders",
-        "customers",
-        "inventory",
-        "tickets",
-        "settings",
-        "deliveries",
-        "suppliers",
-      ],
-    },
-    theme: "dark",
-  },
   dashboard: {
     asOfDate: AS_OF_DATE,
     asOfDateTime: AS_OF_DATETIME,

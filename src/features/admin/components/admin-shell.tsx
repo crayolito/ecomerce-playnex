@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
+import { logoutAction } from "@/features/auth-pages/actions/auth-actions";
 import { ADMIN_ICON_BTN_CLASS } from "../lib/admin-ui";
 import {
   AdminCloseIcon,
@@ -9,9 +10,9 @@ import {
   AdminMenuIcon,
 } from "./admin-nav-icons";
 import { AdminSidebar } from "./admin-sidebar";
-import { useAdminSession } from "./admin-session-context";
 
 type AdminShellProps = {
+  user: { nombre: string; email: string };
   children: ReactNode;
 };
 
@@ -19,8 +20,7 @@ type AdminShellProps = {
  * Shell del panel admin: sidebar fijo (lg+) / drawer (<lg) + topbar.
  * Calco del patrón AccountLayout — sin Header/Footer públicos.
  */
-export function AdminShell({ children }: AdminShellProps) {
-  const { user, logout } = useAdminSession();
+export function AdminShell({ user, children }: AdminShellProps) {
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const titleId = useId();
@@ -34,8 +34,8 @@ export function AdminShell({ children }: AdminShellProps) {
     };
   }, [mobileOpen]);
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    await logoutAction();
     router.replace("/login");
   }
 

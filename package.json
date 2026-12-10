@@ -47,6 +47,7 @@
     "mutation:catalogo:2phase": "node scripts/run-stryker-catalogo.mjs 2phase",
     "mutation:catalogo:gate": "node scripts/run-stryker-catalogo.mjs gate",
     "test:antifraud": "node scripts/run-antifraud-tests.mjs",
+    "test:admin-suite": "node scripts/run-admin-tests.mjs",
     "mutation:antifraud": "node scripts/run-antifraud-mutation.mjs"
   },
   "dependencies": {
