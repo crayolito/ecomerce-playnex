@@ -6,28 +6,21 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { buildDbmateSpawnSpec } from "./dbmate.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-
 test("buildDbmateSpawnSpec: shell false + rutas con espacio intactas en argv", () => {
-  const migrationsDir = join(root, "db", "migrations");
-  const schemaFile = join(
-    root,
-    ".cursor",
-    "skills",
-    "database",
-    "schema",
-    "schema.sql",
-  );
+  // Fixture autocontenido: tmpdir CON espacio — el invariant es el quoting de argv,
+  // no de dónde vive el repo (en WSL/Linux el checkout no tiene espacios).
+  const dir = mkdtempSync(join(tmpdir(), "dbmate quote space-"));
+  const migrationsDir = join(dir, "db", "migrations");
+  const schemaFile = join(dir, ".cursor", "skills", "database schema", "schema.sql");
 
   assert.match(
     migrationsDir,
     /\s/,
-    "fixture: la ruta del repo debe contener un espacio (CHAMBA EXTRA)",
+    "fixture: la ruta temporal debe contener un espacio",
   );
 
   const spec = buildDbmateSpawnSpec({
@@ -43,7 +36,6 @@ test("buildDbmateSpawnSpec: shell false + rutas con espacio intactas en argv", (
   assert.equal(spec.args[3], schemaFile);
   assert.equal(spec.args[4], "status");
 
-  const dir = mkdtempSync(join(tmpdir(), "dbmate-quote-"));
   const probe = join(dir, "print-argv.mjs");
   try {
     writeFileSync(
