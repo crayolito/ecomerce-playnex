@@ -10,6 +10,11 @@ type AccountStepProps = {
   guestEmail: string | null;
   onGuestEmailConfirm: (email: string) => void;
   onMockSignOut: () => void;
+  /**
+   * `/checkout` real no pide el correo del invitado acá: se captura en `/checkout/pago`
+   * junto al método de pago (design §5.1). `false` muestra solo acceso/invitado.
+   */
+  showGuestEmailForm?: boolean;
 };
 
 const OUTLINE_BTN =
@@ -27,6 +32,7 @@ export function AccountStep({
   guestEmail,
   onGuestEmailConfirm,
   onMockSignOut,
+  showGuestEmailForm = true,
 }: AccountStepProps) {
   if (isLoggedIn) {
     return (
@@ -53,10 +59,16 @@ export function AccountStep({
   return (
     <div data-testid="account-step" data-state="guest" className="flex flex-col gap-3">
       <AccessAccountCard />
-      <GuestCheckoutCard
-        confirmedEmail={guestEmail}
-        onConfirm={onGuestEmailConfirm}
-      />
+      {showGuestEmailForm ? (
+        <GuestCheckoutCard
+          confirmedEmail={guestEmail}
+          onConfirm={onGuestEmailConfirm}
+        />
+      ) : (
+        <p className="rounded-2xl bg-surface p-3.5 text-sm text-muted shadow-elevate-md sm:p-4">
+          ¿Comprás como invitado? Te pedimos el correo en el paso del pago.
+        </p>
+      )}
     </div>
   );
 }

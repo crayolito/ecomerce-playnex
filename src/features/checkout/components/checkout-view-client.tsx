@@ -1,29 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { CartItem as CartItemModel } from "../../../../data/cart-view.types";
-import type { Order } from "../../../../data/checkout.types";
+import { useMemo } from "react";
 import type { PaymentMethod } from "../../../../data/shop-home.types";
 import type { StoreCurrency } from "@/lib/currency/store-currency";
 import { CartItem } from "@/features/cart-view/components/cart-item";
-import { computeCartTotals } from "@/features/cart-view/lib/cart-totals";
+import { EmptyCart } from "@/features/cart-view/components/empty-cart";
+import { ProductTile } from "@/features/cart-view/components/product-tile";
+import type { CartLine } from "@/features/cart-view/lib/cart-state";
+import { lineKey, toCreateOrderLines } from "@/features/cart-view/lib/cart-state";
+import {
+  lineUnitPriceCentavos,
+  toCartItemView,
+} from "@/features/cart-view/lib/cart-view-model";
+import { useCart } from "@/features/cart-view/lib/use-cart";
+import { amountToCents } from "@/lib/currency/money";
 import { PaymentMethods } from "@/features/shop-home/components/payment-methods";
+import { checkoutErrorCopy } from "../lib/checkout-error-copy";
+import { useCheckoutQuote } from "../lib/use-checkout-quote";
 import { AccountStep } from "./account-step";
 import { CheckoutOrderSummary } from "./checkout-order-summary";
 import { CheckoutWarningBanner } from "./checkout-warning-banner";
-import { GuestTurnstileSlot } from "./guest-turnstile-slot";
-
-/**
- * Interruptor manual de sesión mock.
- * Cambiá a `true` para ver el estado logueado al cargar /checkout.
- */
-export const MOCK_IS_LOGGED_IN = false;
 
 type CheckoutViewClientProps = {
-  items: CartItemModel[];
-  sessionEmail: string;
+  /** Email de la sesión real (`getSession()`); `null` = invitado. */
+  sessionEmail: string | null;
   currency: StoreCurrency;
   paymentMethodsLabel: string;
   paymentMethods: PaymentMethod[];
@@ -34,8 +36,11 @@ type CheckoutViewClientProps = {
 const CTA_CLASS =
   "inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100";
 
+/**
+ * `/checkout` real: ítems del store del carrito + total del servidor (`quote`).
+ * "Continuar" navega a `/checkout/pago` SIN token: el pedido nace al elegir método (design §5.1).
+ */
 export function CheckoutViewClient({
-  items,
   sessionEmail,
   currency,
   paymentMethodsLabel,
@@ -44,40 +49,60 @@ export function CheckoutViewClient({
   privacyHref,
 }: CheckoutViewClientProps) {
   const router = useRouter();
-  const [isLoggedIn, setIsLoggedIn] = useState(MOCK_IS_LOGGED_IN);
-  const [guestEmail, setGuestEmail] = useState<string | null>(null);
-  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const { state: cart, removeLine } = useCart();
 
-  const totals = useMemo(
+  const quoteInput = useMemo(
     () =>
-      computeCartTotals({
-        items,
-        promotion: null,
-        serviceFeeCentavos: null,
-      }),
-    [items],
+      cart && cart.lines.length > 0
+        ? { lines: toCreateOrderLines(cart), currency }
+        : null,
+    [cart, currency],
   );
+  const quote = useCheckoutQuote(quoteInput);
 
-  const hasOos = items.some((item) => !item.disponible);
-  const resolvedEmail = isLoggedIn ? sessionEmail : guestEmail;
-  const captchaOk = isLoggedIn || Boolean(captchaToken);
-  const canPay = Boolean(resolvedEmail) && !hasOos && captchaOk;
+  if (cart === null) {
+    return <CheckoutSkeleton />;
+  }
+
+  if (cart.lines.length === 0) {
+    return <EmptyCart />;
+  }
+
+  const pricedByIndex = new Map<number, { unitPrice: string; lineTotal: string }>();
+  const unavailableByIndex = new Map<number, string>();
+  quote.data?.lines.forEach((line, index) => {
+    if (line.status === "priced") {
+      pricedByIndex.set(index, {
+        unitPrice: line.unitPrice,
+        lineTotal: line.lineTotal,
+      });
+    } else {
+      unavailableByIndex.set(index, line.code);
+    }
+  });
+
+  const itemCount = cart.lines.reduce((total, line) => total + line.quantity, 0);
+  const hasUnavailable = unavailableByIndex.size > 0;
+  const hasPriced = pricedByIndex.size > 0;
+  const subtotalCentavos = quote.data
+    ? amountToCents(quote.data.subtotal)
+    : cart.lines.reduce(
+        (total, line) => total + lineUnitPriceCentavos(line) * line.quantity,
+        0,
+      );
+
+  const errorCopy = quote.errorCode ? checkoutErrorCopy(quote.errorCode) : null;
+  const canPay =
+    !quote.isLoading &&
+    errorCopy === null &&
+    quote.data !== null &&
+    hasPriced &&
+    !hasUnavailable;
 
   const countLabel =
-    items.length === 1
+    itemCount === 1
       ? "1 producto en tu pedido"
-      : `${items.length} productos en tu pedido`;
-
-  function handleContinueToPayment() {
-    if (!resolvedEmail || !canPay) return;
-    const draft: Order = {
-      email: resolvedEmail,
-      userId: isLoggedIn ? "mock-user" : null,
-    };
-    // Borrador en memoria solo para el mock; no se persiste.
-    void draft;
-    router.push("/checkout/pago");
-  }
+      : `${itemCount} productos en tu pedido`;
 
   return (
     <div
@@ -110,37 +135,76 @@ export function CheckoutViewClient({
 
       <div className="relative z-10 grid grid-cols-1 gap-5 lg:grid-cols-[1fr_380px] lg:gap-6">
         <div className="flex flex-col gap-3 sm:gap-4">
+          {errorCopy ? (
+            <div
+              role="alert"
+              data-testid="checkout-quote-error"
+              className="rounded-2xl border border-surface bg-surface p-4 shadow-elevate-md"
+            >
+              <p className="text-sm font-semibold text-text">{errorCopy.title}</p>
+              {errorCopy.action ? (
+                <p className="mt-1 text-sm text-muted">{errorCopy.action}</p>
+              ) : null}
+            </div>
+          ) : null}
+
           <ul className="flex list-none flex-col gap-3 p-0 sm:gap-4">
-            {items.map((item) => (
-              <li key={item.id}>
-                <CartItem item={item} currency={currency} readOnly />
-              </li>
-            ))}
+            {cart.lines.map((line, index) => {
+              const key = lineKey(line);
+              const unavailableCode = unavailableByIndex.get(index);
+              if (unavailableCode) {
+                return (
+                  <li key={key}>
+                    <UnavailableLine
+                      line={line}
+                      code={unavailableCode}
+                      onRemove={() => removeLine(key)}
+                    />
+                  </li>
+                );
+              }
+              const priced = pricedByIndex.get(index);
+              if (!priced) {
+                return (
+                  <li key={key}>
+                    <div
+                      className="h-36 animate-pulse rounded-2xl bg-surface"
+                      aria-hidden="true"
+                    />
+                  </li>
+                );
+              }
+              const view = toCartItemView(line, key);
+              return (
+                <li key={key}>
+                  <CartItem
+                    item={{
+                      ...view,
+                      precioUnitarioCentavos: amountToCents(priced.unitPrice),
+                    }}
+                    currency={currency}
+                    readOnly
+                  />
+                </li>
+              );
+            })}
           </ul>
         </div>
 
         <aside className="flex h-fit flex-col gap-3 lg:sticky lg:top-20 sm:gap-4">
           <AccountStep
-            isLoggedIn={isLoggedIn}
-            sessionEmail={sessionEmail}
-            guestEmail={guestEmail}
-            onGuestEmailConfirm={setGuestEmail}
-            onMockSignOut={() => {
-              setIsLoggedIn(false);
-              setGuestEmail(null);
-            }}
+            isLoggedIn={sessionEmail !== null}
+            sessionEmail={sessionEmail ?? ""}
+            guestEmail={null}
+            onGuestEmailConfirm={() => {}}
+            onMockSignOut={() => router.push("/login?redirect=/checkout")}
+            showGuestEmailForm={false}
           />
 
-          {!isLoggedIn ? (
-            <GuestTurnstileSlot
-              onToken={(token) => setCaptchaToken(token)}
-            />
-          ) : null}
-
           <CheckoutOrderSummary
-            subtotalCentavos={totals.subtotalCentavos}
+            subtotalCentavos={subtotalCentavos}
             discountCentavos={0}
-            itemCount={totals.availableCount}
+            itemCount={itemCount}
             currency={currency}
           />
 
@@ -150,7 +214,7 @@ export function CheckoutViewClient({
             type="button"
             data-testid="checkout-pay-cta"
             disabled={!canPay}
-            onClick={handleContinueToPayment}
+            onClick={() => router.push("/checkout/pago")}
             className={CTA_CLASS}
           >
             Continuar con el pago
@@ -177,6 +241,67 @@ export function CheckoutViewClient({
           </a>
           .
         </p>
+      </div>
+    </div>
+  );
+}
+
+function UnavailableLine({
+  line,
+  code,
+  onRemove,
+}: {
+  line: CartLine;
+  code: string;
+  onRemove: () => void;
+}) {
+  const copy = checkoutErrorCopy(code);
+  return (
+    <article
+      data-testid="checkout-item-unavailable"
+      className="relative flex flex-col gap-4 rounded-2xl border border-surface bg-surface p-4 opacity-60 sm:flex-row sm:gap-5"
+    >
+      <ProductTile src={line.display.imageUrl} alt={line.display.productTitle} />
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold text-text">
+              {line.display.productTitle}
+            </h2>
+            <span className="rounded-md border border-surface bg-bg px-2 py-0.5 text-xs font-medium text-muted">
+              Ya no disponible
+            </span>
+          </div>
+          <p className="text-sm text-muted">{line.display.variantName}</p>
+          <p className="text-sm text-muted">{copy.title}</p>
+          {copy.action ? <p className="text-xs text-muted">{copy.action}</p> : null}
+        </div>
+        <button
+          type="button"
+          onClick={onRemove}
+          className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+        >
+          Quitar del carrito
+        </button>
+      </div>
+    </article>
+  );
+}
+
+function CheckoutSkeleton() {
+  return (
+    <div
+      className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-8 sm:px-6"
+      aria-busy="true"
+      aria-live="polite"
+    >
+      <div className="h-8 w-48 rounded-md bg-surface" />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_380px]">
+        <div className="flex flex-col gap-4">
+          <div className="h-36 rounded-2xl bg-surface" />
+          <div className="h-36 rounded-2xl bg-surface" />
+        </div>
+        <div className="h-64 rounded-2xl bg-surface" />
       </div>
     </div>
   );
