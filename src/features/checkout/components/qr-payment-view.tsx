@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { QrPaymentProps } from "../../../../data/checkout-pago.types";
+import type { StoreCurrency } from "@/lib/currency/store-currency";
 import { PaymentDetails } from "./payment-details";
 import { QrCodeDisplay } from "./qr-code-display";
 
@@ -11,6 +12,7 @@ type QrPaymentViewProps = {
   paymentBase: Omit<QrPaymentProps, "expiresAt">;
   /** Segundos iniciales del countdown mock (22:27 = 1347). */
   countdownInitialSeconds: number;
+  currency: StoreCurrency;
 };
 
 const INSTRUCTIONS = [
@@ -40,6 +42,7 @@ function buildPayment(
 export function QrPaymentView({
   paymentBase,
   countdownInitialSeconds,
+  currency,
 }: QrPaymentViewProps) {
   const [payment, setPayment] = useState<QrPaymentProps | null>(null);
   const [boundSeconds, setBoundSeconds] = useState<number | null>(null);
@@ -109,7 +112,7 @@ export function QrPaymentView({
         </div>
 
         <aside className="h-fit lg:sticky lg:top-20">
-          <PaymentDetails payment={payment} />
+          <PaymentDetails payment={payment} currency={currency} />
         </aside>
       </div>
     </div>

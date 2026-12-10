@@ -1,9 +1,11 @@
-import { formatVariantPrice } from "@/features/product-detail/lib/format-variant-price";
+import { formatCents } from "@/lib/currency/money";
+import type { StoreCurrency } from "@/lib/currency/store-currency";
 
 type CheckoutOrderSummaryProps = {
   subtotalCentavos: number;
   discountCentavos: number;
   itemCount: number;
+  currency: StoreCurrency;
 };
 
 /**
@@ -14,6 +16,7 @@ export function CheckoutOrderSummary({
   subtotalCentavos,
   discountCentavos,
   itemCount,
+  currency,
 }: CheckoutOrderSummaryProps) {
   const showDiscount = discountCentavos > 0;
   const totalCentavos = subtotalCentavos - discountCentavos;
@@ -30,7 +33,7 @@ export function CheckoutOrderSummary({
         <div className="flex items-center justify-between gap-3">
           <dt className="text-muted">Subtotal ({productoLabel})</dt>
           <dd className="tabular-nums text-text">
-            {formatVariantPrice(subtotalCentavos)}
+            {formatCents(subtotalCentavos, currency)}
           </dd>
         </div>
 
@@ -38,7 +41,7 @@ export function CheckoutOrderSummary({
           <div className="flex items-center justify-between gap-3">
             <dt className="text-success">Descuento</dt>
             <dd className="tabular-nums text-success">
-              −{formatVariantPrice(discountCentavos)}
+              −{formatCents(discountCentavos, currency)}
             </dd>
           </div>
         ) : null}
@@ -46,7 +49,7 @@ export function CheckoutOrderSummary({
         <div className="flex items-center justify-between gap-3 border-t border-bg pt-2">
           <dt className="font-semibold text-text">Total</dt>
           <dd className="font-semibold tabular-nums text-text">
-            {formatVariantPrice(totalCentavos)}
+            {formatCents(totalCentavos, currency)}
           </dd>
         </div>
       </dl>

@@ -1,18 +1,20 @@
 import type { QrPaymentProps } from "../../../../data/checkout-pago.types";
-import { formatVariantPrice } from "@/features/product-detail/lib/format-variant-price";
+import { formatCents } from "@/lib/currency/money";
+import type { StoreCurrency } from "@/lib/currency/store-currency";
 
 type PaymentDetailsProps = {
   payment: Pick<
     QrPaymentProps,
     "amountCentavos" | "description" | "movementId"
   >;
+  currency: StoreCurrency;
 };
 
 /**
  * Columna derecha del paso QR: monto, descripción, ID y aviso.
  * Presentacional puro — props desde el contrato QrPaymentProps.
  */
-export function PaymentDetails({ payment }: PaymentDetailsProps) {
+export function PaymentDetails({ payment, currency }: PaymentDetailsProps) {
   return (
     <div
       data-testid="payment-details"
@@ -25,7 +27,7 @@ export function PaymentDetails({ payment }: PaymentDetailsProps) {
           Monto a pagar
         </p>
         <p className="text-2xl font-bold tabular-nums text-action sm:text-3xl">
-          {formatVariantPrice(payment.amountCentavos)}
+          {formatCents(payment.amountCentavos, currency)}
         </p>
       </div>
 

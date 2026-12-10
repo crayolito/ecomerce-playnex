@@ -48,6 +48,7 @@ export default function CheckoutPagoQrPage() {
         <QrPaymentView
           paymentBase={paymentBase}
           countdownInitialSeconds={checkoutPagoMocks.countdownInitialSeconds}
+          currency={currencyLabel}
         />
       </main>
 

@@ -9,7 +9,7 @@ type OrderSummaryProps = {
 };
 
 export function OrderSummary({ order }: OrderSummaryProps) {
-  const totalLabel = formatVariantPrice(order.totalCents);
+  const totalLabel = formatVariantPrice(order.totalCents, "USD");
 
   return (
     <Section

@@ -2,12 +2,15 @@
 
 import Link from "next/link";
 import type { CartItem as CartItemModel } from "../../../../data/cart-view.types";
-import { formatVariantPrice } from "@/features/product-detail/lib/format-variant-price";
+import { formatCents } from "@/lib/currency/money";
+import type { StoreCurrency } from "@/lib/currency/store-currency";
 import { lineTotalCentavos } from "../lib/cart-totals";
 import { ProductTile } from "./product-tile";
 
 type CartItemEditableProps = {
   item: CartItemModel;
+  /** Moneda del pedido/selector; el importe nunca se convierte en el cliente. */
+  currency: StoreCurrency;
   readOnly?: false;
   onQuantityChange: (id: string, quantity: number) => void;
   onRemove: (id: string) => void;
@@ -15,6 +18,7 @@ type CartItemEditableProps = {
 
 type CartItemReadOnlyProps = {
   item: CartItemModel;
+  currency: StoreCurrency;
   readOnly: true;
 };
 
@@ -24,7 +28,7 @@ const STEPPER_BTN =
   "flex min-h-11 min-w-11 items-center justify-center rounded-md text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100";
 
 export function CartItem(props: CartItemProps) {
-  const { item } = props;
+  const { item, currency } = props;
   const isReadOnly = props.readOnly === true;
   const isOos = !item.disponible;
   const qtyLabelId = `cart-qty-${item.id}`;
@@ -119,10 +123,10 @@ export function CartItem(props: CartItemProps) {
 
           <div className="flex flex-col items-end gap-0.5">
             <p className="text-xs text-muted tabular-nums">
-              {formatVariantPrice(item.precioUnitarioCentavos)} × {item.cantidad}
+              {formatCents(item.precioUnitarioCentavos, currency)} × {item.cantidad}
             </p>
             <p className="text-sm font-semibold tabular-nums text-text">
-              {formatVariantPrice(lineTotal)}
+              {formatCents(lineTotal, currency)}
             </p>
           </div>
         </div>

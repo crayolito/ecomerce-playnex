@@ -1,8 +1,10 @@
 import Link from "next/link";
-import { formatVariantPrice } from "@/features/product-detail/lib/format-variant-price";
+import { formatCents } from "@/lib/currency/money";
+import type { StoreCurrency } from "@/lib/currency/store-currency";
 
 type CartBottomBarProps = {
   totalCentavos: number;
+  currency: StoreCurrency;
   checkoutDisabled: boolean;
   /** Si se pasa, el CTA es button (p. ej. selección de método de pago). */
   onCheckout?: () => void;
@@ -19,6 +21,7 @@ const CTA_CLASS =
  */
 export function CartBottomBar({
   totalCentavos,
+  currency,
   checkoutDisabled,
   onCheckout,
   checkoutHref = "/checkout/pago",
@@ -33,7 +36,7 @@ export function CartBottomBar({
         <div className="min-w-0">
           <p className="text-xs text-muted">Total</p>
           <p className="truncate text-base font-semibold tabular-nums text-text">
-            {formatVariantPrice(totalCentavos)}
+            {formatCents(totalCentavos, currency)}
           </p>
         </div>
         {onCheckout ? (

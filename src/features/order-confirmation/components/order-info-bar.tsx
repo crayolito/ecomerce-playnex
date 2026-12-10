@@ -7,13 +7,16 @@ import {
 } from "@/features/account/components/status-badge-icons";
 import { formatAccountDate } from "@/features/account/lib/format-account-date";
 import { formatVariantPrice } from "@/features/product-detail/lib/format-variant-price";
+import type { StoreCurrency } from "@/lib/currency/store-currency";
 import { orderStatusBadgeLabel } from "../lib/order-status";
 
 type OrderInfoBarProps = {
   order: OrderConfirmation;
+  /** Los fixtures de confirmación están en centavos USD; conserva la unidad previa. */
+  currency?: StoreCurrency;
 };
 
-export function OrderInfoBar({ order }: OrderInfoBarProps) {
+export function OrderInfoBar({ order, currency = "USD" }: OrderInfoBarProps) {
   const isMulti = order.items.length > 1;
   const primary = order.items[0];
   const title = isMulti ? "Pedido múltiple" : primary.productName;
@@ -68,7 +71,7 @@ export function OrderInfoBar({ order }: OrderInfoBarProps) {
             data-testid="order-total"
             className="mt-0.5 text-lg font-semibold tabular-nums text-text"
           >
-            {formatVariantPrice(order.totalCents)}
+            {formatVariantPrice(order.totalCents, currency)}
           </p>
         </div>
       ) : null}

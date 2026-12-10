@@ -76,7 +76,7 @@ export function AdminDashboard() {
         meta: { card: "secondary", label: "Total" },
         cell: ({ row }) => (
           <span className="tabular-nums">
-            {formatVariantPrice(row.original.totalCentavos)}
+            {formatVariantPrice(row.original.totalCentavos, "USD")}
           </span>
         ),
       },
@@ -120,7 +120,7 @@ export function AdminDashboard() {
         <StatCard
           label="Ventas del día"
           value={salesCents}
-          formatValue={(n) => formatVariantPrice(Math.max(0, Math.round(n)))}
+          formatValue={(n) => formatVariantPrice(Math.max(0, Math.round(n)), "USD")}
           icon={<AdminSalesIcon className="h-5 w-5" />}
           testId="admin-stat-ventas"
         />

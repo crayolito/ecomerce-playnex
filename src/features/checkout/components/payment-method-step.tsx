@@ -6,6 +6,7 @@ import { useState } from "react";
 import type { CheckoutPaymentMethod } from "../../../../data/checkout-pago.types";
 import type { CartPromotion } from "../../../../data/cart-view.types";
 import type { CartTotals } from "@/features/cart-view/lib/cart-totals";
+import type { StoreCurrency } from "@/lib/currency/store-currency";
 import { CartBottomBar } from "@/features/cart-view/components/cart-bottom-bar";
 import { OrderSummary } from "@/features/cart-view/components/order-summary";
 import { PaymentMethodCard } from "./payment-method-card";
@@ -13,6 +14,7 @@ import { PaymentMethodCard } from "./payment-method-card";
 type PaymentMethodStepProps = {
   methods: CheckoutPaymentMethod[];
   totals: CartTotals;
+  currency: StoreCurrency;
   itemCount: number;
   promotion?: CartPromotion | null;
 };
@@ -24,6 +26,7 @@ type PaymentMethodStepProps = {
   export function PaymentMethodStep({
     methods,
     totals,
+    currency,
     itemCount,
     promotion = null,
   }: PaymentMethodStepProps) {
@@ -96,6 +99,7 @@ type PaymentMethodStepProps = {
             <OrderSummary
               totals={totals}
               itemCount={itemCount}
+              currency={currency}
               promotion={promotion}
               checkoutDisabled={checkoutDisabled}
               onCheckout={handleCheckout}
@@ -106,6 +110,7 @@ type PaymentMethodStepProps = {
 
       <CartBottomBar
         totalCentavos={totals.totalCentavos}
+        currency={currency}
         checkoutDisabled={checkoutDisabled}
         onCheckout={handleCheckout}
       />

@@ -52,6 +52,7 @@ async function CartPageBody({ searchParams }: CartPageProps) {
       <main className="flex w-full flex-1 flex-col">
         <CartViewClient
           initialItems={cartState.items}
+          currency={currencyLabel}
           promotion={cartState.promotion}
           serviceFeeCentavos={cartState.serviceFeeCentavos}
         />

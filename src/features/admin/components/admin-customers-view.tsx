@@ -60,7 +60,7 @@ export function AdminCustomersView() {
         meta: { card: "secondary", label: "Total gastado" },
         cell: ({ row }) => (
           <span className="tabular-nums">
-            {formatVariantPrice(row.original.totalGastadoCentavos)}
+            {formatVariantPrice(row.original.totalGastadoCentavos, "USD")}
           </span>
         ),
       },

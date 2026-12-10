@@ -6,6 +6,7 @@ import type {
   CartItem as CartItemModel,
   CartPromotion,
 } from "../../../../data/cart-view.types";
+import type { StoreCurrency } from "@/lib/currency/store-currency";
 import { computeCartTotals } from "../lib/cart-totals";
 import { CartBottomBar } from "./cart-bottom-bar";
 import { CartItem } from "./cart-item";
@@ -14,12 +15,14 @@ import { OrderSummary } from "./order-summary";
 
 type CartViewClientProps = {
   initialItems: CartItemModel[];
+  currency: StoreCurrency;
   promotion?: CartPromotion | null;
   serviceFeeCentavos?: number | null;
 };
 
 export function CartViewClient({
   initialItems,
+  currency,
   promotion = null,
   serviceFeeCentavos = null,
 }: CartViewClientProps) {
@@ -94,6 +97,7 @@ export function CartViewClient({
                 <li key={item.id}>
                   <CartItem
                     item={item}
+                    currency={currency}
                     onQuantityChange={handleQuantityChange}
                     onRemove={handleRemove}
                   />
@@ -112,6 +116,7 @@ export function CartViewClient({
           <aside className="h-fit lg:sticky lg:top-20">
             <OrderSummary
               totals={totals}
+              currency={currency}
               itemCount={totals.availableCount}
               promotion={promotion}
               checkoutDisabled={hasOos}
@@ -122,6 +127,7 @@ export function CartViewClient({
 
       <CartBottomBar
         totalCentavos={totals.totalCentavos}
+        currency={currency}
         checkoutDisabled={hasOos}
       />
     </>

@@ -45,6 +45,7 @@ export default function CheckoutPagoPage() {
         <PaymentMethodStep
           methods={methods}
           totals={totals}
+          currency={currency}
           itemCount={totals.availableCount}
           promotion={cartState.promotion}
         />

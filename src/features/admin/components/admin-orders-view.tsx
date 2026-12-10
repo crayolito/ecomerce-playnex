@@ -85,7 +85,7 @@ export function AdminOrdersView() {
         meta: { card: "secondary", label: "Total" },
         cell: ({ row }) => (
           <span className="tabular-nums">
-            {formatVariantPrice(row.original.totalCentavos)}
+            {formatVariantPrice(row.original.totalCentavos, "USD")}
           </span>
         ),
       },
@@ -212,7 +212,7 @@ export function AdminOrdersView() {
                 Total
               </dt>
               <dd className="mt-1 tabular-nums text-text">
-                {formatVariantPrice(selected.totalCentavos)}
+                {formatVariantPrice(selected.totalCentavos, "USD")}
               </dd>
             </div>
             <div>

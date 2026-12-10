@@ -182,7 +182,7 @@ export function AdminProductsView() {
         meta: { card: "secondary", label: "Precio base" },
         cell: ({ row }) => (
           <span className="tabular-nums">
-            {formatVariantPrice(row.original.precioBaseCentavos)}
+            {formatVariantPrice(row.original.precioBaseCentavos, "USD")}
           </span>
         ),
       },
@@ -391,7 +391,7 @@ export function AdminProductsView() {
               }
             />
             <span className="text-xs text-muted">
-              Display: {formatVariantPrice(form.precioBaseCentavos)}
+              Display: {formatVariantPrice(form.precioBaseCentavos, "USD")}
             </span>
           </label>
         </div>

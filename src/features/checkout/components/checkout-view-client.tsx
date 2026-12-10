@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { CartItem as CartItemModel } from "../../../../data/cart-view.types";
 import type { Order } from "../../../../data/checkout.types";
 import type { PaymentMethod } from "../../../../data/shop-home.types";
+import type { StoreCurrency } from "@/lib/currency/store-currency";
 import { CartItem } from "@/features/cart-view/components/cart-item";
 import { computeCartTotals } from "@/features/cart-view/lib/cart-totals";
 import { PaymentMethods } from "@/features/shop-home/components/payment-methods";
@@ -23,6 +24,7 @@ export const MOCK_IS_LOGGED_IN = false;
 type CheckoutViewClientProps = {
   items: CartItemModel[];
   sessionEmail: string;
+  currency: StoreCurrency;
   paymentMethodsLabel: string;
   paymentMethods: PaymentMethod[];
   termsHref: string;
@@ -35,6 +37,7 @@ const CTA_CLASS =
 export function CheckoutViewClient({
   items,
   sessionEmail,
+  currency,
   paymentMethodsLabel,
   paymentMethods,
   termsHref,
@@ -110,7 +113,7 @@ export function CheckoutViewClient({
           <ul className="flex list-none flex-col gap-3 p-0 sm:gap-4">
             {items.map((item) => (
               <li key={item.id}>
-                <CartItem item={item} readOnly />
+                <CartItem item={item} currency={currency} readOnly />
               </li>
             ))}
           </ul>
@@ -138,6 +141,7 @@ export function CheckoutViewClient({
             subtotalCentavos={totals.subtotalCentavos}
             discountCentavos={0}
             itemCount={totals.availableCount}
+            currency={currency}
           />
 
           <CheckoutWarningBanner />

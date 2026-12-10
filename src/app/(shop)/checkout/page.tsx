@@ -44,6 +44,7 @@ export default function CheckoutPage() {
         <CheckoutViewClient
           items={items}
           sessionEmail={accountMocks.user.email}
+          currency={currencyLabel}
           paymentMethodsLabel="Métodos de pago"
           paymentMethods={paymentMethods}
           termsHref={termsHref}
