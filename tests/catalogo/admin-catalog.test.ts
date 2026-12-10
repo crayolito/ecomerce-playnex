@@ -486,7 +486,7 @@ test("A3: editar una variante de proveedor (Vemper) o inexistente se rechaza", a
   await withAdmin(t, async (h) => {
     const productId = await seedProduct(h);
     const provider = await h.c.query<{ id: string }>(
-      `INSERT INTO provider_variants (external_price_id, cost) VALUES ($1, 5) RETURNING id`,
+      `INSERT INTO provider_variants (provider, external_price_id, cost) VALUES ('vemper', $1, 5) RETURNING id`,
       [`ext-${uniq()}`],
     );
     const variant = await h.c.query<{ id: string }>(

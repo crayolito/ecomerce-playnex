@@ -117,14 +117,24 @@ export async function consumeRelease(
       continue;
     }
 
-    // provider_*: el intent se escribe aquí; la ejecución HTTP es de Vemper.
-    if (!port.isAvailable()) {
+    // provider_*: el intent se escribe aquí; la ejecución HTTP es del proveedor.
+    const provider = item.provider;
+    if (!provider) {
+      // A-2: sin proveedor resoluble no se adivina; el ítem falla tipado.
+      if (await setItemFailed(db, item.id, FAILURE_REASON.providerVariantMissing)) {
+        outcome.failed += 1;
+      }
+      continue;
+    }
+
+    if (!port.isAvailable(provider)) {
       await setItemFailed(db, item.id, FAILURE_REASON.providerUnavailable);
       outcome.failed += 1;
       continue;
     }
     const inserted = await insertProviderIntent(db, {
       orderItemId: item.id,
+      variantId: item.variantId,
       idempotencyKey: `${item.id}-1`,
     });
     if (inserted) outcome.providerIntents += 1;
