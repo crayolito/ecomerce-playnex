@@ -73,13 +73,23 @@ export async function getOrder(
     if (!parsed.success) throw new BusinessError(ORDER_NOT_FOUND);
     const row = await readOrderDetail(db, parsed.data.orderId);
     if (!row) throw new BusinessError(ORDER_NOT_FOUND);
+    const { order } = row;
     return {
       order: {
-        ...row.order,
-        status: row.order.status as OrderStatus,
-        clientEmail: row.order.clientAnonymized
-          ? maskEmail(row.order.clientEmail ?? "")
-          : (row.order.clientEmail ?? ""),
+        id: order.id,
+        publicCode: order.publicCode,
+        status: order.status as OrderStatus,
+        currency: order.currency,
+        buyerType: order.buyerType,
+        subtotal: order.subtotal,
+        discountTotal: order.discountTotal,
+        total: order.total,
+        needsAttention: order.needsAttention,
+        createdAt: order.createdAt,
+        paidAt: order.paidAt,
+        completedAt: order.completedAt,
+        expiresAt: order.expiresAt,
+        clientEmail: order.clientAnonymized ? maskEmail(order.clientEmail ?? "") : (order.clientEmail ?? ""),
       },
       items: row.items,
       payments: row.payments,
