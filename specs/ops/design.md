@@ -1,0 +1,306 @@
+# Design — Ops: scheduler único de ticks
+
+> Fase `sdd-design` · 2026-12-10 · rama `spec/ops-cron` · Entrada: `specs/ops/spec.md` (contrato; **no se contradice**) + `specs/ops/explore.md` (evidencia `archivo:línea`).
+> Ciclo **solo especificación**: este documento no escribe código de app. Firmas en bloques `ts` son **PROPUESTA** para el ciclo de implementación.
+> Riesgo **ALTO** (explore) ⇒ §6 plan escalonado con rollback por paso; el `sdd-propose` se pliega ahí (decisión de alcance del DEV).
+
+## Índice
+
+0. Capas afectadas · 1. Registro canónico · 2. Consumidores del registro · 3. Helper de auth · 4. Locks · 5. Observabilidad · 6. Plan escalonado · 7. Límites y no-objetivos · 8. Compatibilidad y contrato · ADR · Decisiones DEV · Referencias.
+
+## 0. Capas afectadas y dirección de dependencias
+
+| Pieza | Capa | Archivo | Depende de |
+|---|---|---|---|
+| Registro | **dato de config** (puro, sin I/O) | `src/lib/ops/tick-registry.ts` (nuevo) | **nada** — 0 imports (AC-OPS6) |
+| Auth | adaptador HTTP compartido | `src/lib/cron/secret.ts` (nuevo) | `node:crypto`, `errors/codes`, `log/security-event` |
+| Lock genérico | infra de datos | `src/lib/db/advisory-lock.ts` (nuevo) | `pg` (tipos) + clave por parámetro |
+| Lock de entrega | infra de feature (delegación) | `src/features/entrega/infra/advisory-lock.ts` (6 líneas) | el de `lib/db` |
+| 4 handlers | **controller** (borde HTTP) | routes existentes | auth + lock + registro + worker existente |
+| Workers | dominio (lógica intacta) | `fraud-tick.ts`, `tick.ts`, `refund-state-email.ts`, `expire-order.ts`, `binance-poll.ts` | no se editan (salvo lock de §4) |
+| Vistas | tooling / docs / tests | script, 4 docs, 1 test | registro (una sola dirección) |
+
+Dirección: `script/docs/test → registro`; `handler → auth|lock|registro|worker`; `registro → nadie`. El registro **no** importa `features/**` ni lee entorno (AC-OPS6); las rutas **no** contienen lógica de negocio (solo auth → lock → worker → mapeo de respuesta).
+
+## 1. Registro canónico (`src/lib/ops/tick-registry.ts`)
+
+### 1.1 Tipos propuestos
+
+```ts
+// PROPUESTA — src/lib/ops/tick-registry.ts (cero imports)
+type SuccessLeaf = "count" | "id";
+type TickOwner = "checkout" | "antifraud" | "entrega" | "pagos";
+export type SuccessShape = { readonly [k: string]: SuccessLeaf | SuccessShape };
+type BatchRule = { readonly job: string; readonly limit: number };
+export type ActiveTick = { readonly status: "active"; readonly id: string; /* campos de §1.2 */ };
+export type ReservedTick = { readonly status: "reserved"; readonly id: string;
+  readonly kind: "sql" | "http"; readonly owner: TickOwner; readonly purpose: string;
+  readonly plannedRoute: string | null };
+export const TICK_REGISTRY = [ /* 4 active + 5 reserved */ ] as const satisfies readonly (ActiveTick | ReservedTick)[];
+export function advisoryLockKey(id: string): number; // throws si el id es reserved o no existe
+```
+
+### 1.2 Campo por campo (solo entradas `active`)
+
+| Campo | Tipo TS | Invariante |
+|---|---|---|
+| `status` | `"active"` | discriminante; `reserved` usa `ReservedTick` |
+| `id` | `string` | kebab-case, **inmutable**, == `workerId` que el handler pasa al worker (`email:48`, `fraud:43`, `fulfillment:46`, `pagos:40`); único (AC-OPS2) |
+| `title` | `string` | no vacío, ≤ 80 |
+| `owner` | `"checkout"\|"antifraud"\|"entrega"\|"pagos"` | ≥ 1 tick por dueño |
+| `route` | `` `/api/${string}` `` | == path del archivo de ruta; único |
+| `method` | `"POST"` | literal |
+| `auth` | `"bearer:cron_secret"` | esquema, **nunca** valor |
+| `cadence` | `{ minutes: number; status: "proposed"\|"dev-approved" }` | `minutes ≥ 1`; `proposed` hasta D-2 |
+| `timeoutSeconds` | `number` | `1 ≤ timeout ≤ 30` (R4) y `≥ durationBudgetSeconds` |
+| `batchLimit` | `readonly BatchRule[]` | cada `limit` == constante del código (AC-OPS3); `pagos` tiene 2 reglas |
+| `queryBudget` | `20` | literal, techo de `topology.md` |
+| `durationBudgetSeconds` | `number` | 30; **25** fulfillment |
+| `overlap` | `{ mode:"advisory-lock"; key: number; takenBy:"worker"\|"handler" }` | `mode:"none"` prohibido; `key` único en el set (AC-OPS12) |
+| `onOverlap` | `"200:skipped-locked"` | literal |
+| `failurePolicy` | `{ ok: readonly [200]; retry:"next-cadence"; noRetryOn: readonly [401,403]; alertAfterMisses: 2 }` | idéntico en los 4 (AC-OPS21) |
+| `successShape` | `SuccessShape` | llaves exactas de `{ data }` (§1.4) |
+| `heartbeat` | `{ signals: readonly string[]; maxSilenceMinutes: number }` | `maxSilenceMinutes === 2 * cadence.minutes` (AC-OPS24) |
+
+> `batchLimit` es lista y no número porque `pagos-tick` ejecuta **dos** trabajos (`sweepExpireJobs` + `pollPendingBinancePayments`, `route.ts:38-42`) con topes independientes. `takenBy` es elaboración de `overlap` (no campo nuevo de la spec): dice **dónde** vive el lock y permite el test de drift de §4.
+
+### 1.3 Valores por tick
+
+| Campo | `email-tick` | `fraud-tick` | `fulfillment-tick` | `pagos-tick` |
+|---|---|---|---|---|
+| `route` | `/api/internal/jobs/email-tick` | `/api/internal/jobs/fraud-tick` | `/api/internal/jobs/fulfillment-tick` | `/api/cron/pagos-tick` |
+| `owner` | checkout | antifraud | entrega | pagos |
+| `cadence.minutes` (D-2) | 15 | 2 | 2 | 5 |
+| `timeoutSeconds` | 30 | 30 | 30 | 30 |
+| `durationBudgetSeconds` | 30 | 30 | **25** | 30 |
+| `batchLimit` | `refund_state:10` (`REFUND_EMAIL_TICK_LIMIT`, `refund-state-email.ts:27`) | `claim:20` (`FRAUD_TICK_LIMIT`, `fraud-tick.ts:14`) | `order.release:5` (`FULFILLMENT_TICK_LIMIT`, `tick.ts:22`) | `order.expire:20` (`EXPIRE_SWEEP_LIMIT`, `expire-order.ts:39`) + `binance.poll:20` (`binance-poll.ts:31`, clamp 1–50: se registra el default, no el techo) |
+| `queryBudget` | 20 | 20 | 20 | 20 |
+| `overlap.key` | **4247001** | 4242001 (`fraud-tick.ts:14`) | 4245001 (`advisory-lock.ts:4`) | **4248001** |
+| `overlap.takenBy` | handler | worker | worker | handler |
+| `heartbeat.signals` | `["email"]` | `["post_payment","fraud"]` | `["fulfillment"]` | `["checkout"]` |
+| `failurePolicy` | idéntico en los 4: `ok:[200]`, `retry:"next-cadence"`, `noRetryOn:[401,403]`, `alertAfterMisses:2` | ⇐ | ⇐ | ⇐ |
+
+**Presupuesto de tiempo:** sólo `fulfillment` tiene margen real (25 s internos vs 30 s de timeout). Para los otros tres `durationBudgetSeconds = timeoutSeconds = 30` (techo de R4): si un tick agota los 30 s, el scheduler puede registrar `timeout` con el trabajo ya commiteado. Es **seguro por idempotencia** (la cadencia siguiente reintenta y el lock evita solapar) pero cuenta como 5xx/timeout para `alertAfterMisses` → **riesgo residual R-1** (§Riesgos).
+
+**Unicidad de las claves de lock (4247001 / 4248001):**
+
+1. Convención: namespace `424_<slot>_001` documentado en `src/lib/db/advisory-lock.ts`; hoy `slot 2` = fraud, `slot 4` = fulfillment; `slot 7` (email) y `slot 8` (pagos) están libres.
+2. Evidencia de no-colisión intra-repo: el único `pg_try_advisory_lock` en `src/` fuera del helper de entrega es `fraud-tick.ts:75` ⇒ 2 call sites, 2 claves. Verificado por grep.
+3. Garantía ejecutable: `advisoryLockKey(id)` deriva la clave de la entrada (un solo origen, no constantes sueltas) y el test de integridad afirma `new Set(4 claves).size === 4`, rango `[4240001, 4249999]` y que cada clave aparece en **un** archivo de `src/` (grep count = 1).
+4. Drift de las legacy: los handlers de `fraud`/`fulfillment` siguen usando su constante; el test compara `registry.overlap.key` contra el literal leído del fuente (`fraud-tick.ts:14`, `advisory-lock.ts:4`) — divergencia ⇒ rojo (AC-OPS3/12).
+
+### 1.4 `successShape` — llaves exactas congeladas
+
+| Tick | Llaves de `{ data }` | Fuente (tipo del worker · envelope de la ruta) |
+|---|---|---|
+| `email-tick` | `claimed, sent, duplicated, retried, dead, recovered, correlationId` | `refund-state-email.ts:55-65` · `route.ts:50` |
+| `fraud-tick` | `locked, claimed, assessed, released, delayed, retried, failed, purged, timedOut` | `fraud-tick.ts:28-38` · `route.ts:46` |
+| `fulfillment-tick` | `locked, claimed, processed, noop, delivered, failed, awaitingManual, providerIntents, retried, dead, recovered, alerts, timedOut` | `tick.ts:26-42` · `route.ts:49-52` |
+| `pagos-tick` | `expire{claimed,expired,skipped}`, `poll{scanned,confirmed,skipped}` (anidado) | `route.ts:38-45` |
+
+`correlationId` sólo viaja en `{ data }` de `email-tick` porque es el único worker que lo devuelve; agregarlo a los otros exigiría tocar dominio (`tick.ts` no lo retorna). En logs sí va siempre (§5.1). `fraud-tick` conserva `locked:false` hasta Should S2/D-6.
+
+### 1.5 Entradas `reserved` (5 ranuras)
+
+| `id` | `kind` | `purpose` | `plannedRoute` | Evidencia |
+|---|---|---|---|---|
+| `purge-sessions` | sql | `purge_expired_sessions()` | `null` | `0002_sessions.sql:17` |
+| `purge-user-tokens` | sql | `purge_expired_user_tokens()` | `null` | `0010_cuenta.sql:31` |
+| `purge-guest-contact` | sql | `purge_refund_guest_contact()` | `null` | `0007_entrega_chat.sql:72` |
+| `provider-sync` | http | sync de proveedores (vemper) | `/api/internal/jobs/provider-sync` | `specs/vemper/design.md:35` |
+| `provider-tick` | http | tick de proveedores (vemper) | `/api/internal/jobs/provider-tick` | `specs/vemper/design.md:36` |
+
+`reserved` no tiene `batchLimit`/`successShape`/`heartbeat` ni archivo de ruta: AC-OPS5 lo verifica buscando la ruta en disco y ningún `import` a un handler suyo en `src/`.
+
+### 1.6 Invariantes ejecutables (las prueba `tests/ops/tick-registry.test.mjs`, §2.3)
+
+IM-1 cuatro `active` completos (ningún `undefined`); IM-2 `id`/`route` únicos; IM-3 `method`/`auth`/`onOverlap` literales; IM-4 `overlap.mode === "advisory-lock"` en los 4; IM-5 `batchLimit` == constante del fuente; IM-6 `maxSilenceMinutes === 2 × cadence.minutes`; IM-7 señales de heartbeat ⊆ colas reales (`db/schema.sql:497-515`); IM-8 `reserved` sin ruta ni invocador. Mapeo a AC-OPS1…6, 24.
+
+## 2. Consumidores del registro (un origen, tres vistas, cero drift)
+
+### 2.1 `scripts/ops-tick-config.mjs`
+
+Salida **determinista** (sin fecha, sin orden de hash): una línea JSON por tick `active`, ordenadas por `id`, con **exactamente 8 llaves** y orden fijo — `id, method, route, auth, cadence, timeoutSeconds, failurePolicy, onOverlap`:
+
+```
+{"id":"email-tick","method":"POST","route":"/api/internal/jobs/email-tick","auth":"bearer:cron_secret","cadence":{"minutes":15,"status":"proposed"},"timeoutSeconds":30,"failurePolicy":{"ok":[200],"retry":"next-cadence","noRetryOn":[401,403],"alertAfterMisses":2},"onOverlap":"200:skipped-locked"}
+```
+
+Se transpila el registro sin instalar nada (mismo patrón que §2.3). Modo `--check`: compara su propia salida con el bloque cercado de `docs/ops/scheduler.md` y **sale 1** si difieren — así el anti-drift (AC-OPS19) tiene **una** implementación, y el test sólo invoca el script. No imprime secretos (el `auth` es el esquema).
+
+### 2.2 Documentos derivados
+
+| Documento | Sección | Deriva de |
+|---|---|---|
+| `docs/ops/ticks.md` | tabla activa: `id`, ruta, dueño, cadencia+`status`, timeout, budget, lote, clave de lock, `onOverlap`, `failurePolicy`; tabla `reserved`; nota “derivado — editar el registro” | registro completo |
+| `docs/ops/scheduler.md` | bloque JSONL **verbatim** de §2.1; R1…R9 con valores concretos; las 3 opciones de spec §3.1; “config sólo fuera del repo”; D-1/D-7/D-8 abiertas | bloque (script) + registro |
+| `docs/ops/heartbeat.md` | las 3 consultas de §5.2; tabla cola→umbral desde `heartbeat.signals` + `maxSilenceMinutes`; regla de alerta | `heartbeat` de cada tick |
+| `docs/ops/runbook-ticks.md` | orden de arranque/parada (prosa, no derivable); checklist con los 4 `id` y umbrales | `id` + `heartbeat` |
+
+Ningún doc “explica” un valor propio: si un número aparece en un doc y no en el registro, es drift.
+
+### 2.3 `tests/ops/tick-registry.test.mjs`
+
+Patrón pedido (`filter-sort-products.smoke.mjs:1-25`, `transpileModule` en `:20-33`): `node:assert/strict`, `createRequire`, `require("typescript")`, `ts.transpileModule` a un `mkdtempSync`, `import()` del `.js` resultante. El registro **no tiene imports**, así que transpila aislado (sin `server-only` ni grafo de features — motivo por el que no se importa el worker). Las constantes del código se leen por **regex del fuente** (`/export const FRAUD_TICK_LIMIT = (\d+)/`), no por import: evita arrastrar `server-only` y el pool. Checks: IM-1…IM-8, salida del script == esperado, `--check` verde, doc↔registro (4 rutas ni más ni menos), y el assert negativo de AC-OPS7 (`db/migrations/**` sin cambios nuevos).
+
+Runner: `scripts/run-ops-tests.mjs`, clonando la forma de `scripts/run-entrega-tests.mjs:38-54` (`node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1`).
+
+## 3. Helper de auth (`src/lib/cron/secret.ts`)
+
+### 3.1 Firma propuesta
+
+```ts
+// PROPUESTA — src/lib/cron/secret.ts
+export type CronAuthResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: "not_configured" | "missing_token" | "invalid_token" };
+
+export function verifyCronBearer(input: {
+  headers: Headers; action: string; ip: string | null;
+  env?: { CRON_SECRET?: string; CRON_SECRET_PREVIOUS?: string };
+  sink?: SecurityEventSink;
+}): CronAuthResult;
+```
+
+Recibe **`Headers`** (no `Request`): el handler pasa `req.headers` y el test lo construye con `new Headers()`. La IP entra como dato (`resolveClientIp(req)`, `client-ip.ts:47-53`) para que el helper **no** dependa de `lib/net` (que importa `server-only`) y siga siendo testeable aislado. `action` = `id` del tick (viaja al evento de seguridad). Devuelve discriminante, **nunca** el token ni un booleano ambiguo.
+
+### 3.2 Algoritmo
+
+1. `primary = (env.CRON_SECRET ?? "").trim()`; `previous = (env.CRON_SECRET_PREVIOUS ?? "").trim()`.
+2. `primary` vacío ⇒ `not_configured` (aunque venga token) — hoy 401/403, con D-5 → 503.
+3. `authorization` que no empieza con `"Bearer "` o token vacío ⇒ `missing_token` (mismo parseo que hoy).
+4. Comparación timing-safe: `Buffer.from(token)` vs `Buffer.from(primary)`; **longitudes distintas ⇒ `false` sin `throw`** (mismo criterio que `email:17-22`).
+5. Si no coincide y `previous` no está vacío, se repite contra `previous` (**dos** comparaciones, ninguna corta-circuito por tiempo; el orden no revela cuál coincidió).
+6. Sin coincidencia ⇒ `invalid_token`. La función **no lanza** y no devuelve qué secreto coincidió.
+7. Denegación: emite `sink` (default `consoleSecuritySink`) — `missing_token` → `authn_missing`, `invalid_token` → `authz_denied`, con `action`, `ip`, `at`, `userId: null`; **sin** token ni header completo. `not_configured` **no** es evento de authn: va como `console.error` estructurado (es misconfig del servidor).
+
+### 3.3 Mapeo `reason` → respuesta (sin cambiar el 200)
+
+| `reason` | Hoy (sin D-5) | Con D-5 (S1) |
+|---|---|---|
+| `not_configured` | `email`/`fulfillment` → 401 `INTERNAL_TICK_UNAUTHORIZED`; `fraud`/`pagos` → 403 `FORBIDDEN` | **503 `INTERNAL_TICK_NOT_CONFIGURED`** (código nuevo en `codes.ts`, `ERROR_HTTP_STATUS` 503) |
+| `missing_token` / `invalid_token` | `email`/`fulfillment` → 401 `INTERNAL_TICK_UNAUTHORIZED`; `fraud`/`pagos` → 401 `UNAUTHENTICATED` | 401 `INTERNAL_TICK_UNAUTHORIZED` en las 4 |
+| `ok` | ejecuta el worker → `200 { data }` / `200 { skipped:"locked" }` | igual |
+
+`INTERNAL_TICK_UNAUTHORIZED` ya existe (`codes.ts:51`, status `:136`, título `:228`). El 200 **no cambia**. Rollout de D-5: el helper se introduce con el mapeo actual (paso P0 de §6) y el contrato unificado entra en el mismo deploy **sólo si el DEV acepta D-5**; si no, el helper queda con dos pares de códigos y la spec S1 sigue diferida.
+
+### 3.4 Los 4 puntos de reemplazo (línea exacta que se borra)
+
+| Ruta | Se borra | Se reemplaza por |
+|---|---|---|
+| `email-tick/route.ts` | `secretsEqual` **17-22**, `import` `timingSafeEqual` **1**, bloque de auth **30-42** | `const a = verifyCronBearer({ headers: req.headers, action: "email-tick", ip: resolveClientIp(req) })` + mapeo de §3.3 |
+| `fraud-tick/route.ts` | `secretsEqual` **11-16**, `import` **1**, bloque **30-38** | ídem (`action: "fraud-tick"`) |
+| `fulfillment-tick/route.ts` | `secretsEqual` **16-21**, `import` **1**, bloque **30-42** | ídem (`action: "fulfillment-tick"`) |
+| `pagos-tick/route.ts` | `secretsEqual` **10-14**, `import` **1**, bloque **22-34** | ídem (`action: "pagos-tick"`) |
+
+`resolveClientIp` importa `server-only`: los 4 handlers ya son server. Post-condición AC-OPS14: `grep -rn "timingSafeEqual" src/app/api` → 0. `tests/pagos/tick-auth.test.ts:1-21` (copia local) se reescribe para importar el helper (Should S5).
+
+**Error inesperado (AC-OPS11):** el `catch` de las 4 rutas hoy devuelve `FORBIDDEN` (`email:55`, `fraud:51`, `fulfillment:56`, `pagos:50`) y confunde “no reintentes” con “falló”. Pasa a: `BusinessError` → su `code`; cualquier otro `unknown` → `INTERNAL_ERROR` (`codes.ts:3`, status 500 `:93`) con `correlationId`, sin `detail` ni stack. Es cambio de **controller**, no de dominio.
+
+## 4. Locks (no-solapamiento)
+
+| Tick | Dónde se toma | Helper / clave | Liberación |
+|---|---|---|---|
+| `fraud-tick` | **worker** `runFraudTick` (`fraud-tick.ts:74-78`) | inline `pg_try_advisory_lock` · 4242001 | `finally` `fraud-tick.ts:98-103` |
+| `fulfillment-tick` | **worker** `runFulfillmentTick` (`tick.ts:18-21` importa el helper) | `entrega/infra/advisory-lock.ts:8-14` · 4245001 | `finally` (`tick.ts:220`) |
+| `email-tick` | **handler** (nuevo) | `lib/db/advisory-lock.ts` · 4247001 | `finally`: `release` + `client.release()` |
+| `pagos-tick` | **handler** (nuevo) | `lib/db/advisory-lock.ts` · 4248001 | `finally`: `release` + `client.release()` |
+
+**Por qué el lock de `fraud`/`fulfillment` no se mueve al handler:** un advisory lock de sesión tomado en el handler y vuelto a pedir en el worker **desde otra conexión** devuelve `false` en el worker (bloqueo propio entre sesiones) ⇒ el tick se auto-saltaría en cada corrida. Mover el lock exigiría editar dominio (`fraud-tick.ts`/`tick.ts`), prohibido por spec §7. `overlap.takenBy` documenta la asimetría y el test la verifica.
+
+**Promoción del helper (decisión):** se crea `src/lib/db/advisory-lock.ts` con `tryAcquireAdvisoryLock(client, key)` / `releaseAdvisoryLock(client, key)` y `src/features/entrega/infra/advisory-lock.ts` **pasa a delegar** conservando `FULFILLMENT_TICK_LOCK_KEY` y las dos funciones exportadas. Criterio: copiar sería la **cuarta** duplicación (prohibido por spec §2.4); mover el archivo y reescribir imports de `tick.ts` es refactor de paso (constitución). La delegación deja `tick.ts` y `tests/entrega/tick-route.test.ts:8` **sin cambios**. **Declarado explícito: toca `src/features/entrega/infra/**`** (diff de ~6 líneas, cero cambio de comportamiento); si el DEV prefiere no tocarlo, la alternativa es copiar el helper a `lib/db` y dejar entrega como está — pero entonces quedan dos implementaciones y el AC de duplicación falla.
+
+**Fallo de lock:** `pg_try_advisory_lock` devuelve `false` ⇒ **no se ejecuta trabajo** y la ruta responde `200 { skipped: "locked" }` (email/pagos/fulfillment). `fraud` mantiene `data.locked=false` (Should S2/D-6). El lock se toma **antes** de llamar al worker; si `pool.connect()` falla, es `500 INTERNAL_ERROR` (transitorio), no `skipped`.
+
+**Interacción con el pool:** `POOL_MAX = 5` (`pool.ts:8`). Cada corrida retiene **1** conexión mientras dura (≤ 30 s) y los workers toman las suyas; `statement_timeout = 15 s` (`pool.ts:10,26`) no afecta al lock (query trivial). Tras el lock, `email-tick` ejecuta el worker **sobre esa misma conexión** (`runRefundEmailTick({ db: client })`, `Queryable`): no necesita más conexiones. `pagos-tick` deja el lock en su cliente y corre `sweepExpireJobs(pool)` (que abre la suya) y `pollPendingBinancePayments(pool)`.
+
+## 5. Observabilidad
+
+### 5.1 Línea por corrida — se emite en el **handler**, no en el worker
+
+Motivo: el worker no conoce el desenlace HTTP (`skipped`, auth, 500) y `fulfillment` ya loguea adentro (`tick.ts:208-217`, tipo `fulfillment.tick.finish`). Regla: **una** línea `tick.*` por corrida, en el handler; los logs internos existentes **no se tocan** y no se confunden con la señal (tipo distinto).
+
+```json
+{"type":"tick.finished","tick":"email-tick","ok":true,"status":200,"durationMs":842,"correlationId":"…","counters":{"claimed":3,"sent":3,"duplicated":0,"retried":0,"dead":0,"recovered":0,"correlationId":"…"}}
+{"type":"tick.failed","tick":"pagos-tick","ok":false,"status":500,"durationMs":30001,"correlationId":"…","errorCode":"INTERNAL_ERROR","counters":{}}
+```
+
+| Campo | Tipo | Regla |
+|---|---|---|
+| `type` | `"tick.finished"\|"tick.failed"` | uno por corrida |
+| `tick` | `string` | == `id` del registro |
+| `ok` / `status` | `boolean` / `number` | `ok = status === 200` |
+| `durationMs` | `number` | `Date.now() - startedAt` |
+| `correlationId` | `string` | el del worker si lo devuelve (`email`); si no, generado por el handler con `newCorrelationId()` — cubre el Should de fraud/pagos |
+| `counters` | `Record<string,unknown>` | el `{ data }` tal cual; `{}` en `skipped`/error. Sin PII ni payload |
+| `errorCode` | `string` (sólo `failed`) | `code` del `BusinessError`, nunca `detail`/stack |
+
+### 5.2 Heartbeat — 3 consultas e índices
+
+```sql
+-- 1) backlog listo (age por cola)  → ix_jobs_ready (queue, run_at) WHERE status='pending'  [schema.sql:1770-1773]
+SELECT queue, now() - min(run_at) AS age FROM jobs WHERE status='pending' AND run_at <= now() GROUP BY queue;
+-- 2) colgados                      → ix_jobs_stuck (locked_at) WHERE status='processing'      [schema.sql:1777-1780]
+SELECT count(*) FROM jobs WHERE status='processing' AND locked_at < now() - interval '5 minutes';
+-- 3) muertos recientes             → SIN índice que la cubra (status='dead' + finished_at)
+SELECT count(*) FROM jobs WHERE status='dead' AND finished_at > now() - interval '24 hours';
+```
+
+La 1 y la 2 usan índice parcial existente. La 3 **no**: `jobs` no tiene índice sobre `(status, finished_at)` (los dos índices son parciales sobre `pending`/`processing`, `db/schema.sql:1770,1777`). Se acepta hoy por volumen bajo y se declara **deuda** (crear índice = migración, prohibido este ciclo). Regla única: `age > 2 × cadence` por cola; sin corrida OK en `2 × cadence` por tick; `alertAfterMisses = 2`. Canal = D-4.
+
+## 6. Plan escalonado con rollback (riesgo ALTO, nunca big-bang)
+
+Principio: **un solo deploy de código**; el escalón es la **activación de cada job** en la plataforma (D-1). Observar antes de disparar.
+
+| Paso | Qué se despliega / activa | Verificación | Reversión | Punto de no retorno |
+|---|---|---|---|---|
+| **P0** Observar | Deploy del diff completo (registro, helper, locks, docs, tests) con **cero** jobs en el scheduler; `CRON_SECRET` cargado (y `CRON_SECRET_PREVIOUS` vacío) | `curl` sin header → 401; con header → `200 {data}` con ceros; `grep timingSafeEqual src/app/api` = 0; suite nivel 3 verde; baseline `select queue,status,count(*)` y `min(run_at)` | Redeploy de la imagen anterior. Sin efectos sobre datos | Ninguno |
+| **P1** `pagos-tick` ON | 1 job, cadencia 5 min (D-2). Expira vencidos y confirma Binance | 3 cadencias seguidas con `tick.finished ok`, `pol/expire` coherentes, `dead` no crece, query 1 de `checkout` baja | Desactivar el job (config): el backlog queda `pending` | **1ª confirmación de pago Binance** o 1ª expiración real (no se des-expira) |
+| **P2** `fraud-tick` ON | 1 job, 2 min (D-2) — solo si P1 lleva ≥ 2 cadencias estable | Backlog `post_payment` drena; aparecen `fulfillment/order.release`; `assessment_failed` no crece; sin eventos de seguridad | Desactivar: releases quedan encolados | **1er release** post-`paid` (estado de pedido ya cambió) |
+| **P3** `fulfillment-tick` ON | 1 job, 2 min (D-2) | Un pedido de prueba recorre `paid→release→delivery`; `stock_units` e intents coherentes; `awaiting_manual` sólo si corresponde | Desactivar: entregas hechas no se deshacen; `processing` lo recupera `recoverStuck` (>5 min) | **1ª entrega** (stock descontado, aviso enviado) |
+| **P4** `email-tick` ON | 1 job, 15 min (D-2) | `email/pagos.refund_state` drena; `sent + duplicated == claimed` por corrida; ningún `dead` nuevo | Desactivar; el outbox retiene | **1er correo enviado** (no se des-envía) |
+| **P5** Cerrar | Alertas (D-4) + drill de rotación (§4.3 de spec, AC-OPS15) + registrar en `runbook-ticks.md` qué opción y dónde vive la config (D-1) | `--check` verde; rotación probada con `curl` (viejo y nuevo → 200, luego viejo → 401); alerta dispara al desactivar un job a propósito | Volver al secreto anterior | Ninguno |
+
+Notas: el orden `pagos → fraud → fulfillment → email` es el de spec §6.1.3 (AC-OPS26) y **exige aceptación del DEV** — ver **D-9**. Alternativa más conservadora (si el DEV la prefiere): `email` primero (independiente, sin dinero), luego `pagos`; el runbook documentaría ese orden como el real. Si D-5 se aprueba, P0 ya incluye el contrato unificado (503) y su verificación.
+
+## 7. Límites y no-objetivos
+
+Cero migraciones, cero tablas/columnas (ni `tick_runs`), cero cambio de payloads de `jobs`, cero scheduler in-process (`instrumentation.ts`/`setInterval`/`node-cron`), `sweepExpireJobs` **se queda** en `pagos-tick` (`route.ts:38-41`), no se crean rutas `provider-*` ni se invocan las purgas SQL, no se toca lógica de dominio ni el `dedup_key`. Fuera: `idempotency_keys`/`webhook_events`/`jobs(done,dead)` sin purga (§10 de spec).
+
+## 8. Compatibilidad y contrato congelado
+
+Consumidor hoy: **ninguno** (explore: 0 invocadores fuera de tests). Se congela para el scheduler externo: `POST` + path exacto del registro, `Authorization: Bearer <CRON_SECRET>` (sin body, sin query params, sin cookies ⇒ sin CSRF/CORS), `200 {data}` / `200 {skipped:"locked"}` = OK, `401`/`403`/`503` = configuración (no reintentar), `4xx`/`5xx`/timeout = transitorio (reintentar en la cadencia siguiente), códigos de éxito inmutables. **Sin bump de versión**: no hay consumidor previo y los dos cambios de contrato (error → 500; `skipped` nuevo en email/pagos) son aditivos/nuevos casos, no rompen un shape existente. Primer cambio que rompa una llave de §1.4 sí exigirá versionar o deprecar (expand-contract).
+
+## ADR
+
+No hay ADR aceptado que cubra esto (`decisions/` sólo tiene `0001-playnex-pg-single-instance-dokploy.md`). Por regla de esta fase queda **propuesto** `decisions/0002-ops-tick-contract.md` (no se escribió aquí: `sdd-design` sólo escribe `specs/`); contenido:
+
+- **Contexto:** 4 rutas isla sin invocador, auth duplicada 4×, 2 de 4 sin lock, consumidor futuro fuera del repo (explore, riesgo ALTO).
+- **Opciones:** A) scheduler de plataforma; B) crontab/systemd del host; C) proceso propio en loop; D) no hacer nada (pipeline se queda sin disparo).
+- **Decisión:** el **registro versionado** es la interfaz estable (`TICK_REGISTRY` + script + docs + test de paridad); el mecanismo de disparo es **externo y lo elige el DEV (D-1)**; scheduler in-process **prohibido** (ya cubierto por `diffPatterns` de `.cursor/sdd.paths.json:56`); el single-flight lo garantiza el servidor con advisory lock de sesión.
+- **Consecuencias:** bien — contrato y config viven en el repo, testeables sin plataforma; mal — la config del panel puede divergir (se corrige en el repo, no en el panel) y hay un componente operativo nuevo si D-1 = (c). Costo de revertir: borrar el registro y desactivar jobs; ningún dato migrado.
+- **Confirmación (fitness function):** `tests/ops/tick-registry.test.mjs` + `node scripts/ops-tick-config.mjs --check` en la suite (`test:ops`); divergencia doc↔registro = rojo.
+
+## Decisiones DEV referenciadas
+
+| ID | Dónde la usa el diseño | Impacto si cambia |
+|---|---|---|
+| D-1 | §6 (dónde se activa cada job), ADR | sólo config/runbook; el código no cambia |
+| D-2 | `cadence.minutes` como `status:"proposed"` (§1.3) | recalcula `maxSilenceMinutes` (2×) y el bloque del script |
+| D-3 | umbrales `2 × cadencia`, sin cifras inventadas (§5.2) | sólo afina umbrales |
+| D-4 | canal de alerta (§5.2, P5) | sólo runbook/heartbeat |
+| D-5 | §3.3 (503 + 401 unificado) y `codes.ts` | cambia el mapeo de auth y suma un código |
+| D-6 | `fraud-tick` conserva `data.locked=false` (§1.4, §4) | cambia `successShape` de fraud |
+| D-7 | horarios escalonados (§8, R3) | sólo config del scheduler |
+| D-8 | HTTPS vs interno (§8) | sólo config del scheduler |
+| **D-9 (nueva, propuesta por design)** | **orden de activación P1…P4**: `pagos` primero (orden de spec §6.1.3) vs `email` primero (más conservador, sin dinero). **El DEV debe aceptar el orden** antes de P1 | si se invierte, cambia el runbook, no el código |
+
+## Riesgos residuales (para `tasks`)
+
+R-1: `timeoutSeconds == durationBudgetSeconds` en email/fraud/pagos ⇒ falso timeout al límite (§1.3); mitigado por idempotencia + lock. R-2: promoción del lock toca `entrega/infra/**` (§4); alternativa declarada. R-3: consulta 3 de heartbeat sin índice (§5.2) ⇒ deuda de migración. R-4: `ANTIFRAUD_PURGE_DAYS` sigue vivo en `fraud/route.ts:18-23` (deuda #6 de spec) — `design` **no** lo toca, pero `tasks` debe evitar “limpiar de paso”.
+
+## 📚 Referencias cargadas
+
+- `.cursor/rules/constitution.mdc`, `constitution-codigo.mdc` (prueba de lectura `2c261a0a`), `constitution-fases.mdc` (`e3160314`), `sdd-workflow.mdc`, `project.mdc`.
+- `.cursor/skills/backend-reference/references/jobs-scheduling.md` (§2 escalera, §5 cuatro propiedades), `.cursor/skills/nextjs-reference/references/deploy-runtime.md`, `.cursor/skills/database/runtime/topology.md`.
+- Evidencia: 4 route handlers, `fraud-tick.ts:14,28-38,74-78,98-103`, `entrega/infra/tick.ts:19-24,26-42,208-217`, `entrega/infra/advisory-lock.ts:4-21`, `refund-state-email.ts:27,55-65`, `expire-order.ts:39`, `binance-poll.ts:31`, `codes.ts:1-4,51,92-94,136`, `problem.ts:44-58`, `security-event.ts:1-17`, `client-ip.ts:47-53`, `pool.ts:8-26`, `db/schema.sql:497-515,1770-1780,2078-2081`, `filter-sort-products.smoke.mjs:1-25`, `scripts/run-entrega-tests.mjs:38-54`, `.cursor/sdd.paths.json:18,56`.
