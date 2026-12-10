@@ -1,34 +1,38 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState, useTransition } from "react";
 import { toast } from "@/components/toast";
-import { adminMocks } from "../../../../data/admin";
-import type { AdminInventoryRow } from "../../../../data/admin.types";
-import { stockTone } from "../lib/admin-metrics";
-import {
-  ADMIN_CTA_CLASS,
-  ADMIN_PAGE_CLASS,
-} from "../lib/admin-ui";
-import { AdminImportModal } from "./admin-import-modal";
+import { importStockAction } from "../actions/import-stock";
+import { listInventoryAction } from "../actions/inventory";
+import type { InventoryDTO, InventoryVariantDTO } from "../application/list-inventory";
+import { ADMIN_CTA_CLASS, ADMIN_PAGE_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import { ConfigAlert } from "./admin-config-cards";
+import { AdminImportModal, type ImportSubmitInput } from "./admin-import-modal";
 import { DataTable } from "./data-table";
 
-export function AdminInventoryView() {
-  const [rows] = useState<AdminInventoryRow[]>(() => [
-    ...adminMocks.inventory,
-  ]);
-  const [importOpen, setImportOpen] = useState(false);
+const PAGE_LIMIT = 50;
 
-  const columns = useMemo<ColumnDef<AdminInventoryRow, unknown>[]>(
+/**
+ * AC-INV-10/11 — inventario real de variantes `own_stock`: conteos por estado,
+ * umbral de stock bajo desde `store_settings` y paginación keyset ("cargar más").
+ * Importa códigos contra el endpoint real y refleja los rechazos por fila.
+ */
+export function AdminInventoryView({ initial }: { initial: InventoryDTO }) {
+  const [rows, setRows] = useState<InventoryVariantDTO[]>(initial.items);
+  const [nextCursor, setNextCursor] = useState<string | null>(initial.nextCursor);
+  const [loadError, setLoadError] = useState<{ code: string; correlationId: string } | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [isPending, startTransition] = useTransition();
+
+  const columns = useMemo<ColumnDef<InventoryVariantDTO, unknown>[]>(
     () => [
       {
-        id: "productName",
-        accessorKey: "productName",
+        id: "productTitle",
+        accessorKey: "productTitle",
         header: "Producto",
         meta: { card: "primary", label: "Producto" },
-        cell: ({ row }) => (
-          <span className="font-medium">{row.original.productName}</span>
-        ),
+        cell: ({ row }) => <span className="font-medium">{row.original.productTitle}</span>,
       },
       {
         id: "variantName",
@@ -37,39 +41,97 @@ export function AdminInventoryView() {
         meta: { card: "secondary", label: "Variante" },
       },
       {
-        id: "codigosDisponibles",
-        accessorKey: "codigosDisponibles",
+        id: "available",
+        accessorKey: "available",
         header: "Disponibles",
         meta: { card: "secondary", label: "Disponibles" },
         cell: ({ row }) => {
-          const tone = stockTone(row.original.codigosDisponibles);
-          const color =
-            tone === "danger"
-              ? "text-danger"
-              : tone === "warning"
-                ? "text-warning"
-                : "text-text";
+          const { available, isLowStock } = row.original;
+          const color = available === 0 ? "text-danger" : isLowStock ? "text-warning" : "text-text";
           return (
             <span className={`font-medium tabular-nums ${color}`}>
-              {row.original.codigosDisponibles}
+              {available}
+              {isLowStock ? <span className="sr-only"> (stock bajo)</span> : null}
             </span>
           );
         },
       },
       {
-        id: "codigosUsados",
-        accessorKey: "codigosUsados",
-        header: "Usados",
-        meta: { card: "secondary", label: "Usados" },
-        cell: ({ row }) => (
-          <span className="tabular-nums text-muted">
-            {row.original.codigosUsados}
-          </span>
-        ),
+        id: "reserved",
+        accessorKey: "reserved",
+        header: "Reservados",
+        meta: { card: "hidden", label: "Reservados" },
+        cell: ({ row }) => <span className="tabular-nums text-muted">{row.original.reserved}</span>,
+      },
+      {
+        id: "delivered",
+        accessorKey: "delivered",
+        header: "Entregados",
+        meta: { card: "secondary", label: "Entregados" },
+        cell: ({ row }) => <span className="tabular-nums text-muted">{row.original.delivered}</span>,
+      },
+      {
+        id: "void",
+        accessorKey: "void",
+        header: "Anulados",
+        meta: { card: "hidden", label: "Anulados" },
+        cell: ({ row }) => <span className="tabular-nums text-muted">{row.original.void}</span>,
       },
     ],
     [],
   );
+
+  const loadPage = useCallback((cursor: string | null) => {
+    startTransition(async () => {
+      const result = await listInventoryAction({
+        ...(cursor ? { cursor } : {}),
+        limit: PAGE_LIMIT,
+      });
+      if (!result.ok) {
+        setLoadError(result.error);
+        return;
+      }
+      setLoadError(null);
+      setRows((current) => {
+        const seen = new Set(current.map((row) => row.variantId));
+        return [...current, ...result.data.items.filter((row) => !seen.has(row.variantId))];
+      });
+      setNextCursor(result.data.nextCursor);
+    });
+  }, []);
+
+  const reload = useCallback(() => {
+    startTransition(async () => {
+      const result = await listInventoryAction({ limit: PAGE_LIMIT });
+      if (!result.ok) {
+        setLoadError(result.error);
+        return;
+      }
+      setLoadError(null);
+      setRows(result.data.items);
+      setNextCursor(result.data.nextCursor);
+    });
+  }, []);
+
+  const variants = useMemo(
+    () =>
+      rows.map((row) => ({
+        variantId: row.variantId,
+        label: `${row.productTitle} · ${row.variantName}`,
+      })),
+    [rows],
+  );
+
+  async function handleImport(input: ImportSubmitInput) {
+    const result = await importStockAction(input);
+    if (result.ok) {
+      toast.success(
+        `Importación: ${result.data.valid} de ${result.data.total} códigos guardados`,
+      );
+      reload();
+    }
+    return result;
+  }
 
   return (
     <main data-testid="admin-inventory" className={ADMIN_PAGE_CLASS}>
@@ -79,55 +141,59 @@ export function AdminInventoryView() {
             Inventario de códigos
           </h1>
           <p className="text-sm text-muted">
-            Stock bajo (&lt;10) en ámbar; sin stock en rojo.
+            Stock bajo según el umbral configurado, en ámbar; sin stock en rojo.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setImportOpen(true)}
-          className={ADMIN_CTA_CLASS}
-        >
+        <button type="button" onClick={() => setImportOpen(true)} className={ADMIN_CTA_CLASS}>
           Importar códigos
         </button>
       </header>
 
+      {loadError ? (
+        <ConfigAlert tone="error">
+          No se pudo cargar el inventario ({loadError.code} · ref. {loadError.correlationId}).
+        </ConfigAlert>
+      ) : null}
+
       <DataTable
         data={rows}
         columns={columns}
-        getRowId={(row) => row.id}
+        getRowId={(row) => row.variantId}
+        status={isPending ? "loading" : "ready"}
         empty={{
           title: "Sin inventario",
-          body: "No hay filas de inventario que coincidan.",
+          body: "No hay variantes de stock propio para mostrar.",
           ctaLabel: "Importar códigos",
           onCtaClick: () => setImportOpen(true),
         }}
-        bulkActions={[
-          {
-            id: "noop-import",
-            label: "Importar para seleccionados",
-            onAction: () => setImportOpen(true),
-          },
-        ]}
         globalFilterFn={(row, _id, q) => {
           const needle = q.toLowerCase();
-          const r = row.original;
           return (
-            r.productName.toLowerCase().includes(needle) ||
-            r.variantName.toLowerCase().includes(needle)
+            row.original.productTitle.toLowerCase().includes(needle) ||
+            row.original.variantName.toLowerCase().includes(needle)
           );
         }}
         testId="admin-inventory-table"
       />
 
+      {nextCursor ? (
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => loadPage(nextCursor)}
+            disabled={isPending}
+            className={ADMIN_SECONDARY_CTA_CLASS}
+          >
+            {isPending ? "Cargando…" : "Cargar más variantes"}
+          </button>
+        </div>
+      ) : null}
+
       <AdminImportModal
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        onSubmit={(lineCount) => {
-          setImportOpen(false);
-          toast.success(
-            `Importación mock: ${lineCount} código${lineCount === 1 ? "" : "s"} (sin persistir)`,
-          );
-        }}
+        variants={variants}
+        onSubmit={handleImport}
       />
     </main>
   );
