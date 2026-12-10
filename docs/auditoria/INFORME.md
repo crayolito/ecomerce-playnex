@@ -1,0 +1,268 @@
+# Auditoría de cumplimiento, seguridad y deuda — PlayNexStore
+
+- **Fecha:** 2026-12-10
+- **Base auditada:** `main` @ `9b325b8` (merges de `feat/admin-4`, `feat/proveedores-apply`, `feat/vemper-apply`, `feat/ops-apply`)
+- **Worktree:** `../playnex-auditoria`, rama `chore/auditoria`
+- **BD de test:** `playnex_auditoria_test` en `playnex-pg-test` (`127.0.0.1:5433`), `DATABASE_URL_TEST` en `reports/mutation/local-pg.env`
+- **Baseline `npm run sdd:verify`:** 14/14 gates verdes (ver §0)
+
+> Convención de severidad: 🔴 crítico (dinero/seguridad/dato corrupto) · 🟠 alto (control ausente o contrato roto) · 🟡 medio (deuda con costo real) · 🟢 bajo/observación.
+
+---
+
+## 0. Verificación del punto de partida
+
+`Paso 0` del pedido exigía que `main` contuviera los merges de las cuatro ramas. **No los contenía**: `main` estaba en `ed8c52d` y las cuatro ramas nacían exactamente de ese commit (7+7+7+4 commits sin mergear). Con autorización explícita del dev se hicieron los merges (`4607591`, `6f1d7d5`, `a1d2244`, `9b325b8`), resolviendo el `.env.example` como **unión** (Vemper v2 + ZonaMovie conservan sus bloques).
+
+`npm run sdd:verify` en `main` estaba **rojo** por `worktree ≠ index` (10 archivos de `.cursor` sin commitear, ajenos a esta auditoría). En el worktree nuevo el árbol nace limpio; el único gate rojo fue `typecheck` por el worktree sin `next typegen` en `.next/types` (`Cannot find name PageProps/LayoutProps`). Resuelto con `npx next typegen` — **sin borrar `.next`**.
+
+---
+
+## A. Cumplimiento de `.cursor`
+
+### A-01 🟠 Los hooks SDD **no son ejecutables**: el gate completo es letra muerta
+
+- Evidencia: `git ls-files -s .cursor/githooks` → los 6 hooks están en modo **`100644`** (sin bit `x`), y `git config core.hooksPath` está vacío en `main` y en los 16 worktrees.
+- Prueba (clon temporal `/tmp/hooks-test`, nunca el repo principal):
+
+  | Escenario | Resultado |
+  |---|---|
+  | `core.hooksPath=.cursor/githooks` + commit sobre `src/features/payments/lib/qr-bob.ts` | git avisa *"hook was ignored because it's not set as executable"* y **el commit entra** |
+  | mismo commit tras `chmod +x .cursor/githooks/*` | **bloqueado** por `sdd-gate`: `src/features/payments/lib/qr-bob.ts ← path **/features/payment*/**` |
+  | commit con `Co-authored-by: Cursor` y recibo válido | **bloqueado** por `commit-msg` |
+  | commit sin `.sdd/receipt.json` | **bloqueado** por `check-receipt` (`no hay recibo`) |
+  | commit > 400 líneas | **bloqueado** por presupuesto (cubierto por `.cursor/scripts/sdd/receipt.test.mjs:87`) |
+
+- Causa: `.cursor/setup.sh:9` hace `chmod +x` **solo en disco**; el bit no se versiona, así que todo clon/CI/worktree nuevo arranca sin gate.
+- **Corregible ya:** versionar el modo (`git update-index --chmod=+x .cursor/githooks/*`) y que `setup.sh` detecte el modo en git.
+
+### A-02 🟠 Specs sin sello válido
+
+| Spec | Estado | Evidencia |
+|---|---|---|
+| `specs/ops` | sello `PENDIENTE` | `specs/ops/spec.md:400` |
+| `specs/checkout-ui` | **sin línea de sello** | `grep -n "Aprobado por dev" specs/checkout-ui/spec.md` → vacío |
+
+Las otras 13 specs tienen sello con `sha256` que **recalcula correcto** (script de cobertura, misma lógica de `sdd-gate.mjs`).
+
+### A-03 🟠 `specs/vemper` está sellada pero **no declara scope**: cubre 0 archivos
+
+`grep -n "Paths en scope" specs/vemper/spec.md` → **no existe la sección**. Resultado: los 4 archivos nuevos del proveedor (`src/features/vemper/{adapters,data,domain,ports}/**`) quedan fuera de toda spec. Es exactamente el código que entró con `feat/proveedores-apply`.
+
+### A-04 🟡 41 archivos de `src/features/**`, `src/app/api/**` y `src/lib/**` sin spec que los cubra
+
+Método: se replicó la lógica de `sdd-gate.mjs` (glob + `Paths en scope`) sobre los 465 archivos versionados de esas rutas. Sin cobertura:
+
+- `src/features/account/components/**` (19), `src/features/account/lib/**` (11)
+- `src/features/support/components/**` (4)
+- `src/features/vemper/**` (4) — consecuencia de A-03
+- `src/lib/net/client-ip.ts` — **código de seguridad** (fuente única de IP) sin spec
+
+### A-05 🟡 `.cursor/sdd.paths.json` no tiene señal para `src/features/admin/**` ni `src/features/vemper/**`
+
+El gate solo exige spec donde hay señal. Admin (mutaciones privilegiadas) y el proveedor no son señal, así que el gate **nunca** las mira. Cambiar esto es enmienda al gate, no un fix inline (ver §F).
+
+### A-06 🟡 `specs/storefront/spec.md` tiene globs demasiado anchos que el propio gate descarta
+
+Mensaje literal del gate al probar el hook:
+
+```
+specs/storefront/spec.md: glob(s) demasiado anchos en "## Paths en scope":
+  data/cart-view*, data/checkout-pago*, data/order-confirmation* (mínimo 2 segmentos literales)
+```
+
+Es decir: tres áreas que la spec cree cubrir **no cuentan** como cobertura.
+
+### A-07 🟢 Bypass histórico declarado
+
+`specs/_bypass.log` tiene 1 entrada (2026-12-08, `f1b426ea2a`, `scripts/install-sdd-pg-gates.mjs`) **con motivo escrito**. Cumple el mecanismo.
+
+---
+
+## B. Seguridad de datos
+
+### B-01 🟢 Secretos: 0 en el árbol de trabajo y 0 en la historia
+
+- Sin `gitleaks` en el host → barrido con `rg` sobre el árbol y sobre `git log --all -p -U0` (254 commits, 4.38 MiB de pack).
+- Patrones: `sk_live_*`, `sk_test_*`, `AKIA*`, `ghp_*`, `xox[baprs]-`, `-----BEGIN * PRIVATE KEY-----`, asignaciones de `*_API_KEY|SECRET|PASSWORD|TOKEN`, DSN con credenciales.
+- Los 9 hits son **fixtures o documentación**, no credenciales:
+  - `tests/pagos/binance.contract.test.ts:141` → clave pública placeholder `"M"`
+  - `scripts/pg-test-harness.test.mjs:489` → DSN fake `s3cr3t`
+  - `tests/cuenta/account-flows.integration.test.ts:109` → password de fixture
+  - `specs/_done/infra-pg-tests/tasks.md:53`, `.cursor/skills/.../security.md:140` → ejemplos de doc
+
+### B-02 🟠 El webhook de Binance evade la fuente única de IP
+
+`src/app/api/webhooks/binance-pay/route.ts:11-13` toma `x-forwarded-for` **por el extremo izquierdo**, que el cliente controla. `src/lib/net/client-ip.ts` existe justamente para esto (cuenta hops confiables desde la derecha, `TRUST_PROXY_HOPS`) y no se usa. Consecuencia: el rate limit de 120/min por IP se evade rotando el header, y la IP que llega al audit es envenenable.
+
+### B-03 🟠 No se emite ningún header de seguridad
+
+Ni `src/proxy.ts:30-36` (solo `Cache-Control` y `Referrer-Policy`) ni `next.config.ts` (sin `headers()`) setean `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Strict-Transport-Security` ni `Permissions-Policy`. La app es consumo por navegador → el control es obligatorio (constitución → Seguridad situacional).
+
+### B-04 🟡 Cobertura del matcher de `proxy.ts`
+
+Contrastado contra las 33 páginas reales: `/pedido/**` → `/pedido/[token]` ✅, `/checkout/pago/**` ✅, `/api/orders/**` ✅, `/verificar-correo` ✅, `/recuperar-contrasena` ✅. **Fuera:** `/cuenta/**` (datos personales: billetera, órdenes, ajustes) y `/soporte`.
+
+### B-05 ✅ Auth de ticks internos: correcta y uniforme
+
+Las 4 rutas de tick comparan `Bearer CRON_SECRET` con `timingSafeEqual` y longitud (`email-tick:35-41`, `pagos-tick:25-32`, `fraud-tick:34-38`, `fulfillment-tick:35-41`). Sin secreto configurado fallan cerrado.
+
+### B-06 ✅ Autorización por dueño (IDOR/BOLA) con pruebas ejecutables
+
+`tests/admin/authz-matrix.test.ts:67`, `tests/admin/qr-confirm.test.ts:343`, `tests/chat/domain.test.ts:98` (dueño/token/admin; ajeno → no), `tests/storefront/order-access-api.test.ts:175` (pedido ajeno → `ORDER_NOT_FOUND` genérico), `tests/storefront/order-read.test.ts:191`.
+
+### B-07 🟡 `secretsEqual` duplicado en 4 rutas
+
+`email-tick:17-22`, `pagos-tick:10-15`, `fraud-tick:12-17`, `fulfillment-tick:16-21`. Un control de seguridad copiado 4 veces es un control que se arregla en 3 lugares y se olvida en el 4.º.
+
+### B-08 🟠 El audit log no guarda `correlation_id`
+
+`src/features/admin/data/admin-mutation.ts:167-178` y `src/features/payments/lib/qr-bob.ts:72-84` insertan en `audit_log` sin correlación. Un incidente no se puede atar a los logs de aplicación: se pierde el puente audit ↔ application log.
+
+### B-09 🟡 Doble auditoría de la misma operación
+
+Confirmar un QR BOB desde Admin escribe **dos** filas para un solo hecho: `admin.qr_confirm` (`src/features/admin/application/confirm-qr-payment.ts:36`) y `payments.qr_bob.confirm` (`src/features/payments/lib/qr-bob.ts:73`). Conciliable por `entity_id` + `action`, pero infla el audit y confunde el conteo de acciones de dinero.
+
+### B-10 🟡 DSN de test con puerto prohibido en documentación
+
+`specs/cuenta/archive.md:84,93,230` documentan `...@127.0.0.1:5434/...`. El gate tiene un patrón explícito contra `5434` (puerto único `5433`); el documento induce al error.
+
+---
+
+## C. Errores y logs
+
+### C-01 🟠 No existe el manejador global de errores
+
+No hay `src/instrumentation.ts` (sin `onRequestError`) ni `src/app/**/error.tsx` / `global-error.tsx`. Consecuencia verificada: las rutas que hacen `throw error` para lo no esperado (`password-reset/request:47`, `email-verification/confirm:42`) devuelven el 500 de Next — **sin `application/problem+json`, sin `code`, sin `correlationId` y sin log estructurado**. La constitución lo exige siempre (no es opt-in).
+
+### C-02 🟠 Errores internos disfrazados de 403
+
+Cinco rutas devuelven `FORBIDDEN` cuando el error **no** es de negocio:
+
+- `src/app/api/internal/jobs/email-tick/route.ts:55`
+- `src/app/api/cron/pagos-tick/route.ts:52`
+- `src/app/api/internal/jobs/fraud-tick/route.ts:51`
+- `src/app/api/internal/jobs/fulfillment-tick/route.ts:54`
+- `src/app/api/webhooks/binance-pay/route.ts:58-61`
+
+Es a la vez status incorrecto (debería ser 500/502/503 opaco) y **error tragado**: el `err` real nunca se loguea.
+
+### C-03 🟡 Falta de configuración del servidor devuelve 401/403 en vez de 5xx
+
+`email-tick:33`, `fulfillment-tick:31` (401), `fraud-tick:32`, `pagos-tick:27`, `binance-pay:28` (403) cuando falta `CRON_SECRET`/config. Un despliegue mal configurado se ve como "no autorizado", que manda a depurar la credencial equivocada.
+
+### C-04 🟡 Logs no estructurados en 11 rutas
+
+`console.error("orders create route failed", { correlationId, error })` (`orders/route.ts:44`, `quote:39`, `recover:31`, `[token]/route.ts:26`, `claim:34`, `link:29`, `payment:31`, `chat/conversations:49`, `[id]/close:20`, `[id]/refund-requests:29`, `entrega/actions/run-admin-action.ts:110`): string + objeto anidado, no JSON de una línea con atributos planos. Rompe el filtrado por campo en cualquier backend de logs.
+
+### C-05 ✅ Timeouts en la mayoría de las salidas
+
+`zonamovie` (`http-zonamovie-client.ts:117-118`, `AbortController`), `turnstile` (`verify.ts:52-53`), Binance (`binance-client.ts:57`, `AbortSignal.timeout(15_000)`). 🟡 SMTP no fija timeout propio (`transactional-email.ts:87-99` delega en el transport inyectado).
+
+### C-06 🟡 El correo de reembolso nunca lleva `orderCode`
+
+`src/features/payments/lib/refund-notification.ts:41-49` no encola `orderCode`; `src/features/checkout/lib/email/refund-state-email.ts:226-230` no lo pasa. La plantilla lo soporta (`transactional-email.ts:41,127-131`) pero **el dato no llega**: el usuario recibe "Estado de tu solicitud" sin saber de qué pedido.
+
+### C-07 🟡 Camino 200 del `email-tick` sin prueba
+
+`runRefundEmailTick` devuelve `{ claimed, sent, … }` y la ruta responde `{ data: result }` (`email-tick/route.ts:47-50`), pero no hay test del endpoint completo con un job real encolado (solo del worker y del outbox).
+
+### C-08 ✅ Eventos de seguridad registrados
+
+`src/lib/account/security-log.ts:29` y `src/lib/log/security-event.ts:16` registran `authz_denied`, `authn_missing`, `rate_limited`, `password_reset_requested`, etc., sin PII ni secretos (el tipo lo impide). 🟡 Duplicación de dos sumideros con formatos distintos (`level: security` vs `type: security`).
+
+---
+
+## D. Deuda técnica
+
+### D-01 🔴 `updateVariant` escribe el `id` en `input_schema` (bug de placeholder)
+
+`src/features/admin/data/catalog-admin-ops.ts:358`:
+
+```ts
+const sql = set.sql.replace(/\binput_schema = (\$\d+)/, "input_schema = $1::jsonb");
+```
+
+`buildSet(entries, 2)` numera desde **`$2`**, y los params son `[input.id, ...set.params]`, así que `$1` **es el id**. El `replace` reescribe `input_schema = $N` por `input_schema = $1::jsonb` → intenta meter un UUID en una columna `jsonb`. Cualquier `updateVariant` con `inputSchema` (permitido por `catalog-schemas.ts:144`) falla con `invalid input syntax for type json`. La ruta correcta ya existe en el create (`:315`, `$${i + 1}::jsonb`).
+
+### D-02 🟠 Inventario: búsqueda en cliente sobre la página cargada
+
+`src/features/admin/components/admin-inventory-view.tsx:169-175` define `globalFilterFn` que filtra **en memoria** los `rows` ya cargados. Con paginación keyset de 50 (`:13`) el usuario busca y "no encuentra" variantes que existen en la página 2. Falta búsqueda server-side con debounce (constitución → Frontend: componentes de datos).
+
+### D-03 🟠 El selector de variante del import solo ve la página cargada
+
+`admin-inventory-view.tsx:117-122` arma las opciones del modal desde `rows` (la página actual), no desde el catálogo completo. Importar códigos para una variante de la página 2 es imposible desde la UI.
+
+### D-04 🟠 `voidStockUnitAction` no tiene UI
+
+`src/features/admin/actions/void-stock-unit.ts:7` existe y está probada, pero **ningún componente la importa**: la anulación de unidades no se puede ejecutar desde la pantalla.
+
+### D-05 🟡 `BLOQUEADO-U4-REFUND` quedó obsoleto tras el merge de Pagos
+
+`specs/admin/STATUS.md:109` y `specs/admin/tasks.md:31,214` afirman que `approveRefundRequest`/`rejectRefundRequest` **no existen**. Con `feat/pagos-reembolsos-app` mergeada sí existen, y Admin ya delega en ellas (`src/features/admin/application/approve-refund.ts`). El bloqueo debe reconciliarse (spec sellada → **enmienda**, §F).
+
+### D-06 🟡 Comentario obsoleto en un test
+
+`tests/pagos/refund-notification.test.ts:5-7`: *"el worker real y la plantilla `pagos.refund_state` son de Checkout y todavía no existen"*. Ambos existen (`email-tick` + `transactional-email.ts`).
+
+### D-07 🟡 Fechas futuras fijas en tests de Admin
+
+`tests/admin/refund-queue.test.ts:175-186,220-251,300` y `tests/admin/orders-list.test.ts:108-110,172` siembran `2030-*`. Sobre una BD compartida y con consultas que comparan contra `now()`, el fixture deja de ser determinista cuando el reloj se acerque y ordena por un futuro que ninguna regla de negocio contempla. Debería derivarse de un reloj congelado / offsets relativos.
+
+### D-08 🟡 Flake de `AC-R1/R2` (`tests/cuenta/runtime.integration.test.ts:667`)
+
+Hipótesis con evidencia: `nextIp()` (`:61-64`) cicla **250 IPs** (`ipCounter % 250`) mientras el limitador de reset es estado **en memoria del proceso** (`src/lib/rate-limit/memory-rate-limit.ts`). Cuando el archivo ejecuta suficientes casos —o el runner reutiliza el proceso— se repite una IP ya consumida en la ventana y el UC lanza `RATE_LIMITED`, que el test no espera. Confirmar con corridas repetidas antes de tocar; el fix correcto es IP única por test (UUID/`randomInt`), no ampliar la ventana.
+
+### D-09 🟡 `test:storefront` no es gate del recibo
+
+`npm run test:storefront` existe (`package.json`) y `.cursor/sdd.receipt.json` **no lo incluye** (verificado). El pedido autoriza editar ese archivo **solo** para agregarlo.
+
+### D-10 🟡 Warnings de lint de TanStack Table (4)
+
+Todos en `src/features/admin/components/data-table.tsx` (`~248`, `416`): `react-hooks/incompatible-library` — React Compiler omite memoizar por la API de `useReactTable`.
+
+### D-11 🟡 `MODULE_TYPELESS_PACKAGE_JSON`
+
+Los `.ts` de test se re-parsean como ESM en cada corrida (warning en `test:acceso`). Arreglo = `"type": "module"` en `package.json`, que cambia la resolución de **todo** el repo: solo se aplica si `typecheck`+`lint`+14 gates siguen verdes.
+
+### D-12 🟡 156 warnings `features-se-consumen-por-indice` — **no hay arreglo barato**
+
+`node .cursor/scripts/sdd/arch-guard.mjs src` → `541 módulos, 2034 dependencias, 0 errores, **156 warnings**`. **Ninguna** de las 16 features tiene `index.ts`, así que "exportar por índice" exige crear 16 barrels y reescribir imports en cadena, con riesgo de ciclos. La propia regla en `.cursor/dependency-cruiser.cjs:38-43` declara el freeze. Se deja documentado en vez de hacer un refactor masivo no pedido (§F).
+
+### D-13 🟡 Hueco de migraciones
+
+`main` tiene `0007 → 0009 → 0010 → 0011 → 0013`: `0008_vemper` recién entra con el merge de proveedores y **`0012` no existe en ninguna ref** (`git log --all --diff-filter=A -- 'db/migrations/0012*'` → vacío). No rompe dbmate, pero un número faltante sin explicación invita a colisiones futuras.
+
+---
+
+## E. E2E (Playwright)
+
+**No ejecutado — bloqueado por precondiciones, no por falta de ganas:**
+
+1. `playwright` **no está instalado** (ni binario ni dependencia). Instalarlo es dependencia nueva + descarga de navegadores; la constitución prohíbe agregar dependencias sin pedido explícito (el pedido menciona Playwright, pero no autoriza instalar ni fijar versión).
+2. No hay **seed reproducible** de catálogo/inventario ni doble de pasarela para "compra con pago y entrega": el flujo real depende de QR BOB/Binance y de SMTP (`getTransactionalEmailPort`), que exigen secretos que no puedo tocar.
+3. La BD de test existe y migra (`test:pg` verde), que es la base para montarlo.
+
+Propuesta concreta para la próxima sesión: fijar versión de `@playwright/test`, un `seed-e2e.mjs` sobre `playnex_auditoria_test`, dobles de `QrBobPort`/SMTP ya inyectables (los puertos existen), y tres specs (`compra`, `reembolso-por-item`, `admin`). Los puertos inyectables son la razón por la que esto es viable sin tocar producción.
+
+---
+
+## F. Lo que no se corrige acá (y por qué)
+
+| Ítem | Motivo | Salida |
+|---|---|---|
+| A-02, A-03, A-05, A-06, D-05, D-07(storefront) | specs **selladas** y señal del gate: editar invalida `sha256` | `specs/**/ENMIENDA-*.md` con propuesta concreta |
+| D-12 | refactor de 16 barrels + imports | spec propia; el freeze ya está declarado en el cruiser |
+| E | dependencia nueva + seed + dobles | plan de §E para sesión dedicada |
+| D-08 | requiere reproducir el flake con corridas repetidas | hipótesis + fix propuesto en D-08 |
+
+---
+
+## G. Resumen por severidad
+
+| Severidad | Cantidad | Ítems |
+|---|---|---|
+| 🔴 | 1 | D-01 |
+| 🟠 | 12 | A-01, A-02, A-03, B-02, B-03, B-08, C-01, C-02, D-02, D-03, D-04, C-06 |
+| 🟡 | 15 | A-04..A-06, B-04, B-07, B-09, B-10, C-03..C-05, C-07, D-05..D-13 |
+| 🟢 | 3 | A-07, B-01, C-08 (parcial) |
