@@ -1,23 +1,34 @@
 import type { ReactNode } from "react";
-import { adminMocks } from "../../../../data/admin";
-import { AdminGuard } from "@/features/admin/components/admin-guard";
-import { AdminSessionProvider } from "@/features/admin/components/admin-session-context";
+import { redirect } from "next/navigation";
 import { AdminShell } from "@/features/admin/components/admin-shell";
+import { getPool } from "@/lib/db/pool";
+import { getSession } from "@/lib/session/get-session";
 
 type AdminRouteLayoutProps = {
   children: ReactNode;
 };
 
-export default function AdminRouteLayout({ children }: AdminRouteLayoutProps) {
-  const { session } = adminMocks;
+type AdminUserRow = { full_name: string | null; email: string };
+
+export default async function AdminRouteLayout({
+  children,
+}: AdminRouteLayoutProps) {
+  const session = await getSession();
+  if (!session) redirect("/login");
+  if (session.role !== "admin") redirect("/");
+
+  const { rows } = await getPool().query<AdminUserRow>(
+    `SELECT full_name, email::text AS email FROM users WHERE id = $1`,
+    [session.userId],
+  );
+  const row = rows[0];
+  if (!row) redirect("/login");
 
   return (
     <div className="flex min-h-full flex-1 flex-col bg-bg text-text">
-      <AdminSessionProvider user={session.user} theme={session.theme}>
-        <AdminGuard>
-          <AdminShell>{children}</AdminShell>
-        </AdminGuard>
-      </AdminSessionProvider>
+      <AdminShell user={{ nombre: row.full_name ?? row.email, email: row.email }}>
+        {children}
+      </AdminShell>
     </div>
   );
 }
