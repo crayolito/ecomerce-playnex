@@ -39,6 +39,16 @@ export function BannerClockIcon({ className }: IconProps) {
   );
 }
 
+export function BannerAlertIcon({ className }: IconProps) {
+  return (
+    <svg {...base(className, 28)}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 8v5" />
+      <path d="M12 16.5v.01" />
+    </svg>
+  );
+}
+
 export function TipCheckIcon({ className }: IconProps) {
   return (
     <svg {...base(className, 18)}>

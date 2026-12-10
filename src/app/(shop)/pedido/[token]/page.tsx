@@ -1,27 +1,23 @@
 import { Suspense } from "react";
-import {
-  getOrderConfirmationById,
-  orderConfirmationMocks,
-} from "../../../../../data/order-confirmation";
+import { notFound } from "next/navigation";
 import { shopHomeMocks } from "../../../../../data/shop-home";
 import { OrderAccessPanel } from "@/features/checkout/components/order-access-panel";
-import { getOrderByAccessToken } from "@/features/checkout/lib/order-access";
+import { readOrderStateWithDelivery } from "@/features/checkout/lib/order-read";
 import { getOrderDeliveryView } from "@/features/entrega/application/get-order-delivery-view";
 import { OrderDeliverySection } from "@/features/entrega/components/order-delivery-section";
-import { OrderConfirmationView } from "@/features/order-confirmation/components/order-confirmation-view";
-import { OrderNotFound } from "@/features/order-confirmation/components/order-not-found";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
 import { getPool } from "@/lib/db/pool";
 import { BusinessError } from "@/lib/errors/problem";
 
 type PedidoPageProps = {
-  params: Promise<{ id: string }>;
+  params: Promise<{ token: string }>;
 };
 
 /**
- * Confirmación de pedido (UI + mock).
- * Suspense alrededor de `params` es requisito de cacheComponents.
+ * Seguimiento del pedido por token (AC-SF-14/15). El RSC resuelve el estado real; el
+ * panel del cliente lo refresca cada 5 s. Suspense alrededor de `params` es requisito
+ * de cacheComponents.
  */
 export default function PedidoPage({ params }: PedidoPageProps) {
   const {
@@ -61,44 +57,30 @@ export default function PedidoPage({ params }: PedidoPageProps) {
 }
 
 async function PedidoBody({ params }: PedidoPageProps) {
-  const { id } = await params;
+  const { token } = await params;
 
-  // Token opaco de acceso (base64url largo) → panel real; ids mock cortos → confirmación UI.
-  if (id.length >= 20) {
-    let live;
-    let delivery: Awaited<ReturnType<typeof getOrderDeliveryView>>;
-    try {
-      live = await getOrderByAccessToken(getPool(), decodeURIComponent(id));
-      delivery = await getOrderDeliveryView({ token: decodeURIComponent(id) });
-    } catch (err) {
-      if (err instanceof BusinessError) return <OrderNotFound />;
-      throw err;
-    }
-    return (
-      <div className="flex flex-col gap-4">
-        <OrderAccessPanel
-          token={id}
-          initial={{
-            publicCode: live.publicCode,
-            status: live.status,
-            total: live.total,
-            currency: live.currency,
-            expiresAt: live.expiresAt,
-            updatedAt: live.updatedAt,
-          }}
-        />
-        <OrderDeliverySection view={delivery} />
-      </div>
-    );
+  let delivery;
+  let state;
+  try {
+    // `params` ya viene decodificado por Next: no se decodifica dos veces.
+    // Único lector de ítems (Entrega): el mismo DTO alimenta la sección y el panel.
+    delivery = await getOrderDeliveryView({ token });
+    state = await readOrderStateWithDelivery({
+      db: getPool(),
+      token,
+      deliveryItems: delivery.items,
+    });
+  } catch (error) {
+    // Token desconocido o malformado: 404 genérica, sin distinguir "no existe" (AC-SF-15).
+    if (error instanceof BusinessError) notFound();
+    throw error;
   }
 
-  const order = getOrderConfirmationById(id);
-  if (!order) return <OrderNotFound />;
   return (
-    <OrderConfirmationView
-      order={order}
-      usageTips={orderConfirmationMocks.usageTips}
-    />
+    <div className="flex flex-col gap-4">
+      <OrderAccessPanel token={token} initial={state} />
+      <OrderDeliverySection view={delivery} />
+    </div>
   );
 }
 
