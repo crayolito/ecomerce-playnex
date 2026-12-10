@@ -294,4 +294,4 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias cargadas: [database/SKILL.md, database/schema/notes.md, database/runtime/topology.md, test-infra/SKILL.md, nextjs-reference/references/deploy-runtime.md, backend-reference/references/data-safety.md, backend-reference/references/jobs-scheduling.md, constitution-codigo.mdc, constitution-fases.mdc, specs/base/explore.md]
 
-Aprobado por dev: 2026-12-02 sha256:004c56d606e9
+Aprobado por dev: 2026-12-10 sha256:1d555c8e3ed7
