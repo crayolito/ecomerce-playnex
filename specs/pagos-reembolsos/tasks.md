@@ -83,6 +83,9 @@
 - [ ] **T3.5 — `adminMarkRefundDone` (approved → done)**: aceptar `requested|approved` (firma intacta), seguir exigiendo `external_ref` y `destination='original_method'`; `done` ⇒ `alreadyDone` (D1); encolar el job `refund:<id>:done`.
   - **Verifica:** `npm run test:pagos`.
   - **AC:** AC-R-06b, AC-R-10b.
+- [ ] **T3.6 — `createRefund` con solicitud activa (DP-1 cerrada, design §5.5)**: en `refunds.ts`, mismo lock `orders → refunds` y por ítem: sin fila ⇒ alta `done`; `requested` ⇒ `UPDATE … done` + ledger `refund_credit` con `idempotency_key='refund:<id>'` (solo con usuario); `approved` ⇒ `UPDATE … done` **sin** ledger; `done` ⇒ no-op; `audit_log refund.done` `actor_type='system'`; job `refund:<id>:done` en la misma TX. Firma **intacta**.
+  - **Verifica:** `npm run test:pagos`.
+  - **AC:** AC-R-22.
 
 **Commit U3** — pathspec: `src/features/payments/lib/approve-refund.ts`, `src/features/payments/lib/refunds.ts`, `tests/pagos/refund-approval.test.ts`
 
@@ -115,13 +118,15 @@
 ## U6 — Cierre de la fase
 
 - [ ] **T6.1 — Regresión**: `npm run test:pagos` completo con `tests/pagos/refunds.test.ts` (asserts actualizados solo por AC-R-20: fila global → Σ por ítem) y `npm run test:antifraud` (reject-hold con reutilización de AC-R-22, exento del tope).
-- [ ] **T6.1b — `rejectHold` con solicitud activa (DP-1 cerrada)**: `tests/pagos/refunds.test.ts` + `tests/antifraude/reject-hold` — ítem con `requested` de **usuario** ⇒ **1** fila (`requested→done`), **1** asiento `refund_credit`, **0** inserciones nuevas; ítem con `requested` de **invitado** ⇒ `done` sin ledger; ítem con `approved` ⇒ `done` **sin** ledger nuevo y sin segunda fila; ítem `done` ⇒ no-op; ítem sin fila ⇒ alta como hoy; dos rechazos concurrentes del mismo pedido ⇒ un solo efecto (lock `orders → refunds`).
+- [ ] **T6.1b — Integración del rechazo de hold (DP-1 cerrada, AC-R-22 + AC-A3)**: `tests/antifraude/reject-hold` — ítem con `requested` de **usuario** ⇒ **1** fila (`requested→done`), **1** asiento `refund_credit`, **0** inserciones nuevas; `requested` de **invitado** ⇒ `done` sin ledger; `approved` ⇒ `done` sin ledger nuevo y sin segunda fila; `done` ⇒ no-op; sin fila ⇒ alta; dos rechazos concurrentes del mismo pedido ⇒ un solo efecto (lock `orders → refunds`).
   - **AC:** AC-R-22.
 - [ ] **T6.1c — Migración `0013` (DP-2 cerrada)**: `db/migrations/0013_pagos_refund_item_not_null.sql` con `CHECK (order_item_id IS NOT NULL) NOT VALID` (sin backfill, sin `VALIDATE`), `down` = `DROP CONSTRAINT`; up/down en `playnex_test` **después** de AC-R-22; insert sin ítem ⇒ falla; filas históricas `NULL` siguen legibles.
   - **AC:** AC-R-18(g).
 - [ ] **T6.2 — Outbox de notificación (AC-R-10b/10c)**: `tests/pagos/refund-notification.test.ts` — cada transición (`requested/approved/done/rejected`) inserta **1** job en `jobs` en la misma TX con `dedup_key='refund:<id>:<status>'`; repetir no duplica (`uq_jobs_dedup`); el worker falso consume el job y llama a `TransactionalEmail` una vez; el payload no lleva el motivo interno ni token; fallo del `INSERT` del job revierte la transición.
   - **AC:** AC-R-10b, AC-R-10c.
 - [ ] **T6.3 — Verify**: `npm run sdd:verify` verde sobre el árbol final; `npm run sdd:arch`.
+
+**Commit U6** — pathspec: `db/migrations/0013_pagos_refund_item_not_null.sql`, `tests/pagos/refunds.test.ts`, `tests/pagos/refund-notification.test.ts`
 
 ## Dependencias que deben resolverse ANTES de aplicar
 

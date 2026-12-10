@@ -353,7 +353,7 @@ Los **9 códigos nuevos** se agregan a `ERROR_HTTP_STATUS` y `defaultTitleForCod
 
 - **No** está en `## Paths in scope` de esta spec **a propósito**: `codes.ts` lo editan varias fases (Admin ORD, Entrega-Chat, Pagos); si esta spec lo reclamara, cualquier commit de otra fase quedaría validado contra ella. La **edición** la hace la unidad de apply que reclame el archivo y la declara en su propio scope.
 - El **contrato** de códigos sí queda fijado en §6. La **edición** se hace en la unidad de apply que reclame el archivo; esa unidad (o la spec que la cubre) debe declararlo en su `## Paths en scope`.
-- **Riesgo declarado:** hoy `specs/admin/spec.md` **no tiene** `## Paths en scope` (verificado), así que ningún commit de Admin pasaría el gate. Se reporta como bloqueo de `specs/admin`, no se compensa con prosa.
+- **Riesgo cerrado:** `specs/admin/spec.md` **sí tiene** `## Paths en scope` (verificado 2026-12-10), así que los commits de Admin pasan el gate; no queda bloqueo por prosa.
 
 ## 8. Mapa de tests
 
