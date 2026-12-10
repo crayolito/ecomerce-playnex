@@ -24,6 +24,7 @@ const AUTHZ_MATRIX: ReadonlySet<string> = new Set([
   "addFraudBlockedIpAction", "removeFraudBlockedIpAction",
   "addFraudBlockedDomainAction", "removeFraudBlockedDomainAction",
   "updateSettingsAction", "readSettingsAction",
+  "updateLowStockThresholdAction", "updateSupportContactAction",
 ]);
 
 function exportedActionNames(): string[] {
