@@ -6,6 +6,7 @@
     "lint": "npm run lint",
     "arch": "node .cursor/scripts/sdd/arch-guard.mjs src",
     "unit": "npm run test:unit",
+    "test:vemper": "node scripts/run-vemper-tests.mjs",
     "test:pg": "npm run test:pg",
     "sdd-self-test": "node --test .cursor/scripts/sdd/*.test.mjs",
     "test:entrega": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:entrega\"",
