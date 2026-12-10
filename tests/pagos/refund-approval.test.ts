@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import type { Pool, PoolClient } from "pg";
+import { z } from "zod";
 import {
   ensureSchemaOnce,
   isHappyPathAvailable,
@@ -16,11 +17,18 @@ import {
 import {
   REFUND_ACTION_NOT_ALLOWED,
   REFUND_ALREADY_PROCESSED,
+  REFUND_ITEM_NOT_IN_ORDER,
   REFUND_NOT_FOUND,
   REFUND_REJECT_REASON_REQUIRED,
+  FORBIDDEN,
+  UNAUTHENTICATED,
   VALIDATION_FAILED,
 } from "../../src/lib/errors/codes.ts";
 import { BusinessError } from "../../src/lib/errors/problem.ts";
+import {
+  runAdminMutation,
+  type AdminDeps,
+} from "../../src/features/admin/data/admin-mutation.ts";
 import { addDecimals } from "../../src/features/payments/lib/refund-state.ts";
 import { approveRefundRequest } from "../../src/features/payments/lib/approve-refund.ts";
 import {
@@ -1060,6 +1068,207 @@ test(
         rows.rows.map((row) => row.status),
         ["rejected", "requested"],
       );
+    });
+  },
+);
+
+/** Deps mínimas: `runAdminMutation` abre TX con BEGIN/COMMIT → savepoints del test. */
+function adminDeps(
+  c: PoolClient,
+  role: "admin" | "customer" | null,
+  userId?: string,
+): AdminDeps {
+  const wrapper = {
+    query: (text: string, params?: unknown[]) => {
+      if (text === "BEGIN") return c.query("SAVEPOINT u5_security");
+      if (text === "COMMIT") return c.query("RELEASE SAVEPOINT u5_security");
+      if (text === "ROLLBACK") return c.query("ROLLBACK TO SAVEPOINT u5_security");
+      return c.query(text, params);
+    },
+    release: () => {},
+  };
+  return {
+    getSession: async () =>
+      role === null ? null : { userId: userId ?? randomUUID(), role },
+    getIp: async () => "127.0.0.1",
+    pool: {
+      connect: async () => wrapper,
+      query: (text: string, params?: unknown[]) => c.query(text, params),
+    } as unknown as AdminDeps["pool"],
+    invalidate: () => {},
+  };
+}
+
+const approveSpec = {
+  action: "payments.refund.approve",
+  entityType: "refund",
+  invalidate: null,
+  schema: z.object({
+    refundId: z.string().uuid(),
+    destination: z.enum(["wallet", "original_method"]),
+  }),
+};
+
+test(
+  "Seguridad: sin sesión ⇒ 401 y rol no admin ⇒ 403 sin ejecutar la mutación",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      let calls = 0;
+      const mutate = async () => {
+        calls += 1;
+        return { entityId: null, before: null, after: null, data: null };
+      };
+      const raw = {
+        refundId: randomUUID(),
+        destination: "original_method",
+      };
+
+      const anonymous = await runAdminMutation(adminDeps(c, null), raw, {
+        ...approveSpec,
+        mutate,
+      });
+      assert.equal(anonymous.ok, false);
+      if (anonymous.ok) return;
+      assert.equal(anonymous.error.code, UNAUTHENTICATED);
+
+      const customer = await runAdminMutation(adminDeps(c, "customer"), raw, {
+        ...approveSpec,
+        mutate,
+      });
+      assert.equal(customer.ok, false);
+      if (customer.ok) return;
+      assert.equal(customer.error.code, FORBIDDEN);
+      assert.equal(calls, 0);
+    });
+  },
+);
+
+test(
+  "Seguridad: refundId inexistente ⇒ REFUND_NOT_FOUND (404) sin filtrar datos",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const admin = await seedUser(c, "admin");
+      for (const call of [
+        () =>
+          approveRefundRequest(c, {
+            refundId: randomUUID(),
+            actorUserId: admin,
+            destination: "original_method",
+            ip: null,
+          }),
+        () =>
+          rejectRefundRequest(c, {
+            refundId: randomUUID(),
+            actorUserId: admin,
+            reason: "x",
+            ip: null,
+          }),
+      ]) {
+        await assert.rejects(
+          call,
+          (err: unknown) =>
+            err instanceof BusinessError && err.code === REFUND_NOT_FOUND,
+        );
+      }
+    });
+  },
+);
+
+test(
+  "Seguridad IDOR: orderItemId de otro pedido ⇒ REFUND_ITEM_NOT_IN_ORDER, sin fila nueva",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const userId = await seedUser(c);
+      const own = await seedFixture(c, {
+        userId,
+        lineTotals: ["5.00"],
+        paidBob: "5.00",
+      });
+      const foreign = await seedFixture(c, {
+        userId,
+        lineTotals: ["5.00"],
+        paidBob: "5.00",
+      });
+
+      await assert.rejects(
+        () =>
+          requestRefund(
+            c,
+            {
+              conversationId: own.conversationId,
+              orderId: own.orderId,
+              orderItemId: foreign.itemIds[0],
+              reason: "ajeno",
+              requestedByUserId: userId,
+            },
+            released,
+          ),
+        (err: unknown) =>
+          err instanceof BusinessError &&
+          err.code === REFUND_ITEM_NOT_IN_ORDER,
+      );
+      const rows = await c.query(
+        `SELECT 1 FROM refunds WHERE order_id = $1`,
+        [own.orderId],
+      );
+      assert.equal(rows.rowCount, 0);
+    });
+  },
+);
+
+test(
+  "Seguridad: campo extra en el body se ignora (no cambia el estado)",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const userId = await seedUser(c);
+      const fixture = await seedFixture(c, {
+        userId,
+        lineTotals: ["8.00"],
+        paidBob: "8.00",
+      });
+      const refundId = await seedRequested(c, fixture, {
+        requestedByUserId: userId,
+      });
+      const admin = await seedUser(c, "admin");
+
+      const out = await runAdminMutation(
+        adminDeps(c, "admin", admin),
+        {
+          refundId,
+          destination: "original_method",
+          status: "done",
+          amountBob: "0.01",
+          approved_by: admin,
+        },
+        {
+          ...approveSpec,
+          mutate: async (db, input, actor) => {
+            const data = await approveRefundRequest(db, {
+              refundId: input.refundId,
+              actorUserId: actor.userId,
+              destination: input.destination,
+              ip: null,
+            });
+            return { entityId: data.refundId, before: null, after: null, data };
+          },
+        },
+      );
+      assert.equal(out.ok, true, JSON.stringify(out));
+
+      const row = await c.query<{ status: string; approved_by: string }>(
+        `SELECT status, approved_by FROM refunds WHERE id = $1`,
+        [refundId],
+      );
+      assert.equal(row.rows[0].status, "approved");
+      assert.equal(row.rows[0].approved_by, admin);
     });
   },
 );
