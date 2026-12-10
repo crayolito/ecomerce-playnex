@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { toast } from "@/components/toast";
 import { defaultTitleForCode } from "@/lib/errors/codes";
@@ -7,7 +8,7 @@ import { updateFraudSettingsAction } from "../actions/update-fraud-settings";
 import { updateLowStockThresholdAction, updateSupportContactAction } from "../actions/update-settings";
 import type { ConfigOverview } from "../data/settings";
 import { FRAUD_SETTINGS_FIELDS } from "../lib/fraud-settings-fields";
-import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_PAGE_CLASS } from "../lib/admin-ui";
+import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_LINK_CLASS, ADMIN_PAGE_CLASS } from "../lib/admin-ui";
 import type { FraudSettingsDTO, FraudSettingsPatch } from "../ports/fraud-settings-port";
 import { ConfigAlert, ConfigCard, ConfigField } from "./admin-config-cards";
 import { AdminConfigOwnership } from "./admin-config-ownership";
@@ -198,6 +199,17 @@ export function AdminConfigView({ overview, fraudSettings }: { overview: ConfigO
             <p className="text-xs text-muted">Se envían las 25 columnas editables; id, updated_by y updated_at los fija el servidor.</p>
           </div>
         </form>
+      </ConfigCard>
+
+      <ConfigCard title="Operación"
+        description="La decisión de los reembolsos se toma en su pantalla dueña; acá no se ejecuta ninguna.">
+        <p className="text-sm leading-relaxed text-text">
+          Cola de solicitudes y devoluciones a coordinar:{" "}
+          <Link href="/admin/pedidos/reembolsos" className={ADMIN_LINK_CLASS}>Pedidos · Reembolsos</Link>
+        </p>
+        <p className="text-sm leading-relaxed text-muted">
+          Cada solicitud se decide por ítem (saldo o devolución manual). El dinero lo ejecuta Pagos.
+        </p>
       </ConfigCard>
 
       <AdminConfigOwnership />

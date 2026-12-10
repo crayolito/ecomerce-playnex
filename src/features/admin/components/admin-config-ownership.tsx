@@ -11,6 +11,7 @@ const OWNERSHIP: ReadonlyArray<{ setting: string; owner: string; href: string }>
   { setting: "Redondeo de precio, descuento de reseller y margen mínimo", owner: "Catálogo y precios (0003)", href: "/admin/productos" },
   { setting: "Alerta de entrega manual y TTL de reserva", owner: "Entrega / Checkout", href: "/admin/entregas-manuales" },
   { setting: "Saldo del proveedor", owner: "Pagos", href: "/admin/pedidos" },
+  { setting: "Solicitudes de reembolso (decisión)", owner: "Pedidos · Reembolsos", href: "/admin/pedidos/reembolsos" },
   { setting: "Umbral de bajo stock por variante", owner: "Catálogo", href: "/admin/productos" },
 ];
 
