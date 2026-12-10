@@ -27,6 +27,12 @@ const AUTHZ_MATRIX: ReadonlySet<string> = new Set([
   "updateLowStockThresholdAction", "updateSupportContactAction",
   "confirmQrBobPaymentAction",
   "listPendingQrPaymentsAction",
+  "listOrdersAction",
+  "getOrderAction",
+  "clearOrderAttentionAction",
+  "listRefundQueueAction",
+  "approveRefundToWalletAction", "approveRefundToOriginalMethodAction",
+  "adminMarkRefundDoneAction", "rejectRefundAction",
 ]);
 
 function exportedActionNames(): string[] {

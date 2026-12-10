@@ -1,8 +1,9 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { listOrders } from "@/features/admin/application/list-orders";
 import { listPendingQrPayments } from "@/features/admin/application/list-pending-qr-payments";
 import { ConfigAlert } from "@/features/admin/components/admin-config-cards";
-import { AdminOrdersView } from "@/features/admin/components/admin-orders-view";
+import { AdminOrdersTable } from "@/features/admin/components/admin-orders-table";
 import { AdminPendingQrPanel } from "@/features/admin/components/admin-pending-qr-panel";
 import { adminDeps } from "@/features/admin/data/admin-runtime";
 import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
@@ -53,10 +54,24 @@ async function PendingQrData() {
   );
 }
 
+async function OrdersData() {
+  const result = await listOrders(adminDeps());
+  if (!result.ok) {
+    return (
+      <div className={ADMIN_PAGE_CLASS}>
+        <ConfigAlert tone="error">
+          No se pudo cargar el listado de pedidos ({result.error.code}: {defaultTitleForCode(result.error.code)} · ref. {result.error.correlationId}).
+        </ConfigAlert>
+      </div>
+    );
+  }
+  return <AdminOrdersTable initial={result.data} />;
+}
+
 /**
- * `/admin/pedidos` (AC-ORD-17). Authz en servidor como defensa en profundidad sobre el
- * layout: sin sesión `/login`, rol no-admin `/`. La pestaña QR se carga con la lectura
- * real; la tabla de pedidos sigue siendo el mock de U5 y no se toca.
+ * `/admin/pedidos` (AC-ORD-1..3, AC-ORD-17). Authz en servidor como defensa en
+ * profundidad sobre el layout: sin sesión `/login`, rol no-admin `/`. La tabla
+ * de pedidos y la pestaña "Pagos por confirmar" leen datos reales.
  */
 export default async function AdminPedidosPage() {
   const session = await getSession();
@@ -71,7 +86,7 @@ export default async function AdminPedidosPage() {
         </Suspense>
       </div>
       <Suspense fallback={<OrdersFallback />}>
-        <AdminOrdersView />
+        <OrdersData />
       </Suspense>
     </>
   );

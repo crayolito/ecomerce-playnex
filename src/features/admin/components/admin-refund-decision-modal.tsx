@@ -1,0 +1,191 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import type { RefundQueueRowDTO } from "../application/list-refund-queue";
+import { AdminCloseIcon } from "./admin-nav-icons";
+
+export type RefundDecisionKind = "wallet" | "coordinate" | "done" | "reject";
+
+type DecisionCopy = {
+  title: string;
+  description: (row: RefundQueueRowDTO) => string;
+  confirm: string;
+};
+
+/** Copys AC-ORD-8/9/9b/10: la UI advierte que coordinar mueve dinero fuera del sistema. */
+export const REFUND_DECISION_COPY: Record<RefundDecisionKind, DecisionCopy> = {
+  wallet: {
+    title: "Acreditar a saldo",
+    description: (row) =>
+      `Se acredita ${row.amountBob} BOB al saldo del cliente registrado. El importe lo fijó Pagos al solicitar el reembolso; no se recalcula.`,
+    confirm: "Acreditar",
+  },
+  coordinate: {
+    title: "Coordinar devolución",
+    description: (row) =>
+      `La solicitud de ${row.amountBob} BOB queda aprobada y la transferencia se coordina fuera del sistema con el cliente. Ningún dinero se acredita automáticamente.`,
+    confirm: "Coordinar",
+  },
+  done: {
+    title: "Marcar devuelto",
+    description: (row) =>
+      `Confirmá que la devolución de ${row.amountBob} BOB ya se realizó. La solicitud pasa a devuelta y se notifica al cliente.`,
+    confirm: "Marcar devuelto",
+  },
+  reject: {
+    title: "Rechazar solicitud",
+    description: (row) =>
+      `La solicitud de ${row.amountBob} BOB queda rechazada sin mover dinero. El motivo queda en la auditoría y no se muestra al cliente.`,
+    confirm: "Rechazar",
+  },
+};
+
+type AdminRefundDecisionModalProps = {
+  open: boolean;
+  kind: RefundDecisionKind | null;
+  row: RefundQueueRowDTO | null;
+  pending: boolean;
+  error: string | null;
+  onClose: () => void;
+  onConfirm: (values: { externalRef: string; reason: string }) => void;
+};
+
+/**
+ * Confirmación con campos propios de cada acción (AC-ORD-9/9b/10). Bloqueante,
+ * Esc cancela y el foco entra al panel: mismo patrón que `AdminImportModal`.
+ */
+export function AdminRefundDecisionModal({
+  open,
+  kind,
+  row,
+  pending,
+  error,
+  onClose,
+  onConfirm,
+}: AdminRefundDecisionModalProps) {
+  const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [externalRef, setExternalRef] = useState("");
+  const [reason, setReason] = useState("");
+  const [lastKey, setLastKey] = useState<string | null>(null);
+  const key = open && kind && row ? `${kind}:${row.refundId}` : null;
+
+  // Al cambiar de acción o de solicitud, los campos arrancan vacíos (ajuste en render).
+  if (key !== lastKey) {
+    setLastKey(key);
+    setExternalRef("");
+    setReason("");
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    panelRef.current?.focus();
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (!open || !kind || !row) return null;
+
+  const copy = REFUND_DECISION_COPY[kind];
+  const externalRefRequired = kind === "done";
+  const confirmDisabled =
+    pending ||
+    (externalRefRequired && externalRef.trim().length === 0) ||
+    (kind === "reject" && reason.trim().length === 0);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex min-h-dvh items-center justify-center bg-bg/80 p-4 sm:p-6"
+      data-testid="refund-decision-modal"
+      data-kind={kind}
+    >
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="mx-auto w-full max-w-lg rounded-2xl border border-surface bg-surface p-5 shadow-elevate-lg outline-none sm:p-6"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h2 id={titleId} className="text-lg font-semibold text-text">{copy.title}</h2>
+            <p className="text-sm leading-relaxed text-muted">{copy.description(row)}</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Cerrar" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted">
+            <AdminCloseIcon />
+          </button>
+        </div>
+
+        <dl className="mt-4 grid gap-2 rounded-lg border border-surface bg-bg px-3 py-2 text-sm sm:grid-cols-2">
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-muted">Pedido</dt>
+            <dd className="tabular-nums text-text">{row.orderCode}</dd>
+          </div>
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-muted">Cliente</dt>
+            <dd className="text-text">{row.clientLabel}{row.clientEmail ? ` · ${row.clientEmail}` : ""}</dd>
+          </div>
+        </dl>
+
+        {kind === "coordinate" || kind === "done" ? (
+          <label className="mt-4 flex flex-col gap-1.5 text-sm">
+            <span className="text-xs font-medium uppercase tracking-wide text-muted">
+              Referencia de la transferencia {externalRefRequired ? "(obligatoria)" : "(opcional)"}
+            </span>
+            <input
+              value={externalRef}
+              onChange={(event) => setExternalRef(event.target.value)}
+              maxLength={120}
+              placeholder="Ej. TRF-2026-001"
+              className={ADMIN_INPUT_CLASS}
+            />
+          </label>
+        ) : null}
+
+        {kind === "reject" ? (
+          <label className="mt-4 flex flex-col gap-1.5 text-sm">
+            <span className="text-xs font-medium uppercase tracking-wide text-muted">Motivo (1..300)</span>
+            <textarea
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              maxLength={300}
+              rows={3}
+              placeholder="Por qué se rechaza (queda en la auditoría)"
+              className={ADMIN_INPUT_CLASS}
+            />
+          </label>
+        ) : null}
+
+        {error ? <p role="alert" className="mt-3 text-sm text-danger">{error}</p> : null}
+
+        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button type="button" onClick={onClose} className={ADMIN_SECONDARY_CTA_CLASS}>
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={() => onConfirm({ externalRef: externalRef.trim(), reason: reason.trim() })}
+            disabled={confirmDisabled}
+            className={ADMIN_CTA_CLASS}
+          >
+            {pending ? "Procesando…" : copy.confirm}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

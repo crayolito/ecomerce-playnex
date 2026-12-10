@@ -1,0 +1,260 @@
+"use client";
+
+import { useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
+import { listOrdersAction } from "../actions/orders";
+import type { OrderListDTO, OrderRowDTO, OrderStatus } from "../application/list-orders";
+import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import { formatOrderAmount, formatOrderDay } from "../lib/order-format";
+import { ConfigAlert } from "./admin-config-cards";
+import { AdminOrderDrawer } from "./admin-order-drawer";
+import { OrderStatusBadge } from "./admin-estado-badge";
+
+const STATUS_OPTIONS: { value: OrderStatus; label: string }[] = [
+  { value: "pending_payment", label: "Pendiente de pago" },
+  { value: "paid", label: "Pagado" },
+  { value: "fulfilling", label: "En preparación" },
+  { value: "completed", label: "Completado" },
+  { value: "expired", label: "Expirado" },
+  { value: "cancelled", label: "Cancelado" },
+];
+
+type Filters = {
+  status: OrderStatus | "";
+  currency: "" | "BOB" | "USD";
+  needsAttention: boolean;
+  email: string;
+};
+
+const EMPTY_FILTERS: Filters = { status: "", currency: "", needsAttention: false, email: "" };
+
+function buildInput(filters: Filters, cursor: string | null) {
+  return {
+    status: filters.status === "" ? undefined : filters.status,
+    currency: filters.currency === "" ? undefined : filters.currency,
+    needsAttention: filters.needsAttention ? true : undefined,
+    email: filters.email.trim() === "" ? undefined : filters.email.trim(),
+    cursor: cursor ?? undefined,
+    limit: 20 as const,
+  };
+}
+
+/**
+ * AC-ORD-1/3/17 — listado real con filtros por estado/moneda/atención/cliente,
+ * paginación keyset (sin huecos ni duplicados) y detalle lateral. Los datos
+ * filtrados los decide el servidor; el cliente solo refleja el DTO allowlisted.
+ */
+export function AdminOrdersTable({ initial }: { initial: OrderListDTO }) {
+  const [data, setData] = useState<OrderListDTO>(initial);
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [pending, setPending] = useState<Filters>(EMPTY_FILTERS);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [error, setError] = useState<{ code: string; correlationId: string } | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const [isPending, startTransition] = useTransition();
+  const announcementRef = useRef<HTMLParagraphElement>(null);
+  const liveId = useId();
+
+  const load = useCallback(
+    (nextFilters: Filters, cursor: string | null) => {
+      startTransition(async () => {
+        const result = await listOrdersAction(buildInput(nextFilters, cursor));
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+        setError(null);
+        setData(result.data);
+      });
+    },
+    [],
+  );
+
+  const handleSubmit = useCallback(
+    (event: React.FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      setFilters(pending);
+      load(pending, null);
+    },
+    [load, pending],
+  );
+
+  const handleClear = useCallback(() => {
+    setPending(EMPTY_FILTERS);
+    setFilters(EMPTY_FILTERS);
+    load(EMPTY_FILTERS, null);
+  }, [load]);
+
+  const handleNextPage = useCallback(() => {
+    if (data.nextCursor) load(filters, data.nextCursor);
+  }, [data.nextCursor, filters, load]);
+
+  /** Tras despejar la atención, vuelve a la primera página con los filtros vigentes. */
+  const handleAttentionCleared = useCallback(
+    (message: string) => {
+      setAnnouncement(message);
+      load(filters, null);
+    },
+    [filters, load],
+  );
+
+  useEffect(() => {
+    if (announcement === "") return;
+    const timer = window.setTimeout(() => setAnnouncement(""), 3000);
+    return () => window.clearTimeout(timer);
+  }, [announcement]);
+
+  const hasRows = data.items.length > 0;
+
+  return (
+    <section aria-labelledby={liveId} className="space-y-4 rounded-xl bg-surface p-4 shadow-elevate-sm sm:p-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 id={liveId} className="text-xl font-semibold tracking-tight text-text">Todos los pedidos</h2>
+          <p className="text-sm text-muted tabular-nums">{data.total} pedido(s) con estos filtros</p>
+        </div>
+        <button
+          type="button"
+          onClick={handleClear}
+          className={ADMIN_SECONDARY_CTA_CLASS}
+          disabled={isPending}
+        >
+          Limpiar filtros
+        </button>
+      </div>
+
+      {error ? (
+        <ConfigAlert tone="error">
+          No se pudo cargar el listado ({error.code} · ref. {error.correlationId}). Reintentá con “Limpiar filtros”.
+        </ConfigAlert>
+      ) : null}
+
+      <p ref={announcementRef} role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+
+      <form onSubmit={handleSubmit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Filtros de pedidos">
+        <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+          Estado
+          <select
+            value={pending.status}
+            onChange={(event) => setPending({ ...pending, status: event.target.value as Filters["status"] })}
+            className={ADMIN_INPUT_CLASS}
+          >
+            <option value="">Todos</option>
+            {STATUS_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+          Moneda
+          <select
+            value={pending.currency}
+            onChange={(event) => setPending({ ...pending, currency: event.target.value as Filters["currency"] })}
+            className={ADMIN_INPUT_CLASS}
+          >
+            <option value="">Todas</option>
+            <option value="BOB">BOB</option>
+            <option value="USD">USD</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+          Cliente (email)
+          <input
+            value={pending.email}
+            onChange={(event) => setPending({ ...pending, email: event.target.value })}
+            maxLength={254}
+            inputMode="email"
+            placeholder="buscar@ejemplo.test"
+            className={ADMIN_INPUT_CLASS}
+          />
+        </label>
+        <label className="flex min-h-11 items-center gap-2 self-end text-sm text-text">
+          <input
+            type="checkbox"
+            checked={pending.needsAttention}
+            onChange={(event) => setPending({ ...pending, needsAttention: event.target.checked })}
+            className="size-5 accent-action"
+          />
+          Solo con atención
+        </label>
+        <div className="sm:col-span-2 lg:col-span-4">
+          <button type="submit" disabled={isPending} className={ADMIN_CTA_CLASS}>
+            {isPending ? "Filtrando…" : "Aplicar filtros"}
+          </button>
+        </div>
+      </form>
+
+      {hasRows ? (
+        <>
+          <div className="overflow-x-auto rounded-lg border border-surface">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <caption className="sr-only">Pedidos con los filtros aplicados</caption>
+              <thead className="bg-bg text-xs uppercase tracking-wide text-muted">
+                <tr>
+                  <th scope="col" className="px-3 py-2 font-medium">Pedido</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Cliente</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Estado</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Total</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Fecha</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Atención</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((row) => (
+                  <OrderRow key={row.id} row={row} onSelect={() => setSelectedId(row.id)} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={handleNextPage}
+              disabled={data.nextCursor === null || isPending}
+              className={ADMIN_SECONDARY_CTA_CLASS}
+            >
+              Ver siguientes
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="rounded-lg border border-surface bg-bg px-3 py-6 text-center text-sm text-muted">
+          No hay pedidos con estos filtros.
+        </p>
+      )}
+
+      <AdminOrderDrawer
+        orderId={selectedId}
+        onClose={() => setSelectedId(null)}
+        onAttentionCleared={handleAttentionCleared}
+      />
+    </section>
+  );
+}
+
+function OrderRow({ row, onSelect }: { row: OrderRowDTO; onSelect: () => void }) {
+  const total = formatOrderAmount(row.total, row.currency);
+  return (
+    <tr className="border-t border-surface align-top">
+      <td className="px-3 py-2.5">
+        <button type="button" onClick={onSelect} className="text-left font-medium text-action hover:underline">
+          {row.publicCode}
+        </button>
+      </td>
+      <td className="px-3 py-2.5 text-text">{row.clientLabel || "Sin contacto"}</td>
+      <td className="px-3 py-2.5"><OrderStatusBadge status={row.status} /></td>
+      <td className="px-3 py-2.5 tabular-nums text-text">{total}</td>
+      <td className="px-3 py-2.5 tabular-nums text-muted">{formatOrderDay(row.createdAt)}</td>
+      <td className="px-3 py-2.5">
+        {row.needsAttention ? (
+          <span className="inline-flex items-center rounded-full bg-warning/15 px-2.5 py-1 text-xs font-medium text-warning">
+            Requiere revisión
+          </span>
+        ) : (
+          <span className="text-xs text-muted">—</span>
+        )}
+      </td>
+    </tr>
+  );
+}

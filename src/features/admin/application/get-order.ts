@@ -1,0 +1,100 @@
+import { z } from "zod";
+import { ORDER_NOT_FOUND } from "../../../lib/errors/codes";
+import { BusinessError } from "../../../lib/errors/problem";
+import {
+  runAdminRead,
+  type ActionResult,
+  type AdminDeps,
+} from "../data/admin-mutation";
+import { readOrderDetail } from "../data/order-detail";
+import { maskEmail } from "../lib/pii";
+import type { OrderStatus } from "./list-orders";
+
+/**
+ * Detalle del pedido (AC-ORD-2/6). Allowlist: sin `deliveries.content_enc`,
+ * `stock_units.payload_enc`, créditos ni `access_token_hash`. `failure_reason`
+ * es interno y solo se expone acá (nunca al cliente).
+ */
+export type OrderDetailDTO = {
+  order: {
+    id: string;
+    publicCode: string;
+    status: OrderStatus;
+    currency: string;
+    buyerType: string;
+    subtotal: string;
+    discountTotal: string;
+    total: string;
+    needsAttention: boolean;
+    createdAt: string;
+    paidAt: string | null;
+    completedAt: string | null;
+    expiresAt: string | null;
+    clientEmail: string;
+  };
+  items: {
+    id: string;
+    productTitle: string;
+    variantName: string;
+    quantity: number;
+    unitPrice: string;
+    lineTotal: string;
+    fulfillmentStatus: string;
+    failureReason: string | null;
+  }[];
+  payments: {
+    id: string;
+    methodCode: string;
+    status: string;
+    amountExpected: string;
+    currency: string;
+    createdAt: string;
+    confirmedAt: string | null;
+  }[];
+  /** Referencias (AC-ORD-6): la decisión vive en la cola, no en el detalle. */
+  refundIds: string[];
+  conversationId: string | null;
+};
+
+const inputSchema = z.strictObject({ orderId: z.uuid() });
+
+async function defaultEnterRequestScope(): Promise<void> {
+  const { connection } = await import("next/server");
+  await connection();
+}
+
+export async function getOrder(
+  deps: AdminDeps & { enterRequestScope?: () => Promise<void> },
+  input: { orderId: string },
+): Promise<ActionResult<OrderDetailDTO>> {
+  await (deps.enterRequestScope ?? defaultEnterRequestScope)();
+  return runAdminRead(deps, "orders.detail", async (db) => {
+    const parsed = inputSchema.safeParse(input);
+    if (!parsed.success) throw new BusinessError(ORDER_NOT_FOUND);
+    const row = await readOrderDetail(db, parsed.data.orderId);
+    if (!row) throw new BusinessError(ORDER_NOT_FOUND);
+    const { order } = row;
+    return {
+      order: {
+        id: order.id,
+        publicCode: order.publicCode,
+        status: order.status as OrderStatus,
+        currency: order.currency,
+        buyerType: order.buyerType,
+        subtotal: order.subtotal,
+        discountTotal: order.discountTotal,
+        total: order.total,
+        needsAttention: order.needsAttention,
+        createdAt: order.createdAt,
+        paidAt: order.paidAt,
+        completedAt: order.completedAt,
+        expiresAt: order.expiresAt,
+        clientEmail: order.clientAnonymized ? maskEmail(order.clientEmail ?? "") : (order.clientEmail ?? ""),
+      },
+      items: row.items,
+      payments: row.payments,
+      refundIds: row.refundIds,
+      conversationId: row.conversationId,
+    };
+  });
+}
