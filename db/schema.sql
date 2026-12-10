@@ -1,0 +1,2763 @@
+--
+-- PostgreSQL database dump
+--
+
+\restrict dbmate
+
+-- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
+-- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
+
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET transaction_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+--
+-- Name: citext; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public;
+
+
+--
+-- Name: EXTENSION citext; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON EXTENSION citext IS 'data type for case-insensitive character strings';
+
+
+--
+-- Name: forbid_mutation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.forbid_mutation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  RAISE EXCEPTION '% es append-only', TG_TABLE_NAME;
+END $$;
+
+
+--
+-- Name: list_price_from_cost(numeric, numeric, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.list_price_from_cost(cost_usd numeric, usd_to_bob numeric, commission_pct numeric, step numeric) RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  SELECT round_up_to_step(cost_usd * usd_to_bob * (1 + commission_pct / 100), step)
+$$;
+
+
+--
+-- Name: purge_expired_sessions(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.purge_expired_sessions() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  deleted_count integer;
+BEGIN
+  DELETE FROM sessions
+  WHERE (
+      (revoked_at IS NOT NULL AND revoked_at < now() - interval '30 days')
+      OR (expires_at < now() - interval '30 days')
+    );
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  RETURN deleted_count;
+END;
+$$;
+
+
+--
+-- Name: purge_refund_guest_contact(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.purge_refund_guest_contact() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  purged integer;
+BEGIN
+  UPDATE refunds
+     SET guest_whatsapp = NULL, updated_at = now()
+   WHERE guest_whatsapp IS NOT NULL
+     AND status IN ('done', 'rejected')
+     AND COALESCE(processed_at, updated_at) <= now() - interval '30 days';
+  GET DIAGNOSTICS purged = ROW_COUNT;
+  RETURN purged;
+END;
+$$;
+
+
+--
+-- Name: round_up_to_step(numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.round_up_to_step(amount numeric, step numeric) RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  SELECT ceil(amount / step) * step
+$$;
+
+
+--
+-- Name: set_updated_at(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_updated_at() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  NEW.updated_at = now();
+  RETURN NEW;
+END $$;
+
+
+--
+-- Name: touch_conversation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.touch_conversation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  UPDATE conversations SET last_message_at = NEW.created_at WHERE id = NEW.conversation_id;
+  RETURN NEW;
+END $$;
+
+
+--
+-- Name: unit_price(numeric, numeric, numeric, numeric, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.unit_price(list_price numeric, promo_pct numeric, reseller_pct numeric, cost_bob numeric, min_margin_pct numeric, step numeric) RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  SELECT greatest(
+    round_up_to_step(list_price * (1 - coalesce(promo_pct, 0) / 100)
+                               * (1 - coalesce(reseller_pct, 0) / 100), step),
+    CASE WHEN cost_bob IS NULL THEN 0
+         ELSE round_up_to_step(cost_bob * (1 + min_margin_pct / 100), step) END
+  )
+$$;
+
+
+--
+-- Name: wallet_apply_entry(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.wallet_apply_entry() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE new_balance numeric;
+BEGIN
+  UPDATE wallets SET balance = balance + NEW.amount
+   WHERE user_id = NEW.user_id
+   RETURNING balance INTO new_balance;      -- el CHECK (balance >= 0) frena el sobregiro
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'la billetera de % no existe', NEW.user_id;
+  END IF;
+  NEW.balance_after := new_balance;
+  RETURN NEW;
+END $$;
+
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: antifraud_blocked_domains; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.antifraud_blocked_domains (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    domain public.citext NOT NULL,
+    reason text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: antifraud_blocked_ips; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.antifraud_blocked_ips (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    ip inet NOT NULL,
+    reason text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: antifraud_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.antifraud_events (
+    id bigint NOT NULL,
+    kind text NOT NULL,
+    signal_code text NOT NULL,
+    actor_type text NOT NULL,
+    actor_user_id uuid,
+    meta jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT antifraud_events_actor_type_check CHECK ((actor_type = ANY (ARRAY['system'::text, 'user'::text])))
+);
+
+
+--
+-- Name: antifraud_events_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.antifraud_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.antifraud_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: audit_log; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.audit_log (
+    id bigint NOT NULL,
+    actor_type text NOT NULL,
+    actor_user_id uuid,
+    action text NOT NULL,
+    entity_type text NOT NULL,
+    entity_id text,
+    before jsonb,
+    after jsonb,
+    ip inet,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT audit_log_actor_type_check CHECK ((actor_type = ANY (ARRAY['user'::text, 'system'::text, 'webhook'::text])))
+);
+
+
+--
+-- Name: audit_log_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.audit_log ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.audit_log_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: categories; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.categories (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    name text NOT NULL,
+    slug text NOT NULL,
+    image_public_id text,
+    "position" integer DEFAULT 0 NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    deleted_at timestamp with time zone,
+    CONSTRAINT categories_status_check CHECK ((status = ANY (ARRAY['active'::text, 'hidden'::text])))
+);
+
+
+--
+-- Name: checkout_device_context; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checkout_device_context (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    order_id uuid NOT NULL,
+    fingerprint_hash text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checkout_device_context_fingerprint_hash_check CHECK ((fingerprint_hash ~ '^[0-9a-f]{64}$'::text))
+);
+
+
+--
+-- Name: conversations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.conversations (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_id uuid,
+    guest_email public.citext,
+    order_id uuid,
+    order_item_id uuid,
+    topic text NOT NULL,
+    status text DEFAULT 'open'::text NOT NULL,
+    access_token_hash bytea,
+    last_message_at timestamp with time zone,
+    closed_at timestamp with time zone,
+    closed_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    note text,
+    CONSTRAINT ck_conv_issue_needs_order CHECK (((topic <> 'order_issue'::text) OR (order_id IS NOT NULL))),
+    CONSTRAINT ck_conv_note_length CHECK (((note IS NULL) OR ((length(note) >= 1) AND (length(note) <= 280)))),
+    CONSTRAINT ck_conv_party CHECK (((user_id IS NOT NULL) OR (guest_email IS NOT NULL))),
+    CONSTRAINT conversations_status_check CHECK ((status = ANY (ARRAY['open'::text, 'closed'::text]))),
+    CONSTRAINT conversations_topic_check CHECK ((topic = ANY (ARRAY['manual_request'::text, 'order_issue'::text, 'general'::text])))
+);
+
+
+--
+-- Name: deliveries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.deliveries (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    order_item_id uuid NOT NULL,
+    source text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    content_enc bytea,
+    delivered_by uuid,
+    delivered_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_delivery_done CHECK (((status <> 'delivered'::text) OR ((content_enc IS NOT NULL) AND (delivered_at IS NOT NULL)))),
+    CONSTRAINT ck_delivery_manual_actor CHECK (((source <> 'admin_manual'::text) OR (status <> 'delivered'::text) OR (delivered_by IS NOT NULL))),
+    CONSTRAINT deliveries_source_check CHECK ((source = ANY (ARRAY['own_stock'::text, 'provider'::text, 'admin_manual'::text]))),
+    CONSTRAINT deliveries_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'delivered'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: exchange_rates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exchange_rates (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    base_currency character(3) DEFAULT 'USD'::bpchar NOT NULL,
+    quote_currency character(3) DEFAULT 'BOB'::bpchar NOT NULL,
+    rate numeric(14,6) NOT NULL,
+    note text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT exchange_rates_rate_check CHECK ((rate > (0)::numeric))
+);
+
+
+--
+-- Name: fraud_decisions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fraud_decisions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    order_id uuid NOT NULL,
+    payment_id uuid,
+    kind text NOT NULL,
+    outcome text,
+    score integer,
+    signal_codes text[] DEFAULT '{}'::text[] NOT NULL,
+    amount_bob numeric(14,2),
+    currency character(3),
+    amount_original numeric(14,2),
+    fx_rate_to_bob numeric(14,6),
+    settings_snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
+    actor_type text DEFAULT 'system'::text NOT NULL,
+    actor_user_id uuid,
+    reason text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_fraud_decisions_actor CHECK ((((actor_type = 'system'::text) AND (actor_user_id IS NULL)) OR ((actor_type = 'user'::text) AND (actor_user_id IS NOT NULL)))),
+    CONSTRAINT ck_fraud_decisions_outcome CHECK ((((kind = 'assessment'::text) AND (outcome IS NOT NULL)) OR ((kind = 'skipped'::text) AND (outcome = 'normal'::text)) OR ((kind = 'assessment_failed'::text) AND (outcome = 'retencion'::text)) OR (kind = ANY (ARRAY['delay_released'::text, 'approved'::text, 'rejected'::text])))),
+    CONSTRAINT ck_fraud_decisions_reject_reason CHECK (((kind <> 'rejected'::text) OR ((reason IS NOT NULL) AND (length(btrim(reason)) > 0)))),
+    CONSTRAINT fraud_decisions_actor_type_check CHECK ((actor_type = ANY (ARRAY['system'::text, 'user'::text]))),
+    CONSTRAINT fraud_decisions_amount_bob_check CHECK ((amount_bob >= (0)::numeric)),
+    CONSTRAINT fraud_decisions_amount_original_check CHECK ((amount_original >= (0)::numeric)),
+    CONSTRAINT fraud_decisions_currency_check CHECK ((currency = ANY (ARRAY['BOB'::bpchar, 'USD'::bpchar]))),
+    CONSTRAINT fraud_decisions_fx_rate_to_bob_check CHECK ((fx_rate_to_bob > (0)::numeric)),
+    CONSTRAINT fraud_decisions_kind_check CHECK ((kind = ANY (ARRAY['assessment'::text, 'skipped'::text, 'delay_released'::text, 'approved'::text, 'rejected'::text, 'assessment_failed'::text]))),
+    CONSTRAINT fraud_decisions_outcome_check CHECK ((outcome = ANY (ARRAY['normal'::text, 'demora'::text, 'retencion'::text]))),
+    CONSTRAINT fraud_decisions_score_check CHECK ((score >= 0))
+);
+
+
+--
+-- Name: fraud_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fraud_settings (
+    id boolean DEFAULT true NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    high_value_threshold_bob numeric(14,2),
+    manual_review_threshold_bob numeric(14,2),
+    delay_minutes integer DEFAULT 30 NOT NULL,
+    score_delay_at integer DEFAULT 31 NOT NULL,
+    score_hold_at integer DEFAULT 51 NOT NULL,
+    points_high_value integer DEFAULT 30 NOT NULL,
+    points_manual_review integer DEFAULT 20 NOT NULL,
+    points_new_account integer DEFAULT 20 NOT NULL,
+    points_first_purchase integer DEFAULT 10 NOT NULL,
+    points_burst integer DEFAULT 15 NOT NULL,
+    points_crypto integer DEFAULT 5 NOT NULL,
+    points_ip_blocked integer DEFAULT 0 NOT NULL,
+    points_disposable_email integer DEFAULT 0 NOT NULL,
+    points_multi_account integer DEFAULT 0 NOT NULL,
+    new_account_max_hours integer DEFAULT 24 NOT NULL,
+    burst_window_minutes integer DEFAULT 60 NOT NULL,
+    burst_count integer DEFAULT 3 NOT NULL,
+    block_ip_enabled boolean DEFAULT false NOT NULL,
+    block_disposable_email_enabled boolean DEFAULT false NOT NULL,
+    multi_account_enabled boolean DEFAULT false NOT NULL,
+    fingerprint_enabled boolean DEFAULT false NOT NULL,
+    max_accounts_per_ip_24h integer DEFAULT 3 NOT NULL,
+    max_accounts_per_fingerprint integer DEFAULT 1 NOT NULL,
+    multi_account_window_hours integer DEFAULT 24 NOT NULL,
+    updated_by uuid,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_fraud_bands CHECK ((score_hold_at >= score_delay_at)),
+    CONSTRAINT ck_fraud_enable_thresholds CHECK (((enabled = false) OR ((high_value_threshold_bob IS NOT NULL) AND (manual_review_threshold_bob IS NOT NULL) AND (manual_review_threshold_bob >= high_value_threshold_bob)))),
+    CONSTRAINT fraud_settings_burst_count_check CHECK ((burst_count > 0)),
+    CONSTRAINT fraud_settings_burst_window_minutes_check CHECK ((burst_window_minutes > 0)),
+    CONSTRAINT fraud_settings_delay_minutes_check CHECK (((delay_minutes >= 0) AND (delay_minutes <= 1440))),
+    CONSTRAINT fraud_settings_high_value_threshold_bob_check CHECK (((high_value_threshold_bob IS NULL) OR (high_value_threshold_bob >= (0)::numeric))),
+    CONSTRAINT fraud_settings_id_check CHECK (id),
+    CONSTRAINT fraud_settings_manual_review_threshold_bob_check CHECK (((manual_review_threshold_bob IS NULL) OR (manual_review_threshold_bob >= (0)::numeric))),
+    CONSTRAINT fraud_settings_max_accounts_per_fingerprint_check CHECK ((max_accounts_per_fingerprint > 0)),
+    CONSTRAINT fraud_settings_max_accounts_per_ip_24h_check CHECK ((max_accounts_per_ip_24h > 0)),
+    CONSTRAINT fraud_settings_multi_account_window_hours_check CHECK ((multi_account_window_hours > 0)),
+    CONSTRAINT fraud_settings_new_account_max_hours_check CHECK ((new_account_max_hours > 0)),
+    CONSTRAINT fraud_settings_points_burst_check CHECK ((points_burst >= 0)),
+    CONSTRAINT fraud_settings_points_crypto_check CHECK ((points_crypto >= 0)),
+    CONSTRAINT fraud_settings_points_disposable_email_check CHECK ((points_disposable_email >= 0)),
+    CONSTRAINT fraud_settings_points_first_purchase_check CHECK ((points_first_purchase >= 0)),
+    CONSTRAINT fraud_settings_points_high_value_check CHECK ((points_high_value >= 0)),
+    CONSTRAINT fraud_settings_points_ip_blocked_check CHECK ((points_ip_blocked >= 0)),
+    CONSTRAINT fraud_settings_points_manual_review_check CHECK ((points_manual_review >= 0)),
+    CONSTRAINT fraud_settings_points_multi_account_check CHECK ((points_multi_account >= 0)),
+    CONSTRAINT fraud_settings_points_new_account_check CHECK ((points_new_account >= 0)),
+    CONSTRAINT fraud_settings_score_delay_at_check CHECK ((score_delay_at >= 0)),
+    CONSTRAINT fraud_settings_score_hold_at_check CHECK ((score_hold_at >= 0))
+);
+
+
+--
+-- Name: idempotency_keys; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.idempotency_keys (
+    scope text NOT NULL,
+    key text NOT NULL,
+    request_hash bytea NOT NULL,
+    response jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: jobs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.jobs (
+    id bigint NOT NULL,
+    queue text NOT NULL,
+    type text NOT NULL,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    run_at timestamp with time zone DEFAULT now() NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    max_attempts integer DEFAULT 8 NOT NULL,
+    locked_at timestamp with time zone,
+    locked_by text,
+    dedup_key text,
+    last_error text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    finished_at timestamp with time zone,
+    CONSTRAINT jobs_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'done'::text, 'dead'::text])))
+);
+
+
+--
+-- Name: jobs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.jobs ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.jobs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: messages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.messages (
+    id bigint NOT NULL,
+    conversation_id uuid NOT NULL,
+    sender_type text NOT NULL,
+    sender_user_id uuid,
+    kind text DEFAULT 'text'::text NOT NULL,
+    body text NOT NULL,
+    read_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_msg_admin_sender CHECK (((sender_type <> 'admin'::text) OR (sender_user_id IS NOT NULL))),
+    CONSTRAINT messages_body_check CHECK (((length(body) >= 1) AND (length(body) <= 4000))),
+    CONSTRAINT messages_kind_check CHECK ((kind = ANY (ARRAY['text'::text, 'credential'::text]))),
+    CONSTRAINT messages_sender_type_check CHECK ((sender_type = ANY (ARRAY['customer'::text, 'admin'::text, 'system'::text])))
+);
+
+
+--
+-- Name: messages_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.messages ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.messages_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: order_code_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.order_code_seq
+    START WITH 1000
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: order_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.order_items (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    order_id uuid NOT NULL,
+    variant_id uuid NOT NULL,
+    product_title text NOT NULL,
+    variant_name text NOT NULL,
+    fulfillment_type text NOT NULL,
+    quantity integer NOT NULL,
+    list_price numeric(14,2) NOT NULL,
+    promo_discount_pct numeric(5,2) DEFAULT 0 NOT NULL,
+    reseller_discount_pct numeric(5,2) DEFAULT 0 NOT NULL,
+    unit_price numeric(14,2) NOT NULL,
+    line_total numeric(14,2) NOT NULL,
+    cost_amount numeric(14,4),
+    cost_currency character(3),
+    cost_fx_rate numeric(14,6),
+    cost_bob numeric(14,2),
+    input_data jsonb DEFAULT '{}'::jsonb NOT NULL,
+    fulfillment_status text DEFAULT 'pending'::text NOT NULL,
+    failure_reason text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_item_line_total CHECK ((line_total = (unit_price * (quantity)::numeric))),
+    CONSTRAINT order_items_fulfillment_status_check CHECK ((fulfillment_status = ANY (ARRAY['pending'::text, 'reserved'::text, 'processing'::text, 'awaiting_manual'::text, 'delivered'::text, 'failed'::text, 'cancelled'::text]))),
+    CONSTRAINT order_items_fulfillment_type_check CHECK ((fulfillment_type = ANY (ARRAY['own_stock'::text, 'manual_chat'::text, 'provider_code'::text, 'provider_topup'::text]))),
+    CONSTRAINT order_items_line_total_check CHECK ((line_total >= (0)::numeric)),
+    CONSTRAINT order_items_list_price_check CHECK ((list_price >= (0)::numeric)),
+    CONSTRAINT order_items_quantity_check CHECK ((quantity > 0)),
+    CONSTRAINT order_items_unit_price_check CHECK ((unit_price >= (0)::numeric))
+);
+
+
+--
+-- Name: orders; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.orders (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    public_code text DEFAULT ('PX-'::text || lpad((nextval('public.order_code_seq'::regclass))::text, 6, '0'::text)) NOT NULL,
+    user_id uuid,
+    guest_email public.citext,
+    guest_phone text,
+    buyer_type text NOT NULL,
+    access_token_hash bytea,
+    status text DEFAULT 'pending_payment'::text NOT NULL,
+    needs_attention boolean DEFAULT false NOT NULL,
+    currency character(3) DEFAULT 'BOB'::bpchar NOT NULL,
+    subtotal numeric(14,2) NOT NULL,
+    discount_total numeric(14,2) DEFAULT 0 NOT NULL,
+    total numeric(14,2) NOT NULL,
+    expires_at timestamp with time zone,
+    paid_at timestamp with time zone,
+    completed_at timestamp with time zone,
+    created_ip inet,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    price_audience text NOT NULL,
+    fx_rate_to_bob numeric(14,6) NOT NULL,
+    CONSTRAINT ck_order_buyer CHECK ((((buyer_type = 'guest'::text) AND (user_id IS NULL) AND (guest_email IS NOT NULL)) OR ((buyer_type <> 'guest'::text) AND (user_id IS NOT NULL)))),
+    CONSTRAINT ck_order_total CHECK ((total = (subtotal - discount_total))),
+    CONSTRAINT ck_orders_currency CHECK ((currency = ANY (ARRAY['BOB'::bpchar, 'USD'::bpchar]))),
+    CONSTRAINT ck_orders_fx_rate_to_bob CHECK ((fx_rate_to_bob > (0)::numeric)),
+    CONSTRAINT ck_orders_price_audience CHECK ((price_audience = ANY (ARRAY['client'::text, 'reseller'::text]))),
+    CONSTRAINT orders_buyer_type_check CHECK ((buyer_type = ANY (ARRAY['guest'::text, 'customer'::text, 'reseller'::text]))),
+    CONSTRAINT orders_discount_total_check CHECK ((discount_total >= (0)::numeric)),
+    CONSTRAINT orders_status_check CHECK ((status = ANY (ARRAY['pending_payment'::text, 'paid'::text, 'fulfilling'::text, 'completed'::text, 'expired'::text, 'cancelled'::text]))),
+    CONSTRAINT orders_subtotal_check CHECK ((subtotal >= (0)::numeric)),
+    CONSTRAINT orders_total_check CHECK ((total >= (0)::numeric))
+);
+
+
+--
+-- Name: page_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.page_versions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    page_id uuid NOT NULL,
+    version integer NOT NULL,
+    status text DEFAULT 'draft'::text NOT NULL,
+    schema_version integer DEFAULT 1 NOT NULL,
+    content jsonb NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    published_at timestamp with time zone,
+    CONSTRAINT ck_page_published CHECK (((status <> 'published'::text) OR (published_at IS NOT NULL))),
+    CONSTRAINT page_versions_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'published'::text, 'archived'::text]))),
+    CONSTRAINT page_versions_version_check CHECK ((version > 0))
+);
+
+
+--
+-- Name: payment_methods; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payment_methods (
+    code text NOT NULL,
+    display_name text NOT NULL,
+    currency text NOT NULL,
+    is_enabled boolean DEFAULT false NOT NULL,
+    config jsonb DEFAULT '{}'::jsonb NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: payments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payments (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    order_id uuid NOT NULL,
+    method_code text NOT NULL,
+    status text DEFAULT 'created'::text NOT NULL,
+    currency text NOT NULL,
+    amount_expected numeric(20,8) NOT NULL,
+    amount_received numeric(20,8),
+    amount_bob numeric(14,2) NOT NULL,
+    rate_to_bob numeric(20,8),
+    provider_ref text,
+    checkout_url text,
+    qr_payload text,
+    expires_at timestamp with time zone,
+    confirmed_at timestamp with time zone,
+    raw_confirmation jsonb,
+    failure_reason text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_payment_confirmed CHECK (((status <> 'confirmed'::text) OR ((confirmed_at IS NOT NULL) AND (amount_received IS NOT NULL)))),
+    CONSTRAINT payments_amount_expected_check CHECK ((amount_expected > (0)::numeric)),
+    CONSTRAINT payments_status_check CHECK ((status = ANY (ARRAY['created'::text, 'pending'::text, 'confirmed'::text, 'failed'::text, 'expired'::text, 'mismatch'::text])))
+);
+
+
+--
+-- Name: product_images; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.product_images (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    product_id uuid NOT NULL,
+    public_id text NOT NULL,
+    version integer,
+    width integer,
+    height integer,
+    format text,
+    is_cover boolean DEFAULT false NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: product_variants; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.product_variants (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    product_id uuid NOT NULL,
+    name text NOT NULL,
+    sku text,
+    fulfillment_type text NOT NULL,
+    provider_variant_id uuid,
+    price_mode text NOT NULL,
+    list_price numeric(14,2) NOT NULL,
+    commission_pct numeric(7,2),
+    cost_amount numeric(14,4),
+    cost_currency character(3),
+    discount_pct numeric(5,2),
+    discount_starts_at timestamp with time zone,
+    discount_ends_at timestamp with time zone,
+    reseller_price_override numeric(14,2),
+    input_schema jsonb DEFAULT '[]'::jsonb NOT NULL,
+    is_enabled boolean DEFAULT false NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    deleted_at timestamp with time zone,
+    price_client_bob_mode text DEFAULT 'manual'::text NOT NULL,
+    price_client_bob_amount numeric(14,2),
+    price_client_bob_margin_pct numeric(8,4),
+    price_client_usd_mode text DEFAULT 'manual'::text NOT NULL,
+    price_client_usd_amount numeric(14,2),
+    price_client_usd_margin_pct numeric(8,4),
+    price_reseller_bob_mode text DEFAULT 'manual'::text NOT NULL,
+    price_reseller_bob_amount numeric(14,2),
+    price_reseller_bob_margin_pct numeric(8,4),
+    price_reseller_usd_mode text DEFAULT 'manual'::text NOT NULL,
+    price_reseller_usd_amount numeric(14,2),
+    price_reseller_usd_margin_pct numeric(8,4),
+    CONSTRAINT ck_price_client_bob_amount CHECK (((price_client_bob_amount IS NULL) OR (price_client_bob_amount >= (0)::numeric))),
+    CONSTRAINT ck_price_client_bob_margin CHECK (((price_client_bob_margin_pct IS NULL) OR (price_client_bob_margin_pct >= (0)::numeric))),
+    CONSTRAINT ck_price_client_bob_mode CHECK ((price_client_bob_mode = ANY (ARRAY['manual'::text, 'derived'::text]))),
+    CONSTRAINT ck_price_client_usd_amount CHECK (((price_client_usd_amount IS NULL) OR (price_client_usd_amount >= (0)::numeric))),
+    CONSTRAINT ck_price_client_usd_margin CHECK (((price_client_usd_margin_pct IS NULL) OR (price_client_usd_margin_pct >= (0)::numeric))),
+    CONSTRAINT ck_price_client_usd_mode CHECK ((price_client_usd_mode = ANY (ARRAY['manual'::text, 'derived'::text]))),
+    CONSTRAINT ck_price_reseller_bob_amount CHECK (((price_reseller_bob_amount IS NULL) OR (price_reseller_bob_amount >= (0)::numeric))),
+    CONSTRAINT ck_price_reseller_bob_margin CHECK (((price_reseller_bob_margin_pct IS NULL) OR (price_reseller_bob_margin_pct >= (0)::numeric))),
+    CONSTRAINT ck_price_reseller_bob_mode CHECK ((price_reseller_bob_mode = ANY (ARRAY['manual'::text, 'derived'::text]))),
+    CONSTRAINT ck_price_reseller_usd_amount CHECK (((price_reseller_usd_amount IS NULL) OR (price_reseller_usd_amount >= (0)::numeric))),
+    CONSTRAINT ck_price_reseller_usd_margin CHECK (((price_reseller_usd_margin_pct IS NULL) OR (price_reseller_usd_margin_pct >= (0)::numeric))),
+    CONSTRAINT ck_price_reseller_usd_mode CHECK ((price_reseller_usd_mode = ANY (ARRAY['manual'::text, 'derived'::text]))),
+    CONSTRAINT ck_variant_commission_needs_cost CHECK (((price_mode <> 'commission'::text) OR (cost_amount IS NOT NULL))),
+    CONSTRAINT ck_variant_cost_pair CHECK (((cost_amount IS NULL) = (cost_currency IS NULL))),
+    CONSTRAINT ck_variant_discount_window CHECK (((discount_starts_at IS NULL) OR (discount_ends_at IS NULL) OR (discount_ends_at > discount_starts_at))),
+    CONSTRAINT ck_variant_provider_link CHECK ((((fulfillment_type = ANY (ARRAY['provider_code'::text, 'provider_topup'::text])) AND (provider_variant_id IS NOT NULL) AND (price_mode = 'commission'::text)) OR ((fulfillment_type = ANY (ARRAY['own_stock'::text, 'manual_chat'::text])) AND (provider_variant_id IS NULL) AND (price_mode = 'fixed'::text)))),
+    CONSTRAINT product_variants_commission_pct_check CHECK ((commission_pct >= (0)::numeric)),
+    CONSTRAINT product_variants_cost_amount_check CHECK ((cost_amount >= (0)::numeric)),
+    CONSTRAINT product_variants_cost_currency_check CHECK ((cost_currency = ANY (ARRAY['USD'::bpchar, 'BOB'::bpchar]))),
+    CONSTRAINT product_variants_discount_pct_check CHECK (((discount_pct > (0)::numeric) AND (discount_pct < (100)::numeric))),
+    CONSTRAINT product_variants_fulfillment_type_check CHECK ((fulfillment_type = ANY (ARRAY['own_stock'::text, 'manual_chat'::text, 'provider_code'::text, 'provider_topup'::text]))),
+    CONSTRAINT product_variants_list_price_check CHECK ((list_price >= (0)::numeric)),
+    CONSTRAINT product_variants_price_mode_check CHECK ((price_mode = ANY (ARRAY['fixed'::text, 'commission'::text]))),
+    CONSTRAINT product_variants_reseller_price_override_check CHECK ((reseller_price_override >= (0)::numeric))
+);
+
+
+--
+-- Name: products; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.products (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    category_id uuid,
+    title text NOT NULL,
+    slug text NOT NULL,
+    description text,
+    requirements text,
+    instructions text,
+    is_featured boolean DEFAULT false NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    status text DEFAULT 'hidden'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    deleted_at timestamp with time zone,
+    CONSTRAINT products_status_check CHECK ((status = ANY (ARRAY['active'::text, 'hidden'::text])))
+);
+
+
+--
+-- Name: provider_orders; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.provider_orders (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    order_item_id uuid NOT NULL,
+    provider text DEFAULT 'vemper'::text NOT NULL,
+    attempt_no integer DEFAULT 1 NOT NULL,
+    idempotency_key text NOT NULL,
+    external_order_id text,
+    status text DEFAULT 'pending'::text NOT NULL,
+    cost_total_usd numeric(14,4),
+    request_payload jsonb,
+    response_payload jsonb,
+    correlation_id text,
+    last_error text,
+    retry_count integer DEFAULT 0 NOT NULL,
+    next_retry_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT provider_orders_attempt_no_check CHECK ((attempt_no > 0)),
+    CONSTRAINT provider_orders_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'completed'::text, 'failed'::text, 'unknown'::text])))
+);
+
+
+--
+-- Name: provider_requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.provider_requests (
+    id bigint NOT NULL,
+    provider_order_id uuid,
+    provider text DEFAULT 'vemper'::text NOT NULL,
+    method text NOT NULL,
+    endpoint text NOT NULL,
+    status_code integer,
+    duration_ms integer,
+    correlation_id text,
+    error text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: provider_requests_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.provider_requests ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.provider_requests_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: provider_sync_runs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.provider_sync_runs (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    provider text DEFAULT 'vemper'::text NOT NULL,
+    status text DEFAULT 'running'::text NOT NULL,
+    items_seen integer,
+    items_changed integer,
+    balance numeric(14,2),
+    error text,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    finished_at timestamp with time zone,
+    CONSTRAINT provider_sync_runs_status_check CHECK ((status = ANY (ARRAY['running'::text, 'ok'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: provider_variants; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.provider_variants (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    provider text DEFAULT 'vemper'::text NOT NULL,
+    external_price_id text NOT NULL,
+    external_product_id text,
+    external_title text,
+    external_name text,
+    currency character(3) DEFAULT 'USD'::bpchar NOT NULL,
+    cost numeric(14,4) NOT NULL,
+    stock integer,
+    is_active boolean DEFAULT true NOT NULL,
+    additional_fields jsonb,
+    raw jsonb,
+    last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    missing_since timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT provider_variants_cost_check CHECK ((cost >= (0)::numeric)),
+    CONSTRAINT provider_variants_stock_check CHECK ((stock >= 0))
+);
+
+
+--
+-- Name: refunds; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.refunds (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    order_id uuid NOT NULL,
+    payment_id uuid NOT NULL,
+    order_item_id uuid,
+    conversation_id uuid,
+    amount_bob numeric(14,2) NOT NULL,
+    destination text DEFAULT 'wallet'::text NOT NULL,
+    status text DEFAULT 'requested'::text NOT NULL,
+    reason text,
+    external_ref text,
+    requested_by uuid,
+    processed_by uuid,
+    processed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    guest_whatsapp text,
+    CONSTRAINT ck_refund_done CHECK (((status <> 'done'::text) OR ((processed_by IS NOT NULL) AND (processed_at IS NOT NULL)))),
+    CONSTRAINT ck_refund_guest_whatsapp_e164 CHECK (((guest_whatsapp IS NULL) OR (guest_whatsapp ~ '^\+[1-9][0-9]{7,14}$'::text))),
+    CONSTRAINT refunds_amount_bob_check CHECK ((amount_bob > (0)::numeric)),
+    CONSTRAINT refunds_destination_check CHECK ((destination = ANY (ARRAY['wallet'::text, 'original_method'::text]))),
+    CONSTRAINT refunds_status_check CHECK ((status = ANY (ARRAY['requested'::text, 'done'::text, 'rejected'::text])))
+);
+
+
+--
+-- Name: registration_ip_observations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.registration_ip_observations (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_id uuid NOT NULL,
+    ip inet NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.schema_migrations (
+    version character varying NOT NULL
+);
+
+
+--
+-- Name: sessions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sessions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_id uuid NOT NULL,
+    token_hash bytea NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    revoked_at timestamp with time zone
+);
+
+
+--
+-- Name: stock_import_batches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.stock_import_batches (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    variant_id uuid NOT NULL,
+    filename text,
+    total_rows integer DEFAULT 0 NOT NULL,
+    valid_rows integer DEFAULT 0 NOT NULL,
+    rejected_rows integer DEFAULT 0 NOT NULL,
+    errors jsonb,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: stock_units; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.stock_units (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    variant_id uuid NOT NULL,
+    batch_id uuid,
+    payload_enc bytea NOT NULL,
+    content_hash bytea NOT NULL,
+    status text DEFAULT 'available'::text NOT NULL,
+    order_item_id uuid,
+    reserved_until timestamp with time zone,
+    delivered_at timestamp with time zone,
+    void_reason text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_stock_reserved_ttl CHECK (((status <> 'reserved'::text) OR (reserved_until IS NOT NULL))),
+    CONSTRAINT ck_stock_status_link CHECK ((((status = ANY (ARRAY['available'::text, 'void'::text])) AND (order_item_id IS NULL)) OR ((status = ANY (ARRAY['reserved'::text, 'delivered'::text])) AND (order_item_id IS NOT NULL)))),
+    CONSTRAINT stock_units_status_check CHECK ((status = ANY (ARRAY['available'::text, 'reserved'::text, 'delivered'::text, 'void'::text])))
+);
+
+
+--
+-- Name: store_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.store_settings (
+    id boolean DEFAULT true NOT NULL,
+    reseller_discount_pct numeric(5,2) DEFAULT 0 NOT NULL,
+    default_commission_pct numeric(7,2) DEFAULT 0 NOT NULL,
+    min_margin_pct numeric(7,2) DEFAULT 0 NOT NULL,
+    price_rounding_step numeric(6,2) DEFAULT 0.50 NOT NULL,
+    provider_low_balance_usd numeric(14,2),
+    low_stock_threshold integer DEFAULT 3 NOT NULL,
+    reservation_ttl_minutes integer DEFAULT 15 NOT NULL,
+    updated_by uuid,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    manual_fulfillment_alert_minutes integer DEFAULT 20 NOT NULL,
+    support_email public.citext,
+    support_whatsapp text,
+    CONSTRAINT ck_settings_manual_alert_minutes CHECK (((manual_fulfillment_alert_minutes >= 15) AND (manual_fulfillment_alert_minutes <= 30))),
+    CONSTRAINT ck_settings_support_whatsapp_e164 CHECK (((support_whatsapp IS NULL) OR (support_whatsapp ~ '^\+[1-9][0-9]{7,14}$'::text))),
+    CONSTRAINT store_settings_default_commission_pct_check CHECK ((default_commission_pct >= (0)::numeric)),
+    CONSTRAINT store_settings_id_check CHECK (id),
+    CONSTRAINT store_settings_low_stock_threshold_check CHECK ((low_stock_threshold >= 0)),
+    CONSTRAINT store_settings_min_margin_pct_check CHECK ((min_margin_pct >= (0)::numeric)),
+    CONSTRAINT store_settings_price_rounding_step_check CHECK ((price_rounding_step > (0)::numeric)),
+    CONSTRAINT store_settings_reseller_discount_pct_check CHECK (((reseller_discount_pct >= (0)::numeric) AND (reseller_discount_pct < (100)::numeric))),
+    CONSTRAINT store_settings_reservation_ttl_minutes_check CHECK ((reservation_ttl_minutes > 0))
+);
+
+
+--
+-- Name: storefront_pages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.storefront_pages (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    slug text NOT NULL,
+    title text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: user_device_fingerprints; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.user_device_fingerprints (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_id uuid NOT NULL,
+    fingerprint_hash text NOT NULL,
+    first_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT user_device_fingerprints_fingerprint_hash_check CHECK ((fingerprint_hash ~ '^[0-9a-f]{64}$'::text))
+);
+
+
+--
+-- Name: users; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.users (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    email public.citext NOT NULL,
+    password_hash text NOT NULL,
+    full_name text,
+    phone text,
+    role text DEFAULT 'customer'::text NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    reseller_authorized_by uuid,
+    reseller_authorized_at timestamp with time zone,
+    email_verified_at timestamp with time zone,
+    last_login_at timestamp with time zone,
+    anonymized_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    deleted_at timestamp with time zone,
+    CONSTRAINT ck_reseller_authorized CHECK (((role <> 'reseller'::text) OR ((reseller_authorized_by IS NOT NULL) AND (reseller_authorized_at IS NOT NULL)))),
+    CONSTRAINT ck_reseller_not_self CHECK ((reseller_authorized_by IS DISTINCT FROM id)),
+    CONSTRAINT users_role_check CHECK ((role = ANY (ARRAY['customer'::text, 'reseller'::text, 'admin'::text]))),
+    CONSTRAINT users_status_check CHECK ((status = ANY (ARRAY['active'::text, 'suspended'::text])))
+);
+
+
+--
+-- Name: v_variant_availability; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_variant_availability AS
+ SELECT v.id AS variant_id,
+    v.product_id,
+    (v.is_enabled AND (v.deleted_at IS NULL) AND (p.deleted_at IS NULL) AND (p.status = 'active'::text) AND
+        CASE v.fulfillment_type
+            WHEN 'own_stock'::text THEN (EXISTS ( SELECT 1
+               FROM public.stock_units su
+              WHERE ((su.variant_id = v.id) AND (su.status = 'available'::text))))
+            WHEN 'manual_chat'::text THEN true
+            ELSE COALESCE((pv.is_active AND (pv.missing_since IS NULL) AND ((pv.stock IS NULL) OR (pv.stock > 0))), false)
+        END) AS is_available
+   FROM ((public.product_variants v
+     JOIN public.products p ON ((p.id = v.product_id)))
+     LEFT JOIN public.provider_variants pv ON ((pv.id = v.provider_variant_id)));
+
+
+--
+-- Name: wallet_ledger; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.wallet_ledger (
+    id bigint NOT NULL,
+    user_id uuid NOT NULL,
+    entry_type text NOT NULL,
+    amount numeric(14,2) NOT NULL,
+    balance_after numeric(14,2) NOT NULL,
+    refund_id uuid,
+    order_id uuid,
+    payment_id uuid,
+    idempotency_key text NOT NULL,
+    note text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_ledger_refs CHECK ((((entry_type <> 'refund_credit'::text) OR (refund_id IS NOT NULL)) AND ((entry_type <> ALL (ARRAY['purchase_debit'::text, 'purchase_reversal'::text])) OR (payment_id IS NOT NULL)) AND ((entry_type <> 'admin_adjustment'::text) OR ((note IS NOT NULL) AND (created_by IS NOT NULL))))),
+    CONSTRAINT ck_ledger_sign CHECK ((((entry_type = ANY (ARRAY['refund_credit'::text, 'purchase_reversal'::text])) AND (amount > (0)::numeric)) OR ((entry_type = 'purchase_debit'::text) AND (amount < (0)::numeric)) OR (entry_type = 'admin_adjustment'::text))),
+    CONSTRAINT wallet_ledger_amount_check CHECK ((amount <> (0)::numeric)),
+    CONSTRAINT wallet_ledger_entry_type_check CHECK ((entry_type = ANY (ARRAY['refund_credit'::text, 'purchase_debit'::text, 'purchase_reversal'::text, 'admin_adjustment'::text])))
+);
+
+
+--
+-- Name: wallet_ledger_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.wallet_ledger ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.wallet_ledger_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: wallets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.wallets (
+    user_id uuid NOT NULL,
+    balance numeric(14,2) DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT wallets_balance_check CHECK ((balance >= (0)::numeric))
+);
+
+
+--
+-- Name: webhook_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.webhook_events (
+    id bigint NOT NULL,
+    source text NOT NULL,
+    event_id text NOT NULL,
+    event_type text,
+    raw_body text NOT NULL,
+    payload jsonb,
+    payment_id uuid,
+    provider_order_id uuid,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    processed_at timestamp with time zone,
+    processing_error text
+);
+
+
+--
+-- Name: webhook_events_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.webhook_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.webhook_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: antifraud_blocked_domains antifraud_blocked_domains_domain_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_blocked_domains
+    ADD CONSTRAINT antifraud_blocked_domains_domain_key UNIQUE (domain);
+
+
+--
+-- Name: antifraud_blocked_domains antifraud_blocked_domains_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_blocked_domains
+    ADD CONSTRAINT antifraud_blocked_domains_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: antifraud_blocked_ips antifraud_blocked_ips_ip_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_blocked_ips
+    ADD CONSTRAINT antifraud_blocked_ips_ip_key UNIQUE (ip);
+
+
+--
+-- Name: antifraud_blocked_ips antifraud_blocked_ips_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_blocked_ips
+    ADD CONSTRAINT antifraud_blocked_ips_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: antifraud_events antifraud_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_events
+    ADD CONSTRAINT antifraud_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: audit_log audit_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.audit_log
+    ADD CONSTRAINT audit_log_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: categories categories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.categories
+    ADD CONSTRAINT categories_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checkout_device_context checkout_device_context_order_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checkout_device_context
+    ADD CONSTRAINT checkout_device_context_order_id_key UNIQUE (order_id);
+
+
+--
+-- Name: checkout_device_context checkout_device_context_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checkout_device_context
+    ADD CONSTRAINT checkout_device_context_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: conversations conversations_access_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_access_token_hash_key UNIQUE (access_token_hash);
+
+
+--
+-- Name: conversations conversations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: deliveries deliveries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.deliveries
+    ADD CONSTRAINT deliveries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: exchange_rates exchange_rates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exchange_rates
+    ADD CONSTRAINT exchange_rates_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: fraud_decisions fraud_decisions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fraud_decisions
+    ADD CONSTRAINT fraud_decisions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: fraud_settings fraud_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fraud_settings
+    ADD CONSTRAINT fraud_settings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: idempotency_keys idempotency_keys_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.idempotency_keys
+    ADD CONSTRAINT idempotency_keys_pkey PRIMARY KEY (scope, key);
+
+
+--
+-- Name: jobs jobs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.jobs
+    ADD CONSTRAINT jobs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: messages messages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.messages
+    ADD CONSTRAINT messages_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: order_items order_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.order_items
+    ADD CONSTRAINT order_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: orders orders_access_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.orders
+    ADD CONSTRAINT orders_access_token_hash_key UNIQUE (access_token_hash);
+
+
+--
+-- Name: orders orders_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.orders
+    ADD CONSTRAINT orders_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: orders orders_public_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.orders
+    ADD CONSTRAINT orders_public_code_key UNIQUE (public_code);
+
+
+--
+-- Name: page_versions page_versions_page_id_version_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.page_versions
+    ADD CONSTRAINT page_versions_page_id_version_key UNIQUE (page_id, version);
+
+
+--
+-- Name: page_versions page_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.page_versions
+    ADD CONSTRAINT page_versions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: payment_methods payment_methods_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_methods
+    ADD CONSTRAINT payment_methods_pkey PRIMARY KEY (code);
+
+
+--
+-- Name: payments payments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payments
+    ADD CONSTRAINT payments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: product_images product_images_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_images
+    ADD CONSTRAINT product_images_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: product_variants product_variants_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_variants
+    ADD CONSTRAINT product_variants_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: products products_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.products
+    ADD CONSTRAINT products_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: provider_orders provider_orders_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_orders
+    ADD CONSTRAINT provider_orders_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: provider_orders provider_orders_provider_idempotency_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_orders
+    ADD CONSTRAINT provider_orders_provider_idempotency_key_key UNIQUE (provider, idempotency_key);
+
+
+--
+-- Name: provider_requests provider_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_requests
+    ADD CONSTRAINT provider_requests_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: provider_sync_runs provider_sync_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_sync_runs
+    ADD CONSTRAINT provider_sync_runs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: provider_variants provider_variants_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_variants
+    ADD CONSTRAINT provider_variants_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: provider_variants provider_variants_provider_external_price_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_variants
+    ADD CONSTRAINT provider_variants_provider_external_price_id_key UNIQUE (provider, external_price_id);
+
+
+--
+-- Name: refunds refunds_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.refunds
+    ADD CONSTRAINT refunds_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: registration_ip_observations registration_ip_observations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.registration_ip_observations
+    ADD CONSTRAINT registration_ip_observations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.schema_migrations
+    ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
+
+
+--
+-- Name: sessions sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sessions
+    ADD CONSTRAINT sessions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: stock_import_batches stock_import_batches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_import_batches
+    ADD CONSTRAINT stock_import_batches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: stock_units stock_units_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_units
+    ADD CONSTRAINT stock_units_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: stock_units stock_units_variant_id_content_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_units
+    ADD CONSTRAINT stock_units_variant_id_content_hash_key UNIQUE (variant_id, content_hash);
+
+
+--
+-- Name: store_settings store_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.store_settings
+    ADD CONSTRAINT store_settings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: storefront_pages storefront_pages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.storefront_pages
+    ADD CONSTRAINT storefront_pages_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: storefront_pages storefront_pages_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.storefront_pages
+    ADD CONSTRAINT storefront_pages_slug_key UNIQUE (slug);
+
+
+--
+-- Name: user_device_fingerprints uq_user_device_fingerprints; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_device_fingerprints
+    ADD CONSTRAINT uq_user_device_fingerprints UNIQUE (user_id, fingerprint_hash);
+
+
+--
+-- Name: user_device_fingerprints user_device_fingerprints_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_device_fingerprints
+    ADD CONSTRAINT user_device_fingerprints_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: wallet_ledger wallet_ledger_idempotency_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wallet_ledger
+    ADD CONSTRAINT wallet_ledger_idempotency_key_key UNIQUE (idempotency_key);
+
+
+--
+-- Name: wallet_ledger wallet_ledger_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wallet_ledger
+    ADD CONSTRAINT wallet_ledger_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: wallets wallets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wallets
+    ADD CONSTRAINT wallets_pkey PRIMARY KEY (user_id);
+
+
+--
+-- Name: webhook_events webhook_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.webhook_events
+    ADD CONSTRAINT webhook_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: webhook_events webhook_events_source_event_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.webhook_events
+    ADD CONSTRAINT webhook_events_source_event_id_key UNIQUE (source, event_id);
+
+
+--
+-- Name: ix_audit_entity; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_audit_entity ON public.audit_log USING btree (entity_type, entity_id, created_at DESC);
+
+
+--
+-- Name: ix_audit_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_audit_time ON public.audit_log USING btree (created_at DESC);
+
+
+--
+-- Name: ix_checkout_device_context_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_checkout_device_context_created ON public.checkout_device_context USING btree (created_at);
+
+
+--
+-- Name: ix_checkout_device_context_hash; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_checkout_device_context_hash ON public.checkout_device_context USING btree (fingerprint_hash);
+
+
+--
+-- Name: ix_conversations_inbox; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_conversations_inbox ON public.conversations USING btree (last_message_at DESC) WHERE (status = 'open'::text);
+
+
+--
+-- Name: ix_conversations_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_conversations_order ON public.conversations USING btree (order_id) WHERE (order_id IS NOT NULL);
+
+
+--
+-- Name: ix_conversations_order_item; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_conversations_order_item ON public.conversations USING btree (order_item_id) WHERE (order_item_id IS NOT NULL);
+
+
+--
+-- Name: ix_conversations_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_conversations_user ON public.conversations USING btree (user_id) WHERE (user_id IS NOT NULL);
+
+
+--
+-- Name: ix_deliveries_item; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_deliveries_item ON public.deliveries USING btree (order_item_id);
+
+
+--
+-- Name: ix_exchange_rates_pair_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_exchange_rates_pair_time ON public.exchange_rates USING btree (base_currency, quote_currency, created_at DESC);
+
+
+--
+-- Name: ix_fraud_decisions_open_queue; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_fraud_decisions_open_queue ON public.fraud_decisions USING btree (created_at) WHERE ((kind = ANY (ARRAY['assessment'::text, 'assessment_failed'::text])) AND (outcome = ANY (ARRAY['demora'::text, 'retencion'::text])));
+
+
+--
+-- Name: ix_fraud_decisions_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_fraud_decisions_order ON public.fraud_decisions USING btree (order_id, created_at DESC);
+
+
+--
+-- Name: ix_idempotency_keys_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_idempotency_keys_expires_at ON public.idempotency_keys USING btree (expires_at);
+
+
+--
+-- Name: ix_jobs_ready; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_jobs_ready ON public.jobs USING btree (queue, run_at) WHERE (status = 'pending'::text);
+
+
+--
+-- Name: ix_jobs_stuck; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_jobs_stuck ON public.jobs USING btree (locked_at) WHERE (status = 'processing'::text);
+
+
+--
+-- Name: ix_messages_conversation; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_messages_conversation ON public.messages USING btree (conversation_id, created_at);
+
+
+--
+-- Name: ix_messages_unread; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_messages_unread ON public.messages USING btree (conversation_id) WHERE (read_at IS NULL);
+
+
+--
+-- Name: ix_order_items_awaiting_manual; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_order_items_awaiting_manual ON public.order_items USING btree (updated_at) WHERE (fulfillment_status = 'awaiting_manual'::text);
+
+
+--
+-- Name: ix_order_items_failed; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_order_items_failed ON public.order_items USING btree (updated_at) WHERE (fulfillment_status = 'failed'::text);
+
+
+--
+-- Name: ix_order_items_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_order_items_open ON public.order_items USING btree (fulfillment_status) WHERE (fulfillment_status = ANY (ARRAY['processing'::text, 'awaiting_manual'::text, 'failed'::text]));
+
+
+--
+-- Name: ix_order_items_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_order_items_order ON public.order_items USING btree (order_id);
+
+
+--
+-- Name: ix_order_items_variant; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_order_items_variant ON public.order_items USING btree (variant_id);
+
+
+--
+-- Name: ix_orders_attention; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_orders_attention ON public.orders USING btree (created_at) WHERE needs_attention;
+
+
+--
+-- Name: ix_orders_guest_email; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_orders_guest_email ON public.orders USING btree (guest_email) WHERE (guest_email IS NOT NULL);
+
+
+--
+-- Name: ix_orders_pending_expiry; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_orders_pending_expiry ON public.orders USING btree (expires_at) WHERE (status = 'pending_payment'::text);
+
+
+--
+-- Name: ix_orders_status_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_orders_status_time ON public.orders USING btree (status, created_at DESC);
+
+
+--
+-- Name: ix_orders_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_orders_user ON public.orders USING btree (user_id, created_at DESC);
+
+
+--
+-- Name: ix_payments_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_payments_open ON public.payments USING btree (expires_at) WHERE (status = ANY (ARRAY['created'::text, 'pending'::text]));
+
+
+--
+-- Name: ix_payments_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_payments_order ON public.payments USING btree (order_id);
+
+
+--
+-- Name: ix_product_images_product; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_product_images_product ON public.product_images USING btree (product_id, "position");
+
+
+--
+-- Name: ix_products_category; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_products_category ON public.products USING btree (category_id) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: ix_provider_orders_work; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_orders_work ON public.provider_orders USING btree (next_retry_at) WHERE (status = ANY (ARRAY['pending'::text, 'processing'::text, 'unknown'::text]));
+
+
+--
+-- Name: ix_provider_requests_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_requests_time ON public.provider_requests USING btree (created_at);
+
+
+--
+-- Name: ix_provider_sync_runs_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_sync_runs_time ON public.provider_sync_runs USING btree (provider, started_at DESC);
+
+
+--
+-- Name: ix_refunds_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_refunds_order ON public.refunds USING btree (order_id);
+
+
+--
+-- Name: ix_registration_ip_observations_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_registration_ip_observations_created ON public.registration_ip_observations USING btree (created_at);
+
+
+--
+-- Name: ix_registration_ip_observations_ip_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_registration_ip_observations_ip_created ON public.registration_ip_observations USING btree (ip, created_at DESC);
+
+
+--
+-- Name: ix_sessions_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_sessions_expires_at ON public.sessions USING btree (expires_at);
+
+
+--
+-- Name: ix_sessions_user_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_sessions_user_active ON public.sessions USING btree (user_id) WHERE (revoked_at IS NULL);
+
+
+--
+-- Name: ix_stock_available; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_stock_available ON public.stock_units USING btree (variant_id, created_at) WHERE (status = 'available'::text);
+
+
+--
+-- Name: ix_stock_order_item; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_stock_order_item ON public.stock_units USING btree (order_item_id) WHERE (order_item_id IS NOT NULL);
+
+
+--
+-- Name: ix_stock_reserved_expiry; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_stock_reserved_expiry ON public.stock_units USING btree (reserved_until) WHERE (status = 'reserved'::text);
+
+
+--
+-- Name: ix_user_device_fingerprints_hash; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_user_device_fingerprints_hash ON public.user_device_fingerprints USING btree (fingerprint_hash);
+
+
+--
+-- Name: ix_variants_product; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_variants_product ON public.product_variants USING btree (product_id) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: ix_wallet_ledger_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_wallet_ledger_user ON public.wallet_ledger USING btree (user_id, id DESC);
+
+
+--
+-- Name: ix_webhook_events_pending; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_webhook_events_pending ON public.webhook_events USING btree (received_at) WHERE (processed_at IS NULL);
+
+
+--
+-- Name: uq_categories_name_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_categories_name_active ON public.categories USING btree (lower(name)) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: uq_categories_slug_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_categories_slug_active ON public.categories USING btree (slug) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: uq_conversations_one_open_general_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_conversations_one_open_general_user ON public.conversations USING btree (user_id) WHERE ((status = 'open'::text) AND (topic = 'general'::text) AND (user_id IS NOT NULL));
+
+
+--
+-- Name: uq_conversations_one_open_manual_request; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_conversations_one_open_manual_request ON public.conversations USING btree (order_item_id) WHERE ((status = 'open'::text) AND (topic = 'manual_request'::text) AND (order_item_id IS NOT NULL));
+
+
+--
+-- Name: uq_conversations_one_open_order_issue; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_conversations_one_open_order_issue ON public.conversations USING btree (order_id) WHERE ((status = 'open'::text) AND (topic = 'order_issue'::text) AND (order_id IS NOT NULL));
+
+
+--
+-- Name: uq_deliveries_one_delivered; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_deliveries_one_delivered ON public.deliveries USING btree (order_item_id) WHERE (status = 'delivered'::text);
+
+
+--
+-- Name: uq_fraud_decisions_assessment_per_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_fraud_decisions_assessment_per_order ON public.fraud_decisions USING btree (order_id) WHERE (kind = ANY (ARRAY['assessment'::text, 'skipped'::text, 'assessment_failed'::text]));
+
+
+--
+-- Name: uq_fraud_decisions_resolution_per_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_fraud_decisions_resolution_per_order ON public.fraud_decisions USING btree (order_id) WHERE (kind = ANY (ARRAY['approved'::text, 'rejected'::text, 'delay_released'::text]));
+
+
+--
+-- Name: uq_jobs_dedup; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_jobs_dedup ON public.jobs USING btree (dedup_key) WHERE ((dedup_key IS NOT NULL) AND (status = ANY (ARRAY['pending'::text, 'processing'::text])));
+
+
+--
+-- Name: uq_ledger_one_credit_per_refund; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_ledger_one_credit_per_refund ON public.wallet_ledger USING btree (refund_id) WHERE (entry_type = 'refund_credit'::text);
+
+
+--
+-- Name: uq_ledger_one_debit_per_payment; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_ledger_one_debit_per_payment ON public.wallet_ledger USING btree (payment_id) WHERE (entry_type = 'purchase_debit'::text);
+
+
+--
+-- Name: uq_ledger_one_reversal_per_payment; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_ledger_one_reversal_per_payment ON public.wallet_ledger USING btree (payment_id) WHERE (entry_type = 'purchase_reversal'::text);
+
+
+--
+-- Name: uq_page_one_draft; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_page_one_draft ON public.page_versions USING btree (page_id) WHERE (status = 'draft'::text);
+
+
+--
+-- Name: uq_page_one_published; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_page_one_published ON public.page_versions USING btree (page_id) WHERE (status = 'published'::text);
+
+
+--
+-- Name: uq_payments_one_confirmed; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_payments_one_confirmed ON public.payments USING btree (order_id) WHERE (status = 'confirmed'::text);
+
+
+--
+-- Name: uq_payments_one_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_payments_one_open ON public.payments USING btree (order_id) WHERE (status = ANY (ARRAY['created'::text, 'pending'::text]));
+
+
+--
+-- Name: uq_payments_provider_ref; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_payments_provider_ref ON public.payments USING btree (method_code, provider_ref) WHERE (provider_ref IS NOT NULL);
+
+
+--
+-- Name: uq_product_images_one_cover; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_product_images_one_cover ON public.product_images USING btree (product_id) WHERE is_cover;
+
+
+--
+-- Name: uq_products_slug_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_products_slug_active ON public.products USING btree (slug) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: uq_products_title_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_products_title_active ON public.products USING btree (lower(title)) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: uq_provider_orders_external; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_provider_orders_external ON public.provider_orders USING btree (provider, external_order_id) WHERE (external_order_id IS NOT NULL);
+
+
+--
+-- Name: uq_provider_orders_one_live; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_provider_orders_one_live ON public.provider_orders USING btree (order_item_id) WHERE (status = ANY (ARRAY['pending'::text, 'processing'::text, 'completed'::text, 'unknown'::text]));
+
+
+--
+-- Name: uq_refunds_one_active_per_conversation; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_refunds_one_active_per_conversation ON public.refunds USING btree (conversation_id) WHERE ((conversation_id IS NOT NULL) AND (status = ANY (ARRAY['requested'::text, 'done'::text])));
+
+
+--
+-- Name: uq_sessions_token_hash; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_sessions_token_hash ON public.sessions USING btree (token_hash);
+
+
+--
+-- Name: uq_users_email_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_users_email_active ON public.users USING btree (email) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: uq_variants_name_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_variants_name_active ON public.product_variants USING btree (product_id, lower(name)) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: uq_variants_provider_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_variants_provider_active ON public.product_variants USING btree (provider_variant_id) WHERE ((deleted_at IS NULL) AND (provider_variant_id IS NOT NULL));
+
+
+--
+-- Name: antifraud_events trg_antifraud_events_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_antifraud_events_append_only BEFORE DELETE OR UPDATE ON public.antifraud_events FOR EACH ROW EXECUTE FUNCTION public.forbid_mutation();
+
+
+--
+-- Name: audit_log trg_audit_log_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_audit_log_append_only BEFORE DELETE OR UPDATE ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.forbid_mutation();
+
+
+--
+-- Name: categories trg_categories_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_categories_updated_at BEFORE UPDATE ON public.categories FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: conversations trg_conversations_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_conversations_updated_at BEFORE UPDATE ON public.conversations FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: deliveries trg_deliveries_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_deliveries_updated_at BEFORE UPDATE ON public.deliveries FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: exchange_rates trg_exchange_rates_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_exchange_rates_append_only BEFORE DELETE OR UPDATE ON public.exchange_rates FOR EACH ROW EXECUTE FUNCTION public.forbid_mutation();
+
+
+--
+-- Name: fraud_decisions trg_fraud_decisions_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_fraud_decisions_append_only BEFORE DELETE OR UPDATE ON public.fraud_decisions FOR EACH ROW EXECUTE FUNCTION public.forbid_mutation();
+
+
+--
+-- Name: fraud_settings trg_fraud_settings_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_fraud_settings_updated_at BEFORE UPDATE ON public.fraud_settings FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: messages trg_messages_touch_conversation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_messages_touch_conversation AFTER INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION public.touch_conversation();
+
+
+--
+-- Name: order_items trg_order_items_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_order_items_updated_at BEFORE UPDATE ON public.order_items FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: orders trg_orders_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_orders_updated_at BEFORE UPDATE ON public.orders FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: payment_methods trg_payment_methods_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_payment_methods_updated_at BEFORE UPDATE ON public.payment_methods FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: payments trg_payments_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_payments_updated_at BEFORE UPDATE ON public.payments FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: product_variants trg_product_variants_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_product_variants_updated_at BEFORE UPDATE ON public.product_variants FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: products trg_products_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_products_updated_at BEFORE UPDATE ON public.products FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: provider_orders trg_provider_orders_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_provider_orders_updated_at BEFORE UPDATE ON public.provider_orders FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: provider_variants trg_provider_variants_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_provider_variants_updated_at BEFORE UPDATE ON public.provider_variants FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: refunds trg_refunds_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_refunds_updated_at BEFORE UPDATE ON public.refunds FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: stock_units trg_stock_units_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_stock_units_updated_at BEFORE UPDATE ON public.stock_units FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: store_settings trg_store_settings_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_store_settings_updated_at BEFORE UPDATE ON public.store_settings FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: storefront_pages trg_storefront_pages_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_storefront_pages_updated_at BEFORE UPDATE ON public.storefront_pages FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: users trg_users_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_users_updated_at BEFORE UPDATE ON public.users FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: wallet_ledger trg_wallet_ledger_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_wallet_ledger_append_only BEFORE DELETE OR UPDATE ON public.wallet_ledger FOR EACH ROW EXECUTE FUNCTION public.forbid_mutation();
+
+
+--
+-- Name: wallet_ledger trg_wallet_ledger_apply; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_wallet_ledger_apply BEFORE INSERT ON public.wallet_ledger FOR EACH ROW EXECUTE FUNCTION public.wallet_apply_entry();
+
+
+--
+-- Name: wallets trg_wallets_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_wallets_updated_at BEFORE UPDATE ON public.wallets FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: antifraud_blocked_domains antifraud_blocked_domains_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_blocked_domains
+    ADD CONSTRAINT antifraud_blocked_domains_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: antifraud_blocked_ips antifraud_blocked_ips_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_blocked_ips
+    ADD CONSTRAINT antifraud_blocked_ips_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: antifraud_events antifraud_events_actor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.antifraud_events
+    ADD CONSTRAINT antifraud_events_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: audit_log audit_log_actor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.audit_log
+    ADD CONSTRAINT audit_log_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: checkout_device_context checkout_device_context_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checkout_device_context
+    ADD CONSTRAINT checkout_device_context_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id);
+
+
+--
+-- Name: conversations conversations_closed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_closed_by_fkey FOREIGN KEY (closed_by) REFERENCES public.users(id);
+
+
+--
+-- Name: conversations conversations_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id);
+
+
+--
+-- Name: conversations conversations_order_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_order_item_id_fkey FOREIGN KEY (order_item_id) REFERENCES public.order_items(id);
+
+
+--
+-- Name: conversations conversations_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.conversations
+    ADD CONSTRAINT conversations_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: deliveries deliveries_delivered_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.deliveries
+    ADD CONSTRAINT deliveries_delivered_by_fkey FOREIGN KEY (delivered_by) REFERENCES public.users(id);
+
+
+--
+-- Name: deliveries deliveries_order_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.deliveries
+    ADD CONSTRAINT deliveries_order_item_id_fkey FOREIGN KEY (order_item_id) REFERENCES public.order_items(id);
+
+
+--
+-- Name: exchange_rates exchange_rates_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exchange_rates
+    ADD CONSTRAINT exchange_rates_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: fraud_decisions fraud_decisions_actor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fraud_decisions
+    ADD CONSTRAINT fraud_decisions_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: fraud_decisions fraud_decisions_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fraud_decisions
+    ADD CONSTRAINT fraud_decisions_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id);
+
+
+--
+-- Name: fraud_decisions fraud_decisions_payment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fraud_decisions
+    ADD CONSTRAINT fraud_decisions_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES public.payments(id);
+
+
+--
+-- Name: fraud_settings fraud_settings_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fraud_settings
+    ADD CONSTRAINT fraud_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
+-- Name: messages messages_conversation_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.messages
+    ADD CONSTRAINT messages_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.conversations(id);
+
+
+--
+-- Name: messages messages_sender_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.messages
+    ADD CONSTRAINT messages_sender_user_id_fkey FOREIGN KEY (sender_user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: order_items order_items_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.order_items
+    ADD CONSTRAINT order_items_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id);
+
+
+--
+-- Name: order_items order_items_variant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.order_items
+    ADD CONSTRAINT order_items_variant_id_fkey FOREIGN KEY (variant_id) REFERENCES public.product_variants(id);
+
+
+--
+-- Name: orders orders_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.orders
+    ADD CONSTRAINT orders_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: page_versions page_versions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.page_versions
+    ADD CONSTRAINT page_versions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: page_versions page_versions_page_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.page_versions
+    ADD CONSTRAINT page_versions_page_id_fkey FOREIGN KEY (page_id) REFERENCES public.storefront_pages(id);
+
+
+--
+-- Name: payments payments_method_code_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payments
+    ADD CONSTRAINT payments_method_code_fkey FOREIGN KEY (method_code) REFERENCES public.payment_methods(code);
+
+
+--
+-- Name: payments payments_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payments
+    ADD CONSTRAINT payments_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id);
+
+
+--
+-- Name: product_images product_images_product_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_images
+    ADD CONSTRAINT product_images_product_id_fkey FOREIGN KEY (product_id) REFERENCES public.products(id);
+
+
+--
+-- Name: product_variants product_variants_product_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_variants
+    ADD CONSTRAINT product_variants_product_id_fkey FOREIGN KEY (product_id) REFERENCES public.products(id);
+
+
+--
+-- Name: product_variants product_variants_provider_variant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_variants
+    ADD CONSTRAINT product_variants_provider_variant_id_fkey FOREIGN KEY (provider_variant_id) REFERENCES public.provider_variants(id);
+
+
+--
+-- Name: products products_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.products
+    ADD CONSTRAINT products_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.categories(id);
+
+
+--
+-- Name: provider_orders provider_orders_order_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_orders
+    ADD CONSTRAINT provider_orders_order_item_id_fkey FOREIGN KEY (order_item_id) REFERENCES public.order_items(id);
+
+
+--
+-- Name: provider_requests provider_requests_provider_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_requests
+    ADD CONSTRAINT provider_requests_provider_order_id_fkey FOREIGN KEY (provider_order_id) REFERENCES public.provider_orders(id);
+
+
+--
+-- Name: refunds refunds_conversation_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.refunds
+    ADD CONSTRAINT refunds_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.conversations(id);
+
+
+--
+-- Name: refunds refunds_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.refunds
+    ADD CONSTRAINT refunds_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id);
+
+
+--
+-- Name: refunds refunds_order_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.refunds
+    ADD CONSTRAINT refunds_order_item_id_fkey FOREIGN KEY (order_item_id) REFERENCES public.order_items(id);
+
+
+--
+-- Name: refunds refunds_payment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.refunds
+    ADD CONSTRAINT refunds_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES public.payments(id);
+
+
+--
+-- Name: refunds refunds_processed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.refunds
+    ADD CONSTRAINT refunds_processed_by_fkey FOREIGN KEY (processed_by) REFERENCES public.users(id);
+
+
+--
+-- Name: refunds refunds_requested_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.refunds
+    ADD CONSTRAINT refunds_requested_by_fkey FOREIGN KEY (requested_by) REFERENCES public.users(id);
+
+
+--
+-- Name: registration_ip_observations registration_ip_observations_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.registration_ip_observations
+    ADD CONSTRAINT registration_ip_observations_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: sessions sessions_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sessions
+    ADD CONSTRAINT sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: stock_import_batches stock_import_batches_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_import_batches
+    ADD CONSTRAINT stock_import_batches_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: stock_import_batches stock_import_batches_variant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_import_batches
+    ADD CONSTRAINT stock_import_batches_variant_id_fkey FOREIGN KEY (variant_id) REFERENCES public.product_variants(id);
+
+
+--
+-- Name: stock_units stock_units_batch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_units
+    ADD CONSTRAINT stock_units_batch_id_fkey FOREIGN KEY (batch_id) REFERENCES public.stock_import_batches(id);
+
+
+--
+-- Name: stock_units stock_units_order_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_units
+    ADD CONSTRAINT stock_units_order_item_id_fkey FOREIGN KEY (order_item_id) REFERENCES public.order_items(id);
+
+
+--
+-- Name: stock_units stock_units_variant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_units
+    ADD CONSTRAINT stock_units_variant_id_fkey FOREIGN KEY (variant_id) REFERENCES public.product_variants(id);
+
+
+--
+-- Name: store_settings store_settings_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.store_settings
+    ADD CONSTRAINT store_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
+-- Name: user_device_fingerprints user_device_fingerprints_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_device_fingerprints
+    ADD CONSTRAINT user_device_fingerprints_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: users users_reseller_authorized_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT users_reseller_authorized_by_fkey FOREIGN KEY (reseller_authorized_by) REFERENCES public.users(id);
+
+
+--
+-- Name: wallet_ledger wallet_ledger_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wallet_ledger
+    ADD CONSTRAINT wallet_ledger_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: wallet_ledger wallet_ledger_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wallet_ledger
+    ADD CONSTRAINT wallet_ledger_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id);
+
+
+--
+-- Name: wallet_ledger wallet_ledger_payment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wallet_ledger
+    ADD CONSTRAINT wallet_ledger_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES public.payments(id);
+
+
+--
+-- Name: wallet_ledger wallet_ledger_refund_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wallet_ledger
+    ADD CONSTRAINT wallet_ledger_refund_id_fkey FOREIGN KEY (refund_id) REFERENCES public.refunds(id);
+
+
+--
+-- Name: wallet_ledger wallet_ledger_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wallet_ledger
+    ADD CONSTRAINT wallet_ledger_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.wallets(user_id);
+
+
+--
+-- Name: wallets wallets_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wallets
+    ADD CONSTRAINT wallets_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: webhook_events webhook_events_payment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.webhook_events
+    ADD CONSTRAINT webhook_events_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES public.payments(id);
+
+
+--
+-- Name: webhook_events webhook_events_provider_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.webhook_events
+    ADD CONSTRAINT webhook_events_provider_order_id_fkey FOREIGN KEY (provider_order_id) REFERENCES public.provider_orders(id);
+
+
+--
+-- PostgreSQL database dump complete
+--
+
+\unrestrict dbmate
+
+
+
+--
+-- Dbmate schema migrations
+--
+
+INSERT INTO public.schema_migrations (version) VALUES
+    ('0001'),
+    ('0002'),
+    ('0003'),
+    ('0004'),
+    ('0005'),
+    ('0006'),
+    ('0007');
