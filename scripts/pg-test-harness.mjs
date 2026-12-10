@@ -4,6 +4,8 @@
  *
  * Target canónico:
  *   postgres:18 loopback `127.0.0.1:5433` con `-c cluster_name=playnex-local-test`
+ *   Puerto configurable por `PLAYNEX_TEST_PORT` (default 5433) para aislar
+ *   worktrees en paralelo; `:5433` sigue siendo el canónico del árbol principal.
  *
  * Puerto legacy `:15437` (túnel histórico) → rechazado salvo
  * `PLAYNEX_ALLOW_LEGACY_TEST_PORT=1`.
@@ -30,8 +32,16 @@ export const PLAYNEX_TEST_DB = "playnex_test";
  */
 export const PLAYNEX_TEST_DB_RE = /^playnex_(?:[a-z0-9]+_)*test$/;
 export const PLAYNEX_TEST_HOST = "127.0.0.1";
-/** Puerto canónico: PG test local Docker (loopback). No invertir con LEGACY. */
-export const PLAYNEX_TEST_PORT = 5433;
+/**
+ * Puerto canónico: PG test local Docker (loopback). No invertir con LEGACY.
+ * `PLAYNEX_TEST_PORT` permite aislar worktrees en paralelo (default 5433).
+ */
+export const PLAYNEX_TEST_PORT = (() => {
+  const raw = process.env.PLAYNEX_TEST_PORT;
+  if (!raw) return 5433;
+  const port = Number(raw);
+  return Number.isInteger(port) && port > 0 && port <= 65535 ? port : 5433;
+})();
 /** Puerto legacy (túnel SSH histórico / Virtumall). Rechazado sin flag. */
 export const PLAYNEX_LEGACY_TEST_PORT = 15437;
 /** @deprecated Usar PLAYNEX_LEGACY_TEST_PORT. */

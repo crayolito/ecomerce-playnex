@@ -6,26 +6,9 @@
 
 ---
 
-## Propiedades del cambio
-
-| Eje | Valor | Evidencia |
-|---|---|---|
-| **Riesgo** | **ALTO** | Auth, tokens, recuperación de cuenta (account takeover si falla), IDOR en 6 lecturas, secretos en respuestas, caché compartida — ver `## 8. Riesgo y tamaño` |
-| **Tamaño** | **GRANDE** | 2 flujos de auth nuevos + registro + 6 pantallas + migración `0010` + puerto de correo + tests/mutation |
-| **Complejidad de dominio** | Media-Alta | Tokens de un solo uso con propósito, anti-enumeración, revocación selectiva vs total, vínculo de invitado |
-| **Reversible** | Parcial | Código reversible; `0010` deja tabla/datos de tokens (rollback DDL explícito) |
-| **Volumen** | Desconocido | No se inventa: fixtures chicos + mutation sobre la lógica; retención de tokens es operativa |
-| **Áreas sensibles disparadas** | auth/sesión, datos personales, migración/esquema | `constitution.mdc` → Planificación |
-
-**Consecuencias:** nivel 3 + mutation en registro/revocación/reset; `no-store` + DTO allowlist en cada lectura de `/cuenta/*`; apply/rollback de `0010` gated.
-
----
-
 ## Memoria previa consultada
 
-Se consultó Engram (`mem_search`, proyecto `playnexstore`) antes de escribir: **sin memoria específica de la fase `cuenta`**. Lo recuperable es de otro dominio (chat tipado #1737, pulido visual #1695, foundation #1646/#1648), así que no aporta decisiones a esta feature.
-
-Fuente de verdad = artefactos en disco + repo. Se releyó `specs/acceso/*` completo antes de escribir, y el repo gana sobre cualquier memoria.
+Engram no se invocó en esta sesión (`mem_*` no disponible en el catálogo dinámico; el CLI `engram` no se usó para no bloquear). Fuente de verdad = artefactos en disco + repo. Se releyó `specs/acceso/*` completo antes de escribir.
 
 ---
 
@@ -164,6 +147,8 @@ Decisiones **delegadas a esta spec** (se fijan y justifican en `spec.md`): si el
 
 ## Blast radius (codegraph)
 
+> Flujos conectados según la evidencia del repo (ver §3 y §9). El grafo quedó re-indexado como primer gate del recibo; las llamadas citadas abajo salen de `src/lib/**` y `src/features/**` ya leídos en esta fase.
+
 | Flujo conectado | ¿El cambio lo TOCA? | Test hoy | Nivel requerido |
 |---|---|---|---|
 | **Login** (`src/lib/auth/login.ts`) | **Sí (indirecto)**: no bloquea por `email_verified_at`; sí agrega rate limit de “cuenta no verificada” en pantalla. No se modifica el use case | Acceso nivel 3 (unit) | No degradar; tests de no-regresión |
@@ -236,9 +221,29 @@ Segundo eje obligatorio: **concurrencia** (doble consumo de token), **tiempo** (
 
 ---
 
+## Propiedades del cambio
+
+Resumen de las propiedades que disparan controles de la constitución (todas ya sustentadas en las secciones de arriba):
+
+| Propiedad | ¿Aplica? | Dónde |
+|---|---|---|
+| **Toqué datos personales** (email, password, sesión, pedidos, ledger) | **Sí** | §1, §3, §5 — registro, verificación, reset, panel de cuenta |
+| **Migración de esquema** | **Sí, aditiva** (`0010`: tabla de tokens + índices únicos + función de purga; rollback con `DROP`) | §2, §8 |
+| **Contrato que cruza capas/servicios** | **Sí** — contrato de Server Action `{ ok: true, … }` / `{ ok: false, error: { code, correlationId, fields? } }` (enmienda 4 de `spec.md`) y DTO allowlist en lecturas | §6, §7 |
+| **Dinero** | **Lectura solamente** — saldo/ledger BOB, sin recarga ni escritura | §5, §7 |
+| **Auth / sesión** | **Sí** — registro, verificación de correo, recuperación, revocación selectiva vs total | §3, §6 |
+| **Runtime (edge/node)** | **Sí** — Route Handlers con pool Postgres (node), más el matcher del `src/proxy.ts` de Storefront | §4, §7 |
+| **Caché compartida** | **Sí** — `/cuenta/*` con `force-dynamic` + `no-store` y DTO allowlist | §7 (candidato #1) |
+| **Antifraude** | **Sí** — señales pre-login (userId null) y post-login antes de emitir cookie (D12/D13/D18) | §4, §7 |
+
+Preguntas abiertas de esta fase: las de §10 (`Q-CHECKOUT-EMAIL-PORT`, `Q-CHECKOUT-LINK-CLAIM`, `Q-MIGRATION-0009`, `Q-ORDERS-CURRENCY`). No se agregan nuevas sin evidencia.
+
+---
+
 ## 12. Lectura
 
-Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
-Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
 
 📚 Referencias: `db/migrations/0001_baseline.sql`, `db/migrations/0002_sessions.sql`, `.cursor/skills/database/schema/schema.sql`, `specs/acceso/{explore,spec,design,tasks}.md`, `specs/checkout/{explore,spec,design,STATUS}.md`, `specs/pagos/{spec,design,STATUS}.md`, `specs/antifraude/STATUS.md`, `specs/entrega-chat/{spec,design,STATUS}.md`, `specs/catalogo/STATUS.md`, `src/lib/**`, `src/features/account/**`, `src/features/auth-pages/**`, `data/{account,auth-pages,support}.ts`, `emails/**`, `package.json`, `.env.example`, `.cursor/sdd.paths.json`.

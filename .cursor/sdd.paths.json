@@ -3,6 +3,11 @@
   "specRequired": {
     "paths": [
       "**/features/auth/**",
+      "**/features/auth-pages/**",
+      "**/features/cuenta/**",
+      "**/lib/auth/actions/**",
+      "**/lib/account/**",
+      "**/lib/net/**",
       "**/features/checkout/**",
       "**/features/payment*/**",
       "**/features/wallet/**",

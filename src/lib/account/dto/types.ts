@@ -1,0 +1,63 @@
+/**
+ * Contrato de lectura de `/cuenta` (DTO allowlist). Nada de objetos de la DB
+ * completos: solo los campos que la UI necesita. Los `numeric` viajan como
+ * string (nunca float en el cliente).
+ */
+
+export type AccountSummaryDTO = {
+  fullName: string | null;
+  email: string;
+  emailVerified: boolean;
+  /** Saldo BOB como string (`numeric(14,2)`), `"0.00"` si no hay wallet. */
+  balance: string;
+  ordersCount: number;
+};
+
+export type AccountOrderItemDTO = {
+  id: string;
+  productTitle: string;
+  variantName: string;
+  quantity: number;
+  fulfillmentStatus: string;
+  deliveredAt: string | null;
+};
+
+export type AccountOrderDTO = {
+  id: string;
+  publicCode: string;
+  status: string;
+  /** ISO-8601. */
+  createdAt: string;
+  currency: string;
+  total: string;
+  items: AccountOrderItemDTO[];
+};
+
+export type AccountOrdersDTO = {
+  orders: AccountOrderDTO[];
+  nextCursor: string | null;
+};
+
+export type WalletLedgerEntryDTO = {
+  id: string;
+  /** `wallet_ledger.entry_type` (allowlist de la DB, no un enum inventado). */
+  type: string;
+  /** Con signo: el panel distingue abono/cargo sin recalcular. */
+  amount: string;
+  balanceAfter: string;
+  createdAt: string;
+  ref: string | null;
+};
+
+export type WalletDTO = {
+  balance: string;
+  ledger: WalletLedgerEntryDTO[];
+  nextCursor: string | null;
+};
+
+export type AccountSettingsDTO = {
+  fullName: string | null;
+  email: string;
+  phone: string | null;
+  emailVerified: boolean;
+};

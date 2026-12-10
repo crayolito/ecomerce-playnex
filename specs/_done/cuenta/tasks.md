@@ -1,8 +1,8 @@
 # Tasks — Cuenta del cliente + verificación de correo + recuperación
 
 > Feature: `cuenta` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-03
-> Fuente: `specs/cuenta/{explore,spec,design}.md` (aprobación DEV **PENDIENTE**, gate **sin sellar**).
-> **Esta fase no implementa nada.** Estas tareas las ejecuta `sdd-apply` en sesión nueva, después del OK del DEV y del sellado del gate.
+> Fuente: `specs/cuenta/{explore,spec,design}.md` (aprobación DEV **APROBADA 2026-12-08**, gate **sellado**).
+> **Fase de apply en curso** en el worktree `playnex-cuenta` (`feat/cuenta-app`), por instrucción explícita del DEV.
 
 ---
 
@@ -19,7 +19,7 @@
 | U0.7 | Baseline: `npm run test:unit`, `npm run sdd:verify`, `npm run sdd:arch` | Verde | Rojo preexistente se documenta, no se “arregla de paso” |
 | U0.8 | **Estado de Acceso (verificado 2026-12-08, enmienda 4):** use cases `login`/`createSession`/`getSession`/`revokeAllSessions`/`revokeSession` existen; **`src/app/api/auth/` no existe** y `/login`, `/register` son UI mock. **Acceso queda CERRADO**: el transporte lo implementa `V-auth` en Cuenta (no se reabre `specs/acceso` ni se edita `login()`) | Registro en el PR | Sin `V-auth` no hay sesión: bloquea todo, **incluido Admin** (`requireAdmin`) |
 | U0.9 | Verificar firmas de Antifraude: `assertRegistrationAllowed` / `recordRegistrationFacts` / `assertLoginAllowed` (incluye `userId: null` = chequeo previo al lookup) | Paths de import | Cambió la firma → parar y RECONCILIAR (no reescribir el puerto) |
-| U0.11 | **`src/lib/net/client-ip.ts` (bloqueante de `V-auth`):** el módulo de `feat/acceso-app` está en el working tree pero **sin trackear** (`?? src/lib/net/`); debe commitearse en PR-0 | `git ls-files src/lib/net` no vacío + import + test de IP | Si no está versionado ⇒ commitearlo primero; **prohibido** duplicar el parser de `x-forwarded-for` |
+| U0.11 | **`src/lib/net/client-ip.ts` (ya commiteado):** el módulo está **commiteado en esta rama** (`feat/cuenta-app`, `102aae5`); U0.11 solo verifica `git ls-files src/lib/net` no vacío + import + test de IP | Evidencia `git ls-files src/lib/net` | Si faltara ⇒ pará y reportá; **prohibido** duplicar el parser de `x-forwarded-for` |
 
 > Si U0.2/U0.5 dan “no existe”, **no** se inventa: se implementa contra el contrato documentado y se abre RECONCILIAR con la fase dueña. Sin `TODO` en el código.
 
@@ -34,12 +34,12 @@
 | Campo | Detalle |
 |---|---|
 | **Paths** | `src/lib/auth/actions/{login,logout,register}.ts`, `src/features/auth-pages/components/{login-form,register-form}.tsx`, `src/app/(auth)/{login,register}/page.tsx`, `src/lib/account/register-user.ts` (lógica de registro de V6), `tests/cuenta/auth-actions.test.ts` |
-| **Qué** | `loginAction` (§2bis.3): `resolveClientIp` → `assertLoginAllowed({userId:null})` **antes** de credenciales → `login()` → `assertLoginAllowed({userId})` **antes** de la cookie (deny ⇒ `revokeSession` + `clearSessionCookie`) → `setSessionCookie` post-commit. `logoutAction`: `readSessionCookie` → `revokeSession` → `clearSessionCookie`, `{ ok: true }` idempotente. `registerAction`: transporte del UC de registro (Zod, rate limit, Turnstile, `assertRegistrationAllowed` **antes** de Argon2/INSERT, 202-equivalente sin cookie, `recordRegistrationFacts` post-commit). Cablear ambos forms (pending, `fields` inline, error genérico; se elimina el `preventDefault()` sin red) |
+| **Qué** | `loginAction` (§2bis.3): `resolveClientIp` → `assertLoginAllowed({userId:null})` **antes** de credenciales → `login()` → `assertLoginAllowed({userId})` **antes** de la cookie (deny ⇒ `revokeSession` + `clearSessionCookie`) → `setSessionCookie` post-commit. `logoutAction`: `readSessionCookie` → `revokeSession` → `clearSessionCookie`, `{ ok: true }` idempotente. `registerAction`: transporte del UC de registro (Zod, rate limit, Turnstile, `assertRegistrationAllowed` **antes** de Argon2/INSERT, Argon2 con **hash señuelo** en la rama de correo existente, 202-equivalente sin cookie, `recordRegistrationFacts` post-commit, correo post-commit). Cablear ambos forms (pending, `fields` inline, error genérico; se elimina el `preventDefault()` sin red) |
 | **Reusa** | `login`, `hashPassword`, `verifyPassword`, `readSessionCookie`, `setSessionCookie`, `clearSessionCookie`, `revokeSession`, `toActionError`, `ActionErrorSchema`, `resolveClientIp`, `assertLoginAllowed`, `assertRegistrationAllowed`, `recordRegistrationFacts` |
 | **No** | No edita `login()`, `cookie*`, `create-session`, `get-session` (Acceso cerrado); no crea `src/app/api/auth/{login,register}`; no OAuth/Google; no bypass de Admin; no duplica el parser de IP |
-| **Tests** | login ok escribe cookie / error y deny nunca; deny pre-lookup ⇒ `ACCESS_NOT_ALLOWED` sin sesión; deny por usuario ⇒ sesión revocada y sin cookie; logout idempotente + cookie revocada no autentica; registro idéntico en ambas ramas **sin cookie**; IP spoofeada ignorada y sin hops ⇒ `null`; assert estático de no leer `x-forwarded-for` en actions/forms; contrato compartido `ActionErrorSchema`; `/login` → `/cuenta` con la cookie emitida (nivel 3, gated PG) |
-| **AC** | AC-A1…A10, AC-G1…G8 (registro) |
-| **Dependencia** | **U0.11** (`src/lib/net/client-ip.ts` mergeado). Bloquea a **todas** las demás unidades y a Admin: sin sesión no se prueba nada |
+| **Tests** | login ok escribe cookie / error y deny nunca; deny pre-lookup ⇒ `ACCESS_NOT_ALLOWED` sin sesión; deny por usuario ⇒ sesión revocada y sin cookie; logout idempotente + cookie revocada no autentica; registro idéntico en ambas ramas **sin cookie**; **AC-A11:** misma estructura de ejecución en ambas ramas (hash Argon2 con señuelo, envío post-commit); IP spoofeada ignorada y sin hops ⇒ `null`; assert estático de no leer `x-forwarded-for` en actions/forms; contrato compartido `ActionErrorSchema`; `/login` → `/cuenta` con la cookie emitida (nivel 3, gated PG) |
+| **AC** | AC-A1…A11, AC-G1…G8 (registro) |
+| **Dependencia** | **U0.11** (`src/lib/net/client-ip.ts` ya commiteado, `102aae5`). Bloquea a **todas** las demás unidades y a Admin: sin sesión no se prueba nada |
 | **Pronóstico** | ~260 líneas TS + UI ~90 + tests ~220 |
 
 ### U1 — Migración `0010_cuenta.sql`
@@ -104,7 +104,7 @@
 |---|---|
 | **Estado** | **No se ejecuta como unidad aparte.** La lógica se implementa en `src/lib/account/register-user.ts` (movida a `U-auth`, PR-0) y su **único** transporte es `registerAction`. No se crea `src/app/api/auth/register/route.ts` |
 | **Qué queda igual** | AC-G1…G8 (Zod sin `role`, rate limit, Turnstile, `assertRegistrationAllowed` **antes** de Argon2/INSERT, 202-equivalente sin cookie, `recordRegistrationFacts` post-commit, mutación concurrente sin 500) |
-| **Qué cambia** | El contrato observable es `{ ok: true }` genérico en ambas ramas (sin status elegible en una Server Action) en vez de `202` HTTP; el cableado de `/register` va con la Action |
+| **Qué cambia** | El contrato observable es `{ ok: true }` genérico en ambas ramas (sin status elegible en una Server Action) en vez de `202` HTTP; la equivalencia observable del `202` queda **aceptada por el DEV (2026-12-08)**; el cableado de `/register` va con la Action |
 | **Pronóstico** | Absorbido en `U-auth` (sin unidad propia) |
 
 ### U7 — Shell real de `/cuenta`
@@ -229,7 +229,7 @@
 | Unidad | AC cubiertos |
 |---|---|
 | U0 | AC-PROC.1, AC-PROC.2 (precondición y orden) |
-| U-auth (V-auth) | AC-A1–A10, AC-G1–G8 |
+| U-auth (V-auth) | AC-A1–A11, AC-G1–G8 |
 | U1 | AC-M1–M5 |
 | U2 | AC-T1–T6 |
 | U3 | AC-E1–E4 |
@@ -251,7 +251,7 @@
 ## 4. Orden de PRs (encadenados, revertibles)
 
 **Bloque A (no depende de Entrega):**
-0. **PR-0**: `U-auth` (V-auth) — `src/lib/net/client-ip.ts` mergeado + `loginAction`/`logoutAction`/`registerAction` + cableado de `login-form`/`register-form` + `tests/cuenta/auth-actions.test.ts`. **Primero de todo**: sin esta unidad no hay sesión (ni Admin puede operar).
+0. **PR-0**: `U-auth` (V-auth) — `src/lib/net/client-ip.ts` ya commiteado en la rama (`102aae5`) + `loginAction`/`logoutAction`/`registerAction` + cableado de `login-form`/`register-form` + `tests/cuenta/auth-actions.test.ts`. **Primero de todo**: sin esta unidad no hay sesión (ni Admin puede operar).
 1. **PR-1**: U1 (migración) — solo SQL + test.
 2. **PR-2**: U2 + U3 (tokens + correo) — sin UI.
 3. **PR-3**: U4 + U5 (verificación + reset/cambio).
@@ -322,7 +322,7 @@ Total ≈ **3.900–4.400 líneas** entre código, UI, tests y config (el regist
 
 ---
 
-**Aprobación DEV: PENDIENTE.** Gate **sin sellar**.
+**Aprobación DEV: APROBADA (2026-12-08).** Gate **sellado** por instrucción explícita del DEV.
 
 Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
 Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**

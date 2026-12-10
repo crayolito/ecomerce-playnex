@@ -1,8 +1,8 @@
 # Design — Cuenta del cliente + verificación de correo + recuperación
 
 > Feature: `cuenta` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-03
-> Fuente: `specs/cuenta/spec.md` (aprobación DEV **PENDIENTE**) + código real (`src/lib/**`, `db/migrations/**`).
-> **Gate sin sellar.** Sin código de app en esta fase.
+> Fuente: `specs/cuenta/spec.md` (aprobación DEV **APROBADA 2026-12-08**) + código real (`src/lib/**`, `db/migrations/**`).
+> **Gate sellado.** Fase de apply en `playnex-cuenta` (`feat/cuenta-app`).
 > Principio: **reusar** primitivas de Acceso, Checkout, Pagos y Entrega. Esta fase **no** las reescribe.
 >
 > **Enmienda 2:** WhatsApp no es canal de soporte (§10.6); `WalletDTO` con `balance` string + `ledger[]` (§10.5); sin `/chat/[id]` ni “crear ticket”; recarga/2FA/avatar se retiran de la UI.
@@ -53,7 +53,7 @@ src/lib/auth/actions/                    ← NUEVO (V-auth, enmienda 4: transpor
   login.ts                               loginAction (server action)
   logout.ts                              logoutAction (server action)
   register.ts                            registerAction (server action)
-src/lib/net/client-ip.ts                 ← CONSUMIDO (fuente única de IP; pendiente de merge)
+src/lib/net/client-ip.ts                 ← CONSUMIDO (fuente única de IP; commiteado en `102aae5`)
 src/app/(cuenta)/cuenta/**               ← páginas reales (Server Components) + actions
 src/app/(auth)/verificar-correo/page.tsx
 src/app/(auth)/recuperar-contrasena/page.tsx
@@ -119,7 +119,7 @@ Notas de diseño (no supuestos):
 
 - `login()` ya aplica rate limit de Acceso y rota la sesión existente dentro de una TX; la Action **no** reimplementa nada de eso.
 - `assertLoginAllowed` con `userId: null` es el caso documentado del puerto (“chequeo previo al lookup”, `assert-login-allowed.ts:28`): cubre IP en lista y exigencia de fingerprint **antes** de verificar credenciales (AC-A4).
-- El chequeo por usuario (tope de multi-cuenta por fingerprint) **necesita `userId`**, que sólo se conoce después de `login()`. Por eso corre **antes de escribir la cookie**: si deniega, se revoca la sesión recién creada y **la cookie nunca sale del servidor**. Es la única forma sin editar `login()` (Acceso cerrado) — declarado como `Q-ACCESO-LOGIN-HOOK`.
+- El chequeo por usuario (tope de multi-cuenta por fingerprint) **necesita `userId`**, que sólo se conoce después de `login()`. Por eso corre **antes de escribir la cookie**: si deniega, se revoca la sesión recién creada y **la cookie nunca sale del servidor**. Es la única forma sin editar `login()` (Acceso cerrado) — **aceptado por el DEV como `Q-ACCESO-LOGIN-HOOK` (2026-12-08)**.
 - Un deny **nunca** se mapea a `INVALID_CREDENTIALS` (no disfraza el bloqueo de credencial inválida).
 
 ### 2bis.4 `logoutAction`
@@ -137,11 +137,11 @@ Idempotente: sin cookie responde `{ ok: true }` sin escribir nada. No redirige d
 
 Transporte fino sobre el UC de §6: Zod, rate limit, Turnstile, **`assertRegistrationAllowed` antes de Argon2/INSERT**, INSERT o rama existente, token + correo post-commit, `recordRegistrationFacts` post-commit. Respuesta **idéntica** en ambas ramas: `{ ok: true }` sin cookie y sin `userId`. AC-G1…G8 se cumplen igual que con Route Handler; cambia sólo el transporte.
 
-**Punto declarado (202 literal).** Una Server Action **no emite status HTTP**: el `202` del contrato se preserva como **equivalente observable** (misma respuesta en las dos ramas, sin cookie, sin filtrar existencia). Si se exige `202` literal, el transporte de registro tiene que ser un Route Handler (`POST /api/auth/register`) — pero eso abre **dos** transportes para el registro (Action para el form + Route Handler para el status) o deja el form fuera de contrato. Decisión registrada: se mantiene la Action y se documenta la equivalencia; **no** se da por cumplido un `202` literal que no existe.
+**Equivalencia observable del `202` — ACEPTADA por el DEV (2026-12-08).** Una Server Action **no emite status HTTP**: el `202` del contrato se preserva como **equivalente observable** (misma respuesta `{ ok: true }` en las dos ramas, sin cookie, sin filtrar existencia). No se exige `202` literal ni se abre un Route Handler paralelo: sería **dos** transportes para el registro (Action para el form + Route Handler para el status) o dejaría el form fuera de contrato. Decisión registrada y aprobada: se mantiene la Action y se da por cumplida la equivalencia observable.
 
 ### 2bis.6 IP — fuente única
 
-`resolveClientIp({ headers })` de `src/lib/net/client-ip.ts` (módulo **pendiente de merge** desde `feat/acceso-app`, U0.11). Prohibido leer `x-forwarded-for` en `src/lib/auth/actions/**` y en `src/features/auth-pages/**` (assert estático). `TRUST_PROXY_HOPS` ausente/inválido ⇒ `null` (fail-closed, el extremo izquierdo es spoofeable).
+`resolveClientIp({ headers })` de `src/lib/net/client-ip.ts` (**commiteado en esta rama** `feat/cuenta-app`, `102aae5`; U0.11 solo verifica que siga versionado). Prohibido leer `x-forwarded-for` en `src/lib/auth/actions/**` y en `src/features/auth-pages/**` (assert estático). `TRUST_PROXY_HOPS` ausente/inválido ⇒ `null` (fail-closed, el extremo izquierdo es spoofeable).
 
 > Fuera de `V-auth` hay lecturas directas de `x-forwarded-for` (`src/features/entrega/actions/run-admin-action.ts:128`, `src/features/admin/data/admin-runtime.ts:13`, `src/app/api/webhooks/binance-pay/route.ts:12`). **No se tocan**: otra fase, otro riesgo aceptado. `V-auth` no hereda ese patrón.
 
@@ -408,7 +408,7 @@ Respuesta **siempre** `{ ok: true }` (202-equivalente). Nunca 409 por email exis
 
 Detalles:
 
-- **Anti-enumeración de tiempo**: las dos ramas deben hacer trabajo comparable. `hashPassword` se ejecuta siempre (antes de saber si el email existe) para no distinguir por latencia. Se documenta como decisión de diseño; un test mide sólo comportamiento (misma respuesta), no tiempos exactos.
+- **Anti-enumeración temporal/observable (AC-A11)**: ambas ramas ejecutan el **mismo trabajo** y en el mismo orden — Zod → rate limit → Turnstile → `assertRegistrationAllowed` → `hashPassword` (en la rama de correo existente se hashea un **hash señuelo** fijo para gastar el mismo CPU Argon2id) → TX con la misma forma → COMMIT → `recordRegistrationFacts` → envío de correo **post-commit** (verificación en alta nueva; aviso de cuenta existente en la rama existente). El test demuestra la misma **estructura de ejecución** (mismo orden y número de pasos observables) en ambas ramas, sin medir tiempos exactos.
 - `ON CONFLICT` sobre índice parcial: PostgreSQL requiere el predicado del índice (`ON CONFLICT (email) WHERE deleted_at IS NULL DO NOTHING`) — verificar en apply. Alternativa robusta: `SELECT ... FOR UPDATE` por `lower(email)` + insert; si hay carrera, el segundo recibe `unique_violation` y se trata como “existente”. Se prefiere el `SELECT` explícito para poder distinguir sin excepción.
 - **No** se crea sesión (D10).
 - Nunca se acepta `role` del body (allowlist).
@@ -826,7 +826,7 @@ Config: Stryker (`@stryker-mutator/core`) se agrega en apply (cambio de `package
 **Bloque A — primero (sin dependencia de Entrega):** **V-auth**, V1, V2, V3, V4, V5, V6, V7, V8, V10, V12.
 **Bloque B — después de que Entrega cierre content-envelope y chat:** **V9** (giftcards) y **V11** (soporte). Requieren `canRevealOrderContent`, `flattenForView` y `conversations` de Entrega ya en el árbol.
 
-0. **V-auth — PR-0, sola y primera** (enmienda 4): `src/lib/net/client-ip.ts` mergeado (U0.11) → `loginAction`/`logoutAction`/`registerAction` + cableado de `login-form`/`register-form` + `tests/cuenta/auth-actions.test.ts`. Sin esta unidad no hay sesión: **ni Admin puede operar** (AC-A9). El registro se transporta por la Action (V6 queda absorbida; no hay Route Handler de registro).
+0. **V-auth — PR-0, sola y primera** (enmienda 4): `src/lib/net/client-ip.ts` ya commiteado en la rama (`102aae5`, U0.11) → `loginAction`/`logoutAction`/`registerAction` + cableado de `login-form`/`register-form` + `tests/cuenta/auth-actions.test.ts`. Sin esta unidad no hay sesión: **ni Admin puede operar** (AC-A9). El registro se transporta por la Action (V6 queda absorbida; no hay Route Handler de registro).
 1. **V1** `0010` + tests de migración (gated).
 2. **V2** Dominio de tokens + tests + mutation.
 3. **V3** Puerto de correo (consumo) + plantillas.
@@ -855,8 +855,8 @@ Cada paso es un PR chico encadenado; si un paso rompe, se revierte solo ese paso
 | `Q-ORDERS-CURRENCY` | `orders.currency` BOB\|USD (Checkout `0004`) | El DTO lleva `currency`; el formateo respeta la moneda |
 | `Q-ENTREGA-FLATTEN-EXPORT` | Si `flattenForView` y `canRevealOrderContent` de Entrega son importables | **CERRADO en specs** (`content-envelope.ts` + `access-policy.ts`, ambos `server-only`); en apply se verifica el export. Si no está, U9/U11 **se bloquean** (no se reimplementa el filtro) |
 | `Q-ACCESO-HTTP-LOGIN` | **CERRADO por asignación (enmienda 4):** `src/app/api/auth/` no existe para login/registro; el transporte lo implementa `V-auth` en Cuenta como Server Actions. Acceso **no** se reabre | `login()` se consume tal cual; deny del borde y cookie post-commit viven en la Action (§2bis) |
-| `Q-NET-CLIENT-IP` | `src/lib/net/client-ip.ts` existe en `feat/acceso-app` y está **pendiente de merge** | `V-auth` no arranca sin el módulo (U0.11); prohibido duplicar el parser |
-| `Q-ACCESO-LOGIN-HOOK` | `assertLoginAllowed` no está cableado dentro de `login()` (Acceso cerrado); el chequeo por usuario necesita `userId` | Pre-chequeo (`userId:null`) antes de credenciales + chequeo por usuario antes de escribir la cookie; deny ⇒ revoca la sesión recién creada (§2bis.3) |
+| `Q-NET-CLIENT-IP` | **CERRADO (2026-12-08):** `src/lib/net/client-ip.ts` está **commiteado en esta rama** (`feat/cuenta-app`, `102aae5`) | `V-auth` lo consume; U0.11 solo verifica que siga versionado; prohibido duplicar el parser |
+| `Q-ACCESO-LOGIN-HOOK` | **ACEPTADO por el DEV (2026-12-08)** tal como está: `assertLoginAllowed` no está cableado dentro de `login()` (Acceso cerrado); el chequeo por usuario necesita `userId` | Pre-chequeo (`userId:null`) antes de credenciales + chequeo por usuario antes de escribir la cookie; deny ⇒ revoca la sesión recién creada (§2bis.3) |
 | `Q-ANTIFRAUDE-EDGE-ORDER` | Orden verificado del puerto: `assertRegistrationAllowed` antes de Argon2/`INSERT`; `assertLoginAllowed` antes de `createSession` en reset | Implementado tal cual en §6.2/§8.2; deny = `ACCESS_NOT_ALLOWED` con rollback |
 
 > Cerrado: Gmail SMTP + Cloudflare Turnstile. Nombres env Turnstile site/secret = **NO VERIFICADO** (falla cerrada).
@@ -879,7 +879,7 @@ Cada paso es un PR chico encadenado; si un paso rompe, se revierte solo ese paso
 
 ## Aprobación
 
-**Aprobación DEV: PENDIENTE.** Gate **sin sellar**.
+**Aprobación DEV: APROBADA (2026-12-08).** Gate **sellado** por instrucción explícita del DEV.
 
 Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
 Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**

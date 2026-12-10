@@ -8,7 +8,7 @@ import { LoginForm } from "@/features/auth-pages/components/login-form";
 import { MarketingPanel } from "@/features/auth-pages/components/marketing-panel";
 
 type LoginPageProps = {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; next?: string }>;
 };
 
 /**
@@ -38,7 +38,7 @@ async function LoginPageBody({ searchParams }: LoginPageProps) {
           autoplayMs={authPagesMocks.marketingAutoplayMs}
         />
       }
-      panel={<LoginForm preview={preview} />}
+      panel={<LoginForm preview={preview} nextPath={params.next} />}
     />
   );
 }

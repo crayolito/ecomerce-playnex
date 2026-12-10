@@ -2,8 +2,8 @@
 
 > Feature: Cuenta del cliente + verificacion de correo + recuperacion de contrasena
 > Proyecto: PlayNexStore ecommerce · Fecha: 2026-12-03
-> Fase: SOLO SPECS + enmienda corta correo/captcha.
-> Aprobacion DEV: PENDIENTE · Gate sin sellar (sdd-gate.mjs approve NO se ejecuto).
+> Fase: APPLY en curso (worktree `playnex-cuenta`, rama `feat/cuenta-app`).
+> Aprobacion DEV: APROBADA (2026-12-08) por instruccion explicita («hacelo todo vos») · Gate: SELLADO.
 
 ---
 
@@ -12,7 +12,7 @@
 | Artefacto | Path | Estado | Contenido |
 |---|---|---|---|
 | Explore | specs/cuenta/explore.md | escrito + enmienda | Schema real, Acceso, front mock, blast radius, riesgo ALTO, Gmail SMTP + Turnstile cerrados |
-| Spec | specs/cuenta/spec.md | escrito + enmiendas 1–4 | D1-D16, E1-E2, MoSCoW (V-auth primera), AC (AC-A1…A10 + AC-S6 con headers delegados), diferidos, NO VERIFICADO |
+| Spec | specs/cuenta/spec.md | escrito + enmiendas 1–4 | D1-D19, E1-E2, MoSCoW (V-auth primera), AC (AC-A1…A11 + AC-S6 con headers delegados), diferidos, NO VERIFICADO |
 | Design | specs/cuenta/design.md | escrito + enmiendas 1–4 | DDL 0010, puerto correo (Gmail), Turnstile siteverify, §2bis transporte de auth (V-auth), §11.2 con proxy de Storefront |
 | Tasks | specs/cuenta/tasks.md | escrito + enmiendas 1–4 | U0-U14 (+U0.10 headers, U0.11 client-ip, **U-auth PR-0**, U6 absorbida), preflight Turnstile/Gmail, tests captcha |
 | Status | specs/cuenta/STATUS.md | este archivo | Cierre + tablas de cruce |
@@ -41,6 +41,9 @@ No se escribio codigo de aplicacion. Sin cambios en package.json, schema.sql, .c
 | D14 | V9 giftcards: reveal autorizado con `canRevealOrderContent` de Entrega, **sin** filtro propio | Fijada (enmienda 2026-12-08) |
 | D15 | Orden de apply: V1–V8, V10, V12 primero; **V9 y V11** después de que Entrega cierre content-envelope + chat | Fijada (enmienda 2026-12-08) |
 | D16 | **Transporte de auth (`V-auth`) es de Cuenta y es la PRIMERA unidad de apply** (`loginAction`/`logoutAction`/`registerAction`, IP solo de `src/lib/net/client-ip.ts`, cookie de sesión). Acceso queda **CERRADO**; `logout` no existía | Fijada (enmienda 4, 2026-12-08) |
+| D17 | **`registerAction` es Server Action y la equivalencia observable del `202` queda ACEPTADA por el DEV** (respuesta `{ ok: true }` idéntica en ambas ramas, sin cookie; no se exige `202` literal ni Route Handler paralelo) | Aceptada (decisiones DEV, 2026-12-08) |
+| D18 | **`Q-ACCESO-LOGIN-HOOK` ACEPTADO tal como está**: pre-chequeo `userId:null` antes de credenciales + chequeo por usuario antes de la cookie; `login()` no se edita | Aceptada (decisiones DEV, 2026-12-08) |
+| D19 | **AC-A11 anti-enumeración temporal/observable**: ambas ramas del registro ejecutan el mismo trabajo (Argon2 con hash señuelo si el correo existe, correo post-commit); test de misma estructura de ejecución | Fijada (decisiones DEV, 2026-12-08) |
 
 ---
 
@@ -62,7 +65,7 @@ No se escribio codigo de aplicacion. Sin cambios en package.json, schema.sql, .c
 | R12 | **`V-auth` bloquea todo el login (incluido Admin)** | Es PR-0 y se implementa sola; `requireAdmin` no tiene bypass. Sin `V-auth` no hay sesión: se declara, no se "destraba" con cookie/seed/rol fijo |
 | R13 | Transporte de auth duplicado (Action + Route Handler) | Un camino por operación: `loginAction`/`registerAction`; no se crea `/api/auth/login|register` |
 | R14 | IP spoofeada vía `x-forwarded-for` | `resolveClientIp` cuenta hops desde la derecha con `TRUST_PROXY_HOPS`; sin hops válidos ⇒ `null` (fail-closed). Prohibido parsear el header en las actions |
-| R15 | `assertLoginAllowed` sin hook dentro de `login()` (Acceso cerrado) | Pre-chequeo `userId:null` antes de credenciales + chequeo por usuario antes de la cookie (deny ⇒ sesión revocada). Declarado `Q-ACCESO-LOGIN-HOOK` |
+| R15 | `assertLoginAllowed` sin hook dentro de `login()` (Acceso cerrado) | Pre-chequeo `userId:null` antes de credenciales + chequeo por usuario antes de la cookie (deny ⇒ sesión revocada). **Aceptado por el DEV** `Q-ACCESO-LOGIN-HOOK` |
 
 ---
 
@@ -88,8 +91,8 @@ Sin mas diferidos.
 | Q-ORDERS-CURRENCY | orders.currency BOB\|USD (Checkout 0004) | NO VERIFICADO | Checkout |
 | Q-ENTREGA-FLATTEN-EXPORT | Si `flattenForView` **y** `canRevealOrderContent` de Entrega son importables | **CERRADO en specs** (routes fijas en Entrega: `content-envelope.ts` + `access-policy.ts`); en apply se verifica el export | Entrega / apply |
 | Q-ACCESO-HTTP-LOGIN | **CERRADO por asignación (enmienda 4):** no había transporte de login; el DEV lo asigna a Cuenta (`V-auth`), Acceso queda cerrado | **RESUELTO** | Cuenta (`V-auth`, PR-0) |
-| Q-NET-CLIENT-IP | `src/lib/net/client-ip.ts` está en el working tree de `main` pero **sin trackear** (`?? src/lib/net/`; origen `feat/acceso-app`) | **BLOQUEANTE de apply** (U0.11: commitear el módulo; no duplicar el parser) | Acceso / apply |
-| Q-ACCESO-LOGIN-HOOK | `assertLoginAllowed` no está cableado dentro de `login()` y el chequeo por usuario requiere `userId` | **DECLARADO:** pre-chequeo `userId:null` antes de credenciales + chequeo por usuario antes de la cookie (deny ⇒ revoca la sesión recién creada). No se edita `login()` | Cuenta (`V-auth`) |
+| Q-NET-CLIENT-IP | **RESUELTO (2026-12-08):** `src/lib/net/client-ip.ts` está **commiteado** en esta rama (`feat/cuenta-app`, `102aae5`) | **RESUELTO**; U0.11 solo verifica `git ls-files src/lib/net` (no duplicar el parser) | Cuenta (`V-auth`) |
+| Q-ACCESO-LOGIN-HOOK | `assertLoginAllowed` no está cableado dentro de `login()` y el chequeo por usuario requiere `userId` | **ACEPTADO por el DEV (2026-12-08):** pre-chequeo `userId:null` antes de credenciales + chequeo por usuario antes de la cookie (deny ⇒ revoca la sesión recién creada). No se edita `login()` | Cuenta (`V-auth`) |
 | Q-ANTIFRAUDE-EDGE-ORDER | Orden de los puertos de borde (`assertRegistrationAllowed` pre-hash, `assertLoginAllowed` pre-`createSession`) | **VERIFICADO en repo** (firmas en `src/features/antifraud/application/*`) | Antifraude / apply |
 
 Resueltas (quitadas): Q-EMAIL-VENDOR, Q-TURNSTILE-KEYS.
@@ -129,17 +132,17 @@ Nombres env Turnstile site/secret = NO VERIFICADO (tabla de cruce; no es pregunt
 |---|---|
 | Solo specs/cuenta (+ specs/checkout en esta enmienda) | OK |
 | package.json / db / schema.sql / .cursor / Dokploy intactos | OK |
-| Gate sellado | NO (lo sella el DEV) |
-| sdd-apply | NO (sesion nueva) |
+| Gate sellado | SI (2026-12-08, `sdd-gate.mjs approve specs/cuenta` por instruccion del DEV) |
+| sdd-apply | EN CURSO (worktree `playnex-cuenta`) |
 
 ---
 
 ## 9. Proximos pasos (fuera de esta sesion)
 
 1. DEV revisa explore → spec → design → tasks y responde §5.
-2. **Commitear `src/lib/net/client-ip.ts`** (hoy `?? src/lib/net/`, sin trackear) — bloqueante de `V-auth` (U0.11).
-3. DEV aprueba y sella: node .cursor/scripts/sdd/sdd-gate.mjs approve specs/cuenta.
-4. Sesion nueva de apply: **U-auth (V-auth, PR-0) primero**, después U0/U1.
+2. **`src/lib/net/client-ip.ts` ya está commiteado** en esta rama (`102aae5`); U0.11 solo verifica que siga versionado (no duplicar el parser).
+3. Gate sellado 2026-12-08 por instruccion explicita del DEV.
+4. Apply: **U-auth (V-auth, PR-0) primero**, después U1–U8/U10/U12. V9/V11 bloqueadas por Entrega.
 
 ---
 
@@ -174,11 +177,22 @@ Nombres env Turnstile site/secret = NO VERIFICADO (tabla de cruce; no es pregunt
 
 ## 15. Enmienda 4 (2026-12-08) — PARTE D: transporte de auth (`V-auth`), Acceso cerrado
 
-- **D1 (D16, AC-A1…A10, tasks U-auth/PR-0):** `V-auth` es la **PRIMERA unidad de apply**: `loginAction`, `logoutAction` y `registerAction` (Server Actions, `src/lib/auth/actions/**`). `loginAction` sobre `login()` de Acceso con `assertLoginAllowed` **antes** de verificar credenciales (`userId:null`) y chequeo por usuario **antes** de escribir la cookie (deny ⇒ `revokeSession` + `clearSessionCookie`); cookie post-commit con `setSessionCookie`. `registerAction` sobre la lógica de V6 (`assertRegistrationAllowed` **antes** de Argon2/INSERT, respuesta `{ ok: true }` idéntica en ambas ramas — equivalente funcional del `202` — **sin cookie/auto-login**). IP **solo** de `src/lib/net/client-ip.ts`. Contrato `{ ok: true }` / `{ ok: false, error: { code, correlationId, fields? } }` reusado de `specs/acceso` (`toActionError` + `ActionErrorSchema`). `login-form`/`register-form` cableados (se elimina el `preventDefault()` sin red). Sin Route Handler `/api/auth/{login,register}`. **U6 queda absorbida** por `U-auth` (no hay dos transportes).
+- **D1 (D16, AC-A1…A11, tasks U-auth/PR-0):** `V-auth` es la **PRIMERA unidad de apply**: `loginAction`, `logoutAction` y `registerAction` (Server Actions, `src/lib/auth/actions/**`). `loginAction` sobre `login()` de Acceso con `assertLoginAllowed` **antes** de verificar credenciales (`userId:null`) y chequeo por usuario **antes** de escribir la cookie (deny ⇒ `revokeSession` + `clearSessionCookie`); cookie post-commit con `setSessionCookie`. `registerAction` sobre la lógica de V6 (`assertRegistrationAllowed` **antes** de Argon2/INSERT, respuesta `{ ok: true }` idéntica en ambas ramas — equivalente funcional del `202` — **sin cookie/auto-login**). IP **solo** de `src/lib/net/client-ip.ts`. Contrato `{ ok: true }` / `{ ok: false, error: { code, correlationId, fields? } }` reusado de `specs/acceso` (`toActionError` + `ActionErrorSchema`). `login-form`/`register-form` cableados (se elimina el `preventDefault()` sin red). Sin Route Handler `/api/auth/{login,register}`. **U6 queda absorbida** por `U-auth` (no hay dos transportes).
 - **D2 (§Paths en scope, STATUS §6.5):** se agregan `src/lib/net/**`, la **sesión por cookie** (`src/lib/session/**`, consumida; aditivo solo `revokeAllSessionsExcept`) y `src/lib/auth/actions/**` + `src/features/auth-pages/**`. Se **registra que Acceso queda cerrado** (no se reabre `specs/acceso` ni se edita `login()`/cookie) y que **`logout` no existía** (ni use case ni UI): lo agrega `V-auth`. Se retira `src/app/api/auth/register/**` del scope (transporte = Action).
 - **D3 (AC-A9, §Dependencias, design §2bis.7):** **Admin (`requireAdmin` en `src/features/admin/data/admin-mutation.ts:73` y `src/features/entrega/actions/run-admin-action.ts:75`) y toda la UI de sesión dependen de `V-auth`**: sin ella no se crea ninguna sesión y **nadie inicia sesión, ni el admin**. Prohibido un bypass temporal (cookie/seed/rol fijo) para destrabar Admin; por eso `V-auth` es PR-0.
 - **Fuera de `V-auth`:** las lecturas directas de `x-forwarded-for` en Entrega-Admin (`run-admin-action.ts:128`), Admin (`admin-runtime.ts:13`) y el webhook de Binance (`binance-pay/route.ts:12`) **no se tocan** (otra fase, otro riesgo aceptado). `V-auth` no hereda el patrón.
 - Aprobacion DEV: PENDIENTE. Gate: sin sellar.
+
+---
+
+## 16. Decisiones del DEV (2026-12-08) — enmienda 4 cerrada
+
+| # | Decision | Impacto |
+|---|---|---|
+| D17 | `registerAction` es Server Action; la **equivalencia observable del `202` queda aceptada** (misma respuesta `{ ok: true }` en ambas ramas, sin cookie; no `202` literal ni Route Handler paralelo) | spec AC-A6, design §2bis.5, tasks U6 |
+| D18 | **`Q-ACCESO-LOGIN-HOOK` aceptado tal como está**: pre-chequeo `userId:null` antes de credenciales + chequeo por usuario antes de la cookie; `login()` no se edita | spec AC-A4/Q-ACCESO-LOGIN-HOOK, design §2bis.3/§15, tasks U-auth |
+| D19 | **Nuevo AC-A11:** registro sin fuga de existencia por tiempo ni efectos observables; ambas ramas ejecutan el mismo trabajo (Argon2 con hash señuelo si el correo existe) y el correo sale post-commit; test de misma estructura de ejecución | spec AC-A11, design §6.2, tasks U-auth |
+| — | **`Q-NET-CLIENT-IP` RESUELTO:** `src/lib/net/client-ip.ts` ya commiteado en esta rama (`102aae5`) | spec §Dependencias/AC-A3, design §2bis.6/§15, tasks U0.11/U-auth/PR-0 |
 
 ---
 
@@ -187,4 +201,54 @@ Nombres env Turnstile site/secret = NO VERIFICADO (tabla de cruce; no es pregunt
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Referencias: specs/cuenta/{explore,spec,design,tasks}.md, specs/checkout/{spec,design,STATUS}.md, .env.example.
+Referencias: specs/cuenta/{explore,spec,design,tasks}.md, specs/checkout/{spec,design}, .env.example.
+
+---
+
+## 17. Apply — evidencia (2026-12-08, worktree `playnex-cuenta`)
+
+### 17.1 Implementado (Bloque A)
+
+| Unidad | Archivos | Estado |
+|---|---|---|
+| U-auth | `src/features/auth-pages/actions/{auth-core,auth-actions}.ts`, `login-form`, `register-form`, `turnstile-slot`, `lib/{device-fingerprint,action-error-message}`, `src/app/(auth)/login/page.tsx`, `tests/cuenta/auth-actions.test.ts` | OK — 13 tests verdes |
+| U1 | `db/migrations/0010_cuenta.sql`, `tests/cuenta/migration-0010.test.ts` | OK (apply/down/up gated por `playnex_test`) |
+| U2 | `src/lib/account/tokens/*` | OK (sin cambios de contrato) |
+| U3 | `src/features/cuenta/lib/{email,smtp-transport}.ts` | OK con reconciliación R-1 |
+| U4 | `email-verification.ts`, `src/app/api/account/email-verification/{confirm,resend}/route.ts`, `src/app/(auth)/verificar-correo/page.tsx`, `verify-email-{banner,confirm}.tsx` | OK — consume en POST, GET no gasta el token |
+| U5 | `password-reset.ts`, `change-password.ts`, `src/app/api/auth/password-reset/{request,complete}/route.ts`, `src/app/api/account/password/route.ts`, `src/app/(auth)/recuperar-contrasena/page.tsx` | OK |
+| U7 | `src/app/(cuenta)/cuenta/{layout,page}.tsx`, `queries/account-summary.ts`, `cuenta-shell.tsx` | OK — guard `getSession()` → `/login?next=` |
+| U8 | `src/app/(cuenta)/cuenta/ordenes/page.tsx`, `queries/account-orders.ts` | OK — cursor `(created_at,id)`, sin columnas internas |
+| U10 | `src/app/(cuenta)/cuenta/billetera/page.tsx`, `queries/account-wallet.ts` | OK — solo lectura, `balance` string |
+| U12 | `src/app/(cuenta)/cuenta/ajustes/page.tsx`, `src/app/api/account/profile/route.ts`, `profile-form.tsx`, `password-form.tsx` | OK — sin avatar/país/2FA |
+| U13 | `src/lib/errors/{codes,problem}.ts`, `src/lib/account/{rate-limit-keys,security-log,links}.ts` | OK |
+| U14 (parcial) | `scripts/run-cuenta-tests.mjs`, `package.json` (`test:cuenta` en `test:unit`), `tests/cuenta/*` | OK — mutation `mutation:cuenta` (17.4) |
+
+### 17.2 Reconciliaciones registradas en apply
+
+- **R-1 (U3):** el puerto `TransactionalEmail` de Checkout renderiza texto plano dentro del adapter (`subjectFor`/`renderText`); no consume archivos `emails/cuenta/*.tsx`. Se **omiten las plantillas TSX** para no dejar código muerto; el contrato (template + variables + `idempotencyKey`, envío post-commit, sin token en logs) se cumple.
+- **R-2 (paths de U-auth):** `loginAction`/`logoutAction`/`registerAction` viven en `src/features/auth-pages/actions/**` y no en `src/lib/auth/actions/**` como decía `tasks.md`: `.cursor/dependency-cruiser.cjs` prohíbe `src/lib/**` → `src/features/**` (error), y estas actions consumen Antifraude + Cuenta. Se agregaron señales `**/features/auth-pages/**`, `**/features/cuenta/**`, `**/lib/account/**`, `**/lib/net/**` a `.cursor/sdd.paths.json`.
+- **R-3 (V9/V11):** `/cuenta/giftcards` y `/cuenta/soporte-garantias` quedan **bloqueadas** por Entrega (U0.5). Se reemplazaron los mocks por un placeholder honesto (sin datos inventados) y se retiraron del sidebar.
+- **R-4 (wallet `amount`):** se conserva el signo de `wallet_ledger.amount` (design §10.5 decía “sin signo”): el panel muestra abono/cargo y quitar el signo perdería información de la fuente.
+
+### 17.3 Diferidos reales que quedan abiertos
+
+| Ítem | Motivo | Disparador |
+|---|---|---|
+| U9/U11 | Bloqueadas por Entrega (D15) | Entrega cierra `content-envelope` + chat |
+| **`BLOQUEADO-U7-U8-headers` (AC-S6/AC-V6)** | `src/proxy.ts` **no existe** en `feat/cuenta-app` (`git ls-files` vacío para `proxy.ts`/`middleware.ts`; `next.config.ts` sin `headers()`). La spec (enmienda 3) prohíbe que Cuenta cree middleware/headers propios: Storefront es dueño del matcher `/verificar-correo/:path*` + `/recuperar-contrasena/:path*`. Sin ese archivo, esas rutas con token en query string no emiten `Cache-Control: no-store` + `Referrer-Policy: no-referrer`. | Storefront mergea su `proxy.ts` a la rama base; ahí se verifica el matcher (test HTTP en HTML y `?_rsc=`) |
+
+Cerrados en 17.4 (no son deuda): mutation de las políticas de auth + revocación y los tests nivel 3 con PG. Deuda menor declarada: manejador global de errores (500 no `problem+json`, preexistente en el repo), `correlationId` no visible en la UI, sin token-lint de literales visuales, `correlationId` de 5xx sin reporte a observabilidad.
+
+### 17.4 Verify — evidencia (2026-12-08, `sdd-verify`)
+
+| Gate | Evidencia |
+|---|---|
+| Recibo | `DATABASE_URL_TEST=…:5434/playnex_test PLAYNEX_TEST_PORT=5434 npm run sdd:verify` → 7 gates exit 0 |
+| Runtime PG (endpoints/queries) | 16 casos contra `playnex_test` real: resumen/ajustes, pedidos paginados `(created_at,id)` + IDOR + cursor manipulado, billetera con cursor numérico (ids 79..104), perfil (allowlist), tokens (un solo vigente, vencido con reloj congelado, concurrencia 5→1), registro (nueva/existente con el mismo trabajo, carrera G5), cambio de password (revoca todas menos la actual, password actual inválida, política), reenvío de verificación, reset (hash + revoca sesiones + sesión nueva, rollback por política y por deny de borde), solicitud genérica anti-enumeración. **42 tests del módulo, 0 fail, 0 skipped** |
+| Bug corregido (verify) | `account-wallet.ts` usaba `ORDER BY id DESC` sobre el alias `id::text` → orden lexicográfico (99 > 104) y cursor roto al cruzar 100. Ahora `ORDER BY wallet_ledger.id DESC`; el test fija ids 79..104 (`OVERRIDING SYSTEM VALUE`) para que sea determinista |
+| Hardening (verify) | Cursor manipulado en pedidos (`|no-uuid`) y billetera (`1e20`, `-1`) ya no llega a `$n::uuid`/`$n::bigint` (antes 500): se ignora y se sirve la primera página |
+| Mutation (nivel 3) | `npm run mutation:cuenta` — Stryker sobre `password-policy.ts`, `user-token-policy.ts` y `revoke-all-sessions.ts` (AC-Q3): **100.00 % (66/66 killed, 0 survived)**. `OptionalChaining` excluido: el bag de opciones siempre se pasa (mutante equivalente) |
+| Lenguaje visual | El shell móvil usaba glifos `☰`/`✕` como ícono → reemplazados por `MenuIcon`/`CloseIcon` existentes (`src/features/account/components/account-nav-icons.tsx`). Cero hex/spacing literales en `features/cuenta`, `features/auth-pages`, `app/(cuenta)` |
+| Error contract | Rutas nuevas: POST-only, `toProblemResponse` (RFC 9457 con `code` + `correlationId`), `Cache-Control: no-store`; 401 antes de tocar el body en las rutas con sesión. El `UPDATE` de perfil salió del controller a `lib/account/queries/account-profile.ts` |
+| Higiene | Sin `console.log` de debug en `src/lib/account`, `features/cuenta`, `features/auth-pages`, `app/(cuenta)`, `app/api/account`, `app/api/auth/password-reset`; `email_verify_consumed` ahora loguea `userId` (antes `null`) |
