@@ -1,0 +1,126 @@
+"use client";
+
+import type { ColumnDef } from "@tanstack/react-table";
+import { useMemo, useState } from "react";
+import { StatusBadge } from "@/features/account/components/status-badge";
+import {
+  BadgeCheckIcon,
+  BadgeXIcon,
+} from "@/features/account/components/status-badge-icons";
+import { DataTable } from "@/features/admin/components/data-table";
+import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
+import type { AdminProviderAccount } from "../data/admin-providers";
+import type { AdminProvidersView } from "../application/admin-providers";
+import { AccountCard, ResultMessage, formatDateTime, money } from "./admin-provider-card";
+
+/**
+ * `/admin/proveedores` (U4.10): resumen tabular de las cuentas reales y una
+ * tarjeta por proveedor con estado de sync, saldo y espejo del catálogo.
+ */
+export function AdminProveedoresView({ data }: { data: AdminProvidersView }) {
+  const [message, setMessage] = useState<{ tone: "error" | "ok"; text: string } | null>(null);
+
+  const columns = useMemo<ColumnDef<AdminProviderAccount, unknown>[]>(
+    () => [
+      {
+        id: "provider",
+        accessorKey: "displayName",
+        header: "Proveedor",
+        meta: { card: "primary", label: "Proveedor" },
+        cell: ({ row }) => <span className="font-medium">{row.original.displayName}</span>,
+      },
+      {
+        id: "status",
+        header: "Estado",
+        meta: { card: "secondary", label: "Estado" },
+        cell: ({ row }) =>
+          row.original.enabled ? (
+            <StatusBadge label="Habilitado" tone="success" icon={<BadgeCheckIcon />} />
+          ) : (
+            <StatusBadge label="Deshabilitado" tone="muted" icon={<BadgeXIcon />} />
+          ),
+      },
+      {
+        id: "balance",
+        header: "Saldo",
+        meta: { card: "secondary", label: "Saldo" },
+        cell: ({ row }) => (
+          <span className="tabular-nums">
+            {money(row.original.balanceAmount, row.original.costCurrency)}
+          </span>
+        ),
+      },
+      {
+        id: "variants",
+        header: "Planes / vinculadas",
+        meta: { card: "secondary", label: "Planes" },
+        cell: ({ row }) => (
+          <span className="tabular-nums">
+            {row.original.variantsTotal} / {row.original.variantsLinked}
+          </span>
+        ),
+      },
+      {
+        id: "lastSync",
+        header: "Último sync",
+        meta: { card: "secondary", label: "Último sync" },
+        cell: ({ row }) => formatDateTime(row.original.lastOkSyncAt),
+      },
+    ],
+    [],
+  );
+
+  return (
+    <main data-testid="admin-proveedores" className={ADMIN_PAGE_CLASS}>
+      <header className="space-y-1">
+        <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">
+          Proveedores
+        </h1>
+        <p className="text-sm text-muted">
+          Cuentas, sync y catálogo espejo reales. Al {formatDateTime(data.asOf)}.
+        </p>
+      </header>
+
+      {message ? <ResultMessage tone={message.tone} text={message.text} /> : null}
+
+      {data.accounts.length === 0 ? (
+        <p className="rounded-xl border border-surface bg-bg p-6 text-sm text-muted">
+          No hay proveedores configurados en <code>provider_accounts</code>.
+        </p>
+      ) : (
+        <>
+          <DataTable
+            data={data.accounts}
+            columns={columns}
+            getRowId={(row) => row.provider}
+            empty={{
+              title: "Sin proveedores",
+              body: "No hay cuentas de proveedor configuradas.",
+            }}
+            globalFilterFn={(row, _id, query) => {
+              const needle = query.toLowerCase();
+              return (
+                row.original.displayName.toLowerCase().includes(needle) ||
+                row.original.provider.toLowerCase().includes(needle)
+              );
+            }}
+            testId="admin-proveedores-table"
+          />
+
+          <div className="flex flex-col gap-6">
+            {data.accounts.map((account) => (
+              <AccountCard
+                key={account.provider}
+                account={account}
+                runs={data.runs[account.provider] ?? []}
+                variants={data.variants[account.provider] ?? []}
+                onError={(text) => setMessage({ tone: "error", text })}
+                onDone={(text) => setMessage({ tone: "ok", text })}
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </main>
+  );
+}
