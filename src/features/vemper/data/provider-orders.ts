@@ -112,24 +112,44 @@ export async function claimIntent(db: Queryable, providerOrderId: string): Promi
   return (result.rowCount ?? 0) === 1;
 }
 
-/** Intents vencidos del tick: `pending|processing|unknown` con `next_retry_at <= now`. */
-export async function claimDueIntents(
+/** Reclamo para sondeo: acepta `pending|processing|unknown` (nunca `completed`). */
+export async function claimForWork(db: Queryable, providerOrderId: string): Promise<boolean> {
+  const result = await db.query(
+    `UPDATE provider_orders
+     SET status = 'processing', updated_at = now()
+     WHERE id = $1 AND status = ANY(ARRAY['pending','processing','unknown'])`,
+    [providerOrderId],
+  );
+  return (result.rowCount ?? 0) === 1;
+}
+
+/**
+ * Reclamo para el tick (Z4.1): `pending|processing|unknown` vencidos, con
+ * `FOR UPDATE SKIP LOCKED` y vuelta a `processing`. Dos workers no se pisan.
+ */
+export async function claimDueForRetry(
   db: Queryable,
   provider: string,
   input: { limit: number; now: Date },
-): Promise<ProviderIntent[]> {
-  const result = await db.query<Row>(
-    `${SELECT_INTENT}
-     WHERE po.provider = $1
-       AND po.status = ANY(ARRAY['pending','processing','unknown'])
-       AND po.next_retry_at IS NOT NULL
-       AND po.next_retry_at <= $2
-     ORDER BY po.next_retry_at ASC
-     LIMIT $3
-     FOR UPDATE OF po SKIP LOCKED`,
+): Promise<string[]> {
+  const result = await db.query<{ id: string }>(
+    `UPDATE provider_orders po
+     SET status = 'processing', updated_at = now()
+     FROM (
+       SELECT id FROM provider_orders
+       WHERE provider = $1
+         AND status = ANY(ARRAY['pending','processing','unknown'])
+         AND next_retry_at IS NOT NULL
+         AND next_retry_at <= $2
+       ORDER BY next_retry_at ASC
+       LIMIT $3
+       FOR UPDATE SKIP LOCKED
+     ) due
+     WHERE po.id = due.id
+     RETURNING po.id`,
     [provider, input.now, input.limit],
   );
-  return result.rows.map(toIntent);
+  return result.rows.map((row) => row.id);
 }
 
 export type IntentPatch = {
