@@ -1,37 +1,22 @@
-import { timingSafeEqual } from "node:crypto";
+import { requireCronBearer } from "../../../../lib/auth/cron-auth";
 import { getPool } from "../../../../lib/db/pool";
-import { FORBIDDEN, UNAUTHENTICATED } from "../../../../lib/errors/codes";
+import { UNAUTHENTICATED } from "../../../../lib/errors/codes";
 import { BusinessError, toProblemResponse } from "../../../../lib/errors/problem";
+import { internalFailure } from "../../../../lib/errors/internal-failure";
 import { sweepExpireJobs } from "../../../../features/checkout/lib/expire-order";
 import { pollPendingBinancePayments } from "../../../../features/payments/lib/binance-poll";
 
 export const runtime = "nodejs";
 
-function secretsEqual(a: string, b: string): boolean {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  if (left.length !== right.length) return false;
-  return timingSafeEqual(left, right);
-}
+const INSTANCE = "/api/cron/pagos-tick";
 
 /**
  * Tick interno: expire sweep + poll backup Binance.
  * Auth: Bearer CRON_SECRET (timing-safe).
  */
 export async function POST(req: Request): Promise<Response> {
-  const expected = (process.env.CRON_SECRET ?? "").trim();
-  if (!expected) {
-    return toProblemResponse(new BusinessError(FORBIDDEN), {
-      instance: "/api/cron/pagos-tick",
-    });
-  }
-  const auth = req.headers.get("authorization") ?? "";
-  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-  if (!token || !secretsEqual(token, expected)) {
-    return toProblemResponse(new BusinessError(UNAUTHENTICATED), {
-      instance: "/api/cron/pagos-tick",
-    });
-  }
+  const denied = requireCronBearer(req, INSTANCE, UNAUTHENTICATED);
+  if (denied) return denied;
 
   const pool = getPool();
   try {
@@ -47,8 +32,6 @@ export async function POST(req: Request): Promise<Response> {
     if (err instanceof BusinessError) {
       return toProblemResponse(err, { instance: "/api/cron/pagos-tick" });
     }
-    return toProblemResponse(new BusinessError(FORBIDDEN), {
-      instance: "/api/cron/pagos-tick",
-    });
+    return internalFailure(INSTANCE, "internal_tick_failed", err);
   }
 }

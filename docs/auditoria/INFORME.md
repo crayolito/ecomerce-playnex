@@ -91,9 +91,9 @@ Es decir: tres áreas que la spec cree cubrir **no cuentan** como cobertura.
   - `tests/cuenta/account-flows.integration.test.ts:109` → password de fixture
   - `specs/_done/infra-pg-tests/tasks.md:53`, `.cursor/skills/.../security.md:140` → ejemplos de doc
 
-### B-02 🟠 El webhook de Binance evade la fuente única de IP
+### B-02 ✅ (corregido) El webhook de Binance evadía la fuente única de IP
 
-`src/app/api/webhooks/binance-pay/route.ts:11-13` toma `x-forwarded-for` **por el extremo izquierdo**, que el cliente controla. `src/lib/net/client-ip.ts` existe justamente para esto (cuenta hops confiables desde la derecha, `TRUST_PROXY_HOPS`) y no se usa. Consecuencia: el rate limit de 120/min por IP se evade rotando el header, y la IP que llega al audit es envenenable.
+`src/app/api/webhooks/binance-pay/route.ts:11-13` toma `x-forwarded-for` **por el extremo izquierdo**, que el cliente controla. `src/lib/net/client-ip.ts` existe justamente para esto (cuenta hops confiables desde la derecha, `TRUST_PROXY_HOPS`) y no se usa. Consecuencia: el rate limit de 120/min por IP se evadía rotando el header y la IP del audit era envenenable. Corregido: usa `resolveClientIp(req)`.
 
 ### B-03 🟠 No se emite ningún header de seguridad
 
@@ -111,9 +111,9 @@ Las 4 rutas de tick comparan `Bearer CRON_SECRET` con `timingSafeEqual` y longit
 
 `tests/admin/authz-matrix.test.ts:67`, `tests/admin/qr-confirm.test.ts:343`, `tests/chat/domain.test.ts:98` (dueño/token/admin; ajeno → no), `tests/storefront/order-access-api.test.ts:175` (pedido ajeno → `ORDER_NOT_FOUND` genérico), `tests/storefront/order-read.test.ts:191`.
 
-### B-07 🟡 `secretsEqual` duplicado en 4 rutas
+### B-07 ✅ (corregido) `secretsEqual` estaba duplicado en 4 rutas
 
-`email-tick:17-22`, `pagos-tick:10-15`, `fraud-tick:12-17`, `fulfillment-tick:16-21`. Un control de seguridad copiado 4 veces es un control que se arregla en 3 lugares y se olvida en el 4.º.
+`email-tick:17-22`, `pagos-tick:10-15`, `fraud-tick:12-17`, `fulfillment-tick:16-21`. Un control de seguridad copiado 4 veces se arregla en 3 lugares y se olvida en el 4.º. Ahora vive en `src/lib/auth/cron-auth.ts` (`secretsEqual` + `requireCronBearer`), y el test de auth importa el módulo real en vez de una copia.
 
 ### B-08 🟠 El audit log no guarda `correlation_id`
 
@@ -135,7 +135,7 @@ Confirmar un QR BOB desde Admin escribe **dos** filas para un solo hecho: `admin
 
 No hay `src/instrumentation.ts` (sin `onRequestError`) ni `src/app/**/error.tsx` / `global-error.tsx`. Consecuencia verificada: las rutas que hacen `throw error` para lo no esperado (`password-reset/request:47`, `email-verification/confirm:42`) devuelven el 500 de Next — **sin `application/problem+json`, sin `code`, sin `correlationId` y sin log estructurado**. La constitución lo exige siempre (no es opt-in).
 
-### C-02 🟠 Errores internos disfrazados de 403
+### C-02 ✅ (corregido) Errores internos disfrazados de 403
 
 Cinco rutas devuelven `FORBIDDEN` cuando el error **no** es de negocio:
 
@@ -145,11 +145,13 @@ Cinco rutas devuelven `FORBIDDEN` cuando el error **no** es de negocio:
 - `src/app/api/internal/jobs/fulfillment-tick/route.ts:54`
 - `src/app/api/webhooks/binance-pay/route.ts:58-61`
 
-Es a la vez status incorrecto (debería ser 500/502/503 opaco) y **error tragado**: el `err` real nunca se loguea.
+Era a la vez status incorrecto y **error tragado**: el `err` real nunca se logueaba. Corregido: `internalFailure()` (`src/lib/errors/internal-failure.ts`) responde 500 `INTERNAL_ERROR` opaco y loguea una línea JSON con `correlationId`, con redacción de credenciales embebidas en DSN.
 
-### C-03 🟡 Falta de configuración del servidor devuelve 401/403 en vez de 5xx
+### C-03 🟡 (parcial) Falta de configuración del servidor devuelve 401 en vez de 5xx
 
 `email-tick:33`, `fulfillment-tick:31` (401), `fraud-tick:32`, `pagos-tick:27`, `binance-pay:28` (403) cuando falta `CRON_SECRET`/config. Un despliegue mal configurado se ve como "no autorizado", que manda a depurar la credencial equivocada.
+
+Mitigado en parte: el webhook de Binance ahora usa 500 + log `webhook_binance_config_missing`, y toda falla inesperada de los ticks deja de ser 403. **Pendiente**: `CRON_SECRET` ausente en los 4 ticks sigue siendo 401, porque `tests/checkout/email-tick-route.test.ts:33` y `tests/entrega/tick-route.test.ts:33` fijan ese contrato; cambiarlo exige declarar el cambio de assert en la spec (constitución → Testing) antes de tocar el test.
 
 ### C-04 🟡 Logs no estructurados en 11 rutas
 
