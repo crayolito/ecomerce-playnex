@@ -1,0 +1,59 @@
+import type { ChatRequestDTO } from "../../../chat/domain/types";
+import {
+  chatStatusLabel,
+  chatTopicLabel,
+  refundStatusLabel,
+} from "../../lib/status-labels";
+
+/**
+ * Solicitudes de soporte del usuario (AC-P8). El DTO de Entrega-Chat ya es la
+ * allowlist de cliente: nunca trae `guest_email`, WhatsApp, hash ni IDs
+ * internos de pedido, así que acá solo se pinta.
+ *
+ * Sin canal WhatsApp y sin “crear ticket”: crear una solicitud es de
+ * Entrega-Chat, no de esta pantalla.
+ */
+export function SupportRequestsList({ requests }: { requests: ChatRequestDTO[] }) {
+  if (requests.length === 0) {
+    return (
+      <div className="rounded-xl bg-surface p-6 text-center" data-testid="cuenta-soporte-vacio">
+        <p className="text-sm font-semibold text-text">Todavía no hay solicitudes</p>
+        <p className="mt-1 text-sm text-muted">
+          Cuando abras una desde el detalle de tu pedido, la vas a ver acá.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <ul className="flex flex-col gap-3" data-testid="cuenta-soporte">
+      {requests.map((request) => (
+        <li
+          key={request.id}
+          data-testid="cuenta-soporte-item"
+          className="rounded-xl bg-surface p-4 shadow-elevate-sm"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-sm font-semibold text-text">
+              {chatTopicLabel(request.topic)}
+            </p>
+            <span className="rounded-full bg-bg px-3 py-1 text-xs font-medium text-muted">
+              {chatStatusLabel(request.status)}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-muted">
+            Abierta el {new Date(request.createdAt).toLocaleDateString("es-BO")}
+            {request.closedAt
+              ? ` · cerrada el ${new Date(request.closedAt).toLocaleDateString("es-BO")}`
+              : ""}
+          </p>
+          {request.refund ? (
+            <p className="mt-2 text-sm text-text" data-testid="cuenta-soporte-reembolso">
+              {refundStatusLabel(request.refund.status)}
+            </p>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
