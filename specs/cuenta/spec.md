@@ -489,4 +489,4 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias: `specs/cuenta/explore.md`, `specs/acceso/{spec,design}.md`, `specs/checkout/{spec,design}.md`, `specs/pagos/design.md`, `specs/entrega-chat/{spec,design}.md`, `db/migrations/{0001,0002}`, `src/lib/**`, `error-contract`, `mutation-testing`, `test-infra`, `database/SKILL.md`.
 
-Aprobado por dev: PENDIENTE
+Aprobado por dev: 2026-12-10 sha256:39c5c45d4751
