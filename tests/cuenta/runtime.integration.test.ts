@@ -311,10 +311,17 @@ test("AC-P7 runtime: billetera solo lectura con cursor por id (ids que cruzan 10
     assert.deepEqual(empty, { balance: "0.00", ledger: [], nextCursor: null });
 
     await c.query(`INSERT INTO wallets (user_id, balance) VALUES ($1, 300.00)`, [user.id]);
-    // Ids explícitos 79..104: cruzan 99→100, donde `ORDER BY id` (alias texto)
-    // ordenaría lexicográficamente y rompería el cursor. Antes el fixture dejaba
-    // que la secuencia decidiera y el test pasaba por casualidad.
-    for (let id = 79; id <= 104; id += 1) {
+    // Ids explícitos que cruzan una potencia de 10 (p. ej. 99→100), donde
+    // `ORDER BY id` con alias texto ordenaría lexicográficamente y rompería el
+    // cursor. La base se calcula sobre el máximo real: la secuencia de
+    // `wallet_ledger` es global y avanza con cada suite, así que ids fijos
+    // colisionan tarde o temprano (y OVERRIDING SYSTEM VALUE no la mueve).
+    const maxId = Number(
+      (await c.query<{ m: string }>(`SELECT COALESCE(MAX(id), 0)::text AS m FROM wallet_ledger`))
+        .rows[0]?.m ?? "0",
+    );
+    const start = 10 ** String(maxId + 21).length - 20;
+    for (let id = start; id <= start + 25; id += 1) {
       await c.query(
         `INSERT INTO wallet_ledger (id, user_id, entry_type, amount, balance_after, idempotency_key, note, created_by)
          OVERRIDING SYSTEM VALUE
@@ -330,17 +337,17 @@ test("AC-P7 runtime: billetera solo lectura con cursor por id (ids que cruzan 10
     assert.ok(page1.nextCursor);
     assert.deepEqual(
       page1.ledger.map((e) => Number(e.id)),
-      Array.from({ length: 25 }, (_, i) => 104 - i),
+      Array.from({ length: 25 }, (_, i) => start + 25 - i),
       "DESC numérico (no lexicográfico)",
     );
-    assert.equal(page1.nextCursor, "80");
+    assert.equal(page1.nextCursor, String(start + 1));
     assert.equal(page1.ledger[0].amount, "10.00");
     assert.equal(page1.ledger[0].balanceAfter, "560.00");
 
     const page2 = await loadAccountWallet(c, user.id, page1.nextCursor);
     assert.deepEqual(
       page2.ledger.map((e) => Number(e.id)),
-      [79],
+      [start],
       "la página 2 no repite ni salta",
     );
     assert.equal(page2.nextCursor, null);
