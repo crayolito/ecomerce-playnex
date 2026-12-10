@@ -411,7 +411,7 @@ test(
       );
       assert.equal(result.kind, "requested");
       const rows = await c.query<{ status: string }>(
-        `SELECT status FROM refunds WHERE order_id = $1 ORDER BY created_at`,
+        `SELECT status FROM refunds WHERE order_id = $1 ORDER BY created_at, id`,
         [fixture.orderId],
       );
       assert.deepEqual(

@@ -85,6 +85,26 @@ async function seedPaidOrder(
     [`buyer-${randomUUID()}@test.local`],
   );
   const orderId = created.rows[0].id;
+  // AC-R-22: el refund de rechazo es por ítem, así que el pedido necesita línea.
+  const productId = randomUUID();
+  await c.query(
+    `INSERT INTO products (id, title, slug, status) VALUES ($1, $2, $3, 'active')`,
+    [productId, `P ${productId}`, `p-${productId}`],
+  );
+  const variantId = randomUUID();
+  await c.query(
+    `INSERT INTO product_variants
+       (id, product_id, name, fulfillment_type, price_mode, list_price, is_enabled)
+     VALUES ($1, $2, 'v', 'own_stock', 'fixed', 100, true)`,
+    [variantId, productId],
+  );
+  await c.query(
+    `INSERT INTO order_items (
+       order_id, variant_id, product_title, variant_name, fulfillment_type,
+       quantity, list_price, unit_price, line_total
+     ) VALUES ($1, $2, 'P', 'v', 'own_stock', 1, 100, 100, 100)`,
+    [orderId, variantId],
+  );
   if (!withPayment) return { orderId, paymentId: null };
   const payment = await c.query<{ id: string }>(
     `INSERT INTO payments (
@@ -330,7 +350,8 @@ test("AC-A3 reject → decisión + pedido cancelado + refund en la misma TX", as
       [out.data.refundId],
     );
     assert.equal(refund.rows[0].destination, "original_method");
-    assert.equal(refund.rows[0].status, "requested");
+    // AC-R-22: el rechazo de hold deja el reembolso automático en `done`.
+    assert.equal(refund.rows[0].status, "done");
   });
 });
 
