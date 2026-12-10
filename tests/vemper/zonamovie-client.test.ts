@@ -12,6 +12,8 @@ const CONFIG: ZonaMovieConfig = {
   baseUrl: "https://zone.example/api/v1/public",
   apiKey: "ak_test",
   timeoutMs: 50,
+  /** Los tests no esperan: el throttle tiene su propio test. */
+  minIntervalMs: 0,
 };
 
 function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
@@ -53,6 +55,7 @@ test("readZonaMovieConfig: sin clave o base → null; exige https", () => {
     apiKey: "ak",
     baseUrl: "https://zone.example/api/v1/public",
     timeoutMs: 1500,
+    minIntervalMs: 250,
   });
 });
 
@@ -247,4 +250,64 @@ test("GET /lines: pagina y topa per_page en 200; ficha barata sin credenciales",
     calls[1].url,
     "https://zone.example/api/v1/public/lines/abc?credentials=false",
   );
+});
+
+test("throttle: espacia requests entre llamadas (y también entre reintentos)", async () => {
+  const waits: number[] = [];
+  let clock = 0;
+  const { fetchImpl } = scriptedFetch([
+    json(200, { ok: 1 }),
+    json(200, { ok: 2 }),
+    json(429, {}, { "retry-after": "0" }),
+    json(200, { ok: 3 }),
+  ]);
+  const client = createZonaMovieClient({
+    config: { ...CONFIG, minIntervalMs: 1000 },
+    fetchImpl,
+    now: () => clock,
+    sleep: async (ms) => {
+      waits.push(ms);
+      clock += ms;
+    },
+    random: () => 0,
+  });
+
+  await client.me();
+  clock += 100; // sólo pasaron 100 ms desde la request anterior
+  await client.me();
+
+  assert.equal(waits[0], 900, "espera el faltante para llegar a 1000 ms");
+
+  clock += 1000;
+  await client.credits(); // 429 → reintenta: backoff del 429 + lo que falta del throttle
+  assert.deepEqual(waits, [900, 200, 800], "el reintento espera backoff (200) y throttle (800)");
+});
+
+test("throttle: minIntervalMs=0 no espera nada", async () => {
+  const waits: number[] = [];
+  let clock = 0;
+  const { fetchImpl } = scriptedFetch([json(200, {}), json(200, {})]);
+  const client = createZonaMovieClient({
+    config: { ...CONFIG, minIntervalMs: 0 },
+    fetchImpl,
+    now: () => clock,
+    sleep: async (ms) => {
+      waits.push(ms);
+      clock += ms;
+    },
+  });
+
+  await client.me();
+  await client.me();
+  assert.deepEqual(waits, []);
+});
+
+test("readZonaMovieConfig: ZONAMOVIE_MIN_INTERVAL_MS se valida y se acota", () => {
+  const base = { ZONAMOVIE_API_KEY: "ak", ZONAMOVIE_API_BASE_URL: "https://zone.example/api/v1/public" };
+  assert.equal(readZonaMovieConfig(base)?.minIntervalMs, 250);
+  assert.equal(readZonaMovieConfig({ ...base, ZONAMOVIE_MIN_INTERVAL_MS: "0" })?.minIntervalMs, 0);
+  assert.equal(readZonaMovieConfig({ ...base, ZONAMOVIE_MIN_INTERVAL_MS: "750.9" })?.minIntervalMs, 750);
+  assert.equal(readZonaMovieConfig({ ...base, ZONAMOVIE_MIN_INTERVAL_MS: "-5" })?.minIntervalMs, 250);
+  assert.equal(readZonaMovieConfig({ ...base, ZONAMOVIE_MIN_INTERVAL_MS: "999999" })?.minIntervalMs, 10_000);
+  assert.equal(readZonaMovieConfig({ ...base, ZONAMOVIE_MIN_INTERVAL_MS: "abc" })?.minIntervalMs, 250);
 });

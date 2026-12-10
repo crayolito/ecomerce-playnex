@@ -11,10 +11,16 @@ Operación del fulfillment automático por créditos: qué mirar, qué correr y 
 | `ZONAMOVIE_API_KEY` | clave `X-API-Key` del proveedor |
 | `ZONAMOVIE_API_BASE_URL` | `https://zone593.com:2096/api/v1/public` |
 | `ZONAMOVIE_HTTP_TIMEOUT_MS` | opcional; default `10000` |
+| `ZONAMOVIE_MIN_INTERVAL_MS` | opcional; espaciado mínimo entre requests (default `250` = 4 req/s, `0` lo desactiva) |
 | `CRON_SECRET` | Bearer del tick interno |
 
 Sin `ZONAMOVIE_API_*` el cliente responde `config` sin llamada externa: no se
 cobra y no se crea nada (fail-closed).
+
+El cliente se auto-limita con `ZONAMOVIE_MIN_INTERVAL_MS` **antes** de cada
+request (incluidos los reintentos) y además respeta `Retry-After` del `429`. El
+límite real de la clave es por minuto y no viene en la respuesta: si el proveedor
+devuelve `429` seguidos, subí el intervalo en lugar de bajar los reintentos.
 
 La cuenta del proveedor vive en `provider_accounts`:
 
