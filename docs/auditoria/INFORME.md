@@ -175,7 +175,7 @@ Es a la vez status incorrecto (debería ser 500/502/503 opaco) y **error tragado
 
 ## D. Deuda técnica
 
-### D-01 🔴 `updateVariant` escribe el `id` en `input_schema` (bug de placeholder)
+### D-01 🟢 (falso positivo, cerrado) `updateVariant` **no** pisa el placeholder
 
 `src/features/admin/data/catalog-admin-ops.ts:358`:
 
@@ -183,7 +183,7 @@ Es a la vez status incorrecto (debería ser 500/502/503 opaco) y **error tragado
 const sql = set.sql.replace(/\binput_schema = (\$\d+)/, "input_schema = $1::jsonb");
 ```
 
-`buildSet(entries, 2)` numera desde **`$2`**, y los params son `[input.id, ...set.params]`, así que `$1` **es el id**. El `replace` reescribe `input_schema = $N` por `input_schema = $1::jsonb` → intenta meter un UUID en una columna `jsonb`. Cualquier `updateVariant` con `inputSchema` (permitido por `catalog-schemas.ts:144`) falla con `invalid input syntax for type json`. La ruta correcta ya existe en el create (`:315`, `$${i + 1}::jsonb`).
+Parecía que `$1` metía el `id` (primer param) en la columna `jsonb`. **Falso**: en `String.replace`, `$1` es el **grupo capturado** de la regex, o sea el placeholder real (`$N`), y el resultado es `input_schema = $N::jsonb`. Verificado ejecutando el camino completo (`updateVariant` creando y cambiando `inputSchema`): pasa y guarda el jsonb correcto. Se agrega test de regresión (`tests/catalogo/admin-catalog.test.ts`, "A3 regression: updateVariant con inputSchema…") para que un futuro "limpiar el `$1`" no rompa el cast.
 
 ### D-02 🟠 Inventario: búsqueda en cliente sobre la página cargada
 
@@ -262,7 +262,7 @@ Propuesta concreta para la próxima sesión: fijar versión de `@playwright/test
 
 | Severidad | Cantidad | Ítems |
 |---|---|---|
-| 🔴 | 1 | D-01 |
+| 🔴 | 0 | — |
 | 🟠 | 12 | A-01, A-02, A-03, B-02, B-03, B-08, C-01, C-02, D-02, D-03, D-04, C-06 |
 | 🟡 | 15 | A-04..A-06, B-04, B-07, B-09, B-10, C-03..C-05, C-07, D-05..D-13 |
-| 🟢 | 3 | A-07, B-01, C-08 (parcial) |
+| 🟢 | 4 | A-07, B-01, C-08 (parcial), D-01 (falso positivo + test de regresión) |

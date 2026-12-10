@@ -526,6 +526,33 @@ test("A3: input_schema inválido → INPUT_SCHEMA_INVALID (422); válido se guar
   });
 });
 
+test("A3 regression: updateVariant con inputSchema escribe el jsonb de la variante, nunca el id", async (t) => {
+  await withAdmin(t, async (h) => {
+    const productId = await seedProduct(h);
+    const created = okData(
+      await h.commands.createVariant({
+        productId,
+        name: `V ${uniq()}`,
+        fulfillmentType: "own_stock",
+        inputSchema: [{ key: "uid", label: "ID", required: true }],
+      }),
+    ) as { id: string; input_schema: unknown };
+
+    // El cast a jsonb se arma tocando el placeholder dentro del SET: si se
+    // escribiera un `$1` literal, Postgres recibiría el uuid en una columna
+    // jsonb. El test fija ese contrato.
+    const updated = okData(
+      await h.commands.updateVariant({
+        id: created.id,
+        inputSchema: [{ key: "mail", label: "Correo", required: false }],
+      }),
+    ) as { id: string; input_schema: unknown };
+
+    assert.equal(updated.id, created.id);
+    assert.deepEqual(updated.input_schema, [{ key: "mail", label: "Correo", required: false, type: "text" }]);
+  });
+});
+
 test("A3: cambiar modo manual→derivado limpia el monto; costo y moneda deben viajar juntos", async (t) => {
   await withAdmin(t, async (h) => {
     const productId = await seedProduct(h);
