@@ -195,9 +195,9 @@ Parecía que `$1` metía el `id` (primer param) en la columna `jsonb`. **Falso**
 
 `admin-inventory-view.tsx:117-122` armaba las opciones del modal desde `rows` (la página actual). Corregido: `listInventoryOptions` lee el catálogo `own_stock` completo (hasta 200, con authz) y la página se lo pasa al modal; test fija que una variante fuera de la primera página igual aparece.
 
-### D-04 🟠 `voidStockUnitAction` no tiene UI
+### D-04 ✅ (corregido) `voidStockUnitAction` no tenía UI
 
-`src/features/admin/actions/void-stock-unit.ts:7` existe y está probada, pero **ningún componente la importa**: la anulación de unidades no se puede ejecutar desde la pantalla.
+`src/features/admin/actions/void-stock-unit.ts:7` existía y estaba probada, pero **ningún componente la importaba**. Corregido: `AdminStockUnitsModal` lista las unidades por variante (estado + fechas, sin códigos), pide motivo y confirma la anulación; al terminar recarga los conteos. Queda sin prueba de UI automatizada: el repo no tiene infra de componente y el E2E está bloqueado (§E); la acción ya estaba cubierta en `tests/admin/stock-inventory.test.ts`.
 
 ### D-05 🟡 `BLOQUEADO-U4-REFUND` quedó obsoleto tras el merge de Pagos
 

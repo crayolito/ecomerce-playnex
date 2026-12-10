@@ -13,11 +13,13 @@ import type {
 import {
   ADMIN_CTA_CLASS,
   ADMIN_INPUT_CLASS,
+  ADMIN_LINK_CLASS,
   ADMIN_PAGE_CLASS,
   ADMIN_SECONDARY_CTA_CLASS,
 } from "../lib/admin-ui";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminImportModal, type ImportSubmitInput } from "./admin-import-modal";
+import { AdminStockUnitsModal } from "./admin-stock-units-modal";
 import { DataTable } from "./data-table";
 
 const PAGE_LIMIT = 50;
@@ -41,6 +43,7 @@ export function AdminInventoryView({
   const [loadError, setLoadError] = useState<{ code: string; correlationId: string } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [unitsFor, setUnitsFor] = useState<{ variantId: string; label: string } | null>(null);
   const [isPending, startTransition] = useTransition();
   const searchTimer = useRef<number | null>(null);
 
@@ -95,6 +98,26 @@ export function AdminInventoryView({
         header: "Entregados",
         meta: { card: "secondary", label: "Entregados" },
         cell: ({ row }) => <span className="tabular-nums text-muted">{row.original.delivered}</span>,
+      },
+      {
+        id: "units",
+        header: "Unidades",
+        meta: { card: "secondary", label: "Unidades" },
+        cell: ({ row }) => (
+          <button
+            type="button"
+            className={ADMIN_LINK_CLASS}
+            onClick={() =>
+              setUnitsFor({
+                variantId: row.original.variantId,
+                label: `${row.original.productTitle} · ${row.original.variantName}`,
+              })
+            }
+            data-testid={`admin-inventory-units-${row.original.variantId}`}
+          >
+            Ver unidades
+          </button>
+        ),
       },
       {
         id: "void",
@@ -243,6 +266,15 @@ export function AdminInventoryView({
         onSubmit={handleImport}
       />
 
+      <AdminStockUnitsModal
+        // Remonta por variante: el estado (unidad elegida, motivo) no se filtra
+        // de una variante a otra.
+        key={unitsFor?.variantId ?? "closed"}
+        open={unitsFor !== null}
+        variant={unitsFor}
+        onClose={() => setUnitsFor(null)}
+        onVoided={reload}
+      />
     </main>
   );
 }
