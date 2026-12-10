@@ -5,12 +5,12 @@
 | Artefacto | Estado |
 |---|---|
 | `explore.md` | Enmendado (alineación previa) |
-| `spec.md` | Enmendado cierre 2026-12-07 (`sha256:5ef46ef42cb4`) + `## Paths en scope`; enmienda 2026-12-09 «reembolso por ítem» + purga por DB; **enmienda de cierre 2026-12-10 — SELLO PENDIENTE (lo sella el DEV)** |
+| `spec.md` | Enmendado 2026-12-07 + `## Paths en scope`; enmienda 2026-12-09 («reembolso por ítem» + purga por DB); **cierre 2026-12-10 — SELLADA 2026-12-10** (`sha256:d02851950a5e`, DP-1/DP-4 cerradas) |
 | `design.md` | Enmendado cierre 2026-12-07, 2026-12-09 y **2026-12-10** (`OrderReleasePort`, DP-1/DP-4 cerradas, settings por columna) — aprobación vía sello de la spec |
 | `tasks.md` | Partido **APPLY-A** / **APPLY-B** bajo un gate — APPLY-A cerrado; APPLY-B cerrado con commits por unidad |
 | `nivel-b.md` | **ACTIVO** (Must de la fase) |
 | Código / migración `0006` | **APPLY-A cerrado** 2026-12-07; **APPLY-B cerrado** 2026-12-08 (`test:antifraud` **100/100** · `mutation:antifraud` **100 %** — 211 killed, 0 sobrevivientes) — commits f5fe489 (B1) · f5ae41a (B2) · 681ca01 (B3) + anclajes de cierre b4b3427 (C2) · f5bd4a0 (C3) |
-| `sdd-gate approve specs/antifraude` | **PENDIENTE** (lo sella el DEV tras la enmienda de cierre 2026-12-10) |
+| `sdd-gate approve specs/antifraude` | **SELLADO 2026-12-10** `sha256:d02851950a5e` (incluye DP-1/DP-4 cerradas) |
 
 Propose: embebido en `design.md` §Enfoque.
 

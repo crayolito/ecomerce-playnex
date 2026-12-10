@@ -1,6 +1,6 @@
 # Design — Entrega + Chat (PlayNexStore)
 
-> Feature: `entrega-chat` · Fecha: 2026-12-03 · **Aprobación DEV: PENDIENTE** · Gate **sin sellar**
+> Feature: `entrega-chat` · Fecha: 2026-12-03 · **Aprobación DEV: SELLADA 2026-12-10** (`sha256:3782b22f6731`) · Gate **sellado**
 > Fuentes: `explore.md` + `spec.md` + `db/migrations/{0001,0002}` + `specs/{antifraude,pagos,checkout,catalogo,acceso}` + `src/` + `data/`.
 > Propose embebido en §1 (opciones + elección). Riesgo **ALTO** → plan escalonado con rollback por paso.
 > **Enmienda 3 (2026-12-08):** headers de `/pedido/:path*` delegados al `src/proxy.ts` de Storefront (sin `next.config.ts` ni duplicado); Entrega exporta `OrderDeliveryViewDTO`/lector y `OrderDeliveryViewPort` para Storefront (§3).

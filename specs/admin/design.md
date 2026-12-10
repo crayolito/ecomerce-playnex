@@ -536,7 +536,7 @@ Excluir: DTO types, SQL literal, componentes de página, `admin-ui.ts`.
 
 ## 14. Checkpoint
 
-**Diseño listo para revisión DEV. Aprobación PENDIENTE. Gate SIN sellar.** No se autoriza apply desde esta sesión.
+**Diseño listo y aprobado con el sello 2026-12-10 de la spec.** Apply habilitado en sesión nueva (U0 primero).
 
 Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
 Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**

@@ -5,11 +5,11 @@
 | Artefacto | Estado |
 |---|---|
 | `explore.md` | Escrito — evidencia de repo (schema, migraciones, front, infra) |
-| `spec.md` | Enmendado (enmienda 3 + **cierre de huecos 2026-12-10**) — **SELLO PENDIENTE (lo sella el DEV)** |
+| `spec.md` | Enmendado (enmienda 3 + **cierre de huecos 2026-12-10**) — **SELLADA 2026-12-10** (`sha256:3782b22f6731`) |
 | `design.md` | Enmendado (enmienda 3 + cierre de huecos 2026-12-10) — aprobación vía sello de la spec |
 | `tasks.md` | Escrito (apply bloqueado hasta aprobaciones + gate) |
 | Código / migración `0007` | **No empezado** (fuera de esta sesión SOLO SPECS) |
-| `sdd-gate approve specs/entrega-chat` | **PENDIENTE** (lo sella el DEV) |
+| `sdd-gate approve specs/entrega-chat` | **SELLADO 2026-12-10** `sha256:3782b22f6731` |
 
 Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 
@@ -142,7 +142,7 @@ El anterior #3 (cifrado de `messages.kind='credential'`) se eliminó: no hay men
 
 - Spec/design/tasks/STATUS: AC-E13/E14; vista D2; passthrough; export server-only.
 - Commit pathspec: `specs/entrega-chat/` **y** `specs/catalogo/` (misma enmienda).
-- Aprobación DEV: **PENDIENTE**. Gate: **sin sellar**.
+- Aprobación DEV: **SELLADA 2026-12-10** (`sha256:3782b22f6731`). Gate: **sellado**.
 - Autor: identidad git local del DEV. Sin `Co-authored-by`. Sin `--no-verify`.
 
 ---

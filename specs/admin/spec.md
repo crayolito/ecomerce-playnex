@@ -3,7 +3,7 @@
 > Feature: `admin` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-03
 > Fuente: `specs/admin/explore.md` (evidencia del repo) + decisiones cerradas del DEV.
 > **Única escritura de esta fase:** artefactos en `specs/admin/`. Sin código, sin `package.json`, sin `schema.sql`, sin `.cursor/`, sin Dokploy, sin `sdd-gate approve`, sin `sdd-apply`.
-> **Aprobación DEV: PENDIENTE** — reabierta por la enmienda de cierre 2026-12-10; la sella el DEV (hash en la línea final del archivo).
+> **Aprobación DEV: SELLADA 2026-12-10** (`sha256:fcca67bbef95`) — incluye la enmienda de cierre y el cierre de DP-3.
 >
 > **Enmienda de cierre 2026-12-10 (reembolso por ítem):** el **destino lo elige el admin al aprobar** (`wallet` ⇒ `requested→done` en la misma TX con ledger; `original_method` ⇒ `requested→approved` y luego "Marcar devuelto" `approved→done`); se persiste `refunds.destination` final al aprobar. La notificación pasa a **outbox** (`jobs` en la misma TX, consumida por Pagos). En CFG, **cada columna editable de `fraud_settings`** tiene su control (AC-CFG-7) — nada de umbrales solo-BD ni solo-env. Ajuste manual de saldo (`admin_adjustment`): **no se agrega** (§12).
 >
@@ -388,4 +388,4 @@ Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
 
 📚 Referencias: `specs/admin/explore.md`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `schema.sql`/`0001`, `db/migrations/0002`, `src/lib/**`, `src/features/admin/**`, `data/admin*.ts`.
 
-Aprobado por dev: PENDIENTE
+Aprobado por dev: 2026-12-10 sha256:5042bad0c02b
