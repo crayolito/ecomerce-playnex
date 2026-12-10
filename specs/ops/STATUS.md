@@ -10,7 +10,7 @@
 | `explore.md` | OK — 306 líneas, evidencia `archivo:línea`, blast radius con CodeGraph |
 | `spec.md` | Escrito (400 líneas) — **aprobación DEV PENDIENTE** |
 | `design.md` | Escrito (306 líneas) — **aprobación DEV PENDIENTE** |
-| `tasks.md` | Escrito (189 líneas) — 19 unidades, implementación **NO empezada** |
+| `tasks.md` | Escrito — 21 unidades (ver actualización al final), implementación en curso |
 | `STATUS.md` | Este archivo |
 | `sdd-gate approve specs/ops` | **NO sellado** (`Aprobado por dev: PENDIENTE`) |
 | `npm run sdd:verify` | **Verde** en cada commit de esta rama |
@@ -71,3 +71,19 @@ Ver `spec.md` §12 y `design.md` §Decisiones. Resumen: **D-1** mecanismo de dis
 
 `explore.md`: `Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a` · `Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1`.
 `spec.md`: `Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a` · `Lectura: .cursor/rules/constitution-fases.mdc e3160314`.
+
+---
+
+## Actualización 2026-12-10 (decisiones cerradas y alcance ampliado)
+
+**Estado:** `spec.md`, `design.md` y `tasks.md` actualizados con **D-1…D-10 cerradas** (ya no hay preguntas que bloqueen) y con **21 unidades**. El sello sigue **PENDIENTE**: lo pone el DEV.
+
+**Alcance ampliado por el DEV:** las 3 purgas SQL y los tests de `runFulfillmentTick` **entran a este ciclo** (`purge-tick` + `tests/entrega/fulfillment-tick.test.ts`); dejan de ser deuda. Sigue prohibido tocar `db/migrations/**`, la firma de las 3 funciones SQL y el dominio de entrega.
+
+**D-1 verificada contra la instancia real** (no por suposición): Dokploy **v0.28.8** expone el router `schedule.*` (`schedule.list` sin params → `400` con zod, no `404`); `schedule.list` de la app `web` → **`[]`**, cero disparadores hoy. El job es un **comando de shell dentro del contenedor** (`scheduleType:"application"`, `shellType`, `command`, `timezone`), así que: (a) el target es `http://127.0.0.1:3000` y no pasa por TLS/Traefik; (b) `node:20-alpine` **no trae `curl`** (verificado sobre la imagen), se usa `node -e fetch`; (c) el `timeout 30` va en el comando porque el panel no tiene timeout por corrida; (d) el secreto se hereda del env del contenedor y **no** se pega en el panel.
+
+**Prerrequisito de plataforma detectado:** la app `web` desplegada sólo tiene `NODE_ENV` y `NEXT_PUBLIC_APP_URL` (sin `DATABASE_URL` ni `CRON_SECRET`), con último deploy del 2026-12-02. Antes de P1 hay que redeployar el código actual y cargar el entorno.
+
+**Riesgo nuevo declarado (R-5):** `purge-tick` **borra datos** en su primera corrida real. Queda detrás del gate de `spec.md` §6.3 y `design.md` P4.5: dry-run de conteo + dump de `sessions`/`user_tokens`/`refunds`; sin dump no se activa, y la activación la ejecuta el DEV.
+
+**Única decisión abierta:** **D-10** — cadencia de `purge-tick`, propuesta **1/día** con `cadence.status:"proposed"` hasta que se confirme al sellar.
