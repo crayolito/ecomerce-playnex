@@ -79,6 +79,27 @@ $$;
 
 
 --
+-- Name: purge_expired_user_tokens(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.purge_expired_user_tokens() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  deleted_count integer;
+BEGIN
+  DELETE FROM user_tokens
+  WHERE (consumed_at IS NOT NULL AND consumed_at < now() - interval '90 days')
+     OR (invalidated_at IS NOT NULL AND invalidated_at < now() - interval '30 days')
+     OR (consumed_at IS NULL AND invalidated_at IS NULL AND expires_at < now() - interval '30 days');
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  RETURN deleted_count;
+END;
+$$;
+
+
+--
 -- Name: purge_refund_guest_contact(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -919,11 +940,14 @@ CREATE TABLE public.refunds (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     guest_whatsapp text,
+    approved_by uuid,
+    approved_at timestamp with time zone,
+    CONSTRAINT ck_refund_approved CHECK (((status <> 'approved'::text) OR ((approved_by IS NOT NULL) AND (approved_at IS NOT NULL)))),
     CONSTRAINT ck_refund_done CHECK (((status <> 'done'::text) OR ((processed_by IS NOT NULL) AND (processed_at IS NOT NULL)))),
     CONSTRAINT ck_refund_guest_whatsapp_e164 CHECK (((guest_whatsapp IS NULL) OR (guest_whatsapp ~ '^\+[1-9][0-9]{7,14}$'::text))),
+    CONSTRAINT ck_refund_status CHECK ((status = ANY (ARRAY['requested'::text, 'approved'::text, 'done'::text, 'rejected'::text]))),
     CONSTRAINT refunds_amount_bob_check CHECK ((amount_bob > (0)::numeric)),
-    CONSTRAINT refunds_destination_check CHECK ((destination = ANY (ARRAY['wallet'::text, 'original_method'::text]))),
-    CONSTRAINT refunds_status_check CHECK ((status = ANY (ARRAY['requested'::text, 'done'::text, 'rejected'::text])))
+    CONSTRAINT refunds_destination_check CHECK ((destination = ANY (ARRAY['wallet'::text, 'original_method'::text])))
 );
 
 
@@ -1057,6 +1081,26 @@ CREATE TABLE public.user_device_fingerprints (
     first_seen_at timestamp with time zone DEFAULT now() NOT NULL,
     last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT user_device_fingerprints_fingerprint_hash_check CHECK ((fingerprint_hash ~ '^[0-9a-f]{64}$'::text))
+);
+
+
+--
+-- Name: user_tokens; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.user_tokens (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_id uuid NOT NULL,
+    purpose text NOT NULL,
+    token_hash bytea NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    consumed_at timestamp with time zone,
+    invalidated_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_user_tokens_consumed_after_created CHECK (((consumed_at IS NULL) OR (consumed_at >= created_at))),
+    CONSTRAINT ck_user_tokens_invalidated_after_created CHECK (((invalidated_at IS NULL) OR (invalidated_at >= created_at))),
+    CONSTRAINT ck_user_tokens_terminal_exclusive CHECK (((consumed_at IS NULL) OR (invalidated_at IS NULL))),
+    CONSTRAINT user_tokens_purpose_check CHECK ((purpose = ANY (ARRAY['email_verify'::text, 'password_reset'::text])))
 );
 
 
@@ -1261,6 +1305,14 @@ ALTER TABLE ONLY public.checkout_device_context
 
 ALTER TABLE ONLY public.checkout_device_context
     ADD CONSTRAINT checkout_device_context_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: refunds ck_refund_item_not_null; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.refunds
+    ADD CONSTRAINT ck_refund_item_not_null CHECK ((order_item_id IS NOT NULL)) NOT VALID;
 
 
 --
@@ -1568,6 +1620,14 @@ ALTER TABLE ONLY public.user_device_fingerprints
 
 
 --
+-- Name: user_tokens user_tokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_tokens
+    ADD CONSTRAINT user_tokens_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1854,6 +1914,13 @@ CREATE INDEX ix_provider_sync_runs_time ON public.provider_sync_runs USING btree
 
 
 --
+-- Name: ix_refunds_item_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_refunds_item_active ON public.refunds USING btree (order_item_id) WHERE ((order_item_id IS NOT NULL) AND (status = ANY (ARRAY['requested'::text, 'approved'::text, 'done'::text])));
+
+
+--
 -- Name: ix_refunds_order; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1914,6 +1981,20 @@ CREATE INDEX ix_stock_reserved_expiry ON public.stock_units USING btree (reserve
 --
 
 CREATE INDEX ix_user_device_fingerprints_hash ON public.user_device_fingerprints USING btree (fingerprint_hash);
+
+
+--
+-- Name: ix_user_tokens_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_user_tokens_expires_at ON public.user_tokens USING btree (expires_at) WHERE (consumed_at IS NULL);
+
+
+--
+-- Name: ix_user_tokens_user_purpose; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_user_tokens_user_purpose ON public.user_tokens USING btree (user_id, purpose, created_at DESC);
 
 
 --
@@ -2092,10 +2173,10 @@ CREATE UNIQUE INDEX uq_provider_orders_one_live ON public.provider_orders USING 
 
 
 --
--- Name: uq_refunds_one_active_per_conversation; Type: INDEX; Schema: public; Owner: -
+-- Name: uq_refunds_one_active_per_item; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX uq_refunds_one_active_per_conversation ON public.refunds USING btree (conversation_id) WHERE ((conversation_id IS NOT NULL) AND (status = ANY (ARRAY['requested'::text, 'done'::text])));
+CREATE UNIQUE INDEX uq_refunds_one_active_per_item ON public.refunds USING btree (order_item_id) WHERE ((order_item_id IS NOT NULL) AND (status = ANY (ARRAY['requested'::text, 'approved'::text])));
 
 
 --
@@ -2103,6 +2184,20 @@ CREATE UNIQUE INDEX uq_refunds_one_active_per_conversation ON public.refunds USI
 --
 
 CREATE UNIQUE INDEX uq_sessions_token_hash ON public.sessions USING btree (token_hash);
+
+
+--
+-- Name: uq_user_tokens_one_pending; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_user_tokens_one_pending ON public.user_tokens USING btree (user_id, purpose) WHERE ((consumed_at IS NULL) AND (invalidated_at IS NULL));
+
+
+--
+-- Name: uq_user_tokens_token_hash; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_user_tokens_token_hash ON public.user_tokens USING btree (token_hash);
 
 
 --
@@ -2550,6 +2645,14 @@ ALTER TABLE ONLY public.provider_requests
 
 
 --
+-- Name: refunds refunds_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.refunds
+    ADD CONSTRAINT refunds_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id);
+
+
+--
 -- Name: refunds refunds_conversation_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2670,6 +2773,14 @@ ALTER TABLE ONLY public.user_device_fingerprints
 
 
 --
+-- Name: user_tokens user_tokens_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_tokens
+    ADD CONSTRAINT user_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
 -- Name: users users_reseller_authorized_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2748,7 +2859,6 @@ ALTER TABLE ONLY public.webhook_events
 \unrestrict dbmate
 
 
-
 --
 -- Dbmate schema migrations
 --
@@ -2760,4 +2870,7 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0004'),
     ('0005'),
     ('0006'),
-    ('0007');
+    ('0007'),
+    ('0010'),
+    ('0011'),
+    ('0013');
