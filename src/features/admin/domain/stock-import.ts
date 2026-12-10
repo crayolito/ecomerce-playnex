@@ -1,0 +1,195 @@
+/**
+ * Parseo del texto pegado para importar stock propio (AC-INV-2..4).
+ *
+ * Una fila = una unidad. Sin delimitador ⇒ una columna (`Código`); con
+ * delimitador y ≥ 2 columnas ⇒ la primera línea es cabecera y define las
+ * labels. Comillas RFC 4180 básicas; el contenido nunca sale en el rechazo.
+ */
+import { StockDomainError } from "./errors";
+import {
+  validateUnitPayload,
+  type UnitPayloadV1,
+  type UnitRejectReason,
+} from "./stock-payload";
+
+export const DEFAULT_MAX_ROWS = 1000;
+export const SINGLE_COLUMN_LABEL = "Código";
+
+export type ParsedRow = { row: number; payload: UnitPayloadV1 };
+export type RejectedRow = {
+  row: number;
+  reason: UnitRejectReason | "COLUMNS_MISMATCH";
+  detail?: string;
+};
+export type ParseResult = {
+  rows: ParsedRow[];
+  rejected: RejectedRow[];
+  totalRows: number;
+};
+
+type RawRecord = { line: number; fields: string[] };
+
+function firstLineOf(text: string): string {
+  const end = text.indexOf("\n");
+  return end === -1 ? text : text.slice(0, end);
+}
+
+/** Orden documentado en design §4.2: tab > `;` > `,` > una columna. */
+function detectDelimiter(text: string): string | null {
+  const firstLine = firstLineOf(text);
+  if (firstLine.includes("\t")) return "\t";
+  if (firstLine.includes(";")) return ";";
+  if (firstLine.includes(",")) return ",";
+  return null;
+}
+
+/**
+ * Máquina de estados mínima de CSV: comillas dobles delimitan, `""` escapa una
+ * comilla y el delimitador/salto dentro de comillas es contenido. No interpreta
+ * fórmulas ni evalúa nada.
+ */
+function parseDelimited(text: string, delimiter: string): RawRecord[] {
+  const records: RawRecord[] = [];
+  let fields: string[] = [];
+  let field = "";
+  let inQuotes = false;
+  let line = 1;
+  let recordLine = 1;
+  let started = false;
+
+  const endField = () => {
+    fields.push(field);
+    field = "";
+  };
+  const endRecord = () => {
+    endField();
+    records.push({ line: recordLine, fields });
+    fields = [];
+  };
+
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (inQuotes) {
+      if (char === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        if (char === "\n") line += 1;
+        field += char;
+      }
+      continue;
+    }
+
+    if (!started) {
+      started = true;
+      recordLine = line;
+    }
+
+    if (char === '"') {
+      inQuotes = true;
+    } else if (char === delimiter) {
+      endField();
+    } else if (char === "\n") {
+      if (field.endsWith("\r")) field = field.slice(0, -1);
+      endRecord();
+      line += 1;
+      started = false;
+    } else if (char === "\r" && text[i + 1] === "\n") {
+      // El salto lo consume el `\n`; el `\r` no forma parte del valor.
+    } else {
+      field += char;
+    }
+  }
+
+  if (started || field.length > 0) endRecord();
+  return records;
+}
+
+const isBlankRecord = (record: RawRecord): boolean =>
+  record.fields.length <= 1 && record.fields.every((value) => value.trim() === "");
+
+function headerLabels(record: RawRecord): string[] {
+  const labels = record.fields.map((value) => value.trim().normalize("NFC"));
+  if (labels.some((label) => label === "")) {
+    throw new StockDomainError("STOCK_IMPORT_INVALID", "header has empty labels");
+  }
+  if (new Set(labels).size !== labels.length) {
+    throw new StockDomainError("STOCK_IMPORT_INVALID", "header has duplicate labels");
+  }
+  return labels;
+}
+
+function tooLarge(maxRows: number): never {
+  throw new StockDomainError("STOCK_IMPORT_TOO_LARGE", `rows exceed ${maxRows}`);
+}
+
+function parseSingleColumn(text: string, maxRows: number): ParseResult {
+  const rows: ParsedRow[] = [];
+  const rejected: RejectedRow[] = [];
+  const lines = text.split("\n");
+  let totalRows = 0;
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const value = lines[index].replace(/\r$/, "");
+    if (value.trim() === "") continue;
+    totalRows += 1;
+    if (totalRows > maxRows) tooLarge(maxRows);
+    const validation = validateUnitPayload([{ label: SINGLE_COLUMN_LABEL, value }]);
+    const row = index + 1;
+    if (validation.ok) rows.push({ row, payload: validation.payload });
+    else rejected.push({ row, reason: validation.reason, detail: validation.detail });
+  }
+
+  return { rows, rejected, totalRows };
+}
+
+export function parseImportText(
+  text: string,
+  maxRows: number = DEFAULT_MAX_ROWS,
+): ParseResult {
+  const delimiter = detectDelimiter(text);
+  if (delimiter === null) return parseSingleColumn(text, maxRows);
+
+  const records = parseDelimited(text, delimiter).filter((record) => !isBlankRecord(record));
+  if (records.length === 0) {
+    throw new StockDomainError("STOCK_IMPORT_INVALID", "empty import");
+  }
+
+  // Una "cabecera" de una sola celda no es cabecera: el delimitador estaba
+  // entre comillas y el texto es de una columna (design §4.2: header con ≥ 2).
+  if (records[0].fields.length < 2) return parseSingleColumn(text, maxRows);
+
+  const labels = headerLabels(records[0]);
+  const dataRecords = records.slice(1);
+  if (dataRecords.length > maxRows) tooLarge(maxRows);
+
+  const rows: ParsedRow[] = [];
+  const rejected: RejectedRow[] = [];
+  for (const record of dataRecords) {
+    if (record.fields.length !== labels.length) {
+      rejected.push({
+        row: record.line,
+        reason: "COLUMNS_MISMATCH",
+        detail: `expected ${labels.length} columns, got ${record.fields.length}`,
+      });
+      continue;
+    }
+    const validation = validateUnitPayload(
+      labels.map((label, index) => ({ label, value: record.fields[index] })),
+    );
+    if (validation.ok) rows.push({ row: record.line, payload: validation.payload });
+    else {
+      rejected.push({
+        row: record.line,
+        reason: validation.reason,
+        detail: validation.detail,
+      });
+    }
+  }
+
+  return { rows, rejected, totalRows: dataRecords.length };
+}
