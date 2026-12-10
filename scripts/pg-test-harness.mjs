@@ -259,10 +259,11 @@ export function assertAllowedTestDsn(connectionString) {
 }
 
 /**
- * @deprecated Túnel VPS retirado; siempre false.
- * @param {NodeJS.ProcessEnv} [_env]
+ * @deprecated Túnel VPS retirado; siempre false. La firma se conserva para no
+ * tocar a los llamadores; el `env` no se lee a propósito.
  */
-export function isTunnelTestAllowed(_env = process.env) {
+export function isTunnelTestAllowed(env = process.env) {
+  void env;
   return false;
 }
 

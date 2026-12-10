@@ -36,18 +36,18 @@
 - Causa: `.cursor/setup.sh:9` hace `chmod +x` **solo en disco**; el bit no se versiona, así que todo clon/CI/worktree nuevo arranca sin gate.
 - **Corregible ya:** versionar el modo (`git update-index --chmod=+x .cursor/githooks/*`) y que `setup.sh` detecte el modo en git.
 
-### A-02 🟠 Specs sin sello válido
+### A-02 🟠 (enmienda presentada) Specs sin sello válido
 
 | Spec | Estado | Evidencia |
 |---|---|---|
 | `specs/ops` | sello `PENDIENTE` | `specs/ops/spec.md:400` |
 | `specs/checkout-ui` | **sin línea de sello** | `grep -n "Aprobado por dev" specs/checkout-ui/spec.md` → vacío |
 
-Las otras 13 specs tienen sello con `sha256` que **recalcula correcto** (script de cobertura, misma lógica de `sdd-gate.mjs`).
+Las otras 13 specs tienen sello con `sha256` que **recalcula correcto** (script de cobertura, misma lógica de `sdd-gate.mjs`). Propuestas: `specs/ops/ENMIENDA-01-sello.md` y `specs/checkout-ui/ENMIENDA-01-sello.md` (sellar es del dev).
 
-### A-03 🟠 `specs/vemper` está sellada pero **no declara scope**: cubre 0 archivos
+### A-03 🟠 (enmienda presentada) `specs/vemper` sellada, sin scope: cubre 0 archivos
 
-`grep -n "Paths en scope" specs/vemper/spec.md` → **no existe la sección**. Resultado: los 4 archivos nuevos del proveedor (`src/features/vemper/{adapters,data,domain,ports}/**`) quedan fuera de toda spec. Es exactamente el código que entró con `feat/proveedores-apply`.
+`grep -n "Paths en scope" specs/vemper/spec.md` → **no existe la sección**. Resultado: los 4 archivos nuevos del proveedor (`src/features/vemper/{adapters,data,domain,ports}/**`) quedan fuera de toda spec. Es exactamente el código que entró con `feat/proveedores-apply`. Propuesta concreta: `specs/vemper/ENMIENDA-01-paths.md`.
 
 ### A-04 🟡 41 archivos de `src/features/**`, `src/app/api/**` y `src/lib/**` sin spec que los cubra
 
@@ -58,11 +58,11 @@ Método: se replicó la lógica de `sdd-gate.mjs` (glob + `Paths en scope`) sobr
 - `src/features/vemper/**` (4) — consecuencia de A-03
 - `src/lib/net/client-ip.ts` — **código de seguridad** (fuente única de IP) sin spec
 
-### A-05 🟡 `.cursor/sdd.paths.json` no tiene señal para `src/features/admin/**` ni `src/features/vemper/**`
+### A-05 🟡 (enmienda presentada) `.cursor/sdd.paths.json` no tiene señal para `src/features/admin/**` ni `src/features/vemper/**`
 
-El gate solo exige spec donde hay señal. Admin (mutaciones privilegiadas) y el proveedor no son señal, así que el gate **nunca** las mira. Cambiar esto es enmienda al gate, no un fix inline (ver §F).
+El gate solo exige spec donde hay señal. Admin (mutaciones privilegiadas) y el proveedor no son señal, así que el gate **nunca** las mira. Cambiar esto es enmienda al gate, no un fix inline: `docs/auditoria/ENMIENDA-paths-gate.md`.
 
-### A-06 🟡 `specs/storefront/spec.md` tiene globs demasiado anchos que el propio gate descarta
+### A-06 🟡 (enmienda presentada) `specs/storefront/spec.md` con globs demasiado anchos que el propio gate descarta
 
 Mensaje literal del gate al probar el hook:
 
@@ -71,7 +71,7 @@ specs/storefront/spec.md: glob(s) demasiado anchos en "## Paths en scope":
   data/cart-view*, data/checkout-pago*, data/order-confirmation* (mínimo 2 segmentos literales)
 ```
 
-Es decir: tres áreas que la spec cree cubrir **no cuentan** como cobertura.
+Es decir, tres áreas que la spec cree cubrir **no cuentan** como cobertura. Propuesta: `specs/storefront/ENMIENDA-01-paths-y-t26.md`.
 
 ### A-07 🟢 Bypass histórico declarado
 
@@ -199,9 +199,9 @@ Parecía que `$1` metía el `id` (primer param) en la columna `jsonb`. **Falso**
 
 `src/features/admin/actions/void-stock-unit.ts:7` existía y estaba probada, pero **ningún componente la importaba**. Corregido: `AdminStockUnitsModal` lista las unidades por variante (estado + fechas, sin códigos), pide motivo y confirma la anulación; al terminar recarga los conteos. Queda sin prueba de UI automatizada: el repo no tiene infra de componente y el E2E está bloqueado (§E); la acción ya estaba cubierta en `tests/admin/stock-inventory.test.ts`.
 
-### D-05 🟡 `BLOQUEADO-U4-REFUND` quedó obsoleto tras el merge de Pagos
+### D-05 🟡 (enmienda presentada) `BLOQUEADO-U4-REFUND` quedó obsoleto tras el merge de Pagos
 
-`specs/admin/STATUS.md:109` y `specs/admin/tasks.md:31,214` afirman que `approveRefundRequest`/`rejectRefundRequest` **no existen**. Con `feat/pagos-reembolsos-app` mergeada sí existen, y Admin ya delega en ellas (`src/features/admin/application/approve-refund.ts`). El bloqueo debe reconciliarse (spec sellada → **enmienda**, §F).
+`specs/admin/STATUS.md:109` y `specs/admin/tasks.md:31,214` afirman que `approveRefundRequest`/`rejectRefundRequest` **no existen**. Con `feat/pagos-reembolsos-app` mergeada sí existen, y Admin ya delega en ellas (`src/features/admin/application/approve-refund.ts`). El bloqueo debe reconciliarse (spec sellada → **enmienda**): `specs/admin/ENMIENDA-01-u4-refund.md` con las tres líneas a reemplazar y la evidencia de que Admin ya delega en Pagos.
 
 ### D-06 ✅ (corregido) Comentario obsoleto en un test
 
@@ -221,19 +221,21 @@ Hipótesis: `nextIp()` (`:61-64`) cicla **250 IPs** (`ipCounter % 250`) mientras
 
 `npm run test:storefront` existe (`package.json`) y `.cursor/sdd.receipt.json` **no lo incluye** (verificado). El pedido autoriza editar ese archivo **solo** para agregarlo.
 
-### D-10 🟡 Warnings de lint de TanStack Table (4)
+### D-10 🟡 Warnings de lint: 2 de TanStack Table + 2 de variables sin uso
 
-Todos en `src/features/admin/components/data-table.tsx` (`~248`, `416`): `react-hooks/incompatible-library` — React Compiler omite memoizar por la API de `useReactTable`.
+Los 2 de `src/features/admin/components/data-table.tsx` (`247`, `416`) son `react-hooks/incompatible-library`: React Compiler omite memoizar por la API de `useReactTable`. **No hay arreglo sin cambiar de librería o desactivar la regla**, así que se dejan y se documentan (desactivar la regla sería tapar el aviso).
 
-### D-11 🟡 `MODULE_TYPELESS_PACKAGE_JSON`
+Los otros 2 **sí** se corrigieron: `statSync` sin uso en `.cursor/scripts/sync-kit.mjs` y `_env` en `scripts/pg-test-harness.mjs`.
 
-Los `.ts` de test se re-parsean como ESM en cada corrida (warning en `test:acceso`). Arreglo = `"type": "module"` en `package.json`, que cambia la resolución de **todo** el repo: solo se aplica si `typecheck`+`lint`+14 gates siguen verdes.
+### D-11 🟡 (evaluado, no aplicado) `MODULE_TYPELESS_PACKAGE_JSON`
+
+Los `.ts` de test se re-parsean como ESM en cada corrida (warning en `test:acceso`). Arreglo = `"type": "module"` en `package.json`. Evaluado: el repo **no tiene ningún `.js`** (`git ls-files "*.js"` → 0), así que el riesgo de romper resolución CJS es bajo, pero el flag cambia el modo del paquete para **todos** los consumidores (Next, nixpacks, scripts) y la validación honesta requiere un `npm run build` y un deploy de prueba, que no entran en esta sesión. Queda propuesto, no aplicado.
 
 ### D-12 🟡 156 warnings `features-se-consumen-por-indice` — **no hay arreglo barato**
 
 `node .cursor/scripts/sdd/arch-guard.mjs src` → `541 módulos, 2034 dependencias, 0 errores, **156 warnings**`. **Ninguna** de las 16 features tiene `index.ts`, así que "exportar por índice" exige crear 16 barrels y reescribir imports en cadena, con riesgo de ciclos. La propia regla en `.cursor/dependency-cruiser.cjs:38-43` declara el freeze. Se deja documentado en vez de hacer un refactor masivo no pedido (§F).
 
-### D-13 🟡 Hueco de migraciones
+### D-13 🟡 (documentado) Hueco de migraciones
 
 `main` tiene `0007 → 0009 → 0010 → 0011 → 0013`: `0008_vemper` recién entra con el merge de proveedores y **`0012` no existe en ninguna ref** (`git log --all --diff-filter=A -- 'db/migrations/0012*'` → vacío). No rompe dbmate, pero un número faltante sin explicación invita a colisiones futuras.
 
@@ -251,22 +253,66 @@ Propuesta concreta para la próxima sesión: fijar versión de `@playwright/test
 
 ---
 
-## F. Lo que no se corrige acá (y por qué)
+## F. Estado de cada hallazgo
 
-| Ítem | Motivo | Salida |
+| Hallazgo | Estado | Dónde |
 |---|---|---|
-| A-02, A-03, A-05, A-06, D-05, D-07(storefront) | specs **selladas** y señal del gate: editar invalida `sha256` | `specs/**/ENMIENDA-*.md` con propuesta concreta |
-| D-12 | refactor de 16 barrels + imports | spec propia; el freeze ya está declarado en el cruiser |
-| E | dependencia nueva + seed + dobles | plan de §E para sesión dedicada |
-| D-08 | requiere reproducir el flake con corridas repetidas | hipótesis + fix propuesto en D-08 |
+| A-01 hooks sin bit `x` | ✅ corregido (modo versionado + guarda en `setup.sh` + self-test) | commit `fix(hooks)` |
+| A-02 specs sin sello | 📄 enmienda presentada | `specs/{ops,checkout-ui}/ENMIENDA-01-sello.md` |
+| A-03 vermer sin scope | 📄 enmienda presentada | `specs/vemper/ENMIENDA-01-paths.md` |
+| A-04 41 archivos sin spec | 📄 documentado (cierra con A-05 + specs nuevas) | este informe |
+| A-05 señales del gate | 📄 enmienda presentada | `docs/auditoria/ENMIENDA-paths-gate.md` |
+| A-06 globs anchos + T26 | 📄 enmienda presentada | `specs/storefront/ENMIENDA-01-paths-y-t26.md` |
+| B-01 secretos | ✅ sin hallazgos | — |
+| B-02 IP del webhook | ✅ corregido | commit `fix(api)` |
+| B-03 headers de seguridad | ⛔ **pendiente** (cambio de comportamiento global; requiere decisión de CSP) | §B-03 |
+| B-04 matcher de proxy | ⛔ pendiente (bajo) | §B-04 |
+| B-05 auth de ticks | ✅ correcta | — |
+| B-06 IDOR/BOLA | ✅ cubierto con tests | — |
+| B-07 `secretsEqual` x4 | ✅ unificado | commit `fix(api)` |
+| B-08 `correlation_id` en audit | ⛔ **pendiente** (migración + backfill; datos) | §B-08 |
+| B-09 doble auditoría de QR | ⛔ pendiente (decisión de contrato: una fila o dos) | §B-09 |
+| B-10 DSN `:5434` en docs | ⛔ pendiente (bajo, doc de spec archivada) | §B-10 |
+| C-01 sin `instrumentation.ts` | ⛔ **pendiente** (toca arranque; requiere plan) | §C-01 |
+| C-02 errores disfrazados de 403 | ✅ corregido | commit `fix(api)` |
+| C-03 config ausente → 401 | 🟡 parcial (webhook ya 500; ticks requieren enmienda al test) | §C-03 |
+| C-04 logs no estructurados (11 rutas) | ⛔ pendiente (mecánico, ~11 archivos) | §C-04 |
+| C-05 timeout SMTP | ⛔ pendiente (depende del transport inyectado) | §C-05 |
+| C-06 `orderCode` en reembolso | ✅ corregido | commit `fix(pagos)` |
+| C-07 camino 200 de `email-tick` | ✅ cubierto de facto (`email-tick-route.test.ts` + worker) | §C-07 |
+| C-08 eventos de seguridad | ✅ registrados | — |
+| D-01 `updateVariant` | ✅ falso positivo + test de regresión | commit `test(catalogo)` |
+| D-02 búsqueda en cliente | ✅ corregido | commit `feat(admin)` |
+| D-03 selector por página | ✅ corregido | commit `feat(admin)` |
+| D-04 `voidStockUnitAction` sin UI | ✅ corregido (sin test de componente: no hay infra) | commits `feat(admin)` |
+| D-05 `BLOQUEADO-U4-REFUND` | 📄 enmienda presentada | `specs/admin/ENMIENDA-01-u4-refund.md` |
+| D-06 comentario obsoleto | ✅ corregido | commit `fix(pagos)` |
+| D-07 fechas 2030 | ✅ corregido (relativas al ahora) | commit `test(admin,cuenta)` |
+| D-08 flake AC-R1/R2 | 🟡 no reproducido; hazard de IP reciclada eliminado | commit `test(admin,cuenta)` |
+| D-09 `test:storefront` fuera del recibo | ✅ corregido (15 gates) | commit `chore(sdd)` |
+| D-10 warnings de lint | 🟡 2 corregidos; 2 de TanStack son inherentes | commit `chore(lint)` |
+| D-11 `MODULE_TYPELESS_PACKAGE_JSON` | 🟡 evaluado, no aplicado (necesita build/deploy) | §D-11 |
+| D-12 156 warnings de capas | 📄 documentado: **no hay arreglo barato** (ningún feature tiene barrel) | §D-12 |
+| D-13 hueco `0012` | 📄 documentado | §D-13 |
+| E E2E Playwright | ⛔ **bloqueado**: dependencia nueva + seed de pago + dobles SMTP | plan en §E |
 
 ---
 
-## G. Resumen por severidad
+## G. Resumen por severidad (al abrir) y neto
 
-| Severidad | Cantidad | Ítems |
-|---|---|---|
-| 🔴 | 0 | — |
-| 🟠 | 12 | A-01, A-02, A-03, B-02, B-03, B-08, C-01, C-02, D-02, D-03, D-04, C-06 |
-| 🟡 | 15 | A-04..A-06, B-04, B-07, B-09, B-10, C-03..C-05, C-07, D-05..D-13 |
-| 🟢 | 4 | A-07, B-01, C-08 (parcial), D-01 (falso positivo + test de regresión) |
+| Severidad | Al abrir | Corregidos | Pendientes |
+|---|---|---|---|
+| 🔴 | 0 | — | — |
+| 🟠 | 12 | 8 | 3 (B-03, B-08, C-01) + 1 parcial (C-03) |
+| 🟡 | 15 | 5 | 5 + 1 parcial |
+| 🟢 | 4 | 4 | — |
+
+---
+
+## H. Prioridad para la próxima sesión
+
+1. **C-01 + C-04** (instrumentation/error.tsx y logs JSON): es lo que hace que un incidente se pueda investigar.
+2. **B-03** headers de seguridad con CSP en report-only primero, medir, después enforce.
+3. **B-08** `correlation_id` en `audit_log` (migración con backfill nulo, sin reescribir filas).
+4. **E** E2E: fijar `@playwright/test`, `seed-e2e.mjs`, dobles de `QrBobPort`/SMTP (los puertos ya son inyectables).
+5. Aplicar las enmiendas (el dev sella) y quedan A-04/A-05 cerrados de verdad.
