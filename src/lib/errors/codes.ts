@@ -68,6 +68,17 @@ export const CHAT_RATE_LIMITED = "CHAT_RATE_LIMITED";
 export const CHAT_NOTE_INVALID = "CHAT_NOTE_INVALID";
 export const REFUND_REQUEST_INVALID = "REFUND_REQUEST_INVALID";
 
+// Reembolsos por ítem (specs/pagos-reembolsos): ciclo de vida de la solicitud.
+export const REFUND_NOT_FOUND = "REFUND_NOT_FOUND";
+export const REFUND_ITEM_NOT_IN_ORDER = "REFUND_ITEM_NOT_IN_ORDER";
+export const REFUND_ITEM_ALREADY_ACTIVE = "REFUND_ITEM_ALREADY_ACTIVE";
+export const REFUND_EXCEEDS_ITEM_PAID = "REFUND_EXCEEDS_ITEM_PAID";
+export const REFUND_ORDER_NOT_RELEASED = "REFUND_ORDER_NOT_RELEASED";
+export const REFUND_ALREADY_PROCESSED = "REFUND_ALREADY_PROCESSED";
+export const REFUND_ACTION_NOT_ALLOWED = "REFUND_ACTION_NOT_ALLOWED";
+export const REFUND_REJECT_REASON_REQUIRED = "REFUND_REJECT_REASON_REQUIRED";
+export const REFUND_STATE_UNSUPPORTED = "REFUND_STATE_UNSUPPORTED";
+
 export const ERROR_HTTP_STATUS: Record<string, number> = {
   [UNAUTHENTICATED]: 401,
   [INTERNAL_ERROR]: 500,
@@ -130,6 +141,15 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [CHAT_RATE_LIMITED]: 429,
   [CHAT_NOTE_INVALID]: 422,
   [REFUND_REQUEST_INVALID]: 422,
+  [REFUND_NOT_FOUND]: 404,
+  [REFUND_ITEM_NOT_IN_ORDER]: 404,
+  [REFUND_ITEM_ALREADY_ACTIVE]: 409,
+  [REFUND_EXCEEDS_ITEM_PAID]: 409,
+  [REFUND_ORDER_NOT_RELEASED]: 409,
+  [REFUND_ALREADY_PROCESSED]: 409,
+  [REFUND_ACTION_NOT_ALLOWED]: 409,
+  [REFUND_REJECT_REASON_REQUIRED]: 422,
+  [REFUND_STATE_UNSUPPORTED]: 422,
   [TOKEN_INVALID]: 422,
   [PASSWORD_POLICY_VIOLATION]: 422,
   [CURRENT_PASSWORD_INVALID]: 422,
@@ -206,6 +226,16 @@ const DEFAULT_TITLES: Record<string, string> = {
   [CHAT_RATE_LIMITED]: "Demasiadas solicitudes",
   [CHAT_NOTE_INVALID]: "Nota inválida",
   [REFUND_REQUEST_INVALID]: "Solicitud de reembolso inválida",
+  [REFUND_NOT_FOUND]: "Reembolso no encontrado",
+  [REFUND_ITEM_NOT_IN_ORDER]: "Ítem no pertenece al pedido",
+  [REFUND_ITEM_ALREADY_ACTIVE]: "Ya hay una solicitud activa para este ítem",
+  [REFUND_EXCEEDS_ITEM_PAID]: "El monto supera lo pagado por el ítem",
+  // Copy genérico: no menciona antifraude, retención, score ni revisión (AC-R-24).
+  [REFUND_ORDER_NOT_RELEASED]: "Solicitud de reembolso no disponible",
+  [REFUND_ALREADY_PROCESSED]: "Reembolso ya procesado",
+  [REFUND_ACTION_NOT_ALLOWED]: "Acción no permitida para este reembolso",
+  [REFUND_REJECT_REASON_REQUIRED]: "Motivo de rechazo requerido",
+  [REFUND_STATE_UNSUPPORTED]: "Estado de reembolso no soportado",
   [TOKEN_INVALID]: "Enlace inválido o vencido",
   [PASSWORD_POLICY_VIOLATION]: "Contraseña fuera de política",
   [CURRENT_PASSWORD_INVALID]: "Contraseña actual incorrecta",

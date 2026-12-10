@@ -7,8 +7,11 @@ import {
   VALIDATION_FAILED,
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
-import { amountBobFromOrder } from "./money";
+import { loadRefundableLines, type RefundableLine } from "./refund-lines";
+import { enqueueRefundStateJob } from "./refund-notification";
+import { RefundProrationError } from "./refund-proration";
 import { resolveRefundDestination } from "./refund-policy";
+import { fromCents, toCents } from "./refund-state";
 
 export type CreateRefundResult = {
   refundId: string;
@@ -18,8 +21,12 @@ export type CreateRefundResult = {
 };
 
 /**
- * Reembolso: user_id → siempre wallet BOB (USD usa fx congelado).
- * Guest → original_method requested, sin ledger.
+ * AC-R-22: reembolso automático de Antifraude (`rejectHold`), POR ÍTEM.
+ *
+ * Firma intacta (AC-R-20). Con lock `orders → refunds` reutiliza la fila del
+ * ítem si ya existe (`requested` → `done` + ledger de usuario; `approved` →
+ * `done` sin ledger; `done` → no-op) o inserta una fila `done` por ítem.
+ * Exento del tope por solicitud (DECISIÓN DEV 4). No abre ni cierra TX.
  */
 export async function createRefund(
   db: PoolClient,
@@ -33,13 +40,18 @@ export async function createRefund(
     id: string;
     user_id: string | null;
     currency: "BOB" | "USD";
-    total: string;
     fx_rate_to_bob: string;
     status: string;
+    guest_email: string | null;
+    user_email: string | null;
   }>(
-    `SELECT id, user_id, currency, total::text AS total,
-            fx_rate_to_bob::text AS fx_rate_to_bob, status
-     FROM orders WHERE id = $1 FOR UPDATE`,
+    `SELECT o.id, o.user_id, o.currency, o.status,
+            o.fx_rate_to_bob::text AS fx_rate_to_bob,
+            o.guest_email, u.email AS user_email
+     FROM orders o
+     LEFT JOIN users u ON u.id = o.user_id
+     WHERE o.id = $1
+     FOR UPDATE OF o`,
     [input.orderId],
   );
   const order = orderRes.rows[0];
@@ -48,73 +60,227 @@ export async function createRefund(
     throw new BusinessError(VALIDATION_FAILED);
   }
 
-  const amountBob = amountBobFromOrder({
-    currency: order.currency,
-    total: order.total,
-    fxRateToBob: order.fx_rate_to_bob,
-  });
+  const paymentRes = await db.query<{ id: string; amount_bob: string }>(
+    `SELECT id, amount_bob::text AS amount_bob
+     FROM payments WHERE id = $1 AND order_id = $2`,
+    [input.paymentId, order.id],
+  );
+  const payment = paymentRes.rows[0];
+  if (!payment) throw new BusinessError(VALIDATION_FAILED);
+
+  let lines: RefundableLine[];
+  try {
+    lines = await loadRefundableLines(db, {
+      orderId: order.id,
+      currency: order.currency,
+      fxRateToBob: order.fx_rate_to_bob,
+      paidBob: payment.amount_bob,
+    });
+  } catch (err) {
+    if (err instanceof RefundProrationError) {
+      throw new BusinessError(VALIDATION_FAILED);
+    }
+    throw err;
+  }
+  if (lines.length === 0) throw new BusinessError(VALIDATION_FAILED);
+
+  // Lock #2: refunds de los ítems del pedido.
+  const existingRes = await db.query<{
+    id: string;
+    status: string;
+    order_item_id: string;
+    amount_bob: string;
+  }>(
+    `SELECT id, status, order_item_id, amount_bob::text AS amount_bob
+     FROM refunds
+     WHERE order_item_id = ANY($1::uuid[])
+       AND status IN ('requested', 'approved', 'done')
+     FOR UPDATE`,
+    [lines.map((line) => line.itemId)],
+  );
+  const existingByItem = new Map(
+    existingRes.rows.map((row) => [row.order_item_id, row]),
+  );
 
   const destination = resolveRefundDestination(order.user_id);
-  if (destination === "wallet") {
-    if (!order.user_id) throw new BusinessError(VALIDATION_FAILED);
-    await db.query(
-      `INSERT INTO wallets (user_id, balance) VALUES ($1, 0)
-       ON CONFLICT (user_id) DO NOTHING`,
-      [order.user_id],
-    );
-    const processedBy = input.requestedBy;
-    if (!processedBy) throw new BusinessError(VALIDATION_FAILED);
-    const refundIns = await db.query<{ id: string }>(
-      `INSERT INTO refunds (
-         order_id, payment_id, amount_bob, destination, status,
-         requested_by, processed_by, processed_at
-       ) VALUES (
-         $1, $2, $3::numeric, 'wallet', 'done',
-         $4, $4, now()
-       )
-       RETURNING id`,
-      [order.id, input.paymentId, amountBob, processedBy],
-    );
-    const refundId = refundIns.rows[0].id;
-    await db.query(
-      `INSERT INTO wallet_ledger (
-         user_id, entry_type, amount, refund_id, order_id, payment_id, idempotency_key
-       ) VALUES (
-         $1, 'refund_credit', $2::numeric, $3, $4, $5, $6
-       )`,
-      [
-        order.user_id,
-        amountBob,
+  const to = order.user_email ?? order.guest_email;
+  let totalCents = BigInt(0);
+  let lastRefundId: string | null = null;
+  let anyPending = false;
+
+  for (const line of lines) {
+    const existing = existingByItem.get(line.itemId);
+
+    if (existing?.status === "done") {
+      totalCents += toCents(existing.amount_bob);
+      lastRefundId = existing.id;
+      continue;
+    }
+
+    if (existing) {
+      const updated = await db.query(
+        `UPDATE refunds
+         SET status = 'done',
+             processed_by = COALESCE(processed_by, $2, requested_by, approved_by),
+             processed_at = now(),
+             updated_at = now()
+         WHERE id = $1 AND status IN ('requested', 'approved')
+         RETURNING id`,
+        [existing.id, input.requestedBy],
+      );
+      if ((updated.rowCount ?? 0) > 0) {
+        if (existing.status === "requested" && order.user_id) {
+          await db.query(
+            `INSERT INTO wallets (user_id, balance) VALUES ($1, 0)
+             ON CONFLICT (user_id) DO NOTHING`,
+            [order.user_id],
+          );
+          await insertRefundCredit(db, {
+            userId: order.user_id,
+            amountBob: existing.amount_bob,
+            refundId: existing.id,
+            orderId: order.id,
+            paymentId: input.paymentId,
+          });
+        }
+        await insertDoneAudit(db, {
+          refundId: existing.id,
+          before: existing.status,
+        });
+        if (to) {
+          await enqueueRefundStateJob(db, {
+            refundId: existing.id,
+            status: "done",
+            to,
+          });
+        }
+      }
+      totalCents += toCents(existing.amount_bob);
+      lastRefundId = existing.id;
+      continue;
+    }
+
+    if (destination === "wallet") {
+      if (!order.user_id || !input.requestedBy) {
+        throw new BusinessError(VALIDATION_FAILED);
+      }
+      await db.query(
+        `INSERT INTO wallets (user_id, balance) VALUES ($1, 0)
+         ON CONFLICT (user_id) DO NOTHING`,
+        [order.user_id],
+      );
+      const inserted = await db.query<{ id: string }>(
+        `INSERT INTO refunds (
+           order_id, payment_id, order_item_id, amount_bob, destination,
+           status, requested_by, processed_by, processed_at
+         ) VALUES ($1, $2, $3, $4::numeric, 'wallet', 'done', $5, $5, now())
+         RETURNING id`,
+        [order.id, input.paymentId, line.itemId, line.amountBob, input.requestedBy],
+      );
+      const refundId = inserted.rows[0].id;
+      await insertRefundCredit(db, {
+        userId: order.user_id,
+        amountBob: line.amountBob,
         refundId,
-        order.id,
-        input.paymentId,
-        `refund:${refundId}`,
-      ],
+        orderId: order.id,
+        paymentId: input.paymentId,
+      });
+      await insertDoneAudit(db, { refundId, before: null });
+      if (to) {
+        await enqueueRefundStateJob(db, { refundId, status: "done", to });
+      }
+      totalCents += toCents(line.amountBob);
+      lastRefundId = refundId;
+      continue;
+    }
+
+    // Invitado: devolución manual coordinada por el admin.
+    if (input.requestedBy) {
+      const inserted = await db.query<{ id: string }>(
+        `INSERT INTO refunds (
+           order_id, payment_id, order_item_id, amount_bob, destination,
+           status, requested_by, processed_by, processed_at
+         ) VALUES ($1, $2, $3, $4::numeric, 'original_method', 'done', $5, $5, now())
+         RETURNING id`,
+        [order.id, input.paymentId, line.itemId, line.amountBob, input.requestedBy],
+      );
+      const refundId = inserted.rows[0].id;
+      await insertDoneAudit(db, { refundId, before: null });
+      if (to) {
+        await enqueueRefundStateJob(db, { refundId, status: "done", to });
+      }
+      totalCents += toCents(line.amountBob);
+      lastRefundId = refundId;
+      continue;
+    }
+    const inserted = await db.query<{ id: string }>(
+      `INSERT INTO refunds (
+         order_id, payment_id, order_item_id, amount_bob, destination,
+         status, requested_by
+       ) VALUES ($1, $2, $3, $4::numeric, 'original_method', 'requested', NULL)
+       RETURNING id`,
+      [order.id, input.paymentId, line.itemId, line.amountBob],
     );
-    return {
-      refundId,
-      destination: "wallet",
-      amountBob,
-      status: "done",
-    };
+    const refundId = inserted.rows[0].id;
+    if (to) {
+      await enqueueRefundStateJob(db, { refundId, status: "requested", to });
+    }
+    totalCents += toCents(line.amountBob);
+    lastRefundId = refundId;
+    anyPending = true;
   }
 
-  const refundIns = await db.query<{ id: string }>(
-    `INSERT INTO refunds (
-       order_id, payment_id, amount_bob, destination, status, requested_by
-     ) VALUES ($1, $2, $3::numeric, 'original_method', 'requested', $4)
-     RETURNING id`,
-    [order.id, input.paymentId, amountBob, input.requestedBy],
-  );
+  if (!lastRefundId) throw new BusinessError(VALIDATION_FAILED);
+
   return {
-    refundId: refundIns.rows[0].id,
-    destination: "original_method",
-    amountBob,
-    status: "requested",
+    refundId: lastRefundId,
+    destination,
+    amountBob: fromCents(totalCents),
+    status: anyPending ? "requested" : "done",
   };
 }
 
-/** Admin marca refund guest done (idempotente). */
+async function insertRefundCredit(
+  db: PoolClient,
+  input: {
+    userId: string;
+    amountBob: string;
+    refundId: string;
+    orderId: string;
+    paymentId: string;
+  },
+): Promise<void> {
+  await db.query(
+    `INSERT INTO wallet_ledger (
+       user_id, entry_type, amount, refund_id, order_id, payment_id, idempotency_key
+     ) VALUES ($1, 'refund_credit', $2::numeric, $3, $4, $5, $6)`,
+    [
+      input.userId,
+      input.amountBob,
+      input.refundId,
+      input.orderId,
+      input.paymentId,
+      `refund:${input.refundId}`,
+    ],
+  );
+}
+
+async function insertDoneAudit(
+  db: PoolClient,
+  input: { refundId: string; before: string | null },
+): Promise<void> {
+  await db.query(
+    `INSERT INTO audit_log (actor_type, action, entity_type, entity_id, before, after)
+     VALUES ('system', 'refund.done', 'refund', $1, $2::jsonb, $3::jsonb)`,
+    [
+      input.refundId,
+      input.before ? JSON.stringify({ status: input.before }) : null,
+      JSON.stringify({ status: "done" }),
+    ],
+  );
+}
+
+/** Admin marca "devuelto" (D1 idempotente). Acepta `requested|approved` (AC-R-06b). */
 export async function adminMarkRefundDone(
   db: PoolClient,
   input: {
@@ -130,8 +296,16 @@ export async function adminMarkRefundDone(
     id: string;
     status: string;
     destination: string;
+    guest_email: string | null;
+    user_email: string | null;
   }>(
-    `SELECT id, status, destination FROM refunds WHERE id = $1 FOR UPDATE`,
+    `SELECT r.id, r.status, r.destination,
+            o.guest_email, u.email AS user_email
+     FROM refunds r
+     JOIN orders o ON o.id = r.order_id
+     LEFT JOIN users u ON u.id = o.user_id
+     WHERE r.id = $1
+     FOR UPDATE OF r`,
     [input.refundId],
   );
   const row = existing.rows[0];
@@ -140,7 +314,9 @@ export async function adminMarkRefundDone(
   if (row.status === "done") {
     return { refundId: row.id, alreadyDone: true };
   }
-  if (row.status !== "requested") throw new BusinessError(REFUND_ALREADY_DONE);
+  if (row.status !== "requested" && row.status !== "approved") {
+    throw new BusinessError(REFUND_ALREADY_DONE);
+  }
 
   await db.query(
     `UPDATE refunds
@@ -149,7 +325,7 @@ export async function adminMarkRefundDone(
          processed_at = now(),
          external_ref = $3,
          updated_at = now()
-     WHERE id = $1 AND status = 'requested'`,
+     WHERE id = $1 AND status IN ('requested', 'approved')`,
     [row.id, input.adminUserId, input.externalRef.trim()],
   );
 
@@ -159,11 +335,20 @@ export async function adminMarkRefundDone(
     [
       input.adminUserId,
       row.id,
-      JSON.stringify({ status: "requested" }),
+      JSON.stringify({ status: row.status }),
       JSON.stringify({ status: "done", externalRef: input.externalRef.trim() }),
       input.ip,
     ],
   );
+
+  const to = row.user_email ?? row.guest_email;
+  if (to) {
+    await enqueueRefundStateJob(db, {
+      refundId: row.id,
+      status: "done",
+      to,
+    });
+  }
 
   return { refundId: row.id, alreadyDone: false };
 }

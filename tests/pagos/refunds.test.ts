@@ -40,6 +40,22 @@ async function seedUser(c: PoolClient): Promise<string> {
   return row.rows[0].id;
 }
 
+async function seedVariant(c: PoolClient): Promise<string> {
+  const productId = randomUUID();
+  await c.query(
+    `INSERT INTO products (id, title, slug, status) VALUES ($1, $2, $3, 'active')`,
+    [productId, `P ${productId}`, `p-${productId}`],
+  );
+  const variantId = randomUUID();
+  await c.query(
+    `INSERT INTO product_variants
+       (id, product_id, name, fulfillment_type, price_mode, list_price, is_enabled)
+     VALUES ($1, $2, 'v', 'own_stock', 'fixed', 10, true)`,
+    [variantId, productId],
+  );
+  return variantId;
+}
+
 async function seedPaidOrder(
   c: PoolClient,
   opts: {
@@ -76,6 +92,15 @@ async function seedPaidOrder(
     ],
   );
   const orderId = order.rows[0].id;
+  // AC-R-22: reembolso por ítem (una fila por línea); línea única = total.
+  const variantId = await seedVariant(c);
+  await c.query(
+    `INSERT INTO order_items (
+       order_id, variant_id, product_title, variant_name, fulfillment_type,
+       quantity, list_price, unit_price, line_total
+     ) VALUES ($1, $2, 'P', 'v', 'own_stock', 1, $3::numeric, $3::numeric, $3::numeric)`,
+    [orderId, variantId, opts.total],
+  );
   const amountBob =
     opts.currency === "BOB" ? opts.total : "69.60"; // 10*6.96 for fixed tests
   const pay = await c.query<{ id: string }>(
