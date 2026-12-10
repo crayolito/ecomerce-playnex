@@ -15,7 +15,11 @@ const NO_STORE_PATHS = [
   "/api/orders",
   "/api/orders/token123",
   "/api/orders/token123/payment",
+  // AC-S6/AC-V6 (Cuenta): la página real es la ruta base con el token en query
+  // (`:path*` matchea cero segmentos), más la variante con segmento.
+  "/verificar-correo?token=abc",
   "/verificar-correo/token",
+  "/recuperar-contrasena?token=abc",
   "/recuperar-contrasena/token",
 ];
 
@@ -31,7 +35,9 @@ test("matcher obligatorio: los 5 grupos de rutas sensibles (AC-SF-18)", () => {
 
 test("HTML y payload RSC reciben no-store + no-referrer", () => {
   for (const path of NO_STORE_PATHS) {
-    for (const url of [`http://localhost${path}`, `http://localhost${path}?_rsc=1a2b`]) {
+    for (const rsc of [false, true]) {
+      const url = new URL(`http://localhost${path}`);
+      if (rsc) url.searchParams.set("_rsc", "1a2b");
       const response = proxy(new NextRequest(url));
       assert.equal(
         response.headers.get("Cache-Control"),
