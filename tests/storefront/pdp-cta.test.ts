@@ -84,6 +84,17 @@ test("PDP: arma la línea con variante, campos requeridos y precio de display", 
   );
 });
 
+test("PDP: campos vacíos no viajan en inputData (clave del carrito estable)", () => {
+  const { product, variant } = giftVariant();
+  const fields = variant.requiredFields ?? product.requiredFields;
+  const partial = Object.fromEntries(
+    fields.map((field, index) => [field.id, index === 0 ? `${field.id}-valor` : "   "]),
+  );
+  const line = buildPdpCartLine({ product, variant, quantity: 1, fieldValues: partial, fields });
+  assert.ok(line);
+  assert.deepEqual(Object.keys(line.inputData), [fields[0].id]);
+});
+
 test("PDP: sin variante, sin precio o cantidad inválida → no agrega nada", () => {
   const { product, variant } = giftVariant();
   const base = { product, quantity: 1, fieldValues: {}, fields: [] };

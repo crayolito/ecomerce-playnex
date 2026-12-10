@@ -12,12 +12,13 @@ export type OrderStatusResult = {
   errorCode: string | null;
 };
 
-async function readProblemCode(response: Response): Promise<string | null> {
+/** Código del problem details; sin `code` string o body ilegible → UNKNOWN_ERROR. */
+async function readProblemCode(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as { code?: unknown };
-    return typeof body.code === "string" ? body.code : null;
+    return typeof body.code === "string" ? body.code : "UNKNOWN_ERROR";
   } catch {
-    return null;
+    return "UNKNOWN_ERROR";
   }
 }
 
@@ -32,7 +33,7 @@ export async function fetchOrderState(
       { cache: "no-store", headers: { accept: "application/json" } },
     );
     if (!response.ok) {
-      return { data: null, errorCode: (await readProblemCode(response)) ?? "UNKNOWN_ERROR" };
+      return { data: null, errorCode: await readProblemCode(response) };
     }
     const payload = (await response.json()) as { data: OrderStateView };
     return { data: payload.data, errorCode: null };

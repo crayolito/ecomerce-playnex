@@ -63,6 +63,17 @@ test("fetchOrderState: red caída → NETWORK_ERROR, nunca lanza", async () => {
   assert.deepEqual(result, { data: null, errorCode: "NETWORK_ERROR" });
 });
 
+test("fetchOrderState: problem details sin `code` string → UNKNOWN_ERROR", async () => {
+  const fetchImpl = (async () =>
+    jsonResponse({ code: 42 }, 500)) as typeof fetch;
+  const result = await fetchOrderState(fetchImpl, "tok");
+  assert.deepEqual(result, { data: null, errorCode: "UNKNOWN_ERROR" });
+
+  const notJson = (async () => new Response("boom", { status: 502 })) as typeof fetch;
+  const fallback = await fetchOrderState(notJson, "tok");
+  assert.deepEqual(fallback, { data: null, errorCode: "UNKNOWN_ERROR" });
+});
+
 test("startOrderStatusPoll: lectura inmediata, luego cada intervalo, y se detiene", async () => {
   const results: OrderStatusResult[] = [];
   let ticks = 0;
@@ -93,6 +104,46 @@ test("startOrderStatusPoll: lectura inmediata, luego cada intervalo, y se detien
 
   stop();
   assert.equal(stopped, true);
+});
+
+test("startOrderStatusPoll: el tick programado vuelve a leer y usa defaults 5 s", async () => {
+  const results: OrderStatusResult[] = [];
+  const scheduled: (() => void)[] = [];
+  const intervals: number[] = [];
+  const cancelled: unknown[] = [];
+
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
+  globalThis.setInterval = ((fn: () => void, ms: number) => {
+    scheduled.push(fn);
+    intervals.push(ms);
+    return 99 as unknown as ReturnType<typeof setInterval>;
+  }) as unknown as typeof globalThis.setInterval;
+  globalThis.clearInterval = ((handle: unknown) => {
+    cancelled.push(handle);
+  }) as unknown as typeof globalThis.clearInterval;
+
+  try {
+    const fetchImpl = (async () => jsonResponse({ data: state })) as typeof fetch;
+    const stop = startOrderStatusPoll({
+      token: "tok",
+      fetchImpl,
+      onResult: (result) => results.push(result),
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(results.length, 1);
+    assert.deepEqual(intervals, [ORDER_POLL_INTERVAL_MS]);
+
+    scheduled[0]();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(results.length, 2, "el intervalo dispara otra lectura");
+
+    stop();
+    assert.deepEqual(cancelled, [99]);
+  } finally {
+    globalThis.setInterval = originalSetInterval;
+    globalThis.clearInterval = originalClearInterval;
+  }
 });
 
 test("resultado tardío tras stop no llama a onResult", async () => {

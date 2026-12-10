@@ -8,6 +8,8 @@ export function computeRemainingSeconds(
   expiresAt: string | null,
   nowMs: number,
 ): number {
+  // Equivalente (STATUS.md): sin la guarda, `Date.parse(null)` → NaN → `Math.max(0, NaN)`…
+  // Stryker disable next-line ConditionalExpression
   if (!expiresAt) return 0;
   const end = Date.parse(expiresAt);
   if (Number.isNaN(end)) return 0;
@@ -22,14 +24,19 @@ export function isPaymentExpired(
   expiresAt: string | null,
   nowMs: number,
 ): boolean {
+  // Equivalentes (STATUS.md): `Date.parse(null)`/`null` → NaN y `NaN <= nowMs` → false.
+  // Stryker disable next-line ConditionalExpression
   if (!expiresAt) return false;
   const end = Date.parse(expiresAt);
+  // Stryker disable next-line ConditionalExpression
   if (Number.isNaN(end)) return false;
   return end <= nowMs;
 }
 
 /** `MM:SS` (los minutos pueden pasar de 60; el vencimiento real es de ~20 min). */
 export function formatRemaining(totalSeconds: number): string {
+  // Equivalente (STATUS.md): con 0/-0 el resultado formateado es "00:00" en ambas ramas.
+  // Stryker disable next-line EqualityOperator
   const safe = Number.isFinite(totalSeconds) && totalSeconds > 0
     ? Math.floor(totalSeconds)
     : 0;
