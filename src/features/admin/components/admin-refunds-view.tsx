@@ -77,6 +77,20 @@ export function AdminRefundsView({
     return () => window.clearTimeout(timer);
   }, [announcement]);
 
+  /** Página siguiente de una sección: el cursor lo decide el servidor. */
+  const loadMore = (status: "requested" | "approved") => {
+    const page = status === "requested" ? requested : approved;
+    if (!page.nextCursor) return;
+    startTransition(async () => {
+      const result = await listRefundQueueAction({ ...buildInput(filters, status), cursor: page.nextCursor ?? undefined });
+      if (!result.ok) return setError(result.error);
+      setError(null);
+      const merged = { items: [...page.items, ...result.data.items], nextCursor: result.data.nextCursor, total: result.data.total };
+      if (status === "requested") setRequested(merged);
+      else setApproved(merged);
+    });
+  };
+
   const open = (kind: RefundDecisionKind, row: RefundQueueRowDTO) => {
     setModalError(null);
     setSelection({ kind, row });
@@ -171,6 +185,8 @@ export function AdminRefundsView({
         total={requested.total}
         rows={requested.items}
         empty="No hay solicitudes pendientes."
+        hasMore={requested.nextCursor !== null}
+        onMore={() => loadMore("requested")}
         actions={(row) => (
           <>
             {row.clientRegistered ? (
@@ -188,6 +204,8 @@ export function AdminRefundsView({
         total={approved.total}
         rows={approved.items}
         empty="No hay devoluciones pendientes de marcar."
+        hasMore={approved.nextCursor !== null}
+        onMore={() => loadMore("approved")}
         actions={(row) => (
           <>
             <button type="button" onClick={() => open("done", row)} className={ADMIN_CTA_CLASS}>Marcar devuelto</button>
@@ -215,6 +233,8 @@ function RefundSection({
   total,
   rows,
   empty,
+  hasMore,
+  onMore,
   actions,
 }: {
   title: string;
@@ -222,6 +242,8 @@ function RefundSection({
   total: number;
   rows: RefundQueueRowDTO[];
   empty: string;
+  hasMore: boolean;
+  onMore: () => void;
   actions: (row: RefundQueueRowDTO) => React.ReactNode;
 }) {
   return (
@@ -274,6 +296,11 @@ function RefundSection({
           </table>
         </div>
       )}
+      {hasMore ? (
+        <div className="flex justify-end">
+          <button type="button" onClick={onMore} className={ADMIN_SECONDARY_CTA_CLASS}>Ver siguientes</button>
+        </div>
+      ) : null}
     </section>
   );
 }
