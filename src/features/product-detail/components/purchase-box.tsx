@@ -1,4 +1,3 @@
-import Link from "next/link";
 import type {
   Product,
   RequiredField,
@@ -16,7 +15,8 @@ type PurchaseBoxProps = {
   quantity: number;
   fieldValues: Record<string, string>;
   fieldTouched: Record<string, boolean>;
-  pedidoHref: string;
+  /** CTA: agrega la línea al carrito y navega (AC-SF-22). */
+  onContinue: () => void;
   onQuantityChange: (qty: number) => void;
   onFieldChange: (fieldId: string, value: string) => void;
   onFieldBlur: (fieldId: string) => void;
@@ -55,7 +55,7 @@ export function PurchaseBox({
   quantity,
   fieldValues,
   fieldTouched,
-  pedidoHref,
+  onContinue,
   onQuantityChange,
   onFieldChange,
   onFieldBlur,
@@ -110,15 +110,14 @@ export function PurchaseBox({
         />
 
         <div className={hideMobileCta ? "hidden lg:block" : undefined}>
-          {canContinue ? (
-            <Link href={pedidoHref} className={CTA_CLASS}>
-              Continuar
-            </Link>
-          ) : (
-            <button type="button" disabled className={CTA_CLASS}>
-              Continuar
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onContinue}
+            disabled={!canContinue}
+            className={CTA_CLASS}
+          >
+            Continuar
+          </button>
         </div>
       </div>
     </div>

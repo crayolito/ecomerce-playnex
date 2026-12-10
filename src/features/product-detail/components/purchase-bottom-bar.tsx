@@ -1,11 +1,11 @@
-import Link from "next/link";
 import { formatCents } from "../../../lib/currency/money";
 import type { PurchaseTotal } from "./purchase-box";
 
 type PurchaseBottomBarProps = {
   total: PurchaseTotal | null;
   canContinue: boolean;
-  pedidoHref: string;
+  /** Mismo CTA que la caja: agrega al carrito y navega (AC-SF-22). */
+  onContinue: () => void;
 };
 
 const CTA_CLASS =
@@ -18,7 +18,7 @@ const CTA_CLASS =
 export function PurchaseBottomBar({
   total,
   canContinue,
-  pedidoHref,
+  onContinue,
 }: PurchaseBottomBarProps) {
   return (
     <div
@@ -33,15 +33,14 @@ export function PurchaseBottomBar({
             {total ? formatCents(total.cents, total.currency) : "—"}
           </p>
         </div>
-        {canContinue ? (
-          <Link href={pedidoHref} className={CTA_CLASS}>
-            Continuar
-          </Link>
-        ) : (
-          <button type="button" disabled className={CTA_CLASS}>
-            Continuar
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={onContinue}
+          disabled={!canContinue}
+          className={CTA_CLASS}
+        >
+          Continuar
+        </button>
       </div>
     </div>
   );
