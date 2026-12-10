@@ -3,7 +3,9 @@
 > Feature: `admin` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-03
 > Fuente: `specs/admin/explore.md` (evidencia del repo) + decisiones cerradas del DEV.
 > **Única escritura de esta fase:** artefactos en `specs/admin/`. Sin código, sin `package.json`, sin `schema.sql`, sin `.cursor/`, sin Dokploy, sin `sdd-gate approve`, sin `sdd-apply`.
-> **Aprobación DEV: SELLADA 2026-12-10** (`sha256:fcca67bbef95`) — incluye la enmienda de cierre y el cierre de DP-3.
+> **Aprobación DEV: SELLADA 2026-12-10** (`sha256:fcca67bbef95`) — **INVALIDADA por la enmienda Proveedores v2 del 2026-12-10**; queda **PENDIENTE de re-sellado por el DEV** (el agente no sella).
+>
+> **Enmienda Proveedores v2 (2026-12-10):** esta spec **cede** la superficie `/admin/proveedores` a `specs/vemper` (que hoy corre con la pantalla mock y debe reemplazarla por datos reales), `AC-DASH-5` pasa a leer **por proveedor** desde `provider_accounts` y `AC-CFG-1` saca `provider_low_balance_usd` de la tabla de propiedad (ahora vive por proveedor). Sin código, sin migraciones: solo se corrige lo que quedó desactualizado.
 >
 > **Enmienda de cierre 2026-12-10 (reembolso por ítem):** el **destino lo elige el admin al aprobar** (`wallet` ⇒ `requested→done` en la misma TX con ledger; `original_method` ⇒ `requested→approved` y luego "Marcar devuelto" `approved→done`); se persiste `refunds.destination` final al aprobar. La notificación pasa a **outbox** (`jobs` en la misma TX, consumida por Pagos). En CFG, **cada columna editable de `fraud_settings`** tiene su control (AC-CFG-7) — nada de umbrales solo-BD ni solo-env. Ajuste manual de saldo (`admin_adjustment`): **no se agrega** (§12).
 >
@@ -24,7 +26,7 @@
 - `specs/admin/**`
 - **Migración `db/migrations/0009_*`**: solo si el apply la demuestra necesaria (§9). Si no, el número se libera.
 
-**Fuera de scope (se referencia, no se toca):** `features/catalogo|productos` (Catálogo `0003`), `features/entrega|chat` (`0007`), `features/pagos` (`0005` — Admin **invoca** su caso de uso de reembolso, no lo implementa), `features/antifraude` (`0006`), `features/vemper` (`0008`), `features/cuenta` (`0010`), `schema.sql` canónico, migraciones `0001`–`0008` y `0010`.
+**Fuera de scope (se referencia, no se toca):** `features/catalogo|productos` (Catálogo `0003`), `features/entrega|chat` (`0007`), `features/pagos` (`0005` — Admin **invoca** su caso de uso de reembolso, no lo implementa), `features/antifraude` (`0006`), `features/vemper` (`0008`), `features/cuenta` (`0010`), `schema.sql` canónico, migraciones `0001`–`0011` y `0013` (las presentes en `main`).
 
 ---
 
@@ -124,7 +126,7 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 - Ver/descargar contenido entregado (D13).
 - Editar `exchange_rates`, `fraud_settings`, `price_rounding_step`, `chat_*` desde esta pantalla (dueños: Catálogo/Antifraude/Entrega).
 - Home dinámico, cuenta del cliente, verificación de correo (otras sesiones).
-- Proveedores: se **referencia** la superficie de Vemper `0008`.
+- Proveedores: se **cede** la superficie `/admin/proveedores` a `specs/vemper`. Hoy la ruta existe con datos **mock** (`src/features/admin/components/admin-proveedores-view.tsx` + `adminMocks.suppliers`): Proveedores la reemplaza por `provider_accounts`/`provider_sync_runs` reales y **retira el mock** en su propio PR (`NV-ADM-10`).
 - Permisos granulares / multi-admin.
 - Adapter real de proveedor o cualquier llamada externa.
 
@@ -198,14 +200,14 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 36. **AC-DASH-2 (ventas por moneda)** Dos cifras **separadas**: ventas BOB y ventas USD (cuando `0004` exista), excluyendo `cancelled`/`expired`/`pending_payment`. Test: un pedido USD no incrementa el total BOB ni al revés. Valores `numeric` (string) sumados en SQL, nunca float.
 37. **AC-DASH-3 (manual vencidos)** Conteo de `order_items.fulfillment_status='awaiting_manual'` con `updated_at <= now() - manual_fulfillment_alert_minutes` (setting de Entrega `0007`; fallback no inventado: si la migración `0007` no está aplicada, el bloque se muestra como "no disponible").
 38. **AC-DASH-4 (stock bajo)** Conteo de variantes `own_stock` con `available_count < low_stock_threshold`.
-39. **AC-DASH-5 (saldo proveedor)** Último `provider_balance_last_usd` (Vemper `0008`) + estado de alerta; si la columna no existe (migración no aplicada) → "no disponible", nunca un valor inventado.
+39. **AC-DASH-5 (saldo por proveedor)** Una fila por proveedor con `provider_accounts.balance_amount` + `cost_currency` + estado de alerta (`low_balance_alerted_at`) + frescura (`balance_checked_at`). Si `provider_accounts` no existe (migración `0008` no aplicada) → "no disponible", nunca un valor inventado. **No** se usa `store_settings.provider_balance_last_usd` (no se va a crear).
 40. **AC-DASH-6 (cola antifraude)** Conteo de decisiones abiertas delay/hold (Antifraude `0006`); si no existe la tabla → "no disponible".
 41. **AC-DASH-7 (FX faltante)** Si no hay fila en `exchange_rates`, banner visible "Tipo de cambio no cargado" con enlace a la pantalla dueña (Catálogo A-FX). No se inventa una tasa.
 42. **AC-DASH-8 (server-side, sin mezcla)** Todas las métricas se calculan en servidor, `no-store`, sin `'use cache'` y sin precios de revendedor mezclados con precios de cliente (usa `orders.total` congelado, no el resolver de Catálogo).
 
 ### 5.5 CFG — Configuración consolidada
 
-43. **AC-CFG-1 (dueño único por setting)** Existe una **tabla de propiedad** visible: `price_rounding_step` → Catálogo A4; `exchange_rates` → Catálogo A-FX; `fraud_settings` → Antifraude (lógica) con editor en **Admin CFG** (AC-CFG-7); `chat_*`/`manual_fulfillment_alert_minutes` → Entrega; `reservation_ttl_minutes` → Checkout; `provider_low_balance_usd` → Vemper; `low_stock_threshold` **y** `support_email`/`support_whatsapp` → Admin (esta fase). Ninguna pantalla duplica el editor de otra.
+43. **AC-CFG-1 (dueño único por setting)** Existe una **tabla de propiedad** visible: `price_rounding_step` → Catálogo A4; `exchange_rates` → Catálogo A-FX; `fraud_settings` → Antifraude (lógica) con editor en **Admin CFG** (AC-CFG-7); `chat_*`/`manual_fulfillment_alert_minutes` → Entrega; `reservation_ttl_minutes` → Checkout; saldo/umbral/tasa de proveedor → Proveedores (`provider_accounts`, no `store_settings.provider_low_balance_usd`); `low_stock_threshold` **y** `support_email`/`support_whatsapp` → Admin (esta fase). Ninguna pantalla duplica el editor de otra.
 44. **AC-CFG-2 (editable aquí)** Solo `store_settings.low_stock_threshold` (entero ≥ 0), `support_email` (email o `NULL`) y `support_whatsapp` (E.164 o `NULL`) se editan en `/admin/configuracion` (AC-CFG-6). El resto se muestra en **solo lectura** con enlace a su pantalla dueña.
 45. **AC-CFG-3 (aviso FX)** El bloque de tipo de cambio muestra la tasa vigente o, si no hay ninguna, el aviso de AC-DASH-7.
 46. **AC-CFG-4 (validación/audit)** Cambio de setting: validación entera en servidor, `updated_by`/`updated_at`, rate limit y `audit_log` (`settings.update`) con `before/after` acotado al campo.
@@ -331,11 +333,12 @@ Ninguno bloquea el primer hito. Condición de retomada de DIF-1 queda escrita en
 | `NV-ADM-2` | `crypto.hkdfSync` disponible en el runtime del host | U3 (alternativa HMAC manual testeada) |
 | `NV-ADM-3` | Tag/API de invalidación de precio de Catálogo | U6 (revocación de revendedor, parte de caché) |
 | `NV-ADM-4` | ~~`orders.currency` + `ix_guest_email`~~ **RESUELTO (2026-12-08):** `orders.currency` con `CHECK (currency IN ('BOB','USD'))` en `0004_checkout.sql:7-10`; `ix_orders_guest_email` parcial en `0004_checkout.sql:51-53`. Migraciones presentes hoy: `0001`–`0006` | U4 desbloqueada (filtros por moneda/email) |
-| `NV-ADM-5` | `fraud_settings` **EXISTE** (`0006_antifraude.sql:10`). `provider_balance_last_usd` **NO EXISTE**: `0008_vemper.sql` aún no está en el repo | U5: cola antifraude real; saldo del proveedor se muestra **"no disponible"** hasta Vemper (AC-DASH-5), nunca un valor inventado |
-| `NV-ADM-6` | `ix_order_items_awaiting_manual` **NO EXISTE**: `0007_entrega_chat.sql` aún no está en el repo | U5: métrica de `awaiting_manual` vencidos **"no disponible"** hasta que Entrega aplique `0007` (AC-DASH-3) |
+| `NV-ADM-5` | `fraud_settings` **EXISTE** (`0006_antifraude.sql:10`). `provider_accounts` **NO EXISTE**: la migración `0008` de Proveedores aún no está en el repo | U5: cola antifraude real; saldo por proveedor **"no disponible"** hasta Proveedores (AC-DASH-5), nunca un valor inventado |
+| `NV-ADM-6` | ~~`ix_order_items_awaiting_manual` **NO EXISTE**~~ **RESUELTO (2026-12-10):** `0007_entrega_chat.sql` está en el repo y el índice existe en `db/schema.sql:1798` | U5 desbloqueada para AC-DASH-3 (lectura real, no "no disponible") |
 | `NV-ADM-7` | Firma final de `revokeAllSessions` | U6 (revocación) |
 | `NV-ADM-8` | `approveRefundRequest`/`rejectRefundRequest`/`adminMarkRefundDone` en Pagos: hoy `src/features/payments/lib/refunds.ts` solo tiene `createRefund` (inserta fila nueva y acredita) y `adminMarkRefundDone` (solo lo usan tests) | U4 (`/admin/pedidos/reembolsos`): sin esos casos de uso la acción **no** se implementa ni se simula |
-| `NV-ADM-9` | `store_settings.support_email`/`support_whatsapp` y `refunds.guest_whatsapp` **NO EXISTEN**: `0007_entrega_chat.sql` aún no está en el repo (mismo estado que `NV-ADM-6`) | CFG (AC-CFG-6) y ORD (AC-ORD-16) leen/escriben solo si la migración está aplicada; si no ⇒ bloque “no disponible”, nunca un dato inventado |
+| `NV-ADM-9` | ~~No existen~~ **RESUELTO (2026-12-10):** `store_settings.support_email`/`support_whatsapp` (`db/schema.sql:1046-1047`) y `refunds.guest_whatsapp` (`db/schema.sql:942`) existen; `0007_entrega_chat.sql` está en el repo | CFG (AC-CFG-6) y ORD (AC-ORD-16) pueden implementarse sobre columnas reales |
+| `NV-ADM-10` | `/admin/proveedores` es **mock** (`adminMocks.suppliers`); su dueño real es Proveedores (`provider_accounts` no existe hasta `0008`) | U5/CFG: el dashboard muestra "no disponible" por proveedor hasta que Proveedores aplique `0008` y retire el mock |
 
 Se resuelven en `U0` (preflight de lectura). **No** se asume ninguno.
 
