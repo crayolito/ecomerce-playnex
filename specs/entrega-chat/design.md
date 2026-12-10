@@ -4,6 +4,7 @@
 > Fuentes: `explore.md` + `spec.md` + `db/migrations/{0001,0002}` + `specs/{antifraude,pagos,checkout,catalogo,acceso}` + `src/` + `data/`.
 > Propose embebido en §1 (opciones + elección). Riesgo **ALTO** → plan escalonado con rollback por paso.
 > **Enmienda 3 (2026-12-08):** headers de `/pedido/:path*` delegados al `src/proxy.ts` de Storefront (sin `next.config.ts` ni duplicado); Entrega exporta `OrderDeliveryViewDTO`/lector y `OrderDeliveryViewPort` para Storefront (§3).
+> **Enmienda pendiente (2026-12-10):** `ENMIENDA-proveedores-v2.md` — puerto por proveedor (A-1), intent con `provider` real (A-2) y reconciliación con ventana corta (A-3). **PENDIENTE: NO sellar**; el contrato vigente sigue siendo el sellado.
 
 ---
 
