@@ -21,6 +21,7 @@ import {
   type RequestRefundView,
 } from "../../src/features/chat/application/request-refund.ts";
 import { createPaymentRefundPort } from "../../src/features/chat/infra/payment-refund-adapter.ts";
+import { createAntifraudOrderReleasePort } from "../../src/features/antifraud/adapters/order-release-port.ts";
 import type { OrderReleasePort } from "../../src/features/payments/ports/order-release-port.ts";
 import type { PaymentRefundPort } from "../../src/features/chat/ports/payment-refund-port.ts";
 import type { ChatViewer } from "../../src/features/chat/domain/types.ts";
@@ -385,6 +386,375 @@ test(
         fixture.orderId,
       ]);
       assert.equal(rows.rowCount, 0);
+    });
+  },
+);
+
+test(
+  "IDOR: usuario ajeno e invitado con token inválido ⇒ CHAT_NOT_PARTICIPANT",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, { registered: true, lineTotals: ["10.00"] });
+      const foreignUser = await seedUser(c);
+
+      await assert.rejects(
+        requestRefund(c, {
+          conversationId: fixture.conversationId,
+          orderItemId: fixture.itemIds[0],
+          viewer: { kind: "user", userId: foreignUser, role: "customer" },
+          port: chatPort(c),
+        }),
+        rejectsWith("CHAT_NOT_PARTICIPANT"),
+      );
+
+      await assert.rejects(
+        requestRefund(c, {
+          conversationId: fixture.conversationId,
+          orderItemId: fixture.itemIds[0],
+          viewer: { kind: "guest", token: generateOpaqueToken().plaintext },
+          port: chatPort(c),
+        }),
+        rejectsWith("CHAT_NOT_PARTICIPANT"),
+      );
+
+      const rows = await c.query(`SELECT 1 FROM refunds WHERE order_id = $1`, [
+        fixture.orderId,
+      ]);
+      assert.equal(rows.rowCount, 0);
+    });
+  },
+);
+
+test(
+  "ítem de otro pedido ⇒ REFUND_ITEM_NOT_IN_ORDER sin filas",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, { registered: true, lineTotals: ["10.00"] });
+      const other = await seedFixture(c, { registered: true, lineTotals: ["5.00"] });
+
+      await assert.rejects(
+        requestRefund(c, {
+          conversationId: fixture.conversationId,
+          orderItemId: other.itemIds[0],
+          viewer: viewerFor(fixture),
+          port: chatPort(c),
+        }),
+        rejectsWith("REFUND_ITEM_NOT_IN_ORDER"),
+      );
+
+      const rows = await c.query(`SELECT 1 FROM refunds WHERE order_id = $1`, [
+        fixture.orderId,
+      ]);
+      assert.equal(rows.rowCount, 0);
+    });
+  },
+);
+
+test(
+  "antifraude sin decisión: REFUND_ORDER_NOT_RELEASED, 0 filas y copy genérico",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, { registered: true, lineTotals: ["10.00"] });
+
+      let failure: unknown;
+      try {
+        await requestRefund(c, {
+          conversationId: fixture.conversationId,
+          orderItemId: fixture.itemIds[0],
+          viewer: viewerFor(fixture),
+          port: createPaymentRefundPort(c, createAntifraudOrderReleasePort()),
+        });
+      } catch (error) {
+        failure = error;
+      }
+
+      if (!(failure instanceof BusinessError)) {
+        assert.fail("se esperaba un BusinessError");
+      }
+      assert.equal(failure.code, "REFUND_ORDER_NOT_RELEASED");
+      assert.equal(/antifraude|retenci|revisi/i.test(failure.message), false);
+
+      const rows = await c.query(`SELECT 1 FROM refunds WHERE order_id = $1`, [
+        fixture.orderId,
+      ]);
+      assert.equal(rows.rowCount, 0);
+      const jobs = await c.query(`SELECT 1 FROM jobs WHERE payload->>'status' = 'requested'`);
+      assert.equal(jobs.rowCount, 0);
+    });
+  },
+);
+
+test(
+  "antifraude liberado (assessment normal): requested",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, { registered: true, lineTotals: ["10.00"] });
+      await c.query(
+        `INSERT INTO fraud_decisions (order_id, kind, outcome) VALUES ($1, 'assessment', 'normal')`,
+        [fixture.orderId],
+      );
+
+      const view = await requestRefund(c, {
+        conversationId: fixture.conversationId,
+        orderItemId: fixture.itemIds[0],
+        viewer: viewerFor(fixture),
+        port: createPaymentRefundPort(c, createAntifraudOrderReleasePort()),
+      });
+      assert.equal(view.status, "requested");
+
+      const rows = await c.query<{ status: string }>(
+        `SELECT status FROM refunds WHERE order_id = $1`,
+        [fixture.orderId],
+      );
+      assert.equal(rows.rowCount, 1);
+      assert.equal(rows.rows[0].status, "requested");
+    });
+  },
+);
+
+test(
+  "ítem entregado: requested + audit chat.refund.admin_required",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, {
+        registered: true,
+        lineTotals: ["10.00"],
+        deliveredFirstItem: true,
+      });
+
+      const view = await requestRefund(c, {
+        conversationId: fixture.conversationId,
+        orderItemId: fixture.itemIds[0],
+        viewer: viewerFor(fixture),
+        port: chatPort(c),
+      });
+      assert.equal(view.status, "requested");
+
+      const audit = await c.query<{
+        action: string;
+        entity_type: string;
+        entity_id: string;
+        actor_user_id: string | null;
+      }>(
+        `SELECT action, entity_type, entity_id, actor_user_id
+         FROM audit_log WHERE action = 'chat.refund.admin_required'`,
+      );
+      assert.equal(audit.rowCount, 1);
+      assert.equal(audit.rows[0].entity_type, "refund");
+      assert.equal(audit.rows[0].entity_id, view.refundId);
+      assert.equal(audit.rows[0].actor_user_id, fixture.userId);
+    });
+  },
+);
+
+test(
+  "idempotente por conversación + ítem: mismo refundId, 1 fila y 1 job",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, { registered: true, lineTotals: ["10.00"] });
+      const first = await requestRefund(c, {
+        conversationId: fixture.conversationId,
+        orderItemId: fixture.itemIds[0],
+        viewer: viewerFor(fixture),
+        port: chatPort(c),
+      });
+      const second = await requestRefund(c, {
+        conversationId: fixture.conversationId,
+        orderItemId: fixture.itemIds[0],
+        viewer: viewerFor(fixture),
+        port: chatPort(c),
+      });
+
+      assert.equal(second.refundId, first.refundId);
+      const rows = await c.query(`SELECT 1 FROM refunds WHERE order_id = $1`, [
+        fixture.orderId,
+      ]);
+      assert.equal(rows.rowCount, 1);
+      const jobs = await c.query(`SELECT 1 FROM jobs WHERE dedup_key = $1`, [
+        `refund:${first.refundId}:requested`,
+      ]);
+      assert.equal(jobs.rowCount, 1);
+    });
+  },
+);
+
+test(
+  "mismo ítem desde otra conversación abierta ⇒ REFUND_ITEM_ALREADY_ACTIVE",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, {
+        registered: true,
+        lineTotals: ["10.00"],
+        withOtherConversation: true,
+      });
+      const otherConversationId = fixture.otherConversationId;
+      assert.ok(otherConversationId);
+      await requestRefund(c, {
+        conversationId: fixture.conversationId,
+        orderItemId: fixture.itemIds[0],
+        viewer: viewerFor(fixture),
+        port: chatPort(c),
+      });
+
+      await assert.rejects(
+        requestRefund(c, {
+          conversationId: otherConversationId,
+          orderItemId: fixture.itemIds[0],
+          viewer: viewerFor(fixture),
+          port: chatPort(c),
+        }),
+        rejectsWith("REFUND_ITEM_ALREADY_ACTIVE"),
+      );
+
+      const rows = await c.query(`SELECT 1 FROM refunds WHERE order_id = $1`, [
+        fixture.orderId,
+      ]);
+      assert.equal(rows.rowCount, 1);
+    });
+  },
+);
+
+test(
+  "dos ítems distintos ⇒ 2 solicitudes independientes",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, {
+        registered: true,
+        lineTotals: ["10.00", "20.00"],
+      });
+      const first = await requestRefund(c, {
+        conversationId: fixture.conversationId,
+        orderItemId: fixture.itemIds[0],
+        viewer: viewerFor(fixture),
+        port: chatPort(c),
+      });
+      const second = await requestRefund(c, {
+        conversationId: fixture.conversationId,
+        orderItemId: fixture.itemIds[1],
+        viewer: viewerFor(fixture),
+        port: chatPort(c),
+      });
+
+      assert.notEqual(second.refundId, first.refundId);
+      const rows = await c.query<{ order_item_id: string; amount_bob: string }>(
+        `SELECT order_item_id, amount_bob::text AS amount_bob
+         FROM refunds WHERE order_id = $1`,
+        [fixture.orderId],
+      );
+      assert.equal(rows.rowCount, 2);
+      const byItem = new Map(
+        rows.rows.map((row) => [row.order_item_id, row.amount_bob]),
+      );
+      assert.equal(byItem.get(fixture.itemIds[0]), "10.00");
+      assert.equal(byItem.get(fixture.itemIds[1]), "20.00");
+    });
+  },
+);
+
+test(
+  "reintento tras resolución: un rejected previo permite una fila nueva",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, { registered: true, lineTotals: ["10.00"] });
+      const first = await requestRefund(c, {
+        conversationId: fixture.conversationId,
+        orderItemId: fixture.itemIds[0],
+        viewer: viewerFor(fixture),
+        port: chatPort(c),
+      });
+      await c.query(`UPDATE refunds SET status = 'rejected' WHERE id = $1`, [
+        first.refundId,
+      ]);
+
+      const second = await requestRefund(c, {
+        conversationId: fixture.conversationId,
+        orderItemId: fixture.itemIds[0],
+        viewer: viewerFor(fixture),
+        port: chatPort(c),
+      });
+
+      assert.notEqual(second.refundId, first.refundId);
+      const rows = await c.query<{ id: string; status: string }>(
+        `SELECT id, status FROM refunds WHERE order_id = $1 ORDER BY created_at, id`,
+        [fixture.orderId],
+      );
+      assert.equal(rows.rowCount, 2);
+      assert.equal(
+        rows.rows.find((row) => row.id === first.refundId)?.status,
+        "rejected",
+      );
+      assert.equal(
+        rows.rows.find((row) => row.id === second.refundId)?.status,
+        "requested",
+      );
+    });
+  },
+);
+
+test(
+  "nota > 280 ⇒ CHAT_NOTE_INVALID sin filas",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, { registered: true, lineTotals: ["10.00"] });
+      await assert.rejects(
+        requestRefund(c, {
+          conversationId: fixture.conversationId,
+          orderItemId: fixture.itemIds[0],
+          note: "x".repeat(281),
+          viewer: viewerFor(fixture),
+          port: chatPort(c),
+        }),
+        rejectsWith("CHAT_NOTE_INVALID"),
+      );
+      const rows = await c.query(`SELECT 1 FROM refunds WHERE order_id = $1`, [
+        fixture.orderId,
+      ]);
+      assert.equal(rows.rowCount, 0);
+    });
+  },
+);
+
+test(
+  "conversación cerrada ⇒ CHAT_CONVERSATION_CLOSED",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const fixture = await seedFixture(c, { registered: true, lineTotals: ["10.00"] });
+      await c.query(
+        `UPDATE conversations SET status = 'closed', closed_at = now() WHERE id = $1`,
+        [fixture.conversationId],
+      );
+
+      await assert.rejects(
+        requestRefund(c, {
+          conversationId: fixture.conversationId,
+          orderItemId: fixture.itemIds[0],
+          viewer: viewerFor(fixture),
+          port: chatPort(c),
+        }),
+        rejectsWith("CHAT_CONVERSATION_CLOSED"),
+      );
     });
   },
 );
