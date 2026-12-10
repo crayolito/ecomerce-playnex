@@ -5,7 +5,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from
 import { toast } from "@/components/toast";
 import { importStockAction } from "../actions/import-stock";
 import { listInventoryAction } from "../actions/inventory";
-import type { InventoryDTO, InventoryVariantDTO } from "../application/list-inventory";
+import type {
+  InventoryDTO,
+  InventoryVariantDTO,
+  InventoryVariantOptionDTO,
+} from "../application/list-inventory";
 import {
   ADMIN_CTA_CLASS,
   ADMIN_INPUT_CLASS,
@@ -24,7 +28,14 @@ const SEARCH_DEBOUNCE_MS = 300;
  * umbral de stock bajo desde `store_settings` y paginación keyset ("cargar más").
  * Importa códigos contra el endpoint real y refleja los rechazos por fila.
  */
-export function AdminInventoryView({ initial }: { initial: InventoryDTO }) {
+export function AdminInventoryView({
+  initial,
+  variantOptions,
+}: {
+  initial: InventoryDTO;
+  /** Catálogo completo `own_stock` (servidor), no la página cargada. */
+  variantOptions: InventoryVariantOptionDTO[];
+}) {
   const [rows, setRows] = useState<InventoryVariantDTO[]>(initial.items);
   const [nextCursor, setNextCursor] = useState<string | null>(initial.nextCursor);
   const [loadError, setLoadError] = useState<{ code: string; correlationId: string } | null>(null);
@@ -143,15 +154,6 @@ export function AdminInventoryView({ initial }: { initial: InventoryDTO }) {
     }, SEARCH_DEBOUNCE_MS);
   }
 
-  const variants = useMemo(
-    () =>
-      rows.map((row) => ({
-        variantId: row.variantId,
-        label: `${row.productTitle} · ${row.variantName}`,
-      })),
-    [rows],
-  );
-
   async function handleImport(input: ImportSubmitInput) {
     const result = await importStockAction(input);
     if (result.ok) {
@@ -237,9 +239,10 @@ export function AdminInventoryView({ initial }: { initial: InventoryDTO }) {
       <AdminImportModal
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        variants={variants}
+        variants={variantOptions}
         onSubmit={handleImport}
       />
+
     </main>
   );
 }

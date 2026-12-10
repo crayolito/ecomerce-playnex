@@ -132,6 +132,36 @@ export async function readInventoryVariants(
 }
 
 /**
+ * Opciones del selector de importación: el catálogo completo de `own_stock`,
+ * no la página que el admin tenga cargada en pantalla.
+ */
+export async function readInventoryVariantOptions(
+  db: DB,
+  input: { limit: number },
+): Promise<Array<{ variantId: string; productTitle: string; variantName: string }>> {
+  const result = await db.query<{
+    variant_id: string;
+    product_title: string;
+    variant_name: string;
+  }>(
+    `SELECT v.id::text AS variant_id, p.title AS product_title, v.name AS variant_name
+       FROM product_variants v
+       JOIN products p ON p.id = v.product_id
+      WHERE v.fulfillment_type = 'own_stock'
+        AND v.deleted_at IS NULL
+        AND p.deleted_at IS NULL
+      ORDER BY p.title ASC, v.position ASC, v.id ASC
+      LIMIT $1`,
+    [input.limit],
+  );
+  return result.rows.map((row) => ({
+    variantId: row.variant_id,
+    productTitle: row.product_title,
+    variantName: row.variant_name,
+  }));
+}
+
+/**
  * Una variante apta para importar/anular: existe, es `own_stock` y no está
  * borrada (ni ella ni su producto). `null` ⇒ `STOCK_VARIANT_NOT_OWN_STOCK`.
  */

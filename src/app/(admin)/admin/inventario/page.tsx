@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { listInventory } from "@/features/admin/application/list-inventory";
+import { listInventory, listInventoryOptions } from "@/features/admin/application/list-inventory";
 import { AdminInventoryView } from "@/features/admin/components/admin-inventory-view";
 import { ConfigAlert } from "@/features/admin/components/admin-config-cards";
 import { adminDeps } from "@/features/admin/data/admin-runtime";
@@ -20,18 +20,24 @@ function InventoryFallback() {
 }
 
 async function InventoryData() {
-  const result = await listInventory(adminDeps());
-  if (!result.ok) {
+  // El selector del import necesita el catálogo completo, no la página visible.
+  const [result, options] = await Promise.all([
+    listInventory(adminDeps()),
+    listInventoryOptions(adminDeps()),
+  ]);
+  const failure = !result.ok ? result.error : !options.ok ? options.error : null;
+  if (failure) {
     return (
       <div className={ADMIN_PAGE_CLASS}>
         <ConfigAlert tone="error">
-          No se pudo cargar el inventario ({result.error.code}: {defaultTitleForCode(result.error.code)} · ref.{" "}
-          {result.error.correlationId}).
+          No se pudo cargar el inventario ({failure.code}: {defaultTitleForCode(failure.code)} · ref.{" "}
+          {failure.correlationId}).
         </ConfigAlert>
       </div>
     );
   }
-  return <AdminInventoryView initial={result.data} />;
+  if (!result.ok || !options.ok) return null;
+  return <AdminInventoryView initial={result.data} variantOptions={options.data} />;
 }
 
 /**

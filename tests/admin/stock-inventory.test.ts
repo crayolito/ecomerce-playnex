@@ -13,7 +13,11 @@ import {
   resolveTestDatabaseUrl,
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
-import { listInventory, listStockUnits } from "../../src/features/admin/application/list-inventory.ts";
+import {
+  listInventory,
+  listInventoryOptions,
+  listStockUnits,
+} from "../../src/features/admin/application/list-inventory.ts";
 import { voidStockUnit } from "../../src/features/admin/application/void-stock-unit.ts";
 import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
 import { ERROR_HTTP_STATUS } from "../../src/lib/errors/codes.ts";
@@ -293,5 +297,40 @@ test("AC-INV-10: la búsqueda filtra en el servidor, sin comodines y con límite
     const tooLong = await listInventory(depsFor(c, admin), { q: "x".repeat(81), limit: 100 });
     assert.equal(tooLong.ok, false);
     if (!tooLong.ok) assert.equal(tooLong.error.code, "VALIDATION_FAILED");
+  });
+});
+
+test("AC-INV-3: el selector del import trae el catálogo completo, no la página visible", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const tag = randomUUID().slice(0, 8);
+    const late = await seedVariant(c, { title: `Zzz ${tag}`, name: "Última" });
+
+    // Con paginación de 1, la variante sembrada queda fuera de la primera página.
+    const firstPage = await listInventory(depsFor(c, admin), { limit: 1 });
+    assert.equal(firstPage.ok, true);
+    if (!firstPage.ok) return;
+    assert.equal(
+      firstPage.data.items.some((item) => item.variantId === late.variantId),
+      false,
+      "fixture: la variante no está en la primera página",
+    );
+
+    const options = await listInventoryOptions(depsFor(c, admin), { limit: 500 });
+    assert.equal(options.ok, true);
+    if (!options.ok) return;
+    const option = options.data.find((item) => item.variantId === late.variantId);
+    assert.ok(option, "el selector ve variantes fuera de la página cargada");
+    assert.equal(option.label, `Zzz ${tag} · Última`);
+    assert.deepEqual(Object.keys(option).sort(), ["label", "variantId"]);
+
+    const tooMany = await listInventoryOptions(depsFor(c, admin), { limit: 501 });
+    assert.equal(tooMany.ok, false);
+    if (!tooMany.ok) assert.equal(tooMany.error.code, "VALIDATION_FAILED");
+
+    const anonymous = await listInventoryOptions(depsFor(c, null), {});
+    assert.equal(anonymous.ok, false);
+    if (!anonymous.ok) assert.equal(anonymous.error.code, "UNAUTHENTICATED");
   });
 });

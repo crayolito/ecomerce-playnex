@@ -191,9 +191,9 @@ Parecía que `$1` metía el `id` (primer param) en la columna `jsonb`. **Falso**
 
 `src/features/admin/components/admin-inventory-view.tsx:169-175` define `globalFilterFn` que filtra **en memoria** los `rows` ya cargados. Con paginación keyset de 50 (`:13`) el usuario busca y "no encuentra" variantes que existen en la página 2. Corregido: `q` viaja a `readInventoryVariants` (strpos parametrizado, sin semántica de comodines), validado por zod (≤80) y la vista debouncea 300 ms y resetea el cursor. Test cubre título, nombre de variante, case-insensitive, `%` literal y largo excedido.
 
-### D-03 🟠 El selector de variante del import solo ve la página cargada
+### D-03 ✅ (corregido) El selector de variante del import solo veía la página cargada
 
-`admin-inventory-view.tsx:117-122` arma las opciones del modal desde `rows` (la página actual), no desde el catálogo completo. Importar códigos para una variante de la página 2 es imposible desde la UI.
+`admin-inventory-view.tsx:117-122` armaba las opciones del modal desde `rows` (la página actual). Corregido: `listInventoryOptions` lee el catálogo `own_stock` completo (hasta 200, con authz) y la página se lo pasa al modal; test fija que una variante fuera de la primera página igual aparece.
 
 ### D-04 🟠 `voidStockUnitAction` no tiene UI
 
