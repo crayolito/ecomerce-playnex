@@ -247,6 +247,23 @@ export async function createOrder(
   try {
     await client.query("BEGIN");
 
+    // Reintentos concurrentes con el mismo key se serializan (AC-SF-08): el primer
+    // create que toma el lock escribe la fila; los demás releen y devuelven la misma orden.
+    await client.query(
+      `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+      [`${CREATE_ORDER_IDEMPOTENCY_SCOPE}:${input.idempotencyKey}`],
+    );
+    const inTxPrior = await lookupIdempotencyKey({
+      db: client,
+      scope: CREATE_ORDER_IDEMPOTENCY_SCOPE,
+      key: input.idempotencyKey,
+    });
+    if (inTxPrior) {
+      assertSameIdempotencyRequest(inTxPrior.requestHash, requestHash);
+      await client.query("COMMIT");
+      return inTxPrior.response as CreateOrderResult;
+    }
+
     const lines: LineBuilt[] = [];
     let subtotalCents = 0;
 

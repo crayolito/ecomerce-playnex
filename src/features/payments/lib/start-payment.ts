@@ -10,6 +10,7 @@ import type {
 import { type EnvLike, loadBinancePayConfig } from "./binance-config";
 import { createBinancePayClient } from "./binance-client";
 import { createPayment } from "./create-payment";
+import { ManualQrBobAdapter } from "./qr-bob";
 
 export type StartPaymentDeps = {
   pool: Pick<Pool, "connect" | "query">;
@@ -107,6 +108,23 @@ export async function startPaymentInTx(
         ],
       );
       return { ok: true, providerRef: created.prepayId };
+    }
+
+    // QR BOB v1 manual: el payload determinístico se persiste en la MISMA TX (AC-SF-12).
+    if (command.methodCode === "qr_bob") {
+      const intent = await new ManualQrBobAdapter().createPaymentIntent({
+        paymentId: payment.paymentId,
+        amountBob: payment.amountBob,
+      });
+      await client.query(
+        `UPDATE payments
+         SET qr_payload = $2,
+             provider_ref = $3,
+             updated_at = now()
+         WHERE id = $1`,
+        [payment.paymentId, intent.displayPayload, intent.providerRef],
+      );
+      return { ok: true, providerRef: intent.providerRef };
     }
 
     return { ok: true, providerRef: payment.providerRef };
