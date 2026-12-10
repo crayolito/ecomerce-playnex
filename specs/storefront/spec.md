@@ -331,4 +331,4 @@ Checkpoint DEV: **PENDIENTE de re-sello** — la enmienda 7 (2026-12-10) cambió
 
 📚 Referencias cargadas: constitution-codigo.mdc, constitution-fases.mdc, frontend-layers.mdc, specs/storefront/explore.md, specs/checkout/spec.md, specs/pagos/spec.md, specs/entrega-chat/spec.md, specs/cuenta/spec.md, src/lib/errors/codes.ts, src/features/checkout/lib/{create-order,ports,order-access,rate-limit,method-matrix}.ts, src/features/payments/lib/{start-payment,create-payment,qr-bob}.ts, db/migrations/{0001_baseline,0004_checkout,0005_pagos}.sql, node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md, src/lib/account/dto/types.ts, src/lib/account/queries/account-summary.ts, src/app/api/orders/[token]/link/route.ts (enmienda 7)
 
-Aprobado por dev: PENDIENTE
+Aprobado por dev: 2026-12-10 sha256:e30a330d3373
