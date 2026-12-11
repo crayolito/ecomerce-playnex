@@ -25,6 +25,7 @@ const { retryPendingOrders } = await import(
   "../../src/features/vemper/application/retry-pending-orders.ts"
 );
 import type { ZonaMovieClient } from "../../src/features/vemper/ports/zonamovie-client.ts";
+import { zonaMovieWork, type WorkClient } from "../../src/features/vemper/ports/work-client";
 import type { ProviderCall } from "../../src/features/vemper/domain/error-classification.ts";
 import { getIntentById } from "../../src/features/vemper/data/provider-orders.ts";
 
@@ -117,21 +118,21 @@ async function seedOrderWithLine(
 function fakeClient(input: {
   status?: ProviderCall<unknown>;
   full?: ProviderCall<unknown>;
-}): Pick<ZonaMovieClient, "lines" | "line" | "createLine"> {
-  return {
+}): WorkClient {
+  return zonaMovieWork({
     lines: async () => ok({ items: [], total: 0 }),
     line: async (_id, options) =>
       options?.credentials === false
         ? (input.status ?? ok({ id: "line-1", is_active: true }))
         : (input.full ?? ok({ id: "line-1", is_active: true, username: "u", password: "p", host: "h" })),
     createLine: async () => failure("business", 400),
-  };
+  });
 }
 
 async function reconcile(
   c: PoolClient,
   fixture: Fixture,
-  client: Pick<ZonaMovieClient, "line">,
+  client: WorkClient,
 ) {
   const intent = await getIntentById(c, fixture.providerOrderId);
   assert.ok(intent);

@@ -1,7 +1,7 @@
 import "server-only";
 import type { Pool } from "pg";
-import type { ZonaMovieClient } from "../ports/zonamovie-client";
 import { createZonaMovieClient } from "../adapters/zonamovie/http-zonamovie-client";
+import { zonaMovieWork, type WorkClient } from "../ports/work-client";
 import { providerRequestLogger } from "../data/provider-requests";
 import { getProviderAccount, saveBreakerState } from "../data/provider-accounts";
 import { expireAgedIntents } from "../data/provider-orders";
@@ -44,7 +44,7 @@ export type ProviderTickDeps = {
   db: Pool;
   provider?: string;
   limit?: number;
-  client?: Pick<ZonaMovieClient, "lines" | "line" | "createLine" | "credits">;
+  client?: WorkClient;
   now?: () => number;
   correlationId: string;
 };
@@ -73,12 +73,14 @@ export async function runProviderTick(deps: ProviderTickDeps): Promise<ProviderT
     // Cliente de trabajo único: sirve para el lote y para la sonda del
     // breaker (una petición barata de créditos). La generalización a un
     // cliente por proveedor llega con U5/C4.
-    const client =
+    const client: WorkClient =
       deps.client ??
-      createZonaMovieClient({
-        context: { correlationId: deps.correlationId },
-        onAttempt: providerRequestLogger(deps.db),
-      });
+      zonaMovieWork(
+        createZonaMovieClient({
+          context: { correlationId: deps.correlationId },
+          onAttempt: providerRequestLogger(deps.db),
+        }),
+      );
 
     // 1) Edad máxima primero: libera del circuito lo que ya no se sondea.
     const expiredIds = await expireAgedIntents(connection, provider, {
@@ -106,7 +108,7 @@ export async function runProviderTick(deps: ProviderTickDeps): Promise<ProviderT
           breaker: "opened",
         };
       }
-      const probeOk = await runProbe(client);
+      const probeOk = await client.probe();
       if (probeOk) {
         const okState = breakerOnSuccess();
         await saveBreakerState(connection, provider, {
@@ -232,18 +234,6 @@ export async function runProviderTick(deps: ProviderTickDeps): Promise<ProviderT
   }
 }
 
-/**
- * Sonda del breaker: UNA petición barata de saldo/créditos con el mismo
- * cliente de trabajo. No crea ni sondea órdenes. Exitosa ⇒ breaker cierra;
- * fallida (timeout/5xx/config) ⇒ el breaker sigue abierto y la sonda
- * reagenda con backoff duplicado.
- */
-async function runProbe(
-  client: Pick<ZonaMovieClient, "credits">,
-): Promise<boolean> {
-  const call = await client.credits();
-  return call.ok;
-}
 
 /** Sólo el tick que alcanza el umbral audita la apertura (sin ruido repetido). */
 function justOpened(threshold: number, consecutiveFailures: number): boolean {

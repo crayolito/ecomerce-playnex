@@ -8,6 +8,7 @@ import {
 } from "../data/provider-orders";
 import { createProviderOrder, type CreateProviderOrderDeps } from "./create-provider-order";
 import { reconcileProviderOrder, type ReconcileResult } from "./reconcile-provider-order";
+import type { WorkClient } from "../ports/work-client";
 
 /**
  * Tick de reintento (Z4.2): reclama lote acotado (`FOR UPDATE SKIP LOCKED`) y
@@ -19,7 +20,7 @@ export type RetryDeps = {
   db: Queryable;
   /** TX propia para la persistencia; sin él se usa `db` (caller en TX). */
   pool?: { connect(): Promise<PoolClient> };
-  client: Pick<ZonaMovieClient, "lines" | "line" | "createLine">;
+  client: WorkClient;
   provider?: string;
   now?: () => number;
   correlationId: string;
