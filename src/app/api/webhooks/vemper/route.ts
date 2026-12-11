@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { getPool } from "../../../../lib/db/pool";
 import { BusinessError, toProblemResponse } from "../../../../lib/errors/problem";
 import { RATE_LIMITED } from "../../../../lib/errors/codes";
@@ -16,13 +15,6 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const INSTANCE = "/api/webhooks/vemper";
-
-function secretsEqual(a: string, b: string): boolean {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  if (left.length !== right.length) return false;
-  return timingSafeEqual(left, right);
-}
 
 /**
  * Webhook de Vemper (U6, §7): firma `X-Webhook-Signature: sha256=<hex>` sobre

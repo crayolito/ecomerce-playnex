@@ -132,15 +132,6 @@ async function seedOrder(
   return providerOrderId;
 }
 
-/** La cuenta debe ser visible para conexiones fuera de la TX del test. */
-async function setAccountAutocommit(p: Pool, enabled: boolean, balance: string, threshold: string | null, maxPerMinute: number | null, breakerThreshold: number): Promise<void> {
-  const c = await p.connect();
-  try {
-    await setAccount(c, enabled, balance, threshold, maxPerMinute, breakerThreshold);
-  } finally {
-    c.release();
-  }
-}
 async function clearDataAutocommit(p: Pool, ids: string[]): Promise<void> {
   const c = await p.connect();
   try {
@@ -151,14 +142,6 @@ async function clearDataAutocommit(p: Pool, ids: string[]): Promise<void> {
       await c.query(`DELETE FROM product_variants WHERE id = (SELECT variant_id FROM order_items WHERE id = $1)`, [id]);
       await c.query(`DELETE FROM products WHERE id = (SELECT product_id FROM product_variants WHERE id = $1)`, [id]);
     }
-    await c.query(`DELETE FROM provider_accounts WHERE provider = $1`, [PROVIDER]);
-  } finally {
-    c.release();
-  }
-}
-async function clearAccountAutocommit(p: Pool): Promise<void> {
-  const c = await p.connect();
-  try {
     await c.query(`DELETE FROM provider_accounts WHERE provider = $1`, [PROVIDER]);
   } finally {
     c.release();

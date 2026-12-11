@@ -1,4 +1,4 @@
-import type { Queryable } from "../../entrega/data/db";
+import type { Queryable } from "../../entrega";
 
 /**
  * Una fila por intento HTTP (`provider_requests`, INV-11): sin claves, sin

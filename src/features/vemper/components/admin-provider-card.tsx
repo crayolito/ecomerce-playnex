@@ -2,17 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { StatusBadge } from "@/features/account/components/status-badge";
 import {
   BadgeCheckIcon,
   BadgeShieldIcon,
   BadgeXIcon,
-} from "@/features/account/components/status-badge-icons";
+  StatusBadge,
+} from "@/features/account";
 import {
   ADMIN_CTA_CLASS,
   ADMIN_INPUT_CLASS,
   ADMIN_SECONDARY_CTA_CLASS,
-} from "@/features/admin/lib/admin-ui";
+} from "@/features/admin";
 import type { AdminMirrorVariant, AdminProviderAccount } from "../data/admin-providers";
 import type { ProviderSyncRun } from "../data/provider-sync-runs";
 import { updateProviderSettingsAction } from "../actions/update-provider-settings";

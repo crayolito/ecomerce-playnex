@@ -1,4 +1,4 @@
-import type { Queryable } from "../../entrega/data/db";
+import type { Queryable } from "../../entrega";
 import { upsertProviderAccount } from "./provider-accounts";
 
 /** Lecturas de la pantalla `/admin/proveedores` (specs/vemper, U4.10). */

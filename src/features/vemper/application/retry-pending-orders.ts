@@ -1,6 +1,5 @@
 import type { PoolClient } from "pg";
-import type { Queryable } from "../../entrega/data/db";
-import type { ZonaMovieClient } from "../ports/zonamovie-client";
+import type { Queryable } from "../../entrega";
 import {
   claimDueForRetry,
   claimForWork,

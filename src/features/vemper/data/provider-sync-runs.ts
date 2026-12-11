@@ -1,4 +1,4 @@
-import type { Queryable } from "../../entrega/data/db";
+import type { Queryable } from "../../entrega";
 
 /** Historial de corridas por proveedor (INV-9: una fila por intento de sync). */
 export type ProviderSyncRun = {

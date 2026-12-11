@@ -34,6 +34,13 @@ export async function resolve(specifier, context, nextResolve) {
     } catch {
       // fall through
     }
+    // Barrels de feature (features/x/index.ts): el bundler de Next resuelve
+    // directorios → index.ts; en Node strip-types hay que hacerlo a mano.
+    try {
+      return await nextResolve(`${specifier}/index.ts`, context);
+    } catch {
+      // fall through
+    }
   }
   return nextResolve(specifier, context);
 }

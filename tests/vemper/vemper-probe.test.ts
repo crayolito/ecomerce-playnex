@@ -40,7 +40,6 @@ function scripted(responses: Array<Response | Error>): { fetchImpl: typeof fetch
   return { fetchImpl, calls };
 }
 
-const CONFIG = { baseUrl: BASE, apiKey: API_KEY, secretKey: SECRET_KEY, secrets: [API_KEY, SECRET_KEY] };
 
 const ENV = {
   VEMPER_API_KEY: API_KEY,

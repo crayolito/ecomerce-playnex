@@ -12,7 +12,7 @@ import { normalizeVemperOrder } from "../domain/vemper-shape";
 import { vemperDeliveryContent } from "../domain/vemper-fulfillment";
 import { getIntentById, saveIntent } from "../data/provider-orders";
 import { insertProviderAudit } from "../data/audit";
-import { completeProviderDelivery } from "../../entrega/application/complete-provider-delivery";
+import { completeProviderDelivery } from "../../entrega";
 
 export const VEMPER_EVENT_SOURCE = "vemper";
 

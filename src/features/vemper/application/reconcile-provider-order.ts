@@ -1,13 +1,12 @@
 import type { PoolClient } from "pg";
-import type { Queryable } from "../../entrega/data/db";
+import type { Queryable } from "../../entrega";
 import type { VemperWorkMethods, WorkClient } from "../ports/work-client";
-import type { VemperClient } from "../ports/vemper-client";
 import { buildDeliveryContent, normalizeLine, type NormalizedLine } from "../domain/zonamovie-shape";
 import { nextRetryAt } from "../domain/reconcile-window";
 import { RESILIENCE_JITTER_RATIO } from "../domain/resilience";
 import { saveIntent, type ProviderIntent } from "../data/provider-orders";
 import { insertProviderAudit } from "../data/audit";
-import { completeProviderDelivery } from "../../entrega/application/complete-provider-delivery";
+import { completeProviderDelivery } from "../../entrega";
 import { normalizeVemperOrder } from "../domain/vemper-shape";
 import { vemperDeliveryContent } from "../domain/vemper-fulfillment";
 

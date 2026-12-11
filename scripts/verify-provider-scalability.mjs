@@ -9,7 +9,6 @@
  * Solo lectura: crea una tabla temporal con datos grandes y consulta planes.
  * No toca datos de negocio. Gated sin DATABASE_URL_TEST.
  */
-import assert from "node:assert/strict";
 import { Client } from "pg";
 import { resolveTestDatabaseUrl, isHappyPathAvailable } from "../scripts/pg-test-harness.mjs";
 

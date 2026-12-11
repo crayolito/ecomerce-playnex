@@ -1,4 +1,4 @@
-import type { Queryable } from "../../entrega/data/db";
+import type { Queryable } from "../../entrega";
 
 /**
  * Una fila por proveedor (spec §3.1). Saldo, umbral y capacidades viven acá:

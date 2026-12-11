@@ -6,7 +6,7 @@ import {
   runAdminRead,
   type ActionResult,
   type AdminDeps,
-} from "../../admin/data/admin-mutation";
+} from "../../admin/data";
 import {
   loadMirrorVariants,
   loadProviderAccounts,

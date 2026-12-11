@@ -2,13 +2,8 @@
 
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
-import { StatusBadge } from "@/features/account/components/status-badge";
-import {
-  BadgeCheckIcon,
-  BadgeXIcon,
-} from "@/features/account/components/status-badge-icons";
-import { DataTable } from "@/features/admin/components/data-table";
-import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
+import { BadgeCheckIcon, BadgeXIcon, StatusBadge } from "@/features/account";
+import { ADMIN_PAGE_CLASS, DataTable } from "@/features/admin";
 import type { AdminProviderAccount } from "../data/admin-providers";
 import type { AdminProvidersView } from "../application/admin-providers";
 import { AccountCard, ResultMessage, formatDateTime, money } from "./admin-provider-card";

@@ -1,4 +1,4 @@
-import type { Queryable } from "../../entrega/data/db";
+import type { Queryable } from "../../entrega";
 
 /**
  * Espejo del catálogo del proveedor (`provider_variants`). El sync NUNCA publica

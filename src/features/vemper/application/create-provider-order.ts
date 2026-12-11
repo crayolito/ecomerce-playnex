@@ -1,5 +1,4 @@
-import type { Queryable } from "../../entrega/data/db";
-import type { ZonaMovieClient } from "../ports/zonamovie-client";
+import type { Queryable } from "../../entrega";
 import type { ProviderCall } from "../domain/error-classification";
 import {
   buildDeliveryContent,
@@ -238,7 +237,7 @@ async function handleVemperCreate(
     responsePayload: { external_order_id: order.id, status: order.status },
     correlationId: deps.correlationId,
   });
-  await completeVemperDelivery(deps, intent, order.id, content, nowMs);
+  await completeVemperDelivery(deps, intent, order.id, content);
   return { outcome: "created", reason: "created", providerOrderId: intent.id, externalLineId: order.id };
 }
 
@@ -248,9 +247,8 @@ async function completeVemperDelivery(
   intent: ProviderIntent,
   externalOrderId: string,
   content: { kind: string; code: string | null; pin: string | null; serialNumber: string | null; redeem: string | null },
-  _nowMs: number,
 ): Promise<void> {
-  const { completeProviderDelivery } = await import("../../entrega/application/complete-provider-delivery");
+  const { completeProviderDelivery } = await import("../../entrega");
   await withTx(deps.db, (c) =>
     completeProviderDelivery(c, {
       providerOrderId: intent.id,

@@ -1,4 +1,4 @@
-import type { Queryable } from "../../entrega/data/db";
+import type { Queryable } from "../../entrega";
 
 /**
  * `audit_log` es la superficie de alertas admin (mismo patrón que Entrega):

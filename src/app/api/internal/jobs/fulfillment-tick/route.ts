@@ -39,7 +39,7 @@ export async function POST(req: Request): Promise<Response> {
           provider,
           correlationId: result.correlationId,
         });
-      } catch (kickError) {
+      } catch {
         providerKicks[provider] = { error: "kick_failed" };
       }
     }

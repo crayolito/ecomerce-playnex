@@ -24,7 +24,6 @@ const { reconcileProviderOrder } = await import(
 const { retryPendingOrders } = await import(
   "../../src/features/vemper/application/retry-pending-orders.ts"
 );
-import type { ZonaMovieClient } from "../../src/features/vemper/ports/zonamovie-client.ts";
 import { zonaMovieWork, type WorkClient } from "../../src/features/vemper/ports/work-client";
 import type { ProviderCall } from "../../src/features/vemper/domain/error-classification.ts";
 import { getIntentById } from "../../src/features/vemper/data/provider-orders.ts";
