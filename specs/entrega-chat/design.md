@@ -4,7 +4,7 @@
 > Fuentes: `explore.md` + `spec.md` + `db/migrations/{0001,0002}` + `specs/{antifraude,pagos,checkout,catalogo,acceso}` + `src/` + `data/`.
 > Propose embebido en §1 (opciones + elección). Riesgo **ALTO** → plan escalonado con rollback por paso.
 > **Enmienda 3 (2026-12-08):** headers de `/pedido/:path*` delegados al `src/proxy.ts` de Storefront (sin `next.config.ts` ni duplicado); Entrega exporta `OrderDeliveryViewDTO`/lector y `OrderDeliveryViewPort` para Storefront (§3).
-> **Enmienda pendiente (2026-12-10):** `ENMIENDA-proveedores-v2.md` — puerto por proveedor (A-1), intent con `provider` real (A-2) y reconciliación con ventana corta (A-3). **PENDIENTE: NO sellar**; el contrato vigente sigue siendo el sellado.
+> **Enmienda 4 (2026-12-10, fundida):** `ENMIENDA-proveedores-v2.md` — puerto por proveedor (A-1), intent con `provider` real (A-2) y reconciliación con ventana corta (A-3). **APROBADAS por el dev e implementadas en código** (`provider-fulfillment-port.ts`, `provider-orders.ts`); el contrato de `spec.md` §"ProviderFulfillmentPort" quedó alineado al código (fuente de verdad si difieren: el código). El sello `sha256:3782b22f6731` queda invalidado; el re-sello es solo del DEV.
 
 ---
 
@@ -422,7 +422,7 @@ function canCreateConversation(input: { topic; order; item; viewer }): { ok: tru
    - `skip` → nada.
    - `manual` → *claim* `pending|reserved → awaiting_manual` (guarded update).
    - `own_stock` → *claim* `pending|reserved → processing`; ver §6.2.
-   - `provider` → si `!port.isAvailable()`: `failed(PROVIDER_PORT_UNAVAILABLE)` + attention; si disponible: `INSERT provider_orders (status='pending', idempotency_key='<order_item_id>-<attempt_no>') ON CONFLICT (provider,idempotency_key) DO NOTHING` y `order_item.fulfillment_status='processing'`. **No se llama al proveedor en esta TX**: la ejecución es de Vemper (§6.4).
+   - `provider` → si `!port.isAvailable(provider)`: `failed(PROVIDER_PORT_UNAVAILABLE)` + attention; si disponible: `INSERT provider_orders (status='pending', provider=<resuelto por join A-2>, idempotency_key='<order_item_id>-<attempt_no>') ON CONFLICT (provider,idempotency_key) DO NOTHING` y `order_item.fulfillment_status='processing'`. **No se llama al proveedor en esta TX**: la ejecución es del tick del proveedor (§6.4).
 5. Recalcular estado del pedido (§5.2); `UPDATE orders SET status, completed_at, needs_attention`.
 6. `jobs.status='done'`, `finished_at=now()`.
 7. **COMMIT**. Entrega no hace ninguna llamada externa: solo deja el intent `pending`; Vemper lo ejecuta después.
@@ -465,10 +465,10 @@ sequenceDiagram
   participant DB
   participant TickV as vemper-tick (Vemper)
   participant Port as ProviderFulfillmentPort
-  TickE->>DB: TX-Release: INSERT provider_orders(pending)
+  TickE->>DB: TX-Release: INSERT provider_orders(pending) + provider por join
   DB-->>TickE: commit
   TickV->>DB: claim intent pending
-  TickV->>Port: fulfill(req, idempotencyKey, timeout)
+  TickV->>Port: fulfill(req) / reconcile(req) si ventana vencida
   alt delivered
     Port-->>TickV: {kind:delivered, content}
     TickV->>DB: provider_orders completed
@@ -483,10 +483,11 @@ sequenceDiagram
   end
 ```
 
-- `isAvailable()===false` en la TX-Release → **no** se inserta intent; ítem `failed(PROVIDER_PORT_UNAVAILABLE)` + attention.
+- `isAvailable(provider)===false` en la TX-Release → **no** se inserta intent; ítem `failed(PROVIDER_PORT_UNAVAILABLE)` + attention.
 - Timeout ⇒ `provider_orders.status='unknown'` + `retry_count++`; reintento con **la misma** `idempotency_key`. `attempt_no` solo sube tras `failed` definitivo.
-- Backoff y tope de intentos los fija Vemper (`PROVIDER_MAX_ATTEMPTS`); tras el tope → `failed` + attention + alerta.
-- El barrido de `provider_orders` reintentables es de **Vemper**, **no** del `fulfillment-tick`.
+- Backoff y tope de intentos los fija el tick del proveedor (`PROVIDER_MAX_ATTEMPTS`); tras el tope → `failed` + attention + alerta.
+- El barrido de `provider_orders` reintentables es del **tick del proveedor**, **no** del `fulfillment-tick`.
+- **Enmienda A-1/A-2/A-3 (fundida, código ya en `main`):** puerto por proveedor (`isAvailable(provider)`), intent con `provider` por join, y request con `attemptNo`/`previousAttemptAt`/`externalRef` para que el adapter **reconcilie antes de crear** cuando la ventana venció (`reconcile?` opcional en contrato, obligatoria para ZonaMovie; solo lectura, nunca crea). `unavailableProviderPort` con firma nueva; callers (`consume-release.ts`, `entrega/infra/tick.ts`) pasan el `provider` del ítem.
 - `completeProviderDelivery({ providerOrderId, content, externalOrderId, costTotalUsd })` (de esta fase) es el punto por el que Vemper entrega: ejecuta `TX-ProviderResult` y actualiza el pedido.
 
 ### 6.5 Solicitudes (antes chat)

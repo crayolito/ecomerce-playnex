@@ -116,13 +116,13 @@
 
 **AC:** AC-E7, AC-E8. **Depende de P8 y de U5.**
 
-- [ ] 6.1 `entrega/ports/provider-fulfillment-port.ts`: contrato **canónico** (idéntico al de Vemper `0008`): `ProviderFulfillmentRequest`, `ProviderFulfillmentResult` (`delivered|pending|failed(retryable)`), `isAvailable()`, `fulfill(req)`.
-- [ ] 6.2 Sin implementación activa → `isAvailable()===false`; **prohibido** un fake que devuelva `delivered`.
-- [ ] 6.3 **Entrega inserta el intent** `provider_orders(status='pending', idempotency_key='<order_item_id>-<attempt_no>')` en la TX-Release (`ON CONFLICT DO NOTHING`). **No** llama HTTP: la ejecución es de Vemper.
-- [ ] 6.4 `completeProviderDelivery(...)` (esta fase): `TX-ProviderResult` idempotente que escribe `deliveries` + ítem `delivered` + estado del pedido; Vemper la invoca al `completed`.
+- [ ] 6.1 `entrega/ports/provider-fulfillment-port.ts`: contrato **canónico** (idéntico al de Vemper `0008`) con la **enmienda A-1/A-3 fundida**: `ProviderFulfillmentRequest` lleva `provider`, `attemptNo`, `previousAttemptAt`, `externalRef`; `ProviderFulfillmentResult` (`delivered|pending|failed(retryable)`); `isAvailable(provider)`, `fulfill(req)`, `reconcile?(req)` (opcional en contrato, obligatoria para ventana corta/sin webhook; **solo lectura, nunca crea**).
+- [ ] 6.2 Sin implementación activa → `isAvailable(provider)===false` para todo proveedor; **prohibido** un fake que devuelva `delivered`.
+- [ ] 6.3 **Entrega inserta el intent** `provider_orders(status='pending', idempotency_key='<order_item_id>-<attempt_no>')` en la TX-Release (`ON CONFLICT DO NOTHING`) con **A-2**: `provider` resuelto por join `product_variants → provider_variants.provider`; vínculo no resoluble ⇒ `PROVIDER_VARIANT_MISSING` sin insertar intent. **No** llama HTTP: la ejecución es del tick del proveedor.
+- [ ] 6.4 `completeProviderDelivery(...)` (esta fase): `TX-ProviderResult` idempotente que escribe `deliveries` + ítem `delivered` + estado del pedido; el tick del proveedor la invoca al `completed`.
 - [ ] 6.5 Entrega **no** implementa sweep ni reintentos de `provider_orders` (son de Vemper); solo marca `failed(PROVIDER_PORT_UNAVAILABLE)` cuando no hay puerto.
-- [ ] 6.6 Tests: sin puerto, intent único por `idempotency_key`, doble `completeProviderDelivery` no duplica delivery, contrato idéntico a Vemper.
-- [ ] 6.7 Verificar el contrato contra `specs/vemper/spec.md` §3.1 (firma y resultados idénticos).
+- [ ] 6.6 Tests: sin puerto, intent único por `idempotency_key`, doble `completeProviderDelivery` no duplica delivery, contrato idéntico a Vemper, **y cobertura AC-ENM-1..8** (`ENMIENDA-proveedores-v2.md` §2: ruteo por proveedor, intent con `provider` explícito, reconciliación antes de crear con reloj congelado, `reconcile` sin crear, compatibilidad sin `reconcile`, firma adaptada en `unavailableProviderPort` y callers).
+- [ ] 6.7 Verificar el contrato contra `specs/vemper/spec.md` §3.1 (firma y resultados idénticos) y contra el código ya fusionado en `main` (`src/features/entrega/ports/provider-fulfillment-port.ts`, `src/features/entrega/data/provider-orders.ts`).
 
 **No mutation** del adapter real (no existe en esta fase). Mutation del ruteo/estado en U2/U5.
 

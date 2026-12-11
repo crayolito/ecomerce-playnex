@@ -1,6 +1,6 @@
 # Spec — Entrega + Chat (PlayNexStore)
 
-> **Estado aprobación: SELLADA 2026-12-10** (`sha256:05fdab62dbfc`) · Fecha: 2026-12-03 · **Enmienda 2: 2026-12-08** · **Enmienda 3: 2026-12-08** (headers delegados a `src/proxy.ts` de Storefront; Entrega exporta `OrderDeliveryViewDTO`, su lector y el puerto).
+> **Estado aprobación: SELLADA 2026-12-10** (`sha256:05fdab62dbfc`, invalidado por la enmienda 4 — re-sello solo del DEV) · Fecha: 2026-12-03 · **Enmienda 2: 2026-12-08** · **Enmienda 3: 2026-12-08** (headers delegados a `src/proxy.ts` de Storefront; Entrega exporta `OrderDeliveryViewDTO`, su lector y el puerto) · **Enmienda 4: 2026-12-10** (`ENMIENDA-proveedores-v2.md` A-1/A-2/A-3 APROBADAS por el dev; el contrato del puerto quedó alineado al código ya fusionado — `provider-fulfillment-port.ts` + `provider-orders.ts`; AC-ENM-1..8).
 > Explore: `explore.md` · Design: `design.md` · Tasks: `tasks.md` · Migración reservada: **`0007_entrega_chat.sql`** (aditiva y mínima; **no aplicada**).
 > Obedece `.cursor` completo. Lo que el repo diga gana sobre estas specs (`schema.sql`, `db/migrations/`, `src/`).
 
@@ -129,12 +129,20 @@ Entrega **no** altera este contrato. `via` se registra en `audit_log` (metadata)
 
 ### 2. `ProviderFulfillmentPort` (salida de esta fase)
 
+> **Enmienda 4 (2026-12-10) — Proveedores v2 (`ENMIENDA-proveedores-v2.md`, A-1/A-2/A-3 APROBADAS por el dev e implementadas en código):** el puerto es **por proveedor** (A-1), el intent lleva el `provider` real resuelto de `provider_variants` (A-2) y el request incluye la ventana de idempotencia para reconciliar antes de crear (A-3). La implementación de referencia es `src/features/entrega/ports/provider-fulfillment-port.ts` y `src/features/entrega/data/provider-orders.ts`; este bloque quedó alineado a ese código (fuente de verdad si difieren: el código). Ver AC-ENM-1..8 al final de esta sección.
+
 ```ts
 type ProviderFulfillmentRequest = {
   orderItemId: string; orderId: string;
+  /** A-1: `vemper` | `zonamovie` | …; sale de `provider_variants.provider`, nunca de un literal. */
+  provider: string;
   providerVariantId: string; externalPriceId: string;
   quantity: number; inputData: Record<string, unknown>;
-  idempotencyKey: string;      // "<order_item_id>-<attempt_no>"
+  idempotencyKey: string;      // "<order_item_id>-<attempt_no>"; el reintento usa la MISMA clave
+  /** A-3: intento lógico (lo fija Entrega), ISO del último intento HTTP o null, y ref lógica `playnex:<order_item_id>`. */
+  attemptNo: number;
+  previousAttemptAt: string | null;
+  externalRef: string;
   correlationId: string;
 };
 type ProviderFulfillmentResult =
@@ -142,15 +150,20 @@ type ProviderFulfillmentResult =
   | { kind: "pending"; externalOrderId: string | null }
   | { kind: "failed"; code: string; retryable: boolean };
 interface ProviderFulfillmentPort {
-  isAvailable(): boolean;
+  /** A-1: por proveedor (cuenta habilitada, secreto y saldo conocidos), sin consultar al proveedor. */
+  isAvailable(provider: string): boolean;
   fulfill(req: ProviderFulfillmentRequest): Promise<ProviderFulfillmentResult>;
+  /** A-3: sólo lectura; adopta un resultado ya existente. NUNCA crea. */
+  reconcile?(req: ProviderFulfillmentRequest): Promise<ProviderFulfillmentResult>;
 }
 ```
 
+- **A-2 — inserción del intent (TX-Release):** `provider_orders` se inserta con `provider` resuelto por join (`product_variants → provider_variants.provider`); si el vínculo no resuelve, el ítem **falla tipado** (`PROVIDER_VARIANT_MISSING`) y **no** se inserta intent. La migración `0008` (de Proveedores) elimina los `DEFAULT 'vemper'`; se inserta siempre explícito desde el primer commit.
+- **A-3 — reconciliación:** `reconcile` es **opcional en el contrato** y **obligatorio de implementar** para proveedores con `idempotency_window_seconds` no NULL o `has_webhooks = false` (ZonaMovie). Obligación del **adapter**: si `now − previousAttemptAt` supera la ventana del proveedor, **primero** reconcilia (ZonaMovie: `GET /lines` paginado comparando `notes = "playnex:<order_item_id>"` del lado nuestro — la API no filtra por `notes`); una entidad existente se **adopta**, nunca se crea segunda. `unavailableProviderPort` queda con la firma nueva (`isAvailable: () => false`).
 - La **implementación real** es de la fase Vemper. Esta fase es **dueña del contrato**; Vemper lo implementa tal cual.
-- **Entrega no ejecuta `fulfill`**: en su TX-Release inserta el intent `provider_orders(status='pending', idempotency_key='<order_item_id>-<attempt_no>')`. La **ejecución** (llamada HTTP, siempre **fuera** de TX) es de Vemper (`vemper-tick`), que actualiza `processing/completed/failed/unknown` y reintenta con la misma `idempotency_key`.
-- Al `completed`, Vemper invoca `completeProviderDelivery(...)` (de esta fase), que escribe `deliveries` + `orders` + ítem `delivered`.
-- El shape real de la API Vemper es **NO VERIFICADO** (`Q-VEMPER-FULFILLMENT-API`).
+- **Entrega no ejecuta `fulfill`**: en su TX-Release inserta el intent `provider_orders(status='pending', idempotency_key='<order_item_id>-<attempt_no>')`. La **ejecución** (llamada HTTP, siempre **fuera** de TX) es del tick del proveedor, que actualiza `processing/completed/failed/unknown` y reintenta con la misma `idempotency_key`.
+- Al `completed`, el tick del proveedor invoca `completeProviderDelivery(...)` (de esta fase), que escribe `deliveries` + `orders` + ítem `delivered`.
+- **Criterios de la enmienda (AC-ENM, `ENMIENDA-proveedores-v2.md` §2):** AC-ENM-1 `isAvailable(provider)` ⇒ `false` sin fila/habilitación, sin llamar al proveedor; AC-ENM-2 compra ZonaMovie inserta `provider='zonamovie'` (BD real); AC-ENM-3 vínculo no resoluble ⇒ fallo tipado sin intent; AC-ENM-4 ventana vencida ⇒ reconcilia antes de crear (4 bordes con reloj congelado); AC-ENM-5 `reconcile` nunca crea; AC-ENM-6 compatibilidad sin `reconcile`; AC-ENM-7 `unavailableProviderPort` + callers adaptados a la firma nueva; AC-ENM-8 cobertura en `tests/entrega/integration.test.ts`.
 
 ### 3. `PaymentRefundPort` (salida hacia Pagos)
 
