@@ -1,13 +1,14 @@
 # Tasks — Ops: scheduler único de ticks
 
-> Fase `sdd-tasks` · 2026-12-10 · rama `spec/ops-cron` · Entrada: `specs/ops/{spec,design,explore}.md`. **Ciclo solo especificación**: esto descompone la IMPLEMENTACIÓN de un ciclo futuro; acá no se ejecuta nada.
+> Fase `sdd-tasks` · 2026-12-10 · rama `spec/ops-cron` · Entrada: `specs/ops/{spec,design,explore}.md`. **Decisiones DEV cerradas** (D-1…D-10) y alcance ampliado: 21 unidades, incluidas `purge-tick` y los tests de `runFulfillmentTick`.
 > Riesgo **ALTO**: el diff no cambia dominio, **activa** `order.paid → antifraude → release → entrega` + poll de pagos/reembolsos. Plan escalonado P0…P5 = `design.md` §6.
 
 ## Reglas del ciclo de implementación
 
 - Una unidad = un commit, verde y revertible sola. `apply` implementa; el dev commitea **una** antes de la siguiente (`npm run sdd:verify` en verde).
 - Tests **en la misma unidad** (constitución → Testing): contrato y concurrencia son nivel 3; BD real solo Docker local `127.0.0.1:5433`/`playnex_test` (`docs/pg-test-local.md`). **QA = PROD prohibido**; mocks de producción prohibidos en lock/concurrencia/e2e.
-- Cero migraciones, `CREATE`/`ALTER`, `tick_runs` o scheduler in-process (`instrumentation.ts`/`setInterval`/`node-cron`).
+- Cero migraciones, `CREATE`/`ALTER`/`CREATE OR REPLACE FUNCTION`, `tick_runs` o scheduler in-process (`instrumentation.ts`/`setInterval`/`node-cron`).
+- `purge-tick` (U20) **borra datos**: la unidad implementa y testea, pero **no** activa nada; la primera corrida real es del DEV con dry-run + dump (spec §6.3, P4.5).
 - Secretos: nunca en repo, docs, tests ni logs. El registro guarda el **esquema** (`bearer:cron_secret`), no el valor.
 - Frenos de activación: **todo** el diff va en el deploy **P0 con cero jobs**; ninguna unidad se activa. U11/U12 (locks) y U14 (línea por corrida) deben estar desplegadas **antes** de P1; P2/P3/P4 esperan la verificación del paso anterior (`design.md` §6).
 - **R-2:** U10 toca `src/features/entrega/infra/advisory-lock.ts` (~6 líneas, cero cambio de comportamiento). Si el dev lo rechaza: copiar el helper a `lib/db` y anotar la duplicación como deuda.
@@ -16,7 +17,7 @@
 ## Unidad 1 — Registro canónico, puro, con tests de integridad
 
 - `src/lib/ops/tick-registry.ts` (a crear) · `scripts/run-ops-tests.mjs` (a crear) · `tests/ops/tick-registry.test.mjs` (a crear) · `package.json` (`test:ops`).
-- AC-OPS1, 2, 3, 5, 6, 7, 12 (claves únicas), 21 (datos). Verifica: `npm run test:ops` (IM-1…IM-8, constantes por regex, `reserved` sin ruta) y `rg "process\.env|CRON_SECRET|features/" src/lib/ops` = vacío.
+- AC-OPS1, 2, 3, 5, 6, 7, 12 (claves únicas), 21 (datos). **5 `active`** (los 4 de drenaje + `purge-tick`) y **2 `reserved`** (`provider-sync`/`provider-tick`); `purge-tick` con `batchLimit:[]` + `batchMode:"retention-window"`, clave **4249001**. Verifica: `npm run test:ops` (IM-1…IM-8, constantes por regex, `reserved` sin ruta) y `rg "process\.env|CRON_SECRET|features/" src/lib/ops` = vacío.
 - Commit: `feat(ops): registrar los 4 ticks y sus ranuras con tests de integridad`
 
 ## Unidad 2 — Config y doc derivadas del registro
@@ -61,10 +62,10 @@
 - AC-OPS8, 10, 11, 13, 14, S1*, S3*. El test afirma `sweepExpireJobs` **antes** de `pollPendingBinancePayments`; moverlo es prohibido (memoria #326). Verifica: `npm run test:ops` + `npm run test:pagos` + `rg "timingSafeEqual" src/app/api` = 0 (cierra AC-OPS14).
 - Commit: `refactor(ops): migrar pagos-tick al helper de auth y congelar su contrato`
 
-## Unidad 9 — Rotación end-to-end contra las 4 rutas
+## Unidad 9 — Rotación end-to-end contra las 5 rutas
 
 - `tests/ops/cron-rotation.test.ts` (a crear).
-- AC-OPS15, 16, 31. Verifica: `npm run test:ops` — primario+previo ⇒ 200 en las 4; solo previo ⇒ 401; sin `CRON_SECRET` ⇒ 401 (503 si S1); el scheduler se simula por `fetch` al handler.
+- AC-OPS15, 16, 31. Verifica: `npm run test:ops` — primario+previo ⇒ 200 en las 5; solo previo ⇒ 401; sin `CRON_SECRET` ⇒ 401 (503 si S1); el scheduler se simula por `fetch` al handler.
 - Commit: `test(ops): probar la ventana de rotación contra los 4 ticks`
 
 ## Unidad 10 — Helper de lock compartido; entrega delega (R-2)
@@ -94,7 +95,7 @@
 ## Unidad 14 — Una línea `tick.*` por corrida en los 4 handlers
 
 - 4 `route.ts` de U5–U8 · `tests/ops/tick-observability.test.ts` (a crear).
-- AC-OPS22 (y el `correlationId` de `fraud`/`pagos`). Se emite en el **handler**; los logs internos de `tick.ts` no se tocan. `counters` = `{ data }` o `{}`; sin PII ni secretos. Verifica: `npm run test:ops` (spy de consola, exactamente una línea por corrida) + suites de las 4 features.
+- AC-OPS22 (y el `correlationId` de `fraud`/`pagos`). Se emite en el **handler**; los logs internos de `tick.ts` no se tocan. `counters` = `{ data }` o `{}`; sin PII ni secretos. Verifica: `npm run test:ops` (spy de consola, exactamente una línea por corrida) + suites de las 5 features.
 - Commit: `feat(ops): emitir tick.finished/tick.failed por corrida`
 
 ## Unidad 15 — Docs de operación: heartbeat y runbook
@@ -127,14 +128,31 @@
 - Cierra AC-OPS18–21 en producción y D-9 (orden `pagos → fraud → fulfillment → email`). Verifica: P0 `curl` 401/200 con ceros + suite verde + baseline `jobs`; P1…P4 tres cadencias con `tick.finished ok` antes de pasar al siguiente; P5 rotación probada y alerta disparando. Reversión = desactivar el job (no se des-expira, no se des-envía).
 - Commit: `docs(ops): registrar el mecanismo de disparo activado`
 
+## Unidad 20 — `purge-tick`: las 3 purgas SQL con lock, presupuesto y contrato (⚠️ BORRA DATOS)
+
+- `src/app/api/internal/jobs/purge-tick/route.ts` (a crear) · `src/lib/db/purge.ts` (a crear, infra de datos) · `tests/ops/purge-tick.test.ts` (a crear) · `docs/ops/runbook-ticks.md` (§6.3 del gate destructivo).
+- AC-OPS34, 35, 36, 37, 38, 39. **Contrato**: `200 { data: { sessions, userTokens, guestContact, skippedFunctions, durationMs, correlationId } }`, `200 { skipped: "locked" }`, `500 INTERNAL_ERROR`. Cada función en su **propia** transacción con `SET LOCAL statement_timeout` acotado al remanente; al agotarse el presupuesto, las restantes van a `skippedFunctions` (**no** se ejecutan) y `null` en su contador.
+- **Prohibido**: editar `db/migrations/**`, duplicar el `DELETE` en TS, agregar `LIMIT` inventado o crear función nueva. Se invocan `purge_expired_sessions()`, `purge_expired_user_tokens()` y `purge_refund_guest_contact()` tal cual (`0002:17`, `0010:31`, `0007:72`).
+- Tests sobre BD real: 500 aislado (falla la 2ª y la 3ª corre), corte por presupuesto, idempotencia (`n` y luego `0`), **no-destrucción fuera de ventana** (filas a 1 día del borde intactas), lock pre-tomado ⇒ `skipped` con cero efectos.
+- Verifica: `npm run test:ops` + `npm run test:cuenta` + `npm run test:entrega` + `npm run test:acceso` (sesiones y tokens son de esas fases).
+- Commit: `feat(ops): purgar sesiones, tokens y contacto de invitado con lock y presupuesto`
+
+## Unidad 21 — Tests propios de `runFulfillmentTick` (deuda 1, cerrada acá)
+
+- `tests/entrega/fulfillment-tick.test.ts` (a crear). **Sin tocar `src/features/entrega/infra/**`.**
+- AC-OPS40: (a) happy `order.release` → `delivered` con `stock_units` e intents coherentes; (b) `locked=false` con cero efectos; (c) `timedOut` al agotar los 25 s con el resto intacto; (d) `recoverStuck` devuelve a la cola un `processing` con `locked_at` > 5 min; (e) clasificación `failed`/`awaitingManual`.
+- Si algún assert nuevo revela un comportamiento discutible del worker: **se declara en `spec.md` §10 con el porqué y no se toca el dominio** (constitución: el error rojo es información).
+- Verifica: `npm run test:entrega` (y `npm run test:ops` sin regresiones).
+- Commit: `test(entrega): cubrir el tick de fulfillment sin tocar el dominio`
+
 ## Deudas que NO se tocan
 
 - `ANTIFRAUD_PURGE_DAYS` y `purgeDaysFromEnv()` (`fraud-tick/route.ts:18-23`): quedan vivos; no se “limpian de paso” (deuda #6, dueño `antifraude`).
-- Purgas SQL `purge-sessions`/`purge-user-tokens`/`purge-guest-contact`: solo `reserved`, sin ruta ni invocador.
+- ~~Purgas SQL solo `reserved`~~ → **ahora en scope** (U20). Lo que sigue intocable: las **funciones** SQL no se editan ni se les cambia la firma.
 - `sweepExpireJobs` se queda en `pagos-tick` (memoria #326); prohibido moverlo a otro tick.
 - Purga de chat: eliminada por enmienda en `entrega-chat`; no se reabre ni se inventa.
-- `runFulfillmentTick` sin test propio: no se cubre acá (deuda 1 de la spec).
-- Mutación del helper de auth (S4): sin Stryker `ops`; deuda con dueño `ops`, disparador el primer cambio del helper. Índice de `(status, finished_at)` para la consulta 3: deuda de migración.
+- ~~`runFulfillmentTick` sin test propio~~ → **se cubre en U21** (deuda 1 cerrada). Lo intocable es el dominio de entrega.
+- Mutación del helper de auth (S4): sin Stryker `ops`; deuda con dueño `ops`, disparador el primer cambio del helper. Índice de `(status, finished_at)` para la consulta 3 y `LIMIT` configurable de las purgas: deudas de migración (§10 de la spec).
 
 ## Trazabilidad AC → unidad
 
@@ -163,6 +181,8 @@
 | 31 | U9 |
 | 32 | U18 (mutation: deuda S4) |
 | 33 | U16 |
+| 34, 35, 36, 37, 38, 39 | U20 |
+| 40 | U21 |
 | S1, S3 | U5–U8 (`*` = D-5) |
 | S2 | U6 (`*` = D-6) |
 | S4 | deuda (U4) |
@@ -176,6 +196,7 @@
 | U3 | ~130 | U13 | ~150 |
 | U4 | ~220 | U14 | ~140 |
 | U5 | ~160 | U15 | ~110 |
+| U20 | ~330 (ruta + `lib/db/purge.ts` + 5 tests) | U21 | ~230 |
 | U6 | ~175 | U16 | ~30 |
 | U7 | ~160 | U17 | ~200 |
 | U8 | ~185 | U18 | ~180 |
@@ -183,7 +204,7 @@
 | U10 | ~90 | — | — |
 
 Riesgo de presupuesto 400 líneas: Medio
-Unidades que lo superan: ninguna
+Unidades que lo superan: ninguna (U20 es la más ajustada: si pasa 400, se parte en “ruta+purge.ts” y “tests” sin cambiar el commit semántico)
 ¿Partir en PRs encadenados?: No
 
 📚 Referencias cargadas: `specs/ops/{spec,design,explore}.md` · `.cursor/rules/constitution.mdc`, `constitution-codigo.mdc` (`2c261a0a`), `constitution-fases.mdc` (`e3160314`), `sdd-workflow.mdc`, `project.mdc` · `.cursor/skills/backend-reference/references/jobs-scheduling.md`, `nextjs-reference/references/deploy-runtime.md`, `database/runtime/topology.md`, `test-infra/SKILL.md` · evidencia verificada: 4 `route.ts`, `scripts/run-entrega-tests.mjs`, `tests/{checkout/email-tick-route,entrega/tick-route,pagos/tick-auth}.test.ts`, `src/lib/errors/{codes,problem}.ts`, `src/lib/log/security-event.ts`, `src/lib/net/client-ip.ts:44`, `db/schema.sql`.
