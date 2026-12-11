@@ -171,10 +171,10 @@
 - [ ] 9.1 `chat/domain/{types,access-policy,topic-policy,action-catalog,note-policy}.ts` (puros; catálogo cerrado de acciones y validación de `note`).
 - [ ] 9.2 `chat/data/{conversations,refunds}.ts` (parametrizadas; guarded insert/update). **No** existe `data/messages.ts`.
 - [ ] 9.3 `create-request.ts`: tema/autorización, `note` (design §2.6), una `general` por usuario, token de invitado (token del pedido del segmento de `/pedido/[id]`, hash en BD), `guest_email` copiado de `orders.guest_email`.
-- [ ] 9.4 `list-requests.ts`/`get-request.ts` (RSC, paginado server-side), `close-request.ts` y `close-on-resolve.ts` (lo invocan la entrega manual y la decisión de refund). **No** hay `post-message`/`list-messages`/`auto-close`.
+- [ ] 9.4 `list-requests.ts`/`get-request.ts` (RSC, paginado server-side), `close-request.ts` y `close-on-resolve.ts` (lo invocan la entrega manual y la decisión de refund). **No** hay `post-message`/`list-messages`/`auto-close`. **Enmienda 6:** `close-request.ts` fija `closed_by` (`guest`/userId/system) + audit `chat.conversation_closed` (idempotente: repetido ⇒ sin segunda fila); `close-on-resolve.ts` cierra con `closed_by='system'` + audit. **No existe** endpoint/acción de reapertura (AC-C17/AC-C18).
 - [ ] 9.5 Route Handlers `/api/chat/conversations/**` (`GET/POST`, `[id]/close`, `[id]/refund-requests`) con RFC 9457; **no** existe `[id]/messages`.
 - [ ] 9.6 Rate limit por actor y por solicitud; `Retry-After`.
-- [ ] 9.7 Tests nivel 3: general duplicada, IDOR, token inválido, nota inválida (> 280 / HTML / control), cerrada, cierre por resolución, rate limit, `SELECT count(*) FROM messages` = 0.
+- [ ] 9.7 Tests nivel 3: general duplicada, IDOR, token inválido, nota inválida (> 280 / HTML / control), cerrada, cierre por resolución, rate limit, `SELECT count(*) FROM messages` = 0. **Enmienda 6:** `closed_by` correcto por vía (usuario/invitado/admin/sistema); audit `chat.conversation_closed` una sola vez; cerrada nunca reabre (no hay ruta de reopen; intento ⇒ `CHAT_CONVERSATION_CLOSED`); nueva solicitud del mismo tipo tras cierre ⇒ permitida si no hay otra abierta.
 
 **MUTATION OBLIGATORIA:** `access-policy.ts` + `create-request.ts` (**authz de solicitudes**).
 
@@ -204,11 +204,11 @@
 
 **AC:** AC-C6, AC-C7, AC-C8, AC-C14, AC-S9, conformidad visual.
 
-- [ ] 11.1 **UI de solicitudes sin rutas `/chat`:** registrado en `/cuenta/soporte-garantias` (Cuenta) y invitado en `/pedido/[id]`, con **botones de acción** + nota opcional (contador, máx. 280) + estado; sin hilo, sin `Composer`, sin `ChatThread`; estados loading/vacío/error/cerrado/deshabilitado. **No** se crean `/chat` ni `/chat/[id]`.
+- [ ] 11.1 **UI de solicitudes sin rutas `/chat`:** registrado en `/cuenta/soporte-garantias` (Cuenta) y invitado en `/pedido/[id]`, con **botones de acción** + nota opcional (contador, máx. 280) + estado; sin hilo, sin `Composer`, sin `ChatThread`; estados loading/vacío/error/**cerrado con aviso "Solicitud cerrada" y sin acciones habilitadas (enmienda 6)**/deshabilitado. **No** se crean `/chat` ni `/chat/[id]`.
 - [ ] 11.1b **Formulario de reembolso del invitado:** correo del pedido (solo lectura, **obligatorio** por `ck_order_buyer`) + **selección de ítem** (botones tipados con estado por ítem en texto simple, sin motivo interno — AC-C15) + **WhatsApp opcional** (E.164, label/ayuda, error inline AA); el valor no se refleja de vuelta ni se loguea.
 - [ ] 11.2 Tras ejecutar la acción: `revalidatePath` + render RSC. **Sin polling**, sin cursor `after`, sin backoff.
 - [ ] 11.2b **AC-S9:** el invitado opera sobre `/pedido/[id]` con el token del segmento; `Referrer-Policy: no-referrer` + `Cache-Control: no-store` llegan por el **`src/proxy.ts` de Storefront** (no `next.config.ts`); sin analytics; token redactado en logs. **No aplica** a `/cuenta/soporte-garantias` (no hay token).
-- [ ] 11.3 `/admin/conversaciones`: bandeja paginada de solicitudes (tabla, sin hilo); sin revelar contenido entregado.
+- [ ] 11.3 `/admin/conversaciones`: bandeja paginada de solicitudes (tabla, sin hilo); sin revelar contenido entregado. **Enmienda 6:** badge de estado `cerrada` + quién cerró (`closed_by`: usuario, invitado o sistema) visible en la fila; sin motivo interno.
 - [ ] 11.4 Nota renderizada como texto plano (aviso "no compartas códigos ni contraseñas"); accesibilidad AA y tokens existentes.
 - [ ] 11.5 Tests de render/navegación (nivel 1–2).
 
