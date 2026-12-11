@@ -1,6 +1,6 @@
 # Spec — Entrega + Chat (PlayNexStore)
 
-> **Estado aprobación: SELLADA 2026-12-10** (`sha256:05fdab62dbfc`, invalidado por la enmienda 4 — re-sello solo del DEV) · Fecha: 2026-12-03 · **Enmienda 2: 2026-12-08** · **Enmienda 3: 2026-12-08** (headers delegados a `src/proxy.ts` de Storefront; Entrega exporta `OrderDeliveryViewDTO`, su lector y el puerto) · **Enmienda 4: 2026-12-10** (`ENMIENDA-proveedores-v2.md` A-1/A-2/A-3 APROBADAS por el dev; el contrato del puerto quedó alineado al código ya fusionado — `provider-fulfillment-port.ts` + `provider-orders.ts`; AC-ENM-1..8).
+> **Estado aprobación: SELLADA 2026-12-10** (`sha256:05fdab62dbfc`, invalidado por las enmiendas 4 y 5 — re-sello solo del DEV) · Fecha: 2026-12-03 · **Enmienda 2: 2026-12-08** · **Enmienda 3: 2026-12-08** (headers delegados a `src/proxy.ts` de Storefront; Entrega exporta `OrderDeliveryViewDTO`, su lector y el puerto) · **Enmienda 4: 2026-12-10** (`ENMIENDA-proveedores-v2.md` A-1/A-2/A-3 APROBADAS por el dev; el contrato del puerto quedó alineado al código ya fusionado — `provider-fulfillment-port.ts` + `provider-orders.ts`; AC-ENM-1..8) · **Enmienda 5: 2026-12-10** (`DeliveryContentPort` — reveal sellado por ítem para AC-P6/AC-P6b de `specs/cuenta`, resuelve la deuda §18.2 de Cuenta; AC-E19/AC-E19b).
 > Explore: `explore.md` · Design: `design.md` · Tasks: `tasks.md` · Migración reservada: **`0007_entrega_chat.sql`** (aditiva y mínima; **no aplicada**).
 > Obedece `.cursor` completo. Lo que el repo diga gana sobre estas specs (`schema.sql`, `db/migrations/`, `src/`).
 
@@ -9,6 +9,7 @@
 - `src/features/entrega/**`
 - `src/features/chat/**`
 - `src/app/api/chat/**`
+- `src/app/api/account/deliveries/**`
 - `src/lib/crypto/**`
 - `db/migrations/0007_entrega_chat.sql`
 - `src/app/api/internal/jobs/fulfillment-tick/**`
@@ -202,6 +203,24 @@ type OrderDeliveryViewDTO = { publicCode: string; status: string; items: OrderDe
 
 Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids internos de `stock_units`, `access_token_hash`, `guest_whatsapp`. El DTO de cliente tampoco devuelve `conversations.guest_email`; el WhatsApp del invitado solo lo lee Admin ORD (`specs/admin` AC-ORD-7).
 
+### 5. `DeliveryContentPort` — reveal sellado por ítem (enmienda 5, 2026-12-10)
+
+> **Dueño: Entrega. Consumidor: Cuenta** (`/cuenta/giftcards`, AC-P6/AC-P6b de `specs/cuenta`) y cualquier superficie futura. Resuelve la deuda §18.2 de `specs/cuenta/STATUS.md` (hoy `/cuenta/giftcards` lista sin contenido y el reveal no existe). Motivo del puerto: el keyring y `flattenForView` son de Entrega; exponer un **lector sellado por ítem** evita que Cuenta importe `infra/keyring` y mantenga el descifrado en un solo lugar. Implementación de referencia (validada): `ports/delivery-content-port.ts` + `application/get-item-content.ts` (guardada en `/root/proyectos/_parking-cuenta-u9-b/`).
+
+```ts
+// features/entrega/ports/delivery-content-port.ts
+type DeliveryContentRequest = { orderItemId: string; viewer: SessionViewer };
+type DeliveryContentResult = { fields: Array<{ label: string; value: string }> };
+type DeliveryContentPort = {
+  getItemContent(req: DeliveryContentRequest): Promise<DeliveryContentResult>;
+};
+```
+
+- `application/get-item-content.ts` (server-only, **dueño único** del reveal por ítem): (1) id fuera de forma ⇒ `RESOURCE_NOT_FOUND` (nunca `$1::uuid` con 500); (2) rate limit por usuario (`deliveryContentUserSpec`) con evento de seguridad al limitar; (3) carga `{userId, accessTokenHash}` del ítem y autoriza con **`canRevealOrderContent(resource, viewer)`** de `domain/access-policy.ts` — el admin **NO** revela contenido (no es dueño), mismo criterio del DTO de vista; (4) `content_enc` de una `deliveries.status='delivered'`, descifra con el keyring y aplana con `flattenForView` (≤ 50 filas, valor ≤ 2000, truncado marcado); (5) `ContentDecodeError` ⇒ `KEYRING_INVALID` tipado.
+- **404 sin filtrar:** toda negativa (id malformado, no autorizado, sin delivery entregada) responde `RESOURCE_NOT_FOUND` — jamás se revela si el ítem existe, es de otro o tiene contenido.
+- **`no-store`** en la respuesta HTTP; la lista (`/cuenta/giftcards`) **nunca** selecciona `content_enc`.
+- Cuenta consume **solo** este puerto: sin query propio a `deliveries`, sin importar el keyring, sin reimplementar la política (AC-P6b se cumple por construcción). Si el viewer es de sesión, pasa `{ kind:'user', userId, role }` (firma real de `access-policy.ts`).
+
 ## AC — Entrega
 
 | # | Criterio verificable |
@@ -221,6 +240,8 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 | **AC-E13** | `flattenForView` sobre unidad Admin **D2** `{ v:1, fields:[{label,value}] }` emite **una fila `{label,value}` por campo** (orden preservado); **no** incluye `v` ni JSON crudo. Límites de vista: ≤20 campos/unidad, label ≤40, value ≤2000, máx **50** filas totales (exceso se trunca en la vista; el blob almacenado no se muta). Passthrough: Entrega **no** valida ni reescribe el contenido al armar `units[]`. |
 | **AC-E14** | `flattenForView` se exporta desde `src/features/entrega/domain/content-envelope.ts` con `import "server-only"` e es importable por `features/cuenta` (cierra `Q-ENTREGA-FLATTEN-EXPORT`). Tests usan `scripts/stub-server-only.mjs`. |
 | **AC-E18** | **Dueño del DTO de vista y puerto hacia Storefront (enmienda 3).** `OrderDeliveryViewDTO`/`OrderDeliveryItemDTO` y su **lector** (`application/get-order-delivery-view.ts`: autoriza dueño/token, descifra `deliveries.content_enc`, aplana con `flattenForView`, aplica allowlist) viven en `features/entrega` y son los **únicos** que consultan `order_items`+`deliveries` para armar la vista. Se exportan (tipo + función server-only) y se define `ports/order-delivery-view-port.ts` con `getOrderDeliveryView({ orderId \| token }) → OrderDeliveryViewDTO` para que **Storefront** lo consuma por puerto (su `GET /api/orders/[token]`), sin duplicar query, allowlist ni descifrado. `content` es `null` salvo ítem `delivered` autorizado. Tests: contract test del shape exportado; Storefront usa un stub con `content: null`; **no** existe un `order-delivery-view.ts` en `features/checkout`/`order-confirmation`. |
+| **AC-E19** | **Reveal sellado por ítem (enmienda 5) — `DeliveryContentPort`.** `ports/delivery-content-port.ts` exporta `getItemContent({ orderItemId, viewer })`; `application/get-item-content.ts` es el dueño único: autoriza con `canRevealOrderContent` (admin **no** revela), descifra con el keyring de Entrega, aplana con `flattenForView` (≤50 filas/valor ≤2000) y responde `RESOURCE_NOT_FOUND` (404) en **toda** negativa (id malformado, no autorizado, sin delivery `delivered`), sin filtrar existencia. Rate limit por usuario con evento de seguridad; `no-store`. Tests: dueño OK con filas aplanadas; admin ⇒ 404; ítem ajeno ⇒ 404; sin delivery ⇒ 404; id malformado ⇒ 404 (sin tocar BD); rate limit ⇒ 429 + evento; payload nunca incluye `content_enc` ni claves crudas. |
+| **AC-E19b** | **Consumo por puerto (Cuenta).** `/cuenta/giftcards` y su ruta de contenido consumen **solo** `DeliveryContentPort` (enmienda 5): cero imports de `features/entrega/infra/keyring` y cero queries propias a `deliveries` desde `features/cuenta` (AC-P6b por construcción). Test: grep/contract que `features/cuenta/**` no importa `entrega/infra` ni consulta `deliveries` fuera del puerto. AC de Cuenta: AC-P6/AC-P6b de `specs/cuenta`. |
 | **AC-E15** | **Fallo de configuración ≠ fallo de datos.** `CONFIG_MISSING` / `KEYRING_INVALID` (clave ausente o keyring corrupto) **no** marcan ningún ítem `failed` y **no** tocan `orders.status`/`needs_attention`/`deliveries`: la TX-Release hace ROLLBACK y el job queda `pending` con `attempts++` + `run_at = now() + backoff` + `last_error` (sin secreto); al llegar a `max_attempts` pasa a `dead` + alerta. Solo los fallos de **datos** (`OWN_STOCK_UNIT_COUNT_MISMATCH`, `OWN_STOCK_PAYLOAD_INVALID`) marcan el ítem `failed` con `failure_reason` y elevan `needs_attention`. |
 | **AC-E16** | **Reintento admin guardado.** Acción admin `retryFailedItem(orderItemId)` sobre un ítem `fulfillment_status='failed'` cuyo `failure_reason ∈ {OWN_STOCK_UNIT_COUNT_MISMATCH, OWN_STOCK_PAYLOAD_INVALID, PROVIDER_PORT_UNAVAILABLE, PROVIDER_FULFILLMENT_FAILED}`: `UPDATE order_items SET fulfillment_status='pending', failure_reason=NULL WHERE id=$1 AND fulfillment_status='failed' AND failure_reason = ANY(...)` (0 filas ⇒ `DELIVERY_RETRY_NOT_ALLOWED` 409) + `audit_log` `delivery.retry` (sin contenido) + rate limit + inserción de un job `fulfillment/order.release` nuevo. Códigos **permanentes** (`UNKNOWN_FULFILLMENT_TYPE`, `PROVIDER_VARIANT_MISSING`) **no** reintentan: el ítem queda `failed`+`needs_attention` y su ruta es AC-E17 o la decisión de reembolso (no hay reintento automático). |
 | **AC-E17** | **Unidades huérfanas.** Un ítem `own_stock` `failed` con unidades `reserved` no las reclama ninguna TTL (verificado: `releaseStockForOrder` filtra `o.status IN ('expired','cancelled')` — `src/features/checkout/lib/stock.ts:63-78` — y el único sweep expira `pending_payment` — `expire-order.ts:11-22,42-50`). La acción admin `releaseFailedItemStock(orderItemId, reason)` ejecuta `UPDATE stock_units SET status='void', order_item_id=NULL, reserved_until=NULL, void_reason=$2, updated_at=now() WHERE order_item_id=(SELECT id FROM order_items WHERE id=$1 AND fulfillment_status='failed' AND fulfillment_type='own_stock') AND status='reserved'` (guarded; 0 filas ⇒ `STOCK_UNITS_RELEASE_NOT_ALLOWED` 409) + `audit_log` `delivery.stock_released` + rate limit. **Nunca** pasa a `available`; **nunca** automática. |

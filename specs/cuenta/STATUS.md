@@ -284,16 +284,15 @@ Cerrados en 17.4 (no son deuda): mutation de las políticas de auth + revocació
 | Commit | `9d78676 feat(cuenta): listar contenido digital entregado del usuario (AC-P5)` — 264 líneas, `sdd:verify` exit 0 |
 | Sin cambios | No hay ruta de reveal, ni botón “Ver contenido”, ni UI de giftcards en este commit |
 
-### 18.2 Deuda declarada — AC-P6 / AC-P6b (reveal por ítem): DIFERIDOS
+### 18.2 Deuda declarada — AC-P6 / AC-P6b (reveal por ítem): RESUELTA POR ENMIENDA (2026-12-10)
 
 | Campo | Detalle |
 |---|---|
-| **Qué falta** | `POST /api/account/deliveries/[orderItemId]/content` (contenido aplanado ≤50 filas / valor ≤2000, `no-store`, rate limit) y su botón en `/cuenta/giftcards` |
-| **Por qué** | `design.md §10.4` ordena descifrar con el keyring de Entrega, lo que obliga a Cuenta a importar `features/entrega/infra/keyring` (`features-se-consumen-por-indice`). Entrega **no expone** lector por ítem: su único puerto (`OrderDeliveryViewPort`) es por pedido y su `OrderDeliveryItemDTO` no lleva `orderItemId`, así que el ítem clickeado no puede mapearse a una fila sin tocar un contrato sellado |
-| **Dueño** | **Entrega** |
-| **Resuelve** | Enmienda de `specs/entrega-chat` que exponga un **lector sellado por ítem** (p. ej. `ports/delivery-content-port.ts` + application que valide con `canRevealOrderContent`, descifre con su keyring y aplane con `flattenForView`); Cuenta lo consume por ese puerto y se ajusta `design.md §10.4` |
+| **Qué faltaba** | `POST /api/account/deliveries/[orderItemId]/content` (contenido aplanado ≤50 filas / valor ≤2000, `no-store`, rate limit) y su botón en `/cuenta/giftcards` |
+| **Por qué** | `design.md §10.4` ordenaba descifrar con el keyring de Entrega, lo que obligaba a Cuenta a importar `features/entrega/infra/keyring` (`features-se-consumen-por-indice`). Entrega **no exponía** lector por ítem: su único puerto (`OrderDeliveryViewPort`) es por pedido y su `OrderDeliveryItemDTO` no lleva `orderItemId` |
+| **Resolución** | **Enmienda 5 de `specs/entrega-chat` (fundida 2026-12-10):** `DeliveryContentPort` (`ports/delivery-content-port.ts` + `application/get-item-content.ts`, AC-E19/AC-E19b) — autoriza con `canRevealOrderContent`, descifra con su keyring y aplana con `flattenForView`; 404 sin filtrar; rate limit; `no-store`. `design.md §10.4` de esta spec quedó ajustado: Cuenta consume **solo** el puerto (sin keyring local). Implementación de referencia validada: `/root/proyectos/_parking-cuenta-u9-b/` |
+| **Pendiente de apply** | Cablear el puerto en la U9 de Cuenta (ruta + botón), según `tasks.md` U9 actualizado |
 | **Mientras tanto** | El contenido entregado **se ve en `/pedido/[token]`** (Storefront); `/cuenta/giftcards` lista sin contenido y el reveal falla cerrado (la ruta no existe ⇒ 404) |
-| **Reuso** | La implementación ya escrita del reveal (caso de uso + ruta + UI + tests) está guardada fuera del repo en `/root/proyectos/_parking-cuenta-u9-b/` para retomarla en la enmienda |
 
 ### 18.3 Desviación de SQL a reconciliar
 

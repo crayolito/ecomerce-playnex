@@ -123,12 +123,14 @@ src/features/entrega/
     deliver-manual.ts       # acción admin
     alert-stale-manual.ts
     get-order-delivery-view.ts
+    get-item-content.ts     # enmienda 5: reveal por ítem (dueño único; AC-E19)
   data/
     orders.ts  order-items.ts  stock-units.ts  deliveries.ts
     provider-orders.ts  jobs.ts  settings.ts  audit.ts
   ports/
     provider-fulfillment-port.ts
     order-delivery-view-port.ts   # contrato que consume Storefront (sin query propio)
+    delivery-content-port.ts      # enmienda 5: reveal por ítem que consume Cuenta (sin keyring propio)
   infra/
     keyring.ts              # wrapper server-only: consume el cargador único (ver abajo)
     advisory-lock.ts
@@ -167,6 +169,8 @@ type OrderDeliveryViewPort = {
 ```
 
 Storefront implementa este puerto en su `GET /api/orders/[token]` (resuelve el token → `orderId` y delega) y en tests usa un stub con `content: null`. **No** existe un `order-delivery-view.ts` en `features/checkout` ni en `order-confirmation`: el duplicado queda prohibido (AC-E18).
+
+**Reveal por ítem (enmienda 5) — `DeliveryContentPort`.** Mismo patrón del puerto de vista, pero por ítem y para **Cuenta** (`/cuenta/giftcards`, AC-P6/AC-P6b): `ports/delivery-content-port.ts` exporta `getItemContent({ orderItemId, viewer }) → { fields }`; `application/get-item-content.ts` (server-only, dueño único) autoriza con `canRevealOrderContent` (admin **no** revela), descifra con el keyring y aplana con `flattenForView`; toda negativa es `RESOURCE_NOT_FOUND` sin filtrar existencia; rate limit por usuario con evento de seguridad; `no-store`. Cuenta consume **solo** el puerto — sin imports de `entrega/infra/keyring` ni queries propias a `deliveries` (AC-E19/AC-E19b). Implementación de referencia validada: `/root/proyectos/_parking-cuenta-u9-b/` (`delivery-content.ts` + `route.ts`).
 
 ### 3.1 Keyring (Unidad 0 — `Q-KEYRING-KEY-SOURCE` resuelto por diseño)
 
