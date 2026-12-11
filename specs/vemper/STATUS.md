@@ -154,6 +154,26 @@ flowchart TB
 
 ---
 
+## Apply — estado al 2026-12-10 (rama `feat/proveedores-apply`)
+
+| Unidad | Estado | Evidencia |
+|---|---|---|
+| **Z2** cliente ZonaMovie (`X-API-Key`, timeouts, 429/Retry-After, clasificación, throttle propio) | ✅ | `tests/vemper/zonamovie-client.test.ts` |
+| **Z3** sync de planes/bouquets + créditos + saldo + alerta | ✅ | `tests/vemper/sync-catalog.test.ts` |
+| **Z3** gate de planes de prueba (`is_trial`) | ✅ | `tests/vemper/trial-gate.test.ts` |
+| **Z4** crear línea con ventana de idempotencia + reconciliación por `notes` | ✅ | `tests/vemper/create-provider-order.test.ts` |
+| **Z5** sondeo/reconciliación de líneas + entrega con credenciales una sola vez | ✅ | `tests/vemper/reconcile-provider-order.test.ts` |
+| Tick interno con lock por proveedor + purga | ✅ | `tests/vemper/provider-tick-route.test.ts` |
+| Ruta interna del sync con `CRON_SECRET` | ✅ | `provider-sync/route.ts` |
+| Smoke manual + runbook | ✅ | `scripts/zonamovie-smoke-create.mjs`, `docs/proveedores/zonamovie-runbook.md` |
+| **U4.10** pantalla `/admin/proveedores` real (mock retirado) | ✅ | `tests/vemper/admin-providers.test.ts` |
+| **U4.1–U4.9** linking variante ↔ plan | ⛔ **bloqueada** | ver `ENMIENDA-admin-proveedores.md` (E-2) |
+| `provider_requests` y disponibilidad por variante en la pantalla | ⛔ fuera de U4.10 | ver `ENMIENDA-admin-proveedores.md` (E-1, E-3) |
+
+El throttle del cliente es nuevo respecto del spec: `ZONAMOVIE_MIN_INTERVAL_MS`
+(default 250 ms, 0 lo desactiva), aplicado antes de cada request incluidos los
+reintentos. El límite real de la clave sigue sin documentarse (residual ya anotado).
+
 ## Qué falta
 
 1. DEV revisa y aprueba `spec.md` + `design.md` (D-1…D-7).
