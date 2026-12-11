@@ -1,4 +1,5 @@
 import type { Queryable } from "../../entrega/data/db";
+import { insertProviderAudit } from "./audit";
 
 /**
  * Intent de fulfillment (`provider_orders`). El intent lo inserta Entrega en su
@@ -9,7 +10,13 @@ export type ProviderIntent = {
   orderItemId: string;
   orderId: string;
   provider: string;
-  status: "pending" | "processing" | "completed" | "failed" | "unknown";
+  status:
+    | "pending"
+    | "processing"
+    | "completed"
+    | "failed"
+    | "unknown"
+    | "requires_action";
   attemptNo: number;
   idempotencyKey: string;
   externalOrderId: string | null;
@@ -112,7 +119,7 @@ export async function claimIntent(db: Queryable, providerOrderId: string): Promi
   return (result.rowCount ?? 0) === 1;
 }
 
-/** Reclamo para sondeo: acepta `pending|processing|unknown` (nunca `completed`). */
+/** Reclamo para sondeo: acepta `pending|processing|unknown` (nunca `completed` ni `requires_action`). */
 export async function claimForWork(db: Queryable, providerOrderId: string): Promise<boolean> {
   const result = await db.query(
     `UPDATE provider_orders
@@ -121,6 +128,52 @@ export async function claimForWork(db: Queryable, providerOrderId: string): Prom
     [providerOrderId],
   );
   return (result.rowCount ?? 0) === 1;
+}
+
+/**
+ * Corte por edad (encargo resiliencia): las órdenes vivas (`pending`,
+ * `processing`, `unknown`) cuyo último intento real supera la edad máxima del
+ * proveedor pasan a `requires_action` con alerta de auditoría. Dejan de
+ * sondearse automáticamente y quedan en la cola admin. Nunca se borran y
+ * `requires_action` no se reclama: el camino de reembolso es humano.
+ * Devuelve los ids tocados (para el resumen del tick y la alerta).
+ */
+export async function expireAgedIntents(
+  db: Queryable,
+  provider: string,
+  input: { maxAgeMinutes: number; now: Date; correlationId: string },
+): Promise<string[]> {
+  const result = await db.query<{ id: string }>(
+    `WITH aged AS (
+       SELECT id
+       FROM provider_orders
+       WHERE provider = $1
+         AND status IN ('pending', 'processing', 'unknown')
+         AND updated_at < $2::timestamptz - make_interval(mins => $3::int)
+       ORDER BY updated_at ASC
+       LIMIT 100
+       FOR UPDATE SKIP LOCKED
+     )
+     UPDATE provider_orders po
+     SET status = 'requires_action',
+         next_retry_at = NULL,
+         last_error = 'edad maxima superada: requiere accion',
+         updated_at = now()
+     FROM aged
+     WHERE po.id = aged.id
+     RETURNING po.id`,
+    [provider, input.now.toISOString(), Math.max(1, Math.trunc(input.maxAgeMinutes))],
+  );
+  const ids = result.rows.map((row) => row.id);
+  for (const id of ids) {
+    await insertProviderAudit(db, {
+      action: "provider.order.requires_action",
+      entityType: "provider_order",
+      entityId: id,
+      after: { provider, correlationId: input.correlationId },
+    });
+  }
+  return ids;
 }
 
 /**

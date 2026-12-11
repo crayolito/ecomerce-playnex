@@ -18,6 +18,14 @@ export type ProviderAccount = {
   staleAfterIntervals: number;
   hasWebhooks: boolean;
   idempotencyWindowSeconds: number | null;
+  /** Resiliencia (0015): breaker persistido por proveedor + ritmo. */
+  breakerFailureThreshold: number;
+  breakerConsecutiveFailures: number;
+  breakerOpenedAt: string | null;
+  breakerProbeAt: string | null;
+  breakerProbeOkAt: string | null;
+  maxOrdersPerMinute: number | null;
+  maxOrderAgeMinutes: number;
   updatedAt: string;
 };
 
@@ -35,13 +43,23 @@ type Row = {
   stale_after_intervals: number;
   has_webhooks: boolean;
   idempotency_window_seconds: number | null;
+  breaker_failure_threshold: number;
+  breaker_consecutive_failures: number;
+  breaker_opened_at: string | null;
+  breaker_probe_at: string | null;
+  breaker_probe_ok_at: string | null;
+  max_orders_per_minute: number | null;
+  max_order_age_minutes: number;
   updated_at: string;
 };
 
 const SELECT = `SELECT provider, display_name, enabled, cost_currency, credits_usd_rate,
        balance_amount, low_balance_threshold, balance_checked_at, low_balance_alerted_at,
        sync_interval_minutes, stale_after_intervals, has_webhooks,
-       idempotency_window_seconds, updated_at
+       idempotency_window_seconds,
+       breaker_failure_threshold, breaker_consecutive_failures, breaker_opened_at,
+       breaker_probe_at, breaker_probe_ok_at, max_orders_per_minute, max_order_age_minutes,
+       updated_at
 FROM provider_accounts`;
 
 function toAccount(row: Row): ProviderAccount {
@@ -59,6 +77,13 @@ function toAccount(row: Row): ProviderAccount {
     staleAfterIntervals: row.stale_after_intervals,
     hasWebhooks: row.has_webhooks,
     idempotencyWindowSeconds: row.idempotency_window_seconds,
+    breakerFailureThreshold: row.breaker_failure_threshold,
+    breakerConsecutiveFailures: row.breaker_consecutive_failures,
+    breakerOpenedAt: row.breaker_opened_at,
+    breakerProbeAt: row.breaker_probe_at,
+    breakerProbeOkAt: row.breaker_probe_ok_at,
+    maxOrdersPerMinute: row.max_orders_per_minute,
+    maxOrderAgeMinutes: row.max_order_age_minutes,
     updatedAt: row.updated_at,
   };
 }
@@ -164,4 +189,40 @@ export async function upsertProviderAccount(
   const row = result.rows[0];
   if (!row) throw new Error("provider_accounts upsert sin fila de retorno");
   return toAccount(row);
+}
+
+/**
+ * Estado persistido del circuit breaker (migración 0015). Un solo UPDATE por
+ * evento: el fallo consecutivo cuenta en la MISMA fila que decide el tick, así
+ * que no hay carrera entre workers (además el tick es single-flight por lock).
+ * Patch con allowlist; `nextProbeAt` NULL = sin sonda agendada.
+ */
+export type BreakerPatch = {
+  consecutiveFailures: number;
+  openedAt?: string | null;
+  probeAt?: string | null;
+  probeOkAt?: string | null;
+};
+
+export async function saveBreakerState(
+  db: Queryable,
+  provider: string,
+  patch: BreakerPatch,
+): Promise<void> {
+  await db.query(
+    `UPDATE provider_accounts
+     SET breaker_consecutive_failures = $2,
+         breaker_opened_at = CASE WHEN $3::timestamptz IS NOT NULL THEN $3::timestamptz ELSE breaker_opened_at END,
+         breaker_probe_at = $4::timestamptz,
+         breaker_probe_ok_at = $5::timestamptz,
+         updated_at = now()
+     WHERE provider = $1`,
+    [
+      provider,
+      Math.max(0, Math.trunc(patch.consecutiveFailures)),
+      patch.openedAt ?? null,
+      patch.probeAt ?? null,
+      patch.probeOkAt ?? null,
+    ],
+  );
 }
