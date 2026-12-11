@@ -21,6 +21,12 @@ import {
   alertProviderRequiresAction,
   ALERT_DEDUP_MINUTES,
 } from "../../src/features/vemper/application/raise-alerts.ts";
+import {
+  getAdminFailures,
+  resolveProviderFailureByChat,
+} from "../../src/features/vemper/application/admin-failures.ts";
+import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
+import type { SessionDTO } from "../../src/lib/session/types.ts";
 import type { ProviderCall } from "../../src/features/vemper/domain/error-classification.ts";
 
 const hasDb = isHappyPathAvailable();
@@ -48,6 +54,34 @@ after(async () => {
   if (sharedPool) await sharedPool.end();
 });
 
+let adminId = "";
+let customerId = "";
+
+async function seedActors(): Promise<void> {
+  if (adminId) return;
+  adminId = randomUUID();
+  customerId = randomUUID();
+  const c = await pool();
+  await c.query(`INSERT INTO users (id, email, password_hash, role) VALUES ($1, $2, 'x', 'admin')`, [
+    adminId,
+    `adm_${adminId.slice(0, 8)}@test.local`,
+  ]);
+  await c.query(`INSERT INTO users (id, email, password_hash, role) VALUES ($1, $2, 'x', 'customer')`, [
+    customerId,
+    `cus_${customerId.slice(0, 8)}@test.local`,
+  ]);
+}
+
+async function deps(session: SessionDTO | null): Promise<AdminDeps> {
+  return {
+    getSession: async () => session,
+    getIp: async () => "127.0.0.1",
+    pool: await pool(),
+    invalidate: () => undefined,
+    securitySink: () => undefined,
+  };
+}
+
 type Seed = {
   productId: string;
   providerVariantId: string;
@@ -55,6 +89,7 @@ type Seed = {
   orderId: string;
   orderItemId: string;
   providerOrderId: string;
+  orderCode: string;
 };
 
 /** Cuenta de proveedor sana + orden pagada con intent `unknown` al borde del agotamiento. */
@@ -107,6 +142,10 @@ async function seedOrderWithIntent(c: PoolClient): Promise<Seed> {
      VALUES ($1, $2, $3, 'unknown', $4, $5, now() - interval '1 minute')`,
     [providerOrderId, orderItemId, PROVIDER, `${orderItemId}-1`, UNKNOWN_MAX_INTENTS - 1],
   );
+  const code = await c.query<{ code: string }>(
+    `SELECT public_code AS code FROM orders WHERE id = $1::uuid`,
+    [orderId],
+  );
   return {
     productId,
     providerVariantId,
@@ -114,12 +153,16 @@ async function seedOrderWithIntent(c: PoolClient): Promise<Seed> {
     orderId,
     orderItemId,
     providerOrderId,
+    orderCode: code.rows[0].code,
   };
 }
 
 /** Limpieza FK-segura por ids explícitos (autocommit: el lote usa conexiones propias). */
 async function cleanup(seed: Seed): Promise<void> {
   const c = await pool();
+  await c.query(`DELETE FROM messages WHERE conversation_id IN (
+     SELECT id FROM conversations WHERE order_id = $1::uuid)`, [seed.orderId]);
+  await c.query(`DELETE FROM conversations WHERE order_id = $1::uuid`, [seed.orderId]);
   await c.query(`DELETE FROM provider_orders WHERE order_item_id = $1::uuid`, [seed.orderItemId]);
   await c.query(`DELETE FROM order_items WHERE id = $1::uuid`, [seed.orderItemId]);
   await c.query(`DELETE FROM orders WHERE id = $1::uuid`, [seed.orderId]);
@@ -207,4 +250,75 @@ test("7.1/7.6: requires_action dedup y alerta única por transición", { skip: !
 
 test("ALERT_DEDUP_MINUTES acota la ventana de dedup (sanity del contrato)", () => {
   assert.ok(ALERT_DEDUP_MINUTES >= 30, "la ventana cubre al menos un ciclo de tick amplio");
+});
+
+test("7.3: cola admin visible para admin y resolución por chat en la misma TX", { skip: !hasDb }, async () => {
+  const p = await pool();
+  const setup = await p.connect();
+  let seed: Seed | null = null;
+  try {
+    seed = await seedOrderWithIntent(setup);
+    await setup.query(
+      `UPDATE provider_orders SET status = 'requires_action' WHERE id = $1::uuid`,
+      [seed.providerOrderId],
+    );
+  } finally {
+    setup.release();
+  }
+  if (!seed) return assert.fail("seed vacío");
+  try {
+    await seedActors();
+
+    // Sin sesión → UNAUTHENTICATED (authz del orquestador).
+    const denied = await resolveProviderFailureByChat(await deps(null), {
+      providerOrderId: seed.providerOrderId,
+      note: "reembolso acordado con el cliente",
+    });
+    assert.equal(denied.ok, false);
+    assert.equal(!denied.ok && denied.error.code, "UNAUTHENTICATED");
+
+    // La cola muestra el encargo con el código de orden (sin nombre de proveedor).
+    const view = await getAdminFailures(await deps({ userId: adminId, role: "admin" }));
+    assert.ok(view.ok);
+    if (!view.ok) return;
+    const inQueue = view.data.failures.find((f) => f.id === seed?.providerOrderId);
+    assert.ok(inQueue, "el encargo aparece en la cola");
+    assert.equal(inQueue.status, "requires_action");
+    assert.equal(inQueue.orderPublicCode, seed.orderCode);
+
+    // Resolución: conversación + mensaje + marca en la misma TX.
+    const ok = await resolveProviderFailureByChat(await deps({ userId: adminId, role: "admin" }), {
+      providerOrderId: seed.providerOrderId,
+      note: "se acordó reembolso con el cliente",
+    });
+    assert.ok(ok.ok, !ok.ok ? `fallo: ${ok.error.code}` : "");
+    if (!ok.ok) return;
+    const conv = await p.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM conversations WHERE order_id = $1::uuid`,
+      [seed.orderId],
+    );
+    assert.ok(conv.rows[0].n >= 1, "la conversación quedó abierta");
+    const msg = await p.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM messages WHERE conversation_id = $1::uuid`,
+      [ok.data.conversationId],
+    );
+    assert.equal(msg.rows[0].n >= 1, true, "el primer mensaje del admin quedó guardado");
+    const marked = await p.query<{ last_error: string }>(
+      `SELECT last_error FROM provider_orders WHERE id = $1::uuid`,
+      [seed.providerOrderId],
+    );
+    assert.ok(marked.rows[0].last_error.includes("resuelto por admin"), "el encargo quedó marcado");
+  } finally {
+    await cleanup(seed);
+  }
+});
+
+test("7.3: la nota corta es rechazada (allowlist estricta)", { skip: !hasDb }, async () => {
+  await seedActors();
+  const result = await resolveProviderFailureByChat(await deps({ userId: adminId, role: "admin" }), {
+    providerOrderId: randomUUID(),
+    note: "no",
+  });
+  assert.equal(result.ok, false);
+  assert.equal(!result.ok && result.error.code, "VALIDATION_FAILED");
 });
