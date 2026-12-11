@@ -195,8 +195,10 @@ flowchart TB
 | Ruta interna del sync con `CRON_SECRET` | ✅ | `provider-sync/route.ts` |
 | Smoke manual + runbook | ✅ | `scripts/zonamovie-smoke-create.mjs`, `docs/proveedores/zonamovie-runbook.md` |
 | **U4.10** pantalla `/admin/proveedores` real (mock retirado) | ✅ | `tests/vemper/admin-providers.test.ts` |
-| **U4.1–U4.9** linking variante ↔ plan | ⛔ **bloqueada** | ver `ENMIENDA-admin-proveedores.md` (E-2) |
-| `provider_requests` y disponibilidad por variante en la pantalla | ⛔ fuera de U4.10 | ver `ENMIENDA-admin-proveedores.md` (E-1, E-3) |
+| **U4.1–U4.9** linking variante ↔ plan | 🔓 **desbloqueada para ZonaMovie** | ver `ENMIENDA-admin-proveedores.md` (E-2, aprobada y fundida): `POST /lines` solo requiere `plan_id` ⇒ `input_schema={}`; Vemper sigue bloqueada por NV-4; requiere verificación previa de Catálogo |
+| **E-1** últimas `provider_requests` en la tarjeta | 🔜 aprobada, por implementar | enmienda fundida en spec (Must-15) y tasks 4.11 |
+| **E-3** disponibilidad `visible` por variante | 🔜 aprobada, por implementar | enmienda fundida en spec (Must-15) y tasks 4.13 |
+| **U9** resiliencia (AC-RES-1..10) | 🔜 enmienda nueva, por implementar | spec §3.9/§4 + design §8.4 + tasks U9 |
 
 El throttle del cliente es nuevo respecto del spec: `ZONAMOVIE_MIN_INTERVAL_MS`
 (default 250 ms, 0 lo desactiva), aplicado antes de cada request incluidos los
@@ -211,6 +213,14 @@ reintentos. El límite real de la clave sigue sin documentarse (residual ya anot
 5. Aprobar las **enmiendas A-1/A-2/A-3** en `specs/entrega-chat`.
 6. Cargar `provider_accounts` real (umbral y tasa) cuando el dev aporte los valores.
 7. Sellamiento del gate por el DEV: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/vemper` — **no lo sella el agente**.
+
+## Enmiendas fundidas en esta sesión (2026-12-10, aprobadas por el dev)
+
+| Enmienda | Qué cambia | Dónde quedó |
+|---|---|---|
+| `ENMIENDA-admin-proveedores.md` (E-1/E-2/E-3) | Últimas `provider_requests` en la tarjeta; linking habilitado para `input_schema={}` (ZonaMovie) con verificación previa de Catálogo; columna `visible` de la vista en el espejo | spec §Must-15, tasks 4.11–4.13; sello invalidado (re-sello DEV) |
+| `ENMIENDA-01-paths.md` (auditoría A-03) | Sección `## Paths en scope` (`src/features/vemper/**`, `tests/vemper/**`, `scripts/run-vemper-tests.mjs`) | spec §11 (antes de §12 Aprobación) |
+| **Resiliencia (nueva)** | Cola en Postgres (`SKIP LOCKED`), ritmo/concurrencia por proveedor, backoff persistido en `next_attempt_at`, breaker por proveedor, edad máxima 24 h → `requires_action` con reembolso, reconciliar antes de reintentar, saldo agotado retiene, comprador ve "procesando", ejecución inmediata + tick de respaldo; webhook de Vemper según doc (sin URL de verificación documentada) | spec §Must-16, §3.9, §4 (AC-RES-1..10), §7 (U9), §8; design §8.4; tasks U9 |
 
 ---
 

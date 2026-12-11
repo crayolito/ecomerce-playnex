@@ -28,7 +28,7 @@
 - [ ] 0.6 Verificar el export de `flattenForView` de Entrega (`src/features/entrega/domain/content-envelope.ts`, reconoce `units[].fields`) — **RECONCILIAR-2 RESUELTO**, ya no hay decisión de forma plana alternativa.
 - [ ] 0.7 Agregar `**/features/admin/**` a `.cursor/sdd.paths.json` (solo en apply; el gate ya dispara por `db/migrations/**`).
 - [ ] 0.8 Registrar en `STATUS.md` el resultado de `EXPLAIN` que decide si se crea `0009` (§U1).
-- [ ] 0.9 **Reembolsos:** verificar si Pagos expone `approveRefundRequest`/`rejectRefundRequest`/`adminMarkRefundDone`. Hoy **no** existen (`src/features/payments/lib/refunds.ts` tiene `createRefund`, que inserta fila nueva y acredita, y `adminMarkRefundDone`, usado solo por tests). Si faltan: registrar `BLOQUEADO-U4-REFUND` y **no** simular ni acreditar desde Admin.
+- [x] 0.9 **Reembolsos — CERRADO (2026-12-10, fundido de `ENMIENDA-01-u4-refund.md`, auditoría D-05):** Pagos **sí expone** `approveRefundRequest` (`src/features/payments/lib/approve-refund.ts`) y `rejectRefundRequest` (`src/features/payments/lib/reject-refund.ts`) tras la merge de `feat/pagos-reembolsos` a `main`; Admin ya delega (`src/features/admin/application/approve-refund.ts` / `reject-refund.ts` + `infra/refund-decision-adapter.ts`), con cobertura en `tests/admin/refund-queue.test.ts` y `tests/pagos/refund-approval.test.ts`. `BLOQUEADO-U4-REFUND` **levantado**: U4 pasa a implementable, no simulado (`NV-ADM-8` → RESUELTO).
 - [ ] 0.10 **Acceso (enmienda 2, AC-PROC-2):** verificar si el APPLY de Acceso ya entregó `getSession()` con cookie real y `revokeAllSessions`. Si no: registrar `BLOQUEADO-U7` y **no** cablear contra `adminMocks.session` ni contra un guard de cliente.
 - [ ] 0.11 **Enmienda 2:** verificar si `0007_entrega_chat.sql` ya está aplicada con `store_settings.support_email`/`support_whatsapp` y `refunds.guest_whatsapp`. Si no: CFG/ORD muestran “no disponible” (`NV-ADM-9`), **no** se inventan columnas ni valores.
 
@@ -211,7 +211,7 @@
 | U1 | U0.8 | Evidencia `EXPLAIN` |
 | U2 | U0.1, U0.2 | Keyring y HKDF |
 | U3 | U2, U0.6 | Keyring real (`NV-ADM-1`); render Entrega: **contrato cerrado** (`RECONCILIAR-2` resuelto) |
-| U4 | U3 (helpers), U0.3, U0.9 | `orders.currency`/`ix_guest_email`: **verificados en `0004`** (re-verificar en apply); Pagos `approveRefundRequest`/`rejectRefundRequest` **no existen** → `BLOQUEADO-U4-REFUND` |
+| U4 | U3 (helpers), U0.3, ~~U0.9~~ (cerrado) | `orders.currency`/`ix_guest_email`: **verificados en `0004`** (re-verificar en apply); `approveRefundRequest`/`rejectRefundRequest` **existen en Pagos** (`BLOQUEADO-U4-REFUND` levantado, enmienda fundida 2026-12-10) |
 | U5 | U2, U0.5, U0.7 | Tag de precio de Catálogo (`NV-ADM-3`) |
 | U6 | U4/U5 (DTO), U0.4, U0.11 | `0006` **existe**; `0007`/`0008` no ⇒ bloques `unavailable` (`support_*`/`guest_whatsapp` incluidos) |
 | U7 | U3–U6, **APPLY de Acceso** (U0.10) | Sin `getSession` real ⇒ `BLOQUEADO-U7` (AC-PROC-2); no se cablea contra mocks |

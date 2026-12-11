@@ -106,7 +106,7 @@
 | `NV-ADM-5` | `fraud_settings` + `provider_balance_last_usd` | **`fraud_settings` EXISTE** (`0006:10`); `provider_balance_last_usd` **NO EXISTE** (`0008` no aplicada) | Antifraude `0006` / Vemper `0008` |
 | `NV-ADM-6` | `ix_order_items_awaiting_manual` | **NO EXISTE** (`0007` no aplicada) ⇒ métrica `unavailable` | Entrega `0007` |
 | `NV-ADM-7` | Firma final de `revokeAllSessions` | NO VERIFICADO | Acceso / apply |
-| `NV-ADM-8` | `approveRefundRequest`/`rejectRefundRequest` en Pagos | **NO EXISTEN** (solo `createRefund`, que inserta fila nueva y acredita, y `adminMarkRefundDone`, usado por tests) | U4: `BLOQUEADO-U4-REFUND`; no se simula |
+| `NV-ADM-8` | `approveRefundRequest`/`rejectRefundRequest` en Pagos | **RESUELTO (2026-12-10, fundido de `ENMIENDA-01-u4-refund.md` — auditoría D-05, aprobado por el dev):** Pagos expone `approveRefundRequest` (`src/features/payments/lib/approve-refund.ts`) y `rejectRefundRequest` (`src/features/payments/lib/reject-refund.ts`) desde la rama `feat/pagos-reembolsos` mergeada a `main`; Admin delega vía `src/features/admin/application/approve-refund.ts` / `reject-refund.ts` + `infra/refund-decision-adapter.ts`, cubierto por `tests/admin/refund-queue.test.ts` y `tests/pagos/refund-approval.test.ts` | U4 implementable: `BLOQUEADO-U4-REFUND` levantado; no se simula (el caso de uso real existe) |
 | `Q-REFUND-GUEST-CONTACT` | Canal para contactar al invitado y coordinar el reembolso `original_method` (¿`orders.guest_email`? ¿teléfono?) | **ABIERTA (DEV)** — no hay mailer verificado. La cola muestra `clientEmail` como contacto | DEV (bloquea operación, no specs) |
 
 Ninguna bloquea la aprobación; todas condicionan unidades concretas (ver `tasks.md` §U0).
@@ -136,7 +136,7 @@ Ninguno bloquea el primer hito.
 | RECONCILIAR-5 | Acciones destructivas del mock (borrar / marcar pagado / cambiar estado) | Eliminar (ADR-5) |
 | RECONCILIAR-6 | `Q-MIGRATION-0009` | Decidir en apply con `EXPLAIN`; si no, liberar |
 | RECONCILIAR-7 | `sdd.paths.json` sin `**/features/admin/**` | Agregar en U0.7 (apply) |
-| RECONCILIAR-8 | **Pagos expone `approveRefundRequest`/`rejectRefundRequest`** (enmienda 1h): actualizan la fila `requested` existente, nunca `createRefund`. Registrado ⇒ `done` + `wallet_ledger`; invitado ⇒ `done` + `external_ref`. **Hoy no existen** (`NV-ADM-8`) | Pagos + Admin (design §6.3b, tasks U0.9/U4) |
+| RECONCILIAR-8 | **Pagos expone `approveRefundRequest`/`rejectRefundRequest`** (enmienda 1h): actualizan la fila `requested` existente, nunca `createRefund`. Registrado ⇒ `done` + `wallet_ledger`; invitado ⇒ `done` + `external_ref`. **RESUELTO (2026-12-10, fundido de `ENMIENDA-01-u4-refund.md`):** existen en `main` (`approve-refund.ts` / `reject-refund.ts` de Pagos); Admin ya delega vía `refund-decision-adapter` con tests (`tests/admin/refund-queue.test.ts`, `tests/pagos/refund-approval.test.ts`) | Pagos + Admin (design §6.3b, tasks U0.9/U4) |
 
 ---
 
