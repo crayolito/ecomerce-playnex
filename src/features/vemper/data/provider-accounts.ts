@@ -212,7 +212,11 @@ export async function saveBreakerState(
   await db.query(
     `UPDATE provider_accounts
      SET breaker_consecutive_failures = $2,
-         breaker_opened_at = CASE WHEN $3::timestamptz IS NOT NULL THEN $3::timestamptz ELSE breaker_opened_at END,
+         breaker_opened_at = CASE
+           WHEN $2::int = 0 THEN NULL
+           WHEN $3::timestamptz IS NOT NULL THEN $3::timestamptz
+           ELSE breaker_opened_at
+         END,
          breaker_probe_at = $4::timestamptz,
          breaker_probe_ok_at = $5::timestamptz,
          updated_at = now()
