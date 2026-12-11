@@ -13,6 +13,7 @@ import {
   httpIdempotencyKey,
   nextRetryAt,
 } from "../domain/reconcile-window";
+import { RESILIENCE_JITTER_RATIO } from "../domain/resilience";
 import { getProviderAccount } from "../data/provider-accounts";
 import {
   claimIntent,
@@ -257,7 +258,7 @@ async function defer(
     status: "pending",
     lastError: reason,
     retryCount: retry,
-    nextRetryAt: nextRetryAt(nowMs, retry),
+    nextRetryAt: nextRetryAt(nowMs, retry, RESILIENCE_JITTER_RATIO),
     correlationId: deps.correlationId,
   });
   return { outcome: "deferred", reason, providerOrderId: intent.id, externalLineId: null };
@@ -299,7 +300,7 @@ async function markUnknownFor(
     externalOrderId: line?.id ?? null,
     lastError: reason,
     retryCount: retry,
-    nextRetryAt: nextRetryAt(nowMs, retry),
+    nextRetryAt: nextRetryAt(nowMs, retry, RESILIENCE_JITTER_RATIO),
     responsePayload: line ? safePayload(line) : undefined,
     correlationId: deps.correlationId,
   });

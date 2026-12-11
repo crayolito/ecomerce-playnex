@@ -3,6 +3,7 @@ import type { Queryable } from "../../entrega/data/db";
 import type { ZonaMovieClient } from "../ports/zonamovie-client";
 import { buildDeliveryContent, normalizeLine, type NormalizedLine } from "../domain/zonamovie-shape";
 import { nextRetryAt } from "../domain/reconcile-window";
+import { RESILIENCE_JITTER_RATIO } from "../domain/resilience";
 import { saveIntent, type ProviderIntent } from "../data/provider-orders";
 import { insertProviderAudit } from "../data/audit";
 import { completeProviderDelivery } from "../../entrega/application/complete-provider-delivery";
@@ -148,7 +149,7 @@ async function markPending(
       status,
       lastError: reason,
       retryCount: retry,
-      nextRetryAt: nextRetryAt(nowMs, retry),
+      nextRetryAt: nextRetryAt(nowMs, retry, RESILIENCE_JITTER_RATIO),
       correlationId: deps.correlationId,
     }),
   );

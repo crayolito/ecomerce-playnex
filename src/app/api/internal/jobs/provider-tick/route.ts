@@ -24,8 +24,12 @@ function secretsEqual(a: string, b: string): boolean {
 /**
  * Tick de proveedores sin webhooks (Z4): sondeo y reintento de intents.
  * Auth: Bearer CRON_SECRET (timing-safe) + advisory lock por proveedor.
+ * `?provider=` opcional (default `zonamovie`); cada proveedor corre en su
+ * propio lock y con su propio breaker/edad máxima (0015).
  */
 export async function POST(req: Request): Promise<Response> {
+  const providerParam = new URL(req.url).searchParams.get("provider") ?? "";
+  const provider = /^[a-z][a-z0-9_]{1,31}$/.test(providerParam) ? providerParam : "zonamovie";
   const expected = (process.env.CRON_SECRET ?? "").trim();
   if (!expected) {
     return toProblemResponse(new BusinessError(INTERNAL_TICK_UNAUTHORIZED), {
@@ -43,6 +47,7 @@ export async function POST(req: Request): Promise<Response> {
   try {
     const result = await runProviderTick({
       db: getPool(),
+      provider,
       correlationId: newCorrelationId(),
     });
     if (!result.locked) {
