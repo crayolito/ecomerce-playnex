@@ -11,7 +11,7 @@
 | `spec.md` | Escrito v2 — **aprobación DEV PENDIENTE** |
 | `design.md` | Escrito v2 — **aprobación DEV PENDIENTE** |
 | `tasks.md` | Escrito v2 — apply **BLOQUEADO** por NV-Z y NV-1…NV-7 |
-| Código / migración `0008` | **No empezado** (fuera de esta sesión) |
+| Código / migración `0008` | `0008` y el cliente ZonaMovie ya están en `feat/proveedores-apply`; probe de Vemper en `feat/vemper-apply` |
 | `sdd-gate approve specs/vemper` | **NO sellado** |
 | Aprobación DEV | **PENDIENTE** |
 
@@ -86,9 +86,37 @@ La v1 (2026-12-03) se escribió antes de que Entrega `0007`, Pagos `0005` y Admi
 
 Residual (no bloquea): tope horario exacto de contraseñas, límite por minuto y largo máximo de `notes`.
 
-### Vemper — NO VERIFICADO (`NV-1…NV-7`)
+### Vemper — contrato verificado (`docs/proveedores/vemper-api.md`, 2026-12-10)
 
-Sin cambios respecto de la v1 (ver `spec.md` §7). Todas se resuelven en **U0** con llamadas de **solo lectura** que ejecuta el usuario.
+> Evidencia: `docs/proveedores/vemper-samples.md` (probe de solo lectura: 4 GET, 1 req/s, sin crear pedidos) +
+> documentación pública v2.1 (`https://vemper.games/api-docs`). Contrato destilado en `docs/proveedores/vemper-api.md`.
+
+| NV | Estado | Evidencia / qué falta |
+|---|---|---|
+| **NV-5** auth | **CERRADO** | Par obligatorio `X-API-Key` + `X-Secret-Key`; base `https://api.vemper.games/api/v2`. `GET /balance` → 200 con el par. |
+| **NV-2** payload create | **CERRADO (doc)** | `{ order_id, products:[{ price_id, quantity, additional_fields? }] }`; se usa `price_id`, no `product_id`. |
+| **NV-4** campo por producto | **CERRADO (runtime)** | `additional_fields_required` real: `player_id` y `server_id` (**snake_case**), no los labels `"User ID"`/`"Server"` de la doc. |
+| **NV-3** rate limit | **CERRADO (parcial)** | `x-ratelimit-limit`: 30 (`/balance`), 100 (`/products`); 429 con `Retry-After`. Cuota exacta de `GET /orders/:id`: **abierta**, no bloquea el adapter (backoff con tope). |
+| **NV-1** ids | **ABIERTO (runtime)** | Create devuelve `order.id` **y** `order.external_order_id`; la doc sondea con `external_order_id` pero su curl no lo aclara. Se implementa con el valor devuelto y se confirma con una orden real. |
+| **NV-6** firma webhook | **ABIERTO (runtime)** | Doc: `X-Webhook-Signature: sha256=<hex>`, HMAC-SHA256. **La doc se contradice sobre qué se firma** (body crudo vs re-serializado); se implementa body crudo (INV-6) y se verifica con el primer webhook real. |
+| **NV-7** payload eventos | **CERRADO (doc)** | `order.completed` / `order.failed` con `order_id`, `order_uuid`, `status`, `items[]`, `gift_cards[]`; sin id de evento ⇒ `event_id = <order_id>:<status>`. |
+
+#### Discrepancias documentación ↔ API real (afectan la implementación)
+
+1. **Envelope**: la doc dice `{ success, … }`; la API devuelve **`{ data: … }`** (verificado en balance, products y categories).
+2. **Keys de campos adicionales**: `player_id`/`server_id` reales vs `"User ID"`/`"Server"` documentados.
+3. **Imágenes con `http://`**: la allowlist SSRF exige HTTPS → se reescribe el esquema en hosts de confianza o se omite la imagen.
+4. **Saldo de la cuenta: 0.49 USD** → el sync marcará saldo bajo y la vista fail-closed ocultará las variantes hasta recargar.
+5. **Idempotencia por `order_id` sin ventana documentada** → `provider_accounts.idempotency_window_seconds = NULL` para Vemper (AC-V43: sin reconciliación preventiva).
+
+#### Credenciales en el entorno del probe
+
+`VEMPER_API_KEY` y `VEMPER_SECRET_KEY` **presentes**; `VEMPER_WEBHOOK_SECRET` **vacía** (hay que fijarla al
+configurar el webhook: si se omite, el proveedor genera un secreto que no conocemos). La base URL **no** está
+en `.env.local`: se pasa al probe por entorno y debe agregarse a la config del deploy.
+
+Ninguna NV se marca como cerrada por inferencia: la forma del string de la llave no se usó como evidencia.
+
 
 ### Decisiones de producto pendientes
 
@@ -176,12 +204,13 @@ reintentos. El límite real de la clave sigue sin documentarse (residual ya anot
 
 ## Qué falta
 
-1. DEV revisa y aprueba `spec.md` + `design.md` (D-1…D-7).
-2. Aprobar las **enmiendas A-1/A-2/A-3** en `specs/entrega-chat`.
-3. Ejecutar **U0** (Vemper) y **Z0** (ZonaMovie) de verificación sólo lectura y cerrar `NV-*`.
-4. Cargar `provider_accounts` real (saldo, umbral, tasa) cuando el dev aporte los valores.
-5. Sellamiento del gate por el DEV: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/vemper` — **no lo sella el agente**.
-6. Apply en sesión nueva, por unidades, **ZonaMovie primero**.
+1. **DEV:** confirmar `GET /orders/:id` (`id` vs `external_order_id`) y la firma real del webhook con una orden/webhook de prueba. Es lo único que queda abierto de NV-1/NV-6.
+2. **DEV:** agregar `VEMPER_API_BASE_URL=https://api.vemper.games/api/v2` al entorno del deploy (hoy no está en `.env.local`) y fijar `VEMPER_WEBHOOK_SECRET` al configurar el webhook.
+3. **Recargar el saldo de Vemper**: 0.49 USD. Con saldo bajo la vista fail-closed oculta sus variantes.
+4. DEV revisa y aprueba `spec.md` + `design.md` (D-1…D-7).
+5. Aprobar las **enmiendas A-1/A-2/A-3** en `specs/entrega-chat`.
+6. Cargar `provider_accounts` real (umbral y tasa) cuando el dev aporte los valores.
+7. Sellamiento del gate por el DEV: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/vemper` — **no lo sella el agente**.
 
 ---
 
