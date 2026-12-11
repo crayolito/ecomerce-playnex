@@ -97,7 +97,7 @@ export async function saveProviderBalance(
   );
 }
 
-/** Habilita/deshabilita un proveedor (AC-V46: sin premiso de credenciales queda oculto). */
+/** Habilita/deshabilita un proveedor (AC-V46: sin permiso de credenciales queda oculto). */
 export async function setProviderEnabled(
   db: Queryable,
   provider: string,
@@ -108,4 +108,60 @@ export async function setProviderEnabled(
     [provider, enabled],
   );
   return (result.rowCount ?? 0) > 0;
+}
+
+/**
+ * ALTA (registro) de un proveedor en `provider_accounts` (AC-V32). La pantalla
+ * admin es dirigida por registro: sólo operan los proveedores con fila acá.
+ * Idempotente por `provider`; nace `enabled=false` y sin saldo (fail-closed).
+ * El saldo lo escribe el sync: este alta nunca pisa `balance_amount`.
+ */
+export async function upsertProviderAccount(
+  db: Queryable,
+  input: {
+    provider: string;
+    displayName: string;
+    costCurrency: "USD" | "CREDITS";
+    creditsUsdRate?: string | null;
+    hasWebhooks?: boolean;
+    idempotencyWindowSeconds?: number | null;
+    syncIntervalMinutes?: number;
+  },
+): Promise<ProviderAccount> {
+  if (!/^[a-z][a-z0-9_]{1,31}$/.test(input.provider)) {
+    throw new Error("provider inválido (^[a-z][a-z0-9_]{1,31}$)");
+  }
+  if (input.costCurrency === "CREDITS" && (input.creditsUsdRate ?? null) === null) {
+    throw new Error("cost_currency=CREDITS exige credits_usd_rate (ck_provider_accounts_rate)");
+  }
+  const result = await db.query<Row>(
+    `INSERT INTO provider_accounts
+       (provider, display_name, enabled, cost_currency, credits_usd_rate,
+        has_webhooks, idempotency_window_seconds, sync_interval_minutes)
+     VALUES ($1, $2, false, $3, $4, $5, $6, $7)
+     ON CONFLICT (provider) DO UPDATE SET
+       display_name = EXCLUDED.display_name,
+       cost_currency = EXCLUDED.cost_currency,
+       credits_usd_rate = COALESCE(EXCLUDED.credits_usd_rate, provider_accounts.credits_usd_rate),
+       has_webhooks = EXCLUDED.has_webhooks,
+       idempotency_window_seconds = COALESCE(EXCLUDED.idempotency_window_seconds, provider_accounts.idempotency_window_seconds),
+       sync_interval_minutes = EXCLUDED.sync_interval_minutes,
+       updated_at = now()
+     RETURNING provider, display_name, enabled, cost_currency, credits_usd_rate,
+       balance_amount, low_balance_threshold, balance_checked_at, low_balance_alerted_at,
+       sync_interval_minutes, stale_after_intervals, has_webhooks,
+       idempotency_window_seconds, updated_at`,
+    [
+      input.provider,
+      input.displayName,
+      input.costCurrency,
+      input.creditsUsdRate ?? null,
+      input.hasWebhooks ?? false,
+      input.idempotencyWindowSeconds ?? null,
+      input.syncIntervalMinutes ?? 15,
+    ],
+  );
+  const row = result.rows[0];
+  if (!row) throw new Error("provider_accounts upsert sin fila de retorno");
+  return toAccount(row);
 }

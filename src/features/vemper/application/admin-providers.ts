@@ -11,6 +11,7 @@ import {
   loadMirrorVariants,
   loadProviderAccounts,
   updateProviderSettings,
+  upsertProviderAccountRow,
   type AdminMirrorVariant,
   type AdminProviderAccount,
 } from "../data/admin-providers";
@@ -53,6 +54,60 @@ export async function getAdminProviders(deps: AdminDeps): Promise<ActionResult<A
       variants[account.provider] = await loadMirrorVariants(db, account.provider, 50);
     }
     return { accounts, runs, variants, asOf: new Date().toISOString() };
+  });
+}
+
+/** `numeric(14,6)` serializado; obligatoria si `cost_currency='CREDITS'`. */
+const creditsRate = z.string().trim().regex(/^\d{1,8}(\.\d{1,6})?$/, "tasa inválida").nullable();
+/** Ventana de idempotencia del proveedor (segundos); NULL = sin ventana corta. */
+const idempotencyWindow = z.number().int().positive().max(86_400).nullable();
+
+export const providerRegistrationSchema = z
+  .strictObject({
+    provider: providerId,
+    displayName: z.string().trim().min(1).max(80),
+    costCurrency: z.enum(["USD", "CREDITS"]),
+    creditsUsdRate: creditsRate.optional(),
+    hasWebhooks: z.boolean().optional(),
+    idempotencyWindowSeconds: idempotencyWindow.optional(),
+    syncIntervalMinutes: z.number().int().positive().max(1440).optional(),
+  })
+  .refine(
+    (value) => value.costCurrency !== "CREDITS" || (value.creditsUsdRate ?? null) !== null,
+    { message: "CREDITS exige creditsUsdRate", path: ["creditsUsdRate"] },
+  );
+
+/**
+ * ALTA (registro) de un proveedor: crea la fila en `provider_accounts` que
+ * habilita la pantalla y el sync para ese `provider`. Fail-closed: nace
+ * `enabled=false`, sin saldo ni umbral; el sync y el admin completan el resto.
+ */
+export async function registerProvider(
+  deps: AdminDeps,
+  raw: unknown,
+): Promise<ActionResult<{ provider: string; enabled: boolean }>> {
+  return runAdminMutation(deps, raw, {
+    action: "provider.register",
+    entityType: "provider",
+    invalidate: null,
+    schema: providerRegistrationSchema,
+    mutate: async (client, input) => {
+      const account = await upsertProviderAccountRow(client, {
+        provider: input.provider,
+        displayName: input.displayName,
+        costCurrency: input.costCurrency,
+        creditsUsdRate: input.creditsUsdRate ?? null,
+        hasWebhooks: input.hasWebhooks ?? false,
+        idempotencyWindowSeconds: input.idempotencyWindowSeconds ?? null,
+        syncIntervalMinutes: input.syncIntervalMinutes ?? 15,
+      });
+      return {
+        entityId: input.provider,
+        before: null,
+        after: { displayName: account.displayName, costCurrency: account.costCurrency },
+        data: { provider: account.provider, enabled: account.enabled },
+      };
+    },
   });
 }
 
