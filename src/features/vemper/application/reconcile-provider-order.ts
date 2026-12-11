@@ -4,6 +4,7 @@ import type { VemperWorkMethods, WorkClient } from "../ports/work-client";
 import { buildDeliveryContent, normalizeLine, type NormalizedLine } from "../domain/zonamovie-shape";
 import { nextRetryAt } from "../domain/reconcile-window";
 import { RESILIENCE_JITTER_RATIO } from "../domain/resilience";
+import { UNKNOWN_MAX_INTENTS } from "../domain/reconcile-window";
 import { saveIntent, type ProviderIntent } from "../data/provider-orders";
 import { insertProviderAudit } from "../data/audit";
 import { completeProviderDelivery } from "../../entrega";
@@ -232,6 +233,26 @@ async function markPending(
   status: "unknown",
 ): Promise<void> {
   const retry = intent.retryCount + 1;
+  // Agotamiento (7.2): con la escala de backoff recorrida el encargo deja de
+  // sondearse y pasa a `failed` con alerta deduplicada; entra a la cola admin.
+  if (status === "unknown" && retry >= UNKNOWN_MAX_INTENTS) {
+    await withTx(deps, async (c) => {
+      await saveIntent(c, intent.id, {
+        status: "failed",
+        lastError: `sin respuesta del proveedor tras ${retry} intentos: ${reason}`,
+        retryCount: retry,
+        nextRetryAt: null,
+        correlationId: deps.correlationId,
+      });
+      await insertProviderAudit(c, {
+        action: "provider.fulfillment.failed",
+        entityType: "provider_order",
+        entityId: intent.id,
+        after: { reason: "max_intents", retry, correlationId: deps.correlationId },
+      });
+    });
+    return;
+  }
   await withTx(deps, (c) =>
     saveIntent(c, intent.id, {
       status,

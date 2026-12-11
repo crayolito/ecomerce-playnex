@@ -48,6 +48,9 @@ export function nextRetryDelayMs(retryCount: number): number {
   return RETRY_BACKOFF_MINUTES[index] * 60_000;
 }
 
+/** Agotamiento (7.2): recorrido completa la escala de backoff ⇒ encargo `failed`. */
+export const UNKNOWN_MAX_INTENTS = RETRY_BACKOFF_MINUTES.length;
+
 export function nextRetryAt(nowMs: number, retryCount: number, jitterRatio = 0, random = Math.random): Date {
   const base = nextRetryDelayMs(retryCount);
   const jitter = jitterRatio > 0 ? 1 + (random() * 2 - 1) * jitterRatio : 1;

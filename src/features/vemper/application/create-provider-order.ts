@@ -11,8 +11,10 @@ import {
   decideFulfillmentAction,
   httpIdempotencyKey,
   nextRetryAt,
+  UNKNOWN_MAX_INTENTS,
 } from "../domain/reconcile-window";
 import { RESILIENCE_JITTER_RATIO } from "../domain/resilience";
+import { alertProviderFulfillmentFailed } from "./raise-alerts";
 import { getProviderAccount } from "../data/provider-accounts";
 import {
   claimIntent,
@@ -435,6 +437,29 @@ async function markUnknownFor(
   nowMs: number,
 ): Promise<CreateProviderOrderResult> {
   const retry = intent.retryCount + 1;
+  // Agotamiento (7.2): escala de backoff recorrida ⇒ `failed` con alerta
+  // deduplicada (una fila en la cola admin, no una por corrida del tick).
+  if (retry >= UNKNOWN_MAX_INTENTS) {
+    await saveIntent(deps.db, intent.id, {
+      status: "failed",
+      lastError: `sin respuesta del proveedor tras ${retry} intentos: ${reason}`,
+      retryCount: retry,
+      nextRetryAt: null,
+      correlationId: deps.correlationId,
+    });
+    await alertProviderFulfillmentFailed(deps.db, {
+      providerOrderId: intent.id,
+      reason: "max_intents",
+      retry,
+      correlationId: deps.correlationId,
+    });
+    return {
+      outcome: "failed",
+      reason,
+      providerOrderId: intent.id,
+      externalLineId: line?.id ?? null,
+    };
+  }
   await saveIntent(deps.db, intent.id, {
     status: "unknown",
     externalOrderId: line?.id ?? null,
