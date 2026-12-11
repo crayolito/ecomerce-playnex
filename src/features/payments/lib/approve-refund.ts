@@ -64,8 +64,9 @@ export async function approveRefundRequest(
     user_id: string | null;
     guest_email: string | null;
     user_email: string | null;
+    public_code: string;
   }>(
-    `SELECT o.id, o.user_id, o.guest_email, u.email AS user_email
+    `SELECT o.id, o.user_id, o.guest_email, o.public_code, u.email AS user_email
      FROM orders o
      LEFT JOIN users u ON u.id = o.user_id
      WHERE o.id = $1
@@ -160,6 +161,7 @@ export async function approveRefundRequest(
       refundId: refund.id,
       status: "done",
       to,
+      orderCode: order.public_code,
     });
     return {
       refundId: refund.id,
@@ -196,6 +198,7 @@ export async function approveRefundRequest(
     refundId: refund.id,
     status: "approved",
     to,
+    orderCode: order.public_code,
   });
   return {
     refundId: refund.id,

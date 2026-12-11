@@ -2,9 +2,8 @@
  * AC-R-10b/10c: outbox de estado del reembolso en `jobs` (misma TX, dedup por
  * `refund:<id>:<status>`, payload sin motivo interno ni tokens).
  *
- * NOTA (dependencia #5 de tasks.md): el worker real y la plantilla
- * `pagos.refund_state` son de Checkout y todavía no existen. Acá se prueba el
- * contrato del outbox; el consumo se declara bloqueado en el cierre de la fase.
+ * El consumo lo hace el worker de Checkout (`runRefundEmailTick`) con la
+ * plantilla `pagos.refund_state`; acá se fija el contrato del outbox.
  */
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -59,6 +58,7 @@ async function seedUser(c: PoolClient, role = "customer"): Promise<string> {
 
 type Fixture = {
   orderId: string;
+  orderCode: string;
   paymentId: string;
   itemId: string;
   conversationId: string;
@@ -72,13 +72,13 @@ async function seedFixture(
 ): Promise<Fixture> {
   await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'qr_bob'`);
   const hash = createHash("sha256").update(randomUUID()).digest();
-  const order = await c.query<{ id: string }>(
+  const order = await c.query<{ id: string; public_code: string }>(
     `INSERT INTO orders (
        user_id, buyer_type, access_token_hash, status, currency, subtotal,
        discount_total, total, expires_at, price_audience, fx_rate_to_bob
      ) VALUES ($1, 'customer', $2, 'paid', 'BOB', $3::numeric, 0, $3::numeric,
                now() + interval '20 minutes', 'client', 6.960000)
-     RETURNING id`,
+     RETURNING id, public_code`,
     [userId, hash, total],
   );
   const orderId = order.rows[0].id;
@@ -118,6 +118,7 @@ async function seedFixture(
   );
   return {
     orderId,
+    orderCode: order.rows[0].public_code,
     paymentId: payment.rows[0].id,
     itemId: item.rows[0].id,
     conversationId: conversation.rows[0].id,
@@ -166,12 +167,15 @@ test(
       assert.equal(jobs.length, 1);
       assert.equal(jobs[0].dedup_key, `refund:${result.refundId}:requested`);
       assert.deepEqual(Object.keys(jobs[0].payload).sort(), [
+        "orderCode",
         "refundId",
         "status",
         "template",
         "to",
       ]);
       assert.equal(jobs[0].payload.to, fixture.userEmail);
+      // Sin el código de pedido el correo no dice de qué compra habla.
+      assert.equal(jobs[0].payload.orderCode, fixture.orderCode);
     });
   },
 );
@@ -214,6 +218,7 @@ test(
         ].sort(),
       );
       for (const job of jobs) {
+        assert.equal(job.payload.orderCode, fixture.orderCode, job.dedup_key ?? "");
         const serialized = JSON.stringify(job.payload);
         assert.ok(!serialized.includes("motivo interno"));
         assert.ok(!("reason" in job.payload));

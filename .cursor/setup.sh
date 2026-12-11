@@ -7,6 +7,13 @@ command -v node >/dev/null || { echo "✖ Falta Node ≥18."; exit 1; }
 
 git config core.hooksPath .cursor/githooks
 chmod +x .cursor/githooks/* .cursor/setup.sh 2>/dev/null || true
+# El chmod de arriba es solo en disco: el bit viaja en el índice (100755) o no
+# viaja. Si algún hook quedó 100644, todo clon/CI arranca con el gate apagado.
+if git ls-files -s .cursor/githooks 2>/dev/null | grep -q '^100644'; then
+  git update-index --chmod=+x .cursor/githooks/* 2>/dev/null \
+    && echo "✓ modo +x de los hooks registrado en git (stagealo para que viaje)" \
+    || echo "⚠ hooks en 100644 en el índice: git update-index --chmod=+x .cursor/githooks/*"
+fi
 
 grep -qx '.sdd/' .gitignore 2>/dev/null || printf '\n# SDD receipt (local, no se commitea)\n.sdd/\n' >> .gitignore
 mkdir -p specs decisions

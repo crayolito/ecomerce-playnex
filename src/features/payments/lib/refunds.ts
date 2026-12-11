@@ -44,10 +44,11 @@ export async function createRefund(
     status: string;
     guest_email: string | null;
     user_email: string | null;
+    public_code: string;
   }>(
     `SELECT o.id, o.user_id, o.currency, o.status,
             o.fx_rate_to_bob::text AS fx_rate_to_bob,
-            o.guest_email, u.email AS user_email
+            o.guest_email, o.public_code, u.email AS user_email
      FROM orders o
      LEFT JOIN users u ON u.id = o.user_id
      WHERE o.id = $1
@@ -152,6 +153,7 @@ export async function createRefund(
             refundId: existing.id,
             status: "done",
             to,
+            orderCode: order.public_code,
           });
         }
       }
@@ -187,7 +189,7 @@ export async function createRefund(
       });
       await insertDoneAudit(db, { refundId, before: null });
       if (to) {
-        await enqueueRefundStateJob(db, { refundId, status: "done", to });
+        await enqueueRefundStateJob(db, { refundId, status: "done", to, orderCode: order.public_code });
       }
       totalCents += toCents(line.amountBob);
       lastRefundId = refundId;
@@ -207,7 +209,7 @@ export async function createRefund(
       const refundId = inserted.rows[0].id;
       await insertDoneAudit(db, { refundId, before: null });
       if (to) {
-        await enqueueRefundStateJob(db, { refundId, status: "done", to });
+        await enqueueRefundStateJob(db, { refundId, status: "done", to, orderCode: order.public_code });
       }
       totalCents += toCents(line.amountBob);
       lastRefundId = refundId;
@@ -223,7 +225,7 @@ export async function createRefund(
     );
     const refundId = inserted.rows[0].id;
     if (to) {
-      await enqueueRefundStateJob(db, { refundId, status: "requested", to });
+      await enqueueRefundStateJob(db, { refundId, status: "requested", to, orderCode: order.public_code });
     }
     totalCents += toCents(line.amountBob);
     lastRefundId = refundId;
@@ -298,9 +300,10 @@ export async function adminMarkRefundDone(
     destination: string;
     guest_email: string | null;
     user_email: string | null;
+    public_code: string;
   }>(
     `SELECT r.id, r.status, r.destination,
-            o.guest_email, u.email AS user_email
+            o.guest_email, o.public_code, u.email AS user_email
      FROM refunds r
      JOIN orders o ON o.id = r.order_id
      LEFT JOIN users u ON u.id = o.user_id
@@ -347,6 +350,7 @@ export async function adminMarkRefundDone(
       refundId: row.id,
       status: "done",
       to,
+      orderCode: row.public_code,
     });
   }
 

@@ -56,11 +56,11 @@ after(async () => {
   if (sharedPool) await sharedPool.end();
 });
 
-/** IP única por caso: el rate limit en memoria comparte mapa entre tests. */
+/** IP única y sin reciclado: el rate limit comparte mapa en memoria por proceso. */
 let ipCounter = 0;
 function nextIp(): string {
   ipCounter += 1;
-  return `198.51.100.${(ipCounter % 250) + 1}`;
+  return `198.51.${Math.floor(ipCounter / 254) % 254}.${(ipCounter % 254) + 1}`;
 }
 
 type UserRow = { id: string; email: string };

@@ -6,6 +6,7 @@ import {
   type AdminDeps,
 } from "../data/admin-mutation";
 import {
+  readInventoryVariantOptions,
   readInventoryVariants,
   readStockUnits,
   type StockUnitRow,
@@ -44,6 +45,12 @@ export type InventoryDTO = {
 const pageSchema = z.strictObject({
   cursor: z.string().max(160).optional(),
   limit: z.number().int().min(1).max(100).default(50),
+  /** Búsqueda server-side por producto o variante (allowlist: solo el texto). */
+  q: z.string().trim().max(80).optional(),
+});
+
+const optionsSchema = z.strictObject({
+  limit: z.number().int().min(1).max(500).default(200),
 });
 
 const unitsSchema = z.strictObject({
@@ -97,6 +104,8 @@ function toUnitDTO(row: StockUnitRow): StockUnitDTO {
   };
 }
 
+export type InventoryVariantOptionDTO = { variantId: string; label: string };
+
 export type ListInventoryInput = z.input<typeof pageSchema>;
 export type ListStockUnitsInput = z.input<typeof unitsSchema>;
 
@@ -119,11 +128,39 @@ export async function listInventory(
     const page = await readInventoryVariants(db, {
       cursor: parsed.data.cursor ? decodeCursor(parsed.data.cursor) : undefined,
       limit: parsed.data.limit,
+      ...(parsed.data.q ? { q: parsed.data.q } : {}),
     });
     return {
       items: page.items.map(toVariantDTO),
       nextCursor: page.nextCursor ? encodeCursor(page.nextCursor) : null,
     };
+  });
+}
+
+/**
+ * Opciones del import: catálogo `own_stock` completo (hasta 200), para no
+ * limitar el selector a la página de inventario que el admin tenga abierta.
+ */
+export async function listInventoryOptions(
+  deps: AdminDeps & { enterRequestScope?: () => Promise<void> },
+  input: unknown = {},
+): Promise<ActionResult<InventoryVariantOptionDTO[]>> {
+  await (deps.enterRequestScope ?? defaultEnterRequestScope)();
+  return runAdminRead(deps, "stock.inventory.options", async (db) => {
+    const parsed = optionsSchema.safeParse(input);
+    if (!parsed.success) {
+      const fields: Record<string, string[]> = {};
+      for (const issue of parsed.error.issues) {
+        const key = issue.path.length > 0 ? issue.path.join(".") : "_";
+        (fields[key] ??= []).push(issue.code);
+      }
+      throw new AdminValidationError(fields);
+    }
+    const rows = await readInventoryVariantOptions(db, { limit: parsed.data.limit });
+    return rows.map((row) => ({
+      variantId: row.variantId,
+      label: `${row.productTitle} · ${row.variantName}`,
+    }));
   });
 }
 

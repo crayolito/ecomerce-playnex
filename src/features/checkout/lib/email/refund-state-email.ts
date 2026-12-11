@@ -42,6 +42,8 @@ type RefundEmailPayload = {
   to: string;
   refundId: string;
   status: RefundJobStatus;
+  /** `orders.public_code`. Opcional: los jobs viejos no lo traen. */
+  orderCode?: string;
 };
 
 export type ClaimedRefundEmailJob = {
@@ -137,7 +139,9 @@ function parsePayload(payload: unknown): RefundEmailPayload | null {
   if (!to.includes("@") || to.length > 320 || !refundId) return null;
   if (typeof status !== "string" || !(status in STATUS_LABEL)) return null;
   if (raw.template !== TEMPLATE) return null;
-  return { template: TEMPLATE, to, refundId, status: status as RefundJobStatus };
+  const orderCodeRaw = typeof raw.orderCode === "string" ? raw.orderCode.trim() : "";
+  const orderCode = orderCodeRaw.length > 0 && orderCodeRaw.length <= 40 ? orderCodeRaw : undefined;
+  return { template: TEMPLATE, to, refundId, status: status as RefundJobStatus, ...(orderCode ? { orderCode } : {}) };
 }
 
 /** ¿Ese `dedup_key` ya se envió? `uq_jobs_dedup` solo cubre pending/processing. */
@@ -224,7 +228,10 @@ export async function runRefundEmailTick(input: {
       const sent = await input.emailPort.send({
         template: TEMPLATE,
         to: payload.to,
-        variables: { status: STATUS_LABEL[payload.status] },
+        variables: {
+          status: STATUS_LABEL[payload.status],
+          ...(payload.orderCode ? { orderCode: payload.orderCode } : {}),
+        },
         correlationId,
         idempotencyKey: job.dedupKey ?? `refund:${payload.refundId}:${payload.status}`,
       });

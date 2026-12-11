@@ -40,7 +40,8 @@ after(async () => {
 let ipCounter = 0;
 function nextIp(): string {
   ipCounter += 1;
-  return `203.0.113.${(ipCounter % 250) + 1}`;
+  // Dos octetos de contador: 250 IPs repetian bucket al pasar de 250 casos.
+  return `203.0.${Math.floor(ipCounter / 254) % 254}.${(ipCounter % 254) + 1}`;
 }
 
 async function insertUser(

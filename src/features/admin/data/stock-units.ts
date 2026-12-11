@@ -82,13 +82,20 @@ function toVariantRow(row: VariantDbRow): StockVariantRow {
  */
 export async function readInventoryVariants(
   db: DB,
-  input: { cursor?: StockVariantCursor; limit: number },
+  input: { cursor?: StockVariantCursor; limit: number; q?: string },
 ): Promise<{ items: StockVariantRow[]; nextCursor: StockVariantCursor | null }> {
   const params: unknown[] = [];
   let keyset = "";
+  let search = "";
+  // `strpos` en vez de `ILIKE '%…%'`: el `%`/`_` del usuario no es wildcard.
+  if (input.q) {
+    params.push(input.q);
+    search = ` AND (strpos(lower(p.title), lower($${params.length})) > 0
+                 OR strpos(lower(v.name), lower($${params.length})) > 0)`;
+  }
   if (input.cursor) {
     params.push(input.cursor.position, input.cursor.id);
-    keyset = ` AND (v.position, v.id) > ($1::int, $2::uuid)`;
+    keyset = ` AND (v.position, v.id) > ($${params.length - 1}::int, $${params.length}::uuid)`;
   }
   params.push(input.limit + 1);
 
@@ -109,7 +116,7 @@ export async function readInventoryVariants(
        LEFT JOIN counts c ON c.variant_id = v.id
       WHERE v.fulfillment_type = 'own_stock'
         AND v.deleted_at IS NULL
-        AND p.deleted_at IS NULL${keyset}
+        AND p.deleted_at IS NULL${search}${keyset}
       ORDER BY v.position ASC, v.id ASC
       LIMIT $${params.length}`,
     params,
@@ -122,6 +129,36 @@ export async function readInventoryVariants(
     items: page.map(toVariantRow),
     nextCursor: hasMore && last ? { position: last.position, id: last.variant_id } : null,
   };
+}
+
+/**
+ * Opciones del selector de importación: el catálogo completo de `own_stock`,
+ * no la página que el admin tenga cargada en pantalla.
+ */
+export async function readInventoryVariantOptions(
+  db: DB,
+  input: { limit: number },
+): Promise<Array<{ variantId: string; productTitle: string; variantName: string }>> {
+  const result = await db.query<{
+    variant_id: string;
+    product_title: string;
+    variant_name: string;
+  }>(
+    `SELECT v.id::text AS variant_id, p.title AS product_title, v.name AS variant_name
+       FROM product_variants v
+       JOIN products p ON p.id = v.product_id
+      WHERE v.fulfillment_type = 'own_stock'
+        AND v.deleted_at IS NULL
+        AND p.deleted_at IS NULL
+      ORDER BY p.title ASC, v.position ASC, v.id ASC
+      LIMIT $1`,
+    [input.limit],
+  );
+  return result.rows.map((row) => ({
+    variantId: row.variant_id,
+    productTitle: row.product_title,
+    variantName: row.variant_name,
+  }));
 }
 
 /**

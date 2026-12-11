@@ -10,7 +10,7 @@
 //       node .cursor/scripts/sync-kit.mjs https://github.com/vos/cursor-kit.git --dry
 import { execFileSync } from "node:child_process";
 import {
-  cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, chmodSync,
+  cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, chmodSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, relative, sep } from "node:path";

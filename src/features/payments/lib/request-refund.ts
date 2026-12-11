@@ -165,10 +165,11 @@ export async function requestRefund(
     fx_rate_to_bob: string;
     guest_email: string | null;
     user_email: string | null;
+    public_code: string;
   }>(
     `SELECT o.id, o.user_id, o.currency, o.status,
             o.fx_rate_to_bob::text AS fx_rate_to_bob,
-            o.guest_email, u.email AS user_email
+            o.guest_email, o.public_code, u.email AS user_email
      FROM orders o
      LEFT JOIN users u ON u.id = o.user_id
      WHERE o.id = $1
@@ -294,6 +295,11 @@ export async function requestRefund(
   }
 
   const refundId = outcome.id;
-  await enqueueRefundStateJob(db, { refundId, status: "requested", to });
+  await enqueueRefundStateJob(db, {
+    refundId,
+    status: "requested",
+    to,
+    orderCode: order.public_code,
+  });
   return { kind: "requested", refundId };
 }

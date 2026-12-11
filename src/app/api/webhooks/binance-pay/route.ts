@@ -1,15 +1,20 @@
 import { checkRateLimit } from "../../../../lib/rate-limit/memory-rate-limit";
+import { resolveClientIp } from "../../../../lib/net/client-ip";
 import { getPool } from "../../../../lib/db/pool";
 import { BusinessError, toProblemResponse } from "../../../../lib/errors/problem";
-import { FORBIDDEN, RATE_LIMITED } from "../../../../lib/errors/codes";
+import { internalFailure } from "../../../../lib/errors/internal-failure";
+import { RATE_LIMITED } from "../../../../lib/errors/codes";
 import { loadBinancePayConfig } from "../../../../features/payments/lib/binance-config";
 import { handleBinancePayWebhook } from "../../../../features/payments/lib/binance-webhook";
 
 export const runtime = "nodejs";
 
+const INSTANCE = "/api/webhooks/binance-pay";
+
 export async function POST(req: Request): Promise<Response> {
-  const ip =
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  // Fuente única: cuenta hops confiables desde la derecha. El extremo
+  // izquierdo de x-forwarded-for lo controla el cliente (rate limit evadible).
+  const ip = resolveClientIp(req) ?? "unknown";
   const rl = checkRateLimit({
     key: `webhook:binance:${ip}`,
     limit: 120,
@@ -19,14 +24,17 @@ export async function POST(req: Request): Promise<Response> {
     const err = new BusinessError(RATE_LIMITED);
     (err as BusinessError & { retryAfterSec: number }).retryAfterSec =
       rl.retryAfterSec;
-    return toProblemResponse(err, { instance: "/api/webhooks/binance-pay" });
+    return toProblemResponse(err, { instance: INSTANCE });
   }
 
   const config = loadBinancePayConfig();
   if (!config) {
-    return toProblemResponse(new BusinessError(FORBIDDEN), {
-      instance: "/api/webhooks/binance-pay",
-    });
+    // Config faltante = despliegue roto, no un problema de permisos del cliente.
+    return internalFailure(
+      INSTANCE,
+      "webhook_binance_config_missing",
+      new Error("BinancePay config missing"),
+    );
   }
 
   const signature =
@@ -53,11 +61,11 @@ export async function POST(req: Request): Promise<Response> {
       /* */
     }
     if (err instanceof BusinessError) {
-      return toProblemResponse(err, { instance: "/api/webhooks/binance-pay" });
+      return toProblemResponse(err, { instance: INSTANCE });
     }
-    return toProblemResponse(new BusinessError(FORBIDDEN), {
-      instance: "/api/webhooks/binance-pay",
-    });
+    // Falla inesperada: 500 para que el proveedor reintente (la TX ya volvió
+    // atrás) y log con correlationId para atar el incidente.
+    return internalFailure(INSTANCE, "webhook_binance_failed", err);
   } finally {
     client.release();
   }

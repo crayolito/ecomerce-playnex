@@ -30,6 +30,8 @@ export async function enqueueRefundStateJob(
     status: RefundNotificationStatus;
     /** users.email (registrado) u orders.guest_email (invitado). */
     to: string;
+    /** orders.public_code: sin esto el correo no dice de qué pedido habla. */
+    orderCode?: string | null;
   },
 ): Promise<void> {
   await db.query(
@@ -44,6 +46,7 @@ export async function enqueueRefundStateJob(
         to: input.to,
         refundId: input.refundId,
         status: input.status,
+        ...(input.orderCode ? { orderCode: input.orderCode } : {}),
       }),
       refundStateDedupKey(input.refundId, input.status),
     ],

@@ -13,7 +13,11 @@ import {
   resolveTestDatabaseUrl,
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
-import { listInventory, listStockUnits } from "../../src/features/admin/application/list-inventory.ts";
+import {
+  listInventory,
+  listInventoryOptions,
+  listStockUnits,
+} from "../../src/features/admin/application/list-inventory.ts";
 import { voidStockUnit } from "../../src/features/admin/application/void-stock-unit.ts";
 import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
 import { ERROR_HTTP_STATUS } from "../../src/lib/errors/codes.ts";
@@ -72,15 +76,18 @@ async function seedAdmin(c: PoolClient): Promise<SessionDTO> {
   return { userId, role: "admin" };
 }
 
-async function seedVariant(c: PoolClient): Promise<{ productId: string; variantId: string }> {
+async function seedVariant(
+  c: PoolClient,
+  opts: { title?: string; name?: string } = {},
+): Promise<{ productId: string; variantId: string }> {
   const product = await c.query<{ id: string }>(
     `INSERT INTO products (title, slug, status) VALUES ($1, $2, 'active') RETURNING id::text AS id`,
-    [`Producto ${randomUUID().slice(0, 8)}`, `p-${randomUUID()}`],
+    [opts.title ?? `Producto ${randomUUID().slice(0, 8)}`, `p-${randomUUID()}`],
   );
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (product_id, name, fulfillment_type, price_mode, list_price)
      VALUES ($1::uuid, $2, 'own_stock', 'fixed', 10) RETURNING id::text AS id`,
-    [product.rows[0].id, `Variante ${randomUUID().slice(0, 6)}`],
+    [product.rows[0].id, opts.name ?? `Variante ${randomUUID().slice(0, 6)}`],
   );
   return { productId: product.rows[0].id, variantId: variant.rows[0].id };
 }
@@ -249,6 +256,80 @@ test("listado: umbral desde store_settings y sin payload/hash en el DTO", { skip
     }
 
     const anonymous = await listInventory(depsFor(c, null), {});
+    assert.equal(anonymous.ok, false);
+    if (!anonymous.ok) assert.equal(anonymous.error.code, "UNAUTHENTICATED");
+  });
+});
+
+test("AC-INV-10: la búsqueda filtra en el servidor, sin comodines y con límite de largo", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const tag = randomUUID().slice(0, 8);
+    const gift = await seedVariant(c, { title: `Gift Card ${tag}`, name: `Digital ${tag}` });
+    const game = await seedVariant(c, { title: `Juego ${tag}`, name: `Steam ${tag}` });
+
+    const byTag = await listInventory(depsFor(c, admin), { q: tag, limit: 100 });
+    assert.equal(byTag.ok, true);
+    if (!byTag.ok) return;
+    // La base es compartida: se compara solo lo sembrado acá.
+    assert.deepEqual(
+      byTag.data.items.map((item) => item.variantId).sort(),
+      [gift.variantId, game.variantId].sort(),
+    );
+
+    const byProduct = await listInventory(depsFor(c, admin), { q: `gift card ${tag.toUpperCase()}`, limit: 100 });
+    assert.equal(byProduct.ok, true);
+    if (!byProduct.ok) return;
+    assert.deepEqual(byProduct.data.items.map((item) => item.variantId), [gift.variantId], "case-insensitive por título");
+
+    const byVariant = await listInventory(depsFor(c, admin), { q: `steam ${tag}`, limit: 100 });
+    assert.equal(byVariant.ok, true);
+    if (!byVariant.ok) return;
+    assert.deepEqual(byVariant.data.items.map((item) => item.variantId), [game.variantId], "también busca por nombre de variante");
+
+    // `%` y `_` son texto, no comodines de SQL.
+    const wildcard = await listInventory(depsFor(c, admin), { q: "%", limit: 100 });
+    assert.equal(wildcard.ok, true);
+    if (!wildcard.ok) return;
+    assert.deepEqual(wildcard.data.items, []);
+
+    const tooLong = await listInventory(depsFor(c, admin), { q: "x".repeat(81), limit: 100 });
+    assert.equal(tooLong.ok, false);
+    if (!tooLong.ok) assert.equal(tooLong.error.code, "VALIDATION_FAILED");
+  });
+});
+
+test("AC-INV-3: el selector del import trae el catálogo completo, no la página visible", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const tag = randomUUID().slice(0, 8);
+    const late = await seedVariant(c, { title: `Zzz ${tag}`, name: "Última" });
+
+    // Con paginación de 1, la variante sembrada queda fuera de la primera página.
+    const firstPage = await listInventory(depsFor(c, admin), { limit: 1 });
+    assert.equal(firstPage.ok, true);
+    if (!firstPage.ok) return;
+    assert.equal(
+      firstPage.data.items.some((item) => item.variantId === late.variantId),
+      false,
+      "fixture: la variante no está en la primera página",
+    );
+
+    const options = await listInventoryOptions(depsFor(c, admin), { limit: 500 });
+    assert.equal(options.ok, true);
+    if (!options.ok) return;
+    const option = options.data.find((item) => item.variantId === late.variantId);
+    assert.ok(option, "el selector ve variantes fuera de la página cargada");
+    assert.equal(option.label, `Zzz ${tag} · Última`);
+    assert.deepEqual(Object.keys(option).sort(), ["label", "variantId"]);
+
+    const tooMany = await listInventoryOptions(depsFor(c, admin), { limit: 501 });
+    assert.equal(tooMany.ok, false);
+    if (!tooMany.ok) assert.equal(tooMany.error.code, "VALIDATION_FAILED");
+
+    const anonymous = await listInventoryOptions(depsFor(c, null), {});
     assert.equal(anonymous.ok, false);
     if (!anonymous.ok) assert.equal(anonymous.error.code, "UNAUTHENTICATED");
   });
