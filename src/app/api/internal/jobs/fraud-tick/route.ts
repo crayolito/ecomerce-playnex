@@ -29,6 +29,8 @@ export async function POST(req: Request): Promise<Response> {
       workerId: "fraud-tick",
       purgeDays: purgeDaysFromEnv(),
     });
+    // D-6: `locked` es "obtuve el lock"; sin él no hay trabajo ⇒ no-op explícito.
+    if (!tick.locked) return Response.json({ skipped: "locked" }, { status: 200 });
     return Response.json({ data: tick });
   } catch (err) {
     if (err instanceof BusinessError) {
