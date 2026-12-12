@@ -12,12 +12,18 @@
 - `src/features/vemper/**`
 - `tests/vemper/**`
 - `scripts/run-vemper-tests.mjs`
+- `scripts/vemper-smoke-create.mjs`
+- `scripts/verify-provider-scalability.mjs`
+- `scripts/env-set.mjs`
+- `scripts/env-set.test.mjs`
+- `scripts/stub-server-only-hooks.mjs`
+- `db/migrations/0015_proveedores_resiliencia.sql`
+- `src/app/api/webhooks/vemper/**`
+- `src/app/(admin)/admin/proveedores/**`
 - `docs/proveedores/**`
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
-
----
 
 ## 0. Qué cambió respecto de la v1 (2026-12-03)
 

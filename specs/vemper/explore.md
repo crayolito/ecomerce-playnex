@@ -7,8 +7,60 @@
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
 
 ---
+
+## Propiedades del cambio
+
+> Agregadas 2026-12-12 para el gate pre-push (señal `src/features/vemper/**` de la enmienda paths-gate). Responden las seis preguntas del agente `sdd-explore` sobre el cambio ya aplicado (merge `feat/vemper-apply`, `831626b..main`); las invariantes citadas son las del spec (§3.3 INV, §3.9 RES, §4 AC-RES), que el código debe seguir cumpliendo.
+
+| Propiedad | Respuesta para este cambio |
+|---|---|
+| **Reversible** | **No trivialmente**: el merge deja migración aditiva `0015` (breaker/backoff/edad/ritmo en `provider_accounts`, `provider_orders`) y rutas de cron nuevas. Revertir el código no revierte el estado de BD: el camino inverso exige `down` de `0015` o conservar las columnas inertes. Riesgo mínimo MEDIO. |
+| **Quién consume** | **Sí — cruza contrato**: webhook entrante de Vemper (`POST /api/webhooks/vemper`, firma HMAC-SHA256, INV-6/7), API externa del proveedor consumida por nosotros (AC-V1…V4) y los ticks internos que el scheduler de ops invoca (D-11). Riesgo ALTO; paridad asegurada con vectores de firma (`tests/vemper/vemper-webhook.test.ts`) y mocks del contrato verificado de `docs/proveedores/vemper-api.md`. |
+| **Cuándo corre** | **Sí — recurrente**: `provider-sync` (15 min) y `provider-tick` (1 min) en el scheduler de ops (D-11, `src/app/api/internal/jobs/`), kick post-release (AC-OPS44) y cola `FOR UPDATE SKIP LOCKED` con lote ≤50. Proceso disparado por cron externo (no in-process); presupuesto por heartbeat de `provider_orders`/`provider_sync_runs`. Riesgo mínimo MEDIO (`jobs-scheduling.md` revisado). |
+| **Qué volumen** | La prueba de aceptación mide el volumen objetivo: ráfaga de **100 pedidos pagados** (AC-RES-1/2) y `EXPLAIN` con datos grandes (U1 de escalabilidad, `scripts/verify-provider-scalability.mjs`). Prod esperado: decenas de pedidos/día; la cola acota por lote (50) y `max_orders_per_minute` por proveedor. |
+| **Dinero / auth / datos sensibles** | **Sí**: saldo prepago y costo del proveedor (dinero — INV-2/3, saldo fail-closed), acciones admin privilegiadas (authz admin en `register-provider`, `update-provider-settings`, `resolve-provider-failure`) y firma de webhook (autenticidad). Riesgo ALTO aunque el diff sea chico. |
+| **Infra** | **Sí**: migración `0015` y dos rutas de cron con auth de doble secreto + `503 NOT_CONFIGURED` (U22 de `specs/ops`). BD de tests `playnex_vgate_test` local `127.0.0.1:5433` (`cluster_name=playnex-local-test`). Riesgo mínimo MEDIO (`database/SKILL.md` cargado). |
+
+Invariantes de resiliencia e idempotencia/webhook que el cambio debe preservar (fuente única: spec §3.9 y §4): **AC-RES-1..AC-RES-10** (cola Postgres, concurrencia/ritmo, backoff persistido, breaker, edad máxima con reembolso, reconciliar antes de reintentar, saldo fail-closed, comprador "procesando", webhook según doc verificada) e **INV-1** (sin HTTP dentro de TX), **INV-4/INV-5** (`UNIQUE(provider, idempotency_key)` + `uq_provider_orders_one_live`; transitorios no consumen intentos), **INV-6/INV-7** (firma sobre body crudo, `event_id = <provider>:<order_id>:<status>` dedup), **INV-15** (reconciliar antes de crear). Red de regresión: 183 tests en `tests/vemper/` con `--test-concurrency=1` (TX + índices únicos colisionan en paralelo, aprendido del ciclo C1–C10).
+
+## Memoria previa consultada
+
+Consultado con `mem_search` (proyecto Engram `playnexstore`, 2026-12-12) antes de editar; cada resultado se trajo completo con `mem_get_observation` antes de usarlo:
+
+- **#1686 (decision) — Proveedores v2: spec multi-proveedor (ZonaMovie primero)** → la decisión de arquitectura (`provider_accounts` por proveedor, vista fail-closed, reconciliación por `notes`, ZonaMovie antes que Vemper) que el apply implementó. Sigue vigente; este cambio no la reabre.
+- **#1693 (manual) — Vemper v2: contrato real verificado** → par `X-API-Key`+`X-Secret-Key`, envelope `{data:{...}}`, webhook `sha256=` sin id de evento, idempotencia por `order_id` sin ventana documentada. Explica los NV cerrados y las ramas `client.kind === "vemper"` del código aplicado.
+- **#1695 (manual) — Proveedores v2: apply Z2-Z5 + pantalla admin + throttle** → ZonaMovie ya está en `main` (cliente X-API-Key, sync de créditos, ventana 10 min). Explica el default `"zonamovie"` en tick/create y `adapters/zonamovie/`.
+- **#1696 (pattern) — U2 Vemper: cliente HTTP con par de llaves y sobre data** → patrón del adapter HTTP (`adapters/vemper/`, reintentos clasificados, registro en `provider_requests`).
+- **#1700 (decision) — Ciclo Vemper C1–C10 cerrado (resiliencia + U5/U6/U7)** → describe exactamente el contenido que este ciclo debe validar en el gate: cola SKIP LOCKED, breaker persistido, edad máxima, backoff+jitter, webhook firma cruda, cola admin por chat; 183 tests y `--test-concurrency=1`.
+- **#1701 (manual) — Ops: sello y commit e2788d2** → `main` ya trae los ticks `provider-sync`/`provider-tick` registrados (D-11) y la auth de doble secreto; explica las rutas `src/app/api/internal/jobs/` presentes en el rango del push.
+- **#1699 (session summary) — Fusionar 8 enmiendas aprobadas** → origen de la señal `src/features/vemper/**` en `sdd.paths.json` (commit `b93ae77`, enmienda paths-gate) y de los re-sellos del 2026-12-12.
+
+Búsquedas sin resultado relevante (FTS AND estricto): `"vemper proveedores fulfillment webhook resiliencia"` y `"gate paths sello spec pre-push enmienda"` devolvieron 0; el recall útil vino de las búsquedas ampliadas listadas arriba. Engram disponible y sin contradicciones con el repo (el repo gana).
+
+## Blast radius (codegraph)
+
+Índice propio del worktree (`codegraph init` + `codegraph index`: 11.862 nodos, 30.306 edges, 2026-12-12; el recibo también corre `codegraph index` como gate `index`). Salida real de `codegraph_explore` sobre los símbolos públicos de `src/features/vemper`:
+
+| Símbolo público | Dependientes reales (callers) | Tests que lo cubren |
+|---|---|---|
+| `runProviderTick` (`infra/tick.ts`) | `src/app/api/internal/jobs/fulfillment-tick/route.ts`, `src/app/api/internal/jobs/provider-tick/route.ts` | `tests/vemper/load-resilience.test.ts` |
+| `createProviderOrder` (`application/create-provider-order.ts`) | `retry-pending-orders.ts` (5 callers) | `tests/vemper/create-provider-order.test.ts`, `tests/vemper/vemper-fulfillment.test.ts` |
+| `handleVemperWebhook` (`application/handle-webhook.ts`) | `src/app/api/webhooks/vemper/route.ts` (3 callers) | `tests/vemper/vemper-webhook.test.ts` |
+| `ProviderIntent` (`data/provider-orders.ts`) | 18 callers internos (create/reconcile/data) | `tests/vemper/create-provider-order.test.ts`, `tests/vemper/reconcile-provider-order.test.ts` +1 |
+| `ProviderSyncRun` (`data/provider-sync-runs.ts`) | `application/admin-providers.ts`, `components/admin-provider-card.tsx` (8 callers) | `tests/vemper/admin-providers.test.ts` |
+| `ProviderAccount` (`data/provider-accounts.ts`) | `application/sync-catalog.ts` y data (9 callers) | `tests/vemper/sync-catalog.test.ts`, `tests/vemper/vemper-sync.test.ts` +1 |
+| `ProviderRequestRecord` (`data/provider-requests.ts`) | `adapters/vemper/http-vemper-client.ts`, `adapters/zonamovie/http-zonamovie-client.ts` | `tests/vemper/vemper-client.test.ts`, `tests/vemper/zonamovie-client.test.ts` |
+
+Barrels de entrega (el merge tocó `src/features/{entrega,admin,account}/index.ts`); la dirección de dependencia es **siempre vemper → vecino**, nunca al revés:
+
+- `src/features/entrega/index.ts` (`Queryable`, `rowsAffected`, `completeProviderDelivery`): consumido por ≥10 archivos de vemper (`application/*` y `data/*`). `completeProviderDelivery` es la terminal de entrega del proveedor (INV-4/14).
+- `src/features/admin` (`runAdminMutation`/`runAdminRead`/`ActionResult`/`AdminDeps` desde `admin/data`; `adminDeps` desde `admin-runtime`): consumido por `application/admin-failures.ts`, `application/admin-providers.ts` y las tres actions privilegiadas.
+- `src/features/account/index.ts` (`StatusBadge` + iconos): consumido por `src/app/(admin)/admin/proveedores/fallos/page.tsx` y los componentes `admin-failures-view`, `admin-provider-card`, `admin-proveedores-view`.
+
+Consumidores externos de símbolos de vemper fuera de la feature: solo las dos rutas de jobs, la ruta de webhook y la página admin `/admin/proveedores/fallos` — ninguna feature vecina importa desde vemper más allá de esas superficies (verificado con el grafo: sin callers de `src/features/{entrega,admin,account,catalogo,...}` hacia vemper). Los flujos conectados con detalle (contrato del puerto, cola, ticks) ya están tabulados en §5; esta sección es la evidencia del grafo que los respalda.
 
 ## 0. Memoria previa
 
