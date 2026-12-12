@@ -17,6 +17,7 @@ import {
   resolveTestDatabaseUrl,
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
+import { isolateEmailQueue } from "./email-queue-isolation.ts";
 import { requestRefund } from "../../src/features/payments/lib/request-refund.ts";
 import { approveRefundRequest } from "../../src/features/payments/lib/approve-refund.ts";
 import { runRefundEmailTick } from "../../src/features/checkout/lib/email/refund-state-email.ts";
@@ -136,6 +137,7 @@ test("flujo: solicitud → correo, aprobación → correo, sin duplicados", asyn
   if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
+    await isolateEmailQueue(c);
     const fx = await seedCustomerOrder(c);
 
     const requested = await requestRefund(

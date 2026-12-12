@@ -27,6 +27,7 @@ import type {
   TransactionalEmailPort,
 } from "../../src/features/checkout/lib/email/transactional-email.ts";
 import { createGmailSmtpEmailAdapter } from "../../src/features/checkout/lib/email/transactional-email.ts";
+import { isolateEmailQueue } from "./email-queue-isolation.ts";
 
 let sharedPool: Pool | null = null;
 
@@ -119,6 +120,7 @@ test("AC-RE-1: un job por transición, sin duplicados, y solo la cola email", as
   if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
+    await isolateEmailQueue(c);
     const refundId = randomUUID();
     const ids: string[] = [];
     for (const status of STATUSES) {
@@ -164,6 +166,7 @@ test("AC-RE-1: el correo lleva el código de pedido del job y descarta uno invá
   if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
+    await isolateEmailQueue(c);
     const withCode = randomUUID();
     await insertJob(c, {
       payload: { ...payloadFor(withCode, "done"), orderCode: "PX-001042" },
@@ -195,6 +198,7 @@ test("AC-RE-1: un dedup_key ya enviado no reenvía", async (t) => {
   if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
+    await isolateEmailQueue(c);
     const refundId = randomUUID();
     const dedupKey = `refund:${refundId}:done`;
     await insertJob(c, { payload: payloadFor(refundId, "done"), dedupKey, status: "done" });
@@ -217,6 +221,7 @@ test("AC-RE-2: el correo es texto simple sin motivo, montos, tokens ni datos aje
   if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
+    await isolateEmailQueue(c);
     const refundId = randomUUID();
     // Payload con campos que NUNCA deben llegar al correo.
     await insertJob(c, {
@@ -274,6 +279,7 @@ test("AC-RE-3: retryable ⇒ pending con backoff; no-retryable ⇒ dead con aler
   if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
+    await isolateEmailQueue(c);
     const retryable = await insertJob(c, {
       payload: payloadFor(randomUUID(), "approved"),
       dedupKey: `refund:${randomUUID()}:approved`,
@@ -328,6 +334,7 @@ test("AC-RE-3: intentos agotados ⇒ dead", async (t) => {
   if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
+    await isolateEmailQueue(c);
     const exhausted = await insertJob(c, {
       payload: payloadFor(randomUUID(), "done"),
       dedupKey: `refund:${randomUUID()}:done`,
@@ -357,6 +364,7 @@ test("AC-RE-1: payload inválido no se envía y muere sin reintento", async (t) 
   if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
+    await isolateEmailQueue(c);
     const bad = await insertJob(c, {
       payload: { template: "pagos.refund_state", to: "no-es-correo", refundId: randomUUID(), status: "done" },
       dedupKey: `refund:${randomUUID()}:done`,
@@ -380,6 +388,7 @@ test("AC-RE-1: recupera jobs `processing` colgados y los reclama", async (t) => 
   if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
+    await isolateEmailQueue(c);
     const now = new Date();
     const stuck = await insertJob(c, {
       payload: payloadFor(randomUUID(), "requested"),
@@ -403,6 +412,7 @@ test("AC-RE-4: el consumidor no lee ni escribe `refunds` (no abre su TX)", async
   if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
+    await isolateEmailQueue(c);
     const before = await c.query<{ total: string }>(`SELECT count(*)::text AS total FROM refunds`);
     // `refundId` inexistente: si el consumidor dependiera de `refunds`, esto fallaría.
     const missingRefund = randomUUID();
