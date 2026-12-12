@@ -441,4 +441,4 @@ Gate: SIN SELLAR
 Apply: NO iniciado
 ```
 
-Aprobado por dev: 2026-12-12 sha256:3201b532cd9b
+Aprobado por dev: 2026-12-12 sha256:438d4c86aff6
