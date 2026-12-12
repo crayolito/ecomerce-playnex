@@ -8,6 +8,15 @@ import { updateProviderSettingsAction } from "../actions/update-provider-setting
 import { formatDateTime, money } from "./admin-provider-card";
 import { actionErrorMessage, type ResultState } from "./provider-detail-copy";
 
+/** Mismo vocabulario que el Historial: una sola forma de nombrar el estado. */
+function runStatusLabel(status: "ok" | "failed" | "running"): string {
+  return status === "ok" ? "OK" : status === "failed" ? "Falló" : "En curso";
+}
+
+function plural(count: number, singular: string, pluralForm: string): string {
+  return `${count} ${count === 1 ? singular : pluralForm}`;
+}
+
 /**
  * AC-PAN-2, AC-SALDO-1..3 — saldo con su moneda real (créditos y su equivalente
  * en USD), umbral editable y el intervalo de sync (30–480 min). Guarda con la
@@ -97,8 +106,9 @@ export function ProviderSummaryPanel({
           <div>
             <dt className="text-xs text-muted">Catálogo espejo</dt>
             <dd className="tabular-nums text-text">
-              {view.summary.total} ítems · {view.summary.valid} válidos · {view.summary.invalid} inválidos ·{" "}
-              {view.summary.pending} pendientes
+              {plural(view.summary.total, "ítem", "ítems")} · {plural(view.summary.valid, "válido", "válidos")} ·{" "}
+              {plural(view.summary.invalid, "inválido", "inválidos")} ·{" "}
+              {plural(view.summary.pending, "pendiente", "pendientes")}
             </dd>
           </div>
           <div>
@@ -182,11 +192,11 @@ export function ProviderSummaryPanel({
                     run.status === "ok" ? "text-success" : run.status === "failed" ? "text-danger" : "text-action"
                   }
                 >
-                  {run.status}
+                  {runStatusLabel(run.status)}
                 </span>
                 <span>{run.trigger === "manual" ? "manual" : "programada"}</span>
                 <span>
-                  {run.itemsSeen ?? "—"} vistos / {run.itemsChanged ?? "—"} cambios
+                  {run.itemsSeen ?? "—"} vistos / {plural(run.itemsChanged ?? 0, "cambio", "cambios")}
                 </span>
                 {run.error ? <span className="text-danger">{run.error}</span> : null}
               </li>

@@ -40,6 +40,10 @@ export function ProviderCatalogPanel({
   const { account, catalog, filters, credits } = view;
 
   const selectableIds = useMemo(() => catalog.items.map((item) => item.externalPriceId), [catalog.items]);
+  const categoryNames = useMemo(
+    () => new Map(view.categories.map((category) => [category.externalId, category.name])),
+    [view.categories],
+  );
   const allSelected = selectableIds.length > 0 && selected.length === selectableIds.length;
   const canImport = selected.length > 0 && categoryId !== "" && !pending;
 
@@ -209,6 +213,7 @@ export function ProviderCatalogPanel({
                 <CatalogRow
                   key={item.id}
                   item={item}
+                  categoryNames={categoryNames}
                   credits={credits}
                   checked={selected.includes(item.externalPriceId)}
                   onToggle={() => toggle(item.externalPriceId)}
@@ -278,6 +283,7 @@ export function ProviderCatalogPanel({
 
 function CatalogRow({
   item,
+  categoryNames,
   credits,
   checked,
   onToggle,
@@ -285,6 +291,7 @@ function CatalogRow({
   pending,
 }: {
   item: ProviderCatalogItem;
+  categoryNames: Map<string, string | null>;
   credits: boolean;
   checked: boolean;
   onToggle: () => void;
@@ -319,8 +326,12 @@ function CatalogRow({
         {item.categoryExternalIds.length > 0 ? (
           <span className="mt-1 flex flex-wrap gap-1">
             {item.categoryExternalIds.map((id) => (
-              <span key={id} className="rounded-full border border-surface px-2 text-[11px] text-muted">
-                {id}
+              <span
+                key={id}
+                className="rounded-full border border-surface px-2 text-[11px] text-muted"
+                title={id}
+              >
+                {categoryNames.get(id) ?? id}
               </span>
             ))}
           </span>

@@ -10,19 +10,28 @@ import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
 import { PROVIDER_ACCOUNT_NOT_FOUND } from "@/lib/errors/codes";
 import { getSession } from "@/lib/session/get-session";
 
-export const dynamic = "force-dynamic";
-
 type ProviderPageProps = {
   params: Promise<{ provider: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 /**
- * `/admin/proveedores/[provider]` (AC-PAN-1..4, AC-SEG-1). Authz en servidor,
- * proveedor desconocido ⇒ 404 (no filtra existencia de cuentas), y los filtros
- * del query string se normalizan antes de llegar al SQL.
+ * `/admin/proveedores/[provider]` (AC-PAN-1..4, AC-SEG-1).
+ *
+ * `params` y `searchParams` se resuelven dentro del Suspense que exige
+ * `cacheComponents` (ninguna lectura de cookies/URL fuera de él): authz en
+ * servidor, proveedor desconocido ⇒ 404 genérica y filtros normalizados antes
+ * de tocar SQL.
  */
-export default async function AdminProviderDetailPage({ params, searchParams }: ProviderPageProps) {
+export default function AdminProviderDetailPage({ params, searchParams }: ProviderPageProps) {
+  return (
+    <Suspense fallback={<ProviderDetailFallback />}>
+      <ProviderDetailContent params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function ProviderDetailContent({ params, searchParams }: ProviderPageProps) {
   const session = await getSession();
   if (!session) redirect("/login");
   if (session.role !== "admin") redirect("/");
@@ -43,16 +52,15 @@ export default async function AdminProviderDetailPage({ params, searchParams }: 
     );
   }
 
+  return <ProviderDetailView view={detail.data} />;
+}
+
+function ProviderDetailFallback() {
   return (
-    <Suspense
-      fallback={
-        <div className={ADMIN_PAGE_CLASS} aria-busy="true" aria-live="polite">
-          <div className="h-8 w-48 animate-pulse rounded-lg bg-surface" />
-          <div className="h-64 animate-pulse rounded-xl bg-surface" />
-        </div>
-      }
-    >
-      <ProviderDetailView view={detail.data} />
-    </Suspense>
+    <div className={ADMIN_PAGE_CLASS} aria-busy="true" aria-live="polite">
+      <span className="sr-only">Cargando el proveedor…</span>
+      <div className="h-8 w-48 animate-pulse rounded-lg bg-surface" />
+      <div className="h-64 animate-pulse rounded-xl bg-surface" />
+    </div>
   );
 }
