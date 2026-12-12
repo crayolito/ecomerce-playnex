@@ -125,37 +125,11 @@ export function completedBody(externalOrderId: string, code: string, pin: string
 }
 
 /**
- * Barrido centinela sobre TODAS las tablas base de `public` (AC-CENT-1a).
- * `bytea` queda fuera a propósito: el único bytea con contenido entregable es
- * `deliveries.content_enc`, que se verifica descifrado con el keyring. Se
- * excluye `schema_migrations` (metadato del runner, no tabla de negocio).
+ * Barrido centinela (AC-CENT-1a, AC-ORD-1, AC-AUD-1). Vive en
+ * `tests/support/sentinel-sweep.ts` como única fuente (T5.3); acá solo se
+ * re-exporta para no romper los imports de U4.
  */
-export async function sweepSentinels(c: PoolClient, sentinels: string[]): Promise<string[]> {
-  const columns = await c.query<{ table_name: string; column_name: string }>(
-    `SELECT c.table_name, c.column_name
-       FROM information_schema.columns c
-       JOIN information_schema.tables t
-         ON t.table_schema = c.table_schema AND t.table_name = c.table_name
-      WHERE c.table_schema = 'public'
-        AND t.table_type = 'BASE TABLE'
-        AND c.data_type IN ('text', 'character varying', 'json', 'jsonb')
-        AND c.table_name <> 'schema_migrations'
-      ORDER BY c.table_name, c.column_name`,
-  );
-  const hits: string[] = [];
-  for (const sentinel of sentinels) {
-    for (const { table_name, column_name } of columns.rows) {
-      const found = await c.query<{ n: string }>(
-        `SELECT count(*)::text AS n
-           FROM "public"."${table_name}"
-          WHERE "${column_name}"::text LIKE $1`,
-        [`%${sentinel}%`],
-      );
-      if (found.rows[0].n !== "0") hits.push(`${table_name}.${column_name}`);
-    }
-  }
-  return hits;
-}
+export { sweepSentinels } from "../../support/sentinel-sweep.ts";
 
 /** Espía stdout/stderr de la app durante la request (AC-CENT-1d). */
 export async function withConsoleSpy<T>(fn: () => Promise<T>): Promise<{ out: T; lines: string[] }> {
