@@ -12,9 +12,9 @@
 | `design.md` | Escrito — registro de 7, `cron-auth.ts` extendido, heartbeat de proveedores |
 | `tasks.md` | Escrito — **25 unidades**, implementación pendiente |
 | `STATUS.md` | Este archivo |
-| `sdd-gate approve specs/ops` | **NO sellado** (`Aprobado por dev: PENDIENTE`) |
+| `sdd-gate approve specs/ops` | **Sellado por el DEV** (`Aprobado por dev 2026-12-12 sha256:07d52dddfcef`) |
 | `npm run sdd:verify` | **Verde** (última corrida de esta sesión) |
-| Código / migración | **No empezado** (fuera de esta sesión) |
+| Código / migración | **Implementado** en `feat/ops-apply` sin migración — ver *Actualización 2026-12-12 (APPLY)* |
 
 ## Qué se encontró (lo que cambia el problema)
 
@@ -107,3 +107,113 @@
 **4. Dokploy:** se sigue leyendo por MCP; **ningún** cambio se aplica en este ciclo. La activación (P4.6) va en la fase final, **con OK del DEV por acción**.
 
 **Verificación:** `npm run sdd:verify` en verde con los artefactos fusionados.
+
+
+---
+
+## Actualización 2026-12-12 (APPLY — 25 unidades implementadas en `feat/ops-apply`)
+
+**Estado:** el ciclo `apply` de `tasks.md` está **completo** en la rama
+`feat/ops-apply`, worktree `/root/proyectos/playnex-ops-apply`, sobre `main` con
+Vemper + `0015`. El sello **no se tocó**: sigue `Aprobado por dev 2026-12-12
+sha256:07d52dddfcef` (`spec.md`, `design.md` y `tasks.md` se leyeron desde
+`main`; este archivo es bitácora, no contrato sellado). Ninguna migración.
+
+### Unidades y commits (una unidad = un commit, ≤ 400 líneas, sin trailer de IA)
+
+| Unidad | Commit | Líneas | Qué dejó |
+|---|---|---|---|
+| U1 | `b9e39df` + `1729fcf` | 358 + 292 | registro canónico de 7 ticks y tests de integridad (`test:ops`) |
+| U2 | `1eb12ce` | 196 | config derivada (`ops-tick-config.mjs`) + `docs/ops/ticks.md` |
+| U3 | `0ace423` | 180 | R1…R9, tabla status→acción, `--check` anti-drift |
+| U4 | `369c524` | 232 | `cron-auth` con doble secreto + `503 INTERNAL_TICK_NOT_CONFIGURED` |
+| U5 | `597143c` | 101 | contrato congelado de `email-tick` |
+| U6 | `6f860ad` | 113 | `fraud-tick` → 401 unificado + `{skipped:"locked"}` |
+| U7 | `d3d3d50` | 139 | contrato congelado de `fulfillment-tick` |
+| U8 | `118f58e` | 102 | `pagos-tick` 401 unificado, `sweep` intacto |
+| U9 | `f4e8a9c` | 109 | rotación de secreto contra los 7 ticks |
+| U10 | `f958878` | 97 | advisory lock compartido en `lib/db` (entrega delega) |
+| U11 | `52803f8` | 121 | lock de sesión en `email-tick` |
+| U12 | `8be8850` | 119 | lock de corrida completa en `pagos-tick` |
+| U13 | `693f726` | 134 | carreras N=2 sobre BD real en los ticks |
+| U14 | `9c28985` | 307 | `tick.finished`/`tick.failed` por corrida en los 7 handlers |
+| U15 | `256e85f` + `e0b6e39` + `02674c5` | 202 + 244 + 212 | heartbeat, runbook y tests de coherencia |
+| U16 | `bde31ca` | 81 | señal de spec para `app/api/internal/**` |
+| U17 | `d03b2a5` + `1cf47cd` | 324 + 252 | fixtures V=500 y presupuesto 20 queries / 30 s (ver enmienda) |
+| U18 | `51cc2bd` | 205 | e2e `order.paid → release → delivery` con corrida solapada |
+| U19 | `2ef3e27` | 267 | plan y checklist de activación (sin tocar Dokploy) |
+| U20 | `cc5d33c` + `a189787` | 151 + 283 | `purge-tick` (3 funciones SQL, lock, presupuesto) + tests |
+| U21 | `bd253de` | 324 | tests propios de `runFulfillmentTick` (5 caminos) |
+| U22 | `0e69449` | 231 | auth única + `?provider=` en las 2 rutas de proveedores |
+| U23 | `8c7353f` | 165 | `insertProviderIntent` deja `next_retry_at = now()` (AC-OPS44) |
+| U24 | `25ab44f` | 328 | ráfaga 100, ritmo y caída sobre BD real (AC-OPS46) |
+| U25 | `f55cd21` | 171 | contrato observable de proveedores congelado |
+| Flake | `f62ec45` | 37 | causa raíz del flake de `refund-state-email` (ver abajo) |
+
+### Los puntos que no podían quedar flojos
+
+1. **Gate único de auth:** todas las rutas usan `requireCronBearer`; doble
+   secreto (`CRON_SECRET_PREVIOUS`), `503 INTERNAL_TICK_NOT_CONFIGURED`,
+   `rg timingSafeEqual src/app/api` = 0. `?provider=` con regex validada contra
+   `provider_accounts`; ausente ⇒ `zonamovie`, desconocido ⇒ `422`.
+2. **Respaldo reclamable (AC-OPS44):** `insertProviderIntent` escribe
+   `next_retry_at = now()`; sin kick, `claimDueForRetry` lo ve. Verificado en
+   `tests/ops/provider-kick.test.ts` y en el e2e de U18.
+3. **Ráfaga y caída (AC-OPS46):** 100 intents ⇒ 2 corridas de 50 sin pérdida ni
+   duplicado (100 `idempotency_key` distintas), `max_orders_per_minute` recorta
+   el lote, breaker abierto ⇒ 1 sonda por corrida, edad máxima ⇒
+   `requires_action` sin borrar. Cola en Postgres; cero Redis/BullMQ y cero
+   llamadas a proveedores (cliente fake).
+4. **`purge-tick` 1/día** (`1440`, D-10) con lock y presupuesto; heartbeat por
+   edad de `provider_orders.next_retry_at` + `provider_sync_runs` (nunca HTTP);
+   `runFulfillmentTick` con tests propios; contrato de proveedores congelado.
+5. **Flake de `refund-state-email` (resuelto en la raíz):**
+   `claimRefundEmailJobs` reclama `queue='email'` sin filtro de origen y con
+   `LIMIT 10`; en la BD compartida por 16 suites podía reclamar jobs ajenos
+   (residuo de una corrida interrumpida u otra suite) o saturar el limit y
+   dejar afuera los del caso (`claimed 10` / `actual []`). Reproducido
+   sembrando 10 jobs ajenos. Fix (`f62ec45`): cada caso corre en su TX con un
+   clon efímero de `jobs` (`LIKE … INCLUDING ALL`) y `search_path` al schema del
+   caso; el worker ejecuta el MISMO SQL y solo ve sus filas; el rollback borra
+   el schema. **Asserts sin cambios, sin reintentos.** Verificado en verde con
+   los 10 jobs ajenos sembrados y 5 corridas seguidas.
+6. **Sin migración:** `0016`/`0017` quedaron libres. `0015` ya estaba mergeada
+   (breaker/ritmo/edad), así que R-9 se cierra.
+7. **Dokploy:** solo lectura. Nada se creó ni editó: `U19` queda como plan
+   (`scripts/ops-activation-plan.mjs`) + checklist
+   (`docs/ops/activacion-dokploy.md`) para la fase de go-live, con OK del DEV
+   por acción.
+8. **Cero llamadas reales a proveedores y cero gasto.**
+
+### Deuda declarada al cerrar el apply
+
+| Deuda | Dueño | Estado / disparador |
+|---|---|---|
+| AC-OPS28: V=500 × límite de 20 queries por corrida no es alcanzable con el costo por ítem | `ops` | **`ENMIENDA-U17-query-budget.md`** con propuesta concreta; el test mide 20 queries **por lote** y el reloj completo. Requiere decisión del DEV (spec sellada: no se reescribe el AC acá) |
+| Mutation del helper de auth (S4) | `ops` | sin Stryker `ops`; disparador = primer cambio del helper |
+| `tick_runs` (tabla por corrida) | `ops` | cuando la señal C no alcance |
+| Índice `jobs(status, finished_at)` y `provider_orders(status)`; `LIMIT` configurable de las purgas | `ops` | migración (0016/0017 reservadas por otras sesiones) |
+| Activación en Dokploy (P0…P5) | DEV | go-live; cada acción con OK explícito |
+| `ANTIFRAUD_PURGE_DAYS` / `purgeDaysFromEnv()` | `antifraude` | no se tocó (deuda #6) |
+
+### Verificación
+
+- `npm run sdd:verify` **verde** antes de **cada** commit (worktree == index,
+  typecheck, lint, arch, unit, vemper, pg, entrega, pagos, antifraude, admin,
+  storefront, checkout, acceso, ops).
+- `git log main..HEAD --format=%B` sin trailers de IA; autor humano.
+- Sin `--no-verify`, `restore`, `reset`, `clean`, `stash`, `rebase` ni `merge`.
+- Push solo de `feat/ops-apply`.
+- **Prueba de lectura:** `Lectura: .cursor/rules/constitution.mdc c13b3bdd` ·
+  `Lectura: .cursor/rules/constitution-codigo.mdc a2eddac0` ·
+  `Lectura: .cursor/rules/constitution-fases.mdc ba173eae` ·
+  `Lectura: .cursor/rules/sdd-workflow.mdc 33aab795` ·
+  `Lectura: .cursor/rules/sdd-pipeline.mdc eb79a41e` ·
+  `Lectura: .cursor/rules/project.mdc a82bb631` ·
+  `Lectura: .cursor/rules/codegraph.mdc 426d7092` ·
+  `Lectura: .cursor/rules/engram.mdc 7ef3e2a7` ·
+  `Lectura: .cursor/rules/herramientas-obligatorias.mdc 61b53435` ·
+  `Lectura: .cursor/rules/explore-first.mdc f009c592` ·
+  `Lectura: .cursor/rules/herramientas-detalle.mdc c397155c` ·
+  `Lectura: .cursor/skills/test-infra/SKILL.md f877b481` ·
+  `Lectura: .cursor/skills/backend-reference/SKILL.md 1058e97e`.
