@@ -1,0 +1,201 @@
+import type { Queryable } from "../../entrega";
+
+/**
+ * Lecturas y escrituras del linking variante ↔ plan (design §6.2, E-2).
+ * SOLO `product_variants`: el espejo y las cuentas son de solo lectura acá.
+ */
+
+export type ProviderVariantForLink = {
+  id: string;
+  provider: string;
+  externalPriceId: string;
+  cost: string;
+  isActive: boolean;
+  missingSince: Date | null;
+};
+
+export async function findProviderVariantForLink(
+  db: Queryable,
+  providerVariantId: string,
+): Promise<ProviderVariantForLink | null> {
+  const result = await db.query<{
+    id: string;
+    provider: string;
+    external_price_id: string;
+    cost: string;
+    is_active: boolean;
+    missing_since: Date | null;
+  }>(
+    `SELECT id, provider, external_price_id, cost, is_active, missing_since
+       FROM provider_variants
+      WHERE id = $1`,
+    [providerVariantId],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    provider: row.provider,
+    externalPriceId: row.external_price_id,
+    cost: row.cost,
+    isActive: row.is_active,
+    missingSince: row.missing_since,
+  };
+}
+
+export type ProductVariantLinkSnapshot = {
+  id: string;
+  fulfillmentType: string;
+  providerVariantId: string | null;
+  priceMode: string;
+  listPrice: string;
+  isEnabled: boolean;
+};
+
+export async function findProductVariantLinkSnapshot(
+  db: Queryable,
+  productVariantId: string,
+): Promise<ProductVariantLinkSnapshot | null> {
+  const result = await db.query<{
+    id: string;
+    fulfillment_type: string;
+    provider_variant_id: string | null;
+    price_mode: string;
+    list_price: string;
+    is_enabled: boolean;
+  }>(
+    `SELECT id, fulfillment_type, provider_variant_id, price_mode, list_price, is_enabled
+       FROM product_variants
+      WHERE id = $1 AND deleted_at IS NULL`,
+    [productVariantId],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    fulfillmentType: row.fulfillment_type,
+    providerVariantId: row.provider_variant_id,
+    priceMode: row.price_mode,
+    listPrice: row.list_price,
+    isEnabled: row.is_enabled,
+  };
+}
+
+export type LinkProductVariantInput = {
+  productVariantId: string;
+  providerVariantId: string;
+  fulfillmentType: "provider_code" | "provider_topup";
+  /** Costo del espejo: se copia, nunca se recibe del cliente (§3). */
+  cost: string;
+  isEnabled: boolean;
+  margins: {
+    clientBob: number | null;
+    clientUsd: number | null;
+    resellerBob: number | null;
+    resellerUsd: number | null;
+  };
+};
+
+/**
+ * Alta/edición del vínculo en UNA query. `price_mode='commission'` (legado) y
+ * `list_price=0` son el contrato con Catálogo: el precio se **deriva**, no se
+ * persiste, y `cost_amount` sale del espejo (`ck_variant_commission_needs_cost`).
+ */
+export async function linkProductVariant(
+  db: Queryable,
+  input: LinkProductVariantInput,
+): Promise<void> {
+  await db.query(
+    `UPDATE product_variants
+        SET fulfillment_type = $2,
+            provider_variant_id = $3,
+            input_schema = '[]'::jsonb,
+            price_mode = 'commission',
+            list_price = 0,
+            commission_pct = NULL,
+            cost_amount = $4::numeric,
+            cost_currency = 'USD',
+            price_client_bob_margin_pct = $5,
+            price_client_usd_margin_pct = $6,
+            price_reseller_bob_margin_pct = $7,
+            price_reseller_usd_margin_pct = $8,
+            is_enabled = $9,
+            updated_at = now()
+      WHERE id = $1 AND deleted_at IS NULL`,
+    [
+      input.productVariantId,
+      input.fulfillmentType,
+      input.providerVariantId,
+      input.cost,
+      input.margins.clientBob,
+      input.margins.clientUsd,
+      input.margins.resellerBob,
+      input.margins.resellerUsd,
+      input.isEnabled,
+    ],
+  );
+}
+
+/**
+ * Baja del vínculo: la variante vuelve a `manual_chat` sin precio huérfano
+ * (`ck_variant_provider_link` exige `provider_variant_id` NULL y `fixed`).
+ * El costo del proveedor se limpia para no dejar un costo que ya no aplica.
+ */
+export async function unlinkProductVariant(
+  db: Queryable,
+  productVariantId: string,
+): Promise<void> {
+  await db.query(
+    `UPDATE product_variants
+        SET fulfillment_type = 'manual_chat',
+            provider_variant_id = NULL,
+            input_schema = '[]'::jsonb,
+            price_mode = 'fixed',
+            commission_pct = NULL,
+            cost_amount = NULL,
+            cost_currency = NULL,
+            is_enabled = false,
+            updated_at = now()
+      WHERE id = $1 AND deleted_at IS NULL`,
+    [productVariantId],
+  );
+}
+
+export type LinkableProductVariant = {
+  id: string;
+  productTitle: string;
+  variantName: string;
+  fulfillmentType: string;
+};
+
+/**
+ * Variantes que el admin puede vincular: activas, no borradas y sin vínculo
+ * vigente a otro plan (evita reemplazar un vínculo por accidente).
+ */
+export async function listLinkableProductVariants(
+  db: Queryable,
+  limit = 100,
+): Promise<LinkableProductVariant[]> {
+  const result = await db.query<{
+    id: string;
+    product_title: string;
+    variant_name: string;
+    fulfillment_type: string;
+  }>(
+    `SELECT v.id, p.title AS product_title, v.name AS variant_name, v.fulfillment_type
+       FROM product_variants v
+       JOIN products p ON p.id = v.product_id
+      WHERE v.deleted_at IS NULL
+        AND p.deleted_at IS NULL
+        AND v.fulfillment_type IN ('own_stock', 'manual_chat')
+      ORDER BY p.title, v.name
+      LIMIT $1`,
+    [Math.min(200, Math.max(1, limit))],
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    productTitle: row.product_title,
+    variantName: row.variant_name,
+    fulfillmentType: row.fulfillment_type,
+  }));
+}
