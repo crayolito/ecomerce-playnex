@@ -1,1 +1,2 @@
 2026-12-08  f1b426ea2a  tree=2655d38640  CrayolitoBC  señales=[scripts/install-sdd-pg-gates.mjs]  motivo="quitar .cursor.zip (artefacto del indexador colado en 7c59c5e); sin cambio funcional"
+2026-12-12  372bfc12f2  tree=3b7bdce1ae  Crayolito  señales=[docs/ops/postgres-produccion.md]  motivo="docs-only: docs/ops/postgres-produccion.md (sin codigo ejecutable); specs/ops aprobada cubre docs/ops/**; worktree sin node_modules para emitir recibo; gate disparado por la palabra DROP del plan de restore"
