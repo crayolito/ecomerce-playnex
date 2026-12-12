@@ -395,6 +395,9 @@ test("AC-RE-1: recupera jobs `processing` colgados y los reclama", async (t) => 
       dedupKey: `refund:${randomUUID()}:requested`,
       status: "processing",
       lockedAt: new Date(now.getTime() - 30 * 60_000),
+      // `run_at` fijado a `now`: si el INSERT tomara su propio reloj podía caer en el
+      // milisegundo siguiente y `claimRefundEmailJobs` (run_at <= now) no lo reclamaría.
+      runAt: now,
     });
 
     const recovered = await recoverStuckRefundEmailJobs(c, new Date(now.getTime() - 5 * 60_000));

@@ -176,8 +176,10 @@ test("una columna: 3 códigos ⇒ 3 unidades available cifradas y audit sin cont
       rejected_rows: 0,
     });
 
+    // `created_at` es `now()`: idéntico en toda la transacción, así que no ordena nada.
+    // `id` (uuidv7, monótono) desempata en orden de inserción.
     const payload = await c.query<{ payload_enc: Buffer }>(
-      `SELECT payload_enc FROM stock_units WHERE variant_id = $1::uuid ORDER BY created_at LIMIT 1`,
+      `SELECT payload_enc FROM stock_units WHERE variant_id = $1::uuid ORDER BY created_at, id LIMIT 1`,
       [variantId],
     );
     assert.match(decryptUnitPayload(payload.rows[0].payload_enc), /"label":"Código","value":"CODIGO-1"/);
@@ -210,8 +212,10 @@ test("CSV con cabecera y comillas: labels de la cabecera y coma dentro de comill
     if (!result.ok) return;
     assert.equal(result.data.valid, 2);
 
+    // Mismo desempate que arriba: sin él, con `created_at` empatado, la fila devuelta
+    // depende del orden físico de `stock_units`.
     const payload = await c.query<{ payload_enc: Buffer }>(
-      `SELECT payload_enc FROM stock_units WHERE variant_id = $1::uuid ORDER BY created_at LIMIT 1`,
+      `SELECT payload_enc FROM stock_units WHERE variant_id = $1::uuid ORDER BY created_at, id LIMIT 1`,
       [variantId],
     );
     assert.match(
