@@ -37,3 +37,13 @@ export function getPool(env: EnvLike = process.env, PoolCtor: PoolCtor = Pool): 
 export function __resetPoolForTests(): void {
   cachedPool = null;
 }
+
+/**
+ * Cierra el pool cacheado y lo olvida. Solo para tests de handler: el pool de
+ * app no se cierra en runtime y deja handles abiertos que retrasan la salida.
+ */
+export async function __endPoolForTests(): Promise<void> {
+  const pool = cachedPool;
+  cachedPool = null;
+  if (pool) await pool.end();
+}

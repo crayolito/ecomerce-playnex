@@ -11,7 +11,7 @@ import {
   resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
 import { POST } from "../../src/app/api/internal/jobs/email-tick/route.ts";
-import { __resetPoolForTests } from "../../src/lib/db/pool.ts";
+import { __endPoolForTests } from "../../src/lib/db/pool.ts";
 
 // El handler usa el pool de app: para apuntarlo a la base del worktree se declara
 // contexto de harness (el guard de DSN lo exige, no se relaja).
@@ -35,12 +35,12 @@ function request(authorization?: string): Request {
   });
 }
 
-function restoreEnv(): void {
+async function restoreEnv(): Promise<void> {
   delete process.env.DATABASE_URL;
   delete process.env.CRON_SECRET;
   delete process.env.CRON_SECRET_PREVIOUS;
   delete process.env.PLAYNEX_DB_HARNESS;
-  __resetPoolForTests();
+  await __endPoolForTests();
 }
 
 after(restoreEnv);
@@ -71,7 +71,7 @@ test("AC-OPS8: 200 { data } con las 7 llaves congeladas", { skip: !hasDb }, asyn
   process.env.DATABASE_URL = url;
   process.env.CRON_SECRET = "super-secret";
   delete process.env.CRON_SECRET_PREVIOUS;
-  __resetPoolForTests();
+  await __endPoolForTests();
 
   const res = await POST(request("Bearer super-secret"));
   assert.equal(res.status, 200);
@@ -89,7 +89,7 @@ test("AC-OPS11: excepción desconocida ⇒ 500 INTERNAL_ERROR con correlationId"
   delete process.env.CRON_SECRET_PREVIOUS;
   // DSN local válido como forma pero sin servidor: el pool falla al conectar.
   process.env.DATABASE_URL = "postgres://playnex_test@127.0.0.1:5999/playnex_ops_test";
-  __resetPoolForTests();
+  await __endPoolForTests();
 
   const res = await POST(request("Bearer super-secret"));
   assert.equal(res.status, 500);

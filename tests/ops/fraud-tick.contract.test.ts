@@ -14,7 +14,7 @@ import {
 } from "../../scripts/pg-test-harness.mjs";
 import { POST } from "../../src/app/api/internal/jobs/fraud-tick/route.ts";
 import { FRAUD_TICK_LOCK_KEY } from "../../src/features/antifraud/application/fraud-tick.ts";
-import { __resetPoolForTests } from "../../src/lib/db/pool.ts";
+import { __endPoolForTests } from "../../src/lib/db/pool.ts";
 
 process.env.PLAYNEX_DB_HARNESS = "1";
 
@@ -48,7 +48,7 @@ after(async () => {
   delete process.env.CRON_SECRET;
   delete process.env.CRON_SECRET_PREVIOUS;
   delete process.env.PLAYNEX_DB_HARNESS;
-  __resetPoolForTests();
+  await __endPoolForTests();
 });
 
 function request(authorization?: string): Request {
@@ -102,7 +102,7 @@ test("AC-OPS9/S2: con el lock tomado ⇒ 200 { skipped: \"locked\" } sin trabajo
 
 test("AC-OPS11: excepción desconocida ⇒ 500 INTERNAL_ERROR", { skip: !hasDb }, async () => {
   process.env.DATABASE_URL = "postgres://playnex_test@127.0.0.1:5999/playnex_ops_test";
-  __resetPoolForTests();
+  await __endPoolForTests();
   const res = await POST(request("Bearer super-secret"));
   assert.equal(res.status, 500);
   const body = await res.json();
