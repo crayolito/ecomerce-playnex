@@ -342,4 +342,4 @@ Sin más diferidos. El anterior #3 (cifrado de `messages.kind='credential'`) **d
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: 2026-12-10 sha256:3782b22f6731
+Aprobado por dev: 2026-12-12 sha256:6f206c28d678
