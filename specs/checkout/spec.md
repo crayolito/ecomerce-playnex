@@ -2,6 +2,11 @@
 
 > Fuentes: explore.md + stakeholders + enmienda de alineación 2026-12-03. **Invalidá** spec previa (solo BOB / unit_price / 0003).
 > **Checkpoint DEV: PENDIENTE**. Gate **sin sellar**.
+>
+> **Enmienda 2026-12-12** (origen `specs/admin-proveedores`, INFORME-2 §A-5/§A-6): la reserva lee
+> `store_settings.reservation_ttl_minutes` (no la constante 20) y la sesión revendedor aplica
+> `store_settings.reseller_discount_pct` (hoy literal 0) **con piso**, sin reescribir el precio
+> manual. Cambia el snapshot de `order_items` y **AC-G**. El sello anterior queda invalidado.
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
@@ -29,7 +34,7 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 - `specs/checkout/**`
 
 ## Dominio cerrado
-- Precio: re-resolve TX vía **ResolvedUnitPrice**. Sin unit_price() venta. Sin descuentos variante/fechas. Sin reseller_discount_pct.
+- Precio: re-resolve TX vía **ResolvedUnitPrice**. Sin unit_price() venta. Sin descuentos variante/fechas. El **descuento de revendedor** sale de `store_settings.reseller_discount_pct` (0 por defecto) y aplica **solo** a la audiencia reseller (ver §Descuento de revendedor).
 - Audiencia: guest/customer/admin tienda → client; solo sesión reseller → reseller.
 - Freeze siempre: currency BOB|USD, total, unitarios, price_audience, **`orders.fx_rate_to_bob` numeric(14,6) NOT NULL > 0**. Se congela **también en pedidos BOB** (guarda la tasa USD→BOB vigente al comprar). Nunca fx=1.
 - **Tipo de cambio ausente (decisión cerrada):** si no existe fila vigente en `exchange_rates` (USD→BOB), crear pedido **BOB o USD falla de forma tipada `FX_RATE_MISSING`** y **no se crea nada** (pre-TX, sin fila `orders`/`order_items`/reserva). Nunca se asume una tasa.
@@ -41,12 +46,29 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 - Pagos dueño →paid + order.paid. Checkout no inserta payments ni emite evento.
 
 ## Snapshots de `order_items` (freeze por línea)
-- `list_price` (NOT NULL): precio de lista resuelto en `orders.currency` al momento de comprar (= `ResolvedUnitPrice.amount`). Como no hay descuentos por variante/% reseller, `unit_price = list_price`.
-- `promo_discount_pct` = **0** y `reseller_discount_pct` = **0** (siempre; columnas NOT NULL del baseline, sin efecto).
-- `unit_price` = `list_price`; `line_total` = `unit_price × quantity` (CHECK baseline).
+- `list_price` (NOT NULL): precio de lista resuelto en `orders.currency` al momento de comprar (= `ResolvedUnitPrice.amount`, el monto del slot **sin** descuento).
+- `promo_discount_pct` = **0** siempre. `reseller_discount_pct` = **snapshot del valor usado**: `store_settings.reseller_discount_pct` en audiencia reseller, **0** en client/guest (columna NOT NULL del baseline).
+- `unit_price` = `list_price` en audiencia client; `list_price × (1 − reseller_discount_pct/100)` redondeado a 2 decimales (columna `numeric(14,2)`) en audiencia reseller. `line_total` = `unit_price × quantity` (CHECK `ck_item_line_total`).
 - Costo (snapshot informativo, no se muestra al cliente):
   - Variante **DERIVADO** (slot derivado del costo): `cost_amount`/`cost_currency` = costo de la variante; `cost_fx_rate` = tasa USD→BOB usada en la resolución (= `orders.fx_rate_to_bob`); `cost_bob` = costo unitario en Bs.
   - Variante **MANUAL**: `cost_amount`/`cost_currency` = costo de la variante si está cargado, si no NULL; `cost_fx_rate` = NULL; `cost_bob` = costo en Bs si conocido, si no NULL.
+
+## Settings consumidos por `createOrder` (enmienda 2026-12-12)
+
+Ambas lecturas ocurren **dentro de la TX** de creación (una query/join a `store_settings`), sin
+constante hardcodeada, y dejan la fila usada en la evidencia de auditoría del pedido.
+
+- **TTL de reserva** — `expires_at = created_at + store_settings.reservation_ttl_minutes` (rango
+  `1..1440`, default 20 de la migración). Con el default el comportamiento actual no cambia. La
+  constante 20 deja de construir `expires_at`; el sweep de expiración sigue leyendo
+  `orders.expires_at` y **no** recalcula el TTL.
+- **Descuento de revendedor** — `store_settings.reseller_discount_pct` (`numeric(5,2)`, `0..<100`,
+  default 0, CHECK `store_settings_reseller_discount_pct_check`). Se aplica **solo** a la audiencia
+  reseller (`price_audience='reseller'`); guest/customer guardan 0 y `unit_price = list_price`.
+  **Piso:** sobre el precio ya descontado se vuelve a evaluar el guard por slot de margen mínimo
+  (`min_margin_pct`, decisión D-1 de `specs/admin-proveedores`). Si el descuento deja el slot bajo el
+  piso, **ese slot no resuelve** y el pedido falla tipado con `PRICE_MARGIN_AT_RISK` — nunca se vende
+  bajo el piso y **no** se reescribe el precio manual del slot.
 
 ## Must
 1. Create order + freeze (incl. `fx_rate_to_bob`) + reserva SKIP LOCKED + jobs + StartPayment post-commit
@@ -62,19 +84,23 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 11. Nivel 3 + mutation totales/moneda/idempotencia + 2º eje
 12. Retención idempotency/email
 13. FX ausente → `FX_RATE_MISSING` sin escrituras + aviso admin + test (decisión B)
+14. Settings en `createOrder`: `reservation_ttl_minutes` para `expires_at` y `reseller_discount_pct` con piso (enmienda 2026-12-12)
 
 ## AC clave
 - AC-MIG: currency BOB|USD; price_audience; `fx_rate_to_bob` numeric(14,6) NOT NULL >0 (backfill última tasa o FAIL); idempotency_keys; ix guest_email; unique order_issue; no DROP legado items; no plan 0003_checkout
 - AC-C: ignore price/total/role cliente; ResolvedUnitPrice por línea; matriz métodos; idempotency; FX fail-closed; invariantes line_total/total
 - AC-FX: sin `exchange_rates` vigente → `FX_RATE_MISSING` para pedido BOB **y** USD, sin fila `orders`/`order_items`/stock reservado; pedido con tasa → `orders.fx_rate_to_bob` NOT NULL igual a la tasa vigente, también BOB
-- AC-G: `list_price` NOT NULL = amount resuelto; `promo_discount_pct`=0 y `reseller_discount_pct`=0; `unit_price`=`list_price`; snapshots de costo coherentes con DERIVADO vs MANUAL
+- AC-G: `list_price` NOT NULL = amount resuelto (precio del slot sin descuento); `promo_discount_pct`=0 siempre; `reseller_discount_pct` = setting usado (reseller) o 0 (client/guest); `unit_price`=`list_price` en client y `list_price × (1 − pct/100)` a 2 decimales en reseller; `line_total = unit_price × quantity`; snapshots de costo coherentes con DERIVADO vs MANUAL
+- AC-PRECIOS-4 (enmienda): `createOrder` lee `reservation_ttl_minutes` de `store_settings`, no la constante 20; con 10 sembrado, `expires_at − created_at = 10 min`; con el default, el comportamiento es el actual; la fila usada queda auditada
+- AC-PRECIOS-5 (enmienda): sesión reseller → `unit_price` refleja `store_settings.reseller_discount_pct` y se congela el snapshot en `order_items`; customer/guest = 0; test reseller vs customer y no-regresión de totales
+- AC-PRECIOS-6 (piso, enmienda): si el descuento deja el slot bajo el margen mínimo (D-1), el slot **no** resuelve → `PRICE_MARGIN_AT_RISK`, sin fila `orders`/`order_items` ni reserva; test que demuestra fail-closed y que el precio manual no se reescribe
 - AC-E: expire condicional; no-op si paid; sweep ≤20
 - AC-A: token allowlist; recover genérico + **Turnstile** (CAPTCHA_FAILED); claim/link
 - AC-S: Stryker mutantes vivos dinero/authz = fail
 
 ## Codes
 IDEMPOTENCY_CONFLICT, VARIANT_UNAVAILABLE, INSUFFICIENT_STOCK, INPUT_DATA_INVALID, GUEST_EMAIL_MISMATCH, WALLET_NOT_FOR_GUEST, CURRENCY_METHOD_MISMATCH, CAPTCHA_FAILED, EMAIL_NOT_VERIFIED, ORDER_NOT_FOUND.
-Propagar: **FX_RATE_MISSING**, VARIANT_PRICE_INCOMPLETE, PRICE_CURRENCY_INVALID.
+Propagar: **FX_RATE_MISSING**, VARIANT_PRICE_INCOMPLETE, PRICE_CURRENCY_INVALID, **PRICE_MARGIN_AT_RISK**.
 
 ## Rate limits (1 réplica)
 Create 10/10min IP · Recover 5/h IP · Poll 60/min IP · Claim 10/h IP · Link 10/h user
