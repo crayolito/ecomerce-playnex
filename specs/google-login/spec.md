@@ -289,7 +289,8 @@ envío y ambas ramas ejecutan el mismo trabajo observable (test con puerto de co
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: PENDIENTE
 
 📚 Referencias cargadas: `nextjs-reference/SKILL.md`, `backend-reference/SKILL.md`,
 `database/SKILL.md`, `error-contract/SKILL.md`, `frontend-reference/SKILL.md`.
+
+Aprobado por dev: 2026-12-12 sha256:8cf8d6b4f996

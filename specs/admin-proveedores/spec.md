@@ -427,7 +427,8 @@ documentado y reversible con el valor anterior. No se borran filas.
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: PENDIENTE
 
 📚 Referencias cargadas: `nextjs-reference/SKILL.md`, `backend-reference/SKILL.md`,
 `database/SKILL.md`, `frontend-reference/SKILL.md`, `error-contract/SKILL.md`.
+
+Aprobado por dev: 2026-12-12 sha256:7ff41a0f1fa8
