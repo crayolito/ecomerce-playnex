@@ -3,6 +3,8 @@
 > Feature: `ops` · actualizada 2026-12-11 · base `main` `831626b` · Fuente: `specs/ops/explore.md` (evidencia `archivo:línea`, blast radius CodeGraph, inventario de ticks, flujos conectados + **addendum 2026-12-11**).
 > **Decisiones DEV cerradas** (D-1…D-11, §12) y **alcance ampliado por el DEV**: las 3 purgas SQL y los tests de `runFulfillmentTick` se resuelven en **este** ciclo (§11); **D-10 aceptada** (`purge-tick` 1/día) y **las rutas de Proveedores entran al registro** (D-11, §1.5). La implementación corre en `feat/ops-apply`; el documento no crea migraciones ni configura el scheduler (esa parte es del DEV vía runbook, con OK por acción). Es la entrada de cron única de ops que `specs/vemper/spec.md:297` dejó diferida con dueño `ops/deploy` y disparador *go-live*.
 > Riesgo **ALTO** (explore): el diff es chico pero **activa** el camino crítico `order.paid → antifraude → release → entrega` y el poll de pagos/reembolsos en producción, y el consumidor (scheduler) vive **fuera** del repo. Exige `sdd-propose` con rollback por paso antes de apply.
+>
+> **Enmienda 2026-12-12** (origen `specs/admin-proveedores`): `provider-sync` pasa de 15 a **30 min como piso**, con **due-check del intervalo efectivo por proveedor dentro de la ruta** (§1.5.2) y **cliente HTTP por proveedor** (§1.5.3); cambian el contrato de no-op (`200 { skipped: "not_due" }`), el umbral de heartbeat de ese tick y AC-OPS41/43 + AC-OPS47 nuevo. El sello anterior queda invalidado.
 
 ## Paths en scope
 
@@ -133,7 +135,7 @@ Las 2 rutas existen en `main` y dejan de ser ranura: `owner:"proveedores"`, `act
 
 | Tick | Ruta | Cadencia (D-11) | Lote | Lock | Heartbeat |
 |---|---|---|---|---|---|
-| `provider-sync` | `/api/internal/jobs/provider-sync` | **15 min** (default de `provider_accounts.sync_interval_minutes`) | 1 corrida por proveedor; sin lote de filas | `hashtext('<provider>:sync')` | última corrida `ok` en `provider_sync_runs` |
+| `provider-sync` | `/api/internal/jobs/provider-sync` | **30 min** (piso de `provider_accounts.sync_interval_minutes`, editable por proveedor hasta 8 h — **enmienda 2026-12-12**, antes 15) | 1 corrida por proveedor; sin lote de filas | `hashtext('<provider>:sync')` | última corrida `ok` en `provider_sync_runs` |
 | `provider-tick` | `/api/internal/jobs/provider-tick` | **1 min** (el tope de ritmo está definido **por minuto**) | `retry:50` (`RETRY_BATCH_LIMIT`) + `expire:100` + `purge:5000` | `hashtext('<provider>:tick')` | edad del backlog en `provider_orders` |
 
 Evidencia (verificada en `main`): las rutas existen con `secretsEqual` local; `runProviderSync` toma `hashtext('<provider>:sync')` y escribe `provider_sync_runs` (`sync-catalog.ts:67-72`); `runProviderTick` toma `hashtext('<provider>:tick')` y reclama `RETRY_BATCH_LIMIT=50` (`tick.ts:40-44,54-62`; `retry-pending-orders.ts:39`); `provider_orders` tiene `ix_provider_orders_work` (`db/schema.sql:1969-1972`). En la rama `feat/vemper-apply` ya están el **kick post-release** (`d4b3fb7`), el breaker/ritmo/edad (`0015_proveedores_resiliencia.sql`) y la prueba de 100 pedidos (`b7a64a5`); este ciclo los **integra** al scheduler, no los rediseña.
@@ -148,6 +150,43 @@ Evidencia (verificada en `main`): las rutas existen con `secretsEqual` local; `r
 6. **Cola en Postgres.** Todo el estado ya vive en `provider_orders`/`provider_requests`/`provider_sync_runs` (`db/schema.sql:875-950`); no se agrega Redis ni BullMQ. El scheduler solo dispara HTTP cada minuto.
 
 > **Dependencia declarada:** `provider-tick` cadencia 1 min y los puntos 3/5 dependen de la migración `0015` (breaker/ritmo/edad), dueña `specs/vemper` y presente en `feat/vemper-apply`. Si al apply de `ops` no está mergeada, el registro conserva `provider-tick` `active` con lote 50 y el tick drena sin tope por minuto ni breaker; el heartbeat sigue detectando el backlog. Se anota como dependencia, no se inventa la columna (`design.md` §Decisiones, R-9).
+
+#### 1.5.2 Cadencia efectiva del sync: due-check por proveedor (enmienda 2026-12-12)
+
+El scheduler dispara `provider-sync` cada **30 min** (piso), pero el intervalo **efectivo** es por
+proveedor y lo decide la fila, no el cron: `provider_accounts.sync_interval_minutes` (rango `30..480`,
+editable desde `/admin/proveedores/[provider]` según `specs/admin-proveedores` AC-SYNC-1).
+
+- **Due-check en la ruta, no en el scheduler.** `provider-sync` resuelve el proveedor (`?provider=`),
+  lee su `sync_interval_minutes` y lo compara con la última corrida registrada
+  (`provider_sync_runs.started_at`, cualquier `status`) de ese proveedor. Si **no venció** ⇒
+  `200 { skipped: "not_due" }`, sin llamadas al proveedor, sin fila nueva en `provider_sync_runs` y
+  sin tocar el heartbeat. Comparar contra la última corrida *de cualquier status* (no solo `ok`) evita
+  martillar un proveedor en fallo; la sonda barata y el backoff son de `specs/vemper`.
+- **Sync forzado del admin**: `trigger='manual'` (columna aditiva de `specs/admin-proveedores`) salta
+  el due-check y respeta su propio cooldown; el cron (`trigger='cron'`) nunca lo salta.
+- **Consecuencia en el heartbeat (corrige AC-OPS43).** El umbral de silencio de `provider-sync` **no**
+  es `2 × cadence`: es `2 × provider_accounts.sync_interval_minutes` **de ese proveedor** (con un
+  intervalo de 8 h, `2 × cadence` = 60 min daría falsa alarma permanente). Los demás ticks conservan
+  `2 × cadence`. La tabla proveedor→umbral de `docs/ops/heartbeat.md` sale de la fila, no de la
+  constante.
+- **Sin migración**: `sync_interval_minutes` y `provider_sync_runs.started_at` ya existen; el
+  `trigger`/`requested_by` lo agrega la migración de `specs/admin-proveedores`.
+
+#### 1.5.3 Cliente HTTP por proveedor (enmienda 2026-12-12)
+
+`provider-sync`/`provider-tick` **no** comparten un cliente genérico: cada corrida resuelve el
+adaptador del proveedor por nombre (`vemper`, `zonamovie`) y usa sus credenciales, límites y forma de
+error. El encargo al scheduler es de **tiempo y ritmo**, no de transporte:
+
+- El presupuesto de pared cubre el patrón de llamadas del proveedor: Vemper ≈ 1 `/balance` + N páginas
+  de 100 `/products` por corrida (límite 100 `/products` y 30 `/balance`); ZonaMovie = 1 `/plans` +
+  1 `/credits` con `429` + `Retry-After`.
+- Un `429` del proveedor **no** se convierte en reintento en bucle dentro de la corrida: se respeta
+  `Retry-After` y la corrida termina con `status:"failed"` en `provider_sync_runs` (el heartbeat lo
+  ve). El reintento es la cadencia siguiente.
+- Credenciales y endpoints por proveedor viven en el adaptador y en la config del servidor; el
+  registro, docs y tests **no** llevan secretos (Won't de §Scope).
 
 ## 2. Contrato observable de las 7 rutas
 
@@ -185,7 +224,7 @@ Verificado en `main` (no se inventa):
 | Ruta | Éxito | No-op de lock | Falla de negocio del sync |
 |---|---|---|---|
 | `provider-tick` | `200 { data: { provider, locked:true, retry:{claimed, created, reconciled, failed, unknown, …}\|null, purged } }` | `200 { skipped: "locked" }` | — (cada orden reporta su outcome; un lote con fallos sigue siendo `200`) |
-| `provider-sync` | `200 { data: { provider, status:"ok", reason:null, itemsSeen, itemsChanged, missing, propagated, skippedPlans, balance, error:null } }` | `200 { skipped: "in_progress" }` | `200 { data: { status:"failed", reason:null\|"not_configured", error, … } }` |
+| `provider-sync` | `200 { data: { provider, status:"ok", reason:null, itemsSeen, itemsChanged, missing, propagated, skippedPlans, balance, error:null } }` | `200 { skipped: "in_progress" }` · `200 { skipped: "not_due" }` (due-check, §1.5.2) | `200 { data: { status:"failed", reason:null\|"not_configured", error, … } }` |
 
 Consecuencias que el scheduler y el §5 deben respetar:
 
@@ -304,7 +343,7 @@ Documento `docs/ops/runbook-ticks.md`, ejecutable por quien opera el VPS sin lee
 0. **Prerrequisito**: `CRON_SECRET` en el entorno de la app (hoy comentado en `.env.example:36`). Sin él, las **7** rutas responden `503 INTERNAL_TICK_NOT_CONFIGURED` (antes 401).
 1. **Probar auth a mano** con `curl` por tick (secreto desde variable de shell, **nunca** pegado en el doc): 401 sin header; 200 con header; colas vacías ⇒ `200 {data}` con ceros. En proveedores, `?provider=<name>` de un proveedor **existente**; uno inexistente ⇒ 422.
 2. **Verificar el backlog**: `select queue, status, count(*) from jobs group by 1,2`.
-3. **Activar en orden de dependencia** — `email-tick` → `pagos-tick` → `fraud-tick` → `fulfillment-tick`: **email primero** porque es independiente y no toca dinero (D-9, decisión DEV); después pagos produce `order.paid` (y expira), antifraude lo convierte en `order.release` y entrega lo consume. `purge-tick` **no** entra en este orden: se activa aparte, al final y con dump (§6.3). Los **2 ticks de proveedores** van después (P4.6 del design): sync 15 min y tick 1 min, **un job por proveedor habilitado**; mueven dinero, así que se activan con el resto ya estable y con OK del dev por acción en Dokploy.
+3. **Activar en orden de dependencia** — `email-tick` → `pagos-tick` → `fraud-tick` → `fulfillment-tick`: **email primero** porque es independiente y no toca dinero (D-9, decisión DEV); después pagos produce `order.paid` (y expira), antifraude lo convierte en `order.release` y entrega lo consume. `purge-tick` **no** entra en este orden: se activa aparte, al final y con dump (§6.3). Los **2 ticks de proveedores** van después (P4.6 del design): sync **30 min de piso con due-check por proveedor** (enmienda 2026-12-12; antes 15) y tick 1 min, **un job por proveedor habilitado**; mueven dinero, así que se activan con el resto ya estable y con OK del dev por acción en Dokploy.
 4. **Verificar latencia funcional**: un pedido de prueba pasa `paid` → release en ≤ `2 × cadencia`; su correo de reembolso sale en ≤ `2 × cadencia` de `email-tick`; con proveedores activos, el intent sale del backlog en ≤ `2 × cadencia` de `provider-tick`.
 5. **Registrar** qué opción de §3.1 se usó y dónde vive su config (D-1).
 
@@ -419,12 +458,13 @@ Una disposición por **cada** fila de `specs/ops/explore.md` §Flujos conectados
 
 ### Ticks de Proveedores (alcance D-11)
 
-- **AC-OPS41** `provider-sync` y `provider-tick` son entradas **`active`** del registro con: `owner:"proveedores"`, `route` existente, `auth:"bearer:cron_secret"`, `cadence` 15/1 `dev-approved`, `timeoutSeconds:30`, `durationBudgetSeconds:25`, `batchLimit` (`retry:50` = `RETRY_BATCH_LIMIT`; purge 5000), `overlap.scope:"per-provider"` con `hashtext`, `onOverlap` (`"200:skipped"` sync / `"200:skipped-locked"` tick), `queryBudget:"bounded-by-batch"` y `heartbeat` con su fuente. `reserved.length === 0`.
+- **`AC-OPS41`** `provider-sync` y `provider-tick` son entradas **`active`** del registro con: `owner:"proveedores"`, `route` existente, `auth:"bearer:cron_secret"`, `cadence` **30**/1 `dev-approved` (**enmienda 2026-12-12**: sync 15 → 30, piso del intervalo por proveedor), `timeoutSeconds:30`, `durationBudgetSeconds:25`, `batchLimit` (`retry:50` = `RETRY_BATCH_LIMIT`; purge 5000), `overlap.scope:"per-provider"` con `hashtext`, `onOverlap` (`"200:skipped"` sync / `"200:skipped-locked"` tick), `queryBudget:"bounded-by-batch"` y `heartbeat` con su fuente. `reserved.length === 0`.
 - **AC-OPS42** Las 2 rutas usan `requireCronBearer` (sin `secretsEqual` local, sin `timingSafeEqual` en `src/app/api`): `CRON_SECRET` ausente ⇒ `503 INTERNAL_TICK_NOT_CONFIGURED`; token malo ⇒ `401 INTERNAL_TICK_UNAUTHORIZED`; excepción desconocida ⇒ `500 INTERNAL_ERROR` (no `FORBIDDEN`); `maxDuration = 30` en ambas (sync hoy 60). Test de handler.
-- **AC-OPS43** `docs/ops/heartbeat.md` incluye las consultas de proveedores (`provider_orders.next_retry_at` y `provider_sync_runs`), la tabla proveedor→umbral y la detección “proveedor habilitado sin job”. Test de contenido: toda tabla citada existe en `db/schema.sql` y todo umbral es `2 × cadence`.
+- **AC-OPS43** `docs/ops/heartbeat.md` incluye las consultas de proveedores (`provider_orders.next_retry_at` y `provider_sync_runs`), la tabla proveedor→umbral y la detección “proveedor habilitado sin job”. Test de contenido: toda tabla citada existe en `db/schema.sql` y todo umbral es `2 × cadence` — **salvo `provider-sync`**, que usa `2 × provider_accounts.sync_interval_minutes` del proveedor (AC-OPS47, enmienda 2026-12-12).
 - **AC-OPS44** **Kick + respaldo reclamable** (el kick **no** se reimplementa: viene de `feat/vemper-apply`, d4b3fb7). Este ciclo garantiza el respaldo: todo intent insertado queda con `next_retry_at = now()` (una línea en `insertProviderIntent`, columna existente) ⇒ `claimDueForRetry` lo ve si el kick se omitió. Con la rama mergeada, test de integración: (a) el kick ejecuta el tick una vez; (b) lock ya tomado ⇒ skip idempotente; (c) kick forzado a fallar ⇒ release intacta y el intent sigue reclamable por el tick periódico. Si la rama no está mergeada al apply, la unidad deja solo `next_retry_at` + el test (c), y el kick se verifica al mergear (R-9).
 - **AC-OPS45** `?provider=` implementado en ambas rutas: se lee, se valida contra `provider_accounts` (`^[a-z][a-z0-9_]{1,31}$`) y se propaga al caso de uso; ausente ⇒ default documentado (`zonamovie`); desconocido ⇒ `422 VALIDATION_ERROR` sin ejecutar trabajo. Test: default, válido, formato inválido y no habilitado.
 - **AC-OPS46** **Ráfaga 100 y proveedor caído** sobre BD real (hereda la prueba de `feat/vemper-apply`): 100 intents de un proveedor ⇒ 2 corridas de 50, **sin pérdida ni duplicado**; con `max_orders_per_minute` menor que 50, el lote efectivo se recorta y el resto queda `pending`; con el breaker abierto, cada corrida hace **una** sonda y no 50 llamadas; pasada `max_order_age_minutes` el intent deja de reintentarse y pasa a `requires_action` (0015) sin borrarse. Test con cliente falso que cuenta llamadas y simula caída.
+- **AC-OPS47** **Due-check por proveedor y cliente por proveedor** (enmienda 2026-12-12, §1.5.2–§1.5.3): `provider-sync` compara la última corrida de `provider_sync_runs` de **ese** proveedor contra `provider_accounts.sync_interval_minutes`; si no venció responde `200 { skipped: "not_due" }` sin llamar al proveedor ni insertar corrida (test: intervalo 480 con corrida reciente ⇒ sin llamadas; vencido ⇒ corre; `trigger='manual'` salta el due-check). El heartbeat de `provider-sync` usa `2 × sync_interval_minutes` del proveedor, no `2 × cadence` (test de contenido en `docs/ops/heartbeat.md`). Cada corrida usa el adaptador/credenciales del proveedor resuelto por `?provider=` (sin cliente genérico compartido) y un `429` con `Retry-After` cierra la corrida `failed` sin reintento interno.
 
 ### Incorporados (eran Should, aceptados por el DEV — D-5/D-6)
 
@@ -471,9 +511,9 @@ BD de tests: Postgres local `127.0.0.1:5433` (`playnex_test`), migraciones reale
 | `fulfillment-tick` | **2 min** | 720 | 14.400 | Consume el `order.release` del tick anterior: mismo orden de magnitud para no arrastrar cola |
 | `email-tick` | **15 min** | 96 | 1.920 | Correo de estado de reembolso: no depende del minuto; reduce 15× la carga frente a 1 min |
 | `purge-tick` | **1440 min (1/día)** — `status:"dev-approved"` (D-10) | 1 | 20 | Retención de 30/90 días: barrer más de una vez al día no cambia nada y multiplica el riesgo de una corrida cara |
-| `provider-sync` | **15 min** (D-11) | 96 **por proveedor** | 1.920 | El sync es de catálogo/saldo, no de pedidos; 15 min es el default de `provider_accounts.sync_interval_minutes` y no compite con el tick de órdenes |
+| `provider-sync` | **30 min** (D-11 · enmienda 2026-12-12) | 48 **por proveedor** | 960 | El sync es de catálogo/saldo, no de pedidos. 30 min es el **piso** de `provider_accounts.sync_interval_minutes` (30–480): el cron dispara al piso y el **due-check de la ruta** saltea el proveedor que no venció, así que un proveedor a 8 h no cuesta 48 corridas |
 | `provider-tick` | **1 min** (D-11) | 1.440 **por proveedor** | 28.800 | El tope de ritmo (`max_orders_per_minute`) es por minuto: la cadencia debe ser 1 min para que el lote efectivo == ritmo. Con proveedor caído, el breaker hace 1 sonda por corrida |
-| **Total (1 proveedor)** | — | **3.361/día** (~2,3 req/min) | **67.220/día** (~0,8 q/s) | Techo teórico; se multiplica por proveedores habilitados. Con cola vacía el consumo real es mucho menor y **no está medido** (D-3) |
+| **Total (1 proveedor)** | — | **3.313/día** (~2,3 req/min) | **66.260/día** (~0,8 q/s) | Techo teórico; se multiplica por proveedores habilitados. Con cola vacía el consumo real es mucho menor y **no está medido** (D-3) |
 
 Pregunta de negocio: **¿qué decisión se rompe si el dato llega más tarde?** Si la respuesta es “ninguna”, la cadencia puede ser más laxa. Si es “la confirmación del pago al comprador”, el ajuste correcto **no** es bajar a 30 s (8.640 req/día solo ese tick) sino evaluar push/webhook — eso va a `sdd-propose`.
 
@@ -520,7 +560,7 @@ Pregunta de negocio: **¿qué decisión se rompe si el dato llega más tarde?** 
 | **D-8** | HTTP interno | **Sí, loopback**: el job corre dentro del contenedor ⇒ `http://127.0.0.1:3000`, sin pasar por TLS ni Traefik | El runbook no usa el dominio público |
 | **D-9** | Orden de activación | **`email → pagos → fraud → fulfillment`** (email primero: independiente y sin dinero) + `purge` aparte, al final, con dump | §6.1.3 y §6.3 del runbook |
 | **D-10** | Cadencia de `purge-tick` | **Aceptada: 1 vez al día** (2026-12-11) | `cadence.minutes: 1440`, `status:"dev-approved"` |
-| **D-11** | Ticks de Proveedores | **Registrar `provider-sync` y `provider-tick`** (ya existen en `main`): sync 15 min, tick 1 min, lock por proveedor, `?provider=`, `rateCap` por proveedor, heartbeat propio; **sin** Redis/BullMQ (cola en Postgres) | Registro `active` + helper de auth + `?provider=` + kick/respaldo reclamable (AC-OPS41…46) |
+| **D-11** | Ticks de Proveedores | **Registrar `provider-sync` y `provider-tick`** (ya existen en `main`): sync **30 min como piso** —el intervalo efectivo por proveedor (`sync_interval_minutes`, 30–480) se resuelve con due-check dentro de la ruta (**enmienda 2026-12-12**; antes 15 min)—, tick 1 min, lock por proveedor, `?provider=`, `rateCap` por proveedor, heartbeat propio; **sin** Redis/BullMQ (cola en Postgres) | Registro `active` + helper de auth + `?provider=` + kick/respaldo reclamable (AC-OPS41…47) |
 
 **Ajustes que la evidencia de D-1 impuso al diseño** (no son decisiones nuevas, son hechos verificados):
 
