@@ -2,6 +2,7 @@ import "server-only";
 import type { PoolClient } from "pg";
 import { FORBIDDEN, VALIDATION_FAILED } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
+import { digestWebhookBody } from "../../../lib/db/webhook-body";
 import type { BinancePayConfig } from "./binance-config";
 import {
   binanceQueryMatchesUsdExpectation,
@@ -9,6 +10,48 @@ import {
 } from "./binance-client";
 import { confirmPayment } from "./confirm-payment";
 import { verifyBinanceWebhookSignature } from "./binance-webhook-verify";
+
+export type BinanceWebhookPayload = {
+  bizType?: string;
+  bizId?: string;
+  bizIdStr?: string;
+  data?: string | Record<string, unknown>;
+};
+
+export type BinanceWebhookRedacted = {
+  biz_type: string | null;
+  biz_id: string | null;
+  data_present: boolean;
+};
+
+/**
+ * Resumen persistible de un webhook Binance: solo identificadores del evento y
+ * la señal de que vino carga útil. `data` queda afuera ENTERO — ahí viajan los
+ * datos del pago y nada de eso se necesita para deduplicar ni diagnosticar.
+ *
+ * Allowlist propia de Pagos (no se importa la de Vemper): cada proveedor
+ * define qué de SU evento es seguro guardar.
+ */
+export function redactBinanceWebhookPayload(
+  payload: BinanceWebhookPayload,
+): BinanceWebhookRedacted {
+  return {
+    biz_type: typeof payload.bizType === "string" ? payload.bizType : null,
+    // Misma precedencia que el `event_id` del dedup: si `bizIdStr` viene vacío
+    // cae a `bizId` (un `??` guardaría "" y rompería la correlación).
+    biz_id:
+      (typeof payload.bizIdStr === "string" && payload.bizIdStr) ||
+      (typeof payload.bizId === "string" && payload.bizId) ||
+      null,
+    data_present: hasDataContent(payload.data),
+  };
+}
+
+function hasDataContent(data: BinanceWebhookPayload["data"]): boolean {
+  if (typeof data === "string") return data.trim().length > 0;
+  if (data && typeof data === "object") return Object.keys(data).length > 0;
+  return false;
+}
 
 /**
  * Webhook Binance: firma RSA sobre body crudo → idempotencia evento → Query Order → confirm.
@@ -29,14 +72,9 @@ export async function handleBinancePayWebhook(
   });
   if (!ok) throw new BusinessError(FORBIDDEN);
 
-  let parsed: {
-    bizType?: string;
-    bizId?: string;
-    bizIdStr?: string;
-    data?: string | Record<string, unknown>;
-  };
+  let parsed: BinanceWebhookPayload;
   try {
-    parsed = JSON.parse(input.rawBody) as typeof parsed;
+    parsed = JSON.parse(input.rawBody) as BinanceWebhookPayload;
   } catch {
     throw new BusinessError(VALIDATION_FAILED);
   }
@@ -47,12 +85,20 @@ export async function handleBinancePayWebhook(
     null;
   if (!eventId) throw new BusinessError(VALIDATION_FAILED);
 
+  const redacted = redactBinanceWebhookPayload(parsed);
+  const digest = digestWebhookBody(input.rawBody);
   const inserted = await db.query<{ id: string }>(
-    `INSERT INTO webhook_events (source, event_id, event_type, raw_body, payload, payment_id)
-     VALUES ('binance_pay', $1, $2, $3, $4::jsonb, NULL)
+    `INSERT INTO webhook_events (source, event_id, event_type, body_sha256, body_bytes, body_redacted, payment_id)
+     VALUES ('binance_pay', $1, $2, $3, $4, $5::jsonb, NULL)
      ON CONFLICT (source, event_id) DO NOTHING
      RETURNING id::text`,
-    [eventId, parsed.bizType ?? null, input.rawBody, input.rawBody],
+    [
+      eventId,
+      parsed.bizType ?? null,
+      digest.sha256,
+      digest.bytes,
+      JSON.stringify(redacted),
+    ],
   );
   // idempotencia: evento ya visto
   if (!inserted.rows[0]) {
@@ -120,7 +166,11 @@ export async function handleBinancePayWebhook(
   await confirmPayment(db, {
     paymentId: payment.id,
     amountReceived: payment.amount_expected,
-    rawConfirmation: { webhook: parsed, query },
+    // `raw_confirmation` se persiste en `payments`: se le pasa el resumen del
+    // webhook, no el evento parseado, para no reintroducir el `data` completo en
+    // otra tabla. `query` es la respuesta de Query Order (importes/estado, sin
+    // credenciales entregables) y se conserva tal cual.
+    rawConfirmation: { webhook: redacted, query },
     clock: input.clock,
   });
   return { handled: true, paymentId: payment.id };
