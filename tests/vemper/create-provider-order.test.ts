@@ -72,7 +72,7 @@ async function seedIntent(
        (provider, display_name, enabled, cost_currency, credits_usd_rate, balance_amount,
         low_balance_threshold, sync_interval_minutes, stale_after_intervals, has_webhooks,
         idempotency_window_seconds)
-     VALUES ($1, 'ZonaMovie', $2, 'CREDITS', '0.01', $3, $4, 15, 3, false, $5)`,
+     VALUES ($1, 'ZonaMovie', $2, 'CREDITS', '0.01', $3, $4, 30, 3, false, $5)`,
     [
       PROVIDER,
       opts.enabled ?? true,

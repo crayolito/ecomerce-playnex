@@ -5,33 +5,49 @@ import type { VemperClient } from "../ports/vemper-client";
 import { normalizeCreditsBalance, normalizePlans, asRecord } from "../domain/zonamovie-shape";
 import {
   normalizeVemperBalance,
+  normalizeVemperCategories,
   normalizeVemperProductsPage,
   type NormalizedVemperProduct,
 } from "../domain/vemper-shape";
 import { creditsToUsd } from "../domain/credit-cost";
-import { finishSyncRun, startSyncRun } from "../data/provider-sync-runs";
+import { isSyncDue } from "../domain/sync-schedule";
+import { buildInputSchemaFromProviderFields } from "../domain/input-schema-from-provider";
+import {
+  markDuplicatePriceIds,
+  validateProviderItem,
+  type ProviderItemInput,
+} from "../domain/provider-validator";
+import { finishSyncRun, hasOkSyncRun, lastOkSyncAt, startSyncRun } from "../data/provider-sync-runs";
 import {
   markMissingVariants,
   propagateCostsToProductVariants,
   upsertProviderVariants,
   type ProviderVariantUpsert,
 } from "../data/provider-variants";
+import { upsertProviderCategories, type ProviderCategoryRow } from "../data/provider-categories";
+import { loadExistingExternalPriceIds } from "../data/provider-import";
+import { autoImportNewVariants } from "./auto-import";
 import { getProviderAccount, saveProviderBalance, type ProviderAccount } from "../data/provider-accounts";
 import { hasRecentProviderAudit, insertProviderAudit } from "../data/audit";
 
 /** Conexión dedicada: el advisory lock vive en la sesión, no en el pool. */
 export type SyncDeps = {
   pool: { connect(): Promise<PoolClient> };
-  client: Pick<ZonaMovieClient, "plans" | "credits"> | Pick<VemperClient, "listProducts" | "getBalance">;
+  client:
+    | Pick<ZonaMovieClient, "plans" | "credits">
+    | Pick<VemperClient, "listProducts" | "getBalance" | "listCategories">;
   provider?: string;
   correlationId: string;
   now?: () => Date;
+  /** Botón "Sincronizar ahora": salta el due-check y marca la corrida como manual. */
+  forced?: boolean;
+  requestedBy?: string | null;
 };
 
 export type SyncResult = {
   provider: string;
   status: "ok" | "failed" | "skipped";
-  reason: "in_progress" | "not_configured" | null;
+  reason: "in_progress" | "not_configured" | "not_due" | "disabled" | null;
   itemsSeen: number;
   itemsChanged: number;
   missing: number;
@@ -51,6 +67,7 @@ const VEMPER_PAGE_SIZE = 100;
  * - Un solo sync por proveedor a la vez (advisory lock compartido con el tick).
  * - `INV-8`: escribe SÓLO el espejo (`provider_variants`) y el costo de variantes
  *   vinculadas; nunca habilita ni publica nada.
+ * - `AC-SYNC-2`: si no toca (intervalo por proveedor), no se llama al proveedor.
  * - Catálogo caído = sync fallido sin escribir (el espejo queda como estaba).
  * - Saldo caído = sync ok con saldo `null`: desconocido ≠ cero.
  * - La moneda del costo decide la rama: `CREDITS` (ZonaMovie) o `USD` (Vemper).
@@ -83,11 +100,28 @@ export async function runProviderSync(deps: SyncDeps): Promise<SyncResult> {
 
     const account = await getProviderAccount(connection, provider);
     if (!account) return { ...base, reason: "not_configured" };
+    // Proveedor deshabilitado: el cron no llama al proveedor (AC-SYNC-3).
+    if (!account.enabled && !deps.forced) return { ...base, reason: "disabled" };
+
+    // AC-SYNC-2: la decisión de "toca" vive acá, no en el scheduler.
+    if (!deps.forced) {
+      const due = isSyncDue({
+        now: now(),
+        lastOkAt: await lastOkSyncAt(connection, provider),
+        syncIntervalMinutes: account.syncIntervalMinutes,
+      });
+      if (!due) return { ...base, reason: "not_due" };
+    }
+
+    const runOptions = {
+      trigger: deps.forced ? ("manual" as const) : ("cron" as const),
+      requestedBy: deps.requestedBy ?? null,
+    };
 
     if (account.costCurrency === "CREDITS") {
-      return await runCreditsSync(deps, connection, provider, account, now, base);
+      return await runCreditsSync(deps, connection, provider, account, now, base, runOptions);
     }
-    return await runUsdSync(deps, connection, provider, account, now, base);
+    return await runUsdSync(deps, connection, provider, account, now, base, runOptions);
   } catch (error) {
     const message = error instanceof Error ? error.message : "sync falló";
     const client = connection as unknown as Queryable;
@@ -108,6 +142,34 @@ export async function runProviderSync(deps: SyncDeps): Promise<SyncResult> {
   }
 }
 
+type RunOptions = { trigger: "cron" | "manual"; requestedBy: string | null };
+
+/**
+ * Un ítem listo para el espejo con lo que el validador necesita saber además del
+ * `draft` (imagen, schema, prueba, duración). El duplicado se calcula por lote.
+ */
+type ValidationCandidate = {
+  draft: Omit<ProviderVariantUpsert, "validationStatus" | "validationReasons">;
+  base: Omit<ProviderItemInput, "provider" | "duplicate">;
+};
+
+/** Aplica el validador puro a cada candidato; el duplicado es por lote (AC-VAL-1). */
+function applyValidation(provider: string, candidates: ValidationCandidate[]): ProviderVariantUpsert[] {
+  const duplicates = markDuplicatePriceIds(candidates.map((candidate) => candidate.base));
+  return candidates.map((candidate, index) => {
+    const validation = validateProviderItem({
+      provider,
+      duplicate: duplicates[index],
+      ...candidate.base,
+    });
+    return {
+      ...candidate.draft,
+      validationStatus: validation.status,
+      validationReasons: validation.reasons,
+    };
+  });
+}
+
 /** Rama ZonaMovie: planes en créditos derivados a USD con la tasa de la cuenta. */
 async function runCreditsSync(
   deps: SyncDeps,
@@ -116,6 +178,7 @@ async function runCreditsSync(
   account: ProviderAccount,
   now: () => Date,
   base: SyncResult,
+  runOptions: RunOptions,
 ): Promise<SyncResult> {
   const client = deps.client as Pick<ZonaMovieClient, "plans" | "credits">;
   const rate = account.creditsUsdRate === null ? null : Number(account.creditsUsdRate);
@@ -123,7 +186,7 @@ async function runCreditsSync(
     return { ...base, status: "failed", error: "cuenta CREDITS sin credits_usd_rate" };
   }
 
-  const runId = await startSyncRun(connection, provider);
+  const runId = await startSyncRun(connection, provider, runOptions);
   const startedAt = now();
   try {
     const plansCall = await client.plans();
@@ -136,7 +199,7 @@ async function runCreditsSync(
     const creditsCall = await client.credits();
     const balance = creditsCall.ok ? normalizeCreditsBalance(creditsCall.body) : null;
 
-    const upserts: ProviderVariantUpsert[] = [];
+    const candidates: ValidationCandidate[] = [];
     let skippedPlans = 0;
     for (const plan of plans) {
       const cost = creditsToUsd(plan.credits, rate);
@@ -145,29 +208,54 @@ async function runCreditsSync(
         continue;
       }
       const raw = asRecord(plan.raw);
-      upserts.push({
-        externalPriceId: plan.externalPriceId,
-        externalProductId: null,
-        externalTitle: plan.title,
-        externalName: plan.title,
-        cost,
-        stock: null,
-        isActive: raw?.is_active !== false,
-        additionalFields: {
-          ...plan.additionalFields,
-          is_trial: plan.isTrial,
-          max_connections: plan.maxConnections,
+      const additionalFields = {
+        ...plan.additionalFields,
+        is_trial: plan.isTrial,
+        max_connections: plan.maxConnections,
+      };
+      candidates.push({
+        draft: {
+          externalPriceId: plan.externalPriceId,
+          externalProductId: null,
+          externalTitle: plan.title,
+          externalName: plan.title,
+          cost,
+          stock: null,
+          isActive: raw?.is_active !== false,
+          additionalFields,
+          raw: plan.raw,
+          costSourceAmount: String(plan.credits),
+          costSourceCurrency: "CREDITS",
+          categoryExternalIds: [],
         },
-        raw: plan.raw,
-        costSourceAmount: String(plan.credits),
-        costSourceCurrency: "CREDITS",
+        base: {
+          externalPriceId: plan.externalPriceId,
+          externalProductId: null,
+          title: plan.title,
+          cost,
+          // El costo canónico ya está en USD; la moneda de origen no cambia la regla.
+          sourceCurrency: "USD",
+          imageUrl: null,
+          additionalFields,
+          // D-3: ZonaMovie entrega credenciales propias; nada que pedir al comprador.
+          inputSchema: [],
+          isTrial: plan.isTrial,
+          duration: {
+            days: numericField(plan.additionalFields, "duration_days"),
+            hours: numericField(plan.additionalFields, "duration_hours"),
+            months: numericField(plan.additionalFields, "duration_months"),
+          },
+        },
       });
     }
+
+    const upserts = applyValidation(provider, candidates);
 
     const outcome = await commitMirror(connection, {
       provider,
       account,
       upserts,
+      categories: [],
       balance,
       checkedAt: startedAt,
       runId,
@@ -201,10 +289,11 @@ async function runUsdSync(
   account: ProviderAccount,
   now: () => Date,
   base: SyncResult,
+  runOptions: RunOptions,
 ): Promise<SyncResult> {
-  const client = deps.client as Pick<VemperClient, "listProducts" | "getBalance">;
+  const client = deps.client as Pick<VemperClient, "listProducts" | "getBalance" | "listCategories">;
 
-  const runId = await startSyncRun(connection, provider);
+  const runId = await startSyncRun(connection, provider, runOptions);
   const startedAt = now();
   try {
     // 3.3 — lecturas HTTP fuera de TX; el espejo se escribe en una TX corta.
@@ -212,21 +301,34 @@ async function runUsdSync(
     const balance = balanceCall.ok ? normalizeVemperBalance(balanceCall.body).balance : null;
     const balanceError = balanceCall.ok ? null : `GET /balance ${balanceCall.kind}`;
 
+    // AC-CAT-1: la taxonomía se espeja; un fallo de /categories no tumba el catálogo.
+    const categoriesCall = await client.listCategories();
+    const categories: ProviderCategoryRow[] = categoriesCall.ok
+      ? normalizeVemperCategories(categoriesCall.body).map((category) => ({
+          provider,
+          externalId: category.externalCategoryId,
+          name: category.name,
+          slug: category.slug,
+          state: category.state,
+          productCount: category.productCount,
+        }))
+      : [];
+    const categoriesError = categoriesCall.ok ? null : `GET /categories ${categoriesCall.kind}`;
+
     const fetched = await fetchAllVemperProducts(client);
     if (fetched.pagesVisited < (fetched.totalPagesSeen ?? 1)) {
       throw new SyncFailure("GET /products paginación incompleta", "transient");
     }
-    const products = fetched.products;
 
-    const upserts: ProviderVariantUpsert[] = [];
+    const candidates: ValidationCandidate[] = [];
     let skippedPrices = 0;
-    for (const product of products) {
+    for (const product of fetched.products) {
       for (const price of product.prices) {
         if (price.cost === null) {
           skippedPrices += 1;
           continue;
         }
-        upserts.push({
+        const draft: ValidationCandidate["draft"] = {
           externalPriceId: price.externalPriceId,
           externalProductId: product.externalProductId,
           externalTitle: product.title,
@@ -242,20 +344,40 @@ async function runUsdSync(
           },
           costSourceAmount: String(price.cost),
           costSourceCurrency: "USD",
+          categoryExternalIds: product.categoryExternalIds,
+        };
+        candidates.push({
+          draft,
+          base: {
+            externalPriceId: price.externalPriceId,
+            externalProductId: product.externalProductId,
+            title: product.title,
+            cost: String(price.cost),
+            sourceCurrency: "USD",
+            // `normalizeImage` ya convierte `http://` a https; si no hay, es null.
+            imageUrl: product.imageUrl,
+            additionalFields: product.additionalFieldsRequired,
+            inputSchema: buildInputSchemaFromProviderFields(product.additionalFieldsRequired),
+            isTrial: false,
+            duration: { days: null, hours: null, months: null },
+          },
         });
       }
     }
+
+    const upserts = applyValidation(provider, candidates);
 
     const outcome = await commitMirror(connection, {
       provider,
       account,
       upserts,
+      categories,
       balance,
       checkedAt: startedAt,
       runId,
       itemsSeen: upserts.length + skippedPrices,
       finishedAt: now(),
-      error: balanceError,
+      error: balanceError ?? categoriesError,
     });
 
     return {
@@ -267,7 +389,7 @@ async function runUsdSync(
       propagated: outcome.propagated,
       skippedPlans: skippedPrices,
       balance,
-      error: balanceError,
+      error: balanceError ?? categoriesError,
     };
   } catch (error) {
     await failSyncRun(connection, runId, error, now());
@@ -279,6 +401,7 @@ type MirrorCommitInput = {
   provider: string;
   account: ProviderAccount;
   upserts: ProviderVariantUpsert[];
+  categories: ProviderCategoryRow[];
   balance: number | null;
   checkedAt: Date;
   runId: string;
@@ -297,6 +420,20 @@ async function commitMirror(
 ): Promise<{ changed: number; missing: number; propagated: number }> {
   await connection.query("BEGIN");
   try {
+    if (input.categories.length > 0) {
+      await upsertProviderCategories(connection, input.provider, input.categories);
+    }
+    // AC-CAT-5: el primer sync ok es baseline y no crea productos; desde el
+    // segundo, lo que no existía antes de este sync se auto-importa oculto.
+    const baseline = !(await hasOkSyncRun(connection, input.provider));
+    const existing = baseline
+      ? new Set<string>()
+      : await loadExistingExternalPriceIds(
+          connection,
+          input.provider,
+          input.upserts.map((row) => row.externalPriceId),
+        );
+
     const changed = await upsertProviderVariants(connection, input.provider, input.upserts);
     let missing = 0;
     if (input.upserts.length > 0) {
@@ -307,6 +444,22 @@ async function commitMirror(
       );
     }
     const propagated = await propagateCostsToProductVariants(connection, input.provider);
+
+    if (!baseline) {
+      const imported = await autoImportNewVariants(connection, {
+        provider: input.provider,
+        rows: input.upserts,
+        existingExternalPriceIds: existing,
+      });
+      if (imported.variants > 0) {
+        await insertProviderAudit(connection, {
+          action: "provider.products.auto_imported",
+          entityType: "provider",
+          entityId: input.provider,
+          after: imported,
+        });
+      }
+    }
 
     await writeBalanceWithAlert(connection, input.provider, input.account, input.balance, input.checkedAt);
 
@@ -384,6 +537,12 @@ async function fetchAllVemperProducts(
     if (normalized.products.length === 0) break;
   }
   return { products, pagesVisited: visited, totalPagesSeen: totalPages };
+}
+
+/** Lee un duration_* de `additional_fields` como número o `null` (nunca inventa). */
+function numericField(fields: Record<string, unknown> | null, key: string): number | null {
+  const value = fields?.[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 /** Marca la corrida como fallada con el error redactado y audita el fallo. */

@@ -267,6 +267,122 @@ test("create BOB: freeze fx_rate_to_bob + snapshots + StartPayment fail-closed n
   });
 });
 
+test("AC-PRECIOS-4: expires_at sale de store_settings.reservation_ttl_minutes (10 min), no de una constante", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await seedRate(c);
+    await c.query(`UPDATE store_settings SET reservation_ttl_minutes = 10`);
+    const { variantId } = await seedProduct(c, { fulfillment: "manual_chat" });
+    const result = await createOrder(
+      {
+        lines: [{ variantId, quantity: 1 }],
+        currency: "BOB",
+        methodCode: "qr_bob",
+        guestEmail: "ttl@test.local",
+        idempotencyKey: `ttl-${randomUUID()}`,
+        session: null,
+        correlationId: randomUUID(),
+      },
+      {
+        pool: savepointPool(c),
+        startPayment: okStartPayment,
+        captcha: { async verify() {} },
+      },
+    );
+
+    // AC-PRECIOS-4: expires_at − created_at debe ser el TTL de la fila (10 min), no 20.
+    const row = await c.query<{ minutes: number }>(
+      `SELECT EXTRACT(EPOCH FROM (expires_at - created_at)) / 60 AS minutes
+       FROM orders WHERE id = $1`,
+      [result.orderId],
+    );
+    const diffMinutes = Number(row.rows[0].minutes);
+    assert.ok(Math.abs(diffMinutes - 10) < 1, `TTL aplicado ≈ 10 min (fue ${diffMinutes})`);
+  });
+});
+
+test("AC-PRECIOS-5: reseller aplica store_settings.reseller_discount_pct y guarda snapshot; customer = 0", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await seedRate(c);
+    await c.query(`UPDATE store_settings SET reseller_discount_pct = 10`);
+    const { variantId } = await seedProduct(c, { fulfillment: "manual_chat", listPrice: "100.00" });
+    const deps = { pool: savepointPool(c), startPayment: okStartPayment, captcha: { async verify() {} } };
+
+    const customer = await createOrder(
+      {
+        lines: [{ variantId, quantity: 2 }],
+        currency: "BOB",
+        methodCode: "qr_bob",
+        guestEmail: "cli@test.local",
+        idempotencyKey: `cli-${randomUUID()}`,
+        session: null,
+        correlationId: randomUUID(),
+      },
+      deps,
+    );
+    assert.equal(customer.priceAudience, "client");
+    assert.equal(customer.total, "200.00", "customer no recibe descuento");
+    const clientItem = await c.query<{ unit_price: string; list_price: string; reseller_discount_pct: string; line_total: string }>(
+      `SELECT unit_price::text, list_price::text, reseller_discount_pct::text, line_total::text
+       FROM order_items WHERE order_id = $1`,
+      [customer.orderId],
+    );
+    assert.deepEqual(clientItem.rows[0], {
+      unit_price: "100.00",
+      list_price: "100.00",
+      reseller_discount_pct: "0.00",
+      line_total: "200.00",
+    });
+
+    const authorizer = await c.query<{ id: string }>(
+      `INSERT INTO users (email, password_hash, role) VALUES ($1, 'x', 'admin') RETURNING id`,
+      [`admin-${randomUUID().slice(0, 8)}@test.local`],
+    );
+    const resellerUser = await c.query<{ id: string }>(
+      `INSERT INTO users (email, password_hash, role, reseller_authorized_by, reseller_authorized_at)
+       VALUES ($1, 'x', 'reseller', $2, now()) RETURNING id`,
+      [`reseller-${randomUUID().slice(0, 8)}@test.local`, authorizer.rows[0].id],
+    );
+    const reseller = await createOrder(
+      {
+        lines: [{ variantId, quantity: 2 }],
+        currency: "BOB",
+        methodCode: "qr_bob",
+        idempotencyKey: `res-${randomUUID()}`,
+        session: { userId: resellerUser.rows[0].id, role: "reseller" },
+        correlationId: randomUUID(),
+      },
+      deps,
+    );
+    assert.equal(reseller.priceAudience, "reseller");
+    assert.equal(reseller.total, "180.00", "100 − 10% = 90 × 2");
+    const resellerItem = await c.query<{ unit_price: string; list_price: string; reseller_discount_pct: string; line_total: string }>(
+      `SELECT unit_price::text, list_price::text, reseller_discount_pct::text, line_total::text
+       FROM order_items WHERE order_id = $1`,
+      [reseller.orderId],
+    );
+    assert.deepEqual(resellerItem.rows[0], {
+      unit_price: "90.00",
+      list_price: "100.00",
+      reseller_discount_pct: "10.00",
+      line_total: "180.00",
+    });
+
+    const order = await c.query<{ subtotal: string; total: string }>(
+      `SELECT subtotal::text, total::text FROM orders WHERE id = $1`,
+      [reseller.orderId],
+    );
+    assert.deepEqual(order.rows[0], { subtotal: "180.00", total: "180.00" });
+  });
+});
+
 test("idempotencia: mismo key+body → mismo orderId; body distinto → CONFLICT", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");

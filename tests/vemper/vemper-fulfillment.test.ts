@@ -99,7 +99,7 @@ async function seedVemperAccount(c: PoolClient): Promise<void> {
     `INSERT INTO provider_accounts
        (provider, display_name, enabled, cost_currency, balance_amount,
         low_balance_threshold, sync_interval_minutes, stale_after_intervals, has_webhooks)
-     VALUES ($1, 'Vemper', true, 'USD', '100', null, 15, 3, false)`,
+     VALUES ($1, 'Vemper', true, 'USD', '100', null, 30, 3, false)`,
     [PROVIDER],
   );
 }

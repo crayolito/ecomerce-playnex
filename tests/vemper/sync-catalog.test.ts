@@ -65,7 +65,7 @@ async function seedAccount(
        (provider, display_name, enabled, cost_currency, credits_usd_rate,
         low_balance_threshold, sync_interval_minutes, stale_after_intervals,
         has_webhooks, idempotency_window_seconds)
-     VALUES ($1, $1, true, 'CREDITS', $2, $3, 15, 3, false, 600)`,
+     VALUES ($1, $1, true, 'CREDITS', $2, $3, 30, 3, false, 600)`,
     [provider, opts.rate ?? "0.010000", opts.threshold ?? null],
   );
 }

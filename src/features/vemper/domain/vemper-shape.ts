@@ -58,9 +58,56 @@ export type NormalizedVemperPrice = {
   stock: number | null;
 };
 
+export type NormalizedVemperCategory = {
+  externalCategoryId: string;
+  name: string | null;
+  slug: string | null;
+  state: boolean | null;
+  productCount: number | null;
+};
+
+/**
+ * `GET /categories` → `[{ id, name, slug, state, productCount }]` (payload de `data`).
+ * Los campos ausentes quedan `null`: la taxonomía se muestra tal como vino.
+ */
+export function normalizeVemperCategories(body: unknown): NormalizedVemperCategory[] {
+  const list = Array.isArray(body)
+    ? body
+    : Array.isArray(asRecord(body)?.categories)
+      ? (asRecord(body)?.categories as unknown[])
+      : [];
+  const categories: NormalizedVemperCategory[] = [];
+  for (const item of list) {
+    const record = asRecord(item);
+    if (!record) continue;
+    const id = str(record.id);
+    if (!id) continue;
+    categories.push({
+      externalCategoryId: id,
+      name: str(record.name),
+      slug: str(record.slug),
+      state: bool(record.state),
+      productCount: num(record.productCount),
+    });
+  }
+  return categories;
+}
+
+/** `categories[]` viene como `{ id, name }`; sólo el `id` viaja al espejo (AC-CAT-1). */
+function normalizeCategoryIds(product: Rec): string[] {
+  const ids: string[] = [];
+  for (const item of asArray(product.categories)) {
+    const id = str(asRecord(item)?.id);
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
 export type NormalizedVemperProduct = {
   /** uuid del producto (`product_id`). */
   externalProductId: string;
+  /** IDs de `categories[]` — se copian al espejo para filtrar sin llamar al proveedor. */
+  categoryExternalIds: string[];
   title: string | null;
   description: string | null;
   /** Instrucciones de canje: contenido entregable de las gift cards. */
@@ -133,6 +180,7 @@ export function normalizeVemperProducts(body: unknown): NormalizedVemperProduct[
     if (!id) continue;
     products.push({
       externalProductId: id,
+      categoryExternalIds: normalizeCategoryIds(product),
       title: str(product.title),
       description: str(product.description),
       redeem: str(product.redeem),

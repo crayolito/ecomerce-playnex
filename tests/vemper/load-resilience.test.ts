@@ -155,7 +155,7 @@ async function setAccount(c: PoolClient, enabled: boolean, balance: string, thre
        (provider, display_name, enabled, cost_currency, balance_amount,
         low_balance_threshold, sync_interval_minutes, stale_after_intervals, has_webhooks,
         breaker_failure_threshold, max_orders_per_minute)
-     VALUES ($1, 'Vemper', $2, 'USD', $3, $4, 15, 3, false, $5, $6)`,
+     VALUES ($1, 'Vemper', $2, 'USD', $3, $4, 30, 3, false, $5, $6)`,
     [PROVIDER, enabled, balance, threshold, breakerThreshold, maxPerMinute],
   );
 }

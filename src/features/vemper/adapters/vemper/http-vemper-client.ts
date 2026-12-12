@@ -252,6 +252,8 @@ export function createVemperClient(
         query: productQuery(query),
         correlationId: context.correlationId ?? null,
       }),
+    listCategories: () =>
+      call({ method: "GET", path: "/categories", correlationId: context.correlationId ?? null }),
     createOrder: (input: VemperCreateOrderInput) =>
       call({
         method: "POST",

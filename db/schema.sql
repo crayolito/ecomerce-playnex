@@ -148,6 +148,33 @@ $$;
 
 
 --
+-- Name: purge_webhook_events(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.purge_webhook_events(max_rows integer DEFAULT 5000) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  n integer;
+BEGIN
+  WITH victims AS (
+    SELECT id FROM webhook_events
+    WHERE (processed_at IS NOT NULL OR processing_error IS NOT NULL)
+      AND received_at < now() - interval '90 days'
+    ORDER BY received_at
+    LIMIT max_rows
+  )
+  DELETE FROM webhook_events w
+    USING victims v
+  WHERE w.id = v.id;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
+END;
+$$;
+
+
+--
 -- Name: round_up_to_step(numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -571,7 +598,7 @@ CREATE TABLE public.messages (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_msg_admin_sender CHECK (((sender_type <> 'admin'::text) OR (sender_user_id IS NOT NULL))),
     CONSTRAINT messages_body_check CHECK (((length(body) >= 1) AND (length(body) <= 4000))),
-    CONSTRAINT messages_kind_check CHECK ((kind = ANY (ARRAY['text'::text, 'credential'::text]))),
+    CONSTRAINT messages_kind_check CHECK ((kind = 'text'::text)),
     CONSTRAINT messages_sender_type_check CHECK ((sender_type = ANY (ARRAY['customer'::text, 'admin'::text, 'system'::text])))
 );
 
@@ -841,6 +868,7 @@ CREATE TABLE public.products (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     deleted_at timestamp with time zone,
+    is_new boolean DEFAULT false NOT NULL,
     CONSTRAINT products_status_check CHECK ((status = ANY (ARRAY['active'::text, 'hidden'::text])))
 );
 
@@ -859,7 +887,7 @@ CREATE TABLE public.provider_accounts (
     low_balance_threshold numeric(14,4),
     balance_checked_at timestamp with time zone,
     low_balance_alerted_at timestamp with time zone,
-    sync_interval_minutes integer DEFAULT 15 NOT NULL,
+    sync_interval_minutes integer DEFAULT 30 NOT NULL,
     stale_after_intervals integer DEFAULT 3 NOT NULL,
     has_webhooks boolean DEFAULT false NOT NULL,
     idempotency_window_seconds integer,
@@ -879,8 +907,24 @@ CREATE TABLE public.provider_accounts (
     CONSTRAINT provider_accounts_max_order_age_minutes_check CHECK ((max_order_age_minutes > 0)),
     CONSTRAINT provider_accounts_max_orders_per_minute_check CHECK (((max_orders_per_minute IS NULL) OR (max_orders_per_minute > 0))),
     CONSTRAINT provider_accounts_provider_check CHECK ((provider ~ '^[a-z][a-z0-9_]{1,31}$'::text)),
-    CONSTRAINT provider_accounts_stale_after_intervals_check CHECK ((stale_after_intervals > 0)),
-    CONSTRAINT provider_accounts_sync_interval_minutes_check CHECK ((sync_interval_minutes > 0))
+    CONSTRAINT provider_accounts_stale_after_intervals_check CHECK (((stale_after_intervals >= 1) AND (stale_after_intervals <= 24))),
+    CONSTRAINT provider_accounts_sync_interval_minutes_check CHECK (((sync_interval_minutes >= 30) AND (sync_interval_minutes <= 480)))
+);
+
+
+--
+-- Name: provider_categories; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.provider_categories (
+    provider text NOT NULL,
+    external_id text NOT NULL,
+    name text NOT NULL,
+    slug text,
+    state boolean,
+    product_count integer,
+    last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT provider_categories_product_count_check CHECK (((product_count IS NULL) OR (product_count >= 0)))
 );
 
 
@@ -956,7 +1000,10 @@ CREATE TABLE public.provider_sync_runs (
     error text,
     started_at timestamp with time zone DEFAULT now() NOT NULL,
     finished_at timestamp with time zone,
-    CONSTRAINT provider_sync_runs_status_check CHECK ((status = ANY (ARRAY['running'::text, 'ok'::text, 'failed'::text])))
+    trigger text DEFAULT 'cron'::text NOT NULL,
+    requested_by uuid,
+    CONSTRAINT provider_sync_runs_status_check CHECK ((status = ANY (ARRAY['running'::text, 'ok'::text, 'failed'::text]))),
+    CONSTRAINT provider_sync_runs_trigger_check CHECK ((trigger = ANY (ARRAY['cron'::text, 'manual'::text])))
 );
 
 
@@ -985,8 +1032,13 @@ CREATE TABLE public.provider_variants (
     image_hash text,
     cost_source_amount numeric(14,4),
     cost_source_currency text,
+    category_external_ids text[] DEFAULT '{}'::text[] NOT NULL,
+    validation_status text DEFAULT 'pending'::text NOT NULL,
+    validation_reasons jsonb DEFAULT '[]'::jsonb NOT NULL,
+    validated_at timestamp with time zone,
     CONSTRAINT provider_variants_cost_check CHECK ((cost >= (0)::numeric)),
-    CONSTRAINT provider_variants_stock_check CHECK ((stock >= 0))
+    CONSTRAINT provider_variants_stock_check CHECK ((stock >= 0)),
+    CONSTRAINT provider_variants_validation_status_check CHECK ((validation_status = ANY (ARRAY['valid'::text, 'invalid'::text, 'pending'::text])))
 );
 
 
@@ -1215,10 +1267,10 @@ CREATE VIEW public.v_variant_availability AS
                FROM public.stock_units su
               WHERE ((su.variant_id = v.id) AND (su.status = 'available'::text))))
             WHEN 'manual_chat'::text THEN true
-            WHEN 'provider_code'::text THEN COALESCE((pv.is_active AND (pv.missing_since IS NULL) AND ((pv.stock IS NULL) OR (pv.stock > 0)) AND pa.enabled AND (pa.balance_amount IS NOT NULL) AND (pa.low_balance_threshold IS NOT NULL) AND (pa.balance_amount >= pa.low_balance_threshold) AND ((pv.additional_fields ->> 'is_trial'::text) IS DISTINCT FROM 'true'::text) AND (EXISTS ( SELECT 1
+            WHEN 'provider_code'::text THEN COALESCE((pv.is_active AND (pv.missing_since IS NULL) AND ((pv.stock IS NULL) OR (pv.stock > 0)) AND (pv.validation_status = 'valid'::text) AND pa.enabled AND (pa.balance_amount IS NOT NULL) AND (pa.low_balance_threshold IS NOT NULL) AND (pa.balance_amount >= pa.low_balance_threshold) AND ((pv.additional_fields ->> 'is_trial'::text) IS DISTINCT FROM 'true'::text) AND (EXISTS ( SELECT 1
                FROM public.provider_sync_runs r
               WHERE ((r.provider = pv.provider) AND (r.status = 'ok'::text) AND (r.finished_at >= (now() - make_interval(mins => (pa.sync_interval_minutes * pa.stale_after_intervals)))))))), false)
-            WHEN 'provider_topup'::text THEN COALESCE((pv.is_active AND (pv.missing_since IS NULL) AND ((pv.stock IS NULL) OR (pv.stock > 0)) AND pa.enabled AND (pa.balance_amount IS NOT NULL) AND (pa.low_balance_threshold IS NOT NULL) AND (pa.balance_amount >= pa.low_balance_threshold) AND ((pv.additional_fields ->> 'is_trial'::text) IS DISTINCT FROM 'true'::text) AND (EXISTS ( SELECT 1
+            WHEN 'provider_topup'::text THEN COALESCE((pv.is_active AND (pv.missing_since IS NULL) AND ((pv.stock IS NULL) OR (pv.stock > 0)) AND (pv.validation_status = 'valid'::text) AND pa.enabled AND (pa.balance_amount IS NOT NULL) AND (pa.low_balance_threshold IS NOT NULL) AND (pa.balance_amount >= pa.low_balance_threshold) AND ((pv.additional_fields ->> 'is_trial'::text) IS DISTINCT FROM 'true'::text) AND (EXISTS ( SELECT 1
                FROM public.provider_sync_runs r
               WHERE ((r.provider = pv.provider) AND (r.status = 'ok'::text) AND (r.finished_at >= (now() - make_interval(mins => (pa.sync_interval_minutes * pa.stale_after_intervals)))))))), false)
             ELSE false
@@ -1289,13 +1341,14 @@ CREATE TABLE public.webhook_events (
     source text NOT NULL,
     event_id text NOT NULL,
     event_type text,
-    raw_body text NOT NULL,
-    payload jsonb,
     payment_id uuid,
     provider_order_id uuid,
     received_at timestamp with time zone DEFAULT now() NOT NULL,
     processed_at timestamp with time zone,
-    processing_error text
+    processing_error text,
+    body_sha256 bytea NOT NULL,
+    body_bytes integer,
+    body_redacted jsonb
 );
 
 
@@ -1559,6 +1612,14 @@ ALTER TABLE ONLY public.products
 
 ALTER TABLE ONLY public.provider_accounts
     ADD CONSTRAINT provider_accounts_pkey PRIMARY KEY (provider);
+
+
+--
+-- Name: provider_categories provider_categories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_categories
+    ADD CONSTRAINT provider_categories_pkey PRIMARY KEY (provider, external_id);
 
 
 --
@@ -1979,6 +2040,20 @@ CREATE INDEX ix_products_category ON public.products USING btree (category_id) W
 
 
 --
+-- Name: ix_products_is_new; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_products_is_new ON public.products USING btree (is_new) WHERE is_new;
+
+
+--
+-- Name: ix_provider_categories_provider_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_categories_provider_name ON public.provider_categories USING btree (provider, name);
+
+
+--
 -- Name: ix_provider_orders_work; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1993,6 +2068,13 @@ CREATE INDEX ix_provider_requests_time ON public.provider_requests USING btree (
 
 
 --
+-- Name: ix_provider_sync_runs_provider_trigger_started; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_sync_runs_provider_trigger_started ON public.provider_sync_runs USING btree (provider, trigger, started_at DESC);
+
+
+--
 -- Name: ix_provider_sync_runs_time; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2004,6 +2086,27 @@ CREATE INDEX ix_provider_sync_runs_time ON public.provider_sync_runs USING btree
 --
 
 CREATE INDEX ix_provider_variants_admin ON public.provider_variants USING btree (provider, missing_since NULLS FIRST, external_title, external_price_id);
+
+
+--
+-- Name: ix_provider_variants_catalog_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_variants_catalog_order ON public.provider_variants USING btree (provider, COALESCE(external_title, ''::text), external_price_id);
+
+
+--
+-- Name: ix_provider_variants_categories; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_variants_categories ON public.provider_variants USING gin (category_external_ids);
+
+
+--
+-- Name: ix_provider_variants_validation; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_variants_validation ON public.provider_variants USING btree (provider, validation_status);
 
 
 --
@@ -2749,6 +2852,14 @@ ALTER TABLE ONLY public.provider_orders
 
 ALTER TABLE ONLY public.provider_requests
     ADD CONSTRAINT provider_requests_provider_order_id_fkey FOREIGN KEY (provider_order_id) REFERENCES public.provider_orders(id);
+
+
+--
+-- Name: provider_sync_runs provider_sync_runs_requested_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_sync_runs
+    ADD CONSTRAINT provider_sync_runs_requested_by_fkey FOREIGN KEY (requested_by) REFERENCES public.users(id);
 
 
 --

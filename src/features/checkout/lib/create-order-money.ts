@@ -3,11 +3,8 @@ import {
   centsToAmount,
   multiplyAmountByQuantity,
 } from "../../../lib/currency/money";
-import { multiplyDecimal } from "../../product-detail/lib/price-decimal";
+import { divideDecimalCeil, multiplyDecimal } from "../../product-detail/lib/price-decimal";
 import type { StoreCurrency } from "../../product-detail/lib/price-fx";
-
-/** 20 min en ms (literal; evita aritmética equivalente bajo mutación). */
-export const ORDER_PENDING_TTL_MS = 1_200_000;
 
 export type CostSnapshotInput = {
   priceMode: "manual" | "derived";
@@ -56,6 +53,23 @@ export function costSnapshot(input: CostSnapshotInput): CostSnapshot {
     costFxRate: null,
     costBob,
   };
+}
+
+/**
+ * Descuento por audiencia (AC-PRECIOS-5): `pct` llega de `store_settings.reseller_discount_pct`
+ * (numeric(5,2)). Se aplica con aritmética decimal exacta y se redondea HACIA ARRIBA al centavo
+ * para no regalar fracciones; el resultado sigue siendo un monto "dd.dd" comparable en centavos.
+ */
+export function applyDiscountPct(amount: string, pct: string): string {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(pct);
+  if (!match) throw new Error("applyDiscountPct: porcentaje inválido");
+  const basisPoints = Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+  if (basisPoints < 0 || basisPoints >= 10_000) throw new Error("applyDiscountPct: porcentaje fuera de rango");
+  if (basisPoints === 0) return amount;
+  // factor = (10000 - bps) / 10000, expresado como decimal de 4 cifras (sin flotantes).
+  const factor = `${10_000 - basisPoints}`.padStart(5, "0");
+  const factorDecimal = `${factor.slice(0, 1)}.${factor.slice(1)}`;
+  return divideDecimalCeil(multiplyDecimal(amount, factorDecimal), "1", 2);
 }
 
 export function lineCentsFor(unitAmount: string, quantity: number): number {

@@ -1,6 +1,7 @@
 import "server-only";
 import type { PoolClient } from "pg";
 import {
+  CONFIG_MISSING,
   INPUT_DATA_INVALID,
   START_PAYMENT_FAILED,
   VALIDATION_FAILED,
@@ -17,8 +18,8 @@ import {
 import { resolveUnitPrice } from "../../product-detail/lib/price-resolver";
 import {
   addLineToSubtotal,
+  applyDiscountPct,
   costSnapshot,
-  ORDER_PENDING_TTL_MS,
   totalFromSubtotalCents,
 } from "./create-order-money";
 import {
@@ -44,8 +45,6 @@ import type {
 } from "./ports";
 import { planOwnStockReservations } from "./stock-reserve-plan";
 import { reserveOwnStock } from "./stock";
-
-export { ORDER_PENDING_TTL_MS };
 
 export type CreateOrderLineInput = {
   variantId: string;
@@ -116,6 +115,24 @@ type LineBuilt = {
   costFxRate: string | null;
   costBob: string | null;
 };
+
+/**
+ * Settings que afectan el pedido (AC-PRECIOS-4/5/6). Sin fila no hay pedido: no se inventa TTL.
+ */
+async function loadCheckoutSettings(
+  db: Queryable,
+): Promise<{ reservationTtlMinutes: number; resellerDiscountPct: string }> {
+  const result = await db.query<{ reservation_ttl_minutes: number; reseller_discount_pct: string }>(
+    `SELECT reservation_ttl_minutes, reseller_discount_pct::text AS reseller_discount_pct
+     FROM store_settings WHERE id = true`,
+  );
+  const row = result.rows[0];
+  if (!row) throw new BusinessError(CONFIG_MISSING);
+  return {
+    reservationTtlMinutes: row.reservation_ttl_minutes,
+    resellerDiscountPct: row.reseller_discount_pct,
+  };
+}
 
 async function loadVariantSnap(
   db: PoolClient,
@@ -221,10 +238,14 @@ export async function createOrder(
 
   const fxRate = freezeFxRateToBob(await loadLatestUsdToBobRate(deps.pool));
 
+  // AC-PRECIOS-4/6: TTL y descuento salen de `store_settings`; no hay valores hardcodeados.
+  const checkoutSettings = await loadCheckoutSettings(deps.pool);
+
   const clock = deps.clock ?? { now: () => new Date() };
   const now = clock.now();
-  const expiresAt = new Date(now.getTime() + ORDER_PENDING_TTL_MS);
+  const expiresAt = new Date(now.getTime() + checkoutSettings.reservationTtlMinutes * 60_000);
   const priceAudience = audienceFor(input.session);
+  const resellerDiscountPct = priceAudience === "reseller" ? checkoutSettings.resellerDiscountPct : "0";
   const prices: CatalogPricePort = deps.prices ?? {
     resolve: ({ variantId, session, currency, db }) =>
       resolveUnitPrice({
@@ -281,7 +302,10 @@ export async function createOrder(
       if (price.currency !== input.currency) {
         throw new BusinessError(VALIDATION_FAILED);
       }
-      const rolled = addLineToSubtotal(subtotalCents, price.amount, line.quantity);
+      // El descuento de audiencia se aplica sobre el precio ya resuelto (conserva el piso de costo).
+      const unitAmount =
+        resellerDiscountPct === "0" ? price.amount : applyDiscountPct(price.amount, resellerDiscountPct);
+      const rolled = addLineToSubtotal(subtotalCents, unitAmount, line.quantity);
       subtotalCents = rolled.nextSubtotalCents;
       const costs = costSnapshot({
         priceMode: price.priceMode,
@@ -295,7 +319,7 @@ export async function createOrder(
         quantity: line.quantity,
         inputData: line.inputData ?? {},
         listPrice: price.amount,
-        unitPrice: price.amount,
+        unitPrice: unitAmount,
         lineTotal: rolled.lineTotal,
         fulfillmentType: snap.fulfillment_type,
         productTitle: snap.product_title,
@@ -355,9 +379,9 @@ export async function createOrder(
            input_data, fulfillment_status
          ) VALUES (
            $1, $2, $3, $4, $5,
-           $6, $7::numeric, 0, 0,
-           $8::numeric, $9::numeric, $10::numeric, $11, $12::numeric, $13::numeric,
-           $14::jsonb, 'reserved'
+           $6, $7::numeric, 0, $8::numeric,
+           $9::numeric, $10::numeric, $11::numeric, $12, $13::numeric, $14::numeric,
+           $15::jsonb, 'reserved'
          ) RETURNING id`,
         [
           order.id,
@@ -367,6 +391,7 @@ export async function createOrder(
           line.fulfillmentType,
           line.quantity,
           line.listPrice,
+          resellerDiscountPct,
           line.unitPrice,
           line.lineTotal,
           line.costAmount,

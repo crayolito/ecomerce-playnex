@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import type { z } from "zod";
 import {
   CATEGORY_NOT_FOUND,
+  CONFIG_MISSING,
   INPUT_SCHEMA_INVALID,
   PRODUCT_NOT_FOUND,
   VARIANT_NOT_FOUND,
@@ -334,9 +335,16 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
   );
   const current = locked.rows[0];
   if (!current) throw new BusinessError(VARIANT_NOT_FOUND);
-  // Variantes de proveedor (y sus slots derivados) son de la superficie Vemper, no de A3.
+  // AC-PRECIOS-1: en variantes de proveedor el admin edita los 4 slots, `is_enabled` y el
+  // input_schema (labels/tipos de Vemper, AC-VAL-4). Nombre/posición, costo, moneda y vínculo son
+  // server-owned: se rechaza inyectarlos.
   if (current.provider_variant_id !== null || current.fulfillment_type.startsWith("provider_")) {
-    throw new BusinessError(VARIANT_POLICY_VIOLATION);
+    const forbidden =
+      input.costAmount !== undefined ||
+      input.costCurrency !== undefined ||
+      input.name !== undefined ||
+      input.position !== undefined;
+    if (forbidden) throw new BusinessError(VARIANT_POLICY_VIOLATION);
   }
 
   const before = await readVariant(c, input.id);
@@ -371,43 +379,97 @@ export async function listVariants(db: Pick<Pool, "query">, input: { productId: 
 }
 
 // ---------------------------------------------------------------------------
-// A4 — store_settings (solo price_rounding_step tiene efecto en el resolver)
+// A4 — store_settings: precio, margen y reserva (AC-PRECIOS-2/3/4/5)
 // ---------------------------------------------------------------------------
 
 type SettingsUpdate = z.output<typeof settingsUpdateSchema>;
 
+export type SettingsView = {
+  priceRoundingStep: string;
+  minMarginPct: string;
+  defaultCommissionPct: string;
+  resellerDiscountPct: string;
+  reservationTtlMinutes: number;
+};
+
+const SETTINGS_READ_COLUMNS = `price_rounding_step::text AS step,
+       min_margin_pct::text AS margin,
+       default_commission_pct::text AS commission,
+       reseller_discount_pct::text AS reseller,
+       reservation_ttl_minutes`;
+
+function settingsView(row: {
+  step: string;
+  margin: string;
+  commission: string;
+  reseller: string;
+  reservation_ttl_minutes: number;
+}): SettingsView {
+  return {
+    priceRoundingStep: row.step,
+    minMarginPct: row.margin,
+    defaultCommissionPct: row.commission,
+    resellerDiscountPct: row.reseller,
+    reservationTtlMinutes: row.reservation_ttl_minutes,
+  };
+}
+
+/** Campos ausentes no se tocan (allowlist); `strictObject` rechaza cualquier otro. */
 export async function updateSettings(
   c: PoolClient,
   input: SettingsUpdate,
   actor: AdminActor,
-): Promise<MutationOutcome<{ priceRoundingStep: string }>> {
-  const current = await c.query<{ price_rounding_step: string }>(
-    `SELECT price_rounding_step::text AS price_rounding_step FROM store_settings FOR UPDATE`,
+): Promise<MutationOutcome<SettingsView>> {
+  const current = await c.query<{
+    step: string;
+    margin: string;
+    commission: string;
+    reseller: string;
+    reservation_ttl_minutes: number;
+  }>(`SELECT ${SETTINGS_READ_COLUMNS} FROM store_settings WHERE id = true FOR UPDATE`);
+  const before = settingsView(current.rows[0]);
+
+  const columns: Array<[string, unknown]> = [];
+  if (input.priceRoundingStep !== undefined) columns.push(["price_rounding_step", input.priceRoundingStep]);
+  if (input.minMarginPct !== undefined) columns.push(["min_margin_pct", input.minMarginPct]);
+  if (input.defaultCommissionPct !== undefined) {
+    columns.push(["default_commission_pct", input.defaultCommissionPct]);
+  }
+  if (input.resellerDiscountPct !== undefined) {
+    columns.push(["reseller_discount_pct", input.resellerDiscountPct]);
+  }
+  if (input.reservationTtlMinutes !== undefined) {
+    columns.push(["reservation_ttl_minutes", input.reservationTtlMinutes]);
+  }
+
+  const assignments = columns.map(([column], i) => `${column} = $${i + 1}`).join(", ");
+  const updated = await c.query<{
+    step: string;
+    margin: string;
+    commission: string;
+    reseller: string;
+    reservation_ttl_minutes: number;
+  }>(
+    `UPDATE store_settings SET ${assignments}, updated_by = $${columns.length + 1}
+     WHERE id = true
+     RETURNING ${SETTINGS_READ_COLUMNS}`,
+    [...columns.map(([, value]) => value), actor.userId],
   );
-  const before = { priceRoundingStep: current.rows[0].price_rounding_step };
-  const updated = await c.query<{ price_rounding_step: string }>(
-    `UPDATE store_settings SET price_rounding_step = $1, updated_by = $2
-     RETURNING price_rounding_step::text AS price_rounding_step`,
-    [input.priceRoundingStep, actor.userId],
-  );
-  const after = { priceRoundingStep: updated.rows[0].price_rounding_step };
+  const after = settingsView(updated.rows[0]);
   return { entityId: null, before, after, data: after };
 }
 
-export type SettingsView = {
-  priceRoundingStep: string;
-  /** Solo lectura: NO alimentan el resolver (spec A4). */
-  resellerDiscountPct: string;
-  minMarginPct: string;
-};
-
 export async function readSettings(db: Pick<Pool, "query">): Promise<SettingsView> {
-  const result = await db.query<{ step: string; reseller: string; margin: string }>(
-    `SELECT price_rounding_step::text AS step, reseller_discount_pct::text AS reseller, min_margin_pct::text AS margin
-     FROM store_settings`,
-  );
+  const result = await db.query<{
+    step: string;
+    margin: string;
+    commission: string;
+    reseller: string;
+    reservation_ttl_minutes: number;
+  }>(`SELECT ${SETTINGS_READ_COLUMNS} FROM store_settings`);
   const row = result.rows[0];
-  return { priceRoundingStep: row.step, resellerDiscountPct: row.reseller, minMarginPct: row.margin };
+  if (!row) throw new BusinessError(CONFIG_MISSING);
+  return settingsView(row);
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
 import { BadgeCheckIcon, BadgeXIcon, StatusBadge } from "@/features/account";
@@ -22,7 +23,14 @@ export function AdminProveedoresView({ data }: { data: AdminProvidersView }) {
         accessorKey: "displayName",
         header: "Proveedor",
         meta: { card: "primary", label: "Proveedor" },
-        cell: ({ row }) => <span className="font-medium">{row.original.displayName}</span>,
+        cell: ({ row }) => (
+          <Link
+            href={`/admin/proveedores/${row.original.provider}`}
+            className="font-medium underline-offset-2 hover:underline"
+          >
+            {row.original.displayName}
+          </Link>
+        ),
       },
       {
         id: "status",

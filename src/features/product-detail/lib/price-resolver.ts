@@ -9,6 +9,7 @@ import {
 import { BusinessError } from "../../../lib/errors/problem";
 import type { SessionDTO } from "../../../lib/session/types";
 import { assertNotBelowCost } from "./price-floor";
+import { assertMarginNotAtRisk } from "./price-margin-guard";
 import {
   convertCostToCurrency,
   loadLatestUsdToBobRate,
@@ -143,6 +144,10 @@ export async function resolveUnitPrice(input: ResolvePriceInput): Promise<Resolv
   }
 
   assertNotBelowCost(amount, costInCurrency);
+  // D-1: sólo el slot manual se evalúa contra el margen mínimo; derived tiene margen explícito.
+  if (slot.mode === "manual") {
+    await assertMarginNotAtRisk(db, { amount, costInSameCurrency: costInCurrency });
+  }
 
   return {
     variantId,

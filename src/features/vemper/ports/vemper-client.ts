@@ -42,6 +42,8 @@ export interface VemperClient {
   getBalance(): Promise<VemperCall>;
   /** `GET /products`; sin paginar devuelve el catálogo completo. */
   listProducts(query?: VemperProductQuery): Promise<VemperCall>;
+  /** `GET /categories` — taxonomía del proveedor (AC-CAT-1); el payload es un array en `data`. */
+  listCategories(): Promise<VemperCall>;
   /** `POST /orders` — crea pedido y descuenta saldo; idempotente por `orderId`. */
   createOrder(input: VemperCreateOrderInput): Promise<VemperCall>;
   /** `GET /orders/:id` — NV-1 abierto: se consulta con el id que devolvió el create. */

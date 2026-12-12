@@ -122,8 +122,8 @@ test("un proveedor sin registro no vende: la vista oculta su variante (INV-17)",
     const providerVariantId = randomUUID();
     const provider = `ghost_${randomUUID().slice(0, 8)}`;
     await c.query(
-      `INSERT INTO provider_variants (id, provider, external_price_id, cost, is_active)
-       VALUES ($1, $2, $3, 1, true)`,
+      `INSERT INTO provider_variants (id, provider, external_price_id, cost, is_active, validation_status)
+       VALUES ($1, $2, $3, 1, true, 'valid')`,
       [providerVariantId, provider, `ext-${providerVariantId}`],
     );
     const variantId = randomUUID();

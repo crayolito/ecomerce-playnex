@@ -9,6 +9,7 @@ export const PRICE_CURRENCY_INVALID = "PRICE_CURRENCY_INVALID";
 export const FX_RATE_MISSING = "FX_RATE_MISSING";
 export const VARIANT_PRICE_INCOMPLETE = "VARIANT_PRICE_INCOMPLETE";
 export const PRICE_BELOW_COST = "PRICE_BELOW_COST";
+export const PRICE_MARGIN_AT_RISK = "PRICE_MARGIN_AT_RISK";
 export const PRICE_MODE_INVALID = "PRICE_MODE_INVALID";
 export const VARIANT_NOT_FOUND = "VARIANT_NOT_FOUND";
 export const PRODUCT_NOT_FOUND = "PRODUCT_NOT_FOUND";
@@ -68,6 +69,11 @@ export const STOCK_VOID_REASON_REQUIRED = "STOCK_VOID_REASON_REQUIRED";
 export const PROVIDER_ACCOUNT_NOT_FOUND = "PROVIDER_ACCOUNT_NOT_FOUND";
 export const PROVIDER_PORT_UNAVAILABLE = "PROVIDER_PORT_UNAVAILABLE";
 export const PROVIDER_FULFILLMENT_FAILED = "PROVIDER_FULFILLMENT_FAILED";
+// Admin — proveedores (specs/admin-proveedores): import/publicación contra la validación vigente.
+export const PROVIDER_PRODUCT_INVALID = "PROVIDER_PRODUCT_INVALID";
+export const PROVIDER_SYNC_COOLDOWN = "PROVIDER_SYNC_COOLDOWN";
+export const PROVIDER_SYNC_RATE_LIMITED = "PROVIDER_SYNC_RATE_LIMITED";
+export const PROVIDER_DISABLED = "PROVIDER_DISABLED";
 
 // Chat / solicitudes (acciones tipadas)
 export const CHAT_CONVERSATION_NOT_FOUND = "CHAT_CONVERSATION_NOT_FOUND";
@@ -102,6 +108,7 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [PRICE_MODE_INVALID]: 422,
   [VARIANT_PRICE_INCOMPLETE]: 422,
   [PRICE_BELOW_COST]: 422,
+  [PRICE_MARGIN_AT_RISK]: 422,
   // spec/catalogo: sin tipo de cambio es falla de configuración del servidor, no input inválido.
   [FX_RATE_MISSING]: 503,
   [VARIANT_NOT_FOUND]: 404,
@@ -153,6 +160,10 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [PROVIDER_ACCOUNT_NOT_FOUND]: 404,
   [PROVIDER_PORT_UNAVAILABLE]: 503,
   [PROVIDER_FULFILLMENT_FAILED]: 502,
+  [PROVIDER_PRODUCT_INVALID]: 422,
+  [PROVIDER_SYNC_COOLDOWN]: 429,
+  [PROVIDER_SYNC_RATE_LIMITED]: 429,
+  [PROVIDER_DISABLED]: 409,
   [CHAT_CONVERSATION_NOT_FOUND]: 404,
   [CHAT_NOT_PARTICIPANT]: 403,
   [CHAT_CONVERSATION_CLOSED]: 409,
@@ -197,6 +208,7 @@ const DEFAULT_TITLES: Record<string, string> = {
   [PRICE_MODE_INVALID]: "Modo de precio inválido",
   [VARIANT_PRICE_INCOMPLETE]: "Precio de la variante incompleto",
   [PRICE_BELOW_COST]: "Precio por debajo del costo",
+  [PRICE_MARGIN_AT_RISK]: "Precio por debajo del margen mínimo",
   [FX_RATE_MISSING]: "Tipo de cambio no disponible",
   [VARIANT_NOT_FOUND]: "Variante no disponible",
   [PRODUCT_NOT_FOUND]: "Producto no disponible",
@@ -247,6 +259,10 @@ const DEFAULT_TITLES: Record<string, string> = {
   [PROVIDER_ACCOUNT_NOT_FOUND]: "Proveedor no encontrado",
   [PROVIDER_PORT_UNAVAILABLE]: "Proveedor no disponible",
   [PROVIDER_FULFILLMENT_FAILED]: "Entrega del proveedor fallida",
+  [PROVIDER_PRODUCT_INVALID]: "El producto del proveedor no cumple el formato",
+  [PROVIDER_SYNC_COOLDOWN]: "Esperá unos minutos antes de volver a sincronizar",
+  [PROVIDER_SYNC_RATE_LIMITED]: "Demasiados syncs forzados en la última hora",
+  [PROVIDER_DISABLED]: "El proveedor está deshabilitado",
   [CHAT_CONVERSATION_NOT_FOUND]: "Solicitud no encontrada",
   [CHAT_NOT_PARTICIPANT]: "No participás de esta solicitud",
   [CHAT_CONVERSATION_CLOSED]: "La solicitud está cerrada",
