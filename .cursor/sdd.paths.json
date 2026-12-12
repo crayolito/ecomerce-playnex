@@ -18,6 +18,7 @@
       "**/app/**/auth/**",
       "**/app/**/checkout/**",
       "**/app/api/cron/**",
+      "**/app/api/internal/**",
       "**/app/api/webhooks/**",
       "**/app/api/v*/**",
       "**/dal/**",
