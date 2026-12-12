@@ -1,5 +1,12 @@
 # Spec — Admin real (productos, clientes con moderación, soporte, FX) + chat invitado + A-4 + C-4
 
+> **SUPERADA POR EL SPLIT 2026-12-12 (decisión del dev §15.4).** Esta spec se partió en
+> `specs/admin-core` (Parte A: Admin core + FX + clientes) y `specs/admin-soporte`
+> (Parte B: soporte + chat de invitado + errores de Cuenta). El **apply** se rige por esas dos;
+> este archivo queda como fuente histórica (no se usa para implementar). La contradicción de
+> pricing revendedor se resolvió en `admin-core` §3.1 (Modelo B: slot reseller +
+> `reseller_discount_pct` aplicado en checkout, con snapshot).
+
 > Feature: `admin-real` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-12
 > Base: `main` al 2026-12-12. Evidencia del repo en `specs/admin-real/explore.md`.
 > **Estado: PENDIENTE DE APROBACIÓN DEL DEV. Esta fase NO pasa a apply.**
