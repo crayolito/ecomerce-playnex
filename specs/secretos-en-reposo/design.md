@@ -29,7 +29,7 @@ export function digestWebhookBody(rawBody: string): WebhookBodyDigest;
 // src/features/vemper/domain/webhook-redaction.ts
 export type RedactedWebhookBody = Record<string, unknown>;
 export function redactVemperWebhookPayload(payload: Record<string, unknown>): RedactedWebhookBody;
-// allowlist cerrada: order_id, order_uuid, status, total_amount, gift_cards_count
+// allowlist cerrada: id, external_order_id, order_id, status, total_amount, gift_cards_count
 // NUNCA: gift_cards[*] (code/pin/serial/value), error_message, ni el resto del body
 
 // src/features/vemper/application/handle-webhook.ts (privada, misma firma pública del caso de uso)
@@ -201,7 +201,7 @@ Producción no corre nada de esto sin el dump diario declarado (constitución �
 
 ## 9. Logs
 
-- No se agrega logging de cuerpos. Se agrega **solo** el evento de seguridad del rechazo (401/429), con `{event, action, ip, at}` — el sink ya existe y su contrato prohíbe bodies/secretos (`src/lib/log/security-event.ts:1-20`).
+- No se agrega logging de cuerpos. Se agrega **solo** el evento de seguridad del rechazo (401/429), con `{event, action, userId: null, ip, at}` — el sink ya existe y su contrato prohíbe bodies/secretos (`src/lib/log/security-event.ts:1-20`; `userId` es obligatorio en el tipo y el webhook no tiene sesión).
 - Volumen: el rate limit (120/min/IP) acota los eventos por IP; un ataque distribuido puede generar volumen — aceptado y visible (no se agrega dedup de logs en esta fase).
 - `console.error("admin catalog mutation failed", {..., error})` (`admin-mutation.ts:143`) queda igual: no recibe payloads.
 
@@ -219,6 +219,10 @@ Producción no corre nada de esto sin el dump diario declarado (constitución �
 | AC-SEC-1 | `tests/vemper/credential-egress.test.ts` (ruta con sink espiado) | integración sin BD para 401/429 |
 
 El **barrido del centinela** se implementa con una query dinámica sobre `information_schema.columns` (`data_type IN ('text','character varying','json','jsonb')`), `count(*)` por columna con `col::text LIKE '%<sentinel>%'`, y se declara en el test que `bytea` queda fuera del barrido (el único `bytea` con contenido entregable es `deliveries.content_enc`, cifrado; se verifica descifrando con el keyring). Los logs se capturan espiando `console.log/warn/error` durante la request.
+
+El estado «después de `0017`, antes de `0018`» que exige AC-SCR-1 **no** se obtiene del harness compartido (`ensureSchemaOnce` aplica todas las migraciones, `scripts/pg-test-harness.mjs:625`): se observa con un ciclo `up`/`down` explícito sobre BD efímera, o como paso de verificación del apply si el ciclo desestabiliza la suite — con la razón escrita en el test (tarea 9.4 del `tasks.md`).
+
+La suite de Vemper se corre con `node scripts/run-vemper-tests.mjs` (**no existe** `npm run test:vemper` en `package.json`); `tests/vemper/**` se auto-gatea con el harness.
 
 ## 11. ADR
 
