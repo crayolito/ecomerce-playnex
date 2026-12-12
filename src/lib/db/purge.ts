@@ -1,6 +1,6 @@
 /**
- * Infra de datos del `purge-tick`: invoca las 3 funciones SQL de retención tal
- * cual (0002 / 0010 / 0007). No duplica el `DELETE` en TS y no edita las
+ * Infra de datos del `purge-tick`: invoca las 4 funciones SQL de retención tal
+ * cual (0002 / 0010 / 0007 / 0017). No duplica el `DELETE` en TS y no edita las
  * funciones (spec §7). Cada función corre en su **propia** transacción con
  * `SET LOCAL statement_timeout` acotado al remanente del presupuesto.
  */
@@ -20,12 +20,16 @@ export const PURGE_FUNCTIONS = [
   { fn: "purge_expired_sessions", key: "sessions" },
   { fn: "purge_expired_user_tokens", key: "userTokens" },
   { fn: "purge_refund_guest_contact", key: "guestContact" },
+  // 0017: el cuerpo del webhook ya no se guarda, pero la fila (hash + resumen)
+  // tampoco tiene por qué vivir para siempre: misma ventana de 90 días.
+  { fn: "purge_webhook_events", key: "webhookEvents" },
 ] as const;
 
 export type PurgeCounters = {
   sessions: number | null;
   userTokens: number | null;
   guestContact: number | null;
+  webhookEvents: number | null;
 };
 
 export type PurgeRunData = PurgeCounters & {
@@ -58,6 +62,7 @@ export async function runRetentionPurge(input: {
     sessions: null,
     userTokens: null,
     guestContact: null,
+    webhookEvents: null,
     skippedFunctions: [],
     durationMs: 0,
     correlationId: input.correlationId,

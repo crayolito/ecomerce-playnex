@@ -20,6 +20,7 @@ import {
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
 import { APP_ROLE, errorCode, insertEvent } from "./fixtures/webhook-events.ts";
+import { runRetentionPurge } from "../../src/lib/db/purge.ts";
 
 const hasDb = isHappyPathAvailable();
 
@@ -212,4 +213,52 @@ test("AC-MSG-1: kind='credential' viola el CHECK (23514) y kind='text' sigue fun
       (err: unknown) => errorCode(err) === "23514",
     );
   });
+});
+
+test("AC-RET-1 (tick): la pendiente vieja sobrevive y las resueltas viejas se purgan", { skip: !hasDb }, async () => {
+  assert.ok(pool);
+  // `runRetentionPurge` abre y cierra sus propias transacciones, así que no
+  // puede correr dentro de `withTestTransaction`: el fixture se commitea y se
+  // limpia en `finally` (ids únicos, sin tocar filas de otros tests).
+  const client = await pool.connect();
+  const ids: string[] = [];
+  try {
+    const pending = await insertEvent(client, {
+      rawBody: '{"id":"tick-pendiente"}',
+      payload: null,
+      receivedDaysAgo: 91,
+      processed: false,
+    });
+    const resolved = await insertEvent(client, {
+      rawBody: null,
+      payload: null,
+      receivedDaysAgo: 120,
+      processed: true,
+    });
+    ids.push(pending, resolved);
+    // Sin TX explícita: cada INSERT se confirma solo (el tick abre la suya).
+
+    const run = await runRetentionPurge({
+      client,
+      correlationId: "ops-webhook-ret",
+      budgetMs: 30_000,
+    });
+    assert.equal(run.error, null);
+    // El contador es aditivo: el tick devuelve `webhookEvents` junto al resto.
+    assert.equal(typeof run.data.webhookEvents, "number");
+    assert.ok((run.data.webhookEvents ?? 0) >= 1);
+
+    const alive = await client.query<{ id: string }>(
+      `SELECT id::text AS id FROM webhook_events WHERE id = ANY($1::bigint[])`,
+      [[pending, resolved]],
+    );
+    const survivors = new Set(alive.rows.map((row) => row.id));
+    assert.equal(survivors.has(pending), true, "una ventana de reintento viva no se purga jamás");
+    assert.equal(survivors.has(resolved), false);
+  } finally {
+    if (ids.length > 0) {
+      await client.query(`DELETE FROM webhook_events WHERE id = ANY($1::bigint[])`, [ids]);
+    }
+    client.release();
+  }
 });
