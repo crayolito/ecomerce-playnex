@@ -621,29 +621,119 @@ test("A3 + resolver: el derivado se calcula al leer (monto nunca guardado) y A4 
 // A4 settings
 // ---------------------------------------------------------------------------
 
-test("A4: solo price_rounding_step es editable; reseller_discount_pct / min_margin_pct se rechazan; valores inválidos también", async (t) => {
+test("AC-PRECIOS-2: allowlist de settings — precio, margen, comisión, descuento y TTL; valores inválidos se rechazan", async (t) => {
   await withAdmin(t, async (h) => {
-    await h.c.query(`UPDATE store_settings SET price_rounding_step = 0.50, reseller_discount_pct = 0, min_margin_pct = 0`);
+    await h.c.query(
+      `UPDATE store_settings SET price_rounding_step = 0.50, reseller_discount_pct = 0,
+         min_margin_pct = 0, default_commission_pct = 0, reservation_ttl_minutes = 20`,
+    );
     for (const raw of [
-      { priceRoundingStep: "1.00", resellerDiscountPct: "10" },
-      { priceRoundingStep: "1.00", minMarginPct: "10" },
-      { resellerDiscountPct: "10" },
       { priceRoundingStep: "0" },
       { priceRoundingStep: "0.00" },
       { priceRoundingStep: "-1" },
       { priceRoundingStep: "1.234" },
       { priceRoundingStep: "abc" },
+      { minMarginPct: "-1" },
+      { minMarginPct: "1000.01" },
+      { defaultCommissionPct: "1001" },
+      { resellerDiscountPct: "100" },
+      { resellerDiscountPct: "-1" },
+      { reservationTtlMinutes: 0 },
+      { reservationTtlMinutes: 1441 },
+      { reservationTtlMinutes: 10.5 },
+      { priceRoundingStep: "1.00", unknownField: "x" },
       {},
     ]) {
       assert.equal(errorOf(await h.commands.updateSettings(raw)).code, VALIDATION_FAILED, JSON.stringify(raw));
     }
-    const settings = okData(await h.commands.readSettings()) as { priceRoundingStep: string; resellerDiscountPct: string; minMarginPct: string };
-    assert.deepEqual(settings, { priceRoundingStep: "0.50", resellerDiscountPct: "0.00", minMarginPct: "0.00" });
+    const settings = okData(await h.commands.readSettings()) as Record<string, unknown>;
+    assert.deepEqual(settings, {
+      priceRoundingStep: "0.50",
+      minMarginPct: "0.00",
+      defaultCommissionPct: "0.00",
+      resellerDiscountPct: "0.00",
+      reservationTtlMinutes: 20,
+    });
     assert.deepEqual(h.invalidations, []);
   });
 });
 
-test("A4 negativo: reseller_discount_pct y min_margin_pct NO afectan el precio resuelto", async (t) => {
+test("AC-PRECIOS-2: cada perilla se persiste con audit before/after (parcial, sin pisar el resto)", async (t) => {
+  await withAdmin(t, async (h) => {
+    await h.c.query(
+      `UPDATE store_settings SET price_rounding_step = 0.50, min_margin_pct = 0,
+         default_commission_pct = 0, reseller_discount_pct = 0, reservation_ttl_minutes = 20`,
+    );
+    const after = okData(
+      await h.commands.updateSettings({
+        minMarginPct: "35.50",
+        defaultCommissionPct: "18",
+        resellerDiscountPct: "12.25",
+        reservationTtlMinutes: 45,
+      }),
+    ) as Record<string, unknown>;
+    assert.equal(after.minMarginPct, "35.50");
+    assert.equal(after.defaultCommissionPct, "18.00");
+    assert.equal(after.resellerDiscountPct, "12.25");
+    assert.equal(after.reservationTtlMinutes, 45);
+    assert.equal(after.priceRoundingStep, "0.50", "un update parcial no pisa el step");
+
+    const [audit] = await auditRows(h.c, "catalog.settings.update", h.adminId);
+    assert.deepEqual(audit.before, {
+      priceRoundingStep: "0.50",
+      minMarginPct: "0.00",
+      defaultCommissionPct: "0.00",
+      resellerDiscountPct: "0.00",
+      reservationTtlMinutes: 20,
+    });
+    assert.equal((audit.after as Record<string, unknown>).reservationTtlMinutes, 45);
+  });
+});
+
+test("AC-PRECIOS-1: en variante de proveedor se editan slots e is_enabled, pero costo/moneda/nombre no", async (t) => {
+  await withAdmin(t, async (h) => {
+    const productId = await seedProduct(h);
+    const provider = await h.c.query<{ id: string }>(
+      `INSERT INTO provider_variants (provider, external_price_id, cost) VALUES ('vemper', $1, 5) RETURNING id`,
+      [`ext-${uniq()}`],
+    );
+    const variant = await h.c.query<{ id: string }>(
+      `INSERT INTO product_variants
+         (product_id, name, fulfillment_type, provider_variant_id, price_mode, list_price, cost_amount, cost_currency)
+       VALUES ($1, $2, 'provider_code', $3, 'commission', 1, 5, 'USD') RETURNING id`,
+      [productId, `Prov ${uniq()}`, provider.rows[0].id],
+    );
+    const id = variant.rows[0].id;
+
+    okData(
+      await h.commands.updateVariant({
+        id,
+        isEnabled: true,
+        slots: { clientUsd: { mode: "manual", amount: "9.99" }, resellerUsd: { mode: "derived", marginPct: "15" } },
+      }),
+    );
+    const row = await h.c.query<{ is_enabled: boolean; amt: string | null; margin: string | null; cost: string }>(
+      `SELECT is_enabled, price_client_usd_amount::text AS amt, price_reseller_usd_margin_pct::text AS margin,
+              cost_amount::text AS cost
+         FROM product_variants WHERE id = $1`,
+      [id],
+    );
+    assert.equal(row.rows[0].is_enabled, true);
+    assert.equal(row.rows[0].amt, "9.99");
+    assert.equal(row.rows[0].margin, "15.0000");
+    assert.equal(row.rows[0].cost, "5.0000", "el costo no se toca");
+
+    for (const raw of [
+      { id, costAmount: "0.0001", costCurrency: "USD" },
+      { id, name: "Hack" },
+      { id, position: 0 },
+    ]) {
+      assert.equal(errorOf(await h.commands.updateVariant(raw)).code, VARIANT_POLICY_VIOLATION, JSON.stringify(raw));
+    }
+  });
+});
+
+test("AC-PRECIOS-5: reseller_discount_pct no cambia el resolver; min_margin_pct solo evalúa slots manuales", async (t) => {
   await withAdmin(t, async (h) => {
     const productId = await seedProduct(h);
     const variant = okData(

@@ -105,9 +105,13 @@ export const productCoverSchema = z.strictObject({
  * Un slot es manual (monto) o derivado (margen). Derivado NO acepta `amount`: el importe calculado
  * nunca se persiste (spec §2); el resolver lo calcula al leer.
  */
+/** Manual exige monto > 0; derivado exige margen 0..1000 (AC-PRECIOS-1). */
 export const slotSchema = z.discriminatedUnion("mode", [
-  z.strictObject({ mode: z.literal("manual"), amount }),
-  z.strictObject({ mode: z.literal("derived"), marginPct }),
+  z.strictObject({ mode: z.literal("manual"), amount: amount.refine(isPositive, "monto > 0") }),
+  z.strictObject({
+    mode: z.literal("derived"),
+    marginPct: marginPct.refine((v) => Number(v) <= 1000, "margen 0..1000"),
+  }),
 ]);
 export type SlotInput = z.infer<typeof slotSchema>;
 
@@ -191,10 +195,23 @@ export function assertVariantPolicy(raw: unknown): void {
 
 // ---- A4 settings / A-FX -----------------------------------------------------
 
-/** Única perilla de A4 con efecto en el resolver. reseller%/min_margin% NO se aceptan (strict). */
-export const settingsUpdateSchema = z.strictObject({
-  priceRoundingStep: roundingStep.refine(isPositive),
-});
+// Perillas de precio/reserva (AC-PRECIOS-2). Allowlist estricta: cualquier otra key es error.
+const pctUpTo1000 = z.string().regex(/^\d{1,4}(\.\d{1,2})?$/).refine((v) => Number(v) <= 1000, "0..1000");
+const discountPct = z.string().regex(/^\d{1,2}(\.\d{1,2})?$/).refine((v) => Number(v) < 100, "0..<100");
+const ttlMinutes = z.number().int().min(1).max(1440);
+
+export const settingsUpdateSchema = z
+  .strictObject({
+    priceRoundingStep: roundingStep.refine(isPositive).optional(),
+    minMarginPct: pctUpTo1000.optional(),
+    defaultCommissionPct: pctUpTo1000.optional(),
+    resellerDiscountPct: discountPct.optional(),
+    reservationTtlMinutes: ttlMinutes.optional(),
+  })
+  .refine((v) => Object.values(v).some((value) => value !== undefined), {
+    path: ["priceRoundingStep"],
+    message: "al menos un ajuste",
+  });
 
 export const fxPublishSchema = z.strictObject({
   rate: fxRate.refine(isPositive),
