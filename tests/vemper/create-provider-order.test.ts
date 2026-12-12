@@ -22,6 +22,7 @@ import type {
   ZonaMovieClient,
   ZonaMovieCreateLineInput,
 } from "../../src/features/vemper/ports/zonamovie-client.ts";
+import { zonaMovieWork } from "../../src/features/vemper/ports/work-client";
 import type { ProviderCall } from "../../src/features/vemper/domain/error-classification.ts";
 
 const hasDb = isHappyPathAvailable();
@@ -164,7 +165,7 @@ async function run(
   client: FakeClient,
 ): Promise<CreateProviderOrderResult> {
   return createProviderOrder(
-    { db: c, client, provider: PROVIDER, correlationId: "test-create", now: () => Date.now() },
+    { db: c, client: zonaMovieWork(client), provider: PROVIDER, correlationId: "test-create", now: () => Date.now() },
     { orderItemId: seed.orderItemId },
   );
 }

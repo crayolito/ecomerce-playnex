@@ -1,11 +1,17 @@
-import type { Queryable } from "../../entrega/data/db";
+import type { Queryable } from "../../entrega";
 
 /**
  * `audit_log` es la superficie de alertas admin (mismo patrón que Entrega):
  * una fila por transición, dedup por `hasRecent`. Sin secretos ni datos del cliente.
  */
 export type ProviderAuditInput = {
-  action: "provider.balance.low" | "provider.fulfillment.failed" | "provider.sync.failed" | "provider.variant.link";
+  action:
+    | "provider.balance.low"
+    | "provider.fulfillment.failed"
+    | "provider.sync.failed"
+    | "provider.variant.link"
+    | "provider.breaker.opened"
+    | "provider.order.requires_action";
   entityType: "provider" | "provider_order" | "product_variant";
   entityId: string;
   after?: Record<string, unknown>;

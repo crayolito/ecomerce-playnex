@@ -224,6 +224,54 @@ reintentos. El límite real de la clave sigue sin documentarse (residual ya anot
 
 ---
 
+## Apply — Resiliencia y Escala + Vemper U5/U6/U7 (rama `feat/vemper-apply`, 2026-12-11)
+
+> Ciclo C1–C10 sobre `main` `831626b`. Requisito de Resiliencia y Escala + unidades U5/U6/U7.
+> Cada commit ≤ 400 líneas con `npm run sdd:verify` verde (15 gates, BD `playnex_vemper_test` en `127.0.0.1:5433`).
+
+### Resiliencia (requisito transversal — vale para Vemper y ZonaMovie)
+
+| # | Entregable | Estado | Evidencia |
+|---|---|---|---|
+| R1 | Cola en Postgres con `FOR UPDATE SKIP LOCKED` (claim de trabajo, sin doble consumo) | ✅ | `claimDueForRetry`/`claimForWork` + `expireAgedIntents`; `tests/vemper/load-resilience.test.ts` fase 1 |
+| R2 | Circuit-breaker **persistido** por proveedor: abre con N fallos seguidos, pausa creaciones, sondea con 1 petición (`probe`), cierra al recuperar | ✅ | `domain/resilience.ts` + `infra/tick.ts`; fases 1–2 de la prueba de carga |
+| R3 | Edad máxima configurable (24 h default): vencidos → `requires_action` con alerta, salen del circuito | ✅ | `expireAgedIntents` + `max_order_age_minutes` (0015); `requires_action` nunca se reclama |
+| R4 | Backoff exponencial con **jitter** persistido en `next_retry_at` (20 % del delay) | ✅ | `nextRetryAt(nowMs, retry, RESILIENCE_JITTER_RATIO)`; aserción de distintos `next_retry_at` en fase 1 |
+| R5 | Límite de ritmo y concurrencia por proveedor (`max_orders_per_minute`, lote efectivo) | ✅ | `effectiveBatch` + test "ritmo" de la carga |
+| R6 | Saldo insuficiente → intent **retenido** (`deferred`), nunca `failed`; comprador ve "procesando" | ✅ | fase 3 de la prueba de carga (`low_balance`, 5 pendings) |
+
+### Vemper
+
+| Unidad | Entregable | Estado | Evidencia |
+|---|---|---|---|
+| U5 | Crear orden (`price_id`, `quantity`, `additional_fields` reales NV-4) + sondeo `GET /orders/:id` + entrega cifrada única | ✅ | `create-provider-order.ts` / `reconcile-provider-order.ts` / `vemper-fulfillment.ts`; `tests/vemper/vemper-fulfillment.test.ts` |
+| U6 | Webhook con firma HMAC-SHA256 sobre **body crudo** (`sha256=`, timing-safe), idempotencia `<order_id>:<status>`, route con rate limit | ✅ | `webhook-signature.ts` / `handle-webhook.ts` / `/api/webhooks/vemper`; `tests/vemper/vemper-webhook.test.ts` |
+| U7 (mínimo) | Alertas deduplicadas (`audit_log`): saldo bajo (transición), fallo por agotamiento, breaker abierto, requiere-acción | ✅ | `raise-alerts.ts` + `writeBalanceWithAlert` + tick; `tests/vemper/alerts-admin-failures.test.ts` (7.6: 6 corridas → 1 alerta) |
+| U7 (mínimo) | Cola admin de fallos con "resolver por chat" (sin reintento manual, AC-V27); token-only 7.5 | ✅ | `/admin/proveedores/fallos` + `admin-failures.ts` + `admin-chat-request.ts`; conversación + marca en la MISMA TX |
+| U7 | Historial de `provider_sync_runs` en la pantalla de proveedores | ✅ (preexistente U4.10) | `listRecentSyncRuns` en `getAdminProviders` |
+
+### Escala y ejecución inmediata
+
+| # | Entregable | Estado | Evidencia |
+|---|---|---|---|
+| C4 | Kick post-pago/post-release: el mismo ciclo que detecta intents nuevos dispara `runProviderTick({ provider })` | ✅ | `consume-release.ts` / entrega tick / `fulfillment-tick/route.ts`; `providersWithNewIntents` |
+| C6 | EXPLAIN (FORMAT JSON) contra datos grandes (200k/50k): índices parciales usados, sin seq scan | ✅ | `scripts/verify-provider-scalability.mjs` + `npm run test:provider-scalability` |
+| C7 | Barrels de feature (`entrega`, `admin`, `account` + `admin/data`) y lint sin warnings de la feature | ✅ | arch-guard: warnings de Vemper 24 → 1 (barrel server exento); lint 13 → 2 preexistentes de `data-table` |
+| C8 | Prueba de carga 100 pedidos: caído → breaker → recuperado → drenado; saldo agotado; ritmo | ✅ | `tests/vemper/load-resilience.test.ts` (4 fases, BD real) |
+
+### Cierre
+
+| # | Entregable | Estado | Evidencia |
+|---|---|---|---|
+| C10 | Script de registro Vemper (preflight sólo lectura + create con `--yes-gastar-saldo`, enmascarado) | ✅ | `scripts/vemper-smoke-create.mjs` (preflight probado; create **pendiente de red/saldo** — igual que el smoke de ZonaMovie) |
+
+**Deuda aceptada explícita de este ciclo:**
+- NV-1/NV-6 siguen **ABIERTOS en runtime**: sin red hacia `api.vemper.games` en este entorno ni saldo (0.49 USD), la confirmación con orden/webhook real queda para el runbook (script listo, no ejecutado).
+- Arch-guard conserva ~152 warnings `features-se-consumen-por-indice` de features ajenas a este ciclo (deuda preexistente declarada en la propia regla; sólo los 24 de Vemper fueron cerrados con barrels).
+- U8 (mutation testing Stryker) queda fuera de este ciclo: la unidad de cierre exige suite completa y presupuesto de mutantes que no se corrieron acá.
+
+---
+
 ## Reglas y skills usadas
 
 **Reglas:** `constitution.mdc`, `constitution-codigo.mdc`, `constitution-fases.mdc`, `sdd-workflow.mdc`, `explore-first.mdc`, `project.mdc`, `codegraph.mdc`, `engram.mdc`.

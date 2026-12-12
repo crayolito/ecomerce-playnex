@@ -1,4 +1,5 @@
-import type { Queryable } from "../../entrega/data/db";
+import type { Queryable } from "../../entrega";
+import { upsertProviderAccount } from "./provider-accounts";
 
 /** Lecturas de la pantalla `/admin/proveedores` (specs/vemper, U4.10). */
 export type AdminProviderAccount = {
@@ -151,6 +152,30 @@ export async function loadMirrorVariants(
     lastSeenAt: row.last_seen_at,
     linkedVariants: Number(row.linked_variants),
   }));
+}
+
+export type ProviderRegistrationInput = {
+  provider: string;
+  displayName: string;
+  costCurrency: "USD" | "CREDITS";
+  creditsUsdRate: string | null;
+  hasWebhooks: boolean;
+  idempotencyWindowSeconds: number | null;
+  syncIntervalMinutes: number;
+};
+
+/** Alta idempotente (C2): delega en la única fuente de verdad del registro. */
+export async function upsertProviderAccountRow(
+  db: Queryable,
+  input: ProviderRegistrationInput,
+): Promise<{ provider: string; displayName: string; costCurrency: string; enabled: boolean }> {
+  const account = await upsertProviderAccount(db, input);
+  return {
+    provider: account.provider,
+    displayName: account.displayName,
+    costCurrency: account.costCurrency,
+    enabled: account.enabled,
+  };
 }
 
 export type ProviderSettingsPatch = {

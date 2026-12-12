@@ -38,6 +38,8 @@ export type FulfillmentTickResult = {
   recovered: number;
   alerts: { scanned: number; alerted: number; minutes: number } | null;
   timedOut: boolean;
+  /** Proveedores con intent nuevo en este tick: el caller dispara su tick YA. */
+  providersWithNewIntents: string[];
   correlationId: string;
 };
 
@@ -59,6 +61,11 @@ function addOutcome(result: FulfillmentTickResult, outcome: ReleaseOutcome): voi
   result.failed += outcome.failed;
   result.awaitingManual += outcome.awaitingManual;
   result.providerIntents += outcome.providerIntents;
+  for (const provider of outcome.providersWithNewIntents) {
+    if (!result.providersWithNewIntents.includes(provider)) {
+      result.providersWithNewIntents.push(provider);
+    }
+  }
 }
 
 async function runJob(
@@ -121,6 +128,7 @@ export async function runFulfillmentTick(input: {
     recovered: 0,
     alerts: null,
     timedOut: false,
+    providersWithNewIntents: [],
     correlationId,
   };
 

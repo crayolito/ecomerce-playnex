@@ -26,6 +26,7 @@
     "test:pg-db": "node --test scripts/pg-test-db.test.mjs",
     "test:pg-isolation": "node --test scripts/pg-test-isolation.test.mjs",
     "test:pg": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:pg-harness && npm run test:pg-grants\"",
+    "test:provider-scalability": "node scripts/pg-test-preflight.mjs --require --run \"node scripts/verify-provider-scalability.mjs\"",
     "pg:up": "node scripts/pg-test-up.mjs",
     "pg:db:ensure": "node scripts/pg-test-db.mjs ensure",
     "pg:db:list": "node scripts/pg-test-db.mjs list",

@@ -36,6 +36,8 @@ export type ReleaseOutcome = {
   awaitingManual: number;
   skipped: number;
   providerIntents: number;
+  /** Proveedores con intent nuevo en esta release (sin repetir): para el kick. */
+  providersWithNewIntents: string[];
 };
 
 function emptyOutcome(kind: ReleaseOutcome["kind"]): ReleaseOutcome {
@@ -46,6 +48,7 @@ function emptyOutcome(kind: ReleaseOutcome["kind"]): ReleaseOutcome {
     awaitingManual: 0,
     skipped: 0,
     providerIntents: 0,
+    providersWithNewIntents: [],
   };
 }
 
@@ -137,7 +140,12 @@ export async function consumeRelease(
       variantId: item.variantId,
       idempotencyKey: `${item.id}-1`,
     });
-    if (inserted) outcome.providerIntents += 1;
+    if (inserted) {
+      outcome.providerIntents += 1;
+      if (!outcome.providersWithNewIntents.includes(provider)) {
+        outcome.providersWithNewIntents.push(provider);
+      }
+    }
   }
 
   const statuses = await listItemStatusesByOrder(db, order.id);
