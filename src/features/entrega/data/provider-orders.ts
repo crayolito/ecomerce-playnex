@@ -16,9 +16,11 @@ export async function insertProviderIntent(
   db: Queryable,
   input: { orderItemId: string; variantId: string; idempotencyKey: string },
 ): Promise<boolean> {
+  // `next_retry_at` nace listo: sin el kick, el intent igual queda reclamable
+  // por el tick periódico (AC-OPS44). `NULL` = invisible para `claimDueForRetry`.
   const result = await db.query(
-    `INSERT INTO provider_orders (order_item_id, provider, idempotency_key, status)
-     SELECT $1, pv.provider, $2, 'pending'
+    `INSERT INTO provider_orders (order_item_id, provider, idempotency_key, status, next_retry_at)
+     SELECT $1, pv.provider, $2, 'pending', now()
      FROM product_variants v
      JOIN provider_variants pv ON pv.id = v.provider_variant_id
      WHERE v.id = $3
