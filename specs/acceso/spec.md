@@ -3,6 +3,8 @@
 > Feature: `acceso` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-02  
 > Fuente: `specs/acceso/explore.md` + dirección ADR cerrada (DEV).  
 > **Única escritura de esta fase:** este archivo. Sin código, sin commits, sin `sdd-gate approve`, sin arrancar `sdd-apply`.
+>
+> **Enmienda 2026-12-12** (origen `specs/google-login`): el **método de login** deja de ser solo contraseña. `users.password_hash` pasa a **nullable** (migración de `specs/google-login`, no de esta spec) y una cuenta puede autenticarse por **identidad externa** (`user_identities`). Cambian AC-S5.1 y se agrega AC-S5.8; `getSession`, cookie, rotación, revocación y TTL **no** cambian. El sello `sha256:c5a63831e3ad` queda invalidado; el re-sello es solo del DEV.
 
 ---
 
@@ -255,13 +257,14 @@ Orden de valor para Catálogo: S1 → S4 (rol) → resto.
 
 ### S5 — Login server (Must — sin pantallas)
 
-31. **AC-S5.1** Función/caso de uso de login server-only: valida credenciales contra `users.password_hash`; **no** implementa UI.
+31. **AC-S5.1** Función/caso de uso de login server-only: valida credenciales contra `users.password_hash`; **no** implementa UI. **Enmienda 2026-12-12:** si `password_hash IS NULL` (cuenta solo-Google / identidad externa) el login por contraseña falla con el **mismo** `INVALID_CREDENTIALS` uniforme y el mismo perfil de tiempo — nunca un error que revele “esta cuenta no tiene contraseña” ni que existe. La autenticación de esas cuentas es por `user_identities` (flujo de `specs/google-login`); el login por contraseña no las crea ni las modifica.
 32. **AC-S5.2** Error uniforme: email inexistente y password incorrecta → mismo `INVALID_CREDENTIALS` (sin enumeración). Suspended/soft-deleted → mismo code.
 33. **AC-S5.3** Rate limit aplicado (S6) en la frontera de login.
 34. **AC-S5.4** Argon2id: diseño/docs proponen `@node-rs/argon2`. **Install = gated a OK DEV aparte (P2)**; hasta el OK, tests de verify password pueden usar stub/doble **solo** si queda documentado y el cableado real es tarea bloqueada — preferible: no mergear login que verifique passwords en prod sin la lib aprobada.
 35. **AC-S5.5** Body de login validado con **Zod** (`zod@4.6.7` ya en `dependencies`) en esquema **server-only** cuando se implemente la función. Esta spec **no** exige cablear Route Handler/Action HTTP público hasta design; sí exige que la validación de frontera exista al implementar S5.
 36. **AC-S5.6** Login exitoso: crea sesión + set cookie + rotación según AC-S4.7; actualiza `last_login_at` si el schema lo permite sin ampliar scope DDL. **`email_verified_at` no bloquea** el login (verify = deuda).
 37. **AC-S5.7** Tests nivel 3: happy, bad password, unknown email (mismo code), rate-limited, usuario suspended/deleted. Seguridad: sin token → comportamiento unauthenticated en callers que exijan sesión.
+37b. **AC-S5.8 (método de login — enmienda 2026-12-12)** El método se **deriva del dato**, no de un flag nuevo: contraseña ⇔ `password_hash IS NOT NULL`; identidad externa ⇔ filas en `user_identities`. Una cuenta activa conserva **al menos uno** (invariante de `specs/google-login` AC-ID-4; Acceso lo consume, no lo duplica). Esta spec **no** crea la tabla ni altera `password_hash`: la migración (DROP NOT NULL + `user_identities` + rollback abortado si quedan cuentas sin método) es de `specs/google-login`. Test: usuario con `password_hash NULL` ⇒ login por contraseña `INVALID_CREDENTIALS`, `getSession` intacto para su sesión vigente, y el shape de `SessionDTO` no cambia.
 
 ### S6 — Rate limit (Must)
 
