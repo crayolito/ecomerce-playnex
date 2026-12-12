@@ -6,6 +6,8 @@ import { toast } from "@/components/toast";
 import { defaultTitleForCode } from "@/lib/errors/codes";
 import { updateFraudSettingsAction } from "../actions/update-fraud-settings";
 import { updateLowStockThresholdAction, updateSupportContactAction } from "../actions/update-settings";
+import { updateSettingsAction } from "../actions/settings-actions";
+import type { SettingsView } from "../data/catalog-admin-ops";
 import type { ConfigOverview } from "../data/settings";
 import { FRAUD_SETTINGS_FIELDS } from "../lib/fraud-settings-fields";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_LINK_CLASS, ADMIN_PAGE_CLASS } from "../lib/admin-ui";
@@ -13,7 +15,7 @@ import type { FraudSettingsDTO, FraudSettingsPatch } from "../ports/fraud-settin
 import { ConfigAlert, ConfigCard, ConfigField } from "./admin-config-cards";
 import { AdminConfigOwnership } from "./admin-config-ownership";
 
-type FormErrors = { alerts?: string; contact?: string; fraud?: string };
+type FormErrors = { alerts?: string; contact?: string; fraud?: string; prices?: string };
 
 /** Código + texto de catálogo + correlación; nunca stack ni SQL. */
 function errorLine(error: { code: string; correlationId: string }): string {
@@ -58,12 +60,40 @@ function buildPatch(text: Record<string, string>, bools: Record<string, boolean>
   return { patch };
 }
 
-export function AdminConfigView({ overview, fraudSettings }: { overview: ConfigOverview; fraudSettings: FraudSettingsDTO }) {
+/** Campos de precios editables (AC-PRECIOS-2); el schema del servidor es la fuente. */
+const PRICE_FIELDS = [
+  { key: "priceRoundingStep", label: "Paso de redondeo", help: "> 0, hasta 2 decimales; afecta los precios derivados." },
+  { key: "minMarginPct", label: "Margen mínimo (%)", help: "0–1000; un precio manual por debajo no se publica." },
+  { key: "defaultCommissionPct", label: "Comisión por defecto (%)", help: "0–1000; margen inicial propuesto en el import." },
+  { key: "resellerDiscountPct", label: "Descuento revendedor (%)", help: "0–99; sólo aplica a sesiones revendedor." },
+  { key: "reservationTtlMinutes", label: "TTL de reserva (min)", help: "1–1440; lo lee el checkout al crear la orden." },
+] as const;
+
+export function AdminConfigView({
+  overview,
+  fraudSettings,
+  priceSettings,
+}: {
+  overview: ConfigOverview;
+  fraudSettings: FraudSettingsDTO;
+  priceSettings: SettingsView | null;
+}) {
   const baseId = useId();
   const [threshold, setThreshold] = useState(() => String(overview.lowStockThreshold));
   const [email, setEmail] = useState(overview.supportEmail ?? "");
   const [whatsapp, setWhatsapp] = useState(overview.supportWhatsapp ?? "");
   const [settings, setSettings] = useState(fraudSettings);
+  const [prices, setPrices] = useState<Record<string, string>>((): Record<string, string> =>
+    priceSettings
+      ? {
+          priceRoundingStep: priceSettings.priceRoundingStep,
+          minMarginPct: priceSettings.minMarginPct,
+          defaultCommissionPct: priceSettings.defaultCommissionPct,
+          resellerDiscountPct: priceSettings.resellerDiscountPct,
+          reservationTtlMinutes: String(priceSettings.reservationTtlMinutes),
+        }
+      : {},
+  );
   const [draft, setDraft] = useState(() => draftOf(fraudSettings));
   const [errors, setErrors] = useState<FormErrors>({});
   const [pending, startTransition] = useTransition();
@@ -71,6 +101,37 @@ export function AdminConfigView({ overview, fraudSettings }: { overview: ConfigO
   const setError = (key: keyof FormErrors, message?: string) => setErrors((prev) => ({ ...prev, [key]: message }));
   const setText = (key: string, value: string) => setDraft((prev) => ({ ...prev, text: { ...prev.text, [key]: value } }));
   const setBool = (key: string, value: boolean) => setDraft((prev) => ({ ...prev, bools: { ...prev.bools, [key]: value } }));
+
+  const handlePrices = (event: FormEvent) => {
+    event.preventDefault();
+    const ttl = Number((prices.reservationTtlMinutes ?? "").trim());
+    if (!Number.isInteger(ttl) || ttl < 1 || ttl > 1440) {
+      return setError("prices", "TTL de reserva: entero entre 1 y 1440.");
+    }
+    const payload: Record<string, unknown> = { reservationTtlMinutes: ttl };
+    for (const field of PRICE_FIELDS) {
+      if (field.key === "reservationTtlMinutes") continue;
+      const raw = (prices[field.key] ?? "").trim();
+      if (!/^\d{1,6}(\.\d{1,2})?$/.test(raw)) {
+        return setError("prices", `${field.label}: número con hasta 2 decimales.`);
+      }
+      payload[field.key] = raw;
+    }
+    startTransition(async () => {
+      const result = await updateSettingsAction(payload);
+      if (!result.ok) return setError("prices", errorLine(result.error));
+      setError("prices");
+      const updated = result.data as SettingsView;
+      setPrices({
+        priceRoundingStep: updated.priceRoundingStep,
+        minMarginPct: updated.minMarginPct,
+        defaultCommissionPct: updated.defaultCommissionPct,
+        resellerDiscountPct: updated.resellerDiscountPct,
+        reservationTtlMinutes: String(updated.reservationTtlMinutes),
+      });
+      toast.success("Precios y reservas guardados");
+    });
+  };
 
   const handleThreshold = (event: FormEvent) => {
     event.preventDefault();
@@ -162,6 +223,43 @@ export function AdminConfigView({ overview, fraudSettings }: { overview: ConfigO
           <button type="submit" className={`${ADMIN_CTA_CLASS} w-fit`} disabled={pending}>Guardar contacto</button>
         </form>
         {errors.contact ? <ConfigAlert tone="error">{errors.contact}</ConfigAlert> : null}
+      </ConfigCard>
+
+      <ConfigCard title="Precios y reservas"
+        description="Valores únicos de la tienda: redondeo, margen mínimo, comisión del import, descuento revendedor y TTL de reserva del checkout.">
+        {priceSettings === null ? (
+          <ConfigAlert tone="error">No se pudieron cargar los ajustes de precios; recargá la página.</ConfigAlert>
+        ) : (
+          <form onSubmit={handlePrices} className="space-y-4" aria-busy={pending}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {PRICE_FIELDS.map((field) => {
+                const id = `${baseId}-${field.key}`;
+                const helpId = `${id}-help`;
+                return (
+                  <ConfigField key={field.key} id={id} label={field.label} help={field.help} helpId={helpId}>
+                    <input
+                      id={id}
+                      type="number"
+                      inputMode="decimal"
+                      step="any"
+                      value={prices[field.key] ?? ""}
+                      aria-describedby={helpId}
+                      onChange={(event) =>
+                        setPrices((current) => ({ ...current, [field.key]: event.target.value }))
+                      }
+                      className={`${ADMIN_INPUT_CLASS} tabular-nums`}
+                    />
+                  </ConfigField>
+                );
+              })}
+            </div>
+            {errors.prices ? <ConfigAlert tone="error">{errors.prices}</ConfigAlert> : null}
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="submit" className={ADMIN_CTA_CLASS} disabled={pending}>Guardar precios</button>
+              <p className="text-xs text-muted">Cualquier otro campo del body se rechaza en el servidor.</p>
+            </div>
+          </form>
+        )}
       </ConfigCard>
 
       <ConfigCard title="Antifraude"

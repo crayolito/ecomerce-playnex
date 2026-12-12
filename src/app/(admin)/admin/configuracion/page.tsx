@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getConfigOverview } from "@/features/admin/application/config";
+import { catalogCommands } from "@/features/admin/data/catalog-admin-commands";
 import { getFraudSettings } from "@/features/admin/application/fraud-settings";
 import { AdminConfigView } from "@/features/admin/components/admin-config-view";
 import { ConfigAlert } from "@/features/admin/components/admin-config-cards";
@@ -39,5 +40,13 @@ export default async function AdminConfiguracionPage() {
   const fraud = await getFraudSettings(deps, fraudSettingsAdapter);
   if (!fraud.ok) return <ConfigLoadError error={fraud.error} />;
 
-  return <AdminConfigView overview={overview.data} fraudSettings={fraud.data} />;
+  const prices = await catalogCommands(deps).readSettings();
+
+  return (
+    <AdminConfigView
+      overview={overview.data}
+      fraudSettings={fraud.data}
+      priceSettings={prices.ok ? prices.data : null}
+    />
+  );
 }
