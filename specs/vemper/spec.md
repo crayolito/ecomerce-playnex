@@ -6,6 +6,8 @@
 > **Aprobación DEV: PENDIENTE** · **Gate: sin sellar** · **Fase: SOLO SPEC (cero código, cero migraciones)**
 
 > **Enmiendas fundidas (sesión de enmiendas, 2026-12-10, APROBADAS por el dev):** (1) `ENMIENDA-admin-proveedores.md` — E-1 (últimas `provider_requests` en la tarjeta), E-2 (linking habilitado para proveedores con `input_schema={}`; verificación previa de Catálogo) y E-3 (disponibilidad `visible` por variante leída de la vista). (2) `ENMIENDA-01-paths.md` — sección `## Paths en scope` agregada (la spec sellada no la tenía). (3) **Nueva enmienda de resiliencia de proveedores** — AC-RES-1..AC-RES-10 (§3.9 y §4), con prueba obligatoria de 100 pedidos. El sello `sha256:39739ccaeb62` queda **invalidado** por estas fusiones; el re-sello es **solo del DEV** (`node .cursor/scripts/sdd/sdd-gate.mjs approve specs/vemper`).
+>
+> **Enmienda 2026-12-12 (sesión de enmiendas; origen `specs/admin-proveedores`):** (a) **INV-8** pasa a "el sync nunca **activa** productos; sí **crea ocultos** (`status='hidden'`, `is_new=true`) los ítems nuevos posteriores al baseline" (D-2 del dev); (b) la **superficie de admin** (§3.5, U4.10, E-1/E-2/E-3) se **cede** a `specs/admin-proveedores` — pantalla por proveedor + ruta hija; (c) el default de `sync_interval_minutes` deja de ser 15 (pasa a 30 con `CHECK 30..480` en la migración de esa spec). El sello `sha256:438d4c86aff6` queda invalidado; el re-sello es solo del DEV.
 
 ## Paths en scope
 
@@ -60,10 +62,10 @@ El riesgo real es doble compra. Todo el diseño gira alrededor de no permitirlo,
 
 1. **Modelo multi-proveedor**: tabla `provider_accounts` (§3.1) con saldo, umbral, alerta, moneda de costo, tasa crédito→USD, intervalo de sync y capacidades (webhooks sí/no, ventana de idempotencia). Una fila por proveedor; sin literales `'vemper'` en SQL de negocio.
 2. **Cliente HTTP por proveedor**: Vemper (`api/v2`, USD, webhook + polling) y ZonaMovie (`X-API-Key`, créditos, polling, sin webhook), con timeouts, reintentos clasificados y registro en `provider_requests` (sin secretos).
-3. **Sync de catálogo + saldo por proveedor** cada `sync_interval_minutes` al espejo (`provider_variants`, `provider_sync_runs`) con **advisory lock por proveedor** (`hashtext('<provider>:sync')`). El sync **nunca** publica ni enciende `is_enabled`.
+3. **Sync de catálogo + saldo por proveedor** cada `sync_interval_minutes` al espejo (`provider_variants`, `provider_sync_runs`) con **advisory lock por proveedor** (`hashtext('<provider>:sync')`). El sync **nunca** publica ni enciende `is_enabled`; sí puede **crear** productos nuevos **ocultos** (`status='hidden'`, `is_new=true`) posteriores al baseline del proveedor (enmienda 2026-12-12, D-2 de `specs/admin-proveedores`; ver INV-8).
 4. **Costo canónico en USD**: el sync guarda `provider_variants.cost` en USD. Si el proveedor cotiza en créditos, se deriva con `provider_accounts.credits_usd_rate` y se conserva el origen (`cost_source_amount`/`cost_source_currency`) para auditar.
 5. **Imágenes**: descargar y **re-subir a Cloudinary propio**; persistir **solo `public_id`** (aplica a los proveedores cuyos productos traen imagen).
-6. **Vinculación admin** de `provider_code` a `provider_variants`, con precio derivado por Catálogo (costo USD × FX × margen), calculado en servidor y **nunca almacenado**. La superficie real es `/admin/proveedores` (hoy mock) — ver §3.5.
+6. **Vinculación admin** de `provider_code` a `provider_variants`, con precio derivado por Catálogo (costo USD × FX × margen), calculado en servidor y **nunca almacenado**. La superficie real `/admin/proveedores` (y su ruta hija por proveedor) es de `specs/admin-proveedores` — ver §3.5.
 7. **`ProviderFulfillmentPort`**: contrato **canónico, dueño `specs/entrega-chat`**. Esta fase lo **implementa**, no lo redefine; las tres enmiendas necesarias se listan en §3.2 y se aplican en el spec dueño.
 8. **Idempotencia con ventana corta**: antes de reintentar, **reconciliar** (buscar la línea por `notes = "playnex:<order_item_id>"` en `GET /lines`). Nunca crear segunda línea si la primera pudo existir.
 9. **Webhook (solo proveedores que lo tengan)**: body crudo + `timingSafeEqual`, `event_id = <provider>:<order_id>:<status>`, sólo dispara y luego `GET /orders/:id`.
@@ -72,7 +74,7 @@ El riesgo real es doble compra. Todo el diseño gira alrededor de no permitirlo,
 12. **Alertas por proveedor**: saldo bajo y fallo de fulfillment, con dedup por transición. **Ocultar productos fail-closed** por proveedor (§3.4).
 13. **Migración `0008`** aditiva que crea `provider_accounts`, quita los `DEFAULT 'vemper'`, reconcilia los CHECKs con Catálogo `0003`, agrega `image_public_id`, reescribe la vista **sin literales de proveedor** y agrega la purga.
 14. **El proveedor es invisible para el cliente**: nombre, ids, texto de error y estructura no salen en DTOs ni mensajes.
-15. **Admin de proveedores (E-1/E-2/E-3 de `ENMIENDA-admin-proveedores.md`, aprobadas):** la pantalla `/admin/proveedores` agrega (a) las últimas 20 `provider_requests` por proveedor (`created_at`, `method`, `endpoint`, `status_code`, `duration_ms`, `error` redactado — **nunca** `request_payload`/`response_payload` ni credenciales), (b) el linking variante ↔ plan **habilitado para proveedores con `input_schema={}`** (ZonaMovie: `POST /lines` solo requiere `plan_id`; Vemper sigue bloqueada por NV-4 hasta verificación runtime) con la implementación íntegra del `design.md` §6, y (c) la columna `visible` del espejo leída de `v_variant_availability` con su motivo (`sin cuenta`, `cuenta deshabilitada`, `saldo desconocido`, `saldo < umbral`, `sync vencido`), resuelto por la vista — sin recalcular la regla en TS ni inventar estado si la vista y la tarjeta discrepan. **Verificación previa obligatoria (Catálogo):** confirmar que el linking no rompe su allowlist de `0003` y que consume `v_variant_availability` con la condición de saldo; sin esa confirmación U4 no arranca.
+15. **Admin de proveedores (E-1/E-2/E-3 de `ENMIENDA-admin-proveedores.md`, aprobadas):** la pantalla `/admin/proveedores` agrega (a) las últimas 20 `provider_requests` por proveedor (`created_at`, `method`, `endpoint`, `status_code`, `duration_ms`, `error` redactado — **nunca** `request_payload`/`response_payload` ni credenciales), (b) el linking variante ↔ plan **habilitado para proveedores con `input_schema={}`** (ZonaMovie: `POST /lines` solo requiere `plan_id`; Vemper sigue bloqueada por NV-4 hasta verificación runtime) con la implementación íntegra del `design.md` §6, y (c) la columna `visible` del espejo leída de `v_variant_availability` con su motivo (`sin cuenta`, `cuenta deshabilitada`, `saldo desconocido`, `saldo < umbral`, `sync vencido`), resuelto por la vista — sin recalcular la regla en TS ni inventar estado si la vista y la tarjeta discrepan. **Verificación previa obligatoria (Catálogo):** confirmar que el linking no rompe su allowlist de `0003` y que consume `v_variant_availability` con la condición de saldo; sin esa confirmación U4 no arranca. **Enmienda 2026-12-12:** la **superficie** de estas tres piezas (y de U4.10) pasa a `specs/admin-proveedores` (pantalla por proveedor + ruta hija `/admin/proveedores/[provider]`); acá queda el contrato de datos y el linking, que se monta en esa pantalla.
 16. **Resiliencia de proveedores (AC-RES, §3.9):** la entrega de proveedor sobrevive ráfagas y caídas largas sin perder ni duplicar pedidos: cola en Postgres sobre las tablas existentes, ritmo/concurrencia por proveedor, backoff persistido, interruptor (circuit breaker) por proveedor, edad máxima con camino de reembolso, y el comprador siempre ve "procesando", nunca un error técnico.
 
 ### Should
@@ -109,7 +111,7 @@ Hoy el saldo y el umbral viven en `store_settings` (`provider_low_balance_usd`, 
 | `low_balance_threshold` | `numeric(14,4)` | umbral en `cost_currency` (no se convierte a ojo) |
 | `balance_checked_at` | `timestamptz` | frescura del saldo |
 | `low_balance_alerted_at` | `timestamptz` | dedup de la alerta |
-| `sync_interval_minutes` | `integer NOT NULL DEFAULT 15` | ventana del sync |
+| `sync_interval_minutes` | `integer NOT NULL DEFAULT 15` | ventana del sync. **Enmienda 2026-12-12:** el default pasa a **30** con `CHECK (30..480)` en la migración aditiva de `specs/admin-proveedores` (acá no se edita `0008`) |
 | `stale_after_intervals` | `integer NOT NULL DEFAULT 3` | fail-closed por sync viejo (3 × intervalo) |
 | `has_webhooks` | `boolean NOT NULL DEFAULT false` | Vemper sí; ZonaMovie **no** |
 | `idempotency_window_seconds` | `integer` NULL | `600` para ZonaMovie; NULL = sin ventana corta conocida |
@@ -164,7 +166,7 @@ interface ProviderFulfillmentPort {
 | **INV-5** | Con la primera orden en `processing` o `unknown` **no se crea** una segunda. Solo `failed` definitivo habilita `attempt_no+1`. |
 | **INV-6** | El webhook no se procesa sin firma válida; el cuerpo firmado es el **crudo**. |
 | **INV-7** | `event_id = <provider>:<order_id>:<status>` y `UNIQUE(source, event_id)` impiden doble proceso. |
-| **INV-8** | Sync nunca publica: no toca `product_variants.is_enabled` ni `products.status`. |
+| **INV-8** | **El sync nunca publica.** No toca `product_variants.is_enabled` ni `products.status` de ítems existentes. Puede **crear** productos **ocultos** (`status='hidden'`, `is_new=true`) para los ítems que aparecen **después del baseline**: el **primer sync correcto** de cada proveedor es el baseline y **no crea** nada; publicar es decisión del admin (enmienda 2026-12-12, D-2 de `specs/admin-proveedores`). |
 | **INV-9** | Un solo vuelo de sync **por proveedor** (advisory lock con el nombre del proveedor). Dos corridas → una ejecuta, la otra sale sin error. |
 | **INV-10** | `400` de negocio **no se parsea por texto**: fallo de negocio uniforme; su texto nunca llega al cliente. |
 | **INV-11** | Secretos solo en env; nunca en `provider_requests`, `provider_orders`, logs ni errores. |
@@ -216,6 +218,8 @@ ZonaMovie entrega **credenciales** (usuario, clave, servidor, enlaces) de un pla
 - **Opción B — tipo nuevo `provider_account`.** Semánticamente correcto, pero es **cambio de contrato**: CHECK en `order_items` **y** `product_variants` + `ck_variant_provider_link`, unión `FulfillmentType` (`src/features/entrega/domain/types.ts:23`), ruteo (`delivery-plan.ts:17`), allowlist (`consume-release.ts:155`), filtros de Admin y tests.
 
 **Veredicto: basta `provider_code` en la v1.** La diferencia es de rótulo, no de flujo, y la v1 sólo crea líneas y demos. Si más adelante hace falta distinguir credenciales de códigos para reporting, `provider_account` es aditivo y se hace en una migración propia.
+
+**Superficie de admin — cession (enmienda 2026-12-12).** La UI de proveedores **cede** a `specs/admin-proveedores`: `/admin/proveedores` pasa a ser el índice que linkea a la pantalla por proveedor `/admin/proveedores/[provider]` (AC-PAN), con el linking E-2 y los paneles E-1/E-3 **montados** ahí. La unidad **U4.10** de `tasks.md` (pantalla única, mock retirado) queda **reemplazada** por esa pantalla; el contrato de datos de esta spec no cambia.
 
 ### 3.7 Contrato verificado de ZonaMovie (`docs/proveedores/zonamovie-api.md`)
 
@@ -392,7 +396,7 @@ De **Vemper**: `NV-1…NV-7` siguen abiertos tal como en la v1.
 | **Reconciliación de ventana corta** | reloj congelado: dentro/fuera de ventana, línea encontrada/no encontrada + **mutation** |
 | Estados desconocidos | timeout, 5xx, 429, webhook duplicado, `GET` de confirmación + **mutation** |
 | Firma de webhook | válida/inválida/longitud distinta/timing-safe + **mutation** |
-| Sync single-flight **por proveedor** | dos corridas concurrentes → una ejecuta + invariante "nunca publica" |
+| Sync single-flight **por proveedor** | dos corridas concurrentes → una ejecuta + invariante "nunca publica"; **baseline y ocultos** (enmienda 2026-12-12): primer sync correcto **no crea** nada, el posterior crea `status='hidden'` + `is_new=true` e **is_enabled intacto** |
 | Disponibilidad fail-closed | matriz por proveedor: sin fila, `enabled=false`, saldo NULL, umbral NULL, saldo < umbral, sync viejo |
 | Costo en créditos | paridad `créditos × tasa` (half-up 4) + tasa cambiada no reescribe precios |
 | **Resiliencia: ráfaga de 100** (proveedor caído → recuperado; saldo agotado → recargado) | 3 — cero pérdidas, cero duplicados, drenaje con ritmo **medido** en el test, comprador siempre "procesando" | **Sí** (lifecycle + circuit breaker) |
@@ -434,11 +438,5 @@ Ninguna otra deuda nueva: los tres diferidos tienen motivo, dueño y disparador;
 ---
 
 ## 12. Aprobación
-
-```
-Aprobación DEV: PENDIENTE
-Gate: SIN SELLAR
-Apply: NO iniciado
-```
 
 Aprobado por dev: 2026-12-12 sha256:438d4c86aff6
