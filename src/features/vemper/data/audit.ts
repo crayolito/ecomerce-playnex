@@ -11,7 +11,8 @@ export type ProviderAuditInput = {
     | "provider.sync.failed"
     | "provider.variant.link"
     | "provider.breaker.opened"
-    | "provider.order.requires_action";
+    | "provider.order.requires_action"
+    | "provider.products.auto_imported";
   entityType: "provider" | "provider_order" | "product_variant";
   entityId: string;
   after?: Record<string, unknown>;

@@ -17,7 +17,7 @@ import {
   validateProviderItem,
   type ProviderItemInput,
 } from "../domain/provider-validator";
-import { finishSyncRun, lastOkSyncAt, startSyncRun } from "../data/provider-sync-runs";
+import { finishSyncRun, hasOkSyncRun, lastOkSyncAt, startSyncRun } from "../data/provider-sync-runs";
 import {
   markMissingVariants,
   propagateCostsToProductVariants,
@@ -25,6 +25,8 @@ import {
   type ProviderVariantUpsert,
 } from "../data/provider-variants";
 import { upsertProviderCategories, type ProviderCategoryRow } from "../data/provider-categories";
+import { loadExistingExternalPriceIds } from "../data/provider-import";
+import { autoImportNewVariants } from "./auto-import";
 import { getProviderAccount, saveProviderBalance, type ProviderAccount } from "../data/provider-accounts";
 import { hasRecentProviderAudit, insertProviderAudit } from "../data/audit";
 
@@ -421,6 +423,17 @@ async function commitMirror(
     if (input.categories.length > 0) {
       await upsertProviderCategories(connection, input.provider, input.categories);
     }
+    // AC-CAT-5: el primer sync ok es baseline y no crea productos; desde el
+    // segundo, lo que no existía antes de este sync se auto-importa oculto.
+    const baseline = !(await hasOkSyncRun(connection, input.provider));
+    const existing = baseline
+      ? new Set<string>()
+      : await loadExistingExternalPriceIds(
+          connection,
+          input.provider,
+          input.upserts.map((row) => row.externalPriceId),
+        );
+
     const changed = await upsertProviderVariants(connection, input.provider, input.upserts);
     let missing = 0;
     if (input.upserts.length > 0) {
@@ -431,6 +444,22 @@ async function commitMirror(
       );
     }
     const propagated = await propagateCostsToProductVariants(connection, input.provider);
+
+    if (!baseline) {
+      const imported = await autoImportNewVariants(connection, {
+        provider: input.provider,
+        rows: input.upserts,
+        existingExternalPriceIds: existing,
+      });
+      if (imported.variants > 0) {
+        await insertProviderAudit(connection, {
+          action: "provider.products.auto_imported",
+          entityType: "provider",
+          entityId: input.provider,
+          after: imported,
+        });
+      }
+    }
 
     await writeBalanceWithAlert(connection, input.provider, input.account, input.balance, input.checkedAt);
 
