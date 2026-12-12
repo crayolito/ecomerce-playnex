@@ -126,6 +126,9 @@ Anotar en el ticket/cambio: opción de disparo usada (D-1 = scheduled job de
 Dokploy), dónde vive la config del panel, fecha/hora de cada activación y la
 línea base del punto 2. Sin ese registro no se puede revertir con criterio.
 
+Plan derivado del registro, checklist por acción (P0…P5) y reversión:
+`docs/ops/activacion-dokploy.md` + `node scripts/ops-activation-plan.mjs`.
+
 ---
 
 # Parada
