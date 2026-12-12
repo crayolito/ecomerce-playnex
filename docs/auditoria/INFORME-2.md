@@ -284,3 +284,173 @@ documenta el análisis estático y de BD equivalente, y el procedimiento exacto 
   puede quedar desactualizado y confundir un arreglo futuro.
 - **Qué sería mejor:** consolidar en uno y eliminar el otro con su test.
 - **Sesión propuesta:** `checkout-ui`.
+
+---
+
+## B. ADMIN–PROVEEDORES (brechas contra el pedido del dev)
+
+Tabla de veredicto. Evidencia en la columna "dónde".
+
+| # | Requerimiento | Veredicto | Dónde / evidencia |
+| --- | --- | --- | --- |
+| 1 | Sync configurable por proveedor (cada N min, 30 min a 8 h) + botón de sync forzado | **PARCIAL** | Columnas y lectura existen: `db/migrations/0015_proveedores.sql:19-22` (`sync_interval_minutes`, `stale_after_intervals`), leídas en `src/features/vemper/application/sync-catalog.ts:32-40`; el alta que las escribe es una action sin UI (`actions/register-provider.ts:41-51`). No hay botón "sincronizar ahora": el tick solo corre por cron; el admin no dispara sync. |
+| 2 | Ver saldo y umbral por proveedor, alertas visibles | **EXISTE** (con matiz) | `src/features/admin/components/provider-card.tsx:113-190` muestra saldo, umbral editable y `low_balance_alerted_at`; el umbral global `provider_low_balance_usd` se lee en la misma tarjeta (línea 177). Matiz: la alerta no aparece en Operaciones: `src/features/admin/data/metrics.ts:169` documenta que `provider_low_balance_usd` "no está cableada" al panel; el operador tiene que entrar a Proveedores. |
+| 3 | Pantalla/sección de productos por proveedor con validación de formato contra el nuestro | **NO EXISTE** | La tarjeta lista el espejo con `LIMIT 50` y 3 subconsultas por fila (`admin-providers.ts:120-136`); no hay pantalla de catálogo del proveedor, ni validación de `additional_fields` contra `input_schema`, ni chequeo de moneda/imágenes/keys. La pantalla de productos es mock (A-1). |
+| 4 | Productos nuevos del proveedor aparecen creados ocultos/inactivos | **NO EXISTE** | `sync-catalog.ts:54-58` (INV-8): el sync "nunca crea productos ni variantes" — solo actualiza el espejo. La creación era manual vía `link-provider-variant.ts`, que no tiene UI (A-2). |
+| 5 | El sync NUNCA pisa título/descripción/precios manuales; solo costo, stock y disponibilidad | **EXISTE** | `src/features/vemper/data/provider-variants.ts:103-115` actualiza únicamente `cost`, `cost_source_*`, `stock`, `is_active`, `missing_since`/`last_seen_at`; no toca `products.title/description` ni slots de precio. Los slots `manual` no se recalculan (el resolver solo deriva en `derived`: `price-resolver.ts:116-134`). **Ojo:** el sync sí pisa `provider_variants.external_title` (correcto, es el espejo). Al vincular, `applyProviderPriceSlots` escribe los 4 slots en `derived` (`provider-link.ts:121-171`): si el admin ya tenía precio manual, la vinculación lo cambia — es esperable al vincular, no en cada sync. |
+| 6 | Todo precio y margen editable en el frontend | **NO EXISTE** | `catalog-admin-ops.ts:338` bloquea editar variantes con `provider_variant_id` ("solo con la acción de proveedores"), y esa acción no tiene UI (A-2). La pantalla de productos es mock (A-1). En la práctica, el admin no puede editar ningún precio. |
+
+### B-1 — `sync_interval_minutes` no se puede tocar desde la pantalla del proveedor
+
+- **Severidad: ANTES DEL GO-LIVE.** `src/features/admin/data/admin-providers.ts:194-206`
+  solo acepta `enabled` y `low_balance_threshold_usd` en el update; `sync_interval_minutes`
+  y `stale_after_intervals` quedan fuera. El alta (`register-provider.ts`) los fija una vez
+  y no tiene UI.
+- **Qué sería mejor:** agregar ambos campos al formulario del proveedor (validando rango
+  30–480 min) y un botón "Sincronizar ahora" que llame al caso de uso del tick para ESE
+  proveedor (no un cron global). Test de integración que cambie el intervalo y verifique la
+  próxima corrida.
+- **Sesión propuesta:** `admin` + `ops`.
+
+### B-2 — La alerta de saldo bajo no llega a Operaciones
+
+- **Severidad: v1.1** (visible en Proveedores, no bloquea).
+- **Evidencia:** `metrics.ts:169` ("provider_low_balance_usd … no está cableada"); el panel
+  Operaciones solo muestra pedidos/envejecimiento. `provider-card.tsx:170` muestra el saldo,
+  así que la información existe pero exige navegar.
+- **Qué sería mejor:** una alerta en el panel de Operaciones cuando
+  `balance < low_balance_threshold` (misma query que la tarjeta) y deduplicación con
+  `low_balance_alerted_at`.
+- **Sesión propuesta:** `admin`/`ops`.
+
+### B-3 — No hay validación del producto del proveedor contra `input_schema`
+
+- **Severidad: BLOQUEA LANZAMIENTO** (es el corazón del punto 3).
+- **Evidencia:** el espejo guarda `additional_fields` y `raw`
+  (`provider-variants.ts:44-56`) sin contrastarlos con el `input_schema` de la variante
+  local; tampoco se valida moneda (se asume USD: `verper-shape.ts:169`), ni que las
+  imágenes sean `https`, ni que las keys requeridas existan. `mapVemperItem` tolera
+  faltantes con `null` (`verper-shape.ts:230-300`), lo que posterga el error al reveal.
+- **Bajo qué condiciones falla:** un plan nuevo del proveedor con otra forma (p. ej. sin
+  `stock`, con precio en otra moneda, con `additional_fields` que no matchea el schema)
+  entra al espejo y recién explota cuando el cliente compra.
+- **Qué sería mejor:** al sincronizar, validar cada ítem contra el `input_schema` de la
+  variante vinculada y marcar `validation_error` (columna nueva) para que la pantalla de
+  proveedor (B-3) muestre el problema antes de publicar. Tests con fixtures inválidos.
+- **Sesión propuesta:** `vemper` (validación) + `admin` (pantalla).
+
+### B-4 — Productos nuevos del proveedor no se crean ocultos
+
+- **Severidad: BLOQUEA LANZAMIENTO** (requisito explícito del dev).
+- **Evidencia:** `sync-catalog.ts:54-58` documenta INV-8: el sync solo actualiza el espejo.
+  La creación de un producto desde un plan es `link-provider-variant.ts` (manual) y esa
+  action no tiene consumidor (A-2).
+- **Qué sería mejor:** decidir el flujo: (a) sync crea `products.status='hidden'` +
+  variante deshabilitada a partir de un plan no vinculado, o (b) el admin vincula desde una
+  pantalla. En ambos casos, el producto nace oculto y el admin lo publica. Requiere spec
+  (cambia el contrato del sync).
+- **Sesión propuesta:** `vemper` + `catalogo` (spec nueva; hoy INV-8 lo prohíbe).
+
+### B-5 — El admin no puede editar precios de variantes de proveedor
+
+- **Severidad: BLOQUEA LANZAMIENTO** (requisito 6).
+- **Evidencia:** `catalog-admin-ops.ts:330-340` rechaza `updateVariant` si
+  `provider_variant_id !== null` o `fulfillment_type` empieza con `provider_`; el camino
+  alternativo (`link-provider-variant.ts:169`) fija los 4 slots y no tiene UI. Resultado:
+  para una variante de proveedor, ningún precio es editable desde el frontend.
+- **Qué sería mejor:** permitir editar los slots `manual` (y el margen si el slot es
+  `derived`) sin pasar por la vinculación, con allowlist de campos y validación de moneda.
+  El sync ya respeta `manual` (B-5 punto 5), así que es seguro.
+- **Sesión propuesta:** `catalogo` + `admin`.
+
+### B-6 — No hay pantalla de catálogo por proveedor
+
+- **Severidad: BLOQUEA LANZAMIENTO** (requisito 3).
+- **Evidencia:** la única vista es la tarjeta de proveedor con el espejo limitado a 50 filas
+  (`admin-providers.ts:120-136`), sin paginación, sin búsqueda, sin columnas de stock por
+  precio (ZonaMovie) vs saldo en créditos (Vemper), y sin estado de validación.
+- **Qué sería mejor:** ruta `/admin/proveedores/[id]/productos` con tabla paginada
+  (keyset), columnas por modelo de negocio, filtros (sin vincular, error de validación,
+  inactivo) y acciones (vincular, desvincular, editar margen). Test de render con 60 filas.
+- **Sesión propuesta:** `admin` + `vemper`.
+
+---
+
+## C. AUTENTICACIÓN
+
+### C-1 — Google OAuth no existe en código, specs ni env
+
+- **Estado: NO EXISTE.**
+- **Evidencia:** `rg -i "google|oauth|openid"` en `src/`, `specs/`, `.env.example` solo
+  devuelve el botón mock de la UI de login (`src/features/auth/components/*`) y comentarios;
+  no hay ruta, callback, tabla de identidades ni dependencia. El esquema tiene
+  `users.password_hash NOT NULL` (`db/migrations/0001_usuarios.sql:8`) y no hay
+  `user_identities`/`oauth_accounts` (`information_schema`).
+- **Consecuencia:** cualquier login social requiere migración (tabla de identidades +
+  `password_hash` nullable), flujo OAuth (state/PKCE), y decisión de vinculación.
+
+### C-2 — Requisitos para la spec de Google login (propuesta)
+
+1. **Tabla de identidades** `user_identities (user_id, provider, provider_subject,
+   email_at_provider, email_verified, created_at)` con unique `(provider, provider_subject)`.
+   `users.password_hash` pasa a nullable (migración nueva, no editar 0001).
+2. **Vinculación por correo SOLO si `email_verified_at IS NOT NULL`** en `users` **y**
+   `email_verified === true` en el claim de Google. Si alguna de las dos falta: crear
+   cuenta nueva o rechazar, **nunca** auto-vincular (evita takeover por correo no
+   verificado).
+3. **Prohibido** vincular por coincidencia de email sin verificación en ambos lados; el
+   caso "cuenta local sin verificar + Google verificado" se resuelve con un paso de
+   confirmación (correo al titular) o cuenta separada.
+4. **Formularios con aviso permanente** "¿Te registraste con Google?" junto al campo de
+   contraseña (login, registro, recuperación), con enlace al flujo social.
+5. **Correo de recuperación dice el método real:** si la cuenta es solo-Google, el correo
+   debe decir "esta cuenta usa Google; recuperá el acceso desde Google", no "restablecé tu
+   contraseña" (hoy el template es genérico: `password-reset.ts:57`).
+6. **Mensajes uniformes:** el callback no debe distinguir "no existe" de "existe sin
+   Google"; misma respuesta y mismo tiempo (anti-enumeración, igual que
+   `login.ts:65-80`).
+7. **Rate limit y logs de seguridad** en callback y vinculación (login fallido, vínculo,
+   cambio de rol) con IP/userId, igual que el resto.
+8. **Sesión:** reusar `createSession` y la revocación existente; no introducir cookies
+   paralelas.
+
+### C-3 — Rate limit en memoria: se evade con más de una instancia
+
+- **Severidad: ANTES DEL GO-LIVE.**
+- **Evidencia:** `src/lib/rate-limit/memory-rate-limit.ts:9-30` (Map en proceso) usado por
+  login (`login.ts:39`), registro, reset y chat; las claves viven en
+  `src/lib/account/rate-limit-keys.ts:10-40`. No hay store compartido (Redis/DB).
+- **Bajo qué condiciones falla:** deploy con ≥2 réplicas (Dokploy escala) o reinicio: cada
+  proceso tiene su propio contador; N intentos × N réplicas. También se pierde al reiniciar.
+- **Qué sería mejor:** rate limit respaldado por BD (`rate_limit_events` con ventana) o
+  Redis; si se mantiene memoria, documentar que solo vale para 1 réplica y fijarlo en el
+  deploy. Test con dos "instancias" (dos módulos) es difícil; al menos test de la query.
+- **Sesión propuesta:** `acceso` + `ops`.
+
+### C-4 — La UI de Cuenta muestra el `detail` crudo del servidor
+
+- **Severidad: ANTES DEL GO-LIVE** (fuga de internos hacia el cliente).
+- **Evidencia:** `src/features/cuenta/components/password-form.tsx:45` y
+  `password-reset-form.tsx:52` hacen `setError(err.detail)`; el contrato (`problem.ts`)
+  prevé mensajes de negocio, pero cualquier `detail` nuevo (p. ej. validación de política)
+  se renderiza tal cual. En el login el mensaje es uniforme (bien).
+- **Qué sería mejor:** mapear `code` → copy de UI en el cliente y mostrar `detail` solo
+  como fallback genérico; nunca renderizar el mensaje de una excepción no controlada.
+- **Sesión propuesta:** `cuenta`.
+
+### C-5 — Cambio y recuperación de contraseña: implementados y razonables
+
+- **Estado: EXISTE.** Evidencia: cambio autenticado con revocación de las demás sesiones
+  (`src/lib/account/password-change.ts`), reset con token de un uso, hash y expiración
+  (`password-reset.ts:40-90`), rate limit por IP/correo, Turnstile en reset, correo
+  post-commit. Mensajes uniformes ("si el correo existe…").
+- **Matiz:** el rate limit es el de C-3 (memoria) y el aviso "¿te registraste con Google?"
+  no existe (C-2.4). El correo de reset no distingue método (C-2.5).
+
+### C-6 — Enumeración de cuentas: mitigada en login/registro/reset
+
+- **Estado: OK.** `login.ts:65-80` devuelve `INVALID_CREDENTIALS` para usuario inexistente
+  y contraseña mala; registro ejecuta Argon2 señuelo (comentario en `register.ts:86-100`);
+  reset responde igual exista o no (`password-reset.ts:57`). No se encontró un endpoint que
+  filtre existencia. **NO VERIFICADO:** tiempos de respuesta comparables (no se midió
+  latencia en esta auditoría).
