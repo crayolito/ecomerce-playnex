@@ -179,4 +179,4 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias cargadas: `constitution.mdc`, `constitution-codigo.mdc`, `constitution-fases.mdc`, `sdd-workflow.mdc`, `sdd-pipeline.mdc`, `patterns-by-layer.mdc`, `database/SKILL.md` + `runtime/topology.md`, `test-infra/SKILL.md`, `nextjs-reference/SKILL.md`, `explore.md`, `docs/auditoria/INFORME-2.md` §E, `specs/vemper/{spec,design}.md`, `specs/entrega-chat/{spec,STATUS}.md`, `specs/pagos/{spec,explore}.md`.
 
-Aprobado por dev: PENDIENTE
+Aprobado por dev: 2026-12-12 sha256:2fcfbd258722
