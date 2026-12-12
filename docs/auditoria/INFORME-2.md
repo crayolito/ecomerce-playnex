@@ -630,3 +630,245 @@ mutation-testing, test-infra, nextjs-reference, database). Veredicto por punto, 
 - **Severidad: v1.1.** Si se implementa el chat con envío de credenciales (A-3), el `body`
   es `text` plano. Antes de usarlo: cifrar el body con el keyring y purgar al cerrar el hilo,
   o prohibir credenciales por chat. Hoy no hay exposición porque no hay emisor.
+
+---
+
+## F. VARIABLES DE ENTORNO
+
+Generado con `scripts/audit-env.mjs` (solo nombres y estado) → `docs/ops/env-produccion.md`.
+El script cruza `process.env.*`/`env.*` de `src/`, `scripts/`, `emails/` contra
+`.env.example`, `.env`, `.env.local` y `.env.production`.
+
+**Límite:** en este worktree **no existen** `.env`, `.env.local` ni `.env.production`
+(los archivos viven en `/root/proyectos/ecommerce` y la regla prohíbe abrirlos). Por eso la
+columna "estado en archivos de valores" es **NO VERIFICADO** en todos los casos; la
+comparación posible es contra `.env.example` (que sí está versionado) y contra el código.
+
+### F-1 — Turnstile: el código acepta 3 nombres y `.env.example` no declara ninguno
+
+- **Severidad: ANTES DEL GO-LIVE** (un deploy que olvide el secreto desactiva el captcha o
+  lo rompe en silencio).
+- **Evidencia:** `src/features/checkout/lib/turnstile/verify.ts:15-18` lee
+  `TURNSTILE_SECRET_KEY`, `CLOUDFLARE_TURNSTILE_SECRET_KEY` y `TURNSTILE_SECRET` en ese
+  orden; `.env.example` no contiene ninguna de las tres (`node scripts/audit-env.mjs`:
+  "no está en .env.example" para las tres).
+- **Bajo qué condiciones falla:** Dokploy define `CLOUDFLARE_TURNSTILE_SECRET_KEY` y el
+  código la encuentra (ok); pero el operador que siga `.env.example` no sabrá que existe,
+  y un typo deja el captcha sin secreto (el verify debe fallar cerrado: verificar).
+- **Qué sería mejor:** elegir UN nombre canónico (`TURNSTILE_SECRET_KEY`), declararlo en
+  `.env.example` y dejar los alias como deprecados con log de warning; test de config.
+- **Sesión propuesta:** `ops` + `checkout`.
+
+### F-2 — `VEMPER_WEBHOOK_URL` no la lee nadie
+
+- **Severidad: v1.1** (variable fantasma en la documentación conceptual).
+- **Evidencia:** `rg VEMPER_WEBHOOK_URL src scripts emails` → sin resultados. El webhook de
+  Vemper se configura en el panel del proveedor, no en el código; no hace falta la variable.
+- **Qué sería mejor:** si no se usa, no pedirla en el runbook de Dokploy (evita que el
+  operador cargue una var muerta); si se usa para construir la URL de callback, unificar.
+
+### F-3 — `ZONAMOVIE_MIN_INTERVAL_MS` documentada en 250 ms (el negocio pide 1500)
+
+- **Severidad: ANTES DEL GO-LIVE** (throttle 6× más agresivo contra el proveedor).
+- **Evidencia:** `.env.example:86` → `# ZONAMOVIE_MIN_INTERVAL_MS=250`; el default del
+  código también es 250 (`http-zonamovie-client.ts:33`); el pedido del dev es 1500. Si el
+  operador no define la variable, el cliente dispara cada 250 ms.
+- **Bajo qué condiciones falla:** barridos de reconciliación con varias páginas → ráfaga
+  contra la API; riesgo de 429/ban.
+- **Qué sería mejor:** default 1500 en código y en `.env.example`; validar en el arranque
+  que el valor efectivo sea ≥1000 (log de warning si no).
+- **Sesión propuesta:** `vemper` + `ops`.
+
+### F-4 — `PLAYNEX_COOKIE_SECURE` se lee y no está documentada
+
+- **Severidad: v1.1.**
+- **Evidencia:** `src/lib/session/cookie.ts:27` y `cookie-options.ts:12` la leen; no está en
+  `.env.example`. En producción `NODE_ENV=production` ya fuerza `secure`; la var sirve para
+  previews. Documentarla o quitarla.
+
+### F-5 — Grupos y estado (inventario resumido)
+
+| Grupo | Variables (nombres) | Dónde está declarado | Observación |
+| --- | --- | --- | --- |
+| Base | `DATABASE_URL`, `DBMATE_DATABASE_URL`, `NEXT_PUBLIC_APP_URL` | `.env.example` (las dos DATABASE comentadas; APP_URL definida) | OK |
+| Keyring | `PLAYNEX_DATA_KEYRING` | `.env.example` **vacía** | Obligatoria en prod; si falta, Entrega falla cerrado (no entrega) |
+| SMTP | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE` | `.env.example` (comentadas) | Sin ellas no sale ningún correo; el arranque no lo verifica |
+| Turnstile | `TURNSTILE_SECRET_KEY` (± alias) | **no declarado** | F-1 |
+| Pagos | `BINANCE_PAY_*` (6) | `.env.example` (comentadas) | Webhooks de pago dependen de la pública |
+| Proveedores | `VEMPER_API_URL`/`VEMPER_API_BASE_URL`/`VEMPER_SECRET_KEY`/`VEMPER_WEBHOOK_SECRET`, `ZONAMOVIE_API_BASE_URL`/`ZONAMOVIE_API_KEY`, `*_HTTP_TIMEOUT_MS`, `ZONAMOVIE_MIN_INTERVAL_MS` | `.env.example` (comentadas; `VEMPER_API_URL` no está, pero el código la lee) | F-3; `VEMPER_API_URL` es alias no documentado |
+| Ops | `CRON_SECRET`, `CRON_SECRET_PREVIOUS`, `TRUST_PROXY_HOPS`, `ANTIFRAUD_PURGE_DAYS` | `.env.example` (comentadas) | `TRUST_PROXY_HOPS` debe reflejar el proxy real (IP spoofing) |
+| Tests | `DATABASE_URL_TEST`, `PLAYNEX_TEST_*`, `PLAYNEX_DB_HARNESS`, `PLAYNEX_REQUIRE_DB` | `.env.example` (solo DATABASE_URL_TEST) | No van a producción |
+| Google | — | — | No hay ninguna variable (C-1) |
+
+### F-6 — `docs/ops/env-produccion.md`
+
+Generado y commiteado. Lista de **nombres** que Dokploy necesita, con la lectura en código y
+el estado en `.env.example`; sin valores. Es la lista para cargar en el panel.
+
+---
+
+## G. CARGA REAL, EXPLAIN Y REPRODUCIBILIDAD
+
+### G-1 — BLOQUEA LANZAMIENTO: el proyecto no compila con la config de caché actual
+
+- **Severidad: BLOQUEA LANZAMIENTO.**
+- **Evidencia:**
+  - `next.config.ts:6` → la caché de componentes habilitada (`true`).
+  - **14 páginas** y **17 route handlers** exportan `export const dynamic = "force-dynamic"`
+    (p. ej. `src/app/(admin)/admin/page.tsx:12`, `src/app/(admin)/admin/pedidos/page.tsx:14`,
+    `src/app/(cuenta)/cuenta/ajustes/page.tsx:10`).
+  - La guía oficial instalada en el repo dice, textual: "**Remove the config.** Without
+    Cache Components, `dynamic = 'force-dynamic'` …" y lista el codemod de opt-out
+    (`node_modules/next/dist/docs/01-app/02-guides/migrating-to-cache-components.md:136-155`).
+  - `npm run build` en este worktree falló con el error de esa directiva en
+    `(admin)/admin/page.tsx` y `(admin)/admin/pedidos/page.tsx` (build de Turbopack).
+- **Bajo qué condiciones falla:** todo build de producción (`next build`) con esta config.
+  **NO VERIFICADO** con un `node_modules` real (ver G-2): el worktree usa symlink.
+- **Qué sería mejor:** quitar los `dynamic` de las 14 páginas (dejar que los datos de
+  request sean request-time), y para los route handlers evaluar si el export sigue siendo
+  válido; correr el codemod `cache-components-instant-false` donde haga falta. Es cambio de
+  borde (config): SDD.
+- **Sesión propuesta:** `ops` + `storefront`/`admin` (por página).
+
+### G-2 — Build/E2E bloqueado en el worktree (limitación de la auditoría)
+
+- **Evidencia:** `node_modules` está symlinkeado al repo principal; `next build` con
+  Turbopack falla por rutas fuera del root y por G-1. Con webpack, la config de caché de
+  Next 16 es incompatible. No se copiaron dependencias (fuera de alcance y costoso).
+- **Consecuencia:** los escenarios de G-3 quedan **NO VERIFICADO** de punta a punta:
+ 100 pedidos por HTTP, proveedor caído/recuperado, saldo agotado, webhooks duplicados y
+  fuera de orden. Se documenta el plan reproducible para cuando el build esté arreglado.
+
+### G-3 — Plan reproducible del E2E (para la sesión que arregle G-1)
+
+1. `cp -r node_modules` (o `npm ci`) en el worktree y `npm run build`.
+2. `DATABASE_URL=…playnex_aud_test node --env-file=.env.local .next/standalone/server.js`.
+3. Dobles HTTP locales de Vemper y ZonaMovie (el cliente ZonaMovie exige `https`: montar
+   TLS autofirmado o un proxy local; **no** relajar la regla).
+4. 100 pedidos: wallet + confirmación QR admin; medir creados/pagados/entregados, unicidad
+   de `provider_orders` (idempotency key), tiempo de drenaje con `max_orders_per_minute`.
+5. Proveedor caído: cortar el doble, verificar `pending`/retry con backoff y recuperación.
+6. Webhooks: reenviar el mismo `event_id` (debe deduplicar por unique) y enviar eventos
+   fuera de orden (debe reconciliar por `GET /orders/:id`).
+- **Estado: NO VERIFICADO** (no se pudo levantar la app).
+
+### G-4 — EXPLAIN sobre 100k pedidos / 1.000 variantes / 50k unidades
+
+Medido en `playnex_aud_test` con `scripts/audit-seed-explain.mjs` (antes de limpiar los
+datos de benchmark). Los números son de esa corrida; no son un SLA.
+
+| Consulta | Tiempo | Plan | Lectura |
+| --- | --- | --- | --- |
+| Admin · lista sin filtros (`ORDER BY created_at DESC, id DESC LIMIT 51`) | 29.9 ms | **Seq Scan sobre `orders`** + Sort | falta índice compuesto `(created_at DESC, id DESC)`; con 100k ya es seq scan |
+| Admin · filtrada (`status='paid', needs_attention=false`) | 0.1 ms | Index Scan (`ix_orders_status_time`) | OK |
+| Admin · count del "ver más" | ~8 ms | Seq Scan `orders` + Hash Join con `users` | el count recorre toda la tabla; aceptable a 100k, vigilar a 1M |
+| Cuenta · pedidos del usuario (keyset) | 0.2 ms | Index Scan (`ix_orders_user`) | OK |
+| Proveedores · espejo 50 filas (3 subqueries/fila) | ~1-2 ms | Nested Loop con índices | OK a 50; la pantalla no pagina (B-6) |
+
+**Propuesta (G-5):** migración con
+`CREATE INDEX ix_orders_admin_keyset ON orders (created_at DESC, id DESC);`
+y medir de nuevo. No se aplicó (solo lectura).
+
+### G-6 — Reconciliación de ZonaMovie: N intents en duda NO comparten escaneo
+
+- **Severidad: ANTES DEL GO-LIVE** (costo/rate-limit del proveedor).
+- **Evidencia:** `scripts/audit-provider-scan-cost.mjs` modela el cliente real:
+  `RECONCILE_MAX_PAGES = 10`, `RECONCILE_PER_PAGE = 200`, `RETRY_BATCH_LIMIT = 50`
+  (`src/features/vemper/adapters/zonamovie/*`), y `GET /lines` **no filtra por `notes`**:
+  hay que traer páginas y comparar en memoria.
+- **Resultado:** con 50 intents en duda (lote máximo), el peor caso es **50 × (1 listado +
+  10 páginas) = 550 requests**; no hay un escaneo único compartido entre intents.
+- **Qué sería mejor:** un barrido único por tick (traer páginas una vez y resolver todos
+  los intents contra el snapshot), con caché TTL corto; o filtrar por plan/`notes` si el
+  proveedor lo permite (hoy no). Test de conteo de requests con doble HTTP.
+- **Sesión propuesta:** `vemper`.
+
+---
+
+## H. DEUDA CONSOLIDADA
+
+Fuentes: `specs/*/STATUS.md`, `docs/auditoria/INFORME.md`,
+`docs/ops/ENMIENDA-U17-query-budget.md`, `docs/ops/heartbeat.md` y hallazgos de este
+informe. Dueño = sesión propuesta; orden = secuencia sugerida (1 = primero).
+
+| # | Deuda | Dueño | Orden | Referencia |
+| --- | --- | --- | --- | --- |
+| 1 | Gift cards en claro en `webhook_events` (E-1) | `vemper`+`entrega` | 1 | §E-1 |
+| 2 | Build roto por directivas de caché (G-1) | `ops`/`storefront` | 2 | §G-1 |
+| 3 | Admin de productos/clientes/soporte mock (A-1) + 27 actions sin UI (A-2) | `admin`/`catalogo` | 3 | §A-1, A-2 |
+| 4 | Pantalla por proveedor + validación + sync forzado (B-3/B-4/B-6) | `admin`+`vemper` | 4 | §B |
+| 5 | Precios/márgenes no editables en variantes de proveedor (B-5) | `catalogo` | 5 | §B-5 |
+| 6 | Suite flaky / BD compartida (D-7) | `base` | 6 | §D-7 |
+| 7 | Chat sin UI (A-3) | `entrega-chat` | 7 | §A-3 |
+| 8 | Soporte placeholder + settings sin cablear (A-4) | `storefront` | 8 | §A-4 |
+| 9 | Rate limit en memoria (C-3) | `acceso`+`ops` | 9 | §C-3 |
+| 10 | Sin error boundary ni CSP (D-1/D-3) | `base`/`ops` | 10 | §D |
+| 11 | `reservation_ttl_minutes` y `reseller_discount_pct` hardcodeados (A-5/A-6) | `checkout` | 11 | §A-5, A-6 |
+| 12 | 163 warnings de arch (D-5) | `base` | 12 | §D-5 |
+| 13 | Mutation testing Vemper U8 (D-6) | `vemper` | 13 | `specs/vemper/STATUS.md:271` |
+| 14 | `schema.sql` de la skill desactualizado (A-9) | `database`/`ops` | 14 | §A-9 |
+| 15 | `webhook_events` sin purge (E-2) | `ops` | 15 | §E-2 |
+| 16 | `MODULE_TYPELESS_PACKAGE_JSON` (warning en toda la suite) | `base` | 16 | `docs/auditoria/INFORME.md:230` |
+| 17 | `tick_runs` no existe (heartbeat sin historial en BD) | `ops` | 17 | `docs/ops/heartbeat.md:182` |
+| 18 | U17 query budget (enmienda) | `ops` | 18 | `docs/ops/ENMIENDA-U17-query-budget.md` |
+| 19 | `checkout-ui` sin sello / bloques "Aprobación DEV: PENDIENTE" viejos | dueño de cada spec | 19 | `specs/catalogo/STATUS.md:97`, `specs/cuenta/STATUS.md:173`, `specs/vemper/STATUS.md:16,289` |
+| 20 | Código/tablas muertas (A-10/A-11) | `storefront` | 20 | §A-10 |
+| 21 | Columnas de settings huérfanas (A-7) | `admin` | 21 | §A-7 |
+| 22 | Logging mixto (`console.error`) (D-4) | `ops` | 22 | §D-4 |
+| 23 | Nombres de env sin documentar (F-1..F-4) | `ops` | 23 | §F |
+
+### Handoff explícito
+
+- **No se selló nada.** Tocar `specs/**` queda como propuesta de enmienda: E-1 (contrato de
+  datos de webhook), B-4 (INV-8 prohíbe crear productos), G-1 (borde de config).
+- **Nada de `src/**` fue modificado** por esta sesión.
+- Los `scripts/audit-*.mjs` son reproducibles y no llaman a proveedores reales.
+- El seed de benchmark se limpió de `playnex_aud_test` (dump previo en
+  `/tmp/audit-cleanup-20261212-111534.sql`); la suite volvió a verde.
+
+---
+
+## Anexo — Lectura de reglas y skills (hash8 del archivo en el repo)
+
+`sha256` truncado a 8; el archivo es la fuente.
+
+| Lectura | hash8 |
+| --- | --- |
+| `.cursor/rules/constitution.mdc` | `c13b3bdd` |
+| `.cursor/rules/constitution-codigo.mdc` | `a2eddac0` |
+| `.cursor/rules/constitution-fases.mdc` | `ba173eae` |
+| `.cursor/rules/sdd-workflow.mdc` | `33aab795` |
+| `.cursor/rules/sdd-pipeline.mdc` | `600fb791` |
+| `.cursor/rules/explore-first.mdc` | `f009c592` |
+| `.cursor/rules/project.mdc` | `a82bb631` |
+| `.cursor/rules/codegraph.mdc` | `68900cb2` |
+| `.cursor/rules/engram.mdc` | `fb68eed0` |
+| `.cursor/rules/herramientas-detalle.mdc` | `d56b0137` |
+| `.cursor/rules/patterns-by-layer.mdc` | `2365d4c6` |
+| `.cursor/rules/frontend-layers.mdc` | `4101de03` |
+| `AGENTS.md` | `063098f6` |
+| `.cursor/skills/backend-reference/SKILL.md` | `1058e97e` |
+| `.cursor/skills/frontend-reference/SKILL.md` | `8dfd24aa` |
+| `.cursor/skills/error-contract/SKILL.md` | `84f3b424` |
+| `.cursor/skills/database/SKILL.md` | `4fee72c3` |
+| `.cursor/skills/mutation-testing/SKILL.md` | `7a034e1c` |
+| `.cursor/skills/test-infra/SKILL.md` | `f877b481` |
+| `.cursor/skills/nextjs-reference/SKILL.md` | `bffd2375` |
+| `.cursor/skills/code-comments/SKILL.md` | `38920f0b` |
+| `.cursor/skills/anti-slop/SKILL.md` | `21c4e115` |
+
+**Nota de honestidad:** las reglas siempre-activas llegaron al contexto por el sistema; las
+skills de referencia se consultaron en la fase de exploración de esta misma sesión. Los
+hashes identifican la versión leída, no sustituyen la lectura.
+
+## Anexo — Reproducibilidad
+
+| Script | Qué hace |
+| --- | --- |
+| `scripts/audit-env.mjs` | nombres y estado de variables; genera `docs/ops/env-produccion.md`; nunca imprime valores |
+| `scripts/audit-connectivity.mjs` | huérfanos: tablas sin uso, actions sin UI, componentes sin consumidor |
+| `scripts/audit-seed-explain.mjs` | siembra 100k/1k/50k y corre EXPLAIN JSON de las queries del Admin/Cuenta |
+| `scripts/audit-provider-scan-cost.mjs` | modelo de requests de `GET /lines` para N intents en duda |
+
+Todos requieren `DATABASE_URL_TEST` (audit-*) y no llaman a proveedores. El seed deja
+filas con marcador `audit-seed*` para poder limpiarlas.
