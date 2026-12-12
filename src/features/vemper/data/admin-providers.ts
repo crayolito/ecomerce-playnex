@@ -37,6 +37,12 @@ export type AdminMirrorVariant = {
   missingSince: string | null;
   lastSeenAt: string;
   linkedVariants: number;
+  /**
+   * Publicación de las variantes vinculadas leída de `v_variant_availability`
+   * (E-3). `null` = ninguna variante vinculada (no hay nada que publicar);
+   * si la vista y la tarjeta discrepan, gana la vista tal como vino (AC-E3.2).
+   */
+  visible: boolean | null;
 };
 
 export async function loadProviderAccounts(db: Queryable): Promise<AdminProviderAccount[]> {
@@ -126,13 +132,22 @@ export async function loadMirrorVariants(
     missing_since: string | null;
     last_seen_at: string;
     linked_variants: string;
+    linked_total: string;
+    linked_visible: string;
   }>(
     `SELECT pv.id, pv.external_price_id, pv.external_title, pv.cost,
             pv.cost_source_amount, pv.cost_source_currency, pv.is_active,
             COALESCE(pv.additional_fields->>'is_trial', 'false') = 'true' AS is_trial,
             pv.missing_since, pv.last_seen_at,
             (SELECT count(*) FROM product_variants v
-             WHERE v.provider_variant_id = pv.id AND v.deleted_at IS NULL) AS linked_variants
+             WHERE v.provider_variant_id = pv.id AND v.deleted_at IS NULL) AS linked_variants,
+            -- E-3: la vista decide la publicación; acá solo se agrega por espejo.
+            (SELECT count(*) FROM product_variants v
+             WHERE v.provider_variant_id = pv.id AND v.deleted_at IS NULL) AS linked_total,
+            (SELECT count(*) FROM product_variants v
+             JOIN v_variant_availability va ON va.variant_id = v.id
+             WHERE v.provider_variant_id = pv.id AND v.deleted_at IS NULL
+               AND va.is_available) AS linked_visible
      FROM provider_variants pv
      WHERE pv.provider = $1
      ORDER BY pv.missing_since NULLS FIRST, pv.external_title NULLS LAST, pv.external_price_id
@@ -151,6 +166,8 @@ export async function loadMirrorVariants(
     missingSince: row.missing_since,
     lastSeenAt: row.last_seen_at,
     linkedVariants: Number(row.linked_variants),
+    visible:
+      Number(row.linked_total) === 0 ? null : Number(row.linked_visible) > 0,
   }));
 }
 

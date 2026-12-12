@@ -184,3 +184,131 @@ test("la lectura no expone variantes de otro proveedor", { skip: !hasDb }, async
     await cleanup(other);
   }
 });
+
+/** E-1: la tarjeta muestra las últimas llamadas sin cuerpos ni credenciales. */
+test("E-1: últimas provider_requests sin payloads ni credenciales en el DTO", { skip: !hasDb }, async () => {
+  const provider = await seedProvider();
+  const c = await pool();
+  try {
+    await seedActors();
+    for (let i = 0; i < 3; i += 1) {
+      await c.query(
+        `INSERT INTO provider_requests
+           (provider, method, endpoint, status_code, duration_ms, correlation_id, error)
+         VALUES ($1, 'POST', '/lines', 500, 12, $2, 'upstream 500')`,
+        [provider, `corr-${i}`],
+      );
+    }
+
+    const view = await getAdminProviders(await deps({ userId: adminId, role: "admin" }));
+    assert.equal(view.ok, true);
+    if (!view.ok) return;
+    const listed = view.data.requests[provider] ?? [];
+    assert.equal(listed.length, 3);
+    assert.deepEqual(Object.keys(listed[0]).sort(), [
+      "createdAt",
+      "durationMs",
+      "endpoint",
+      "error",
+      "id",
+      "method",
+      "statusCode",
+    ]);
+    // AC-E1.1: la tabla ni siquiera guarda cuerpos (no hay columnas de payload),
+    // así que el DTO no puede arrastrarlos aunque cambie la UI.
+    const columns = await c.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'provider_requests'`,
+    );
+    const names = columns.rows.map((row) => row.column_name);
+    for (const absent of ["request_payload", "response_payload", "headers"]) {
+      assert.equal(names.includes(absent), false, absent);
+    }
+    const serialized = JSON.stringify(view.data);
+    for (const forbidden of ["username", "password", "m3u", "payload"]) {
+      assert.equal(serialized.toLowerCase().includes(forbidden), false, forbidden);
+    }
+  } finally {
+    await c.query(`DELETE FROM provider_requests WHERE provider = $1`, [provider]);
+    await cleanup(provider);
+  }
+});
+
+/** E-3: `visible` sale de `v_variant_availability`, no de una regla en TS. */
+test("E-3: visible=false cuando la vista oculta y true cuando publica", { skip: !hasDb }, async () => {
+  const provider = await seedProvider();
+  const c = await pool();
+  try {
+    await seedActors();
+    const variant = await c.query<{ id: string }>(
+      `INSERT INTO provider_variants (provider, external_price_id, cost, is_active)
+       VALUES ($1, 'plan-e3', 1, true) RETURNING id`,
+      [provider],
+    );
+    const providerVariantId = variant.rows[0].id;
+    const product = await c.query<{ id: string }>(
+      `INSERT INTO products (title, slug, status)
+       VALUES ($2, $1, 'active') RETURNING id`,
+      [`p-e3-${randomUUID().slice(0, 8)}`, `P E3 ${randomUUID().slice(0, 8)}`],
+    );
+    // Proveedor `enabled=false`: la vista SIEMPRE lo oculta, sin importar el saldo.
+    const linked = await c.query<{ id: string }>(
+      `INSERT INTO product_variants
+         (product_id, name, fulfillment_type, provider_variant_id, price_mode,
+          list_price, is_enabled)
+       VALUES ($1, 'v', 'provider_code', $2, 'commission', 0, true) RETURNING id`,
+      [product.rows[0].id, providerVariantId],
+    );
+
+    const hidden = await getAdminProviders(await deps({ userId: adminId, role: "admin" }));
+    assert.equal(hidden.ok, true);
+    if (!hidden.ok) return;
+    const hiddenRow = (hidden.data.variants[provider] ?? []).find(
+      (row) => row.externalPriceId === "plan-e3",
+    );
+    assert.equal(hiddenRow?.linkedVariants, 1);
+    assert.equal(hiddenRow?.visible, false);
+
+    await c.query(`UPDATE provider_accounts SET enabled = true WHERE provider = $1`, [provider]);
+    const stillHidden = await getAdminProviders(await deps({ userId: adminId, role: "admin" }));
+    assert.equal(stillHidden.ok, true);
+    if (!stillHidden.ok) return;
+    const stillRow = (stillHidden.data.variants[provider] ?? []).find(
+      (row) => row.externalPriceId === "plan-e3",
+    );
+    // Sin sync `ok` fresco la vista sigue ocultando: la tarjeta no inventa estado.
+    assert.equal(stillRow?.visible, false);
+
+    await c.query(
+      `INSERT INTO provider_sync_runs (provider, status, started_at, finished_at, items_seen, items_changed)
+       VALUES ($1, 'ok', now(), now(), 1, 0)`,
+      [provider],
+    );
+    const published = await getAdminProviders(await deps({ userId: adminId, role: "admin" }));
+    assert.equal(published.ok, true);
+    if (!published.ok) return;
+    const publishedRow = (published.data.variants[provider] ?? []).find(
+      (row) => row.externalPriceId === "plan-e3",
+    );
+    assert.equal(publishedRow?.visible, true);
+
+    // Sin variantes vinculadas no hay estado que mostrar (no se inventa un `false`).
+    await c.query(`DELETE FROM product_variants WHERE id = $1`, [linked.rows[0].id]);
+    const unlinked = await getAdminProviders(await deps({ userId: adminId, role: "admin" }));
+    assert.equal(unlinked.ok, true);
+    if (!unlinked.ok) return;
+    const unlinkedRow = (unlinked.data.variants[provider] ?? []).find(
+      (row) => row.externalPriceId === "plan-e3",
+    );
+    assert.equal(unlinkedRow?.visible, null);
+  } finally {
+    await c.query(`DELETE FROM provider_sync_runs WHERE provider = $1`, [provider]);
+    await c.query(
+      `DELETE FROM product_variants WHERE provider_variant_id IN
+         (SELECT id FROM provider_variants WHERE provider = $1)`,
+      [provider],
+    );
+    await c.query(`DELETE FROM products WHERE slug LIKE 'p-e3-%'`);
+    await cleanup(provider);
+  }
+});

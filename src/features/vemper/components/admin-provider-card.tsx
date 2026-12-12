@@ -15,6 +15,7 @@ import {
 } from "@/features/admin";
 import type { AdminMirrorVariant, AdminProviderAccount } from "../data/admin-providers";
 import type { ProviderSyncRun } from "../data/provider-sync-runs";
+import type { ProviderRequestSummary } from "../data/provider-requests";
 import { updateProviderSettingsAction } from "../actions/update-provider-settings";
 
 export function formatDateTime(value: string | null): string {
@@ -51,12 +52,15 @@ export function AccountCard({
   account,
   runs,
   variants,
+  requests,
   onError,
   onDone,
 }: {
   account: AdminProviderAccount;
   runs: ProviderSyncRun[];
   variants: AdminMirrorVariant[];
+  /** E-1: últimas llamadas al proveedor (sin cuerpos ni credenciales). */
+  requests: ProviderRequestSummary[];
   onError: (message: string) => void;
   onDone: (message: string) => void;
 }) {
@@ -228,13 +232,67 @@ export function AccountCard({
                   ) : (
                     <span>sin vincular</span>
                   )}
+                  {variant.linkedVariants > 0 ? (
+                    variant.visible === null ? null : variant.visible ? (
+                      <span className="text-success" data-testid="mirror-visible">
+                        publicada
+                      </span>
+                    ) : (
+                      <span className="text-warning" data-testid="mirror-oculta">
+                        oculta en la vista
+                      </span>
+                    )
+                  ) : null}
                   {variant.isTrial ? <span className="text-warning">prueba (no publicada)</span> : null}
                   {variant.missingSince ? <span className="text-danger">faltante</span> : null}
                 </li>
               ))}
             </ul>
           )}
+          {variants.some((variant) => variant.visible === false) ? (
+            <p className="mt-2 text-xs text-muted" data-testid="mirror-oculta-nota">
+              La publicación la decide <code>v_variant_availability</code>: si una
+              variante figura oculta, revisá las señales de arriba (habilitado,
+              saldo, umbral, sync). La tarjeta no recalcula esa regla.
+            </p>
+          ) : null}
         </div>
+      </div>
+
+      <div className="min-w-0">
+        <h3 className="mb-2 text-sm font-medium text-text">
+          Últimas llamadas al proveedor ({requests.length})
+        </h3>
+        {requests.length === 0 ? (
+          <p className="text-sm text-muted">Sin llamadas registradas.</p>
+        ) : (
+          <ul
+            className="max-h-56 space-y-1 overflow-y-auto text-xs text-muted"
+            data-testid="provider-requests"
+          >
+            {requests.map((request) => (
+              <li key={request.id} className="flex flex-wrap gap-x-2 gap-y-1">
+                <span className="tabular-nums text-text">{formatDateTime(request.createdAt)}</span>
+                <span className="font-mono">
+                  {request.method} {request.endpoint}
+                </span>
+                <span
+                  className={
+                    request.statusCode !== null && request.statusCode >= 400
+                      ? "text-danger"
+                      : "tabular-nums"
+                  }
+                >
+                  {request.statusCode ?? "—"}
+                </span>
+                <span className="tabular-nums">
+                  {request.durationMs === null ? "—" : `${request.durationMs} ms`}
+                </span>
+                {request.error ? <span className="text-danger">{request.error}</span> : null}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </section>
   );
