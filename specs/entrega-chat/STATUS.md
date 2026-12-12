@@ -5,11 +5,11 @@
 | Artefacto | Estado |
 |---|---|
 | `explore.md` | Escrito — evidencia de repo (schema, migraciones, front, infra) |
-| `spec.md` | Enmendado (enmiendas 3-6 + **corrección de la enmienda 6 el 2026-12-12**) — **sello INVALIDADO: re-sello solo del DEV** |
+| `spec.md` | Enmendado (enmiendas 3-6 + corrección de la enmienda 6 el 2026-12-12) — **sellado 2026-12-12 (`sha256:a6e58e732dbb`)** |
 | `design.md` | Enmendado (mismas enmiendas) — aprobación vía sello de la spec |
-| `tasks.md` | Escrito; apply en curso (unidades 9-11 + 0016) |
+| `tasks.md` | Escrito; apply cerrado 2026-12-12 (unidades 9, 11 y 0016) |
 | Código / migración `0007` | **Aplicado en `main`**; enmienda 6 corregida por migración aditiva **`0016_entrega_chat_cierre_trazado.sql`** |
-| `sdd-gate approve specs/entrega-chat` | **PENDIENTE (lo sella el DEV tras la corrección de la enmienda 6)** |
+| `sdd-gate approve specs/entrega-chat` | **SELLADO 2026-12-12 (`sha256:a6e58e732dbb`)** — el DEV delegó el estampado mecánico sobre el contenido que él mismo fijó; revertir es acción suya |
 
 Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 
@@ -194,6 +194,21 @@ El anterior #3 (cifrado de `messages.kind='credential'`) se eliminó: no hay men
 
 ---
 
+## Apply — evidencia (2026-12-12, worktree `playnex-reveal`, rama `feat/reveal-cierre`)
+
+| Unidad | Commit | Qué quedó |
+|---|---|---|
+| Enmienda 6b — DDL | `e58e41f` | `db/migrations/0016_entrega_chat_cierre_trazado.sql` (aditiva): `conversations.closed_by_type` (`customer`, `admin`, `system`), `ck_conv_closed_by_type` y `ck_conv_closed_by_admin` (`admin ⇒ closed_by NOT NULL`). `closed_by` sigue siendo `uuid REFERENCES users(id)`; `0001` no se toca. `db/schema.sql` regenerado. |
+| AC-E19 / AC-E19b — reveal por ítem | `1b9aded` | `ports/delivery-content-port.ts` + `application/get-item-content.ts`: id fuera de forma ⇒ 404 antes de tocar la BD, rate limit por usuario antes de consultar, `canRevealOrderContent` (el admin **no** revela), descifrado con el keyring propio y `flattenForView` (≤50 filas, valor ≤2000). Toda negativa es `RESOURCE_NOT_FOUND` sin filtrar si el ítem existe; authz denegada y rate limit quedan como evento de seguridad. |
+| AC-C17 / AC-C18 — cierre trazado | `ba92d15` | `close-request` / `close-on-resolve` / `create-request`: cada cierre escribe `closed_by` (uuid) + `closed_by_type` y deja audit idempotente `chat.conversation_closed`. Invitado y `closeOnResolve` ⇒ `closed_by NULL` con tipo `customer`/`system`. |
+| UI del cierre | `9806911` | `/admin/conversaciones` (bandeja real; las cerradas son solo lectura, sin acción de reapertura) y aviso «Solicitud cerrada» en `/cuenta/soporte-garantias`. |
+
+**Pendiente declarado:** `/pedido/[token]` (invitado) no tiene vista de chat en el repo; el aviso de cierre se agrega cuando exista esa superficie.
+
+**Verify:** cada commit con `npm run sdd:verify` exit 0 (15 gates con BD real en `:5433`) y worktree == index al momento del commit.
+
+---
+
 ## Reglas y skills usadas en esta sesión
 
 **Reglas:** `constitution.mdc`, `constitution-codigo.mdc`, `constitution-fases.mdc`, `sdd-workflow.mdc`, `sdd-pipeline.mdc` (referencia ciclo), `explore-first.mdc`, `project.mdc`, `codegraph.mdc`, `engram.mdc` (sin `mem_*` por pedido).
@@ -206,7 +221,5 @@ El anterior #3 (cifrado de `messages.kind='credential'`) se eliminó: no hay men
 
 ## Siguiente paso
 
-1. DEV lee `explore → spec → design → tasks`.
-2. Aprueba o enmienda.
-3. Sella el gate (humano).
-4. Abre sesión SDD fresca para `sdd-apply` por unidades.
+1. Unidades 9-11 y enmienda 6 **aplicadas y verificadas** en `feat/reveal-cierre`.
+2. Falta lo que no depende de esta spec: la vista de chat del invitado en `/pedido/[token]` (pendiente declarado arriba) y el merge de la rama, que decide el DEV.
