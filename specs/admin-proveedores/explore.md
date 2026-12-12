@@ -112,8 +112,9 @@ publicación siempre ocultos/fail-closed, validación bloqueante y tests de inva
 - Cubiertos: sync del espejo, linking, resolución de precios, disponibilidad por saldo/frescura,
   checkout (TTL/dinero), mutaciones admin.
 - **Huecos**: no hay test de categorías del proveedor, validación por producto, import oculto,
-  auto-import de nuevos, due-check por intervalo, cooldown de sync forzado, ni margen en riesgo.
-  Este ciclo los exige en sus ACs (nivel 3 donde toca dinero/catálogo).
+  auto-import de nuevos, due-check por intervalo, cooldown de sync forzado, selección del cliente
+  correcto por proveedor en la ruta (hoy la ruta crea siempre el cliente ZonaMovie) ni margen en
+  riesgo. Este ciclo los exige en sus ACs (nivel 3 donde toca dinero/catálogo).
 - **Segundo eje**: concurrencia (sync forzado vs tick vs import de la misma fila), contrato
   (vista/action ↔ UI), tiempo (intervalo, cooldown, TTL de reserva), invariante de dinero
   (precio ≥ costo, margen manual bajo el mínimo, precios derivados no persistidos).
@@ -122,19 +123,26 @@ publicación siempre ocultos/fail-closed, validación bloqueante y tests de inva
 
 ## Enmiendas que este cambio obliga a listar (detalle en `spec.md`)
 
-- `specs/vemper`: INV-8 (sync crea productos **ocultos** para categorías seguidas), §3.5 (la
-  superficie pasa a `specs/admin-proveedores`), U4.10 (pantalla por proveedor) y E-2 (UI de linking).
+- `specs/vemper`: INV-8 (el sync crea productos **ocultos** para ítems nuevos posteriores al
+  baseline), §3.5 (la superficie pasa a `specs/admin-proveedores`), U4.10 (pantalla por proveedor)
+  y E-2 (UI de linking).
 - `specs/admin`: AC-CFG-1 (dueño de settings de precio/margen), navegación y NV-ADM-10.
-- `specs/ops`: cadencia del registry 15 → 30 min y due-check por proveedor en la ruta.
-- `specs/checkout`: A-5 (TTL real) y A-6 (descuento de revendedor real).
+- `specs/ops`: cadencia del registry 15 → 30 min, cliente por proveedor y due-check en la ruta.
+- `specs/catalogo`: permitir editar slots/márgenes de variantes de proveedor y el mínimo de margen.
+- `specs/checkout`: A-5 (TTL real) y A-6 (descuento de revendedor real con piso de costo/margen).
 
 ## Riesgos abiertos para el checkpoint
 
 1. **Margen en riesgo (D-1)**: hoy un precio manual se vende aunque quede bajo el margen mínimo;
    `unit_price()` subiría el precio en silencio, pero **no se usa** para precios de venta. Propuesta
    en spec: marcar y fail-closed **por slot**, sin reescribir el monto manual.
-2. **Auto-import (D-2)**: “los nuevos se crean ocultos” exige una regla persistida (categoría
-   seguida) o no hay disparador. Propuesta: seguir categorías, no filtros arbitrarios.
+2. **Auto-import (D-2)**: el pedido es explícito: “los productos nuevos que aparezcan en syncs
+   posteriores se crean ocultos con marca nuevo”. Propuesta: el **primer sync ok** de cada
+   proveedor es el baseline y no crea productos; todo `provider_variant` insertado por un sync
+   posterior se crea oculto y marcado `is_new`, sin esperar a que el admin lo seleccione. El admin
+   decide **publicar**, no importar. Las categorías/filtros son para el catálogo manual y la
+   visibilidad, no un gate de auto-import. Si el dev prefiere un opt-in por categoría, se cambia
+   este AC antes de aprobar; no se implementan ambos.
 3. **Categorías de ZonaMovie**: la API no las expone (verificado en samples). Se agrupa por
    `plan_type`/`bouquets` como “tipo de plan”, sin inventar categorías.
 

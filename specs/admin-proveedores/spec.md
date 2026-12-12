@@ -33,6 +33,94 @@ espejo y **nunca** crea productos (INV-8), de modo que el admin no tiene camino 
 catálogo del proveedor. Además, precios y márgenes clave son ineditables o inertes (INFORME-2 §A-5,
 A-6, A-7, A-8) y un precio manual por debajo del margen mínimo se vende sin aviso.
 
+## Diseño de pantallas
+
+> UI existente primero: se reusan los tokens/patrones de `admin-provider-card.tsx`,
+> `admin-proveedores-view.tsx` y `admin-config-view.tsx`. Sin emoji como icono; iconos del set
+> existente. Toda pantalla es Server Component + islas cliente para filtros/acciones.
+
+### `/admin/proveedores` — lista (ya existe, se enlaza)
+- Cada fila/tarjeta conserva saldo, umbral, última sync y estado; suma un CTA **“Abrir panel”**
+  hacia `/admin/proveedores/[provider]`.
+- Estados: vacío (sin cuentas → “Todavía no hay proveedores configurados” + alta), cargando
+  (skeleton `aria-busy`), error (panel con reintento y `correlationId`), sin permiso (403/redirect).
+
+### `/admin/proveedores/[provider]` — panel del proveedor
+- **Header**: nombre visible, `provider` (id), switch `enabled` (confirmación al deshabilitar),
+  chip de estado (`Operativo` / `Saldo bajo` / `Sin saldo conocido` / `Stale` / `Deshabilitado`).
+- **Tarjeta de saldo**: saldo en la moneda del proveedor (Vemper USD; ZonaMovie créditos + su
+  equivalente USD a la tasa), umbral, `balance_checked_at`, `low_balance_alerted_at` y CTA
+  “Editar umbral”. `null` se muestra “sin dato”, nunca 0.
+- **Tarjeta de sync**: intervalo (30 min–8 h), `stale_after_intervals`, última corrida ok,
+  próxima estimada, botón **“Sincronizar ahora”** (primario; deshabilitado con spinner si corre o
+  está en cooldown, con texto “Disponible en X min”), y el resultado de la última corrida
+  (ítems vistos/cambiados, saldo, error traducido).
+- **Tabs**:
+  - **Resumen**: configuración + últimas 10 corridas (`trigger` cron/manual, `requested_by`).
+  - **Catálogo**: la pantalla de catálogo de abajo.
+  - **Vinculación** (solo ZonaMovie): planes ↔ variantes (AC-LINK).
+  - **Historial**: `provider_requests` saneadas (método/endpoint/status/duración), sin cuerpos.
+- **Vemper**: el catálogo muestra **stock por precio**, precio en USD, categorías del proveedor y
+  cantidad de precios; el header muestra saldo USD. **ZonaMovie**: el catálogo muestra **planes**
+  con créditos, equivalente USD, duración, conexiones, bouquets y `is_trial`; el header muestra
+  saldo en **créditos** + USD. Un componente genérico que solo cambia el título no cumple.
+- Estados obligatorios: **vacío de cuenta** (CTA alta), **vacío de catálogo** (CTA sync),
+  **cargando** (skeleton por tarjeta/tabla, `aria-busy`), **error** (panel local, reintento,
+  mensaje en español y `correlationId`; nunca `error.message` del proveedor), **sin permiso**
+  (403/redirect; la action también rechaza) y **proveedor deshabilitado** (banner que explica que
+  no se sincroniza ni vende, con CTA habilitar).
+
+### `/admin/proveedores/[provider]` → tab Catálogo
+- **Barra de filtros** (server-side, debounce 300 ms): categoría/tipo (multi-select desde
+  `provider_categories`; ZonaMovie por `plan_type`), búsqueda por título o id externo, rango de
+  costo (moneda del proveedor; para créditos se muestra el equivalente USD), stock
+  (todos/con stock/sin stock/ilimitado), validación (todos/válidos/inválidos) y estado local
+  (no importado/oculto/activo). “Limpiar filtros” y contador de resultados.
+- **Tabla**: checkbox, producto/precio, categoría/tipo, costo (USD; ZonaMovie créditos + USD),
+  stock (Vemper; ZonaMovie “—/∞”), chip de validación, estado local, chip **“Nuevo”** y acciones
+  (“Importar”, “Ver motivos”). Keyset de 50; “Ver más” sin contar toda la tabla.
+- **Barra de selección**: “Importar N seleccionados” (máximo 50), categoría local **opcional**
+  (no se crean categorías locales automáticamente), margen inicial propuesto
+  (`default_commission_pct`) y confirmación con el resumen. Resultado por ítem:
+  importados/omitidos + motivo, sin abortar el resto.
+- Estados: sin categorías (CTA sync), sin resultados (copy de filtros), sin catálogo (primer sync),
+  error de filtro (panel local) y carga (skeleton de tabla).
+
+### `/admin/proveedores/[provider]` → tab Vinculación (ZonaMovie)
+- Lista de planes activos no `is_trial` (título, créditos, duración, conexiones), búsqueda de
+  variante local sin vínculo vigente, tipo de fulfillment, 4 márgenes, `is_enabled`. Botón
+  “Vincular” y “Desvincular” (confirmación; advierte que queda deshabilitada y sin costo).
+- Vemper: pestaña visible pero deshabilitada con explicación (sus recargas piden datos por
+  producto; falta verificación). No se finge soporte.
+
+### `/admin/configuracion` — tarjeta “Precios y reservas”
+- Campos: `price_rounding_step` (>0, 2 decimales), `min_margin_pct` (0..1000),
+  `default_commission_pct` (0..1000), `reservation_ttl_minutes` (1..1440),
+  `reseller_discount_pct` (0..<100). Ayuda por campo, guardar con confirmación, audit y errores
+  inline. Muestra el efecto de `price_rounding_step` con un ejemplo y advierte que los precios
+  `derived` se recalculan en la próxima lectura.
+
+### Mensajes de error al usuario (catálogo `code → copy`)
+| `code` | Copy (español, sin detalle crudo) |
+|---|---|
+| `PROVIDER_ACCOUNT_NOT_FOUND` | “El proveedor no existe o no está configurado.” |
+| `PROVIDER_DISABLED` | “El proveedor está deshabilitado. Habilitalo para sincronizar o vender.” |
+| `PROVIDER_CATALOG_EMPTY` | “El proveedor no devolvió productos en el último sync.” |
+| `SYNC_IN_PROGRESS` | “Ya hay una sincronización en curso. Esperá a que termine.” |
+| `SYNC_TOO_SOON` | “Esperá {retryAfterSec} para forzar otra sincronización.” |
+| `RATE_LIMITED` | “Hiciste demasiados intentos. Esperá unos minutos.” |
+| `PROVIDER_SYNC_FAILED` | “No pudimos sincronizar. Revisá la conexión y reintentá.” |
+| `PROVIDER_PRODUCT_INVALID` | “El producto no cumple nuestro formato. Revisá los motivos.” |
+| `PRICE_MARGIN_AT_RISK` | “El precio manual quedó por debajo del margen mínimo; la variante no está disponible.” |
+| `PRICE_BELOW_COST` | “El precio quedó por debajo del costo; la variante no está disponible.” |
+| `VARIANT_POLICY_VIOLATION` | “Esa variante no se puede vincular con este plan.” |
+| `FORBIDDEN` | “No tenés permiso para esta operación.” |
+| `UNAUTHENTICATED` | Redirigir a `/login?returnUrl=…` validado. |
+| `INTERNAL_ERROR` / 5xx | “Algo salió mal. Código de referencia: `{correlationId}`.” |
+
+El `correlationId` se muestra solo en 5xx/inesperados; nunca stack, SQL, endpoint, body ni
+`message` del proveedor. `detail` de negocio se muestra solo si el catálogo lo mapea.
+
 ## Scope (MoSCoW)
 
 **Must**
@@ -53,7 +141,7 @@ A-6, A-7, A-8) y un precio manual por debajo del margen mínimo se vende sin avi
 - Filtro por estado de validación y export de motivos.
 
 **Could**
-- Seguimiento de filtros arbitrarios (no solo categorías) para auto-import (D-2).
+- Opt-in de auto-import por categoría seguida (alternativa a D-2, solo si el dev la elige).
 - Acción masiva “marcar nuevo como revisado”.
 
 **Won't**
@@ -81,6 +169,40 @@ proveedor manda: Vemper 100 `/products` y 30 `/balance`; ZonaMovie 429 + `Retry-
 - **`specs/checkout`**: A-5 (TTL desde settings) y A-6 (descuento de revendedor desde settings).
 - **`specs/acceso`/`specs/cuenta`**: no aplica a esta feature (ver `specs/google-login`).
 
+## Sellos que este cambio invalida (no se editan en este ciclo)
+
+Si se aprueba esta spec y se aplica, hay que **enmendar en commits aparte** estos specs ya
+sellados. Los hashes son los vigentes al escribir esta spec; al editarlos, el dev debe re-sellar.
+
+| Spec | Sello vigente | Qué cambia |
+|---|---|---|
+| `specs/catalogo` | `Aprobado por dev: 2026-12-04 sha256:91634e756a8f` | Editar slots/márgenes de variantes de proveedor; `min_margin_pct` en el resolver; `input_schema` de import. |
+| `specs/checkout` | `Aprobado por dev: 2026-12-06 sha256:3b49d58fb32f` | TTL desde `store_settings`; descuento de revendedor desde settings con piso; AC-G cambia. |
+| `specs/ops` | `Aprobado por dev: 2026-12-12 sha256:07d52dddfcef` | Cadencia 15→30, cliente HTTP por proveedor y due-check en la ruta `provider-sync`. |
+| `specs/vemper` | `Aprobado por dev: 2026-12-12 sha256:438d4c86aff6` | INV-8: sync crea ocultos los ítems nuevos posteriores al baseline; U4.10/E-2. |
+| `specs/admin` | `Aprobado por dev: 2026-12-12 sha256:7135a73914e6` | Dueño de settings de precio/margen, navegación y ruta hija. |
+
+> No se sella nada en esta sesión. `specs/admin-proveedores/spec.md` queda **PENDIENTE**.
+
+## Modelo de datos (migración aditiva)
+
+> Verificar cada tabla/columna contra `db/schema.sql` y `.cursor/skills/database/schema/schema.sql`
+> antes de escribir el DDL (`database/SKILL.md`). Migración nueva, no editar aplicadas.
+
+| Objeto | Cambio | Por qué |
+|---|---|---|
+| `provider_accounts.sync_interval_minutes` | `CHECK (30..480)`, default 30; backfill `<30 → 30`; `stale_after_intervals CHECK (1..24)` | AC-SYNC-1 / B-1. |
+| `provider_sync_runs` | `trigger text NOT NULL DEFAULT 'cron' CHECK (cron\|manual)`, `requested_by uuid NULL REFERENCES users(id)`; índice `(provider, trigger, started_at DESC)` | historial y cooldown del sync forzado. |
+| `provider_categories` | nueva: `provider`, `external_id`, `name`, `slug`, `state`, `product_count`, `last_seen_at`, PK `(provider, external_id)` | AC-CAT-1 Vemper. |
+| `provider_variants` | `category_external_ids text[] NOT NULL DEFAULT '{}'`; `validation_status text NOT NULL DEFAULT 'pending' CHECK (valid\|invalid\|pending)`; `validation_reasons jsonb NOT NULL DEFAULT '[]'`; `validated_at timestamptz`; índice GIN de categorías | filtros y validación. |
+| `products` | `is_new boolean NOT NULL DEFAULT false` | marca “nuevo” (solo admin). |
+| `v_variant_availability` | sumar `pv.validation_status = 'valid'` en las ramas de proveedor | inválido no disponible, sin tocar `is_enabled`. |
+| `store_settings` | sin columnas nuevas; backfill `reservation_ttl_minutes` 15→20 solo si sigue en el default no usado | AC-PRECIOS-4 conserva el comportamiento actual. |
+| `db/schema.sql` + `.cursor/skills/database/schema/schema.sql` | regenerar/espejar | A-9 y fuente de verdad documental. |
+
+**Reversa**: columnas/tablas aditivas con `DROP` en `down`; el backfill de intervalo/TTL es
+documentado y reversible con el valor anterior. No se borran filas.
+
 ## Decisiones abiertas
 
 - **D-1 — Precio manual bajo el margen mínimo.** Hoy `resolveUnitPrice` devuelve el monto manual tal
@@ -89,9 +211,11 @@ proveedor manda: Vemper 100 `/products` y 30 `/balance`; ZonaMovie 429 + `Retry-
   el manual; marcarlo “margen en riesgo” y **fail-closed por slot** (ese slot no resuelve, los demás
   siguen vendiendo). Alternativa: ocultar la variante completa vía `v_variant_availability`. El dev
   aprueba una; los AC-MARGEN quedan sujetos a esa elección.
-- **D-2 — Auto-import de nuevos.** Propuesta: el disparador es una **categoría seguida** (se marca al
-  importar); los ítems nuevos de esa categoría se crean ocultos con “nuevo”. Sin categoría seguida no
-  se crea nada. Alternativa: seguir filtros arbitrarios (más superficie, más ruido).
+- **D-2 — Auto-import de nuevos.** Propuesta (la del pedido): el **primer sync ok** de cada proveedor
+  es el baseline y no crea productos; todo `provider_variant` insertado por un sync **posterior** se
+  crea oculto (`status='hidden'`) y con `is_new`. No depende de categoría seguida: el admin decide
+  **publicar**, no importar. Alternativa (si el dev la prefiere): opt-in por categoría seguida; se
+  reemplaza AC-CAT-5 antes de aprobar, no se implementan ambas.
 - **D-3 — Categorías de ZonaMovie.** La API no expone categorías (verificado en
   `zonamovie-samples.md`). Se agrupa por `plan_type` y `bouquets` como “tipo de plan”, sin inventar
   una taxonomía. Vemper sí usa `GET /categories`.
@@ -166,10 +290,12 @@ proveedor manda: Vemper 100 `/products` y 30 `/balance`; ZonaMovie 429 + `Retry-
 16. **AC-CAT-4** Lo importado nace **oculto**; publicar es una acción explícita y separada, permitida
     solo si la validación vigente es `valid`. Reimportar el mismo `external_*_id` es idempotente: no
     duplica producto, variante ni vínculo.
-17. **AC-CAT-5** Auto-import (D-2): al importar, la categoría del proveedor puede marcarse
-    **seguida**. Si un ítem nuevo aparece en una categoría seguida, el sync lo crea **oculto** con
-    marca `nuevo` (idempotente por ID único). La marca se limpia con “revisado”; nunca se muestra en
-    la tienda. Sin categoría seguida no se crea nada.
+17. **AC-CAT-5** Auto-import de nuevos (D-2): el **primer sync ok** de cada proveedor es el
+    baseline y no crea productos. Todo ID único que aparezca en un sync **posterior** se crea
+    **oculto** (`status='hidden'`) y marcado `is_new` (“nuevo”), con título/descripción/imágenes
+    copiados una vez y validación aplicada; es idempotente por ID único (no duplica en syncs
+    siguientes). La marca se limpia con “revisado”; nunca se muestra en la tienda. Si el dev elige
+    el opt-in por categoría seguida, este AC se reemplaza antes de aprobar.
 18. **AC-CAT-6** ZonaMovie: los planes `is_trial` no se importan/publican y sus bouquets se muestran
     como datos del plan (`additional_fields`), sin convertirlos en categorías locales.
 
