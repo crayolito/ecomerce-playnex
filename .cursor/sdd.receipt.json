@@ -15,7 +15,8 @@
     "test:admin": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:admin-suite\"",
     "test:storefront": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:storefront\"",
     "test:checkout": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:checkout\"",
-    "test:acceso": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:acceso\""
+    "test:acceso": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:acceso\"",
+    "test:ops": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:ops\""
   },
   "budget": {
     "maxLines": 400,
