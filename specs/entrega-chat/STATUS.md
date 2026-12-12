@@ -189,8 +189,8 @@ El anterior #3 (cifrado de `messages.kind='credential'`) se eliminó: no hay men
 - **Qué se corrige:** la enmienda 6 decidía `closed_by` como **columna `text`** con CHECK (`'guest' | uuid | 'system'`). Eso **perdía la FK a `users`** y mezclaba actor con tipo en una sola columna.
 - **Modelo final:** `conversations.closed_by` sigue siendo **`uuid REFERENCES users(id)`** (ya existente en `0001`, no se toca) y se agrega `conversations.closed_by_type text CHECK IN ('customer','admin','system')` con la regla **`admin ⇒ closed_by NOT NULL`** (`ck_conv_closed_by_admin`). Invitado ⇒ `closed_by NULL` + `customer`; `closeOnResolve` ⇒ `closed_by NULL` + `system`. Filas históricas quedan con `closed_by_type NULL`.
 - **Migración:** `0016_entrega_chat_cierre_trazado.sql` (aditiva, `down` reversible: dropea los checks y la columna) + `db/schema.sql` regenerado. La numeración `0017` es de otra sesión.
-- **Artefactos tocados:** `spec.md` (header + AC-C17/AC-C18 + path de la migración), `design.md` (§4 DDL, tabla de acciones §2 y §6.5), `tasks.md` (9.4, 9.7, 11.3), este STATUS y la mención en `specs/cuenta/spec.md` (V11).
-- **Sello:** INVALIDADO por el cambio de texto de `spec.md`; re-sella el DEV (`node .cursor/scripts/sdd/sdd-gate.mjs approve specs/entrega-chat`).
+- **Artefactos tocados:** `spec.md` (header + AC-C17/AC-C18 + path de la migración), `design.md` (§4 DDL, tabla de acciones §2 y §6.5), `tasks.md` (9.4, 9.7, 11.3) y este STATUS. **`specs/cuenta/spec.md` NO se toca**: está sellada y editar su `spec.md` invalidaría su sello; la redacción espejo de Cuenta se propuso en `specs/cuenta/ENMIENDA-cierre-solicitudes.md`.
+- **Sello:** invalidado por el cambio de texto de `spec.md`. El DEV delegó expresamente el estampado mecánico en la sesión del 2026-12-12 (“go, hacé todo vos, no me pidas nada manual”) sobre el contenido que él mismo fijó en la Fase 1; el sello se corrió con `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/entrega-chat` y el resultado quedó en el `spec.md` de este commit. La **decisión** de aprobar es del DEV; el agente solo ejecutó el comando. Re-sellarlo o revertirlo sigue siendo una acción del DEV.
 
 ---
 
