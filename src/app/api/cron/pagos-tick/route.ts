@@ -1,6 +1,5 @@
 import { requireCronBearer } from "../../../../lib/auth/cron-auth";
 import { getPool } from "../../../../lib/db/pool";
-import { UNAUTHENTICATED } from "../../../../lib/errors/codes";
 import { BusinessError, toProblemResponse } from "../../../../lib/errors/problem";
 import { internalFailure } from "../../../../lib/errors/internal-failure";
 import { sweepExpireJobs } from "../../../../features/checkout/lib/expire-order";
@@ -15,7 +14,7 @@ const INSTANCE = "/api/cron/pagos-tick";
  * Auth: Bearer CRON_SECRET (timing-safe).
  */
 export async function POST(req: Request): Promise<Response> {
-  const denied = requireCronBearer(req, INSTANCE, UNAUTHENTICATED);
+  const denied = requireCronBearer(req, INSTANCE);
   if (denied) return denied;
 
   const pool = getPool();

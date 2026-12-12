@@ -49,6 +49,8 @@ export const RESOURCE_NOT_FOUND = "RESOURCE_NOT_FOUND";
 // Entrega (fulfillment)
 export const KEYRING_INVALID = "KEYRING_INVALID";
 export const INTERNAL_TICK_UNAUTHORIZED = "INTERNAL_TICK_UNAUTHORIZED";
+/** `CRON_SECRET` ausente en el servidor: misconfig, no token inválido (D-5). */
+export const INTERNAL_TICK_NOT_CONFIGURED = "INTERNAL_TICK_NOT_CONFIGURED";
 export const ORDER_ACCESS_DENIED = "ORDER_ACCESS_DENIED";
 export const DELIVERY_ITEM_NOT_MANUAL = "DELIVERY_ITEM_NOT_MANUAL";
 export const DELIVERY_ALREADY_DONE = "DELIVERY_ALREADY_DONE";
@@ -135,6 +137,7 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [SETTINGS_INVALID]: 422,
   [KEYRING_INVALID]: 500,
   [INTERNAL_TICK_UNAUTHORIZED]: 401,
+  [INTERNAL_TICK_NOT_CONFIGURED]: 503,
   [ORDER_ACCESS_DENIED]: 403,
   [DELIVERY_ITEM_NOT_MANUAL]: 422,
   [DELIVERY_ALREADY_DONE]: 409,
@@ -228,6 +231,7 @@ const DEFAULT_TITLES: Record<string, string> = {
   [SETTINGS_INVALID]: "Configuración inválida",
   [KEYRING_INVALID]: "Keyring de datos inválido",
   [INTERNAL_TICK_UNAUTHORIZED]: "Tick no autorizado",
+  [INTERNAL_TICK_NOT_CONFIGURED]: "Tick interno sin configurar",
   [ORDER_ACCESS_DENIED]: "Acceso al pedido denegado",
   [DELIVERY_ITEM_NOT_MANUAL]: "El ítem no admite entrega manual",
   [DELIVERY_ALREADY_DONE]: "La entrega ya fue completada",

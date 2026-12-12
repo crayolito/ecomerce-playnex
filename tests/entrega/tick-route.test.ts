@@ -24,14 +24,17 @@ test("tick: sin Bearer devuelve 401 INTERNAL_TICK_UNAUTHORIZED", async () => {
   assert.equal(JSON.stringify(body).includes("super-secret"), false);
 });
 
-test("tick: Bearer incorrecto o sin secreto configurado → 401", async () => {
+test("tick: Bearer incorrecto → 401; sin CRON_SECRET en el servidor → 503 (D-5)", async () => {
   process.env.CRON_SECRET = "super-secret";
+  delete process.env.CRON_SECRET_PREVIOUS;
   const wrong = await POST(request("Bearer nope"));
   assert.equal(wrong.status, 401);
+  assert.equal((await wrong.json()).code, "INTERNAL_TICK_UNAUTHORIZED");
 
   delete process.env.CRON_SECRET;
   const missing = await POST(request("Bearer super-secret"));
-  assert.equal(missing.status, 401);
+  assert.equal(missing.status, 503);
+  assert.equal((await missing.json()).code, "INTERNAL_TICK_NOT_CONFIGURED");
 });
 
 test("tick: advisory lock propio, distinto del de Antifraude", () => {

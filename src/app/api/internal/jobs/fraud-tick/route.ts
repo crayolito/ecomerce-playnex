@@ -1,6 +1,5 @@
 import { requireCronBearer } from "../../../../../lib/auth/cron-auth";
 import { getPool } from "../../../../../lib/db/pool";
-import { UNAUTHENTICATED } from "../../../../../lib/errors/codes";
 import { BusinessError, toProblemResponse } from "../../../../../lib/errors/problem";
 import { internalFailure } from "../../../../../lib/errors/internal-failure";
 import { runFraudTick } from "../../../../../features/antifraud/application/fraud-tick";
@@ -21,7 +20,7 @@ function purgeDaysFromEnv(): number | null {
  * Auth: Bearer CRON_SECRET (timing-safe). No consume `fulfillment`.
  */
 export async function POST(req: Request): Promise<Response> {
-  const denied = requireCronBearer(req, INSTANCE, UNAUTHENTICATED);
+  const denied = requireCronBearer(req, INSTANCE);
   if (denied) return denied;
 
   try {
