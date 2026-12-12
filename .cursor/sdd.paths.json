@@ -8,6 +8,8 @@
       "**/lib/auth/actions/**",
       "**/lib/account/**",
       "**/lib/net/**",
+      "src/features/admin/**",
+      "src/features/vemper/**",
       "**/features/checkout/**",
       "**/features/payment*/**",
       "**/features/wallet/**",

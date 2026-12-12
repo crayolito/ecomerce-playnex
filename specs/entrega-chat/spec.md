@@ -1,6 +1,6 @@
 # Spec — Entrega + Chat (PlayNexStore)
 
-> **Estado aprobación: SELLADA 2026-12-10** (`sha256:05fdab62dbfc`) · Fecha: 2026-12-03 · **Enmienda 2: 2026-12-08** · **Enmienda 3: 2026-12-08** (headers delegados a `src/proxy.ts` de Storefront; Entrega exporta `OrderDeliveryViewDTO`, su lector y el puerto).
+> **Estado aprobación: SELLADA 2026-12-10** (`sha256:05fdab62dbfc`, invalidado por las enmiendas 4, 5 y 6 — re-sello solo del DEV) · Fecha: 2026-12-03 · **Enmienda 2: 2026-12-08** · **Enmienda 3: 2026-12-08** (headers delegados a `src/proxy.ts` de Storefront; Entrega exporta `OrderDeliveryViewDTO`, su lector y el puerto) · **Enmienda 4: 2026-12-10** (`ENMIENDA-proveedores-v2.md` A-1/A-2/A-3 APROBADAS por el dev; el contrato del puerto quedó alineado al código ya fusionado — `provider-fulfillment-port.ts` + `provider-orders.ts`; AC-ENM-1..8) · **Enmienda 5: 2026-12-10** (`DeliveryContentPort` — reveal sellado por ítem para AC-P6/AC-P6b de `specs/cuenta`, resuelve la deuda §18.2 de Cuenta; AC-E19/AC-E19b) · **Enmienda 6: 2026-12-10** (cierre de solicitudes: quién cerró — `closed_by`, evento de auditoría, terminalidad sin reapertura, avisos de UI en Cuenta/invitado/Admin; AC-C17/AC-C18).
 > Explore: `explore.md` · Design: `design.md` · Tasks: `tasks.md` · Migración reservada: **`0007_entrega_chat.sql`** (aditiva y mínima; **no aplicada**).
 > Obedece `.cursor` completo. Lo que el repo diga gana sobre estas specs (`schema.sql`, `db/migrations/`, `src/`).
 
@@ -9,6 +9,7 @@
 - `src/features/entrega/**`
 - `src/features/chat/**`
 - `src/app/api/chat/**`
+- `src/app/api/account/deliveries/**`
 - `src/lib/crypto/**`
 - `db/migrations/0007_entrega_chat.sql`
 - `src/app/api/internal/jobs/fulfillment-tick/**`
@@ -129,12 +130,20 @@ Entrega **no** altera este contrato. `via` se registra en `audit_log` (metadata)
 
 ### 2. `ProviderFulfillmentPort` (salida de esta fase)
 
+> **Enmienda 4 (2026-12-10) — Proveedores v2 (`ENMIENDA-proveedores-v2.md`, A-1/A-2/A-3 APROBADAS por el dev e implementadas en código):** el puerto es **por proveedor** (A-1), el intent lleva el `provider` real resuelto de `provider_variants` (A-2) y el request incluye la ventana de idempotencia para reconciliar antes de crear (A-3). La implementación de referencia es `src/features/entrega/ports/provider-fulfillment-port.ts` y `src/features/entrega/data/provider-orders.ts`; este bloque quedó alineado a ese código (fuente de verdad si difieren: el código). Ver AC-ENM-1..8 al final de esta sección.
+
 ```ts
 type ProviderFulfillmentRequest = {
   orderItemId: string; orderId: string;
+  /** A-1: `vemper` | `zonamovie` | …; sale de `provider_variants.provider`, nunca de un literal. */
+  provider: string;
   providerVariantId: string; externalPriceId: string;
   quantity: number; inputData: Record<string, unknown>;
-  idempotencyKey: string;      // "<order_item_id>-<attempt_no>"
+  idempotencyKey: string;      // "<order_item_id>-<attempt_no>"; el reintento usa la MISMA clave
+  /** A-3: intento lógico (lo fija Entrega), ISO del último intento HTTP o null, y ref lógica `playnex:<order_item_id>`. */
+  attemptNo: number;
+  previousAttemptAt: string | null;
+  externalRef: string;
   correlationId: string;
 };
 type ProviderFulfillmentResult =
@@ -142,15 +151,20 @@ type ProviderFulfillmentResult =
   | { kind: "pending"; externalOrderId: string | null }
   | { kind: "failed"; code: string; retryable: boolean };
 interface ProviderFulfillmentPort {
-  isAvailable(): boolean;
+  /** A-1: por proveedor (cuenta habilitada, secreto y saldo conocidos), sin consultar al proveedor. */
+  isAvailable(provider: string): boolean;
   fulfill(req: ProviderFulfillmentRequest): Promise<ProviderFulfillmentResult>;
+  /** A-3: sólo lectura; adopta un resultado ya existente. NUNCA crea. */
+  reconcile?(req: ProviderFulfillmentRequest): Promise<ProviderFulfillmentResult>;
 }
 ```
 
+- **A-2 — inserción del intent (TX-Release):** `provider_orders` se inserta con `provider` resuelto por join (`product_variants → provider_variants.provider`); si el vínculo no resuelve, el ítem **falla tipado** (`PROVIDER_VARIANT_MISSING`) y **no** se inserta intent. La migración `0008` (de Proveedores) elimina los `DEFAULT 'vemper'`; se inserta siempre explícito desde el primer commit.
+- **A-3 — reconciliación:** `reconcile` es **opcional en el contrato** y **obligatorio de implementar** para proveedores con `idempotency_window_seconds` no NULL o `has_webhooks = false` (ZonaMovie). Obligación del **adapter**: si `now − previousAttemptAt` supera la ventana del proveedor, **primero** reconcilia (ZonaMovie: `GET /lines` paginado comparando `notes = "playnex:<order_item_id>"` del lado nuestro — la API no filtra por `notes`); una entidad existente se **adopta**, nunca se crea segunda. `unavailableProviderPort` queda con la firma nueva (`isAvailable: () => false`).
 - La **implementación real** es de la fase Vemper. Esta fase es **dueña del contrato**; Vemper lo implementa tal cual.
-- **Entrega no ejecuta `fulfill`**: en su TX-Release inserta el intent `provider_orders(status='pending', idempotency_key='<order_item_id>-<attempt_no>')`. La **ejecución** (llamada HTTP, siempre **fuera** de TX) es de Vemper (`vemper-tick`), que actualiza `processing/completed/failed/unknown` y reintenta con la misma `idempotency_key`.
-- Al `completed`, Vemper invoca `completeProviderDelivery(...)` (de esta fase), que escribe `deliveries` + `orders` + ítem `delivered`.
-- El shape real de la API Vemper es **NO VERIFICADO** (`Q-VEMPER-FULFILLMENT-API`).
+- **Entrega no ejecuta `fulfill`**: en su TX-Release inserta el intent `provider_orders(status='pending', idempotency_key='<order_item_id>-<attempt_no>')`. La **ejecución** (llamada HTTP, siempre **fuera** de TX) es del tick del proveedor, que actualiza `processing/completed/failed/unknown` y reintenta con la misma `idempotency_key`.
+- Al `completed`, el tick del proveedor invoca `completeProviderDelivery(...)` (de esta fase), que escribe `deliveries` + `orders` + ítem `delivered`.
+- **Criterios de la enmienda (AC-ENM, `ENMIENDA-proveedores-v2.md` §2):** AC-ENM-1 `isAvailable(provider)` ⇒ `false` sin fila/habilitación, sin llamar al proveedor; AC-ENM-2 compra ZonaMovie inserta `provider='zonamovie'` (BD real); AC-ENM-3 vínculo no resoluble ⇒ fallo tipado sin intent; AC-ENM-4 ventana vencida ⇒ reconcilia antes de crear (4 bordes con reloj congelado); AC-ENM-5 `reconcile` nunca crea; AC-ENM-6 compatibilidad sin `reconcile`; AC-ENM-7 `unavailableProviderPort` + callers adaptados a la firma nueva; AC-ENM-8 cobertura en `tests/entrega/integration.test.ts`.
 
 ### 3. `PaymentRefundPort` (salida hacia Pagos)
 
@@ -189,6 +203,24 @@ type OrderDeliveryViewDTO = { publicCode: string; status: string; items: OrderDe
 
 Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids internos de `stock_units`, `access_token_hash`, `guest_whatsapp`. El DTO de cliente tampoco devuelve `conversations.guest_email`; el WhatsApp del invitado solo lo lee Admin ORD (`specs/admin` AC-ORD-7).
 
+### 5. `DeliveryContentPort` — reveal sellado por ítem (enmienda 5, 2026-12-10)
+
+> **Dueño: Entrega. Consumidor: Cuenta** (`/cuenta/giftcards`, AC-P6/AC-P6b de `specs/cuenta`) y cualquier superficie futura. Resuelve la deuda §18.2 de `specs/cuenta/STATUS.md` (hoy `/cuenta/giftcards` lista sin contenido y el reveal no existe). Motivo del puerto: el keyring y `flattenForView` son de Entrega; exponer un **lector sellado por ítem** evita que Cuenta importe `infra/keyring` y mantenga el descifrado en un solo lugar. Implementación de referencia (validada): `ports/delivery-content-port.ts` + `application/get-item-content.ts` (guardada en `/root/proyectos/_parking-cuenta-u9-b/`).
+
+```ts
+// features/entrega/ports/delivery-content-port.ts
+type DeliveryContentRequest = { orderItemId: string; viewer: SessionViewer };
+type DeliveryContentResult = { fields: Array<{ label: string; value: string }> };
+type DeliveryContentPort = {
+  getItemContent(req: DeliveryContentRequest): Promise<DeliveryContentResult>;
+};
+```
+
+- `application/get-item-content.ts` (server-only, **dueño único** del reveal por ítem): (1) id fuera de forma ⇒ `RESOURCE_NOT_FOUND` (nunca `$1::uuid` con 500); (2) rate limit por usuario (`deliveryContentUserSpec`) con evento de seguridad al limitar; (3) carga `{userId, accessTokenHash}` del ítem y autoriza con **`canRevealOrderContent(resource, viewer)`** de `domain/access-policy.ts` — el admin **NO** revela contenido (no es dueño), mismo criterio del DTO de vista; (4) `content_enc` de una `deliveries.status='delivered'`, descifra con el keyring y aplana con `flattenForView` (≤ 50 filas, valor ≤ 2000, truncado marcado); (5) `ContentDecodeError` ⇒ `KEYRING_INVALID` tipado.
+- **404 sin filtrar:** toda negativa (id malformado, no autorizado, sin delivery entregada) responde `RESOURCE_NOT_FOUND` — jamás se revela si el ítem existe, es de otro o tiene contenido.
+- **`no-store`** en la respuesta HTTP; la lista (`/cuenta/giftcards`) **nunca** selecciona `content_enc`.
+- Cuenta consume **solo** este puerto: sin query propio a `deliveries`, sin importar el keyring, sin reimplementar la política (AC-P6b se cumple por construcción). Si el viewer es de sesión, pasa `{ kind:'user', userId, role }` (firma real de `access-policy.ts`).
+
 ## AC — Entrega
 
 | # | Criterio verificable |
@@ -208,6 +240,8 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 | **AC-E13** | `flattenForView` sobre unidad Admin **D2** `{ v:1, fields:[{label,value}] }` emite **una fila `{label,value}` por campo** (orden preservado); **no** incluye `v` ni JSON crudo. Límites de vista: ≤20 campos/unidad, label ≤40, value ≤2000, máx **50** filas totales (exceso se trunca en la vista; el blob almacenado no se muta). Passthrough: Entrega **no** valida ni reescribe el contenido al armar `units[]`. |
 | **AC-E14** | `flattenForView` se exporta desde `src/features/entrega/domain/content-envelope.ts` con `import "server-only"` e es importable por `features/cuenta` (cierra `Q-ENTREGA-FLATTEN-EXPORT`). Tests usan `scripts/stub-server-only.mjs`. |
 | **AC-E18** | **Dueño del DTO de vista y puerto hacia Storefront (enmienda 3).** `OrderDeliveryViewDTO`/`OrderDeliveryItemDTO` y su **lector** (`application/get-order-delivery-view.ts`: autoriza dueño/token, descifra `deliveries.content_enc`, aplana con `flattenForView`, aplica allowlist) viven en `features/entrega` y son los **únicos** que consultan `order_items`+`deliveries` para armar la vista. Se exportan (tipo + función server-only) y se define `ports/order-delivery-view-port.ts` con `getOrderDeliveryView({ orderId \| token }) → OrderDeliveryViewDTO` para que **Storefront** lo consuma por puerto (su `GET /api/orders/[token]`), sin duplicar query, allowlist ni descifrado. `content` es `null` salvo ítem `delivered` autorizado. Tests: contract test del shape exportado; Storefront usa un stub con `content: null`; **no** existe un `order-delivery-view.ts` en `features/checkout`/`order-confirmation`. |
+| **AC-E19** | **Reveal sellado por ítem (enmienda 5) — `DeliveryContentPort`.** `ports/delivery-content-port.ts` exporta `getItemContent({ orderItemId, viewer })`; `application/get-item-content.ts` es el dueño único: autoriza con `canRevealOrderContent` (admin **no** revela), descifra con el keyring de Entrega, aplana con `flattenForView` (≤50 filas/valor ≤2000) y responde `RESOURCE_NOT_FOUND` (404) en **toda** negativa (id malformado, no autorizado, sin delivery `delivered`), sin filtrar existencia. Rate limit por usuario con evento de seguridad; `no-store`. Tests: dueño OK con filas aplanadas; admin ⇒ 404; ítem ajeno ⇒ 404; sin delivery ⇒ 404; id malformado ⇒ 404 (sin tocar BD); rate limit ⇒ 429 + evento; payload nunca incluye `content_enc` ni claves crudas. |
+| **AC-E19b** | **Consumo por puerto (Cuenta).** `/cuenta/giftcards` y su ruta de contenido consumen **solo** `DeliveryContentPort` (enmienda 5): cero imports de `features/entrega/infra/keyring` y cero queries propias a `deliveries` desde `features/cuenta` (AC-P6b por construcción). Test: grep/contract que `features/cuenta/**` no importa `entrega/infra` ni consulta `deliveries` fuera del puerto. AC de Cuenta: AC-P6/AC-P6b de `specs/cuenta`. |
 | **AC-E15** | **Fallo de configuración ≠ fallo de datos.** `CONFIG_MISSING` / `KEYRING_INVALID` (clave ausente o keyring corrupto) **no** marcan ningún ítem `failed` y **no** tocan `orders.status`/`needs_attention`/`deliveries`: la TX-Release hace ROLLBACK y el job queda `pending` con `attempts++` + `run_at = now() + backoff` + `last_error` (sin secreto); al llegar a `max_attempts` pasa a `dead` + alerta. Solo los fallos de **datos** (`OWN_STOCK_UNIT_COUNT_MISMATCH`, `OWN_STOCK_PAYLOAD_INVALID`) marcan el ítem `failed` con `failure_reason` y elevan `needs_attention`. |
 | **AC-E16** | **Reintento admin guardado.** Acción admin `retryFailedItem(orderItemId)` sobre un ítem `fulfillment_status='failed'` cuyo `failure_reason ∈ {OWN_STOCK_UNIT_COUNT_MISMATCH, OWN_STOCK_PAYLOAD_INVALID, PROVIDER_PORT_UNAVAILABLE, PROVIDER_FULFILLMENT_FAILED}`: `UPDATE order_items SET fulfillment_status='pending', failure_reason=NULL WHERE id=$1 AND fulfillment_status='failed' AND failure_reason = ANY(...)` (0 filas ⇒ `DELIVERY_RETRY_NOT_ALLOWED` 409) + `audit_log` `delivery.retry` (sin contenido) + rate limit + inserción de un job `fulfillment/order.release` nuevo. Códigos **permanentes** (`UNKNOWN_FULFILLMENT_TYPE`, `PROVIDER_VARIANT_MISSING`) **no** reintentan: el ítem queda `failed`+`needs_attention` y su ruta es AC-E17 o la decisión de reembolso (no hay reintento automático). |
 | **AC-E17** | **Unidades huérfanas.** Un ítem `own_stock` `failed` con unidades `reserved` no las reclama ninguna TTL (verificado: `releaseStockForOrder` filtra `o.status IN ('expired','cancelled')` — `src/features/checkout/lib/stock.ts:63-78` — y el único sweep expira `pending_payment` — `expire-order.ts:11-22,42-50`). La acción admin `releaseFailedItemStock(orderItemId, reason)` ejecuta `UPDATE stock_units SET status='void', order_item_id=NULL, reserved_until=NULL, void_reason=$2, updated_at=now() WHERE order_item_id=(SELECT id FROM order_items WHERE id=$1 AND fulfillment_status='failed' AND fulfillment_type='own_stock') AND status='reserved'` (guarded; 0 filas ⇒ `STOCK_UNITS_RELEASE_NOT_ALLOWED` 409) + `audit_log` `delivery.stock_released` + rate limit. **Nunca** pasa a `available`; **nunca** automática. |
@@ -225,6 +259,8 @@ Nunca incluye: `failure_reason`, `payload_enc`, `content_enc`, `cost_*`, ids int
 | **AC-C7** | Rate limit por actor y por solicitud → `CHAT_RATE_LIMITED` (429 + `Retry-After`). |
 | **AC-C8** | **Cierre determinístico (sin TTL):** la solicitud `open` pasa a `closed` con `closed_at` cuando (a) la entrega manual del ítem se completa, (b) el refund vinculado llega a `done|rejected`, o (c) el participante/admin ejecuta `close_request`. No hay barrido por inactividad ni `chat_auto_close_minutes`; el historial no se borra. |
 | **AC-C9** | Actuar sobre una solicitud `closed` → `CHAT_CONVERSATION_CLOSED` (409). |
+| **AC-C17** | **Cierre trazado (enmienda 6).** `close_request` (participante o admin) escribe además `conversations.closed_by`: `'guest'` si el actor fue el invitado por token, el `userId` si es usuario/admin, `'system'` si el cierre vino de `closeOnResolve` (entrega manual o refund resuelto). Cada cierre **ejecuta** `audit_log` `chat.conversation_closed` con actor, id de conversación y vía (`participant\|admin\|system`), sin contenido de la nota ni datos internos; un cierre idempotente (ya cerrada) **no** duplica el evento. Test: cerrar como usuario/invitado/admin/sistema ⇒ fila audit con la vía correcta; repetir `close_request` ⇒ sin segunda fila. |
+| **AC-C18** | **El cierre es terminal (enmienda 6).** No existe acción ni endpoint de reapertura: una solicitud `closed` jamás vuelve a `open` (ni manual ni automática). Una necesidad nueva crea una **nueva** conversación, sujeta a las reglas de unicidad de solicitudes abiertas (una `general` por usuario, una `order_issue` abierta por pedido, una `manual_request` abierta por ítem). UI: `/cuenta/soporte-garantias` y `/pedido/[id]` muestran el estado `cerrada` con aviso visible ("Solicitud cerrada") y **sin** acciones habilitadas; `/admin/conversaciones` muestra badge `cerrada` + quién cerró (`closed_by`), sin motivo interno. Tests: cerrada ⇒ no reabre (no hay ruta de reopen; intento ⇒ `CHAT_CONVERSATION_CLOSED`); nueva `order_issue` sobre el mismo pedido tras cierre ⇒ permitida si no hay otra abierta; render de aviso en las tres superficies. |
 | **AC-C10** | **Solicitud de reembolso por ítem (enmienda 3):** acción `refund_request` → `PaymentRefundPort.requestRefund` con `conversationId` + `orderItemId` (el usuario **elige el ítem** con botones tipados) + `reason` (nota ≤ 280), **sin** monto ni destino. Pagos **solo crea** `refunds.status='requested'` con `conversation_id` y `order_item_id` **obligatorio y perteneciente al pedido** (`REFUND_ITEM_NOT_IN_ORDER` si no): **no** acredita billetera, **no** escribe `wallet_ledger`, **no** marca `done`. Repetir la acción sobre el **mismo ítem y misma conversación** ⇒ devuelve el **mismo `refundId`** (idempotente, AC-R-02 de Pagos); una activa del **mismo ítem desde otra conversación** ⇒ `REFUND_ITEM_ALREADY_ACTIVE` (409); ítems distintos ⇒ solicitudes independientes (una activa **por ítem**, enmienda 3). Si Pagos responde `REFUND_ORDER_NOT_RELEASED` (pedido retenido o sin evaluación antifraude), el chat muestra un copy **genérico** —“No pudimos recibir la solicitud de reembolso de este pedido. Probá más tarde o escribinos por soporte.”— **sin** mencionar antifraude, retención ni revisión. El chat **nunca** acredita ni informa “reembolsado”. |
 | **AC-C11** | Reembolso de invitado se registra como `destination='original_method'` (manual) y queda `requested`; **no** se crea crédito de billetera desde chat. La solicitud toma el correo de `orders.guest_email` (**obligatorio**, enmienda 3) y acepta un `guestWhatsapp` **opcional** E.164 (si falta, queda `NULL`). La aprobación manual del admin solo cambia el estado (AC-ORD-9 de Admin); la coordinación del dinero ocurre **fuera del sistema**. |
 | **AC-C14** | **Contacto del invitado (enmienda 2).** `guestWhatsapp`: (a) solo se acepta si `orders.user_id IS NULL`; con usuario registrado → `VALIDATION_FAILED` y no se persiste; (b) se valida en servidor con `^\+[1-9][0-9]{7,14}$` (E.164) antes del INSERT; (c) se guarda en `refunds.guest_whatsapp`; (d) **no** aparece en DTO de cliente, logs, `audit_log` ni en la respuesta de la acción; (e) `purge_refund_guest_contact()` lo deja en `NULL` a los **30 días** de `status IN ('done','rejected')`. Test: mismo valor nunca en logs capturados; pasados 30 días el campo queda `NULL` y el resto de la fila intacta. |

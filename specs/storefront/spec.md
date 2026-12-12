@@ -14,6 +14,8 @@
 >
 > **Enmienda 6 «reembolso por ítem» (2026-12-09, decisión DEV — vinculante).** (a) **Email del invitado obligatorio** en front (`/checkout/pago`) y `createOrder` (AC-SF-32; `ck_order_buyer` ya lo garantiza en backend) + **correo de confirmación del pedido** con link `/pedido/[token]` e instrucciones si falla el pago, por el puerto `TransactionalEmail` (dueño Checkout, post-commit). (b) **Estado de reembolso por ítem** en `/pedido/[token]` (AC-SF-33): texto simple `solicitado / aprobado / completado / rechazado`, **sin** motivo interno de rechazo (solo `audit_log`), botón por ítem (superficie dueño: `specs/entrega-chat` AC-C15). (c) **Códigos nuevos** en el catálogo de copy en español: `REFUND_ITEM_NOT_IN_ORDER`, `REFUND_ITEM_ALREADY_ACTIVE`, `REFUND_EXCEEDS_ITEM_PAID`. (d) **Umbrales antifraude** se configuran desde el Admin (`fraud_settings`, pantalla CFG — AC-CFG-7 de `specs/admin`), **nunca por env** (go-live). El sello previo `sha256:c1877d15a757` quedó invalidado; **re-sellado 2026-12-09** (autorización explícita del DEV a este agente; hash vigente en la línea final del archivo).
 
+> **Enmienda 8 (2026-12-10) — fundida desde `specs/storefront/ENMIENDA-01-paths-y-t26.md` (auditoría A-06; APROBADA por el dev, se funde como enmienda).** (a) Los tres globs `data/cart-view*`, `data/checkout-pago*` y `data/order-confirmation*` eran **demasiado anchos** para el gate (`sdd-gate.mjs` exige mínimo 2 segmentos literales y los descarta): la spec creía cubrir esos fixtures y **no los cubría**. Se reemplazan por los archivos exactos que existen en el repo (verificados: `ls data/` → `cart-view.ts`, `cart-view.types.ts`, `checkout-pago.ts`, `checkout-pago.types.ts`, `order-confirmation.ts`, `order-confirmation.types.ts`). (b) **T26 (CTA del PDP) verificada hecha**: `rg pedidoHref src/features/product-detail` devuelve **0 resultados** — se marca `- [x]` en `tasks.md` con esa evidencia (pedida por la misma enmienda). El sello vigente queda invalidado por esta enmienda; **re-sellar solo el DEV** (`node .cursor/scripts/sdd/sdd-gate.mjs approve specs/storefront`).
+>
 > **Enmienda 7 (2026-12-10) — vinculante (ciclo 2 de Cuenta).** (a) **`link` deja de esperar a Acceso:** `emailVerified` se lee del **read-model de Cuenta** (`AccountSettingsDTO.emailVerified` vía `loadAccountSettings`), no de `SessionDTO`. Acceso está **sellado** (`SessionDTO { userId, role }`, `src/lib/session/types.ts:1-2`) y no se toca. (b) El guard de `src/app/api/orders/[token]/link/route.ts` pasa a resolver el flag con `loadAccountSettings(pool, session.userId)` y lo entrega a `linkGuestOrderToUser({ …, emailVerified })` (`order-access.ts:233-241`), que ya lo recibe como input: **no** cambia la firma del dominio ni los códigos de error. (c) `settings === null` (usuario borrado/inexistente) ⇒ `emailVerified = false` ⇒ `403 EMAIL_NOT_VERIFIED` (fail-closed). (d) `AC-SF-21` se reescribe con el camino verificado; `AC-SF-24` **no cambia** (no hay códigos nuevos). El sello previo `sha256:312ffa15809c` queda **invalidado** por esta enmienda; re-sellar **solo el DEV**: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/storefront`.
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
@@ -38,9 +40,12 @@ Lectura: src/features/checkout/lib/order-access.ts f12be490
 - `src/lib/currency/**`
 - `src/lib/errors/**`
 - `src/proxy.ts`
-- `data/cart-view*`
-- `data/checkout-pago*`
-- `data/order-confirmation*`
+- `data/cart-view.ts`
+- `data/cart-view.types.ts`
+- `data/checkout-pago.ts`
+- `data/checkout-pago.types.ts`
+- `data/order-confirmation.ts`
+- `data/order-confirmation.types.ts`
 - `tests/storefront/**`
 - `scripts/run-storefront-tests.mjs`
 - `scripts/run-storefront-mutation.mjs`

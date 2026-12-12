@@ -5,6 +5,8 @@
 > Fuentes: `specs/vemper/explore.md` + `specs/vemper/spec.md` + código de `main` (`619561d`)
 > **Aprobación DEV: PENDIENTE** · **Gate: sin sellar**
 
+> **Enmiendas fundidas (2026-12-10, sesiones de enmiendas):** `ENMIENDA-01-paths.md` (sección Paths en el spec), `ENMIENDA-admin-proveedores.md` (E-1/E-2/E-3: tareas 4.11–4.13, U4 desbloqueada para `input_schema={}`) y la **enmienda de resiliencia** (AC-RES: columnas en §2.2, reglas en §8.3, prueba de 100 pedidos en §13). Detalle normativo: `spec.md` §3.9/§4/§11.
+
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
@@ -134,6 +136,19 @@ CREATE TABLE IF NOT EXISTS provider_accounts (
   idempotency_window_seconds integer
                             CHECK (idempotency_window_seconds IS NULL
                                    OR idempotency_window_seconds > 0),
+  -- Resiliencia (enmienda AC-RES, 2026-12-10): ritmo, concurrencia y circuit breaker por proveedor.
+  max_concurrent_orders     integer NOT NULL DEFAULT 5
+                            CHECK (max_concurrent_orders > 0),
+  min_interval_ms           integer NOT NULL DEFAULT 0
+                            CHECK (min_interval_ms >= 0),
+  circuit_state             text NOT NULL DEFAULT 'closed'
+                            CHECK (circuit_state IN ('closed', 'open', 'half_open')),
+  circuit_threshold         integer NOT NULL DEFAULT 5
+                            CHECK (circuit_threshold > 0),
+  consecutive_failures      integer NOT NULL DEFAULT 0,
+  circuit_opened_at         timestamptz,
+  max_order_age_hours       integer NOT NULL DEFAULT 24
+                            CHECK (max_order_age_hours > 0),
   updated_at                timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT ck_provider_accounts_rate
     CHECK (cost_currency <> 'CREDITS' OR credits_usd_rate IS NOT NULL)
@@ -575,6 +590,22 @@ pending (intent de Entrega) ──fulfill──► processing ──getOrder/web
 - Backoff: 1 m, 2 m, 5 m, 10 m, 30 m, 60 m, 120 m (tope), jitter ±20 %.
 - Estado desconocido > 24 h → alerta `PROVIDER_UNKNOWN_STATE`, se deja de sondear automáticamente y queda en cola admin. **No** se crea orden nueva.
 - **Sin botón de reintento manual** (hecho cerrado).
+- **Resiliencia (enmienda AC-RES, `spec.md` §3.9):** el backoff queda **persistido en `next_attempt_at`** y los fallos transitorios **no** consumen `attempt_no`; **interruptor por proveedor** (`provider_accounts.circuit_state`): abre tras `circuit_threshold` fallos consecutivos, el tick pausa sin llamar ni consumir intentos, sondea en `half_open` con **1** petición barata (`GET /balance` en Vemper, `GET /credits` en ZonaMovie) y cierra al recuperar; **tope de concurrencia y ritmo** (`max_concurrent_orders`, `min_interval_ms`) respetado por el tick al drenar la cola; **edad máxima** `max_order_age_hours` (24 h default) → `requires_action` + alerta dedup + **camino de reembolso** por el caso de uso de Pagos (nunca se pierde un pago); **ejecución inmediata tras el pago** con el tick de respaldo.
+
+### 8.4 Resiliencia (enmienda nueva — AC-RES de `spec.md` §3.9/§4)
+
+Base: 100 pedidos en ráfaga y proveedor caído horas, sin perder ni duplicar. Cola **en Postgres** (sin Redis/BullMQ/Python) sobre `provider_orders` + `jobs`; lotes `FOR UPDATE SKIP LOCKED` (§9.2).
+
+| Pieza | Diseño |
+|---|---|
+| **Ritmo y concurrencia por proveedor** | `provider_accounts.max_concurrent_orders` (default 5) y `provider_accounts.min_interval_ms` (default 0; absorbe el throttle `ZONAMOVIE_MIN_INTERVAL_MS` como dato, no como env). El worker de tick reclama lote ≤ 50 con `SKIP LOCKED`, y por proveedor respeta: llamadas en vuelo ≤ `max_concurrent_orders` y separación ≥ `min_interval_ms` entre llamadas. |
+| **Backoff persistido** | Exponencial 1m × 2^n (tope 120 m) + jitter ±20 % con reloj inyectable; **se escribe en `next_attempt_at` en la TX corta** tras cada fallo transitorio — un reinicio del proceso no reinicia la cola. Un transitorio no consume `attempt_no` (INV-5). |
+| **Circuit breaker por proveedor** | Columnas `circuit_state ('closed'|'open'|'half_open')`, `consecutive_failures`, `circuit_opened_at`, `circuit_threshold` (default 5). Abre tras N fallos **consecutivos** transitorios; `open` ⇒ el tick no llama y los intents quedan pausados; `half_open` ⇒ **una sola** petición de sondeo (`GET /balance` en Vemper / `GET /credits` en ZonaMovie, ambas baratas y ya en el adapter); éxito ⇒ `closed` + reset del contador; fallo ⇒ vuelve a `open` y reprograma el sondeo. Transición en TX corta con guard (`WHERE circuit_state = 'open'`) para no duplicar sondeos. |
+| **Edad máxima** | `provider_accounts.max_order_age_hours` (default 24). El tick marca intents `pending|processing|unknown` con `created_at < now() - interval` como `requires_action` + alerta dedup; la cola admin ofrece **solicitar reembolso** vía el caso de uso de Pagos (`PaymentRefundPort` / `approveRefundRequest` ya en `main`); el pedido pagado queda retenido y auditable, nunca borrado ni reintentado solo. |
+| **Saldo insuficiente** | No es fallo del breaker: la vista fail-closed (§5.3) evita la venta; los pedidos ya pagados quedan `pending` con `next_retry_at` + alerta `PROVIDER_BALANCE_LOW` y drenan al recargar, respetando el ritmo. |
+| **Disparo** | El release de Entrega ejecuta el primer `fulfill` **de inmediato** (§8.2); el tick con `SKIP LOCKED` es el respaldo para ráfagas/caídas/reinicios. |
+
+**Prueba obligatoria** (integración, BD real): escenario A — 100 pedidos pagados, proveedor simulado caído (timeout/5xx sostenido) y luego recuperado ⇒ cero pérdidas, cero duplicados, drenaje respetando ritmo y backoff; escenario B — variante con saldo agotado ⇒ ítem retenido, sin llamada, drena al recargar. Detalle de ACs en `spec.md` §4 (AC-RES-1..AC-RES-10).
 
 ---
 
@@ -663,6 +694,7 @@ pending (intent de Entrega) ──fulfill──► processing ──getOrder/web
 | `v_variant_availability` **fail-closed** (balance NULL, umbral NULL, sync `ok` > `intervalo × stale` → oculto) | 3 | Integración (la vista es SQL) |
 | `link-provider-variant` (allowlist, no persistir precio) | 2 | No |
 | `purge_provider_requests` | 2 | No |
+| **Resiliencia: ráfaga de 100** (proveedor caído → recuperado; saldo agotado → recargado; circuit breaker, edad máxima, reembolso) | 3 | **Sí** (lifecycle + circuit breaker en `order-lifecycle.ts`/domino de resiliencia) |
 
 Harness: `playnex_proveedores_test` en `playnex-pg-test` (`127.0.0.1:5433`), migraciones `0001`+`0002`+`0003`+`0007`+`0008`, transacción + rollback, pool ≤ 5. Reloj inyectable en toda la lógica de ventana/backoff (segundo eje §Tiempo). Stryker acotado a `src/features/vemper/domain/**` + `application/create-provider-order.ts` + `application/reconcile-provider-order.ts`.
 

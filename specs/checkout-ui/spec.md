@@ -137,11 +137,18 @@ Opt-out Vitest: prototipo; verify = `npm run build` + smoke DEMO10 + asserts est
 - `src/features/cart-view/components/cart-view-client.tsx`
 - `package.json` (script smoke opcional)
 - `specs/checkout-ui/**`
+- `src/lib/currency/money.ts`
+- `tests/checkout/**`
+
+> Añadido por la enmienda 1 (2026-12-10): piezas que el spec real consumía sin estar en el scope — el tipo de línea vive en `data/cart-view.types.ts` (cubierto por la enmienda 8 de Storefront) y el resumen de checkout formatea dinero con `formatCents` de `src/lib/currency/money.ts` (`checkout-order-summary.tsx:1`); `tests/checkout/**` ya corre dentro del recibo `sdd:verify` y es la red de regresión de checkout.
 
 ## Aprobación
 
 ```
-APPROVAL: PENDIENTE
+Aprobado por dev: PENDIENTE
+Gate: PENDIENTE — sellar solo con `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/checkout-ui` (lo hace el DEV, no el agente)
 ```
+
+> **Enmienda 1 (2026-12-10) — fundida desde `specs/checkout-ui/ENMIENDA-01-sello.md` (auditoría A-02; APROBADA por el dev, se funde como enmienda).** La spec no tenía línea `Aprobado por dev` y el gate la trataba como no aprobada: se deja el estado explícito **PENDIENTE** en el formato vigente. El sello real lo emite **solo el DEV**; esta sesión de enmiendas **no sella** nada.
 
 > El DEV sella con: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/checkout-ui`

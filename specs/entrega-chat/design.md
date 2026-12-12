@@ -4,7 +4,7 @@
 > Fuentes: `explore.md` + `spec.md` + `db/migrations/{0001,0002}` + `specs/{antifraude,pagos,checkout,catalogo,acceso}` + `src/` + `data/`.
 > Propose embebido en §1 (opciones + elección). Riesgo **ALTO** → plan escalonado con rollback por paso.
 > **Enmienda 3 (2026-12-08):** headers de `/pedido/:path*` delegados al `src/proxy.ts` de Storefront (sin `next.config.ts` ni duplicado); Entrega exporta `OrderDeliveryViewDTO`/lector y `OrderDeliveryViewPort` para Storefront (§3).
-> **Enmienda pendiente (2026-12-10):** `ENMIENDA-proveedores-v2.md` — puerto por proveedor (A-1), intent con `provider` real (A-2) y reconciliación con ventana corta (A-3). **PENDIENTE: NO sellar**; el contrato vigente sigue siendo el sellado.
+> **Enmienda 4 (2026-12-10, fundida):** `ENMIENDA-proveedores-v2.md` — puerto por proveedor (A-1), intent con `provider` real (A-2) y reconciliación con ventana corta (A-3). **APROBADAS por el dev e implementadas en código** (`provider-fulfillment-port.ts`, `provider-orders.ts`); el contrato de `spec.md` §"ProviderFulfillmentPort" quedó alineado al código (fuente de verdad si difieren: el código). El sello `sha256:3782b22f6731` queda invalidado; el re-sello es solo del DEV.
 
 ---
 
@@ -95,7 +95,7 @@ Catálogo cerrado (`chat/domain/action-catalog.ts`, puro):
 |---|---|---|---|
 | `create_request` | `/cuenta/soporte-garantias` (registrado) o `/pedido/[id]` (invitado) | crea `conversations` (tema `manual_request`/`order_issue`/`general`) | `note` opcional ≤ 280 |
 | `refund_request` | solicitud abierta del pedido | `PaymentRefundPort.requestRefund` ⇒ `refunds.status='requested'` | reusa `note` como `refunds.reason`; **el usuario elige el ítem** (`orderItemId` obligatorio, botones tipados — enmienda 3); invitado puede enviar `guestWhatsapp?` E.164 |
-| `close_request` | solicitud propia / admin | `status='closed'` + `closed_at` | idempotente |
+| `close_request` | solicitud propia / admin | `status='closed'` + `closed_at` + `closed_by` | idempotente; audit `chat.conversation_closed` (enmienda 6) |
 
 - **No hay `post_message`, ni `body` libre, ni `sender_type` de cliente, ni hilo.** `messages` no se lee ni se escribe (§4 bis). `messages.read_at` y `ix_messages_unread` quedan sin uso.
 - **Nota:** `conversations.note text NULL` (columna nueva en `0007`), 1..280 tras trim + NFC, rechaza `<`/`>` y caracteres de control; se renderiza como texto (nunca `dangerouslySetInnerHTML`), sin markdown. Se escribe **una vez** al crear la solicitud y es inmutable.
@@ -123,12 +123,14 @@ src/features/entrega/
     deliver-manual.ts       # acción admin
     alert-stale-manual.ts
     get-order-delivery-view.ts
+    get-item-content.ts     # enmienda 5: reveal por ítem (dueño único; AC-E19)
   data/
     orders.ts  order-items.ts  stock-units.ts  deliveries.ts
     provider-orders.ts  jobs.ts  settings.ts  audit.ts
   ports/
     provider-fulfillment-port.ts
     order-delivery-view-port.ts   # contrato que consume Storefront (sin query propio)
+    delivery-content-port.ts      # enmienda 5: reveal por ítem que consume Cuenta (sin keyring propio)
   infra/
     keyring.ts              # wrapper server-only: consume el cargador único (ver abajo)
     advisory-lock.ts
@@ -168,6 +170,8 @@ type OrderDeliveryViewPort = {
 
 Storefront implementa este puerto en su `GET /api/orders/[token]` (resuelve el token → `orderId` y delega) y en tests usa un stub con `content: null`. **No** existe un `order-delivery-view.ts` en `features/checkout` ni en `order-confirmation`: el duplicado queda prohibido (AC-E18).
 
+**Reveal por ítem (enmienda 5) — `DeliveryContentPort`.** Mismo patrón del puerto de vista, pero por ítem y para **Cuenta** (`/cuenta/giftcards`, AC-P6/AC-P6b): `ports/delivery-content-port.ts` exporta `getItemContent({ orderItemId, viewer }) → { fields }`; `application/get-item-content.ts` (server-only, dueño único) autoriza con `canRevealOrderContent` (admin **no** revela), descifra con el keyring y aplana con `flattenForView`; toda negativa es `RESOURCE_NOT_FOUND` sin filtrar existencia; rate limit por usuario con evento de seguridad; `no-store`. Cuenta consume **solo** el puerto — sin imports de `entrega/infra/keyring` ni queries propias a `deliveries` (AC-E19/AC-E19b). Implementación de referencia validada: `/root/proyectos/_parking-cuenta-u9-b/` (`delivery-content.ts` + `route.ts`).
+
 ### 3.1 Keyring (Unidad 0 — `Q-KEYRING-KEY-SOURCE` resuelto por diseño)
 
 - **Un único cargador server-only** (`src/lib/crypto/data-keyring.ts`, `import "server-only"`) es la **única** puerta a la clave; ningún otro módulo lee `PLAYNEX_DATA_KEYRING`.
@@ -194,6 +198,15 @@ ALTER TABLE conversations
 ALTER TABLE conversations
   ADD CONSTRAINT ck_conv_note_length
   CHECK (note IS NULL OR length(note) BETWEEN 1 AND 280);
+
+-- Enmienda 6 (cierre trazado): quién cerró la solicitud.
+-- 'guest' = invitado por token; userId = usuario/admin; 'system' = closeOnResolve.
+-- NULL mientras esté abierta. Aditiva: entra en 0007 (o migración aditiva si 0007 ya aplicó).
+ALTER TABLE conversations
+  ADD COLUMN closed_by text,
+  ADD CONSTRAINT ck_conv_closed_by
+  CHECK (closed_by IS NULL OR closed_by = 'guest' OR closed_by = 'system'
+         OR closed_by ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 
 ALTER TABLE store_settings
   ADD COLUMN manual_fulfillment_alert_minutes integer NOT NULL DEFAULT 20
@@ -422,7 +435,7 @@ function canCreateConversation(input: { topic; order; item; viewer }): { ok: tru
    - `skip` → nada.
    - `manual` → *claim* `pending|reserved → awaiting_manual` (guarded update).
    - `own_stock` → *claim* `pending|reserved → processing`; ver §6.2.
-   - `provider` → si `!port.isAvailable()`: `failed(PROVIDER_PORT_UNAVAILABLE)` + attention; si disponible: `INSERT provider_orders (status='pending', idempotency_key='<order_item_id>-<attempt_no>') ON CONFLICT (provider,idempotency_key) DO NOTHING` y `order_item.fulfillment_status='processing'`. **No se llama al proveedor en esta TX**: la ejecución es de Vemper (§6.4).
+   - `provider` → si `!port.isAvailable(provider)`: `failed(PROVIDER_PORT_UNAVAILABLE)` + attention; si disponible: `INSERT provider_orders (status='pending', provider=<resuelto por join A-2>, idempotency_key='<order_item_id>-<attempt_no>') ON CONFLICT (provider,idempotency_key) DO NOTHING` y `order_item.fulfillment_status='processing'`. **No se llama al proveedor en esta TX**: la ejecución es del tick del proveedor (§6.4).
 5. Recalcular estado del pedido (§5.2); `UPDATE orders SET status, completed_at, needs_attention`.
 6. `jobs.status='done'`, `finished_at=now()`.
 7. **COMMIT**. Entrega no hace ninguna llamada externa: solo deja el intent `pending`; Vemper lo ejecuta después.
@@ -465,10 +478,10 @@ sequenceDiagram
   participant DB
   participant TickV as vemper-tick (Vemper)
   participant Port as ProviderFulfillmentPort
-  TickE->>DB: TX-Release: INSERT provider_orders(pending)
+  TickE->>DB: TX-Release: INSERT provider_orders(pending) + provider por join
   DB-->>TickE: commit
   TickV->>DB: claim intent pending
-  TickV->>Port: fulfill(req, idempotencyKey, timeout)
+  TickV->>Port: fulfill(req) / reconcile(req) si ventana vencida
   alt delivered
     Port-->>TickV: {kind:delivered, content}
     TickV->>DB: provider_orders completed
@@ -483,10 +496,11 @@ sequenceDiagram
   end
 ```
 
-- `isAvailable()===false` en la TX-Release → **no** se inserta intent; ítem `failed(PROVIDER_PORT_UNAVAILABLE)` + attention.
+- `isAvailable(provider)===false` en la TX-Release → **no** se inserta intent; ítem `failed(PROVIDER_PORT_UNAVAILABLE)` + attention.
 - Timeout ⇒ `provider_orders.status='unknown'` + `retry_count++`; reintento con **la misma** `idempotency_key`. `attempt_no` solo sube tras `failed` definitivo.
-- Backoff y tope de intentos los fija Vemper (`PROVIDER_MAX_ATTEMPTS`); tras el tope → `failed` + attention + alerta.
-- El barrido de `provider_orders` reintentables es de **Vemper**, **no** del `fulfillment-tick`.
+- Backoff y tope de intentos los fija el tick del proveedor (`PROVIDER_MAX_ATTEMPTS`); tras el tope → `failed` + attention + alerta.
+- El barrido de `provider_orders` reintentables es del **tick del proveedor**, **no** del `fulfillment-tick`.
+- **Enmienda A-1/A-2/A-3 (fundida, código ya en `main`):** puerto por proveedor (`isAvailable(provider)`), intent con `provider` por join, y request con `attemptNo`/`previousAttemptAt`/`externalRef` para que el adapter **reconcilie antes de crear** cuando la ventana venció (`reconcile?` opcional en contrato, obligatoria para ZonaMovie; solo lectura, nunca crea). `unavailableProviderPort` con firma nueva; callers (`consume-release.ts`, `entrega/infra/tick.ts`) pasan el `provider` del ítem.
 - `completeProviderDelivery({ providerOrderId, content, externalOrderId, costTotalUsd })` (de esta fase) es el punto por el que Vemper entrega: ejecuta `TX-ProviderResult` y actualiza el pedido.
 
 ### 6.5 Solicitudes (antes chat)
@@ -495,8 +509,9 @@ sequenceDiagram
 |---|---|---|
 | `createRequest` | 1 TX | Validar tema/autorización + `note` (§2.6); `INSERT`; violación del unique ⇒ devolver la solicitud abierta existente (idempotente) |
 | `refundRequest` | **sin TX propia** | Validar participante + vínculo con pedido/**ítem elegido** (`orderItemId` obligatorio, enmienda 3); `PaymentRefundPort.requestRefund` (Pagos abre su TX); idempotente **conversación + ítem**; **una activa por ítem** (`uq_refunds_one_active_per_item`); si Pagos responde `REFUND_ORDER_NOT_RELEASED`, copy genérico |
-| `closeRequest` | 1 TX | `UPDATE ... WHERE id=$1 AND status='open' AND <participante>`; idempotente (0 filas ⇒ ya cerrada, sin error) |
-| `closeOnResolve` | misma TX del resolvedor | entrega manual del ítem ⇒ cierra su `manual_request`; refund `done\|rejected` ⇒ cierra la solicitud vinculada |
+| `closeRequest` | 1 TX | `UPDATE ... WHERE id=$1 AND status='open' AND <participante>`; idempotente (0 filas ⇒ ya cerrada, sin error). **Enmienda 6:** fija `closed_by` (`'guest'` \| userId \| `'system'`) y escribe `audit_log` `chat.conversation_closed` con actor + vía; repetido ⇒ sin segunda fila de audit |
+| `closeOnResolve` | misma TX del resolvedor | entrega manual del ítem ⇒ cierra su `manual_request`; refund `done\|rejected` ⇒ cierra la solicitud vinculada. **Enmienda 6:** `closed_by='system'` + audit |
+| **Terminalidad (enmienda 6)** | — | **No existe reapertura**: ninguna acción/endpoint vuelve una `closed` a `open`. Necesidad nueva ⇒ nueva conversación (sujeta a las reglas de unicidad de abiertas). UI: aviso "Solicitud cerrada" sin acciones en `/cuenta/soporte-garantias` y `/pedido/[id]`; badge `cerrada` + `closed_by` en `/admin/conversaciones` |
 | ~~`postMessage` / `autoClose`~~ | **eliminados** | No hay mensajes ni TTL (§4 bis) |
 
 **Contrato `requestRefund` (enmienda 1h + enmienda 3 «por ítem», AC-C10/AC-C13/AC-C15):**

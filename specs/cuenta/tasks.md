@@ -133,7 +133,7 @@
 | Campo | Detalle |
 |---|---|
 | **Paths** | `src/app/(cuenta)/cuenta/giftcards/page.tsx`, `src/lib/account/queries/{account-giftcards,account-delivery-content}.ts`, `src/app/api/account/deliveries/[orderItemId]/content/route.ts`, `src/features/cuenta/components/giftcards/**`, tests |
-| **Qué** | Listado sin contenido; `POST` de contenido autorizado con **`canRevealOrderContent` de Entrega** (`viewer={kind:'user',userId}`) — no un `JOIN ... o.user_id` propio; descifrado + `flattenForView` de Entrega; ≤50 filas; `no-store`; rate limit; estado derivado (no inventar “usada”) |
+| **Qué** | Listado sin contenido; `POST` de contenido vía el **puerto de Entrega** (`DeliveryContentPort.getItemContent`, enmienda 5 de `specs/entrega-chat` — AC-E19/E19b): el descifrado, `flattenForView`, la autorización `canRevealOrderContent` (`viewer={kind:'user', userId, role}`) y el rate limit viven **adentro del puerto** — Cuenta no importa `entrega/infra/keyring` ni consulta `deliveries` por su cuenta; ≤50 filas; `no-store`; estado derivado (no inventar "usada") |
 | **No** | No selecciona `content_enc` en el listado; no reimplementa descifrado ni la política de acceso |
 | **Dependencia** | **Bloque B:** requiere Entrega U2/U8 (`access-policy.ts` + `content-envelope.ts`) en el árbol (U0.5) |
 | **Tests** | Foreign item ⇒ `RESOURCE_NOT_FOUND`; payload de lista sin contenido; truncado a 50; `no-store`; rate limit; assert de que el módulo importado es el de Entrega (no hay filtro local) |

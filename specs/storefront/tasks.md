@@ -103,7 +103,7 @@
 - [ ] **T23 — Recover.** `src/app/api/orders/recover/route.ts` (Turnstile + 5/h) y página `/pedido/recuperar` con formulario accesible y lista de últimos 10. **AC:** AC-SF-19, AC-SF-25.
 - [ ] **T24 — Claim.** `src/app/api/orders/[token]/claim/route.ts` (sesión o email invitado, 10/h, idempotente). **AC:** AC-SF-20.
 - [ ] **T25 — Link.** `src/app/api/orders/[token]/link/route.ts` fail-closed `EMAIL_NOT_VERIFIED` (10/h por usuario). **AC:** AC-SF-21.
-- [ ] **T26 — CTA del PDP.** `ProductDetailClient`: `addLine({variantId, quantity, inputData, display})` + `router.push("/carrito")`; eliminar `pedidoHref`/`/pedido/${slug}` de `PurchaseBox` y `PurchaseBottomBar`; validar campos requeridos antes de agregar. **AC:** AC-SF-22, AC-SF-25.
+- [x] **T26 — CTA del PDP.** `ProductDetailClient`: `addLine({variantId, quantity, inputData, display})` + `router.push("/carrito")`; eliminar `pedidoHref`/`/pedido/${slug}` de `PurchaseBox` y `PurchaseBottomBar`; validar campos requeridos antes de agregar. **AC:** AC-SF-22, AC-SF-25. **(Enmienda 8, 2026-12-10: verificada hecha — `rg pedidoHref src/features/product-detail` → 0 resultados.)**
   - Verifica: `tests/storefront/order-access-api.test.ts` + smoke del PDP (agregar, recargar, ver carrito).
 
 **Commit U7** — pathspec: `src/app/api/orders/`, `src/app/(shop)/pedido/`, `src/features/product-detail/`, `tests/storefront/order-access-api.test.ts`.

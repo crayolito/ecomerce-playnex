@@ -5,6 +5,15 @@
 > Fuentes: `specs/vemper/explore.md` + código real de `main` (`619561d`) + hechos cerrados del pedido
 > **Aprobación DEV: PENDIENTE** · **Gate: sin sellar** · **Fase: SOLO SPEC (cero código, cero migraciones)**
 
+> **Enmiendas fundidas (sesión de enmiendas, 2026-12-10, APROBADAS por el dev):** (1) `ENMIENDA-admin-proveedores.md` — E-1 (últimas `provider_requests` en la tarjeta), E-2 (linking habilitado para proveedores con `input_schema={}`; verificación previa de Catálogo) y E-3 (disponibilidad `visible` por variante leída de la vista). (2) `ENMIENDA-01-paths.md` — sección `## Paths en scope` agregada (la spec sellada no la tenía). (3) **Nueva enmienda de resiliencia de proveedores** — AC-RES-1..AC-RES-10 (§3.9 y §4), con prueba obligatoria de 100 pedidos. El sello `sha256:39739ccaeb62` queda **invalidado** por estas fusiones; el re-sello es **solo del DEV** (`node .cursor/scripts/sdd/sdd-gate.mjs approve specs/vemper`).
+
+## Paths en scope
+
+- `src/features/vemper/**`
+- `tests/vemper/**`
+- `scripts/run-vemper-tests.mjs`
+- `docs/proveedores/**`
+
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
@@ -57,6 +66,8 @@ El riesgo real es doble compra. Todo el diseño gira alrededor de no permitirlo,
 12. **Alertas por proveedor**: saldo bajo y fallo de fulfillment, con dedup por transición. **Ocultar productos fail-closed** por proveedor (§3.4).
 13. **Migración `0008`** aditiva que crea `provider_accounts`, quita los `DEFAULT 'vemper'`, reconcilia los CHECKs con Catálogo `0003`, agrega `image_public_id`, reescribe la vista **sin literales de proveedor** y agrega la purga.
 14. **El proveedor es invisible para el cliente**: nombre, ids, texto de error y estructura no salen en DTOs ni mensajes.
+15. **Admin de proveedores (E-1/E-2/E-3 de `ENMIENDA-admin-proveedores.md`, aprobadas):** la pantalla `/admin/proveedores` agrega (a) las últimas 20 `provider_requests` por proveedor (`created_at`, `method`, `endpoint`, `status_code`, `duration_ms`, `error` redactado — **nunca** `request_payload`/`response_payload` ni credenciales), (b) el linking variante ↔ plan **habilitado para proveedores con `input_schema={}`** (ZonaMovie: `POST /lines` solo requiere `plan_id`; Vemper sigue bloqueada por NV-4 hasta verificación runtime) con la implementación íntegra del `design.md` §6, y (c) la columna `visible` del espejo leída de `v_variant_availability` con su motivo (`sin cuenta`, `cuenta deshabilitada`, `saldo desconocido`, `saldo < umbral`, `sync vencido`), resuelto por la vista — sin recalcular la regla en TS ni inventar estado si la vista y la tarjeta discrepan. **Verificación previa obligatoria (Catálogo):** confirmar que el linking no rompe su allowlist de `0003` y que consume `v_variant_availability` con la condición de saldo; sin esa confirmación U4 no arranca.
+16. **Resiliencia de proveedores (AC-RES, §3.9):** la entrega de proveedor sobrevive ráfagas y caídas largas sin perder ni duplicar pedidos: cola en Postgres sobre las tablas existentes, ritmo/concurrencia por proveedor, backoff persistido, interruptor (circuit breaker) por proveedor, edad máxima con camino de reembolso, y el comprador siempre ve "procesando", nunca un error técnico.
 
 ### Should
 
@@ -228,7 +239,26 @@ Verificado contra el documento (v2 de esta spec):
 
 ### 3.8 Contenido de la entrega
 
-`completeProviderDelivery` sella `buildProviderEnvelope(content)` → `{ v:1, kind:"provider", result }` y `flattenForView` lo aplana a filas `{label, value}` para el cliente. **No hace falta cambiar nada** para ZonaMovie: el adapter entrega `result = { usuario, clave, servidor, enlaces }` (o la lista de campos que el proveedor devuelva) y el lector existente lo muestra. Las credenciales se **cifran** con el keyring de Entrega; nunca se guardan en claro ni viajan al cliente antes de `delivered`.
+`completeProviderDelivery` sella `buildProviderEnvelope(content)` → `{ v:1, kind:"provider", result }` and `flattenForView` lo aplana a filas `{label, value}` para el cliente. **No hace falta cambiar nada** para ZonaMovie: el adapter entrega `result = { usuario, clave, servidor, enlaces }` (o la lista de campos que el proveedor devuelva) y el lector existente lo muestra. Las credenciales se **cifran** con el keyring de Entrega; nunca se guardan en claro ni viajan al cliente antes de `delivered`.
+
+---
+
+### 3.9 Resiliencia de proveedores (enmienda fundida, reglas RES-1..RES-10)
+
+Base de aceptación (encargo del dev): hasta **100 pedidos** a un proveedor en ráfaga de minutos y un proveedor caído **horas**, sin perder ni duplicar ninguno. Sin Redis, sin BullMQ, sin Python: la cola es **Postgres sobre lo que ya existe** (`provider_orders` como cola de intents + `jobs` outbox existente para alertas/notificaciones), lotes con `FOR UPDATE SKIP LOCKED` (ya usado en el tick de §9.2).
+
+| # | Regla |
+|---|---|
+| **RES-1** | **Cola en Postgres** (outbox existente, `provider_orders` + `jobs`): un solo mecanismo, sin Redis/BullMQ/Python. El tick de proveedor reclama lotes con `SELECT ... FOR UPDATE SKIP LOCKED` (lote ≤ 50, patrón §9.2) — dos workers nunca toman el mismo intent. |
+| **RES-2** | **Tope de concurrencia y ritmo por proveedor, configurables**: `provider_accounts` gana columnas `max_concurrent_orders integer NOT NULL DEFAULT 5` y `min_interval_ms integer NOT NULL DEFAULT 0` (el throttle ya existe en el cliente de ZonaMovie con `ZONAMOVIE_MIN_INTERVAL_MS`; se unifica como configuración por proveedor en BD). |
+| **RES-3** | **Backoff exponencial con jitter persistido en `next_attempt_at`** (columna existente, `schema.sql:892`): base 1 m × 2^n con tope 120 m, jitter ±20 % con reloj inyectable; se escribe en la TX corta posterior a cada intento fallido. Errores **transitorios** (timeout/5xx/429) **no consumen intentos de negocio**: `attempt_no` solo avanza tras `failed` definitivo (INV-5 vigente). |
+| **RES-4** | **Interruptor por proveedor (circuit breaker)** en `provider_accounts`: `circuit_state text NOT NULL DEFAULT 'closed'` (`closed|open|half_open`), `consecutive_failures integer NOT NULL DEFAULT 0`, `circuit_opened_at timestamptz`. Abre tras **N fallos consecutivos** (`circuit_threshold integer NOT NULL DEFAULT 5`, configurable); abierto ⇒ el tick **no llama** al proveedor y pausa (`next_attempt_at` intacta); sondea con **1 petición** barata (`half_open`: `GET /balance` en Vemper, `GET /credits` en ZonaMovie); al recuperar, cierra y drena. |
+| **RES-5** | **Edad máxima configurable** (`max_order_age_hours integer NOT NULL DEFAULT 24`): un intent `pending|processing|unknown` más viejo que eso pasa a **"requiere acción"** (estado `requires_action` + alerta dedup) con **camino de reembolso**: la cola admin muestra la acción "solicitar reembolso" que usa `PaymentRefundPort.requestRefund`/el caso de uso de Pagos (mismo camino AC-C10 de `specs/entrega-chat`); nunca se pierde un pago: queda retenido, visible y auditable. |
+| **RES-6** | **Reconciliar antes de reintentar** (INV-15 vigente): si la ventana de idempotencia del proveedor pudo vencer, el reintento reconcilia primero (`GET /lines` por `notes`, scan paginado en ZonaMovie) — jamás crea a ciegas tras una caída. |
+| **RES-7** | **Saldo insuficiente = no se vende**: `v_variant_availability` ya oculta la variante fail-closed (§3.4). Los pedidos **ya pagados** con saldo agotado quedan **retenidos, no perdidos**: intent `pending` con `next_retry_at` + alerta `PROVIDER_BALANCE_LOW`; al recargar saldo, drenan respetando el ritmo. |
+| **RES-8** | **El comprador ve "procesando"**, nunca un error técnico: `orders.status='fulfilling'` (o ítem `processing`), DTO cliente sin internos del proveedor (INV-14, AC-V-32 vigentes); el copy es el existente de entrega en curso. |
+| **RES-9** | **Ejecución inmediata tras el pago** con el tick de respaldo: el release de Entrega dispara el primer `fulfill` tan pronto el intent está `pending` (camino §8.2), y el tick `FOR UPDATE SKIP LOCKED` es el respaldo para ráfagas y caídas — no se espera al cron. |
+| **RES-10** | **Webhook documentado de Vemper** (verificado en `docs/proveedores/vemper-api.md` §7): `POST /webhooks` registra `{url, secret}` (**el `secret` es obligatorio enviarlo**: si se omite el proveedor genera uno que no conocemos); firma `X-Webhook-Signature: sha256=<hex>` HMAC-SHA256 (quitar el prefijo `sha256=` antes de comparar); **la doc se contradice sobre qué se firma** (body crudo vs re-serializado) y **no documenta URL de verificación de webhook ni endpoint de prueba**: se implementa body crudo (INV-6) y la verificación de firma queda como **verificación runtime pendiente** (NV-6, §8) — con el primer webhook real o con la orden de prueba de §8. |
 
 ---
 
@@ -256,6 +286,21 @@ Verificado contra el documento (v2 de esta spec):
 - **AC-V46** Sin el permiso *Ver credenciales de líneas* (`GET /me`), el proveedor queda `enabled=false`, sus variantes ocultas y `POST /lines` no se intenta (nunca se cobra para un ítem que no se podría entregar).
 - **AC-V47** Los planes de prueba se identifican por `is_trial: true` de `GET /plans`; no se publican al público y sólo se usan para demos controladas.
 
+### Resiliencia (enmienda nueva, AC-RES)
+
+- **AC-RES-1** Ráfaga de **100 pedidos pagados** contra un proveedor: los 100 quedan como intents `pending` (uno por `order_item_id`, `uq_provider_orders_one_live`), **ninguna llamada HTTP dentro de TX** (INV-1); el drenaje usa el tick `FOR UPDATE SKIP LOCKED` respetando `max_concurrent_orders` y `min_interval_ms` de ese proveedor — sin pérdida ni duplicado (test de integración con proveedor simulado).
+- **AC-RES-2** **Prueba obligatoria de resiliencia** (integración, BD real `playnex_proveedores_test`): escenario A — 100 pedidos pagados con el proveedor simulado **caído** (timeout/5xx sostenido): cero pérdidas, cero duplicados, todos con backoff persistido en `next_attempt_at`; el proveedor **se recupera** y el drenaje completa los 100 respetando el ritmo configurado. Escenario B — variante con **saldo agotado**: el ítem queda retenido `pending` + alerta `PROVIDER_BALANCE_LOW`, **no** se llama al proveedor, y al recargar el saldo drena; la variante nunca vuelve a venderse con saldo bajo (vista fail-closed).
+- **AC-RES-3** **Errores transitorios no consumen intentos de negocio**: tras N timeouts/5xx/429 consecutivos, `attempt_no` del intent **no** avanzó y la `idempotency_key` lógica no cambió (INV-5); el backoff crece exponencialmente con jitter y queda **persistido** en `next_attempt_at` (test con reloj inyectable: secuencia 1m, 2m, 4m… tope 120m).
+- **AC-RES-4** **Interruptor por proveedor (circuit breaker)**: tras `circuit_threshold` fallos consecutivos el circuito abre (`circuit_state='open'`), el tick **no llama** al proveedor y los intents quedan pausados (sin perder su lugar en la cola); pasa a `half_open` y sondea con **una sola** petición barata (`GET /balance` / `GET /credits`); al recuperarse cierra (`closed`, `consecutive_failures=0`) y el drenaje se reanuda. Media apertura con un solo sondeo concurrente (advisory lock o guard).
+- **AC-RES-5** **Edad máxima** (`max_order_age_hours`, default 24): un intent que la excede pasa a `requires_action` + alerta dedup, **sin** borrarse ni reintentarse solo; en la cola admin aparece el camino de reembolso (acción que delega en el caso de uso de Pagos); nunca un error técnico al comprador. Test: intent viejo ⇒ `requires_action`; reembolso solicitado ⇒ fila auditable y sin segunda entrega (reconciliar antes de crear, siempre).
+- **AC-RES-6** **Tope de concurrencia y ritmo por proveedor**: con `max_concurrent_orders=1`, dos workers simultáneos dejan **a lo sumo 1** llamada en vuelo hacia ese proveedor (test de concurrencia); `min_interval_ms` se respeta entre llamadas sucesivas (unificación del throttle de ZonaMovie); ambos configurables por fila en `provider_accounts`.
+- **AC-RES-7** **Reconciliar antes de reintentar** tras caída: un intent con intento previo y ventana de idempotencia vencida **reconcilia primero** (INV-15/AC-V39 vigentes); una línea ya creada antes de la caída se **adopta**, nunca se crea segunda.
+- **AC-RES-8** **Saldo insuficiente = no se vende** (vista fail-closed vigente) y los pedidos ya pagados con saldo agotado quedan **retenidos** (`pending` + `next_retry_at` + alerta), drenando al recargar; nunca se cancelan ni se pierden.
+- **AC-RES-9** **El comprador ve "procesando"**: durante ráfaga, caída o circuito abierto, el DTO del cliente muestra el estado de entrega en curso; ningún texto técnico del proveedor llega al cliente (INV-14) y `orders.status` no baja a error por una caída transitoria del proveedor.
+- **AC-RES-10** **Webhook de Vemper según doc verificada** (`docs/proveedores/vemper-api.md` §7): el registro del webhook exige enviar el `secret` (si se omite, el proveedor genera uno desconocido ⇒ quedamos ciegos a las firmas); la firma es `X-Webhook-Signature: sha256=<hex>` (HMAC-SHA256, quitar prefijo antes de comparar); **la doc no documenta URL de verificación ni endpoint de prueba del webhook** ⇒ la verificación de firma queda como verificación runtime (NV-6) con el primer webhook real, sin asumir el esquema.
+
+> Consolidación (2026-12-10): la enmienda vive en §3.9 como reglas RES-1..RES-10 y acá como AC-RES-1..AC-RES-10 (vista verificable, una a una). La ejecución inmediata + tick de respaldo (RES-9) se verifica dentro de AC-RES-1 (prueba de ráfaga: primer `fulfill` antes del siguiente tick). No existe AC-RES-11.
+
 ### Heredados de la v1 (vigentes, ajustados a multi-proveedor)
 
 - **AC-V1…AC-V4** (cliente HTTP: timeouts, 429 con misma clave, clasificación, sin secretos) — aplican **por proveedor**.
@@ -265,8 +310,6 @@ Verificado contra el documento (v2 de esta spec):
 - **AC-V21…AC-V25** (webhook/sondeo, sólo proveedores con webhook; el sondeo aplica a todos) — vigentes.
 - **AC-V26/AC-V27** (alertas) — **reinterpretados por proveedor**: una alerta por transición **de ese** proveedor.
 - **AC-V28** (purga 90 días), **AC-V29…AC-V31** (migración aditiva, CHECKs, orden con `0003`) — vigentes.
-
----
 
 ## 5. Contrato de errores (RFC 9457)
 
@@ -314,8 +357,7 @@ De **Vemper**: `NV-1…NV-7` siguen abiertos tal como en la v1.
 
 | Unidad | Depende de | ¿Arranca? |
 |---|---|---|
-| **U1** `0008` (provider_accounts + vista + checks) | — | **SÍ** |
-| **Z2** cliente ZonaMovie (`X-API-Key`) | — | **SÍ** |
+| **U1** `0008` (provider_accounts + vista + checks) | — | **SÍ** || **Z2** cliente ZonaMovie (`X-API-Key`) | — | **SÍ** |
 | **Z3** sync de planes/bouquets + créditos | — | **SÍ** |
 | **Z4** crear línea con `Idempotency-Key` + reconciliación | — | **SÍ** |
 | **Z5** sondeo/reconciliación de líneas | — | **SÍ** |
@@ -325,6 +367,7 @@ De **Vemper**: `NV-1…NV-7` siguen abiertos tal como en la v1.
 | **U5** ejecutar intent Vemper | **NV-1**, **NV-2** | **NO** |
 | **U6** webhook/sondeo Vemper | **NV-1/3/6/7** | **NO** |
 | **U7** alertas/cola admin | U3+U5+U6 | Parcial (la parte de saldo/conectividad sí) |
+| **U9** resiliencia (AC-RES, enmienda nueva) | U1 + U4/Z4 | **SÍ** (cola en Postgres, breaker, edad máxima, prueba de 100) |
 
 ### Orden propuesto: **ZonaMovie primero**
 
@@ -339,12 +382,14 @@ De **Vemper**: `NV-1…NV-7` siguen abiertos tal como en la v1.
 | Módulo | Exigencia |
 |---|---|
 | Idempotencia / no doble compra | happy + concurrencia + reintento + **mutation** |
+| **Resiliencia (AC-RES, enmienda nueva)** | **100 pedidos caído→recuperado** (cero pérdidas/duplicados, ritmo respetado) + saldo agotado + breaker + edad máxima + **mutation** |
 | **Reconciliación de ventana corta** | reloj congelado: dentro/fuera de ventana, línea encontrada/no encontrada + **mutation** |
 | Estados desconocidos | timeout, 5xx, 429, webhook duplicado, `GET` de confirmación + **mutation** |
 | Firma de webhook | válida/inválida/longitud distinta/timing-safe + **mutation** |
 | Sync single-flight **por proveedor** | dos corridas concurrentes → una ejecuta + invariante "nunca publica" |
 | Disponibilidad fail-closed | matriz por proveedor: sin fila, `enabled=false`, saldo NULL, umbral NULL, saldo < umbral, sync viejo |
 | Costo en créditos | paridad `créditos × tasa` (half-up 4) + tasa cambiada no reescribe precios |
+| **Resiliencia: ráfaga de 100** (proveedor caído → recuperado; saldo agotado → recargado) | 3 — cero pérdidas, cero duplicados, drenaje con ritmo **medido** en el test, comprador siempre "procesando" | **Sí** (lifecycle + circuit breaker) |
 
 BD de tests: `playnex_proveedores_test` en el Postgres local `playnex-pg-test` (`127.0.0.1:5433`), migraciones reales `0001`+`0002`+`0003`+`0007`+`0008`, transacción + rollback. Prohibidos mocks en producción.
 
@@ -372,7 +417,17 @@ Ninguna otra deuda nueva: los tres diferidos tienen motivo, dueño y disparador;
 
 ---
 
-## 11. Aprobación
+## 11. Paths en scope
+
+- `src/features/vemper/**`
+- `tests/vemper/**`
+- `scripts/run-vemper-tests.mjs`
+
+> Agregado por `ENMIENDA-01-paths.md` (auditoría A-03, fundida 2026-12-10): la spec sellada no tenía sección `## Paths en scope` y el gate solo cubría los paths de la señal (`src/features/payment*/**`), dejando los 4 archivos del proveedor sin respaldo de spec. Al aplicarla, el `sha256` del sello se recalcula (re-sello solo del DEV).
+
+---
+
+## 12. Aprobación
 
 ```
 Aprobación DEV: PENDIENTE

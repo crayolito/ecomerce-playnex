@@ -203,11 +203,11 @@ Residual (no bloquea): tope horario exacto de contraseñas, límite por minuto e
 
 ---
 
-## U4 — Linking admin de variantes (**BLOQUEADA por NV-4**)
+## U4 — Linking admin de variantes (**desbloqueada para proveedores con `input_schema={}` — enmienda E-2 aprobada**)
 
-**Precondición:** NV-4 verificado; U1 + U3 aplicadas.
+**Precondición:** U1 + U3 aplicadas; **verificación previa de Catálogo** (allowlist `0003` no rota + consumo de `v_variant_availability` con condición de saldo). Para **Vemper** sigue bloqueada por NV-4 (sus recargas piden campo por producto) hasta verificarlo con evidencia; para **ZonaMovie** el hallazgo de la enmienda desbloquea: `POST /lines` solo requiere `plan_id` ⇒ `input_schema = {}`.
 **Archivos:** `application/link-provider-variant.ts`, `data/provider-variants.ts`, UI `src/features/vemper/components/*` + `src/app/(admin)/admin/proveedores/**`.
-**AC:** AC-V11 … AC-V14.
+**AC:** AC-V11 … AC-V14 + E-1/E-2/E-3 (spec §Must-15).
 
 | # | Tarea |
 |---|---|
@@ -221,6 +221,9 @@ Residual (no bloquea): tope horario exacto de contraseñas, límite por minuto e
 | 4.8 | Test: el monto derivado **no** se persiste; ninguna columna de precio cambia por linking. |
 | 4.9 | `input_schema` mapeado a las keys verificadas en NV-4. |
 | 4.10 | **Tomar la pantalla `/admin/proveedores`** hoy mock (`src/features/admin/components/admin-proveedores-view.tsx` + `adminMocks.suppliers`): reemplazar `AdminSupplier` inventado por datos reales de `provider_accounts`/`provider_sync_runs`. Coordinar con Admin (su spec la declara fuera de su scope y la referencia acá). Retirar el mock en el mismo PR, no dejarlo al lado. |
+| 4.11 | **E-1 (enmienda aprobada):** últimas 20 `provider_requests` por proveedor en la tarjeta (`ORDER BY created_at DESC LIMIT 20`; columnas `created_at`, `method`, `endpoint`, `status_code`, `duration_ms`, `error` redactado). **AC-E1.1** el DTO serializado no contiene cuerpos de request/response ni valores de credencial (test serializa y busca `username`, `password`, `m3u`). **AC-E1.2** costo O(1) query por proveedor, sin N+1. |
+| 4.12 | **E-2 (enmienda aprobada):** permitir linking solo para proveedores con `input_schema={}`; rechazo explícito de montos y de `own_stock`/`manual_chat`; precio derivado no persistido; baja (`provider_variant_id = null`) vuelve la variante a `manual_chat` sin precio huérfano. |
+| 4.13 | **E-3 (enmienda aprobada):** columna `visible` del espejo leída de `v_variant_availability` con el motivo (`sin cuenta`, `cuenta deshabilitada`, `saldo desconocido`, `saldo < umbral`, `sync vencido`) resuelto por la vista; sin lógica nueva en TS (**AC-E3.1**) y sin inventar estado si la vista y la tarjeta discrepan (**AC-E3.2**). |
 
 ---
 
@@ -285,8 +288,25 @@ Residual (no bloquea): tope horario exacto de contraseñas, límite por minuto e
 
 ---
 
-## U8 — Cierre: suite, mutation y verificación
+## U9 — Resiliencia de proveedores (enmienda nueva — AC-RES)
 
+**Precondición:** U1 aplicada (`provider_accounts`); tick de Z4/V6 operativo.
+**Archivos:** `data/provider-accounts.ts` (columnas nuevas), `application/retry-pending-orders.ts`, `application/pause-provider.ts` (breaker), cola admin (`components`), `tests/vemper/provider-resilience.test.ts`.
+**AC:** AC-RES-1 … AC-RES-10.
+
+| # | Tarea |
+|---|---|
+| 9.1 | Columnas en `provider_accounts` (migración aditiva en la unidad `0008` correspondiente): `max_concurrent_orders` (default 5), `min_interval_ms` (default 0), `max_order_age_hours` (default 24), `circuit_state` (`closed|open|half_open`, default `closed`), `consecutive_failures` (default 0), `circuit_opened_at`, `circuit_threshold` (default 5). |
+| 9.2 | Drenaje con tope: reclamar lote `FOR UPDATE SKIP LOCKED`; por proveedor, llamadas en vuelo ≤ `max_concurrent_orders` y separación ≥ `min_interval_ms`; sin Redis/BullMQ/Python. |
+| 9.3 | Backoff exponencial (1m × 2^n, tope 120 m) + jitter ±20 % **persistido en `next_attempt_at`**; transitorio no consume `attempt_no` (INV-5). |
+| 9.4 | Circuit breaker: abre tras `circuit_threshold` fallos consecutivos; `open` pausa llamadas; `half_open` sondea con **1** petición (`GET /balance` / `GET /credits`) con guard de single-flight; cierra al recuperar. Transición en TX corta con guard `WHERE circuit_state=…`. |
+| 9.5 | Edad máxima: intents que exceden `max_order_age_hours` → `requires_action` + alerta dedup; cola admin con acción "solicitar reembolso" que delega en el caso de uso de Pagos; nunca borrado ni reintento automático. |
+| 9.6 | **Prueba obligatoria** (integración, BD real): A) 100 pedidos pagados, proveedor simulado caído → recuperado: cero pérdidas, cero duplicados, drenaje respetando el ritmo; B) variante con saldo agotado: ítem retenido, sin llamada, drena al recargar. |
+| 9.7 | **Mutation** sobre el dominio puro del breaker/backoff (`domain/retry-policy.ts` o equivalente aislado) y guard de no-doble-compra tras caída. |
+
+---
+
+## U8 — Cierre: suite, mutation y verificación
 **Precondición:** U1–U7 completas en la rama de apply.
 
 | # | Tarea |
@@ -305,9 +325,10 @@ Residual (no bloquea): tope horario exacto de contraseñas, límite por minuto e
 ```
 U0 (Vemper: verificación) ─┬─► U1 ─► Z1 ─► Z2 ─► Z3 ─► Z4 ─► Z5   ◄── ZonaMovie primero
                             │
-                            └─► U2 ─► U3 ─┬─► U4 (NV-4)
+                            └─► U2 ─► U3 ─┬─► U4 (E-2: input_schema={})
                                           ├─► U5 (NV-1/2)
-                                          └─► U6 (NV-1/3/6/7)
+                                          ├─► U6 (NV-1/3/6/7)
+                                          └─► U9 (resiliencia AC-RES)
                                               └─► U7 ─► U8
 ```
 

@@ -22,7 +22,8 @@
    - `claim` responde **404 `ORDER_NOT_FOUND`** (el código real de `order-access.ts`), sin filtrar existencia (AC-SF-20).
    - Headers por **`src/proxy.ts`** (Next 16, verificado en `node_modules/next/dist/docs`), matcher con `/pedido/:path*`, `/checkout/pago/:path*`, `/api/orders/:path*` + rutas con token de Cuenta (AC-SF-18).
 4. **Sello del gate**: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/storefront` — **solo el dev**, no el agente.
-5. **Enmienda 7 (2026-12-10) — pendiente de decisión y re-sello:** `link` pasa a leer `emailVerified` del read-model de Cuenta (`AccountSettingsDTO` vía `loadAccountSettings`) en vez de esperar a Acceso; Acceso queda sellado y sin cambios. El dev aprueba la enmienda y re-sella el gate antes de implementarla.
+8. **Enmienda 8 (2026-12-10, fundida de `ENMIENDA-01-paths-y-t26.md` — aprobada):** globs `data/*` corregidos a archivos exactos en `spec.md` §Paths (el gate descartaba `data/cart-view*`, `data/checkout-pago*` y `data/order-confirmation*` por anchos) y **T26 marcada hecha** con evidencia (`rg pedidoHref src/features/product-detail` → 0 resultados). Sello invalidado; re-sello solo del DEV.
+9. **Enmienda 7 (2026-12-10) — pendiente de decisión y re-sello:** `link` pasa a leer `emailVerified` del read-model de Cuenta (`AccountSettingsDTO` vía `loadAccountSettings`) en vez de esperar a Acceso; Acceso queda sellado y sin cambios. El dev aprueba la enmienda y re-sella el gate antes de implementarla.
 
 ## Alcance de la feature
 

@@ -629,24 +629,21 @@ SELECT oi.id AS order_item_id, oi.product_title, oi.quantity,
 `POST /api/account/deliveries/[orderItemId]/content`:
 
 ```ts
-// Autorización: política de Entrega, no un filtro propio de Cuenta (AC-P6b).
-const order = await loadOrderForReveal(orderItemId);           // { userId, accessTokenHash }
-if (!canRevealOrderContent(order, { kind: "user", userId }))    // src/features/entrega/domain/access-policy.ts
-  throw new BusinessError(RESOURCE_NOT_FOUND);                  // 404, sin filtrar existencia
+// Enmienda "reveal por ítem" (AC-E19/AC-E19b de specs/entrega-chat): Cuenta consume
+// el puerto sellado de Entrega — sin query propio a deliveries ni keyring local.
+import type { DeliveryContentPort } from "@/features/entrega/ports/delivery-content-port";
+
+const result = await deliveryContentPort.getItemContent({
+  orderItemId,
+  viewer: { kind: "user", userId: session.userId, role: session.role }, // firma real de access-policy (AC-P6b)
+});
+// result.fields → Array<{ label, value }> ya aplanado y truncado (≤50/2000) por el dueño.
 ```
 
-```sql
-SELECT d.content_enc, d.source
-  FROM deliveries d
- WHERE d.order_item_id = $1 AND d.status = 'delivered'
- LIMIT 1;
-```
-
-- **Autorización primero, query después:** `canRevealOrderContent(order, viewer)` es la **única** regla (dueño por `user_id`, o token de pedido en el flujo de invitado). Cuenta **no** reimplementa `o.user_id = $1`: si Entrega cambia la política (p. ej. permitir token aunque haya sesión), Cuenta la hereda. `viewer` es `{kind:'user', userId}` porque aquí siempre hay sesión.
-- **Dependencia de apply:** si `canRevealOrderContent`/`flattenForView` aún no existen (Entrega U2 sin cerrar), U9 **se bloquea**, no se sustituye por un filtro ad-hoc (ver §14 y `tasks.md` U0.4).
-- Descifrado con el keyring de Entrega y aplanado con su `flattenForView` (allowlist). Si esa función no está exportada ⇒ **RECONCILIAR** (no reimplementar el descifrado).
-- Límites: ≤ 50 filas, `label` ≤ 80, `value` ≤ 2000; truncar y marcar `truncated`.
-- `no-store`, `RESOURCE_NOT_FOUND` si no hay fila.
+- **La autorización, el descifrado y el aplanado son de Entrega (dueño único `application/get-item-content.ts`):** `canRevealOrderContent` (admin ⇒ `RESOURCE_NOT_FOUND`), keyring y `flattenForView` viven adentro del puerto; Cuenta **no** reimplementa ni importa `features/entrega/infra/keyring` (antes: "descifrado con el keyring de Entrega" — reemplazado por el puerto, AC-E19b). Toda negativa del puerto es `RESOURCE_NOT_FOUND` (404) sin filtrar existencia.
+- **Dependencia de apply:** el puerto lo define `specs/entrega-chat` (AC-E19); Cuenta lo implementa/cablea en su U9 una vez fusionada esa enmienda (deuda §18.2 resuelta por la enmienda 5 de Entrega).
+- Límites garantizados por el dueño: ≤ 50 filas, `label` ≤ 80, `value` ≤ 2000; truncar y marcar `truncated` adentro del puerto.
+- `no-store`, `RESOURCE_NOT_FOUND` si no hay fila (lo decide el puerto).
 
 ### 10.5 `/cuenta/billetera` — `account-wallet.ts`
 
