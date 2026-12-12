@@ -117,7 +117,7 @@ export function validateProviderItem(item: ProviderItemInput): ProviderItemValid
         reasons.push(reason("INPUT_SCHEMA_REQUIRED_MISSING", `input_schema.${key}`));
       }
     }
-  } else if (parsed.fields.length > 0) {
+  } else if (item.provider === "zonamovie" && parsed.fields.length > 0) {
     // ZonaMovie entrega credenciales propias: no hay datos que pedir al comprador.
     reasons.push(reason("INPUT_SCHEMA_INVALID", "input_schema"));
   }
