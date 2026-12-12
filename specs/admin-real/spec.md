@@ -1,11 +1,12 @@
-# Spec — Admin real (productos, clientes, soporte) + chat invitado + soporte A-4 + C-4
+# Spec — Admin real (productos, clientes con moderación, soporte, FX) + chat invitado + A-4 + C-4
 
 > Feature: `admin-real` · Repo: PlayNexStore `ecommerce` · Fecha: 2026-12-12
 > Base: `main` al 2026-12-12. Evidencia del repo en `specs/admin-real/explore.md`.
 > **Estado: PENDIENTE DE APROBACIÓN DEL DEV. Esta fase NO pasa a apply.**
 > Esta sesión solo escribe artefactos en `specs/admin-real/`. No toca `src/**`, `db/migrations/**`, `db/schema.sql` ni `sdd-gate`.
-> Fuentes leídas: `docs/auditoria/INFORME-2.md` (§A-1, A-2, A-3, A-4, C-4, G-4), `specs/admin`, `specs/entrega-chat`, `specs/cuenta`, `specs/catalogo`, `specs/admin-proveedores`, y el repo (código citado abajo).
-> BD de benchmark: `playnex_admin_real_test` en `playnex-pg-test` (`127.0.0.1:5433`), DSN en `reports/mutation/local-pg.env`. **Datos sintéticos; no es producción.**
+> **Ajuste 2026-12-12 (sesión de spec en `spec/admin-real`):** (a) FX entra al alcance con UI de publicación y antigüedad + política de tasa vencida; (b) Clientes incluye moderación (suspender/reactivar y autorizar/revocar revendedor, `specs/admin` AC-CLI-3..7); (c) la migración no fija número; (d) se conserva D7 (invitado sin cierre ni reembolso en v1); (e) el alcance supera el umbral de ~60 AC → §15 propone partirlo en dos specs. **Sigue sin sellar.**
+> Fuentes leídas: `docs/auditoria/INFORME-2.md` (§A-1, A-2, A-3, A-4, C-4, G-4), `specs/admin`, `specs/entrega-chat`, `specs/cuenta`, `specs/catalogo`, `specs/admin-proveedores`, `specs/e1-secretos-reposo` (reserva de migraciones), y el repo (código citado abajo).
+> BD de benchmark histórico: `playnex_admin_real_test`; BD de esta sesión de ajuste: `playnex_adminreal_test` en `playnex-pg-test` (`127.0.0.1:5433`), DSN en `reports/mutation/local-pg.env`. **Datos sintéticos; no es producción.**
 
 ---
 
@@ -73,6 +74,20 @@ Además, `TurnstileSlot` recibe `showError={errorMessage === "CAPTCHA_FAILED"}`:
 - `ix_users_created_at_id` ya existe (`0009_admin_indexes.sql`) y está justificado por `specs/admin`.
 - Falta `ix_orders_admin_keyset` (G-4/G-5, 100k pedidos): **fuera de esta spec**, dueño `specs/admin`; se reporta en §9.
 
+### 1.7 FX — sin tasa publicada no hay checkout, aunque los precios sean manuales
+
+- **El gate es incondicional.** `quoteOrder` carga la última tasa **antes** de resolver cualquier línea y falla con `FX_RATE_MISSING` (503) si `exchange_rates` está vacía (`quote-order.ts:66-68`). `createOrder` hace lo mismo pre-TX con `freezeFxRateToBob` (`create-order.ts:222`; `fx-freeze.ts:8-10`). El resolver solo necesita FX cuando la moneda del costo difiere del slot (`price-resolver.ts:118-129`), pero el checkout no distingue “precio manual” de “derivado”.
+- **La falla está probada con precios manuales.** Los tests siembran variantes `price_client_bob_mode='manual'` y, sin fila en `exchange_rates`, esperan `FX_RATE_MISSING` y cero escrituras (`tests/storefront/quote-order.test.ts:118-150`; `tests/checkout/create-order.test.ts:142-185`). No es una hipótesis: es el comportamiento actual.
+- **El backend A-FX ya existe y está probado; solo falta la superficie.** `publishFxRateAction`/`listFxRatesAction` (`fx-actions.ts:6-12`) usan `fxPublishSchema` (`rate` string `^\d{1,8}(\.\d{1,6})?$`, `note` 1..200; `catalog-schemas.ts:25,199-202`), `catalog.fx.publish` con `before/after` de tasa e invalidación `fx` (`catalog-admin-commands.ts:100-105`), INSERT append-only con trigger (`0001_baseline.sql:124-136`) y tests nivel 3 (`tests/catalogo/admin-catalog.test.ts:690-756`). El historial devuelve 20 filas (`FX_HISTORY_LIMIT`, `catalog-admin-ops.ts:32,445-455`).
+- **No hay UI.** El único rastro en pantalla es el banner “Tipo de cambio no cargado” de `/admin/configuracion` (`admin-config-view.tsx:126-130`), que manda a “Catálogo y precios” —una pantalla que no existe— y `ConfigOverview` ya trae `fx {rate, createdAt}` y `fxMissing` (`settings.ts:12-18,60-76`). `admin-config-ownership.tsx:11` ya declara a Catálogo como dueño del FX.
+- **El deploy ya exige una tasa.** `0004_checkout.sql:1-38` falla la migración si no hay tasa USD→BOB. El bloqueo real no es “no hay dónde guardarla”, sino que después del deploy no hay forma de **actualizarla** desde el Admin.
+
+### 1.8 Clientes — la moderación está especificada, pero no existe en código
+
+- `specs/admin` AC-CLI-3..7 (sellada 2026-12-10) fija `UPDATE users` con guardas, `revokeAllSessions`, auditoría sin PII y códigos `USER_NOT_FOUND` / `USER_ACTION_NOT_ALLOWED` / `RESELLER_STATE_INVALID`. El apply de esa spec **no** implementó esas acciones: no hay comando, action ni query de `users` en `features/admin`.
+- El esquema ya lo soporta: `users.role`/`status`/`reseller_authorized_by`/`reseller_authorized_at`, `ck_reseller_authorized`, `ck_reseller_not_self` (`db/schema.sql:1182-1203`). `evaluateSessionRow` ya rechaza `status !== 'active'` y un reseller sin autorización (`session-policy.ts:17-30`). `revokeAllSessions` existe y se usa en Cuenta (`revoke-all-sessions.ts:7-18`).
+- **Por qué no alcanza con solo lectura:** el precio de revendedor sale de los slots `price_reseller_*` del resolver (`price-resolver.ts:44-67`), y `reseller_discount_pct` **no participa** del cálculo (los `order_items` lo insertan en `0`: `create-order.ts:353`; `admin-config-ownership.tsx:11` lo lista como perilla de Catálogo). Sin una forma de convertir un cliente en `reseller`, esos slots son inalcanzables y la perilla queda muerta. La operación es de tres columnas, no una feature nueva.
+
 ---
 
 ## 2. Objetivos / No objetivos
@@ -86,14 +101,16 @@ Además, `TurnstileSlot` recibe `showError={errorMessage === "CAPTCHA_FAILED"}`:
 5. Cerrar A-4: canales reales en `/soporte` y `/pedido`, sin `TU_NUMERO` ni “chat en vivo” falso, y retirar el código muerto asociado.
 6. Cerrar C-4: los formularios de Cuenta mapean `code` a copy; nunca `detail`.
 7. Medir con `EXPLAIN (ANALYZE, BUFFERS)` las listas y agregar **solo** el índice demostrado.
+8. Cerrar el bloqueo de FX: UI para publicar la tasa USD→BOB, ver su antigüedad e historial, sin editar/borrar; política de tasa vencida declarada.
+9. Dar moderación real a `/admin/clientes`: suspender/reactivar (revoca sesiones) y autorizar/revocar revendedor (revoca sesiones e invalida precios), con las guardas y códigos de `specs/admin` AC-CLI-3..7.
 
 ### No objetivos
 
 - Proveedores/Vemper (`specs/admin-proveedores`): fuera.
-- FX, redondeo, márgenes y precios derivados (Catálogo A-FX/A-8): fuera; se reporta impacto.
+- Redondeo, márgenes y precios derivados (Catálogo A-8): fuera; se reporta impacto. **FX entra solo como UI de publicación/antigüedad**; no se cambia el resolver, la conversión ni la congelación de `orders.fx_rate_to_bob`.
 - Antifraude (cola, listas, settings): fuera; se reporta impacto.
 - Pedidos, reembolsos, dashboard, inventario: fuera.
-- Auth/sesión: fuera; `requireAdmin`/`getSession` ya existen y se consumen.
+- Auth/sesión: no se reimplementa. `getSession`/`requireAdmin` se consumen; las mutaciones de rol/estado de clientes **sí** son de esta spec porque usan `revokeAllSessions` y no existe otra pantalla dueña.
 - Mensajes libres, adjuntos, notificaciones, emails: fuera.
 - Eliminar clientes, “marcar pagado”, editar pedidos: prohibido por `specs/admin`; no se reintroduce.
 
@@ -105,7 +122,7 @@ Además, `TurnstileSlot` recibe `showError={errorMessage === "CAPTCHA_FAILED"}`:
 |---|---|---|
 | **D1** | Soporte real = `conversations` + `refunds`. **No** se crea tabla `tickets` ni se resucita el mock. | No existe `tickets`; el contrato de Entrega-Chat ya cubre el caso. |
 | **D2** | `/admin/soporte` y `/admin/tickets` redirigen a `/admin/conversaciones`; el sidebar dice “Soporte” y apunta a la bandeja real. Se elimina `AdminSoporteView` y su data mock. | Una sola fuente de verdad; evitar dos pantallas de soporte. |
-| **D3** | `/admin/clientes` es **solo lectura** en este ciclo. Suspender/reactivar/autorizar revendedor quedan en `specs/admin` (AC-CLI-3..7), que ya los especificó y cuyo apply no los implementó. | No duplicar auth/roles; “sacar el mock” no exige mutaciones nuevas. Si el dev las quiere en este ciclo, se abre una unidad aparte. |
+| **D3** | `/admin/clientes` es listado real **con moderación** en este ciclo: suspender/reactivar y autorizar/revocar revendedor. Se implementan las reglas de `specs/admin` AC-CLI-3..7 (ya especificadas; su apply no las hizo) **sin re-especificarlas**: mismas guardas, mismos códigos, misma auditoría. | Sin una forma de convertir un cliente en `reseller`, los slots `price_reseller_*` son inalcanzables y `reseller_discount_pct` queda muerta. `users.status` ya se evalúa en `getSession` (`session-policy.ts:27`), así que suspender tiene efecto real en cuanto existe la acción. |
 | **D4** | La lista de productos **no muestra precio**. Las variantes muestran su configuración de slots (`manual`/`derived`), no un importe calculado. | `list_price` es legado; el precio real sale del resolver/FX (Catálogo). Mostrar un número inventado viola Anti-invención. |
 | **D5** | El CRUD de producto no expone proveedor, comisión, SKU ni stock; no hay borrado masivo. La variante de proveedor es solo lectura y enlaza a Proveedores. | `assertVariantPolicy` lo prohíbe; el stock es de Inventario; el borrado masivo no existe. |
 | **D6** | `deleteCategory` mantiene el contrato actual: permite soft-delete **aunque haya productos**; no se agrega guarda `CATALOG_CONFLICT`. La UI muestra `productCount` y advierte que esos productos quedarán sin categoría. | El test vigente `A2: producto con categoría válida...` (`tests/catalogo/admin-catalog.test.ts:350`) fija ese comportamiento; cambiarlo no fue pedido y obligaría a tocar un assert existente. Los productos conservan `category_id` y `listProducts` los muestra como “Sin categoría” al hacer el join con `deleted_at IS NULL`. |
@@ -115,10 +132,13 @@ Además, `TurnstileSlot` recibe `showError={errorMessage === "CAPTCHA_FAILED"}`:
 | **D10** | Productos y soporte paginan por **offset**; clientes por **keyset** `(created_at DESC, id)` — el mismo orden que fija `specs/admin` AC-CLI-1 y el índice `ix_users_created_at_id`. | Medido: productos 5–8 ms a 10k; conversaciones 0,06 ms y offset 10k 1,75 ms; clientes keyset 0,06 ms. No se agrega complejidad no demostrada. |
 | **D11** | A-4 usa `store_settings` como única fuente; `NULL` = canal oculto. Se elimina el canal mock “Chat en vivo”. | Ya implementado en `/soporte`; el placeholder es el único dato falso. |
 | **D12** | C-4 usa un mapeo local `code → copy` en `features/cuenta/lib/account-error-copy.ts`; código conocido del mapa → copy específico, resto (incluido `INTERNAL_ERROR`) → genérico. Nunca `detail` ni `defaultTitleForCode` (ese es copy de admin). | `detail` es de negocio, no para el usuario (`error-contract`); el copy de Cuenta es de producto, no técnico. |
-| **D13** | No se agregan códigos de error. Se reutilizan `PRODUCT_NOT_FOUND`, `CATEGORY_NOT_FOUND`, `VARIANT_NOT_FOUND`, `CATALOG_CONFLICT`, `VARIANT_POLICY_VIOLATION`, `CHAT_*`, `CURRENT_PASSWORD_INVALID`, `PASSWORD_POLICY_VIOLATION`, `TOKEN_INVALID`, `CAPTCHA_FAILED`, `RATE_LIMITED`, `UNAUTHENTICATED`, `INTERNAL_ERROR`. | Evita ampliar el catálogo sin necesidad. |
-| **D14** | Migración **0017** aditiva: solo `ix_conversations_admin_keyset (created_at DESC, id DESC)`, con `down` que la elimina. Sin columnas ni backfill. | EXPLAIN demuestra el Sort; no se toca el esquema canónico. |
+| **D13** | Se agregan **solo** `USER_NOT_FOUND` (404), `USER_ACTION_NOT_ALLOWED` (403) y `RESELLER_STATE_INVALID` (409), ya nombrados por `specs/admin` AC-CLI-3..7. El resto se reutiliza: `PRODUCT_NOT_FOUND`, `CATEGORY_NOT_FOUND`, `VARIANT_NOT_FOUND`, `CATALOG_CONFLICT`, `VARIANT_POLICY_VIOLATION`, `CHAT_*`, `CURRENT_PASSWORD_INVALID`, `PASSWORD_POLICY_VIOLATION`, `TOKEN_INVALID`, `CAPTCHA_FAILED`, `RATE_LIMITED`, `UNAUTHENTICATED`, `INTERNAL_ERROR`, `VALIDATION_FAILED`. | La moderación necesita distinguir 404 / 403 / 409; reutilizar `RESOURCE_NOT_FOUND`/`ACCESS_NOT_ALLOWED` perdería el contrato ya fijado por `specs/admin`. No se agrega `FX_RATE_STALE` en v1 (D18). |
+| **D14** | Migración aditiva: solo `ix_conversations_admin_keyset (created_at DESC, id DESC)`, con `down` que la elimina. **No se fija número:** se usa el **siguiente libre** en `db/migrations/` al momento del apply. Reserva conocida: E-1 (`specs/e1-secretos-reposo`) ocupa `0017` y `0018` en su rama. | La numeración es un recurso compartido; fijar `0017` colisiona con E-1. El contenido es lo que importa, no el número. |
 | **D15** | Se extrae `maskEmail` a `src/lib/pii/mask-email.ts` y lo consumen admin y chat. | La bandeja de soporte expone email; si el usuario está anonimizado debe enmascararse sin invertir dependencias feature→feature. |
 | **D16** | La verificación de UI es por build + datos/acciones nivel 3 + chequeos estáticos + recorrido manual en navegador; no se introduce RTL/Playwright en este ciclo. | El repo no tiene infraestructura de tests de componentes; inventarla sería más riesgo que valor. La deuda se declara. |
+| **D17** | La UI de FX vive en `/admin/configuracion` como tarjeta “Tipo de cambio USD→BOB”: tasa vigente, antigüedad, formulario de publicación e historial. Consume `publishFxRateAction`/`listFxRatesAction` y `ConfigOverview.fx`; **no** re-especifica el contrato A-FX de Catálogo. | `ConfigOverview` ya trae `fx {rate, createdAt}` (`settings.ts:12-18,60-76`), la página ya muestra el banner de tasa faltante (`admin-config-view.tsx:126-130`) y `admin-config-ownership.tsx:11` ya declara a Catálogo como dueño. Evita una ruta nueva y un mock más. |
+| **D18** | Política de tasa vencida **v1 (recomendada): blanda**. La UI marca `Vigente ≤24h`, `Revisar 24–72h`, `Vencida >72h`; el checkout sigue usando la última tasa publicada y **no** se agrega un fail nuevo. La política dura (bloquear `quoteOrder`/`createOrder` con `FX_RATE_STALE` y un `fx_max_age_hours` configurable) queda como decisión del dev en §15, no en v1. | `exchange_rates` es append-only y no tiene `expires_at`; `orders.fx_rate_to_bob` se congela por pedido (`create-order.ts:222-290`). Un fail nuevo sin perilla ni copy propio convertiría una decisión de negocio en un apagón de checkout; la UI ya permite publicar y el banner hace visible el riesgo. |
+| **D19** | Las mutaciones de clientes corren por `runAdminMutation` (sesión→admin→rate limit→Zod→TX+audit), con `SELECT ... FOR UPDATE` y guardas server-side; reutilizan `revokeAllSessions` (`revoke-all-sessions.ts:7-18`). El rol revendedor se marca en `users` (`role`, `reseller_authorized_by/at`); **no** se toca el pricing: los slots `price_reseller_*` del resolver son la fuente. | Mismo patrón que catálogo; auditoría y rate limit ya existen. `reseller_discount_pct` no se usa en el resolver y los `order_items` lo insertan en `0` (`create-order.ts:353`). No se inventa un mecanismo de descuento nuevo. |
 
 ---
 
@@ -127,7 +147,8 @@ Además, `TurnstileSlot` recibe `showError={errorMessage === "CAPTCHA_FAILED"}`:
 ### Must (go-live del Admin real)
 
 - **Productos**: listado real paginado, búsqueda y filtros server-side; alta/edición/soft-delete; portada por `public_id`; variantes (listar/crear/editar/deshabilitar); categorías (listar/crear/editar/eliminar, con aviso de productos).
-- **Clientes**: listado real solo lectura, keyset, filtros `q`/`role`/`status`, enmascarado de anonimizados.
+- **Clientes**: listado real, keyset, filtros `q`/`role`/`status`, enmascarado de anonimizados; **moderación**: suspender/reactivar (revoca sesiones) y autorizar/revocar revendedor (revoca sesiones e invalida precios).
+- **FX**: tarjeta en `/admin/configuracion` con tasa vigente, antigüedad (`≤24h` / `24–72h` / `>72h`), publicación append-only e historial (20 filas); sin editar/borrar.
 - **Soporte**: sidebar y redirects a `/admin/conversaciones`; bandeja real con filtros `status`/`topic`/`q` exacto, paginación offset, total, y cierre de solicitud abierta; sin tickets inventados.
 - **Invitado**: contacto real y panel de solicitudes (listar + crear `order_issue`) en `/pedido/[token]`.
 - **A-4**: `/soporte` y `/pedido` con canales reales; eliminar `TU_NUMERO`, `SUPPORT_EMAIL` de ejemplo y el canal “Chat en vivo”.
@@ -146,7 +167,7 @@ Además, `TurnstileSlot` recibe `showError={errorMessage === "CAPTCHA_FAILED"}`:
 - Reembolso por ítem desde la vista del invitado.
 - Búsqueda parcial por email/código en soporte (`pg_trgm`).
 - Mensajes/respuestas en la solicitud.
-- Mutaciones de clientes (suspender/revendedor).
+- Política de FX dura (bloquear checkout con tasa vencida): ver §15, no v1.
 - Eliminar variante (no hay acción; solo deshabilitar).
 
 ### Out (explícito, con dueño)
@@ -175,8 +196,8 @@ Ver §12.
 | 12 | `listVariantsAction` | `variant-actions.ts:14` | (i) | Drawer de variantes |
 | 13 | `linkProviderVariantAction` | `vemper/actions/link-provider-variant.ts:11` | (ii) proveedores | `specs/admin-proveedores`; `assertVariantPolicy` bloquea desde catálogo |
 | 14 | `registerProviderAction` | `vemper/actions/register-provider.ts:11` | (ii) | `specs/admin-proveedores` |
-| 15 | `publishFxRateAction` | `admin/actions/fx-actions.ts:6` | (iii) catálogo | A-FX de `specs/catalogo`; el dev excluyó A-6/A-8 |
-| 16 | `listFxRatesAction` | `fx-actions.ts:10` | (iii) | Ídem |
+| 15 | `publishFxRateAction` | `admin/actions/fx-actions.ts:6` | (i) en scope | Tarjeta FX en `/admin/configuracion`; contrato A-FX consumido |
+| 16 | `listFxRatesAction` | `fx-actions.ts:10` | (i) | Historial de la misma tarjeta |
 | 17 | `updateSettingsAction` | `settings-actions.ts:6` | (iii) | `price_rounding_step` (A-8), excluido |
 | 18 | `readSettingsAction` | `settings-actions.ts:10` | (iii) | Ídem |
 | 19 | `readFraudSettingsAction` | `antifraud-actions.ts:6` | (iii) antifraude | `specs/antifraude`; settings ya se editan en `/admin/configuracion` |
@@ -189,9 +210,11 @@ Ver §12.
 | 26 | `addFraudBlockedDomainAction` | `antifraud-actions.ts` | (iii) | Ibídem |
 | 27 | `removeFraudBlockedDomainAction` | `antifraud-actions.ts` | (iii) | Ibídem |
 
-**Conteo:** 12 en scope · 2 proveedores · 13 catálogo/FX/antifraude.
+**Conteo:** 14 en scope · 2 proveedores · 11 catálogo/FX/antifraude.
 
-> La lectura nueva de clientes (`listCustomersAction`, §6.2) **no** estaba en el inventario de 27: es una acción nueva, no huérfana, y nace consumida por la pantalla. No altera el conteo.
+> Acciones **nuevas** (no estaban en las 27 huérfanas y nacen consumidas por la pantalla): `listCustomersAction`, `setCustomerStatusAction`, `setCustomerResellerAction` (§6.2/§7.2). No alteran el conteo de huérfanas.
+>
+> A-FX entra **solo como UI** (D17): se consumen las dos acciones y el contrato de Catálogo; no se re-especifica el resolver, la conversión ni la congelación.
 
 ---
 
@@ -232,15 +255,21 @@ Ver §12.
 - Eliminar: confirmación; si `productCount > 0`, la confirmación advierte “N productos quedarán sin categoría” y el server hace el soft-delete igual (D6). No se promete una guarda que no existe.
 - El selector de categoría del producto usa esta misma data.
 
-### 6.2 `/admin/clientes` (RSC + isla de solo lectura)
+### 6.2 `/admin/clientes` (RSC + isla de lectura y moderación)
 
 - Página `force-dynamic`; `searchParams`: `q`, `role`, `status`, `cursor`.
 - Llama una nueva capa `listCustomers(adminDeps, input)` (patrón `listOrders`): Zod estricto, `runAdminRead`, keyset `(created_at DESC, id)`, `limit 25`, cursor `${createdAt}|${id}`.
-- Columnas: Nombre, Email, Rol, Estado, Registro, Último ingreso, Gastado BOB, Gastado USD (Should).
+- Columnas: Nombre, Email, Rol, Estado, Registro, Último ingreso, Gastado BOB, Gastado USD (Should), Acciones.
 - Email: completo para usuarios normales; si `anonymized_at IS NOT NULL`, `maskEmail` y badge “Anonimizado”. Nombre: `full_name` o “Sin nombre”.
 - Filtros server-side; “Siguiente” con `nextCursor`; “Primera página” limpia cursor; no hay “Anterior” (keyset).
-- Sin acciones de fila, sin borrar, sin checkbox masivo.
-- `grep` de `users` en `features/admin` deja de ser vacío (nueva query), pero **no** se expone `phone`, `password_hash` ni tokens.
+- **Acciones por fila** (visibles solo si la fila no es admin, no es el propio actor, no está anonimizada ni eliminada; el servidor vuelve a validar):
+  - `Suspender` (si `status=active`) / `Reactivar` (si `status=suspended`): confirmación que explica que suspender **cierra todas las sesiones** del usuario. Llama `setCustomerStatusAction({userId,status})`.
+  - `Hacer revendedor` (si `role=customer` y `status=active`) / `Quitar revendedor` (si `role=reseller`): confirmación que explica que se cierran sesiones y se recalculan precios con el otro audiencia. Llama `setCustomerResellerAction({userId,reseller})`.
+  - Al `ok:true`: toast + `router.refresh()`; la fila se re-renderiza desde la DB (sin estado local optimista). Error: `code` + `correlationId` (admin), nunca `detail`.
+- El RSC pasa `actorUserId` (el admin de la sesión) a la isla solo para ocultar acciones no permitidas; **la autorización real es del servidor**.
+- Sin borrar usuarios, sin checkbox masivo, sin editar email/rol a mano. El rol `admin` no se asigna desde esta pantalla.
+- `grep` de `users` en `features/admin` deja de ser vacío (nueva query + 2 comandos), pero **no** se expone `phone`, `password_hash` ni tokens.
+- **Nota de pricing:** el rol `reseller` no aplica un porcentaje; habilita los slots `price_reseller_*` del resolver. `reseller_discount_pct` no se usa en el cálculo (ver §1.8); la UI no promete “descuento del X%”.
 
 ### 6.3 `/admin/conversaciones` (RSC + botón cliente)
 
@@ -297,6 +326,29 @@ Ver §12.
 | `INTERNAL_ERROR` / desconocido | “No pudimos completar la operación. Probá de nuevo en unos minutos.” |
 
 - Prohibido renderizar `problem.detail`, `problem.title` o el `code` al usuario final.
+
+### 6.7 FX — `/admin/configuracion`, tarjeta “Tipo de cambio USD→BOB”
+
+**Lectura**
+- El RSC de `/admin/configuracion` ya recibe `ConfigOverview.fx {rate, createdAt}|null` y `fxMissing`; agrega `listFxRatesAction()` (historial, 20 filas) y pasa ambos a la isla.
+- Componente nuevo `AdminFxCard` (`"use client"`) dentro de la página existente. **No hay ruta nueva.**
+- Muestra la tasa vigente (string `numeric(14,6)`), su `createdAt` exacto, la antigüedad calculada en **servidor** (`now - createdAt`; nunca el reloj del cliente), el badge de estado y la `note`.
+- Sin tasa: “Sin tasa publicada”; se mantiene el banner existente y el formulario queda habilitado.
+- Historial: tabla `rate`, `note`, `created_at`, orden DESC, máximo 20 (`FX_HISTORY_LIMIT`); solo lectura. No se muestra `created_by` (UUID) ni se ofrece editar/borrar.
+
+**Publicación**
+- Formulario: `rate` (texto decimal con el mismo regex de `fxPublishSchema`; el input **no** convierte a float), `note` opcional (1..200). Submit `publishFxRateAction({rate,note})`.
+- Éxito: se antepone la fila nueva, toast, se actualizan “vigente” y antigüedad, y `router.refresh()` para que dashboard/config la reflejen.
+- Error: `code` + `correlationId` (admin), `fields.rate` si aplica; nunca `detail`.
+- Append-only: no hay “editar” ni “borrar”; cambiar la tasa es publicar una fila nueva.
+
+**Antigüedad y política (D18)**
+- Helper puro `fxFreshness(createdAt, now)` en `src/features/admin/lib/fx-freshness.ts`: `{state:"fresh"|"review"|"stale", ageHours}` con cortes en **24 h** y **72 h**; testeado en los bordes exactos.
+- `fresh`: “Vigente (hace X h)”; `review`: “Revisar (hace X h)”; `stale`: “Vencida (hace X h)”. El color no es el único indicador: texto + `aria-label`.
+- **v1 no bloquea checkout:** `quoteOrder`/`createOrder` siguen usando la última tasa. La política dura (fail `FX_RATE_STALE` + `fx_max_age_hours` configurable) queda en §15; si el dev la elige, este helper y la guarda son el único lugar a cambiar.
+- La antigüedad se calcula con el reloj del servidor; no se recalcula en el browser.
+
+**Por qué acá y no en `/admin/productos` (D17):** `ConfigOverview` ya carga la tasa, la página ya muestra el banner de “no cargado” y la ownership card ya declara a Catálogo como dueño. Crear `/admin/catalogo` solo para una tarjeta sería superficie nueva sin dueño.
 
 ---
 
@@ -388,7 +440,22 @@ type CustomerRowDTO = {
 };
 ```
 
-Salida `{items, nextCursor, total}`. SQL: `WHERE deleted_at IS NULL` + filtros; keyset `(created_at < $c) OR (created_at = $c AND id > $id)` (orden `created_at DESC, id ASC`); `LIMIT limit+1`; `spent*` con subquery `sum(total)` por `currency` y estados `paid|fulfilling|completed`. No `phone`, no `password_hash`, no tokens.
+Salida `{items, nextCursor, total}`. SQL: `WHERE deleted_at IS NULL` + filtros; keyset `(created_at < $c) OR (created_at = $c AND id > $id)` (orden `created_at DESC, id ASC`); `LIMIT limit+1`; `spent*` con subquery `sum(total)` por `currency` y estados `paid|fulfilling|completed`. No `phone`, no `password_hash`, no tokens. El page pasa `actorUserId` a la isla para ocultar acciones; el DTO no cambia.
+
+**Moderación** — 2 comandos nuevos, mismo patrón que catálogo:
+
+```ts
+type CustomerStatusInput = { userId: string; status: "active" | "suspended" };
+type CustomerResellerInput = { userId: string; reseller: boolean };
+// setCustomerStatusAction / setCustomerResellerAction
+// => { ok:true, data:{ userId, role, status, resellerAuthorizedAt } }
+```
+
+- **Servidor:** `runAdminMutation` (sesión → admin → rate limit → Zod `userId` UUID → TX mutación + `audit_log`). Dentro de la TX: `SELECT id, role, status, deleted_at, anonymized_at FROM users WHERE id=$1 FOR UPDATE`; sin fila → `USER_NOT_FOUND` (404); `id=actor` o `role='admin'` o `deleted_at/anonymized_at` no nulos → `USER_ACTION_NOT_ALLOWED` (403).
+- **Estado:** suspender solo desde `active`; reactivar solo desde `suspended`; estado no esperado → `USER_ACTION_NOT_ALLOWED`. Suspender ejecuta `revokeAllSessions(userId,{client})` en la misma TX; reactivar no restaura sesiones.
+- **Revendedor:** autorizar solo desde `role='customer' AND status='active'`; `UPDATE role='reseller', reseller_authorized_by=actor, reseller_authorized_at=now()`. Revocar solo desde `role='reseller'`; `UPDATE role='customer', reseller_authorized_by=NULL, reseller_authorized_at=NULL` + `revokeAllSessions`. Estado no esperado → `RESELLER_STATE_INVALID` (409). Las constraints `ck_reseller_authorized`/`ck_reseller_not_self` son la última red.
+- **Auditoría:** `admin.user.suspend|reactivate|reseller_authorize|reseller_revoke`, `entityType="user"`, `before/after` **solo** `{role,status,reseller_authorized_at}`; nunca email, nombre ni teléfono. Autorizar/revocar invalidan `catalog:price` (cambia la audiencia de precio).
+- **No** se borra el usuario, no se cambia el email y no se asigna `admin`.
 
 ### 7.3 Soporte
 
@@ -430,21 +497,41 @@ type AdminConversationFilters = {
 | `CHAT_RATE_LIMITED` | Invitado | “Esperá un minuto y volvé a intentar.” |
 | `CHAT_CONVERSATION_CLOSED` | Admin | “La solicitud ya está cerrada.” |
 | `CHAT_NOT_PARTICIPANT` | Invitado/Admin | “No tenés acceso a esta solicitud.” (sin distinguir existencia) |
+| `USER_NOT_FOUND` | Admin clientes | “El usuario ya no existe.” |
+| `USER_ACTION_NOT_ALLOWED` | Admin clientes | “No podés moderar a este usuario (admin, vos mismo, anonimizado o eliminado).” |
+| `RESELLER_STATE_INVALID` | Admin clientes | “El usuario no está en el estado requerido para esa acción.” |
 | `CURRENT_PASSWORD_INVALID` etc. | Cuenta | §6.6 |
 | `INTERNAL_ERROR` | Todas | genérico + `correlationId` solo en admin; en cliente, genérico |
+
+### 7.6 FX
+
+Contrato **existente** que la UI consume sin re-especificar (A-FX de Catálogo):
+
+```ts
+type FxPublishInput = { rate: string; note?: string }; // fxPublishSchema estricto
+type FxRateRow = { id: string; rate: string; note: string | null; created_at: string };
+```
+
+- `publishFxRateAction(input)` → `{ok:true,data:FxRateRow}`; INSERT append-only, audit `catalog.fx.publish`, invalida `fx`+`price`, rate limit 30/min (`runAdminMutation`).
+- `listFxRatesAction()` → `FxRateRow[]` (20, `created_at DESC, id DESC`).
+- `ConfigOverview.fx` sigue siendo `{rate,createdAt}|null`; no se agrega `created_by` al DTO.
+- La UI no envía `base_currency`/`quote_currency` (fijos USD→BOB) ni `created_by`; el rate viaja como string, nunca como float.
+- Si el dev elige la política dura (§15), el contrato agrega `FX_RATE_STALE` y `store_settings.fx_max_age_hours`; **no** se implementa en v1.
 
 ---
 
 ## 8. Seguridad
 
-- **Autorización**: las páginas admin heredan el guard del layout; además, cada acción pasa por `runAdminMutation`/`runAdminRead` (401/403). La nueva lectura de clientes usa `runAdminRead`; el cierre de soporte valida admin en el route (viewer `admin`). No hay chequeo solo-cliente.
-- **IDOR/BOLA**: el invitado lista/crea solo con el token del pedido; la UI no manda IDs internos. En `POST /api/chat/conversations` el `orderId` del body se **ignora** cuando el viewer es invitado (el pedido sale del token); `orderItemId` solo se acepta en `manual_request` y `createRequest` valida que pertenezca al pedido del token. Para `order_issue` no se usa ningún ID del body.
-- **PII**: allowlist estricta. Clientes sin `phone`; emails enmascarados si `anonymized_at`; soporte sin hashes/tokens; productos sin costos. No se loguean tokens ni emails completos.
-- **Valores del servidor**: precio, estado y rol nunca vienen del cliente; el catálogo ya lo garantiza. La UI no calcula precios.
+- **Autorización**: las páginas admin heredan el guard del layout; además, cada acción pasa por `runAdminMutation`/`runAdminRead` (401/403). La nueva lectura de clientes usa `runAdminRead`; las 2 mutaciones de moderación y la publicación de FX pasan por `runAdminMutation`; el cierre de soporte valida admin en el route (viewer `admin`). No hay chequeo solo-cliente.
+- **Moderación de clientes (IDOR/BOLA + TOCTOU)**: el `userId` llega del cliente, pero el servidor hace `SELECT ... FOR UPDATE` y aplica las guardas por fila (`id<>actor`, `role<>'admin'`, `deleted_at/anonymized_at IS NULL`, estado esperado). Dos acciones concurrentes sobre el mismo usuario serializan por el lock; la segunda ve el estado nuevo y devuelve 409/403, no duplica audit. Suspender/revocar revoca sesiones en la misma TX (`revokeAllSessions`), así que no queda una sesión válida por una carrera.
+- **FX**: publicar es admin-only, rate limit 30/min, Zod estricto y solo INSERT; no hay endpoint de UPDATE/DELETE y el trigger de la tabla los rechaza. El `rate` no se acepta como float ni se recalcula en el cliente.
+- **IDOR/BOLA (invitado)**: el invitado lista/crea solo con el token del pedido; la UI no manda IDs internos. En `POST /api/chat/conversations` el `orderId` del body se **ignora** cuando el viewer es invitado (el pedido sale del token); `orderItemId` solo se acepta en `manual_request` y `createRequest` valida que pertenezca al pedido del token. Para `order_issue` no se usa ningún ID del body.
+- **PII**: allowlist estricta. Clientes sin `phone`; emails enmascarados si `anonymized_at`; soporte sin hashes/tokens; productos sin costos; FX sin `created_by` en el DTO. El `audit_log` de moderación guarda **solo** `{role,status,reseller_authorized_at}` (sin email/nombre). No se loguean tokens ni emails completos.
+- **Valores del servidor**: precio, estado y rol nunca vienen del cliente; el catálogo ya lo garantiza. La UI no calcula precios. La tasa FX se publica como string validado por Zod, no se deriva de un cálculo del browser.
 - **XSS**: `note` se renderiza como texto; no `dangerouslySetInnerHTML`. Los nombres/slugs se escapan por React.
-- **CSRF**: se reutilizan endpoints same-origin con cookies `SameSite`; los POST nuevos no existen (solo se consumen los actuales). El cierre usa `fetch` JSON/sin body same-origin.
-- **Rate limit**: creación 10/min, cierre 30/min (existentes). Es en memoria (C-3): multi-instancia lo evade; **deuda declarada**, no se arregla acá.
-- **Auditoría**: catálogo ya audita (`catalog.*`); cierre audita `chat.conversation_closed`; no se agregan eventos sin necesidad. No se audita lectura.
+- **CSRF**: las mutaciones nuevas son **Server Actions same-origin** (mismo mecanismo que catálogo/config); no se agregan Route Handlers POST. El cierre de soporte reutiliza el endpoint actual con el route de Next y cookie `SameSite`.
+- **Rate limit**: creación de solicitud 10/min y cierre 30/min (existentes); **toda** mutación admin (catálogo, FX, moderación) comparte 30/min por actor (`runAdminMutation`). Es en memoria (C-3): multi-instancia lo evade; **deuda declarada**, no se arregla acá.
+- **Auditoría**: catálogo audita `catalog.*`; FX `catalog.fx.publish`; moderación `admin.user.*`; cierre `chat.conversation_closed`. Mutación y audit van en la misma TX. No se audita lectura.
 - **Categoría**: sin guarda nueva; el soft-delete con productos es el contrato actual (D6). La UI advierte y el listado muestra “Sin categoría” para los productos cuyo `category_id` apunta a una categoría borrada.
 - **Caché**: `force-dynamic` en las páginas con sesión/token; APIs con `no-store` ya existentes.
 - **Secretos**: ninguno nuevo. `CLOUDINARY_CLOUD_NAME` es público; no se usa `API_SECRET` en la UI.
@@ -455,7 +542,7 @@ type AdminConversationFilters = {
 
 ### 9.1 Migración
 
-`db/migrations/0017_entrega_chat_inbox_index.sql` (aditiva):
+`db/migrations/<siguiente_libre>_entrega_chat_inbox_index.sql` (aditiva). **No se fija número:** al momento del apply se usa el siguiente libre. Reserva conocida: E-1 (`specs/e1-secretos-reposo`) ocupa `0017` y `0018` en su rama (`0017_webhook_events_redaccion.sql`, `0018_webhook_events_contract.sql`); si ya están en `main`, esta será `0019`.
 
 ```sql
 -- migrate:up
@@ -533,12 +620,16 @@ DROP INDEX IF EXISTS ix_conversations_admin_keyset;
 | Variantes create/update/list | 3 (existente) | Slots manual/derivado, costo par, política de proveedor, `provider_*` read-only |
 | `deleteCategory` | 3 (existente) | Soft-delete con productos sigue permitido (contrato vigente); no se agrega guarda |
 | `listCustomers` | 3 (nuevo) | Keyset sin huecos/duplicados, filtros, masking de anonimizado, `spent*`, allowlist |
+| `setCustomerStatus` / `setCustomerReseller` | 3 (nuevo) + mutation (Stryker admin si cubre los comandos) | Guardas (self/admin/anonimizado/eliminado/estado), `revokeAllSessions` en la misma TX, constraints `ck_reseller_*`, audit allowlist, authz/rate limit, concurrencia (segunda acción 403/409, sin doble audit) |
 | `listAdminRequestsPage` + filtros + close | 3 (nuevo/extendido) | `status/topic/q` exacto, total, orden con `id`, cierre idempotente, audit, no PII |
+| `fxFreshness` | 2 (unit puro) | Cortes exactos 24 h/72 h, `now` inyectado, fecha inválida => `stale`, sin reloj del browser |
+| `publishFxRateAction` + tarjeta FX | 3 (existente A-FX + wiring) | Publicar inserta/audita/invalida; la tarjeta muestra antigüedad e historial y no ofrece editar/borrar |
+| Regresión FX con precios manuales | 3 (existente, se conserva) | Sin tasa + variante `manual` => `FX_RATE_MISSING` (503); publicada la tasa => quote/create OK |
 | Invitado crear/listar | 3 (existente + UI data path) | Token válido, token ajeno, token inválido, duplicado open, rate limit |
 | `accountErrorCopy` | 2 (unit puro) | Cada código del mapa; desconocido => genérico; nunca `detail` |
 | `buildSupportChannels` | 2 (unit puro) | WhatsApp/email presentes, `NULL` oculta, dígitos normalizados |
 | Páginas RSC / islas | build + manual | `npm run build`, typecheck, lint, recorrido con sesión admin |
-| Migración 0017 | 3 | `pg_indexes` contiene el índice; `down` lo elimina |
+| Migración (siguiente libre) | 3 | `pg_indexes` contiene el índice; `down` lo elimina |
 
 ### 10.2 Chequeos estáticos (grep) en verify
 
@@ -548,16 +639,20 @@ DROP INDEX IF EXISTS ix_conversations_admin_keyset;
 - `rg "Chat en vivo|próximamente" src/app/(shop)/soporte src/features/support` => 0.
 - `rg "dangerouslySetInnerHTML" src/features/chat/components src/features/entrega/components` => 0.
 - `rg "providerVariantId|commission" src/features/admin/components/admin-products-view.tsx` => 0.
+- `rg "reseller_discount_pct|descuento del" src/features/admin/components/admin-customers-view.tsx` => 0 (la UI no promete un porcentaje).
+- `rg "created_by|password_hash|phone" src/features/admin/components/admin-customers-view.tsx src/features/admin/components/admin-fx-card.tsx` => 0.
+- `rg "FX_RATE_STALE|fx_max_age_hours" src` => 0 en v1 (solo si el dev elige la política dura).
 
 ### 10.3 Manual (navegador, datos de la BD de sesión)
 
 1. Admin: crear producto, recargar, verlo; editar; crear variante manual y derivada; deshabilitar; crear categoría; intentar borrar categoría con producto; borrar producto.
-2. Clientes: buscar por email/nombre; filtrar rol/estado; ver email enmascarado de un anonimizado; “Siguiente”.
+2. Clientes: buscar por email/nombre; filtrar rol/estado; ver email enmascarado de un anonimizado; “Siguiente”. Suspender a un cliente de prueba y comprobar que su sesión previa deja de servir; reactivar. Hacer revendedor y verificar que el catálogo le cotiza con los slots `reseller`; quitar revendedor y verificar que vuelve a cliente y su sesión se revoca.
 3. Soporte: sidebar; filtros; abrir/cerrar solicitud; ver cerrada sin acción.
 4. Invitado: `/pedido/<token>` en incógnito; ver contacto real; abrir solicitud; recargar y verla; token inválido => 404 genérica; sesión iniciada => link a Cuenta.
 5. `/soporte`: WhatsApp/email reales; sin “Chat en vivo”; con settings null, estado vacío.
-6. Cuenta: contraseña incorrecta, política, token vencido, captcha; nunca ver `detail`.
-7. Móvil 360px y teclado: foco, labels, `aria-live` de errores/éxito.
+6. FX: publicar una tasa; ver “Vigente”, el `created_at` y el historial; publicar otra y ver el cambio; intentar `0`/texto y ver el error por campo; no debe existir “editar” ni “borrar”.
+7. Cuenta: contraseña incorrecta, política, token vencido, captcha; nunca ver `detail`.
+8. Móvil 360px y teclado: foco, labels, `aria-live` de errores/éxito.
 
 ### 10.4 Deuda de testing declarada
 
@@ -586,7 +681,7 @@ DROP INDEX IF EXISTS ix_conversations_admin_keyset;
 
 ### Clientes
 
-14. **AC-CLI-01** `/admin/clientes` lee `users` reales (no mocks), 25 por página, orden `created_at DESC, id` con keyset; columnas Nombre, Email, Rol, Estado, Registro, Último ingreso. Sin acciones de fila ni borrado.
+14. **AC-CLI-01** `/admin/clientes` lee `users` reales (no mocks), 25 por página, orden `created_at DESC, id` con keyset; columnas Nombre, Email, Rol, Estado, Registro, Último ingreso. Sin borrado de usuarios ni checkbox masivo; las acciones de moderación son las de AC-CLI-07..11.
 15. **AC-CLI-02** Filtros `q` (nombre/email), `role`, `status` server-side; el cursor sobrevive solo dentro del mismo filtro; “Primera página” lo limpia. Test de keyset: una fila nueva al tope no duplica ni saltea.
 16. **AC-CLI-03** Si `anonymized_at IS NOT NULL`, el email se muestra enmascarado y con badge “Anonimizado”; el DTO no contiene `phone`, `password_hash`, tokens ni hashes.
 17. **AC-CLI-04** [Should] Se muestran `spentBob` y `spentUsd` como strings, sumando solo `paid|fulfilling|completed` por moneda; sin convertir monedas.
@@ -601,7 +696,7 @@ DROP INDEX IF EXISTS ix_conversations_admin_keyset;
 23. **AC-SOP-04** `q` acepta un `public_code` exacto o un email exacto (registrado o invitado); no promete búsqueda parcial (hint visible). Test con email y código reales.
 24. **AC-SOP-05** Cerrar una solicitud abierta pide confirmación y llama al endpoint real; el estado pasa a `closed`, `closed_by_type=admin`, se audita una sola vez y la fila queda sin acciones. Repetir el cierre es idempotente (`200`, sin doble audit).
 25. **AC-SOP-06** Una solicitud con usuario anonimizado muestra el email del cliente enmascarado, y el del actor que cerró (`closedByEmail`) también si ese actor está anonimizado; el DTO no contiene `access_token_hash` ni emails crudos cuando corresponde enmascarar.
-26. **AC-SOP-07** La migración 0017 crea `ix_conversations_admin_keyset (created_at DESC, id DESC)`; `EXPLAIN` de la página 1 y del filtro `open+order_issue` usa el índice (no Seq Scan+Sort); `down` lo elimina. Test de `pg_indexes`.
+26. **AC-SOP-07** La migración (siguiente número libre al apply) crea `ix_conversations_admin_keyset (created_at DESC, id DESC)`; `EXPLAIN` de la página 1 y del filtro `open+order_issue` usa el índice (no Seq Scan+Sort); `down` lo elimina. Test de `pg_indexes`.
 27. **AC-SOP-08** Estado vacío/error: “Sin solicitudes con estos filtros” o alerta con `code`; sin tickets de ejemplo.
 28. **AC-SOP-09** No hay “responder”, composer ni adjuntos; la UI no promete un canal de mensajes.
 
@@ -636,6 +731,23 @@ DROP INDEX IF EXISTS ix_conversations_admin_keyset;
 49. **AC-PERF-05** La evidencia de §9.3 se midió con los volúmenes de §9.2; el seed y los planes completos no se commitean. El DSN de sesión vive solo en `reports/mutation/local-pg.env`.
 50. **AC-PERF-06** `ix_orders_admin_keyset` sigue fuera de esta migración y se reporta a `specs/admin` (G-4/G-5); la spec no lo da por resuelto y cita la medición de referencia (36,8 ms en `/admin/pedidos` primera página sobre 100k).
 
+### Clientes — moderación (AC nuevos; se listan al final para no renumerar los existentes)
+
+51. **AC-CLI-07 (suspender/reactivar)** En `/admin/clientes`, una fila elegible (no admin, no el propio actor, no anonimizada ni eliminada) muestra `Suspender` si está `active` o `Reactivar` si está `suspended`, con confirmación. Llama `setCustomerStatusAction({userId,status})`; el `ok:true` refresca la fila con el estado nuevo. Servidor: `SELECT ... FOR UPDATE`; inexistente → `USER_NOT_FOUND` (404); self/admin/anonimizado/eliminado → `USER_ACTION_NOT_ALLOWED` (403); estado ya no esperado → `USER_ACTION_NOT_ALLOWED`; audit `admin.user.suspend|reactivate` con `{role,status,reseller_authorized_at}`. No hay borrado de usuarios.
+52. **AC-CLI-08 (suspender revoca sesiones)** Suspender ejecuta `revokeAllSessions(userId,{client})` en la **misma TX** que el `UPDATE` y el audit. Test con PG real: el token de sesión previo deja de resolver (`getSession` → `null`) y la fila de `sessions` queda con `revoked_at` no nulo; reactivar **no** restaura sesiones. Dos suspensiones concurrentes serializan por el `FOR UPDATE`: una cambia el estado, la otra recibe 403/409 y no duplica audit.
+53. **AC-CLI-09 (autorizar revendedor)** Solo desde `role='customer' AND status='active'` (y no self/admin/anonimizado/eliminado): `UPDATE role='reseller', reseller_authorized_by=actor, reseller_authorized_at=now()`; se cumplen `ck_reseller_authorized` y `ck_reseller_not_self`. La UI dice “Hacer revendedor” y **no** promete un porcentaje. Estado no esperado → `RESELLER_STATE_INVALID` (409); self → `USER_ACTION_NOT_ALLOWED` (403); inexistente → `USER_NOT_FOUND` (404); audit `admin.user.reseller_authorize`; invalida `catalog:price`.
+54. **AC-CLI-10 (revocar revendedor)** Solo desde `role='reseller'`: `UPDATE role='customer', reseller_authorized_by=NULL, reseller_authorized_at=NULL`, `revokeAllSessions` en la misma TX e invalidación `catalog:price`. Test: la sesión previa queda revocada y el siguiente cálculo de precio usa los slots de cliente (no los `reseller`); estado no esperado → `RESELLER_STATE_INVALID`; audit `admin.user.reseller_revoke`.
+55. **AC-CLI-11 (authz, rate limit y no-secretos)** Sin sesión 401; rol no-admin 403; las 2 acciones comparten el rate limit 30/min de `runAdminMutation`; son Server Actions (sin Route Handler nuevo). El DTO de clientes y el `audit_log` nunca incluyen `password_hash`, `phone`, email/nombre en el audit ni tokens. Tests nivel 3 con PG real; si Stryker admin cubre los comandos nuevos, mutation obligatoria (si no, se declara en verify).
+
+### FX (AC nuevos)
+
+56. **AC-FX-01 (lectura)** `/admin/configuracion` muestra una tarjeta “Tipo de cambio USD→BOB” con la tasa vigente (última por `created_at DESC, id DESC`), su `created_at` exacto, la antigüedad calculada en servidor y el badge de estado. Sin filas: “Sin tasa publicada” + banner existente; nunca una tasa inventada. Test con 0 y 1 fila.
+57. **AC-FX-02 (publicar)** Formulario con `rate` string según `fxPublishSchema` (`^\d{1,8}(\.\d{1,6})?$`, >0) y `note` opcional 1..200; submit `publishFxRateAction`. Éxito: fila nueva al tope, toast y `router.refresh()`; audit `catalog.fx.publish` con `before/after` de tasa e invalidación `fx`+`price`. Inválidos (`0`, negativo, texto, >8 enteros/6 decimales, note >200) → `VALIDATION_FAILED` con `fields` y **cero escrituras**; rate limit 30/min; admin-only.
+58. **AC-FX-03 (antigüedad)** Helper `fxFreshness(createdAt, now)` con cortes exactos: `fresh ≤24h`, `review >24h ≤72h`, `stale >72h`; la tarjeta muestra “Vigente”/“Revisar”/“Vencida” con texto + `aria-label` (el color no es el único indicador). La edad usa el reloj del servidor, no el del browser. Test unitario en 23:59/24:00/71:59/72:00 y fecha inválida.
+59. **AC-FX-04 (historial append-only)** El historial lista hasta 20 filas (`rate`, `note`, `created_at`, DESC) y es solo lectura: no hay editar/borrar. El DTO no expone `created_by`; el trigger `trg_exchange_rates_append_only` sigue rechazando UPDATE/DELETE (test existente `admin-catalog.test.ts:718-746`).
+60. **AC-FX-05 (el bloqueo queda probado)** Sin tasa y con una variante `manual` en BOB, `quoteOrder` y `createOrder` fallan con `FX_RATE_MISSING` (503) y **cero escrituras** (tests existentes `quote-order.test.ts:118-150`, `create-order.test.ts:142-185`). Publicada una tasa desde la UI, el mismo quote resuelve y un pedido nuevo congela `fx_rate_to_bob` con la tasa publicada; un pedido anterior conserva su tasa congelada. Este AC es la evidencia de por qué la UI entra al alcance.
+61. **AC-FX-06 (política v1)** Tasa con antigüedad `>72h` = “Vencida” **solo advertencia**; el checkout sigue usando la última tasa y **no** se agrega `FX_RATE_STALE` ni `fx_max_age_hours` en v1 (`rg` en verify = 0). Si el dev elige la política dura en §15, este AC se reemplaza y requiere migración + código + copy + tests.
+
 ---
 
 ## 12. Fuera de alcance, deuda y riesgos
@@ -645,9 +757,9 @@ DROP INDEX IF EXISTS ix_conversations_admin_keyset;
 | Ítem | Dueño | Motivo |
 |---|---|---|
 | Vincular/registrar proveedor (2 acciones) | `specs/admin-proveedores` | Superficie Vemper; `assertVariantPolicy` bloquea desde catálogo |
-| FX, redondeo, precios derivados (4 acciones) | `specs/catalogo` (A-FX/A-8) | El dev excluyó A-6/A-8; el resolver y el dinero son del owner |
+| Redondeo y precios derivados (A-8) | `specs/catalogo` | El dev excluyó A-8; el resolver y el dinero son del owner. **FX sí entra como UI** (D17), consumiendo el contrato A-FX |
 | Cola/listas/settings de antifraude (9 acciones) | `specs/antifraude` | Contrato y decisión de holds son del owner |
-| Mutaciones de clientes (suspender/reactivar/revendedor) | `specs/admin` AC-CLI-3..7 | Ya especificadas; este ciclo las deja en solo lectura |
+| Política de FX dura (`FX_RATE_STALE`, `fx_max_age_hours`) | decisión del dev (§15) | v1 es blanda (D18); implementarla cambia disponibilidad de checkout y requiere migración |
 | `/admin/pedidos`, reembolsos, dashboard | `specs/admin` | Fuera del objetivo A-1/A-2 de esta spec |
 | Cuenta: quitar mock de soporte/WhatsApp | `specs/cuenta` AC-P10 | Esa spec posee la superficie **viva** de Cuenta; esta solo borra componentes **muertos** sin ruta (`account-support`, `create-ticket-modal`) y no toca `/cuenta/soporte-garantias`. |
 | Mensajes/respuestas, adjuntos | `specs/entrega-chat` v1.1 | No hay lector/escritor de mensajes para cliente |
@@ -664,23 +776,21 @@ DROP INDEX IF EXISTS ix_conversations_admin_keyset;
 - Rate limit en memoria (C-3). Costo: abuso multi-instancia.
 - La lista de productos usa offset; a 100k productos habría que revisar. Base declarada: 10k.
 - No hay respuesta dentro del sistema; la comunicación es por WhatsApp/email. Costo: el cliente no ve una “respuesta” en la app.
+- **FX v1 es blanda (D18):** una tasa vieja se muestra como “Vencida” pero no se bloquea el checkout; un pedido nuevo podría usar una tasa de >72 h. Costo: riesgo de margen, visible en la tarjeta. Se mitiga publicando y con el `0004` que exige tasa en el deploy; si el dev elige la política dura (§15), desaparece.
+- **`reseller_discount_pct` sigue sin efecto en el precio:** el rol `reseller` habilita los slots `price_reseller_*`, no un porcentaje global. No se borra la columna ni se cambia el pricing en esta spec; dueño Catálogo. Costo: la perilla puede confundir si se muestra como descuento.
 
 ### 12.3 Bloqueos condicionales del go-live (no silenciosos)
 
 ```
-🛑 El pedido tal cual deja deuda condicional:
-- FX (tasa USD→BOB): falta la UI para publicar la tasa.
-  Impacto: `quoteOrder` y `createOrder` cargan SIEMPRE la última tasa y fallan con `FX_RATE_MISSING` (503) si no existe,
-  incluso con precios 100% manuales (`src/features/checkout/lib/quote-order.ts:66-68`). Sin tasa sembrada, no hay checkout.
-  Para cerrarlo: sembrar una tasa vigente en el deploy (operaciones) o implementar A-FX en `specs/catalogo` antes del go-live.
+🛑 Deuda condicional que queda (ya no incluye FX ni moderación: esta spec los cierra):
 - Redondeo (A-8): `price_rounding_step` tiene default; su UI no es bloqueante mientras el default sirva.
   Impacto: si se necesita un paso distinto al default, no hay forma de cambiarlo desde el Admin.
 - Antifraude (cola de holds): falta la UI de aprobar/rechazar retenciones.
   Impacto: si `fraud_settings.enabled=true`, un hold `assessment_failed` no se puede liberar desde el Admin.
   Si el antifraude arranca deshabilitado, no bloquea.
-- Clientes sin moderación: este ciclo deja `/admin/clientes` en solo lectura (D3).
-  Impacto: no hay UI para suspender/reactivar ni autorizar revendedor; `specs/admin` AC-CLI-3..7 lo especificó pero su apply no lo implementó.
-  Si el go-live necesita moderar usuarios, se abre una unidad sobre esas AC.
+- Política de FX dura: v1 advierte pero no bloquea una tasa vencida.
+  Impacto: un pedido nuevo con tasa de >72 h puede mispricear; se ve en la tarjeta, no se impide.
+  Para cerrarlo: decisión §15 + `FX_RATE_STALE` + `fx_max_age_hours` (migración y copy).
 - `ix_orders_admin_keyset` (100k pedidos): /admin/pedidos sigue sin el índice que G-4 midió.
   Impacto: latencia (36,8 ms la primera página, sin filtros), no corrección.
 ¿Se cierran en sus specs antes del go-live, o quedan como deuda explícita?
@@ -692,10 +802,12 @@ DROP INDEX IF EXISTS ix_conversations_admin_keyset;
 
 | Spec | Relación | Acción |
 |---|---|---|
-| `specs/admin` | AC-CFG-6 (contacto) ya implementado; AC-CLI-1..8 (clientes) especificado; AC-ORD-1 (keyset) | Se **consume** CFG-6; no se re-especifica. Clientes quedan solo lectura. Se reporta el índice de orders. |
+| `specs/admin` | AC-CFG-6 (contacto) ya implementado; AC-CLI-1..8 (clientes) especificado; AC-ORD-1 (keyset) | Se **consume** CFG-6; no se re-especifica. **Esta spec implementa AC-CLI-3..7** (moderación) porque su apply no las hizo; no se duplican reglas: se citan. Se reporta el índice de orders. |
 | `specs/entrega-chat` | `conversations`, `createRequest`, `listRequests`, `closeRequest`; pendiente de vista invitado | Esta spec **cierra** la vista invitado con el contrato existente (crear+listar). No toca mensajes ni reembolsos. |
-| `specs/cuenta` | AC-P8 (lista real), AC-P10 (quitar mock de soporte), AC-A9 (auth) | No se toca `/cuenta`; se enlaza a `/cuenta/soporte-garantias`. La limpieza de `data/support.ts` es compatible con AC-P10. |
-| `specs/catalogo` | Contrato de escritura de productos/variantes/categorías; A-FX/A-8 | Se consume el contrato; no se cambia el resolver ni precios. El borrado de categoría conserva el soft-delete vigente (D6). |
+| `specs/cuenta` | AC-P8 (lista real), AC-P10 (quitar mock de soporte), AC-A9 (auth) | No se toca `/cuenta`; se enlaza a `/cuenta/soporte-garantias`. La limpieza de `data/support.ts` es compatible con AC-P10. C-4 (copy de errores) es de esta spec. |
+| `specs/catalogo` | Contrato de escritura de productos/variantes/categorías; A-FX/A-8 | Se consume el contrato; no se cambia el resolver ni precios. **FX: se consume A-FX (acciones + schema) y se agrega solo la UI** (D17); el resolver y la congelación siguen siendo del owner. El borrado de categoría conserva el soft-delete vigente (D6). |
+| `specs/checkout` | `quoteOrder`/`createOrder` y el gate `FX_RATE_MISSING` | No se cambia el contrato; se agrega la UI que permite publicar la tasa. Los tests de checkout con precios manuales se conservan como regresión (AC-FX-05). |
+| `specs/e1-secretos-reposo` | Reserva de migraciones `0017`/`0018` en su rama | Esta spec **no fija número** (D14); al apply toma el siguiente libre. |
 | `specs/admin-proveedores` | Proveedores/Vemper | Excluido; se enlaza desde la variante de proveedor. |
 
 ---
@@ -703,7 +815,7 @@ DROP INDEX IF EXISTS ix_conversations_admin_keyset;
 ## 14. NO VERIFICADO / decisiones por falta de dato
 
 - **Volumen real de `users` y `conversations`**: el dev declaró 100k pedidos y 1k variantes; para estas tablas se usó 20k sintéticos. Si el volumen real es mucho mayor, revisar las búsquedas exactas y el offset de conversaciones.
-- **Mutaciones de clientes**: se decide solo lectura porque `specs/admin` ya las posee y su apply no las implementó. Si el dev las quiere en este ciclo, se debe abrir una unidad con auth/roles y tests nivel 3.
+- **Mutaciones de clientes**: el dev pidió incluirlas (D19); se especifican AC-CLI-07..11 con auth/roles, revocación de sesiones y tests nivel 3. La duda de volumen de `sessions` revocadas no aplica (por usuario).
 - **Precio en la lista de productos**: se omite porque `list_price` es legado y el resolver es de Catálogo. Si el dev quiere “desde”, se debe consumir el resolver con FX y definir moneda; no se inventa.
 - **Búsqueda parcial de soporte**: se decide exacta para no agregar `pg_trgm` en v1. Si el dev la necesita, migración aditiva + GIN en otra spec.
 - **`CLOUDINARY_CLOUD_NAME` en producción**: si no está, la portada se guarda pero no se previsualiza; no se inventa URL.
@@ -712,10 +824,21 @@ DROP INDEX IF EXISTS ix_conversations_admin_keyset;
 
 ---
 
-## 15. Aprobación
+## 15. Decisiones del DEV (las únicas que quedan)
 
-- [ ] El DEV revisó el alcance, las decisiones D1–D16, los 12/27 y la deuda condicional de §12.3.
-- [ ] El DEV confirma que clientes es solo lectura en este ciclo (D3) o pide abrir mutaciones.
-- [ ] El DEV confirma que el invitado no tendrá cierre/reembolso en v1 (D7).
+Las decisiones ya tomadas quedan firmes en §6 (D1–D19) y no se re-preguntan: Next-only (`/admin/usuarios` y `/admin/soporte` ocultas), ids internos en URLs, solo lectura del catálogo, sesión de 7 días sin “recordarme”, sin i18n, soft delete, **D7 (invitado sin cierre ni reembolso)**, sin evento de contrato v1, búsqueda exacta, input de imagen por URL, sin tests de componentes, tabla propia para motivos, **sin hard delete**, **sin segundo requisito de 2FA**, **FX v1 blando**, **migración con número libre**, **moderación de clientes incluida**. Cada fila de abajo es una decisión que la spec **no** puede tomar sola; la recomendación del agente va primero.
+
+| # | Decisión | Recomendación | Alternativa y costo |
+|---|---|---|---|
+| 15.1 | **Política de tasa FX vencida** (>72 h): blanda o dura | **Blanda (v1):** la tarjeta marca “Vencida” y el checkout sigue usando la última tasa. Es lo que el código ya hace (no agrega modo de falla nuevo) y el operador ve la advertencia. | **Dura:** `quoteOrder`/`createOrder` fallan `FX_RATE_STALE` si la tasa supera `fx_max_age_hours`. Cierra el riesgo de margen, pero si el operador olvida publicar **se cae el checkout**; requiere migración `store_settings`, guard, código de error, copy y tests. |
+| 15.2 | **Borrado de productos/categorías/etiquetas:** soft (actual) o hard | **Soft delete (v1):** es el patrón vigente y no destruye historial de pedidos; la UI dice “archivar”. | **Hard delete:** requiere `ON DELETE SET NULL` en `order_items`, dump previo y confirmación (constitución); no se hace en este ciclo sin decisión explícita. |
+| 15.3 | **Búsqueda de soporte:** exacta o parcial | **Exacta (v1):** cero infra nueva, el admin pega código/email completo; el peor caso medido es ~16 ms a 20k. | **Parcial:** `pg_trgm` + GIN + debounce; mejora la UX pero es migración, índice y más tests. |
+| 15.4 | **Alcance en un ciclo o partido en dos specs** (~61 AC) | **Un ciclo si hay margen;** si el dev quiere bajar el riesgo, **Parte A** (Admin core + FX: AC-ADM/SEC/FX, ~37 AC) y **después Parte B** (soporte + chat invitado: AC-SOP/CHAT/CLI, ~24 AC). A deja el Admin usable y el checkout desbloqueado; B cierra atención al cliente. | **Big-bang:** un solo apply de 61 AC; más superficie por revisión y verify largo. No se parte sin pedido explícito (§0). |
+| 15.5 | **Botones de “Siguiente paso”:** ejecutan o solo enlazan | **Ejecutan** (`markPreparing`/`markShipped`) con confirmación: es la acción mínima que el operador necesita y ya está especificada. | **Solo enlazan:** menos cableado, pero obliga a repetir el flujo desde el detalle; deja el dashboard menos útil. |
+| 15.6 | **Entradas visible a `/admin/usuarios` y `/admin/soporte`** | **Sin entradas:** quedan accesibles por URL directa; son pantallas de contrato/validación, no de operación diaria. | **Con entrada:** el menú muestra dos ítems más; el operador puede entrar y confundirse con pantallas sin contenido real. |
+| 15.7 | **Evento de contrato para la vista invitado** | **Ninguno en v1:** el contrato existente (`order_issue` create+list) alcanza; la vista invitado no necesita evento propio. | **Crearlo:** permite analytics del invitado, pero es contrato nuevo y `specs/entrega-chat` ya lo reserva. |
+
+- [ ] El DEV resolvió 15.1 (FX blando/duro) y 15.4 (un ciclo o A→B).
+- [ ] El DEV confirmó 15.2 (soft), 15.3 (exacta), 15.5 (botones ejecutan), 15.6 (sin entradas) y 15.7 (sin evento).
 
 > Esta spec **no** está sellada. No se ejecuta `sdd-gate approve`, no se escribe “Aprobado por dev”, no se aceptan ADRs y no se archiva. Eso lo hace el DEV.
