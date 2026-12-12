@@ -19,6 +19,8 @@
 > 5. **AC-S6 / AC-V6 (headers de rutas con token)**: estado real reflejado — cubiertos por `tests/storefront/headers.test.ts` (HTML y RSC de `/verificar-correo` y `/recuperar-contrasena`, matcher y control negativo).
 >
 > Sello: `Aprobado por dev: PENDIENTE` (esta sesión **no** sella). Los cambios de contrato de API/BD/migraciones quedan listados como DEUDA o DECISIÓN DEV; no se implementa código de app.
+>
+> **Enmienda 5 (2026-12-12, sesión de enmiendas; origen `specs/google-login`):** (a) la **recuperación distingue método** — template nuevo `cuenta.google_only` para cuentas sin `password_hash` (AC-R1/AC-R9/AC-E3); (b) **cambio de contraseña** con `password_hash NULL` ⇒ **`PASSWORD_NOT_SET`** y la UI ofrece crear contraseña por el flujo de recuperación (AC-P9); (c) `/cuenta/ajustes` lista los **métodos de acceso vinculados** (`contraseña` / `google` desde `user_identities`) con `LAST_AUTH_METHOD` al intentar desvincular el último, y el DTO de ajustes los expone por allowlist (AC-P9/AC-S2); (d) se agregan los codes `PASSWORD_NOT_SET` y `LAST_AUTH_METHOD`. La tabla `user_identities` y el `password_hash` nullable son migración de `specs/google-login`, no de esta spec. El sello `sha256:98a01f1861f9` queda invalidado; el re-sello es solo del DEV.
 
 ---
 
@@ -214,7 +216,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 
 12. **AC-E1** El envío usa el puerto **`TransactionalEmail`** de Checkout; esta feature **no** define un segundo puerto. Si la firma no cubre plantillas con variables ⇒ se marca **RECONCILIAR** en `design.md` y se adapta en apply (no se inventa).
 13. **AC-E2** El envío ocurre **después del commit** de la TX que creó el token. Ninguna llamada al proveedor dentro de una TX de BD.
-14. **AC-E3** Plantillas `emails/cuenta/verificar-correo.tsx` y `emails/cuenta/recuperar-contrasena.tsx`: link absoluto desde `NEXT_PUBLIC_APP_URL`, sin token en subject/preview, `Referrer-Policy: no-referrer` en la página destino.
+14. **AC-E3** Plantillas `emails/cuenta/verificar-correo.tsx` y `emails/cuenta/recuperar-contrasena.tsx`: link absoluto desde `NEXT_PUBLIC_APP_URL`, sin token en subject/preview, `Referrer-Policy: no-referrer` en la página destino. **Enmienda 2026-12-12:** se suma **`emails/cuenta/google-only.tsx`** (id `cuenta.google_only`) con el mismo contrato de link/headers y la advertencia de que la cuenta usa Google; el selector de plantilla es AC-R9.
 15. **AC-E4** Fallo de envío: no rompe la respuesta ni borra el token; queda log de seguridad sin token y el usuario puede reenviar (sujeto a rate limit).
 
 ### V4 — Verificación de correo (Must)
@@ -230,7 +232,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 
 ### V5 — Recuperación de contraseña (Must)
 
-23. **AC-R1** `POST /api/auth/password-reset/request` con `{ email, turnstileToken }`: **siempre** responde `{ ok: true }` (200/202) — cuenta inexistente, suspendida, anonimizada o borrada → misma respuesta. Nunca crea token para cuentas no elegibles.
+23. **AC-R1** `POST /api/auth/password-reset/request` con `{ email, turnstileToken }`: **siempre** responde `{ ok: true }` (200/202) — cuenta inexistente, suspendida, anonimizada o borrada → misma respuesta. **Enmienda 2026-12-12:** la cuenta **solo-Google** (`password_hash IS NULL`) **sí** es elegible y recibe token `password_reset` (sirve para **crear** contraseña, AC-R3); lo que cambia es el **template**, nunca la respuesta ni el status. Cuentas no elegibles (inexistente/suspendida/anonimizada/borrada) siguen sin token.
 24. **AC-R2** Cloudflare Turnstile se verifica **server-side** (módulo Checkout `src/features/checkout/lib/turnstile/verify.ts` → `POST https://challenges.cloudflare.com/turnstile/v0/siteverify`) antes de cualquier query de cuenta; fallo / timeout / secret ausente ⇒ `CAPTCHA_FAILED`. Sin bypass. Nombres env site/secret = **NO VERIFICADO**.
 25. **AC-R3** `POST /api/auth/password-reset/complete` con `{ token, newPassword }`: valida política (D8); consume token (AC-T3); `UPDATE users SET password_hash = …`; `revokeAllSessions(userId)`; crea sesión nueva y setea cookie. Todo en **una TX** salvo el set-cookie (post-commit).
 26. **AC-R4** Token inválido/vencido/usado ⇒ `TOKEN_INVALID` genérico. Contraseña que no cumple política ⇒ `PASSWORD_POLICY_VIOLATION` con `fields` (no revela nada de la cuenta).
@@ -238,6 +240,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 28. **AC-R6** Ningún log contiene `token`, `newPassword`, `password_hash` ni `email` completo (se loguea `userId` si existe y `correlationId`).
 28b. **AC-R7** **`reset/complete` pasa por el puerto de borde de login antes de crear la sesión.** Dentro de la misma TX: consumir token → `UPDATE password_hash` → `revokeAllSessions` → `assertLoginAllowed(db, { userId, ip, fingerprintHeader })` (`src/features/antifraud/application/assert-login-allowed.ts:29`) → crear sesión → COMMIT → set-cookie post-commit. Un deny lanza `BusinessError(ACCESS_NOT_ALLOWED)` (403) y hace **rollback**: el token **no** se consume y la contraseña **no** cambia (el usuario reintenta; el deny es por IP/fingerprint y no filtra nada más). El set-cookie, como siempre, es post-commit.
 28c. **AC-R8** El deny de Antifraude **no** se mezcla con el flujo anti-enumeración de AC-R1: la solicitud (`request`) nunca invoca el puerto de login (solo Turnstile + genérico); el puerto se consulta **solo** en `complete`, donde ya se prueba control del correo.
+28d. **AC-R9 (recuperación según método — enmienda 2026-12-12)** El contenido del correo se elige por el método de la cuenta: con `password_hash IS NOT NULL` ⇒ template actual `recuperar-contrasena` (id `cuenta.password_reset`); con `password_hash IS NULL` ⇒ **`cuenta.google_only`**, que dice que la cuenta **usa Google**, incluye el botón de ingreso y, según D-G2 de `specs/google-login`, un enlace de un solo uso (30 min) para **crear** contraseña. Correo inexistente ⇒ no se envía nada. Test por rama y por contenido (no se le dice “restablecé tu contraseña” a una cuenta Google-only sin nombrar Google). La respuesta, el token y `complete` son los mismos (AC-R3): al completar, la cuenta queda con hash + verificación monotónica y el login por contraseña pasa a funcionar.
 
 ### V6 — Registro (Must)
 
@@ -265,13 +268,13 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
     - **Compuerta antifraude:** si Pagos responde `REFUND_ORDER_NOT_RELEASED` (409, `request-refund.ts:154-156`; pedido no liberado por antifraude o sin evaluación), la pantalla muestra un **copy genérico** —sin mencionar antifraude, retención, score ni revisión— y **no** crea nada (AC-R-24/AC-C10). Otros 409 del contrato (`REFUND_ITEM_ALREADY_ACTIVE`, `REFUND_EXCEEDS_ITEM_PAID`) y `REFUND_ITEM_NOT_IN_ORDER` (404) se mapean por su copy; el motivo interno de rechazo **nunca** se muestra (solo `audit_log`, Admin).
     - **Estado por ítem:** el texto simple `solicitado / aprobado / completado / rechazado` y el botón por ítem son **propiedad de Entrega-Chat** (AC-C15) y de `/pedido/[token]` (AC-SF-33 de Storefront). Cuenta **no** reimplementa el estado por ítem ni lo deriva de un `refund` suelto; si el DTO de la conversación solo expone el último refund, eso es un gap del **dueño Chat**, no de Cuenta (ver contradicción C-C2C-2 abajo).
     - Sin “crear ticket” propio ni canal WhatsApp en esta pantalla: el WhatsApp es solo dato de contacto del reembolso del invitado (Entrega-Chat, AC-C14), nunca un canal.
-43. **AC-P9** `/cuenta/ajustes` permite editar `full_name` y `phone` (allowlist); correo es de **solo lectura** (D2); cambio de contraseña exige la actual (`CURRENT_PASSWORD_INVALID` si no coincide) y aplica D6; no hay avatar, país, 2FA ni desactivar cuenta.
+43. **AC-P9** `/cuenta/ajustes` permite editar `full_name` y `phone` (allowlist); correo es de **solo lectura** (D2); cambio de contraseña exige la actual (`CURRENT_PASSWORD_INVALID` si no coincide) y aplica D6; no hay avatar, país, 2FA ni desactivar cuenta. **Enmienda 2026-12-12:** con `password_hash IS NULL` (cuenta solo-Google) el cambio devuelve **`PASSWORD_NOT_SET`** (nunca `CURRENT_PASSWORD_INVALID`) y la UI explica “tu cuenta usa Google; creá una contraseña desde el correo de recuperación” con el enlace al flujo de AC-R9. La pantalla lista los **métodos vinculados** (`contraseña` si `password_hash IS NOT NULL`; `google` por filas de `user_identities`) y permite vincular/desvincular con confirmación (el flujo OAuth es de `specs/google-login`); desvincular el **último** método ⇒ `LAST_AUTH_METHOD` (409) sin tocar datos, y un fallo no borra la sesión ni muestra internos.
 44. **AC-P10** Se **retiran de la UI** de cuenta: `twoFactorEnabled`, sección Avatar/presets/upload, `<select>` de país, el bloque WhatsApp de `account-support.tsx`, **la recarga** de billetera y el mock de **crear ticket**. `data/account.ts` deja de alimentar `/cuenta/*` (los fixtures, si quedan para tests, viven en `tests/cuenta/fixtures`).
 
 ### V13 — Seguridad (Must)
 
 45. **AC-S1** **IDOR/BOLA:** toda lectura filtra por `user_id`/`order_item_id` derivado de la sesión; ningún `userId` se toma de body/query. Recurso ajeno ⇒ `RESOURCE_NOT_FOUND` (404), no 403 (no filtra existencia).
-46. **AC-S2** **DTO allowlist**: órdenes, giftcards, billetera, conversaciones y ajustes devuelven solo los campos declarados en `design.md`. Nunca `password_hash`, `access_token_hash`, `content_enc`, `payload_enc`, `failure_reason`, `cost_*`, `token_hash`.
+46. **AC-S2** **DTO allowlist**: órdenes, giftcards, billetera, conversaciones y ajustes devuelven solo los campos declarados en `design.md`. Nunca `password_hash`, `access_token_hash`, `content_enc`, `payload_enc`, `failure_reason`, `cost_*`, `token_hash`. **Enmienda 2026-12-12:** el DTO de ajustes suma `authMethods: Array<{ provider: 'password' | 'google'; linkedAt: string }>` — **solo** el nombre del proveedor y la fecha, nunca `provider_user_id`, `email_at_provider`, tokens ni hashes.
 47. **AC-S3** `no-store` + render dinámico en todo `/cuenta/*` y en las APIs de cuenta; prohibido `'use cache'`/`revalidate` compartido. Sin precios de revendedor ni datos por usuario en caché compartida.
 48. **AC-S4** Rate limit (tabla) en registro, recuperación (request/complete), reenvío de verificación, cambio de contraseña y reveal de contenido; `RATE_LIMITED` + `Retry-After` cuando hay transporte HTTP.
 49. **AC-S5** Logging de seguridad **siempre**: verificación emitida/consumida, reset solicitado/completado, cambio de password, authz denegada, rate limit. Incluye `correlationId`, `userId` (si existe), IP; **nunca** token/código/password/email completo.
@@ -304,6 +307,8 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 | `TOKEN_INVALID` | 422 | Token inexistente/vencido/usado/invalidado (mismo code siempre) |
 | `PASSWORD_POLICY_VIOLATION` | 422 | No cumple mínimo 8 / máximo 128 (`fields`) |
 | `CURRENT_PASSWORD_INVALID` | 422 | Cambio de contraseña con actual incorrecta |
+| `PASSWORD_NOT_SET` | 409 | Cambio de contraseña en cuenta **solo-Google** (`password_hash IS NULL`); nunca se confunde con `CURRENT_PASSWORD_INVALID` (enmienda 2026-12-12) |
+| `LAST_AUTH_METHOD` | 409 | Desvincular el **último** método de acceso (contraseña o Google) en `/cuenta/ajustes`; la cuenta quedaría sin método (enmienda 2026-12-12) |
 | `EMAIL_NOT_VERIFIED` | 403 | Vínculo de invitado sin correo verificado (lo emite Checkout; se propaga) |
 | `CAPTCHA_FAILED` | 422 | Turnstile inválido / siteverify fallido / secret ausente (módulo Checkout; se reusa) |
 | `RESOURCE_NOT_FOUND` | 404 | Recurso ajeno/inexistente en lecturas de cuenta |
