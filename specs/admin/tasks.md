@@ -242,5 +242,6 @@
 
 **Aprobación DEV: APROBADA** (sellado 2026-12-09). Este `tasks.md` no autoriza ejecución por sí solo: el apply corre en sesión propia.
 
-Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
-Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1

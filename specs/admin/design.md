@@ -538,7 +538,8 @@ Excluir: DTO types, SQL literal, componentes de página, `admin-ui.ts`.
 
 **Diseño listo y aprobado con el sello 2026-12-10 de la spec.** Apply habilitado en sesión nueva (U0 primero).
 
-Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
-Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
 
 📚 Referencias: `specs/admin/{explore,spec}.md`, `specs/storefront/{spec,design}.md`, `src/features/payments/lib/{qr-bob,confirm-payment}.ts`, `schema.sql`/`0001`, `db/migrations/0002`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `src/lib/**`, `src/features/admin/**`, `src/lib/errors/codes.ts`, `data/order-confirmation.types.ts`, `database/SKILL.md`, `error-contract`, `mutation-testing`, `test-infra`, `nextjs-reference`, `frontend-layers.mdc`.

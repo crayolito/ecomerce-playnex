@@ -222,8 +222,9 @@ npm run sdd:verify              # sin cambios de app, no debe romper
 
 ## 12. Lectura
 
-Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
-Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
 
 📚 Referencias: `specs/admin/{explore,spec,design,tasks}.md`, `schema.sql`/`0001`, `db/migrations/0002`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `src/lib/**`, `src/features/admin/**`, `data/admin*.ts`.
 

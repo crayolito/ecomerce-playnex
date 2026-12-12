@@ -7,6 +7,8 @@
 >
 > **Enmienda Proveedores v2 (2026-12-10):** esta spec **cede** la superficie `/admin/proveedores` a `specs/vemper` (que hoy corre con la pantalla mock y debe reemplazarla por datos reales), `AC-DASH-5` pasa a leer **por proveedor** desde `provider_accounts` y `AC-CFG-1` saca `provider_low_balance_usd` de la tabla de propiedad (ahora vive por proveedor). Sin código, sin migraciones: solo se corrige lo que quedó desactualizado.
 >
+> **Enmienda 4 (2026-12-12, sesión de enmiendas; origen `specs/admin-proveedores`):** (a) **AC-CFG-1** cambia el dueño de `price_rounding_step`, `min_margin_pct`, `default_commission_pct`, `reservation_ttl_minutes` y `reseller_discount_pct` a `specs/admin-proveedores` (tarjeta “Precios y reservas” de `/admin/configuracion`; AC-PRECIOS-2 de esa spec); (b) la superficie de proveedores suma la **ruta hija** `/admin/proveedores/[provider]` y `/admin/proveedores` pasa a **índice** que linkea a ella (AC-PAN); (c) se corrigen las líneas `Lectura:` de `spec.md`/`explore.md`/`design.md`/`tasks.md`/`STATUS.md` (sin backticks ni negritas) y se agrega `herramientas-detalle.mdc` donde faltaba. El sello `sha256:7135a73914e6` queda **invalidado**; el re-sello es solo del DEV.
+>
 > **Enmienda de cierre 2026-12-10 (reembolso por ítem):** el **destino lo elige el admin al aprobar** (`wallet` ⇒ `requested→done` en la misma TX con ledger; `original_method` ⇒ `requested→approved` y luego "Marcar devuelto" `approved→done`); se persiste `refunds.destination` final al aprobar. La notificación pasa a **outbox** (`jobs` en la misma TX, consumida por Pagos). En CFG, **cada columna editable de `fraud_settings`** tiene su control (AC-CFG-7) — nada de umbrales solo-BD ni solo-env. Ajuste manual de saldo (`admin_adjustment`): **no se agrega** (§12).
 >
 > **Enmienda 3 (2026-12-08):** se resuelven las dos superficies sin dueño de §11.1. **`Q-ADM-START-PAYMENT` → Storefront** (Admin no participa: el disparo vive en `POST /api/orders` / `POST /api/orders/[token]/payment`). **`Q-ADM-QR-MANUAL` → Admin ORD**: Action wrapper (`requireAdmin` + rate limit + auditoría + idempotencia) sobre `adminConfirmQrBobPayment` (Pagos, sin cambios) + pantalla "Pagos por confirmar" en `/admin/pedidos` (AC-ORD-17, §5.2). Depende del **APPLY de Acceso** (`getSession` real) igual que el resto de ORD. Es la dependencia que cierra la venta QR de punta a punta en Storefront (`GL-SF-1`).
@@ -126,7 +128,7 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 - Ver/descargar contenido entregado (D13).
 - Editar `exchange_rates`, `fraud_settings`, `price_rounding_step`, `chat_*` desde esta pantalla (dueños: Catálogo/Antifraude/Entrega).
 - Home dinámico, cuenta del cliente, verificación de correo (otras sesiones).
-- Proveedores: se **cede** la superficie `/admin/proveedores` a `specs/vemper`. Hoy la ruta existe con datos **mock** (`src/features/admin/components/admin-proveedores-view.tsx` + `adminMocks.suppliers`): Proveedores la reemplaza por `provider_accounts`/`provider_sync_runs` reales y **retira el mock** en su propio PR (`NV-ADM-10`).
+- Proveedores: se **cede** la superficie `/admin/proveedores` a `specs/vemper` y, desde la **enmienda 2026-12-12**, también su **ruta hija** `/admin/proveedores/[provider]` (que es dueña `specs/admin-proveedores`). Hoy la ruta existe con datos **mock** (`src/features/admin/components/admin-proveedores-view.tsx` + `adminMocks.suppliers`): Proveedores la reemplaza por `provider_accounts`/`provider_sync_runs` reales, convierte el listado en **índice** que linkea cada cuenta a su pantalla y **retira el mock** en su propio PR (`NV-ADM-10`).
 - Permisos granulares / multi-admin.
 - Adapter real de proveedor o cualquier llamada externa.
 
@@ -207,8 +209,8 @@ Falta también la operación diaria: listar/depurar pedidos con `needs_attention
 
 ### 5.5 CFG — Configuración consolidada
 
-43. **AC-CFG-1 (dueño único por setting)** Existe una **tabla de propiedad** visible: `price_rounding_step` → Catálogo A4; `exchange_rates` → Catálogo A-FX; `fraud_settings` → Antifraude (lógica) con editor en **Admin CFG** (AC-CFG-7); `chat_*`/`manual_fulfillment_alert_minutes` → Entrega; `reservation_ttl_minutes` → Checkout; saldo/umbral/tasa de proveedor → Proveedores (`provider_accounts`, no `store_settings.provider_low_balance_usd`); `low_stock_threshold` **y** `support_email`/`support_whatsapp` → Admin (esta fase). Ninguna pantalla duplica el editor de otra.
-44. **AC-CFG-2 (editable aquí)** Solo `store_settings.low_stock_threshold` (entero ≥ 0), `support_email` (email o `NULL`) y `support_whatsapp` (E.164 o `NULL`) se editan en `/admin/configuracion` (AC-CFG-6). El resto se muestra en **solo lectura** con enlace a su pantalla dueña.
+43. **AC-CFG-1 (dueño único por setting)** Existe una **tabla de propiedad** visible: `price_rounding_step`, `min_margin_pct`, `default_commission_pct`, `reservation_ttl_minutes` y `reseller_discount_pct` → **Proveedores** (`specs/admin-proveedores`, AC-PRECIOS-2; se editan en la tarjeta “Precios y reservas” de `/admin/configuracion`, dueño de la lógica y validación: **enmienda 2026-12-12**); `exchange_rates` → Catálogo A-FX; `fraud_settings` → Antifraude (lógica) con editor en **Admin CFG** (AC-CFG-7); `chat_*`/`manual_fulfillment_alert_minutes` → Entrega; saldo/umbral/tasa de proveedor y `sync_interval_minutes`/`stale_after_intervals` → Proveedores (`provider_accounts`, pantalla por proveedor, no `store_settings.provider_low_balance_usd`); `low_stock_threshold` **y** `support_email`/`support_whatsapp` → Admin (esta fase). Ninguna pantalla duplica el editor de otra.
+44. **AC-CFG-2 (editable aquí)** Solo `store_settings.low_stock_threshold` (entero ≥ 0), `support_email` (email o `NULL`) y `support_whatsapp` (E.164 o `NULL`) son **de esta spec** en `/admin/configuracion` (AC-CFG-6). La tarjeta “Precios y reservas” (5 campos) se implementa con el contrato de `specs/admin-proveedores` AC-PRECIOS-2 — mismo formulario, otra spec dueña; esta spec no valida ni audita esos campos por su cuenta. El resto se muestra en **solo lectura** con enlace a su pantalla dueña.
 45. **AC-CFG-3 (aviso FX)** El bloque de tipo de cambio muestra la tasa vigente o, si no hay ninguna, el aviso de AC-DASH-7.
 46. **AC-CFG-4 (validación/audit)** Cambio de setting: validación entera en servidor, `updated_by`/`updated_at`, rate limit y `audit_log` (`settings.update`) con `before/after` acotado al campo.
 47. **AC-CFG-5 (reembolsos)** El bloque de operación enlaza la cola de solicitudes (`/admin/pedidos/reembolsos`, AC-ORD-7..12), que es la pantalla **dueña** de la decisión. `Q-REFUND-APPROVAL-OWNER` queda **RESUELTA** (el admin decide; Pagos ejecuta) y `NV-PAG-REFUND-APPROVE` condiciona el apply de la cola, no su diseño. Ninguna otra pantalla (detalle del pedido, configuración) ejecuta reembolsos.
@@ -388,6 +390,7 @@ Verificado contra el repo y las specs (V3: `qr-bob.ts:39-87`; callers actuales =
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
 
 📚 Referencias: `specs/admin/explore.md`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `schema.sql`/`0001`, `db/migrations/0002`, `src/lib/**`, `src/features/admin/**`, `data/admin*.ts`.
 
