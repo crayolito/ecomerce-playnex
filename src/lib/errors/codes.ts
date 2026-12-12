@@ -9,6 +9,7 @@ export const PRICE_CURRENCY_INVALID = "PRICE_CURRENCY_INVALID";
 export const FX_RATE_MISSING = "FX_RATE_MISSING";
 export const VARIANT_PRICE_INCOMPLETE = "VARIANT_PRICE_INCOMPLETE";
 export const PRICE_BELOW_COST = "PRICE_BELOW_COST";
+export const PRICE_MARGIN_AT_RISK = "PRICE_MARGIN_AT_RISK";
 export const PRICE_MODE_INVALID = "PRICE_MODE_INVALID";
 export const VARIANT_NOT_FOUND = "VARIANT_NOT_FOUND";
 export const PRODUCT_NOT_FOUND = "PRODUCT_NOT_FOUND";
@@ -102,6 +103,7 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [PRICE_MODE_INVALID]: 422,
   [VARIANT_PRICE_INCOMPLETE]: 422,
   [PRICE_BELOW_COST]: 422,
+  [PRICE_MARGIN_AT_RISK]: 422,
   // spec/catalogo: sin tipo de cambio es falla de configuración del servidor, no input inválido.
   [FX_RATE_MISSING]: 503,
   [VARIANT_NOT_FOUND]: 404,
@@ -197,6 +199,7 @@ const DEFAULT_TITLES: Record<string, string> = {
   [PRICE_MODE_INVALID]: "Modo de precio inválido",
   [VARIANT_PRICE_INCOMPLETE]: "Precio de la variante incompleto",
   [PRICE_BELOW_COST]: "Precio por debajo del costo",
+  [PRICE_MARGIN_AT_RISK]: "Precio por debajo del margen mínimo",
   [FX_RATE_MISSING]: "Tipo de cambio no disponible",
   [VARIANT_NOT_FOUND]: "Variante no disponible",
   [PRODUCT_NOT_FOUND]: "Producto no disponible",
