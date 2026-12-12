@@ -69,6 +69,11 @@ export const STOCK_VOID_REASON_REQUIRED = "STOCK_VOID_REASON_REQUIRED";
 export const PROVIDER_ACCOUNT_NOT_FOUND = "PROVIDER_ACCOUNT_NOT_FOUND";
 export const PROVIDER_PORT_UNAVAILABLE = "PROVIDER_PORT_UNAVAILABLE";
 export const PROVIDER_FULFILLMENT_FAILED = "PROVIDER_FULFILLMENT_FAILED";
+// Admin — proveedores (specs/admin-proveedores): import/publicación contra la validación vigente.
+export const PROVIDER_PRODUCT_INVALID = "PROVIDER_PRODUCT_INVALID";
+export const PROVIDER_SYNC_COOLDOWN = "PROVIDER_SYNC_COOLDOWN";
+export const PROVIDER_SYNC_RATE_LIMITED = "PROVIDER_SYNC_RATE_LIMITED";
+export const PROVIDER_DISABLED = "PROVIDER_DISABLED";
 
 // Chat / solicitudes (acciones tipadas)
 export const CHAT_CONVERSATION_NOT_FOUND = "CHAT_CONVERSATION_NOT_FOUND";
@@ -155,6 +160,10 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [PROVIDER_ACCOUNT_NOT_FOUND]: 404,
   [PROVIDER_PORT_UNAVAILABLE]: 503,
   [PROVIDER_FULFILLMENT_FAILED]: 502,
+  [PROVIDER_PRODUCT_INVALID]: 422,
+  [PROVIDER_SYNC_COOLDOWN]: 429,
+  [PROVIDER_SYNC_RATE_LIMITED]: 429,
+  [PROVIDER_DISABLED]: 409,
   [CHAT_CONVERSATION_NOT_FOUND]: 404,
   [CHAT_NOT_PARTICIPANT]: 403,
   [CHAT_CONVERSATION_CLOSED]: 409,
@@ -250,6 +259,10 @@ const DEFAULT_TITLES: Record<string, string> = {
   [PROVIDER_ACCOUNT_NOT_FOUND]: "Proveedor no encontrado",
   [PROVIDER_PORT_UNAVAILABLE]: "Proveedor no disponible",
   [PROVIDER_FULFILLMENT_FAILED]: "Entrega del proveedor fallida",
+  [PROVIDER_PRODUCT_INVALID]: "El producto del proveedor no cumple el formato",
+  [PROVIDER_SYNC_COOLDOWN]: "Esperá unos minutos antes de volver a sincronizar",
+  [PROVIDER_SYNC_RATE_LIMITED]: "Demasiados syncs forzados en la última hora",
+  [PROVIDER_DISABLED]: "El proveedor está deshabilitado",
   [CHAT_CONVERSATION_NOT_FOUND]: "Solicitud no encontrada",
   [CHAT_NOT_PARTICIPANT]: "No participás de esta solicitud",
   [CHAT_CONVERSATION_CLOSED]: "La solicitud está cerrada",
