@@ -25,7 +25,6 @@
 - `src/lib/rate-limit/**`
 - `src/lib/errors/codes.ts`
 - `db/migrations/*.sql`
-- `.env.example`
 
 ## Problema
 
@@ -92,7 +91,7 @@ envío y ambas ramas ejecutan el mismo trabajo observable (test con puerto de co
   Alternativa: correo solo informativo y CTA “crear contraseña” tras entrar con Google. Se implementa
   la propuesta salvo que el dev elija la alternativa antes de aprobar.
 - **D-G3 — Rate limit.** Se reusa el `Map` en memoria (1 réplica) para las claves nuevas; multi-réplica
-  queda como deuda explícita de `specs/acceso`/`ops`.
+  queda como deuda explícita que pasa a la spec de **Hardening** (decisión del dev, 2026-12-12).
 
 ## Criterios de aceptación
 
@@ -281,7 +280,8 @@ envío y ambas ramas ejecutan el mismo trabajo observable (test con puerto de co
 
 ## Fuera de alcance (explícito)
 
-- Rate limit compartido/multi-réplica (C-3), proveedores distintos de Google, refresh tokens y APIs de
+- Rate limit compartido/multi-réplica (C-3 → deuda de **Hardening**), proveedores distintos de Google,
+  refresh tokens y APIs de
   Google, 2FA/passkeys, migración masiva de usuarios existentes.
 - Cambios a `getSession`, cookie o TTL de sesión (los de `specs/acceso` quedan).
 - Las pantallas de proveedores (ver `specs/admin-proveedores`).
