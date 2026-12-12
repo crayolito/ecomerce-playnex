@@ -195,9 +195,9 @@ flowchart TB
 | Ruta interna del sync con `CRON_SECRET` | ✅ | `provider-sync/route.ts` |
 | Smoke manual + runbook | ✅ | `scripts/zonamovie-smoke-create.mjs`, `docs/proveedores/zonamovie-runbook.md` |
 | **U4.10** pantalla `/admin/proveedores` real (mock retirado) | ✅ | `tests/vemper/admin-providers.test.ts` |
-| **U4.1–U4.9** linking variante ↔ plan | 🔓 **desbloqueada para ZonaMovie** | ver `ENMIENDA-admin-proveedores.md` (E-2, aprobada y fundida): `POST /lines` solo requiere `plan_id` ⇒ `input_schema={}`; Vemper sigue bloqueada por NV-4; requiere verificación previa de Catálogo |
-| **E-1** últimas `provider_requests` en la tarjeta | 🔜 aprobada, por implementar | enmienda fundida en spec (Must-15) y tasks 4.11 |
-| **E-3** disponibilidad `visible` por variante | 🔜 aprobada, por implementar | enmienda fundida en spec (Must-15) y tasks 4.13 |
+| **U4.1–U4.9** linking variante ↔ plan | ✅ **ZonaMovie** (Vemper sigue bloqueada por NV-4) | ver `ENMIENDA-admin-proveedores.md` (E-2, aprobada y fundida): `POST /lines` solo requiere `plan_id` ⇒ `input_schema={}`. Implementado en `feat/reveal-cierre` (abajo) |
+| **E-1** últimas `provider_requests` en la tarjeta | ✅ | `a1fc755` · `tests/vemper/admin-providers.test.ts` |
+| **E-3** disponibilidad `visible` por variante | ✅ | `a1fc755` · leída de `v_variant_availability`, sin lógica en TS |
 | **U9** resiliencia (AC-RES-1..10) | 🔜 enmienda nueva, por implementar | spec §3.9/§4 + design §8.4 + tasks U9 |
 
 El throttle del cliente es nuevo respecto del spec: `ZONAMOVIE_MIN_INTERVAL_MS`
@@ -209,10 +209,10 @@ reintentos. El límite real de la clave sigue sin documentarse (residual ya anot
 1. **DEV:** confirmar `GET /orders/:id` (`id` vs `external_order_id`) y la firma real del webhook con una orden/webhook de prueba. Es lo único que queda abierto de NV-1/NV-6.
 2. **DEV:** agregar `VEMPER_API_BASE_URL=https://api.vemper.games/api/v2` al entorno del deploy (hoy no está en `.env.local`) y fijar `VEMPER_WEBHOOK_SECRET` al configurar el webhook.
 3. **Recargar el saldo de Vemper**: 0.49 USD. Con saldo bajo la vista fail-closed oculta sus variantes.
-4. DEV revisa y aprueba `spec.md` + `design.md` (D-1…D-7).
+4. DEV revisa `spec.md` + `design.md` (D-1…D-7): **sello estampado el 2026-12-12** (`sha256:438d4c86aff6`, commit `4bc524b`).
 5. Aprobar las **enmiendas A-1/A-2/A-3** en `specs/entrega-chat`.
 6. Cargar `provider_accounts` real (umbral y tasa) cuando el dev aporte los valores.
-7. Sellamiento del gate por el DEV: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/vemper` — **no lo sella el agente**.
+7. Sellamiento del gate: **hecho** el 2026-12-12 (`sha256:438d4c86aff6`). Re-sellarlo o revertirlo sigue siendo acción del DEV.
 
 ## Enmiendas fundidas en esta sesión (2026-12-10, aprobadas por el dev)
 
@@ -269,6 +269,24 @@ reintentos. El límite real de la clave sigue sin documentarse (residual ya anot
 - NV-1/NV-6 siguen **ABIERTOS en runtime**: sin red hacia `api.vemper.games` en este entorno ni saldo (0.49 USD), la confirmación con orden/webhook real queda para el runbook (script listo, no ejecutado).
 - Arch-guard conserva ~152 warnings `features-se-consumen-por-indice` de features ajenas a este ciclo (deuda preexistente declarada en la propia regla; sólo los 24 de Vemper fueron cerrados con barrels).
 - U8 (mutation testing Stryker) queda fuera de este ciclo: la unidad de cierre exige suite completa y presupuesto de mutantes que no se corrieron acá.
+
+---
+
+## Apply — Enmienda admin-proveedores E-1/E-2/E-3 (rama `feat/reveal-cierre`, 2026-12-12)
+
+| Unidad | Estado | Commit | Evidencia |
+|---|---|---|---|
+| **E-1** últimas 20 `provider_requests` por proveedor en la tarjeta | ✅ | `a1fc755` | `data/provider-requests.ts` con allowlist de columnas (`created_at`, `method`, `endpoint`, `status_code`, `duration_ms`, `error`), una query por proveedor (sin N+1). La tabla **no guarda** cuerpos: el test verifica la ausencia de esas columnas en el esquema y que el DTO serializado no contiene `username`, `password` ni `m3u` |
+| **E-3** disponibilidad `visible` del espejo | ✅ | `a1fc755` | `admin-providers.ts` lee `visible` agregado por plan desde `v_variant_availability`; la tarjeta **no** recalcula saldo/frescura. Test: oculta con cuenta deshabilitada o sin sync, publicada con sync ok, `null` sin variantes vinculadas |
+| **E-2** linking variante ↔ plan (solo `input_schema={}`) | ✅ | `de0315a` (código) + `2b5c230` (tests) | `data/provider-link.ts`, `application/link-provider-variant.ts` y la server action; `NO_INPUT_LINK_PROVIDERS=['zonamovie']`. Allowlist estricta (rechaza montos), rechazo de `own_stock`/`manual_chat` y de proveedores que piden datos por producto, precio **derivado** (`price_mode='commission'`, `list_price=0`, los 4 slots en `derived` con su margen y sin monto, `cost` copiado del espejo) y baja que vuelve a `manual_chat` sin costo ni monto huérfano. La corrección de los slots es el commit `506b1cd` (`de0315a` los dejaba en `manual`, sin derivar el precio). Tests de BFLA y audit `variant.provider_link` en `tests/vemper/admin-link.test.ts` |
+
+**Alcance de E-2:** no hay control de UI para el alta; se expone como server action admin. La pantalla solo muestra el espejo y las llamadas (E-1/E-3).
+
+**Pendiente declarado:** la lista `NO_INPUT_LINK_PROVIDERS` vive en código, no en la DB (no existe `provider_accounts.input_schema`; la spec E-2 la asume). Administrarla desde la DB requiere migración y otra sesión.
+
+**Verify:** cada commit con `npm run sdd:verify` exit 0 (15 gates, BD real en `:5433`) y worktree == index al momento del commit.
+
+**Nota de artefacto:** el bloque «Aprobación DEV: PENDIENTE / Gate: SIN SELLAR / Apply: NO iniciado» que quedó al final de `spec.md` está desactualizado; el sello vigente es `Aprobado por dev: 2026-12-12 sha256:438d4c86aff6`. No se corrige el texto porque editar `spec.md` invalidaría el hash del sello.
 
 ---
 

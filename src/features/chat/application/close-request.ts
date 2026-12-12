@@ -4,6 +4,7 @@ import {
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import type { Queryable } from "../../entrega/data/db";
+import { insertAudit } from "../../entrega/data/audit";
 import { hashOpaqueToken } from "../../../lib/tokens/opaque-token";
 import { checkRateLimit } from "../../../lib/rate-limit/memory-rate-limit";
 import {
@@ -22,8 +23,15 @@ export const CHAT_CLOSE_WINDOW_MS = 60_000;
 export type CloseRequestResult = { id: string; status: "open" | "closed" };
 
 /**
- * `close_request` (design §6.5): idempotente, por participante o admin.
- * Actuar sobre una solicitud ajena → `CHAT_NOT_PARTICIPANT` (no filtra existencia).
+ * `close_request` (design §6.5, AC-C17/AC-C18): idempotente, por participante o
+ * admin. Actuar sobre una solicitud ajena → `CHAT_NOT_PARTICIPANT` (no filtra
+ * existencia).
+ *
+ * Trazado del cierre: `closed_by` (uuid, FK a `users`) + `closed_by_type`. El
+ * invitado y el cierre por resolución NO tienen usuario, así que `closed_by`
+ * queda `NULL` y el tipo (`customer`/`system`) es lo que cuenta la historia.
+ * El audit se escribe SOLO si esta llamada cerró la fila: repetir el cierre no
+ * duplica el evento.
  */
 export async function closeRequest(
   db: Queryable,
@@ -53,17 +61,31 @@ export async function closeRequest(
 
   if (row.status === "closed") return { id: row.id, status: "closed" };
 
-  if (input.viewer.kind === "user" && input.viewer.role === "admin") {
-    await closeConversationAsAdmin(db, {
-      id: row.id,
-      adminUserId: input.viewer.userId,
-    });
+  const adminViewer =
+    input.viewer.kind === "user" && input.viewer.role === "admin" ? input.viewer : null;
+  let closed = 0;
+  if (adminViewer) {
+    closed = await closeConversationAsAdmin(db, { id: row.id, adminUserId: adminViewer.userId });
   } else if (input.viewer.kind === "user") {
-    await closeOwnConversation(db, { id: row.id, userId: input.viewer.userId });
+    closed = await closeOwnConversation(db, { id: row.id, userId: input.viewer.userId });
   } else if (input.viewer.kind === "guest" && input.viewer.token) {
-    await closeGuestConversation(db, {
+    closed = await closeGuestConversation(db, {
       id: row.id,
       tokenHash: hashOpaqueToken(input.viewer.token),
+    });
+  }
+
+  if (closed > 0) {
+    await insertAudit(db, {
+      actorType: "user",
+      actorUserId: input.viewer.kind === "user" ? input.viewer.userId : null,
+      action: "chat.conversation_closed",
+      entityType: "conversation",
+      entityId: row.id,
+      after: {
+        via: adminViewer ? "admin" : "participant",
+        closedByType: adminViewer ? "admin" : "customer",
+      },
     });
   }
 

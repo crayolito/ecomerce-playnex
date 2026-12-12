@@ -266,7 +266,8 @@ Ninguno bloquea la **aprobación de specs**; sí condicionan unidades concretas 
 - Lo huérfano es acotado y de **alto riesgo**: inventario, pedidos, clientes, dashboard, consolidación de configuración.
 - Las decisiones de producto del DEV (payload `{v,fields[]}`, HMAC con clave derivada, cancelación diferida, `0009` solo con evidencia) se registran en `spec.md`/`design.md`.
 
-Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
-Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
 
 📚 Referencias: `schema.sql`/`0001_baseline.sql`, `db/migrations/0002_sessions.sql`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `src/lib/{session,db,errors,rate-limit,tokens}`, `src/app/(admin)/admin/**`, `src/features/admin/**`, `data/admin*.ts`, `data/order-confirmation.types.ts`.

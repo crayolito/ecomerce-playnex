@@ -386,8 +386,8 @@ Verificado contra el repo y las specs (V3: `qr-bob.ts:39-87`; callers actuales =
 
 **Aprobación DEV: APROBADA** (sellada 2026-12-09). Apply según su propio proceso (AC-PROC-1).
 
-Lectura: `.cursor/rules/constitution-codigo.mdc` **2c261a0a**
-Lectura: `.cursor/rules/constitution-fases.mdc` **e3160314**
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias: `specs/admin/explore.md`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `schema.sql`/`0001`, `db/migrations/0002`, `src/lib/**`, `src/features/admin/**`, `data/admin*.ts`.
 

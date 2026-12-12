@@ -109,6 +109,7 @@ export function AdminProveedoresView({ data }: { data: AdminProvidersView }) {
                 account={account}
                 runs={data.runs[account.provider] ?? []}
                 variants={data.variants[account.provider] ?? []}
+                requests={data.requests[account.provider] ?? []}
                 onError={(text) => setMessage({ tone: "error", text })}
                 onDone={(text) => setMessage({ tone: "ok", text })}
               />

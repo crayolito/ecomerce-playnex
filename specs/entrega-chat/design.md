@@ -95,7 +95,7 @@ Catálogo cerrado (`chat/domain/action-catalog.ts`, puro):
 |---|---|---|---|
 | `create_request` | `/cuenta/soporte-garantias` (registrado) o `/pedido/[id]` (invitado) | crea `conversations` (tema `manual_request`/`order_issue`/`general`) | `note` opcional ≤ 280 |
 | `refund_request` | solicitud abierta del pedido | `PaymentRefundPort.requestRefund` ⇒ `refunds.status='requested'` | reusa `note` como `refunds.reason`; **el usuario elige el ítem** (`orderItemId` obligatorio, botones tipados — enmienda 3); invitado puede enviar `guestWhatsapp?` E.164 |
-| `close_request` | solicitud propia / admin | `status='closed'` + `closed_at` + `closed_by` | idempotente; audit `chat.conversation_closed` (enmienda 6) |
+| `close_request` | solicitud propia / admin | `status='closed'` + `closed_at` + `closed_by` (uuid, FK `users`) + `closed_by_type` | idempotente; audit `chat.conversation_closed` (enmienda 6) |
 
 - **No hay `post_message`, ni `body` libre, ni `sender_type` de cliente, ni hilo.** `messages` no se lee ni se escribe (§4 bis). `messages.read_at` y `ix_messages_unread` quedan sin uso.
 - **Nota:** `conversations.note text NULL` (columna nueva en `0007`), 1..280 tras trim + NFC, rechaza `<`/`>` y caracteres de control; se renderiza como texto (nunca `dangerouslySetInnerHTML`), sin markdown. Se escribe **una vez** al crear la solicitud y es inmutable.
@@ -200,13 +200,16 @@ ALTER TABLE conversations
   CHECK (note IS NULL OR length(note) BETWEEN 1 AND 280);
 
 -- Enmienda 6 (cierre trazado): quién cerró la solicitud.
--- 'guest' = invitado por token; userId = usuario/admin; 'system' = closeOnResolve.
--- NULL mientras esté abierta. Aditiva: entra en 0007 (o migración aditiva si 0007 ya aplicó).
+-- `closed_by` ya existe desde `0001` como `uuid REFERENCES users(id)` y CONSERVA la FK:
+-- no se convierte a texto (un CHECK con 'guest'/'system' en la misma columna perdería el
+-- vínculo referencial y mezclaría actor con tipo). El tipo de actor va en su columna.
+-- Migración aditiva: `0016_entrega_chat_cierre_trazado.sql` (`0007` ya aplicó; no se edita).
 ALTER TABLE conversations
-  ADD COLUMN closed_by text,
-  ADD CONSTRAINT ck_conv_closed_by
-  CHECK (closed_by IS NULL OR closed_by = 'guest' OR closed_by = 'system'
-         OR closed_by ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+  ADD COLUMN IF NOT EXISTS closed_by_type text,
+  ADD CONSTRAINT ck_conv_closed_by_type
+  CHECK (closed_by_type IS NULL OR closed_by_type IN ('customer','admin','system')),
+  ADD CONSTRAINT ck_conv_closed_by_admin
+  CHECK (closed_by_type IS DISTINCT FROM 'admin' OR closed_by IS NOT NULL);
 
 ALTER TABLE store_settings
   ADD COLUMN manual_fulfillment_alert_minutes integer NOT NULL DEFAULT 20
@@ -509,9 +512,9 @@ sequenceDiagram
 |---|---|---|
 | `createRequest` | 1 TX | Validar tema/autorización + `note` (§2.6); `INSERT`; violación del unique ⇒ devolver la solicitud abierta existente (idempotente) |
 | `refundRequest` | **sin TX propia** | Validar participante + vínculo con pedido/**ítem elegido** (`orderItemId` obligatorio, enmienda 3); `PaymentRefundPort.requestRefund` (Pagos abre su TX); idempotente **conversación + ítem**; **una activa por ítem** (`uq_refunds_one_active_per_item`); si Pagos responde `REFUND_ORDER_NOT_RELEASED`, copy genérico |
-| `closeRequest` | 1 TX | `UPDATE ... WHERE id=$1 AND status='open' AND <participante>`; idempotente (0 filas ⇒ ya cerrada, sin error). **Enmienda 6:** fija `closed_by` (`'guest'` \| userId \| `'system'`) y escribe `audit_log` `chat.conversation_closed` con actor + vía; repetido ⇒ sin segunda fila de audit |
-| `closeOnResolve` | misma TX del resolvedor | entrega manual del ítem ⇒ cierra su `manual_request`; refund `done\|rejected` ⇒ cierra la solicitud vinculada. **Enmienda 6:** `closed_by='system'` + audit |
-| **Terminalidad (enmienda 6)** | — | **No existe reapertura**: ninguna acción/endpoint vuelve una `closed` a `open`. Necesidad nueva ⇒ nueva conversación (sujeta a las reglas de unicidad de abiertas). UI: aviso "Solicitud cerrada" sin acciones en `/cuenta/soporte-garantias` y `/pedido/[id]`; badge `cerrada` + `closed_by` en `/admin/conversaciones` |
+| `closeRequest` | 1 TX | `UPDATE ... WHERE id=$1 AND status='open' AND <participante>`; idempotente (0 filas ⇒ ya cerrada, sin error). **Enmienda 6 (corregida 2026-12-12):** fija `closed_by` (**uuid**, `userId` del cliente/admin; `NULL` si es el invitado por token) y `closed_by_type` (`'customer'` \| `'admin'` \| `'system'`; `admin` ⇒ `closed_by NOT NULL`) y escribe `audit_log` `chat.conversation_closed` con actor + vía; repetido ⇒ sin segunda fila de audit |
+| `closeOnResolve` | misma TX del resolvedor | entrega manual del ítem ⇒ cierra su `manual_request`; refund `done\|rejected` ⇒ cierra la solicitud vinculada. **Enmienda 6:** `closed_by=NULL` + `closed_by_type='system'` + audit |
+| **Terminalidad (enmienda 6)** | — | **No existe reapertura**: ninguna acción/endpoint vuelve una `closed` a `open`. Necesidad nueva ⇒ nueva conversación (sujeta a las reglas de unicidad de abiertas). UI: aviso "Solicitud cerrada" sin acciones en `/cuenta/soporte-garantias` y `/pedido/[id]`; badge `cerrada` + `closed_by_type` (y `closed_by` si hay usuario) en `/admin/conversaciones` |
 | ~~`postMessage` / `autoClose`~~ | **eliminados** | No hay mensajes ni TTL (§4 bis) |
 
 **Contrato `requestRefund` (enmienda 1h + enmienda 3 «por ítem», AC-C10/AC-C13/AC-C15):**

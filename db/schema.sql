@@ -363,6 +363,9 @@ CREATE TABLE public.conversations (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     note text,
+    closed_by_type text,
+    CONSTRAINT ck_conv_closed_by_admin CHECK (((closed_by_type IS DISTINCT FROM 'admin'::text) OR (closed_by IS NOT NULL))),
+    CONSTRAINT ck_conv_closed_by_type CHECK (((closed_by_type IS NULL) OR (closed_by_type = ANY (ARRAY['customer'::text, 'admin'::text, 'system'::text])))),
     CONSTRAINT ck_conv_issue_needs_order CHECK (((topic <> 'order_issue'::text) OR (order_id IS NOT NULL))),
     CONSTRAINT ck_conv_note_length CHECK (((note IS NULL) OR ((length(note) >= 1) AND (length(note) <= 280)))),
     CONSTRAINT ck_conv_party CHECK (((user_id IS NOT NULL) OR (guest_email IS NOT NULL))),
@@ -861,10 +864,20 @@ CREATE TABLE public.provider_accounts (
     has_webhooks boolean DEFAULT false NOT NULL,
     idempotency_window_seconds integer,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    breaker_failure_threshold integer DEFAULT 5 NOT NULL,
+    breaker_consecutive_failures integer DEFAULT 0 NOT NULL,
+    breaker_opened_at timestamp with time zone,
+    breaker_probe_at timestamp with time zone,
+    breaker_probe_ok_at timestamp with time zone,
+    max_orders_per_minute integer,
+    max_order_age_minutes integer DEFAULT 1440 NOT NULL,
     CONSTRAINT ck_provider_accounts_rate CHECK (((cost_currency <> 'CREDITS'::text) OR (credits_usd_rate IS NOT NULL))),
+    CONSTRAINT provider_accounts_breaker_failure_threshold_check CHECK ((breaker_failure_threshold > 0)),
     CONSTRAINT provider_accounts_cost_currency_check CHECK ((cost_currency = ANY (ARRAY['USD'::text, 'CREDITS'::text]))),
     CONSTRAINT provider_accounts_credits_usd_rate_check CHECK (((credits_usd_rate IS NULL) OR (credits_usd_rate > (0)::numeric))),
     CONSTRAINT provider_accounts_idempotency_window_seconds_check CHECK (((idempotency_window_seconds IS NULL) OR (idempotency_window_seconds > 0))),
+    CONSTRAINT provider_accounts_max_order_age_minutes_check CHECK ((max_order_age_minutes > 0)),
+    CONSTRAINT provider_accounts_max_orders_per_minute_check CHECK (((max_orders_per_minute IS NULL) OR (max_orders_per_minute > 0))),
     CONSTRAINT provider_accounts_provider_check CHECK ((provider ~ '^[a-z][a-z0-9_]{1,31}$'::text)),
     CONSTRAINT provider_accounts_stale_after_intervals_check CHECK ((stale_after_intervals > 0)),
     CONSTRAINT provider_accounts_sync_interval_minutes_check CHECK ((sync_interval_minutes > 0))
@@ -893,7 +906,7 @@ CREATE TABLE public.provider_orders (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT provider_orders_attempt_no_check CHECK ((attempt_no > 0)),
-    CONSTRAINT provider_orders_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'completed'::text, 'failed'::text, 'unknown'::text])))
+    CONSTRAINT provider_orders_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'completed'::text, 'failed'::text, 'unknown'::text, 'requires_action'::text])))
 );
 
 
@@ -971,7 +984,7 @@ CREATE TABLE public.provider_variants (
     image_public_id text,
     image_hash text,
     cost_source_amount numeric(14,4),
-    cost_source_currency character(3),
+    cost_source_currency text,
     CONSTRAINT provider_variants_cost_check CHECK ((cost >= (0)::numeric)),
     CONSTRAINT provider_variants_stock_check CHECK ((stock >= 0))
 );
@@ -1969,7 +1982,7 @@ CREATE INDEX ix_products_category ON public.products USING btree (category_id) W
 -- Name: ix_provider_orders_work; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX ix_provider_orders_work ON public.provider_orders USING btree (next_retry_at) WHERE (status = ANY (ARRAY['pending'::text, 'processing'::text, 'unknown'::text]));
+CREATE INDEX ix_provider_orders_work ON public.provider_orders USING btree (provider, next_retry_at) WHERE (status = ANY (ARRAY['pending'::text, 'processing'::text, 'unknown'::text]));
 
 
 --
@@ -1984,6 +1997,13 @@ CREATE INDEX ix_provider_requests_time ON public.provider_requests USING btree (
 --
 
 CREATE INDEX ix_provider_sync_runs_time ON public.provider_sync_runs USING btree (provider, started_at DESC);
+
+
+--
+-- Name: ix_provider_variants_admin; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_variants_admin ON public.provider_variants USING btree (provider, missing_since NULLS FIRST, external_title, external_price_id);
 
 
 --
@@ -2096,6 +2116,13 @@ CREATE INDEX ix_wallet_ledger_user ON public.wallet_ledger USING btree (user_id,
 --
 
 CREATE INDEX ix_webhook_events_pending ON public.webhook_events USING btree (received_at) WHERE (processed_at IS NULL);
+
+
+--
+-- Name: ix_webhook_events_source_pending; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_webhook_events_source_pending ON public.webhook_events USING btree (source, received_at) WHERE (processed_at IS NULL);
 
 
 --

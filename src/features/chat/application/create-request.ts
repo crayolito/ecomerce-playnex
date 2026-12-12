@@ -172,6 +172,7 @@ export async function createRequest(
     return {
       request: toChatRequestDTO({
         ...inserted,
+        closedByEmail: null,
         refundId: null,
         refundStatus: null,
         refundAmountBob: null,

@@ -333,3 +333,26 @@ Cerrados en 17.4 (no son deuda): mutation de las políticas de auth + revocació
 | Tests | `tests/storefront/link-order.test.ts`: tres caminos con fake del loader + pedido de invitado real en PG, status HTTP real vía `toProblemResponse`, 404, y guard de regresión contra `emailVerified: false` hardcodeado |
 | Commit | `67e76e4` |
 | Pendiente del owner | `specs/storefront/design.md:187` y `tasks.md:105` siguen describiendo el flag hardcodeado (deriva ítem 12 de esa spec): se alinean cuando Storefront lo selle |
+
+## 19. Apply ciclo 2 (bis) — evidencia (2026-12-12, worktree `playnex-reveal`, rama `feat/reveal-cierre`)
+
+### 19.1 U9 — AC-P6 / AC-P6b: reveal por ítem — IMPLEMENTADO
+
+| Ítem | Detalle |
+|---|---|
+| Qué se cierra | La deuda de §18.2: `/cuenta/giftcards` ya revela el contenido entregado por ítem, y la ruta que faltaba existe |
+| Ruta | `POST /api/account/deliveries/[orderItemId]/content` (`src/app/api/account/deliveries/[orderItemId]/content/route.ts`): sesión obligatoria (401 sin ella), `no-store` en todas las respuestas, problemas en RFC 9457 |
+| Dueño del descifrado | Entrega, vía `DeliveryContentPort` (`getItemContent`, AC-E19/E19b). Cuenta **no** importa `features/entrega/infra/keyring` ni consulta `deliveries`: recibe filas ya aplanadas |
+| UI | `src/features/cuenta/components/giftcards-list.tsx`: botón por giftcard que hace el reveal contra la ruta y muestra `{label, value}[]`; error de negocio sin filtrar internos |
+| Tests | Entrega `tests/entrega/delivery-content.test.ts` (BD real): dueño ve filas aplanadas y nunca el blob, admin ⇒ 404, ítem ajeno y sin delivery ⇒ el mismo 404 sin filtrar, id malformado ⇒ 404 sin tocar la BD, rate limit ⇒ 429. Cuenta `tests/cuenta/delivery-content-isolation.test.ts`: guard de que `features/cuenta` no importa `entrega/infra` ni consulta `deliveries`. La ruta HTTP no tiene test propio: se apoya en el puerto ya cubierto |
+| Commits | Entrega `1b9aded` (puerto) · Cuenta `45fa2f9` (ruta + UI + tests) |
+
+### 19.2 U11 — aviso de solicitud cerrada (AC-C18) — IMPLEMENTADO
+
+| Ítem | Detalle |
+|---|---|
+| Cambio | `src/features/cuenta/components/support/support-requests-list.tsx`: si la solicitud está `closed` muestra «Solicitud cerrada» y no ofrece acciones; el estado viene del cierre trazado de Chat (`closed_by_type`) |
+| Sin tocar | La spec sellada: la redacción espejo propuesta sigue en `specs/cuenta/ENMIENDA-cierre-solicitudes.md` |
+| Commit | `9806911` |
+
+**Verify:** ambos commits con `npm run sdd:verify` exit 0 (15 gates con BD real en `:5433`) y worktree == index al momento del commit.

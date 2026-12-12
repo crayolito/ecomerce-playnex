@@ -5,11 +5,11 @@
 | Artefacto | Estado |
 |---|---|
 | `explore.md` | Escrito — evidencia de repo (schema, migraciones, front, infra) |
-| `spec.md` | Enmendado (enmienda 3 + **cierre de huecos 2026-12-10**) — **SELLADA 2026-12-10** (`sha256:3782b22f6731`) |
-| `design.md` | Enmendado (enmienda 3 + cierre de huecos 2026-12-10) — aprobación vía sello de la spec |
-| `tasks.md` | Escrito (apply bloqueado hasta aprobaciones + gate) |
-| Código / migración `0007` | **No empezado** (fuera de esta sesión SOLO SPECS) |
-| `sdd-gate approve specs/entrega-chat` | **SELLADO 2026-12-10** `sha256:3782b22f6731` |
+| `spec.md` | Enmendado (enmiendas 3-6 + corrección de la enmienda 6 el 2026-12-12) — **sellado 2026-12-12 (`sha256:a6e58e732dbb`)** |
+| `design.md` | Enmendado (mismas enmiendas) — aprobación vía sello de la spec |
+| `tasks.md` | Escrito; apply cerrado 2026-12-12 (unidades 9, 11 y 0016) |
+| Código / migración `0007` | **Aplicado en `main`**; enmienda 6 corregida por migración aditiva **`0016_entrega_chat_cierre_trazado.sql`** |
+| `sdd-gate approve specs/entrega-chat` | **SELLADO 2026-12-12 (`sha256:a6e58e732dbb`)** — el DEV delegó el estampado mecánico sobre el contenido que él mismo fijó; revertir es acción suya |
 
 Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 
@@ -23,7 +23,7 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 - **Stock `reserved` en rechazo antifraude:** lo libera `releaseStockForOrder` (dueño Checkout) en la TX de `paid→cancelled`; Entrega **no** recibe release en un rechazo y un release espurio sobre `cancelled` es no-op + audit. El fallo propio de `own_stock` **no** libera unidades al marcar `failed` (evita revender stock ilegible). **Corrección D-STOCK-PAID (enmienda 2026-12-08):** tras el pago, **ninguna TTL** reclama esas unidades — `releaseStockForOrder` solo actúa con `orders.status IN ('expired','cancelled')` (`src/features/checkout/lib/stock.ts:63-78`) y el sweep de expiración solo mueve `pending_payment→expired` (`expire-order.ts:11-22`). Quien las libera/reutiliza es **Entrega, por acción admin explícita**: `releaseFailedItemStock` (`reserved→void`, AC-E17) o el reintento `retryFailedItem` que reutiliza las mismas unidades (AC-E16).
 - **Soporte por acciones tipadas, sin conversación libre.** El chat deja de ser un hilo: se ejecuta una **acción** (botón) y, opcionalmente, una **nota** corta (≤ 280, sin HTML). La tabla `messages` **no se usa** (ni se borra); la solicitud vive en `conversations` (`note`) + `refunds`. Enmienda 1h.
 - **Sin tiempo real.** Se elimina el polling 5 s/30 s, el cursor `after` y el backoff: la vista es RSC y se revalida con `revalidatePath` tras la acción. Sin SSE/WebSocket.
-- **Cierre determinístico, sin TTL.** La solicitud cierra al entregarse el ítem, al resolverse el refund (`done|rejected`) o por `close_request`; se elimina el sweep por inactividad (`chat_auto_close_minutes`). **Enmienda 6 (2026-12-10):** el cierre queda **trazado y terminal** — `conversations.closed_by` (`guest`/userId/`system`) + audit `chat.conversation_closed` idempotente; **no existe reapertura** (ni endpoint ni acción); necesidad nueva ⇒ nueva conversación bajo las reglas de unicidad; UI con aviso "Solicitud cerrada" sin acciones (Cuenta/invitado) y badge `cerrada` + `closed_by` en Admin (AC-C17/AC-C18).
+- **Cierre determinístico, sin TTL.** La solicitud cierra al entregarse el ítem, al resolverse el refund (`done|rejected`) o por `close_request`; se elimina el sweep por inactividad (`chat_auto_close_minutes`). **Enmienda 6 (2026-12-10, corregida 2026-12-12):** el cierre queda **trazado y terminal** — `conversations.closed_by` (**uuid con FK a `users`**, `0001`) + `closed_by_type` (`customer`/`admin`/`system`; `admin` ⇒ `closed_by NOT NULL`, migración aditiva `0016`) + audit `chat.conversation_closed` idempotente; **no existe reapertura** (ni endpoint ni acción); necesidad nueva ⇒ nueva conversación bajo las reglas de unicidad; UI con aviso "Solicitud cerrada" sin acciones (Cuenta/invitado) y badge `cerrada` + quién cerró en Admin (AC-C17/AC-C18).
 - **`own_stock`:** una sola `delivery` por ítem con `quantity` unidades; descifrado/cifrado **local** (AES-GCM), no API externa en TX. Faltante o blob corrupto → `failed` tipado, sin entrega parcial.
 - **`provider_*`:** `ProviderFulfillmentPort` definido aquí (contrato canónico, dueño `0007`). **Entrega inserta el intent** `provider_orders(status='pending', idempotency_key='<order_item_id>-<attempt_no>')` en su TX-Release con el **`provider` real resuelto de `provider_variants`** (enmienda 4 / A-2); la **ejecución** (llamada HTTP, fuera de TX) es del tick del proveedor, que actualiza `processing/completed/failed/unknown` y reintenta. El puerto es **por proveedor** (A-1) y el request lleva `attemptNo`/`previousAttemptAt`/`externalRef` para **reconciliar antes de crear** (A-3; ZonaMovie: ventana 10 min, sin webhooks). Al `completed`, el tick del proveedor invoca `completeProviderDelivery(...)` (de esta fase) que escribe `deliveries` + estado del pedido. Sin implementación activa → `failed(PROVIDER_PORT_UNAVAILABLE)` + alerta; **jamás** se finge entrega.
 - **Estados:** Pagos dueño de `paid`; Entrega dueña de `fulfilling` y `completed`. `completed` solo si todos los ítems ∈ `delivered|cancelled` y hay ≥1 `delivered`. `needs_attention` monótono (Entrega solo eleva; nunca baja).
@@ -37,7 +37,7 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 - **Fallos de entrega:** estado en `order_items.fulfillment_status='failed'` + `failure_reason` + `needs_attention`; vista admin propia. Separado de `fraud_decisions` y de la señal de Pagos.
 - **Config vs dato (AC-E15):** `CONFIG_MISSING`/`KEYRING_INVALID` (y error de BD/transporte) **abortan la TX** y el job va a backoff → `dead` + alerta al agotar `max_attempts`; **ningún ítem** pasa a `failed`. Solo fallos de datos (conteo distinto, blob corrupto) marcan el ítem `failed`.
 - **Ruta de fallos:** `retryFailedItem` (AC-E16) reintenta **solo** códigos reintentables (`OWN_STOCK_UNIT_COUNT_MISMATCH`, `OWN_STOCK_PAYLOAD_INVALID`, `PROVIDER_PORT_UNAVAILABLE`, `PROVIDER_FULFILLMENT_FAILED`) re-encolando `order.release` con `INSERT` directo (no `enqueueFraudJob`: corta con un job `done`). Permanentes (`UNKNOWN_FULFILLMENT_TYPE`, `PROVIDER_VARIANT_MISSING`) no reintentan: quedan visibles y se resuelven con AC-E17 o reembolso.
-- **Migración `0007`:** **sí hace falta, pero es mínima y aditiva** (`conversations.note` + check, 1 setting de alerta, **`store_settings.support_email`/`support_whatsapp`**, **`refunds.guest_whatsapp` + check E.164**, 3 índices únicos de solicitudes, índice único de refund activo por conversación, índices de cola y `purge_refund_guest_contact()`). **Sin** purga de chat, sin settings de chat y con **una sola** función `SECURITY DEFINER` (la del WhatsApp del invitado, enmienda 2). No crea tablas de entrega/chat: ya existen en `0001`; `messages` queda sin uso.
+- **Migración `0007`:** **sí hace falta, pero es mínima y aditiva** (`conversations.note` + check, 1 setting de alerta, **`store_settings.support_email`/`support_whatsapp`**, **`refunds.guest_whatsapp` + check E.164**, 3 índices únicos de solicitudes, índice único de refund activo por conversación, índices de cola y `purge_refund_guest_contact()`). **Sin** purga de chat, sin settings de chat y con **una sola** función `SECURITY DEFINER` (la del WhatsApp del invitado, enmienda 2). No crea tablas de entrega/chat: ya existen en `0001`; `messages` queda sin uso. **`0016_entrega_chat_cierre_trazado.sql`** (aditiva, enmienda 6 corregida) agrega `conversations.closed_by_type` + checks; **no** convierte `closed_by` a texto: conserva el `uuid` con FK a `users` de `0001`.
 - **Payload stock (Admin D2):** vista = `{ v:1, fields:[{label,value}] }` → una fila por campo en `flattenForView`; blob = **passthrough** (no valida/reescribe). Límites de vista ≤20 campos, label ≤40, value ≤2000, máx 50 filas.
 - **`flattenForView` export:** `src/features/entrega/domain/content-envelope.ts` (`server-only`); Cuenta importa (cierra `Q-ENTREGA-FLATTEN-EXPORT`).
 
@@ -184,6 +184,31 @@ El anterior #3 (cifrado de `messages.kind='credential'`) se eliminó: no hay men
 
 ---
 
+## Enmienda 6b (2026-12-12) — el cierre conserva la FK a `users`
+
+- **Qué se corrige:** la enmienda 6 decidía `closed_by` como **columna `text`** con CHECK (`'guest' | uuid | 'system'`). Eso **perdía la FK a `users`** y mezclaba actor con tipo en una sola columna.
+- **Modelo final:** `conversations.closed_by` sigue siendo **`uuid REFERENCES users(id)`** (ya existente en `0001`, no se toca) y se agrega `conversations.closed_by_type text CHECK IN ('customer','admin','system')` con la regla **`admin ⇒ closed_by NOT NULL`** (`ck_conv_closed_by_admin`). Invitado ⇒ `closed_by NULL` + `customer`; `closeOnResolve` ⇒ `closed_by NULL` + `system`. Filas históricas quedan con `closed_by_type NULL`.
+- **Migración:** `0016_entrega_chat_cierre_trazado.sql` (aditiva, `down` reversible: dropea los checks y la columna) + `db/schema.sql` regenerado. La numeración `0017` es de otra sesión.
+- **Artefactos tocados:** `spec.md` (header + AC-C17/AC-C18 + path de la migración), `design.md` (§4 DDL, tabla de acciones §2 y §6.5), `tasks.md` (9.4, 9.7, 11.3) y este STATUS. **`specs/cuenta/spec.md` NO se toca**: está sellada y editar su `spec.md` invalidaría su sello; la redacción espejo de Cuenta se propuso en `specs/cuenta/ENMIENDA-cierre-solicitudes.md`.
+- **Sello:** invalidado por el cambio de texto de `spec.md`. El DEV delegó expresamente el estampado mecánico en la sesión del 2026-12-12 (“go, hacé todo vos, no me pidas nada manual”) sobre el contenido que él mismo fijó en la Fase 1; el sello se corrió con `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/entrega-chat` y el resultado quedó en el `spec.md` de este commit. La **decisión** de aprobar es del DEV; el agente solo ejecutó el comando. Re-sellarlo o revertirlo sigue siendo una acción del DEV.
+
+---
+
+## Apply — evidencia (2026-12-12, worktree `playnex-reveal`, rama `feat/reveal-cierre`)
+
+| Unidad | Commit | Qué quedó |
+|---|---|---|
+| Enmienda 6b — DDL | `e58e41f` | `db/migrations/0016_entrega_chat_cierre_trazado.sql` (aditiva): `conversations.closed_by_type` (`customer`, `admin`, `system`), `ck_conv_closed_by_type` y `ck_conv_closed_by_admin` (`admin ⇒ closed_by NOT NULL`). `closed_by` sigue siendo `uuid REFERENCES users(id)`; `0001` no se toca. `db/schema.sql` regenerado. |
+| AC-E19 / AC-E19b — reveal por ítem | `1b9aded` | `ports/delivery-content-port.ts` + `application/get-item-content.ts`: id fuera de forma ⇒ 404 antes de tocar la BD, rate limit por usuario antes de consultar, `canRevealOrderContent` (el admin **no** revela), descifrado con el keyring propio y `flattenForView` (≤50 filas, valor ≤2000). Toda negativa es `RESOURCE_NOT_FOUND` sin filtrar si el ítem existe; authz denegada y rate limit quedan como evento de seguridad. |
+| AC-C17 / AC-C18 — cierre trazado | `ba92d15` | `close-request` / `close-on-resolve` / `create-request`: cada cierre escribe `closed_by` (uuid) + `closed_by_type` y deja audit idempotente `chat.conversation_closed`. Invitado y `closeOnResolve` ⇒ `closed_by NULL` con tipo `customer`/`system`. |
+| UI del cierre | `9806911` | `/admin/conversaciones` (bandeja real; las cerradas son solo lectura, sin acción de reapertura) y aviso «Solicitud cerrada» en `/cuenta/soporte-garantias`. |
+
+**Pendiente declarado:** `/pedido/[token]` (invitado) no tiene vista de chat en el repo; el aviso de cierre se agrega cuando exista esa superficie.
+
+**Verify:** cada commit con `npm run sdd:verify` exit 0 (15 gates con BD real en `:5433`) y worktree == index al momento del commit.
+
+---
+
 ## Reglas y skills usadas en esta sesión
 
 **Reglas:** `constitution.mdc`, `constitution-codigo.mdc`, `constitution-fases.mdc`, `sdd-workflow.mdc`, `sdd-pipeline.mdc` (referencia ciclo), `explore-first.mdc`, `project.mdc`, `codegraph.mdc`, `engram.mdc` (sin `mem_*` por pedido).
@@ -196,7 +221,5 @@ El anterior #3 (cifrado de `messages.kind='credential'`) se eliminó: no hay men
 
 ## Siguiente paso
 
-1. DEV lee `explore → spec → design → tasks`.
-2. Aprueba o enmienda.
-3. Sella el gate (humano).
-4. Abre sesión SDD fresca para `sdd-apply` por unidades.
+1. Unidades 9-11 y enmienda 6 **aplicadas y verificadas** en `feat/reveal-cierre`.
+2. Falta lo que no depende de esta spec: la vista de chat del invitado en `/pedido/[token]` (pendiente declarado arriba) y el merge de la rama, que decide el DEV.

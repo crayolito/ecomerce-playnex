@@ -17,6 +17,7 @@ import {
 import { BusinessError } from "../../src/lib/errors/problem.ts";
 import { generateOpaqueToken } from "../../src/lib/tokens/opaque-token.ts";
 import { createRequest } from "../../src/features/chat/application/create-request.ts";
+import { listAdminRequests } from "../../src/features/chat/application/list-requests.ts";
 import { closeRequest } from "../../src/features/chat/application/close-request.ts";
 import { getRequest, listRequests } from "../../src/features/chat/application/list-requests.ts";
 import { closeOnResolve } from "../../src/features/chat/application/close-on-resolve.ts";
@@ -38,11 +39,11 @@ after(async () => {
   if (sharedPool) await sharedPool.end();
 });
 
-async function seedUser(c: PoolClient): Promise<string> {
+async function seedUser(c: PoolClient, role: "customer" | "admin" = "customer"): Promise<string> {
   const id = randomUUID();
   await c.query(
-    `INSERT INTO users (id, email, password_hash, role) VALUES ($1, $2, 'x', 'customer')`,
-    [id, `chat-${id}@test.local`],
+    `INSERT INTO users (id, email, password_hash, role) VALUES ($1, $2, 'x', $3)`,
+    [id, `chat-${id}@test.local`, role],
   );
   return id;
 }
@@ -268,6 +269,21 @@ test("cierre: idempotente y por resolución de la entrega manual", { skip: !hasD
     });
     assert.equal(again.status, "closed");
 
+    // AC-C17: el invitado cierra con tipo `customer` y sin uuid (no es un usuario).
+    const guestRow = await c.query<{ closed_by: string | null; closed_by_type: string | null }>(
+      `SELECT closed_by, closed_by_type FROM conversations WHERE id = $1`,
+      [created.request.id],
+    );
+    assert.equal(guestRow.rows[0].closed_by, null);
+    assert.equal(guestRow.rows[0].closed_by_type, "customer");
+    // Y el audit no se duplica al repetir el cierre.
+    const audits = await c.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM audit_log
+        WHERE action = 'chat.conversation_closed' AND entity_id = $1`,
+      [created.request.id],
+    );
+    assert.equal(audits.rows[0].count, "1");
+
     const secondOrder = await seedGuestOrder(c);
     const secondItem = await seedManualItem(c, secondOrder.orderId);
     const second = await createRequest(c, {
@@ -277,17 +293,79 @@ test("cierre: idempotente y por resolución de la entrega manual", { skip: !hasD
     });
     const resolved = await closeOnResolve(c, { orderItemId: secondItem });
     assert.equal(resolved, 1);
-    const row = await c.query<{ status: string; closed_at: Date | null }>(
-      `SELECT status, closed_at FROM conversations WHERE id = $1`,
+    const row = await c.query<{ status: string; closed_at: Date | null; closed_by_type: string | null }>(
+      `SELECT status, closed_at, closed_by_type FROM conversations WHERE id = $1`,
       [second.request.id],
     );
     assert.equal(row.rows[0].status, "closed");
     assert.ok(row.rows[0].closed_at);
+    // AC-C17/AC-C8: la resolución cierra como `system` y deja su audit.
+    assert.equal(row.rows[0].closed_by_type, "system");
+    const systemAudit = await c.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM audit_log
+        WHERE action = 'chat.conversation_closed' AND entity_id = $1
+          AND after->>'via' = 'system'`,
+      [second.request.id],
+    );
+    assert.equal(systemAudit.rows[0].count, "1");
+    // Repetir la resolución no reescribe ni re-audita (ya no está `open`).
+    assert.equal(await closeOnResolve(c, { orderItemId: secondItem }), 0);
   });
 });
 
-test("rate limit de cierre: 30/min por actor y solicitud ⇒ 429 tipado", { skip: !hasDb }, async () => {
+test("cierre por cliente y por admin: closed_by con uuid y tipo correcto", { skip: !hasDb }, async () => {
   const p = await pool();
+  await withTestTransaction(p, async (c) => {
+    const user = await seedUser(c);
+    const admin = await seedUser(c, "admin");
+    const own = await createRequest(c, {
+      topic: "general",
+      viewer: { kind: "user", userId: user, role: "customer" },
+    });
+    await closeRequest(c, {
+      conversationId: own.request.id,
+      viewer: { kind: "user", userId: user, role: "customer" },
+    });
+    const ownRow = await c.query<{ closed_by: string | null; closed_by_type: string | null }>(
+      `SELECT closed_by, closed_by_type FROM conversations WHERE id = $1`,
+      [own.request.id],
+    );
+    assert.equal(ownRow.rows[0].closed_by, user);
+    assert.equal(ownRow.rows[0].closed_by_type, "customer");
+
+    const other = await createRequest(c, {
+      topic: "general",
+      viewer: { kind: "user", userId: user, role: "customer" },
+    });
+    await closeRequest(c, {
+      conversationId: other.request.id,
+      viewer: { kind: "user", userId: admin, role: "admin" },
+    });
+    const adminRow = await c.query<{ closed_by: string | null; closed_by_type: string | null }>(
+      `SELECT closed_by, closed_by_type FROM conversations WHERE id = $1`,
+      [other.request.id],
+    );
+    assert.equal(adminRow.rows[0].closed_by, admin);
+    assert.equal(adminRow.rows[0].closed_by_type, "admin");
+
+    // La bandeja admin muestra quién cerró (email del actor, sin ids internos).
+    const inbox = await listAdminRequests(c, {
+      viewer: { kind: "user", userId: admin, role: "admin" },
+      limit: 50,
+      offset: 0,
+    });
+    const row = inbox.find((request) => request.id === other.request.id);
+    assert.equal(row?.closedByType, "admin");
+    assert.equal(row?.closedByEmail?.endsWith("@test.local"), true);
+    const ownRowDto = inbox.find((request) => request.id === own.request.id);
+    assert.equal(ownRowDto?.closedByType, "customer");
+    // El cliente es un usuario: hay email del actor. El invitado cierra con
+    // `closed_by = NULL` (el test de cierre lo verifica en la DB).
+    assert.equal(ownRowDto?.closedByEmail?.endsWith("@test.local"), true);
+  });
+});
+
+test("rate limit de cierre: 30/min por actor y solicitud ⇒ 429 tipado", { skip: !hasDb }, async () => {  const p = await pool();
   await withTestTransaction(p, async (c) => {
     const user = await seedUser(c);
     const viewer = { kind: "user" as const, userId: user, role: "customer" as const };
