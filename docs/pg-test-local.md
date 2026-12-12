@@ -47,6 +47,7 @@ Regla de `topology.md`: toda base de test termina en `_test`.
 | Worktree principal / DEV | `playnex_test` |
 | Otro worktree (ej. `playnex-cuenta`) | `playnex_cuenta_test` |
 | Segunda sesión en el mismo worktree | `PLAYNEX_TEST_DB=playnex_<algo>_test` |
+| Sesión `spec/vemper-gate` (BD propia del ciclo) | `playnex_vgate_test` |
 
 - El nombre se **deriva** del worktree (`git worktree list`) y se **sanea**
   (`[^a-z0-9] → _`, sin prefijo `playnex_`, ≤40 chars).
