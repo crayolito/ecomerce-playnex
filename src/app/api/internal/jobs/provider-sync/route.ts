@@ -5,6 +5,7 @@ import { VALIDATION_FAILED } from "../../../../../lib/errors/codes";
 import { BusinessError, toProblemResponse } from "../../../../../lib/errors/problem";
 import { newCorrelationId } from "../../../../../lib/errors/correlation";
 import { internalFailure } from "../../../../../lib/errors/internal-failure";
+import { startTickRun } from "../../../../../lib/ops/tick-run-log";
 import { runProviderSync } from "../../../../../features/vemper/application/sync-catalog";
 import { createZonaMovieClient } from "../../../../../features/vemper/adapters/zonamovie/http-zonamovie-client";
 import { getProviderAccount } from "../../../../../features/vemper/data/provider-accounts";
@@ -15,6 +16,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 const INSTANCE = "/api/internal/jobs/provider-sync";
+const TICK = "provider-sync";
 
 /**
  * Sync del catálogo en créditos + saldo (Z2). Auth: Bearer CRON_SECRET vía el
@@ -29,13 +31,14 @@ export async function POST(req: Request): Promise<Response> {
   if (!param.ok) return validationError(INSTANCE);
 
   const db = getPool();
+  const correlationId = newCorrelationId();
+  const run = startTickRun({ tick: TICK, correlationId });
   try {
     if (param.explicit) {
       const account = await getProviderAccount(db, param.provider);
       if (!account) return validationError(INSTANCE);
     }
 
-    const correlationId = newCorrelationId();
     const result = await runProviderSync({
       pool: db,
       client: createZonaMovieClient({
@@ -46,10 +49,13 @@ export async function POST(req: Request): Promise<Response> {
       correlationId,
     });
     if (result.status === "skipped" && result.reason === "in_progress") {
+      run.finish();
       return Response.json({ skipped: "in_progress" }, { status: 200 });
     }
+    run.finish(result);
     return Response.json({ data: result }, { status: 200 });
   } catch (err) {
+    run.fail(err);
     if (err instanceof BusinessError) {
       return toProblemResponse(err, { instance: INSTANCE });
     }

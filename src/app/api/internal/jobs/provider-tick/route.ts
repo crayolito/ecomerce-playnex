@@ -5,6 +5,7 @@ import { VALIDATION_FAILED } from "../../../../../lib/errors/codes";
 import { BusinessError, toProblemResponse } from "../../../../../lib/errors/problem";
 import { newCorrelationId } from "../../../../../lib/errors/correlation";
 import { internalFailure } from "../../../../../lib/errors/internal-failure";
+import { startTickRun } from "../../../../../lib/ops/tick-run-log";
 import { runProviderTick } from "../../../../../features/vemper/infra/tick";
 import { getProviderAccount } from "../../../../../features/vemper/data/provider-accounts";
 
@@ -13,6 +14,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 const INSTANCE = "/api/internal/jobs/provider-tick";
+const TICK = "provider-tick";
 
 /**
  * Tick de proveedores sin webhooks (Z4): sondeo y reintento de intents.
@@ -29,6 +31,8 @@ export async function POST(req: Request): Promise<Response> {
   if (!param.ok) return validationError(INSTANCE);
 
   const db = getPool();
+  const correlationId = newCorrelationId();
+  const run = startTickRun({ tick: TICK, correlationId });
   try {
     if (param.explicit) {
       const account = await getProviderAccount(db, param.provider);
@@ -38,13 +42,16 @@ export async function POST(req: Request): Promise<Response> {
     const result = await runProviderTick({
       db,
       provider: param.provider,
-      correlationId: newCorrelationId(),
+      correlationId,
     });
     if (!result.locked) {
+      run.finish();
       return Response.json({ skipped: "locked" }, { status: 200 });
     }
+    run.finish(result);
     return Response.json({ data: result }, { status: 200 });
   } catch (err) {
+    run.fail(err);
     if (err instanceof BusinessError) {
       return toProblemResponse(err, { instance: INSTANCE });
     }

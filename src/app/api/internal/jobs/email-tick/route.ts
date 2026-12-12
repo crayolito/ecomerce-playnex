@@ -6,7 +6,9 @@ import {
   tryAcquireAdvisoryLock,
 } from "../../../../../lib/db/advisory-lock";
 import { BusinessError, toProblemResponse } from "../../../../../lib/errors/problem";
+import { newCorrelationId } from "../../../../../lib/errors/correlation";
 import { internalFailure } from "../../../../../lib/errors/internal-failure";
+import { startTickRun } from "../../../../../lib/ops/tick-run-log";
 import { runRefundEmailTick } from "../../../../../features/checkout/lib/email/refund-state-email";
 import { getTransactionalEmailPort } from "../../../../../features/cuenta/lib/email";
 
@@ -15,6 +17,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 const INSTANCE = "/api/internal/jobs/email-tick";
+const TICK = "email-tick";
 /** Namespace del scheduler: `424_<slot>_001` (registro `email-tick`). */
 const EMAIL_TICK_LOCK_KEY = 4247001;
 
@@ -30,19 +33,25 @@ export async function POST(req: Request): Promise<Response> {
   const denied = requireCronBearer(req, INSTANCE);
   if (denied) return denied;
 
+  const run = startTickRun({ tick: TICK, correlationId: newCorrelationId() });
   let client: PoolClient | null = null;
   try {
     client = await getPool().connect();
     const acquired = await tryAcquireAdvisoryLock(client, EMAIL_TICK_LOCK_KEY);
-    if (!acquired) return Response.json({ skipped: "locked" }, { status: 200 });
+    if (!acquired) {
+      run.finish();
+      return Response.json({ skipped: "locked" }, { status: 200 });
+    }
 
     const result = await runRefundEmailTick({
       db: client,
       emailPort: getTransactionalEmailPort(),
       workerId: "email-tick",
     });
+    run.finish(result);
     return Response.json({ data: result }, { status: 200 });
   } catch (err) {
+    run.fail(err);
     if (err instanceof BusinessError) {
       return toProblemResponse(err, { instance: INSTANCE });
     }

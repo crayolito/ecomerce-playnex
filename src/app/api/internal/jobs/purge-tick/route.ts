@@ -8,12 +8,14 @@ import {
 import { runRetentionPurge } from "../../../../../lib/db/purge";
 import { newCorrelationId } from "../../../../../lib/errors/correlation";
 import { internalFailure } from "../../../../../lib/errors/internal-failure";
+import { startTickRun } from "../../../../../lib/ops/tick-run-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 const INSTANCE = "/api/internal/jobs/purge-tick";
+const TICK = "purge-tick";
 /** Namespace del scheduler: `424_<slot>_001` (registro `purge-tick`). */
 const PURGE_TICK_LOCK_KEY = 4249001;
 
@@ -29,21 +31,26 @@ export async function POST(req: Request): Promise<Response> {
   const denied = requireCronBearer(req, INSTANCE);
   if (denied) return denied;
 
+  const correlationId = newCorrelationId();
+  const run = startTickRun({ tick: TICK, correlationId });
   let client: PoolClient | null = null;
   try {
     client = await getPool().connect();
     const acquired = await tryAcquireAdvisoryLock(client, PURGE_TICK_LOCK_KEY);
-    if (!acquired) return Response.json({ skipped: "locked" }, { status: 200 });
-
-    const run = await runRetentionPurge({
-      client,
-      correlationId: newCorrelationId(),
-    });
-    if (run.error !== null) {
-      return internalFailure(INSTANCE, "internal_tick_failed", run.error);
+    if (!acquired) {
+      run.finish();
+      return Response.json({ skipped: "locked" }, { status: 200 });
     }
-    return Response.json({ data: run.data }, { status: 200 });
+
+    const purge = await runRetentionPurge({ client, correlationId });
+    if (purge.error !== null) {
+      run.fail(purge.error);
+      return internalFailure(INSTANCE, "internal_tick_failed", purge.error);
+    }
+    run.finish(purge.data);
+    return Response.json({ data: purge.data }, { status: 200 });
   } catch (err) {
+    run.fail(err);
     return internalFailure(INSTANCE, "internal_tick_failed", err);
   } finally {
     if (client) {

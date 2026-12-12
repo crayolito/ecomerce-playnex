@@ -1,12 +1,15 @@
 import { requireCronBearer } from "../../../../../lib/auth/cron-auth";
 import { getPool } from "../../../../../lib/db/pool";
 import { BusinessError, toProblemResponse } from "../../../../../lib/errors/problem";
+import { newCorrelationId } from "../../../../../lib/errors/correlation";
 import { internalFailure } from "../../../../../lib/errors/internal-failure";
+import { startTickRun } from "../../../../../lib/ops/tick-run-log";
 import { runFraudTick } from "../../../../../features/antifraud/application/fraud-tick";
 
 export const runtime = "nodejs";
 
 const INSTANCE = "/api/internal/jobs/fraud-tick";
+const TICK = "fraud-tick";
 
 function purgeDaysFromEnv(): number | null {
   const raw = (process.env.ANTIFRAUD_PURGE_DAYS ?? "").trim();
@@ -23,6 +26,7 @@ export async function POST(req: Request): Promise<Response> {
   const denied = requireCronBearer(req, INSTANCE);
   if (denied) return denied;
 
+  const run = startTickRun({ tick: TICK, correlationId: newCorrelationId() });
   try {
     const tick = await runFraudTick({
       db: getPool(),
@@ -30,9 +34,14 @@ export async function POST(req: Request): Promise<Response> {
       purgeDays: purgeDaysFromEnv(),
     });
     // D-6: `locked` es "obtuve el lock"; sin él no hay trabajo ⇒ no-op explícito.
-    if (!tick.locked) return Response.json({ skipped: "locked" }, { status: 200 });
+    if (!tick.locked) {
+      run.finish();
+      return Response.json({ skipped: "locked" }, { status: 200 });
+    }
+    run.finish(tick);
     return Response.json({ data: tick });
   } catch (err) {
+    run.fail(err);
     if (err instanceof BusinessError) {
       return toProblemResponse(err, { instance: INSTANCE });
     }

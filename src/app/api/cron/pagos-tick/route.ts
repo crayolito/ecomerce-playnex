@@ -7,12 +7,15 @@ import {
 } from "../../../../lib/db/advisory-lock";
 import { internalFailure } from "../../../../lib/errors/internal-failure";
 import { BusinessError, toProblemResponse } from "../../../../lib/errors/problem";
+import { newCorrelationId } from "../../../../lib/errors/correlation";
+import { startTickRun } from "../../../../lib/ops/tick-run-log";
 import { sweepExpireJobs } from "../../../../features/checkout/lib/expire-order";
 import { pollPendingBinancePayments } from "../../../../features/payments/lib/binance-poll";
 
 export const runtime = "nodejs";
 
 const INSTANCE = "/api/cron/pagos-tick";
+const TICK = "pagos-tick";
 /** Namespace del scheduler: `424_<slot>_001` (registro `pagos-tick`). */
 const PAGOS_TICK_LOCK_KEY = 4248001;
 
@@ -29,21 +32,24 @@ export async function POST(req: Request): Promise<Response> {
   if (denied) return denied;
 
   const pool = getPool();
+  const run = startTickRun({ tick: TICK, correlationId: newCorrelationId() });
   let client: PoolClient | null = null;
   try {
     client = await pool.connect();
     const acquired = await tryAcquireAdvisoryLock(client, PAGOS_TICK_LOCK_KEY);
-    if (!acquired) return Response.json({ skipped: "locked" }, { status: 200 });
+    if (!acquired) {
+      run.finish();
+      return Response.json({ skipped: "locked" }, { status: 200 });
+    }
 
-    const expire = await sweepExpireJobs({
-      db: pool,
-      workerId: "pagos-tick",
-    });
+    const expire = await sweepExpireJobs({ db: pool, workerId: "pagos-tick" });
     const poll = await pollPendingBinancePayments({ db: pool });
+    run.finish({ expire, poll });
     return Response.json({
       data: { expire, poll },
     });
   } catch (err) {
+    run.fail(err);
     if (err instanceof BusinessError) {
       return toProblemResponse(err, { instance: "/api/cron/pagos-tick" });
     }

@@ -1,7 +1,9 @@
 import { requireCronBearer } from "../../../../../lib/auth/cron-auth";
 import { getPool } from "../../../../../lib/db/pool";
 import { BusinessError, toProblemResponse } from "../../../../../lib/errors/problem";
+import { newCorrelationId } from "../../../../../lib/errors/correlation";
 import { internalFailure } from "../../../../../lib/errors/internal-failure";
+import { startTickRun } from "../../../../../lib/ops/tick-run-log";
 import { runFulfillmentTick } from "../../../../../features/entrega/infra/tick";
 import { runProviderTick } from "../../../../../features/vemper/infra/tick";
 
@@ -10,6 +12,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 const INSTANCE = "/api/internal/jobs/fulfillment-tick";
+const TICK = "fulfillment-tick";
 
 /**
  * Tick dedicado de Entrega: consume `fulfillment/order.release`.
@@ -20,12 +23,14 @@ export async function POST(req: Request): Promise<Response> {
   const denied = requireCronBearer(req, INSTANCE);
   if (denied) return denied;
 
+  const run = startTickRun({ tick: TICK, correlationId: newCorrelationId() });
   try {
     const result = await runFulfillmentTick({
       db: getPool(),
       workerId: "fulfillment-tick",
     });
     if (!result.locked) {
+      run.finish();
       return Response.json({ skipped: "locked" }, { status: 200 });
     }
     // Kick inmediato post-release: los intents recién creados se ejecutan YA
@@ -43,8 +48,10 @@ export async function POST(req: Request): Promise<Response> {
         providerKicks[provider] = { error: "kick_failed" };
       }
     }
+    run.finish({ ...result, providerKicks });
     return Response.json({ data: { ...result, providerKicks } }, { status: 200 });
   } catch (err) {
+    run.fail(err);
     if (err instanceof BusinessError) {
       return toProblemResponse(err, { instance: INSTANCE });
     }
