@@ -1,6 +1,9 @@
 import type { Queryable } from "../../entrega/data/db";
 import type { ChatStatus, ChatTopic, RefundStatus } from "../domain/types";
 
+/** Quién cerró la solicitud (`0016`): tipo de actor + usuario cuando lo hay. */
+export type ClosedByType = "customer" | "admin" | "system";
+
 export type ConversationRow = {
   id: string;
   userId: string | null;
@@ -12,10 +15,13 @@ export type ConversationRow = {
   note: string | null;
   accessTokenHash: Buffer | null;
   closedAt: Date | null;
+  closedByType: ClosedByType | null;
   createdAt: Date;
 };
 
 export type ConversationWithRefundRow = ConversationRow & {
+  /** Email del actor que cerró (solo admin UI); `NULL` para invitado/sistema. */
+  closedByEmail: string | null;
   refundId: string | null;
   refundStatus: RefundStatus | null;
   refundAmountBob: string | null;
@@ -36,6 +42,8 @@ type RawRow = {
   note: string | null;
   access_token_hash: Buffer | null;
   closed_at: Date | null;
+  closed_by_type: ClosedByType | null;
+  closed_by_email: string | null;
   created_at: Date;
   refund_id: string | null;
   refund_status: RefundStatus | null;
@@ -48,7 +56,7 @@ type RawRow = {
 
 const SELECT_CONVERSATION = `SELECT c.id, c.user_id, c.guest_email::text AS guest_email, c.order_id,
        c.order_item_id, c.topic, c.status, c.note, c.access_token_hash,
-       c.closed_at, c.created_at,
+       c.closed_at, c.closed_by_type, ccl.email::text AS closed_by_email, c.created_at,
        r.id AS refund_id, r.status AS refund_status, r.amount_bob::text AS refund_amount_bob,
        r.destination AS refund_destination, r.processed_at AS refund_processed_at,
        o.public_code AS order_code,
@@ -62,7 +70,8 @@ LEFT JOIN LATERAL (
   LIMIT 1
 ) r ON true
 LEFT JOIN orders o ON o.id = c.order_id
-LEFT JOIN users u ON u.id = c.user_id`;
+LEFT JOIN users u ON u.id = c.user_id
+LEFT JOIN users ccl ON ccl.id = c.closed_by`;
 
 function mapRow(row: RawRow): ConversationWithRefundRow {
   return {
@@ -76,6 +85,8 @@ function mapRow(row: RawRow): ConversationWithRefundRow {
     note: row.note,
     accessTokenHash: row.access_token_hash,
     closedAt: row.closed_at,
+    closedByType: row.closed_by_type,
+    closedByEmail: row.closed_by_email,
     createdAt: row.created_at,
     refundId: row.refund_id,
     refundStatus: row.refund_status,
@@ -105,7 +116,8 @@ export async function insertConversation(
      VALUES ($1, $2, $3, $4, $5, $6, $7)
      ON CONFLICT DO NOTHING
      RETURNING id, user_id, guest_email::text AS guest_email, order_id, order_item_id,
-               topic, status, note, access_token_hash, closed_at, created_at,
+               topic, status, note, access_token_hash, closed_at,
+               NULL::text AS closed_by_type, NULL::text AS closed_by_email, created_at,
                NULL::uuid AS refund_id, NULL::text AS refund_status,
                NULL::text AS refund_amount_bob, NULL::text AS refund_destination,
                NULL::timestamptz AS refund_processed_at, NULL::text AS order_code,
@@ -227,7 +239,8 @@ export async function listForAdmin(
 ): Promise<number> {
   const result = await db.query(
     `UPDATE conversations
-     SET status = 'closed', closed_at = now(), closed_by = $2, updated_at = now()
+     SET status = 'closed', closed_at = now(), closed_by = $2,
+         closed_by_type = 'customer', updated_at = now()
      WHERE id = $1 AND status = 'open' AND user_id = $2`,
     [input.id, input.userId],
   );
@@ -240,7 +253,8 @@ export async function closeGuestConversation(
 ): Promise<number> {
   const result = await db.query(
     `UPDATE conversations
-     SET status = 'closed', closed_at = now(), closed_by = NULL, updated_at = now()
+     SET status = 'closed', closed_at = now(), closed_by = NULL,
+         closed_by_type = 'customer', updated_at = now()
      WHERE id = $1 AND status = 'open' AND access_token_hash = $2`,
     [input.id, input.tokenHash],
   );
@@ -253,7 +267,8 @@ export async function closeConversationAsAdmin(
 ): Promise<number> {
   const result = await db.query(
     `UPDATE conversations
-     SET status = 'closed', closed_at = now(), closed_by = $2, updated_at = now()
+     SET status = 'closed', closed_at = now(), closed_by = $2,
+         closed_by_type = 'admin', updated_at = now()
      WHERE id = $1 AND status = 'open'`,
     [input.id, input.adminUserId],
   );
@@ -264,28 +279,32 @@ export async function closeConversationAsAdmin(
 export async function closeOpenByOrderItem(
   db: Queryable,
   orderItemId: string,
-): Promise<number> {
-  const result = await db.query(
+): Promise<string[]> {
+  const result = await db.query<{ id: string }>(
     `UPDATE conversations
-     SET status = 'closed', closed_at = now(), updated_at = now()
-     WHERE order_item_id = $1 AND topic = 'manual_request' AND status = 'open'`,
+     SET status = 'closed', closed_at = now(), closed_by = NULL,
+         closed_by_type = 'system', updated_at = now()
+     WHERE order_item_id = $1 AND topic = 'manual_request' AND status = 'open'
+     RETURNING id`,
     [orderItemId],
   );
-  return result.rowCount ?? 0;
+  return result.rows.map((row) => row.id);
 }
 
 /** Cierre determinístico por resolución (AC-C8): refund `done|rejected`. */
 export async function closeOpenByConversation(
   db: Queryable,
   conversationId: string,
-): Promise<number> {
-  const result = await db.query(
+): Promise<string[]> {
+  const result = await db.query<{ id: string }>(
     `UPDATE conversations
-     SET status = 'closed', closed_at = now(), updated_at = now()
-     WHERE id = $1 AND status = 'open'`,
+     SET status = 'closed', closed_at = now(), closed_by = NULL,
+         closed_by_type = 'system', updated_at = now()
+     WHERE id = $1 AND status = 'open'
+     RETURNING id`,
     [conversationId],
   );
-  return result.rowCount ?? 0;
+  return result.rows.map((row) => row.id);
 }
 
 export type ChatOrderRow = {

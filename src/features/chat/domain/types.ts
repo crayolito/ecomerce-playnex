@@ -31,6 +31,13 @@ export type ChatRequestDTO = ChatConversationDTO & {
 
 export type ChatAdminRequestDTO = ChatRequestDTO & {
   clientEmail: string | null;
+  /**
+   * Quién cerró (AC-C18). Vive SOLO en la bandeja admin: el DTO de cliente sigue
+   * con su allowlist intacta (el cliente ve "cerrada", no el actor).
+   */
+  closedByType: "customer" | "admin" | "system" | null;
+  /** Email del actor que cerró; `NULL` para invitado o resolución automática. */
+  closedByEmail: string | null;
   orderCode: string | null;
   orderItemId: string | null;
   requestedAt: string;

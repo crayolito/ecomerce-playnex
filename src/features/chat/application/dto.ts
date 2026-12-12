@@ -32,6 +32,8 @@ export function toChatAdminRequestDTO(row: ConversationWithRefundRow): ChatAdmin
   return {
     ...toChatRequestDTO(row),
     clientEmail: row.clientEmail,
+    closedByType: row.closedByType,
+    closedByEmail: row.closedByEmail,
     orderCode: row.orderCode,
     orderItemId: row.orderItemId,
     requestedAt: row.createdAt.toISOString(),
