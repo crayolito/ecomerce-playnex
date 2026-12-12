@@ -47,6 +47,15 @@ export function SupportRequestsList({ requests }: { requests: ChatRequestDTO[] }
               ? ` · cerrada el ${new Date(request.closedAt).toLocaleDateString("es-BO")}`
               : ""}
           </p>
+          {request.status === "closed" ? (
+            <p
+              className="mt-2 rounded-lg bg-bg px-3 py-2 text-xs text-muted"
+              data-testid="cuenta-soporte-cerrada"
+            >
+              Solicitud cerrada. No se puede reabrir: si necesitás ayuda otra vez,
+              abrí una solicitud nueva desde el detalle del pedido.
+            </p>
+          ) : null}
           {request.refund ? (
             <p className="mt-2 text-sm text-text" data-testid="cuenta-soporte-reembolso">
               {refundStatusLabel(request.refund.status)}
