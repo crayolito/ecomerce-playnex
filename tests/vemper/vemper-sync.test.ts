@@ -46,11 +46,13 @@ const fail = (kind: string, status: number | null = 500): ProviderCall<unknown> 
 function fakeClient(input: {
   productsPages: ProviderCall<unknown>[];
   balance: ProviderCall<unknown>;
-}): Pick<VemperClient, "listProducts" | "getBalance"> {
+  categories?: ProviderCall<unknown>;
+}): Pick<VemperClient, "listProducts" | "getBalance" | "listCategories"> {
   let page = 0;
   return {
     listProducts: async () => input.productsPages[Math.min(page++, input.productsPages.length - 1)]!,
     getBalance: async () => input.balance,
+    listCategories: async () => input.categories ?? ok([]),
   };
 }
 
@@ -352,7 +354,8 @@ test("saldo bajo umbral: provider.balance.low deduplicada en la ventana", { skip
       correlationId: "test-vsync-6",
     };
     await runProviderSync(deps);
-    await runProviderSync({ ...deps, correlationId: "test-vsync-6b" });
+    // Segundo intento dentro de la ventana: forzado para saltar el due-check (AC-SYNC-2).
+    await runProviderSync({ ...deps, correlationId: "test-vsync-6b", forced: true });
     const audit = await c.query(
       `SELECT 1 FROM audit_log WHERE action = 'provider.balance.low' AND entity_id = $1`,
       [provider],
