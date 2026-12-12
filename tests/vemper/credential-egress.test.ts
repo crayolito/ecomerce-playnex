@@ -168,24 +168,21 @@ test("T4.3/T4.4/T4.5: persiste hash y resumen del body, nunca el cuerpo", { skip
     assert.ok(first.deliveryId);
 
     const row = await c.query<{
-      raw_body: string | null;
-      payload: unknown;
       body_sha256: Buffer | null;
       body_bytes: number | null;
       body_redacted: Record<string, unknown> | null;
     }>(
-      `SELECT raw_body, payload, body_sha256, body_bytes, body_redacted
+      `SELECT body_sha256, body_bytes, body_redacted
          FROM webhook_events WHERE source = $1 AND event_id = $2`,
       [VEMPER, eventId],
     );
     assert.equal(row.rows.length, 1);
     const stored = row.rows[0];
-    // Ni el texto crudo ni el payload re-serializado se persisten.
-    assert.equal(stored.raw_body, null);
-    assert.equal(stored.payload, null);
-
-    const digest = digestWebhookBody(body);
+    // Contrato final (0018): no hay `raw_body`/`payload` que consultar; el
+    // cuerpo solo dejó hash y resumen. `body_sha256` es NOT NULL en el esquema
+    // (el assert de abajo lo exige en la fila real).
     assert.ok(stored.body_sha256);
+    const digest = digestWebhookBody(body);
     assert.equal(stored.body_sha256.equals(digest.sha256), true);
     assert.equal(stored.body_bytes, digest.bytes);
     const canonicalHash = createHash("sha256")

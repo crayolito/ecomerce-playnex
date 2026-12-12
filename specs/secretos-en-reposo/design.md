@@ -123,7 +123,22 @@ DROP FUNCTION IF EXISTS purge_webhook_events(integer);
 DROP FUNCTION IF EXISTS redact_webhook_events(integer);
 ALTER TABLE messages DROP CONSTRAINT IF EXISTS messages_kind_check;
 ALTER TABLE messages ADD CONSTRAINT messages_kind_check CHECK (kind IN ('text','credential'));
-ALTER TABLE webhook_events ALTER COLUMN raw_body SET NOT NULL;  -- posible: toda fila tiene hash y el cuerpo ya se perdió
+-- `raw_body SET NOT NULL` NO es incondicional: tras el scrub toda fila histórica
+-- lo tiene NULL y rellenarlas con '' sería inventar datos (el ALTER falla con
+-- 23502 sobre filas scrubeadas; comprobado en U2). Si no quedaron nulas se
+-- restaura el NOT NULL; si quedaron, el down avisa con `RAISE NOTICE` y deja la
+-- columna nullable (el esquema previo exacto se recupera con el dump, no con un
+-- ALTER sobre un cuerpo borrado). Implementación: `0017_webhook_events_redaccion.sql`.
+DO $$
+DECLARE null_rows integer;
+BEGIN
+  SELECT count(*) INTO null_rows FROM webhook_events WHERE raw_body IS NULL;
+  IF null_rows > 0 THEN
+    RAISE NOTICE 'webhook_events.raw_body queda nullable: % filas sin cuerpo (scrub de 0017)', null_rows;
+  ELSE
+    ALTER TABLE webhook_events ALTER COLUMN raw_body SET NOT NULL;
+  END IF;
+END $$;
 ALTER TABLE webhook_events DROP COLUMN IF EXISTS body_redacted, DROP COLUMN IF EXISTS body_bytes, DROP COLUMN IF EXISTS body_sha256;
 ```
 

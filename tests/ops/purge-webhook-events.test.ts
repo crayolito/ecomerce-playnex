@@ -7,6 +7,10 @@
  * los asserts se reescribieron al contrato nuevo EN EL MISMO COMMIT porque el
  * contrato cambió por spec (`specs/secretos-en-reposo/spec.md`), no por
  * conveniencia del test.
+ *
+ * U9: `0018` dropea `raw_body`/`payload`, así que `insertEvent` deja de
+ * insertarlas y provee `body_sha256` (NOT NULL). La retención no medía esas
+ * columnas: los asserts de este archivo no cambian de semántica.
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -43,27 +47,20 @@ test("AC-RET-1: purga solo resueltas con más de 90 días y jamás una pendiente
   await withTestTransaction(pool, async (client) => {
     // Fechas del fixture (sin reloj real simulado).
     const pendingOld = await insertEvent(client, {
-      rawBody: '{"id":"pendiente"}',
-      payload: null,
+      body: '{"id":"pendiente"}',
       receivedDaysAgo: 91,
       processed: false,
     });
     const processedOld = await insertEvent(client, {
-      rawBody: null,
-      payload: null,
       receivedDaysAgo: 91,
       processed: true,
     });
     const errorOld = await insertEvent(client, {
-      rawBody: null,
-      payload: null,
       receivedDaysAgo: 120,
       processed: false,
       processingError: "provider_timeout",
     });
     const processedRecent = await insertEvent(client, {
-      rawBody: null,
-      payload: null,
       receivedDaysAgo: 89,
       processed: true,
     });
@@ -91,14 +88,10 @@ test("AC-RET-2: segunda corrida devuelve 0 y max_rows=1 borra una víctima por l
   assert.ok(pool);
   await withTestTransaction(pool, async (client) => {
     const older = await insertEvent(client, {
-      rawBody: null,
-      payload: null,
       receivedDaysAgo: 100,
       processed: true,
     });
     const newer = await insertEvent(client, {
-      rawBody: null,
-      payload: null,
       receivedDaysAgo: 95,
       processed: true,
     });
@@ -160,12 +153,14 @@ test("AC-RET-3: el rol app no puede borrar webhook_events; el borrado vive en la
   );
   assert.equal(execRight.rows[0].ok, true);
 
-  // Y PUBLIC no ejecuta ninguna de las dos (REVOKE explícito en la migración).
+  // Y PUBLIC no la ejecuta (REVOKE explícito en la migración). Post-0018 solo
+  // queda `purge_webhook_events`: `redact_webhook_events` fue dropeada con el
+  // contrato final.
   const publicGrants = await pool.query<{ n: number }>(
     `SELECT count(*)::int AS n
        FROM pg_proc p
        CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, '{}')) a
-      WHERE p.proname IN ('purge_webhook_events', 'redact_webhook_events')
+      WHERE p.proname = 'purge_webhook_events'
         AND a.grantee = 0`,
   );
   assert.equal(publicGrants.rows[0].n, 0);
@@ -224,14 +219,11 @@ test("AC-RET-1 (tick): la pendiente vieja sobrevive y las resueltas viejas se pu
   const ids: string[] = [];
   try {
     const pending = await insertEvent(client, {
-      rawBody: '{"id":"tick-pendiente"}',
-      payload: null,
+      body: '{"id":"tick-pendiente"}',
       receivedDaysAgo: 91,
       processed: false,
     });
     const resolved = await insertEvent(client, {
-      rawBody: null,
-      payload: null,
       receivedDaysAgo: 120,
       processed: true,
     });

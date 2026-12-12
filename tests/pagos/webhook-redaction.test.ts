@@ -6,6 +6,8 @@
  * `payload` recibían el mismo POST y `body_sha256` era NULL). Con el cambio se
  * reescribió al contrato nuevo EN EL MISMO COMMIT porque el contrato cambió por
  * spec (`specs/secretos-en-reposo/spec.md`: AC-CENT-3), no por conveniencia.
+ * U9: `0018` dropea `raw_body`/`payload`, así que el assert final ya no comprueba
+ * “quedaron NULL” sino que las columnas no existen en el esquema.
  *
  * HUECO DECLARADO (no silencioso): el flujo completo hasta `confirmPayment` no
  * se ejercita acá porque (a) la Query Order sale por `fetch` dentro de
@@ -140,13 +142,11 @@ test("AC-CENT-3: hash de bytes exactos, sin cuerpo y centinela ausente de tablas
     assert.equal(result.paymentId, null);
 
     const row = await c.query<{
-      raw_body: string | null;
-      payload: unknown;
       body_sha256: Buffer | null;
       body_bytes: number | null;
       body_redacted: Record<string, unknown> | null;
     }>(
-      `SELECT raw_body, payload, body_sha256, body_bytes, body_redacted
+      `SELECT body_sha256, body_bytes, body_redacted
          FROM webhook_events
         WHERE source = 'binance_pay' AND event_id = $1`,
       [eventId],
@@ -160,9 +160,13 @@ test("AC-CENT-3: hash de bytes exactos, sin cuerpo y centinela ausente de tablas
     // El cuerpo tiene multibyte: bytes ≠ número de caracteres.
     assert.notEqual(event.body_bytes, rawBody.length);
 
-    // Ya no se escriben las columnas con el cuerpo.
-    assert.equal(event.raw_body, null);
-    assert.equal(event.payload, null);
+    // Contrato final (0018): las columnas del cuerpo ya no existen (el INSERT
+    // no podría escribirlas aunque quisiera).
+    const bodyColumns = await c.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM information_schema.columns
+        WHERE table_name = 'webhook_events' AND column_name IN ('raw_body', 'payload')`,
+    );
+    assert.equal(bodyColumns.rows[0].n, "0");
 
     // Allowlist cerrada: exactamente 3 llaves, sin `data` ni el centinela.
     assert.deepEqual(event.body_redacted, {

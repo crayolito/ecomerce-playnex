@@ -118,18 +118,17 @@ test("T4.6 AC-CENT-1/2: centinela ausente de todas las tablas y de los logs", { 
     const invalidDigest = digestWebhookBody(invalidBody);
     const events = await c.query<{
       processing_error: string | null;
-      raw_body: string | null;
-      payload: unknown;
       body_bytes: number | null;
     }>(
-      `SELECT processing_error, raw_body, payload, body_bytes
+      // Contrato final (0018): `raw_body`/`payload` no existen. AC-CENT-2 se
+      // cumple por el esquema: el texto inválido no tiene columna donde vivir;
+      // solo quedan hash (usado en el WHERE) y bytes.
+      `SELECT processing_error, body_bytes
          FROM webhook_events WHERE source = $1 AND body_sha256 = $2`,
       [VEMPER, invalidDigest.sha256],
     );
     assert.equal(events.rows.length, 1);
     assert.equal(events.rows[0].processing_error, "json_invalid");
-    assert.equal(events.rows[0].raw_body, null);
-    assert.equal(events.rows[0].payload, null);
     assert.equal(events.rows[0].body_bytes, invalidDigest.bytes);
 
     assert.deepEqual(await sweepSentinels(c, [code, pin]), []);
@@ -158,15 +157,15 @@ test("T4.7 AC-KEY-1: sin llave no entrega; con la llave el reintento entrega una
     );
     const afterFailure = await c.query<{
       body_sha256: Buffer | null;
-      raw_body: string | null;
       processed_at: Date | null;
     }>(
-      `SELECT body_sha256, raw_body, processed_at
+      // 0018 dropeó `raw_body`; el evento fallido solo conserva hash (sin
+      // cuerpo) y sigue pendiente para el reintento.
+      `SELECT body_sha256, processed_at
          FROM webhook_events WHERE source = $1 AND event_id = $2`,
       [VEMPER, eventId],
     );
     assert.equal(afterFailure.rows.length, 1);
-    assert.equal(afterFailure.rows[0].raw_body, null);
     assert.ok(afterFailure.rows[0].body_sha256);
     assert.equal(afterFailure.rows[0].processed_at, null);
 
