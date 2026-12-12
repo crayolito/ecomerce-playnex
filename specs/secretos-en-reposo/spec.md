@@ -5,6 +5,20 @@
 > Camino crítico (webhook entrante + datos canjeables) ⇒ nivel 3 de la escala de Testing.
 > Esta fase es **solo especificación**: no toca `src/**` ni `db/**`. No sella: la aprobación la escribe el DEV.
 
+## Paths en scope
+
+- `src/features/vemper/**`
+- `src/features/payments/**`
+- `src/app/api/webhooks/**`
+- `src/app/api/internal/**`
+- `src/lib/db/**`
+- `src/lib/log/**`
+- `db/migrations/**`
+- `tests/vemper/**`
+- `tests/ops/**`
+- `tests/pagos/**`
+- `.cursor/skills/database/schema/schema.sql`
+
 ## ⚠️ FLUJOS SIN COBERTURA (revisar antes de aprobar)
 
 - **Ruta `POST /api/webhooks/vemper`** (401, 429, handoff al caso de uso): tocada, **sin test hoy** → se cubre con AC-SEC-1.
