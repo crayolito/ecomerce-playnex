@@ -3,7 +3,11 @@
  * Solo identificadores y contexto técnico — nunca bodies, secretos ni datos personales.
  */
 export type SecurityEvent = {
-  event: "authn_missing" | "authz_denied" | "rate_limited";
+  event:
+    | "authn_missing"
+    | "authz_denied"
+    | "rate_limited"
+    | "webhook_signature_invalid";
   action: string;
   userId: string | null;
   ip: string | null;

@@ -10,6 +10,7 @@ import {
 } from "../../../../features/vemper/domain/webhook-signature";
 import { handleVemperWebhook } from "../../../../features/vemper/application/handle-webhook";
 import { newCorrelationId } from "../../../../lib/errors/correlation";
+import { consoleSecuritySink } from "../../../../lib/log/security-event";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +30,15 @@ export async function POST(req: Request): Promise<Response> {
     windowMs: 60_000,
   });
   if (!rl.allowed) {
+    // Rechazo por abuso: queda auditado sin el body (el webhook no trae sesión,
+    // así que la acción se identifica por la ruta y la IP, nunca por el payload).
+    consoleSecuritySink({
+      event: "rate_limited",
+      action: "webhook.vemper",
+      userId: null,
+      ip,
+      at: new Date().toISOString(),
+    });
     const err = new BusinessError(RATE_LIMITED);
     return toProblemResponse(err, { instance: INSTANCE });
   }
@@ -42,6 +52,13 @@ export async function POST(req: Request): Promise<Response> {
   // Sin secreto no hay verificación posible: 401 sin tocar BD (config falta =
   // despliegue incompleto; el proveedor reintenta cuando esté).
   if (!secret || !header || !verifyWebhookSignature({ rawBody, secret, header })) {
+    consoleSecuritySink({
+      event: "webhook_signature_invalid",
+      action: "webhook.vemper",
+      userId: null,
+      ip,
+      at: new Date().toISOString(),
+    });
     return Response.json(
       { code: "WEBHOOK_UNAUTHORIZED" },
       { status: 401 },
