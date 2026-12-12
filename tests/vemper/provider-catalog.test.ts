@@ -17,7 +17,6 @@ import {
 import {
   listProviderCatalog,
   loadProviderCatalogSummary,
-  type ProviderCatalogFilters,
 } from "../../src/features/vemper/data/provider-catalog.ts";
 
 const hasDb = isHappyPathAvailable();

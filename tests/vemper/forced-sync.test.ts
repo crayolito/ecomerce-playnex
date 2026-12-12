@@ -112,7 +112,7 @@ test("proveedor inexistente ⇒ PROVIDER_ACCOUNT_NOT_FOUND, sin crear corrida", 
 });
 
 test("proveedor deshabilitado ⇒ PROVIDER_DISABLED", { skip: !hasDb }, async () => {
-  const { deps, userId } = await adminDeps();
+  const { deps } = await adminDeps();
   const c = await db();
   const provider = newProvider();
   await seedAccount(c, provider, false);
