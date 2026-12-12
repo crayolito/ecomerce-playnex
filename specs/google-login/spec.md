@@ -293,4 +293,4 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 📚 Referencias cargadas: `nextjs-reference/SKILL.md`, `backend-reference/SKILL.md`,
 `database/SKILL.md`, `error-contract/SKILL.md`, `frontend-reference/SKILL.md`.
 
-Aprobado por dev: 2026-12-12 sha256:8cf8d6b4f996
+Aprobado por dev: 2026-12-12 sha256:a0e584db76b3
