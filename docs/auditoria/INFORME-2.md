@@ -454,3 +454,179 @@ Tabla de veredicto. Evidencia en la columna "dónde".
   reset responde igual exista o no (`password-reset.ts:57`). No se encontró un endpoint que
   filtre existencia. **NO VERIFICADO:** tiempos de respuesta comparables (no se midió
   latencia en esta auditoría).
+
+---
+
+## D. CONFORMIDAD CON EL STACK `.cursor`
+
+Chequeo contra reglas y skills (error-contract, data-safety, backend-reference,
+mutation-testing, test-infra, nextjs-reference, database). Veredicto por punto, con evidencia.
+
+| Regla / esperado | Veredicto | Evidencia |
+| --- | --- | --- |
+| Errores de API RFC 9457 (`problem+json`, `code`, `correlationId`) | **PARCIAL** | El helper cumple (`src/lib/errors/problem.ts:40-70`); 5 rutas relanzan y un throw no controlado no pasa por el helper: `src/app/api/account/email-verification/resend/route.ts:46`, `.../confirm/route.ts:42`, `src/app/api/auth/password-reset/request/route.ts:48`, `.../complete/route.ts:60`, `src/app/api/account/password/route.ts:78`. |
+| 500 sin `problem+json` | **CONFIRMADO** | Un throw en RSC/render no tiene handler: no existe `error.tsx` ni `global-error.tsx` en `src/app/**` (`find` vacío). El usuario ve la pantalla genérica de Next (HTML), no el contrato. |
+| `correlationId` en header de respuesta | **NO** | `problem.ts:54-67` solo lo pone en el body; no hay `headers().set(...)` ni middleware que propague el header. |
+| CSP / cabeceras de seguridad | **NO EN CÓDIGO** | `next.config.ts` no declara `headers()`; no hay `middleware.ts` (`find src -name middleware.ts` vacío). **NO VERIFICADO** si el proxy de Dokploy agrega CSP/HSTS; no se inspeccionó el deploy. |
+| Logging estructurado (JSON, evento + campos) | **INCONSISTENTE** | `src/lib/log/app-log.ts` define el contrato (`logEvent` JSON); 27 llamadas `console.error("texto", objeto)` en 24 archivos (p. ej. `handle-webhook.ts:174`, `metrics.ts:150`) rompen el formato y duplican ruido. |
+| Arch guard | **0 errores / 163 warnings** | `node .cursor/scripts/sdd/arch-guard.mjs src` → `601 módulos, 2291 dependencias, 0 errores, 163 warnings` (uno: `link-provider-variant.ts → admin/data/index.ts`). |
+| Mutation testing en camino crítico | **NO CORRIDO** | `specs/vemper/STATUS.md:271`: "U8 (mutation testing Stryker) queda fuera de este ciclo". El recibo no lo exige, pero la spec lo dejó pendiente. |
+| Lint / typecheck | **OK** | Gate del recibo verde (`lint`, `tsc --noEmit`) en las corridas registradas. |
+| Aislamiento de la suite | **FALLA** | Ver D-7: tres tests dependen del layout/volumen de la BD compartida. |
+| `schema.sql` como fuente de verdad | **DRIFT** | Ver A-9 (`provider_accounts`/0015 faltan en la skill `database`). |
+| Rate limit compartido | **NO** | Ver C-3 (memoria por proceso). |
+| Tests de seguridad exigidos | **PARCIAL** | Hay tests de authz/reveal por módulo; no hay test de "500 no filtra internos" ni de CSP. |
+
+### D-1 — Un error no controlado en el render no devuelve `problem+json`
+
+- **Severidad: ANTES DEL GO-LIVE.**
+- **Evidencia:** no existe `src/app/error.tsx` ni `src/app/global-error.tsx`; las 5 rutas de
+  D-1 relanzan (`throw error`) fuera de cualquier `try` de formateo. En Next 16 el throw de
+  un Server Component se resuelve con la página de error por defecto (HTML en producción).
+- **Bajo qué condiciones falla:** una excepción de BD/timeout en una página (no en una ruta
+  API) devuelve HTML sin `code`/`correlationId`; el cliente no puede mapear el error.
+- **Qué sería mejor:** `app/error.tsx` + `global-error.tsx` que rendericen el contrato (o al
+  menos `retry` + `correlationId` visible), y envolver las 5 rutas en `internalFailure(...)`
+  como ya hacen las demás. Test que fuerce un throw y verifique `content-type`.
+- **Sesión propuesta:** `base`/`ops`.
+
+### D-2 — El `correlationId` no viaja en header
+
+- **Severidad: v1.1.**
+- **Evidencia:** `problem.ts:62-67` construye el body con `correlationId`; ninguna ruta hace
+  `response.headers.set("x-correlation-id", ...)`. El cliente puede leerlo del body, pero
+  proxies/logs no lo correlacionan.
+- **Qué sería mejor:** setear el header en `toProblemResponse` y en respuestas OK de rutas
+  críticas; loguear el header en el borde.
+- **Sesión propuesta:** `base`.
+
+### D-3 — Sin CSP ni cabeceras de seguridad en el repo
+
+- **Severidad: ANTES DEL GO-LIVE** (XSS/clickjacking en un ecommerce con pagos).
+- **Evidencia:** `next.config.ts` solo tiene `images.remotePatterns` y `poweredByHeader:
+  false` (verificado por lectura); no hay `async headers()`. No existe middleware.
+- **Bajo qué condiciones falla:** cualquier XSS almacenado (chat, títulos de producto) corre
+  sin CSP; el sitio es embebible (sin `frame-ancestors`). **NO VERIFICADO** si Traefik/Dokploy
+  agrega HSTS/CSP: hay que mirar el deploy.
+- **Qué sería mejor:** `headers()` en `next.config.ts` con CSP (allowlist de
+  `res.cloudinary.com`, `fonts.gstatic.com`, Turnstile), `X-Frame-Options: DENY` o
+  `frame-ancestors 'none'`, `Referrer-Policy`, `HSTS` en prod. Test con `curl -I`.
+- **Sesión propuesta:** `ops` (deploy) + `base`.
+
+### D-4 — Logging mixto: `console.error("texto", objeto)` en 24 archivos
+
+- **Severidad: v1.1.**
+- **Evidencia:** `rg -c 'console\.error\(' src` → 27 llamadas en 24 archivos; `app-log.ts`
+  define el formato JSON con `event`/campos. Ejemplos: `handle-webhook.ts:174`,
+  `src/features/admin/data/metrics.ts:150`.
+- **Bajo qué condiciones falla:** los logs de esas rutas no son parseables por el mismo
+  pipeline; un incidente con `correlationId` no se puede reconstruir.
+- **Qué sería mejor:** migrar a `logEvent` (o `console.error(JSON.stringify({...}))`) y
+  prohibir `console.*` con un lint rule; un test que capture stdout y parsee JSON.
+- **Sesión propuesta:** `ops`/`base`.
+
+### D-5 — 163 warnings de arquitectura
+
+- **Severidad: ANTES DEL GO-LIVE** (deuda que el gate no bloquea pero degrada).
+- **Evidencia:** salida de `arch-guard`: 163 warnings, 0 errores. El más citado:
+  `link-provider-variant.ts → admin/data/index.ts` (feature importando el barril de otra
+  feature).
+- **Qué sería mejor:** triage por tipo (imports por barril, ciclos) y bajar el número con
+  un objetivo por release; no silenciar el guard.
+- **Sesión propuesta:** `base`.
+
+### D-6 — Mutation testing (Vemper U8) no ejecutado
+
+- **Severidad: ANTES DEL GO-LIVE** (camino crítico de fulfillment).
+- **Evidencia:** `specs/vemper/STATUS.md:271` lo declara fuera del ciclo; no hay reporte de
+  Stryker en `reports/mutation/` para Vemper (`ls` solo tiene `local-pg.env` y artefactos
+  de la suite).
+- **Qué sería mejor:** correr Stryker sobre `src/features/vemper/application/*` con umbral
+  acordado (p. ej. 60% mutation score en `create-provider-order` y `reconcile`), y registrar
+  el reporte en el STATUS.
+- **Sesión propuesta:** `vemper` + `verify`.
+
+### D-7 — La suite de verificación es no determinista (bloquea el propio gate)
+
+- **Severidad: ANTES DEL GO-LIVE** (rompe el recibo y el "verify verde"; un CI rojo
+  intermitente entrena a ignorar el gate).
+- **Evidencia (tres fallos reproducidos en esta auditoría, sin tocar `src/**`):**
+  1. `tests/admin/stock-inventory.test.ts:324` — `listInventoryOptions(limit: 500)` asume
+     que la variante sembrada entra en las primeras 500 por título. Con ≥500 variantes en la
+     BD compartida (p. ej. un benchmark), falla. Me pasó al sembrar 1.000 variantes en
+     `playnex_aud_test`.
+  2. `tests/admin/stock-import.test.ts:217` y `:183` — `SELECT ... WHERE variant_id = $1
+     ORDER BY created_at LIMIT 1` sin tie-breaker: con dos unidades insertadas en el mismo
+     milisegundo devuelve cualquiera (`CODIGO-2` en vez de `CODIGO-1`). El resultado cambió
+     según el layout físico de `stock_units` (empeoró tras borrar 50k filas y se estabilizó
+     con `VACUUM FULL`).
+  3. `tests/checkout/refund-state-email.test.ts:404` — `const now = new Date()` **antes**
+     de `insertJob`, y `claimRefundEmailJobs` filtra `run_at <= now`: si el INSERT cae en el
+     milisegundo siguiente, el job no se reclama (`[]` vs `[job]`).
+- **Bajo qué condiciones falla:** bajo carga, en máquinas lentas, o con datos residuales en
+  la BD compartida. En esta sesión, `npm run sdd:verify` fue rojo 5 veces por estas causas y
+  verde en 5 (mismo árbol).
+- **Qué sería mejor:** (a) ordenar con tie-breaker `ORDER BY created_at, id` en los tests y
+  en la query de import; (b) `limit` del selector por encima del volumen real o filtrar por
+  el `variantId` sembrado; (c) capturar `now` **después** del INSERT o usar
+  `run_at = now()` con margen; (d) BD dedicada por suite o limpieza de residuos antes de
+  correr. Nada de esto se aplicó (solo lectura).
+- **Sesión propuesta:** `base` (infra de tests) + dueños de admin/checkout.
+
+---
+
+## E. SECRETOS EN REPOSO
+
+### E-1 — BLOQUEA LANZAMIENTO: el webhook de Vemper guarda gift cards en claro en `webhook_events`
+
+- **Severidad: BLOQUEA LANZAMIENTO.**
+- **Evidencia:**
+  - `db/migrations/0001_baseline.sql:482-494`: `webhook_events.raw_body text NOT NULL`
+    ("bytes originales para re-verificar firma") y `payload jsonb`, sin cifrado ni
+    retención.
+  - `src/features/vemper/application/handle-webhook.ts:165-169`: inserta `rawBody` (string
+    completo del POST) y `payload` (JSON normalizado).
+  - `src/features/vemper/domain/vemper-shape.ts:191,200-226`: `normalizeVemperOrder` extrae
+    `gift_cards` (código + PIN) y los incluye en el objeto normalizado que se persiste como
+    `payload`.
+- **Qué está mal:** el mismo dato que Entrega protege con AES-256-GCM en
+  `deliveries.content_enc` (`keyring.ts:27`) queda en claro, indefinidamente, en una tabla
+  que además se consulta para idempotencia. Un dump, un backup o un `SELECT` de soporte
+  expone códigos canjeables.
+- **Bajo qué condiciones falla:** cualquier backup/restore, acceso de lectura a la BD,
+  réplica de analítica, o log de query. No requiere un atacante sofisticado.
+- **Qué sería mejor:** (1) no guardar `payload`/`raw_body` completos: guardar solo
+  `event_id`, tipo, hash del body y el resultado del procesamiento; si la firma exige el
+  body, cifrarlo con el keyring (columnas `raw_body_enc`/`payload_enc`) y descifrar solo en
+  la verificación; (2) retención con purge (E-2); (3) restringir grants de la tabla.
+  Migración nueva + tests que verifiquen que el body persistido no contiene `code`/`pin`.
+- **Sesión propuesta:** `vemper` + `entrega` (keyring) + `database`. Es cambio de contrato
+  de datos: SDD completo.
+
+### E-2 — `webhook_events` no tiene purga
+
+- **Severidad: ANTES DEL GO-LIVE.**
+- **Evidencia:** `src/lib/db/purge.ts:19-23` solo purga `sessions`, `user_tokens` y
+  `refund_guest_contact`; ninguna función toca `webhook_events` ni `provider_orders`. La
+  tabla crece con cada webhook (incluidos los de pago) y retiene cuerpos para siempre.
+- **Qué sería mejor:** `purge_webhook_events(days)` en la misma rutina (con presupuesto),
+  p. ej. 90 días; test de que no borra pendientes (`processed_at IS NULL`). Coordinar con la
+  ventana de re-verificación de firma.
+- **Sesión propuesta:** `ops`/`vemper`.
+
+### E-3 — Resto de los almacenes: sin secretos en claro (verificado)
+
+| Almacén | Contenido | Veredicto |
+| --- | --- | --- |
+| `deliveries.content_enc` | códigos/PIN cifrados con keyring AES-256-GCM (`db/migrations/0001_baseline.sql:506`, `keyring.ts:27`) | OK |
+| `provider_orders.request_payload/response_payload` | allowlist (`create-provider-order.ts:379-390`): ids, flags, `has_credentials`; nunca códigos | OK |
+| `provider_requests` | sin bodies; solo método, endpoint, status, duración, correlación, error (`provider-requests.ts:24-30`, comentario AC-E1.1 línea 61) | OK |
+| `messages.body` | texto plano; `kind='credential'` **no tiene emisor** hoy (solo migración `0001_baseline.sql:549`), así que no hay credenciales guardadas ahí | OK hoy, riesgo si se usa |
+| `audit_log.after/before` | `changed_keys` con nombres de campo, no valores (`admin/data/audit-log.ts:35`) | OK |
+| Logs de aplicación | `app-log.ts` no loguea contenido; los webhooks no loguean body (verificado en `handle-webhook.ts`) | OK |
+
+### E-4 — Nota sobre `messages.kind='credential'`
+
+- **Severidad: v1.1.** Si se implementa el chat con envío de credenciales (A-3), el `body`
+  es `text` plano. Antes de usarlo: cifrar el body con el keyring y purgar al cerrar el hilo,
+  o prohibir credenciales por chat. Hoy no hay exposición porque no hay emisor.
