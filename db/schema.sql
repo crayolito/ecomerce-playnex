@@ -1,7 +1,3 @@
---
--- PostgreSQL database dump
---
-
 \restrict dbmate
 
 -- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
@@ -971,7 +967,7 @@ CREATE TABLE public.provider_variants (
     image_public_id text,
     image_hash text,
     cost_source_amount numeric(14,4),
-    cost_source_currency character(3),
+    cost_source_currency text,
     CONSTRAINT provider_variants_cost_check CHECK ((cost >= (0)::numeric)),
     CONSTRAINT provider_variants_stock_check CHECK ((stock >= 0))
 );
@@ -2938,3 +2934,22 @@ ALTER TABLE ONLY public.webhook_events
 
 \unrestrict dbmate
 
+
+--
+-- Dbmate schema migrations
+--
+
+INSERT INTO public.schema_migrations (version) VALUES
+    ('0001'),
+    ('0002'),
+    ('0003'),
+    ('0004'),
+    ('0005'),
+    ('0006'),
+    ('0007'),
+    ('0008'),
+    ('0009'),
+    ('0010'),
+    ('0011'),
+    ('0013'),
+    ('0014');
