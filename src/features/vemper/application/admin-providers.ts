@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { BusinessError } from "../../../lib/errors/problem";
-import { PROVIDER_ACCOUNT_NOT_FOUND } from "../../../lib/errors/codes";
+import {
+  PROVIDER_ACCOUNT_NOT_FOUND,
+  VARIANT_POLICY_VIOLATION,
+} from "../../../lib/errors/codes";
 import {
   runAdminMutation,
   runAdminRead,
@@ -15,6 +18,7 @@ import {
   type AdminMirrorVariant,
   type AdminProviderAccount,
 } from "../data/admin-providers";
+import { getProviderAccount } from "../data/provider-accounts";
 import { listRecentSyncRuns, type ProviderSyncRun } from "../data/provider-sync-runs";
 import {
   listRecentProviderRequests,
@@ -39,16 +43,28 @@ const providerId = z.string().regex(/^[a-z][a-z0-9_]{1,31}$/, "proveedor inváli
 /** `numeric(14,4)` serializado; el rango real lo decide el CHECK de la columna. */
 const threshold = z.string().trim().regex(/^\d{1,10}(\.\d{1,4})?$/, "umbral inválido");
 
+/** `numeric(14,6)` serializado; obligatoria si `cost_currency='CREDITS'`. */
+const creditsRate = z.string().trim().regex(/^\d{1,8}(\.\d{1,6})?$/, "tasa inválida").nullable();
+/** Rango del intervalo de sync: 30 min – 8 h (AC-SYNC-1). */
+const syncInterval = z.number().int().min(30).max(480);
+
 export const providerSettingsSchema = z
   .strictObject({
     provider: providerId,
     enabled: z.boolean().optional(),
     lowBalanceThreshold: threshold.nullable().optional(),
+    syncIntervalMinutes: syncInterval.optional(),
+    /** Sólo editable en proveedores `CREDITS` (AC-SALDO-3). */
+    creditsUsdRate: creditsRate.optional(),
   })
-  .refine((value) => value.enabled !== undefined || value.lowBalanceThreshold !== undefined, {
-    message: "sin campos para actualizar",
-    path: ["enabled"],
-  });
+  .refine(
+    (value) =>
+      value.enabled !== undefined ||
+      value.lowBalanceThreshold !== undefined ||
+      value.syncIntervalMinutes !== undefined ||
+      value.creditsUsdRate !== undefined,
+    { message: "sin campos para actualizar", path: ["enabled"] },
+  );
 
 export async function getAdminProviders(deps: AdminDeps): Promise<ActionResult<AdminProvidersView>> {
   return runAdminRead(deps, "providers.read", async (db) => {
@@ -66,8 +82,6 @@ export async function getAdminProviders(deps: AdminDeps): Promise<ActionResult<A
   });
 }
 
-/** `numeric(14,6)` serializado; obligatoria si `cost_currency='CREDITS'`. */
-const creditsRate = z.string().trim().regex(/^\d{1,8}(\.\d{1,6})?$/, "tasa inválida").nullable();
 /** Ventana de idempotencia del proveedor (segundos); NULL = sin ventana corta. */
 const idempotencyWindow = z.number().int().positive().max(86_400).nullable();
 
@@ -79,7 +93,7 @@ export const providerRegistrationSchema = z
     creditsUsdRate: creditsRate.optional(),
     hasWebhooks: z.boolean().optional(),
     idempotencyWindowSeconds: idempotencyWindow.optional(),
-    syncIntervalMinutes: z.number().int().positive().max(1440).optional(),
+    syncIntervalMinutes: syncInterval.optional(),
   })
   .refine(
     (value) => value.costCurrency !== "CREDITS" || (value.creditsUsdRate ?? null) !== null,
@@ -108,7 +122,7 @@ export async function registerProvider(
         creditsUsdRate: input.creditsUsdRate ?? null,
         hasWebhooks: input.hasWebhooks ?? false,
         idempotencyWindowSeconds: input.idempotencyWindowSeconds ?? null,
-        syncIntervalMinutes: input.syncIntervalMinutes ?? 15,
+        syncIntervalMinutes: input.syncIntervalMinutes ?? 30,
       });
       return {
         entityId: input.provider,
@@ -123,21 +137,44 @@ export async function registerProvider(
 export async function updateProviderAccount(
   deps: AdminDeps,
   raw: unknown,
-): Promise<ActionResult<{ provider: string; enabled: boolean; lowBalanceThreshold: string | null }>> {
+): Promise<
+  ActionResult<{
+    provider: string;
+    enabled: boolean;
+    lowBalanceThreshold: string | null;
+    syncIntervalMinutes: number;
+    creditsUsdRate: string | null;
+  }>
+> {
   return runAdminMutation(deps, raw, {
     action: "provider.settings.update",
     entityType: "provider",
     invalidate: null,
     schema: providerSettingsSchema,
     mutate: async (client, input) => {
+      // La tasa sólo existe en cuentas CREDITS: el servidor decide, no el cliente.
+      if (input.creditsUsdRate !== undefined) {
+        const account = await getProviderAccount(client, input.provider);
+        if (!account) throw new BusinessError(PROVIDER_ACCOUNT_NOT_FOUND);
+        if (account.costCurrency !== "CREDITS" || input.creditsUsdRate === null) {
+          throw new BusinessError(VARIANT_POLICY_VIOLATION, "tasa sólo aplica a proveedores en créditos");
+        }
+      }
       const outcome = await updateProviderSettings(client, {
         provider: input.provider,
         enabled: input.enabled,
         lowBalanceThreshold: input.lowBalanceThreshold,
+        syncIntervalMinutes: input.syncIntervalMinutes,
+        creditsUsdRate: input.creditsUsdRate,
       });
       // Proveedor inexistente: error de negocio (404), no un 500 del orquestador.
       if (!outcome) throw new BusinessError(PROVIDER_ACCOUNT_NOT_FOUND);
-      const after = outcome.after as { enabled: boolean; lowBalanceThreshold: string | null };
+      const after = outcome.after as {
+        enabled: boolean;
+        lowBalanceThreshold: string | null;
+        syncIntervalMinutes: number;
+        creditsUsdRate: string | null;
+      };
       return {
         entityId: input.provider,
         before: outcome.before,
@@ -146,6 +183,8 @@ export async function updateProviderAccount(
           provider: input.provider,
           enabled: after.enabled,
           lowBalanceThreshold: after.lowBalanceThreshold,
+          syncIntervalMinutes: after.syncIntervalMinutes,
+          creditsUsdRate: after.creditsUsdRate,
         },
       };
     },

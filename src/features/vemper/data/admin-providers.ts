@@ -200,9 +200,20 @@ export type ProviderSettingsPatch = {
   enabled?: boolean;
   /** `undefined` = no tocar; `null` = borrar umbral. */
   lowBalanceThreshold?: string | null;
+  /** 30–480 min (lo garantiza el CHECK de la columna y el schema). */
+  syncIntervalMinutes?: number;
+  /** Sólo cuentas `CREDITS`; `null` nunca se acepta (la cuenta lo exige). */
+  creditsUsdRate?: string | null;
 };
 
-/** Escritura con allowlist: sólo `enabled` y `low_balance_threshold`. */
+type SettingsRow = {
+  enabled: boolean;
+  low_balance_threshold: string | null;
+  sync_interval_minutes: number;
+  credits_usd_rate: string | null;
+};
+
+/** Escritura con allowlist: `enabled`, umbral, intervalo y tasa de créditos. */
 export async function updateProviderSettings(
   db: Queryable,
   patch: ProviderSettingsPatch,
@@ -217,23 +228,32 @@ export async function updateProviderSettings(
     values.push(patch.lowBalanceThreshold);
     sets.push(`low_balance_threshold = $${values.length}::numeric`);
   }
-  const before = await db.query<{ enabled: boolean; low_balance_threshold: string | null }>(
-    `SELECT enabled, low_balance_threshold FROM provider_accounts WHERE provider = $1`,
+  if (patch.syncIntervalMinutes !== undefined) {
+    values.push(patch.syncIntervalMinutes);
+    sets.push(`sync_interval_minutes = $${values.length}`);
+  }
+  if (patch.creditsUsdRate !== undefined) {
+    values.push(patch.creditsUsdRate);
+    sets.push(`credits_usd_rate = $${values.length}::numeric`);
+  }
+  const before = await db.query<SettingsRow>(
+    `SELECT enabled, low_balance_threshold, sync_interval_minutes, credits_usd_rate
+       FROM provider_accounts WHERE provider = $1`,
     [patch.provider],
   );
   if (before.rows.length === 0) return null;
-  const result = await db.query<{ enabled: boolean; low_balance_threshold: string | null }>(
+  const result = await db.query<SettingsRow>(
     `UPDATE provider_accounts SET ${sets.join(", ")}
      WHERE provider = $1
-     RETURNING enabled, low_balance_threshold`,
+     RETURNING enabled, low_balance_threshold, sync_interval_minutes, credits_usd_rate`,
     values,
   );
   const after = result.rows[0];
-  return {
-    before: {
-      enabled: before.rows[0].enabled,
-      lowBalanceThreshold: before.rows[0].low_balance_threshold,
-    },
-    after: { enabled: after.enabled, lowBalanceThreshold: after.low_balance_threshold },
-  };
+  const toView = (row: SettingsRow) => ({
+    enabled: row.enabled,
+    lowBalanceThreshold: row.low_balance_threshold,
+    syncIntervalMinutes: row.sync_interval_minutes,
+    creditsUsdRate: row.credits_usd_rate,
+  });
+  return { before: toView(before.rows[0]), after: toView(after) };
 }
