@@ -1,19 +1,19 @@
-# STATUS — Ops: scheduler único de ticks (2026-12-10)
+# STATUS — Ops: scheduler único de ticks (2026-12-11)
 
-> Base de trabajo: `spec/ops-cron` desde `main` `ed8c52d`, worktree `/root/proyectos/playnex-ops-spec`.
+> Base de trabajo: `spec/ops-cron` desde `main` `831626b`, worktree `/root/proyectos/playnex-ops-spec`.
 > Modo **specs-only**: sin código de app, sin migraciones, sin cambios en `.cursor/`, sin configurar el scheduler, sin deploy, sin secretos.
 
 ## Estado del ciclo
 
 | Artefacto | Estado |
 |---|---|
-| `explore.md` | OK — 306 líneas, evidencia `archivo:línea`, blast radius con CodeGraph |
-| `spec.md` | Escrito (400 líneas) — **aprobación DEV PENDIENTE** |
-| `design.md` | Escrito (306 líneas) — **aprobación DEV PENDIENTE** |
-| `tasks.md` | Escrito — 21 unidades (ver actualización al final), implementación en curso |
+| `explore.md` | OK — evidencia `archivo:línea`, blast radius con CodeGraph + **addendum 2026-12-11** (proveedores) |
+| `spec.md` | Escrito — **D-1…D-11 cerradas**, 7 ticks, **aprobación DEV pendiente de sello** |
+| `design.md` | Escrito — registro de 7, `cron-auth.ts` extendido, heartbeat de proveedores |
+| `tasks.md` | Escrito — **25 unidades**, implementación pendiente |
 | `STATUS.md` | Este archivo |
 | `sdd-gate approve specs/ops` | **NO sellado** (`Aprobado por dev: PENDIENTE`) |
-| `npm run sdd:verify` | **Verde** en cada commit de esta rama |
+| `npm run sdd:verify` | **Verde** (última corrida de esta sesión) |
 | Código / migración | **No empezado** (fuera de esta sesión) |
 
 ## Qué se encontró (lo que cambia el problema)
@@ -22,14 +22,14 @@
 |---|---|---|
 | 1 | **Nada dispara los ticks**: ningún proceso del repo invoca las 4 rutas | `codegraph callers` + grep; no existe `instrumentation.ts`, `setInterval`, `node-cron`, CI, `docker-compose`, `vercel.json` |
 | 2 | Hay **2 familias de ruta** para el mismo propósito operativo | `/api/internal/jobs/*` vs `/api/cron/pagos-tick` |
-| 3 | Auth duplicada 4× con códigos divergentes (401 vs 403) | `email:17-22`, `fraud:11-16`, `fulfillment:16-21`, `pagos:10-14` |
-| 4 | **2 de 4 ticks sin advisory lock** | `email-tick` y `pagos-tick` dependen de `SKIP LOCKED` + `dedup_key` |
-| 5 | Error inesperado se reporta como **403** en las 4 rutas | el scheduler no distingue “no reintentes” de “reintentá” |
+| 3 | Auth: existe gate único `src/lib/auth/cron-auth.ts` (auditoría), pero sin doble secreto ni 503; las 2 rutas de proveedores aún tienen su copia local | `src/lib/auth/cron-auth.ts:1-35`; `provider-{sync,tick}/route.ts` |
+| 4 | **2 de 4 ticks viejos sin advisory lock** (email y pagos); proveedores ya tienen lock por proveedor | `email-tick`, `pagos-tick`; `tick.ts:40-44` |
+| 5 | Error inesperado ya es 500 en las 4 viejas; **las 2 de proveedores devuelven `FORBIDDEN`** | `provider-sync/route.ts:64`, `provider-tick/route.ts:56` |
 | 6 | Trabajo periódico **sin disparador**: 3 funciones SQL de purga | `0002:17`, `0010:31`, `0007:72`; solo las llaman tests |
 | 7 | **La purga del chat no existe** y fue eliminada por enmienda | `specs/entrega-chat/STATUS.md:33,40,87,158`; `close-on-resolve.ts:1-19` |
 | 8 | Runtime self-hosted; **cero mecanismo de cron** en el repo | `Dockerfile:1-45`, `next.config.ts:5`, `deploy-runtime.md:27` |
 | 9 | Sin healthcheck, sin heartbeat, sin tabla de runs | `Dockerfile` sin `HEALTHCHECK`; `topology.md` §Observabilidad vacío |
-| 10 | Proveedores: rutas y `provider_accounts` **no existen** | `specs/vemper/spec.md:297`; `db/schema.sql` 0 hits de `provider_accounts` |
+| 10 | Proveedores: **ya existen** rutas, `provider_orders` y locks; falta registrarlos y conectar el kick | `provider-{sync,tick}/route.ts`; `db/schema.sql:878-947` |
 
 ## Decisiones registradas (no reabrir sin enmienda)
 
@@ -41,17 +41,16 @@
 
 ## Preguntas abiertas (bloquean la implementación)
 
-Ver `spec.md` §12 y `design.md` §Decisiones. Resumen: **D-1** mecanismo de disparo (plataforma/host/proceso propio), **D-2** cadencia por tick, **D-3** volumen real, **D-4** canal de alerta, **D-5** unificar códigos de auth, **D-6** unificar `skipped` de fraud, **D-7** zona horaria/offsets, **D-8** `http://` interno, **D-9** orden de activación (`pagos` primero vs `email` primero).
+**Ninguna.** D-1…D-11 están cerradas (`spec.md` §12). D-10 = purga 1/día aceptada; D-11 = proveedores registrados. No queda decisión pendiente para arrancar el apply.
 
 ## Diferidos declarados
 
 | Diferido | Dueño | Disparador |
 |---|---|---|
 | `tick_runs` (tabla durable por corrida) | `ops` | cuando la señal C (edad por cola) no alcance |
-| Ticks de purga SQL (3 ranuras `reserved`) | `ops/deploy` | go-live de un tick de purga |
-| `provider-sync` / `provider-tick` | `vemper` | cuando exista `provider_accounts` (migración `0008`) |
 | Limpieza de `idempotency_keys` / `webhook_events` / `jobs(done,dead)` | fase dueña | primer crecimiento medido |
-| Índice `(status, finished_at)` para la 3ª consulta de heartbeat | `ops` | si el volumen lo hace lento |
+| Índice `jobs(status, finished_at)` (3ª consulta) e índice `provider_orders(status)` (5b) | `ops` | si el volumen lo hace lento |
+| Tope por minuto y breaker de proveedores (`0015`) | `vemper` | merge de `0015`; el registro y el heartbeat funcionan igual |
 | Mutation del helper de auth | `ops` | primer cambio del helper |
 
 ## Deuda y notas de esta fase
@@ -87,3 +86,24 @@ Ver `spec.md` §12 y `design.md` §Decisiones. Resumen: **D-1** mecanismo de dis
 **Riesgo nuevo declarado (R-5):** `purge-tick` **borra datos** en su primera corrida real. Queda detrás del gate de `spec.md` §6.3 y `design.md` P4.5: dry-run de conteo + dump de `sessions`/`user_tokens`/`refunds`; sin dump no se activa, y la activación la ejecuta el DEV.
 
 **Única decisión abierta:** **D-10** — cadencia de `purge-tick`, propuesta **1/día** con `cadence.status:"proposed"` hasta que se confirme al sellar.
+
+---
+
+## Actualización 2026-12-11 (main `831626b`: enmienda fundida, D-10 cerrada, proveedores registrados)
+
+**Estado:** `spec.md` y `design.md` absorbieron `ENMIENDA-01-sello.md`; el archivo de enmienda se **borró** (su contenido vive en §1.5 y §12). `tasks.md` pasó a **25 unidades**. El sello sigue **PENDIENTE**: lo pone el DEV.
+
+**1. D-10 cerrada:** `purge-tick` corre **1 vez al día** (`1440`, `status:"dev-approved"`). Ya no queda ninguna decisión abierta (D-1…D-11 cerradas).
+
+**2. Gate de auth existente:** `main` ya trae `src/lib/auth/cron-auth.ts` (auditoría) usado por 4 rutas. El ciclo lo **extiende** (doble secreto `CRON_SECRET_PREVIOUS`, `503 INTERNAL_TICK_NOT_CONFIGURED`, evento de seguridad) y migra las 2 rutas de proveedores. **No** se crea `src/lib/cron/secret.ts` (el design anterior lo proponía; corregido).
+
+**3. Proveedores (D-11):** `provider-sync` (15 min) y `provider-tick` (1 min) pasan de ranura a **`active`**; `reserved.length === 0`. Lock `hashtext('<provider>:sync'|':tick')` por proveedor. La cola sigue en **Postgres**, sin Redis/BullMQ. El encargo del DEV queda cubierto así:
+- **Kick inmediato + respaldo:** el `fulfillment-tick` dispara `runProviderTick` tras commitear la release; el tick de 1 min es la red. Se corrige el hueco real: `insertProviderIntent` hoy no setea `next_retry_at` y el respaldo no lo vería (AC-OPS44).
+- **Lotes:** 50 por corrida con `SKIP LOCKED` ⇒ 100 pedidos = 2 corridas.
+- **Tope por proveedor:** `max_orders_per_minute` recorta el lote efectivo; cadencia 1 min ⇒ lote == ritmo; el scheduler no conoce el tope.
+- **Caída de horas:** breaker + backoff + una sonda barata por corrida; a las 24 h ⇒ `requires_action` sin borrar (depende de `0015`, R-9).
+- **Heartbeat:** edad del backlog en `provider_orders`, último `ok`/fallos en `provider_sync_runs`, y detección de “proveedor habilitado sin job”. No se usa HTTP (un sync fallido responde 200).
+
+**4. Dokploy:** se sigue leyendo por MCP; **ningún** cambio se aplica en este ciclo. La activación (P4.6) va en la fase final, **con OK del DEV por acción**.
+
+**Verificación:** `npm run sdd:verify` en verde con los artefactos fusionados.
