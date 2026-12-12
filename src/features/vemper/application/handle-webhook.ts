@@ -10,9 +10,14 @@ import type { Pool, PoolClient } from "pg";
 
 import { normalizeVemperOrder } from "../domain/vemper-shape";
 import { vemperDeliveryContent } from "../domain/vemper-fulfillment";
+import {
+  redactVemperWebhookPayload,
+  type RedactedWebhookBody,
+} from "../domain/webhook-redaction";
 import { getIntentById, saveIntent } from "../data/provider-orders";
 import { insertProviderAudit } from "../data/audit";
 import { completeProviderDelivery } from "../../entrega";
+import { digestWebhookBody } from "../../../lib/db/webhook-body";
 
 export const VEMPER_EVENT_SOURCE = "vemper";
 
@@ -52,19 +57,39 @@ export async function handleVemperWebhook(
   try {
     parsed = JSON.parse(input.rawBody) as unknown;
   } catch {
-    // Body ilegible: se registra crudo y se ignora (no es reintentable: el
-    // proveedor nos mandó basura; reintentar no la arregla).
-    await storeEvent(deps.db, input.rawBody, null, null, null, "json_invalid");
+    // Body ilegible: se persiste solo hash y tamaño (nunca el texto) y se
+    // ignora — reintentar basura no la arregla.
+    await storeEvent(deps.db, {
+      rawBody: input.rawBody,
+      eventType: null,
+      externalOrderId: null,
+      redacted: null,
+      processingError: "json_invalid",
+    });
     return { outcome: "ignored", eventType: null, orderStatus: null, deliveryId: null };
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    await storeEvent(deps.db, input.rawBody, null, null, null, "payload_not_object");
+    await storeEvent(deps.db, {
+      rawBody: input.rawBody,
+      eventType: null,
+      externalOrderId: null,
+      redacted: null,
+      processingError: "payload_not_object",
+    });
     return { outcome: "ignored", eventType: null, orderStatus: null, deliveryId: null };
   }
   const payload = parsed as Record<string, unknown>;
   const eventType = eventTypeOf(payload);
   const externalOrderId = extractOrderId(payload);
-  await storeEvent(deps.db, input.rawBody, eventType, externalOrderId, payload, null);
+  await storeEvent(deps.db, {
+    rawBody: input.rawBody,
+    eventType,
+    externalOrderId,
+    // Allowlist de diagnóstico: gift_cards (code/pin) y error_message NUNCA
+    // se persisten (AC-RED-1).
+    redacted: redactVemperWebhookPayload(payload),
+    processingError: null,
+  });
 
   if (!eventType || !externalOrderId) {
     return { outcome: "ignored", eventType, orderStatus: null, deliveryId: null };
@@ -152,20 +177,36 @@ async function findIntentByIdempotencyKey(
   return getIntentById(db, id);
 }
 
-async function storeEvent(
-  db: Pool,
-  rawBody: string,
-  eventType: string | null,
-  externalOrderId: string | null,
-  payload: Record<string, unknown> | null,
-  processingError: string | null,
-): Promise<boolean> {
-  const eventId = externalOrderId && eventType ? eventIdFor(externalOrderId, eventType) : `raw:${Date.now()}`;
+type StoredEventInput = {
+  rawBody: string;
+  eventType: string | null;
+  externalOrderId: string | null;
+  redacted: RedactedWebhookBody | null;
+  processingError: string | null;
+};
+
+async function storeEvent(db: Pool, input: StoredEventInput): Promise<boolean> {
+  const eventId =
+    input.externalOrderId && input.eventType
+      ? eventIdFor(input.externalOrderId, input.eventType)
+      : `raw:${Date.now()}`;
+  // El hash se calcula sobre los BYTES EXACTOS que verificó el HMAC (AC-HASH-1);
+  // el cuerpo no se persiste: `raw_body`/`payload` dejan de escribirse.
+  const digest = digestWebhookBody(input.rawBody);
   const result = await db.query(
-    `INSERT INTO webhook_events (source, event_id, event_type, raw_body, payload, processing_error)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+    `INSERT INTO webhook_events
+       (source, event_id, event_type, body_sha256, body_bytes, body_redacted, processing_error)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
      ON CONFLICT (source, event_id) DO NOTHING`,
-    [VEMPER_EVENT_SOURCE, eventId, eventType, rawBody, payload ? JSON.stringify(payload) : null, processingError],
+    [
+      VEMPER_EVENT_SOURCE,
+      eventId,
+      input.eventType,
+      digest.sha256,
+      digest.bytes,
+      input.redacted ? JSON.stringify(input.redacted) : null,
+      input.processingError,
+    ],
   );
   return (result.rowCount ?? 0) === 1;
 }

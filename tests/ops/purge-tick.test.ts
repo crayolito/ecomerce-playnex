@@ -1,5 +1,5 @@
 /**
- * U20 — `purge-tick`: las 3 funciones SQL de retención con lock, presupuesto y
+ * U20 — `purge-tick`: las 4 funciones SQL de retención con lock, presupuesto y
  * contrato propio (AC-OPS34…39). Implementa y testea; **no activa** nada.
  *
  * Presupuesto y fallo aislado se prueban sobre `runRetentionPurge` con un
@@ -36,6 +36,7 @@ const DATA_KEYS = [
   "sessions",
   "skippedFunctions",
   "userTokens",
+  "webhookEvents",
 ];
 
 let pool: Pool | null = null;
@@ -154,22 +155,27 @@ test("AC-OPS8/S1: sin Bearer ⇒ 401; sin CRON_SECRET ⇒ 503", async () => {
   process.env.CRON_SECRET = "super-secret";
 });
 
-test("AC-OPS34: invoca exactamente las 3 funciones SQL, una vez cada una", () => {
+test("AC-OPS34: invoca exactamente las 4 funciones SQL, una vez cada una", () => {
+  // El contrato pasó de 3 a 4 funciones por spec (`secretos-en-reposo`,
+  // AC-RET-2): `webhook_events` también tiene retención. No es un assert
+  // relajado: es el contrato nuevo declarado en `spec.md`.
   assert.deepEqual(
     PURGE_FUNCTIONS.map((entry) => entry.fn),
     [
       "purge_expired_sessions",
       "purge_expired_user_tokens",
       "purge_refund_guest_contact",
+      "purge_webhook_events",
     ],
   );
   const client = fakeClient({});
   return runRetentionPurge({ client, correlationId: "c-1" }).then((run) => {
     const selects = client.calls.filter((sql) => sql.startsWith("SELECT purge_"));
-    assert.equal(selects.length, 3);
+    assert.equal(selects.length, 4);
     assert.equal(run.data.sessions, 3);
     assert.equal(run.data.userTokens, 3);
     assert.equal(run.data.guestContact, 3);
+    assert.equal(run.data.webhookEvents, 3);
     assert.deepEqual(run.data.skippedFunctions, []);
     assert.equal(run.error, null);
   });
@@ -192,10 +198,12 @@ test("AC-OPS36: presupuesto agotado ⇒ las restantes no se ejecutan y quedan nu
   assert.deepEqual(run.data.skippedFunctions, [
     "purge_expired_user_tokens",
     "purge_refund_guest_contact",
+    "purge_webhook_events",
   ]);
   assert.equal(run.data.sessions, 3);
   assert.equal(run.data.userTokens, null);
   assert.equal(run.data.guestContact, null);
+  assert.equal(run.data.webhookEvents, null);
   assert.equal(
     client.calls.some((sql) => sql.includes("purge_expired_user_tokens()")),
     false,
@@ -206,7 +214,7 @@ test("AC-OPS36: statement_timeout acotado al remanente y al techo de 25 s", asyn
   const client = fakeClient({});
   await runRetentionPurge({ client, correlationId: "c-3", budgetMs: 60_000 });
   const timeouts = client.calls.filter((sql) => sql.startsWith("SET LOCAL statement_timeout"));
-  assert.equal(timeouts.length, 3);
+  assert.equal(timeouts.length, 4);
   for (const sql of timeouts) {
     const ms = Number(/= (\d+)$/.exec(sql)?.[1]);
     assert.ok(ms > 0 && ms <= 25_000, sql);
@@ -219,6 +227,7 @@ test("AC-OPS37: fallo de la segunda ⇒ la tercera corre y el error se reporta",
   assert.notEqual(run.error, null);
   assert.equal(run.data.userTokens, null);
   assert.equal(run.data.guestContact, 3);
+  assert.equal(run.data.webhookEvents, 3);
   assert.equal(
     client.calls.some((sql) => sql.includes("purge_refund_guest_contact()")),
     true,
@@ -250,6 +259,7 @@ test("AC-OPS35/38: contrato exacto, ventana de 30/90 días e idempotencia", { sk
   assert.equal(typeof firstBody.data.sessions, "number");
   assert.equal(typeof firstBody.data.userTokens, "number");
   assert.equal(typeof firstBody.data.guestContact, "number");
+  assert.equal(typeof firstBody.data.webhookEvents, "number");
   assert.deepEqual(firstBody.data.skippedFunctions, []);
   assert.equal(typeof firstBody.data.correlationId, "string");
   assert.ok(firstBody.data.sessions >= 1);
@@ -280,4 +290,5 @@ test("AC-OPS35/38: contrato exacto, ventana de 30/90 días e idempotencia", { sk
   const secondBody = await second.json();
   assert.equal(secondBody.data.sessions, 0);
   assert.equal(secondBody.data.userTokens, 0);
+  assert.equal(secondBody.data.webhookEvents, 0);
 });

@@ -79,6 +79,53 @@ $$;
 
 
 --
+-- Name: purge_expired_user_tokens(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.purge_expired_user_tokens() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  deleted_count integer;
+BEGIN
+  DELETE FROM user_tokens
+  WHERE (consumed_at IS NOT NULL AND consumed_at < now() - interval '90 days')
+     OR (invalidated_at IS NOT NULL AND invalidated_at < now() - interval '30 days')
+     OR (consumed_at IS NULL AND invalidated_at IS NULL AND expires_at < now() - interval '30 days');
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  RETURN deleted_count;
+END;
+$$;
+
+
+--
+-- Name: purge_provider_requests(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.purge_provider_requests(max_rows integer DEFAULT 5000) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  deleted_count integer;
+BEGIN
+  WITH victims AS (
+    SELECT id FROM provider_requests
+    WHERE created_at < now() - interval '90 days'
+    ORDER BY created_at
+    LIMIT max_rows
+  )
+  DELETE FROM provider_requests pr
+  USING victims v
+  WHERE pr.id = v.id;
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  RETURN deleted_count;
+END;
+$$;
+
+
+--
 -- Name: purge_refund_guest_contact(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -96,6 +143,33 @@ BEGIN
      AND COALESCE(processed_at, updated_at) <= now() - interval '30 days';
   GET DIAGNOSTICS purged = ROW_COUNT;
   RETURN purged;
+END;
+$$;
+
+
+--
+-- Name: purge_webhook_events(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.purge_webhook_events(max_rows integer DEFAULT 5000) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  n integer;
+BEGIN
+  WITH victims AS (
+    SELECT id FROM webhook_events
+    WHERE (processed_at IS NOT NULL OR processing_error IS NOT NULL)
+      AND received_at < now() - interval '90 days'
+    ORDER BY received_at
+    LIMIT max_rows
+  )
+  DELETE FROM webhook_events w
+    USING victims v
+  WHERE w.id = v.id;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
 END;
 $$;
 
@@ -316,6 +390,9 @@ CREATE TABLE public.conversations (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     note text,
+    closed_by_type text,
+    CONSTRAINT ck_conv_closed_by_admin CHECK (((closed_by_type IS DISTINCT FROM 'admin'::text) OR (closed_by IS NOT NULL))),
+    CONSTRAINT ck_conv_closed_by_type CHECK (((closed_by_type IS NULL) OR (closed_by_type = ANY (ARRAY['customer'::text, 'admin'::text, 'system'::text])))),
     CONSTRAINT ck_conv_issue_needs_order CHECK (((topic <> 'order_issue'::text) OR (order_id IS NOT NULL))),
     CONSTRAINT ck_conv_note_length CHECK (((note IS NULL) OR ((length(note) >= 1) AND (length(note) <= 280)))),
     CONSTRAINT ck_conv_party CHECK (((user_id IS NOT NULL) OR (guest_email IS NOT NULL))),
@@ -521,7 +598,7 @@ CREATE TABLE public.messages (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_msg_admin_sender CHECK (((sender_type <> 'admin'::text) OR (sender_user_id IS NOT NULL))),
     CONSTRAINT messages_body_check CHECK (((length(body) >= 1) AND (length(body) <= 4000))),
-    CONSTRAINT messages_kind_check CHECK ((kind = ANY (ARRAY['text'::text, 'credential'::text]))),
+    CONSTRAINT messages_kind_check CHECK ((kind = 'text'::text)),
     CONSTRAINT messages_sender_type_check CHECK ((sender_type = ANY (ARRAY['customer'::text, 'admin'::text, 'system'::text])))
 );
 
@@ -759,10 +836,9 @@ CREATE TABLE public.product_variants (
     CONSTRAINT ck_price_reseller_usd_amount CHECK (((price_reseller_usd_amount IS NULL) OR (price_reseller_usd_amount >= (0)::numeric))),
     CONSTRAINT ck_price_reseller_usd_margin CHECK (((price_reseller_usd_margin_pct IS NULL) OR (price_reseller_usd_margin_pct >= (0)::numeric))),
     CONSTRAINT ck_price_reseller_usd_mode CHECK ((price_reseller_usd_mode = ANY (ARRAY['manual'::text, 'derived'::text]))),
-    CONSTRAINT ck_variant_commission_needs_cost CHECK (((price_mode <> 'commission'::text) OR (cost_amount IS NOT NULL))),
     CONSTRAINT ck_variant_cost_pair CHECK (((cost_amount IS NULL) = (cost_currency IS NULL))),
     CONSTRAINT ck_variant_discount_window CHECK (((discount_starts_at IS NULL) OR (discount_ends_at IS NULL) OR (discount_ends_at > discount_starts_at))),
-    CONSTRAINT ck_variant_provider_link CHECK ((((fulfillment_type = ANY (ARRAY['provider_code'::text, 'provider_topup'::text])) AND (provider_variant_id IS NOT NULL) AND (price_mode = 'commission'::text)) OR ((fulfillment_type = ANY (ARRAY['own_stock'::text, 'manual_chat'::text])) AND (provider_variant_id IS NULL) AND (price_mode = 'fixed'::text)))),
+    CONSTRAINT ck_variant_provider_link CHECK ((((fulfillment_type = ANY (ARRAY['provider_code'::text, 'provider_topup'::text])) AND (provider_variant_id IS NOT NULL)) OR ((fulfillment_type = ANY (ARRAY['own_stock'::text, 'manual_chat'::text])) AND (provider_variant_id IS NULL)))),
     CONSTRAINT product_variants_commission_pct_check CHECK ((commission_pct >= (0)::numeric)),
     CONSTRAINT product_variants_cost_amount_check CHECK ((cost_amount >= (0)::numeric)),
     CONSTRAINT product_variants_cost_currency_check CHECK ((cost_currency = ANY (ARRAY['USD'::bpchar, 'BOB'::bpchar]))),
@@ -797,13 +873,52 @@ CREATE TABLE public.products (
 
 
 --
+-- Name: provider_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.provider_accounts (
+    provider text NOT NULL,
+    display_name text NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    cost_currency text DEFAULT 'USD'::text NOT NULL,
+    credits_usd_rate numeric(14,6),
+    balance_amount numeric(14,4),
+    low_balance_threshold numeric(14,4),
+    balance_checked_at timestamp with time zone,
+    low_balance_alerted_at timestamp with time zone,
+    sync_interval_minutes integer DEFAULT 15 NOT NULL,
+    stale_after_intervals integer DEFAULT 3 NOT NULL,
+    has_webhooks boolean DEFAULT false NOT NULL,
+    idempotency_window_seconds integer,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    breaker_failure_threshold integer DEFAULT 5 NOT NULL,
+    breaker_consecutive_failures integer DEFAULT 0 NOT NULL,
+    breaker_opened_at timestamp with time zone,
+    breaker_probe_at timestamp with time zone,
+    breaker_probe_ok_at timestamp with time zone,
+    max_orders_per_minute integer,
+    max_order_age_minutes integer DEFAULT 1440 NOT NULL,
+    CONSTRAINT ck_provider_accounts_rate CHECK (((cost_currency <> 'CREDITS'::text) OR (credits_usd_rate IS NOT NULL))),
+    CONSTRAINT provider_accounts_breaker_failure_threshold_check CHECK ((breaker_failure_threshold > 0)),
+    CONSTRAINT provider_accounts_cost_currency_check CHECK ((cost_currency = ANY (ARRAY['USD'::text, 'CREDITS'::text]))),
+    CONSTRAINT provider_accounts_credits_usd_rate_check CHECK (((credits_usd_rate IS NULL) OR (credits_usd_rate > (0)::numeric))),
+    CONSTRAINT provider_accounts_idempotency_window_seconds_check CHECK (((idempotency_window_seconds IS NULL) OR (idempotency_window_seconds > 0))),
+    CONSTRAINT provider_accounts_max_order_age_minutes_check CHECK ((max_order_age_minutes > 0)),
+    CONSTRAINT provider_accounts_max_orders_per_minute_check CHECK (((max_orders_per_minute IS NULL) OR (max_orders_per_minute > 0))),
+    CONSTRAINT provider_accounts_provider_check CHECK ((provider ~ '^[a-z][a-z0-9_]{1,31}$'::text)),
+    CONSTRAINT provider_accounts_stale_after_intervals_check CHECK ((stale_after_intervals > 0)),
+    CONSTRAINT provider_accounts_sync_interval_minutes_check CHECK ((sync_interval_minutes > 0))
+);
+
+
+--
 -- Name: provider_orders; Type: TABLE; Schema: public; Owner: -
 --
 
 CREATE TABLE public.provider_orders (
     id uuid DEFAULT uuidv7() NOT NULL,
     order_item_id uuid NOT NULL,
-    provider text DEFAULT 'vemper'::text NOT NULL,
+    provider text NOT NULL,
     attempt_no integer DEFAULT 1 NOT NULL,
     idempotency_key text NOT NULL,
     external_order_id text,
@@ -818,7 +933,7 @@ CREATE TABLE public.provider_orders (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT provider_orders_attempt_no_check CHECK ((attempt_no > 0)),
-    CONSTRAINT provider_orders_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'completed'::text, 'failed'::text, 'unknown'::text])))
+    CONSTRAINT provider_orders_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'completed'::text, 'failed'::text, 'unknown'::text, 'requires_action'::text])))
 );
 
 
@@ -829,7 +944,7 @@ CREATE TABLE public.provider_orders (
 CREATE TABLE public.provider_requests (
     id bigint NOT NULL,
     provider_order_id uuid,
-    provider text DEFAULT 'vemper'::text NOT NULL,
+    provider text NOT NULL,
     method text NOT NULL,
     endpoint text NOT NULL,
     status_code integer,
@@ -860,7 +975,7 @@ ALTER TABLE public.provider_requests ALTER COLUMN id ADD GENERATED ALWAYS AS IDE
 
 CREATE TABLE public.provider_sync_runs (
     id uuid DEFAULT uuidv7() NOT NULL,
-    provider text DEFAULT 'vemper'::text NOT NULL,
+    provider text NOT NULL,
     status text DEFAULT 'running'::text NOT NULL,
     items_seen integer,
     items_changed integer,
@@ -878,7 +993,7 @@ CREATE TABLE public.provider_sync_runs (
 
 CREATE TABLE public.provider_variants (
     id uuid DEFAULT uuidv7() NOT NULL,
-    provider text DEFAULT 'vemper'::text NOT NULL,
+    provider text NOT NULL,
     external_price_id text NOT NULL,
     external_product_id text,
     external_title text,
@@ -893,6 +1008,10 @@ CREATE TABLE public.provider_variants (
     missing_since timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    image_public_id text,
+    image_hash text,
+    cost_source_amount numeric(14,4),
+    cost_source_currency text,
     CONSTRAINT provider_variants_cost_check CHECK ((cost >= (0)::numeric)),
     CONSTRAINT provider_variants_stock_check CHECK ((stock >= 0))
 );
@@ -919,11 +1038,14 @@ CREATE TABLE public.refunds (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     guest_whatsapp text,
+    approved_by uuid,
+    approved_at timestamp with time zone,
+    CONSTRAINT ck_refund_approved CHECK (((status <> 'approved'::text) OR ((approved_by IS NOT NULL) AND (approved_at IS NOT NULL)))),
     CONSTRAINT ck_refund_done CHECK (((status <> 'done'::text) OR ((processed_by IS NOT NULL) AND (processed_at IS NOT NULL)))),
     CONSTRAINT ck_refund_guest_whatsapp_e164 CHECK (((guest_whatsapp IS NULL) OR (guest_whatsapp ~ '^\+[1-9][0-9]{7,14}$'::text))),
+    CONSTRAINT ck_refund_status CHECK ((status = ANY (ARRAY['requested'::text, 'approved'::text, 'done'::text, 'rejected'::text]))),
     CONSTRAINT refunds_amount_bob_check CHECK ((amount_bob > (0)::numeric)),
-    CONSTRAINT refunds_destination_check CHECK ((destination = ANY (ARRAY['wallet'::text, 'original_method'::text]))),
-    CONSTRAINT refunds_status_check CHECK ((status = ANY (ARRAY['requested'::text, 'done'::text, 'rejected'::text])))
+    CONSTRAINT refunds_destination_check CHECK ((destination = ANY (ARRAY['wallet'::text, 'original_method'::text])))
 );
 
 
@@ -1061,6 +1183,26 @@ CREATE TABLE public.user_device_fingerprints (
 
 
 --
+-- Name: user_tokens; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.user_tokens (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_id uuid NOT NULL,
+    purpose text NOT NULL,
+    token_hash bytea NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    consumed_at timestamp with time zone,
+    invalidated_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_user_tokens_consumed_after_created CHECK (((consumed_at IS NULL) OR (consumed_at >= created_at))),
+    CONSTRAINT ck_user_tokens_invalidated_after_created CHECK (((invalidated_at IS NULL) OR (invalidated_at >= created_at))),
+    CONSTRAINT ck_user_tokens_terminal_exclusive CHECK (((consumed_at IS NULL) OR (invalidated_at IS NULL))),
+    CONSTRAINT user_tokens_purpose_check CHECK ((purpose = ANY (ARRAY['email_verify'::text, 'password_reset'::text])))
+);
+
+
+--
 -- Name: users; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1100,11 +1242,18 @@ CREATE VIEW public.v_variant_availability AS
                FROM public.stock_units su
               WHERE ((su.variant_id = v.id) AND (su.status = 'available'::text))))
             WHEN 'manual_chat'::text THEN true
-            ELSE COALESCE((pv.is_active AND (pv.missing_since IS NULL) AND ((pv.stock IS NULL) OR (pv.stock > 0))), false)
+            WHEN 'provider_code'::text THEN COALESCE((pv.is_active AND (pv.missing_since IS NULL) AND ((pv.stock IS NULL) OR (pv.stock > 0)) AND pa.enabled AND (pa.balance_amount IS NOT NULL) AND (pa.low_balance_threshold IS NOT NULL) AND (pa.balance_amount >= pa.low_balance_threshold) AND ((pv.additional_fields ->> 'is_trial'::text) IS DISTINCT FROM 'true'::text) AND (EXISTS ( SELECT 1
+               FROM public.provider_sync_runs r
+              WHERE ((r.provider = pv.provider) AND (r.status = 'ok'::text) AND (r.finished_at >= (now() - make_interval(mins => (pa.sync_interval_minutes * pa.stale_after_intervals)))))))), false)
+            WHEN 'provider_topup'::text THEN COALESCE((pv.is_active AND (pv.missing_since IS NULL) AND ((pv.stock IS NULL) OR (pv.stock > 0)) AND pa.enabled AND (pa.balance_amount IS NOT NULL) AND (pa.low_balance_threshold IS NOT NULL) AND (pa.balance_amount >= pa.low_balance_threshold) AND ((pv.additional_fields ->> 'is_trial'::text) IS DISTINCT FROM 'true'::text) AND (EXISTS ( SELECT 1
+               FROM public.provider_sync_runs r
+              WHERE ((r.provider = pv.provider) AND (r.status = 'ok'::text) AND (r.finished_at >= (now() - make_interval(mins => (pa.sync_interval_minutes * pa.stale_after_intervals)))))))), false)
+            ELSE false
         END) AS is_available
-   FROM ((public.product_variants v
+   FROM (((public.product_variants v
      JOIN public.products p ON ((p.id = v.product_id)))
-     LEFT JOIN public.provider_variants pv ON ((pv.id = v.provider_variant_id)));
+     LEFT JOIN public.provider_variants pv ON ((pv.id = v.provider_variant_id)))
+     LEFT JOIN public.provider_accounts pa ON ((pa.provider = pv.provider)));
 
 
 --
@@ -1167,13 +1316,14 @@ CREATE TABLE public.webhook_events (
     source text NOT NULL,
     event_id text NOT NULL,
     event_type text,
-    raw_body text NOT NULL,
-    payload jsonb,
     payment_id uuid,
     provider_order_id uuid,
     received_at timestamp with time zone DEFAULT now() NOT NULL,
     processed_at timestamp with time zone,
-    processing_error text
+    processing_error text,
+    body_sha256 bytea NOT NULL,
+    body_bytes integer,
+    body_redacted jsonb
 );
 
 
@@ -1261,6 +1411,14 @@ ALTER TABLE ONLY public.checkout_device_context
 
 ALTER TABLE ONLY public.checkout_device_context
     ADD CONSTRAINT checkout_device_context_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: refunds ck_refund_item_not_null; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.refunds
+    ADD CONSTRAINT ck_refund_item_not_null CHECK ((order_item_id IS NOT NULL)) NOT VALID;
 
 
 --
@@ -1424,6 +1582,14 @@ ALTER TABLE ONLY public.products
 
 
 --
+-- Name: provider_accounts provider_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_accounts
+    ADD CONSTRAINT provider_accounts_pkey PRIMARY KEY (provider);
+
+
+--
 -- Name: provider_orders provider_orders_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1565,6 +1731,14 @@ ALTER TABLE ONLY public.user_device_fingerprints
 
 ALTER TABLE ONLY public.user_device_fingerprints
     ADD CONSTRAINT user_device_fingerprints_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: user_tokens user_tokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_tokens
+    ADD CONSTRAINT user_tokens_pkey PRIMARY KEY (id);
 
 
 --
@@ -1836,7 +2010,7 @@ CREATE INDEX ix_products_category ON public.products USING btree (category_id) W
 -- Name: ix_provider_orders_work; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX ix_provider_orders_work ON public.provider_orders USING btree (next_retry_at) WHERE (status = ANY (ARRAY['pending'::text, 'processing'::text, 'unknown'::text]));
+CREATE INDEX ix_provider_orders_work ON public.provider_orders USING btree (provider, next_retry_at) WHERE (status = ANY (ARRAY['pending'::text, 'processing'::text, 'unknown'::text]));
 
 
 --
@@ -1851,6 +2025,20 @@ CREATE INDEX ix_provider_requests_time ON public.provider_requests USING btree (
 --
 
 CREATE INDEX ix_provider_sync_runs_time ON public.provider_sync_runs USING btree (provider, started_at DESC);
+
+
+--
+-- Name: ix_provider_variants_admin; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_variants_admin ON public.provider_variants USING btree (provider, missing_since NULLS FIRST, external_title, external_price_id);
+
+
+--
+-- Name: ix_refunds_item_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_refunds_item_active ON public.refunds USING btree (order_item_id) WHERE ((order_item_id IS NOT NULL) AND (status = ANY (ARRAY['requested'::text, 'approved'::text, 'done'::text])));
 
 
 --
@@ -1917,6 +2105,27 @@ CREATE INDEX ix_user_device_fingerprints_hash ON public.user_device_fingerprints
 
 
 --
+-- Name: ix_user_tokens_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_user_tokens_expires_at ON public.user_tokens USING btree (expires_at) WHERE (consumed_at IS NULL);
+
+
+--
+-- Name: ix_user_tokens_user_purpose; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_user_tokens_user_purpose ON public.user_tokens USING btree (user_id, purpose, created_at DESC);
+
+
+--
+-- Name: ix_users_created_at_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_users_created_at_id ON public.users USING btree (created_at DESC, id);
+
+
+--
 -- Name: ix_variants_product; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1935,6 +2144,13 @@ CREATE INDEX ix_wallet_ledger_user ON public.wallet_ledger USING btree (user_id,
 --
 
 CREATE INDEX ix_webhook_events_pending ON public.webhook_events USING btree (received_at) WHERE (processed_at IS NULL);
+
+
+--
+-- Name: ix_webhook_events_source_pending; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_webhook_events_source_pending ON public.webhook_events USING btree (source, received_at) WHERE (processed_at IS NULL);
 
 
 --
@@ -2092,10 +2308,10 @@ CREATE UNIQUE INDEX uq_provider_orders_one_live ON public.provider_orders USING 
 
 
 --
--- Name: uq_refunds_one_active_per_conversation; Type: INDEX; Schema: public; Owner: -
+-- Name: uq_refunds_one_active_per_item; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX uq_refunds_one_active_per_conversation ON public.refunds USING btree (conversation_id) WHERE ((conversation_id IS NOT NULL) AND (status = ANY (ARRAY['requested'::text, 'done'::text])));
+CREATE UNIQUE INDEX uq_refunds_one_active_per_item ON public.refunds USING btree (order_item_id) WHERE ((order_item_id IS NOT NULL) AND (status = ANY (ARRAY['requested'::text, 'approved'::text])));
 
 
 --
@@ -2103,6 +2319,20 @@ CREATE UNIQUE INDEX uq_refunds_one_active_per_conversation ON public.refunds USI
 --
 
 CREATE UNIQUE INDEX uq_sessions_token_hash ON public.sessions USING btree (token_hash);
+
+
+--
+-- Name: uq_user_tokens_one_pending; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_user_tokens_one_pending ON public.user_tokens USING btree (user_id, purpose) WHERE ((consumed_at IS NULL) AND (invalidated_at IS NULL));
+
+
+--
+-- Name: uq_user_tokens_token_hash; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_user_tokens_token_hash ON public.user_tokens USING btree (token_hash);
 
 
 --
@@ -2550,6 +2780,14 @@ ALTER TABLE ONLY public.provider_requests
 
 
 --
+-- Name: refunds refunds_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.refunds
+    ADD CONSTRAINT refunds_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id);
+
+
+--
 -- Name: refunds refunds_conversation_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2670,6 +2908,14 @@ ALTER TABLE ONLY public.user_device_fingerprints
 
 
 --
+-- Name: user_tokens user_tokens_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_tokens
+    ADD CONSTRAINT user_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
 -- Name: users users_reseller_authorized_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2748,7 +2994,6 @@ ALTER TABLE ONLY public.webhook_events
 \unrestrict dbmate
 
 
-
 --
 -- Dbmate schema migrations
 --
@@ -2760,4 +3005,14 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0004'),
     ('0005'),
     ('0006'),
-    ('0007');
+    ('0007'),
+    ('0008'),
+    ('0009'),
+    ('0010'),
+    ('0011'),
+    ('0013'),
+    ('0014'),
+    ('0015'),
+    ('0016'),
+    ('0017'),
+    ('0018');
