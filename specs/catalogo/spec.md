@@ -1,6 +1,14 @@
 # Spec — Catálogo y precios (PlayNexStore)
 
 > **Estado aprobación:** PENDIENTE DEV (enmienda 2026-12-03, 2ª + corta FX/Vemper). Invalidan: aprobación 2026-12-02 (“todo en Bs” + `unit_price()`). Migración **`0003_catalogo_precios.sql`** (post Acceso `0002_sessions`). Gate **sin** sellar.
+>
+> **Enmienda 2026-12-12 (solo documentación — fuentes: `specs/admin-proveedores/spec.md` §Dependencias y §Decisiones cerradas D-1/D-2/D-3, y `specs/google-login/spec.md`).** Cambia lo siguiente y **ninguna otra cláusula**:
+> 1. **D-1 — margen en riesgo por slot.** `min_margin_pct` entra al resolver como **guarda fail-closed por slot**, no como mecanismo de monto: con costo conocido y slot `manual` cuyo monto quede bajo `costo_en_la_misma_moneda × (1 + min_margin_pct/100)`, **esa** resolución falla con `PRICE_MARGIN_AT_RISK` y los demás slots siguen resolviendo. **No** se reescribe el monto manual, no se sube el precio en silencio y `unit_price()` sigue sin usarse para venta. Reemplaza el Won't “piso `min_margin_pct` como mecanismo aparte” y el assert negativo del AC 27. El código se propaga sin degradar: Checkout re-resuelve y la línea en riesgo **no se puede comprar** (`specs/checkout`, enmienda del mismo día).
+> 2. **D-2 — auto-import con baseline.** El import/auto-import de proveedores crea productos `status='hidden'`; los IDs únicos que aparecen en un sync **posterior al primer sync `ok`** (baseline) nacen con `products.is_new=true`. `is_new` es **solo admin**: nunca viaja en el DTO público ni se muestra en la tienda. La columna la crea la migración de `specs/admin-proveedores`, **no** `0003`.
+> 3. **D-3 — categorías de ZonaMovie.** El catálogo del proveedor se agrupa por `plan_type`/`bouquets` como “tipo de plan”; Catálogo **no** inventa una taxonomía local para suplirla ni persiste categorías propias.
+> 4. **`input_schema` de import:** el que genera la pantalla de proveedores debe pasar el contrato v1 de esta spec (`INPUT_SCHEMA_INVALID`); Catálogo no relaja la validación, no agrega keys y no acepta `required` ausentes.
+>
+> Sello DEV vigente **invalidado** por esta enmienda: `2026-12-04 sha256:91634e756a8f`. Queda **PENDIENTE de re-sellado por el DEV** (el agente no sella ni escribe la línea de aprobación).
 
 ## Paths en scope
 
@@ -54,6 +62,7 @@ La tienda y el admin viven sobre mocks. El front calcula promo en cliente y mues
 4. Admin edita modo/monto/margen por slot y publica tipo de cambio (append-only); rate limit + audit.
 5. Front selector **BOB/USD** (sin VES); **nunca** convierte ni elige columna.
 6. DTO público limpio. Contrato `ResolvedUnitPrice` documentado para Checkout/Pagos.
+7. **Margen en riesgo (D-1, enm. 2026-12-12):** con costo conocido, un slot `manual` bajo `min_margin_pct` no resuelve (`PRICE_MARGIN_AT_RISK`); el monto manual **no** se reescribe ni se publica.
 
 ## Scope (MoSCoW)
 
@@ -70,7 +79,7 @@ La tienda y el admin viven sobre mocks. El front calcula promo en cliente y mues
 | **A1** | Admin categorías: CRUD soft-delete, authz, audit, rate limit, lista paginada |
 | **A2** | Admin productos: igual + `public_id`/cover. **SIN** upload widget. **SIN** borrar `product_images` |
 | **A3** | Admin variantes: `own_stock`\|`manual_chat`, `price_mode=fixed` (marcador CHECK, **no** precio), **4 slots** (modo manual/derivado + monto o margen), `is_enabled`, `input_schema` v1; rechaza `provider_*`/commission write. Audit + rate limit. Linking `provider_*` ↔ `provider_variants` y slots derivados de variantes proveedor = superficie **Vemper** (`admin/proveedores`), fuera de A3 |
-| **A4** | `store_settings`: **`price_rounding_step`** alimenta redondeo. `reseller_discount_pct` / `min_margin_pct` **fuera del resolver** (UI solo lectura o no expuestos como drivers de precio). TX + audit |
+| **A4** | `store_settings`: **`price_rounding_step`** alimenta redondeo. `reseller_discount_pct` **fuera del resolver** (se aplica en el pedido, `specs/checkout`); `min_margin_pct` entra como **guarda fail-closed por slot** (`PRICE_MARGIN_AT_RISK`), nunca como driver del monto (D-1, enm. 2026-12-12). TX + audit |
 | **A-FX** | Admin tipo de cambio: INSERT `exchange_rates` (USD→BOB); sin UPDATE/DELETE; invalida caché; rate limit; audit |
 
 ### Must — precios / moneda / roles
@@ -81,8 +90,9 @@ La tienda y el admin viven sobre mocks. El front calcula promo en cliente y mues
 - Slot **manual**: devolver monto almacenado; NULL → `VARIANT_PRICE_INCOMPLETE`.
 - Slot **derivado**: exige `cost_amount`+`cost_currency` y margen ≥ 0; convierte costo a moneda del slot vía último `exchange_rates` USD→BOB; `amount = round_up_to_step(cost_in_currency × (1 + margin_pct/100), step)`; sin rate cuando hace falta → `FX_RATE_MISSING`.
 - Margen aplica a **cualquier** variante con costo conocido (no solo proveedor). Admin esta fase no da de alta `provider_*` (Won't Vemper).
-- **ELIMINADOS** del resolver (Won't explícito, no diferido): descuentos por variante/fechas, `reseller_discount_pct`, piso `min_margin_pct` como mecanismo aparte. Columnas baseline permanecen; `0003` no las DROPea.
+- **ELIMINADOS** del resolver (Won't explícito, no diferido): descuentos por variante/fechas, `reseller_discount_pct`, y `min_margin_pct` como **mecanismo de monto**. **Enm. 2026-12-12 (D-1):** `min_margin_pct` **sí** participa como guarda fail-closed por slot (`PRICE_MARGIN_AT_RISK`), sin reescribir el monto. Columnas baseline permanecen; `0003` no las DROPea.
 - Validación única: si costo conocido, `amount >= cost_in_same_currency` (tras redondeo documentado); si no → `PRICE_BELOW_COST` al leer y al comprar. No recalcular solo.
+- **Guarda de margen (enm. 2026-12-12, D-1):** solo si el slot es `manual` y el costo es conocido, `amount >= cost_in_same_currency × (1 + min_margin_pct/100)`; si no → `PRICE_MARGIN_AT_RISK` para **ese** slot (los `derived` no se marcan: su margen es explícito). El servidor decide; el cliente no puede saltarla.
 - Pedido (contrato Checkout): re-resuelve; congela `amount` + `currency` + `orders.fx_rate_to_bob` **SIEMPRE** (BOB y USD): `numeric(14,6) NOT NULL > 0`, tasa vigente al comprar, **nunca** el centinela `1`. Sin fila en `exchange_rates` → `FX_RATE_MISSING` y no se crea el pedido. Cambios posteriores de precio/FX **no** mutan el snapshot. Distinto de `ResolvedUnitPrice.fxRateUsed` (puede ser `null` si el slot no convirtió).
 - Pagos (contrato): `currency=BOB` → `qr_bob` / wallet; `currency=USD` → Binance Pay. Catálogo no implementa cobro.
 - **Cruce Vemper (anotaciones; Catálogo no redefine):**
@@ -119,7 +129,7 @@ La tienda y el admin viven sobre mocks. El front calcula promo en cliente y mues
 - Cablear carrito/checkout/create order (solo contrato).
 - Implementar clientes Binance/QR (fase Pagos).
 - Sync Vemper / UI commission / alta `provider_*` desde A3 (linking = Vemper).
-- Aplicar descuento variante, reseller% global, o piso `min_margin_pct` en el resolver.
+- Aplicar descuento variante o `reseller_discount_pct` en el resolver (el descuento global de revendedor se aplica en el pedido, `specs/checkout`). **Enm. 2026-12-12:** el piso `min_margin_pct` **sí** participa, como guarda fail-closed por slot (D-1), nunca como mecanismo de monto.
 - DROP `list_price` / `price_mode` / `commission_pct` o función `unit_price` en `0003` (quedan **LEGADO**).
 - Redefinir `v_variant_availability` en `0003` (dueño: Vemper `0008`).
 - Hard delete filas de negocio; borrar imágenes / job Cloudinary (diferido #2).
@@ -144,7 +154,7 @@ type ResolvedUnitPrice = {
 };
 ```
 
-DTO público **sin** costo, margen, ni datos de proveedor.
+DTO público **sin** costo, margen, ni datos de proveedor; tampoco `is_new` (marca solo admin, enm. 2026-12-12 D-2).
 
 | Consumidor | Obligación |
 |---|---|
@@ -161,6 +171,7 @@ DTO público **sin** costo, margen, ni datos de proveedor.
 | `FX_RATE_MISSING` | Derivado/conversión sin rate | 503 |
 | `VARIANT_PRICE_INCOMPLETE` | Falta monto manual o costo/margen derivado | 422 |
 | `PRICE_BELOW_COST` | Precio resuelto &lt; costo conocido | 422 |
+| `PRICE_MARGIN_AT_RISK` | Slot `manual` con costo conocido por debajo de `min_margin_pct` (fail-closed de **ese** slot; enm. 2026-12-12, D-1) | 422 |
 | `VARIANT_POLICY_VIOLATION` | provider/commission/etc. | 422 |
 | `INPUT_SCHEMA_INVALID` | Zod input_schema | 422 |
 | `CATALOG_UNAVAILABLE` | fallo lectura catálogo | 503 |
@@ -178,7 +189,8 @@ DTO público **sin** costo, margen, ni datos de proveedor.
 | Admin 4 slots / FX | EN | A3/A-FX |
 | Create order / freeze | CONTRATO | Checkout |
 | Cobro QR/Binance | CONTRATO | Pagos |
-| Descuentos / reseller% / min_margin | FUERA | Won't |
+| Descuentos / reseller% | FUERA | Won't |
+| Margen mínimo por slot (guarda, enm. 2026-12-12 D-1) | EN (el resolver no resuelve ese slot) | L1 nivel 3 + borde exacto |
 
 ## Criterios de aceptación (verificables)
 
@@ -222,7 +234,7 @@ DTO público **sin** costo, margen, ni datos de proveedor.
 24. Append rate o save precios invalida tags.
 25. Rate limit → 429 `RATE_LIMITED`.
 26. `audit_log` before/after.
-27. A4: cambiar `price_rounding_step` afecta siguiente derivado; cambiar reseller%/min_margin **no** cambia resolver (assert negativo).
+27. A4: cambiar `price_rounding_step` afecta el siguiente derivado; cambiar `reseller_discount_pct` **no** cambia el resolver (assert negativo; el descuento se aplica en el pedido, `specs/checkout`). **Enm. 2026-12-12 (D-1):** cambiar `min_margin_pct` **no** cambia el monto resuelto pero **sí** el resultado de la resolución — un slot `manual` con costo conocido puede pasar a fallar con `PRICE_MARGIN_AT_RISK`; test de borde exacto (justo en el mínimo resuelve; un centavo/punto abajo falla) y de que los demás slots de la variante siguen resolviendo.
 
 ### Negativos globales
 
