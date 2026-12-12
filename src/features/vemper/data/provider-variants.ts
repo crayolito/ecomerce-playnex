@@ -18,6 +18,11 @@ export type ProviderVariantUpsert = {
   raw: Record<string, unknown> | null;
   costSourceAmount: string | null;
   costSourceCurrency: "USD" | "CREDITS" | null;
+  /** Categorías del proveedor (AC-CAT-1); `[]` si no vino ninguna. */
+  categoryExternalIds: string[];
+  /** Resultado del validador puro (AC-VAL-2); se recalcula en cada sync. */
+  validationStatus: "valid" | "invalid";
+  validationReasons: Array<{ code: string; field: string }>;
 };
 
 /**
@@ -44,21 +49,27 @@ export async function upsertProviderVariants(
       raw: row.raw,
       cost_source_amount: row.costSourceAmount,
       cost_source_currency: row.costSourceCurrency,
+      category_external_ids: row.categoryExternalIds,
+      validation_status: row.validationStatus,
+      validation_reasons: row.validationReasons,
     })),
   );
   const result = await db.query(
     `INSERT INTO provider_variants AS pv
        (provider, external_price_id, external_product_id, external_title, external_name,
         currency, cost, stock, is_active, additional_fields, raw,
-        cost_source_amount, cost_source_currency, last_seen_at, missing_since)
+        cost_source_amount, cost_source_currency, category_external_ids,
+        validation_status, validation_reasons, validated_at, last_seen_at, missing_since)
      SELECT $1, x.external_price_id, x.external_product_id, x.external_title, x.external_name,
             COALESCE(x.currency, 'USD'), x.cost, x.stock, x.is_active, x.additional_fields, x.raw,
-            x.cost_source_amount, x.cost_source_currency, now(), NULL
+            x.cost_source_amount, x.cost_source_currency, x.category_external_ids,
+            x.validation_status, x.validation_reasons, now(), now(), NULL
      FROM jsonb_to_recordset($2::jsonb) AS x(
        external_price_id text, external_product_id text, external_title text,
        external_name text, currency text, cost numeric, stock integer, is_active boolean,
        additional_fields jsonb, raw jsonb, cost_source_amount numeric,
-       cost_source_currency text)
+       cost_source_currency text, category_external_ids text[], validation_status text,
+       validation_reasons jsonb)
      ON CONFLICT (provider, external_price_id) DO UPDATE SET
        external_product_id = EXCLUDED.external_product_id,
        external_title = EXCLUDED.external_title,
@@ -70,6 +81,10 @@ export async function upsertProviderVariants(
        raw = EXCLUDED.raw,
        cost_source_amount = EXCLUDED.cost_source_amount,
        cost_source_currency = EXCLUDED.cost_source_currency,
+       category_external_ids = EXCLUDED.category_external_ids,
+       validation_status = EXCLUDED.validation_status,
+       validation_reasons = EXCLUDED.validation_reasons,
+       validated_at = now(),
        last_seen_at = now(),
        missing_since = NULL,
        updated_at = now()`,
