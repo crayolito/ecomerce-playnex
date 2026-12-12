@@ -253,6 +253,6 @@ La suite de Vemper se corre con `node scripts/run-vemper-tests.mjs` (**no existe
 
 ## 13. Fuera de alcance (deuda que este design no toca)
 
-`payments.raw_confirmation` (Pagos), `provider_orders.request_payload` (columna muerta), unificación de dumps, test de integración de `handleBinancePayWebhook` (confirmación), activación del cron de purga en Dokploy.
+`payments.raw_confirmation` (Pagos; el webhook ya se persiste redactado, queda `query`), `provider_orders.request_payload` (columna muerta), unificación de dumps, test de integración de `handleBinancePayWebhook` (confirmación), activación del cron de purga en Dokploy, **bug preexistente** de `binanceQueryMatchesUsdExpectation` (8 decimales vs. `toCents` ≤2: la confirmación de Binance es inalcanzable; dueño Pagos) y **mutation testing** no ejecutado sobre los módulos nuevos (Stryker muta solo `error-classification.ts`).
 
 📚 Referencias cargadas: `constitution.mdc`, `constitution-codigo.mdc`, `constitution-fases.mdc`, `patterns-by-layer.mdc`, `database/SKILL.md` + `runtime/topology.md`, `test-infra/SKILL.md`, `nextjs-reference/SKILL.md` (+ rol por archivo por el route handler), `spec.md`, `explore.md`, `decisions/0001-*.md` y `decisions/0002-*.md`, `specs/vemper/design.md` §9/§11, `specs/entrega-chat/design.md` §3.1 (keyring), `specs/pagos/spec.md`.

@@ -59,7 +59,7 @@ Resultado: un dump, un backup, una réplica o un `SELECT` de soporte exponen có
 1. Migración **`0017_webhook_events_redaccion.sql`** (aditiva + scrub idempotente):
    - `ALTER TABLE webhook_events ADD COLUMN IF NOT EXISTS body_sha256 bytea, ADD COLUMN IF NOT EXISTS body_bytes integer, ADD COLUMN IF NOT EXISTS body_redacted jsonb` y `ALTER COLUMN raw_body DROP NOT NULL`.
    - Función `redact_webhook_events(max_rows integer DEFAULT 5000)` `SECURITY DEFINER SET search_path = public`: por lote, para filas con `raw_body IS NOT NULL OR payload IS NOT NULL`, calcula `body_sha256 = sha256(convert_to(raw_body,'UTF8'))` y `body_bytes = octet_length(convert_to(raw_body,'UTF8'))` si faltan, y pone `raw_body = NULL, payload = NULL`. `body_redacted` queda `NULL` en filas históricas (no se re-deriva en SQL: el resumen es responsabilidad del código nuevo, una sola fuente).
-   - La migración invoca la función en bucle hasta `0` (idempotente: segunda corrida no toca filas) y luego `ALTER COLUMN body_sha256 SET NOT NULL` (posible porque hoy `raw_body` es NOT NULL en toda fila existente).
+   - La migración invoca la función en bucle hasta `0` (idempotente: segunda corrida no toca filas). El `ALTER COLUMN body_sha256 SET NOT NULL` **no** va acá: va en `0018`, después del deploy del código que siempre escribe el hash (si fuera en `0017`, el código viejo –que inserta sin hash– rompería el webhook con un 500 reintentable).
    - `REVOKE ALL ON FUNCTION ... FROM PUBLIC` + `GRANT EXECUTE` a `playnex_app_prod`/`playnex_app_qa` si existen (patrón `0008_vemper.sql:146-170`).
 2. Migración **`0018_webhook_events_contract.sql`** (paso *contract*, deploy separado): re-ejecuta el scrub, **dropea** `raw_body`, `payload` y la función `redact_webhook_events`. `migrate:down` re-crea las columnas **nullable y vacías** (no revive datos).
 3. Función **`purge_webhook_events(max_rows integer DEFAULT 5000)`** en `0017` (retención, misma forma que `purge_provider_requests`) + alta en `PURGE_FUNCTIONS` (`src/lib/db/purge.ts:19-23`) y su contador en la respuesta del tick.
@@ -163,12 +163,15 @@ Resultado: un dump, un backup, una réplica o un `SELECT` de soporte exponen có
 
 ## Deuda declarada (fuera de esta spec)
 
-1. `payments.raw_confirmation` duplica el body del webhook Binance en claro (no entregable) — dueño: Pagos.
+1. `payments.raw_confirmation` — dueño: Pagos. **Parcialmente mitigado aquí**: el webhook ya no se duplica entero; `binance-webhook.ts` persiste `{ webhook: <allowlist propia>, query }` en vez del evento parseado. Queda en claro la respuesta de Query Order (`query`) y el cierre de la columna es de Pagos.
 2. `provider_orders.request_payload` es columna muerta (siempre `NULL`) — limpieza cosmética.
-3. Los dos dumps divergen: `dbmate` apunta a `.cursor/skills/database/schema/schema.sql` (`.dbmate.yml:6`), que **no** contiene `0016`; `db/schema.sql` sí. Esta spec regenera **solo** el canónico (`dbmate dump` tras `0017`); unificar dumps es deuda previa.
+3. Los dos dumps divergen: `dbmate` apunta a `.cursor/skills/database/schema/schema.sql` (`.dbmate.yml:6`), que **no** contenía `0016`; `db/schema.sql` sí. Esta spec regenera **solo** el canónico (tras `0018`); `db/schema.sql` queda intacto y unificar dumps es deuda previa.
 4. `handleBinancePayWebhook` sigue sin test de integración del flujo de confirmación.
 5. `raw:<Date.now()>` como `event_id` de cuerpos ilegibles puede colisionar en el mismo ms (pierde una fila por `ON CONFLICT DO NOTHING`); no cambia con esta spec.
 6. La activación del tick de purga en producción (cron en Dokploy) sigue siendo decisión del DEV (`scripts/ops-activation-plan.mjs`).
+7. **Bug preexistente de Pagos, verificado**: `binanceQueryMatchesUsdExpectation` compara `amount_expected::text` de un `numeric(20,8)` (siempre `"X.00000000"`) contra un `toCents` que acepta ≤2 decimales, así que devuelve `false` siempre y la rama de `confirmPayment` del webhook de Binance es inalcanzable con el shape real. No se corrige acá (fuera de scope); dueño: Pagos.
+8. **Mutation testing (Stryker)** no se ejecutó sobre `webhook-redaction.ts` ni sobre la rebanada nueva de `handle-webhook.ts`: `stryker.vemper.config.json` sigue mutando solo `error-classification.ts`. Recomendado por la escala nivel 3, no bloqueante; queda como deuda explícita.
+9. La idempotencia del scrub (`f(f(x)) = f(x)`) y el `down` de `0018` quedan como **verificación del apply** (ciclo `up`/`down` real sobre la BD de test), no dentro de la suite: el harness aplica todas las migraciones juntas y el ciclo revierte el esquema compartido. AC-SCR-1/2 lo declaran.
 
 ADR: decisions/0002-webhook-events-sin-cuerpo.md
 
@@ -179,4 +182,4 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias cargadas: `constitution.mdc`, `constitution-codigo.mdc`, `constitution-fases.mdc`, `sdd-workflow.mdc`, `sdd-pipeline.mdc`, `patterns-by-layer.mdc`, `database/SKILL.md` + `runtime/topology.md`, `test-infra/SKILL.md`, `nextjs-reference/SKILL.md`, `explore.md`, `docs/auditoria/INFORME-2.md` §E, `specs/vemper/{spec,design}.md`, `specs/entrega-chat/{spec,STATUS}.md`, `specs/pagos/{spec,explore}.md`.
 
-Aprobado por dev: 2026-12-12 sha256:2fcfbd258722
+Aprobado por dev: 2026-12-12 sha256:202528f7f9ed
