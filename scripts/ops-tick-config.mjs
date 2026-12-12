@@ -67,5 +67,24 @@ export async function configLines() {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  if (process.argv.includes("--check")) {
+    // Anti-drift (AC-OPS19): el bloque cercado de docs/ops/scheduler.md debe ser
+    // byte-idéntico a la salida del registro. Una sola implementación del check.
+    const doc = readFileSync(join(root, "docs/ops/scheduler.md"), "utf8");
+    const match = /```jsonl\n([\s\S]*?)```/.exec(doc);
+    if (!match) {
+      console.error("✖ docs/ops/scheduler.md sin bloque ```jsonl");
+      process.exit(1);
+    }
+    const expected = (await configLines()).join("\n");
+    const actual = match[1].replace(/\n$/, "");
+    if (actual !== expected) {
+      console.error("✖ Drift: el bloque de docs/ops/scheduler.md no coincide con el registro.");
+      console.error(`  esperado (${expected.split("\n").length} líneas) · doc (${actual.split("\n").length} líneas)`);
+      process.exit(1);
+    }
+    console.log(`✔ docs/ops/scheduler.md sincronizado con el registro (${expected.split("\n").length} ticks)`);
+    process.exit(0);
+  }
   for (const line of await configLines()) console.log(line);
 }
