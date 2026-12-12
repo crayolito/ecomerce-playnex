@@ -75,3 +75,13 @@ export type AccountGiftcardDTO = {
 export type AccountGiftcardsDTO = {
   giftcards: AccountGiftcardDTO[];
 };
+
+/** Fila aplanada del reveal por ítem (AC-P6): `label`/`value`, nada del blob. */
+export type DeliveryContentFieldDTO = {
+  label: string;
+  value: string;
+};
+
+export type AccountDeliveryContentDTO = {
+  fields: DeliveryContentFieldDTO[];
+};
