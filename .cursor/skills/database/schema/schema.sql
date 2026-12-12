@@ -175,38 +175,6 @@ $$;
 
 
 --
--- Name: redact_webhook_events(integer); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.redact_webhook_events(max_rows integer DEFAULT 5000) RETURNS integer
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public'
-    AS $$
-DECLARE
-  n integer;
-BEGIN
-  WITH victims AS (
-    SELECT id FROM webhook_events
-    WHERE raw_body IS NOT NULL OR payload IS NOT NULL
-    ORDER BY id
-    LIMIT max_rows
-  )
-  UPDATE webhook_events w
-     -- COALESCE: la función es idempotente; un body_sha256 ya calculado no se
-     -- re-hashea sobre una fila que ya no tiene cuerpo.
-     SET body_sha256 = COALESCE(w.body_sha256, sha256(convert_to(w.raw_body, 'UTF8'))),
-         body_bytes  = COALESCE(w.body_bytes,  octet_length(convert_to(w.raw_body, 'UTF8'))),
-         raw_body    = NULL,
-         payload     = NULL
-    FROM victims v
-   WHERE w.id = v.id;
-  GET DIAGNOSTICS n = ROW_COUNT;
-  RETURN n;
-END;
-$$;
-
-
---
 -- Name: round_up_to_step(numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1348,14 +1316,12 @@ CREATE TABLE public.webhook_events (
     source text NOT NULL,
     event_id text NOT NULL,
     event_type text,
-    raw_body text,
-    payload jsonb,
     payment_id uuid,
     provider_order_id uuid,
     received_at timestamp with time zone DEFAULT now() NOT NULL,
     processed_at timestamp with time zone,
     processing_error text,
-    body_sha256 bytea,
+    body_sha256 bytea NOT NULL,
     body_bytes integer,
     body_redacted jsonb
 );
@@ -3048,4 +3014,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0014'),
     ('0015'),
     ('0016'),
-    ('0017');
+    ('0017'),
+    ('0018');
