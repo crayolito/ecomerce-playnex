@@ -12,7 +12,7 @@ import {
   openHarnessPool,
   resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
-import { releaseAdvisoryLock, tryAdvisoryLock } from "../../src/lib/db/advisory-lock.ts";
+import { releaseAdvisoryLock, tryAcquireAdvisoryLock } from "../../src/lib/db/advisory-lock.ts";
 import {
   FULFILLMENT_TICK_LOCK_KEY,
   releaseFulfillmentTickLock,
@@ -44,10 +44,10 @@ after(async () => {
 
 test("AC-OPS12: una conexión toma el lock, la otra no; al liberar, la otra entra", { skip: !hasDb }, async () => {
   assert.ok(a && b);
-  assert.equal(await tryAdvisoryLock(a, KEY), true);
-  assert.equal(await tryAdvisoryLock(b, KEY), false);
+  assert.equal(await tryAcquireAdvisoryLock(a, KEY), true);
+  assert.equal(await tryAcquireAdvisoryLock(b, KEY), false);
   assert.equal(await releaseAdvisoryLock(a, KEY), true);
-  assert.equal(await tryAdvisoryLock(b, KEY), true);
+  assert.equal(await tryAcquireAdvisoryLock(b, KEY), true);
   assert.equal(await releaseAdvisoryLock(b, KEY), true);
 });
 
@@ -63,6 +63,6 @@ test("AC-OPS12: el wrapper de entrega conserva la clave y delega", { skip: !hasD
   assert.equal(await tryAcquireFulfillmentTickLock(b), false);
   await releaseFulfillmentTickLock(a);
   // el lock quedó libre para la otra sesión
-  assert.equal(await tryAdvisoryLock(b, FULFILLMENT_TICK_LOCK_KEY), true);
+  assert.equal(await tryAcquireAdvisoryLock(b, FULFILLMENT_TICK_LOCK_KEY), true);
   await releaseAdvisoryLock(b, FULFILLMENT_TICK_LOCK_KEY);
 });

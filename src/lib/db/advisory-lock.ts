@@ -8,7 +8,7 @@ import type { PoolClient } from "pg";
  * Helper único del scheduler de ticks (AC-OPS12): los ticks que necesitan un
  * lock nuevo lo usan desde acá en vez de repetir el SQL.
  */
-export async function tryAdvisoryLock(client: PoolClient, key: number): Promise<boolean> {
+export async function tryAcquireAdvisoryLock(client: PoolClient, key: number): Promise<boolean> {
   const result = await client.query<{ got: boolean }>(
     `SELECT pg_try_advisory_lock($1) AS got`,
     [key],

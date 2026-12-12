@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import { releaseAdvisoryLock, tryAdvisoryLock } from "../../../lib/db/advisory-lock";
+import { releaseAdvisoryLock, tryAcquireAdvisoryLock } from "../../../lib/db/advisory-lock";
 
 /** Namespace propio del tick de Entrega (≠ Antifraude 4242001; Pagos no toma lock). */
 export const FULFILLMENT_TICK_LOCK_KEY = 4245001;
@@ -7,7 +7,7 @@ export const FULFILLMENT_TICK_LOCK_KEY = 4245001;
 export async function tryAcquireFulfillmentTickLock(
   client: PoolClient,
 ): Promise<boolean> {
-  return tryAdvisoryLock(client, FULFILLMENT_TICK_LOCK_KEY);
+  return tryAcquireAdvisoryLock(client, FULFILLMENT_TICK_LOCK_KEY);
 }
 
 export async function releaseFulfillmentTickLock(client: PoolClient): Promise<void> {
