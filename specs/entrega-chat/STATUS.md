@@ -5,11 +5,11 @@
 | Artefacto | Estado |
 |---|---|
 | `explore.md` | Escrito — evidencia de repo (schema, migraciones, front, infra) |
-| `spec.md` | Enmendado (enmienda 3 + **cierre de huecos 2026-12-10**) — **SELLADA 2026-12-10** (`sha256:3782b22f6731`) |
-| `design.md` | Enmendado (enmienda 3 + cierre de huecos 2026-12-10) — aprobación vía sello de la spec |
-| `tasks.md` | Escrito (apply bloqueado hasta aprobaciones + gate) |
-| Código / migración `0007` | **No empezado** (fuera de esta sesión SOLO SPECS) |
-| `sdd-gate approve specs/entrega-chat` | **SELLADO 2026-12-10** `sha256:3782b22f6731` |
+| `spec.md` | Enmendado (enmiendas 3-6 + **corrección de la enmienda 6 el 2026-12-12**) — **sello INVALIDADO: re-sello solo del DEV** |
+| `design.md` | Enmendado (mismas enmiendas) — aprobación vía sello de la spec |
+| `tasks.md` | Escrito; apply en curso (unidades 9-11 + 0016) |
+| Código / migración `0007` | **Aplicado en `main`**; enmienda 6 corregida por migración aditiva **`0016_entrega_chat_cierre_trazado.sql`** |
+| `sdd-gate approve specs/entrega-chat` | **PENDIENTE (lo sella el DEV tras la corrección de la enmienda 6)** |
 
 Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 
@@ -23,7 +23,7 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 - **Stock `reserved` en rechazo antifraude:** lo libera `releaseStockForOrder` (dueño Checkout) en la TX de `paid→cancelled`; Entrega **no** recibe release en un rechazo y un release espurio sobre `cancelled` es no-op + audit. El fallo propio de `own_stock` **no** libera unidades al marcar `failed` (evita revender stock ilegible). **Corrección D-STOCK-PAID (enmienda 2026-12-08):** tras el pago, **ninguna TTL** reclama esas unidades — `releaseStockForOrder` solo actúa con `orders.status IN ('expired','cancelled')` (`src/features/checkout/lib/stock.ts:63-78`) y el sweep de expiración solo mueve `pending_payment→expired` (`expire-order.ts:11-22`). Quien las libera/reutiliza es **Entrega, por acción admin explícita**: `releaseFailedItemStock` (`reserved→void`, AC-E17) o el reintento `retryFailedItem` que reutiliza las mismas unidades (AC-E16).
 - **Soporte por acciones tipadas, sin conversación libre.** El chat deja de ser un hilo: se ejecuta una **acción** (botón) y, opcionalmente, una **nota** corta (≤ 280, sin HTML). La tabla `messages` **no se usa** (ni se borra); la solicitud vive en `conversations` (`note`) + `refunds`. Enmienda 1h.
 - **Sin tiempo real.** Se elimina el polling 5 s/30 s, el cursor `after` y el backoff: la vista es RSC y se revalida con `revalidatePath` tras la acción. Sin SSE/WebSocket.
-- **Cierre determinístico, sin TTL.** La solicitud cierra al entregarse el ítem, al resolverse el refund (`done|rejected`) o por `close_request`; se elimina el sweep por inactividad (`chat_auto_close_minutes`). **Enmienda 6 (2026-12-10):** el cierre queda **trazado y terminal** — `conversations.closed_by` (`guest`/userId/`system`) + audit `chat.conversation_closed` idempotente; **no existe reapertura** (ni endpoint ni acción); necesidad nueva ⇒ nueva conversación bajo las reglas de unicidad; UI con aviso "Solicitud cerrada" sin acciones (Cuenta/invitado) y badge `cerrada` + `closed_by` en Admin (AC-C17/AC-C18).
+- **Cierre determinístico, sin TTL.** La solicitud cierra al entregarse el ítem, al resolverse el refund (`done|rejected`) o por `close_request`; se elimina el sweep por inactividad (`chat_auto_close_minutes`). **Enmienda 6 (2026-12-10, corregida 2026-12-12):** el cierre queda **trazado y terminal** — `conversations.closed_by` (**uuid con FK a `users`**, `0001`) + `closed_by_type` (`customer`/`admin`/`system`; `admin` ⇒ `closed_by NOT NULL`, migración aditiva `0016`) + audit `chat.conversation_closed` idempotente; **no existe reapertura** (ni endpoint ni acción); necesidad nueva ⇒ nueva conversación bajo las reglas de unicidad; UI con aviso "Solicitud cerrada" sin acciones (Cuenta/invitado) y badge `cerrada` + quién cerró en Admin (AC-C17/AC-C18).
 - **`own_stock`:** una sola `delivery` por ítem con `quantity` unidades; descifrado/cifrado **local** (AES-GCM), no API externa en TX. Faltante o blob corrupto → `failed` tipado, sin entrega parcial.
 - **`provider_*`:** `ProviderFulfillmentPort` definido aquí (contrato canónico, dueño `0007`). **Entrega inserta el intent** `provider_orders(status='pending', idempotency_key='<order_item_id>-<attempt_no>')` en su TX-Release con el **`provider` real resuelto de `provider_variants`** (enmienda 4 / A-2); la **ejecución** (llamada HTTP, fuera de TX) es del tick del proveedor, que actualiza `processing/completed/failed/unknown` y reintenta. El puerto es **por proveedor** (A-1) y el request lleva `attemptNo`/`previousAttemptAt`/`externalRef` para **reconciliar antes de crear** (A-3; ZonaMovie: ventana 10 min, sin webhooks). Al `completed`, el tick del proveedor invoca `completeProviderDelivery(...)` (de esta fase) que escribe `deliveries` + estado del pedido. Sin implementación activa → `failed(PROVIDER_PORT_UNAVAILABLE)` + alerta; **jamás** se finge entrega.
 - **Estados:** Pagos dueño de `paid`; Entrega dueña de `fulfilling` y `completed`. `completed` solo si todos los ítems ∈ `delivered|cancelled` y hay ≥1 `delivered`. `needs_attention` monótono (Entrega solo eleva; nunca baja).
@@ -37,7 +37,7 @@ Propose: embebido en `design.md` §1 (opción A + tick dedicado).
 - **Fallos de entrega:** estado en `order_items.fulfillment_status='failed'` + `failure_reason` + `needs_attention`; vista admin propia. Separado de `fraud_decisions` y de la señal de Pagos.
 - **Config vs dato (AC-E15):** `CONFIG_MISSING`/`KEYRING_INVALID` (y error de BD/transporte) **abortan la TX** y el job va a backoff → `dead` + alerta al agotar `max_attempts`; **ningún ítem** pasa a `failed`. Solo fallos de datos (conteo distinto, blob corrupto) marcan el ítem `failed`.
 - **Ruta de fallos:** `retryFailedItem` (AC-E16) reintenta **solo** códigos reintentables (`OWN_STOCK_UNIT_COUNT_MISMATCH`, `OWN_STOCK_PAYLOAD_INVALID`, `PROVIDER_PORT_UNAVAILABLE`, `PROVIDER_FULFILLMENT_FAILED`) re-encolando `order.release` con `INSERT` directo (no `enqueueFraudJob`: corta con un job `done`). Permanentes (`UNKNOWN_FULFILLMENT_TYPE`, `PROVIDER_VARIANT_MISSING`) no reintentan: quedan visibles y se resuelven con AC-E17 o reembolso.
-- **Migración `0007`:** **sí hace falta, pero es mínima y aditiva** (`conversations.note` + check, 1 setting de alerta, **`store_settings.support_email`/`support_whatsapp`**, **`refunds.guest_whatsapp` + check E.164**, 3 índices únicos de solicitudes, índice único de refund activo por conversación, índices de cola y `purge_refund_guest_contact()`). **Sin** purga de chat, sin settings de chat y con **una sola** función `SECURITY DEFINER` (la del WhatsApp del invitado, enmienda 2). No crea tablas de entrega/chat: ya existen en `0001`; `messages` queda sin uso.
+- **Migración `0007`:** **sí hace falta, pero es mínima y aditiva** (`conversations.note` + check, 1 setting de alerta, **`store_settings.support_email`/`support_whatsapp`**, **`refunds.guest_whatsapp` + check E.164**, 3 índices únicos de solicitudes, índice único de refund activo por conversación, índices de cola y `purge_refund_guest_contact()`). **Sin** purga de chat, sin settings de chat y con **una sola** función `SECURITY DEFINER` (la del WhatsApp del invitado, enmienda 2). No crea tablas de entrega/chat: ya existen en `0001`; `messages` queda sin uso. **`0016_entrega_chat_cierre_trazado.sql`** (aditiva, enmienda 6 corregida) agrega `conversations.closed_by_type` + checks; **no** convierte `closed_by` a texto: conserva el `uuid` con FK a `users` de `0001`.
 - **Payload stock (Admin D2):** vista = `{ v:1, fields:[{label,value}] }` → una fila por campo en `flattenForView`; blob = **passthrough** (no valida/reescribe). Límites de vista ≤20 campos, label ≤40, value ≤2000, máx 50 filas.
 - **`flattenForView` export:** `src/features/entrega/domain/content-envelope.ts` (`server-only`); Cuenta importa (cierra `Q-ENTREGA-FLATTEN-EXPORT`).
 
@@ -181,6 +181,16 @@ El anterior #3 (cifrado de `messages.kind='credential'`) se eliminó: no hay men
 - **E2 — AC-E18 (nuevo):** Entrega es dueña de `OrderDeliveryViewDTO`/`OrderDeliveryItemDTO` y de su lector (`application/get-order-delivery-view.ts`: authz, descifrado, `flattenForView`, allowlist). Exporta además `ports/order-delivery-view-port.ts` (`getOrderDeliveryView({ orderId })`) para que **Storefront** lo consuma y no duplique query ni allowlist. Prohibido un `order-delivery-view.ts` fuera de `features/entrega`.
 - **E3 — rutas confirmadas:** `grep` de `/chat` en spec/design/tasks no deja rutas de **UI** (solo `api/chat/**`, que es API) y **no** queda `?t=`; el token viaja en el segmento.
 - Aprobación DEV: **APROBADA** (sellado 2026-12-09). Sin `Co-authored-by`, sin `--no-verify`.
+
+---
+
+## Enmienda 6b (2026-12-12) — el cierre conserva la FK a `users`
+
+- **Qué se corrige:** la enmienda 6 decidía `closed_by` como **columna `text`** con CHECK (`'guest' | uuid | 'system'`). Eso **perdía la FK a `users`** y mezclaba actor con tipo en una sola columna.
+- **Modelo final:** `conversations.closed_by` sigue siendo **`uuid REFERENCES users(id)`** (ya existente en `0001`, no se toca) y se agrega `conversations.closed_by_type text CHECK IN ('customer','admin','system')` con la regla **`admin ⇒ closed_by NOT NULL`** (`ck_conv_closed_by_admin`). Invitado ⇒ `closed_by NULL` + `customer`; `closeOnResolve` ⇒ `closed_by NULL` + `system`. Filas históricas quedan con `closed_by_type NULL`.
+- **Migración:** `0016_entrega_chat_cierre_trazado.sql` (aditiva, `down` reversible: dropea los checks y la columna) + `db/schema.sql` regenerado. La numeración `0017` es de otra sesión.
+- **Artefactos tocados:** `spec.md` (header + AC-C17/AC-C18 + path de la migración), `design.md` (§4 DDL, tabla de acciones §2 y §6.5), `tasks.md` (9.4, 9.7, 11.3), este STATUS y la mención en `specs/cuenta/spec.md` (V11).
+- **Sello:** INVALIDADO por el cambio de texto de `spec.md`; re-sella el DEV (`node .cursor/scripts/sdd/sdd-gate.mjs approve specs/entrega-chat`).
 
 ---
 
