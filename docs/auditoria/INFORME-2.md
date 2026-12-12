@@ -31,9 +31,9 @@ documenta el análisis estático y de BD equivalente, y el procedimiento exacto 
 
 | Severidad | Cantidad | Hallazgos |
 | --- | --- | --- |
-| **BLOQUEA LANZAMIENTO** | 7 | E-1, A-1, A-2, A-4, B-3, B-4, B-6 |
-| **ANTES DEL GO-LIVE** | 11 | A-3, A-5, A-6, A-8, A-9, C-3, C-4, D-1, D-3, D-5, D-6 |
-| **v1.1** | 9 | A-7, A-10, A-11, D-2, D-4, E-2, F-1, F-4, G-4 |
+| **BLOQUEA LANZAMIENTO** | 8 | E-1, G-1, A-1, A-2, A-4, B-3, B-4, B-6 |
+| **ANTES DEL GO-LIVE** | 17 | A-3, A-5, A-6, A-8, A-9, B-1, C-3, C-4, D-1, D-3, D-5, D-6, D-7, E-2, F-1, F-3, G-6 |
+| **v1.1** | 10 | A-7, A-10, A-11, B-2, D-2, D-4, E-4, F-2, F-4, G-5 |
 
 **Top 5 (por riesgo real):**
 
@@ -48,8 +48,9 @@ documenta el análisis estático y de BD equivalente, y el procedimiento exacto 
    y es inalcanzable para el admin.
 4. **B-4** — Los productos nuevos del proveedor **no se crean ocultos**: el sync nunca crea
    productos (INV-8); requiere vinculación manual y la acción de vinculación no tiene UI.
-5. **D-3** — No hay CSP ni cabeceras de seguridad en `next.config.ts` y no existe
-   `middleware.ts`; falta verificar el borde de deploy (NO VERIFICADO).
+5. **G-1** — El build no compila con la config de caché actual: 14 páginas y 17 route
+   handlers usan una directiva que la guía oficial de Next 16 manda quitar. Sin build no
+   hay deploy ni E2E. (CSP: D-3, verificado que tampoco existe.)
 
 ### Qué está BIEN (confirmado, no requiere acción)
 
