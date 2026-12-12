@@ -123,4 +123,4 @@ Checkpoint aprobación — **PENDIENTE**.
 
 📚 Referencias: constitution-codigo, constitution-fases, error-contract, mutation-testing, database, security, jobs-scheduling, explore.md
 
-Aprobado por dev: 2026-12-06 sha256:3b49d58fb32f
+Aprobado por dev: 2026-12-12 sha256:00360afe828d

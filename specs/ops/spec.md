@@ -572,4 +572,4 @@ Pregunta de negocio: **¿qué decisión se rompe si el dato llega más tarde?** 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: 2026-12-12 sha256:07d52dddfcef
+Aprobado por dev: 2026-12-12 sha256:62d526952a8e

@@ -394,4 +394,4 @@ Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
 
 📚 Referencias: `specs/admin/explore.md`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `schema.sql`/`0001`, `db/migrations/0002`, `src/lib/**`, `src/features/admin/**`, `data/admin*.ts`.
 
-Aprobado por dev: 2026-12-12 sha256:7135a73914e6
+Aprobado por dev: 2026-12-12 sha256:0ea0ae23d68c

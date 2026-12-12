@@ -259,3 +259,5 @@ Reglas siempre activas presentes en contexto: `constitution.mdc`, `sdd-workflow.
 Skill: `.cursor/skills/nextjs-reference/SKILL.md` + `references/cache-render.md`.
 
 **Aprobación DEV: PENDIENTE** — D-1…D-5 registradas arriba; esta sesión **no** ejecuta `sdd-gate approve` ni escribe el sello.
+
+Aprobado por dev: 2026-12-12 sha256:60dca2bd98a9

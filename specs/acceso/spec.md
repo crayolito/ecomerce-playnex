@@ -384,4 +384,4 @@ Aprobado por DEV: **SÍ — 2026-12-02** (spec + design + tasks). Continuación 
 
 📚 Referencias cargadas: `constitution-codigo.mdc` · `constitution-fases.mdc` · `specs/acceso/explore.md` · `error-contract/SKILL.md` · `package.json` (zod@4.6.7 en dependencies) · dirección ADR cerrada (prompt DEV)
 
-Aprobado por dev: 2026-12-02 sha256:c5a63831e3ad
+Aprobado por dev: 2026-12-12 sha256:89c78e1f7e2a

@@ -439,4 +439,4 @@ Ninguna otra deuda nueva: los tres diferidos tienen motivo, dueño y disparador;
 
 ## 12. Aprobación
 
-Aprobado por dev: 2026-12-12 sha256:438d4c86aff6
+Aprobado por dev: 2026-12-12 sha256:10074cd3ecae
