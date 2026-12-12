@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   addLineToSubtotal,
+  applyDiscountPct,
   costSnapshot,
-  ORDER_PENDING_TTL_MS,
   totalFromSubtotalCents,
 } from "../../src/features/checkout/lib/create-order-money.ts";
 import {
@@ -24,8 +24,18 @@ import {
 } from "../../src/lib/errors/codes.ts";
 import { BusinessError } from "../../src/lib/errors/problem.ts";
 
-test("ORDER_PENDING_TTL_MS es 20 min exactos", () => {
-  assert.equal(ORDER_PENDING_TTL_MS, 1_200_000);
+/**
+ * AC-PRECIOS-6: el TTL dejó de ser constante de código (vive en `store_settings`).
+ * Se reemplaza el assert de la constante por el contrato del descuento por audiencia.
+ */
+test("applyDiscountPct: 0 no cambia, 12.25% exacto y redondeo al centavo hacia arriba", () => {
+  assert.equal(applyDiscountPct("100.00", "0"), "100.00");
+  assert.equal(applyDiscountPct("100.00", "0.00"), "100.00");
+  assert.equal(applyDiscountPct("100.00", "12.25"), "87.75");
+  assert.equal(applyDiscountPct("10.00", "33.33"), "6.67"); // 6.667 → 6.67
+  assert.equal(applyDiscountPct("0.01", "50"), "0.01"); // 0.005 → 0.01
+  assert.throws(() => applyDiscountPct("10.00", "100"), /fuera de rango/);
+  assert.throws(() => applyDiscountPct("10.00", "abc"), /inválido/);
 });
 
 test("isStoreCurrency solo BOB|USD", () => {
