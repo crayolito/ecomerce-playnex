@@ -12,8 +12,17 @@ import {
   type ProviderStockFilter,
   type ProviderValidationFilter,
 } from "../data/provider-catalog";
-import { listRecentSyncRuns, type ProviderSyncRun } from "../data/provider-sync-runs";
-import { listLinkableProductVariants, type LinkableProductVariant } from "../data/provider-link";
+import {
+  lastOkSyncAt,
+  listRecentSyncRuns,
+  type ProviderSyncRun,
+} from "../data/provider-sync-runs";
+import {
+  listLinkableProductVariants,
+  listLinkedProviderVariants,
+  type LinkableProductVariant,
+  type LinkedProviderVariant,
+} from "../data/provider-link";
 
 /**
  * Lectura de `/admin/proveedores/[provider]` (AC-PAN). Los filtros llegan del
@@ -61,11 +70,17 @@ export function normalizeProviderFilters(
 export type ProviderDetailView = {
   account: ProviderAccount;
   categories: ProviderCategoryRow[];
+  /** Categorías locales (select del import: AC-CAT-3, obligatoria al confirmar). */
+  localCategories: Array<{ id: string; name: string }>;
   summary: { total: number; valid: number; invalid: number; pending: number; linked: number };
   catalog: ProviderCatalogPage;
   runs: ProviderSyncRun[];
-  /** Variantes locales vinculables (AC-PAN: pestaña de vinculación de ZonaMovie). */
+  /** Última corrida ok: la pantalla marca "sync vencido" con el intervalo. */
+  lastOkSyncAt: string | null;
+  /** Variantes locales vinculables (AC-LINK-1: sin vínculo vigente). */
   linkable: LinkableProductVariant[];
+  /** Vínculos vigentes del proveedor (AC-LINK-2: desvincular con aviso). */
+  linked: LinkedProviderVariant[];
   filters: ProviderDetailFilters;
   /** `true` si el proveedor es de créditos: la pantalla cambia de moneda y columnas. */
   credits: boolean;
@@ -80,22 +95,30 @@ export async function getProviderDetail(
     const account = await getProviderAccount(db, provider);
     if (!account) throw new BusinessError(PROVIDER_ACCOUNT_NOT_FOUND);
 
-    // Presupuesto AC-CAT-2: 6 queries fijas por página, independientes del tamaño del catálogo.
-    const [categories, summary, catalog, runs, linkable] = await Promise.all([
+    // Presupuesto AC-CAT-2: 9 queries fijas por página, independientes del tamaño del catálogo.
+    const [categories, summary, catalog, runs, linkable, linked, localCategories, lastOk] = await Promise.all([
       listProviderCategories(db, provider),
       loadProviderCatalogSummary(db, provider),
       listProviderCatalog(db, provider, filters),
       listRecentSyncRuns(db, provider, 20),
       listLinkableProductVariants(db, 100),
+      listLinkedProviderVariants(db, provider),
+      db.query<{ id: string; name: string }>(
+        `SELECT id, name FROM categories WHERE deleted_at IS NULL ORDER BY name LIMIT 500`,
+      ),
+      lastOkSyncAt(db, provider),
     ]);
 
     return {
       account,
       categories,
+      localCategories: localCategories.rows,
       summary,
       catalog,
       runs,
+      lastOkSyncAt: lastOk === null ? null : lastOk.toISOString(),
       linkable,
+      linked,
       filters,
       credits: account.costCurrency === "CREDITS",
     };

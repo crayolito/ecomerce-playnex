@@ -225,3 +225,47 @@ export async function listLinkableProductVariants(
     fulfillmentType: row.fulfillment_type,
   }));
 }
+
+export type LinkedProviderVariant = {
+  providerVariantId: string;
+  externalPriceId: string;
+  productVariantId: string;
+  productTitle: string;
+  variantName: string;
+  fulfillmentType: string;
+  isEnabled: boolean;
+};
+
+/** Vínculos vigentes del proveedor: alimenta el "Desvincular" de la pantalla (AC-LINK-2). */
+export async function listLinkedProviderVariants(
+  db: Queryable,
+  provider: string,
+): Promise<LinkedProviderVariant[]> {
+  const result = await db.query<{
+    provider_variant_id: string;
+    external_price_id: string;
+    product_variant_id: string;
+    product_title: string;
+    variant_name: string;
+    fulfillment_type: string;
+    is_enabled: boolean;
+  }>(
+    `SELECT pv.id AS provider_variant_id, pv.external_price_id, v.id AS product_variant_id,
+            p.title AS product_title, v.name AS variant_name, v.fulfillment_type, v.is_enabled
+       FROM product_variants v
+       JOIN provider_variants pv ON pv.id = v.provider_variant_id
+       JOIN products p ON p.id = v.product_id
+      WHERE pv.provider = $1 AND v.deleted_at IS NULL AND p.deleted_at IS NULL
+      ORDER BY p.title, v.name`,
+    [provider],
+  );
+  return result.rows.map((row) => ({
+    providerVariantId: row.provider_variant_id,
+    externalPriceId: row.external_price_id,
+    productVariantId: row.product_variant_id,
+    productTitle: row.product_title,
+    variantName: row.variant_name,
+    fulfillmentType: row.fulfillment_type,
+    isEnabled: row.is_enabled,
+  }));
+}

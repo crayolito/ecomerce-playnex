@@ -7,31 +7,13 @@ import {
   type AdminDeps,
 } from "../../admin/data";
 import type { MutationOutcome } from "../../admin/data/admin-mutation";
+import { supportsNoInputLinking } from "../domain/linkable-providers";
 import {
   findProductVariantLinkSnapshot,
   findProviderVariantForLink,
   linkProductVariant,
   unlinkProductVariant,
 } from "../data/provider-link";
-
-/**
- * Proveedores cuyo alta de plan no pide campos al comprador: `POST /lines` de
- * ZonaMovie sólo necesita `plan_id` (username/bouquets los genera el proveedor),
- * así que el mapeo variante ↔ plan es `product_variants ↔ provider_variants`.
- *
- * Vemper queda FUERA: sus recargas piden un dato por producto (NV-4 sin
- * verificar), y vincular sin ese mapeo produciría órdenes sin datos.
- *
- * Vive en datos/config y no en el dominio (design §6.3), porque la lista es
- * operativa. Si el dev quiere administrarla desde la DB, eso es una migración
- * (`provider_accounts.input_schema`), reservada a otra sesión: hoy no existe esa
- * columna y la spec E-2 la asume.
- */
-export const NO_INPUT_LINK_PROVIDERS = ["zonamovie"] as const;
-
-export function supportsNoInputLinking(provider: string): boolean {
-  return (NO_INPUT_LINK_PROVIDERS as readonly string[]).includes(provider);
-}
 
 const marginPct = z.number().min(0).max(1000);
 
