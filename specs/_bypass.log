@@ -1,2 +1,6 @@
 2026-12-08  f1b426ea2a  tree=2655d38640  CrayolitoBC  señales=[scripts/install-sdd-pg-gates.mjs]  motivo="quitar .cursor.zip (artefacto del indexador colado en 7c59c5e); sin cambio funcional"
 2026-12-12  f17b14de2f  tree=a009683017  Crayolito  señales=[db/migrations/0019_proveedores_admin.sql]  motivo="gate SDD bloqueado por glob ancho preexistente en specs/google-login/spec.md (defecto de main, no del cambio); spec admin-proveedores sellada y valida; typecheck+migrations verdes"
+2026-12-12  2c32db1ad7  tree=1e3d8c15a1  Crayolito  señales=[src/features/vemper/application/admin-providers.ts, src/features/vemper/data/admin-providers.ts]  motivo="receipt verde tree a64e271 (sdd:verify pre-commit)"
+2026-12-12  b6bc224d5b  tree=33f639ba91  Crayolito  señales=[db/migrations/0020_provider_catalog_keyset.sql, src/features/vemper/data/provider-catalog.ts]  motivo="receipt verde tree a64e271 (sdd:verify pre-commit)"
+2026-12-12  0cc319e914  tree=853dd480a3  Crayolito  señales=[src/features/vemper/actions/force-provider-sync.ts, src/features/vemper/application/force-provider-sync.ts]  motivo="receipt verde tree a64e271 (sdd:verify pre-commit)"
+2026-12-12  3006d039a5  tree=200428156a  Crayolito  señales=[src/features/vemper/application/admin-provider-detail.ts]  motivo="receipt verde tree a64e271 (sdd:verify pre-commit)"
