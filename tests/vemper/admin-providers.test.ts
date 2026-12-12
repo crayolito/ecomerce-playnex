@@ -241,8 +241,8 @@ test("E-3: visible=false cuando la vista oculta y true cuando publica", { skip: 
   try {
     await seedActors();
     const variant = await c.query<{ id: string }>(
-      `INSERT INTO provider_variants (provider, external_price_id, cost, is_active)
-       VALUES ($1, 'plan-e3', 1, true) RETURNING id`,
+      `INSERT INTO provider_variants (provider, external_price_id, cost, is_active, validation_status)
+       VALUES ($1, 'plan-e3', 1, true, 'valid') RETURNING id`,
       [provider],
     );
     const providerVariantId = variant.rows[0].id;

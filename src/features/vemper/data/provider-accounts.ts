@@ -183,7 +183,7 @@ export async function upsertProviderAccount(
       input.creditsUsdRate ?? null,
       input.hasWebhooks ?? false,
       input.idempotencyWindowSeconds ?? null,
-      input.syncIntervalMinutes ?? 15,
+      input.syncIntervalMinutes ?? 30,
     ],
   );
   const row = result.rows[0];

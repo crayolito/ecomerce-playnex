@@ -40,7 +40,7 @@ async function isVariantAvailable(isTrial: boolean): Promise<boolean> {
       `INSERT INTO provider_accounts
          (provider, display_name, enabled, cost_currency, credits_usd_rate, balance_amount,
           low_balance_threshold, sync_interval_minutes, stale_after_intervals, has_webhooks)
-       VALUES ($1, 'ZonaMovie', true, 'CREDITS', '0.01', 100, 10, 15, 3, false)`,
+       VALUES ($1, 'ZonaMovie', true, 'CREDITS', '0.01', 100, 10, 30, 3, false)`,
       [PROVIDER],
     );
     await c.query(`INSERT INTO provider_sync_runs (provider, status, finished_at) VALUES ($1, 'ok', now())`, [
@@ -49,8 +49,8 @@ async function isVariantAvailable(isTrial: boolean): Promise<boolean> {
     const providerVariantId = randomUUID();
     await c.query(
       `INSERT INTO provider_variants
-         (id, provider, external_price_id, cost, is_active, additional_fields)
-       VALUES ($1, $2, $3, 0.1, true, $4::jsonb)`,
+         (id, provider, external_price_id, cost, is_active, additional_fields, validation_status)
+       VALUES ($1, $2, $3, 0.1, true, $4::jsonb, 'valid')`,
       [providerVariantId, PROVIDER, `plan-${providerVariantId}`, JSON.stringify({ is_trial: isTrial })],
     );
     const productId = randomUUID();

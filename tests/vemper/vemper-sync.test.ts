@@ -89,7 +89,7 @@ async function seedAccount(c: Pool, provider: string, opts: { threshold?: string
        (provider, display_name, enabled, cost_currency, credits_usd_rate,
         low_balance_threshold, sync_interval_minutes, stale_after_intervals,
         has_webhooks, idempotency_window_seconds)
-     VALUES ($1, $1, true, 'USD', NULL, $2, 15, 3, true, NULL)`,
+     VALUES ($1, $1, true, 'USD', NULL, $2, 30, 3, true, NULL)`,
     [provider, opts.threshold ?? null],
   );
 }
