@@ -22,7 +22,7 @@
 catálogo real de PostgreSQL 18 (`pg_catalog`, `pg_policies`); benchmarks `EXPLAIN (ANALYZE,
 BUFFERS, FORMAT JSON)` sobre 100k pedidos; scripts reproducibles en `scripts/audit-*.mjs`.
 
-**Límite principal:** el build de la app no compila en este worktree (ver G-1: `node_modules`
+**Límite principal:** el build de la app no corre en este worktree (ver G-2: `node_modules`
 symlinkeado + Turbopack + la caché de componentes de Next 16). Por eso el E2E HTTP de 100 pedidos, la caída de
 proveedor y los webhooks fuera de orden quedan **NO VERIFICADO** de punta a punta; se
 documenta el análisis estático y de BD equivalente, y el procedimiento exacto para correrlo.
@@ -31,8 +31,8 @@ documenta el análisis estático y de BD equivalente, y el procedimiento exacto 
 
 | Severidad | Cantidad | Hallazgos |
 | --- | --- | --- |
-| **BLOQUEA LANZAMIENTO** | 8 | E-1, G-1, A-1, A-2, A-4, B-3, B-4, B-6 |
-| **ANTES DEL GO-LIVE** | 17 | A-3, A-5, A-6, A-8, A-9, B-1, C-3, C-4, D-1, D-3, D-5, D-6, D-7, E-2, F-1, F-3, G-6 |
+| **BLOQUEA LANZAMIENTO** | 7 | E-1, A-1, A-2, A-4, B-3, B-4, B-6 |
+| **ANTES DEL GO-LIVE** | 18 | A-3, A-5, A-6, A-8, A-9, B-1, C-3, C-4, D-1, D-3, D-5, D-6, D-7, E-2, F-1, F-3, G-1, G-6 |
 | **v1.1** | 10 | A-7, A-10, A-11, B-2, D-2, D-4, E-4, F-2, F-4, G-5 |
 
 **Top 5 (por riesgo real):**
@@ -48,9 +48,10 @@ documenta el análisis estático y de BD equivalente, y el procedimiento exacto 
    y es inalcanzable para el admin.
 4. **B-4** — Los productos nuevos del proveedor **no se crean ocultos**: el sync nunca crea
    productos (INV-8); requiere vinculación manual y la acción de vinculación no tiene UI.
-5. **G-1** — El build no compila con la config de caché actual: 14 páginas y 17 route
-   handlers usan una directiva que la guía oficial de Next 16 manda quitar. Sin build no
-   hay deploy ni E2E. (CSP: D-3, verificado que tampoco existe.)
+5. **G-1/G-2** — 14 páginas y 17 route handlers usan una directiva que la guía oficial de
+   Next 16 manda quitar con la caché de componentes activa; no se pudo verificar si rompe
+   el build porque el worktree no resuelve `next` (G-2). Sin build no hay E2E de 100
+   pedidos. (CSP: D-3, verificado que tampoco existe.)
 
 ### Qué está BIEN (confirmado, no requiere acción)
 
@@ -710,9 +711,9 @@ el estado en `.env.example`; sin valores. Es la lista para cargar en el panel.
 
 ## G. CARGA REAL, EXPLAIN Y REPRODUCIBILIDAD
 
-### G-1 — BLOQUEA LANZAMIENTO: el proyecto no compila con la config de caché actual
+### G-1 — ANTES DEL GO-LIVE: `dynamic` en desuso con la caché de componentes activa
 
-- **Severidad: BLOQUEA LANZAMIENTO.**
+- **Severidad: ANTES DEL GO-LIVE** (era BLOQUEA; degradado al no poder reproducir el error de build, ver abajo).
 - **Evidencia:**
   - `next.config.ts:6` → la caché de componentes habilitada (`true`).
   - **14 páginas** y **17 route handlers** exportan `export const dynamic = "force-dynamic"`
@@ -721,10 +722,26 @@ el estado en `.env.example`; sin valores. Es la lista para cargar en el panel.
   - La guía oficial instalada en el repo dice, textual: "**Remove the config.** Without
     Cache Components, `dynamic = 'force-dynamic'` …" y lista el codemod de opt-out
     (`node_modules/next/dist/docs/01-app/02-guides/migrating-to-cache-components.md:136-155`).
-  - `npm run build` en este worktree falló con el error de esa directiva en
-    `(admin)/admin/page.tsx` y `(admin)/admin/pedidos/page.tsx` (build de Turbopack).
-- **Bajo qué condiciones falla:** todo build de producción (`next build`) con esta config.
-  **NO VERIFICADO** con un `node_modules` real (ver G-2): el worktree usa symlink.
+  - La corrida de cierre de esta auditoría (`npm run build`, log en `/tmp/audit-build.log`)
+    **no llegó a compilar**: abortó antes con `Could not find the Next.js package
+    (next/package.json)` por el symlink de `node_modules` (ver G-2). Es decir, en esta
+    corrida el error de la directiva **no se pudo reproducir**.
+- **Qué es VERIFICADO y qué no:**
+  - **VERIFICADO:** la no conformidad código ↔ guía oficial (la doc manda quitar la
+    directiva; el código la usa en 14 páginas y 17 handlers).
+  - **VERIFICADO (contra el código de Next instalado):** el build **tolera** la directiva
+    cuando la caché de componentes está activa — `node_modules/next/dist/build/utils.js:758-766`
+    solo deja de forzar `revalidate = 0`. No se encontró una ruta que la convierta en error
+    de build; el efecto real es que el export queda sin efecto (config muerta).
+  - **NO VERIFICADO:** que `next build` falle específicamente por esa directiva. Una
+    tentativa anterior (antes de este cierre) mostró un error en
+    `(admin)/admin/page.tsx` y `(admin)/admin/pedidos/page.tsx`, pero no quedó log archivado
+    y no se pudo re-confirmar con un `node_modules` resoluble (G-2). La lectura del código
+    de Next sugiere más un warning/insight que un error: **hay que confirmarlo en un build
+    real antes de tratarlo como bloqueante**.
+- **Bajo qué condiciones falla:** no está demostrado que falle; lo demostrado es que la
+  directiva es inútil bajo esta config y que la guía oficial pide quitarla. Confirmar en la
+  sesión que arregle G-2.
 - **Qué sería mejor:** quitar los `dynamic` de las 14 páginas (dejar que los datos de
   request sean request-time), y para los route handlers evaluar si el export sigue siendo
   válido; correr el codemod `cache-components-instant-false` donde haga falta. Es cambio de
@@ -733,14 +750,29 @@ el estado en `.env.example`; sin valores. Es la lista para cargar en el panel.
 
 ### G-2 — Build/E2E bloqueado en el worktree (limitación de la auditoría)
 
-- **Evidencia:** `node_modules` está symlinkeado al repo principal; `next build` con
-  Turbopack falla por rutas fuera del root y por G-1. Con webpack, la config de caché de
-  Next 16 es incompatible. No se copiaron dependencias (fuera de alcance y costoso).
+- **Evidencia (reproducida en el cierre, log `/tmp/audit-build.log`):**
+  ```
+  ▲ Next.js 16.4.6 (Turbopack)
+  > Build error occurred
+  Error: Turbopack build failed with 1 error:
+  ./src/app
+  Error: Could not find the Next.js package (next/package.json)
+  Resolved from: /root/proyectos/playnex-auditoria/src/app
+  ```
+  `node_modules` es un symlink a `/root/proyectos/ecommerce/node_modules` (fuera del root
+  del worktree); Turbopack no resuelve paquetes fuera del workspace. El build aborta en
+  `Creating an optimized production build ...`, antes de typecheck/compilación.
+- **Nota de operación:** el task "build en background" reportó `exit 0`, pero eso es solo el
+  `nohup ... &` que lanza el proceso; el build real **falló** (arriba). No confundir el exit
+  del lanzador con el del build.
 - **Consecuencia:** los escenarios de G-3 quedan **NO VERIFICADO** de punta a punta:
  100 pedidos por HTTP, proveedor caído/recuperado, saldo agotado, webhooks duplicados y
   fuera de orden. Se documenta el plan reproducible para cuando el build esté arreglado.
+- **Qué sería mejor:** `npm ci` (o copiar `node_modules` sin symlink) dentro del worktree
+  antes de buildear; o fijar `turbopack.root` al directorio padre común (cambio de config:
+  requiere SDD). No se hizo: escritura limitada a `docs/**` y `scripts/audit-*.mjs`.
 
-### G-3 — Plan reproducible del E2E (para la sesión que arregle G-1)
+### G-3 — Plan reproducible del E2E (para la sesión que arregle G-2)
 
 1. `cp -r node_modules` (o `npm ci`) en el worktree y `npm run build`.
 2. `DATABASE_URL=…playnex_aud_test node --env-file=.env.local .next/standalone/server.js`.
@@ -795,7 +827,7 @@ informe. Dueño = sesión propuesta; orden = secuencia sugerida (1 = primero).
 | # | Deuda | Dueño | Orden | Referencia |
 | --- | --- | --- | --- | --- |
 | 1 | Gift cards en claro en `webhook_events` (E-1) | `vemper`+`entrega` | 1 | §E-1 |
-| 2 | Build roto por directivas de caché (G-1) | `ops`/`storefront` | 2 | §G-1 |
+| 2 | Build no ejecutable en el worktree (G-2) y `dynamic` en desuso (G-1) | `ops`/`storefront` | 2 | §G-1, G-2 |
 | 3 | Admin de productos/clientes/soporte mock (A-1) + 27 actions sin UI (A-2) | `admin`/`catalogo` | 3 | §A-1, A-2 |
 | 4 | Pantalla por proveedor + validación + sync forzado (B-3/B-4/B-6) | `admin`+`vemper` | 4 | §B |
 | 5 | Precios/márgenes no editables en variantes de proveedor (B-5) | `catalogo` | 5 | §B-5 |
@@ -821,7 +853,7 @@ informe. Dueño = sesión propuesta; orden = secuencia sugerida (1 = primero).
 ### Handoff explícito
 
 - **No se selló nada.** Tocar `specs/**` queda como propuesta de enmienda: E-1 (contrato de
-  datos de webhook), B-4 (INV-8 prohíbe crear productos), G-1 (borde de config).
+  datos de webhook), B-4 (INV-8 prohíbe crear productos), G-1/G-2 (borde de config y build).
 - **Nada de `src/**` fue modificado** por esta sesión.
 - Los `scripts/audit-*.mjs` son reproducibles y no llaman a proveedores reales.
 - El seed de benchmark se limpió de `playnex_aud_test` (dump previo en
