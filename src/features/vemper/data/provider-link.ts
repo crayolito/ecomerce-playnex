@@ -99,7 +99,10 @@ export type LinkProductVariantInput = {
 /**
  * Alta/edición del vínculo en UNA query. `price_mode='commission'` (legado) y
  * `list_price=0` son el contrato con Catálogo: el precio se **deriva**, no se
- * persiste, y `cost_amount` sale del espejo (`ck_variant_commission_needs_cost`).
+ * persiste. Los 4 slots pasan a `derived` con su margen y **sin monto**: el
+ * resolver (`price-resolver.ts`) calcula costo + margen en cada lectura, así que
+ * dejar el slot en `manual` con un monto viejo sería el precio equivocado.
+ * `cost_amount` sale del espejo y es lo único que ancla la derivación.
  */
 export async function linkProductVariant(
   db: Queryable,
@@ -107,21 +110,29 @@ export async function linkProductVariant(
 ): Promise<void> {
   await db.query(
     `UPDATE product_variants
-        SET fulfillment_type = $2,
-            provider_variant_id = $3,
-            input_schema = '[]'::jsonb,
-            price_mode = 'commission',
-            list_price = 0,
-            commission_pct = NULL,
-            cost_amount = $4::numeric,
-            cost_currency = 'USD',
-            price_client_bob_margin_pct = $5,
-            price_client_usd_margin_pct = $6,
-            price_reseller_bob_margin_pct = $7,
-            price_reseller_usd_margin_pct = $8,
-            is_enabled = $9,
-            updated_at = now()
-      WHERE id = $1 AND deleted_at IS NULL`,
+       SET fulfillment_type = $2,
+           provider_variant_id = $3,
+           input_schema = '[]'::jsonb,
+           price_mode = 'commission',
+           list_price = 0,
+           commission_pct = NULL,
+           cost_amount = $4::numeric,
+           cost_currency = 'USD',
+           price_client_bob_mode = 'derived',
+           price_client_bob_amount = NULL,
+           price_client_bob_margin_pct = $5,
+           price_client_usd_mode = 'derived',
+           price_client_usd_amount = NULL,
+           price_client_usd_margin_pct = $6,
+           price_reseller_bob_mode = 'derived',
+           price_reseller_bob_amount = NULL,
+           price_reseller_bob_margin_pct = $7,
+           price_reseller_usd_mode = 'derived',
+           price_reseller_usd_amount = NULL,
+           price_reseller_usd_margin_pct = $8,
+           is_enabled = $9,
+           updated_at = now()
+     WHERE id = $1 AND deleted_at IS NULL`,
     [
       input.productVariantId,
       input.fulfillmentType,
@@ -139,7 +150,10 @@ export async function linkProductVariant(
 /**
  * Baja del vínculo: la variante vuelve a `manual_chat` sin precio huérfano
  * (`ck_variant_provider_link` exige `provider_variant_id` NULL y `fixed`).
- * El costo del proveedor se limpia para no dejar un costo que ya no aplica.
+ * El costo del proveedor se limpia para no dejar un costo que ya no aplica, y
+ * los 4 slots vuelven a `manual` sin monto ni margen: un slot `derived` sin
+ * costo haría fallar el resolver, y uno `manual` con el monto viejo cobraría un
+ * precio que ya no corresponde. Repreciar es tarea del admin (queda deshabilitada).
  */
 export async function unlinkProductVariant(
   db: Queryable,
@@ -147,15 +161,27 @@ export async function unlinkProductVariant(
 ): Promise<void> {
   await db.query(
     `UPDATE product_variants
-        SET fulfillment_type = 'manual_chat',
-            provider_variant_id = NULL,
-            input_schema = '[]'::jsonb,
-            price_mode = 'fixed',
-            commission_pct = NULL,
-            cost_amount = NULL,
-            cost_currency = NULL,
-            is_enabled = false,
-            updated_at = now()
+       SET fulfillment_type = 'manual_chat',
+           provider_variant_id = NULL,
+           input_schema = '[]'::jsonb,
+           price_mode = 'fixed',
+           commission_pct = NULL,
+           cost_amount = NULL,
+           cost_currency = NULL,
+           price_client_bob_mode = 'manual',
+           price_client_bob_amount = NULL,
+           price_client_bob_margin_pct = NULL,
+           price_client_usd_mode = 'manual',
+           price_client_usd_amount = NULL,
+           price_client_usd_margin_pct = NULL,
+           price_reseller_bob_mode = 'manual',
+           price_reseller_bob_amount = NULL,
+           price_reseller_bob_margin_pct = NULL,
+           price_reseller_usd_mode = 'manual',
+           price_reseller_usd_amount = NULL,
+           price_reseller_usd_margin_pct = NULL,
+           is_enabled = false,
+           updated_at = now()
       WHERE id = $1 AND deleted_at IS NULL`,
     [productVariantId],
   );

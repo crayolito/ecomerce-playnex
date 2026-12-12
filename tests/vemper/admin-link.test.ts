@@ -15,6 +15,7 @@ import {
   resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
 import { linkProviderVariant } from "../../src/features/vemper/application/link-provider-variant.ts";
+import { resolveUnitPrice } from "../../src/features/product-detail/lib/price-resolver.ts";
 import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
 import type { SessionDTO } from "../../src/lib/session/types.ts";
 
@@ -118,13 +119,42 @@ async function readVariant(id: string) {
     cost_currency: string | null;
     is_enabled: boolean;
     input_schema: unknown;
+    cb_mode: string;
+    cb_amount: string | null;
+    cb_margin: string | null;
+    cu_mode: string;
+    cu_amount: string | null;
+    cu_margin: string | null;
+    rb_mode: string;
+    rb_amount: string | null;
+    rb_margin: string | null;
+    ru_mode: string;
+    ru_amount: string | null;
+    ru_margin: string | null;
   }>(
     `SELECT fulfillment_type, provider_variant_id, price_mode, list_price::text,
-            cost_amount::text, cost_currency, is_enabled, input_schema
+            cost_amount::text, cost_currency, is_enabled, input_schema,
+            price_client_bob_mode AS cb_mode, price_client_bob_amount::text AS cb_amount,
+            price_client_bob_margin_pct::text AS cb_margin,
+            price_client_usd_mode AS cu_mode, price_client_usd_amount::text AS cu_amount,
+            price_client_usd_margin_pct::text AS cu_margin,
+            price_reseller_bob_mode AS rb_mode, price_reseller_bob_amount::text AS rb_amount,
+            price_reseller_bob_margin_pct::text AS rb_margin,
+            price_reseller_usd_mode AS ru_mode, price_reseller_usd_amount::text AS ru_amount,
+            price_reseller_usd_margin_pct::text AS ru_margin
        FROM product_variants WHERE id = $1`,
     [id],
   );
-  return result.rows[0];
+  const row = result.rows[0];
+  return {
+    ...row,
+    slots: {
+      clientBob: { mode: row.cb_mode, amount: row.cb_amount, margin: row.cb_margin },
+      clientUsd: { mode: row.cu_mode, amount: row.cu_amount, margin: row.cu_margin },
+      resellerBob: { mode: row.rb_mode, amount: row.rb_amount, margin: row.rb_margin },
+      resellerUsd: { mode: row.ru_mode, amount: row.ru_amount, margin: row.ru_margin },
+    },
+  };
 }
 
 test("sin sesión → UNAUTHENTICATED; customer → FORBIDDEN sin escribir", { skip: !hasDb }, async () => {
@@ -176,10 +206,34 @@ test("alta en ZonaMovie: commission, list_price 0, costo del espejo y audit", { 
     // Nace deshabilitada salvo que el admin la encienda (INV-8).
     assert.equal(row.is_enabled, false);
     assert.deepEqual(row.input_schema, []);
-    // El schema ya no pide turno: linking y catálogo no compiten.
-    assert.equal((await readVariant(fixture.productVariantId)).fulfillment_type, "provider_topup");
+    // Los 4 slots quedan derivados y SIN monto: el precio se calcula en cada lectura.
+    for (const slot of Object.values(row.slots)) {
+      assert.equal(slot.mode, "derived");
+      assert.equal(slot.amount, null, "el monto derivado nunca se persiste");
+    }
+    assert.notEqual(row.slots.clientBob.margin, null);
+    assert.notEqual(row.slots.clientUsd.margin, null);
+    assert.equal(row.slots.resellerUsd.margin, null, "slot sin margen queda incompleto (fail-closed)");
 
+    // Precio real: costo del espejo × margen del slot, redondeado por SQL.
     const c = await pool();
+    await c.query(`UPDATE product_variants SET is_enabled = true WHERE id = $1`, [
+      fixture.productVariantId,
+    ]);
+    const price = await resolveUnitPrice({
+      variantId: fixture.productVariantId,
+      session: null,
+      currency: "USD",
+      pool: c,
+    });
+    assert.equal(price.priceMode, "derived");
+    assert.equal(price.fxRateUsed, null, "costo y slot en USD: sin FX");
+    const expected = await c.query<{ amount: string }>(
+      `SELECT round_up_to_step(1.25::numeric * (1 + 10::numeric / 100),
+              (SELECT price_rounding_step FROM store_settings))::text AS amount`,
+    );
+    assert.equal(price.amount, expected.rows[0].amount);
+
     const audit = await c.query<{ count: string }>(
       `SELECT count(*)::text AS count FROM audit_log
         WHERE action = 'variant.provider_link' AND entity_id = $1`,
@@ -256,6 +310,12 @@ test("baja: vuelve a manual_chat sin costo ni precio huérfano", { skip: !hasDb 
     assert.equal(row.cost_amount, null);
     assert.equal(row.cost_currency, null);
     assert.equal(row.is_enabled, false);
+    // Ningún slot queda derivado ni con el monto viejo: se reprecia a mano.
+    for (const slot of Object.values(row.slots)) {
+      assert.equal(slot.mode, "manual");
+      assert.equal(slot.amount, null);
+      assert.equal(slot.margin, null);
+    }
   } finally {
     await cleanup(fixture);
   }
