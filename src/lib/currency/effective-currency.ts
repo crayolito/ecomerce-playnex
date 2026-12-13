@@ -55,6 +55,8 @@ export function resolveEffectiveCurrency(
   input: EffectiveCurrencyInput,
 ): StoreCurrency | null {
   const cookie = parseStoreCurrencyStrict(input.cookie);
+  // Stryker disable next-line ConditionalExpression: mutante equivalente — con `cookie === null`,
+  // `sellable.includes(null)` siempre es false, así que el guard no cambia el resultado.
   if (cookie !== null && input.sellable.includes(cookie)) return cookie;
 
   // v1 no hay geo (el caller pasa null); el caso "BO" existe por contrato para v2.
