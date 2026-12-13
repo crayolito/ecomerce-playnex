@@ -1,0 +1,50 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import {
+  publishTemplate,
+  readTemplateVersion,
+  resetTemplate,
+} from "../application/email-templates";
+import { adminDeps } from "../data/admin-runtime";
+import type { ActionResult } from "../data/admin-mutation";
+import type { EmailTemplateVersionRecord } from "../../../lib/email/template-store";
+import type { EmailEventId } from "../../../lib/email/types";
+
+/**
+ * Server Actions del Admin para plantillas de correo (U-22).
+ *
+ * Sin lógica propia: delegan en los casos de uso (authz por `requireAdmin`,
+ * rate limit, TX + audit) y solo invalidan la ruta cuando el resultado es éxito.
+ * El cliente no decide rol, evento ni versión: todo viaja y se valida server-side.
+ */
+
+const TEMPLATES_PATH = "/admin/plantillas-email";
+const CONFIG_PATH = "/admin/configuracion";
+
+function revalidateTemplates(): void {
+  revalidatePath(TEMPLATES_PATH);
+  revalidatePath(CONFIG_PATH);
+}
+
+export async function publishTemplateAction(
+  input: unknown,
+): Promise<ActionResult<{ eventId: EmailEventId; version: number; source: "custom" }>> {
+  const result = await publishTemplate(adminDeps(), input);
+  if (result.ok) revalidateTemplates();
+  return result;
+}
+
+export async function resetTemplateAction(
+  input: unknown,
+): Promise<ActionResult<{ eventId: EmailEventId; version: number; source: "default" }>> {
+  const result = await resetTemplate(adminDeps(), input);
+  if (result.ok) revalidateTemplates();
+  return result;
+}
+
+export async function readVersionAction(
+  input: unknown,
+): Promise<ActionResult<EmailTemplateVersionRecord>> {
+  return readTemplateVersion(adminDeps(), input);
+}
