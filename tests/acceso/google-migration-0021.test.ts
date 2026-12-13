@@ -68,7 +68,11 @@ test("AC-ID-1/2/3: 0021 crea identidades, deja el hash nullable y guarda el roll
   assert.doesNotMatch(down, /DELETE FROM users/i);
 
   const files = readdirSync(join(root, "db/migrations")).filter((file) => file.endsWith(".sql")).sort();
-  assert.equal(files.at(-1), "0021_google_login.sql", "0021 debe ser la migración libre más nueva");
+  assert.equal(
+    files.at(-1),
+    "0022_email_templates.sql",
+    "0022 (plantillas de correo) debe ser la migración libre más nueva",
+  );
 });
 
 test("AC-ID-3/AC-TEST-5: apply, aborto del rollback y rollback limpio en BD efímera", async (t) => {
@@ -109,6 +113,11 @@ test("AC-ID-3/AC-TEST-5: apply, aborto del rollback y rollback limpio en BD efí
        VALUES ($1, 'google', $2, $3, true)`,
       [userId, `sub-${Date.now()}`, email],
     );
+
+    // 0022 (plantillas de correo) es la última migración: se revierte primero
+    // para que el siguiente `down` apunte al rollback de 0021.
+    const down0022 = run("dbmate.mjs", ["down"], url);
+    assert.equal(down0022.status, 0, down0022.stderr || down0022.stdout);
 
     const blocked = run("dbmate.mjs", ["down"], url);
     assert.notEqual(blocked.status, 0, "el rollback debe abortar con cuentas solo-Google");
