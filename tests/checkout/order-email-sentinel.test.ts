@@ -18,6 +18,16 @@ import {
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
 import { loadOrderEmailData } from "../../src/features/checkout/lib/email/order-email-data.ts";
+import {
+  ORDER_EMAIL_JOB_TYPES,
+  claimOrderEmailJobs,
+  sendOrderEmailJob,
+} from "../../src/features/checkout/lib/email/order-email.ts";
+import { createGmailSmtpEmailAdapter } from "../../src/features/checkout/lib/email/transactional-email.ts";
+import { insertOrderEmailJob } from "../../src/features/entrega/data/email-jobs.ts";
+import { readEffectiveTemplate } from "../../src/lib/email/template-store.ts";
+import { renderEmail } from "../../src/lib/email/render.ts";
+import { isolateEmailQueue } from "./email-queue-isolation.ts";
 
 const SENTINEL = "SENTINEL-CREDENCIAL-NO-VIAJA-AL-CORREO";
 
@@ -232,5 +242,83 @@ test("loadOrderEmailData: sin destinatario devuelve to vacío y pedido inexisten
 
     const missing = await loadOrderEmailData(c, randomUUID());
     assert.equal(missing, null);
+  });
+});
+
+test("e2e: el correo renderizado no contiene el sentinel ni el token en jobs", { skip: !hasDb }, async () => {
+  const p = await pool();
+  await withTestTransaction(p, async (c) => {
+    await isolateEmailQueue(c);
+    await c.query(
+      `INSERT INTO store_settings (id, support_email) VALUES (true, 'soporte@test.local')
+       ON CONFLICT (id) DO UPDATE SET support_email = EXCLUDED.support_email`,
+    );
+    const guestEmail = `guest-${randomUUID()}@test.local`;
+    const orderId = await seedOrder(c, { guestEmail, total: "15.50" });
+    const variantId = await seedVariant(c, "own_stock");
+    const itemId = await seedItem(c, {
+      orderId,
+      variantId,
+      type: "own_stock",
+      variantName: "Variante oro",
+      quantity: 1,
+      unitPrice: "15.50",
+      status: "delivered",
+      inputData: { code: SENTINEL },
+    });
+    await seedSentinelDelivery(c, itemId);
+
+    assert.equal(
+      await insertOrderEmailJob(c, { event: "pedido.automatico_listo", orderId }),
+      true,
+    );
+    const jobs = await claimOrderEmailJobs(c, {
+      now: new Date(),
+      limit: 1,
+      workerId: "sentinel-worker",
+      types: ORDER_EMAIL_JOB_TYPES,
+    });
+    assert.equal(jobs.length, 1);
+
+    const outbox = await c.query<{ payload_text: string }>(`SELECT payload::text AS payload_text FROM jobs`);
+    assert.equal(outbox.rows.some((row) => row.payload_text.includes(SENTINEL)), false);
+
+    const delivered: Array<{ text: string; html?: string }> = [];
+    const adapter = createGmailSmtpEmailAdapter({
+      env: {
+        NODE_ENV: "test",
+        SMTP_HOST: "smtp.test.local",
+        SMTP_USER: "no-reply@playnexstore.com",
+        SMTP_PASS: "secreto-smtp",
+        SMTP_FROM: "pedidos@playnexstore.com",
+      },
+      transport: {
+        async sendMail(message) {
+          delivered.push({ text: message.text, html: message.html });
+          return { messageId: "mid-1" };
+        },
+      },
+      resolveTemplate: (id) => readEffectiveTemplate(c, id),
+      renderEmail,
+    });
+
+    const outcome = await sendOrderEmailJob({
+      db: c,
+      emailPort: adapter,
+      job: jobs[0]!,
+      correlationId: "corr-sentinel",
+    });
+    assert.equal(outcome, "sent");
+    assert.equal(delivered.length, 1);
+    const body = delivered[0]!;
+    assert.equal(body.text.includes(SENTINEL), false);
+    assert.equal((body.html ?? "").includes(SENTINEL), false);
+    assert.match(body.text, /15\.50/);
+    assert.match(body.text, /localhost:3000\/soporte/);
+
+    const token = delivered[0]!.text.match(/localhost:3000\/pedido\/([A-Za-z0-9_-]+)/)?.[1];
+    assert.ok(token);
+    const mail = await c.query<{ payload_text: string }>(`SELECT payload::text AS payload_text FROM jobs`);
+    assert.equal(mail.rows.some((row) => row.payload_text.includes(token)), false);
   });
 });
