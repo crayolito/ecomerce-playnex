@@ -155,10 +155,10 @@ export async function handleBinancePayWebhook(
   if (!queryRef) return { handled: false, paymentId: payment.id };
   const query = await client.queryOrder(queryRef);
   if (
-    !binanceQueryMatchesUsdExpectation({
+    binanceQueryMatchesUsdExpectation({
       query,
       expectedUsdAmount: payment.amount_expected,
-    })
+    }).result !== "MATCH"
   ) {
     return { handled: false, paymentId: payment.id };
   }

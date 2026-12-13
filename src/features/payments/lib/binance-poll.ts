@@ -51,10 +51,10 @@ export async function pollPendingBinancePayments(input: {
   for (const row of pending.rows) {
     const query = await client.queryOrder(row.provider_ref);
     if (
-      !binanceQueryMatchesUsdExpectation({
+      binanceQueryMatchesUsdExpectation({
         query,
         expectedUsdAmount: row.amount_expected,
-      })
+      }).result !== "MATCH"
     ) {
       skipped += 1;
       continue;

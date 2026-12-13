@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { classifyUsdPayment, type UsdPaymentMatch } from "./amount-match";
 import type { BinancePayConfig } from "./binance-config";
 import { binancePaySign } from "./binance-hmac";
 
@@ -131,24 +132,21 @@ export function createBinancePayClient(
  * Confirmación: estado PAID + moneda/monto fiat del pedido USD.
  * NUNCA compara totalFee (posible USDT/settlement) contra amount_expected USD.
  * Settlement currency: P5 NO VERIFICADO — no se fija moneda de liquidación.
+ *
+ * Devuelve el tri-estado del clasificador (`amount-match.ts`): `NOT_YET` no
+ * decide, `MISMATCH` deja el pago en revisión y solo `MATCH` confirma.
  */
 export function binanceQueryMatchesUsdExpectation(input: {
   query: BinanceQueryOrderResult;
   expectedUsdAmount: string;
-}): boolean {
-  if (input.query.status !== "PAID") return false;
-  if (input.query.fiatCurrency !== "USD") return false;
-  if (input.query.fiatAmount === null) return false;
-  const toCents = (s: string): number | null => {
-    const m = /^(\d+)(?:\.(\d{0,2}))?$/.exec(s.trim());
-    if (!m) return null;
-    const whole = Number(m[1]);
-    const frac = Number((m[2] ?? "").padEnd(2, "0").slice(0, 2));
-    if (!Number.isSafeInteger(whole) || !Number.isSafeInteger(frac)) return null;
-    return whole * 100 + frac;
-  };
-  const ca = toCents(input.query.fiatAmount);
-  const cb = toCents(input.expectedUsdAmount);
-  if (ca === null || cb === null) return false;
-  return ca === cb;
+  /** `payments.currency`; por defecto USD (el método solo se ofrece en USD). */
+  expectedCurrency?: string;
+}): UsdPaymentMatch {
+  return classifyUsdPayment({
+    providerStatus: input.query.status,
+    providerCurrency: input.query.fiatCurrency,
+    providerAmount: input.query.fiatAmount,
+    expectedCurrency: input.expectedCurrency ?? "USD",
+    expectedAmount: input.expectedUsdAmount,
+  });
 }
