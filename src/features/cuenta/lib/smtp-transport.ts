@@ -7,6 +7,32 @@ import { connect as tlsConnect, type TLSSocket } from "node:tls";
  * (STARTTLS). Solo lo que el puerto `TransactionalEmail` necesita — MAIL,
  * RCPT, DATA — y errores como excepción para que el adapter los clasifique.
  */
+/**
+ * Superficie mínima del socket que usa el transporte. `net.Socket` y
+ * `tls.TLSSocket` la cumplen: solo existe para poder inyectar un socket en
+ * memoria en los tests, sin abrir red real.
+ */
+export type SmtpSocketEventValue = Buffer | Error;
+
+export type SmtpSocket = {
+  write(data: string): boolean;
+  on(event: string, listener: (value: SmtpSocketEventValue) => void): unknown;
+  once(event: string, listener: (value: SmtpSocketEventValue) => void): unknown;
+  off(event: string, listener: (value: SmtpSocketEventValue) => void): unknown;
+  destroy(): void;
+  setTimeout(timeoutMs: number, callback: () => void): unknown;
+};
+
+/** **Solo para tests**: reemplaza la conexión de red y el upgrade a TLS. */
+export type SmtpConnectionHooks = {
+  connect?: (config: SmtpTransportConfig, timeoutMs: number) => Promise<SmtpSocket>;
+  upgrade?: (
+    socket: SmtpSocket,
+    config: SmtpTransportConfig,
+    timeoutMs: number,
+  ) => Promise<SmtpSocket>;
+};
+
 export type SmtpTransportConfig = {
   host: string;
   port: number;
@@ -14,6 +40,7 @@ export type SmtpTransportConfig = {
   user: string;
   pass: string;
   timeoutMs?: number;
+  hooks?: SmtpConnectionHooks;
 };
 
 export type SmtpSendInput = {
@@ -28,17 +55,24 @@ type LineReader = {
   failure: () => Error | null;
 };
 
+type OpenedConnection = {
+  connection: SmtpSocket;
+  /** Socket real, solo cuando la conexión la abrió este módulo (STARTTLS). */
+  native: Socket | TLSSocket | null;
+};
+
 const DEFAULT_TIMEOUT_MS = 15_000;
 const CRLF = "\r\n";
 
-function createLineReader(socket: Socket | TLSSocket): LineReader {
+function createLineReader(socket: SmtpSocket): LineReader {
   let buffer = "";
   const queue: string[] = [];
   let pending: ((line: string) => void) | null = null;
   let failure: Error | null = null;
 
-  socket.on("data", (chunk: Buffer) => {
-    buffer += chunk.toString("utf8");
+  socket.on("data", (value: SmtpSocketEventValue) => {
+    if (!(value instanceof Buffer)) return;
+    buffer += value.toString("utf8");
     let index = buffer.indexOf("\n");
     while (index >= 0) {
       const line = buffer.slice(0, index).replace(/\r$/, "");
@@ -54,7 +88,8 @@ function createLineReader(socket: Socket | TLSSocket): LineReader {
     }
   });
 
-  socket.on("error", (error: Error) => {
+  socket.on("error", (value: SmtpSocketEventValue) => {
+    const error = value instanceof Error ? value : new Error("SMTP: error de socket");
     failure = error;
     const resolve = pending;
     if (resolve) {
@@ -105,7 +140,7 @@ async function expect(
   return reply;
 }
 
-function writeCommand(socket: Socket | TLSSocket, command: string): void {
+function writeCommand(socket: SmtpSocket, command: string): void {
   socket.write(`${command}${CRLF}`);
 }
 
@@ -165,9 +200,35 @@ async function upgradeToTls(
   });
 }
 
+async function openConnection(
+  config: SmtpTransportConfig,
+  timeoutMs: number,
+): Promise<OpenedConnection> {
+  if (config.hooks?.connect) {
+    return { connection: await config.hooks.connect(config, timeoutMs), native: null };
+  }
+  const socket = await connectSocket(config, timeoutMs);
+  return { connection: socket, native: socket };
+}
+
+async function upgradeConnection(
+  opened: OpenedConnection,
+  config: SmtpTransportConfig,
+  timeoutMs: number,
+): Promise<SmtpSocket> {
+  if (config.hooks?.upgrade) {
+    return config.hooks.upgrade(opened.connection, config, timeoutMs);
+  }
+  if (!opened.native) {
+    throw new Error("SMTP: no hay socket nativo para STARTTLS");
+  }
+  return upgradeToTls(opened.native, config, timeoutMs);
+}
+
 async function sendMail(config: SmtpTransportConfig, message: SmtpSendInput): Promise<{ messageId?: string }> {
   const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  let socket = await connectSocket(config, timeoutMs);
+  const opened = await openConnection(config, timeoutMs);
+  let socket = opened.connection;
   let reader = createLineReader(socket);
 
   try {
@@ -179,7 +240,7 @@ async function sendMail(config: SmtpTransportConfig, message: SmtpSendInput): Pr
     if (!config.secure) {
       writeCommand(socket, "STARTTLS");
       await expect(reader, [220], "STARTTLS");
-      socket = await upgradeToTls(socket, config, timeoutMs);
+      socket = await upgradeConnection(opened, config, timeoutMs);
       reader = createLineReader(socket);
       writeCommand(socket, "EHLO localhost");
       await expect(reader, [250], "EHLO/TLS");
