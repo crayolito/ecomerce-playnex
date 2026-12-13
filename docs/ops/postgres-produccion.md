@@ -1,8 +1,10 @@
 # Postgres de producción — provisión en Dokploy
 
 > **Estado: PARCIAL y BLOQUEADO.** Servicio creado, con volumen persistente y solo
-> red interna; `DATABASE_URL` cargada en el env de la app. **Backups y prueba de
-> restauración NO ejecutados**: no hay destino S3 configurado (`destination.all` → `[]`).
+> red interna; roles restringidos `playnex_app_prod` / `playnex_migrator_prod`
+> creados y `DATABASE_URL` de la app apuntando al rol de app. **Backups y prueba de
+> restauración NO ejecutados**: el destino S3 no está registrado en la instancia
+> (`destination.all` → `[]`; `select count(*) from destination` → `0`).
 >
 > Sin secretos: este documento no contiene ni puede contener contraseñas, API keys
 > ni claves de acceso. Solo IDs, nombres y resultados.
@@ -102,9 +104,34 @@ rotó antes de cablear la app:
 Contraseña vigente: longitud 48, `sha256` `5fdd4760…` (el valor no se documenta).
 Toda lectura posterior de `postgres.*` se redacta.
 
-> El usuario `playnex_pgprod` es el **superusuario del servicio**. Los roles
-> restringidos `playnex_app_prod` / `playnex_migrator_prod` de `.env.example` no
-> se crearon: quedan fuera de este pedido y son deuda explícita (§6).
+> El usuario `playnex_pgprod` es el **superusuario del servicio** y queda solo para
+> administración y backups del panel. Los roles restringidos se crearon después
+> (§2.3).
+
+### 2.3 Roles restringidos (`playnex_app_prod` / `playnex_migrator_prod`)
+
+Creados el 2026-12-12 con OK explícito del dev, por SSH + `docker exec` como
+superusuario del servicio (sin DSN desde el agente).
+
+| Rol | Atributos | Privilegios |
+|---|---|---|
+| `playnex_migrator_prod` | LOGIN, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOREPLICATION`, `NOBYPASSRLS` | dueño de la base y del schema `public`; `CREATE` en base y schema |
+| `playnex_app_prod` | igual | `CONNECT`; `USAGE` en `public`; `SELECT, INSERT, UPDATE` en tablas futuras del migrador; `USAGE, SELECT` en secuencias |
+
+- `REVOKE ALL ON DATABASE playnex_pgprod FROM PUBLIC` y `CONNECT` solo a los dos roles.
+- `REVOKE CREATE ON SCHEMA public FROM PUBLIC`.
+- **Sin `DELETE`/`TRUNCATE` por defecto**: el allowlist (`product_images`, `jobs`,
+  `provider_requests`, `idempotency_keys`) lo siguen otorgando las migraciones.
+- `citext` es extensión *trusted* (verificado `trusted = t`): la puede crear el
+  migrador como dueño de la base; no hace falta superusuario.
+- Verificación: `has_database_privilege` app `CONNECT=t`, `CREATE=f`;
+  `has_schema_privilege` app `USAGE=t`, `CREATE=f`; migrador `CREATE=t` en base y
+  schema; TCP real `select 1` como app → `1`; `CREATE TABLE` como app →
+  `permission denied`; como migrador → OK dentro de `BEGIN…ROLLBACK` (sin residuo).
+- Passwords de 64 hex generadas en el host y aplicadas por **stdin** (nunca en
+  `argv` ni en logs). El DSN del migrador queda en `/tmp/playnex-pgprod-roles.env`
+  (0600) hasta que el dev lo guarde en su vault (deuda D-5).
+- La base sigue con **0 tablas**: no se corrieron migraciones.
 
 ## 3. `DATABASE_URL` en la app
 
@@ -126,29 +153,36 @@ Acción: `POST /api/application.saveEnvironment`.
 | Líneas previas preservadas | **sí, byte a byte** |
 | Variable agregada | `DATABASE_URL` (solo se reporta el nombre) |
 | Host interno del DSN | `playnexstore-pgprod-vw5ujb` |
-| Base / usuario del DSN | `playnex_pgprod` / `playnex_pgprod` |
+| Base / usuario del DSN | `playnex_pgprod` / `playnex_app_prod` |
 | Redeploy de la app | **no** — la variable aplica en el próximo deploy |
 
-## 4. Backups — 🛑 BLOQUEADO
+El DSN de runtime usa el rol restringido de §2.3. `dsn-guards.ts` solo rechaza bases
+`*_test` en runtime, así que `playnex_pgprod` pasa sin cambios de código; el guard no
+valida el rol.
 
-`destination.all` devolvió `[]`: **no hay destino S3 compatible configurado**.
-`backup.create` exige `destinationId`, así que no se puede crear ningún backup.
-No se usó disco local como respaldo único (prohibido por el pedido y por la
-constitución).
+## 4. Backups — 🛑 BLOQUEADO (el destino no está registrado)
 
-Datos exactos que faltan para desbloquear:
+Re-chequeo 2026-12-12T23:52Z, solo lecturas, después de que el dev indicara que el
+destino S3 ya estaba creado en el panel:
 
-| Dato | Para qué |
+| Chequeo | Resultado exacto |
 |---|---|
-| `provider` | AWS / Cloudflare R2 / Backblaze / MinIO / otro |
-| `endpoint` | URL S3 |
-| `region` | región del bucket |
-| `bucket` | bucket destino |
-| `accessKey` / `secretAccessKey` | credenciales con permiso de escritura al prefijo |
-| `name` | etiqueta del destino en Dokploy |
-| `serverId` | el contrato de v0.28.8 lo exige y la instancia no tiene servidores (`server.count = 0`); hay que definir con qué valor se crea en local |
+| `GET /api/destination.all` | `HTTP 200` · `[]` (2 bytes) |
+| `select count(*) from destination` (DB interna de Dokploy) | `0` |
+| `server.all` | `[]` (instancia local, sin servidores remotos) |
+| `postgres.one` | `backups: []` |
+| Instancia | única: `dokploy/dokploy:v0.28.8` en `187.127.17.128:3000`; 1 org, API key `owner` |
 
-Config propuesta una vez creado el destino (pendiente de confirmación):
+`backup.create` exige `destinationId` (`required`: `schedule`, `prefix`,
+`destinationId`, `database`, `databaseType`), así que sin destino no hay request
+válido. El destino no existe en esta instancia.
+
+**Corrección sobre `serverId`:** en v0.28.8 `backup.create` **no tiene** campo
+`serverId`. `destination.create` sí lo acepta, pero es **opcional**; con
+`server.all = []` el valor correcto es omitirlo (`null`). No hay valor que inventar
+ni que probar contra el backup.
+
+Config propuesta, pendiente de que el destino exista:
 
 | Campo | Valor propuesto |
 |---|---|
@@ -159,6 +193,7 @@ Config propuesta una vez creado el destino (pendiente de confirmación):
 | `databaseType` | `postgres` |
 | `database` | `playnex_pgprod` |
 | `postgresId` | `dD7dzVauUHlPnIof22KV7` |
+| `destinationId` | el que devuelva `destination.all` cuando el destino exista |
 
 ## 5. Prueba de restauración — 🛑 BLOQUEADO
 
@@ -179,6 +214,11 @@ Hoy el conteo por tabla daría `0` tablas en ambos lados: la prueba será
 significativa recién cuando la app tenga esquema y datos (migraciones fuera de
 este pedido).
 
+Notas de ejecución: el alta y el `DROP` de la base temporal los hace el
+superusuario del servicio por `docker exec` (`playnex_migrator_prod` no tiene
+`CREATEDB`). El backup lo ejecuta el panel con ese mismo superusuario; no depende
+de los roles de app.
+
 ## 6. Deuda y riesgos explícitos
 
 | # | Deuda | Efecto |
@@ -186,10 +226,11 @@ este pedido).
 | D-1 | **Sin backups** (paso 4 bloqueado) | RPO/RTO no definidos; un fallo del volumen no tiene recuperación |
 | D-2 | `DATABASE_URL` cargada pero **app sin redeploy** | La variable no está en el contenedor actual; aplica en el próximo deploy |
 | D-3 | `main` no compila (`cacheComponents`, ver `docs/proveedores/webhook-registro.md` §5) | Mientras no compile, no hay redeploy que tome `DATABASE_URL` |
-| D-4 | Usuario de app = superusuario del servicio | Falta `playnex_app_prod` restringido y `playnex_migrator_prod`; sin grants ni migraciones |
-| D-5 | `/tmp/playnex-pgprod.env` es efímero | Guardar la contraseña en un vault; el panel de Dokploy la conserva, pero el archivo no es durable |
+| D-4 | Roles restringidos ya creados (§2.3) y `DATABASE_URL` apunta a `playnex_app_prod`; **faltan migraciones** y verificar los grants por tabla en runtime | Sin migraciones la app no tiene tablas; los grants por tabla se aplican al migrar |
+| D-5 | El DSN del migrador vive en `/tmp/playnex-pgprod-roles.env` (0600); `/tmp/playnex-pgprod.env` ya se borró con `shred` | Guardar el DSN del migrador en un vault y borrar el archivo temporal |
 | D-6 | `postgres.*` devuelve `databasePassword` en las respuestas | Cualquier lectura futura debe redactarse |
 | D-7 | `.env.local` contiene metacaracteres de shell en `VPS_SSH_ROOT_PASSWORD` | **No sourcear** `.env.local` en bash: parsearlo con Node. Un `. ./.env.local` ejecuta sustitución de comandos |
+| D-8 | Destino S3 no registrado en la instancia (`destination.all` → `[]`) | Paso 4 bloqueado: sin destino no hay backup ni restauración |
 
 ## 7. Reproducción (sin secretos)
 
@@ -207,9 +248,12 @@ curl -sS -H "x-api-key: $DOKPLOY_API_KEY" "$DOKPLOY_URL/api/destination.all"
 
 ## 8. Reversión
 
-- **Paso 3:** `application.saveEnvironment` con las 6 variables originales
-  (sin `DATABASE_URL`). No hubo redeploy, así que no hay impacto en runtime
-  todavía.
+- **Paso 3.1 — DSN de runtime:** `application.saveEnvironment` con el DSN anterior
+  (superusuario `playnex_pgprod`). No hubo redeploy, así que no hay impacto en
+  runtime todavía.
+- **Paso 3.2 — roles:** la base está vacía y no tienen objetos propios. Revertir es
+  devolver el ownership de base y schema al superusuario y recién después
+  `DROP ROLE playnex_app_prod, playnex_migrator_prod`. Sin dump: no hay datos.
 - **Paso 2:** `postgres.remove` borra el contenedor **y el volumen**. Es
   destructivo: exige dump previo y OK explícito. Hoy la base está vacía, pero la
   regla no cambia.
@@ -224,11 +268,23 @@ curl -sS -H "x-api-key: $DOKPLOY_API_KEY" "$DOKPLOY_URL/api/destination.all"
 | 2026-12-12T20:11Z | `postgres.deploy` | `done`; PG 18.7; volumen montado; puerto externo `null` |
 | 2026-12-12T20:14Z | Rotación de contraseña (`ALTER USER` + `postgres.update`) | `ALTER ROLE`; TCP `select 1 → 1`; panel `true` |
 | 2026-12-12T20:15Z | `application.saveEnvironment` | 6 → 7 variables; previas preservadas; `DATABASE_URL` presente |
-| — | Backups y restauración | **NO ejecutados** (sin destino S3) |
+| 2026-12-12T23:49Z | `CREATE ROLE` + ownership + ACL + verificación (§2.3) | app/migrator OK; DDL de app denegado; DDL de migrador OK con rollback |
+| 2026-12-12T23:52Z | Re-chequeo del destino S3 (`destination.all` y tabla `destination`) | `[]` / `0` — **no registrado** |
+| 2026-12-12T23:56Z | `application.saveEnvironment` (DSN → `playnex_app_prod`) | 7 variables; otras 6 byte a byte; sin redeploy |
+| 2026-12-12T23:58Z | `shred -u -z /tmp/playnex-pgprod.env` | archivo eliminado |
+| — | Backups y restauración | **NO ejecutados** (destino S3 ausente) |
 
 ## 10. Para cerrar
 
-1. Pasar los datos del destino S3 (§4) y confirmar retención (`7` días / 03:00).
-2. Crear el destino, el backup diario y verificar el primer objeto.
-3. Ejecutar la prueba de restauración (§5) y anexar los conteos por tabla.
-4. La app toma `DATABASE_URL` recién en el próximo deploy, que depende de D-3.
+1. **Guardar el destino S3 en esta instancia** (`187.127.17.128:3000`) o pasar la URL
+   de la instancia correcta si se creó en otra. Después: crear el backup diario con
+   §4 y verificar el primer objeto.
+2. Ejecutar la prueba de restauración (§5) y anexar los conteos por tabla (recién es
+   significativa con migraciones).
+3. Guardar el DSN del migrador (`/tmp/playnex-pgprod-roles.env`) en un vault y
+   borrar el archivo.
+4. Correr las migraciones con `playnex_migrator_prod` y verificar los grants por tabla
+   del rol de app.
+5. La app toma `DATABASE_URL` recién en el próximo deploy, que depende de D-3.
+6. Limpiar los artefactos temporales que guardan la contraseña **rotada** del paso 2
+   (`/tmp/playnex-pgprod-create.json`, `/tmp/playnex-pgprod-deploy.json`).
