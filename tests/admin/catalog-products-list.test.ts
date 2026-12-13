@@ -14,6 +14,7 @@ import {
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
 import { catalogCommands } from "../../src/features/admin/data/catalog-admin-commands.ts";
+import type { CategoryRowDTO } from "../../src/features/admin/data/catalog-admin-ops.ts";
 import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
 import { ERROR_HTTP_STATUS } from "../../src/lib/errors/codes.ts";
 import type { SessionDTO } from "../../src/lib/session/types.ts";
@@ -236,6 +237,91 @@ test("category=none incluye sin categoría y categoría borrada", { skip: !avail
     assert.ok(!byId.has(withLiveCategory));
     assert.equal(byId.get(orphanOfDeleted)?.categoryName, null);
     assert.equal(byId.get(withoutCategory)?.categoryName, null);
+  });
+});
+
+test("variantes: slots camelCase, costo y lectura de proveedor", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const productId = await seedProduct(c, { title: `Var ${randomUUID()}`, slug: `var-${randomUUID()}` });
+    const manualId = randomUUID();
+    await c.query(
+      `INSERT INTO product_variants
+         (id, product_id, name, fulfillment_type, price_mode, list_price, is_enabled, position,
+          cost_amount, cost_currency,
+          price_client_bob_mode, price_client_bob_amount,
+          price_client_usd_mode, price_client_usd_margin_pct,
+          price_reseller_bob_mode, price_reseller_bob_amount)
+       VALUES ($1, $2, 'Manual', 'own_stock', 'fixed', '10.00', true, 1,
+               '5.5000', 'USD', 'manual', '12.50', 'derived', '30.0000', 'manual', '9.90')`,
+      [manualId, productId],
+    );
+    const providerVariantId = randomUUID();
+    await c.query(
+      `INSERT INTO provider_variants (id, provider, external_price_id, cost)
+       VALUES ($1, 'vemper', $2, '3.0000')`,
+      [providerVariantId, `ext-${randomUUID()}`],
+    );
+    const providerId = randomUUID();
+    await c.query(
+      `INSERT INTO product_variants
+         (id, product_id, name, fulfillment_type, provider_variant_id, price_mode, list_price,
+          is_enabled, cost_amount, cost_currency)
+       VALUES ($1, $2, 'Proveedor', 'provider_code', $3, 'commission', '0', true, '3.0000', 'USD')`,
+      [providerId, productId, providerVariantId],
+    );
+
+    const result = await catalogCommands(depsFor(c, admin)).listVariants({ productId });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    const byId = new Map(result.data.map((row) => [row.id, row]));
+    const manual = byId.get(manualId);
+    assert.ok(manual);
+    assert.equal(manual.isProvider, false);
+    assert.deepEqual(manual.slots.clientBob, { mode: "manual", amount: "12.50" });
+    assert.deepEqual(manual.slots.clientUsd, { mode: "derived", marginPct: "30.0000" });
+    assert.deepEqual(manual.slots.resellerBob, { mode: "manual", amount: "9.90" });
+    assert.equal(manual.slots.resellerUsd, null);
+    assert.equal(manual.costAmount, "5.5000");
+    assert.equal(manual.costCurrency, "USD");
+    assert.ok(!("listPrice" in manual) && !("providerVariantId" in manual));
+
+    const provider = byId.get(providerId);
+    assert.ok(provider);
+    assert.equal(provider.isProvider, true);
+    assert.equal(provider.fulfillmentType, "provider_code");
+  });
+});
+
+test("categorías: productCount cuenta solo productos vivos (AC-PROD-13)", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const categoryId = await seedCategory(c);
+    const token = randomUUID().slice(0, 8);
+    await seedProduct(c, { title: `Cnt ${token} a`, slug: `cnt-${token}-a`, categoryId });
+    await seedProduct(c, { title: `Cnt ${token} b`, slug: `cnt-${token}-b`, categoryId });
+    const deleted = randomUUID();
+    await c.query(
+      `INSERT INTO products (id, category_id, title, slug, deleted_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [deleted, categoryId, `Cnt ${token} c`, `cnt-${token}-c`],
+    );
+
+    const commands = catalogCommands(depsFor(c, admin));
+    let row: CategoryRowDTO | undefined;
+    for (let page = 1; page <= 50 && row === undefined; page += 1) {
+      const result = await commands.listCategories({ page });
+      assert.equal(result.ok, true);
+      if (!result.ok) return;
+      row = result.data.items.find((item) => item.id === categoryId);
+      if (page >= result.data.totalPages) break;
+    }
+    assert.ok(row);
+    assert.equal(row.productCount, 2);
+    assert.equal(row.status, "active");
+    assert.ok(!("updated_at" in row));
   });
 });
 
