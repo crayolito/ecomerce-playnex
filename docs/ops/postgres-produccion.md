@@ -1,10 +1,11 @@
 # Postgres de producción — provisión en Dokploy
 
-> **Estado: PARCIAL y BLOQUEADO.** Servicio creado, con volumen persistente y solo
-> red interna; roles restringidos `playnex_app_prod` / `playnex_migrator_prod`
-> creados y `DATABASE_URL` de la app apuntando al rol de app. **Backups y prueba de
-> restauración NO ejecutados**: el destino S3 no está registrado en la instancia
-> (`destination.all` → `[]`; `select count(*) from destination` → `0`).
+> **Estado: PARCIAL. Backups DESCARTADOS por decisión del dev (2026-12-13, riesgo
+> aceptado).** Servicio creado, con volumen persistente y solo red interna; roles
+> restringidos `playnex_app_prod` / `playnex_migrator_prod` creados y
+> `DATABASE_URL` de la app apuntando al rol de app. **No habrá backups automáticos
+> ni destino S3** (pasos 4 y 5 cancelados). Mitigación mínima: `pg_dump` local en el
+> VPS antes de migraciones destructivas, en concreto antes de `0018`.
 >
 > Sin secretos: este documento no contiene ni puede contener contraseñas, API keys
 > ni claves de acceso. Solo IDs, nombres y resultados.
@@ -160,77 +161,55 @@ El DSN de runtime usa el rol restringido de §2.3. `dsn-guards.ts` solo rechaza 
 `*_test` en runtime, así que `playnex_pgprod` pasa sin cambios de código; el guard no
 valida el rol.
 
-## 4. Backups — 🛑 BLOQUEADO (el destino no está registrado)
+## 4. Backups — DESCARTADOS por decisión del dev (2026-12-13)
 
-Re-chequeo 2026-12-12T23:52Z, solo lecturas, después de que el dev indicara que el
-destino S3 ya estaba creado en el panel:
+**Decisión:** no se configuran backups automáticos ni destino S3. Es un riesgo
+**aceptado por el dev**: la pérdida total de datos ante fallo de disco, corrupción o
+error humano queda asumida. Los pasos 4 (backup diario) y 5 (prueba de restauración)
+y el alta del destino S3 quedan **cancelados**; no se reintentan.
 
-| Chequeo | Resultado exacto |
+**Mitigación mínima obligatoria (única):** antes de cada migración destructiva
+(`DROP`, `ALTER` destructivo, cambios de esquema irreversibles) se corre un
+`pg_dump` local en el VPS, guardado fuera del contenedor y con timestamp. En
+particular, **antes de aplicar `0018`** hay que tomar ese dump. Esta mitigación no
+reemplaza un backup gestionado: solo acota el daño de un cambio propio, no cubre un
+fallo de disco ni un borrado accidental amplio.
+
+| Aspecto | Estado |
 |---|---|
-| `GET /api/destination.all` | `HTTP 200` · `[]` (2 bytes) |
-| `select count(*) from destination` (DB interna de Dokploy) | `0` |
-| `server.all` | `[]` (instancia local, sin servidores remotos) |
-| `postgres.one` | `backups: []` |
-| Instancia | única: `dokploy/dokploy:v0.28.8` en `187.127.17.128:3000`; 1 org, API key `owner` |
+| Backup automático | **No** (descartado) |
+| Destino S3 | **No** (descartado; `destination.all` → `[]` ya no es un bloqueo) |
+| Prueba de restauración | **No aplica** (sin backup) |
+| RPO / RTO | **No definidos** (riesgo aceptado) |
+| Mitigación | `pg_dump` local en el VPS antes de migraciones destructivas (esp. `0018`) |
 
-`backup.create` exige `destinationId` (`required`: `schedule`, `prefix`,
-`destinationId`, `database`, `databaseType`), así que sin destino no hay request
-válido. El destino no existe en esta instancia.
+Referencia: regla de datos destructivos de la constitución (dump antes + aviso) y
+`backend-reference/references/data-safety.md`.
 
-**Corrección sobre `serverId`:** en v0.28.8 `backup.create` **no tiene** campo
-`serverId`. `destination.create` sí lo acepta, pero es **opcional**; con
-`server.all = []` el valor correcto es omitirlo (`null`). No hay valor que inventar
-ni que probar contra el backup.
+## 5. Prueba de restauración — CANCELADA (sin backups)
 
-Config propuesta, pendiente de que el destino exista:
+Sin backup no hay "último dump" que restaurar: la prueba de restauración depende
+del paso 4 y queda **cancelada** por la decisión del 2026-12-13.
 
-| Campo | Valor propuesto |
-|---|---|
-| `schedule` | `0 3 * * *` (diario, 03:00) |
-| `keepLatestCount` | `7` (retención 7 días) |
-| `prefix` | `playnex-pgprod` |
-| `backupType` | `database` |
-| `databaseType` | `postgres` |
-| `database` | `playnex_pgprod` |
-| `postgresId` | `dD7dzVauUHlPnIof22KV7` |
-| `destinationId` | el que devuelva `destination.all` cuando el destino exista |
-
-## 5. Prueba de restauración — 🛑 BLOQUEADO
-
-Depende del paso 4: sin backup no hay "último backup" que restaurar. Procedimiento
-previsto cuando exista:
-
-1. `POST /api/backup.manualBackupPostgres` → confirmar el objeto en
-   `backup.listBackupFiles`.
-2. Descargar el último dump desde el destino S3 al host (fuera del repo).
-3. Crear una base temporal `playnex_restore_test` en el mismo servicio (rol
-   superusuario del servicio) y restaurar con `pg_restore`.
-4. Comparar `count(*)` por tabla entre `playnex_pgprod` y
-   `playnex_restore_test`; guardar la tabla de conteos como evidencia.
-5. `DROP DATABASE playnex_restore_test` al terminar (destructivo pero aislado;
-   no toca la base principal).
-
-Hoy el conteo por tabla daría `0` tablas en ambos lados: la prueba será
-significativa recién cuando la app tenga esquema y datos (migraciones fuera de
-este pedido).
-
-Notas de ejecución: el alta y el `DROP` de la base temporal los hace el
-superusuario del servicio por `docker exec` (`playnex_migrator_prod` no tiene
-`CREATEDB`). El backup lo ejecuta el panel con ese mismo superusuario; no depende
-de los roles de app.
+La única verificación que se conserva es la del `pg_dump` local de la mitigación
+mínima: después de tomarlo, comprobar que `pg_restore --list` lo puede leer (no
+implica restaurar sobre una base temporal ni toca datos productivos). Si en el
+futuro se habilita un backup gestionado, la prueba real se hace sobre una base
+aislada `playnex_restore_test` y se destruye al terminar; eso **no** forma parte de
+esta release mientras no haya backups.
 
 ## 6. Deuda y riesgos explícitos
 
 | # | Deuda | Efecto |
 |---|---|---|
-| D-1 | **Sin backups** (paso 4 bloqueado) | RPO/RTO no definidos; un fallo del volumen no tiene recuperación |
+| D-1 | **Sin backups** (decisión del dev 2026-12-13, riesgo aceptado) | Pérdida total ante fallo de disco/corrupción/error; RPO/RTO no definidos. Mitigación mínima: `pg_dump` local antes de migraciones destructivas (esp. `0018`) |
 | D-2 | `DATABASE_URL` cargada pero **app sin redeploy** | La variable no está en el contenedor actual; aplica en el próximo deploy |
 | D-3 | `main` no compila (`cacheComponents`, ver `docs/proveedores/webhook-registro.md` §5) | Mientras no compile, no hay redeploy que tome `DATABASE_URL` |
 | D-4 | Roles restringidos ya creados (§2.3) y `DATABASE_URL` apunta a `playnex_app_prod`; **faltan migraciones** y verificar los grants por tabla en runtime | Sin migraciones la app no tiene tablas; los grants por tabla se aplican al migrar |
 | D-5 | El DSN del migrador vive en `/tmp/playnex-pgprod-roles.env` (0600); `/tmp/playnex-pgprod.env` ya se borró con `shred` | Guardar el DSN del migrador en un vault y borrar el archivo temporal |
 | D-6 | `postgres.*` devuelve `databasePassword` en las respuestas | Cualquier lectura futura debe redactarse |
 | D-7 | `.env.local` contiene metacaracteres de shell en `VPS_SSH_ROOT_PASSWORD` | **No sourcear** `.env.local` en bash: parsearlo con Node. Un `. ./.env.local` ejecuta sustitución de comandos |
-| D-8 | Destino S3 no registrado en la instancia (`destination.all` → `[]`) | Paso 4 bloqueado: sin destino no hay backup ni restauración |
+| D-8 | Destino S3 **descartado** con los backups (2026-12-13) | No es deuda abierta: se decidió no configurarlo. Se retira de los pendientes |
 
 ## 7. Reproducción (sin secretos)
 
@@ -257,7 +236,8 @@ curl -sS -H "x-api-key: $DOKPLOY_API_KEY" "$DOKPLOY_URL/api/destination.all"
 - **Paso 2:** `postgres.remove` borra el contenedor **y el volumen**. Es
   destructivo: exige dump previo y OK explícito. Hoy la base está vacía, pero la
   regla no cambia.
-- **Backups:** desactivar el backup no borra lo ya subido al destino S3.
+- **Backups:** no aplica (descartados). Si en el futuro se habilita un destino y
+  restore, se documenta aparte.
 
 ## 9. Bitácora
 
@@ -273,18 +253,19 @@ curl -sS -H "x-api-key: $DOKPLOY_API_KEY" "$DOKPLOY_URL/api/destination.all"
 | 2026-12-12T23:56Z | `application.saveEnvironment` (DSN → `playnex_app_prod`) | 7 variables; otras 6 byte a byte; sin redeploy |
 | 2026-12-12T23:58Z | `shred -u -z /tmp/playnex-pgprod.env` | archivo eliminado |
 | — | Backups y restauración | **NO ejecutados** (destino S3 ausente) |
+| 2026-12-13 | Decisión del dev: **sin backups ni destino S3** (riesgo aceptado); mitigación `pg_dump` local antes de migraciones destructivas (esp. `0018`) | Pasos 4/5 y destino S3 cancelados |
 
 ## 10. Para cerrar
 
-1. **Guardar el destino S3 en esta instancia** (`187.127.17.128:3000`) o pasar la URL
-   de la instancia correcta si se creó en otra. Después: crear el backup diario con
-   §4 y verificar el primer objeto.
-2. Ejecutar la prueba de restauración (§5) y anexar los conteos por tabla (recién es
-   significativa con migraciones).
-3. Guardar el DSN del migrador (`/tmp/playnex-pgprod-roles.env`) en un vault y
+1. ~~Guardar el destino S3~~ y ~~prueba de restauración~~: **cancelados** por la
+   decisión del 2026-12-13 (sin backups, riesgo aceptado).
+2. Guardar el DSN del migrador (`/tmp/playnex-pgprod-roles.env`) en un vault y
    borrar el archivo.
+3. **Obligatorio:** `pg_dump` local en el VPS antes de la migración `0018` (y de
+   cualquier migración destructiva posterior).
 4. Correr las migraciones con `playnex_migrator_prod` y verificar los grants por tabla
    del rol de app.
 5. La app toma `DATABASE_URL` recién en el próximo deploy, que depende de D-3.
 6. Limpiar los artefactos temporales que guardan la contraseña **rotada** del paso 2
-   (`/tmp/playnex-pgprod-create.json`, `/tmp/playnex-pgprod-deploy.json`).
+   (`/tmp/playnex-pgprod-create.json`, `/tmp/playnex-pgprod-deploy.json`) — pendiente
+   del OK del dev, tras confirmar que `DATABASE_URL` tiene la contraseña vigente.
