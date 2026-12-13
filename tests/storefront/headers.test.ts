@@ -1,7 +1,8 @@
 /**
- * U6/T22 — headers de privacidad por `src/proxy.ts` (AC-SF-18).
- * Se ejercita el proxy real de Next (`NextRequest`/`NextResponse`) sobre HTML,
- * payload RSC (`?_rsc=`) y API, más un control negativo fuera del matcher.
+ * U6/T22 — headers de privacidad por `src/proxy.ts` (AC-SF-18, ampliado por
+ * D6 de `moneda-region`: las páginas con precios/label de moneda también son
+ * `no-store`). Se ejercita el proxy real de Next sobre HTML, payload RSC
+ * (`?_rsc=`) y API, más un control negativo fuera del matcher.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -9,6 +10,7 @@ import { NextRequest } from "next/server";
 import { config, isNoStorePath, proxy } from "../../src/proxy.ts";
 
 const NO_STORE_PATHS = [
+  "/",
   "/pedido/abc123",
   "/checkout/pago",
   "/checkout/pago/token123/qr",
@@ -21,15 +23,25 @@ const NO_STORE_PATHS = [
   "/verificar-correo/token",
   "/recuperar-contrasena?token=abc",
   "/recuperar-contrasena/token",
+  // D6 (moneda-region): páginas con importes o label de moneda.
+  "/carrito",
+  "/catalogo?page=2",
+  "/categoria/gift-cards",
+  "/productos/steam-10",
 ];
 
-test("matcher obligatorio: los 5 grupos de rutas sensibles (AC-SF-18)", () => {
+test("matcher obligatorio: rutas sensibles + páginas con moneda (AC-SF-18, D6)", () => {
   assert.deepEqual(config.matcher, [
+    "/",
     "/pedido/:path*",
     "/checkout/pago/:path*",
     "/api/orders/:path*",
     "/verificar-correo/:path*",
     "/recuperar-contrasena/:path*",
+    "/carrito/:path*",
+    "/catalogo/:path*",
+    "/categoria/:path*",
+    "/productos/:path*",
   ]);
 });
 
@@ -54,7 +66,7 @@ test("HTML y payload RSC reciben no-store + no-referrer", () => {
 });
 
 test("control negativo: fuera del matcher no se tocan los headers", () => {
-  for (const path of ["/", "/productos/x", "/carrito", "/api/health", "/pedidos"]) {
+  for (const path of ["/login", "/admin", "/api/health", "/pedidos", "/soporte"]) {
     assert.equal(isNoStorePath(path), false, `${path} no debería estar en el matcher`);
     const response = proxy(new NextRequest(`http://localhost${path}`));
     assert.equal(response.headers.get("Cache-Control"), null);
@@ -62,10 +74,15 @@ test("control negativo: fuera del matcher no se tocan los headers", () => {
   }
 });
 
-test("prefijos: `/pedido` cubre subrutas pero no `/pedidos`", () => {
+test("prefijos: `/productos` cubre subrutas pero no `/pedidos`", () => {
   assert.equal(isNoStorePath("/pedido"), true);
   assert.equal(isNoStorePath("/pedido/x"), true);
   assert.equal(isNoStorePath("/pedidos"), false);
   assert.equal(isNoStorePath("/api/orders"), true);
   assert.equal(isNoStorePath("/api/ordersx"), false);
+  assert.equal(isNoStorePath("/carrito"), true);
+  assert.equal(isNoStorePath("/carrito/x"), true);
+  assert.equal(isNoStorePath("/productos/steam-10"), true);
+  assert.equal(isNoStorePath("/productosx"), false);
+  assert.equal(isNoStorePath("/"), true);
 });

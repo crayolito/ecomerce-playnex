@@ -4,11 +4,23 @@ import { CatalogListing } from "@/features/category-listing/components/catalog-l
 import { parsePageParam } from "@/features/category-listing/lib/catalog-queries";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
+import { readStoreCurrencyState } from "@/lib/currency/read-currency";
 
 export default function CatalogoPage({ searchParams }: PageProps<"/catalogo">) {
+  return (
+    <Suspense fallback={<CatalogoFallback />}>
+      <CatalogoShell searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function CatalogoShell({
+  searchParams,
+}: Pick<PageProps<"/catalogo">, "searchParams">) {
+  const currencyState = await readStoreCurrencyState();
+  const currency = currencyState.effective ?? currencyState.adminDefault;
   const {
     cartCount,
-    currencyLabel,
     walletBalanceCentavos,
     categories,
     activePromo,
@@ -21,7 +33,8 @@ export default function CatalogoPage({ searchParams }: PageProps<"/catalogo">) {
     <div className="flex min-h-0 flex-1 flex-col">
       <StoreHeader
         categories={categories}
-        currencyLabel={currencyLabel}
+        currencyLabel={currency}
+        sellableCurrencies={currencyState.sellable}
         walletBalanceCentavos={walletBalanceCentavos}
         cartCount={cartCount}
         activePromo={activePromo}
@@ -45,6 +58,15 @@ export default function CatalogoPage({ searchParams }: PageProps<"/catalogo">) {
 async function CatalogoBody({ searchParams }: Pick<PageProps<"/catalogo">, "searchParams">) {
   const { page } = await searchParams;
   return <CatalogListing categorySlug={null} page={parsePageParam(page)} />;
+}
+
+function CatalogoFallback() {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="h-14 w-full bg-surface" aria-hidden="true" />
+      <CatalogListingFallback />
+    </div>
+  );
 }
 
 function CatalogListingFallback() {

@@ -3,7 +3,7 @@ import { shopHomeMocks } from "../../../../data/shop-home";
 import { CartViewClient } from "@/features/cart-view/components/cart-view-client";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
-import { readCurrencyPreference } from "@/lib/currency/read-currency";
+import { readStoreCurrencyState } from "@/lib/currency/read-currency";
 
 /**
  * Vista Carrito real: las líneas viven en `localStorage` (store cliente), la moneda
@@ -19,7 +19,8 @@ export default function CartPage() {
 }
 
 async function CartPageBody() {
-  const currency = await readCurrencyPreference();
+  const currencyState = await readStoreCurrencyState();
+  const currency = currencyState.effective ?? currencyState.adminDefault;
 
   const {
     walletBalanceCentavos,
@@ -35,6 +36,7 @@ async function CartPageBody() {
       <StoreHeader
         categories={categories}
         currencyLabel={currency}
+        sellableCurrencies={currencyState.sellable}
         walletBalanceCentavos={walletBalanceCentavos}
         // El badge real lo hidrata el store del carrito en el cliente.
         cartCount={0}

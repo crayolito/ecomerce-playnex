@@ -11,11 +11,19 @@ import type { NextRequest } from "next/server";
  */
 
 export const NO_STORE_PREFIXES = [
+  // Home: muestra destacados con precio en la moneda efectiva.
+  "/",
   "/pedido",
   "/checkout/pago",
   "/api/orders",
   "/verificar-correo",
   "/recuperar-contrasena",
+  // D6 (moneda-region): las páginas con precios/label de moneda nunca se
+  // comparten entre monedas. `Vary: Cookie` no alcanza.
+  "/carrito",
+  "/catalogo",
+  "/categoria",
+  "/productos",
 ] as const;
 
 /** Predicado puro (control negativo en tests): el path ¿pertenece al camino sensible? */
@@ -35,10 +43,16 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    "/",
     "/pedido/:path*",
     "/checkout/pago/:path*",
     "/api/orders/:path*",
     "/verificar-correo/:path*",
     "/recuperar-contrasena/:path*",
+    // D6: páginas con importes/label por moneda.
+    "/carrito/:path*",
+    "/catalogo/:path*",
+    "/categoria/:path*",
+    "/productos/:path*",
   ],
 };
