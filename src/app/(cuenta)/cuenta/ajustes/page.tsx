@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getPool } from "@/lib/db/pool";
 import { loadAccountSettings } from "@/lib/account/queries/account-summary";
+import { AccessMethods } from "@/features/cuenta/components/access-methods";
 import { PasswordForm } from "@/features/cuenta/components/password-form";
 import { ProfileForm } from "@/features/cuenta/components/profile-form";
 import { VerifyEmailBanner } from "@/features/cuenta/components/verify-email-banner";
@@ -64,11 +65,21 @@ async function AjustesBody() {
         />
       </section>
 
+      <section aria-labelledby="access-heading" className="space-y-3">
+        <h2 id="access-heading" className="text-base font-semibold text-text">
+          Métodos de acceso
+        </h2>
+        <AccessMethods
+          hasPassword={settings.hasPassword}
+          googleLinked={settings.googleLinked}
+        />
+      </section>
+
       <section aria-labelledby="password-heading" className="space-y-3">
         <h2 id="password-heading" className="text-base font-semibold text-text">
           Contraseña
         </h2>
-        <PasswordForm />
+        <PasswordForm hasPassword={settings.hasPassword} />
       </section>
     </main>
   );

@@ -13,6 +13,7 @@ import { authActionMessage, fieldServerError } from "../lib/action-error-message
 import { getDeviceFingerprint } from "../lib/device-fingerprint";
 import { AuthBrandLogo } from "./auth-brand-logo";
 import { AuthSupportFooter } from "./auth-support-footer";
+import { GoogleAuthButton } from "./google-auth-button";
 import { PasswordInput } from "./password-input";
 import { PhoneInput } from "./phone-input";
 import { TurnstileSlot } from "../../cuenta/components/turnstile-slot";
@@ -194,6 +195,15 @@ export function RegisterForm({
             </Link>
           </div>
         ) : (
+        <>
+        <GoogleAuthButton />
+        <div className="my-6 flex items-center gap-3" aria-hidden="true">
+          <span className="h-px flex-1 bg-surface" />
+          <span className="text-xs font-medium uppercase tracking-wide text-muted">
+            o con tu correo
+          </span>
+          <span className="h-px flex-1 bg-surface" />
+        </div>
         <form className="flex flex-col gap-4" onSubmit={handleSubmit} noValidate>
           <div className="flex flex-col gap-1.5">
             <label htmlFor={nameId} className="text-sm font-medium text-text">
@@ -335,6 +345,9 @@ export function RegisterForm({
               showError={passwordFieldError}
               errorId={passwordErrorId}
             />
+            <p className="text-xs text-muted">
+              ¿Te registraste con Google? Usá el botón «Continuar con Google».
+            </p>
             {passwordFieldError ? (
               <p
                 id={passwordErrorId}
@@ -387,6 +400,7 @@ export function RegisterForm({
             )}
           </button>
         </form>
+        </>
         )}
 
         <p className="mt-6 text-center text-sm text-muted">

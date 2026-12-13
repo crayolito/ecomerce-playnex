@@ -8,7 +8,7 @@ type ProblemBody = { detail?: string; code?: string };
  * Cambio de contraseña (U12, D6): exige la actual y revoca las demás sesiones.
  * La política (8..128) también se valida en el servidor; acá solo se da feedback.
  */
-export function PasswordForm() {
+export function PasswordForm({ hasPassword = true }: { hasPassword?: boolean }) {
   const currentId = useId();
   const newId = useId();
   const repeatId = useId();
@@ -18,6 +18,23 @@ export function PasswordForm() {
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState<"idle" | "saved" | "error">("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // AC-REC-4/AC-SES-3: sin contraseña no se "cambia" la actual; se crea desde
+  // el correo de recuperación. Todos los hooks ya corrieron.
+  if (!hasPassword) {
+    return (
+      <p className="text-sm text-muted">
+        Tu cuenta usa Google y todavía no tiene contraseña. Creá una desde{" "}
+        <a
+          href="/recuperar-contrasena"
+          className="font-medium text-action hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+        >
+          recuperar contraseña
+        </a>
+        .
+      </p>
+    );
+  }
 
   const tooShort = newPassword.length > 0 && newPassword.length < 8;
   const mismatch = repeatPassword.length > 0 && repeatPassword !== newPassword;

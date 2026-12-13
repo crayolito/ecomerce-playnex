@@ -16,6 +16,14 @@ const MESSAGES: Record<string, string> = {
   ACCESS_NOT_ALLOWED: "No podemos procesar la solicitud desde esta conexión.",
   FORBIDDEN: "No tenés permiso para esta acción.",
   RESOURCE_NOT_FOUND: "No encontramos lo que buscabas.",
+  OAUTH_FAILED: "No pudimos completar el ingreso con Google. Probá de nuevo.",
+  GOOGLE_EMAIL_NOT_VERIFIED:
+    "Tu correo de Google no está verificado. Verificalo y volvé a intentar.",
+  GOOGLE_EMAIL_MISMATCH: "El correo de Google no coincide con el de tu cuenta.",
+  LAST_AUTH_METHOD:
+    "No podés desvincular Google: es tu único método de acceso.",
+  PASSWORD_NOT_SET:
+    "Tu cuenta usa Google. Creá una contraseña desde recuperar contraseña.",
 };
 
 export const AUTH_GENERIC_ERROR = "No pudimos completar la operación. Intentá de nuevo.";
