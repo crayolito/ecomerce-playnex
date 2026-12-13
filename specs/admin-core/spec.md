@@ -553,3 +553,6 @@ type FxRateRow = { id: string; rate: string; note: string | null; created_at: st
 Ver `specs/admin-core/tasks.md`. Resumen: helper `maskEmail` → productos (data → UI) → clientes (lectura → moderación) → verificación de pricing/audiencia → FX → evidencia EXPLAIN → gates. **No sellar.**
 
 Aprobado por dev: 2026-12-13 sha256:8c945a41d84d
+
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
