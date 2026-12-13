@@ -9,7 +9,7 @@ import {
 import {
   getAppUrl as getEmailLinksAppUrl,
   getOrdersUrl,
-  resolvePublicHref,
+  getSupportUrl,
 } from "../../emails/lib/email-links";
 
 const PROD = { NODE_ENV: "production" } as const;
@@ -97,7 +97,7 @@ test("[PATH-DEBT] caracterización: emails/lib/email-links.ts cae silencioso a l
   try {
     assert.equal(getEmailLinksAppUrl(), "http://localhost:3000");
     assert.equal(getOrdersUrl(), "http://localhost:3000/cuenta/ordenes");
-    assert.equal(resolvePublicHref("/soporte"), "http://localhost:3000/soporte");
+    assert.equal(getSupportUrl(), "http://localhost:3000/soporte");
 
     process.env.NEXT_PUBLIC_APP_URL = "https://playnexstore.com/";
     assert.equal(getEmailLinksAppUrl(), "https://playnexstore.com");

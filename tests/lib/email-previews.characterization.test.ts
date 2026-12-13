@@ -1,84 +1,105 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 /**
- * Caracterización estática de los previews de React Email (`emails/**`), hoy sin
- * tests. Lee los archivos como texto (no renderiza React Email) y fija el estado
- * actual: credenciales impresas, `TU_NUMERO`, USD fijo, links legales `#`, año
- * fijo, `localhost` silencioso, "24h" y mocks fuera de `PreviewProps`.
+ * Previews de React Email alineados a los defaults (`src/lib/email/defaults.ts`).
+ * Sustituye la caracterización de U-26: cada aserción de "estado actual" se
+ * invierte porque el cambio está en la spec (AC-EM-04/07/19/23).
  *
- * U-27 invierte cada aserción porque el cambio está en la spec (AC-EM-04/07/19/
- * 23); no se borra el test, se reemplaza la aserción por la nueva verdad.
+ * Es un guard estático (lee los archivos como texto): no renderiza React Email,
+ * así que corre en `test:email` sin dependencias de UI.
  */
 
 const ROOT = new URL("../../", import.meta.url);
+const EMAILS_DIR = new URL("emails/", ROOT);
 
 function read(relativePath: string): string {
   return readFileSync(new URL(relativePath, ROOT), "utf8");
 }
 
-const CREDENTIALS_PREVIEW = "emails/credenciales-entrega-automatica.tsx";
-const MANUAL_PREVIEW = "emails/pedido-entrega-manual-pendiente.tsx";
-const SHELL = "emails/components/email-shell.tsx";
-const ORDER_SUMMARY = "emails/components/order-summary.tsx";
-const LINKS = "emails/lib/email-links.ts";
+function previewFiles(dir = EMAILS_DIR, prefix = "emails"): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      files.push(...previewFiles(new URL(`${entry.name}/`, dir), `${prefix}/${entry.name}`));
+    } else if (entry.name.endsWith(".tsx")) {
+      files.push(`${prefix}/${entry.name}`);
+    }
+  }
+  return files;
+}
 
-test("caracterización: el preview automático imprime las credenciales en claro", () => {
-  const source = read(CREDENTIALS_PREVIEW);
+const ALL_EMAIL_FILES = previewFiles();
+const PREVIEW_COMPONENTS = ALL_EMAIL_FILES.filter((file) =>
+  file.startsWith("emails/components/"),
+);
+const ROOT_PREVIEWS = ALL_EMAIL_FILES.filter((file) => !file.includes("/components/"));
+
+test("las previews no imprimen credenciales ni usan placeholders de soporte", () => {
+  for (const file of ALL_EMAIL_FILES) {
+    const source = read(file);
+    for (const forbidden of [
+      "field.value",
+      "TU_NUMERO",
+      "WHATSAPP_PHONE_NUMBER",
+      "buildWhatsAppHref",
+      "getOrderSupportWhatsAppHref",
+    ]) {
+      assert.ok(!source.includes(forbidden), `${file} no debe contener ${forbidden}`);
+    }
+  }
+
+  assert.ok(!read("emails/credenciales-entrega-automatica.tsx").includes("credentials"));
+});
+
+test("las previews usan la moneda del pedido, no un USD forzado", () => {
+  for (const file of ALL_EMAIL_FILES) {
+    assert.ok(!read(file).includes('"USD"'), `${file} no debe forzar USD`);
+  }
+  assert.ok(read("emails/components/order-summary.tsx").includes("order.currency"));
+  assert.ok(read("data/order-confirmation.ts").includes('currency: "BOB"'));
+});
+
+test("el footer no tiene links legales muertos ni año fijo", () => {
+  const shell = read("emails/components/email-shell.tsx");
+  assert.ok(!shell.includes("COPYRIGHT_YEAR"));
+  assert.ok(!shell.includes('"#"'));
+  assert.ok(!shell.includes("legalLinks"));
+  assert.ok(!shell.includes("shopHomeMocks"));
+  assert.ok(shell.includes("new Date().getFullYear()"));
+  assert.ok(shell.includes("getSupportUrl()"));
+  for (const file of ALL_EMAIL_FILES) {
+    assert.ok(!read(file).includes("shopHomeMocks"), `${file} sin mocks de la home`);
+    assert.ok(!read(file).includes('"#"'), `${file} sin href #`);
+  }
+});
+
+test("las previews no prometen 24h ni hardcodean el pedido fuera de PreviewProps", () => {
+  const manual = read("emails/pedido-entrega-manual-pendiente.tsx");
+  assert.ok(!manual.includes("24h"));
+  assert.ok(!manual.includes("PREVIEW_MANUAL_ORDER"));
+  assert.ok(!manual.includes("PNX-2001"));
+  assert.ok(manual.includes("PedidoEntregaManualPendiente.PreviewProps"));
+  assert.ok(read("data/order-confirmation.ts").includes("PNX-2001"));
+});
+
+test("los componentes del correo no caen a localhost (los links viven en emails/lib)", () => {
+  for (const file of [...ROOT_PREVIEWS, ...PREVIEW_COMPONENTS]) {
+    assert.ok(!read(file).includes("localhost"), `${file} no debe hardcodear localhost`);
+  }
+});
+
+test("el preview del evento automático existe y comparte la paleta canónica", () => {
+  assert.ok(existsSync(new URL("emails/pedido-entrega-automatica-listo.tsx", ROOT)));
+  const automatic = read("emails/pedido-entrega-automatica-listo.tsx");
+  assert.ok(automatic.includes("PedidoEntregaAutomaticaListo.PreviewProps"));
+  assert.ok(automatic.includes('orderConfirmationMocks.ordersById["pnx-1001"]'));
+
+  const alias = read("emails/credenciales-entrega-automatica.tsx");
+  assert.ok(alias.includes('export { default } from "./pedido-entrega-automatica-listo"'));
+
   assert.ok(
-    source.includes("(item.credentials ?? []).map"),
-    "el preview recorre las credenciales del ítem",
-  );
-  assert.ok(source.includes("{field.value}"), "imprime field.value en el cuerpo");
-});
-
-test("caracterización: el CTA de soporte usa el placeholder de WhatsApp", () => {
-  const links = read(LINKS);
-  assert.ok(links.includes("getOrderSupportWhatsAppHref"));
-  assert.ok(links.includes("WHATSAPP_PHONE_NUMBER"));
-  assert.ok(links.includes("buildWhatsAppHref"));
-  assert.ok(
-    read("data/support.ts").includes('WHATSAPP_PHONE_NUMBER = "TU_NUMERO"'),
-    "el placeholder vive en data/support.ts",
-  );
-});
-
-test("caracterización: el resumen formatea el total en USD fijo", () => {
-  const summary = read(ORDER_SUMMARY);
-  assert.ok(summary.includes('formatVariantPrice(order.totalCents, "USD")'));
-});
-
-test("caracterización: el shell fija el año y usa links legales muertos", () => {
-  const shell = read(SHELL);
-  assert.ok(shell.includes("const COPYRIGHT_YEAR = 2026;"));
-  assert.ok(shell.includes("{COPYRIGHT_YEAR}"));
-  assert.ok(shell.includes("shopHomeMocks"), "importa el mock de la home");
-  assert.ok(shell.includes('?? "#"'), "cae a # cuando el mock no trae URL");
-});
-
-test("caracterización: los links del correo caen a localhost sin la variable", () => {
-  assert.ok(read(LINKS).includes('const FALLBACK_APP_URL = "http://localhost:3000";'));
-});
-
-test("caracterización: el preview manual promete 24h y hardcodea el pedido", () => {
-  const manual = read(MANUAL_PREVIEW);
-  assert.ok(manual.includes("normalmente en menos de 24h"));
-  assert.ok(manual.includes('numero: "PNX-2001"'));
-  assert.ok(manual.includes("const PREVIEW_MANUAL_ORDER"));
-});
-
-test("caracterización: el shell usa shopHomeMocks fuera de PreviewProps", () => {
-  const shell = read(SHELL);
-  assert.ok(shell.includes("shopHomeMocks"));
-  assert.ok(!shell.includes("PreviewProps"));
-});
-
-test("caracterización: hoy solo existen dos previews y el evento automático no tiene", () => {
-  assert.ok(existsSync(new URL(CREDENTIALS_PREVIEW, ROOT)));
-  assert.ok(existsSync(new URL(MANUAL_PREVIEW, ROOT)));
-  assert.ok(
-    !existsSync(new URL("emails/pedido-entrega-automatica-listo.tsx", ROOT)),
-    "el preview del evento pedido.automatico_listo todavía no existe",
+    read("emails/lib/email-brand.ts").includes('export { emailBrand } from "../../src/lib/email/brand"'),
   );
 });

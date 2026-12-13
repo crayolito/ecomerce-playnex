@@ -1,5 +1,7 @@
 import { Button, Text } from "@react-email/components";
+import { orderConfirmationMocks } from "../data/order-confirmation";
 import type { OrderConfirmation } from "../data/order-confirmation.types";
+import { formatVariantPrice } from "../src/features/product-detail/lib/format-variant-price";
 import { EmailShell } from "./components/email-shell";
 import { OrderSummary } from "./components/order-summary";
 import { emailBrand } from "./lib/email-brand";
@@ -9,30 +11,15 @@ type PedidoEntregaManualPendienteProps = {
   order: OrderConfirmation;
 };
 
-/** Solo para preview del CLI — no se agrega a ordersById. */
-const PREVIEW_MANUAL_ORDER: OrderConfirmation = {
-  id: "preview-manual-pending",
-  numero: "PNX-2001",
-  status: "pagado_manual",
-  purchasedAt: "2026-12-01",
-  paymentMethod: "Pago QR",
-  totalCents: 4500,
-  items: [
-    {
-      id: "item-manual-preview",
-      productName: "Streaming Familiar",
-      logoUrl: "/placeholders/product-stream.svg",
-      accessTypeLabel: "Acceso: Correo y contraseña",
-      delivery: "manual",
-      credentials: null,
-    },
-  ],
-};
-
+/**
+ * Preview de `pedido.manual_pendiente`: mismo copy que
+ * `EMAIL_DEFAULTS["pedido.manual_pendiente"]`. Sin plazos prometidos y sin
+ * datos hardcodeados fuera de `PreviewProps`.
+ */
 export default function PedidoEntregaManualPendiente({
   order,
 }: PedidoEntregaManualPendienteProps) {
-  const ordersHref = getOrdersUrl();
+  const totalLabel = formatVariantPrice(order.totalCents, order.currency);
 
   return (
     <EmailShell>
@@ -56,14 +43,15 @@ export default function PedidoEntregaManualPendiente({
           color: emailBrand.muted,
         }}
       >
-        Estamos preparando tu pedido #{order.numero}. Te avisaremos por este
-        medio en cuanto esté listo (normalmente en menos de 24h).
+        Registramos el pago del pedido {order.numero} por {totalLabel}. Algunos
+        ítems se entregan de forma manual, así que nuestro equipo va a coordinar
+        la entrega con vos.
       </Text>
 
       <OrderSummary order={order} />
 
       <Button
-        href={ordersHref}
+        href={getOrdersUrl()}
         style={{
           backgroundColor: emailBrand.action,
           color: emailBrand.actionText,
@@ -76,12 +64,12 @@ export default function PedidoEntregaManualPendiente({
           padding: "12px 20px",
         }}
       >
-        Ver estado de mi pedido
+        Ver mi pedido
       </Button>
     </EmailShell>
   );
 }
 
 PedidoEntregaManualPendiente.PreviewProps = {
-  order: PREVIEW_MANUAL_ORDER,
+  order: orderConfirmationMocks.ordersById["pnx-2001"],
 } satisfies PedidoEntregaManualPendienteProps;

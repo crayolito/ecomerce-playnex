@@ -9,30 +9,20 @@ import {
   Text,
 } from "@react-email/components";
 import type { ReactNode } from "react";
-import { shopHomeMocks } from "../../data/shop-home";
 import { emailBrand } from "../lib/email-brand";
-import { getLogoUrl, resolvePublicHref } from "../lib/email-links";
+import { getLogoUrl, getSupportUrl } from "../lib/email-links";
 
 type EmailShellProps = {
   children: ReactNode;
 };
 
-const COPYRIGHT_YEAR = 2026;
-
-function legalLinks() {
-  const legal = shopHomeMocks.footerGroups.find(
-    (group) => group.title === "Legal",
-  );
-  const terminos = legal?.links.find((link) => link.label === "Términos");
-  const privacidad = legal?.links.find((link) => link.label === "Privacidad");
-  return {
-    terminosHref: resolvePublicHref(terminos?.href ?? "#"),
-    privacidadHref: resolvePublicHref(privacidad?.href ?? "#"),
-  };
-}
-
+/**
+ * Shell de los previews: mismo espíritu que el HTML productivo del renderer
+ * (shell de 560 px, logo, footer con soporte, año dinámico y motivo del correo).
+ * Sin links legales muertos: si no hay URL real, se omiten.
+ */
 export function EmailShell({ children }: EmailShellProps) {
-  const { terminosHref, privacidadHref } = legalLinks();
+  const year = new Date().getFullYear();
 
   return (
     <Html lang="es">
@@ -115,7 +105,23 @@ export function EmailShell({ children }: EmailShellProps) {
                 color: emailBrand.muted,
               }}
             >
-              © {COPYRIGHT_YEAR} PlayNex Store
+              Soporte:{" "}
+              <a
+                href={getSupportUrl()}
+                style={{ color: emailBrand.action, textDecoration: "underline" }}
+              >
+                Centro de ayuda
+              </a>
+            </Text>
+            <Text
+              style={{
+                margin: "0 0 8px",
+                fontSize: "12px",
+                lineHeight: "18px",
+                color: emailBrand.muted,
+              }}
+            >
+              © {year} PlayNex Store
             </Text>
             <Text
               style={{
@@ -125,19 +131,8 @@ export function EmailShell({ children }: EmailShellProps) {
                 color: emailBrand.muted,
               }}
             >
-              <a
-                href={terminosHref}
-                style={{ color: emailBrand.action, textDecoration: "underline" }}
-              >
-                Términos
-              </a>
-              {" · "}
-              <a
-                href={privacidadHref}
-                style={{ color: emailBrand.action, textDecoration: "underline" }}
-              >
-                Privacidad
-              </a>
+              Recibís este correo porque hiciste una compra o una acción en
+              PlayNexStore.
             </Text>
           </Section>
         </Container>
