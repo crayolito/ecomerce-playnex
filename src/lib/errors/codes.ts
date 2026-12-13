@@ -46,6 +46,13 @@ export const TOKEN_INVALID = "TOKEN_INVALID";
 export const PASSWORD_POLICY_VIOLATION = "PASSWORD_POLICY_VIOLATION";
 export const CURRENT_PASSWORD_INVALID = "CURRENT_PASSWORD_INVALID";
 export const RESOURCE_NOT_FOUND = "RESOURCE_NOT_FOUND";
+// Google login (specs/google-login). `OAUTH_FAILED` es genérico a propósito:
+// no enumera si la cuenta existe, si está suspendida o si el subject es ajeno.
+export const OAUTH_FAILED = "OAUTH_FAILED";
+export const GOOGLE_EMAIL_NOT_VERIFIED = "GOOGLE_EMAIL_NOT_VERIFIED";
+export const GOOGLE_EMAIL_MISMATCH = "GOOGLE_EMAIL_MISMATCH";
+export const LAST_AUTH_METHOD = "LAST_AUTH_METHOD";
+export const PASSWORD_NOT_SET = "PASSWORD_NOT_SET";
 
 // Entrega (fulfillment)
 export const KEYRING_INVALID = "KEYRING_INVALID";
@@ -186,6 +193,11 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [PASSWORD_POLICY_VIOLATION]: 422,
   [CURRENT_PASSWORD_INVALID]: 422,
   [RESOURCE_NOT_FOUND]: 404,
+  [OAUTH_FAILED]: 401,
+  [GOOGLE_EMAIL_NOT_VERIFIED]: 403,
+  [GOOGLE_EMAIL_MISMATCH]: 409,
+  [LAST_AUTH_METHOD]: 409,
+  [PASSWORD_NOT_SET]: 422,
   CONFIG_MISSING: 500,
 };
 
@@ -286,6 +298,11 @@ const DEFAULT_TITLES: Record<string, string> = {
   [PASSWORD_POLICY_VIOLATION]: "Contraseña fuera de política",
   [CURRENT_PASSWORD_INVALID]: "Contraseña actual incorrecta",
   [RESOURCE_NOT_FOUND]: "Recurso no encontrado",
+  [OAUTH_FAILED]: "No pudimos completar el ingreso con Google",
+  [GOOGLE_EMAIL_NOT_VERIFIED]: "Tu correo de Google no está verificado",
+  [GOOGLE_EMAIL_MISMATCH]: "El correo de Google no coincide con tu cuenta",
+  [LAST_AUTH_METHOD]: "Es tu único método de acceso",
+  [PASSWORD_NOT_SET]: "Tu cuenta usa Google y no tiene contraseña",
   CONFIG_MISSING: "Configuración incompleta",
   INTERNAL_ERROR: "Error interno",
 };
