@@ -108,7 +108,7 @@ Reglas:
 configurado por el Admin (`store_settings.default_currency`, BOB al lanzar) y la moneda USD/BOB
 la elige el usuario en el selector (que persiste en cookie). No se agrega dependencia, ni
 dataset, ni llamada de red: cero superficie nueva. El contrato
-`resolveEffectiveCurrency({cookie, country, defaultCurrency, availableCurrencies})` **existe
+`resolveEffectiveCurrency({cookie, country, adminDefault, sellable})` **existe
 igual** con `country` siempre `null` en v1, para que v2 enchufe el `GeoCountryPort` sin
 reescribir la precedencia. v2 (base offline) queda como deuda declarada, no como parte de esta
 release.
@@ -233,13 +233,14 @@ pruebe el cobro. "Riel habilitado" = fila en `payment_methods` con `is_enabled =
 
 - `price_rounding_step` aplica **solo a derivados BOB**:
   `amount_bob = round_up_to_step(costo_en_BOB × (1 + margen/100), step)`.
-- Derivados **USD**: **al centavo** (2 decimales) con **half-up** (mismo criterio que
-  `money.ts`: `round_half_up(x, 2)`; en SQL `round(x, 2)`), independientes del step BOB. Un
+- Derivados **USD**: **al centavo** (2 decimales) con **half-up** (misma semántica que el
+  `amount_bob` de `money.ts`; en SQL `round(x, 2)`), independientes del step BOB. Un
   `round_up_to_step(x, 0.01)` **no** es lo pedido por el DEV (2026-12-13).
 - Guarda de piso: `assertNotBelowCost` evalúa el monto **ya redondeado** contra el costo
-  (`price-floor.ts`). Con half-up, si un derivado cae <0.005 por debajo del cálculo exacto y el
-  costo queda por encima, la guarda lanza `PRICE_BELOW_COST` (fail-closed); con margen > 0.005
-  el half-up queda por encima del costo. No se reintroduce el step BOB para “compensar”.
+  (`price-floor.ts`). Con half-up, un derivado con **margen 0** y costo de ≥3 decimales puede
+  redondear **hacia abajo** por debajo del costo (ej. 47.384 → 47.38) y la guarda lanza
+  `PRICE_BELOW_COST` (fail-closed): ese slot no resuelve hasta ajustar costo/margen. Con margen
+  positivo suficiente el resultado queda ≥ costo. No se reintroduce el step BOB para “compensar”.
 - La conversión FX `amount_bob` (USD→BOB) **conserva el half-up existente de `money.ts`**
   (`bobEquivalentFromUsd`), sin cambios.
 - Slots **manual** (BOB o USD): se devuelven tal cual; **no** se re-redondean. La guarda
@@ -262,11 +263,13 @@ pruebe el cobro. "Riel habilitado" = fila en `payment_methods` con `is_enabled =
 ### D10 — Default configurable por Admin y disponibilidad por riel (ajuste 2026-12-13)
 
 **Fuente de verdad del default:** `store_settings.default_currency char(3) NOT NULL DEFAULT
-'BOB' CHECK (default_currency IN ('BOB','USD'))` (columna nueva, migración `00xx_moneda_region`).
-El dueño de la **edición** es **`specs/admin-core`** (configuración), no esta feature: se edita
-en `/admin/configuracion` con `runAdminMutation` (admin-only, rate limit, Zod allowlist
-`BOB|USD`, `audit_log` `admin.settings.update` con `{key:'default_currency', before, after}` y
-sin PII). Esta spec **solo consume** el valor.
+'BOB' CHECK (default_currency IN ('BOB','USD'))` (columna nueva, migración
+`00xx_default_currency.sql`).
+El dueño de la **superficie** es **`specs/admin-core`** (`/admin/configuracion`); el del
+**contrato de edición** es `specs/admin` AC-CFG-1/2/4. Se edita en `/admin/configuracion` con
+`runAdminMutation` (admin-only, rate limit, Zod allowlist `BOB|USD`, `audit_log`
+`settings.update` con `{default_currency: {before, after}}` y sin PII). Esta spec **solo
+consume** el valor.
 
 **Disponibilidad (riel):** una moneda está **disponible** si tiene **al menos un método de pago
 con `payment_methods.is_enabled = true`** para su matriz (`BOB → {qr_bob, wallet}`; `USD →
@@ -282,7 +285,7 @@ tipado de AC-MR-22); no se simula una moneda.
    el fallback es de lectura. El admin ve un aviso si guardó un default sin riel.
 2. **Selector:** solo lista monedas **disponibles**; una moneda sin riel **no aparece**.
 3. **Cookie:** manda sobre el default solo si su moneda está disponible (D1).
-4. `resolveEffectiveCurrency({cookie, country, defaultCurrency, availableCurrencies})` es puro y
+4. `resolveEffectiveCurrency({cookie, country, adminDefault, sellable})` es puro y
    recibe la disponibilidad ya calculada (no hace I/O); el caller lee `store_settings` +
    `payment_methods` en el request. En v1 `country` siempre es `null`.
 5. **Lanzamiento:** `default_currency = 'BOB'`; solo BOB tiene riel (`qr_bob`/`wallet`) → el
@@ -296,31 +299,15 @@ PII; el body del admin es allowlist exacto (`default_currency`), sin campos libr
 
 ### A. Obligatorias para cualquier variante
 
-> Reconciliación 2026-12-13: `default_currency` es un ajuste de configuración, no una constante
-> de storefront. El dueño de la **superficie** es `admin-core` (`/admin/configuracion`) y el del
-> **contrato de edición** es `specs/admin` (AC-CFG-1/2/4). `moneda-region` consume el valor y es
-> dueña de la precedencia/efectividad; no duplica el editor.
-
-1. **AC-CFG-1 (propiedad):** agregar `store_settings.default_currency` → **Admin CFG**
-   (tarjeta “Moneda de la tienda” en `/admin/configuracion`). Ninguna otra pantalla lo edita.
-   No se tocan los otros settings/acciones fuera de alcance de `admin-core`.
-2. **AC-CFG-2 (editable aquí):** sumar `default_currency char(3) NOT NULL DEFAULT 'BOB' CHECK
-   (default_currency IN ('BOB','USD'))` a los campos de Admin CFG con el contrato de AC-CFG-4:
-   validación server-side, `updated_by`/`updated_at`, rate limit y `audit_log settings.update`
-   con `before/after` **allowlisted** a `{default_currency}`; mutación + audit en la misma TX.
-3. **admin-core (superficie):** la tarjeta muestra el default guardado, qué monedas son
-   vendibles y la advertencia “USD no vendible: se usará BOB” (D1), sin bloquear el guardado.
-   No resuelve precedencia (dueño: `moneda-region`).
-4. **Errores:** valor fuera de `BOB|USD` ⇒ `SETTINGS_INVALID` 422 y cero escrituras; sin sesión
-   401; no-admin 403. Test de allowlist (no se acepta el body entero).
+#### `specs/catalogo/spec.md` — sello `91634e756a8f`
 
 1. **§Must precios/moneda:** la moneda por defecto es **configurable por el Admin**
-   (`store_settings.default_currency`; BOB al lanzar, D10). v1: precedencia cookie disponible >
+   (`store_settings.default_currency`; BOB al lanzar, D10). v1: precedencia cookie vendible >
    default efectivo (sin detección). v2: cookie > país `BO` > default. El país **solo sugiere**;
    no se persiste.
 2. **§Must slot derivado:** reemplazar la fórmula única por BOB/USD:
    - BOB: `round_up_to_step(costo_BOB × (1 + margen/100), price_rounding_step)`.
-   - USD: `round_half_up(costo_USD × (1 + margen/100), 2)` (criterio de `money.ts`; nunca el step BOB).
+   - USD: `round(costo_USD × (1 + margen/100), 2)` (half-up de `money.ts`; nunca el step BOB).
 3. **§A4:** `price_rounding_step` alimenta **solo derivados BOB**; no afecta manuales ni USD.
 4. **§Must caché:** “ninguna respuesta con importes/label se sirve compartida entre monedas; el
    shell cacheado no contiene importes ni label; `Vary: Cookie` no alcanza”.
@@ -328,8 +315,11 @@ PII; el body del admin es allowlist exacto (`default_currency`), sin campos libr
    independiente del step.
 6. **AC 15:** se reescribe como test HTTP/RSC de dos monedas (cookie USD vs BOB) sobre home,
    catálogo, PDP y carrito; la respuesta con precios no es `public`/`s-maxage`.
-7. **AC 19:** el selector muestra BOB **solo si** existe tasa vigente; USD se ofrece si hay slot
-   USD resoluble. No se ofrece una moneda que el resolver no puede cotizar.
+7. **AC 19:** el selector muestra una moneda **solo si es disponible/vendible** (≥1 riel
+   habilitado y sin bloqueo de release: BOB exige tasa vigente; USD exige `binance_pay` con
+   credenciales y slot USD resoluble). Una moneda sin riel no se ofrece ni puede ser default
+   efectivo (D10 de la spec de moneda). No se ofrece una moneda que el resolver no puede
+   cotizar o cobrar.
 8. **AC 27:** cambiar `price_rounding_step` afecta el **siguiente derivado BOB**; el derivado
    USD y los manuales **no** cambian (assert negativo).
 9. **Outcome 1 / Must roles:** explicitar “sin sesión = client; reseller solo con sesión
@@ -338,12 +328,13 @@ PII; el body del admin es allowlist exacto (`default_currency`), sin campos libr
 #### `specs/storefront/spec.md` — sello `1fc008122b26`
 
 1. **§Carrito/moneda:** la moneda se decide en quote/create con **precedencia cookie vendible >
-   país > default efectivo** (v1: cookie vendible > default efectivo; `country` siempre `null`); la detección **no** escribe cookie;
-   cambiar el selector re-cotiza sin vaciar el carrito (ya existe la regla; se amplía el default
-   y, en v2, la sugerencia).
+   default efectivo > país (v2)** (v1: `country` siempre `null`); la detección **no** escribe
+   cookie; cambiar el selector re-cotiza sin vaciar el carrito (ya existe la regla; se amplía el
+   default y, en v2, la sugerencia).
 2. **AC-SF-01:** se agrega el caso “carrito lleno + cambio de moneda + BOB deja de estar
    disponible”: el carrito no se vacía; el display se rotula “estimado” hasta el quote; si BOB
-   no tiene tasa, la UI ofrece USD y **no** envía un quote BOB.
+   no es vendible, la UI ofrece la otra moneda vendible y **no** envía un quote BOB; si ninguna
+   es vendible, muestra “sin método de pago” sin vaciar el carrito.
 3. **AC-SF-06:** se reemplaza “sin tasa ⇒ quote y create 503 para BOB **y** USD” por:
    - `quote` USD: 200 si ninguna línea necesita conversión; `FX_RATE_MISSING` solo si una línea
      la necesita (variante C) o nunca para USD (variante B). `fxRateToBob` puede ser `null`.
@@ -366,9 +357,10 @@ PII; el body del admin es allowlist exacto (`default_currency`), sin campos libr
 1. **AC-CFG-1 (propiedad):** agregar `store_settings.default_currency` → **Admin CFG**
    (tarjeta “Moneda de la tienda” en `/admin/configuracion`). Ninguna otra pantalla lo edita.
    No se tocan los otros settings/acciones fuera de alcance de `admin-core`.
-2. **AC-CFG-2 (editable aquí):** sumar `default_currency` (`BOB|USD`) a los campos de Admin CFG
-   con el contrato de AC-CFG-4: validación server-side, `updated_by`/`updated_at`, rate limit y
-   `audit_log settings.update` con `before/after` **allowlisted** a `{default_currency}`.
+2. **AC-CFG-2 (editable aquí):** sumar `default_currency char(3) NOT NULL DEFAULT 'BOB' CHECK
+   (default_currency IN ('BOB','USD'))` a los campos de Admin CFG con el contrato de AC-CFG-4:
+   validación server-side, `updated_by`/`updated_at`, rate limit y `audit_log settings.update`
+   con `before/after` **allowlisted** a `{default_currency}`; mutación + audit en la misma TX.
 3. **admin-core (superficie):** la tarjeta muestra el default guardado, qué monedas son
    vendibles y la advertencia “USD no vendible: se usará BOB” (D1), sin bloquear el guardado.
    No resuelve precedencia (dueño: `moneda-region`).
@@ -458,7 +450,8 @@ PII; el body del admin es allowlist exacto (`default_currency`), sin campos libr
 ### C. Sin enmienda
 
 - `specs/cuenta`, `specs/acceso`: la IP y el rol no cambian; el geo no toca login/registro.
-- `specs/admin`: `AC-CFG-1` sigue siendo el dueño de settings; no cambia.
+- `specs/admin`: se **enmienda** `AC-CFG-1` para sumar `default_currency` a la tabla de
+  propiedad (Admin CFG); el resto no cambia.
 - `specs/entrega-chat`, `specs/vemper`: fuera.
 
 ## Criterios de aceptación (medibles)
@@ -570,7 +563,8 @@ PII; el body del admin es allowlist exacto (`default_currency`), sin campos libr
 ### Caché
 
 28. **AC-MR-24 (dos monedas)** misma URL (`/`, `/catalogo`, `/categoria/[slug]`,
-    `/productos/[slug]`, `/carrito`) con cookie USD vs BOB devuelve importes/label distintos;
+    `/productos/[slug]`, `/carrito`) con **ambas monedas vendibles** y cookie USD vs BOB
+    devuelve importes/label distintos;
     `?_rsc=` también; la respuesta con precios **no** es `public`/`s-maxage` y no se sirve desde
     un cache compartido. Test HTTP con cookies + RSC.
 29. **AC-MR-25 (sin `use cache`)** ningún export que resuelva/devuelva importe lleva
@@ -604,9 +598,11 @@ PII; el body del admin es allowlist exacto (`default_currency`), sin campos libr
     step 5 → 50.00; step 10 → 50.00; borde exacto (47.50 con step 0.50 → 47.50). Nunca por
     debajo del costo/margen. Test de tabla.
 37. **AC-MR-33 (USD al centavo, half-up)** el derivado USD se redondea **half-up a 2
-    decimales** con el step 5/10 configurado: `47.384 → 47.38`, `47.385 → 47.39`, `47.389 →
-    47.39`; cambiar el step **no** lo mueve (assert negativo). La guarda de margen evalúa el
-    monto redondeado. Test de tabla con ≥3 decimales de entrada.
+    decimales** con el step 5/10 configurado: `47.385 → 47.39`, `47.389 → 47.39`, y con costo
+    47.38 + margen 10% → `52.118 → 52.12`; cambiar el step **no** lo mueve (assert negativo). La
+    guarda de piso evalúa el monto redondeado: costo 47.384 + margen 0 → half-up 47.38 < costo ⇒
+    `PRICE_BELOW_COST` (fail-closed, caso declarado en D8). Test de tabla con entrada de ≥3
+    decimales.
 38. **AC-MR-34 (manual intacto)** un slot manual BOB/USD devuelve el monto almacenado sin
     re-redondeo; la guarda de margen/costo sí evalúa. Test.
 39. **AC-MR-35 (total del pedido)** `line_total = unit_price × quantity`; el total = suma; el
@@ -742,8 +738,9 @@ PII; el body del admin es allowlist exacto (`default_currency`), sin campos libr
 1. **D4 — FX: variante C.** La tasa es prerrequisito de go-live; el quote USD puede ir sin tasa
    si no convierte; create sin tasa falla para BOB y USD sin escrituras. Sin migración de schema
    ni enmiendas a Checkout/Pagos/Antifraude.
-2. **D2 — Geo: v1 sin geo.** Default por selector manual (cookie). `resolveEffectiveCurrency`
-   acepta `country` para v2, pero en v1 siempre es `null`. Base offline = deuda declarada.
+2. **D2 — Geo: v1 sin geo.** Default configurable por el Admin (BOB al lanzar) + selector manual
+   (cookie). `resolveEffectiveCurrency` acepta `country` para v2, pero en v1 siempre es `null`.
+   Base offline = deuda declarada.
 3. **D7 — Privacidad: “geo sin IP”.** Esta feature no persiste ni loguea IP para moneda;
    `orders.created_ip`, Antifraude y seguridad **no se tocan**. “Cero IP” global queda como spec
    aparte si el DEV la pide.
@@ -782,9 +779,10 @@ PII; el body del admin es allowlist exacto (`default_currency`), sin campos libr
 - [x] El DEV confirma **D7** (geo sin IP; no se toca Antifraude/seguridad) (2026-12-12).
 - [x] El DEV confirma **D1** (precedencia; cookie manda; no se persiste la sugerencia) y **D8**
       (step solo BOB; USD al centavo half-up) (2026-12-13).
-- [x] El DEV confirma **D5** (rieles; BOB al lanzar; USD después de credenciales/prueba) y **D9**
-      (reseller solo con sesión) (2026-12-13).
-- [x] El DEV confirma **D6** (no-store/caché por moneda) y el costo de performance (2026-12-13).
+- [x] El DEV confirma **D5** (rieles; BOB al lanzar; USD después de credenciales/prueba)
+      (2026-12-13).
+- [ ] El DEV confirma **D9** (reseller solo con sesión).
+- [ ] El DEV confirma **D6** (no-store/caché por moneda) y el costo de performance.
 - [x] El DEV confirma **D10** (`default_currency` como ajuste del Admin, BOB al lanzar) (2026-12-13).
 - [ ] El DEV confirma las **enmiendas** (incluye `admin-core`/`admin`) y autoriza la sesión que
       las aplique (con re-sello).
