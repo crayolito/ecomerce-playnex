@@ -1,0 +1,49 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node scripts/run-google-mutation-tests.mjs"
+  },
+  "coverageAnalysis": "off",
+  "mutate": [
+    "src/lib/auth/google/pkce.ts",
+    "src/lib/auth/google/state.ts",
+    "src/lib/auth/google/authorize-url.ts",
+    "src/lib/auth/google/id-token.ts"
+  ],
+  "ignorePatterns": [
+    ".codegraph",
+    ".cursor",
+    ".engram",
+    ".sdd",
+    "specs",
+    "docs",
+    "decisions",
+    "emails",
+    "public",
+    "reports",
+    "coverage"
+  ],
+  "incremental": false,
+  "mutator": {
+    "excludedMutations": [
+      "OptionalChaining"
+    ]
+  },
+  "thresholds": {
+    "high": 95,
+    "low": 90,
+    "break": 90
+  },
+  "reporters": [
+    "clear-text",
+    "progress",
+    "json"
+  ],
+  "jsonReporter": {
+    "fileName": "reports/mutation/google.json"
+  },
+  "timeoutMS": 20000,
+  "concurrency": 1,
+  "disableBail": true
+}
