@@ -1,34 +1,12 @@
 import type { Queryable } from "./db";
 
-export type AuditInput = {
-  actorType: "user" | "system" | "webhook";
-  actorUserId: string | null;
-  action: string;
-  entityType: string;
-  entityId: string | null;
-  before?: unknown;
-  after?: unknown;
-  ip?: string | null;
-};
-
-/** `audit_log` append-only: metadata, nunca contenido entregado ni secretos. */
-export async function insertAudit(db: Queryable, input: AuditInput): Promise<void> {
-  await db.query(
-    `INSERT INTO audit_log
-       (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8)`,
-    [
-      input.actorType,
-      input.actorUserId,
-      input.action,
-      input.entityType,
-      input.entityId,
-      input.before === undefined || input.before === null ? null : JSON.stringify(input.before),
-      input.after === undefined || input.after === null ? null : JSON.stringify(input.after),
-      input.ip ?? null,
-    ],
-  );
-}
+/**
+ * `audit_log` append-only: la escritura vive en `src/lib/audit` (compartida con
+ * módulos que no pueden importar `features`); acá se reexporta para el resto
+ * de Entrega.
+ */
+export { insertAudit } from "../../../lib/audit/insert-audit";
+export type { AuditInput } from "../../../lib/audit/insert-audit";
 
 export async function hasRecentAudit(
   db: Queryable,
