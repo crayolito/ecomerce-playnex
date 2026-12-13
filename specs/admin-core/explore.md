@@ -35,7 +35,13 @@
 
 ---
 
-## Blast radius (codegraph / verificación directa)
+## Memoria previa consultada
+
+`mem_search` por `admin-core`, `runAdminMutation` y auditoría admin no devolvió memorias para `playnexstore`. La fuente de verdad de este explore son los artefactos del repo (`specs/admin-core/*`, `specs/admin/*`) y el código citado; ninguna observación previa se usó como sustituto.
+
+---
+
+## Blast radius (codegraph)
 
 - **`listProducts`/`listVariants`/`listCategories`** (`catalog-admin-ops.ts`) → consumidos por `catalogCommands` y los wrappers `src/features/admin/actions/{product,category,variant}-actions.ts`. Cambiar el shape del DTO es interno al Admin (hoy sin consumidor de UI).
 - **`catalogCommands`** (`catalog-admin-commands.ts`) → 12 actions de catálogo + FX + settings; `listWith` solo parsea `pageSchema` (`catalog-admin-commands.ts:111-118`).
@@ -198,3 +204,6 @@ order_items.reseller_discount_pct = audiencia === "reseller" ? setting : 0
 - Si el dev quiere mostrar “desde” con FX en la lista de productos (hoy se omite por Anti-invención).
 - Si `feat/admin-proveedores` se mergea antes del apply de `admin-core` (bloquea el AC de snapshot).
 ```
+
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1

@@ -109,6 +109,10 @@ export const TEMPLATE_INVALID = "TEMPLATE_INVALID";
 export const SMTP_CONFIG_MISSING = "SMTP_CONFIG_MISSING";
 export const SMTP_SEND_FAILED = "SMTP_SEND_FAILED";
 
+// Admin — plantillas de correo (specs/plantillas-correo §2.6)
+export const TEMPLATE_CONFLICT = "TEMPLATE_CONFLICT";
+export const SMTP_NOT_CONFIGURED = "SMTP_NOT_CONFIGURED";
+
 export const ERROR_HTTP_STATUS: Record<string, number> = {
   [UNAUTHENTICATED]: 401,
   [INTERNAL_ERROR]: 500,
@@ -197,6 +201,8 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [TEMPLATE_INVALID]: 422,
   [SMTP_CONFIG_MISSING]: 500,
   [SMTP_SEND_FAILED]: 502,
+  [TEMPLATE_CONFLICT]: 409,
+  [SMTP_NOT_CONFIGURED]: 503,
   [TOKEN_INVALID]: 422,
   [PASSWORD_POLICY_VIOLATION]: 422,
   [CURRENT_PASSWORD_INVALID]: 422,
@@ -305,6 +311,8 @@ const DEFAULT_TITLES: Record<string, string> = {
   [TEMPLATE_INVALID]: "La plantilla del correo no es válida",
   [SMTP_CONFIG_MISSING]: "Correo transaccional sin configurar",
   [SMTP_SEND_FAILED]: "No se pudo enviar el correo",
+  [TEMPLATE_CONFLICT]: "Otra persona guardó cambios en esta plantilla",
+  [SMTP_NOT_CONFIGURED]: "El envío de correo no está configurado",
   [TOKEN_INVALID]: "Enlace inválido o vencido",
   [PASSWORD_POLICY_VIOLATION]: "Contraseña fuera de política",
   [CURRENT_PASSWORD_INVALID]: "Contraseña actual incorrecta",
