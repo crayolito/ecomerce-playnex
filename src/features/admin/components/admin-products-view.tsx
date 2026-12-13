@@ -52,7 +52,14 @@ const EMPTY_FORM: ProductFormState = {
 
 const ESTADOS: AdminProductEstado[] = ["activo", "borrador", "agotado"];
 
-export function AdminProductsView() {
+type StubProps = {
+  initial: unknown;
+  categories: unknown[];
+  filters: { q: string; status: string; category: string };
+  cloudName: string | null;
+};
+
+export function AdminProductsView(_props: StubProps) {
   const [rows, setRows] = useState<AdminProductRow[]>(() => [
     ...adminMocks.products,
   ]);
