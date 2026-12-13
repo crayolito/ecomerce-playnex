@@ -2,21 +2,26 @@
 
 | Campo | Valor |
 |---|---|
-| Verificador | `sdd-verify` (independiente) |
+| Verificador | `sdd-verify` (independiente) — re-verificación focalizada H-01 |
 | Fecha | 2026-12-13 |
-| Rama / HEAD | `feat/plantillas-correo` @ `69e0d50` (33 commits sobre `1ce42ea`) |
-| Base de comparación | `1ce42ea..HEAD` |
+| Rama / HEAD | `feat/plantillas-correo` @ `3cad732` (34 commits sobre `1ce42ea`) |
+| Base de comparación | `1ce42ea..3cad732`; re-verificación de H-01 sobre `69e0d50..3cad732` |
 | Entorno BD | `DATABASE_URL_TEST='postgresql://playnex_test:***@127.0.0.1:5433/playnex_test?sslmode=disable'` (Docker local `playnex-pg-test`, `cluster_name=playnex-local-test`) |
 | Escritura | Solo este archivo. No se modificó código de producto. |
 
 ## Veredicto
 
-**NO APTO** — con **0 hallazgos BLOQUEANTES** y **0 ALTOS**. Todo el motor, la seguridad y el outbox están verdes; el único AC que no se cumple completo es **AC-EM-08 (PARCIAL): la restauración de una versión del historial no está expuesta en el Admin** (ver H-01). AC-EM-22 queda **documentado y pendiente de firma del dev**, como manda el pedido.
+**APTO PARA ARCHIVAR** — **H-01 quedó CERRADO en `3cad732`**: la restauración de una versión del historial está cableada de extremo a extremo (caso de uso, server action y botón con confirmación inline) y republica el snapshot leído server-side con `restored_from_version`. **AC-EM-08 pasa a CUMPLE** (conteo 24 · 0 · 1). Sigue sin BLOQUEANTES ni ALTOS; H-02..H-07 quedan como deuda/observaciones y aparecen dos hallazgos BAJOS nuevos (H-09, H-10) que no bloquean archivar.
 
-Para pasar a `APTO PARA ARCHIVAR` alcanza con una de estas dos salidas, decidida por el dev:
+**AC-EM-22** sigue **MANUAL DEL DEV**: documentado y pendiente de firma (DNS/mail-tester). La aprobación del dev en el recibo sigue PENDIENTE (la sella el dev con `sdd-gate.mjs approve`).
 
-1. Cablear “Restaurar” (precargar el snapshot en el editor y publicar con `restoredFromVersion`), o
-2. Enmendar AC-EM-08 dejando la restauración fuera de v1 (el server ya persiste `restored_from_version`; falta el camino de UI/action).
+Evidencia de cierre de H-01 (re-verificada contra `3cad732`, no contra el reporte del implementador):
+
+- El snapshot se lee de `email_template_versions` **dentro de la TX** (`readTemplateVersion`, `application/email-templates.ts:319`); el input de la action es `strictObject` con solo `{ eventId, version, expectedVersion }` (`:92`) → el cuerpo no puede venir del cliente.
+- Una sola TX de `runAdminMutation` (`admin-mutation.ts:189-215`): `SELECT … FOR UPDATE` + `expectedVersion` (`data/email-templates.ts:49-62,95-101`) antes de cualquier `INSERT` → conflicto = `TEMPLATE_CONFLICT` (409) sin escritura.
+- `change_kind='publish'` + `restored_from_version = version` (`:129-135`) permitido por `0022` (`ck_email_template_versions_reset_shape` solo restringe `reset`).
+- Audit en la misma TX con `after = { eventId, version, source, restoredFromVersion }` (`admin-mutation.ts:194-202`): sin asunto ni cuerpo.
+- `revalidatePath` solo si `result.ok` (`actions/email-templates.ts:69-70`); authz `requireAdmin` antes de validar (`admin-mutation.ts:77-88,179-181`) y action en la matriz (`tests/admin/authz-matrix.test.ts:38`).
 
 ---
 
@@ -33,7 +38,7 @@ Convención: `SENTINEL-*` = valor único; nivel 3 = Postgres real. Todos los tes
 | **AC-EM-05** URLs | **CUMPLE** | `tests/lib/email-render.test.ts:246,266,367,379` (`javascript:`, `data:`, userinfo, host vacío → `INVALID_URL`; `http://localhost:3000` OK; `<a rel="noopener noreferrer">`). Implementación: `src/lib/email/validate.ts:28-41`. |
 | **AC-EM-06** Una sola pasada | **CUMPLE** | `tests/lib/email-render.test.ts` “AC-EM-06: una sola pasada — un valor no se re-expande”; `src/lib/email/validate.ts:66-77`. |
 | **AC-EM-07** HTML + texto + asunto + bloque | **CUMPLE** | `tests/lib/email-defaults.test.ts`; `tests/checkout/transactional-email-adapter.test.ts` “los 7 eventos renderizan y llegan al transporte con texto y HTML” y “el correo de pedido lleva el bloque de sistema y links absolutos”; `tests/lib/email-render.test.ts` (doctype, `lang`, logo `alt`, footer sin `#`). |
-| **AC-EM-08** Defaults, override, reset y **restaurar** | **PARCIAL** | Defaults/override/reset/historial/`readVersion`: `tests/admin/email-templates-store.test.ts`, `tests/admin/email-templates-data.test.ts:100-160`, `tests/admin/email-templates-usecases.test.ts`. **Falta el camino de restauración**: el snapshot se lee, pero ninguna action/UI lo republica con `restored_from_version` (H-01). El único test que cubre el campo es de data layer (`tests/admin/email-templates-data.test.ts:111-127`). |
+| **AC-EM-08** Defaults, override, reset y **restaurar** | **CUMPLE** | Defaults/override/reset/historial/`readVersion`: `tests/admin/email-templates-store.test.ts`, `tests/admin/email-templates-data.test.ts:100-160`, `tests/admin/email-templates-usecases.test.ts`. **Restauración cableada en `3cad732`**: `restoreTemplateVersion` (`application/email-templates.ts:302`) lee el snapshot con `readTemplateVersion` **dentro de la TX** (`:319`), lo republica con `publishTemplateRow` + `restored_from_version` (`:336`) y devuelve `source=custom`; la server action revalida solo en éxito (`actions/email-templates.ts:59-71`); la UI tiene “Restaurar esta versión” con confirmación inline (`components/admin-email-templates-view.tsx:306,619`). Tests nivel 3 (PG real): “restore publica el snapshot como versión nueva con `restored_from_version`” (fila activa restaurada + historial exacto append-only), “`expectedVersion` viejo ⇒ `TEMPLATE_CONFLICT` y no escribe”, “versión inexistente ⇒ `RESOURCE_NOT_FOUND` sin escribir” (`tests/admin/email-templates-usecases.test.ts`); action real 401/403/404 sin revalidar ni auditar (`tests/admin/email-templates-actions.test.ts`). Observación: el éxito a nivel action no tiene assert propio de `revalidatePath` (la línea es idéntica a publish/reset, que sí lo tienen); ver H-09 sobre el campo `restoredFromVersion` que todavía acepta `publish`. |
 | **AC-EM-09** Versión y concurrencia | **CUMPLE** | `tests/admin/email-templates-data.test.ts` “dos publishes con el mismo `expectedVersion` ⇒ uno gana y el perdedor no escribe”; `tests/admin/email-templates-actions.test.ts` “`TEMPLATE_CONFLICT`”; `src/features/admin/data/email-templates.ts:49-62` (`FOR UPDATE` + versión). |
 | **AC-EM-10** Auditoría append-only | **CUMPLE** (con observación) | `tests/admin/email-templates-schema.test.ts:247-272` (trigger real bloquea UPDATE/DELETE; 0 skip) y `:327-358` (grants de `playnex_app_qa`: versiones INSERT sí, UPDATE/DELETE no; 0 skip en `test:admin-suite`). `tests/admin/email-templates-data.test.ts` (1 versión por cambio), `tests/admin/email-templates-actions.test.ts` y `email-templates-test-send.test.ts` (audit sin cuerpo). Observación: `test:pg-grants` está GATED localmente (H-04). |
 | **AC-EM-11** Authz | **CUMPLE** | `tests/admin/email-templates-actions.test.ts:112-135` (actions reales: sin sesión 401, customer 403, sin revalidar); `tests/admin/email-templates-test-send.test.ts:147-165` (401/403, transporte intacto, cero audit); `tests/admin/email-templates-ui.test.ts` (redirect por rol en servidor). Implementación: `src/features/admin/data/admin-mutation.ts:77-88`. |
@@ -52,7 +57,7 @@ Convención: `SENTINEL-*` = valor único; nivel 3 = Postgres real. Todos los tes
 | **AC-EM-24** No regresión y calidad | **CUMPLE** (con observaciones) | Suites verdes (sección c); `tsc`, `lint`, `build`, `sdd:arch`, `read-proof` OK; diffs de tests ajenos justificados y sin relajar (sección d). Observaciones: H-02 (fixture de `test:catalogo` en `playnex_test` sucio, no hermético, pre-existente), H-03 (`db/schema.sql` canónico sin regenerar), H-04 (`test:pg-grants` GATED). |
 | **AC-EM-25** Mutation | **CUMPLE** | `npm run mutation:email` re-ejecutado en HEAD: **301 killed, 0 survived, 0 timeout, 0 no-coverage → 100.00%** (break 100). Config: `stryker.email.config.json`; 131 mutantes `Ignored` por `excludedMutations` (String/Template/Object/Array literals), no cuentan al score. |
 
-**Conteo:** 23 `CUMPLE` · 1 `PARCIAL` (AC-EM-08) · 1 `MANUAL DEL DEV` (AC-EM-22) · 0 `NO CUMPLE`.
+**Conteo:** 24 `CUMPLE` · 0 `PARCIAL` · 1 `MANUAL DEL DEV` (AC-EM-22) · 0 `NO CUMPLE`.
 
 ---
 
@@ -68,12 +73,19 @@ Ninguno.
 
 ### MEDIO
 
-**H-01 — AC-EM-08 PARCIAL: la restauración de una versión no está expuesta.**
-- Qué: `publishTemplateAction` acepta `restoredFromVersion` y la fila persiste `restored_from_version`, pero **ninguna action ni la UI republica el snapshot de una versión**. El historial solo permite “Ver versión” (solo lectura) y “Cerrar”.
-- Evidencia: `src/features/admin/application/email-templates.ts:73-79` (schema acepta el campo) y `:218` (lo pasa al data layer); `src/features/admin/actions/email-templates.ts:31-56` (no hay action de restauración); `src/features/admin/components/admin-email-templates-view.tsx:551-606` (historial read-only, sin “Restaurar”); `src/features/admin/components/admin-email-templates-view.tsx:568-569` (solo muestra “desde vN”); `tests/admin/email-templates-data.test.ts:111-127` (el campo solo se prueba en data layer).
-- Reproducción: `rg -n "restoredFromVersion|Restaurar" src/features/admin` → solo apariciones de schema/data/display; ninguna asigna `restoredFromVersion` desde una action.
-- Impacto: el requisito Must #5 (“historial y restauración”) y AC-EM-08 quedan incompletos; el Admin no puede volver a una versión anterior, solo al default (`reset`).
-- Cierre: botón “Restaurar” que cargue el snapshot en el editor y publique con `expectedVersion` actual + `restoredFromVersion`, con test nivel 3 de que crea una versión nueva `publish`/`restored_from_version=N` y audit; o enmienda explícita del AC por el dev.
+**H-01 — CERRADO @ `3cad732`: la restauración de una versión quedó cableada server-side.**
+- Hallazgo original (al `69e0d50`): `publishTemplateAction` aceptaba `restoredFromVersion` y la fila persistía `restored_from_version`, pero **ninguna action ni la UI republicaba el snapshot de una versión**. El historial solo permitía “Ver versión” (solo lectura) y “Cerrar”.
+- Evidencia original: `src/features/admin/application/email-templates.ts:73-79` (schema acepta el campo) y `:218` (lo pasa al data layer); `src/features/admin/actions/email-templates.ts:31-56` (no había action de restauración); `src/features/admin/components/admin-email-templates-view.tsx:551-606` (historial read-only).
+- Reproducción original: `rg -n "restoredFromVersion|Restaurar" src/features/admin` → solo apariciones de schema/data/display; ninguna asignaba `restoredFromVersion` desde una action.
+- **Cierre verificado en `3cad732`** (diff `69e0d50..3cad732`, 1 commit):
+  - `restoreTemplateVersionAction` (`actions/email-templates.ts:59`) → `restoreTemplateVersion` (`application/email-templates.ts:302`) con `strictObject { eventId, version, expectedVersion }` (`:92`): el cuerpo **no** viene del cliente.
+  - El snapshot se lee de la DB dentro de la TX (`:319`) y se republica como versión nueva con `change_kind='publish'` + `restored_from_version=N` (`:336`, `data/email-templates.ts:129-135`), en la **misma** TX de `runAdminMutation` (mutación + `audit_log` + `COMMIT`).
+  - `expectedVersion` se verifica con `FOR UPDATE` antes de escribir (`data/email-templates.ts:49-62,95-101`); conflicto ⇒ `TEMPLATE_CONFLICT` (409) sin fila ni versión nueva (test que compara el historial exacto antes/después).
+  - Audit con `after = { eventId, version, source: "custom", restoredFromVersion }` — sin asunto ni cuerpo (`admin-mutation.ts:194-202`).
+  - `revalidatePath` solo en éxito (`actions/email-templates.ts:69-70`); authz 401/403 antes de validar (`admin-mutation.ts:77-88`) y `restoreTemplateVersionAction` en la matriz (`tests/admin/authz-matrix.test.ts:38`).
+  - UI: “Restaurar esta versión” + confirmación inline (misma pauta que “Restablecer”, sin `window.confirm`), con `aria-label` y disabled durante el pending (`admin-email-templates-view.tsx:613-621,627-645`).
+  - Tests nuevos que se ejecutaron en esta re-verificación (6, todos verdes; nivel 3 con PG real salvo el 401): restore publica snapshot + historial append-only exacto; `expectedVersion` viejo ⇒ 409 sin escritura; versión inexistente ⇒ 404 sin escritura; 401/403/404 sin revalidar ni auditar.
+- Impacto residual: ninguno sobre AC-EM-08. Queda H-09 (el campo `restoredFromVersion` que `publish` todavía acepta del cliente) como endurecimiento separado.
 
 **H-02 — `test:catalogo` no es hermético contra `playnex_test` (pre-existente, no del diff).**
 - Qué: `tests/catalogo/migration-0003.test.ts:113-118` exige que **todas** las `product_variants` tengan los slots backfilleados; con datos ya comprometidos por corridas previas, falla. No es causado por esta feature: el archivo no está en el diff.
@@ -102,6 +114,17 @@ Ninguno.
 
 **H-08 — Deuda de apply confirmada (no es hallazgo de código).**
 - `emails/credenciales-entrega-automatica.tsx` sobrevive como alias de 7 líneas; los tests de `tests/admin` dejan usuarios sembrados (el trigger append-only y las FK impiden limpiarlos en la misma TX). Ambas ya estaban previstas.
+
+**H-09 — `publishTemplateAction` sigue aceptando `restoredFromVersion` del cliente (BAJO; pre-existente, sancionado por `design.md`).**
+- Qué: `publishTemplateInputSchema.restoredFromVersion` (`application/email-templates.ts:73-79`) permite que un caller autenticado mande asunto/cuerpo arbitrarios y **etiquete** la versión como “desde vN” (`publish` → `publishTemplateRow` → `insertVersion`). No hay FK ni verificación de que `N` exista o corresponda a ese contenido.
+- Alcance: solo admin (`requireAdmin` corre antes de validar) y no hay camino desde la UI (`admin-email-templates-view.tsx:263-268` no manda el campo); el contenido lo escribe ese mismo admin. El impacto es integridad del metadato “desde vN” del historial, no escalada de privilegios ni datos de terceros.
+- Origen: **no** lo introduce `3cad732`; está desde `91408c2` y `design.md:635` lo lista en el schema de publish. La restauración nueva (`restoreTemplateVersionAction`) **sí** cumple el criterio “el snapshot no viene del cliente”.
+- Cierre sugerido (fuera de H-01): sacar el campo del schema de publish (publish pasa `restoredFromVersion: null`) + test `publish` con campo extra ⇒ `VALIDATION_FAILED`, y alinear `design.md`. No bloquea archivar.
+
+**H-10 — Flake del test de concurrencia del data layer (BAJO; pre-existente, archivo ajeno al diff).**
+- Qué: en la 1.ª corrida de `test:admin-suite` de esta re-verificación, `tests/admin/email-templates-data.test.ts:190` (“dos publishes con el mismo expectedVersion…”) falló con `BusinessError: TEMPLATE_CONFLICT` propagado fuera de `assert.rejects`: la promesa del perdedor se rechaza mientras el test espera el `COMMIT` del ganador y queda sin handler en esa ventana.
+- Evidencia: 1 fallo en 5 corridas completas (`tests 170 · pass 169 · fail 1`); las 4 corridas siguientes verdes (`170/170/0`) y 3/3 del archivo aislado verdes. El archivo no está en `69e0d50..3cad732`.
+- Impacto: reproducibilidad del suite, no del producto. Cierre sugerido: adjuntar el handler `assert.rejects(losingPublish, …)` **antes** de esperar el `COMMIT` del ganador. No bloquea archivar.
 
 ---
 
@@ -134,15 +157,29 @@ Ninguno.
 
 Mutation fresco en HEAD: reporte `reports/mutation/email.json` (19:02:22) posterior al commit `69e0d50` (18:54:48). Conteo del JSON: `{ Killed: 301, Ignored: 131 }`; score Stryker = 301/301 = **100.00%** (los `Ignored` están excluidos por config).
 
+### Re-verificación H-01 — `69e0d50..3cad732` (2026-12-13)
+
+| Comando | Resultado literal |
+|---|---|
+| `npx tsc --noEmit` (con caché y forzando `--incremental false`) | `TSC_EXIT=0` / `TSC_FULL_EXIT=0` (sin errores) |
+| `npm run test:admin-suite` | 4 corridas verdes: `tests 170 · pass 170 · fail 0 · skipped 0` · `ADMIN_EXIT=0`; la 1.ª corrida flakeó por H-10 (`tests 170 · pass 169 · fail 1`) |
+| `node --test tests/admin/email-templates-usecases.test.ts tests/admin/email-templates-actions.test.ts` | `tests 19 · pass 19 · fail 0 · skipped 0` · `FOCUS_EXIT=0` (incluye los 6 tests nuevos de restore, 0 skips) |
+| `tests/admin/email-templates-data.test.ts` aislado ×3 | `tests 7 · pass 7 · fail 0` en las 3 corridas |
+| `npm run build` | `✓ Compiled successfully in 659ms`; `Finished TypeScript in 3.1s`; 30/30 páginas generadas; `BUILD_EXIT=0` |
+| `node .cursor/scripts/sdd/read-proof.mjs check` | `✓ códigos de lectura al día` · `READPROOF_EXIT=0` |
+
+Entorno: `DATABASE_URL_TEST='postgresql://playnex_test:***@127.0.0.1:5433/playnex_test?sslmode=disable'` (Docker local `playnex-pg-test` arriba). El conteo `164` de la tabla anterior es del HEAD previo; el HEAD re-verificado suma 6 tests (170).
+
 ---
 
 ## (d) Seguridad y anti-tapar-síntomas — evidencia puntual
 
 - **Cero credenciales en el correo/cola:** `SENTINEL-*` en `deliveries.content_enc`/`order_items.input_data` no aparece en HTML, texto ni `jobs.payload` (`tests/checkout/order-email-sentinel.test.ts:2`); `loadOrderEmailData` usa allowlist de columnas y no toca `deliveries`/`content_enc`/`input_data`/`failure_reason` (`order-email-data.ts:55-66`); payload del job es `{event, orderId}` (`email-jobs.ts:25-39`).
-- **Token:** solo `sha256` de 32 bytes en `order_access_tokens` (`order-access.ts:82-100`), comparación timing-safe (`:108-132`), aceptado por `getOrderByAccessToken` y `getOrderDeliveryView` (`:227-252`, `get-order-delivery-view.ts:92-100`); nunca en logs (`order-email.ts:245-280` solo ids/códigos) ni en audit (audit de publish/reset/test-send sin asunto/cuerpo/token: `admin-mutation.ts:191-205`, `data/email-templates.ts:203-222`).
+- **Token:** solo `sha256` de 32 bytes en `order_access_tokens` (`order-access.ts:82-100`), comparación timing-safe (`:108-132`), aceptado por `getOrderByAccessToken` y `getOrderDeliveryView` (`:227-252`, `get-order-delivery-view.ts:92-100`); nunca en logs (`order-email.ts:245-280` solo ids/códigos) ni en audit (audit de publish/reset/test-send sin asunto/cuerpo/token: `admin-mutation.ts:194-202`, `data/email-templates.ts:203-222`).
 - **Sin `any`/casts para callar el typecheck:** `rg` sobre el diff `src/**` no encuentra `any`, `as any`, `@ts-ignore` ni `@ts-expect-error`. Hay un único narrowing `payload as Record<string, unknown>` tras `typeof payload === "object"` (`order-email.ts:49-53`), que es narrowing de `unknown`, no silenciamiento.
 - **Queries parametrizadas:** todo el data layer nuevo usa placeholders `$n` (`data/email-templates.ts`, `template-store.ts`, `order-access.ts`, `order-email.ts`, `email-tick.ts`, `maybe-enqueue-order-email.ts`).
-- **Authz server-side:** las 4 actions pasan por `publishTemplate`/`resetTemplate`/`readTemplateVersion`/`sendTestEmail`, todas con `runAdminMutation`/`runAdminRead`/`runAdminAction` → `requireAdmin` antes de validar (`admin-mutation.ts:77-88,179-181,266-268`); tests reales 401/403 en `email-templates-actions.test.ts:112-135` y `email-templates-test-send.test.ts:147-165`; la página revalida sesión/rol (`page.tsx:40-44`).
+- **Authz server-side:** las 5 actions pasan por `publishTemplate`/`resetTemplate`/`readTemplateVersion`/`restoreTemplateVersion`/`sendTestEmail`, todas con `runAdminMutation`/`runAdminRead`/`runAdminAction` → `requireAdmin` antes de validar (`admin-mutation.ts:77-88,179-181,266-268`); tests reales 401/403 en `email-templates-actions.test.ts:112-135,211-238` y `email-templates-test-send.test.ts:147-165`; la página revalida sesión/rol (`page.tsx:40-44`).
+- **Restauración server-side (H-01):** el input es `{ eventId, version, expectedVersion }` (`strictObject`, `application/email-templates.ts:92`) y el snapshot se lee de `email_template_versions` dentro de la TX (`:319`) filtrado por `template_key` (`template-store.ts:282-296`), así que no hay forma de publicar un cuerpo ajeno ni de restaurar la versión de otro evento. Escritura + audit + commit en una sola TX (`admin-mutation.ts:189-215`).
 - **Rate limit test-send:** 5/hora por admin, clave por `session.userId`, `Retry-After` en el error, audit del intento (`application/email-templates.ts:285-352,405-416`; test del 6.º envío).
 - **SMTP sin valores:** `readSmtpStatus` devuelve solo `{configured}` (`smtp-config.ts:121-123`); el DTO de Configuración y el DOM no llevan host/user/pass (test que siembra valores y falla si aparecen: `email-templates-status.test.ts:15-70`); el password nunca se lee de la DB.
 - **Catch que devuelven default / carreras:** no se encontró ninguno que oculte el error principal. Los `catch` de `runAdminMutation`/`runAdminAction` hacen rollback y re-lanzan o devuelven un código explícito (`admin-mutation.ts:208-217,301-318`); `purgeExpiredTokens` loguea `email.token.purge_failed` y continúa (limpieza auxiliar, no enmascara el envío). No hay `setTimeout`/retry para esquivar carreras: la concurrencia se resuelve con `FOR UPDATE` + `UNIQUE` + `SKIP LOCKED` y se prueba en paralelo (`email-templates-data.test.ts`, `order-email-events.test.ts`).
@@ -150,7 +187,7 @@ Mutation fresco en HEAD: reporte `reports/mutation/email.json` (19:02:22) poster
   - `tests/acceso/google-migration-0021.test.ts`: espera `0022` como última migración y hace `down` de `0022` antes del `down` de `0021`; el assert de rollback abortado sigue igual de estricto.
   - `tests/acceso/google-routes.contract.test.ts`: mueve el assert del copy de `emailPort` al default editable, con las mismas tres afirmaciones (`subject`, `{{createPasswordUrl}}`, `expira en {{expiresInMinutes}} minutos`). No afloja.
   - `tests/ops/tick-registry.test.mjs`: **extiende** la tabla con los dos tipos nuevos y `queryBudget`; no borra ni relaja asserts.
-  - `tests/admin/authz-matrix.test.ts`: agrega las 4 actions a la lista de cobertura; el test exige que **toda** action exportada esté en la matriz, así que sumar nombres es obligatorio, no una excepción.
+  - `tests/admin/authz-matrix.test.ts`: agrega las 5 actions a la lista de cobertura (incluida `restoreTemplateVersionAction`); el test exige que **toda** action exportada esté en la matriz, así que sumar nombres es obligatorio, no una excepción.
   - `tests/checkout/order-access.test.ts` y `tests/checkout/refund-state-email.test.ts`: diffs aditivos (token de correo y `resolveTemplate`/`renderEmail`), sin quitar asserts.
 
 ---
@@ -198,13 +235,13 @@ Deuda nueva/confirmada en apply:
 
 ## Veredicto final
 
-**NO APTO para archivar**, con alcance acotado:
+**APTO PARA ARCHIVAR** (re-verificado en `3cad732`):
 
-- **No hay BLOQUEANTES ni ALTOS.** Seguridad (credenciales, token, authz, rate limit, SMTP sin valores), migración `0022` (up/down real, trigger, constraints, grants de versiones), outbox/worker, MIME, dispatcher y mutation están verificados y verdes.
-- **Falta cerrar AC-EM-08 (PARCIAL):** cablear la restauración de una versión del historial (snapshot → publicar con `restoredFromVersion`) o enmendar el AC con aprobación del dev.
-- **AC-EM-22** queda documentado y **pendiente de firma del dev** (DNS/mail-tester): no es un defecto de código, pero no se cuenta como cumplido.
-
-Cuando H-01 se cierre (o se enmiende el AC), el veredicto pasa a **APTO PARA ARCHIVAR**: las 23 ACs `CUMPLE` restantes están verdes, AC-EM-22 queda documentado y las suites/gates reproducen los resultados de la sección (c).
+- **No hay BLOQUEANTES ni ALTOS.** Seguridad (credenciales, token, authz, rate limit, SMTP sin valores), migración `0022` (up/down real, trigger, constraints, grants de versiones), outbox/worker, MIME, dispatcher y mutation siguen verificados y verdes.
+- **AC-EM-08 quedó CUMPLE y H-01 CERRADO en `3cad732`:** la restauración lee el snapshot server-side dentro de la TX, verifica `expectedVersion` antes de escribir (409 sin escritura), publica `change_kind='publish'` + `restored_from_version`, audita sin asunto/cuerpo, revalida solo en éxito y pasa por authz 401/403. Los tests nuevos son de nivel 3 real (sin decorativos): 6/6 verdes (5 ejercitan PG real; el 401 no toca DB) y 0 skips en el archivo de casos de uso.
+- **AC-EM-22** sigue **MANUAL DEL DEV**: documentado, pendiente de firma (DNS/mail-tester); no es defecto de código y no se cuenta como cumplido.
+- **Quedan abiertos dos BAJOS nuevos** que no bloquean archivar: H-09 (`publish` todavía acepta `restoredFromVersion` del cliente; pre-existente y sancionado por `design.md`) y H-10 (flake del test de concurrencia del data layer, archivo ajeno al diff). Recomendados antes de la próxima feature de Admin, no antes de archivar.
+- La aprobación del dev en el recibo (`sdd-gate.mjs approve`) sigue **PENDIENTE**; archivar no la sustituye.
 
 ---
 
