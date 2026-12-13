@@ -2,12 +2,18 @@ import "server-only";
 import type { Pool, PoolClient } from "pg";
 import { CONFIG_MISSING } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
+import type { StoreCurrency } from "../../../lib/currency/store-currency";
+import { loadStoreCurrencyConfig } from "../../../lib/currency/store-currency-availability";
 
 /** Valores de `store_settings` que Admin muestra/edita (AC-CFG-1/2) + tasa FX vigente. */
 export type ConfigOverview = {
   lowStockThreshold: number;
   supportEmail: string | null;
   supportWhatsapp: string | null;
+  /** Moneda por defecto guardada (AC-MR-43); puede no ser vendible hoy. */
+  defaultCurrency: StoreCurrency;
+  /** Monedas cobrables ahora (riel habilitado + bloqueo de release). */
+  sellableCurrencies: StoreCurrency[];
   priceRoundingStep: string;
   resellerDiscountPct: string;
   minMarginPct: string;
@@ -24,6 +30,7 @@ type SettingsRow = {
   low_stock_threshold: number;
   support_email: string | null;
   support_whatsapp: string | null;
+  default_currency: StoreCurrency;
   price_rounding_step: string;
   reseller_discount_pct: string;
   min_margin_pct: string;
@@ -37,6 +44,7 @@ type FxRow = { rate: string; created_at: string };
 const SETTINGS_SELECT = `SELECT low_stock_threshold,
        support_email::text AS support_email,
        support_whatsapp,
+       default_currency,
        price_rounding_step::text AS price_rounding_step,
        reseller_discount_pct::text AS reseller_discount_pct,
        min_margin_pct::text AS min_margin_pct,
@@ -60,11 +68,14 @@ export async function readConfigOverview(
       LIMIT 1`,
   );
   const rate = fx.rows[0] ?? null;
+  const currency = await loadStoreCurrencyConfig(db);
 
   return {
     lowStockThreshold: row.low_stock_threshold,
     supportEmail: row.support_email,
     supportWhatsapp: row.support_whatsapp,
+    defaultCurrency: row.default_currency,
+    sellableCurrencies: currency.sellable,
     priceRoundingStep: row.price_rounding_step,
     resellerDiscountPct: row.reseller_discount_pct,
     minMarginPct: row.min_margin_pct,
@@ -134,5 +145,30 @@ export async function updateSupportContact(
       email: updated.rows[0].support_email,
       whatsapp: updated.rows[0].support_whatsapp,
     },
+  };
+}
+
+/**
+ * AC-MR-43/AC-CFG-4: default de moneda editable por el Admin. La moneda guardada
+ * puede no ser vendible hoy; el default efectivo resuelve el fallback (D10).
+ */
+export async function updateDefaultCurrency(
+  client: PoolClient,
+  value: StoreCurrency,
+  actorId: string,
+): Promise<{ before: StoreCurrency; after: StoreCurrency }> {
+  const beforeRow = await client.query<{ default_currency: StoreCurrency }>(
+    `SELECT default_currency FROM store_settings WHERE id = true FOR UPDATE`,
+  );
+  const updated = await client.query<{ default_currency: StoreCurrency }>(
+    `UPDATE store_settings
+        SET default_currency = $1, updated_by = $2
+      WHERE id = true
+      RETURNING default_currency`,
+    [value, actorId],
+  );
+  return {
+    before: beforeRow.rows[0].default_currency,
+    after: updated.rows[0].default_currency,
   };
 }
