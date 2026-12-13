@@ -5,6 +5,7 @@
     "typecheck": "npx tsc --noEmit",
     "lint": "npm run lint",
     "arch": "node .cursor/scripts/sdd/arch-guard.mjs src",
+    "build": "npm run build",
     "unit": "npm run test:unit",
     "test:vemper": "node scripts/run-vemper-tests.mjs",
     "test:pg": "npm run test:pg",
@@ -21,6 +22,6 @@
   "budget": {
     "maxLines": 400,
     "maxMinutes": 15,
-    "_maxMinutes": "12 gates con BD real. Medido 9m49s (2026-12-08): 10 min dejaba 11 s de margen y cualquier corrida lenta daba rojo falso. Si se supera 15 min, mover las 5 suites a un gate test:db aparte (spec infra-pg-tests)."
+    "_maxMinutes": "12 gates con BD real. Medido 9m49s (2026-12-08) + build ~20 s frío/~7 s caliente (B-5). 10 min dejaba 11 s de margen y cualquier corrida lenta daba rojo falso; 15 min cubre el build. Si se supera 15 min, mover las 5 suites a un gate test:db aparte (spec infra-pg-tests)."
   }
 }

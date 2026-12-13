@@ -8,6 +8,10 @@ import { SupportChannelsSection } from "@/features/support/components/support-ch
 import { getSupportContact } from "@/features/entrega/data/settings";
 import { getPool } from "@/lib/db/pool";
 
+// El contacto de soporte se lee de `store_settings` en cada request: sin esto el build
+// prerenderiza la página y exige BD (B-5 / D-2). También evita congelar el contacto en el HTML.
+export const dynamic = "force-dynamic";
+
 export default async function SupportPage() {
   const {
     cartCount,
