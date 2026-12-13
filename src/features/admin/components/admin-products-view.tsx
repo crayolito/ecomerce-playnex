@@ -1,218 +1,152 @@
 "use client";
 
-import type { ColumnDef } from "@tanstack/react-table";
-import Image from "next/image";
-import { useCallback, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useState, useTransition } from "react";
 import { AlertModal } from "@/components/alert-modal";
 import { toast } from "@/components/toast";
-import { formatVariantPrice } from "@/features/product-detail/lib/format-variant-price";
-import {
-  adminMocks,
-  productEstadoLabel,
-  supplierNameById,
-} from "../../../../data/admin";
-import type {
-  AdminProductEstado,
-  AdminProductRow,
-} from "../../../../data/admin.types";
-import { arrIncludesSome } from "../lib/facet-filter";
-import {
-  ADMIN_CTA_CLASS,
-  ADMIN_INPUT_CLASS,
-  ADMIN_PAGE_CLASS,
-  ADMIN_SECONDARY_CTA_CLASS,
-} from "../lib/admin-ui";
-import { AdminDrawer } from "./admin-drawer";
-import { ProductEstadoBadge } from "./admin-estado-badge";
-import { DataTable } from "./data-table";
+import { defaultTitleForCode } from "@/lib/errors/codes";
+import { deleteProductAction } from "../actions/product-actions";
+import type { AdminPage, CategoryRowDTO, ProductRowDTO } from "../data/catalog-admin-ops";
+import { ADMIN_CTA_CLASS, ADMIN_PAGE_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import { ConfigAlert } from "./admin-config-cards";
+import { AdminProductDrawer } from "./admin-product-drawer";
+import { AdminProductFilters, type ProductFilters } from "./admin-product-filters";
+import { AdminProductsTable } from "./admin-product-table";
 
-type ProductFormState = {
-  id: string | null;
-  name: string;
-  category: string;
-  imageSrc: string;
-  imageAlt: string;
-  variantCount: number;
-  precioBaseCentavos: number;
-  estado: AdminProductEstado;
-  supplierId: string | null;
-};
+type Drawer = { row: ProductRowDTO | null } | null;
 
-const EMPTY_FORM: ProductFormState = {
-  id: null,
-  name: "",
-  category: "",
-  imageSrc: "/placeholders/product-gift.svg",
-  imageAlt: "Producto",
-  variantCount: 1,
-  precioBaseCentavos: 1000,
-  estado: "borrador",
-  supplierId: null,
-};
+function errorLine(error: { code: string; correlationId: string }): string {
+  return `${error.code}: ${defaultTitleForCode(error.code)} · ref. ${error.correlationId}`;
+}
 
-const ESTADOS: AdminProductEstado[] = ["activo", "borrador", "agotado"];
-
-type StubProps = {
-  initial: unknown;
-  categories: unknown[];
-  filters: { q: string; status: string; category: string };
+/**
+ * AC-PROD-01..13 — listado real con filtros server-side (URL), paginación offset,
+ * alta/edición en drawer y archivo con confirmación. Sin precio, proveedor, SKU,
+ * stock ni acciones masivas (D2/D3).
+ */
+export function AdminProductsView({
+  initial,
+  categories,
+  filters,
+  cloudName,
+}: {
+  initial: AdminPage<ProductRowDTO>;
+  categories: CategoryRowDTO[];
+  filters: ProductFilters;
   cloudName: string | null;
-};
+}) {
+  const router = useRouter();
+  const [drawer, setDrawer] = useState<Drawer>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ProductRowDTO | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
 
-export function AdminProductsView(_props: StubProps) {
-  const [rows, setRows] = useState<AdminProductRow[]>(() => [
-    ...adminMocks.products,
-  ]);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [form, setForm] = useState<ProductFormState>(EMPTY_FORM);
-  const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(
-    null,
+  const pushList = useCallback(
+    (next: ProductFilters, page: number) => {
+      const params = new URLSearchParams();
+      if (next.q.trim() !== "") params.set("q", next.q.trim());
+      if (next.status !== "") params.set("status", next.status);
+      if (next.category !== "" && next.category !== "all") params.set("category", next.category);
+      if (page > 1) params.set("page", String(page));
+      const query = params.toString();
+      router.push(query === "" ? "/admin/productos" : `/admin/productos?${query}`);
+    },
+    [router],
   );
 
-  const categories = useMemo(() => {
-    const set = new Set(rows.map((r) => r.category));
-    return [...set].sort();
-  }, [rows]);
-
-  const openCreate = useCallback(() => {
-    setForm(EMPTY_FORM);
-    setDrawerOpen(true);
-  }, []);
-
-  const openEdit = useCallback((row: AdminProductRow) => {
-    setForm({
-      id: row.id,
-      name: row.name,
-      category: row.category,
-      imageSrc: row.imageSrc,
-      imageAlt: row.imageAlt,
-      variantCount: row.variantCount,
-      precioBaseCentavos: row.precioBaseCentavos,
-      estado: row.estado,
-      supplierId: row.supplierId,
+  const confirmDelete = () => {
+    if (!deleteTarget) return;
+    startTransition(async () => {
+      const result = await deleteProductAction({ id: deleteTarget.id });
+      if (!result.ok) {
+        setActionError(errorLine(result.error));
+        setDeleteTarget(null);
+        return;
+      }
+      toast.success("Producto archivado");
+      setDeleteTarget(null);
+      router.refresh();
     });
-    setDrawerOpen(true);
-  }, []);
+  };
 
-  const saveForm = useCallback(() => {
-    if (!form.name.trim() || !form.category.trim()) {
-      toast.error("Nombre y categoría son obligatorios");
-      return;
-    }
-    if (form.id) {
-      setRows((prev) =>
-        prev.map((row) =>
-          row.id === form.id
-            ? {
-                ...row,
-                name: form.name.trim(),
-                category: form.category.trim(),
-                imageSrc: form.imageSrc,
-                imageAlt: form.imageAlt,
-                variantCount: form.variantCount,
-                precioBaseCentavos: form.precioBaseCentavos,
-                estado: form.estado,
-                supplierId: form.supplierId,
-              }
-            : row,
-        ),
-      );
-      toast.success("Producto actualizado");
-    } else {
-      const id = `prod-admin-${Date.now()}`;
-      setRows((prev) => [
-        {
-          id,
-          name: form.name.trim(),
-          category: form.category.trim(),
-          imageSrc: form.imageSrc,
-          imageAlt: form.imageAlt || form.name.trim(),
-          variantCount: form.variantCount,
-          precioBaseCentavos: form.precioBaseCentavos,
-          estado: form.estado,
-          supplierId: form.supplierId,
-        },
-        ...prev,
-      ]);
-      toast.success("Producto creado");
-    }
-    setDrawerOpen(false);
-  }, [form]);
+  return (
+    <main data-testid="admin-products" className={ADMIN_PAGE_CLASS}>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">Productos</h1>
+          <p className="text-sm text-muted tabular-nums">
+            {initial.total} producto(s) · página {initial.page} de {initial.totalPages}
+          </p>
+        </div>
+        <button type="button" onClick={() => setDrawer({ row: null })} className={ADMIN_CTA_CLASS}>
+          Nuevo producto
+        </button>
+      </header>
 
-  const columns = useMemo<ColumnDef<AdminProductRow, unknown>[]>(
-    () => [
-      {
-        id: "image",
-        accessorKey: "imageSrc",
-        enableSorting: false,
-        header: "Img",
-        meta: { card: "hidden", label: "Imagen" },
-        cell: ({ row }) => (
-          <Image
-            src={row.original.imageSrc}
-            alt={row.original.imageAlt}
-            width={40}
-            height={40}
-            className="h-10 w-10 rounded-lg bg-bg object-cover"
+      {actionError ? <ConfigAlert tone="error">{actionError}</ConfigAlert> : null}
+
+      <AdminProductFilters
+        initial={filters}
+        categories={categories}
+        onApply={(next) => pushList(next, 1)}
+      />
+
+      {initial.items.length > 0 ? (
+        <>
+          <AdminProductsTable
+            items={initial.items}
+            onEdit={(row) => setDrawer({ row })}
+            onArchive={(row) => setDeleteTarget(row)}
           />
-        ),
-      },
-      {
-        id: "name",
-        accessorKey: "name",
-        header: "Nombre",
-        meta: { card: "primary", label: "Nombre" },
-        cell: ({ row }) => (
-          <span className="font-medium">{row.original.name}</span>
-        ),
-      },
-      {
-        id: "category",
-        accessorKey: "category",
-        header: "Categoría",
-        meta: { card: "secondary", label: "Categoría" },
-        filterFn: arrIncludesSome,
-      },
-      {
-        id: "variantCount",
-        accessorKey: "variantCount",
-        header: "Variantes",
-        meta: { card: "secondary", label: "Variantes" },
-        cell: ({ row }) => (
-          <span className="tabular-nums">{row.original.variantCount}</span>
-        ),
-      },
-      {
-        id: "precioBaseCentavos",
-        accessorKey: "precioBaseCentavos",
-        header: "Precio base",
-        meta: { card: "secondary", label: "Precio base" },
-        cell: ({ row }) => (
-          <span className="tabular-nums">
-            {formatVariantPrice(row.original.precioBaseCentavos, "USD")}
-          </span>
-        ),
-      },
-      {
-        id: "estado",
-        accessorKey: "estado",
-        header: "Estado",
-        meta: { card: "secondary", label: "Estado" },
-        filterFn: arrIncludesSome,
-        cell: ({ row }) => <ProductEstadoBadge estado={row.original.estado} />,
-      },
-      {
-        id: "supplierId",
-        accessorKey: "supplierId",
-        header: "Proveedor",
-        meta: { card: "secondary", label: "Proveedor" },
-        filterFn: arrIncludesSome,
-        cell: ({ row }) =>
-          supplierNameById(adminMocks.suppliers, row.original.supplierId),
-      },
-    ],
-    [],
-  );
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={initial.page <= 1}
+              onClick={() => pushList(filters, initial.page - 1)}
+              className={ADMIN_SECONDARY_CTA_CLASS}
+            >
+              Anterior
+            </button>
+            <button
+              type="button"
+              disabled={initial.page >= initial.totalPages}
+              onClick={() => pushList(filters, initial.page + 1)}
+              className={ADMIN_SECONDARY_CTA_CLASS}
+            >
+              Siguiente
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="rounded-xl border border-surface bg-surface px-3 py-8 text-center text-sm text-muted">
+          No hay productos con estos filtros.
+        </p>
+      )}
 
-  return <main data-testid="admin-products" className={ADMIN_PAGE_CLASS} />;
+      {drawer ? (
+        <AdminProductDrawer
+          key={drawer.row?.id ?? "create"}
+          row={drawer.row}
+          categories={categories}
+          cloudName={cloudName}
+          onClose={() => setDrawer(null)}
+          onSaved={(message) => {
+            toast.success(message);
+            setDrawer(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
+
+      <AlertModal
+        open={deleteTarget !== null}
+        title="Archivar producto"
+        description={`Se archiva “${deleteTarget?.title ?? ""}” (soft-delete). No se borra en duro ni afecta a otros productos.`}
+        confirmLabel="Archivar"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+      />
+      {pending ? <p role="status" aria-live="polite" className="sr-only">Archivando…</p> : null}
+    </main>
+  );
 }
