@@ -9,6 +9,7 @@ import {
   VARIANT_POLICY_VIOLATION,
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
+import { buildCoverUrl } from "../../category-listing/lib/cover-url";
 import { parseInputSchema } from "../../product-detail/lib/input-schema";
 import { AdminValidationError, type AdminActor, type MutationOutcome } from "./admin-mutation";
 import type {
@@ -233,14 +234,132 @@ export async function setProductCover(c: PoolClient, input: ProductCover): Promi
   return { entityId: input.productId, before: previous.rows[0] ?? null, after, data: after };
 }
 
-export function listProducts(db: Pick<Pool, "query">, page: number): Promise<AdminPage<Row>> {
-  return pageOf(
-    db,
-    page,
-    `SELECT count(*)::text AS total FROM products WHERE deleted_at IS NULL`,
-    `SELECT ${PRODUCT_COLUMNS} FROM products WHERE deleted_at IS NULL
-     ORDER BY position, lower(title), id LIMIT $1 OFFSET $2`,
+export type ProductRowDTO = {
+  id: string;
+  title: string;
+  slug: string;
+  status: "active" | "hidden";
+  categoryId: string | null;
+  categoryName: string | null;
+  isFeatured: boolean;
+  position: number;
+  description: string | null;
+  requirements: string | null;
+  instructions: string | null;
+  variantCount: number;
+  coverSrc: string | null;
+  updatedAt: string;
+};
+
+export type ProductListInput = {
+  page: number;
+  q?: string;
+  status?: "active" | "hidden";
+  category?: "all" | "none" | string;
+};
+
+/** `category=none` incluye los productos cuya categoría fue borrada (el JOIN deja `c.id` NULL). */
+function productWhere(input: ProductListInput): { where: string; params: unknown[] } {
+  const clauses = ["p.deleted_at IS NULL"];
+  const params: unknown[] = [];
+  if (input.q) {
+    params.push(input.q);
+    clauses.push(
+      `(strpos(lower(p.title), lower($${params.length})) > 0 OR strpos(lower(p.slug), lower($${params.length})) > 0)`,
+    );
+  }
+  if (input.status) {
+    params.push(input.status);
+    clauses.push(`p.status = $${params.length}`);
+  }
+  if (input.category && input.category !== "all") {
+    if (input.category === "none") {
+      clauses.push("c.id IS NULL");
+    } else {
+      params.push(input.category);
+      clauses.push(`p.category_id = $${params.length}`);
+    }
+  }
+  return { where: clauses.join(" AND "), params };
+}
+
+type ProductListRow = {
+  id: string;
+  title: string;
+  slug: string;
+  status: "active" | "hidden";
+  categoryId: string | null;
+  categoryName: string | null;
+  isFeatured: boolean;
+  position: number;
+  description: string | null;
+  requirements: string | null;
+  instructions: string | null;
+  variantCount: number;
+  coverPublicId: string | null;
+  coverVersion: number | null;
+  updatedAt: string;
+};
+
+/** DTO de lista: sin `list_price`, costos, proveedor ni stock (D2/D3). */
+export async function listProducts(
+  db: Pick<Pool, "query">,
+  input: ProductListInput,
+): Promise<AdminPage<ProductRowDTO>> {
+  const { where, params } = productWhere(input);
+  const count = await db.query<{ total: string }>(
+    `SELECT count(*)::text AS total FROM products p
+     LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+     WHERE ${where}`,
+    params,
   );
+  const total = Number(count.rows[0].total);
+  const totalPages = Math.max(1, Math.ceil(total / ADMIN_PAGE_SIZE));
+  const page = Math.min(Math.max(1, input.page), totalPages);
+  const rows = await db.query<ProductListRow>(
+    `SELECT p.id, p.title, p.slug, p.status,
+            p.category_id AS "categoryId", c.name AS "categoryName",
+            p.is_featured AS "isFeatured", p.position,
+            p.description, p.requirements, p.instructions,
+            (SELECT count(*)::int FROM product_variants v
+              WHERE v.product_id = p.id AND v.deleted_at IS NULL) AS "variantCount",
+            img.public_id AS "coverPublicId", img.version AS "coverVersion",
+            p.updated_at::text AS "updatedAt"
+     FROM products p
+     LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+     LEFT JOIN LATERAL (
+       SELECT public_id, version FROM product_images
+       WHERE product_id = p.id AND is_cover LIMIT 1
+     ) img ON true
+     WHERE ${where}
+     ORDER BY p.position, lower(p.title), p.id
+     LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, ADMIN_PAGE_SIZE, (page - 1) * ADMIN_PAGE_SIZE],
+  );
+  return {
+    items: rows.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      slug: row.slug,
+      status: row.status,
+      categoryId: row.categoryId,
+      categoryName: row.categoryName,
+      isFeatured: row.isFeatured,
+      position: row.position,
+      description: row.description,
+      requirements: row.requirements,
+      instructions: row.instructions,
+      variantCount: row.variantCount,
+      coverSrc: row.coverPublicId
+        ? buildCoverUrl(process.env.CLOUDINARY_CLOUD_NAME, row.coverPublicId, row.coverVersion)
+        : null,
+      updatedAt: row.updatedAt,
+    })),
+    page,
+    pageSize: ADMIN_PAGE_SIZE,
+    total,
+    totalPages,
+  };
 }
 
 // ---------------------------------------------------------------------------

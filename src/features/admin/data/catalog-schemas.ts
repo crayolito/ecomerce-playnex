@@ -50,6 +50,17 @@ export const idSchema = z.strictObject({ id: uuid });
 
 export const pageSchema = z.strictObject({ page: z.number().int().min(1).max(500).default(1) });
 
+/**
+ * Listado de productos con filtros server-side (AC-PROD-02). `q` se compara con `strpos`, no con
+ * `LIKE`: `%`/`_` del usuario son texto literal, nunca comodines.
+ */
+export const productListSchema = z.strictObject({
+  page: z.number().int().min(1).max(500).default(1),
+  q: z.string().trim().min(1).max(120).optional(),
+  status: z.enum(["active", "hidden"]).optional(),
+  category: z.union([z.literal("all"), z.literal("none"), uuid]).optional(),
+});
+
 // ---- A2 productos -----------------------------------------------------------
 
 const productFields = {
