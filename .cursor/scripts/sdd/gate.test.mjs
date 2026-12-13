@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const EXPLORE_OK = '# e\n## Memoria previa consultada\n- sin resultados\n## Blast radius (codegraph)\n- sin .codegraph/\n## Propiedades del cambio\n- ok\n';
 const PATHS = {
   specRequired: {
-    paths: ['src/**/wallet/**', 'src/**/*.cron.ts'],
+    paths: ['src/**/wallet/**', 'src/**/*.cron.ts', 'next.config.*'],
     diffPatterns: [{ regex: '@Cron\\(', reason: 'job periódico' }],
   },
   specsDir: 'specs',
@@ -200,6 +200,16 @@ test('glob demasiado ancho (src/**) → no cubre y rechaza nombrándolo', () => 
   const p = r.gate('pre-commit');
   assert.equal(p.status, 1);
   assert.match(p.stderr, /demasiado anchos|ninguna specs/);
+  r.done();
+});
+
+test('path literal en la raíz cubre aunque tenga 1 segmento (next.config.ts)', () => {
+  const r = mkRepo();
+  r.write('next.config.ts', 'export default {};\n');
+  r.approveSpec('f', ['next.config.ts']);
+  r.g('add', '-A');
+  const p = r.gate('pre-commit');
+  assert.equal(p.status, 0, p.stderr);
   r.done();
 });
 

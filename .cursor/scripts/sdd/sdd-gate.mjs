@@ -103,7 +103,11 @@ function specApproved(specText) {
   return !!m && m[2] === specDigest(specText);
 }
 function tooBroad(glob) {
-  // Un glob de scope necesita >=2 segmentos literales (sin comodines): "src/**" no acota nada.
+  // Un path literal (sin comodines) es preciso aunque viva en la raíz: "next.config.ts"
+  // acota a UN archivo, no es ancho. El umbral de 2 segmentos literales aplica solo a
+  // globs con comodines, donde 1 segmento no acota nada ("src/**").
+  const hasWildcard = /[*?]/.test(glob);
+  if (!hasWildcard) return false;
   const literals = glob.split("/").filter((seg) => seg && !/[*?]/.test(seg));
   return literals.length < 2;
 }

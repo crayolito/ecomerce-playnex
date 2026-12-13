@@ -135,7 +135,7 @@ Opt-out Vitest: prototipo; verify = `npm run build` + smoke DEMO10 + asserts est
 - `src/features/cart-view/components/order-summary.tsx`
 - `src/features/cart-view/components/cart-bottom-bar.tsx`
 - `src/features/cart-view/components/cart-view-client.tsx`
-- `package.json` (script smoke opcional)
+- package.json
 - `specs/checkout-ui/**`
 - `src/lib/currency/money.ts`
 - `tests/checkout/**`
@@ -145,10 +145,14 @@ Opt-out Vitest: prototipo; verify = `npm run build` + smoke DEMO10 + asserts est
 ## Aprobación
 
 ```
-Aprobado por dev: PENDIENTE
 Gate: PENDIENTE — sellar solo con `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/checkout-ui` (lo hace el DEV, no el agente)
 ```
 
 > **Enmienda 1 (2026-12-10) — fundida desde `specs/checkout-ui/ENMIENDA-01-sello.md` (auditoría A-02; APROBADA por el dev, se funde como enmienda).** La spec no tenía línea `Aprobado por dev` y el gate la trataba como no aprobada: se deja el estado explícito **PENDIENTE** en el formato vigente. El sello real lo emite **solo el DEV**; esta sesión de enmiendas **no sella** nada.
 
 > El DEV sella con: `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/checkout-ui`
+
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
+
+Aprobado por dev: 2026-12-13 sha256:aaece54378e9

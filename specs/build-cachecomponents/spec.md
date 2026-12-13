@@ -7,11 +7,11 @@
 
 ## Paths en scope
 
-- `next.config.ts` (quitar 2 líneas)
-- `src/app/(shop)/soporte/page.tsx` (1 línea: render dinámico; ver §6 D-2)
-- `.cursor/scripts/sdd/build-config-guard.test.mjs` (nuevo: guard test)
-- `.cursor/sdd.receipt.json` (gate `build`)
-- `specs/build-cachecomponents/**`
+- next.config.ts
+- src/app/(shop)/soporte/page.tsx
+- .cursor/scripts/sdd/build-config-guard.test.mjs
+- .cursor/sdd.receipt.json
+- specs/build-cachecomponents/**
 
 > Nada de pagos, órdenes, auth ni esquema. El contrato de las 26 rutas y las 14 páginas **no cambia**:
 > el cambio solo devuelve `runtime`/`dynamic` a su semántica clásica.
@@ -258,6 +258,9 @@ Reglas siempre activas presentes en contexto: `constitution.mdc`, `sdd-workflow.
 `explore-first.mdc`, `project.mdc`, `codegraph.mdc`, `engram.mdc`, `AGENTS.md`.
 Skill: `.cursor/skills/nextjs-reference/SKILL.md` + `references/cache-render.md`.
 
-**Aprobación DEV: PENDIENTE** — D-1…D-5 registradas arriba; esta sesión **no** ejecuta `sdd-gate approve` ni escribe el sello.
+> **Constancia (2026-12-13):** el commit `7ebbe42` de `feat/build-cachecomponents` entró con bypass porque
+> `## Paths en scope` traía anotaciones inline en los globs y el gate rechazaba `next.config.ts`. Con los
+> paths pelados y el fix de `tooBroad` (un path literal en la raíz es preciso, no ancho), el gate pre-push
+> lo cubre: `spec-required cubierto por: build-cachecomponents`. Sin cambios de código de la app.
 
-Aprobado por dev: 2026-12-12 sha256:60dca2bd98a9
+Aprobado por dev: 2026-12-13 sha256:eb43dc3516f7

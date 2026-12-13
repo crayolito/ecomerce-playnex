@@ -44,7 +44,7 @@
 
 ---
 
-## Blast radius
+## Blast radius (codegraph)
 
 | Símbolo / path | Impacto | Tests |
 |---|---|---|
@@ -94,3 +94,6 @@
 ## Conclusión explore
 
 Ruta mediana: explore → spec → apply → verify. Sin propose/design/tasks aparte (plan ya fija AccountStep apilado, DEMO10, Order.email). Conformidad elevada; tokens existentes.
+
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
