@@ -62,7 +62,7 @@ async function ProductsData({ searchParams }: { searchParams: SearchParams }) {
   return (
     <AdminProductsView
       initial={products.data}
-      categories={categories.ok ? categories.data.items : []}
+      categoryPage={categories.ok ? categories.data : null}
       filters={{ q, status, category }}
       cloudName={process.env.CLOUDINARY_CLOUD_NAME ?? null}
     />
