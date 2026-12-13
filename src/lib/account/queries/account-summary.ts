@@ -50,6 +50,8 @@ type SettingsRow = {
   email: string;
   phone: string | null;
   email_verified_at: Date | string | null;
+  has_password: boolean;
+  google_linked: boolean;
 };
 
 /** Lectura de `/cuenta/ajustes` (AC-P9): correo solo lectura, sin rol ni estado. */
@@ -58,9 +60,17 @@ export async function loadAccountSettings(
   userId: string,
 ): Promise<AccountSettingsDTO | null> {
   const result = await db.query<SettingsRow>(
-    `SELECT full_name, email::text AS email, phone, email_verified_at
-       FROM users
-      WHERE id = $1 AND deleted_at IS NULL`,
+    `SELECT u.full_name,
+            u.email::text AS email,
+            u.phone,
+            u.email_verified_at,
+            (u.password_hash IS NOT NULL) AS has_password,
+            EXISTS (
+              SELECT 1 FROM user_identities i
+               WHERE i.user_id = u.id AND i.provider = 'google'
+            ) AS google_linked
+       FROM users u
+      WHERE u.id = $1 AND u.deleted_at IS NULL`,
     [userId],
   );
   const row = result.rows[0];
@@ -70,5 +80,7 @@ export async function loadAccountSettings(
     email: row.email,
     phone: row.phone,
     emailVerified: row.email_verified_at != null,
+    hasPassword: row.has_password,
+    googleLinked: row.google_linked,
   };
 }

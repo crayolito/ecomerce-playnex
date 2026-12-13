@@ -60,6 +60,9 @@ export type AccountSettingsDTO = {
   email: string;
   phone: string | null;
   emailVerified: boolean;
+  /** AC-SES-3: la UI nunca recibe el hash, solo si existe contraseña. */
+  hasPassword: boolean;
+  googleLinked: boolean;
 };
 
 /** Ítem entregado con contenido digital (AC-P5). El contenido NO viaja acá. */

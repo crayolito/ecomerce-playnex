@@ -84,6 +84,10 @@ function RequestResetForm() {
           className={inputClass}
         />
       </div>
+      <p className="text-xs text-muted">
+        ¿Te registraste con Google? Usá el botón «Continuar con Google» en el
+        inicio de sesión.
+      </p>
       <TurnstileSlot
         onToken={setTurnstileToken}
         showError={errorMessage === "CAPTCHA_FAILED"}
@@ -165,6 +169,10 @@ function CompleteResetForm({ token }: { token: string }) {
         />
         <p className="text-xs text-muted">Entre 8 y 128 caracteres.</p>
       </div>
+      <p className="text-xs text-muted">
+        ¿Te registraste con Google? Usá el botón «Continuar con Google» en el
+        inicio de sesión.
+      </p>
       <div className="flex flex-col gap-1.5">
         <label htmlFor={repeatId} className="text-sm font-medium text-text">
           Repetí la contraseña

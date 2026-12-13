@@ -30,7 +30,7 @@ export type LoginDeps = {
 };
 
 type UserRow = {
-  id: string; email: string; password_hash: string; role: string; status: string; deleted_at: Date | string | null;
+  id: string; email: string; password_hash: string | null; role: string; status: string; deleted_at: Date | string | null;
 };
 
 function normalizeEmail(email: string): string { return email.trim().toLowerCase(); }
@@ -72,7 +72,14 @@ export async function login(input: LoginInput, deps: LoginDeps = {}): Promise<Lo
   const verify = deps.verifyPasswordFn ?? verifyPassword;
   const user = await findUser(emailNorm, pool);
 
-  if (!user || user.deleted_at != null || user.status !== "active" || !isSessionRole(user.role)) {
+  if (
+    !user ||
+    user.deleted_at != null ||
+    user.status !== "active" ||
+    !isSessionRole(user.role) ||
+    // Cuenta solo-Google: mismo INVALID_CREDENTIALS, sin revelar el método.
+    !user.password_hash
+  ) {
     logSecurityEvent({ type: "login_failed", correlationId, ip, userId: user?.id, code: INVALID_CREDENTIALS });
     return failCredentials(correlationId);
   }

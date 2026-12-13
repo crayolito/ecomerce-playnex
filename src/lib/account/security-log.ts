@@ -15,7 +15,14 @@ export type SecurityEventType =
   | "register_existing"
   | "captcha_failed"
   | "authz_denied"
-  | "rate_limited";
+  | "rate_limited"
+  | "oauth_start"
+  | "oauth_callback_failed"
+  | "oauth_login"
+  | "google_linked"
+  | "google_unlinked"
+  | "google_replaced"
+  | "google_registered";
 
 export type SecurityEventInput = {
   type: SecurityEventType;

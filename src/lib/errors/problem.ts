@@ -7,12 +7,15 @@ export class BusinessError extends Error implements AccesoError {
   readonly correlationId: string;
   readonly detail: string;
   readonly fields?: Record<string, string[]>;
+  /** Solo `RATE_LIMITED`: segundos para `Retry-After` (AC-SEG-3). */
+  readonly retryAfterSec?: number;
 
   constructor(
     code: string,
     detail?: string,
     correlationId: string = newCorrelationId(),
     fields?: Record<string, string[]>,
+    retryAfterSec?: number,
   ) {
     const title = defaultTitleForCode(code);
     super(detail ?? title);
@@ -21,6 +24,7 @@ export class BusinessError extends Error implements AccesoError {
     this.correlationId = correlationId;
     this.detail = detail ?? title;
     if (fields && Object.keys(fields).length > 0) this.fields = fields;
+    if (retryAfterSec !== undefined) this.retryAfterSec = retryAfterSec;
   }
 }
 

@@ -16,7 +16,7 @@ import {
   resetIpSpec,
 } from "../../../lib/account/rate-limit-keys";
 import { logSecurityEvent } from "../../../lib/account/security-log";
-import { resetPasswordUrl } from "../../../lib/account/links";
+import { loginUrl, resetPasswordUrl } from "../../../lib/account/links";
 import { consumeUserToken } from "../../../lib/account/tokens/consume-user-token";
 import { issueUserToken } from "../../../lib/account/tokens/issue-user-token";
 import { getPool } from "../../../lib/db/pool";
@@ -82,7 +82,15 @@ export async function requestPasswordReset(
 
   const client = await pool.connect();
   let target:
-    | { userId: string; email: string; fullName: string | null; plaintext: string; tokenId: string }
+    | {
+        userId: string;
+        email: string;
+        fullName: string | null;
+        plaintext: string;
+        tokenId: string;
+        passwordHash: string | null;
+        googleLinked: boolean;
+      }
     | null = null;
   try {
     await client.query("BEGIN");
@@ -90,14 +98,19 @@ export async function requestPasswordReset(
       id: string;
       email: string;
       full_name: string | null;
+      password_hash: string | null;
+      google_linked: boolean;
     }>(
-      `SELECT id, email, full_name
-         FROM users
-        WHERE lower(email::text) = lower($1)
-          AND deleted_at IS NULL
-          AND anonymized_at IS NULL
-          AND status = 'active'
-        FOR UPDATE`,
+      `SELECT u.id, u.email::text AS email, u.full_name, u.password_hash,
+              (i.id IS NOT NULL) AS google_linked
+         FROM users u
+         LEFT JOIN user_identities i
+           ON i.user_id = u.id AND i.provider = 'google'
+        WHERE lower(u.email::text) = lower($1)
+          AND u.deleted_at IS NULL
+          AND u.anonymized_at IS NULL
+          AND u.status = 'active'
+        FOR UPDATE OF u`,
       [input.email],
     );
     const row = found.rows[0];
@@ -115,6 +128,8 @@ export async function requestPasswordReset(
           fullName: row.full_name,
           plaintext: token.plaintext,
           tokenId: token.tokenId,
+          passwordHash: row.password_hash,
+          googleLinked: row.google_linked,
         };
       }
     }
@@ -132,23 +147,43 @@ export async function requestPasswordReset(
 
   logSecurityEvent({ type: "password_reset_requested", correlationId, userId: target?.userId ?? null, ip: input.ip });
 
-  if (!target) return;
+  // AC-REC-5: la respuesta no espera al SMTP. Misma rama para existente y
+  // Google-only; el correo inexistente no encola nada. Sin `return` temprano.
+  if (target) {
+    const googleOnly = target.passwordHash === null && target.googleLinked;
+    const message = googleOnly
+      ? {
+          template: "cuenta.google_only" as const,
+          to: target.email,
+          variables: {
+            fullName: target.fullName ?? "",
+            loginUrl: loginUrl(),
+            createPasswordUrl: resetPasswordUrl(target.plaintext),
+            expiresInMinutes: 30,
+          },
+          correlationId,
+          idempotencyKey: `google_only:${target.userId}:${target.tokenId}`,
+        }
+      : {
+          template: "cuenta.password_reset" as const,
+          to: target.email,
+          variables: {
+            fullName: target.fullName ?? "",
+            resetUrl: resetPasswordUrl(target.plaintext),
+            expiresInMinutes: 30,
+          },
+          correlationId,
+          idempotencyKey: `password_reset:${target.userId}:${target.tokenId}`,
+        };
 
-  try {
-    const sent = await emailPort.send({
-      template: "cuenta.password_reset",
-      to: target.email,
-      variables: {
-        fullName: target.fullName ?? "",
-        resetUrl: resetPasswordUrl(target.plaintext),
-        expiresInMinutes: 30,
-      },
-      correlationId,
-      idempotencyKey: `password_reset:${target.userId}:${target.tokenId}`,
-    });
-    if (!sent.ok) logInternal("reset_email_not_sent", sent.code);
-  } catch (error) {
-    logInternal("reset_email_failed", error);
+    void emailPort
+      .send(message)
+      .then((sent) => {
+        if (!sent.ok) logInternal("reset_email_not_sent", sent.code);
+      })
+      .catch((error: unknown) => {
+        logInternal("reset_email_failed", error);
+      });
   }
 }
 
@@ -201,7 +236,9 @@ export async function completePasswordReset(
 
     const updated = await client.query<{ role: string }>(
       `UPDATE users
-          SET password_hash = $1, updated_at = now()
+          SET password_hash = $1,
+              email_verified_at = COALESCE(email_verified_at, now()),
+              updated_at = now()
         WHERE id = $2 AND deleted_at IS NULL
         RETURNING role`,
       [passwordHash, consumed.userId],

@@ -20,6 +20,17 @@ export type TransactionalEmailMessage =
       };
     }
   | {
+      /** Cuenta solo-Google (AC-REC-2/D-G2): informa el método y ofrece crear contraseña. */
+      template: "cuenta.google_only";
+      to: string;
+      variables: {
+        fullName: string;
+        loginUrl: string;
+        createPasswordUrl: string;
+        expiresInMinutes: number;
+      };
+    }
+  | {
       template: "cuenta.account_exists";
       to: string;
       variables: {
@@ -106,6 +117,8 @@ function subjectFor(template: TransactionalEmailMessage["template"]): string {
       return "Verificá tu email";
     case "cuenta.password_reset":
       return "Restablecer contraseña";
+    case "cuenta.google_only":
+      return "Tu cuenta usa Google";
     case "cuenta.account_exists":
       return "Ya tenés una cuenta";
     case "pagos.refund_state":
@@ -122,6 +135,8 @@ function renderText(message: TransactionalEmailMessage): string {
       return `Hola ${message.variables.fullName},\n\nVerificá: ${message.variables.verifyUrl}\nExpira en ${message.variables.expiresInHours}h.`;
     case "cuenta.password_reset":
       return `Hola ${message.variables.fullName},\n\nReset: ${message.variables.resetUrl}\nExpira en ${message.variables.expiresInMinutes} min.`;
+    case "cuenta.google_only":
+      return `Hola ${message.variables.fullName},\n\nTu cuenta usa Google. Entrá con el botón de Google: ${message.variables.loginUrl}\n\nSi querés crear una contraseña, usá este enlace de un solo uso: ${message.variables.createPasswordUrl}\nExpira en ${message.variables.expiresInMinutes} min.`;
     case "cuenta.account_exists":
       return `Hola ${message.variables.fullName},\n\nLogin: ${message.variables.loginUrl}\nOlvidé: ${message.variables.forgotUrl}`;
     case "pagos.refund_state": {
