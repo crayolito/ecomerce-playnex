@@ -74,7 +74,7 @@ export function AdminConfigView({
   fraudSettings,
   priceSettings,
 }: {
-  overview: ConfigOverview;
+  overview: ConfigOverview & { emailSmtpConfigured: boolean };
   fraudSettings: FraudSettingsDTO;
   priceSettings: SettingsView | null;
 }) {
@@ -297,6 +297,23 @@ export function AdminConfigView({
             <p className="text-xs text-muted">Se envían las 25 columnas editables; id, updated_by y updated_at los fija el servidor.</p>
           </div>
         </form>
+      </ConfigCard>
+
+      <ConfigCard title="Correo transaccional"
+        description="Estado del SMTP que envía los correos de pedidos y cuenta. Solo se muestra si está configurado; nunca sus valores.">
+        <p className="text-sm font-medium text-text">
+          {overview.emailSmtpConfigured ? "SMTP configurado" : "SMTP no configurado"}
+        </p>
+        <p className="text-sm leading-relaxed text-muted">
+          {overview.emailSmtpConfigured
+            ? "El servidor puede autenticarse contra el SMTP y enviar correos."
+            : "Falta la configuración SMTP en el entorno: el envío real y las pruebas quedan deshabilitados."}
+        </p>
+        <p className="text-sm leading-relaxed text-text">
+          <Link href="/admin/plantillas-email" className={ADMIN_LINK_CLASS}>
+            Plantillas de email
+          </Link>
+        </p>
       </ConfigCard>
 
       <ConfigCard title="Operación"

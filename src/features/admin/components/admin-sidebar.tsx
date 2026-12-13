@@ -7,6 +7,7 @@ import {
   AdminCustomersIcon,
   AdminDashboardIcon,
   AdminDeliveriesIcon,
+  AdminEmailIcon,
   AdminInventoryIcon,
   AdminOrdersIcon,
   AdminProductsIcon,
@@ -75,6 +76,12 @@ const NAV_ITEMS: NavItem[] = [
     label: "Tickets de soporte",
     href: "/admin/soporte",
     icon: <AdminTicketsIcon className="h-5 w-5" />,
+  },
+  {
+    id: "plantillas-email",
+    label: "Plantillas de email",
+    href: "/admin/plantillas-email",
+    icon: <AdminEmailIcon className="h-5 w-5" />,
   },
   {
     id: "configuracion",
