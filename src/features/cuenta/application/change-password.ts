@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { hashPassword, verifyPassword } from "../../../lib/auth/password";
 import {
   CURRENT_PASSWORD_INVALID,
+  PASSWORD_NOT_SET,
   PASSWORD_POLICY_VIOLATION,
   RATE_LIMITED,
 } from "../../../lib/errors/codes";
@@ -59,12 +60,13 @@ export async function changePassword(
     });
   }
 
-  const current = await pool.query<{ password_hash: string }>(
+  const current = await pool.query<{ password_hash: string | null }>(
     `SELECT password_hash FROM users WHERE id = $1 AND deleted_at IS NULL`,
     [input.userId],
   );
   const currentHash = current.rows[0]?.password_hash;
-  if (!currentHash) throw new BusinessError(CURRENT_PASSWORD_INVALID);
+  // AC-REC-4: una cuenta solo-Google no "falla la actual"; no tiene contraseña.
+  if (!currentHash) throw new BusinessError(PASSWORD_NOT_SET);
 
   if (!(await verify(input.currentPassword, currentHash))) {
     logSecurityEvent({ type: "authz_denied", correlationId, userId: input.userId, ip: input.ip, outcome: "denied" });
