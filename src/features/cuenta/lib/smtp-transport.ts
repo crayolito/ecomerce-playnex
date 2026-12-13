@@ -1,6 +1,8 @@
 import "server-only";
+import { randomBytes, randomUUID } from "node:crypto";
 import { connect as netConnect, type Socket } from "node:net";
 import { connect as tlsConnect, type TLSSocket } from "node:tls";
+import { readSmtpConfig } from "../../../lib/email/smtp-config";
 
 /**
  * Transporte SMTP mínimo (sin SDK): Gmail sobre 465 (TLS implícito) o 587
@@ -39,15 +41,22 @@ export type SmtpTransportConfig = {
   secure: boolean;
   user: string;
   pass: string;
+  /** Nombre del saludo `EHLO`: `SMTP_HELO` o el dominio del remitente, nunca localhost. */
+  helo: string;
+  /** Dominio del `Message-ID` generado (`<uuid@dominio>`). */
+  messageIdDomain: string;
   timeoutMs?: number;
   hooks?: SmtpConnectionHooks;
 };
 
 export type SmtpSendInput = {
+  /** Ya formateado por el adapter: `"PlayNexStore <pedidos@dominio>"` o el email pelado. */
   from: string;
   to: string;
   subject: string;
   text: string;
+  html?: string;
+  replyTo?: string;
 };
 
 type LineReader = {
@@ -148,11 +157,55 @@ function sanitizeHeaderValue(value: string): string {
   return value.replace(/[\r\n]+/g, " ").trim();
 }
 
+/** Un header vacío después de sanitizar es un error de programación, no un correo válido. */
+function requireHeaderValue(value: string, field: string): string {
+  const clean = sanitizeHeaderValue(value);
+  if (clean.length === 0) throw new Error(`SMTP: ${field} vacío`);
+  return clean;
+}
+
+/** RFC 2047 solo si hay bytes no ASCII; el resto viaja literal. */
+function encodeRfc2047(value: string): string {
+  if (/^[\x20-\x7E]*$/.test(value)) return value;
+  return `=?UTF-8?B?${Buffer.from(value, "utf8").toString("base64")}?=`;
+}
+
+/** Asunto en una sola línea (CR/LF colapsados) y RFC 2047 si tiene acentos. */
 function encodeSubject(subject: string): string {
-  const clean = sanitizeHeaderValue(subject);
-  // RFC 2047 solo si hay bytes no ASCII; el resto viaja literal.
-  if (/^[\x20-\x7E]*$/.test(clean)) return clean;
-  return `=?UTF-8?B?${Buffer.from(clean, "utf8").toString("base64")}?=`;
+  return encodeRfc2047(sanitizeHeaderValue(subject));
+}
+
+/**
+ * `"Nombre <email>"`: el display name se codifica RFC 2047 (una tilde ahí
+ * rompería el header), la dirección viaja literal. Sin nombre, email pelado.
+ */
+function encodeMailbox(value: string): string {
+  const clean = sanitizeHeaderValue(value);
+  const match = /^(.*)<([^<>]+)>$/.exec(clean);
+  if (!match) return encodeRfc2047(clean);
+  const name = match[1].trim();
+  const address = match[2].trim();
+  if (address.length === 0) return encodeRfc2047(clean);
+  return name.length > 0 ? `${encodeRfc2047(name)} <${address}>` : address;
+}
+
+/** Dirección para el sobre SMTP: `"Nombre <email>"` viaja como `email`. */
+function envelopeAddress(value: string): string {
+  const clean = sanitizeHeaderValue(value);
+  const match = /<([^<>]+)>$/.exec(clean);
+  return (match ? match[1] : clean).trim();
+}
+
+/** `EHLO` nunca `localhost`: si el nombre configurado no sirve, usa el dominio del correo. */
+function heloName(config: SmtpTransportConfig): string {
+  const candidates = [config.helo, config.messageIdDomain];
+  for (const candidate of candidates) {
+    const name = sanitizeHeaderValue(candidate);
+    if (name.length > 0 && !/^(localhost|127\.0\.0\.1|\[?::1\]?)$/i.test(name)) {
+      return name;
+    }
+  }
+  return "playnexstore.com";
 }
 
 function dotStuff(text: string): string {
@@ -161,6 +214,64 @@ function dotStuff(text: string): string {
     .split(CRLF)
     .map((line) => (line.startsWith(".") ? `.${line}` : line))
     .join(CRLF);
+}
+
+/** Base64 a 76 columnas: ninguna línea empieza con `.`, así el dot-stuffing es idempotente. */
+function base64Part(value: string): string {
+  const encoded = Buffer.from(value, "utf8").toString("base64");
+  const lines: string[] = [];
+  for (let index = 0; index < encoded.length; index += 76) {
+    lines.push(encoded.slice(index, index + 76));
+  }
+  return lines.join(CRLF);
+}
+
+function buildMultipart(boundary: string, text: string, html: string): string {
+  return [
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="utf-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    base64Part(text),
+    `--${boundary}`,
+    'Content-Type: text/html; charset="utf-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    base64Part(html),
+    `--${boundary}--`,
+  ].join(CRLF);
+}
+
+type BuiltMessage = { messageId: string; raw: string };
+
+function buildMessage(
+  config: SmtpTransportConfig,
+  message: SmtpSendInput,
+): BuiltMessage {
+  const messageId = `<${randomUUID()}@${config.messageIdDomain}>`;
+  const boundary = `pnx_${randomBytes(16).toString("hex")}`;
+  const headers = [
+    `From: ${encodeMailbox(requireHeaderValue(message.from, "From"))}`,
+    `To: ${encodeMailbox(requireHeaderValue(message.to, "To"))}`,
+    ...(message.replyTo
+      ? [`Reply-To: ${encodeMailbox(requireHeaderValue(message.replyTo, "Reply-To"))}`]
+      : []),
+    `Subject: ${encodeSubject(requireHeaderValue(message.subject, "Subject"))}`,
+    `Date: ${new Date().toUTCString()}`,
+    `Message-ID: ${messageId}`,
+    "MIME-Version: 1.0",
+    ...(message.html
+      ? [`Content-Type: multipart/alternative; boundary="${boundary}"`]
+      : ['Content-Type: text/plain; charset="utf-8"', "Content-Transfer-Encoding: 8bit"]),
+  ].join(CRLF);
+
+  const body = message.html
+    ? buildMultipart(boundary, message.text, message.html)
+    : message.text;
+  return {
+    messageId,
+    raw: `${headers}${CRLF}${CRLF}${dotStuff(body)}${CRLF}.${CRLF}`,
+  };
 }
 
 function connectSocket(config: SmtpTransportConfig, timeoutMs: number): Promise<Socket | TLSSocket> {
@@ -226,6 +337,12 @@ async function upgradeConnection(
 }
 
 async function sendMail(config: SmtpTransportConfig, message: SmtpSendInput): Promise<{ messageId?: string }> {
+  // Los headers se validan antes de abrir el socket: un correo mutilado no se envía.
+  requireHeaderValue(message.from, "From");
+  requireHeaderValue(message.to, "To");
+  requireHeaderValue(message.subject, "Subject");
+  if (message.replyTo) requireHeaderValue(message.replyTo, "Reply-To");
+
   const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const opened = await openConnection(config, timeoutMs);
   let socket = opened.connection;
@@ -234,7 +351,7 @@ async function sendMail(config: SmtpTransportConfig, message: SmtpSendInput): Pr
   try {
     await expect(reader, [220], "saludo");
 
-    writeCommand(socket, "EHLO localhost");
+    writeCommand(socket, `EHLO ${heloName(config)}`);
     await expect(reader, [250], "EHLO");
 
     if (!config.secure) {
@@ -242,7 +359,7 @@ async function sendMail(config: SmtpTransportConfig, message: SmtpSendInput): Pr
       await expect(reader, [220], "STARTTLS");
       socket = await upgradeConnection(opened, config, timeoutMs);
       reader = createLineReader(socket);
-      writeCommand(socket, "EHLO localhost");
+      writeCommand(socket, `EHLO ${heloName(config)}`);
       await expect(reader, [250], "EHLO/TLS");
     }
 
@@ -253,26 +370,20 @@ async function sendMail(config: SmtpTransportConfig, message: SmtpSendInput): Pr
     writeCommand(socket, Buffer.from(config.pass, "utf8").toString("base64"));
     await expect(reader, [235], "AUTH password");
 
-    writeCommand(socket, `MAIL FROM:<${sanitizeHeaderValue(message.from)}>`);
+    writeCommand(socket, `MAIL FROM:<${envelopeAddress(message.from)}>`);
     await expect(reader, [250], "MAIL FROM");
-    writeCommand(socket, `RCPT TO:<${sanitizeHeaderValue(message.to)}>`);
+    writeCommand(socket, `RCPT TO:<${envelopeAddress(message.to)}>`);
     await expect(reader, [250, 251], "RCPT TO");
     writeCommand(socket, "DATA");
     await expect(reader, [354], "DATA");
 
-    const headers = [
-      `From: ${sanitizeHeaderValue(message.from)}`,
-      `To: ${sanitizeHeaderValue(message.to)}`,
-      `Subject: ${encodeSubject(message.subject)}`,
-      "MIME-Version: 1.0",
-      'Content-Type: text/plain; charset="utf-8"',
-      "Content-Transfer-Encoding: 8bit",
-    ].join(CRLF);
-    socket.write(`${headers}${CRLF}${CRLF}${dotStuff(message.text)}${CRLF}.${CRLF}`);
-    const accepted = await expect(reader, [250], "fin de DATA");
+    const built = buildMessage(config, message);
+    socket.write(built.raw);
+    await expect(reader, [250], "fin de DATA");
 
     writeCommand(socket, "QUIT");
-    return { messageId: accepted.text || undefined };
+    // AC-EM-20: el id que se propaga es el `Message-ID` propio, no el texto del `250`.
+    return { messageId: built.messageId };
   } finally {
     socket.destroy();
   }
@@ -291,6 +402,11 @@ export function createSmtpTransport(config: SmtpTransportConfig): {
 export function createSmtpTransportFromEnv(env: NodeJS.ProcessEnv = process.env): {
   sendMail: (input: SmtpSendInput) => Promise<{ messageId?: string }>;
 } {
+  const runtime = readSmtpConfig(env);
+  if (runtime) return createSmtpTransport(runtime);
+
+  // Sin credenciales el adapter corta antes de enviar; el resto de los campos
+  // existe solo para que el transporte se pueda construir como hoy.
   const port = Number(env.SMTP_PORT?.trim() || "465");
   const secureRaw = (env.SMTP_SECURE ?? "true").trim().toLowerCase();
   return createSmtpTransport({
@@ -299,5 +415,7 @@ export function createSmtpTransportFromEnv(env: NodeJS.ProcessEnv = process.env)
     secure: secureRaw === "true" || secureRaw === "1",
     user: env.SMTP_USER?.trim() || "",
     pass: env.SMTP_PASS?.trim() || "",
+    helo: "playnexstore.com",
+    messageIdDomain: "playnexstore.com",
   });
 }

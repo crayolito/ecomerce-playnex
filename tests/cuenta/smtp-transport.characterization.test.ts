@@ -25,6 +25,8 @@ function configWith(hooks: SmtpTransportConfig["hooks"], overrides: Partial<Smtp
     secure: true,
     user: FROM,
     pass: "secreto-smtp",
+    helo: "mail.playnexstore.com",
+    messageIdDomain: "playnexstore.com",
     hooks,
     ...overrides,
   };
@@ -36,7 +38,7 @@ function dataWrite(socket: FakeSmtpSocket): string {
   return message;
 }
 
-test("caracterización: el mensaje actual es text/plain 8bit sin Date ni Message-ID", async () => {
+test("caracterización: sin html el mensaje es text/plain 8bit con Date y Message-ID propios", async () => {
   const socket = new FakeSmtpSocket(smtpResponder());
   const transport = createSmtpTransport(
     configWith({ connect: async () => socket }),
@@ -49,22 +51,24 @@ test("caracterización: el mensaje actual es text/plain 8bit sin Date ni Message
     text: "Hola\n.oculto",
   });
 
-  assert.equal(socket.writes[0], "EHLO localhost\r\n");
+  assert.equal(socket.writes[0], "EHLO mail.playnexstore.com\r\n");
   assert.ok(socket.writes.includes(`MAIL FROM:<${FROM}>\r\n`));
   assert.ok(socket.writes.includes(`RCPT TO:<${TO}>\r\n`));
 
   const message = dataWrite(socket);
   assert.ok(message.includes('Content-Type: text/plain; charset="utf-8"'), "una sola parte");
   assert.ok(message.includes("Content-Transfer-Encoding: 8bit"));
-  assert.ok(!message.includes("multipart/alternative"), "todavía sin MIME multipart");
-  assert.ok(!message.includes("Date:"), "todavía sin Date propio");
-  assert.ok(!message.includes("Message-ID:"), "todavía sin Message-ID propio");
+  assert.ok(!message.includes("multipart/alternative"), "sin html no hay multipart");
+  // Headers de entregabilidad propios (U-11).
+  assert.ok(/^Date: .+GMT$/m.test(message), "Date propio");
+  const messageId = /^Message-ID: (<[0-9a-f-]{36}@playnexstore\.com>)$/m.exec(message);
+  assert.ok(messageId, "Message-ID propio del dominio");
   // RFC 2047 cuando el asunto tiene no-ASCII.
   assert.ok(message.includes("Subject: =?UTF-8?B?"), "asunto RFC 2047");
   // dot-stuffing: una línea que empieza con `.` viaja como `..`.
   assert.ok(message.includes("\r\n..oculto"), "dot-stuffing activo");
-  // El `messageId` actual es el texto del `250` del servidor, no un Message-ID.
-  assert.equal(result.messageId, "2.0.0 Ok: queued as ABC123");
+  // Se devuelve el Message-ID generado, no el texto del `250` del servidor.
+  assert.equal(result.messageId, messageId[1]);
 });
 
 test("caracterización: sanitizeHeaderValue recorta CR/LF del asunto", async () => {
@@ -88,7 +92,7 @@ test("caracterización: sanitizeHeaderValue recorta CR/LF del asunto", async () 
   );
 });
 
-test("caracterización: EHLO localhost en ambas fases del STARTTLS", async () => {
+test("caracterización: EHLO del dominio en ambas fases del STARTTLS", async () => {
   const plain = new FakeSmtpSocket(smtpResponder());
   const secure = new FakeSmtpSocket(smtpResponder(), { greet: false });
   const transport = createSmtpTransport(
@@ -108,8 +112,8 @@ test("caracterización: EHLO localhost en ambas fases del STARTTLS", async () =>
     text: "cuerpo",
   });
 
-  assert.equal(plain.writes[0], "EHLO localhost\r\n");
+  assert.equal(plain.writes[0], "EHLO mail.playnexstore.com\r\n");
   assert.ok(plain.writes.includes("STARTTLS\r\n"));
-  assert.equal(secure.writes[0], "EHLO localhost\r\n");
+  assert.equal(secure.writes[0], "EHLO mail.playnexstore.com\r\n");
   assert.ok(secure.destroyed);
 });
