@@ -104,6 +104,11 @@ export const REFUND_ACTION_NOT_ALLOWED = "REFUND_ACTION_NOT_ALLOWED";
 export const REFUND_REJECT_REASON_REQUIRED = "REFUND_REJECT_REASON_REQUIRED";
 export const REFUND_STATE_UNSUPPORTED = "REFUND_STATE_UNSUPPORTED";
 
+// Correo transaccional (specs/plantillas-correo): plantilla corrupta y SMTP.
+export const TEMPLATE_INVALID = "TEMPLATE_INVALID";
+export const SMTP_CONFIG_MISSING = "SMTP_CONFIG_MISSING";
+export const SMTP_SEND_FAILED = "SMTP_SEND_FAILED";
+
 export const ERROR_HTTP_STATUS: Record<string, number> = {
   [UNAUTHENTICATED]: 401,
   [INTERNAL_ERROR]: 500,
@@ -189,6 +194,9 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [REFUND_ACTION_NOT_ALLOWED]: 409,
   [REFUND_REJECT_REASON_REQUIRED]: 422,
   [REFUND_STATE_UNSUPPORTED]: 422,
+  [TEMPLATE_INVALID]: 422,
+  [SMTP_CONFIG_MISSING]: 500,
+  [SMTP_SEND_FAILED]: 502,
   [TOKEN_INVALID]: 422,
   [PASSWORD_POLICY_VIOLATION]: 422,
   [CURRENT_PASSWORD_INVALID]: 422,
@@ -294,6 +302,9 @@ const DEFAULT_TITLES: Record<string, string> = {
   [REFUND_ACTION_NOT_ALLOWED]: "Acción no permitida para este reembolso",
   [REFUND_REJECT_REASON_REQUIRED]: "Motivo de rechazo requerido",
   [REFUND_STATE_UNSUPPORTED]: "Estado de reembolso no soportado",
+  [TEMPLATE_INVALID]: "La plantilla del correo no es válida",
+  [SMTP_CONFIG_MISSING]: "Correo transaccional sin configurar",
+  [SMTP_SEND_FAILED]: "No se pudo enviar el correo",
   [TOKEN_INVALID]: "Enlace inválido o vencido",
   [PASSWORD_POLICY_VIOLATION]: "Contraseña fuera de política",
   [CURRENT_PASSWORD_INVALID]: "Contraseña actual incorrecta",

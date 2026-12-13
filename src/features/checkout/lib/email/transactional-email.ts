@@ -1,5 +1,16 @@
 import "server-only";
 
+import { getAppUrl } from "../../../../lib/email/app-url";
+import { readSmtpConfig } from "../../../../lib/email/smtp-config";
+import type { EffectiveEmailTemplate } from "../../../../lib/email/template-store";
+import type {
+  EmailEventId,
+  EmailVariables,
+  OrderEmailSystemBlock,
+  RenderInput,
+  RenderResult,
+} from "../../../../lib/email/types";
+
 export type TransactionalEmailMessage =
   | {
       template: "cuenta.email_verify";
@@ -51,7 +62,22 @@ export type TransactionalEmailMessage =
         status: "solicitado" | "aprobado" | "completado" | "rechazado";
         orderCode?: string | null;
       };
+    }
+  /** Variables del correo de pedido: las del allowlist del evento, sin IDs internos. */
+  | {
+      template: "pedido.manual_pendiente" | "pedido.automatico_listo";
+      to: string;
+      variables: OrderEmailVariables;
+      system: OrderEmailSystemBlock;
     };
+
+export type OrderEmailVariables = {
+  fullName: string;
+  orderCode: string;
+  orderTotal: string;
+  orderUrl: string;
+  supportUrl: string;
+};
 
 export type SendResult =
   | { ok: true; providerMessageId: string | null }
@@ -67,9 +93,8 @@ export type TransactionalEmailPort = {
 };
 
 /**
- * Adaptador Gmail SMTP (nodemailer-free): usa fetch no; usa `node:net`/`tls` sería demasiado.
- * Implementación mínima con `smtp` vía dynamic import de undici no — usamos spawn-free
- * API basada en variables SMTP_* y un transport inyectable para tests.
+ * Contrato mínimo del transporte SMTP que consumen Cuenta/Pagos: el adapter
+ * arma el mensaje ya renderizado y el transporte solo lo entrega.
  */
 export type SmtpTransport = {
   sendMail(input: {
@@ -77,31 +102,118 @@ export type SmtpTransport = {
     to: string;
     subject: string;
     text: string;
+    html?: string;
+    replyTo?: string;
   }): Promise<{ messageId?: string }>;
 };
+
+/** Variables del renderer: solo las del allowlist del evento, nunca el objeto DB. */
+function variablesFor(message: TransactionalEmailMessage): EmailVariables {
+  switch (message.template) {
+    case "cuenta.email_verify":
+      return {
+        fullName: message.variables.fullName,
+        verifyUrl: message.variables.verifyUrl,
+        expiresInHours: String(message.variables.expiresInHours),
+      };
+    case "cuenta.password_reset":
+      return {
+        fullName: message.variables.fullName,
+        resetUrl: message.variables.resetUrl,
+        expiresInMinutes: String(message.variables.expiresInMinutes),
+      };
+    case "cuenta.google_only":
+      return {
+        fullName: message.variables.fullName,
+        loginUrl: message.variables.loginUrl,
+        createPasswordUrl: message.variables.createPasswordUrl,
+        expiresInMinutes: String(message.variables.expiresInMinutes),
+      };
+    case "cuenta.account_exists":
+      return {
+        fullName: message.variables.fullName,
+        loginUrl: message.variables.loginUrl,
+        forgotUrl: message.variables.forgotUrl,
+      };
+    case "pagos.refund_state": {
+      const variables: Record<string, string> = {
+        status: message.variables.status,
+      };
+      if (message.variables.orderCode) {
+        variables.orderCode = message.variables.orderCode;
+      }
+      return variables;
+    }
+    case "pedido.manual_pendiente":
+    case "pedido.automatico_listo":
+      return { ...message.variables };
+  }
+}
+
+/**
+ * Contexto de presentación del correo: marca, links absolutos y año dinámico.
+ * `supportEmail` queda en `null`: el remitente de soporte de `store_settings` lo
+ * resuelve el worker del pedido, no el adaptador (que no lee la DB).
+ */
+function contextFor(env: NodeJS.ProcessEnv): RenderInput["context"] {
+  const appUrl = getAppUrl(env);
+  return {
+    appUrl,
+    storeName: "PlayNexStore",
+    supportEmail: null,
+    supportUrl: `${appUrl}/soporte`,
+    year: new Date().getFullYear(),
+  };
+}
 
 export function createGmailSmtpEmailAdapter(opts: {
   env?: NodeJS.ProcessEnv;
   transport: SmtpTransport;
+  resolveTemplate: (id: EmailEventId) => Promise<EffectiveEmailTemplate>;
+  renderEmail: (input: RenderInput) => RenderResult;
 }): TransactionalEmailPort {
   const env = opts.env ?? process.env;
   return {
     async send(message) {
-      const host = env.SMTP_HOST?.trim();
-      const user = env.SMTP_USER?.trim();
-      const pass = env.SMTP_PASS?.trim();
-      if (!host || !user || !pass) {
+      const config = readSmtpConfig(env);
+      if (!config) {
         return { ok: false, code: "SMTP_CONFIG_MISSING", retryable: false };
       }
-      const from = user;
-      const subject = subjectFor(message.template);
-      const text = renderText(message);
+
+      let template: EffectiveEmailTemplate;
+      try {
+        template = await opts.resolveTemplate(message.template);
+      } catch {
+        // Fallo transitorio de la DB: el worker puede reintentar.
+        return { ok: false, code: "SMTP_SEND_FAILED", retryable: true };
+      }
+
+      const rendered = opts.renderEmail({
+        eventId: message.template,
+        subject: template.subject,
+        bodyText: template.bodyText,
+        variables: variablesFor(message),
+        ...(message.template === "pedido.manual_pendiente" ||
+        message.template === "pedido.automatico_listo"
+          ? { system: message.system }
+          : {}),
+        context: contextFor(env),
+      });
+      if (!rendered.ok) {
+        // Plantilla publicada que no renderiza: dato corrupto, no reintentable.
+        return { ok: false, code: "TEMPLATE_INVALID", retryable: false };
+      }
+
+      const from =
+        config.fromName.length > 0 ? `${config.fromName} <${config.from}>` : config.from;
       try {
         const out = await opts.transport.sendMail({
           from,
           to: message.to,
-          subject,
-          text,
+          subject: rendered.subject,
+          text: rendered.text,
+          html: rendered.html,
+          ...(config.replyTo ? { replyTo: config.replyTo } : {}),
         });
         return { ok: true, providerMessageId: out.messageId ?? null };
       } catch {
@@ -109,43 +221,4 @@ export function createGmailSmtpEmailAdapter(opts: {
       }
     },
   };
-}
-
-function subjectFor(template: TransactionalEmailMessage["template"]): string {
-  switch (template) {
-    case "cuenta.email_verify":
-      return "Verificá tu email";
-    case "cuenta.password_reset":
-      return "Restablecer contraseña";
-    case "cuenta.google_only":
-      return "Tu cuenta usa Google";
-    case "cuenta.account_exists":
-      return "Ya tenés una cuenta";
-    case "pagos.refund_state":
-      return "Actualización de tu reembolso";
-    default:
-      return "PlayNexStore";
-  }
-}
-
-function renderText(message: TransactionalEmailMessage): string {
-  // No loguear variables (pueden contener tokens). Solo armar el cuerpo.
-  switch (message.template) {
-    case "cuenta.email_verify":
-      return `Hola ${message.variables.fullName},\n\nVerificá: ${message.variables.verifyUrl}\nExpira en ${message.variables.expiresInHours}h.`;
-    case "cuenta.password_reset":
-      return `Hola ${message.variables.fullName},\n\nReset: ${message.variables.resetUrl}\nExpira en ${message.variables.expiresInMinutes} min.`;
-    case "cuenta.google_only":
-      return `Hola ${message.variables.fullName},\n\nTu cuenta usa Google. Entrá con el botón de Google: ${message.variables.loginUrl}\n\nSi querés crear una contraseña, usá este enlace de un solo uso: ${message.variables.createPasswordUrl}\nExpira en ${message.variables.expiresInMinutes} min.`;
-    case "cuenta.account_exists":
-      return `Hola ${message.variables.fullName},\n\nLogin: ${message.variables.loginUrl}\nOlvidé: ${message.variables.forgotUrl}`;
-    case "pagos.refund_state": {
-      const line = `Estado de tu solicitud de reembolso: ${message.variables.status}.`;
-      return message.variables.orderCode
-        ? `${line}\nPedido: ${message.variables.orderCode}`
-        : line;
-    }
-    default:
-      return "";
-  }
 }
