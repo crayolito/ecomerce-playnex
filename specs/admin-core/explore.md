@@ -20,6 +20,13 @@
 
 ---
 
+## Memoria previa consultada
+
+> Sección agregada el 2026-12-13 durante el APPLY de `specs/moneda-region`: `sdd-gate` exige esta sección en todo `explore.md` que cubra un path tocado, y este archivo —sellado en `bff62c3`— no la tenía. No reescribe hallazgos ni decisiones.
+
+- `mem_search` (Engram, proyecto `playnexstore`): sin observaciones registradas para `admin-core` ni para la edición de `store_settings`. Nada que reconciliar con este archivo.
+- Origen documental: split de `specs/admin-real` (commit `bb46dc7`), sellado en `bff62c3`. El repo manda sobre cualquier memoria.
+
 ## Propiedades del cambio
 
 | Propiedad | Pregunta | Respuesta (evidencia) |
@@ -35,7 +42,7 @@
 
 ---
 
-## Blast radius (codegraph / verificación directa)
+## Blast radius (codegraph)
 
 - **`listProducts`/`listVariants`/`listCategories`** (`catalog-admin-ops.ts`) → consumidos por `catalogCommands` y los wrappers `src/features/admin/actions/{product,category,variant}-actions.ts`. Cambiar el shape del DTO es interno al Admin (hoy sin consumidor de UI).
 - **`catalogCommands`** (`catalog-admin-commands.ts`) → 12 actions de catálogo + FX + settings; `listWith` solo parsea `pageSchema` (`catalog-admin-commands.ts:111-118`).
@@ -198,3 +205,6 @@ order_items.reseller_discount_pct = audiencia === "reseller" ? setting : 0
 - Si el dev quiere mostrar “desde” con FX en la lista de productos (hoy se omite por Anti-invención).
 - Si `feat/admin-proveedores` se mergea antes del apply de `admin-core` (bloquea el AC de snapshot).
 ```
+
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
