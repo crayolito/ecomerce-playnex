@@ -5,12 +5,12 @@
 > `.env*`, `.cursor/**` ni el gate. La evidencia de abajo es de lectura de código/specs y de
 > medición del deploy; lo no verificado se declara en §NO VERIFICADO.
 
-## Memoria previa
+## Memoria previa consultada
 
 - `mem_search "moneda region BOB USD geolocalizacion IP FX"` → **sin memorias** (2026-12-12).
 - No hay `specs/moneda-region` previa.
 
-## Blast radius
+## Blast radius (codegraph)
 
 | Área | Pieza real (verificada) | Qué toca el cambio |
 |---|---|---|
@@ -23,6 +23,19 @@
 | IP | `src/lib/net/client-ip.ts`, `src/proxy.ts`, `.env.example` | `TRUST_PROXY_HOPS`, fuente única |
 | Schema | `db/migrations/0001_baseline.sql`, `0004_checkout.sql`, `0005_pagos.sql` | `orders.fx_rate_to_bob`, `payments.amount_bob`, `refunds.amount_bob` |
 | Ops | `Dockerfile`, `docs/ops/env-produccion.md`, Dokploy/Traefik | Hops, DB offline, imagen |
+
+## Propiedades del cambio
+
+| Propiedad | Pregunta | Respuesta (evidencia de este explore) |
+|---|---|---|
+| **Reversible** | ¿Se vuelve atrás con un revert? | **Sí** para el default y la precedencia; los snapshots de FX ya congelados por pedido no se reinterpretan. |
+| **Quién consume** | ¿Dependencia externa? | Storefront (PDP/listados/carrito), checkout, pagos, antifraude (IP) y ops (env). |
+| **Cuándo corre** | ¿Sin humano? | Lectura por request; el default lo fija Admin (humano). |
+| **Volumen** | Filas hoy / 12 meses | Declarado en `spec.md`; este explore no midió volumen nuevo. |
+| **Dinero / auth / PII** | ¿Toca? | **Sí**: precios/FX, contrato de checkout e IP del comprador (geolocalización). |
+| **Infra** | ¿Migración/deploy? | **Sí**: schema y variables de deploy listados en `## Blast radius`. |
+
+**Nivel de riesgo: ALTO** (dinero, contrato y caché). Ver `## Riesgo`.
 
 ## Cómo funciona hoy (verificado)
 
@@ -163,3 +176,5 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 `src/features/checkout/lib/**`, `src/features/payments/lib/**`, `src/features/antifraud/**`,
 `src/app/api/orders/**`, `src/proxy.ts`, `db/migrations/0001,0004,0005`, `docs/auditoria/INFORME-2.md`,
 `docs/ops/env-produccion.md`.
+
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1

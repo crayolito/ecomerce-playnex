@@ -484,3 +484,6 @@ DROP INDEX IF EXISTS ix_conversations_admin_keyset;
 Ver `specs/admin-soporte/tasks.md`. Resumen: soporte (data → UI → migración) → invitado → A-4 → C-4 → login suspendido → evidencia EXPLAIN → gates. **No sellar.**
 
 Aprobado por dev: 2026-12-13 sha256:9ea82097dd47
+
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/constitution-fases.mdc e3160314
