@@ -9,6 +9,7 @@ import type { CategoryRowDTO, ProductRowDTO } from "../data/catalog-admin-ops";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminDrawer } from "./admin-drawer";
+import { AdminProductVariants } from "./admin-product-variants";
 
 type ProductDraft = {
   title: string;
@@ -91,6 +92,7 @@ export function AdminProductDrawer({
   const [coverPublicId, setCoverPublicId] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<"product" | "variants">("product");
   const [pending, startTransition] = useTransition();
 
   const preview = coverPublicId.trim() !== "" && cloudName
@@ -168,12 +170,40 @@ export function AdminProductDrawer({
           <button type="button" onClick={onClose} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>
             Cancelar
           </button>
-          <button type="submit" form={`${baseId}-product-form`} className={ADMIN_CTA_CLASS} disabled={pending}>
-            {pending ? "Guardando…" : "Guardar"}
-          </button>
+          {row && tab === "variants" ? null : (
+            <button type="submit" form={`${baseId}-product-form`} className={ADMIN_CTA_CLASS} disabled={pending}>
+              {pending ? "Guardando…" : "Guardar"}
+            </button>
+          )}
         </div>
       }
     >
+      {row ? (
+        <div role="tablist" aria-label="Secciones del producto" className="mb-4 flex gap-2">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "product"}
+            onClick={() => setTab("product")}
+            className={tab === "product" ? ADMIN_CTA_CLASS : ADMIN_SECONDARY_CTA_CLASS}
+          >
+            Producto
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "variants"}
+            onClick={() => setTab("variants")}
+            className={tab === "variants" ? ADMIN_CTA_CLASS : ADMIN_SECONDARY_CTA_CLASS}
+          >
+            Variantes
+          </button>
+        </div>
+      ) : null}
+
+      {row && tab === "variants" ? (
+        <AdminProductVariants productId={row.id} />
+      ) : (
       <form id={`${baseId}-product-form`} onSubmit={submit} className="space-y-4" aria-busy={pending}>
         {error ? <ConfigAlert tone="error">{error}</ConfigAlert> : null}
         <label className="block space-y-1.5">
@@ -314,6 +344,7 @@ export function AdminProductDrawer({
           </section>
         ) : null}
       </form>
+      )}
     </AdminDrawer>
   );
 }
