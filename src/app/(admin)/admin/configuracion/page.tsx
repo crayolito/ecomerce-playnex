@@ -3,6 +3,8 @@ import { getConfigOverview } from "@/features/admin/application/config";
 import { catalogCommands } from "@/features/admin/data/catalog-admin-commands";
 import { getFraudSettings } from "@/features/admin/application/fraud-settings";
 import { AdminConfigView } from "@/features/admin/components/admin-config-view";
+import { listFxRatesAction } from "@/features/admin/actions/fx-actions";
+import { fxFreshness } from "@/features/admin/lib/fx-freshness";
 import { ConfigAlert } from "@/features/admin/components/admin-config-cards";
 import { adminDeps } from "@/features/admin/data/admin-runtime";
 import { fraudSettingsAdapter } from "@/features/admin/infra/fraud-settings-adapter";
@@ -41,12 +43,22 @@ export default async function AdminConfiguracionPage() {
   if (!fraud.ok) return <ConfigLoadError error={fraud.error} />;
 
   const prices = await catalogCommands(deps).readSettings();
+  const fxRates = await listFxRatesAction();
+  const fx = overview.data.fx;
+  const fxCurrent = fx
+    ? { rate: fx.rate, createdAt: fx.createdAt, freshness: fxFreshness(fx.createdAt, new Date()) }
+    : null;
+  const fxHistory = fxRates.ok
+    ? fxRates.data.map((row) => ({ id: row.id, rate: row.rate, note: row.note, createdAt: row.created_at }))
+    : null;
 
   return (
     <AdminConfigView
       overview={overview.data}
       fraudSettings={fraud.data}
       priceSettings={prices.ok ? prices.data : null}
+      fxCurrent={fxCurrent}
+      fxHistory={fxHistory}
     />
   );
 }

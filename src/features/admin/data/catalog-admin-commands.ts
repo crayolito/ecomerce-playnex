@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import {
   runAdminMutation,
   runAdminRead,
@@ -14,6 +15,7 @@ import {
   pageSchema,
   productCoverSchema,
   productCreateSchema,
+  productListSchema,
   productUpdateSchema,
   settingsUpdateSchema,
   variantCreateSchema,
@@ -68,7 +70,8 @@ export function catalogCommands(deps: AdminDeps) {
         action: "catalog.product.cover", entityType: "product", invalidate: null,
         schema: productCoverSchema, mutate: (c, input) => ops.setProductCover(c, input),
       }),
-    listProducts: (raw: unknown) => listWith(deps, "catalog.product.list", raw, (db, page) => ops.listProducts(db, page)),
+    listProducts: (raw: unknown) =>
+      listWithInput(deps, "catalog.product.list", raw, productListSchema, (db, input) => ops.listProducts(db, input)),
 
     // A3 — variantes: precios cambian lo que ven los compradores → invalida catalog:price
     createVariant: (raw: unknown) =>
@@ -108,15 +111,28 @@ export function catalogCommands(deps: AdminDeps) {
 
 export type CatalogCommands = ReturnType<typeof catalogCommands>;
 
+type ReadDb = Parameters<Parameters<typeof runAdminRead>[2]>[0];
+
 async function listWith<T>(
   deps: AdminDeps,
   action: string,
   raw: unknown,
-  read: (db: Parameters<Parameters<typeof runAdminRead>[2]>[0], page: number) => Promise<T>,
+  read: (db: ReadDb, page: number) => Promise<T>,
+): Promise<ActionResult<T>> {
+  return listWithInput(deps, action, raw, pageSchema, (db, input) => read(db, input.page));
+}
+
+/** Igual que `listWith`, pero el input parseado llega completo (filtros de productos). */
+async function listWithInput<S extends z.ZodType, T>(
+  deps: AdminDeps,
+  action: string,
+  raw: unknown,
+  schema: S,
+  read: (db: ReadDb, input: z.output<S>) => Promise<T>,
 ): Promise<ActionResult<T>> {
   return runAdminRead(deps, action, async (db) => {
-    const parsed = pageSchema.safeParse(raw ?? {});
+    const parsed = schema.safeParse(raw ?? {});
     if (!parsed.success) throw new BusinessError(VALIDATION_FAILED);
-    return read(db, parsed.data.page);
+    return read(db, parsed.data);
   });
 }

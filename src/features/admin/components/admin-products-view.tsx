@@ -1,418 +1,170 @@
 "use client";
 
-import type { ColumnDef } from "@tanstack/react-table";
-import Image from "next/image";
-import { useCallback, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useState, useTransition } from "react";
 import { AlertModal } from "@/components/alert-modal";
 import { toast } from "@/components/toast";
-import { formatVariantPrice } from "@/features/product-detail/lib/format-variant-price";
-import {
-  adminMocks,
-  productEstadoLabel,
-  supplierNameById,
-} from "../../../../data/admin";
-import type {
-  AdminProductEstado,
-  AdminProductRow,
-} from "../../../../data/admin.types";
-import { arrIncludesSome } from "../lib/facet-filter";
-import {
-  ADMIN_CTA_CLASS,
-  ADMIN_INPUT_CLASS,
-  ADMIN_PAGE_CLASS,
-  ADMIN_SECONDARY_CTA_CLASS,
-} from "../lib/admin-ui";
-import { AdminDrawer } from "./admin-drawer";
-import { ProductEstadoBadge } from "./admin-estado-badge";
-import { DataTable } from "./data-table";
+import { defaultTitleForCode } from "@/lib/errors/codes";
+import { deleteProductAction } from "../actions/product-actions";
+import type { AdminPage, CategoryRowDTO, ProductRowDTO } from "../data/catalog-admin-ops";
+import { ADMIN_CTA_CLASS, ADMIN_PAGE_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import { AdminCategoryManager } from "./admin-category-manager";
+import { ConfigAlert } from "./admin-config-cards";
+import { AdminProductDrawer } from "./admin-product-drawer";
+import { AdminProductFilters, type ProductFilters } from "./admin-product-filters";
+import { AdminProductsTable } from "./admin-product-table";
 
-type ProductFormState = {
-  id: string | null;
-  name: string;
-  category: string;
-  imageSrc: string;
-  imageAlt: string;
-  variantCount: number;
-  precioBaseCentavos: number;
-  estado: AdminProductEstado;
-  supplierId: string | null;
-};
+type Drawer = { row: ProductRowDTO | null } | null;
 
-const EMPTY_FORM: ProductFormState = {
-  id: null,
-  name: "",
-  category: "",
-  imageSrc: "/placeholders/product-gift.svg",
-  imageAlt: "Producto",
-  variantCount: 1,
-  precioBaseCentavos: 1000,
-  estado: "borrador",
-  supplierId: null,
-};
+function errorLine(error: { code: string; correlationId: string }): string {
+  return `${error.code}: ${defaultTitleForCode(error.code)} · ref. ${error.correlationId}`;
+}
 
-const ESTADOS: AdminProductEstado[] = ["activo", "borrador", "agotado"];
+/**
+ * AC-PROD-01..13 — listado real con filtros server-side (URL), paginación offset,
+ * alta/edición en drawer y archivo con confirmación. Sin precio, proveedor, SKU,
+ * stock ni acciones masivas (D2/D3).
+ */
+export function AdminProductsView({
+  initial,
+  categoryPage,
+  filters,
+  cloudName,
+}: {
+  initial: AdminPage<ProductRowDTO>;
+  categoryPage: AdminPage<CategoryRowDTO> | null;
+  filters: ProductFilters;
+  cloudName: string | null;
+}) {
+  const router = useRouter();
+  const categories = categoryPage?.items ?? [];
+  const [drawer, setDrawer] = useState<Drawer>(null);
+  const [showCategories, setShowCategories] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ProductRowDTO | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
 
-export function AdminProductsView() {
-  const [rows, setRows] = useState<AdminProductRow[]>(() => [
-    ...adminMocks.products,
-  ]);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [form, setForm] = useState<ProductFormState>(EMPTY_FORM);
-  const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(
-    null,
+  const pushList = useCallback(
+    (next: ProductFilters, page: number) => {
+      const params = new URLSearchParams();
+      if (next.q.trim() !== "") params.set("q", next.q.trim());
+      if (next.status !== "") params.set("status", next.status);
+      if (next.category !== "" && next.category !== "all") params.set("category", next.category);
+      if (page > 1) params.set("page", String(page));
+      const query = params.toString();
+      router.push(query === "" ? "/admin/productos" : `/admin/productos?${query}`);
+    },
+    [router],
   );
 
-  const categories = useMemo(() => {
-    const set = new Set(rows.map((r) => r.category));
-    return [...set].sort();
-  }, [rows]);
-
-  const openCreate = useCallback(() => {
-    setForm(EMPTY_FORM);
-    setDrawerOpen(true);
-  }, []);
-
-  const openEdit = useCallback((row: AdminProductRow) => {
-    setForm({
-      id: row.id,
-      name: row.name,
-      category: row.category,
-      imageSrc: row.imageSrc,
-      imageAlt: row.imageAlt,
-      variantCount: row.variantCount,
-      precioBaseCentavos: row.precioBaseCentavos,
-      estado: row.estado,
-      supplierId: row.supplierId,
+  const confirmDelete = () => {
+    if (!deleteTarget) return;
+    startTransition(async () => {
+      const result = await deleteProductAction({ id: deleteTarget.id });
+      if (!result.ok) {
+        setActionError(errorLine(result.error));
+        setDeleteTarget(null);
+        return;
+      }
+      toast.success("Producto archivado");
+      setDeleteTarget(null);
+      router.refresh();
     });
-    setDrawerOpen(true);
-  }, []);
-
-  const saveForm = useCallback(() => {
-    if (!form.name.trim() || !form.category.trim()) {
-      toast.error("Nombre y categoría son obligatorios");
-      return;
-    }
-    if (form.id) {
-      setRows((prev) =>
-        prev.map((row) =>
-          row.id === form.id
-            ? {
-                ...row,
-                name: form.name.trim(),
-                category: form.category.trim(),
-                imageSrc: form.imageSrc,
-                imageAlt: form.imageAlt,
-                variantCount: form.variantCount,
-                precioBaseCentavos: form.precioBaseCentavos,
-                estado: form.estado,
-                supplierId: form.supplierId,
-              }
-            : row,
-        ),
-      );
-      toast.success("Producto actualizado");
-    } else {
-      const id = `prod-admin-${Date.now()}`;
-      setRows((prev) => [
-        {
-          id,
-          name: form.name.trim(),
-          category: form.category.trim(),
-          imageSrc: form.imageSrc,
-          imageAlt: form.imageAlt || form.name.trim(),
-          variantCount: form.variantCount,
-          precioBaseCentavos: form.precioBaseCentavos,
-          estado: form.estado,
-          supplierId: form.supplierId,
-        },
-        ...prev,
-      ]);
-      toast.success("Producto creado");
-    }
-    setDrawerOpen(false);
-  }, [form]);
-
-  const columns = useMemo<ColumnDef<AdminProductRow, unknown>[]>(
-    () => [
-      {
-        id: "image",
-        accessorKey: "imageSrc",
-        enableSorting: false,
-        header: "Img",
-        meta: { card: "hidden", label: "Imagen" },
-        cell: ({ row }) => (
-          <Image
-            src={row.original.imageSrc}
-            alt={row.original.imageAlt}
-            width={40}
-            height={40}
-            className="h-10 w-10 rounded-lg bg-bg object-cover"
-          />
-        ),
-      },
-      {
-        id: "name",
-        accessorKey: "name",
-        header: "Nombre",
-        meta: { card: "primary", label: "Nombre" },
-        cell: ({ row }) => (
-          <span className="font-medium">{row.original.name}</span>
-        ),
-      },
-      {
-        id: "category",
-        accessorKey: "category",
-        header: "Categoría",
-        meta: { card: "secondary", label: "Categoría" },
-        filterFn: arrIncludesSome,
-      },
-      {
-        id: "variantCount",
-        accessorKey: "variantCount",
-        header: "Variantes",
-        meta: { card: "secondary", label: "Variantes" },
-        cell: ({ row }) => (
-          <span className="tabular-nums">{row.original.variantCount}</span>
-        ),
-      },
-      {
-        id: "precioBaseCentavos",
-        accessorKey: "precioBaseCentavos",
-        header: "Precio base",
-        meta: { card: "secondary", label: "Precio base" },
-        cell: ({ row }) => (
-          <span className="tabular-nums">
-            {formatVariantPrice(row.original.precioBaseCentavos, "USD")}
-          </span>
-        ),
-      },
-      {
-        id: "estado",
-        accessorKey: "estado",
-        header: "Estado",
-        meta: { card: "secondary", label: "Estado" },
-        filterFn: arrIncludesSome,
-        cell: ({ row }) => <ProductEstadoBadge estado={row.original.estado} />,
-      },
-      {
-        id: "supplierId",
-        accessorKey: "supplierId",
-        header: "Proveedor",
-        meta: { card: "secondary", label: "Proveedor" },
-        filterFn: arrIncludesSome,
-        cell: ({ row }) =>
-          supplierNameById(adminMocks.suppliers, row.original.supplierId),
-      },
-    ],
-    [],
-  );
+  };
 
   return (
     <main data-testid="admin-products" className={ADMIN_PAGE_CLASS}>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">
-            Productos
-          </h1>
-          <p className="text-sm text-muted">
-            Catálogo mock — crear y editar en panel lateral.
+          <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">Productos</h1>
+          <p className="text-sm text-muted tabular-nums">
+            {initial.total} producto(s) · página {initial.page} de {initial.totalPages}
           </p>
         </div>
-        <button type="button" onClick={openCreate} className={ADMIN_CTA_CLASS}>
-          Nuevo producto
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setShowCategories(true)} className={ADMIN_SECONDARY_CTA_CLASS} disabled={categoryPage === null}>
+            Categorías
+          </button>
+          <button type="button" onClick={() => setDrawer({ row: null })} className={ADMIN_CTA_CLASS}>
+            Nuevo producto
+          </button>
+        </div>
       </header>
 
-      <DataTable
-        data={rows}
-        columns={columns}
-        getRowId={(row) => row.id}
-        onRowClick={openEdit}
-        facets={[
-          {
-            columnId: "estado",
-            label: "Estado",
-            options: ESTADOS.map((e) => ({
-              value: e,
-              label: productEstadoLabel(e),
-            })),
-          },
-          {
-            columnId: "category",
-            label: "Categoría",
-            options: categories.map((c) => ({ value: c, label: c })),
-          },
-          {
-            columnId: "supplierId",
-            label: "Proveedor",
-            options: adminMocks.suppliers.map((s) => ({
-              value: s.id,
-              label: s.name,
-            })),
-          },
-        ]}
-        bulkActions={[
-          {
-            id: "delete",
-            label: "Eliminar seleccionados",
-            tone: "danger",
-            onAction: (ids) => setPendingDeleteIds(ids),
-          },
-          {
-            id: "activate",
-            label: "Marcar activo",
-            onAction: (ids) => {
-              setRows((prev) =>
-                prev.map((row) =>
-                  ids.includes(row.id) ? { ...row, estado: "activo" } : row,
-                ),
-              );
-              toast.success("Estado actualizado");
-            },
-          },
-        ]}
-        empty={{
-          title: "Sin productos",
-          body: "No hay productos que coincidan con los filtros.",
-          ctaLabel: "Nuevo producto",
-          onCtaClick: openCreate,
-        }}
-        globalFilterFn={(row, _id, q) => {
-          const needle = q.toLowerCase();
-          const p = row.original;
-          return (
-            p.name.toLowerCase().includes(needle) ||
-            p.category.toLowerCase().includes(needle) ||
-            productEstadoLabel(p.estado).toLowerCase().includes(needle)
-          );
-        }}
-        testId="admin-products-table"
+      {actionError ? <ConfigAlert tone="error">{actionError}</ConfigAlert> : null}
+
+      <AdminProductFilters
+        initial={filters}
+        categories={categories}
+        onApply={(next) => pushList(next, 1)}
       />
 
-      <AdminDrawer
-        open={drawerOpen}
-        title={form.id ? "Editar producto" : "Nuevo producto"}
-        onClose={() => setDrawerOpen(false)}
-        testId="admin-product-drawer"
-        footer={
-          <div className="flex flex-wrap justify-end gap-2">
+      {initial.items.length > 0 ? (
+        <>
+          <AdminProductsTable
+            items={initial.items}
+            onEdit={(row) => setDrawer({ row })}
+            onArchive={(row) => setDeleteTarget(row)}
+          />
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
-              onClick={() => setDrawerOpen(false)}
+              disabled={initial.page <= 1}
+              onClick={() => pushList(filters, initial.page - 1)}
               className={ADMIN_SECONDARY_CTA_CLASS}
             >
-              Cancelar
+              Anterior
             </button>
-            <button type="button" onClick={saveForm} className={ADMIN_CTA_CLASS}>
-              Guardar
+            <button
+              type="button"
+              disabled={initial.page >= initial.totalPages}
+              onClick={() => pushList(filters, initial.page + 1)}
+              className={ADMIN_SECONDARY_CTA_CLASS}
+            >
+              Siguiente
             </button>
           </div>
-        }
-      >
-        <div className="space-y-4">
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium uppercase tracking-wide text-muted">
-              Nombre
-            </span>
-            <input
-              className={ADMIN_INPUT_CLASS}
-              value={form.name}
-              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium uppercase tracking-wide text-muted">
-              Categoría
-            </span>
-            <input
-              className={ADMIN_INPUT_CLASS}
-              value={form.category}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, category: e.target.value }))
-              }
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium uppercase tracking-wide text-muted">
-              Estado
-            </span>
-            <select
-              className={ADMIN_INPUT_CLASS}
-              value={form.estado}
-              onChange={(e) =>
-                setForm((f) => ({
-                  ...f,
-                  estado: e.target.value as AdminProductEstado,
-                }))
-              }
-            >
-              {ESTADOS.map((e) => (
-                <option key={e} value={e}>
-                  {productEstadoLabel(e)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium uppercase tracking-wide text-muted">
-              Variantes
-            </span>
-            <input
-              type="number"
-              min={1}
-              className={ADMIN_INPUT_CLASS}
-              value={form.variantCount}
-              onChange={(e) =>
-                setForm((f) => ({
-                  ...f,
-                  variantCount: Math.max(1, Number(e.target.value) || 1),
-                }))
-              }
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium uppercase tracking-wide text-muted">
-              Precio base (centavos USD)
-            </span>
-            <input
-              type="number"
-              min={0}
-              step={1}
-              className={ADMIN_INPUT_CLASS}
-              value={form.precioBaseCentavos}
-              onChange={(e) =>
-                setForm((f) => ({
-                  ...f,
-                  precioBaseCentavos: Math.max(
-                    0,
-                    Math.trunc(Number(e.target.value) || 0),
-                  ),
-                }))
-              }
-            />
-            <span className="text-xs text-muted">
-              Display: {formatVariantPrice(form.precioBaseCentavos, "USD")}
-            </span>
-          </label>
-        </div>
-      </AdminDrawer>
+        </>
+      ) : (
+        <p className="rounded-xl border border-surface bg-surface px-3 py-8 text-center text-sm text-muted">
+          No hay productos con estos filtros.
+        </p>
+      )}
+
+      {showCategories && categoryPage !== null ? (
+        <AdminCategoryManager
+          initial={categoryPage}
+          onClose={() => {
+            setShowCategories(false);
+            router.refresh();
+          }}
+        />
+      ) : null}
+
+      {drawer ? (
+        <AdminProductDrawer
+          key={drawer.row?.id ?? "create"}
+          row={drawer.row}
+          categories={categories}
+          cloudName={cloudName}
+          onClose={() => setDrawer(null)}
+          onSaved={(message) => {
+            toast.success(message);
+            setDrawer(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
 
       <AlertModal
-        open={pendingDeleteIds != null}
-        title="Eliminar productos"
-        description={`Vas a eliminar ${pendingDeleteIds?.length ?? 0} producto(s). Acción mock, se pierde al recargar.`}
-        confirmLabel="Eliminar"
-        onCancel={() => setPendingDeleteIds(null)}
-        onConfirm={() => {
-          if (pendingDeleteIds) {
-            setRows((prev) =>
-              prev.filter((row) => !pendingDeleteIds.includes(row.id)),
-            );
-            toast.success("Productos eliminados");
-          }
-          setPendingDeleteIds(null);
-        }}
+        open={deleteTarget !== null}
+        title="Archivar producto"
+        description={`Se archiva “${deleteTarget?.title ?? ""}” (soft-delete). No se borra en duro ni afecta a otros productos.`}
+        confirmLabel="Archivar"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={confirmDelete}
       />
+      {pending ? <p role="status" aria-live="polite" className="sr-only">Archivando…</p> : null}
     </main>
   );
 }

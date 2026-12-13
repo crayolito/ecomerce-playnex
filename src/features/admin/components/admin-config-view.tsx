@@ -14,6 +14,7 @@ import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_LINK_CLASS, ADMIN_PAGE_CLASS 
 import type { FraudSettingsDTO, FraudSettingsPatch } from "../ports/fraud-settings-port";
 import { ConfigAlert, ConfigCard, ConfigField } from "./admin-config-cards";
 import { AdminConfigOwnership } from "./admin-config-ownership";
+import { AdminFxCard, type FxCardCurrent, type FxHistoryRow } from "./admin-fx-card";
 
 type FormErrors = { alerts?: string; contact?: string; fraud?: string; prices?: string };
 
@@ -73,10 +74,14 @@ export function AdminConfigView({
   overview,
   fraudSettings,
   priceSettings,
+  fxCurrent,
+  fxHistory,
 }: {
   overview: ConfigOverview;
   fraudSettings: FraudSettingsDTO;
   priceSettings: SettingsView | null;
+  fxCurrent: FxCardCurrent | null;
+  fxHistory: FxHistoryRow[] | null;
 }) {
   const baseId = useId();
   const [threshold, setThreshold] = useState(() => String(overview.lowStockThreshold));
@@ -261,6 +266,8 @@ export function AdminConfigView({
           </form>
         )}
       </ConfigCard>
+
+      <AdminFxCard current={fxCurrent} history={fxHistory} />
 
       <ConfigCard title="Antifraude"
         description="Cada control es una columna editable de fraud_settings; los rangos y reglas cruzadas los valida Antifraude.">

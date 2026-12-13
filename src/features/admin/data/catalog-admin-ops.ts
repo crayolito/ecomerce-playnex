@@ -9,6 +9,7 @@ import {
   VARIANT_POLICY_VIOLATION,
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
+import { buildCoverUrl } from "../../category-listing/lib/cover-url";
 import { parseInputSchema } from "../../product-detail/lib/input-schema";
 import { AdminValidationError, type AdminActor, type MutationOutcome } from "./admin-mutation";
 import type {
@@ -123,13 +124,32 @@ async function pageOf<T extends Row>(
   return { items: rows.rows, page: clamped, pageSize: ADMIN_PAGE_SIZE, total, totalPages };
 }
 
-export function listCategories(db: Pick<Pool, "query">, page: number): Promise<AdminPage<Row>> {
-  return pageOf(
+export type CategoryRowDTO = {
+  id: string;
+  name: string;
+  slug: string;
+  imagePublicId: string | null;
+  position: number;
+  status: "active" | "hidden";
+  productCount: number;
+  updatedAt: string;
+};
+
+/** `productCount` cuenta productos vivos: la confirmación de borrado lo usa (AC-PROD-13). */
+export function listCategories(
+  db: Pick<Pool, "query">,
+  page: number,
+): Promise<AdminPage<CategoryRowDTO>> {
+  return pageOf<CategoryRowDTO>(
     db,
     page,
     `SELECT count(*)::text AS total FROM categories WHERE deleted_at IS NULL`,
-    `SELECT ${CATEGORY_COLUMNS} FROM categories WHERE deleted_at IS NULL
-     ORDER BY position, lower(name), id LIMIT $1 OFFSET $2`,
+    `SELECT c.id, c.name, c.slug, c.image_public_id AS "imagePublicId", c.position, c.status,
+            (SELECT count(*)::int FROM products p
+              WHERE p.category_id = c.id AND p.deleted_at IS NULL) AS "productCount",
+            c.updated_at::text AS "updatedAt"
+     FROM categories c WHERE c.deleted_at IS NULL
+     ORDER BY c.position, lower(c.name), c.id LIMIT $1 OFFSET $2`,
   );
 }
 
@@ -233,14 +253,132 @@ export async function setProductCover(c: PoolClient, input: ProductCover): Promi
   return { entityId: input.productId, before: previous.rows[0] ?? null, after, data: after };
 }
 
-export function listProducts(db: Pick<Pool, "query">, page: number): Promise<AdminPage<Row>> {
-  return pageOf(
-    db,
-    page,
-    `SELECT count(*)::text AS total FROM products WHERE deleted_at IS NULL`,
-    `SELECT ${PRODUCT_COLUMNS} FROM products WHERE deleted_at IS NULL
-     ORDER BY position, lower(title), id LIMIT $1 OFFSET $2`,
+export type ProductRowDTO = {
+  id: string;
+  title: string;
+  slug: string;
+  status: "active" | "hidden";
+  categoryId: string | null;
+  categoryName: string | null;
+  isFeatured: boolean;
+  position: number;
+  description: string | null;
+  requirements: string | null;
+  instructions: string | null;
+  variantCount: number;
+  coverSrc: string | null;
+  updatedAt: string;
+};
+
+export type ProductListInput = {
+  page: number;
+  q?: string;
+  status?: "active" | "hidden";
+  category?: "all" | "none" | string;
+};
+
+/** `category=none` incluye los productos cuya categoría fue borrada (el JOIN deja `c.id` NULL). */
+function productWhere(input: ProductListInput): { where: string; params: unknown[] } {
+  const clauses = ["p.deleted_at IS NULL"];
+  const params: unknown[] = [];
+  if (input.q) {
+    params.push(input.q);
+    clauses.push(
+      `(strpos(lower(p.title), lower($${params.length})) > 0 OR strpos(lower(p.slug), lower($${params.length})) > 0)`,
+    );
+  }
+  if (input.status) {
+    params.push(input.status);
+    clauses.push(`p.status = $${params.length}`);
+  }
+  if (input.category && input.category !== "all") {
+    if (input.category === "none") {
+      clauses.push("c.id IS NULL");
+    } else {
+      params.push(input.category);
+      clauses.push(`p.category_id = $${params.length}`);
+    }
+  }
+  return { where: clauses.join(" AND "), params };
+}
+
+type ProductListRow = {
+  id: string;
+  title: string;
+  slug: string;
+  status: "active" | "hidden";
+  categoryId: string | null;
+  categoryName: string | null;
+  isFeatured: boolean;
+  position: number;
+  description: string | null;
+  requirements: string | null;
+  instructions: string | null;
+  variantCount: number;
+  coverPublicId: string | null;
+  coverVersion: number | null;
+  updatedAt: string;
+};
+
+/** DTO de lista: sin `list_price`, costos, proveedor ni stock (D2/D3). */
+export async function listProducts(
+  db: Pick<Pool, "query">,
+  input: ProductListInput,
+): Promise<AdminPage<ProductRowDTO>> {
+  const { where, params } = productWhere(input);
+  const count = await db.query<{ total: string }>(
+    `SELECT count(*)::text AS total FROM products p
+     LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+     WHERE ${where}`,
+    params,
   );
+  const total = Number(count.rows[0].total);
+  const totalPages = Math.max(1, Math.ceil(total / ADMIN_PAGE_SIZE));
+  const page = Math.min(Math.max(1, input.page), totalPages);
+  const rows = await db.query<ProductListRow>(
+    `SELECT p.id, p.title, p.slug, p.status,
+            p.category_id AS "categoryId", c.name AS "categoryName",
+            p.is_featured AS "isFeatured", p.position,
+            p.description, p.requirements, p.instructions,
+            (SELECT count(*)::int FROM product_variants v
+              WHERE v.product_id = p.id AND v.deleted_at IS NULL) AS "variantCount",
+            img.public_id AS "coverPublicId", img.version AS "coverVersion",
+            p.updated_at::text AS "updatedAt"
+     FROM products p
+     LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+     LEFT JOIN LATERAL (
+       SELECT public_id, version FROM product_images
+       WHERE product_id = p.id AND is_cover LIMIT 1
+     ) img ON true
+     WHERE ${where}
+     ORDER BY p.position, lower(p.title), p.id
+     LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, ADMIN_PAGE_SIZE, (page - 1) * ADMIN_PAGE_SIZE],
+  );
+  return {
+    items: rows.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      slug: row.slug,
+      status: row.status,
+      categoryId: row.categoryId,
+      categoryName: row.categoryName,
+      isFeatured: row.isFeatured,
+      position: row.position,
+      description: row.description,
+      requirements: row.requirements,
+      instructions: row.instructions,
+      variantCount: row.variantCount,
+      coverSrc: row.coverPublicId
+        ? buildCoverUrl(process.env.CLOUDINARY_CLOUD_NAME, row.coverPublicId, row.coverVersion)
+        : null,
+      updatedAt: row.updatedAt,
+    })),
+    page,
+    pageSize: ADMIN_PAGE_SIZE,
+    total,
+    totalPages,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -257,6 +395,7 @@ const SLOT_COLUMN_PREFIX: Record<SlotKey, string> = {
 
 const VARIANT_COLUMNS = [
   "id", "product_id", "name", "fulfillment_type", "price_mode", "is_enabled", "position", "input_schema",
+  "provider_variant_id",
   "cost_amount::text AS cost_amount", "cost_currency",
   ...Object.values(SLOT_COLUMN_PREFIX).flatMap((prefix) => [
     `${prefix}_mode`,
@@ -369,13 +508,108 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
   return { entityId: input.id, before, after, data: after };
 }
 
-export async function listVariants(db: Pick<Pool, "query">, input: { productId: string }): Promise<Row[]> {
-  const result = await db.query<Row>(
-    `SELECT ${VARIANT_COLUMNS} FROM product_variants
+export type SlotDTO = { mode: "manual"; amount: string } | { mode: "derived"; marginPct: string };
+
+export type VariantRowDTO = {
+  id: string;
+  productId: string;
+  name: string;
+  fulfillmentType: "own_stock" | "manual_chat" | "provider_code" | "provider_topup";
+  isEnabled: boolean;
+  position: number;
+  isProvider: boolean;
+  costAmount: string | null;
+  costCurrency: "BOB" | "USD" | null;
+  slots: {
+    clientBob: SlotDTO | null;
+    clientUsd: SlotDTO | null;
+    resellerBob: SlotDTO | null;
+    resellerUsd: SlotDTO | null;
+  };
+  updatedAt: string;
+};
+
+type SlotKeyDTO = keyof VariantRowDTO["slots"];
+const SLOT_COLUMNS: Record<SlotKeyDTO, string> = {
+  clientBob: "price_client_bob",
+  clientUsd: "price_client_usd",
+  resellerBob: "price_reseller_bob",
+  resellerUsd: "price_reseller_usd",
+};
+
+type VariantListRow = {
+  id: string;
+  productId: string;
+  name: string;
+  fulfillmentType: VariantRowDTO["fulfillmentType"];
+  isEnabled: boolean;
+  position: number;
+  providerVariantId: string | null;
+  costAmount: string | null;
+  costCurrency: "BOB" | "USD" | null;
+  updatedAt: string;
+} & Record<`${SlotKeyDTO}Mode`, string | null> &
+  Record<`${SlotKeyDTO}Amount`, string | null> &
+  Record<`${SlotKeyDTO}Margin`, string | null>;
+
+function slotDTO(row: VariantListRow, key: SlotKeyDTO): SlotDTO | null {
+  const mode = row[`${key}Mode`];
+  if (mode === "manual") {
+    const amount = row[`${key}Amount`];
+    return amount === null ? null : { mode: "manual", amount };
+  }
+  if (mode === "derived") {
+    const marginPct = row[`${key}Margin`];
+    return marginPct === null ? null : { mode: "derived", marginPct };
+  }
+  return null;
+}
+
+/** Variantes de un producto para el drawer: slots camelCase y `isProvider` sin exponer el vínculo crudo. */
+export async function listVariants(
+  db: Pick<Pool, "query">,
+  input: { productId: string },
+): Promise<VariantRowDTO[]> {
+  const columns = [
+    `id`,
+    `product_id AS "productId"`,
+    `name`,
+    `fulfillment_type AS "fulfillmentType"`,
+    `is_enabled AS "isEnabled"`,
+    `position`,
+    `provider_variant_id AS "providerVariantId"`,
+    `cost_amount::text AS "costAmount"`,
+    `cost_currency AS "costCurrency"`,
+    ...Object.entries(SLOT_COLUMNS).flatMap(([key, prefix]) => [
+      `${prefix}_mode AS "${key}Mode"`,
+      `${prefix}_amount::text AS "${key}Amount"`,
+      `${prefix}_margin_pct::text AS "${key}Margin"`,
+    ]),
+    `updated_at::text AS "updatedAt"`,
+  ].join(", ");
+  const result = await db.query<VariantListRow>(
+    `SELECT ${columns} FROM product_variants
      WHERE product_id = $1 AND deleted_at IS NULL ORDER BY position, created_at, id`,
     [input.productId],
   );
-  return result.rows;
+  return result.rows.map((row) => ({
+    id: row.id,
+    productId: row.productId,
+    name: row.name,
+    fulfillmentType: row.fulfillmentType,
+    isEnabled: row.isEnabled,
+    position: row.position,
+    isProvider: row.providerVariantId !== null || row.fulfillmentType.startsWith("provider_"),
+    costAmount: row.costAmount,
+    costCurrency: row.costCurrency,
+    slots: {
+      clientBob: slotDTO(row, "clientBob"),
+      clientUsd: slotDTO(row, "clientUsd"),
+      resellerBob: slotDTO(row, "resellerBob"),
+      resellerUsd: slotDTO(row, "resellerUsd"),
+    },
+    updatedAt: row.updatedAt,
+  }));
 }
 
 // ---------------------------------------------------------------------------

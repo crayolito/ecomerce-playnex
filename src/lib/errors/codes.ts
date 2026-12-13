@@ -104,6 +104,11 @@ export const REFUND_ACTION_NOT_ALLOWED = "REFUND_ACTION_NOT_ALLOWED";
 export const REFUND_REJECT_REASON_REQUIRED = "REFUND_REJECT_REASON_REQUIRED";
 export const REFUND_STATE_UNSUPPORTED = "REFUND_STATE_UNSUPPORTED";
 
+// Admin — moderación de clientes (specs/admin-core §7.2)
+export const USER_NOT_FOUND = "USER_NOT_FOUND";
+export const USER_ACTION_NOT_ALLOWED = "USER_ACTION_NOT_ALLOWED";
+export const RESELLER_STATE_INVALID = "RESELLER_STATE_INVALID";
+
 export const ERROR_HTTP_STATUS: Record<string, number> = {
   [UNAUTHENTICATED]: 401,
   [INTERNAL_ERROR]: 500,
@@ -198,6 +203,9 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [GOOGLE_EMAIL_MISMATCH]: 409,
   [LAST_AUTH_METHOD]: 409,
   [PASSWORD_NOT_SET]: 422,
+  [USER_NOT_FOUND]: 404,
+  [USER_ACTION_NOT_ALLOWED]: 403,
+  [RESELLER_STATE_INVALID]: 409,
   CONFIG_MISSING: 500,
 };
 
@@ -303,6 +311,9 @@ const DEFAULT_TITLES: Record<string, string> = {
   [GOOGLE_EMAIL_MISMATCH]: "El correo de Google no coincide con tu cuenta",
   [LAST_AUTH_METHOD]: "Es tu único método de acceso",
   [PASSWORD_NOT_SET]: "Tu cuenta usa Google y no tiene contraseña",
+  [USER_NOT_FOUND]: "El usuario ya no existe",
+  [USER_ACTION_NOT_ALLOWED]: "No podés moderar a este usuario",
+  [RESELLER_STATE_INVALID]: "El usuario no está en el estado requerido para esa acción",
   CONFIG_MISSING: "Configuración incompleta",
   INTERNAL_ERROR: "Error interno",
 };

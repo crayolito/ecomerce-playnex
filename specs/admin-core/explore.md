@@ -8,6 +8,14 @@
 
 ---
 
+## Memoria previa consultada
+
+- **Engram (proyecto `playnexstore`):** `mem_context` (sesión 2026-12-09, 166 observaciones) y `mem_search "admin-core clientes moderacion FX revendedor"` (sin coincidencias directas). Memorias relevantes: “Split admin-real en admin-core y admin-soporte”, “spec/admin-real: ajustes FX, moderacion de clientes y migracion con numero libre” y “Cierre de sellos SDD + merge … feat/admin-proveedores”.
+- **Verificación en el repo (la memoria no reemplaza al código):** `git merge-base --is-ancestor feat/admin-proveedores origin/main` ⇒ **ya está mergeada** en `origin/main` @ `bff62c3`; `src/features/checkout/lib/create-order.ts` lee el setting y aplica `reseller_discount_pct` (`:124-133,248,307,377-394`). Por lo tanto **AC-RES-02 no está bloqueado** (corrige el bloqueo condicional de `spec.md` §3.1 y §12.3).
+- Las memorias no contradicen `explore.md`/`spec.md`; la fuente de verdad sigue siendo el repo (regla `engram.mdc`).
+
+---
+
 ## 0. Hallazgos que cambian el scope (leer primero)
 
 1. **Productos: la maqueta no es portable 1:1.** `/admin/productos` lee `adminMocks.products` y muta estado local (`src/features/admin/components/admin-products-view.tsx:57,100-130`). El backend real ya existe: `catalogCommands` con 12 acciones probadas nivel 3 (`tests/catalogo/admin-catalog.test.ts`) y `listProducts`/`listCategories`/`listVariants` en `src/features/admin/data/catalog-admin-ops.ts`. Falta **superficie**, no backend.
@@ -35,7 +43,7 @@
 
 ---
 
-## Blast radius (codegraph / verificación directa)
+## Blast radius (codegraph)
 
 - **`listProducts`/`listVariants`/`listCategories`** (`catalog-admin-ops.ts`) → consumidos por `catalogCommands` y los wrappers `src/features/admin/actions/{product,category,variant}-actions.ts`. Cambiar el shape del DTO es interno al Admin (hoy sin consumidor de UI).
 - **`catalogCommands`** (`catalog-admin-commands.ts`) → 12 actions de catálogo + FX + settings; `listWith` solo parsea `pageSchema` (`catalog-admin-commands.ts:111-118`).
@@ -198,3 +206,6 @@ order_items.reseller_discount_pct = audiencia === "reseller" ? setting : 0
 - Si el dev quiere mostrar “desde” con FX en la lista de productos (hoy se omite por Anti-invención).
 - Si `feat/admin-proveedores` se mergea antes del apply de `admin-core` (bloquea el AC de snapshot).
 ```
+
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
