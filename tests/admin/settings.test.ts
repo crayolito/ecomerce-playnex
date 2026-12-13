@@ -15,6 +15,7 @@ import {
 } from "../../scripts/pg-test-harness.mjs";
 import {
   getConfigOverview,
+  updateDefaultCurrency,
   updateLowStockThreshold,
   updateSupportContact,
 } from "../../src/features/admin/application/config.ts";
@@ -211,5 +212,60 @@ test("getConfigOverview expone valores actuales y coherencia de FX", { skip: !av
     assert.equal(typeof result.data.lowStockThreshold, "number");
     assert.equal(typeof result.data.priceRoundingStep, "string");
     assert.equal(result.data.fxMissing, result.data.fx === null);
+    // AC-MR-43: el default guardado y las monedas cobrables salen del servidor.
+    assert.ok(result.data.defaultCurrency === "BOB" || result.data.defaultCurrency === "USD");
+    assert.ok(Array.isArray(result.data.sellableCurrencies));
+  });
+});
+
+test("AC-MR-43: el Admin cambia la moneda por defecto y el audit guarda before/after", { skip: !available }, async () => {
+  await withTestTransaction(await testPool(), async (client) => {
+    const admin = await seedAdmin(client);
+    const deps = depsFor(client, admin);
+
+    const before = await client.query<{ default_currency: string }>(
+      `SELECT default_currency FROM store_settings WHERE id = true`,
+    );
+    assert.equal(before.rows[0].default_currency, "BOB");
+
+    const result = await updateDefaultCurrency(deps, { defaultCurrency: "USD" });
+    assert.ok(result.ok);
+    assert.deepEqual(result.data, { defaultCurrency: "USD" });
+
+    const after = await client.query<{ default_currency: string }>(
+      `SELECT default_currency FROM store_settings WHERE id = true`,
+    );
+    assert.equal(after.rows[0].default_currency, "USD");
+
+    const audit = await client.query<{ before: unknown; after: unknown }>(
+      `SELECT before, after FROM audit_log
+        WHERE action = 'settings.update' AND actor_user_id = $1
+        ORDER BY id DESC LIMIT 1`,
+      [admin.userId],
+    );
+    assert.deepEqual(audit.rows[0].before, { defaultCurrency: "BOB" });
+    assert.deepEqual(audit.rows[0].after, { defaultCurrency: "USD" });
+  });
+});
+
+test("AC-MR-43: moneda soportada, valor inválido y campo extra", { skip: !available }, async () => {
+  await withTestTransaction(await testPool(), async (client) => {
+    const deps = depsFor(client, await seedAdmin(client));
+
+    const invalid = await updateDefaultCurrency(deps, { defaultCurrency: "ARS" });
+    assert.ok(!invalid.ok);
+    assert.equal(invalid.error.code, "SETTINGS_INVALID");
+
+    const extra = await updateDefaultCurrency(deps, {
+      defaultCurrency: "USD",
+      updated_by: randomUUID(),
+    });
+    assert.ok(!extra.ok);
+    assert.equal(extra.error.code, "VALIDATION_FAILED");
+
+    const stillBob = await client.query<{ default_currency: string }>(
+      `SELECT default_currency FROM store_settings WHERE id = true`,
+    );
+    assert.equal(stillBob.rows[0].default_currency, "BOB");
   });
 });

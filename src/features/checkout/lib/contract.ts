@@ -106,7 +106,8 @@ export type QuoteResult = {
   currency: StoreCurrency;
   subtotal: string;
   total: string;
-  fxRateToBob: string;
+  /** Tasa usada al cotizar; `null` si no hubo conversión (D4 variante C). */
+  fxRateToBob: string | null;
   lines: QuoteLineResult[];
 };
 

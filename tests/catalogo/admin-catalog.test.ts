@@ -838,8 +838,8 @@ test("A-FX: append-only (UPDATE/DELETE prohibidos por trigger) y la siguiente le
     okData(await h.commands.publishFxRate({ rate: "7.00" }));
     assert.equal(
       (await resolveUnitPrice({ variantId: variant.id, session: null, currency: "USD", pool: h.c })).amount,
-      "99.50",
-      "696/7.00 = 99.43 → techo al paso 0.50",
+      "99.43",
+      "696/7.00 = 99.43 → half-up al centavo (USD no usa el step BOB; D8)",
     );
     const history = okData(await h.commands.listFxRates()) as Array<{ rate: string }>;
     assert.deepEqual(history.slice(0, 2).map((r) => r.rate), ["7.000000", "6.960000"]);

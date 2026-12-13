@@ -5,7 +5,11 @@ import { useId, useState, useTransition, type FormEvent } from "react";
 import { toast } from "@/components/toast";
 import { defaultTitleForCode } from "@/lib/errors/codes";
 import { updateFraudSettingsAction } from "../actions/update-fraud-settings";
-import { updateLowStockThresholdAction, updateSupportContactAction } from "../actions/update-settings";
+import {
+  updateDefaultCurrencyAction,
+  updateLowStockThresholdAction,
+  updateSupportContactAction,
+} from "../actions/update-settings";
 import { updateSettingsAction } from "../actions/settings-actions";
 import type { SettingsView } from "../data/catalog-admin-ops";
 import type { ConfigOverview } from "../data/settings";
@@ -16,7 +20,7 @@ import { ConfigAlert, ConfigCard, ConfigField } from "./admin-config-cards";
 import { AdminConfigOwnership } from "./admin-config-ownership";
 import { AdminFxCard, type FxCardCurrent, type FxHistoryRow } from "./admin-fx-card";
 
-type FormErrors = { alerts?: string; contact?: string; fraud?: string; prices?: string };
+type FormErrors = { alerts?: string; contact?: string; fraud?: string; prices?: string; currency?: string };
 
 /** Código + texto de catálogo + correlación; nunca stack ni SQL. */
 function errorLine(error: { code: string; correlationId: string }): string {
@@ -87,6 +91,7 @@ export function AdminConfigView({
   const [threshold, setThreshold] = useState(() => String(overview.lowStockThreshold));
   const [email, setEmail] = useState(overview.supportEmail ?? "");
   const [whatsapp, setWhatsapp] = useState(overview.supportWhatsapp ?? "");
+  const [currency, setCurrency] = useState(overview.defaultCurrency);
   const [settings, setSettings] = useState(fraudSettings);
   const [prices, setPrices] = useState<Record<string, string>>((): Record<string, string> =>
     priceSettings
@@ -166,8 +171,19 @@ export function AdminConfigView({
     });
   };
 
-  const handleFraud = (event: FormEvent) => {
+  const handleCurrency = (event: FormEvent) => {
     event.preventDefault();
+    const value = currency === "USD" ? "USD" : "BOB";
+    startTransition(async () => {
+      const result = await updateDefaultCurrencyAction({ defaultCurrency: value });
+      if (!result.ok) return setError("currency", errorLine(result.error));
+      setError("currency");
+      setCurrency(result.data.defaultCurrency);
+      toast.success("Moneda por defecto actualizada");
+    });
+  };
+
+  const handleFraud = (event: FormEvent) => {    event.preventDefault();
     const built = buildPatch(draft.text, draft.bools);
     if ("message" in built) return setError("fraud", built.message);
     startTransition(async () => {
@@ -179,6 +195,13 @@ export function AdminConfigView({
       toast.success("Configuración antifraude guardada");
     });
   };
+
+  const otherCurrency = currency === "BOB" ? "USD" : "BOB";
+  const effectiveCurrency = overview.sellableCurrencies.includes(currency)
+    ? currency
+    : overview.sellableCurrencies.includes(otherCurrency)
+      ? otherCurrency
+      : null;
 
   return (
     <main data-testid="admin-configuracion" className={ADMIN_PAGE_CLASS}>
@@ -228,6 +251,36 @@ export function AdminConfigView({
           <button type="submit" className={`${ADMIN_CTA_CLASS} w-fit`} disabled={pending}>Guardar contacto</button>
         </form>
         {errors.contact ? <ConfigAlert tone="error">{errors.contact}</ConfigAlert> : null}
+      </ConfigCard>
+
+      <ConfigCard title="Moneda"
+        description="Moneda por defecto que ve la tienda. El selector del storefront solo ofrece monedas con un medio de pago habilitado.">
+        <form onSubmit={handleCurrency} className="flex flex-col gap-3 sm:flex-row sm:items-end" aria-busy={pending}>
+          <div className="w-full sm:max-w-xs">
+            <ConfigField id={`${baseId}-default-currency`} label="Moneda por defecto"
+              help="Guardar una moneda sin medio de pago es válido: la tienda usa la otra hasta que el medio se habilite."
+              helpId={`${baseId}-default-currency-help`}>
+              <select id={`${baseId}-default-currency`} value={currency}
+                aria-describedby={`${baseId}-default-currency-help`}
+                onChange={(event) => setCurrency(event.target.value === "USD" ? "USD" : "BOB")}
+                className={ADMIN_INPUT_CLASS}>
+                <option value="BOB">Bolivianos (BOB)</option>
+                <option value="USD">Dólares (USD)</option>
+              </select>
+            </ConfigField>
+          </div>
+          <button type="submit" className={`${ADMIN_CTA_CLASS} w-fit`} disabled={pending}>Guardar moneda</button>
+        </form>
+        {effectiveCurrency === null ? (
+          <ConfigAlert tone="warning">
+            Ninguna moneda tiene un medio de pago habilitado: la tienda queda sin forma de cobrar hasta habilitar uno.
+          </ConfigAlert>
+        ) : effectiveCurrency !== currency ? (
+          <ConfigAlert tone="warning">
+            {currency === "USD" ? "USD" : "BOB"} no tiene un medio de pago habilitado: la tienda va a usar {effectiveCurrency} mientras siga así.
+          </ConfigAlert>
+        ) : null}
+        {errors.currency ? <ConfigAlert tone="error">{errors.currency}</ConfigAlert> : null}
       </ConfigCard>
 
       <ConfigCard title="Precios y reservas"

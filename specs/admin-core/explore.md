@@ -28,6 +28,13 @@
 
 ---
 
+## Memoria previa consultada
+
+> Sección agregada el 2026-12-13 durante el APPLY de `specs/moneda-region`: `sdd-gate` exige esta sección en todo `explore.md` que cubra un path tocado, y este archivo —sellado en `bff62c3`— no la tenía. No reescribe hallazgos ni decisiones.
+
+- `mem_search` (Engram, proyecto `playnexstore`): sin observaciones registradas para `admin-core` ni para la edición de `store_settings`. Nada que reconciliar con este archivo.
+- Origen documental: split de `specs/admin-real` (commit `bb46dc7`), sellado en `bff62c3`. El repo manda sobre cualquier memoria.
+
 ## Propiedades del cambio
 
 | Propiedad | Pregunta | Respuesta (evidencia) |

@@ -4,7 +4,7 @@ import { CheckoutViewClient } from "@/features/checkout/components/checkout-view
 import { loadSessionEmail } from "@/features/checkout/lib/load-session-email";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
-import { readCurrencyPreference } from "@/lib/currency/read-currency";
+import { readStoreCurrencyState } from "@/lib/currency/read-currency";
 import { getSession } from "@/lib/session/get-session";
 
 /**
@@ -21,10 +21,11 @@ export default function CheckoutPage() {
 }
 
 async function CheckoutPageBody() {
-  const [session, currency] = await Promise.all([
+  const [session, currencyState] = await Promise.all([
     getSession(),
-    readCurrencyPreference(),
+    readStoreCurrencyState(),
   ]);
+  const currency = currencyState.effective ?? currencyState.adminDefault;
   const sessionEmail = await loadSessionEmail(session);
 
   const {
@@ -48,6 +49,7 @@ async function CheckoutPageBody() {
       <StoreHeader
         categories={categories}
         currencyLabel={currency}
+        sellableCurrencies={currencyState.sellable}
         walletBalanceCentavos={walletBalanceCentavos}
         cartCount={0}
         activePromo={activePromo}

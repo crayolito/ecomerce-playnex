@@ -9,11 +9,25 @@ import { StoreHeader } from "@/features/shop-home/components/store-header";
 import { loadFeaturedProducts } from "@/features/shop-home/data";
 import { WhyUsSection } from "@/features/shop-home/components/why-us-section";
 import { BusinessError } from "@/lib/errors/problem";
+import { readStoreCurrencyState } from "@/lib/currency/read-currency";
 
+/**
+ * Home: el label de moneda y los importes se resuelven request-time (D6). El
+ * shell no se cachea entre monedas; `src/proxy.ts` le pone `no-store`.
+ */
 export default function ShopHomePage() {
+  return (
+    <Suspense fallback={<ShopHomeFallback />}>
+      <ShopHomeBody />
+    </Suspense>
+  );
+}
+
+async function ShopHomeBody() {
+  const currencyState = await readStoreCurrencyState();
+  const currency = currencyState.effective ?? currencyState.adminDefault;
   const {
     cartCount,
-    currencyLabel,
     walletBalanceCentavos,
     categories,
     activePromo,
@@ -29,7 +43,8 @@ export default function ShopHomePage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <StoreHeader
         categories={categories}
-        currencyLabel={currencyLabel}
+        currencyLabel={currency}
+        sellableCurrencies={currencyState.sellable}
         walletBalanceCentavos={walletBalanceCentavos}
         cartCount={cartCount}
         activePromo={activePromo}
@@ -91,6 +106,15 @@ async function FeaturedProducts() {
       subtitle="Gift cards, suscripciones, recargas y más — entrega digital."
       products={products}
     />
+  );
+}
+
+function ShopHomeFallback() {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="h-14 w-full bg-surface" aria-hidden="true" />
+      <FeaturedFallback />
+    </div>
   );
 }
 

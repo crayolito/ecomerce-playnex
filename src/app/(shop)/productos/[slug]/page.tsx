@@ -8,11 +8,23 @@ import { PRODUCT_NOT_FOUND } from "@/lib/errors/codes";
 import { BusinessError } from "@/lib/errors/problem";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
+import { readStoreCurrencyState } from "@/lib/currency/read-currency";
 
 export default function ProductDetailPage({ params }: PageProps<"/productos/[slug]">) {
+  return (
+    <Suspense fallback={<ProductPageFallback />}>
+      <ProductPageShell params={params} />
+    </Suspense>
+  );
+}
+
+async function ProductPageShell({
+  params,
+}: Pick<PageProps<"/productos/[slug]">, "params">) {
+  const currencyState = await readStoreCurrencyState();
+  const currency = currencyState.effective ?? currencyState.adminDefault;
   const {
     cartCount,
-    currencyLabel,
     walletBalanceCentavos,
     categories,
     activePromo,
@@ -25,7 +37,8 @@ export default function ProductDetailPage({ params }: PageProps<"/productos/[slu
     <div className="flex min-h-0 flex-1 flex-col">
       <StoreHeader
         categories={categories}
-        currencyLabel={currencyLabel}
+        currencyLabel={currency}
+        sellableCurrencies={currencyState.sellable}
         walletBalanceCentavos={walletBalanceCentavos}
         cartCount={cartCount}
         activePromo={activePromo}
@@ -73,6 +86,15 @@ async function ProductDetailBody({ params }: Pick<PageProps<"/productos/[slug]">
       product={data.product}
       relatedProducts={data.relatedProducts}
     />
+  );
+}
+
+function ProductPageFallback() {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="h-14 w-full bg-surface" aria-hidden="true" />
+      <ProductDetailFallback />
+    </div>
   );
 }
 

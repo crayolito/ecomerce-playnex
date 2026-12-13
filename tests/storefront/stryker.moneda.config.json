@@ -1,0 +1,33 @@
+{
+  "$schema": "../../node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "//": "AC-MR-37 (specs/moneda-region): mutación de la precedencia/geo de la moneda efectiva. Módulo puro, sin I/O; mutantes vivos = fail (break 100).",
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1 tests/storefront/effective-currency.test.ts"
+  },
+  "coverageAnalysis": "off",
+  "mutate": ["src/lib/currency/effective-currency.ts"],
+  "ignorePatterns": [
+    ".codegraph",
+    ".cursor",
+    ".engram",
+    ".sdd",
+    "specs",
+    "docs",
+    "decisions",
+    "emails",
+    "public",
+    "reports",
+    "coverage"
+  ],
+  "mutator": {
+    "excludedMutations": ["Regex"]
+  },
+  "incremental": false,
+  "thresholds": { "high": 100, "low": 90, "break": 100 },
+  "reporters": ["clear-text", "progress", "json"],
+  "jsonReporter": { "fileName": "reports/mutation/moneda.json" },
+  "timeoutMS": 30000,
+  "concurrency": 4,
+  "disableBail": true
+}

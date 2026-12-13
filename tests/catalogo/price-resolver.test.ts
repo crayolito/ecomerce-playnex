@@ -370,18 +370,48 @@ test("derived: cost USD + último rate; insertar rate nuevo cambia la SIGUIENTE 
   });
 });
 
-test("derived: cost BOB hacia slot USD divide por la tasa", async (t) => {
+test("derived: cost BOB hacia slot USD divide por la tasa y redondea al centavo (D8)", async (t) => {
   await inTx(t, async (c) => {
     await setStep(c, "0.50");
     const variantId = await seedVariant(c, {
-      cost: { amount: "696.0000", currency: "BOB" },
+      cost: { amount: "50.0000", currency: "BOB" },
       slots: { price_client_usd_mode: "derived", price_client_usd_margin_pct: "10" },
     });
     await addRate(c, "6.960000", "2999-01-01T00:00:00Z");
     const price = await resolveUnitPrice({ variantId, session: null, currency: "USD", pool: c });
-    assert.equal(price.amount, "110.00"); // 100 USD × 1.10
+    // 50 / 6.96 × 1.10 = 7.902… → half-up 7.90; el step BOB (0.50) NO aplica a USD.
+    assert.equal(price.amount, "7.90");
     assert.equal(price.priceMode, "derived");
     assert.equal(price.fxRateUsed, "6.960000");
+  });
+});
+
+test("derived USD: half-up a 2 decimales, independiente del step BOB (AC-MR-33)", async (t) => {
+  await inTx(t, async (c) => {
+    await setStep(c, "0.50");
+    const variantId = await seedVariant(c, {
+      cost: { amount: "47.3850", currency: "USD" },
+      slots: { price_client_usd_mode: "derived", price_client_usd_margin_pct: "0" },
+    });
+    const price = await resolveUnitPrice({ variantId, session: null, currency: "USD", pool: c });
+    // round(47.385, 2) = 47.39 (half-up); con el step BOB daría 47.50.
+    assert.equal(price.amount, "47.39");
+    assert.equal(price.fxRateUsed, null);
+  });
+});
+
+test("derived USD: half-up hacia abajo por debajo del costo falla cerrado (D8/AC-MR-33)", async (t) => {
+  await inTx(t, async (c) => {
+    await setStep(c, "0.50");
+    const variantId = await seedVariant(c, {
+      cost: { amount: "47.3840", currency: "USD" },
+      slots: { price_client_usd_mode: "derived", price_client_usd_margin_pct: "0" },
+    });
+    // round(47.384, 2) = 47.38 < costo: la guarda de piso lo rechaza, no se compensa con el step.
+    await rejectsWithCode(
+      resolveUnitPrice({ variantId, session: null, currency: "USD", pool: c }),
+      PRICE_BELOW_COST,
+    );
   });
 });
 

@@ -98,6 +98,7 @@ export function CheckoutPaymentClient({
   const captchaOk = !isGuest || captchaToken.length > 0;
   const canSubmit =
     !submitting &&
+    !quote.isStale &&
     selectedId !== null &&
     quote.data !== null &&
     !unavailable &&

@@ -23,10 +23,10 @@ import {
   subscribeCartStore,
 } from "@/features/cart-view/lib/cart-store";
 import {
-  STORE_CURRENCIES,
   parseStoreCurrency,
   type StoreCurrency,
 } from "@/lib/currency/store-currency";
+import { resolveCurrencySelector } from "@/lib/currency/effective-currency";
 import {
   readStoredCurrency,
   storeCurrencyPreference,
@@ -40,6 +40,8 @@ type StoreHeaderProps = {
   categories: HeaderCategory[];
   /** Moneda por defecto (SSR / sin preferencia guardada); el selector la sobreescribe con la cookie. */
   currencyLabel: StoreCurrency;
+  /** Monedas cobrables ahora (riel habilitado). Sin dato, el header no ofrece alternativas. */
+  sellableCurrencies?: StoreCurrency[];
   /** Centavos enteros de Bs. El header solo muestra el saldo; no convierte. */
   walletBalanceCentavos: number;
   cartCount: number;
@@ -50,6 +52,7 @@ type StoreHeaderProps = {
 export function StoreHeader({
   categories,
   currencyLabel,
+  sellableCurrencies,
   walletBalanceCentavos,
   cartCount,
   activePromo,
@@ -74,7 +77,14 @@ export function StoreHeader({
     cartState === null
       ? cartCount
       : cartState.lines.reduce((total, line) => total + line.quantity, 0);
-  const currency = storedCurrency ?? parseStoreCurrency(currencyLabel);
+  const selector = resolveCurrencySelector({
+    storedCookie: storedCurrency,
+    sellable: sellableCurrencies,
+    serverCurrency: parseStoreCurrency(currencyLabel),
+  });
+  const currencyOptions = selector.options;
+  const currency = selector.selected;
+  const canSwitchCurrency = selector.canSwitch;
   const searchId = useId();
   const menuId = useId();
   const currencyId = useId();
@@ -134,22 +144,31 @@ export function StoreHeader({
             <label htmlFor={currencyId} className="sr-only">
               Moneda
             </label>
-            <select
-              id={currencyId}
-              value={currency}
-              onChange={(event) => {
-                storeCurrencyPreference(parseStoreCurrency(event.target.value));
-                // Los importes los resuelve el servidor por moneda: hay que volver a pedirlos.
-                startRefresh(() => router.refresh());
-              }}
-              className="min-h-11 cursor-pointer rounded-lg bg-surface py-2 pl-2 pr-1 text-sm text-muted sm:rounded-l-lg sm:rounded-r-none sm:pl-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-            >
-              {STORE_CURRENCIES.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
+            {canSwitchCurrency ? (
+              <select
+                id={currencyId}
+                value={currency}
+                onChange={(event) => {
+                  storeCurrencyPreference(parseStoreCurrency(event.target.value));
+                  // Los importes los resuelve el servidor por moneda: hay que volver a pedirlos.
+                  startRefresh(() => router.refresh());
+                }}
+                className="min-h-11 cursor-pointer rounded-lg bg-surface py-2 pl-2 pr-1 text-sm text-muted sm:rounded-l-lg sm:rounded-r-none sm:pl-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              >
+                {currencyOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span
+                aria-label={`Moneda: ${currency}`}
+                className="min-h-11 rounded-lg bg-surface px-2 py-2 text-sm text-muted sm:px-2.5"
+              >
+                {currency}
+              </span>
+            )}
             {/* Saldo solo desde sm: en 375px la fila no alcanza; se muestra en el menú móvil. */}
             <span
               data-testid="header-wallet-balance"

@@ -11,8 +11,10 @@ import {
   readConfigOverview,
   updateSupportContact as writeSupportContact,
   updateLowStockThreshold as writeLowStockThreshold,
+  updateDefaultCurrency as writeDefaultCurrency,
   type ConfigOverview,
 } from "../data/settings";
+import type { StoreCurrency } from "../../../lib/currency/store-currency";
 
 /**
  * Configuración CFG (AC-CFG-1..7). Un único action id `settings.update` para
@@ -44,6 +46,11 @@ export const supportContactInputSchema = z
       value.supportEmail !== undefined || value.supportWhatsapp !== undefined,
     { message: "al menos un canal" },
   );
+
+/** AC-MR-43: solo las monedas realmente soportadas por el negocio. */
+export const defaultCurrencyInputSchema = z.strictObject({
+  defaultCurrency: z.enum(["BOB", "USD"]),
+});
 
 /**
  * Un valor inválido de un campo permitido ⇒ `SETTINGS_INVALID` (422).
@@ -127,6 +134,36 @@ export function updateSupportContact(
           supportEmail: out.after.email,
           supportWhatsapp: out.after.whatsapp,
         },
+      };
+    },
+  });
+}
+
+/**
+ * AC-MR-43/AC-CFG-4: cambia el default guardado. Guardar una moneda no vendible
+ * es válido: el default efectivo cae a la otra moneda hasta que el riel exista.
+ */
+export function updateDefaultCurrency(
+  deps: AdminDeps,
+  raw: unknown,
+): Promise<ActionResult<{ defaultCurrency: StoreCurrency }>> {
+  return runAdminMutation(deps, raw, {
+    action: "settings.update",
+    entityType: "store_settings",
+    invalidate: null,
+    schema: defaultCurrencyInputSchema,
+    precheck: settingsPrecheck(defaultCurrencyInputSchema, ["defaultCurrency"]),
+    mutate: async (client, input, actor) => {
+      const out = await writeDefaultCurrency(
+        client,
+        input.defaultCurrency,
+        actor.userId,
+      );
+      return {
+        entityId: "true",
+        before: { defaultCurrency: out.before },
+        after: { defaultCurrency: out.after },
+        data: { defaultCurrency: out.after },
       };
     },
   });
