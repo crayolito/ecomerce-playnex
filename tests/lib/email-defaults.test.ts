@@ -3,7 +3,7 @@ import test from "node:test";
 import { defaultTemplateFor } from "../../src/lib/email/defaults";
 import { allowlistFor } from "../../src/lib/email/events";
 import { renderEmail } from "../../src/lib/email/render";
-import { sampleVariablesFor } from "../../src/lib/email/samples";
+import { sampleVariablesFor, sampleOrderSystemBlock } from "../../src/lib/email/samples";
 import type {
   EmailEventId,
   RenderResult,
@@ -108,3 +108,71 @@ test("samples: URLs absolutas del dominio y cero credenciales", () => {
     }
   }
 });
+
+/** Los dos correos de pedido: mismo cuerpo editable, distinto bloque. */
+const ORDER_EVENT_IDS: readonly EmailEventId[] = [
+  "pedido.manual_pendiente",
+  "pedido.automatico_listo",
+];
+
+function renderOrderDefault(id: EmailEventId): RenderedEmail {
+  return renderedOrFail(
+    renderEmail({
+      eventId: id,
+      ...defaultTemplateFor(id),
+      variables: sampleVariablesFor(id),
+      system: sampleOrderSystemBlock(),
+      context: CONTEXT,
+    }),
+  );
+}
+
+test("AC-EM-07: los defaults de pedido renderizan con el bloque de sistema", () => {
+  for (const id of ORDER_EVENT_IDS) {
+    const result = renderOrderDefault(id);
+    assert.ok(result.subject.length >= 1 && result.subject.length <= 200, id);
+    assert.ok(result.subject.includes("PX-000123"), `${id}: código en asunto`);
+    assert.ok(result.html.startsWith("<!doctype html>"), id);
+    assert.ok(!result.html.includes("<script"), id);
+    for (const fragment of [
+      "PX-000123",
+      "Suscripción mensual",
+      "Recarga de prueba",
+      "BOB 250.00",
+      "BOB 150.00",
+      "https://playnexstore.com/pedido/PRUEBA-NO-REAL",
+      "https://playnexstore.com/soporte",
+      "soporte@playnexstore.com",
+    ]) {
+      assert.ok(result.html.includes(fragment), `${id}: falta ${fragment}`);
+    }
+    assert.ok(result.text.includes("Suscripción mensual"), id);
+    assert.ok(result.text.includes("Recarga de prueba"), id);
+    assert.ok(result.text.includes("BOB 250.00"), id);
+  }
+});
+
+test("AC-EM-19: el correo de pedido no muestra datos internos", () => {
+  for (const id of ORDER_EVENT_IDS) {
+    const result = renderOrderDefault(id);
+    for (const forbidden of [
+      "input_data",
+      "failure_reason",
+      "content_enc",
+      "order_items",
+      "00000000-",
+    ]) {
+      assert.ok(!result.html.includes(forbidden), `${id}: ${forbidden}`);
+      assert.ok(!result.text.includes(forbidden), `${id}: ${forbidden}`);
+    }
+  }
+});
+
+test("AC-EM-07: el default de pedido no promete plazos ni usa {{orderUrl}}", () => {
+  for (const id of ORDER_EVENT_IDS) {
+    const { bodyText } = defaultTemplateFor(id);
+    assert.ok(!bodyText.includes("{{orderUrl}}"), `${id}: CTA en el bloque`);
+    assert.ok(!/\b24\s*h\b|24 horas/i.test(bodyText), `${id}: sin plazos`);
+  }
+});
+

@@ -9,7 +9,7 @@ import type { EmailEventId } from "./types";
 
 export type EmailDefault = { subject: string; bodyText: string };
 
-const DEFAULTS: Partial<Record<EmailEventId, EmailDefault>> = {
+export const EMAIL_DEFAULTS: Record<EmailEventId, EmailDefault> = {
   "cuenta.email_verify": {
     subject: "Verificá tu email",
     bodyText: [
@@ -74,12 +74,28 @@ const DEFAULTS: Partial<Record<EmailEventId, EmailDefault>> = {
       "Si tenés dudas sobre el reembolso, respondé este correo y te ayudamos.",
     ].join("\n"),
   },
+  "pedido.manual_pendiente": {
+    subject: "Pedido {{orderCode}}: ítems con entrega manual",
+    bodyText: [
+      "Hola {{fullName}},",
+      "",
+      "Registramos el pago del pedido {{orderCode}} por {{orderTotal}}. Algunos ítems se entregan de forma manual, así que nuestro equipo va a coordinar la entrega con vos.",
+      "",
+      "Abajo está el resumen del pedido.",
+    ].join("\n"),
+  },
+  "pedido.automatico_listo": {
+    subject: "Pedido {{orderCode}} listo",
+    bodyText: [
+      "Hola {{fullName}},",
+      "",
+      "Tu pedido {{orderCode}} por {{orderTotal}} ya está listo. Revisá abajo cómo se entrega cada ítem.",
+      "",
+      "Gracias por comprar en PlayNexStore.",
+    ].join("\n"),
+  },
 };
 
 export function defaultTemplateFor(id: EmailEventId): EmailDefault {
-  const template = DEFAULTS[id];
-  if (!template) {
-    throw new Error(`Sin plantilla por defecto para el evento ${id}`);
-  }
-  return template;
+  return EMAIL_DEFAULTS[id];
 }

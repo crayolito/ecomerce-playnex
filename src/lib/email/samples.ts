@@ -1,5 +1,10 @@
 import { allowlistFor } from "./events";
-import type { EmailEventId, EmailVariables } from "./types";
+import { deliveryTypeLabel, itemStatusLabel } from "./labels";
+import type {
+  EmailEventId,
+  EmailVariables,
+  OrderEmailSystemBlock,
+} from "./types";
 
 /**
  * Valores de muestra deterministas para la preview del Admin y el `body_html`
@@ -37,4 +42,36 @@ export function sampleVariablesFor(id: EmailEventId): EmailVariables {
     variables[spec.name] = sample;
   }
   return variables;
+}
+
+/**
+ * Bloque de sistema de muestra para la preview y el `body_html` guardado:
+ * determinista, sin PII ni datos reales de un pedido.
+ */
+export function sampleOrderSystemBlock(): OrderEmailSystemBlock {
+  return {
+    orderCode: "PX-000123",
+    items: [
+      {
+        productTitle: "Suscripción mensual",
+        variantName: "Plan estándar",
+        quantity: 1,
+        lineTotal: "BOB 150.00",
+        statusLabel: itemStatusLabel("delivered"),
+        deliveryLabel: deliveryTypeLabel("provider_code"),
+      },
+      {
+        productTitle: "Recarga de prueba",
+        variantName: "Paquete chico",
+        quantity: 1,
+        lineTotal: "BOB 100.00",
+        statusLabel: itemStatusLabel("awaiting_manual"),
+        deliveryLabel: deliveryTypeLabel("manual_chat"),
+      },
+    ],
+    total: "BOB 250.00",
+    orderUrl: `${SAMPLE_URL_BASE}/pedido/${SAMPLE_TOKEN}`,
+    supportUrl: `${SAMPLE_URL_BASE}/soporte`,
+    supportEmail: "soporte@playnexstore.com",
+  };
 }
