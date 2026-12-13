@@ -25,17 +25,21 @@
 - `src/features/shop-home/**`
 - `src/features/cart-view/**`
 - `src/features/checkout/**`
+- `src/features/admin/**`
+- `src/features/payments/**`
+- `src/features/antifraud/**`
 - `src/app/(shop)/**`
 - `src/app/api/orders/**`
 - `src/proxy.ts`
-- `data/shop-home.ts`, `data/shop-home.types.ts`
-- `tests/catalogo/**`, `tests/storefront/**`, `tests/checkout/**`
-- `db/migrations/00xx_default_currency.sql`: agrega `store_settings.default_currency` (D10); no toca datos existentes.
-- `src/features/admin/**` (solo la tarjeta “Moneda de la tienda” / lectura del setting; el contrato de edición es de `specs/admin-core`)
-- `src/features/payments/**` (solo lectura de `payment_methods.is_enabled` para vendibilidad D10; sin cambios de matriz ni variante B)
-- `src/features/antifraud/**` (solo lectura de `orders.created_ip`; sin cambios de almacenamiento)
-- `Dockerfile`, `.env.example`, `docs/ops/env-produccion.md` (v2: DB offline de países)
+- `data/shop-home.ts`
+- `data/shop-home.types.ts`
+- `db/migrations/**`
+- `tests/catalogo/**`
+- `tests/storefront/**`
+- `tests/checkout/**`
 - `specs/moneda-region/**`
+
+> `src/features/admin/**` acá es solo la tarjeta “Moneda de la tienda”/lectura del setting; el contrato de edición es de `specs/admin-core`. `src/features/payments/**` y `src/features/antifraud/**` son solo lectura (vendibilidad D10 y `orders.created_ip`). `Dockerfile`, `.env.example` y `docs/ops/env-produccion.md` quedan fuera de v1 (deuda v2 por DB offline de países).
 
 > **No** se tocan `specs/catalogo`, `checkout`, `pagos`, `storefront`, `antifraude` ni
 > `admin-proveedores` en esta sesión: las enmiendas se listan acá y las aplica la sesión que el
@@ -801,3 +805,5 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 `src/features/checkout/lib/**`, `src/features/payments/lib/**`, `src/proxy.ts`,
 `db/migrations/0001,0004,0005`, `constitution-fases` (nivel 3 + segundo eje),
 `error-contract` (códigos tipados), `database/schema` (orders/payments/refunds).
+
+Aprobado por dev: 2026-12-13 sha256:b0a6dd868640

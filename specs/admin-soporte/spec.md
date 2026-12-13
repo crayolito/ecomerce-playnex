@@ -9,6 +9,29 @@
 
 ---
 
+## Paths en scope
+
+- `src/features/admin/**`
+- `src/features/support/**`
+- `src/features/chat/**`
+- `src/features/entrega/**`
+- `src/features/auth-pages/**`
+- `src/features/cuenta/**`
+- `src/lib/pii/**`
+- `src/app/(admin)/admin/**`
+- `src/app/(shop)/soporte/**`
+- `src/app/(shop)/pedido/**`
+- `src/app/api/chat/**`
+- `data/admin.ts`
+- `data/admin.types.ts`
+- `data/support.ts`
+- `data/support.types.ts`
+- `db/migrations/**`
+- `tests/admin/**`
+- `tests/acceso/**`
+- `tests/cuenta/**`
+- `specs/admin-soporte/**`
+
 ## 0. Regla de lectura: “chat” en este repo NO es un hilo de mensajes
 
 `specs/entrega-chat` define **solicitudes tipadas** (`conversations.topic ∈ {manual_request, order_issue, general}` + `note ≤ 280`). El flujo de cliente **no escribe `messages`**; no hay composer libre, respuestas ni polling. En esta spec, “vista de chat del invitado” significa:
@@ -459,3 +482,5 @@ DROP INDEX IF EXISTS ix_conversations_admin_keyset;
 ## 15. Orden de apply
 
 Ver `specs/admin-soporte/tasks.md`. Resumen: soporte (data → UI → migración) → invitado → A-4 → C-4 → login suspendido → evidencia EXPLAIN → gates. **No sellar.**
+
+Aprobado por dev: 2026-12-13 sha256:9ea82097dd47

@@ -9,6 +9,16 @@
 
 ---
 
+## Paths en scope
+
+- `src/features/admin/**`
+- `src/app/(admin)/admin/**`
+- `src/lib/pii/**`
+- `data/admin.ts`
+- `data/admin.types.ts`
+- `tests/admin/**`
+- `specs/admin-core/**`
+
 ## 0. Alcance exacto de esta parte
 
 | Entra en `admin-core` (A) | Queda en `admin-soporte` (B) |
@@ -541,3 +551,5 @@ type FxRateRow = { id: string; rate: string; note: string | null; created_at: st
 ## 16. Orden de apply
 
 Ver `specs/admin-core/tasks.md`. Resumen: helper `maskEmail` → productos (data → UI) → clientes (lectura → moderación) → verificación de pricing/audiencia → FX → evidencia EXPLAIN → gates. **No sellar.**
+
+Aprobado por dev: 2026-12-13 sha256:8c945a41d84d
