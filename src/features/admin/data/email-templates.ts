@@ -1,5 +1,6 @@
 import "server-only";
 import type { PoolClient } from "pg";
+import type { Queryable } from "../../../lib/db/queryable";
 import { TEMPLATE_CONFLICT } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import type { EmailEventId } from "../../../lib/email/types";
@@ -186,7 +187,7 @@ export async function resetTemplateRow(
  * `null` (nunca se inventa un destinatario ni se lee del input).
  */
 export async function readActorEmail(
-  client: PoolClient,
+  client: Queryable,
   userId: string,
 ): Promise<string | null> {
   const result = await client.query<{ email: string }>(
@@ -202,7 +203,7 @@ export async function readActorEmail(
 
 /** Audit del test-send: solo evento, resultado y código (nunca asunto/cuerpo). */
 export async function insertTestSendAudit(
-  client: PoolClient,
+  client: Queryable,
   input: TestSendAuditInput,
 ): Promise<void> {
   await client.query(

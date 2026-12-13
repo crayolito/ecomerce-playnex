@@ -1,5 +1,7 @@
 import "server-only";
 import { z } from "zod";
+import type { SmtpTransport } from "../../checkout/lib/email/transactional-email";
+import { createSmtpTransportFromEnv } from "../../cuenta/lib/smtp-transport";
 import { getAppUrl } from "../../../lib/email/app-url";
 import { defaultTemplateFor } from "../../../lib/email/defaults";
 import { allowlistFor } from "../../../lib/email/events";
@@ -8,7 +10,7 @@ import {
   sampleOrderSystemBlock,
   sampleVariablesFor,
 } from "../../../lib/email/samples";
-import { isSmtpConfigured } from "../../../lib/email/smtp-config";
+import { isSmtpConfigured, readSmtpConfig } from "../../../lib/email/smtp-config";
 import {
   listTemplateSummaries,
   readEffectiveTemplate,
@@ -19,14 +21,22 @@ import {
   type EmailTemplateVersionRecord,
 } from "../../../lib/email/template-store";
 import { EMAIL_EVENT_IDS, type EmailEventId } from "../../../lib/email/types";
-import { RESOURCE_NOT_FOUND } from "../../../lib/errors/codes";
+import {
+  CONFIG_MISSING,
+  RESOURCE_NOT_FOUND,
+  SMTP_NOT_CONFIGURED,
+  SMTP_SEND_FAILED,
+} from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import {
+  insertTestSendAudit,
   publishTemplateRow,
+  readActorEmail,
   resetTemplateRow,
 } from "../data/email-templates";
 import {
   AdminValidationError,
+  runAdminAction,
   runAdminMutation,
   runAdminRead,
   type ActionResult,
@@ -79,6 +89,12 @@ export const readVersionInputSchema = z.strictObject({
   version: z.number().int().min(1).max(1_000_000),
 });
 
+export const sendTestEmailInputSchema = z.strictObject({
+  eventId: z.enum(EMAIL_EVENT_IDS),
+  subject: z.string().trim().max(SUBJECT_MAX).optional(),
+  bodyText: z.string().trim().max(BODY_MAX).optional(),
+});
+
 type PublishTemplateInput = z.output<typeof publishTemplateInputSchema>;
 
 function renderContext(): Parameters<typeof renderEmail>[0]["context"] {
@@ -96,11 +112,11 @@ function renderContext(): Parameters<typeof renderEmail>[0]["context"] {
  * Render con samples: devuelve el HTML determinista que se guarda por versión o
  * un `VALIDATION_FAILED` con el campo que falló.
  */
-function renderForStorage(input: {
+function renderWithSamples(input: {
   eventId: EmailEventId;
   subject: string;
   bodyText: string;
-}): string {
+}) {
   const rendered = renderEmail({
     eventId: input.eventId,
     subject: input.subject,
@@ -109,10 +125,18 @@ function renderForStorage(input: {
     system: sampleOrderSystemBlock(),
     context: renderContext(),
   });
-  if (rendered.ok) return rendered.html;
+  if (rendered.ok) return rendered;
 
   const field = rendered.code === "SUBJECT_INVALID" ? "subject" : "bodyText";
   throw new AdminValidationError({ [field]: [rendered.code] });
+}
+
+function renderForStorage(input: {
+  eventId: EmailEventId;
+  subject: string;
+  bodyText: string;
+}): string {
+  return renderWithSamples(input).html;
 }
 
 /** Borrador base del editor: el default de código, sin tocar la DB. */
@@ -255,6 +279,139 @@ export function resetTemplate(
         source: "default" as const,
       };
       return { entityId: input.eventId, before: null, after, data: after };
+    },
+  });
+}
+
+const TEST_SEND_LIMIT = 5;
+const TEST_SEND_WINDOW_MS = 3_600_000;
+const TEST_SUBJECT_PREFIX = "[PRUEBA] ";
+
+function zodFields(error: z.ZodError): Record<string, string[]> {
+  const fields: Record<string, string[]> = {};
+  for (const issue of error.issues) {
+    const key = issue.path.length > 0 ? issue.path.join(".") : "_";
+    (fields[key] ??= []).push(issue.code);
+  }
+  return fields;
+}
+
+/**
+ * Audit del intento fallido. `runAdminAction` solo audita el éxito (no puede
+ * saber el resultado de una red caída); el fallo se registra acá, en una TX
+ * implícita corta (`INSERT` atómico), sin cuerpo, token ni datos de config.
+ * Si el audit falla, manda el error original: el envío ya no ocurrió.
+ */
+async function auditTestSendFailure(
+  deps: AdminDeps,
+  input: { eventId: EmailEventId; userId: string; ip: string | null },
+  error: BusinessError,
+): Promise<void> {
+  try {
+    await insertTestSendAudit(deps.pool, {
+      eventId: input.eventId,
+      userId: input.userId,
+      ip: input.ip,
+      correlationId: error.correlationId,
+      result: "failed",
+      code: error.code,
+    });
+  } catch (auditError) {
+    console.error("email test-send audit failed", {
+      action: "email_templates.test_send",
+      code: error.code,
+      correlationId: error.correlationId,
+      error: auditError,
+    });
+  }
+}
+
+/**
+ * Envío de prueba al propio admin (AC-EM-13): destinatario SIEMPRE el email de
+ * `users` del actor, nunca el `to` del cliente (el `strictObject` lo rechaza).
+ * Sin SMTP se corta antes de tocar el transporte; el 6.º envío de la hora se
+ * limita por admin. El efecto corre FUERA de TX (`runAdminAction`): el render +
+ * la red no retienen una conexión de BD.
+ *
+ * El tercer parámetro es el TRANSPORTE (no el puerto de alto nivel): el puerto
+ * resuelve la plantilla persistida y no puede llevar el draft sin guardar, y el
+ * AC exige enviar exactamente lo que el editor muestra.
+ */
+export function sendTestEmail(
+  deps: AdminDeps,
+  raw: unknown,
+  transport: SmtpTransport = createSmtpTransportFromEnv(),
+): Promise<ActionResult<{ eventId: EmailEventId; result: "sent" }>> {
+  return runAdminAction(deps, {
+    action: "email_templates.test_send",
+    entityType: "email_template",
+    rateLimit: {
+      key: (session) => `admin:email_test:${session.userId}`,
+      limit: TEST_SEND_LIMIT,
+      windowMs: TEST_SEND_WINDOW_MS,
+    },
+    run: async ({ actor, ip }) => {
+      const parsed = sendTestEmailInputSchema.safeParse(raw);
+      if (!parsed.success) throw new AdminValidationError(zodFields(parsed.error));
+      const input = parsed.data;
+
+      const actorEmail = await readActorEmail(deps.pool, actor.userId);
+      if (!actorEmail) {
+        // Falla cerrada: sin email no hay destinatario y no se inventa uno.
+        const error = new BusinessError(CONFIG_MISSING);
+        await auditTestSendFailure(deps, { eventId: input.eventId, userId: actor.userId, ip }, error);
+        throw error;
+      }
+
+      if (!isSmtpConfigured()) {
+        const error = new BusinessError(SMTP_NOT_CONFIGURED);
+        await auditTestSendFailure(deps, { eventId: input.eventId, userId: actor.userId, ip }, error);
+        throw error;
+      }
+      // Tras `isSmtpConfigured()` la config existe; se relee para no exponerla ni
+      // serializarla (el objeto vive solo en este frame).
+      const config = readSmtpConfig();
+      if (!config) {
+        const error = new BusinessError(SMTP_NOT_CONFIGURED);
+        await auditTestSendFailure(deps, { eventId: input.eventId, userId: actor.userId, ip }, error);
+        throw error;
+      }
+
+      let subject = input.subject;
+      let bodyText = input.bodyText;
+      if (subject === undefined || bodyText === undefined) {
+        const effective = await readEffectiveTemplate(deps.pool, input.eventId);
+        subject ??= effective.subject;
+        bodyText ??= effective.bodyText;
+      }
+
+      const rendered = renderWithSamples({
+        eventId: input.eventId,
+        subject: `${TEST_SUBJECT_PREFIX}${subject}`,
+        bodyText,
+      });
+
+      const from =
+        config.fromName.length > 0 ? `${config.fromName} <${config.from}>` : config.from;
+      try {
+        await transport.sendMail({
+          from,
+          to: actorEmail,
+          subject: rendered.subject,
+          text: rendered.text,
+          html: rendered.html,
+          ...(config.replyTo ? { replyTo: config.replyTo } : {}),
+        });
+      } catch {
+        const error = new BusinessError(SMTP_SEND_FAILED);
+        await auditTestSendFailure(deps, { eventId: input.eventId, userId: actor.userId, ip }, error);
+        throw error;
+      }
+
+      return {
+        data: { eventId: input.eventId, result: "sent" as const },
+        after: { eventId: input.eventId, result: "sent", code: null },
+      };
     },
   });
 }

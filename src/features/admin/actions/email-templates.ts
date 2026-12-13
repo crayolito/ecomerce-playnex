@@ -5,6 +5,7 @@ import {
   publishTemplate,
   readTemplateVersion,
   resetTemplate,
+  sendTestEmail,
 } from "../application/email-templates";
 import { adminDeps } from "../data/admin-runtime";
 import type { ActionResult } from "../data/admin-mutation";
@@ -47,4 +48,11 @@ export async function readVersionAction(
   input: unknown,
 ): Promise<ActionResult<EmailTemplateVersionRecord>> {
   return readTemplateVersion(adminDeps(), input);
+}
+
+/** Prueba al propio admin; no invalida rutas porque no persiste cambios. */
+export async function sendTestEmailAction(
+  input: unknown,
+): Promise<ActionResult<{ eventId: EmailEventId; result: "sent" }>> {
+  return sendTestEmail(adminDeps(), input);
 }

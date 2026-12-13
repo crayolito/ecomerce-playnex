@@ -86,8 +86,26 @@ async function requireAdmin(deps: AdminDeps, action: string, ip: string | null):
   return session;
 }
 
-/** Override opcional del bucket: `admin:mutation:<userId>` por defecto, una clave propia si el efecto lo pide. */
-export type AdminRateLimit = { key: string; limit: number; windowMs: number };
+/**
+ * Override opcional del bucket: `admin:mutation:<userId>` por defecto, una clave
+ * propia si el efecto lo pide. La clave puede depender del actor resuelto: el
+ * test-send limita por admin (`admin:email_test:<userId>`), no por proceso.
+ */
+export type AdminRateLimit = {
+  key: string | ((session: SessionDTO) => string);
+  limit: number;
+  windowMs: number;
+};
+
+function overrideKey(
+  override: AdminRateLimit | undefined,
+  session: SessionDTO,
+): string {
+  if (!override) return `admin:mutation:${session.userId}`;
+  return typeof override.key === "function"
+    ? override.key(session)
+    : override.key;
+}
 
 function enforceRateLimit(
   deps: AdminDeps,
@@ -97,7 +115,7 @@ function enforceRateLimit(
   override?: AdminRateLimit,
 ): void {
   const result = checkRateLimit({
-    key: override?.key ?? `admin:mutation:${session.userId}`,
+    key: overrideKey(override, session),
     limit: override?.limit ?? ADMIN_MUTATION_LIMIT,
     windowMs: override?.windowMs ?? ADMIN_MUTATION_WINDOW_MS,
     clock: deps.clock,
