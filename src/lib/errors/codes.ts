@@ -97,6 +97,11 @@ export const REFUND_ACTION_NOT_ALLOWED = "REFUND_ACTION_NOT_ALLOWED";
 export const REFUND_REJECT_REASON_REQUIRED = "REFUND_REJECT_REASON_REQUIRED";
 export const REFUND_STATE_UNSUPPORTED = "REFUND_STATE_UNSUPPORTED";
 
+// Admin — moderación de clientes (specs/admin-core §7.2)
+export const USER_NOT_FOUND = "USER_NOT_FOUND";
+export const USER_ACTION_NOT_ALLOWED = "USER_ACTION_NOT_ALLOWED";
+export const RESELLER_STATE_INVALID = "RESELLER_STATE_INVALID";
+
 export const ERROR_HTTP_STATUS: Record<string, number> = {
   [UNAUTHENTICATED]: 401,
   [INTERNAL_ERROR]: 500,
@@ -186,6 +191,9 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [PASSWORD_POLICY_VIOLATION]: 422,
   [CURRENT_PASSWORD_INVALID]: 422,
   [RESOURCE_NOT_FOUND]: 404,
+  [USER_NOT_FOUND]: 404,
+  [USER_ACTION_NOT_ALLOWED]: 403,
+  [RESELLER_STATE_INVALID]: 409,
   CONFIG_MISSING: 500,
 };
 
@@ -286,6 +294,9 @@ const DEFAULT_TITLES: Record<string, string> = {
   [PASSWORD_POLICY_VIOLATION]: "Contraseña fuera de política",
   [CURRENT_PASSWORD_INVALID]: "Contraseña actual incorrecta",
   [RESOURCE_NOT_FOUND]: "Recurso no encontrado",
+  [USER_NOT_FOUND]: "El usuario ya no existe",
+  [USER_ACTION_NOT_ALLOWED]: "No podés moderar a este usuario",
+  [RESELLER_STATE_INVALID]: "El usuario no está en el estado requerido para esa acción",
   CONFIG_MISSING: "Configuración incompleta",
   INTERNAL_ERROR: "Error interno",
 };
