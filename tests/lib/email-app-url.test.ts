@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { appBaseUrl, verifyEmailUrl } from "../../src/lib/account/links";
 import {
   assertPublicAppUrl,
@@ -11,6 +14,14 @@ import {
   getOrdersUrl,
   getSupportUrl,
 } from "../../emails/lib/email-links";
+
+const CHECK_PUBLIC_ENV = fileURLToPath(
+  new URL("../../scripts/check-public-env.mjs", import.meta.url),
+);
+const EMAIL_LINKS = fileURLToPath(
+  new URL("../../emails/lib/email-links.ts", import.meta.url),
+);
+const emailLinksSource = readFileSync(EMAIL_LINKS, "utf8");
 
 const PROD = { NODE_ENV: "production" } as const;
 const DEV = { NODE_ENV: "development" } as const;
@@ -91,34 +102,103 @@ test("AC-EM-23: producción rechaza un loopback explícito", () => {
   }
 });
 
-test("[PATH-DEBT] caracterización: emails/lib/email-links.ts cae silencioso a localhost", () => {
+test("AC-EM-23: los links de los previews ya no declaran un fallback propio", () => {
+  // El fallback vive en un solo lugar (`src/lib/email/app-url.ts`); el módulo de
+  // los previews no puede volver a inventar un localhost productivo.
+  assert.ok(
+    emailLinksSource.includes('from "../../src/lib/email/app-url"'),
+    "emails/lib/email-links.ts debe importar la base compartida",
+  );
+  assert.ok(
+    !emailLinksSource.includes("http://localhost:3000"),
+    "emails/lib/email-links.ts no declara localhost propio",
+  );
+  assert.ok(
+    !emailLinksSource.includes("FALLBACK_APP_URL"),
+    "emails/lib/email-links.ts no declara un fallback paralelo",
+  );
+});
+
+test("AC-EM-23: los links de los previews siguen el base compartido", () => {
+  assert.equal(getEmailLinksAppUrl(DEV), DEV_APP_URL);
+  assert.equal(
+    getEmailLinksAppUrl({ ...PROD, NEXT_PUBLIC_APP_URL: `${PUBLIC_URL}/` }),
+    PUBLIC_URL,
+  );
+
   const previous = process.env.NEXT_PUBLIC_APP_URL;
   delete process.env.NEXT_PUBLIC_APP_URL;
   try {
-    assert.equal(getEmailLinksAppUrl(), "http://localhost:3000");
-    assert.equal(getOrdersUrl(), "http://localhost:3000/cuenta/ordenes");
-    assert.equal(getSupportUrl(), "http://localhost:3000/soporte");
+    assert.equal(getOrdersUrl(), `${DEV_APP_URL}/cuenta/ordenes`);
+    assert.equal(getSupportUrl(), `${DEV_APP_URL}/soporte`);
 
-    process.env.NEXT_PUBLIC_APP_URL = "https://playnexstore.com/";
-    assert.equal(getEmailLinksAppUrl(), "https://playnexstore.com");
-    assert.equal(getOrdersUrl(), "https://playnexstore.com/cuenta/ordenes");
+    process.env.NEXT_PUBLIC_APP_URL = `${PUBLIC_URL}/`;
+    assert.equal(getOrdersUrl(), `${PUBLIC_URL}/cuenta/ordenes`);
+    assert.equal(getSupportUrl(), `${PUBLIC_URL}/soporte`);
   } finally {
     if (previous === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
     else process.env.NEXT_PUBLIC_APP_URL = previous;
   }
 });
 
-test("[PATH-DEBT] caracterización: src/lib/account/links.ts cae silencioso a localhost", () => {
-  assert.equal(appBaseUrl({ NODE_ENV: "development" }), "http://localhost:3000");
+test("AC-EM-23: los links de Cuenta en desarrollo mantienen el fallback documentado", () => {
+  assert.equal(appBaseUrl(DEV), DEV_APP_URL);
   assert.equal(
-    appBaseUrl({
-      NODE_ENV: "development",
-      NEXT_PUBLIC_APP_URL: "https://playnexstore.com/",
-    }),
-    "https://playnexstore.com",
+    appBaseUrl({ ...DEV, NEXT_PUBLIC_APP_URL: `${PUBLIC_URL}/` }),
+    PUBLIC_URL,
   );
   assert.equal(
-    verifyEmailUrl("token con espacio", { NODE_ENV: "development" }),
-    "http://localhost:3000/verificar-correo?token=token%20con%20espacio",
+    verifyEmailUrl("token con espacio", DEV),
+    `${DEV_APP_URL}/verificar-correo?token=token%20con%20espacio`,
   );
+});
+
+test("AC-EM-23: los links de Cuenta en producción fallan sin la variable", () => {
+  assert.throws(
+    () => appBaseUrl(PROD),
+    /Falta NEXT_PUBLIC_APP_URL en runtime/,
+  );
+  assert.throws(
+    () => verifyEmailUrl("token", PROD),
+    /Falta NEXT_PUBLIC_APP_URL en runtime/,
+  );
+  assert.throws(
+    () => appBaseUrl({ ...PROD, NEXT_PUBLIC_APP_URL: "http://localhost:3000" }),
+    /apunta a localhost en producción/,
+  );
+});
+
+test("AC-EM-23: los links de Cuenta en producción usan el dominio público", () => {
+  const env = { ...PROD, NEXT_PUBLIC_APP_URL: `${PUBLIC_URL}/` };
+  assert.equal(appBaseUrl(env), PUBLIC_URL);
+  assert.equal(
+    verifyEmailUrl("token con espacio", env),
+    `${PUBLIC_URL}/verificar-correo?token=token%20con%20espacio`,
+  );
+});
+
+test("AC-EM-23: check-public-env sale 1 sin la variable y 0 con ella", () => {
+  const envWithout = { ...process.env };
+  delete envWithout.NEXT_PUBLIC_APP_URL;
+
+  const missing = spawnSync(process.execPath, [CHECK_PUBLIC_ENV], {
+    env: envWithout,
+    encoding: "utf8",
+  });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /Falta NEXT_PUBLIC_APP_URL en el build/);
+
+  const ok = spawnSync(process.execPath, [CHECK_PUBLIC_ENV], {
+    env: { ...envWithout, NEXT_PUBLIC_APP_URL: PUBLIC_URL },
+    encoding: "utf8",
+  });
+  assert.equal(ok.status, 0);
+  assert.match(ok.stdout, /OK/);
+
+  const loopback = spawnSync(process.execPath, [CHECK_PUBLIC_ENV], {
+    env: { ...envWithout, NEXT_PUBLIC_APP_URL: DEV_APP_URL },
+    encoding: "utf8",
+  });
+  assert.equal(loopback.status, 1);
+  assert.match(loopback.stderr, /apunta a localhost en producción/);
 });

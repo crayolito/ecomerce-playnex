@@ -1,11 +1,11 @@
-const FALLBACK_APP_URL = "http://localhost:3000";
+import { getAppUrl } from "../../src/lib/email/app-url";
 
-/** Base pública de la app (logo y links absolutos en el correo). */
-export function getAppUrl(): string {
-  const raw = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (!raw) return FALLBACK_APP_URL;
-  return raw.replace(/\/$/, "");
-}
+/**
+ * Base de los links absolutos de los previews. La resolución (y su fallback de
+ * desarrollo documentado) vive en `src/lib/email/app-url.ts`: acá no se duplica
+ * ni se declara un `localhost` propio.
+ */
+export { getAppUrl };
 
 export function getLogoUrl(): string {
   return `${getAppUrl()}/brand/logo.jpeg`;
