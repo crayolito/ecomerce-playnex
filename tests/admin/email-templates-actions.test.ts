@@ -7,7 +7,8 @@
  * sin mockear la action ni `runAdminMutation`/`runAdminRead`.
  *
  * Cubre: 401 sin sesión, 403 no-admin, TEMPLATE_CONFLICT (409), VALIDATION_FAILED,
- * RESOURCE_NOT_FOUND, revalidatePath SOLO en éxito y audit del reset idempotente.
+ * RESOURCE_NOT_FOUND, revalidatePath SOLO en éxito, audit del reset idempotente y
+ * la restauración de una versión como publicación nueva (`restored_from_version`).
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -16,6 +17,7 @@ import {
   publishTemplateAction,
   readVersionAction,
   resetTemplateAction,
+  restoreTemplateVersionAction,
 } from "../../src/features/admin/actions/email-templates.ts";
 import {
   __endPoolForTests,
@@ -205,4 +207,60 @@ dbTest("validación: input inválido devuelve VALIDATION_FAILED con field", asyn
     assert.ok(result.error.fields?.eventId);
     assert.deepEqual(revalidated(), []);
   });
+});
+
+test("restore sin sesión: 401 y sin revalidar", async () => {
+  await runInRequest({}, async () => {
+    const result = await restoreTemplateVersionAction({
+      eventId: "cuenta.account_exists",
+      version: 1,
+      expectedVersion: 0,
+    });
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.error.code, "UNAUTHENTICATED");
+    assert.deepEqual(revalidated(), []);
+  });
+});
+
+dbTest("restore por cliente (no admin): 403 y sin revalidar", async () => {
+  await runInRequest({ cookie: customer.plaintext }, async () => {
+    const result = await restoreTemplateVersionAction({
+      eventId: "cuenta.account_exists",
+      version: 1,
+      expectedVersion: 0,
+    });
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.error.code, "FORBIDDEN");
+    assert.deepEqual(revalidated(), []);
+  });
+});
+
+dbTest("restore de una versión inexistente: RESOURCE_NOT_FOUND sin revalidar ni auditar", async () => {
+  const pool = getPool();
+  const auditsBefore = await pool.query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM audit_log
+      WHERE actor_user_id = $1 AND action = 'email_templates.publish'`,
+    [admin.userId],
+  );
+
+  await runInRequest({ cookie: admin.plaintext }, async () => {
+    const result = await restoreTemplateVersionAction({
+      eventId: "cuenta.account_exists",
+      version: 999_999,
+      expectedVersion: 0,
+    });
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.error.code, "RESOURCE_NOT_FOUND");
+    assert.deepEqual(revalidated(), []);
+  });
+
+  const auditsAfter = await pool.query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM audit_log
+      WHERE actor_user_id = $1 AND action = 'email_templates.publish'`,
+    [admin.userId],
+  );
+  assert.equal(auditsAfter.rows[0]?.n, auditsBefore.rows[0]?.n);
 });

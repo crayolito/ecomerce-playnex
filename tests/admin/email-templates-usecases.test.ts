@@ -23,6 +23,7 @@ import {
   readTemplateDraft,
   readTemplateVersion,
   resetTemplate,
+  restoreTemplateVersion,
 } from "../../src/features/admin/application/email-templates.ts";
 import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
 import { defaultTemplateFor } from "../../src/lib/email/defaults.ts";
@@ -246,5 +247,146 @@ test("readTemplateDraft no toca la DB y devuelve el default", () => {
     bodyText: fallback.bodyText,
     source: "default",
     version: 0,
+  });
+});
+
+type RestoredHistoryRow = {
+  version: number;
+  change_kind: string;
+  restored_from_version: number | null;
+  subject: string;
+};
+
+async function historyRows(
+  c: PoolClient,
+  eventId: EmailEventId,
+): Promise<RestoredHistoryRow[]> {
+  const result = await c.query<RestoredHistoryRow>(
+    `SELECT version, change_kind, restored_from_version, subject
+       FROM email_template_versions
+      WHERE template_key = $1
+      ORDER BY version ASC`,
+    [eventId],
+  );
+  return result.rows;
+}
+
+test("restore publica el snapshot como versión nueva con restored_from_version", { skip: !available }, async () => {
+  await withTestTransaction(await testPool(), async (c) => {
+    const deps = depsFor(c, await seedAdmin(c));
+    const eventId = "pagos.refund_state" as const;
+
+    const first = await publishTemplate(deps, {
+      eventId,
+      subject: "Actualización de tu reembolso",
+      bodyText: "Estado: {{status}} (pedido {{orderCode}}).",
+      expectedVersion: 0,
+    });
+    assert.ok(first.ok);
+    const second = await publishTemplate(deps, {
+      eventId,
+      subject: "Actualización de tu reembolso v2",
+      bodyText: "Estado v2: {{status}} (pedido {{orderCode}}).",
+      expectedVersion: first.data.version,
+    });
+    assert.ok(second.ok);
+
+    const restored = await restoreTemplateVersion(deps, {
+      eventId,
+      version: first.data.version,
+      expectedVersion: second.data.version,
+    });
+    assert.ok(restored.ok);
+    assert.deepEqual(restored.data, {
+      eventId,
+      version: second.data.version + 1,
+      source: "custom",
+      restoredFromVersion: first.data.version,
+    });
+
+    // La fila activa queda con el snapshot restaurado, no con el último publish.
+    const effective = await readEffectiveTemplate(c, eventId);
+    assert.equal(effective.source, "custom");
+    assert.equal(effective.version, second.data.version + 1);
+    assert.equal(effective.subject, "Actualización de tu reembolso");
+    assert.equal(effective.bodyText, "Estado: {{status}} (pedido {{orderCode}}).");
+
+    // Append-only: las versiones viejas quedan intactas y la nueva apunta a la restaurada.
+    assert.deepEqual(await historyRows(c, eventId), [
+      {
+        version: 1,
+        change_kind: "publish",
+        restored_from_version: null,
+        subject: "Actualización de tu reembolso",
+      },
+      {
+        version: 2,
+        change_kind: "publish",
+        restored_from_version: null,
+        subject: "Actualización de tu reembolso v2",
+      },
+      {
+        version: 3,
+        change_kind: "publish",
+        restored_from_version: 1,
+        subject: "Actualización de tu reembolso",
+      },
+    ]);
+  });
+});
+
+test("restore con expectedVersion viejo ⇒ TEMPLATE_CONFLICT y no escribe", { skip: !available }, async () => {
+  await withTestTransaction(await testPool(), async (c) => {
+    const deps = depsFor(c, await seedAdmin(c));
+    const eventId = "cuenta.google_only" as const;
+    const draft = defaultDraft(eventId);
+
+    const published = await publishTemplate(deps, {
+      eventId,
+      subject: draft.subject,
+      bodyText: draft.bodyText,
+      expectedVersion: 0,
+    });
+    assert.ok(published.ok);
+
+    const historyBefore = await historyRows(c, eventId);
+    const conflict = await restoreTemplateVersion(deps, {
+      eventId,
+      version: published.data.version,
+      expectedVersion: published.data.version + 1,
+    });
+    assert.ok(!conflict.ok);
+    assert.equal(conflict.error.code, "TEMPLATE_CONFLICT");
+
+    assert.deepEqual(await historyRows(c, eventId), historyBefore);
+    const effective = await readEffectiveTemplate(c, eventId);
+    assert.equal(effective.version, published.data.version);
+  });
+});
+
+test("restore de una versión inexistente ⇒ RESOURCE_NOT_FOUND sin escribir", { skip: !available }, async () => {
+  await withTestTransaction(await testPool(), async (c) => {
+    const deps = depsFor(c, await seedAdmin(c));
+    const eventId = "cuenta.email_verify" as const;
+    const draft = defaultDraft(eventId);
+
+    const published = await publishTemplate(deps, {
+      eventId,
+      subject: draft.subject,
+      bodyText: draft.bodyText,
+      expectedVersion: 0,
+    });
+    assert.ok(published.ok);
+
+    const missing = await restoreTemplateVersion(deps, {
+      eventId,
+      version: 999,
+      expectedVersion: published.data.version,
+    });
+    assert.ok(!missing.ok);
+    assert.equal(missing.error.code, "RESOURCE_NOT_FOUND");
+
+    assert.equal((await historyRows(c, eventId)).length, 1);
+    assert.equal((await readEffectiveTemplate(c, eventId)).version, published.data.version);
   });
 });

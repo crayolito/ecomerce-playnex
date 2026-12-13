@@ -89,6 +89,12 @@ export const readVersionInputSchema = z.strictObject({
   version: z.number().int().min(1).max(1_000_000),
 });
 
+export const restoreTemplateVersionInputSchema = z.strictObject({
+  eventId: z.enum(EMAIL_EVENT_IDS),
+  version: z.number().int().min(1).max(1_000_000),
+  expectedVersion: z.number().int().min(0).max(1_000_000),
+});
+
 export const sendTestEmailInputSchema = z.strictObject({
   eventId: z.enum(EMAIL_EVENT_IDS),
   subject: z.string().trim().max(SUBJECT_MAX).optional(),
@@ -96,6 +102,7 @@ export const sendTestEmailInputSchema = z.strictObject({
 });
 
 type PublishTemplateInput = z.output<typeof publishTemplateInputSchema>;
+type RestoreTemplateVersionInput = z.output<typeof restoreTemplateVersionInputSchema>;
 
 function renderContext(): Parameters<typeof renderEmail>[0]["context"] {
   const appUrl = getAppUrl();
@@ -277,6 +284,64 @@ export function resetTemplate(
         eventId: input.eventId,
         version: reset.version,
         source: "default" as const,
+      };
+      return { entityId: input.eventId, before: null, after, data: after };
+    },
+  });
+}
+
+/**
+ * Restaura una versión del historial como publicación NUEVA (AC-EM-08).
+ *
+ * El snapshot se lee de la DB dentro de la TX de `runAdminMutation`: se republica
+ * exactamente lo que se guardó con esa versión, no un cuerpo que la UI afirme.
+ * La escritura reusa `publishTemplateRow` (fila activa + versión `publish` con
+ * `restored_from_version`, en la misma TX); el audit lo inserta el orquestador
+ * como `email_templates.publish` porque el cambio es una publicación más.
+ */
+export function restoreTemplateVersion(
+  deps: AdminDeps,
+  raw: unknown,
+): Promise<
+  ActionResult<{
+    eventId: EmailEventId;
+    version: number;
+    source: "custom";
+    restoredFromVersion: number;
+  }>
+> {
+  return runAdminMutation(deps, raw, {
+    action: "email_templates.publish",
+    entityType: "email_template",
+    invalidate: null,
+    schema: restoreTemplateVersionInputSchema,
+    mutate: async (client, input: RestoreTemplateVersionInput, actor) => {
+      const snapshot = await readStoredVersion(client, input.eventId, input.version);
+      // Versión inexistente para ese evento: 404 uniforme, sin escribir nada.
+      if (!snapshot) throw new BusinessError(RESOURCE_NOT_FOUND);
+      const bodyHtml = renderForStorage({
+        eventId: input.eventId,
+        subject: snapshot.subject,
+        bodyText: snapshot.bodyText,
+      });
+      const published = await publishTemplateRow(
+        client,
+        {
+          eventId: input.eventId,
+          subject: snapshot.subject,
+          bodyText: snapshot.bodyText,
+          bodyHtml,
+          variablesSchema: allowlistFor(input.eventId),
+          expectedVersion: input.expectedVersion,
+          restoredFromVersion: input.version,
+        },
+        actor,
+      );
+      const after = {
+        eventId: input.eventId,
+        version: published.version,
+        source: "custom" as const,
+        restoredFromVersion: input.version,
       };
       return { entityId: input.eventId, before: null, after, data: after };
     },

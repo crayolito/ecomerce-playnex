@@ -16,6 +16,7 @@ import {
   publishTemplateAction,
   readVersionAction,
   resetTemplateAction,
+  restoreTemplateVersionAction,
   sendTestEmailAction,
 } from "../actions/email-templates";
 import {
@@ -217,6 +218,7 @@ function TemplateEditor({
     null,
   );
   const [confirmReset, setConfirmReset] = useState(false);
+  const [restoreTarget, setRestoreTarget] = useState<number | null>(null);
   const [versionView, setVersionView] = useState<EmailTemplateVersionRecord | null>(null);
   const [pending, startTransition] = useTransition();
   const [testPending, startTest] = useTransition();
@@ -292,6 +294,35 @@ function TemplateEditor({
         return;
       }
       toast.success("Plantilla restablecida al texto predeterminado.");
+      reload();
+    });
+  };
+
+  /**
+   * Restaurar = publicar el snapshot como versión nueva: el primer click pide
+   * confirmación inline (misma pauta que “Restablecer”, sin `window.confirm`) y
+   * el segundo ejecuta. La versión del historial la lee el servidor, no el body.
+   */
+  const handleRestore = (version: number) => {
+    if (restoreTarget !== version) {
+      setRestoreTarget(version);
+      return;
+    }
+    setRestoreTarget(null);
+    setActionError(null);
+    startTransition(async () => {
+      const result = await restoreTemplateVersionAction({
+        eventId: detail.eventId,
+        version,
+        expectedVersion: detail.version,
+      });
+      if (!result.ok) {
+        setActionError(actionErrorLine(result.error));
+        if (result.error.code === "TEMPLATE_CONFLICT") reload();
+        return;
+      }
+      toast.success(`Versión ${version} restaurada como v${result.data.version}.`);
+      // El padre re-monta el editor con `key` por versión: queda el contenido restaurado.
       reload();
     });
   };
@@ -551,7 +582,7 @@ function TemplateEditor({
 
       <ConfigCard
         title="Historial"
-        description="Últimas 20 versiones. Cada una guarda el texto exacto que se publicó."
+        description="Últimas 20 versiones. Cada una guarda el texto exacto que se publicó; podés restaurar una como publicación nueva."
       >
         {detail.history.length === 0 ? (
           <p className="text-sm text-muted">Sin versiones publicadas todavía.</p>
@@ -569,17 +600,55 @@ function TemplateEditor({
                     <span className="text-muted"> · desde v{entry.restoredFromVersion}</span>
                   )}
                 </span>
-                <button
-                  type="button"
-                  className={VARIABLE_COPY_CLASS}
-                  disabled={versionPending}
-                  onClick={() => handleReadVersion(entry.version)}
-                >
-                  Ver versión
-                </button>
+                <span className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className={VARIABLE_COPY_CLASS}
+                    disabled={versionPending}
+                    onClick={() => handleReadVersion(entry.version)}
+                  >
+                    Ver versión
+                  </button>
+                  <button
+                    type="button"
+                    className={`${ADMIN_SECONDARY_CTA_CLASS} disabled:cursor-not-allowed disabled:opacity-60`}
+                    disabled={pending || versionPending}
+                    aria-label={`Restaurar la versión ${entry.version}`}
+                    onClick={() => handleRestore(entry.version)}
+                  >
+                    Restaurar esta versión
+                  </button>
+                </span>
               </li>
             ))}
           </ul>
+        )}
+
+        {restoreTarget === null ? null : (
+          <ConfigAlert tone="warning">
+            <span className="block">
+              ¿Restaurar la versión {restoreTarget} de «{EVENT_LABELS[detail.eventId]}»? Se
+              publica como una versión nueva (v{detail.version + 1}); el historial se conserva.
+            </span>
+            <span className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={ADMIN_CTA_CLASS}
+                disabled={pending}
+                onClick={() => handleRestore(restoreTarget)}
+              >
+                Sí, restaurar
+              </button>
+              <button
+                type="button"
+                className={ADMIN_SECONDARY_CTA_CLASS}
+                disabled={pending}
+                onClick={() => setRestoreTarget(null)}
+              >
+                Cancelar
+              </button>
+            </span>
+          </ConfigAlert>
         )}
 
         {versionView ? (

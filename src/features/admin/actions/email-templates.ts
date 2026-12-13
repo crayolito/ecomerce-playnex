@@ -5,6 +5,7 @@ import {
   publishTemplate,
   readTemplateVersion,
   resetTemplate,
+  restoreTemplateVersion,
   sendTestEmail,
 } from "../application/email-templates";
 import { adminDeps } from "../data/admin-runtime";
@@ -48,6 +49,26 @@ export async function readVersionAction(
   input: unknown,
 ): Promise<ActionResult<EmailTemplateVersionRecord>> {
   return readTemplateVersion(adminDeps(), input);
+}
+
+/**
+ * Restaura una versión del historial como publicación nueva (AC-EM-08): el
+ * snapshot lo lee el servidor, la versión vigente la manda el cliente y el
+ * conflicto se resuelve igual que en `publish` (`TEMPLATE_CONFLICT`, 409).
+ */
+export async function restoreTemplateVersionAction(
+  input: unknown,
+): Promise<
+  ActionResult<{
+    eventId: EmailEventId;
+    version: number;
+    source: "custom";
+    restoredFromVersion: number;
+  }>
+> {
+  const result = await restoreTemplateVersion(adminDeps(), input);
+  if (result.ok) revalidateTemplates();
+  return result;
 }
 
 /** Prueba al propio admin; no invalida rutas porque no persiste cambios. */
