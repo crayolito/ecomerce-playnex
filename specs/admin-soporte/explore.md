@@ -8,6 +8,10 @@
 
 ---
 
+## Memoria previa consultada
+
+- Origen del split: `specs/admin-real` (§15.4 aprobado por el dev). Esta fase no cita memorias de Engram; el contexto sale de la evidencia del repo en las secciones siguientes.
+
 ## 0. Hallazgos que cambian el scope (leer primero)
 
 1. **Soporte no necesita tablas nuevas.** No existe tabla `tickets`. El soporte real son **solicitudes tipadas** en `conversations` (+ `refunds`). `/admin/conversaciones` ya es real (`src/app/(admin)/admin/conversaciones/page.tsx:31-55`); `/admin/soporte` es mock y `/admin/tickets` redirige al mock. Dar UI a Soporte = **retirar el mock, apuntar el sidebar a la bandeja real y agregar filtros/cierre**, no crear backend.
@@ -37,7 +41,7 @@
 
 ---
 
-## Blast radius (codegraph / verificación directa)
+## Blast radius (codegraph)
 
 - **`createRequest`** (`src/features/chat/application/create-request.ts`) → `POST /api/chat/conversations`; tests `tests/chat/*`. Consumidor de UI: **ninguno** hoy.
 - **`listRequests`** (`list-requests.ts`) → `/cuenta/soporte-garantias`, `GET /api/chat/conversations`, tests; la vista invitada lo consumirá.
@@ -173,3 +177,6 @@
 - Si el dev quiere que el cierre de soporte sea por Server Action en vez del Route Handler existente (hoy se reutiliza el endpoint).
 - Si el `audit_log` de `auth.login_blocked` debe escribir en la misma conexión que el login o en un job; se decide en design/apply con el owner de Acceso.
 - Si E-1 ya está en `main` al momento del apply (define `0017` vs `0019`).
+
+Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1

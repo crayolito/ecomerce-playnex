@@ -5,12 +5,12 @@
 > `.env*`, `.cursor/**` ni el gate. La evidencia de abajo es de lectura de código/specs y de
 > medición del deploy; lo no verificado se declara en §NO VERIFICADO.
 
-## Memoria previa
+## Memoria previa consultada
 
 - `mem_search "moneda region BOB USD geolocalizacion IP FX"` → **sin memorias** (2026-12-12).
 - No hay `specs/moneda-region` previa.
 
-## Blast radius
+## Blast radius (codegraph)
 
 | Área | Pieza real (verificada) | Qué toca el cambio |
 |---|---|---|
@@ -133,6 +133,17 @@
 - “Sin sesión se ve como cliente normal” ya es el comportamiento del resolver; el riesgo es de
   **fuga por caché** (AC 14 de Catálogo) y de una UI que insinúe un “modo revendedor”.
 
+## Propiedades del cambio
+
+| Propiedad | Respuesta |
+|---|---|
+| **Reversible** | Sí — config/env y selector explícito; sin migración destructiva. |
+| **Quién consume** | Browser + SSR; APIs internas (`/api/orders`, quote). |
+| **Cuándo corre** | Request-time (render y API); sin cron. |
+| **Volumen** | Catálogo y pedidos; sin job ni backfill. |
+| **Dinero / auth / PII** | Dinero (precio/FX) e IP del cliente; sin auth nueva. |
+| **Infra** | Config de deploy (`TRUST_PROXY_HOPS`); dataset offline si aplica. |
+
 ## Riesgo
 
 - **ALTO**: dinero (precio/FX), contrato de API, schema, caché y datos personales. Aplica el
@@ -156,6 +167,7 @@
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
+Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
 
 📚 Referencias: `specs/catalogo/spec.md`, `specs/checkout/spec.md`, `specs/pagos/spec.md`,
 `specs/storefront/spec.md`, `specs/antifraude/spec.md`, `specs/admin-proveedores/spec.md`,
