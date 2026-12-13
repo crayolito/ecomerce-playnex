@@ -11,7 +11,7 @@ import {
   type RefundQueueCursor,
   type RefundQueueStatus,
 } from "../data/refund-requests";
-import { maskEmail } from "../lib/pii";
+import { maskEmail } from "../../../lib/pii/mask-email";
 
 /**
  * Allowlist AC-ORD-7/16: sin contenido entregado, `payload_enc`/`content_enc`,

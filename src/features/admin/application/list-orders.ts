@@ -6,7 +6,7 @@ import {
   type AdminDeps,
 } from "../data/admin-mutation";
 import { countOrders, readOrders, type OrderCursor, type OrderListFilters } from "../data/orders";
-import { maskEmail } from "../lib/pii";
+import { maskEmail } from "../../../lib/pii/mask-email";
 
 /** `orders.status` (CHECK del schema). El enum vive acá y en la UI, no en la query. */
 export const ORDER_STATUSES = [

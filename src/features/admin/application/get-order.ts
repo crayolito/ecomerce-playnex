@@ -7,7 +7,7 @@ import {
   type AdminDeps,
 } from "../data/admin-mutation";
 import { readOrderDetail } from "../data/order-detail";
-import { maskEmail } from "../lib/pii";
+import { maskEmail } from "../../../lib/pii/mask-email";
 import type { OrderStatus } from "./list-orders";
 
 /**
