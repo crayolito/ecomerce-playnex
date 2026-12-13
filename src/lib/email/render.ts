@@ -50,6 +50,7 @@ function resolveValues(
       if (/\s/.test(raw)) {
         return { ok: false, code: "INVALID_VALUE", variable: variable.name };
       }
+      // Stryker disable next-line MethodExpression: cualquier whitespace ya se rechazó arriba, así que trim() no puede cambiar el valor.
       const url = raw.trim();
       if (url.length > variable.maxLength) {
         return { ok: false, code: "VALUE_TOO_LONG", variable: variable.name };
@@ -78,6 +79,7 @@ function htmlReplacer(
 ): TokenReplacer {
   return (name, match) => {
     const value = values.get(name);
+    // Stryker disable next-line ConditionalExpression: la allowlist ya validó los tokens y `resolveValues` cubrió todos los usados; la rama es defensiva e inalcanzable.
     if (value === undefined) return match;
     const escaped = escapeHtml(value);
     if (kinds.get(name) === "url") {

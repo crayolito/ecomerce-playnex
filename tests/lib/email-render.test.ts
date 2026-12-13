@@ -350,3 +350,75 @@ test("un evento sin bloque de sistema no agrega el resumen de pedido", () => {
   assert.ok(!result.html.includes("Resumen del pedido"));
   assert.ok(!result.text.includes("Resumen del pedido"));
 });
+
+test("AC-EM-01: una variable permitida pero no usada no se valida", () => {
+  // `expiresInHours` está en la allowlist de cuenta.email_verify pero no aparece
+  // en este cuerpo: un valor sobre su límite no debe romper el render.
+  const result = assertSuccess(
+    renderEmail(
+      verifyInput({
+        variables: { ...VERIFY_VARIABLES, expiresInHours: "12345678901" },
+      }),
+    ),
+  );
+  assert.ok(result.html.length > 0);
+});
+
+test("AC-EM-05: una URL de exactamente 500 caracteres (maxLength) es válida", () => {
+  const base = "https://playnexstore.com/";
+  const atLimit = base + "a".repeat(500 - base.length);
+  assert.equal(atLimit.length, 500);
+
+  assertSuccess(
+    renderEmail(
+      verifyInput({ variables: { ...VERIFY_VARIABLES, verifyUrl: atLimit } }),
+    ),
+  );
+});
+
+test("AC-EM-04/05: una variable de texto no se convierte en enlace", () => {
+  const result = assertSuccess(renderEmail(verifyInput()));
+  assert.ok(result.html.includes("Hola Ana Pérez"));
+  assert.ok(!result.html.includes('<a href="Ana'));
+});
+
+test("AC-EM-07: párrafos separados por una o más líneas en blanco se separan en <p>", () => {
+  const bodies = [
+    "Hola {{fullName}},\n\nSegundo párrafo.\n\n{{verifyUrl}}",
+    // Con espacios/tabs entre las dos líneas: sigue siendo un salto de párrafo.
+    "Hola {{fullName}},\n \t\nSegundo párrafo.\n\n{{verifyUrl}}",
+  ];
+  for (const bodyText of bodies) {
+    const result = assertSuccess(renderEmail(verifyInput({ bodyText })));
+    const paragraphs = result.html.match(/<p style="margin:0 0 16px;/g) ?? [];
+    assert.equal(paragraphs.length, 3, JSON.stringify(bodyText));
+  }
+});
+
+test("AC-EM-07: el bloque de sistema solo sale en eventos de pedido y si hay system", () => {
+  const accountWithSystem = assertSuccess(
+    renderEmail(verifyInput({ system: ORDER_SYSTEM })),
+  );
+  assert.ok(!accountWithSystem.html.includes("Resumen del pedido"));
+  assert.ok(!accountWithSystem.text.includes("Resumen del pedido"));
+
+  const orderWithoutSystem = assertSuccess(
+    renderEmail(orderInput({ system: undefined })),
+  );
+  assert.ok(!orderWithoutSystem.html.includes("Resumen del pedido"));
+  assert.ok(!orderWithoutSystem.text.includes("Resumen del pedido"));
+});
+
+test("AC-EM-07: el texto plano recorta el cuerpo y no deja líneas vacías extra", () => {
+  const result = assertSuccess(
+    renderEmail(
+      verifyInput({
+        bodyText: "  Hola {{fullName}}.  \n\n{{verifyUrl}}  ",
+      }),
+    ),
+  );
+  assert.ok(result.text.startsWith("Hola Ana Pérez."));
+  // Sin bloque de sistema no se inserta una parte vacía entre cuerpo y footer.
+  assert.ok(!result.text.includes("\n\n\n"));
+});
+

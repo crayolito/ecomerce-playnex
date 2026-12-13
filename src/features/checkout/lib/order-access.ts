@@ -42,9 +42,10 @@ const ALLOWLIST = [
 ] as const;
 
 function asHashBuffer(value: unknown): Buffer | null {
-  if (Buffer.isBuffer(value)) return value;
-  if (value instanceof Uint8Array) return Buffer.from(value);
-  return null;
+  if (!(value instanceof Uint8Array)) return null;
+  // Copiar el Buffer/typed-array preserva los bytes y evita un branch redundante:
+  // `Buffer.from(buffer)` y `buffer` son indistinguibles para verifyOpaqueToken.
+  return Buffer.from(value);
 }
 
 /**
@@ -121,8 +122,13 @@ export async function resolveEmailDeliveryToken(
     [hashOpaqueToken(plaintext), EMAIL_DELIVERY_TOKEN_PURPOSE, now.toISOString()],
   );
   const row = result.rows[0];
-  const stored = row ? asHashBuffer(row.token_hash) : null;
-  if (!row || !stored || !verifyOpaqueToken(plaintext, stored)) return null;
+  if (!row) return null;
+  const stored = asHashBuffer(row.token_hash);
+  // Guarda de tipo redundante con verifyOpaqueToken (que ya rechaza null):
+  // la mutación "siempre null" es equivalente a este 404 y la cubren los tests.
+  // Stryker disable next-line ConditionalExpression
+  if (!stored) return null;
+  if (!verifyOpaqueToken(plaintext, stored)) return null;
   return { orderId: row.order_id };
 }
 
@@ -232,6 +238,7 @@ export async function getOrderByAccessToken(
   if (byOrderToken) {
     const stored = asHashBuffer(byOrderToken.access_token_hash);
     // Mismo código si el hash no verifica (sin filtrar existencia).
+    // Stryker disable next-line ConditionalExpression,CallExpression: sin hash, `assertAccessTokenMatchesHash` lanza el mismo ORDER_NOT_FOUND; el guard solo estrecha tipos.
     if (!stored) throw new BusinessError(ORDER_NOT_FOUND);
     assertAccessTokenMatchesHash(plaintextToken, stored);
     return toOrderAccessView(byOrderToken);

@@ -36,6 +36,7 @@ export function assertHttpUrl(value: string): boolean {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return false;
   if (url.username !== "" || url.password !== "") return false;
+  // Stryker disable next-line ConditionalExpression: WHATWG URL no acepta host vacío en http(s) (lanza antes); el chequeo es defensivo.
   return url.hostname !== "";
 }
 

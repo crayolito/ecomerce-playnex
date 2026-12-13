@@ -40,6 +40,7 @@ test("assertHttpUrl acepta http(s) y rechaza javascript:, data:, userinfo y host
     "data:text/html,<script>alert(1)</script>",
     "http://user:pass@playnexstore.com/",
     "http://usuario@playnexstore.com/",
+    "http://:pass@playnexstore.com/",
     "http://",
     "https://",
     "ftp://playnexstore.com/archivo",
@@ -122,6 +123,9 @@ test("validateSubject: vacío, CR/LF y el borde 200/201", () => {
   assert.equal(validateSubject("Hola"), null);
   assert.equal(validateSubject("a".repeat(200)), null);
   assert.equal(validateSubject("a".repeat(201)), "SUBJECT_INVALID");
+  // El límite se mide sobre el asunto recortado: espacios de sobra no lo invalidan.
+  assert.equal(validateSubject(`${"a".repeat(200)}   `), null);
+  assert.equal(validateSubject(`   ${"a".repeat(201)}`), "SUBJECT_INVALID");
 });
 
 test("validateBody: vacío/whitespace y el borde 20.000/20.001", () => {
