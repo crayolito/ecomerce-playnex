@@ -94,6 +94,7 @@ export function CheckoutViewClient({
   const errorCopy = quote.errorCode ? checkoutErrorCopy(quote.errorCode) : null;
   const canPay =
     !quote.isLoading &&
+    !quote.isStale &&
     errorCopy === null &&
     quote.data !== null &&
     hasPriced &&

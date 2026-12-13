@@ -215,7 +215,8 @@ test("alta en ZonaMovie: commission, list_price 0, costo del espejo y audit", { 
     assert.notEqual(row.slots.clientUsd.margin, null);
     assert.equal(row.slots.resellerUsd.margin, null, "slot sin margen queda incompleto (fail-closed)");
 
-    // Precio real: costo del espejo × margen del slot, redondeado por SQL.
+    // Precio real: costo del espejo × margen del slot. Slots USD usan half-up al centavo
+    // (D8 de specs/moneda-region): el step de redondeo de BOB no aplica a USD.
     const c = await pool();
     await c.query(`UPDATE product_variants SET is_enabled = true WHERE id = $1`, [
       fixture.productVariantId,
@@ -229,8 +230,7 @@ test("alta en ZonaMovie: commission, list_price 0, costo del espejo y audit", { 
     assert.equal(price.priceMode, "derived");
     assert.equal(price.fxRateUsed, null, "costo y slot en USD: sin FX");
     const expected = await c.query<{ amount: string }>(
-      `SELECT round_up_to_step(1.25::numeric * (1 + 10::numeric / 100),
-              (SELECT price_rounding_step FROM store_settings))::text AS amount`,
+      `SELECT round(1.25::numeric * (1 + 10::numeric / 100), 2)::text AS amount`,
     );
     assert.equal(price.amount, expected.rows[0].amount);
 

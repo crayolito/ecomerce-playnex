@@ -22,8 +22,10 @@ import { isStoreCurrency } from "./create-order-party";
  * Quote de solo lectura (AC-SF-05, AC-SF-06): resuelve el precio del servidor
  * con los MISMOS helpers que `createOrder` y no escribe una sola fila.
  *
- * Una línea que el resolver no puede cotizar queda `unavailable` (no tumba el
- * quote); sin tasa USD→BOB vigente falla con `FX_RATE_MISSING` (503).
+ * D4 variante C: la tasa USD→BOB se carga solo cuando alguna línea la necesita.
+ * Un quote USD con líneas manuales/USD-cost no falla por falta de tasa; BOB sí la
+ * exige (prerrequisito de go-live). Una línea que el resolver no puede cotizar
+ * queda `unavailable` (no tumba el quote).
  */
 
 export type QuoteOrderLineInput = {
@@ -64,11 +66,17 @@ export async function quoteOrder(
   }
   const currency = input.currency;
 
-  const fxRateToBob = await loadLatestUsdToBobRate(deps.pool);
-  if (fxRateToBob === null) throw new BusinessError(FX_RATE_MISSING);
+  // BOB exige tasa (freeze de cost_bob y prerrequisito de go-live). USD no: la
+  // tasa se usa solo si una línea derivada convierte moneda (`fxRateUsed`).
+  const initialRate =
+    currency === "BOB" ? await loadLatestUsdToBobRate(deps.pool) : null;
+  if (currency === "BOB" && initialRate === null) {
+    throw new BusinessError(FX_RATE_MISSING);
+  }
 
   const lines: QuoteLineResult[] = [];
   let subtotalCents = 0;
+  let fxRateUsed: string | null = null;
 
   for (const line of input.lines) {
     let priced;
@@ -89,6 +97,8 @@ export async function quoteOrder(
       continue;
     }
 
+    if (priced.fxRateUsed !== null) fxRateUsed = priced.fxRateUsed;
+
     const { nextSubtotalCents, lineTotal } = addLineToSubtotal(
       subtotalCents,
       priced.amount,
@@ -108,7 +118,8 @@ export async function quoteOrder(
     currency,
     subtotal: total,
     total,
-    fxRateToBob,
+    // USD sin conversión no necesita tasa: `null` es un valor de contrato válido.
+    fxRateToBob: currency === "BOB" ? initialRate : fxRateUsed,
     lines,
   };
 }

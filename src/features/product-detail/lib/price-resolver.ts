@@ -93,14 +93,24 @@ async function loadSlot(
   return row;
 }
 
-// El redondeo vive en SQL (round_up_to_step) para no duplicar la aritmética de la función de PG.
-async function deriveAmount(db: Queryable, cost: string, marginPct: string): Promise<string> {
+// El redondeo vive en SQL para no duplicar la aritmética de las funciones de PG.
+// D8: BOB usa round_up_to_step; USD va al centavo con round(x, 2) (half-up),
+// independiente del step BOB. Los manuales nunca pasan por acá.
+async function deriveAmount(
+  db: Queryable,
+  cost: string,
+  marginPct: string,
+  currency: StoreCurrency,
+): Promise<string> {
   const result = await db.query<{ amount: string }>(
-    `SELECT round_up_to_step(
-              $1::numeric * (1 + $2::numeric / 100),
-              (SELECT price_rounding_step FROM store_settings)
-            )::text AS amount`,
-    [cost, marginPct],
+    `SELECT (CASE WHEN $3::text = 'USD'
+              THEN round($1::numeric * (1 + $2::numeric / 100), 2)
+              ELSE round_up_to_step(
+                     $1::numeric * (1 + $2::numeric / 100),
+                     (SELECT price_rounding_step FROM store_settings)
+                   )
+            END)::text AS amount`,
+    [cost, marginPct, currency],
   );
   return result.rows[0].amount;
 }
@@ -140,7 +150,7 @@ export async function resolveUnitPrice(input: ResolvePriceInput): Promise<Resolv
       throw new BusinessError(VARIANT_PRICE_INCOMPLETE);
     }
     if (slot.margin_pct.startsWith("-")) throw new BusinessError(PRICE_MODE_INVALID);
-    amount = await deriveAmount(db, costInCurrency, slot.margin_pct);
+    amount = await deriveAmount(db, costInCurrency, slot.margin_pct, currency);
   }
 
   assertNotBelowCost(amount, costInCurrency);

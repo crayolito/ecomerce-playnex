@@ -68,6 +68,30 @@ async function seedVariant(
   return variant.rows[0].id;
 }
 
+async function seedUsdVariant(
+  c: PoolClient,
+  opts?: { usdAmount?: string; cost?: { amount: string; currency: "USD" | "BOB" } },
+): Promise<string> {
+  const slug = `quo-${randomUUID().slice(0, 8)}`;
+  const product = await c.query<{ id: string }>(
+    `INSERT INTO products (title, slug, status, description)
+     VALUES ($1, $2, 'active', 't') RETURNING id`,
+    [`P-${slug}`, slug],
+  );
+  const cost = opts?.cost ?? null;
+  const variant = await c.query<{ id: string }>(
+    `INSERT INTO product_variants (
+       product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
+       price_client_usd_mode, price_client_usd_amount,
+       cost_amount, cost_currency
+     ) VALUES ($1, 'v1', 'manual_chat', 'fixed', '10.00', true,
+               'manual', $2::numeric, $3::numeric, $4)
+     RETURNING id`,
+    [product.rows[0].id, opts?.usdAmount ?? "12.50", cost?.amount ?? null, cost?.currency ?? null],
+  );
+  return variant.rows[0].id;
+}
+
 async function writeCounts(c: PoolClient): Promise<Record<string, number>> {
   const result: Record<string, number> = {};
   for (const table of [
@@ -186,5 +210,94 @@ test("variante inexistente o sin precio: línea unavailable, no tumba el quote",
       "VARIANT_UNAVAILABLE",
     );
     assert.equal(result.total, "5.00");
+  });
+});
+
+test("quote USD sin tasa y sin conversión: 200 con fxRateToBob null (AC-MR-12)", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    // Slot manual USD con costo en USD: ninguna línea necesita convertir.
+    const variantId = await seedUsdVariant(c, {
+      usdAmount: "12.50",
+      cost: { amount: "8.0000", currency: "USD" },
+    });
+    const before = await writeCounts(c);
+    const noFx = {
+      query: ((text: string, params?: unknown[]) => {
+        if (/FROM\s+exchange_rates/i.test(text)) {
+          return Promise.resolve({ rows: [], rowCount: 0 });
+        }
+        return c.query(text, params);
+      }) as PoolClient["query"],
+    };
+
+    const result = await quoteOrder(
+      { pool: noFx },
+      {
+        lines: [{ variantId, quantity: 2 }],
+        currency: "USD",
+        session: null,
+      },
+    );
+
+    assert.equal(result.currency, "USD");
+    assert.equal(result.fxRateToBob, null);
+    assert.equal(result.total, "25.00");
+    assert.equal(result.lines[0]?.status, "priced");
+    assert.deepEqual(await writeCounts(c), before);
+  });
+});
+
+test("quote USD sin tasa con una línea que requiere conversión: FX_RATE_MISSING (AC-MR-12)", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    const slug = `quo-${randomUUID().slice(0, 8)}`;
+    const product = await c.query<{ id: string }>(
+      `INSERT INTO products (title, slug, status, description)
+       VALUES ($1, $2, 'active', 't') RETURNING id`,
+      [`P-${slug}`, slug],
+    );
+    // Slot USD derivado con costo BOB: necesita la tasa para convertir.
+    await c.query(
+      `INSERT INTO product_variants (
+         product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
+         price_client_usd_mode, price_client_usd_margin_pct,
+         cost_amount, cost_currency
+       ) VALUES ($1, 'v1', 'manual_chat', 'fixed', '10.00', true,
+                 'derived', 10, 50.0000, 'BOB')`,
+      [product.rows[0].id],
+    );
+    const variant = await c.query<{ id: string }>(
+      `SELECT id FROM product_variants WHERE product_id = $1`,
+      [product.rows[0].id],
+    );
+    const noFx = {
+      query: ((text: string, params?: unknown[]) => {
+        if (/FROM\s+exchange_rates/i.test(text)) {
+          return Promise.resolve({ rows: [], rowCount: 0 });
+        }
+        return c.query(text, params);
+      }) as PoolClient["query"],
+    };
+
+    await assert.rejects(
+      () =>
+        quoteOrder(
+          { pool: noFx },
+          {
+            lines: [{ variantId: variant.rows[0].id, quantity: 1 }],
+            currency: "USD",
+            session: null,
+          },
+        ),
+      (error: unknown) =>
+        error instanceof BusinessError && error.code === FX_RATE_MISSING,
+    );
   });
 });
