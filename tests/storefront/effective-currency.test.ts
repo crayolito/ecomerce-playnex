@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   parseStoreCurrencyStrict,
+  resolveCurrencySelector,
   resolveEffectiveCurrency,
   resolveEffectiveDefaultCurrency,
 } from "../../src/lib/currency/effective-currency.ts";
@@ -122,4 +123,50 @@ test("cookie cruda inválida no se interpreta como moneda", () => {
   assert.equal(parseStoreCurrencyStrict(undefined), null);
   assert.equal(parseStoreCurrencyStrict("usd"), null);
   assert.equal(parseStoreCurrencyStrict("USD"), "USD");
+});
+
+test("selector: con una sola moneda vendible no hay alternativas (AC-MR-03b)", () => {
+  // Release 1: solo BOB cobrable, aunque la cookie diga USD.
+  const state = resolveCurrencySelector({
+    storedCookie: "USD",
+    sellable: ["BOB"],
+    serverCurrency: "BOB",
+  });
+  assert.deepEqual(state.options, ["BOB"]);
+  assert.equal(state.selected, "BOB");
+  assert.equal(state.canSwitch, false);
+});
+
+test("selector: con ambas vendibles la cookie manda (AC-MR-03b/AC-MR-03)", () => {
+  const state = resolveCurrencySelector({
+    storedCookie: "USD",
+    sellable: BOTH,
+    serverCurrency: "BOB",
+  });
+  assert.deepEqual(state.options, ["BOB", "USD"]);
+  assert.equal(state.selected, "USD");
+  assert.equal(state.canSwitch, true);
+});
+
+test("selector: sin cookie muestra la efectiva del servidor (AC-MR-03b)", () => {
+  const state = resolveCurrencySelector({
+    storedCookie: null,
+    sellable: BOTH,
+    serverCurrency: "BOB",
+  });
+  assert.equal(state.selected, "BOB");
+  assert.equal(state.canSwitch, true);
+});
+
+test("selector: sin dato de cobrables no ofrece alternativas (AC-MR-03b)", () => {
+  for (const sellable of [undefined, null, [] as const]) {
+    const state = resolveCurrencySelector({
+      storedCookie: "USD",
+      sellable,
+      serverCurrency: "BOB",
+    });
+    assert.deepEqual(state.options, ["BOB"]);
+    assert.equal(state.selected, "BOB");
+    assert.equal(state.canSwitch, false);
+  }
 });

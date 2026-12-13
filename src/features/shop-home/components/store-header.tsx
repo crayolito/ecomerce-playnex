@@ -26,6 +26,7 @@ import {
   parseStoreCurrency,
   type StoreCurrency,
 } from "@/lib/currency/store-currency";
+import { resolveCurrencySelector } from "@/lib/currency/effective-currency";
 import {
   readStoredCurrency,
   storeCurrencyPreference,
@@ -76,16 +77,14 @@ export function StoreHeader({
     cartState === null
       ? cartCount
       : cartState.lines.reduce((total, line) => total + line.quantity, 0);
-  const currencyOptions =
-    sellableCurrencies && sellableCurrencies.length > 0
-      ? sellableCurrencies
-      : [parseStoreCurrency(currencyLabel)];
-  // Una cookie de una moneda no vendible se ignora: la UI muestra la efectiva del servidor.
-  const currency =
-    storedCurrency !== null && currencyOptions.includes(storedCurrency)
-      ? storedCurrency
-      : parseStoreCurrency(currencyLabel);
-  const canSwitchCurrency = currencyOptions.length > 1;
+  const selector = resolveCurrencySelector({
+    storedCookie: storedCurrency,
+    sellable: sellableCurrencies,
+    serverCurrency: parseStoreCurrency(currencyLabel),
+  });
+  const currencyOptions = selector.options;
+  const currency = selector.selected;
+  const canSwitchCurrency = selector.canSwitch;
   const searchId = useId();
   const menuId = useId();
   const currencyId = useId();

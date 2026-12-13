@@ -50,6 +50,33 @@ export type EffectiveCurrencyInput = {
   sellable: SellableCurrencies;
 };
 
+/**
+ * Estado del selector del header (AC-MR-03b): solo monedas vendibles, y una cookie
+ * de una moneda no vendible se ignora a favor de la efectiva del servidor.
+ * Invariante del caller: si `sellable` no está vacío, `serverCurrency` pertenece a él
+ * (el servidor resuelve la efectiva contra las mismas monedas cobrables).
+ */
+export function resolveCurrencySelector(input: {
+  /** Cookie cruda ya parseada (`readStoredCurrency`), o `null` en SSR/sin preferencia. */
+  storedCookie: StoreCurrency | null;
+  /** Cobrables ahora; `undefined` = el caller no tiene el dato y no se ofrecen alternativas. */
+  sellable: SellableCurrencies | null | undefined;
+  /** Etiqueta que resolvió el servidor para este request. */
+  serverCurrency: StoreCurrency;
+}): { options: StoreCurrency[]; selected: StoreCurrency; canSwitch: boolean } {
+  const options =
+    input.sellable && input.sellable.length > 0
+      ? [...input.sellable]
+      : [input.serverCurrency];
+  // Una cookie no vendible se ignora: manda la efectiva del servidor.
+  let selected = input.serverCurrency;
+  // Stryker disable next-line ConditionalExpression: mutante equivalente (con null, includes(null) siempre false).
+  if (input.storedCookie !== null && options.includes(input.storedCookie)) {
+    selected = input.storedCookie;
+  }
+  return { options, selected, canSwitch: options.length > 1 };
+}
+
 /** Moneda efectiva del request. `null` ⇒ ninguna moneda vendible. */
 export function resolveEffectiveCurrency(
   input: EffectiveCurrencyInput,
