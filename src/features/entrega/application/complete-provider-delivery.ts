@@ -13,6 +13,7 @@ import {
 import { buildProviderEnvelope } from "../domain/content-envelope";
 import { nextOrderState } from "../domain/order-state";
 import { sealContent } from "../infra/keyring";
+import { maybeEnqueueAutomaticReady } from "./maybe-enqueue-order-email";
 
 export type CompleteProviderInput = {
   providerOrderId: string;
@@ -97,6 +98,10 @@ export async function completeProviderDelivery(
   if (next.kind === "transition") {
     await applyOrderState(db, item.orderId, next);
   }
+
+  // Misma TX del webhook (AC-EM-17): el correo sale cuando el último
+  // automático queda delivered; `failed`/`pending` no disparan.
+  await maybeEnqueueAutomaticReady(db, item.orderId);
 
   return { kind: "delivered", deliveryId };
 }
