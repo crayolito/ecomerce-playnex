@@ -104,7 +104,7 @@ export const TICK_REGISTRY = [
   {
     status: "active",
     id: "email-tick",
-    title: "Outbox de correo de reembolso",
+    title: "Outbox de correo transaccional (reembolso y pedidos)",
     owner: "checkout",
     route: "/api/internal/jobs/email-tick",
     method: "POST",
@@ -114,8 +114,10 @@ export const TICK_REGISTRY = [
     durationBudgetSeconds: 30,
     batchLimit: [
       { job: "refund_state", limit: 10, source: "refund-state-email.ts:REFUND_EMAIL_TICK_LIMIT" },
+      { job: "pedido.manual_pendiente", limit: 10, source: "order-email.ts:ORDER_EMAIL_TICK_LIMIT" },
+      { job: "pedido.automatico_listo", limit: 10, source: "order-email.ts:ORDER_EMAIL_TICK_LIMIT" },
     ],
-    queryBudget: 20,
+    queryBudget: "bounded-by-batch",
     overlap: { mode: "advisory-lock", scope: "fixed", key: 4247001, takenBy: "handler" },
     onOverlap: "200:skipped-locked",
     failurePolicy: FAILURE_POLICY,

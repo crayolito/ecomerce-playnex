@@ -54,6 +54,8 @@ export type ClaimedRefundEmailJob = {
   maxAttempts: number;
 };
 
+export type RefundEmailSendOutcome = "sent" | "retried" | "dead" | "duplicated";
+
 export type RefundEmailTickResult = {
   claimed: number;
   sent: number;
@@ -172,6 +174,69 @@ function alertDead(job: ClaimedRefundEmailJob, error: string, correlationId: str
 }
 
 /**
+ * Envía un job de reembolso ya reclamado: payload → puerto → `done` /
+ * `pending` (backoff) / `dead`. Lo comparte el dispatcher `email-tick` (U-18);
+ * `runRefundEmailTick` lo conserva para el worker aislado del refund.
+ */
+export async function sendRefundStateEmailJob(deps: {
+  db: Queryable;
+  emailPort: TransactionalEmailPort;
+  job: ClaimedRefundEmailJob;
+  correlationId: string;
+  now: Date;
+}): Promise<RefundEmailSendOutcome> {
+  const { db, emailPort, job, correlationId, now } = deps;
+
+  const payload = parsePayload(job.payload);
+  if (!payload) {
+    await markJobDead(db, job.id, "payload invalido");
+    alertDead(job, "payload invalido", correlationId);
+    return "dead";
+  }
+
+  if (await alreadySent(db, job.dedupKey, job.id)) {
+    await markJobDone(db, job.id);
+    return "duplicated";
+  }
+
+  let sendError: string | null = null;
+  let retryable = true;
+  try {
+    const sent = await emailPort.send({
+      template: TEMPLATE,
+      to: payload.to,
+      variables: {
+        status: STATUS_LABEL[payload.status],
+        ...(payload.orderCode ? { orderCode: payload.orderCode } : {}),
+      },
+      correlationId,
+      idempotencyKey: job.dedupKey ?? `refund:${payload.refundId}:${payload.status}`,
+    });
+    if (sent.ok) {
+      await markJobDone(db, job.id);
+      return "sent";
+    }
+    sendError = sent.code;
+    retryable = sent.retryable;
+  } catch (error) {
+    sendError = safeError(error);
+  }
+
+  const exhausted = job.attempts >= job.maxAttempts;
+  if (!retryable || exhausted) {
+    await markJobDead(db, job.id, sendError ?? "send failed");
+    alertDead(job, sendError ?? "send failed", correlationId);
+    return "dead";
+  }
+  await requeueJob(db, job.id, {
+    attempts: job.attempts,
+    now,
+    error: sendError ?? "send failed",
+  });
+  return "retried";
+}
+
+/**
  * Tick del correo de reembolso: recupera colgados → reclama ≤N jobs
  * `SKIP LOCKED` → envía por el puerto → `done` / `pending` (backoff) / `dead`.
  */
@@ -208,57 +273,14 @@ export async function runRefundEmailTick(input: {
   result.claimed = jobs.length;
 
   for (const job of jobs) {
-    const payload = parsePayload(job.payload);
-    if (!payload) {
-      await markJobDead(input.db, job.id, "payload invalido");
-      alertDead(job, "payload invalido", correlationId);
-      result.dead += 1;
-      continue;
-    }
-
-    if (await alreadySent(input.db, job.dedupKey, job.id)) {
-      await markJobDone(input.db, job.id);
-      result.duplicated += 1;
-      continue;
-    }
-
-    let sendError: string | null = null;
-    let retryable = true;
-    try {
-      const sent = await input.emailPort.send({
-        template: TEMPLATE,
-        to: payload.to,
-        variables: {
-          status: STATUS_LABEL[payload.status],
-          ...(payload.orderCode ? { orderCode: payload.orderCode } : {}),
-        },
-        correlationId,
-        idempotencyKey: job.dedupKey ?? `refund:${payload.refundId}:${payload.status}`,
-      });
-      if (sent.ok) {
-        await markJobDone(input.db, job.id);
-        result.sent += 1;
-        continue;
-      }
-      sendError = sent.code;
-      retryable = sent.retryable;
-    } catch (error) {
-      sendError = safeError(error);
-    }
-
-    const exhausted = job.attempts >= job.maxAttempts;
-    if (!retryable || exhausted) {
-      await markJobDead(input.db, job.id, sendError ?? "send failed");
-      alertDead(job, sendError ?? "send failed", correlationId);
-      result.dead += 1;
-      continue;
-    }
-    await requeueJob(input.db, job.id, {
-      attempts: job.attempts,
+    const outcome = await sendRefundStateEmailJob({
+      db: input.db,
+      emailPort: input.emailPort,
+      job,
+      correlationId,
       now,
-      error: sendError ?? "send failed",
     });
-    result.retried += 1;
+    result[outcome] += 1;
   }
 
   return result;

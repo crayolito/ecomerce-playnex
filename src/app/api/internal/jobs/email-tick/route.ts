@@ -9,7 +9,7 @@ import { BusinessError, toProblemResponse } from "../../../../../lib/errors/prob
 import { newCorrelationId } from "../../../../../lib/errors/correlation";
 import { internalFailure } from "../../../../../lib/errors/internal-failure";
 import { startTickRun } from "../../../../../lib/ops/tick-run-log";
-import { runRefundEmailTick } from "../../../../../features/checkout/lib/email/refund-state-email";
+import { runEmailTick } from "../../../../../features/checkout/lib/email/email-tick";
 import { getTransactionalEmailPort } from "../../../../../features/cuenta/lib/email";
 
 export const runtime = "nodejs";
@@ -22,9 +22,10 @@ const TICK = "email-tick";
 const EMAIL_TICK_LOCK_KEY = 4247001;
 
 /**
- * Tick del outbox de correo: consume `email / pagos.refund_state`.
- * Auth: Bearer CRON_SECRET (timing-safe). No consume `fulfillment` ni
- * `post_payment`: cada cola tiene su tick.
+ * Tick del outbox de correo: despacha por `type` los 3 eventos que usan la cola
+ * `email` (`pagos.refund_state` + los 2 de pedido). Auth: Bearer CRON_SECRET
+ * (timing-safe). No consume `fulfillment` ni `post_payment`: cada cola tiene su
+ * tick.
  *
  * El lock se toma en el handler y el worker corre sobre la **misma** conexión:
  * una segunda corrida responde `{ skipped: "locked" }` sin tocar filas.
@@ -43,7 +44,7 @@ export async function POST(req: Request): Promise<Response> {
       return Response.json({ skipped: "locked" }, { status: 200 });
     }
 
-    const result = await runRefundEmailTick({
+    const result = await runEmailTick({
       db: client,
       emailPort: getTransactionalEmailPort(),
       workerId: "email-tick",
