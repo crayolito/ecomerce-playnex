@@ -22,34 +22,42 @@ Archivos de valores ausentes en este worktree: .env, .env.local, .env.production
 | `CRON_SECRET` | declarada (comentada) | ausente en todos | scripts/ops-activation-plan.mjs<br>src/lib/auth/cron-auth.ts |
 | `CRON_SECRET_PREVIOUS` | declarada (comentada) | ausente en todos | src/lib/auth/cron-auth.ts |
 | `DATABASE_URL` | declarada (comentada) | ausente en todos | scripts/dbmate.mjs<br>scripts/pg-test-bootstrap.mjs<br>scripts/pg-test-harness.mjs<br>… (9) |
-| `DATABASE_URL_TEST` | declarada (comentada) | ausente en todos | scripts/audit-seed-explain.mjs<br>scripts/mutation-infra-guard.mjs<br>scripts/pg-test-harness.mjs<br>… (8) |
+| `DATABASE_URL_TEST` | declarada (comentada) | ausente en todos | scripts/audit-connectivity.mjs<br>scripts/audit-seed-explain.mjs<br>scripts/mutation-infra-guard.mjs<br>… (9) |
 | `DBMATE_ALLOW_DOWN` | no está en .env.example | ausente en todos | scripts/dbmate.mjs |
 | `DBMATE_CONFIRM_DATABASE` | no está en .env.example | ausente en todos | scripts/dbmate.mjs |
 | `DBMATE_DATABASE_URL` | declarada (comentada) | ausente en todos | scripts/dbmate.mjs<br>scripts/pg-test-bootstrap.mjs<br>scripts/verify-migrations.mjs |
-| `NEXT_PUBLIC_APP_URL` | definida | ausente en todos | emails/lib/email-links.ts<br>src/lib/account/links.ts |
+| `DOKPLOY_API_KEY` | declarada (comentada) | ausente en todos | scripts/vemper-webhook-dokploy-env.mjs |
+| `DOKPLOY_URL` | declarada (comentada) | ausente en todos | scripts/vemper-webhook-dokploy-env.mjs |
+| `GOOGLE_CLIENT_ID` | declarada (comentada) | ausente en todos | src/lib/auth/google/config.ts |
+| `GOOGLE_CLIENT_SECRET` | declarada (comentada) | ausente en todos | src/lib/auth/google/config.ts |
+| `NEXT_PUBLIC_APP_URL` | definida | ausente en todos | src/lib/email/app-url.ts |
 | `PLAYNEX_ALLOW_LEGACY_TEST_PORT` | no está en .env.example | ausente en todos | scripts/pg-test-harness.mjs |
-| `PLAYNEX_COOKIE_SECURE` | no está en .env.example | ausente en todos | src/lib/session/cookie-options.ts<br>src/lib/session/cookie.ts |
+| `PLAYNEX_COOKIE_SECURE` | no está en .env.example | ausente en todos | src/lib/auth/google/state.ts<br>src/lib/session/cookie-options.ts<br>src/lib/session/cookie.ts |
 | `PLAYNEX_DATA_KEYRING` | vacia | ausente en todos | src/lib/crypto/data-keyring.ts |
 | `PLAYNEX_DB_HARNESS` | no está en .env.example | ausente en todos | src/lib/db/dsn-guards.ts |
 | `PLAYNEX_REQUIRE_DB` | no está en .env.example | ausente en todos | scripts/pg-grants.test.mjs<br>scripts/pg-test-db.test.mjs<br>scripts/pg-test-harness.mjs<br>… (5) |
 | `PLAYNEX_TEST_CONTAINER` | no está en .env.example | ausente en todos | scripts/pg-test-db.mjs |
 | `PLAYNEX_TEST_DB` | no está en .env.example | ausente en todos | scripts/pg-test-harness.mjs |
 | `PLAYNEX_TEST_PASSWORD` | no está en .env.example | ausente en todos | scripts/pg-test-up.mjs |
-| `SMTP_HOST` | declarada (comentada) | ausente en todos | src/features/checkout/lib/email/transactional-email.ts<br>src/features/cuenta/lib/smtp-transport.ts |
-| `SMTP_PASS` | declarada (comentada) | ausente en todos | src/features/checkout/lib/email/transactional-email.ts<br>src/features/cuenta/lib/smtp-transport.ts |
-| `SMTP_PORT` | declarada (comentada) | ausente en todos | src/features/cuenta/lib/smtp-transport.ts |
-| `SMTP_SECURE` | declarada (comentada) | ausente en todos | src/features/cuenta/lib/smtp-transport.ts |
-| `SMTP_USER` | declarada (comentada) | ausente en todos | src/features/checkout/lib/email/transactional-email.ts<br>src/features/cuenta/lib/smtp-transport.ts |
+| `SMTP_FROM` | declarada (comentada) | ausente en todos | src/lib/email/smtp-config.ts |
+| `SMTP_FROM_NAME` | declarada (comentada) | ausente en todos | src/lib/email/smtp-config.ts |
+| `SMTP_HELO` | declarada (comentada) | ausente en todos | src/lib/email/smtp-config.ts |
+| `SMTP_HOST` | declarada (comentada) | ausente en todos | src/features/cuenta/lib/smtp-transport.ts<br>src/lib/email/smtp-config.ts |
+| `SMTP_PASS` | declarada (comentada) | ausente en todos | src/features/cuenta/lib/smtp-transport.ts<br>src/lib/email/smtp-config.ts |
+| `SMTP_PORT` | declarada (comentada) | ausente en todos | src/features/cuenta/lib/smtp-transport.ts<br>src/lib/email/smtp-config.ts |
+| `SMTP_REPLY_TO` | declarada (comentada) | ausente en todos | src/lib/email/smtp-config.ts |
+| `SMTP_SECURE` | declarada (comentada) | ausente en todos | src/features/cuenta/lib/smtp-transport.ts<br>src/lib/email/smtp-config.ts |
+| `SMTP_USER` | declarada (comentada) | ausente en todos | src/features/cuenta/lib/smtp-transport.ts<br>src/lib/email/smtp-config.ts |
 | `TRUST_PROXY_HOPS` | declarada (comentada) | ausente en todos | src/lib/net/client-ip.ts |
 | `TURNSTILE_SECRET` | no está en .env.example | ausente en todos | src/features/checkout/lib/turnstile/verify.ts |
 | `TURNSTILE_SECRET_KEY` | no está en .env.example | ausente en todos | src/features/checkout/lib/turnstile/verify.ts |
-| `VEMPER_API_BASE_URL` | declarada (comentada) | ausente en todos | scripts/vemper-probe.mjs<br>scripts/vemper-smoke-create.mjs<br>src/features/vemper/adapters/vemper/http-vemper-client.ts |
-| `VEMPER_API_KEY` | declarada (comentada) | ausente en todos | scripts/vemper-probe.mjs<br>scripts/vemper-smoke-create.mjs<br>src/features/vemper/adapters/vemper/http-vemper-client.ts |
+| `VEMPER_API_BASE_URL` | declarada (comentada) | ausente en todos | scripts/vemper-probe.mjs<br>scripts/vemper-smoke-create.mjs<br>scripts/vemper-webhook-dokploy-env.mjs<br>… (5) |
+| `VEMPER_API_KEY` | declarada (comentada) | ausente en todos | scripts/vemper-probe.mjs<br>scripts/vemper-smoke-create.mjs<br>scripts/vemper-webhook-dokploy-env.mjs<br>… (5) |
 | `VEMPER_API_URL` | no está en .env.example | ausente en todos | scripts/vemper-probe.mjs |
 | `VEMPER_HTTP_CONNECT_TIMEOUT_MS` | declarada (comentada) | ausente en todos | src/features/vemper/adapters/vemper/http-vemper-client.ts |
 | `VEMPER_HTTP_TIMEOUT_MS` | declarada (comentada) | ausente en todos | src/features/vemper/adapters/vemper/http-vemper-client.ts |
-| `VEMPER_SECRET_KEY` | declarada (comentada) | ausente en todos | scripts/vemper-probe.mjs<br>scripts/vemper-smoke-create.mjs<br>src/features/vemper/adapters/vemper/http-vemper-client.ts |
-| `VEMPER_WEBHOOK_SECRET` | declarada (comentada) | ausente en todos | scripts/vemper-probe.mjs<br>src/app/api/webhooks/vemper/route.ts |
+| `VEMPER_SECRET_KEY` | declarada (comentada) | ausente en todos | scripts/vemper-probe.mjs<br>scripts/vemper-smoke-create.mjs<br>scripts/vemper-webhook-dokploy-env.mjs<br>… (5) |
+| `VEMPER_WEBHOOK_SECRET` | declarada (comentada) | ausente en todos | scripts/vemper-probe.mjs<br>scripts/vemper-webhook-dokploy-env.mjs<br>scripts/vemper-webhook-register.mjs<br>… (4) |
 | `ZONAMOVIE_API_BASE_URL` | declarada (comentada) | ausente en todos | scripts/zonamovie-probe.mjs<br>scripts/zonamovie-smoke-create.mjs<br>src/features/vemper/adapters/zonamovie/http-zonamovie-client.ts |
 | `ZONAMOVIE_API_KEY` | declarada (comentada) | ausente en todos | scripts/zonamovie-probe.mjs<br>scripts/zonamovie-smoke-create.mjs<br>src/features/vemper/adapters/zonamovie/http-zonamovie-client.ts |
 | `ZONAMOVIE_HTTP_TIMEOUT_MS` | declarada (comentada) | ausente en todos | src/features/vemper/adapters/zonamovie/http-zonamovie-client.ts |
@@ -65,12 +73,8 @@ Archivos de valores ausentes en este worktree: .env, .env.local, .env.production
 - `DATABASE_URL_QA` — estado en la plantilla: declarada (comentada)
 - `DOKPLOY_ADMIN_EMAIL` — estado en la plantilla: declarada (comentada)
 - `DOKPLOY_ADMIN_PASSWORD` — estado en la plantilla: declarada (comentada)
-- `DOKPLOY_API_KEY` — estado en la plantilla: declarada (comentada)
 - `DOKPLOY_REDACT_ENV` — estado en la plantilla: declarada (comentada)
 - `DOKPLOY_TOOL_PRESET` — estado en la plantilla: declarada (comentada)
-- `DOKPLOY_URL` — estado en la plantilla: declarada (comentada)
-- `GOOGLE_CLIENT_ID` — estado en la plantilla: declarada (comentada)
-- `GOOGLE_CLIENT_SECRET` — estado en la plantilla: declarada (comentada)
 - `NEXTAUTH_URL` — estado en la plantilla: declarada (comentada)
 - `PAYMENT_PROVIDER_SECRET` — estado en la plantilla: declarada (comentada)
 - `PAYMENT_WEBHOOK_SECRET` — estado en la plantilla: declarada (comentada)
