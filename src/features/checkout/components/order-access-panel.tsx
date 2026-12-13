@@ -43,7 +43,11 @@ export function OrderAccessPanel({ token, initial }: OrderAccessPanelProps) {
   const [retryError, setRetryError] = useState<string | null>(null);
 
   const { order, payment } = data;
-  const canRetry = RETRYABLE.has(order.status) && payment !== null;
+  // Un pago en revisión no se reintenta: evita un segundo cobro (AC-MON-15).
+  const canRetry =
+    RETRYABLE.has(order.status) &&
+    payment !== null &&
+    payment.status !== "mismatch";
 
   async function retryPayment() {
     if (!payment) return;

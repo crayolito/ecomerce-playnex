@@ -39,6 +39,7 @@ type OrderLockRow = {
   expires_at: Date | null;
   guest_email: string | null;
   user_id: string | null;
+  needs_attention: boolean;
 };
 
 type PaymentRow = {
@@ -114,7 +115,8 @@ export async function startOrderPayment(
               fx_rate_to_bob::text AS fx_rate_to_bob,
               expires_at,
               guest_email,
-              user_id
+              user_id,
+              needs_attention
        FROM orders
        WHERE id = $1
        FOR UPDATE`,
@@ -127,6 +129,11 @@ export async function startOrderPayment(
     }
 
     const openPayment = await loadLatestPayment(client, order.id);
+    // Anti doble cobro: un pedido en revisión (o con un pago `mismatch`) no
+    // admite un pago nuevo — el proveedor puede haber cobrado ya.
+    if (order.needs_attention || openPayment?.status === "mismatch") {
+      throw new BusinessError(ORDER_NOT_PAYABLE);
+    }
     if (
       openPayment &&
       (openPayment.status === "created" || openPayment.status === "pending")
