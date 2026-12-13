@@ -11,6 +11,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const files = [
   "tests/pagos/money.unit.test.ts",
+  "tests/pagos/amount-match.unit.test.ts",
   "tests/pagos/binance.contract.test.ts",
   "tests/pagos/refund-policy.unit.test.ts",
   "tests/pagos/tick-auth.test.ts",

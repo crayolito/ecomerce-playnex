@@ -1,12 +1,10 @@
 import "server-only";
 import type { Pool, PoolClient } from "pg";
+import { applyBinanceQueryToPayment } from "./binance-apply-query";
 import type { EnvLike } from "./binance-config";
 import { loadBinancePayConfig } from "./binance-config";
-import {
-  binanceQueryMatchesUsdExpectation,
-  createBinancePayClient,
-} from "./binance-client";
-import { confirmPayment } from "./confirm-payment";
+import { createBinancePayClient } from "./binance-client";
+import type { BinanceQueryOrderResult } from "./binance-client";
 
 export type BinancePollResult = {
   scanned: number;
@@ -16,12 +14,17 @@ export type BinancePollResult = {
 
 /**
  * Backup del webhook: Query Order sobre payments binance_pay pending con provider_ref.
- * Limita batch; confirm idempotente (dedup order.paid vía confirmPayment).
+ * Limita batch; confirm idempotente (dedup order.paid vía confirmPayment) y
+ * `MISMATCH` deja el pago en revisión fuera del alcance de próximos polls.
+ *
+ * `queryOrder` es la costura de test: permite ejercitar la transición real
+ * contra PostgreSQL sin llamar a Binance.
  */
 export async function pollPendingBinancePayments(input: {
   db: Pool | PoolClient;
   env?: EnvLike;
   limit?: number;
+  queryOrder?: (providerRef: string) => Promise<BinanceQueryOrderResult>;
 }): Promise<BinancePollResult> {
   const config = loadBinancePayConfig(input.env ?? process.env);
   if (!config) {
@@ -31,10 +34,9 @@ export async function pollPendingBinancePayments(input: {
   const limit = Math.min(Math.max(input.limit ?? 20, 1), 50);
   const pending = await input.db.query<{
     id: string;
-    amount_expected: string;
     provider_ref: string;
   }>(
-    `SELECT id, amount_expected::text AS amount_expected, provider_ref
+    `SELECT id, provider_ref
      FROM payments
      WHERE method_code = 'binance_pay'
        AND status = 'pending'
@@ -45,20 +47,13 @@ export async function pollPendingBinancePayments(input: {
   );
 
   const client = createBinancePayClient(config);
+  const queryOrder =
+    input.queryOrder ?? ((ref: string) => client.queryOrder(ref));
   let confirmed = 0;
   let skipped = 0;
 
   for (const row of pending.rows) {
-    const query = await client.queryOrder(row.provider_ref);
-    if (
-      binanceQueryMatchesUsdExpectation({
-        query,
-        expectedUsdAmount: row.amount_expected,
-      }).result !== "MATCH"
-    ) {
-      skipped += 1;
-      continue;
-    }
+    const query = await queryOrder(row.provider_ref);
 
     const conn =
       "connect" in input.db
@@ -67,13 +62,16 @@ export async function pollPendingBinancePayments(input: {
     const ownsConn = "connect" in input.db;
     try {
       if (ownsConn) await conn.query("BEGIN");
-      await confirmPayment(conn, {
+      const applied = await applyBinanceQueryToPayment(conn, {
         paymentId: row.id,
-        amountReceived: row.amount_expected,
+        query,
+        source: "poll",
+        correlationId: `binance-poll:${row.id}`,
         rawConfirmation: { source: "binance_poll", query },
       });
       if (ownsConn) await conn.query("COMMIT");
-      confirmed += 1;
+      if (applied.result === "MATCH") confirmed += 1;
+      else skipped += 1;
     } catch {
       if (ownsConn) {
         try {

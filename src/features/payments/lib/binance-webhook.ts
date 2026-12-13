@@ -3,12 +3,9 @@ import type { PoolClient } from "pg";
 import { FORBIDDEN, VALIDATION_FAILED } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import { digestWebhookBody } from "../../../lib/db/webhook-body";
+import { applyBinanceQueryToPayment } from "./binance-apply-query";
 import type { BinancePayConfig } from "./binance-config";
-import {
-  binanceQueryMatchesUsdExpectation,
-  createBinancePayClient,
-} from "./binance-client";
-import { confirmPayment } from "./confirm-payment";
+import { createBinancePayClient } from "./binance-client";
 import { verifyBinanceWebhookSignature } from "./binance-webhook-verify";
 
 export type BinanceWebhookPayload = {
@@ -125,10 +122,9 @@ export async function handleBinancePayWebhook(
 
   const paymentRes = await db.query<{
     id: string;
-    amount_expected: string;
     provider_ref: string | null;
   }>(
-    `SELECT id, amount_expected::text AS amount_expected, provider_ref
+    `SELECT id, provider_ref
      FROM payments
      WHERE method_code = 'binance_pay'
        AND (
@@ -154,24 +150,21 @@ export async function handleBinancePayWebhook(
   const queryRef = payment.provider_ref ?? prepayId;
   if (!queryRef) return { handled: false, paymentId: payment.id };
   const query = await client.queryOrder(queryRef);
-  if (
-    binanceQueryMatchesUsdExpectation({
-      query,
-      expectedUsdAmount: payment.amount_expected,
-    }).result !== "MATCH"
-  ) {
-    return { handled: false, paymentId: payment.id };
-  }
 
-  await confirmPayment(db, {
+  // `eventId` es estable por entrega y sin PII: sirve de correlación del evento.
+  const applied = await applyBinanceQueryToPayment(db, {
     paymentId: payment.id,
-    amountReceived: payment.amount_expected,
-    // `raw_confirmation` se persiste en `payments`: se le pasa el resumen del
+    query,
+    source: "webhook",
+    correlationId: eventId,
+    // `raw_confirmation` se persiste en `payments`: va el resumen redactado del
     // webhook, no el evento parseado, para no reintroducir el `data` completo en
     // otra tabla. `query` es la respuesta de Query Order (importes/estado, sin
     // credenciales entregables) y se conserva tal cual.
     rawConfirmation: { webhook: redacted, query },
     clock: input.clock,
   });
-  return { handled: true, paymentId: payment.id };
+  // MISMATCH es una decisión final: el proveedor recibe 2xx y no reintenta.
+  // NOT_YET tampoco es error (el poll reintenta); su lectura es `handled:false`.
+  return { handled: applied.result !== "NOT_YET", paymentId: payment.id };
 }

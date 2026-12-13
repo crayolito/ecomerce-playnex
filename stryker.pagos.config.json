@@ -5,6 +5,7 @@
   "coverageAnalysis": "off",
   "mutate": [
     "src/features/payments/lib/money.ts",
+    "src/features/payments/lib/amount-match.ts",
     "src/features/payments/lib/binance-hmac.ts",
     "src/features/payments/lib/binance-webhook-verify.ts",
     "src/features/payments/lib/refund-policy.ts"
