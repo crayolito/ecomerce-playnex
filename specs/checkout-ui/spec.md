@@ -164,4 +164,16 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 | `specs/paginas-html` | `:27`, `:63` | Los links legales dejan de ser `#` y salen de páginas publicadas vía el footer de `home-editable`/helper; "Páginas legales con contenido" sale de Won't. |
 | `specs/home-editable` | chrome/checkout | Sin enmienda de contrato del checkout: el chrome pasa al layout; tests de no regresión de `/checkout` y `/pedido`. (`checkout-ui` sí recibe la enmienda de links legales de `paginas-html`/R2.) |
 
-Aprobado por dev: 2026-12-14 sha256:3e8088e9feb4
+## Enmiendas (checkout-turnstile)
+
+> Enmienda autorizada por escrito por el dev (2026-12-14). Detalle completo:
+> `specs/checkout-turnstile/spec.md`. Re-sello autorizado en la misma sesión.
+
+| Sección / AC original | Enmienda |
+|---|---|
+| `## Scope` → Must 12 (stub `/checkout/pago` sin formulario), `## Won't` y `## Criterios de aceptación` 1/12 | El stub histórico de `/checkout/pago` fue reemplazado en ciclos posteriores (`specs/checkout`, `specs/storefront`); esta enmienda no reabre el mock ni agrega pasarela. En el checkout real de invitado y en `/pedido/recuperar`, `GuestTurnstileSlot` monta el widget real de Cloudflare Turnstile y entrega el token al mismo contrato HTTP existente. |
+| `## Scope` (Turnstile) / `## Testing` (opt-out) | La lógica nueva de Turnstile (site key server-side, estados, guard de producción) queda cubierta por tests automatizados en `tests/checkout/**` dentro de `test:checkout`; no se ampara en el opt-out histórico de Vitest de esta spec. |
+| `## Paths en scope` / `## Won't` (auth real/cookies) | `/checkout/pago` lee `TURNSTILE_SITE_KEY` en servidor en runtime (no `NEXT_PUBLIC_*`) y la pasa como prop a `CheckoutPaymentClient`; `/pedido/recuperar` hace el equivalente para `OrderRecoverClient` (request-time vía `connection()` o equivalente). En `NODE_ENV === "production"` no se renderiza `turnstile-dev-token` / `turnstile-token-input`; sin site key se muestra error claro y se bloquea el submit; en no-producción sin site key se conserva el input manual de desarrollo. |
+| `## Paths en scope` (aclaración de cobertura) | Los paths de recuperación y del slot quedan cubiertos por `specs/checkout-turnstile/spec.md` (`src/app/(shop)/pedido/recuperar/page.tsx`, `src/features/checkout/components/order-recover-client.tsx`, `src/features/checkout/components/guest-turnstile-slot.tsx`); no se amplía el alcance histórico de esta spec. |
+
+Aprobado por dev: 2026-12-14 sha256:417451573515

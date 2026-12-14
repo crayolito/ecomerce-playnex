@@ -123,4 +123,18 @@ Checkpoint aprobación — **PENDIENTE**.
 
 📚 Referencias: constitution-codigo, constitution-fases, error-contract, mutation-testing, database, security, jobs-scheduling, explore.md
 
-Aprobado por dev: 2026-12-12 sha256:00360afe828d
+## Enmiendas (checkout-turnstile)
+
+> Enmienda autorizada por escrito por el dev (2026-12-14). Detalle completo:
+> `specs/checkout-turnstile/spec.md`. Re-sello autorizado en la misma sesión.
+
+| Sección / texto original | Enmienda |
+|---|---|
+| `## Captcha` (`Nombres de variables site/secret = NO VERIFICADO (no están en .env.example)`, línea 109) | Nombres canónicos declarados en `.env.example` (comentados, sin valores): **`TURNSTILE_SECRET_KEY`** (secret, sólo servidor) y **`TURNSTILE_SITE_KEY`** (site key pública, leída en servidor en runtime y pasada como prop al componente cliente). Se eliminan los alias `CLOUDFLARE_TURNSTILE_SECRET_KEY` y `TURNSTILE_SECRET`; `resolveTurnstileSecret` lee sólo `TURNSTILE_SECRET_KEY` y un entorno con sólo alias falla cerrado. |
+| `## Captcha` / `## Must` 3 y 6 | El widget real de Cloudflare Turnstile se monta en `GuestTurnstileSlot` en `/checkout/pago` (sólo invitado) y `/pedido/recuperar`. El token se entrega al mismo puerto/contrato `CaptchaPort`; `POST /api/orders` y `POST /api/orders/recover` **no cambian** body, headers, status, codes ni schemas (`captchaToken` sigue igual). `CAPTCHA_FAILED` 422 se mantiene. |
+| `## Captcha` (comportamiento de UI) | El input manual `#turnstile-dev-token` / `data-testid="turnstile-token-input"` sólo existe con `NODE_ENV !== "production"`. En producción no aparece en el árbol/HTML: con site key muestra el widget real; sin site key (o con site key que matchea el patrón R5) muestra un estado de error claro y bloquea el submit, nunca el input manual. |
+| `## Captcha` (guard de producción) | Si `NODE_ENV === "production"` y `TURNSTILE_SECRET_KEY` o `TURNSTILE_SITE_KEY` (trim) coinciden con `^[123]x0{10,}`, el verify falla cerrado con `CAPTCHA_FAILED`, no llama a `siteverify` y registra un warning estructurado sin imprimir el valor; en desarrollo/test las claves de prueba se permiten. |
+| `## Captcha` (deuda Hardening) | Se declara D-3: no hay CSP global todavía; al introducirla deberá permitirse `challenges.cloudflare.com` para el script/widget de Turnstile. No se modifica `src/proxy.ts` ni `next.config.ts` en esta enmienda. |
+| `## Captcha` (alcance / Cuenta) | `src/features/cuenta/components/turnstile-slot.tsx` queda fuera de esta enmienda (deuda D-4 de `checkout-turnstile`); el puerto compartido `src/features/checkout/lib/turnstile/verify.ts` sí queda canónico y con el guard R5 también para Cuenta. |
+
+Aprobado por dev: 2026-12-14 sha256:cc86c2f1cfe9
