@@ -30,6 +30,35 @@ COMMENT ON EXTENSION citext IS 'data type for case-insensitive character strings
 
 
 --
+-- Name: enforce_payment_qr_version_immutability(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.enforce_payment_qr_version_immutability() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'payment_qr_versions es append-only: DELETE prohibido';
+  END IF;
+  IF NEW.id IS DISTINCT FROM OLD.id
+     OR NEW.method_code IS DISTINCT FROM OLD.method_code
+     OR NEW.version IS DISTINCT FROM OLD.version
+     OR NEW.public_id IS DISTINCT FROM OLD.public_id
+     OR NEW.format IS DISTINCT FROM OLD.format
+     OR NEW.width IS DISTINCT FROM OLD.width
+     OR NEW.height IS DISTINCT FROM OLD.height
+     OR NEW.bytes IS DISTINCT FROM OLD.bytes
+     OR NEW.sha256 IS DISTINCT FROM OLD.sha256
+     OR NEW.created_by IS DISTINCT FROM OLD.created_by
+     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION 'payment_qr_versions: columnas del asset inmutables';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: forbid_mutation(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -246,6 +275,22 @@ END $$;
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
+
+--
+-- Name: admin_reauth_proofs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.admin_reauth_proofs (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_id uuid NOT NULL,
+    session_id uuid NOT NULL,
+    scope text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    consumed_at timestamp with time zone,
+    CONSTRAINT ck_admin_reauth_proofs_expiry CHECK ((expires_at > created_at))
+);
+
 
 --
 -- Name: antifraud_blocked_domains; Type: TABLE; Schema: public; Owner: -
@@ -507,7 +552,7 @@ CREATE TABLE public.email_templates (
     CONSTRAINT ck_email_templates_key_is_event CHECK ((key = event_type)),
     CONSTRAINT email_templates_body_html_check CHECK ((char_length(btrim(body_html)) > 0)),
     CONSTRAINT email_templates_body_text_check CHECK (((char_length(btrim(body_text)) >= 1) AND (char_length(btrim(body_text)) <= 20000))),
-    CONSTRAINT email_templates_event_type_check CHECK ((event_type = ANY (ARRAY['cuenta.email_verify'::text, 'cuenta.password_reset'::text, 'cuenta.google_only'::text, 'cuenta.account_exists'::text, 'pagos.refund_state'::text, 'pedido.manual_pendiente'::text, 'pedido.automatico_listo'::text]))),
+    CONSTRAINT email_templates_event_type_check CHECK ((event_type = ANY (ARRAY['cuenta.email_verify'::text, 'cuenta.password_reset'::text, 'cuenta.google_only'::text, 'cuenta.account_exists'::text, 'pagos.refund_state'::text, 'pedido.manual_pendiente'::text, 'pedido.automatico_listo'::text, 'seguridad.payment_config_changed'::text]))),
     CONSTRAINT email_templates_subject_check CHECK ((((char_length(btrim(subject)) >= 1) AND (char_length(btrim(subject)) <= 200)) AND (subject !~ '[\r\n]'::text))),
     CONSTRAINT email_templates_version_check CHECK ((version >= 1))
 );
@@ -840,6 +885,23 @@ CREATE TABLE public.page_versions (
 
 
 --
+-- Name: payment_method_credentials; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payment_method_credentials (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    method_code text NOT NULL,
+    field_key text NOT NULL,
+    value_enc bytea NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    updated_by uuid,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT payment_method_credentials_field_key_check CHECK ((field_key ~ '^[a-z][a-z0-9_]{0,63}$'::text)),
+    CONSTRAINT payment_method_credentials_version_check CHECK ((version >= 1))
+);
+
+
+--
 -- Name: payment_methods; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -851,6 +913,35 @@ CREATE TABLE public.payment_methods (
     config jsonb DEFAULT '{}'::jsonb NOT NULL,
     "position" integer DEFAULT 0 NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: payment_qr_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payment_qr_versions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    method_code text NOT NULL,
+    version integer NOT NULL,
+    status text DEFAULT 'draft'::text NOT NULL,
+    public_id text NOT NULL,
+    format text NOT NULL,
+    width integer NOT NULL,
+    height integer NOT NULL,
+    bytes integer NOT NULL,
+    sha256 bytea NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    published_by uuid,
+    published_at timestamp with time zone,
+    archived_at timestamp with time zone,
+    CONSTRAINT payment_qr_versions_bytes_check CHECK ((bytes > 0)),
+    CONSTRAINT payment_qr_versions_format_check CHECK ((format = ANY (ARRAY['jpg'::text, 'jpeg'::text, 'png'::text]))),
+    CONSTRAINT payment_qr_versions_height_check CHECK ((height > 0)),
+    CONSTRAINT payment_qr_versions_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'published'::text, 'archived'::text]))),
+    CONSTRAINT payment_qr_versions_version_check CHECK ((version >= 1)),
+    CONSTRAINT payment_qr_versions_width_check CHECK ((width > 0))
 );
 
 
@@ -1502,6 +1593,14 @@ ALTER TABLE public.webhook_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTI
 
 
 --
+-- Name: admin_reauth_proofs admin_reauth_proofs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.admin_reauth_proofs
+    ADD CONSTRAINT admin_reauth_proofs_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: antifraud_blocked_domains antifraud_blocked_domains_domain_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1758,11 +1857,27 @@ ALTER TABLE ONLY public.page_versions
 
 
 --
+-- Name: payment_method_credentials payment_method_credentials_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_method_credentials
+    ADD CONSTRAINT payment_method_credentials_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: payment_methods payment_methods_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.payment_methods
     ADD CONSTRAINT payment_methods_pkey PRIMARY KEY (code);
+
+
+--
+-- Name: payment_qr_versions payment_qr_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_qr_versions
+    ADD CONSTRAINT payment_qr_versions_pkey PRIMARY KEY (id);
 
 
 --
@@ -1966,6 +2081,22 @@ ALTER TABLE ONLY public.email_template_versions
 
 
 --
+-- Name: payment_method_credentials uq_payment_method_credentials; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_method_credentials
+    ADD CONSTRAINT uq_payment_method_credentials UNIQUE (method_code, field_key);
+
+
+--
+-- Name: payment_qr_versions uq_payment_qr_versions; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_qr_versions
+    ADD CONSTRAINT uq_payment_qr_versions UNIQUE (method_code, version);
+
+
+--
 -- Name: user_device_fingerprints uq_user_device_fingerprints; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2059,6 +2190,20 @@ ALTER TABLE ONLY public.webhook_events
 
 ALTER TABLE ONLY public.webhook_events
     ADD CONSTRAINT webhook_events_source_event_id_key UNIQUE (source, event_id);
+
+
+--
+-- Name: idx_admin_reauth_proofs_session; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_admin_reauth_proofs_session ON public.admin_reauth_proofs USING btree (session_id);
+
+
+--
+-- Name: idx_admin_reauth_proofs_user_session; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_admin_reauth_proofs_user_session ON public.admin_reauth_proofs USING btree (user_id, session_id, expires_at);
 
 
 --
@@ -2608,6 +2753,13 @@ CREATE UNIQUE INDEX uq_page_one_published ON public.page_versions USING btree (p
 
 
 --
+-- Name: uq_payment_qr_one_published; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_payment_qr_one_published ON public.payment_qr_versions USING btree (method_code) WHERE (status = 'published'::text);
+
+
+--
 -- Name: uq_payments_one_confirmed; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2818,6 +2970,13 @@ CREATE TRIGGER trg_payment_methods_updated_at BEFORE UPDATE ON public.payment_me
 
 
 --
+-- Name: payment_qr_versions trg_payment_qr_versions_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_payment_qr_versions_immutable BEFORE DELETE OR UPDATE ON public.payment_qr_versions FOR EACH ROW EXECUTE FUNCTION public.enforce_payment_qr_version_immutability();
+
+
+--
 -- Name: payments trg_payments_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -2906,6 +3065,22 @@ CREATE TRIGGER trg_wallet_ledger_apply BEFORE INSERT ON public.wallet_ledger FOR
 --
 
 CREATE TRIGGER trg_wallets_updated_at BEFORE UPDATE ON public.wallets FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
+-- Name: admin_reauth_proofs admin_reauth_proofs_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.admin_reauth_proofs
+    ADD CONSTRAINT admin_reauth_proofs_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.sessions(id) ON DELETE CASCADE;
+
+
+--
+-- Name: admin_reauth_proofs admin_reauth_proofs_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.admin_reauth_proofs
+    ADD CONSTRAINT admin_reauth_proofs_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
 
 
 --
@@ -3162,6 +3337,46 @@ ALTER TABLE ONLY public.page_versions
 
 ALTER TABLE ONLY public.page_versions
     ADD CONSTRAINT page_versions_page_id_fkey FOREIGN KEY (page_id) REFERENCES public.storefront_pages(id);
+
+
+--
+-- Name: payment_method_credentials payment_method_credentials_method_code_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_method_credentials
+    ADD CONSTRAINT payment_method_credentials_method_code_fkey FOREIGN KEY (method_code) REFERENCES public.payment_methods(code);
+
+
+--
+-- Name: payment_method_credentials payment_method_credentials_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_method_credentials
+    ADD CONSTRAINT payment_method_credentials_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: payment_qr_versions payment_qr_versions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_qr_versions
+    ADD CONSTRAINT payment_qr_versions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: payment_qr_versions payment_qr_versions_method_code_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_qr_versions
+    ADD CONSTRAINT payment_qr_versions_method_code_fkey FOREIGN KEY (method_code) REFERENCES public.payment_methods(code);
+
+
+--
+-- Name: payment_qr_versions payment_qr_versions_published_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_qr_versions
+    ADD CONSTRAINT payment_qr_versions_published_by_fkey FOREIGN KEY (published_by) REFERENCES public.users(id);
 
 
 --
@@ -3489,4 +3704,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0024'),
     ('0025'),
     ('0026'),
-    ('0027');
+    ('0027'),
+    ('0029');

@@ -69,3 +69,11 @@
 - `page_versions` suma columnas aditivas `revision integer NOT NULL DEFAULT 1`, `change_kind text NOT NULL DEFAULT 'save'`, `restored_from_version integer NULL`, con checks `page_versions_revision_check` (`revision > 0`), `page_versions_change_kind_check` (`seed|save|publish|restore`) y `page_versions_restored_from_check` (`NULL` o `> 0`).
 - Sin datos, sin `DROP`/`TRUNCATE`; filas previas toman defaults. Rollback documentado en la migración: `DROP` de columnas nuevas exige dump previo de `page_versions` y OK explícito del dev.
 - `db/schema.sql` y `.cursor/skills/database/schema/schema.sql` regenerados desde `playnex_applyhome_test` (0027 aplicada) y sincronizados byte a byte; bloque `schema_migrations` incluye `0027`.
+
+## Configuración de pagos admin (`0029_payment_config_admin.sql`)
+
+- Tablas: `payment_method_credentials` (secreto cifrado por `(method_code, field_key)` con `version`), `payment_qr_versions` (asset de QR estático append-only con CHECK de formato `jpg|jpeg|png`, `sha256` bytea y único publicado parcial por método) y `admin_reauth_proofs` (prueba single-use con `session_id` FK `ON DELETE CASCADE` para no violar `purge_expired_sessions()`).
+- Trigger `trg_payment_qr_versions_immutable`: prohíbe DELETE y UPDATE de columnas del asset; solo permite avanzar `status` y marcas de publicación/archivo.
+- `email_templates_event_type_check` admite el octavo evento `seguridad.payment_config_changed` (pre-check de datos desconocidos e idempotente).
+- Grants condicionales `playnex_app_prod`/`playnex_app_qa`: SELECT/INSERT/UPDATE en las 3 tablas (sin DELETE/TRUNCATE).
+- `db/schema.sql` y `.cursor/skills/database/schema/schema.sql` regenerados desde `playnex_applypagoscfg_test` (0029 aplicada) y sincronizados byte a byte; bloque `schema_migrations` incluye `0029`.
