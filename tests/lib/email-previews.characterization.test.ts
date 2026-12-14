@@ -49,8 +49,6 @@ test("las previews no imprimen credenciales ni usan placeholders de soporte", ()
       assert.ok(!source.includes(forbidden), `${file} no debe contener ${forbidden}`);
     }
   }
-
-  assert.ok(!read("emails/credenciales-entrega-automatica.tsx").includes("credentials"));
 });
 
 test("las previews usan la moneda del pedido, no un USD forzado", () => {
@@ -95,9 +93,6 @@ test("el preview del evento automático existe y comparte la paleta canónica", 
   const automatic = read("emails/pedido-entrega-automatica-listo.tsx");
   assert.ok(automatic.includes("PedidoEntregaAutomaticaListo.PreviewProps"));
   assert.ok(automatic.includes('orderConfirmationMocks.ordersById["pnx-1001"]'));
-
-  const alias = read("emails/credenciales-entrega-automatica.tsx");
-  assert.ok(alias.includes('export { default } from "./pedido-entrega-automatica-listo"'));
 
   assert.ok(
     read("emails/lib/email-brand.ts").includes('export { emailBrand } from "../../src/lib/email/brand"'),

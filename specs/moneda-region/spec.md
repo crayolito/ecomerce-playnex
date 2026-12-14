@@ -776,6 +776,41 @@ PII; el body del admin es allowlist exacto (`default_currency`), sin campos libr
 7. ~~Rieles~~ **CERRADA:** `qr_bob`/`wallet` manuales por admin; `binance_pay` auto con
    credenciales; **primer release solo BOB**; USD después de probar credenciales.
 
+## Enmiendas post-apply (INTEGRACIÓN 6 — 2026-12-13)
+
+> Precisión de lectura sobre la spec ya aplicada. **No** cambia el texto de ningún AC ni el
+> alcance aprobado; fija cómo se leen D6, D9 y AC-MR-22 para el cierre de integración.
+> **AC-MR-22 no se implementa en esta sesión.**
+
+### D6 — Caché (lectura post-apply)
+
+- Las páginas con precio (`/`, `/catalogo`, `/categoria/[slug]`, `/productos/[slug]`,
+  `/carrito`) se sirven `no-store` (o con clave de caché por moneda), y el label de moneda y
+  los importes se resuelven **request-time**; el shell cacheado por PPR no contiene importes ni
+  label.
+- Se mantiene la prohibición de `'use cache'` en exports de precio; `Vary: Cookie` no alcanza.
+- Costo aceptado: esas páginas dejan de servirse desde caché compartida; se re-mide post-deploy.
+
+### D9 — Revendedor (lectura post-apply)
+
+- `price_audience` sale **solo** de la sesión (`getSession` → rol vigente y
+  `reseller_authorized_*` en DB).
+- Ningún body, query param ni header puede pedir `reseller`; la moneda no altera la audiencia.
+- El apply no agrega superficie de “modo revendedor”; la fuga guest↔reseller sigue cubierta por
+  la suite de catálogo.
+
+### AC-MR-22 — Lectura fail-closed (no implementada en esta sesión)
+
+AC-MR-22 se lee, para el cierre de integración, así:
+
+- Si la moneda solicitada no tiene **ningún** riel habilitado (`payment_methods.is_enabled =
+  true` para su matriz), `createOrder` **rechaza antes del `INSERT`** con
+  `PAYMENT_METHOD_DISABLED` (HTTP 422).
+- No se crea pedido, no se cae a `qr_bob` en silencio y no se simula un método pagable.
+- No se agregan códigos de error nuevos: se reutiliza `PAYMENT_METHOD_DISABLED`.
+- Esta lectura queda como criterio de aceptación para el apply pendiente; **no** se implementa
+  en INTEGRACIÓN 6.
+
 ## Aprobación
 
 - [x] El DEV elige **D4 = C** (2026-12-12).
@@ -806,4 +841,4 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 `db/migrations/0001,0004,0005`, `constitution-fases` (nivel 3 + segundo eje),
 `error-contract` (códigos tipados), `database/schema` (orders/payments/refunds).
 
-Aprobado por dev: 2026-12-13 sha256:b0a6dd868640
+Aprobado por dev: 2026-12-14 sha256:92bbf02b4499
