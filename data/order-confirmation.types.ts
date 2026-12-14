@@ -1,5 +1,7 @@
 /** Tipos mock de la página de confirmación de pedido. */
 
+import type { StoreCurrency } from "../src/lib/currency/store-currency";
+
 export type OrderConfirmationStatus =
   | "pagado_automatico"
   | "pagado_manual";
@@ -43,7 +45,9 @@ export type OrderConfirmation = {
   /** ISO date YYYY-MM-DD. */
   purchasedAt: string;
   paymentMethod: OrderPaymentMethod;
-  /** Total en centavos USD. */
+  /** Moneda del pedido (`orders.currency`); nunca un literal forzado. */
+  currency: StoreCurrency;
+  /** Total en centavos de `currency`. */
   totalCents: number;
   items: OrderConfirmationItem[];
 };

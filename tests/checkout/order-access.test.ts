@@ -11,6 +11,7 @@ import {
 } from "../../scripts/pg-test-harness.mjs";
 import {
   EMAIL_NOT_VERIFIED,
+  ORDER_ACCESS_DENIED,
   ORDER_NOT_FOUND,
 } from "../../src/lib/errors/codes.ts";
 import { BusinessError } from "../../src/lib/errors/problem.ts";
@@ -21,9 +22,11 @@ import {
 import {
   claimOrderIssue,
   getOrderByAccessToken,
+  issueEmailDeliveryToken,
   linkGuestOrderToUser,
   recoverOrdersByGuestEmail,
 } from "../../src/features/checkout/lib/order-access.ts";
+import { getOrderDeliveryView } from "../../src/features/entrega/application/get-order-delivery-view.ts";
 
 let sharedPool: Pool | null = null;
 
@@ -220,6 +223,61 @@ test("get-by-token + recover + claim + link EMAIL_NOT_VERIFIED", async (t) => {
           emailVerified: false,
         }),
       (e: unknown) => e instanceof BusinessError && e.code === EMAIL_NOT_VERIFIED,
+    );
+  });
+});
+
+test("token de correo del invitado abre el pedido y la vista de entrega", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    const variantId = await seed(c);
+    const created = await createOrder(
+      {
+        lines: [{ variantId, quantity: 1 }],
+        currency: "BOB",
+        methodCode: "qr_bob",
+        guestEmail: "email-token@test.local",
+        idempotencyKey: `acc-mail-${randomUUID()}`,
+        session: null,
+        correlationId: randomUUID(),
+      },
+      {
+        pool: savepointPool(c),
+        startPayment: { async start() { return { ok: true as const, providerRef: null }; } },
+        captcha: { async verify() {} },
+      },
+    );
+    // El enlace del correo es la ÚNICA credencial: sin token del checkout.
+    await c.query(`UPDATE orders SET access_token_hash = NULL WHERE id = $1`, [
+      created.orderId,
+    ]);
+
+    const issued = await issueEmailDeliveryToken(c, {
+      orderId: created.orderId,
+    });
+
+    const view = await getOrderByAccessToken(c, issued.plaintext);
+    assert.equal(view.orderId, created.orderId);
+    assert.equal(view.publicCode, created.publicCode);
+
+    const delivery = await getOrderDeliveryView({ token: issued.plaintext }, c);
+    assert.equal(delivery.publicCode, created.publicCode);
+
+    // Vencido (emitido hace 61 días): mismo 404 uniforme, sin filtrar existencia.
+    const stale = await issueEmailDeliveryToken(c, {
+      orderId: created.orderId,
+      now: new Date(Date.now() - 61 * 24 * 60 * 60 * 1_000),
+    });
+    await assert.rejects(
+      () => getOrderByAccessToken(c, stale.plaintext),
+      (e: unknown) => e instanceof BusinessError && e.code === ORDER_NOT_FOUND,
+    );
+    await assert.rejects(
+      () => getOrderDeliveryView({ token: stale.plaintext }, c),
+      (e: unknown) => e instanceof BusinessError && e.code === ORDER_ACCESS_DENIED,
     );
   });
 });

@@ -27,7 +27,25 @@ import type {
   TransactionalEmailPort,
 } from "../../src/features/checkout/lib/email/transactional-email.ts";
 import { createGmailSmtpEmailAdapter } from "../../src/features/checkout/lib/email/transactional-email.ts";
+import type { EffectiveEmailTemplate } from "../../src/lib/email/template-store.ts";
+import type { EmailEventId } from "../../src/lib/email/types.ts";
+import { defaultTemplateFor } from "../../src/lib/email/defaults.ts";
+import { allowlistFor } from "../../src/lib/email/events.ts";
+import { renderEmail } from "../../src/lib/email/render.ts";
 import { isolateEmailQueue } from "./email-queue-isolation.ts";
+
+/** Plantilla efectiva sin DB: el default de código del evento. */
+function defaultTemplate(id: EmailEventId): EffectiveEmailTemplate {
+  const fallback = defaultTemplateFor(id);
+  return {
+    subject: fallback.subject,
+    bodyText: fallback.bodyText,
+    bodyHtml: "",
+    variablesSchema: allowlistFor(id),
+    source: "default",
+    version: 0,
+  };
+}
 
 let sharedPool: Pool | null = null;
 
@@ -252,6 +270,8 @@ test("AC-RE-2: el correo es texto simple sin motivo, montos, tokens ni datos aje
           return { messageId: "msg-1" };
         },
       },
+      resolveTemplate: async (id) => defaultTemplate(id),
+      renderEmail,
     });
 
     const result = await runRefundEmailTick({ db: c, emailPort: adapter, workerId: "test" });

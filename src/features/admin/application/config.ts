@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { SETTINGS_INVALID } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
+import { isSmtpConfigured } from "../../../lib/email/smtp-config";
 import {
   runAdminMutation,
   runAdminRead,
@@ -66,10 +67,26 @@ function settingsPrecheck<S extends z.ZodType>(schema: S, allowed: readonly stri
   };
 }
 
+/**
+ * DTO de Configuración + el único dato de correo que cruza al cliente.
+ * `emailSmtpConfigured` sale de env (`isSmtpConfigured`), nunca de la DB, y es
+ * un booleano: host, usuario y password no se leen, serializan ni renderizan.
+ */
+export type AdminConfigOverview = ConfigOverview & { emailSmtpConfigured: boolean };
+
+export function withSmtpStatus(
+  overview: ConfigOverview,
+  env: NodeJS.ProcessEnv = process.env,
+): AdminConfigOverview {
+  return { ...overview, emailSmtpConfigured: isSmtpConfigured(env) };
+}
+
 export function getConfigOverview(
   deps: AdminDeps,
-): Promise<ActionResult<ConfigOverview>> {
-  return runAdminRead(deps, "settings.read", (db) => readConfigOverview(db));
+): Promise<ActionResult<AdminConfigOverview>> {
+  return runAdminRead(deps, "settings.read", async (db) =>
+    withSmtpStatus(await readConfigOverview(db)),
+  );
 }
 
 export function updateLowStockThreshold(

@@ -150,10 +150,17 @@ test("AC-UI-4: ajustes lista métodos y permite vincular/desvincular con contras
 });
 
 test("AC-REC-2: template cuenta.google_only con enlace de creación de contraseña", () => {
+  // El puerto define el contrato (evento + variable) …
   assert.match(emailPort, /template: "cuenta\.google_only"/);
   assert.match(emailPort, /createPasswordUrl: string/);
-  assert.match(emailPort, /case "cuenta\.google_only":[\s\S]*Tu cuenta usa Google/);
-  assert.match(emailPort, /createPasswordUrl\}[\s\S]*Expira en \$\{message\.variables\.expiresInMinutes\} min/);
+  // … y el copy vive en el default editable del evento (`plantillas-correo`):
+  // antes estaba hardcodeado en `subjectFor`/`renderText` de este módulo.
+  const defaults = read("src/lib/email/defaults.ts");
+  const googleOnly = /"cuenta\.google_only": \{[\s\S]*?\n  \},/.exec(defaults);
+  assert.ok(googleOnly, "falta el default de cuenta.google_only");
+  assert.match(googleOnly[0], /subject: "Tu cuenta usa Google"/);
+  assert.match(googleOnly[0], /\{\{createPasswordUrl\}\}/);
+  assert.match(googleOnly[0], /expira en \{\{expiresInMinutes\}\} minutos/);
 });
 
 test("AC-DEV-1/2: runbook operativo con checklist y síntomas", () => {

@@ -6,6 +6,7 @@ import {
   CATALOG_CONFLICT,
   CATALOG_UNAVAILABLE,
   FORBIDDEN,
+  INTERNAL_ERROR,
   RATE_LIMITED,
   UNAUTHENTICATED,
   VALIDATION_FAILED,
@@ -85,11 +86,38 @@ async function requireAdmin(deps: AdminDeps, action: string, ip: string | null):
   return session;
 }
 
-function enforceRateLimit(deps: AdminDeps, action: string, session: SessionDTO, ip: string | null): void {
+/**
+ * Override opcional del bucket: `admin:mutation:<userId>` por defecto, una clave
+ * propia si el efecto lo pide. La clave puede depender del actor resuelto: el
+ * test-send limita por admin (`admin:email_test:<userId>`), no por proceso.
+ */
+export type AdminRateLimit = {
+  key: string | ((session: SessionDTO) => string);
+  limit: number;
+  windowMs: number;
+};
+
+function overrideKey(
+  override: AdminRateLimit | undefined,
+  session: SessionDTO,
+): string {
+  if (!override) return `admin:mutation:${session.userId}`;
+  return typeof override.key === "function"
+    ? override.key(session)
+    : override.key;
+}
+
+function enforceRateLimit(
+  deps: AdminDeps,
+  action: string,
+  session: SessionDTO,
+  ip: string | null,
+  override?: AdminRateLimit,
+): void {
   const result = checkRateLimit({
-    key: `admin:mutation:${session.userId}`,
-    limit: ADMIN_MUTATION_LIMIT,
-    windowMs: ADMIN_MUTATION_WINDOW_MS,
+    key: overrideKey(override, session),
+    limit: override?.limit ?? ADMIN_MUTATION_LIMIT,
+    windowMs: override?.windowMs ?? ADMIN_MUTATION_WINDOW_MS,
     clock: deps.clock,
   });
   if (result.allowed) return;
@@ -203,8 +231,98 @@ export async function runAdminMutation<S extends z.ZodType, T>(
   return { ok: true, data };
 }
 
-/** Lecturas admin: misma autorización (admin real), sin rate limit ni audit. */
-export async function runAdminRead<T>(
+type ActionSpec<T> = {
+  /** `email_templates.test_send` — va tal cual a `audit_log.action`. */
+  action: string;
+  entityType: string;
+  rateLimit?: AdminRateLimit;
+  /** Escrituras que deben vivir en la TX corta del audit (p. ej. un audit específico). */
+  mutate?: (client: PoolClient, actor: AdminActor) => Promise<unknown>;
+  /**
+   * Efecto con I/O de red (SMTP) u otra operación que NO debe correr con una
+   * transacción abierta. Se ejecuta antes de conectar para el audit.
+   */
+  run: (input: { actor: AdminActor; ip: string | null }) => Promise<{ data: T; after: unknown }>;
+};
+
+/**
+ * Variante de `runAdminMutation` para efectos que no pueden retener una conexión
+ * de BD durante la red (el test-send abre un socket SMTP). Mismo orden de
+ * autorización y rate limit; el efecto corre FUERA de TX y el `audit_log` se
+ * inserta después, en una transacción corta, con el resultado real.
+ *
+ * Si el efecto tuvo éxito y el audit falla, NO hay compensación posible: se
+ * loguea y se devuelve `INTERNAL_ERROR` explícito (sin reintentar a ciegas).
+ */
+export async function runAdminAction<T>(
+  deps: AdminDeps,
+  spec: ActionSpec<T>,
+): Promise<ActionResult<T>> {
+  let sessionUserId: string;
+  let ip: string | null;
+  let outcome: { data: T; after: unknown };
+  try {
+    ip = sanitizeIp(await deps.getIp());
+    const session = await requireAdmin(deps, spec.action, ip);
+    sessionUserId = session.userId;
+    enforceRateLimit(deps, spec.action, session, ip, spec.rateLimit);
+    outcome = await spec.run({ actor: { userId: session.userId }, ip });
+  } catch (error) {
+    return failure(error, spec.action);
+  }
+
+  let client: PoolClient;
+  try {
+    client = await deps.pool.connect();
+  } catch (error) {
+    const connectFailure = new BusinessError(INTERNAL_ERROR);
+    console.error("admin action audit connect failed", {
+      action: spec.action,
+      correlationId: connectFailure.correlationId,
+      error,
+    });
+    return toActionError(connectFailure);
+  }
+  try {
+    await client.query("BEGIN");
+    try {
+      if (spec.mutate) await spec.mutate(client, { userId: sessionUserId });
+      await client.query(
+        `INSERT INTO audit_log (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip)
+         VALUES ('user', $1, $2, $3, NULL, NULL, $4::jsonb, $5)`,
+        [
+          sessionUserId,
+          spec.action,
+          spec.entityType,
+          outcome.after === null ? null : JSON.stringify(outcome.after),
+          ip,
+        ],
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      try {
+        await client.query("ROLLBACK");
+      } catch {
+        /* manda el error original */
+      }
+      throw error;
+    }
+  } catch (error) {
+    const auditFailure = new BusinessError(INTERNAL_ERROR);
+    console.error("admin action audit failed", {
+      action: spec.action,
+      correlationId: auditFailure.correlationId,
+      error,
+    });
+    return toActionError(auditFailure);
+  } finally {
+    client.release();
+  }
+
+  return { ok: true, data: outcome.data };
+}
+
+/** Lecturas admin: misma autorización (admin real), sin rate limit ni audit. */export async function runAdminRead<T>(
   deps: AdminDeps,
   action: string,
   read: (db: Pick<Pool, "query">) => Promise<T>,

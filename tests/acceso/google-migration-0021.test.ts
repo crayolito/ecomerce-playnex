@@ -68,10 +68,10 @@ test("AC-ID-1/2/3: 0021 crea identidades, deja el hash nullable y guarda el roll
   assert.doesNotMatch(down, /DELETE FROM users/i);
 
   const files = readdirSync(join(root, "db/migrations")).filter((file) => file.endsWith(".sql")).sort();
-  // 0021 ya no es la última: moneda-region agrega 0022. Se valida su presencia y
-  // que la nueva última sea la de moneda (el "más nueva" original quedó obsoleto).
+  // 0021 ya no es la última: el merge suma 0022 (moneda) y 0023 (plantillas).
   assert.ok(files.includes("0021_google_login.sql"));
-  assert.equal(files.at(-1), "0022_default_currency.sql", "0022 es la migración libre más nueva");
+  assert.ok(files.includes("0022_default_currency.sql"));
+  assert.equal(files.at(-1), "0023_email_templates.sql", "0023 es la migración libre más nueva");
 });
 
 test("AC-ID-3/AC-TEST-5: apply, aborto del rollback y rollback limpio en BD efímera", async (t) => {
@@ -87,7 +87,7 @@ test("AC-ID-3/AC-TEST-5: apply, aborto del rollback y rollback limpio en BD efí
   const bootstrap = run("pg-test-bootstrap.mjs", [], url);
   assert.equal(bootstrap.status, 0, bootstrap.stderr || bootstrap.stdout);
 
-  // 0022 (moneda) es la última: se revierte primero para que `down` llegue a 0021.
+  // 0023 (plantillas) es la última: se revierte primero para que el siguiente `down` llegue a 0022.
   const revertLatest = run("dbmate.mjs", ["down"], url);
   assert.equal(revertLatest.status, 0, revertLatest.stderr || revertLatest.stdout);
 
@@ -116,6 +116,10 @@ test("AC-ID-3/AC-TEST-5: apply, aborto del rollback y rollback limpio en BD efí
        VALUES ($1, 'google', $2, $3, true)`,
       [userId, `sub-${Date.now()}`, email],
     );
+
+    // 0022 (moneda) es la siguiente: se revierte antes de que `down` apunte al rollback de 0021.
+    const down0022 = run("dbmate.mjs", ["down"], url);
+    assert.equal(down0022.status, 0, down0022.stderr || down0022.stdout);
 
     const blocked = run("dbmate.mjs", ["down"], url);
     assert.notEqual(blocked.status, 0, "el rollback debe abortar con cuentas solo-Google");

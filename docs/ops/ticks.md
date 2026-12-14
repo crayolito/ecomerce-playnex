@@ -10,7 +10,7 @@
 
 | id | ruta | dueño | cadencia | timeout / budget | lote | lock | onOverlap | failurePolicy |
 |---|---|---|---|---|---|---|---|---|
-| `email-tick` | `POST /api/internal/jobs/email-tick` | checkout | 15 min (`dev-approved`) | 30 s / 30 s | `refund_state` ≤ 10 (`REFUND_EMAIL_TICK_LIMIT`) | `4247001` (handler) | `200 skipped:locked` | `ok:[200]` · reintento en la cadencia siguiente · no reintenta `401/403` · alerta a los 2 misses |
+| `email-tick` | `POST /api/internal/jobs/email-tick` | checkout | 15 min (`dev-approved`) | 30 s / 30 s | `refund_state` ≤ 10 (`REFUND_EMAIL_TICK_LIMIT`) + `pedido.manual_pendiente` ≤ 10 + `pedido.automatico_listo` ≤ 10 (`ORDER_EMAIL_TICK_LIMIT`), todos sobre un claim compartido ≤ 10 | `4247001` (handler) | `200 skipped:locked` | `ok:[200]` · reintento en la cadencia siguiente · no reintenta `401/403` · alerta a los 2 misses |
 | `fraud-tick` | `POST /api/internal/jobs/fraud-tick` | antifraud | 2 min (`dev-approved`) | 30 s / 30 s | `claim` ≤ 20 (`FRAUD_TICK_LIMIT`) | `4242001` (worker) | `200 skipped:locked` | `ok:[200]` · reintento en la cadencia siguiente · no reintenta `401/403` · alerta a los 2 misses |
 | `fulfillment-tick` | `POST /api/internal/jobs/fulfillment-tick` | entrega | 2 min (`dev-approved`) | 30 s / 25 s | `order.release` ≤ 5 (`FULFILLMENT_TICK_LIMIT`) | `4245001` (worker) | `200 skipped:locked` | `ok:[200]` · reintento en la cadencia siguiente · no reintenta `401/403` · alerta a los 2 misses |
 | `pagos-tick` | `POST /api/cron/pagos-tick` | pagos | 5 min (`dev-approved`) | 30 s / 30 s | `order.expire` ≤ 20 (`EXPIRE_SWEEP_LIMIT`) + `binance.poll` ≤ 20 | `4248001` (handler) | `200 skipped:locked` | `ok:[200]` · reintento en la cadencia siguiente · no reintenta `401/403` · alerta a los 2 misses |
@@ -18,8 +18,15 @@
 | `provider-sync` | `POST /api/internal/jobs/provider-sync` | proveedores | 15 min (`dev-approved`) | 30 s / 25 s | `sync` = 1 corrida por proveedor | `hashtext('<provider>:sync')` (worker, por proveedor) | `200 skipped` (`in_progress`) | `ok:[200]` · reintento en la cadencia siguiente · no reintenta `401/403` · alerta a los 2 misses |
 | `provider-tick` | `POST /api/internal/jobs/provider-tick` | proveedores | 1 min (`dev-approved`) | 30 s / 25 s | `retry` ≤ 50 (`RETRY_BATCH_LIMIT`) + `expire` ≤ 100 + `purge` ≤ 5000 | `hashtext('<provider>:tick')` (worker, por proveedor) | `200 skipped:locked` | `ok:[200]` · reintento en la cadencia siguiente · no reintenta `401/403` · alerta a los 2 misses |
 
-`queryBudget`: 20 consultas por corrida en los 5 ticks de drenaje; `bounded-by-batch`
-en los 2 de proveedores (el conteo crece con el lote reclamado, nunca con el backlog).
+`queryBudget`: 20 consultas por corrida en los 4 ticks de drenaje restantes; `bounded-by-batch`
+en los 2 de proveedores y en `email-tick` (el conteo crece con el lote reclamado —hasta 10
+jobs del outbox— nunca con el backlog).
+
+`email-tick` es un **dispatcher por `type`**: reclama una sola vez la cola `email` con
+`FOR UPDATE SKIP LOCKED` y despacha cada job a su handler (`pagos.refund_state`,
+`pedido.manual_pendiente`, `pedido.automatico_listo`). Un `type` que ningún handler conoce
+se marca `dead` con razón, no se reintenta. Lock, claim y purga de tokens vencidos son
+compartidos: agregar un tipo de correo no agrega un lock nuevo.
 
 ## Ticks reservados (0)
 

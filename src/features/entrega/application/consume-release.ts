@@ -21,6 +21,10 @@ import {
 } from "../ports/provider-fulfillment-port";
 import { deliverOwnStock } from "./deliver-own-stock";
 import { markAwaitingManual } from "./mark-awaiting-manual";
+import {
+  maybeEnqueueAutomaticReady,
+  maybeEnqueueManualPending,
+} from "./maybe-enqueue-order-email";
 
 export type ReleasePayload = {
   orderId: string;
@@ -162,6 +166,11 @@ export async function consumeRelease(
       raiseAttention: true,
     });
   }
+
+  // Outbox de correo en la MISMA TX (AC-EM-16/17): si la release revierte, no
+  // queda job. El criterio sale de `order_items`, no del `outcome`.
+  await maybeEnqueueManualPending(db, order.id);
+  await maybeEnqueueAutomaticReady(db, order.id);
 
   return outcome;
 }

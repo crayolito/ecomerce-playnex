@@ -15,12 +15,19 @@ const nextServerUrl = pathToFileURL(
   join(scriptDir, "../node_modules/next/server.js"),
 ).href;
 
+const nextCacheUrl = pathToFileURL(
+  join(scriptDir, "next-cache-stub.mjs"),
+).href;
+
 export async function resolve(specifier, context, nextResolve) {
   if (specifier === "server-only") {
     return { shortCircuit: true, url: stubUrl };
   }
   if (specifier === "next/headers") {
     return { shortCircuit: true, url: headersStubUrl };
+  }
+  if (specifier === "next/cache") {
+    return { shortCircuit: true, url: nextCacheUrl };
   }
   if (specifier === "next/server") {
     return { shortCircuit: true, url: nextServerUrl };

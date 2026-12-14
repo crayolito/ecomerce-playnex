@@ -5,6 +5,7 @@ import type { OrderConfirmationMocks } from "./order-confirmation.types";
  * - pnx-1001: 1 producto automático
  * - pnx-1002: 3 productos automáticos
  * - pnx-1003: mixto (2 automáticos + 1 manual)
+ * - pnx-2001: 1 producto manual (preview del correo de entrega manual)
  */
 export const orderConfirmationMocks: OrderConfirmationMocks = {
   usageTips: [
@@ -20,6 +21,7 @@ export const orderConfirmationMocks: OrderConfirmationMocks = {
       status: "pagado_automatico",
       purchasedAt: "2026-12-01",
       paymentMethod: "Billetera",
+      currency: "BOB",
       totalCents: 5000,
       items: [
         {
@@ -43,6 +45,7 @@ export const orderConfirmationMocks: OrderConfirmationMocks = {
       status: "pagado_automatico",
       purchasedAt: "2026-12-01",
       paymentMethod: "Pago QR",
+      currency: "BOB",
       totalCents: 8500,
       items: [
         {
@@ -90,6 +93,7 @@ export const orderConfirmationMocks: OrderConfirmationMocks = {
       status: "pagado_automatico",
       purchasedAt: "2026-11-30",
       paymentMethod: "Transferencia",
+      currency: "BOB",
       totalCents: 7200,
       items: [
         {
@@ -118,6 +122,25 @@ export const orderConfirmationMocks: OrderConfirmationMocks = {
         },
         {
           id: "item-stream-manual",
+          productName: "Streaming Familiar",
+          logoUrl: "/placeholders/product-stream.svg",
+          accessTypeLabel: "Acceso: Correo y contraseña",
+          delivery: "manual",
+          credentials: null,
+        },
+      ],
+    },
+    "pnx-2001": {
+      id: "pnx-2001",
+      numero: "PNX-2001",
+      status: "pagado_manual",
+      purchasedAt: "2026-12-01",
+      paymentMethod: "Pago QR",
+      currency: "BOB",
+      totalCents: 4500,
+      items: [
+        {
+          id: "item-manual-preview",
           productName: "Streaming Familiar",
           logoUrl: "/placeholders/product-stream.svg",
           accessTypeLabel: "Acceso: Correo y contraseña",

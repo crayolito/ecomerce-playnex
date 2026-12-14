@@ -125,7 +125,11 @@ test("IM-4: advisory lock en los 7 (5 fixed + 2 per-provider) y claves únicas",
 // IM-5 — el lote coincide con la constante del worker.
 test("IM-5: batchLimit coincide con las constantes del código", () => {
   const constants = {
-    "email-tick": [["refund_state", readNumberConst("src/features/checkout/lib/email/refund-state-email.ts", "REFUND_EMAIL_TICK_LIMIT")]],
+    "email-tick": [
+      ["refund_state", readNumberConst("src/features/checkout/lib/email/refund-state-email.ts", "REFUND_EMAIL_TICK_LIMIT")],
+      ["pedido.manual_pendiente", readNumberConst("src/features/checkout/lib/email/order-email.ts", "ORDER_EMAIL_TICK_LIMIT")],
+      ["pedido.automatico_listo", readNumberConst("src/features/checkout/lib/email/order-email.ts", "ORDER_EMAIL_TICK_LIMIT")],
+    ],
     "fraud-tick": [["claim", readNumberConst("src/features/antifraud/application/fraud-tick.ts", "FRAUD_TICK_LIMIT")]],
     "fulfillment-tick": [["order.release", readNumberConst("src/features/entrega/infra/tick.ts", "FULFILLMENT_TICK_LIMIT")]],
     "pagos-tick": [
@@ -148,6 +152,7 @@ test("IM-5: batchLimit coincide con las constantes del código", () => {
   }
   assert.deepEqual(byId["purge-tick"].batchLimit, []);
   assert.equal(byId["purge-tick"].batchMode, "retention-window");
+  assert.equal(byId["email-tick"].queryBudget, "bounded-by-batch");
   // El default del poll de Binance es 20 (clamp 1..50) y el purge del tick es 5000.
   assert.match(read("src/features/payments/lib/binance-poll.ts"), /limit \?\? 20/);
   assert.match(read("src/features/vemper/infra/tick.ts"), /purge_provider_requests\(5000\)/);

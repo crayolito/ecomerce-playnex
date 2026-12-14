@@ -2,6 +2,7 @@ import "server-only";
 import { ORDER_ACCESS_DENIED } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import { getPool } from "../../../lib/db/pool";
+import { resolveEmailDeliveryToken } from "../../checkout/lib/order-access";
 import type { Queryable } from "../data/db";
 import { getSupportContact, type SupportContact } from "../data/settings";
 import type { DeliveryField, ItemStatus, OrderStatus } from "../domain/types";
@@ -71,20 +72,37 @@ function decodeContent(blob: Buffer | null, revealed: boolean): DeliveryField[] 
   }
 }
 
-async function loadRows(db: Queryable, input: OrderDeliveryViewInput): Promise<ViewRow[]> {
+type LoadedRows = {
+  rows: ViewRow[];
+  /** El token fue un enlace de correo verificado (`order_access_tokens`). */
+  emailToken: boolean;
+};
+
+async function loadRows(
+  db: Queryable,
+  input: OrderDeliveryViewInput,
+): Promise<LoadedRows> {
   if ("token" in input) {
     const { hashOpaqueToken } = await import("../../../lib/tokens/opaque-token");
     const result = await db.query<ViewRow>(
       `${SELECT_VIEW}o.access_token_hash = $1 ORDER BY oi.created_at ASC, oi.id ASC`,
       [hashOpaqueToken(input.token)],
     );
-    return result.rows;
+    if (result.rows.length > 0) return { rows: result.rows, emailToken: false };
+    // Token del enlace de correo (invitado): mismo hash, mismo 404 uniforme.
+    const emailToken = await resolveEmailDeliveryToken(db, input.token);
+    if (!emailToken) return { rows: [], emailToken: false };
+    const byEmailToken = await db.query<ViewRow>(
+      `${SELECT_VIEW}o.id = $1 ORDER BY oi.created_at ASC, oi.id ASC`,
+      [emailToken.orderId],
+    );
+    return { rows: byEmailToken.rows, emailToken: true };
   }
   const result = await db.query<ViewRow>(
     `${SELECT_VIEW}o.id = $1 ORDER BY oi.created_at ASC, oi.id ASC`,
     [input.orderId],
   );
-  return result.rows;
+  return { rows: result.rows, emailToken: false };
 }
 
 /**
@@ -95,7 +113,8 @@ export async function getOrderDeliveryView(
   input: OrderDeliveryViewInput,
   db: Queryable = getPool(),
 ): Promise<OrderDeliveryViewDTO> {
-  const rows = await loadRows(db, input);
+  const loaded = await loadRows(db, input);
+  const rows = loaded.rows;
   const head = rows[0];
   if (!head || !head.public_code) throw new BusinessError(ORDER_ACCESS_DENIED);
 
@@ -106,7 +125,9 @@ export async function getOrderDeliveryView(
 
   let revealed: boolean;
   if ("token" in input) {
-    revealed = resource.accessTokenHash !== null;
+    // El token del checkout se verifica por igualdad de hash; el de correo ya
+    // lo verificó `resolveEmailDeliveryToken` (purpose + TTL + timing-safe).
+    revealed = loaded.emailToken || resource.accessTokenHash !== null;
   } else if (input.viewer) {
     revealed = canRevealOrderContent(resource, input.viewer);
   } else {
