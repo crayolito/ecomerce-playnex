@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NextRequest } from "next/server";
-import { config, isNoStorePath, proxy } from "../../src/proxy.ts";
+import { config, isNoStorePath, isPreviewPath, proxy } from "../../src/proxy.ts";
 
 const NO_STORE_PATHS = [
   "/",
@@ -42,7 +42,40 @@ test("matcher obligatorio: rutas sensibles + páginas con moneda (AC-SF-18, D6)"
     "/catalogo/:path*",
     "/categoria/:path*",
     "/productos/:path*",
+    "/admin-preview/:path*",
   ]);
+});
+
+test("preview admin: 4 headers en HTML y RSC (AC-PG-19)", () => {
+  for (const path of ["/admin-preview/abc", "/admin-preview/abc?version=2"]) {
+    for (const rsc of [false, true]) {
+      const url = new URL(`http://localhost${path}`);
+      if (rsc) url.searchParams.set("_rsc", "1a2b");
+      const response = proxy(new NextRequest(url));
+      assert.equal(response.headers.get("Cache-Control"), "no-store", String(url));
+      assert.equal(response.headers.get("Referrer-Policy"), "no-referrer", String(url));
+      assert.equal(response.headers.get("X-Robots-Tag"), "noindex", String(url));
+      assert.equal(
+        response.headers.get("Content-Security-Policy"),
+        "frame-ancestors 'self'",
+        String(url),
+      );
+    }
+  }
+});
+
+test("preview negativo: /admin y /admin-previewx sin headers de preview", () => {
+  for (const path of ["/admin", "/admin-previewx", "/admin-paginas"]) {
+    assert.equal(isPreviewPath(path), false, path);
+    const response = proxy(new NextRequest(`http://localhost${path}`));
+    assert.equal(response.headers.get("Cache-Control"), null, path);
+    assert.equal(response.headers.get("Referrer-Policy"), null, path);
+    assert.equal(response.headers.get("X-Robots-Tag"), null, path);
+    assert.equal(response.headers.get("Content-Security-Policy"), null, path);
+  }
+  assert.equal(isPreviewPath("/admin-preview"), true);
+  assert.equal(isPreviewPath("/admin-preview/abc"), true);
+  assert.equal(isNoStorePath("/admin-preview/abc"), false);
 });
 
 test("HTML y payload RSC reciben no-store + no-referrer", () => {
