@@ -163,6 +163,8 @@ type MutationSpec<S extends z.ZodType, T> = {
   precheck?: (raw: unknown) => void;
   /** Códigos de dominio opcionales; sin configurar conservan los del catálogo. */
   errorCodes?: MutationErrorCodes;
+  /** Bucket propio opcional; por defecto `admin:mutation:<userId>`. */
+  rateLimit?: AdminRateLimit;
   /** Efecto extra tras COMMIT (p.ej. revalidar tags de contenido); si falla, se loguea y no rompe la respuesta. */
   afterCommit?: () => void;
   mutate: (client: PoolClient, input: z.output<S>, actor: AdminActor) => Promise<MutationOutcome<T>>;
@@ -219,7 +221,7 @@ export async function runAdminMutation<S extends z.ZodType, T>(
   try {
     const ip = sanitizeIp(await deps.getIp());
     const session = await requireAdmin(deps, spec.action, ip);
-    enforceRateLimit(deps, spec.action, session, ip);
+    enforceRateLimit(deps, spec.action, session, ip, spec.rateLimit);
 
     spec.precheck?.(raw);
     const parsed = spec.schema.safeParse(raw);
