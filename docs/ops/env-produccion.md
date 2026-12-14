@@ -7,6 +7,14 @@
 Archivos de valores encontrados: ninguno.
 Archivos de valores ausentes en este worktree: .env, .env.local, .env.production.
 
+## Variables de BUILD (Dokploy → Build Args)
+
+Se pasan como build args (`ARG`/`ENV` en la etapa `builder` del `Dockerfile`), no solo como variables de runtime: Next las inlinea en el build.
+
+| Variable | Requerida en build | Dónde se lee | Motivo |
+|---|---|---|---|
+| `NEXT_PUBLIC_APP_URL` | Sí (producción) | `src/lib/email/app-url.ts` (guard en `next.config.ts`) | Base de links públicos de correos. Sin valor, o con loopback en producción, `next build` falla a propósito (sin default). |
+
 ## Variables que el código lee
 
 | Variable | ¿En .env.example? | Estado en archivos de valores | Leída en |
