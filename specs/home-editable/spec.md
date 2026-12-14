@@ -2,10 +2,11 @@
 
 > **Fase:** SDD `spec` (sesión de solo artefactos). **No** hay `design.md`, `tasks.md` ni `apply` en esta sesión; no se toca `src/**`.
 > **Worktree:** `../playnex-spec-home` · **Rama:** `spec/home-editable` · **Base:** `origin/main` @ `d81cb8e`.
+> **Reconciliación:** 2026-12-14 en `/root/proyectos/playnex-recon-specs` (rama `spec/reconciliacion`, base `16a0956`), solo `specs/**`. Aplica R1–R6 (consumo de sanitizer/`SanitizedHtml`/firmador compartido y helper legal de `paginas-html`; footer propiedad de `home-editable`; `storefront_pages`/`page_versions` reservadas a esta feature; destino `page` contra `content_pages` publicadas; migración sin número fijo; `support_whatsapp` ya existente). Re-sello autorizado por escrito por el dev.
 > **BD de tests de esta feature:** `playnex_spechome_test` (la del arnés local; no se usa producción).
-> **Sello:** lo aplica el DEV con `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/home-editable` cuando los gates de spec pasan (autorización escrita en el pedido). El agente no escribe la línea de aprobación.
+> **Sello:** lo aplica el DEV con `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/home-editable` cuando los gates de spec pasan (autorización escrita en el pedido original y en la reconciliación 2026-12-14). El agente no escribe la línea de aprobación salvo autorización escrita de sello.
 > **Autorización del DEV (textual en el pedido):** “sella la spec al terminar cuando los gates de spec pasen; decisiones abiertas = tu recomendación documentada, sin parar a preguntar”.
-> **Regla de cierre:** ningún commit atribuye a IA; el commit de esta sesión contiene solo `specs/home-editable/explore.md` y este `spec.md`.
+> **Regla de cierre:** ningún commit atribuye a IA; el commit de reconciliación contiene solo `specs/**`.
 
 ## Problema
 
@@ -14,7 +15,7 @@ El home actual **no es editable**: `src/app/(shop)/page.tsx` compone `StoreHeade
 1. **Contenido congelado en código.** Cambiar un slide, una categoría del nav, un texto del footer o el orden de secciones exige deploy y tocar `src/**`.
 2. **Datos de negocio falsos en el chrome.** El header muestra `walletBalanceCentavos = 125_500` de `accountMocks` a cualquier visitante (incluido un guest), y el footer muestra redes/enlaces `#` y `TU_NUMERO` como WhatsApp.
 3. **Home y chrome incompletos.** El home solo tiene “destacados” (`is_featured`, tope 8); no hay forma de elegir productos, poner un cartel, ordenar slides, ni editar header/footer.
-4. **Sin ciclo editorial.** No hay borrador, vista previa del home completo, publicación atómica, historial, restauración ni auditoría. `storefront_pages`/`page_versions` existen en el baseline (`db/schema.sql:711-724`, `:1187-1193`) pero están **sin uso** (grep vacío en `src/`).
+4. **Sin ciclo editorial.** No hay borrador, vista previa del home completo, publicación atómica, historial, restauración ni auditoría. `storefront_pages`/`page_versions` existen en el baseline (`db/schema.sql:711-724`, `:1187-1193`) pero están **sin uso** (grep vacío en `src/`); **R3:** quedan **reservadas para `home-editable`** (dueña de esas tablas y de `src/features/shop-home/**`; `paginas-html` no las toca).
 5. **Riesgo de contrato.** Un campo `price` en el contenido o un enlace externo sin validar permitiría fijar precios desde el CMS o abrir `javascript:`; el home debe seguir mostrando **solo** el precio del resolver del servidor y la **moneda efectiva** (`specs/moneda-region`), sin caché compartida entre monedas.
 
 **Outcome:** el admin edita todo el home (secciones, categorías del header, carrusel, promociones, header y footer) con borrador, preview completa, publicación, versionado, restauración y auditoría; el público ve solo la versión publicada, con destinos rotos ocultos y precios reales del servidor; el día 1 se migra desde los mocks con un seed idempotente; el chrome deja de estar duplicado en 11 páginas (22 callers).
@@ -27,7 +28,7 @@ El home actual **no es editable**: `src/app/(shop)/page.tsx` compone `StoreHeade
 4. El seed deja el día 1 un home equivalente a los mocks (secciones, chrome y textos), usando la DB real para categorías y productos; no inventa productos.
 5. Destino roto (producto/categoría inexistente, borrado o no visible) y sección vacía **se ocultan**; nunca 404. Un producto agotado **no** se oculta: se muestra “Agotado” con su precio real.
 6. El contenido **no puede** fijar precio; el precio de la promo sale del resolver server-side por rol/moneda; no hay caché compartida de precios entre BOB y USD.
-7. El WhatsApp del footer sale de `store_settings.support_whatsapp`; `TU_NUMERO` desaparece del sitio y de los correos.
+7. El WhatsApp del footer sale de `store_settings.support_whatsapp` (**ya existe** en `db/schema.sql:1234`, con CHECK E.164 `ck_settings_support_whatsapp_e164` en `:1237`; R6: no se crea ni se asume que falta); `TU_NUMERO` desaparece del sitio y de los correos. Los links legales del footer salen de páginas publicadas vía el footer de `home-editable` (helper `getPublishedLegalLinks` de `paginas-html`); no publicada = oculto.
 8. El home anónimo queda en **≤ 14 consultas** y el logueado en **≤ 16** (presupuesto medido y fijado en §Caché y consultas).
 
 ## Paths en scope
@@ -40,7 +41,7 @@ El home actual **no es editable**: `src/app/(shop)/page.tsx` compone `StoreHeade
 - `specs/admin-soporte/spec.md`
 - `specs/storefront/spec.md`
 - `specs/plantillas-correo/**`
-- `db/migrations/0022_home_editable.sql`
+- `db/migrations/NNNN_home_editable.sql`
 - `db/schema.sql`
 - `.cursor/skills/database/schema/schema.sql`
 - `data/shop-home.ts`
@@ -72,16 +73,17 @@ El home actual **no es editable**: `src/app/(shop)/page.tsx` compone `StoreHeade
 
 ## Dependencias y fuentes leídas
 
-- **`specs/catalogo`** (`2eb9e1360ed3`, vigente): resolver `PriceSlot`/`resolveUnitPrice`, visibilidad de producto/categoría, `is_featured` (hoy home), `store_settings` de redondeo. El home **consume** el resolver; no crea precios.
+- **`specs/catalogo`** (`2eb9e1360ed3`, vigente; enmienda de reconciliación 2026-12-14): resolver `PriceSlot`/`resolveUnitPrice`, visibilidad de producto/categoría, `is_featured` (solo Catálogo/seed), `store_settings` de redondeo. El home **consume** el resolver; no crea precios. La propiedad de `src/features/shop-home/**`, `data/shop-home*` y `src/app/(shop)/page.tsx` pasa a `home-editable` (L5 enmendada).
   - Nota: el encabezado histórico de esa spec dice “PENDIENTE”, pero la línea de aprobación `2eb9e1360ed3` valida el hash del contenido con el mismo algoritmo del gate (verificado). Manda la línea.
-- **`specs/moneda-region`** (`b0a6dd868640`, vigente): **D6** — ninguna respuesta con importes/label se sirve compartida entre monedas; `Vary: Cookie` no alcanza; el home medido hoy con `s-maxage=31536000`/`HIT` es la línea base a corregir; `AC-MR-24..27`.
-- **`specs/admin`** (`0ea0ae23d68c`, vigente): **AC-CFG-1/2** — `support_email`/`support_whatsapp` son de Admin CFG, no se duplica el editor; **AC-CFG-6** — E.164 o `NULL`.
-- **`specs/admin-core`** (`8c945a41d84d`, vigente): `listProducts`/`listCategories` admin; el selector de productos reutiliza la capa admin (nueva lectura aditiva, sin cambiar esos contratos).
-- **`specs/admin-soporte`** (`9ea82097dd47`, vigente): **A-4** — se elimina `WHATSAPP_PHONE_NUMBER = "TU_NUMERO"`, `buildWhatsAppHref`, `SUPPORT_EMAIL`, `SUPPORT_HOURS` y el canal mock; `/soporte`/`/pedido` leen `store_settings`. Esta feature extiende esa limpieza al footer y a los correos.
-- **`specs/storefront`** (`1fc008122b26`, vigente): `src/proxy.ts` emite headers de `/pedido`, `/checkout/pago` y `/api/orders`; el no-store del home se coordina ahí (§Enmiendas).
-- **`specs/plantillas-correo`** (no está en `origin/main`; patrón citado por el DEV): versiones, borrador, publicación atómica, `409` optimista, auditoría append-only. Se usa como patrón; su enmienda queda listada, no aplicada.
-- **Baseline:** `storefront_pages` (`slug` único, `title`) y `page_versions` (`page_id`, `version`, `status` draft/published/archived, `content jsonb`, `created_by`, `published_at`; índices parciales `uq_page_one_draft`/`uq_page_one_published`) ya existen; **no** hay filas de `home` hoy.
-- **Cloudinary:** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET` están comentados en `.env.example:55-58`; los dos últimos son solo server. Si falta el secreto, la subida se deshabilita y queda el enlace HTTPS (no se inventa una subida).
+- **`specs/moneda-region`** (`b0a6dd868640`, vigente; enmienda de reconciliación 2026-12-14): **D6** — ninguna respuesta con importes/label se sirve compartida entre monedas; `Vary: Cookie` no alcanza; el home medido hoy con `s-maxage=31536000`/`HIT` es la línea base a corregir; `AC-MR-24..27` aplicados al home editable; cede `src/features/shop-home/**`/`data/shop-home*` a esta spec. Incluye AC-MR-22 implementado (rama `feat/moneda-ac-mr-22`, sin integrar).
+- **`specs/admin`** (`0ea0ae23d68c`, vigente; enmienda de reconciliación 2026-12-14): **AC-CFG-1/2** — `support_email`/`support_whatsapp` son de Admin CFG, no se duplica el editor; **AC-CFG-6** — E.164 o `NULL`; se agrega `/admin/home` a superficies/nav.
+- **`specs/admin-core`** (`8c945a41d84d`, vigente; enmienda de reconciliación 2026-12-14): `listProducts`/`listCategories` admin; el selector de productos reutiliza la capa admin (nueva lectura aditiva `searchHomeProducts`, sin cambiar esos contratos).
+- **`specs/admin-soporte`** (`9ea82097dd47`, vigente; enmienda de reconciliación 2026-12-14): **A-4** — se elimina `WHATSAPP_PHONE_NUMBER = "TU_NUMERO"`, `buildWhatsAppHref`, `SUPPORT_EMAIL`, `SUPPORT_HOURS` y el canal mock; `/soporte`/`/pedido` leen `store_settings`. Esta feature extiende esa limpieza al footer y a los correos; el `rg` de verificación incluye `emails/`.
+- **`specs/storefront`** (`1fc008122b26`, vigente; enmienda de reconciliación 2026-12-14): `src/proxy.ts` emite headers de `/pedido`, `/checkout/pago` y `/api/orders`; el no-store del home se coordina ahí (§Enmiendas).
+- **`specs/plantillas-correo`** (**ya en `main`**, enmienda de reconciliación 2026-12-14): versiones, borrador, publicación atómica, `409` optimista, auditoría append-only; se usa como patrón. La enmienda ya está aplicada: `EmailShell` deja de leer `shopHomeMocks.footerGroups`, consume `getPublishedLegalLinks()` (links legales) y el WhatsApp de `store_settings`, y omite lo no publicado.
+- **`specs/paginas-html`** (R1, R2, R4): dueña de `content_pages`/`content_page_versions`, del sanitizer, de `SanitizedHtml`, del firmador Cloudinary compartido (`src/lib/cloudinary/sign-upload.ts`) y de `getPublishedLegalLinks()`. `home-editable` **consume** esos activos: no crea sanitizer ni `SanitizedHtml` ni firmador propios; `signHomeImageUpload` **delega** en el firmador compartido; el footer consume `getPublishedLegalLinks()`; el destino `page` resuelve contra `content_pages` publicadas. El footer es propiedad de `home-editable` (R2); `paginas-html` no crea `SiteFooter` ni toca las 11 páginas/layouts.
+- **Baseline:** `storefront_pages` (`slug` único, `title`) y `page_versions` (`page_id`, `version`, `status` draft/published/archived, `content jsonb`, `created_by`, `published_at`; índices parciales `uq_page_one_draft`/`uq_page_one_published`) ya existen; **no** hay filas de `home` hoy. **R3:** quedan reservadas para `home-editable` (esta spec es su dueña).
+- **Cloudinary:** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET` están comentados en `.env.example:55-58`; los dos últimos son solo server. Si falta el secreto, la subida se deshabilita y queda el enlace HTTPS (no se inventa una subida). El firmador compartido es propiedad de `paginas-html`; `signHomeImageUpload` delega en él (R1).
 - **`next/image` + Cloudinary:** el catálogo ya usa `unoptimized` con URLs de Cloudinary (`cover-url.ts`) y no declara `remotePatterns`; el home sigue ese patrón (sin fetch server-side de URLs de usuario → sin SSRF).
 
 ## Decisiones de arquitectura y negocio
@@ -102,6 +104,7 @@ El home actual **no es editable**: `src/app/(shop)/page.tsx` compone `StoreHeade
 
 - **Secciones del cuerpo (4, tipos únicos):** `hero`, `promotions`, `why_us`, `payments`. Se pueden mostrar/ocultar y reordenar; no se agregan tipos nuevos en v1.
 - **Chrome editable:** header (logo, menú extra, promo, **categorías del nav**) y footer (descripción, grupos/enlaces, redes, copyright). El header/footer **no** se reordenan como secciones: tienen posición fija (arriba/abajo).
+- **Footer (R2):** el footer es **propiedad de `home-editable`** (grupos y links editables). Consume `getPublishedLegalLinks()` de `paginas-html` para los links legales: salen de páginas publicadas (`content_pages`), no publicada = oculto, nunca `#`; no crea un wrapper `SiteFooter` ni duplica el helper. `paginas-html` no toca el footer ni las 11 páginas/layouts.
 - **Categorías:** la “sección de categorías” es el bloque de navegación del **header** (hoy es el único lugar donde el home muestra categorías). Se elige cuáles (IDs), orden y `visible`; el nav muestra hasta 4 + “Ver todas”, como hoy. **No** se crea una grilla de categorías en el cuerpo en v1 (ver §Deuda).
 - **Chrome global:** `StoreHeader`/`StoreFooter` pasan a `src/app/(shop)/layout.tsx`; las 11 páginas dejan de instanciarlos y de pasar props mock. El `(preview)` y `(admin)`/`(auth)`/`(cuenta)` no usan este layout.
 - **`StoreHeader`/`StoreFooter` conservan sus componentes** (client) y reciben props ya resueltas por el layout; no se reescriben desde cero.
@@ -116,7 +119,8 @@ El home actual **no es editable**: `src/app/(shop)/page.tsx` compone `StoreHeade
 
 ### D4 — Destinos, secciones vacías y fallos
 
-- `Destination` es una unión cerrada: `none` \| `product(productId)` \| `category(categoryId)` \| `page(home|catalogo|soporte|carrito|login|cuenta)` \| `url(https)`.
+- `Destination` es una unión cerrada: `none` \| `product(productId)` \| `category(categoryId)` \| `page(pageKey)` \| `url(https)`.
+- **`page(pageKey)` (R4):** `pageKey` es una clave del mapa fijo (`home`, `catalogo`, `soporte`, `carrito`, `login`, `cuenta`) **o** el slug de una fila `content_pages` **publicada** (p. ej. `terminos`, `privacidad`; tablas dueñas `paginas-html`, R1). Al guardar se valida contra el mapa fijo o `content_pages` con `status='published'`; un slug inexistente/no publicado → 422. En render, si la página se despublica o borra, el ítem se oculta (destino roto, nunca 404). No se acepta un path arbitrario.
 - En **render**, un destino roto (producto/categoría inexistente, borrado o no visible) **oculta el ítem** (slide, tarjeta, link, promo); si el ítem era el único, se oculta la sección/grupo. Nunca se responde 404 por un destino del CMS.
 - `none` no es roto: se renderiza **sin enlace** (texto en footer; imagen no clickeable en hero); no produce `href="#"`.
 - Sección sin ítems renderizables (o `visible:false`) → no se monta. Si **todas** las secciones están ocultas, el home sigue respondiendo **200** con el chrome y el `h1` sr-only; no hay página vacía ni 404.
@@ -133,7 +137,7 @@ El home actual **no es editable**: `src/app/(shop)/page.tsx` compone `StoreHeade
 
 ### D6 — Imágenes: Cloudinary firmado + enlace HTTPS + assets locales
 
-- **Subida:** drag-and-drop en el editor → pide una **firma** a un Server Action admin-only; el navegador sube directo a Cloudinary. El servidor **nunca** ve el archivo ni devuelve `api_secret`.
+- **Subida:** drag-and-drop en el editor → pide una **firma** a un Server Action admin-only; el navegador sube directo a Cloudinary. El servidor **nunca** ve el archivo ni devuelve `api_secret`. `signHomeImageUpload` **delega en el firmador Cloudinary compartido** `src/lib/cloudinary/sign-upload.ts` (propiedad de `paginas-html`, R1); `home-editable` no crea un firmador ni HMAC propio y no duplica el secreto.
   - Formatos aceptados: **JPEG/PNG/WebP**; tamaño máximo **5 MB**; se rechazan GIF/SVG/AVIF/HEIC (SVG solo se permite en los assets locales de confianza).
   - La firma incluye `folder`, `timestamp`, `allowed_formats`, `max_file_size` y `transformation` de saneo; el resultado debe ser `https://res.cloudinary.com/<cloud_name>/...` y `public_id` con regex segura (sin `..`).
   - Se persiste `{kind:'cloudinary', publicId, version, format, width, height}`; la URL se construye con `resolveCover`/helper (no se guarda una URL mutable).
@@ -155,7 +159,7 @@ El home actual **no es editable**: `src/app/(shop)/page.tsx` compone `StoreHeade
 
 ### D8 — WhatsApp de soporte: `store_settings` es la única fuente
 
-- El footer (y el correo) leen `store_settings.support_whatsapp` vía `getSupportContact` (o helper compartido en `src/lib/support`), con validación E.164 ya existente. `NULL` → no se muestra WhatsApp (ni “sin canal” inventado).
+- El footer (y el correo) leen `store_settings.support_whatsapp` vía `getSupportContact` (o helper compartido en `src/lib/support`), con validación E.164 ya existente. `NULL` → no se muestra WhatsApp (ni “sin canal” inventado). **R6:** `store_settings.support_whatsapp` **YA existe** en `db/schema.sql:1234` con CHECK E.164 `ck_settings_support_whatsapp_e164` (`:1237`); esta feature **no** crea la columna ni asume que falta, solo la lee.
 - Se elimina `WHATSAPP_PHONE_NUMBER = "TU_NUMERO"` y `buildWhatsAppHref` de `data/support.ts` (A-4); no se reintroduce un default. Los correos que hoy usan `buildWhatsAppHref` pasan al helper/`getSupportContact` o omiten el canal.
 - El enlace `wa.me` se construye con los dígitos del E.164; sin texto prefill obligatorio (A-4 elimina `WHATSAPP_PREFILL_MESSAGE`). `rel="noopener noreferrer"` en externos.
 
@@ -175,8 +179,8 @@ El home actual **no es editable**: `src/app/(shop)/page.tsx` compone `StoreHeade
 
 ### D11 — Migración y seed “día 1”
 
-- **Migración `0022_home_editable.sql`** (aditiva): las 3 columnas + checks; sin datos; sin `DROP/TRUNCATE`. Actualiza `db/schema.sql` y `.cursor/skills/database/schema/schema.sql`. Rollback documentado (drop de columnas nuevas, con dump previo si se ejecuta).
-- **Seed idempotente** (`scripts/seed-home-editable.mts`, `npm run seed:home-editable`): crea `storefront_pages('home')` si falta; crea **v1 published** (`change_kind='seed'`) y **v2 draft** copia; asegura las **8 categorías** del mock por slug si faltan (no pisa nombres/posiciones existentes); migra los destacados actuales (`is_featured`, ≤8) a `promotions.items`; migra slides/features/payments/footer/header/promo del mock (destinos `#` → `none`; `/catalogo` → `page`; promo → categoría `gift-cards` si existe); no inventa productos; no toca `store_settings`.
+- **Migración `NNNN_home_editable.sql`** (aditiva): las 3 columnas + checks; sin datos; sin `DROP/TRUNCATE`. **R5:** ninguna spec fija número: `NNNN` es el **siguiente libre al mergear** (main hoy llega a `0023`); los tests **calculan** el número de la última migración en lugar de asumirlo. Actualiza `db/schema.sql` y `.cursor/skills/database/schema/schema.sql`. Rollback documentado (drop de columnas nuevas, con dump previo si se ejecuta).
+- **Seed idempotente** (`scripts/seed-home-editable.mts`, `npm run seed:home-editable`): crea `storefront_pages('home')` si falta; crea **v1 published** (`change_kind='seed'`) y **v2 draft** copia; asegura las **8 categorías** del mock por slug si faltan (no pisa nombres/posiciones existentes); migra los destacados actuales (`is_featured`, ≤8) a `promotions.items`; migra slides/features/payments/footer/header/promo del mock (destinos `#` → `none`; `/catalogo` → `page`; promo → categoría `gift-cards` si existe); los links legales del footer no se inventan ni se siembran a `#`: los resuelve el render con `getPublishedLegalLinks()` (no publicada = oculto, R2); no inventa productos; no toca `store_settings`.
 - **Idempotencia:** si ya existe una versión para `home`, el seed **no** crea ni pisa nada (bootstrap once); una segunda corrida no duplica ni cambia revisiones.
 - **Fallback:** `DEFAULT_HOME_CONTENT` es el mínimo seguro sin IDs (hero/footer/why-us/payments estáticos, promociones/categorías vacías, promo null); no pretende ser el día 1. El día 1 es la versión publicada del seed.
 - **Paridad día 1:** secciones/chrome/textos equivalentes a los mocks; los productos de la promo son los reales `is_featured` (si no hay, la sección queda oculta); los links `#` quedan como texto (`none`), sin `href="#"`. Se documenta la diferencia de productos en §Deuda.
@@ -196,7 +200,7 @@ El home actual **no es editable**: `src/app/(shop)/page.tsx` compone `StoreHeade
 | JSON del contenido | ≤ 256 KB (UTF-8) |
 | Imagen subida | JPEG/PNG/WebP, ≤ 5 MB; `width/height` > 0 |
 
-- El esquema es **estricto**: claves desconocidas, tipos extra, `schemaVersion ≠ 1`, UUID inválidos, `page` fuera de la allowlist, URL no `https`, `#`, `//`, userinfo, `javascript:`/`data:`, labels vacíos o límites excedidos → `422` con `fields` (no se guarda).
+- El esquema es **estricto**: claves desconocidas, tipos extra, `schemaVersion ≠ 1`, UUID inválidos, `page` fuera del mapa fijo o de `content_pages` publicadas (R4), URL no `https`, `#`, `//`, userinfo, `javascript:`/`data:`, labels vacíos o límites excedidos → `422` con `fields` (no se guarda).
 - En guardar se valida que producto/categoría **existan y no estén soft-deleted**; un producto/categoría **oculto** se acepta con advertencia (el render lo oculta si sigue así). El render tolera que se borre/oculte después.
 - El editor no permite publicar si el draft no pasa validación; el servidor revalida siempre (el cliente no es frontera).
 
@@ -205,7 +209,7 @@ El home actual **no es editable**: `src/app/(shop)/page.tsx` compone `StoreHeade
 - **Solo admin** en `/admin/home`, acciones, firma de subida, búsqueda de productos y preview. Sin sesión → 401; customer/reseller → 403; logs de seguridad (`authn_missing`/`authz_denied`) como el resto de Admin.
 - Mutaciones con `runAdminMutation` (sesión → rol → rate limit → Zod → TX mutación+audit → invalidar tag). Rate limit 30/min admin (el existente) y firma de subida con límite propio (p. ej. 10/min) + auditoría.
 - **IDOR/BOLA:** el editor solo opera sobre `slug='home'`; no recibe un `pageId` libre para editar otras páginas. La preview solo lee `home` (y versiones de `home`).
-- **XSS:** todo texto se renderiza por React (sin `dangerouslySetInnerHTML`); URLs validadas; `alt`/labels escapados. **SSRF:** no se hace fetch de URLs de usuario.
+- **XSS:** todo texto se renderiza por React (sin `dangerouslySetInnerHTML`); URLs validadas; `alt`/labels escapados. **R1:** `home-editable` no crea sanitizer ni `SanitizedHtml` propios; el contenido estructurado del home no admite HTML crudo. Si alguna vez se persiste/renderiza HTML (p. ej. de una `content_page` o descripción), se consume el sanitizer server-only y `SanitizedHtml` (dueños `paginas-html`), con el único sink permitido. **SSRF:** no se hace fetch de URLs de usuario.
 - **Imágenes:** sin `api_secret` en respuesta/DOM/logs; la firma no permite subir a otra cuenta/carpeta arbitraria; el `public_id` se valida al guardar.
 - **CSRF/origen:** Server Actions con verificación de origen/`Host` (patrón del repo); no hay mutaciones por GET. **Datos personales:** el audit no guarda contenido ni PII; la IP se sanitiza (`sanitizeIp`).
 - **Secretos:** `CLOUDINARY_API_SECRET` solo server; `NEXT_PUBLIC_*` no se usa para secretos. El editor muestra el estado “subida no configurada” si falta el secreto; no falla el guardado por enlace.
@@ -231,7 +235,7 @@ page_versions(id uuid pk, page_id fk, version int, status draft|published|archiv
 -- índices parciales: uq_page_one_draft, uq_page_one_published
 ```
 
-### Migración 0022 (aditiva)
+### Migración `NNNN_home_editable.sql` (aditiva; siguiente libre al mergear, main hoy `0023`)
 
 ```sql
 ALTER TABLE page_versions
@@ -291,7 +295,8 @@ type Destination =
   | { type: "none" }
   | { type: "product"; productId: string }
   | { type: "category"; categoryId: string }
-  | { type: "page"; page: "home"|"catalogo"|"soporte"|"carrito"|"login"|"cuenta" }
+  | { type: "page"; page: "home"|"catalogo"|"soporte"|"carrito"|"login"|"cuenta" | string }
+    // pageKey: clave del mapa fijo o slug de content_pages publicada (R4); validado al guardar y al render
   | { type: "url"; url: string };  // https absoluta
 
 type ImageSource =
@@ -323,7 +328,7 @@ type ImageSource =
 | `saveHomeDraft(input)` | `{ content, revision }` | `{ revision, savedAt }`; 422 `HOME_INVALID` + `fields`; 409 `HOME_CONFLICT`; 401/403/429 |
 | `publishHome(input)` | `{ revision }` | `{ publishedVersion, newDraftVersion }`; 409; 422; 401/403/429 |
 | `restoreHomeVersion(input)` | `{ version, revision }` | `{ draftVersion, restoredFrom }`; 404 `HOME_VERSION_NOT_FOUND`; 409; 401/403/429 |
-| `signHomeImageUpload()` | — | `{ cloudName, apiKey, timestamp, folder, allowedFormats, maxBytes, signature }`; 503 `HOME_UPLOAD_UNAVAILABLE` si falta config; 401/403/429 |
+| `signHomeImageUpload()` | — | `{ cloudName, apiKey, timestamp, folder, allowedFormats, maxBytes, signature }`; delega en el firmador compartido `src/lib/cloudinary/sign-upload.ts` (R1); 503 `HOME_UPLOAD_UNAVAILABLE` si falta config; 401/403/429 |
 
 - **Validación:** Zod estricto en server; el cliente valida para UX, nunca como frontera. El `content` se valida **completo** (no patch parcial) y se guarda canónico.
 - **Concurrencia:** `UPDATE page_versions SET content=$1, revision=revision+1 WHERE id=$2 AND status='draft' AND revision=$3 RETURNING ...`; 0 filas → `HOME_CONFLICT`. Publicar/restaurar hacen `SELECT ... FOR UPDATE` sobre la página/draft y verifican la revisión; los únicos parciales son el backstop.
@@ -357,13 +362,13 @@ type ImageSource =
 - Las 11 páginas de `(shop)` ya no importan `StoreHeader`/`StoreFooter` ni `shopHomeMocks` para el chrome; el contenido de cada página no cambia.
 - `HomeView` recorre `sections` en orden, omite `visible:false`/vacías, y renderiza `HeroCarousel` (con `durationMs` por slide), `ProductsSection` (promo), `WhyUsSection`, `PaymentMethods`; el `h1` sr-only siempre está.
 - `StoreHeader` recibe `categories` resueltas (label de DB + icon/description de content), `menu`, `promo`, `logo`, `logoAlt`, `currencyLabel` (efectiva), `walletBalanceCentavos: number | null`, `cartCount`; el saldo `null` se oculta (guest), el real se muestra; no hay mock.
-- `StoreFooter` recibe `logo`, `description`, `groups` resueltos (links con `href` o `none`), `socials`, `copyright` (con `{year}`), `supportWhatsapp` (de settings; null oculto). El `WordMark` se mantiene.
+- `StoreFooter` recibe `logo`, `description`, `groups` resueltos (links con `href` o `none`), `socials`, `copyright` (con `{year}`), `supportWhatsapp` (de settings; null oculto). El `WordMark` se mantiene. **R2:** el footer es de `home-editable` y consume `getPublishedLegalLinks()` de `paginas-html` para los links legales (Términos/Privacidad solo si publicadas; no publicada = oculto; nunca `#`); `paginas-html` no crea `SiteFooter` ni toca las páginas/layouts.
 
 ### Resolución de destinos y datos
 
 - `product` → `/productos/<slug>` si el producto sigue visible (no borrado, `status='active'`, categoría activa/no borrada, ≥1 variante habilitada — misma regla que Catálogo); si no, el ítem se oculta.
 - `category` → `/categoria/<slug>` si la categoría sigue visible (`status='active'`, no borrada); si no, se oculta.
-- `page` → mapa fijo (`/`, `/catalogo`, `/soporte`, `/carrito`, `/login`, `/cuenta`); nunca un path arbitrario.
+- `page` → si `pageKey` es del mapa fijo (`/`, `/catalogo`, `/soporte`, `/carrito`, `/login`, `/cuenta`), esa ruta; si es slug de `content_pages` **publicada** (dueña `paginas-html`, R1/R4), `/<slug>`; si no está publicada/despublicada/inexistente, el ítem se oculta (destino roto). Nunca un path arbitrario.
 - `url` → `https` validada; se renderiza con `rel="noopener noreferrer"`; no se usa para imágenes (las imágenes tienen su propio tipo).
 - `none` → texto/imagen sin ancla; no `href="#"`.
 - La **categoría actual** de cada producto de promo se lee de `products/categories` (no se guarda en content); si cambia/desaparece, se actualiza/oculta.
@@ -402,19 +407,20 @@ Medición base de `explore.md`: home actual **18–26** consultas típicas (10 m
 
 ## Enmiendas a specs sellados
 
-> Se **listan**; no se aplican en esta sesión (solo `home-editable`). Cada una la aplica la sesión que el DEV autorice, con su propio re-sello.
+> **Reconciliación 2026-12-14 (R8):** estas enmiendas se aplicaron en una sola sección `## Enmiendas (reconciliación 2026-12-14)` en las 9 specs selladas listadas por `paginas-html`/`home-editable` (`catalogo`, `admin`, `admin-core`, `admin-soporte`, `storefront`, `_done/product-detail`, `checkout-ui`, `moneda-region`, `plantillas-correo`) y se re-sellaron por autorización escrita del dev. La tabla queda como registro; `plantillas-correo` ya está en `main`.
 
 | Spec (sello vigente) | Enmienda propuesta | Motivo |
 |---|---|---|
 | `specs/catalogo` (`2eb9e1360ed3`) | Reemplazar **L5** (“Home: solo destacados (`is_featured`, tope 8). Hero/footer siguen fixture”): el home pasa a `home-editable`; `is_featured` queda solo para Catálogo/seed; `loadFeaturedProducts` deja de ser fuente del home. Ceder la propiedad de `src/features/shop-home/**`, `data/shop-home.ts`, `data/shop-home.types.ts`, `src/app/(shop)/page.tsx` a esta spec. | Evita dos dueños del home y un AC que contradice el editor. |
-| `specs/moneda-region` (`b0a6dd868640`) | Ceder `src/features/shop-home/**`/`data/shop-home*` a esta spec; **mantener** D6 y AC-MR-24..27 aplicados al home editable: el `content` no guarda precio/label; el shell no los cachea; `/` al no-store. | La nueva spec toma el chrome/home; la regla de moneda no cambia. |
+| `specs/moneda-region` (`b0a6dd868640`) | Ceder `src/features/shop-home/**`/`data/shop-home*` a esta spec; **mantener** D6 y AC-MR-24..27 aplicados al home editable: el `content` no guarda precio/label; el shell no los cachea; `/` al no-store. Registrar AC-MR-22 implementado (rama `feat/moneda-ac-mr-22`, sin integrar): `loadOrderCurrencyRail` en `src/features/checkout/lib/order-currency-rail.ts` y guarda en `create-order.ts` tras la idempotencia y antes de `freezeFxRateToBob` (`sellable` de `loadStoreCurrencyConfig` mezcla riel y FX y convertiría “riel ON sin tasa” 503 `FX_RATE_MISSING`, AC-MR-11, en 422). | La nueva spec toma el chrome/home; la regla de moneda no cambia; documenta el AC implementado. |
 | `specs/admin` (`0ea0ae23d68c`) | Agregar `/admin/home` a la matriz de superficies/nav; **AC-CFG-1/2 se mantienen**: `support_whatsapp` sigue siendo de CFG, el editor de home lo muestra en solo lectura; no se duplica el editor. | Nueva superficie admin sin romper el dueño único de settings. |
 | `specs/admin-core` (`8c945a41d84d`) | Agregar la lectura admin aditiva `searchHomeProducts` (búsqueda global de productos, incl. ocultos, sin cambiar `listProducts`/`listCategories`). | El selector de promociones necesita buscar fuera de una categoría. |
 | `specs/admin-soporte` (`9ea82097dd47`) | Extender **A-4**: el footer y los correos consumen `getSupportContact`/helper; `buildWhatsAppHref`/`WHATSAPP_PHONE_NUMBER`/`TU_NUMERO` se eliminan también de `emails/`; el `rg` de verificación incluye `emails/`. | Cierra el placeholder en todo el sitio, no solo `/soporte`/`/pedido`. |
 | `specs/storefront` (`1fc008122b26`) | `src/proxy.ts` suma `/` (home) al `no-store` (o el test HTTP/RSC demuestra que no se cachea); sin otros cambios en `/pedido`/checkout. | D6 exige que el home con label/importes no se sirva compartido. |
-| `specs/plantillas-correo` (no está en `origin/main`) | El `EmailShell` deja de leer `shopHomeMocks.footerGroups`; usa el footer publicado (o un fallback estático de legales) y el WhatsApp de `store_settings`. Coordinar al mergear la rama que la traiga. | El email no puede depender de un mock que deja de ser runtime. |
+| `specs/plantillas-correo` (**ya en `main`**) | El `EmailShell` deja de leer `shopHomeMocks.footerGroups`; consume `getPublishedLegalLinks()` (links legales; omitir no publicadas) y el WhatsApp de `store_settings`; sin `TU_NUMERO`. | El email no puede depender de un mock que deja de ser runtime. |
+| `specs/paginas-html` (**reconciliación 2026-12-14**) | Contrato de consumo cruzado: `home-editable` consume sanitizer/`SanitizedHtml`/firmador compartido (`signHomeImageUpload` delega) y `getPublishedLegalLinks()`; el footer es de `home-editable` (R2); el destino `page` resuelve contra `content_pages` publicadas (R4); `storefront_pages`/`page_versions` reservadas a `home-editable` (R3). | Evita duplicación de sanitizer/firmador/footer y fija dueños. |
 | `specs/build-cachecomponents` (`eb43dc3516f7`) | Sin enmienda: se cumple (no se reintroduce `cacheComponents`/`use cache`). | D6 se implementa sin PPR. |
-| `specs/checkout` (`00360afe828d`) / `specs/checkout-ui` (`aaece54378e9`) | Sin enmienda de contrato: el chrome pasa al layout; tests de no regresión de `/checkout` y `/pedido`. | Cambia el host del chrome, no el checkout. |
+| `specs/checkout` (`00360afe828d`) / `specs/checkout-ui` (`aaece54378e9`) | Sin enmienda de contrato del checkout: el chrome pasa al layout; tests de no regresión de `/checkout` y `/pedido`. (`checkout-ui` sí recibe enmienda de links legales desde `paginas-html`/R2.) | Cambia el host del chrome, no el checkout. |
 | `specs/base` (`1d555c8e3ed7`) | Sin enmienda: la migración sigue convenciones. | — |
 
 ## Pedido incompleto — deuda aceptada
@@ -458,7 +464,7 @@ Medición base de `explore.md`: home actual **18–26** consultas típicas (10 m
 9. **AC-HE-09 (promo agotada)** Un producto de promo con todas sus variantes no disponibles se muestra con “Agotado”, precio real del servidor, categoría actual y enlace al PDP; **no** se oculta ni se marca como roto; no hay CTA de compra directa. Test de render + precio.
 10. **AC-HE-10 (categorías del header)** Se muestran las categorías elegidas, en orden, hasta 4 + “Ver todas”; una categoría oculta/borrada se omite; `visible:false` o 0 ítems ocultan el bloque completo; “Ver todas” apunta a `/catalogo` y no queda `#`; funciona en desktop y menú móvil. Test UI.
 11. **AC-HE-11 (header)** Logo y `alt` desde content (fallback local); menú extra ≤ 6 con links válidos y ocultos si el destino se rompe; promo activa/inactiva (inactiva/null no renderiza); el label de moneda es la efectiva y el saldo es real (`null` en guest, sin `125_500`); el badge del carrito sigue siendo client-side. Test de render + HTTP.
-12. **AC-HE-12 (footer)** Grupos/links/textos/redes desde content; `none` se ve como texto; red con `url:null` se ve como icono sin link; WhatsApp desde `store_settings.support_whatsapp` (E.164) y `NULL` lo oculta; **no** aparece `TU_NUMERO` en HTML ni en `emails/`; `{year}` se reemplaza por el año actual; un grupo sin links se oculta; si no hay grupos, quedan logo/descripción/copyright. Tests de render + `rg`.
+12. **AC-HE-12 (footer)** Grupos/links/textos/redes desde content; `none` se ve como texto; red con `url:null` se ve como icono sin link; WhatsApp desde `store_settings.support_whatsapp` (E.164) y `NULL` lo oculta; **no** aparece `TU_NUMERO` en HTML ni en `emails/`; **links legales:** salen de páginas publicadas vía el footer de `home-editable` (helper `getPublishedLegalLinks()` de `paginas-html`), publicada = visible, no publicada = oculto, nunca `#`; `{year}` se reemplaza por el año actual; un grupo sin links se oculta; si no hay grupos, quedan logo/descripción/copyright. Tests de render + `rg` + contract test del helper.
 13. **AC-HE-13 (carrusel)** `durationMs` por slide (2000..15000) y `autoplay` se respetan; `prefers-reduced-motion` desactiva o alarga el autoplay; hover/focus pausa; con 0/1 slide no hay flechas/dots; slides inactivos no se muestran; orden y `priority` del primero; sin CLS. Tests de componente + UI.
 14. **AC-HE-14 (chrome en 11 páginas / 22 callers)** `StoreHeader`/`StoreFooter` se renderizan **una** vez desde `(shop)/layout`; las 11 páginas ya no los importan ni pasan props mock; home, `/catalogo`, `/productos`, `/checkout`, `/pedido` y `/soporte` siguen mostrando el chrome; no hay doble header/footer ni errores de hidratación. Test de grep + render/HTTP de una muestra y del layout.
 15. **AC-HE-15 (preview)** `/admin/home/preview` muestra el home completo con el draft; sin sesión → 401/redirect; customer/reseller → 403; admin → 200 con un texto centinela del draft; la pública **nunca** contiene el centinela; `noindex` y `no-store`; `?version=N` solo admin. Tests HTTP con cookies.
@@ -475,7 +481,7 @@ Medición base de `explore.md`: home actual **18–26** consultas típicas (10 m
 23. **AC-HE-23 (authz)** Sin sesión → 401; customer/reseller → 403 en guardar/publicar/restaurar/preview/búsqueda/firma; admin → OK; los 401/403 no escriben ni auditan; se emiten logs de seguridad (`authn_missing`/`authz_denied`). Tests de action + HTTP.
 24. **AC-HE-24 (auditoría)** Cada save/publish/restore inserta **una** fila en `audit_log` en la TX, con actor/IP/action/entity y `before/after` resumido (versión/revisión/hash/secciones), sin content completo ni PII; `UPDATE`/`DELETE` sobre `audit_log` fallan para la app; un 409/422 no audita. Test de integración + grants.
 25. **AC-HE-25 (seed)** Correr el seed en una DB vacía crea `home`, v1 published + v2 draft, las 8 categorías por slug si faltan, los destacados ≤8 y el chrome del mock (links `#`→`none`, `/catalogo`→page); correrlo dos veces no duplica ni pisa (idempotente); no inventa productos ni toca `store_settings`; el home público resultante coincide en secciones/chrome/textos con el mock (salvo productos/links). Test de integración + snapshot.
-26. **AC-HE-26 (migración)** `0022` es aditiva y pasa `test:migrations`, `test:pg` y grants; `db/schema.sql` y el schema canónico quedan actualizados; no hay `DROP/TRUNCATE` ni datos en la migración; el rollback (drop de columnas nuevas) está documentado y exige dump previo. Tests.
+26. **AC-HE-26 (migración)** `NNNN_home_editable.sql` (siguiente libre al mergear; main hoy llega a `0023`; R5) es aditiva y pasa `test:migrations`, `test:pg` y grants; `db/schema.sql` y el schema canónico quedan actualizados; no hay `DROP/TRUNCATE` ni datos en la migración; el rollback (drop de columnas nuevas) está documentado y exige dump previo. Los tests **calculan** el número de la última migración en vez de asumirlo. Tests.
 27. **AC-HE-27 (errores)** Los códigos nuevos mapean a 409/422/404/503; las actions devuelven RFC 9457 con `correlationId` y `fields`; la UI muestra copy claro; no se filtran internos ni SQL. Test de contrato.
 28. **AC-HE-28 (sin regresiones)** `typecheck`, `lint`, `build`, unit y las suites de catálogo/admin/storefront/checkout/entrega siguen verdes; no se agrega `any` ni se debilita un assert; el smoke de catálogo (`shopHomeMocks.products` 24–30) sigue pasando; los correos compilan sin `buildWhatsAppHref`/`TU_NUMERO`. Gate del recibo.
 29. **AC-HE-29 (seguridad)** Texto escapado por React; sin `dangerouslySetInnerHTML`; URLs `javascript:`/`data:` rechazadas; no hay fetch server-side de URLs de usuario; el `api_secret` no aparece en respuesta/DOM/log; el editor no permite IDOR a otra página; CSRF/origen y rate limit activos; logs sin secretos ni PII. Tests de seguridad + revisión.
@@ -483,6 +489,8 @@ Medición base de `explore.md`: home actual **18–26** consultas típicas (10 m
 31. **AC-HE-31 (degradación)** Sin versión publicada → `DEFAULT_HOME_CONTENT` (200); DB de contenido caída → default + log (200); `support_whatsapp` null → sin WhatsApp; fallo de precio/producto de promo → sección oculta/estado de error, no 500; Cloudinary sin secreto → subida deshabilitada, enlace HTTPS funciona. Tests de fallo.
 32. **AC-HE-32 (no-store y shell)** El shell que se cachee no contiene importes ni label; la respuesta del home con precios/label no es cacheable compartida; el test documenta que `Vary: Cookie` solo no alcanza; `?_rsc=` también. Se solapa con AC-HE-16 (mismo test, distinto assert).
 33. **AC-HE-33 (env)** `CLOUDINARY_CLOUD_NAME`/`API_KEY`/`API_SECRET` documentados en `.env.example` (sin valores); el server falla cerrado (subida 503) si faltan; `NEXT_PUBLIC_*` no contiene secretos; el editor explica el estado. Test de config.
+34. **AC-HE-34 (destino página → `content_pages` publicadas, R4)** Un destino `{type:"page", page:"terminos"}` con `terminos` publicada se acepta al guardar y renderiza `/terminos`; con `terminos` en borrador/despublicada/inexistente → 422 al guardar (`HOME_INVALID`); si se despublica entre guardar y render, el ítem/link se oculta (nunca `href="#"` ni 404); una clave del mapa fijo (`home`/`catalogo`/`soporte`/`carrito`/`login`/`cuenta`) sigue funcionando; ningún path arbitrario se acepta. Test unitario + integración + render.
+35. **AC-HE-35 (consumo de activos de `paginas-html`, R1/R2)** `home-editable` no define sanitizer ni `SanitizedHtml` ni firmador Cloudinary propios: `signHomeImageUpload` delega en `src/lib/cloudinary/sign-upload.ts` y el footer consume `getPublishedLegalLinks()`; `paginas-html` no crea `SiteFooter` ni toca el footer/las 11 páginas. Assert estático + test de la action.
 
 ## Testing (fuente única: constitución → Testing)
 
@@ -496,7 +504,7 @@ Medición base de `explore.md`: home actual **18–26** consultas típicas (10 m
 
 ## Runbook / rollout
 
-1. **Migración:** `npm run dbmate up` (0022) en la BD; verificar `db/schema.sql` y el schema canónico; `npm run test:migrations`.
+1. **Migración:** `npm run dbmate up` (`NNNN_home_editable.sql`, siguiente libre al mergear; main hoy `0023`) en la BD; verificar `db/schema.sql` y el schema canónico; `npm run test:migrations`.
 2. **Seed (una vez):** `npm run seed:home-editable` con `DATABASE_URL`; es idempotente; no pisa ediciones; crea v1/v2. Si la DB ya tiene versiones de `home`, no hace nada.
 3. **Env:** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (server); `CLOUDINARY_CLOUD_NAME` público para el upload directo. Sin secreto → solo enlace HTTPS. `store_settings.support_whatsapp` se configura en `/admin/configuracion` (no en el seed).
 4. **Deploy:** el layout lee la publicada (cache tag); el primer request tras publicar invalida; smoke: `/` (secciones/chrome), `/admin/home`, preview, historial, `/catalogo`/`/checkout`/`/pedido` con chrome único, BOB/USD.
@@ -506,9 +514,9 @@ Medición base de `explore.md`: home actual **18–26** consultas típicas (10 m
 
 ## Supuestos y no verificado
 
-- **Verificado:** tablas/índices baseline; 11 páginas de `(shop)` con chrome (22 callers); `is_featured` tope 8; `PriceSlot`/resolver; `store_settings` E.164; `CLOUDINARY_CLOUD_NAME` en el catálogo; `cacheComponents` no está en el repo (removido); no hay filas de `home`; `page_versions.content` sin uso.
-- **Asumido:** Cloudinary tendrá `API_KEY`/`API_SECRET` en el deploy (si no, la subida queda deshabilitada, no se inventa); la DB de producción tendrá categorías/productos reales (el seed no los inventa); el DEV acepta el no-store en `/` (costo de performance de D6); el correo se coordina con `plantillas-correo` al mergear.
-- **No verificado / no se inventa:** cantidad real de destacados en producción; tráfico/p95 real; credenciales Cloudinary; contenido de las páginas legales (`none` en el seed hasta que existan); si el CDN respeta `no-store` (se testea). Cualquier dato faltante queda `null`/`none`, nunca un valor plausible.
+- **Verificado:** tablas/índices baseline; 11 páginas de `(shop)` con chrome (22 callers); `is_featured` tope 8; `PriceSlot`/resolver; `store_settings.support_whatsapp` **ya existe** con E.164 (`db/schema.sql:1234`, `:1237`; R6); `CLOUDINARY_CLOUD_NAME` en el catálogo; `cacheComponents` no está en el repo (removido); no hay filas de `home`; `page_versions.content` sin uso; `specs/plantillas-correo` y `specs/paginas-html` existen y la reconciliación fijó dueños/consumos (R1–R4).
+- **Asumido:** Cloudinary tendrá `API_KEY`/`API_SECRET` en el deploy (si no, la subida queda deshabilitada, no se inventa); la DB de producción tendrá categorías/productos reales (el seed no los inventa); el DEV acepta el no-store en `/` (costo de performance de D6); el correo y `paginas-html` se coordinan vía helper/contrato de reconciliación (plantillas-correo ya en `main`).
+- **No verificado / no se inventa:** cantidad real de destacados en producción; tráfico/p95 real; credenciales Cloudinary; contenido de las páginas legales (el seed no las inventa; el helper decide visibilidad y `none`/oculto si no hay publicadas); si el CDN respeta `no-store` (se testea). Cualquier dato faltante queda `null`/`none`, nunca un valor plausible.
 
 ## Evidencia
 
@@ -522,4 +530,4 @@ Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
 
-Aprobado por dev: 2026-12-13 sha256:d09f16ccc5b0
+Aprobado por dev: 2026-12-14 sha256:d894a54ed677

@@ -552,7 +552,17 @@ type FxRateRow = { id: string; rate: string; note: string | null; created_at: st
 
 Ver `specs/admin-core/tasks.md`. Resumen: helper `maskEmail` → productos (data → UI) → clientes (lectura → moderación) → verificación de pricing/audiencia → FX → evidencia EXPLAIN → gates. **No sellar.**
 
-Aprobado por dev: 2026-12-13 sha256:8c945a41d84d
+## Enmiendas (reconciliación 2026-12-14)
+
+> Se registran las enmiendas ya descritas por `specs/paginas-html` y `specs/home-editable` (R8), sin agregar contrato nuevo. Re-sello autorizado por escrito por el dev.
+
+| Origen | Sección / línea afectada | Enmienda |
+|---|---|---|
+| `specs/paginas-html` | `:367` (XSS), `:176`/`:246` (campos), `:26` (pantallas/nav) | Excepción acotada al sink `SanitizedHtml`; `descriptionHtml` en el drawer; pantalla Páginas + nav. |
+| `specs/home-editable` | lectura admin | Agregar la lectura admin aditiva `searchHomeProducts` (búsqueda global de productos, incl. ocultos, sin cambiar `listProducts`/`listCategories`). |
+
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
+
+Aprobado por dev: 2026-12-14 sha256:bb8a53c92773

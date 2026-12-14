@@ -155,4 +155,13 @@ Gate: PENDIENTE — sellar solo con `node .cursor/scripts/sdd/sdd-gate.mjs appro
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: 2026-12-13 sha256:aaece54378e9
+## Enmiendas (reconciliación 2026-12-14)
+
+> Se registran las enmiendas ya descritas por `specs/paginas-html` y `specs/home-editable` (R8), sin agregar contrato nuevo. Re-sello autorizado por escrito por el dev.
+
+| Origen | Sección / línea afectada | Enmienda |
+|---|---|---|
+| `specs/paginas-html` | `:27`, `:63` | Los links legales dejan de ser `#` y salen de páginas publicadas vía el footer de `home-editable`/helper; "Páginas legales con contenido" sale de Won't. |
+| `specs/home-editable` | chrome/checkout | Sin enmienda de contrato del checkout: el chrome pasa al layout; tests de no regresión de `/checkout` y `/pedido`. (`checkout-ui` sí recibe la enmienda de links legales de `paginas-html`/R2.) |
+
+Aprobado por dev: 2026-12-14 sha256:3e8088e9feb4

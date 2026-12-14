@@ -841,4 +841,15 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 `db/migrations/0001,0004,0005`, `constitution-fases` (nivel 3 + segundo eje),
 `error-contract` (códigos tipados), `database/schema` (orders/payments/refunds).
 
-Aprobado por dev: 2026-12-14 sha256:92bbf02b4499
+## Enmiendas (reconciliación 2026-12-14)
+
+> Se registran las enmiendas ya descritas por `specs/paginas-html` y `specs/home-editable` (R8) y la información de AC-MR-22 indicada en el pedido de reconciliación. Re-sello autorizado por escrito por el dev.
+
+| Origen | Sección / línea afectada | Enmienda |
+|---|---|---|
+| `specs/home-editable` | Paths / D6 / AC-MR-24..27 | Ceder `src/features/shop-home/**`/`data/shop-home*` a `home-editable`; **mantener** D6 y AC-MR-24..27 aplicados al home editable: el `content` no guarda precio/label; el shell no los cachea; `/` al no-store. |
+| `specs/home-editable` + R8 (autorización escrita del dev) | AC-MR-22 | AC-MR-22 se implementó (rama `feat/moneda-ac-mr-22`, aún sin integrar) con `loadOrderCurrencyRail` en `src/features/checkout/lib/order-currency-rail.ts` y la guarda en `create-order.ts` tras la idempotencia y antes de `freezeFxRateToBob`, porque `sellable` de `loadStoreCurrencyConfig` mezcla riel y FX y convertiría "riel ON sin tasa" (503 `FX_RATE_MISSING`, AC-MR-11) en 422. |
+
+> **Re-sello:** se respeta la nota histórica de la spec (el sellado lo hace el DEV con `sdd-gate approve`); la autorización escrita del dev para esta reconciliación 2026-12-14 habilita ejecutar `node .cursor/scripts/sdd/sdd-gate approve specs/moneda-region` sobre este cuerpo enmendado.
+
+Aprobado por dev: 2026-12-14 sha256:cd794c518d1e

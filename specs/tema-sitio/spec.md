@@ -62,7 +62,7 @@ Hoy la identidad visual del sitio está **cementada en dos archivos** y solo se 
 | Trigger `forbid_mutation()` existente | **Verificado** | `schema.sql:40` |
 | `storefront_pages`/`page_versions` existen sin uso | **Verificado** | `schema.sql:711-723,1187-1193` + `rg` en `src/` = 0 |
 | Ratios de contraste del default | **Verificado por cálculo** | Fórmula WCAG sobre los 9 hex; ±0.01 declarado en AC-TEMA-7 |
-| `0022` reservada por `plantillas-correo` | **Asumido (declarado)** | Esa spec vive en otro worktree y **no** está mergeada acá; el número de migración sigue siendo libre para dbmate si no se mergea |
+| Numeración de migración (R5) | **Verificado** | `main` hoy llega a `0023` (`0022_default_currency.sql`, `0023_email_templates.sql`); esta feature usa `NNNN_site_theme.sql`, **siguiente libre al mergear**; los tests calculan la última migración y no asumen número |
 | Invalidación de caché entre réplicas | **NO VERIFICADO** | `runtime/topology.md` no declara réplicas ⇒ deuda §16.5 |
 | Comportamiento de `themeColor` en streaming | **NO VERIFICADO** | No se mide; deuda §16.7 |
 | Color real del badge compuesto en runtime | **Verificado por cálculo (2.86)** | Derivado de `bg-action/15`; no se emite como token |
@@ -83,10 +83,10 @@ El pedido **no** trae intervalo, latencia ni SLA. La única promesa temporal es 
 |---|---|---|---|
 | **D1** | Tokens editables: **exactamente los 9** de `globals.css:2-10` (`brand #000295`, `bg #0B0F19`, `surface #151c2b`, `text #FFFFFF`, `muted #94aeb8`, `action #2563EB`, `success #34d399`, `warning #fbbf24`, `danger #f87171`). Nombres **no** cambian. Elevación/sombras/gradientes fuera (derivados). | El nombre del token es el contrato con 618 consumidores; tocarlo es cambio de contrato. Sombras no son color y no tienen par de contraste. | Exponer `--elevation-*` (sin par de contraste posible → guarda vacía) o tokens nuevos (ampliar identidad sin pedido). |
 | **D2** | Fuentes: lista cerrada de **3**, todas `next/font/google` self-hosted en build: `sora` (default), `inter`, `manrope`. Import en `layout.tsx` con `variable` `--font-sora/--font-inter/--font-manrope`; Sora conserva 400/600/700 y `preload: true`; alternativas mismos pesos, `preload: false`, `display: "swap"`. El admin elige la **clave**; no sube fuentes ni pasa URL/CSS. Agregar una fuente = código + CHECK de BD + bundle. | `next/font` self-hostea en build (doc `font.md:11-13`): todas las candidatas se empaquetan, el admin solo elige entre ellas. Los pesos son los que el sistema ya usa (400/600/700). | Fuentes arbitrarias por URL (SSRF/privacidad/FOIT), o subset dinámico (bundle impredecible). |
-| **D3** | Persistencia: migración **`0023_site_theme.sql`** (0022 reservada por `specs/plantillas-correo`, en vuelo; si no se mergea, el hueco es válido para dbmate). Tabla singleton `site_theme` + historial append-only `site_theme_versions`. La fila activa **siempre es válida**; `is_active=false` ⇒ tema por defecto. Reset guarda defaults + `sora` + `is_active=false` + `version+1`. | Mismo patrón que `store_settings` (`id boolean PK CHECK (id)`) y el de `specs/plantillas-correo` (activa + historial con `forbid_mutation()` + grants; esa spec vive en otro worktree y sus tablas `email_*` **no** existen en esta rama). Dedicated tables > reuso: dan trigger/grants propios. | Reusar `storefront_pages`/`page_versions` (existen **sin uso**, `schema.sql:711-723,1187-1193`): `status draft/published/archived` + `content jsonb` no expresan el CHECK por columna ni el trigger de historial, y su `DELETE` no está restringido. |
+| **D3** | Persistencia: migración **`NNNN_site_theme.sql`** (siguiente libre al mergear; `main` hoy llega a `0023`; R5). Tabla singleton `site_theme` + historial append-only `site_theme_versions`. La fila activa **siempre es válida**; `is_active=false` ⇒ tema por defecto. Reset guarda defaults + `sora` + `is_active=false` + `version+1`. | Mismo patrón que `store_settings` (`id boolean PK CHECK (id)`) y el de `specs/plantillas-correo` (ya en `main`, migración `0023_email_templates.sql`: activa + historial con `forbid_mutation()` + grants). Dedicated tables > reuso: dan trigger/grants propios. | Reusar `storefront_pages`/`page_versions` (existen **sin uso**, `schema.sql:711-723,1187-1193`): `status draft/published/archived` + `content jsonb` no expresan el CHECK por columna ni el trigger de historial, y su `DELETE` no está restringido. |
 | **D4** | Emisión SSR: el tema activo se emite como **`style` inline en `<html>`** con las 9 custom properties `--color-*` y `--font-site: var(--font-<clave>)`. Si el tema es default (sin fila o `is_active=false`) **no se emite style** (HTML idéntico al actual). Prohibido `<style>`, `dangerouslySetInnerHTML`, CSS/fuente arbitraria. `globals.css` pasa a `@theme inline --font-sans: var(--font-site)` + `:root { --font-site: var(--font-sora) }`. `layout.tsx` reemplaza `export const viewport` por `generateViewport` async con `themeColor` = bg activo (default `#0B0F19`). | `style` en `<html>` llega en el primer byte → **sin flash**; los valores ya están validados y el mapa de fuente es cerrado. `generateViewport` es la única API válida: no se puede exportar `viewport` y `generateViewport` a la vez (doc `generate-viewport.md:17-19`). | `<style>` con texto interpolado (superficie de inyección), o clase por tema precompilada (N temas × rebuild). |
 | **D5** | Caché: `getActiveTheme()` con `unstable_cache` (Next 16) y tag **`site:theme`**; publish/restore/reset invalidan con `revalidateTag("site:theme", { expire: 0 })` **después del COMMIT**. Si la lectura de BD falla → default + log del fallo (modo degradado deliberado, **nunca 500** por un valor cosmético). `unstable_cache` es por instancia: con >1 réplica la invalidación entre réplicas **no está verificada** (deuda con trigger). | Evita una query por request en el path de **todas** las páginas (pool `max:5`, host compartido). `revalidateTag(tag, { expire })` es la firma de 16 (verificado en `next/dist/server/web/spec-extension/revalidate.d.ts`). | Leer la BD en cada render (1 query extra global, sin medir) o `revalidate: 30` (hasta 30 s de tema viejo con publish reciente). |
-| **D6** | Contraste: **fuente única de pares y umbrales**. **4.5:1** para `text/bg`, `text/surface`, `muted/bg`, `muted/surface`, `text/action`, `text/brand` (éste **es** el par de `::selection`). **3.0:1** para `action/bg`, `action/surface`, `success/bg`, `success/surface`, `warning/bg`, `warning/surface`, `danger/bg`, `danger/surface`. Excluido el compuesto `bg-action/15` (derivado). Medición WCAG 2.x sRGB; ratio redondeado a 2 decimales; **pasa si `ratio2 ≥ umbral`** → borde falsable 4.50 pasa / 4.49 falla. **Ajuste declarado sobre el texto original de D6:** el `−0.01` se materializa como granularidad del redondeo (crudo 4.496 → 4.50 pasa; 4.494 → 4.49 falla), **no** como tolerancia contra el umbral: con tolerancia 4.49 pasaría y el borde pedido dejaría de ser falsable. | Umbral por **rol** (texto 4.5, acento/UI 3.0) es lo que permite que el default pase sus pares exigidos sin cambiar la paleta. 14 pares únicos (15 entradas: `text/selection` ≡ `text/brand`). | Un único umbral 4.5: bloquearía el default (3.71/3.30) y rompería "reset = actual". |
+| **D6 (R7)** | Contraste: **fuente única de pares y umbrales**. **4.5:1** para todos los pares de **texto**: `text/bg`, `text/surface`, `muted/bg`, `muted/surface`, `text/action`, `text/brand` (= `::selection`), `action/bg`, `action/surface` (links/acción como texto), `success/bg`, `success/surface`, `warning/bg`, `warning/surface`, `danger/bg`, `danger/surface`; **3.0:1 solo para UI no-texto real** (bordes, íconos) en comprobación separada. Medición WCAG 2.x sRGB; ratio redondeado a 2 decimales; **pasa si `ratio2 ≥ umbral`** → borde falsable 4.50 pasa / 4.49 falla. **R7:** el default actual falla `action/bg` (3.71) y `action/surface` (3.30); el candidato más cercano que cumple 4.5 en ambos es `#2782f1`, pero rompe `text/action` (3.78) y el badge compuesto no cierra (<4.5); opciones sin decidir en §16 / `Q-TEMA-CONTRAST-01`. | Umbral de texto 4.5 por R7; 3.0 no habilita texto, solo bordes/íconos. 14 pares únicos de texto (15 entradas: `text/selection` ≡ `text/brand`). | Un único umbral 4.5 sin tocar el default contradice "reset = actual" (default falla 2 pares de texto); se deja como bloqueo explícito. |
 | **D7** | Códigos nuevos en `src/lib/errors/codes.ts` (+ `ERROR_HTTP_STATUS` + `DEFAULT_TITLES`): `THEME_INVALID` 422 (shape/hex/fuente/llave extra/CSS inyectado), `THEME_CONTRAST_FAILED` 422 (con `fields` por par), `THEME_CONFLICT` 409, `THEME_VERSION_NOT_FOUND` 404. **Ajuste declarado:** `currentVersion` **no** viaja en el error — `ActionErrorShape` es `{ok:false,error:{code,correlationId,fields?}}` (`src/lib/errors/action-error.ts:3-7`) y no tiene campo para eso; va al `detail` del log y la UI **refetchea** (D9). No se reusa `CATALOG_CONFLICT`. 401/403/429 salen del orquestador. | El code es el contrato; el catálogo de textos vive en `codes.ts` (ya centralizado, `defaultTitleForCode:321`). | Reusar `CATALOG_CONFLICT`/`SETTINGS_INVALID` (el cliente haría `switch` sobre un código de otro dominio). |
 | **D8** | Orquestación: se reusa **`runAdminMutation` tal cual** (sesión → rol → rate limit → precheck → Zod → TX{mutación+audit} → invalidar). **No** cambia `AdminDeps` (`admin-mutation.ts:30-38`) ni `CatalogInvalidationKind`; el `MutationSpec.invalidate` va en **`null`** y la action llama `revalidateTag` después de `ok`. El precheck (función pura) valida shape con `themeSchema.safeParse` + contraste; el Zod del orquestador es 2.ª barrera. Lógica testeable sin `next/headers`. | Blast radius de `runAdminMutation` = 129 símbolos/59 archivos (explore): se usa, no se modifica. `invalidate: null` ya es el patrón de settings (`application/config.ts:74`). | `runAdminAction` (no existe en `main`; es de `specs/plantillas-correo`) o tocar la firma del orquestador. |
 | **D9** | Superficie: ruta nueva **`/admin/tema`** (RSC + islas cliente) + ítem en `NAV_ITEMS` (`admin-sidebar.tsx:29-86`). Editor de 9 colores (texto hex + color picker), select de 3 fuentes, **panel de vista previa** que cubre todos los pares, tabla de ratios pass/fail **en vivo**, Publicar deshabilitado con error, historial (últimas 50) con Restaurar, Reset con confirmación. El preview usa **las mismas funciones puras** que el servidor (`themeToCssVars`/`validateThemeDraft`); no persiste ni afecta otras requests. En 409: refetch + mensaje, sin sobrescribir a ciegas. | Un solo artefacto de validación (front y back) evita "el preview aprobó y el server rechazó". | Preview por endpoint (I/O extra en el orquestador) o iframe del sitio real (caro y filtrable). |
@@ -103,7 +103,7 @@ El pedido **no** trae intervalo, latencia ni SLA. La única promesa temporal es 
 ## 4. Alcance (MoSCoW)
 
 ### Must
-- Migración `0023_site_theme.sql` (`site_theme` + `site_theme_versions` + trigger + grants) y `schema.sql` regenerado.
+- Migración `NNNN_site_theme.sql` (`site_theme` + `site_theme_versions` + trigger + grants) y `schema.sql` regenerado.
 - `src/lib/theme/**`: tokens/defaults, validación (shape+hex+fuente), contraste (14 pares), emisión (`themeToCssVars`/`buildThemeStyle`), lector cacheado con modo degradado, tag única.
 - Emisión SSR en `src/app/layout.tsx` + `globals.css` (`--font-site`, `@theme inline`), `generateViewport` dinámico.
 - Admin: datos (`data/theme.ts`), aplicación (`application/theme.ts`), 5 actions, ruta `/admin/tema`, editor + preview + ratios en vivo + historial (50) + restore + reset, ítem de nav.
@@ -142,7 +142,7 @@ El pedido **no** trae intervalo, latencia ni SLA. La única promesa temporal es 
 - `src/app/layout.tsx`
 - `src/app/globals.css`
 - `src/lib/errors/codes.ts`
-- `db/migrations/0023_site_theme.sql`
+- `db/migrations/NNNN_site_theme.sql`
 - `.cursor/skills/database/schema/schema.sql`
 - `tests/admin/**`
 - `tests/theme/**`
@@ -156,7 +156,7 @@ El pedido **no** trae intervalo, latencia ni SLA. La única promesa temporal es 
 >
 > **Archivos fuera del diff aunque el feature los "mencione":** `emails/**`, `src/proxy.ts`, `next.config.ts`, `Dockerfile*`, `.cursor/sdd.paths.json` y `schema.sql` raíz. No se listan como globs para no invitar diffs que la constitución prohíbe en esta fase.
 
-## 6. Modelo de datos (contrato de la migración `0023_site_theme.sql`)
+## 6. Modelo de datos (contrato de la migración `NNNN_site_theme.sql`)
 
 ### `site_theme` — fila activa (singleton, editable)
 | Columna | Tipo | Regla |
@@ -266,22 +266,23 @@ Todas devuelven `ActionResult<T>` = `{ ok: true; data: T } | { ok: false; error:
 - `FONT_KEYS` = `['sora','inter','manrope']`; `fontKey` se compara **case-sensitive** (no se normaliza: la clave es contrato).
 
 ### 8.2 Tabla de pares y umbrales (fuente única `CONTRAST_PAIRS`)
-| Par (fg/bg) | Umbral | Ratio del default (medido) | Estado |
-|---|---|---|---|
-| `text/bg` | 4.5 | 19.15 | ✅ |
-| `text/surface` | 4.5 | 17.03 | ✅ |
-| `muted/bg` | 4.5 | 8.21 | ✅ |
-| `muted/surface` | 4.5 | 7.30 | ✅ |
-| `text/action` | 4.5 | 5.17 | ✅ |
-| `text/brand` (= `::selection`) | 4.5 | 14.56 | ✅ |
-| `action/bg` | 3.0 | 3.71 | ✅ |
-| `action/surface` | 3.0 | 3.30 | ✅ |
-| `success/bg` · `success/surface` | 3.0 | 9.96 · 8.86 | ✅ |
-| `warning/bg` · `warning/surface` | 3.0 | 11.47 · 10.20 | ✅ |
-| `danger/bg` · `danger/surface` | 3.0 | 6.92 · 6.16 | ✅ |
+| Par (fg/bg) | Umbral texto (R7) | Ratio del default (medido) | Ratio con candidato `#2782f1` | Estado default |
+|---|---|---|---|---|
+| `text/bg` | 4.5 | 19.15 | 19.15 | ✅ |
+| `text/surface` | 4.5 | 17.03 | 17.03 | ✅ |
+| `muted/bg` | 4.5 | 8.21 | 8.21 | ✅ |
+| `muted/surface` | 4.5 | 7.30 | 7.30 | ✅ |
+| `text/action` | 4.5 | 5.17 | **3.78** | ✅ default / ❌ candidato |
+| `text/brand` (= `::selection`) | 4.5 | 14.56 | 14.56 | ✅ |
+| `action/bg` | 4.5 | **3.71** | 5.06 | ❌ default |
+| `action/surface` | 4.5 | **3.30** | 4.50 | ❌ default |
+| `success/bg` · `success/surface` | 4.5 | 9.96 · 8.86 | 9.96 · 8.86 | ✅ |
+| `warning/bg` · `warning/surface` | 4.5 | 11.47 · 10.20 | 11.47 · 10.20 | ✅ |
+| `danger/bg` · `danger/surface` | 4.5 | 6.92 · 6.16 | 6.92 · 6.16 | ✅ |
 
-14 pares únicos (D6 lista 15 entradas; `text/selection(brand)` es el mismo par que `text/brand` — mismo cálculo, un solo registro). Medición: luminancia relativa WCAG 2.x sRGB (`x ≤ 0.04045 ? x/12.92 : ((x+0.055)/1.055)^2.4`), `ratio = (Lmax+0.05)/(Lmin+0.05)`, `ratio2 = round(ratio, 2)`, **pass ⇔ `ratio2 ≥ umbral`**.
-**Excluido y declarado:** el compuesto `bg-action/15` sobre `surface` con `text-action` (2.86, medido) — es derivado por `color-mix(in oklab, …)` en el CSS compilado, no un par de tokens; va a deuda (§17).
+14 pares únicos de texto, todos con umbral 4.5 (D6 lista 15 entradas; `text/selection(brand)` es el mismo par que `text/brand` — mismo cálculo, un solo registro). El 3.0 queda solo para UI no-texto real (bordes/íconos), sin habilitar texto. Medición: luminancia relativa WCAG 2.x sRGB (`x ≤ 0.04045 ? x/12.92 : ((x+0.055)/1.055)^2.4`), `ratio = (Lmax+0.05)/(Lmin+0.05)`, `ratio2 = round(ratio, 2)`, **pass ⇔ `ratio2 ≥ umbral`**.
+**R7 — cálculo y bloqueo (sin decidir default):** el color `action` más cercano a `#2563EB` que cumple 4.5 sobre `bg` y `surface` es **`#2782f1`** (antes **`#2563EB`**; distancia RGB 31.64; `#2582f1` solo pasaría con redondeo a 2 decimales crudo 4.4951 → 4.50). Con `#2782f1`: `action/bg` = 5.06 y `action/surface` = 4.50, pero `text/action` cae de 5.17 a **3.78** y el badge compuesto `bg-action/15` + `text-action` sobre `surface` queda en **3.75** (4.32 sobre `bg`; sRGB; oklab ≈ 3.80 / 4.41) — ambos por debajo de 4.5. Además, con un único token `action` y `text=#FFFFFF` es imposible satisfacer a la vez `text/action ≥ 4.5` (L_action ≤ 0.1833) y `action/surface ≥ 4.5` sobre `surface=#151c2b` (L_action ≥ 0.2274). **No se decide el color/default ni se toca el badge en esta reconciliación**; opciones en §16 `Q-TEMA-CONTRAST-01`; el default sigue `#2563EB` hasta decisión escrita.
+**Excluido y declarado:** el compuesto `bg-action/15` sobre `surface` con `text-action` (2.86 con default; 3.75 con candidato) — es derivado por `color-mix(in oklab, …)` en el CSS compilado, no un par de tokens; se analiza en R7 y va a deuda (§16/§17).
 
 ### 8.3 Payloads inválidos (tabla de verdad de la guarda)
 | Payload | Resultado | Escritura |
@@ -317,6 +318,7 @@ Dos barreras: **precheck** (puro, devuelve el código semántico) y **Zod** del 
 - **Nav:** ítem "Tema del sitio" en `NAV_ITEMS` (`admin-sidebar.tsx:29-86`) con `aria-current` ya implementado (`:120`).
 - **Editor:** 9 filas (una por token) con `<label>` real asociado, input de texto hex (`aria-describedby` con ayuda del rol y el error) + `input type="color"` que **escribe** en el mismo estado; select de fuente con las 3 claves; contador/estado por fila.
 - **Preview:** panel con una muestra que **cubre todos los pares** (texto, superficie, muted, botón `text/action`, link `action/bg`, badge de estado, `::selection` simulado) construido con `themeToCssVars` aplicado a un contenedor local (style scopeado al panel, no al documento) — mismas funciones puras que el server, sin persistir.
+- **Lectura de `?preview=` sin volver dinámico el layout raíz (R7):** `src/app/layout.tsx` **no** lee `searchParams` ni `cookies`/`headers` para el tema; el preview del editor es el panel client-side de `/admin/tema` (arriba), no un `?preview=` en rutas públicas. Si design pide preview de rutas reales, debe ser una **ruta de preview propia** (p. ej. route group dedicado `(preview)` con su propio layout `force-dynamic`/lectura de borrador), nunca un query param o cookie leído por el root layout. Si la spec no lo resuelve, queda como pregunta de design nombrada **`Q-TEMA-PREVIEW-01`** (§16).
 - **Tabla de ratios:** 14 filas `par | ratio | umbral | pass/fail`, reactiva al tipeo, calculada con `evaluateContrast` (misma fuente que valida el server). Los pares que fallan marcan el botón Publicar como `disabled` y anuncian el motivo.
 - **Historial:** últimas 50 versiones (`version`, `created_at`, actor, `change_kind`, `restored_from_version`), con "Restaurar" por fila (confirmación) — restaurar **crea** versión nueva.
 - **Reset:** botón "Volver al tema por defecto" con confirmación explícita (dialog nativo/semántico, foco atrapado y devuelto — `accessibility.md`).
@@ -402,9 +404,9 @@ Dos barreras: **precheck** (puro, devuelve el código semántico) y **Zod** del 
 2. **AC-TEMA-2 (paridad del default).** Un test **parsea** `src/app/globals.css`, extrae los 9 `--color-*` de `:root` y compara con `THEME_DEFAULTS` (comparación case-insensitive; `THEME_DEFAULTS` conserva el literal exacto, incluido `#0B0F19`). Divergencia ⇒ rojo. `THEME_DEFAULTS` es la única fuente (grep: el editor y el reset la importan; ningún hex de token duplicado en `features/admin/**`). *Unit + estructural.*
 3. **AC-TEMA-3 (hex válido y normalización).** `#aabbcc` guarda `#aabbcc`; `#AABBCC` guarda `#aabbcc`; se rechazan `#abc`, `#aabbccdd`, `aabbcc`, `rgb(0,0,0)`, `hsl(0 0% 0%)`, `red`, `""`, `" "`. Rechazo ⇒ 422 `THEME_INVALID`, `fields` con la clave del token, **sin** fila nueva ni audit. *Unit + PG.*
 4. **AC-TEMA-4 (CSS inyectado).** `#000295;background:url(//evil)`, `#000}</style><script>alert(1)</script>`, `url(javascript:alert(1))`, `expression(alert(1))` ⇒ 422 `THEME_INVALID` y 0 escrituras; el `CHECK` de la BD rechaza el mismo valor si se inserta por SQL directo (test PG: `INSERT` con `'#000;'` ⇒ error de constraint). El HTML emitido con un tema válido **no** contiene `<style` ni `</script`. *Unit + PG + estructural.*
-5. **AC-TEMA-5 (contraste: pares y bordes).** `CONTRAST_PAIRS` expone los 14 pares de §8.2 con su umbral; `evaluateContrast` devuelve 14 resultados. Con fixtures calibrados: un par que mide `4.50` **pasa** y uno que mide `4.49` **falla** (umbral 4.5); `3.00` pasa y `2.99` falla (umbral 3.0). El redondeo es a 2 decimales y el pass es `ratio2 ≥ umbral`. *Unit.*
+5. **AC-TEMA-5 (contraste: pares y bordes).** `CONTRAST_PAIRS` expone los 14 pares de texto de §8.2 con umbral **4.5**; `evaluateContrast` devuelve 14 resultados. Con fixtures calibrados: un par de texto que mide `4.50` **pasa** y uno que mide `4.49` **falla** (umbral 4.5). El umbral **3.0** aplica solo a la comprobación de UI no-texto real (bordes/íconos): `3.00` pasa y `2.99` falla; no habilita ningún par de texto. El redondeo es a 2 decimales y el pass es `ratio2 ≥ umbral`. *Unit.*
 6. **AC-TEMA-6 (contraste bloquea guardar).** Publicar con `text:#767c78` (ratio 4.49 vs `bg`) ⇒ 422 `THEME_CONTRAST_FAILED`, `fields` contiene `"text/bg"`, la versión vigente **no cambia**, 0 filas nuevas, 0 audit. Un tema que falla 3 pares devuelve los 3 en `fields` (nunca solo el primero). *PG.*
-7. **AC-TEMA-7 (el default pasa la guarda).** `evaluateContrast(THEME_DEFAULTS)` ⇒ 14/14 pass, con los ratios medidos `19.15 / 17.03 / 8.21 / 7.30 / 5.17 / 14.56 / 3.71 / 3.30 / 9.96 / 8.86 / 11.47 / 10.20 / 6.92 / 6.16` (±0.01). Publicar exactamente el default ⇒ 200 (pasa la guarda). *Unit + PG.*
+7. **AC-TEMA-7 (default y bloqueo R7).** Con umbral de texto 4.5, `evaluateContrast(THEME_DEFAULTS)` devuelve **12/14 pass** y falla `action/bg` (3.71) y `action/surface` (3.30); los ratios medidos de los 14 pares son `19.15 / 17.03 / 8.21 / 7.30 / 5.17 / 14.56 / 3.71 / 3.30 / 9.96 / 8.86 / 11.47 / 10.20 / 6.92 / 6.16` (±0.01). El candidato `#2782f1` mide `action/bg` 5.06 y `action/surface` 4.50, pero `text/action` 3.78 y badge compuesto 3.75 (<4.5). **No se cambia el default ni se publica el default como "pasa" en silencio:** el AC queda bloqueado por la pregunta abierta `Q-TEMA-CONTRAST-01` (§16; opciones sin decidir) hasta que el dev elija; ningún test puede afirmar 14/14 con `#2563EB` ni con el reemplazo propuesto sin definir el tratamiento de `text/action`/badge. *Unit + PG (bloqueado).*
 8. **AC-TEMA-8 (fuente de lista cerrada).** `fontKey` fuera de `{sora,inter,manrope}` (incluye `"Sora"`, `"roboto"`, `"inter, serif"`, `"var(--x)"`) ⇒ 422 `THEME_INVALID`. Payload con `fontUrl`/`fontCss`/`css`/`html` ⇒ 422 sin escritura. Test de contrato: `FONT_KEYS` (Zod) = CHECK de la migración (parseado del `.sql`) = variables `--font-*` importadas en `layout.tsx`; los pesos de las 3 son `["400","600","700"]`, `sora.preload === true`, alternativas `preload: false` + `display: "swap"`. *Unit + estructural.*
 9. **AC-TEMA-9 (emisión con tema custom).** `themeToCssVars` devuelve exactamente `--color-{brand,bg,surface,text,muted,action,success,warning,danger}` = los hex guardados y `--font-site: var(--font-<clave>)`; `buildThemeStyle(snapshot activo)` devuelve ese mapa (10 props). `layout.tsx` aplica el mapa como `style` del `<html>` y **no** usa `<style>`, `dangerouslySetInnerHTML` ni `<link>` a fuentes. *Unit + estructural.*
 10. **AC-TEMA-10 (default sin estilo).** `buildThemeStyle(null)` y `buildThemeStyle({...isActive:false})` ⇒ `undefined`; con snapshot default el `<html>` se renderiza **sin** atributo `style` (HTML byte-equivalente al actual para ese elemento). Test estructural: el layout pasa el resultado directo a `style` (sin fallback a string vacío/`"undefined"`). *Unit + manual (HTML emitido).*
@@ -416,7 +418,7 @@ Dos barreras: **precheck** (puro, devuelve el código semántico) y **Zod** del 
 16. **AC-TEMA-16 (restore).** Restaurar la versión 1 cuando la vigente es 3 ⇒ vigente = v4 con los valores **de v1** (no los actuales), historial v4 `change_kind='restore'`, `restored_from_version=1`; las filas 1–3 quedan intactas (hash de contenido idéntico). Versión inexistente (99) ⇒ `THEME_VERSION_NOT_FOUND` 404 sin escritura. Restaurar la versión vigente crea una versión nueva idéntica (permitido, sin caso especial). *PG.*
 17. **AC-TEMA-17 (reset).** Reset ⇒ fila con los 9 defaults + `sora`, `is_active=false`, `version+1`, historial `change_kind='reset'` con los defaults; `buildThemeStyle` ⇒ `undefined` (la emisión vuelve a "sin style"); el historial previo se conserva. Reset estando ya en default y con `expectedVersion` correcto ⇒ **no-op 200** (`noop: true`): sin bump y sin fila de historial; el audit del intento (`site_theme.reset`, `before=after`) queda registrado (el orquestador audita la action), y la UI deshabilita el botón en `source=default`. Reset con `expectedVersion` viejo ⇒ 409. *PG.*
 18. **AC-TEMA-18 (historial inmutable).** Como rol de app, `UPDATE site_theme_versions` y `DELETE FROM site_theme_versions` fallan (trigger `forbid_mutation()` y/o `insufficient_privilege`); `SELECT/INSERT` funcionan; `site_theme` acepta `UPDATE` y **no** `DELETE`. `ALLOWLIST_DELETE` de `pg-grants.test.mjs` sin cambios y el test verde. *PG + `test:pg-grants`.*
-19. **AC-TEMA-19 (migración).** `0023_site_theme.sql` tiene `-- migrate:up`/`-- migrate:down`; `dbmate up` sobre BD limpia crea las 2 tablas + CHECKs + trigger + grants, y `dbmate down` las elimina sin residuos; correr `up` dos veces sobre el mismo esquema no falla por idempotencia del historial de dbmate. `schema.sql` regenerado contiene `site_theme`, `site_theme_versions`, el trigger y los CHECK (assert textual de los nombres). `npm run test:migrations` verde. *PG gated + estructural.*
+19. **AC-TEMA-19 (migración).** `NNNN_site_theme.sql` (siguiente libre al mergear; `main` hoy llega a `0023`; R5) tiene `-- migrate:up`/`-- migrate:down`; `dbmate up` sobre BD limpia crea las 2 tablas + CHECKs + trigger + grants, y `dbmate down` las elimina sin residuos; correr `up` dos veces sobre el mismo esquema no falla por idempotencia del historial de dbmate. `schema.sql` regenerado contiene `site_theme`, `site_theme_versions`, el trigger y los CHECK (assert textual de los nombres). `tests/theme/schema.test.ts` **calcula** dinámicamente el número de la última migración (no asume `0024` ni otro fijo) y valida que la migración de tema es la siguiente libre. `npm run test:migrations` verde. *PG gated + estructural.*
 20. **AC-TEMA-20 (caché + invalidación).** El lector importa `SITE_THEME_TAG` y lo pasa en `tags` de `unstable_cache`; las 3 actions mutantes llaman `revalidateTag(SITE_THEME_TAG, { expire: 0 })` **después** del `ok` (test estructural sobre el source: constante única + llamada presente + no dentro del `mutate`). El tag es literal `"site:theme"` en un solo archivo. En `next build && next start`, publicar y pedir `/` (y una ruta estática) devuelve el tema nuevo; `_not-found` se documenta como excepción cosmética. *Estructural + manual en `verify` (el cache de Next no corre en `node --test`).*
 21. **AC-TEMA-21 (modo degradado).** Con un reader que rechaza, `getActiveThemeSafe()` devuelve `null` (⇒ tema default), **no** lanza, y emite **un** log `site_theme.read.failed` con `correlationId` y sin valores del tema; el fallo **no** queda cacheado (segunda llamada vuelve a intentar). *Unit con inyección del reader.*
 22. **AC-TEMA-22 (authz 401/403).** Las 5 actions están en `AUTHZ_MATRIX` y el test estructural sigue verde (sin huérfanas). Sin sesión ⇒ 401 `UNAUTHENTICATED` y 0 escrituras/audit; sesión `customer` o `reseller` ⇒ 403 `FORBIDDEN` y 0 escrituras; `/admin/tema` sin sesión redirige a `/login` y con rol no-admin a `/`. Ninguna decisión de authz en cliente. *PG + estructural.*
@@ -440,31 +442,45 @@ Dos barreras: **precheck** (puro, devuelve el código semántico) y **Zod** del 
 | `specs/_done/product-detail` | **Sin enmienda**: solo prohíbe tocar `layout/globals` en **su** diff; el contrato de nombres de token no cambia. | `:68`, `:96` | — |
 | `specs/_done/cart-view` | **Sin enmienda**: solo prohíbe editar `globals.css` en su diff (la utilidad `lg:grid-cols-[1fr_380px]` sigue presente). | `:87`, `:119`, `:222` | — |
 | `specs/_done/category-listing` | **Sin enmienda**: prohíbe modificar `layout/globals` en su diff. | `:33` | — |
-| `specs/plantillas-correo` (en vuelo, **no** mergeada; vive en `/root/proyectos/playnex-plantillas-correo`) | **Sin enmienda**: no existe en esta rama. Confirma que la paleta de correo es **fija y separada** (`emails/lib/email-brand.ts`) y reserva `0022`; si no se mergea, `0022` queda libre y `0023` sigue siendo válido. | — | — |
+| `specs/plantillas-correo` (ya en `main`, migración `0023_email_templates.sql`) | **Sin enmienda propia de tema**: la paleta de correo es **fija y separada** (`emails/lib/email-brand.ts`); su migración ya ocupa `0023`, por lo que el tema usa `NNNN_site_theme.sql` (siguiente libre al mergear, R5). | — | — |
 
 ## 16. Deuda explícita y pedido incompleto
 
-### 🛑 El pedido tal cual deja deuda
+### 🛑 El pedido tal cual deja deuda (R7: contraste de texto)
 
 ```
 🛑 El pedido tal cual deja deuda:
-- Falta / se saltea: el default vigente NO cumple WCAG AA en dos usos reales — `action` como
-  texto de link (3.71 sobre bg, 3.30 sobre surface, umbral 4.5) y el badge compuesto
-  `bg-action/15` + `text-action` (2.86, bajo 3:1). El pedido pide a la vez "AA bloquea guardar"
-  y "reset = tema actual"; con la paleta vigente las dos cosas no se pueden cumplir literal.
-- Costo si seguimos así: el admin puede publicar un tema que "pasa la guarda" y aun así tener
-  links de acción por debajo de AA (el hueco es del default, no del editor); un audit WCAG lo
-  va a marcar.
-- Para cerrarlo bien faltaría: decidir si se sube el `action` del default (cambia la identidad
-  y rompe "reset = actual") o si se acepta el gap con números y trigger.
+- Falta / se saltea: con el umbral de texto 4.5 (R7), el tema por defecto NO cumple:
+  `action/bg` 3.71 y `action/surface` 3.30. El `action` más cercano que cumple 4.5 sobre
+  bg/surface es `#2782f1` (antes `#2563EB`): `action/bg` 5.06 y `action/surface` 4.50, pero
+  rompe `text/action` (5.17 -> 3.78) y el badge compuesto `bg-action/15` sobre surface
+  (2.86 -> 3.75), ambos < 4.5. Con un solo token `action` y `text=#FFFFFF` es imposible
+  cumplir a la vez `text/action >= 4.5` (L_action <= 0.1833) y `action/surface >= 4.5`
+  sobre `#151c2b` (L_action >= 0.2274).
+- Costo si seguimos así: `reset = tema actual` y la guarda 4.5 no pueden ser ambas verdad
+  con los valores vigentes; publicar el default falla o exige una excepción no decidida.
+- Para cerrarlo bien: elegir una opción (sin decisión tomada en esta reconciliación):
+  **Q-TEMA-CONTRAST-01** — (A) cambiar default `action` a `#2782f1` y además cambiar el uso
+  del texto del botón/badge (p. ej. texto oscuro `bg` sobre `action` = 5.06 y fondo de badge
+  distinto; no es solo cambiar el token); (B) separar roles con un token derivado (p. ej.
+  `actionText #2782f1` para links sobre bg/surface, dejando `#2563EB` en botones `text/action`
+  5.17) -> cambia D1/los 9 tokens y ~53 consumidores `text-action`; (C) oscurecer `bg`/`surface`
+  a casi negro para habilitar un `action` en la ventana <=0.1833 -> cambia la identidad de
+  ambos tokens; (D) aceptar deuda explícita y mantener `action` 3.0 como UI no-texto solo si
+  el dev revierte R7 para `action/bg|surface` (no compatible con el texto 4.5 actual).
 ```
 
-**Recomendación (documentada, el dev autorizó no re-preguntar):** **aceptar como deuda explícita** con la guarda por rol de D6. Motivo: (a) el default **sí** pasa los 14 pares exigidos (D6) — la guarda impide **empeorar** cualquier par que toque el admin; (b) cambiar `action` del default contradice el requisito "reset reproduce el actual" y es un cambio de identidad que no pidió nadie; (c) el gap es **preexistente** (hoy el sitio ya está así) y este feature no lo agrava. Trigger de retomada en la tabla siguiente.
+**Recomendación:** ninguna opción elegida (R7: "PARA y reporta opciones sin decidir"); el default `action=#2563EB` y los 14 pares quedan como están hasta decisión escrita del dev. Trigger: bloqueo de `Q-TEMA-CONTRAST-01`.
+
+### Preguntas de design nombradas (reconciliación 2026-12-14)
+
+- **`Q-TEMA-CONTRAST-01` (bloqueante):** opciones A–D del bloque anterior; no se cambia el default, la guarda ni el badge hasta decisión escrita.
+- **`Q-TEMA-PREVIEW-01`:** si se requiere preview de rutas reales, definir una ruta/route group de preview propia (con su propio layout `force-dynamic`) sin que `src/app/layout.tsx` lea `?preview=`/searchParams/cookies; la spec no vuelve dinámico el layout raíz y mantiene el preview client-side scopeado de `/admin/tema`.
 
 ### Deuda (costo · dueño · trigger)
 | # | Ítem | Costo | Dueño | Trigger de retomada |
 |---|---|---|---|---|
-| 1 | Gap AA de `action` como texto (3.71/3.30) y badge compuesto (2.86) | Links de acción no conformes AA en toda la UI (preexistente) | dev / diseño | Próxima revisión de paleta, queja de accesibilidad o auditoría WCAG |
+| 1 | Bloqueo R7 de contraste: default falla `action/bg` (3.71) y `action/surface` (3.30) con umbral texto 4.5; candidato `#2782f1` rompe `text/action` (3.78) y badge (3.75) | Guarda 4.5 y "reset = actual" incompatibles hasta decisión `Q-TEMA-CONTRAST-01`; links/acciones no conformes | dev / diseño | Decisión de `Q-TEMA-CONTRAST-01` (opciones en §16) |
 | 2 | `src/app/layout.tsx` y `src/app/globals.css` **no** son señales de `.cursor/sdd.paths.json` | Un cambio futuro que solo toque esos 2 archivos no exige spec | apply (este ciclo) | Se agregan en el PR de apply, junto al diff que lo justifica |
 | 3 | Sin E2E/render test (runner `--experimental-strip-types`, sin JSX) | La emisión SSR/preview se valida manual; una regresión de atributo no la ve la suite | dev / tooling | Cuando exista runner de render (Playwright/RTL) o al 2.º incidente de emisión |
 | 4 | FOUT de las fuentes alternativas (`display: swap`, `preload: false`) | Parpadeo de tipografía en la 1.ª carga de `inter`/`manrope` | dev | Queja de CLS/percepción o medición de CWV |
@@ -479,7 +495,7 @@ Dos barreras: **precheck** (puro, devuelve el código semántico) y **Zod** del 
 
 **Rollback.**
 - **Código:** revert del PR. La emisión está detrás de "sin fila = comportamiento actual", así que el estado de la BD **no** rompe el código viejo (el layout previo ignora la tabla).
-- **Esquema:** `dbmate down` (`0023`) borra las 2 tablas; es la única parte destructiva y **solo** sobre el tema (no hay cascade a datos de negocio).
+- **Esquema:** `dbmate down` de `NNNN_site_theme.sql` borra las 2 tablas; es la única parte destructiva y **solo** sobre el tema (no hay cascade a datos de negocio).
 - **Operativo (sin deploy):** "Volver al tema por defecto" (`reset`) ⇒ `is_active=false` ⇒ HTML idéntico al original. Es el rollback de negocio y no borra historial.
 
 **Plan escalonado sugerido para el apply (cada paso verificable y reversible en un commit):**
@@ -502,4 +518,4 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias cargadas: [`specs/tema-sitio/explore.md`, `.cursor/rules/constitution.mdc`, `constitution-codigo.mdc`, `constitution-fases.mdc`, `sdd-workflow.mdc`, `project.mdc`, `.cursor/skills/database/SKILL.md` + `database/schema/notes.md` + `database/runtime/topology.md`, `error-contract/SKILL.md`, `nextjs-reference/references/cache-render.md` + `versiones-seguridad.md`, `frontend-reference/references/accessibility.md` + `design-language.md`, `specs/admin/spec.md`, `specs/_done/foundation-scaffold/spec.md`, `specs/plantillas-correo/spec.md` (worktree externo)]
 
-Aprobado por dev: 2026-12-13 sha256:1cc6e32589db
+Aprobado por dev: 2026-12-14 sha256:c12a0c53e730

@@ -483,7 +483,17 @@ DROP INDEX IF EXISTS ix_conversations_admin_keyset;
 
 Ver `specs/admin-soporte/tasks.md`. Resumen: soporte (data → UI → migración) → invitado → A-4 → C-4 → login suspendido → evidencia EXPLAIN → gates. **No sellar.**
 
-Aprobado por dev: 2026-12-13 sha256:9ea82097dd47
+## Enmiendas (reconciliación 2026-12-14)
+
+> Se registran las enmiendas ya descritas por `specs/paginas-html` y `specs/home-editable` (R8), sin agregar contrato nuevo. Re-sello autorizado por escrito por el dev.
+
+| Origen | Sección / línea afectada | Enmienda |
+|---|---|---|
+| `specs/paginas-html` | invariante "sin `dangerouslySetInnerHTML`" | Se acota la excepción al único sink `SanitizedHtml`; el resto del repo sigue sin HTML crudo. |
+| `specs/home-editable` | A-4 | Extender A-4: el footer y los correos consumen `getSupportContact`/helper; `buildWhatsAppHref`/`WHATSAPP_PHONE_NUMBER`/`TU_NUMERO` se eliminan también de `emails/`; el `rg` de verificación incluye `emails/`. |
+
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
+
+Aprobado por dev: 2026-12-14 sha256:0c29dc243f19

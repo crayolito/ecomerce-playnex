@@ -336,4 +336,13 @@ Checkpoint DEV: **PENDIENTE de re-sello** — la enmienda 7 (2026-12-10) cambió
 
 📚 Referencias cargadas: constitution-codigo.mdc, constitution-fases.mdc, frontend-layers.mdc, specs/storefront/explore.md, specs/checkout/spec.md, specs/pagos/spec.md, specs/entrega-chat/spec.md, specs/cuenta/spec.md, src/lib/errors/codes.ts, src/features/checkout/lib/{create-order,ports,order-access,rate-limit,method-matrix}.ts, src/features/payments/lib/{start-payment,create-payment,qr-bob}.ts, db/migrations/{0001_baseline,0004_checkout,0005_pagos}.sql, node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md, src/lib/account/dto/types.ts, src/lib/account/queries/account-summary.ts, src/app/api/orders/[token]/link/route.ts (enmienda 7)
 
-Aprobado por dev: 2026-12-12 sha256:1fc008122b26
+## Enmiendas (reconciliación 2026-12-14)
+
+> Se registran las enmiendas ya descritas por `specs/paginas-html` y `specs/home-editable` (R8), sin agregar contrato nuevo. Re-sello autorizado por escrito por el dev.
+
+| Origen | Sección / línea afectada | Enmienda |
+|---|---|---|
+| `specs/paginas-html` | `:86-105`, `:220` | Ruta pública nueva `/{slug}`; coherencia de rutas y matcher de `proxy.ts` para `/admin-preview`. |
+| `specs/home-editable` | `src/proxy.ts` | `src/proxy.ts` suma `/` (home) al `no-store` (o el test HTTP/RSC demuestra que no se cachea); sin otros cambios en `/pedido`/checkout. |
+
+Aprobado por dev: 2026-12-14 sha256:4f5dfd15b491

@@ -463,4 +463,13 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 ## Aprobado por dev: PENDIENTE
 
-Aprobado por dev: 2026-12-13 sha256:57ad054a5a72
+## Enmiendas (reconciliación 2026-12-14)
+
+> Se registran las enmiendas ya descritas por `specs/paginas-html` y `specs/home-editable` (R8), sin agregar contrato nuevo. Re-sello autorizado por escrito por el dev.
+
+| Origen | Sección / línea afectada | Enmienda |
+|---|---|---|
+| `specs/paginas-html` | AC-EM-08 y shell del correo | Links legales desde `getPublishedLegalLinks()`; se omiten si no están publicadas; correo usa el helper. |
+| `specs/home-editable` | `EmailShell` | El `EmailShell` deja de leer `shopHomeMocks.footerGroups`; consume `getPublishedLegalLinks()` (links legales; omitir no publicadas) y el WhatsApp de `store_settings`; sin `TU_NUMERO`. |
+
+Aprobado por dev: 2026-12-14 sha256:d1c33327c435
