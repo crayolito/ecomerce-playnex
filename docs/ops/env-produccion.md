@@ -7,14 +7,6 @@
 Archivos de valores encontrados: ninguno.
 Archivos de valores ausentes en este worktree: .env, .env.local, .env.production.
 
-## Variables de BUILD (Dokploy → Build Args)
-
-Se pasan como build args (`ARG`/`ENV` en la etapa `builder` del `Dockerfile`), no solo como variables de runtime: Next las inlinea en el build.
-
-| Variable | Requerida en build | Dónde se lee | Motivo |
-|---|---|---|---|
-| `NEXT_PUBLIC_APP_URL` | Sí (producción) | `src/lib/email/app-url.ts` (guard en `next.config.ts`) | Base de links públicos de correos. Sin valor, o con loopback en producción, `next build` falla a propósito (sin default). |
-
 ## Variables que el código lee
 
 | Variable | ¿En .env.example? | Estado en archivos de valores | Leída en |
@@ -25,8 +17,7 @@ Se pasan como build args (`ARG`/`ENV` en la etapa `builder` del `Dockerfile`), n
 | `BINANCE_PAY_BASE_URL` | declarada (comentada) | ausente en todos | src/features/payments/lib/binance-config.ts |
 | `BINANCE_PAY_MERCHANT_ID` | declarada (comentada) | ausente en todos | src/features/payments/lib/binance-config.ts |
 | `BINANCE_PAY_WEBHOOK_PUBLIC_KEY` | declarada (comentada) | ausente en todos | src/features/payments/lib/binance-config.ts |
-| `CLOUDFLARE_TURNSTILE_SECRET_KEY` | no está en .env.example | ausente en todos | src/features/checkout/lib/turnstile/verify.ts |
-| `CLOUDINARY_CLOUD_NAME` | declarada (comentada) | ausente en todos | src/features/category-listing/data.ts<br>src/features/product-detail/data.ts |
+| `CLOUDINARY_CLOUD_NAME` | declarada (comentada) | ausente en todos | src/app/(admin)/admin/productos/page.tsx<br>src/features/admin/data/catalog-admin-ops.ts<br>src/features/category-listing/data.ts<br>… (4) |
 | `CRON_SECRET` | declarada (comentada) | ausente en todos | scripts/ops-activation-plan.mjs<br>src/lib/auth/cron-auth.ts |
 | `CRON_SECRET_PREVIOUS` | declarada (comentada) | ausente en todos | src/lib/auth/cron-auth.ts |
 | `DATABASE_URL` | declarada (comentada) | ausente en todos | scripts/dbmate.mjs<br>scripts/pg-test-bootstrap.mjs<br>scripts/pg-test-harness.mjs<br>… (9) |
@@ -57,8 +48,8 @@ Se pasan como build args (`ARG`/`ENV` en la etapa `builder` del `Dockerfile`), n
 | `SMTP_SECURE` | declarada (comentada) | ausente en todos | src/features/cuenta/lib/smtp-transport.ts<br>src/lib/email/smtp-config.ts |
 | `SMTP_USER` | declarada (comentada) | ausente en todos | src/features/cuenta/lib/smtp-transport.ts<br>src/lib/email/smtp-config.ts |
 | `TRUST_PROXY_HOPS` | declarada (comentada) | ausente en todos | src/lib/net/client-ip.ts |
-| `TURNSTILE_SECRET` | no está en .env.example | ausente en todos | src/features/checkout/lib/turnstile/verify.ts |
-| `TURNSTILE_SECRET_KEY` | no está en .env.example | ausente en todos | src/features/checkout/lib/turnstile/verify.ts |
+| `TURNSTILE_SECRET_KEY` | declarada (comentada) | ausente en todos | src/features/checkout/lib/turnstile/verify.ts |
+| `TURNSTILE_SITE_KEY` | declarada (comentada) | ausente en todos | src/features/checkout/lib/turnstile/site-key.ts<br>src/features/checkout/lib/turnstile/verify.ts |
 | `VEMPER_API_BASE_URL` | declarada (comentada) | ausente en todos | scripts/vemper-probe.mjs<br>scripts/vemper-smoke-create.mjs<br>scripts/vemper-webhook-dokploy-env.mjs<br>… (5) |
 | `VEMPER_API_KEY` | declarada (comentada) | ausente en todos | scripts/vemper-probe.mjs<br>scripts/vemper-smoke-create.mjs<br>scripts/vemper-webhook-dokploy-env.mjs<br>… (5) |
 | `VEMPER_API_URL` | no está en .env.example | ausente en todos | scripts/vemper-probe.mjs |

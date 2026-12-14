@@ -51,7 +51,7 @@ contenedor recreado (nombres presentes):
 | `TRUST_PROXY_HOPS` | fijada | `1` |
 | `ZONAMOVIE_MIN_INTERVAL_MS` | fijada | `1500` |
 | `ANTIFRAUD_PURGE_DAYS` | **no cargada** (decisión, ver §9) | ausente |
-| `TURNSTILE_SECRET_KEY` / `CLOUDFLARE_TURNSTILE_SECRET_KEY` / `TURNSTILE_SECRET` | ninguno presente en `.env`/`.env.local` | ausente (deuda) |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | ninguno presente en `.env`/`.env.local` | ausente (deuda; se carga en deploy #3) |
 | `SMTP_FROM` | no existe en el origen ni lo lee el código | no aplica |
 
 - Copia del keyring `0600` fuera del repo:
@@ -174,10 +174,10 @@ código:
 
 1. **Catálogo vacío:** `products=0`, `product_variants=0`. No hay ítem comprable
    (la cotización responde `VARIANT_UNAVAILABLE` como corresponde).
-2. **Turnstile no configurado:** el código lee tres nombres
-   (`TURNSTILE_SECRET_KEY`, `CLOUDFLARE_TURNSTILE_SECRET_KEY`,
-   `TURNSTILE_SECRET`) y ninguno existe en `.env`/`.env.local`; el borde falla
-   cerrado con `CAPTCHA_FAILED` (422).
+2. **Turnstile no configurado:** en el deploy #1 ninguna variable de Turnstile
+   estaba cargada en `.env`/`.env.local`; el borde falla cerrado con
+   `CAPTCHA_FAILED` (422). Tras `checkout-turnstile` los nombres canónicos son
+   `TURNSTILE_SITE_KEY` y `TURNSTILE_SECRET_KEY` (ver `docs/ops/env-produccion.md`).
 3. **Métodos de pago apagados:** `payment_methods.is_enabled = false` para
    `qr_bob`, `wallet` y `binance_pay`.
 
@@ -188,7 +188,7 @@ autorizado** en esta consigna.
 
 | # | Hallazgo | Impacto | Dueño / cierre |
 |---|---|---|---|
-| D1 | Turnstile: el código lee 3 nombres; ninguno está en los archivos de valores | Checkout bloqueado (`CAPTCHA_FAILED`) hasta cargar el secreto correcto | Definir el nombre canónico y cargarlo |
+| D1 | Turnstile: variables ausentes en los archivos de valores en el deploy #1 | Checkout bloqueado (`CAPTCHA_FAILED`) hasta cargar las variables | Nombres canónicos `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` en deploy #3 |
 | D2 | Vemper: el cliente HTTP lee `VEMPER_API_BASE_URL`, pero `scripts/vemper-probe.mjs` también acepta `VEMPER_API_URL` | Riesgo de cargar el nombre equivocado | Unificar el nombre (deuda) |
 | D3 | `ANTIFRAUD_PURGE_DAYS` sigue vivo en `fraud-tick/route.ts`, pero la enmienda vinculante de `specs/antifraude` ordena que la ventana salga de `fraud_settings.purge_window_days` (seed `NULL` ⇒ purga no corre) | Se dejó **sin cargar** para mantener fail-closed | Deuda abierta de Antifraude |
 | D4 | `store_settings` existe pero catálogo vacío y métodos de pago apagados | Sin pedido end-to-end posible | Cargar catálogo + habilitar método y Turnstile |

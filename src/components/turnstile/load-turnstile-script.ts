@@ -38,13 +38,13 @@ export function createTurnstileScriptLoader(
 
     pending = new Promise<TurnstileApi>((resolve, reject) => {
       let settled = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timerHandle: { id?: ReturnType<typeof setTimeout> } = {};
       const script = existing ?? doc.createElement("script");
 
       const cleanup = () => {
         script.removeEventListener?.("load", onLoad);
         script.removeEventListener?.("error", onError);
-        if (timer !== undefined) clearTimeout(timer);
+        if (timerHandle.id !== undefined) clearTimeout(timerHandle.id);
       };
 
       const fail = (error: Error) => {
@@ -82,7 +82,7 @@ export function createTurnstileScriptLoader(
 
       script.addEventListener?.("load", onLoad);
       script.addEventListener?.("error", onError);
-      timer = setTimeout(
+      timerHandle.id = setTimeout(
         () => fail(new Error("Tiempo agotado cargando Turnstile")),
         timeoutMs,
       );

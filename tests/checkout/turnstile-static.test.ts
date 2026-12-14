@@ -151,6 +151,61 @@ test("U4: OrderRecoverClient siempre monta el slot y resetea tras Response", () 
   assert.match(source, /checkoutErrorCopy\(errorCode\)/);
 });
 
+test("U6: .env.example declara las variables canónicas comentadas y sin valores", () => {
+  const example = read(".env.example");
+  assert.match(example, /^# TURNSTILE_SITE_KEY=$/m);
+  assert.match(example, /^# TURNSTILE_SECRET_KEY=$/m);
+  assert.equal(/^TURNSTILE_SITE_KEY=.+/m.test(example), false);
+  assert.equal(/^TURNSTILE_SECRET_KEY=.+/m.test(example), false);
+  assert.equal(example.includes("NEXT_PUBLIC_TURNSTILE_"), false);
+});
+
+test("U6: el módulo de Turnstile no conserva alias de secreto", () => {
+  const files = listFiles("src/features/checkout/lib/turnstile");
+  for (const file of files) {
+    const source = read(relative(root, file));
+    assert.equal(source.includes("CLOUDFLARE_TURNSTILE_SECRET_KEY"), false, file);
+    assert.equal(/\bTURNSTILE_SECRET\b/.test(source), false, file);
+  }
+});
+
+test("U6: ningún archivo de src ni test accede a NEXT_PUBLIC_TURNSTILE_*", () => {
+  for (const dir of ["src", "tests"]) {
+    const files = listFiles(dir);
+    const accessors = files.filter((file) =>
+      /(?:process\.env|import\.meta\.env)[^\n]*NEXT_PUBLIC_TURNSTILE_|NEXT_PUBLIC_TURNSTILE_[A-Z0-9_]+\s*(?:\?\?|\|\|)/.test(
+        read(relative(root, file)),
+      ),
+    );
+    assert.deepEqual(accessors.map((file) => relative(root, file)), [], dir);
+  }
+  const srcFiles = listFiles("src");
+  const literal = srcFiles.filter((file) =>
+    read(relative(root, file)).includes("NEXT_PUBLIC_TURNSTILE_"),
+  );
+  assert.deepEqual(literal.map((file) => relative(root, file)), []);
+});
+
+test("U6: env-produccion.md y despliegue-1.md no presentan alias como activos", () => {
+  const docs = [
+    "docs/ops/env-produccion.md",
+    "docs/ops/despliegue-1.md",
+    "docs/ops/dokploy-estado.md",
+  ];
+  for (const doc of docs) {
+    const source = read(doc);
+    assert.equal(source.includes("CLOUDFLARE_TURNSTILE_SECRET_KEY"), false, doc);
+    assert.equal(/\bTURNSTILE_SECRET\b/.test(source), false, doc);
+    assert.equal(source.includes("NEXT_PUBLIC_TURNSTILE_"), false, doc);
+  }
+  const envDoc = read("docs/ops/env-produccion.md");
+  assert.match(envDoc, /\| `TURNSTILE_SITE_KEY` \| declarada \(comentada\) \|/);
+  assert.match(envDoc, /\| `TURNSTILE_SECRET_KEY` \| declarada \(comentada\) \|/);
+  const deployDoc = read("docs/ops/despliegue-1.md");
+  assert.match(deployDoc, /TURNSTILE_SITE_KEY/);
+  assert.match(deployDoc, /TURNSTILE_SECRET_KEY/);
+});
+
 test("U4: CAPTCHA_FAILED y éxito resetean token/resetKey; error de red conserva token", () => {
   const withToken = turnstileChallengeReducer(INITIAL_TURNSTILE_CHALLENGE, {
     type: "tokenReceived",
