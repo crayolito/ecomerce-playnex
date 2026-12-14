@@ -26,9 +26,18 @@ import {
   assertAllowedTestDsn,
   assertLocalTestDbUrl,
   buildPoolConfig,
+  createEphemeralTestDatabase,
+  deriveEphemeralTestDatabaseName,
+  dropEphemeralTestDatabase,
   ensureSchemaOnce,
+  EPHEMERAL_DB_DROP_REFUSED,
+  EPHEMERAL_DB_LABEL_RE,
+  EPHEMERAL_DB_SUFFIX_RE,
+  ephemeralTestDatabaseUrl,
+  isEphemeralTestDbName,
   isHappyPathAvailable,
   loadLocalPgEnvIfNeeded,
+  maintenanceDatabaseUrl,
   openHarnessPool,
   parseDatabaseUrl,
   assertAllowedTestDbName,
@@ -494,4 +503,175 @@ test("withDatabaseName conserva credenciales y cambia solo el path", () => {
   assert.equal(info.user, "playnex_test");
   assert.equal(info.port, "5433");
   assert.equal(info.password, "s3cr3t");
+});
+
+// ---------------------------------------------------------------------------
+// H1.2 — BD efímera por sesión (helpers puros + integración gated)
+// ---------------------------------------------------------------------------
+
+test("H1.2 deriveEphemeralTestDatabaseName: base + label + sufijo válido", () => {
+  const base = "postgresql://playnex_test:s3cr3t@127.0.0.1:5433/playnex_spechk2_test?sslmode=disable";
+  const name = deriveEphemeralTestDatabaseName(base, "mig0010", {
+    suffix: "u12345678",
+    env: {},
+  });
+  assert.equal(name, "playnex_spechk2_mig0010_u12345678_test");
+  assert.ok(PLAYNEX_TEST_DB_RE.test(name));
+  assert.ok(isEphemeralTestDbName(name));
+  assert.notEqual(name, parseDatabaseUrl(base).database);
+
+  const other = deriveEphemeralTestDatabaseName(base, "mig0010", {
+    suffix: "u87654321",
+    env: {},
+  });
+  assert.notEqual(name, other);
+  const anotherBase = deriveEphemeralTestDatabaseName(
+    "postgresql://playnex_test@127.0.0.1:5433/playnex_otro_test",
+    "mig0010",
+    { suffix: "u12345678", env: {} },
+  );
+  assert.ok(anotherBase.startsWith("playnex_otro_"));
+  assert.notEqual(anotherBase, name);
+});
+
+test("H1.2 labels Google largos con underscore y límite ≤63 bytes", () => {
+  assert.ok(EPHEMERAL_DB_LABEL_RE.test("google_registration"));
+  const base =
+    "postgresql://playnex_test@127.0.0.1:5433/playnex_" +
+    "x".repeat(40) +
+    "_test";
+  const name = deriveEphemeralTestDatabaseName(base, "google_registration", {
+    suffix: "u12345678",
+    env: {},
+  });
+  assert.ok(Buffer.byteLength(name, "utf8") <= 63, `len=${name.length}`);
+  assert.ok(PLAYNEX_TEST_DB_RE.test(name));
+  assert.ok(isEphemeralTestDbName(name));
+  // Recorte de stem sin dejar `_` colgante antes del label.
+  assert.doesNotMatch(name, /__/);
+});
+
+test("H1.2 label/sufijo inválidos lanzan TypeError; base prod/QA/no-test refuse", () => {
+  const base = "postgresql://playnex_test@127.0.0.1:5433/playnex_spechk2_test";
+  for (const label of ["", "MIG0010", "mig-0010", "_mig", "x".repeat(25)]) {
+    assert.throws(
+      () => deriveEphemeralTestDatabaseName(base, label, { suffix: "u12345678", env: {} }),
+      TypeError,
+    );
+  }
+  for (const suffix of ["u123", "x12345678", "uBAD", "u12345678901234567"]) {
+    assert.throws(
+      () => deriveEphemeralTestDatabaseName(base, "mig0010", { suffix, env: {} }),
+      TypeError,
+    );
+  }
+  for (const bad of [
+    dsn(PLAYNEX_TEST_ROLE, "playnexstore"),
+    dsn(PLAYNEX_TEST_ROLE, "playnexstore_qa"),
+    dsn(PLAYNEX_TEST_ROLE, "otra_cosa"),
+  ]) {
+    assert.throws(
+      () => deriveEphemeralTestDatabaseName(bad, "mig0010", { suffix: "u12345678", env: {} }),
+      (err) => err instanceof HarnessError,
+    );
+  }
+  assert.ok(EPHEMERAL_DB_SUFFIX_RE.test("u12345678"));
+});
+
+test("H1.2 ephemeralTestDatabaseUrl conserva credenciales/host/puerto/query", () => {
+  const base = "postgresql://playnex_test:s3cr3t@127.0.0.1:5433/playnex_spechk2_test?sslmode=disable&application_name=x";
+  const url = ephemeralTestDatabaseUrl(base, "session", {
+    suffix: "u12345678",
+    env: {},
+  });
+  const info = parseDatabaseUrl(url);
+  assert.equal(info.database, "playnex_spechk2_session_u12345678_test");
+  assert.equal(info.user, "playnex_test");
+  assert.equal(info.password, "s3cr3t");
+  assert.equal(info.hostname, "127.0.0.1");
+  assert.equal(info.port, "5433");
+  assert.match(url, /sslmode=disable/);
+  assert.match(url, /application_name=x/);
+});
+
+test("H1.2 isEphemeralTestDbName positivo/negativo", () => {
+  assert.equal(isEphemeralTestDbName("playnex_spechk2_mig0010_u12345678_test"), true);
+  assert.equal(isEphemeralTestDbName("playnex_mig0010_u12345678_test"), true);
+  assert.equal(isEphemeralTestDbName("playnex_test"), false);
+  assert.equal(isEphemeralTestDbName("playnex_spechk2_test"), false);
+  assert.equal(isEphemeralTestDbName("playnex_spechk2_mig0010_u123_test"), false);
+  assert.equal(isEphemeralTestDbName("playnex_spechk2_mig0010_x12345678_test"), false);
+  assert.equal(isEphemeralTestDbName("playnexstore"), false);
+  assert.equal(isEphemeralTestDbName("otra_u12345678_test"), false);
+});
+
+test("H1.2 drop guard rechaza base base, sin marca y prod/QA sin conectar", async () => {
+  const env = {
+    DATABASE_URL_TEST: "postgresql://playnex_test@127.0.0.1:5433/playnex_spechk2_test",
+  };
+  for (const bad of [
+    "playnex_spechk2_test",
+    "playnex_test",
+    "playnex_spechk2_mig0010_u123_test",
+    "playnex_spechk2_mig0010_x12345678_test",
+    "playnexstore",
+    "playnexstore_qa",
+  ]) {
+    await assert.rejects(
+      () => dropEphemeralTestDatabase(bad, { env, timeoutMs: 100 }),
+      (err) => err instanceof HarnessError && err.code === EPHEMERAL_DB_DROP_REFUSED,
+      `debió rechazar ${bad}`,
+    );
+  }
+  await assert.rejects(
+    () =>
+      dropEphemeralTestDatabase(
+        dsn(PLAYNEX_TEST_ROLE, "playnexstore"),
+        { env, timeoutMs: 100 },
+      ),
+    (err) => err instanceof HarnessError && err.code === EPHEMERAL_DB_DROP_REFUSED,
+  );
+});
+
+test("H1.2 create+drop real efímero: aparece y desaparece de pg_database (gated)", async (t) => {
+  if (!isHappyPathAvailable()) {
+    console.log("EPHEMERAL_DB_GATED: sin playnex_test — P3.");
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  const base = resolveTestDatabaseUrl();
+  assert.ok(base);
+  const created = await createEphemeralTestDatabase("ephprobe", {
+    baseUrl: base,
+    bootstrap: false,
+  });
+  let client;
+  try {
+    assert.equal(created.created, true);
+    assert.equal(created.bootstrapped, false);
+    assert.ok(isEphemeralTestDbName(created.name));
+    const pg = (await import("pg")).default;
+    client = new pg.Client({ connectionString: maintenanceDatabaseUrl(base) });
+    await client.connect();
+    const before = await client.query(
+      "SELECT 1 FROM pg_database WHERE datname = $1",
+      [created.name],
+    );
+    assert.equal(before.rowCount, 1);
+  } finally {
+    if (client) await client.end();
+  }
+  await dropEphemeralTestDatabase(created.url);
+  const pg2 = (await import("pg")).default;
+  const verify = new pg2.Client({ connectionString: maintenanceDatabaseUrl(base) });
+  await verify.connect();
+  try {
+    const after = await verify.query(
+      "SELECT 1 FROM pg_database WHERE datname = $1",
+      [created.name],
+    );
+    assert.equal(after.rowCount, 0);
+  } finally {
+    await verify.end();
+  }
 });
