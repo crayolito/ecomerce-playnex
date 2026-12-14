@@ -44,10 +44,11 @@
 
 ## Deuda / notas de integración
 
-- `db/schema.sql` es un pg_dump **desactualizado** (último cambio en
-  `671fcc5`, migraciones 0019/0020); no refleja `0021`/`0022`/`0023`. La fuente configurada por
-  dbmate (`.dbmate.yml`) es `.cursor/skills/database/schema/schema.sql`, no ese archivo. No se
-  generó un pg_dump nuevo en esta sesión: queda como deuda explícita.
+- **H-03 CERRADO (2026-12-13)**: `db/schema.sql` y el dump canónico
+  (`.cursor/skills/database/schema/schema.sql`, `schema_file` de `.dbmate.yml`) se regeneraron
+  desde las migraciones reales `0001`–`0023` (sin `0012`) sobre una BD local vacía
+  (`playnex_schema_test`), con `dbmate up` + `dbmate dump`. El dump es idempotente
+  (`sha256:2664d053…`) e incluye `0021`/`0022`/`0023`.
 - `emails/credenciales-entrega-automatica.tsx` era un alias sin consumidores fuera de tests; el
   DEV autorizó eliminarlo en esta sesión. El preview canónico es
   `emails/pedido-entrega-automatica-listo.tsx`.

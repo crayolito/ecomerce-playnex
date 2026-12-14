@@ -206,7 +206,7 @@ docker exec -it playnex-pg-test psql -U playnex_test -d <base_del_worktree> -c \
 | ID | Deuda / riesgo | Dueño | Disparador |
 |---|---|---|---|
 | **H-02** | `test:catalogo` no es hermético: `tests/catalogo/migration-0003.test.ts` falla con datos comprometidos en `playnex_test` (581 variantes, 537 inconsistentes en la corrida observada). Preexistente, archivo ajeno al diff; en base limpia da 92/92. | Dev / QA | La próxima corrida de `test:catalogo` en `playnex_test` o un CI flaky; se cierra con base efímera o seed/limpieza propio del test. |
-| **H-03** | `0022` no está en `db/schema.sql` ni en el dump canónico (`.cursor/skills/database/schema/schema.sql`): `grep` da 0 en ambos. Causa: `pg_dump` no está instalado en el entorno. Un bootstrap por dump no recrea las 3 tablas; `dbmate up` sí. | Dev / Ops | La próxima regeneración del esquema o el onboarding de un entorno nuevo; instalar `pg_dump` y regenerar el canónico. |
+| **H-03** | **CERRADO 2026-12-13.** `0022`/`0023` ya están en `db/schema.sql` y en el dump canónico (`.cursor/skills/database/schema/schema.sql`). Se regeneraron desde las migraciones reales `0001`–`0023` (sin `0012`) sobre BD local vacía `playnex_schema_test`, con `pg_dump` 18.7 (misma mayor que el servidor) vía `dbmate up` + `dbmate dump`. Dump idempotente `sha256:2664d053…`; incluye `email_templates`, `email_template_versions`, `order_access_tokens`, `default_currency` y `user_identities`. | Dev / Ops | — |
 | **H-04** | `test:pg-grants` corre **GATED** localmente: `pass 1, skipped 2` sin la matriz de 5 roles/`playnex_grants_probe`. Los grants de esta feature sí se ejercitan con `playnex_app_qa` real (0 skips). | Dev / Ops | Antes de un deploy que toque roles/grants o de una auditoría de privilegios. |
 | **H-05** | Warning de lint: `randomBytes` importado sin uso en `tests/checkout/order-email-sentinel.test.ts:10`. `lint` termina 0 errores, 7 warnings. | Dev | La próxima limpieza de lint; ruido, no deuda funcional. |
 | **H-06** | Divergencia con `design.md §12`: el skeleton de carga del detalle no existe porque el RSC entrega todos los detalles precargados. No hay `loading.tsx` para la ruta (consistente con el resto del admin). | Dev / Diseño | La próxima revisión de `design.md §12`; no es visible para el usuario. |
@@ -228,7 +228,7 @@ docker exec -it playnex-pg-test psql -U playnex_test -d <base_del_worktree> -c \
 | Proveedor transaccional (Resend/SES) | Hoy Gmail/Workspace; migrar es decisión de infra/costo. | Dev / Ops | Problemas de reputación o volumen. |
 | Previews React Email vs renderer | Dos representaciones alineadas por los defaults; pueden derivar. | Dev | Deriva visual entre preview y envío. |
 | Sin log de envíos por evento | Solo logs de job (`email.job.sent/dead/retry`); no se persiste el cuerpo (PII). | Dev | Auditoría de entregas. |
-| `db/schema.sql` desfasado de `0021` antes de esta feature | El archivo no era el dump de `dbmate` ni estaba al día; `0022` lo deja aún más atrás (H-03). | Dev / Ops | La próxima regeneración del esquema o decisión de eliminarlo. |
+| `db/schema.sql` desfasado de `0021` antes de esta feature | **CERRADO 2026-12-13 (H-03).** Se regeneró junto con el dump canónico desde `0001`–`0023`; ya refleja `0021`/`0022`/`0023`. | Dev / Ops | — |
 | `emails/credenciales-entrega-automatica.tsx` como alias | Se conserva para no borrar el preview histórico; 7 líneas. | Dev | Cuando el dev decida limpiar previews. |
 
 ---

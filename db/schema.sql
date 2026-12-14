@@ -1,11 +1,7 @@
---
--- PostgreSQL database dump
---
-
 \restrict dbmate
 
 -- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
--- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
+-- Dumped by pg_dump version 18.7 (Ubuntu 18.7-0ubuntu0.26.04.1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -423,6 +419,56 @@ CREATE TABLE public.deliveries (
 
 
 --
+-- Name: email_template_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.email_template_versions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    template_key text NOT NULL,
+    version integer NOT NULL,
+    subject text NOT NULL,
+    body_text text NOT NULL,
+    body_html text NOT NULL,
+    variables_schema jsonb NOT NULL,
+    change_kind text NOT NULL,
+    restored_from_version integer,
+    changed_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_email_template_versions_reset_shape CHECK (((change_kind <> 'reset'::text) OR (restored_from_version IS NULL))),
+    CONSTRAINT email_template_versions_body_html_check CHECK ((char_length(btrim(body_html)) > 0)),
+    CONSTRAINT email_template_versions_body_text_check CHECK (((char_length(btrim(body_text)) >= 1) AND (char_length(btrim(body_text)) <= 20000))),
+    CONSTRAINT email_template_versions_change_kind_check CHECK ((change_kind = ANY (ARRAY['publish'::text, 'reset'::text]))),
+    CONSTRAINT email_template_versions_restored_from_version_check CHECK (((restored_from_version IS NULL) OR (restored_from_version >= 1))),
+    CONSTRAINT email_template_versions_subject_check CHECK ((((char_length(btrim(subject)) >= 1) AND (char_length(btrim(subject)) <= 200)) AND (subject !~ '[\r\n]'::text))),
+    CONSTRAINT email_template_versions_version_check CHECK ((version >= 1))
+);
+
+
+--
+-- Name: email_templates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.email_templates (
+    key text NOT NULL,
+    event_type text NOT NULL,
+    subject text NOT NULL,
+    body_text text NOT NULL,
+    body_html text NOT NULL,
+    variables_schema jsonb NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    updated_by uuid,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_email_templates_key_is_event CHECK ((key = event_type)),
+    CONSTRAINT email_templates_body_html_check CHECK ((char_length(btrim(body_html)) > 0)),
+    CONSTRAINT email_templates_body_text_check CHECK (((char_length(btrim(body_text)) >= 1) AND (char_length(btrim(body_text)) <= 20000))),
+    CONSTRAINT email_templates_event_type_check CHECK ((event_type = ANY (ARRAY['cuenta.email_verify'::text, 'cuenta.password_reset'::text, 'cuenta.google_only'::text, 'cuenta.account_exists'::text, 'pagos.refund_state'::text, 'pedido.manual_pendiente'::text, 'pedido.automatico_listo'::text]))),
+    CONSTRAINT email_templates_subject_check CHECK ((((char_length(btrim(subject)) >= 1) AND (char_length(btrim(subject)) <= 200)) AND (subject !~ '[\r\n]'::text))),
+    CONSTRAINT email_templates_version_check CHECK ((version >= 1))
+);
+
+
+--
 -- Name: exchange_rates; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -614,6 +660,24 @@ ALTER TABLE public.messages ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
+);
+
+
+--
+-- Name: order_access_tokens; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.order_access_tokens (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    order_id uuid NOT NULL,
+    token_hash bytea NOT NULL,
+    purpose text DEFAULT 'email_delivery'::text NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    revoked_at timestamp with time zone,
+    CONSTRAINT ck_order_access_tokens_expiry CHECK ((expires_at > created_at)),
+    CONSTRAINT order_access_tokens_purpose_check CHECK ((purpose = 'email_delivery'::text)),
+    CONSTRAINT order_access_tokens_token_hash_check CHECK ((octet_length(token_hash) = 32))
 );
 
 
@@ -1168,9 +1232,11 @@ CREATE TABLE public.store_settings (
     manual_fulfillment_alert_minutes integer DEFAULT 20 NOT NULL,
     support_email public.citext,
     support_whatsapp text,
+    default_currency character(3) DEFAULT 'BOB'::bpchar NOT NULL,
     CONSTRAINT ck_settings_manual_alert_minutes CHECK (((manual_fulfillment_alert_minutes >= 15) AND (manual_fulfillment_alert_minutes <= 30))),
     CONSTRAINT ck_settings_support_whatsapp_e164 CHECK (((support_whatsapp IS NULL) OR (support_whatsapp ~ '^\+[1-9][0-9]{7,14}$'::text))),
     CONSTRAINT store_settings_default_commission_pct_check CHECK ((default_commission_pct >= (0)::numeric)),
+    CONSTRAINT store_settings_default_currency_check CHECK ((default_currency = ANY (ARRAY['BOB'::bpchar, 'USD'::bpchar]))),
     CONSTRAINT store_settings_id_check CHECK (id),
     CONSTRAINT store_settings_low_stock_threshold_check CHECK ((low_stock_threshold >= 0)),
     CONSTRAINT store_settings_min_margin_pct_check CHECK ((min_margin_pct >= (0)::numeric)),
@@ -1208,6 +1274,22 @@ CREATE TABLE public.user_device_fingerprints (
 
 
 --
+-- Name: user_identities; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.user_identities (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_id uuid NOT NULL,
+    provider text NOT NULL,
+    provider_subject text NOT NULL,
+    email_at_provider public.citext NOT NULL,
+    email_verified boolean NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT user_identities_provider_check CHECK ((provider = 'google'::text))
+);
+
+
+--
 -- Name: user_tokens; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1234,7 +1316,7 @@ CREATE TABLE public.user_tokens (
 CREATE TABLE public.users (
     id uuid DEFAULT uuidv7() NOT NULL,
     email public.citext NOT NULL,
-    password_hash text NOT NULL,
+    password_hash text,
     full_name text,
     phone text,
     role text DEFAULT 'customer'::text NOT NULL,
@@ -1471,6 +1553,30 @@ ALTER TABLE ONLY public.deliveries
 
 
 --
+-- Name: email_template_versions email_template_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_template_versions
+    ADD CONSTRAINT email_template_versions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: email_templates email_templates_event_type_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_templates
+    ADD CONSTRAINT email_templates_event_type_key UNIQUE (event_type);
+
+
+--
+-- Name: email_templates email_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_templates
+    ADD CONSTRAINT email_templates_pkey PRIMARY KEY (key);
+
+
+--
 -- Name: exchange_rates exchange_rates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1516,6 +1622,22 @@ ALTER TABLE ONLY public.jobs
 
 ALTER TABLE ONLY public.messages
     ADD CONSTRAINT messages_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: order_access_tokens order_access_tokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.order_access_tokens
+    ADD CONSTRAINT order_access_tokens_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: order_access_tokens order_access_tokens_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.order_access_tokens
+    ADD CONSTRAINT order_access_tokens_token_hash_key UNIQUE (token_hash);
 
 
 --
@@ -1751,6 +1873,14 @@ ALTER TABLE ONLY public.storefront_pages
 
 
 --
+-- Name: email_template_versions uq_email_template_versions; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_template_versions
+    ADD CONSTRAINT uq_email_template_versions UNIQUE (template_key, version);
+
+
+--
 -- Name: user_device_fingerprints uq_user_device_fingerprints; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1759,11 +1889,35 @@ ALTER TABLE ONLY public.user_device_fingerprints
 
 
 --
+-- Name: user_identities uq_user_identities_provider_subject; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_identities
+    ADD CONSTRAINT uq_user_identities_provider_subject UNIQUE (provider, provider_subject);
+
+
+--
+-- Name: user_identities uq_user_identities_user_provider; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_identities
+    ADD CONSTRAINT uq_user_identities_user_provider UNIQUE (user_id, provider);
+
+
+--
 -- Name: user_device_fingerprints user_device_fingerprints_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.user_device_fingerprints
     ADD CONSTRAINT user_device_fingerprints_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: user_identities user_identities_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_identities
+    ADD CONSTRAINT user_identities_pkey PRIMARY KEY (id);
 
 
 --
@@ -1939,6 +2093,20 @@ CREATE INDEX ix_messages_conversation ON public.messages USING btree (conversati
 --
 
 CREATE INDEX ix_messages_unread ON public.messages USING btree (conversation_id) WHERE (read_at IS NULL);
+
+
+--
+-- Name: ix_order_access_tokens_expiry; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_order_access_tokens_expiry ON public.order_access_tokens USING btree (expires_at);
+
+
+--
+-- Name: ix_order_access_tokens_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_order_access_tokens_order ON public.order_access_tokens USING btree (order_id);
 
 
 --
@@ -2177,6 +2345,13 @@ CREATE INDEX ix_stock_reserved_expiry ON public.stock_units USING btree (reserve
 --
 
 CREATE INDEX ix_user_device_fingerprints_hash ON public.user_device_fingerprints USING btree (fingerprint_hash);
+
+
+--
+-- Name: ix_user_identities_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_user_identities_user ON public.user_identities USING btree (user_id);
 
 
 --
@@ -2467,6 +2642,13 @@ CREATE TRIGGER trg_deliveries_updated_at BEFORE UPDATE ON public.deliveries FOR 
 
 
 --
+-- Name: email_template_versions trg_email_template_versions_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_email_template_versions_append_only BEFORE DELETE OR UPDATE ON public.email_template_versions FOR EACH ROW EXECUTE FUNCTION public.forbid_mutation();
+
+
+--
 -- Name: exchange_rates trg_exchange_rates_append_only; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -2695,6 +2877,30 @@ ALTER TABLE ONLY public.deliveries
 
 
 --
+-- Name: email_template_versions email_template_versions_changed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_template_versions
+    ADD CONSTRAINT email_template_versions_changed_by_fkey FOREIGN KEY (changed_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: email_template_versions email_template_versions_template_key_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_template_versions
+    ADD CONSTRAINT email_template_versions_template_key_fkey FOREIGN KEY (template_key) REFERENCES public.email_templates(key) ON DELETE RESTRICT;
+
+
+--
+-- Name: email_templates email_templates_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.email_templates
+    ADD CONSTRAINT email_templates_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: exchange_rates exchange_rates_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2748,6 +2954,14 @@ ALTER TABLE ONLY public.messages
 
 ALTER TABLE ONLY public.messages
     ADD CONSTRAINT messages_sender_user_id_fkey FOREIGN KEY (sender_user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: order_access_tokens order_access_tokens_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.order_access_tokens
+    ADD CONSTRAINT order_access_tokens_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id) ON DELETE CASCADE;
 
 
 --
@@ -2991,6 +3205,14 @@ ALTER TABLE ONLY public.user_device_fingerprints
 
 
 --
+-- Name: user_identities user_identities_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_identities
+    ADD CONSTRAINT user_identities_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
 -- Name: user_tokens user_tokens_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3076,3 +3298,31 @@ ALTER TABLE ONLY public.webhook_events
 
 \unrestrict dbmate
 
+
+--
+-- Dbmate schema migrations
+--
+
+INSERT INTO public.schema_migrations (version) VALUES
+    ('0001'),
+    ('0002'),
+    ('0003'),
+    ('0004'),
+    ('0005'),
+    ('0006'),
+    ('0007'),
+    ('0008'),
+    ('0009'),
+    ('0010'),
+    ('0011'),
+    ('0013'),
+    ('0014'),
+    ('0015'),
+    ('0016'),
+    ('0017'),
+    ('0018'),
+    ('0019'),
+    ('0020'),
+    ('0021'),
+    ('0022'),
+    ('0023');
