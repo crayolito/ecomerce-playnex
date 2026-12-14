@@ -230,3 +230,13 @@ export function AdminSuppliersIcon({ className }: IconProps) {
     </svg>
   );
 }
+
+export function AdminHomeIcon({ className }: IconProps) {
+  return (
+    <svg {...base(className)}>
+      <path d="M3 11.5L12 4l9 7.5" />
+      <path d="M5.5 10.5V20h13v-9.5" />
+      <path d="M10 20v-5h4v5" />
+    </svg>
+  );
+}
