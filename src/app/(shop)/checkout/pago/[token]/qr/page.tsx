@@ -1,13 +1,10 @@
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
-import { shopHomeMocks } from "../../../../../../../data/shop-home";
 import { QrPaymentView } from "@/features/checkout/components/qr-payment-view";
 import {
   readLastPayment,
   readOrderHeader,
 } from "@/features/checkout/lib/order-read";
-import { StoreFooter } from "@/features/shop-home/components/store-footer";
-import { StoreHeader } from "@/features/shop-home/components/store-header";
 import { getPool } from "@/lib/db/pool";
 import { BusinessError } from "@/lib/errors/problem";
 
@@ -20,37 +17,10 @@ type QrPageProps = {
  * `payments`; cero constantes de mock. Es la única pantalla con token en `/checkout/pago`.
  */
 export default function CheckoutPagoQrPage({ params }: QrPageProps) {
-  const {
-    walletBalanceCentavos,
-    categories,
-    activePromo,
-    footerGroups,
-    footerDescription,
-    copyright,
-  } = shopHomeMocks;
-
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <StoreHeader
-        categories={categories}
-        currencyLabel={shopHomeMocks.currencyLabel}
-        walletBalanceCentavos={walletBalanceCentavos}
-        cartCount={0}
-        activePromo={activePromo}
-      />
-
-      <main className="flex w-full flex-1 flex-col">
-        <Suspense fallback={<QrFallback />}>
-          <QrBody params={params} />
-        </Suspense>
-      </main>
-
-      <StoreFooter
-        description={footerDescription}
-        groups={footerGroups}
-        copyright={copyright}
-      />
-    </div>
+    <Suspense fallback={<QrFallback />}>
+      <QrBody params={params} />
+    </Suspense>
   );
 }
 

@@ -16,6 +16,7 @@ import type { CreateOrderResult } from "../lib/create-order";
 import { useCheckoutQuote } from "../lib/use-checkout-quote";
 import { useTurnstileChallenge } from "@/components/turnstile";
 import { CheckoutOrderSummary } from "./checkout-order-summary";
+import { CheckoutLegalNotice } from "./checkout-legal-notice";
 import { CheckoutWarningBanner } from "./checkout-warning-banner";
 import { GuestTurnstileSlot } from "./guest-turnstile-slot";
 import { PaymentMethodCard } from "./payment-method-card";
@@ -25,8 +26,8 @@ type CheckoutPaymentClientProps = {
   sessionEmail: string | null;
   currency: StoreCurrency;
   methods: CheckoutPaymentMethod[];
-  termsHref: string;
-  privacyHref: string;
+  termsHref: string | null;
+  privacyHref: string | null;
   turnstileSiteKey: string | null;
 };
 
@@ -346,23 +347,11 @@ export function CheckoutPaymentClient({
               {submitting ? "Creando tu pedido…" : "Pagar y crear pedido"}
             </button>
 
-            <p className="text-xs text-muted">
-              Al continuar aceptas los{" "}
-              <a
-                href={termsHref}
-                className="font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-              >
-                Términos
-              </a>{" "}
-              y la{" "}
-              <a
-                href={privacyHref}
-                className="font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-              >
-                Privacidad
-              </a>
-              .
-            </p>
+            <CheckoutLegalNotice
+              termsHref={termsHref}
+              privacyHref={privacyHref}
+              className="text-xs text-muted"
+            />
           </aside>
         </div>
       </div>
