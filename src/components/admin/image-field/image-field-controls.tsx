@@ -183,6 +183,7 @@ export function MediaPreview(props: {
   return (
     <div className={imageFieldPreviewContainer}>
       {src ? (
+        // eslint-disable-next-line @next/next/no-img-element -- preview de URL arbitraria validada sin optimizer/fetch server-side
         <img
           src={src}
           alt={alt}
