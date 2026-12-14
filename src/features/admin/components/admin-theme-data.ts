@@ -1,5 +1,9 @@
 import { defaultTitleForCode } from "@/lib/errors/codes";
-import type { FontKey, ThemeColorKey } from "@/lib/theme/tokens";
+import type {
+  FontKey,
+  ThemeColorKey,
+  ThemeDefinition,
+} from "@/lib/theme/tokens";
 
 export type ThemeColorRoleCopy = {
   label: string;
@@ -81,3 +85,18 @@ export function themeActionErrorLine(error: ThemeActionError): string {
     ? line
     : `${line}. Reintentá en ${error.retryAfterSec} s.`;
 }
+
+export type AdminThemeReadState = {
+  theme: ThemeDefinition | null;
+  source: "custom" | "default";
+  version: number;
+  isActive: boolean;
+};
+
+export type AdminThemeVersionRecord = {
+  version: number;
+  changeKind: "publish" | "restore" | "reset";
+  createdAt: string;
+  actor: { id: string; fullName: string | null } | null;
+  restoredFromVersion: number | null;
+};
