@@ -28,6 +28,7 @@ const AUTHZ_MATRIX: ReadonlySet<string> = new Set([
   "updateDefaultCurrencyAction",
   "confirmQrBobPaymentAction",
   "requestPaymentConfigReauth",
+  "savePaymentCredential",
   "listPendingQrPaymentsAction",
   "listOrdersAction",
   "getOrderAction",
