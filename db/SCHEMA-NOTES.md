@@ -63,3 +63,9 @@
 - Grants condicionales por rol `playnex_app_prod`/`playnex_app_qa`: `content_pages` SELECT/INSERT/UPDATE; `content_page_versions` SELECT/INSERT (sin DELETE/UPDATE).
 - **Volcados:** `.dbmate.yml` usa como canónico `.cursor/skills/database/schema/schema.sql`; `db/schema.sql` es el espejo versionado junto a las migraciones. Ambos deben ser **idénticos byte a byte** (guardia en `tests/paginas/schema-content-pages.test.ts`; regenerar con `dbmate dump` y copiar el canónico al espejo).
 - **Reservadas:** `storefront_pages` y `page_versions` pertenecen a `home-editable`; `paginas-html` no las usa, modifica ni migra.
+
+## Home editable (`0027_home_editable.sql`)
+
+- `page_versions` suma columnas aditivas `revision integer NOT NULL DEFAULT 1`, `change_kind text NOT NULL DEFAULT 'save'`, `restored_from_version integer NULL`, con checks `page_versions_revision_check` (`revision > 0`), `page_versions_change_kind_check` (`seed|save|publish|restore`) y `page_versions_restored_from_check` (`NULL` o `> 0`).
+- Sin datos, sin `DROP`/`TRUNCATE`; filas previas toman defaults. Rollback documentado en la migración: `DROP` de columnas nuevas exige dump previo de `page_versions` y OK explícito del dev.
+- `db/schema.sql` y `.cursor/skills/database/schema/schema.sql` regenerados desde `playnex_applyhome_test` (0027 aplicada) y sincronizados byte a byte; bloque `schema_migrations` incluye `0027`.

@@ -1,16 +1,26 @@
 import Link from "next/link";
-import type { HeaderCategory } from "../../../../data/shop-home.types";
+import type { CategoryIconId } from "../../../../data/home-editable.types";
 import { CategoryIcon } from "./category-icon";
+import { safePublicHref } from "../lib/safe-href";
 
-/** Tope del chrome: si el fixture crece, el header sigue en 4 + el link a catálogo. */
+/** Tope del chrome: si las categorías crecen, el header sigue en 4 + el link a catálogo. */
 const HEADER_CATEGORY_LIMIT = 4;
 
+export type CategoryNavItem = {
+  id: string;
+  label: string;
+  href: string;
+  icon: CategoryIconId;
+  description?: string;
+};
+
 type CategoryNavProps = {
-  categories: HeaderCategory[];
+  categories: readonly CategoryNavItem[];
   layout: "row" | "stack";
 };
 
 export function CategoryNav({ categories, layout }: CategoryNavProps) {
+  if (categories.length === 0) return null;
   const visible = categories.slice(0, HEADER_CATEGORY_LIMIT);
   const listClass =
     layout === "row"
@@ -27,17 +37,30 @@ export function CategoryNav({ categories, layout }: CategoryNavProps) {
 
   return (
     <ul data-testid="header-category-nav" className={listClass}>
-      {visible.map((category) => (
-        <li key={category.id}>
-          <Link href={category.href} className={itemClass}>
-            <CategoryIcon
-              id={category.icon}
-              className="h-4 w-4 shrink-0 text-muted"
-            />
-            {category.label}
-          </Link>
-        </li>
-      ))}
+      {visible.map((category) => {
+        const href = safePublicHref(category.href);
+        return (
+          <li key={category.id}>
+            {href ? (
+              <Link href={href} className={itemClass}>
+                <CategoryIcon
+                  id={category.icon}
+                  className="h-4 w-4 shrink-0 text-muted"
+                />
+                {category.label}
+              </Link>
+            ) : (
+              <span className={itemClass}>
+                <CategoryIcon
+                  id={category.icon}
+                  className="h-4 w-4 shrink-0 text-muted"
+                />
+                {category.label}
+              </span>
+            )}
+          </li>
+        );
+      })}
       <li className={layout === "stack" ? "mt-1" : undefined}>
         <Link
           href="/catalogo"

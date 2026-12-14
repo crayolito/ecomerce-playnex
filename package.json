@@ -50,6 +50,8 @@
     "test:pagos": "node scripts/run-pagos-tests.mjs",
     "test:storefront": "node scripts/run-storefront-tests.mjs",
     "test:paginas": "node scripts/run-paginas-tests.mjs",
+    "test:home-editable": "node scripts/run-home-editable-tests.mjs",
+    "seed:home-editable": "node --import ./scripts/stub-server-only.mjs --experimental-strip-types scripts/seed-home-editable.mts",
     "mutation:storefront": "node scripts/run-storefront-mutation.mjs",
     "mutation:checkout": "node scripts/run-checkout-mutation.mjs",
     "mutation:pagos": "node scripts/run-pagos-mutation.mjs",

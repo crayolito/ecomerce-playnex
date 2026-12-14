@@ -8,6 +8,7 @@ import {
   AdminDashboardIcon,
   AdminDeliveriesIcon,
   AdminEmailIcon,
+  AdminHomeIcon,
   AdminInventoryIcon,
   AdminOrdersIcon,
   AdminPagesIcon,
@@ -35,6 +36,12 @@ const NAV_ITEMS: NavItem[] = [
     label: "Dashboard",
     href: "/admin",
     icon: <AdminDashboardIcon className="h-5 w-5" />,
+  },
+  {
+    id: "home",
+    label: "Home",
+    href: "/admin/home",
+    icon: <AdminHomeIcon className="h-5 w-5" />,
   },
   {
     id: "productos",

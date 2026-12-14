@@ -6,8 +6,8 @@ import { OrderNotFound } from "@/features/order-confirmation/components/order-no
  */
 export default function PedidoNotFound() {
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-10 sm:px-6 sm:py-14">
+    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-10 sm:px-6 sm:py-14">
       <OrderNotFound />
-    </main>
+    </div>
   );
 }

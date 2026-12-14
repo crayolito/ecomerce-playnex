@@ -827,7 +827,13 @@ CREATE TABLE public.page_versions (
     created_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     published_at timestamp with time zone,
+    revision integer DEFAULT 1 NOT NULL,
+    change_kind text DEFAULT 'save'::text NOT NULL,
+    restored_from_version integer,
     CONSTRAINT ck_page_published CHECK (((status <> 'published'::text) OR (published_at IS NOT NULL))),
+    CONSTRAINT page_versions_change_kind_check CHECK ((change_kind = ANY (ARRAY['seed'::text, 'save'::text, 'publish'::text, 'restore'::text]))),
+    CONSTRAINT page_versions_restored_from_check CHECK (((restored_from_version IS NULL) OR (restored_from_version > 0))),
+    CONSTRAINT page_versions_revision_check CHECK ((revision > 0)),
     CONSTRAINT page_versions_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'published'::text, 'archived'::text]))),
     CONSTRAINT page_versions_version_check CHECK ((version > 0))
 );
@@ -3482,4 +3488,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0023'),
     ('0024'),
     ('0025'),
-    ('0026');
+    ('0026'),
+    ('0027');

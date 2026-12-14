@@ -1,0 +1,61 @@
+import type { Destination, HomeContent } from "../../../../data/home-editable.types";
+import type { PublishedLegalLink } from "../../content-pages/data/legal-links";
+import type { StoreCurrency } from "../../../lib/currency/store-currency";
+import type { Queryable } from "../../../lib/db/queryable";
+import type { logEvent } from "../../../lib/log/app-log";
+import type { ResolvedDestination } from "./destinations";
+import type { ChromeCurrencyState } from "./chrome-snapshot";
+import type {
+  HomeViewWarning,
+  ResolvedShopFooter,
+  ResolvedShopHeader,
+} from "./home-view-types";
+import type { ShopLegalLinksState } from "./legal";
+
+
+export type GetShopChromeDeps = {
+  db?: Queryable;
+  logger?: typeof logEvent;
+  getPublishedHome?: () => Promise<Awaited<ReturnType<typeof import("./home-published").getPublishedHome>>>;
+  getSession?: () => Promise<import("../../../lib/session/types").SessionDTO | null>;
+  getShopLegalLinks?: () => Promise<ShopLegalLinksState>;
+  readCurrencyCookie?: () => Promise<string | null>;
+  currentYear?: number;
+  cloudName?: string;
+  resolveDestinations?: (
+    inputs: readonly Destination[],
+  ) => Promise<ResolvedDestination[]>;
+  pageLookup?: (slugs: string[]) => Promise<string[]>;
+};
+
+export type ResolvedShopChrome = {
+  header: ResolvedShopHeader;
+  footer: ResolvedShopFooter;
+  supportWhatsapp: string | null;
+  legalLinks: PublishedLegalLink[];
+  legalWarning: string | null;
+  currency: {
+    label: StoreCurrency;
+    sellable: StoreCurrency[];
+  };
+  walletBalanceCentavos: number | null;
+  currentYear: number;
+  warnings: HomeViewWarning[];
+};
+
+export type ResolveShopChromeInput = {
+  db: Queryable;
+  content: HomeContent | null;
+  currencyState: ChromeCurrencyState;
+  supportWhatsapp: string | null;
+  legal: ShopLegalLinksState;
+  walletBalanceCentavos: number | null;
+  currentYear?: number;
+  cloudName?: string;
+  logger?: typeof logEvent;
+  resolveDestinations?: (
+    inputs: readonly Destination[],
+  ) => Promise<ResolvedDestination[]>;
+  pageLookup?: (slugs: string[]) => Promise<string[]>;
+};
+

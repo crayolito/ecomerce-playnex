@@ -21,6 +21,7 @@ import { checkoutErrorCopy } from "../lib/checkout-error-copy";
 import { useCheckoutQuote } from "../lib/use-checkout-quote";
 import { AccountStep } from "./account-step";
 import { CheckoutOrderSummary } from "./checkout-order-summary";
+import { CheckoutLegalNotice } from "./checkout-legal-notice";
 import { CheckoutWarningBanner } from "./checkout-warning-banner";
 
 type CheckoutViewClientProps = {
@@ -28,9 +29,9 @@ type CheckoutViewClientProps = {
   sessionEmail: string | null;
   currency: StoreCurrency;
   paymentMethodsLabel: string;
-  paymentMethods: PaymentMethod[];
-  termsHref: string;
-  privacyHref: string;
+  paymentMethods: readonly PaymentMethod[];
+  termsHref: string | null;
+  privacyHref: string | null;
 };
 
 const CTA_CLASS =
@@ -225,23 +226,11 @@ export function CheckoutViewClient({
 
       <div className="relative z-10 -mx-4 sm:-mx-6">
         <PaymentMethods label={paymentMethodsLabel} methods={paymentMethods} />
-        <p className="mx-auto max-w-6xl px-4 pb-8 text-xs text-muted sm:px-6">
-          Al continuar aceptas los{" "}
-          <a
-            href={termsHref}
-            className="font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-          >
-            Términos
-          </a>{" "}
-          y la{" "}
-          <a
-            href={privacyHref}
-            className="font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-          >
-            Privacidad
-          </a>
-          .
-        </p>
+        <CheckoutLegalNotice
+          termsHref={termsHref}
+          privacyHref={privacyHref}
+          className="mx-auto max-w-6xl px-4 pb-8 text-xs text-muted sm:px-6"
+        />
       </div>
     </div>
   );

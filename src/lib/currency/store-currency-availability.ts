@@ -26,6 +26,34 @@ export type StoreCurrencyConfig = {
 
 const BOB_METHODS = ["qr_bob", "wallet"] as const;
 
+export type StoreCurrencyFlags = {
+  adminDefaultRaw: string | null | undefined;
+  qrEnabled: boolean;
+  walletEnabled: boolean;
+  binanceEnabled: boolean;
+  hasRate: boolean;
+};
+
+/**
+ * Derivación pura compartida por la lectura multi-query (`loadStoreCurrencyConfig`)
+ * y el snapshot de una sola query del chrome. Misma regla: BOB si hay riel local
+ * habilitado y tasa FX; USD si `binance_pay` está habilitado.
+ */
+export function deriveStoreCurrencyConfig(
+  flags: StoreCurrencyFlags,
+): StoreCurrencyConfig {
+  const adminDefault: StoreCurrency =
+    flags.adminDefaultRaw === "BOB" || flags.adminDefaultRaw === "USD"
+      ? flags.adminDefaultRaw
+      : "BOB";
+  const sellable: StoreCurrency[] = [];
+  if ((flags.qrEnabled || flags.walletEnabled) && flags.hasRate) {
+    sellable.push("BOB");
+  }
+  if (flags.binanceEnabled) sellable.push("USD");
+  return { adminDefault, sellable };
+}
+
 export async function loadStoreCurrencyConfig(
   db: Queryable,
 ): Promise<StoreCurrencyConfig> {
@@ -52,11 +80,11 @@ export async function loadStoreCurrencyConfig(
   );
   const hasRate = rate.rows.length > 0;
 
-  const sellable: StoreCurrency[] = [];
-  if (BOB_METHODS.some((code) => enabled.has(code)) && hasRate) {
-    sellable.push("BOB");
-  }
-  if (enabled.has("binance_pay")) sellable.push("USD");
-
-  return { adminDefault, sellable };
+  return deriveStoreCurrencyConfig({
+    adminDefaultRaw: adminDefault,
+    qrEnabled: enabled.has("qr_bob"),
+    walletEnabled: enabled.has("wallet"),
+    binanceEnabled: enabled.has("binance_pay"),
+    hasRate,
+  });
 }

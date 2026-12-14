@@ -1,17 +1,19 @@
-import type { CatalogCardProduct } from "../../../../data/shop-home.types";
+import type { ResolvedPromoItem } from "../data/home-view-types";
 import { ProductCard } from "./product-card";
 
 type ProductsSectionProps = {
   title: string;
   subtitle: string;
-  products: CatalogCardProduct[];
+  items: readonly ResolvedPromoItem[];
 };
 
 export function ProductsSection({
   title,
   subtitle,
-  products,
+  items,
 }: ProductsSectionProps) {
+  if (items.length === 0) return null;
+
   return (
     <section
       aria-labelledby="products-heading"
@@ -36,8 +38,13 @@ export function ProductsSection({
       </div>
 
       <div className="grid grid-cols-2 gap-4 sm:gap-4 lg:grid-cols-4">
-        {products.map((product) => (
-          <ProductCard key={product.id} product={product} />
+        {items.map((item) => (
+          <ProductCard
+            key={item.id}
+            product={item.product}
+            ribbon={item.ribbon}
+            displayPrice={item.displayPrice}
+          />
         ))}
       </div>
     </section>

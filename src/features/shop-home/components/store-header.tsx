@@ -11,10 +11,7 @@ import {
   useSyncExternalStore,
   useTransition,
 } from "react";
-import type {
-  HeaderCategory,
-  HeaderPromo,
-} from "../../../../data/shop-home.types";
+import type { CategoryIconId } from "../../../../data/home-editable.types";
 import { WordMark } from "@/components/word-mark";
 import { formatBs } from "@/features/account/lib/format-bs";
 import {
@@ -32,35 +29,71 @@ import {
   storeCurrencyPreference,
   subscribeCurrencyPreference,
 } from "../lib/currency-preference";
-import { CategoryNav } from "./category-nav";
+import { safePublicHref } from "../lib/safe-href";
+import { CategoryNav, type CategoryNavItem } from "./category-nav";
 import { HeaderUtilityBar } from "./header-utility-bar";
-import { PromoBanner } from "./promo-banner";
+import { PromoBanner, type PromoBannerPromo } from "./promo-banner";
+
+export type StoreHeaderCategory = CategoryNavItem;
+export type StoreHeaderPromo = PromoBannerPromo;
+
+export type StoreHeaderMenuLink = {
+  id: string;
+  label: string;
+  href: string | null;
+  external?: boolean;
+  rel?: "noopener noreferrer";
+};
+
+export type StoreHeaderLogo = {
+  src: string;
+  width: number;
+  height: number;
+  alt?: string;
+};
 
 type StoreHeaderProps = {
-  categories: HeaderCategory[];
+  categories: readonly StoreHeaderCategory[];
   /** Moneda por defecto (SSR / sin preferencia guardada); el selector la sobreescribe con la cookie. */
   currencyLabel: StoreCurrency;
   /** Monedas cobrables ahora (riel habilitado). Sin dato, el header no ofrece alternativas. */
-  sellableCurrencies?: StoreCurrency[];
-  /** Centavos enteros de Bs. El header solo muestra el saldo; no convierte. */
-  walletBalanceCentavos: number;
-  cartCount: number;
-  /** Oferta activa; null / inactive → PromoBanner no renderiza. */
-  activePromo: HeaderPromo | null;
+  sellableCurrencies?: readonly StoreCurrency[];
+  /** Centavos enteros de Bs; `null` (guest/sin dato) oculta el saldo. */
+  walletBalanceCentavos: number | null;
+  /** Badge client-side desde `cart-store`; default 0 en SSR. */
+  cartCount?: number;
+  promo?: StoreHeaderPromo | null;
+  /** Compatibilidad legacy hasta migrar todas las páginas al layout. */
+  activePromo?: StoreHeaderPromo | null;
+  menu?: readonly StoreHeaderMenuLink[];
+  logo?: StoreHeaderLogo | null;
+  logoAlt?: string;
 };
+
+const FALLBACK_LOGO_SRC = "/brand/logo.jpeg";
+const MENU_LINK_LIMIT = 6;
+const MENU_FOCUSABLE_SELECTOR =
+  'a[href],button:not([disabled]),select:not([disabled]),input:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 export function StoreHeader({
   categories,
   currencyLabel,
   sellableCurrencies,
   walletBalanceCentavos,
-  cartCount,
-  activePromo,
+  cartCount = 0,
+  promo: promoProp = null,
+  activePromo = null,
+  menu = [],
+  logo = null,
+  logoAlt,
 }: StoreHeaderProps) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
   const router = useRouter();
   const [, startRefresh] = useTransition();
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
   // Snapshot de servidor = null → primer render con el default de props, sin hydration mismatch.
   const storedCurrency = useSyncExternalStore(
     subscribeCurrencyPreference,
@@ -89,15 +122,71 @@ export function StoreHeader({
   const menuId = useId();
   const currencyId = useId();
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const balanceLabel = formatBs(walletBalanceCentavos);
+  const effectivePromo = promoProp ?? activePromo ?? null;
+  const menuLinks = menu
+    .slice(0, MENU_LINK_LIMIT)
+    .filter((link) => link.label.trim().length > 0);
+  const balanceLabel =
+    walletBalanceCentavos === null ? null : formatBs(walletBalanceCentavos);
+
+  const resolvedLogoSrc = safePublicHref(logo?.src) ?? FALLBACK_LOGO_SRC;
+  const logoSrc = logoFailed ? FALLBACK_LOGO_SRC : resolvedLogoSrc;
+  const logoWidth = logo && logo.width > 0 ? logo.width : 40;
+  const logoHeight = logo && logo.height > 0 ? logo.height : 40;
+  const displayedLogoAlt = logoAlt ?? logo?.alt ?? "PlayNexStore";
 
   useEffect(() => {
     if (!isSearchOpen) return;
     searchInputRef.current?.focus();
   }, [isSearchOpen]);
 
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const drawer = drawerRef.current;
+    const getFocusable = (): HTMLElement[] =>
+      drawer
+        ? Array.from(
+            drawer.querySelectorAll<HTMLElement>(MENU_FOCUSABLE_SELECTOR),
+          )
+        : [];
+    getFocusable()[0]?.focus();
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setIsMenuOpen(false);
+        menuButtonRef.current?.focus();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = getFocusable();
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (
+        event.shiftKey &&
+        (active === first || !drawer?.contains(active))
+      ) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isMenuOpen]);
+
+  function closeMenu() {
+    setIsMenuOpen(false);
+    menuButtonRef.current?.focus();
+  }
+
   return (
-    <header className="sticky top-0 z-40 border-b border-surface bg-bg/95 backdrop-blur-sm">
+    <header data-chrome="header" className="sticky top-0 z-40 border-b border-surface bg-bg/95 backdrop-blur-sm">
       <HeaderUtilityBar />
 
       <div className="mx-auto flex max-w-6xl items-center gap-1.5 px-4 py-2.5 sm:gap-2">
@@ -107,11 +196,18 @@ export function StoreHeader({
           className="inline-flex min-h-11 shrink-0 items-center gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         >
           <Image
-            src="/brand/logo.jpeg"
-            alt=""
-            width={40}
-            height={40}
+            src={logoSrc}
+            alt={displayedLogoAlt}
+            width={logoWidth}
+            height={logoHeight}
             priority
+            unoptimized
+            onError={() => {
+              if (!logoFailed && resolvedLogoSrc !== FALLBACK_LOGO_SRC) {
+                setLogoFailed(true);
+              }
+            }}
+            data-testid="header-logo"
             className="h-9 w-9 object-contain sm:h-10 sm:w-10"
           />
           {/* WordMark oculto en el viewport más angosto: la fila no cabe con logo + saldo + 3 iconos. */}
@@ -121,9 +217,23 @@ export function StoreHeader({
           />
         </Link>
 
-        <nav className="hidden shrink-0 items-center lg:flex" aria-label="Categorías">
-          <CategoryNav categories={categories} layout="row" />
-        </nav>
+        {categories.length > 0 ? (
+          <nav
+            className="hidden shrink-0 items-center lg:flex"
+            aria-label="Categorías"
+          >
+            <CategoryNav categories={categories} layout="row" />
+          </nav>
+        ) : null}
+
+        {menuLinks.length > 0 ? (
+          <nav
+            className="hidden min-w-0 items-center lg:flex"
+            aria-label="Menú"
+          >
+            <HeaderMenuLinks links={menuLinks} layout="row" />
+          </nav>
+        ) : null}
 
         <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-2">
           <button
@@ -170,12 +280,14 @@ export function StoreHeader({
               </span>
             )}
             {/* Saldo solo desde sm: en 375px la fila no alcanza; se muestra en el menú móvil. */}
-            <span
-              data-testid="header-wallet-balance"
-              className="hidden border-l border-bg px-2.5 text-sm font-semibold tabular-nums text-text sm:inline"
-            >
-              {balanceLabel}
-            </span>
+            {balanceLabel !== null ? (
+              <span
+                data-testid="header-wallet-balance"
+                className="hidden border-l border-bg px-2.5 text-sm font-semibold tabular-nums text-text sm:inline"
+              >
+                {balanceLabel}
+              </span>
+            ) : null}
           </div>
 
           <a
@@ -199,11 +311,14 @@ export function StoreHeader({
           </a>
 
           <button
+            ref={menuButtonRef}
             type="button"
             aria-label={isMenuOpen ? "Cerrar menú" : "Abrir menú"}
             aria-expanded={isMenuOpen}
             aria-controls={menuId}
-            onClick={() => setIsMenuOpen((open) => !open)}
+            onClick={() =>
+              isMenuOpen ? closeMenu() : setIsMenuOpen(true)
+            }
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 lg:hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             <MenuIcon className="h-5 w-5" open={isMenuOpen} />
@@ -241,35 +356,126 @@ export function StoreHeader({
       </div>
 
       {isMenuOpen ? (
-        <nav
-          id={menuId}
-          aria-label="Menú móvil"
-          className="border-t border-surface px-4 py-3 lg:hidden"
+        <div
+          className="fixed inset-0 z-50 lg:hidden"
+          data-testid="mobile-menu-overlay"
         >
-          <div className="mb-3 rounded-lg bg-surface px-3 py-2 sm:hidden">
-            <p className="text-xs font-medium text-muted">Saldo disponible</p>
-            <p
-              data-testid="header-wallet-balance-mobile"
-              className="mt-0.5 text-sm font-semibold tabular-nums text-text"
-            >
-              {balanceLabel}
-            </p>
-          </div>
-          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
-            Categorías
-          </p>
-          <CategoryNav categories={categories} layout="stack" />
-          <a
-            href="/login"
-            className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          <button
+            type="button"
+            aria-label="Cerrar menú"
+            tabIndex={-1}
+            aria-hidden="true"
+            onClick={closeMenu}
+            className="absolute inset-0 h-full w-full cursor-default bg-black/50"
+          />
+          <nav
+            ref={drawerRef}
+            id={menuId}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menú móvil"
+            className="absolute right-0 top-0 flex h-full w-[min(20rem,90vw)] flex-col gap-3 overflow-y-auto border-l border-surface bg-bg px-4 py-3 shadow-elevate"
           >
-            Login
-          </a>
-        </nav>
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold text-text">Menú</span>
+              <button
+                type="button"
+                aria-label="Cerrar menú"
+                onClick={closeMenu}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              >
+                <MenuIcon className="h-5 w-5" open />
+              </button>
+            </div>
+
+            {balanceLabel !== null ? (
+              <div className="rounded-lg bg-surface px-3 py-2">
+                <p className="text-xs font-medium text-muted">
+                  Saldo disponible
+                </p>
+                <p
+                  data-testid="header-wallet-balance-mobile"
+                  className="mt-0.5 text-sm font-semibold tabular-nums text-text"
+                >
+                  {balanceLabel}
+                </p>
+              </div>
+            ) : null}
+
+            {categories.length > 0 ? (
+              <div>
+                <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
+                  Categorías
+                </p>
+                <CategoryNav categories={categories} layout="stack" />
+              </div>
+            ) : null}
+
+            {menuLinks.length > 0 ? (
+              <div>
+                <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
+                  Menú
+                </p>
+                <HeaderMenuLinks links={menuLinks} layout="stack" />
+              </div>
+            ) : null}
+
+            <a
+              href="/login"
+              className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            >
+              Login
+            </a>
+          </nav>
+        </div>
       ) : null}
 
-      <PromoBanner promo={activePromo} />
+      <PromoBanner promo={effectivePromo} />
     </header>
+  );
+}
+
+function HeaderMenuLinks({
+  links,
+  layout,
+}: {
+  links: readonly StoreHeaderMenuLink[];
+  layout: "row" | "stack";
+}) {
+  const listClass =
+    layout === "row"
+      ? "flex items-center gap-0.5"
+      : "flex flex-col gap-0.5";
+  const itemClass =
+    layout === "row"
+      ? "inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-2 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+      : "flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
+
+  return (
+    <ul data-testid="header-menu" className={listClass}>
+      {links.map((link) => {
+        const href = safePublicHref(link.href);
+        return (
+          <li key={link.id}>
+            {href === null ? (
+              <span className={itemClass}>{link.label}</span>
+            ) : link.external ? (
+              <a
+                href={href}
+                rel={link.rel ?? "noopener noreferrer"}
+                className={itemClass}
+              >
+                {link.label}
+              </a>
+            ) : (
+              <Link href={href} className={itemClass}>
+                {link.label}
+              </Link>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

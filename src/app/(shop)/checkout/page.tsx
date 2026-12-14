@@ -1,9 +1,8 @@
 import { Suspense } from "react";
-import { shopHomeMocks } from "../../../../data/shop-home";
+import { PAYMENT_METHOD_ITEMS } from "../../../../data/home-editable";
 import { CheckoutViewClient } from "@/features/checkout/components/checkout-view-client";
 import { loadSessionEmail } from "@/features/checkout/lib/load-session-email";
-import { StoreFooter } from "@/features/shop-home/components/store-footer";
-import { StoreHeader } from "@/features/shop-home/components/store-header";
+import { getShopLegalLinks } from "@/features/shop-home/data/legal";
 import { readStoreCurrencyState } from "@/lib/currency/read-currency";
 import { getSession } from "@/lib/session/get-session";
 
@@ -21,78 +20,43 @@ export default function CheckoutPage() {
 }
 
 async function CheckoutPageBody() {
-  const [session, currencyState] = await Promise.all([
+  const [session, currencyState, legal] = await Promise.all([
     getSession(),
     readStoreCurrencyState(),
+    getShopLegalLinks(),
   ]);
   const currency = currencyState.effective ?? currencyState.adminDefault;
   const sessionEmail = await loadSessionEmail(session);
-
-  const {
-    walletBalanceCentavos,
-    categories,
-    activePromo,
-    footerGroups,
-    footerDescription,
-    copyright,
-    paymentMethods,
-  } = shopHomeMocks;
-
-  const legalGroup = footerGroups.find((group) => group.title === "Legal");
-  const termsHref =
-    legalGroup?.links.find((link) => link.label === "Términos")?.href ?? "#";
-  const privacyHref =
-    legalGroup?.links.find((link) => link.label === "Privacidad")?.href ?? "#";
+  const termsHref = legal.links.find((link) => link.slug === "terminos")?.href ?? null;
+  const privacyHref = legal.links.find((link) => link.slug === "privacidad")?.href ?? null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <StoreHeader
-        categories={categories}
-        currencyLabel={currency}
-        sellableCurrencies={currencyState.sellable}
-        walletBalanceCentavos={walletBalanceCentavos}
-        cartCount={0}
-        activePromo={activePromo}
-      />
-
-      <main className="flex w-full flex-1 flex-col">
-        <CheckoutViewClient
-          sessionEmail={sessionEmail}
-          currency={currency}
-          paymentMethodsLabel="Métodos de pago"
-          paymentMethods={paymentMethods}
-          termsHref={termsHref}
-          privacyHref={privacyHref}
-        />
-      </main>
-
-      <StoreFooter
-        description={footerDescription}
-        groups={footerGroups}
-        copyright={copyright}
-      />
-    </div>
+    <CheckoutViewClient
+      sessionEmail={sessionEmail}
+      currency={currency}
+      paymentMethodsLabel="Métodos de pago"
+      paymentMethods={PAYMENT_METHOD_ITEMS}
+      termsHref={termsHref}
+      privacyHref={privacyHref}
+    />
   );
 }
 
 function CheckoutPageFallback() {
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="h-14 w-full bg-surface" aria-hidden="true" />
-      <main
-        className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6"
-        aria-busy="true"
-        aria-live="polite"
-      >
-        <div className="h-8 w-48 rounded-md bg-surface" />
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_380px]">
-          <div className="flex flex-col gap-4">
-            <div className="h-36 rounded-2xl bg-surface" />
-            <div className="h-36 rounded-2xl bg-surface" />
-          </div>
-          <div className="h-64 rounded-2xl bg-surface" />
+    <div
+      className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6"
+      aria-busy="true"
+      aria-live="polite"
+    >
+      <div className="h-8 w-48 rounded-md bg-surface" />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_380px]">
+        <div className="flex flex-col gap-4">
+          <div className="h-36 rounded-2xl bg-surface" />
+          <div className="h-36 rounded-2xl bg-surface" />
         </div>
-      </main>
+        <div className="h-64 rounded-2xl bg-surface" />
+      </div>
     </div>
   );
 }

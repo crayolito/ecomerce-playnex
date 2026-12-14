@@ -1,11 +1,9 @@
 import { Suspense } from "react";
 import { methodsForCurrency } from "../../../../../data/checkout-pago";
-import { shopHomeMocks } from "../../../../../data/shop-home";
 import { CheckoutPaymentClient } from "@/features/checkout/components/checkout-payment-client";
 import { loadSessionEmail } from "@/features/checkout/lib/load-session-email";
 import { resolveTurnstileSiteKey } from "@/features/checkout/lib/turnstile/site-key";
-import { StoreFooter } from "@/features/shop-home/components/store-footer";
-import { StoreHeader } from "@/features/shop-home/components/store-header";
+import { getShopLegalLinks } from "@/features/shop-home/data/legal";
 import { readStoreCurrencyState } from "@/lib/currency/read-currency";
 import { getSession } from "@/lib/session/get-session";
 
@@ -23,73 +21,39 @@ export default function CheckoutPagoPage() {
 }
 
 async function CheckoutPagoBody() {
-  const [session, currencyState] = await Promise.all([
+  const [session, currencyState, legal] = await Promise.all([
     getSession(),
     readStoreCurrencyState(),
+    getShopLegalLinks(),
   ]);
   const currency = currencyState.effective ?? currencyState.adminDefault;
   const sessionEmail = await loadSessionEmail(session);
   const methods = methodsForCurrency(currency);
   const turnstileSiteKey = resolveTurnstileSiteKey();
-
-  const {
-    walletBalanceCentavos,
-    categories,
-    activePromo,
-    footerGroups,
-    footerDescription,
-    copyright,
-  } = shopHomeMocks;
-
-  const legalGroup = footerGroups.find((group) => group.title === "Legal");
-  const termsHref =
-    legalGroup?.links.find((link) => link.label === "Términos")?.href ?? "#";
-  const privacyHref =
-    legalGroup?.links.find((link) => link.label === "Privacidad")?.href ?? "#";
+  const termsHref = legal.links.find((link) => link.slug === "terminos")?.href ?? null;
+  const privacyHref = legal.links.find((link) => link.slug === "privacidad")?.href ?? null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <StoreHeader
-        categories={categories}
-        currencyLabel={currency}
-        sellableCurrencies={currencyState.sellable}
-        walletBalanceCentavos={walletBalanceCentavos}
-        cartCount={0}
-        activePromo={activePromo}
-      />
-
-      <main className="flex w-full flex-1 flex-col">
-        <CheckoutPaymentClient
-          sessionEmail={sessionEmail}
-          currency={currency}
-          methods={methods}
-          termsHref={termsHref}
-          privacyHref={privacyHref}
-          turnstileSiteKey={turnstileSiteKey}
-        />
-      </main>
-
-      <StoreFooter
-        description={footerDescription}
-        groups={footerGroups}
-        copyright={copyright}
-      />
-    </div>
+    <CheckoutPaymentClient
+      sessionEmail={sessionEmail}
+      currency={currency}
+      methods={methods}
+      termsHref={termsHref}
+      privacyHref={privacyHref}
+      turnstileSiteKey={turnstileSiteKey}
+    />
   );
 }
 
 function CheckoutPagoFallback() {
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="h-14 w-full bg-surface" aria-hidden="true" />
-      <main
-        className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6"
-        aria-busy="true"
-        aria-live="polite"
-      >
-        <div className="h-8 w-56 rounded-md bg-surface" />
-        <div className="h-64 rounded-2xl bg-surface" />
-      </main>
+    <div
+      className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6"
+      aria-busy="true"
+      aria-live="polite"
+    >
+      <div className="h-8 w-56 rounded-md bg-surface" />
+      <div className="h-64 rounded-2xl bg-surface" />
     </div>
   );
 }
