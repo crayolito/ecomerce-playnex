@@ -373,6 +373,14 @@ Flujos transaccionales (todas hacen `SELECT ... FROM storefront_pages WHERE slug
 
 Diseño **no sellado**, pendiente de aprobación del dev. Las tareas están en `specs/home-editable/tasks.md`, agrupadas en bloques de <400 líneas con trazabilidad AC-HE-01..35. No se inicia `apply` hasta OK explícito.
 
+## Decisiones 2026-12-14
+
+> Decisiones tomadas por el DEV al iniciar `apply` (pedido textual). No contradicen ningún AC: se registran acá sin re-sellar `spec.md`.
+
+- **O1/O3 — Enlaces legales ausentes nunca detienen ventas ni correos.** Si faltan enlaces legales publicados (`getPublishedLegalLinks()` devuelve `[]` o solo uno), **nunca** se bloquea ni se redirige el checkout, ni se bloquea el envío de correos transaccionales. El enlace simplemente se omite (sin `href="#"`), el sistema registra un aviso estructurado (`home.legal_links.missing`) y el admin ve una advertencia en `/admin/home`. Una edición de contenido no puede detener las ventas. Se aplica en footer/checkout (hrefs nullable en `CheckoutViewClient`/`CheckoutPaymentClient`) y en el panel admin; `emails/**` no se modifica en este apply (solo verificación de regresión).
+- **O2 — Preview.** Se mantiene el Route Handler `/admin/home/preview` + rewrite a `(preview)/admin-preview/home` para devolver 401/403/200 exactos sin tocar `admin/layout.tsx`.
+- **Q1 — Rutas de import reales de `main`.** Se consumen los activos ya presentes en `main`: `getPublishedLegalLinks()` desde `src/features/content-pages/data/legal-links.ts`, `signCloudinaryUpload` desde `src/lib/cloudinary/sign-upload.ts` (firmador compartido; sin HMAC propio), sanitizador server-only en `src/lib/html/sanitize.ts` (solo si se requiere HTML; el home no persiste HTML crudo) y tag `CONTENT_PAGES_TAG` desde `src/lib/cache/content-tags.ts`. Para destinos `page` contra `content_pages` publicadas, lectura SQL parametrizada de solo lectura con tag `content-pages` (mismo contrato de cache), sin crear un helper nuevo en `src/features/content-pages/**` ni tocar archivos de `paginas-html`.
+
 ## Lectura (prueba)
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
