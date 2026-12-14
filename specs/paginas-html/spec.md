@@ -35,9 +35,10 @@
 
 ## Paths en scope
 
-- `db/migrations/NNNN_content_pages.sql`
-- `db/migrations/NNNN_seed_legal_pages.sql`
+- `db/migrations/*_content_pages.sql`
+- `db/migrations/*_seed_legal_pages.sql`
 - `db/schema.sql`
+- `.cursor/skills/database/schema/schema.sql`
 - `db/SCHEMA-NOTES.md`
 - `package.json`
 - `package-lock.json`
@@ -83,7 +84,7 @@
 - `tests/catalogo/admin-catalog.test.ts`
 - `tests/admin/catalog-products-list.test.ts`
 - `tests/storefront/headers.test.ts`
-- `.cursor/sdd.receipt.json` (gate `test:paginas`)
+- `.cursor/sdd.receipt.json`
 
 ## Problema
 
@@ -159,7 +160,7 @@ Se sirve `src/app/(shop)/[slug]/page.tsx`; las rutas estáticas existentes ganan
 
 ### D3 — Modelo de dos capas: borrador activo vs snapshot publicado
 
-`content_pages.title/html/version` es el **borrador activo**. `content_page_versions` guarda **snapshots publicados** inmutables. `content_pages.published_version_id` apunta al snapshot vigente. Editar una página publicada **no cambia** lo público hasta publicar. `version` es la revisión de trabajo (sube en cada save/publish/unpublish/restore); la versión del snapshot es el valor de `version` al publicar. La UI muestra "Publicada" y "Cambios sin publicar" cuando `version != published_version.version`.
+`content_pages.title/html/version` es el **borrador activo**. `content_page_versions` guarda **snapshots publicados** inmutables. `content_pages.published_version_id` apunta al snapshot vigente. Editar una página publicada **no cambia** lo público hasta publicar. `version` es la revisión de trabajo: sube en `save`, `unpublish` y `restore`; **`publish` NO la incrementa** y el snapshot usa la versión actual del borrador (enmienda 2026-12-14; ver `## Enmienda 2026-12-14`). La UI muestra "Publicada" y "Cambios sin publicar" cuando `version != published_version.version`.
 
 ### D4 — `expectedVersion` en toda mutación
 
@@ -208,7 +209,7 @@ Se agrega `products.description_html text NULL` (CHECK ≤ 20.480 bytes). `produ
 
 ### D13 — Imágenes: subida firmada a Cloudinary o URL https
 
-`signContentImageUploadAction` (admin, `runAdminMutation` → authz + rate limit + audit `content.image.sign`) devuelve `{ cloudName, apiKey, timestamp, signature, folder, allowedFormats, maxFileSize }`. El cliente sube directo a `https://api.cloudinary.com/v1_1/<cloud>/image/upload` con `api_key/timestamp/signature/folder/allowed_formats/max_file_size`; el **límite viaja firmado** y Cloudinary lo aplica (tipo `jpg,jpeg,png,webp,avif`; 5 MiB). El secreto nunca sale del servidor. Si falta `CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET` → `IMAGE_UPLOAD_NOT_CONFIGURED` (503) y el editor cae al modo "URL https". El servidor **no** descarga la URL (sin SSRF); el sanitizador solo acepta `https`/relativo. La portada de producto (public_id manual) no cambia. El **firmador Cloudinary compartido** vive en `src/lib/cloudinary/sign-upload.ts` y es propiedad de esta feature; `home-editable` lo consume (su `signHomeImageUpload` delega en él, sin duplicar HMAC/secreto; nombre final del helper compartido lo fija design, R1).
+`signContentImageUploadAction` (admin, `runAdminMutation` → authz + rate limit + audit `content.image.sign`) devuelve `{ cloudName, apiKey, timestamp, signature, folder, allowedFormats, maxFileSize }`. El cliente sube directo a `https://api.cloudinary.com/v1_1/<cloud>/image/upload` con `api_key/timestamp/signature/folder/allowed_formats/max_file_size`; el **límite viaja firmado** y Cloudinary lo aplica (tipo `jpg,jpeg,png,webp,avif`; 5 MiB). El secreto nunca sale del servidor. Si falta `CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET` → `IMAGE_UPLOAD_NOT_CONFIGURED` (503) y el editor cae al modo "URL https". El servidor **no** descarga la URL (sin SSRF); el sanitizador solo acepta `https`/relativo. La portada de producto (public_id manual) no cambia. El **firmador Cloudinary compartido** vive en `src/lib/cloudinary/sign-upload.ts` y es propiedad de esta feature; `signCloudinaryUpload` parametrizado es el único firmador y `home-editable` lo consume sin duplicar HMAC/secreto (R1). Si `signHomeImageUpload` existe, queda como adaptador delgado sobre el nuevo sin cambiar su comportamiento ni sus tests (enmienda 2026-12-14).
 
 ### D14 — Slugs: normalización, reservados y bloqueo tras publicar
 
@@ -553,6 +554,16 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 
 - Las enmiendas de sellos aplicadas en la reconciliación 2026-12-14 están en la sección `## Enmiendas (reconciliación 2026-12-14)` de cada spec; las que no están en esa lista quedan pendientes para su propio ciclo. El apply de esta feature no arranca si falta aprobar/re-sellar alguna de las listadas.
 
+## Enmienda 2026-12-14
+
+Enmienda única de apply resellada sobre el sello `5073c3166a38` (paths y ACs ajustados arriba en línea):
+
+- **D3 — versión:** `publish` **no** incrementa `version`; solo `save`, `unpublish` y `restore` la incrementan. El snapshot que crea `publish` usa la `version` actual del borrador; `version == published_version.version` significa "sin cambios sin publicar" y habilita el no-op idempotente (AC-PG-07/08).
+- **Publish no-op sin auditoría duplicada (AC-PG-07/18):** `src/features/admin/data/admin-mutation.ts` **no se modifica**. El caso de uso resuelve el no-op secuencial **antes** de entrar al wrapper compartido mediante un pre-chequeo con `runAdminRead` (misma verificación de permisos/rol y rate limit 1:1 que `runAdminMutation`) + validación Zod; si ya está publicada con `version == snapshot.version`, devuelve el estado actual sin TX ni `audit_log`. Dentro de la TX, si el lock detecta que otra publicación concurrente ganó `version == snapshot.version` cuando el pre-chequeo no era no-op, lanza `PAGE_CONFLICT` (AC-PG-09). No se duplica auditoría ni orquestador.
+- **U-06 — volcados canónicos:** se actualizan **ambos** `db/schema.sql` y `.cursor/skills/database/schema/schema.sql` (idénticos) más `db/SCHEMA-NOTES.md`; un test/guardia en `tests/paginas/` verifica que los dos volcados son byte a byte idénticos.
+- **Firmador Cloudinary (D13):** `signCloudinaryUpload` parametrizado es el único firmador; si `signHomeImageUpload` existe, queda como adaptador delgado sobre el nuevo sin cambiar comportamiento ni tests. En la base `ecc4970d` verificado que `signHomeImageUpload` aún no existe; `home-editable` lo adaptará en su propio apply.
+- **Paths en scope:** los globs de migración son `db/migrations/*_content_pages.sql` y `db/migrations/*_seed_legal_pages.sql`; se agrega `.cursor/skills/database/schema/schema.sql` y se limpia `.cursor/sdd.receipt.json` (ya presente en el gate).
+
 ## Datos destructivos, deploy y rollback
 
 - **No hay borrado de datos de negocio** en la feature. `NNNN_content_pages.sql`/`NNNN_seed_legal_pages.sql` son aditivas. No se dropea `storefront_pages`/`page_versions` (reservadas para `home-editable`, R3).
@@ -602,9 +613,9 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 - **AC-PG-04 (límites):** HTML de página de exactamente 131.072 bytes se guarda; 131.073 → `CONTENT_HTML_TOO_LARGE` (422) y **no** hay escritura (la fila/versión queda igual); descripción de producto: 20.480 pasa, 20.481 → 422; título 200/201; slug 80/81.
 - **AC-PG-05 (save idempotente):** `sanitize(sanitize(x)) === sanitize(x)` para el corpus; guardar dos veces el mismo HTML produce el mismo `html` canónico; el hash de auditoría es estable.
 - **AC-PG-06 (render seguro):** una fila insertada por SQL con `<script>alert(1)</script>`/`onerror`/`svg` se sirve en `/{slug}` y en la preview **sin** el sentinel; el único `dangerouslySetInnerHTML` de `src/` es `SanitizedHtml` (test estático); el PDP hace lo mismo con `description_html` envenenado.
-- **AC-PG-07 (publicar/despublicar):** publicar un borrador con título/HTML no vacíos crea un snapshot con la `version` actual, actualiza `published_version_id`, `status=published` y la ruta pública lo sirve; publicar sin cambios (`version == published_version.version`) es **no-op idempotente** (devuelve el estado actual, sin snapshot ni audit duplicado; no es 409); despublicar una página que no está publicada → `PAGE_NOT_PUBLISHED` (409) sin escritura; publicar con título vacío o HTML vacío → `VALIDATION_FAILED` (422).
+- **AC-PG-07 (publicar/despublicar):** publicar un borrador con título/HTML no vacíos crea un snapshot con la `version` actual (publish **no** incrementa `version`), actualiza `published_version_id`, `status=published` y la ruta pública lo sirve; publicar sin cambios (`version == published_version.version`) es **no-op idempotente** (devuelve el estado actual, sin snapshot ni audit nuevo; no es 409); despublicar una página que no está publicada → `PAGE_NOT_PUBLISHED` (409) sin escritura; publicar con título vacío o HTML vacío → `VALIDATION_FAILED` (422). El no-op se resuelve en el caso de uso antes de `runAdminMutation` vía `runAdminRead` (mantiene verificación de permisos/rate limit 1:1), sin modificar `admin-mutation.ts` (enmienda 2026-12-14).
 - **AC-PG-08 (editar publicado):** guardar un borrador de una página publicada sube `version`, **no** cambia el snapshot ni lo público; el listado muestra "Cambios sin publicar"; el siguiente publish crea el snapshot nuevo.
-- **AC-PG-09 (concurrencia → 409):** dos `Promise.all` de publish (y de save) con el mismo `expectedVersion` → exactamente 1 éxito y 1 `PAGE_CONFLICT`; el estado final es el del ganador; no hay doble snapshot ni doble audit; repetir con N=4.
+- **AC-PG-09 (concurrencia → 409):** dos `Promise.all` de save/unpublish/restore (y de publish que parte de un cambio pendiente) con el mismo `expectedVersion` → exactamente 1 éxito y 1 `PAGE_CONFLICT`; el estado final es el del ganador; no hay doble snapshot ni doble audit; repetir con N=4. En publish, la repetición **secuencial** sin cambios es no-op (AC-PG-07); dos publish concurrentes desde un cambio pendiente producen 1 snapshot/1 audit y la perdedora `PAGE_CONFLICT` (nunca doble snapshot/audit).
 - **AC-PG-10 (historial append-only):** `UPDATE`/`DELETE` sobre `content_page_versions` falla por trigger; el historial lista 20/página; restaurar vN copia al borrador, sube `version`, audita `content.page.restore`, no cambia lo público; publicar después de restaurar registra `restored_from_version`.
 - **AC-PG-11 (público 404):** `/{slug}` devuelve 404 para borrador, despublicada, inexistente, slug reservado y slug inválido; devuelve 200 solo para publicada; el HTML 200 no contiene HTML de borrador más nuevo; `not-found.tsx` existe.
 - **AC-PG-12 (slug inmutable):** cambiar el slug de una página publicada vía save → `PAGE_SLUG_IMMUTABLE` (409) sin escritura; en borrador se permite (validando regex/reservados/único).
@@ -613,10 +624,10 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 - **AC-PG-15 (contrato descripción):** guardar `descriptionHtml` con `<b>Hola</b>` deja `description_html` sanitizado y `description="Hola"`; el PDP con `descriptionHtml` renderiza el HTML sanitizado; sin `descriptionHtml` cae al `<p>{description}</p>`; el card del listing mantiene exactamente las mismas keys (sin `descriptionHtml`); Vemper sigue escribiendo solo `description`.
 - **AC-PG-16 (imágenes):** el sign devuelve `allowed_formats`/`max_file_size` firmados y **no** el secret; sin env → `IMAGE_UPLOAD_NOT_CONFIGURED` (503); no-admin → 403; el HTML con `img src="data:..."`/`http://...`/`javascript:` se rechaza/descarta; `https` se conserva; el servidor no descarga la URL.
 - **AC-PG-17 (mass assignment):** body con `status`, `version`, `publishedVersionId`, `createdBy`, `updatedBy`, `description` (producto) o campo desconocido → `VALIDATION_FAILED` (422); el cliente no puede fijar `status` ni versión.
-- **AC-PG-18 (auditoría):** cada action deja exactamente un `audit_log` con `action`, `entity_type='content_page'`, `entity_id`, actor, IP; `before/after` no contiene el HTML (solo `htmlSha256`/`htmlBytes` o metadata); la TX hace rollback si el audit falla (test con audit forzado a fallar).
+- **AC-PG-18 (auditoría):** cada mutación efectiva deja exactamente un `audit_log` con `action`, `entity_type='content_page'`, `entity_id`, actor, IP; `before/after` no contiene el HTML (solo `htmlSha256`/`htmlBytes` o metadata); la TX hace rollback si el audit falla (test con audit forzado a fallar). El publish no-op (AC-PG-07) no inserta `audit_log`; la verificación de permisos ocurre antes del no-op mediante `runAdminRead` y `admin-mutation.ts` no se modifica (enmienda 2026-12-14).
 - **AC-PG-19 (preview):** la ruta de preview requiere admin (404 no-admin); `sandbox=""` y sin `allow-*` en el iframe (assert estático); el borrador guardado se ve con `cms-content`; `?version=N` sirve un snapshot de la misma página y 404 si es ajeno/inexistente; headers `no-store`/`noindex`/`frame-ancestors 'self'` (assert del proxy + test).
 - **AC-PG-20 (rate limit):** la mutación 31 en 60 s del mismo actor → `RATE_LIMITED` (429) con `retryAfterSec`; el sign también.
-- **AC-PG-21 (migración):** las migraciones `NNNN_content_pages.sql`/`NNNN_seed_legal_pages.sql` (siguiente libre al mergear; main hoy llega a `0023`) aplican y revierten en BD limpia; `db/schema.sql` regenerado; `test:migrations`/`test:pg`/`test:pg-grants` verdes; `tests/acceso/google-migration-0021.test.ts` **calcula** la última migración dinámicamente (no asume `0024` ni fija número); grants append-only correctos.
+- **AC-PG-21 (migración):** las migraciones `*_content_pages.sql`/`*_seed_legal_pages.sql` (siguiente libre al mergear) aplican y revierten en BD limpia; `db/schema.sql` regenerado y **idéntico** a `.cursor/skills/database/schema/schema.sql` (test/guardia); `db/SCHEMA-NOTES.md` actualizado; `test:migrations`/`test:pg`/`test:pg-grants` verdes; `tests/acceso/google-migration-0021.test.ts` **calcula** la última migración dinámicamente (no asume número fijo); grants append-only correctos.
 - **AC-PG-22 (slugs reservados):** `isReservedSlug` rechaza cada slug de la lista (test paramétrico); un test recorre `src/app/**/page.tsx` y `public/` y falla si una ruta de primer nivel no está reservada; un slug reservado no se sirve ni se puede crear.
 - **AC-PG-23 (nav):** `/admin/paginas` existe en `NAV_ITEMS` con icono del set y estado activo; assert estático.
 - **AC-PG-24 (errores):** los códigos nuevos tienen status/título; las actions devuelven `{ok:false,error:{code,correlationId,fields?}}`; 409/422 inline; 5xx con correlationId visible en el admin.
@@ -636,4 +647,4 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: 2026-12-14 sha256:5073c3166a38
+Aprobado por dev: 2026-12-14 sha256:1538a5450648
