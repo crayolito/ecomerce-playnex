@@ -18,8 +18,18 @@ import {
 } from "../../scripts/pg-test-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const migrationPath = join(root, "db/migrations/0021_google_login.sql");
+const MIGRATION_0021 = "0021_google_login.sql";
+const migrationPath = join(root, "db/migrations", MIGRATION_0021);
 const MIGRATION_DB = "playnex_google_migration_test";
+
+function migrationsAfter0021(): string[] {
+  const files = readdirSync(join(root, "db/migrations"))
+    .filter((file) => file.endsWith(".sql"))
+    .sort();
+  const index = files.indexOf(MIGRATION_0021);
+  assert.ok(index >= 0, `${MIGRATION_0021} debe existir`);
+  return files.slice(index + 1);
+}
 
 function migrationDbUrl(): string {
   const url = resolveTestDatabaseUrl();
@@ -68,10 +78,7 @@ test("AC-ID-1/2/3: 0021 crea identidades, deja el hash nullable y guarda el roll
   assert.doesNotMatch(down, /DELETE FROM users/i);
 
   const files = readdirSync(join(root, "db/migrations")).filter((file) => file.endsWith(".sql")).sort();
-  // 0021 ya no es la última: el merge suma 0022 (moneda) y 0023 (plantillas).
-  assert.ok(files.includes("0021_google_login.sql"));
-  assert.ok(files.includes("0022_default_currency.sql"));
-  assert.equal(files.at(-1), "0023_email_templates.sql", "0023 es la migración libre más nueva");
+  assert.ok(files.includes(MIGRATION_0021));
 });
 
 test("AC-ID-3/AC-TEST-5: apply, aborto del rollback y rollback limpio en BD efímera", async (t) => {
@@ -87,9 +94,12 @@ test("AC-ID-3/AC-TEST-5: apply, aborto del rollback y rollback limpio en BD efí
   const bootstrap = run("pg-test-bootstrap.mjs", [], url);
   assert.equal(bootstrap.status, 0, bootstrap.stderr || bootstrap.stdout);
 
-  // 0023 (plantillas) es la última: se revierte primero para que el siguiente `down` llegue a 0022.
-  const revertLatest = run("dbmate.mjs", ["down"], url);
-  assert.equal(revertLatest.status, 0, revertLatest.stderr || revertLatest.stdout);
+  // Revertir dinámicamente toda migración posterior a 0021 para dejarla como la última
+  // aplicada, sin acoplar el test a cuál es la migración más nueva del repo.
+  for (const newer of migrationsAfter0021()) {
+    const revert = run("dbmate.mjs", ["down"], url);
+    assert.equal(revert.status, 0, `revertir ${newer}: ${revert.stderr || revert.stdout}`);
+  }
 
   const pg = (await import("pg")).default;
   const client = new pg.Client({ connectionString: url });
@@ -117,10 +127,7 @@ test("AC-ID-3/AC-TEST-5: apply, aborto del rollback y rollback limpio en BD efí
       [userId, `sub-${Date.now()}`, email],
     );
 
-    // 0022 (moneda) es la siguiente: se revierte antes de que `down` apunte al rollback de 0021.
-    const down0022 = run("dbmate.mjs", ["down"], url);
-    assert.equal(down0022.status, 0, down0022.stderr || down0022.stdout);
-
+    // Ahora 0021 es la última aplicada: el siguiente `down` debe intentar su rollback.
     const blocked = run("dbmate.mjs", ["down"], url);
     assert.notEqual(blocked.status, 0, "el rollback debe abortar con cuentas solo-Google");
     assert.match(`${blocked.stdout}\n${blocked.stderr}`, /rollback_blocked/);
