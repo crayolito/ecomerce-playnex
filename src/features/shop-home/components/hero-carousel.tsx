@@ -5,44 +5,80 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
 } from "react";
-import type { Slide } from "../../../../data/shop-home.types";
+import type { ResolvedHeroSlide } from "../data/home-view-types";
 
 type HeroCarouselProps = {
-  slides: Slide[];
-  /** Autoplay opcional; se desactiva si prefers-reduced-motion. Default off. */
-  autoplayMs?: number;
+  slides: ResolvedHeroSlide[];
+  /** Autoplay global; respeta el `durationMs` del slide activo y reduced-motion. */
+  autoplay?: boolean;
 };
 
-export function HeroCarousel({ slides, autoplayMs = 0 }: HeroCarouselProps) {
+function safeHref(href: string | null): string | null {
+  if (!href) return null;
+  if (href.startsWith("/") && !href.startsWith("//")) return href;
+  try {
+    const parsed = new URL(href);
+    return parsed.protocol === "https:" ? href : null;
+  } catch {
+    return null;
+  }
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+export function HeroCarousel({ slides, autoplay = false }: HeroCarouselProps) {
+  const activeSlides = useMemo(
+    () => slides.filter((slide) => slide.active),
+    [slides],
+  );
   const [index, setIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
   const regionId = useId();
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const showControls = slides.length > 1;
+  const showControls = activeSlides.length > 1;
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReducedMotion(media.matches);
+    update();
+    media.addEventListener?.("change", update);
+    return () => media.removeEventListener?.("change", update);
+  }, []);
 
   const scrollToIndex = useCallback(
     (next: number) => {
-      if (slides.length === 0) return;
-      const wrapped = ((next % slides.length) + slides.length) % slides.length;
+      if (activeSlides.length === 0) return;
+      const wrapped =
+        ((next % activeSlides.length) + activeSlides.length) %
+        activeSlides.length;
       setIndex(wrapped);
       const scroller = scrollerRef.current;
       const target = scroller?.children[wrapped] as HTMLElement | undefined;
-      if (!scroller || !target) return;
-
-      const prefersReduced = window.matchMedia(
-        "(prefers-reduced-motion: reduce)",
-      ).matches;
+      if (!scroller || !target || typeof target.scrollIntoView !== "function") {
+        return;
+      }
       target.scrollIntoView({
-        behavior: prefersReduced ? "auto" : "smooth",
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
         inline: "center",
         block: "nearest",
       });
     },
-    [slides.length],
+    [activeSlides.length],
   );
 
   const goPrev = useCallback(
@@ -55,27 +91,24 @@ export function HeroCarousel({ slides, autoplayMs = 0 }: HeroCarouselProps) {
   );
 
   useEffect(() => {
-    if (!showControls || autoplayMs <= 0 || isPaused) return;
+    if (!showControls || !autoplay || isPaused || reducedMotion) return;
+    const current = activeSlides[index];
+    if (!current || current.durationMs <= 0) return;
 
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    if (media.matches) return;
+    const timer = window.setTimeout(() => {
+      scrollToIndex(index + 1);
+    }, current.durationMs);
 
-    const timer = window.setInterval(() => {
-      setIndex((current) => {
-        const next = (current + 1) % slides.length;
-        const scroller = scrollerRef.current;
-        const target = scroller?.children[next] as HTMLElement | undefined;
-        target?.scrollIntoView({
-          behavior: "smooth",
-          inline: "center",
-          block: "nearest",
-        });
-        return next;
-      });
-    }, autoplayMs);
-
-    return () => window.clearInterval(timer);
-  }, [autoplayMs, isPaused, showControls, slides.length]);
+    return () => window.clearTimeout(timer);
+  }, [
+    activeSlides,
+    autoplay,
+    index,
+    isPaused,
+    reducedMotion,
+    scrollToIndex,
+    showControls,
+  ]);
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (!showControls) return;
@@ -107,7 +140,7 @@ export function HeroCarousel({ slides, autoplayMs = 0 }: HeroCarouselProps) {
     setIndex(closest);
   }
 
-  if (slides.length === 0) {
+  if (activeSlides.length === 0) {
     return null;
   }
 
@@ -115,6 +148,7 @@ export function HeroCarousel({ slides, autoplayMs = 0 }: HeroCarouselProps) {
     <section
       aria-roledescription="carrusel"
       aria-label="Promociones destacadas"
+      data-testid="hero-carousel"
       className="relative w-full overflow-hidden"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
@@ -160,30 +194,50 @@ export function HeroCarousel({ slides, autoplayMs = 0 }: HeroCarouselProps) {
             showControls ? "px-[8%]" : "px-4 sm:px-6"
           }`}
         >
-          {slides.map((slide, slideIndex) => {
+          {activeSlides.map((slide, slideIndex) => {
             const isActive = slideIndex === index;
+            const href = safeHref(slide.href);
+            const media = (
+              <div className="relative aspect-[16/9] max-h-52 w-full sm:aspect-[21/9] sm:max-h-none md:aspect-auto">
+                <Image
+                  src={slide.src}
+                  alt={slide.alt}
+                  width={slide.width}
+                  height={slide.height}
+                  unoptimized
+                  priority={slideIndex === 0}
+                  loading={slideIndex === 0 ? "eager" : "lazy"}
+                  className="h-full w-full object-cover md:h-auto md:aspect-auto"
+                />
+              </div>
+            );
+            if (!href) {
+              return (
+                <div
+                  key={slide.id}
+                  data-testid="hero-slide"
+                  aria-current={isActive ? "true" : undefined}
+                  className={`elevate-interactive relative block shrink-0 snap-center overflow-hidden rounded-xl bg-surface ${
+                    showControls ? "w-[84%]" : "w-full"
+                  }`}
+                >
+                  {media}
+                </div>
+              );
+            }
             return (
               <a
                 key={slide.id}
-                href={slide.href}
-                aria-label={slide.imageAlt}
+                href={href}
+                data-testid="hero-slide"
+                aria-label={slide.alt}
                 aria-current={isActive ? "true" : undefined}
+                rel={slide.external ? slide.rel : undefined}
                 className={`elevate-interactive relative block shrink-0 snap-center overflow-hidden rounded-xl bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action ${
                   showControls ? "w-[84%]" : "w-full"
                 }`}
               >
-                {/* Mobile: 16/9 acotado; sm+: panorámica; md+: alto natural del asset */}
-                <div className="relative aspect-[16/9] max-h-52 w-full sm:aspect-[21/9] sm:max-h-none md:aspect-auto">
-                  <Image
-                    src={slide.imageSrc}
-                    alt={slide.imageAlt}
-                    width={slide.imageWidth}
-                    height={slide.imageHeight}
-                    unoptimized
-                    priority={slideIndex === 0}
-                    className="h-full w-full object-cover md:h-auto md:aspect-auto"
-                  />
-                </div>
+                {media}
               </a>
             );
           })}
@@ -217,7 +271,7 @@ export function HeroCarousel({ slides, autoplayMs = 0 }: HeroCarouselProps) {
           role="tablist"
           aria-label="Seleccionar slide"
         >
-          {slides.map((slide, slideIndex) => {
+          {activeSlides.map((slide, slideIndex) => {
             const selected = slideIndex === index;
             return (
               <button

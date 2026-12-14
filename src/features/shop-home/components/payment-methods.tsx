@@ -3,7 +3,7 @@ import type { PaymentMethod } from "../../../../data/shop-home.types";
 
 type PaymentMethodsProps = {
   label: string;
-  methods: PaymentMethod[];
+  methods: readonly PaymentMethod[];
 };
 
 export function PaymentMethods({ label, methods }: PaymentMethodsProps) {
