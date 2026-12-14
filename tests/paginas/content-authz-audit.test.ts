@@ -20,7 +20,7 @@ import {
 import { resetRateLimit } from "../../src/lib/rate-limit/memory-rate-limit.ts";
 import type { SecurityEvent } from "../../src/lib/log/security-event.ts";
 import type { SessionDTO } from "../../src/lib/session/types.ts";
-import type { ActionResult, AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
+import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
 import {
   contentPageCommands,
   signContentImageUpload,

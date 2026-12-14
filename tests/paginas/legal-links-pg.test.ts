@@ -10,7 +10,6 @@ import {
 } from "../../scripts/pg-test-harness.mjs";
 import {
   createLegalLinksReader,
-  loadPublishedLegalLinks,
   queryPublishedLegalLinks,
   type PublishedLegalLink,
 } from "../../src/features/content-pages/data/legal-links.ts";

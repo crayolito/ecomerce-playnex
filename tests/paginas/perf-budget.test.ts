@@ -21,11 +21,7 @@ import { sanitizePageHtml } from "../../src/lib/html/sanitize.ts";
 
 function fakeCache(): ContentPageCacheFactory {
   const store = new Map<string, unknown>();
-  return <T,>(
-    fn: () => Promise<T>,
-    keyParts: string[],
-    _options: { tags: string[]; revalidate: number },
-  ) => {
+  return <T,>(fn: () => Promise<T>, keyParts: string[]) => {
     const key = JSON.stringify(keyParts);
     return async () => {
       if (store.has(key)) return store.get(key) as T;
