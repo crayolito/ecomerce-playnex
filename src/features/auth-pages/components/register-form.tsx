@@ -8,6 +8,7 @@ import type {
 } from "../../../../data/auth-pages.types";
 import type { ActionErrorShape } from "@/lib/errors/action-error";
 import { WordMark } from "@/components/word-mark";
+import { useTurnstileChallenge } from "@/components/turnstile";
 import { registerAction } from "../actions/auth-actions";
 import { authActionMessage, fieldServerError } from "../lib/action-error-message";
 import { getDeviceFingerprint } from "../lib/device-fingerprint";
@@ -22,6 +23,7 @@ type RegisterFormProps = {
   preview: AuthUiPreviewState;
   countries: CountryOption[];
   defaultCountryCode: string;
+  turnstileSiteKey: string | null;
 };
 
 function SpinnerIcon({ className }: { className?: string }) {
@@ -56,12 +58,19 @@ export function RegisterForm({
   preview,
   countries,
   defaultCountryCode,
+  turnstileSiteKey,
 }: RegisterFormProps) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [turnstileToken, setTurnstileToken] = useState("");
+  const {
+    token: turnstileToken,
+    setTokenFromWidget,
+    resetKey: turnstileResetKey,
+    resetAfterResponse: resetCaptchaAfterResponse,
+    resetAfterNetworkError: resetCaptchaAfterNetworkError,
+  } = useTurnstileChallenge();
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState<ActionErrorShape | null>(null);
   const [succeeded, setSucceeded] = useState(false);
@@ -121,6 +130,7 @@ export function RegisterForm({
     if (requiredEmpty || turnstileEmpty || pending) return;
 
     setPending(true);
+    let receivedResponse = false;
     try {
       const deviceFingerprint = await getDeviceFingerprint();
       const result = await registerAction({
@@ -131,6 +141,7 @@ export function RegisterForm({
         turnstileToken: turnstileToken.trim(),
         deviceFingerprint,
       });
+      receivedResponse = true;
       if (!result.ok) {
         setActionError(result);
         return;
@@ -142,6 +153,8 @@ export function RegisterForm({
         error: { code: "NETWORK_ERROR", correlationId: "" },
       });
     } finally {
+      if (receivedResponse) resetCaptchaAfterResponse();
+      else resetCaptchaAfterNetworkError();
       setPending(false);
     }
   }
@@ -361,7 +374,9 @@ export function RegisterForm({
           </div>
 
           <TurnstileSlot
-            onToken={setTurnstileToken}
+            siteKey={turnstileSiteKey}
+            onToken={setTokenFromWidget}
+            resetKey={turnstileResetKey}
             showError={serverCaptchaError !== null}
             errorId="register-captcha-error"
             description="Completá el captcha para crear tu cuenta."

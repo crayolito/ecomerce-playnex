@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 import {
   authPagesMocks,
   resolveAuthUiPreviewState,
@@ -6,6 +7,7 @@ import {
 import { AuthLayout } from "@/features/auth-pages/components/auth-layout";
 import { MarketingPanel } from "@/features/auth-pages/components/marketing-panel";
 import { RegisterForm } from "@/features/auth-pages/components/register-form";
+import { resolveTurnstileSiteKey } from "@/features/checkout/lib/turnstile/site-key";
 
 type RegisterPageProps = {
   searchParams: Promise<{ error?: string }>;
@@ -25,6 +27,8 @@ export default function RegisterPage({ searchParams }: RegisterPageProps) {
 
 async function RegisterPageBody({ searchParams }: RegisterPageProps) {
   const params = await searchParams;
+  await connection();
+  const turnstileSiteKey = resolveTurnstileSiteKey();
   const preview = resolveAuthUiPreviewState(
     params.error,
     authPagesMocks.forceFlags,
@@ -43,6 +47,7 @@ async function RegisterPageBody({ searchParams }: RegisterPageProps) {
           preview={preview}
           countries={authPagesMocks.countries}
           defaultCountryCode={authPagesMocks.defaultCountryCode}
+          turnstileSiteKey={turnstileSiteKey}
         />
       }
     />
