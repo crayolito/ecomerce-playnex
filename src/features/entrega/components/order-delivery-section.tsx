@@ -82,30 +82,6 @@ export function OrderDeliverySection({ view }: { view: OrderDeliveryViewDTO }) {
           </li>
         ))}
       </ul>
-
-      {view.support.email || view.support.whatsapp ? (
-        <div className="rounded-xl border border-surface bg-bg px-4 py-3 text-sm text-muted">
-          <p className="font-medium text-text">¿Necesitás ayuda con tu pedido?</p>
-          <p className="mt-1">
-            {view.support.email ? (
-              <a className="underline" href={`mailto:${view.support.email}`}>
-                {view.support.email}
-              </a>
-            ) : null}
-            {view.support.email && view.support.whatsapp ? " · " : null}
-            {view.support.whatsapp ? (
-              <a
-                className="underline"
-                href={`https://wa.me/${view.support.whatsapp.replace(/\D/g, "")}`}
-                rel="noopener noreferrer"
-                target="_blank"
-              >
-                WhatsApp
-              </a>
-            ) : null}
-          </p>
-        </div>
-      ) : null}
     </section>
   );
 }

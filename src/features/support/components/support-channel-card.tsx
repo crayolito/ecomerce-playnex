@@ -4,30 +4,18 @@ import { SupportChannelIcon } from "./support-channel-icon";
 const CTA_CLASS =
   "elevate-interactive inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
 
-type SupportChannelCardBase = {
+type SupportChannelCardProps = {
   icon: SupportChannelIconId;
   tag: string;
   title: string;
   description: string;
   buttonLabel: string;
+  href: string;
 };
 
-type SupportChannelCardProps =
-  | (SupportChannelCardBase & {
-      variant: "external-link";
-      href: string;
-    })
-  | (SupportChannelCardBase & {
-      variant: "action";
-      onAction: () => void;
-    });
-
-/**
- * Tarjeta de canal de soporte.
- * `variant` decide si el CTA es un `<a>` externo o un `<button>` de acción local.
- */
+/** Tarjeta de canal de soporte con CTA externo (solo canales reales). */
 export function SupportChannelCard(props: SupportChannelCardProps) {
-  const { icon, tag, title, description, buttonLabel, variant } = props;
+  const { icon, tag, title, description, buttonLabel, href } = props;
 
   return (
     <article className="flex h-full flex-col rounded-xl bg-surface p-4 shadow-elevate-md sm:p-7">
@@ -50,20 +38,14 @@ export function SupportChannelCard(props: SupportChannelCardProps) {
       </div>
 
       <div className="mt-6">
-        {variant === "external-link" ? (
-          <a
-            href={props.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={CTA_CLASS}
-          >
-            {buttonLabel}
-          </a>
-        ) : (
-          <button type="button" onClick={props.onAction} className={CTA_CLASS}>
-            {buttonLabel}
-          </button>
-        )}
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={CTA_CLASS}
+        >
+          {buttonLabel}
+        </a>
       </div>
     </article>
   );

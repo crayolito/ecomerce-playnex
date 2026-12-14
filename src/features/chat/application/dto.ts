@@ -1,5 +1,11 @@
+import { maskEmail } from "../../../lib/pii/mask-email";
 import type { ConversationWithRefundRow } from "../data/conversations";
 import type { ChatAdminRequestDTO, ChatRefundDTO, ChatRequestDTO } from "../domain/types";
+
+function emailForAdmin(email: string | null, anonymized: boolean): string | null {
+  if (!email) return null;
+  return anonymized ? maskEmail(email) : email;
+}
 
 function toRefund(row: ConversationWithRefundRow): ChatRefundDTO | null {
   if (!row.refundId || !row.refundStatus || !row.refundAmountBob || !row.refundDestination) {
@@ -31,11 +37,12 @@ export function toChatRequestDTO(row: ConversationWithRefundRow): ChatRequestDTO
 export function toChatAdminRequestDTO(row: ConversationWithRefundRow): ChatAdminRequestDTO {
   return {
     ...toChatRequestDTO(row),
-    clientEmail: row.clientEmail,
+    clientEmail: emailForAdmin(row.clientEmail, row.clientAnonymized),
+    clientAnonymized: row.clientAnonymized,
     closedByType: row.closedByType,
-    closedByEmail: row.closedByEmail,
+    closedByEmail: emailForAdmin(row.closedByEmail, row.closedByAnonymized),
+    closedByAnonymized: row.closedByAnonymized,
     orderCode: row.orderCode,
-    orderItemId: row.orderItemId,
     requestedAt: row.createdAt.toISOString(),
   };
 }

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Alias legacy: el sidebar ahora apunta a /admin/soporte. */
+/** Alias legacy: la bandeja real de soporte vive en /admin/conversaciones. */
 export default function AdminTicketsRedirectPage() {
-  redirect("/admin/soporte");
+  redirect("/admin/conversaciones");
 }

@@ -1,5 +1,10 @@
 import type { Queryable } from "../../entrega/data/db";
-import type { ChatStatus, ChatTopic, RefundStatus } from "../domain/types";
+import type {
+  AdminConversationFilters,
+  ChatStatus,
+  ChatTopic,
+  RefundStatus,
+} from "../domain/types";
 
 /** Quién cerró la solicitud (`0016`): tipo de actor + usuario cuando lo hay. */
 export type ClosedByType = "customer" | "admin" | "system";
@@ -22,6 +27,8 @@ export type ConversationRow = {
 export type ConversationWithRefundRow = ConversationRow & {
   /** Email del actor que cerró (solo admin UI); `NULL` para invitado/sistema. */
   closedByEmail: string | null;
+  clientAnonymized: boolean;
+  closedByAnonymized: boolean;
   refundId: string | null;
   refundStatus: RefundStatus | null;
   refundAmountBob: string | null;
@@ -44,6 +51,8 @@ type RawRow = {
   closed_at: Date | null;
   closed_by_type: ClosedByType | null;
   closed_by_email: string | null;
+  client_anonymized: boolean;
+  closed_by_anonymized: boolean;
   created_at: Date;
   refund_id: string | null;
   refund_status: RefundStatus | null;
@@ -56,7 +65,10 @@ type RawRow = {
 
 const SELECT_CONVERSATION = `SELECT c.id, c.user_id, c.guest_email::text AS guest_email, c.order_id,
        c.order_item_id, c.topic, c.status, c.note, c.access_token_hash,
-       c.closed_at, c.closed_by_type, ccl.email::text AS closed_by_email, c.created_at,
+       c.closed_at, c.closed_by_type, ccl.email::text AS closed_by_email,
+       COALESCE(u.anonymized_at IS NOT NULL, false) AS client_anonymized,
+       COALESCE(ccl.anonymized_at IS NOT NULL, false) AS closed_by_anonymized,
+       c.created_at,
        r.id AS refund_id, r.status AS refund_status, r.amount_bob::text AS refund_amount_bob,
        r.destination AS refund_destination, r.processed_at AS refund_processed_at,
        o.public_code AS order_code,
@@ -87,6 +99,8 @@ function mapRow(row: RawRow): ConversationWithRefundRow {
     closedAt: row.closed_at,
     closedByType: row.closed_by_type,
     closedByEmail: row.closed_by_email,
+    clientAnonymized: row.client_anonymized,
+    closedByAnonymized: row.closed_by_anonymized,
     createdAt: row.created_at,
     refundId: row.refund_id,
     refundStatus: row.refund_status,
@@ -117,7 +131,8 @@ export async function insertConversation(
      ON CONFLICT DO NOTHING
      RETURNING id, user_id, guest_email::text AS guest_email, order_id, order_item_id,
                topic, status, note, access_token_hash, closed_at,
-               NULL::text AS closed_by_type, NULL::text AS closed_by_email, created_at,
+               NULL::text AS closed_by_type, NULL::text AS closed_by_email,
+               false AS client_anonymized, false AS closed_by_anonymized, created_at,
                NULL::uuid AS refund_id, NULL::text AS refund_status,
                NULL::text AS refund_amount_bob, NULL::text AS refund_destination,
                NULL::timestamptz AS refund_processed_at, NULL::text AS order_code,
@@ -220,17 +235,66 @@ export async function listByOrderId(
   return result.rows.map(mapRow);
 }
 
+type AdminFilterSql = { where: string; params: unknown[] };
+
+/** Filtros exactos con bind `$n`; `q` compara código o email sin búsqueda parcial. */
+function buildAdminFilter(filters: AdminConversationFilters = {}): AdminFilterSql {
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+
+  if (filters.status) {
+    params.push(filters.status);
+    clauses.push(`c.status = $${params.length}`);
+  }
+  if (filters.topic) {
+    params.push(filters.topic);
+    clauses.push(`c.topic = $${params.length}`);
+  }
+  const q = filters.q?.trim();
+  if (q) {
+    params.push(q);
+    clauses.push(
+      `(o.public_code = $${params.length} OR u.email = $${params.length}::citext OR c.guest_email = $${params.length}::citext)`,
+    );
+  }
+
+  return {
+    where: clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "",
+    params,
+  };
+}
+
 export async function listForAdmin(
   db: Queryable,
-  input: { limit: number; offset: number },
+  input: { limit: number; offset: number; filters?: AdminConversationFilters },
 ): Promise<ConversationWithRefundRow[]> {
+  const filter = buildAdminFilter(input.filters);
+  const limitParam = filter.params.length + 1;
+  const offsetParam = filter.params.length + 2;
   const result = await db.query<RawRow>(
     `${SELECT_CONVERSATION}
-     ORDER BY c.created_at DESC
-     LIMIT $1 OFFSET $2`,
-    [input.limit, input.offset],
+     ${filter.where}
+     ORDER BY c.created_at DESC, c.id DESC
+     LIMIT $${limitParam} OFFSET $${offsetParam}`,
+    [...filter.params, input.limit, input.offset],
   );
   return result.rows.map(mapRow);
+}
+
+export async function countForAdmin(
+  db: Queryable,
+  filters: AdminConversationFilters = {},
+): Promise<number> {
+  const filter = buildAdminFilter(filters);
+  const result = await db.query<{ total: string }>(
+    `SELECT count(*)::text AS total
+     FROM conversations c
+     LEFT JOIN orders o ON o.id = c.order_id
+     LEFT JOIN users u ON u.id = c.user_id
+     ${filter.where}`,
+    filter.params,
+  );
+  return Number(result.rows[0]?.total ?? 0);
 }
 
 /** `0` filas ⇒ caller decide (inexistente, ajeno o ya cerrada). */export async function closeOwnConversation(
