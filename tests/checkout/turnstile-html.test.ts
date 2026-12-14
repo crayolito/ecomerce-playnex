@@ -1,13 +1,28 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { resolveTurnstileSiteKey } from "../../src/features/checkout/lib/turnstile/site-key.ts";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 const Module = require("node:module");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const originalResolveFilename = Module._resolveFilename;
+Module._resolveFilename = function (
+  request: string,
+  parent: unknown,
+  isMain: boolean,
+  options?: unknown,
+) {
+  const target = request.startsWith("@/")
+    ? resolve(root, "src", request.slice(2))
+    : request;
+  return originalResolveFilename.call(this, target, parent, isMain, options);
+};
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 
@@ -33,6 +48,9 @@ const {
   createTurnstileRenderOptions,
   normalizeTurnstileToken,
 } = require("../../src/components/turnstile/index.ts");
+const { GuestTurnstileSlot } = require(
+  "../../src/features/checkout/components/guest-turnstile-slot.tsx",
+);
 
 function withNodeEnv<T>(env: string, fn: () => T): T {
   const mutableEnv = process.env as Record<string, string | undefined>;
@@ -173,6 +191,60 @@ test("normaliza tokens con trim y no usa red durante el render SSR", () => {
     globalThis.fetch = originalFetch;
   }
   assert.equal(fetchCalled, false);
+});
+
+function renderGuestSlot(props: Record<string, unknown>, nodeEnv: string): string {
+  return withNodeEnv(nodeEnv, () =>
+    renderToStaticMarkup(
+      React.createElement(GuestTurnstileSlot, {
+        onToken: () => {},
+        ...props,
+      }),
+    ),
+  );
+}
+
+test("SSR sentinel GuestTurnstileSlot producción: widget con site key, sin input manual", () => {
+  const html = renderGuestSlot({ siteKey: "site-key-prod" }, "production");
+  assert.match(html, /data-testid="turnstile-slot"/);
+  assert.match(html, /Verificación anti-bot/);
+  assert.match(html, /Completá el captcha para crear el pedido como invitado\./);
+  assert.match(html, /data-testid="turnstile-widget"/);
+  assert.equal(html.includes("turnstile-token-input"), false);
+  assert.equal(html.includes("turnstile-dev-token"), false);
+  assert.equal(html.includes("turnstile-unavailable"), false);
+});
+
+test("SSR sentinel GuestTurnstileSlot producción sin site key: error accesible, sin widget ni input", () => {
+  const html = renderGuestSlot({ siteKey: null }, "production");
+  assert.match(html, /data-testid="turnstile-slot"/);
+  assert.match(html, /data-testid="turnstile-unavailable"/);
+  assert.match(html, /role="alert"/);
+  assert.match(
+    html,
+    /La verificación anti-bot no está disponible\. Intentá de nuevo más tarde\./,
+  );
+  assert.equal(html.includes("turnstile-widget"), false);
+  assert.equal(html.includes("turnstile-token-input"), false);
+  assert.equal(html.includes("turnstile-dev-token"), false);
+});
+
+test("SSR sentinel GuestTurnstileSlot no-producción sin site key: input dev histórico", () => {
+  const html = renderGuestSlot({ siteKey: null }, "development");
+  assert.match(html, /data-testid="turnstile-slot"/);
+  assert.match(html, /data-testid="turnstile-token-input"/);
+  assert.match(html, /id="turnstile-dev-token"/);
+  assert.match(html, /<label[^>]*for="turnstile-dev-token"/);
+  assert.equal(html.includes("turnstile-widget"), false);
+  assert.equal(html.includes("turnstile-unavailable"), false);
+});
+
+test("SSR sentinel GuestTurnstileSlot no-producción con site key: widget sin input", () => {
+  const html = renderGuestSlot({ siteKey: "site-key-dev" }, "development");
+  assert.match(html, /data-testid="turnstile-slot"/);
+  assert.match(html, /data-testid="turnstile-widget"/);
+  assert.equal(html.includes("turnstile-token-input"), false);
+  assert.equal(html.includes("turnstile-dev-token"), false);
 });
 
 test("opciones y callbacks de render usan el contrato de Cloudflare con tema oscuro y flexible", () => {

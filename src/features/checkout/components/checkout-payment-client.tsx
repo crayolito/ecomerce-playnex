@@ -14,6 +14,7 @@ import { checkoutErrorCopy } from "../lib/checkout-error-copy";
 import { isValidGuestEmail } from "../lib/checkout-discount";
 import type { CreateOrderResult } from "../lib/create-order";
 import { useCheckoutQuote } from "../lib/use-checkout-quote";
+import { useTurnstileChallenge } from "@/components/turnstile";
 import { CheckoutOrderSummary } from "./checkout-order-summary";
 import { CheckoutWarningBanner } from "./checkout-warning-banner";
 import { GuestTurnstileSlot } from "./guest-turnstile-slot";
@@ -26,6 +27,7 @@ type CheckoutPaymentClientProps = {
   methods: CheckoutPaymentMethod[];
   termsHref: string;
   privacyHref: string;
+  turnstileSiteKey: string | null;
 };
 
 const CTA_CLASS =
@@ -44,6 +46,7 @@ export function CheckoutPaymentClient({
   methods,
   termsHref,
   privacyHref,
+  turnstileSiteKey,
 }: CheckoutPaymentClientProps) {
   const router = useRouter();
   const emailId = useId();
@@ -53,7 +56,13 @@ export function CheckoutPaymentClient({
     useState<CheckoutPaymentMethod["id"] | null>(null);
   const [guestEmail, setGuestEmail] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
-  const [captchaToken, setCaptchaToken] = useState("");
+  const {
+    token: captchaToken,
+    setTokenFromWidget,
+    resetKey: turnstileResetKey,
+    resetAfterResponse: resetCaptchaAfterResponse,
+    resetAfterNetworkError: resetCaptchaAfterNetworkError,
+  } = useTurnstileChallenge();
   const [submitting, setSubmitting] = useState(false);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const idempotencyRef = useRef<{ signature: string; key: string } | null>(null);
@@ -135,6 +144,7 @@ export function CheckoutPaymentClient({
       idempotencyRef.current = { signature, key: newIdempotencyKey() };
     }
     const idempotencyKey = idempotencyRef.current.key;
+    let receivedResponse = false;
 
     try {
       const response = await fetch("/api/orders", {
@@ -149,6 +159,7 @@ export function CheckoutPaymentClient({
           ...(captchaToken ? { captchaToken } : {}),
         }),
       });
+      receivedResponse = true;
       const payload = (await response.json().catch(() => null)) as
         | { data?: CreateOrderResult }
         | ProblemBody
@@ -177,6 +188,8 @@ export function CheckoutPaymentClient({
     } catch {
       setErrorCode("NETWORK_ERROR");
     } finally {
+      if (receivedResponse) resetCaptchaAfterResponse();
+      else resetCaptchaAfterNetworkError();
       setSubmitting(false);
     }
   }
@@ -290,7 +303,11 @@ export function CheckoutPaymentClient({
             )}
 
             {isGuest ? (
-              <GuestTurnstileSlot onToken={setCaptchaToken} />
+              <GuestTurnstileSlot
+                siteKey={turnstileSiteKey}
+                onToken={setTokenFromWidget}
+                resetKey={turnstileResetKey}
+              />
             ) : null}
 
             <div
