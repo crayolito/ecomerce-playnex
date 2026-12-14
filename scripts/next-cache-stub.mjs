@@ -25,6 +25,10 @@ export function revalidateTag() {
   // No-op: la caché real de Next no existe en tests.
 }
 
+export function unstable_cache(callback) {
+  return callback;
+}
+
 export function updateTag() {}
 
 export function refresh() {}
