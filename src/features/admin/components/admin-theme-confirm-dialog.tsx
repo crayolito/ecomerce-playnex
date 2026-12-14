@@ -30,8 +30,11 @@ export function AdminThemeConfirmDialog({
   const panelRef = useRef<HTMLDivElement>(null);
   const onCancelRef = useRef(onCancel);
   const pendingRef = useRef(pending);
-  onCancelRef.current = onCancel;
-  pendingRef.current = pending;
+
+  useEffect(() => {
+    onCancelRef.current = onCancel;
+    pendingRef.current = pending;
+  }, [onCancel, pending]);
 
   useEffect(() => {
     if (!open) return;
