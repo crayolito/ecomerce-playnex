@@ -99,14 +99,16 @@ test("U-14 concurrencia real publish N=4: 1 ok, N-1 PAGE_CONFLICT, 1 snapshot y 
   assert.ok(saved.ok);
 
   const wait = await barrier(4);
-  // El publish hace 2 lecturas de sesión: pre-chequeo no-op (runAdminRead) y mutación.
-  // La barrera solo sincroniza la entrada a la TX para que los 4 compitan por el lock.
-  const concurrent = contentPageCommands(depsFor(admin, wait, 1));
+  // Cada publish tiene su propio `deps` (como cada request real) y hace 2 lecturas de sesión:
+  // pre-chequeo no-op (runAdminRead) y mutación. `skipCalls=1` evita frenar en el pre-chequeo;
+  // la barrera sincroniza la entrada a la TX para que los 4 compitan por el lock.
+  const publishPending = () =>
+    contentPageCommands(depsFor(admin, wait, 1)).publish({ id: page.data.id, expectedVersion: 2 });
   const results = await Promise.all([
-    concurrent.publish({ id: page.data.id, expectedVersion: 2 }),
-    concurrent.publish({ id: page.data.id, expectedVersion: 2 }),
-    concurrent.publish({ id: page.data.id, expectedVersion: 2 }),
-    concurrent.publish({ id: page.data.id, expectedVersion: 2 }),
+    publishPending(),
+    publishPending(),
+    publishPending(),
+    publishPending(),
   ]);
   const winners = results.filter((r) => r.ok);
   assert.equal(winners.length, 1);
