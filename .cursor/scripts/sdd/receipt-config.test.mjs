@@ -10,8 +10,8 @@ const receiptPath = join(here, "..", "..", "sdd.receipt.json");
 const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 const gates = receipt.gates ?? {};
 
-test("recibo: 19 gates, test:paginas y test:home-editable con preflight --require", () => {
-  assert.equal(Object.keys(gates).length, 19);
+test("recibo: 22 gates con preflight --require en los gates de suite/BD", () => {
+  assert.equal(Object.keys(gates).length, 22);
   assert.equal(
     gates["test:paginas"],
     'node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"',
@@ -19,5 +19,17 @@ test("recibo: 19 gates, test:paginas y test:home-editable con preflight --requir
   assert.equal(
     gates["test:home-editable"],
     'node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"',
+  );
+  assert.equal(
+    gates["test:migrations"],
+    'node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"',
+  );
+  assert.equal(
+    gates["test:catalogo"],
+    'node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"',
+  );
+  assert.equal(
+    gates["test:pg-isolation"],
+    'node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"',
   );
 });
