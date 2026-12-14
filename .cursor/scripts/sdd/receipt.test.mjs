@@ -136,6 +136,53 @@ test('recibo forjado a mano (gates vacíos, tree correcto) → bloquea', () => {
   r.done();
 });
 
+test('guardia de esquemas: gate verde que modifica db/schema.sql → rojo sin recibo', () => {
+  const r = mkRepo({
+    ok: 'node -e "require(\'fs\').appendFileSync(\'db/schema.sql\',\'x\')"',
+  });
+  mkdirSync(join(r.dir, 'db'), { recursive: true });
+  writeFileSync(join(r.dir, 'db', 'schema.sql'), '-- schema\n');
+  r.g('add', '-A');
+  r.g('commit', '-q', '-m', 'schema');
+  const v = r.run('verify-receipt.mjs');
+  assert.notEqual(v.status, 0);
+  assert.ok(!existsSync(join(r.dir, '.sdd', 'receipt.json')));
+  assert.match(`${v.stdout}\n${v.stderr}`, /Guardia de esquemas/);
+  assert.match(`${v.stdout}\n${v.stderr}`, /db\/schema\.sql/);
+  r.done();
+});
+
+test('guardia de esquemas: gate verde que borra .cursor/.../schema.sql → rojo sin recibo', () => {
+  const rel = '.cursor/skills/database/schema/schema.sql';
+  const r = mkRepo({
+    ok: `node -e "require('fs').rmSync('${rel}')"`,
+  });
+  mkdirSync(join(r.dir, '.cursor', 'skills', 'database', 'schema'), { recursive: true });
+  writeFileSync(join(r.dir, rel), '-- schema\n');
+  r.g('add', '-A');
+  r.g('commit', '-q', '-m', 'schema');
+  const v = r.run('verify-receipt.mjs');
+  assert.notEqual(v.status, 0);
+  assert.ok(!existsSync(join(r.dir, '.sdd', 'receipt.json')));
+  assert.match(`${v.stdout}\n${v.stderr}`, /Guardia de esquemas/);
+  assert.match(`${v.stdout}\n${v.stderr}`, /schema\.sql/);
+  r.done();
+});
+
+test('guardia de esquemas: gate que reescribe mismo contenido → verde y emite recibo', () => {
+  const r = mkRepo({
+    ok: 'node -e "require(\'fs\').writeFileSync(\'db/schema.sql\', require(\'fs\').readFileSync(\'db/schema.sql\'))"',
+  });
+  mkdirSync(join(r.dir, 'db'), { recursive: true });
+  writeFileSync(join(r.dir, 'db', 'schema.sql'), '-- schema\n');
+  r.g('add', '-A');
+  r.g('commit', '-q', '-m', 'schema');
+  const v = r.run('verify-receipt.mjs');
+  assert.equal(v.status, 0, v.stderr);
+  assert.ok(existsSync(join(r.dir, '.sdd', 'receipt.json')));
+  r.done();
+});
+
 test('contract-pin: set pinea, check pasa, cambio del contrato → rojo, re-pin → verde', () => {
   const r = mkRepo(OK);
   writeFileSync(join(r.dir, 'openapi.yaml'), 'v1\n');

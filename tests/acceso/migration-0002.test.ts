@@ -8,6 +8,8 @@ import {
   assertAllowedTestDsn,
   assertLocalTestDbUrl,
   assertTestClusterIdentity,
+  createEphemeralTestDatabase,
+  dropEphemeralTestDatabase,
   isHappyPathAvailable,
   resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
@@ -23,23 +25,28 @@ test("AC-S4.1 archivo 0002", () => {
   assert.match(sql, /migrate:down/);
 });
 
-test("AC-S4.1 apply/rollback gated", (t) => {
+test("AC-S4.1 apply/rollback gated", async (t) => {
   if (!isHappyPathAvailable()) {
     console.log("MIGRATION_0002_GATED: sin playnex_test — P3.");
     t.skip("playnex_test no disponible");
     return;
   }
-  const url = resolveTestDatabaseUrl();
-  assert.ok(url);
-  assertAllowedTestDsn(url);
-  assertLocalTestDbUrl(url);
-  assertTestClusterIdentity(url);
-  for (const cmd of ["up", "down", "up"]) {
-    const r: SpawnSyncReturns<string> = spawnSync(process.execPath, [join(root, "scripts/dbmate.mjs"), cmd], {
-      cwd: root,
-      env: { ...process.env, DATABASE_URL: url, DBMATE_DATABASE_URL: url },
-      encoding: "utf8",
-    });
-    assert.equal(r.status, 0, r.stderr || r.stdout);
+  const base = resolveTestDatabaseUrl();
+  assert.ok(base);
+  assertAllowedTestDsn(base);
+  assertLocalTestDbUrl(base);
+  assertTestClusterIdentity(base);
+  const { url } = await createEphemeralTestDatabase("mig0002");
+  try {
+    for (const cmd of ["up", "down", "up"]) {
+      const r: SpawnSyncReturns<string> = spawnSync(process.execPath, [join(root, "scripts/dbmate.mjs"), cmd], {
+        cwd: root,
+        env: { ...process.env, DATABASE_URL: url, DBMATE_DATABASE_URL: url },
+        encoding: "utf8",
+      });
+      assert.equal(r.status, 0, r.stderr || r.stdout);
+    }
+  } finally {
+    await dropEphemeralTestDatabase(url);
   }
 });

@@ -27,6 +27,7 @@ import {
   nextIp,
   skipIfGated,
 } from "../support/google-auth-fixtures.ts";
+import { dropGoogleTestDbs } from "../support/google-test-db.ts";
 
 const IP_BASE = 18;
 const getPool = googlePoolFactory("playnex_google_flows_test");
@@ -34,6 +35,7 @@ let sharedPool: Awaited<ReturnType<typeof getPool>> | null = null;
 
 after(async () => {
   if (sharedPool) await sharedPool.end();
+  await dropGoogleTestDbs();
 });
 
 async function testPool() {

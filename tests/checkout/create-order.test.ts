@@ -151,6 +151,7 @@ test("FX_RATE_MISSING pre-TX: cero escrituras orders/items/stock", async (t) => 
     return;
   }
   await withTestTransaction(await testPool(), async (c) => {
+    await seedRails(c);
     const { variantId } = await seedProduct(c, { fulfillment: "manual_chat" });
     const beforeOrders = await c.query(`SELECT count(*)::int AS n FROM orders`);
     const base = savepointPool(c);
@@ -527,6 +528,14 @@ test("stock insuficiente + concurrencia SKIP LOCKED: una gana", async (t) => {
         await cleaner.query(`DELETE FROM jobs WHERE dedup_key = ANY($1::text[])`, [
           orderIds.map((id) => `order.expire:${id}`),
         ]);
+      }
+      await cleaner.query(
+        `UPDATE stock_units SET status='available', order_item_id=NULL, reserved_until=NULL
+         WHERE variant_id = $1`,
+        [variantId],
+      );
+      await cleaner.query(`DELETE FROM stock_units WHERE variant_id = $1`, [variantId]);
+      if (orderIds.length) {
         await cleaner.query(`DELETE FROM order_items WHERE order_id = ANY($1::uuid[])`, [
           orderIds,
         ]);
@@ -535,13 +544,10 @@ test("stock insuficiente + concurrencia SKIP LOCKED: una gana", async (t) => {
           `DELETE FROM idempotency_keys WHERE scope = 'checkout.create_order'`,
         );
       }
-      await cleaner.query(
-        `UPDATE stock_units SET status='available', order_item_id=NULL, reserved_until=NULL
-         WHERE variant_id = $1`,
-        [variantId],
-      );
-      await cleaner.query(`DELETE FROM stock_units WHERE variant_id = $1`, [variantId]);
       await cleaner.query(`DELETE FROM product_variants WHERE id = $1`, [variantId]);
+      await cleaner.query(
+        `UPDATE payment_methods SET is_enabled = false WHERE code = 'qr_bob'`,
+      );
       await cleaner.query("COMMIT");
     } catch {
       try {

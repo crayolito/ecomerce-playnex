@@ -13,6 +13,8 @@ import pg from "pg";
 import {
   assertAllowedTestDsn,
   assertLocalTestDbUrl,
+  createEphemeralTestDatabase,
+  dropEphemeralTestDatabase,
   isHappyPathAvailable,
   resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
@@ -65,28 +67,30 @@ test("AC-M1/P2/G4 esquema gated playnex_test", async (t) => {
     t.skip("playnex_test no disponible");
     return;
   }
-  const raw = resolveTestDatabaseUrl();
-  assert.ok(raw);
-  assertAllowedTestDsn(raw);
-  assertLocalTestDbUrl(raw);
-  const url = withSslDisable(raw);
-
-  const up = spawnSync(process.execPath, [join(root, "scripts/dbmate.mjs"), "up"], {
-    cwd: root,
-    env: { ...process.env, DATABASE_URL: url, DBMATE_DATABASE_URL: url },
-    encoding: "utf8",
-  });
-  assert.equal(up.status, 0, up.stderr || up.stdout);
-
-  const pool = new pg.Pool({ connectionString: url, max: 1 });
-  const db = await pool.connect();
-  const expectFail = async (name: string, sql: string, params: unknown[], re: RegExp) => {
-    await db.query("SAVEPOINT sp");
-    await assert.rejects(() => db.query(sql, params), re, name);
-    await db.query("ROLLBACK TO SAVEPOINT sp");
-  };
-
+  const base = resolveTestDatabaseUrl();
+  assert.ok(base);
+  assertAllowedTestDsn(base);
+  assertLocalTestDbUrl(base);
+  const { url: rawUrl } = await createEphemeralTestDatabase("mig0006");
   try {
+    const url = withSslDisable(rawUrl);
+
+    const up = spawnSync(process.execPath, [join(root, "scripts/dbmate.mjs"), "up"], {
+      cwd: root,
+      env: { ...process.env, DATABASE_URL: url, DBMATE_DATABASE_URL: url },
+      encoding: "utf8",
+    });
+    assert.equal(up.status, 0, up.stderr || up.stdout);
+
+    const pool = new pg.Pool({ connectionString: url, max: 1 });
+    const db = await pool.connect();
+    const expectFail = async (name: string, sql: string, params: unknown[], re: RegExp) => {
+      await db.query("SAVEPOINT sp");
+      await assert.rejects(() => db.query(sql, params), re, name);
+      await db.query("ROLLBACK TO SAVEPOINT sp");
+    };
+
+    try {
     // Seed singleton: enabled=false, montos NULL, defaults de spec.
     const seed = await db.query(`SELECT * FROM fraud_settings`);
     assert.equal(seed.rowCount, 1);
@@ -253,9 +257,12 @@ test("AC-M1/P2/G4 esquema gated playnex_test", async (t) => {
     );
     await expectFail("UPDATE events", `UPDATE antifraud_events SET kind = 'x'`, [], /append-only/);
     await expectFail("DELETE events", `DELETE FROM antifraud_events`, [], /append-only/);
+    } finally {
+      await db.query("ROLLBACK");
+      db.release();
+      await pool.end();
+    }
   } finally {
-    await db.query("ROLLBACK");
-    db.release();
-    await pool.end();
+    await dropEphemeralTestDatabase(rawUrl);
   }
 });

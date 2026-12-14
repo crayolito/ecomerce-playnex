@@ -5,8 +5,27 @@
 // El agente NO escribe este archivo: lo escribe este proceso, o no existe.
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+export const SCHEMA_GUARD_FILES = [
+  '.cursor/skills/database/schema/schema.sql',
+  'db/schema.sql',
+];
+
+const sha256 = (file) => {
+  if (!existsSync(file)) return null;
+  return createHash('sha256').update(readFileSync(file)).digest('hex');
+};
+
+const snapshotSchemaFiles = (repoRoot) =>
+  Object.fromEntries(
+    SCHEMA_GUARD_FILES.map((rel) => {
+      const digest = sha256(join(repoRoot, rel));
+      return [rel, { exists: digest !== null, sha256: digest }];
+    }),
+  );
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 
@@ -42,6 +61,8 @@ if (!Object.keys(gates).length) {
 }
 rmSync(receiptPath, { force: true }); // un recibo viejo nunca sobrevive a un verify nuevo
 
+const schemaBefore = snapshotSchemaFiles(root);
+
 const results = {};
 let failed = false;
 for (const [name, cmd] of Object.entries(gates)) {
@@ -55,8 +76,20 @@ for (const [name, cmd] of Object.entries(gates)) {
   console.log(`${r.status === 0 ? '✅' : '❌'} ${name} exit=${r.status} (${results[name].ms} ms)`);
   if (r.status !== 0) failed = true;
 }
+const schemaAfter = snapshotSchemaFiles(root);
+for (const rel of SCHEMA_GUARD_FILES) {
+  const before = schemaBefore[rel];
+  const after = schemaAfter[rel];
+  if (before.exists !== after.exists || before.sha256 !== after.sha256) {
+    const fmt = (s) => (s.exists ? s.sha256.slice(0, 8) : '(ausente)');
+    console.error(
+      `✖ Guardia de esquemas: ${rel} cambió durante sdd:verify (antes ${fmt(before)} → después ${fmt(after)})`,
+    );
+    failed = true;
+  }
+}
 if (failed) {
-  console.error('\n✖ Gate rojo. No se emite recibo.');
+  console.error('\n✖ Gate rojo o guardia de esquemas. No se emite recibo.');
   process.exit(1);
 }
 

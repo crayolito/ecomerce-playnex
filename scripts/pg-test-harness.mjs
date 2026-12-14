@@ -13,6 +13,7 @@
  * Excepción consciente a test-infra (Virtumall / `virtumall-test`):
  * PlayNex NO usa compose `virtumall-test`.
  */
+import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, join, resolve } from "node:path";
@@ -50,6 +51,9 @@ export const TEST_HARNESS_GATED = "TEST_HARNESS_GATED";
 export const TEST_DB_UNREACHABLE = "TEST_DB_UNREACHABLE";
 export const TEST_DB_DUPLICATE_CONTAINER = "TEST_DB_DUPLICATE_CONTAINER";
 export const TEST_DB_PASSWORD_MISSING = "TEST_DB_PASSWORD_MISSING";
+export const EPHEMERAL_DB_DROP_REFUSED = "EPHEMERAL_DB_DROP_REFUSED";
+export const EPHEMERAL_DB_SUFFIX_RE = /^u[a-z0-9]{8,16}$/;
+export const EPHEMERAL_DB_LABEL_RE = /^[a-z0-9][a-z0-9_]{0,23}$/;
 
 const LOCAL_PG_ENV_PATH = join(root, "reports/mutation/local-pg.env");
 const CLUSTER_PROBE = join(root, "scripts/pg-cluster-probe.mjs");
@@ -564,6 +568,222 @@ export async function ensureTestDatabase(connectionString, opts = {}) {
       }
       throw err;
     }
+  } finally {
+    try {
+      await client.end();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/**
+ * Nombre de base efímera derivado de la base de `baseUrl` + label + sufijo único.
+ * @param {string} baseUrl
+ * @param {string} label
+ * @param {{ suffix?: string, env?: NodeJS.ProcessEnv }} [opts]
+ * @returns {string}
+ */
+export function deriveEphemeralTestDatabaseName(baseUrl, label, opts = {}) {
+  const info = assertAllowedTestDsn(baseUrl);
+  assertLocalTestDbUrl(baseUrl, opts.env ?? process.env);
+  if (typeof label !== "string" || !EPHEMERAL_DB_LABEL_RE.test(label)) {
+    throw new TypeError(
+      `label efímero inválido: ${String(label)} (esperado ${EPHEMERAL_DB_LABEL_RE})`,
+    );
+  }
+  const suffix = opts.suffix ?? `u${randomBytes(6).toString("hex")}`;
+  if (typeof suffix !== "string" || !EPHEMERAL_DB_SUFFIX_RE.test(suffix)) {
+    throw new TypeError(
+      `sufijo efímero inválido: ${String(suffix)} (esperado ${EPHEMERAL_DB_SUFFIX_RE})`,
+    );
+  }
+  const stem = info.database.replace(/_test$/, "");
+  const tail = `_${label}_${suffix}_test`;
+  let stemPart = stem;
+  if (Buffer.byteLength(`${stem}${tail}`, "utf8") > 63) {
+    const maxStem = 63 - Buffer.byteLength(tail, "utf8");
+    stemPart = stem.slice(0, Math.max(0, maxStem)).replace(/_+$/, "");
+    if (!stemPart) {
+      throw new RangeError(
+        `no cabe nombre efímero para label=${label} suffix=${suffix} (≤63 bytes)`,
+      );
+    }
+  }
+  const name = `${stemPart}${tail}`;
+  if (!PLAYNEX_TEST_DB_RE.test(name) || Buffer.byteLength(name, "utf8") > 63) {
+    throw new HarnessError(
+      TEST_DB_REFUSED,
+      `${TEST_DB_REFUSED}: nombre efímero inválido ${name}`,
+    );
+  }
+  return name;
+}
+
+/**
+ * true solo si el nombre cumple PLAYNEX_TEST_DB_RE y tiene segmento sufijo u<8..16>.
+ * @param {string} name
+ */
+export function isEphemeralTestDbName(name) {
+  if (typeof name !== "string" || !PLAYNEX_TEST_DB_RE.test(name)) return false;
+  const parts = name.split("_");
+  if (parts.length < 4 || parts[0] !== "playnex" || parts[parts.length - 1] !== "test") {
+    return false;
+  }
+  return EPHEMERAL_DB_SUFFIX_RE.test(parts[parts.length - 2] ?? "");
+}
+
+/**
+ * URL efímera conservando credenciales/host/puerto/query.
+ * @param {string} baseUrl
+ * @param {string} label
+ * @param {{ suffix?: string, env?: NodeJS.ProcessEnv }} [opts]
+ */
+export function ephemeralTestDatabaseUrl(baseUrl, label, opts = {}) {
+  return withDatabaseName(
+    baseUrl,
+    deriveEphemeralTestDatabaseName(baseUrl, label, opts),
+  );
+}
+
+/**
+ * Crea una base efímera (y opcionalmente bootstrap vía pg-test-bootstrap.mjs).
+ * @param {string} label
+ * @param {{ env?: NodeJS.ProcessEnv, baseUrl?: string, suffix?: string, bootstrap?: boolean, timeoutMs?: number }} [opts]
+ * @returns {Promise<{ name: string, url: string, created: boolean, bootstrapped: boolean }>}
+ */
+export async function createEphemeralTestDatabase(label, opts = {}) {
+  const env = opts.env ?? process.env;
+  const baseUrl = opts.baseUrl ?? resolveTestDatabaseUrl(env);
+  if (!baseUrl) {
+    throw new HarnessError(
+      TEST_HARNESS_GATED,
+      `${TEST_HARNESS_GATED}: falta DATABASE_URL_TEST / DATABASE_URL para base efímera`,
+    );
+  }
+  const name = deriveEphemeralTestDatabaseName(baseUrl, label, {
+    suffix: opts.suffix,
+    env,
+  });
+  const url = withDatabaseName(baseUrl, name);
+  const ensured = await ensureTestDatabase(url, {
+    env,
+    timeoutMs: opts.timeoutMs,
+  });
+  let bootstrapped = false;
+  try {
+    if (opts.bootstrap !== false) {
+      const boot = spawnSync(
+        process.execPath,
+        [join(root, "scripts/pg-test-bootstrap.mjs")],
+        {
+          cwd: root,
+          env: {
+            ...env,
+            DATABASE_URL: url,
+            DBMATE_DATABASE_URL: url,
+          },
+          encoding: "utf8",
+        },
+      );
+      if (boot.status !== 0) {
+        const detail = `${boot.stderr || ""}\n${boot.stdout || ""}`.trim();
+        throw new Error(
+          `bootstrap efímero ${name} falló (exit ${boot.status}): ${detail}`,
+        );
+      }
+      bootstrapped = true;
+    }
+  } catch (err) {
+    try {
+      await dropEphemeralTestDatabase(url, { env, timeoutMs: opts.timeoutMs });
+    } catch {
+      /* recovery: no tapar el error de bootstrap */
+    }
+    throw err;
+  }
+  return { name, url, created: ensured.created, bootstrapped };
+}
+
+/**
+ * Drop seguro de base efímera: solo nombres con marca generada, nunca la base base.
+ * Verifica cluster_name en la conexión de mantenimiento, termina backends y dropea.
+ * @param {string} urlOrName
+ * @param {{ env?: NodeJS.ProcessEnv, timeoutMs?: number }} [opts]
+ */
+export async function dropEphemeralTestDatabase(urlOrName, opts = {}) {
+  const env = opts.env ?? process.env;
+  const refuse = (msg) =>
+    new HarnessError(EPHEMERAL_DB_DROP_REFUSED, `${EPHEMERAL_DB_DROP_REFUSED}: ${msg}`);
+  if (typeof urlOrName !== "string" || !urlOrName.trim()) {
+    throw refuse("nombre/URL vacío");
+  }
+  const baseUrl = resolveTestDatabaseUrl(env);
+  let url;
+  let name;
+  if (urlOrName.includes("://")) {
+    try {
+      url = urlOrName;
+      name = parseDatabaseUrl(urlOrName).database;
+    } catch {
+      throw refuse(`URL no parseable: ${urlOrName}`);
+    }
+  } else {
+    name = urlOrName;
+    if (name.startsWith("playnexstore")) {
+      throw refuse(`base prod/QA prohibida: ${name}`);
+    }
+    if (!baseUrl) {
+      throw refuse("falta DATABASE_URL_TEST para construir la URL de drop");
+    }
+    url = withDatabaseName(baseUrl, name);
+  }
+  if (!isEphemeralTestDbName(name)) {
+    throw refuse(`el nombre ${name} no tiene marca efímera u<8..16>`);
+  }
+  if (baseUrl) {
+    const baseName = parseDatabaseUrl(baseUrl).database;
+    if (name === baseName) {
+      throw refuse(`el nombre ${name} es la base base de DATABASE_URL_TEST`);
+    }
+  }
+  try {
+    assertAllowedTestDsn(url);
+    assertLocalTestDbUrl(url, env);
+  } catch (err) {
+    throw refuse(err instanceof Error ? err.message : String(err));
+  }
+
+  const pg = (await import("pg")).default ?? (await import("pg"));
+  const client = new pg.Client({
+    connectionString: maintenanceDatabaseUrl(url),
+    connectionTimeoutMillis: opts.timeoutMs ?? 5000,
+  });
+  try {
+    await client.connect();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new HarnessError(
+      TEST_DB_UNREACHABLE,
+      `${TEST_DB_UNREACHABLE}: no se pudo conectar para dropear ${name} (${msg.split("\n")[0]})`,
+    );
+  }
+  try {
+    const cluster = await client.query("SHOW cluster_name");
+    const got = cluster.rows[0]?.cluster_name ?? "";
+    if (got !== PLAYNEX_TEST_CLUSTER_NAME) {
+      throw new HarnessError(
+        TEST_CLUSTER_REFUSED,
+        `${TEST_CLUSTER_REFUSED}: cluster_name=${got} esperado=${PLAYNEX_TEST_CLUSTER_NAME}`,
+      );
+    }
+    await client.query(
+      "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()",
+      [name],
+    );
+    // name validado por PLAYNEX_TEST_DB_RE → identificador seguro.
+    await client.query(`DROP DATABASE IF EXISTS "${name}"`);
+    return { dropped: true, name };
   } finally {
     try {
       await client.end();

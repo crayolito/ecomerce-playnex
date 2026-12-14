@@ -6,6 +6,11 @@
 > Restricciones vigentes: worktree `/root/proyectos/playnex-spec-hk2`, rama `spec/housekeeping-2`, BD
 > `playnex_spechk2_test` (`DATABASE_URL_TEST` exportada y reflejada en `reports/mutation/local-pg.env`),
 > sin `--no-verify`, sin restore/reset/clean/stash/rebase/merge/push a main, sin tocar contenedores.
+>
+> **Apply (Enmienda 2026-12-14):** worktree `/root/proyectos/playnex-apply-hk2`, rama `feat/housekeeping-2`
+> desde `origin/main` (`51db9b5`), BD `playnex_applyhk2_test` en `127.0.0.1:5433` reflejada en
+> `reports/mutation/local-pg.env`; sin deploy/merge a main/push; commits sin trailers de IA. Incluye
+> H1-T13 (Google flows), H4b-T1..T3 (create-order), H5-T5 (evidencia sin red) y H6 sin implementación.
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
@@ -21,10 +26,11 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 - [ ] **H1-T6** Migrar `tests/acceso/migration-0002.test.ts` (`mig0002`) y `tests/antifraud/migration-0006.test.ts` (`mig0006`) a BD efímera con drop en `finally`; mantener los `withSslDisable` o usar el query preservado.
 - [ ] **H1-T7** Migrar `tests/catalogo/migration-0003.test.ts` (`mig0003`) y `tests/checkout/migration-0004.test.ts` (`mig0004`) a BD efímera con bootstrap default (tasa FX) y drop en `finally` cerrando `pg.Pool` primero.
 - [ ] **H1-T8** Migrar `tests/acceso/google-migration-0021.test.ts`: quitar `MIGRATION_DB` fijo y `migrationDbUrl()`, usar `createEphemeralTestDatabase("google0021")`, reemplazar el assert de nombre fijo por guard efímero, cerrar `pg.Client` y dropear la BD en `finally` (cubre todos los caminos de error/rollback).
-- [ ] **H1-T9** Migrar `tests/acceso/session.integration.test.ts` a BD efímera (`label: "session"`): crear/bootstrap, pool, `dbmate up`, asserts, `finally` pool.end + drop. No tocar `tests/support/google-test-db.ts` (deuda documentada).
+- [ ] **H1-T9** Migrar `tests/acceso/session.integration.test.ts` a BD efímera (`label: "session"`): crear/bootstrap, pool, `dbmate up`, asserts, `finally` pool.end + drop.
 - [ ] **H1-T10** En `.cursor/scripts/sdd/verify-receipt.mjs` agregar snapshot de contenido SHA-256 de `.cursor/skills/database/schema/schema.sql` y `db/schema.sql` antes de los gates y comparación obligatoria después de todos los gates (incluso si uno falla). Si cambió/desapareció: mensaje claro con path/hash, exit 1, sin escribir `.sdd/receipt.json`. No restaurar archivos automáticamente.
 - [ ] **H1-T11** Tests en `.cursor/scripts/sdd/receipt.test.mjs`: repo temporal con schemas versionados; gate verde que modifica `schema.sql` → verify rojo sin recibo y nombre en salida; gate verde que borra `db/schema.sql` → rojo; caso feliz sin cambios → recibo. No debilitar tests existentes.
-- [ ] **H1-T12** Verificación H1: correr `npm run test:dbmate`, `npm run test:pg-harness`, tests de migración gated contra `playnex_spechk2_test`, y confirmar que el hash de ambos `schema.sql` sigue `6eb15bf0…` y que no quedan BD `*_u*_test` huérfanas (`node scripts/pg-test-db.mjs list`).
+- [ ] **H1-T12** Verificación H1: correr `npm run test:dbmate`, `npm run test:pg-harness`, tests de migración gated contra `playnex_applyhk2_test`, y confirmar que el hash de ambos `schema.sql` sigue `6eb15bf0…` y que no quedan BD `*_u*_test` huérfanas (`node scripts/pg-test-db.mjs list`).
+- [ ] **H1-T13** (Enmienda) `tests/support/google-test-db.ts`: derivar bases efímeras con sufijo único usando el helper (`EPHEMERAL_DB_LABEL_RE` admite `google_flows`/`google_registration`/`google_unlink`/`google_recovery`) y exportar `dropGoogleTestDbs()`; en las 4 suites de flujo (`tests/acceso/google-auth*.integration.test.ts`, `tests/cuenta/google-recovery.integration.test.ts`) dropear en `after` tras cerrar pool. Evidencia de barrido: ningún flujo Google invoca `dbmate` directo; `google-migration-0021.test.ts` es el único Google con dbmate (vía wrapper) y ya usa BD efímera propia. Demostrar nombres únicos en dos llamadas concurrentes y `pg_database` limpia al terminar.
 
 ## Grupo H2 — Typegen antes de typecheck (~4 tareas)
 
@@ -45,7 +51,13 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 - [ ] **H4-T1** En `tests/vemper/load-resilience.test.ts` crear helper puro `providerOrderIdentifiers(orderId)` (`id: v-${orderId}`, `code: C-${orderId}`) y usarlo en `fakeVemperStateful().createOrder`; agregar test unitario con dos UUID que comparten primeros 8 caracteres para asegurar ids/codes distintos. Eliminar todo `slice(0, 8)` de la generación.
 - [ ] **H4-T2** Cambiar `seedOrder` para devolver `SeededOrder` con los 6 IDs (`providerOrderId`, `orderItemId`, `orderId`, `variantId`, `productId`, `providerVariantId`). Actualizar todas las llamadas y tipos.
 - [ ] **H4-T3** Reescribir fases 2 y 3: `runTag`/prefijo único por corrida, seed dentro de `try`, queries/updates/asserts filtrados por `seeded.map(s=>s.orderItemId)` (`ANY($1::uuid[])`) y/o prefijo del run actual; eliminar `DELETE ... LIKE 'c8f2%'/'c8f3%'` global. Implementar `clearSeededOrders(p, seeded)` transaccional en orden `deliveries → provider_orders → order_items → orders → product_variants → products → provider_variants → provider_accounts`, por IDs exactos, con `ROLLBACK` en error y `release` en `finally`; llamarla en `finally` de fases 2 y 3 (reemplaza `clearDataAutocommit` y cleanup inline).
-- [ ] **H4-T4** Verificación H4: `node scripts/run-vemper-tests.mjs` dos veces seguidas sobre `playnex_spechk2_test` (con posibles restos previos); luego consultar por los IDs del run / proveedor `vemper` que las 7 tablas + `provider_accounts` quedan sin filas del test. Revisar que no se cambió ninguna aserción de negocio ni `src/**`.
+- [ ] **H4-T4** Verificación H4: `node scripts/run-vemper-tests.mjs` dos veces seguidas sobre `playnex_applyhk2_test` (con posibles restos previos); luego consultar por los IDs del run / proveedor `vemper` que las 7 tablas + `provider_accounts` quedan sin filas del test. Revisar que no se cambió ninguna aserción de negocio ni `src/**`.
+
+## Grupo H4b — `tests/checkout/create-order.test.ts` aislamiento (~3 tareas)
+
+- [ ] **H4b-T1** Reproducir el fallo en bucle (≥20 corridas) sobre `playnex_applyhk2_test`, reseteando `payment_methods SET is_enabled=false WHERE code='qr_bob'` antes de cada corrida para reproducir el estado inicial de una BD fresca; registrar cuántas fallan con `FX_RATE_MISSING pre-TX` recibiendo `PAYMENT_METHOD_DISABLED` y comprobar que al terminar la corrida `payment_methods.qr_bob.is_enabled` quedó en `true` (fuga del test de concurrencia que commitea `seedRails`). Evidencia de diagnóstico: `seedRails(setup)` + `COMMIT` en el test de concurrencia sin reset en limpieza; el test `FX_RATE_MISSING` no prepara `seedRails`; orden de guards en `createOrder` (`assertOrderCurrencyRailEnabled` antes de `loadLatestUsdToBobRate`).
+- [ ] **H4b-T2** Fix solo de aislamiento en `tests/checkout/create-order.test.ts`: agregar `await seedRails(c)` en el test `FX_RATE_MISSING pre-TX` y restaurar `UPDATE payment_methods SET is_enabled=false WHERE code='qr_bob'` en la TX de limpieza del test de concurrencia. No tocar aserciones de negocio ni `src/features/checkout/**`; si se diagnostica carrera real de producto → STOP y reportar sin tocar `src`.
+- [ ] **H4b-T3** Verificación H4b: 20/20 corridas verdes partiendo de `qr_bob.is_enabled=false` y estado de `payment_methods` sin cambios al terminar; `git diff -- src/features/checkout/**` vacío.
 
 ## Grupo H5 — Sora local con next/font/local (~4 tareas)
 
@@ -53,11 +65,13 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 - [ ] **H5-T2** Cambiar `src/app/layout.tsx`: import `localFont from "next/font/local"`, `sora = localFont({ variable: "--font-sora", src: "./fonts/sora-latin.woff2", weight: "400 700", style: "normal", display: "swap" })`, quitar `Sora` de `next/font/google`; no tocar `globals.css` salvo que el build lo exija (si se toca, está en scope).
 - [ ] **H5-T3** Verificar H5: `rg "fonts.googleapis.com|fonts.gstatic.com|next/font/google" src` sin coincidencias; `NEXT_PUBLIC_APP_URL=https://playnexstore.com npm run build` verde; inspeccionar CSS generado (solo `/_next/static/media` self-hosted); actualizar hash/tamaño en el reporte de verify.
 - [ ] **H5-T4** Correr el gate de Lenguaje visual de `sdd-verify` en una página representativa (tipografía Sora, pesos 400/600/700, sin layout roto); si no hay cambio visual esperado, adjuntar evidencia en verify.
+- [ ] **H5-T5** (Enmienda) Demostrar build sin tráfico a Google Fonts: `NEXT_PUBLIC_APP_URL=https://playnexstore.com HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 npm run build` verde; confirmar CSS self-hosted `/_next/static/media/` con `font-weight: 400 700` (cubre 400/600/700) y ausencia de `latin-ext`/segundo woff2.
 
 ## Grupo H6 — Higiene y bypasses (solo documental) (~2 tareas)
 
 - [ ] **H6-T1** Revisar que `explore.md` tenga el catálogo completo de 8 vectores y `design.md` las propuestas P1–P5 con beneficio/costo/decisión; si falta algún matiz, ajustarlo en `specs/housekeeping-2/**` (sin tocar código).
 - [ ] **H6-T2** Verificar en el diff final que H6 no modificó `.cursor/githooks/**`, `.cursor/scripts/sdd/sdd-gate.mjs`, `check-receipt.mjs` ni `read-proof.mjs`; anotar las propuestas como deuda/preguntas en el reporte de cierre.
+- [ ] **H6-T3** (Enmienda) Confirmar que H6 NO se implementa en este ciclo: cero cambios en hooks/scripts SDD/`SDD_SIZE_EXCEPTION`; solo documentación existente en `explore.md`/`design.md`.
 
 ## Grupo CIERRE — verify, recibo, commit sin trailers (~5 tareas)
 
@@ -69,7 +83,7 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 ## Deuda explícita (aceptada / a registrar en spec)
 
-- `tests/support/google-test-db.ts` mantiene nombres fijos `playnex_google_*_test` para flujos Google (preexistente; fuera de H1 porque no reescribe schema y ya usa bootstrap sin dump). Candidato a namespacing por worktree/sesión en otro ciclo.
+- `tests/support/google-test-db.ts` ya no usa nombres fijos: la enmienda 2026-12-14 lo incorpora a H1 (sufijo único de sesión + drop en `after`); deja de ser deuda de aislamiento.
 - H5 versiona solo `sora-latin.woff2`; cobertura latin-ext queda como deuda si producto la requiere (requiere resolver `unicode-range` con `next/font/local` o mantener google; documentado en design).
-- H6 P1–P5 quedan propuestas, no implementadas.
+- H6 P1–P5 quedan propuestas, no implementadas (enmienda: no se implementa en este ciclo).
 - `scripts/verify-migrations.mjs` sigue usando el DSN de test indicado (no BD efímera propia); solo se le agregó `--no-dump-schema` en spawn directo. Si se quiere aislar también el script, evaluar en otro ciclo.

@@ -7,6 +7,15 @@
 Archivos de valores encontrados: ninguno.
 Archivos de valores ausentes en este worktree: .env, .env.local, .env.production.
 
+## Variables de BUILD (Dokploy → Build Args)
+
+> Generado desde `Dockerfile` (etapa `builder`): `ARG`/`ENV` que Dokploy debe pasar como build args.
+
+| Variable | Etapa | Declaración | Default | Dónde se lee |
+|---|---|---|---|---|
+| `NEXT_PUBLIC_APP_URL` | builder | `ARG NEXT_PUBLIC_APP_URL`<br>`ENV NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL}` | — | scripts/typecheck.mjs<br>src/lib/email/app-url.ts |
+| `NEXT_TELEMETRY_DISABLED` | builder | `ENV NEXT_TELEMETRY_DISABLED=1` | `1` | — |
+
 ## Variables que el código lee
 
 | Variable | ¿En .env.example? | Estado en archivos de valores | Leída en |
@@ -29,7 +38,7 @@ Archivos de valores ausentes en este worktree: .env, .env.local, .env.production
 | `DOKPLOY_URL` | declarada (comentada) | ausente en todos | scripts/vemper-webhook-dokploy-env.mjs |
 | `GOOGLE_CLIENT_ID` | declarada (comentada) | ausente en todos | src/lib/auth/google/config.ts |
 | `GOOGLE_CLIENT_SECRET` | declarada (comentada) | ausente en todos | src/lib/auth/google/config.ts |
-| `NEXT_PUBLIC_APP_URL` | definida | ausente en todos | src/lib/email/app-url.ts |
+| `NEXT_PUBLIC_APP_URL` | definida | ausente en todos | scripts/typecheck.mjs<br>src/lib/email/app-url.ts |
 | `PLAYNEX_ALLOW_LEGACY_TEST_PORT` | no está en .env.example | ausente en todos | scripts/pg-test-harness.mjs |
 | `PLAYNEX_COOKIE_SECURE` | no está en .env.example | ausente en todos | src/lib/auth/google/state.ts<br>src/lib/session/cookie-options.ts<br>src/lib/session/cookie.ts |
 | `PLAYNEX_DATA_KEYRING` | vacia | ausente en todos | src/lib/crypto/data-keyring.ts |

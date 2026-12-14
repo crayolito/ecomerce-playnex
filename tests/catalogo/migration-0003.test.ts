@@ -8,6 +8,8 @@ import pg from "pg";
 import {
   assertAllowedTestDsn,
   assertLocalTestDbUrl,
+  createEphemeralTestDatabase,
+  dropEphemeralTestDatabase,
   isHappyPathAvailable,
   resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
@@ -62,70 +64,75 @@ test("AC-M0 apply/assert/rollback gated playnex_test", async (t) => {
     t.skip("playnex_test no disponible");
     return;
   }
-  const raw = resolveTestDatabaseUrl();
-  assert.ok(raw);
-  assertAllowedTestDsn(raw);
-  assertLocalTestDbUrl(raw);
-  const url = withSslDisable(raw);
-
-  const up = dbmate("up", url);
-  assert.equal(up.status, 0, up.stderr || up.stdout);
-
-  const pool = new pg.Pool({ connectionString: url, max: 1 });
+  const base = resolveTestDatabaseUrl();
+  assert.ok(base);
+  assertAllowedTestDsn(base);
+  assertLocalTestDbUrl(base);
+  const { url: rawUrl } = await createEphemeralTestDatabase("mig0003");
   try {
-    const cols = await pool.query<{ column_name: string }>(
-      `SELECT column_name
-       FROM information_schema.columns
-       WHERE table_schema = 'public' AND table_name = 'product_variants'
-         AND column_name = ANY($1::text[])
-       ORDER BY column_name`,
-      [SLOT_COLUMNS],
-    );
-    assert.equal(cols.rowCount, SLOT_COLUMNS.length);
+    const url = withSslDisable(rawUrl);
 
-    const listPrice = await pool.query<{ exists: boolean }>(
-      `SELECT EXISTS (
-         SELECT 1 FROM information_schema.columns
+    const up = dbmate("up", url);
+    assert.equal(up.status, 0, up.stderr || up.stdout);
+
+    const pool = new pg.Pool({ connectionString: url, max: 1 });
+    try {
+      const cols = await pool.query<{ column_name: string }>(
+        `SELECT column_name
+         FROM information_schema.columns
          WHERE table_schema = 'public' AND table_name = 'product_variants'
-           AND column_name = 'list_price'
-       ) AS exists`,
-    );
-    assert.equal(listPrice.rows[0]?.exists, true);
+           AND column_name = ANY($1::text[])
+         ORDER BY column_name`,
+        [SLOT_COLUMNS],
+      );
+      assert.equal(cols.rowCount, SLOT_COLUMNS.length);
 
-    const unitPrice = await pool.query<{ exists: boolean }>(
-      `SELECT EXISTS (
-         SELECT 1 FROM pg_proc p
-         JOIN pg_namespace n ON n.oid = p.pronamespace
-         WHERE n.nspname = 'public' AND p.proname = 'unit_price'
-       ) AS exists`,
-    );
-    assert.equal(unitPrice.rows[0]?.exists, true);
+      const listPrice = await pool.query<{ exists: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'product_variants'
+             AND column_name = 'list_price'
+         ) AS exists`,
+      );
+      assert.equal(listPrice.rows[0]?.exists, true);
 
-    const backfill = await pool.query<{ ok: boolean }>(
-      `SELECT NOT EXISTS (
-         SELECT 1 FROM product_variants
-         WHERE price_client_bob_amount IS DISTINCT FROM list_price
-            OR price_reseller_bob_amount IS DISTINCT FROM list_price
-            OR price_client_bob_mode <> 'manual'
-            OR price_reseller_bob_mode <> 'manual'
-       ) AS ok`,
-    );
-    assert.equal(backfill.rows[0]?.ok, true);
+      const unitPrice = await pool.query<{ exists: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM pg_proc p
+           JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname = 'public' AND p.proname = 'unit_price'
+         ) AS exists`,
+      );
+      assert.equal(unitPrice.rows[0]?.exists, true);
 
-    const usdEmpty = await pool.query<{ ok: boolean }>(
-      `SELECT NOT EXISTS (
-         SELECT 1 FROM product_variants
-         WHERE price_client_usd_amount IS NOT NULL
-            OR price_reseller_usd_amount IS NOT NULL
-       ) AS ok`,
-    );
-    assert.equal(usdEmpty.rows[0]?.ok, true);
+      const backfill = await pool.query<{ ok: boolean }>(
+        `SELECT NOT EXISTS (
+           SELECT 1 FROM product_variants
+           WHERE price_client_bob_amount IS DISTINCT FROM list_price
+              OR price_reseller_bob_amount IS DISTINCT FROM list_price
+              OR price_client_bob_mode <> 'manual'
+              OR price_reseller_bob_mode <> 'manual'
+         ) AS ok`,
+      );
+      assert.equal(backfill.rows[0]?.ok, true);
+
+      const usdEmpty = await pool.query<{ ok: boolean }>(
+        `SELECT NOT EXISTS (
+           SELECT 1 FROM product_variants
+           WHERE price_client_usd_amount IS NOT NULL
+              OR price_reseller_usd_amount IS NOT NULL
+         ) AS ok`,
+      );
+      assert.equal(usdEmpty.rows[0]?.ok, true);
+    } finally {
+      await pool.end();
+    }
+
+    const down = dbmate("down", url);
+    assert.equal(down.status, 0, down.stderr || down.stdout);
+    const up2 = dbmate("up", url);
+    assert.equal(up2.status, 0, up2.stderr || up2.stdout);
   } finally {
-    await pool.end();
+    await dropEphemeralTestDatabase(rawUrl);
   }
-
-  const down = dbmate("down", url);
-  assert.equal(down.status, 0, down.stderr || down.stdout);
-  const up2 = dbmate("up", url);
-  assert.equal(up2.status, 0, up2.stderr || up2.stdout);
 });

@@ -1,12 +1,14 @@
 import type { Metadata, Viewport } from "next";
-import { Sora } from "next/font/google";
+import localFont from "next/font/local";
 import { ToastProviderShell } from "@/components/toast-provider-shell";
 import "./globals.css";
 
-const sora = Sora({
+const sora = localFont({
   variable: "--font-sora",
-  subsets: ["latin"],
-  weight: ["400", "600", "700"],
+  src: "./fonts/sora-latin.woff2",
+  weight: "400 700",
+  style: "normal",
+  display: "swap",
 });
 
 export const metadata: Metadata = {

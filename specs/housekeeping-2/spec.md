@@ -31,7 +31,7 @@ Seis deudas de higiene operativa acumuladas, todas verificadas en el repo:
   - URL derivada con `withDatabaseName` (conserva credenciales/host/puerto/query).
   - Creación con `ensureTestDatabase` (misma verificación de cluster/loopback/rol existente) y bootstrap cuando el test lo necesita.
   - Drop seguro: solo nombres con marca efímera generada; nunca la base base del worktree; se ejecuta en `finally` de cada test que crea la BD. Reutiliza/extrae la lógica de `pg-test-db.mjs` sin romper sus guardas.
-  - Aplicado a: `tests/cuenta/migration-0010.test.ts`, `tests/acceso/migration-0002.test.ts`, `tests/catalogo/migration-0003.test.ts`, `tests/checkout/migration-0004.test.ts`, `tests/antifraud/migration-0006.test.ts`, `tests/acceso/google-migration-0021.test.ts` (elimina `MIGRATION_DB` fijo global) y `tests/acceso/session.integration.test.ts`. `tests/support/google-test-db.ts` ya usa `pg-test-bootstrap.mjs` (con `--no-dump-schema`) y no reescribe esquema; sus nombres fijos `playnex_google_*_test` quedan como deuda de aislamiento preexistente (fuera de la clase H1).
+  - Aplicado a: `tests/cuenta/migration-0010.test.ts`, `tests/acceso/migration-0002.test.ts`, `tests/catalogo/migration-0003.test.ts`, `tests/checkout/migration-0004.test.ts`, `tests/antifraud/migration-0006.test.ts`, `tests/acceso/google-migration-0021.test.ts` (elimina `MIGRATION_DB` fijo global) y `tests/acceso/session.integration.test.ts`. `tests/support/google-test-db.ts` usa `pg-test-bootstrap.mjs` (con `--no-dump-schema`) y sus flujos no invocan `dbmate` directo; sus nombres fijos `playnex_google_*_test` pasan a derivar bases efímeras con sufijo único de sesión y sus suites las dropean al terminar (ver Enmienda 2026-12-14).
 - Guardia general en `sdd:verify` (`verify-receipt.mjs`): snapshot de hash de contenido de los archivos de esquema versionados (`.cursor/skills/database/schema/schema.sql` y `db/schema.sql`, detectados desde git si se agregan más) antes de correr gates y comparación después de todos los gates. Si cambió contenido, desapareció o quedó distinto respecto del estado inicial, el verify sale rojo y **no** emite recibo, aunque los demás gates hayan pasado.
 
 ### H2 — Typegen garantizado antes de typecheck sin debilitar el guard
@@ -56,6 +56,13 @@ Seis deudas de higiene operativa acumuladas, todas verificadas en el repo:
   - Cada fase usa un `runTag`/prefijo único de corrida para sus `idempotency_key` y para **todas** las queries/asserts de la fase (no depende de filas viejas con `LIKE 'c8f2%'/'c8f3%'`); no se hace `DELETE ... LIKE` global de otros runs.
   - Limpieza única compartida, en transacción y en orden FK-safe usando los IDs exactos: `deliveries` → `provider_orders` → `order_items` → `orders` → `product_variants` → `products` → `provider_variants`; luego cuenta del proveedor (`provider_accounts`). Se ejecuta en `finally` aunque una aserción falle; también elimina `provider_variants` que hoy quedan huérfanos. Sin subqueries después de borrar la fila padre.
 - Objetivo verificable: correr `node scripts/run-vemper-tests.mjs` deja 0 filas creadas por el test en las 7 tablas + `provider_accounts`; dos corridas seguidas sobre la misma BD pasan.
+
+### H4b — `tests/checkout/create-order.test.ts`: aislamiento determinista del rail
+
+- **Reproducción:** fallo intermitente observado una vez (`FX_RATE_MISSING pre-TX` recibió `PAYMENT_METHOD_DISABLED`) que pasó al repetir. Reproducir en bucle sobre la BD propia del worktree de apply (≥20 corridas), diagnosticar con evidencia (estado de `payment_methods`, escrituras commiteadas por tests, orden de guards en `createOrder`) y dejar constancia en el reporte.
+- **Fix solo de aislamiento de tests** en `tests/checkout/create-order.test.ts`: el test de `FX_RATE_MISSING` prepara su propia precondición dentro de su transacción y la limpieza del test de concurrencia restaura `payment_methods.qr_bob.is_enabled = false` para no fugar estado entre corridas. No se cambian aserciones de negocio ni `src/features/checkout/**`.
+- **STOP:** si el diagnóstico muestra una carrera real de producto (no derivada de estado persistido por tests), no se toca `src/**` y se reporta bloqueando la tarea.
+- Verificación: 20/20 corridas verdes de `tests/checkout/create-order.test.ts` sobre BD propia, partiendo de `payment_methods.qr_bob.is_enabled=false`; `git diff -- src/features/checkout/**` vacío.
 
 ### H5 — Sora local con `next/font/local`
 
@@ -84,9 +91,10 @@ Seis deudas de higiene operativa acumuladas, todas verificadas en el repo:
 
 - **AC-H1.1** `dbmate --help` en la máquina de apply confirma `--no-dump-schema` (versión 2.39.0). `buildDbmateSpawnSpec` en modo test incluye exactamente `--no-dump-schema` en `args` antes del comando (`up`/`down`); test unitario en `scripts/dbmate.test.mjs` lo afirma y otro test verifica que `scripts/verify-migrations.mjs` pasa el flag en su invocación directa. `pg-test-bootstrap.mjs` conserva el flag.
 - **AC-H1.2** Existe helper de BD efímera en `scripts/pg-test-harness.mjs` con tests unitarios en `scripts/pg-test-harness.test.mjs`: nombre derivado de la base de `DATABASE_URL_TEST` + label + sufijo único; cumple `PLAYNEX_TEST_DB_RE`; ≠ base original; dos sufijos distintos dan nombres distintos; DSN resultante conserva usuario, password, host, puerto y query; rechaza base prod/QA/no-test; límite ≤63 bytes; el drop helper rechaza nombres sin marca efímera o iguales a la base base.
-- **AC-H1.3** Todos los tests que invocan `dbmate` para DDL usan la BD efímera y la dropean en `finally`: `tests/cuenta/migration-0010.test.ts`, `tests/acceso/migration-0002.test.ts`, `tests/catalogo/migration-0003.test.ts`, `tests/checkout/migration-0004.test.ts`, `tests/antifraud/migration-0006.test.ts`, `tests/acceso/google-migration-0021.test.ts` (sin constante `MIGRATION_DB` fija) y `tests/acceso/session.integration.test.ts`. Correr cada suite deja la lista de `pg_database` igual a antes (sin bases efímeras huérfanas) y el hash de ambos `schema.sql` igual a `6eb15bf0…` (`git diff --exit-code` sobre esos archivos). `tests/support/google-test-db.ts` no cambia (ya pasa por bootstrap con `--no-dump-schema`; sus nombres fijos quedan como deuda documentada).
+- **AC-H1.3** Todos los tests que invocan `dbmate` para DDL usan la BD efímera y la dropean en `finally`: `tests/cuenta/migration-0010.test.ts`, `tests/acceso/migration-0002.test.ts`, `tests/catalogo/migration-0003.test.ts`, `tests/checkout/migration-0004.test.ts`, `tests/antifraud/migration-0006.test.ts`, `tests/acceso/google-migration-0021.test.ts` (sin constante `MIGRATION_DB` fija) y `tests/acceso/session.integration.test.ts`. Correr cada suite deja la lista de `pg_database` igual a antes (sin bases efímeras huérfanas) y el hash de ambos `schema.sql` igual a `6eb15bf0…` (`git diff --exit-code` sobre esos archivos).
 - **AC-H1.4** `node .cursor/scripts/sdd/verify-receipt.mjs` toma snapshot de hashes de `.cursor/skills/database/schema/schema.sql` y `db/schema.sql` antes de los gates y los compara al terminar todos: si un gate (verde) modifica el contenido de cualquiera, el verify termina con exit distinto de 0, no escribe `.sdd/receipt.json` y nombra el archivo cambiado. Test en `.cursor/scripts/sdd/receipt.test.mjs` con repo temporal y gate que modifica un archivo de esquema; también prueba el caso feliz (sin cambio → recibo emitido).
 - **AC-H1.5** `npm run sdd:verify` termina verde con la guardia nueva activa y el worktree limpio; no se modifican archivos de `db/migrations/**` ni de `src/**` por H1.
+- **AC-H1.6** `tests/support/google-test-db.ts` no crea bases con nombres fijos globales: cada llamada usa el helper de BD efímera con label lógico derivado del nombre (`google_flows`, `google_registration`, `google_unlink`, `google_recovery`) y sufijo único de sesión; dos corridas/worktrees con la misma `DATABASE_URL_TEST` producen nombres distintos y ninguno es `playnex_google_*_test` literal. Las suites de flujo Google (3 en `tests/acceso/google-auth*.integration.test.ts` y `tests/cuenta/google-recovery.integration.test.ts`) dropean su base efímera al terminar (`after`/`finally`), dejando `pg_database` igual que antes. Evidencia registrada: ningún test de flujo Google invoca `dbmate` directo; solo `tests/acceso/google-migration-0021.test.ts` invoca `scripts/dbmate.mjs` (ya cubierto por AC-H1.1/AC-H1.3) y los flujos pasan por `pg-test-bootstrap.mjs --no-dump-schema`, por lo que no reescriben `schema.sql`.
 
 ### H2
 
@@ -113,10 +121,27 @@ Seis deudas de higiene operativa acumuladas, todas verificadas en el repo:
 - **AC-H5.2** `src/app/fonts/OFL.txt` está versionado y contiene `SIL Open Font License, Version 1.1` y `Copyright 2019 The Sora Project Authors`; la licencia fue verificada contra `google/fonts/ofl/sora/OFL.txt` (documentado en `explore.md`).
 - **AC-H5.3** Con red disponible, `NEXT_PUBLIC_APP_URL=https://playnexstore.com npm run build` sale 0 y el CSS/HTML generado referencia las fuentes locales de `/_next/static/media/` sin URLs a `fonts.googleapis.com` o `fonts.gstatic.com`; `rg "fonts\.googleapis\.com|fonts\.gstatic\.com" src` no devuelve coincidencias. El gate de Lenguaje visual de `sdd-verify` se corre sobre una página representativa y compara tipografía/legibilidad contra el estado anterior.
 - **AC-H5.4** No se agregan dependencias en `package.json`/`package-lock.json`; la CSP actual no requiere dominios nuevos y el diseño documenta que una CSP futura con `font-src 'self'` alcanza.
+- **AC-H5.5** Se versiona únicamente `src/app/fonts/sora-latin.woff2` + `src/app/fonts/OFL.txt` (sin `latin-ext` ni segundo woff2). Un build con proxy inválido (`NEXT_PUBLIC_APP_URL=https://playnexstore.com HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 npm run build`) sale 0 y no hay tráfico saliente a `fonts.googleapis.com`/`fonts.gstatic.com`; el CSS generado conserva Sora con pesos 400/600/700 cubiertos por `weight: "400 700"` y URLs `/_next/static/media/`.
+
+### H4b
+
+- **AC-H4B.1** El fallo intermitente de `tests/checkout/create-order.test.ts` se reproduce en bucle (≥20 corridas sobre la BD propia) con evidencia de estado (`payment_methods.qr_bob.is_enabled=true` persistido tras la corrida previa) y se diagnostica como fuga de aislamiento de test, no como carrera de producto.
+- **AC-H4B.2** Con el fix, 20/20 corridas de `tests/checkout/create-order.test.ts` pasan partiendo de `payment_methods.qr_bob.is_enabled=false` y tras la suite el estado de `payment_methods` no quedó mutado por el test; `src/features/checkout/**` y las aserciones de negocio quedan sin cambios.
 
 ### H6
 
 - **AC-H6.1** `explore.md` contiene el catálogo de bypasses con los 8 vectores enumerados y `design.md` contiene P1–P5 (beneficio, costo, qué no se implementa). El diff de H6 no toca `.cursor/githooks/**`, `.cursor/scripts/sdd/sdd-gate.mjs`, `.cursor/scripts/sdd/check-receipt.mjs` ni `.cursor/scripts/sdd/read-proof.mjs` (solo `specs/housekeeping-2/**`).
+
+## Enmienda 2026-12-14
+
+Alcance ajustado antes de `sdd-apply` (autorizada re-aprobación solo de este spec):
+
+- **(a) H1 incluye Google flows:** `tests/support/google-test-db.ts` deja de usar nombres fijos `playnex_google_*_test`; deriva bases efímeras con sufijo único de sesión usando el helper de `scripts/pg-test-harness.mjs` (label lógico: `google_flows`, `google_registration`, `google_unlink`, `google_recovery`; `EPHEMERAL_DB_LABEL_RE` admite `[a-z0-9_]{1,24}` iniciando alfanumérico para cubrir labels >12). Cuatro suites de flujo (`tests/acceso/google-auth*.integration.test.ts`, `tests/cuenta/google-recovery.integration.test.ts`) dropean su base en `after`. Evidencia de barrido: ningún test de flujo Google ejecuta `dbmate` directo; usan `pg-test-bootstrap.mjs --no-dump-schema`. Único test Google que usa dbmate es `google-migration-0021.test.ts` vía wrapper `scripts/dbmate.mjs` y pasa a BD efímera propia (AC-H1.1/AC-H1.3/AC-H1.6).
+- **(b) H4b `create-order`:** el fallo único `FX_RATE_MISSING pre-TX` → `PAYMENT_METHOD_DISABLED` se reproduce en bucle (≥20 corridas) sobre `playnex_applyhk2_test`; se diagnostica y arregla solo como aislamiento de test en `tests/checkout/create-order.test.ts` (AC-H4B.1/AC-H4B.2). Si fuera carrera de producto: STOP y sin tocar `src/**`.
+- **(c) H5 decidido:** se versiona únicamente `src/app/fonts/sora-latin.woff2` + `src/app/fonts/OFL.txt` con `next/font/local` y `weight: "400 700"` (cubre 400/600/700), sin `latin-ext`. Se verifica build verde con proxy inválido y ausencia de requests a Google Fonts (AC-H5.5).
+- **(d) H6 no se implementa:** queda solo documental en `explore.md`/`design.md` (catálogo de vectores y propuestas P1–P5); cero cambios en hooks, `sdd-gate.mjs`, `check-receipt.mjs`, `read-proof.mjs` ni `SDD_SIZE_EXCEPTION`.
+
+Paths adicionales habilitados por esta enmienda: `tests/support/google-test-db.ts`, `tests/checkout/create-order.test.ts`, `tests/acceso/google-auth.integration.test.ts`, `tests/acceso/google-auth-registration.integration.test.ts`, `tests/acceso/google-auth-unlink.integration.test.ts`, `tests/cuenta/google-recovery.integration.test.ts`.
 
 ## Paths en scope
 
@@ -139,6 +164,13 @@ Seis deudas de higiene operativa acumuladas, todas verificadas en el repo:
 - tests/antifraud/migration-0006.test.ts
 - tests/acceso/google-migration-0021.test.ts
 - tests/acceso/session.integration.test.ts
+- tests/support/google-test-db.ts
+- tests/support/google-auth-fixtures.ts
+- tests/acceso/google-auth.integration.test.ts
+- tests/acceso/google-auth-registration.integration.test.ts
+- tests/acceso/google-auth-unlink.integration.test.ts
+- tests/cuenta/google-recovery.integration.test.ts
+- tests/checkout/create-order.test.ts
 - .cursor/scripts/sdd/verify-receipt.mjs
 - .cursor/scripts/sdd/receipt.test.mjs
 - scripts/typecheck.mjs
@@ -153,7 +185,7 @@ Seis deudas de higiene operativa acumuladas, todas verificadas en el repo:
 - src/app/fonts/**
 - src/app/globals.css
 
-> Nota: `scripts/run-cuenta-tests.mjs` / `scripts/run-catalogo-tests.mjs` y `tests/support/google-auth-fixtures.ts` solo se tocan si hace falta actualizar comentarios; si se tocan, se agregan a este bloque antes de commitear (el gate exige cobertura por glob). `src/app/globals.css` solo se toca si el cambio de fuente lo requiere (previsto: no tocarlo). `tests/support/google-test-db.ts` no se modifica en H1 (ver deuda de nombres fijos Google flows).
+> Nota: `scripts/run-cuenta-tests.mjs` / `scripts/run-catalogo-tests.mjs` y `tests/support/google-auth-fixtures.ts` solo se tocan si hace falta actualizar comentarios; si se tocan, se agregan a este bloque antes de commitear (el gate exige cobertura por glob). `src/app/globals.css` solo se toca si el cambio de fuente lo requiere (previsto: no tocarlo).
 
 ## Riesgos y mitigaciones
 
@@ -166,4 +198,4 @@ Seis deudas de higiene operativa acumuladas, todas verificadas en el repo:
 | Fuente local cambia glifos/visual | Se mantiene `variable`, `display` y subset latin actual; gate visual en verify. Si se requiere latin-ext, queda documentado como deuda con solución separada. |
 | Test H3 acopla doc manual | El doc pasa a ser generado; el test valida drift Dockerfile↔doc y no lee `.env` (solo render/estructura). |
 
-Aprobado por dev: 2026-12-14 sha256:fcf25161c3e3
+Aprobado por dev: 2026-12-14 sha256:3b6069e2bc7f

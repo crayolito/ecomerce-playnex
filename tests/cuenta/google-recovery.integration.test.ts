@@ -13,7 +13,7 @@ import {
   openHarnessPool,
   resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
-import { bootstrapGoogleTestDb } from "../support/google-test-db.ts";
+import { bootstrapGoogleTestDb, dropGoogleTestDbs } from "../support/google-test-db.ts";
 import {
   completePasswordReset,
   requestPasswordReset,
@@ -40,6 +40,7 @@ async function testPool(): Promise<Pool> {
 
 after(async () => {
   if (sharedPool) await sharedPool.end();
+  await dropGoogleTestDbs();
 });
 
 function skipIfGated(t: { skip: (reason: string) => void }): boolean {

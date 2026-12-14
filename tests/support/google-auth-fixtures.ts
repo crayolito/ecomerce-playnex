@@ -1,6 +1,6 @@
 /**
  * Fixtures compartidas de los flujos Google (AC-LINK/AC-SES/AC-OAUTH).
- * Cada archivo de test usa su propia base dedicada (`playnex_google_*_test`)
+ * Cada archivo de test usa su propia base efímera (label + sufijo de sesión)
  * y un rango de IPs distinto para que corran en paralelo sin colisiones.
  */
 import assert from "node:assert/strict";

@@ -1,31 +1,42 @@
 /**
- * Base dedicada para los flujos de Google: los tests de migración (down/up)
- * corren sobre la base compartida del worktree, así que las suites de flujos
- * usan su propia base (`playnex_<slug>_test`) para no pelearse con ese DDL.
+ * Base dedicada para los flujos de Google: valida un nombre lógico
+ * `playnex_google_<flow>_test`, deriva el label `google_<flow>` y crea una base
+ * efímera con sufijo único de sesión para que dos worktrees no compartan BD.
+ * Las suites registran sus URLs aquí y las dropean en `after()` vía dropGoogleTestDbs().
  */
-import { spawnSync } from "node:child_process";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { randomBytes } from "node:crypto";
 import {
-  ensureTestDatabase,
+  createEphemeralTestDatabase,
+  dropEphemeralTestDatabase,
   resolveTestDatabaseUrl,
-  withDatabaseName,
 } from "../../scripts/pg-test-harness.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const LOGICAL_GOOGLE_DB_RE = /^playnex_google_([a-z0-9]+)_test$/;
+const SESSION_SUFFIX = `u${randomBytes(4).toString("hex")}`;
+const createdUrls = new Set<string>();
 
 export async function bootstrapGoogleTestDb(name: string): Promise<string> {
+  const match = LOGICAL_GOOGLE_DB_RE.exec(name);
+  if (!match) {
+    throw new Error(
+      `nombre lógico Google inválido: ${String(name)} (esperado playnex_google_<flow>_test)`,
+    );
+  }
   const base = resolveTestDatabaseUrl();
   if (!base) throw new Error("falta DATABASE_URL_TEST");
-  const url = withDatabaseName(base, name);
-  await ensureTestDatabase(url);
-  const boot = spawnSync(process.execPath, [join(root, "scripts/pg-test-bootstrap.mjs")], {
-    cwd: root,
-    env: { ...process.env, DATABASE_URL: url, DBMATE_DATABASE_URL: url },
-    encoding: "utf8",
+  const label = `google_${match[1]}`;
+  const { url } = await createEphemeralTestDatabase(label, {
+    baseUrl: base,
+    suffix: SESSION_SUFFIX,
   });
-  if (boot.status !== 0) {
-    throw new Error(`bootstrap ${name} falló: ${boot.stderr || boot.stdout}`);
-  }
+  createdUrls.add(url);
   return url;
+}
+
+export async function dropGoogleTestDbs(): Promise<void> {
+  const urls = [...createdUrls];
+  createdUrls.clear();
+  for (const url of urls) {
+    await dropEphemeralTestDatabase(url);
+  }
 }

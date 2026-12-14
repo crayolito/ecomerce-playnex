@@ -165,13 +165,14 @@ function runDbmate(args, envExtra = {}, migrationsDir) {
         migrationsDir,
         "--schema-file",
         schemaFile,
+        "--no-dump-schema",
         ...args,
       ],
       {
         cwd: root,
         env: { ...env, DATABASE_URL: url },
         encoding: "utf8",
-        shell: true,
+        shell: false,
       },
     );
   }

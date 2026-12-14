@@ -52,6 +52,17 @@ const N = 100;
 const ok = (body: unknown, status = 200): ProviderCall<unknown> => ({ ok: true, status, body });
 const timeout = (): ProviderCall<unknown> => ({ ok: false, kind: "timeout", status: null, detail: null, retryAfterMs: null });
 
+function providerOrderIdentifiers(orderId: string): { id: string; code: string } {
+  return { id: `v-${orderId}`, code: `C-${orderId}` };
+}
+
+test("C8 IDs del fake son inyectivos aunque compartan prefijo UUID", () => {
+  const a = providerOrderIdentifiers("aaaaaaaa-1111-7000-8000-000000000001");
+  const b = providerOrderIdentifiers("aaaaaaaa-2222-7000-8000-000000000002");
+  assert.notEqual(a.id, b.id);
+  assert.notEqual(a.code, b.code);
+});
+
 function fakeVemperStateful() {
   const calls = { create: 0, probe: 0 };
   let healthy = false;
@@ -61,7 +72,8 @@ function fakeVemperStateful() {
     async createOrder(req: { orderId: string; products: { priceId: string; quantity: number }[] }) {
       calls.create += 1;
       if (!healthy) return timeout();
-      return ok({ id: `v-${req.orderId.slice(0, 8)}`, external_order_id: req.orderId, status: "completed", gift_cards: [{ code: `C-${req.orderId.slice(0, 8)}`, pin: "1", value: "1.9", currency: "USD" }] });
+      const ids = providerOrderIdentifiers(req.orderId);
+      return ok({ id: ids.id, external_order_id: req.orderId, status: "completed", gift_cards: [{ code: ids.code, pin: "1", value: "1.9", currency: "USD" }] });
     },
     async getOrder(id: string) {
       return ok({ id, status: "completed" });
@@ -83,11 +95,20 @@ function fakeVemperStateful() {
   };
 }
 
+type SeededOrder = {
+  providerOrderId: string;
+  orderItemId: string;
+  orderId: string;
+  variantId: string;
+  productId: string;
+  providerVariantId: string;
+};
+
 async function seedOrder(
   c: PoolClient,
   i: number,
   opts: { cost?: string; keyPrefix?: string } = {},
-): Promise<string> {
+): Promise<SeededOrder> {
   const productId = randomUUID();
   await c.query(`INSERT INTO products (id, title, slug, status) VALUES ($1, $3, $2, 'active')`, [
     productId,
@@ -129,20 +150,34 @@ async function seedOrder(
      VALUES ($1, $2, $3, 'pending', $4, null, 0, now() - interval '1 minute')`,
     [providerOrderId, orderItemId, PROVIDER, `${opts.keyPrefix ?? ""}${orderItemId}-1`],
   );
-  return providerOrderId;
+  return { providerOrderId, orderItemId, orderId, variantId, productId, providerVariantId };
 }
 
-async function clearDataAutocommit(p: Pool, ids: string[]): Promise<void> {
+async function clearSeededOrders(p: Pool, seeded: SeededOrder[]): Promise<void> {
   const c = await p.connect();
   try {
-    for (const id of ids) {
-      await c.query(`DELETE FROM provider_orders WHERE order_item_id = $1`, [id]);
-      await c.query(`DELETE FROM order_items WHERE id = $1`, [id]);
-      await c.query(`DELETE FROM orders WHERE id = (SELECT order_id FROM order_items WHERE id = $1)`, [id]);
-      await c.query(`DELETE FROM product_variants WHERE id = (SELECT variant_id FROM order_items WHERE id = $1)`, [id]);
-      await c.query(`DELETE FROM products WHERE id = (SELECT product_id FROM product_variants WHERE id = $1)`, [id]);
+    await c.query("BEGIN");
+    try {
+      const orderItemIds = seeded.map((s) => s.orderItemId);
+      if (orderItemIds.length > 0) {
+        await c.query(`DELETE FROM deliveries WHERE order_item_id = ANY($1::uuid[])`, [orderItemIds]);
+        await c.query(`DELETE FROM provider_orders WHERE order_item_id = ANY($1::uuid[])`, [orderItemIds]);
+        await c.query(`DELETE FROM order_items WHERE id = ANY($1::uuid[])`, [orderItemIds]);
+        await c.query(`DELETE FROM orders WHERE id = ANY($1::uuid[])`, [seeded.map((s) => s.orderId)]);
+        await c.query(`DELETE FROM product_variants WHERE id = ANY($1::uuid[])`, [seeded.map((s) => s.variantId)]);
+        await c.query(`DELETE FROM products WHERE id = ANY($1::uuid[])`, [seeded.map((s) => s.productId)]);
+        await c.query(`DELETE FROM provider_variants WHERE id = ANY($1::uuid[])`, [seeded.map((s) => s.providerVariantId)]);
+      }
+      await c.query(`DELETE FROM provider_accounts WHERE provider = $1`, [PROVIDER]);
+      await c.query("COMMIT");
+    } catch (err) {
+      try {
+        await c.query("ROLLBACK");
+      } catch {
+        /* se relanza el error original */
+      }
+      throw err;
     }
-    await c.query(`DELETE FROM provider_accounts WHERE provider = $1`, [PROVIDER]);
   } finally {
     c.release();
   }
@@ -169,8 +204,7 @@ test("C8 fase 1: 100 pedidos con proveedor caído → breaker abre, sin doble cr
     fake.setHealthy(false);
     await setAccount(c, true, "100", null, null, 5);
 
-    const ids: string[] = [];
-    for (let i = 0; i < N; i++) ids.push(await seedOrder(c, i));
+    for (let i = 0; i < N; i++) await seedOrder(c, i);
 
     // tick 1: todos fallan transitorio (tope duro 50 por lote → 2 pasadas).
     let batch1 = await retryPendingOrders({
@@ -254,30 +288,28 @@ test("C8 fase 2: proveedor recuperado → sonda cierra breaker y el lote drena",
   const p = await pool();
   const fake = fakeVemperStateful();
   fake.setHealthy(false);
-  // Sin TX del test: el tick abre conexiones propias (lock de sesión +
-  // lecturas de la cuenta). El seed corre en autocommit y se limpia al final.
-  const setup = await p.connect();
-  const ids: string[] = [];
+  const runTag = randomBytes(4).toString("hex");
+  const keyPrefix = `c8f2-${runTag}-`;
+  const keyLike = `${keyPrefix}%`;
+  const seeded: SeededOrder[] = [];
   try {
-    // Limpia corridas anteriores de esta fase (mismo prefijo) antes de sembrar.
-    await setup.query(
-      `DELETE FROM provider_orders WHERE provider = $1 AND idempotency_key LIKE 'c8f2%'`,
-      [PROVIDER],
-    );
-    await setAccount(setup, true, "100", null, null, 3);
-    for (let i = 0; i < 10; i++) ids.push(await seedOrder(setup, i, { keyPrefix: "c8f2" }));
-  } finally {
-    setup.release();
-  }
-  try {
+    // Sin TX del test: el tick abre conexiones propias (lock de sesión +
+    // lecturas de la cuenta). El seed corre en autocommit y se limpia al final.
+    const setup = await p.connect();
+    try {
+      await setAccount(setup, true, "100", null, null, 3);
+      for (let i = 0; i < 10; i++) seeded.push(await seedOrder(setup, i, { keyPrefix }));
+    } finally {
+      setup.release();
+    }
     // 3 pasadas de fallo transitorio por el integrador: el breaker abre.
     for (let i = 0; i < 3; i++) {
       const bump = await p.connect();
       try {
         await bump.query(
           `UPDATE provider_orders SET next_retry_at = now() - interval '1 minute'
-           WHERE provider = $1 AND status IN ('pending','unknown')`,
-          [PROVIDER],
+           WHERE provider = $1 AND idempotency_key LIKE $2 AND status IN ('pending','unknown')`,
+          [PROVIDER, keyLike],
         );
       } finally {
         bump.release();
@@ -305,7 +337,7 @@ test("C8 fase 2: proveedor recuperado → sonda cierra breaker y el lote drena",
     const diag = await p.connect();
     try {
       const d = await diag.query(`SELECT breaker_consecutive_failures AS cf, breaker_opened_at AS po FROM provider_accounts WHERE provider = $1`, [PROVIDER]);
-      const st = await diag.query(`SELECT status, count(*)::int AS n FROM provider_orders WHERE provider = $1 AND idempotency_key LIKE 'c8f2%' GROUP BY status`, [PROVIDER]);
+      const st = await diag.query(`SELECT status, count(*)::int AS n FROM provider_orders WHERE provider = $1 AND idempotency_key LIKE $2 GROUP BY status`, [PROVIDER, keyLike]);
       console.error("DIAG2", JSON.stringify(d.rows[0]), JSON.stringify(st.rows));
     } finally {
       diag.release();
@@ -321,8 +353,8 @@ test("C8 fase 2: proveedor recuperado → sonda cierra breaker y el lote drena",
       try {
         await bump.query(
           `UPDATE provider_orders SET next_retry_at = now() - interval '1 minute'
-           WHERE provider = $1 AND idempotency_key LIKE 'c8f2%' AND status IN ('pending','unknown')`,
-          [PROVIDER],
+           WHERE provider = $1 AND idempotency_key LIKE $2 AND status IN ('pending','unknown')`,
+          [PROVIDER, keyLike],
         );
       } finally {
         bump.release();
@@ -340,8 +372,8 @@ test("C8 fase 2: proveedor recuperado → sonda cierra breaker y el lote drena",
       try {
         const r = await left.query(
           `SELECT count(*)::int AS n FROM provider_orders
-           WHERE provider = $1 AND idempotency_key LIKE 'c8f2%' AND status IN ('pending','unknown')`,
-          [PROVIDER],
+           WHERE provider = $1 AND idempotency_key LIKE $2 AND status IN ('pending','unknown')`,
+          [PROVIDER, keyLike],
         );
         n = r.rows[0].n;
       } finally {
@@ -356,8 +388,8 @@ test("C8 fase 2: proveedor recuperado → sonda cierra breaker y el lote drena",
     const verify = await p.connect();
     try {
       const statuses = await verify.query<{ status: string; n: string }>(
-        `SELECT status, count(*)::text AS n FROM provider_orders WHERE provider = $1 AND idempotency_key LIKE 'c8f2%' GROUP BY status`,
-        [PROVIDER],
+        `SELECT status, count(*)::text AS n FROM provider_orders WHERE provider = $1 AND idempotency_key LIKE $2 GROUP BY status`,
+        [PROVIDER, keyLike],
       );
       const completed = statuses.rows.find((r) => r.status === "completed");
       assert.ok(completed && Number(completed.n) === 10, `10 completadas (hay: ${JSON.stringify(statuses.rows)})`);
@@ -371,7 +403,7 @@ test("C8 fase 2: proveedor recuperado → sonda cierra breaker y el lote drena",
       verify.release();
     }
   } finally {
-    await clearDataAutocommit(p, ids);
+    await clearSeededOrders(p, seeded);
   }
 });
 
@@ -379,64 +411,53 @@ test("C8 fase 3: saldo bajo umbral → deferred retenido sin vender (nunca faile
   const p = await pool();
   const fake = fakeVemperStateful();
   fake.setHealthy(true);
-  const setup = await p.connect();
-  const ids: string[] = [];
+  const runTag = randomBytes(4).toString("hex");
+  const keyPrefix = `c8f3-${runTag}-`;
+  const keyLike = `${keyPrefix}%`;
+  const seeded: SeededOrder[] = [];
   try {
-    // Limpia corridas anteriores de esta fase (mismo prefijo) antes de sembrar.
-    await setup.query(
-      `DELETE FROM provider_orders WHERE provider = $1 AND idempotency_key LIKE 'c8f3%'`,
-      [PROVIDER],
-    );
-    await setAccount(setup, true, "0.10", "1.00", null, 5);
-    for (let i = 0; i < 5; i++) ids.push(await seedOrder(setup, 1000 + i, { keyPrefix: "c8f3" }));
-  } finally {
-    setup.release();
-  }
-  const c = await p.connect();
-  try {
-    const batch = await retryPendingOrders({
-      db: c,
-      client: fake.work(),
-      provider: PROVIDER,
-      correlationId: "c8-f3",
-      limit: 50,
-      now: () => Date.now(),
-    });
-    assert.equal(batch.failed, 0);
-    assert.equal(fake.calls.create, 0, "sin saldo no se llama al proveedor");
-    const deferredC8 = await c.query<{ n: string }>(
-      `SELECT count(*)::text AS n FROM provider_orders
-       WHERE provider = $1 AND idempotency_key LIKE 'c8f3%' AND status = 'pending' AND last_error = 'low_balance'`,
-      [PROVIDER],
-    );
-    const diag3 = await c.query(`SELECT status, last_error, count(*)::int AS n FROM provider_orders WHERE idempotency_key LIKE 'c8f3%' GROUP BY status, last_error`);
-    console.error("DIAG3", JSON.stringify(diag3.rows));
-    assert.equal(deferredC8.rows[0].n, "5");
-    const statuses = await c.query<{ status: string; n: string }>(
-      `SELECT status, count(*)::text AS n FROM provider_orders
-       WHERE provider = $1 AND idempotency_key LIKE 'c8f3%'
-       GROUP BY status`,
-      [PROVIDER],
-    );
-    assert.equal(statuses.rows.reduce((acc, r) => acc + Number(r.n), 0), 5);
-    assert.ok(statuses.rows.every((r) => r.status !== "failed"), "nunca failed por saldo");
-    const pending = statuses.rows.find((r) => r.status === "pending");
-    assert.ok(pending, "quedan pendientes para cuando haya saldo");
-  } finally {
-    c.release();
-    const cleanup = await p.connect();
+    const setup = await p.connect();
     try {
-      for (const id of ids) {
-        await cleanup.query(`DELETE FROM provider_orders WHERE order_item_id = $1`, [id]);
-        await cleanup.query(`DELETE FROM order_items WHERE id = $1`, [id]);
-        await cleanup.query(`DELETE FROM orders WHERE id = (SELECT order_id FROM order_items WHERE id = $1)`, [id]);
-        await cleanup.query(`DELETE FROM product_variants WHERE id = (SELECT variant_id FROM order_items WHERE id = $1)`, [id]);
-        await cleanup.query(`DELETE FROM products WHERE id = (SELECT product_id FROM product_variants WHERE id = $1)`, [id]);
-      }
-      await cleanup.query(`DELETE FROM provider_accounts WHERE provider = $1`, [PROVIDER]);
+      await setAccount(setup, true, "0.10", "1.00", null, 5);
+      for (let i = 0; i < 5; i++) seeded.push(await seedOrder(setup, 1000 + i, { keyPrefix }));
     } finally {
-      cleanup.release();
+      setup.release();
     }
+    const c = await p.connect();
+    try {
+      const batch = await retryPendingOrders({
+        db: c,
+        client: fake.work(),
+        provider: PROVIDER,
+        correlationId: "c8-f3",
+        limit: 50,
+        now: () => Date.now(),
+      });
+      assert.equal(batch.failed, 0);
+      assert.equal(fake.calls.create, 0, "sin saldo no se llama al proveedor");
+      const deferredC8 = await c.query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM provider_orders
+         WHERE provider = $1 AND idempotency_key LIKE $2 AND status = 'pending' AND last_error = 'low_balance'`,
+        [PROVIDER, keyLike],
+      );
+      const diag3 = await c.query(`SELECT status, last_error, count(*)::int AS n FROM provider_orders WHERE idempotency_key LIKE $1 GROUP BY status, last_error`, [keyLike]);
+      console.error("DIAG3", JSON.stringify(diag3.rows));
+      assert.equal(deferredC8.rows[0].n, "5");
+      const statuses = await c.query<{ status: string; n: string }>(
+        `SELECT status, count(*)::text AS n FROM provider_orders
+         WHERE provider = $1 AND idempotency_key LIKE $2
+         GROUP BY status`,
+        [PROVIDER, keyLike],
+      );
+      assert.equal(statuses.rows.reduce((acc, r) => acc + Number(r.n), 0), 5);
+      assert.ok(statuses.rows.every((r) => r.status !== "failed"), "nunca failed por saldo");
+      const pending = statuses.rows.find((r) => r.status === "pending");
+      assert.ok(pending, "quedan pendientes para cuando haya saldo");
+    } finally {
+      c.release();
+    }
+  } finally {
+    await clearSeededOrders(p, seeded);
   }
 });
 
