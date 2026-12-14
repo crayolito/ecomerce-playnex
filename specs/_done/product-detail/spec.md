@@ -187,4 +187,12 @@ No hay flujo nivel 3 en scope. Señales ausentes (declaradas):
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: 2026-12-01 sha256:a58e686cd3c7
+## Enmiendas (reconciliación 2026-12-14)
+
+> Se registran las enmiendas ya descritas por `specs/paginas-html` y `specs/home-editable` (R8), sin agregar contrato nuevo. Re-sello autorizado por escrito por el dev.
+
+| Origen | Sección / línea afectada | Enmienda |
+|---|---|---|
+| `specs/paginas-html` | `:35`, `:68`, `:91`, `:139` | El panel Descripción puede renderizar HTML sanitizado (`descriptionHtml`) vía `SanitizedHtml` (excepción al invariante sin `dangerouslySetInnerHTML`); el footer/chrome de la página es el de `home-editable` (R2), no `SiteFooter`. |
+
+Aprobado por dev: 2026-12-14 sha256:ab9acbbb7d46

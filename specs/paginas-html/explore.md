@@ -9,6 +9,13 @@
 | Runtime declarado | Next.js **16.4.6** (Active LTS según `nextjs-reference/references/versiones-seguridad.md`), App Router, **self-hosted**: `output: "standalone"` (`next.config.ts:5`) + `Dockerfile` multi-stage (`node server.js`), deploy con Dokploy/Traefik. Migraciones como paso de deploy aparte, nunca en boot (`scripts/dbmate.mjs:3-13`) |
 
 > Esta fase NO propone diseño. Solo reporta lo que hay, con evidencia `archivo:línea`, y el hueco entre lo pedido y lo existente.
+>
+> **Actualización por reconciliación (2026-12-14, R1–R3/R5).** El relevamiento de abajo describe `origin/main` al momento original; las decisiones firmes de reconciliación lo corrigen así:
+> - `specs/plantillas-correo` y su implementación **ya están en `main`** (main hoy llega a `0023`); el patrón `expectedVersion` + historial append-only + preview ya no vive "fuera de main". El correo real / `src/lib/email/render.ts` consume el helper `getPublishedLegalLinks()`.
+> - **R1:** `paginas-html` es dueña de `content_pages`/`content_page_versions`, del sanitizer, de `SanitizedHtml`, del firmador Cloudinary compartido (`src/lib/cloudinary/sign-upload.ts`) y del helper `getPublishedLegalLinks()`. `home-editable` consume sanitizer/`SanitizedHtml`/firmador (su `signHomeImageUpload` delega); no duplica sanitizer ni firmador.
+> - **R2:** el **footer es de `home-editable`** (grupos y links editables); `paginas-html` **no** crea `SiteFooter`, no toca `StoreFooter`, las 11 páginas shop ni `(auth)/layout.tsx`; solo ofrece el helper. Los AC de footer pasan a "links legales desde páginas publicadas vía el footer de `home-editable`; no publicada = oculto". Correo sigue usando el helper.
+> - **R3:** `storefront_pages`/`page_versions` quedan **reservadas para `home-editable`; no tocar** (dejan de ser "legacy muerto"). El slug `home` entra en `RESERVED_SLUGS`.
+> - **R5:** ninguna spec fija número de migración: se usa `NNNN_content_pages.sql`/`NNNN_seed_legal_pages.sql`, siguiente libre al mergear (main hoy `0023`); los tests calculan la última migración dinámicamente.
 
 ---
 
@@ -16,12 +23,12 @@
 
 Consultada por el orquestador sobre el proyecto Engram `playnexstore`:
 
-- `mem_context` → `plantillas-correo` se implementó completo en la rama `feat/plantillas-correo` (**37 commits, 34 de implementación**, no mergeada a `origin/main`), con patrón **versionado (`version` + `expectedVersion`) + historial append-only + auditoría en la misma TX**. Implicancia: hay un patrón previo reutilizable, pero **vive fuera de `main`** y con el esquema/numeración de migración ya ocupados (ver §4 y §10).
+- `mem_context` → `plantillas-correo` tenía implementación en la rama `feat/plantillas-correo` al momento del relevamiento; **a la fecha de reconciliación ya está en `main`** con patrón **versionado (`version` + `expectedVersion`) + historial append-only + auditoría en la misma TX** y migración de email templates aplicada (main llega a `0023`). El patrón es reutilizable dentro de `main`; la numeración de la feature se rige por R5 (`NNNN_<nombre>`, siguiente libre al mergear).
 - `mem_search` por "páginas legales / términos / privacidad / footer HTML" → sin resultados.
 - `mem_search` por "expectedVersion 409" → sin resultados.
 - Ninguna memoria contradice al repo. El repo manda.
 
-Verificación adicional hecha en esta fase (estructura del worktree y de la rama): `specs/paginas-html/` estaba **vacía**; `specs/plantillas-correo/` **no existe en `main`** (solo en `/root/proyectos/playnex-plantillas-correo`).
+Verificación adicional hecha en esta fase (estructura del worktree y de la rama): `specs/paginas-html/` estaba **vacía**; `specs/plantillas-correo/` **hoy existe en `main`** (se actualizó en la reconciliación 2026-12-14).
 
 ---
 
@@ -150,7 +157,7 @@ CREATE UNIQUE INDEX uq_page_one_published ON page_versions (page_id) WHERE statu
 - Snapshot vigente: `db/schema.sql:1184-1195` (`storefront_pages`) y `:708-724` (`page_versions`); constraints `:1554-1566,1738-1750`, índices únicos parciales `:2316-2326`, FK `:2778-2790`, trigger `trg_storefront_pages_updated_at` (`:2575-2578`).
 - **Gap estructural frente al pedido:** el contenido es `jsonb` con forma de secciones (`schema_version`, `{"sections":[…]}`), **no hay columna `html`**, **no hay puntero "versión vigente" en `storefront_pages`**, y "un único borrador + un único publicado por página" (índices parciales) es un modelo distinto a "historial append-only restaurable": el histórico sólo es "append-only" si al publicar se archiva lo anterior.
 - **`storefront_pages.slug` ya tiene UNIQUE** (`db/schema.sql:1750`) — colisión de slug a nivel DB ya resuelta; los **reservados** no existen en ningún lado (§9).
-- **Sin consumidor en `src/`**: `rg "storefront_pages|page_versions" src/` → 0 archivos. Confirmado por la auditoría: `docs/auditoria/INFORME-2.md:269-272` ("Tablas sin lectura/escritura en `src`: `page_versions`, `storefront_pages` … No hay CMS que las consuma") y por `db/SCHEMA-NOTES.md:55` (hallazgo H2: "heredadas del baseline sin consumidor de negocio").
+- **Sin consumidor en `src/`**: `rg "storefront_pages|page_versions" src/` → 0 archivos. Confirmado por la auditoría: `docs/auditoria/INFORME-2.md:269-272` ("Tablas sin lectura/escritura en `src`: `page_versions`, `storefront_pages` … No hay CMS que las consuma") y por `db/SCHEMA-NOTES.md:55` (hallazgo H2: "heredadas del baseline sin consumidor de negocio"). **R3 (reconciliación 2026-12-14):** `storefront_pages`/`page_versions` quedan reservadas para `home-editable`; `paginas-html` no las toca, no las reutiliza ni las migra.
 - Drift menor documental: `db/SCHEMA-NOTES.md:55` cita `storefront_pages` en `db/schema.sql:1040` y `page_versions` en `:634`, pero el snapshot actual los tiene en `:1184` y `:711`. Es desactualización de la nota, no del esquema.
 
 ### 2.2 Convenciones de migración (medidas en `main`)
@@ -168,7 +175,7 @@ CREATE UNIQUE INDEX uq_page_one_published ON page_versions (page_id) WHERE statu
 - `scripts/dbmate.mjs:1-14` exige `DBMATE_CONFIRM_DATABASE=<bd>` en no-test y `DBMATE_ALLOW_DOWN` para `down`. Prohibido acoplar migrate al boot.
 - Tests con BD real: `scripts/pg-test-harness.mjs` (`resolveTestDatabaseUrl`, `ensureSchemaOnce`, `withTestTransaction`, `describeSuiteDatabase`, `assertLocalTestDbUrl`), suite `test:pg` (`pg-test-harness` + `pg-grants`), `verify-migrations.mjs`.
 - **Guard que rompe al agregar una migración:**
-  `tests/acceso/google-migration-0021.test.ts:70-71` → `assert.equal(files.at(-1), "0021_google_login.sql", "0021 debe ser la migración libre más nueva")`. Cualquier `0022_…` (o superior) **hace fallar `test:acceso`** hasta actualizar el guard. Es un assert existente: cambiarlo exige declararlo en `spec.md` (constitución → Testing).
+  `tests/acceso/google-migration-0021.test.ts:70-71` → `assert.equal(files.at(-1), "0021_google_login.sql", "0021 debe ser la migración libre más nueva")`. Cualquier migración posterior **hace fallar `test:acceso`** hasta actualizar el guard. Es un assert existente: cambiarlo exige declararlo en `spec.md` (constitución → Testing). **R5 (reconciliación 2026-12-14):** el guard se actualiza para **calcular** dinámicamente la última migración (no fija `0024` ni otro número); la feature usa `NNNN_content_pages.sql`/`NNNN_seed_legal_pages.sql`, siguiente libre al mergear (main hoy `0023`).
 
 ### 2.4 Seeds
 
@@ -180,7 +187,7 @@ CREATE UNIQUE INDEX uq_page_one_published ON page_versions (page_id) WHERE statu
 - Existe `.cursor/skills/database/runtime/topology.md` (leído completo).
 - Presupuestos por defecto: "Job recurrente ≤ 20 queries/corrida; ≤ 30 s con 500 ítems; un proceso a la vez" y "Endpoint público: p95 ≤ 500 ms".
 - **La sección "Observabilidad / Jobs / Tablas grandes" está vacía** ("el DEV completa al medir"). Volúmenes de datos (filas de `page_versions`, cantidad de páginas, cantidad de productos) **son desconocidos**: no se inventan (§5, propiedad "Qué volumen").
-- Host único compartido (Dokploy + app + `pg-prod` PG18, 1536 MB límite); tocar footer de 11 páginas agrega lecturas DB por request en un host compartido: el presupuesto p95 ≤ 500 ms es el techo declarado.
+- Host único compartido (Dokploy + app + `pg-prod` PG18, 1536 MB límite); una lectura DB por request en el footer añade costo al host compartido: el presupuesto p95 ≤ 500 ms es el techo declarado. **R2:** el footer y su lectura DB son de `home-editable`; `paginas-html` solo provee `getPublishedLegalLinks()` cacheado por tag.
 
 ---
 
@@ -207,6 +214,8 @@ CREATE UNIQUE INDEX uq_page_one_published ON page_versions (page_id) WHERE statu
 
 ## 4. Footer, enlaces legales y correo
 
+> **R2/R3 (reconciliación 2026-12-14):** el footer es de `home-editable` (grupos y links editables). `paginas-html` **no** crea `SiteFooter`, no toca `StoreFooter`/las 11 páginas/layouts; solo exporta `getPublishedLegalLinks()`. El correo (ya en main con `plantillas-correo`) consume ese helper. `storefront_pages`/`page_versions` quedan reservadas para `home-editable`; no se tocan.
+
 ### 4.1 Footer del sitio
 
 - Componente: `src/features/shop-home/components/store-footer.tsx:12-96`. Props `{description, groups, copyright}`; los links se pintan con `<a href={link.href}>` (`:73-81`).
@@ -214,14 +223,14 @@ CREATE UNIQUE INDEX uq_page_one_published ON page_versions (page_id) WHERE statu
 - **11 páginas + 1 layout** consumen `StoreFooter` y le pasan el fixture `shopHomeMocks` (todas repiten el mismo destructuring):
   `src/app/(shop)/page.tsx`, `catalogo/page.tsx`, `categoria/[slug]/page.tsx`, `productos/[slug]/page.tsx`, `carrito/page.tsx`, `checkout/page.tsx`, `checkout/pago/page.tsx`, `checkout/pago/[token]/qr/page.tsx`, `pedido/[token]/page.tsx`, `pedido/recuperar/page.tsx`, `soporte/page.tsx`, y `src/app/(auth)/layout.tsx`.
 - No existen rutas `/terminos` ni `/privacidad`: `rg "terminos|privacidad" src/app` → 0.
-- **Cuatro specs selladas prohíben diff explícito en `store-footer.tsx`** (§11) — el pedido "footer apunta a las páginas y oculta si no está publicada" **choca de frente** con esos sellos.
+- **Cuatro specs selladas prohíben diff explícito en `store-footer.tsx`** (§11) — en la reconciliación 2026-12-14, R2 resuelve el choque sacando el footer de `paginas-html`: lo posee `home-editable` (footer editable) y `paginas-html` solo aporta el helper de links legales publicados.
 
 ### 4.2 Correo
 
 - En `main`, los emails **son texto plano** y no llevan links legales: `src/features/checkout/lib/email/transactional-email.ts:131-160` (`renderText`), `subjectFor` en `:114-129`. El puerto es `TransactionalEmailPort` (`:60-66`) con 5 plantillas (`cuenta.*`, `pagos.refund_state`).
 - `emails/**` son **previews de React Email**, no el envío: `codegraph impact EmailShell` → sólo `emails/pedido-entrega-manual-pendiente.tsx:32` y `emails/credenciales-entrega-automatica.tsx:13`; **ningún archivo de `src/` importa `emails/`** (`rg "emails/|EmailShell" src` → 0).
 - Aun así, `emails/components/email-shell.tsx:12,22-31` **lee el fixture del footer** (`shopHomeMocks.footerGroups`, grupo "Legal") y resuelve con `resolvePublicHref` (`emails/lib/email-links.ts:33-44`). O sea: el "enlace legal del correo" depende hoy del mismo `href: "#"` del fixture y de `NEXT_PUBLIC_APP_URL` (con fallback `http://localhost:3000`, `email-links.ts:6-18`).
-- En la rama `feat/plantillas-correo` (fuera de `main`) el envío real pasa a `src/lib/email/render.ts` con shell propio: el enlace legal del correo real se resuelve ahí, no en `emails/components/email-shell.tsx`. **Dependencia cruzada no mergeada.**
+- La feature `plantillas-correo` **ya está en `main`** (reconciliación 2026-12-14): el envío real pasa a `src/lib/email/render.ts` con shell propio. La enmienda en `specs/plantillas-correo` hace que los links legales salgan de `getPublishedLegalLinks()` (helper de `paginas-html`), se omitan si la página no está publicada y se resuelvan absolutos con `NEXT_PUBLIC_APP_URL`. **R1/R2:** el helper es propiedad de `paginas-html`; footer y correo lo consumen.
 
 ---
 
@@ -344,13 +353,13 @@ CREATE UNIQUE INDEX uq_page_one_published ON page_versions (page_id) WHERE statu
 | PDP `ProductInfo` (`product-info.tsx:71-73`) — render de `description` | **sí** — si `description` deja de ser texto, este `<p>` es el punto de cambio | **no** | **0** / 2–3 |
 | Listing `excerpt()` (`catalog-queries.ts:77-83,91`) + card home (`product-card.tsx:50-51`) | **sí** — consumen el mismo string como texto y lo cortan crudo | sí, pero sólo shape (`store-catalog.test.ts:299`) | 1–2 / 2 |
 | Import Vemper (`import-provider-products.ts:127,168-173` → `provider-import.ts:124-131`) | **sí** — es el origen de `description` sin sanitizar y sin límite; el contrato de lectura del campo lo alcanza | sí (`tests/vemper/provider-import.test.ts`, `auto-import.test.ts`) | 2 / 2 |
-| `StoreFooter` (`store-footer.tsx:12-96`) + 11 pages + `(auth)/layout.tsx` | **sí** — links legales y visibilidad condicional salen de acá | **no** | **0** / 2 |
-| `data/shop-home.ts:659-681` (fixture de links `#`) | **sí** — fuente de los links del footer y del correo | **no** | **0** / 1 |
-| `emails/components/email-shell.tsx:12,22-31` (preview) + `emails/lib/email-links.ts:33-44` | **sí** — lee el fixture del footer para Términos/Privacidad | **no** en `main` | **0** / 1–2 |
-| `src/features/checkout/lib/email/transactional-email.ts:60-66,131-160` (correo real) | **no hoy** (texto plano sin links legales). Si se agregan enlaces legales al correo, **sí** | sí (`tests/checkout/refund-state-email*.test.ts`) | 2 / 2–3 |
-| Renderer de correo de la rama `plantillas-correo` (`src/lib/email/render.ts`, no en `main`) | **sí, condicional** — si el link legal se resuelve ahí | sí en la rama | 3 / 3 |
-| `storefront_pages` / `page_versions` (esquema, `0001_baseline.sql:653-677`) | **sí** — es la fila-clave de la feature | **no** | **0** / 3 |
-| Migración nueva (numeración + guard) | **sí** — `tests/acceso/google-migration-0021.test.ts:70-71` afirma que `0021` es la última | sí | 1 / 1 |
+| `StoreFooter` (`store-footer.tsx:12-96`) + 11 pages + `(auth)/layout.tsx` | **no en `<paginas-html>` (R2)** — footer/chrome y su visibilidad son de `home-editable`; `paginas-html` solo provee `getPublishedLegalLinks()` | no | 0 / 2 (consumo en `home-editable`) |
+| `data/shop-home.ts:659-681` (fixture de links `#`) | **no** — lo posee `home-editable` / previews; `paginas-html` no lo edita | no | 0 / 1 |
+| `emails/components/email-shell.tsx:12,22-31` (preview) + `emails/lib/email-links.ts:33-44` | **sí, vía helper** — consume `getPublishedLegalLinks()` (R1/R2) | sí en `main` | 0 / 1–2 |
+| `src/features/checkout/lib/email/transactional-email.ts:60-66,131-160` (correo real) | **no** — el correo real ya corre por `src/lib/email/render.ts` (plantillas-correo en main) | sí (`tests/checkout/refund-state-email*.test.ts`) | 2 / 2–3 |
+| Renderer de correo de `plantillas-correo` (`src/lib/email/render.ts`, ya en main) | **sí** — consume `getPublishedLegalLinks()` y omite no publicadas | sí en `main` | 3 / 3 |
+| `storefront_pages` / `page_versions` (esquema, `0001_baseline.sql:653-677`) | **no** — reservadas para `home-editable` (R3); `paginas-html` no las toca | no | 0 / 3 (de `home-editable`) |
+| Migración nueva (numeración + guard) | **sí** — `tests/acceso/google-migration-0021.test.ts:70-71` se actualiza para calcular dinámicamente la última migración (R5; sin fijar número) | sí | 1 / 1 |
 | `src/proxy.ts` (matcher asserted) | **no**, salvo que se agregue la ruta pública al `no-store` o se toquen headers | sí (`tests/storefront/headers.test.ts:28-35`) | 3 / 3 |
 | `next.config.ts` (headers/CSP/`images`) | **sí, probable** — CSP/`frame-ancestors` y/o `images.remotePatterns` si hay imágenes remotas | sí, sólo el guard de `cacheComponents` (`.cursor/scripts/sdd/build-config-guard.test.mjs`) | 2 / 2–3 |
 | `src/features/admin/components/admin-sidebar.tsx:30-84` (nav) | **sí** — pantalla nueva de admin | **no** | **0** / 1 |
@@ -369,9 +378,9 @@ Justificación en una línea: es una capacidad nueva de **contenido HTML arbitra
 
 Desglose (tamaño ≠ riesgo):
 
-- **Riesgo ALTO** por: auth/rol admin en la frontera de escritura; XSS almacenado en el storefront (sitio con pagos y sesión) sin CSP (`docs/auditoria/INFORME.md:100`); contrato de `description` compartido por 5 lectores; acoplamiento con una rama no mergeada (`feat/plantillas-correo`, 28 commits atrás y migración `0022` ya tomada); invariantes sellados que prohíben explícitamente diff en el footer y `dangerouslySetInnerHTML`.
+- **Riesgo ALTO** por: auth/rol admin en la frontera de escritura; XSS almacenado en el storefront (sitio con pagos y sesión) sin CSP (`docs/auditoria/INFORME.md:100`); contrato de `description` compartido por 5 lectores; invariantes sellados sobre `dangerouslySetInnerHTML` (se acota la excepción al sink `SanitizedHtml`) y sobre footer/chrome (resuelto por R1/R2: footer es de `home-editable`; `paginas-html` solo provee el helper). `plantillas-correo` ya está en `main` y la numeración de migración no se fija (R5).
 - **Riesgo mínimo MEDIO** por infra: migración nueva + seeds + grants no verificados en prod para las 2 tablas + guard de "última migración".
-- **Tamaño: GRANDE.** Estimación de superficie (a confirmar en design/tasks): 1 migración (+ snapshot `db/schema.sql`), 1 módulo de feature nuevo (dominio sanitizador + data/repos + application + actions + componentes editor/preview/historial), 1 ruta pública + su DAL, 1 pieza de subida firmada (route handler o action), cambios en `admin-sidebar` + nav icon, cambios en `store-footer` + fixture + 11 páginas (o su prop), cambio en `ProductInfo` y en el flujo de guardado de `description`, ajuste de `emails` previews y del renderer de la rama, tests nuevos (versión/concurrencia/404/sanitización), 2 guards de test existentes a actualizar (`authz-matrix`, `google-migration-0021`), y 4+ specs selladas a enmendar. Orden de magnitud: **30–45 archivos**.
+- **Tamaño: GRANDE.** Estimación de superficie (a confirmar en design/tasks): 2 migraciones (+ snapshot `db/schema.sql`), 1 módulo de feature nuevo (dominio sanitizador + data/repos + application + actions + componentes editor/preview/historial), 1 ruta pública + su DAL, 1 pieza de subida firmada compartida (`src/lib/cloudinary/sign-upload.ts`), cambios en `admin-sidebar` + nav icon, cambio en `ProductInfo` y en el flujo de guardado de `description`, enmiendas a `plantillas-correo` (ya en main), tests nuevos (versión/concurrencia/404/sanitización), 2 guards de test existentes a actualizar (`authz-matrix`, `google-migration-0021` con cálculo dinámico) y enmiendas a las 9 specs selladas de la reconciliación. No toca footer/11 páginas/layouts (R2). Orden de magnitud: **25–40 archivos**.
 - No es "refactor de legacy" en sentido estricto, pero **sí es una intervención sobre legacy**: las dos tablas del baseline y el footer compartido son legacy con sellos que dicen "no tocar". El `propose` debe considerar **plan escalonado con rollback por paso** (constitución → Planificación + `backend-reference/references/refactor-legacy.md`), nunca big-bang.
 
 ---
@@ -438,15 +447,17 @@ Además ocupan ruta de primer nivel los assets de `public/`: `/brand`, `/michis`
 | `specs/_done/cart-view/spec.md` | `:62` | "**prohibido** modificar `store-header.tsx` ni `store-footer.tsx`" | Ídem: footer |
 | `specs/checkout-ui/spec.md` | `:27` (Sello `:158`, `sha256:aaece54378e9`) | Legal Términos/Privacidad con "`href` del footer `#`"; `:63` "Páginas legales con contenido" está en **Won't** | La feature **hace** lo que esta spec declara fuera de alcance y cambia el `href` |
 | `specs/_done/catalog-energy-pass/spec.md` | `:74` | Footer link "Catálogo" desde `shopHomeMocks.footerGroups` | Cambia la fuente del fixture de footer |
-| `specs/catalogo/spec.md` | `:78` (L5) (Sello `:274`, `sha256:2eb9e1360ed3`) | "L5 Home: solo destacados… **Hero/footer siguen fixture**"; `:126` la planeación del CMS ya citada en `SCHEMA-NOTES` | El footer deja de ser fixture puro si muestra/oculta links por publicación |
+| `specs/catalogo/spec.md` | `:78` (L5) (Sello `:274`, `sha256:2eb9e1360ed3`) | "L5 Home: solo destacados… **Hero/footer siguen fixture**"; `:126` la planeación del CMS ya citada en `SCHEMA-NOTES` | Enmienda en reconciliación: footer/chrome y home pasan a `home-editable`; el CMS planificado se implementa con `paginas-html` (`content_pages`) |
 | `specs/admin-core/spec.md` | `:367` (Sello `:555`, `sha256:8c945a41d84d`) | "**XSS:** … **Sin `dangerouslySetInnerHTML`**"; `:176`/`:246` campos exactos del producto (incl. `description`); `:26` mapa de pantallas admin y sidebar | Introduce HTML renderizado (excepción al invariante) y un campo/editor nuevo; agrega pantalla + nav |
 | `specs/admin-real/spec.md` | `:246`, `:385` | Drawer producto: "Campos exactos al schema… `description`/`requirements`/`instructions` (≤5000, opcionales)"; portada "No hay upload ni 'quitar portada'" | El editor de descripción y la subida de imágenes cambian ese contrato de UI |
 | `specs/_done/shop-home/spec.md` | `:28` | `data/shop-home.ts` es "fixtures … links de footer" | Mismo archivo cambia de naturaleza (links reales) |
 | `specs/_done/product-detail/spec.md:40` + `specs/entrega-chat/spec.md:259` | — | Render "nunca `dangerouslySetInnerHTML`" (nota, mensajes) | Precedente normativo que la excepción debe acotar explícitamente |
-| `specs/plantillas-correo/spec.md` (rama `feat/plantillas-correo`, **no en `main`**) | AC-EM-08 (`:325`), historial/preview; `emails/components/email-shell.tsx` + `src/lib/email/render.ts` | Enlaces legales resueltos desde el fixture / shell de marca | Si el correo oculta links no publicados o cambia su destino, es enmienda sobre una spec sellada **que aún no está en `main`** |
+| `specs/plantillas-correo/spec.md` (**ya en `main`**) | AC-EM-08 (`:325`), historial/preview; `emails/components/email-shell.tsx` + `src/lib/email/render.ts` | Enlaces legales resueltos desde el fixture / shell de marca | Enmienda aplicada en la reconciliación 2026-12-14: los links legales salen de `getPublishedLegalLinks()` y se omiten si no están publicadas |
 | `specs/storefront/spec.md` | `:86-105` (enmiendas vinculantes; AC-SF-31 `:220`) | Coherencia de rutas y matcher de `proxy.ts` propiedad de Storefront | Ruta pública nueva: hay que declararla dentro de la coherencia de rutas (y decidir si entra al matcher) |
 
 **Patrón de enmienda vigente:** `specs/<feature>/ENMIENDA-NN-*.md` (precedentes: `specs/admin/ENMIENDA-01-u4-refund.md`, `specs/checkout-ui/ENMIENDA-01-sello.md`, `specs/storefront/ENMIENDA-01-paths-y-t26.md`, `specs/entrega-chat/ENMIENDA-proveedores-v2.md`, `specs/vemper/ENMIENDA-*.md`), con "Estado: propuesta, requiere aprobación del dev y re-sellado (`sha256`)". El agente **no** sella.
+
+**Reconciliación 2026-12-14 (R2/R8):** el footer/chrome dejó de ser cambio de `paginas-html` (lo posee `home-editable`); por eso las filas de `product-detail`/`checkout-ui`/`catalogo` ya no piden cambio de footer hecho por esta feature, sino consumo del footer de `home-editable`/helper. Las enmiendas se aplicaron en una sola sección `## Enmiendas (reconciliación 2026-12-14)` a las 9 specs selladas: `catalogo`, `admin`, `admin-core`, `admin-soporte`, `storefront`, `_done/product-detail`, `checkout-ui`, `moneda-region` y `plantillas-correo`; el re-sellado fue autorizado por escrito por el dev en esa reconciliación. Las specs fuera de esa lista quedan pendientes de su propio ciclo.
 
 ---
 
@@ -454,15 +465,15 @@ Además ocupan ruta de primer nivel los assets de `public/`: `/brand`, `/michis`
 
 **Bloqueos (no se puede asumir nada):**
 
-1. **Modelo de datos incompatible:** `page_versions.content` es `jsonb` de *secciones* y **no hay columna HTML** ni puntero de "versión vigente" en `storefront_pages`. Decidir entre "usar `content` con `{html}`", "columna nueva" u "otra tabla" es decisión de `design`/`spec` — **este explore no la toma**.
-2. **Grants de `storefront_pages`/`page_versions` en producción: NO VERIFICADOS.** Ninguna migración les otorga privilegios (`0001_baseline.sql:766-773` son comentarios) y `pg-grants.test.mjs` no cubre privilegios por tabla. Sin confirmación del DEV, no se puede afirmar que `playnex_app_prod` pueda leer/escribir esas tablas en prod.
+1. **Modelo de datos incompatible:** `page_versions.content` es `jsonb` de *secciones* y **no hay columna HTML** ni puntero de "versión vigente" en `storefront_pages`. **R3:** estas tablas quedan reservadas para `home-editable`; `paginas-html` decide tablas nuevas `content_pages`/`content_page_versions` (no las reutiliza ni toca).
+2. **Grants de `storefront_pages`/`page_versions` en producción: NO VERIFICADOS.** Ninguna migración les otorga privilegios (`0001_baseline.sql:766-773` son comentarios) y `pg-grants.test.mjs` no cubre privilegios por tabla. Sin confirmación del DEV, no se puede afirmar que `playnex_app_prod` pueda leer/escribir esas tablas en prod. **R3:** irrelevante para `paginas-html`, que no toca esas tablas; los grants de las tablas nuevas sí se definen y testean en su migración.
 3. **Volúmenes desconocidos** (`runtime/topology.md` con "Tablas grandes" vacío). Presupuesto de la spec (N páginas, V versiones, queries por render) necesita números del DEV o un supuesto explícito aceptado.
-4. **Colisión de numeración con `plantillas-correo`:** si esa rama mergea primero, `0022` está tomada; si esta mergea primero, hay que renumerar la otra. Requiere decisión de orden de merge (o renumeración coordinada).
-5. **`feat/plantillas-correo` está 28 commits detrás y toca archivos solapados** (`codes.ts`, `admin-mutation.ts`, `next.config.ts`, `emails/**`, nav). Reutilizar su patrón requiere re-derivarlo sobre `main`; copiar archivos arrastra la eliminación de constantes que `main` sí usa.
+4. **Numeración de migraciones (R5):** `plantillas-correo` ya está en `main` (main hoy llega a `0023`). Ninguna spec fija número: esta feature usa `NNNN_content_pages.sql`/`NNNN_seed_legal_pages.sql` con el siguiente libre al mergear; si el orden cambia se renumera antes de aplicar y los tests calculan la última migración dinámicamente.
+5. **`plantillas-correo` ya en `main`:** su patrón (versionado, append-only, preview) queda en `main` y se reutiliza; no hay dependencia de rama no mergeada.
 
 **Supuestos declarados (pendientes de confirmación):**
 
-- Los "enlaces de correo" viven en `emails/**` (previews) + el renderer de la rama; en `main` el correo real es texto plano y **no** tiene links legales (`transactional-email.ts:131-160`). Si el pedido incluye "el correo real oculta el link", depende de una feature no mergeada.
+- Los "enlaces de correo" viven en `emails/**` (previews) + `src/lib/email/render.ts` (ya en `main` con `plantillas-correo`). La enmienda a `specs/plantillas-correo` fija que los links legales salen de `getPublishedLegalLinks()` y se omiten si la página no está publicada.
 - La ruta pública es de primer nivel (`/{slug}`) — inferido de "slugs únicos y reservados" + inventario de rutas; **no** está definido en el pedido (`/{slug}` vs `/pagina/[slug]`). Con `/pagina/[slug]` el inventario de reservados sería innecesario; con `/{slug}` es obligatorio.
 - `CLOUDINARY_API_SECRET` está disponible en el entorno de deploy (declarado en `.env.example:57`; **no verificado** en el env real de Dokploy, y `docs/ops/env-produccion.md` es la fuente que habría que mirar con el DEV).
 

@@ -3,6 +3,7 @@
 > Fase: `sdd-explore` (solo lectura del código; única escritura: este archivo).
 > Worktree: `/root/proyectos/playnex-spec-tema` · Rama `spec/tema-sitio` · Base `origin/main` = `d81cb8e`.
 > Fecha: 2026-12-13.
+> Reconciliación 2026-12-14: R5 (sin número fijo de migración; `main` hoy llega a `0023`) y R7 (texto exige contraste 4.5, 3.0 solo UI no-texto; cálculo de `action`, bloqueo sin decidir; `?preview=` sin volver dinámico el layout raíz). Ver secciones marcadas R5/R7.
 > Alcance del pedido: solo el rol `admin` cambia **colores** y **tipografía** de la WEB desde el Admin (no los correos); lista cerrada de tokens de `src/app/globals.css`; hex validado; contraste WCAG AA bloqueante al guardar; fuentes de una lista cerrada empaquetada con `next/font`; vista previa antes de publicar; versionado/restaurar/default/auditoría siguiendo el patrón de `specs/plantillas-correo`; aplicación por variables CSS emitidas desde el servidor, sin flash y sin texto libre inyectado; solo admin.
 > Este documento reporta **hallazgos, evidencia, riesgo, flujos y huecos**. No propone diseño ni criterios de aceptación.
 
@@ -108,10 +109,10 @@ Archivos del patrón:
 
 - Spec (`/root/proyectos/playnex-plantillas-correo/specs/plantillas-correo/spec.md`): `D4` modelo activo + historial append-only (`:94`), `D10` Admin con `runAdminMutation`/`requireAdmin`, rate limit, `audit_log` y **concurrencia optimista por `version`** (`:100`); tabla `email_templates` con `version` (`:108-121`) y `email_template_versions` append-only con `version`, `change_kind` (`publish`/`reset`), `restored_from_version` (`:123-138`); AC-EM-08/09/10 (`:325-329`): reset desactiva y versiona sin borrar historial, `expectedVersion` viejo ⇒ 409 sin escribir, grants sin UPDATE/DELETE + trigger.
 - Implementación (`/root/proyectos/playnex-plantillas-correo`):
-  - `db/migrations/0022_email_templates.sql` — `email_templates` (PK `key`, `version`, `is_active`, CHECKs de forma/longitud) + `email_template_versions` (UNIQUE `(template_key, version)`, `change_kind`, `restored_from_version`) + trigger `trg_email_template_versions_append_only` con `forbid_mutation()` + `DO $$ … GRANT … $$` para `playnex_app_prod`/`playnex_app_qa` (historial **sin** UPDATE/DELETE).
+  - `db/migrations/0023_email_templates.sql` (ya en `main`) — `email_templates` (PK `key`, `version`, `is_active`, CHECKs de forma/longitud) + `email_template_versions` (UNIQUE `(template_key, version)`, `change_kind`, `restored_from_version`) + trigger `trg_email_template_versions_append_only` con `forbid_mutation()` + `DO $$ … GRANT … $$` para `playnex_app_prod`/`playnex_app_qa` (historial **sin** UPDATE/DELETE).
   - `src/features/admin/data/email-templates.ts:49-62` — `lockVersion` = `SELECT version FROM email_templates WHERE key = $1 FOR UPDATE` + `assertExpectedVersion` ⇒ `TEMPLATE_CONFLICT`; insert de snapshot (`:63+`).
   - Preview: `spec.md:198` y `admin-email-templates-view.tsx:523-525` → `<iframe sandbox="" title="Vista previa" srcDoc=…>`, mismo renderer isomorfo, sin `allow-scripts`.
-- ⚠️ Precisión: en `origin/main` la última migración es **`0021_google_login.sql`**; `0022` está tomada por esa feature **en vuelo y no mergeada**. El número disponible para este feature depende del orden de merge.
+- ⚠️ Precisión R5 (reconciliación 2026-12-14): en `origin/main` la última migración es **`0023_email_templates.sql`** (con `0022_default_currency.sql` antes); `specs/plantillas-correo` ya está en `main`. Esta feature **no fija número**: usa `NNNN_site_theme.sql`, **siguiente libre al mergear**; los tests calculan la última migración y no asumen `0024` ni otro número.
 
 ### 7. `next.config.ts`, headers y CSP
 
@@ -129,7 +130,7 @@ Archivos del patrón:
 
 ### 9. Base de datos, migraciones y grants
 
-- Última migración en `origin/main`: `db/migrations/0021_google_login.sql`.
+- Última migración en `origin/main`: `db/migrations/0023_email_templates.sql` (`0022_default_currency.sql` la precede). R5: esta feature usa `NNNN_site_theme.sql`, siguiente libre al mergear; los tests calculan el número.
 - `.dbmate.yml:14-15` → `migrations_dir: db/migrations`, `schema_file: .cursor/skills/database/schema/schema.sql`. `notes.md` exige **regenerar `schema.sql` con `dbmate dump` en LOCAL** tras migrar.
 - Migrar es **paso de deploy aparte**, no al boot (`.dbmate.yml:1-5`, `Dockerfile` sin migrate).
 - Patrón de grants de tablas nuevas: bloque `DO $$ … IF EXISTS (pg_roles) … GRANT …` al final del `migrate:up` (`0021_google_login.sql:24-30`, `0008_vemper.sql:152-169`, `0019_proveedores_admin.sql:142-145`).
@@ -146,6 +147,43 @@ Archivos del patrón:
 - Mutación: `stryker.admin.config.json` muta **solo** `src/features/admin/application/get-dashboard-metrics.ts` (umbral 90). No hay config que cubra un módulo de tema.
 - Tests que hoy tocan `layout.tsx` o `globals.css`: **solo** `tests/admin/authz-matrix.test.ts` (assert de regex sobre el layout admin). Ningún test renderiza el root layout ni audita el CSS. No hay Playwright/E2E en `package.json`.
 - Gate SDD (`.cursor/sdd.paths.json`): exige spec por `src/features/admin/**`, `db/migrations/**`, `next.config.*`, `Dockerfile*`, scripts de PG, `proxy.ts`, `instrumentation.ts`; **no** lista `src/app/layout.tsx` ni `src/app/globals.css` ni `**/app/**/admin/**` (las señales de `app/` cubren solo auth/checkout/api). El gate de `explore.md` exige las secciones `## Propiedades del cambio`, `## Memoria previa consultada`, `## Blast radius (codegraph)` (`.cursor/scripts/sdd/sdd-gate.mjs:128-129`).
+- Lint: `eslint.config.mjs` solo trae `next/core-web-vitals` + `next/typescript`. **No hay** stylelint/design-lint: no existe gate que falle ante un literal de color nuevo.
+
+## Hallazgo crítico — el tema por defecto NO cumple AA en los pares que usan `action` como texto (R7, actualizado 2026-12-14)
+
+Medición propia con la fórmula WCAG 2.x (luminancia relativa sRGB). **R7:** todo **texto** exige **4.5:1**; el **3.0:1** queda solo para UI no-texto real (bordes, íconos). Los 14 pares de texto (incluidos `action/bg` y `action/surface`, usados como links/acción textual) tienen umbral 4.5:
+
+| Par (texto/fondo) | Ratio default `action #2563EB` | Ratio candidato `action #2782f1` | Umbral texto | Estado default | Dónde se usa hoy |
+|---|---|---|---|---|---|
+| `text` / `bg` | 19.15 | 19.15 | 4.5 | ✅ | cuerpo |
+| `text` / `surface` | 17.03 | 17.03 | 4.5 | ✅ | texto en cards |
+| `muted` / `bg` | 8.21 | 8.21 | 4.5 | ✅ | secundario |
+| `muted` / `surface` | 7.30 | 7.30 | 4.5 | ✅ | secundario en cards |
+| `text` / `action` | 5.17 | **3.78** | 4.5 | ✅ default / ❌ candidato | botón primario (`bg-action text-text`) |
+| `text` / `brand` (= `::selection`) | 14.56 | 14.56 | 4.5 | ✅ | `::selection` |
+| `action` / `bg` | **3.71** | 5.06 | 4.5 | ❌ default | links, sidebar activo, `ADMIN_LINK_CLASS` |
+| `action` / `surface` | **3.30** | 4.50 | 4.5 | ❌ default | links dentro de cards/tablas |
+| `success` / `bg` · `success` / `surface` | 9.96 · 8.86 | 9.96 · 8.86 | 4.5 | ✅ | badges |
+| `warning` / `bg` · `warning` / `surface` | 11.47 · 10.20 | 11.47 · 10.20 | 4.5 | ✅ | badges |
+| `danger` / `bg` · `danger` / `surface` | 6.92 · 6.16 | 6.92 · 6.16 | 4.5 | ✅ | errores |
+| **badge `bg-action/15` sobre `surface` → `text-action`** | **2.86** (3.75 con candidato; sRGB; oklab ≈ 2.88 / 3.80) | 3.75 | 4.5 | ❌ | `admin-product-table.tsx:8`, `admin-customers-table.tsx:23`, `admin-fx-card.tsx:21`, `admin-product-variants.tsx:233` |
+| (variante) badge `bg-action/15` sobre `bg` → `text-action` | 3.27 (4.32 con candidato; oklab ≈ 3.31 / 4.41) | 4.32 | 4.5 | ❌ | variante del anterior |
+| `brand` como texto sobre `bg` | 1.32 | 1.32 | 4.5 | ❌ (n/a hoy) | no hay `text-brand`; solo relevante si el guard midiera todo token como texto |
+
+**R7 — cálculo del `action` más cercano (sin aplicar/decidir):** partiendo de `#2563EB` (`action/bg` 3.71; `action/surface` 3.30), el hex más cercano que cumple **4.5 exacto** sobre `bg #0B0F19` y `surface #151c2b` es **`#2782f1`**: `action/bg` 5.06 y `action/surface` 4.50 (distancia RGB 31.64). `#2582f1` queda a distancia 31.58 pero su ratio crudo contra `surface` es 4.4951 (solo pasa si se redondea a 2 decimales: 4.50). El candidato **rompe `text/action` (5.17 → 3.78)** y el **badge compuesto no cierra** (3.75 sobre superficie, 4.32 sobre bg; ambos <4.5). Además, con un solo token `action` y `text=#FFFFFF` es matemáticamente imposible satisfacer a la vez `text/action ≥4.5` (L_action ≤ 0.1833) y `action/surface ≥4.5` sobre `#151c2b` (L_action ≥ 0.2274).
+
+**Decisión (R7): PARAR y reportar opciones sin decidir.** No se cambia el default `#2563EB` ni se altera el badge en esta reconciliación. Opciones para `Q-TEMA-CONTRAST-01` en `specs/tema-sitio/spec.md` §16: (A) cambiar default `action` a `#2782f1` y además cambiar el uso del texto del botón/badge (p. ej. texto oscuro `bg` sobre `action` = 5.06 y fondo de badge distinto); (B) separar roles con un token derivado (`actionText #2782f1` para links sobre bg/surface, dejando `#2563EB` en botones `text/action` 5.17; amplía los 9 tokens y ~53 consumidores `text-action`); (C) oscurecer `bg`/`surface` a casi negro para habilitar un `action` en la ventana ≤0.1833; (D) aceptar deuda explícita y mantener 3.0 solo como UI no-texto si el dev revierte R7 para `action/bg|surface` (no compatible con texto 4.5).
+
+**R7 — lectura de `?preview=` (sin volver dinámico el layout raíz):** el preview del editor de tema es el panel client-side scopeado en `/admin/tema`; `src/app/layout.tsx` no lee `searchParams`/`cookies`/`headers` para el tema. Si design pide preview de rutas reales, debe ser una ruta/route group de preview propia con su layout `force-dynamic` (pregunta nombrada **`Q-TEMA-PREVIEW-01`** en la spec), nunca un `?preview=` leído desde el layout raíz.
+
+Notas de precisión:
+1. **Medido sobre sRGB alpha-blend**. Tailwind v4 emite `color-mix(in oklab, …)` para `/15` y `/10` (verificado en el CSS compilado), así que el composite exacto puede diferir en centésimas (oklab ≈ 3.80 para el badge de `action` sobre `surface` con candidato); en todos los casos queda por debajo de 4.5.
+2. **Excepción WCAG legítima**: 1.4.3 exime logotipos. `src/components/word-mark.tsx:21` (`<span className="text-action">Store</span>`) está dentro del wordmark: es el único uso de `text-action` defendible como exento. `ADMIN_LINK_CLASS`, los links de checkout y el sidebar activo **no** lo son.
+3. `:focus-visible` usa `action` como outline: con 4.5 en texto, `action/bg|surface` ya supera 3.0 de non-text contrast; el 3.0 solo aplica a bordes/íconos reales. Un `action` muy oscuro rompería el foco sin romper ningún par de texto.
+4. `hover:brightness-125` (usado en botones/links del admin y checkout) altera el color en hover de forma no estática: no es medible con la fórmula; ningún par de hover queda cubierto por un check estático.
+5. `::selection` combina `brand` (fondo) con `text` (color): `text/brand` = 14.56 ✅ con los valores actuales, y es un par real del guard.
+
+## Blast radius (codegraph)` (`.cursor/scripts/sdd/sdd-gate.mjs:128-129`).
 - Lint: `eslint.config.mjs` solo trae `next/core-web-vitals` + `next/typescript`. **No hay** stylelint/design-lint: no existe gate que falle ante un literal de color nuevo.
 
 ## Hallazgo crítico — el tema por defecto NO cumple AA en los pares que usan `action` como texto
@@ -275,7 +313,7 @@ Escala de la constitución (→ Testing): **0** sin tests · **1** happy path ·
 4. **Estado de `playnex_test`/Docker local** y si `playnex_spectema_test` ya existe: no ejecuté ninguna conexión (política `test-infra`: solo loopback; sin confirmación de contenedor activo). La suite se auto-gatea sin DSN (`pg-test-harness.mjs` → `describeSuiteDatabase`), así que esto no bloquea el ciclo, pero condiciona correr los tests.
 5. **Si `viewport.themeColor` fuera dinámico, cuánto cuesta en streaming**: la doc muestra el patrón `<Suspense>` alrededor de `<html>` (`generate-viewport.md:196-213`), pero no medí el impacto real (CLS/flash) en este repo. No hay build de esta rama para observar el HTML emitido.
 6. **Presupuesto de performance**: `topology.md` fija p95 ≤ 500 ms por endpoint público, pero no hay medición de la query extra que implicaría leer el tema por request (pool `max:5` en un host de 7940 MiB compartido). No medido.
-7. **Existencia de `specs/plantillas-correo` en esta rama**: **no existe** en `spec/tema-sitio`. Se citó desde el worktree `/root/proyectos/playnex-plantillas-correo` (feature en vuelo). Si esa feature no se mergea antes, el "patrón" citado no está en el árbol de este feature y `0022` queda libre.
+7. **`specs/plantillas-correo` / migraciones (R5, actualizado 2026-12-14)**: ya está en `main` con `db/migrations/0023_email_templates.sql`; `main` hoy llega a `0023`. El número de la migración de tema no se fija: `NNNN_site_theme.sql`, siguiente libre al mergear; los tests lo calculan dinámicamente.
 8. **Contraste exacto con `color-mix(in oklab)`**: la medición de badges es sRGB alpha-blend; el compuesto final que pinta el navegador mezcla en oklab (verificado en el CSS compilado). La conclusión (por debajo de 3:1) es robusta, el segundo decimal no.
 
 ## Prueba de lectura

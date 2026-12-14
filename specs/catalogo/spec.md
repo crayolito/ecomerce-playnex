@@ -271,4 +271,13 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias cargadas: [specs/catalogo/explore.md, constitution-fases.mdc, constitution-codigo.mdc, database/schema/schema.sql, error-contract/SKILL.md, mutation-testing/SKILL.md, test-infra/SKILL.md, nextjs-reference/cache-render.md]
 
-Aprobado por dev: 2026-12-12 sha256:2eb9e1360ed3
+## Enmiendas (reconciliación 2026-12-14)
+
+> Se registran las enmiendas ya descritas por `specs/paginas-html` y `specs/home-editable` (R8), sin agregar contrato nuevo. Re-sello autorizado por escrito por el dev.
+
+| Origen | Sección / línea afectada | Enmienda |
+|---|---|---|
+| `specs/paginas-html` | `:78` (L5), `:126` | El footer/chrome y el home pasan a `home-editable` (R2/R3); el CMS planificado se implementa con `paginas-html` (`content_pages`). |
+| `specs/home-editable` | L5 (`spec.md:78`) | Reemplazar L5 (“Home: solo destacados (`is_featured`, tope 8). Hero/footer siguen fixture”): el home pasa a `home-editable`; `is_featured` queda solo para Catálogo/seed; `loadFeaturedProducts` deja de ser fuente del home. Ceder la propiedad de `src/features/shop-home/**`, `data/shop-home.ts`, `data/shop-home.types.ts`, `src/app/(shop)/page.tsx` a `home-editable`. |
+
+Aprobado por dev: 2026-12-14 sha256:9d53479e9124

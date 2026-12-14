@@ -394,4 +394,13 @@ Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
 
 📚 Referencias: `specs/admin/explore.md`, `specs/{catalogo,checkout,pagos,antifraude,entrega-chat,vemper,acceso,cuenta}`, `schema.sql`/`0001`, `db/migrations/0002`, `src/lib/**`, `src/features/admin/**`, `data/admin*.ts`.
 
-Aprobado por dev: 2026-12-12 sha256:0ea0ae23d68c
+## Enmiendas (reconciliación 2026-12-14)
+
+> Se registran las enmiendas ya descritas por `specs/paginas-html` y `specs/home-editable` (R8), sin agregar contrato nuevo. Re-sello autorizado por escrito por el dev.
+
+| Origen | Sección / línea afectada | Enmienda |
+|---|---|---|
+| `specs/paginas-html` | matriz de superficies/authz y nav | Nueva superficie admin `/admin/paginas` (pantalla Páginas + nav). |
+| `specs/home-editable` | matriz de superficies/nav, AC-CFG-1/2 | Agregar `/admin/home` a la matriz de superficies/nav; **AC-CFG-1/2 se mantienen**: `support_whatsapp` sigue siendo de CFG, el editor de home lo muestra en solo lectura; no se duplica el editor. |
+
+Aprobado por dev: 2026-12-14 sha256:0daca45ccfd5

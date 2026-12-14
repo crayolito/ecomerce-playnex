@@ -9,35 +9,34 @@
 | Autor | agente (sdd-spec). Sello corrido por el agente por **instrucción explícita del dev** en la autorización de esta sesión; no por iniciativa propia |
 | Estado | **Aprobado por el dev (2026-12-13).** El sello `Aprobado por dev:` vive en la línea final (`sdd-gate.mjs approve`) |
 | Riesgo | **ALTO** — contenido HTML servido públicamente + authz de escritura + superficie XSS + migración/seeds sobre BD con datos de producción |
-| Tamaño | **GRANDE** — 30–45 archivos (Admin, BD, ruta pública, footer, PDP, imágenes, correo, tests) |
-| Depende de | `specs/admin-core`, `specs/storefront`, `specs/catalogo`, `specs/_done/product-detail`, `specs/_done/category-listing`, `specs/_done/cart-view`, `specs/_done/shop-home`, `specs/checkout-ui`, `specs/plantillas-correo` (rama sellada, no mergeada) |
+| Tamaño | **GRANDE** — 25–40 archivos (Admin, BD, ruta pública, helper legal, PDP, imágenes, tests; footer y chrome son de `home-editable`) |
+| Depende de | `specs/admin-core`, `specs/storefront`, `specs/catalogo`, `specs/_done/product-detail`, `specs/checkout-ui`, `specs/plantillas-correo` (ya en main), `specs/home-editable` (consumidora del sanitizer, `SanitizedHtml` y el firmador compartido) |
 | Explore | `specs/paginas-html/explore.md` |
 | BD de tests | `playnex_specpag_test` (Docker local, loopback :5433; migraciones reales, teardown garantizado; nunca QA/prod) |
 
 ```
 ⚠️ FLUJOS SIN COBERTURA (revisar antes de aprobar)
-- StoreFooter + 11 páginas shop + (auth)/layout: tocados por el footer legal; hoy SIN TEST.
-  → Se cubre con test puro de `buildLegalFooterGroups` + assert estático del wiring; el render
-    del componente (React sin RTL en el repo) queda como deuda explícita aprobada en esta spec.
+- Footer/chrome (`(shop)/layout.tsx`, footer editable de `home-editable`, 11 páginas): NO los toca
+  `paginas-html` (R2); esta feature solo exporta `getPublishedLegalLinks()` y su test unitario.
+  El render del footer de `home-editable` (React sin RTL) es deuda de su spec.
 - PDP `ProductInfo` (panel Descripción): tocado (HTML sanitizado); hoy SIN TEST.
   → Se cubre con test unitario de `SanitizedHtml`/fallback y assert estático; el render del PDP
     completo queda como deuda de E2E (el repo no tiene Playwright).
 - Nav admin (`admin-sidebar.tsx`): tocado; hoy SIN TEST. → assert estático de la entrada.
 - Preview `iframe sandbox=""`: no hay E2E/browser en el repo. → assert estático de atributos +
   checklist manual; la ejecución real de scripts en el iframe queda como deuda de infra.
-- Subida Cloudinary: integración externa; no corre en CI. → test del firmador (params/secret
-  nunca al cliente) + checklist manual; el límite real lo aplica Cloudinary.
-- Enlaces legales del correo real: hoy NO existen en `main` (correo texto plano). La feature
-  entrega el helper y la enmienda a `specs/plantillas-correo` (rama sellada, no mergeada).
-  No se toca `emails/**` en este ciclo.
-- `storefront_pages` / `page_versions` (legacy muerto): NO se tocan; se crean tablas nuevas.
+- Subida Cloudinary: integración externa; no corre en CI. → test del firmador compartido (`src/lib/cloudinary/sign-upload.ts`; params/secret nunca al cliente) + checklist manual; el límite real lo aplica Cloudinary. `home-editable` consume este firmador (`signHomeImageUpload` delega; R1).
+- Enlaces legales del correo real: `specs/plantillas-correo` ya está en main; esta feature entrega
+  el helper `getPublishedLegalLinks()` y la enmienda en `specs/plantillas-correo` (sección de
+  enmiendas). Enumerar las filas del correo real con `NEXT_PUBLIC_APP_URL` y omitir páginas no publicadas.
+- `storefront_pages` / `page_versions`: **reservadas para `home-editable`; no tocar** (R3). `paginas-html` no las usa ni las modifica; se crean tablas nuevas (`content_pages`/`content_page_versions`). El slug `home` queda en `RESERVED_SLUGS`.
 - `products.description` en listing/home/import Vemper: NO se toca; sigue siendo texto plano.
 ```
 
 ## Paths en scope
 
-- `db/migrations/0023_content_pages.sql`
-- `db/migrations/0024_seed_legal_pages.sql`
+- `db/migrations/NNNN_content_pages.sql`
+- `db/migrations/NNNN_seed_legal_pages.sql`
 - `db/schema.sql`
 - `db/SCHEMA-NOTES.md`
 - `package.json`
@@ -71,21 +70,7 @@
 - `src/app/(preview)/admin-preview/**`
 - `src/app/(shop)/[slug]/page.tsx`
 - `src/app/(shop)/[slug]/not-found.tsx`
-- `src/app/(shop)/page.tsx`
-- `src/app/(shop)/carrito/page.tsx`
-- `src/app/(shop)/catalogo/page.tsx`
-- `src/app/(shop)/categoria/[slug]/page.tsx`
-- `src/app/(shop)/checkout/page.tsx`
-- `src/app/(shop)/checkout/pago/page.tsx`
-- `src/app/(shop)/checkout/pago/[token]/qr/page.tsx`
-- `src/app/(shop)/pedido/[token]/page.tsx`
-- `src/app/(shop)/pedido/recuperar/page.tsx`
-- `src/app/(shop)/productos/[slug]/page.tsx`
-- `src/app/(shop)/soporte/page.tsx`
-- `src/app/(shop)/layout.tsx`
-- `src/app/(auth)/layout.tsx`
 - `src/app/globals.css`
-- `src/features/shop-home/components/site-footer.tsx`
 - `src/features/product-detail/components/product-info.tsx`
 - `src/features/product-detail/data.ts`
 - `src/features/product-detail/lib/product-queries.ts`
@@ -102,14 +87,14 @@
 
 ## Problema
 
-- **P1 — No hay CMS utilizable.** Existen `storefront_pages` y `page_versions` desde `0001` (`db/migrations/0001_baseline.sql:653-677`) pero **no tienen ningún consumidor** (`rg "storefront_pages|page_versions" src/` → 0). Su forma (`content jsonb` de secciones, sin columna HTML, sin puntero de versión vigente) no calza con el pedido.
-- **P2 — Términos y Privacidad no existen.** `/terminos` y `/privacidad` no existen en `src/app`; el footer y el correo apuntan a `#` (`data/shop-home.ts:676-681`, `emails/components/email-shell.tsx:22-31`). El checkout declara "páginas legales con contenido" fuera de alcance (`specs/checkout-ui/spec.md:63`).
+- **P1 — No hay CMS utilizable.** Existen `storefront_pages` y `page_versions` desde `0001` (`db/migrations/0001_baseline.sql:653-677`), **reservadas para `home-editable`** (`RG-…`; `paginas-html` no las toca ni reutiliza). Su forma (`content jsonb` de secciones, sin columna HTML, sin puntero de versión vigente) no calza con el pedido de páginas HTML.
+- **P2 — Términos y Privacidad no existen.** `/terminos` y `/privacidad` no existen en `src/app`; el footer (propiedad de `home-editable`) y el correo apuntan a `#` (`data/shop-home.ts:676-681`, `emails/components/email-shell.tsx:22-31`). El checkout declara "páginas legales con contenido" fuera de alcance (`specs/checkout-ui/spec.md:63`).
 - **P3 — La descripción de producto es texto plano.** Un solo string alimenta PDP (`product-info.tsx:71-73`, React lo escapa), extracto del listing (`catalog-queries.ts:77-83`, corta crudo), card de home (`product-card.tsx:50-51`) y drawer admin (`admin-product-drawer.tsx:261-269`). Vemper copia la descripción verbatim, sin límite ni sanitización (`import-provider-products.ts:127,168-173`).
 - **P4 — No hay sanitizador ni CSP.** `package.json` no tiene `sanitize-html`/`DOMPurify`; `rg "dangerouslySetInnerHTML" src` → 0 (invariante sellado, `specs/admin-core/spec.md:367`); `next.config.ts` no tiene `headers()`; `src/proxy.ts` solo emite `Cache-Control`/`Referrer-Policy`. La auditoría lo marca antes del go-live (`docs/auditoria/INFORME-2.md:507-517`).
-- **P5 — No hay versionado optimista en `main`.** `rg "expectedVersion"` → 0. El patrón probado (lock `FOR UPDATE`, `expectedVersion`, 409, historial append-only, preview sandbox) vive **solo** en `feat/plantillas-correo` (28 commits atrás; migración `0022` ya tomada).
-- **P6 — No hay subida de imágenes.** Solo se arma URL de lectura desde `public_id` (`cover-url.ts:29-46`); no hay firma, `FormData`/`File` ni helper HMAC. `CLOUDINARY_API_SECRET` no se lee en `src/`.
-- **P7 — El footer es un fixture compartido con 11 páginas + auth.** Cualquier lectura de BD en el footer amenaza el build/prerender (precedente `/soporte`, `src/app/(shop)/soporte/page.tsx:13-17`).
-- **P8 — Numeración de migraciones y guard.** `0021` es la última de `main`; `tests/acceso/google-migration-0021.test.ts:70-71` afirma que `0021` es la más nueva; `0022` está reservada por `specs/plantillas-correo` (sellada, no mergeada).
+- **P5 — Versionado optimista reutilizable.** El patrón probado (lock `FOR UPDATE`, `expectedVersion`, 409, historial append-only, preview sandbox) ya está en `main` vía `specs/plantillas-correo`; esta feature lo reutiliza para páginas sin inventar uno nuevo.
+- **P6 — No hay subida de imágenes.** Solo se arma URL de lectura desde `public_id` (`cover-url.ts:29-46`); no hay firma, `FormData`/`File` ni helper HMAC. `CLOUDINARY_API_SECRET` no se lee en `src/`. El firmador compartido nace acá y lo consume `home-editable`.
+- **P7 — El footer/chrome es de `home-editable`.** El chrome global (y el footer editable) pertenece a `specs/home-editable`; `paginas-html` no envuelve ni toca las 11 páginas ni los layouts. Solo provee el helper de links legales publicados; el footer editable lo consume y las lecturas de BD se cachean por tag para no romper build/prerender.
+- **P8 — Numeración de migraciones y guard.** `main` hoy llega a `0023` (incluye `specs/plantillas-correo`). Ninguna spec fija número: esta feature usa `NNNN_content_pages.sql` y `NNNN_seed_legal_pages.sql` con el **siguiente libre al mergear**; `tests/acceso/google-migration-0021.test.ts:70-71` deja de afirmar una última migración fija y calcula la última dinámicamente.
 
 ## Objetivos (MoSCoW)
 
@@ -125,13 +110,13 @@
 8. **Ruta pública con 404:** `GET /{slug}` sirve solo la versión publicada; borrador/despublicada/inexistente/reservada → `notFound()` (404 uniforme). El borrador solo se ve en la preview admin.
 9. **Vista previa antes de publicar:** `iframe sandbox=""` (sin scripts/forms/popups/same-origin) contra una ruta server admin-only que renderiza el **borrador guardado** con el CSS del sitio. El botón guarda el borrador y luego abre la preview; un 409 no abre la preview.
 10. **Editor compartido con descripción de producto:** el mismo editor HTML (fuente + toolbar + inserción de imágenes) se usa en páginas y en el drawer de producto. La descripción se guarda sanitizada; se deriva el texto plano para el listing/home; el PDP renderiza el HTML sanitizado cuando existe.
-11. **Imágenes:** subida firmada desde el servidor a Cloudinary (tipo y tamaño firmados), o URL `https` manual. Sin `data:`; el servidor nunca descarga la imagen (sin SSRF). Sin claves en el cliente; sin secretos en logs/auditoría.
-12. **Slugs únicos y reservados:** regex `^[a-z0-9]+(?:-[a-z0-9]+)*$`, 1..80; único (el CHECK fuerza minúsculas; índice único en `slug`); los slugs de rutas de primer nivel y assets del sitio están reservados; la lista es única fuente y tiene test contra el inventario real de `src/app` + `public/`.
-13. **Seeds de Términos y Privacidad en BORRADOR:** migración separada, idempotente; texto placeholder ("pendiente de aprobación legal"), nunca texto legal inventado. El footer y el correo las ocultan si no están publicadas.
-14. **Footer y correo condicionados:** el footer del sitio muestra Términos/Privacidad solo si están publicadas (helper compartido); el correo real (enmienda a `specs/plantillas-correo`) usa el mismo helper y omite el enlace ausente.
-15. **Migración aditiva y segura:** nuevas tablas; no se tocan/destruyen `storefront_pages`/`page_versions`; grants por rol; `db/schema.sql` regenerado; `test:migrations`, `test:pg`, `test:pg-grants` verdes.
-16. **Tests de nivel 3 + segundo eje:** concurrencia real (N publishers en paralelo → 1 efecto), contrato (snapshot/footer/PDP), invariante de sanitización (idempotencia + corpus XSS), authz 401/403, mass assignment, upload firmado.
-17. **Presupuesto de rendimiento:** público ≤ 3 queries en cold (p95 ≤ 500 ms); footer ≤ 1 query por cache miss/instancia; listas paginadas de a 20; sanitizador 128 KiB ≤ 100 ms p95.
+11. **Imágenes:** subida firmada desde el servidor a Cloudinary (tipo y tamaño firmados), o URL `https` manual. Sin `data:`; el servidor nunca descarga la imagen (sin SSRF). Sin claves en el cliente; sin secretos en logs/auditoría. El **firmador Cloudinary compartido** (`src/lib/cloudinary/sign-upload.ts`) es propiedad de esta feature; `home-editable` lo consume y `signHomeImageUpload` delega en él (R1).
+12. **Slugs únicos y reservados:** regex `^[a-z0-9]+(?:-[a-z0-9]+)*$`, 1..80; único (el CHECK fuerza minúsculas; índice único en `slug`); los slugs de rutas de primer nivel y assets del sitio están reservados (incluido `home`, que pertenece a `home-editable`, R3); la lista es única fuente y tiene test contra el inventario real de `src/app` + `public/`.
+13. **Seeds de Términos y Privacidad en BORRADOR:** migración separada, idempotente; texto placeholder ("pendiente de aprobación legal"), nunca texto legal inventado. El footer de `home-editable` y el correo las ocultan si no están publicadas.
+14. **Footer y correo condicionados:** el **footer es propiedad de `home-editable`** (grupos y links editables); `paginas-html` solo ofrece el helper `getPublishedLegalLinks()`. El footer de `home-editable` muestra Términos/Privacidad solo si están publicadas; no publicada = oculto. El correo sigue usando el mismo helper (resuelve absolutas con `NEXT_PUBLIC_APP_URL`) y omite el enlace ausente.
+15. **Migración aditiva y segura:** nuevas tablas; no se tocan/destruyen `storefront_pages`/`page_versions` (reservadas para `home-editable`, R3); grants por rol; `db/schema.sql` regenerado; `test:migrations`, `test:pg`, `test:pg-grants` verdes.
+16. **Tests de nivel 3 + segundo eje:** concurrencia real (N publishers en paralelo → 1 efecto), contrato (snapshot/helper legal/PDP), invariante de sanitización (idempotencia + corpus XSS), authz 401/403, mass assignment, upload firmado.
+17. **Presupuesto de rendimiento:** público ≤ 3 queries en cold (p95 ≤ 500 ms); helper legal (consumido por el footer de `home-editable` y el correo) ≤ 1 query por cache miss/instancia; listas paginadas de a 20; sanitizador 128 KiB ≤ 100 ms p95.
 18. **Enmiendas listadas y gate:** las specs selladas afectadas se enmiendan y re-sellan **antes de apply**; `sdd-gate approve` de esta spec deja el hash válido.
 
 ### Should
@@ -155,12 +140,12 @@
 
 - Rediseño visual del sitio o tokens nuevos → diseño.
 - Upload de portada de producto (sigue `public_id` manual) → `specs/admin-core` / deuda.
-- Migrar o borrar `storefront_pages`/`page_versions` → limpieza futura con dump y OK del dev.
+- `storefront_pages`/`page_versions` → reservadas para `home-editable`; `paginas-html` no las usa, no las migra y no las toca (R3).
 - CSP global con nonces para todo el sitio → spec de seguridad aparte (deuda declarada abajo).
 - E2E/Playwright para el iframe y la ruta pública → infra de tests.
 - Contenido legal real de Términos/Privacidad → stakeholders/legal.
 - Multi-idioma, bloques visuales, WYSIWYG con editor de terceros, programación de publicación.
-- Cambios en `emails/**` en este ciclo → enmienda a `specs/plantillas-correo`.
+- Cambios en `emails/**` en el apply de `paginas-html` → enmienda aplicada a `specs/plantillas-correo` (ya en main); los links legales del correo usan el helper de esta feature.
 
 ## Decisiones vinculantes (para design/apply)
 
@@ -170,7 +155,7 @@ Se sirve `src/app/(shop)/[slug]/page.tsx`; las rutas estáticas existentes ganan
 
 ### D2 — Tablas nuevas, legacy intacto
 
-`content_pages` (borrador activo + puntero a la versión publicada) y `content_page_versions` (snapshots append-only). **No** se reutiliza `storefront_pages`/`page_versions`: su `content jsonb` no tiene HTML ni puntero vigente, y migrar/dropear datos existentes en prod es destructivo. Se documenta el legacy como muerto en `db/SCHEMA-NOTES.md`; su limpieza es una migración futura con dump + OK.
+`content_pages` (borrador activo + puntero a la versión publicada) y `content_page_versions` (snapshots append-only). **No** se reutiliza `storefront_pages`/`page_versions`: están **reservadas para `home-editable`** (R3), su `content jsonb` no tiene HTML ni puntero vigente, y `paginas-html` no las toca ni migra. `db/SCHEMA-NOTES.md` las anota como reservadas para `home-editable`; no se limpian en esta feature.
 
 ### D3 — Modelo de dos capas: borrador activo vs snapshot publicado
 
@@ -190,7 +175,7 @@ Cada publish inserta un snapshot (`page_id`, `version`, `title`, `html`, `create
 
 ### D7 — Sanitizador: `sanitize-html` server-only
 
-Dependencia nueva `sanitize-html` (versión fijada en el PR; `@types/sanitize-html` en dev). Es server-only (`import "server-only"`), nunca entra al bundle cliente. Se elige por allowlist explícita y por no requerir DOM (`isomorphic-dompurify`/jsdom queda descartado por peso y por superficie de parsing). **En apply se verifica la API de la versión instalada** (opciones `allowedTags`, `allowedAttributes`, `allowedSchemes`, `allowedStyles`/`transformTags`, `nonTextTags`) contra sus tipos; no se asume de memoria. Si la versión no soporta allowlist de estilos, se filtra `style` en un `transformTags` propio.
+Dependencia nueva `sanitize-html` (versión fijada en el PR; `@types/sanitize-html` en dev). Es server-only (`import "server-only"`), nunca entra al bundle cliente. Se elige por allowlist explícita y por no requerir DOM (`isomorphic-dompurify`/jsdom queda descartado por peso y por superficie de parsing). **En apply se verifica la API de la versión instalada** (opciones `allowedTags`, `allowedAttributes`, `allowedSchemes`, `allowedStyles`/`transformTags`, `nonTextTags`) contra sus tipos; no se asume de memoria. Si la versión no soporta allowlist de estilos, se filtra `style` en un `transformTags` propio. **Propiedad (R1):** `paginas-html` es dueña del sanitizer y de `SanitizedHtml`; `home-editable` los consume, no crea sanitizer ni componente propio.
 
 ### D8 — `<style>` prohibido; estilos inline con allowlist
 
@@ -211,7 +196,7 @@ Dependencia nueva `sanitize-html` (versión fijada en el PR; `@types/sanitize-ht
 
 ### D10 — Sanitizar al guardar y al renderizar; un solo sink
 
-Se sanitiza en el guardado (canónico en DB) y **de nuevo** en el render (defensa contra una fila envenenada por SQL directo). El único punto que usa `dangerouslySetInnerHTML` es `src/features/content-pages/components/sanitized-html.tsx` (componente neutral, sin sanitizador): recibe HTML **ya sanitizado** por el servidor. Un test estático falla si aparece `dangerouslySetInnerHTML` en cualquier otro archivo de `src/`. La página pública, la preview y el PDP pasan por ese componente; el PDP sanitiza en el DAL server (`loadProductDetail`), no en el cliente.
+Se sanitiza en el guardado (canónico en DB) y **de nuevo** en el render (defensa contra una fila envenenada por SQL directo). El único punto que usa `dangerouslySetInnerHTML` es `src/features/content-pages/components/sanitized-html.tsx` (componente neutral, sin sanitizador): recibe HTML **ya sanitizado** por el servidor. Un test estático falla si aparece `dangerouslySetInnerHTML` en cualquier otro archivo de `src/`. La página pública, la preview y el PDP pasan por ese componente; el PDP sanitiza en el DAL server (`loadProductDetail`), no en el cliente. `home-editable` consume `SanitizedHtml` (no crea otro sink ni sanitizer; R1).
 
 ### D11 — Vista previa: borrador guardado + ruta server + `sandbox=""`
 
@@ -223,23 +208,23 @@ Se agrega `products.description_html text NULL` (CHECK ≤ 20.480 bytes). `produ
 
 ### D13 — Imágenes: subida firmada a Cloudinary o URL https
 
-`signContentImageUploadAction` (admin, `runAdminMutation` → authz + rate limit + audit `content.image.sign`) devuelve `{ cloudName, apiKey, timestamp, signature, folder, allowedFormats, maxFileSize }`. El cliente sube directo a `https://api.cloudinary.com/v1_1/<cloud>/image/upload` con `api_key/timestamp/signature/folder/allowed_formats/max_file_size`; el **límite viaja firmado** y Cloudinary lo aplica (tipo `jpg,jpeg,png,webp,avif`; 5 MiB). El secreto nunca sale del servidor. Si falta `CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET` → `IMAGE_UPLOAD_NOT_CONFIGURED` (503) y el editor cae al modo "URL https". El servidor **no** descarga la URL (sin SSRF); el sanitizador solo acepta `https`/relativo. La portada de producto (public_id manual) no cambia.
+`signContentImageUploadAction` (admin, `runAdminMutation` → authz + rate limit + audit `content.image.sign`) devuelve `{ cloudName, apiKey, timestamp, signature, folder, allowedFormats, maxFileSize }`. El cliente sube directo a `https://api.cloudinary.com/v1_1/<cloud>/image/upload` con `api_key/timestamp/signature/folder/allowed_formats/max_file_size`; el **límite viaja firmado** y Cloudinary lo aplica (tipo `jpg,jpeg,png,webp,avif`; 5 MiB). El secreto nunca sale del servidor. Si falta `CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET` → `IMAGE_UPLOAD_NOT_CONFIGURED` (503) y el editor cae al modo "URL https". El servidor **no** descarga la URL (sin SSRF); el sanitizador solo acepta `https`/relativo. La portada de producto (public_id manual) no cambia. El **firmador Cloudinary compartido** vive en `src/lib/cloudinary/sign-upload.ts` y es propiedad de esta feature; `home-editable` lo consume (su `signHomeImageUpload` delega en él, sin duplicar HMAC/secreto; nombre final del helper compartido lo fija design, R1).
 
 ### D14 — Slugs: normalización, reservados y bloqueo tras publicar
 
-El slug debe venir ya normalizado (minúsculas, `[a-z0-9-]`, sin acentos); la UI ofrece "generar desde el título" (translitera y recorta a 80) pero el servidor **no** adivina. Lista reservada en una constante server (`RESERVED_SLUGS`) que cubre: `admin, api, _next, brand, michis, placeholders, carrito, catalogo, categoria, categorias, checkout, cuenta, login, register, recuperar-contrasena, verificar-correo, pedido, productos, soporte, favicon.ico, robots.txt, sitemap.xml, manifest.webmanifest, icon, apple-icon, opengraph-image, twitter-image`. El slug es **inmutable una vez publicada** la página (`PAGE_SLUG_IMMUTABLE`, 409) para no romper URLs; no hay tabla de redirects en v1. Único en DB (`UNIQUE (slug)`; el CHECK fuerza minúsculas) + validación server; mayúsculas o acentos → `VALIDATION_FAILED` (no se normalizan en el servidor).
+El slug debe venir ya normalizado (minúsculas, `[a-z0-9-]`, sin acentos); la UI ofrece "generar desde el título" (translitera y recorta a 80) pero el servidor **no** adivina. Lista reservada en una constante server (`RESERVED_SLUGS`) que cubre: `admin, api, _next, brand, michis, placeholders, carrito, catalogo, categoria, categorias, checkout, cuenta, login, register, recuperar-contrasena, verificar-correo, pedido, productos, soporte, home, favicon.ico, robots.txt, sitemap.xml, manifest.webmanifest, icon, apple-icon, opengraph-image, twitter-image`. `home` se agrega porque el slug del home editable es de `home-editable` (R3). El slug es **inmutable una vez publicada** la página (`PAGE_SLUG_IMMUTABLE`, 409) para no romper URLs; no hay tabla de redirects en v1. Único en DB (`UNIQUE (slug)`; el CHECK fuerza minúsculas) + validación server; mayúsculas o acentos → `VALIDATION_FAILED` (no se normalizan en el servidor).
 
-### D15 — Numeración de migraciones: 0023 (schema) y 0024 (seed); 0022 reservada
+### D15 — Numeración de migraciones: `NNNN_<nombre>`, siguiente libre al mergear
 
-`0022` queda para `specs/plantillas-correo` (sellada, no mergeada). Esta feature usa `0023_content_pages.sql` y `0024_seed_legal_pages.sql`. Si el orden de merge cambia, se renumeran de forma coordinada **antes** de aplicar; el guard `tests/acceso/google-migration-0021.test.ts` pasa a validar `0024` como última (y deja de hardcodear 0021). Un hueco en la secuencia es aceptable (ya existe el 0012).
+Ninguna spec fija número de migración (R5). `main` hoy llega a `0023` (incluye `specs/plantillas-correo`); esta feature usa `NNNN_content_pages.sql` (schema) y `NNNN_seed_legal_pages.sql` (seed), con el **siguiente libre al mergear** en ese orden. Si el orden de merge cambia, se renumeran antes de aplicar; los tests **calculan** el número de la última migración en vez de asumir uno fijo. El guard `tests/acceso/google-migration-0021.test.ts` deja de hardcodear `0021`/`0024` y valida que la última migración aplicada sea la que corresponde dinámicamente. Un hueco en la secuencia es aceptable (ya existe el 0012).
 
-### D16 — Footer: wrapper server `SiteFooter`; `StoreFooter` no se toca
+### D16 — Helper de links legales publicados; el footer es de `home-editable`
 
-Se agrega `src/features/shop-home/components/site-footer.tsx` (server, async): llama `getPublishedLegalLinks()` y reconstruye el grupo "Legal" con los links publicados; si no hay ninguno, **omite el grupo**. `StoreFooter` queda presentacional e **intacto** (respeta los sellos que prohíben diff ahí). Las 11 páginas shop + `(auth)/layout.tsx` cambian `StoreFooter` por `SiteFooter` (una línea cada una). Para evitar build con BD y footer stale, `(shop)/layout.tsx` y `(auth)/layout.tsx` declaran `dynamic = "force-dynamic"` (si Next no lo propaga, se declara en cada page afectada; se verifica en apply). La lectura se cachea con `unstable_cache` (tag `content-pages`, TTL 300 s) y se invalida al publicar/despublicar. **Degradación explícita:** si la lectura falla (BD caída), se loguea `content.legal_links.error` (con correlationId) y se omite el grupo Legal; la página no se cae y el fallo queda visible en logs — no es un catch mudo. Test con fallo simulado. El fixture `data/shop-home.ts` no se edita (sigue para previews de correo).
+`paginas-html` **no** crea el wrapper `SiteFooter`, no toca `StoreFooter` ni las 11 páginas shop ni `(shop)/layout.tsx` ni `(auth)/layout.tsx` (R2). Provee `getPublishedLegalLinks()` (DAL server-only): `SELECT slug, title FROM content_pages WHERE slug IN ('terminos','privacidad') AND status='published' ORDER BY slug`, cacheado con `unstable_cache` (tag `content-pages`, TTL 300 s) y devuelve `{ slug, label, href }` (`href: /<slug>`, labels fijos "Términos"/"Privacidad") para las páginas publicadas (no publicada = ausente). El **footer de `home-editable`** es dueño de los grupos y links editables y consume el helper para mostrar Términos/Privacidad solo si están publicadas; si ninguna está publicada, omite el grupo Legal y no usa `#`. **Degradación explícita del helper:** si la lectura falla (BD caída), se loguea `content.legal_links.error` (con correlationId) y devuelve `[]`; el consumidor no se cae y el fallo queda visible en logs — no es un catch mudo. Test con fallo simulado. `data/shop-home.ts` no se edita acá (es de `home-editable` / previews).
 
-### D17 — Correo: helper compartido + enmienda, sin tocar `emails/**` acá
+### D17 — Correo: helper compartido + enmienda aplicada a `plantillas-correo`
 
-`getPublishedLegalLinks()` (DAL server-only) devuelve `{ slug, label, href }` para Términos/Privacidad publicadas. El renderer real de `specs/plantillas-correo` (rama) lo consume y omite el link ausente (enmienda en esa spec/rama). En `main` el correo es texto plano y no lleva links legales; los previews `emails/**` siguen leyendo el fixture (`href: "#"`) hasta que esa rama mergee. Este ciclo **no** edita `emails/**` para no chocar con la rama sellada.
+`getPublishedLegalLinks()` (DAL server-only) devuelve `{ slug, label, href }` para Términos/Privacidad publicadas. El renderer real de `specs/plantillas-correo` (ya en `main`) lo consume, resuelve absolutas con `NEXT_PUBLIC_APP_URL` y omite el link ausente (enmienda en la sección `## Enmiendas (reconciliación 2026-12-14)` de `specs/plantillas-correo`). El apply de `paginas-html` no edita `emails/**` en main; los links de correo usan el helper como única fuente.
 
 ### D18 — Auditoría sin HTML
 
@@ -287,7 +272,7 @@ No hay borrado duro de páginas en v1. "Despublicar" oculta (404) y conserva el 
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | |
 
 - Trigger `trg_content_page_versions_append_only BEFORE UPDATE OR DELETE … EXECUTE FUNCTION forbid_mutation()`.
-- Grants: `content_pages` SELECT/INSERT/UPDATE; `content_page_versions` SELECT/INSERT (append-only). DO block por rol `playnex_app_prod`/`playnex_app_qa` (mismo molde que `0022`).
+- Grants: `content_pages` SELECT/INSERT/UPDATE; `content_page_versions` SELECT/INSERT (append-only). DO block por rol `playnex_app_prod`/`playnex_app_qa` (mismo molde que las migraciones de historial existentes en main, p. ej. `*_email_templates.sql`).
 - FK circular `content_pages.published_version_id → content_page_versions`: crear `content_pages` sin esa FK, crear versiones, luego `ALTER TABLE … ADD CONSTRAINT … ON DELETE RESTRICT` (o `DEFERRABLE` si el apply lo necesita; el publish inserta la versión antes de actualizar el puntero).
 
 ### `products.description_html` (aditivo)
@@ -295,19 +280,19 @@ No hay borrado duro de páginas en v1. "Despublicar" oculta (404) y conserva el 
 - `ALTER TABLE products ADD COLUMN description_html text NULL CHECK (octet_length(description_html) <= 20480);`
 - Sin backfill: las filas existentes quedan `NULL` y el PDP cae al `description` plano. Sin `NOT NULL`, sin default. Sin tocar `description`.
 
-### Migración `0024_seed_legal_pages.sql`
+### Migración `NNNN_seed_legal_pages.sql`
 
 - `INSERT INTO content_pages (slug, title, html, status) VALUES ('terminos', 'Términos y condiciones', '<p>Contenido pendiente de aprobación legal.</p>', 'draft'), ('privacidad', 'Política de privacidad', '<p>Contenido pendiente de aprobación legal.</p>', 'draft') ON CONFLICT (slug) DO NOTHING;`
 - `version=1`, `published_version_id=NULL`, `created_by/updated_by=NULL` (sistema), sin snapshot.
 - `down`: borra las dos filas **solo** si no tienen versiones y el HTML/título siguen siendo el placeholder; si alguien las editó/publicó, `RAISE EXCEPTION 'rollback_blocked: dump y OK del dev'` (no se pierde contenido).
-- El `down` de `0023` dropea las tablas nuevas; es destructivo: documentar dump + OK (constitución → datos destructivos). No toca el legacy.
+- El `down` de `NNNN_content_pages.sql` dropea las tablas nuevas; es destructivo: documentar dump + OK (constitución → datos destructivos). No toca `storefront_pages`/`page_versions` (reservadas para `home-editable`).
 
 ### Migración y deploy
 
 - Aditiva; sin backfill; sin cambios al boot. Migraciones como paso de deploy separado (`scripts/dbmate.mjs:3-13`), nunca acopladas al arranque.
-- `db/schema.sql` se regenera (espejo) y `db/SCHEMA-NOTES.md` anota: legacy `storefront_pages`/`page_versions` sin consumidor + nuevas tablas CMS.
-- `test:migrations`, `test:pg`, `test:pg-grants` verdes. `tests/acceso/google-migration-0021.test.ts:70-71` actualizado a `0024_seed_legal_pages.sql`.
-- Orden de merge con `specs/plantillas-correo`: 0022 (plantillas) y 0023/0024 (esta feature) son independientes; si plantillas mergea después, la secuencia sigue siendo válida. Renumerar solo si se detecta colisión antes de aplicar.
+- `db/schema.sql` se regenera (espejo) y `db/SCHEMA-NOTES.md` anota: `storefront_pages`/`page_versions` reservadas para `home-editable` + nuevas tablas CMS.
+- `test:migrations`, `test:pg`, `test:pg-grants` verdes. `tests/acceso/google-migration-0021.test.ts:70-71` actualizado para **calcular dinámicamente** la última migración (no fija `0021` ni `0024`; R5).
+- Numeración: `NNNN_content_pages.sql` y `NNNN_seed_legal_pages.sql` toman el siguiente libre al mergear (main hoy llega a `0023`). Si el orden de merge con otras ramas cambia, renumerar de forma coordinada antes de aplicar; los tests calculan el número.
 
 ## Contrato del sanitizador
 
@@ -368,7 +353,7 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 
 - **Mismo patrón:** `runAdminMutation` (authz → rate limit 30/min → Zod → TX {mutación + audit} → invalidación) y `runAdminRead` (authz). No se duplica authz.
 - **TX:** lock `SELECT … FOR UPDATE` por `id`; `insert snapshot` + `update page` + `audit` en la misma TX; rollback total ante error. Sin I/O externo dentro de la TX.
-- **Invalidación (solo tras `ok:true`):** `revalidateTag("content-pages")` y `revalidateTag("content-page:<slug>")`; `revalidatePath("/<slug>")`, listado/editor admin y `/` (footer). Los tags viven en `src/lib/cache/content-tags.ts`; la lectura pública usa `unstable_cache` con esos tags (TTL 300 s de respaldo).
+- **Invalidación (solo tras `ok:true`):** `revalidateTag("content-pages")` y `revalidateTag("content-page:<slug>")`; `revalidatePath("/<slug>")` y listado/editor admin. El helper `getPublishedLegalLinks()` comparte el tag `content-pages`; el footer de `home-editable` y el correo lo consumen de la misma fuente cacheada. Los tags viven en `src/lib/cache/content-tags.ts`; la lectura pública usa `unstable_cache` con esos tags (TTL 300 s de respaldo).
 - **No status directo:** el cliente no manda `status`; publicar/despublicar son acciones explícitas.
 - **Auditoría:** `runAdminMutation` inserta `audit_log` con `entity_type='content_page'`, `entity_id=page id`, `action` de la tabla, `before/after` con metadata + `htmlSha256`/`htmlBytes` (D18).
 
@@ -391,7 +376,7 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 
 ### `GET /{slug}`
 
-- `src/app/(shop)/[slug]/page.tsx`: `dynamic = "force-dynamic"`; valida slug; `getPublishedContentPage(slug)` → si `null`, `notFound()`. Renderiza `StoreHeader` (fixtures como el resto del shop) + `<h1>{title}</h1>` + `<SanitizedHtml html={clean} />` dentro de `<article className="cms-content">` + `SiteFooter`.
+- `src/app/(shop)/[slug]/page.tsx`: `dynamic = "force-dynamic"`; valida slug; `getPublishedContentPage(slug)` → si `null`, `notFound()`. Renderiza `<h1>{title}</h1>` + `<SanitizedHtml html={clean} />` dentro de `<article className="cms-content">`; el chrome (header/footer editable) lo provee el layout de `home-editable` (`src/app/(shop)/layout.tsx`), esta página no instancia `StoreHeader` ni footer propio (R2).
 - Solo se sirve la **versión publicada** (join `content_pages` × `content_page_versions` por `published_version_id` con `status='published'`). Un borrador con cambios no se filtra.
 - `not-found.tsx` en `(shop)`: 404 branded con link a `/`.
 - `generateMetadata`: `title`, `description` (texto plano 160), `alternates.canonical: /<slug>`, `robots: index,follow`. Sin OG image (deuda).
@@ -399,18 +384,16 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 - Sin `dangerouslySetInnerHTML` fuera de `SanitizedHtml`; re-sanitiza en el render.
 - `cms-content` en `globals.css`: estilos de h2–h6, p, ul/ol, table, blockquote, code/pre, img, a, hr, figure con **tokens existentes** (cero literales nuevos); foco visible; `overflow-wrap`; imágenes `max-width:100%`.
 
-### Footer (`SiteFooter`)
+### Helper de links legales (`getPublishedLegalLinks`)
 
-- `getPublishedLegalLinks()`: `SELECT slug, title FROM content_pages WHERE slug IN ('terminos','privacidad') AND status='published' ORDER BY slug`, cacheado (`unstable_cache`, tags `content-pages`, TTL 300 s).
-- `buildLegalFooterGroups(groups, legal)`: reemplaza el grupo "Legal" por los links publicados (labels fijos "Términos"/"Privacidad", href `/<slug>`); si no hay ninguno, elimina el grupo. No usa los `#` del fixture.
-- 11 páginas shop + `(auth)/layout.tsx` usan `SiteFooter` (mismo props). `StoreFooter` sin diff.
-- Build/prerender: `(shop)/layout.tsx` y `(auth)/layout.tsx` `force-dynamic` (o cada page si Next no propaga) para que el footer no exija BD en build ni quede congelado.
-- Test: publicar `terminos` → el footer incluye el link; despublicar → no; ninguna publicada → no hay grupo Legal.
+- `getPublishedLegalLinks()` es propiedad de `paginas-html` (DAL server-only): `SELECT slug, title FROM content_pages WHERE slug IN ('terminos','privacidad') AND status='published' ORDER BY slug`, cacheado (`unstable_cache`, tags `content-pages`, TTL 300 s), devuelve `{ slug, label, href }` (labels fijos "Términos"/"Privacidad", href `/<slug>`) solo de publicadas. No publicada = ausente. Nunca devuelve `#`.
+- El **footer es de `home-editable`** (R2): grupos y links editables; consume este helper para los links legales (los muestra solo si la página está publicada; si no hay ninguna, omite el grupo Legal). `paginas-html` **no** crea wrapper `SiteFooter`, no toca `StoreFooter` ni las 11 páginas shop ni los layouts `(shop)/layout.tsx`/`(auth)/layout.tsx`; no les agrega `force-dynamic` ni hace wiring de páginas.
+- Build/prerender del consumidor: lo resuelve el diseño de `home-editable` (lectura cacheada por tag / suspensión), no esta spec.
+- Test de esta spec: publicar `terminos` y `privacidad` borrador → helper devuelve solo Términos; ambas borrador → `[]` (el footer de `home-editable` no muestra grupo Legal ni `#`); ambas publicadas → devuelve ambas; fallo de BD simulado → `[]` + log `content.legal_links.error`.
 
 ### Correo (helper + enmienda)
 
-- `getPublishedLegalLinks()` es la única fuente; el renderer de `specs/plantillas-correo` resuelve absolutas con `NEXT_PUBLIC_APP_URL` y **omite** el enlace si la página no está publicada.
-- En `main` no se toca `emails/**`; los previews siguen con el fixture. La enmienda a `specs/plantillas-correo` se lista abajo y se implementa en esa rama.
+- `getPublishedLegalLinks()` es la única fuente; el renderer de `specs/plantillas-correo` (ya en main) resuelve absolutas con `NEXT_PUBLIC_APP_URL` y **omite** el enlace si la página no está publicada. Enmienda en `specs/plantillas-correo` (sección de enmiendas de reconciliación).
 
 ## Descripción de producto (editor compartido)
 
@@ -427,7 +410,7 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 
 ## Imágenes
 
-- `HtmlEditor` incluye "Insertar imagen": file picker (accept de 4 tipos), validación cliente de tipo/tamaño (UX), `signContentImageUploadAction` (servidor: authz + rate limit + audit), upload directo a Cloudinary con los params firmados, inserción de `<img src="secure_url" alt="" loading="lazy" decoding="async">` en el cursor. Alt editable en el HTML.
+- `HtmlEditor` incluye "Insertar imagen": file picker (accept de 4 tipos), validación cliente de tipo/tamaño (UX), `signContentImageUploadAction` (servidor: authz + rate limit + audit), upload directo a Cloudinary con los params firmados, inserción de `<img src="secure_url" alt="" loading="lazy" decoding="async">` en el cursor. Alt editable en el HTML. La firma se delega en el firmador compartido `src/lib/cloudinary/sign-upload.ts` (propiedad de `paginas-html`; `home-editable` lo consume y `signHomeImageUpload` delega en él; R1).
 - "Insertar URL https": valida `https://`; inserta `<img>`; el sanitizador vuelve a validar. `http`, `data:`, `javascript:` rechazados.
 - El servidor **nunca** recibe el archivo ni descarga la URL (sin SSRF). El secreto (`CLOUDINARY_API_SECRET`) solo se usa en la firma server-side; no va al cliente, logs ni audit.
 - Env: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_UPLOAD_FOLDER` (default `playnexstore`). Si falta alguna → `IMAGE_UPLOAD_NOT_CONFIGURED` (503) y el editor usa URL https.
@@ -457,7 +440,7 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 | Publish/unpublish/restore + versionado | **3** | Authz + concurrencia + invariante de estado público |
 | CRUD de borrador (create/save/read/list) | **2** | Lógica de validación/versionado, sin dinero |
 | Descripción de producto (editor + derivación + PDP) | **2** (3 en el borde XSS) | Contrato de lectura compartido + XSS |
-| Footer legal condicional | **2** | Dato de servidor + visibilidad condicional |
+| Helper legal + visibilidad condicional (consumido por footer de `home-editable` y correo) | **2** | Dato de servidor + contrato; render del footer es de `home-editable` |
 | Preview sandbox | **2** | Authz + aislamiento (parte no testeable sin browser = deuda) |
 | Seeds/migración | **1–2** | Estructura + idempotencia + rollback |
 
@@ -466,7 +449,7 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 - Sanitizador: allowlist por tag/atributo/esquema; `<style>`/`svg`/`iframe`/`form` fuera; `href`/`src` schemes; `style` allowlist (dangerous values); `h1`→`h2`; `alt`; `rel` forzado; idempotencia; corpus XSS completo; bordes 131.072/131.073 y 20.480/20.481.
 - `htmlToPlainText`: tags/entidades/colapso/truncado; HTML vacío.
 - `isReservedSlug` + `normalizeSlug`: lista completa; test que recorre `src/app/**/page.tsx` y `public/` y falla si una ruta de primer nivel no está reservada.
-- `buildLegalFooterGroups`: 2/1/0 publicadas; no usa `#`.
+- `getPublishedLegalLinks`: 2/1/0 publicadas; DTO `{slug,label,href}` sin `#`; fallo de BD simulado → `[]` + log; no depende del fixture.
 - `derive product description`: `descriptionHtml` → `description`; fallback.
 - `signContentImageUpload`: params firmados, secret no incluido, env faltante.
 - Códigos: status map/títulos de los nuevos `PAGE_*`/`IMAGE_*`.
@@ -481,7 +464,7 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 - Auditoría: cada action deja `audit_log` con action/entity/actor/ip; `after` no contiene HTML (solo hash/bytes).
 - Authz: cada action con deps fake / sesión nula → `UNAUTHENTICATED`; rol no-admin → `FORBIDDEN`; preview no-admin → 404.
 - Mass assignment: body con `status`/`version`/`publishedVersionId`/`description` → `VALIDATION_FAILED`.
-- Seeds: tras `0024`, `terminos`/`privacidad` en draft, sin versiones, footer sin links; publicar una → el footer la muestra; ambas → ambas.
+- Seeds: tras `NNNN_seed_legal_pages.sql`, `terminos`/`privacidad` en draft, sin versiones, helper devuelve `[]` (el footer de `home-editable` no muestra grupo Legal); publicar una → helper la devuelve (el footer la muestra); ambas → ambas.
 - Producto: guardar `descriptionHtml` con sentinel → DB sanitizada, `description` derivado; `queryProductShell` devuelve `descriptionHtml` sanitizado; fallback plano cuando es `NULL`; listing card keys intactas.
 - Ruta pública: `getPublishedContentPage` null para draft/despublicada/slug reservado/inexistente; render con fila envenenada por SQL no emite el sentinel.
 - Upload: sign con env completo devuelve firma; sin env → 503; no-admin → 403.
@@ -519,8 +502,8 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 
 | ID | Presupuesto | Cómo se mide |
 |---|---|---|
-| **PERF-PG-01** | Público `/{slug}`: ≤ 3 queries SQL en cold (1 página + 1 footer + join), 0 en warm (cache por tag); p95 ≤ 500 ms (topología) | contador de queries en la DAL + medición manual documentada |
-| **PERF-PG-02** | Footer legal: ≤ 1 query por cache miss por instancia; TTL 300 s; invalidación en publish/unpublish; 0 en hit | contador/inspección del `unstable_cache` |
+| **PERF-PG-01** | Público `/{slug}`: ≤ 3 queries SQL en cold (1 página + join; el chrome/footer de `home-editable` tiene su presupuesto en su spec), 0 en warm (cache por tag); p95 ≤ 500 ms (topología) | contador de queries en la DAL + medición manual documentada |
+| **PERF-PG-02** | `getPublishedLegalLinks`: ≤ 1 query por cache miss por instancia; TTL 300 s; invalidación en publish/unpublish; 0 en hit | contador/inspección del `unstable_cache` |
 | **PERF-PG-03** | Admin: listas de 20 (páginas, historial); ≤ 2 queries por lista (count + page); sin `SELECT *` de HTML en listas | test de queries + revisión SQL |
 | **PERF-PG-04** | Sanitizador: 128 KiB ≤ 100 ms p95 en el host de deploy; sin O(n²) | test/bench de una pasada |
 | **PERF-PG-05** | Publish TX: ≤ 5 queries (lock, insert snapshot, update page, audit, select) y sin I/O externo; ≤ 100 ms p95 sin red | test de queries + revisión |
@@ -538,13 +521,13 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 | PDP `ProductInfo` | **EN SCOPE** (render HTML sanitizado con fallback) | `product-info.tsx`, `data.ts`, `product-queries.ts`; test unitario/estático (deuda de render completo) |
 | Listing `excerpt()` + card home | **FUERA DE SCOPE / no afectado** | Siguen leyendo `description` plano; card DTO exacto intacto (`store-catalog.test.ts:299`) |
 | Import Vemper | **FUERA DE SCOPE / no afectado** | Sigue escribiendo `description`; `description_html` NULL; sin cambios en `import-provider-products.ts` |
-| `StoreFooter` + 11 páginas + `(auth)/layout` | **EN SCOPE** (`SiteFooter`, `StoreFooter` intacto) | Sin test hoy → test puro + assert de wiring; render = deuda |
-| `data/shop-home.ts` fixture | **FUERA DE SCOPE / no afectado** | El footer del sitio ignora el grupo Legal; el fixture queda para previews de correo |
-| `emails/components/email-shell.tsx` (preview) | **FUERA DE SCOPE / no afectado acá** | Enmienda a `specs/plantillas-correo`; no se toca `emails/**` |
-| `transactional-email.ts` (correo real) | **FUERA DE SCOPE / no afectado acá** | Texto plano sin links legales; enmienda a plantillas |
-| Renderer de `plantillas-correo` (rama) | **FUERA DE SCOPE / dependencia** | Enmienda en esa rama; helper compartido |
-| `storefront_pages` / `page_versions` (legacy) | **FUERA DE SCOPE / no afectado** | Tablas nuevas; legacy sin consumidor; limpieza futura con dump |
-| Guard de migración (`google-migration-0021.test.ts`) | **EN SCOPE** (actualizar a 0024) | Declarado en D15 |
+| Footer editable + chrome (`(shop)/layout.tsx`, 11 páginas, `StoreFooter`) | **FUERA DE SCOPE / no afectado** | El footer y el chrome son de `home-editable` (R2); esta spec solo provee `getPublishedLegalLinks()` y su test |
+| `(auth)/layout.tsx` | **FUERA DE SCOPE / no afectado** | No se toca; sin wrapper `SiteFooter` en esta feature |
+| `data/shop-home.ts` fixture | **FUERA DE SCOPE / no afectado** | Es de `home-editable`; esta spec no lo edita ni lo consume |
+| `emails/components/email-shell.tsx` (preview) | **FUERA DE SCOPE / no afectado acá** | Enmienda aplicada a `specs/plantillas-correo` (ya en main); links legales vía helper |
+| `transactional-email.ts` / renderer de `plantillas-correo` | **FUERA DE SCOPE / dependencia** | Enmienda en `specs/plantillas-correo` (main); helper compartido `getPublishedLegalLinks()` |
+| `storefront_pages` / `page_versions` | **FUERA DE SCOPE / no afectado** | Reservadas para `home-editable` (R3); `paginas-html` no las toca ni crea consumidor |
+| Guard de migración (`google-migration-0021.test.ts`) | **EN SCOPE** (calcular última migración dinámicamente) | Declarado en D15 y R5 |
 | `src/proxy.ts` (matcher asserted) | **EN SCOPE** (preview no-store/noindex/frame-ancestors) | Actualizar `tests/storefront/headers.test.ts`; enmienda a `specs/storefront` |
 | `next.config.ts` | **FUERA DE SCOPE / no afectado** | Sin headers/images nuevas; CSP = deuda |
 | `admin-sidebar.tsx` + iconos | **EN SCOPE** (entrada Páginas) | Sin test → assert estático |
@@ -557,26 +540,23 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 
 | Spec / archivo | Sección / línea | Qué cambia |
 |---|---|---|
-| `specs/_done/product-detail/spec.md` (sello `:190`, `sha256:a58e686cd3c7`) | `:35`, `:68`, `:91`, `:139` | El panel Descripción puede renderizar HTML sanitizado (`descriptionHtml`); el footer de la página usa `SiteFooter` (el componente `store-footer.tsx` sigue intacto) |
-| `specs/_done/category-listing/spec.md` | `:33`, `:66`, `:120` | El page usa `SiteFooter`; `store-footer.tsx` sigue sin diff |
-| `specs/_done/cart-view/spec.md` | `:62` | Ídem footer (`SiteFooter`; `store-footer.tsx` intacto) |
-| `specs/checkout-ui/spec.md` (sello `:158`, `sha256:aaece54378e9`) | `:27`, `:63` | Los links legales dejan de ser `#`; "Páginas legales con contenido" sale de Won't |
-| `specs/_done/catalog-energy-pass/spec.md` | `:74` | El link "Catálogo"/legal del footer ya no sale del fixture puro |
-| `specs/catalogo/spec.md` (sello `:274`, `sha256:2eb9e1360ed3`) | `:78` (L5), `:126` | El footer deja de ser fixture puro; el CMS planificado se implementa |
-| `specs/admin-core/spec.md` (sello `:555`, `sha256:8c945a41d84d`) | `:367` (XSS), `:176`/`:246` (campos), `:26` (pantallas/nav) | Excepción acotada al sink `SanitizedHtml`; `descriptionHtml` en el drawer; pantalla Páginas + nav |
-| `specs/admin-real/spec.md` | `:246`, `:385` | Descripción con editor HTML; "sin upload" se mantiene para **portada**; la subida nueva es de imágenes de contenido |
-| `specs/_done/shop-home/spec.md` | `:28` | El fixture de links legales deja de alimentar el footer del sitio (sí los previews de correo) |
+| `specs/_done/product-detail/spec.md` | `:35`, `:68`, `:91`, `:139` | El panel Descripción puede renderizar HTML sanitizado (`descriptionHtml`) vía `SanitizedHtml` (excepción al invariante sin `dangerouslySetInnerHTML`); el footer/chrome de la página es el de `home-editable` (R2), no `SiteFooter` |
+| `specs/checkout-ui/spec.md` | `:27`, `:63` | Los links legales dejan de ser `#` y salen de páginas publicadas vía el footer de `home-editable`/helper; "Páginas legales con contenido" sale de Won't |
+| `specs/catalogo/spec.md` | `:78` (L5), `:126` | El footer/chrome y el home pasan a `home-editable` (R2/R3); el CMS planificado se implementa con `paginas-html` (`content_pages`) |
+| `specs/admin/spec.md` | matriz de superficies/authz y nav | Nueva superficie admin `/admin/paginas` (pantalla Páginas + nav) |
+| `specs/admin-core/spec.md` | `:367` (XSS), `:176`/`:246` (campos), `:26` (pantallas/nav) | Excepción acotada al sink `SanitizedHtml`; `descriptionHtml` en el drawer; pantalla Páginas + nav |
+| `specs/admin-soporte/spec.md` | invariante "sin `dangerouslySetInnerHTML`" | Se acota la excepción al único sink `SanitizedHtml`; el resto del repo sigue sin HTML crudo |
 | `specs/storefront/spec.md` | `:86-105`, `:220` | Ruta pública nueva `/{slug}`; coherencia de rutas y matcher de `proxy.ts` para `/admin-preview` |
-| `specs/plantillas-correo/spec.md` (rama, no en `main`) | AC-EM-08 y shell del correo | Links legales desde `getPublishedLegalLinks`; se omiten si no están publicadas; re-sellado en esa rama |
-| `specs/google-login/spec.md` + `tests/acceso/google-migration-0021.test.ts` | guard de migración `:70-71` | La última migración pasa a `0024_seed_legal_pages.sql` |
-| `specs/entrega-chat/spec.md` (`:259`), `specs/admin-soporte/spec.md` (`:285`,`:349`), `specs/_done/product-detail/spec.md` (`:40`), `specs/_done/product-detail/verify.md` (`:145`), `specs/_done/category-listing/verify.md` (`:160`) | invariante "sin `dangerouslySetInnerHTML`" | Se acota la excepción al único sink `SanitizedHtml`; el resto del repo sigue sin HTML crudo |
+| `specs/plantillas-correo/spec.md` (ya en `main`) | AC-EM-08 y shell del correo | Links legales desde `getPublishedLegalLinks()`; se omiten si no están publicadas; correo usa el helper |
+| `specs/paginas-html` + `tests/acceso/google-migration-0021.test.ts` | guard de migración `:70-71` | La última migración se calcula dinámicamente; no se fija `0024_seed_legal_pages.sql` (R5) |
+| `specs/entrega-chat/spec.md`, `specs/_done/product-detail/verify.md`, `specs/_done/category-listing/verify.md` | invariante "sin `dangerouslySetInnerHTML`" | Pendiente fuera de la lista de reconciliación 2026-12-14; la excepción acotada al sink `SanitizedHtml` se aplica a los specs listados |
 
-- Las enmiendas que tocan sellos (`product-detail`, `checkout-ui`, `catalogo`, `admin-core`, `storefront`) requieren **re-sellado** por el dev antes de apply. Si el dev no las aprueba, el apply no arranca (el pedido quedaría incompleto, ver bloque 🛑).
+- Las enmiendas de sellos aplicadas en la reconciliación 2026-12-14 están en la sección `## Enmiendas (reconciliación 2026-12-14)` de cada spec; las que no están en esa lista quedan pendientes para su propio ciclo. El apply de esta feature no arranca si falta aprobar/re-sellar alguna de las listadas.
 
 ## Datos destructivos, deploy y rollback
 
-- **No hay borrado de datos de negocio** en la feature. `0023`/`0024` son aditivas. No se dropea el legacy.
-- `down` de `0023` dropea las tablas nuevas (destructivo): documentar dump + OK del dev; no correr en prod sin respaldo. `down` de `0024` borra solo si no hay versiones y el contenido es el placeholder; si no, aborta con mensaje.
+- **No hay borrado de datos de negocio** en la feature. `NNNN_content_pages.sql`/`NNNN_seed_legal_pages.sql` son aditivas. No se dropea `storefront_pages`/`page_versions` (reservadas para `home-editable`, R3).
+- `down` de `NNNN_content_pages.sql` dropea las tablas nuevas (destructivo): documentar dump + OK del dev; no correr en prod sin respaldo. `down` de `NNNN_seed_legal_pages.sql` borra solo si no hay versiones y el contenido es el placeholder; si no, aborta con mensaje.
 - Migraciones como paso de deploy separado; si fallan, el servicio anterior sigue sirviendo. No se acoplan al boot (`scripts/dbmate.mjs:3-13`).
 - Producción: antes de go-live, confirmar que existe dump diario (retención 7–14 días) según la constitución; si no existe, es bloqueante de go-live (no de esta spec).
 - Grants: la migración otorga SELECT/INSERT/UPDATE a `content_pages` y SELECT/INSERT a `content_page_versions` si los roles existen; el test DB puede no tener los roles → se valida el `DO $$` estáticamente y, si están, por `information_schema`.
@@ -586,14 +566,14 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 | Tema | Recomendación (esta spec) | Alternativa descartada y por qué |
 |---|---|---|
 | Ruta pública | `/{slug}` (D1) | `/pagina/[slug]`: no necesita reservados, pero los stakeholders pidieron `terminos`/`privacidad` en la raíz |
-| Tablas | Nuevas `content_*` (D2) | Reusar `storefront_pages`/`page_versions`: `content jsonb` sin HTML/puntero; migrar datos en prod es destructivo |
+| Tablas | Nuevas `content_*` (D2) | Reusar `storefront_pages`/`page_versions`: reservadas para `home-editable` (R3), `content jsonb` sin HTML/puntero; migrar datos en prod es destructivo |
 | `<style>` | Prohibido; inline allowlist (D8) | Scopear `<style>`: requiere parser/prefixing; un selector global rompe el sitio o filtra |
 | Descripción de producto | `description_html` + `description` plano (D12) | Convertir `description` a HTML: rompe listing/home/SEO y el card DTO (5 lectores) |
-| Sanitizador | `sanitize-html` server-only (D7) | `isomorphic-dompurify`/jsdom: peso y parsing; escribir uno propio: inaceptable |
+| Sanitizador | `sanitize-html` server-only (D7); dueño `paginas-html` | `isomorphic-dompurify`/jsdom: peso y parsing; escribir uno propio: inaceptable; duplicar sanitizer en `home-editable`: descartado (R1) |
 | Preview | Ruta server + borrador guardado + `sandbox=""` (D11) | `srcDoc` con el formulario: sin CSS real del sitio; pasar HTML por query: expone borradores y límites de URL |
-| Footer | `SiteFooter` wrapper + cache (D16) | Cliente fetch a un API: nuevo contrato público + hydration gap; leer DB en `store-footer.tsx`: diff prohibido por sellos y acopla el presentacional |
-| Correo | Helper + enmienda (D17) | Editar `emails/**` en `main`: choca con la rama sellada `feat/plantillas-correo` |
-| Migraciones | 0023/0024 (D15) | 0022: colisión con la spec sellada de plantillas |
+| Footer legal | Helper `getPublishedLegalLinks()` + consumo por el footer de `home-editable` (D16) | Wrapper `SiteFooter` propio (duplica el footer de `home-editable`); cliente fetch a un API: nuevo contrato público + hydration gap; leer DB en `store-footer.tsx`: diff prohibido por sellos |
+| Correo | Helper + enmienda a `plantillas-correo` (D17) | Editar `emails/**` desde esta feature: acopla dos features y duplica la lectura |
+| Migraciones | `NNNN_<nombre>`, siguiente libre al mergear (D15) | Fijar `0023`/`0024`: colisión con el orden real de merge y con la spec de plantillas ya en main |
 | Restaurar | Copia al borrador (D5) | Publicar directo: revierte sin preview; el pedido exige preview antes de publicar |
 | Slug publicado | Inmutable (D14) | Cambiar slug publicado: rompe URLs sin tabla de redirects (fuera de alcance) |
 | Delete | Despublicar; sin hard delete (D20) | Borrado con cascade: datos destructivos y auditoría histórica |
@@ -604,14 +584,13 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 - **Falta / se saltea:** CSP global con nonces (audit D-3). **Costo:** si el sanitizador falla, no hay segunda barrera; el sitio queda con XSS almacenado posible. **Para cerrarlo:** spec de CSP (nonce por request, `strict-dynamic`, report-only → enforce) + tests. **Recomendación:** aceptar como deuda explícita con dueño (seguridad) y mitigar con sanitización doble + sink único + corpus XSS; la preview lleva `frame-ancestors 'self'`.
 - **Falta / se saltea:** E2E/browser (no hay Playwright). **Costo:** "iframe no ejecuta script" y "404 HTTP real" solo se verifican por función/assert estático/manual. **Para cerrarlo:** infra E2E mínima. **Recomendación:** deuda de infra; asserts estáticos + checklist manual en verify.
 - **Falta / se saltea:** subida Cloudinary fuera de CI (servicio externo) y env de prod no verificado. **Costo:** el upload puede dar 503 en prod si falta env; no se prueba el límite real en CI. **Para cerrarlo:** verificar `CLOUDINARY_*` en Dokploy y checklist manual. **Recomendación:** fallback URL https siempre disponible; preflight de env antes de go-live.
-- **Falta / se saltea:** tests de render de footer/PDP/nav (no hay RTL). **Costo:** un cambio de wiring puede romper el render sin test. **Para cerrarlo:** RTL o E2E. **Recomendación:** tests puros + asserts estáticos ahora; deuda de render documentada.
-- **Falta / se saltea:** enmiendas/re-sellado de specs selladas. **Costo:** apply violaría sellos. **Para cerrarlo:** aprobar las enmiendas de la tabla y re-sellar. **Recomendación:** bloqueante de apply (no de esta spec); el dev decide.
-- **Falta / se saltea:** legacy `storefront_pages`/`page_versions` muerto. **Costo:** confusión de dos modelos de páginas. **Para cerrarlo:** migración de limpieza con dump + OK. **Recomendación:** dejar intacto y anotarlo en `SCHEMA-NOTES.md`.
-- **Falta / se saltea:** la feature `plantillas-correo` no está en `main`. **Costo:** el correo real no tiene links legales hasta que mergee. **Para cerrarlo:** merge de esa rama + su enmienda. **Recomendación:** helper listo; no tocar `emails/**` acá.
+- **Falta / se saltea:** tests de render de footer/PDP/nav (no hay RTL). **Costo:** un cambio de wiring puede romper el render sin test. **Para cerrarlo:** RTL o E2E. **Recomendación:** tests puros + asserts estáticos ahora; el render del footer es deuda de `home-editable` y el del PDP de esta spec.
+- **Falta / se saltea:** enmiendas/re-sellado de specs selladas. **Costo:** apply violaría sellos. **Para cerrarlo:** las 9 specs listadas se enmendaron/re-sellaron en la reconciliación 2026-12-14; las restantes fuera de la lista quedan pendientes de su propio ciclo.
+- **Falta / se saltea:** `storefront_pages`/`page_versions` reservadas para `home-editable`, sin consumidor en `paginas-html`. **Costo:** dos modelos de páginas conviven a propósito. **Para cerrarlo:** lo define `home-editable`; `paginas-html` no las toca ni migra (R3). Se anota en `SCHEMA-NOTES.md`.
 
 ## Fuera de alcance y deuda declarada
 
-- CSP global (arriba), E2E, RTL, sitemap, OG image, borrado/archivado, versionado de descripción de producto, transformación de imágenes, upload de portada, multi-idioma, limpieza del legacy.
+- CSP global (arriba), E2E, RTL, sitemap, OG image, borrado/archivado, versionado de descripción de producto, transformación de imágenes, upload de portada, multi-idioma. `storefront_pages`/`page_versions` quedan reservadas para `home-editable` (no las toca esta spec).
 
 ## Criterios de aceptación (medibles)
 
@@ -629,15 +608,15 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 - **AC-PG-10 (historial append-only):** `UPDATE`/`DELETE` sobre `content_page_versions` falla por trigger; el historial lista 20/página; restaurar vN copia al borrador, sube `version`, audita `content.page.restore`, no cambia lo público; publicar después de restaurar registra `restored_from_version`.
 - **AC-PG-11 (público 404):** `/{slug}` devuelve 404 para borrador, despublicada, inexistente, slug reservado y slug inválido; devuelve 200 solo para publicada; el HTML 200 no contiene HTML de borrador más nuevo; `not-found.tsx` existe.
 - **AC-PG-12 (slug inmutable):** cambiar el slug de una página publicada vía save → `PAGE_SLUG_IMMUTABLE` (409) sin escritura; en borrador se permite (validando regex/reservados/único).
-- **AC-PG-13 (footer):** con `terminos` publicada y `privacidad` borrador, el footer muestra solo Términos; con ambas borradores, no hay grupo Legal ni links `#`; el helper devuelve el mismo DTO que consume el correo (contract test).
-- **AC-PG-14 (seeds):** tras migrar, `terminos` y `privacidad` existen en draft, sin versiones, con el placeholder; el footer no las muestra; publicar una la muestra; el `down` de `0024` borra solo seeds intactos y aborta si hay versiones/contenido editado.
+- **AC-PG-13 (links legales):** con `terminos` publicada y `privacidad` borrador, `getPublishedLegalLinks()` devuelve solo Términos y el footer de `home-editable` (consumidor) muestra solo Términos; con ambas borradores el helper devuelve `[]` y no hay grupo Legal ni links `#`; los links legales salen de páginas publicadas vía el footer de `home-editable`; no publicada = oculto; el helper devuelve el mismo DTO que consume el correo (contract test). `paginas-html` no crea `SiteFooter` ni toca las 11 páginas/layouts.
+- **AC-PG-14 (seeds):** tras migrar `NNNN_seed_legal_pages.sql`, `terminos` y `privacidad` existen en draft, sin versiones, con el placeholder; el helper devuelve `[]` (el footer de `home-editable` no las muestra); publicar una la muestra vía helper; con ambas publicadas devuelve ambas; el `down` de `NNNN_seed_legal_pages.sql` borra solo seeds intactos y aborta si hay versiones/contenido editado.
 - **AC-PG-15 (contrato descripción):** guardar `descriptionHtml` con `<b>Hola</b>` deja `description_html` sanitizado y `description="Hola"`; el PDP con `descriptionHtml` renderiza el HTML sanitizado; sin `descriptionHtml` cae al `<p>{description}</p>`; el card del listing mantiene exactamente las mismas keys (sin `descriptionHtml`); Vemper sigue escribiendo solo `description`.
 - **AC-PG-16 (imágenes):** el sign devuelve `allowed_formats`/`max_file_size` firmados y **no** el secret; sin env → `IMAGE_UPLOAD_NOT_CONFIGURED` (503); no-admin → 403; el HTML con `img src="data:..."`/`http://...`/`javascript:` se rechaza/descarta; `https` se conserva; el servidor no descarga la URL.
 - **AC-PG-17 (mass assignment):** body con `status`, `version`, `publishedVersionId`, `createdBy`, `updatedBy`, `description` (producto) o campo desconocido → `VALIDATION_FAILED` (422); el cliente no puede fijar `status` ni versión.
 - **AC-PG-18 (auditoría):** cada action deja exactamente un `audit_log` con `action`, `entity_type='content_page'`, `entity_id`, actor, IP; `before/after` no contiene el HTML (solo `htmlSha256`/`htmlBytes` o metadata); la TX hace rollback si el audit falla (test con audit forzado a fallar).
 - **AC-PG-19 (preview):** la ruta de preview requiere admin (404 no-admin); `sandbox=""` y sin `allow-*` en el iframe (assert estático); el borrador guardado se ve con `cms-content`; `?version=N` sirve un snapshot de la misma página y 404 si es ajeno/inexistente; headers `no-store`/`noindex`/`frame-ancestors 'self'` (assert del proxy + test).
 - **AC-PG-20 (rate limit):** la mutación 31 en 60 s del mismo actor → `RATE_LIMITED` (429) con `retryAfterSec`; el sign también.
-- **AC-PG-21 (migración):** `0023`/`0024` aplican y revierten en BD limpia; `db/schema.sql` regenerado; `test:migrations`/`test:pg`/`test:pg-grants` verdes; `tests/acceso/google-migration-0021.test.ts` valida `0024`; grants append-only correctos.
+- **AC-PG-21 (migración):** las migraciones `NNNN_content_pages.sql`/`NNNN_seed_legal_pages.sql` (siguiente libre al mergear; main hoy llega a `0023`) aplican y revierten en BD limpia; `db/schema.sql` regenerado; `test:migrations`/`test:pg`/`test:pg-grants` verdes; `tests/acceso/google-migration-0021.test.ts` **calcula** la última migración dinámicamente (no asume `0024` ni fija número); grants append-only correctos.
 - **AC-PG-22 (slugs reservados):** `isReservedSlug` rechaza cada slug de la lista (test paramétrico); un test recorre `src/app/**/page.tsx` y `public/` y falla si una ruta de primer nivel no está reservada; un slug reservado no se sirve ni se puede crear.
 - **AC-PG-23 (nav):** `/admin/paginas` existe en `NAV_ITEMS` con icono del set y estado activo; assert estático.
 - **AC-PG-24 (errores):** los códigos nuevos tienen status/título; las actions devuelven `{ok:false,error:{code,correlationId,fields?}}`; 409/422 inline; 5xx con correlationId visible en el admin.
@@ -657,4 +636,4 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: 2026-12-13 sha256:10322dcfd63a
+Aprobado por dev: 2026-12-14 sha256:5073c3166a38
