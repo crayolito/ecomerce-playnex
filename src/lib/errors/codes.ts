@@ -118,6 +118,18 @@ export const SMTP_SEND_FAILED = "SMTP_SEND_FAILED";
 export const TEMPLATE_CONFLICT = "TEMPLATE_CONFLICT";
 export const SMTP_NOT_CONFIGURED = "SMTP_NOT_CONFIGURED";
 
+// Páginas HTML administrables + descripción de producto (specs/paginas-html D19)
+export const PAGE_CONFLICT = "PAGE_CONFLICT";
+export const PAGE_SLUG_TAKEN = "PAGE_SLUG_TAKEN";
+export const PAGE_SLUG_RESERVED = "PAGE_SLUG_RESERVED";
+export const PAGE_SLUG_IMMUTABLE = "PAGE_SLUG_IMMUTABLE";
+export const CONTENT_HTML_TOO_LARGE = "CONTENT_HTML_TOO_LARGE";
+export const PAGE_NOT_FOUND = "PAGE_NOT_FOUND";
+export const PAGE_NOT_PUBLISHED = "PAGE_NOT_PUBLISHED";
+export const IMAGE_UPLOAD_NOT_CONFIGURED = "IMAGE_UPLOAD_NOT_CONFIGURED";
+export const IMAGE_TYPE_NOT_ALLOWED = "IMAGE_TYPE_NOT_ALLOWED";
+export const IMAGE_TOO_LARGE = "IMAGE_TOO_LARGE";
+
 export const ERROR_HTTP_STATUS: Record<string, number> = {
   [UNAUTHENTICATED]: 401,
   [INTERNAL_ERROR]: 500,
@@ -220,6 +232,16 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [USER_NOT_FOUND]: 404,
   [USER_ACTION_NOT_ALLOWED]: 403,
   [RESELLER_STATE_INVALID]: 409,
+  [PAGE_CONFLICT]: 409,
+  [PAGE_SLUG_TAKEN]: 409,
+  [PAGE_SLUG_RESERVED]: 422,
+  [PAGE_SLUG_IMMUTABLE]: 409,
+  [CONTENT_HTML_TOO_LARGE]: 422,
+  [PAGE_NOT_FOUND]: 404,
+  [PAGE_NOT_PUBLISHED]: 409,
+  [IMAGE_UPLOAD_NOT_CONFIGURED]: 503,
+  [IMAGE_TYPE_NOT_ALLOWED]: 422,
+  [IMAGE_TOO_LARGE]: 422,
   CONFIG_MISSING: 500,
 };
 
@@ -333,6 +355,16 @@ const DEFAULT_TITLES: Record<string, string> = {
   [USER_NOT_FOUND]: "El usuario ya no existe",
   [USER_ACTION_NOT_ALLOWED]: "No podés moderar a este usuario",
   [RESELLER_STATE_INVALID]: "El usuario no está en el estado requerido para esa acción",
+  [PAGE_CONFLICT]: "La página cambió en otra sesión",
+  [PAGE_SLUG_TAKEN]: "El slug ya está en uso",
+  [PAGE_SLUG_RESERVED]: "El slug está reservado",
+  [PAGE_SLUG_IMMUTABLE]: "El slug no se puede cambiar tras publicar",
+  [CONTENT_HTML_TOO_LARGE]: "El HTML supera el tamaño máximo",
+  [PAGE_NOT_FOUND]: "Página no encontrada",
+  [PAGE_NOT_PUBLISHED]: "La página no está publicada",
+  [IMAGE_UPLOAD_NOT_CONFIGURED]: "La subida de imágenes no está configurada",
+  [IMAGE_TYPE_NOT_ALLOWED]: "Tipo de imagen no permitido",
+  [IMAGE_TOO_LARGE]: "La imagen supera el tamaño máximo",
   CONFIG_MISSING: "Configuración incompleta",
   INTERNAL_ERROR: "Error interno",
 };

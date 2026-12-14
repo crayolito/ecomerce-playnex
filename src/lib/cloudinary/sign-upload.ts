@@ -1,0 +1,86 @@
+import "server-only";
+import { createHmac } from "node:crypto";
+
+export type CloudinaryUploadConfig = {
+  cloudName: string;
+  apiKey: string;
+  apiSecret: string;
+  uploadFolder: string;
+};
+
+export type CloudinaryUploadParams = {
+  folderSuffix: "content" | "home";
+  allowedFormats: string;
+  maxFileSize: number;
+  transformation?: string;
+  timestamp?: number;
+};
+
+export type CloudinaryUploadSignature = {
+  cloudName: string;
+  apiKey: string;
+  timestamp: number;
+  signature: string;
+  folder: string;
+  allowedFormats: string;
+  maxFileSize: number;
+  transformation?: string;
+};
+
+const ALLOWED_FOLDER_SUFFIXES: ReadonlySet<string> = new Set(["content", "home"]);
+const DEFAULT_UPLOAD_FOLDER = "playnexstore";
+
+function nonEmptyEnv(value: string | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? value : null;
+}
+
+export function readCloudinaryUploadConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): CloudinaryUploadConfig | null {
+  const cloudName = nonEmptyEnv(env.CLOUDINARY_CLOUD_NAME);
+  const apiKey = nonEmptyEnv(env.CLOUDINARY_API_KEY);
+  const apiSecret = nonEmptyEnv(env.CLOUDINARY_API_SECRET);
+  if (!cloudName || !apiKey || !apiSecret) return null;
+  const rawFolder = env.CLOUDINARY_UPLOAD_FOLDER?.trim();
+  const uploadFolder = rawFolder && rawFolder.length > 0 ? rawFolder : DEFAULT_UPLOAD_FOLDER;
+  return { cloudName, apiKey, apiSecret, uploadFolder };
+}
+
+export function signCloudinaryUpload(
+  params: CloudinaryUploadParams,
+  env: NodeJS.ProcessEnv = process.env,
+): CloudinaryUploadSignature | null {
+  if (!ALLOWED_FOLDER_SUFFIXES.has(params.folderSuffix)) return null;
+  const config = readCloudinaryUploadConfig(env);
+  if (!config) return null;
+
+  const folder = `${config.uploadFolder}/${params.folderSuffix}`;
+  const timestamp = params.timestamp ?? Math.floor(Date.now() / 1000);
+  const fields: Record<string, string> = {
+    allowed_formats: params.allowedFormats,
+    folder,
+    max_file_size: String(params.maxFileSize),
+    timestamp: String(timestamp),
+  };
+  if (params.transformation !== undefined) {
+    fields.transformation = params.transformation;
+  }
+  const toSign = Object.keys(fields)
+    .sort()
+    .map((key) => `${key}=${fields[key]}`)
+    .join("&");
+  const signature = createHmac("sha1", config.apiSecret).update(toSign).digest("hex");
+
+  return {
+    cloudName: config.cloudName,
+    apiKey: config.apiKey,
+    timestamp,
+    signature,
+    folder,
+    allowedFormats: params.allowedFormats,
+    maxFileSize: params.maxFileSize,
+    ...(params.transformation !== undefined ? { transformation: params.transformation } : {}),
+  };
+}
