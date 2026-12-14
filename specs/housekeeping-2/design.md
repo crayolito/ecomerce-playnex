@@ -28,7 +28,9 @@ API nueva, con funciones puras testeables y helpers async:
 ```js
 // Constante: el sufijo efímero es identificable para permitir drop seguro.
 export const EPHEMERAL_DB_SUFFIX_RE = /^u[a-z0-9]{8,16}$/;
-export const EPHEMERAL_DB_LABEL_RE = /^[a-z0-9]{1,12}$/;
+// Enmienda 2026-12-14: admite underscore y hasta 24 chars para labels Google
+// (p. ej. google_registration) manteniendo ≤63 bytes al recortar el stem.
+export const EPHEMERAL_DB_LABEL_RE = /^[a-z0-9][a-z0-9_]{0,23}$/;
 
 // baseUrl: DSN de DATABASE_URL_TEST (o resuelto con resolveTestDatabaseUrl)
 // label: etiqueta corta del test (ej. "mig0010", "google0021", "session")
@@ -49,7 +51,7 @@ Reglas de derivación:
 1. `baseUrl` se valida con `assertAllowedTestDsn` + `assertLocalTestDbUrl` (mismos códigos de error que el harness); debe terminar en `_test` y cumplir `PLAYNEX_TEST_DB_RE`. Prod/QA (`playnexstore`, `playnexstore_qa`) quedan rechazados por los guards existentes antes de construir nada.
 2. `stem = info.database.replace(/_test$/, "")` (ej. `playnex_spechk2`).
 3. `label` se sanitiza/valida (`EPHEMERAL_DB_LABEL_RE`); si el llamador pasa mayúsculas/guiones, se normaliza a minúsculas/`_`? **No**: los tests usan labels válidos; un label inválido lanza `TypeError` (mejor fail-closed que colisión silenciosa).
-4. `name = ${stem}_${label}_${suffix}_test`. Si excede 63 bytes, se recorta `stem` por la derecha (manteniendo `playnex_` y sin dejar `_` colgante) — con labels≤12 y suffix≤16 siempre entra en los casos reales; se asserta `PLAYNEX_TEST_DB_RE.test(name)`.
+4. `name = ${stem}_${label}_${suffix}_test`. Si excede 63 bytes, se recorta `stem` por la derecha (manteniendo `playnex_` y sin dejar `_` colgante; con labels≤24 y suffix≤16 el tail entra sobrado); se asserta `PLAYNEX_TEST_DB_RE.test(name)`.
 5. `ephemeralTestDatabaseUrl` usa `withDatabaseName(baseUrl, name)` para conservar credenciales/host/puerto/query.
 6. `createEphemeralTestDatabase`:
    - resuelve `baseUrl = opts.baseUrl ?? resolveTestDatabaseUrl(opts.env)`; si no hay DSN lanza el error de gated habitual (los tests ya saltean con `isHappyPathAvailable()` antes de llamar).
@@ -78,7 +80,7 @@ Uso en tests (todos con `try/finally` para el drop):
 - `tests/antifraud/migration-0006.test.ts`: label `mig0006`; reemplaza `withSslDisable(raw)` por el `url` efímero (helper ya conserva query `sslmode=disable`); drop en `finally`.
 - `tests/acceso/google-migration-0021.test.ts`: elimina `MIGRATION_DB` y `migrationDbUrl()`; usa `createEphemeralTestDatabase("google0021")`; el test de rollback/down/up corre sobre esa BD; drop en `finally` (cerrando antes el `pg.Client`). El assert `ensured.database === MIGRATION_DB` se reemplaza por `isEphemeralTestDbName(name)` / prefijo.
 - `tests/acceso/session.integration.test.ts`: label `session`; crear+bootstrap efímero, correr `dbmate up` (ya con flag por wrapper) o directamente el bootstrap; pool; `finally` pool.end + drop.
-- `tests/support/google-test-db.ts`: **sin cambio de nombres en este ciclo**; ya invoca `pg-test-bootstrap.mjs` (que pasa `--no-dump-schema`) y no reescribe esquema. Sus nombres fijos `playnex_google_*_test` quedan como deuda preexistente de aislamiento entre worktrees (anotada en `tasks.md`/deuda), fuera de la clase “test que corre dbmate y reescribe schema.sql”.
+- `tests/support/google-test-db.ts` (Enmienda 2026-12-14): `bootstrapGoogleTestDb(name)` valida el nombre lógico `playnex_google_<flow>_test`, deriva label `google_<flow>` (sin prefijo/sufijo) y usa `createEphemeralTestDatabase(label)` para obtener una base efímera con sufijo único de sesión (nunca el nombre fijo literal). Registra la URL creada y exporta `dropGoogleTestDbs()` que dropea todas las bases efímeras creadas con `dropEphemeralTestDatabase`; las 4 suites de flujo llaman `await dropGoogleTestDbs()` en su `after` tras cerrar el pool. Evidencia de barrido: ningún flujo Google invoca `dbmate` directo; pasan por `pg-test-bootstrap.mjs --no-dump-schema` (el helper lo usa vía `createEphemeralTestDatabase`), por lo que no reescriben `schema.sql`. `google-migration-0021.test.ts` usa BD efímera propia `google0021` vía wrapper `scripts/dbmate.mjs`.
 
 ### H1.3 Guardia de esquemas en `verify-receipt.mjs`
 
@@ -207,6 +209,15 @@ async function seedOrder(c, i, opts): Promise<SeededOrder>
   - `pool()`/`after` se mantienen; `after` cierra el pool.
 - Verificación: correr `node scripts/run-vemper-tests.mjs` dos veces (con restos de corridas previas en la BD) y consultar por los IDs del run / total del proveedor; las 8 tablas deben quedar en el baseline (0 si estaba limpia). No se cambia `src/**` de Vemper ni ninguna aserción de negocio (solo las queries de limpieza/aislamiento y el `id` del fake).
 
+## H4b — `tests/checkout/create-order.test.ts`: aislamiento del rail
+
+- Diagnóstico esperado (a confirmar con reproducción en bucle ≥20): el test `stock insuficiente + concurrencia SKIP LOCKED` hace `seedRails(setup)` dentro de una TX que commitea y su limpieza no restaura `payment_methods.qr_bob.is_enabled`; la corrida siguiente arranca con `qr_bob` habilitado y `FX_RATE_MISSING pre-TX` (que no llama `seedRails`) pasa por accidente. En una BD recién bootstrapeada (`is_enabled=false`), `createOrder` evalúa `assertOrderCurrencyRailEnabled` antes de `loadLatestUsdToBobRate` y devuelve `PAYMENT_METHOD_DISABLED`.
+- Fix de aislamiento en `tests/checkout/create-order.test.ts`:
+  - En `FX_RATE_MISSING pre-TX: cero escrituras orders/items/stock`, llamar `await seedRails(c)` dentro de `withTestTransaction` antes de ejecutar `createOrder` (precondición explícita del test; el assert de `FX_RATE_MISSING` no cambia).
+  - En la limpieza del test de concurrencia, dentro de su TX `cleaner`, restaurar `UPDATE payment_methods SET is_enabled = false WHERE code = 'qr_bob'`.
+  - No tocar `src/features/checkout/**` ni aserciones de negocio. Si la reproducción indicara una carrera real de producto, STOP y reportar.
+- Verificación: 20/20 corridas de `tests/checkout/create-order.test.ts` verdes con `qr_bob.is_enabled=false` antes de la corrida; tras la suite `payment_methods` queda como al inicio.
+
 ## H5 — Sora local con `next/font/local`
 
 ### Decisión y justificación
@@ -241,6 +252,7 @@ async function seedOrder(c, i, opts): Promise<SeededOrder>
   `localFont` resuelve `src` relativo a `layout.tsx` (docs locales `node_modules/next/dist/docs/.../font.md:650-730`); `weight` en rango es válido para variable fonts. No se pasa `subsets` (solo aplica a google). Sin cambios en `globals.css` (`var(--font-sora)` sigue igual).
 - Por qué no `src` array con ambos woff2: `next/font/local` emite un `@font-face` por entrada sin `unicode-range` (`node_modules/next/dist/compiled/@next/font/dist/local/loader.js`), y dos entradas con igual `weight/style/family` no permiten asignar rangos de caracteres limpiamente; además el layout ya pide `subsets: ["latin"]`. latin-ext queda como deuda explícita si se requiere.
 - Build resultante: CSS `@font-face` con URL hasheada `/_next/static/media/...woff2`; `rg "fonts.googleapis.com|fonts.gstatic.com" src next.config.ts` sin matches. `next/font/local` no requiere variables extra; `next build` sigue necesitando `NEXT_PUBLIC_APP_URL` por el guard existente (H2 no lo cambia).
+- Enmienda 2026-12-14 (H5 decidido): solo se versiona `sora-latin.woff2` + `OFL.txt`; **sin `latin-ext`**. Evidencia de build sin red a Google: `NEXT_PUBLIC_APP_URL=https://playnexstore.com HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 npm run build` sale 0 (y, si el runtime no honrara el proxy, se complementa con inspección de que el build no contiene el loader remoto y con el CSS self-hosted); el CSS conserva Sora con `font-weight: 400 700` cubriendo 400/600/700.
 
 ## H6 — Propuestas de guardias SDD (sin implementar)
 
@@ -254,7 +266,7 @@ Catálogo de vectores en `explore.md` (`H6 — bypasses SDD`). Propuestas priori
 | P4 | **Recibo con integridad de config**: incluir en `.sdd/receipt.json` hash de `.cursor/sdd.receipt.json` (gates/budget), de `.cursor/sdd.paths.json` y de los archivos de config; `check-receipt` rechaza si no coinciden; verificar `git config core.hooksPath === .cursor/githooks` en `check-receipt` (o advertir/fallar en verify). | Editar presupuesto/gates/paths después de verificar; hooks desinstalados. | Endurece el recibo local y detecta hooks caídos; complementa P1. | Bajo (JSON extra + comparaciones; tests en repo temporal). | P4 con P1/P2 (el recibo local sigue siendo evidencia, CI re-ejecuta). |
 | P5 | **Guardia genérica post-gates**: en `verify-receipt.mjs`, snapshot de hashes de **todos** los archivos versionados antes de gates y comparación al final (más allá de los 2 schemas de H1), fallando el recibo si un gate cambió archivos versionados. | Gates que mutan archivos versionados después del `git status` inicial (patrón H1 generalizado). | Evita que un test/lint/formatter ensucie el índice silenciosamente. | Medio (leer/hashear todos los tracked antes/después; puede ser más lento en repo grande; H1 ya cubre esquemas). | P5 evaluar después de H1; empezar con lista vigilada ampliable. |
 
-No se implementa ninguno: AC-H6.1 exige solo documentación y diff nulo en hooks/scripts SDD.
+No se implementa ninguno: AC-H6.1 exige solo documentación y diff nulo en hooks/scripts SDD. Enmienda 2026-12-14 (H6): confirmado que en este ciclo H6 **no se implementa**; no hay cambios en `.cursor/githooks/**` ni en scripts SDD (`sdd-gate.mjs`, `check-receipt.mjs`, `read-proof.mjs`) ni en `SDD_SIZE_EXCEPTION`; solo queda el catálogo/propuestas documental en `explore.md`/`design.md`.
 
 ## Seguridad, datos y límites
 
