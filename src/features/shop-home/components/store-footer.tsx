@@ -136,7 +136,7 @@ export function StoreFooterView({
   const copyrightText = copyright.replaceAll("{year}", String(currentYear));
 
   return (
-    <footer className="border-t border-surface bg-surface">
+    <footer data-chrome="footer" className="border-t border-surface bg-surface">
       <div className="mx-auto grid max-w-6xl grid-cols-1 gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.2fr_2fr]">
         <div className="min-w-0 space-y-4">
           <Link
