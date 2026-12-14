@@ -23,26 +23,19 @@ const ALLOWED_TAGS = [
   "th", "thead", "tr", "u", "ul", "button",
 ];
 
+// Los tags void del HTML (embed, input, link, meta, base, source, track) no
+// anidan contenido: no aportan a nonTextTags porque no están en ALLOWED_TAGS y
+// sanitize-html descarta el tag sin tragar texto hermano.
 const NON_TEXT_TAGS = [
   "script",
   "style",
   "iframe",
   "object",
-  // Stryker disable next-line StringLiteral: element void para el parser HTML; sanitize-html nunca anida contenido, el tag ya se descarta por no estar en ALLOWED_TAGS.
-  "embed",
   "applet",
   "form",
-  // Stryker disable next-line StringLiteral: element void para el parser HTML; sanitize-html nunca anida contenido, el tag ya se descarta por no estar en ALLOWED_TAGS.
-  "input",
   "textarea",
   "select",
   "option",
-  // Stryker disable next-line StringLiteral: element void para el parser HTML; sanitize-html nunca anida contenido, el tag ya se descarta por no estar en ALLOWED_TAGS.
-  "link",
-  // Stryker disable next-line StringLiteral: element void para el parser HTML; sanitize-html nunca anida contenido, el tag ya se descarta por no estar en ALLOWED_TAGS.
-  "meta",
-  // Stryker disable next-line StringLiteral: element void para el parser HTML; sanitize-html nunca anida contenido, el tag ya se descarta por no estar en ALLOWED_TAGS.
-  "base",
   "html",
   "head",
   "body",
@@ -52,10 +45,6 @@ const NON_TEXT_TAGS = [
   "noscript",
   "video",
   "audio",
-  // Stryker disable next-line StringLiteral: element void para el parser HTML; sanitize-html nunca anida contenido, el tag ya se descarta por no estar en ALLOWED_TAGS.
-  "source",
-  // Stryker disable next-line StringLiteral: element void para el parser HTML; sanitize-html nunca anida contenido, el tag ya se descarta por no estar en ALLOWED_TAGS.
-  "track",
   "canvas",
   "portal",
 ];
@@ -104,6 +93,8 @@ const STYLE_BOX_SHADOW_RE = new RegExp(
   "i",
 );
 
+// Cada validador es la allowlist exacta del valor; cualquier token prohibido
+// (url(), !important, position, etc.) no matchea ningún validador.
 const STYLE_PROPERTY_VALIDATORS: Readonly<
   Record<string, (value: string) => boolean>
 > = {
@@ -151,43 +142,24 @@ const STYLE_PROPERTY_VALIDATORS: Readonly<
     /^(?:baseline|top|middle|bottom|text-top|text-bottom|sub|super)$/i.test(v),
   "list-style-type": (v) =>
     /^(?:disc|circle|square|decimal|lower-alpha|upper-alpha|lower-roman|upper-roman|none)$/i.test(v),
-  // Stryker disable next-line ConditionalExpression: con el regex ya cumplido, Number(v) <= 1 siempre es true (0, 1 o 0.x); solo difiere ante valores que el regex rechaza.
-  opacity: (v) => /^(?:0|1|0?\.\d+)$/.test(v) && Number(v) <= 1,
+  opacity: (v) => /^(?:0|1|0?\.\d+)$/.test(v),
   "box-shadow": (v) => STYLE_BOX_SHADOW_RE.test(v),
 };
 
-const FORBIDDEN_STYLE_RE =
-  // Stryker disable next-line Regex: los validadores de allowlist por propiedad ya rechazan cualquier valor con estos caracteres o palabras; la guarda actúa antes como defensa en profundidad y su relajación no cambia la salida observable.
-  /(?:url\s*\(|@import|!important|javascript\s*:|expression\s*\(|behavior\s*:|-moz-binding|var\s*\(|\\|["'<>]|\/\*)/i;
-const FORBIDDEN_STYLE_WORD_RE =
-  /\b(?:position|z-index|float|transform|filter|clip-path|background-image|content|behavior|expression|-moz-binding)\b/i;
-
-function filterStyle(rawStyle: string | undefined): string | null {
-  if (rawStyle === undefined || rawStyle.length > MAX_STYLE_LENGTH) return null;
+function filterStyle(rawStyle: string | undefined): string {
   const safe: string[] = [];
-  for (const declaration of rawStyle.split(";")) {
-    // Stryker disable next-line MethodExpression: prop y value se trim-ean después; los espacios externos de la declaración no cambian el resultado.
-    const trimmed = declaration.trim();
-    // Stryker disable next-line ConditionalExpression,StringLiteral: una declaración vacía cae en colon <= 0 y se descarta igual.
-    if (trimmed === "") continue;
-    // Stryker disable next-line ConditionalExpression: todo valor que matchea esta guarda también es rechazado por el validador de allowlist de su propiedad.
-    if (FORBIDDEN_STYLE_RE.test(trimmed)) continue;
-    const colon = trimmed.indexOf(":");
-    // Stryker disable next-line EqualityOperator,ConditionalExpression: con colon 0 el prop queda vacío (sin validador) y se descarta igual; con -1, prop/value no validan.
-    if (colon <= 0) continue;
-    const prop = trimmed.slice(0, colon).trim().toLowerCase();
-    const value = trimmed.slice(colon + 1).trim().replace(/\s+/g, " ");
-    const validate = STYLE_PROPERTY_VALIDATORS[prop];
-    // Stryker disable next-line ConditionalExpression,StringLiteral: todos los validadores rechazan el string vacío; saltarlo no cambia la salida.
-    if (validate === undefined || value === "") continue;
-    // Stryker disable next-line ConditionalExpression: ningún valor aceptado por los validadores contiene estas palabras; la guarda es defensa en profundidad sin efecto observable.
-    if (FORBIDDEN_STYLE_WORD_RE.test(value)) continue;
-    if (validate(value)) {
-      safe.push(`${prop}:${value}`);
+  if (rawStyle !== undefined && rawStyle.length <= MAX_STYLE_LENGTH) {
+    for (const declaration of rawStyle.split(";")) {
+      const colon = declaration.indexOf(":");
+      const prop = declaration.slice(0, colon).trim().toLowerCase();
+      const value = declaration.slice(colon + 1).trim().replace(/\s+/g, " ");
+      const validate = STYLE_PROPERTY_VALIDATORS[prop];
+      if (validate !== undefined && validate(value)) {
+        safe.push(`${prop}:${value}`);
+      }
     }
   }
-  // Stryker disable next-line ConditionalExpression,EqualityOperator: el serializador descarta style="" igual que style ausente; join("") vs null es indistinguible en la salida.
-  return safe.length > 0 ? safe.join(";") : null;
+  return safe.join(";");
 }
 
 function hasForbiddenUrlChars(value: string): boolean {
@@ -195,29 +167,27 @@ function hasForbiddenUrlChars(value: string): boolean {
 }
 
 function validHref(raw: string): string | null {
-  // Stryker disable next-line ConditionalExpression,StringLiteral: raw vacío no matchea ningún esquema y devuelve null igual; el literal solo iguala un valor con espacios que hasForbiddenUrlChars ya rechaza.
-  if (raw === "" || hasForbiddenUrlChars(raw)) return null;
-  // Stryker disable next-line Regex: sin el ancla, un valor que contiene https:// pero no empieza con un esquema permitido es rechazado después por allowedSchemes/allowProtocolRelative de sanitize-html; la salida observable no cambia.
-  if (/^https:\/\/[^\s/\\]/i.test(raw)) return raw;
-  // Stryker disable next-line Regex: sin el ancla, un valor que contiene mailto:/tel: pero no empieza con un esquema permitido es rechazado después por allowedSchemes/allowProtocolRelative de sanitize-html; la salida observable no cambia.
-  if (/^(?:mailto|tel):[^\s]/i.test(raw)) return raw;
-  if (/^#/.test(raw)) return raw;
-  if (/^\/(?!\/)/.test(raw)) return raw;
+  if (hasForbiddenUrlChars(raw)) return null;
+  const lower = raw.toLowerCase();
+  if (lower.startsWith("https://") && raw.length > "https://".length) return raw;
+  if (lower.startsWith("mailto:") && raw.length > "mailto:".length) return raw;
+  if (lower.startsWith("tel:") && raw.length > "tel:".length) return raw;
+  if (raw.startsWith("#")) return raw;
+  if (raw.startsWith("/")) return raw;
   return null;
 }
 
-function validImgSrc(raw: string): string | null {
-  // Stryker disable next-line ConditionalExpression,StringLiteral: raw vacío no matchea ningún esquema y devuelve null igual; el literal solo iguala un valor con espacios que hasForbiddenUrlChars ya rechaza.
-  if (raw === "" || hasForbiddenUrlChars(raw)) return null;
-  // Stryker disable next-line Regex: sin el ancla, un valor que contiene https:// pero no empieza con un esquema permitido es rechazado después por allowedSchemes/allowProtocolRelative de sanitize-html; la salida observable no cambia.
-  if (/^https:\/\/[^\s/\\]/i.test(raw)) return raw;
-  if (/^\/(?!\/)/.test(raw)) return raw;
+function validImgSrc(raw: string | undefined): string | null {
+  if (!raw) return null;
+  if (hasForbiddenUrlChars(raw)) return null;
+  const lower = raw.toLowerCase();
+  if (lower.startsWith("https://") && raw.length > "https://".length) return raw;
+  if (raw.startsWith("/")) return raw;
   return null;
 }
 
 function transformAnchor(tagName: string, attribs: HtmlAttribs): HtmlTag {
   const next: HtmlAttribs = { ...attribs };
-  // Stryker disable next-line ConditionalExpression: validHref(undefined) devuelve null y delete de una clave ausente es no-op; ejecutar el bloque sin href no cambia la salida.
   if (next.href !== undefined) {
     const href = validHref(next.href);
     if (href === null) delete next.href;
@@ -234,19 +204,10 @@ function transformAnchor(tagName: string, attribs: HtmlAttribs): HtmlTag {
 
 function transformImage(tagName: string, attribs: HtmlAttribs): HtmlTag {
   const next: HtmlAttribs = { ...attribs };
-  // Stryker disable next-line ConditionalExpression,BlockStatement: sin src, validImgSrc(undefined) devuelve null y delete de clave ausente es no-op; ambas ramas dejan el mismo attribs.
-  if (next.src === undefined) {
-    delete next.src;
-  } else {
-    const src = validImgSrc(next.src);
-    // Stryker disable next-line ConditionalExpression: asignar src=null y delete son equivalentes; exclusiveFilter descarta la imagen cuando src es falsy/ausente.
-    if (src === null) delete next.src;
-    else next.src = src;
-  }
+  next.src = validImgSrc(next.src) ?? "";
   if (next.alt === undefined) next.alt = "";
   for (const key of ["width", "height"] as const) {
-    // Stryker disable next-line ConditionalExpression: para una clave ausente, delete es no-op; eliminar el guard de undefined no cambia la salida.
-    if (next[key] !== undefined && !DIMENSION_RE.test(next[key])) {
+    if (!next[key] || !DIMENSION_RE.test(next[key])) {
       delete next[key];
     }
   }
@@ -258,26 +219,19 @@ function transformImage(tagName: string, attribs: HtmlAttribs): HtmlTag {
 function transformCell(tagName: string, attribs: HtmlAttribs): HtmlTag {
   const next: HtmlAttribs = { ...attribs };
   for (const key of ["colspan", "rowspan"] as const) {
-    // Stryker disable next-line ConditionalExpression: para una clave ausente, delete es no-op; eliminar el guard de undefined no cambia la salida.
-    if (next[key] !== undefined && !SPAN_RE.test(next[key])) {
+    if (!next[key] || !SPAN_RE.test(next[key])) {
       delete next[key];
     }
   }
-  // `scope` solo está permitido en th (allowedAttributes); en td sanitize-html lo descarta igual.
-  // Stryker disable next-line ConditionalExpression: para un th sin scope, se conserva th; un td nunca pasa por acá.
-  if (tagName === "th") {
-    // Stryker disable next-line ConditionalExpression: para un th sin scope, delete de clave ausente es no-op.
-    if (next.scope !== undefined && !SCOPE_VALUES.has(next.scope)) {
-      delete next.scope;
-    }
+  if (!next.scope || !SCOPE_VALUES.has(next.scope)) {
+    delete next.scope;
   }
   return { tagName, attribs: next };
 }
 
 function transformOrderedList(tagName: string, attribs: HtmlAttribs): HtmlTag {
   const next: HtmlAttribs = { ...attribs };
-  // Stryker disable next-line ConditionalExpression: para una clave ausente, delete es no-op; eliminar el guard de undefined no cambia la salida.
-  if (next.start !== undefined && !START_RE.test(next.start)) {
+  if (!next.start || !START_RE.test(next.start)) {
     delete next.start;
   }
   return { tagName, attribs: next };
@@ -285,14 +239,10 @@ function transformOrderedList(tagName: string, attribs: HtmlAttribs): HtmlTag {
 
 function transformGlobal(tagName: string, attribs: HtmlAttribs): HtmlTag {
   const next: HtmlAttribs = { ...attribs };
-  // Stryker disable next-line ConditionalExpression: para una clave ausente, delete es no-op; eliminar el guard de undefined no cambia la salida.
-  if (next.id !== undefined && !SEC_ID_RE.test(next.id)) {
+  if (!next.id || !SEC_ID_RE.test(next.id)) {
     delete next.id;
   }
-  const style = filterStyle(next.style);
-  // Stryker disable next-line ConditionalExpression: el serializador descarta style=null igual que style ausente; asignar null en vez de borrar no cambia la salida.
-  if (style === null) delete next.style;
-  else next.style = style;
+  next.style = filterStyle(next.style);
   return { tagName, attribs: next };
 }
 
@@ -301,9 +251,6 @@ function sanitizeWithAllowlist(raw: string): string {
     allowedTags: ALLOWED_TAGS,
     allowedAttributes: ALLOWED_ATTRIBUTES,
     allowedSchemes: ["https", "mailto", "tel"],
-    // Stryker disable next-line ObjectLiteral: transformImage ya elimina cualquier src que no sea https o relativo antes de este filtro; el objeto es defensa en profundidad sin efecto observable.
-    allowedSchemesByTag: { img: ["https"] },
-    // Stryker disable next-line BooleanLiteral: validHref/validImgSrc ya rechazan URLs protocol-relative (//...); permitirlas aquí no cambia la salida.
     allowProtocolRelative: false,
     nonTextTags: NON_TEXT_TAGS,
     disallowedTagsMode: "discard",
@@ -313,7 +260,7 @@ function sanitizeWithAllowlist(raw: string): string {
       td: transformCell,
       th: transformCell,
       ol: transformOrderedList,
-      button: (tagName, attribs) => {
+      button: (tagName) => {
         const next: HtmlAttribs = { type: "button" };
         return { tagName, attribs: next };
       },
@@ -330,18 +277,15 @@ export function sanitizeContentHtml(
   raw: string,
   { maxBytes }: { maxBytes: number },
 ): SanitizeResult {
-  // Stryker disable next-line StringLiteral: Buffer.byteLength trata "" igual que "utf8" (encoding por defecto).
-  if (Buffer.byteLength(raw, "utf8") > maxBytes) {
+  if (Buffer.byteLength(raw) > maxBytes) {
     return { ok: false, code: "CONTENT_HTML_TOO_LARGE" };
   }
   const html = sanitizeWithAllowlist(raw);
-  // Stryker disable next-line StringLiteral: Buffer.byteLength trata "" igual que "utf8" (encoding por defecto).
-  const bytes = Buffer.byteLength(html, "utf8");
+  const bytes = Buffer.byteLength(html);
   if (bytes > maxBytes) {
     return { ok: false, code: "CONTENT_HTML_TOO_LARGE" };
   }
-  // Stryker disable next-line StringLiteral: crypto.hash.update trata "" igual que "utf8" (encoding por defecto).
-  const sha256 = createHash("sha256").update(html, "utf8").digest("hex");
+  const sha256 = createHash("sha256").update(html).digest("hex");
   return { ok: true, html, bytes, sha256 };
 }
 
