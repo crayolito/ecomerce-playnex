@@ -16,6 +16,9 @@ const seedFile =
   readdirSync(migrationsDir).find((f) => /_seed_legal_pages\.sql$/.test(f)) ?? "";
 const seedPath = join(migrationsDir, seedFile);
 const PLACEHOLDER = "<p>Contenido pendiente de aprobación legal.</p>";
+const migrationFiles = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort();
+const seedIndex = migrationFiles.indexOf(seedFile);
+const migrationsAfterSeed = seedIndex >= 0 ? migrationFiles.length - 1 - seedIndex : 0;
 
 function runDbmate(cmd: string, url: string) {
   return spawnSync(process.execPath, [join(root, "scripts/dbmate.mjs"), cmd], {
@@ -23,6 +26,13 @@ function runDbmate(cmd: string, url: string) {
     env: { ...process.env, DATABASE_URL: url, DBMATE_DATABASE_URL: url },
     encoding: "utf8",
   });
+}
+
+function runDbmateDownTimes(url: string, times: number) {
+  for (let i = 0; i < times; i += 1) {
+    const result = runDbmate("down", url);
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+  }
 }
 
 test("U-07 estático: seed placeholder sin contenido inventado y down guardado", () => {
@@ -94,9 +104,9 @@ test("U-07 seed en base efímera: draft/placeholder, down limpio y down guardado
       await client.end();
     }
 
-    // down limpio borra ambas filas.
-    const cleanDown = runDbmate("down", url);
-    assert.equal(cleanDown.status, 0, cleanDown.stderr || cleanDown.stdout);
+    // down de las migraciones posteriores + 0026 (seed) borra ambas filas.
+    assert.ok(seedIndex >= 0, "seed legal debe existir en db/migrations");
+    runDbmateDownTimes(url, migrationsAfterSeed + 1);
     let c = await connect();
     try {
       const gone = await c.query(
@@ -109,6 +119,8 @@ test("U-07 seed en base efímera: draft/placeholder, down limpio y down guardado
 
     const upAgain = runDbmate("up", url);
     assert.equal(upAgain.status, 0, upAgain.stderr || upAgain.stdout);
+    // Dejar el seed (0026) como última migración aplicada para probar su down guardado.
+    runDbmateDownTimes(url, migrationsAfterSeed);
 
     // Editar una fila: down aborta y NO borra la otra.
     c = await connect();
