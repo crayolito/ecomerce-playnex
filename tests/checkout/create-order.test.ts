@@ -27,6 +27,7 @@ import {
   type CreateOrderDeps,
 } from "../../src/features/checkout/lib/create-order.ts";
 import { assertPaymentMethodAllowed } from "../../src/features/checkout/lib/method-matrix.ts";
+import { loadOrderCurrencyRail } from "../../src/features/checkout/lib/order-currency-rail.ts";
 import type { StartPaymentPort } from "../../src/features/checkout/lib/ports.ts";
 import { failClosedStartPayment } from "../../src/features/checkout/lib/start-payment-fail-closed.ts";
 
@@ -69,6 +70,11 @@ async function seedRate(c: PoolClient, rate = "6.960000"): Promise<void> {
      VALUES ('USD', 'BOB', $1::numeric, 'checkout-test')`,
     [rate],
   );
+}
+
+/** AC-MR-22: habilita los rieles de checkout (BD de test nace con is_enabled=false). */
+async function seedRails(c: PoolClient): Promise<void> {
+  await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'qr_bob'`);
 }
 
 async function seedProduct(
@@ -174,6 +180,7 @@ test("FX_RATE_MISSING pre-TX: cero escrituras orders/items/stock", async (t) => 
             pool: noFxPool,
             startPayment: okStartPayment,
             captcha: { async verify() {} },
+            currencyRail: { load: loadOrderCurrencyRail },
           },
         ),
       (e: unknown) => e instanceof BusinessError && e.code === FX_RATE_MISSING,
@@ -195,6 +202,7 @@ test("create BOB: freeze fx_rate_to_bob + snapshots + StartPayment fail-closed n
   }
   await withTestTransaction(await testPool(), async (c) => {
     await seedRate(c);
+    await seedRails(c);
     const { variantId } = await seedProduct(c, { fulfillment: "own_stock", listPrice: "25.50" });
     await seedStock(c, variantId, 2);
 
@@ -213,6 +221,7 @@ test("create BOB: freeze fx_rate_to_bob + snapshots + StartPayment fail-closed n
         pool: savepointPool(c),
         startPayment: failClosedStartPayment,
         captcha: { async verify() {} },
+        currencyRail: { load: loadOrderCurrencyRail },
       },
     );
 
@@ -274,6 +283,7 @@ test("AC-PRECIOS-4: expires_at sale de store_settings.reservation_ttl_minutes (1
   }
   await withTestTransaction(await testPool(), async (c) => {
     await seedRate(c);
+    await seedRails(c);
     await c.query(`UPDATE store_settings SET reservation_ttl_minutes = 10`);
     const { variantId } = await seedProduct(c, { fulfillment: "manual_chat" });
     const result = await createOrder(
@@ -290,6 +300,7 @@ test("AC-PRECIOS-4: expires_at sale de store_settings.reservation_ttl_minutes (1
         pool: savepointPool(c),
         startPayment: okStartPayment,
         captcha: { async verify() {} },
+        currencyRail: { load: loadOrderCurrencyRail },
       },
     );
 
@@ -311,9 +322,10 @@ test("AC-PRECIOS-5: reseller aplica store_settings.reseller_discount_pct y guard
   }
   await withTestTransaction(await testPool(), async (c) => {
     await seedRate(c);
+    await seedRails(c);
     await c.query(`UPDATE store_settings SET reseller_discount_pct = 10`);
     const { variantId } = await seedProduct(c, { fulfillment: "manual_chat", listPrice: "100.00" });
-    const deps = { pool: savepointPool(c), startPayment: okStartPayment, captcha: { async verify() {} } };
+    const deps = { pool: savepointPool(c), startPayment: okStartPayment, captcha: { async verify() {} }, currencyRail: { load: loadOrderCurrencyRail } };
 
     const customer = await createOrder(
       {
@@ -390,12 +402,14 @@ test("idempotencia: mismo key+body → mismo orderId; body distinto → CONFLICT
   }
   await withTestTransaction(await testPool(), async (c) => {
     await seedRate(c);
+    await seedRails(c);
     const { variantId } = await seedProduct(c, { fulfillment: "manual_chat" });
     const key = `idem-${randomUUID()}`;
     const deps = {
       pool: savepointPool(c),
       startPayment: okStartPayment,
       captcha: { async verify() {} },
+      currencyRail: { load: loadOrderCurrencyRail },
     };
     const first = await createOrder(
       {
@@ -454,6 +468,7 @@ test("stock insuficiente + concurrencia SKIP LOCKED: una gana", async (t) => {
   try {
     await setup.query("BEGIN");
     await seedRate(setup);
+    await seedRails(setup);
     const seeded = await seedProduct(setup, { fulfillment: "own_stock" });
     variantId = seeded.variantId;
     await seedStock(setup, variantId, 1);
@@ -485,6 +500,7 @@ test("stock insuficiente + concurrencia SKIP LOCKED: una gana", async (t) => {
           pool,
           startPayment: okStartPayment,
           captcha: { async verify() {} },
+          currencyRail: { load: loadOrderCurrencyRail },
         },
       );
 

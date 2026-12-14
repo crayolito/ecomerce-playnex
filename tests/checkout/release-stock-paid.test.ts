@@ -17,6 +17,7 @@ import {
   createOrder,
   type CreateOrderDeps,
 } from "../../src/features/checkout/lib/create-order.ts";
+import { loadOrderCurrencyRail } from "../../src/features/checkout/lib/order-currency-rail.ts";
 import { releaseStockForOrder } from "../../src/features/checkout/lib/stock.ts";
 
 let sharedPool: Pool | null = null;
@@ -59,6 +60,11 @@ async function seedRate(c: PoolClient): Promise<void> {
   );
 }
 
+/** AC-MR-22: habilita el riel BOB (BD de test nace con is_enabled=false). */
+async function seedRails(c: PoolClient): Promise<void> {
+  await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'qr_bob'`);
+}
+
 async function seedOwnStockVariant(c: PoolClient): Promise<string> {
   const slug = `rel-${randomUUID().slice(0, 8)}`;
   const p = await c.query<{ id: string }>(
@@ -92,6 +98,7 @@ test("releaseStockForOrder sobre pedido paid no libera reserved", async (t) => {
   }
   await withTestTransaction(await testPool(), async (c) => {
     await seedRate(c);
+    await seedRails(c);
     const variantId = await seedOwnStockVariant(c);
     const created = await createOrder(
       {
@@ -111,6 +118,7 @@ test("releaseStockForOrder sobre pedido paid no libera reserved", async (t) => {
           },
         },
         captcha: { async verify() {} },
+        currencyRail: { load: loadOrderCurrencyRail },
       },
     );
 

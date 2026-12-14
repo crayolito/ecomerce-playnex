@@ -23,6 +23,7 @@ import {
 import { BusinessError } from "../../src/lib/errors/problem.ts";
 import { createOrderRequestSchema } from "../../src/features/checkout/lib/contract.ts";
 import { createOrder } from "../../src/features/checkout/lib/create-order.ts";
+import { loadOrderCurrencyRail } from "../../src/features/checkout/lib/order-currency-rail.ts";
 import {
   assertRateLimit,
   CHECKOUT_RL,
@@ -76,6 +77,11 @@ async function seedRate(c: PoolClient, rate = "6.960000"): Promise<void> {
      VALUES ('USD', 'BOB', $1::numeric, 'api-orders-test')`,
     [rate],
   );
+}
+
+/** AC-MR-22: habilita el riel BOB (BD de test nace con is_enabled=false). */
+async function seedRails(c: PoolClient): Promise<void> {
+  await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'qr_bob'`);
 }
 
 async function seedVariant(c: PoolClient, listPrice = "10.00"): Promise<string> {
@@ -142,7 +148,7 @@ test("route: sin Idempotency-Key → 422 VALIDATION_FAILED y no-store (AC-SF-07)
     body: JSON.stringify({
       lines: [{ variantId: randomUUID(), quantity: 1 }],
       currency: "BOB",
-      methodCode: "qr_bob",
+      methodCode: "binance_pay",
       guestEmail: "buyer@test.local",
     }),
   });
@@ -208,6 +214,7 @@ test("total manipulado por el cliente no se persiste (AC-SF-03)", async (t) => {
   }
   await withTestTransaction(await testPool(), async (c) => {
     await seedRate(c);
+    await seedRails(c);
     const variantId = await seedVariant(c, "10.00");
 
     const result = await createOrder(
@@ -223,6 +230,7 @@ test("total manipulado por el cliente no se persiste (AC-SF-03)", async (t) => {
         pool: savepointPool(c),
         startPayment: okStartPayment,
         captcha: acceptedCaptcha,
+        currencyRail: { load: loadOrderCurrencyRail },
       },
     );
 
@@ -242,6 +250,7 @@ test("captcha rechazado: CAPTCHA_FAILED y cero filas (AC-SF-09)", async (t) => {
   }
   await withTestTransaction(await testPool(), async (c) => {
     await seedRate(c);
+    await seedRails(c);
     const variantId = await seedVariant(c);
     const rejectingCaptcha: CaptchaPort = {
       async verify() {
@@ -263,6 +272,7 @@ test("captcha rechazado: CAPTCHA_FAILED y cero filas (AC-SF-09)", async (t) => {
             pool: savepointPool(c),
             startPayment: okStartPayment,
             captcha: rejectingCaptcha,
+            currencyRail: { load: loadOrderCurrencyRail },
           },
         ),
       (error: unknown) => error instanceof BusinessError && error.code === CAPTCHA_FAILED,
@@ -287,6 +297,7 @@ test("5 requests concurrentes con el mismo key → 1 orden (AC-SF-08)", async (t
   try {
     await setup.query("BEGIN");
     await seedRate(setup);
+    await seedRails(setup);
     variantId = await seedVariant(setup);
     await setup.query("COMMIT");
   } catch (error) {
@@ -311,7 +322,7 @@ test("5 requests concurrentes con el mismo key → 1 orden (AC-SF-08)", async (t
           idempotencyKey: key,
           correlationId: randomUUID(),
         },
-        { pool, startPayment: okStartPayment, captcha: acceptedCaptcha },
+        { pool, startPayment: okStartPayment, captcha: acceptedCaptcha, currencyRail: { load: loadOrderCurrencyRail } },
       ),
     );
     const settled = await Promise.all(attempts);

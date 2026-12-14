@@ -14,6 +14,11 @@ const METHODS_BY_CURRENCY: Record<StoreCurrency, ReadonlySet<CheckoutMethodCode>
     USD: new Set(["binance_pay"]),
   };
 
+/** Matriz de métodos de una moneda (orden estable); la consume AC-MR-22. */
+export function methodsOfCurrency(currency: StoreCurrency): CheckoutMethodCode[] {
+  return [...METHODS_BY_CURRENCY[currency]];
+}
+
 export function assertPaymentMethodAllowed(input: {
   currency: StoreCurrency;
   methodCode: string;
