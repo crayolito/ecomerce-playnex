@@ -1,8 +1,5 @@
-import { shopHomeMocks } from "../../../../data/shop-home";
 import { supportMocks } from "../../../../data/support";
 import type { SupportChannel } from "../../../../data/support.types";
-import { StoreFooter } from "@/features/shop-home/components/store-footer";
-import { StoreHeader } from "@/features/shop-home/components/store-header";
 import { WhyUsSection } from "@/features/shop-home/components/why-us-section";
 import { SupportChannelsSection } from "@/features/support/components/support-channels-section";
 import { buildSupportChannels } from "@/features/support/lib/support-channels";
@@ -14,17 +11,6 @@ import { getPool } from "@/lib/db/pool";
 export const dynamic = "force-dynamic";
 
 export default async function SupportPage() {
-  const {
-    cartCount,
-    currencyLabel,
-    walletBalanceCentavos,
-    categories,
-    activePromo,
-    footerGroups,
-    footerDescription,
-    copyright,
-  } = shopHomeMocks;
-
   const { copy, trustFeatures } = supportMocks;
   const support = await getSupportContact(getPool());
   const { whatsappHref, emailHref } = buildSupportChannels(support);
@@ -58,16 +44,7 @@ export default async function SupportPage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <StoreHeader
-        categories={categories}
-        currencyLabel={currencyLabel}
-        walletBalanceCentavos={walletBalanceCentavos}
-        cartCount={cartCount}
-        activePromo={activePromo}
-      />
-
-      <main className="flex flex-1 flex-col">
+    <div className="flex flex-1 flex-col">
         <section
           aria-labelledby="support-heading"
           className="relative overflow-hidden text-center"
@@ -115,13 +92,6 @@ export default async function SupportPage() {
           headingAlign="center"
           gridClassName="grid grid-cols-1 gap-4 sm:grid-cols-3"
         />
-      </main>
-
-      <StoreFooter
-        description={footerDescription}
-        groups={footerGroups}
-        copyright={copyright}
-      />
     </div>
   );
 }

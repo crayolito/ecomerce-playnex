@@ -1,6 +1,5 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { shopHomeMocks } from "../../../../../data/shop-home";
 import { OrderAccessPanel } from "@/features/checkout/components/order-access-panel";
 import { readOrderStateWithDelivery } from "@/features/checkout/lib/order-read";
 import { getOrderDeliveryView } from "@/features/entrega/application/get-order-delivery-view";
@@ -9,8 +8,6 @@ import { OrderSupportSection } from "@/features/entrega/components/order-support
 import { listRequests } from "@/features/chat/application/list-requests";
 import { GuestSupportPanel } from "@/features/chat/components/guest-support-panel";
 import type { ChatRequestDTO } from "@/features/chat/domain/types";
-import { StoreFooter } from "@/features/shop-home/components/store-footer";
-import { StoreHeader } from "@/features/shop-home/components/store-header";
 import { getPool } from "@/lib/db/pool";
 import { BusinessError } from "@/lib/errors/problem";
 import { getSession } from "@/lib/session/get-session";
@@ -27,38 +24,11 @@ type PedidoPageProps = {
  * de cacheComponents.
  */
 export default function PedidoPage({ params }: PedidoPageProps) {
-  const {
-    cartCount,
-    currencyLabel,
-    walletBalanceCentavos,
-    categories,
-    activePromo,
-    footerGroups,
-    footerDescription,
-    copyright,
-  } = shopHomeMocks;
-
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <StoreHeader
-        categories={categories}
-        currencyLabel={currencyLabel}
-        walletBalanceCentavos={walletBalanceCentavos}
-        cartCount={cartCount}
-        activePromo={activePromo}
-      />
-
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-8 sm:px-6 sm:py-10">
-        <Suspense fallback={<PedidoFallback />}>
-          <PedidoBody params={params} />
-        </Suspense>
-      </main>
-
-      <StoreFooter
-        description={footerDescription}
-        groups={footerGroups}
-        copyright={copyright}
-      />
+    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-8 sm:px-6 sm:py-10">
+      <Suspense fallback={<PedidoFallback />}>
+        <PedidoBody params={params} />
+      </Suspense>
     </div>
   );
 }
