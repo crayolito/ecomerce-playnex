@@ -251,3 +251,15 @@ export function AdminHomeIcon({ className }: IconProps) {
     </svg>
   );
 }
+
+export function AdminThemeIcon({ className }: IconProps) {
+  return (
+    <svg {...base(className)}>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="9" cy="9.5" r="1.4" />
+      <circle cx="14.5" cy="8.5" r="1.4" />
+      <circle cx="16" cy="13.5" r="1.4" />
+      <circle cx="10.5" cy="15.5" r="1.4" />
+    </svg>
+  );
+}
