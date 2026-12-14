@@ -137,6 +137,12 @@ export const HOME_VERSION_NOT_FOUND = "HOME_VERSION_NOT_FOUND";
 export const HOME_UPLOAD_UNAVAILABLE = "HOME_UPLOAD_UNAVAILABLE";
 export const HOME_IMAGE_INVALID = "HOME_IMAGE_INVALID";
 
+// Tema del sitio (specs/tema-sitio D7)
+export const THEME_INVALID = "THEME_INVALID";
+export const THEME_CONTRAST_FAILED = "THEME_CONTRAST_FAILED";
+export const THEME_CONFLICT = "THEME_CONFLICT";
+export const THEME_VERSION_NOT_FOUND = "THEME_VERSION_NOT_FOUND";
+
 export const ERROR_HTTP_STATUS: Record<string, number> = {
   [UNAUTHENTICATED]: 401,
   [INTERNAL_ERROR]: 500,
@@ -254,6 +260,10 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [HOME_VERSION_NOT_FOUND]: 404,
   [HOME_UPLOAD_UNAVAILABLE]: 503,
   [HOME_IMAGE_INVALID]: 422,
+  [THEME_INVALID]: 422,
+  [THEME_CONTRAST_FAILED]: 422,
+  [THEME_CONFLICT]: 409,
+  [THEME_VERSION_NOT_FOUND]: 404,
   CONFIG_MISSING: 500,
 };
 
@@ -382,6 +392,10 @@ const DEFAULT_TITLES: Record<string, string> = {
   [HOME_VERSION_NOT_FOUND]: "Versión del home no encontrada",
   [HOME_UPLOAD_UNAVAILABLE]: "La subida de imágenes del home no está disponible",
   [HOME_IMAGE_INVALID]: "La imagen del home no es válida",
+  [THEME_INVALID]: "El tema del sitio no es válido",
+  [THEME_CONTRAST_FAILED]: "El tema no cumple el contraste mínimo",
+  [THEME_CONFLICT]: "Otra persona cambió el tema del sitio",
+  [THEME_VERSION_NOT_FOUND]: "Versión del tema no encontrada",
   CONFIG_MISSING: "Configuración incompleta",
   INTERNAL_ERROR: "Error interno",
 };
