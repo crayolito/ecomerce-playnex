@@ -8,6 +8,7 @@ import {
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import { type PaymentStatus, type PaymentView } from "./contract";
+import { fixedQrViewFromSnapshot } from "./fixed-qr-view";
 import type { CheckoutMethodCode } from "./method-matrix";
 import { getOrderByAccessToken } from "./order-access";
 import { startPaymentInTx } from "../../payments/lib/start-payment";
@@ -52,6 +53,7 @@ type PaymentRow = {
   expires_at: Date | null;
   qr_payload: string | null;
   checkout_url: string | null;
+  raw_confirmation: unknown;
 };
 
 function toPaymentView(row: PaymentRow): PaymentView {
@@ -65,6 +67,7 @@ function toPaymentView(row: PaymentRow): PaymentView {
     expiresAt: row.expires_at ? row.expires_at.toISOString() : null,
     displayPayload: row.qr_payload,
     checkoutUrl: row.checkout_url,
+    fixedQr: fixedQrViewFromSnapshot(row.raw_confirmation),
   };
 }
 
@@ -81,7 +84,8 @@ async function loadLatestPayment(
             amount_bob::text AS amount_bob,
             expires_at,
             qr_payload,
-            checkout_url
+            checkout_url,
+            raw_confirmation
      FROM payments
      WHERE order_id = $1
      ORDER BY created_at DESC, id DESC

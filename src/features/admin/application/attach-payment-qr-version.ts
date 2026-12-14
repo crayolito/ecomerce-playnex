@@ -10,6 +10,7 @@ import { newCorrelationId } from "../../../lib/errors/correlation";
 import { BusinessError } from "../../../lib/errors/problem";
 import { consumeReauthProof } from "../../../lib/auth/reauth";
 import { readCloudinaryUploadConfig } from "../../../lib/cloudinary/sign-upload";
+import { invalidatePublishedPaymentQr } from "../../payments/application/published-payment-qr-cache";
 import { validateImageReference } from "../../../components/admin/image-field/validate-image";
 import {
   PAYMENT_QR_MAX_BYTES,
@@ -217,7 +218,7 @@ export async function attachPaymentQrVersion(
       client.release();
     }
 
-    deps.invalidateQr?.(input.methodCode);
+    (deps.invalidateQr ?? invalidatePublishedPaymentQr)(input.methodCode);
     return { ok: true, data: dto };
   } catch (error) {
     return actionFailure(error, ACTION);

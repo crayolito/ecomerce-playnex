@@ -9,6 +9,7 @@ import type {
   StartPaymentResult,
 } from "../../checkout/lib/ports";
 import { getCachedPaymentCredentials } from "../application/payment-credentials-cache";
+import { getCachedPublishedPaymentQr } from "../application/published-payment-qr-cache";
 import type { ResolvedPaymentMethodCredentials } from "../application/resolve-payment-credentials";
 import {
   isPaymentMethodAvailable,
@@ -41,31 +42,16 @@ export type BinanceCheckoutAvailability = {
   resolvedCredentials: ResolvedPaymentMethodCredentials | null;
 };
 
-type PublishedQrRow = {
-  id: string;
-  version: number;
-  public_id: string;
-  format: string;
-  sha256: string;
-};
-
 async function loadPublishedFixedQr(
   db: PoolClient,
 ): Promise<FixedQrSnapshot | null> {
-  const result = await db.query<PublishedQrRow>(
-    `SELECT id, version, public_id, format, encode(sha256, 'hex') AS sha256
-       FROM payment_qr_versions
-      WHERE method_code = 'binance_pay' AND status = 'published'
-      ORDER BY version DESC
-      LIMIT 1`,
-  );
-  const row = result.rows[0];
+  const row = await getCachedPublishedPaymentQr("binance_pay", { db });
   if (!row) return null;
   return {
     mode: "fixed_qr",
     qrVersionId: row.id,
     version: row.version,
-    publicId: row.public_id,
+    publicId: row.publicId,
     format: row.format,
     sha256: row.sha256,
   };

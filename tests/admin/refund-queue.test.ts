@@ -367,7 +367,18 @@ test("AC-ORD-12/16: sin sesión 401, customer 403 y sin WhatsApp en DTOs de pedi
     source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
   const sources = files.map((file) => strip(readFileSync(file, "utf8")));
   assert.ok(sources.every((source) => !/TransactionalEmail|refund-notification/.test(source)));
-  assert.ok(sources.every((source) => !/INSERT\s+INTO\s+jobs/i.test(source)));
+  // Excepción acotada de `specs/pagos-config-admin` (tabla de conflictos): Admin
+  // solo encola el aviso de seguridad `seguridad.payment_config_changed` en la
+  // misma TX que muta la configuración de pagos; el resto sigue sin escribir jobs.
+  const paymentOutboxWriter = "data/payment-config-repository.ts";
+  const nonPaymentOutboxSources = files
+    .filter((file) => !file.endsWith(`/features/admin/${paymentOutboxWriter}`))
+    .map((file) => strip(readFileSync(file, "utf8")));
+  assert.ok(
+    nonPaymentOutboxSources.every(
+      (source) => !/INSERT\s+INTO\s+jobs/i.test(source),
+    ),
+  );
   // D13 prohíbe LEER/mostrar contenido; AC-INV-5 manda ESCRIBIR `payload_enc` en
   // la importación de stock (U3). El único módulo que nombra la columna es el
   // writer de stock-units; cualquier otro módulo que la nombre es una fuga.

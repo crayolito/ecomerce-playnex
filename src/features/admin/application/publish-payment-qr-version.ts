@@ -10,6 +10,7 @@ import {
 import { newCorrelationId } from "../../../lib/errors/correlation";
 import { BusinessError } from "../../../lib/errors/problem";
 import { consumeReauthProof } from "../../../lib/auth/reauth";
+import { invalidatePublishedPaymentQr } from "../../payments/application/published-payment-qr-cache";
 import {
   PAYMENT_CONFIG_ALERT_TYPE,
   paymentConfigAlertDedupKey,
@@ -223,7 +224,7 @@ export async function publishPaymentQrVersion(
       client.release();
     }
 
-    deps.invalidateQr?.(input.methodCode);
+    (deps.invalidateQr ?? invalidatePublishedPaymentQr)(input.methodCode);
     return { ok: true, data: dto };
   } catch (error) {
     return actionFailure(error, ACTION);

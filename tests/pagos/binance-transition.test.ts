@@ -24,6 +24,7 @@ import { resolveBinancePayCredentials } from "../../src/features/payments/applic
 import { resolveCheckoutMode } from "../../src/features/payments/domain/method-registry.ts";
 import { binanceQueryMatchesUsdExpectation } from "../../src/features/payments/lib/binance-client.ts";
 import { clearPaymentCredentialsCache } from "../../src/features/payments/application/payment-credentials-cache.ts";
+import { clearPublishedPaymentQrCache } from "../../src/features/payments/application/published-payment-qr-cache.ts";
 
 function makeKeyring(): string {
   return Buffer.concat([
@@ -64,6 +65,7 @@ async function withEnvAsync<T>(
   try {
     return await fn();
   } finally {
+    clearPublishedPaymentQrCache();
     for (const key of Object.keys(vars)) {
       if (prev[key] === undefined) delete process.env[key];
       else process.env[key] = prev[key];

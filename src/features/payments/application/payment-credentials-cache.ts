@@ -1,4 +1,5 @@
 import "server-only";
+import { clearPublishedPaymentQrCache } from "./published-payment-qr-cache";
 import {
   resolvePaymentMethodCredentials,
   type PaymentCredentialsKeyring,
@@ -114,6 +115,9 @@ export function clearPaymentCredentialsCache(
   cache: PaymentCredentialsCache = defaultCache,
 ): void {
   cache.clear();
+  // Los tests que resetean la caché de credenciales esperan un estado limpio
+  // de módulo; el QR fijo no debe filtrar versión publicada entre escenarios.
+  clearPublishedPaymentQrCache();
 }
 
 // Export para tests que necesitan inyectar keyring sin tocar el default.

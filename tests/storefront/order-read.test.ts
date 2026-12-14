@@ -118,6 +118,7 @@ test("pago: allowlist exacta y display payload de `payments` (AC-SF-13/17)", asy
       "currency",
       "displayPayload",
       "expiresAt",
+      "fixedQr",
       "methodCode",
       "paymentId",
       "status",
@@ -126,6 +127,7 @@ test("pago: allowlist exacta y display payload de `payments` (AC-SF-13/17)", asy
     assert.equal(payment.amountExpected, "12.50");
     assert.equal(payment.currency, "BOB");
     assert.ok(payment.displayPayload?.startsWith("QR_BOB|12.50|"));
+    assert.equal(payment.fixedQr, null);
   } finally {
     await client.query("ROLLBACK");
     client.release();
