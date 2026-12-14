@@ -1,8 +1,10 @@
 import "server-only";
+import { signCloudinaryUpload } from "../../../lib/cloudinary/sign-upload";
 import { toActionError } from "../../../lib/errors/action-error";
 import {
   CATALOG_UNAVAILABLE,
   CONTENT_HTML_TOO_LARGE,
+  IMAGE_UPLOAD_NOT_CONFIGURED,
   PAGE_CONFLICT,
   PAGE_NOT_FOUND,
   PAGE_NOT_PUBLISHED,
@@ -13,7 +15,7 @@ import {
   UNAUTHENTICATED,
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
-import { isReservedSlug, PAGE_HTML_MAX_BYTES } from "../../../lib/html/constants";
+import { isReservedSlug, PAGE_HTML_MAX_BYTES, CLOUDINARY_IMAGE_MAX_BYTES } from "../../../lib/html/constants";
 import { sanitizePageHtml } from "../../../lib/html/sanitize";
 import { consoleSecuritySink } from "../../../lib/log/security-event";
 import { checkRateLimit } from "../../../lib/rate-limit/memory-rate-limit";
@@ -57,11 +59,13 @@ import {
   listContentPagesSchema,
   restoreContentPageVersionSchema,
   saveContentPageDraftSchema,
+  signContentImageUploadSchema,
   unpublishContentPageSchema,
   type CreateContentPageInput,
   type PublishContentPageInput,
   type RestoreContentPageVersionInput,
   type SaveContentPageDraftInput,
+  type SignContentImageUploadInput,
   type UnpublishContentPageInput,
 } from "./content-pages-schemas";
 
@@ -472,6 +476,43 @@ async function readPageHistory(
     const parsed = readContentPageHistorySchema.safeParse(raw);
     if (!parsed.success) throw new AdminValidationError({ page: ["invalid"] });
     return readContentPageHistory(db, { id: parsed.data.id, page: parsed.data.page });
+  });
+}
+
+export async function signContentImageUpload(
+  deps: AdminDeps,
+  raw: unknown,
+): Promise<ActionResult<Awaited<NonNullable<ReturnType<typeof signCloudinaryUpload>>>>> {
+  return runAdminMutation(deps, raw, {
+    action: "content.image.sign",
+    entityType: "content_image",
+    invalidate: null,
+    schema: signContentImageUploadSchema,
+    mutate: async (client, input: SignContentImageUploadInput) => {
+      if (input.pageId) {
+        const exists = await client.query(`SELECT 1 FROM content_pages WHERE id = $1`, [input.pageId]);
+        if ((exists.rowCount ?? 0) === 0) throw new BusinessError(PAGE_NOT_FOUND);
+      }
+      const signed = signCloudinaryUpload({
+        folderSuffix: "content",
+        allowedFormats: "jpg,jpeg,png,webp,avif",
+        maxFileSize: CLOUDINARY_IMAGE_MAX_BYTES,
+      });
+      if (!signed) throw new BusinessError(IMAGE_UPLOAD_NOT_CONFIGURED);
+      return {
+        entityId: input.pageId ?? null,
+        before: null,
+        after: {
+          cloudName: signed.cloudName,
+          folder: signed.folder,
+          allowedFormats: signed.allowedFormats,
+          maxFileSize: signed.maxFileSize,
+          timestamp: signed.timestamp,
+          pageId: input.pageId ?? null,
+        },
+        data: signed,
+      };
+    },
   });
 }
 
