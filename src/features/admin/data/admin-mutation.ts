@@ -377,12 +377,12 @@ export async function runAdminAction<T>(
 /** Lecturas admin: misma autorización (admin real), sin rate limit ni audit. */export async function runAdminRead<T>(
   deps: AdminDeps,
   action: string,
-  read: (db: Pick<Pool, "query">) => Promise<T>,
+  read: (db: Pick<Pool, "query">, session: SessionDTO) => Promise<T>,
 ): Promise<ActionResult<T>> {
   try {
     const ip = sanitizeIp(await deps.getIp());
-    await requireAdmin(deps, action, ip);
-    return { ok: true, data: await read(deps.pool) };
+    const session = await requireAdmin(deps, action, ip);
+    return { ok: true, data: await read(deps.pool, session) };
   } catch (error) {
     return failure(error, action);
   }

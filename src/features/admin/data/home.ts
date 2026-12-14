@@ -65,13 +65,8 @@ function validationErrorFromZod(error: z.ZodError): AdminValidationError {
 export function getHomeEditorData(
   deps: AdminDeps,
 ): Promise<ActionResult<HomeEditorData>> {
-  return runAdminRead(deps, "home.editor.read", (db) =>
-    readHomeEditorData(db, {
-      session: {
-        userId: "00000000-0000-4000-8000-000000000000",
-        role: "customer",
-      },
-    }),
+  return runAdminRead(deps, "home.editor.read", (db, session) =>
+    readHomeEditorData(db, { session }),
   );
 }
 
