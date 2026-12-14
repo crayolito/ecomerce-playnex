@@ -26,7 +26,6 @@
 - `data/admin*.ts` (retirar mocks de las 5 superficies huérfanas; **no** se editan acá)
 - `tests/admin/**`
 - `specs/admin/**`
-- **Migración `db/migrations/0009_*`**: solo si el apply la demuestra necesaria (§9). Si no, el número se libera.
 
 **Fuera de scope (se referencia, no se toca):** `features/catalogo|productos` (Catálogo `0003`), `features/entrega|chat` (`0007`), `features/pagos` (`0005` — Admin **invoca** su caso de uso de reembolso, no lo implementa), `features/antifraude` (`0006`), `features/vemper` (`0008`), `features/cuenta` (`0010`), `schema.sql` canónico, migraciones `0001`–`0011` y `0013` (las presentes en `main`).
 
@@ -312,6 +311,7 @@ Se reutilizan `UNAUTHENTICATED` (401), `FORBIDDEN` (403), `RATE_LIMITED` (429), 
 - **Solo** si el apply demuestra con `EXPLAIN (ANALYZE, BUFFERS)` que un listado admin es lento por falta de índice, se crea `db/migrations/0009_admin_indexes.sql` **aditiva** con los índices mínimos demostrados (candidatos: `users (created_at DESC, id)`, `orders (guest_email)` si Checkout `0004` no lo creó, `stock_units (variant_id, status)`).
 - Si no se demuestra, **el número `0009` se libera** (Cuenta ya tiene `0010`; dejar `0009` vacío no rompe nada).
 - **Prohibido** meter en `0009` columnas nuevas para versionar la clave: la versión vive en el blob del keyring (D6).
+- **Migración `db/migrations/0009_*`**: solo si el apply la demuestra necesaria (§9). Si no, el número se libera.
 
 ---
 
@@ -403,4 +403,4 @@ Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
 | `specs/paginas-html` | matriz de superficies/authz y nav | Nueva superficie admin `/admin/paginas` (pantalla Páginas + nav). |
 | `specs/home-editable` | matriz de superficies/nav, AC-CFG-1/2 | Agregar `/admin/home` a la matriz de superficies/nav; **AC-CFG-1/2 se mantienen**: `support_whatsapp` sigue siendo de CFG, el editor de home lo muestra en solo lectura; no se duplica el editor. |
 
-Aprobado por dev: 2026-12-14 sha256:0daca45ccfd5
+Aprobado por dev: 2026-12-14 sha256:f274f7beeecd
