@@ -2,7 +2,7 @@
  * U-18 / AC-EM-21 (dispatcher) — nivel 3 contra `playnex_test`.
  *
  * `email-tick` deja de asumir reembolso: un solo claim de la cola `email`
- * despacha por `type` a los 3 handlers (refund + los 2 de pedido), respeta el
+ * despacha por `type` a los 4 handlers (refund + los 2 de pedido + aviso de pagos), respeta el
  * tope por corrida y manda a `dead` un tipo sin handler. El contrato `{ data }`
  * no cambia (lo congela `tests/ops/email-tick.contract.test.ts`).
  */
@@ -255,11 +255,12 @@ test("AC-EM-21: el tope por corrida es el lote compartido (≤10) entre tipos", 
   });
 });
 
-test("AC-EM-21: los tipos declarados son exactamente los 3 despachados", () => {
+test("AC-EM-21: los tipos declarados son exactamente los 4 despachados", () => {
   assert.deepEqual([...EMAIL_TICK_JOB_TYPES].sort(), [
     "pagos.refund_state",
     "pedido.automatico_listo",
     "pedido.manual_pendiente",
+    "seguridad.payment_config_changed",
   ]);
   assert.equal(EMAIL_TICK_LIMIT, 10);
 });

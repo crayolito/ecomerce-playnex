@@ -206,7 +206,7 @@ test("0023: CHECK de asunto y cuerpo rechaza vacío/201/CR-LF/NUL", { skip: !ava
   });
 });
 
-test("0023: event_type fuera de los 7 y key ≠ event_type rechazan", { skip: !available }, async () => {
+test("0023: event_type fuera del registro y key ≠ event_type rechazan", { skip: !available }, async () => {
   const pool = await testPool();
   await withTestTransaction(pool, async (client) => {
     await assert.rejects(
@@ -358,7 +358,7 @@ test("0023: grants del rol de app (si existe) dejan versiones append-only", { sk
   });
 });
 
-test("0023: los 7 event_type del registro caben en el CHECK", { skip: !available }, async () => {
+test("0023: los 8 event_type del registro caben en el CHECK", { skip: !available }, async () => {
   const eventIds: EmailEventId[] = [
     "cuenta.email_verify",
     "cuenta.password_reset",
@@ -367,6 +367,7 @@ test("0023: los 7 event_type del registro caben en el CHECK", { skip: !available
     "pagos.refund_state",
     "pedido.manual_pendiente",
     "pedido.automatico_listo",
+    "seguridad.payment_config_changed",
   ];
   await withTestTransaction(await testPool(), async (client) => {
     for (const eventId of eventIds) {

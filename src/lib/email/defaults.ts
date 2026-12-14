@@ -94,6 +94,28 @@ export const EMAIL_DEFAULTS: Record<EmailEventId, EmailDefault> = {
       "Gracias por comprar en PlayNexStore.",
     ].join("\n"),
   },
+  "seguridad.payment_config_changed": {
+    subject: "Aviso de seguridad: configuración de pagos actualizada",
+    bodyText: [
+      "Hola,",
+      "",
+      "Se registró un cambio en la configuración de pagos de PlayNexStore.",
+      "",
+      "Método: {{methodLabel}}",
+      "Tipo de configuración: {{entityKind}}",
+      "Cambio: {{change}}",
+      "Campo afectado: {{fieldLabel}} {{maskedHint}}",
+      "Versión del QR: {{version}} {{sha256Short}}",
+      "Actor: {{actorLabel}}",
+      "Fecha: {{at}}",
+      "Referencia: {{correlationId}}",
+      "",
+      "Este aviso no incluye valores completos de credenciales ni secretos.",
+      "Si no reconocés este cambio, revisá los accesos de administradores cuanto antes.",
+      "",
+      "Más información: {{supportUrl}}",
+    ].join("\n"),
+  },
 };
 
 export function defaultTemplateFor(id: EmailEventId): EmailDefault {

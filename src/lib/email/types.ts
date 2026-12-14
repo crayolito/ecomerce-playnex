@@ -12,6 +12,7 @@ export const EMAIL_EVENT_IDS = [
   "pagos.refund_state",
   "pedido.manual_pendiente",
   "pedido.automatico_listo",
+  "seguridad.payment_config_changed",
 ] as const;
 
 export type EmailEventId = (typeof EMAIL_EVENT_IDS)[number];

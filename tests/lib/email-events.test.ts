@@ -1,7 +1,7 @@
 /**
  * Nivel 1 — AC-EM-01 (registro y allowlist).
  *
- * Fija los 7 eventos exactos y la allowlist de cada uno: `kind`, `maxLength` y
+ * Fija los 8 eventos exactos y la allowlist de cada uno: `kind`, `maxLength` y
  * `requiredInBody`. La detección de `{{noExiste}}` en el render se cubre en
  * `email-render.test.ts`.
  */
@@ -84,13 +84,26 @@ const EXPECTED_ALLOWLIST: Record<EmailEventId, ExpectedVariable[]> = {
     { name: "orderUrl", kind: "url", maxLength: 500, requiredInBody: false },
     { name: "supportUrl", kind: "url", maxLength: 500, requiredInBody: false },
   ],
+  "seguridad.payment_config_changed": [
+    { name: "methodLabel", kind: "text", maxLength: 40, requiredInBody: true },
+    { name: "entityKind", kind: "text", maxLength: 20, requiredInBody: false },
+    { name: "fieldLabel", kind: "text", maxLength: 80, requiredInBody: false },
+    { name: "version", kind: "text", maxLength: 20, requiredInBody: false },
+    { name: "change", kind: "text", maxLength: 40, requiredInBody: true },
+    { name: "maskedHint", kind: "text", maxLength: 512, requiredInBody: false },
+    { name: "sha256Short", kind: "text", maxLength: 20, requiredInBody: false },
+    { name: "actorLabel", kind: "text", maxLength: 200, requiredInBody: false },
+    { name: "at", kind: "text", maxLength: 64, requiredInBody: false },
+    { name: "correlationId", kind: "text", maxLength: 200, requiredInBody: false },
+    { name: "supportUrl", kind: "url", maxLength: 500, requiredInBody: false },
+  ],
 };
 
-test("el registro expone exactamente los 7 IDs, sin extras ni duplicados", () => {
+test("el registro expone exactamente los 8 IDs, sin extras ni duplicados", () => {
   assert.deepEqual([...EMAIL_EVENT_IDS], Object.keys(EXPECTED_ALLOWLIST));
-  assert.equal(new Set(EMAIL_EVENT_IDS).size, 7);
+  assert.equal(new Set(EMAIL_EVENT_IDS).size, 8);
 
-  assert.equal(EMAIL_EVENT_SPECS.length, 7);
+  assert.equal(EMAIL_EVENT_SPECS.length, 8);
   assert.deepEqual(
     EMAIL_EVENT_SPECS.map((spec) => spec.id),
     [...EMAIL_EVENT_IDS],
@@ -133,6 +146,10 @@ test("requiredInBody: verifyUrl en cuenta y status en refund; pedidos sin requer
   assert.deepEqual(requiredNames("pagos.refund_state"), ["status"]);
   assert.deepEqual(requiredNames("pedido.manual_pendiente"), []);
   assert.deepEqual(requiredNames("pedido.automatico_listo"), []);
+  assert.deepEqual(requiredNames("seguridad.payment_config_changed"), [
+    "methodLabel",
+    "change",
+  ]);
 });
 
 test("fullName nunca es requerida en el cuerpo (el admin puede no saludar)", () => {
@@ -153,6 +170,7 @@ test("systemBlock y audiencia: order solo en los 2 eventos de pedido", () => {
     "pagos.refund_state": "pagos",
     "pedido.manual_pendiente": "pedido",
     "pedido.automatico_listo": "pedido",
+    "seguridad.payment_config_changed": "pagos",
   };
 
   for (const id of EMAIL_EVENT_IDS) {

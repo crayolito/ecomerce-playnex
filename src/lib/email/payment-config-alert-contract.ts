@@ -102,6 +102,7 @@ export type PaymentConfigAlertVariables = {
   sha256Short: string;
   actorLabel: string;
   at: string;
+  correlationId: string;
   supportUrl: string;
 };
 
@@ -130,6 +131,7 @@ export function buildPaymentConfigAlertVariables(
     sha256Short,
     actorLabel: context.actorLabel,
     at: payload.at,
+    correlationId: payload.correlationId,
     supportUrl: context.supportUrl,
   };
 }

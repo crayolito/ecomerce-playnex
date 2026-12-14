@@ -153,7 +153,7 @@ test("is_active=false ⇒ default conservando version y updatedAt", { skip: !ava
   });
 });
 
-test("listTemplateSummaries devuelve los 7 en orden con source", { skip: !available }, async () => {
+test("listTemplateSummaries devuelve los 8 en orden con source", { skip: !available }, async () => {
   await withTestTransaction(await testPool(), async (client) => {
     await seedTemplate(client, { eventId: "pagos.refund_state", version: 2 });
 
@@ -168,6 +168,7 @@ test("listTemplateSummaries devuelve los 7 en orden con source", { skip: !availa
         "pagos.refund_state",
         "pedido.manual_pendiente",
         "pedido.automatico_listo",
+        "seguridad.payment_config_changed",
       ],
     );
     const refund = summaries.find((item) => item.eventId === "pagos.refund_state");

@@ -4,7 +4,7 @@
  * Cubre AC-EM-04 (la preview no ejecuta scripts: `sandbox=""` sin
  * `allow-scripts`, sin inyección de HTML crudo), AC-EM-11 (redirect por rol
  * en la página), AC-EM-12 (preview isomorfa con el mismo renderer, sin llamada
- * al servidor, 7 eventos, error inline sin `srcDoc`) y accesibilidad base
+ * al servidor, 8 eventos, error inline sin `srcDoc`) y accesibilidad base
  * (`aria-live`, `role="alert"`, `label` real, foco visible, `aria-pressed`).
  *
  * La parte estática lee los archivos como texto (el repo no monta un DOM en
@@ -38,8 +38,8 @@ test("la página resuelve sesión y rol en servidor antes de renderizar", () => 
   assert.match(PAGE, /correlationId/, "el error de carga muestra la referencia");
 });
 
-test("la vista lista los 7 eventos del registro con etiqueta propia", () => {
-  assert.equal(EMAIL_EVENT_IDS.length, 7);
+test("la vista lista los 8 eventos del registro con etiqueta propia", () => {
+  assert.equal(EMAIL_EVENT_IDS.length, 8);
   assert.match(VIEW, /EMAIL_EVENT_IDS\.map/, "la lista itera el registro real");
   const labels = VIEW.slice(VIEW.indexOf("const EVENT_LABELS"), VIEW.indexOf("const CHANGE_KIND_LABELS"));
   for (const eventId of EMAIL_EVENT_IDS) {

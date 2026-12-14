@@ -314,6 +314,7 @@ test("U4: contrato de alerta es estricto, dedup estable y variables nunca expone
   assert.equal(vars.fieldLabel, "API Key");
   assert.equal(vars.maskedHint, payload.maskedHint);
   assert.equal(vars.change, "actualizada");
+  assert.equal(vars.correlationId, payload.correlationId);
   assert.ok(!JSON.stringify(vars).includes("LEAK"));
 
   const qrPayload: PaymentConfigAlertPayload = {
