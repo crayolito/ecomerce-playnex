@@ -112,3 +112,195 @@ test("AC-IF-08/11: validateAlt exige alt con imagen y respeta 160 caracteres", (
     code: "IMAGE_ALT_TOO_LONG",
   });
 });
+
+import {
+  validateDimensions,
+  validateImageFileMetadata,
+  validateImageReference,
+  validateUploadedImage,
+  validateUploadSignature,
+} from "../../src/components/admin/image-field/validate-image.ts";
+
+const VALID_SIGNATURE = {
+  cloudName: "demo",
+  apiKey: "123456789",
+  timestamp: 1_700_000_000,
+  signature: "a".repeat(40),
+  folder: "playnexstore/content",
+  allowedFormats: "jpg,jpeg,png,webp",
+  maxFileSize: 5_242_880,
+};
+
+const VALID_UPLOAD = {
+  resource_type: "image",
+  public_id: "playnexstore/content/foto",
+  secure_url: "https://res.cloudinary.com/demo/image/upload/v1/playnexstore/content/foto.jpg",
+  format: "jpg",
+  bytes: 1234,
+  width: 800,
+  height: 600,
+};
+
+test("AC-IF-03: metadata valida MIME/tamaño con boundary 5 MiB y defaults", () => {
+  assert.deepEqual(validateImageFileMetadata({ mimeType: "image/jpeg", byteSize: 5_242_880 }), {
+    ok: true,
+    value: { format: "jpg" },
+  });
+  assert.deepEqual(validateImageFileMetadata({ mimeType: "image/jpeg", byteSize: 5_242_881 }), {
+    ok: false,
+    code: "IMAGE_TOO_LARGE",
+  });
+  assert.deepEqual(validateImageFileMetadata({ mimeType: "image/png", byteSize: 0 }), {
+    ok: false,
+    code: "IMAGE_EMPTY",
+  });
+  for (const mimeType of ["image/svg+xml", "image/gif", "image/heic", "image/avif", "text/plain"]) {
+    assert.deepEqual(validateImageFileMetadata({ mimeType, byteSize: 10 }), {
+      ok: false,
+      code: "IMAGE_TYPE_NOT_ALLOWED",
+    }, mimeType);
+  }
+  assert.equal(
+    validateImageFileMetadata({ mimeType: "image/avif", byteSize: 10 }, { allowedFormats: ["avif"] }).ok,
+    true,
+  );
+});
+
+test("AC-IF-07/11: dimensiones toleran null y aplican constraints/pixels", () => {
+  assert.deepEqual(validateDimensions({ width: null, height: null }), {
+    ok: true,
+    value: { width: null, height: null },
+  });
+  assert.deepEqual(validateDimensions({ width: 0, height: 10 }), {
+    ok: false,
+    code: "IMAGE_DIMENSIONS_INVALID",
+  });
+  assert.deepEqual(validateDimensions({ width: 10, height: 10 }, { minWidth: 20 }), {
+    ok: false,
+    code: "IMAGE_DIMENSIONS_INVALID",
+  });
+  assert.deepEqual(
+    validateDimensions({ width: 4001, height: 4000 }, { maxPixels: 16_000_000 }),
+    { ok: false, code: "IMAGE_DIMENSIONS_INVALID" },
+  );
+  assert.equal(
+    validateDimensions({ width: 256, height: 256 }, { minWidth: 256, maxWidth: 4096, maxPixels: 16_000_000 }).ok,
+    true,
+  );
+});
+
+test("AC-IF-04: firma valida allowlist exacta, rechaza apiSecret/claves extra y host errors", () => {
+  assert.deepEqual(validateUploadSignature({ ok: true, data: VALID_SIGNATURE }), {
+    ok: true,
+    value: VALID_SIGNATURE,
+  });
+  assert.deepEqual(validateUploadSignature({ ok: false, error: { code: "REAUTH_REQUIRED", correlationId: "c1" } }), {
+    ok: false,
+    code: "REAUTH_REQUIRED",
+  });
+  assert.deepEqual(validateUploadSignature({ ok: false, error: {} }), {
+    ok: false,
+    code: "IMAGE_SERVER_ERROR",
+  });
+  assert.deepEqual(
+    validateUploadSignature({ ok: true, data: { ...VALID_SIGNATURE, apiSecret: "nope" } }),
+    { ok: false, code: "IMAGE_SIGNATURE_INVALID" },
+  );
+  assert.deepEqual(
+    validateUploadSignature({ ok: true, data: { ...VALID_SIGNATURE, folder: "playnexstore/../x" } }),
+    { ok: false, code: "IMAGE_SIGNATURE_INVALID" },
+  );
+  assert.deepEqual(
+    validateUploadSignature({ ok: true, data: { ...VALID_SIGNATURE, allowedFormats: "svg" } }),
+    { ok: false, code: "IMAGE_SIGNATURE_INVALID" },
+  );
+  assert.deepEqual(
+    validateUploadSignature({ ok: true, data: { ...VALID_SIGNATURE, maxFileSize: 9_999_999 } }),
+    { ok: false, code: "IMAGE_SIGNATURE_INVALID" },
+  );
+  const { maxFileSize: _omit, ...missing } = VALID_SIGNATURE;
+  void _omit;
+  assert.deepEqual(validateUploadSignature({ ok: true, data: missing }), {
+    ok: false,
+    code: "IMAGE_SIGNATURE_INVALID",
+  });
+});
+
+test("AC-IF-04/11: respuesta Cloudinary valida tipo, URL, carpeta, formato, bytes y dimensiones", () => {
+  const opts = { cloudName: "demo", expectedFolder: "playnexstore/content" };
+  const ok = validateUploadedImage(VALID_UPLOAD, opts);
+  assert.equal(ok.ok, true);
+  if (ok.ok) {
+    assert.equal(ok.value.publicId, "playnexstore/content/foto");
+    assert.equal(ok.value.bytes, 1234);
+  }
+  const rejected: Array<[Record<string, unknown>, string]> = [
+    [{ ...VALID_UPLOAD, resource_type: "video" }, "IMAGE_UPLOAD_FAILED"],
+    [{ ...VALID_UPLOAD, public_id: "playnexstore/content/../x" }, "IMAGE_UPLOAD_FAILED"],
+    [{ ...VALID_UPLOAD, public_id: "playnexstore/other/foto" }, "IMAGE_UPLOAD_FAILED"],
+    [{ ...VALID_UPLOAD, secure_url: "http://res.cloudinary.com/demo/image/upload/x.jpg" }, "IMAGE_UPLOAD_FAILED"],
+    [{ ...VALID_UPLOAD, secure_url: "https://evil.example/demo/image/upload/x.jpg" }, "IMAGE_UPLOAD_FAILED"],
+    [{ ...VALID_UPLOAD, format: "svg" }, "IMAGE_TYPE_NOT_ALLOWED"],
+    [{ ...VALID_UPLOAD, bytes: 5_242_881 }, "IMAGE_TOO_LARGE"],
+    [{ ...VALID_UPLOAD, width: 0 }, "IMAGE_DIMENSIONS_INVALID"],
+  ];
+  for (const [raw, code] of rejected) {
+    assert.deepEqual(validateUploadedImage(raw, opts), { ok: false, code }, String(raw.public_id));
+  }
+  assert.deepEqual(
+    validateUploadedImage({ ...VALID_UPLOAD, width: 4000, height: 5000 }, {
+      ...opts,
+      constraints: { maxPixels: 16_000_000 },
+    }),
+    { ok: false, code: "IMAGE_DIMENSIONS_INVALID" },
+  );
+});
+
+test("AC-IF-11: validateImageReference revalida external/cloudinary y modo", () => {
+  assert.deepEqual(
+    validateImageReference({ kind: "external", url: "https://cdn.example.com/a.png" }, { mode: "cloudinary-only" }),
+    { ok: false, code: "IMAGE_URL_NOT_ALLOWED" },
+  );
+  assert.deepEqual(
+    validateImageReference({ kind: "external", url: "https://localhost/x.png" }, { mode: "upload-or-url" }),
+    { ok: false, code: "IMAGE_URL_INVALID" },
+  );
+  const ext = validateImageReference(
+    { kind: "external", url: "https://cdn.example.com/a.png", width: 10.5, height: -2 },
+    { mode: "upload-or-url" },
+  );
+  assert.deepEqual(ext, {
+    ok: true,
+    value: { kind: "external", url: "https://cdn.example.com/a.png", width: null, height: null },
+  });
+  const cloud = validateImageReference(
+    {
+      kind: "cloudinary",
+      publicId: "playnexstore/content/foto",
+      secureUrl: "https://res.cloudinary.com/demo/image/upload/v1/playnexstore/content/foto.jpg",
+      format: "jpg",
+      bytes: 1234,
+      width: 800,
+      height: 600,
+    },
+    { mode: "cloudinary-only", cloudName: "demo", expectedFolder: "playnexstore/content" },
+  );
+  assert.equal(cloud.ok, true);
+  assert.deepEqual(
+    validateImageReference({ kind: "cloudinary", publicId: "../x", format: "jpg" }, { mode: "cloudinary-only" }),
+    { ok: false, code: "IMAGE_UPLOAD_FAILED" },
+  );
+  assert.deepEqual(
+    validateImageReference(
+      { kind: "cloudinary", publicId: "playnexstore/content/x", format: "jpg", secureUrl: "http://x" },
+      { mode: "cloudinary-only", cloudName: "demo" },
+    ),
+    { ok: false, code: "IMAGE_UPLOAD_FAILED" },
+  );
+  assert.deepEqual(
+    validateImageReference({ kind: "weird" } as unknown as { kind: "external"; [k: string]: unknown }, {
+      mode: "upload-or-url",
+    }),
+    { ok: false, code: "IMAGE_UPLOAD_FAILED" },
+  );
+});
