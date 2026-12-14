@@ -1,10 +1,6 @@
 /** Tipos mock del panel administrativo. */
 
-import type {
-  AccountRole,
-  AccountSupportTicketEstado,
-  AccountSupportTicketTipo,
-} from "./account.types";
+import type { AccountRole } from "./account.types";
 
 export type AdminTheme = "dark";
 
@@ -107,29 +103,6 @@ export type AdminSupplier = {
   lastSyncAt: string | null;
 };
 
-export type AdminSupportMessageAuthor = "cliente" | "admin";
-
-export type AdminSupportMessage = {
-  id: string;
-  author: AdminSupportMessageAuthor;
-  body: string;
-  /** ISO datetime. */
-  sentAt: string;
-};
-
-/** Extensión admin de un ticket de cuenta (mismo id). */
-export type AdminSupportTicketRow = {
-  id: string;
-  clienteEmail: string;
-  producto: string;
-  tipo: AccountSupportTicketTipo;
-  estado: AccountSupportTicketEstado;
-  /** ISO date YYYY-MM-DD. */
-  fecha: string;
-  descripcion: string;
-  messages: AdminSupportMessage[];
-};
-
 export type AdminDashboardMocks = {
   /** Fecha fija del “día” para ventas — no usar new Date() en runtime. */
   asOfDate: string;
@@ -146,5 +119,4 @@ export type AdminMocks = {
   inventory: AdminInventoryRow[];
   manualDeliveries: AdminManualDeliveryRow[];
   suppliers: AdminSupplier[];
-  supportTickets: AdminSupportTicketRow[];
 };

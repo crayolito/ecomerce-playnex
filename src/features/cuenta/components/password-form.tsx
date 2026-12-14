@@ -1,8 +1,9 @@
 "use client";
 
 import { useId, useState, type FormEvent } from "react";
+import { accountErrorCopy } from "../lib/account-error-copy";
 
-type ProblemBody = { detail?: string; code?: string };
+type ProblemBody = { code?: string };
 
 /**
  * Cambio de contraseña (U12, D6): exige la actual y revoca las demás sesiones.
@@ -59,7 +60,7 @@ export function PasswordForm({ hasPassword = true }: { hasPassword?: boolean }) 
       if (!res.ok) {
         const problem = (await res.json().catch(() => ({}))) as ProblemBody;
         setStatus("error");
-        setErrorMessage(problem.detail ?? "No pudimos cambiar la contraseña.");
+        setErrorMessage(accountErrorCopy(problem.code));
         return;
       }
       setStatus("saved");

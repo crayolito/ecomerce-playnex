@@ -5,6 +5,7 @@ import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
 import { WhyUsSection } from "@/features/shop-home/components/why-us-section";
 import { SupportChannelsSection } from "@/features/support/components/support-channels-section";
+import { buildSupportChannels } from "@/features/support/lib/support-channels";
 import { getSupportContact } from "@/features/entrega/data/settings";
 import { getPool } from "@/lib/db/pool";
 
@@ -24,30 +25,35 @@ export default async function SupportPage() {
     copyright,
   } = shopHomeMocks;
 
-  const { copy, channels: mockChannels, trustFeatures } = supportMocks;
+  const { copy, trustFeatures } = supportMocks;
   const support = await getSupportContact(getPool());
+  const { whatsappHref, emailHref } = buildSupportChannels(support);
 
-  // AC-S9/enmienda 2: los canales salen de `store_settings` (NULL = no se inventa).
-  const channels: SupportChannel[] = mockChannels.flatMap((channel) => {
-    if (channel.id !== "whatsapp") return [channel];
-    if (!support.whatsapp) return [];
-    return [
-      {
-        ...channel,
-        href: `https://wa.me/${support.whatsapp.replace(/\D/g, "")}`,
-      },
-    ];
-  });
-  if (support.email) {
+  // AC-A4-01: los canales salen solo de `store_settings` (NULL = no se inventa).
+  const channels: SupportChannel[] = [];
+  if (whatsappHref) {
+    channels.push({
+      id: "whatsapp",
+      icon: "whatsapp",
+      tag: "Respuesta inmediata",
+      title: "WhatsApp",
+      description:
+        "Escribinos y te respondemos por el canal que ya usás todos los días.",
+      buttonLabel: "Escribir por WhatsApp",
+      variant: "external-link",
+      href: whatsappHref,
+    });
+  }
+  if (emailHref) {
     channels.push({
       id: "email",
-      icon: "chat",
+      icon: "mail",
       tag: "Correo",
       title: "Correo",
       description: "Escribinos y te respondemos a la brevedad.",
       buttonLabel: "Escribir por correo",
       variant: "external-link",
-      href: `mailto:${support.email}`,
+      href: emailHref,
     });
   }
 

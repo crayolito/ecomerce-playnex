@@ -1,9 +1,7 @@
 import type { Feature } from "./shop-home.types";
 
 /** Íconos del set SVG de canales de soporte (stroke único). */
-export type SupportChannelIconId = "whatsapp" | "chat";
-
-export type SupportChannelVariant = "external-link" | "action";
+export type SupportChannelIconId = "whatsapp" | "mail";
 
 type SupportChannelBase = {
   id: string;
@@ -14,16 +12,10 @@ type SupportChannelBase = {
   buttonLabel: string;
 };
 
-export type SupportChannelExternal = SupportChannelBase & {
+export type SupportChannel = SupportChannelBase & {
   variant: "external-link";
   href: string;
 };
-
-export type SupportChannelAction = SupportChannelBase & {
-  variant: "action";
-};
-
-export type SupportChannel = SupportChannelExternal | SupportChannelAction;
 
 export type SupportPageCopy = {
   eyebrow: string;
@@ -38,6 +30,5 @@ export type SupportPageCopy = {
 
 export type SupportMocks = {
   copy: SupportPageCopy;
-  channels: SupportChannel[];
   trustFeatures: Feature[];
 };

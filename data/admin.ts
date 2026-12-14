@@ -1,4 +1,4 @@
-import { accountMocks, MOCK_SUPPORT_TICKETS } from "./account";
+import { accountMocks } from "./account";
 import type {
   AdminCustomerRow,
   AdminInventoryRow,
@@ -8,7 +8,6 @@ import type {
   AdminProductEstado,
   AdminProductRow,
   AdminSupplier,
-  AdminSupportTicketRow,
 } from "./admin.types";
 import { productDetailMocks } from "./product-detail";
 
@@ -569,139 +568,6 @@ const MANUAL_DELIVERIES: AdminManualDeliveryRow[] = [
   },
 ];
 
-const SUPPORT_TICKET_EXTRAS: Record<
-  string,
-  Pick<AdminSupportTicketRow, "clienteEmail" | "descripcion" | "messages">
-> = {
-  "TK-1042": {
-    clienteEmail: "alex@ejemplo.com",
-    descripcion:
-      "No puedo entrar a la cuenta de Netflix Premium. Me dice que la contraseña es incorrecta.",
-    messages: [
-      {
-        id: "msg-1042-1",
-        author: "cliente",
-        body: "Hola, desde ayer no entro. Probé resetear y nada.",
-        sentAt: "2026-11-28T10:15:00.000Z",
-      },
-      {
-        id: "msg-1042-2",
-        author: "admin",
-        body: "Recibimos tu ticket. Estamos revisando las credenciales del proveedor.",
-        sentAt: "2026-11-28T11:40:00.000Z",
-      },
-      {
-        id: "msg-1042-3",
-        author: "cliente",
-        body: "Ok, quedo atento. Gracias.",
-        sentAt: "2026-11-28T12:05:00.000Z",
-      },
-    ],
-  },
-  "TK-1038": {
-    clienteEmail: "sofia@ejemplo.com",
-    descripcion:
-      "El código de la Xbox Gift Card no canjea. Aparece como inválido en la tienda.",
-    messages: [
-      {
-        id: "msg-1038-1",
-        author: "cliente",
-        body: "Intenté tres veces el código XB-9K4M y falla.",
-        sentAt: "2026-11-20T09:00:00.000Z",
-      },
-      {
-        id: "msg-1038-2",
-        author: "admin",
-        body: "Estamos validando el lote con el proveedor. Te avisamos hoy.",
-        sentAt: "2026-11-20T15:20:00.000Z",
-      },
-    ],
-  },
-  "TK-1021": {
-    clienteEmail: "diego@ejemplo.com",
-    descripcion: "La cuenta de Steam Wallet quedó bloqueada después del login.",
-    messages: [
-      {
-        id: "msg-1021-1",
-        author: "cliente",
-        body: "Me pide verificación por correo y no tengo acceso.",
-        sentAt: "2026-10-14T08:00:00.000Z",
-      },
-      {
-        id: "msg-1021-2",
-        author: "admin",
-        body: "Reasignamos una cuenta nueva. Revisá el correo con las credenciales.",
-        sentAt: "2026-10-14T16:30:00.000Z",
-      },
-      {
-        id: "msg-1021-3",
-        author: "cliente",
-        body: "Perfecto, ya entré. Gracias.",
-        sentAt: "2026-10-14T17:10:00.000Z",
-      },
-    ],
-  },
-  "TK-1015": {
-    clienteEmail: "maria@ejemplo.com",
-    descripcion: "Spotify Familiar no acepta más miembros en el plan.",
-    messages: [
-      {
-        id: "msg-1015-1",
-        author: "cliente",
-        body: "Quiero agregar a mi hermana y dice que el plan está lleno.",
-        sentAt: "2026-09-30T11:00:00.000Z",
-      },
-      {
-        id: "msg-1015-2",
-        author: "admin",
-        body: "Liberamos un slot. Probá de nuevo en unos minutos.",
-        sentAt: "2026-09-30T14:45:00.000Z",
-      },
-    ],
-  },
-  "TK-1009": {
-    clienteEmail: "pedro@ejemplo.com",
-    descripcion: "PlayStation Store: el acceso falla al iniciar sesión desde PS5.",
-    messages: [
-      {
-        id: "msg-1009-1",
-        author: "cliente",
-        body: "En la web entra, en consola no.",
-        sentAt: "2026-09-12T19:00:00.000Z",
-      },
-      {
-        id: "msg-1009-2",
-        author: "admin",
-        body: "Puede ser región. Estamos revisando el perfil asignado.",
-        sentAt: "2026-09-13T09:30:00.000Z",
-      },
-      {
-        id: "msg-1009-3",
-        author: "cliente",
-        body: "Avisame cuando tengan novedades.",
-        sentAt: "2026-09-13T10:00:00.000Z",
-      },
-    ],
-  },
-};
-
-function buildSupportTickets(): AdminSupportTicketRow[] {
-  return MOCK_SUPPORT_TICKETS.map((ticket) => {
-    const extra = SUPPORT_TICKET_EXTRAS[ticket.id];
-    return {
-      id: ticket.id,
-      producto: ticket.producto,
-      tipo: ticket.tipo,
-      estado: ticket.estado,
-      fecha: ticket.fecha,
-      clienteEmail: extra?.clienteEmail ?? "cliente@ejemplo.com",
-      descripcion:
-        extra?.descripcion ?? "Sin descripción detallada en el mock.",
-      messages: extra?.messages ?? [],
-    };
-  });
-}
-
 export const adminMocks: AdminMocks = {
   dashboard: {
     asOfDate: AS_OF_DATE,
@@ -714,7 +580,6 @@ export const adminMocks: AdminMocks = {
   inventory: INVENTORY,
   manualDeliveries: MANUAL_DELIVERIES,
   suppliers: SUPPLIERS,
-  supportTickets: buildSupportTickets(),
 };
 
 export const ADMIN_STOCK_LOW_THRESHOLD = 10;

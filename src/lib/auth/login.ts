@@ -10,6 +10,18 @@ import type { SessionCookieFlags } from "../session/cookie-options";
 import { isSessionRole, type SessionDTO, type SessionRole } from "../session/types";
 import { parseLoginBody } from "./login-schema";
 import { verifyPassword } from "./password";
+import { insertAudit } from "../audit/insert-audit";
+
+/** Hash Argon2id válido para igualar el costo de verificación cuando no hay hash real. */
+const DUMMY_PASSWORD_HASH =
+  "$argon2id$v=19$m=19456,t=2,p=1$FNcguTbU6kqcvQmN776Yxw$yMwoGNfnQQoPvQaGdYSnfWibOk42PRPtehcYihOTtZc";
+
+export type LoginAuditFailureEvent = {
+  type: "auth_login_blocked_audit_failed";
+  correlationId: string;
+  userId: string;
+  ip: string | null;
+};
 
 export type LoginInput = {
   email: string;
@@ -27,6 +39,8 @@ export type LoginDeps = {
   clock?: Clock;
   verifyPasswordFn?: typeof verifyPassword;
   findUserByEmail?: (email: string, client: PoolClient | Pool) => Promise<UserRow | null>;
+  auditLoginBlockedFn?: typeof insertAudit;
+  auditFailureSink?: (event: LoginAuditFailureEvent) => void;
 };
 
 type UserRow = {
@@ -51,6 +65,10 @@ function logSecurityEvent(event: Record<string, unknown>): void {
   console.info(JSON.stringify({ level: "security", ...event, at: new Date().toISOString() }));
 }
 
+function defaultAuditFailureSink(event: LoginAuditFailureEvent): void {
+  console.warn(JSON.stringify({ level: "security", ...event, at: new Date().toISOString() }));
+}
+
 export async function login(input: LoginInput, deps: LoginDeps = {}): Promise<LoginResult> {
   const correlationId = newCorrelationId();
   const clock = deps.clock ?? systemClock;
@@ -72,15 +90,53 @@ export async function login(input: LoginInput, deps: LoginDeps = {}): Promise<Lo
   const verify = deps.verifyPasswordFn ?? verifyPassword;
   const user = await findUser(emailNorm, pool);
 
+  if (!user) {
+    logSecurityEvent({ type: "login_failed", correlationId, ip, userId: null, code: INVALID_CREDENTIALS });
+    return failCredentials(correlationId);
+  }
+
+  const blockedAccount = user.deleted_at != null || user.status !== "active";
   if (
-    !user ||
-    user.deleted_at != null ||
-    user.status !== "active" ||
+    blockedAccount ||
     !isSessionRole(user.role) ||
     // Cuenta solo-Google: mismo INVALID_CREDENTIALS, sin revelar el método.
     !user.password_hash
   ) {
-    logSecurityEvent({ type: "login_failed", correlationId, ip, userId: user?.id, code: INVALID_CREDENTIALS });
+    // AC-ACC-02: misma verificación Argon2 que el camino de contraseña incorrecta
+    // para cuentas suspendidas/eliminadas (incluye hash dummy si no tienen password).
+    if (blockedAccount) {
+      await verify(parsed.data.password, user.password_hash ?? DUMMY_PASSWORD_HASH);
+    }
+
+    // AC-ACC-03: audit durable solo para usuario conocido suspendido/eliminado,
+    // sin PII; un fallo de auditoría no altera la respuesta uniforme.
+    if (blockedAccount) {
+      const audit = deps.auditLoginBlockedFn ?? insertAudit;
+      try {
+        await audit(pool, {
+          actorType: "user",
+          actorUserId: user.id,
+          action: "auth.login_blocked",
+          entityType: "user",
+          entityId: user.id,
+          after: { status: user.deleted_at != null ? "deleted" : user.status },
+          ip,
+        });
+      } catch {
+        try {
+          (deps.auditFailureSink ?? defaultAuditFailureSink)({
+            type: "auth_login_blocked_audit_failed",
+            correlationId,
+            userId: user.id,
+            ip,
+          });
+        } catch {
+          /* el sink nunca cambia la respuesta */
+        }
+      }
+    }
+
+    logSecurityEvent({ type: "login_failed", correlationId, ip, userId: user.id, code: INVALID_CREDENTIALS });
     return failCredentials(correlationId);
   }
 

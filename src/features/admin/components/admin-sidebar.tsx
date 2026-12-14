@@ -73,8 +73,8 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     id: "soporte",
-    label: "Tickets de soporte",
-    href: "/admin/soporte",
+    label: "Soporte",
+    href: "/admin/conversaciones",
     icon: <AdminTicketsIcon className="h-5 w-5" />,
   },
   {

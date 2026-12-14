@@ -1,9 +1,4 @@
-"use client";
-
-import { useState } from "react";
 import type { SupportChannel } from "../../../../data/support.types";
-import { toast } from "@/components/toast";
-import { ChatComingSoonModal } from "./chat-coming-soon-modal";
 import { SupportChannelCard } from "./support-channel-card";
 
 type SupportChannelsSectionProps = {
@@ -13,12 +8,22 @@ type SupportChannelsSectionProps = {
 export function SupportChannelsSection({
   channels,
 }: SupportChannelsSectionProps) {
-  const [isChatOpen, setIsChatOpen] = useState(false);
-
-  function handleOpenChat() {
-    // Mock: sin proveedor de chat. Toast + modal de “próximamente”.
-    toast.info("Chat en vivo — próximamente");
-    setIsChatOpen(true);
+  if (channels.length === 0) {
+    return (
+      <section
+        aria-label="Canales de contacto"
+        className="mx-auto w-full max-w-6xl px-4 pb-8 sm:px-6"
+      >
+        <div
+          data-testid="support-channels-empty"
+          className="rounded-xl bg-surface p-6 text-center shadow-elevate-md"
+        >
+          <p className="text-sm font-medium text-text">
+            Todavía no hay canales configurados.
+          </p>
+        </div>
+      </section>
+    );
   }
 
   return (
@@ -26,39 +31,19 @@ export function SupportChannelsSection({
       aria-label="Canales de contacto"
       className="mx-auto w-full max-w-6xl px-4 pb-8 sm:px-6"
     >
-      {/* 2 cols desde sm, 1 en móvil — sin hueco para una 3.ª card */}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-        {channels.map((channel) =>
-          channel.variant === "external-link" ? (
-            <SupportChannelCard
-              key={channel.id}
-              variant="external-link"
-              icon={channel.icon}
-              tag={channel.tag}
-              title={channel.title}
-              description={channel.description}
-              buttonLabel={channel.buttonLabel}
-              href={channel.href}
-            />
-          ) : (
-            <SupportChannelCard
-              key={channel.id}
-              variant="action"
-              icon={channel.icon}
-              tag={channel.tag}
-              title={channel.title}
-              description={channel.description}
-              buttonLabel={channel.buttonLabel}
-              onAction={handleOpenChat}
-            />
-          ),
-        )}
+        {channels.map((channel) => (
+          <SupportChannelCard
+            key={channel.id}
+            icon={channel.icon}
+            tag={channel.tag}
+            title={channel.title}
+            description={channel.description}
+            buttonLabel={channel.buttonLabel}
+            href={channel.href}
+          />
+        ))}
       </div>
-
-      <ChatComingSoonModal
-        open={isChatOpen}
-        onClose={() => setIsChatOpen(false)}
-      />
     </section>
   );
 }

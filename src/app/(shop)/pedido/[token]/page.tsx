@@ -5,10 +5,17 @@ import { OrderAccessPanel } from "@/features/checkout/components/order-access-pa
 import { readOrderStateWithDelivery } from "@/features/checkout/lib/order-read";
 import { getOrderDeliveryView } from "@/features/entrega/application/get-order-delivery-view";
 import { OrderDeliverySection } from "@/features/entrega/components/order-delivery-section";
+import { OrderSupportSection } from "@/features/entrega/components/order-support-section";
+import { listRequests } from "@/features/chat/application/list-requests";
+import { GuestSupportPanel } from "@/features/chat/components/guest-support-panel";
+import type { ChatRequestDTO } from "@/features/chat/domain/types";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
 import { getPool } from "@/lib/db/pool";
 import { BusinessError } from "@/lib/errors/problem";
+import { getSession } from "@/lib/session/get-session";
+
+export const dynamic = "force-dynamic";
 
 type PedidoPageProps = {
   params: Promise<{ token: string }>;
@@ -58,6 +65,7 @@ export default function PedidoPage({ params }: PedidoPageProps) {
 
 async function PedidoBody({ params }: PedidoPageProps) {
   const { token } = await params;
+  const session = await getSession();
 
   let delivery;
   let state;
@@ -76,10 +84,34 @@ async function PedidoBody({ params }: PedidoPageProps) {
     throw error;
   }
 
+  let initialRequests: ChatRequestDTO[] = [];
+  let loadError = false;
+  if (!session) {
+    try {
+      initialRequests = await listRequests(getPool(), {
+        viewer: { kind: "guest", token },
+        limit: 20,
+        offset: 0,
+      });
+    } catch {
+      loadError = true;
+    }
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <OrderAccessPanel token={token} initial={state} />
       <OrderDeliverySection view={delivery} />
+      <OrderSupportSection
+        support={delivery.support}
+        hasSession={Boolean(session)}
+        guestPanel={
+          <GuestSupportPanel
+            initialRequests={initialRequests}
+            loadError={loadError}
+          />
+        }
+      />
     </div>
   );
 }

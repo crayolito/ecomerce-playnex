@@ -7,6 +7,7 @@ import { BusinessError } from "../../../lib/errors/problem";
 import type { Queryable } from "../../entrega/data/db";
 import { hashOpaqueToken } from "../../../lib/tokens/opaque-token";
 import {
+  countForAdmin,
   findConversationById,
   findOrderForChatByTokenHash,
   listByOrderId,
@@ -15,7 +16,14 @@ import {
   type ConversationWithRefundRow,
 } from "../data/conversations";
 import { canAccessAs } from "../domain/access-policy";
-import type { ChatAdminRequestDTO, ChatRequestDTO, ChatViewer } from "../domain/types";
+import type {
+  AdminConversationFilters,
+  ChatAdminRequestDTO,
+  ChatRequestDTO,
+  ChatStatus,
+  ChatTopic,
+  ChatViewer,
+} from "../domain/types";
 import { toChatAdminRequestDTO, toChatRequestDTO } from "./dto";
 
 export async function getRequest(
@@ -59,16 +67,56 @@ export async function listRequests(
   throw new BusinessError(CHAT_ORDER_ACCESS_DENIED);
 }
 
-/** Bandeja admin paginada (sin contenido entregado ni tokens). */
-export async function listAdminRequests(
+export type AdminRequestsInput = {
+  viewer: ChatViewer;
+  limit?: number;
+  offset?: number;
+  filters?: AdminConversationFilters;
+  status?: ChatStatus;
+  topic?: ChatTopic;
+  q?: string;
+};
+
+export type AdminRequestsPage = {
+  items: ChatAdminRequestDTO[];
+  total: number;
+};
+
+function resolveAdminFilters(input: AdminRequestsInput): AdminConversationFilters {
+  const q = input.q ?? input.filters?.q ?? "";
+  return {
+    status: input.status ?? input.filters?.status ?? null,
+    topic: input.topic ?? input.filters?.topic ?? null,
+    q: q.trim(),
+  };
+}
+
+/** Bandeja admin paginada con filtros exactos y total (sin contenido ni tokens). */
+export async function listAdminRequestsPage(
   db: Queryable,
-  input: { viewer: ChatViewer; limit?: number; offset?: number },
-): Promise<ChatAdminRequestDTO[]> {
+  input: AdminRequestsInput,
+): Promise<AdminRequestsPage> {
   if (input.viewer.kind !== "user" || input.viewer.role !== "admin") {
     throw new BusinessError(CHAT_NOT_PARTICIPANT);
   }
   const limit = Math.min(Math.max(input.limit ?? 20, 1), 50);
   const offset = Math.max(input.offset ?? 0, 0);
-  const rows: ConversationWithRefundRow[] = await listForAdmin(db, { limit, offset });
-  return rows.map(toChatAdminRequestDTO);
+  const filters = resolveAdminFilters(input);
+  const [rows, total] = await Promise.all([
+    listForAdmin(db, { limit, offset, filters }),
+    countForAdmin(db, filters),
+  ]);
+  const items: ChatAdminRequestDTO[] = rows.map((row: ConversationWithRefundRow) =>
+    toChatAdminRequestDTO(row),
+  );
+  return { items, total };
+}
+
+/** Compatibilidad: devuelve solo `items` (T1). */
+export async function listAdminRequests(
+  db: Queryable,
+  input: AdminRequestsInput,
+): Promise<ChatAdminRequestDTO[]> {
+  const page = await listAdminRequestsPage(db, input);
+  return page.items;
 }

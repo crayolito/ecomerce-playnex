@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
+import { accountErrorCopy } from "../lib/account-error-copy";
 import { TurnstileSlot } from "./turnstile-slot";
 
-type ProblemBody = { code?: string; detail?: string };
+type ProblemBody = { code?: string };
 
 /**
  * Recuperación de contraseña (U5/AC-R1…R8):
@@ -26,12 +27,14 @@ function RequestResetForm() {
   const [pending, setPending] = useState(false);
   const [sent, setSent] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | undefined>(undefined);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
     setPending(true);
     setErrorMessage(null);
+    setErrorCode(undefined);
     try {
       const res = await fetch("/api/auth/password-reset/request", {
         method: "POST",
@@ -40,11 +43,13 @@ function RequestResetForm() {
       });
       if (!res.ok) {
         const problem = (await res.json().catch(() => ({}))) as ProblemBody;
-        setErrorMessage(problem.detail ?? "No pudimos procesar la solicitud.");
+        setErrorCode(problem.code);
+        setErrorMessage(accountErrorCopy(problem.code));
         return;
       }
       setSent(true);
     } catch {
+      setErrorCode(undefined);
       setErrorMessage("No pudimos procesar la solicitud. Revisá tu conexión.");
     } finally {
       setPending(false);
@@ -90,7 +95,7 @@ function RequestResetForm() {
       </p>
       <TurnstileSlot
         onToken={setTurnstileToken}
-        showError={errorMessage === "CAPTCHA_FAILED"}
+        showError={errorCode === "CAPTCHA_FAILED"}
         errorId="reset-captcha-error"
         description="Completá el captcha para pedir el enlace."
       />
@@ -135,11 +140,7 @@ function CompleteResetForm({ token }: { token: string }) {
       });
       if (!res.ok) {
         const problem = (await res.json().catch(() => ({}))) as ProblemBody;
-        setErrorMessage(
-          problem.code === "TOKEN_INVALID"
-            ? "El enlace es inválido o ya venció. Pedí uno nuevo."
-            : problem.detail ?? "No pudimos cambiar la contraseña.",
-        );
+        setErrorMessage(accountErrorCopy(problem.code));
         return;
       }
       router.replace("/cuenta");
