@@ -51,8 +51,8 @@ export type AdminActor = { userId: string };
 
 export class AdminValidationError extends BusinessError {
   readonly fields: Record<string, string[]>;
-  constructor(fields: Record<string, string[]>) {
-    super(VALIDATION_FAILED);
+  constructor(fields: Record<string, string[]>, code: string = VALIDATION_FAILED) {
+    super(code);
     this.fields = fields;
   }
 }
@@ -131,18 +131,27 @@ function enforceRateLimit(
   throw new RateLimitedError(result.retryAfterSec);
 }
 
-function toValidationError(error: z.ZodError): AdminValidationError {
+function toValidationError(
+  error: z.ZodError,
+  code: string = VALIDATION_FAILED,
+): AdminValidationError {
   const fields: Record<string, string[]> = {};
   for (const issue of error.issues) {
     const key = issue.path.length > 0 ? issue.path.join(".") : "_";
     (fields[key] ??= []).push(issue.code);
   }
-  return new AdminValidationError(fields);
+  return new AdminValidationError(fields, code);
 }
 
 function isUniqueViolation(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === PG_UNIQUE_VIOLATION;
 }
+
+export type MutationErrorCodes = {
+  validation?: string;
+  conflict?: string;
+  unavailable?: string;
+};
 
 type MutationSpec<S extends z.ZodType, T> = {
   /** `catalog.<entidad>.<verbo>` — va tal cual a `audit_log.action`. */
@@ -152,10 +161,18 @@ type MutationSpec<S extends z.ZodType, T> = {
   schema: S;
   /** Chequeos sobre el input crudo antes de Zod (p.ej. política de campos prohibidos). */
   precheck?: (raw: unknown) => void;
+  /** Códigos de dominio opcionales; sin configurar conservan los del catálogo. */
+  errorCodes?: MutationErrorCodes;
+  /** Efecto extra tras COMMIT (p.ej. revalidar tags de contenido); si falla, se loguea y no rompe la respuesta. */
+  afterCommit?: () => void;
   mutate: (client: PoolClient, input: z.output<S>, actor: AdminActor) => Promise<MutationOutcome<T>>;
 };
 
-function failure(error: unknown, action: string): ActionErrorShape {
+function failure(
+  error: unknown,
+  action: string,
+  errorCodes?: MutationErrorCodes,
+): ActionErrorShape {
   if (error instanceof RateLimitedError) {
     return toActionError({ code: error.code, correlationId: error.correlationId, retryAfterSec: error.retryAfterSec });
   }
@@ -163,10 +180,34 @@ function failure(error: unknown, action: string): ActionErrorShape {
     return toActionError({ code: error.code, correlationId: error.correlationId, fields: error.fields });
   }
   if (error instanceof BusinessError) return toActionError(error);
-  if (isUniqueViolation(error)) return toActionError(new BusinessError(CATALOG_CONFLICT));
-  const unavailable = new BusinessError(CATALOG_UNAVAILABLE);
+  if (isUniqueViolation(error)) {
+    return toActionError(new BusinessError(errorCodes?.conflict ?? CATALOG_CONFLICT));
+  }
+  const unavailable = new BusinessError(errorCodes?.unavailable ?? CATALOG_UNAVAILABLE);
   console.error("admin catalog mutation failed", { action, correlationId: unavailable.correlationId, error });
   return toActionError(unavailable);
+}
+
+export type AuditBeforeAfter = {
+  version: number;
+  revision: number;
+  contentHash: string;
+  sections: string[];
+};
+
+/** Resumen acotado para `audit_log`: nunca incluye el JSON completo ni PII. */
+export function auditBeforeAfter(input: {
+  version: number;
+  revision: number;
+  contentHash: string;
+  sections: readonly string[];
+}): AuditBeforeAfter {
+  return {
+    version: input.version,
+    revision: input.revision,
+    contentHash: input.contentHash,
+    sections: [...input.sections],
+  };
 }
 
 export async function runAdminMutation<S extends z.ZodType, T>(
@@ -182,7 +223,9 @@ export async function runAdminMutation<S extends z.ZodType, T>(
 
     spec.precheck?.(raw);
     const parsed = spec.schema.safeParse(raw);
-    if (!parsed.success) throw toValidationError(parsed.error);
+    if (!parsed.success) {
+      throw toValidationError(parsed.error, spec.errorCodes?.validation);
+    }
 
     const client = await deps.pool.connect();
     try {
@@ -217,7 +260,7 @@ export async function runAdminMutation<S extends z.ZodType, T>(
       client.release();
     }
   } catch (error) {
-    return failure(error, spec.action);
+    return failure(error, spec.action, spec.errorCodes);
   }
 
   // Tras el COMMIT: si la invalidación falla, el dato ya está guardado y no se reporta como fallo del write.
@@ -226,6 +269,13 @@ export async function runAdminMutation<S extends z.ZodType, T>(
       deps.invalidate(spec.invalidate);
     } catch (error) {
       console.error("catalog cache invalidation failed", { action: spec.action, error });
+    }
+  }
+  if (spec.afterCommit) {
+    try {
+      spec.afterCommit();
+    } catch (error) {
+      console.error("admin mutation afterCommit failed", { action: spec.action, error });
     }
   }
   return { ok: true, data };
