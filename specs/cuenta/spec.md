@@ -40,9 +40,11 @@
 - `src/lib/net/**` (IP del cliente: **fuente única** `resolveClientIp`, enmienda 4)
 - `src/lib/session/**` (sesión por cookie: `setSessionCookie`/`clearSessionCookie`/`readSessionCookie` consumidos por `V-auth`; y `revokeAllSessionsExcept` aditivo, D6)
 - `src/features/auth-pages/**`
+- `src/components/turnstile/**` (componente compartido `TurnstileWidget`; enmienda 2026-12-14)
 - `src/lib/email/**` (consumo del puerto; **no** adapter real)
 - `emails/cuenta/**`
 - `tests/cuenta/**`
+- `tests/checkout/**` (sentinel/contratos compartidos de Turnstile; enmienda 2026-12-14)
 - `specs/cuenta/**`
 
 > **Sin Route Handler nuevo de auth (enmienda 4):** el transporte es **Server Action**; no se crea `/api/auth/register` ni `/api/auth/login` en paralelo (un solo camino por operación). `src/app/api/auth/password-reset/**` se mantiene tal cual (V5).
@@ -233,7 +235,7 @@ Sin esta feature una cuenta no tiene ciclo de vida (no puede verificar su correo
 ### V5 — Recuperación de contraseña (Must)
 
 23. **AC-R1** `POST /api/auth/password-reset/request` con `{ email, turnstileToken }`: **siempre** responde `{ ok: true }` (200/202) — cuenta inexistente, suspendida, anonimizada o borrada → misma respuesta. **Enmienda 2026-12-12:** la cuenta **solo-Google** (`password_hash IS NULL`) **sí** es elegible y recibe token `password_reset` (sirve para **crear** contraseña, AC-R3); lo que cambia es el **template**, nunca la respuesta ni el status. Cuentas no elegibles (inexistente/suspendida/anonimizada/borrada) siguen sin token.
-24. **AC-R2** Cloudflare Turnstile se verifica **server-side** (módulo Checkout `src/features/checkout/lib/turnstile/verify.ts` → `POST https://challenges.cloudflare.com/turnstile/v0/siteverify`) antes de cualquier query de cuenta; fallo / timeout / secret ausente ⇒ `CAPTCHA_FAILED`. Sin bypass. Nombres env site/secret = **NO VERIFICADO**.
+24. **AC-R2** Cloudflare Turnstile se verifica **server-side** (módulo Checkout `src/features/checkout/lib/turnstile/verify.ts` → `POST https://challenges.cloudflare.com/turnstile/v0/siteverify`) antes de cualquier query de cuenta; fallo / timeout / secret ausente ⇒ `CAPTCHA_FAILED`. Sin bypass. **Enmienda 2026-12-14:** nombres env canónicos fijados por `specs/checkout-turnstile` = `TURNSTILE_SITE_KEY` (cliente, runtime por prop) y `TURNSTILE_SECRET_KEY` (servidor); guard R5 de claves de prueba en producción; fail-closed sin widget si falta site key.
 25. **AC-R3** `POST /api/auth/password-reset/complete` con `{ token, newPassword }`: valida política (D8); consume token (AC-T3); `UPDATE users SET password_hash = …`; `revokeAllSessions(userId)`; crea sesión nueva y setea cookie. Todo en **una TX** salvo el set-cookie (post-commit).
 26. **AC-R4** Token inválido/vencido/usado ⇒ `TOKEN_INVALID` genérico. Contraseña que no cumple política ⇒ `PASSWORD_POLICY_VIOLATION` con `fields` (no revela nada de la cuenta).
 27. **AC-R5** Tras completar, cualquier cookie de sesión previa del usuario deja de autenticar.
@@ -483,15 +485,50 @@ Verificado contra el repo y las specs vecinas (`specs/entrega-chat`, `specs/pago
 
 ---
 
+## Enmienda (2026-12-14, origen `specs/checkout-turnstile`)
+
+> Autorizada por escrito por el dev en la misma sesión (solo `specs/**`, sin `src/**` ni apply).
+> Re-sello de `specs/cuenta/spec.md` autorizado con `sdd-gate` + `read-proof` en verde.
+
+- **Qué cambia:** la UI de Turnstile de Cuenta (`src/features/cuenta/components/turnstile-slot.tsx`,
+  montada en registro `/register` vía `RegisterForm` y en recuperación de contraseña
+  `/recuperar-contrasena` vía `PasswordResetForm`/`RequestResetForm`) deja de ser un input manual y
+  pasa a consumir el **mismo** componente compartido `TurnstileWidget` (`src/components/turnstile/**`)
+  y el **mismo** puerto server-side `createTurnstileCaptchaPort` de
+  `src/features/checkout/lib/turnstile/verify.ts` (vía `src/features/cuenta/lib/captcha.ts`).
+  No se duplica widget, cargador de script ni parser de siteverify.
+- **Site key runtime:** `/register` y `/recuperar-contrasena` se resuelven request-time
+  (`connection()` o equivalente dentro de su `Suspense`) y leen `TURNSTILE_SITE_KEY` en servidor con
+  el resolver compartido (`resolveTurnstileSiteKey`), pasando `siteKey` como prop a los formularios
+  cliente. Prohibido `NEXT_PUBLIC_*` o leer `process.env.TURNSTILE_SITE_KEY` en
+  `src/features/cuenta/**` o `src/features/auth-pages/**`.
+- **Guard R5 y fail-closed:** el resolver y `verify.ts` rechazan claves de prueba (`^[123]x0{10,}`)
+  en producción. Sin site key usable (ausente/vacía/R5) en producción, registro y recuperación
+  muestran el mismo estado de error accesible (`role="alert"`), bloquean el submit y **nunca**
+  renderizan el input manual. En `NODE_ENV !== "production"` sin site key se conserva el input
+  manual de desarrollo (`data-testid="turnstile-token-input"`).
+- **Cierre de D-4 de `specs/checkout-turnstile`:** los ACs medibles de registro y recuperación son
+  AC-CUENTA-1…AC-CUENTA-6 de `specs/checkout-turnstile/spec.md` (widget único, site key runtime,
+  estados prod/no-prod, lifecycle/`CAPTCHA_FAILED`, y sentinel de HTML productivo sin input manual
+  en esas pantallas). El contrato público de las acciones/endpoints de Cuenta no cambia.
+- **Paths añadidos:** `src/components/turnstile/**` y `tests/checkout/**` (sentinel/contratos
+  compartidos). El resto de los paths de Cuenta (`src/features/cuenta/**`,
+  `src/features/auth-pages/**`, `src/app/(auth)/register/page.tsx`,
+  `src/app/(auth)/recuperar-contrasena/**`, `tests/cuenta/**`) ya estaban en scope.
+- **Sin sellar por esta sesión fuera de autorización:** el sello se re-emite solo con
+  `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/cuenta` y `read-proof` verde.
+
 ## Aprobación
 
 **Aprobación DEV (ciclo original): APROBADA (2026-12-08).** Gate sellado con `sdd-gate.mjs approve specs/cuenta` por instrucción explícita del DEV («hacelo todo vos»). Fase original: apply en `playnex-cuenta` (`feat/cuenta-app`).
 
-**Ciclo 2 (enmienda 2026-12-10): sello PENDIENTE.** Reapertura SOLO SPECS (U9/U11 desbloqueadas, correos de reembolso y estado de headers). El DEV debe revisar y sellar con `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/cuenta`; esta sesión **no** sella.
+**Ciclo 2 (enmienda 2026-12-10):** reapertura documentada solo specs. **Enmienda 2026-12-14:** sello
+re-emitido con `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/cuenta` por autorización escrita
+del dev para incluir Turnstile de Cuenta en el ciclo `checkout-turnstile`.
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias: `specs/cuenta/explore.md`, `specs/acceso/{spec,design}.md`, `specs/checkout/{spec,design}.md`, `specs/pagos/design.md`, `specs/entrega-chat/{spec,design}.md`, `db/migrations/{0001,0002}`, `src/lib/**`, `error-contract`, `mutation-testing`, `test-infra`, `database/SKILL.md`.
 
-Aprobado por dev: 2026-12-12 sha256:dd52317e3de5
+Aprobado por dev: 2026-12-14 sha256:c2bf348f7bd7

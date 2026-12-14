@@ -15,11 +15,19 @@
 - `src/features/checkout/lib/checkout-error-copy.ts`
 - `src/app/(shop)/checkout/pago/page.tsx`
 - `src/app/(shop)/pedido/recuperar/page.tsx`
+- `src/components/turnstile/**`
+- `src/features/cuenta/components/turnstile-slot.tsx`
+- `src/features/cuenta/components/password-reset-form.tsx`
+- `src/features/auth-pages/components/register-form.tsx`
+- `src/app/(auth)/register/page.tsx`
+- `src/app/(auth)/recuperar-contrasena/page.tsx`
 - `tests/checkout/**`
+- `tests/cuenta/**`
 - `.env.example`
 - `docs/ops/env-produccion.md`
 - `docs/ops/despliegue-1.md`
 - `specs/checkout-turnstile/**`
+- `specs/cuenta/spec.md`
 
 ## Problema
 
@@ -49,21 +57,29 @@ Estas decisiones están cerradas por el dev; se transcriben acá para que el app
 
 - **R1 — Site key runtime por prop.** La site key es `TURNSTILE_SITE_KEY`, leída en **servidor** en
   runtime y pasada como prop a los componentes cliente. **No** es `NEXT_PUBLIC_*` ni depende de build
-  args. Se aplica a `/checkout/pago` y `/pedido/recuperar`; esta última debe ser request-time
-  (`connection()` o API equivalente) para no hornear el valor en prerender.
+  args. Se aplica a `/checkout/pago`, `/pedido/recuperar`, `/register` y `/recuperar-contrasena`; las
+  rutas que no ya son request-time por cookies/searchParams deben ser request-time
+  (`connection()` o API equivalente) antes de resolverla, para no hornear el valor en prerender.
 - **R2 — Secret canónico.** El único nombre leído es `TURNSTILE_SECRET_KEY`. Se elimina la cadena de
   alias `CLOUDFLARE_TURNSTILE_SECRET_KEY` / `TURNSTILE_SECRET` de `resolveTurnstileSecret`; si el
   entorno trae sólo un alias, el verify **no** lo lee y falla cerrado. Las variables canónicas quedan
   declaradas (comentadas, sin valores reales) en `.env.example`.
-- **R3 — Widget real sin cambio de contrato público.** `GuestTurnstileSlot` monta el widget real de
-  Cloudflare Turnstile y entrega el token al mismo `onToken`/`CaptchaPort` del servidor. Cubre
-  checkout de invitado (`CheckoutPaymentClient`) y recuperación (`OrderRecoverClient`). No cambia el
-  contrato público de `POST /api/orders` ni `POST /api/orders/recover` (body, headers, status, codes,
-  schemas): el token sigue viajando como `captchaToken`. Si el contrato tuviera que cambiar, el apply
-  debe **parar y reportarlo**; no se prevé cambio inevitable.
-- **R4 — Input manual sólo en no-producción.** El input `#turnstile-dev-token` /
-  `data-testid="turnstile-token-input"` sólo existe cuando `NODE_ENV !== "production"`. En producción
-  no debe estar en el árbol renderizado ni en el HTML, en ningún estado (con o sin site key).
+- **R3 — Widget real sin cambio de contrato público.** `GuestTurnstileSlot` y el `TurnstileSlot` de
+  Cuenta montan el **mismo** componente compartido `TurnstileWidget` (widget real de Cloudflare
+  Turnstile) y entregan el token al mismo `onToken`/`CaptchaPort` del servidor. Cubre checkout de
+  invitado (`CheckoutPaymentClient`), recuperación de pedidos (`OrderRecoverClient`), registro
+  (`RegisterForm`) y recuperación de contraseña (`PasswordResetForm`/`RequestResetForm`). No cambia el
+  contrato público de `POST /api/orders`, `POST /api/orders/recover` ni
+  `POST /api/auth/password-reset/request` ni las entradas de las Server Actions de Cuenta (body,
+  headers, status, codes, schemas): el token sigue viajando como `captchaToken`/`turnstileToken`
+  según el flujo existente. Si un contrato tuviera que cambiar, el apply debe **parar y reportarlo**;
+  no se prevé cambio inevitable.
+- **R4 — Input manual sólo en no-producción.** El input manual de desarrollo (`#turnstile-dev-token`
+  del checkout/recover o `#turnstile-token` de Cuenta; ambos con
+  `data-testid="turnstile-token-input"`) sólo existe cuando `NODE_ENV !== "production"`. En
+  producción no debe estar en el árbol renderizado ni en el HTML, en ninguno de los flujos (checkout,
+  recuperación de pedidos, registro o recuperación de contraseña), en ningún estado (con o sin site
+  key).
 - **R5 — Guard de claves de prueba en producción.** Si `NODE_ENV === "production"` y el secret o la
   site key (tras `trim()`) coinciden con `^[123]x0{10,}` (patrón de claves de prueba publicadas por
   Cloudflare), **el verify falla cerrado con `CAPTCHA_FAILED`**, no llama a `siteverify` y registra un
@@ -72,8 +88,9 @@ Estas decisiones están cerradas por el dev; se transcriben acá para que el app
   se permiten y el flujo normal sigue.
 - **R6 — Fail-closed y sin site key en producción.** Sin secret → `CAPTCHA_FAILED` sin fetch
   (comportamiento actual preservado). Sin site key en producción (ausente, vacía o rechazada por R5)
-  el checkout y la recuperación muestran un **estado de error claro**, bloquean el submit y **nunca**
-  muestran el input manual. El servidor sigue fallando cerrado.
+  el checkout, la recuperación de pedidos y las pantallas de registro/recuperación de contraseña
+  muestran un **estado de error claro**, bloquean el submit y **nunca** muestran el input manual. El
+  servidor sigue fallando cerrado.
 - **R7 — Deuda de CSP (D-3).** No existe CSP global en esta feature y no se implementa ahora. Se
   declara que, cuando exista CSP (Hardening), deberá permitirse `challenges.cloudflare.com` para el
   script y el widget/frame de Turnstile (y lo que corresponda para su conexión; verificar en docs de
@@ -95,19 +112,23 @@ Estas decisiones están cerradas por el dev; se transcriben acá para que el app
 2. **Resolver de site key server-side:** función en `src/features/checkout/lib/turnstile/**` (módulo
    server-only o consumido sólo desde Server Components) que lee `process.env.TURNSTILE_SITE_KEY`,
    recorta, devuelve `null` si queda vacía, y en producción trata como no usable/loguea las claves que
-   matchean el patrón R5. Se usa en `/checkout/pago` y `/pedido/recuperar` en runtime (request-time).
+   matchean el patrón R5. Se usa en `/checkout/pago`, `/pedido/recuperar`, `/register` y
+   `/recuperar-contrasena` en runtime (request-time).
 3. **Verify canónico + guard R5:** `resolveTurnstileSecret` lee sólo `TURNSTILE_SECRET_KEY`; el
    puerto conserva token ≤2048, timeout 5 s, form-urlencoded, `remoteip` opcional, `success === true`
    y todos los fallos → `BusinessError(CAPTCHA_FAILED)` sin fetch cuando corresponde. Antes de
    llamar a `siteverify`, aplica el guard R5 a secret y site key en producción y registra el warning
    sin valor. No loguea token, secret ni site key.
-4. **Widget real en `GuestTurnstileSlot`:** carga el script oficial de Cloudflare Turnstile
-   (`https://challenges.cloudflare.com/turnstile/v0/api.js`, render explícito o el patrón oficial
-   equivalente) una sola vez, renderiza el widget dentro del contenedor del slot con la site key
-   recibida por prop, y entrega el token por `onToken(token)`. En expiración (`expired-callback`),
-   error (`error-callback`) o timeout (`timeout-callback`) limpia el token con `onToken("")`. Si el
-   script no carga o falla el render, muestra error claro y mantiene token vacío (submit bloqueado).
-   No usa `dangerouslySetInnerHTML` con datos de usuario ni añade dependencias npm.
+4. **Widget real compartido (`TurnstileWidget`) en `GuestTurnstileSlot` y `TurnstileSlot` de Cuenta:**
+   un único componente `TurnstileWidget` en `src/components/turnstile/**` carga el script oficial de
+   Cloudflare Turnstile (`https://challenges.cloudflare.com/turnstile/v0/api.js`, render explícito o
+   el patrón oficial equivalente) una sola vez (dedupe por script/global), renderiza el widget dentro
+   del contenedor del slot con la site key recibida por prop, y entrega el token por `onToken(token)`.
+   En expiración (`expired-callback`), error (`error-callback`) o timeout (`timeout-callback`) limpia
+   el token con `onToken("")`. Si el script no carga o falla el render, muestra error claro y mantiene
+   token vacío (submit bloqueado). No usa `dangerouslySetInnerHTML` con datos de usuario ni añade
+   dependencias npm. Lo reutilizan checkout invitado, recuperación de pedidos, registro y recuperación
+   de contraseña a través de los slots existentes (sin duplicar el widget).
 5. **Estados de UI:**
    - Producción con site key usable → widget real; sin input manual.
    - Producción sin site key o con site key que matchea R5 → mensaje de error claro y accesible
@@ -115,18 +136,24 @@ Estas decisiones están cerradas por el dev; se transcriben acá para que el app
    - No-producción (`NODE_ENV !== "production"`) sin site key → se conserva el input manual de dev
      para ejercitar el flujo; no-producción con site key usable → widget real con dobles/API de
      Cloudflare (el input manual no es necesario).
-6. **Integración Checkout y Recover:** `CheckoutPaymentClient` (sólo invitado) y `OrderRecoverClient`
-   reciben la site key resuelta en servidor como prop y la pasan a `GuestTurnstileSlot`; conservan
-   `captchaToken`, `canSubmit`, payloads y mapeo de errores (`CAPTCHA_FAILED` con el copy existente).
-   Ante `CAPTCHA_FAILED` del servidor, limpian el token y resetean/remontan el widget para que el
-   usuario obtenga uno nuevo; el botón queda deshabilitado hasta un token nuevo. Un usuario con sesión
-   en checkout no monta widget ni token.
-7. **Tests nivel 3 en `tests/checkout/**`:** se agregan/aplican los casos de la sección de ACs, todos
-   con fetch/dobles inyectados, incluyendo el test del guard R5 y el sentinel de HTML productivo sin
-   `turnstile-dev-token`. Los tests existentes de `turnstile.test.ts` no se debilitan ni se borran;
-   se extienden o complementan.
-8. **Sin cambios fuera de alcance:** sin migraciones/DB, sin cambios en `POST /api/orders` ni
-   `POST /api/orders/recover` (schemas, status, codes), sin cambios en `src/features/cuenta/**` ni en
+   - Los tres estados aplican igual a checkout/recover y a las pantallas de registro/recuperación de
+     contraseña de Cuenta.
+6. **Integración Checkout, Recover y Cuenta:** `CheckoutPaymentClient` (sólo invitado),
+   `OrderRecoverClient`, `RegisterForm` y `PasswordResetForm` (`RequestResetForm` únicamente) reciben
+   la site key resuelta en servidor como prop y la pasan al slot compartido; conservan sus tokens,
+   `canSubmit`/`submitDisabled`, payloads y mapeo de errores (`CAPTCHA_FAILED` con el copy existente
+   de cada flujo; sin mostrar `detail` crudo). Ante `CAPTCHA_FAILED` del servidor, limpian el token y
+   resetean/remontan el widget para que el usuario obtenga uno nuevo; el botón queda deshabilitado
+   hasta un token nuevo. Un usuario con sesión en checkout no monta widget ni token.
+7. **Tests nivel 3 en `tests/checkout/**` y `tests/cuenta/**`:** se agregan/aplican los casos de la
+   sección de ACs, todos con fetch/dobles inyectados, incluyendo el test del guard R5 y los sentinels
+   de HTML productivo sin input manual (checkout/recover y registro/recuperación de Cuenta). Los tests
+   existentes (turnstile.test.ts y suites de Cuenta) no se debilitan ni se borran; se extienden o
+   complementan.
+8. **Sin cambios fuera de alcance:** sin migraciones/DB, sin cambios en `POST /api/orders`,
+   `POST /api/orders/recover` ni `POST /api/auth/password-reset/request` / acciones de registro
+   (schemas, status, codes), sin cambios en la lógica de negocio server-side de Cuenta
+   (`register-user`, `password-reset`, `lib/captcha.ts` más allá del puerto compartido) ni en
    `src/proxy.ts`/`next.config.ts`, sin nuevas dependencias.
 
 ### Should
@@ -145,8 +172,9 @@ Estas decisiones están cerradas por el dev; se transcriben acá para que el app
 
 ### Won't
 
-- Migrar el `TurnstileSlot` de Cuenta (registro/recuperación) al widget real: queda fuera de R3 y se
-  registra como deuda D-4 (el puerto compartido `verify.ts` sí recibe R2/R5).
+- Cambiar la lógica server-side de Cuenta (`register-user`, `password-reset`, `registerAction`,
+  `password-reset/request`) ni sus códigos/contratos: Cuenta solo cambia su UI/site key y comparte
+  widget y puerto.
 - Implementar CSP global, SRI del script de Cloudflare o cabeceras nuevas en `proxy.ts` (D-3/D-5).
 - Cambiar `POST /api/orders`, `POST /api/orders/recover`, schemas de contrato, códigos de error,
   límites de rate limit, lógica de dinero/stock/idempotencia o DB/migraciones.
@@ -247,27 +275,77 @@ Estas decisiones están cerradas por el dev; se transcriben acá para que el app
     o el render del widget.
 14. **AC-UI-4 (widget lifecycle)** Al dispararse los callbacks de expiración, error o timeout del
     widget, el componente llama `onToken("")` y el submit queda deshabilitado hasta que un nuevo
-    token de éxito llegue. Tras una respuesta `CAPTCHA_FAILED` del servidor en checkout o recover,
-    el cliente limpia el token y resetea/remonta el widget (por ejemplo incrementando una key o
-    llamando al reset oficial si está disponible); el botón no queda habilitado con un token gastado.
+    token de éxito llegue. Tras una respuesta `CAPTCHA_FAILED` del servidor en checkout, recover,
+    registro o recuperación de contraseña, el cliente limpia el token y resetea/remonta el widget
+    (por ejemplo incrementando una key o llamando al reset oficial si está disponible); el botón no
+    queda habilitado con un token gastado. Al volver a primer plano en celular / restaurar desde
+    bfcache, el token se limpia y el widget se resetea (ver `design.md`).
 15. **AC-UI-5 (superficies)** `CheckoutPaymentClient` sólo monta `GuestTurnstileSlot` cuando
     `sessionEmail === null` (invitado); con sesión no hay slot, no se exige token y el submit no
     depende de captcha. `OrderRecoverClient` siempre monta el slot. Ambos siguen enviando
     `captchaToken` en el mismo campo del payload existente y mapean `CAPTCHA_FAILED` con el copy
     central actual sin mostrar `detail` crudo ni valores de entorno.
 
+### AC-CUENTA — Widget Turnstile en registro y recuperación (enmienda 2026-12-14; cierra D-4)
+
+18. **AC-CUENTA-1 (widget único compartido)** Existe un único `TurnstileWidget` en
+    `src/components/turnstile/**` que usan `GuestTurnstileSlot` (checkout invitado y
+    `OrderRecoverClient`) y `TurnstileSlot` de Cuenta (`RegisterForm` y `RequestResetForm` de
+    `PasswordResetForm`). No hay una segunda implementación del widget ni del cargador del script en
+    `src/features/**`; el puerto server-side sigue siendo el único
+    `createTurnstileCaptchaPort` de `src/features/checkout/lib/turnstile/verify.ts` (consumido por
+    Cuenta vía `src/features/cuenta/lib/captcha.ts`). Ninguno de los dos slots usa `NEXT_PUBLIC_*`.
+19. **AC-CUENTA-2 (site key runtime en Cuenta)** `/register` y `/recuperar-contrasena` son
+    request-time (`connection()` o equivalente antes de leer el entorno, dentro de su `Suspense`),
+    resuelven `TURNSTILE_SITE_KEY` en servidor con el mismo resolver que Checkout
+    (`resolveTurnstileSiteKey`), y pasan la prop `siteKey` a `RegisterForm` y `PasswordResetForm`
+    (esta a `RequestResetForm`; el formulario con `token` para definir contraseña no monta captcha).
+    Con valores distintos de `TURNSTILE_SITE_KEY` el HTML/Prop recibido cambia en cada request
+    (lectura runtime); en `src/features/cuenta/**` y `src/features/auth-pages/**` no se lee
+    `process.env.TURNSTILE_SITE_KEY`.
+20. **AC-CUENTA-3 (producción: widget real, sin input manual, fail-closed)** En `NODE_ENV ===
+    "production"` con site key usable, registro y recuperación montan el widget real de Cloudflare a
+    través del componente compartido y **no** renderizan `turnstile-token` ni
+    `turnstile-token-input`. En producción sin site key o con site key que matchea el patrón R5
+    (tratada como no usable por el resolver, con warning estructurado sin valor), ambas pantallas
+    muestran el mismo estado de error claro y accesible (`role="alert"` o equivalente con copy en
+    español), **no** renderizan widget ni input manual, y el submit permanece deshabilitado
+    (`turnstileToken === ""`). Si falla la carga del script o el render, mismo fail-closed.
+21. **AC-CUENTA-4 (no-producción)** En `NODE_ENV !== "production"` sin site key, `TurnstileSlot`
+    conserva el input manual de desarrollo (`id="turnstile-token"`,
+    `data-testid="turnstile-token-input"`) y su `onChange` entrega el token recortado por `onToken`;
+    con site key usable se muestra el widget real y el input manual no se renderiza. El guard R5 no
+    bloquea claves de prueba en development/test; el verify server-side las permite igual que hoy.
+22. **AC-CUENTA-5 (lifecycle y CAPTCHA_FAILED en Cuenta)** En registro y recuperación de contraseña,
+    los callbacks de expiración/error/timeout del widget limpian el token y deshabilitan el submit
+    hasta un token nuevo. Ante `CAPTCHA_FAILED` del servidor (registro o solicitud de recuperación),
+    el flujo limpia `turnstileToken` y resetea/remonta el widget compartido; el botón queda
+    deshabilitado hasta un token nuevo. La recarga y el regreso a primer plano/bfcache siguen la
+    misma estrategia que Checkout (token nunca persistido; reset al volver a primer plano). El copy
+    de `CAPTCHA_FAILED` no muestra `detail` crudo ni valores de entorno.
+23. **AC-CUENTA-6 (sentinel HTML productivo de Cuenta)** Existe un test automatizado (en
+    `tests/checkout/**` o `tests/cuenta/**`) que renderiza el slot/pantalla de registro y de
+    recuperación de contraseña en modo producción y afirma: (a) no aparece `turnstile-token` ni
+    `turnstile-token-input` (ni `turnstile-dev-token`) en ningún estado; (b) con site key usable
+    aparece el contenedor del widget compartido; (c) sin site key aparece el estado de error y no el
+    input manual; (d) en no-producción sin site key sí aparece el input manual de dev. No requiere
+    navegador real ni red (SSR con `react-dom/server` y/o dobles inyectados) y falla si el input
+    manual reaparece en producción.
+
 ### AC-TEST — Tests, sentinel y sin red
 
-16. **AC-TEST-1 (R8)** Los tests nuevos de Turnstile corren en `npm run test:checkout` sin salida de
-    red: `verify` usa `fetchFn` inyectado; los tests de widget usan dobles de `window.turnstile` y/o
-    del cargador de script; no se llama a `challenges.cloudflare.com` ni se descarga el script real.
-    Todos los casos de AC-CFG/AC-GUARD/AC-UI tienen al menos un test automatizado (unitario o
-    estructural/SSR) que falla si se rompe la regla.
+16. **AC-TEST-1 (R8)** Los tests nuevos de Turnstile corren en `npm run test:checkout` (y los
+    específicos de Cuenta en `npm run test:cuenta`, ambos gates del recibo) sin salida de red:
+    `verify` usa `fetchFn` inyectado; los tests de widget usan dobles de `window.turnstile` y/o del
+    cargador de script; no se llama a `challenges.cloudflare.com` ni se descarga el script real.
+    Todos los casos de AC-CFG/AC-GUARD/AC-UI/AC-CUENTA tienen al menos un test automatizado
+    (unitario o estructural/SSR) que falla si se rompe la regla.
 17. **AC-TEST-2 (sentinel HTML producción)** Existe un test automatizado en `tests/checkout/**` que
     renderiza/obtiene el HTML del slot (o del flujo que lo contiene) en modo producción y afirma:
     (a) no aparece `turnstile-dev-token` ni `turnstile-token-input`; (b) con site key usable aparece
     el contenedor del widget; (c) sin site key aparece el estado de error y no el input manual. El
     test no requiere navegador real ni red y falla si el input de dev se renderiza en producción.
+    El sentinel equivalente de las pantallas de Cuenta (registro y recuperación) es AC-CUENTA-6.
 
 ## Flujos conectados y disposición
 
@@ -276,7 +354,7 @@ Estas decisiones están cerradas por el dev; se transcriben acá para que el app
 | Checkout invitado (`/checkout/pago` → `POST /api/orders`) | **En scope**: site key runtime, widget real, estados, reset tras `CAPTCHA_FAILED`; contrato HTTP intacto. |
 | Recuperar pedidos (`/pedido/recuperar` → `POST /api/orders/recover`) | **En scope**: idéntico widget/site key, página request-time. |
 | Checkout con sesión | **Sin cambio**: no monta widget ni captcha. |
-| Cuenta registro/recuperación | **Parcial/indirecto**: comparte `verify.ts` (R2/R5); su UI `TurnstileSlot` queda fuera (D-4). |
+| Cuenta registro/recuperación | **En scope (enmienda 2026-12-14)**: UI `TurnstileSlot` migrada al widget compartido `TurnstileWidget` (+ site key runtime por prop, estados prod/dev/error, sentinel); `verify.ts` con R2/R5 sigue siendo el puerto único. Cierra D-4. |
 | `src/proxy.ts` / CSP | **Fuera**: D-3 documentada; no se edita. |
 | DB/migraciones/dinero/stock | **Sin cambios**. |
 
@@ -285,7 +363,7 @@ Estas decisiones están cerradas por el dev; se transcriben acá para que el app
 | ID | Deuda | Costo si no se cierra | Cómo se cierra |
 |---|---|---|---|
 | **D-3** | No existe CSP global; al introducir CSP hay que permitir `challenges.cloudflare.com` para el script y el widget/frame de Turnstile (y lo que corresponda a su conexión, a verificar con docs de Cloudflare en ese momento). Dependencia de **Hardening**. | Una CSP futura sin allowlist bloquea el widget y deja checkout/recover fallando cerrado en producción. | Spec/implementación de Hardening con CSP y allowlist explícita; test/verificación de carga del widget. |
-| **D-4** | El `TurnstileSlot` de Cuenta (`src/features/cuenta/components/turnstile-slot.tsx`, registro y recuperación) sigue siendo input manual; esta spec sólo migra `GuestTurnstileSlot` (checkout invitado + recover). El puerto compartido sí queda canónico/guardado. | Registro y recuperación de contraseña seguirían sin widget real en producción (mismo síntoma que checkout hoy). | Spec propia de Cuenta para widget real + site key runtime + estados prod/dev/error. |
+| **D-4** | **Cerrada por enmienda 2026-12-14:** el `TurnstileSlot` de Cuenta (`src/features/cuenta/components/turnstile-slot.tsx`, registro y recuperación) entra en el mismo ciclo usando el componente compartido `TurnstileWidget` y el mismo puerto `verify.ts` (site key `TURNSTILE_SITE_KEY` runtime por prop, guard R5, input manual sólo si `NODE_ENV !== "production"`, fail-closed). ACs medibles: AC-CUENTA-1…6. | — (cerrada; sin deuda residual de UI Turnstile en Cuenta). | Cumplida por esta spec; el sentinel de AC-CUENTA-6 verifica que en producción no aparece el input manual en registro ni recuperación. |
 | **D-5** | El script `api.js` de Cloudflare se carga desde `challenges.cloudflare.com` sin SRI fijado (no hay URL versionada/SRI verificada en el repo). | Si el CDN se compromete o cambia, el navegador ejecuta el script del proveedor; riesgo aceptado temporalmente, mitigable con SRI si Cloudflare ofrece artefacto estable. | Revisar SRI/versión en Hardening junto con D-3; si no es viable, mantener allowlist estricta y documentar el riesgo aceptado. |
 | **D-6** | Sin prueba end-to-end contra Cloudflare real (R8 prohíbe red en tests); la verificación con claves reales es manual en el entorno desplegado. | Un error de configuración del panel de Cloudflare (dominio/site key) se detecta recién en deploy. | Checklist manual de deploy: cargar `TURNSTILE_SITE_KEY`/`TURNSTILE_SECRET_KEY` reales, verificar widget en `/checkout/pago` y `/pedido/recuperar`, y confirmar éxito/failure de siteverify. |
 
@@ -301,15 +379,39 @@ Estas decisiones están cerradas por el dev; se transcriben acá para que el app
   - `specs/checkout-ui/spec.md`: aclara que el stub histórico fue reemplazado por el checkout real;
     suma la lectura server-side de site key y el widget real en checkout invitado/recuperar, y que
     en producción no hay input manual; no reabre el scope mock ni la pasarela.
-- Sin cambios en `specs/checkout-turnstile` fuera de explore/spec en este ciclo (no hay design,
-  tasks ni apply todavía).
+- Sin apply todavía: este ciclo agrega `design.md` y `tasks.md` a `specs/checkout-turnstile/`.
+
+## Enmienda 2026-12-14 — alcance Cuenta (cierra D-4)
+
+> Autorizada por escrito por el dev en la misma sesión (solo `specs/**`, sin `src/**` ni apply).
+> Re-sello de este spec y de `specs/cuenta/spec.md` autorizado con `sdd-gate` + `read-proof` en verde.
+
+- **Qué cambia:** se incluye `src/features/cuenta/components/turnstile-slot.tsx` (registro y
+  recuperación de contraseña) en el mismo ciclo, usando el **mismo** componente compartido
+  `TurnstileWidget` en `src/components/turnstile/**` y el **mismo** puerto compartido
+  `src/features/checkout/lib/turnstile/verify.ts`. Aplica R1 (site key `TURNSTILE_SITE_KEY` en
+  runtime vía prop desde `/register` y `/recuperar-contrasena`, request-time con `connection()`),
+  R4 (input manual sólo si `NODE_ENV !== "production"`), R5/R6 (guard de claves de prueba y
+  fail-closed con error claro y submit deshabilitado) y R8 (tests sin red real).
+- **Paths:** se actualizó `## Paths en scope` con los globs de `src/components/turnstile/**`,
+  `src/features/cuenta/components/turnstile-slot.tsx`,
+  `src/features/cuenta/components/password-reset-form.tsx`,
+  `src/features/auth-pages/components/register-form.tsx`, `src/app/(auth)/register/page.tsx`,
+  `src/app/(auth)/recuperar-contrasena/page.tsx`, `tests/cuenta/**` y `specs/cuenta/spec.md`.
+- **ACs nuevos:** AC-CUENTA-1…AC-CUENTA-6 (widget único, site key runtime en Cuenta, estados
+  producción/no-producción, lifecycle y `CAPTCHA_FAILED`, sentinel productivo de registro y
+  recuperación). AC-UI-4/AC-UI-5 y AC-TEST-1/2 se alinean para cubrir también Cuenta.
+- **Deuda:** D-4 queda **cerrada**; permanecen D-3 (CSP), D-5 (SRI) y D-6 (validación manual contra
+  Cloudflare real en deploy).
+- **Regla del pedido incompleto:** no queda deuda nueva; no hay cambios de contrato público ni de
+  base de datos.
 
 ## Aprobación
 
-Checkpoint de aprobación: **PENDIENTE de sello del dev** (`Aprobado por dev` se agrega sólo al sellar
-con `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/checkout-turnstile`).
+Checkpoint de aprobación: sello vigente re-emitido por autorización escrita del dev (enmienda
+2026-12-14) con `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/checkout-turnstile`.
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: 2026-12-14 sha256:bdba22ee778f
+Aprobado por dev: 2026-12-14 sha256:8f86ea923d8d
