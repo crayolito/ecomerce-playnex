@@ -49,6 +49,7 @@
     "mutation:google": "node node_modules/@stryker-mutator/core/bin/stryker.js run stryker.google.config.json",
     "test:pagos": "node scripts/run-pagos-tests.mjs",
     "test:storefront": "node scripts/run-storefront-tests.mjs",
+    "test:home-editable": "node scripts/run-home-editable-tests.mjs",
     "mutation:storefront": "node scripts/run-storefront-mutation.mjs",
     "mutation:checkout": "node scripts/run-checkout-mutation.mjs",
     "mutation:pagos": "node scripts/run-pagos-mutation.mjs",
