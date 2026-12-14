@@ -37,7 +37,7 @@ function nonEmptyEnv(value: string | undefined): string | null {
 }
 
 export function readCloudinaryUploadConfig(
-  env: NodeJS.ProcessEnv = process.env,
+  env: Record<string, string | undefined> = process.env,
 ): CloudinaryUploadConfig | null {
   const cloudName = nonEmptyEnv(env.CLOUDINARY_CLOUD_NAME);
   const apiKey = nonEmptyEnv(env.CLOUDINARY_API_KEY);

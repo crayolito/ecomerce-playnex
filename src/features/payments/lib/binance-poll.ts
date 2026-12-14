@@ -2,7 +2,7 @@ import "server-only";
 import type { Pool, PoolClient } from "pg";
 import { applyBinanceQueryToPayment } from "./binance-apply-query";
 import type { EnvLike } from "./binance-config";
-import { loadBinancePayConfig } from "./binance-config";
+import { getCachedPaymentCredentials } from "../application/payment-credentials-cache";
 import { createBinancePayClient } from "./binance-client";
 import type { BinanceQueryOrderResult } from "./binance-client";
 
@@ -26,8 +26,12 @@ export async function pollPendingBinancePayments(input: {
   limit?: number;
   queryOrder?: (providerRef: string) => Promise<BinanceQueryOrderResult>;
 }): Promise<BinancePollResult> {
-  const config = loadBinancePayConfig(input.env ?? process.env);
-  if (!config) {
+  const resolved = await getCachedPaymentCredentials("binance_pay", {
+    db: input.db,
+    env: input.env ?? process.env,
+  });
+  const config = resolved.values;
+  if (!config || resolved.source === "unavailable") {
     return { scanned: 0, confirmed: 0, skipped: 0 };
   }
 

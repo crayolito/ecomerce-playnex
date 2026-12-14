@@ -2,12 +2,20 @@ import "server-only";
 import type { Pool, PoolClient } from "pg";
 import { PAYMENT_METHOD_DISABLED, START_PAYMENT_FAILED } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
+import { readCloudinaryUploadConfig } from "../../../lib/cloudinary/sign-upload";
 import type {
   StartPaymentCommand,
   StartPaymentPort,
   StartPaymentResult,
 } from "../../checkout/lib/ports";
-import { type EnvLike, loadBinancePayConfig } from "./binance-config";
+import { getCachedPaymentCredentials } from "../application/payment-credentials-cache";
+import type { ResolvedPaymentMethodCredentials } from "../application/resolve-payment-credentials";
+import {
+  isPaymentMethodAvailable,
+  resolveCheckoutMode,
+  type PaymentCheckoutMode,
+} from "../domain/method-registry";
+import { type EnvLike } from "./binance-config";
 import { createBinancePayClient } from "./binance-client";
 import { createPayment } from "./create-payment";
 import { ManualQrBobAdapter } from "./qr-bob";
@@ -17,9 +25,100 @@ export type StartPaymentDeps = {
   env?: EnvLike;
 };
 
+export type FixedQrSnapshot = {
+  mode: "fixed_qr";
+  qrVersionId: string;
+  version: number;
+  publicId: string;
+  format: string;
+  sha256: string;
+};
+
+export type BinanceCheckoutAvailability = {
+  mode: PaymentCheckoutMode;
+  available: boolean;
+  fixedQr: FixedQrSnapshot | null;
+  resolvedCredentials: ResolvedPaymentMethodCredentials | null;
+};
+
+type PublishedQrRow = {
+  id: string;
+  version: number;
+  public_id: string;
+  format: string;
+  sha256: string;
+};
+
+async function loadPublishedFixedQr(
+  db: PoolClient,
+): Promise<FixedQrSnapshot | null> {
+  const result = await db.query<PublishedQrRow>(
+    `SELECT id, version, public_id, format, encode(sha256, 'hex') AS sha256
+       FROM payment_qr_versions
+      WHERE method_code = 'binance_pay' AND status = 'published'
+      ORDER BY version DESC
+      LIMIT 1`,
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    mode: "fixed_qr",
+    qrVersionId: row.id,
+    version: row.version,
+    publicId: row.public_id,
+    format: row.format,
+    sha256: row.sha256,
+  };
+}
+
+/**
+ * Disponibilidad E1/AC-PC-21 de binance_pay según modo:
+ * - fixed_qr: QR published+verificado y Cloudinary configurado; no lee credenciales.
+ * - api: juego completo de credenciales resueltas (DB/env); keyring roto → disabled.
+ */
+export async function resolveBinancePayCheckoutAvailability(
+  db: PoolClient,
+  env: EnvLike = process.env,
+  opts: { mode?: PaymentCheckoutMode } = {},
+): Promise<BinanceCheckoutAvailability> {
+  const mode =
+    opts.mode ?? resolveCheckoutMode("binance_pay", env) ?? "fixed_qr";
+
+  if (mode === "fixed_qr") {
+    const fixedQr = await loadPublishedFixedQr(db);
+    const cloudinaryConfigured = readCloudinaryUploadConfig(env) !== null;
+    const available = isPaymentMethodAvailable({
+      methodCode: "binance_pay",
+      mode,
+      qrPublishedVerified: fixedQr !== null,
+      cloudinaryConfigured,
+      completeCredentials: false,
+    });
+    return { mode, available, fixedQr, resolvedCredentials: null };
+  }
+
+  const resolvedCredentials = await getCachedPaymentCredentials("binance_pay", {
+    db,
+    env,
+  });
+  const complete =
+    resolvedCredentials.values !== null &&
+    (resolvedCredentials.source === "database" ||
+      resolvedCredentials.source === "environment");
+  const available = isPaymentMethodAvailable({
+    methodCode: "binance_pay",
+    mode,
+    qrPublishedVerified: false,
+    cloudinaryConfigured: false,
+    completeCredentials: complete,
+  });
+  return { mode, available, fixedQr: null, resolvedCredentials };
+}
+
 /**
  * Adaptador real de StartPaymentPort.
- * Binance: solo si env completo; sin credenciales → método disabled, no stub PAID.
+ * Binance fixed_qr: sin llamada a API; adjunta snapshot del QR publicado.
+ * Binance api: apagado por defecto; exige credenciales completas.
  */
 export function createStartPaymentPort(deps: StartPaymentDeps): StartPaymentPort {
   return {
@@ -52,17 +151,17 @@ export async function startPaymentInTx(
   command: StartPaymentCommand,
   env: EnvLike = process.env,
 ): Promise<StartPaymentResult> {
+  let binanceAvailability: BinanceCheckoutAvailability | null = null;
   if (command.methodCode === "binance_pay") {
-    const config = loadBinancePayConfig(env);
-    if (!config) {
-      await client.query(
-        `UPDATE payment_methods SET is_enabled = false WHERE code = 'binance_pay'`,
-      );
+    binanceAvailability = await resolveBinancePayCheckoutAvailability(client, env);
+    const enabled = binanceAvailability.available;
+    await client.query(
+      `UPDATE payment_methods SET is_enabled = $1 WHERE code = 'binance_pay'`,
+      [enabled],
+    );
+    if (!enabled) {
       return { ok: false, code: PAYMENT_METHOD_DISABLED, retryable: false };
     }
-    await client.query(
-      `UPDATE payment_methods SET is_enabled = true WHERE code = 'binance_pay'`,
-    );
   }
 
   try {
@@ -77,7 +176,26 @@ export async function startPaymentInTx(
     });
 
     if (command.methodCode === "binance_pay") {
-      const config = loadBinancePayConfig(env);
+      // fixed_qr: no se llama a la API de Binance; snapshot del QR publicado en
+      // la misma TX para que el pedido conserve la versión iniciada (AC-PC-19).
+      if (binanceAvailability?.mode === "fixed_qr") {
+        const snapshot = binanceAvailability.fixedQr;
+        if (!snapshot) {
+          return { ok: false, code: PAYMENT_METHOD_DISABLED, retryable: false };
+        }
+        await client.query(
+          `UPDATE payments
+           SET raw_confirmation = $2::jsonb,
+               provider_ref = NULL,
+               checkout_url = NULL,
+               updated_at = now()
+           WHERE id = $1`,
+          [payment.paymentId, JSON.stringify(snapshot)],
+        );
+        return { ok: true, providerRef: null };
+      }
+
+      const config = binanceAvailability?.resolvedCredentials?.values ?? null;
       if (!config) {
         return { ok: false, code: PAYMENT_METHOD_DISABLED, retryable: false };
       }
