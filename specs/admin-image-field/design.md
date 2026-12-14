@@ -398,5 +398,11 @@ Contrato para las actions de los hosts al **guardar**:
 - **CSP futura:** `img-src` con URL externas arbitrarias y el `style` inline del progreso obligan a decisiones en F5; documentado en §8.4.
 - **Persistencia de external/alt:** fuera de este componente; cada adopción define migraciones aditivas y actualiza el render del storefront (`resolveCover`, consultas, PDP/tarjetas/home) con fallback de dead link; no se hace en esta spec.
 
+## Decisiones 2026-12-14 (dev)
+
+- **Q1 — Modo por superficie:** catálogo (productos y categorías) en v1 usa `mode="cloudinary-only"`; home y páginas usan `mode="upload-or-url"` ("subir o URL"). El componente soporta ambos modos; la adopción real en cada pantalla es posterior (enmiendas de adopción) y no forma parte de este apply.
+- **Q2 — `alt` obligatorio configurable:** `requireAlt` es parámetro del componente (`requireAlt?: boolean`, default `true`). Obligatorio en home, páginas y QR de pago; en producto y categoría se usa el nombre como respaldo (el host podrá pasar `requireAlt={false}` y persistir el fallback).
+- **Q3 — CSP futura (entrada para Hardening de seguridad web):** el componente no depende de la CSP. La recomendación para ese ciclo es `img-src 'self' data: https:` (una política más estricta rompería las imágenes externas del home y la vista previa del admin); el QR de pago queda protegido por la regla **Cloudinary-only** de la aplicación, no por la CSP. Reevaluar también `blob:` de la preview local y el `style` inline de la barra de progreso según §8.4.
+
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
