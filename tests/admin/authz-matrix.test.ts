@@ -40,6 +40,8 @@ const AUTHZ_MATRIX: ReadonlySet<string> = new Set([
   "setCustomerStatusAction", "setCustomerResellerAction",
   "publishTemplateAction", "resetTemplateAction", "readVersionAction",
   "restoreTemplateVersionAction", "sendTestEmailAction",
+  "getHomeEditorData", "searchHomeProducts", "saveHomeDraft",
+  "publishHome", "restoreHomeVersion", "signHomeImageUpload",
 ]);
 
 function exportedActionNames(): string[] {
