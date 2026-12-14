@@ -230,3 +230,14 @@ export function AdminSuppliersIcon({ className }: IconProps) {
     </svg>
   );
 }
+
+export function AdminPagesIcon({ className }: IconProps) {
+  return (
+    <svg {...base(className)}>
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M14 3v4h4" />
+      <path d="M9 12h6" />
+      <path d="M9 16h6" />
+    </svg>
+  );
+}
