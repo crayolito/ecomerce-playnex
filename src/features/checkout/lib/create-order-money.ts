@@ -64,6 +64,7 @@ export function applyDiscountPct(amount: string, pct: string): string {
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(pct);
   if (!match) throw new Error("applyDiscountPct: porcentaje inválido");
   const basisPoints = Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+  // Stryker disable next-line ConditionalExpression: `basisPoints < 0` es equivalente — el regex solo admite dígitos, así que basisPoints nunca es negativo (guarda defensiva inalcanzable).
   if (basisPoints < 0 || basisPoints >= 10_000) throw new Error("applyDiscountPct: porcentaje fuera de rango");
   if (basisPoints === 0) return amount;
   // factor = (10000 - bps) / 10000, expresado como decimal de 4 cifras (sin flotantes).

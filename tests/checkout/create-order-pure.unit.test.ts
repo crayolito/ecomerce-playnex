@@ -36,11 +36,22 @@ import { BusinessError } from "../../src/lib/errors/problem.ts";
 test("applyDiscountPct: 0 no cambia, 12.25% exacto y redondeo al centavo hacia arriba", () => {
   assert.equal(applyDiscountPct("100.00", "0"), "100.00");
   assert.equal(applyDiscountPct("100.00", "0.00"), "100.00");
+  // pct 0 cortocircuita y devuelve `amount` tal cual (no reformatea ni valida con aritmética).
+  assert.equal(applyDiscountPct("100", "0"), "100");
+  assert.equal(applyDiscountPct("7.5", "0.0"), "7.5");
   assert.equal(applyDiscountPct("100.00", "12.25"), "87.75");
   assert.equal(applyDiscountPct("10.00", "33.33"), "6.67"); // 6.667 → 6.67
   assert.equal(applyDiscountPct("0.01", "50"), "0.01"); // 0.005 → 0.01
+  // Bordes de rango y redondeo hacia arriba al centavo.
+  assert.equal(applyDiscountPct("100.00", "99.99"), "0.01"); // 0.0001 → 0.01
+  assert.equal(applyDiscountPct("100.00", "0.01"), "99.99");
+  assert.equal(applyDiscountPct("0.01", "0.01"), "0.01"); // 0.009999 → 0.01
   assert.throws(() => applyDiscountPct("10.00", "100"), /fuera de rango/);
+  assert.throws(() => applyDiscountPct("10.00", "100.00"), /fuera de rango/);
+  assert.throws(() => applyDiscountPct("10.00", "999.99"), /fuera de rango/);
   assert.throws(() => applyDiscountPct("10.00", "abc"), /inválido/);
+  assert.throws(() => applyDiscountPct("10.00", "-1"), /inválido/);
+  assert.throws(() => applyDiscountPct("10.00", "1.234"), /inválido/);
 });
 
 test("isStoreCurrency solo BOB|USD", () => {
