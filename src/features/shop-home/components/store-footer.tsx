@@ -1,98 +1,307 @@
 import Image from "next/image";
 import Link from "next/link";
-import type { FooterLinkGroup } from "../../../../data/shop-home.types";
 import { WordMark } from "@/components/word-mark";
+import { whatsappHrefFromSetting } from "@/lib/support/contact";
+import { getShopLegalLinks } from "../data/legal";
+import { safePublicHref } from "../lib/safe-href";
 
-type StoreFooterProps = {
-  description: string;
-  groups: FooterLinkGroup[];
-  copyright: string;
+export type StoreFooterLogo = {
+  src: string;
+  width: number;
+  height: number;
+  alt?: string;
 };
 
-export function StoreFooter({
+export type StoreFooterLink = {
+  label: string;
+  href: string | null;
+  external?: boolean;
+  rel?: "noopener noreferrer";
+};
+
+export type StoreFooterGroup = {
+  title: string;
+  links: readonly StoreFooterLink[];
+};
+
+export type StoreFooterSocialNetwork =
+  | "instagram"
+  | "x"
+  | "youtube"
+  | "facebook"
+  | "tiktok";
+
+export type StoreFooterSocial = {
+  network: StoreFooterSocialNetwork;
+  label: string;
+  url: string | null;
+};
+
+export type StoreFooterLegalLink = {
+  slug?: string;
+  label: string;
+  href: string;
+};
+
+export type StoreFooterProps = {
+  logo?: StoreFooterLogo | null;
+  description: string;
+  groups: readonly StoreFooterGroup[];
+  socials?: readonly StoreFooterSocial[];
+  copyright: string;
+  /** Acepta `https://wa.me/<dígitos>` o un número E.164 crudo; `null` oculta. */
+  supportWhatsapp?: string | null;
+  legalLinks?: readonly StoreFooterLegalLink[];
+  currentYear?: number;
+};
+
+const FALLBACK_LOGO_SRC = "/brand/logo.jpeg";
+const LEGAL_GROUP_TITLE = "Legal";
+
+function normalizeWhatsappHref(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const direct = safePublicHref(value);
+  if (direct && direct.startsWith("https://wa.me/")) return direct;
+  return whatsappHrefFromSetting(value);
+}
+
+function buildFooterGroups(
+  groups: readonly StoreFooterGroup[],
+  legalLinks: readonly StoreFooterLegalLink[],
+): StoreFooterGroup[] {
+  const visibleGroups: StoreFooterGroup[] = [];
+  for (const group of groups) {
+    const links = group.links.filter(
+      (link) => link.label.trim().length > 0,
+    );
+    if (links.length > 0) {
+      visibleGroups.push({ title: group.title, links });
+    }
+  }
+
+  const existingHrefs = new Set<string>();
+  const existingLabels = new Set<string>();
+  for (const group of visibleGroups) {
+    for (const link of group.links) {
+      existingLabels.add(link.label.trim().toLowerCase());
+      if (link.href) existingHrefs.add(link.href);
+    }
+  }
+  const extras = legalLinks.filter((link) => {
+    if (link.label.trim().length === 0) return false;
+    if (!safePublicHref(link.href)) return false;
+    return (
+      !existingHrefs.has(link.href) &&
+      !existingLabels.has(link.label.trim().toLowerCase())
+    );
+  });
+  if (extras.length === 0) return visibleGroups;
+
+  const legalLinksNormalized: StoreFooterLink[] = extras.map((link) => ({
+    label: link.label,
+    href: link.href,
+    external: false,
+  }));
+  const legalGroup = visibleGroups.find(
+    (group) => group.title.trim().toLowerCase() === LEGAL_GROUP_TITLE.toLowerCase(),
+  );
+  if (legalGroup) {
+    legalGroup.links = [...legalGroup.links, ...legalLinksNormalized];
+  } else {
+    visibleGroups.push({ title: LEGAL_GROUP_TITLE, links: legalLinksNormalized });
+  }
+  return visibleGroups;
+}
+
+/**
+ * Vista pura del footer (renderizable en tests/preview). `StoreFooter` inyecta
+ * los links legales desde `getPublishedLegalLinks()` vía el adaptador T-06.
+ */
+export function StoreFooterView({
+  logo = null,
   description,
   groups,
+  socials = [],
   copyright,
+  supportWhatsapp = null,
+  legalLinks = [],
+  currentYear = new Date().getFullYear(),
 }: StoreFooterProps) {
+  const resolvedGroups = buildFooterGroups(groups, legalLinks);
+  const logoSrc = safePublicHref(logo?.src) ?? FALLBACK_LOGO_SRC;
+  const logoWidth = logo && logo.width > 0 ? logo.width : 48;
+  const logoHeight = logo && logo.height > 0 ? logo.height : 48;
+  const logoAlt = logo?.alt ?? "PlayNexStore";
+  const whatsappHref = normalizeWhatsappHref(supportWhatsapp);
+  const copyrightText = copyright.replaceAll("{year}", String(currentYear));
+
   return (
     <footer className="border-t border-surface bg-surface">
-      <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.2fr_2fr]">
-        <div className="space-y-4">
+      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.2fr_2fr]">
+        <div className="min-w-0 space-y-4">
           <Link
             href="/"
             className="inline-flex items-center gap-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             <Image
-              src="/brand/logo.jpeg"
-              alt="PlayNexStore"
-              width={48}
-              height={48}
+              src={logoSrc}
+              alt={logoAlt}
+              width={logoWidth}
+              height={logoHeight}
+              unoptimized
+              data-testid="footer-logo"
               className="h-12 w-12 object-contain"
             />
             <WordMark />
           </Link>
-          <p className="max-w-sm text-sm text-muted">{description}</p>
-          <ul className="flex items-center gap-2" aria-label="Redes sociales">
-            <li>
-              <a
-                href="#"
-                aria-label="Instagram de PlayNexStore"
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-              >
-                <InstagramIcon />
-              </a>
-            </li>
-            <li>
-              <a
-                href="#"
-                aria-label="X de PlayNexStore"
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-              >
-                <XIcon />
-              </a>
-            </li>
-            <li>
-              <a
-                href="#"
-                aria-label="YouTube de PlayNexStore"
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-              >
-                <YouTubeIcon />
-              </a>
-            </li>
-          </ul>
+          <p className="max-w-sm break-words text-sm text-muted">
+            {description}
+          </p>
+          {whatsappHref ? (
+            <a
+              href={whatsappHref}
+              data-testid="footer-whatsapp"
+              aria-label="Soporte por WhatsApp"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            >
+              <WhatsAppIcon />
+              <span>WhatsApp</span>
+            </a>
+          ) : null}
+          {socials.length > 0 ? (
+            <ul className="flex flex-wrap items-center gap-2" aria-label="Redes sociales">
+              {socials.map((social) => {
+                const socialHref = safePublicHref(social.url);
+                const label = `${social.label} de PlayNexStore`;
+                const iconClass =
+                  "inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
+                return (
+                  <li key={social.network}>
+                    {socialHref ? (
+                      <a
+                        href={socialHref}
+                        aria-label={label}
+                        rel="noopener noreferrer"
+                        className={iconClass}
+                      >
+                        <SocialIcon network={social.network} />
+                      </a>
+                    ) : (
+                      <span
+                        role="img"
+                        aria-label={label}
+                        data-testid={`footer-social-${social.network}`}
+                        className={iconClass}
+                      >
+                        <SocialIcon network={social.network} />
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
         </div>
 
-        <div className="grid grid-cols-1 gap-8 sm:grid-cols-3">
-          {groups.map((group) => (
-            <nav key={group.title} aria-label={group.title}>
-              <h2 className="mb-3 text-sm font-semibold text-text">
-                {group.title}
-              </h2>
-              <ul className="space-y-2">
-                {group.links.map((link) => (
-                  <li key={link.label}>
-                    <a
-                      href={link.href}
-                      className="inline-flex min-h-11 items-center text-sm text-muted transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-                    >
-                      {link.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          ))}
-        </div>
+        {resolvedGroups.length > 0 ? (
+          <div className="grid min-w-0 grid-cols-1 gap-8 sm:grid-cols-3">
+            {resolvedGroups.map((group) => (
+              <nav key={group.title} aria-label={group.title} className="min-w-0">
+                <h2 className="mb-3 text-sm font-semibold text-text">
+                  {group.title}
+                </h2>
+                <ul className="space-y-2">
+                  {group.links.map((link, index) => {
+                    const href = link.href ? safePublicHref(link.href) : null;
+                    const external =
+                      href !== null &&
+                      (link.external === true ||
+                        href.startsWith("https://"));
+                    const linkClass =
+                      "inline-flex min-h-11 max-w-full items-center break-words text-sm text-muted transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
+                    return (
+                      <li key={`${group.title}-${link.label}-${index}`} className="min-w-0">
+                        {href === null ? (
+                          <span
+                            data-testid="footer-link-text"
+                            className={linkClass}
+                          >
+                            {link.label}
+                          </span>
+                        ) : external ? (
+                          <a
+                            href={href}
+                            rel={link.rel ?? "noopener noreferrer"}
+                            className={linkClass}
+                          >
+                            {link.label}
+                          </a>
+                        ) : (
+                          <Link href={href} className={linkClass}>
+                            {link.label}
+                          </Link>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </nav>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       <div className="border-t border-bg">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <WordMark sizeClassName="text-sm font-semibold tracking-tight" />
-          <p className="text-xs text-muted">{copyright}</p>
+          <p className="min-w-0 break-words text-xs text-muted">
+            {copyrightText}
+          </p>
         </div>
       </div>
     </footer>
+  );
+}
+
+/** Footer real: agrega los links legales publicados desde el adaptador compartido. */
+export async function StoreFooter(props: StoreFooterProps) {
+  const legalLinks =
+    props.legalLinks ?? (await getShopLegalLinks()).links;
+  return <StoreFooterView {...props} legalLinks={legalLinks} />;
+}
+
+function SocialIcon({ network }: { network: StoreFooterSocialNetwork }) {
+  switch (network) {
+    case "instagram":
+      return <InstagramIcon />;
+    case "x":
+      return <XIcon />;
+    case "youtube":
+      return <YouTubeIcon />;
+    case "facebook":
+      return <FacebookIcon />;
+    case "tiktok":
+      return <TikTokIcon />;
+  }
+}
+
+function WhatsAppIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L4 20l1.2-4.2A8.5 8.5 0 1 1 21 11.5z" />
+      <path d="M9 9.5c0 3 2.5 5.5 5.5 5.5" />
+    </svg>
   );
 }
 
@@ -151,6 +360,43 @@ function YouTubeIcon() {
     >
       <rect x="2" y="6" width="20" height="12" rx="3" />
       <path d="M10 9l6 3-6 3V9z" />
+    </svg>
+  );
+}
+
+function FacebookIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M14 8h3V4h-3a5 5 0 0 0-5 5v2H6v4h3v7h4v-7h3l1-4h-4V9a1 1 0 0 1 1-1z" />
+    </svg>
+  );
+}
+
+function TikTokIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M14 4v10.5a3.5 3.5 0 1 1-3-3.46" />
+      <path d="M14 4c.7 2 2 3.3 4 3.8V11c-1.6-.1-3-.5-4-1.2" />
     </svg>
   );
 }
