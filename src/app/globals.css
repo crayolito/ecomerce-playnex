@@ -7,9 +7,11 @@
   --color-text: #FFFFFF;
   --color-muted: #94aeb8;
   --color-action: #2563EB;
+  --color-action-text: #2782f1;
   --color-success: #34d399;
   --color-warning: #fbbf24;
   --color-danger: #f87171;
+  --font-site: var(--font-sora);
   /* Elevación — 3 niveles (offset + blur, sin halo de color) */
   --elevation-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
   --elevation-md: 0 4px 14px rgba(0, 0, 0, 0.42);
@@ -23,10 +25,11 @@
   --color-text: var(--color-text);
   --color-muted: var(--color-muted);
   --color-action: var(--color-action);
+  --color-action-text: var(--color-action-text);
   --color-success: var(--color-success);
   --color-warning: var(--color-warning);
   --color-danger: var(--color-danger);
-  --font-sans: var(--font-sora);
+  --font-sans: var(--font-site);
   --shadow-elevate-sm: var(--elevation-sm);
   --shadow-elevate-md: var(--elevation-md);
   --shadow-elevate-lg: var(--elevation-lg);
