@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { deriveActionText } from "../../src/lib/theme/derive-action-text.ts";
 import {
@@ -137,4 +138,91 @@ test("C5/AC-16: dos fallos ⇒ dos lecturas, dos logs y default (null) sin cache
     assert.ok(String(call.fields.correlationId).length > 0);
   }
   assert.notEqual(calls[0]?.fields.correlationId, calls[1]?.fields.correlationId);
+});
+
+const SRC_DIR = new URL("../../src/", import.meta.url);
+const ACTIONS_FILE = new URL("features/admin/actions/theme.ts", SRC_DIR);
+const APPLICATION_FILE = new URL("features/admin/application/theme.ts", SRC_DIR);
+const DATA_FILE = new URL("features/admin/data/theme.ts", SRC_DIR);
+const LAYOUT_FILE = new URL("app/layout.tsx", SRC_DIR);
+
+function readSource(url: URL): string {
+  return readFileSync(url, "utf8");
+}
+
+function exportedAsyncFunctionBlock(source: string, name: string): string {
+  const start = source.indexOf(`export async function ${name}`);
+  assert.ok(start >= 0, `falta ${name}`);
+  const next = source.indexOf("\nexport ", start + 1);
+  return source.slice(start, next < 0 ? undefined : next);
+}
+
+function listFilesRecursive(dir: URL, suffix = ".ts"): URL[] {
+  const out: URL[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const child = new URL(entry.name, dir);
+    if (entry.isDirectory()) out.push(...listFilesRecursive(new URL(`${entry.name}/`, dir), suffix));
+    else if (entry.name.endsWith(suffix) || entry.name.endsWith(".tsx")) out.push(child);
+  }
+  return out;
+}
+
+test("F4: SITE_THEME_TAG literal site:theme", () => {
+  const source = readSource(new URL("lib/theme/cache-tag.ts", SRC_DIR));
+  assert.match(source, /export const SITE_THEME_TAG = "site:theme"/);
+});
+
+test("F4: las 3 mutaciones llaman revalidateTag(SITE_THEME_TAG, { expire: 0 }) después del result ok; la aplicación no invalida", () => {
+  const actions = readSource(ACTIONS_FILE);
+  const calls = actions.match(/revalidateTag\(SITE_THEME_TAG,\s*\{\s*expire:\s*0\s*\}\)/g) ?? [];
+  assert.equal(calls.length, 3);
+  for (const [action, fn] of [
+    ["publishSiteThemeAction", "publishSiteTheme"],
+    ["restoreSiteThemeAction", "restoreSiteTheme"],
+    ["resetSiteThemeAction", "resetSiteTheme"],
+  ] as const) {
+    const block = exportedAsyncFunctionBlock(actions, action);
+    const callIdx = block.indexOf("revalidateTag(SITE_THEME_TAG, { expire: 0 })");
+    assert.ok(callIdx > 0, `${action} debe invalidar`);
+    const resultIdx = block.indexOf(`await ${fn}(`);
+    const okIdx = block.indexOf("if (result.ok)");
+    assert.ok(resultIdx > 0 && okIdx > resultIdx, `${action}: orden await → if (result.ok)`);
+    assert.ok(callIdx > okIdx, `${action}: invalidar solo tras result.ok`);
+  }
+  for (const readAction of ["readSiteThemeAction", "listSiteThemeVersionsAction"]) {
+    const block = exportedAsyncFunctionBlock(actions, readAction);
+    assert.doesNotMatch(block, /revalidateTag/);
+  }
+  assert.doesNotMatch(readSource(APPLICATION_FILE), /revalidateTag/);
+  assert.doesNotMatch(readSource(DATA_FILE), /revalidateTag/);
+});
+
+test("F4/AC-26: la feature no aplica tema con JS de cliente ni inyecta HTML/CSS crudo", () => {
+  const featureFiles: URL[] = [
+    ...listFilesRecursive(new URL("lib/theme/", SRC_DIR)),
+    new URL("features/admin/data/theme.ts", SRC_DIR),
+    new URL("features/admin/application/theme.ts", SRC_DIR),
+    new URL("features/admin/actions/theme.ts", SRC_DIR),
+    LAYOUT_FILE,
+  ];
+  const adminComponents = new URL("features/admin/components/", SRC_DIR);
+  for (const file of listFilesRecursive(adminComponents)) {
+    if (/theme/i.test(file.pathname)) featureFiles.push(file);
+  }
+  for (const file of featureFiles) {
+    const source = readSource(file);
+    const tag = file.pathname.slice(SRC_DIR.pathname.length);
+    assert.doesNotMatch(source, /documentElement\.style/, `${tag}: documentElement.style`);
+    assert.doesNotMatch(source, /document\.body\.style/, `${tag}: document.body.style`);
+    assert.doesNotMatch(source, /setProperty\(\s*["'`]--color/, `${tag}: setProperty(--color)`);
+    assert.doesNotMatch(source, /dangerouslySetInnerHTML/, `${tag}: dangerouslySetInnerHTML`);
+    assert.doesNotMatch(source, /<style[\s>]/, `${tag}: <style crudo`);
+  }
+  // En todo src solo se prohíbe manipular custom properties de color o el root desde JS.
+  for (const file of listFilesRecursive(SRC_DIR)) {
+    const source = readSource(file);
+    const tag = file.pathname.slice(SRC_DIR.pathname.length);
+    assert.doesNotMatch(source, /documentElement\.style/, `${tag}: documentElement.style`);
+    assert.doesNotMatch(source, /setProperty\(\s*["'`]--color/, `${tag}: setProperty(--color)`);
+  }
 });
