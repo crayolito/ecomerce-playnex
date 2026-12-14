@@ -12,6 +12,7 @@ import {
   AdminInventoryIcon,
   AdminOrdersIcon,
   AdminPagesIcon,
+  AdminPaymentsIcon,
   AdminProductsIcon,
   AdminSettingsIcon,
   AdminSuppliersIcon,
@@ -102,6 +103,12 @@ const NAV_ITEMS: NavItem[] = [
     label: "Configuración",
     href: "/admin/configuracion",
     icon: <AdminSettingsIcon className="h-5 w-5" />,
+  },
+  {
+    id: "pagos",
+    label: "Configuración de pagos",
+    href: "/admin/configuracion/pagos",
+    icon: <AdminPaymentsIcon className="h-5 w-5" />,
   },
 ];
 

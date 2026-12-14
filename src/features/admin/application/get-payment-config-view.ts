@@ -37,6 +37,8 @@ export type PaymentConfigFieldView = {
   updatedAt: string | null;
   updatedBy: string | null;
   source: PaymentCredentialSource;
+  /** Versión optimista para `savePaymentCredential` (0 si no hay fila en DB). */
+  version: number;
 };
 
 export type PaymentConfigMethodView = {
@@ -92,6 +94,7 @@ function buildFieldsFromDatabase(
       updatedAt: row?.updatedAt ?? null,
       updatedBy: row?.updatedBy ?? null,
       source: "database" as const,
+      version: row?.version ?? 0,
     };
   });
 }
@@ -112,6 +115,7 @@ function buildFieldsUnavailable(
       updatedAt: row?.updatedAt ?? null,
       updatedBy: row?.updatedBy ?? null,
       source: "unavailable" as const,
+      version: row?.version ?? 0,
     };
   });
 }
@@ -120,11 +124,14 @@ function buildFieldsFromEnv(
   fields: readonly CredentialFieldSchema[],
   env: EnvLike,
   methodSource: PaymentCredentialSource,
+  rows: StoredCredentialRow[] = [],
 ): PaymentConfigFieldView[] {
+  const rowByField = new Map(rows.map((row) => [row.fieldKey, row]));
   return fields.map((field) => {
     const raw = field.envVar ? env[field.envVar] : undefined;
     const value = typeof raw === "string" ? raw.trim() : "";
     const configured = value.length > 0;
+    const row = rowByField.get(field.fieldKey);
     return {
       fieldKey: field.fieldKey,
       label: field.label,
@@ -134,6 +141,8 @@ function buildFieldsFromEnv(
       updatedAt: null,
       updatedBy: null,
       source: configured ? "environment" : methodSource === "unavailable" ? "unavailable" : "missing",
+      // La versión sale de la fila DB si existe; 0 permite crear la primera.
+      version: row?.version ?? 0,
     };
   });
 }
@@ -181,13 +190,13 @@ async function resolveMethodCredentials(input: {
     const source: PaymentCredentialSource = complete ? "environment" : "missing";
     return {
       source,
-      fields: buildFieldsFromEnv(input.fields, input.env, source),
+      fields: buildFieldsFromEnv(input.fields, input.env, source, rows),
     };
   }
 
   return {
     source: "missing",
-    fields: buildFieldsFromEnv(input.fields, input.env, "missing"),
+    fields: buildFieldsFromEnv(input.fields, input.env, "missing", rows),
   };
 }
 
