@@ -38,8 +38,9 @@ if (!existsSync(CFG_PATH)) {
 }
 const CFG = JSON.parse(readFileSync(CFG_PATH, "utf8"));
 
+const MAX_COMMAND_BUFFER = 16 * 1024 * 1024;
 function sh(cmd, input) {
-  return lf(execSync(cmd, { cwd: ROOT, encoding: "utf8", input, stdio: ["pipe", "pipe", "ignore"] })).trim();
+  return lf(execSync(cmd, { cwd: ROOT, encoding: "utf8", input, stdio: ["pipe", "pipe", "ignore"], maxBuffer: MAX_COMMAND_BUFFER })).trim();
 }
 const lf = (s) => s.replace(/\r\n?/g, "\n"); // Windows/CRLF: los regex con ^ $ y \n asumen LF
 const read = (p) => lf(readFileSync(p, "utf8"));

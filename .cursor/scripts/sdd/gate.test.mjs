@@ -224,3 +224,39 @@ test('spec cerrada movida a specs/_done → deja de aprobar', () => {
   assert.equal(r.gate('pre-commit').status, 1);
   r.done();
 });
+
+test('pre-push con rango grande (>1 MiB) no da ENOBUFS', () => {
+  const r = mkRepo();
+  const base = r.g('rev-parse', 'HEAD');
+  r.write('src/util-grande.ts', `${'a'.repeat(120)}\n`.repeat(12000));
+  r.g('add', '-A'); r.g('commit', '-q', '-m', 'grande');
+  const local = r.g('rev-parse', 'HEAD');
+  const p = r.gate('pre-push', `refs/heads/main ${local} refs/heads/main ${base}\n`);
+  assert.equal(p.status, 0, p.stderr);
+  assert.doesNotMatch(p.stderr, /ENOBUFS/);
+  r.done();
+});
+
+test('rango grande con patrón sensible sigue bloqueando (fail-closed intacto)', () => {
+  const r = mkRepo();
+  const base = r.g('rev-parse', 'HEAD');
+  r.write('src/sync-grande.ts', `@Cron('*/5 * * * *')\n${'b'.repeat(120)}\n`.repeat(1) + `${'b'.repeat(120)}\n`.repeat(12000));
+  r.g('add', '-A'); r.g('commit', '-q', '-m', 'grande-sensible');
+  const local = r.g('rev-parse', 'HEAD');
+  const p = r.gate('pre-push', `refs/heads/main ${local} refs/heads/main ${base}\n`);
+  assert.equal(p.status, 1);
+  assert.match(p.stderr, /job periódico/);
+  assert.doesNotMatch(p.stderr, /ENOBUFS/);
+  r.done();
+});
+
+test('desborde del buffer falla cerrado', () => {
+  const r = mkRepo();
+  const base = r.g('rev-parse', 'HEAD');
+  r.write('src/enorme.txt', 'c'.repeat(17 * 1024 * 1024));
+  r.g('add', '-A'); r.g('commit', '-q', '-m', 'enorme');
+  const local = r.g('rev-parse', 'HEAD');
+  const p = r.gate('pre-push', `refs/heads/main ${local} refs/heads/main ${base}\n`);
+  assert.notEqual(p.status, 0);
+  r.done();
+});
