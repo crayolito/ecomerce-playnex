@@ -1,0 +1,336 @@
+"use client";
+
+import type { HeaderPromo, HomeContent } from "../../../../data/home-editable.types";
+import { HOME_LIMITS } from "../../../../data/home-editable";
+import type { HomeEditorCategory, HomeEditorProduct } from "../data/home-read";
+import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import { AdminHomeDestinationEditor } from "./admin-home-destinations";
+import {
+  AdminHomeField,
+  AdminHomeInput,
+  AdminHomeToggle,
+  ReorderButtons,
+  type FieldErrors,
+  fieldError,
+} from "./admin-home-fields";
+import { AdminHomeImageField } from "./admin-home-image-field";
+import { moveInArray } from "./admin-home-sections-editorial";
+
+type Header = HomeContent["chrome"]["header"];
+
+export function AdminHomeHeaderEditor({
+  header,
+  products,
+  categories,
+  cloudName,
+  errors,
+  onChange,
+}: {
+  header: Header;
+  products: readonly HomeEditorProduct[];
+  categories: readonly HomeEditorCategory[];
+  cloudName: string | null;
+  errors: FieldErrors;
+  onChange: (next: Header) => void;
+}) {
+  const addPromo = () =>
+    onChange({
+      ...header,
+      promo: {
+        message: "Nueva promoción",
+        ctaLabel: "Ver oferta",
+        destination: { type: "none" },
+        icon: "gift",
+        active: true,
+      },
+    });
+  const updatePromo = (patch: Partial<HeaderPromo>) => {
+    if (!header.promo) return;
+    onChange({ ...header, promo: { ...header.promo, ...patch } });
+  };
+
+  return (
+    <section className="flex flex-col gap-4" aria-label="Header">
+      <h3 className="text-base font-semibold text-text">Header</h3>
+
+      <AdminHomeImageField
+        id="header-logo"
+        label="Logo"
+        value={header.logo}
+        allowNull
+        onChange={(logo) => onChange({ ...header, logo })}
+        cloudName={cloudName}
+        errors={errors}
+        path="chrome.header.logo"
+      />
+      <AdminHomeField id="header-logo-alt" label="Texto alternativo del logo" error={fieldError(errors, "chrome.header.logoAlt")}>
+        <AdminHomeInput id="header-logo-alt" value={header.logoAlt} onChange={(logoAlt) => onChange({ ...header, logoAlt })} />
+      </AdminHomeField>
+
+      <fieldset className="rounded-lg border border-surface p-3">
+        <legend className="px-1 text-sm font-medium text-text">Promo del header</legend>
+        {header.promo ? (
+          <div className="flex flex-col gap-3">
+            <AdminHomeField id="header-promo-message" label="Mensaje" error={fieldError(errors, "chrome.header.promo.message")}>
+              <AdminHomeInput id="header-promo-message" value={header.promo.message} onChange={(message) => updatePromo({ message })} />
+            </AdminHomeField>
+            <AdminHomeField id="header-promo-cta" label="Texto del botón" error={fieldError(errors, "chrome.header.promo.ctaLabel")}>
+              <AdminHomeInput id="header-promo-cta" value={header.promo.ctaLabel} onChange={(ctaLabel) => updatePromo({ ctaLabel })} />
+            </AdminHomeField>
+            <AdminHomeField id="header-promo-icon" label="Icono">
+              <select
+                id="header-promo-icon"
+                value={header.promo.icon}
+                onChange={(event) => updatePromo({ icon: event.target.value as HeaderPromo["icon"] })}
+                className={ADMIN_INPUT_CLASS}
+              >
+                {["gift", "stream", "phone", "game", "wallet", "shield"].map((icon) => (
+                  <option key={icon} value={icon}>{icon}</option>
+                ))}
+              </select>
+            </AdminHomeField>
+            <AdminHomeToggle
+              id="header-promo-active"
+              label="Promo activa"
+              checked={header.promo.active}
+              onChange={(active) => updatePromo({ active })}
+            />
+            <AdminHomeDestinationEditor
+              id="header-promo-destination"
+              label="Destino de la promo"
+              value={header.promo.destination}
+              onChange={(destination) => updatePromo({ destination })}
+              products={products}
+              categories={categories}
+              errors={errors}
+              path="chrome.header.promo.destination"
+            />
+            <button type="button" className={ADMIN_SECONDARY_CTA_CLASS} onClick={() => onChange({ ...header, promo: null })}>
+              Quitar promo
+            </button>
+          </div>
+        ) : (
+          <button type="button" className={ADMIN_CTA_CLASS} onClick={addPromo}>
+            Agregar promo
+          </button>
+        )}
+      </fieldset>
+
+      <fieldset className="rounded-lg border border-surface p-3">
+        <legend className="px-1 text-sm font-medium text-text">
+          Menú adicional ({header.menu.length}/{HOME_LIMITS.maxMenuLinks})
+        </legend>
+        <div className="flex flex-col gap-3">
+          {header.menu.map((link, index) => (
+            <article key={link.id} className="rounded-lg border border-surface p-3">
+              <header className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-medium text-text">Enlace {index + 1}</span>
+                <div className="flex items-center gap-2">
+                  <ReorderButtons
+                    label={`enlace de menú ${index + 1}`}
+                    index={index}
+                    total={header.menu.length}
+                    onMove={(from, to) => onChange({ ...header, menu: moveInArray(header.menu, from, to) })}
+                  />
+                  <button
+                    type="button"
+                    className={ADMIN_SECONDARY_CTA_CLASS}
+                    onClick={() => onChange({ ...header, menu: header.menu.filter((_, i) => i !== index) })}
+                  >
+                    Quitar enlace {index + 1}
+                  </button>
+                </div>
+              </header>
+              <AdminHomeField id={`header-menu-${index}-label`} label="Etiqueta" error={fieldError(errors, `chrome.header.menu.${index}.label`)}>
+                <AdminHomeInput
+                  id={`header-menu-${index}-label`}
+                  value={link.label}
+                  onChange={(label) =>
+                    onChange({
+                      ...header,
+                      menu: header.menu.map((item, i) => (i === index ? { ...item, label } : item)),
+                    })
+                  }
+                />
+              </AdminHomeField>
+              <div className="mt-3">
+                <AdminHomeDestinationEditor
+                  id={`header-menu-${index}-destination`}
+                  label="Destino"
+                  value={link.destination}
+                  onChange={(destination) =>
+                    onChange({
+                      ...header,
+                      menu: header.menu.map((item, i) => (i === index ? { ...item, destination } : item)),
+                    })
+                  }
+                  products={products}
+                  categories={categories}
+                  errors={errors}
+                  path={`chrome.header.menu.${index}.destination`}
+                />
+              </div>
+            </article>
+          ))}
+          <button
+            type="button"
+            className={ADMIN_CTA_CLASS}
+            disabled={header.menu.length >= HOME_LIMITS.maxMenuLinks}
+            onClick={() =>
+              onChange({
+                ...header,
+                menu: [
+                  ...header.menu,
+                  { id: crypto.randomUUID(), label: "Nuevo enlace", destination: { type: "none" } },
+                ],
+              })
+            }
+          >
+            Agregar enlace al menú
+          </button>
+        </div>
+      </fieldset>
+
+      <fieldset className="rounded-lg border border-surface p-3">
+        <legend className="px-1 text-sm font-medium text-text">
+          Categorías del header ({header.categories.items.length}/{HOME_LIMITS.maxCategories})
+        </legend>
+        <div className="flex flex-col gap-3">
+          <AdminHomeToggle
+            id="header-categories-visible"
+            label="Mostrar categorías en el header"
+            checked={header.categories.visible}
+            onChange={(visible) => onChange({ ...header, categories: { ...header.categories, visible } })}
+          />
+          {header.categories.items.map((item, index) => (
+            <article key={`${item.categoryId}-${index}`} className="rounded-lg border border-surface p-3">
+              <header className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-medium text-text">Categoría {index + 1}</span>
+                <div className="flex items-center gap-2">
+                  <ReorderButtons
+                    label={`categoría del header ${index + 1}`}
+                    index={index}
+                    total={header.categories.items.length}
+                    onMove={(from, to) =>
+                      onChange({
+                        ...header,
+                        categories: {
+                          ...header.categories,
+                          items: moveInArray(header.categories.items, from, to),
+                        },
+                      })
+                    }
+                  />
+                  <button
+                    type="button"
+                    className={ADMIN_SECONDARY_CTA_CLASS}
+                    onClick={() =>
+                      onChange({
+                        ...header,
+                        categories: {
+                          ...header.categories,
+                          items: header.categories.items.filter((_, i) => i !== index),
+                        },
+                      })
+                    }
+                  >
+                    Quitar categoría {index + 1}
+                  </button>
+                </div>
+              </header>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <AdminHomeField id={`header-cat-${index}-select`} label="Categoría" error={fieldError(errors, `chrome.header.categories.items.${index}.categoryId`)}>
+                  <select
+                    id={`header-cat-${index}-select`}
+                    value={item.categoryId}
+                    onChange={(event) =>
+                      onChange({
+                        ...header,
+                        categories: {
+                          ...header.categories,
+                          items: header.categories.items.map((cat, i) =>
+                            i === index ? { ...cat, categoryId: event.target.value } : cat,
+                          ),
+                        },
+                      })
+                    }
+                    className={ADMIN_INPUT_CLASS}
+                  >
+                    {categories.some((category) => category.id === item.categoryId) ? null : (
+                      <option value={item.categoryId}>{item.categoryId || "Seleccioná una categoría"}</option>
+                    )}
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name} {category.status !== "active" ? "(oculta)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </AdminHomeField>
+                <AdminHomeField id={`header-cat-${index}-icon`} label="Icono">
+                  <select
+                    id={`header-cat-${index}-icon`}
+                    value={item.icon}
+                    onChange={(event) =>
+                      onChange({
+                        ...header,
+                        categories: {
+                          ...header.categories,
+                          items: header.categories.items.map((cat, i) =>
+                            i === index ? { ...cat, icon: event.target.value as typeof item.icon } : cat,
+                          ),
+                        },
+                      })
+                    }
+                    className={ADMIN_INPUT_CLASS}
+                  >
+                    {["gift", "stream", "phone", "game", "wallet", "shield"].map((icon) => (
+                      <option key={icon} value={icon}>{icon}</option>
+                    ))}
+                  </select>
+                </AdminHomeField>
+              </div>
+              <div className="mt-3">
+                <AdminHomeField id={`header-cat-${index}-desc`} label="Descripción" error={fieldError(errors, `chrome.header.categories.items.${index}.description`)}>
+                  <AdminHomeInput
+                    id={`header-cat-${index}-desc`}
+                    value={item.description}
+                    onChange={(description) =>
+                      onChange({
+                        ...header,
+                        categories: {
+                          ...header.categories,
+                          items: header.categories.items.map((cat, i) =>
+                            i === index ? { ...cat, description } : cat,
+                          ),
+                        },
+                      })
+                    }
+                  />
+                </AdminHomeField>
+              </div>
+            </article>
+          ))}
+          <button
+            type="button"
+            className={ADMIN_CTA_CLASS}
+            disabled={header.categories.items.length >= HOME_LIMITS.maxCategories || categories.length === 0}
+            onClick={() =>
+              onChange({
+                ...header,
+                categories: {
+                  ...header.categories,
+                  items: [
+                    ...header.categories.items,
+                    { categoryId: categories[0].id, icon: "gift", description: "Categoría destacada" },
+                  ],
+                },
+              })
+            }
+          >
+            Agregar categoría al header
+          </button>
+        </div>
+      </fieldset>
+    </section>
+  );
+}
