@@ -17,6 +17,7 @@ import {
   CHECKOUT_RL,
 } from "../../../features/checkout/lib/rate-limit";
 import { createTurnstileCaptchaPort } from "../../../features/checkout/lib/turnstile/verify";
+import { loadOrderCurrencyRail } from "../../../features/checkout/lib/order-currency-rail";
 import { createStartPaymentPort } from "../../../features/payments/lib/start-payment";
 
 export const runtime = "nodejs";
@@ -111,6 +112,7 @@ export async function POST(request: Request): Promise<Response> {
         pool,
         startPayment: createStartPaymentPort({ pool }),
         captcha: createTurnstileCaptchaPort(),
+        currencyRail: { load: loadOrderCurrencyRail },
       },
     );
     return Response.json({ data }, { status: 201, headers: NO_STORE });

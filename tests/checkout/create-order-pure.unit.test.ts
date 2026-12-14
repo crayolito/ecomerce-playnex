@@ -16,10 +16,15 @@ import {
 } from "../../src/features/checkout/lib/create-order-party.ts";
 import { freezeFxRateToBob } from "../../src/features/checkout/lib/fx-freeze.ts";
 import { planOwnStockReservations } from "../../src/features/checkout/lib/stock-reserve-plan.ts";
-import { assertPaymentMethodAllowed } from "../../src/features/checkout/lib/method-matrix.ts";
+import { assertPaymentMethodAllowed, methodsOfCurrency } from "../../src/features/checkout/lib/method-matrix.ts";
+import {
+  assertOrderCurrencyRailEnabled,
+  loadOrderCurrencyRail,
+} from "../../src/features/checkout/lib/order-currency-rail.ts";
 import {
   CURRENCY_METHOD_MISMATCH,
   FX_RATE_MISSING,
+  PAYMENT_METHOD_DISABLED,
   WALLET_NOT_FOR_GUEST,
 } from "../../src/lib/errors/codes.ts";
 import { BusinessError } from "../../src/lib/errors/problem.ts";
@@ -215,4 +220,73 @@ test("matriz moneda/método (puro)", () => {
     methodCode: "binance_pay",
     isGuest: true,
   });
+});
+
+test("methodsOfCurrency: matriz fuente única (AC-MR-22)", () => {
+  assert.deepEqual(methodsOfCurrency("BOB"), ["qr_bob", "wallet"]);
+  assert.deepEqual(methodsOfCurrency("USD"), ["binance_pay"]);
+});
+
+test("AC-MR-22 loadOrderCurrencyRail (stub de db): riel por matriz, sin PG", async () => {
+  const query = (rows: { code: string; is_enabled: boolean }[]) =>
+    async () => ({ rows, rowCount: rows.length });
+  const rail = await loadOrderCurrencyRail({
+    query: query([
+      { code: "qr_bob", is_enabled: false },
+      { code: "wallet", is_enabled: true },
+      { code: "binance_pay", is_enabled: false },
+    ]),
+  });
+  assert.deepEqual(rail, { BOB: true, USD: false });
+
+  const railAllOff = await loadOrderCurrencyRail({ query: query([]) });
+  assert.deepEqual(railAllOff, { BOB: false, USD: false });
+
+  const railUsd = await loadOrderCurrencyRail({
+    query: query([{ code: "binance_pay", is_enabled: true }]),
+  });
+  assert.deepEqual(railUsd, { BOB: false, USD: true });
+});
+
+test("AC-MR-22 assertOrderCurrencyRailEnabled (puro): sin riel ⇒ PAYMENT_METHOD_DISABLED", () => {
+  assert.throws(
+    () =>
+      assertOrderCurrencyRailEnabled({
+        currency: "BOB",
+        rail: { BOB: false, USD: false },
+      }),
+    (e: unknown) =>
+      e instanceof BusinessError && e.code === PAYMENT_METHOD_DISABLED,
+  );
+  // El riel de la OTRA moneda no habilita (D10: ≥1 riel de SU matriz).
+  assert.throws(
+    () =>
+      assertOrderCurrencyRailEnabled({
+        currency: "BOB",
+        rail: { BOB: false, USD: true },
+      }),
+    (e: unknown) =>
+      e instanceof BusinessError && e.code === PAYMENT_METHOD_DISABLED,
+  );
+  assert.doesNotThrow(() =>
+    assertOrderCurrencyRailEnabled({
+      currency: "BOB",
+      rail: { BOB: true, USD: false },
+    }),
+  );
+  assert.throws(
+    () =>
+      assertOrderCurrencyRailEnabled({
+        currency: "USD",
+        rail: { BOB: true, USD: false },
+      }),
+    (e: unknown) =>
+      e instanceof BusinessError && e.code === PAYMENT_METHOD_DISABLED,
+  );
+  assert.doesNotThrow(() =>
+    assertOrderCurrencyRailEnabled({
+      currency: "USD",
+      rail: { BOB: false, USD: true },
+    }),
+  );
 });

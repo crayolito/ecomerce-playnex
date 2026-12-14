@@ -19,6 +19,7 @@ import {
   createOrder,
   type CreateOrderDeps,
 } from "../../src/features/checkout/lib/create-order.ts";
+import { loadOrderCurrencyRail } from "../../src/features/checkout/lib/order-currency-rail.ts";
 import {
   claimOrderIssue,
   getOrderByAccessToken,
@@ -65,6 +66,7 @@ async function seed(c: PoolClient): Promise<string> {
     `INSERT INTO exchange_rates (base_currency, quote_currency, rate, note)
      VALUES ('USD','BOB',6.96,'access-test')`,
   );
+  await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'qr_bob'`);
   const slug = `acc-${randomUUID().slice(0, 8)}`;
   const p = await c.query<{ id: string }>(
     `INSERT INTO products (title, slug, status) VALUES ($1,$2,'active') RETURNING id`,
@@ -97,6 +99,7 @@ test("token pedido A no abre pedido B (ORDER_NOT_FOUND, sin filtrar existencia)"
         },
       },
       captcha: { async verify() {} },
+      currencyRail: { load: loadOrderCurrencyRail },
     };
     const orderA = await createOrder(
       {
@@ -179,6 +182,7 @@ test("get-by-token + recover + claim + link EMAIL_NOT_VERIFIED", async (t) => {
         pool: savepointPool(c),
         startPayment: { async start() { return { ok: true, providerRef: null }; } },
         captcha: { async verify() {} },
+        currencyRail: { load: loadOrderCurrencyRail },
       },
     );
 
@@ -248,6 +252,7 @@ test("token de correo del invitado abre el pedido y la vista de entrega", async 
         pool: savepointPool(c),
         startPayment: { async start() { return { ok: true as const, providerRef: null }; } },
         captcha: { async verify() {} },
+        currencyRail: { load: loadOrderCurrencyRail },
       },
     );
     // El enlace del correo es la ÚNICA credencial: sin token del checkout.

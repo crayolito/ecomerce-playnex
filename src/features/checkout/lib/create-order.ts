@@ -36,6 +36,7 @@ import {
   saveIdempotencyKey,
 } from "./idempotency";
 import { assertPaymentMethodAllowed } from "./method-matrix";
+import { assertOrderCurrencyRailEnabled } from "./order-currency-rail";
 import { assertCheckoutAllowed } from "../../antifraud/application/assert-checkout-allowed";
 import { recordCheckoutDeviceContext } from "../../antifraud/data/checkout-device-context";
 import type {
@@ -87,6 +88,10 @@ export type CreateOrderDeps = {
   prices?: CatalogPricePort;
   startPayment: StartPaymentPort;
   captcha?: CaptchaPort;
+  /** AC-MR-22: lectura del riel (`payment_methods`) de la moneda. Sin ella no hay create. */
+  currencyRail: {
+    load(db: Queryable): Promise<{ BOB: boolean; USD: boolean }>;
+  };
   clock?: { now(): Date };
 };
 
@@ -235,6 +240,13 @@ export async function createOrder(
     assertSameIdempotencyRequest(prior.requestHash, requestHash);
     return prior.response as CreateOrderResult;
   }
+
+  // AC-MR-22 (fail-closed): la moneda sin NINGÚN riel habilitado no crea pedido.
+  // Antes del freeze FX (AC-MR-11: sin tasa + riel encendido sigue 503) y de la TX.
+  assertOrderCurrencyRailEnabled({
+    currency: input.currency,
+    rail: await deps.currencyRail.load(deps.pool),
+  });
 
   const fxRate = freezeFxRateToBob(await loadLatestUsdToBobRate(deps.pool));
 

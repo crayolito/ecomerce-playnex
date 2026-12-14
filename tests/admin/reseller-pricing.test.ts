@@ -15,6 +15,7 @@ import {
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
 import { createOrder, type CreateOrderDeps } from "../../src/features/checkout/lib/create-order.ts";
+import { loadOrderCurrencyRail } from "../../src/features/checkout/lib/order-currency-rail.ts";
 import { audienceFor as orderAudienceFor, buyerTypeOf } from "../../src/features/checkout/lib/create-order-party.ts";
 import type { StartPaymentPort } from "../../src/features/checkout/lib/ports.ts";
 import { resolveUnitPrice } from "../../src/features/product-detail/lib/price-resolver.ts";
@@ -64,6 +65,11 @@ async function seedRate(c: PoolClient): Promise<void> {
     `INSERT INTO exchange_rates (base_currency, quote_currency, rate, note)
      VALUES ('USD', 'BOB', '6.960000'::numeric, 'reseller-test')`,
   );
+}
+
+/** AC-MR-22: habilita el riel BOB (BD de test nace con is_enabled=false). */
+async function seedRails(c: PoolClient): Promise<void> {
+  await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'qr_bob'`);
 }
 
 async function setDiscountPct(c: PoolClient, pct: string): Promise<void> {
@@ -162,6 +168,7 @@ test("create BOB de invitado: audiencia client, sin descuento y totales del serv
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
     await seedRate(c);
+    await seedRails(c);
     await setDiscountPct(c, "15.00");
     const variantId = await seedVariant(c);
 
@@ -184,6 +191,7 @@ test("create BOB de invitado: audiencia client, sin descuento y totales del serv
       pool: savepointPool(c),
       startPayment: okStartPayment,
       captcha: { async verify() {} },
+      currencyRail: { load: loadOrderCurrencyRail },
     });
 
     assert.equal(result.priceAudience, "client");
@@ -201,6 +209,7 @@ test("create BOB de revendedor: slot + pct + snapshot del descuento (AC-RES-02/0
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
     await seedRate(c);
+    await seedRails(c);
     await setDiscountPct(c, "15.00");
     const variantId = await seedVariant(c);
     // Un revendedor real queda autorizado por un admin (`ck_reseller_authorized`).
@@ -216,7 +225,7 @@ test("create BOB de revendedor: slot + pct + snapshot del descuento (AC-RES-02/0
         session: { userId: resellerId, role: "reseller" },
         correlationId: randomUUID(),
       },
-      { pool: savepointPool(c), startPayment: okStartPayment, captcha: { async verify() {} } },
+      { pool: savepointPool(c), startPayment: okStartPayment, captcha: { async verify() {} }, currencyRail: { load: loadOrderCurrencyRail } },
     );
 
     assert.equal(result.priceAudience, "reseller");
@@ -235,6 +244,7 @@ test("descuento 0: el snapshot guarda 0.00 y el unitario es el del slot", { skip
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
     await seedRate(c);
+    await seedRails(c);
     await setDiscountPct(c, "0");
     const variantId = await seedVariant(c);
     const adminId = await seedAdminUser(c);
@@ -249,7 +259,7 @@ test("descuento 0: el snapshot guarda 0.00 y el unitario es el del slot", { skip
         session: { userId: resellerId, role: "reseller" },
         correlationId: randomUUID(),
       },
-      { pool: savepointPool(c), startPayment: okStartPayment, captcha: { async verify() {} } },
+      { pool: savepointPool(c), startPayment: okStartPayment, captcha: { async verify() {} }, currencyRail: { load: loadOrderCurrencyRail } },
     );
 
     const { line } = await readOrder(c, result.orderId);

@@ -13,6 +13,7 @@ import {
   createOrder,
   type CreateOrderDeps,
 } from "../../src/features/checkout/lib/create-order.ts";
+import { loadOrderCurrencyRail } from "../../src/features/checkout/lib/order-currency-rail.ts";
 import {
   expireOrder,
   sweepExpireJobs,
@@ -57,6 +58,11 @@ async function seedRate(c: PoolClient): Promise<void> {
   );
 }
 
+/** AC-MR-22: habilita el riel BOB (BD de test nace con is_enabled=false). */
+async function seedRails(c: PoolClient): Promise<void> {
+  await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'qr_bob'`);
+}
+
 async function seedManualVariant(c: PoolClient): Promise<string> {
   const slug = `exp-${randomUUID().slice(0, 8)}`;
   const p = await c.query<{ id: string }>(
@@ -82,6 +88,7 @@ test("expire: pending→expired + release; paid = no-op", async (t) => {
   }
   await withTestTransaction(await testPool(), async (c) => {
     await seedRate(c);
+    await seedRails(c);
     const variantId = await seedManualVariant(c);
     const created = await createOrder(
       {
@@ -97,6 +104,7 @@ test("expire: pending→expired + release; paid = no-op", async (t) => {
         pool: savepointPool(c),
         startPayment: { async start() { return { ok: true, providerRef: null }; } },
         captcha: { async verify() {} },
+        currencyRail: { load: loadOrderCurrencyRail },
       },
     );
 
@@ -128,6 +136,7 @@ test("expire: pending→expired + release; paid = no-op", async (t) => {
         pool: savepointPool(c),
         startPayment: { async start() { return { ok: true, providerRef: null }; } },
         captcha: { async verify() {} },
+        currencyRail: { load: loadOrderCurrencyRail },
       },
     );
     await c.query(`UPDATE orders SET status = 'paid', paid_at = now() WHERE id = $1`, [
@@ -160,6 +169,7 @@ test("sweep ≤20 SKIP LOCKED marca done", async (t) => {
     );
 
     await seedRate(c);
+    await seedRails(c);
     const variantId = await seedManualVariant(c);
     const created = await createOrder(
       {
@@ -175,6 +185,7 @@ test("sweep ≤20 SKIP LOCKED marca done", async (t) => {
         pool: savepointPool(c),
         startPayment: { async start() { return { ok: true, providerRef: null }; } },
         captcha: { async verify() {} },
+        currencyRail: { load: loadOrderCurrencyRail },
       },
     );
     const dedup = `order.expire:${created.orderId}`;

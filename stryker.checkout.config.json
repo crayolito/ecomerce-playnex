@@ -10,6 +10,7 @@
     "src/features/checkout/lib/create-order-money.ts",
     "src/features/checkout/lib/create-order-party.ts",
     "src/features/checkout/lib/fx-freeze.ts",
+    "src/features/checkout/lib/order-currency-rail.ts",
     "src/features/checkout/lib/stock-reserve-plan.ts"
   ],
   "ignorePatterns": [

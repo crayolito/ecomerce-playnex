@@ -18,6 +18,7 @@ import {
   createOrder,
   type CreateOrderDeps,
 } from "../../src/features/checkout/lib/create-order.ts";
+import { loadOrderCurrencyRail } from "../../src/features/checkout/lib/order-currency-rail.ts";
 import { sweepExpireJobs } from "../../src/features/checkout/lib/expire-order.ts";
 
 let sharedPool: Pool | null = null;
@@ -59,6 +60,11 @@ async function seedRate(c: PoolClient): Promise<void> {
     `INSERT INTO exchange_rates (base_currency, quote_currency, rate, note)
      VALUES ('USD', 'BOB', 6.96, 'paid-sweep-test')`,
   );
+}
+
+/** AC-MR-22: habilita el riel BOB (BD de test nace con is_enabled=false). */
+async function seedRails(c: PoolClient): Promise<void> {
+  await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'qr_bob'`);
 }
 
 async function seedOwnStockVariant(c: PoolClient): Promise<string> {
@@ -103,6 +109,7 @@ test("sweep expire sobre paid + reserved_until vencido mantiene stock reserved",
     );
 
     await seedRate(c);
+    await seedRails(c);
     const variantId = await seedOwnStockVariant(c);
     const created = await createOrder(
       {
@@ -122,6 +129,7 @@ test("sweep expire sobre paid + reserved_until vencido mantiene stock reserved",
           },
         },
         captcha: { async verify() {} },
+        currencyRail: { load: loadOrderCurrencyRail },
       },
     );
 
