@@ -23,7 +23,6 @@
 - `src/app/(admin)/admin/**` (las 5 rutas huérfanas + layout/authz)
 - `src/lib/errors/codes.ts` (solo **agregar** codes; no renombrar existentes)
 - `src/features/product-detail/lib/format-variant-price.ts` y formateadores afines (**solo lectura/consumo**)
-- `data/admin*.ts` (retirar mocks de las 5 superficies huérfanas; **no** se editan acá)
 - `tests/admin/**`
 - `specs/admin/**`
 
@@ -47,6 +46,8 @@ El panel admin existe **solo como maqueta**: las rutas renderizan datos de `data
 Además, sin **inventario de stock propio** la tienda no puede cumplir su primer hito: `own_stock` no tendría unidades `available`, y Entrega no tendría qué descifrar. Entrega `0007` dejó `Q-STOCK-PAYLOAD-SHAPE` **NO VERIFICADO** y hace *passthrough*; esa forma y su límite deben cerrarse aquí.
 
 Falta también la operación diaria: listar/depurar pedidos con `needs_attention`, **resolver las solicitudes de reembolso** que registra el soporte (`refunds.status='requested'`, hoy sin superficie), gestionar clientes y revendedores, ver un dashboard con métricas reales (sin mezclar monedas) y una configuración consolidada que no duplique a Catálogo/Antifraude.
+
+- `data/admin*.ts` (retirar mocks de las 5 superficies huérfanas; **no** se editan acá)
 
 ---
 
@@ -403,4 +404,4 @@ Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
 | `specs/paginas-html` | matriz de superficies/authz y nav | Nueva superficie admin `/admin/paginas` (pantalla Páginas + nav). |
 | `specs/home-editable` | matriz de superficies/nav, AC-CFG-1/2 | Agregar `/admin/home` a la matriz de superficies/nav; **AC-CFG-1/2 se mantienen**: `support_whatsapp` sigue siendo de CFG, el editor de home lo muestra en solo lectura; no se duplica el editor. |
 
-Aprobado por dev: 2026-12-14 sha256:f274f7beeecd
+Aprobado por dev: 2026-12-14 sha256:a335e366b52f
