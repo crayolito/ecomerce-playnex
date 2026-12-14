@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
 import { accountErrorCopy } from "../lib/account-error-copy";
+import { useTurnstileChallenge } from "@/components/turnstile";
 import { TurnstileSlot } from "./turnstile-slot";
 
 type ProblemBody = { code?: string };
@@ -13,17 +14,33 @@ type ProblemBody = { code?: string };
  * - sin `token`: solicitud genérica (misma respuesta exista o no la cuenta);
  * - con `token`: nueva contraseña; el POST crea sesión y redirige a `/cuenta`.
  */
-export function PasswordResetForm({ token }: { token: string | null }) {
-  return token ? <CompleteResetForm token={token} /> : <RequestResetForm />;
+export function PasswordResetForm({
+  token,
+  turnstileSiteKey,
+}: {
+  token: string | null;
+  turnstileSiteKey: string | null;
+}) {
+  return token ? (
+    <CompleteResetForm token={token} />
+  ) : (
+    <RequestResetForm siteKey={turnstileSiteKey} />
+  );
 }
 
 const inputClass =
   "min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-sm text-text placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
 
-function RequestResetForm() {
+function RequestResetForm({ siteKey }: { siteKey: string | null }) {
   const emailId = useId();
   const [email, setEmail] = useState("");
-  const [turnstileToken, setTurnstileToken] = useState("");
+  const {
+    token: turnstileToken,
+    setTokenFromWidget,
+    resetKey: turnstileResetKey,
+    resetAfterResponse: resetCaptchaAfterResponse,
+    resetAfterNetworkError: resetCaptchaAfterNetworkError,
+  } = useTurnstileChallenge();
   const [pending, setPending] = useState(false);
   const [sent, setSent] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -31,16 +48,18 @@ function RequestResetForm() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || turnstileToken === "") return;
     setPending(true);
     setErrorMessage(null);
     setErrorCode(undefined);
+    let receivedResponse = false;
     try {
       const res = await fetch("/api/auth/password-reset/request", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: email.trim(), turnstileToken }),
       });
+      receivedResponse = true;
       if (!res.ok) {
         const problem = (await res.json().catch(() => ({}))) as ProblemBody;
         setErrorCode(problem.code);
@@ -52,6 +71,8 @@ function RequestResetForm() {
       setErrorCode(undefined);
       setErrorMessage("No pudimos procesar la solicitud. Revisá tu conexión.");
     } finally {
+      if (receivedResponse) resetCaptchaAfterResponse();
+      else resetCaptchaAfterNetworkError();
       setPending(false);
     }
   }
@@ -94,7 +115,9 @@ function RequestResetForm() {
         inicio de sesión.
       </p>
       <TurnstileSlot
-        onToken={setTurnstileToken}
+        siteKey={siteKey}
+        onToken={setTokenFromWidget}
+        resetKey={turnstileResetKey}
         showError={errorCode === "CAPTCHA_FAILED"}
         errorId="reset-captcha-error"
         description="Completá el captcha para pedir el enlace."

@@ -1,14 +1,22 @@
 "use client";
 
+import { TurnstileWidget } from "@/components/turnstile";
+
 type GuestTurnstileSlotProps = {
+  siteKey: string | null;
   onToken: (token: string) => void;
+  resetKey?: number;
 };
 
 /**
- * Slot de Turnstile para invitado. El widget real se monta con site key (env NO VERIFICADO).
- * Sin site key: el input de prueba permite ejercitar el flujo en DEV (server sigue fail-closed).
+ * Slot de Turnstile para invitado (checkout y recuperar pedidos). Conserva la
+ * tarjeta y el testid históricos; el widget real compartido se monta adentro.
  */
-export function GuestTurnstileSlot({ onToken }: GuestTurnstileSlotProps) {
+export function GuestTurnstileSlot({
+  siteKey,
+  onToken,
+  resetKey,
+}: GuestTurnstileSlotProps) {
   return (
     <div
       data-testid="turnstile-slot"
@@ -18,17 +26,14 @@ export function GuestTurnstileSlot({ onToken }: GuestTurnstileSlotProps) {
       <p className="mt-1 text-xs text-muted">
         Completá el captcha para crear el pedido como invitado.
       </p>
-      <label className="mt-3 block text-xs text-muted" htmlFor="turnstile-dev-token">
-        Token Turnstile
-      </label>
-      <input
-        id="turnstile-dev-token"
-        data-testid="turnstile-token-input"
-        type="text"
-        autoComplete="off"
-        className="mt-1 w-full rounded-lg border border-surface bg-bg px-3 py-2 text-sm text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-        onChange={(e) => onToken(e.target.value.trim())}
-      />
+      <div className="mt-3">
+        <TurnstileWidget
+          siteKey={siteKey}
+          onToken={onToken}
+          resetKey={resetKey}
+          devInputId="turnstile-dev-token"
+        />
+      </div>
     </div>
   );
 }

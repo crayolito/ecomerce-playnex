@@ -1,7 +1,9 @@
 import "server-only";
 import { CAPTCHA_FAILED } from "../../../../lib/errors/codes";
 import { BusinessError } from "../../../../lib/errors/problem";
+import { logEvent } from "../../../../lib/log/app-log";
 import type { CaptchaPort } from "../ports";
+import { isProductionEnv, isTurnstileTestKey } from "./guard";
 
 const SITEVERIFY_URL =
   "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -10,13 +12,9 @@ const DEFAULT_TIMEOUT_MS = 5000;
 
 type EnvMap = Record<string, string | undefined>;
 
-/** Nombres env NO VERIFICADOS — sin secret ⇒ falla cerrada. */
+/** Nombre canónico único (R2): los alias históricos no se leen. */
 export function resolveTurnstileSecret(env: EnvMap = process.env): string | null {
-  const secret =
-    env.TURNSTILE_SECRET_KEY?.trim() ||
-    env.CLOUDFLARE_TURNSTILE_SECRET_KEY?.trim() ||
-    env.TURNSTILE_SECRET?.trim() ||
-    "";
+  const secret = env.TURNSTILE_SECRET_KEY?.trim() ?? "";
   return secret.length > 0 ? secret : null;
 }
 
@@ -38,6 +36,24 @@ export function createTurnstileCaptchaPort(opts?: {
     async verify({ token, remoteIp }) {
       const secret = resolveTurnstileSecret(env);
       if (!secret) throw new BusinessError(CAPTCHA_FAILED);
+
+      if (isProductionEnv(env)) {
+        const siteKey = env.TURNSTILE_SITE_KEY?.trim() ?? "";
+        let blocked = false;
+        if (isTurnstileTestKey(secret)) {
+          logEvent("warn", "turnstile.test_key_in_production", {
+            variable: "TURNSTILE_SECRET_KEY",
+          });
+          blocked = true;
+        }
+        if (siteKey && isTurnstileTestKey(siteKey)) {
+          logEvent("warn", "turnstile.test_key_in_production", {
+            variable: "TURNSTILE_SITE_KEY",
+          });
+          blocked = true;
+        }
+        if (blocked) throw new BusinessError(CAPTCHA_FAILED);
+      }
 
       const raw = typeof token === "string" ? token.trim() : "";
       if (!raw || raw.length > TOKEN_MAX) {

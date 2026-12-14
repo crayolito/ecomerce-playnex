@@ -3,6 +3,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { formatMoney } from "@/lib/currency/money";
 import { isStoreCurrency } from "@/lib/currency/store-currency";
+import { useTurnstileChallenge } from "@/components/turnstile";
 import { checkoutErrorCopy } from "../lib/checkout-error-copy";
 import { GuestTurnstileSlot } from "./guest-turnstile-slot";
 
@@ -28,11 +29,21 @@ function formatDate(iso: string): string {
  * Recuperar pedidos de invitado (AC-SF-19). El servidor responde siempre `200` con la
  * lista (posiblemente vacía): el copy de "vacío" es neutro para no revelar existencia.
  */
-export function OrderRecoverClient() {
+export function OrderRecoverClient({
+  turnstileSiteKey,
+}: {
+  turnstileSiteKey: string | null;
+}) {
   const emailId = useId();
   const errorId = `${emailId}-error`;
   const [email, setEmail] = useState("");
-  const [captchaToken, setCaptchaToken] = useState("");
+  const {
+    token: captchaToken,
+    setTokenFromWidget,
+    resetKey: turnstileResetKey,
+    resetAfterResponse: resetCaptchaAfterResponse,
+    resetAfterNetworkError: resetCaptchaAfterNetworkError,
+  } = useTurnstileChallenge();
   const [submitting, setSubmitting] = useState(false);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [orders, setOrders] = useState<RecoverOrderRow[] | null>(null);
@@ -45,6 +56,7 @@ export function OrderRecoverClient() {
     if (!canSubmit) return;
     setSubmitting(true);
     setErrorCode(null);
+    let receivedResponse = false;
     try {
       const response = await fetch("/api/orders/recover", {
         method: "POST",
@@ -55,6 +67,7 @@ export function OrderRecoverClient() {
           captchaToken,
         }),
       });
+      receivedResponse = true;
       if (!response.ok) {
         const body = (await response.json()) as { code?: unknown };
         setErrorCode(typeof body.code === "string" ? body.code : "UNKNOWN_ERROR");
@@ -67,6 +80,8 @@ export function OrderRecoverClient() {
       setErrorCode("NETWORK_ERROR");
       setOrders(null);
     } finally {
+      if (receivedResponse) resetCaptchaAfterResponse();
+      else resetCaptchaAfterNetworkError();
       setSubmitting(false);
     }
   }
@@ -101,7 +116,11 @@ export function OrderRecoverClient() {
           />
         </div>
 
-        <GuestTurnstileSlot onToken={setCaptchaToken} />
+        <GuestTurnstileSlot
+          siteKey={turnstileSiteKey}
+          onToken={setTokenFromWidget}
+          resetKey={turnstileResetKey}
+        />
 
         {errorCopy ? (
           <p id={errorId} role="alert" className="text-sm text-danger">

@@ -3,6 +3,7 @@ import { methodsForCurrency } from "../../../../../data/checkout-pago";
 import { shopHomeMocks } from "../../../../../data/shop-home";
 import { CheckoutPaymentClient } from "@/features/checkout/components/checkout-payment-client";
 import { loadSessionEmail } from "@/features/checkout/lib/load-session-email";
+import { resolveTurnstileSiteKey } from "@/features/checkout/lib/turnstile/site-key";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
 import { readStoreCurrencyState } from "@/lib/currency/read-currency";
@@ -29,6 +30,7 @@ async function CheckoutPagoBody() {
   const currency = currencyState.effective ?? currencyState.adminDefault;
   const sessionEmail = await loadSessionEmail(session);
   const methods = methodsForCurrency(currency);
+  const turnstileSiteKey = resolveTurnstileSiteKey();
 
   const {
     walletBalanceCentavos,
@@ -63,6 +65,7 @@ async function CheckoutPagoBody() {
           methods={methods}
           termsHref={termsHref}
           privacyHref={privacyHref}
+          turnstileSiteKey={turnstileSiteKey}
         />
       </main>
 

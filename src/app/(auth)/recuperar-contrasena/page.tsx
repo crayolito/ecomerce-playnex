@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { connection } from "next/server";
 import { WordMark } from "@/components/word-mark";
 import { PasswordResetForm } from "@/features/cuenta/components/password-reset-form";
+import { resolveTurnstileSiteKey } from "@/features/checkout/lib/turnstile/site-key";
 
 type RecuperarContrasenaPageProps = {
   searchParams: Promise<{ token?: string }>;
@@ -45,5 +47,12 @@ export default function RecuperarContrasenaPage({
 
 async function RecuperarContrasenaBody({ searchParams }: RecuperarContrasenaPageProps) {
   const params = await searchParams;
-  return <PasswordResetForm token={params.token ?? null} />;
+  await connection();
+  const turnstileSiteKey = resolveTurnstileSiteKey();
+  return (
+    <PasswordResetForm
+      token={params.token ?? null}
+      turnstileSiteKey={turnstileSiteKey}
+    />
+  );
 }
