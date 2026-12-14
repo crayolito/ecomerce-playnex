@@ -407,5 +407,315 @@ export function AdminPaymentConfigView({ config, initialHistory }: AdminPaymentC
 
   const qrDisabled = !config.cloudinaryConfigured || qrBusy !== null || qrUploadBusy;
 
-  return <main data-testid="admin-payment-config" className={ADMIN_PAGE_CLASS} />;
+  return (
+    <main data-testid="admin-payment-config" className={ADMIN_PAGE_CLASS}>
+      <header className="space-y-2">
+        <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">
+          Configuración de pagos
+        </h1>
+        <p className="text-sm text-muted">
+          Credenciales de pasarela enmascaradas y versionado del QR de pago. Cada cambio requiere confirmar tu contraseña.
+        </p>
+      </header>
+
+      <div className="flex flex-col gap-2 rounded-xl border border-surface bg-surface p-4 text-sm text-text">
+        <p>Agregar un método nuevo requiere desarrollo.</p>
+        <p>API Binance Pay: apagada por defecto (no verificada); modo actual: QR fijo con confirmación manual.</p>
+        {!config.supportEmailConfigured ? (
+          <p role="alert" className="text-danger">
+            Falta configurar el correo de soporte; guardar o publicar cambios de pagos fallará hasta configurarlo.
+          </p>
+        ) : null}
+        {!config.cloudinaryConfigured ? (
+          <p role="alert" className="text-danger">
+            Cloudinary no está configurado; la subida del QR está deshabilitada.
+          </p>
+        ) : null}
+      </div>
+
+      <section className="space-y-4" aria-label="Métodos de pago">
+        {config.methods.map((method) => (
+          <article
+            key={method.methodCode}
+            className="rounded-xl border border-surface bg-surface p-4 shadow-elevate-sm sm:p-5"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-semibold text-text">{method.label}</h2>
+                <p className="text-xs uppercase tracking-wide text-muted">
+                  {method.methodCode} · {method.currency} · {modeLabel(method)}
+                </p>
+              </div>
+              <div className="text-right text-xs text-muted">
+                <p>{method.available ? "Disponible en checkout" : "No disponible en checkout"}</p>
+                <p>{qrStatusText(method)}</p>
+              </div>
+            </div>
+
+            {method.pendingDocumentation ? (
+              <p className="mt-3 rounded-lg border border-surface bg-bg px-3 py-2 text-sm text-muted">
+                {method.pendingDocumentation}
+              </p>
+            ) : null}
+
+            {method.source === "environment" ? (
+              <p className="mt-3 rounded-lg border border-surface bg-bg px-3 py-2 text-sm text-text">
+                Usa variables de entorno legadas ({method.methodCode === "binance_pay" ? "BINANCE_PAY_*" : "entorno"}).
+                Guardar una credencial en la base la reemplaza para ese campo.
+              </p>
+            ) : null}
+            {method.source === "unavailable" ? (
+              <p role="alert" className="mt-3 rounded-lg border border-danger/40 bg-bg px-3 py-2 text-sm text-danger">
+                No se pudieron descifrar las credenciales guardadas (fail-closed); no se muestran secretos ni se permite guardar.
+              </p>
+            ) : null}
+
+            {method.fields.length === 0 ? (
+              <p className="mt-4 text-sm text-muted">
+                {method.pendingDocumentation
+                  ? "No hay campos de credenciales habilitados para este método."
+                  : "Sin campos configurados."}
+              </p>
+            ) : (
+              <ul className="mt-4 space-y-4">
+                {method.fields.map((field) => {
+                  const key = `${method.methodCode}:${field.fieldKey}`;
+                  const value = draftValues[key] ?? "";
+                  const error = credentialErrors[key] ?? null;
+                  const unavailable = field.source === "unavailable";
+                  const inputId = `${qrUploadId}-${key}`;
+                  const busy = busyCredentialKey === key;
+                  return (
+                    <li key={field.fieldKey} className="rounded-lg border border-surface bg-bg p-3">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <label htmlFor={inputId} className="text-sm font-medium text-text">
+                          {field.label}
+                        </label>
+                        <span className="text-xs text-muted">
+                          {field.configured ? `Configurada${field.maskedHint ? ` · ${field.maskedHint}` : ""}` : "Sin configurar"}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-muted">
+                        Origen: {SOURCE_LABEL[field.source]}
+                        {field.updatedAt ? ` · actualizada ${formatShortDateTime(field.updatedAt)}` : ""}
+                        {field.updatedBy ? ` · por ${field.updatedBy}` : ""}
+                      </p>
+                      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                        <input
+                          id={inputId}
+                          name={`credential-${method.methodCode}-${field.fieldKey}`}
+                          type="password"
+                          autoComplete="off"
+                          value={value}
+                          onChange={(event) =>
+                            setDraftValues((previous) => ({ ...previous, [key]: event.target.value }))
+                          }
+                          disabled={unavailable || busy}
+                          placeholder="Nuevo valor (nunca se muestra el actual)"
+                          aria-invalid={error !== null}
+                          aria-describedby={error ? `${inputId}-error` : undefined}
+                          className={ADMIN_INPUT_CLASS}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveCredential(method, field)}
+                          disabled={unavailable || busy || value.trim().length === 0}
+                          className={ADMIN_SECONDARY_CTA_CLASS}
+                        >
+                          {busy ? "Guardando…" : "Guardar"}
+                        </button>
+                      </div>
+                      {error ? (
+                        <div id={`${inputId}-error`} role="alert" className="mt-2 text-sm text-danger">
+                          <p className="font-medium">
+                            {error.code}: {error.title}
+                          </p>
+                          {error.detail ? <p className="text-text">{error.detail}</p> : null}
+                          {error.passwordNotSet ? (
+                            <Link href="/recuperar-contrasena" className={ADMIN_LINK_CLASS}>
+                              Ir a recuperar o crear contraseña
+                            </Link>
+                          ) : null}
+                          {error.retryAfterSec ? <p>Podés reintentar en {error.retryAfterSec} s.</p> : null}
+                          {error.correlationId ? <p className="text-xs text-muted">ref. {error.correlationId}</p> : null}
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <p role="status" aria-live="polite" className="mt-2 text-xs text-muted">
+              {credentialAnnouncement}
+            </p>
+          </article>
+        ))}
+      </section>
+
+      <section
+        data-testid="admin-payment-qr"
+        aria-labelledby={`${qrUploadId}-qr-title`}
+        className="space-y-4 rounded-xl border border-surface bg-surface p-4 shadow-elevate-sm sm:p-5"
+      >
+        <div>
+          <h2 id={`${qrUploadId}-qr-title`} className="text-xl font-semibold text-text">
+            QR fijo de Binance Pay
+          </h2>
+          <p className="text-sm text-muted">
+            Subí un QR nuevo (JPG o PNG, hasta 5 MB) para crear un borrador. Publicar o restaurar verifica los bytes en el servidor.
+          </p>
+        </div>
+
+        <ImageField
+          id={`${qrUploadId}-qr-image`}
+          label="Imagen del QR (JPG o PNG)"
+          description="Solo Cloudinary; formatos admitidos jpg/png, 256 a 4096 px y hasta 5 MB."
+          mode="cloudinary-only"
+          value={qrImage.value}
+          alt={qrImage.alt}
+          requireAlt={false}
+          constraints={QR_CONSTRAINTS}
+          disabled={qrDisabled}
+          signUpload={handleSignUpload}
+          onChange={(next) => setQrImage(next)}
+          onBusyChange={setQrUploadBusy}
+          onValidityChange={setQrImageValid}
+        />
+
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <button
+            type="button"
+            onClick={() => void handleAttach()}
+            disabled={qrDisabled || !qrImageValid || qrImage.value?.kind !== "cloudinary"}
+            className={ADMIN_CTA_CLASS}
+          >
+            {qrBusy === "attach" ? "Adjuntando…" : "Adjuntar versión"}
+          </button>
+          {qrUploadBusy ? <span className="text-xs text-muted">Subiendo imagen…</span> : null}
+        </div>
+
+        {qrError ? (
+          <div role="alert" className="rounded-lg border border-danger/40 bg-bg px-3 py-2 text-sm text-danger">
+            <p className="font-medium">
+              {qrError.code}: {qrError.title}
+            </p>
+            {qrError.detail ? <p className="text-text">{qrError.detail}</p> : null}
+            {qrError.retryAfterSec ? <p>Podés reintentar en {qrError.retryAfterSec} s.</p> : null}
+            {qrError.correlationId ? <p className="text-xs text-muted">ref. {qrError.correlationId}</p> : null}
+          </div>
+        ) : null}
+        <p role="status" aria-live="polite" className="text-sm text-text">
+          {qrNotice}
+        </p>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-text">Historial de versiones</h3>
+            <span className="text-xs text-muted">
+              {binance ? qrStatusText(binance) : "Sin versiones todavía."}
+            </span>
+          </div>
+          {historyError ? (
+            <div role="alert" className="text-sm text-danger">
+              {historyError.code}: {historyError.title}
+              {historyError.correlationId ? ` · ref. ${historyError.correlationId}` : ""}
+            </div>
+          ) : null}
+          {history === null && historyLoading ? (
+            <p className="text-sm text-muted">Cargando historial…</p>
+          ) : null}
+          {history && history.items.length === 0 ? (
+            <p className="text-sm text-muted">Sin versiones todavía.</p>
+          ) : null}
+          {history && history.items.length > 0 ? (
+            <ul className="space-y-2">
+              {history.items.map((item) => {
+                const busy = qrBusy !== null;
+                return (
+                  <li key={item.id} className="rounded-lg border border-surface bg-bg p-3 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <p className="font-medium text-text">
+                          v{item.version} · {item.status === "published" ? "Publicada" : item.status === "draft" ? "Borrador" : "Archivada"}
+                        </p>
+                        <p className="text-xs text-muted">
+                          {item.format.toUpperCase()} · {item.width}×{item.height} · {formatBytes(item.bytes)} · creada {formatShortDateTime(item.createdAt)}
+                          {item.createdByLabel ? ` por ${item.createdByLabel}` : ""}
+                          {item.publishedAt ? ` · publicada ${formatShortDateTime(item.publishedAt)}` : ""}
+                          {item.archivedAt ? ` · archivada ${formatShortDateTime(item.archivedAt)}` : ""}
+                        </p>
+                        <p className="font-mono text-xs text-muted">sha256 {item.sha256Hex.slice(0, 16)}…</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewVersion((current) => (current === item.version ? null : item.version))}
+                          className={ADMIN_SECONDARY_CTA_CLASS}
+                        >
+                          {previewVersion === item.version ? "Ocultar preview" : "Previsualizar"}
+                        </button>
+                        {item.status === "draft" ? (
+                          <button
+                            type="button"
+                            onClick={() => void handlePublish(item)}
+                            disabled={busy}
+                            className={ADMIN_CTA_CLASS}
+                          >
+                            {qrBusy === "publish" ? "Publicando…" : "Publicar"}
+                          </button>
+                        ) : null}
+                        {item.status === "archived" ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleRollback(item)}
+                            disabled={busy}
+                            className={ADMIN_CTA_CLASS}
+                          >
+                            {qrBusy === "rollback" ? "Restaurando…" : "Restaurar esta versión"}
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                    {previewVersion === item.version ? (
+                      <div className="mt-2">
+                        {/* Preview admin-only: la URL pasa por la ruta protegida no-store/noindex. */}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={paymentQrPreviewUrl("binance_pay", item.version)}
+                          width={160}
+                          height={160}
+                          alt={`Previsualización admin del QR versión ${item.version}`}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-40 w-40 rounded-lg border border-surface bg-bg object-contain"
+                        />
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          {history?.nextCursor ? (
+            <button
+              type="button"
+              onClick={() => void loadHistory(history.nextCursor ?? undefined)}
+              disabled={historyLoading}
+              className={ADMIN_SECONDARY_CTA_CLASS}
+            >
+              {historyLoading ? "Cargando…" : "Ver más"}
+            </button>
+          ) : null}
+        </div>
+      </section>
+
+      <AdminReauthModal
+        open={reauthPrompt !== null}
+        scope={reauthPrompt?.scope ?? "payment_credential:write"}
+        description={reauthPrompt?.description ?? ""}
+        onClose={cancelReauth}
+        onSuccess={finishReauth}
+      />
+    </main>
+  );
 }
