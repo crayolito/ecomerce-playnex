@@ -96,3 +96,48 @@ test("el shell admin cierra sesión con la server action real", () => {
   );
   assert.match(shell, /await\s+logoutAction\(\)/, "el logout debe esperar la server action");
 });
+
+test("G4: /admin/tema tiene guard en servidor, force-dynamic y carga directa", () => {
+  const page = readFileSync(
+    new URL("app/(admin)/admin/tema/page.tsx", SRC),
+    "utf8",
+  );
+  assert.match(page, /export const dynamic = "force-dynamic"/);
+  assert.match(page, /await getSession\(\)/);
+  assert.match(page, /if \(!session\) redirect\("\/login"\)/);
+  assert.match(page, /if \(session\.role !== "admin"\) redirect\("\/"\)/);
+  assert.match(page, /readSiteTheme\(deps, \{\}\)/);
+  assert.match(page, /listSiteThemeVersions\(deps, \{ limit: 50 \}\)/);
+  assert.match(page, /<AdminThemeView/);
+  assert.match(page, /error\.code/);
+  assert.match(page, /error\.correlationId/);
+});
+
+test("G4: layout admin fija paleta base sin leer el tema activo y nav apunta a /admin/tema", () => {
+  const layout = readFileSync(
+    new URL("app/(admin)/admin/layout.tsx", SRC),
+    "utf8",
+  );
+  assert.match(layout, /from "@\/lib\/theme\/emission"/);
+  assert.match(layout, /buildThemeStyle/);
+  assert.match(layout, /DEFAULT_SNAPSHOT/);
+  assert.match(layout, /style=\{buildThemeStyle\(DEFAULT_SNAPSHOT\)\}/);
+  assert.doesNotMatch(layout, /lib\/theme\/read/);
+  assert.doesNotMatch(layout, /getActiveTheme/);
+
+  const sidebar = readFileSync(
+    new URL("features/admin/components/admin-sidebar.tsx", SRC),
+    "utf8",
+  );
+  assert.match(sidebar, /label: "Tema del sitio"/);
+  assert.match(sidebar, /href: "\/admin\/tema"/);
+  assert.match(sidebar, /AdminThemeIcon/);
+  assert.doesNotMatch(sidebar, /lib\/theme\/read/);
+
+  const icons = readFileSync(
+    new URL("features/admin/components/admin-nav-icons.tsx", SRC),
+    "utf8",
+  );
+  assert.match(icons, /export function AdminThemeIcon/);
+  assert.doesNotMatch(icons, /lib\/theme\/read/);
+});
