@@ -223,7 +223,7 @@ dbTest("U4: alta y update con cifrado, máscaras, audit y job; view sin secretos
           entity_id: string;
         }>(
           `SELECT id::text AS id, before, after, entity_id
-             FROM audit_log WHERE action='payments.credential.update' ORDER BY id DESC LIMIT 1`,
+             FROM audit_log WHERE action='payments.credential.update' ORDER BY audit_log.id DESC LIMIT 1`,
         );
         const auditRow = audit.rows[0]!;
         assert.equal(auditRow.before.configured, false);
