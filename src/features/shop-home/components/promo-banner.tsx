@@ -1,17 +1,33 @@
 import Link from "next/link";
-import type { HeaderPromo } from "../../../../data/shop-home.types";
+import type { CategoryIconId } from "../../../../data/home-editable.types";
+import { safePublicHref } from "../lib/safe-href";
 import { CategoryIcon } from "./category-icon";
 
+export type PromoBannerPromo = {
+  id: string;
+  message: string;
+  ctaLabel: string;
+  href: string | null;
+  external?: boolean;
+  rel?: "noopener noreferrer";
+  icon: CategoryIconId;
+  active: boolean;
+};
+
 type PromoBannerProps = {
-  promo: HeaderPromo | null;
+  promo: PromoBannerPromo | null;
 };
 
 /**
  * Franja promocional bajo el header principal.
  * Sin oferta activa → null (cero espacio / fondo vacío).
+ * Destino `none` o inválido ⇒ CTA como texto, sin ancla.
  */
 export function PromoBanner({ promo }: PromoBannerProps) {
   if (!promo || !promo.active) return null;
+  const href = safePublicHref(promo.href);
+  const ctaClass =
+    "inline-flex min-h-11 items-center rounded-lg bg-bg/25 px-3 text-sm font-semibold text-text underline-offset-2 transition-[filter] duration-150 ease-out hover:brightness-125 hover:underline active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text";
 
   return (
     <div
@@ -30,12 +46,25 @@ export function PromoBanner({ promo }: PromoBannerProps) {
           className="h-5 w-5 shrink-0 text-text"
         />
         <p className="text-center font-medium">{promo.message}</p>
-        <Link
-          href={promo.href}
-          className="inline-flex min-h-11 items-center rounded-lg bg-bg/25 px-3 text-sm font-semibold text-text underline-offset-2 transition-[filter] duration-150 ease-out hover:brightness-125 hover:underline active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text"
-        >
-          {promo.ctaLabel}
-        </Link>
+        {href ? (
+          promo.external ? (
+            <a
+              href={href}
+              rel={promo.rel ?? "noopener noreferrer"}
+              className={ctaClass}
+            >
+              {promo.ctaLabel}
+            </a>
+          ) : (
+            <Link href={href} className={ctaClass}>
+              {promo.ctaLabel}
+            </Link>
+          )
+        ) : (
+          <span data-testid="header-promo-cta-text" className={ctaClass}>
+            {promo.ctaLabel}
+          </span>
+        )}
       </div>
     </div>
   );
