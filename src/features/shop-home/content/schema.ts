@@ -4,8 +4,21 @@ import {
   FOOTER_SOCIAL_NETWORKS,
   HOME_LIMITS,
   PAGE_FIXED_MAP,
-  isAllowedAssetPath,
 } from "../../../../data/home-editable";
+import {
+  CLOUDINARY_PUBLIC_ID_RE,
+  EXTERNAL_IMAGE_URL_MESSAGE,
+  imageSourceSchema,
+  isSafeHttpsUrl,
+  isSafePublicId,
+} from "../lib/image-source";
+
+export {
+  CLOUDINARY_PUBLIC_ID_RE,
+  imageSourceSchema,
+  isSafeHttpsUrl,
+  isSafePublicId,
+};
 
 /**
  * Esquema estricto del content del home (schemaVersion 1). Todo objeto usa
@@ -16,40 +29,11 @@ export const HOME_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 export const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const PAGE_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-export const CLOUDINARY_PUBLIC_ID_RE = /^[A-Za-z0-9][A-Za-z0-9/_-]{0,199}$/;
 
 const HOME_ID_MESSAGE =
   "id inválido: debe tener 8..64 caracteres [A-Za-z0-9_-]";
 const UUID_MESSAGE = "UUID inválido";
-const URL_MESSAGE =
-  "URL inválida: debe ser https absoluta, sin usuario/contraseña, sin # y sin //";
-
-/** URL https absoluta, sin userinfo, sin `#` y sin prefijo protocol-relative. */
-export function isSafeHttpsUrl(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  if (value.length === 0 || value.length > HOME_LIMITS.maxUrl) return false;
-  if (/\s/.test(value)) return false;
-  if (value.startsWith("//") || value.includes("#")) return false;
-  if (/^(javascript|data|vbscript|file):/i.test(value)) return false;
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    return false;
-  }
-  if (parsed.protocol !== "https:") return false;
-  if (parsed.username !== "" || parsed.password !== "") return false;
-  if (!parsed.hostname) return false;
-  return true;
-}
-
-export function isSafePublicId(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  if (!CLOUDINARY_PUBLIC_ID_RE.test(value)) return false;
-  if (value.includes("..") || value.includes("//")) return false;
-  if (value.startsWith("/") || value.endsWith("/")) return false;
-  return value.split("/").every((segment) => segment.length > 0);
-}
+const URL_MESSAGE = EXTERNAL_IMAGE_URL_MESSAGE;
 
 export function isPageKey(value: unknown): value is string {
   if (typeof value !== "string") return false;
@@ -84,43 +68,6 @@ const optionalRibbon = z
 
 const categoryIcon = z.enum(CATEGORY_ICON_IDS);
 const socialNetwork = z.enum(FOOTER_SOCIAL_NETWORKS);
-
-const imageDimension = z
-  .number()
-  .int()
-  .min(HOME_LIMITS.minImageDimension)
-  .max(HOME_LIMITS.maxImageDimension);
-
-export const imageSourceSchema = z.discriminatedUnion("kind", [
-  z.strictObject({
-    kind: z.literal("asset"),
-    path: z
-      .string()
-      .max(HOME_LIMITS.maxUrl)
-      .refine(isAllowedAssetPath, {
-        message: "asset fuera de la allowlist (/brand/logo.jpeg, /placeholders/*.svg)",
-      }),
-  }),
-  z.strictObject({
-    kind: z.literal("cloudinary"),
-    publicId: z
-      .string()
-      .refine(isSafePublicId, { message: "publicId inválido" }),
-    version: z.number().int().min(1).nullable(),
-    format: z.enum(["jpg", "png", "webp"]),
-    width: imageDimension,
-    height: imageDimension,
-  }),
-  z.strictObject({
-    kind: z.literal("external"),
-    url: z
-      .string()
-      .max(HOME_LIMITS.maxUrl)
-      .refine(isSafeHttpsUrl, { message: URL_MESSAGE }),
-    width: imageDimension,
-    height: imageDimension,
-  }),
-]);
 
 export const destinationSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("none") }),

@@ -7,7 +7,6 @@ import {
   HOME_PUBLISHED_TAG,
 } from "../../../lib/cache/home-tags";
 import { getPool } from "../../../lib/db/pool";
-import type { Queryable } from "../../../lib/db/queryable";
 import { newCorrelationId } from "../../../lib/errors/correlation";
 import { describeError, logEvent } from "../../../lib/log/app-log";
 import type { HomePublishedContent } from "../../../../data/home-editable.types";
@@ -17,6 +16,11 @@ export type PublishedHomeRow = {
   version: number;
   content: unknown;
   published_at: Date | string;
+};
+
+/** Contrato mínimo de lectura que cumplen `Pool`/`PoolClient` y los dobles de test. */
+export type HomePublishedQueryable = {
+  query(queryText: string): Promise<{ rows: PublishedHomeRow[] }>;
 };
 
 export type HomeCacheFactory = <T>(
@@ -36,9 +40,9 @@ function safeLogMessage(error: unknown): string {
 }
 
 export async function queryPublishedHomeRow(
-  db: Queryable,
+  db: HomePublishedQueryable,
 ): Promise<PublishedHomeRow | null> {
-  const result = await db.query<PublishedHomeRow>(
+  const result = await db.query(
     `SELECT v.version, v.content, v.published_at
      FROM storefront_pages p
      JOIN page_versions v ON v.page_id = p.id
@@ -55,7 +59,7 @@ export async function queryPublishedHomeRow(
  * loguea y devuelve null.
  */
 export async function loadPublishedHome(
-  db: Queryable,
+  db: HomePublishedQueryable,
   logger: typeof logEvent = logEvent,
 ): Promise<HomePublishedContent | null> {
   const row = await queryPublishedHomeRow(db);
@@ -89,7 +93,7 @@ export function createPublishedHomeReader({
   cacheImpl = unstable_cache,
   logger = logEvent,
 }: {
-  db: Queryable;
+  db: HomePublishedQueryable;
   cacheImpl?: HomeCacheFactory;
   logger?: typeof logEvent;
 }): () => Promise<HomePublishedContent | null> {
