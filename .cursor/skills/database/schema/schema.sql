@@ -368,6 +368,51 @@ CREATE TABLE public.checkout_device_context (
 
 
 --
+-- Name: content_page_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.content_page_versions (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    page_id uuid NOT NULL,
+    version integer NOT NULL,
+    title text NOT NULL,
+    html text NOT NULL,
+    restored_from_version integer,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT content_page_versions_html_check CHECK ((octet_length(html) <= 131072)),
+    CONSTRAINT content_page_versions_restored_from_version_check CHECK (((restored_from_version IS NULL) OR (restored_from_version >= 1))),
+    CONSTRAINT content_page_versions_title_check CHECK (((char_length(btrim(title)) >= 1) AND (char_length(btrim(title)) <= 200))),
+    CONSTRAINT content_page_versions_version_check CHECK ((version >= 1))
+);
+
+
+--
+-- Name: content_pages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.content_pages (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    slug text NOT NULL,
+    title text NOT NULL,
+    html text DEFAULT ''::text NOT NULL,
+    status text DEFAULT 'draft'::text NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    published_version_id uuid,
+    created_by uuid,
+    updated_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_content_pages_published_pointer CHECK (((status <> 'published'::text) OR (published_version_id IS NOT NULL))),
+    CONSTRAINT content_pages_html_check CHECK ((octet_length(html) <= 131072)),
+    CONSTRAINT content_pages_slug_check CHECK (((slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'::text) AND ((char_length(slug) >= 1) AND (char_length(slug) <= 80)))),
+    CONSTRAINT content_pages_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'published'::text]))),
+    CONSTRAINT content_pages_title_check CHECK (((char_length(btrim(title)) >= 1) AND (char_length(btrim(title)) <= 200))),
+    CONSTRAINT content_pages_version_check CHECK ((version >= 1))
+);
+
+
+--
 -- Name: conversations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -933,6 +978,8 @@ CREATE TABLE public.products (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     deleted_at timestamp with time zone,
     is_new boolean DEFAULT false NOT NULL,
+    description_html text,
+    CONSTRAINT products_description_html_check CHECK ((octet_length(description_html) <= 20480)),
     CONSTRAINT products_status_check CHECK ((status = ANY (ARRAY['active'::text, 'hidden'::text])))
 );
 
@@ -1529,6 +1576,22 @@ ALTER TABLE public.refunds
 
 
 --
+-- Name: content_page_versions content_page_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.content_page_versions
+    ADD CONSTRAINT content_page_versions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: content_pages content_pages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.content_pages
+    ADD CONSTRAINT content_pages_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: conversations conversations_access_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1873,6 +1936,22 @@ ALTER TABLE ONLY public.storefront_pages
 
 
 --
+-- Name: content_page_versions uq_content_page_versions; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.content_page_versions
+    ADD CONSTRAINT uq_content_page_versions UNIQUE (page_id, version);
+
+
+--
+-- Name: content_pages uq_content_pages_slug; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.content_pages
+    ADD CONSTRAINT uq_content_pages_slug UNIQUE (slug);
+
+
+--
 -- Name: email_template_versions uq_email_template_versions; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2002,6 +2081,20 @@ CREATE INDEX ix_checkout_device_context_created ON public.checkout_device_contex
 --
 
 CREATE INDEX ix_checkout_device_context_hash ON public.checkout_device_context USING btree (fingerprint_hash);
+
+
+--
+-- Name: ix_content_page_versions_history; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_content_page_versions_history ON public.content_page_versions USING btree (page_id, version DESC, created_at DESC);
+
+
+--
+-- Name: ix_content_pages_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_content_pages_status ON public.content_pages USING btree (status);
 
 
 --
@@ -2635,6 +2728,20 @@ CREATE TRIGGER trg_categories_updated_at BEFORE UPDATE ON public.categories FOR 
 
 
 --
+-- Name: content_page_versions trg_content_page_versions_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_content_page_versions_append_only BEFORE DELETE OR UPDATE ON public.content_page_versions FOR EACH ROW EXECUTE FUNCTION public.forbid_mutation();
+
+
+--
+-- Name: content_pages trg_content_pages_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_content_pages_updated_at BEFORE UPDATE ON public.content_pages FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+
+--
 -- Name: conversations trg_conversations_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -2836,6 +2943,38 @@ ALTER TABLE ONLY public.checkout_device_context
 
 
 --
+-- Name: content_page_versions content_page_versions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.content_page_versions
+    ADD CONSTRAINT content_page_versions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: content_page_versions content_page_versions_page_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.content_page_versions
+    ADD CONSTRAINT content_page_versions_page_id_fkey FOREIGN KEY (page_id) REFERENCES public.content_pages(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: content_pages content_pages_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.content_pages
+    ADD CONSTRAINT content_pages_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: content_pages content_pages_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.content_pages
+    ADD CONSTRAINT content_pages_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: conversations conversations_closed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2913,6 +3052,14 @@ ALTER TABLE ONLY public.email_templates
 
 ALTER TABLE ONLY public.exchange_rates
     ADD CONSTRAINT exchange_rates_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: content_pages fk_content_pages_published_version; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.content_pages
+    ADD CONSTRAINT fk_content_pages_published_version FOREIGN KEY (published_version_id) REFERENCES public.content_page_versions(id) ON DELETE RESTRICT;
 
 
 --
@@ -3333,4 +3480,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0021'),
     ('0022'),
     ('0023'),
-    ('0024');
+    ('0024'),
+    ('0025');

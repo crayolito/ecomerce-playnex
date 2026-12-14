@@ -55,3 +55,11 @@
 - **H2 — Heredadas del baseline sin consumidor de negocio.** `storefront_pages` (`db/schema.sql:1040`) y `page_versions` (`db/schema.sql:634`, marcadas * arriba) no aparecen en `specs/*/spec.md` sellados como exigencia DDL ni tienen consumidor en `src/`; solo las nombra la documentación del baseline (`specs/base/explore.md`) y la planeación del CMS (`specs/catalogo/spec.md:126`). Son de `0001`: no se tocan acá.
 - **H3 — Micro-inconsistencia detectada (se reporta, no se corrige).** `specs/admin/design.md:420` afirma que el índice sobre `orders(guest_email)` está «ausente tras Checkout 0004», pero `0004_checkout.sql` ya lo crea (`db/schema.sql:1783`). Inofensivo: la propuesta es `CREATE INDEX IF NOT EXISTS`.
 - `schema_migrations` (`db/schema.sql:946`) es infraestructura de dbmate, no negocio: la consumen dbmate y `scripts/pg-test-harness.test.mjs:349`.
+
+## CMS — páginas HTML (`0025_content_pages.sql`, `0026_seed_legal_pages.sql`)
+
+- Tablas: `content_pages` (borrador activo + `published_version_id` al snapshot vigente; CHECK de slug/título/HTML 131.072 bytes/estado/puntero) y `content_page_versions` (snapshots append-only con `trg_content_page_versions_append_only` y `UNIQUE (page_id, version)`). FK circular `fk_content_pages_published_version` con `ON DELETE RESTRICT`.
+- `products.description_html` (aditivo, nullable, CHECK ≤ 20.480 bytes): `products.description` sigue siendo el texto plano derivado; sin backfill.
+- Grants condicionales por rol `playnex_app_prod`/`playnex_app_qa`: `content_pages` SELECT/INSERT/UPDATE; `content_page_versions` SELECT/INSERT (sin DELETE/UPDATE).
+- **Volcados:** `.dbmate.yml` usa como canónico `.cursor/skills/database/schema/schema.sql`; `db/schema.sql` es el espejo versionado junto a las migraciones. Ambos deben ser **idénticos byte a byte** (guardia en `tests/paginas/schema-content-pages.test.ts`; regenerar con `dbmate dump` y copiar el canónico al espejo).
+- **Reservadas:** `storefront_pages` y `page_versions` pertenecen a `home-editable`; `paginas-html` no las usa, modifica ni migra.
