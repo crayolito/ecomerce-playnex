@@ -289,5 +289,123 @@ export function AdminPaymentConfigView({ config, initialHistory }: AdminPaymentC
     return { ok: true, data: result.data };
   }
 
+  async function handleAttach() {
+    const image = qrImage.value;
+    if (!image || image.kind !== "cloudinary") {
+      setQrError(localValidationError("Subí una imagen JPG o PNG válida antes de adjuntar."));
+      return;
+    }
+    setQrBusy("attach");
+    setQrError(null);
+    try {
+      let digest: { sha256: string; bytes: number };
+      try {
+        digest = await digestUploadedImage(image);
+      } catch {
+        setQrError(paymentConfigErrorCopy({ code: "PAYMENT_QR_INVALID", correlationId: "" }));
+        return;
+      }
+      const result = await runWithReauth(
+        "payment_qr:upload",
+        freshReauthCopyForScope("payment_qr:upload"),
+        (proofId) =>
+          attachPaymentQrVersion({
+            methodCode: "binance_pay",
+            publicId: image.publicId,
+            format: image.format,
+            width: image.width ?? 0,
+            height: image.height ?? 0,
+            bytes: digest.bytes,
+            sha256: digest.sha256,
+            reauthProofId: proofId,
+          }),
+      );
+      if (!result) return;
+      if (!result.ok) {
+        const copy = paymentConfigErrorCopy(result.error);
+        setQrError(copy);
+        if (copy.code === "PAYMENT_CONFIG_CONFLICT") router.refresh();
+        return;
+      }
+      setQrImage({ value: null, alt: "" });
+      setQrImageValid(false);
+      setQrNotice(`Versión ${result.data.version} adjuntada como borrador.`);
+      await loadHistory();
+      router.refresh();
+    } finally {
+      setQrBusy(null);
+    }
+  }
+
+  async function handlePublish(item: PaymentQrHistoryItem) {
+    setQrBusy("publish");
+    setQrError(null);
+    try {
+      const result = await runWithReauth(
+        "payment_qr:publish",
+        freshReauthCopyForScope("payment_qr:publish"),
+        (proofId) =>
+          publishPaymentQrVersion({
+            methodCode: "binance_pay",
+            versionId: item.id,
+            expectedVersion: publishedVersion,
+            reauthProofId: proofId,
+          }),
+      );
+      if (!result) return;
+      if (!result.ok) {
+        const copy = paymentConfigErrorCopy(result.error);
+        setQrError(copy);
+        if (copy.code === "PAYMENT_CONFIG_CONFLICT") {
+          router.refresh();
+          await loadHistory();
+        }
+        return;
+      }
+      setOptimisticPublished({ from: currentPublishedVersion, value: result.data.version });
+      setQrNotice(`Versión ${result.data.version} publicada.`);
+      await loadHistory();
+      router.refresh();
+    } finally {
+      setQrBusy(null);
+    }
+  }
+
+  async function handleRollback(item: PaymentQrHistoryItem) {
+    setQrBusy("rollback");
+    setQrError(null);
+    try {
+      const result = await runWithReauth(
+        "payment_qr:rollback",
+        freshReauthCopyForScope("payment_qr:rollback"),
+        (proofId) =>
+          rollbackPaymentQrVersion({
+            methodCode: "binance_pay",
+            versionId: item.id,
+            expectedVersion: publishedVersion,
+            reauthProofId: proofId,
+          }),
+      );
+      if (!result) return;
+      if (!result.ok) {
+        const copy = paymentConfigErrorCopy(result.error);
+        setQrError(copy);
+        if (copy.code === "PAYMENT_CONFIG_CONFLICT") {
+          router.refresh();
+          await loadHistory();
+        }
+        return;
+      }
+      setOptimisticPublished({ from: currentPublishedVersion, value: result.data.version });
+      setQrNotice(`Versión ${item.version} restaurada como versión ${result.data.version}.`);
+      await loadHistory();
+      router.refresh();
+    } finally {
+      setQrBusy(null);
+    }
+  }
+
+  const qrDisabled = !config.cloudinaryConfigured || qrBusy !== null || qrUploadBusy;
+
   return <main data-testid="admin-payment-config" className={ADMIN_PAGE_CLASS} />;
 }
