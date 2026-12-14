@@ -77,6 +77,7 @@ export type HomeEditorData = {
   missingLegalLinks: LegalPageSlug[];
   products: HomeEditorProduct[];
   currency: { label: StoreCurrency; sellable: StoreCurrency[] };
+  cloudinaryCloudName: string | null;
   lastEditor: {
     userId: string;
     email: string | null;
@@ -360,6 +361,7 @@ export async function readHomeEditorData(
       label: effectiveCurrency,
       sellable: [...(currencyConfig as StoreCurrencyConfig).sellable],
     },
+    cloudinaryCloudName: process.env.CLOUDINARY_CLOUD_NAME ?? null,
     lastEditor: lastEditorRow
       ? {
           userId: lastEditorRow.user_id ?? "",
