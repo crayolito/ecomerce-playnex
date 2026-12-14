@@ -51,6 +51,8 @@ export type Product = {
   tileSrc?: string;
   tileAlt?: string;
   description: string;
+  /** HTML de descripción ya saneado en servidor; `null`/ausente usa `description` plano. */
+  descriptionHtml?: string | null;
   howItWorks: string;
   terms: string;
   variants: Variant[];

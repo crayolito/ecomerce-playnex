@@ -49,6 +49,7 @@
     "mutation:google": "node node_modules/@stryker-mutator/core/bin/stryker.js run stryker.google.config.json",
     "test:pagos": "node scripts/run-pagos-tests.mjs",
     "test:storefront": "node scripts/run-storefront-tests.mjs",
+    "test:paginas": "node scripts/run-paginas-tests.mjs",
     "mutation:storefront": "node scripts/run-storefront-mutation.mjs",
     "mutation:checkout": "node scripts/run-checkout-mutation.mjs",
     "mutation:pagos": "node scripts/run-pagos-mutation.mjs",
@@ -62,7 +63,8 @@
     "mutation:admin": "node node_modules/@stryker-mutator/core/bin/stryker.js run stryker.admin.config.json",
     "mutation:admin-stock-import": "node node_modules/@stryker-mutator/core/bin/stryker.js run stryker.admin-stock-import.config.json",
     "mutation:admin-proveedores": "node node_modules/@stryker-mutator/core/bin/stryker.js run stryker.admin-proveedores.config.json",
-    "mutation:moneda": "node node_modules/@stryker-mutator/core/bin/stryker.js run tests/storefront/stryker.moneda.config.json"
+    "mutation:moneda": "node node_modules/@stryker-mutator/core/bin/stryker.js run tests/storefront/stryker.moneda.config.json",
+    "mutation:paginas": "node node_modules/@stryker-mutator/core/bin/stryker.js run stryker.paginas.config.json"
   },
   "dependencies": {
     "@fingerprintjs/fingerprintjs": "5.3.0",

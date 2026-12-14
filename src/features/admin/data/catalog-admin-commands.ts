@@ -23,6 +23,8 @@ import {
   variantUpdateSchema,
 } from "./catalog-schemas";
 import { VALIDATION_FAILED } from "../../../lib/errors/codes";
+import { PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "../../../lib/html/constants";
+import { assertHtmlBytesWithinLimit } from "./content-pages-schemas";
 import { BusinessError } from "../../../lib/errors/problem";
 
 /**
@@ -53,11 +55,13 @@ export function catalogCommands(deps: AdminDeps) {
     createProduct: (raw: unknown) =>
       runAdminMutation(deps, raw, {
         action: "catalog.product.create", entityType: "product", invalidate: null,
+        precheck: (input) => assertHtmlBytesWithinLimit(input, "descriptionHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES),
         schema: productCreateSchema, mutate: (c, input) => ops.createProduct(c, input),
       }),
     updateProduct: (raw: unknown) =>
       runAdminMutation(deps, raw, {
         action: "catalog.product.update", entityType: "product", invalidate: null,
+        precheck: (input) => assertHtmlBytesWithinLimit(input, "descriptionHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES),
         schema: productUpdateSchema, mutate: (c, input) => ops.updateProduct(c, input),
       }),
     deleteProduct: (raw: unknown) =>

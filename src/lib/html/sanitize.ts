@@ -23,11 +23,30 @@ const ALLOWED_TAGS = [
   "th", "thead", "tr", "u", "ul", "button",
 ];
 
+// Los tags void del HTML (embed, input, link, meta, base, source, track) no
+// anidan contenido: no aportan a nonTextTags porque no están en ALLOWED_TAGS y
+// sanitize-html descarta el tag sin tragar texto hermano.
 const NON_TEXT_TAGS = [
-  "script", "style", "iframe", "object", "embed", "applet", "form", "input",
-  "textarea", "select", "option", "link", "meta", "base", "html", "head",
-  "body", "svg", "math", "template", "noscript", "video", "audio", "source",
-  "track", "canvas", "portal",
+  "script",
+  "style",
+  "iframe",
+  "object",
+  "applet",
+  "form",
+  "textarea",
+  "select",
+  "option",
+  "html",
+  "head",
+  "body",
+  "svg",
+  "math",
+  "template",
+  "noscript",
+  "video",
+  "audio",
+  "canvas",
+  "portal",
 ];
 
 const ALLOWED_ATTRIBUTES: Record<string, string[]> = {
@@ -74,6 +93,8 @@ const STYLE_BOX_SHADOW_RE = new RegExp(
   "i",
 );
 
+// Cada validador es la allowlist exacta del valor; cualquier token prohibido
+// (url(), !important, position, etc.) no matchea ningún validador.
 const STYLE_PROPERTY_VALIDATORS: Readonly<
   Record<string, (value: string) => boolean>
 > = {
@@ -121,34 +142,24 @@ const STYLE_PROPERTY_VALIDATORS: Readonly<
     /^(?:baseline|top|middle|bottom|text-top|text-bottom|sub|super)$/i.test(v),
   "list-style-type": (v) =>
     /^(?:disc|circle|square|decimal|lower-alpha|upper-alpha|lower-roman|upper-roman|none)$/i.test(v),
-  opacity: (v) => /^(?:0|1|0?\.\d+)$/.test(v) && Number(v) <= 1,
+  opacity: (v) => /^(?:0|1|0?\.\d+)$/.test(v),
   "box-shadow": (v) => STYLE_BOX_SHADOW_RE.test(v),
 };
 
-const FORBIDDEN_STYLE_RE =
-  /(?:url\s*\(|@import|!important|javascript\s*:|expression\s*\(|behavior\s*:|-moz-binding|var\s*\(|\\|["'<>]|\/\*)/i;
-const FORBIDDEN_STYLE_WORD_RE =
-  /\b(?:position|z-index|float|transform|filter|clip-path|background-image|content|behavior|expression|-moz-binding)\b/i;
-
-function filterStyle(rawStyle: string | undefined): string | null {
-  if (rawStyle === undefined || rawStyle.length > MAX_STYLE_LENGTH) return null;
+function filterStyle(rawStyle: string | undefined): string {
   const safe: string[] = [];
-  for (const declaration of rawStyle.split(";")) {
-    const trimmed = declaration.trim();
-    if (trimmed === "") continue;
-    if (FORBIDDEN_STYLE_RE.test(trimmed)) continue;
-    const colon = trimmed.indexOf(":");
-    if (colon <= 0) continue;
-    const prop = trimmed.slice(0, colon).trim().toLowerCase();
-    const value = trimmed.slice(colon + 1).trim().replace(/\s+/g, " ");
-    const validate = STYLE_PROPERTY_VALIDATORS[prop];
-    if (validate === undefined || value === "") continue;
-    if (FORBIDDEN_STYLE_WORD_RE.test(value)) continue;
-    if (validate(value)) {
-      safe.push(`${prop}:${value}`);
+  if (rawStyle !== undefined && rawStyle.length <= MAX_STYLE_LENGTH) {
+    for (const declaration of rawStyle.split(";")) {
+      const colon = declaration.indexOf(":");
+      const prop = declaration.slice(0, colon).trim().toLowerCase();
+      const value = declaration.slice(colon + 1).trim().replace(/\s+/g, " ");
+      const validate = STYLE_PROPERTY_VALIDATORS[prop];
+      if (validate !== undefined && validate(value)) {
+        safe.push(`${prop}:${value}`);
+      }
     }
   }
-  return safe.length > 0 ? safe.join(";") : null;
+  return safe.join(";");
 }
 
 function hasForbiddenUrlChars(value: string): boolean {
@@ -156,18 +167,22 @@ function hasForbiddenUrlChars(value: string): boolean {
 }
 
 function validHref(raw: string): string | null {
-  if (raw === "" || hasForbiddenUrlChars(raw)) return null;
-  if (/^https:\/\/[^\s/\\]+/i.test(raw)) return raw;
-  if (/^(?:mailto|tel):[^\s]+$/i.test(raw)) return raw;
-  if (/^#[^\s\\]*$/.test(raw)) return raw;
-  if (/^\/(?!\/)[^\s\\]*$/.test(raw)) return raw;
+  if (hasForbiddenUrlChars(raw)) return null;
+  const lower = raw.toLowerCase();
+  if (lower.startsWith("https://") && raw.length > "https://".length) return raw;
+  if (lower.startsWith("mailto:") && raw.length > "mailto:".length) return raw;
+  if (lower.startsWith("tel:") && raw.length > "tel:".length) return raw;
+  if (raw.startsWith("#")) return raw;
+  if (raw.startsWith("/")) return raw;
   return null;
 }
 
-function validImgSrc(raw: string): string | null {
-  if (raw === "" || hasForbiddenUrlChars(raw)) return null;
-  if (/^https:\/\/[^\s/\\]+/i.test(raw)) return raw;
-  if (/^\/(?!\/)[^\s\\]*$/.test(raw)) return raw;
+function validImgSrc(raw: string | undefined): string | null {
+  if (!raw) return null;
+  if (hasForbiddenUrlChars(raw)) return null;
+  const lower = raw.toLowerCase();
+  if (lower.startsWith("https://") && raw.length > "https://".length) return raw;
+  if (raw.startsWith("/")) return raw;
   return null;
 }
 
@@ -189,16 +204,10 @@ function transformAnchor(tagName: string, attribs: HtmlAttribs): HtmlTag {
 
 function transformImage(tagName: string, attribs: HtmlAttribs): HtmlTag {
   const next: HtmlAttribs = { ...attribs };
-  if (next.src === undefined) {
-    delete next.src;
-  } else {
-    const src = validImgSrc(next.src);
-    if (src === null) delete next.src;
-    else next.src = src;
-  }
+  next.src = validImgSrc(next.src) ?? "";
   if (next.alt === undefined) next.alt = "";
   for (const key of ["width", "height"] as const) {
-    if (next[key] !== undefined && !DIMENSION_RE.test(next[key])) {
+    if (!next[key] || !DIMENSION_RE.test(next[key])) {
       delete next[key];
     }
   }
@@ -210,15 +219,11 @@ function transformImage(tagName: string, attribs: HtmlAttribs): HtmlTag {
 function transformCell(tagName: string, attribs: HtmlAttribs): HtmlTag {
   const next: HtmlAttribs = { ...attribs };
   for (const key of ["colspan", "rowspan"] as const) {
-    if (next[key] !== undefined && !SPAN_RE.test(next[key])) {
+    if (!next[key] || !SPAN_RE.test(next[key])) {
       delete next[key];
     }
   }
-  if (tagName === "th") {
-    if (next.scope !== undefined && !SCOPE_VALUES.has(next.scope)) {
-      delete next.scope;
-    }
-  } else {
+  if (!next.scope || !SCOPE_VALUES.has(next.scope)) {
     delete next.scope;
   }
   return { tagName, attribs: next };
@@ -226,7 +231,7 @@ function transformCell(tagName: string, attribs: HtmlAttribs): HtmlTag {
 
 function transformOrderedList(tagName: string, attribs: HtmlAttribs): HtmlTag {
   const next: HtmlAttribs = { ...attribs };
-  if (next.start !== undefined && !START_RE.test(next.start)) {
+  if (!next.start || !START_RE.test(next.start)) {
     delete next.start;
   }
   return { tagName, attribs: next };
@@ -234,12 +239,10 @@ function transformOrderedList(tagName: string, attribs: HtmlAttribs): HtmlTag {
 
 function transformGlobal(tagName: string, attribs: HtmlAttribs): HtmlTag {
   const next: HtmlAttribs = { ...attribs };
-  if (next.id !== undefined && !SEC_ID_RE.test(next.id)) {
+  if (!next.id || !SEC_ID_RE.test(next.id)) {
     delete next.id;
   }
-  const style = filterStyle(next.style);
-  if (style === null) delete next.style;
-  else next.style = style;
+  next.style = filterStyle(next.style);
   return { tagName, attribs: next };
 }
 
@@ -248,7 +251,6 @@ function sanitizeWithAllowlist(raw: string): string {
     allowedTags: ALLOWED_TAGS,
     allowedAttributes: ALLOWED_ATTRIBUTES,
     allowedSchemes: ["https", "mailto", "tel"],
-    allowedSchemesByTag: { img: ["https"] },
     allowProtocolRelative: false,
     nonTextTags: NON_TEXT_TAGS,
     disallowedTagsMode: "discard",
@@ -258,7 +260,7 @@ function sanitizeWithAllowlist(raw: string): string {
       td: transformCell,
       th: transformCell,
       ol: transformOrderedList,
-      button: (tagName, attribs) => {
+      button: (tagName) => {
         const next: HtmlAttribs = { type: "button" };
         return { tagName, attribs: next };
       },
@@ -275,15 +277,15 @@ export function sanitizeContentHtml(
   raw: string,
   { maxBytes }: { maxBytes: number },
 ): SanitizeResult {
-  if (Buffer.byteLength(raw, "utf8") > maxBytes) {
+  if (Buffer.byteLength(raw) > maxBytes) {
     return { ok: false, code: "CONTENT_HTML_TOO_LARGE" };
   }
   const html = sanitizeWithAllowlist(raw);
-  const bytes = Buffer.byteLength(html, "utf8");
+  const bytes = Buffer.byteLength(html);
   if (bytes > maxBytes) {
     return { ok: false, code: "CONTENT_HTML_TOO_LARGE" };
   }
-  const sha256 = createHash("sha256").update(html, "utf8").digest("hex");
+  const sha256 = createHash("sha256").update(html).digest("hex");
   return { ok: true, html, bytes, sha256 };
 }
 

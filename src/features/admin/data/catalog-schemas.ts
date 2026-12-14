@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { VARIANT_POLICY_VIOLATION } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
+import { PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "../../../lib/html/constants";
 
 /**
  * Allowlist de escritura del catálogo: `strictObject` en todo — un campo no listado es un error
@@ -67,7 +68,7 @@ const productFields = {
   categoryId: uuid.nullable(),
   title: shortText(160),
   slug,
-  description: longText.nullable(),
+  descriptionHtml: z.string().max(PRODUCT_DESCRIPTION_HTML_MAX_BYTES).nullable(),
   requirements: longText.nullable(),
   instructions: longText.nullable(),
   isFeatured: z.boolean(),
@@ -79,7 +80,7 @@ export const productCreateSchema = z.strictObject({
   title: productFields.title,
   slug: productFields.slug,
   categoryId: productFields.categoryId.optional(),
-  description: productFields.description.optional(),
+  descriptionHtml: productFields.descriptionHtml.optional(),
   requirements: productFields.requirements.optional(),
   instructions: productFields.instructions.optional(),
   isFeatured: productFields.isFeatured.optional(),
@@ -92,7 +93,7 @@ export const productUpdateSchema = z.strictObject({
   title: productFields.title.optional(),
   slug: productFields.slug.optional(),
   categoryId: productFields.categoryId.optional(),
-  description: productFields.description.optional(),
+  descriptionHtml: productFields.descriptionHtml.optional(),
   requirements: productFields.requirements.optional(),
   instructions: productFields.instructions.optional(),
   isFeatured: productFields.isFeatured.optional(),

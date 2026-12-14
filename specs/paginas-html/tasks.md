@@ -1,7 +1,7 @@
 # Tasks — Páginas HTML administrables + editor compartido de descripción
 
 > Feature: `paginas-html` · Fecha: 2026-12-14 · Worktree: `/root/proyectos/playnex-design-paginas` · Rama: `spec/paginas-html-design` · Base: `origin/main` @ `ecc4970d` (diseño original sobre `ef26dae`; apply sobre `ecc4970d`).
-> Insumos: `specs/paginas-html/spec.md` (sello original `5073c3166a38`; resellado con `## Enmienda 2026-12-14` = `sha256:1538a5450648`) + `specs/paginas-html/explore.md` + `specs/paginas-html/design.md`.
+> Insumos: `specs/paginas-html/spec.md` (sello original `5073c3166a38`; resellado con `## Enmienda 2026-12-14` = `sha256:1538a5450648` y `## Enmienda 2` = sello vigente al aplicar) + `specs/paginas-html/explore.md` + `specs/paginas-html/design.md`.
 > **Esta sesión no implementa**: solo define tareas; el apply corre en contexto fresco y sigue `design.md` + esta lista.
 > Presupuesto de revisión: **<400 líneas por unidad/PR**; si al implementar una unidad supera 400, se parte en dos dentro del mismo grupo antes del commit (sin dejar el sistema a medias). **No** se usa `SDD_SIZE_EXCEPTION`.
 > Numeración de migraciones: siguiente libre al mergear (hoy `0025_content_pages.sql` / `0026_seed_legal_pages.sql`; confirmar contra `origin/main` y renumerar si hace falta; los tests las buscan por patrón, no por número).
@@ -16,7 +16,7 @@
 | G1 / PR1 | U-01..U-05 | Dependencias, constantes, errores, sanitizador, plain-text, sink, firmador | AC-03,04,05,06,15,16,22,24 | 1.410 |
 | G2 / PR2 | U-06..U-08 | Migraciones (schema/seed), dump canónico/espejo, guard dinámico | AC-04,14,21 | 720 |
 | G3 / PR3 | U-09..U-11 | DAL pública cacheada, helper legal, preview loader fail-closed | AC-06,11,13,19,25 | 820 |
-| G4 / PR4 | U-12..U-14 | Schemas admin, repos/DTOs, comandos create/save/publish/unpublish/restore/concurrencia | AC-01,02,03,04,05,07,08,09,10,12,17,18 | 1.110 |
+| G4 / PR4 | U-12m + U-12..U-14 | Mutación del sanitizador (Enmienda 2) + schemas admin, repos/DTOs, comandos create/save/publish/unpublish/restore/concurrencia | AC-01,02,03,04,05,07,08,09,10,12,17,18 | 1.110 + U-12m |
 | G5 / PR5 | U-15..U-18 | Actions + caché, listado/nav, HtmlEditor, editor/historial/preview + proxy headers | AC-01,07,09,10,16,17,19,20,23,24 | 1.440 |
 | G6 / PR6 | U-19..U-21 | Ruta pública + metadata + 404 + `.cms-content` móvil, PDP, descripción producto admin | AC-05,06,11,15,17,18,22,25 | 1.060 |
 | G7 / PR7 | U-22..U-24 | Suite integración/concurrencia, fail-closed/perf/estáticos, cierre y gates | AC-01..25 + cierre | 980 |
@@ -144,6 +144,13 @@ Cada grupo se encadena desde el anterior; ningún PR deja tests rojos. Las líne
 
 ### G4 — Admin data / comandos
 
+#### U-12m — Mutación del sanitizador (Enmienda 2; antes de U-12 y de G6)
+- **Depende de:** U-03. **Est.:** ~160.
+- **Archivos:** `stryker.paginas.config.json` (nuevo), `package.json` (script `mutation:paginas`), `src/lib/html/sanitize.ts` (solo pragmas de mutantes equivalentes con justificación escrita), `tests/paginas/sanitize-mutation.test.ts` (nuevo, tests que matan supervivientes).
+- **Construye:** config Stryker dedicada al sanitizador (`mutate: ["src/lib/html/sanitize*.ts"]`, `testRunner: "command"` con tests de sanitizer, `coverageAnalysis: "off"`, `thresholds.high/low/break = 100`, `reporters` con JSON a `reports/mutation/paginas.json`, `disableBail: true`). Corre `npm run mutation:paginas`; los supervivientes se matan con tests nuevos (no se relaja break); solo los equivalentes reales llevan `// Stryker disable next-line <mutador>: <porqué>` en el código.
+- **Tests:** mutación 100 % (killed + equivalentes con pragma); tests nuevos verdes en la suite de sanitizer; salida real y puntaje reportados en el cierre.
+- **Hecho:** score 100 con break 100; sin supervivientes; `npx tsc --noEmit`; commit(s) <400 líneas.
+
 #### U-12 — Schemas Zod + precheck de bytes + repositorio/DTOs
 - **Depende de:** U-01, U-04, U-06. **Est.:** ~350.
 - **Archivos:** `src/features/admin/data/content-pages-schemas.ts` (nuevo), `src/features/admin/data/content-pages.ts` (nuevo), `tests/paginas/content-schemas.test.ts`.
@@ -236,6 +243,7 @@ Cada grupo se encadena desde el anterior; ningún PR deja tests rojos. Las líne
 - **Construye:** runner de `tests/paginas/**/*.test.{ts,mjs}` con `--import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1`; gate en recibo (suite corta, presupuesto global ≤15 min). Tests de integración restantes: 401/403 por action (fake y sesión real), `authz-matrix` actualizada, audit exactamente 1/action y rollback con fallo forzado, metadata sin HTML, concurrencia N=2/N=4 save/publish (si no está en U-14), rate limit 31º en mutación y sign (429 + `retryAfterSec` + `Retry-After`), mass assignment completo, IDOR snapshot, `RATE_LIMITED` copy.
 - **Tests:** `npm run test:paginas` verde contra la DB de test del worktree; sin DSN el runner gatea y el preflight del recibo falla cerrado.
 - **Hecho:** suite integrada al recibo; `sdd:receipt` puede correrla.
+- **Adelanto 0b (commit `test(paginas): cablear test:paginas al recibo`):** `scripts/run-paginas-tests.mjs` (concurrencia 1), script `test:paginas` en `package.json`, gate `test:paginas` con `pg-test-preflight --require` en `.cursor/sdd.receipt.json` (18 gates) y autotest `.cursor/scripts/sdd/receipt-config.test.mjs`. Los tests de integración restantes de U-22 siguen en G7.
 
 #### U-23 — Fail-closed de render, legal links, seeds, descripción y perf
 - **Depende de:** U-09, U-10, U-11, U-19, U-20, U-21, U-22. **Est.:** ~390.

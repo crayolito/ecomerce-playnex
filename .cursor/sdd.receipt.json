@@ -17,7 +17,8 @@
     "test:storefront": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:storefront\"",
     "test:checkout": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:checkout\"",
     "test:acceso": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:acceso\"",
-    "test:ops": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:ops\""
+    "test:ops": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:ops\"",
+    "test:paginas": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:paginas\""
   },
   "budget": {
     "maxLines": 400,

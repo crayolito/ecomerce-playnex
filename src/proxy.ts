@@ -33,9 +33,22 @@ export function isNoStorePath(pathname: string): boolean {
   );
 }
 
+/** Preview admin (`/admin-preview/...`): nunca cachear ni indexar ni permitir framing ajeno. */
+export function isPreviewPath(pathname: string): boolean {
+  return pathname === "/admin-preview" || pathname.startsWith("/admin-preview/");
+}
+
 export function proxy(request: NextRequest) {
   const response = NextResponse.next();
-  if (!isNoStorePath(request.nextUrl.pathname)) return response;
+  const pathname = request.nextUrl.pathname;
+  if (isPreviewPath(pathname)) {
+    response.headers.set("Cache-Control", "no-store");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    response.headers.set("X-Robots-Tag", "noindex");
+    response.headers.set("Content-Security-Policy", "frame-ancestors 'self'");
+    return response;
+  }
+  if (!isNoStorePath(pathname)) return response;
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
   return response;
@@ -54,5 +67,6 @@ export const config = {
     "/catalogo/:path*",
     "/categoria/:path*",
     "/productos/:path*",
+    "/admin-preview/:path*",
   ],
 };

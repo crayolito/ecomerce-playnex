@@ -141,6 +141,7 @@ Dirección de dependencias: `app/ → features/ → lib/`; `lib/` nunca importa 
 - **Acoplamiento:** un único módulo server-only y un único componente sink evitan que cada feature invente su política; `home-editable` consume los mismos y no duplica. El costo es que el sanitizador queda como dependencia compartida: cualquier cambio de allowlist afecta páginas y PDP. Se mitiga con la allowlist en constantes + corpus de tests y versionado fijado.
 - **Modos de fallo:** fail-closed en render/save (nunca HTML crudo); fail-soft en PDP (cae al texto plano que React escapa) porque el PDP ya tiene contrato de descripción textual; el log estructurado (`content.page.render_error`, `content.preview.render_error`, `product.description_html.render_error`) incluye slug/id/versión/motivo/correlationId, nunca HTML.
 - **Reversibilidad:** el sanitizador y el sink son reemplazables sin tocar datos; la allowlist es configurable en un archivo. Los snapshots guardan HTML ya sanitizado, por lo que un endurecimiento futuro se aplica en el próximo render (re-sanitización) sin migración destructiva.
+- **Mutación (Enmienda 2, U-12m):** por ser código de seguridad, `src/lib/html/sanitize*.ts` (incluidos los estilos inline del mismo módulo) exige Stryker dedicado (`stryker.paginas.config.json`, mutate `src/lib/html/sanitize*.ts`, `thresholds.break = 100`) antes de la ruta pública (G6). Los mutantes equivalentes se marcan con pragma `// Stryker disable next-line <mutador>: <justificación>` en el código; el resto se mata con tests nuevos en `tests/paginas/sanitize-mutation.test.ts`. El puntaje real se reporta en el cierre.
 - **Mantenimiento a 2 años:** `sanitize-html` tiene API estable de allowlist y sin DOM; el riesgo es una CVE del parser → dependencia fijada en lock, una sola importación en todo `src/`, tests de corpus ejecutables en cada PR. Prohibir `<style>`/`iframe`/`svg`/`form` reduce drásticamente la superficie y evita necesitar `DOMPurify`/jsdom en el bundle o en el servidor.
 - **Libertad vs seguridad de estilos:** limitar `position/z-index/url()` evita que una página rompa el layout del chrome o exfiltre por CSS; el costo es que el admin no puede hacer layouts flotantes ni fondos por CSS (puede usar tablas/estilos permitidos). Los estilos inline sobreviven porque son requisito funcional (Must 2).
 
@@ -460,6 +461,7 @@ Todos van en `src/lib/errors/codes.ts` (constante + `ERROR_HTTP_STATUS` + `DEFAU
 - **Presupuestos/rendimiento:** test unitario/benchmark del sanitizador sobre 128 KiB (p95 ≤100 ms; medir 20+ iteraciones con warmup y documentar en verify; si el CI es ruidoso, medir y reportar el p95 real, no aflojar el assert sin declararlo); contadores de queries en fakes para público/legal/listas/preview; nota de medición manual p95 público ≤500 ms en verify (topología local).
 - **CIBER/seguridad:** corpus + asserts estáticos de `dangerouslySetInnerHTML`, `<style>`, `<iframe>` en contenido; secrets: test `sign` sin `apiSecret` en JSON; preview no cacheable/noindex/frame-ancestors; logs sin HTML; mass assignment; IDOR snapshot; XSS second-pass con fila SQL directa; preview sandbox.
 - **Deuda de tests declarada (spec):** sin Playwright/E2E browser (iframe real, 404 HTTP real); sin RTL para render de footer/PDP/editor; subida Cloudinary real fuera de CI (probar firmador + manual); enmiendas a `emails/**` corresponden a `specs/plantillas-correo` (no se editan acá).
+- **Mutación del sanitizador (Enmienda 2, U-12m):** config dedicada `stryker.paginas.config.json` con `testRunner: "command"` (mismo molde que `tests/storefront/stryker.moneda.config.json`), `mutate: ["src/lib/html/sanitize*.ts"]`, `break: 100`, `coverageAnalysis: "off"`. Comando: `npm run mutation:paginas` (o `stryker run stryker.paginas.config.json`). Corre antes de G6; supervivientes se matan con tests nuevos, equivalentes con pragma justificado y score reportado en el cierre.
 
 ---
 
@@ -486,6 +488,10 @@ Todos van en `src/lib/errors/codes.ts` (constante + `ERROR_HTTP_STATUS` + `DEFAU
 1. Publish no-op sin tocar `admin-mutation.ts`: resuelto con pre-chequeo `runAdminRead` antes del wrapper (AC-PG-07/18 enmendados).
 2. Semántica de versión: resuelta — publish no incrementa; snapshot = versión actual; solo save/unpublish/restore incrementan.
 3. Dump canónico: resuelto — se actualizan ambos `.cursor/skills/database/schema/schema.sql` y `db/schema.sql`, idénticos con test/guardia.
+
+### Enmienda 2 (mutación del sanitizador antes de G6)
+
+- El sanitizador (`src/lib/html/sanitize*.ts` y sus estilos inline) es código de seguridad: exige cobertura de mutación **antes de G6** (`stryker.paginas.config.json`, break 100, equivalentes con pragma justificado, supervivientes muertos con tests nuevos, score reportado). Se ejecuta como U-12m antes de U-12; no cambia el diseño de las capas ni los contratos.
 
 ---
 

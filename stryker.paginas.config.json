@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "//": "Enmienda 2 (specs/paginas-html): mutación del sanitizador de seguridad. Sin supervivientes (break 100); equivalentes solo con pragma justificado.",
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1 tests/paginas/sanitize-core.test.ts tests/paginas/sanitize-styles.test.ts tests/paginas/sanitize-corpus.test.ts tests/paginas/sanitize-mutation.test.ts"
+  },
+  "coverageAnalysis": "off",
+  "mutate": ["src/lib/html/sanitize*.ts"],
+  "ignorePatterns": [
+    ".codegraph",
+    ".cursor",
+    ".engram",
+    ".sdd",
+    "specs",
+    "docs",
+    "decisions",
+    "emails",
+    "public",
+    "reports",
+    "coverage"
+  ],
+  "incremental": false,
+  "thresholds": { "high": 100, "low": 100, "break": 100 },
+  "reporters": ["clear-text", "progress", "json"],
+  "jsonReporter": { "fileName": "reports/mutation/paginas.json" },
+  "timeoutMS": 30000,
+  "concurrency": 4,
+  "disableBail": true
+}

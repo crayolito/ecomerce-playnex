@@ -42,6 +42,7 @@
 - `db/SCHEMA-NOTES.md`
 - `package.json`
 - `package-lock.json`
+- `stryker.paginas.config.json`
 - `src/lib/html/sanitize.ts`
 - `src/lib/html/plain-text.ts`
 - `src/lib/html/constants.ts`
@@ -489,7 +490,7 @@ Corpus mínimo (tabla de tests, no exhaustiva): `<script>alert(1)</script>`, `<i
 
 ### Mutation testing
 
-- No hay config Stryker para estas áreas. En `sdd-verify` se ofrece configurar `stryker.paginas.config.json` acotado a `sanitize`/`plain-text`/`reserved-slugs` (break 90) **sin bloquear**; si se configura, corre en el gate. Deuda si no.
+- Enmienda 2 (2026-12-14): el sanitizador (`src/lib/html/sanitize*.ts` y sus módulos de estilos) es código de seguridad y exige cobertura de mutación **antes de la ruta pública (G6)**. Config dedicada `stryker.paginas.config.json` acotada a `src/lib/html/sanitize*.ts` con **break 100**; los mutantes equivalentes llevan pragma con justificación escrita; se corre la mutación, se matan los supervivientes con tests nuevos y se reporta el puntaje (U-12m). `plain-text`/`reserved-slugs` quedan fuera de esta config dedicada.
 
 ### Gate / comandos
 
@@ -563,6 +564,15 @@ Enmienda única de apply resellada sobre el sello `5073c3166a38` (paths y ACs aj
 - **U-06 — volcados canónicos:** se actualizan **ambos** `db/schema.sql` y `.cursor/skills/database/schema/schema.sql` (idénticos) más `db/SCHEMA-NOTES.md`; un test/guardia en `tests/paginas/` verifica que los dos volcados son byte a byte idénticos.
 - **Firmador Cloudinary (D13):** `signCloudinaryUpload` parametrizado es el único firmador; si `signHomeImageUpload` existe, queda como adaptador delgado sobre el nuevo sin cambiar comportamiento ni tests. En la base `ecc4970d` verificado que `signHomeImageUpload` aún no existe; `home-editable` lo adaptará en su propio apply.
 - **Paths en scope:** los globs de migración son `db/migrations/*_content_pages.sql` y `db/migrations/*_seed_legal_pages.sql`; se agrega `.cursor/skills/database/schema/schema.sql` y se limpia `.cursor/sdd.receipt.json` (ya presente en el gate).
+
+## Enmienda 2 — 2026-12-14 (mutación del sanitizador antes de G6)
+
+Enmienda de apply que complementa la Enmienda 2026-12-14 sin cambiar D1–D20 ni los ACs de producto (los endurece en el borde de seguridad):
+
+- **Sanitizador = código de seguridad con cobertura de mutación obligatoria.** `src/lib/html/sanitize*.ts` (incluidos sus módulos de estilos inline) exige mutación con Stryker **antes de implementar la ruta pública (G6)**. No se avanza a G6 con mutantes vivos en lógica de seguridad.
+- **U-12m (nueva unidad, ejecutada antes de U-12):** configuración Stryker dedicada `stryker.paginas.config.json` acotada al sanitizador (`src/lib/html/sanitize*.ts`) con **break 100** (`thresholds.break = 100`). Los mutantes equivalentes llevan `// Stryker disable ...` con justificación escrita en el código (nunca un disable a nivel archivo por comodidad); el resto de los supervivientes se matan con tests nuevos en `tests/paginas/sanitize-mutation.test.ts`. La mutación se ejecuta, se reporta el puntaje real y la evidencia queda en el cierre de apply. El gate `test:paginas` la integra en G7 si se mantiene acotada y rápida.
+- **Paths en scope:** se agrega `stryker.paginas.config.json` (literal, sin comodines) y se reutiliza `tests/paginas/**` ya listado; no se tocan reglas ni config de otros módulos.
+- **Criterio de aceptación de la enmienda:** `stryker.paginas.config.json` existe y corre con break 100 sobre `src/lib/html/sanitize*.ts`; mutación en 100 % (equivalentes con pragma justificado y sin supervivientes); tests nuevos verdes; `spec.md` re-sellado con `sdd-gate` y `read-proof` en verde. Afecta AC-PG-03/05/06 (superficie XSS) y AC-PG-25 (presupuesto del sanitizador).
 
 ## Datos destructivos, deploy y rollback
 
@@ -647,4 +657,4 @@ Enmienda única de apply resellada sobre el sello `5073c3166a38` (paths y ACs aj
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
 Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
-Aprobado por dev: 2026-12-14 sha256:1538a5450648
+Aprobado por dev: 2026-12-14 sha256:93c554c62235
