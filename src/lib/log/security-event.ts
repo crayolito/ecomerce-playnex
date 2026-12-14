@@ -7,7 +7,9 @@ export type SecurityEvent = {
     | "authn_missing"
     | "authz_denied"
     | "rate_limited"
-    | "webhook_signature_invalid";
+    | "webhook_signature_invalid"
+    | "admin.reauth_granted"
+    | "admin.reauth_failed";
   action: string;
   userId: string | null;
   ip: string | null;
