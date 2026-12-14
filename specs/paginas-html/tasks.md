@@ -243,6 +243,7 @@ Cada grupo se encadena desde el anterior; ningún PR deja tests rojos. Las líne
 - **Construye:** runner de `tests/paginas/**/*.test.{ts,mjs}` con `--import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1`; gate en recibo (suite corta, presupuesto global ≤15 min). Tests de integración restantes: 401/403 por action (fake y sesión real), `authz-matrix` actualizada, audit exactamente 1/action y rollback con fallo forzado, metadata sin HTML, concurrencia N=2/N=4 save/publish (si no está en U-14), rate limit 31º en mutación y sign (429 + `retryAfterSec` + `Retry-After`), mass assignment completo, IDOR snapshot, `RATE_LIMITED` copy.
 - **Tests:** `npm run test:paginas` verde contra la DB de test del worktree; sin DSN el runner gatea y el preflight del recibo falla cerrado.
 - **Hecho:** suite integrada al recibo; `sdd:receipt` puede correrla.
+- **Adelanto 0b (commit `test(paginas): cablear test:paginas al recibo`):** `scripts/run-paginas-tests.mjs` (concurrencia 1), script `test:paginas` en `package.json`, gate `test:paginas` con `pg-test-preflight --require` en `.cursor/sdd.receipt.json` (18 gates) y autotest `.cursor/scripts/sdd/receipt-config.test.mjs`. Los tests de integración restantes de U-22 siguen en G7.
 
 #### U-23 — Fail-closed de render, legal links, seeds, descripción y perf
 - **Depende de:** U-09, U-10, U-11, U-19, U-20, U-21, U-22. **Est.:** ~390.
