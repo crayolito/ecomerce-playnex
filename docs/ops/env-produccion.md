@@ -9,11 +9,12 @@ Archivos de valores ausentes en este worktree: .env, .env.local, .env.production
 
 ## Variables de BUILD (Dokploy → Build Args)
 
-Se pasan como build args (`ARG`/`ENV` en la etapa `builder` del `Dockerfile`), no solo como variables de runtime: Next las inlinea en el build.
+> Generado desde `Dockerfile` (etapa `builder`): `ARG`/`ENV` que Dokploy debe pasar como build args.
 
-| Variable | Requerida en build | Dónde se lee | Motivo |
-|---|---|---|---|
-| `NEXT_PUBLIC_APP_URL` | Sí (producción) | `src/lib/email/app-url.ts` (guard en `next.config.ts`) | Base de links públicos de correos. Sin valor, o con loopback en producción, `next build` falla a propósito (sin default). |
+| Variable | Etapa | Declaración | Default | Dónde se lee |
+|---|---|---|---|---|
+| `NEXT_PUBLIC_APP_URL` | builder | `ARG NEXT_PUBLIC_APP_URL`<br>`ENV NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL}` | — | scripts/typecheck.mjs<br>src/lib/email/app-url.ts |
+| `NEXT_TELEMETRY_DISABLED` | builder | `ENV NEXT_TELEMETRY_DISABLED=1` | `1` | — |
 
 ## Variables que el código lee
 
@@ -26,7 +27,7 @@ Se pasan como build args (`ARG`/`ENV` en la etapa `builder` del `Dockerfile`), n
 | `BINANCE_PAY_MERCHANT_ID` | declarada (comentada) | ausente en todos | src/features/payments/lib/binance-config.ts |
 | `BINANCE_PAY_WEBHOOK_PUBLIC_KEY` | declarada (comentada) | ausente en todos | src/features/payments/lib/binance-config.ts |
 | `CLOUDFLARE_TURNSTILE_SECRET_KEY` | no está en .env.example | ausente en todos | src/features/checkout/lib/turnstile/verify.ts |
-| `CLOUDINARY_CLOUD_NAME` | declarada (comentada) | ausente en todos | src/features/category-listing/data.ts<br>src/features/product-detail/data.ts |
+| `CLOUDINARY_CLOUD_NAME` | declarada (comentada) | ausente en todos | src/app/(admin)/admin/productos/page.tsx<br>src/features/admin/data/catalog-admin-ops.ts<br>src/features/category-listing/data.ts<br>… (4) |
 | `CRON_SECRET` | declarada (comentada) | ausente en todos | scripts/ops-activation-plan.mjs<br>src/lib/auth/cron-auth.ts |
 | `CRON_SECRET_PREVIOUS` | declarada (comentada) | ausente en todos | src/lib/auth/cron-auth.ts |
 | `DATABASE_URL` | declarada (comentada) | ausente en todos | scripts/dbmate.mjs<br>scripts/pg-test-bootstrap.mjs<br>scripts/pg-test-harness.mjs<br>… (9) |
@@ -38,7 +39,7 @@ Se pasan como build args (`ARG`/`ENV` en la etapa `builder` del `Dockerfile`), n
 | `DOKPLOY_URL` | declarada (comentada) | ausente en todos | scripts/vemper-webhook-dokploy-env.mjs |
 | `GOOGLE_CLIENT_ID` | declarada (comentada) | ausente en todos | src/lib/auth/google/config.ts |
 | `GOOGLE_CLIENT_SECRET` | declarada (comentada) | ausente en todos | src/lib/auth/google/config.ts |
-| `NEXT_PUBLIC_APP_URL` | definida | ausente en todos | src/lib/email/app-url.ts |
+| `NEXT_PUBLIC_APP_URL` | definida | ausente en todos | scripts/typecheck.mjs<br>src/lib/email/app-url.ts |
 | `PLAYNEX_ALLOW_LEGACY_TEST_PORT` | no está en .env.example | ausente en todos | scripts/pg-test-harness.mjs |
 | `PLAYNEX_COOKIE_SECURE` | no está en .env.example | ausente en todos | src/lib/auth/google/state.ts<br>src/lib/session/cookie-options.ts<br>src/lib/session/cookie.ts |
 | `PLAYNEX_DATA_KEYRING` | vacia | ausente en todos | src/lib/crypto/data-keyring.ts |

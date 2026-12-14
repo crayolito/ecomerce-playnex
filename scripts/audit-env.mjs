@@ -19,6 +19,7 @@
  */
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(process.cwd());
 const SCAN_DIRS = ["src", "scripts", "next.config.ts", "emails"];
@@ -114,7 +115,85 @@ function stateOf(value) {
   return "definida";
 }
 
-function audit() {
+const DOCKER_VAR_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function parseEnvAssignments(raw) {
+  const body = raw.replace(/^ENV\s+/i, "").trim();
+  if (!body) return [];
+  const first = body.split(/\s+/)[0];
+  if (!first.includes("=")) {
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)\s+(.*)$/.exec(body);
+    return match ? [{ name: match[1], value: match[2].trim() }] : [];
+  }
+  const result = [];
+  const re = /([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|\S+)/g;
+  let match;
+  while ((match = re.exec(body)) !== null) {
+    const value = match[2].replace(/^(["'])(.*)\1$/, "$2");
+    result.push({ name: match[1], value });
+  }
+  return result;
+}
+
+/**
+ * Parsea `ARG`/`ENV` por etapa del Dockerfile, en orden y deduplicados.
+ * @param {string} text
+ * @returns {Array<{ stage: string, vars: Array<{ name: string, stage: string, declarations: Array<{ kind: string, raw: string }>, defaultValue: string | null }> }>}
+ */
+export function parseDockerfileStages(text) {
+  const stages = [];
+  let current = null;
+  for (const rawLine of String(text).split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const from = /^FROM\s+(?:--\S+\s+)*\S+(?:\s+AS\s+(\S+))?/i.exec(line);
+    if (from) {
+      current = { stage: (from[1] ?? "").toLowerCase(), vars: [], byName: new Map() };
+      stages.push(current);
+      continue;
+    }
+    if (!current) continue;
+    const argMatch = /^ARG\s+([A-Za-z_][A-Za-z0-9_]*)(?:=(.*))?$/i.exec(line);
+    if (argMatch) {
+      const name = argMatch[1];
+      if (!DOCKER_VAR_RE.test(name)) continue;
+      addDockerVar(current, name, "ARG", line, argMatch[2] === undefined ? null : argMatch[2].trim());
+      continue;
+    }
+    if (/^ENV\s+/i.test(line)) {
+      const pairs = parseEnvAssignments(line);
+      for (const pair of pairs) {
+        if (!DOCKER_VAR_RE.test(pair.name)) continue;
+        const isInterpolation = /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(pair.value);
+        addDockerVar(current, pair.name, "ENV", line, isInterpolation ? null : pair.value);
+      }
+    }
+  }
+  return stages.map(({ stage, vars }) => ({ stage, vars }));
+}
+
+function addDockerVar(stage, name, kind, raw, defaultValue) {
+  let entry = stage.byName.get(name);
+  if (!entry) {
+    entry = { name, stage: stage.stage, declarations: [], defaultValue };
+    stage.byName.set(name, entry);
+    stage.vars.push(entry);
+  }
+  if (!entry.declarations.some((d) => d.kind === kind && d.raw === raw)) {
+    entry.declarations.push({ kind, raw });
+  }
+}
+
+/**
+ * Variables `ARG`/`ENV` de la etapa `builder` (o [] si no existe).
+ * @param {string} text
+ */
+export function parseDockerfileBuildVars(text) {
+  const builder = parseDockerfileStages(text).find((s) => s.stage === "builder");
+  return builder ? builder.vars : [];
+}
+
+export function audit() {
   const reads = collectCodeReads();
   const example = parseEnvFile(EXAMPLE_FILE);
   const values = VALUE_FILES.map((file) => ({ file, ...parseEnvFile(file) }));
@@ -144,7 +223,13 @@ function audit() {
   return { rows, exampleOnly, valueFiles: values.map((v) => ({ file: v.file, present: v.present })) };
 }
 
-function renderMarkdown(result) {
+function formatReadIn(readIn) {
+  return readIn.length > 3
+    ? `${readIn.slice(0, 3).join("<br>")}<br>… (${readIn.length})`
+    : readIn.join("<br>");
+}
+
+export function renderMarkdown(result, buildVars = []) {
   const lines = [];
   lines.push("# Variables de entorno para producción (Dokploy)");
   lines.push("");
@@ -157,6 +242,30 @@ function renderMarkdown(result) {
   lines.push(`Archivos de valores encontrados: ${present.length ? present.join(", ") : "ninguno"}.`);
   if (absent.length) lines.push(`Archivos de valores ausentes en este worktree: ${absent.join(", ")}.`);
   lines.push("");
+  lines.push("## Variables de BUILD (Dokploy → Build Args)");
+  lines.push("");
+  lines.push("> Generado desde `Dockerfile` (etapa `builder`): `ARG`/`ENV` que Dokploy debe pasar como build args.");
+  lines.push("");
+  lines.push("| Variable | Etapa | Declaración | Default | Dónde se lee |");
+  lines.push("|---|---|---|---|---|");
+  if (buildVars.length === 0) {
+    lines.push("");
+    lines.push("Sin variables ARG/ENV en la etapa builder del Dockerfile.");
+  } else {
+    const readByName = new Map(result.rows.map((row) => [row.name, row.readIn]));
+    for (const buildVar of buildVars) {
+      const declarations = buildVar.declarations
+        .map((d) => `\`${d.raw.replace(/\|/g, "\\|")}\``)
+        .join("<br>");
+      const readIn = readByName.get(buildVar.name);
+      const where = readIn && readIn.length ? formatReadIn(readIn) : "—";
+      const defaultValue = buildVar.defaultValue === null ? "—" : `\`${buildVar.defaultValue}\``;
+      lines.push(
+        `| \`${buildVar.name}\` | ${buildVar.stage} | ${declarations} | ${defaultValue} | ${where} |`,
+      );
+    }
+  }
+  lines.push("");
   lines.push("## Variables que el código lee");
   lines.push("");
   lines.push("| Variable | ¿En .env.example? | Estado en archivos de valores | Leída en |");
@@ -165,7 +274,7 @@ function renderMarkdown(result) {
     const state = row.definedIn
       ? `${row.files.find((f) => f.file === row.definedIn)?.state} (${row.definedIn})`
       : "ausente en todos";
-    const readIn = row.readIn.length > 3 ? `${row.readIn.slice(0, 3).join("<br>")}<br>… (${row.readIn.length})` : row.readIn.join("<br>");
+    const readIn = formatReadIn(row.readIn);
     lines.push(`| \`${row.name}\` | ${row.example} | ${state} | ${readIn} |`);
   }
   lines.push("");
@@ -176,22 +285,41 @@ function renderMarkdown(result) {
   return lines.join("\n");
 }
 
-const result = audit();
-if (process.argv.includes("--json")) {
-  console.log(JSON.stringify(result, null, 2));
-} else {
-  const writeIndex = process.argv.indexOf("--write");
-  if (writeIndex !== -1) {
-    const target = resolve(ROOT, process.argv[writeIndex + 1] ?? "docs/ops/env-produccion.md");
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, renderMarkdown(result), "utf8");
-    console.log(`escrito: ${relative(ROOT, target)}`);
-  } else {
-    for (const row of result.rows) {
-      const state = row.definedIn
-        ? `${row.files.find((f) => f.file === row.definedIn)?.state} @ ${row.definedIn}`
-        : "ausente";
-      console.log(`${row.name.padEnd(34)} example=${row.example.padEnd(18)} valores=${state}`);
-    }
+export function readDockerfileBuildVars(repoRoot = ROOT) {
+  const dockerfile = join(repoRoot, "Dockerfile");
+  if (!existsSync(dockerfile)) {
+    throw new Error(`audit-env: falta ${dockerfile} para derivar las variables de BUILD`);
   }
+  return parseDockerfileBuildVars(readFileSync(dockerfile, "utf8"));
+}
+
+export function main(argv = process.argv.slice(2)) {
+  const result = audit();
+  const buildVars = readDockerfileBuildVars();
+  if (argv.includes("--json")) {
+    console.log(JSON.stringify({ ...result, buildVars }, null, 2));
+    return;
+  }
+  const writeIndex = argv.indexOf("--write");
+  if (writeIndex !== -1) {
+    const target = resolve(ROOT, argv[writeIndex + 1] ?? "docs/ops/env-produccion.md");
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, renderMarkdown(result, buildVars), "utf8");
+    console.log(`escrito: ${relative(ROOT, target)}`);
+    return;
+  }
+  for (const row of result.rows) {
+    const state = row.definedIn
+      ? `${row.files.find((f) => f.file === row.definedIn)?.state} @ ${row.definedIn}`
+      : "ausente";
+    console.log(`${row.name.padEnd(34)} example=${row.example.padEnd(18)} valores=${state}`);
+  }
+}
+
+const isDirect =
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirect) {
+  main();
 }
