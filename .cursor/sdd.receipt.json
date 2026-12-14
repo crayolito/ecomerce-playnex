@@ -18,7 +18,8 @@
     "test:checkout": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:checkout\"",
     "test:acceso": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:acceso\"",
     "test:ops": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:ops\"",
-    "test:paginas": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:paginas\""
+    "test:paginas": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:paginas\"",
+    "test:home-editable": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:home-editable\""
   },
   "budget": {
     "maxLines": 400,

@@ -10,10 +10,14 @@ const receiptPath = join(here, "..", "..", "sdd.receipt.json");
 const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 const gates = receipt.gates ?? {};
 
-test("recibo: 18 gates y test:paginas con preflight --require", () => {
-  assert.equal(Object.keys(gates).length, 18);
+test("recibo: 19 gates, test:paginas y test:home-editable con preflight --require", () => {
+  assert.equal(Object.keys(gates).length, 19);
   assert.equal(
     gates["test:paginas"],
     'node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"',
+  );
+  assert.equal(
+    gates["test:home-editable"],
+    'node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"',
   );
 });
