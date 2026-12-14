@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { Product } from "../../../../data/product-detail.types";
+import { SanitizedHtml } from "../../content-pages/components/sanitized-html";
 
 type ProductInfoTab = "description" | "how" | "terms";
 
@@ -68,7 +69,13 @@ export function ProductInfo({ product }: ProductInfoProps) {
         aria-labelledby={`tab-${activeTab}`}
         className="text-sm leading-relaxed text-muted"
       >
-        <p>{panelText}</p>
+        {activeTab === "description" && product.descriptionHtml ? (
+          <div className="cms-content cms-content-compact">
+            <SanitizedHtml html={product.descriptionHtml} />
+          </div>
+        ) : (
+          <p>{panelText}</p>
+        )}
       </div>
     </section>
   );

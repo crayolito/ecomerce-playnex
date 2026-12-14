@@ -6,6 +6,9 @@ import type {
   Variant,
 } from "../../../data/product-detail.types";
 import { getPool } from "../../lib/db/pool";
+import { logEvent } from "../../lib/log/app-log";
+import { newCorrelationId } from "../../lib/errors/correlation";
+import { sanitizeProductDescriptionHtml } from "../../lib/html/sanitize";
 import { INPUT_SCHEMA_INVALID, PRODUCT_NOT_FOUND } from "../../lib/errors/codes";
 import { BusinessError } from "../../lib/errors/problem";
 import { guardCatalogRead } from "../category-listing/lib/catalog-guard";
@@ -48,6 +51,38 @@ function toVariant(
   };
 }
 
+
+/**
+ * Convierte `products.description_html` en HTML seguro para render. Ante rechazo del
+ * sanitizador (fail-closed) registra el evento y degrada a la descripción plana.
+ */
+export function sanitizeProductDescriptionForRender(
+  raw: string | null,
+  slug: string,
+  logger: typeof logEvent = logEvent,
+): string | null {
+  if (raw === null || raw === "") return null;
+  try {
+    const result = sanitizeProductDescriptionHtml(raw);
+    if (!result.ok) {
+      logger("error", "product.description_html.render_error", {
+        correlationId: newCorrelationId(),
+        slug,
+        reason: result.code,
+      });
+      return null;
+    }
+    return result.html === "" ? null : result.html;
+  } catch {
+    logger("error", "product.description_html.render_error", {
+      correlationId: newCorrelationId(),
+      slug,
+      reason: "sanitize_exception",
+    });
+    return null;
+  }
+}
+
 /**
  * Detalle de producto para el request actual (rol + moneda). Lee cookies: solo bajo `<Suspense>`.
  * Producto inexistente/oculto → `PRODUCT_NOT_FOUND`.
@@ -85,6 +120,8 @@ export async function loadProductDetail(slug: string): Promise<ProductDetailData
       cloudName,
     });
 
+    const descriptionHtml = sanitizeProductDescriptionForRender(shell.descriptionHtml, shell.slug);
+
     const product: Product = {
       id: shell.id,
       slug: shell.slug,
@@ -95,6 +132,7 @@ export async function loadProductDetail(slug: string): Promise<ProductDetailData
       imageWidth: shell.imageWidth,
       imageHeight: shell.imageHeight,
       description: shell.description,
+      descriptionHtml,
       howItWorks: shell.howItWorks,
       terms: shell.terms,
       variants: shell.variants.map((variant) => toVariant(variant, priceByVariant)),

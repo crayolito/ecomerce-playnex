@@ -24,6 +24,7 @@ export type ProductShell = {
   name: string;
   categoryName: string | null;
   description: string;
+  descriptionHtml: string | null;
   howItWorks: string;
   terms: string;
   imageSrc: string;
@@ -38,6 +39,7 @@ type ProductRow = CoverRow & {
   slug: string;
   title: string;
   description: string | null;
+  description_html: string | null;
   requirements: string | null;
   instructions: string | null;
   category_id: string | null;
@@ -91,7 +93,7 @@ export async function queryProductShell(
   if (!isValidSlug(slug)) return null;
 
   const product = await db.query<ProductRow>(
-    `SELECT p.id, p.slug, p.title, p.description, p.requirements, p.instructions,
+    `SELECT p.id, p.slug, p.title, p.description, p.description_html, p.requirements, p.instructions,
             p.category_id, c.name AS category_name,
             cover.public_id, cover.version, cover.width, cover.height
      FROM products p
@@ -123,6 +125,7 @@ export async function queryProductShell(
       name: row.title,
       categoryName: row.category_name,
       description: row.description ?? "",
+      descriptionHtml: row.description_html ?? null,
       howItWorks: row.instructions ?? "",
       terms: row.requirements ?? "",
       imageSrc: cover.src,
