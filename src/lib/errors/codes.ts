@@ -130,6 +130,13 @@ export const IMAGE_UPLOAD_NOT_CONFIGURED = "IMAGE_UPLOAD_NOT_CONFIGURED";
 export const IMAGE_TYPE_NOT_ALLOWED = "IMAGE_TYPE_NOT_ALLOWED";
 export const IMAGE_TOO_LARGE = "IMAGE_TOO_LARGE";
 
+// Home editable (specs/home-editable): dominio del CMS de home.
+export const HOME_INVALID = "HOME_INVALID";
+export const HOME_CONFLICT = "HOME_CONFLICT";
+export const HOME_VERSION_NOT_FOUND = "HOME_VERSION_NOT_FOUND";
+export const HOME_UPLOAD_UNAVAILABLE = "HOME_UPLOAD_UNAVAILABLE";
+export const HOME_IMAGE_INVALID = "HOME_IMAGE_INVALID";
+
 export const ERROR_HTTP_STATUS: Record<string, number> = {
   [UNAUTHENTICATED]: 401,
   [INTERNAL_ERROR]: 500,
@@ -242,6 +249,11 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [IMAGE_UPLOAD_NOT_CONFIGURED]: 503,
   [IMAGE_TYPE_NOT_ALLOWED]: 422,
   [IMAGE_TOO_LARGE]: 422,
+  [HOME_INVALID]: 422,
+  [HOME_CONFLICT]: 409,
+  [HOME_VERSION_NOT_FOUND]: 404,
+  [HOME_UPLOAD_UNAVAILABLE]: 503,
+  [HOME_IMAGE_INVALID]: 422,
   CONFIG_MISSING: 500,
 };
 
@@ -365,6 +377,11 @@ const DEFAULT_TITLES: Record<string, string> = {
   [IMAGE_UPLOAD_NOT_CONFIGURED]: "La subida de imágenes no está configurada",
   [IMAGE_TYPE_NOT_ALLOWED]: "Tipo de imagen no permitido",
   [IMAGE_TOO_LARGE]: "La imagen supera el tamaño máximo",
+  [HOME_INVALID]: "El contenido del home no es válido",
+  [HOME_CONFLICT]: "El borrador del home cambió en otra sesión",
+  [HOME_VERSION_NOT_FOUND]: "Versión del home no encontrada",
+  [HOME_UPLOAD_UNAVAILABLE]: "La subida de imágenes del home no está disponible",
+  [HOME_IMAGE_INVALID]: "La imagen del home no es válida",
   CONFIG_MISSING: "Configuración incompleta",
   INTERNAL_ERROR: "Error interno",
 };
