@@ -62,7 +62,8 @@
     "mutation:admin": "node node_modules/@stryker-mutator/core/bin/stryker.js run stryker.admin.config.json",
     "mutation:admin-stock-import": "node node_modules/@stryker-mutator/core/bin/stryker.js run stryker.admin-stock-import.config.json",
     "mutation:admin-proveedores": "node node_modules/@stryker-mutator/core/bin/stryker.js run stryker.admin-proveedores.config.json",
-    "mutation:moneda": "node node_modules/@stryker-mutator/core/bin/stryker.js run tests/storefront/stryker.moneda.config.json"
+    "mutation:moneda": "node node_modules/@stryker-mutator/core/bin/stryker.js run tests/storefront/stryker.moneda.config.json",
+    "mutation:paginas": "node node_modules/@stryker-mutator/core/bin/stryker.js run stryker.paginas.config.json"
   },
   "dependencies": {
     "@fingerprintjs/fingerprintjs": "5.3.0",
