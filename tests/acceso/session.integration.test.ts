@@ -5,7 +5,8 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  ensureSchemaOnce, isHappyPathAvailable, openHarnessPool, resolveTestDatabaseUrl,
+  createEphemeralTestDatabase, dropEphemeralTestDatabase, ensureSchemaOnce,
+  isHappyPathAvailable, openHarnessPool, resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
 import { revokeAllSessions } from "../../src/lib/session/revoke-all-sessions.ts";
 
@@ -26,20 +27,26 @@ test("AC-S4c sessions+purge gated", async (t) => {
     t.skip("playnex_test no disponible");
     return;
   }
-  const url = resolveTestDatabaseUrl();
-  assert.ok(url);
-  ensureSchemaOnce(url);
-  const { spawnSync } = await import("node:child_process");
-  spawnSync(process.execPath, [join(root, "scripts/dbmate.mjs"), "up"], {
-    cwd: root, env: { ...process.env, DATABASE_URL: url, DBMATE_DATABASE_URL: url },
-  });
-  const pool = await openHarnessPool(url);
+  const base = resolveTestDatabaseUrl();
+  assert.ok(base);
+  ensureSchemaOnce(base);
+  const { url } = await createEphemeralTestDatabase("session");
   try {
-    const tables = await pool.query(`SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='sessions'`);
-    assert.equal(tables.rowCount, 1);
-    assert.equal(typeof (await pool.query(`SELECT purge_expired_sessions() AS n`)).rows[0].n, "number");
+    const { spawnSync } = await import("node:child_process");
+    const up = spawnSync(process.execPath, [join(root, "scripts/dbmate.mjs"), "up"], {
+      cwd: root, env: { ...process.env, DATABASE_URL: url, DBMATE_DATABASE_URL: url },
+    });
+    assert.equal(up.status, 0, String(up.stderr || up.stdout));
+    const pool = await openHarnessPool(url);
+    try {
+      const tables = await pool.query(`SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='sessions'`);
+      assert.equal(tables.rowCount, 1);
+      assert.equal(typeof (await pool.query(`SELECT purge_expired_sessions() AS n`)).rows[0].n, "number");
+    } finally {
+      await pool.end();
+    }
   } finally {
-    await pool.end();
+    await dropEphemeralTestDatabase(url);
   }
 });
 

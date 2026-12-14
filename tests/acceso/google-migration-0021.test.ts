@@ -1,7 +1,7 @@
 /**
  * Migración 0021 (AC-ID-1/2/3, AC-TEST-5) en una base efímera propia del test:
  * apply → rollback bloqueado por cuentas solo-Google → rollback limpio → up.
- * No toca la base de los demás tests (se crea `playnex_google_migration_test`).
+ * No toca la base de los demás tests (usa una BD efímera con sufijo de sesión).
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -11,16 +11,16 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   assertLocalTestDbUrl,
-  ensureTestDatabase,
+  createEphemeralTestDatabase,
+  dropEphemeralTestDatabase,
+  isEphemeralTestDbName,
   isHappyPathAvailable,
   resolveTestDatabaseUrl,
-  withDatabaseName,
 } from "../../scripts/pg-test-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const MIGRATION_0021 = "0021_google_login.sql";
 const migrationPath = join(root, "db/migrations", MIGRATION_0021);
-const MIGRATION_DB = "playnex_google_migration_test";
 
 function migrationsAfter0021(): string[] {
   const files = readdirSync(join(root, "db/migrations"))
@@ -29,13 +29,6 @@ function migrationsAfter0021(): string[] {
   const index = files.indexOf(MIGRATION_0021);
   assert.ok(index >= 0, `${MIGRATION_0021} debe existir`);
   return files.slice(index + 1);
-}
-
-function migrationDbUrl(): string {
-  const url = resolveTestDatabaseUrl();
-  assert.ok(url, "DSN de test requerido");
-  assertLocalTestDbUrl(url);
-  return withDatabaseName(url, MIGRATION_DB);
 }
 
 function run(script: string, args: string[], url: string) {
@@ -87,67 +80,70 @@ test("AC-ID-3/AC-TEST-5: apply, aborto del rollback y rollback limpio en BD efí
     t.skip("playnex_test no disponible");
     return;
   }
-  const url = migrationDbUrl();
-  const ensured = await ensureTestDatabase(url);
-  assert.equal(ensured.database, MIGRATION_DB);
-
-  const bootstrap = run("pg-test-bootstrap.mjs", [], url);
-  assert.equal(bootstrap.status, 0, bootstrap.stderr || bootstrap.stdout);
-
-  // Revertir dinámicamente toda migración posterior a 0021 para dejarla como la última
-  // aplicada, sin acoplar el test a cuál es la migración más nueva del repo.
-  for (const newer of migrationsAfter0021()) {
-    const revert = run("dbmate.mjs", ["down"], url);
-    assert.equal(revert.status, 0, `revertir ${newer}: ${revert.stderr || revert.stdout}`);
-  }
-
-  const pg = (await import("pg")).default;
-  const client = new pg.Client({ connectionString: url });
-  await client.connect();
-  const email = `solo-google-${Date.now()}@test.local`;
+  const base = resolveTestDatabaseUrl();
+  assert.ok(base, "DSN de test requerido");
+  assertLocalTestDbUrl(base);
+  const { url, name } = await createEphemeralTestDatabase("google0021");
   try {
-    const columns = await client.query<{ is_nullable: string }>(
-      `SELECT is_nullable FROM information_schema.columns
-        WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'password_hash'`,
-    );
-    assert.equal(columns.rows[0]?.is_nullable, "YES");
-    const table = await client.query(
-      `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'user_identities'`,
-    );
-    assert.equal(table.rowCount, 1);
+    assert.equal(isEphemeralTestDbName(name), true);
 
-    const user = await client.query<{ id: string }>(
-      `INSERT INTO users (email, password_hash) VALUES ($1, NULL) RETURNING id`,
-      [email],
-    );
-    const userId = user.rows[0].id;
-    await client.query(
-      `INSERT INTO user_identities (user_id, provider, provider_subject, email_at_provider, email_verified)
-       VALUES ($1, 'google', $2, $3, true)`,
-      [userId, `sub-${Date.now()}`, email],
-    );
+    // Revertir dinámicamente toda migración posterior a 0021 para dejarla como la última
+    // aplicada, sin acoplar el test a cuál es la migración más nueva del repo.
+    for (const newer of migrationsAfter0021()) {
+      const revert = run("dbmate.mjs", ["down"], url);
+      assert.equal(revert.status, 0, `revertir ${newer}: ${revert.stderr || revert.stdout}`);
+    }
 
-    // Ahora 0021 es la última aplicada: el siguiente `down` debe intentar su rollback.
-    const blocked = run("dbmate.mjs", ["down"], url);
-    assert.notEqual(blocked.status, 0, "el rollback debe abortar con cuentas solo-Google");
-    assert.match(`${blocked.stdout}\n${blocked.stderr}`, /rollback_blocked/);
-    const stillThere = await client.query(
-      `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'user_identities'`,
-    );
-    assert.equal(stillThere.rowCount, 1, "el DROP de la tabla también se revierte");
-    const userIntact = await client.query(`SELECT 1 FROM users WHERE id = $1`, [userId]);
-    assert.equal(userIntact.rowCount, 1, "el rollback no borra usuarios");
+    const pg = (await import("pg")).default;
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    const email = `solo-google-${Date.now()}@test.local`;
+    try {
+      const columns = await client.query<{ is_nullable: string }>(
+        `SELECT is_nullable FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'password_hash'`,
+      );
+      assert.equal(columns.rows[0]?.is_nullable, "YES");
+      const table = await client.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'user_identities'`,
+      );
+      assert.equal(table.rowCount, 1);
 
-    await client.query(`DELETE FROM user_identities WHERE user_id = $1`, [userId]);
-    await client.query(`DELETE FROM users WHERE id = $1`, [userId]);
+      const user = await client.query<{ id: string }>(
+        `INSERT INTO users (email, password_hash) VALUES ($1, NULL) RETURNING id`,
+        [email],
+      );
+      const userId = user.rows[0].id;
+      await client.query(
+        `INSERT INTO user_identities (user_id, provider, provider_subject, email_at_provider, email_verified)
+         VALUES ($1, 'google', $2, $3, true)`,
+        [userId, `sub-${Date.now()}`, email],
+      );
+
+      // Ahora 0021 es la última aplicada: el siguiente `down` debe intentar su rollback.
+      const blocked = run("dbmate.mjs", ["down"], url);
+      assert.notEqual(blocked.status, 0, "el rollback debe abortar con cuentas solo-Google");
+      assert.match(`${blocked.stdout}\n${blocked.stderr}`, /rollback_blocked/);
+      const stillThere = await client.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'user_identities'`,
+      );
+      assert.equal(stillThere.rowCount, 1, "el DROP de la tabla también se revierte");
+      const userIntact = await client.query(`SELECT 1 FROM users WHERE id = $1`, [userId]);
+      assert.equal(userIntact.rowCount, 1, "el rollback no borra usuarios");
+
+      await client.query(`DELETE FROM user_identities WHERE user_id = $1`, [userId]);
+      await client.query(`DELETE FROM users WHERE id = $1`, [userId]);
+    } finally {
+      await client.end();
+    }
+
+    const down = run("dbmate.mjs", ["down"], url);
+    assert.equal(down.status, 0, down.stderr || down.stdout);
+    const upAgain = run("dbmate.mjs", ["up"], url);
+    assert.equal(upAgain.status, 0, upAgain.stderr || upAgain.stdout);
   } finally {
-    await client.end();
+    await dropEphemeralTestDatabase(url);
   }
-
-  const down = run("dbmate.mjs", ["down"], url);
-  assert.equal(down.status, 0, down.stderr || down.stdout);
-  const upAgain = run("dbmate.mjs", ["up"], url);
-  assert.equal(upAgain.status, 0, upAgain.stderr || upAgain.stdout);
 });
 
 test("AC-TEST-5: ningún módulo llama a Google real (fetch solo inyectado)", () => {
