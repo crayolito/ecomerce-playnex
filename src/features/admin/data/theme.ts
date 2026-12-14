@@ -331,3 +331,140 @@ export async function publishTheme(
   };
   return { entityId: "true", before, after, data };
 }
+
+export async function restoreTheme(
+  client: PoolClient,
+  input: { expectedVersion: number; version: number },
+  actorId: string,
+): Promise<MutationOutcome<RestoreThemeData>> {
+  const current = await lockCurrent(client);
+  assertExpectedVersion(current?.version ?? 0, input.expectedVersion);
+
+  const snapshotResult = await client.query<SiteThemeVersionSnapshotRow>(
+    `SELECT color_brand, color_bg, color_surface, color_text, color_muted,
+            color_action, color_success, color_warning, color_danger, font_key
+       FROM site_theme_versions
+      WHERE version = $1`,
+    [input.version],
+  );
+  const snapshot = snapshotResult.rows[0];
+  if (!snapshot) throw new BusinessError(THEME_VERSION_NOT_FOUND);
+
+  const validation = validateThemeDraft(rowThemeInput(snapshot));
+  if (!validation.ok || validation.theme === null) {
+    throw new BusinessError(THEME_INVALID);
+  }
+  const theme = validation.theme;
+
+  const version = await writeThemeRow(
+    client,
+    theme,
+    input.expectedVersion,
+    true,
+    actorId,
+  );
+  await insertHistory(
+    client,
+    theme,
+    version,
+    "restore",
+    input.version,
+    actorId,
+  );
+
+  const before = current ? toAuditState(current) : null;
+  const data: RestoreThemeData = {
+    version,
+    theme,
+    restoredFromVersion: input.version,
+  };
+  const after: ThemeAuditState & { restoredFromVersion: number } = {
+    colors: theme.colors,
+    fontKey: theme.fontKey,
+    version,
+    isActive: true,
+    restoredFromVersion: input.version,
+  };
+  return { entityId: "true", before, after, data };
+}
+
+export async function resetTheme(
+  client: PoolClient,
+  input: { expectedVersion: number },
+  actorId: string,
+): Promise<MutationOutcome<ResetThemeData>> {
+  const current = await lockCurrent(client);
+  assertExpectedVersion(current?.version ?? 0, input.expectedVersion);
+
+  if (current === null || isDefaultRow(current)) {
+    const state = current ? toAuditState(current) : null;
+    const data: ResetThemeData = {
+      version: current?.version ?? 0,
+      noop: true,
+    };
+    return { entityId: "true", before: state, after: state, data };
+  }
+
+  const version = await writeThemeRow(
+    client,
+    DEFAULT_THEME,
+    input.expectedVersion,
+    false,
+    actorId,
+  );
+  await insertHistory(client, DEFAULT_THEME, version, "reset", null, actorId);
+
+  const before = toAuditState(current);
+  const data: ResetThemeData = { version, noop: false };
+  const after: ThemeAuditState = {
+    colors: DEFAULT_THEME.colors,
+    fontKey: DEFAULT_THEME.fontKey,
+    version,
+    isActive: false,
+  };
+  return { entityId: "true", before, after, data };
+}
+
+export async function readThemeState(db: Queryable): Promise<ThemeReadState> {
+  const result = await db.query<SiteThemeRow>(
+    `SELECT ${THEME_COLUMNS} FROM site_theme WHERE id = true`,
+  );
+  const row = result.rows[0];
+  if (!row) {
+    return { theme: null, source: "default", version: 0, isActive: false };
+  }
+  const validation = validateThemeDraft(rowThemeInput(row));
+  if (!validation.ok || validation.theme === null) {
+    throw new BusinessError(THEME_INVALID);
+  }
+  return {
+    theme: validation.theme,
+    source: row.is_active ? "custom" : "default",
+    version: row.version,
+    isActive: row.is_active,
+  };
+}
+
+export async function listThemeVersions(
+  db: Queryable,
+  limit: number,
+): Promise<ThemeVersionRecord[]> {
+  const result = await db.query<ThemeVersionRow>(
+    `SELECT v.version, v.change_kind, v.created_at, v.changed_by,
+            u.full_name, v.restored_from_version
+       FROM site_theme_versions v
+       LEFT JOIN users u ON u.id = v.changed_by
+      ORDER BY v.version DESC
+      LIMIT $1`,
+    [limit],
+  );
+  return result.rows.map((row) => ({
+    version: row.version,
+    changeKind: row.change_kind,
+    createdAt: iso(row.created_at),
+    actor: row.changed_by
+      ? { id: row.changed_by, fullName: row.full_name ?? null }
+      : null,
+    restoredFromVersion: row.restored_from_version,
+  }));
+}
