@@ -270,3 +270,200 @@ test("AC-CUENTA-2: register y recuperar-contrasena son request-time y resuelven 
     );
   }
 });
+
+test("AC-CUENTA-3: TurnstileSlot en producción con site key: widget y sin input manual", () => {
+  const html = renderSlot({ siteKey: "site-key-prod" });
+  assert.match(html, /data-testid="turnstile-slot"/);
+  assert.match(html, /Verificación anti-bot/);
+  assert.match(html, /Completá el captcha para continuar\./);
+  assert.match(html, /data-testid="turnstile-widget"/);
+  assert.equal(html.includes("turnstile-token-input"), false);
+  assert.equal(html.includes("turnstile-token"), false);
+  assert.equal(html.includes("turnstile-dev-token"), false);
+  assert.equal(html.includes("turnstile-unavailable"), false);
+});
+
+test("AC-CUENTA-3/6: TurnstileSlot producción sin site key o R5: alerta accesible sin widget ni input", () => {
+  const env = {
+    NODE_ENV: "production",
+    TURNSTILE_SITE_KEY: "3x00000000000000000000AA",
+  };
+  const warnings: string[] = [];
+  const originalWarn = console.warn;
+  console.warn = (...args: unknown[]) => warnings.push(args.map(String).join(" "));
+  let resolved: string | null;
+  try {
+    resolved = resolveTurnstileSiteKey(env);
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(resolved, null);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0]!.includes("TURNSTILE_SITE_KEY"), true);
+  assert.equal(warnings[0]!.includes(env.TURNSTILE_SITE_KEY), false);
+
+  for (const siteKey of [resolved, null]) {
+    for (const showError of [false, true]) {
+      const html = renderSlot({ siteKey, showError });
+      assert.match(html, /data-testid="turnstile-unavailable"/);
+      assert.match(html, /role="alert"/);
+      assert.match(
+        html,
+        /La verificación anti-bot no está disponible\. Intentá de nuevo más tarde\./,
+      );
+      assert.equal(html.includes("turnstile-widget"), false);
+      assert.equal(html.includes("turnstile-token-input"), false);
+      assert.equal(html.includes("turnstile-token"), false);
+      assert.equal(html.includes("turnstile-dev-token"), false);
+    }
+  }
+});
+
+test("AC-CUENTA-4: TurnstileSlot no-producción sin site key conserva input dev; con site key monta widget", () => {
+  const devHtml = renderSlot({ siteKey: null }, "development");
+  assert.match(devHtml, /data-testid="turnstile-token-input"/);
+  assert.match(devHtml, /id="turnstile-token"/);
+  assert.match(devHtml, /<label[^>]*for="turnstile-token"/);
+  assert.match(devHtml, /autocomplete="off"/i);
+  assert.equal(devHtml.includes("turnstile-widget"), false);
+  assert.equal(devHtml.includes("turnstile-unavailable"), false);
+
+  const withKeyHtml = renderSlot({ siteKey: "site-key-dev" }, "development");
+  assert.match(withKeyHtml, /data-testid="turnstile-widget"/);
+  assert.equal(withKeyHtml.includes("turnstile-token-input"), false);
+  assert.equal(withKeyHtml.includes('id="turnstile-token"'), false);
+});
+
+test("AC-CUENTA-6: pantalla de recuperación SSR producción/dev y sin captcha con token", () => {
+  const prodHtml = renderResetForm({ token: null, turnstileSiteKey: "site-key-prod" });
+  assert.match(prodHtml, /data-testid="turnstile-slot"/);
+  assert.match(prodHtml, /data-testid="turnstile-widget"/);
+  assert.equal(prodHtml.includes("turnstile-token-input"), false);
+  assert.equal(prodHtml.includes("turnstile-token"), false);
+  assert.equal(prodHtml.includes("turnstile-dev-token"), false);
+
+  const prodNoKey = renderResetForm({ token: null, turnstileSiteKey: null });
+  assert.match(prodNoKey, /data-testid="turnstile-unavailable"/);
+  assert.match(prodNoKey, /role="alert"/);
+  assert.equal(prodNoKey.includes("turnstile-widget"), false);
+  assert.equal(prodNoKey.includes("turnstile-token-input"), false);
+
+  const devNoKey = renderResetForm(
+    { token: null, turnstileSiteKey: null },
+    "development",
+  );
+  assert.match(devNoKey, /data-testid="turnstile-token-input"/);
+  assert.match(devNoKey, /id="turnstile-token"/);
+
+  const completeHtml = renderResetForm({ token: "token-valido" });
+  assert.equal(completeHtml.includes("turnstile-slot"), false);
+  assert.equal(completeHtml.includes("turnstile-token-input"), false);
+  assert.match(completeHtml, /Contraseña nueva/);
+});
+
+test("AC-CUENTA-6: pantalla de registro SSR producción/dev y submit deshabilitado sin token", () => {
+  const prodHtml = renderRegisterForm({ turnstileSiteKey: "site-key-prod" });
+  assert.match(prodHtml, /data-testid="register-form"/);
+  assert.match(prodHtml, /data-testid="turnstile-slot"/);
+  assert.match(prodHtml, /data-testid="turnstile-widget"/);
+  assert.match(prodHtml, /data-testid="submit-button"[^>]*disabled=""/);
+  assert.equal(prodHtml.includes("turnstile-token-input"), false);
+  assert.equal(prodHtml.includes("turnstile-token"), false);
+  assert.equal(prodHtml.includes("turnstile-dev-token"), false);
+
+  const prodNoKey = renderRegisterForm({ turnstileSiteKey: null });
+  assert.match(prodNoKey, /data-testid="turnstile-unavailable"/);
+  assert.match(prodNoKey, /role="alert"/);
+  assert.match(prodNoKey, /data-testid="submit-button"[^>]*disabled=""/);
+  assert.equal(prodNoKey.includes("turnstile-widget"), false);
+  assert.equal(prodNoKey.includes("turnstile-token-input"), false);
+
+  const devNoKey = renderRegisterForm(
+    { turnstileSiteKey: null },
+    "development",
+  );
+  assert.match(devNoKey, /data-testid="turnstile-token-input"/);
+  assert.match(devNoKey, /id="turnstile-token"/);
+  assert.match(devNoKey, /data-testid="submit-button"[^>]*disabled=""/);
+});
+
+test("AC-CUENTA-5: callbacks limpian token y CAPTCHA_FAILED resetea token/resetKey", () => {
+  let widget = initialTurnstileWidgetState({
+    siteKeyUsable: true,
+    isProduction: true,
+  });
+  widget = turnstileWidgetReducer(widget, {
+    type: "success",
+    token: "token-ok",
+    widgetId: "w1",
+    generation: widget.generation,
+  });
+  assert.equal(widget.token, "token-ok");
+  const expired = turnstileWidgetReducer(widget, {
+    type: "expired",
+    widgetId: "w1",
+    generation: widget.generation,
+  });
+  assert.equal(expired.token, "");
+  assert.equal(expired.status, "expired");
+  const errored = turnstileWidgetReducer(widget, {
+    type: "widget-error",
+    widgetId: "w1",
+    generation: widget.generation,
+  });
+  assert.equal(errored.token, "");
+  const timedOut = turnstileWidgetReducer(widget, {
+    type: "widget-timeout",
+    widgetId: "w1",
+    generation: widget.generation,
+  });
+  assert.equal(timedOut.token, "");
+
+  const withToken = turnstileChallengeReducer(INITIAL_TURNSTILE_CHALLENGE, {
+    type: "tokenReceived",
+    token: "token-gastado",
+  });
+  const afterCaptchaFailed = turnstileChallengeReducer(withToken, {
+    type: "resetAfterResponse",
+  });
+  assert.equal(afterCaptchaFailed.token, "");
+  assert.equal(afterCaptchaFailed.resetKey, 1);
+  assert.equal(accountErrorCopy("CAPTCHA_FAILED").includes("detail"), false);
+  assert.equal(accountErrorCopy("CAPTCHA_FAILED").includes("sql"), false);
+  assert.equal(
+    accountErrorCopy("CAPTCHA_FAILED"),
+    "No pudimos verificar que no sos un robot. Intentá de nuevo.",
+  );
+});
+
+test("AC-CUENTA-5: forms integran hook, reset tras respuesta y bloqueo sin token", () => {
+  const register = read(
+    "src/features/auth-pages/components/register-form.tsx",
+  );
+  assert.match(register, /useTurnstileChallenge\(\)/);
+  assert.match(register, /siteKey=\{turnstileSiteKey\}/);
+  assert.match(register, /onToken=\{setTokenFromWidget\}/);
+  assert.match(register, /resetKey=\{turnstileResetKey\}/);
+  assert.match(register, /turnstileEmpty = turnstileToken\.trim\(\) === ""/);
+  assert.match(register, /submitDisabled = requiredEmpty \|\| turnstileEmpty \|\| isLoading/);
+  assert.match(register, /receivedResponse = true/);
+  assert.match(register, /if \(receivedResponse\) resetCaptchaAfterResponse\(\);/);
+  assert.match(register, /else resetCaptchaAfterNetworkError\(\);/);
+  assert.match(register, /authActionMessage\(actionError\.error\.code\)/);
+  assert.equal(register.includes(".detail"), false);
+
+  const reset = read("src/features/cuenta/components/password-reset-form.tsx");
+  assert.match(reset, /useTurnstileChallenge\(\)/);
+  assert.match(reset, /<RequestResetForm siteKey=\{turnstileSiteKey\} \/>/);
+  assert.match(reset, /<TurnstileSlot[\s\S]*?siteKey=\{siteKey\}/);
+  assert.match(reset, /resetKey=\{turnstileResetKey\}/);
+  assert.match(reset, /disabled=\{pending \|\| email\.trim\(\) === "" \|\| turnstileToken === ""\}/);
+  assert.match(reset, /receivedResponse = true/);
+  assert.match(reset, /if \(receivedResponse\) resetCaptchaAfterResponse\(\);/);
+  assert.match(reset, /else resetCaptchaAfterNetworkError\(\);/);
+  assert.match(reset, /accountErrorCopy\(problem\.code\)/);
+  assert.equal(reset.includes("problem.detail"), false);
+  assert.equal(reset.includes("detail"), false);
+  assert.equal(reset.includes("TurnstileSlot"), true);
+  assert.equal(reset.match(/<TurnstileSlot/g)?.length, 1);
+});
