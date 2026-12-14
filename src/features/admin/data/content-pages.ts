@@ -298,6 +298,119 @@ export async function isSlugLocked(
   return (result.rowCount ?? 0) > 0;
 }
 
+export async function insertContentPage(
+  db: Queryable,
+  input: { title: string; slug: string; actorId: string },
+): Promise<ContentPageListItemDTO> {
+  const result = await db.query<ListRow>(
+    `INSERT INTO content_pages (slug, title, html, status, version, published_version_id, created_by, updated_by)
+     VALUES ($1, $2, '', 'draft', 1, NULL, $3, $3)
+     RETURNING id, slug, title, status, version, NULL::int AS published_version, created_at, updated_at`,
+    [input.slug, input.title, input.actorId],
+  );
+  return mapItem(result.rows[0]!);
+}
+
+export async function updateDraftRow(
+  db: Queryable,
+  input: {
+    id: string;
+    title: string;
+    slug: string;
+    html: string;
+    expectedVersion: number;
+    actorId: string;
+  },
+): Promise<{ version: number; updatedAt: Date }> {
+  const result = await db.query<{ version: number; updated_at: Date }>(
+    `UPDATE content_pages
+        SET title = $2, slug = $3, html = $4, version = version + 1, updated_by = $5
+      WHERE id = $1 AND version = $6
+      RETURNING version, updated_at`,
+    [input.id, input.title, input.slug, input.html, input.actorId, input.expectedVersion],
+  );
+  const row = result.rows[0];
+  if (!row) throw new BusinessError(PAGE_CONFLICT);
+  return { version: row.version, updatedAt: row.updated_at };
+}
+
+export async function insertSnapshot(
+  db: Queryable,
+  input: {
+    pageId: string;
+    version: number;
+    title: string;
+    html: string;
+    restoredFromVersion: number | null;
+    actorId: string;
+  },
+): Promise<ContentPageSnapshot> {
+  const result = await db.query<SnapshotRow>(
+    `INSERT INTO content_page_versions (page_id, version, title, html, restored_from_version, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING id, page_id, version, title, html, restored_from_version, created_at`,
+    [input.pageId, input.version, input.title, input.html, input.restoredFromVersion, input.actorId],
+  );
+  const row = result.rows[0]!;
+  return {
+    id: row.id,
+    pageId: row.page_id,
+    version: row.version,
+    title: row.title,
+    html: row.html,
+    restoredFromVersion: row.restored_from_version,
+    createdAt: row.created_at,
+  };
+}
+
+export async function markPublished(
+  db: Queryable,
+  input: { id: string; expectedVersion: number; snapshotId: string; actorId: string },
+): Promise<{ updatedAt: Date }> {
+  const result = await db.query<{ updated_at: Date }>(
+    `UPDATE content_pages
+        SET status = 'published', published_version_id = $2, updated_by = $4
+      WHERE id = $1 AND version = $3
+      RETURNING updated_at`,
+    [input.id, input.snapshotId, input.expectedVersion, input.actorId],
+  );
+  const row = result.rows[0];
+  if (!row) throw new BusinessError(PAGE_CONFLICT);
+  return { updatedAt: row.updated_at };
+}
+
+export async function markUnpublished(
+  db: Queryable,
+  input: { id: string; expectedVersion: number; actorId: string },
+): Promise<{ version: number; updatedAt: Date }> {
+  const result = await db.query<{ version: number; updated_at: Date }>(
+    `UPDATE content_pages
+        SET status = 'draft', published_version_id = NULL, version = version + 1, updated_by = $3
+      WHERE id = $1 AND version = $2
+      RETURNING version, updated_at`,
+    [input.id, input.expectedVersion, input.actorId],
+  );
+  const row = result.rows[0];
+  if (!row) throw new BusinessError(PAGE_CONFLICT);
+  return { version: row.version, updatedAt: row.updated_at };
+}
+
+export async function updateFromSnapshotRow(
+  db: Queryable,
+  input: { id: string; title: string; html: string; expectedVersion: number; actorId: string },
+): Promise<{ version: number; updatedAt: Date }> {
+  const result = await db.query<{ version: number; updated_at: Date }>(
+    `UPDATE content_pages
+        SET title = $2, html = $3, version = version + 1, updated_by = $4
+      WHERE id = $1 AND version = $5
+      RETURNING version, updated_at`,
+    [input.id, input.title, input.html, input.actorId, input.expectedVersion],
+  );
+  const row = result.rows[0];
+  if (!row) throw new BusinessError(PAGE_CONFLICT);
+  return { version: row.version, updatedAt: row.updated_at };
+}
+
 /** Metadata de auditoría acotada: hash y bytes, nunca el HTML. */
 export function auditMeta(row: AuditMetaSource, html: string): AuditPageMeta {
   return {
