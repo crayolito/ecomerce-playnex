@@ -2005,6 +2005,13 @@ CREATE INDEX ix_checkout_device_context_hash ON public.checkout_device_context U
 
 
 --
+-- Name: ix_conversations_admin_keyset; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_conversations_admin_keyset ON public.conversations USING btree (created_at DESC, id DESC);
+
+
+--
 -- Name: ix_conversations_inbox; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3325,4 +3332,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0020'),
     ('0021'),
     ('0022'),
-    ('0023');
+    ('0023'),
+    ('0024');
