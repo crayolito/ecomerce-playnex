@@ -385,3 +385,23 @@ export async function runAdminAction<T>(
     return failure(error, action);
   }
 }
+
+/**
+ * Lecturas admin con rate limit y sin audit (p.ej. búsqueda server-side del
+ * editor de home). Misma autorización y orden que las mutaciones.
+ */
+export async function runAdminLimitedRead<T>(
+  deps: AdminDeps,
+  action: string,
+  rateLimit: AdminRateLimit,
+  read: (db: Pick<Pool, "query">) => Promise<T>,
+): Promise<ActionResult<T>> {
+  try {
+    const ip = sanitizeIp(await deps.getIp());
+    const session = await requireAdmin(deps, action, ip);
+    enforceRateLimit(deps, action, session, ip, rateLimit);
+    return { ok: true, data: await read(deps.pool) };
+  } catch (error) {
+    return failure(error, action);
+  }
+}
