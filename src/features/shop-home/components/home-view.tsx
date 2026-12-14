@@ -38,7 +38,7 @@ export function HomeView({ data }: HomeViewProps) {
               key="promotions"
               title={section.title}
               subtitle={section.subtitle}
-              products={section.items.map((item) => item.product)}
+              items={section.items}
             />
           );
         }
