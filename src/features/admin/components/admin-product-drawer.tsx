@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { buildCoverUrl } from "@/features/category-listing/lib/cover-url";
+import { PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "@/lib/html/constants";
 import { defaultTitleForCode } from "@/lib/errors/codes";
 import { createProductAction, setProductCoverAction, updateProductAction } from "../actions/product-actions";
 import type { CategoryRowDTO, ProductRowDTO } from "../data/catalog-admin-ops";
@@ -10,13 +11,14 @@ import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from ".
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminDrawer } from "./admin-drawer";
 import { AdminProductVariants } from "./admin-product-variants";
+import { HtmlEditor } from "./html-editor";
 
 type ProductDraft = {
   title: string;
   slug: string;
   categoryId: string;
   status: "active" | "hidden";
-  description: string;
+  descriptionHtml: string;
   requirements: string;
   instructions: string;
   isFeatured: boolean;
@@ -30,12 +32,28 @@ const EMPTY_DRAFT: ProductDraft = {
   slug: "",
   categoryId: "",
   status: "hidden",
-  description: "",
+  descriptionHtml: "",
   requirements: "",
   instructions: "",
   isFeatured: false,
   position: "0",
 };
+
+function escapeHtmlText(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function legacyTextToHtml(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => `<p>${escapeHtmlText(line)}</p>`)
+    .join("");
+}
 
 function draftOf(row: ProductRowDTO): ProductDraft {
   return {
@@ -43,7 +61,7 @@ function draftOf(row: ProductRowDTO): ProductDraft {
     slug: row.slug,
     categoryId: row.categoryId ?? "",
     status: row.status,
-    description: row.description ?? "",
+    descriptionHtml: row.descriptionHtml ?? (row.description ? legacyTextToHtml(row.description) : ""),
     requirements: row.requirements ?? "",
     instructions: row.instructions ?? "",
     isFeatured: row.isFeatured,
@@ -58,7 +76,7 @@ function normalized(draft: ProductDraft) {
     slug: draft.slug.trim(),
     categoryId: draft.categoryId === "" ? null : draft.categoryId,
     status: draft.status,
-    description: text(draft.description),
+    descriptionHtml: text(draft.descriptionHtml),
     requirements: text(draft.requirements),
     instructions: text(draft.instructions),
     isFeatured: draft.isFeatured,
@@ -258,16 +276,20 @@ export function AdminProductDrawer({
             <option value="hidden">Oculto</option>
           </select>
         </label>
-        <label className="block space-y-1.5">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted">Descripción</span>
-          <textarea
-            value={draft.description}
-            onChange={(event) => setDraft((prev) => ({ ...prev, description: event.target.value }))}
-            maxLength={5000}
-            rows={3}
-            className={ADMIN_INPUT_CLASS}
+        <div className="space-y-1.5">
+          {row && row.descriptionHtml === null && row.description && row.description.trim() !== "" ? (
+            <p className="text-xs text-muted" role="status">
+              La descripción actual es texto plano; al guardar se convertirá a HTML sanitizado.
+            </p>
+          ) : null}
+          <HtmlEditor
+            value={draft.descriptionHtml}
+            onChange={(value) => setDraft((prev) => ({ ...prev, descriptionHtml: value }))}
+            maxBytes={PRODUCT_DESCRIPTION_HTML_MAX_BYTES}
+            label="Descripción"
+            disabled={pending}
           />
-        </label>
+        </div>
         <label className="block space-y-1.5">
           <span className="text-xs font-medium uppercase tracking-wide text-muted">Requisitos</span>
           <textarea

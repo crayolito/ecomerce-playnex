@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { z } from "zod";
 import {
   CATEGORY_NOT_FOUND,
   CONFIG_MISSING,
+  CONTENT_HTML_TOO_LARGE,
   INPUT_SCHEMA_INVALID,
   PRODUCT_NOT_FOUND,
   VARIANT_NOT_FOUND,
@@ -10,6 +12,8 @@ import {
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import { buildCoverUrl } from "../../category-listing/lib/cover-url";
+import { sanitizeProductDescriptionHtml } from "../../../lib/html/sanitize";
+import { htmlToPlainText } from "../../../lib/html/plain-text";
 import { parseInputSchema } from "../../product-detail/lib/input-schema";
 import { AdminValidationError, type AdminActor, type MutationOutcome } from "./admin-mutation";
 import type {
@@ -158,10 +162,33 @@ export function listCategories(
 // ---------------------------------------------------------------------------
 
 const PRODUCT_COLUMNS =
-  "id, category_id, title, slug, description, requirements, instructions, is_featured, position, status";
+  "id, category_id, title, slug, description, description_html, requirements, instructions, is_featured, position, status";
 
 type ProductCreate = z.output<typeof productCreateSchema>;
 type ProductUpdate = z.output<typeof productUpdateSchema>;
+
+type PreparedDescription = { description: string | null; descriptionHtml: string | null };
+
+function prepareDescription(raw: string | null | undefined): PreparedDescription {
+  if (raw === undefined || raw === null) return { description: null, descriptionHtml: null };
+  const result = sanitizeProductDescriptionHtml(raw);
+  if (!result.ok) throw new BusinessError(CONTENT_HTML_TOO_LARGE);
+  if (result.html === "") return { description: null, descriptionHtml: null };
+  return { description: htmlToPlainText(result.html, 5000), descriptionHtml: result.html };
+}
+
+/** Auditoría acotada de descripción: hash y bytes, nunca HTML ni texto completo. */
+function descriptionAuditMeta(row: Row, html: string): Record<string, unknown> {
+  return {
+    slug: row.slug,
+    title: row.title,
+    status: row.status,
+    version: null,
+    publishedVersion: null,
+    htmlSha256: createHash("sha256").update(html, "utf8").digest("hex"),
+    htmlBytes: Buffer.byteLength(html, "utf8"),
+  };
+}
 
 async function assertCategoryUsable(c: PoolClient, categoryId: string | null | undefined): Promise<void> {
   if (categoryId == null) return;
@@ -171,15 +198,18 @@ async function assertCategoryUsable(c: PoolClient, categoryId: string | null | u
 
 export async function createProduct(c: PoolClient, input: ProductCreate): Promise<MutationOutcome<Row>> {
   await assertCategoryUsable(c, input.categoryId);
+  const prepared = prepareDescription(input.descriptionHtml);
   const result = await c.query<Row>(
-    `INSERT INTO products (category_id, title, slug, description, requirements, instructions, is_featured, position, status)
-     VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, false), COALESCE($8, 0), COALESCE($9, 'hidden'))
+    `INSERT INTO products
+       (category_id, title, slug, description, description_html, requirements, instructions, is_featured, position, status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, false), COALESCE($9, 0), COALESCE($10, 'hidden'))
      RETURNING ${PRODUCT_COLUMNS}`,
     [
       input.categoryId ?? null,
       input.title,
       input.slug,
-      input.description ?? null,
+      prepared.description,
+      prepared.descriptionHtml,
       input.requirements ?? null,
       input.instructions ?? null,
       input.isFeatured ?? null,
@@ -188,7 +218,10 @@ export async function createProduct(c: PoolClient, input: ProductCreate): Promis
     ],
   );
   const after = result.rows[0];
-  return { entityId: String(after.id), before: null, after, data: after };
+  const auditAfter = input.descriptionHtml !== undefined
+    ? descriptionAuditMeta(after, prepared.descriptionHtml ?? "")
+    : after;
+  return { entityId: String(after.id), before: null, after: auditAfter, data: after };
 }
 
 async function lockProduct(c: PoolClient, id: string): Promise<Row> {
@@ -203,12 +236,14 @@ async function lockProduct(c: PoolClient, id: string): Promise<Row> {
 export async function updateProduct(c: PoolClient, input: ProductUpdate): Promise<MutationOutcome<Row>> {
   const before = await lockProduct(c, input.id);
   await assertCategoryUsable(c, input.categoryId);
+  const prepared = input.descriptionHtml !== undefined ? prepareDescription(input.descriptionHtml) : null;
   const set = buildSet(
     [
       ["category_id", input.categoryId],
       ["title", input.title],
       ["slug", input.slug],
-      ["description", input.description],
+      ["description", prepared ? prepared.description : undefined],
+      ["description_html", prepared ? prepared.descriptionHtml : undefined],
       ["requirements", input.requirements],
       ["instructions", input.instructions],
       ["is_featured", input.isFeatured],
@@ -222,6 +257,15 @@ export async function updateProduct(c: PoolClient, input: ProductUpdate): Promis
     [input.id, ...set.params],
   );
   const after = result.rows[0];
+  if (prepared) {
+    const beforeHtml = typeof before.description_html === "string" ? before.description_html : "";
+    return {
+      entityId: input.id,
+      before: descriptionAuditMeta(before, beforeHtml),
+      after: descriptionAuditMeta(after, prepared.descriptionHtml ?? ""),
+      data: after,
+    };
+  }
   return { entityId: input.id, before, after, data: after };
 }
 
@@ -263,6 +307,7 @@ export type ProductRowDTO = {
   isFeatured: boolean;
   position: number;
   description: string | null;
+  descriptionHtml: string | null;
   requirements: string | null;
   instructions: string | null;
   variantCount: number;
@@ -312,6 +357,7 @@ type ProductListRow = {
   isFeatured: boolean;
   position: number;
   description: string | null;
+  description_html: string | null;
   requirements: string | null;
   instructions: string | null;
   variantCount: number;
@@ -339,7 +385,7 @@ export async function listProducts(
     `SELECT p.id, p.title, p.slug, p.status,
             p.category_id AS "categoryId", c.name AS "categoryName",
             p.is_featured AS "isFeatured", p.position,
-            p.description, p.requirements, p.instructions,
+            p.description, p.description_html, p.requirements, p.instructions,
             (SELECT count(*)::int FROM product_variants v
               WHERE v.product_id = p.id AND v.deleted_at IS NULL) AS "variantCount",
             img.public_id AS "coverPublicId", img.version AS "coverVersion",
@@ -366,6 +412,7 @@ export async function listProducts(
       isFeatured: row.isFeatured,
       position: row.position,
       description: row.description,
+      descriptionHtml: row.description_html,
       requirements: row.requirements,
       instructions: row.instructions,
       variantCount: row.variantCount,
