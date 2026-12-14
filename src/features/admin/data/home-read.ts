@@ -124,11 +124,6 @@ type ProductEditorRow = CoverRow & {
 
 const EDITOR_IMAGE_FALLBACK = { width: 640, height: 480 } as const;
 
-function toIso(value: string | Date | null): string | null {
-  if (value === null) return null;
-  return value instanceof Date ? value.toISOString() : value;
-}
-
 function versionSummary(raw: unknown): { hash: string | null; sections: string[] } {
   const parsed = validateHomeContent(raw);
   if (!parsed.ok) return { hash: null, sections: [] };

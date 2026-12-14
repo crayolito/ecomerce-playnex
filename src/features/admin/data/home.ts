@@ -13,11 +13,7 @@ import {
   type ActionResult,
   type AdminDeps,
 } from "./admin-mutation";
-import {
-  readHomeEditorData,
-  type HomeEditorData,
-  type HomeEditorVersion,
-} from "./home-read";
+import { readHomeEditorData, type HomeEditorData } from "./home-read";
 import { readHomeProductSearch, type HomeSearchProduct } from "./home-search";
 import {
   publishHomeInputSchema,
@@ -100,7 +96,7 @@ export function saveHomeDraft(
     invalidate: null,
     schema: saveHomeDraftInputSchema,
     errorCodes: HOME_MUTATION_ERRORS,
-    mutate: (client, input, actor) => saveHomeDraftTx(client, input, actor),
+    mutate: (client, input) => saveHomeDraftTx(client, input),
   });
 }
 

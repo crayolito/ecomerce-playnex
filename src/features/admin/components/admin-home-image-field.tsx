@@ -1,6 +1,6 @@
 "use client";
 import Image from "next/image";
-import { useId, useState, type ChangeEvent } from "react";
+import { useState, type ChangeEvent } from "react";
 import type { ImageSource } from "../../../../data/home-editable.types";
 import { signHomeImageUpload } from "../actions/home";
 import { ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
@@ -44,7 +44,7 @@ export function AdminHomeImageField({
   errors,
   path,
 }: AdminHomeImageFieldProps) {
-  const baseId = useId();
+  const baseId = id;
   const [kind, setKind] = useState<ImageSource["kind"]>(value?.kind ?? "asset");
   const [url, setUrl] = useState(value?.kind === "external" ? value.url : "https://");
   const [localError, setLocalError] = useState<string | null>(null);

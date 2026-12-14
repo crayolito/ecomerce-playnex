@@ -103,7 +103,6 @@ async function lockPublished(
 export async function saveHomeDraftTx(
   client: PoolClient,
   input: SaveHomeDraftInput,
-  actor: AdminActor,
 ): Promise<MutationOutcome<{ revision: number; savedAt: string }>> {
   const { pageId } = await lockHome(client);
   const draft = await lockDraft(client, pageId);

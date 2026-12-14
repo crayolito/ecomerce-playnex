@@ -194,8 +194,6 @@ export function AdminHomePromotionsEditor({
   section,
   sectionIndex,
   products,
-  categories,
-  cloudName,
   errors,
   onChange,
 }: SectionEditorProps<PromotionsSection>) {
@@ -207,13 +205,14 @@ export function AdminHomePromotionsEditor({
 
   useEffect(() => {
     const term = query.trim();
-    if (term.length < 2) {
-      setResults([]);
-      setSearchError(null);
-      return;
-    }
     let active = true;
     const timer = setTimeout(async () => {
+      if (!active) return;
+      if (term.length < 2) {
+        setResults([]);
+        setSearchError(null);
+        return;
+      }
       setSearching(true);
       const response = await searchHomeProducts({ q: term, limit: 10 });
       if (!active) return;
