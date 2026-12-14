@@ -32,8 +32,16 @@ Module._load = function (request, parent, isMain) {
           className: props.className,
           loading: props.loading ?? (props.priority ? "eager" : "lazy"),
           "data-priority": props.priority ? "true" : undefined,
+          "data-testid": props["data-testid"],
         });
       },
+    };
+  }
+  if (request === "next/navigation") {
+    return {
+      __esModule: true,
+      useRouter: () => ({ refresh() {}, push() {}, replace() {} }),
+      usePathname: () => "/",
     };
   }
   if (request === "next/link") {
