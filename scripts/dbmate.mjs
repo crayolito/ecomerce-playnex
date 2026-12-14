@@ -143,23 +143,27 @@ function findDbmate() {
 }
 
 /**
- * @param {{ bin?: string, migrationsDir: string, schemaFile: string, args?: string[] }} opts
+ * @param {{ bin?: string, migrationsDir: string, schemaFile: string, args?: string[], noDumpSchema?: boolean }} opts
  */
 export function buildDbmateSpawnSpec({
   bin = "dbmate",
   migrationsDir,
   schemaFile,
   args = [],
+  noDumpSchema = false,
 }) {
+  const globalArgs = [
+    "--migrations-dir",
+    migrationsDir,
+    "--schema-file",
+    schemaFile,
+  ];
+  if (noDumpSchema && !args.includes("--no-dump-schema")) {
+    globalArgs.push("--no-dump-schema");
+  }
   return {
     command: bin,
-    args: [
-      "--migrations-dir",
-      migrationsDir,
-      "--schema-file",
-      schemaFile,
-      ...args,
-    ],
+    args: [...globalArgs, ...args],
     options: { shell: false },
   };
 }
@@ -236,8 +240,9 @@ function main(argv) {
     process.exit(1);
   }
 
+  let policy;
   try {
-    assertDbmateTargetPolicy(url, argv, process.env);
+    policy = assertDbmateTargetPolicy(url, argv, process.env);
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
@@ -251,6 +256,7 @@ function main(argv) {
     migrationsDir,
     schemaFile,
     args: argv,
+    noDumpSchema: policy.mode === "test",
   });
 
   const result = spawnSync(spec.command, spec.args, {
