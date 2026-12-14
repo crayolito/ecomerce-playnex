@@ -13,6 +13,110 @@ import {
   turnstileWidgetReducer,
   type TurnstileWidgetState,
 } from "../../src/components/turnstile/model.ts";
+import {
+  TURNSTILE_SCRIPT_URL,
+  createTurnstileScriptLoader,
+  type TurnstileLoaderDeps,
+} from "../../src/components/turnstile/load-turnstile-script.ts";
+import type { TurnstileApi } from "../../src/components/turnstile/types.ts";
+
+class FakeScript {
+  src = "";
+  async = false;
+  defer = false;
+  parentNode: FakeParent | null = null;
+  attrs = new Map<string, string>();
+  listeners = new Map<string, Set<() => void>>();
+
+  setAttribute(name: string, value: string) {
+    this.attrs.set(name, value);
+  }
+
+  addEventListener(type: string, listener: () => void) {
+    const set = this.listeners.get(type) ?? new Set<() => void>();
+    set.add(listener);
+    this.listeners.set(type, set);
+  }
+
+  removeEventListener(type: string, listener: () => void) {
+    this.listeners.get(type)?.delete(listener);
+  }
+
+  emit(type: string) {
+    for (const listener of [...(this.listeners.get(type) ?? [])]) listener();
+  }
+
+  remove() {
+    this.parentNode?.removeChild(this);
+    this.parentNode = null;
+  }
+}
+
+class FakeParent {
+  children: FakeScript[] = [];
+
+  appendChild(node: FakeScript) {
+    this.children.push(node);
+    node.parentNode = this;
+    return node;
+  }
+
+  removeChild(node: FakeScript) {
+    this.children = this.children.filter((child) => child !== node);
+    if (node.parentNode === this) node.parentNode = null;
+    return node;
+  }
+}
+
+function fakeApi(): TurnstileApi {
+  return {
+    render: () => "widget-1",
+    reset: () => {},
+    remove: () => {},
+  };
+}
+
+function createEnv(options?: {
+  existingScript?: FakeScript;
+  initialApi?: TurnstileApi;
+}) {
+  const parent = new FakeParent();
+  const existing = options?.existingScript ?? null;
+  if (existing) parent.appendChild(existing);
+  let created = 0;
+  const doc = {
+    head: parent,
+    body: parent,
+    documentElement: parent,
+    createElement: (tag: string) => {
+      assert.equal(tag, "script");
+      created += 1;
+      return new FakeScript();
+    },
+    querySelector: (selector: string) => {
+      assert.equal(selector, "script[data-turnstile-script]");
+      return existing;
+    },
+  } as unknown as Document;
+  const rawWin: { turnstile?: TurnstileApi } = {
+    turnstile: options?.initialApi,
+  };
+  const win = rawWin as unknown as Window & { turnstile?: TurnstileApi };
+  return {
+    doc,
+    win,
+    rawWin,
+    parent,
+    getCreated: () => created,
+  };
+}
+
+function loaderDeps(
+  env: ReturnType<typeof createEnv>,
+  timeoutMs = 100,
+): TurnstileLoaderDeps {
+  return { document: env.doc, window: env.win, timeoutMs };
+}
 
 test("normaliza el token de Turnstile", () => {
   assert.equal(normalizeTurnstileToken("  abc  "), "abc");
@@ -336,4 +440,117 @@ test("shouldResetOnForeground respeta token, ocultamiento y antigüedad", () => 
     }),
     false,
   );
+});
+
+test("loader reutiliza window.turnstile existente sin tocar el DOM", async () => {
+  const api = fakeApi();
+  const env = createEnv({ initialApi: api });
+  const load = createTurnstileScriptLoader(loaderDeps(env));
+  assert.equal(await load(), api);
+  assert.equal(env.getCreated(), 0);
+  assert.equal(env.parent.children.length, 0);
+});
+
+test("loader inyecta script explícito una sola vez y resuelve en load", async () => {
+  const env = createEnv();
+  const load = createTurnstileScriptLoader(loaderDeps(env));
+  const first = load();
+  const second = load();
+  assert.equal(first, second);
+  assert.equal(env.parent.children.length, 1);
+  assert.equal(env.getCreated(), 1);
+
+  const script = env.parent.children[0]!;
+  assert.equal(script.src, TURNSTILE_SCRIPT_URL);
+  assert.equal(script.async, true);
+  assert.equal(script.defer, true);
+  assert.equal(script.attrs.get("data-turnstile-script"), "");
+
+  const api = fakeApi();
+  env.rawWin.turnstile = api;
+  script.emit("load");
+  assert.equal(await first, api);
+  assert.equal(await second, api);
+
+  assert.equal(await load(), api);
+  assert.equal(env.parent.children.length, 1);
+});
+
+test("loader reutiliza un script existente en el documento", async () => {
+  const existing = new FakeScript();
+  const env = createEnv({ existingScript: existing });
+  const load = createTurnstileScriptLoader(loaderDeps(env));
+  const pending = load();
+  assert.equal(env.getCreated(), 0);
+  assert.equal(env.parent.children.length, 1);
+
+  const api = fakeApi();
+  env.rawWin.turnstile = api;
+  existing.emit("load");
+  assert.equal(await pending, api);
+});
+
+test("loader rechaza, limpia el script y permite reintentar", async () => {
+  const env = createEnv();
+  const load = createTurnstileScriptLoader(loaderDeps(env));
+  const first = load();
+  const script = env.parent.children[0]!;
+  script.emit("error");
+  await assert.rejects(first, /No se pudo cargar Turnstile/);
+  assert.equal(env.parent.children.length, 0);
+  assert.equal(script.parentNode, null);
+
+  const retry = load();
+  assert.equal(env.getCreated(), 2);
+  assert.equal(env.parent.children.length, 1);
+  const secondScript = env.parent.children[0]!;
+  assert.notEqual(secondScript, script);
+  const api = fakeApi();
+  env.rawWin.turnstile = api;
+  secondScript.emit("load");
+  assert.equal(await retry, api);
+});
+
+test("loader rechaza si el load no expone window.turnstile", async () => {
+  const env = createEnv();
+  const load = createTurnstileScriptLoader(loaderDeps(env));
+  const pending = load();
+  const script = env.parent.children[0]!;
+  script.emit("load");
+  await assert.rejects(pending, /Turnstile no disponible/);
+  assert.equal(env.parent.children.length, 0);
+});
+
+test("loader rechaza por timeout y limpia el script", async () => {
+  const env = createEnv();
+  const load = createTurnstileScriptLoader(loaderDeps(env, 10));
+  const pending = load();
+  await assert.rejects(pending, /Tiempo agotado cargando Turnstile/);
+  assert.equal(env.parent.children.length, 0);
+});
+
+test("loader rechaza sin documento o window inyectados", async () => {
+  const load = createTurnstileScriptLoader({
+    document: undefined,
+    window: undefined,
+  });
+  await assert.rejects(load(), /Turnstile no disponible/);
+});
+
+test("loader no realiza ninguna petición fetch real", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (() => {
+    throw new Error("fetch real prohibido");
+  }) as typeof fetch;
+  try {
+    const env = createEnv();
+    const load = createTurnstileScriptLoader(loaderDeps(env));
+    const pending = load();
+    const api = fakeApi();
+    env.rawWin.turnstile = api;
+    env.parent.children[0]!.emit("load");
+    assert.equal(await pending, api);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
