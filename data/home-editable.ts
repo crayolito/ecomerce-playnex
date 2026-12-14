@@ -62,14 +62,14 @@ export const HOME_LIMITS = {
   maxContentBytes: 256 * 1024,
 } as const;
 
-export const CATEGORY_ICON_IDS: readonly CategoryIconId[] = [
+export const CATEGORY_ICON_IDS = [
   "gift",
   "stream",
   "phone",
   "game",
   "wallet",
   "shield",
-];
+] as const satisfies readonly CategoryIconId[];
 
 export const FOOTER_SOCIAL_NETWORKS = [
   "instagram",
@@ -132,7 +132,7 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
       subtitle:
         "Seguridad, métodos locales y soporte cuando lo necesitás.",
       features: DEFAULT_FEATURES.map((feature) => ({
-        id: feature.id,
+        id: `default-${feature.id}`,
         icon: feature.icon,
         title: feature.title,
         description: feature.description,
