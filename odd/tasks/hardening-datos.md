@@ -177,3 +177,16 @@ Cada tarea es una unidad de comportamiento con sus tests y docs; grupos <400 lí
 
 - **L2 (2026-12-15):** exploración solo lectura de `main` y de la rama local `feat/pagos-pago-tardio` (0030, `git diff main..feat/pagos-pago-tardio -- db`: `0030_pagos_pago_tardio.sql` + `db/schema.sql`); hechos volcados en «Contexto verificado» con archivo:línea. Hallazgos que cambiaron decisiones: (a) un trigger literal `forbid_mutation()` rompería `page_versions` porque `home-write.ts` actualiza drafts/publicados; D1 usa transiciones controladas; (b) `hardening-observabilidad` reserva `0031_hardening_observabilidad.sql` en su documento (leído solo lectura): colisión de numeración a resolver al mergear; (c) `hardening-seguridad-web` aún no tiene documento en su worktree (`odd/tasks/hardening-seguridad-web.md` ausente al 2026-12-15): su política de login no se contradice porque S4 solo provee almacén genérico; (d) `docs/backups-go-live.md` exige backups y `GO_LIVE_DATA_BLOCKED` mientras `docs/ops/postgres-produccion.md` los descarta: contradicción documentada en S8; (e) el primer byte del blob cifrado es versión de layout, no de clave: la verificación de rotación debe descifrar con la clave activa; (f) los 2 skips de `test:pg-grants` dependen de roles/DBs fixture ausentes en local; S7 los provisiona aislado.
 - **L3 (2026-12-15):** documento ODD abierto solo con `## Specs`/`## Tasks`/`## Log`; **sin implementación de código ni migraciones**; `Aprobado por dev: PENDIENTE` (no aprobado). Pendiente de aprobación del dev antes de codear (zona sensible: `db/migrations/**`, ACL, auth, keyring, proveedor). Riesgos/deudas explícitas para el dev: colisión 0031 con observabilidad; allowlist DELETE real vs documentado (3/4/9); `INSERT` no revocado en `schema_migrations`; backup de producción sigue sin destino hasta decisión/credenciales del dev; `hardening-seguridad-web` debe consumir el store de S4 sin duplicar política. 📚 Referencias cargadas: `.cursor/rules/constitution-fases.mdc` (código 291ae5bf), `.cursor/skills/database/SKILL.md` (schema por índice), `docs/ops/postgres-produccion.md`, `docs/backups-go-live.md`, `.cursor/skills/nextjs-reference/SKILL.md` (no aplica cambio de UI).
+- **L4 (2026-12-15):** Verificación de documento (unidad solo documento, sin código ni migraciones): `npm run sdd:verify` exit 0, recibo real **6/6** gates rápidos (`sensible: false`, el diff solo toca `odd/**`), commit de unidad `7f2a2e3` (tree `5fdc7c094bf833f94758a71721c30618e22ceadb`), 0 trailers de IA. Los gates sensibles (BD real/build) no corren en esta unidad por ser solo documento; quedan obligatorios al implementar T1–T8.
+
+=== RECIBO SDD ===
+tree 5fdc7c094bf833f94758a71721c30618e22ceadb
+head 7773866ace0ab1a91258479ee0b0dfb46e0adb57
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+escrito /root/proyectos/ecommerce.wt/hardening-datos/.sdd/receipt.json
+==================
