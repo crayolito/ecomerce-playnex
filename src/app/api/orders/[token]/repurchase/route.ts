@@ -1,9 +1,8 @@
 import { getPool } from "../../../../../lib/db/pool";
-import { INTERNAL_ERROR } from "../../../../../lib/errors/codes";
 import {
-  BusinessError,
-  toProblemResponse,
-} from "../../../../../lib/errors/problem";
+  requestProblemResponse,
+  withRequestCorrelation,
+} from "../../../../../lib/errors/route-response";
 import { resolveClientIp } from "../../../../../lib/net/client-ip";
 import { getOrderByAccessToken } from "../../../../../features/checkout/lib/order-access";
 import {
@@ -26,22 +25,14 @@ const PRIVACY_HEADERS = {
   "x-robots-tag": "noindex",
 } as const;
 
-function problem(error: unknown): Response {
-  let response: Response;
-  if (error instanceof BusinessError) {
-    response = toProblemResponse(error, { instance: INSTANCE });
-  } else {
-    const unavailable = new BusinessError(INTERNAL_ERROR);
-    console.error("order repurchase route failed", {
-      correlationId: unavailable.correlationId,
-      error,
-    });
-    response = toProblemResponse(unavailable, { instance: INSTANCE });
-  }
-  for (const [key, value] of Object.entries(PRIVACY_HEADERS)) {
-    response.headers.set(key, value);
-  }
-  return response;
+function problem(error: unknown, request: Request): Response {
+  return requestProblemResponse({
+    error,
+    request,
+    instance: INSTANCE,
+    event: "orders.repurchase.failed",
+    headers: PRIVACY_HEADERS,
+  });
 }
 
 /**
@@ -52,9 +43,8 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ token: string }> },
 ): Promise<Response> {
-  const { token } = await context.params;
-
   try {
+    const { token } = await context.params;
     const ip = resolveClientIp(request) ?? "unknown";
     assertRateLimit(CHECKOUT_RL.repurchaseIp(ip));
 
@@ -62,11 +52,14 @@ export async function GET(
     const order = await getOrderByAccessToken(db, token);
     const currency = await resolveRepurchaseCurrency(request, db);
     const data = await readRepurchaseLines(db, order.orderId, currency);
-    return Response.json(
-      { data },
-      { status: 200, headers: PRIVACY_HEADERS },
+    return withRequestCorrelation(
+      Response.json(
+        { data },
+        { status: 200, headers: PRIVACY_HEADERS },
+      ),
+      request,
     );
   } catch (error) {
-    return problem(error);
+    return problem(error, request);
   }
 }

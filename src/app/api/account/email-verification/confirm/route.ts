@@ -1,6 +1,10 @@
 import { resolveClientIp } from "../../../../../lib/net/client-ip";
-import { BusinessError, toProblemResponse } from "../../../../../lib/errors/problem";
+import { BusinessError } from "../../../../../lib/errors/problem";
 import { VALIDATION_FAILED } from "../../../../../lib/errors/codes";
+import {
+  toProblemResponseForRequest,
+  withRequestCorrelation,
+} from "../../../../../lib/errors/route-response";
 import { confirmEmailVerification } from "../../../../../features/cuenta/application/email-verification";
 
 export const runtime = "nodejs";
@@ -18,27 +22,37 @@ export async function POST(req: Request): Promise<Response> {
     const body = (await req.json()) as { token?: unknown };
     token = body.token;
   } catch {
-    return toProblemResponse(new BusinessError(VALIDATION_FAILED, "Body inválido"), {
+    return toProblemResponseForRequest({
+      error: new BusinessError(VALIDATION_FAILED, "Body inválido"),
+      request: req,
       instance: INSTANCE,
+      event: "account.email_verification.confirm.failed",
     });
   }
   if (typeof token !== "string" || token.trim().length === 0 || token.length > 512) {
-    return toProblemResponse(
-      new BusinessError(VALIDATION_FAILED, "Token requerido", undefined, { token: ["required"] }),
-      { instance: INSTANCE },
-    );
+    return toProblemResponseForRequest({
+      error: new BusinessError(VALIDATION_FAILED, "Token requerido", undefined, { token: ["required"] }),
+      request: req,
+      instance: INSTANCE,
+      event: "account.email_verification.confirm.failed",
+    });
   }
 
   try {
     const result = await confirmEmailVerification({ token: token.trim(), ip });
-    return Response.json(
-      { data: result },
-      { headers: { "Cache-Control": "no-store" } },
+    return withRequestCorrelation(
+      Response.json(
+        { data: result },
+        { headers: { "Cache-Control": "no-store" } },
+      ),
+      req,
     );
   } catch (error) {
-    if (error instanceof BusinessError) {
-      return toProblemResponse(error, { instance: INSTANCE });
-    }
-    throw error;
+    return toProblemResponseForRequest({
+      error,
+      request: req,
+      instance: INSTANCE,
+      event: "account.email_verification.confirm.failed",
+    });
   }
 }

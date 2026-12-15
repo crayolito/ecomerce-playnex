@@ -63,9 +63,10 @@ export function toProblemDetails(error: AccesoError, opts?: { instance?: string 
 
 export function toProblemResponse(
   error: AccesoError,
-  opts?: { instance?: string; requestId?: string },
+  opts?: { instance?: string; requestId?: string; correlationId?: string },
 ): Response {
   const body = toProblemDetails(error, opts);
+  if (opts?.correlationId) body.correlationId = opts.correlationId;
   const headers = new Headers({
     "Content-Type": "application/problem+json",
     [CORRELATION_HEADER]: body.correlationId,

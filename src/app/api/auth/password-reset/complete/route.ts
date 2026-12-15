@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { resolveClientIp } from "../../../../../lib/net/client-ip";
-import { BusinessError, toProblemResponse } from "../../../../../lib/errors/problem";
+import { BusinessError } from "../../../../../lib/errors/problem";
 import { VALIDATION_FAILED } from "../../../../../lib/errors/codes";
+import {
+  toProblemResponseForRequest,
+  withRequestCorrelation,
+} from "../../../../../lib/errors/route-response";
 import { completePasswordReset } from "../../../../../features/cuenta/application/password-reset";
 import { setSessionCookie } from "../../../../../lib/session/cookie";
 
@@ -26,19 +30,24 @@ export async function POST(req: Request): Promise<Response> {
   try {
     body = await req.json();
   } catch {
-    return toProblemResponse(new BusinessError(VALIDATION_FAILED, "Body inválido"), {
+    return toProblemResponseForRequest({
+      error: new BusinessError(VALIDATION_FAILED, "Body inválido"),
+      request: req,
       instance: INSTANCE,
+      event: "auth.password_reset.complete.failed",
     });
   }
   const parsed = BodySchema.safeParse(body);
   if (!parsed.success) {
-    return toProblemResponse(
-      new BusinessError(VALIDATION_FAILED, "Datos inválidos", undefined, {
+    return toProblemResponseForRequest({
+      error: new BusinessError(VALIDATION_FAILED, "Datos inválidos", undefined, {
         token: ["invalid"],
         newPassword: ["invalid"],
       }),
-      { instance: INSTANCE },
-    );
+      request: req,
+      instance: INSTANCE,
+      event: "auth.password_reset.complete.failed",
+    });
   }
 
   try {
@@ -52,11 +61,16 @@ export async function POST(req: Request): Promise<Response> {
       {},
     );
     await setSessionCookie(result.plaintext);
-    return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+    return withRequestCorrelation(
+      Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } }),
+      req,
+    );
   } catch (error) {
-    if (error instanceof BusinessError) {
-      return toProblemResponse(error, { instance: INSTANCE });
-    }
-    throw error;
+    return toProblemResponseForRequest({
+      error,
+      request: req,
+      instance: INSTANCE,
+      event: "auth.password_reset.complete.failed",
+    });
   }
 }

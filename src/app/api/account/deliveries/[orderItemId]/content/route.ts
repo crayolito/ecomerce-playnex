@@ -1,8 +1,12 @@
-import { getPool } from "@/lib/db/pool";
-import { UNAUTHENTICATED, INTERNAL_ERROR } from "@/lib/errors/codes";
-import { BusinessError, toProblemResponse } from "@/lib/errors/problem";
-import { getSession } from "@/lib/session/get-session";
-import { getItemContent } from "@/features/entrega/application/get-item-content";
+import { getPool } from "../../../../../../lib/db/pool";
+import { UNAUTHENTICATED } from "../../../../../../lib/errors/codes";
+import { BusinessError } from "../../../../../../lib/errors/problem";
+import {
+  requestProblemResponse,
+  withRequestCorrelation,
+} from "../../../../../../lib/errors/route-response";
+import { getSession } from "../../../../../../lib/session/get-session";
+import { getItemContent } from "../../../../../../features/entrega/application/get-item-content";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,20 +22,15 @@ const INSTANCE = "/api/account/deliveries/[orderItemId]/content";
  * llega como 404 (`RESOURCE_NOT_FOUND`) sin filtrar si el ítem existe.
  */
 export async function POST(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ orderItemId: string }> },
 ): Promise<Response> {
-  const { orderItemId } = await context.params;
-  const pool = getPool();
-
-  const session = await getSession({ pool });
-  if (session === null) {
-    return noStore(
-      toProblemResponse(new BusinessError(UNAUTHENTICATED), { instance: INSTANCE }),
-    );
-  }
-
   try {
+    const { orderItemId } = await context.params;
+    const pool = getPool();
+    const session = await getSession({ pool });
+    if (session === null) throw new BusinessError(UNAUTHENTICATED);
+
     const data = await getItemContent(
       {
         orderItemId,
@@ -39,24 +38,17 @@ export async function POST(
       },
       pool,
     );
-    return noStore(
+    return withRequestCorrelation(
       Response.json({ data }, { status: 200, headers: { "Cache-Control": "no-store" } }),
+      request,
     );
   } catch (error) {
-    if (error instanceof BusinessError) {
-      return noStore(toProblemResponse(error, { instance: INSTANCE }));
-    }
-    const unavailable = new BusinessError(INTERNAL_ERROR);
-    console.error("delivery content reveal failed", {
-      correlationId: unavailable.correlationId,
+    return requestProblemResponse({
       error,
+      request,
+      instance: INSTANCE,
+      event: "account.delivery_content.failed",
+      headers: { "Cache-Control": "no-store" },
     });
-    return noStore(toProblemResponse(unavailable, { instance: INSTANCE }));
   }
-}
-
-/** El contenido entregado nunca se cachea (ni en el navegador ni en un proxy). */
-function noStore(response: Response): Response {
-  response.headers.set("Cache-Control", "no-store");
-  return response;
 }

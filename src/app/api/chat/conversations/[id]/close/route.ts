@@ -1,6 +1,8 @@
 import { getPool } from "../../../../../../lib/db/pool";
-import { INTERNAL_ERROR } from "../../../../../../lib/errors/codes";
-import { BusinessError, toProblemResponse } from "../../../../../../lib/errors/problem";
+import {
+  requestProblemResponse,
+  withRequestCorrelation,
+} from "../../../../../../lib/errors/route-response";
 import { getSession } from "../../../../../../lib/session/get-session";
 import { closeRequest } from "../../../../../../features/chat/application/close-request";
 import type { ChatViewer } from "../../../../../../features/chat/domain/types";
@@ -11,20 +13,14 @@ export const dynamic = "force-dynamic";
 const INSTANCE = "/api/chat/conversations/[id]/close";
 const NO_STORE = { "cache-control": "no-store" } as const;
 
-function problem(error: unknown): Response {
-  let response: Response;
-  if (error instanceof BusinessError) {
-    response = toProblemResponse(error, { instance: INSTANCE });
-  } else {
-    const unavailable = new BusinessError(INTERNAL_ERROR);
-    console.error("chat close route failed", {
-      correlationId: unavailable.correlationId,
-      error,
-    });
-    response = toProblemResponse(unavailable, { instance: INSTANCE });
-  }
-  response.headers.set("cache-control", "no-store");
-  return response;
+function problem(error: unknown, request: Request): Response {
+  return requestProblemResponse({
+    error,
+    request,
+    instance: INSTANCE,
+    event: "chat.close.failed",
+    headers: { "cache-control": "no-store" },
+  });
 }
 
 export async function POST(
@@ -42,8 +38,11 @@ export async function POST(
         : { kind: "none" };
 
     const data = await closeRequest(getPool(), { conversationId: id, viewer });
-    return Response.json({ data }, { status: 200, headers: NO_STORE });
+    return withRequestCorrelation(
+      Response.json({ data }, { status: 200, headers: NO_STORE }),
+      req,
+    );
   } catch (error) {
-    return problem(error);
+    return problem(error, req);
   }
 }
