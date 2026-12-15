@@ -361,4 +361,16 @@ escrito /root/proyectos/ecommerce.wt/hardening-datos/.sdd/receipt.json
 
 - **L14 (2026-12-15, push de la rama):** `git push origin feat/hardening-datos` fue rechazado por el hook `pre-push` porque `origin/feat/hardening-datos` estaba atrás y el gate leía `Estado: cerrada` sobre todo el rango acumulado. Se reabre transitoriamente `Estado: abierta` (mismos `## Specs`, misma aprobación, sin cambios de código) para empujar el rango bajo el documento aprobado; en el commit siguiente se vuelve a `Estado: cerrada`. No se usa `--no-verify`.
 
-- **L15 (2026-12-15, cierre tras push):** push exitoso de la rama `feat/hardening-datos` hasta `ddb21a6`; se restaura `Estado: cerrada` sin cambios funcionales ni de Specs. Referencia: `ddb21a6`.
+- **L15 (2026-12-15, cierre tras push):** push exitoso de la rama `feat/hardening-datos` hasta `ddb21a6`; se restaura `Estado: cerrada` sin cambios funcionales ni de Specs. Recibo **6/6** gates rápidos (`sensible: false`, solo `odd/**`). Commit de cierre `a8ec117`.
+
+=== RECIBO SDD ===
+tree 9af9df90d61a9ab2e19dc3388bac1f9c7893f0cf
+head ddb21a64e684b0ef921e1f7bc1253a2794dfb05a
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+escrito /root/proyectos/ecommerce.wt/hardening-datos/.sdd/receipt.json
+==================
