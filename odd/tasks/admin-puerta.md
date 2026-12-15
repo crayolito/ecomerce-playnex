@@ -3,7 +3,7 @@
 Objetivo: implementar la opción A (puerta con cookie firmada HMAC para `/admin` y `/admin/**`) sin cambiar enlaces internos, sin reemplazar la autorización admin y con fail-open logueado si falta la variable. Branch: `feat/admin-puerta` · Entrega: work-unit commits · Runner: `node --test` (tests nuevos) + `npm run sdd:verify` en el slot 1.
 
 Paths: src/proxy.ts, src/features/admin/lib/admin-gate.ts, tests/admin/admin-gate.test.ts, tests/storefront/headers.test.ts, docs/ops/env-produccion.md, docs/ops/runbook-admin-gate.md, odd/tasks/admin-puerta.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-15 sha256:5b99dfd64f2e (sellado por agente; dev dijo: "autorizo abrir y aprobar el documento ODD admin-puerta con la opción A: puerta con cookie firmada para /admin/**; si el análisis demuestra que A no sirve, que pare y me avise")
 
@@ -85,4 +85,4 @@ test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm
 test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
 escrito /root/proyectos/ecommerce.wt/admin-puerta/.sdd/receipt.json
 ==================
-📚 Referencias cargadas: constitution.mdc, constitution-fases.mdc (291ae5bf), constitution-codigo.mdc, odd-kit.mdc, git-espacio.mdc, engram.mdc, codegraph.mdc, verificacion/SKILL.md.
+- **L5** — Merge y cierre (2026-12-15, dev: "si go"): `main` al día (`4fe1bb5`), merge `--no-ff --no-commit feat/admin-puerta` → `NEXT_PUBLIC_APP_URL=https://playnexstore.com npm run sdd:verify` en `main` loopback BD `playnex_int14_test` (primera corrida roja por flake de performance ajeno en `tests/paginas/sanitize-perf.test.ts:31`, p95 245 ms > 100 ms; re-ejecución verde) → commit de merge `11fd06d` (tree `eab53c1595c4fa26567a73853bfbb65af4817f3d`, recibo 26/26) → push `origin main` (`4fe1bb5..11fd06d`). Documento pasa a `Estado: cerrada`, sin tocar `## Specs`. Cierre de worktree con `wt.mjs done admin-puerta` tras actualizar el espejo Engram. 📚 Referencias cargadas: constitution.mdc, constitution-fases.mdc (291ae5bf), constitution-codigo.mdc, odd-kit.mdc, git-espacio.mdc, engram.mdc, codegraph.mdc, verificacion/SKILL.md.
