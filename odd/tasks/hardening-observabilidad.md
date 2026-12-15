@@ -284,3 +284,38 @@ test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run 
 escrito /root/proyectos/ecommerce.wt/hardening-observabilidad/.sdd/receipt.json
 ==================
 ```
+- L10 (2026-12-15): **T4 ✅** (AC-OBS-11..13): `src/lib/errors/route-response.ts` centraliza `requestProblemResponse`/`toProblemResponseForRequest` y `withRequestCorrelation`; 20 Route Handlers migrados (orders, chat, account, auth) sin `console.error` ni `throw error` crudos; los errores de negocio conservan su envelope y los inesperados se sanean a 500 `problem+json` con un único log JSON y `x-correlation-id`/`x-request-id`. `tests/observabilidad/routes-error-contract.test.ts` (528 líneas) cubre helper, redirect, fault injection por familia y no-fuga de PII/DSN/tokens. Tests focales: `test:observabilidad` 33/33, `acceso/google-routes` 11/11, `typecheck` verde. El commit supera la guía de 400 líneas (1673 stageadas) porque migrar 20 handlers de forma homogénea + el contrato HTTP de ~528 líneas es la unidad coherente; no se partió para no dejar familias a medio migrar ni separar tests del comportamiento. `Risk: item 3` (contrato público de errores) + `item 2` (fronteras auth/account) → verificación independiente al cierre de feature. Commit de unidad `05e4341`. Recepción real: **26/26 gates verdes** (`6 gates + 20 gatesSensibles`, `sensible: true`), `tree c347f12b82d2ce28b55b21023f723cb165c22677`, `head 2b89aca92f472c04dc55542ba9bc0ba8dfd708b7`.
+
+```
+=== RECIBO SDD ===
+tree c347f12b82d2ce28b55b21023f723cb165c22677
+head 2b89aca92f472c04dc55542ba9bc0ba8dfd708b7
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+escrito /root/proyectos/ecommerce.wt/hardening-observabilidad/.sdd/receipt.json
+==================
+```
