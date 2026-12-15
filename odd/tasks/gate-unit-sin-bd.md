@@ -4,7 +4,7 @@ Objetivo: `npm run test:unit` no depende de Docker/PG — las suites con BD real
 Branch: `chore/kit-odd` · Entrega: work-unit commits (ask-on-risk) · Runner: `node --test` / `npm run sdd:verify`.
 
 Paths: scripts/pg-test-db.test.mjs, scripts/pg-test-db.integration.test.mjs, package.json, .cursor/sdd.receipt.json, .cursor/scripts/sdd/receipt-config.test.mjs
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-15 sha256:a93a8c7770f8 (sellado por agente; dev dijo: "OK — commitalo")
 

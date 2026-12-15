@@ -4,7 +4,7 @@ Objetivo: migración del stack `.cursor` de SDD a ODD (Gentle AI) — kit, agent
 Branch: `chore/kit-odd` · Entrega: work-unit commits · Runner: `node --test .cursor/scripts/sdd/*.test.mjs` + `npm run sdd:verify`.
 
 Paths: .cursor/scripts/sdd/**, .cursor/rules/**, .cursor/agents/**, .cursor/githooks/**, .cursor/sdd.receipt.json, .cursor/sdd.paths.json, .cursor/setup.sh, docs/specs-historico/**, odd/tasks/**, package.json, scripts/pg-test-db.test.mjs, scripts/pg-test-db.integration.test.mjs
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-15 sha256:1118fb03360d (sellado por agente; dev dijo: "Push + merge directo a main, sin gh")
 
