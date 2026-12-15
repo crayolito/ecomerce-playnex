@@ -9,8 +9,12 @@ import {
   isPaymentExpired,
 } from "../../order-confirmation/lib/expiry-countdown";
 import type { FixedQrView, PaymentStatus, PaymentView } from "../lib/contract";
+import { checkoutErrorCopy } from "../lib/checkout-error-copy";
+import { clearPendingOrderIfToken } from "../lib/pending-order-storage";
+import { startQrOrderWatcher } from "../lib/qr-order-watcher";
 import { PaymentDetails } from "./payment-details";
 import { QrCodeDisplay } from "./qr-code-display";
+import { RepurchaseButton } from "./repurchase-button";
 
 type QrPaymentViewProps = {
   token: string;
@@ -26,6 +30,8 @@ type QrPaymentViewProps = {
   /** `payments.expires_at` (ISO-8601) o `null` si el pago no vence. */
   expiresAt: string | null;
   paymentStatus: PaymentStatus;
+  /** Estado efectivo de la orden leído en el RSC (R2). */
+  orderStatus: string;
 };
 
 const INSTRUCTIONS = [
@@ -60,6 +66,7 @@ export function QrPaymentView({
   methodCode = "qr_bob",
   expiresAt,
   paymentStatus,
+  orderStatus,
 }: QrPaymentViewProps) {
   const router = useRouter();
   const isFixedQr = fixedQr !== null;
@@ -67,6 +74,22 @@ export function QrPaymentView({
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const [currentOrderStatus, setCurrentOrderStatus] = useState(orderStatus);
+  const orderExpired = orderStatus === "expired" || currentOrderStatus === "expired";
+  const notPayable = retryError === "ORDER_NOT_PAYABLE";
+
+  useEffect(() => {
+    return startQrOrderWatcher({
+      token,
+      initialOrderStatus: orderStatus,
+      fetchImpl: fetch,
+      onOrderStatus: (status) => setCurrentOrderStatus(status),
+      onPaid: () => {
+        clearPendingOrderIfToken(token);
+        router.replace(`/pedido/${token}`);
+      },
+    });
+  }, [token, orderStatus, router]);
 
   useEffect(() => {
     // Solo UI: tick del navegador, no un job del servidor.
@@ -84,6 +107,11 @@ export function QrPaymentView({
   const expired = expiredByTime || CLOSED_STATUSES.has(paymentStatus);
   const remainingSeconds =
     nowMs === null ? null : computeRemainingSeconds(expiresAt, nowMs);
+  const expiryMessage = orderExpired
+    ? "El pedido venció. Podés volver a comprar los productos."
+    : expired
+      ? "El tiempo para pagar venció. Podés iniciar un pago nuevo."
+      : null;
 
   async function retryPayment() {
     setRetrying(true);
@@ -140,10 +168,8 @@ export function QrPaymentView({
             <h1 className="text-xl font-bold tracking-tight text-text sm:text-2xl">
               {isFixedQr ? "Pago con Binance Pay" : "Pago con QR Boliviano"}
             </h1>
-            {expired ? (
-              <p className="mt-1 text-sm text-danger">
-                El tiempo para pagar venció. Podés reintentar el pago.
-              </p>
+            {expiryMessage ? (
+              <p className="mt-1 text-sm text-danger">{expiryMessage}</p>
             ) : null}
           </header>
 
@@ -162,7 +188,7 @@ export function QrPaymentView({
             ))}
           </ol>
 
-          {expired ? (
+          {expired && !orderExpired && !notPayable ? (
             <div className="flex flex-col gap-2">
               <button
                 type="button"
@@ -172,10 +198,16 @@ export function QrPaymentView({
               >
                 {retrying ? "Reintentando…" : "Reintentar pago"}
               </button>
-              {retryError ? (
-                <p role="alert" className="text-sm text-danger">
-                  No pudimos reintentar el pago. Probá de nuevo en unos segundos.
-                </p>
+            </div>
+          ) : null}
+
+          {orderExpired ? <RepurchaseButton token={token} /> : null}
+
+          {retryError ? (
+            <div role="alert" className="text-sm text-danger">
+              <p className="font-semibold">{checkoutErrorCopy(retryError).title}</p>
+              {checkoutErrorCopy(retryError).action ? (
+                <p className="mt-0.5">{checkoutErrorCopy(retryError).action}</p>
               ) : null}
             </div>
           ) : null}

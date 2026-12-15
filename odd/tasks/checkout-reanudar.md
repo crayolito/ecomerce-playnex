@@ -4,7 +4,7 @@ Objetivo: reanudación de checkout en móvil (QR BOB), vencimiento efectivo en s
 
 Origen: specs/checkout-reanudar/spec.md (sello dev 2026-12-14 sha256:1f133bdbc75c), movida a docs/specs-historico/checkout-reanudar/ en la migración SDD→ODD. ACs copiados textuales.
 
-Paths: src/features/checkout/**, src/features/cart-view/**, src/features/order-confirmation/**, src/app/(shop)/pedido/**, src/app/(shop)/checkout/pago/**, src/app/api/orders/**, src/proxy.ts, tests/storefront/**, tests/checkout/**, tests/pagos/**
+Paths: src/features/checkout/**, src/features/cart-view/**, src/features/order-confirmation/**, src/app/(shop)/pedido/**, src/app/(shop)/checkout/**, src/app/(shop)/carrito/page.tsx, src/app/api/orders/**, src/proxy.ts, tests/storefront/**, tests/checkout/**, tests/pagos/**
 Estado: abierta
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-15 sha256:48a765cb970c (sellado por agente; dev dijo: "Apruebo ambos documentos")
@@ -145,14 +145,51 @@ Lectura pura, mismo origen, token-auth. Se define antes del código (triage de c
 
 ## Tasks
 
-- T1 (S1) inline pendiente — AC-R1-1..4: eventos visibilitychange/pageshow en poller, guard de secuencia, QR poll + redirect único.
-- T2 (S2) inline pendiente — AC-R2-1..5: estado efectivo expired en servidor, guard en startOrderPayment, copy de UI.
-- T3 (S3) inline pendiente — AC-R3-1..4: sin reintento en expirado, endpoint /repurchase (contrato S), repoblar carrito, re-cotización.
-- T4 (S4) inline pendiente — AC-R4-1..5: puntero en sessionStorage, aviso en carrito/checkout, borrado por estado.
-- T5 (S5) inline pendiente — AC-R5-1..4: documentar TTL y mantener deuda D-LATE-PAYMENT (bloqueante dinero real).
-- T6 (S6) inline pendiente — AC-R6-1..3: 404 HTTP real en /pedido/[token], headers noindex/no-referrer/no-store.
+- T1 (S1) inline hecha — AC-R1-1..4: eventos visibilitychange/pageshow en poller, guard de secuencia, QR poll + redirect único. Evidencia: `order-status-poller.test.ts`, `order-resume.test.ts`, `qr-resume.test.ts` verdes (GREEN).
+- T2 (S2) inline hecha — AC-R2-1..5: estado efectivo expired en servidor, guard en startOrderPayment, copy de UI. Evidencia: `order-effective-status.test.ts`, `order-read.test.ts`, `order-read-effective.test.ts`, `order-payment-guard.test.ts`, `order-payment.test.ts`, `order-status-copy.test.ts`, `checkout-error-copy.test.ts`, `order-access-panel-static.test.ts`, `order-expired-ui.test.ts` verdes (GREEN).
+- T3 (S3) inline hecha — AC-R3-1..4: sin reintento en expirado, endpoint /repurchase (contrato), repoblar carrito, re-cotización. Evidencia: `order-repurchase.test.ts` (8/8 con BD real), `repurchase-cart.test.ts` (6/6) verdes (GREEN).
+- T4 (S4) inline hecha — AC-R4-1..5: puntero en sessionStorage, aviso en carrito/checkout, borrado por estado. Evidencia: `pending-order-storage.test.ts` (12/12), `pending-order-banner.test.ts` (5/5), `checkout-payment-client-static.test.ts` (3/3) verdes (GREEN).
+- T5 (S5) inline hecha — AC-R5-1..4: deuda D-LATE-PAYMENT y TTL `reservation_ttl_minutes` documentados en `specs/checkout-reanudar/explore.md` y `spec.md`; diff sin cambios en `src/features/payments/**`, `src/features/admin/**`, `src/features/entrega/**` ni migraciones. Evidencia: grep + `git diff --name-only` (GREEN). AC-R5-4 queda `[NO VERIFICADO]` (logs productivos fuera de alcance).
+- T6 (S6) inline hecha — AC-R6-1..3: 404 HTTP real en /pedido/[token] y headers no-store/no-referrer/noindex. Evidencia: `headers.test.ts`, `order-http-status.test.ts` (7/7 contra `next start` local en slot 3001: 404 real, 200 válido, UI not-found en payload, headers en /pedido y QR, 404 uniforme); validación de token fuera de `<Suspense>` (GREEN). Header final detrás de Traefik productivo queda `[NO VERIFICADO]`.
 ## Log
 
 - L1: pedido original no registrado (Engram sin prompts; primera mención: specs/checkout-reanudar/spec.md).
 - L2: migración SDD→ODD (ronda 7): spec original movida a docs/specs-historico/checkout-reanudar/spec.md (sello 2026-12-14 sha256:1f133bdbc75c). Este documento la sucede; ACs textuales.
 - L3: parcialmente implementado por ciclos sucesores (storefront/pagos): base del poller y ORDER_NOT_PAYABLE ya en main; R1 (eventos), R3 (recompra) y R4 (puntero) pendientes. Verificar contra main antes de aplicar.
+- L4 (2026-12-15): implementación en worktree `checkout-reanudar` (slot 1, puerto 3001, BD `playnex_s1_test`). Suites verdes observadas: `scripts/run-storefront-tests.mjs` 171 pass / 6 skip (los 6 HTTP corren aparte); `scripts/run-checkout-tests.mjs` 178/178; integración focalizada de checkout+storefront 29/29; HTTP real con `next start` local 7/7. `npm run typecheck` y `npm run lint` (0 errores) verdes. `build` verde con `NEXT_PUBLIC_APP_URL=https://playnexstore.com` (el `.env.local` del slot apunta a localhost y el guard de build lo rechaza; no se modificó `.env.local`). Nota de test: en Next 16 el 404 real por `notFound()` serializa la UI `order-not-found` en el payload RSC con atributos escapados en vez de HTML plano; se aceptó esa forma escapada en `order-http-status.test.ts` (declarado antes de tocar el assert), sin relajar el status 404 ni la presencia de la UI. Fuera de alcance/no verificado: smoke en celular físico (AC-R1-5), logs productivos (AC-R5-4) y headers detrás de Traefik productivo (AC-R6-2). Deuda D-LATE-PAYMENT sigue BLOQUEANTE para dinero real.
+- L5 (2026-12-15): verificación completa y commit de unidad. Primera pasada de `sdd:verify` falló solo en el test preexistente de performance `tests/paginas/sanitize-perf.test.ts` (p95 159.38 ms > 100 ms por flake de carga; ajeno al diff); no se modificó el test. Re-ejecución aislada de `test:paginas` 164/164 verde y segunda pasada completa de `NEXT_PUBLIC_APP_URL=https://playnexstore.com npm run sdd:verify` 26/26 gates verdes (6 gates + 20 gatesSensibles, `sensible: true`). Commit de unidad `f46bcde` (tree verificado `a94d67796998ead61857dd966376f68d78cb5934`), 0 trailers de IA. El commit supera la guía de 400 líneas (3027 stageadas) porque la unidad R1–R6 incluye el endpoint nuevo, la lógica de estado efectivo, los componentes/banners de UI, los headers de proxy, los tests de cada AC y el documento ODD; no se partió artificialmente para no separar tests/docs del comportamiento. `Risk: none (sin cambios de auth/permisos/secretos/guards ni migraciones; el endpoint nuevo reutiliza auth por token y rate limit existentes, con tests y gates sensibles verdes)`. Veredicto por AC: R1–R6 implementados y con sentinels verdes; AC-R1-5 (celular físico), AC-R5-4 (logs productivos) y header final detrás de Traefik (AC-R6-2) siguen `[NO VERIFICADO]` según el spec. La actualización final de este Log se commitea aparte con su recibo rápido. `Estado: abierta` hasta el merge.
+
+=== RECIBO SDD ===
+tree a94d67796998ead61857dd966376f68d78cb5934
+head 885a93b11631e9ebbcae9b78676f57da3bbf627a
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+escrito /root/proyectos/ecommerce.wt/checkout-reanudar/.sdd/receipt.json
+==================
+- L6 (2026-12-15): conciliación contra main `885a93b` y reparto R2/R5 con `pagos-pago-tardio` (documento abierto, sin implementar). Verificado en main: `order-status-poller.ts` ya tenía `ORDER_POLL_INTERVAL_MS=5000`, `fetchOrderState` y `startOrderStatusPoll` sin `visibilitychange`/`pageshow` ni guard de secuencia; `order-payment.ts` ya tenía `ORDER_NOT_PAYABLE` pero sin estado efectivo por reloj; `order-read.ts` devolvía `status` crudo; no existían `/repurchase`, puntero `pnx.pending_order.v1` ni headers `X-Robots-Tag` para `/pedido` y `/checkout/pago`; `/pedido` resolvía `notFound()` dentro de la rama de `PedidoBody`. Conflictos reales con ciclos archivados: ninguno pendiente; `checkout-turnstile` ya está integrado en main y solo se añadió `rememberCreatedOrder` en `checkout-payment-client.tsx` tras el `201`. Reparto R2/R5: `checkout-reanudar` implementa R2 (lectura y `startOrderPayment` con el predicado `pending_payment && expires_at <= now -> expired`, UI de no pagable y sin reintento) y R3/R4; `pagos-pago-tardio` conserva la propiedad de `confirmPayment`/`expireOrder`/cola admin con el mismo predicado D3 (`effective_expired`), sin que esta unidad toque `src/features/payments/**` ni `src/features/admin/**`. Si se aplica solo `checkout-reanudar`: se cierra la UI/lectura y `startOrderPayment` devuelve 409, pero `confirmPayment` sigue aceptando un pago con `expires_at` vencido si el cron no corrió (D-LATE-PAYMENT sigue bloqueando dinero real). Si se aplica solo `pagos-pago-tardio`: se audita el pago tardío pero la UI/lectura seguirían mostrando `pending_payment` hasta el cron y no habría recompra/puntero. Orden acordado: `checkout-reanudar` primero; `pagos-pago-tardio` después reutiliza el mismo predicado. `## Specs` no se enmendó; sello de aprobación `sha256:48a765cb970c` intacto.
+- L7 (2026-12-15): respuestas del dev a las preguntas abiertas ("los 3 si"): (1) priorizar `pagos-pago-tardio` ahora — todavía no se abrió su worktree porque el kit rechaza el choque de paths con la feature `checkout-reanudar` abierta (`src/features/checkout/**`, `tests/checkout/**`, `tests/pagos/**`) y el orden acordado es `checkout-reanudar` primero; (2) el dev confirmó que `store_settings.reservation_ttl_minutes` en producción sigue en 20 (confirmación del dev, no verificada por el agente porque el acceso a pg-prod está fuera de alcance); (3) PR creado: https://github.com/crayolito/ecomerce-playnex/pull/11 (sin merge ni `wt done`). El smoke manual en celular físico (AC-R1-5) queda pendiente para el dev.
+📚 Referencias cargadas: constitution.mdc, constitution-fases.mdc (291ae5bf), constitution-codigo.mdc, odd-kit.mdc, git-espacio.mdc, engram.mdc, codegraph.mdc.

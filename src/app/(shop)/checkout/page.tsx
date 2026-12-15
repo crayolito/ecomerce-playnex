@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { PAYMENT_METHOD_ITEMS } from "../../../../data/home-editable";
 import { CheckoutViewClient } from "@/features/checkout/components/checkout-view-client";
+import { PendingOrderBanner } from "@/features/checkout/components/pending-order-banner";
 import { loadSessionEmail } from "@/features/checkout/lib/load-session-email";
 import { getShopLegalLinks } from "@/features/shop-home/data/legal";
 import { readStoreCurrencyState } from "@/lib/currency/read-currency";
@@ -31,14 +32,17 @@ async function CheckoutPageBody() {
   const privacyHref = legal.links.find((link) => link.slug === "privacidad")?.href ?? null;
 
   return (
-    <CheckoutViewClient
-      sessionEmail={sessionEmail}
-      currency={currency}
-      paymentMethodsLabel="Métodos de pago"
-      paymentMethods={PAYMENT_METHOD_ITEMS}
-      termsHref={termsHref}
-      privacyHref={privacyHref}
-    />
+    <>
+      <PendingOrderBanner />
+      <CheckoutViewClient
+        sessionEmail={sessionEmail}
+        currency={currency}
+        paymentMethodsLabel="Métodos de pago"
+        paymentMethods={PAYMENT_METHOD_ITEMS}
+        termsHref={termsHref}
+        privacyHref={privacyHref}
+      />
+    </>
   );
 }
 

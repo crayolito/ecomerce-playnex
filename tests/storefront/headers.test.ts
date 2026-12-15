@@ -109,6 +109,24 @@ test("control negativo: fuera del matcher no se tocan los headers", () => {
   }
 });
 
+test("/pedido setea no-store no-referrer y X-Robots-Tag noindex", () => {
+  for (const path of ["/pedido", "/pedido/abc123", "/pedido/abc123?_rsc=1a2b"]) {
+    const response = proxy(new NextRequest(`http://localhost${path}`));
+    assert.equal(response.headers.get("Cache-Control"), "no-store", path);
+    assert.equal(response.headers.get("Referrer-Policy"), "no-referrer", path);
+    assert.equal(response.headers.get("X-Robots-Tag"), "noindex", path);
+  }
+});
+
+test("/checkout/pago setea no-store no-referrer y X-Robots-Tag noindex", () => {
+  for (const path of ["/checkout/pago", "/checkout/pago/token123/qr"]) {
+    const response = proxy(new NextRequest(`http://localhost${path}`));
+    assert.equal(response.headers.get("Cache-Control"), "no-store", path);
+    assert.equal(response.headers.get("Referrer-Policy"), "no-referrer", path);
+    assert.equal(response.headers.get("X-Robots-Tag"), "noindex", path);
+  }
+});
+
 test("prefijos: `/productos` cubre subrutas pero no `/pedidos`", () => {
   assert.equal(isNoStorePath("/pedido"), true);
   assert.equal(isNoStorePath("/pedido/x"), true);

@@ -12,6 +12,7 @@ import { amountToCents } from "@/lib/currency/money";
 import { toMethodCode } from "@/features/cart-view/lib/method-id-map";
 import { checkoutErrorCopy } from "../lib/checkout-error-copy";
 import { isValidGuestEmail } from "../lib/checkout-discount";
+import { rememberCreatedOrder } from "../lib/pending-order-storage";
 import type { CreateOrderResult } from "../lib/create-order";
 import { useCheckoutQuote } from "../lib/use-checkout-quote";
 import { useTurnstileChallenge } from "@/components/turnstile";
@@ -177,6 +178,13 @@ export function CheckoutPaymentClient({
         setErrorCode("NETWORK_ERROR");
         return;
       }
+
+      rememberCreatedOrder({
+        accessToken: result.accessToken,
+        expiresAt: result.expiresAt,
+        methodCode,
+        guestEmail: isGuest ? emailTrimmed : null,
+      });
 
       const token = result.accessToken;
       clear();

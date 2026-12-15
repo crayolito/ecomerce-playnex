@@ -6,6 +6,7 @@ import {
   startOrderStatusPoll,
   type OrderStatusResult,
 } from "./order-status-poller";
+import { clearPendingOrderIfToken } from "./pending-order-storage";
 
 export type OrderStatusState = {
   data: OrderStateView;
@@ -30,7 +31,13 @@ export function useOrderStatus(
       if (result.data) {
         setData(result.data);
         setErrorCode(null);
+        if (result.data.order.status !== "pending_payment") {
+          clearPendingOrderIfToken(token);
+        }
         return;
+      }
+      if (result.errorCode === "ORDER_NOT_FOUND") {
+        clearPendingOrderIfToken(token);
       }
       setErrorCode(result.errorCode);
     };

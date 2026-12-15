@@ -11,6 +11,7 @@ import { type PaymentStatus, type PaymentView } from "./contract";
 import { fixedQrViewFromSnapshot } from "./fixed-qr-view";
 import type { CheckoutMethodCode } from "./method-matrix";
 import { getOrderByAccessToken } from "./order-access";
+import { computeEffectiveOrderStatus } from "./order-effective-status";
 import { startPaymentInTx } from "../../payments/lib/start-payment";
 
 /**
@@ -128,7 +129,11 @@ export async function startOrderPayment(
     );
     const order = orderRes.rows[0];
     if (!order) throw new BusinessError(ORDER_NOT_FOUND);
-    if (order.status !== "pending_payment") {
+    const effectiveStatus = computeEffectiveOrderStatus({
+      status: order.status,
+      expiresAt: order.expires_at ? order.expires_at.toISOString() : null,
+    });
+    if (effectiveStatus !== "pending_payment") {
       throw new BusinessError(ORDER_NOT_PAYABLE);
     }
 

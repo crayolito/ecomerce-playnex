@@ -60,6 +60,7 @@ async function QrBody({ params }: QrPageProps) {
       methodCode={payment.methodCode}
       expiresAt={payment.expiresAt}
       paymentStatus={payment.status}
+      orderStatus={order.status}
     />
   );
 }

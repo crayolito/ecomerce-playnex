@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { methodsForCurrency } from "../../../../../data/checkout-pago";
 import { CheckoutPaymentClient } from "@/features/checkout/components/checkout-payment-client";
+import { PendingOrderBanner } from "@/features/checkout/components/pending-order-banner";
 import { loadSessionEmail } from "@/features/checkout/lib/load-session-email";
 import { resolveTurnstileSiteKey } from "@/features/checkout/lib/turnstile/site-key";
 import { getShopLegalLinks } from "@/features/shop-home/data/legal";
@@ -34,14 +35,17 @@ async function CheckoutPagoBody() {
   const privacyHref = legal.links.find((link) => link.slug === "privacidad")?.href ?? null;
 
   return (
-    <CheckoutPaymentClient
-      sessionEmail={sessionEmail}
-      currency={currency}
-      methods={methods}
-      termsHref={termsHref}
-      privacyHref={privacyHref}
-      turnstileSiteKey={turnstileSiteKey}
-    />
+    <>
+      <PendingOrderBanner />
+      <CheckoutPaymentClient
+        sessionEmail={sessionEmail}
+        currency={currency}
+        methods={methods}
+        termsHref={termsHref}
+        privacyHref={privacyHref}
+        turnstileSiteKey={turnstileSiteKey}
+      />
+    </>
   );
 }
 
