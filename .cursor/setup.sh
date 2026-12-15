@@ -32,6 +32,15 @@ if [ -f package.json ]; then
   case "$TSV" in 7*|8*|9*) echo "⚠ TypeScript $TSV: dependency-cruiser no lo soporta (el gate 'arch' falla con '0 módulos cruzados'). Fijá: npm i -D typescript@5";; esac
 fi
 
+# Esquema de BD: el dump real queda fuera del alcance del agente (.cursorignore) y se lee por índice.
+SRC=$(sed -n 's/^[[:space:]]*-\{0,1\}[[:space:]]*\**Fuente:\**[[:space:]]*`\{0,1\}\([^` ]*\)`\{0,1\}.*/\1/p' .cursor/skills/database/schema/notes.md 2>/dev/null | head -1)
+if [ -n "$SRC" ] && [ -f "$SRC" ]; then
+  grep -qxF "$SRC" .cursorignore 2>/dev/null || printf '\n# dump completo del esquema: el agente lee .cursor/skills/database/schema/INDICE.md + tablas/\n%s\n' "$SRC" >> .cursorignore
+  node .cursor/scripts/db/schema-index.mjs && echo "✓ esquema indexado ($SRC en .cursorignore)"
+else
+  echo "· esquema: poné 'Fuente: <ruta al dump>' en .cursor/skills/database/schema/notes.md y volvé a correr setup"
+fi
+
 node --test .cursor/scripts/sdd/*.test.mjs >/dev/null 2>&1 && echo "✓ tests del kit SDD: verdes" || echo "⚠ tests del kit SDD fallan: corré node --test .cursor/scripts/sdd/*.test.mjs"
 
 echo
@@ -40,3 +49,4 @@ echo "  1. .cursor/sdd.paths.json        → globs de paths sensibles de ESTE re
 echo "  2. .cursor/sdd.receipt.json      → comandos reales (typecheck, lint, tests)"
 echo "  3. .cursor/dependency-cruiser.cjs → regex de capas según tu estructura"
 echo "  4. .cursor/skills/database/runtime/topology.md → números reales de prod"
+echo "  5. .cursor/skills/database/schema/notes.md → 'Fuente: <ruta al dump>' y reglas del esquema"

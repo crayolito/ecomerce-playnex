@@ -22,7 +22,7 @@ import {
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MIGRATIONS_DIR = join(root, "db", "migrations");
-const SCHEMA_FILE = join(root, ".cursor", "skills", "database", "schema", "schema.sql");
+const SCHEMA_FILE = join(root, "db", "schema.sql");
 
 /**
  * Misma tasa que usan los fixtures de `tests/checkout/*` (6.96 BOB por USD).

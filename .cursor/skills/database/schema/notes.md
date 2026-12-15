@@ -1,7 +1,7 @@
 # Notas de esquema — PlayNex Store
 
 - **Producto:** PlayNex Store (ecommerce).
-- **DDL canónico:** `schema.sql` en este directorio — PostgreSQL **v1.1** (billetera / saldo propio).
+- **Fuente:** `db/schema.sql` — dump completo de dbmate (`schema_file` en `.dbmate.yml`); PostgreSQL **v1.1** (billetera / saldo propio). Se lee por índice: `INDICE.md` + `tablas/<tabla>.sql`, nunca el dump entero.
 - **Motor:** PostgreSQL **18** (`uuidv7()` nativo).
 - **Estado del runtime:** baseline dbmate `db/migrations/0001_baseline.sql` (= este `schema.sql`). Migrate = paso deploy aparte; **no** al boot Next. LOCAL vs VPS: topology → Entornos de datos.
 - No usar Virtumall ni Prisma como fuente de verdad de este schema.

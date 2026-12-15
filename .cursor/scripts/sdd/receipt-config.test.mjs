@@ -13,9 +13,9 @@ const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 const gates = receipt.gates ?? {};
 const gatesSensibles = receipt.gatesSensibles ?? {};
 
-test("recibo: 25 gates repartidos (5 rápidos + 20 sensibles — ronda 7.2 sin Docker en unit) con preflight --require en los gates de suite/BD", () => {
-  assert.equal(Object.keys(gates).length + Object.keys(gatesSensibles).length, 25);
-  assert.equal(Object.keys(gates).length, 5);
+test("recibo: 26 gates repartidos (6 rápidos + 20 sensibles — ronda 8 agrega schema-index a gates) con preflight --require en los gates de suite/BD", () => {
+  assert.equal(Object.keys(gates).length + Object.keys(gatesSensibles).length, 26);
+  assert.equal(Object.keys(gates).length, 6);
   assert.equal(Object.keys(gatesSensibles).length, 20);
   // Los rápidos: typecheck, lint, arch, unit, sdd-self-test. Nada de BD, build ni Docker.
   for (const cmd of Object.values(gates)) {

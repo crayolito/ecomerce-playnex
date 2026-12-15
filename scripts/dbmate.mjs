@@ -32,7 +32,7 @@ const configPath = join(root, ".dbmate.yml");
 function loadConfig() {
   const defaults = {
     migrations_dir: "db/migrations",
-    schema_file: ".cursor/skills/database/schema/schema.sql",
+    schema_file: "db/schema.sql",
   };
   if (!existsSync(configPath)) return defaults;
   const text = readFileSync(configPath, "utf8");

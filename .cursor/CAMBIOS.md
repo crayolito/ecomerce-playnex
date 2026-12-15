@@ -1,3 +1,18 @@
+# Ronda 8 — esquema de BD por índice (2026-12-15)
+
+Problema medido en PlayNex: el dump (`schema.sql`, 104 KB) son ~26.000 tokens. Leerlo entero es caro; buscar con `grep "CREATE TABLE"` es barato pero pierde ~90 % de lo que define a la tabla (pg_dump separa FKs, índices y triggers en otros bloques).
+
+| Cambio | Dónde |
+|---|---|
+| Generador determinista: `INDICE.md` (una línea por tabla: columnas, PK, `→`/`←` FKs) + `tablas/<t>.sql` con TODO lo de cada tabla + `_global.sql`. Verificado en PlayNex: 292 bloques, 0 perdidos | `scripts/db/schema-index.mjs` + `scripts/sdd/schema-index.test.mjs` |
+| Gate `schema-index --check`: si el dump cambió y el índice no, el recibo da rojo | `sdd.receipt.json` |
+| `setup.sh` indexa el esquema y pone el dump en `.cursorignore` (las herramientas de lectura del agente no lo abren) | `setup.sh` |
+| Regla de lectura: notes.md → INDICE.md → solo las tablas de la tarea; prohibido el dump entero y el grep de CREATE TABLE | `skills/database/SKILL.md`, `rules/odd-kit.mdc` |
+
+Simulación (6 tareas reales de PlayNex): dump entero 26.012 tokens → índice + tablas 3.369–5.661 (−78 % a −87 %), con el 100 % de las restricciones de cada tabla.
+
+---
+
 # Ronda 7 — de SDD a ODD (Gentle AI) + controles propios (2026-12-14)
 
 Motivo: gentle-ai v4 retiró SDD y adoptó ODD. En Cursor gentle-ai da ODD sin revisión automática por riesgo (RDD no está para Cursor), así que los controles deterministas del kit se quedan como el freno real.

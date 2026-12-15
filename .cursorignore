@@ -1,0 +1,2 @@
+# dump completo del esquema: el agente lee .cursor/skills/database/schema/INDICE.md + tablas/
+db/schema.sql
