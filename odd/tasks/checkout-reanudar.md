@@ -7,7 +7,7 @@ Origen: specs/checkout-reanudar/spec.md (sello dev 2026-12-14 sha256:1f133bdbc75
 Paths: src/features/checkout/**, src/features/cart-view/**, src/features/order-confirmation/**, src/app/(shop)/pedido/**, src/app/(shop)/checkout/pago/**, src/app/api/orders/**, src/proxy.ts, tests/storefront/**, tests/checkout/**, tests/pagos/**
 Estado: abierta
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
-Aprobado por dev: PENDIENTE
+Aprobado por dev: 2026-12-15 sha256:48a765cb970c (sellado por agente; dev dijo: "Apruebo ambos documentos")
 
 ## Specs
 
