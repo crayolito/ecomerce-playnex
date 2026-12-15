@@ -1,6 +1,6 @@
 -- tabla: products
 
--- generado de db/schema.sql (última migración 0029) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0031) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.products (
     id uuid DEFAULT uuidv7() NOT NULL,

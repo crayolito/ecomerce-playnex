@@ -41,6 +41,7 @@
     "test:catalogo": "node scripts/run-catalogo-tests.mjs",
     "test:ops": "node scripts/run-ops-tests.mjs",
     "test:observabilidad": "node scripts/run-observabilidad-tests.mjs",
+    "test:observabilidad-db": "node scripts/run-observabilidad-db-tests.mjs",
     "test:checkout": "node scripts/run-checkout-tests.mjs",
     "test:entrega": "node scripts/run-entrega-tests.mjs",
     "test:email": "node scripts/run-email-tests.mjs",

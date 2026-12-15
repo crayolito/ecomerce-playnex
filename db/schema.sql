@@ -363,6 +363,7 @@ CREATE TABLE public.audit_log (
     after jsonb,
     ip inet,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    correlation_id text,
     CONSTRAINT audit_log_actor_type_check CHECK ((actor_type = ANY (ARRAY['user'::text, 'system'::text, 'webhook'::text])))
 );
 
@@ -2304,6 +2305,13 @@ CREATE INDEX idx_admin_reauth_proofs_user_session ON public.admin_reauth_proofs 
 
 
 --
+-- Name: ix_audit_correlation; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_audit_correlation ON public.audit_log USING btree (correlation_id) WHERE (correlation_id IS NOT NULL);
+
+
+--
 -- Name: ix_audit_entity; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3826,4 +3834,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0026'),
     ('0027'),
     ('0028'),
-    ('0029');
+    ('0029'),
+    ('0031');
