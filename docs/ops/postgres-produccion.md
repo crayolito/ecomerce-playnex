@@ -1,11 +1,15 @@
 # Postgres de producción — provisión en Dokploy
 
-> **Estado: PARCIAL. Backups DESCARTADOS por decisión del dev (2026-12-13, riesgo
-> aceptado).** Servicio creado, con volumen persistente y solo red interna; roles
-> restringidos `playnex_app_prod` / `playnex_migrator_prod` creados y
-> `DATABASE_URL` de la app apuntando al rol de app. **No habrá backups automáticos
-> ni destino S3** (pasos 4 y 5 cancelados). Mitigación mínima: `pg_dump` local en el
-> VPS antes de migraciones destructivas, en concreto antes de `0018`.
+> **Estado: PARCIAL. Backups: dirección A/B adoptada por el dev (2026-12-15),
+> destino/credenciales aún pendientes del DEV; hoy no hay backup automático
+> configurado ni prueba de restauración ejecutada → `GO_LIVE_DATA_BLOCKED` para
+> datos reales.** Ver `docs/backups-go-live.md`. Servicio creado, con volumen
+> persistente y solo red interna; roles restringidos `playnex_app_prod` /
+> `playnex_migrator_prod` creados y `DATABASE_URL` de la app apuntando al rol de
+> app. La decisión previa del 2026-12-13 (riesgo aceptado sin backups) quedó
+> reemplazada en dirección por la del 2026-12-15; falta que el DEV aporte destino,
+> job, credenciales y prueba de restauración. Mitigación mínima vigente: `pg_dump`
+> local en el VPS antes de migraciones destructivas, en concreto antes de `0018`.
 >
 > Sin secretos: este documento no contiene ni puede contener contraseñas, API keys
 > ni claves de acceso. Solo IDs, nombres y resultados.
@@ -196,55 +200,65 @@ El DSN de runtime usa el rol restringido de §2.3. `dsn-guards.ts` solo rechaza 
 `*_test` en runtime, así que `playnex_pgprod` pasa sin cambios de código; el guard no
 valida el rol.
 
-## 4. Backups — DESCARTADOS por decisión del dev (2026-12-13)
+## 4. Backups — dirección A/B adoptada; destino pendiente del DEV (actualizado 2026-12-15)
 
-**Decisión:** no se configuran backups automáticos ni destino S3. Es un riesgo
-**aceptado por el dev**: la pérdida total de datos ante fallo de disco, corrupción o
-error humano queda asumida. Los pasos 4 (backup diario) y 5 (prueba de restauración)
-y el alta del destino S3 quedan **cancelados**; no se reintentan.
+**Decisión vigente (dev, 2026-12-15):** se adopta la recomendación **A/B** de
+`docs/backups-go-live.md` (backup gestionado de Dokploy a destino S3-compatible o
+`pg_dump` cifrado + copia off-site, retención 7–14 días) con **prueba de
+restauración aislada antes del go-live**. La infraestructura, el destino y las
+credenciales concretas las aporta el DEV (fuera del alcance del agente). La
+decisión del 2026-12-13 (sin backups, riesgo aceptado) quedó reemplazada en
+dirección, no en hechos: **hoy no hay backup automático configurado ni destino
+declarado** (`destination.all` → `[]` al último relevamiento) **ni prueba de
+restauración ejecutada**. Por eso el gate **`GO_LIVE_DATA_BLOCKED`** sigue vigente
+para go-live con datos reales hasta que el DEV complete el checklist de
+`docs/backups-go-live.md` y declare destino presente. No se marcan casillas en
+nombre del DEV.
 
-**Mitigación mínima obligatoria (única):** antes de cada migración destructiva
+**Mitigación mínima obligatoria (se conserva):** antes de cada migración destructiva
 (`DROP`, `ALTER` destructivo, cambios de esquema irreversibles) se corre un
 `pg_dump` local en el VPS, guardado fuera del contenedor y con timestamp. En
 particular, **antes de aplicar `0018`** hay que tomar ese dump. Esta mitigación no
-reemplaza un backup gestionado: solo acota el daño de un cambio propio, no cubre un
+reemplaza un backup off-site: solo acota el daño de un cambio propio, no cubre un
 fallo de disco ni un borrado accidental amplio.
 
-| Aspecto | Estado |
+| Aspecto | Estado actual |
 |---|---|
-| Backup automático | **No** (descartado) |
-| Destino S3 | **No** (descartado; `destination.all` → `[]` ya no es un bloqueo) |
-| Prueba de restauración | **No aplica** (sin backup) |
-| RPO / RTO | **No definidos** (riesgo aceptado) |
-| Mitigación | `pg_dump` local en el VPS antes de migraciones destructivas (esp. `0018`) |
+| Backup automático | **No configurado** (dirección A/B adoptada 2026-12-15, pendiente infra/credenciales DEV) |
+| Destino S3 / off-site | **No declarado ni configurado** (pendiente DEV) |
+| Prueba de restauración | **No ejecutada** (obligatoria antes del go-live con datos reales) |
+| RPO / RTO | Objetivo propuesto RPO ≤24 h y RTO por definir con el proveedor `[NO VERIFICADO]`; aún no acordados/declarados |
+| Mitigación actual | `pg_dump` local en el VPS antes de migraciones destructivas (esp. `0018`) |
+| Gate go-live | **`GO_LIVE_DATA_BLOCKED`** para datos reales hasta destino presente + restauración OK |
 
-Referencia: regla de datos destructivos de la constitución (dump antes + aviso) y
-`backend-reference/references/data-safety.md`.
+Referencia: `docs/backups-go-live.md`, regla de datos destructivos de la
+constitución (dump antes + aviso) y `backend-reference/references/data-safety.md`.
 
-## 5. Prueba de restauración — CANCELADA (sin backups)
+## 5. Prueba de restauración — pendiente (requerida antes del go-live)
 
-Sin backup no hay "último dump" que restaurar: la prueba de restauración depende
-del paso 4 y queda **cancelada** por la decisión del 2026-12-13.
+Hoy no hay backup configurado del cual restaurar: la prueba de restauración
+aislada **no fue ejecutada** y permanece como requisito bloqueante de go-live con
+datos reales (procedimiento y checklist en `docs/backups-go-live.md`). La decisión
+del 2026-12-13 que la cancelaba quedó reemplazada por la dirección A/B del
+2026-12-15; no se marca como hecha hasta que el DEV la ejecute con resultado OK
+sobre una base aislada `playnex_restore_test` que se destruye al terminar.
 
-La única verificación que se conserva es la del `pg_dump` local de la mitigación
+La única verificación disponible hoy es la del `pg_dump` local de la mitigación
 mínima: después de tomarlo, comprobar que `pg_restore --list` lo puede leer (no
-implica restaurar sobre una base temporal ni toca datos productivos). Si en el
-futuro se habilita un backup gestionado, la prueba real se hace sobre una base
-aislada `playnex_restore_test` y se destruye al terminar; eso **no** forma parte de
-esta release mientras no haya backups.
+restaura sobre prod ni toca datos productivos).
 
 ## 6. Deuda y riesgos explícitos
 
 | # | Deuda | Efecto |
 |---|---|---|
-| D-1 | **Sin backups** (decisión del dev 2026-12-13, riesgo aceptado) | Pérdida total ante fallo de disco/corrupción/error; RPO/RTO no definidos. Mitigación mínima: `pg_dump` local antes de migraciones destructivas (esp. `0018`) |
+| D-1 | **Backups: dirección A/B adoptada (2026-12-15) pero sin destino/credenciales ni prueba ejecutada** | Hoy persiste el riesgo de pérdida total ante fallo de disco/corrupción/error; `GO_LIVE_DATA_BLOCKED` para datos reales. Mitigación mínima: `pg_dump` local antes de migraciones destructivas (esp. `0018`). Ver `docs/backups-go-live.md` |
 | D-2 | `DATABASE_URL` cargada pero **app sin redeploy** | La variable no está en el contenedor actual; aplica en el próximo deploy |
 | D-3 | `main` no compila (`cacheComponents`, ver `docs/proveedores/webhook-registro.md` §5) | Mientras no compile, no hay redeploy que tome `DATABASE_URL` |
 | D-4 | Roles restringidos ya creados (§2.3) y `DATABASE_URL` apunta a `playnex_app_prod`; **faltan migraciones** y verificar los grants por tabla en runtime | Sin migraciones la app no tiene tablas; los grants por tabla se aplican al migrar |
 | D-5 | El DSN del migrador vive en `/tmp/playnex-pgprod-roles.env` (0600); `/tmp/playnex-pgprod.env` ya se borró con `shred` | Guardar el DSN del migrador en un vault y borrar el archivo temporal |
 | D-6 | `postgres.*` devuelve `databasePassword` en las respuestas | Cualquier lectura futura debe redactarse |
 | D-7 | `.env.local` contiene metacaracteres de shell en `VPS_SSH_ROOT_PASSWORD` | **No sourcear** `.env.local` en bash: parsearlo con Node. Un `. ./.env.local` ejecuta sustitución de comandos |
-| D-8 | Destino S3 **descartado** con los backups (2026-12-13) | No es deuda abierta: se decidió no configurarlo. Se retira de los pendientes |
+| D-8 | Destino S3/off-site **pendiente del DEV**: la dirección A/B se adoptó el 2026-12-15 | Falta que el DEV elija/configure destino A o B, job, retención, credenciales y prueba de restauración; hasta entonces `GO_LIVE_DATA_BLOCKED` para datos reales |
 
 ## 7. Reproducción (sin secretos)
 
@@ -271,8 +285,8 @@ curl -sS -H "x-api-key: $DOKPLOY_API_KEY" "$DOKPLOY_URL/api/destination.all"
 - **Paso 2:** `postgres.remove` borra el contenedor **y el volumen**. Es
   destructivo: exige dump previo y OK explícito. Hoy la base está vacía, pero la
   regla no cambia.
-- **Backups:** no aplica (descartados). Si en el futuro se habilita un destino y
-  restore, se documenta aparte.
+- **Backups:** ver `docs/backups-go-live.md`; dirección A/B adoptada el
+  2026-12-15 con destino/credenciales/restauración pendientes del DEV.
 
 ## 9. Bitácora
 
@@ -289,11 +303,14 @@ curl -sS -H "x-api-key: $DOKPLOY_API_KEY" "$DOKPLOY_URL/api/destination.all"
 | 2026-12-12T23:58Z | `shred -u -z /tmp/playnex-pgprod.env` | archivo eliminado |
 | — | Backups y restauración | **NO ejecutados** (destino S3 ausente) |
 | 2026-12-13 | Decisión del dev: **sin backups ni destino S3** (riesgo aceptado); mitigación `pg_dump` local antes de migraciones destructivas (esp. `0018`) | Pasos 4/5 y destino S3 cancelados |
+| 2026-12-15 | Decisión del dev: se adopta la recomendación **A/B** de `docs/backups-go-live.md` (backup gestionado S3-compatible o `pg_dump` cifrado off-site con prueba de restauración antes del go-live) | Dirección adoptada; infraestructura/destino/credenciales pendientes del DEV; sin destino presente ni restauración OK ⇒ `GO_LIVE_DATA_BLOCKED` para datos reales |
 
 ## 10. Para cerrar
 
-1. ~~Guardar el destino S3~~ y ~~prueba de restauración~~: **cancelados** por la
-   decisión del 2026-12-13 (sin backups, riesgo aceptado).
+1. Completar el checklist DEV de `docs/backups-go-live.md`: dirección A/B
+   adoptada (2026-12-15), pendiente que el DEV configure destino A o B, job diario,
+   retención 7–14 días, credenciales y prueba de restauración aislada con OK. Hasta
+   entonces rige `GO_LIVE_DATA_BLOCKED` para datos reales.
 2. Guardar el DSN del migrador (`/tmp/playnex-pgprod-roles.env`) en un vault y
    borrar el archivo.
 3. **Obligatorio:** `pg_dump` local en el VPS antes de la migración `0018` (y de
