@@ -244,10 +244,8 @@ test("U-06 PG: CHECKs, UNIQUE, FK RESTRICT y trigger append-only", async (t) => 
 });
 
 
-test("U-06 volcados canónicos idénticos byte a byte", () => {
-  const canonical = readFileSync(join(root, ".cursor/skills/database/schema/schema.sql"));
-  const mirror = readFileSync(join(root, "db/schema.sql"));
-  assert.ok(canonical.equals(mirror), "db/schema.sql y el esquema del skill deben ser idénticos");
+test("U-06 volcado canónico: content_pages y description_html en db/schema.sql", () => {
+  const canonical = readFileSync(join(root, "db/schema.sql"));
   const text = canonical.toString("utf8");
   assert.match(text, /CREATE TABLE public\.content_pages/);
   assert.match(text, /CREATE TABLE public\.content_page_versions/);

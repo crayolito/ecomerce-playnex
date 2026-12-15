@@ -1,6 +1,6 @@
 ---
 name: database
-description: Reglas de base de datos, esquema y migraciones. Cargar SIEMPRE que la tarea cree/modifique/corrija migraciones, toque entities con impacto en schema, escriba queries en repositories, cambie cómo corren las migraciones en el deploy/arranque, o cuando un deploy falle por errores de DB. La carpeta schema/ de este skill es la fuente de verdad del esquema.
+description: Reglas de base de datos, esquema y migraciones. Cargar SIEMPRE que la tarea cree/modifique/corrija migraciones, toque entities con impacto en schema, escriba queries en repositories, cambie cómo corren las migraciones en el deploy/arranque, o cuando un deploy falle por errores de DB. El esquema se lee por schema/INDICE.md y schema/tablas/<tabla>.sql, nunca el dump entero.
 ---
 
 # Skill: Base de datos
@@ -11,12 +11,17 @@ description: Reglas de base de datos, esquema y migraciones. Cargar SIEMPRE que 
 
 ## El apartado del esquema: `schema/`
 
-El esquema del proyecto vive en la carpeta `schema/` de este skill. Ahí el dev pone:
-- `schema/schema.sql` (o `.js`, `.prisma`, el formato que sea) — el script/DDL del proyecto actual.
-- Opcionalmente `schema/notes.md` — decisiones, convenciones o particularidades del esquema.
+El esquema del proyecto se consulta por `schema/` de este skill:
+- `schema/notes.md` — escrito por el dev: decisiones, invariantes, qué NO tocar, y la línea `Fuente: <ruta al dump real del repo>` (ej. `db/schema.sql` de `dbmate dump`). Una sola copia del DDL: la del repo.
+- `schema/INDICE.md` + `schema/tablas/<tabla>.sql` + `schema/_global.sql` — GENERADOS desde el dump por `node .cursor/scripts/db/schema-index.mjs` (determinista; el gate `--check` avisa si quedaron viejos). Cada archivo de tabla trae TODO lo suyo junto: columnas, constraints, FKs, índices, triggers y las funciones de esos triggers.
 
-**Cómo se lee (tokens):** NUNCA completo. Buscá solo las tablas que el cambio toca (`rg -n "CREATE TABLE <tabla>|<tabla>\." schema/` o el archivo que `notes.md` declare como fuente) y leé esos bloques. Un dump entero en contexto son decenas de miles de tokens por fase.
-`schema/` es dato del PROYECTO (lista "local" de `kit.manifest.json`): el kit trae la carpeta vacía; cada proyecto pone su DDL o, mejor, en `notes.md` una línea `Fuente: <ruta>` al dump real del repo (una sola copia, sin deriva).
+**Cómo se lee (tokens y calidad):**
+1. `notes.md` (reglas del dev) → 2. `INDICE.md` (todas las tablas en una línea: columnas, PK, `→` a quién apunta, `←` quién la apunta) → 3. SOLO `tablas/<tabla>.sql` de las tablas que toca la tarea, más las vecinas por `→`/`←` si el cambio cruza la relación.
+- **Nunca** leas el dump completo (está en `.cursorignore`; tampoco con `cat`/`head`/`sed` desde la terminal). En un esquema de ~40 tablas: ~26.000 tokens contra ~3.500–5.700 por tarea con el índice, sin perder nada.
+- **Nunca** con `grep "CREATE TABLE"` solo: pg_dump separa FKs, índices y triggers en otros bloques; con grep te perdés ~90 % de las restricciones de la tabla (medido en un esquema real de ~40 tablas).
+- Si `tablas/` no existe o el gate dice "desactualizado": corré `node .cursor/scripts/db/schema-index.mjs` y seguí.
+- Tras una migración: `dbmate dump` (o el dump del proyecto) → `schema-index.mjs` → commit de los tres juntos.
+`schema/` es dato del PROYECTO (lista "local" de `kit.manifest.json`): el kit trae `notes.md` de plantilla y nada más.
 
 **Reglas del apartado:**
 1. **Es LA fuente de verdad del esquema.** Antes de escribir cualquier query, migración o entidad, leé lo que hay acá. Los nombres de tablas/columnas/colecciones salen de acá, no de la imaginación.

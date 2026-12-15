@@ -7,9 +7,9 @@
 > Volcado con `pg_dump --schema-only --no-owner --no-privileges` vía `dbmate dump`.
 > El bloque final `INSERT INTO schema_migrations` (versiones `0001`–`0007`) se agrega a mano:
 > `--schema-only` no vuelca data. Regeneración canónica: `dbmate dump` en LOCAL
-> (`.cursor/skills/database/schema/notes.md:24`). El resultado es byte a byte idéntico al
-> esquema canónico del kit (`schema.sql` del skill), que queda como espejo; esta copia en
-> `db/` es la verdad única versionada junto a las migraciones.
+> (`schema_file` de `.dbmate.yml` → `db/schema.sql`; notas del esquema en
+> `.cursor/skills/database/schema/notes.md`). Este archivo en `db/` es el único
+> dump versionado, junto a las migraciones.
 > Verificación roundtrip: segunda base vacía (`playnex_verify_test`) cargada SOLO con
 > `db/schema.sql` → `pg_dump` nuevo → `diff` VACÍO contra las primeras 2749 líneas.
 
@@ -61,14 +61,14 @@
 - Tablas: `content_pages` (borrador activo + `published_version_id` al snapshot vigente; CHECK de slug/título/HTML 131.072 bytes/estado/puntero) y `content_page_versions` (snapshots append-only con `trg_content_page_versions_append_only` y `UNIQUE (page_id, version)`). FK circular `fk_content_pages_published_version` con `ON DELETE RESTRICT`.
 - `products.description_html` (aditivo, nullable, CHECK ≤ 20.480 bytes): `products.description` sigue siendo el texto plano derivado; sin backfill.
 - Grants condicionales por rol `playnex_app_prod`/`playnex_app_qa`: `content_pages` SELECT/INSERT/UPDATE; `content_page_versions` SELECT/INSERT (sin DELETE/UPDATE).
-- **Volcados:** `.dbmate.yml` usa como canónico `.cursor/skills/database/schema/schema.sql`; `db/schema.sql` es el espejo versionado junto a las migraciones. Ambos deben ser **idénticos byte a byte** (guardia en `tests/paginas/schema-content-pages.test.ts`; regenerar con `dbmate dump` y copiar el canónico al espejo).
+- **Volcados:** hay UN solo dump: `db/schema.sql` (es el `schema_file` de `.dbmate.yml`; el espejo histórico dentro de `.cursor/` se eliminó en `esquema-indice`). Se lee por índice (`.cursor/skills/database/schema/notes.md` → `INDICE.md` → `tablas/`), nunca el dump entero. Regenerar con `dbmate dump`.
 - **Reservadas:** `storefront_pages` y `page_versions` pertenecen a `home-editable`; `paginas-html` no las usa, modifica ni migra.
 
 ## Home editable (`0027_home_editable.sql`)
 
 - `page_versions` suma columnas aditivas `revision integer NOT NULL DEFAULT 1`, `change_kind text NOT NULL DEFAULT 'save'`, `restored_from_version integer NULL`, con checks `page_versions_revision_check` (`revision > 0`), `page_versions_change_kind_check` (`seed|save|publish|restore`) y `page_versions_restored_from_check` (`NULL` o `> 0`).
 - Sin datos, sin `DROP`/`TRUNCATE`; filas previas toman defaults. Rollback documentado en la migración: `DROP` de columnas nuevas exige dump previo de `page_versions` y OK explícito del dev.
-- `db/schema.sql` y `.cursor/skills/database/schema/schema.sql` regenerados desde `playnex_applyhome_test` (0027 aplicada) y sincronizados byte a byte; bloque `schema_migrations` incluye `0027`.
+- `db/schema.sql` regenerado desde `playnex_applyhome_test` (0027 aplicada); bloque `schema_migrations` incluye `0027`.
 
 ## Configuración de pagos admin (`0029_payment_config_admin.sql`)
 
@@ -76,4 +76,4 @@
 - Trigger `trg_payment_qr_versions_immutable`: prohíbe DELETE y UPDATE de columnas del asset; solo permite avanzar `status` y marcas de publicación/archivo.
 - `email_templates_event_type_check` admite el octavo evento `seguridad.payment_config_changed` (pre-check de datos desconocidos e idempotente).
 - Grants condicionales `playnex_app_prod`/`playnex_app_qa`: SELECT/INSERT/UPDATE en las 3 tablas (sin DELETE/TRUNCATE).
-- `db/schema.sql` y `.cursor/skills/database/schema/schema.sql` regenerados desde `playnex_applypagoscfg_test` (0029 aplicada) y sincronizados byte a byte; bloque `schema_migrations` incluye `0029`.
+- `db/schema.sql` regenerado desde `playnex_applypagoscfg_test` (0029 aplicada); bloque `schema_migrations` incluye `0029`.

@@ -27,10 +27,7 @@ import {
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const migrationPath = join(root, "db/migrations/0001_baseline.sql");
-const schemaPath = join(
-  root,
-  ".cursor/skills/database/schema/schema.sql",
-);
+const schemaPath = join(root, "db/schema.sql");
 const dockerfilePath = join(root, "Dockerfile");
 const packagePath = join(root, "package.json");
 
@@ -154,10 +151,7 @@ function runDbmate(args, envExtra = {}, migrationsDir) {
   // dbmate.mjs lee .dbmate.yml; para broken SQL usamos DBMATE via spawn directo
   if (migrationsDir) {
     const url = env.DBMATE_DATABASE_URL || env.DATABASE_URL;
-    const schemaFile = join(
-      root,
-      ".cursor/skills/database/schema/schema.sql",
-    );
+    const schemaFile = join(root, "db/schema.sql");
     return spawnSync(
       "dbmate",
       [

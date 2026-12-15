@@ -6,8 +6,8 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve, dirname } from 'node:path';
 
 export const SCHEMA_GUARD_FILES = [
   '.cursor/skills/database/schema/schema.sql',
@@ -32,15 +32,27 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const root = git('rev-parse', '--show-toplevel');
 // 0) Un solo checkout. Un worktree enlazado (git worktree add) duplica node_modules,
 //    .next, el índice de CodeGraph y la indexación de Cursor, y deja el repo principal viejo.
-//    Solo con autorización explícita del dev: SDD_ALLOW_WORKTREE=1.
+//    Solo con autorización explícita del dev: SDD_ALLOW_WORKTREE='dev dijo: "<cita>"'.
 const abs = (p) => resolve(root, p);
 const gitDir = abs(git('rev-parse', '--git-dir'));
 const commonDir = abs(git('rev-parse', '--git-common-dir'));
-if (gitDir !== commonDir && process.env.SDD_ALLOW_WORKTREE !== '1') {
-  console.error('✖ Estás en un worktree enlazado (' + root + ').');
-  console.error('  El kit trabaja en UN checkout: el repo principal, en la rama de la feature.');
-  console.error('  Volvé al repo principal. Si el dev lo autorizó por escrito: SDD_ALLOW_WORKTREE=1.');
-  process.exit(2);
+const allow = (process.env.SDD_ALLOW_WORKTREE ?? '').trim();
+if (gitDir !== commonDir) {
+  if (!/^dev dijo:\s*\S.{3,}/i.test(allow)) {
+    console.error('✖ Estás en un worktree enlazado (' + root + ').');
+    console.error('  El kit trabaja en UN checkout: el repo principal, en la rama de la feature.');
+    console.error('  Volvé al repo principal. Solo el dev lo autoriza, con sus palabras:');
+    console.error('  SDD_ALLOW_WORKTREE=\'dev dijo: "<cita textual>"\'  (el agente no la exporta por su cuenta)');
+    process.exit(2);
+  }
+  // Rastro en el repo principal: queda visible y se commitea con el log de bypass.
+  try {
+    const cfgPaths = JSON.parse(readFileSync(join(commonDir, '..', '.cursor', 'sdd.paths.json'), 'utf8'));
+    const log = join(commonDir, '..', cfgPaths.bypassLog ?? 'odd/tasks/_bypass.log');
+    mkdirSync(dirname(log), { recursive: true });
+    appendFileSync(log, `${new Date().toISOString()} worktree=${root} ${allow.replace(/\n/g, ' ')}\n`);
+  } catch { /* sin config: el aviso queda en la salida */ }
+  console.warn('⚠️  worktree autorizado (' + allow + ') — registrado en el log de bypass');
 }
 
 const cfgPath = join(root, '.cursor', 'sdd.receipt.json');

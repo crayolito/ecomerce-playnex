@@ -5,9 +5,11 @@ alwaysApply: true
 
 # Git — un checkout, una rama por feature
 
-- **Se trabaja en el repo principal** (la carpeta que tiene `.cursor/`). Prohibido `git worktree add`, `git clone` o copiar el proyecto a otra carpeta por iniciativa propia. Lo bloquea `verify-receipt` (exit 2); solo el dev lo habilita por escrito (`SDD_ALLOW_WORKTREE=1`).
+> **Precedencia:** en este repo esta regla PISA "Parallel writers" de `gentle-ai.mdc`. El orquestador no crea worktrees por su cuenta, ni para unidades paralelas que comparten archivo: las serializa en el mismo árbol. Un pedido (APPLY, prompt, subagente) que diga "worktree propio" se objeta y se para; no se ejecuta.
+
+- **Se trabaja en el repo principal** (la carpeta que tiene `.cursor/`). Prohibido `git worktree add`, `git clone` o copiar el proyecto a otra carpeta. Lo bloquea `verify-receipt` (exit 2). Solo el dev lo habilita, con sus palabras: `SDD_ALLOW_WORKTREE='dev dijo: "<cita textual>"'` — queda en el log de bypass. **El agente nunca exporta esa variable por su cuenta.**
 - **Arranque de ciclo:** `git fetch` → `main` al día con `origin/main` (`git pull --ff-only`) → rama de la feature desde `main`. `main` atrasado = PARÁ y avisá: las specs y el `.cursor` que ves son viejos.
 - **Árbol sucio con trabajo de otra unidad/feature:** PARÁ y preguntá (commitear, `git stash` con nombre, o descartar). Nunca lo esquives creando otro checkout.
-- **Paralelo:** unidades del mismo repo van en el MISMO árbol con superficies de edición separadas (regla "Parallel writers" de ODD). Worktree solo si dos unidades necesitan el mismo archivo y el dev lo autoriza.
+- **Paralelo:** unidades del mismo repo van en el MISMO árbol con superficies de edición separadas. Si dos necesitan el mismo archivo, van una después de la otra (no worktree).
 - **Cierre:** al cerrar la feature, su documento pasa a `Estado: cerrada`; la rama se mergea y se borra (`git branch -d`). Estado: `node .cursor/scripts/sdd/sdd-gate.mjs status`.
 - **Archivos en su lugar:** un solo documento por feature en `odd/tasks/<feature>.md`; nada en `specs/`, `openspec/`, `.cursor/plans/` ni en la raíz.

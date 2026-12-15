@@ -20,11 +20,7 @@ const migrationSql = readFileSync(
   join(root, "db/migrations/0029_payment_config_admin.sql"),
   "utf8",
 );
-const canonicalSchema = readFileSync(
-  join(root, ".cursor/skills/database/schema/schema.sql"),
-  "utf8",
-);
-const mirrorSchema = readFileSync(join(root, "db/schema.sql"), "utf8");
+const canonicalSchema = readFileSync(join(root, "db/schema.sql"), "utf8");
 
 const available = isHappyPathAvailable();
 const dbTest = available ? test : test.skip;
@@ -49,10 +45,6 @@ async function ensureBinanceMethod(client: import("pg").PoolClient): Promise<voi
 
 after(async () => {
   if (sharedPool) await sharedPool.end();
-});
-
-test("0029: los dos schema.sql son idénticos byte a byte", () => {
-  assert.equal(canonicalSchema, mirrorSchema);
 });
 
 test("0029: el dump incluye las 3 tablas, trigger, CHECK de formato y 0029", () => {

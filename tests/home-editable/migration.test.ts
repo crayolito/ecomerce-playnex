@@ -7,11 +7,7 @@ import { Pool } from "pg";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const migrationPath = join(root, "db/migrations/0027_home_editable.sql");
-const canonicalSchema = join(
-  root,
-  ".cursor/skills/database/schema/schema.sql",
-);
-const mirrorSchema = join(root, "db/schema.sql");
+const canonicalSchema = join(root, "db/schema.sql");
 
 test("T-04 estático: migración aditiva, sin datos, sin DROP/TRUNCATE en up y rollback documentado", () => {
   const sql = readFileSync(migrationPath, "utf8");
@@ -38,8 +34,6 @@ test("T-04 estático: migración aditiva, sin datos, sin DROP/TRUNCATE en up y r
   assert.match(down, /DROP COLUMN IF EXISTS revision/);
 
   const canonical = readFileSync(canonicalSchema, "utf8");
-  const mirror = readFileSync(mirrorSchema, "utf8");
-  assert.equal(canonical, mirror, "schema.sql canónico y espejo deben ser idénticos");
   assert.match(canonical, /revision integer DEFAULT 1 NOT NULL/);
   assert.match(canonical, /change_kind text DEFAULT 'save'::text NOT NULL/);
   assert.match(canonical, /restored_from_version integer/);

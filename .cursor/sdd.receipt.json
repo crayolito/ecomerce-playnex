@@ -1,6 +1,7 @@
 {
   "$comment": "gates: corren en cada unidad (rápidos). gatesSensibles: solo si la unidad toca una zona sensible de sdd.paths.json (BD real, build). Comandos reales del proyecto; un gate que no corre no da recibo.",
   "gates": {
+    "schema-index": "node .cursor/scripts/db/schema-index.mjs --check",
     "typecheck": "npm run typecheck",
     "lint": "npm run lint",
     "arch": "node .cursor/scripts/sdd/arch-guard.mjs src",

@@ -30,7 +30,7 @@ Endpoint nuevo → primero el contrato (openapi/tipos compartidos), después el 
 ## Skills — solo ante la señal (índices, nunca árboles completos)
 | Señal | Cargá |
 |---|---|
-| Migraciones, esquema, deploy | `database/SKILL.md` |
+| Migraciones, esquema, deploy, queries | `database/SKILL.md` (esquema: `schema/INDICE.md` → `schema/tablas/<tabla>.sql`; nunca el dump) |
 | Tests HTTP+BD, Docker de tests | `test-infra/SKILL.md` |
 | Camino crítico + mutation testing | `mutation-testing/SKILL.md` |
 | Define/cambia/consume un error de API | `error-contract/SKILL.md` |

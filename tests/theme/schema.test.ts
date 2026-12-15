@@ -13,8 +13,7 @@ import {
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const migrationsDir = join(root, "db/migrations");
-const canonicalSchemaPath = join(root, ".cursor/skills/database/schema/schema.sql");
-const mirrorSchemaPath = join(root, "db/schema.sql");
+const canonicalSchemaPath = join(root, "db/schema.sql");
 
 function runDbmate(url: string, command: "up" | "down") {
   return spawnSync(process.execPath, ["scripts/dbmate.mjs", command], {
@@ -91,10 +90,8 @@ test("A1: migración de tema numerada y única, con up/down y contrato exacto", 
   assert.match(down, /DROP TABLE IF EXISTS site_theme;/);
 });
 
-test("A2: schema.sql canónico y espejo contienen tablas, trigger, CHECKs y versión migrada", () => {
+test("A2: schema.sql contiene tablas, trigger, CHECKs y versión migrada", () => {
   const canonical = readFileSync(canonicalSchemaPath, "utf8");
-  const mirror = readFileSync(mirrorSchemaPath, "utf8");
-  assert.equal(canonical, mirror, "schema.sql canónico y espejo deben ser idénticos");
   assert.match(canonical, /CREATE TABLE public\.site_theme \(/);
   assert.match(canonical, /CREATE TABLE public\.site_theme_versions \(/);
   assert.match(canonical, /CREATE TRIGGER trg_site_theme_versions_append_only/);

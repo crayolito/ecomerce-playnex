@@ -7,4 +7,4 @@
 # Túnel local: 127.0.0.1:15437 — ver docs/postgres-tunnel.md y docs/dbmate-migrate.md.
 
 migrations_dir: db/migrations
-schema_file: .cursor/skills/database/schema/schema.sql
+schema_file: db/schema.sql
