@@ -16,6 +16,7 @@ import {
   AdminSettingsIcon,
   AdminSuppliersIcon,
   AdminTicketsIcon,
+  AdminThemeIcon,
 } from "./admin-nav-icons";
 
 type AdminSidebarProps = {
@@ -96,6 +97,12 @@ const NAV_ITEMS: NavItem[] = [
     label: "Plantillas de email",
     href: "/admin/plantillas-email",
     icon: <AdminEmailIcon className="h-5 w-5" />,
+  },
+  {
+    id: "tema",
+    label: "Tema del sitio",
+    href: "/admin/tema",
+    icon: <AdminThemeIcon className="h-5 w-5" />,
   },
   {
     id: "configuracion",

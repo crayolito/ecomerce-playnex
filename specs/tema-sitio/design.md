@@ -139,7 +139,7 @@ El default queda **14/14 texto + 2/2 UI**; la guarda de publicación y el reset 
 `--color-brand`, `--color-bg`, `--color-surface`, `--color-text`, `--color-muted`, `--color-action`, `--color-action-text`, `--color-success`, `--color-warning`, `--color-danger`, `--font-site: var(--font-<fontKey>)`.
 `THEME_DEFAULTS` incluye los 9 colores literales actuales + `fontKey: "sora"`; el CSS default incluye `--color-action-text: #2782f1` y el test de paridad valida que coincide con `deriveActionText(THEME_DEFAULTS)`. `action-text` no es editable en el editor: se muestra como swatch/valor de solo lectura recalculado al tipear `action`, `bg` o `surface`.
 
-**Devengo respecto al spec sellado (no editado):** AC-TEMA-1 sigue con 9 claves editables; AC-TEMA-5/7 pasan a 14 pares de texto con `action-text` en lugar de `action` + 2 pares UI no-texto; AC-TEMA-9 emite 11 props; AC-TEMA-6/12/17 usan `THEME_DEFAULTS` con `action-text` derivado; el default ya no está “bloqueado”. Todo queda reflejado en la tabla de precisión §5 y en `tasks.md`.
+**Enmienda del spec (re-sellado 2026-12-14 por T1/T3/T5):** AC-TEMA-1 sigue con 9 claves editables; AC-TEMA-5/7 pasan a 14 pares de texto con `action-text` en lugar de `action` + 2 pares UI no-texto; AC-TEMA-9 emite 11 props; AC-TEMA-6/12/17 usan `THEME_DEFAULTS` con `action-text` derivado; AC-TEMA-8 queda con `next/font/local` y paths `src/app/fonts/**`; el default ya no está “bloqueado”; el sweep queda diferido por T5. Todo queda reflejado en `spec.md`, en la tabla de precisión §5 y en `tasks.md`.
 
 ### D2 — Persistencia: migración `NNNN_site_theme.sql` separada del código
 
@@ -436,11 +436,21 @@ Acciones (nombres exactos para `AUTHZ_MATRIX`): `publishSiteThemeAction`, `resto
 - **`CATALOG_UNAVAILABLE` genérico del orquestador** para fallos de DB del tema: no se cambia la firma; el UI muestra código+correlationId; deuda existente.
 - **Sin E2E/render JSX:** emisión SSR/preview se valida manualmente + tests puros/estructurales (deuda de tooling del spec).
 
+## Decisiones 2026-12-14
+
+Registradas por el dev al inicio del apply (autorizan enmienda y re-sellado de `specs/tema-sitio`):
+
+- **T1 — Dos tokens de acción.** `action` (relleno, default `#2563EB`) y `action-text` (derivado de solo lectura, default `#2782f1`). Los **14 pares de texto** deben cumplir contraste ≥4.5; UI no-texto (`action/bg`, `action/surface`) ≥3.0. Implementación según §D1 (`deriveActionText`), 11 props emitidas (`--color-action-text` incluido).
+- **T2 — Vista previa acotada.** Panel en cliente en `/admin/tema` con alcance acotado (muestras + 14+2 pares); **no** renderiza rutas reales del sitio ni vuelve dinámico el layout raíz.
+- **T3 — Fuentes auto-alojadas.** Inter, Manrope y Sora con assets/OFL en `src/app/fonts/**` vía `next/font/local` (patrón vigente de Sora en H5), rango `"400 700"`, `display: "swap"`; `preload: true` solo Sora (default) y `preload: false` alternativas; **sin Google Fonts en runtime ni build**. Paths del spec ampliados con `src/app/fonts/**`.
+- **T4 — CSP diferida.** Sin CSP ni headers globales en este apply; queda para el ciclo Hardening (deuda §16/§17).
+- **T5 — Sweep diferido.** El barrido `text-action → text-action-text` (55 archivos/102 ocurrencias), los 6 compuestos tintados y `tests/theme/adoption.test.ts` (Grupo D de `tasks.md`) **no** se ejecutan en esta sesión; se harán en sesión aparte sobre `main` integrado para evitar choques con ramas paralelas. Sí se crean los tokens nuevos y el código NUEVO usa `text-action-text`. El cierre queda en dos tramos: este apply (grupos A–C, E–I) y el sweep (Grupo D).
+
 ## 6. Preguntas abiertas (máximo 3)
 
-1. **Q-TEMA-FONTS-01 (bloqueante para AC-TEMA-8):** ¿Se aprueba `next/font/local` para las 3 fuentes con assets locales Inter/Manrope (+ OFL) y la adaptación de AC-TEMA-8 descrita en O1, en lugar de volver a `next/font/google`? Sin esa decisión, el apply no puede cumplir H5 y D2 simultáneamente.
-2. **Q-TEMA-SCOPE-01 (bloqueante para AA/default):** ¿Se aprueba ampliar el scope del apply al sweep de `text-action → text-action-text` (55 archivos/102 ocurrencias) y a los 6 compuestos tintados (6 archivos) fuera de `Paths en scope` del spec (O2)?
-3. **Q-TEMA-CSP-01 (diferida, no bloquea este apply):** cuando se agregue CSP al sitio, ¿se aceptará `style-src-attr 'unsafe-inline'` para el `style` del `<html>` o se migrará la emisión a un stylesheet dedicado con hash/URL cacheable (implica revisar D4)? Se decide al abrir el ciclo de CSP.
+1. **Q-TEMA-FONTS-01 — RESUELTA por T3 (2026-12-14):** se aprueba `next/font/local` con assets locales Inter/Manrope/Sora (+ OFL) y la adaptación de AC-TEMA-8.
+2. **Q-TEMA-SCOPE-01 — DIFERIDA por T5 (2026-12-14):** el sweep y los 6 compuestos no se ejecutan en este apply; pasan al Grupo D de `tasks.md` en sesión aparte post-integración. El cierre de este apply los reporta como diferidos.
+3. **Q-TEMA-CSP-01 — DIFERIDA por T4 (2026-12-14):** sin CSP ni headers globales en este apply; se decide al abrir el ciclo Hardening.
 
 ## 7. Prueba de lectura y referencias
 

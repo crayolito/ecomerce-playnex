@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { AdminShell } from "@/features/admin/components/admin-shell";
 import { getPool } from "@/lib/db/pool";
+import { buildThemeStyle, DEFAULT_SNAPSHOT } from "@/lib/theme/emission";
 import { getSession } from "@/lib/session/get-session";
 
 type AdminRouteLayoutProps = {
@@ -25,7 +26,10 @@ export default async function AdminRouteLayout({
   if (!row) redirect("/login");
 
   return (
-    <div className="flex min-h-full flex-1 flex-col bg-bg text-text">
+    <div
+      className="flex min-h-full flex-1 flex-col bg-bg text-text"
+      style={buildThemeStyle(DEFAULT_SNAPSHOT)}
+    >
       <AdminShell user={{ nombre: row.full_name ?? row.email, email: row.email }}>
         {children}
       </AdminShell>
