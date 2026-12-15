@@ -47,7 +47,7 @@ const COPY_BY_STATUS: Record<OrderStatus, OrderStatusCopy> = {
   expired: {
     title: "El pago expiró",
     description:
-      "Venció el tiempo para pagar y el pedido no se cobró. Podés reintentar el pago desde esta pantalla.",
+      "Venció el tiempo para pagar y el pedido no se cobró. Podés volver a comprar los productos desde esta pantalla.",
     tone: "danger",
   },
   cancelled: {

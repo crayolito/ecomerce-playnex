@@ -12,6 +12,7 @@ import type { Queryable } from "../../product-detail/lib/price-fx";
 import type { OrderStateView, PaymentStatus, PaymentView } from "./contract";
 import { fixedQrViewFromSnapshot } from "./fixed-qr-view";
 import { getOrderByAccessToken } from "./order-access";
+import { computeEffectiveOrderStatus } from "./order-effective-status";
 
 /**
  * Lectura de pedido por token (AC-SF-15/17). El token resuelve la orden acá y los
@@ -121,7 +122,10 @@ export async function readOrderHeader(
     orderId: order.orderId,
     order: {
       publicCode: order.publicCode,
-      status: order.status,
+      status: computeEffectiveOrderStatus({
+        status: order.status,
+        expiresAt: order.expiresAt,
+      }),
       currency: asStoreCurrency(order.currency),
       total: order.total,
       expiresAt: order.expiresAt,

@@ -45,6 +45,12 @@ test("sin promesa de detección automática del pago (QR manual)", () => {
   assert.equal(/detect(aremos|amos)/i.test(copy.description), false);
 });
 
+test("copy expired no promete reintentar pago", () => {
+  const copy = orderStatusCopy("expired");
+  assert.equal(/reintentar/i.test(copy.description), false);
+  assert.match(copy.description, /volver a comprar/i);
+});
+
 test("estado desconocido cae al fallback explícito", () => {
   assert.equal(isOrderStatus("refunded"), false);
   assert.deepEqual(orderStatusCopy("refunded"), UNKNOWN_ORDER_STATUS_COPY);

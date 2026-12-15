@@ -42,18 +42,57 @@ export async function fetchOrderState(
   }
 }
 
+type EventTargetLike = {
+  addEventListener: (type: string, listener: (event: unknown) => void) => void;
+  removeEventListener: (type: string, listener: (event: unknown) => void) => void;
+};
+
+export type PollDocumentLike = EventTargetLike & {
+  visibilityState: string;
+};
+
+export type PollWindowLike = EventTargetLike;
+
 export type OrderStatusPollOptions = {
   token: string;
   fetchImpl: typeof fetch;
   onResult: (result: OrderStatusResult) => void;
   intervalMs?: number;
+  /** Inyectables para test (por defecto `document`/`window` globales). */
+  doc?: PollDocumentLike | null;
+  win?: PollWindowLike | null;
   /** Inyectables para test (por defecto `setInterval`/`clearInterval` globales). */
   schedule?: (fn: () => void, ms: number) => unknown;
   cancel?: (handle: unknown) => void;
 };
 
+function defaultDocument(): PollDocumentLike | null {
+  if (typeof document === "undefined") return null;
+  return {
+    get visibilityState() {
+      return document.visibilityState;
+    },
+    addEventListener: (type, listener) =>
+      document.addEventListener(type, listener as EventListener),
+    removeEventListener: (type, listener) =>
+      document.removeEventListener(type, listener as EventListener),
+  };
+}
+
+function defaultWindow(): PollWindowLike | null {
+  if (typeof window === "undefined") return null;
+  return {
+    addEventListener: (type, listener) =>
+      window.addEventListener(type, listener as EventListener),
+    removeEventListener: (type, listener) =>
+      window.removeEventListener(type, listener as EventListener),
+  };
+}
+
 /**
- * Arranca el poll: primera lectura inmediata y luego cada `intervalMs`.
+ * Arranca el poll: primera lectura inmediata, luego cada `intervalMs`, más un tick
+ * inmediato al volver la pestaña visible (`visibilitychange`) o al restaurarse
+ * desde bfcache (`pageshow`). Una respuesta vieja de un tick lento se descarta.
  * Devuelve la función para detenerlo (desmontaje del componente).
  */
 export function startOrderStatusPoll(options: OrderStatusPollOptions): () => void {
@@ -64,21 +103,48 @@ export function startOrderStatusPoll(options: OrderStatusPollOptions): () => voi
     options.cancel ??
     ((handle: unknown) =>
       clearInterval(handle as ReturnType<typeof setInterval>));
+  const doc = options.doc === undefined ? defaultDocument() : options.doc;
+  const win = options.win === undefined ? defaultWindow() : options.win;
 
   let stopped = false;
+  let sequence = 0;
+
   const tick = async () => {
-    const result = await fetchOrderState(options.fetchImpl, options.token);
     if (stopped) return;
+    const tickSequence = ++sequence;
+    const result = await fetchOrderState(options.fetchImpl, options.token);
+    if (stopped || tickSequence !== sequence) return;
     options.onResult(result);
   };
 
+  const onVisibilityChange = () => {
+    if (stopped) return;
+    if (doc?.visibilityState !== "visible") return;
+    void tick();
+  };
+
+  const onPageShow = () => {
+    if (stopped) return;
+    void tick();
+  };
+
+  doc?.addEventListener("visibilitychange", onVisibilityChange);
+  win?.addEventListener("pageshow", onPageShow);
+
   void tick();
   const handle = schedule(() => {
-    void tick();
+    doTick();
   }, intervalMs);
+
+  function doTick() {
+    if (stopped) return;
+    void tick();
+  }
 
   return () => {
     stopped = true;
     cancel(handle);
+    doc?.removeEventListener("visibilitychange", onVisibilityChange);
+    win?.removeEventListener("pageshow", onPageShow);
   };
 }

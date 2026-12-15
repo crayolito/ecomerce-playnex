@@ -8,6 +8,7 @@ import type { OrderStateView, PaymentView } from "../lib/contract";
 import { formatOrderExpiry } from "../lib/format-order-expiry";
 import { useOrderStatus } from "../lib/use-order-status";
 import { OrderStatusBanner } from "../../order-confirmation/components/order-status-banner";
+import { RepurchaseButton } from "./repurchase-button";
 
 type OrderAccessPanelProps = {
   token: string;
@@ -15,7 +16,7 @@ type OrderAccessPanelProps = {
   initial: OrderStateView;
 };
 
-const RETRYABLE = new Set(["pending_payment", "expired"]);
+const RETRYABLE = new Set(["pending_payment"]);
 
 const METHOD_LABELS: Record<PaymentView["methodCode"], string> = {
   qr_bob: "QR Boliviano",
@@ -43,11 +44,13 @@ export function OrderAccessPanel({ token, initial }: OrderAccessPanelProps) {
   const [retryError, setRetryError] = useState<string | null>(null);
 
   const { order, payment } = data;
+  const retryBlocked = retryError === "ORDER_NOT_PAYABLE";
   // Un pago en revisión no se reintenta: evita un segundo cobro (AC-MON-15).
   const canRetry =
     RETRYABLE.has(order.status) &&
     payment !== null &&
-    payment.status !== "mismatch";
+    payment.status !== "mismatch" &&
+    !retryBlocked;
 
   async function retryPayment() {
     if (!payment) return;
@@ -134,10 +137,15 @@ export function OrderAccessPanel({ token, initial }: OrderAccessPanelProps) {
           </button>
         ) : null}
 
+        {order.status === "expired" ? <RepurchaseButton token={token} /> : null}
+
         {retryError ? (
-          <p role="alert" className="mt-3 text-sm text-danger">
-            {checkoutErrorCopy(retryError).title}
-          </p>
+          <div role="alert" className="mt-3 text-sm text-danger">
+            <p className="font-semibold">{checkoutErrorCopy(retryError).title}</p>
+            {checkoutErrorCopy(retryError).action ? (
+              <p className="mt-0.5">{checkoutErrorCopy(retryError).action}</p>
+            ) : null}
+          </div>
         ) : null}
 
         {isStale ? (

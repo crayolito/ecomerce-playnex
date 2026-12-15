@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { OrderAccessPanel } from "@/features/checkout/components/order-access-panel";
 import { readOrderStateWithDelivery } from "@/features/checkout/lib/order-read";
@@ -19,23 +18,12 @@ type PedidoPageProps = {
 };
 
 /**
- * Seguimiento del pedido por token (AC-SF-14/15). El RSC resuelve el estado real; el
- * panel del cliente lo refresca cada 5 s. Suspense alrededor de `params` es requisito
- * de cacheComponents.
+ * Seguimiento del pedido por token (AC-SF-14/15, AC-R6-1). La validación del
+ * token ocurre antes de cualquier boundary de streaming para que un token
+ * inválido responda HTTP 404 real (no 200 con UI 404).
  */
-export default function PedidoPage({ params }: PedidoPageProps) {
-  return (
-    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-8 sm:px-6 sm:py-10">
-      <Suspense fallback={<PedidoFallback />}>
-        <PedidoBody params={params} />
-      </Suspense>
-    </div>
-  );
-}
-
-async function PedidoBody({ params }: PedidoPageProps) {
+export default async function PedidoPage({ params }: PedidoPageProps) {
   const { token } = await params;
-  const session = await getSession();
 
   let delivery;
   let state;
@@ -53,6 +41,24 @@ async function PedidoBody({ params }: PedidoPageProps) {
     if (error instanceof BusinessError) notFound();
     throw error;
   }
+
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-8 sm:px-6 sm:py-10">
+      <PedidoBody token={token} state={state} delivery={delivery} />
+    </div>
+  );
+}
+
+async function PedidoBody({
+  token,
+  state,
+  delivery,
+}: {
+  token: string;
+  state: Awaited<ReturnType<typeof readOrderStateWithDelivery>>;
+  delivery: Awaited<ReturnType<typeof getOrderDeliveryView>>;
+}) {
+  const session = await getSession();
 
   let initialRequests: ChatRequestDTO[] = [];
   let loadError = false;
@@ -82,21 +88,6 @@ async function PedidoBody({ params }: PedidoPageProps) {
           />
         }
       />
-    </div>
-  );
-}
-
-function PedidoFallback() {
-  return (
-    <div
-      className="mx-auto flex w-full max-w-3xl flex-col gap-4"
-      aria-busy="true"
-      aria-live="polite"
-    >
-      <div className="h-4 w-56 rounded bg-surface" />
-      <div className="h-24 w-full rounded-2xl bg-surface" />
-      <div className="h-28 w-full rounded-2xl bg-surface" />
-      <div className="h-40 w-full rounded-2xl bg-surface" />
     </div>
   );
 }

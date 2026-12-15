@@ -16,6 +16,7 @@ import { ORDER_NOT_FOUND } from "../../src/lib/errors/codes.ts";
 import { BusinessError } from "../../src/lib/errors/problem.ts";
 import {
   readLastPayment,
+  readOrderHeader,
   readOrderState,
 } from "../../src/features/checkout/lib/order-read.ts";
 import type { Queryable } from "../../src/features/product-detail/lib/price-fx.ts";
@@ -214,6 +215,79 @@ test("token desconocido o de otro pedido → ORDER_NOT_FOUND genérico (AC-SF-15
           error instanceof BusinessError && error.code === ORDER_NOT_FOUND,
       );
     }
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+});
+
+test("readOrderState devuelve expired efectivo sin tocar DB", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  const pool = await testPool();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { plaintext, hash } = generateOpaqueToken();
+    const inserted = await client.query<{ id: string }>(
+      `INSERT INTO orders (
+         user_id, guest_email, buyer_type, access_token_hash, status,
+         currency, subtotal, discount_total, total, expires_at, created_ip,
+         price_audience, fx_rate_to_bob
+       ) VALUES (
+         NULL, 'guest@test.local', 'guest', $1, 'pending_payment',
+         'BOB', 12.50, 0, 12.50, now() - interval '1 minute', NULL, 'client', 6.960000
+       ) RETURNING id`,
+      [hash],
+    );
+    const orderId = inserted.rows[0].id;
+    const state = await readOrderState({
+      db: queryable(client),
+      delivery: deliveryPort,
+      token: plaintext,
+    });
+    assert.equal(state.order.status, "expired");
+    const row = await client.query<{ status: string }>(
+      `SELECT status FROM orders WHERE id = $1`,
+      [orderId],
+    );
+    assert.equal(row.rows[0].status, "pending_payment", "la lectura no muta la DB");
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+});
+
+test("readOrderHeader devuelve expired efectivo", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  const pool = await testPool();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { plaintext, hash } = generateOpaqueToken();
+    const inserted = await client.query<{ id: string }>(
+      `INSERT INTO orders (
+         user_id, guest_email, buyer_type, access_token_hash, status,
+         currency, subtotal, discount_total, total, expires_at, created_ip,
+         price_audience, fx_rate_to_bob
+       ) VALUES (
+         NULL, 'guest@test.local', 'guest', $1, 'pending_payment',
+         'BOB', 12.50, 0, 12.50, now() - interval '1 second', NULL, 'client', 6.960000
+       ) RETURNING id`,
+      [hash],
+    );
+    const header = await readOrderHeader(queryable(client), plaintext);
+    assert.equal(header.order.status, "expired");
+    const row = await client.query<{ status: string }>(
+      `SELECT status FROM orders WHERE id = $1`,
+      [inserted.rows[0].id],
+    );
+    assert.equal(row.rows[0].status, "pending_payment");
   } finally {
     await client.query("ROLLBACK");
     client.release();

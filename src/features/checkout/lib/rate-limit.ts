@@ -39,6 +39,11 @@ export const CHECKOUT_RL = {
     limit: 30,
     windowMs: 60 * 1000,
   }),
+  repurchaseIp: (ip: string): RateLimitRule => ({
+    key: `checkout:repurchase:${ip}`,
+    limit: 30,
+    windowMs: 60 * 1000,
+  }),
   createIp: (ip: string): RateLimitRule => ({
     key: `checkout:create:${ip}`,
     limit: 10,

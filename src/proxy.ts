@@ -44,6 +44,15 @@ export function isNoStorePath(pathname: string): boolean {
   );
 }
 
+const NO_INDEX_PREFIXES = ["/pedido", "/checkout/pago"] as const;
+
+/** Rutas con tokens que nunca deben indexarse ni filtrar referrer. */
+export function isNoIndexPath(pathname: string): boolean {
+  return NO_INDEX_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
+
 /** Preview admin (`/admin-preview/...`): nunca cachear ni indexar ni permitir framing ajeno. */
 export function isPreviewPath(pathname: string): boolean {
   return pathname === "/admin-preview" || pathname.startsWith("/admin-preview/");
@@ -122,6 +131,9 @@ export function proxy(request: NextRequest) {
   if (!isNoStorePath(pathname)) return response;
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
+  if (isNoIndexPath(pathname)) {
+    response.headers.set("X-Robots-Tag", "noindex");
+  }
   return response;
 }
 

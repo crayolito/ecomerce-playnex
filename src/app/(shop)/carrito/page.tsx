@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { CartViewClient } from "@/features/cart-view/components/cart-view-client";
+import { PendingOrderBanner } from "@/features/checkout/components/pending-order-banner";
 import { readStoreCurrencyState } from "@/lib/currency/read-currency";
 
 /**
@@ -19,7 +20,12 @@ async function CartPageBody() {
   const currencyState = await readStoreCurrencyState();
   const currency = currencyState.effective ?? currencyState.adminDefault;
   // El badge real del carrito lo hidrata el store en el cliente (cartCount=0 en SSR).
-  return <CartViewClient currency={currency} />;
+  return (
+    <>
+      <PendingOrderBanner />
+      <CartViewClient currency={currency} />
+    </>
+  );
 }
 
 function CartPageFallback() {
