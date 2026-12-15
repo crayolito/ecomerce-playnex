@@ -50,14 +50,18 @@ export async function pollPendingBinancePayments(input: {
     [limit],
   );
 
-  const client = createBinancePayClient(config);
-  const queryOrder =
-    input.queryOrder ?? ((ref: string) => client.queryOrder(ref));
   let confirmed = 0;
   let skipped = 0;
 
   for (const row of pending.rows) {
-    const query = await queryOrder(row.provider_ref);
+    const query =
+      input.queryOrder !== undefined
+        ? await input.queryOrder(row.provider_ref)
+        : await createBinancePayClient(
+            config,
+            undefined,
+            `binance-poll:${row.id}`,
+          ).queryOrder(row.provider_ref);
 
     const conn =
       "connect" in input.db

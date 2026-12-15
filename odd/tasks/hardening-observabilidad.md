@@ -181,7 +181,7 @@ END $$;
 ## Tasks
 
 - T1 (S1) inline hecho — AC-OBS-01..05: núcleo de correlación/IDs, ampliación de `proxy.ts` (matcher + headers request/response), header en `problem+response`, runner `test:observabilidad`, actualización declarada de `tests/storefront/headers.test.ts` y `tests/admin/admin-gate.test.ts` (L6) y tests puros. Commit `2b7e9cf`. ~220 líneas. `Risk: item 3` (contrato de cabeceras/respuestas compartidas) → verificación independiente pendiente al cierre de feature.
-- T2 (S2) inline pendiente — AC-OBS-06: `x-correlation-id` saliente en clientes Vemper/ZonaMovie/Binance desde `context.correlationId`; tests con fetch fake. ~90 líneas. `Risk: item 3` (solo cabecera aditiva a proveedores; contrato externo [NO VERIFICADO], ver D9).
+- T2 (S2) inline hecho — AC-OBS-06: `x-correlation-id` saliente en clientes Vemper/ZonaMovie/Binance desde `context.correlationId`/corrida; tests con fetch fake. `Risk: item 3` (solo cabecera aditiva a proveedores; contrato externo [NO VERIFICADO], ver D9).
 - T3 (S3) inline pendiente — AC-OBS-07..10: endurecer `logEvent`/`describeError`, helper de log de request y `src/instrumentation.ts` (`onRequestError`); tests JSON/PII/resiliencia. ~200 líneas. `Risk: item 5` (toca arranque/instrumentación).
 - T4 (S4) inline pendiente — AC-OBS-11..13: manejador común `problem+json`/log para Route Handlers (11 `throw error` y 12 `console.error`), coherencia de headers de correlación; tests HTTP. ~330 líneas. `Risk: item 3` (contrato público de errores de API) + `item 2` (fronteras de auth/account tocadas).
 - T5 (S5) inline pendiente — AC-OBS-14..15: `error-fallback.tsx`, `global-error.tsx`, `error.tsx` y boundaries por segmento; tests estáticos/helpers. ~260 líneas. `Risk: none` (UI de error sin datos sensibles; conserva boundary existente).
@@ -247,3 +247,5 @@ test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run 
 escrito /root/proyectos/ecommerce.wt/hardening-observabilidad/.sdd/receipt.json
 ==================
 ```
+
+- L8 (2026-12-15): **T2 ✅** (AC-OBS-06): cabecera `x-correlation-id` saliente en Vemper/ZonaMovie desde `spec.correlationId ?? context.correlationId` y en Binance Pay como tercer parámetro de `createBinancePayClient` (callers: `start-payment` con `command.correlationId`, `binance-webhook` con `eventId`, `binance-poll` con `binance-poll:<paymentId>` por fila); se omite si no hay id válido (`isValidCorrelationId`) y no altera la firma Binance. Tests: `tests/observabilidad/provider-header.test.ts` (6 casos, fetch fake) + suites Vemper/ZonaMovie 28/28. Recepción completa en el commit de unidad.

@@ -1,5 +1,9 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import {
+  CORRELATION_HEADER,
+  isValidCorrelationId,
+} from "../../../lib/errors/correlation";
 import { classifyUsdPayment, type UsdPaymentMatch } from "./amount-match";
 import type { BinancePayConfig } from "./binance-config";
 import { binancePaySign } from "./binance-hmac";
@@ -34,7 +38,10 @@ type FetchLike = (
 export function createBinancePayClient(
   config: BinancePayConfig,
   fetchImpl: FetchLike = fetch,
+  correlationId: string | null = null,
 ) {
+  const outgoingCorrelationId = (correlationId ?? "").trim();
+
   async function signedPost(path: string, bodyObj: Record<string, unknown>) {
     const body = JSON.stringify(bodyObj);
     const timestamp = String(Date.now());
@@ -45,15 +52,20 @@ export function createBinancePayClient(
       body,
       apiSecret: config.apiSecret,
     });
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      "BinancePay-Timestamp": timestamp,
+      "BinancePay-Nonce": nonce,
+      "BinancePay-Certificate-SN": config.apiKey,
+      "BinancePay-Signature": signature,
+    };
+    // D9: la firma no cubre cabeceras; se agrega solo si hay id válido en contexto.
+    if (isValidCorrelationId(outgoingCorrelationId)) {
+      headers[CORRELATION_HEADER] = outgoingCorrelationId;
+    }
     const res = await fetchImpl(`${config.baseUrl}${path}`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "BinancePay-Timestamp": timestamp,
-        "BinancePay-Nonce": nonce,
-        "BinancePay-Certificate-SN": config.apiKey,
-        "BinancePay-Signature": signature,
-      },
+      headers,
       body,
       signal: AbortSignal.timeout(15_000),
     });
