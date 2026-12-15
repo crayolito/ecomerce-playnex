@@ -10,9 +10,9 @@
   "db": {
     "env": ["DATABASE_URL_TEST"],
     "name": "playnex_s{slot}_test",
-    "create": "",
-    "drop": "",
-    "migrate": "",
+    "create": "docker exec playnex-pg-test createdb -U playnex_test {db}",
+    "drop": "docker exec playnex-pg-test dropdb -U playnex_test --if-exists {db}",
+    "migrate": "DATABASE_URL=\"$DATABASE_URL_TEST\" node scripts/pg-test-bootstrap.mjs",
     "_ejemplo": {
       "_nota": "PENDIENTE (dev): confirmar qué variable lee scripts/pg-test-preflight.mjs y si el rol playnex_test puede crear bases. El nombre termina en _test para pasar la guardia de topology.md.",
       "create": "docker exec <contenedor-postgres-local> createdb -U playnex_test {db}",
