@@ -428,3 +428,40 @@ test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require -
 escrito /root/proyectos/ecommerce.wt/hardening-observabilidad/.sdd/receipt.json
 ==================
 ```
+
+- L14 (2026-12-15): verificación independiente al cierre de feature (verificador de solo lectura, `7773866..39b8688`): checks re-ejecutados verdes (typecheck, `test:observabilidad` 39/39, `test:observabilidad-db` 5/5, `test:admin-suite` 276/276, build, schema-index), pero reportó 5 blockers en S3/S4/S6 (no aprobaba): (1) `account/profile` sin helper de request; (2) `admin/payment-config/qr/preview` sin `try/catch` ni correlación de request; (3) UCs de cuenta/auth (`change-password`, `email-verification`, `password-reset`, `google-auth-flows`) acuñaban otro `correlationId`; (4) `internalFailure` y webhooks/cron/internal ignoraban la request y logueaban sin `requestId`/`method`/`status`; (5) `email-templates` persistía `error.correlationId` en vez de `NULL` sin contexto. **Corrección en un solo batch** (`f8410b7`): `account/profile` y `qr/preview` migrados a helpers de request con catch y headers preservados; UCs reciben `correlationId` opcional desde las rutas; `logCallbackFailure` acepta el id del callback; `internalFailure(instance,event,err,request?)` conserva IDs de la request y emite log con contexto de request; webhooks/cron/internal usan la correlación de la request en tick/errores/respuestas; `email-templates` guarda `input.correlationId` (null sin contexto). Test de regresión nuevo `tests/observabilidad/verifier-fixes.test.ts` (1) + `internal-failure` 4/4. `Risk: item 1`/`item 2`/`item 3` (corrige fronteras de auth/cuenta, routing y auditoría) → rechequeo independiente limitado a blockers. Commit `f8410b7`. Recepción real: **27/27 gates verdes**, `tree 4880b241e7624a19efed7f9b5fdafb21ba116df8`, `head 5c80cd30b50754c41953e81543b7e21902b49062`. 621 líneas stageadas sobre la guía de 400 por ser un batch de corrección sobre 24 archivos de 4 features + test de regresión; no se partió para no dejar blockers abiertos a medias.
+
+```
+=== RECIBO SDD ===
+tree 4880b241e7624a19efed7f9b5fdafb21ba116df8
+head 5c80cd30b50754c41953e81543b7e21902b49062
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
+escrito /root/proyectos/ecommerce.wt/hardening-observabilidad/.sdd/receipt.json
+==================
+```
