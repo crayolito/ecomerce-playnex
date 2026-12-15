@@ -30,22 +30,20 @@ const NO_STORE_PATHS = [
   "/productos/steam-10",
 ];
 
-test("matcher obligatorio: rutas sensibles + páginas con moneda (AC-SF-18, D6)", () => {
+test("matcher obligatorio: rutas sensibles + páginas con moneda (AC-SF-18, D6, AC-OBS-01)", () => {
+  // AC-OBS-01 (D11): el matcher se amplía a páginas y API; excluye estáticos,
+  // imágenes de Next, assets con extensión y favicon.ico.
   assert.deepEqual(config.matcher, [
-    "/",
-    "/pedido/:path*",
-    "/checkout/pago/:path*",
-    "/api/orders/:path*",
-    "/verificar-correo/:path*",
-    "/recuperar-contrasena/:path*",
-    "/carrito/:path*",
-    "/catalogo/:path*",
-    "/categoria/:path*",
-    "/productos/:path*",
-    "/admin-preview/:path*",
-    "/admin/:path*",
-    "/_admin-gate/:path*",
+    "/((?!_next/static|_next/image|favicon\\.ico|.*\\.[\\w]+$).*)",
   ]);
+});
+
+test("correlación: x-correlation-id y x-request-id en páginas y API (AC-OBS-01/02)", () => {
+  for (const path of ["/", "/pedido/abc", "/admin-preview/abc", "/login", "/api/orders"]) {
+    const response = proxy(new NextRequest(`http://localhost${path}`));
+    assert.match(response.headers.get("x-correlation-id") ?? "", /^[0-9a-f-]{36}$/, path);
+    assert.match(response.headers.get("x-request-id") ?? "", /^[0-9a-f-]{36}$/, path);
+  }
 });
 
 test("preview admin: 4 headers en HTML y RSC (AC-PG-19)", () => {

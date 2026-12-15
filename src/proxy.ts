@@ -11,6 +11,13 @@ import {
   signAdminGateCookie,
   verifyAdminGateCookie,
 } from "./features/admin/lib/admin-gate";
+import {
+  CORRELATION_HEADER,
+  REQUEST_ID_HEADER,
+  newRequestId,
+  resolveCorrelationId,
+  type RequestIds,
+} from "./lib/errors/correlation";
 
 /**
  * Headers de privacidad del camino de venta (AC-SF-18). Storefront es dueño de este
@@ -58,10 +65,35 @@ export function isPreviewPath(pathname: string): boolean {
   return pathname === "/admin-preview" || pathname.startsWith("/admin-preview/");
 }
 
-function adminGateNotFoundResponse(request: NextRequest): NextResponse {
+function withRequestIds(request: NextRequest): { headers: Headers; ids: RequestIds } {
+  const ids: RequestIds = {
+    correlationId: resolveCorrelationId(request.headers.get(CORRELATION_HEADER)),
+    // D2: `requestId` siempre es nuevo por request; un `x-request-id` entrante se ignora.
+    requestId: newRequestId(),
+  };
+  const headers = new Headers(request.headers);
+  headers.set(CORRELATION_HEADER, ids.correlationId);
+  headers.set(REQUEST_ID_HEADER, ids.requestId);
+  return { headers, ids };
+}
+
+function withCorrelation(response: NextResponse, ids: RequestIds): NextResponse {
+  response.headers.set(CORRELATION_HEADER, ids.correlationId);
+  response.headers.set(REQUEST_ID_HEADER, ids.requestId);
+  return response;
+}
+
+function adminGateNotFoundResponse(
+  request: NextRequest,
+  headers: Headers,
+  ids: RequestIds,
+): NextResponse {
   // Rewrite a un segmento que no es slug público válido: `(shop)/[slug]` llama
   // `notFound()` y responde el mismo 404 del sitio, sin exponer /admin.
-  return NextResponse.rewrite(new URL(ADMIN_GATE_NOT_FOUND_PATH, request.url));
+  const response = NextResponse.rewrite(new URL(ADMIN_GATE_NOT_FOUND_PATH, request.url), {
+    request: { headers },
+  });
+  return withCorrelation(response, ids);
 }
 
 function warnAdminGateDisabled(): void {
@@ -77,12 +109,16 @@ function warnAdminGateDisabled(): void {
 
 export function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
+  const { headers: requestHeaders, ids } = withRequestIds(request);
   const adminGateSecret = readAdminGateSecret(process.env);
 
   if (isAdminGateEntryPath(pathname)) {
     if (!adminGateSecret) {
       warnAdminGateDisabled();
-      return NextResponse.next();
+      return withCorrelation(
+        NextResponse.next({ request: { headers: requestHeaders } }),
+        ids,
+      );
     }
     const method = request.method.toUpperCase();
     if (
@@ -102,9 +138,9 @@ export function proxy(request: NextRequest) {
       response.headers.set("Cache-Control", "no-store");
       response.headers.set("Referrer-Policy", "no-referrer");
       response.headers.set("X-Robots-Tag", "noindex");
-      return response;
+      return withCorrelation(response, ids);
     }
-    return adminGateNotFoundResponse(request);
+    return adminGateNotFoundResponse(request, requestHeaders, ids);
   }
 
   if (isAdminAreaPath(pathname)) {
@@ -116,11 +152,12 @@ export function proxy(request: NextRequest) {
         adminGateSecret,
       )
     ) {
-      return adminGateNotFoundResponse(request);
+      return adminGateNotFoundResponse(request, requestHeaders, ids);
     }
   }
 
-  const response = NextResponse.next();
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  withCorrelation(response, ids);
   if (isPreviewPath(pathname)) {
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("Referrer-Policy", "no-referrer");
@@ -139,19 +176,8 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/",
-    "/pedido/:path*",
-    "/checkout/pago/:path*",
-    "/api/orders/:path*",
-    "/verificar-correo/:path*",
-    "/recuperar-contrasena/:path*",
-    // D6: páginas con importes/label por moneda.
-    "/carrito/:path*",
-    "/catalogo/:path*",
-    "/categoria/:path*",
-    "/productos/:path*",
-    "/admin-preview/:path*",
-    "/admin/:path*",
-    "/_admin-gate/:path*",
+    // AC-OBS-01: el proxy corre en páginas y API; solo excluye estáticos,
+    // imágenes de Next y assets con extensión (incluido favicon.ico).
+    "/((?!_next/static|_next/image|favicon\\.ico|.*\\.[\\w]+$).*)",
   ],
 };
