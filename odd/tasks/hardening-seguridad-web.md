@@ -5,7 +5,7 @@ Objetivo: endurecer el borde HTTP (CSP gradual, cabeceras de seguridad, cookies/
 Paths: next.config.ts, src/proxy.ts, src/lib/security/csp.ts, src/lib/security/security-headers.ts, src/app/api/csp-report/route.ts, src/app/(auth)/login/page.tsx, src/features/auth-pages/components/login-form.tsx, src/features/auth-pages/actions/auth-actions.ts, src/features/auth-pages/actions/auth-core.ts, src/lib/auth/login.ts, src/lib/auth/login-rate-limit.ts, tests/storefront/headers.test.ts, tests/security/csp.test.ts, tests/security/security-headers.test.ts, tests/security/csp-report.test.ts, tests/security/csrf-config.test.ts, tests/cuenta/auth-actions.test.ts, tests/acceso/login.test.ts, tests/acceso/login-rate-limit.test.ts, tests/acceso/session.test.ts, tests/admin/admin-gate.test.ts, docs/ops/runbook-admin-gate.md
 Estado: abierta
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
-Aprobado por dev: PENDIENTE
+Aprobado por dev: 2026-12-15 sha256:ebfb02e60e45 (sellado por agente; dev dijo: "ok hacelo pues")
 
 ## Specs
 
