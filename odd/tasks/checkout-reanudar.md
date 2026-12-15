@@ -157,3 +157,37 @@ Lectura pura, mismo origen, token-auth. Se define antes del código (triage de c
 - L2: migración SDD→ODD (ronda 7): spec original movida a docs/specs-historico/checkout-reanudar/spec.md (sello 2026-12-14 sha256:1f133bdbc75c). Este documento la sucede; ACs textuales.
 - L3: parcialmente implementado por ciclos sucesores (storefront/pagos): base del poller y ORDER_NOT_PAYABLE ya en main; R1 (eventos), R3 (recompra) y R4 (puntero) pendientes. Verificar contra main antes de aplicar.
 - L4 (2026-12-15): implementación en worktree `checkout-reanudar` (slot 1, puerto 3001, BD `playnex_s1_test`). Suites verdes observadas: `scripts/run-storefront-tests.mjs` 171 pass / 6 skip (los 6 HTTP corren aparte); `scripts/run-checkout-tests.mjs` 178/178; integración focalizada de checkout+storefront 29/29; HTTP real con `next start` local 7/7. `npm run typecheck` y `npm run lint` (0 errores) verdes. `build` verde con `NEXT_PUBLIC_APP_URL=https://playnexstore.com` (el `.env.local` del slot apunta a localhost y el guard de build lo rechaza; no se modificó `.env.local`). Nota de test: en Next 16 el 404 real por `notFound()` serializa la UI `order-not-found` en el payload RSC con atributos escapados en vez de HTML plano; se aceptó esa forma escapada en `order-http-status.test.ts` (declarado antes de tocar el assert), sin relajar el status 404 ni la presencia de la UI. Fuera de alcance/no verificado: smoke en celular físico (AC-R1-5), logs productivos (AC-R5-4) y headers detrás de Traefik productivo (AC-R6-2). Deuda D-LATE-PAYMENT sigue BLOQUEANTE para dinero real.
+- L5 (2026-12-15): verificación completa y commit de unidad. Primera pasada de `sdd:verify` falló solo en el test preexistente de performance `tests/paginas/sanitize-perf.test.ts` (p95 159.38 ms > 100 ms por flake de carga; ajeno al diff); no se modificó el test. Re-ejecución aislada de `test:paginas` 164/164 verde y segunda pasada completa de `NEXT_PUBLIC_APP_URL=https://playnexstore.com npm run sdd:verify` 26/26 gates verdes (6 gates + 20 gatesSensibles, `sensible: true`). Commit de unidad `f46bcde` (tree verificado `a94d67796998ead61857dd966376f68d78cb5934`), 0 trailers de IA. El commit supera la guía de 400 líneas (3027 stageadas) porque la unidad R1–R6 incluye el endpoint nuevo, la lógica de estado efectivo, los componentes/banners de UI, los headers de proxy, los tests de cada AC y el documento ODD; no se partió artificialmente para no separar tests/docs del comportamiento. `Risk: none (sin cambios de auth/permisos/secretos/guards ni migraciones; el endpoint nuevo reutiliza auth por token y rate limit existentes, con tests y gates sensibles verdes)`. Veredicto por AC: R1–R6 implementados y con sentinels verdes; AC-R1-5 (celular físico), AC-R5-4 (logs productivos) y header final detrás de Traefik (AC-R6-2) siguen `[NO VERIFICADO]` según el spec. La actualización final de este Log se commitea aparte con su recibo rápido. `Estado: abierta` hasta el merge.
+
+=== RECIBO SDD ===
+tree a94d67796998ead61857dd966376f68d78cb5934
+head 885a93b11631e9ebbcae9b78676f57da3bbf627a
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+escrito /root/proyectos/ecommerce.wt/checkout-reanudar/.sdd/receipt.json
+==================
+📚 Referencias cargadas: constitution.mdc, constitution-fases.mdc (291ae5bf), constitution-codigo.mdc, odd-kit.mdc, git-espacio.mdc, engram.mdc, codegraph.mdc.
