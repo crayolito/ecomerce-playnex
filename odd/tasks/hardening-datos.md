@@ -345,4 +345,16 @@ sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
 escrito /root/proyectos/ecommerce.wt/hardening-datos/.sdd/receipt.json
 ==================
 
-- **L13 (2026-12-15, T8, cierre):** feature cerrada. Esquema/índice verificados con `node .cursor/scripts/db/schema-index.mjs --check` (índice al día, 54 objetos). `npm run sdd:verify` completo verde (commit previo `677f6f8`, tree `c22b6cc80e48`). Suites de la feature corridas en slot 3 (`playnex_s3_test`, puerto 5433) vía `wt exec`: `test:home-editable` 87/87; `test:migrations` OK (estructural + happy path + SQL roto); `test:ops` 132 tests (130 pass, 2 skipped preexistentes de apply 0017/0018); `test:admin-suite` 284/284; `test:acceso` 128/128; `test:keyring` 10/10; `run-vemper-tests.mjs` 268/268; `test:checkout` 178/178; `PLAYNEX_REQUIRE_DB=1 npm run test:pg-grants` 4/4 con 0 skipped. Riesgo de cierre: none (solo docs/estado y índice ya verificado). Commit de cierre pendiente de registrar recibo.
+- **L13 (2026-12-15, T8, cierre):** feature cerrada. Esquema/índice verificados con `node .cursor/scripts/db/schema-index.mjs --check` (índice al día, 54 objetos). `npm run sdd:verify` completo verde (commit previo `677f6f8`, tree `c22b6cc80e48`). Suites de la feature corridas en slot 3 (`playnex_s3_test`, puerto 5433) vía `wt exec`: `test:home-editable` 87/87; `test:migrations` OK (estructural + happy path + SQL roto); `test:ops` 132 tests (130 pass, 2 skipped preexistentes de apply 0017/0018); `test:admin-suite` 284/284; `test:acceso` 128/128; `test:keyring` 10/10; `run-vemper-tests.mjs` 268/268; `test:checkout` 178/178; `PLAYNEX_REQUIRE_DB=1 npm run test:pg-grants` 4/4 con 0 skipped. Riesgo de cierre: none (solo docs/estado y índice ya verificado). Recibo **6/6** gates rápidos (`sensible: false`, solo `odd/**`). Commit de cierre `6c910fd`.
+
+=== RECIBO SDD ===
+tree 45427169d61cbb6043fdba3a4590b047500e41c2
+head a1acf9608acc8eeab4428f048d325bd64b103459
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+escrito /root/proyectos/ecommerce.wt/hardening-datos/.sdd/receipt.json
+==================
