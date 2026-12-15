@@ -14,10 +14,10 @@
     "drop": "docker exec playnex-pg-test dropdb -U playnex_test --if-exists {db}",
     "migrate": "DATABASE_URL=\"$DATABASE_URL_TEST\" node scripts/pg-test-bootstrap.mjs",
     "_ejemplo": {
-      "_nota": "PENDIENTE (dev): confirmar qué variable lee scripts/pg-test-preflight.mjs y si el rol playnex_test puede crear bases. El nombre termina en _test para pasar la guardia de topology.md.",
-      "create": "docker exec <contenedor-postgres-local> createdb -U playnex_test {db}",
-      "drop": "docker exec <contenedor-postgres-local> dropdb -U playnex_test --if-exists {db}",
-      "migrate": "<comando de migración que use DATABASE_URL_TEST>"
+      "_nota": "Contrato híbrido de BD confirmado: create/drop corren con docker exec dentro del contenedor local playnex-pg-test (rol playnex_test con CREATEDB); migrate corre en el host con DATABASE_URL_TEST como DATABASE_URL usando scripts/pg-test-bootstrap.mjs (scripts/pg-test-preflight.mjs lee DATABASE_URL_TEST). El nombre termina en _test para pasar la guardia de topology.md.",
+      "create": "docker exec playnex-pg-test createdb -U playnex_test {db}",
+      "drop": "docker exec playnex-pg-test dropdb -U playnex_test --if-exists {db}",
+      "migrate": "DATABASE_URL=\"$DATABASE_URL_TEST\" node scripts/pg-test-bootstrap.mjs"
     }
   },
   "hotspots": [

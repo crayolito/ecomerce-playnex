@@ -1,0 +1,3 @@
+
+# log append-only del kit SDD: se juntan las líneas de ambas ramas
+odd/tasks/_bypass.log merge=union

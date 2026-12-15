@@ -18,7 +18,7 @@ La Ronda 6 prohibió los worktrees porque el agente los creaba solo y nadie los 
 **Simulaciones (fallas encontradas y corregidas antes de entregar):** dos `wt new` a la vez tomaban el mismo slot y uno quedaba sin registrar → candado entre procesos (`withLock`) + reserva; `setup` dos veces fallaba al recrear la BD → pasos idempotentes; abrir un worktree ensuciaba el `_bypass.log` del repo principal y trababa el recibo de otro agente → eventos a `.git/sdd-worktrees.log` (los forzados van al log de la feature); `./src/…` esquivaba el choque → globs normalizados; `done` dejaba la rama si el repo principal estaba en otra rama → `-D` tras verificar el merge contra `main`; un worktree de Cursor sin paths bloqueaba todo → `wt paths`; `status` marcaba "mergeada" una rama recién creada → se compara contra la base. Probado con Postgres 16 real: 3 slots corriendo `test:pg` a la vez, cada uno en su base (control sin slots: los 3 fallan); rol sin `CREATEDB` → `wt new` falla claro y `done --descartar` limpia.
 
 `sdd.worktrees.json` es LOCAL (manifest + defaults de `sync-kit`); plantilla en `templates/`.
-Pendiente del dev: `db.create`/`db.drop` y confirmar la variable que lee `scripts/pg-test-preflight.mjs`.
+Contrato híbrido de BD del slot (confirmado): `db.create`/`db.drop` corren con `docker exec` en el contenedor local `playnex-pg-test` (rol `playnex_test` con CREATEDB); `db.migrate` corre en el host con `DATABASE_URL="$DATABASE_URL_TEST" node scripts/pg-test-bootstrap.mjs` (la variable que lee `scripts/pg-test-preflight.mjs` es `DATABASE_URL_TEST`).
 
 Ojo: `pre-merge-commit` aplica a todo merge con commit (también traer `main` a una rama con merge): rebase o `pull --ff-only`, como ya pedía el kit.
 
