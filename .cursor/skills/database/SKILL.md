@@ -15,6 +15,9 @@ El esquema del proyecto vive en la carpeta `schema/` de este skill. Ahí el dev 
 - `schema/schema.sql` (o `.js`, `.prisma`, el formato que sea) — el script/DDL del proyecto actual.
 - Opcionalmente `schema/notes.md` — decisiones, convenciones o particularidades del esquema.
 
+**Cómo se lee (tokens):** NUNCA completo. Buscá solo las tablas que el cambio toca (`rg -n "CREATE TABLE <tabla>|<tabla>\." schema/` o el archivo que `notes.md` declare como fuente) y leé esos bloques. Un dump entero en contexto son decenas de miles de tokens por fase.
+`schema/` es dato del PROYECTO (lista "local" de `kit.manifest.json`): el kit trae la carpeta vacía; cada proyecto pone su DDL o, mejor, en `notes.md` una línea `Fuente: <ruta>` al dump real del repo (una sola copia, sin deriva).
+
 **Reglas del apartado:**
 1. **Es LA fuente de verdad del esquema.** Antes de escribir cualquier query, migración o entidad, leé lo que hay acá. Los nombres de tablas/columnas/colecciones salen de acá, no de la imaginación.
 2. **Si `schema/` está vacío → NO asumas nada.** No inventes tablas, no supongas columnas, no elijas motor. Preguntá al dev: "¿me pasás el esquema o lo diseñamos juntos?" Con esquema diseñado en la conversación, ofrecé guardarlo en `schema/` para que quede como fuente de verdad.

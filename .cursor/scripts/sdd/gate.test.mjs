@@ -260,3 +260,21 @@ test('desborde del buffer falla cerrado', () => {
   assert.notEqual(p.status, 0);
   r.done();
 });
+
+test('spec ya verificada ("listo para archivar") no aprueba cambios nuevos: hay que archivarla', () => {
+  const r = mkRepo();
+  r.write('src/wallet/a.ts', 'x\n'); r.approveSpec('f', ['src/**/wallet/**']);
+  r.write('specs/f/verify.md', '# verify\nVeredicto: listo para archivar\n');
+  r.g('add', '-A');
+  const res = r.gate('pre-commit');
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /ya está verificada/);
+  r.done();
+});
+
+test('sellado sin terminal queda marcado como "sellado por agente" y sigue siendo válido', () => {
+  const r = mkRepo();
+  r.write('src/wallet/a.ts', 'x\n'); r.approveSpec('f', ['src/**/wallet/**']); r.g('add', '-A');
+  assert.match(readFileSync(join(r.dir, 'specs/f/spec.md'), 'utf8'), /\(sellado por agente\)/);
+  r.done();
+});

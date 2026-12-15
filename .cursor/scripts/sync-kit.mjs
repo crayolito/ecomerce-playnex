@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // sync-kit.mjs — sincroniza el kit .cursor de ESTE repo desde una fuente única.
-// La fuente puede ser: (a) una carpeta local con un .cursor (ej. ../cursor-kit o ../../Vemper/.cursor)
+// La fuente puede ser: (a) una carpeta local con un .cursor (ej. ../cursor-kit)
 //                      (b) una URL git (https://... o *.git): se clona a un temp y se usa su .cursor.
 // JAMÁS toca los archivos listados en kit.manifest.json → "local" (config de este proyecto),
 // ni borra archivos extra locales: solo sobreescribe/agrega archivos del kit.
@@ -34,8 +34,10 @@ if (!existsSync(join(src, "rules"))) { console.error(`✖ ${arg} no parece un ki
 
 // 2. Lista de locales (los del destino mandan; si no hay manifest, defaults seguros)
 const defaults = ["sdd.paths.json", "sdd.receipt.json", "mcp.json", "rules/project.mdc", "kit.manifest.json", "contracts.lock.json"];
-let locals = defaults;
-try { locals = JSON.parse(readFileSync(join(DEST, "kit.manifest.json"), "utf8")).local ?? defaults; } catch {}
+// Unión de los locales del DESTINO y de la FUENTE: si la fuente es otro proyecto (no un kit limpio),
+// sus datos (esquema, topología, scripts de su infra) jamás viajan a este.
+const readLocals = (dir) => { try { return JSON.parse(readFileSync(join(dir, "kit.manifest.json"), "utf8")).local ?? []; } catch { return []; } };
+const locals = [...new Set([...defaults, ...readLocals(DEST), ...readLocals(src)])];
 const isLocal = (rel) => locals.some((l) => rel === l || rel.startsWith(l.replace(/\/$/, "") + "/"));
 
 // 3. Copiar kit → destino, saltando locales

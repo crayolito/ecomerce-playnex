@@ -1,12 +1,23 @@
 ---
 name: test-infra
-description: Infra local HTTP+BD. PlayNex tests/QA solo Docker local.
+description: Infra local para tests de integración HTTP+BD (Docker de tests, puertos, teardown, higiene de procesos). Cargar cuando la tarea escribe o corre tests contra BD real o toca scripts que levantan contenedores.
 ---
 
-# Infraestructura de tests — BD local
+# Infraestructura de tests — BD real, siempre local
 
-Política: **.cursor/skills/database/runtime/topology.md → Entornos de datos**.
+Política de entornos (qué base, qué puerto, quién se conecta): **`.cursor/skills/database/runtime/topology.md` → Entornos de datos** (dato del proyecto). Vacío → preguntá, no asumas.
 
-Solo Docker LOCAL (postgres:18, playnex_test, loopback). Prohibido VPS/prod. PlayNex no usa irtumall-test. DSN agente no loopback → parar. Cero túnel SSH a BD remota.
+## Reglas
+- Tests contra BD **efímera local** (Docker, loopback `127.0.0.1`). Prohibido apuntar a VPS/prod o abrir túneles SSH a una BD remota. DSN que no es loopback → PARÁ.
+- Esquema por **migraciones reales** (las mismas del deploy), nunca `db push`/sync del ORM.
+- Un solo contenedor/puerto de tests por proyecto (el que declara topology); compose con `-p <proyecto>` y puertos atados a `127.0.0.1`.
+- Todo script que levanta algo tiene teardown garantizado (`trap`/`finally`). Al terminar la suite: `docker ps` sin huérfanos del proyecto.
+
+## Checklist de higiene (lo corre `sdd-verify`)
+- [ ] Sin contenedores/procesos huérfanos tras la suite
+- [ ] Teardown garantizado en cada script nuevo o tocado
+- [ ] Compose con `-p` y puertos en 127.0.0.1
+- [ ] Migraciones reales, no `db push`
+- [ ] Cero URLs de prod/VPS en config de tests
 
 📚 Referencias cargadas: [test-infra]

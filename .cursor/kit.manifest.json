@@ -1,11 +1,15 @@
 {
-  "comment": "Qué es KIT (se sincroniza desde la fuente) y qué es LOCAL (de este proyecto, sync-kit JAMÁS lo toca).",
+  "comment": "Qué es KIT (se sincroniza desde la fuente) y qué es LOCAL (datos de ESTE proyecto: sync-kit nunca los copia ni hacia ni desde un proyecto).",
   "local": [
     "sdd.paths.json",
     "sdd.receipt.json",
     "mcp.json",
     "rules/project.mdc",
     "kit.manifest.json",
-    "contracts.lock.json"
+    "contracts.lock.json",
+    "skills/database/schema/",
+    "skills/database/runtime/",
+    "scripts/dokploy-fresh-install.sh",
+    "scripts/run-dokploy-mcp.mjs"
   ]
 }

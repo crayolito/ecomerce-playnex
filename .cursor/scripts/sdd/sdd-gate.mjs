@@ -94,7 +94,7 @@ function push(map, k, v) { const a = map.get(k) ?? []; if (!a.includes(v)) a.pus
 // El hash se calcula sobre el spec SIN la línea de aprobación (LF-normalizado, trim).
 // Cualquier edición posterior del spec invalida el hash → re-aprobar con:
 //   node .cursor/scripts/sdd/sdd-gate.mjs approve specs/<feature>
-const APPROVAL_RE = /^Aprobado por dev:\s*(\d{4}-\d{2}-\d{2})\s+sha256:([0-9a-f]{12})\s*$/m;
+const APPROVAL_RE = /^Aprobado por dev:\s*(\d{4}-\d{2}-\d{2})\s+sha256:([0-9a-f]{12})(?:\s+\(sellado por agente\))?\s*$/m;
 function specDigest(specText) {
   const body = lf(specText).split("\n").filter((l) => !/^(Aprobado por dev|Lectura):/.test(l)).join("\n").trim(); // las líneas Lectura: se actualizan sin re-aprobar
   return createHash("sha256").update(body).digest("hex").slice(0, 12);
@@ -126,6 +126,9 @@ function loadSpecs() {
       const spec = existsSync(specPath) ? read(specPath) : null;
       const explore = existsSync(explorePath) ? read(explorePath) : null;
       const approved = spec ? specApproved(spec) : false;
+      const byAgent = !!spec && /^Aprobado por dev:.*\(sellado por agente\)\s*$/m.test(lf(spec));
+      const verifyPath = join(base, "verify.md");
+      const closed = existsSync(verifyPath) && /^Veredicto:\s*listo para archivar\s*$/mi.test(read(verifyPath));
       const REQUIRED = ["## Propiedades del cambio", "## Memoria previa consultada", "## Blast radius (codegraph)"];
       const missing = explore ? REQUIRED.filter((h) => !new RegExp(`^${h.replace(/[()]/g, "\\$&")}`, "m").test(explore)) : REQUIRED;
       const hasProps = missing.length === 0;
@@ -142,7 +145,7 @@ function loadSpecs() {
         ...(explore ? checkArtifact("explore.md", explore).map((p) => `explore.md: ${p}`) : []),
         ...(spec ? checkArtifact("spec.md", spec).map((p) => `spec.md: ${p}`) : []),
       ];
-      return { name: d.name, spec: !!spec, explore: !!explore, approved, hasProps, missing, globs, broadGlobs, adrProblem, readProblems };
+      return { name: d.name, spec: !!spec, explore: !!explore, approved, byAgent, closed, hasProps, missing, globs, broadGlobs, adrProblem, readProblems };
     });
 }
 function parsePaths(spec) {
@@ -182,6 +185,7 @@ function gate(range) {
       if (s.broadGlobs.length) problems.push(`${why}\n     specs/${s.name}/spec.md: glob(s) demasiado anchos en "## Paths en scope": ${s.broadGlobs.join(", ")} (mínimo 2 segmentos literales, ej. src/wallet/**)`);
       if (!s.approved) problems.push(`${why}\n     specs/${s.name}/spec.md sin aprobación válida (falta, PENDIENTE, o el spec cambió después de aprobar)`);
       if (s.adrProblem) problems.push(`${why}\n     ${s.adrProblem}`);
+      if (s.closed) problems.push(`${why}\n     specs/${s.name} ya está verificada ("listo para archivar"): corré sdd-archive (→ specs/_done/) y abrí una spec nueva para este cambio`);
       for (const r of s.readProblems) problems.push(`${why}\n     specs/${s.name}/${r}`);
     }
   }
@@ -258,6 +262,21 @@ function prePush() {
 }
 
 
+// ---------- status: qué ciclos SDD siguen abiertos y qué artefacto les falta ----------
+// Solo lectura. Una spec fuera de specs/_done/ sigue aprobando commits que matcheen sus globs.
+function status() {
+  const ARTS = ["explore.md", "spec.md", "design.md", "tasks.md", "verify.md"];
+  const open = loadSpecs();
+  if (!open.length) { console.log("✅ sin ciclos SDD abiertos en specs/"); return; }
+  console.log(`Ciclos SDD abiertos (${open.length}) — cerrarlos = sdd-archive → specs/_done/\n`);
+  for (const s of open) {
+    const base = join(ROOT, CFG.specsDir, s.name);
+    const has = ARTS.map((a) => (existsSync(join(base, a)) ? "✔" : "·") + a.replace(".md", ""));
+    const est = s.closed ? "VERIFICADA → archivar" : s.approved ? (s.byAgent ? "aprobada (por agente)" : "aprobada") : "SIN APROBAR";
+    console.log(`  ${s.name.padEnd(28)} ${has.join("  ")}  ${est}`);
+  }
+}
+
 // ---------- approve: el dev sella el spec (fecha + hash del contenido) ----------
 function approve(specDirArg) {
   if (!specDirArg) { console.error("uso: sdd-gate.mjs approve specs/<feature>"); process.exit(2); }
@@ -267,7 +286,9 @@ function approve(specDirArg) {
   const kept = raw.split(/\r?\n/).filter((l) => !/^Aprobado por dev:/.test(l));
   while (kept.length && kept[kept.length - 1].trim() === "") kept.pop();
   const body = kept.join("\n");
-  const line = `Aprobado por dev: ${today()} sha256:${specDigest(body)}`;
+  // Sin terminal interactiva lo sella un agente (autorización delegada por el dev): queda a la vista.
+  const byAgent = !process.stdin.isTTY;
+  const line = `Aprobado por dev: ${today()} sha256:${specDigest(body)}${byAgent ? " (sellado por agente)" : ""}`;
   writeFileSync(specPath, body + "\n\n" + line + "\n");
   console.log(`✅ ${specDirArg}/spec.md aprobado: ${line}`);
 }
@@ -277,7 +298,8 @@ switch (stage) {
   case "pre-push": prePush(); break;
   case "post-commit": postCommit(); break;
   case "approve": approve(process.argv[3]); break;
+  case "status": status(); break;
   default:
-    console.error("uso: sdd-gate.mjs <pre-commit|pre-push|post-commit|approve specs/<feature>>");
+    console.error("uso: sdd-gate.mjs <pre-commit|pre-push|post-commit|status|approve specs/<feature>>");
     process.exit(2);
 }

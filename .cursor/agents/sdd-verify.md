@@ -55,7 +55,7 @@ Verificá:
 - Logging de debug/observabilidad: opt-in. OJO: el logging de **eventos de seguridad** NO es opt-in y sí se verifica siempre (ver punto Seguridad).
 - Si algo falla → reportalo claro y volvé a la fase que corresponda. No lo tapes.
 
-Salida: checklist con ✅/❌ por punto y veredicto: listo para archivar o no + `📚 Referencias cargadas: [lista]` (obligatorio — sdd-workflow → trazabilidad de skills).
+Salida: **escribí `specs/<feature>/verify.md`** (el bloque `=== RECIBO SDD ===` completo + checklist ✅/❌ por punto + veredicto; es el único archivo que escribís) y devolvé el mismo checklist. **Última línea de `verify.md`, exacta:** `Veredicto: listo para archivar` o `Veredicto: NO listo` (el gate la lee) — con veredicto: listo para archivar o no + `📚 Referencias cargadas: [lista]` (obligatorio — sdd-workflow → trazabilidad de skills).
 
 ---
 > ⚠️ **CARGA OBLIGATORIA**: leé `.cursor/rules/constitution-fases.mdc` y `.cursor/rules/constitution-codigo.mdc` (reglas de código: Testing fuente única, SOLID, API, Frontend) ANTES de producir tu artefacto. Contiene la mitad normativa de la constitución (seguridad situacional, tests de seguridad, segundo eje de testing, nivel 3, deuda/riesgo). Artefacto producido sin cargarlo = inválido.

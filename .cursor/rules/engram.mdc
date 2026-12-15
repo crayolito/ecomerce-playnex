@@ -10,5 +10,6 @@ alwaysApply: true
 - **Buscá (`mem_search`)** cuando el dev dice "recordá" / "como habíamos quedado", y en el paso 0 de `sdd-explore`.
 - **El repo gana:** una memoria nunca reemplaza `explore.md`, `spec.md` ni `topology.md`; si los contradice, gana el repo.
 - **Cierre de trabajo significativo:** `mem_session_summary`.
-- **Engram caído:** avisá UNA vez y seguí con los artefactos del repo. Nunca bloquea.
+- **Engram caído:** intentá repararlo una vez; si no, PARÁ y preguntá al dev si sigue sin memoria.
+- `mem_timeline`/`mem_delete` no existen en `--tools=agent`: no las llames.
 - Proyecto ambiguo, `topic_key`, `capture_prompt`, qué tools usa el agente: `herramientas-detalle.mdc`.

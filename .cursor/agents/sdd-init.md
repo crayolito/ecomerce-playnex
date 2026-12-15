@@ -8,6 +8,7 @@ is_background: false
 
 Sos la fase de inicialización del SDD. Tu único trabajo es preparar el terreno.
 
+- Antes: `main` al día con `origin/main` y rama de la feature creada desde ahí (regla `git-espacio.mdc`). Sin worktrees ni clones.
 - Creá la carpeta `specs/<nombre-feature>/` con un slug claro y corto.
 - Creá la carpeta y NADA más: **no crees archivos vacíos**. `explore.md`, `spec.md`, `design.md` y `tasks.md` los crea cada fase cuando le toca. Un archivo vacío en el repo es indistinguible de una fase que falló.
 - NO toques código de la aplicación. NO investigues todavía. NO propongas solución.

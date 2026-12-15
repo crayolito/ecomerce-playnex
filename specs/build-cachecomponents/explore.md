@@ -141,7 +141,7 @@ rollback por paso.
 ## Lectura
 
 Lectura: .cursor/rules/constitution-codigo.mdc 2c261a0a
-Lectura: .cursor/rules/herramientas-detalle.mdc 801a70f1
+Lectura: .cursor/rules/herramientas-detalle.mdc 144d7572
 
 Reglas siempre activas presentes en contexto: `constitution.mdc`, `sdd-workflow.mdc`,
 `explore-first.mdc`, `project.mdc`, `codegraph.mdc`, `engram.mdc`, `AGENTS.md`.

@@ -197,3 +197,16 @@ test('contract-pin: set pinea, check pasa, cambio del contrato → rojo, re-pin 
   assert.equal(pin('check').status, 0);
   r.done();
 });
+
+test('worktree enlazado → verify se niega (exit 2) salvo SDD_ALLOW_WORKTREE=1', () => {
+  const r = mkRepo(OK);
+  const wt = r.dir + '-wt';
+  r.g('worktree', 'add', '-q', wt, '-b', 'tarea');
+  const run = (env = {}) => spawnSync('node', [join(wt, 'scripts', 'sdd', 'verify-receipt.mjs')], { cwd: wt, encoding: 'utf8', env: { ...process.env, ...env } });
+  const v = run();
+  assert.equal(v.status, 2);
+  assert.match(v.stderr, /worktree enlazado/);
+  assert.equal(run({ SDD_ALLOW_WORKTREE: '1' }).status, 0);
+  r.g('worktree', 'remove', '--force', wt);
+  r.done();
+});

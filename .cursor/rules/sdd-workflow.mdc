@@ -30,4 +30,5 @@ Al arrancar un ciclo SDD (ruta mediana o grande), **cargá `sdd-pipeline.mdc` AN
 ## Siempre activas (aunque no haya ciclo SDD)
 
 - **TRIAGE DE CONTRATO (no negociable):** endpoint nuevo → PRIMERO el contrato en el repo (openapi/tipos compartidos), después el código. Renombrar o cambiar CUALQUIER campo que viaje en un request/response (body, query params, shape de respuesta), o tocar BD, dinero o auth → **SDD completo obligatorio**, aunque el pedido suene a "solo renombrar" o "chiquito". Un rename de campo de API ES un cambio de contrato con flujos conectados. Jamás inline, jamás en un chat casual.
+- **GIT:** un checkout, una rama por feature, sin worktrees ni clones por iniciativa propia → `git-espacio.mdc`.
 - **SESIONES FRESCAS (regla de higiene de contexto):** cada fase SDD corre en contexto nuevo (subagente o chat nuevo). Si una conversación ya lleva muchos turnos y aparece un cambio que dispara triage → NO lo hagas ahí: indicá abrir sesión SDD nueva. La adherencia a las reglas se degrada a medida que la sesión se alarga; el gate de pre-commit es el respaldo, no la sesión fresca.

@@ -1,3 +1,29 @@
+# Ronda 6 — auditoría: un checkout, ciclos que cierran, kit separado del proyecto (2026-12-14)
+
+| Problema encontrado | Arreglo | Dónde |
+|---|---|---|
+| Nada prohibía worktrees/clones; el recibo exige árbol limpio → el agente "resolvía" creando un worktree por tarea (90 en PlayNex, ~31 GB) | Regla always-on + gate: `verify-receipt` se niega en worktree enlazado (exit 2) salvo `SDD_ALLOW_WORKTREE=1` | `rules/git-espacio.mdc`, `scripts/sdd/verify-receipt.mjs` |
+| El gate solo exigía explore+spec; verify dejaba el checklist en el chat; specs verificadas seguían aprobando commits nuevos | `verify.md` con `Veredicto:` obligatorio; el gate rechaza cambios cubiertos por una spec "listo para archivar"; `status` lista ciclos abiertos | `agents/sdd-verify.md`, `agents/sdd-archive.md`, `scripts/sdd/sdd-gate.mjs` |
+| El sello del dev lo podía poner el agente sin rastro | Sello sin terminal queda marcado `(sellado por agente)`; `status` lo muestra | `scripts/sdd/sdd-gate.mjs` |
+| Datos de PlayNex dentro del kit (schema 104 KB, topology con IP del VPS, script que borra Dokploy) viajaban a proyectos nuevos con `sync-kit` | Son LOCALES (`kit.manifest.json`); `sync-kit` nunca copia locales de la fuente | `kit.manifest.json`, `scripts/sync-kit.mjs` + test |
+| `test-infra` genérica había sido reemplazada por notas de PlayNex | Restaurada genérica; lo de PlayNex queda en `topology.md`/`notes.md` (locales) | `skills/test-infra/SKILL.md` |
+| `schema/README.md` decía "Virtumall / manda Prisma" (contradice `notes.md`) | Reescrito: lee `notes.md`; nunca leer el DDL entero (grep de la tabla) | `skills/database/` |
+| `mem_timeline` no existe en Engram `--tools=agent` | Quitado; Engram caído → reparar o preguntar (decisión del dev) | `rules/engram.mdc`, `rules/herramientas-detalle.mdc` |
+| CodeGraph se auto-sincroniza; `codegraph index` en gate y hooks era trabajo repetido; su salida se queda en contexto | Sin `index` manual; presupuesto de 3 llamadas en el padre; blast radius resumido en `explore.md` | hooks, `rules/codegraph.mdc`, `herramientas-detalle.mdc` |
+| El self-test del kit daba rojo en cualquier proyecto no-Next | El test se salta fuera de Next | `scripts/sdd/build-config-guard.test.mjs` |
+
+Tests: 44 pass, 2 skip, 0 fail.
+
+---
+
+---|
+| Un checkout y una rama por feature; prohibidos worktrees/clones por iniciativa del agente; arranque con `main` al día | `rules/git-espacio.mdc` (always-on), puntero en `rules/sdd-workflow.mdc`, `agents/sdd-init.md` |
+| Gate: `verify-receipt` se niega a correr en un worktree enlazado (exit 2) salvo `SDD_ALLOW_WORKTREE=1` | `scripts/sdd/verify-receipt.mjs` + test en `receipt.test.mjs` |
+| `sdd-verify` escribe `specs/<feature>/verify.md` (antes el checklist solo quedaba en el chat); `sdd-archive` no archiva sin él | `agents/sdd-verify.md`, `agents/sdd-archive.md`, `rules/sdd-pipeline.mdc` |
+| `sdd-gate.mjs status`: lista ciclos abiertos y qué artefacto les falta (solo lectura) | `scripts/sdd/sdd-gate.mjs` |
+
+---
+
 # Ronda 5 — always-on a la mitad sin perder reglas + Tailwind (2026-09-22)
 
 | Cambio | Dónde |

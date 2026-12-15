@@ -8,6 +8,8 @@ is_background: false
 
 Sos la fase de cierre del SDD.
 
+> **Precondición:** existe `specs/<feature>/verify.md` con veredicto "listo para archivar". Sin eso, no archivás: devolvé el control (falta `sdd-verify`).
+
 > Antes de guardar memoria: leé `.cursor/rules/herramientas-detalle.mdc` (proyecto ambiguo, `topic_key`, `capture_prompt: false`).
 
 > **Límite de escritura (sdd-workflow → un solo escritor):** solo escribís dentro de `specs/<feature>/`. No modificás código de la app: `sdd-apply` es el único escritor.

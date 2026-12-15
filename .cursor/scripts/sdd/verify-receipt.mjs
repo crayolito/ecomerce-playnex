@@ -7,7 +7,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 export const SCHEMA_GUARD_FILES = [
   '.cursor/skills/database/schema/schema.sql',
@@ -30,6 +30,19 @@ const snapshotSchemaFiles = (repoRoot) =>
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 
 const root = git('rev-parse', '--show-toplevel');
+// 0) Un solo checkout. Un worktree enlazado (git worktree add) duplica node_modules,
+//    .next, el índice de CodeGraph y la indexación de Cursor, y deja el repo principal viejo.
+//    Solo con autorización explícita del dev: SDD_ALLOW_WORKTREE=1.
+const abs = (p) => resolve(root, p);
+const gitDir = abs(git('rev-parse', '--git-dir'));
+const commonDir = abs(git('rev-parse', '--git-common-dir'));
+if (gitDir !== commonDir && process.env.SDD_ALLOW_WORKTREE !== '1') {
+  console.error('✖ Estás en un worktree enlazado (' + root + ').');
+  console.error('  El kit trabaja en UN checkout: el repo principal, en la rama de la feature.');
+  console.error('  Volvé al repo principal. Si el dev lo autorizó por escrito: SDD_ALLOW_WORKTREE=1.');
+  process.exit(2);
+}
+
 const cfgPath = join(root, '.cursor', 'sdd.receipt.json');
 if (!existsSync(cfgPath)) {
   console.error(`✖ Falta ${cfgPath}. Copiá el ejemplo y poné tus comandos reales.`);
