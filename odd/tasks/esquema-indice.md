@@ -1,7 +1,7 @@
 # Dump de esquema en `db/schema.sql` + índice por tabla
 
 Paths: db/schema.sql, db/SCHEMA-NOTES.md, .dbmate.yml, scripts/dbmate.mjs, scripts/verify-migrations.mjs, scripts/pg-test-bootstrap.mjs, tests/paginas/schema-content-pages.test.ts, tests/pagos/payment-config-migration.test.ts, tests/home-editable/migration.test.ts, tests/theme/schema.test.ts, .cursor/skills/database/schema/**, .cursorignore
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-15 sha256:9c5e9d30c576 (sellado por agente; dev dijo: "1 hay un .zip aggegao recientemented limpio usalo")
 
@@ -67,3 +67,6 @@ test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "n
 test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
 test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
 ==================
+
+- **L8** (2026-12-15) — Cierre: unidad commiteada como `322f313` (78 archivos, +2867/−3885; >400 líneas: generado — 54 `tablas/*.sql` + `INDICE.md` + `_global.sql` son salida determinista del script, explicado acá por la guía del gate). Verificación de la feature = recibo atado al tree (`7b02c9c7`), mecanismo determinista del repo para zona sensible; spot check del padre: `schema-index --check` re-corrido tras el commit → verde. Verificación aplicada: alta (ítem 3 de Task Size) → recibo con gatesSensibles completo. No se pushea: espera OK del dev.
+- **L9** (2026-12-15) — Commit de cierre del documento (este): `Estado: cerrada`. 📚 Referencias cargadas: constitution-fases.mdc (291ae5bf), skills/database/SKILL.md, constitution-codigo.mdc (adjunta al tocar código), verificacion (checklist vía recibo).
