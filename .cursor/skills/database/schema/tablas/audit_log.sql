@@ -1,6 +1,6 @@
 -- tabla: audit_log
 
--- generado de db/schema.sql (última migración 0029) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0030) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.audit_log (
     id bigint NOT NULL,
@@ -13,6 +13,7 @@ CREATE TABLE public.audit_log (
     after jsonb,
     ip inet,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    correlation_id text,
     CONSTRAINT audit_log_actor_type_check CHECK ((actor_type = ANY (ARRAY['user'::text, 'system'::text, 'webhook'::text])))
 );
 

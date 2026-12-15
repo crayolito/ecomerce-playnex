@@ -182,7 +182,12 @@ test(
       paymentId: seeded.paymentId,
       query: queryOf(),
     });
-    assert.deepEqual(applied, { result: "MATCH", alreadyConfirmed: false });
+    assert.deepEqual(applied, {
+      result: "MATCH",
+      alreadyConfirmed: false,
+      outcome: "confirmed",
+      lateConfirmationId: null,
+    });
 
     const payment = await readPayment(pool, seeded.paymentId);
     assert.equal(payment.status, "confirmed");
@@ -372,3 +377,67 @@ test(
     assert.equal((await readOrder(pool, seeded.orderId)).status, "paid");
   },
 );
+
+test("applyBinanceQueryToPayment MATCH sobre pedido expirado registra late_confirmed sin order.paid", async () => {
+  const pool = await testPool();
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    const hash = createHash("sha256").update(randomUUID()).digest();
+    const order = await c.query<{ id: string }>(
+      `INSERT INTO orders (
+         user_id, guest_email, buyer_type, access_token_hash, status,
+         currency, subtotal, discount_total, total, expires_at,
+         price_audience, fx_rate_to_bob
+       ) VALUES (
+         NULL, $1, 'guest', $2, 'pending_payment',
+         'USD', '10.00'::numeric, 0, '10.00'::numeric, now() - interval '10 minutes',
+         'client', '6.960000'
+       ) RETURNING id`,
+      [`late-binance-${randomUUID().slice(0, 8)}@example.com`, hash],
+    );
+    const orderId = order.rows[0].id;
+    const providerRef = `prepay-${randomUUID()}`;
+    const payment = await c.query<{ id: string }>(
+      `INSERT INTO payments (
+         order_id, method_code, status, currency, amount_expected, amount_bob, provider_ref
+       ) VALUES (
+         $1, 'binance_pay', 'pending', 'USD', '10.00000000'::numeric, '69.60'::numeric, $2
+       ) RETURNING id`,
+      [orderId, providerRef],
+    );
+    const paymentId = payment.rows[0].id;
+
+    const result = await applyBinanceQueryToPayment(c, {
+      paymentId,
+      query: queryOf(),
+      source: "webhook",
+      correlationId: `corr-${randomUUID()}`,
+      rawConfirmation: { source: "test" },
+    });
+    assert.equal(result.result, "MATCH");
+    assert.equal(result.outcome, "late_confirmed");
+    assert.ok(result.lateConfirmationId);
+
+    const payRow = await c.query<{ status: string; amount_received: string | null }>(
+      `SELECT status, amount_received::text AS amount_received FROM payments WHERE id = $1`,
+      [paymentId],
+    );
+    assert.equal(payRow.rows[0]?.status, "late_confirmed");
+    assert.equal(payRow.rows[0]?.amount_received, "10.00000000");
+    const jobs = await c.query(`SELECT 1 FROM jobs WHERE dedup_key = $1`, [`order.paid:${orderId}`]);
+    assert.equal(jobs.rowCount, 0);
+    const late = await c.query<{ status: string; reason: string; source: string }>(
+      `SELECT status, reason, source FROM payment_late_confirmations WHERE id = $1`,
+      [result.lateConfirmationId],
+    );
+    assert.deepEqual(late.rows[0], { status: "open", reason: "effective_expired", source: "webhook" });
+  } finally {
+    try {
+      await c.query("ROLLBACK");
+    } catch {
+      /* la TX ya pudo cerrarse */
+    }
+    c.release();
+  }
+});

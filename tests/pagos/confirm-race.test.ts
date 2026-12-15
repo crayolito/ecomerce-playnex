@@ -154,7 +154,7 @@ test(
 );
 
 test(
-  "pago tardío: confirmPayment tras expireOrder → ORDER_NOT_PAYABLE y pedido queda expired",
+  "pago tardío: confirmPayment tras expireOrder → late_confirmed y pedido queda expired",
   { skip: gated },
   async () => {
     const pool = await testPool();
@@ -186,35 +186,50 @@ test(
     }
 
     const c = await pool.connect();
+    let lateId: string | null = null;
     try {
       await c.query("BEGIN");
-      await assert.rejects(
-        () =>
-          confirmPayment(c, {
-            paymentId,
-            amountReceived: "9.00",
-            rawConfirmation: { source: "late" },
-          }),
-        (err: unknown) =>
-          err instanceof BusinessError && err.code === ORDER_NOT_PAYABLE,
-      );
-      await c.query("ROLLBACK");
+      const result = await confirmPayment(c, {
+        paymentId,
+        amountReceived: "9.00",
+        rawConfirmation: { source: "late" },
+      });
+      assert.equal(result.outcome, "late_confirmed");
+      assert.equal(result.alreadyConfirmed, false);
+      assert.ok(result.lateConfirmationId);
+      lateId = result.lateConfirmationId;
+      await c.query("COMMIT");
+    } catch (err) {
+      await c.query("ROLLBACK").catch(() => {});
+      throw err;
     } finally {
       c.release();
     }
 
     const check = await pool.connect();
     try {
-      const order = await check.query<{ status: string }>(
-        `SELECT status FROM orders WHERE id = $1`,
+      const order = await check.query<{ status: string; needs_attention: boolean }>(
+        `SELECT status, needs_attention FROM orders WHERE id = $1`,
         [orderId],
       );
       assert.equal(order.rows[0].status, "expired");
+      assert.equal(order.rows[0].needs_attention, true);
       const pay = await check.query<{ status: string }>(
         `SELECT status FROM payments WHERE id = $1`,
         [paymentId],
       );
-      assert.equal(pay.rows[0].status, "pending");
+      assert.equal(pay.rows[0].status, "late_confirmed");
+      const late = await check.query<{ status: string; reason: string }>(
+        `SELECT status, reason FROM payment_late_confirmations WHERE id = $1`,
+        [lateId],
+      );
+      assert.equal(late.rows[0]?.status, "open");
+      assert.equal(late.rows[0]?.reason, "order_expired");
+      const jobs = await check.query(
+        `SELECT 1 FROM jobs WHERE dedup_key = $1`,
+        [`order.paid:${orderId}`],
+      );
+      assert.equal(jobs.rowCount, 0);
     } finally {
       check.release();
     }

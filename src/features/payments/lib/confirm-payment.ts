@@ -3,33 +3,101 @@ import type { PoolClient } from "pg";
 import {
   FORBIDDEN,
   INSUFFICIENT_WALLET,
+  INTERNAL_ERROR,
   ORDER_NOT_FOUND,
   ORDER_NOT_PAYABLE,
   WALLET_CURRENCY,
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import { createPayment } from "./create-payment";
+import {
+  classifyOrderForConfirmation,
+  type LateConfirmationReason,
+  type LateConfirmationSource,
+} from "./late-payment-policy";
+
+export type { LateConfirmationReason, LateConfirmationSource };
 
 export type ConfirmPaymentResult = {
   paymentId: string;
   orderId: string;
+  outcome: "confirmed" | "late_confirmed";
+  /** true si el pago ya estaba en estado terminal (confirmed o late_confirmed). */
   alreadyConfirmed: boolean;
+  /** id del caso en payment_late_confirmations; null si outcome === "confirmed". */
+  lateConfirmationId: string | null;
 };
 
+type ConfirmPaymentInput = {
+  paymentId: string;
+  amountReceived: string;
+  rawConfirmation?: unknown;
+  clock?: { now(): Date };
+  source?: LateConfirmationSource;
+  correlationId?: string;
+  actorType?: "system" | "webhook" | "user";
+  actorUserId?: string | null;
+  ip?: string | null;
+};
+
+function auditActorTypeFor(source: LateConfirmationSource): "system" | "webhook" | "user" {
+  if (source === "webhook") return "webhook";
+  if (source === "admin_manual") return "user";
+  return "system";
+}
+
+async function findLateConfirmationId(
+  db: PoolClient,
+  paymentId: string,
+): Promise<string> {
+  const row = await db.query<{ id: string }>(
+    `SELECT id::text AS id FROM payment_late_confirmations WHERE payment_id = $1`,
+    [paymentId],
+  );
+  if (!row.rows[0]) throw new BusinessError(INTERNAL_ERROR);
+  return row.rows[0].id;
+}
+
 /**
- * Confirma un pago pendiente → orders.paid + job order.paid (misma TX).
- * Wallet: exige BOB + user_id y escribe purchase_debit en la misma TX.
+ * Confirma un pago pendiente bajo el lock canónico `orders → payments`.
+ *
+ * Pedido pagable: `confirmed` + `orders.paid` + job `order.paid` (misma TX).
+ * Pedido no pagable (vencido efectivo o estado no pagable): `late_confirmed` +
+ * caso open + `orders.needs_attention` + audit correlacionado, SIN efectos de
+ * pedido pagado (D1/D2).
  */
 export async function confirmPayment(
   db: PoolClient,
-  input: {
-    paymentId: string;
-    amountReceived: string;
-    rawConfirmation?: unknown;
-    clock?: { now(): Date };
-  },
+  input: ConfirmPaymentInput,
 ): Promise<ConfirmPaymentResult> {
-  const now = (input.clock?.now() ?? new Date()).toISOString();
+  const source: LateConfirmationSource = input.source ?? "internal";
+  const nowDate = input.clock?.now() ?? new Date();
+  const now = nowDate.toISOString();
+
+  // Referencia sin lock para conocer el pedido dueño del pago; el lock real
+  // respeta el orden global orders → payments.
+  const ref = await db.query<{ order_id: string }>(
+    `SELECT order_id FROM payments WHERE id = $1`,
+    [input.paymentId],
+  );
+  if (!ref.rows[0]) throw new BusinessError(ORDER_NOT_FOUND);
+
+  const orderRes = await db.query<{
+    id: string;
+    status: string;
+    currency: string;
+    total: string;
+    user_id: string | null;
+    expires_at: Date | null;
+  }>(
+    `SELECT id, status, currency, total::text AS total, user_id, expires_at
+     FROM orders
+     WHERE id = $1
+     FOR UPDATE`,
+    [ref.rows[0].order_id],
+  );
+  const order = orderRes.rows[0];
+  if (!order) throw new BusinessError(ORDER_NOT_FOUND);
 
   const payRes = await db.query<{
     id: string;
@@ -55,30 +123,39 @@ export async function confirmPayment(
     return {
       paymentId: payment.id,
       orderId: payment.order_id,
+      outcome: "confirmed",
       alreadyConfirmed: true,
+      lateConfirmationId: null,
+    };
+  }
+  if (payment.status === "late_confirmed") {
+    return {
+      paymentId: payment.id,
+      orderId: payment.order_id,
+      outcome: "late_confirmed",
+      alreadyConfirmed: true,
+      lateConfirmationId: await findLateConfirmationId(db, payment.id),
     };
   }
   if (payment.status !== "pending" && payment.status !== "created") {
     throw new BusinessError(ORDER_NOT_PAYABLE);
   }
 
-  const orderRes = await db.query<{
-    id: string;
-    status: string;
-    currency: string;
-    total: string;
-    user_id: string | null;
-  }>(
-    `SELECT id, status, currency, total::text AS total, user_id
-     FROM orders
-     WHERE id = $1
-     FOR UPDATE`,
-    [payment.order_id],
-  );
-  const order = orderRes.rows[0];
-  if (!order) throw new BusinessError(ORDER_NOT_FOUND);
-  if (order.status !== "pending_payment") {
-    throw new BusinessError(ORDER_NOT_PAYABLE);
+  const classification = classifyOrderForConfirmation({
+    status: order.status,
+    expiresAt: order.expires_at,
+    now: nowDate,
+  });
+
+  if (!classification.payable) {
+    return recordLateConfirmation(db, {
+      payment,
+      order,
+      reason: classification.reason,
+      source,
+      input,
+      now,
+    });
   }
 
   if (payment.method_code === "wallet") {
@@ -174,7 +251,103 @@ export async function confirmPayment(
   return {
     paymentId: payment.id,
     orderId: order.id,
+    outcome: "confirmed",
     alreadyConfirmed: false,
+    lateConfirmationId: null,
+  };
+}
+
+async function recordLateConfirmation(
+  db: PoolClient,
+  ctx: {
+    payment: {
+      id: string;
+      order_id: string;
+      status: string;
+      amount_bob: string;
+    };
+    order: { id: string; status: string };
+    reason: LateConfirmationReason;
+    source: LateConfirmationSource;
+    input: ConfirmPaymentInput;
+    now: string;
+  },
+): Promise<ConfirmPaymentResult> {
+  const { payment, order, reason, source, input, now } = ctx;
+
+  const updatedPay = await db.query<{ id: string }>(
+    `UPDATE payments
+     SET status = 'late_confirmed',
+         amount_received = $2::numeric,
+         confirmed_at = $3::timestamptz,
+         raw_confirmation = $4::jsonb,
+         failure_reason = NULL,
+         updated_at = $3::timestamptz
+     WHERE id = $1 AND status IN ('created', 'pending')
+     RETURNING id`,
+    [
+      payment.id,
+      input.amountReceived,
+      now,
+      JSON.stringify(input.rawConfirmation ?? { source: "confirm" }),
+    ],
+  );
+  if (!updatedPay.rows[0]) throw new BusinessError(ORDER_NOT_PAYABLE);
+
+  const correlationId = input.correlationId?.trim() || `payment:${payment.id}`;
+
+  const inserted = await db.query<{ id: string }>(
+    `INSERT INTO payment_late_confirmations (
+       payment_id, order_id, reason, source, correlation_id
+     ) VALUES ($1, $2, $3, $4, $5)
+     RETURNING id::text AS id`,
+    [payment.id, order.id, reason, source, correlationId],
+  );
+  const lateConfirmationId = inserted.rows[0]?.id;
+  if (!lateConfirmationId) throw new BusinessError(INTERNAL_ERROR);
+
+  await db.query(
+    `UPDATE orders
+     SET needs_attention = true, updated_at = $2::timestamptz
+     WHERE id = $1`,
+    [order.id, now],
+  );
+
+  const actorType = auditActorTypeFor(source);
+  const actorUserId = source === "admin_manual" ? input.actorUserId ?? null : null;
+  const ip = source === "admin_manual" ? input.ip ?? null : null;
+
+  await db.query(
+    `INSERT INTO audit_log (
+       actor_type, actor_user_id, action, entity_type, entity_id,
+       before, after, ip, correlation_id
+     ) VALUES (
+       $1, $2, 'payments.late_confirmation.recorded', 'payment', $3,
+       $4::jsonb, $5::jsonb, $6, $7
+     )`,
+    [
+      actorType,
+      actorUserId,
+      payment.id,
+      JSON.stringify({ paymentStatus: payment.status, orderStatus: order.status }),
+      JSON.stringify({
+        lateConfirmationId,
+        orderId: order.id,
+        paymentStatus: "late_confirmed",
+        reason,
+        source,
+      }),
+      ip,
+      correlationId,
+    ],
+  );
+
+  return {
+    paymentId: payment.id,
+    orderId: order.id,
+    outcome: "late_confirmed",
+    alreadyConfirmed: false,
+    lateConfirmationId,
   };
 }
 
@@ -212,5 +385,7 @@ export async function payWithWallet(
     amountReceived: payment.amountExpected,
     rawConfirmation: { method: "wallet" },
     clock: input.clock,
+    source: "wallet",
+    correlationId: input.correlationId,
   });
 }

@@ -363,6 +363,7 @@ CREATE TABLE public.audit_log (
     after jsonb,
     ip inet,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    correlation_id text,
     CONSTRAINT audit_log_actor_type_check CHECK ((actor_type = ANY (ARRAY['user'::text, 'system'::text, 'webhook'::text])))
 );
 
@@ -885,6 +886,32 @@ CREATE TABLE public.page_versions (
 
 
 --
+-- Name: payment_late_confirmations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payment_late_confirmations (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    payment_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    reason text NOT NULL,
+    source text NOT NULL,
+    correlation_id text NOT NULL,
+    status text DEFAULT 'open'::text NOT NULL,
+    resolved_by uuid,
+    resolved_at timestamp with time zone,
+    resolution_note text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_late_discard_note CHECK (((status <> 'resolved_discarded'::text) OR ((resolution_note IS NOT NULL) AND (btrim(resolution_note) <> ''::text)))),
+    CONSTRAINT ck_late_note_len CHECK (((resolution_note IS NULL) OR (char_length(resolution_note) <= 300))),
+    CONSTRAINT ck_late_resolution_consistent CHECK ((((status = 'open'::text) AND (resolved_by IS NULL) AND (resolved_at IS NULL) AND (resolution_note IS NULL)) OR ((status <> 'open'::text) AND (resolved_by IS NOT NULL) AND (resolved_at IS NOT NULL)))),
+    CONSTRAINT payment_late_confirmations_correlation_id_check CHECK ((btrim(correlation_id) <> ''::text)),
+    CONSTRAINT payment_late_confirmations_reason_check CHECK ((reason = ANY (ARRAY['effective_expired'::text, 'order_expired'::text, 'order_cancelled'::text, 'order_not_payable'::text]))),
+    CONSTRAINT payment_late_confirmations_source_check CHECK ((source = ANY (ARRAY['webhook'::text, 'poll'::text, 'admin_manual'::text, 'wallet'::text, 'internal'::text]))),
+    CONSTRAINT payment_late_confirmations_status_check CHECK ((status = ANY (ARRAY['open'::text, 'resolved_fulfilled_manually'::text, 'resolved_refunded_externally'::text, 'resolved_discarded'::text])))
+);
+
+
+--
 -- Name: payment_method_credentials; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -969,8 +996,9 @@ CREATE TABLE public.payments (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_payment_confirmed CHECK (((status <> 'confirmed'::text) OR ((confirmed_at IS NOT NULL) AND (amount_received IS NOT NULL)))),
+    CONSTRAINT ck_payment_late_confirmed CHECK (((status <> 'late_confirmed'::text) OR ((confirmed_at IS NOT NULL) AND (amount_received IS NOT NULL)))),
     CONSTRAINT payments_amount_expected_check CHECK ((amount_expected > (0)::numeric)),
-    CONSTRAINT payments_status_check CHECK ((status = ANY (ARRAY['created'::text, 'pending'::text, 'confirmed'::text, 'failed'::text, 'expired'::text, 'mismatch'::text])))
+    CONSTRAINT payments_status_check CHECK ((status = ANY (ARRAY['created'::text, 'pending'::text, 'confirmed'::text, 'failed'::text, 'expired'::text, 'mismatch'::text, 'late_confirmed'::text])))
 );
 
 
@@ -1930,6 +1958,22 @@ ALTER TABLE ONLY public.page_versions
 
 
 --
+-- Name: payment_late_confirmations payment_late_confirmations_payment_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_late_confirmations
+    ADD CONSTRAINT payment_late_confirmations_payment_id_key UNIQUE (payment_id);
+
+
+--
+-- Name: payment_late_confirmations payment_late_confirmations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_late_confirmations
+    ADD CONSTRAINT payment_late_confirmations_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: payment_method_credentials payment_method_credentials_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2525,6 +2569,13 @@ CREATE INDEX ix_orders_status_time ON public.orders USING btree (status, created
 --
 
 CREATE INDEX ix_orders_user ON public.orders USING btree (user_id, created_at DESC);
+
+
+--
+-- Name: ix_payment_late_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_payment_late_open ON public.payment_late_confirmations USING btree (created_at, id) WHERE (status = 'open'::text);
 
 
 --
@@ -3444,6 +3495,30 @@ ALTER TABLE ONLY public.page_versions
 
 
 --
+-- Name: payment_late_confirmations payment_late_confirmations_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_late_confirmations
+    ADD CONSTRAINT payment_late_confirmations_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id);
+
+
+--
+-- Name: payment_late_confirmations payment_late_confirmations_payment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_late_confirmations
+    ADD CONSTRAINT payment_late_confirmations_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES public.payments(id);
+
+
+--
+-- Name: payment_late_confirmations payment_late_confirmations_resolved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_late_confirmations
+    ADD CONSTRAINT payment_late_confirmations_resolved_by_fkey FOREIGN KEY (resolved_by) REFERENCES public.users(id);
+
+
+--
 -- Name: payment_method_credentials payment_method_credentials_method_code_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3826,4 +3901,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0026'),
     ('0027'),
     ('0028'),
-    ('0029');
+    ('0029'),
+    ('0030');

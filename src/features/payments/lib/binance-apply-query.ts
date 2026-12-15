@@ -1,13 +1,13 @@
 import "server-only";
 import type { PoolClient } from "pg";
-import { ORDER_NOT_FOUND } from "../../../lib/errors/codes";
+import { INTERNAL_ERROR, ORDER_NOT_FOUND } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import {
   type PaymentFailureReason,
 } from "./amount-match";
 import { binanceQueryMatchesUsdExpectation } from "./binance-client";
 import type { BinanceQueryOrderResult } from "./binance-client";
-import { confirmPayment } from "./confirm-payment";
+import { confirmPayment, type ConfirmPaymentResult } from "./confirm-payment";
 import {
   consolePaymentMismatchSink,
   type PaymentMismatchSink,
@@ -15,7 +15,12 @@ import {
 
 export type ApplyBinanceQueryResult =
   | { result: "NOT_YET" }
-  | { result: "MATCH"; alreadyConfirmed: boolean }
+  | {
+      result: "MATCH";
+      alreadyConfirmed: boolean;
+      outcome: ConfirmPaymentResult["outcome"];
+      lateConfirmationId: string | null;
+    }
   | {
       result: "MISMATCH";
       reason: PaymentFailureReason;
@@ -30,9 +35,10 @@ export type ApplyBinanceQueryResult =
  * - `MISMATCH`: `payments.status='mismatch'` + `failure_reason` y
  *   `orders.needs_attention=true` en la MISMA TX del caller. Nunca confirma,
  *   nunca escribe `amount_received`, nunca emite `order.paid`.
- * - `MATCH`: confirma por `confirmPayment` (misma TX).
+ * - `MATCH`: confirma por `confirmPayment` (misma TX); si el pedido no es
+ *   pagable persiste `late_confirmed` y conserva el resultado de negocio.
  *
- * `FOR UPDATE` sobre el pago serializa webhook+poll y un replay converge.
+ * Lock canónico `orders → payments`: el pedido se bloquea antes del pago.
  */
 export async function applyBinanceQueryToPayment(
   db: PoolClient,
@@ -46,6 +52,16 @@ export async function applyBinanceQueryToPayment(
     onMismatch?: PaymentMismatchSink;
   },
 ): Promise<ApplyBinanceQueryResult> {
+  const ref = await db.query<{ order_id: string }>(
+    `SELECT order_id FROM payments WHERE id = $1`,
+    [input.paymentId],
+  );
+  if (!ref.rows[0]) throw new BusinessError(ORDER_NOT_FOUND);
+
+  await db.query(`SELECT id FROM orders WHERE id = $1 FOR UPDATE`, [
+    ref.rows[0].order_id,
+  ]);
+
   const paymentRes = await db.query<{
     id: string;
     order_id: string;
@@ -67,7 +83,25 @@ export async function applyBinanceQueryToPayment(
 
   // Un pago ya confirmado no se reevalúa: la conciliación es manual (fuera de alcance).
   if (payment.status === "confirmed") {
-    return { result: "MATCH", alreadyConfirmed: true };
+    return {
+      result: "MATCH",
+      alreadyConfirmed: true,
+      outcome: "confirmed",
+      lateConfirmationId: null,
+    };
+  }
+  if (payment.status === "late_confirmed") {
+    const late = await db.query<{ id: string }>(
+      `SELECT id::text AS id FROM payment_late_confirmations WHERE payment_id = $1`,
+      [payment.id],
+    );
+    if (!late.rows[0]) throw new BusinessError(INTERNAL_ERROR);
+    return {
+      result: "MATCH",
+      alreadyConfirmed: true,
+      outcome: "late_confirmed",
+      lateConfirmationId: late.rows[0].id,
+    };
   }
 
   const classification = binanceQueryMatchesUsdExpectation({
@@ -121,6 +155,13 @@ export async function applyBinanceQueryToPayment(
     amountReceived: payment.amount_expected,
     rawConfirmation: input.rawConfirmation,
     clock: input.clock,
+    source: input.source,
+    correlationId: input.correlationId,
   });
-  return { result: "MATCH", alreadyConfirmed: confirmed.alreadyConfirmed };
+  return {
+    result: "MATCH",
+    alreadyConfirmed: confirmed.alreadyConfirmed,
+    outcome: confirmed.outcome,
+    lateConfirmationId: confirmed.lateConfirmationId,
+  };
 }

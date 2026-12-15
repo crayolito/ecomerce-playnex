@@ -86,6 +86,7 @@ async function seedPayment(
     method?: string;
     status?: string;
     expiresAt?: string;
+    orderExpiresAt?: string;
     createdAt?: string;
     qrPayload?: string;
   } = {},
@@ -97,9 +98,13 @@ async function seedPayment(
        guest_email, buyer_type, access_token_hash, status, currency,
        subtotal, discount_total, total, expires_at, price_audience, fx_rate_to_bob
      ) VALUES ($1, 'guest', $2, 'pending_payment', 'BOB', 15, 0, 15,
-               now() + interval '20 minutes', 'client', '6.960000')
+               $3::timestamptz, 'client', '6.960000')
      RETURNING id`,
-    [guestEmail, hash],
+    [
+      guestEmail,
+      hash,
+      input.orderExpiresAt ?? new Date(Date.now() + 20 * 60_000).toISOString(),
+    ],
   );
   const orderId = order.rows[0].id;
   const pay = await c.query<{ id: string }>(
@@ -130,7 +135,13 @@ test("pending⇒confirmed: pago, pedido, 1 job y audits de Pagos+Admin", { skip:
     const result = await confirm(depsFor(client, admin), paymentId);
 
     assert.ok(result.ok);
-    assert.deepEqual(result.data, { paymentId, orderId, alreadyConfirmed: false });
+    assert.deepEqual(result.data, {
+      paymentId,
+      orderId,
+      alreadyConfirmed: false,
+      outcome: "confirmed",
+      lateConfirmationId: null,
+    });
     const pay = await client.query<{
       status: string;
       same_amount: boolean;
@@ -175,10 +186,14 @@ test("pending⇒confirmed: pago, pedido, 1 job y audits de Pagos+Admin", { skip:
     // Allowlist: ni email ni monto en el audit de la acción.
     assert.deepEqual(Object.keys(audits.rows[0].after as object).sort(), [
       "alreadyConfirmed",
+      "lateConfirmationId",
       "orderId",
+      "outcome",
     ]);
     assert.deepEqual(Object.keys(audits.rows[1].after as object).sort(), [
       "alreadyConfirmed",
+      "lateConfirmationId",
+      "outcome",
       "status",
     ]);
     for (const row of audits.rows) {
@@ -364,5 +379,71 @@ test("IDOR/BFLA: sin sesión 401, customer/reseller 403, sin mutación", { skip:
       [paymentId],
     );
     assert.equal(pay.rows[0].status, "pending");
+  });
+});
+
+test("confirmación QR tardía devuelve outcome late_confirmed y audita sin montos", { skip: !available }, async () => {
+  await withTestTransaction(await testPool(), async (client) => {
+    const admin = await seedAdmin(client);
+    const past = new Date(Date.now() - 10 * 60_000).toISOString();
+    const { orderId, paymentId } = await seedPayment(client, {
+      expiresAt: past,
+      orderExpiresAt: past,
+    });
+
+    const first = await confirm(depsFor(client, admin), paymentId);
+    assert.ok(first.ok);
+    assert.equal(first.data.paymentId, paymentId);
+    assert.equal(first.data.orderId, orderId);
+    assert.equal(first.data.alreadyConfirmed, false);
+    assert.equal(first.data.outcome, "late_confirmed");
+    assert.ok(first.data.lateConfirmationId);
+
+    const replay = await confirm(depsFor(client, admin), paymentId);
+    assert.ok(replay.ok);
+    assert.equal(replay.data.alreadyConfirmed, true);
+    assert.equal(replay.data.outcome, "late_confirmed");
+    assert.equal(replay.data.lateConfirmationId, first.data.lateConfirmationId);
+
+    const pay = await client.query<{ status: string }>(
+      `SELECT status FROM payments WHERE id = $1`,
+      [paymentId],
+    );
+    assert.equal(pay.rows[0]?.status, "late_confirmed");
+
+    const order = await client.query<{ status: string; needs_attention: boolean }>(
+      `SELECT status, needs_attention FROM orders WHERE id = $1`,
+      [orderId],
+    );
+    assert.equal(order.rows[0]?.status, "pending_payment");
+    assert.equal(order.rows[0]?.needs_attention, true);
+
+    const jobs = await client.query(`SELECT 1 FROM jobs WHERE dedup_key = $1`, [`order.paid:${orderId}`]);
+    assert.equal(jobs.rowCount, 0);
+
+    const adminAudit = await client.query<{ before: unknown; after: Record<string, unknown> }>(
+      `SELECT before, after FROM audit_log
+        WHERE action = 'admin.qr_confirm' AND entity_id = $1
+        ORDER BY id ASC`,
+      [paymentId],
+    );
+    assert.equal(adminAudit.rowCount, 2);
+    assert.equal(adminAudit.rows[0]?.before, null);
+    assert.deepEqual(Object.keys(adminAudit.rows[0]?.after ?? {}).sort(), [
+      "alreadyConfirmed",
+      "lateConfirmationId",
+      "orderId",
+      "outcome",
+    ]);
+    assert.doesNotMatch(JSON.stringify(adminAudit.rows), /amount|guest|@test\.local/i);
+
+    const moneyAudit = await client.query<{ before: unknown; after: unknown; correlation_id: string | null }>(
+      `SELECT before, after, correlation_id FROM audit_log
+        WHERE action = 'payments.late_confirmation.recorded' AND entity_id = $1`,
+      [paymentId],
+    );
+    assert.equal(moneyAudit.rowCount, 1);
+    assert.ok(moneyAudit.rows[0]?.correlation_id);
+    assert.doesNotMatch(JSON.stringify(moneyAudit.rows[0]), /amount|guest|@test\.local/i);
   });
 });

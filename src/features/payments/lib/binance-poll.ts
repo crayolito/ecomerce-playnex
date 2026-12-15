@@ -74,8 +74,11 @@ export async function pollPendingBinancePayments(input: {
         rawConfirmation: { source: "binance_poll", query },
       });
       if (ownsConn) await conn.query("COMMIT");
-      if (applied.result === "MATCH") confirmed += 1;
-      else skipped += 1;
+      if (applied.result === "MATCH" && applied.outcome === "confirmed") {
+        confirmed += 1;
+      } else {
+        skipped += 1;
+      }
     } catch {
       if (ownsConn) {
         try {

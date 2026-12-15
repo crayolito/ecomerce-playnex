@@ -1,6 +1,6 @@
 -- tabla: antifraud_blocked_domains
 
--- generado de db/schema.sql (última migración 0029) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0030) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.antifraud_blocked_domains (
     id uuid DEFAULT uuidv7() NOT NULL,

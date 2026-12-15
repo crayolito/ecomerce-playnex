@@ -2,7 +2,7 @@ import "server-only";
 import type { PoolClient } from "pg";
 import { FORBIDDEN, ORDER_NOT_FOUND } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
-import { confirmPayment } from "./confirm-payment";
+import { confirmPayment, type ConfirmPaymentResult } from "./confirm-payment";
 
 export type QrBobStatus = "pending" | "paid" | "expired" | "unknown";
 
@@ -33,8 +33,18 @@ export class ManualQrBobAdapter implements QrBobPort {
   }
 }
 
+export type AdminQrConfirmResult = {
+  paymentId: string;
+  orderId: string;
+  alreadyConfirmed: boolean;
+  outcome: ConfirmPaymentResult["outcome"];
+  lateConfirmationId: string | null;
+};
+
 /**
- * Admin confirma QR BOB: audit_log + confirm idempotente por payment_id.
+ * Admin confirma QR BOB: confirm idempotente por payment_id con fuente
+ * `admin_manual` y audit `payments.qr_bob.confirm` (allowlist sin montos ni PII).
+ * Sobre pedido no pagable registra `late_confirmed` sin lanzar 409.
  */
 export async function adminConfirmQrBobPayment(
   db: PoolClient,
@@ -42,8 +52,9 @@ export async function adminConfirmQrBobPayment(
     paymentId: string;
     adminUserId: string;
     ip: string | null;
+    correlationId?: string;
   },
-): Promise<{ paymentId: string; orderId: string; alreadyConfirmed: boolean }> {
+): Promise<AdminQrConfirmResult> {
   const pay = await db.query<{
     id: string;
     method_code: string;
@@ -51,7 +62,7 @@ export async function adminConfirmQrBobPayment(
     status: string;
   }>(
     `SELECT id, method_code, amount_expected::text AS amount_expected, status
-     FROM payments WHERE id = $1 FOR UPDATE`,
+     FROM payments WHERE id = $1`,
     [input.paymentId],
   );
   const row = pay.rows[0];
@@ -66,6 +77,11 @@ export async function adminConfirmQrBobPayment(
       confirmedBy: input.adminUserId,
       mode: "manual_v1",
     },
+    source: "admin_manual",
+    correlationId: input.correlationId ?? `qr-bob:${row.id}`,
+    actorType: "user",
+    actorUserId: input.adminUserId,
+    ip: input.ip,
   });
 
   await db.query(
@@ -76,8 +92,10 @@ export async function adminConfirmQrBobPayment(
       row.id,
       JSON.stringify({ status: row.status }),
       JSON.stringify({
-        status: "confirmed",
+        status: result.outcome === "late_confirmed" ? "late_confirmed" : "confirmed",
+        outcome: result.outcome,
         alreadyConfirmed: result.alreadyConfirmed,
+        lateConfirmationId: result.lateConfirmationId,
       }),
       input.ip,
     ],

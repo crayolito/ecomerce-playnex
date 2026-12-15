@@ -14,6 +14,8 @@ export type QrConfirmResult = {
   paymentId: string;
   orderId: string;
   alreadyConfirmed: boolean;
+  outcome: "confirmed" | "late_confirmed";
+  lateConfirmationId: string | null;
 };
 
 export type QrConfirmPort<Client> = {

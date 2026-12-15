@@ -9,12 +9,23 @@ export type ExpireOrderResult =
 
 /**
  * Expira condicional: solo `pending_payment` → `expired` + libera stock.
- * No-op si ya paid/otro estado (carrera vs Pagos).
+ * Lee y decide bajo `orders FOR UPDATE` (orden global orders → stock_units),
+ * así la carrera contra confirmación se serializa sin depender del timing.
  */
 export async function expireOrder(
   db: Queryable,
   orderId: string,
 ): Promise<ExpireOrderResult> {
+  const current = await db.query<{ status: string }>(
+    `SELECT status FROM orders WHERE id = $1 FOR UPDATE`,
+    [orderId],
+  );
+  const row = current.rows[0];
+  if (!row) return { expired: false, reason: "not_found" };
+  if (row.status !== "pending_payment") {
+    return { expired: false, reason: "not_pending" };
+  }
+
   const updated = await db.query<{ id: string }>(
     `UPDATE orders
      SET status = 'expired', updated_at = now()
@@ -23,14 +34,7 @@ export async function expireOrder(
     [orderId],
   );
   if (!updated.rows[0]) {
-    const exists = await db.query<{ status: string }>(
-      `SELECT status FROM orders WHERE id = $1`,
-      [orderId],
-    );
-    return {
-      expired: false,
-      reason: exists.rows[0] ? "not_pending" : "not_found",
-    };
+    return { expired: false, reason: "not_pending" };
   }
   const releasedStock = await releaseStockForOrder({ db, orderId });
   return { expired: true, orderId, releasedStock };

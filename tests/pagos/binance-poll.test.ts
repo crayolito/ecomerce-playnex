@@ -11,6 +11,7 @@ import {
   isHappyPathAvailable,
   openHarnessPool,
   resolveTestDatabaseUrl,
+  withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
 import type { BinanceQueryOrderResult } from "../../src/features/payments/lib/binance-client.ts";
 import { pollPendingBinancePayments } from "../../src/features/payments/lib/binance-poll.ts";
@@ -189,5 +190,67 @@ test(
       [seeded.paymentId],
     );
     assert.equal(payment.rows[0].status, "pending");
+  },
+);
+
+test(
+  "poll con pago tardío cuenta skipped, no confirmed",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (client) => {
+      await client.query(
+        `UPDATE payments SET status = 'expired', updated_at = now()
+          WHERE method_code = 'binance_pay' AND status = 'pending'`,
+      );
+      const hash = createHash("sha256").update(randomUUID()).digest();
+      const order = await client.query<{ id: string }>(
+        `INSERT INTO orders (
+           user_id, guest_email, buyer_type, access_token_hash, status,
+           currency, subtotal, discount_total, total, expires_at,
+           price_audience, fx_rate_to_bob
+         ) VALUES (
+           NULL, $1, 'guest', $2, 'pending_payment',
+           'USD', '10.00'::numeric, 0, '10.00'::numeric, now() - interval '10 minutes',
+           'client', '6.960000'
+         ) RETURNING id`,
+        [`poll-late-${randomUUID().slice(0, 8)}@example.com`, hash],
+      );
+      const orderId = order.rows[0].id;
+      const providerRef = `prepay-${randomUUID()}`;
+      const payment = await client.query<{ id: string }>(
+        `INSERT INTO payments (
+           order_id, method_code, status, currency, amount_expected, amount_bob, provider_ref
+         ) VALUES (
+           $1, 'binance_pay', 'pending', 'USD', '10.00000000'::numeric, '69.60'::numeric, $2
+         ) RETURNING id`,
+        [orderId, providerRef],
+      );
+      const paymentId = payment.rows[0].id;
+
+      // Wrapper sin `connect`: el poll no abre TX propia y hereda la del test (ROLLBACK).
+      const dbInTx = {
+        query: (text: string, params?: unknown[]) => client.query(text, params),
+      };
+      const result = await pollPendingBinancePayments({
+        db: dbInTx as unknown as Pool,
+        env: FAKE_ENV,
+        queryOrder: async () => queryOf(),
+      });
+
+      assert.deepEqual(result, { scanned: 1, confirmed: 0, skipped: 1 });
+      const row = await client.query<{ status: string }>(
+        `SELECT status FROM payments WHERE id = $1`,
+        [paymentId],
+      );
+      assert.equal(row.rows[0]?.status, "late_confirmed");
+      const late = await client.query<{ status: string; source: string }>(
+        `SELECT status, source FROM payment_late_confirmations WHERE payment_id = $1`,
+        [paymentId],
+      );
+      assert.deepEqual(late.rows[0], { status: "open", source: "poll" });
+      const jobs = await client.query(`SELECT 1 FROM jobs WHERE dedup_key = $1`, [`order.paid:${orderId}`]);
+      assert.equal(jobs.rowCount, 0);
+    });
   },
 );
