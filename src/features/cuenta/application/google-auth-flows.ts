@@ -49,8 +49,13 @@ function isActive(user: UserRow | null): user is UserRow {
   );
 }
 
-export function logCallbackFailure(reason: string, ip: string | null, userId: string | null): void {
-  const correlationId = newCorrelationId();
+export function logCallbackFailure(
+  reason: string,
+  ip: string | null,
+  userId: string | null,
+  correlationIdInput?: string | null,
+): void {
+  const correlationId = correlationIdInput ?? newCorrelationId();
   console.info(
     JSON.stringify({
       level: "security",
@@ -106,12 +111,12 @@ export async function loginExistingIdentity(
 ): Promise<CompleteGoogleAuthResult> {
   const user = await selectUserById(client, identity.user_id);
   if (!isActive(user)) {
-    logCallbackFailure("identity_user_inactive", input.ip, identity.user_id);
+    logCallbackFailure("identity_user_inactive", input.ip, identity.user_id, input.correlationId ?? null);
     throw new BusinessError(OAUTH_FAILED);
   }
 
   if (input.intent === "link" && input.sessionUserId !== user.id) {
-    logCallbackFailure("identity_owned_by_other_user", input.ip, user.id);
+    logCallbackFailure("identity_owned_by_other_user", input.ip, user.id, input.correlationId ?? null);
     throw new BusinessError(OAUTH_FAILED);
   }
 
@@ -177,19 +182,19 @@ export async function linkToSessionUser(
 ): Promise<CompleteGoogleAuthResult> {
   const sessionUserId = input.sessionUserId;
   if (!sessionUserId) {
-    logCallbackFailure("link_without_session", input.ip, null);
+    logCallbackFailure("link_without_session", input.ip, null, input.correlationId ?? null);
     throw new BusinessError(UNAUTHENTICATED);
   }
   const user = await selectUserById(client, sessionUserId);
   if (!isActive(user)) {
-    logCallbackFailure("link_user_inactive", input.ip, sessionUserId);
+    logCallbackFailure("link_user_inactive", input.ip, sessionUserId, input.correlationId ?? null);
     throw new BusinessError(OAUTH_FAILED);
   }
   if (
     normalizeEmail(user.email) !== normalizeEmail(input.claims.email) ||
     user.email_verified_at == null
   ) {
-    logCallbackFailure("link_email_mismatch", input.ip, user.id);
+    logCallbackFailure("link_email_mismatch", input.ip, user.id, input.correlationId ?? null);
     throw new BusinessError(GOOGLE_EMAIL_MISMATCH);
   }
 
@@ -203,7 +208,7 @@ export async function linkToSessionUser(
         redirectTo: "/cuenta/ajustes",
       };
     }
-    logCallbackFailure("user_already_has_identity", input.ip, user.id);
+    logCallbackFailure("user_already_has_identity", input.ip, user.id, input.correlationId ?? null);
     throw new BusinessError(OAUTH_FAILED);
   }
 
@@ -349,7 +354,7 @@ export async function registerAndLogin(
   const created = inserted.rows[0];
   if (!created) {
     // Carrera perdida: el alta es de otra identidad. AC-LINK-7 la rechaza.
-    logCallbackFailure("registration_race_lost", input.ip, null);
+    logCallbackFailure("registration_race_lost", input.ip, null, input.correlationId ?? null);
     throw new BusinessError(OAUTH_FAILED);
   }
   const identityId = await insertIdentity(client, created.id, input.claims);

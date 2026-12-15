@@ -5,6 +5,7 @@ import {
   toProblemResponseForRequest,
   withRequestCorrelation,
 } from "../../../../../lib/errors/route-response";
+import { requestIdsFromRequest } from "../../../../../lib/errors/correlation";
 import { confirmEmailVerification } from "../../../../../features/cuenta/application/email-verification";
 
 export const runtime = "nodejs";
@@ -39,7 +40,11 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   try {
-    const result = await confirmEmailVerification({ token: token.trim(), ip });
+    const result = await confirmEmailVerification({
+      token: token.trim(),
+      ip,
+      correlationId: requestIdsFromRequest(req).correlationId,
+    });
     return withRequestCorrelation(
       Response.json(
         { data: result },

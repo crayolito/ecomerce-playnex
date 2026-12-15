@@ -40,10 +40,10 @@ function logInternal(event: string, error: unknown): void {
  * `TOKEN_INVALID` (inexistente/vencido/usado/invalidado).
  */
 export async function confirmEmailVerification(
-  input: { token: string; ip: string | null },
+  input: { token: string; ip: string | null; correlationId?: string | null },
   deps: EmailVerificationDeps = {},
 ): Promise<{ emailVerifiedAt: string }> {
-  const correlationId = newCorrelationId();
+  const correlationId = input.correlationId ?? newCorrelationId();
   const pool = deps.pool ?? getPool();
   const clock = deps.clock ?? systemClock;
   const now = clock.now();
@@ -113,10 +113,10 @@ export async function confirmEmailVerification(
  * del body—, invalida el token anterior y envía post-commit.
  */
 export async function resendEmailVerification(
-  input: { userId: string; ip: string | null },
+  input: { userId: string; ip: string | null; correlationId?: string | null },
   deps: EmailVerificationDeps = {},
 ): Promise<{ alreadyVerified: boolean }> {
-  const correlationId = newCorrelationId();
+  const correlationId = input.correlationId ?? newCorrelationId();
   const pool = deps.pool ?? getPool();
   const clock = deps.clock ?? systemClock;
   const emailPort = deps.emailPort ?? getTransactionalEmailPort();

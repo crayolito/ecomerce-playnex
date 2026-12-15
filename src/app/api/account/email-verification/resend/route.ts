@@ -53,7 +53,11 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   try {
-    const result = await resendEmailVerification({ userId: session.userId, ip });
+    const result = await resendEmailVerification({
+      userId: session.userId,
+      ip,
+      correlationId: requestIdsFromRequest(req).correlationId,
+    });
     return jsonNoStore(req, { data: result });
   } catch (error) {
     return toProblemResponseForRequest({

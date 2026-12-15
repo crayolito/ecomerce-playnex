@@ -1,7 +1,11 @@
 import { requireCronBearer } from "../../../../../lib/auth/cron-auth";
 import { getPool } from "../../../../../lib/db/pool";
-import { BusinessError, toProblemResponse } from "../../../../../lib/errors/problem";
-import { newCorrelationId } from "../../../../../lib/errors/correlation";
+import { BusinessError } from "../../../../../lib/errors/problem";
+import { requestIdsFromRequest } from "../../../../../lib/errors/correlation";
+import {
+  toProblemResponseForRequest,
+  withRequestCorrelation,
+} from "../../../../../lib/errors/route-response";
 import { internalFailure } from "../../../../../lib/errors/internal-failure";
 import { startTickRun } from "../../../../../lib/ops/tick-run-log";
 import { runFulfillmentTick } from "../../../../../features/entrega/infra/tick";
@@ -23,7 +27,7 @@ export async function POST(req: Request): Promise<Response> {
   const denied = requireCronBearer(req, INSTANCE);
   if (denied) return denied;
 
-  const correlationId = newCorrelationId();
+  const correlationId = requestIdsFromRequest(req).correlationId;
   const run = startTickRun({ tick: TICK, correlationId });
   try {
     const result = await runFulfillmentTick({
@@ -33,7 +37,10 @@ export async function POST(req: Request): Promise<Response> {
     });
     if (!result.locked) {
       run.finish();
-      return Response.json({ skipped: "locked" }, { status: 200 });
+      return withRequestCorrelation(
+        Response.json({ skipped: "locked" }, { status: 200 }),
+        req,
+      );
     }
     // Kick inmediato post-release: los intents recién creados se ejecutan YA
     // (sin esperar el cron del tick de proveedor). El lock de proveedor hace
@@ -51,12 +58,20 @@ export async function POST(req: Request): Promise<Response> {
       }
     }
     run.finish({ ...result, providerKicks });
-    return Response.json({ data: { ...result, providerKicks } }, { status: 200 });
+    return withRequestCorrelation(
+      Response.json({ data: { ...result, providerKicks } }, { status: 200 }),
+      req,
+    );
   } catch (err) {
     run.fail(err);
     if (err instanceof BusinessError) {
-      return toProblemResponse(err, { instance: INSTANCE });
+      return toProblemResponseForRequest({
+        error: err,
+        request: req,
+        instance: INSTANCE,
+        event: "internal_tick_failed",
+      });
     }
-    return internalFailure(INSTANCE, "internal_tick_failed", err);
+    return internalFailure(INSTANCE, "internal_tick_failed", err, req);
   }
 }

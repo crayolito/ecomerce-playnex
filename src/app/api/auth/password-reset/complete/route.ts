@@ -6,6 +6,7 @@ import {
   toProblemResponseForRequest,
   withRequestCorrelation,
 } from "../../../../../lib/errors/route-response";
+import { requestIdsFromRequest } from "../../../../../lib/errors/correlation";
 import { completePasswordReset } from "../../../../../features/cuenta/application/password-reset";
 import { setSessionCookie } from "../../../../../lib/session/cookie";
 
@@ -57,6 +58,7 @@ export async function POST(req: Request): Promise<Response> {
         newPassword: parsed.data.newPassword,
         ip,
         fingerprintHeader,
+        correlationId: requestIdsFromRequest(req).correlationId,
       },
       {},
     );

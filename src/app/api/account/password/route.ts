@@ -88,6 +88,7 @@ export async function POST(req: Request): Promise<Response> {
       newPassword: parsed.data.newPassword,
       keepTokenHash: hashOpaqueToken(plaintext),
       ip,
+      correlationId: requestIdsFromRequest(req).correlationId,
     });
     return withRequestCorrelation(
       Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } }),

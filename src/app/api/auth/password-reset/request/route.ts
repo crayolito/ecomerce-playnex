@@ -6,6 +6,7 @@ import {
   toProblemResponseForRequest,
   withRequestCorrelation,
 } from "../../../../../lib/errors/route-response";
+import { requestIdsFromRequest } from "../../../../../lib/errors/correlation";
 import { requestPasswordReset } from "../../../../../features/cuenta/application/password-reset";
 
 export const runtime = "nodejs";
@@ -48,7 +49,11 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   try {
-    await requestPasswordReset({ ...parsed.data, ip });
+    await requestPasswordReset({
+      ...parsed.data,
+      ip,
+      correlationId: requestIdsFromRequest(req).correlationId,
+    });
     return withRequestCorrelation(
       Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } }),
       req,

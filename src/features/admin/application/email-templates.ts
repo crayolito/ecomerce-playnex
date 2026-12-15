@@ -382,7 +382,7 @@ async function auditTestSendFailure(
       eventId: input.eventId,
       userId: input.userId,
       ip: input.ip,
-      correlationId: input.correlationId ?? error.correlationId,
+      correlationId: input.correlationId,
       result: "failed",
       code: error.code,
     });

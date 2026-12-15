@@ -5,8 +5,12 @@ import {
   releaseAdvisoryLock,
   tryAcquireAdvisoryLock,
 } from "../../../../../lib/db/advisory-lock";
-import { BusinessError, toProblemResponse } from "../../../../../lib/errors/problem";
-import { newCorrelationId } from "../../../../../lib/errors/correlation";
+import { BusinessError } from "../../../../../lib/errors/problem";
+import { requestIdsFromRequest } from "../../../../../lib/errors/correlation";
+import {
+  toProblemResponseForRequest,
+  withRequestCorrelation,
+} from "../../../../../lib/errors/route-response";
 import { internalFailure } from "../../../../../lib/errors/internal-failure";
 import { startTickRun } from "../../../../../lib/ops/tick-run-log";
 import { runEmailTick } from "../../../../../features/checkout/lib/email/email-tick";
@@ -34,14 +38,20 @@ export async function POST(req: Request): Promise<Response> {
   const denied = requireCronBearer(req, INSTANCE);
   if (denied) return denied;
 
-  const run = startTickRun({ tick: TICK, correlationId: newCorrelationId() });
+  const run = startTickRun({
+    tick: TICK,
+    correlationId: requestIdsFromRequest(req).correlationId,
+  });
   let client: PoolClient | null = null;
   try {
     client = await getPool().connect();
     const acquired = await tryAcquireAdvisoryLock(client, EMAIL_TICK_LOCK_KEY);
     if (!acquired) {
       run.finish();
-      return Response.json({ skipped: "locked" }, { status: 200 });
+      return withRequestCorrelation(
+        Response.json({ skipped: "locked" }, { status: 200 }),
+        req,
+      );
     }
 
     const result = await runEmailTick({
@@ -50,13 +60,21 @@ export async function POST(req: Request): Promise<Response> {
       workerId: "email-tick",
     });
     run.finish(result);
-    return Response.json({ data: result }, { status: 200 });
+    return withRequestCorrelation(
+      Response.json({ data: result }, { status: 200 }),
+      req,
+    );
   } catch (err) {
     run.fail(err);
     if (err instanceof BusinessError) {
-      return toProblemResponse(err, { instance: INSTANCE });
+      return toProblemResponseForRequest({
+        error: err,
+        request: req,
+        instance: INSTANCE,
+        event: "internal_tick_failed",
+      });
     }
-    return internalFailure(INSTANCE, "internal_tick_failed", err);
+    return internalFailure(INSTANCE, "internal_tick_failed", err, req);
   } finally {
     if (client) {
       try {

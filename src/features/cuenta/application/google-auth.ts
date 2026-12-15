@@ -112,7 +112,7 @@ export async function completeGoogleAuth(
         user.anonymized_at != null ||
         user.status !== "active")
     ) {
-      logCallbackFailure("user_inactive", input.ip, user.id);
+      logCallbackFailure("user_inactive", input.ip, user.id, input.correlationId ?? null);
       throw new BusinessError(OAUTH_FAILED);
     }
     if (user === null) {
@@ -132,7 +132,7 @@ export async function completeGoogleAuth(
       error !== null &&
       (error as { code?: unknown }).code === "23505"
     ) {
-      logCallbackFailure("identity_unique_conflict", input.ip, null);
+      logCallbackFailure("identity_unique_conflict", input.ip, null, input.correlationId ?? null);
       throw new BusinessError(OAUTH_FAILED);
     }
     throw error;
