@@ -196,3 +196,36 @@ escrito /root/proyectos/ecommerce.wt/hardening-datos/.sdd/receipt.json
   > si a los 3
 
   Respuestas del dev a las 3 preguntas abiertas de L4: (1) S8 se adopta la recomendación A/B (backup gestionado o `pg_dump` cifrado off-site con prueba de restauración antes del go-live, sujeto a credenciales del dev); (2) se aprueba este documento y se pasa a implementar T1–T8 (zona sensible ya cubierta por este doc); (3) el orden de integración con `hardening-observabilidad` se resuelve en fila: si observabilidad mergea primero, esta feature renumera 0032–0035 acá antes de integrar. `Aprobado por dev` se sella por `sdd-gate approve` con la cita textual del dev.
+
+- **L6 (2026-12-15, T1):** implementado S1 en `db/migrations/0031_hardening_datos_page_versions_append_only.sql` (función `forbid_page_version_mutation()` + trigger `trg_page_versions_append_only`; `DELETE` siempre rechazado; identidad inmutable; `draft→draft`/`published`/`archived`; `published→archived` sin otros cambios; `archived` inmutable; `down` reversible sin datos). Dump `db/schema.sql` y `.cursor/skills/database/schema/**` regenerados; prueba nueva `tests/home-editable/page-versions-append-only.test.ts` (4/4 verde: estático, rechazos PG, transiciones válidas, idempotencia sin tocar filas). `test:home-editable` 87/87 verde; recibo **26/26** gates (incluye build; en local requirió `NEXT_PUBLIC_APP_URL=https://playnexstore.com` en el entorno porque `.env.local` apunta a localhost y el guard de build lo rechaza; no se tocó `.env.local`). Commit de unidad `1cec406` (tree `1f74acc2f6a2`). Las 576 líneas stageadas incluyen los 57 archivos generados del índice de esquema (solo cambia el encabezado de versión 0029→0031 + el trigger de `page_versions`); el código authored real es migración + test (~330 líneas).
+
+=== RECIBO SDD ===
+tree 1f74acc2f6a28ef47fd3db677c4a4967bc23890b
+head 0d381a1c6056927823fd23c8e73bc394ca95333d
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+==================
