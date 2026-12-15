@@ -7,6 +7,7 @@ import {
 } from "../../../../../../lib/errors/route-response";
 import { withTransaction } from "../../../../../../lib/db/with-transaction";
 import { getSession } from "../../../../../../lib/session/get-session";
+import { requestIdsFromRequest } from "../../../../../../lib/errors/correlation";
 import { requestRefund } from "../../../../../../features/chat/application/request-refund";
 import { createPaymentRefundPort } from "../../../../../../features/chat/infra/payment-refund-adapter";
 import type { ChatViewer } from "../../../../../../features/chat/domain/types";
@@ -76,6 +77,7 @@ export async function POST(
         guestWhatsapp: parsed.data.guestWhatsapp,
         viewer,
         port: createPaymentRefundPort(client, createAntifraudOrderReleasePort()),
+        correlationId: requestIdsFromRequest(req).correlationId,
       }),
     );
     return withRequestCorrelation(

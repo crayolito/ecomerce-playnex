@@ -22,6 +22,7 @@ export async function releaseFailedItemStock(
     reason: string;
     actorUserId: string;
     ip: string | null;
+    correlationId?: string | null;
   },
 ): Promise<ReleaseStockResult> {
   const reason = input.reason.trim();
@@ -46,6 +47,7 @@ export async function releaseFailedItemStock(
     entityId: item.id,
     after: { units, reason },
     ip: input.ip,
+    correlationId: input.correlationId ?? null,
   });
 
   return { orderId: item.orderId, itemId: item.id, units };

@@ -81,6 +81,7 @@ async function audit(
     before?: unknown;
     after?: unknown;
     ip: string | null;
+    correlationId?: string | null;
   },
 ): Promise<void> {
   await insertAudit(client, {
@@ -92,6 +93,7 @@ async function audit(
     before: input.before,
     after: input.after,
     ip: input.ip,
+    correlationId: input.correlationId ?? null,
   });
 }
 
@@ -131,6 +133,7 @@ export async function loginExistingIdentity(
       before: { emailVerified: identity.email_verified },
       after: { emailVerified: input.claims.emailVerified },
       ip: input.ip,
+      correlationId: input.correlationId ?? null,
     });
   }
 
@@ -158,6 +161,7 @@ export async function loginExistingIdentity(
     entityId: user.id,
     after: { provider: "google" },
     ip: input.ip,
+    correlationId: input.correlationId ?? null,
   });
   return {
     userId: user.id,
@@ -211,6 +215,7 @@ export async function linkToSessionUser(
     entityId: identityId,
     after: { provider: "google", emailVerified: true },
     ip: input.ip,
+    correlationId: input.correlationId ?? null,
   });
   return {
     userId: user.id,
@@ -234,6 +239,7 @@ export async function attachAndLogin(
     entityId: identityId,
     after: { provider: "google", emailVerified: true },
     ip: input.ip,
+    correlationId: input.correlationId ?? null,
   });
   const rotated = await rotateSessionInTransaction({
     userId: user.id,
@@ -250,6 +256,7 @@ export async function attachAndLogin(
     entityId: user.id,
     after: { provider: "google" },
     ip: input.ip,
+    correlationId: input.correlationId ?? null,
   });
   return {
     userId: user.id,
@@ -298,6 +305,7 @@ export async function replaceUnverifiedAndLogin(
     before: { emailVerified: false, hadPassword: true },
     after: { emailVerified: true, hadPassword: false, identityId },
     ip: input.ip,
+    correlationId: input.correlationId ?? null,
   });
   const rotated = await rotateSessionInTransaction({
     userId: user.id,
@@ -314,6 +322,7 @@ export async function replaceUnverifiedAndLogin(
     entityId: user.id,
     after: { provider: "google" },
     ip: input.ip,
+    correlationId: input.correlationId ?? null,
   });
   return {
     userId: user.id,
@@ -351,6 +360,7 @@ export async function registerAndLogin(
     entityId: created.id,
     after: { provider: "google", emailVerified: true, identityId },
     ip: input.ip,
+    correlationId: input.correlationId ?? null,
   });
   const rotated = await rotateSessionInTransaction({
     userId: created.id,
@@ -367,6 +377,7 @@ export async function registerAndLogin(
     entityId: created.id,
     after: { provider: "google" },
     ip: input.ip,
+    correlationId: input.correlationId ?? null,
   });
   return {
     userId: created.id,

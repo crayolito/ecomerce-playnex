@@ -21,6 +21,7 @@ export async function retryFailedItemAction(
         itemId: input.itemId,
         actorUserId: actor.userId,
         ip,
+        correlationId: actor.correlationId,
       }),
   });
 }

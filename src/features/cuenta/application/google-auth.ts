@@ -144,6 +144,7 @@ export type UnlinkGoogleInput = {
   currentPassword: string;
   keepTokenHash: Buffer;
   ip: string | null;
+  correlationId?: string | null;
 };
 
 export type UnlinkGoogleDeps = {
@@ -186,7 +187,7 @@ export async function unlinkGoogle(
   if (!(await verify(input.currentPassword, currentHash))) {
     logSecurityEvent({
       type: "authz_denied",
-      correlationId: newCorrelationId(),
+      correlationId: input.correlationId ?? newCorrelationId(),
       userId: input.userId,
       ip: input.ip,
       outcome: "denied",
@@ -214,12 +215,13 @@ export async function unlinkGoogle(
       entityId: identity.id,
       before: { provider: "google" },
       ip: input.ip,
+      correlationId: input.correlationId ?? null,
     });
   });
 
   logSecurityEvent({
     type: "google_unlinked",
-    correlationId: newCorrelationId(),
+    correlationId: input.correlationId ?? newCorrelationId(),
     userId: input.userId,
     ip: input.ip,
   });

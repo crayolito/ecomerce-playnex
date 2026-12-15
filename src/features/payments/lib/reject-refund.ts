@@ -29,6 +29,7 @@ export async function rejectRefundRequest(
     actorUserId: string;
     reason: string;
     ip: string | null;
+    correlationId?: string | null;
   },
 ): Promise<RejectRefundResult> {
   const pre = await db.query<{ order_id: string }>(
@@ -98,16 +99,19 @@ export async function rejectRefundRequest(
     throw new BusinessError(REFUND_ALREADY_PROCESSED);
   }
 
+  const correlationId =
+    typeof input.correlationId === "string" ? input.correlationId.trim() || null : null;
   await db.query(
     `INSERT INTO audit_log (
-       actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip
-     ) VALUES ('user', $1, 'refund.reject', 'refund', $2, $3::jsonb, $4::jsonb, $5)`,
+       actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, correlation_id
+     ) VALUES ('user', $1, 'refund.reject', 'refund', $2, $3::jsonb, $4::jsonb, $5, $6)`,
     [
       input.actorUserId,
       refund.id,
       JSON.stringify({ status }),
       JSON.stringify({ status: "rejected", reason: input.reason.trim() }),
       input.ip,
+      correlationId,
     ],
   );
 

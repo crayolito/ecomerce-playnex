@@ -54,6 +54,7 @@ export function approveRefundToWallet(
         actorUserId: actor.userId,
         destination: "wallet",
         ip,
+        correlationId: actor.correlationId ?? null,
       });
       return {
         entityId: result.refundId,
@@ -90,6 +91,7 @@ export function approveRefundToOriginalMethod(
         destination: "original_method",
         externalRef: input.externalRef ?? null,
         ip,
+        correlationId: actor.correlationId ?? null,
       });
       return {
         entityId: result.refundId,
@@ -124,6 +126,7 @@ export function adminMarkRefundDone(
         adminUserId: actor.userId,
         externalRef: input.externalRef,
         ip,
+        correlationId: actor.correlationId ?? null,
       });
       return {
         entityId: result.refundId,

@@ -126,6 +126,7 @@ export async function handleVemperWebhook(
       entityType: "provider_order",
       entityId: intent.id,
       after: { via: "webhook", provider: intent.provider },
+      correlationId: deps.correlationId,
     });
     await markProcessed(deps.db, externalOrderId, eventType, null);
     return { outcome: "stored", eventType, orderStatus: "failed", deliveryId: null };

@@ -125,7 +125,7 @@ export async function rollbackPaymentQrVersion(
       throw new BusinessError(PAYMENT_QR_INVALID, verified.reason);
     }
 
-    const correlationId = newCorrelationId();
+    const correlationId = ctx.correlationId ?? newCorrelationId();
     const client = await deps.pool.connect();
     let dto: PaymentQrVersionDTO;
     try {
@@ -203,6 +203,7 @@ export async function rollbackPaymentQrVersion(
           },
           ip: ctx.ip,
           nowIso: ctx.at,
+          correlationId,
         });
 
         await insertEmailJob(client, {

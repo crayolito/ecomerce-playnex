@@ -9,7 +9,7 @@ import {
   VEMPER_SIGNATURE_HEADER,
 } from "../../../../features/vemper/domain/webhook-signature";
 import { handleVemperWebhook } from "../../../../features/vemper/application/handle-webhook";
-import { newCorrelationId } from "../../../../lib/errors/correlation";
+import { requestIdsFromRequest } from "../../../../lib/errors/correlation";
 import { consoleSecuritySink } from "../../../../lib/log/security-event";
 
 export const runtime = "nodejs";
@@ -67,7 +67,7 @@ export async function POST(req: Request): Promise<Response> {
 
   try {
     const result = await handleVemperWebhook(
-      { db: getPool(), correlationId: newCorrelationId() },
+      { db: getPool(), correlationId: requestIdsFromRequest(req).correlationId },
       { rawBody },
     );
     return Response.json({ data: result }, { status: 200 });

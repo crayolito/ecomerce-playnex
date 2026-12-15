@@ -17,6 +17,7 @@ import { withTransaction } from "../../../lib/db/with-transaction";
 import { consoleSecuritySink } from "../../../lib/log/security-event";
 import { checkRateLimit, type Clock } from "../../../lib/rate-limit/memory-rate-limit";
 import { getSession } from "../../../lib/session/get-session";
+import { resolveRequestIdsFromHeaders } from "../../../lib/errors/correlation";
 import type { SessionDTO } from "../../../lib/session/types";
 
 /** Rate limit de las acciones admin de Entrega (por acción y por admin). */
@@ -33,7 +34,7 @@ type ActionSpec<S extends z.ZodType, T> = {
   work: (
     client: PoolClient,
     input: z.output<S>,
-    actor: { userId: string },
+    actor: { userId: string; correlationId: string | null },
     ip: string | null,
   ) => Promise<T>;
 };
@@ -125,7 +126,11 @@ export async function runEntregaAdminAction<S extends z.ZodType, T>(
   spec: ActionSpec<S, T>,
 ): Promise<ActionResult<T>> {
   try {
-    const ip = sanitizeIp((await headers()).get("x-forwarded-for"));
+    const requestHeaders = await headers();
+    const ip = sanitizeIp(requestHeaders.get("x-forwarded-for"));
+    const { correlationId } = resolveRequestIdsFromHeaders((name) =>
+      requestHeaders.get(name),
+    );
     const session = await requireAdmin(spec.action, ip);
     const limit = checkRateLimit({
       key: rateLimitKeyFor(spec, session.userId),
@@ -147,7 +152,7 @@ export async function runEntregaAdminAction<S extends z.ZodType, T>(
     if (!parsed.success) throw toValidationError(parsed.error);
 
     const data = await withTransaction((client) =>
-      spec.work(client, parsed.data, { userId: session.userId }, ip),
+      spec.work(client, parsed.data, { userId: session.userId, correlationId }, ip),
     );
     return { ok: true, data };
   } catch (error) {

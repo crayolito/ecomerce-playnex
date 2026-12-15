@@ -136,7 +136,7 @@ export async function attachPaymentQrVersion(
     if (!imageFieldCheck.ok) throw new BusinessError(PAYMENT_QR_INVALID, imageFieldCheck.code);
 
     const sha256Hex = input.sha256.toLowerCase();
-    const correlationId = newCorrelationId();
+    const correlationId = ctx.correlationId ?? newCorrelationId();
 
     const client = await deps.pool.connect();
     let dto: PaymentQrVersionDTO;
@@ -187,6 +187,7 @@ export async function attachPaymentQrVersion(
           },
           ip: ctx.ip,
           nowIso: ctx.at,
+          correlationId,
         });
 
         await insertEmailJob(client, {

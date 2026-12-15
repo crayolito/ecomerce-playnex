@@ -26,6 +26,7 @@ export async function releaseFailedItemStockAction(
         reason: input.reason,
         actorUserId: actor.userId,
         ip,
+        correlationId: actor.correlationId,
       }),
   });
 }

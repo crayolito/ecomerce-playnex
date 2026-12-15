@@ -186,6 +186,7 @@ export async function GET(req: Request): Promise<Response> {
   }
 
   try {
+    const requestIds = requestIdsFromRequest(req);
     const result = await completeGoogleAuth({
       claims,
       intent: payload.intent,
@@ -193,11 +194,12 @@ export async function GET(req: Request): Promise<Response> {
       existingToken,
       ip,
       returnTo: payload.returnTo,
+      correlationId: requestIds.correlationId,
     });
     if (result.setCookie) await setSessionCookie(result.setCookie.value);
     logSecurityEvent({
       type: "oauth_login",
-      correlationId: requestIdsFromRequest(req).correlationId,
+      correlationId: requestIds.correlationId,
       userId: result.userId,
       ip,
     });

@@ -125,7 +125,7 @@ export async function publishPaymentQrVersion(
       throw new BusinessError(PAYMENT_QR_INVALID, verified.reason);
     }
 
-    const correlationId = newCorrelationId();
+    const correlationId = ctx.correlationId ?? newCorrelationId();
     const client = await deps.pool.connect();
     let dto: PaymentQrVersionDTO;
     try {
@@ -193,6 +193,7 @@ export async function publishPaymentQrVersion(
           },
           ip: ctx.ip,
           nowIso: ctx.at,
+          correlationId,
         });
 
         await insertEmailJob(client, {

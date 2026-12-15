@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { getPool } from "../../../lib/db/pool";
 import { consoleSecuritySink } from "../../../lib/log/security-event";
 import { getSessionContext } from "../../../lib/session/get-session";
+import { getCurrentRequestIds } from "../../../lib/log/request-ids";
 import {
   requestPaymentConfigReauth as requestPaymentConfigReauthApp,
   type PaymentReauthResult,
@@ -30,12 +31,17 @@ async function requestIp(): Promise<string | null> {
   return (await headers()).get("x-forwarded-for");
 }
 
+async function requestCorrelationId(): Promise<string | null> {
+  return (await getCurrentRequestIds()).correlationId;
+}
+
 export async function requestPaymentConfigReauth(
   raw: unknown,
 ): Promise<ActionResult<PaymentReauthResult>> {
   return requestPaymentConfigReauthApp(raw, {
     getSessionContext,
     getIp: requestIp,
+    getCorrelationId: requestCorrelationId,
     pool: getPool(),
     securitySink: consoleSecuritySink,
   });
@@ -47,6 +53,7 @@ export async function savePaymentCredential(
   return savePaymentCredentialApp(raw, {
     getSessionContext,
     getIp: requestIp,
+    getCorrelationId: requestCorrelationId,
     pool: getPool(),
     securitySink: consoleSecuritySink,
   });
@@ -58,6 +65,7 @@ export async function signPaymentQrUpload(
   return signPaymentQrUploadApp(raw, {
     getSessionContext,
     getIp: requestIp,
+    getCorrelationId: requestCorrelationId,
     pool: getPool(),
     securitySink: consoleSecuritySink,
   });
@@ -69,6 +77,7 @@ export async function attachPaymentQrVersion(
   return attachPaymentQrVersionApp(raw, {
     getSessionContext,
     getIp: requestIp,
+    getCorrelationId: requestCorrelationId,
     pool: getPool(),
     securitySink: consoleSecuritySink,
   });
@@ -80,6 +89,7 @@ export async function publishPaymentQrVersion(
   return publishPaymentQrVersionApp(raw, {
     getSessionContext,
     getIp: requestIp,
+    getCorrelationId: requestCorrelationId,
     pool: getPool(),
     securitySink: consoleSecuritySink,
   });
@@ -91,6 +101,7 @@ export async function rollbackPaymentQrVersion(
   return rollbackPaymentQrVersionApp(raw, {
     getSessionContext,
     getIp: requestIp,
+    getCorrelationId: requestCorrelationId,
     pool: getPool(),
     securitySink: consoleSecuritySink,
   });
@@ -102,6 +113,7 @@ export async function listPaymentQrVersions(
   return listPaymentQrVersionsApp(raw, {
     getSessionContext,
     getIp: requestIp,
+    getCorrelationId: requestCorrelationId,
     pool: getPool(),
     securitySink: consoleSecuritySink,
   });

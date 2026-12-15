@@ -4,6 +4,7 @@ import {
   withRequestCorrelation,
 } from "../../../../../../lib/errors/route-response";
 import { getSession } from "../../../../../../lib/session/get-session";
+import { requestIdsFromRequest } from "../../../../../../lib/errors/correlation";
 import { closeRequest } from "../../../../../../features/chat/application/close-request";
 import type { ChatViewer } from "../../../../../../features/chat/domain/types";
 
@@ -37,7 +38,11 @@ export async function POST(
         ? { kind: "guest", token: chatToken }
         : { kind: "none" };
 
-    const data = await closeRequest(getPool(), { conversationId: id, viewer });
+    const data = await closeRequest(getPool(), {
+      conversationId: id,
+      viewer,
+      correlationId: requestIdsFromRequest(req).correlationId,
+    });
     return withRequestCorrelation(
       Response.json({ data }, { status: 200, headers: NO_STORE }),
       req,

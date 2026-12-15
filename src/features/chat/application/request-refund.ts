@@ -45,6 +45,7 @@ export async function requestRefund(
     guestWhatsapp?: unknown;
     viewer: ChatViewer;
     port: PaymentRefundPort;
+    correlationId?: string | null;
   },
 ): Promise<RequestRefundView> {
   const conversation = await findConversationById(db, input.conversationId);
@@ -109,6 +110,7 @@ export async function requestRefund(
       entityType: "refund",
       entityId: result.refundId,
       after: { orderItemId: item.id },
+      correlationId: input.correlationId ?? null,
     });
   }
 

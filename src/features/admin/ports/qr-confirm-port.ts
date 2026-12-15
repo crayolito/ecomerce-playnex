@@ -8,6 +8,7 @@ export type QrConfirmInput = {
   paymentId: string;
   adminUserId: string;
   ip: string | null;
+  correlationId?: string | null;
 };
 
 export type QrConfirmResult = {

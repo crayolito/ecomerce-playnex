@@ -180,6 +180,7 @@ export async function expireAgedIntents(
       entityType: "provider_order",
       entityId: id,
       after: { provider, correlationId: input.correlationId },
+      correlationId: input.correlationId,
     });
   }
   return ids;

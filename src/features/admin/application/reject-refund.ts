@@ -51,6 +51,7 @@ export function rejectRefund(
         actorUserId: actor.userId,
         reason: input.reason,
         ip,
+        correlationId: actor.correlationId ?? null,
       });
       return {
         entityId: result.refundId,

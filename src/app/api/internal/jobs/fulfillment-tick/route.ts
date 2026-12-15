@@ -23,11 +23,13 @@ export async function POST(req: Request): Promise<Response> {
   const denied = requireCronBearer(req, INSTANCE);
   if (denied) return denied;
 
-  const run = startTickRun({ tick: TICK, correlationId: newCorrelationId() });
+  const correlationId = newCorrelationId();
+  const run = startTickRun({ tick: TICK, correlationId });
   try {
     const result = await runFulfillmentTick({
       db: getPool(),
       workerId: "fulfillment-tick",
+      correlationId,
     });
     if (!result.locked) {
       run.finish();
