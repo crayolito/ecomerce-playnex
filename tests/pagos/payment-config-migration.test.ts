@@ -69,9 +69,10 @@ test("0029: el dump incluye las 3 tablas, trigger, CHECK de formato y 0029", () 
   }
 });
 
-test("0029: no admite webp ni 0028 en el dump", () => {
+test("0029: no admite webp y el dump integrado conserva 0028 y 0029", () => {
   assert.ok(!canonicalSchema.includes("'webp'"));
-  assert.ok(!canonicalSchema.includes("('0028')"));
+  assert.ok(canonicalSchema.includes("('0028')"), "falta 0028_site_theme en el dump integrado");
+  assert.ok(canonicalSchema.includes("('0029')"), "falta 0029_payment_config_admin en el dump");
 });
 
 dbTest("0029: migrate:up es idempotente y las invariantes existen", async () => {

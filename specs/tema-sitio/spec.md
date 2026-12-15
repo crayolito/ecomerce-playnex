@@ -430,6 +430,13 @@ Dos barreras: **precheck** (puro, devuelve el código semántico) y **Zod** del 
 27. **AC-TEMA-27 (admin UI).** La vista muestra el tema vigente o "tema por defecto"; 9 controles con `<label>` asociado; preview acotada en cliente que cubre los 14 pares de texto + 2 UI no-texto (decisión T2); tabla de ratios con pass/fail en vivo; **Publicar `disabled`** si hay error; en 409 refetchea y muestra el conflicto sin sobrescribir; historial de hasta 50 con Restaurar (confirmación) y Reset con confirmación; errores con `aria-describedby` + `role="alert"`; el resultado de una acción se anuncia por `aria-live`; flujo completable solo con teclado. *Manual (verify) + estructural (assert de `disabled`, `aria-*`, labels).*
 28. **AC-TEMA-28 (calidad y no regresión).** `npm run build` (typecheck) y `npm run lint` verdes; `npm run test:theme`, `npm run test:admin-suite` y `npm run sdd:arch` verdes; **cero `any`** y **cero `as` de tipo** (se admite `as const`) en `src/lib/theme/**` y en el feature (el paso al `style` usa la augmentación de módulo, no un cast); ningún assert existente relajado; los tests de `checkout`/`entrega`/`admin`/`storefront` siguen verdes sin cambios de comportamiento. *CI local.*
 
+### Cambios a asserts existentes — integración INT-14 (2026-12-15)
+
+Al integrar `feat/tema-sitio` junto a `feat/pagos-config-admin` (`0029_payment_config_admin.sql` posterior a `0028_site_theme.sql`), se ajustan dos asserts de `tests/theme/schema.test.ts` que asumían que `0028` era la última migración del repo:
+
+- **A1** deja de exigir que `0028_site_theme.sql` sea la última de `db/migrations`; exige que exista una única migración `*_site_theme.sql`, que los números no se repitan y que el número de tema no cambie. Las migraciones posteriores de otras features (p. ej. `0029`) son válidas.
+- **A3** ejecuta los `dbmate down` necesarios para revertir las migraciones posteriores a `0028` (hoy `0029`) y luego el de `0028`, y verifica que el `down` de tema elimina `site_theme` y `site_theme_versions`. No se relaja el contrato del `down` de `0028`: se lo ejercita tras revertir lo que quedó encima.
+
 ## 15. Enmiendas a specs sellados
 
 > Las enmiendas se aplican en sus propios ciclos; esta spec solo las lista con evidencia. Editar el cuerpo de una spec sellada invalida su sello; re-sella **solo el dev**.
@@ -497,4 +504,4 @@ Lectura: .cursor/rules/constitution-fases.mdc e3160314
 
 📚 Referencias cargadas: [`specs/tema-sitio/explore.md`, `.cursor/rules/constitution.mdc`, `constitution-codigo.mdc`, `constitution-fases.mdc`, `sdd-workflow.mdc`, `project.mdc`, `.cursor/skills/database/SKILL.md` + `database/schema/notes.md` + `database/runtime/topology.md`, `error-contract/SKILL.md`, `nextjs-reference/references/cache-render.md` + `versiones-seguridad.md`, `frontend-reference/references/accessibility.md` + `design-language.md`, `specs/admin/spec.md`, `specs/_done/foundation-scaffold/spec.md`, `specs/plantillas-correo/spec.md` (worktree externo)]
 
-Aprobado por dev: 2026-12-14 sha256:3352ba4ca56b
+Aprobado por dev: 2026-12-15 sha256:71a819d1252e

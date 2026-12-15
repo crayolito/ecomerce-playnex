@@ -31,13 +31,18 @@ const themeFile = migrationFiles.find((name) => /^\d{4}_site_theme\.sql$/.test(n
 assert.ok(themeFile, "falta la migración NNNN_site_theme.sql");
 const themeNumber = themeFile.slice(0, 4);
 
-test("A1: migración de tema numerada, siguiente libre, con up/down y contrato exacto", () => {
+test("A1: migración de tema numerada y única, con up/down y contrato exacto", () => {
   const numbers = migrationFiles.map((name) => name.slice(0, 4));
   assert.equal(new Set(numbers).size, numbers.length, "números de migración duplicados");
-  assert.equal(
-    themeNumber,
-    numbers[numbers.length - 1],
-    "la migración de tema debe ser la siguiente libre al agregarse",
+  const themeNumbers = migrationFiles
+    .filter((name) => /^\d{4}_site_theme\.sql$/.test(name))
+    .map((name) => name.slice(0, 4));
+  assert.equal(themeNumbers.length, 1, "debe existir exactamente una migración *_site_theme.sql");
+  assert.equal(themeNumber, themeNumbers[0], "el número de la migración de tema no cambia");
+  const later = migrationFiles.filter((name) => name.slice(0, 4) > themeNumber);
+  assert.ok(
+    later.every((name) => !/_site_theme\.sql$/.test(name)),
+    "no debe haber otra migración de tema posterior",
   );
 
   const sql = readFileSync(join(migrationsDir, themeFile), "utf8");
@@ -180,8 +185,11 @@ test("A3: dbmate up idempotente, CHECKs/trigger en PG y down elimina ambas tabla
       await pool.end();
     }
 
-    const down = runDbmate(ephemeral.url, "down");
-    assert.equal(down.status, 0, `${down.stdout}\n${down.stderr}`);
+    const laterMigrations = migrationFiles.filter((name) => name.slice(0, 4) > themeNumber);
+    for (let i = 0; i <= laterMigrations.length; i++) {
+      const down = runDbmate(ephemeral.url, "down");
+      assert.equal(down.status, 0, `${down.stdout}\n${down.stderr}`);
+    }
     const checkPool = new Pool({ connectionString: ephemeral.url, max: 1 });
     try {
       const tables = await checkPool.query<{ t: string | null; v: string | null }>(
