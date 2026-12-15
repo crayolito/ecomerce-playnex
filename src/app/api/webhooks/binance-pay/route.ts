@@ -4,7 +4,7 @@ import { getPool } from "../../../../lib/db/pool";
 import { BusinessError, toProblemResponse } from "../../../../lib/errors/problem";
 import { internalFailure } from "../../../../lib/errors/internal-failure";
 import { RATE_LIMITED } from "../../../../lib/errors/codes";
-import { loadBinancePayConfig } from "../../../../features/payments/lib/binance-config";
+import { getCachedPaymentCredentials } from "../../../../features/payments/application/payment-credentials-cache";
 import { handleBinancePayWebhook } from "../../../../features/payments/lib/binance-webhook";
 
 export const runtime = "nodejs";
@@ -27,8 +27,13 @@ export async function POST(req: Request): Promise<Response> {
     return toProblemResponse(err, { instance: INSTANCE });
   }
 
-  const config = loadBinancePayConfig();
-  if (!config) {
+  const pool = getPool();
+  const resolved = await getCachedPaymentCredentials("binance_pay", {
+    db: pool,
+    env: process.env,
+  });
+  const config = resolved.values;
+  if (!config || resolved.source === "unavailable") {
     // Config faltante = despliegue roto, no un problema de permisos del cliente.
     return internalFailure(
       INSTANCE,
@@ -43,7 +48,6 @@ export async function POST(req: Request): Promise<Response> {
     "";
   const rawBody = await req.text();
 
-  const pool = getPool();
   const client = await pool.connect();
   try {
     await client.query("BEGIN");

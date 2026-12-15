@@ -193,11 +193,11 @@ test("strictObject rechaza campos de más (to/version/html)", { skip: !available
   });
 });
 
-test("listEmailTemplates: 7 eventos y solo el booleano de SMTP", { skip: !available }, async () => {
+test("listEmailTemplates: 8 eventos y solo el booleano de SMTP", { skip: !available }, async () => {
   await withTestTransaction(await testPool(), async (c) => {
     const result = await listEmailTemplates(depsFor(c, await seedAdmin(c)));
     assert.ok(result.ok);
-    assert.equal(result.data.templates.length, 7);
+    assert.equal(result.data.templates.length, 8);
     assert.equal(typeof result.data.smtpConfigured, "boolean");
     assert.deepEqual(
       Object.keys(result.data).sort(),

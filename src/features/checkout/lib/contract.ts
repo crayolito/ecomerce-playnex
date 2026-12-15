@@ -119,6 +119,18 @@ export type PaymentStatus =
   | "expired"
   | "mismatch";
 
+/**
+ * QR fijo estático de un pago en modo `fixed_qr` (U7): solo estos campos
+ * seguros salen del snapshot; `raw_confirmation` nunca se expone crudo.
+ */
+export type FixedQrView = {
+  version: number;
+  publicId: string;
+  format: string;
+  sha256: string;
+  src: string;
+};
+
 export type PaymentView = {
   paymentId: string;
   methodCode: (typeof METHOD_CODES)[number];
@@ -129,6 +141,8 @@ export type PaymentView = {
   expiresAt: string | null;
   displayPayload: string | null;
   checkoutUrl: string | null;
+  /** Derivado del snapshot `fixed_qr`; `null` para `qr_bob`, `wallet` o sin QR. */
+  fixedQr: FixedQrView | null;
 };
 
 export type OrderSummaryView = {

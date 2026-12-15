@@ -7,14 +7,15 @@ import { purgeExpiredOrderAccessTokens } from "../order-access";
 import {
   sendOrderEmailJob,
 } from "./order-email";
+import { sendPaymentConfigAlertEmailJob } from "./payment-config-alert-email";
 import { sendRefundStateEmailJob } from "./refund-state-email";
 import type { TransactionalEmailPort } from "./transactional-email";
 
 /**
  * Dispatcher del outbox de correo (AC-EM-21). El tick ya no asume un solo
  * `type`: reclama un lote único de la cola `email` y despacha cada job al
- * handler de su tipo. Reembolso y los dos eventos de pedido comparten lock,
- * claim y presupuesto; un tipo que ningún handler conoce muere con razón
+ * handler de su tipo. Reembolso, los dos eventos de pedido y el aviso de
+ * seguridad de pagos comparten lock, claim y presupuesto; un tipo que ningún handler conoce muere con razón
  * explícita en vez de reintentarse para siempre.
  *
  * El envío SMTP ocurre fuera de toda TX (misma regla que el refund): acá solo
@@ -32,6 +33,7 @@ export const EMAIL_TICK_JOB_TYPES = [
   "pagos.refund_state",
   "pedido.manual_pendiente",
   "pedido.automatico_listo",
+  "seguridad.payment_config_changed",
 ] as const;
 
 export type EmailTickJobType = (typeof EMAIL_TICK_JOB_TYPES)[number];
@@ -202,12 +204,26 @@ export async function runEmailTick(input: {
             correlationId,
             now,
           })
-        : await sendOrderEmailJob({
-            db: input.db,
-            emailPort: input.emailPort,
-            job,
-            correlationId,
-          });
+        : job.type === "seguridad.payment_config_changed"
+          ? await sendPaymentConfigAlertEmailJob({
+              db: input.db,
+              emailPort: input.emailPort,
+              job: {
+                id: job.id,
+                dedupKey: job.dedupKey,
+                payload: job.payload,
+                attempts: job.attempts,
+                maxAttempts: job.maxAttempts,
+              },
+              correlationId,
+              now,
+            })
+          : await sendOrderEmailJob({
+              db: input.db,
+              emailPort: input.emailPort,
+              job,
+              correlationId,
+            });
 
     result[outcome] += 1;
   }

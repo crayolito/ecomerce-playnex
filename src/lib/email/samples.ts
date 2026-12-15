@@ -29,6 +29,16 @@ const SAMPLE_VALUES: Partial<Record<string, string>> = {
   loginUrl: `${SAMPLE_URL_BASE}/cuenta/ingresar`,
   createPasswordUrl: `${SAMPLE_URL_BASE}/cuenta/crear-clave?token=${SAMPLE_TOKEN}`,
   forgotUrl: `${SAMPLE_URL_BASE}/cuenta/recuperar`,
+  methodLabel: "Binance Pay",
+  entityKind: "credential",
+  fieldLabel: "API Key",
+  version: "v1",
+  change: "actualizada",
+  maskedHint: "ABCD••••••••",
+  sha256Short: "a1b2c3d4",
+  actorLabel: "admin@playnexstore.com",
+  at: "2026-12-14T15:00:00.000Z",
+  correlationId: "00000000-0000-4000-8000-000000000000",
 };
 
 /** Un valor por cada variable de la allowlist del evento. */

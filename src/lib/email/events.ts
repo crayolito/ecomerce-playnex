@@ -122,6 +122,24 @@ const EMAIL_EVENT_SPEC_BY_ID: Record<EmailEventId, EmailEventSpec> = {
     systemBlock: "order",
     variables: [FULL_NAME, ORDER_CODE, ORDER_TOTAL, ORDER_URL, SUPPORT_URL],
   },
+  "seguridad.payment_config_changed": {
+    id: "seguridad.payment_config_changed",
+    audience: "pagos",
+    systemBlock: "none",
+    variables: [
+      { name: "methodLabel", kind: "text", maxLength: 40, requiredInBody: true },
+      { name: "entityKind", kind: "text", maxLength: 20, requiredInBody: false },
+      { name: "fieldLabel", kind: "text", maxLength: 80, requiredInBody: false },
+      { name: "version", kind: "text", maxLength: 20, requiredInBody: false },
+      { name: "change", kind: "text", maxLength: 40, requiredInBody: true },
+      { name: "maskedHint", kind: "text", maxLength: 512, requiredInBody: false },
+      { name: "sha256Short", kind: "text", maxLength: 20, requiredInBody: false },
+      { name: "actorLabel", kind: "text", maxLength: 200, requiredInBody: false },
+      { name: "at", kind: "text", maxLength: 64, requiredInBody: false },
+      { name: "correlationId", kind: "text", maxLength: 200, requiredInBody: false },
+      SUPPORT_URL,
+    ],
+  },
 };
 
 /** Registro completo en el orden estable de `EMAIL_EVENT_IDS`. */

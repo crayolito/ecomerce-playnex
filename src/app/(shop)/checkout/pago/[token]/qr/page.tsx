@@ -40,7 +40,11 @@ async function QrBody({ params }: QrPageProps) {
   const { order, payment } = await loadQrState(token);
 
   // Sin pago QR abierto no hay nada que mostrar: el detalle del pedido es la pantalla.
-  if (!payment || payment.methodCode !== "qr_bob") redirect(`/pedido/${token}`);
+  const hasFixedQr =
+    payment?.methodCode === "binance_pay" && payment.fixedQr !== null;
+  if (!payment || (payment.methodCode !== "qr_bob" && !hasFixedQr)) {
+    redirect(`/pedido/${token}`);
+  }
   // Pago ya confirmado: el QR dejó de tener sentido.
   if (payment.status === "confirmed") redirect(`/pedido/${token}`);
 
@@ -52,6 +56,8 @@ async function QrBody({ params }: QrPageProps) {
       publicCode={order.publicCode}
       paymentId={payment.paymentId}
       displayPayload={payment.displayPayload ?? ""}
+      fixedQr={payment.fixedQr}
+      methodCode={payment.methodCode}
       expiresAt={payment.expiresAt}
       paymentStatus={payment.status}
     />

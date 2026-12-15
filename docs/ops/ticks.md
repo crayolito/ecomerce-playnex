@@ -24,14 +24,17 @@ jobs del outbox— nunca con el backlog).
 
 `email-tick` es un **dispatcher por `type`**: reclama una sola vez la cola `email` con
 `FOR UPDATE SKIP LOCKED` y despacha cada job a su handler (`pagos.refund_state`,
-`pedido.manual_pendiente`, `pedido.automatico_listo`). Un `type` que ningún handler conoce
+`pedido.manual_pendiente`, `pedido.automatico_listo`, `seguridad.payment_config_changed`).
+Un `type` que ningún handler conoce
 se marca `dead` con razón, no se reintenta. Lock, claim y purga de tokens vencidos son
 compartidos: agregar un tipo de correo no agrega un lock nuevo.
 
 ## Ticks reservados (0)
 
 Hoy no hay ranuras `reserved`: las 2 de proveedores pasaron a `active` (D-11) y las
-3 funciones SQL de retención corren dentro de `purge-tick` (D-10). El tipo
+4 funciones SQL de retención corren dentro de `purge-tick` (D-10):
+`purge_expired_sessions`, `purge_expired_user_tokens`, `purge_refund_guest_contact`
+y `purge_webhook_events` (ver `src/lib/db/purge.ts`). El tipo
 `ReservedTick` se conserva; una entrada `reserved` con ruta o invocador es drift.
 
 ## Fan-out por proveedor

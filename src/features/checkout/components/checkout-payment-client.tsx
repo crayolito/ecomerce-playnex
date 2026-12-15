@@ -180,11 +180,15 @@ export function CheckoutPaymentClient({
 
       const token = result.accessToken;
       clear();
-      if (methodCode === "qr_bob" && result.startPayment.ok) {
+      const fixedQrBinance =
+        methodCode === "binance_pay" &&
+        result.startPayment.ok &&
+        result.startPayment.providerRef === null;
+      if ((methodCode === "qr_bob" && result.startPayment.ok) || fixedQrBinance) {
         router.push(`/checkout/pago/${token}/qr`);
         return;
       }
-      // Wallet, Binance y reintento: la página del pedido muestra el estado real.
+      // Wallet, Binance API y reintento: la página del pedido muestra el estado real.
       router.push(`/pedido/${token}`);
     } catch {
       setErrorCode("NETWORK_ERROR");

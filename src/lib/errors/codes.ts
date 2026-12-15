@@ -142,6 +142,17 @@ export const THEME_INVALID = "THEME_INVALID";
 export const THEME_CONTRAST_FAILED = "THEME_CONTRAST_FAILED";
 export const THEME_CONFLICT = "THEME_CONFLICT";
 export const THEME_VERSION_NOT_FOUND = "THEME_VERSION_NOT_FOUND";
+// Configuración de pagos desde admin (specs/pagos-config-admin)
+export const PAYMENT_CREDENTIAL_INVALID = "PAYMENT_CREDENTIAL_INVALID";
+export const PAYMENT_CONFIG_UNAVAILABLE = "PAYMENT_CONFIG_UNAVAILABLE";
+export const PAYMENT_CONFIG_CONFLICT = "PAYMENT_CONFIG_CONFLICT";
+export const PAYMENT_QR_INVALID = "PAYMENT_QR_INVALID";
+export const PAYMENT_QR_NOT_FOUND = "PAYMENT_QR_NOT_FOUND";
+export const PAYMENT_ALERT_NOT_CONFIGURED = "PAYMENT_ALERT_NOT_CONFIGURED";
+export const REAUTH_REQUIRED = "REAUTH_REQUIRED";
+export const REAUTH_EXPIRED = "REAUTH_EXPIRED";
+export const REAUTH_FAILED = "REAUTH_FAILED";
+export const REAUTH_LOCKED = "REAUTH_LOCKED";
 
 export const ERROR_HTTP_STATUS: Record<string, number> = {
   [UNAUTHENTICATED]: 401,
@@ -264,6 +275,16 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [THEME_CONTRAST_FAILED]: 422,
   [THEME_CONFLICT]: 409,
   [THEME_VERSION_NOT_FOUND]: 404,
+  [PAYMENT_CREDENTIAL_INVALID]: 422,
+  [PAYMENT_CONFIG_UNAVAILABLE]: 503,
+  [PAYMENT_CONFIG_CONFLICT]: 409,
+  [PAYMENT_QR_INVALID]: 422,
+  [PAYMENT_QR_NOT_FOUND]: 404,
+  [PAYMENT_ALERT_NOT_CONFIGURED]: 503,
+  [REAUTH_REQUIRED]: 403,
+  [REAUTH_EXPIRED]: 403,
+  [REAUTH_FAILED]: 403,
+  [REAUTH_LOCKED]: 429,
   CONFIG_MISSING: 500,
 };
 
@@ -396,6 +417,16 @@ const DEFAULT_TITLES: Record<string, string> = {
   [THEME_CONTRAST_FAILED]: "El tema no cumple el contraste mínimo",
   [THEME_CONFLICT]: "Otra persona cambió el tema del sitio",
   [THEME_VERSION_NOT_FOUND]: "Versión del tema no encontrada",
+  [PAYMENT_CREDENTIAL_INVALID]: "Credencial de pago inválida",
+  [PAYMENT_CONFIG_UNAVAILABLE]: "La configuración de pagos no está disponible",
+  [PAYMENT_CONFIG_CONFLICT]: "Otra persona guardó cambios en la configuración de pagos",
+  [PAYMENT_QR_INVALID]: "La imagen del QR de pago no es válida",
+  [PAYMENT_QR_NOT_FOUND]: "Versión del QR de pago no encontrada",
+  [PAYMENT_ALERT_NOT_CONFIGURED]: "Falta configurar el correo de soporte para avisar cambios de pagos",
+  [REAUTH_REQUIRED]: "Necesitás confirmar tu contraseña para continuar",
+  [REAUTH_EXPIRED]: "Tu confirmación de contraseña venció; volvé a intentarlo",
+  [REAUTH_FAILED]: "Contraseña incorrecta",
+  [REAUTH_LOCKED]: "Demasiados intentos fallidos; esperá antes de volver a intentar",
   CONFIG_MISSING: "Configuración incompleta",
   INTERNAL_ERROR: "Error interno",
 };

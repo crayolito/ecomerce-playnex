@@ -115,6 +115,23 @@ const MESSAGES: TransactionalEmailMessage[] = [
     variables: ORDER_VARIABLES,
     system: ORDER_SYSTEM,
   },
+  {
+    template: "seguridad.payment_config_changed",
+    to: TO,
+    variables: {
+      methodLabel: "Binance Pay",
+      entityKind: "credential",
+      fieldLabel: "API Key",
+      version: "",
+      change: "actualizada",
+      maskedHint: "ABCD••••••••",
+      sha256Short: "",
+      actorLabel: "Admin Demo",
+      at: "2026-12-14T15:00:00.000Z",
+      correlationId: "00000000-0000-4000-8000-000000000000",
+      supportUrl: "https://playnexstore.com/soporte",
+    },
+  },
 ];
 
 type SentInput = {
@@ -169,7 +186,7 @@ function withEnvelope(message: TransactionalEmailMessage, index: number) {
   };
 }
 
-test("AC-EM-07/24: los 7 eventos renderizan y llegan al transporte con texto y HTML", async () => {
+test("AC-EM-07/24: los 8 eventos renderizan y llegan al transporte con texto y HTML", async () => {
   const { port, sent } = adapterWith();
 
   for (const [index, message] of MESSAGES.entries()) {

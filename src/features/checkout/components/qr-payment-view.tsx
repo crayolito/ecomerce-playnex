@@ -8,7 +8,7 @@ import {
   computeRemainingSeconds,
   isPaymentExpired,
 } from "../../order-confirmation/lib/expiry-countdown";
-import type { PaymentStatus } from "../lib/contract";
+import type { FixedQrView, PaymentStatus, PaymentView } from "../lib/contract";
 import { PaymentDetails } from "./payment-details";
 import { QrCodeDisplay } from "./qr-code-display";
 
@@ -19,6 +19,10 @@ type QrPaymentViewProps = {
   publicCode: string;
   paymentId: string;
   displayPayload: string;
+  /** QR fijo estático (U7): `binance_pay` en modo `fixed_qr`. */
+  fixedQr?: FixedQrView | null;
+  /** Método del pago, necesario para reintentar el mismo método. */
+  methodCode?: PaymentView["methodCode"];
   /** `payments.expires_at` (ISO-8601) o `null` si el pago no vence. */
   expiresAt: string | null;
   paymentStatus: PaymentStatus;
@@ -28,6 +32,13 @@ const INSTRUCTIONS = [
   "Abrí la app de tu banco o billetera.",
   "Buscá la opción «Pagar con QR» o «Transferir».",
   "Usá el código de pago que aparece en esta pantalla.",
+  "Un administrador confirmará tu pago y verás el cambio en el detalle del pedido.",
+] as const;
+
+const FIXED_QR_INSTRUCTIONS = [
+  "Abrí la app de Binance o una billetera compatible con QR.",
+  "Escaneá el código QR que aparece en esta pantalla.",
+  "Transferí el monto exacto que se indica en el detalle del pago.",
   "Un administrador confirmará tu pago y verás el cambio en el detalle del pedido.",
 ] as const;
 
@@ -45,10 +56,14 @@ export function QrPaymentView({
   publicCode,
   paymentId,
   displayPayload,
+  fixedQr = null,
+  methodCode = "qr_bob",
   expiresAt,
   paymentStatus,
 }: QrPaymentViewProps) {
   const router = useRouter();
+  const isFixedQr = fixedQr !== null;
+  const instructions = isFixedQr ? FIXED_QR_INSTRUCTIONS : INSTRUCTIONS;
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
@@ -80,7 +95,7 @@ export function QrPaymentView({
           method: "POST",
           headers: { "content-type": "application/json" },
           cache: "no-store",
-          body: JSON.stringify({ methodCode: "qr_bob" }),
+          body: JSON.stringify({ methodCode }),
         },
       );
       if (!response.ok) {
@@ -123,7 +138,7 @@ export function QrPaymentView({
 
           <header>
             <h1 className="text-xl font-bold tracking-tight text-text sm:text-2xl">
-              Pago con QR Boliviano
+              {isFixedQr ? "Pago con Binance Pay" : "Pago con QR Boliviano"}
             </h1>
             {expired ? (
               <p className="mt-1 text-sm text-danger">
@@ -134,12 +149,13 @@ export function QrPaymentView({
 
           <QrCodeDisplay
             displayPayload={displayPayload}
+            fixedQr={fixedQr}
             remainingSeconds={remainingSeconds}
             expired={expired}
           />
 
           <ol className="flex list-decimal flex-col gap-2.5 pl-5 text-sm text-muted marker:font-semibold marker:text-action">
-            {INSTRUCTIONS.map((step) => (
+            {instructions.map((step) => (
               <li key={step} className="pl-1 leading-relaxed text-text">
                 {step}
               </li>

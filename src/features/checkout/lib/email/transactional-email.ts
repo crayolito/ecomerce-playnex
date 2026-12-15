@@ -69,6 +69,24 @@ export type TransactionalEmailMessage =
       to: string;
       variables: OrderEmailVariables;
       system: OrderEmailSystemBlock;
+    }
+  /** Aviso de seguridad por cambios de configuración de pagos (sin secretos). */
+  | {
+      template: "seguridad.payment_config_changed";
+      to: string;
+      variables: {
+        methodLabel: string;
+        entityKind: "credential" | "qr";
+        fieldLabel: string;
+        version: string;
+        change: string;
+        maskedHint: string;
+        sha256Short: string;
+        actorLabel: string;
+        at: string;
+        correlationId: string;
+        supportUrl: string;
+      };
     };
 
 export type OrderEmailVariables = {
@@ -146,6 +164,8 @@ function variablesFor(message: TransactionalEmailMessage): EmailVariables {
     }
     case "pedido.manual_pendiente":
     case "pedido.automatico_listo":
+      return { ...message.variables };
+    case "seguridad.payment_config_changed":
       return { ...message.variables };
   }
 }

@@ -25,6 +25,7 @@ const ACCOUNT_EVENT_IDS: readonly EmailEventId[] = [
   "cuenta.google_only",
   "cuenta.account_exists",
   "pagos.refund_state",
+  "seguridad.payment_config_changed",
 ];
 
 function renderedOrFail(result: RenderResult): RenderedEmail {

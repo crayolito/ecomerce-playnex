@@ -59,6 +59,7 @@ const EVENT_LABELS: Record<EmailEventId, string> = {
   "pagos.refund_state": "Estado de reembolso",
   "pedido.manual_pendiente": "Pedido con entrega manual",
   "pedido.automatico_listo": "Pedido listo (entrega automática)",
+  "seguridad.payment_config_changed": "Aviso de seguridad de pagos",
 };
 
 const CHANGE_KIND_LABELS: Record<EmailTemplateVersionRecord["changeKind"], string> = {

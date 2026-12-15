@@ -74,7 +74,7 @@ export function OrderAccessPanel({ token, initial }: OrderAccessPanelProps) {
         window.location.assign(next.checkoutUrl);
         return;
       }
-      if (next && next.methodCode === "qr_bob") {
+      if (next && (next.methodCode === "qr_bob" || next.fixedQr !== null)) {
         router.push(`/checkout/pago/${encodeURIComponent(token)}/qr`);
         return;
       }

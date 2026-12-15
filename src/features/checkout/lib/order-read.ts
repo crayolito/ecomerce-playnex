@@ -10,6 +10,7 @@ import type {
 } from "../../entrega/ports/order-delivery-view-port";
 import type { Queryable } from "../../product-detail/lib/price-fx";
 import type { OrderStateView, PaymentStatus, PaymentView } from "./contract";
+import { fixedQrViewFromSnapshot } from "./fixed-qr-view";
 import { getOrderByAccessToken } from "./order-access";
 
 /**
@@ -27,9 +28,10 @@ const PAYMENT_STATUSES = [
 ] as const satisfies readonly PaymentStatus[];
 
 /**
- * Allowlist del pago (design §4.4): nada de `raw_confirmation`, `failure_reason`,
- * `rate_to_bob` ni `amount_received`. Los montos salen con 2 decimales porque es
- * dato de display; el formato lo hace `money.ts`.
+ * Allowlist del pago (design §4.4): nada de `failure_reason`, `rate_to_bob` ni
+ * `amount_received`. `raw_confirmation` se lee solo para derivar `fixedQr`
+ * (campos seguros) y jamás se devuelve crudo. Los montos salen con 2 decimales
+ * porque es dato de display; el formato lo hace `money.ts`.
  */
 const PAYMENT_ALLOWLIST = `id,
        method_code,
@@ -39,7 +41,8 @@ const PAYMENT_ALLOWLIST = `id,
        amount_bob::numeric(14,2)::text AS amount_bob,
        expires_at,
        qr_payload,
-       checkout_url`;
+       checkout_url,
+       raw_confirmation`;
 
 type PaymentRow = {
   id: string;
@@ -51,6 +54,7 @@ type PaymentRow = {
   expires_at: Date | null;
   qr_payload: string | null;
   checkout_url: string | null;
+  raw_confirmation: unknown;
 };
 
 function asPaymentStatus(value: string): PaymentStatus {
@@ -76,6 +80,7 @@ function toPaymentView(row: PaymentRow): PaymentView {
     expiresAt: row.expires_at ? row.expires_at.toISOString() : null,
     displayPayload: row.qr_payload,
     checkoutUrl: row.checkout_url,
+    fixedQr: fixedQrViewFromSnapshot(row.raw_confirmation),
   };
 }
 
