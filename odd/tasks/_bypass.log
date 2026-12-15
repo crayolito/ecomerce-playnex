@@ -12,3 +12,4 @@
 2026-12-12  d62fd65941  tree=1ffe96da4c  Crayolito  señales=[src/features/vemper/components/provider-detail-view.tsx]  motivo="receipt verde tree 350f108 (sdd:verify pre-commit)"
 2026-12-12  7e81bd0d52  tree=7d8ec38c14  Crayolito  señales=[src/features/admin/components/admin-config-view.tsx]  motivo="receipt verde tree 350f108 (sdd:verify pre-commit)"
 2026-12-12  372bfc12f2  tree=3b7bdce1ae  Crayolito  señales=[docs/ops/postgres-produccion.md]  motivo="docs-only: docs/ops/postgres-produccion.md (sin codigo ejecutable); specs/ops aprobada cubre docs/ops/**; worktree sin node_modules para emitir recibo; gate disparado por la palabra DROP del plan de restore"
+2026-12-15T16:54:27.741Z worktree=/root/proyectos/playnex-sweep-tema dev dijo: "cerrá el barrido del tema en el worktree y volvé al repo principal"
