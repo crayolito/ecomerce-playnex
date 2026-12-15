@@ -20,6 +20,7 @@ Archivos de valores ausentes en este worktree: .env, .env.local, .env.production
 
 | Variable | ¿En .env.example? | Estado en archivos de valores | Leída en |
 |---|---|---|---|
+| `ADMIN_GATE_SECRET` | no está en .env.example | ausente en todos | src/features/admin/lib/admin-gate.ts |
 | `ANTIFRAUD_PURGE_DAYS` | declarada (comentada) | ausente en todos | src/app/api/internal/jobs/fraud-tick/route.ts |
 | `BINANCE_PAY_API_KEY` | declarada (comentada) | ausente en todos | src/features/payments/lib/binance-config.ts |
 | `BINANCE_PAY_API_SECRET` | declarada (comentada) | ausente en todos | src/features/payments/lib/binance-config.ts |

@@ -43,6 +43,8 @@ test("matcher obligatorio: rutas sensibles + páginas con moneda (AC-SF-18, D6)"
     "/categoria/:path*",
     "/productos/:path*",
     "/admin-preview/:path*",
+    "/admin/:path*",
+    "/_admin-gate/:path*",
   ]);
 });
 
