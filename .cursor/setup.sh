@@ -22,6 +22,10 @@ Un documento por feature grande o de zona sensible (formato ODD: cabecera, ## Sp
 ' > odd/tasks/README.md
 [ -f decisions/README.md ] || printf '# decisions/\nUn archivo por decisión de un solo sentido (ADR). Plantilla: `.cursor/templates/adr.md`. Inmutables una vez `accepted`; se reemplazan con `superseded by`.\n' > decisions/README.md
 touch odd/tasks/_bypass.log
+# El log de bypass es append-only y cada rama le agrega líneas: union evita el conflicto en cada merge.
+grep -qF 'odd/tasks/_bypass.log merge=union' .gitattributes 2>/dev/null || printf '\n# log append-only del kit SDD: se juntan las líneas de ambas ramas\nodd/tasks/_bypass.log merge=union\n' >> .gitattributes
+# Worktrees del kit (wt.mjs): config local con tope, puertos y BD por slot.
+[ -f .cursor/sdd.worktrees.json ] || cp .cursor/templates/sdd.worktrees.json .cursor/sdd.worktrees.json
 
 if [ -f package.json ] && ! grep -q '"dependency-cruiser"' package.json; then
   npm i -D dependency-cruiser >/dev/null 2>&1 && echo "✓ dependency-cruiser instalado" || echo "⚠ no pude instalar dependency-cruiser; el gate 'arch' del recibo va a fallar hasta que lo instales"
@@ -50,3 +54,4 @@ echo "  2. .cursor/sdd.receipt.json      → comandos reales (typecheck, lint, t
 echo "  3. .cursor/dependency-cruiser.cjs → regex de capas según tu estructura"
 echo "  4. .cursor/skills/database/runtime/topology.md → números reales de prod"
 echo "  5. .cursor/skills/database/schema/notes.md → 'Fuente: <ruta al dump>' y reglas del esquema"
+echo "  6. .cursor/sdd.worktrees.json    → solo si vas a trabajar features en paralelo: db.create/drop del slot"

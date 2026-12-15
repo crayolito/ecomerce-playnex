@@ -1,0 +1,34 @@
+{
+  "_comment": "Worktrees del kit (wt.mjs). LOCAL de este proyecto. Un slot = puerto + BD de tests propios. Si db.env tiene variables y db.create está vacío, wt new se niega: así nunca dos agentes comparten la BD en silencio.",
+  "max": 3,
+  "main": "main",
+  "dir": "../{repo}.wt",
+  "branchPrefix": "feat/",
+  "port": { "env": "PORT", "base": 3000 },
+  "copy": [".env", ".env.local", ".env.test"],
+  "install": "npm ci",
+  "db": {
+    "env": ["DATABASE_URL_TEST"],
+    "name": "playnex_s{slot}_test",
+    "create": "",
+    "drop": "",
+    "migrate": "",
+    "_ejemplo": {
+      "_nota": "PENDIENTE (dev): confirmar qué variable lee scripts/pg-test-preflight.mjs y si el rol playnex_test puede crear bases. El nombre termina en _test para pasar la guardia de topology.md.",
+      "create": "docker exec <contenedor-postgres-local> createdb -U playnex_test {db}",
+      "drop": "docker exec <contenedor-postgres-local> dropdb -U playnex_test --if-exists {db}",
+      "migrate": "<comando de migración que use DATABASE_URL_TEST>"
+    }
+  },
+  "hotspots": [
+    "package.json",
+    "package-lock.json",
+    "db/migrations/**",
+    "db/schema.sql",
+    "next.config.*",
+    "src/app/layout.tsx",
+    ".cursor/**"
+  ],
+  "codegraph": false,
+  "staleDays": 7
+}

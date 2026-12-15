@@ -1,3 +1,31 @@
+# Ronda 9 — features en paralelo con worktrees, sin basura y con Engram compartido (2026-12-15)
+
+La Ronda 6 prohibió los worktrees porque el agente los creaba solo y nadie los borraba (90, ~31 GB). Esta ronda mantiene esa prohibición para el agente y abre una puerta con dueño: el dev decide, el script pone tope, slot y cierre.
+
+| Problema | Arreglo | Dónde |
+|---|---|---|
+| Worktrees sin tope ni cierre → 31 GB | `wt.mjs new` (tope `max`, cita del dev obligatoria) y `wt.mjs done` (borra carpeta + rama + BD; solo lo mergeado y limpio) | `scripts/sdd/wt.mjs`, `wt-lib.mjs` |
+| Un worktree aísla archivos, no la BD ni el puerto: dos agentes con `test:pg` se pisan | Slot por worktree: puerto `base+N` y BD `playnex_s{N}_test` reescrita en su `.env`; el recibo corre los gates con ese entorno. Sin `db.create` configurado, `wt new` se niega | `sdd.worktrees.json`, `verify-receipt.mjs` |
+| Dos features sobre la misma zona o los mismos archivos calientes | `wt new` rechaza si los `--paths` se pisan con otra abierta, si esa ya cambió esos archivos, o si ambas tocan lockfile/`package.json`/migraciones. `--forzar` solo con cita del dev | `wt.mjs` |
+| Basura que queda igual (carpetas borradas por Cursor, ramas mergeadas, ramas abandonadas) | `wt.mjs status [--check]` la lista; `wt.mjs gc` borra solo lo mergeado; lo no mergeado lo decide el dev | `wt.mjs` |
+| Worktrees creados desde Cursor (`/worktree`, Agents Window) no pasaban por el kit | `.cursor/worktrees.json` corre `wt.mjs setup`: registra con slot si hay lugar; si no, el recibo lo rechaza | `worktrees.json` |
+| `_bypass.log` chocaba en cada merge | `merge=union` en `.gitattributes` de la raíz (lo agrega `setup.sh`) | `setup.sh` |
+| Engram con varios agentes: misma memoria, riesgo de pisar espejos | Proyecto fijo de `mcp.json`; `<feature>` = worktree = doc ODD = topic; resumen `[<feature>] …`; espejo y resumen al día antes de `done` | `rules/engram.mdc`, `rules/herramientas-detalle.mdc` |
+| Gasto de tokens de Engram | `mem_context` una vez por sesión; espejo solo en transición de tarea, cambio de plan y cierre (ya era la regla de Gentle AI, ahora explícita en el resumen siempre activo) | `rules/engram.mdc` |
+| Regla de git | Reescrita: un checkout por feature; worktree solo por `wt`; merge en fila; cierre obligatorio | `rules/git-espacio.mdc` |
+| Merge sin conflictos no corría pre-commit: un choque semántico (A cambia una firma, B usa la vieja) entraba a main sin recibo | Hook `pre-merge-commit` exige recibo del resultado del merge (`--no-commit` → `sdd:verify` → `commit`); el presupuesto de líneas no aplica al merge | `githooks/pre-merge-commit`, `check-receipt.mjs` |
+
+**Simulaciones (fallas encontradas y corregidas antes de entregar):** dos `wt new` a la vez tomaban el mismo slot y uno quedaba sin registrar → candado entre procesos (`withLock`) + reserva; `setup` dos veces fallaba al recrear la BD → pasos idempotentes; abrir un worktree ensuciaba el `_bypass.log` del repo principal y trababa el recibo de otro agente → eventos a `.git/sdd-worktrees.log` (los forzados van al log de la feature); `./src/…` esquivaba el choque → globs normalizados; `done` dejaba la rama si el repo principal estaba en otra rama → `-D` tras verificar el merge contra `main`; un worktree de Cursor sin paths bloqueaba todo → `wt paths`; `status` marcaba "mergeada" una rama recién creada → se compara contra la base. Probado con Postgres 16 real: 3 slots corriendo `test:pg` a la vez, cada uno en su base (control sin slots: los 3 fallan); rol sin `CREATEDB` → `wt new` falla claro y `done --descartar` limpia.
+
+`sdd.worktrees.json` es LOCAL (manifest + defaults de `sync-kit`); plantilla en `templates/`.
+Pendiente del dev: `db.create`/`db.drop` y confirmar la variable que lee `scripts/pg-test-preflight.mjs`.
+
+Ojo: `pre-merge-commit` aplica a todo merge con commit (también traer `main` a una rama con merge): rebase o `pull --ff-only`, como ya pedía el kit.
+
+Tests: 77 (76 pass, 1 skip fuera de Next, 0 fail) en un repo git; 18 nuevos en `wt.test.mjs` + 1 de merge semántico en `receipt.test.mjs`.
+
+---
+
 # Ronda 8 — esquema de BD por índice (2026-12-15)
 
 Problema medido en PlayNex: el dump (`schema.sql`, 104 KB) son ~26.000 tokens. Leerlo entero es caro; buscar con `grep "CREATE TABLE"` es barato pero pierde ~90 % de lo que define a la tabla (pg_dump separa FKs, índices y triggers en otros bloques).

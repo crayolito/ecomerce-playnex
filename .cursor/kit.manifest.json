@@ -3,6 +3,7 @@
   "local": [
     "sdd.paths.json",
     "sdd.receipt.json",
+    "sdd.worktrees.json",
     "mcp.json",
     "rules/project.mdc",
     "kit.manifest.json",

@@ -62,6 +62,19 @@ También: `.cursor/skills/database/schema/` (schema real, si el proyecto tiene B
 5. Al terminar: `Estado: cerrada`. `node .cursor/scripts/sdd/sdd-gate.mjs status` muestra lo abierto.
 6. `--no-verify` funciona, pero queda en `odd/tasks/_bypass.log` con hash y motivo (`SDD_BYPASS_REASON="..."`). Commiteá el log.
 
+## Trabajo en paralelo (worktrees) — opcional
+
+Por defecto se trabaja en UN checkout. Para 2–3 features a la vez, cada una en su worktree con slot propio (puerto + BD de tests). Lo crea y lo borra `wt.mjs`; el agente nunca lo hace por su cuenta.
+
+1. **Una vez:** completá `.cursor/sdd.worktrees.json` → `db.create` y `db.drop` (ver `_ejemplo`). Sin eso `wt new` se niega, a propósito.
+2. **En Cursor:** no bajes `cursor.worktreeMaxCount` (25 por defecto, por máquina). Su limpieza no mira `git status` y borra lo que quede fuera del tope, commiteado o no. La limpieza real la hace `wt done`.
+3. **Abrir:** le decís al agente qué feature va en paralelo; corre `wt.mjs new <feature> --paths "..." --dev-dijo "<tus palabras>"`. Si choca con otra abierta, espera en fila.
+4. **Mergear (de a uno):** en `main`: `git merge --no-ff --no-commit feat/<feature>` → `npm run sdd:verify` → `git commit`. El hook `pre-merge-commit` no deja entrar un merge sin recibo del resultado.
+5. **Cerrar:** tras el merge, `wt.mjs done <feature>` (carpeta + rama + BD). Lo no mergeado solo con `--descartar` y tus palabras.
+6. **Revisión semanal:** `wt.mjs status` (huérfanos, ramas colgadas, choques) y `wt.mjs gc` (borra solo lo mergeado).
+
+Si abrís un worktree desde Cursor (`/worktree`, Agents Window), `.cursor/worktrees.json` corre `wt.mjs setup` y lo registra si hay slot libre; declarale paths con `wt.mjs paths <feature> --paths "..."` o bloquea los `wt new`. Evitá `/best-of-n` seguido: crea un worktree por modelo.
+
 ## Actualizar ODD
 `rules/gentle-ai.mdc` y `skills/{_shared,work-unit-commits,chained-pr,skill-registry,judgment-day,branch-pr}` + `agents/jd-*` vienen de gentle-ai (ver `skills/_shared/ORIGEN.md`). Para actualizarlos: `gentle-ai install --agent cursor --scope workspace` en el repo, o re-renderizarlos desde el repo de gentle-ai. No se editan a mano.
 
@@ -76,7 +89,7 @@ También: `.cursor/skills/database/schema/` (schema real, si el proyecto tiene B
 ## Verificar que está vivo
 
 ```sh
-node --test .cursor/scripts/sdd/*.test.mjs      # 17 tests del kit
+node --test .cursor/scripts/sdd/*.test.mjs      # tests del kit (72 en un repo Next; alguno se salta fuera de Next)
 git config core.hooksPath                       # → .cursor/githooks
 echo "x" > src/wallet/probe.ts && git add . && git commit -m probe   # debe RECHAZAR (si wallet está en paths)
 ```
@@ -90,9 +103,11 @@ echo "x" > src/wallet/probe.ts && git add . && git commit -m probe   # debe RECH
 ├─ setup.sh             ← instalador
 ├─ sdd.paths.json       ← zonas sensibles que exigen documento ODD aprobado (ajustar)
 ├─ sdd.receipt.json     ← gates del recibo: gates + gatesSensibles   (ajustar)
+├─ sdd.worktrees.json   ← tope, puertos y BD por slot de los worktrees (ajustar si usás paralelo)
+├─ worktrees.json       ← hook de Cursor: al crear un worktree corre wt.mjs setup
 ├─ dependency-cruiser.cjs ← fitness function de capas             (ajustar)
-├─ githooks/            ← pre-commit, post-commit, pre-push, post-checkout, post-merge
-├─ scripts/sdd/         ← sdd-gate, check-receipt, verify-receipt + tests
+├─ githooks/            ← pre-commit, pre-merge-commit, post-commit, pre-push, post-checkout, post-merge
+├─ scripts/sdd/         ← sdd-gate, check-receipt, verify-receipt, wt (worktrees) + tests
 ├─ templates/           ← adr.md, postmortem.md, presets de señales y de capas (backend / frontend / nextjs)
 ├─ rules/               ← gentle-ai.mdc (ODD oficial) + odd-kit.mdc (puente) + constitución
 ├─ agents/              ← auditor + jueces jd-* (Gentle AI)

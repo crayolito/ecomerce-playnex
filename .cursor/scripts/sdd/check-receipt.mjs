@@ -60,7 +60,9 @@ for (const row of numstat.split('\n').filter(Boolean)) {
   lines += Number(add) + Number(del);
 }
 // ODD: ~400 líneas es una guía, no un tope. Por defecto avisa; "budget.mode": "block" lo vuelve tope.
-if (lines > maxLines && !process.env.SDD_SIZE_EXCEPTION) {
+// Un merge trae la feature entera (ya revisada por unidad): el presupuesto no aplica; el recibo sí.
+const merging = process.env.SDD_MERGE === '1';
+if (lines > maxLines && !process.env.SDD_SIZE_EXCEPTION && !merging) {
   const msg = `${lines} líneas stageadas > guía de ${maxLines}. Si la solución correcta es más grande, explicá por qué en el Log del documento ODD; no partas artificialmente.`;
   if (budget.mode === 'block') fail(`${msg}\n   Excepción aceptada por el dev: SDD_SIZE_EXCEPTION=1 git commit ...`);
   console.warn(`⚠️  ${msg}`);

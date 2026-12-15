@@ -33,7 +33,7 @@ if (existsSync(join(src, ".cursor"))) src = join(src, ".cursor");
 if (!existsSync(join(src, "rules"))) { console.error(`✖ ${arg} no parece un kit (.cursor sin rules/)`); process.exit(2); }
 
 // 2. Lista de locales (los del destino mandan; si no hay manifest, defaults seguros)
-const defaults = ["sdd.paths.json", "sdd.receipt.json", "mcp.json", "rules/project.mdc", "kit.manifest.json", "contracts.lock.json"];
+const defaults = ["sdd.paths.json", "sdd.receipt.json", "sdd.worktrees.json", "mcp.json", "rules/project.mdc", "kit.manifest.json", "contracts.lock.json"];
 // Unión de los locales del DESTINO y de la FUENTE: si la fuente es otro proyecto (no un kit limpio),
 // sus datos (esquema, topología, scripts de su infra) jamás viajan a este.
 const readLocals = (dir) => { try { return JSON.parse(readFileSync(join(dir, "kit.manifest.json"), "utf8")).local ?? []; } catch { return []; } };

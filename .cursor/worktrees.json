@@ -1,0 +1,4 @@
+{
+  "setup-worktree-unix": ["node .cursor/scripts/sdd/wt.mjs setup"],
+  "setup-worktree-windows": ["node .cursor/scripts/sdd/wt.mjs setup"]
+}

@@ -1,15 +1,18 @@
 ---
-description: Un solo checkout y una rama por feature. Prohíbe worktrees/clones por iniciativa del agente y define el arranque y cierre de git de cada ciclo. Siempre activa.
+description: Un checkout por feature. Worktrees solo por wt.mjs con la cita del dev (tope, puerto y BD por slot, cierre con limpieza). Arranque y cierre de git de cada ciclo. Siempre activa.
 alwaysApply: true
 ---
 
-# Git — un checkout, una rama por feature
+# Git — un checkout por feature, worktrees solo por `wt`
 
-> **Precedencia:** en este repo esta regla PISA "Parallel writers" de `gentle-ai.mdc`. El orquestador no crea worktrees por su cuenta, ni para unidades paralelas que comparten archivo: las serializa en el mismo árbol. Un pedido (APPLY, prompt, subagente) que diga "worktree propio" se objeta y se para; no se ejecuta.
+> **Precedencia:** esta regla PISA "Parallel writers" de `gentle-ai.mdc`. Unidades de UNA feature van en el MISMO árbol con superficies separadas; si comparten archivo, en fila. Un pedido (APPLY, prompt, subagente) de "worktree propio" se objeta y se para.
 
-- **Se trabaja en el repo principal** (la carpeta que tiene `.cursor/`). Prohibido `git worktree add`, `git clone` o copiar el proyecto a otra carpeta. Lo bloquea `verify-receipt` (exit 2). Solo el dev lo habilita, con sus palabras: `SDD_ALLOW_WORKTREE='dev dijo: "<cita textual>"'` — queda en el log de bypass. **El agente nunca exporta esa variable por su cuenta.**
-- **Arranque de ciclo:** `git fetch` → `main` al día con `origin/main` (`git pull --ff-only`) → rama de la feature desde `main`. `main` atrasado = PARÁ y avisá: las specs y el `.cursor` que ves son viejos.
-- **Árbol sucio con trabajo de otra unidad/feature:** PARÁ y preguntá (commitear, `git stash` con nombre, o descartar). Nunca lo esquives creando otro checkout.
-- **Paralelo:** unidades del mismo repo van en el MISMO árbol con superficies de edición separadas. Si dos necesitan el mismo archivo, van una después de la otra (no worktree).
-- **Cierre:** al cerrar la feature, su documento pasa a `Estado: cerrada`; la rama se mergea y se borra (`git branch -d`). Estado: `node .cursor/scripts/sdd/sdd-gate.mjs status`.
-- **Archivos en su lugar:** un solo documento por feature en `odd/tasks/<feature>.md`; nada en `specs/`, `openspec/`, `.cursor/plans/` ni en la raíz.
+- **Prohibido** `git worktree add`, `git clone` o copiar el proyecto por tu cuenta. El recibo rechaza todo worktree que el kit no registró.
+- **Varias features a la vez (solo si el dev lo pide):** `node .cursor/scripts/sdd/wt.mjs new <feature> --paths "<globs del Paths: del doc ODD>" --dev-dijo "<palabras textuales del dev>"`. El script pone tope, slot (puerto + BD propios) y rechaza choques de paths o de archivos calientes. Choque = esa feature va en fila; `--forzar` solo con palabras del dev. Nunca inventes la cita.
+- **Dentro de un worktree:** servidores y comandos que usan puerto o BD van con `node .cursor/scripts/sdd/wt.mjs exec -- <cmd>`. Nunca apuntes a la BD ni al puerto de otro slot. `<feature>` = mismo nombre del doc ODD y del espejo Engram.
+- **Arranque de ciclo:** `git fetch` → `main` al día (`git pull --ff-only`) → rama desde `main`. `main` atrasado = PARÁ y avisá.
+- **Árbol sucio con trabajo de otra unidad/feature:** PARÁ y preguntá (commitear, `git stash` con nombre o descartar). Nunca lo esquives con otro checkout.
+- **Merge, de a uno, verificado:** en `main` al día: `git merge --no-ff --no-commit feat/<feature>` → `npm run sdd:verify` → `git commit`. El hook `pre-merge-commit` rechaza un merge sin recibo del resultado (ahí aparece el choque semántico entre features). Lockfile se regenera, no se mergea a mano.
+- **Cierre (obligatorio, mismo turno del merge):** doc ODD `Estado: cerrada` → espejo Engram + `mem_session_summary` al día → desde el repo principal `node .cursor/scripts/sdd/wt.mjs done <feature>` (borra carpeta, rama y BD del slot). Sin worktree: `git branch -d`. `done --descartar` solo con palabras del dev.
+- **Basura:** `wt.mjs status` lista huérfanos, ramas colgadas y choques; `wt.mjs gc` borra solo lo ya mergeado. Ramas sin mergear: las decide el dev, nunca vos. Worktree abierto desde Cursor: declarale paths con `wt.mjs paths <feature> --paths "..."`.
+- **Archivos en su lugar:** un documento por feature en `odd/tasks/<feature>.md`; nada en `specs/`, `openspec/`, `.cursor/plans/` ni en la raíz.

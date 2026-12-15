@@ -8,6 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
+import { entryForPath, loadRegistry } from './wt-lib.mjs';
 
 export const SCHEMA_GUARD_FILES = [
   '.cursor/skills/database/schema/schema.sql',
@@ -30,29 +31,38 @@ const snapshotSchemaFiles = (repoRoot) =>
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 
 const root = git('rev-parse', '--show-toplevel');
-// 0) Un solo checkout. Un worktree enlazado (git worktree add) duplica node_modules,
-//    .next, el índice de CodeGraph y la indexación de Cursor, y deja el repo principal viejo.
-//    Solo con autorización explícita del dev: SDD_ALLOW_WORKTREE='dev dijo: "<cita>"'.
+// 0) Un checkout por feature. Un worktree enlazado SOLO vale si lo abrió el kit
+//    (wt.mjs new, con la cita del dev, o wt.mjs setup desde la UI de Cursor): así tiene slot
+//    (puerto + BD propios), cuenta para el tope y tiene cierre (wt done). Uno creado a mano
+//    o por iniciativa del agente se rechaza, como en la Ronda 6.
+//    Escape del dev, sin slot: SDD_ALLOW_WORKTREE='dev dijo: "<cita>"'.
 const abs = (p) => resolve(root, p);
 const gitDir = abs(git('rev-parse', '--git-dir'));
 const commonDir = abs(git('rev-parse', '--git-common-dir'));
 const allow = (process.env.SDD_ALLOW_WORKTREE ?? '').trim();
+let slot = null;
 if (gitDir !== commonDir) {
-  if (!/^dev dijo:\s*\S.{3,}/i.test(allow)) {
-    console.error('✖ Estás en un worktree enlazado (' + root + ').');
-    console.error('  El kit trabaja en UN checkout: el repo principal, en la rama de la feature.');
-    console.error('  Volvé al repo principal. Solo el dev lo autoriza, con sus palabras:');
-    console.error('  SDD_ALLOW_WORKTREE=\'dev dijo: "<cita textual>"\'  (el agente no la exporta por su cuenta)');
+  try { slot = entryForPath(loadRegistry(commonDir), root); } catch (e) { console.error('⚠️  ' + e.message); }
+  if (slot) {
+    // Los gates corren con el puerto y la BD del slot, no con los del repo principal.
+    Object.assign(process.env, slot.env ?? {});
+    console.log(`▶ worktree del kit: "${slot.feature}" slot ${slot.slot} (puerto ${slot.port ?? '-'}${slot.db ? `, BD ${slot.db}` : ''})`);
+  } else if (!/^dev dijo:\s*\S.{3,}/i.test(allow)) {
+    console.error('✖ Estás en un worktree enlazado que el kit no abrió (' + root + ').');
+    console.error('  Sin slot no tiene puerto ni BD propios, no cuenta para el tope y nadie lo limpia.');
+    console.error('  Volvé al repo principal, o que el dev lo abra con: node .cursor/scripts/sdd/wt.mjs new <feature> --paths "..." --dev-dijo "<sus palabras>"');
+    console.error('  (si lo creó Cursor: entrá y corré node .cursor/scripts/sdd/wt.mjs setup)');
     process.exit(2);
+  } else {
+    // Rastro en el repo principal: queda visible y se commitea con el log de bypass.
+    try {
+      const cfgPaths = JSON.parse(readFileSync(join(commonDir, '..', '.cursor', 'sdd.paths.json'), 'utf8'));
+      const log = join(commonDir, '..', cfgPaths.bypassLog ?? 'odd/tasks/_bypass.log');
+      mkdirSync(dirname(log), { recursive: true });
+      appendFileSync(log, `${new Date().toISOString()} worktree=${root} ${allow.replace(/\n/g, ' ')}\n`);
+    } catch { /* sin config: el aviso queda en la salida */ }
+    console.warn('⚠️  worktree autorizado (' + allow + ') — registrado en el log de bypass');
   }
-  // Rastro en el repo principal: queda visible y se commitea con el log de bypass.
-  try {
-    const cfgPaths = JSON.parse(readFileSync(join(commonDir, '..', '.cursor', 'sdd.paths.json'), 'utf8'));
-    const log = join(commonDir, '..', cfgPaths.bypassLog ?? 'odd/tasks/_bypass.log');
-    mkdirSync(dirname(log), { recursive: true });
-    appendFileSync(log, `${new Date().toISOString()} worktree=${root} ${allow.replace(/\n/g, ' ')}\n`);
-  } catch { /* sin config: el aviso queda en la salida */ }
-  console.warn('⚠️  worktree autorizado (' + allow + ') — registrado en el log de bypass');
 }
 
 const cfgPath = join(root, '.cursor', 'sdd.receipt.json');
@@ -84,6 +94,11 @@ if (dirty.length) {
 const gatePath = join(root, '.cursor', 'scripts', 'sdd', 'sdd-gate.mjs');
 const sensible = existsSync(gatePath) && spawnSync('node', [gatePath, 'sensible'], { cwd: root }).status === 10;
 const gates = { ...(cfg.gates ?? {}), ...(sensible ? cfg.gatesSensibles ?? {} : {}) };
+if (slot && sensible && slot.db && !slot.dbReady) {
+  console.error(`✖ La unidad toca zona sensible y la BD del slot ${slot.slot} (${slot.db}) no está lista.`);
+  console.error('  Los gatesSensibles pegarían contra la BD de otro checkout. Arreglá el slot: node .cursor/scripts/sdd/wt.mjs setup');
+  process.exit(2);
+}
 console.log(sensible ? '▶ toca zona sensible: corren gates + gatesSensibles' : '▶ no toca zona sensible: corren solo gates');
 if (!Object.keys(gates).length) {
   console.error('✖ sdd.receipt.json sin "gates". Sin gates no hay recibo.');

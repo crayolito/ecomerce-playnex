@@ -26,6 +26,14 @@ Tenés memoria persistente vía MCP: `mem_save`, `mem_search`, `mem_context`, `m
 - **Tras compaction o context reset:** llamá `mem_context` para recuperar el estado ANTES de continuar.
 - **Si engram no está disponible** (MCP caído, binario ausente): intentá repararlo UNA vez (`engram doctor`, revisar `mcp.json`). Si no se puede, PARÁ y preguntale al dev si sigue sin memoria (decisión del dev). Los artefactos del repo (`odd/tasks/<feature>.md*.md`) siguen siendo la fuente de verdad del handoff.
 
+## Engram y CodeGraph con varios worktrees
+
+- **Una sola memoria:** Engram es un único SQLite (`~/.engram/engram.db`) y `mcp.json` fija `--project`, así que todos los worktrees leen y escriben el mismo proyecto. No pases otro `project` a mano.
+- **Separación por feature, no por carpeta:** `mem_context` trae lo reciente de TODO el proyecto (otros agentes incluidos). Para retomar, filtrá: `mem_search` con el nombre de la feature → `mem_get_observation` del espejo `odd/<feature>/tasks` → el archivo local. Lo de otra feature es contexto, no tu tarea.
+- **Escrituras simultáneas:** soportadas. El código de Engram abre SQLite en WAL, con `busy_timeout` de 5 s y transacciones `BEGIN IMMEDIATE`, pensado para varios agentes a la vez; en un worktree detecta el mismo proyecto que el repo principal (usa el git-common-dir). Si un `mem_save` igual falla por bloqueo, reintentá una vez; si vuelve a fallar, marcá el espejo pendiente, no lo des por guardado.
+- **Antes de `wt.mjs done`:** la carpeta del worktree (con su `odd/tasks/<feature>.md` si no se mergeó) se borra. Lo que tenga que sobrevivir va al espejo y a `mem_session_summary` antes.
+- **CodeGraph:** `.codegraph/` es por carpeta. En un worktree no existe salvo que `sdd.worktrees.json` tenga `"codegraph": true` (lo crea `wt setup`). Sin él, herramientas normales; no corras `codegraph init` por tu cuenta.
+
 ## CodeGraph — el índice ya existe, no lo reconstruyas a mano
 
 Si el proyecto tiene `.codegraph/`, hay un grafo pre-indexado de símbolos, llamadas y dependencias.

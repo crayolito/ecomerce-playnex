@@ -1,0 +1,37 @@
+{
+  "_comment": "Plantilla: copiá a .cursor/sdd.worktrees.json y ajustá. Un slot = puerto + BD de tests propios. Proyecto sin BD: db.env = [].",
+  "max": 3,
+  "main": "main",
+  "dir": "../{repo}.wt",
+  "branchPrefix": "feat/",
+  "port": {
+    "env": "PORT",
+    "base": 3000
+  },
+  "copy": [
+    ".env",
+    ".env.local"
+  ],
+  "install": "npm ci",
+  "db": {
+    "env": [],
+    "name": "{repo}_s{slot}_test",
+    "create": "",
+    "drop": "",
+    "migrate": "",
+    "_ejemplo": {
+      "create": "docker exec <contenedor> createdb -U <rol> {db}",
+      "drop": "docker exec <contenedor> dropdb -U <rol> --if-exists {db}",
+      "migrate": "<comando de migración que use la variable de db.env>"
+    }
+  },
+  "hotspots": [
+    "package.json",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "db/migrations/**",
+    ".cursor/**"
+  ],
+  "codegraph": false,
+  "staleDays": 7
+}

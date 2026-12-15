@@ -13,5 +13,7 @@ alwaysApply: true
 - **Engram caído:** intentá repararlo una vez; si no, PARÁ y preguntá al dev si sigue sin memoria.
 - `mem_timeline`/`mem_delete` no existen en `--tools=agent`: no las llames.
 - Al empezar o antes de decidir arquitectura: `mem_review` action `list`; las `needs_review` se verifican contra el código antes de usarlas. `mark_reviewed` solo con OK del dev.
-- Espejo ODD: `odd/<feature>/tasks` con el documento completo; tras escribir, releé archivo y espejo. Convención completa: `.cursor/skills/_shared/engram-convention.md`.
+- Espejo ODD: `odd/<feature>/tasks` con el documento completo, **solo** al cambiar de tarea, ante un cambio de plan y al cerrar (el `## Log` intermedio va solo al archivo); tras escribir, releé archivo y espejo. Convención completa: `.cursor/skills/_shared/engram-convention.md`.
+- **Gasto de tokens:** `mem_context` una vez por sesión y tras compaction, no en cada turno; de un `mem_search` abrí con `mem_get_observation` solo lo que vas a usar.
+- **Worktrees (varios agentes):** una memoria para todos: el proyecto es el de `mcp.json` (`--project`); si `mem_current_project` dice otro, PARÁ. `<feature>` = nombre del worktree = doc ODD = topic del espejo (mismo topic = se sobrescribe: nunca reuses el de otra feature). Título de `mem_session_summary`: `[<feature>] …`. Antes de `wt.mjs done`: espejo y resumen al día (la carpeta se borra).
 - Proyecto ambiguo, `topic_key`, `capture_prompt`, qué tools usa el agente: `herramientas-detalle.mdc`.

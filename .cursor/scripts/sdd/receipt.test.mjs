@@ -127,7 +127,7 @@ test('los hooks se versionan ejecutables: un clon no necesita chmod manual', (t)
 test('el hook real bloquea git commit y deja pasar con recibo', () => {
   const r = mkRepo(OK);
   cpSync(join(here, '..', '..', 'githooks'), join(r.dir, '.cursor', 'githooks'), { recursive: true });
-  for (const h of ['pre-commit', 'pre-push', 'post-commit', 'post-checkout', 'post-merge'])
+  for (const h of ['pre-commit', 'pre-merge-commit', 'pre-push', 'post-commit', 'post-checkout', 'post-merge'])
     { try { chmodSync(join(r.dir, '.cursor', 'githooks', h), 0o755); } catch {} }
   cpSync(here, join(r.dir, '.cursor', 'scripts', 'sdd'), { recursive: true });
   r.g('add', '-A'); r.g('commit', '-q', '-m', 'kit', '--no-verify'); // el kit no cuenta en el presupuesto del test
@@ -228,5 +228,35 @@ test('worktree enlazado → verify se niega (exit 2) salvo cita del dev en SDD_A
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stderr, /worktree autorizado/);
   r.g('worktree', 'remove', '--force', wt);
+  r.done();
+});
+
+test('merge sin conflictos con choque semántico: pre-merge-commit exige recibo del resultado', () => {
+  // A cambia la firma de precio(); B (en paralelo) la sigue llamando con la vieja. git mergea limpio.
+  // El gate "typecheck" simula tsc: falla si alguien llama precio() con un número suelto.
+  const r = mkRepo({ typecheck: 'node -e "const fs=require(\'fs\');const s=fs.readFileSync(\'b.js\',\'utf8\');const a=fs.readFileSync(\'a.js\',\'utf8\');process.exit(/precio\\(\\{/.test(a)&&/precio\\(\\d/.test(s)?3:0)"' });
+  cpSync(join(here, '..', '..', 'githooks'), join(r.dir, '.cursor', 'githooks'), { recursive: true });
+  cpSync(here, join(r.dir, '.cursor', 'scripts', 'sdd'), { recursive: true });
+  for (const h of ['pre-commit', 'pre-merge-commit']) chmodSync(join(r.dir, '.cursor', 'githooks', h), 0o755);
+  writeFileSync(join(r.dir, 'a.js'), 'function precio(c){return c}\n');
+  writeFileSync(join(r.dir, 'b.js'), '// sin uso\n');
+  r.g('add', '-A'); r.g('commit', '-q', '-m', 'kit', '--no-verify');
+  r.g('branch', '-M', 'main');
+  r.g('config', 'core.hooksPath', '.cursor/githooks');
+  r.g('checkout', '-q', '-b', 'feat/a');
+  writeFileSync(join(r.dir, 'a.js'), 'function precio({c}){return c}\n'); r.g('add', '-A');
+  assert.equal(r.run('verify-receipt.mjs').status, 0); r.g('commit', '-q', '-m', 'a');
+  r.g('checkout', '-q', 'main'); r.g('checkout', '-q', '-b', 'feat/b');
+  writeFileSync(join(r.dir, 'b.js'), 'precio(100)\n'); r.g('add', '-A');
+  assert.equal(r.run('verify-receipt.mjs').status, 0); r.g('commit', '-q', '-m', 'b');
+  r.g('checkout', '-q', 'main');
+  assert.equal(spawnSync('git', ['merge', '-q', '--no-ff', '-m', 'a', 'feat/a'], { cwd: r.dir }).status, 1, 'merge sin recibo: bloqueado');
+  r.g('merge', '--abort');
+  r.g('merge', '-q', '--no-ff', '--no-commit', 'feat/a');
+  assert.equal(r.run('verify-receipt.mjs').status, 0);
+  assert.equal(spawnSync('git', ['commit', '-q', '-m', 'merge a'], { cwd: r.dir }).status, 0);
+  r.g('merge', '-q', '--no-ff', '--no-commit', 'feat/b');
+  assert.equal(r.run('verify-receipt.mjs').status, 1, 'el choque semántico se ve en el resultado del merge');
+  assert.notEqual(spawnSync('git', ['commit', '-q', '-m', 'merge b'], { cwd: r.dir }).status, 0, 'y no entra a main');
   r.done();
 });
