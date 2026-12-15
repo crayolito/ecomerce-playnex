@@ -1,6 +1,6 @@
 -- global: extensiones, funciones sin trigger, settings
 
--- generado de db/schema.sql (última migración 0031) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0033) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public;
 
@@ -192,4 +192,4 @@ CREATE FUNCTION public.unit_price(list_price numeric, promo_pct numeric, reselle
   )
 $$;
 
--- migraciones aplicadas (29): 0001 … 0031
+-- migraciones aplicadas (31): 0001 … 0033

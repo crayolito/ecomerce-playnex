@@ -134,6 +134,41 @@ superusuario del servicio (sin DSN desde el agente).
   (0600) hasta que el dev lo guarde en su vault (deuda D-5).
 - La base sigue con **0 tablas**: no se corrieron migraciones.
 
+### 2.4 Hardening de datos — ACL y trigger (migraciones 0031–0033)
+
+Aplicar como `playnex_migrator_prod` en el paso de deploy, después del dump
+obligatorio (§4). Todas son idempotentes y guardadas por existencia de rol.
+
+- **0031 (S1):** trigger `trg_page_versions_append_only` + función
+  `forbid_page_version_mutation()`: `DELETE` rechazado; identidad inmutable;
+  `draft` editable / publicable / archivable; `published` solo pasa a `archived`
+  sin otros cambios; `archived` inmutable.
+- **0032 (S2):** `REVOKE UPDATE ON TABLE public.schema_migrations` a
+  `playnex_app_prod` y `playnex_app_qa`. `SELECT`/`INSERT` se conservan;
+  `DELETE`/`TRUNCATE` siguen ausentes. **Deuda explícita:** `INSERT` en
+  `schema_migrations` queda fuera de alcance (el pedido acota a `UPDATE`); el
+  app no escribe esa tabla y se recomienda revocarlo en una unidad posterior.
+  `down` restaura `UPDATE` solo a roles existentes (reversión de ACL, no de
+  datos).
+- **0033 (S3):** `ALTER DEFAULT PRIVILEGES FOR ROLE <migrador> IN SCHEMA public`
+  para los pares `playnex_migrator_prod → playnex_app_prod` y
+  `playnex_migrator_qa → playnex_app_qa` (si existen): `REVOKE ALL` + `GRANT
+  SELECT, INSERT, UPDATE ON TABLES` y `REVOKE ALL` + `GRANT USAGE, SELECT ON
+  SEQUENCES`. Sin `DELETE` ni `TRUNCATE` por defecto; los grants explícitos de
+  migraciones siguen siendo la única vía para habilitar `DELETE`. `down` es
+  no-op intencional (no se re-amplía el privilegio). No modifica ACL de objetos
+  ya existentes.
+
+**Inventario actual (medido por el dev el 2026-12-15, reporte de la unidad
+`hardening-datos`; `[NO VERIFICADO]` en esta sesión, re-medir en deploy):**
+42 relaciones con `UPDATE` efectivo para el rol app, 9 con `DELETE` efectivo,
+0 con `TRUNCATE`. No se revocan los `DELETE` existentes porque el runtime los
+usa (`order_access_tokens`, `user_identities`, tablas antifraude). **Riesgo
+abierto documentado:** el allowlist de `DELETE` figura con 3 tablas
+(`product_images`, `jobs`, `provider_requests`) en `scripts/pg-grants.test.mjs`
+y con 4 (incluye `idempotency_keys`) en este documento y en grants de
+migraciones; no se cambia contrato en esta unidad.
+
 ## 3. `DATABASE_URL` en la app
 
 Acción: `POST /api/application.saveEnvironment`.

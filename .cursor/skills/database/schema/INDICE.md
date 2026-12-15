@@ -1,6 +1,6 @@
 # Índice del esquema
 
-> generado de db/schema.sql (última migración 0031) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+> generado de db/schema.sql (última migración 0033) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 > 54 objetos. Cómo se usa: elegí acá las tablas que toca la tarea y leé SOLO `tablas/<tabla>.sql` (trae columnas, constraints, FKs, índices, triggers y sus funciones). `→` = a quién apunta por FK, `←` = quién la apunta. Nunca leas el dump completo.
 
 - `admin_reauth_proofs` — 7 col: id, user_id, session_id, scope, created_at, expires_at, consumed_at | PK id | → sessions, users | 2 idx | ~303 tok
