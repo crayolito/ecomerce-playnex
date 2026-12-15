@@ -180,7 +180,7 @@ END $$;
 
 ## Tasks
 
-- T1 (S1) inline pendiente — AC-OBS-01..05: núcleo de correlación/IDs, ampliación de `proxy.ts` (matcher + headers request/response), header en `problem+response`, runner `test:observabilidad`, actualización declarada de `tests/storefront/headers.test.ts` y tests puros. ~220 líneas. `Risk: item 3` (contrato de cabeceras/respuestas compartidas) → verificación independiente.
+- T1 (S1) inline hecho — AC-OBS-01..05: núcleo de correlación/IDs, ampliación de `proxy.ts` (matcher + headers request/response), header en `problem+response`, runner `test:observabilidad`, actualización declarada de `tests/storefront/headers.test.ts` y `tests/admin/admin-gate.test.ts` (L6) y tests puros. Commit `2b7e9cf`. ~220 líneas. `Risk: item 3` (contrato de cabeceras/respuestas compartidas) → verificación independiente pendiente al cierre de feature.
 - T2 (S2) inline pendiente — AC-OBS-06: `x-correlation-id` saliente en clientes Vemper/ZonaMovie/Binance desde `context.correlationId`; tests con fetch fake. ~90 líneas. `Risk: item 3` (solo cabecera aditiva a proveedores; contrato externo [NO VERIFICADO], ver D9).
 - T3 (S3) inline pendiente — AC-OBS-07..10: endurecer `logEvent`/`describeError`, helper de log de request y `src/instrumentation.ts` (`onRequestError`); tests JSON/PII/resiliencia. ~200 líneas. `Risk: item 5` (toca arranque/instrumentación).
 - T4 (S4) inline pendiente — AC-OBS-11..13: manejador común `problem+json`/log para Route Handlers (11 `throw error` y 12 `console.error`), coherencia de headers de correlación; tests HTTP. ~330 líneas. `Risk: item 3` (contrato público de errores de API) + `item 2` (fronteras de auth/account tocadas).
@@ -212,3 +212,38 @@ CIERRE: tabla de commits, recibo real N/N, resumen de decisiones con tu postura,
 - L4 (2026-12-15): documento creado en `odd/tasks/hardening-observabilidad.md` con `Aprobado por dev: PENDIENTE` (no aprobado). Verificación documental (`npm run sdd:verify`, 6/6) y commit de unidad a continuación en esta rama.
 - L5 (2026-12-15, dev): `si a los 3` — el dev confirma las 3 preguntas abiertas del cierre: (1) sí enviar `x-correlation-id` a Vemper, ZonaMovie y Binance Pay (D9 se mantiene); (2) sí reservar `0031_hardening_observabilidad.sql` y que `hardening-datos` use `0032+`; (3) sí aceptar como deuda explícita de v1 la falta de OTel/métricas/healthcheck y la no unificación de los dos sinks de seguridad (D10 y «Fuera de v1» confirmados). Esto confirma decisiones, no aprueba el documento: `Aprobado por dev: PENDIENTE` se mantiene hasta que el dev lo lea y apruebe. Sin cambios en `## Specs` ni en `## Tasks`.
 - L6 (2026-12-15, dev `si dale`): Specs aprobadas por el dev (commit `6dea2a9`, sello `sha256:e1fc23faa941`); inicia apply por T1. **Declaración D11 (assert existente que se toca):** `tests/admin/admin-gate.test.ts:100-103` afirmaba `config.matcher.includes("/admin/:path*")` y `config.matcher.includes("/_admin-gate/:path*")`; con el matcher único ampliado de AC-OBS-01 (páginas + API, excluyendo estáticos/imágenes/assets) ese assert quedó obsoleto y se reemplazó por la verificación equivalente sobre el patrón compilado (cubre `/admin/**`, `/_admin-gate/**`, `/api/**`, `/login`; excluye `/_next/static`, `/_next/image`, `favicon.ico` y assets con extensión). No se relaja: se prueba que las rutas de la puerta siguen dentro del matcher. `tests/paginas/preview-page.test.ts` no se toca: el proxy conserva la forma literal del bloque de preview. T1: correlación entrante/saliente y `requestId` (`src/lib/errors/correlation.ts`, `src/lib/log/request-ids.ts`, `src/proxy.ts`, `toProblemResponse`), runner `test:observabilidad` y tests puros.
+- L7 (2026-12-15): **T1 ✅** (AC-OBS-01..05) commit `2b7e9cf`. Recepción real: primera pasada roja solo en gate `build` por `NEXT_PUBLIC_APP_URL=http://localhost:3000` de `.env.local` (causa ambiental, guard `assertPublicAppUrl`; precedente `gate-unit-sin-bd.md` L4), re-ejecución con `NEXT_PUBLIC_APP_URL=https://playnexstore.com` de proceso (sin tocar `.env*`) → **26/26 gates verdes** (`6 gates + 20 gatesSensibles`, `sensible: true`), `tree d5a0e1eb03d064057f5079b42faa5d6266df096c`, `head 6dea2a964e6b8ac5bfc96a4365d88732930161c6`. El commit supera la guía de 400 líneas (475 inserciones/41 borrados) porque incluye el runner nuevo, los dos tests nuevos de ~180 líneas, el test de admin-gate actualizado y el Log ODD; no se partió para no separar tests/docs del comportamiento. Tests focales: `test:observabilidad` 12/12, `headers` 9/9, `admin-gate` 12/12, `preview-page` 3/3, `acceso/errors` 5/5. `Risk: item 3 (contrato de cabeceras de proxy y respuesta problem+json compartidas)`; verificación independiente al cierre de feature. Nota de testeado: no hubo RED previo observado para T1 (archivos de test nuevos y contrato aditivo; se declara la excepción de test-first).
+
+```
+=== RECIBO SDD ===
+tree d5a0e1eb03d064057f5079b42faa5d6266df096c
+head 6dea2a964e6b8ac5bfc96a4365d88732930161c6
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+escrito /root/proyectos/ecommerce.wt/hardening-observabilidad/.sdd/receipt.json
+==================
+```
