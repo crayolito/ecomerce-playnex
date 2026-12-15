@@ -10,7 +10,7 @@ Runner: `node --test` (suites nuevas `tests/observabilidad/` y `tests/observabil
 Paths: src/lib/errors/**, src/lib/log/**, src/lib/audit/**, src/proxy.ts, src/instrumentation.ts, src/app/error.tsx, src/app/global-error.tsx, src/app/(shop)/error.tsx, src/app/(admin)/error.tsx, src/app/(auth)/error.tsx, src/app/(cuenta)/error.tsx, src/components/error-fallback.tsx, src/app/api/orders/**, src/app/api/auth/**, src/app/api/account/**, src/app/api/chat/**, src/app/api/webhooks/**, src/app/api/cron/**, src/app/api/internal/**, src/app/api/admin/**, src/features/vemper/adapters/vemper/http-vemper-client.ts, src/features/vemper/adapters/zonamovie/http-zonamovie-client.ts, src/features/vemper/data/audit.ts, src/features/payments/lib/**, src/features/chat/application/**, src/features/entrega/application/**, src/features/entrega/infra/tick.ts, src/features/cuenta/application/**, src/features/admin/data/**, src/features/admin/actions/**, src/features/entrega/actions/**, src/features/auth-pages/actions/**, src/features/vemper/actions/**, db/migrations/0031_hardening_observabilidad.sql, db/schema.sql, .cursor/skills/database/schema/**, .cursor/sdd.receipt.json, package.json, scripts/run-observabilidad-tests.mjs, scripts/run-observabilidad-db-tests.mjs, tests/observabilidad/**, tests/acceso/errors.test.ts, tests/storefront/headers.test.ts
 Estado: abierta
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
-Aprobado por dev: PENDIENTE
+Aprobado por dev: 2026-12-15 sha256:e1fc23faa941 (sellado por agente; dev dijo: "ok hacelo pues")
 
 ## Specs
 
