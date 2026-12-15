@@ -71,6 +71,60 @@ END $$;
 
 
 --
+-- Name: forbid_page_version_mutation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.forbid_page_version_mutation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'page_versions es append-only: DELETE no permitido';
+  END IF;
+
+  IF OLD.id IS DISTINCT FROM NEW.id
+     OR OLD.page_id IS DISTINCT FROM NEW.page_id
+     OR OLD.version IS DISTINCT FROM NEW.version
+     OR OLD.created_by IS DISTINCT FROM NEW.created_by
+     OR OLD.created_at IS DISTINCT FROM NEW.created_at
+     OR OLD.schema_version IS DISTINCT FROM NEW.schema_version
+     OR OLD.restored_from_version IS DISTINCT FROM NEW.restored_from_version THEN
+    RAISE EXCEPTION 'page_versions es append-only: columnas de identidad inmutables';
+  END IF;
+
+  IF OLD.status = 'archived' THEN
+    RAISE EXCEPTION 'page_versions es append-only: una versión archivada es inmutable';
+  END IF;
+
+  IF OLD.status = 'draft' THEN
+    IF NEW.status = 'draft' THEN
+      RETURN NEW;
+    END IF;
+    IF NEW.status = 'published' THEN
+      IF NEW.published_at IS NULL OR NEW.change_kind <> 'publish' THEN
+        RAISE EXCEPTION 'page_versions es append-only: draft->published requiere published_at y change_kind=publish';
+      END IF;
+      RETURN NEW;
+    END IF;
+    IF NEW.status = 'archived' THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'page_versions es append-only: transición inválida desde draft';
+  END IF;
+
+  IF OLD.status = 'published' THEN
+    IF NEW.status <> 'archived'
+       OR (to_jsonb(NEW) - 'status') IS DISTINCT FROM (to_jsonb(OLD) - 'status') THEN
+      RAISE EXCEPTION 'page_versions es append-only: published solo puede pasar a archived sin otros cambios';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'page_versions es append-only: estado % no soportado', OLD.status;
+END $$;
+
+
+--
 -- Name: list_price_from_cost(numeric, numeric, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3060,6 +3114,13 @@ CREATE TRIGGER trg_orders_updated_at BEFORE UPDATE ON public.orders FOR EACH ROW
 
 
 --
+-- Name: page_versions trg_page_versions_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_page_versions_append_only BEFORE DELETE OR UPDATE ON public.page_versions FOR EACH ROW EXECUTE FUNCTION public.forbid_page_version_mutation();
+
+
+--
 -- Name: payment_methods trg_payment_methods_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -3826,4 +3887,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0026'),
     ('0027'),
     ('0028'),
-    ('0029');
+    ('0029'),
+    ('0031');
