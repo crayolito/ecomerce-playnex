@@ -9,6 +9,10 @@
   },
   "gatesSensibles": {
     "build": "npm run build",
+    "test:pg-db-integration": "node scripts/pg-test-preflight.mjs --require --run \"node --test scripts/pg-test-db.integration.test.mjs\"",
+    "test:cuenta": "npm run test:cuenta",
+    "test:email": "npm run test:email",
+    "test:theme": "npm run test:theme",
     "test:vemper": "node scripts/run-vemper-tests.mjs",
     "test:pg": "npm run test:pg",
     "test:entrega": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:entrega\"",

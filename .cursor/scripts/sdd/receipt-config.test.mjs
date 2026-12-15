@@ -13,13 +13,13 @@ const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 const gates = receipt.gates ?? {};
 const gatesSensibles = receipt.gatesSensibles ?? {};
 
-test("recibo: 21 gates repartidos (5 rápidos + 16 sensibles — ronda 6, sin index de codegraph) con preflight --require en los gates de suite/BD", () => {
-  assert.equal(Object.keys(gates).length + Object.keys(gatesSensibles).length, 21);
+test("recibo: 25 gates repartidos (5 rápidos + 20 sensibles — ronda 7.2 sin Docker en unit) con preflight --require en los gates de suite/BD", () => {
+  assert.equal(Object.keys(gates).length + Object.keys(gatesSensibles).length, 25);
   assert.equal(Object.keys(gates).length, 5);
-  assert.equal(Object.keys(gatesSensibles).length, 16);
-  // Los rápidos: typecheck, lint, arch, unit, sdd-self-test. Nada de BD ni build acá.
+  assert.equal(Object.keys(gatesSensibles).length, 20);
+  // Los rápidos: typecheck, lint, arch, unit, sdd-self-test. Nada de BD, build ni Docker.
   for (const cmd of Object.values(gates)) {
-    assert.doesNotMatch(cmd, /pg-test-preflight|npm run build/, `un gate rápido corre cosas de BD/build: ${cmd}`);
+    assert.doesNotMatch(cmd, /pg-test-preflight|npm run build|pg-test-db\.integration|run-theme-tests|run-cuenta-tests/, `un gate rápido corre cosas de BD/build/Docker: ${cmd}`);
   }
   assert.equal(
     gatesSensibles["test:paginas"],

@@ -1,9 +1,9 @@
 /**
- * AC-PG-06/07/13 — `pg-test-db`: nombres, reglas de borrado y `ensure` idempotente.
+ * AC-PG-06/07/13 — `pg-test-db`: nombres y reglas de borrado (tests puros, sin BD).
  * node --test scripts/pg-test-db.test.mjs
  *
- * Reglas puras siempre; `ensure` idempotente solo con PG local alcanzable
- * (fail-closed con PLAYNEX_REQUIRE_DB=1).
+ * El caso con PG local real (`ensure` idempotente) vive en pg-test-db.integration.test.mjs,
+ * que corre en "gatesSensibles" del recibo: unit no depende de Docker.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -11,11 +11,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertDroppable, resolveDbArg } from "./pg-test-db.mjs";
-import {
-  PLAYNEX_TEST_DB,
-  isHappyPathAvailable,
-  resolveTestDatabaseUrl,
-} from "./pg-test-harness.mjs";
+import { PLAYNEX_TEST_DB } from "./pg-test-harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const bin = join(root, "scripts/pg-test-db.mjs");
@@ -58,35 +54,6 @@ test("CLI drop sin --yes → exit ≠ 0", () => {
   assert.notEqual(r.status, 0);
   assert.match(`${r.stderr}${r.stdout}`, /--yes/);
 });
-
-test("AC-PG-06 ensure es idempotente (PG local alcanzable)", async (t) => {
-  const url = resolveTestDatabaseUrl();
-  if (!url || !isHappyPathAvailable()) {
-    if (process.env.PLAYNEX_REQUIRE_DB === "1") {
-      assert.fail("PLAYNEX_REQUIRE_DB=1: sin PG local para probar ensure — fail-closed.");
-    }
-    t.skip("PG local no disponible");
-    return;
-  }
-
-  const name = "playnex_idempotente_test";
-  const run = () =>
-    spawnSync(process.execPath, [bin, "ensure", name], {
-      cwd: root,
-      encoding: "utf8",
-      env: process.env,
-    });
-
-  const first = run();
-  assert.equal(first.status, 0, `${first.stdout}\n${first.stderr}`);
-  const second = run();
-  assert.equal(second.status, 0, `${second.stdout}\n${second.stderr}`);
-  assert.match(second.stdout, /ya existía/);
-
-  const drop = spawnSync(process.execPath, [bin, "drop", name, "--yes", "--force"], {
-    cwd: root,
-    encoding: "utf8",
-    env: process.env,
-  });
-  assert.equal(drop.status, 0, `${drop.stdout}\n${drop.stderr}`);
-});
+// El caso con PG local real ("AC-PG-06 ensure es idempotente") vive en
+// scripts/pg-test-db.integration.test.mjs y corre en gatesSensibles del recibo:
+// unit no depende de Docker.
