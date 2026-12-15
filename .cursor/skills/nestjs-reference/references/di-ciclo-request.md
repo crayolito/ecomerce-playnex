@@ -10,7 +10,7 @@ Usar NestJS solo para carpetas de controllers y services = pagar el costo del fr
 
 - ✅ **Siempre.** Es la base de todo lo demás, no es opcional. Es cómo Nest materializa la "inversión de dependencias" de la constitución: el service depende de un token/interfaz, no de la clase concreta de infra.
 - ⚠️ **Scope REQUEST:** solo cuando de verdad necesitás estado por request. Recrea el árbol de dependencias en CADA request → costo real de performance. Default = singleton. Scope REQUEST sin necesidad = hallazgo de sobreingeniería.
-- ❌ **Anti-patrón:** `new MiServicio()` dentro de otro service. Mata DI y testabilidad de un golpe — y viola la constitución ("código imposible de testear sin levantar BD/servidor" es hallazgo de `sdd-audit`).
+- ❌ **Anti-patrón:** `new MiServicio()` dentro de otro service. Mata DI y testabilidad de un golpe — y viola la constitución ("código imposible de testear sin levantar BD/servidor" es hallazgo de `auditor`).
 
 Cómo conecta con la testabilidad (constitución → Testing): si inyectás por token/interfaz, `overrideProvider()` reemplaza la infra por un doble en memoria y testeás la lógica sin mocks pesados (ver `testing-nest.md`). Si necesitás 15 mocks, el problema es el diseño, no el test.
 
@@ -36,7 +36,7 @@ El diferencial más grande vs. Express (donde todo es middleware indiferenciado)
 
 ## 4. Mapa: regla de la constitución → mecanismo Nest que la cumple
 
-> Esto NO reemplaza la política de seguridad (esa manda desde la constitución + `backend-reference/references/security.md`). Es el DELTA: dónde poner cada control en un proyecto Nest. `sdd-verify`/`sdd-audit` chequean la REGLA; acá está el CÓMO.
+> Esto NO reemplaza la política de seguridad (esa manda desde la constitución + `backend-reference/references/security.md`). Es el DELTA: dónde poner cada control en un proyecto Nest. la verificación (skill `verificacion`)/`auditor` chequean la REGLA; acá está el CÓMO.
 
 | Regla de la constitución | Mecanismo Nest (dónde vive) |
 |---|---|
@@ -50,7 +50,7 @@ El diferencial más grande vs. Express (donde todo es middleware indiferenciado)
 | **Atomicidad / Unit of Work** | El límite de transacción lo define el **use-case/service**, no el repository ni el controller (constitución). Nest no impone transacciones: las abrís explícitas en la capa de aplicación (`QueryRunner`/`prisma.$transaction`/etc.). |
 | **Rate limiting** (situacional: API pública/auth) | `@nestjs/throttler` global o por ruta. Ver `ecosistema.md`. |
 
-## Anti-patrones que `sdd-verify` debería marcar en un proyecto Nest
+## Anti-patrones que la verificación (skill `verificacion`) debería marcar en un proyecto Nest
 
 - try/catch repetido por controller en vez de exception filter global.
 - Check de rol inline en el handler en vez de guard + `@Roles`.

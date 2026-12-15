@@ -1,6 +1,6 @@
 ---
 name: mutation-testing
-description: Configurar y ejecutar mutation testing con Stryker según el stack del proyecto (StrykerJS para Angular/Nest/Next/React/Node TS-JS; Stryker.NET para .NET). Cargar cuando la constitución → Testing lo dispare (camino crítico / nivel 3), cuando sdd-verify deba correr mutation sobre un módulo tocado, o cuando el dev pida instalar, configurar o interpretar Stryker. NO cargar para tests normales — esto es solo la capa de mutación.
+description: Configurar y ejecutar mutation testing con Stryker según el stack del proyecto (StrykerJS para Angular/Nest/Next/React/Node TS-JS; Stryker.NET para .NET). Cargar cuando la constitución → Testing lo dispare (camino crítico / nivel 3), cuando la verificación deba correr mutation sobre un módulo tocado, o cuando el dev pida instalar, configurar o interpretar Stryker. NO cargar para tests normales — esto es solo la capa de mutación.
 ---
 
 # Mutation testing con Stryker — configuración por stack

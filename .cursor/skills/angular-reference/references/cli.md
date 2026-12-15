@@ -1,6 +1,6 @@
 # Referencia: Angular CLI — comandos ejecutables
 
-> `sdd-apply` carga esto al implementar: la arquitectura sin los comandos correctos se improvisa mal. Verificá la versión local ANTES de asumir flags: `ng version`. Si un flag no existe en la versión del proyecto, mandá `ng <comando> --help`, no adivines.
+> la implementación carga esto al implementar: la arquitectura sin los comandos correctos se improvisa mal. Verificá la versión local ANTES de asumir flags: `ng version`. Si un flag no existe en la versión del proyecto, mandá `ng <comando> --help`, no adivines.
 
 ## Crear proyecto (día 0 — checklists.md tiene la lista completa)
 
@@ -29,7 +29,7 @@ Los schematics generan standalone por default en versiones actuales. Si el proye
 ```bash
 ng serve                        # dev
 ng test                         # unit (Vitest si el proyecto ya está en Vitest)
-ng test --watch=false           # CI / verify: corrida única — ESTE es el comando que sdd-verify ejecuta
+ng test --watch=false           # CI / verify: corrida única — ESTE es el comando que la verificación ejecuta
 ng build --configuration=production   # build prod con budgets activos (environments-deploy.md)
 ng lint                         # angular-eslint
 ```

@@ -30,7 +30,7 @@ Aplica a cualquier borrado que el agente ejecute o escriba: migración destructi
 
 - `ON DELETE CASCADE` sobre relaciones de negocio (catálogo→productos, usuario→órdenes) es un footgun: borra en silencio y en volumen. Preferí `ON DELETE RESTRICT` y borrado explícito y visible en la aplicación.
 - Si el negocio necesita cascade, el endpoint/acción destructiva lleva **guardia**: confirmación que muestra el alcance ("se irán N registros") + audit log de quién borró qué y cuándo.
-- `sdd-explore`/`sdd-audit` marcan 🔴 cualquier cascade de negocio nuevo o existente sin guardia. `sdd-verify` no archiva una feature de borrado sin dump-previo + guardia + audit.
+- la exploración (ODD)/`auditor` marcan 🔴 cualquier cascade de negocio nuevo o existente sin guardia. la verificación (skill `verificacion`) no archiva una feature de borrado sin dump-previo + guardia + audit.
 
 ## Regla 3 — Producción no va sin backup declarado
 
@@ -38,7 +38,7 @@ Aplica a cualquier borrado que el agente ejecute o escriba: migración destructi
 - Antes de un import/replace grande (ej. Excel de productos): exportar el estado actual primero y guardar el archivo. El import es una operación destructiva encubierta.
 - "El rollback es volver un paso" (expand-contract de migraciones) NO cubre datos borrados. Para datos, el respaldo es el dump. Reconciliá esto con `database/SKILL.md`: expand-contract sigue vigente para ESQUEMA; para DATOS borrados, dump.
 
-## Checklist de archive (lo chequea `sdd-verify`)
+## Checklist de archive (lo chequea la verificación (skill `verificacion`))
 
 - [ ] Toda operación que borra datos hizo dump local con timestamp ANTES, y avisó el alcance
 - [ ] Ningún `CASCADE` de negocio nuevo sin guardia (confirmación + audit log)

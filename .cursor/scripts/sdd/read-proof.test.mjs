@@ -9,7 +9,6 @@ import { fileURLToPath } from "node:url";
 import { contentCode, stampedCode, loadConfig, ruleFiles, KIT } from "./read-proof.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const EXPLORE = "# e\n## Memoria previa consultada\n- x\n## Blast radius (codegraph)\n- x\n## Propiedades del cambio\n- x\n";
 const RULES = ruleFiles(loadConfig());
 
 function mkRepo() {
@@ -19,36 +18,34 @@ function mkRepo() {
   cpSync(here, join(dir, ".cursor", "scripts", "sdd"), { recursive: true });
   cpSync(join(KIT, "sdd.readproof.json"), join(dir, ".cursor", "sdd.readproof.json"));
   for (const r of RULES) { mkdirSync(dirname(join(dir, ".cursor", r)), { recursive: true }); cpSync(join(KIT, r), join(dir, ".cursor", r)); }
-  writeFileSync(join(dir, ".cursor", "sdd.paths.json"), JSON.stringify({ specRequired: { paths: ["src/**/wallet/**"], diffPatterns: [] }, specsDir: "specs", bypassLog: "specs/_bypass.log", ignore: ["specs/**"] }));
+  writeFileSync(join(dir, ".cursor", "sdd.paths.json"), JSON.stringify({ specRequired: { paths: ["src/**/wallet/**"], diffPatterns: [] }, featuresDir: "odd/tasks", bypassLog: "odd/tasks/_bypass.log", ignore: ["odd/**"] }));
   writeFileSync(join(dir, "README.md"), "x\n"); g("add", "-A"); g("commit", "-q", "-m", "init");
   const gate = (...args) => spawnSync("node", [join(dir, ".cursor/scripts/sdd/sdd-gate.mjs"), ...args], { cwd: dir, encoding: "utf8" });
+  const doc = (head) => `# f\nPaths: src/**/wallet/**\nEstado: abierta\n${head}Aprobado por dev: PENDIENTE\n\n## Specs\n- S1: x\n\n## Tasks\n- T1\n\n## Log\n- L1\n`;
+  const approve = () => gate("approve", "odd/tasks/f.md", "--dev-dijo", "ok");
   const write = (rel, c) => { mkdirSync(dirname(join(dir, rel)), { recursive: true }); writeFileSync(join(dir, rel), c); };
   const lines = (artifact) => loadConfig().required[artifact].map((r) => `Lectura: .cursor/${r} ${contentCode(readFileSync(join(dir, ".cursor", r), "utf8"))}`).join("\n");
-  return { dir, g, gate, write, lines, done: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, g, gate, write, lines, doc, approve, done: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 test("las reglas del kit tienen el código de lectura al día (si falla: read-proof.mjs stamp)", () => {
   for (const r of RULES) { const t = readFileSync(join(KIT, r), "utf8"); assert.equal(stampedCode(t), contentCode(t), r); }
 });
 
-test("spec aprobada pero sin líneas Lectura → rechaza y dice que no leyó", () => {
+test("documento aprobado pero sin línea Lectura → rechaza y dice que no leyó", () => {
   const r = mkRepo();
-  r.write("src/wallet/a.ts", "x\n"); r.write("specs/f/explore.md", EXPLORE);
-  r.write("specs/f/spec.md", "# s\n## Paths en scope\n- src/**/wallet/**\n\nAprobado por dev: PENDIENTE\n");
-  r.gate("approve", "specs/f"); r.g("add", "-A");
+  r.write("src/wallet/a.ts", "x\n"); r.write("odd/tasks/f.md", r.doc("")); r.approve(); r.g("add", "-A");
   const p = r.gate("pre-commit");
   assert.equal(p.status, 1);
   assert.match(p.stderr, /no leyó esa regla/);
   r.done();
 });
 
-test("con las líneas Lectura correctas → pasa, y agregarlas NO invalida la aprobación", () => {
+test("con la línea Lectura correcta → pasa, y agregarla después NO invalida la aprobación", () => {
   const r = mkRepo();
-  r.write("src/wallet/a.ts", "x\n"); r.write("specs/f/explore.md", EXPLORE + r.lines("explore.md") + "\n");
-  r.write("specs/f/spec.md", "# s\n## Paths en scope\n- src/**/wallet/**\n\nAprobado por dev: PENDIENTE\n");
-  r.gate("approve", "specs/f");
-  appendFileSync(join(r.dir, "specs/f/spec.md"), r.lines("spec.md") + "\n"); // agregadas DESPUÉS de aprobar
-  r.g("add", "-A");
+  r.write("src/wallet/a.ts", "x\n"); r.write("odd/tasks/f.md", r.doc("")); r.approve();
+  const t = readFileSync(join(r.dir, "odd/tasks/f.md"), "utf8").replace("Estado: abierta\n", "Estado: abierta\n" + r.lines("feature") + "\n");
+  writeFileSync(join(r.dir, "odd/tasks/f.md"), t); r.g("add", "-A");
   const p = r.gate("pre-commit");
   assert.equal(p.status, 0, p.stderr);
   r.done();
@@ -56,9 +53,7 @@ test("con las líneas Lectura correctas → pasa, y agregarlas NO invalida la ap
 
 test("la regla cambió después de leerla → rechaza por código viejo", () => {
   const r = mkRepo();
-  r.write("src/wallet/a.ts", "x\n"); r.write("specs/f/explore.md", EXPLORE + r.lines("explore.md") + "\n");
-  r.write("specs/f/spec.md", "# s\n## Paths en scope\n- src/**/wallet/**\n\n" + r.lines("spec.md") + "\n\nAprobado por dev: PENDIENTE\n");
-  r.gate("approve", "specs/f");
+  r.write("src/wallet/a.ts", "x\n"); r.write("odd/tasks/f.md", r.doc(r.lines("feature") + "\n")); r.approve();
   appendFileSync(join(r.dir, ".cursor", RULES[0]), "\n- regla nueva\n");
   r.g("add", "-A");
   const p = r.gate("pre-commit");

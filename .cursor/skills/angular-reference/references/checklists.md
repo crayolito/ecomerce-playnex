@@ -1,6 +1,6 @@
 # Referencia: Checklists operativos
 
-## CREAR proyecto nuevo (día 0) — la usa `sdd-apply` en greenfield Angular
+## CREAR proyecto nuevo (día 0) — la usa la implementación en greenfield Angular
 
 - [ ] `ng new` última estable: standalone, zoneless, SCSS, routing (comandos exactos: `cli.md`).
 - [ ] `tsconfig` estricto completo: `strict`, `noUncheckedIndexedAccess`, `strictTemplates`.
@@ -14,7 +14,7 @@
 - [ ] Budgets de bundle en `angular.json`.
 - [ ] README que permite a un dev nuevo correr todo en < 15 minutos.
 
-## ENTRAR a proyecto existente (primera semana) — la usan `sdd-explore`/`sdd-audit` en Angular
+## ENTRAR a proyecto existente (primera semana) — la usan la exploración (ODD)/`auditor` en Angular
 
 **Radiografía (día 1):**
 - [ ] Versión de Angular y distancia a la estable. ¿Zone.js o zoneless? ¿Standalone o NgModules?
@@ -31,4 +31,4 @@
 - [ ] CI: ¿qué bloquea un merge DE VERDAD? ¿Flaky tests ignorados sistemáticamente?
 - [ ] `npm audit`, paquetes abandonados, versiones pinneadas sin razón.
 - [ ] ¿Existen ADRs o el porqué vive en cabezas? Entrevistar a los seniors ANTES de proponer.
-- [ ] Entregable: 3 riesgos top + quick wins + plan incremental. **PROHIBIDO proponer big-bang rewrite en la semana 1** — el legacy que funciona en producción sabe cosas que vos todavía no (alineado con constitución → código existente y sdd-audit).
+- [ ] Entregable: 3 riesgos top + quick wins + plan incremental. **PROHIBIDO proponer big-bang rewrite en la semana 1** — el legacy que funciona en producción sabe cosas que vos todavía no (alineado con constitución → código existente y auditor).

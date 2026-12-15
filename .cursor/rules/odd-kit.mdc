@@ -1,0 +1,43 @@
+---
+description: Puente entre ODD (gentle-ai.mdc) y los controles de este kit (gate de zonas sensibles, recibo, constitución, skills). Siempre activa.
+alwaysApply: true
+---
+
+# ODD + controles del kit
+
+> El proceso es ODD (`gentle-ai.mdc`, oficial de Gentle AI, no se edita a mano). Esto agrega solo lo que ODD no tiene en Cursor: controles deterministas. La `constitution.mdc` manda sobre todo.
+
+## Documento de la feature — `odd/tasks/<feature>.md`
+Formato ODD (cabecera, `## Specs`, `## Tasks`, `## Log`). En una zona sensible la cabecera además lleva, antes de `## Specs`:
+```
+Paths: <globs concretos que la feature toca, ej. src/features/wallet/**>
+Estado: abierta
+Lectura: .cursor/rules/constitution-fases.mdc <código de su última línea>
+Aprobado por dev: PENDIENTE
+```
+- **Aprobación:** la sella el comando, nunca a mano: `node .cursor/scripts/sdd/sdd-gate.mjs approve odd/tasks/<feature>.md`. Desde un agente exige `--dev-dijo "<palabras exactas del dev>"`. Sella solo `## Specs`: cambiar Specs invalida la aprobación; Tasks y Log no.
+- **Cierre:** `Estado: cerrada` cuando no quedan tareas y la verificación dio verde. Una feature cerrada ya no cubre cambios nuevos.
+- **Estado de todo:** `node .cursor/scripts/sdd/sdd-gate.mjs status`.
+
+## Antes de cada commit de unidad
+`npm run sdd:verify` (recibo atado al árbol). Corren `gates`; si la unidad toca zona sensible, también `gatesSensibles` (BD real, build). Pegá el bloque `=== RECIBO SDD ===` en el `## Log`. Nunca sugieras `--no-verify`.
+
+## Triage de contrato (no negociable)
+Endpoint nuevo → primero el contrato (openapi/tipos compartidos), después el código. Renombrar o cambiar un campo que viaja en request/response, o tocar BD, dinero o auth = **alto riesgo** de ODD (ítems 1–3), aunque suene chico.
+
+## Alto riesgo → cargá `constitution-fases.mdc` y, al verificar, la skill `verificacion`
+
+## Skills — solo ante la señal (índices, nunca árboles completos)
+| Señal | Cargá |
+|---|---|
+| Migraciones, esquema, deploy | `database/SKILL.md` |
+| Tests HTTP+BD, Docker de tests | `test-infra/SKILL.md` |
+| Camino crítico + mutation testing | `mutation-testing/SKILL.md` |
+| Define/cambia/consume un error de API | `error-contract/SKILL.md` |
+| Toca UI | índice de `frontend-reference` |
+| Angular / NestJS / Next.js | índice de `angular-reference` / `nestjs-reference` / `nextjs-reference` |
+| Cron, poll, cola, job recurrente | `backend-reference/references/jobs-scheduling.md` |
+| Revisión de código generado por IA | `anti-slop/SKILL.md` |
+| Verificar alto riesgo o cerrar zona sensible | `verificacion/SKILL.md` |
+
+Precedencia: constitución > skill de framework > referencia base. Cerrá cada tarea con `📚 Referencias cargadas: [lista]` (o `ninguna`).

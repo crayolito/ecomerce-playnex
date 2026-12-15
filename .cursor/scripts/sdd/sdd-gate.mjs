@@ -1,25 +1,16 @@
 #!/usr/bin/env node
-// sdd-gate.mjs — gate determinista del SDD. Cero dependencias.
+// sdd-gate.mjs — control determinista para trabajo ODD. Cero dependencias.
 //
-// Uso (hooks):
-//   node .cursor/scripts/sdd/sdd-gate.mjs pre-commit          # sobre el índice (staged)
-//   node .cursor/scripts/sdd/sdd-gate.mjs pre-push < stdin    # sobre el rango que se pushea
-//   node .cursor/scripts/sdd/sdd-gate.mjs post-commit         # registra bypass si el pre-commit no corrió
+// Uso:
+//   node .cursor/scripts/sdd/sdd-gate.mjs pre-commit | pre-push | post-commit   (hooks)
+//   node .cursor/scripts/sdd/sdd-gate.mjs status                                (features abiertas)
+//   node .cursor/scripts/sdd/sdd-gate.mjs approve odd/tasks/<f>.md [--dev-dijo "..."]
 //
-// Qué hace:
-// Convive con check-receipt.mjs (recibo + 400 líneas): este gate decide SI hace falta spec;
-// el recibo decide si lo que se commitea fue verificado. Los dos corren en pre-commit.
-//
-//   1. Ruteo por señal del diff (no por juicio del agente): si el diff toca un path o patrón
-//      de .cursor/sdd.paths.json, exige specs/<feature>/explore.md + spec.md.
-//   2. Checkpoint verificable: spec.md debe tener "Aprobado por dev: <fecha>" y una sección
-//      "## Paths en scope" cuyos globs cubran cada archivo disparador.
-//   2b. Prueba de lectura: explore.md y spec.md citan "Lectura: <regla> <código>" de las reglas
-//      bajo demanda de .cursor/sdd.readproof.json; código ausente o viejo = no la leyó (read-proof.mjs).
-//   3. Bypass con rastro: post-commit compara HEAD^{tree} con .sdd/receipt.json.tree;
-//      si no coincide (--no-verify, amend, etc.) lo registra en specs/_bypass.log con hash.
-//
-// Cada rechazo nombra el comando que lo resuelve. Un mensaje que no nombra salida es un bug.
+// 1. Si el diff toca una zona sensible (.cursor/sdd.paths.json), exige un odd/tasks/<feature>.md
+//    ABIERTO cuyo "Paths:" lo cubra, con "## Specs" aprobado (hash) y prueba de lectura.
+// 2. Feature cerrada (Estado: cerrada) ya no cubre cambios nuevos.
+// 3. Bypass con rastro: commit sin recibo (--no-verify, amend) queda en el log con hash.
+// Cada rechazo nombra el comando que lo resuelve.
 
 import { execSync } from "node:child_process";
 import { readFileSync, existsSync, readdirSync, appendFileSync, mkdirSync } from "node:fs";
@@ -89,125 +80,103 @@ function triggers(range) {
 function push(map, k, v) { const a = map.get(k) ?? []; if (!a.includes(v)) a.push(v); map.set(k, a); }
 
 
-// ---------- aprobación con hash (el checkpoint no es falsificable por regex) ----------
-// Línea: "Aprobado por dev: YYYY-MM-DD sha256:xxxxxxxxxxxx" (12 hex).
-// El hash se calcula sobre el spec SIN la línea de aprobación (LF-normalizado, trim).
-// Cualquier edición posterior del spec invalida el hash → re-aprobar con:
-//   node .cursor/scripts/sdd/sdd-gate.mjs approve specs/<feature>
-const APPROVAL_RE = /^Aprobado por dev:\s*(\d{4}-\d{2}-\d{2})\s+sha256:([0-9a-f]{12})(?:\s+\(sellado por agente\))?\s*$/m;
-function specDigest(specText) {
-  const body = lf(specText).split("\n").filter((l) => !/^(Aprobado por dev|Lectura):/.test(l)).join("\n").trim(); // las líneas Lectura: se actualizan sin re-aprobar
-  return createHash("sha256").update(body).digest("hex").slice(0, 12);
+// ---------- documento ODD de la feature: odd/tasks/<feature>.md ----------
+// Cabecera (antes de "## Specs"), líneas que el gate lee:
+//   Paths: src/wallet/**, db/migrations/**        ← globs concretos que la feature toca
+//   Estado: abierta | cerrada                     ← cerrada = ya no cubre cambios nuevos
+//   Aprobado por dev: YYYY-MM-DD sha256:xxxxxxxxxxxx [(sellado por agente; dev dijo: "...")]
+//   Lectura: .cursor/rules/<regla> <código>       ← reglas de sdd.readproof.json → "feature"
+//   ADR: decisions/<archivo>.md                    ← opcional; debe estar "status: accepted"
+// La aprobación sella SOLO "## Specs" (el QUÉ): Tasks y Log crecen sin re-aprobar.
+const FEATURES_DIR = CFG.featuresDir ?? "odd/tasks";
+const APPROVAL_RE = /^Aprobado por dev:\s*(\d{4}-\d{2}-\d{2})\s+sha256:([0-9a-f]{12})(?:\s+\(sellado por agente; dev dijo: ".+"\))?\s*$/m;
+function specsSection(doc) {
+  const lines = lf(doc).split("\n");
+  const i = lines.findIndex((l) => /^## Specs\s*$/.test(l));
+  if (i < 0) return "";
+  let j = i + 1;
+  while (j < lines.length && !/^## /.test(lines[j])) j++;
+  return lines.slice(i + 1, j).join("\n").trim();
 }
-function specApproved(specText) {
-  const m = lf(specText).match(APPROVAL_RE);
-  return !!m && m[2] === specDigest(specText);
+function specDigest(doc) {
+  return createHash("sha256").update(specsSection(doc)).digest("hex").slice(0, 12);
 }
+function specApproved(doc) {
+  const m = lf(doc).match(APPROVAL_RE);
+  return !!m && m[2] === specDigest(doc);
+}
+function header(doc) { const t = lf(doc); const i = t.search(/^## /m); return i < 0 ? t : t.slice(0, i); }
+function headerValue(doc, key) { return header(doc).match(new RegExp(`^${key}:\\s*(.+)$`, "m"))?.[1].trim() ?? null; }
 function tooBroad(glob) {
-  // Un path literal (sin comodines) es preciso aunque viva en la raíz: "next.config.ts"
-  // acota a UN archivo, no es ancho. El umbral de 2 segmentos literales aplica solo a
-  // globs con comodines, donde 1 segmento no acota nada ("src/**").
-  const hasWildcard = /[*?]/.test(glob);
-  if (!hasWildcard) return false;
-  const literals = glob.split("/").filter((seg) => seg && !/[*?]/.test(seg));
-  return literals.length < 2;
+  // Un path literal (sin comodines) es preciso aunque viva en la raíz. Con comodines,
+  // menos de 2 segmentos literales no acota nada ("src/**").
+  if (!/[*?]/.test(glob)) return false;
+  return glob.split("/").filter((seg) => seg && !/[*?]/.test(seg)).length < 2;
 }
 
-// ---------- 2. specs aprobadas ----------
 function loadSpecs() {
-  const dir = join(ROOT, CFG.specsDir);
+  const dir = join(ROOT, FEATURES_DIR);
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && !d.name.startsWith("_"))
+    .filter((d) => d.isFile() && d.name.endsWith(".md") && !d.name.startsWith("_") && !/^readme\.md$/i.test(d.name))
     .map((d) => {
-      const base = join(dir, d.name);
-      const specPath = join(base, "spec.md");
-      const explorePath = join(base, "explore.md");
-      const spec = existsSync(specPath) ? read(specPath) : null;
-      const explore = existsSync(explorePath) ? read(explorePath) : null;
-      const approved = spec ? specApproved(spec) : false;
-      const byAgent = !!spec && /^Aprobado por dev:.*\(sellado por agente\)\s*$/m.test(lf(spec));
-      const verifyPath = join(base, "verify.md");
-      const closed = existsSync(verifyPath) && /^Veredicto:\s*listo para archivar\s*$/mi.test(read(verifyPath));
-      const REQUIRED = ["## Propiedades del cambio", "## Memoria previa consultada", "## Blast radius (codegraph)"];
-      const missing = explore ? REQUIRED.filter((h) => !new RegExp(`^${h.replace(/[()]/g, "\\$&")}`, "m").test(explore)) : REQUIRED;
-      const hasProps = missing.length === 0;
-      const globs = spec ? parsePaths(spec) : [];
-      const broadGlobs = globs.filter(tooBroad);
-      const adrRef = spec ? (spec.match(/^ADR:\s*(\S+)/m)?.[1] ?? null) : null;
+      const rel = `${FEATURES_DIR}/${d.name}`;
+      const doc = read(join(dir, d.name));
+      const globs = (headerValue(doc, "Paths") ?? "").split(",").map((g) => g.trim().replace(/^`|`$/g, "")).filter(Boolean);
+      const hasSpecs = specsSection(doc) !== "";
+      const approved = hasSpecs && specApproved(doc);
+      const byAgent = /^Aprobado por dev:.*\(sellado por agente;/m.test(header(doc));
+      const closed = /^cerrada$/i.test(headerValue(doc, "Estado") ?? "");
+      const adrRef = headerValue(doc, "ADR");
       let adrProblem = null;
       if (adrRef) {
         const adrPath = join(ROOT, adrRef);
         if (!existsSync(adrPath)) adrProblem = `ADR referenciado no existe: ${adrRef}`;
-        else if (!/^status:\s*accepted/m.test(read(adrPath))) adrProblem = `ADR ${adrRef} no está "status: accepted" (el dev lo acepta en el checkpoint de design)`;
+        else if (!/^status:\s*accepted/m.test(read(adrPath))) adrProblem = `ADR ${adrRef} no está "status: accepted"`;
       }
-      const readProblems = [
-        ...(explore ? checkArtifact("explore.md", explore).map((p) => `explore.md: ${p}`) : []),
-        ...(spec ? checkArtifact("spec.md", spec).map((p) => `spec.md: ${p}`) : []),
-      ];
-      return { name: d.name, spec: !!spec, explore: !!explore, approved, byAgent, closed, hasProps, missing, globs, broadGlobs, adrProblem, readProblems };
+      const readProblems = checkArtifact("feature", header(doc));
+      return { name: d.name.replace(/\.md$/, ""), rel, hasSpecs, approved, byAgent, closed, globs, broadGlobs: globs.filter(tooBroad), adrProblem, readProblems };
     });
-}
-function parsePaths(spec) {
-  // Cortar en el próximo H2. NO usar `(?=\s*$)` con /m: en JS `$` matchea fin de CADA
-  // línea y el bloque quedaba en 1 sola línea de globs (falso "no cubre" en pre-commit).
-  // Si no hay otro H2 (fixtures de test), tomar hasta EOF y filtrar meta-líneas.
-  const m = spec.match(/^## Paths en scope[ \t]*\n([\s\S]*?)(?=\n## )/m)
-    ?? spec.match(/^## Paths en scope[ \t]*\n([\s\S]+)/m);
-  if (!m) return [];
-  return m[1]
-    .split("\n")
-    .map((l) => l.replace(/^[-*]\s*`?|`?\s*$/g, "").trim())
-    .filter(Boolean)
-    .filter((g) => !/^(Aprobado por|Lectura:|---+$|>)/.test(g));
 }
 
 function gate(range) {
   const hits = triggers(range);
-  if (hits.size === 0) return ok("sin señales spec-required en el diff");
-  if (!existsSync(join(ROOT, ".cursor", "sdd.readproof.json"))) console.error("⚠️  Prueba de lectura DESACTIVADA: falta .cursor/sdd.readproof.json (lo trae sync-kit). Las reglas bajo demanda no se verifican.");
+  if (hits.size === 0) return ok("sin señales de zona sensible en el diff");
+  if (!existsSync(join(ROOT, ".cursor", "sdd.readproof.json"))) console.error("⚠️  Prueba de lectura DESACTIVADA: falta .cursor/sdd.readproof.json.");
   const specs = loadSpecs();
   const problems = [];
   for (const [file, reasons] of hits) {
-    const covering = specs.filter((s) => matchAny(file, s.globs.filter((g) => !tooBroad(g))));
     const why = `${file}  ←  ${reasons.join(", ")}`;
-    if (covering.length === 0) {
-      problems.push(`${why}\n     ninguna specs/*/spec.md lo lista en "## Paths en scope"`);
+    const covering = specs.filter((s) => matchAny(file, s.globs.filter((g) => !tooBroad(g))));
+    const open = covering.filter((s) => !s.closed);
+    if (covering.length && !open.length) {
+      problems.push(`${why}\n     ${covering.map((s) => s.rel).join(", ")} está cerrada: abrí un documento ODD nuevo para este cambio`);
       continue;
     }
-    // Si hay al menos una spec aprobada que cubre el path, validar SOLO esa(s).
-    // Specs WIP/huérfanas que también matchean el glob no deben envenenar el commit.
-    const approvedCovering = covering.filter((s) => s.approved);
-    const toValidate = approvedCovering.length ? approvedCovering : covering;
-    for (const s of toValidate) {
-      if (!s.explore) problems.push(`${why}\n     specs/${s.name}/explore.md no existe`);
-      else if (!s.hasProps) problems.push(`${why}\n     specs/${s.name}/explore.md sin sección(es): ${s.missing.join(", ")}`);
-      if (s.broadGlobs.length) problems.push(`${why}\n     specs/${s.name}/spec.md: glob(s) demasiado anchos en "## Paths en scope": ${s.broadGlobs.join(", ")} (mínimo 2 segmentos literales, ej. src/wallet/**)`);
-      if (!s.approved) problems.push(`${why}\n     specs/${s.name}/spec.md sin aprobación válida (falta, PENDIENTE, o el spec cambió después de aprobar)`);
+    if (!open.length) { problems.push(`${why}\n     ningún ${FEATURES_DIR}/*.md abierto lo lista en "Paths:"`); continue; }
+    const approvedCovering = open.filter((s) => s.approved);
+    for (const s of approvedCovering.length ? approvedCovering : open) {
+      if (!s.hasSpecs) problems.push(`${why}\n     ${s.rel} sin sección "## Specs"`);
+      if (s.broadGlobs.length) problems.push(`${why}\n     ${s.rel}: glob(s) demasiado anchos en "Paths:": ${s.broadGlobs.join(", ")} (mínimo 2 segmentos literales, ej. src/wallet/**)`);
+      if (!s.approved) problems.push(`${why}\n     ${s.rel} sin aprobación válida (falta, o "## Specs" cambió después de aprobar)`);
       if (s.adrProblem) problems.push(`${why}\n     ${s.adrProblem}`);
-      if (s.closed) problems.push(`${why}\n     specs/${s.name} ya está verificada ("listo para archivar"): corré sdd-archive (→ specs/_done/) y abrí una spec nueva para este cambio`);
-      for (const r of s.readProblems) problems.push(`${why}\n     specs/${s.name}/${r}`);
+      for (const r of s.readProblems) problems.push(`${why}\n     ${s.rel}: ${r}`);
     }
   }
   if (problems.length === 0) {
-    return ok(`spec-required cubierto por: ${[...new Set(specs.filter((s) => [...hits.keys()].some((f) => matchAny(f, s.globs))).map((s) => s.name))].join(", ")}`);
+    return ok(`zona sensible cubierta por: ${[...new Set(specs.filter((s) => !s.closed && [...hits.keys()].some((f) => matchAny(f, s.globs))).map((s) => s.name))].join(", ")}`);
   }
-  console.error(`\n❌ SDD gate (${stage}) — el diff toca áreas que exigen spec:\n`);
+  console.error(`\n❌ Gate (${stage}) — el diff toca zonas sensibles y necesita un documento ODD aprobado:\n`);
   for (const p of problems) console.error(`  ${p}`);
   console.error(`
   Para resolver:
-    1. Corré sdd-explore  → specs/<feature>/explore.md con "## Propiedades del cambio",
-                            "## Memoria previa consultada" y "## Blast radius (codegraph)"
-    2. Corré sdd-spec     → escribe specs/<feature>/spec.md con "## Paths en scope" (globs
-                            concretos, >=2 segmentos literales) y "Aprobado por dev: PENDIENTE"
-    2b. Aprobala VOS:      node .cursor/scripts/sdd/sdd-gate.mjs approve specs/<feature>
-                            (escribe fecha + sha256 del contenido; editar el spec la invalida)
-    2c. Prueba de lectura: el agente lee COMPLETA cada regla que pide el mensaje y copia la
-                            línea final "Código de lectura: xxxxxxxx" como "Lectura: .cursor/<regla> xxxxxxxx"
-                            (agregar/actualizar esas líneas NO invalida la aprobación)
-    3. Volvé a intentar el commit.
-  Bypass consciente:  git commit --no-verify  (queda registrado en ${CFG.bypassLog} con hash;
-                      poné el motivo en SDD_BYPASS_REASON="...")
+    1. ${FEATURES_DIR}/<feature>.md con cabecera "Paths: <globs concretos>" y "## Specs" (formato ODD).
+    2. Leé .cursor/rules/constitution-fases.mdc y copiá su "Código de lectura" como
+       "Lectura: .cursor/rules/constitution-fases.mdc <código>" en la cabecera.
+    3. Aprobación:  node .cursor/scripts/sdd/sdd-gate.mjs approve ${FEATURES_DIR}/<feature>.md
+       (desde un agente: --dev-dijo "<las palabras exactas del dev que aprueban>")
+    4. Volvé a intentar el commit.
+  Bypass consciente:  git commit --no-verify  (queda en ${CFG.bypassLog}; motivo en SDD_BYPASS_REASON="...")
 `);
   process.exit(1);
 }
@@ -262,35 +231,42 @@ function prePush() {
 }
 
 
-// ---------- status: qué ciclos SDD siguen abiertos y qué artefacto les falta ----------
-// Solo lectura. Una spec fuera de specs/_done/ sigue aprobando commits que matcheen sus globs.
+// ---------- status: documentos ODD abiertos (solo lectura) ----------
 function status() {
-  const ARTS = ["explore.md", "spec.md", "design.md", "tasks.md", "verify.md"];
-  const open = loadSpecs();
-  if (!open.length) { console.log("✅ sin ciclos SDD abiertos en specs/"); return; }
-  console.log(`Ciclos SDD abiertos (${open.length}) — cerrarlos = sdd-archive → specs/_done/\n`);
+  const all = loadSpecs();
+  const open = all.filter((s) => !s.closed);
+  if (!open.length) { console.log(`✅ sin features abiertas en ${FEATURES_DIR}/ (${all.length} cerradas)`); return; }
+  console.log(`Features abiertas (${open.length}; ${all.length - open.length} cerradas) — se cierran con "Estado: cerrada"\n`);
   for (const s of open) {
-    const base = join(ROOT, CFG.specsDir, s.name);
-    const has = ARTS.map((a) => (existsSync(join(base, a)) ? "✔" : "·") + a.replace(".md", ""));
-    const est = s.closed ? "VERIFICADA → archivar" : s.approved ? (s.byAgent ? "aprobada (por agente)" : "aprobada") : "SIN APROBAR";
-    console.log(`  ${s.name.padEnd(28)} ${has.join("  ")}  ${est}`);
+    const est = s.approved ? (s.byAgent ? "aprobada (sellada por agente)" : "aprobada") : "SIN APROBAR";
+    console.log(`  ${s.name.padEnd(30)} ${est}  paths: ${s.globs.join(", ") || "(ninguno)"}`);
   }
 }
 
-// ---------- approve: el dev sella el spec (fecha + hash del contenido) ----------
-function approve(specDirArg) {
-  if (!specDirArg) { console.error("uso: sdd-gate.mjs approve specs/<feature>"); process.exit(2); }
-  const specPath = join(ROOT, specDirArg, "spec.md");
-  if (!existsSync(specPath)) { console.error(`✖ no existe ${specPath}`); process.exit(2); }
-  const raw = readFileSync(specPath, "utf8");
-  const kept = raw.split(/\r?\n/).filter((l) => !/^Aprobado por dev:/.test(l));
-  while (kept.length && kept[kept.length - 1].trim() === "") kept.pop();
-  const body = kept.join("\n");
-  // Sin terminal interactiva lo sella un agente (autorización delegada por el dev): queda a la vista.
-  const byAgent = !process.stdin.isTTY;
-  const line = `Aprobado por dev: ${today()} sha256:${specDigest(body)}${byAgent ? " (sellado por agente)" : ""}`;
-  writeFileSync(specPath, body + "\n\n" + line + "\n");
-  console.log(`✅ ${specDirArg}/spec.md aprobado: ${line}`);
+// ---------- sensible: ¿lo stageado toca zona sensible? (lo usa verify-receipt) ----------
+function sensible() { process.exit(triggers().size ? 10 : 0); }
+
+// ---------- approve: sella "## Specs" (fecha + hash) ----------
+function approve(relArg) {
+  if (!relArg) { console.error(`uso: sdd-gate.mjs approve ${FEATURES_DIR}/<feature>.md [--dev-dijo "..."]`); process.exit(2); }
+  const path = join(ROOT, relArg);
+  if (!existsSync(path)) { console.error(`✖ no existe ${path}`); process.exit(2); }
+  const i = process.argv.indexOf("--dev-dijo");
+  const quote = i > 0 ? (process.argv[i + 1] ?? "").trim() : "";
+  if (!process.stdin.isTTY && !quote) {
+    console.error('✖ Sin terminal interactiva (lo corre un agente). Sellar exige las palabras del dev que aprueban:\n   sdd-gate.mjs approve <doc> --dev-dijo "<cita textual del dev>"');
+    process.exit(2);
+  }
+  const raw = read(path);
+  if (!specsSection(raw)) { console.error(`✖ ${relArg} no tiene "## Specs": no hay nada que aprobar`); process.exit(2); }
+  const lines = raw.split("\n").filter((l) => !/^Aprobado por dev:/.test(l));
+  const specsAt = lines.findIndex((l) => /^## Specs/.test(l));
+  const line = `Aprobado por dev: ${today()} sha256:${specDigest(raw)}${quote ? ` (sellado por agente; dev dijo: "${quote.replace(/"/g, "'")}")` : ""}`;
+  let at = specsAt;
+  while (at > 0 && lines[at - 1].trim() === "") at--;
+  lines.splice(at, 0, line);
+  writeFileSync(path, lines.join("\n"));
+  console.log(`✅ ${relArg} aprobado: ${line}`);
 }
 
 switch (stage) {
@@ -299,7 +275,8 @@ switch (stage) {
   case "post-commit": postCommit(); break;
   case "approve": approve(process.argv[3]); break;
   case "status": status(); break;
+  case "sensible": sensible(); break;
   default:
-    console.error("uso: sdd-gate.mjs <pre-commit|pre-push|post-commit|status|approve specs/<feature>>");
+    console.error("uso: sdd-gate.mjs <pre-commit|pre-push|post-commit|status|sensible|approve odd/tasks/<feature>.md>");
     process.exit(2);
 }

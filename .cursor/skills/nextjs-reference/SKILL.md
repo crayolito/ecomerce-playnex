@@ -5,7 +5,7 @@ description: Referencias técnicas específicas de Next.js (v16+, App Router, Se
 
 # Referencias de Next.js (divulgación progresiva)
 
-Este skill NO define proceso (`sdd-workflow.mdc`) ni política (`constitution.mdc`). Guarda el criterio específico de Next. Cargá SOLO la referencia que la tarea necesita — nunca todas.
+Este skill NO define proceso (`odd-kit.mdc`) ni política (`constitution.mdc`). Guarda el criterio específico de Next. Cargá SOLO la referencia que la tarea necesita — nunca todas.
 
 > **Precedencia:** constitución > esta skill > `frontend-reference` / `backend-reference`.
 > Esta skill manda en lo ESPECÍFICO de Next (qué rol tiene cada archivo, cómo se implementa la frontera server/cliente, cache, runtime). La constitución manda en POLÍTICA (seguridad, testing, API, errores) — no cambia por framework.

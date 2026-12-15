@@ -84,15 +84,32 @@ test('recibo de otro HEAD → bloquea', () => {
   r.done();
 });
 
-test('>400 líneas → bloquea; con SDD_SIZE_EXCEPTION pasa', () => {
+test('>400 líneas → por defecto avisa y pasa (guía ODD); con budget.mode "block" bloquea salvo SDD_SIZE_EXCEPTION', () => {
   const r = mkRepo(OK);
   writeFileSync(join(r.dir, 'big.txt'), Array.from({ length: 450 }, (_, i) => `l${i}`).join('\n') + '\n');
   r.g('add', '-A');
   assert.equal(r.run('verify-receipt.mjs').status, 0);
-  const c = r.run('check-receipt.mjs');
-  assert.equal(c.status, 1);
-  assert.match(c.stderr, /presupuesto/);
+  const w = r.run('check-receipt.mjs');
+  assert.equal(w.status, 0, w.stderr);
+  assert.match(w.stderr, /guía de 400/);
+  writeFileSync(join(r.dir, '.cursor', 'sdd.receipt.json'), JSON.stringify({ gates: OK, budget: { maxLines: 400, mode: 'block' } }));
+  assert.equal(r.run('check-receipt.mjs').status, 1);
   assert.equal(r.run('check-receipt.mjs', { SDD_SIZE_EXCEPTION: '1' }).status, 0);
+  r.done();
+});
+
+test('gatesSensibles corren solo si lo stageado toca zona sensible', () => {
+  const r = mkRepo(OK);
+  mkdirSync(join(r.dir, '.cursor', 'scripts', 'sdd'), { recursive: true });
+  cpSync(join(here, 'sdd-gate.mjs'), join(r.dir, '.cursor', 'scripts', 'sdd', 'sdd-gate.mjs'));
+  cpSync(join(here, 'read-proof.mjs'), join(r.dir, '.cursor', 'scripts', 'sdd', 'read-proof.mjs'));
+  writeFileSync(join(r.dir, '.cursor', 'sdd.paths.json'), JSON.stringify({ specRequired: { paths: ['src/wallet/**'], diffPatterns: [] }, featuresDir: 'odd/tasks', bypassLog: 'odd/tasks/_bypass.log', ignore: ['odd/**'] }));
+  writeFileSync(join(r.dir, '.cursor', 'sdd.receipt.json'), JSON.stringify({ gates: OK, gatesSensibles: { lento: 'node -e "process.exit(4)"' }, budget: { maxLines: 400 } }));
+  writeFileSync(join(r.dir, 'a.txt'), 'comun\n'); r.g('add', '-A');
+  assert.equal(r.run('verify-receipt.mjs').status, 0); // no toca zona sensible: el gate lento no corre
+  mkdirSync(join(r.dir, 'src', 'wallet'), { recursive: true });
+  writeFileSync(join(r.dir, 'src', 'wallet', 'w.ts'), 'x\n'); r.g('add', '-A');
+  assert.equal(r.run('verify-receipt.mjs').status, 1); // toca zona sensible: corre el lento y da rojo
   r.done();
 });
 

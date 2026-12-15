@@ -28,7 +28,7 @@ Un modelo sin dirección explícita converge al promedio de su corpus de entrena
 
 ## Modo creación — cuatro decisiones antes del código
 
-Escribilas y mostralas al dev antes de implementar. Son parte de `design.md` cuando la feature toca UI.
+Escribilas y mostralas al dev antes de implementar. Son parte de el documento ODD cuando la feature toca UI.
 
 1. **Color** — 4 a 6 valores nombrados con su rol (fondo, superficie, texto, acento, borde). No una paleta genérica: derivada del dominio del producto.
 2. **Tipografía** — al menos dos roles (display y cuerpo; utilitaria si hay datos densos), con escala y pesos explícitos.

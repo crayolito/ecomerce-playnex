@@ -5,7 +5,7 @@ description: Índice de referencias técnicas de frontend (estándares de códig
 
 # Referencias de frontend (divulgación progresiva)
 
-Este skill NO define proceso (eso está en `sdd-workflow.mdc`) ni reglas siempre-activas (eso está en `constitution.mdc` y `frontend-layers.mdc`).
+Este skill NO define proceso (eso está en `odd-kit.mdc`) ni reglas siempre-activas (eso está en `constitution.mdc` y `frontend-layers.mdc`).
 Solo guarda el criterio detallado. Cargá SOLO la referencia que la tarea necesita — nunca todas juntas.
 
 > Regla en todas (igual que backend): si el proyecto ya tiene un ejemplo del mismo patrón, seguí ESE, no el de la referencia.

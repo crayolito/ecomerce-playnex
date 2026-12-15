@@ -8,6 +8,6 @@ alwaysApply: true
 - **Se trabaja en el repo principal** (la carpeta que tiene `.cursor/`). Prohibido `git worktree add`, `git clone` o copiar el proyecto a otra carpeta por iniciativa propia. Lo bloquea `verify-receipt` (exit 2); solo el dev lo habilita por escrito (`SDD_ALLOW_WORKTREE=1`).
 - **Arranque de ciclo:** `git fetch` → `main` al día con `origin/main` (`git pull --ff-only`) → rama de la feature desde `main`. `main` atrasado = PARÁ y avisá: las specs y el `.cursor` que ves son viejos.
 - **Árbol sucio con trabajo de otra unidad/feature:** PARÁ y preguntá (commitear, `git stash` con nombre, o descartar). Nunca lo esquives creando otro checkout.
-- **Una feature activa a la vez.** Paralelo solo si el dev lo pide, y entonces el dev dice dónde.
-- **Cierre de ciclo:** `sdd-archive` mueve la spec a `specs/_done/`, la rama se mergea y se borra (`git branch -d`). Estado: `node .cursor/scripts/sdd/sdd-gate.mjs status`.
-- **Archivos en su lugar:** artefactos SDD solo en `specs/<feature>/`; nada en `openspec/`, `.cursor/plans/` ni en la raíz.
+- **Paralelo:** unidades del mismo repo van en el MISMO árbol con superficies de edición separadas (regla "Parallel writers" de ODD). Worktree solo si dos unidades necesitan el mismo archivo y el dev lo autoriza.
+- **Cierre:** al cerrar la feature, su documento pasa a `Estado: cerrada`; la rama se mergea y se borra (`git branch -d`). Estado: `node .cursor/scripts/sdd/sdd-gate.mjs status`.
+- **Archivos en su lugar:** un solo documento por feature en `odd/tasks/<feature>.md`; nada en `specs/`, `openspec/`, `.cursor/plans/` ni en la raíz.

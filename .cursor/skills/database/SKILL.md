@@ -28,7 +28,7 @@ El esquema del proyecto vive en la carpeta `schema/` de este skill. Ahí el dev 
 
 ## El apartado de runtime: `runtime/topology.md`
 
-Espejo de `schema/` para el entorno de ejecución: cores/RAM del host, qué otros servicios comparten la máquina, exporters de observabilidad y su estado, intervalos de polling, jobs que ya corren y su cadencia, volúmenes de tablas grandes. **`sdd-explore` lo lee cuando el cambio es recurrente o de infra**; de ahí salen los N/T/V de la spec. Vacío = el agente pregunta, no asume. El dev lo actualiza cuando cambia la infra; es la única forma de que un exporter caído o un host compartido entren al análisis. **Política:** Entornos de datos en `runtime/topology.md`.
+Espejo de `schema/` para el entorno de ejecución: cores/RAM del host, qué otros servicios comparten la máquina, exporters de observabilidad y su estado, intervalos de polling, jobs que ya corren y su cadencia, volúmenes de tablas grandes. **la exploración (ODD) lo lee cuando el cambio es recurrente o de infra**; de ahí salen los N/T/V de la spec. Vacío = el agente pregunta, no asume. El dev lo actualiza cuando cambia la infra; es la única forma de que un exporter caído o un host compartido entren al análisis. **Política:** Entornos de datos en `runtime/topology.md`.
 
 ## Correctitud contra el schema real — ANTES de idempotencia y ANTES de estilo
 
@@ -144,7 +144,7 @@ orders = orderRepo.findByUserWithItems(userId) # 1-2 queries, siempre
 
 ---
 
-## Verificación (checklist que sdd-verify y sdd-audit EJECUTAN cuando hay BD)
+## Verificación (checklist que la verificación y auditor EJECUTAN cuando hay BD)
 - [ ] Toda tabla/columna referenciada en DDL tiene evidencia en `schema/` o entities (correctitud)
 - [ ] Toda migración DDL es idempotente contra DB legacy; baseline confirmado o hecho
 - [ ] Migraciones NO acopladas al boot sin plan y modo de fallo declarado

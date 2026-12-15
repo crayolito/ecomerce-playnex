@@ -29,13 +29,13 @@ cp .cursor/templates/sdd.paths.<frontend|backend>.json .cursor/sdd.paths.json   
 1. **Fuente única del kit:** creá un repo/carpeta `cursor-kit`. Para actualizar un proyecto: `node .cursor/scripts/sync-kit.mjs <ruta-o-url-del-kit>`. Respeta lo local (`sdd.paths.json`, `sdd.receipt.json`, `mcp.json`, `rules/project.mdc` — lista en `kit.manifest.json`) y jamás borra archivos tuyos. `--dry` para ver qué tocaría.
 2. **Contrato entre repos:** el gate no puede cruzar dos repos, así que lo cubre `contract-pin`. En el FRONT:
    `node .cursor/scripts/sdd/contract-pin.mjs set ../BACKEND/openapi.yaml api` (o la URL raw del repo del back), commiteá `.cursor/contracts.lock.json`, y agregá a `sdd.receipt.json`: `"contract": "node .cursor/scripts/sdd/contract-pin.mjs check"`. Si el back cambia el contrato, el verify del front sale rojo hasta que re-pinees a conciencia.
-3. Costo asumido de este caso: `specs/` y `_bypass.log` separados por repo, y una feature full-stack = dos ciclos (uno por lado).
+3. Costo asumido de este caso: `odd/tasks/` y `_bypass.log` separados por repo, y una feature full-stack = dos ciclos (uno por lado).
 
 ## Día 1 en un proyecto nuevo (5 minutos)
 
 ```sh
 cp -r /ruta/al/kit/.cursor .          # una sola carpeta
-sh .cursor/setup.sh                   # hooks, .gitignore, specs/, decisions/, dependency-cruiser, tests
+sh .cursor/setup.sh                   # hooks, .gitignore, odd/tasks/, decisions/, dependency-cruiser, tests
 ```
 
 `setup.sh` es idempotente: se puede correr de nuevo sin romper nada. Deja el kit activo con valores por defecto; lo que sigue es adaptarlo a ESTE repo.
@@ -55,17 +55,20 @@ También: `.cursor/skills/database/schema/` (schema real, si el proyecto tiene B
 
 ## Cómo se trabaja después (lo que hace el agente y lo que hacés vos)
 
-1. Pedís algo. Paso 0 del agente: `mem_context` (Engram). Si el diff va a tocar un path de `sdd.paths.json`, arranca SDD.
-2. `explore.md` trae tres secciones obligatorias: memoria previa, blast radius (CodeGraph), propiedades del cambio.
-3. `spec.md` trae `## Paths en scope` (globs concretos: `src/**` no vale) y termina en `Aprobado por dev: PENDIENTE`. **Vos la sellás:** `node .cursor/scripts/sdd/sdd-gate.mjs approve specs/<feature>` (fecha + hash del contenido; editar el spec la invalida). Sin eso el commit no entra. Al cerrar la feature, archive mueve la spec a `specs/_done/`.
-4. Si es puerta de un solo sentido (no reversible, consumidor externo, componente de runtime nuevo): `design.md` cita o crea un ADR en `decisions/`. **Vos lo pasás a `status: accepted`.**
-5. `npm run` nada: el hook de pre-commit corre el gate y el recibo. El pre-push repite el gate sobre el rango.
-6. `--no-verify` funciona, pero queda en `specs/_bypass.log` con hash y motivo (`SDD_BYPASS_REASON="..."`). Commiteá el log.
+1. Pedís algo. El agente sigue **ODD** (`rules/gentle-ai.mdc`, oficial de Gentle AI): autoriza → explora lo justo → clasifica. Tarea chica: la hace inline, sin archivos. Tarea grande: un solo documento `odd/tasks/<feature>.md` (Specs, Tasks, Log) espejado en Engram.
+2. Si toca una zona sensible (`sdd.paths.json`), el documento lleva en la cabecera `Paths:`, `Estado:`, `Lectura:` y `Aprobado por dev:` (ver `rules/odd-kit.mdc`). **Vos aprobás:** `node .cursor/scripts/sdd/sdd-gate.mjs approve odd/tasks/<feature>.md` (o el agente con `--dev-dijo "tus palabras"`). Sin eso el commit no entra.
+3. Cada unidad: `npm run sdd:verify` → recibo atado al árbol. Corren `gates`; si toca zona sensible, también `gatesSensibles`.
+4. Si es puerta de un solo sentido: `ADR: decisions/<x>.md` en la cabecera. **Vos lo pasás a `status: accepted`.**
+5. Al terminar: `Estado: cerrada`. `node .cursor/scripts/sdd/sdd-gate.mjs status` muestra lo abierto.
+6. `--no-verify` funciona, pero queda en `odd/tasks/_bypass.log` con hash y motivo (`SDD_BYPASS_REASON="..."`). Commiteá el log.
+
+## Actualizar ODD
+`rules/gentle-ai.mdc` y `skills/{_shared,work-unit-commits,chained-pr,skill-registry,judgment-day,branch-pr}` + `agents/jd-*` vienen de gentle-ai (ver `skills/_shared/ORIGEN.md`). Para actualizarlos: `gentle-ai install --agent cursor --scope workspace` en el repo, o re-renderizarlos desde el repo de gentle-ai. No se editan a mano.
 
 ## Tareas periódicas tuyas
 
-- Mensual: `mem_review` en Engram (memorias vencidas) y revisar `specs/_bypass.log`.
-- Al editar una regla con "Código de lectura" al final (`constitution-codigo`, `constitution-fases`, `herramientas-detalle`): `node .cursor/scripts/sdd/read-proof.mjs stamp`. Si no, el test del kit falla y las specs en curso tienen que releerla (a propósito).
+- Mensual: `mem_review` en Engram (memorias vencidas) y revisar `odd/tasks/_bypass.log`.
+- Al editar `constitution-fases.mdc` (lleva "Código de lectura"): `node .cursor/scripts/sdd/read-proof.mjs stamp`.
 - Mensual (proyectos Next): release de seguridad en nextjs.org/blog → subir el patch; si cambió el soporte, actualizar `skills/nextjs-reference/references/versiones-seguridad.md` (único archivo con fechas de Next).
 - Cada cambio de infra: actualizar `topology.md`.
 - Cada incidente: `.cursor/templates/postmortem.md`. Una sola pregunta: ¿qué gate lo hubiera rechazado? La respuesta va a `sdd.paths.json`, a `Propiedades del cambio` o a un test. Nunca a una regla nueva.
@@ -85,12 +88,14 @@ echo "x" > src/wallet/probe.ts && git add . && git commit -m probe   # debe RECH
 ├─ INICIO.md            ← esta guía
 ├─ CAMBIOS.md           ← qué se cambió respecto al kit original y por qué
 ├─ setup.sh             ← instalador
-├─ sdd.paths.json       ← señales del diff que exigen spec        (ajustar)
-├─ sdd.receipt.json     ← gates del recibo                         (ajustar)
+├─ sdd.paths.json       ← zonas sensibles que exigen documento ODD aprobado (ajustar)
+├─ sdd.receipt.json     ← gates del recibo: gates + gatesSensibles   (ajustar)
 ├─ dependency-cruiser.cjs ← fitness function de capas             (ajustar)
 ├─ githooks/            ← pre-commit, post-commit, pre-push, post-checkout, post-merge
 ├─ scripts/sdd/         ← sdd-gate, check-receipt, verify-receipt + tests
 ├─ templates/           ← adr.md, postmortem.md, presets de señales y de capas (backend / frontend / nextjs)
-├─ rules/ agents/ skills/ ← lo que Cursor carga
+├─ rules/               ← gentle-ai.mdc (ODD oficial) + odd-kit.mdc (puente) + constitución
+├─ agents/              ← auditor + jueces jd-* (Gentle AI)
+├─ skills/              ← tus skills + verificacion + skills de Gentle AI
 └─ mcp.json             ← Engram, CodeGraph
 ```

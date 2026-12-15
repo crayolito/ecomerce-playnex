@@ -19,7 +19,7 @@ src/
 ```
 
 - Cada feature contiene todo lo suyo: controller, service, DTOs, entities, tests. Mover o borrar una feature = operar UNA carpeta.
-- **Anti-patrón:** carpetas globales `controllers/`, `services/`, `dtos/` separadas por tipo. Se pudre a partir de 5–10 endpoints. Es el espejo Nest del hallazgo de `sdd-audit` "`services/` y `usecases/` conviviendo": la inconsistencia es el problema, no el estilo.
+- **Anti-patrón:** carpetas globales `controllers/`, `services/`, `dtos/` separadas por tipo. Se pudre a partir de 5–10 endpoints. Es el espejo Nest del hallazgo de `auditor` "`services/` y `usecases/` conviviendo": la inconsistencia es el problema, no el estilo.
 
 ## Encapsulación de `@Module()` — la regla que casi nadie respeta
 

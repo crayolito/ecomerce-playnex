@@ -13,7 +13,7 @@ Política de entornos (qué base, qué puerto, quién se conecta): **`.cursor/sk
 - Un solo contenedor/puerto de tests por proyecto (el que declara topology); compose con `-p <proyecto>` y puertos atados a `127.0.0.1`.
 - Todo script que levanta algo tiene teardown garantizado (`trap`/`finally`). Al terminar la suite: `docker ps` sin huérfanos del proyecto.
 
-## Checklist de higiene (lo corre `sdd-verify`)
+## Checklist de higiene (lo corre la verificación (skill `verificacion`))
 - [ ] Sin contenedores/procesos huérfanos tras la suite
 - [ ] Teardown garantizado en cada script nuevo o tocado
 - [ ] Compose con `-p` y puertos en 127.0.0.1

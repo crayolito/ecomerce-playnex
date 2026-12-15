@@ -67,7 +67,12 @@ if (dirty.length) {
 }
 
 // 2) Gates. Cada uno es un proceso real; el exit code lo captura Node, no el agente.
-const gates = cfg.gates ?? {};
+//    "gates" corren siempre; "gatesSensibles" (los lentos: BD real, build) solo si lo stageado
+//    toca una zona sensible de sdd.paths.json. Así una unidad común no paga 15 minutos.
+const gatePath = join(root, '.cursor', 'scripts', 'sdd', 'sdd-gate.mjs');
+const sensible = existsSync(gatePath) && spawnSync('node', [gatePath, 'sensible'], { cwd: root }).status === 10;
+const gates = { ...(cfg.gates ?? {}), ...(sensible ? cfg.gatesSensibles ?? {} : {}) };
+console.log(sensible ? '▶ toca zona sensible: corren gates + gatesSensibles' : '▶ no toca zona sensible: corren solo gates');
 if (!Object.keys(gates).length) {
   console.error('✖ sdd.receipt.json sin "gates". Sin gates no hay recibo.');
   process.exit(2);
@@ -115,6 +120,7 @@ const receipt = {
   version: 1,
   tree,
   head,
+  sensible,
   createdAt: new Date().toISOString(),
   gates: Object.fromEntries(Object.entries(results).map(([k, v]) => [k, { cmd: v.cmd, exit: v.exit, ms: v.ms }])),
 };

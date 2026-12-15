@@ -5,7 +5,7 @@ description: Referencias técnicas específicas de NestJS (v11+, DI container, g
 
 # Referencias de NestJS (divulgación progresiva)
 
-Este skill NO define proceso (eso está en `sdd-workflow.mdc`) ni política (eso está en `constitution.mdc`).
+Este skill NO define proceso (eso está en `odd-kit.mdc`) ni política (eso está en `constitution.mdc`).
 Guarda el criterio específico de NestJS. Cargá SOLO la referencia que la tarea necesita — nunca todas.
 
 > **Precedencia (constitución → backend/framework):** constitución > esta skill > `backend-reference` genérico.

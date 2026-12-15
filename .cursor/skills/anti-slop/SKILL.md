@@ -1,6 +1,6 @@
 ---
 name: anti-slop
-description: Criterio para detectar código especulativo, sobre-ingeniería y defectos típicos del código generado por IA (YAGNI y familia, code smells de "algo que existe sin que nada lo use", defensive overreach, bugs enmascarados, helpers duplicados). Cargar SOLO en sdd-audit, en sdd-verify al revisar un diff generado por agente, o cuando el dev pida review/limpieza de código IA. NO cargar al escribir código normal: el piso ya vive en la constitución y aplica siempre sin esta skill.
+description: Criterio para detectar código especulativo, sobre-ingeniería y defectos típicos del código generado por IA (YAGNI y familia, code smells de "algo que existe sin que nada lo use", defensive overreach, bugs enmascarados, helpers duplicados). Cargar SOLO en auditor, en la verificación al revisar un diff generado por agente, o cuando el dev pida review/limpieza de código IA. NO cargar al escribir código normal: el piso ya vive en la constitución y aplica siempre sin esta skill.
 ---
 
 # Anti-slop — lo que la IA agrega y nadie pidió
@@ -22,7 +22,7 @@ Tratar el output del agente como el PR de un junior: mismo review línea por lí
 | AHA | Kent C. Dodds | ¿Esta abstracción es correcta, o es peor que duplicar? |
 | Premature optimization | Knuth, 1974 | ¿Hay medición que justifique la optimización? |
 
-Límite de YAGNI: decisiones caras de revertir (esquema de tabla grande, contrato público, protocolo con terceros) sí merecen diseño anticipado — eso es `sdd-design` + ADR, no especulación. YAGNI se templa ahí, no se ignora.
+Límite de YAGNI: decisiones caras de revertir (esquema de tabla grande, contrato público, protocolo con terceros) sí merecen diseño anticipado — eso es el diseño (en el documento ODD) + ADR, no especulación. YAGNI se templa ahí, no se ignora.
 
 ## 3. Smells que son síntoma directo de no haber aplicado YAGNI
 
@@ -41,15 +41,15 @@ Del catálogo de *Refactoring* (Fowler/Beck; la agrupación en "Dispensables/Cou
 | Defecto | Cómo reconocerlo | Dónde se hace cumplir | Severidad |
 |---|---|---|---|
 | a. Defensive overreach | Null-check sobre un valor ya validado/tipado, try/catch que loguea y re-lanza, validación repetida en capas internas | Constitución → Seguridad (validar en la FRONTERA, confiar adentro) | 🟡 |
-| b. Sobre-ingeniería cargo-cult | Retry, circuit breaker, cache o patrón sin el problema que lo justifica | Constitución → anti-sobreingeniería; `sdd-audit` §5 | 🟡 |
+| b. Sobre-ingeniería cargo-cult | Retry, circuit breaker, cache o patrón sin el problema que lo justifica | Constitución → anti-sobreingeniería; `auditor` §5 | 🟡 |
 | c. Convention drift | Naming, manejo de errores o logging distinto al del repo | Constitución → Código existente; `patterns-by-layer.mdc` | 🟡 |
 | d. Bug enmascarado | `setTimeout`/sleep para tapar una carrera; cast/`any` para callar tsc; catch que devuelve default; **test/assert modificado para que pase** | Constitución → Anti-invención; gate `typecheck`; verify → Testing | 🔴 si es test debilitado sin declarar; 🟠 el resto |
 | e. Helper duplicado | Función nueva que hace lo mismo que una existente con otro nombre | `codegraph.mdc` (buscar antes de crear); opcional `jscpd` | 🟡 |
 | f. Comentario obvio / "tell" | Comentario que repite el código, emojis, secciones decorativas | `code-comments/SKILL.md` | 🟢 |
 
-## 5. Cómo revisar un diff de agente (sdd-audit / sdd-verify)
+## 5. Cómo revisar un diff de agente (auditor / la verificación)
 
-1. `git diff` de tests: ¿algún `expect`/assert existente cambió de valor, se relajó (`toBeTruthy` donde había valor exacto) o se borró? Si sí y `spec.md` no lo declara con motivo → 🔴.
+1. `git diff` de tests: ¿algún `expect`/assert existente cambió de valor, se relajó (`toBeTruthy` donde había valor exacto) o se borró? Si sí y `## Specs` del documento ODD no lo declara con motivo → 🔴.
 2. Por cada función/archivo NUEVO: `codegraph_explore` "¿existe algo que ya haga esto?". Si existe → 🟡 duplicado.
 3. Por cada abstracción nueva (interfaz, clase base, factory, wrapper): contar usos reales. < 3 sin razón escrita → 🟡.
 4. Por cada try/catch y null-check nuevo: ¿está en una frontera de confianza? Si no → 🟡.

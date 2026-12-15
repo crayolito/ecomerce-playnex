@@ -1,6 +1,6 @@
 # Jobs programados y trabajo en background — cuándo, dónde y con cuánta CPU
 
-> Transversal (Nest, Next, Node suelto). Lo que YA exige el pipeline y no se repite acá: explore marca lo recurrente como riesgo MEDIO, spec fija N queries / T segundos / V ítems + solapamiento, verify corre el test de presupuesto (`database/SKILL.md`, `agents/sdd-spec.md`). Esta referencia agrega lo que faltaba: **si hace falta un cron, dónde corre y cuánta CPU puede comerse.** Números del host: `database/runtime/topology.md` — vacío = preguntar, no asumir.
+> Transversal (Nest, Next, Node suelto). Lo que YA exige el pipeline y no se repite acá: explore marca lo recurrente como riesgo MEDIO, spec fija N queries / T segundos / V ítems + solapamiento, verify corre el test de presupuesto (`database/SKILL.md`, `agents/## Specs (ODD).md`). Esta referencia agrega lo que faltaba: **si hace falta un cron, dónde corre y cuánta CPU puede comerse.** Números del host: `database/runtime/topology.md` — vacío = preguntar, no asumir.
 
 ## 1. Primero: ¿es trabajo de reloj o reacción a un cambio?
 
@@ -13,7 +13,7 @@
 
 Un poll que no encuentra trabajo quema CPU y queries igual. Es la causa más común de CPU alta "sin tráfico".
 
-## 2. Escalera — se sube de nivel con número, no por intuición (`sdd-propose`)
+## 2. Escalera — se sube de nivel con número, no por intuición (la propuesta (ODD))
 
 | Nivel | Cuándo | Qué | Costo que agrega |
 |---|---|---|---|

@@ -1,4 +1,6 @@
 // Configuración del recibo del repo: `test:paginas` queda cableado con preflight fail-closed.
+// Ronda 7 (ODD): el recibo se parte en "gates" (rápidos, siempre) y "gatesSensibles" (BD real/build,
+// solo cuando la unidad toca zona sensible). El total de gates no cambia.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,27 +11,35 @@ const here = dirname(fileURLToPath(import.meta.url));
 const receiptPath = join(here, "..", "..", "sdd.receipt.json");
 const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 const gates = receipt.gates ?? {};
+const gatesSensibles = receipt.gatesSensibles ?? {};
 
-test("recibo: 21 gates (sin index de codegraph — ronda 6) con preflight --require en los gates de suite/BD", () => {
-  assert.equal(Object.keys(gates).length, 21);
+test("recibo: 21 gates repartidos (5 rápidos + 16 sensibles — ronda 6, sin index de codegraph) con preflight --require en los gates de suite/BD", () => {
+  assert.equal(Object.keys(gates).length + Object.keys(gatesSensibles).length, 21);
+  assert.equal(Object.keys(gates).length, 5);
+  assert.equal(Object.keys(gatesSensibles).length, 16);
+  // Los rápidos: typecheck, lint, arch, unit, sdd-self-test. Nada de BD ni build acá.
+  for (const cmd of Object.values(gates)) {
+    assert.doesNotMatch(cmd, /pg-test-preflight|npm run build/, `un gate rápido corre cosas de BD/build: ${cmd}`);
+  }
   assert.equal(
-    gates["test:paginas"],
+    gatesSensibles["test:paginas"],
     'node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"',
   );
   assert.equal(
-    gates["test:home-editable"],
+    gatesSensibles["test:home-editable"],
     'node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"',
   );
   assert.equal(
-    gates["test:migrations"],
+    gatesSensibles["test:migrations"],
     'node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"',
   );
   assert.equal(
-    gates["test:catalogo"],
+    gatesSensibles["test:catalogo"],
     'node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"',
   );
   assert.equal(
-    gates["test:pg-isolation"],
+    gatesSensibles["test:pg-isolation"],
     'node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"',
   );
+  assert.equal(gatesSensibles["build"], "npm run build");
 });

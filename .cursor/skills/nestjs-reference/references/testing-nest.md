@@ -1,7 +1,7 @@
 # NestJS — Testing (el CÓMO)
 
 > **Precedencia dura:** la constitución define el QUÉ y NO se negocia por framework. Esta referencia es solo el CÓMO de Nest.
-> - QUÉ es obligatorio (constitución → Testing): toda implementación nueva lleva **happy path ejecutado**; **camino crítico** (muta saldo/dinero, fulfillment, webhooks, auth) lleva además **recovery de fallo parcial** (rollback del Unit of Work / idempotencia en retry / timeout de tercero). `sdd-apply` los corre; `sdd-verify` los vuelve a correr como GATE de archive.
+> - QUÉ es obligatorio (constitución → Testing): toda implementación nueva lleva **happy path ejecutado**; **camino crítico** (muta saldo/dinero, fulfillment, webhooks, auth) lleva además **recovery de fallo parcial** (rollback del Unit of Work / idempotencia en retry / timeout de tercero). la implementación los corre; la verificación (skill `verificacion`) los vuelve a correr como GATE de archive.
 > - Modelo: **pirámide clásica** en backend (constitución). No la cambies por Testing Trophy (eso es frontend).
 
 ## Las herramientas que hacen a Nest testeable
@@ -19,7 +19,7 @@ const moduleRef = await Test.createTestingModule({
 
 - ✅ **Unit** para lógica de negocio (services/use-cases). Con dominio bien desacoplado por DI → **sin mocks pesados**: pasás objetos en memoria por el token.
 - ✅ **e2e** con `supertest` para flujos críticos: levantás la app y pegás HTTP real. Acá viven los tests de seguridad de la constitución (IDOR→403, BFLA→403/401, mass assignment ignorado).
-- ✅ CI que bloquea merges si fallan (respalda el "gate determinista" de `sdd-verify`).
+- ✅ CI que bloquea merges si fallan (respalda el "gate determinista" de la verificación (skill `verificacion`)).
 
 ## Señales de diseño roto (no de "test difícil")
 
@@ -54,5 +54,5 @@ const moduleRef = await Test.createTestingModule({ imports: [WebhookModule] })
 
 ## Dónde se decide qué probar (no acá)
 
-- El QUÉ (happy path, recovery de camino crítico, tests de seguridad) sale de la **spec** (`sdd-spec` lo pone como criterio de aceptación) y lo verifica `sdd-verify`. Esta referencia no define alcance de testing: solo cómo escribirlo en Nest.
+- El QUÉ (happy path, recovery de camino crítico, tests de seguridad) sale de la **spec** (`## Specs` del documento ODD lo pone como criterio de aceptación) y lo verifica la verificación (skill `verificacion`). Esta referencia no define alcance de testing: solo cómo escribirlo en Nest.
 - Tests de caracterización en refactor de legacy: `.cursor/skills/backend-reference/references/refactor-legacy.md`.

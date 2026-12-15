@@ -5,7 +5,7 @@ description: Referencias técnicas específicas de Angular (v22+, signals, zonel
 
 # Referencias de Angular (divulgación progresiva)
 
-Este skill NO define proceso (eso está en `sdd-workflow.mdc`) ni política (eso está en `constitution.mdc`).
+Este skill NO define proceso (eso está en `odd-kit.mdc`) ni política (eso está en `constitution.mdc`).
 Guarda el criterio específico de Angular. Cargá SOLO la referencia que la tarea necesita — nunca todas.
 
 > **Precedencia (constitución → Frontend):** constitución > esta skill > `frontend-reference` genérico.
@@ -32,10 +32,10 @@ Criterio genérico (patrones Container/Presentational, seguridad de superficie c
 | `references/auth-session.md` | Login, refresh token, expiración, logout, guard de sesión — el flujo COMPLETO |
 | `references/error-ux.md` | **Solo deltas Angular** de manejo de errores (interceptor → `AppError`, `httpResource().error()`, `ErrorHandler` global, trampa de `catchError(() => EMPTY)`). El criterio de QUÉ ve el usuario es transversal y vive en `.cursor/skills/error-contract/SKILL.md` |
 | `references/testing.md` | Cómo se testea EN Angular (Vitest, Testing Library, provideHttpClientTesting) — el QUÉ es obligatorio lo define la constitución → Testing |
-| `references/cli.md` | Comandos ng: crear proyecto, generar, actualizar, correr tests, build — `sdd-apply` la carga al implementar |
+| `references/cli.md` | Comandos ng: crear proyecto, generar, actualizar, correr tests, build — la implementación la carga al implementar |
 | `references/environments-deploy.md` | Configs por ambiente sin secretos en bundle, budgets, build de producción |
 | `references/security-a11y-angular.md` | SOLO deltas Angular (sanitizer, bypassSecurityTrust, CDK a11y, i18n) — el criterio base es de frontend-reference y NO es opt-in |
-| `references/checklists.md` | Día 0 de proyecto nuevo · primera semana entrando a un proyecto existente (para `sdd-audit`/`sdd-explore`) |
+| `references/checklists.md` | Día 0 de proyecto nuevo · primera semana entrando a un proyecto existente (para `auditor`/la exploración (ODD)) |
 
 ## Decisiones ya tomadas por el equipo (no re-litigar en cada proyecto)
 

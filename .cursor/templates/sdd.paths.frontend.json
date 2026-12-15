@@ -33,11 +33,13 @@
       }
     ]
   },
-  "specsDir": "specs",
-  "bypassLog": "specs/_bypass.log",
+  "specsDir": "odd/tasks",
+  "bypassLog": "odd/tasks/_bypass.log",
   "ignore": [
+    "odd/**",
     "specs/**",
     "**/*.lock",
     "**/*.svg"
-  ]
+  ],
+  "featuresDir": "odd/tasks"
 }

@@ -1,5 +1,5 @@
 ---
-description: Detalle normativo de la constitución para fases SDD. Cargar OBLIGATORIAMENTE al inicio de sdd-spec, sdd-verify, sdd-audit, sdd-design y sdd-propose (y en sdd-apply si el cambio es camino crítico). Contiene la seguridad situacional, tests de seguridad, el segundo eje de testing, deuda técnica/riesgo, cascade/backups y atomicidad. Es la MISMA constitución — solo vive acá para no ocupar contexto en cada turno.
+description: Detalle normativo de la constitución. Cargar OBLIGATORIAMENTE antes de escribir o verificar un documento ODD que toca una zona sensible o un ítem de alto riesgo (Task Size), y en auditorías. Contiene la seguridad situacional, tests de seguridad, el segundo eje de testing, deuda técnica/riesgo, cascade/backups y atomicidad. Es la MISMA constitución — solo vive acá para no ocupar contexto en cada turno.
 alwaysApply: false
 ---
 
@@ -9,7 +9,7 @@ alwaysApply: false
 
 ## Higiene del rulebook — cada incidente produce un gate, no un párrafo
 
-- Un hallazgo de incidente se cierra con UNA de estas tres cosas: una señal nueva en `sdd.paths.json`, una pregunta nueva en `## Propiedades del cambio` de `sdd-explore`, o un test/gate en `sdd.receipt.json`. Si no cabe en ninguna, el mecanismo de fallo todavía no se entendió.
+- Un hallazgo de incidente se cierra con UNA de estas tres cosas: una señal nueva en `sdd.paths.json`, un ítem nuevo en la lista de alto riesgo / Specs del documento ODD, o un test/gate en `sdd.receipt.json`. Si no cabe en ninguna, el mecanismo de fallo todavía no se entendió.
 - Prohibido agregar anécdotas de incidentes a reglas o agentes. Postmortems: `.cursor/templates/postmortem.md` (una sola pregunta obligatoria: ¿qué gate determinista lo hubiera rechazado?).
 - Prosa que describe un incidente cuyo gate ya existe se borra y se reemplaza por el nombre del gate.
 
@@ -27,7 +27,7 @@ alwaysApply: false
 
 ## Datos destructivos — detalle
 
-- **Cascade sobre datos de negocio = 🔴.** `sdd-explore`/`sdd-audit` lo marcan; si el diseño lo pide, se declara guardia (confirmación + audit log) en el endpoint destructivo — un `CASCADE` mudo que borra en silencio no se aprueba.
+- **Cascade sobre datos de negocio = 🔴.** La exploración y el `auditor` lo marcan; si el diseño lo pide, se declara guardia (confirmación + audit log) en el endpoint destructivo — un `CASCADE` mudo que borra en silencio no se aprueba.
 - **Producción no va sin respaldo declarado.** Antes de go-live tiene que existir dump diario automático (retención 7–14 días). "El rollback es volver un paso" vale para migraciones de esquema; NO cubre datos borrados — para eso está el dump. Sin backup declarado, producción no se aprueba.
 - Detalle, comandos y checklist: `.cursor/skills/backend-reference/references/data-safety.md`.
 
@@ -58,7 +58,7 @@ Mapeo OWASP 2025 + API Top 10 2023, disparadores y ejemplos: `.cursor/skills/bac
 ### Tests de seguridad — obligatorios cuando el control aplica
 
 - IDOR: userB pide recurso de userA → **403**. BFLA: sin rol → **403**, sin token → **401**. Mass assignment: campo prohibido en el body → se ignora. Flujo crítico: valor manipulado desde el cliente → el servidor usa el propio.
-- `sdd-verify` los exige junto con la escala de Testing: el de seguridad prueba que no te exploten; el funcional, que la plata llega y se recupera.
+- La verificación los exige junto con la escala de Testing: el de seguridad prueba que no te exploten; el funcional, que la plata llega y se recupera.
 
 ## Testing — nivel 3 (camino crítico) en detalle
 
@@ -66,7 +66,7 @@ Todo lo del nivel 2 + **recovery de fallo parcial** según los controles que Seg
 
 ### Segundo eje — la DIMENSIÓN de la falla (solo camino crítico)
 
-La escala mide *cuánta lógica*; no alcanza para *dónde* falla de verdad. En camino crítico, por cada señal presente agregá su clase de test como criterio de aceptación (lo pone `sdd-spec`, lo verifica `sdd-verify`). No es catálogo: es señal → control, igual que Seguridad.
+La escala mide *cuánta lógica*; no alcanza para *dónde* falla de verdad. En camino crítico, por cada señal presente agregá su clase de test como criterio de aceptación (lo pone `## Specs` del documento ODD, lo verifica la verificación). No es catálogo: es señal → control, igual que Seguridad.
 
 | Señal en el flujo | Falla que NADIE ve sin el test | Clase de test obligatoria |
 |---|---|---|
@@ -82,4 +82,4 @@ La escala mide *cuánta lógica*; no alcanza para *dónde* falla de verdad. En c
 - Componentes de datos — por naturaleza del dato, no por tamaño actual: colección que vive en el backend y crece nace con patrón de consumo (paginación/load more/scroll), búsqueda server-side con debounce y estados loading/vacío/error — aunque hoy tenga 4 ítems. Nunca "traer todo y filtrar en cliente". Colección cerrada (enum) → lista simple. Pedido literal de lista pelada sobre colección que crece → regla del pedido incompleto. Criterio completo: `.cursor/skills/frontend-reference/references/state-data.md`.
 - Conformidad visual — el aspecto es una DECISIÓN del proyecto, nunca el default del modelo. Con UI previa → extender el sistema visual existente, valores solo desde la fuente única de tokens, token faltante → regla del pedido incompleto. Decisión estética solo sin UI previa o a pedido, aprobada en checkpoint antes de codear. Piso de oficio: iconos de un set real (nunca emoji/unicode como icono), superficies del navegador tematizadas, motion con curva propia < 300ms. Criterio único: `.cursor/skills/frontend-reference/references/design-language.md`.
 
-Código de lectura: e3160314
+Código de lectura: 291ae5bf

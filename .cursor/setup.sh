@@ -16,10 +16,12 @@ if git ls-files -s .cursor/githooks 2>/dev/null | grep -q '^100644'; then
 fi
 
 grep -qx '.sdd/' .gitignore 2>/dev/null || printf '\n# SDD receipt (local, no se commitea)\n.sdd/\n' >> .gitignore
-mkdir -p specs decisions
-[ -f specs/README.md ]     || printf '# specs/\nUn directorio por feature: explore.md, spec.md, design.md, tasks.md, verify.md. Lo escribe el pipeline SDD; `_bypass.log` lo escribe el hook post-commit.\n' > specs/README.md
+mkdir -p odd/tasks decisions
+[ -f odd/tasks/README.md ] || printf '# odd/tasks/
+Un documento por feature grande o de zona sensible (formato ODD: cabecera, ## Specs, ## Tasks, ## Log). Tareas chicas no dejan archivos. `_bypass.log` lo escribe el hook post-commit.
+' > odd/tasks/README.md
 [ -f decisions/README.md ] || printf '# decisions/\nUn archivo por decisión de un solo sentido (ADR). Plantilla: `.cursor/templates/adr.md`. Inmutables una vez `accepted`; se reemplazan con `superseded by`.\n' > decisions/README.md
-touch specs/_bypass.log
+touch odd/tasks/_bypass.log
 
 if [ -f package.json ] && ! grep -q '"dependency-cruiser"' package.json; then
   npm i -D dependency-cruiser >/dev/null 2>&1 && echo "✓ dependency-cruiser instalado" || echo "⚠ no pude instalar dependency-cruiser; el gate 'arch' del recibo va a fallar hasta que lo instales"

@@ -1,6 +1,6 @@
 # Deploy y runtime — el modelo cambia según DÓNDE corre
 
-> La premisa "Next no es un backend con proceso persistente" es cierta SOLO en serverless. Antes de aplicar cualquier regla de esta referencia, identificá el runtime real (Dockerfile / nixpacks / `output: 'standalone'` → self-hosted; `vercel.json` o proyecto en Vercel → serverless) y declaralo en `explore.md`.
+> La premisa "Next no es un backend con proceso persistente" es cierta SOLO en serverless. Antes de aplicar cualquier regla de esta referencia, identificá el runtime real (Dockerfile / nixpacks / `output: 'standalone'` → self-hosted; `vercel.json` o proyecto en Vercel → serverless) y declaralo en el documento ODD.
 
 ## Tabla de decisión por runtime
 
@@ -28,4 +28,4 @@ Next no trae scheduler. Criterio general (cuándo cron, dónde corre, límite de
 
 ## Qué sacar de Next siempre (cualquier runtime)
 
-WebSockets persistentes de negocio (chat, colaboración) → servicio dedicado o proceso aparte. Cómputo CPU-bound sostenido (video, ML) → worker con CPU acotada. Esto dispara `sdd-propose` → componente de runtime nuevo con número que lo justifique.
+WebSockets persistentes de negocio (chat, colaboración) → servicio dedicado o proceso aparte. Cómputo CPU-bound sostenido (video, ML) → worker con CPU acotada. Esto dispara la propuesta (ODD) → componente de runtime nuevo con número que lo justifique.

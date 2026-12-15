@@ -6,7 +6,7 @@ decision-makers: dev
 # NNNN — <problema y solución en una línea>
 
 ## Contexto y problema
-2–3 oraciones. Qué fuerza obliga a decidir ahora. Enlazar `specs/<feature>/explore.md` y el número medido que lo justifica (sin número → no es momento de decidir; ver sdd-propose → Evidencia medida).
+2–3 oraciones. Qué fuerza obliga a decidir ahora. Enlazar el documento ODD y el número medido que lo justifica (sin número → no es momento de decidir; ver la propuesta → Evidencia medida).
 
 ## Opciones consideradas
 - Opción A

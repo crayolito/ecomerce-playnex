@@ -1,3 +1,25 @@
+# Ronda 7 — de SDD a ODD (Gentle AI) + controles propios (2026-12-14)
+
+Motivo: gentle-ai v4 retiró SDD y adoptó ODD. En Cursor gentle-ai da ODD sin revisión automática por riesgo (RDD no está para Cursor), así que los controles deterministas del kit se quedan como el freno real.
+
+| Cambio | Dónde |
+|---|---|
+| Proceso = ODD oficial, renderizado con el código de gentle-ai @16285a7 para Cursor (sin RDD) | `rules/gentle-ai.mdc` (no se edita a mano) |
+| Fuera los 10 agentes `sdd-*` y las reglas `sdd-workflow`, `sdd-pipeline`, `explore-first` | `agents/`, `rules/` |
+| Puente: formato de cabecera para zonas sensibles, recibo, triage de contrato, skills por señal | `rules/odd-kit.mdc` |
+| El checklist del viejo `sdd-verify` pasa a skill bajo demanda | `skills/verificacion/` |
+| `sdd-audit` → `auditor`; se suman jueces `jd-*` y skills de Gentle AI (work-unit-commits, chained-pr, skill-registry, judgment-day, branch-pr, _shared) | `agents/`, `skills/` |
+| Gate: lee `odd/tasks/<feature>.md` (cabecera `Paths:`, `Estado:`, `Lectura:`, `Aprobado por dev:`); la aprobación sella solo `## Specs`; feature cerrada no cubre cambios nuevos | `scripts/sdd/sdd-gate.mjs` + tests |
+| Aprobación desde agente exige `--dev-dijo "<cita del dev>"` y la deja escrita | `scripts/sdd/sdd-gate.mjs` |
+| Recibo en dos niveles: `gates` siempre; `gatesSensibles` (BD real, build) solo si la unidad toca zona sensible | `verify-receipt.mjs`, `check-receipt.mjs`, `sdd.receipt.json` |
+| 400 líneas: guía que avisa (ODD), no tope; `budget.mode: "block"` lo vuelve tope | `check-receipt.mjs` |
+| Prueba de lectura solo para `constitution-fases.mdc` en documentos de zona sensible | `sdd.readproof.json` |
+| `specs/` → `odd/tasks/` (bypass log incluido) | `sdd.paths.json`, presets, `setup.sh`, `INICIO.md` |
+
+Tests: 44 pass, 2 skip, 0 fail.
+
+---
+
 # Ronda 6 — auditoría: un checkout, ciclos que cierran, kit separado del proyecto (2026-12-14)
 
 | Problema encontrado | Arreglo | Dónde |

@@ -1,6 +1,6 @@
 # Runtime — topología de producción (fuente de verdad del entorno)
 
-> Espejo de `schema/`. `sdd-explore` lo lee en cambios recurrentes o de infra. Los números de acá alimentan los presupuestos de la spec (N queries, T segundos, V ítems). Vacío o desactualizado = el agente pregunta, no asume.
+> Espejo de `schema/`. la exploración (ODD) lo lee en cambios recurrentes o de infra. Los números de acá alimentan los presupuestos de la spec (N queries, T segundos, V ítems). Vacío o desactualizado = el agente pregunta, no asume.
 
 ## Entornos de datos
 

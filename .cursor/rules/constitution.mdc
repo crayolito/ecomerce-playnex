@@ -11,7 +11,7 @@ alwaysApply: true
 
 - Pedido de investigar / explicar / revisar / comparar = **SOLO LECTURA**. No edites archivos ni delegues escritores hasta que el dev pida el cambio explícito.
 - Si no queda claro si quiere cambio o solo análisis → UNA pregunta y esperá.
-- Para entender un flujo que cruza 4+ archivos → delegá la exploración (`sdd-explore`), no la hagas inline. Tras ~20 tool calls sin delegar, pará y delegá la siguiente unidad.
+- Cuándo explorar inline y cuándo delegar: Delegation Triggers de `gentle-ai.mdc` (ODD). No repitas acá otra regla.
 
 ## Anti-invención — la fuente de verdad es el repo, no tu memoria
 
@@ -19,7 +19,7 @@ alwaysApply: true
 - Dato que no podés verificar (scraping, API externa, config, cifra) → `null` o pregunta, jamás un valor inventado que parezca real.
 - Si algo depende de un supuesto sin verificar, decláralo ANTES de implementar.
 - Prohibido `any`/casts para silenciar el typecheck: el error rojo es información, no un obstáculo (lo caza el gate `typecheck` del recibo).
-- Prohibido tapar el síntoma en vez de la causa: `setTimeout`/retry para esquivar una carrera, catch que devuelve un default, o **modificar/relajar/borrar un assert existente para que pase**. Si un test está mal, se declara en `spec.md` con el porqué antes de tocarlo.
+- Prohibido tapar el síntoma en vez de la causa: `setTimeout`/retry para esquivar una carrera, catch que devuelve un default, o **modificar/relajar/borrar un assert existente para que pase**. Si un test está mal, se declara en `## Specs` del documento ODD con el porqué antes de tocarlo.
 
 ## Comportamiento del agente — siempre
 
@@ -37,12 +37,12 @@ Si cumplir el pedido tal cual saltea un estándar de esta constitución o deja d
 ¿Lo cerramos bien, o lo dejo como deuda explícita?
 ```
 
-En SDD vive en `spec`; la deuda aceptada queda en `spec.md`.
+En ODD la deuda aceptada queda en el `## Log` del documento de la feature (`odd/tasks/<feature>.md`).
 
 ## Código existente — respetá, no "mejores" por iniciativa
 
 - Seguí el patrón que YA existe aunque no sea el tuyo.
-- NUNCA refactorices, reorganices ni **renombres** "de paso" mientras hacés otra cosa. Renombrar un campo que viaja en un request/response ES un cambio de contrato, no cosmética (ver Triage en `sdd-workflow`).
+- NUNCA refactorices, reorganices ni **renombres** "de paso" mientras hacés otra cosa. Renombrar un campo que viaja en un request/response ES un cambio de contrato, no cosmética (ver Triage de contrato en `odd-kit.mdc`).
 - Señalá arquitectura mala; no la corrijas sin permiso. Deuda técnica y riesgo: `constitution-fases.mdc`.
 
 ## Datos destructivos — DUMP ANTES, y AVISÁ (no negociable)
@@ -55,13 +55,10 @@ Ante CUALQUIER operación que borre o pueda borrar datos (`DELETE`, `DROP`, `TRU
 
 Cascade, backups de producción y checklist: `constitution-fases.mdc` + `backend-reference/references/data-safety.md`.
 
-## Planificación — cuándo NO ir directo a código
+## Planificación — la decide ODD (`gentle-ai.mdc`), con un piso propio
 
-- Disparo barato: área sensible (pagos, auth, datos personales, migraciones/esquema, deploy/arranque, módulo crítico de `project.mdc`) o palabras de alcance grande ("refactorizá", "migrá", "todo el/los").
-- Disparo informado: `explore` marcó riesgo MEDIO/ALTO, más de un flujo conectado, o decisión de arquitectura.
-- Nada dispara (fix chico, reversible, un archivo, sin lógica nueva) → directo a código, no sobre-planifiques. **Artefactos siempre en `specs/<feature>/`**.
-- **Gate:** `sdd-gate.mjs` (señales en `sdd.paths.json`) bloquea el commit sin spec aprobada. Si vas a tocar una señal, arrancá el ciclo ANTES de codear; señal faltante → se agrega al JSON, no se compensa con prosa.
-
+- Tamaño y ruta: **Task Size** de ODD (chico = se retoma con el pedido + `git diff`; nunca por cantidad de archivos).
+- Piso de este proyecto: tocar una zona sensible (`sdd.paths.json`: pagos, auth, datos personales, migraciones, deploy) exige el documento `odd/tasks/<feature>.md` **aprobado ANTES de codear**, aunque la tarea sea chica. Lo hace cumplir `sdd-gate.mjs` en el commit. Señal faltante → se agrega al JSON, no se compensa con prosa.
 
 ## Seguridad — base SIEMPRE (nada espera pedido)
 

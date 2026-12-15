@@ -142,7 +142,7 @@ Error Boundaries por sección, backoff, doble submit y fallback UI: `.cursor/ski
 
 ---
 
-## Verificación (la ejecutan `sdd-verify` y `sdd-audit` cuando la tarea toca errores)
+## Verificación (la ejecutan la verificación (skill `verificacion`) y `auditor` cuando la tarea toca errores)
 
 **Backend**
 - [ ] Existe manejador/filtro global de errores

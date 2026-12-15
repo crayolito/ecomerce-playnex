@@ -1,6 +1,6 @@
 # NestJS — Cuánta arquitectura: escalado por dolor real
 
-> Precedencia: constitución > esta skill > `backend-reference`. La **complejidad de dominio la evalúa `sdd-explore`**, no el tamaño de la tarea (constitución: son ejes distintos). Esta referencia traduce ese criterio al mundo Nest.
+> Precedencia: constitución > esta skill > `backend-reference`. La **complejidad de dominio la evalúa la exploración (ODD)**, no el tamaño de la tarea (constitución: son ejes distintos). Esta referencia traduce ese criterio al mundo Nest.
 
 ## La regla de oro (constitución → anti-sobreingeniería, aplicada a Nest)
 
@@ -38,7 +38,7 @@ Si no podés responder la 1 con precisión, no lo agregues. Esto es lo mismo que
 - `application/` (use-cases) — orquestador; depende solo de `domain`. Define el límite de transacción (Unit of Work).
 - `infrastructure/` — implementaciones (repos del ORM, APIs externas, colas). Depende de todo; no contiene negocio. Se enchufa por DI con tokens.
 
-> **Advertencia crítica (la trampa #1 de copiar hexagonal):** copiar la FORMA (carpetas hexagonales) sin el FONDO (desacoplamiento real) es el peor de los dos mundos — pagás la ceremonia y no cobrás el beneficio. Si tu `domain/` importa `@nestjs/common` o el cliente de Prisma, no tenés hexagonal: tenés carpetas caras. Es el espejo Nest de la advertencia de la constitución sobre "forma sin fondo". `sdd-verify` debe chequear: ¿`domain/` tiene imports de framework/ORM? Si sí → ❌, no es hexagonal.
+> **Advertencia crítica (la trampa #1 de copiar hexagonal):** copiar la FORMA (carpetas hexagonales) sin el FONDO (desacoplamiento real) es el peor de los dos mundos — pagás la ceremonia y no cobrás el beneficio. Si tu `domain/` importa `@nestjs/common` o el cliente de Prisma, no tenés hexagonal: tenés carpetas caras. Es el espejo Nest de la advertencia de la constitución sobre "forma sin fondo". la verificación (skill `verificacion`) debe chequear: ¿`domain/` tiene imports de framework/ORM? Si sí → ❌, no es hexagonal.
 
 ## Última fila — casi nunca (constitución → "solo con dolor nombrado")
 
@@ -50,7 +50,7 @@ Si no podés responder la 1 con precisión, no lo agregues. Esto es lo mismo que
 
 Estos, si el dev los pide sin dolor nombrado, disparan la conversación de costo ANTES de implementar (constitución: "el agente NUNCA inicia migración total de arquitectura por iniciativa; si el dev la pide, primero discute costo").
 
-## Señales de sobreingeniería — también son hallazgo (constitución → `sdd-audit`)
+## Señales de sobreingeniería — también son hallazgo (constitución → `auditor`)
 
 Cada una de estas es ceremonia sin beneficio. Severidad máxima 🟡 (complejidad de más no es un exploit), igual que en la constitución:
 

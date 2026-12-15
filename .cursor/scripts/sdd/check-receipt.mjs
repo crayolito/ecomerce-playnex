@@ -4,7 +4,7 @@
 // o si el diff stageado supera el presupuesto de revisión (400 líneas por defecto).
 // Falla cerrado: cualquier duda = no commit.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -23,7 +23,9 @@ try { receipt = JSON.parse(readFileSync(receiptPath, 'utf8')); } catch { fail('r
 if (receipt.version !== 1 || typeof receipt.tree !== 'string') fail('recibo con formato desconocido.');
 // El recibo debe cubrir EXACTAMENTE los gates configurados: un recibo escrito a mano
 // con "gates": {} (o con menos gates que la config) no vale nada.
-const configured = cfg.gates ?? {};
+const gatePath = join(root, '.cursor', 'scripts', 'sdd', 'sdd-gate.mjs');
+const sensible = existsSync(gatePath) && spawnSync('node', [gatePath, 'sensible'], { cwd: root }).status === 10;
+const configured = { ...(cfg.gates ?? {}), ...(sensible ? cfg.gatesSensibles ?? {} : {}) };
 if (!Object.keys(configured).length) fail(`\`${cfgPath}\` sin "gates". Sin gates configurados no hay recibo válido.`);
 for (const [name, cmd] of Object.entries(configured)) {
   const g = (receipt.gates ?? {})[name];
@@ -46,7 +48,7 @@ if ((receipt.head ?? null) !== head) {
 // --- 3. Presupuesto de revisión (punto 2 del plan: PRs de ≤400 líneas)
 const budget = cfg.budget ?? {};
 const maxLines = Number.isInteger(budget.maxLines) ? budget.maxLines : 400;
-const exclude = (budget.exclude ?? ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'specs/', '.snap'])
+const exclude = (budget.exclude ?? ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'odd/tasks/', 'specs/', '.snap'])
   .map((p) => p.toLowerCase());
 const numstat = git('diff', '--cached', '--numstat');
 let lines = 0;
@@ -57,8 +59,11 @@ for (const row of numstat.split('\n').filter(Boolean)) {
   if (exclude.some((p) => f.includes(p))) continue;
   lines += Number(add) + Number(del);
 }
+// ODD: ~400 líneas es una guía, no un tope. Por defecto avisa; "budget.mode": "block" lo vuelve tope.
 if (lines > maxLines && !process.env.SDD_SIZE_EXCEPTION) {
-  fail(`${lines} líneas stageadas > presupuesto de ${maxLines}.\n   Partí en unidades de trabajo (tasks.md → commits) o, si el dev lo aceptó explícitamente:\n   SDD_SIZE_EXCEPTION=1 git commit ...`);
+  const msg = `${lines} líneas stageadas > guía de ${maxLines}. Si la solución correcta es más grande, explicá por qué en el Log del documento ODD; no partas artificialmente.`;
+  if (budget.mode === 'block') fail(`${msg}\n   Excepción aceptada por el dev: SDD_SIZE_EXCEPTION=1 git commit ...`);
+  console.warn(`⚠️  ${msg}`);
 }
 
 console.log(`✔ recibo válido (tree ${tree.slice(0, 12)}, ${lines} líneas)`);

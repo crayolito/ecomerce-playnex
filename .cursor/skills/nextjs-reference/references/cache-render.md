@@ -23,7 +23,7 @@ Todo `'use cache'` sobre datos de usuario es un bug de fuga esperando pasar: la 
 
 ## Estrategia de render por ruta — decidida, no default
 
-Por ruta crítica, `design.md` declara: estática / cacheada (con qué `cacheLife` y qué tag la invalida) / dinámica. "Quedó el default" no es decisión. Presupuesto de bundle y Core Web Vitals: `frontend-reference/references/performance.md` (no cambia por Next).
+Por ruta crítica, el documento ODD declara: estática / cacheada (con qué `cacheLife` y qué tag la invalida) / dinámica. "Quedó el default" no es decisión. Presupuesto de bundle y Core Web Vitals: `frontend-reference/references/performance.md` (no cambia por Next).
 
 ## Suspense y streaming
 

@@ -2,12 +2,12 @@
 
 > `design-language.md` define el criterio; ESTA referencia lo hace **ejecutable**.
 > Sin esto, "cero literales de color/spacing" es una regla de agente y se desliza bajo presión de output
-> (el propio `sdd-verify` lo dice: la regla de agente no garantiza el 100% — el respaldo es la herramienta).
+> (el propio la verificación (skill `verificacion`) lo dice: la regla de agente no garantiza el 100% — el respaldo es la herramienta).
 > Con esto, un `#hex` o `13px` suelto **falla el build**: no es opinión, no puede pasar.
 
 ## Qué se enforza (invariante universal, agnóstico de framework)
 
-De `design-language.md`: **cero literales de color, spacing, radius, sombra o familia tipográfica en el código; todo sale de la fuente única de tokens.** Ese es el invariante que se puede verificar con herramienta. Lo estético-de-juicio (jerarquía, ritmo, elemento signature) NO es automatizable y sigue en el gate manual de `sdd-verify`.
+De `design-language.md`: **cero literales de color, spacing, radius, sombra o familia tipográfica en el código; todo sale de la fuente única de tokens.** Ese es el invariante que se puede verificar con herramienta. Lo estético-de-juicio (jerarquía, ritmo, elemento signature) NO es automatizable y sigue en el gate manual de la verificación (skill `verificacion`).
 
 ## Elegí la superficie según tu stack (una, o ambas)
 
@@ -49,15 +49,15 @@ stylelint no ve las clases en el JSX/template. Para bloquear valores arbitrarios
 
 ## Cómo se conecta con el pipeline
 
-- **`sdd-verify` → Gates deterministas:** corre este lint junto a tests/typecheck/lint. Rojo = ❌ antes de opinar. (Ya referenciado en verify.)
-- **`sdd-verify` → Frontend §6 (Lenguaje visual):** el token-lint es el chequeo automático de "cero literales"; el resto del §6 (5 estados, superficies del navegador, defaults prohibidos, motion) sigue siendo inspección manual.
+- **la verificación (skill `verificacion`) → Gates deterministas:** corre este lint junto a tests/typecheck/lint. Rojo = ❌ antes de opinar. (Ya referenciado en verify.)
+- **la verificación (skill `verificacion`) → Frontend §6 (Lenguaje visual):** el token-lint es el chequeo automático de "cero literales"; el resto del §6 (5 estados, superficies del navegador, defaults prohibidos, motion) sigue siendo inspección manual.
 - **Greenfield:** configurá el lint en el arranque (`greenfield-skeleton.md`) — prevenir el literal es más barato que cazarlo después.
 
 ## Límites — no sobre-enforzar
 
 - No prohíbas `0`, `auto`, `inherit`, `currentColor`, `transparent`, `none`: son neutros, no literales de diseño.
 - No metas el lint en un pipeline de tokens multiplataforma para un producto de un equipo (constitución → anti-sobreingeniería). Un `.stylelintrc` de 20 líneas alcanza.
-- Si el repo aún NO lo tiene, `sdd-verify` lo recomienda UNA vez sin bloquear por herramienta ausente — pero anotalo como deuda: mientras no esté, el piso visual es opinión.
+- Si el repo aún NO lo tiene, la verificación (skill `verificacion`) lo recomienda UNA vez sin bloquear por herramienta ausente — pero anotalo como deuda: mientras no esté, el piso visual es opinión.
 
 ## Primitivos sin default seguro — el bug de "Button sin variant = filas azules"
 
@@ -88,5 +88,5 @@ Convierte "filas azules horribles" en "rojo de typecheck". Es el control de mayo
 
 ### Swap de primitivo — proceso, no solo lint
 
-- Reemplazar un primitivo (`<button>`→`<Button>`, un componente por otro) en varias pantallas es **big-bang de alto blast-radius** → va TRANCHED: una pantalla por commit, con `sdd-verify` en cada una. Nunca todas de un saque (constitución → Riesgo ≠ tamaño).
+- Reemplazar un primitivo (`<button>`→`<Button>`, un componente por otro) en varias pantallas es **big-bang de alto blast-radius** → va TRANCHED: una pantalla por commit, con la verificación (skill `verificacion`) en cada una. Nunca todas de un saque (constitución → Riesgo ≠ tamaño).
 - Al migrar una pantalla, **compará contra una hermana ya correcta** (mismo rol en otra vista): si admin/tickets quedó con `<button>` neutro, seller/tickets no puede salir azul. Vistas hermanas hacen lo mismo → se ven igual.

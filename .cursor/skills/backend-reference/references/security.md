@@ -196,7 +196,7 @@ Header: Retry-After: 30
 - "OWASP" no es una capa que se agrega. Es una lista de riesgos que se previenen en varias capas.
 - El frontend oculta; el backend decide. Autenticación ≠ autorización.
 
-## Verificación (lo que sdd-verify chequea duro — con test ejecutable, no solo lectura)
+## Verificación (lo que la verificación chequea duro — con test ejecutable, no solo lectura)
 - [ ] **IDOR/BOLA**: test userB→recurso de userA = 403; ningún endpoint devuelve recursos sin verificar propiedad *(A01/API1)*
 - [ ] **BFLA**: test usuario común→endpoint privilegiado = 403; sin token = 401 *(A01/API5)*
 - [ ] **Mass assignment / valores críticos**: test con `role`/`price`/campo prohibido en el body → ignorado; el total usa el precio del servidor *(API3)*

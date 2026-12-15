@@ -5,7 +5,7 @@ description: Índice de referencias técnicas de backend (SOLID/Clean Architectu
 
 # Referencias de backend (divulgación progresiva)
 
-Este skill NO define proceso (eso está en `sdd-workflow.mdc`) ni reglas (eso está en `constitution.mdc`).
+Este skill NO define proceso (eso está en `odd-kit.mdc`) ni reglas (eso está en `constitution.mdc`).
 Solo guarda el criterio detallado con ejemplos. Cargá SOLO la referencia que la tarea necesita.
 
 > Regla en todas: si el proyecto ya tiene un ejemplo del mismo patrón, seguí ESE, no el de la referencia.

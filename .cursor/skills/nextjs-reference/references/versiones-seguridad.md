@@ -21,7 +21,7 @@
 
 ## Señal de STOP
 
-Proyecto fuera de las versiones con soporte de la tabla de arriba y sin plan de upgrade → 🛑 regla del pedido incompleto (constitución): no se agrega feature encima sin que el dev acepte la deuda explícita en `spec.md`.
+Proyecto fuera de las versiones con soporte de la tabla de arriba y sin plan de upgrade → 🛑 regla del pedido incompleto (constitución): no se agrega feature encima sin que el dev acepte la deuda explícita en `## Specs` del documento ODD.
 
 ## Breaking changes 15 → 16 que el agente tiene que conocer
 

@@ -17,7 +17,7 @@
 
 Estos dos cruzan con las lecciones del skill `database` (migraciones que tiraron prod). Tratalos como riesgo ALTO, nunca "trivial de 1 archivo":
 
-- **`synchronize: true` en producción** = la DB se re-sincroniza contra las entities al boot → puede DROPear/alterar columnas silenciosamente. Prohibido en prod. Si aparece en un proyecto existente → hallazgo 🔴 para `sdd-audit`.
+- **`synchronize: true` en producción** = la DB se re-sincroniza contra las entities al boot → puede DROPear/alterar columnas silenciosamente. Prohibido en prod. Si aparece en un proyecto existente → hallazgo 🔴 para `auditor`.
 - **Migraciones acopladas al comando de arranque** (`migration:run` en el `start` del contenedor/nixpacks con abort en fallo) → una migración rota = apagón total del API. La constitución y el skill `database` ya lo marcan: cambio al comando de arranque = infraestructura de riesgo ALTO. Cargá `.cursor/skills/database/SKILL.md` antes de tocar esto.
 
 ## Anti-sobreingeniería en operación

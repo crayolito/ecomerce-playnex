@@ -78,4 +78,4 @@ src/
 - **Seguridad frontend y accesibilidad AA** (constitución → Frontend): activas desde el día 1, no se agregan al final.
 - **Testing Trophy** desde la primera feature con lógica (constitución → Testing, misma escala que backend).
 
-> Trazabilidad: al terminar el skeleton, cerrá con `📚 Referencias cargadas: [greenfield-skeleton, design-language, ...]` y dejá en `design.md` el nivel + organización + superficie elegidos, para que `sdd-verify` pueda chequear contra eso.
+> Trazabilidad: al terminar el skeleton, cerrá con `📚 Referencias cargadas: [greenfield-skeleton, design-language, ...]` y dejá en el documento ODD el nivel + organización + superficie elegidos, para que la verificación (skill `verificacion`) pueda chequear contra eso.
