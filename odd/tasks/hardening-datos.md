@@ -297,4 +297,36 @@ test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run 
 ==================
 
 - **L9 (2026-12-15, T4) + decisión de alcance S5/S6/S7/S8 (L5 ya aprobada):** T4 implementada tras aprobación sellada (L5) según S4: migración `0034_hardening_datos_auth_attempts.sql` (tabla `auth_attempt_failures`, índice `(scope, key_hash, failed_at DESC)`, `purge_expired_auth_attempts()` SECURITY DEFINER con retención 24 h y grants), `src/lib/auth/attempt-store.ts` con contrato async `AttemptStore` + `PostgresAttemptStore` con transacción/advisory lock por `(scope, key_hash)` sin PII (solo `key_hash` sha256), `reauth.ts`/`payment-config-reauth.ts` con store persistente por defecto y fail-closed `PAYMENT_CONFIG_UNAVAILABLE`, `purge.ts` con 5.ª función `authAttempts`, `tick-registry.ts` y `docs/ops/ticks.md`; tests `reauth-persistent.test.ts` y `purge-tick.test.ts` (persistencia entre dos instancias, concurrencia 10 fallos sin pérdida, ventana deslizante/retryAfter, éxito no resetea, sin PII en logs, purga >24 h). `scripts/pg-grants.test.mjs` tolera `2BP01` en cleanup de roles con dependencias en DBs de otros slots. `test:admin-suite`, `test:acceso`, `test:ops`, `test:migrations` verdes; recibo **26/26** gates. Commit `a7828bf`.
-- **L10 (2026-12-15, T5):** S5 implementada: `scripts/keyring-rotate.mjs` (modos `--dry-run`/`--apply`/`--verify`, keyset pagination por UUID, transacción por lote, nonce nuevo, prueba todas las claves del keyring sin asumir versión de clave en el blob, fail-closed con filas corruptas sin actualizarlas ni filtrar secretos/DSN/plaintext, salida solo con conteos/IDs UUID), `scripts/keyring-rotate.test.mjs` con claves y base efímeras (parseKeyringEnv sin fuga, dry-run sin escritura, apply preserva JSON/strings y nonce nuevo, idempotencia, verify 0 referencias viejas, corrupto falla sin actualizar ni filtrar), `package.json` con `keyring:rotate` y `test:keyring` incluyendo el nuevo test, y `docs/ops/keyring-rotation.md` con contrato, opciones A/B/C (A recomendada y B alternativa), generación/almacenamiento off-server, secuencia dry-run→apply→verify→retirar versión vieja (v1 retenida por `content_hash`), rollback con keyring combinado, restauración aislada y `[NO VERIFICADO]` del gestor concreto. Verificado `npm run test:keyring` (slot: 10/10 pass, 0 skipped; sin slot el test DB se salta por guard como el resto de suites PG). Recibo **6/6** gates (unidad archivos no sensibles; tiene recibo atado). Commit siguiente.
+- **L10 (2026-12-15, T5):** S5 implementada: `scripts/keyring-rotate.mjs` (modos `--dry-run`/`--apply`/`--verify`, keyset pagination por UUID, transacción por lote, nonce nuevo, prueba todas las claves del keyring sin asumir versión de clave en el blob, fail-closed con filas corruptas sin actualizarlas ni filtrar secretos/DSN/plaintext, salida solo con conteos/IDs UUID), `scripts/keyring-rotate.test.mjs` con claves y base efímeras (parseKeyringEnv sin fuga, dry-run sin escritura, apply preserva JSON/strings y nonce nuevo, idempotencia, verify 0 referencias viejas, corrupto falla sin actualizar ni filtrar), `package.json` con `keyring:rotate` y `test:keyring` incluyendo el nuevo test, y `docs/ops/keyring-rotation.md` con contrato, opciones A/B/C (A recomendada y B alternativa), generación/almacenamiento off-server, secuencia dry-run→apply→verify→retirar versión vieja (v1 retenida por `content_hash`), rollback con keyring combinado, restauración aislada y `[NO VERIFICADO]` del gestor concreto. Verificado `npm run test:keyring` (slot: 10/10 pass, 0 skipped; sin slot el test DB se salta por guard como el resto de suites PG). Recibo **6/6** gates (unidad archivos no sensibles; tiene recibo atado). Commit `e2a2006`.
+- **L11 (2026-12-15, T6):** S6 implementada: nuevo `src/features/vemper/application/reconcile-scan-cache.ts` con `createReconcileScanner` y `RECONCILE_SNAPSHOT_TTL_MS = 120_000` (snapshot perezoso por invocación, promesas de página memoizadas, TTL/reloj inyectables, sin estado global); `CreateProviderOrderDeps` acepta `reconcileScan?` y `retryPendingOrders` crea un scanner por lote y lo descarta al terminar; `createProviderOrder` mantiene `scanForLine` propio cuando no hay scanner (llamadas online sueltas); regla conservada: `inconclusive` jamás llama `createLine`, `absent` completo sí crea, `found` adopta con el detalle barato existente. Tests nuevos `tests/vemper/reconcile-scan-cache.test.ts` (6/6 en slot): found corta en página 3, otro ref extiende hasta tope 10 sin repetir páginas, absent solo completo y memoizado, fallo HTTP memoizado sin reintentos ni createLine, TTL vence ⇒ snapshot nuevo página 1, aislamiento entre scanners, lote real de 50 intents con `retryPendingOrders` ⇒ 10 listados + 1 detalle del encontrado y `created=0`, y create online suelto ⇒ scan propio por llamada. `scripts/audit-provider-scan-cost.mjs` actualizado al snapshot compartido (peor caso 50 intents = 10 listados + 50 detalles = 60 requests; ya no afirma que no existe scan compartido). Suites verdes: `run-vemper-tests.mjs` 268/268, `test:ops` 130 pass/2 skipped preexistentes de apply, `test:checkout` 178/178. Riesgo: ítem 3 (comportamiento de reconciliación compartido por checkout y tick). Recibo **26/26** gates (con `NEXT_PUBLIC_APP_URL=https://playnexstore.com` como en T1 por `.env.local` localhost).
+
+=== RECIBO SDD ===
+tree de86098255f05d7af6ed58ea40a76f811a05b617
+head e2a20060f151b95084834090b27dea6086a0f3d1
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+==================
