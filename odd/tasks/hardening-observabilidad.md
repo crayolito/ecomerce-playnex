@@ -7,7 +7,7 @@ Rama: `feat/hardening-observabilidad` (base `main` @ `7773866`) · worktree `/ro
 Delivery: `ask-on-risk` (forecast ≈1.500 líneas; push/PR/merge solo cuando el dev lo pida).
 Runner: `node --test` (suites nuevas `tests/observabilidad/` y `tests/observabilidad/db/`).
 
-Paths: src/lib/errors/**, src/lib/log/**, src/lib/audit/**, src/proxy.ts, src/instrumentation.ts, src/app/error.tsx, src/app/global-error.tsx, src/app/(shop)/error.tsx, src/app/(admin)/error.tsx, src/app/(auth)/error.tsx, src/app/(cuenta)/error.tsx, src/components/error-fallback.tsx, src/app/api/orders/**, src/app/api/auth/**, src/app/api/account/**, src/app/api/chat/**, src/app/api/webhooks/**, src/app/api/cron/**, src/app/api/internal/**, src/app/api/admin/**, src/features/vemper/adapters/vemper/http-vemper-client.ts, src/features/vemper/adapters/zonamovie/http-zonamovie-client.ts, src/features/vemper/data/audit.ts, src/features/payments/lib/**, src/features/chat/application/**, src/features/entrega/application/**, src/features/entrega/infra/tick.ts, src/features/cuenta/application/**, src/features/admin/data/**, src/features/admin/actions/**, src/features/entrega/actions/**, src/features/auth-pages/actions/**, src/features/vemper/actions/**, db/migrations/0031_hardening_observabilidad.sql, db/schema.sql, .cursor/skills/database/schema/**, .cursor/sdd.receipt.json, package.json, scripts/run-observabilidad-tests.mjs, scripts/run-observabilidad-db-tests.mjs, tests/observabilidad/**, tests/acceso/errors.test.ts, tests/storefront/headers.test.ts
+Paths: src/lib/errors/**, src/lib/log/**, src/lib/audit/**, src/proxy.ts, src/instrumentation.ts, src/app/error.tsx, src/app/global-error.tsx, src/app/(shop)/error.tsx, src/app/(admin)/error.tsx, src/app/(auth)/error.tsx, src/app/(cuenta)/error.tsx, src/components/error-fallback.tsx, src/app/api/orders/**, src/app/api/auth/**, src/app/api/account/**, src/app/api/chat/**, src/app/api/webhooks/**, src/app/api/cron/**, src/app/api/internal/**, src/app/api/admin/**, src/features/vemper/adapters/vemper/http-vemper-client.ts, src/features/vemper/adapters/zonamovie/http-zonamovie-client.ts, src/features/vemper/application/**, src/features/vemper/data/audit.ts, src/features/vemper/data/provider-orders.ts, src/features/vemper/infra/tick.ts, src/features/antifraud/**, src/features/payments/lib/**, src/features/chat/application/**, src/features/entrega/application/**, src/features/entrega/infra/tick.ts, src/features/cuenta/application/**, src/features/admin/application/**, src/features/admin/ports/**, src/features/admin/data/**, src/features/admin/actions/**, src/features/entrega/actions/**, src/features/auth-pages/actions/**, src/features/vemper/actions/**, db/migrations/0031_hardening_observabilidad.sql, db/schema.sql, .cursor/skills/database/schema/**, .cursor/sdd.receipt.json, package.json, scripts/run-observabilidad-tests.mjs, scripts/run-observabilidad-db-tests.mjs, tests/observabilidad/**, tests/acceso/errors.test.ts, tests/storefront/headers.test.ts
 Estado: abierta
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-15 sha256:e1fc23faa941 (sellado por agente; dev dijo: "ok hacelo pues")
@@ -186,7 +186,7 @@ END $$;
 - T4 (S4) inline hecho — AC-OBS-11..13: `src/lib/errors/route-response.ts` (`requestProblemResponse`/`toProblemResponseForRequest`, `withRequestCorrelation`) y migración de 20 Route Handlers (`orders/**`, `chat/**`, `account/**`, `auth/**`): 0 `console.error` y 0 `throw error` crudos; cada fallo inesperado responde RFC 9457 `problem+json` con log JSON único y `x-correlation-id`; tests HTTP de contrato en `tests/observabilidad/routes-error-contract.test.ts`. `Risk: item 3` (contrato público de errores de API) + `item 2` (fronteras de auth/account tocadas).
 - T5 (S5) inline hecho — AC-OBS-14..15: `src/components/error-fallback.tsx` reusable (copy español, botón Reintentar con `retry()`, `role="alert"`, digest opcional vía `referenceOf` en `src/lib/errors/error-reference.ts`); boundaries `src/app/error.tsx`, `src/app/global-error.tsx` (html/body propios, sin providers), `(shop)`, `(admin)`, `(auth)`, `(cuenta)`; se conserva el boundary de proveedor con `provider-detail-error`; tests estáticos y de helper. `Risk: none` (UI de error sin datos sensibles; conserva boundary existente).
 - T6 (S6) inline hecho — AC-OBS-16..17: migración `0031_hardening_observabilidad.sql`, dump `db/schema.sql`, schema-index y gate DB de migración; test de migración/BD. Commit `e86c10d`. `Risk: item 1` (esquema/datos persistidos) → verificación independiente pendiente al cierre de feature.
-- T7 (S6) inline pendiente — AC-OBS-18..19: `insertAudit` con `correlationId`, 11 INSERT directos, propagación desde fronteras HTTP/actions/ticks y tests de integración BD. ~300 líneas. `Risk: item 1` y `item 3` (escritura de auditoría/contrato de datos) → commit propio + verificación independiente.
+- T7 (S6) inline hecho — AC-OBS-18..19: `insertAudit` con `correlationId`, 11 INSERT directos, propagación desde fronteras HTTP/actions/ticks y tests de integración BD. ~523 líneas. `Risk: item 1` y `item 3` (escritura de auditoría/contrato de datos) → verificación independiente al cierre de feature. Commit `39b8688`.
 
 ## Log
 
@@ -361,6 +361,43 @@ escrito /root/proyectos/ecommerce.wt/hardening-observabilidad/.sdd/receipt.json
 === RECIBO SDD ===
 tree 8c928c4bbca92e2ebe77c6d052a1df068f1e5b64
 head 75aab08d7d3b36d1a02945149b0af4510301c735
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
+escrito /root/proyectos/ecommerce.wt/hardening-observabilidad/.sdd/receipt.json
+==================
+```
+
+- L13 (2026-12-15): **T7 ✅** (AC-OBS-18..19): `AuditInput.correlationId?: string | null` e `insertAudit` con trim/vacío→NULL; 11 escrituras directas actualizadas para incluir `audit_log.correlation_id` (admin mutation/action, email templates, payment-config, qr-bob, refunds/approve/reject, antifraude, vemper audit y propagación); propagación desde fronteras HTTP/Server Actions/RSC (`getCurrentRequestIds`/`resolveRequestIdsFromHeaders`), ticks (`startTickRun`/correlación de corrida) y casos de uso de chat/cuenta/entrega/vemper. Tests nuevos `tests/observabilidad/db/audit-correlation.test.ts` (4): trim/vacío/NULL + append-only, escritor directo Vemper, acción admin con header HTTP y tick de Entrega. Nota de implementación: la primera corrida de recepción falló en `test:admin` porque `AdminActor` pasaba `{userId, correlationId: null}` y un test existente afirmaba `deepEqual(actor, { userId })`; se preservó la forma pasando `correlationId` solo cuando existe (sin tocar el test ni Specs). `Risk: item 1` (escritura de auditoría/datos persistidos) y `item 3` (contrato de datos/escrituras compartidas) → verificación independiente pendiente al cierre de feature. Commit de unidad `39b8688`. Recepción real: **27/27 gates verdes** (`6 gates + 21 gatesSensibles`, `sensible: true`), `tree 49ff8d84a75bdbb34d0d9b65ca2d882e29683eae`, `head 203cb55be91062892d1ea84fd79b867e9de92982`. El commit marca 585 líneas stageadas sobre la guía de 400 porque centraliza la propagación en 55 archivos de 7 features y suma el test de integración de ~232 líneas; no se partió para no dejar escritores de auditoría a medio correlacionar.
+
+```
+=== RECIBO SDD ===
+tree 49ff8d84a75bdbb34d0d9b65ca2d882e29683eae
+head 203cb55be91062892d1ea84fd79b867e9de92982
 schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
 typecheck: exit 0 · npm run typecheck
 lint: exit 0 · npm run lint
