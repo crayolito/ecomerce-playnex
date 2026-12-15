@@ -12,4 +12,6 @@ alwaysApply: true
 - **Cierre de trabajo significativo:** `mem_session_summary`.
 - **Engram caído:** intentá repararlo una vez; si no, PARÁ y preguntá al dev si sigue sin memoria.
 - `mem_timeline`/`mem_delete` no existen en `--tools=agent`: no las llames.
+- Al empezar o antes de decidir arquitectura: `mem_review` action `list`; las `needs_review` se verifican contra el código antes de usarlas. `mark_reviewed` solo con OK del dev.
+- Espejo ODD: `odd/<feature>/tasks` con el documento completo; tras escribir, releé archivo y espejo. Convención completa: `.cursor/skills/_shared/engram-convention.md`.
 - Proyecto ambiguo, `topic_key`, `capture_prompt`, qué tools usa el agente: `herramientas-detalle.mdc`.
