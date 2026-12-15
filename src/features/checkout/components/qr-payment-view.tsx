@@ -131,7 +131,7 @@ export function QrPaymentView({
         <div className="flex flex-col gap-4 sm:gap-5">
           <Link
             href={`/pedido/${token}`}
-            className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             ← Ver mi pedido
           </Link>
@@ -154,7 +154,7 @@ export function QrPaymentView({
             expired={expired}
           />
 
-          <ol className="flex list-decimal flex-col gap-2.5 pl-5 text-sm text-muted marker:font-semibold marker:text-action">
+          <ol className="flex list-decimal flex-col gap-2.5 pl-5 text-sm text-muted marker:font-semibold marker:text-action-text">
             {instructions.map((step) => (
               <li key={step} className="pl-1 leading-relaxed text-text">
                 {step}

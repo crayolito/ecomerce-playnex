@@ -283,7 +283,7 @@ export function HeroCarousel({ slides, autoplay = false }: HeroCarouselProps) {
                 aria-controls={regionId}
                 onClick={() => scrollToIndex(slideIndex)}
                 className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full transition-[filter] duration-150 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action ${
-                  selected ? "text-action" : "text-muted"
+                  selected ? "text-action-text" : "text-muted"
                 }`}
               >
                 <span

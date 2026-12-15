@@ -16,7 +16,7 @@ function usableHref(href: string | null): string | null {
 }
 
 const LINK_CLASS =
-  "font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
+  "font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
 
 /**
  * Aviso legal del checkout (O1 2026-12-14): si un enlace no está publicado, se

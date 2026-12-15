@@ -104,7 +104,7 @@ export function AdminThemePreview({ theme, actionText, contrast }: AdminThemePre
             <div className="mt-3 flex min-h-11 items-center rounded-lg border border-surface bg-bg px-3 text-sm text-muted">
               Campo de ejemplo (input)
             </div>
-            <span className="mt-3 inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-action outline outline-2 outline-offset-2 outline-action">
+            <span className="mt-3 inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-action-text outline outline-2 outline-offset-2 outline-action">
               Foco visible
             </span>
           </div>

@@ -35,7 +35,7 @@ export default function RecuperarContrasenaPage({
         <p className="text-center text-sm text-muted">
           <Link
             href="/login"
-            className="inline-flex min-h-11 items-center font-medium text-action hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="inline-flex min-h-11 items-center font-medium text-action-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             Volver a iniciar sesión
           </Link>

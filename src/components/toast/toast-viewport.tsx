@@ -16,7 +16,7 @@ function variantClasses(variant: ToastVariant): string {
 
 function VariantIcon({ variant }: { variant: ToastVariant }) {
   const common = {
-    className: "h-4 w-4 shrink-0 text-action",
+    className: "h-4 w-4 shrink-0 text-action-text",
     viewBox: "0 0 24 24",
     width: 16,
     height: 16,

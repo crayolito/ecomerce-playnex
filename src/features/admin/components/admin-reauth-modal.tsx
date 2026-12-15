@@ -219,7 +219,7 @@ export function AdminReauthModal({
               {(error.passwordNotSet || error.code === "PASSWORD_NOT_SET") ? (
                 <Link
                   href="/recuperar-contrasena"
-                  className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-action underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                  className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-action-text underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
                 >
                   Ir a recuperar o crear contraseña
                 </Link>

@@ -60,10 +60,10 @@ export function OrderSummary({
 
           {totals.showDiscount ? (
             <div className="flex items-center justify-between gap-3">
-              <dt className="text-action">
+              <dt className="text-action-text">
                 {promotion?.etiqueta?.trim() || "Descuento"}
               </dt>
-              <dd className="tabular-nums text-action">
+              <dd className="tabular-nums text-action-text">
                 −{formatCents(totals.descuentoCentavos, currency)}
               </dd>
             </div>

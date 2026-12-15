@@ -31,7 +31,7 @@ export function ProductsSection({
         </div>
         <a
           href="/catalogo"
-          className="inline-flex min-h-11 shrink-0 items-center text-sm font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          className="inline-flex min-h-11 shrink-0 items-center text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         >
           Ver todas las ofertas
         </a>

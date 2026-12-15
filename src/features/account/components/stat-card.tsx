@@ -33,7 +33,7 @@ export function StatCard({
       className="elevate-interactive flex flex-col gap-3 rounded-xl bg-surface p-4 shadow-elevate-md sm:p-5"
     >
       <div className="flex items-start gap-3">
-        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-bg text-action">
+        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-bg text-action-text">
           {icon}
         </span>
         <div className="min-w-0 flex-1 space-y-1">

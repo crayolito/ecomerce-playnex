@@ -58,7 +58,7 @@ export function PaymentMethodCard({
           strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className="shrink-0 text-action"
+          className="shrink-0 text-action-text"
           aria-hidden="true"
         >
           <path d="M5 12l5 5L20 7" />

@@ -97,7 +97,7 @@ function CountdownClockIcon() {
       strokeWidth="1.75"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="shrink-0 text-action"
+      className="shrink-0 text-action-text"
       aria-hidden="true"
     >
       <circle cx="12" cy="12" r="9" />

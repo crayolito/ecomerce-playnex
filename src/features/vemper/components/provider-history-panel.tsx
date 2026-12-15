@@ -45,7 +45,7 @@ export function ProviderHistoryPanel({ view }: { view: View }) {
                           ? "text-success"
                           : run.status === "failed"
                             ? "text-danger"
-                            : "text-action"
+                            : "text-action-text"
                       }
                     >
                       {run.status === "ok" ? "OK" : run.status === "failed" ? "Falló" : "En curso"}

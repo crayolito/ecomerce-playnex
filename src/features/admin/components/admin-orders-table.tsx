@@ -238,7 +238,7 @@ function OrderRow({ row, onSelect }: { row: OrderRowDTO; onSelect: () => void })
   return (
     <tr className="border-t border-surface align-top">
       <td className="px-3 py-2.5">
-        <button type="button" onClick={onSelect} className="text-left font-medium text-action hover:underline">
+        <button type="button" onClick={onSelect} className="text-left font-medium text-action-text hover:underline">
           {row.publicCode}
         </button>
       </td>

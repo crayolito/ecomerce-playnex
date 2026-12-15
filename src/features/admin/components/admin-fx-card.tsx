@@ -18,7 +18,7 @@ const ZERO_RE = /^0*(\.0+)?$/;
 
 const STATE_LABEL: Record<FxState, string> = { fresh: "Vigente", review: "Revisar", stale: "Vencida" };
 const STATE_CLASS: Record<FxState, string> = {
-  fresh: "bg-action/15 text-action",
+  fresh: "border border-action bg-bg text-action-text",
   review: "bg-warning/15 text-text",
   stale: "bg-danger/15 text-text",
 };

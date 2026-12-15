@@ -53,7 +53,7 @@ export function RequiredFieldsForm({
             <label htmlFor={inputId} className="text-sm font-medium text-text">
               {field.label}
               {field.required ? (
-                <span className="text-action" aria-hidden="true">
+                <span className="text-action-text" aria-hidden="true">
                   {" "}
                   *
                 </span>
@@ -92,7 +92,7 @@ export function RequiredFieldsForm({
             )}
 
             {showError ? (
-              <p id={errorId} role="alert" className="text-xs text-action">
+              <p id={errorId} role="alert" className="text-xs text-action-text">
                 Este campo es requerido
               </p>
             ) : null}

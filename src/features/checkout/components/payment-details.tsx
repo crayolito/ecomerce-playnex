@@ -33,7 +33,7 @@ export function PaymentDetails({
         <p className="text-xs font-medium uppercase tracking-wide text-muted">
           Monto a pagar
         </p>
-        <p className="text-2xl font-bold tabular-nums text-action sm:text-3xl">
+        <p className="text-2xl font-bold tabular-nums text-action-text sm:text-3xl">
           {formatMoney(amount, currency)}
         </p>
       </div>

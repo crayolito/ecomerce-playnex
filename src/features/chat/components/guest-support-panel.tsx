@@ -136,7 +136,7 @@ export function GuestSupportPanel({
       </h3>
 
       {loadError ? (
-        <p role="alert" className="text-sm text-action" data-testid="guest-support-load-error">
+        <p role="alert" className="text-sm text-action-text" data-testid="guest-support-load-error">
           No pudimos cargar tus solicitudes.
         </p>
       ) : requests.length === 0 ? (
@@ -203,7 +203,7 @@ export function GuestSupportPanel({
         </div>
 
         {errorMessage ? (
-          <p role="alert" aria-live="assertive" className="text-sm text-action">
+          <p role="alert" aria-live="assertive" className="text-sm text-action-text">
             {errorMessage}
           </p>
         ) : null}
