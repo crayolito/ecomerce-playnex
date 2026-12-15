@@ -8,7 +8,7 @@ Delivery: `ask-on-risk` (forecast ≈1.500 líneas; push/PR/merge solo cuando el
 Runner: `node --test` (suites nuevas `tests/observabilidad/` y `tests/observabilidad/db/`).
 
 Paths: src/lib/errors/**, src/lib/log/**, src/lib/audit/**, src/proxy.ts, src/instrumentation.ts, src/app/error.tsx, src/app/global-error.tsx, src/app/(shop)/error.tsx, src/app/(admin)/error.tsx, src/app/(auth)/error.tsx, src/app/(cuenta)/error.tsx, src/components/error-fallback.tsx, src/app/api/orders/**, src/app/api/auth/**, src/app/api/account/**, src/app/api/chat/**, src/app/api/webhooks/**, src/app/api/cron/**, src/app/api/internal/**, src/app/api/admin/**, src/features/vemper/adapters/vemper/http-vemper-client.ts, src/features/vemper/adapters/zonamovie/http-zonamovie-client.ts, src/features/vemper/application/**, src/features/vemper/data/audit.ts, src/features/vemper/data/provider-orders.ts, src/features/vemper/infra/tick.ts, src/features/antifraud/**, src/features/payments/lib/**, src/features/chat/application/**, src/features/entrega/application/**, src/features/entrega/infra/tick.ts, src/features/cuenta/application/**, src/features/admin/application/**, src/features/admin/ports/**, src/features/admin/data/**, src/features/admin/actions/**, src/features/entrega/actions/**, src/features/auth-pages/actions/**, src/features/vemper/actions/**, db/migrations/0031_hardening_observabilidad.sql, db/schema.sql, .cursor/skills/database/schema/**, .cursor/sdd.receipt.json, package.json, scripts/run-observabilidad-tests.mjs, scripts/run-observabilidad-db-tests.mjs, tests/observabilidad/**, tests/acceso/errors.test.ts, tests/storefront/headers.test.ts
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-15 sha256:e1fc23faa941 (sellado por agente; dev dijo: "ok hacelo pues")
 
@@ -465,3 +465,5 @@ test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require -
 escrito /root/proyectos/ecommerce.wt/hardening-observabilidad/.sdd/receipt.json
 ==================
 ```
+
+- L15 (2026-12-15): cierre de feature. Los subagentes independientes de rechequeo abortaron en el runtime (dos intentos: generalPurpose y explore); se documenta verificador independiente **no disponible** en este turno. Spot check estructural manual sobre `f8410b7`: los 5 blockers están cerrados en código y cubiertos por tests (profile route con helpers de request, qr/preview con catch y correlación, UCs de cuenta/auth con `correlationId` inyectado, `internalFailure` + webhooks/cron/internal con `requestIdsFromRequest` y `logRequestError`, `email-templates` persiste `input.correlationId`). Recepción real de la última unidad de código: 27/27 gates verdes (`tree 4880b241e7624a19efed7f9b5fdafb21ba116df8`). Documento ODD marcado `Estado: cerrada`. Próximo paso humano: push/PR/merge cuando el dev lo pida (delivery `ask-on-risk`).
