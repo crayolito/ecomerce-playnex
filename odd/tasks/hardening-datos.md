@@ -262,3 +262,36 @@ test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "n
 test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
 test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
 ==================
+
+- **L8 (2026-12-15, T3):** `scripts/pg-grants.test.mjs` reescrito con fixture local idempotente y aislado: guard loopback/cluster (`assertTestClusterIdentity`), roles faltantes (`NOLOGIN`, sin tocar/b orrar preexistentes), 3 bases efímeras propias (lógicos prod/qa/test con owner coherente, `REVOKE CONNECT FROM PUBLIC` + grants matriz), bootstrap de migraciones en la base fixture `test`, grants del probe (DELETE solo en `product_images`, `jobs`, `provider_requests`) y `CREATE` a migradores; limpieza en `after`/`finally`. Eliminados los 2 skips históricos; asserts reales de CONNECT (5 roles × bases; para `playnex_test` superusuario local se verifica ACL explícito vía `aclexplode`), allowlist DELETE, `DELETE` fuera → 42501, `TRUNCATE` denegado (categories + allowlist), S2 (`REVOKE UPDATE` en `schema_migrations` y UPDATE app → 42501), S3 (default ACL tablas/seq y tabla/secuencia futura sin DELETE/TRUNCATE) y test centinela de no contaminación + cleanup. `docs/runbook-u11-grants-tests.md` actualizado. Verificado: `PLAYNEX_REQUIRE_DB=1 npm run test:pg-grants` 4/4 pass, **0 skipped**, dos corridas seguidas idempotentes sin roles/bases residuales; sin env sin require → gate (3 skipped, exit 0); con require sin env → fail-closed (exit 1). Recibo **26/26** gates. Commit `7e2d2df` (tree `35a651248578`).
+
+=== RECIBO SDD ===
+tree 35a6512485781b148ca3c7bad33988404f1746d1
+head f0782ad3c8e8333740c8e5c6f6d1b55fe58daaa3
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+==================
