@@ -31,7 +31,12 @@
   otros slots; un test centinela compara roles, bases y ACL de la base del slot
   antes/después.
 - **Limpieza:** en `finally`/`after` dropea las 3 bases efímeras y los roles que
-  creó (nunca roles preexistentes ni objetos ajenos).
+  creó (nunca roles preexistentes ni objetos ajenos). Si un rol creado por el
+  fixture ya quedó referenciado desde otra base del cluster (p. ej. una base
+  efímera de otro slot/verify concurrente), `DROP ROLE` falla con `2BP01` y el
+  fixture **no toca esa base ajena**: conserva el rol como fixture compartido
+  del cluster y el centinela solo lo admite en ese caso; nunca altera ACLs de
+  otras bases.
 
 ## Qué verifica
 

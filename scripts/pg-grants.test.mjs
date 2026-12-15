@@ -148,6 +148,10 @@ async function captureSentinel(pool) {
   };
 }
 
+function isDependentObjectsError(err) {
+  return Boolean(err && typeof err === "object" && err.code === "2BP01");
+}
+
 async function cleanupFixture(state) {
   if (!state || state.closed) return;
   state.closed = true;
@@ -171,6 +175,13 @@ async function cleanupFixture(state) {
       try {
         await state.pool.query(`DROP ROLE IF EXISTS ${quoteIdent(role)}`);
       } catch (err) {
+        if (isDependentObjectsError(err)) {
+          // Otro slot/base del cluster local ya referencia este rol compartido
+          // (p. ej. 0033 en una base efímera de otro worktree). No se tocan
+          // objetos ajenos: el rol queda como fixture compartido del cluster.
+          state.retainedRoles.push(role);
+          continue;
+        }
         errors.push(err);
       }
     }
@@ -233,6 +244,7 @@ async function ensureFixture(t) {
     baseUrl: url,
     pool,
     createdRoles: [],
+    retainedRoles: [],
     dbs: {},
     testPool: null,
     closed: false,
@@ -598,15 +610,44 @@ test("AC-T1 centinela: fixture no altera objetos ajenos y limpia todo (idempoten
     }
   }
 
+  const retainedAttributes = new Map(
+    during.roles
+      .filter((r) => fixture.createdRoles.includes(r.rolname))
+      .map((r) => [r.rolname, r]),
+  );
   await cleanupFixture(fixture);
 
   const afterPool = await openHarnessPool(fixture.baseUrl);
   try {
     const after = await captureSentinel(afterPool);
+    const sentinelRoleNames = new Set(fixture.sentinel.roles.map((r) => r.rolname));
+    const retained = [...fixture.retainedRoles].sort();
+    const extraRoles = after.roles
+      .filter((r) => !sentinelRoleNames.has(r.rolname))
+      .map((r) => r.rolname)
+      .sort();
     assert.deepEqual(
-      after,
-      fixture.sentinel,
-      "tras cleanup: roles/bases/ACL globales iguales al estado inicial (sin basura)",
+      extraRoles,
+      retained,
+      "tras cleanup: solo pueden quedar roles referenciados por otras bases del cluster",
+    );
+    for (const role of retained) {
+      const row = after.roles.find((r) => r.rolname === role);
+      assert.deepEqual(
+        row,
+        retainedAttributes.get(role),
+        `rol compartido ${role} conserva atributos del fixture`,
+      );
+    }
+    assert.deepEqual(
+      after.databases,
+      fixture.sentinel.databases,
+      "tras cleanup: bases globales iguales al estado inicial",
+    );
+    assert.deepEqual(
+      after.baseAcl,
+      fixture.sentinel.baseAcl,
+      "tras cleanup: ACL/tablas de la base del slot sin cambios",
     );
   } finally {
     await afterPool.end();
