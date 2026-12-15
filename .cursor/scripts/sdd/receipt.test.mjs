@@ -215,7 +215,7 @@ test('contract-pin: set pinea, check pasa, cambio del contrato → rojo, re-pin 
   r.done();
 });
 
-test('worktree enlazado → verify se niega (exit 2) salvo SDD_ALLOW_WORKTREE=1', () => {
+test('worktree enlazado → verify se niega (exit 2) salvo cita del dev en SDD_ALLOW_WORKTREE', () => {
   const r = mkRepo(OK);
   const wt = r.dir + '-wt';
   r.g('worktree', 'add', '-q', wt, '-b', 'tarea');
@@ -223,7 +223,10 @@ test('worktree enlazado → verify se niega (exit 2) salvo SDD_ALLOW_WORKTREE=1'
   const v = run();
   assert.equal(v.status, 2);
   assert.match(v.stderr, /worktree enlazado/);
-  assert.equal(run({ SDD_ALLOW_WORKTREE: '1' }).status, 0);
+  assert.equal(run({ SDD_ALLOW_WORKTREE: '1' }).status, 2);
+  const ok = run({ SDD_ALLOW_WORKTREE: 'dev dijo: "probá el worktree"' });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stderr, /worktree autorizado/);
   r.g('worktree', 'remove', '--force', wt);
   r.done();
 });
