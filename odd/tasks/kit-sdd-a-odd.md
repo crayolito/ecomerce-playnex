@@ -3,7 +3,7 @@
 Objetivo: migración del stack `.cursor` de SDD a ODD (Gentle AI) — kit, agentes, reglas, tests, histórico de specs y documentos abiertos.
 Branch: `chore/kit-odd` · Entrega: work-unit commits · Runner: `node --test .cursor/scripts/sdd/*.test.mjs` + `npm run sdd:verify`.
 
-Paths: .cursor/**, docs/specs-historico/**, odd/**, package.json, scripts/pg-test-db.test.mjs, scripts/pg-test-db.integration.test.mjs
+Paths: .cursor/scripts/sdd/**, .cursor/rules/**, .cursor/agents/**, .cursor/githooks/**, .cursor/sdd.receipt.json, .cursor/sdd.paths.json, .cursor/setup.sh, docs/specs-historico/**, odd/tasks/**, package.json, scripts/pg-test-db.test.mjs, scripts/pg-test-db.integration.test.mjs
 Estado: abierta
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-15 sha256:1118fb03360d (sellado por agente; dev dijo: "Push + merge directo a main, sin gh")
@@ -30,4 +30,4 @@ Aprobado por dev: 2026-12-15 sha256:1118fb03360d (sellado por agente; dev dijo: 
 - **L1** — Pedido original verbatim (2026-12-15): "Leé y respetá TODO el stack .cursor (rules, agents, skills, githooks). Paso 0: mem_context (Engram) y CodeGraph; si están caídos, repáralos o pará y preguntame. NO corras sdd-verify ni sdd-archive sobre los 34 ciclos: este cambio los reemplaza. FASE A — KIT ODD ... FASE B — INVENTARIO (solo lectura) ... FASE C — MIGRACIÓN (con mi OK sobre la tabla) ... FASE D — node .cursor/scripts/sdd/sdd-gate.mjs status. Pasame el resultado y pará: el push y el PR van con mi OK."
 - **L2** — Aprobación de la tabla (Fase C): "Tabla OK — procedé con Fase C completa".
 - **L3** — Entrega aprobada por el dev en esta sesión: "Push + merge directo a main, sin gh" (con cierre de PRs de GitHub a mano, gh no instalado).
-- **L4** — Nota: el pre-push escanea el diff completo de la rama; los literales de `build-config-guard.test.mjs` disparan el diffPattern de cache por ser datos de test (ver S7).
+- **L4** — Nota: el pre-push escanea el diff completo de la rama; los literales de `build-config-guard.test.mjs` disparan el diffPattern de cache por ser datos de test (ver S7). El gate exige globs concretos en "Paths:" (mínimo 2 segmentos): se reemplazaron `.cursor/**` y `odd/**` por la enumeración real; el sello solo cubre `## Specs`, la cabecera no queda congelada.
