@@ -185,7 +185,7 @@ END $$;
 - T3 (S3) inline hecho — AC-OBS-07..10: endurecer `logEvent`/`describeError`, helper de log de request (`src/lib/log/request-log.ts`) y `src/instrumentation.ts` (`onRequestError`); tests JSON/PII/resiliencia/instrumentación. `Risk: item 5` (toca arranque/instrumentación). Commit de recepción en L9.
 - T4 (S4) inline hecho — AC-OBS-11..13: `src/lib/errors/route-response.ts` (`requestProblemResponse`/`toProblemResponseForRequest`, `withRequestCorrelation`) y migración de 20 Route Handlers (`orders/**`, `chat/**`, `account/**`, `auth/**`): 0 `console.error` y 0 `throw error` crudos; cada fallo inesperado responde RFC 9457 `problem+json` con log JSON único y `x-correlation-id`; tests HTTP de contrato en `tests/observabilidad/routes-error-contract.test.ts`. `Risk: item 3` (contrato público de errores de API) + `item 2` (fronteras de auth/account tocadas).
 - T5 (S5) inline hecho — AC-OBS-14..15: `src/components/error-fallback.tsx` reusable (copy español, botón Reintentar con `retry()`, `role="alert"`, digest opcional vía `referenceOf` en `src/lib/errors/error-reference.ts`); boundaries `src/app/error.tsx`, `src/app/global-error.tsx` (html/body propios, sin providers), `(shop)`, `(admin)`, `(auth)`, `(cuenta)`; se conserva el boundary de proveedor con `provider-detail-error`; tests estáticos y de helper. `Risk: none` (UI de error sin datos sensibles; conserva boundary existente).
-- T6 (S6) inline pendiente — AC-OBS-16..17: migración `0031_hardening_observabilidad.sql`, dump `db/schema.sql`, schema-index y gate DB de migración; test de migración/BD. ~150 líneas. `Risk: item 1` (esquema/datos persistidos) → commit propio + verificación independiente.
+- T6 (S6) inline hecho — AC-OBS-16..17: migración `0031_hardening_observabilidad.sql`, dump `db/schema.sql`, schema-index y gate DB de migración; test de migración/BD. Commit `e86c10d`. `Risk: item 1` (esquema/datos persistidos) → verificación independiente pendiente al cierre de feature.
 - T7 (S6) inline pendiente — AC-OBS-18..19: `insertAudit` con `correlationId`, 11 INSERT directos, propagación desde fronteras HTTP/actions/ticks y tests de integración BD. ~300 líneas. `Risk: item 1` y `item 3` (escritura de auditoría/contrato de datos) → commit propio + verificación independiente.
 
 ## Log
@@ -351,6 +351,43 @@ test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run
 test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
 test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
 test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+escrito /root/proyectos/ecommerce.wt/hardening-observabilidad/.sdd/receipt.json
+==================
+```
+
+- L12 (2026-12-15): **T6 ✅** (AC-OBS-16..17): migración aditiva e idempotente `db/migrations/0031_hardening_observabilidad.sql` (`audit_log.correlation_id text`, índice parcial `ix_audit_correlation WHERE correlation_id IS NOT NULL`; down con guardias: preserva columna si `0030` está aplicada y aborta si hay filas correlacionadas para no perder evidencia). Dump `db/schema.sql` actualizado con `dbmate dump` (solo compacta 0031 + columna + índice + versión), `schema-index` regenerado (cabeceras al día en los 54 objetos), gate nuevo `test:observabilidad-db` en `package.json` y `.cursor/sdd.receipt.json` (27 gates: 6 + 21, test de config del recibo actualizado), runner `scripts/run-observabilidad-db-tests.mjs` y test `tests/observabilidad/db/audit-migration-0031.test.ts` (up idempotente, índice parcial, down con 0030, aborto por evidencia y down limpio). `Risk: item 1` (esquema/datos persistidos) → verificación independiente pendiente al cierre de feature. Commit de unidad `e86c10d`. Recepción real: **27/27 gates verdes** (`6 gates + 21 gatesSensibles`, `sensible: true`), `tree 8c928c4bbca92e2ebe77c6d052a1df068f1e5b64`, `head 75aab08d7d3b36d1a02945149b0af4510301c735`.
+
+```
+=== RECIBO SDD ===
+tree 8c928c4bbca92e2ebe77c6d052a1df068f1e5b64
+head 75aab08d7d3b36d1a02945149b0af4510301c735
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
 escrito /root/proyectos/ecommerce.wt/hardening-observabilidad/.sdd/receipt.json
 ==================
 ```
