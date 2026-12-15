@@ -331,4 +331,16 @@ test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm
 test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
 ==================
 
-- **L12 (2026-12-15, T7):** S8 implementada solo documentación: `docs/backups-go-live.md` reescrito con estado actual (dirección A/B adoptada por el DEV el 2026-12-15, sin destino/credenciales configurados, gate `GO_LIVE_DATA_BLOCKED` vigente para datos reales), tabla comparativa A/B/C/D (control, RPO/RTO, esfuerzo/costo cualitativo `[NO VERIFICADO]` por proveedor, dependencias, restauración), recomendación A/B con objetivo propuesto RPO ≤24 h y retención 7–14 días, checklist DEV sin casillas marcadas, procedimiento de prueba de restauración aislada en `playnex_restore_test`, y reglas de coexistencia con keyring y `pg_dump` local pre-migración destructiva. `docs/ops/postgres-produccion.md` actualizado (encabezado, §4, §5, deuda D-1/D-8, reversión, bitácora y pendientes) para eliminar la contradicción de "backups descartados/cancelados" y dejar explícito el estado actual y el gate; sin secretos, buckets, credenciales ni costos numéricos inventados. Sin infra/SSH/Dokploy/deploy. Riesgo: none (documentación pasiva). Recibo y commit al cerrar unidad.
+- **L12 (2026-12-15, T7):** S8 implementada solo documentación: `docs/backups-go-live.md` reescrito con estado actual (dirección A/B adoptada por el DEV el 2026-12-15, sin destino/credenciales configurados, gate `GO_LIVE_DATA_BLOCKED` vigente para datos reales), tabla comparativa A/B/C/D (control, RPO/RTO, esfuerzo/costo cualitativo `[NO VERIFICADO]` por proveedor, dependencias, restauración), recomendación A/B con objetivo propuesto RPO ≤24 h y retención 7–14 días, checklist DEV sin casillas marcadas, procedimiento de prueba de restauración aislada en `playnex_restore_test`, y reglas de coexistencia con keyring y `pg_dump` local pre-migración destructiva. `docs/ops/postgres-produccion.md` actualizado (encabezado, §4, §5, deuda D-1/D-8, reversión, bitácora y pendientes) para eliminar la contradicción de "backups descartados/cancelados" y dejar explícito el estado actual y el gate; sin secretos, buckets, credenciales ni costos numéricos inventados. Sin infra/SSH/Dokploy/deploy. Riesgo: none (documentación pasiva). Recibo **6/6** gates rápidos (`sensible: false`, solo `docs/**` y `odd/**`). Commit de unidad `677f6f8`.
+
+=== RECIBO SDD ===
+tree fac1135a2421f0971fe7484fc8cdc479a084ea1a
+head 9d6e5393479c19717c7aa3205bbbcb8a3b5b922b
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+escrito /root/proyectos/ecommerce.wt/hardening-datos/.sdd/receipt.json
+==================
