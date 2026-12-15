@@ -319,3 +319,38 @@ test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run 
 escrito /root/proyectos/ecommerce.wt/hardening-observabilidad/.sdd/receipt.json
 ==================
 ```
+- L11 (2026-12-15): **T5 ✅** (AC-OBS-14..15): `src/components/error-fallback.tsx` con copy genérico en español, `role="alert"`, botón «Reintentar» que invoca `retry()`, digest opcional vía `src/lib/errors/error-reference.ts` (`referenceOf` solo devuelve string no vacío, nunca mensaje/stack); boundaries en `src/app/error.tsx`, `src/app/global-error.tsx` (`<html>`/`<body>` propios, importa `globals.css`, sin providers del layout raíz), `(shop)`, `(admin)`, `(auth)` y `(cuenta)`; el boundary de proveedor conserva `data-testid="provider-detail-error"`. `tests/observabilidad/error-boundaries.test.ts` (6 tests estáticos + helper). Tests focales: `test:observabilidad` 39/39, `typecheck` verde. Nota ambiental: la primera pasada de recepción falló en `test:paginas` porque el rol `playnex_app_prod` había perdido grants en la BD local del slot (`playnex_s1_test`); se restauraron los grants de `content_pages`/`content_page_versions` (aditivo, sin tocar código ni `.env*`) y la re-ejecución completa quedó verde. `Risk: none`. Commit de unidad `d7f5ed6`. Recepción real: **26/26 gates verdes** (`6 gates + 20 gatesSensibles`, `sensible: true`), `tree 0d83c7ebe26cbc7f288e17feba2e88992c5cd7ae`, `head 92aa961350e0930bd09903d454951da9803ed437`.
+
+```
+=== RECIBO SDD ===
+tree 0d83c7ebe26cbc7f288e17feba2e88992c5cd7ae
+head 92aa961350e0930bd09903d454951da9803ed437
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+escrito /root/proyectos/ecommerce.wt/hardening-observabilidad/.sdd/receipt.json
+==================
+```
