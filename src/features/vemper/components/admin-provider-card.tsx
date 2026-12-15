@@ -201,7 +201,7 @@ export function AccountCard({
                         ? "text-success"
                         : run.status === "failed"
                           ? "text-danger"
-                          : "text-action"
+                          : "text-action-text"
                     }
                   >
                     {run.status}

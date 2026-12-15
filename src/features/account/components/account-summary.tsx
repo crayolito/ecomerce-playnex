@@ -118,7 +118,7 @@ export function AccountSummary({ user, role, summary }: AccountSummaryProps) {
                 data-testid={`account-quick-${item.id}`}
                 className="elevate-interactive flex h-full min-h-11 flex-col items-start gap-3 rounded-xl bg-surface p-4 text-text shadow-elevate-sm hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
               >
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-bg text-action">
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-bg text-action-text">
                   <CategoryIcon id={item.icon} className="h-5 w-5" />
                 </span>
                 <span className="text-sm font-medium">{item.label}</span>

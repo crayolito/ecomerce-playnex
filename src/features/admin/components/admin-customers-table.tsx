@@ -20,7 +20,7 @@ function StatusPill({ status }: { status: CustomerStatus }) {
   return (
     <span
       className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${
-        status === "active" ? "bg-action/15 text-action" : "bg-bg text-muted"
+        status === "active" ? "border border-action bg-bg text-action-text" : "bg-bg text-muted"
       }`}
     >
       {status === "active" ? "Activo" : "Suspendido"}

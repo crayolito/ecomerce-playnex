@@ -74,7 +74,7 @@ export function DiscountCode({
         </button>
       </form>
       {error ? (
-        <p id={errorId} role="alert" className="mt-2 text-xs text-action">
+        <p id={errorId} role="alert" className="mt-2 text-xs text-action-text">
           {error}
         </p>
       ) : null}

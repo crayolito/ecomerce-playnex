@@ -260,7 +260,7 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
 
         <p className="text-sm text-muted">
           WhatsApp de soporte (solo lectura): {data.supportWhatsapp ?? "no configurado"} ·{" "}
-          <Link href="/admin/configuracion" className="text-action underline">
+          <Link href="/admin/configuracion" className="text-action-text underline">
             Configurar en /admin/configuracion
           </Link>
         </p>

@@ -22,7 +22,7 @@ function formatDate(value: string): string {
 }
 
 function statusTone(label: ContentPageStatusLabel): string {
-  if (label === "Publicada") return "bg-action/15 text-action";
+  if (label === "Publicada") return "border border-action bg-bg text-action-text";
   if (label === "Cambios sin publicar") return "bg-surface text-text";
   return "bg-bg text-muted";
 }

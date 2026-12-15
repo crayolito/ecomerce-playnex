@@ -189,7 +189,7 @@ export function ProviderSummaryPanel({
                 <span className="tabular-nums text-text">{formatDateTime(run.startedAt)}</span>
                 <span
                   className={
-                    run.status === "ok" ? "text-success" : run.status === "failed" ? "text-danger" : "text-action"
+                    run.status === "ok" ? "text-success" : run.status === "failed" ? "text-danger" : "text-action-text"
                   }
                 >
                   {runStatusLabel(run.status)}

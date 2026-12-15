@@ -60,7 +60,7 @@ export function OrderSupportSection({
         <Link
           href="/cuenta/soporte-garantias"
           data-testid="pedido-soporte-link-cuenta"
-          className="inline-flex min-h-11 items-center text-sm font-medium text-action underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          className="inline-flex min-h-11 items-center text-sm font-medium text-action-text underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         >
           Ver mis solicitudes
         </Link>

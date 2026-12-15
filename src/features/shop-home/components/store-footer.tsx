@@ -163,7 +163,7 @@ export function StoreFooterView({
               data-testid="footer-whatsapp"
               aria-label="Soporte por WhatsApp"
               rel="noopener noreferrer"
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
               <WhatsAppIcon />
               <span>WhatsApp</span>

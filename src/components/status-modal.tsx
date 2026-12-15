@@ -27,7 +27,7 @@ const strokeProps = {
 
 function StatusIcon({ status }: { status: StatusModalStatus }) {
   const common = {
-    className: "h-10 w-10 shrink-0 text-action",
+    className: "h-10 w-10 shrink-0 text-action-text",
     viewBox: "0 0 24 24",
     width: 40,
     height: 40,

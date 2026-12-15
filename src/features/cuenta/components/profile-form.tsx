@@ -92,7 +92,7 @@ export function ProfileForm({ initialFullName, initialPhone }: ProfileFormProps)
       </div>
 
       {status === "error" && errorMessage ? (
-        <p role="alert" className="rounded-lg border border-action px-3 py-2 text-sm text-action">
+        <p role="alert" className="rounded-lg border border-action px-3 py-2 text-sm text-action-text">
           {errorMessage}
         </p>
       ) : null}

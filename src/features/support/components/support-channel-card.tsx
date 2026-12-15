@@ -20,7 +20,7 @@ export function SupportChannelCard(props: SupportChannelCardProps) {
   return (
     <article className="flex h-full flex-col rounded-xl bg-surface p-4 shadow-elevate-md sm:p-7">
       <div className="flex items-start justify-between gap-3">
-        <div className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-bg text-action sm:h-14 sm:w-14">
+        <div className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-bg text-action-text sm:h-14 sm:w-14">
           <SupportChannelIcon id={icon} className="h-5 w-5 sm:h-6 sm:w-6" />
         </div>
         <span className="rounded-full bg-bg px-3 py-1 text-xs font-medium text-muted">

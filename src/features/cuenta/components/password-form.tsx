@@ -28,7 +28,7 @@ export function PasswordForm({ hasPassword = true }: { hasPassword?: boolean }) 
         Tu cuenta usa Google y todavía no tiene contraseña. Creá una desde{" "}
         <a
           href="/recuperar-contrasena"
-          className="font-medium text-action hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          className="font-medium text-action-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         >
           recuperar contraseña
         </a>
@@ -126,14 +126,14 @@ export function PasswordForm({ hasPassword = true }: { hasPassword?: boolean }) 
           className={inputClass}
         />
         {mismatch ? (
-          <p role="alert" className="text-xs text-action">
+          <p role="alert" className="text-xs text-action-text">
             Las contraseñas no coinciden.
           </p>
         ) : null}
       </div>
 
       {status === "error" && errorMessage ? (
-        <p role="alert" className="rounded-lg border border-action px-3 py-2 text-sm text-action">
+        <p role="alert" className="rounded-lg border border-action px-3 py-2 text-sm text-action-text">
           {errorMessage}
         </p>
       ) : null}

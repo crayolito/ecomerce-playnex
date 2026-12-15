@@ -48,7 +48,7 @@ export function AccountStep({
         <button
           type="button"
           onClick={onMockSignOut}
-          className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         >
           ¿No eres tú? Cerrar sesión
         </button>
@@ -95,7 +95,7 @@ function AccessAccountCard() {
           ¿No tienes cuenta?{" "}
           <Link
             href="/register?redirect=/checkout"
-            className="font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             Crea una
           </Link>
@@ -137,7 +137,7 @@ function GuestCheckoutCard({
         <div className="flex flex-col gap-1.5">
           <label htmlFor={emailId} className="text-sm font-medium text-text">
             Email
-            <span className="text-action" aria-hidden="true">
+            <span className="text-action-text" aria-hidden="true">
               {" "}
               *
             </span>
@@ -161,7 +161,7 @@ function GuestCheckoutCard({
             ].join(" ")}
           />
           {showError ? (
-            <p id={errorId} role="alert" className="text-xs text-action">
+            <p id={errorId} role="alert" className="text-xs text-action-text">
               Ingresa un correo con formato válido
             </p>
           ) : null}
@@ -233,7 +233,7 @@ function InfoIcon() {
       strokeWidth="1.75"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="mt-0.5 shrink-0 text-action"
+      className="mt-0.5 shrink-0 text-action-text"
       aria-hidden="true"
     >
       <circle cx="12" cy="12" r="9" />

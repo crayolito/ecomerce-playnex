@@ -422,7 +422,7 @@ export function StoreHeader({
 
             <a
               href="/login"
-              className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
               Login
             </a>

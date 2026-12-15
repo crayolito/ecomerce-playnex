@@ -67,7 +67,7 @@ export function AccessMethods({
         {hasPassword ? null : (
           <Link
             href="/recuperar-contrasena"
-            className="inline-flex min-h-11 items-center text-sm font-medium text-action hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="inline-flex min-h-11 items-center text-sm font-medium text-action-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             Crear contraseña
           </Link>
@@ -143,7 +143,7 @@ export function AccessMethods({
       ) : null}
 
       {errorMessage ? (
-        <p role="alert" className="text-sm text-action">
+        <p role="alert" className="text-sm text-action-text">
           {errorMessage}
         </p>
       ) : null}

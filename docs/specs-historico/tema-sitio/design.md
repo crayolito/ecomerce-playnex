@@ -1,7 +1,7 @@
 # Diseño — Tema del sitio editable por el admin (`tema-sitio`)
 
 > Fase: `sdd-design` · Estado: **borrador para checkpoint (NO sellado)**.
-> Spec sellado de referencia: `specs/tema-sitio/spec.md` (sello `2026-12-14 sha256:c12a0c53e730`). **No se edita el spec sellado.**
+> Spec sellado de referencia: `specs/tema-sitio/spec.md` (sello `2026-12-15 sha256:71a819d1252e`). **No se edita el spec sellado.**
 > Base: `origin/main` @ `ecc4970` · worktree `../playnex-design-tema` · rama `spec/tema-sitio-design`.
 > Alcance de esta sesión: **solo `specs/**`** (este archivo y `tasks.md`); sin cambios en `src/**`, `db/**` ni `apply`.
 > Dependencias de orden declaradas por el dev: se aplica **después** de `paginas-html` y `home-editable`. Se consume el contrato de chrome de `specs/home-editable/design.md` (`data-chrome="header"`, `data-chrome="footer"`, `data-section=*`, solo tokens semánticos) sin acoplarse.

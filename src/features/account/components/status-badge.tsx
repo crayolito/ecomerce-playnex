@@ -16,7 +16,7 @@ type StatusBadgeProps = {
 
 const TONE_TEXT: Record<StatusBadgeTone, string> = {
   success: "text-success",
-  action: "text-action",
+  action: "text-action-text",
   warning: "text-warning",
   danger: "text-danger",
   muted: "text-muted",

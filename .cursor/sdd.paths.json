@@ -21,6 +21,8 @@
       "**/app/api/internal/**",
       "**/app/api/webhooks/**",
       "**/app/api/v*/**",
+      "src/app/layout.tsx",
+      "src/app/globals.css",
       "**/dal/**",
       "proxy.ts",
       "src/proxy.ts",

@@ -18,7 +18,7 @@ export function WordMark({
       aria-label="PlayNexStore"
     >
       <span className="text-text">PlayNex</span>
-      <span className="text-action">Store</span>
+      <span className="text-action-text">Store</span>
     </span>
   );
 }

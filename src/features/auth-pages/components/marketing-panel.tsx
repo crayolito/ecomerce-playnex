@@ -130,7 +130,7 @@ export function MarketingPanel({ slides, autoplayMs }: MarketingPanelProps) {
           aria-live="polite"
           className="max-w-md"
         >
-          <div className="mb-5 inline-flex h-12 w-12 items-center justify-center rounded-xl border border-surface bg-surface/80 text-action">
+          <div className="mb-5 inline-flex h-12 w-12 items-center justify-center rounded-xl border border-surface bg-surface/80 text-action-text">
             <SlideIcon iconId={active.iconId} />
           </div>
           <h2 className="text-3xl font-bold tracking-tight text-text xl:text-4xl">
@@ -160,7 +160,7 @@ export function MarketingPanel({ slides, autoplayMs }: MarketingPanelProps) {
                   onClick={() => setIndex(slideIndex)}
                   className={[
                     "inline-flex min-h-11 min-w-11 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-                    isActive ? "text-action" : "text-muted",
+                    isActive ? "text-action-text" : "text-muted",
                   ].join(" ")}
                 >
                   <span

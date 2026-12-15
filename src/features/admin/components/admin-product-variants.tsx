@@ -230,7 +230,7 @@ export function AdminProductVariants({ productId }: { productId: string }) {
                     {variant.fulfillmentType === "manual_chat" ? "Entrega manual" : "Stock propio"}
                   </span>
                   {variant.isProvider ? (
-                    <span className="ml-2 inline-flex rounded-full bg-action/15 px-2 py-0.5 text-xs font-medium text-action">Proveedor</span>
+                    <span className="ml-2 inline-flex rounded-full border border-action bg-bg px-2 py-0.5 text-xs font-medium text-action-text">Proveedor</span>
                   ) : null}
                   <span className="ml-2 text-xs text-muted">{variant.isEnabled ? "Habilitada" : "Deshabilitada"}</span>
                 </div>

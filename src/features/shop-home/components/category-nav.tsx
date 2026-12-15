@@ -32,8 +32,8 @@ export function CategoryNav({ categories, layout }: CategoryNavProps) {
       : "flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
   const seeAllClass =
     layout === "row"
-      ? "inline-flex min-h-9 items-center whitespace-nowrap rounded-full bg-action/20 px-3 text-sm font-semibold text-action transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-      : "inline-flex min-h-11 w-fit items-center rounded-full bg-action/20 px-3 text-sm font-semibold text-action transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
+      ? "inline-flex min-h-9 items-center whitespace-nowrap rounded-full bg-surface px-3 text-sm font-semibold text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+      : "inline-flex min-h-11 w-fit items-center rounded-full bg-surface px-3 text-sm font-semibold text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
 
   return (
     <ul data-testid="header-category-nav" className={listClass}>

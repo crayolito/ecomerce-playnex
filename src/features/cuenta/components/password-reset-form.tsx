@@ -86,7 +86,7 @@ function RequestResetForm({ siteKey }: { siteKey: string | null }) {
         </p>
         <Link
           href="/login"
-          className="inline-flex min-h-11 items-center text-sm font-medium text-action hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          className="inline-flex min-h-11 items-center text-sm font-medium text-action-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         >
           Volver a iniciar sesión
         </Link>
@@ -123,7 +123,7 @@ function RequestResetForm({ siteKey }: { siteKey: string | null }) {
         description="Completá el captcha para pedir el enlace."
       />
       {errorMessage ? (
-        <p role="alert" className="rounded-lg border border-action px-3 py-2 text-sm text-action">
+        <p role="alert" className="rounded-lg border border-action px-3 py-2 text-sm text-action-text">
           {errorMessage}
         </p>
       ) : null}
@@ -211,13 +211,13 @@ function CompleteResetForm({ token }: { token: string }) {
           className={inputClass}
         />
         {mismatch ? (
-          <p role="alert" className="text-xs text-action">
+          <p role="alert" className="text-xs text-action-text">
             Las contraseñas no coinciden.
           </p>
         ) : null}
       </div>
       {errorMessage ? (
-        <p role="alert" className="rounded-lg border border-action px-3 py-2 text-sm text-action">
+        <p role="alert" className="rounded-lg border border-action px-3 py-2 text-sm text-action-text">
           {errorMessage}
         </p>
       ) : null}

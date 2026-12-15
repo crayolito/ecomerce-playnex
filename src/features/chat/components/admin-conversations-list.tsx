@@ -193,7 +193,7 @@ export function AdminConversationsList({
         <p
           role="alert"
           data-testid="admin-conversaciones-error"
-          className="rounded-xl bg-surface p-4 text-sm font-medium text-action"
+          className="rounded-xl bg-surface p-4 text-sm font-medium text-action-text"
         >
           No pudimos cargar las solicitudes ({loadErrorCode}).
         </p>

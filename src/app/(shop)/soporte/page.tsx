@@ -74,7 +74,7 @@ export default async function SupportPage() {
               className="mt-3 text-3xl font-semibold tracking-tight text-text sm:mt-4 sm:text-5xl"
             >
               {copy.titleBefore}
-              <span className="text-action">{copy.titleAccentWord}</span>
+              <span className="text-action-text">{copy.titleAccentWord}</span>
               {copy.titleAfter}
             </h1>
             <p className="mx-auto mt-4 max-w-lg text-sm leading-relaxed text-muted sm:mt-5 sm:text-base">

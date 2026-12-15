@@ -153,7 +153,7 @@ export function LoginForm({ preview, nextPath }: LoginFormProps) {
           <div className="flex flex-col gap-1.5">
             <label htmlFor={emailId} className="text-sm font-medium text-text">
               Email
-              <span className="text-action" aria-hidden="true">
+              <span className="text-action-text" aria-hidden="true">
                 {" "}
                 *
               </span>
@@ -184,7 +184,7 @@ export function LoginForm({ preview, nextPath }: LoginFormProps) {
                 id={emailErrorId}
                 role="alert"
                 data-testid="field-error"
-                className="text-xs text-action"
+                className="text-xs text-action-text"
               >
                 {serverEmailError ?? "Este campo es requerido"}
               </p>
@@ -198,14 +198,14 @@ export function LoginForm({ preview, nextPath }: LoginFormProps) {
                 className="text-sm font-medium text-text"
               >
                 Contraseña
-                <span className="text-action" aria-hidden="true">
+                <span className="text-action-text" aria-hidden="true">
                   {" "}
                   *
                 </span>
               </label>
               <a
                 href="/recuperar-contrasena"
-                className="inline-flex min-h-11 items-center text-xs font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                className="inline-flex min-h-11 items-center text-xs font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
               >
                 ¿Olvidaste tu contraseña?
               </a>
@@ -230,7 +230,7 @@ export function LoginForm({ preview, nextPath }: LoginFormProps) {
                 id={passwordErrorId}
                 role="alert"
                 data-testid="field-error"
-                className="text-xs text-action"
+                className="text-xs text-action-text"
               >
                 {serverPasswordError ?? "Este campo es requerido"}
               </p>
@@ -242,7 +242,7 @@ export function LoginForm({ preview, nextPath }: LoginFormProps) {
               id={submitErrorId}
               role="alert"
               data-testid="submit-error"
-              className="rounded-lg border border-action px-3 py-2 text-sm text-action"
+              className="rounded-lg border border-action px-3 py-2 text-sm text-action-text"
             >
               {actionError
                 ? authActionMessage(actionError.error.code)
@@ -275,7 +275,7 @@ export function LoginForm({ preview, nextPath }: LoginFormProps) {
           ¿No tenés cuenta?{" "}
           <Link
             href="/register"
-            className="inline-flex min-h-11 items-center font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="inline-flex min-h-11 items-center font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             Registrate
           </Link>

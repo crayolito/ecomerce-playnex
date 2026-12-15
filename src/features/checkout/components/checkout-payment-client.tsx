@@ -222,7 +222,7 @@ export function CheckoutPaymentClient({
           >
             <Link
               href="/checkout"
-              className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
               ← Volver al checkout
             </Link>
@@ -268,7 +268,7 @@ export function CheckoutPaymentClient({
               <section className="rounded-2xl bg-surface p-3.5 shadow-elevate-md sm:p-4">
                 <label htmlFor={emailId} className="text-sm font-medium text-text">
                   Email para recibir tu producto
-                  <span className="text-action" aria-hidden="true">
+                  <span className="text-action-text" aria-hidden="true">
                     {" "}
                     *
                   </span>
@@ -295,7 +295,7 @@ export function CheckoutPaymentClient({
                   ].join(" ")}
                 />
                 {showEmailError ? (
-                  <p id={emailErrorId} role="alert" className="mt-1.5 text-xs text-action">
+                  <p id={emailErrorId} role="alert" className="mt-1.5 text-xs text-action-text">
                     Ingresá un correo con formato válido
                   </p>
                 ) : null}

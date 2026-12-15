@@ -59,7 +59,7 @@ function CardShell({ label, icon, children, footer, testId }: { label: string; i
   return (
     <article data-testid={testId} className="flex flex-col gap-3 rounded-xl bg-surface p-4 shadow-elevate-sm sm:p-5">
       <div className="flex items-start gap-3">
-        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-bg text-action">{icon}</span>
+        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-bg text-action-text">{icon}</span>
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-xs font-medium uppercase tracking-wide text-muted">{label}</p>
           {children}
@@ -224,7 +224,7 @@ export function AdminDashboardView({ data }: { data: DashboardDTO }) {
       <section aria-labelledby="admin-latest-orders-heading" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div className="flex items-center gap-2">
-            <AdminOrdersIcon className="h-5 w-5 text-action" />
+            <AdminOrdersIcon className="h-5 w-5 text-action-text" />
             <h2 id="admin-latest-orders-heading" className="text-base font-semibold text-text">Últimos pedidos</h2>
           </div>
           <Link href="/admin/pedidos" className={ADMIN_LINK_CLASS}>Ver todos</Link>

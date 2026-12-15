@@ -56,7 +56,7 @@ async function ResumenBody() {
           </p>
           <Link
             href="/cuenta/billetera"
-            className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             Ver movimientos
           </Link>
@@ -72,7 +72,7 @@ async function ResumenBody() {
           </p>
           <Link
             href="/cuenta/ordenes"
-            className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             Ver órdenes
           </Link>

@@ -76,7 +76,7 @@ export function CartItem(props: CartItemProps) {
               </span>
             ) : null}
             {item.entregaInstantanea ? (
-              <span className="rounded-md border border-surface bg-bg px-2 py-0.5 text-xs font-medium text-action">
+              <span className="rounded-md border border-surface bg-bg px-2 py-0.5 text-xs font-medium text-action-text">
                 Entrega instantánea
               </span>
             ) : null}
@@ -94,7 +94,7 @@ export function CartItem(props: CartItemProps) {
             {!isReadOnly && item.productId ? (
             <Link
               href={`/productos/${item.productId}`}
-              className="inline-flex min-h-11 items-center font-medium text-action transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              className="inline-flex min-h-11 items-center font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
               Editar
             </Link>

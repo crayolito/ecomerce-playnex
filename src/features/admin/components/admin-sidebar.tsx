@@ -156,7 +156,7 @@ export function AdminSidebar({ user, onNavigate }: AdminSidebarProps) {
                   className={[
                     "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-[filter,background-color,color] duration-150 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
                     active
-                      ? "bg-bg text-action"
+                      ? "bg-bg text-action-text"
                       : "text-muted hover:bg-bg/60 hover:text-text hover:brightness-125 active:brightness-90",
                   ].join(" ")}
                 >
