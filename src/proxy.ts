@@ -18,6 +18,7 @@ import {
   resolveCorrelationId,
   type RequestIds,
 } from "./lib/errors/correlation";
+import { applyDocumentCsp } from "./lib/security/csp";
 
 /**
  * Headers de privacidad del camino de venta (AC-SF-18). Storefront es dueño de este
@@ -83,6 +84,18 @@ function withCorrelation(response: NextResponse, ids: RequestIds): NextResponse 
   return response;
 }
 
+/**
+ * CSP de documento en report-only. No reemplaza el matcher de observabilidad:
+ * la API sigue entrando para correlación, pero no es un documento y no lleva CSP.
+ */
+function withDocumentCsp(response: NextResponse, pathname: string): NextResponse {
+  applyDocumentCsp(response.headers, pathname, {
+    development: process.env.NODE_ENV === "development",
+    frameAncestors: isPreviewPath(pathname) ? "'self'" : "'none'",
+  });
+  return response;
+}
+
 function adminGateNotFoundResponse(
   request: NextRequest,
   headers: Headers,
@@ -115,9 +128,9 @@ export function proxy(request: NextRequest) {
   if (isAdminGateEntryPath(pathname)) {
     if (!adminGateSecret) {
       warnAdminGateDisabled();
-      return withCorrelation(
-        NextResponse.next({ request: { headers: requestHeaders } }),
-        ids,
+      return withDocumentCsp(
+        withCorrelation(NextResponse.next({ request: { headers: requestHeaders } }), ids),
+        pathname,
       );
     }
     const method = request.method.toUpperCase();
@@ -138,9 +151,9 @@ export function proxy(request: NextRequest) {
       response.headers.set("Cache-Control", "no-store");
       response.headers.set("Referrer-Policy", "no-referrer");
       response.headers.set("X-Robots-Tag", "noindex");
-      return withCorrelation(response, ids);
+      return withDocumentCsp(withCorrelation(response, ids), pathname);
     }
-    return adminGateNotFoundResponse(request, requestHeaders, ids);
+    return withDocumentCsp(adminGateNotFoundResponse(request, requestHeaders, ids), pathname);
   }
 
   if (isAdminAreaPath(pathname)) {
@@ -152,7 +165,7 @@ export function proxy(request: NextRequest) {
         adminGateSecret,
       )
     ) {
-      return adminGateNotFoundResponse(request, requestHeaders, ids);
+      return withDocumentCsp(adminGateNotFoundResponse(request, requestHeaders, ids), pathname);
     }
   }
 
@@ -162,16 +175,15 @@ export function proxy(request: NextRequest) {
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("Referrer-Policy", "no-referrer");
     response.headers.set("X-Robots-Tag", "noindex");
-    response.headers.set("Content-Security-Policy", "frame-ancestors 'self'");
-    return response;
+    return withDocumentCsp(response, pathname);
   }
-  if (!isNoStorePath(pathname)) return response;
+  if (!isNoStorePath(pathname)) return withDocumentCsp(response, pathname);
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
   if (isNoIndexPath(pathname)) {
     response.headers.set("X-Robots-Tag", "noindex");
   }
-  return response;
+  return withDocumentCsp(response, pathname);
 }
 
 export const config = {

@@ -17,6 +17,11 @@ import {
 } from "../../src/lib/errors/correlation.ts";
 import { getCurrentRequestIds } from "../../src/lib/log/request-ids.ts";
 import { proxy } from "../../src/proxy.ts";
+import {
+  buildReportOnlyCsp,
+  CSP_ENFORCE_HEADER,
+  CSP_REPORT_ONLY_HEADER,
+} from "../../src/lib/security/csp.ts";
 
 const UUID_V4_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -192,7 +197,12 @@ test("AC-OBS-05: los headers de privacidad se mantienen junto a la correlación"
   assert.equal(preview.headers.get("Cache-Control"), "no-store");
   assert.equal(preview.headers.get("Referrer-Policy"), "no-referrer");
   assert.equal(preview.headers.get("X-Robots-Tag"), "noindex");
-  assert.equal(preview.headers.get("Content-Security-Policy"), "frame-ancestors 'self'");
+  const previewCsp = buildReportOnlyCsp({
+    development: process.env.NODE_ENV === "development",
+    frameAncestors: "'self'",
+  });
+  assert.equal(preview.headers.get(CSP_REPORT_ONLY_HEADER), previewCsp.value);
+  assert.equal(preview.headers.get(CSP_ENFORCE_HEADER), null);
   assert.match(preview.headers.get(CORRELATION_HEADER) ?? "", UUID_V4_RE);
 
   const pedido = runProxy("/pedido/abc");

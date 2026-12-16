@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NextRequest } from "next/server";
 import { config, isNoStorePath, isPreviewPath, proxy } from "../../src/proxy.ts";
+import { buildReportOnlyCsp, CSP_ENFORCE_HEADER, CSP_REPORT_ONLY_HEADER } from "../../src/lib/security/csp.ts";
 
 const NO_STORE_PATHS = [
   "/",
@@ -55,11 +56,12 @@ test("preview admin: 4 headers en HTML y RSC (AC-PG-19)", () => {
       assert.equal(response.headers.get("Cache-Control"), "no-store", String(url));
       assert.equal(response.headers.get("Referrer-Policy"), "no-referrer", String(url));
       assert.equal(response.headers.get("X-Robots-Tag"), "noindex", String(url));
-      assert.equal(
-        response.headers.get("Content-Security-Policy"),
-        "frame-ancestors 'self'",
-        String(url),
-      );
+      const csp = buildReportOnlyCsp({
+        development: process.env.NODE_ENV === "development",
+        frameAncestors: "'self'",
+      });
+      assert.equal(response.headers.get(CSP_REPORT_ONLY_HEADER), csp.value, String(url));
+      assert.equal(response.headers.get(CSP_ENFORCE_HEADER), null, String(url));
     }
   }
 });
