@@ -20,21 +20,42 @@ import {
   verifyAdminGateCookie,
 } from "../../src/features/admin/lib/admin-gate.ts";
 import { SLUG_RE } from "../../src/lib/html/constants.ts";
+import { buildReportOnlyCsp, CSP_ENFORCE_HEADER, CSP_REPORT_ONLY_HEADER } from "../../src/lib/security/csp.ts";
 
 const SECRET = "test-admin-gate-secret-0123456789abcdef";
+
+function assertSingleReportOnlyCsp(response: { headers: Headers }, frameAncestors: "'none'" | "'self'"): void {
+  const csp = buildReportOnlyCsp({
+    development: process.env.NODE_ENV === "development",
+    frameAncestors,
+  });
+  assert.equal(response.headers.get(CSP_REPORT_ONLY_HEADER), csp.value);
+  assert.equal(response.headers.get(CSP_ENFORCE_HEADER), null);
+}
+
+function assertHeadersOmitSecret(response: { headers: Headers }): void {
+  for (const [name, value] of response.headers) {
+    assert.equal(value.includes(SECRET), false, name);
+  }
+}
 const OTHER_SECRET = "otro-secreto-de-prueba-0123456789abcdef";
 
 let originalSecret: string | undefined;
 let originalWarn: typeof console.warn;
+let originalCspMode: string | undefined;
 
 beforeEach(() => {
   originalSecret = process.env[ADMIN_GATE_ENV];
   originalWarn = console.warn;
+  originalCspMode = process.env.CSP_MODE;
+  delete process.env.CSP_MODE;
 });
 
 afterEach(() => {
   if (originalSecret === undefined) delete process.env[ADMIN_GATE_ENV];
   else process.env[ADMIN_GATE_ENV] = originalSecret;
+  if (originalCspMode === undefined) delete process.env.CSP_MODE;
+  else process.env.CSP_MODE = originalCspMode;
   console.warn = originalWarn;
 });
 
@@ -121,6 +142,8 @@ test("sin cookie en /admin/** → rewrite al mismo 404 del sitio (segmento invá
     );
     assert.equal(response.headers.get("location"), null, `${path} no debe redirigir a /login`);
     assert.equal(response.headers.get("set-cookie"), null, `${path} no debe emitir cookie`);
+    assertSingleReportOnlyCsp(response, "'none'");
+    assertHeadersOmitSecret(response);
   }
   const segment = ADMIN_GATE_NOT_FOUND_PATH.slice(1);
   assert.equal(SLUG_RE.test(segment), false, "el rewrite debe caer en el notFound del sitio");
@@ -189,6 +212,8 @@ test("entrada correcta: 303 a /admin + cookie HttpOnly/Secure/SameSite=Strict/Pa
     assert.equal(response.headers.get("cache-control"), "no-store", method);
     assert.equal(response.headers.get("referrer-policy"), "no-referrer", method);
     assert.equal(response.headers.get("x-robots-tag"), "noindex", method);
+    assertSingleReportOnlyCsp(response, "'none'");
+    assertHeadersOmitSecret(response);
     const setCookie = response.headers.get("set-cookie") ?? "";
     assert.match(setCookie, new RegExp(`^${ADMIN_GATE_COOKIE_NAME}=`), method);
     assert.match(setCookie, /HttpOnly/i, method);
@@ -217,6 +242,8 @@ test("entrada incorrecta, incompleta o con método no permitido: 404 del sitio s
     );
     assert.equal(response.headers.get("set-cookie"), null, path);
     assert.equal(response.headers.get("location"), null, path);
+    assertSingleReportOnlyCsp(response, "'none'");
+    assertHeadersOmitSecret(response);
   }
   const post = proxy(makeRequest(adminGateEntryPath(SECRET), { method: "POST" }));
   assert.equal(post.headers.get("x-middleware-rewrite"), `http://localhost${ADMIN_GATE_NOT_FOUND_PATH}`);
@@ -256,6 +283,8 @@ test("no se afectan ticks, webhooks, API admin, admin-preview ni páginas públi
   assert.equal(preview.headers.get("cache-control"), "no-store");
   assert.equal(preview.headers.get("referrer-policy"), "no-referrer");
   assert.equal(preview.headers.get("x-robots-tag"), "noindex");
+  assertSingleReportOnlyCsp(preview, "'self'");
+  assertHeadersOmitSecret(preview);
   assert.equal(preview.headers.get("set-cookie"), null);
   const storefront = proxy(makeRequest("/catalogo"));
   assert.equal(storefront.headers.get("cache-control"), "no-store");

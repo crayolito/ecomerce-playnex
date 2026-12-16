@@ -119,6 +119,12 @@ test("/pedido setea no-store no-referrer y X-Robots-Tag noindex", () => {
     assert.equal(response.headers.get("Cache-Control"), "no-store", path);
     assert.equal(response.headers.get("Referrer-Policy"), "no-referrer", path);
     assert.equal(response.headers.get("X-Robots-Tag"), "noindex", path);
+    const csp = buildReportOnlyCsp({
+      development: process.env.NODE_ENV === "development",
+      frameAncestors: "'none'",
+    });
+    assert.equal(response.headers.get(CSP_REPORT_ONLY_HEADER), csp.value, path);
+    assert.equal(response.headers.get(CSP_ENFORCE_HEADER), null, path);
   }
 });
 

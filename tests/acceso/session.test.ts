@@ -57,6 +57,34 @@ test("AC-S4.6 cookie", () => {
   assert.equal(opts.sameSite, "lax");
 });
 
+test("cookie de sesión: Secure solo en producción, sin Domain, y el borrado usa los mismos atributos", () => {
+  const prod = buildSessionCookieOptions("opaque", { env: { NODE_ENV: "production" } });
+  assert.equal(prod.name, "playnex_session");
+  assert.equal(prod.httpOnly, true);
+  assert.equal(prod.secure, true);
+  assert.equal(prod.sameSite, "lax");
+  assert.equal(prod.path, "/");
+  assert.equal(prod.maxAge, 30 * 24 * 60 * 60);
+  assert.equal(Object.hasOwn(prod, "domain"), false);
+
+  const dev = buildSessionCookieOptions("opaque", { env: { NODE_ENV: "development" } });
+  assert.equal(dev.secure, false);
+  const forced = buildSessionCookieOptions("opaque", {
+    env: { NODE_ENV: "development", PLAYNEX_COOKIE_SECURE: "1" },
+  });
+  assert.equal(forced.secure, true);
+
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+  const source = readFileSync(join(root, "src/lib/session/cookie.ts"), "utf8");
+  const clear = source.slice(source.indexOf("export async function clearSessionCookie"));
+  assert.match(clear, /httpOnly: true/);
+  assert.match(clear, /sameSite: "lax"/);
+  assert.match(clear, /path: "\/"/);
+  assert.match(clear, /maxAge: 0/);
+  assert.match(clear, /NODE_ENV === "production"/);
+  assert.equal(clear.includes("domain"), false);
+});
+
 test("no role cache", () => {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
   const src = readFileSync(join(root, "src/lib/session/get-session.ts"), "utf8");

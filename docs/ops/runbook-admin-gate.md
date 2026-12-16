@@ -85,6 +85,20 @@ secreto = todas las sesiones/dispositivos tienen que reaprovisionar la cookie**.
   secreto y usar la URL nueva. Recordar que el acceso efectivo sigue exigiendo
   cuenta admin activa.
 
+## Login endurecido y cabeceras
+
+El admin entra por el mismo `/login` que los clientes. El captcha de Turnstile
+y el límite persistente de intentos aplican también a esa cuenta. Si el
+captcha impide entrar, el corte de emergencia es `TURNSTILE_LOGIN_MODE=off`
+en el entorno de la app y un reinicio (detalle en
+`docs/ops/cabeceras-seguridad.md`). Ese corte no abre esta puerta ni entrega
+su cookie.
+
+La CSP en modo reporte, HSTS, `nosniff` y `Permissions-Policy` se suman a las
+respuestas, incluidas las de esta puerta. No cambian la cookie, la URL de
+entrada, el fail-open ni la recuperación de arriba. Apagar la CSP
+(`CSP_MODE=off`) o quitar cabeceras no restaura ni revoca el acceso admin.
+
 ## Límites y cuidado del valor
 
 - Requiere HTTPS en producción (`Secure`); en desarrollo local sobre HTTP el
