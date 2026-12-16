@@ -25,10 +25,44 @@ Aprobado por dev: 2026-12-16 sha256:3e16619a07f3 (sellado por agente; dev dijo: 
 - [x] **T1** (S1–S8) — Documento ODD abierto y aprobado (`2026-12-16 sha256:3e16619a07f3`) con `sdd-gate.mjs approve odd/tasks/login-destino-por-rol.md --dev-dijo "Sí, aplicá el redireccionamiento por rol (admin → /admin; cliente y revendedor → /cuenta)"`; `read-proof.mjs check` verde. Route: inline.
 - [x] **T2** (S7) — RED observado antes de implementar: `node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test tests/cuenta/auth-actions.test.ts tests/admin/authz-matrix.test.ts` falló con `actual { ok: true }` vs `expected { ok: true, redirectTo: ... }` y con el assert del layout admin esperando `/login?next=/admin`. Route: inline.
 - [x] **T3** (S1–S5) — GREEN: creado `src/features/auth-pages/lib/post-login-target.ts`; modificados `auth-core.ts`, `auth-actions.ts`, `login-form.tsx` y `src/app/(admin)/admin/layout.tsx`. Tests focales: 24/24 pass (18 auth-actions + 6 authz-matrix). `npm run typecheck` exit 0; `npm run lint` 0 errores (24 warnings preexistentes); `arch-guard` 862 módulos, 0 errores. Route: inline.
-- [ ] **T4** (S8) — Verificación (`sdd:verify` con recibo), doc y espejo Engram al día. Route: inline.
+- [x] **T4** (S8) — `npm run sdd:verify` verde 26/26 (6 gates + 20 gatesSensibles) sobre `PLAYNEX_TEST_DB=playnex_loginrol_test` y `NEXT_PUBLIC_APP_URL=https://playnexstore.com`; recibo `tree 30b44e87d5da` y commit `6133006`. Doc y espejo Engram al día. Route: inline.
 
 ## Log
 
 - **L1** — Mensajes del dev en la sesión (2026-12-16): "entre como admin pero no me redigiiro a cosas como un adminitnri si no como un cunet ucalqueir por que cuneta orden me madno por que ?" y "que sepa son 3 roles el revenednonr cleinte el admini debe ver lo del admin :v". Aclaración previa: el login de producción está OK con `role: admin` en BD, pero `/login` siempre navega a `/cuenta` y `/admin` está protegido por la puerta `playnex_admin_gate`.
 - **L2** — Decisión del dev (2026-12-16, opción elegida en AskQuestion): "Sí, aplicá el redireccionamiento por rol (admin → /admin; cliente y revendedor → /cuenta)".
 - **L3** — Implementación (2026-12-16): `loginAction` calcula `redirectTo` en servidor (`resolvePostLoginTarget`); `canViewAdminArea` lee la cookie de puerta con `verifyAdminGateCookie` en el borde (`auth-actions.ts`) y falla cerrado; si la puerta está activa sin cookie válida el admin cae en `/cuenta`. `nextPath` se valida en servidor (se rechaza `//host`). `/admin` sin sesión conserva `?next=/admin`. Asunción declarada: el login con Google queda fuera de alcance (S6).
+- **L4** — Verificación (2026-12-16): tests focales `tests/cuenta/auth-actions.test.ts` + `tests/admin/authz-matrix.test.ts` 24/24; `typecheck` exit 0; `lint` 0 errores (24 warnings preexistentes); `arch` 862 módulos 0 errores. `npm run sdd:verify` con `NEXT_PUBLIC_APP_URL=https://playnexstore.com` y `PLAYNEX_TEST_DB=playnex_loginrol_test`: primer intento contra `playnex_int14_test` falló en `test:paginas` por drift preexistente de esa BD local (faltaban grants de `playnex_app_prod` en `content_pages` y había 20 páginas residuales que rompían `content-repo-pg`; no relacionado con este diff). Se reparó lo aditivo (GRANT de 0025 a `playnex_app_prod` en `playnex_int14_test`) y se pasó a una BD de test nueva y aislada (`playnex_loginrol_test`, según `docs/pg-test-local.md`). Segundo intento: flake del benchmark `sanitize-perf` (p95 101.70 ms > 100 ms, pasa standalone 3/3 a 61–87 ms). Tercer intento: exit 0, **26/26** gates (6 gates + 20 gatesSensibles). `Risk: item 2 (flujo de autenticación y redirección post-login), item 3 (shape de respuesta de loginAction consumido por el cliente)`. Commit de unidad `6133006` (tree `30b44e87d5da0db3af6ddab5817c574ec2119884`, 0 trailers de IA) en `feat/login-destino-por-rol`; push y merge quedan pendientes de decisión del dev.
+
+=== RECIBO SDD ===
+tree 30b44e87d5da0db3af6ddab5817c574ec2119884
+head 4a0f543e51d39c1230a6a614f53008534bdf1f40
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
+escrito /root/proyectos/ecommerce/.sdd/receipt.json
+==================
