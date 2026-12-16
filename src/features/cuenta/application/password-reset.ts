@@ -58,10 +58,10 @@ function logInternal(event: string, error: unknown): void {
  * puerto de login (el borde se evalúa recién en `complete`).
  */
 export async function requestPasswordReset(
-  input: { email: string; turnstileToken: string; ip: string | null },
+  input: { email: string; turnstileToken: string; ip: string | null; correlationId?: string | null },
   deps: PasswordResetDeps = {},
 ): Promise<void> {
-  const correlationId = newCorrelationId();
+  const correlationId = input.correlationId ?? newCorrelationId();
   const pool = deps.pool ?? getPool();
   const clock = deps.clock ?? systemClock;
   const captcha = deps.captcha ?? getCaptchaPort();
@@ -198,10 +198,11 @@ export async function completePasswordReset(
     newPassword: string;
     ip: string | null;
     fingerprintHeader: string | null;
+    correlationId?: string | null;
   },
   deps: PasswordResetDeps = {},
 ): Promise<{ session: SessionDTO; plaintext: string }> {
-  const correlationId = newCorrelationId();
+  const correlationId = input.correlationId ?? newCorrelationId();
   const pool = deps.pool ?? getPool();
   const clock = deps.clock ?? systemClock;
   const hash = deps.hashPasswordFn ?? hashPassword;

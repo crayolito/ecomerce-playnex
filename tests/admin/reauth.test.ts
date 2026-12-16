@@ -127,11 +127,11 @@ test("U3: getSessionContext expone sessionId sin cambiar el DTO de getSession", 
 test("U3: ReauthAttemptStore es reemplazable sin tocar issue/consume", async () => {
   const calls: string[] = [];
   const custom: ReauthAttemptStore = {
-    checkLocked: (key, now) => {
+    checkLocked: async (key, now) => {
       calls.push(`check:${key}:${now.toISOString()}`);
       return { locked: false, retryAfterSec: 0 };
     },
-    recordFailure: (key, now) => {
+    recordFailure: async (key, now) => {
       calls.push(`fail:${key}:${now.toISOString()}`);
       return { locked: false, retryAfterSec: 0, attempts: 1 };
     },
@@ -139,7 +139,7 @@ test("U3: ReauthAttemptStore es reemplazable sin tocar issue/consume", async () 
   assert.equal(typeof issueReauthProof, "function");
   assert.equal(typeof consumeReauthProof, "function");
   const now = new Date("2026-12-14T12:00:00.000Z");
-  assert.deepEqual(custom.checkLocked("k", now), { locked: false, retryAfterSec: 0 });
+  assert.deepEqual(await custom.checkLocked("k", now), { locked: false, retryAfterSec: 0 });
   assert.equal(calls[0], "check:k:2026-12-14T12:00:00.000Z");
 });
 
@@ -361,7 +361,7 @@ dbTest("U3: password_hash nulo → PASSWORD_NOT_SET sin proof, conteo ni evento 
     );
     assert.equal(proofs.rows.length, 0);
     assert.equal(
-      store.checkLocked(reauthAttemptKey(userId, sessionId), new Date()).locked,
+      (await store.checkLocked(reauthAttemptKey(userId, sessionId), new Date())).locked,
       false,
     );
     assert.ok(!events.some((e) => e.event === "admin.reauth_failed"));

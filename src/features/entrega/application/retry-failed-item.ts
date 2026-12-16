@@ -25,6 +25,7 @@ export async function retryFailedItem(
     actorUserId: string;
     ip: string | null;
     now?: Date;
+    correlationId?: string | null;
   },
 ): Promise<RetryResult> {
   const item = await lockItemById(db, input.itemId);
@@ -51,6 +52,7 @@ export async function retryFailedItem(
     entityId: item.id,
     after: { failureReason: item.failureReason },
     ip: input.ip,
+    correlationId: input.correlationId ?? null,
   });
 
   return {

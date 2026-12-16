@@ -1,5 +1,9 @@
 import "server-only";
 
+import {
+  CORRELATION_HEADER,
+  isValidCorrelationId,
+} from "../../../../lib/errors/correlation";
 import type { ProviderRequestRecord } from "../../data/provider-requests";
 import {
   BACKOFF_MAX_ATTEMPTS,
@@ -148,6 +152,11 @@ export function createZonaMovieClient(
     };
     if (spec.body !== undefined) headers["Content-Type"] = "application/json";
     if (spec.idempotencyKey) headers["Idempotency-Key"] = spec.idempotencyKey;
+    // D9: correlación saliente solo si hay un id válido en contexto; nunca se inventa.
+    const correlationId = (spec.correlationId ?? context.correlationId ?? "").trim();
+    if (isValidCorrelationId(correlationId)) {
+      headers[CORRELATION_HEADER] = correlationId;
+    }
 
     try {
       const response = await fetchImpl(`${cfg.baseUrl}${endpoint(spec)}`, {

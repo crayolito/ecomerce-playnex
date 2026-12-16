@@ -87,6 +87,11 @@ test("toda action exportada tiene entrada en la matriz 401/403", () => {
 test("el layout admin resuelve la sesión en servidor y no usa el mock", () => {
   const layout = readFileSync(new URL("app/(admin)/admin/layout.tsx", SRC), "utf8");
   assert.match(layout, /getSession/, "el layout debe llamar getSession");
+  assert.match(
+    layout,
+    /if \(!session\) redirect\("\/login\?next=\/admin"\)/,
+    "sin sesión, /admin debe conservar el destino de retorno en el login",
+  );
   assert.doesNotMatch(layout, /adminMocks/, "el layout no puede leer el mock");
   assert.doesNotMatch(layout, /AdminGuard/, "el guard de cliente no protege el layout");
 });

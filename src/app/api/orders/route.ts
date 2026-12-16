@@ -1,13 +1,11 @@
 import { getPool } from "../../../lib/db/pool";
-import { newCorrelationId } from "../../../lib/errors/correlation";
+import { requestIdsFromRequest } from "../../../lib/errors/correlation";
+import { VALIDATION_FAILED } from "../../../lib/errors/codes";
+import { BusinessError } from "../../../lib/errors/problem";
 import {
-  INTERNAL_ERROR,
-  VALIDATION_FAILED,
-} from "../../../lib/errors/codes";
-import {
-  BusinessError,
-  toProblemResponse,
-} from "../../../lib/errors/problem";
+  requestProblemResponse,
+  withRequestCorrelation,
+} from "../../../lib/errors/route-response";
 import { resolveClientIp } from "../../../lib/net/client-ip";
 import { getSession } from "../../../lib/session/get-session";
 import { createOrderRequestSchema } from "../../../features/checkout/lib/contract";
@@ -36,28 +34,27 @@ class ValidationError extends BusinessError {
   }
 }
 
-function problem(error: unknown): Response {
-  let response: Response;
-  if (error instanceof BusinessError) {
-    response = toProblemResponse(error, { instance: INSTANCE });
-  } else {
-    const unavailable = new BusinessError(INTERNAL_ERROR);
-    console.error("orders create route failed", {
-      correlationId: unavailable.correlationId,
-      error,
-    });
-    response = toProblemResponse(unavailable, { instance: INSTANCE });
-  }
-  response.headers.set("cache-control", "no-store");
-  return response;
+function problem(error: unknown, request: Request): Response {
+  return requestProblemResponse({
+    error,
+    request,
+    instance: INSTANCE,
+    event: "orders.create.failed",
+    headers: { "cache-control": "no-store" },
+  });
 }
 
-function validationProblem(fields: Record<string, string[]>): Response {
-  const response = toProblemResponse(new ValidationError(fields), {
+function validationProblem(
+  fields: Record<string, string[]>,
+  request: Request,
+): Response {
+  return requestProblemResponse({
+    error: new ValidationError(fields),
+    request,
     instance: INSTANCE,
+    event: "orders.create.failed",
+    headers: { "cache-control": "no-store" },
   });
-  response.headers.set("cache-control", "no-store");
-  return response;
 }
 
 /**
@@ -69,7 +66,7 @@ export async function POST(request: Request): Promise<Response> {
   try {
     raw = await request.json();
   } catch {
-    return validationProblem({ _: ["invalid_json"] });
+    return validationProblem({ _: ["invalid_json"] }, request);
   }
 
   const parsed = createOrderRequestSchema.safeParse(raw);
@@ -79,14 +76,14 @@ export async function POST(request: Request): Promise<Response> {
       const key = issue.path.length > 0 ? issue.path.join(".") : "_";
       (fields[key] ??= []).push(issue.code);
     }
-    return validationProblem(fields);
+    return validationProblem(fields, request);
   }
 
   const idempotencyKey = (request.headers.get(IDEMPOTENCY_KEY_HEADER) ?? "").trim();
   if (idempotencyKey === "" || idempotencyKey.length > IDEMPOTENCY_KEY_MAX) {
     return validationProblem({
       [IDEMPOTENCY_KEY_HEADER]: ["missing_or_invalid"],
-    });
+    }, request);
   }
 
   try {
@@ -104,7 +101,7 @@ export async function POST(request: Request): Promise<Response> {
         captchaToken: parsed.data.captchaToken ?? null,
         idempotencyKey,
         session,
-        correlationId: newCorrelationId(),
+        correlationId: requestIdsFromRequest(request).correlationId,
         clientIp: resolveClientIp(request),
         deviceFingerprintHeader: request.headers.get("x-device-fingerprint"),
       },
@@ -115,8 +112,11 @@ export async function POST(request: Request): Promise<Response> {
         currencyRail: { load: loadOrderCurrencyRail },
       },
     );
-    return Response.json({ data }, { status: 201, headers: NO_STORE });
+    return withRequestCorrelation(
+      Response.json({ data }, { status: 201, headers: NO_STORE }),
+      request,
+    );
   } catch (error) {
-    return problem(error);
+    return problem(error, request);
   }
 }

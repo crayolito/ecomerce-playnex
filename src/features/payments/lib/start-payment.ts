@@ -185,7 +185,11 @@ export async function startPaymentInTx(
       if (!config) {
         return { ok: false, code: PAYMENT_METHOD_DISABLED, retryable: false };
       }
-      const binance = createBinancePayClient(config);
+      const binance = createBinancePayClient(
+        config,
+        undefined,
+        command.correlationId,
+      );
       const created = await binance.createOrder({
         merchantTradeNo: payment.paymentId.replace(/-/g, "").slice(0, 32),
         fiatAmount: payment.amountExpected,

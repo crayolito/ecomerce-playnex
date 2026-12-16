@@ -1,23 +1,37 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { getPool } from "@/lib/db/pool";
 import { resolveClientIp } from "@/lib/net/client-ip";
 import { clearSessionCookie, readSessionCookie, setSessionCookie } from "@/lib/session/cookie";
 import { assertLoginAllowed } from "@/features/antifraud/application/assert-login-allowed";
 import {
+  ADMIN_GATE_COOKIE_NAME,
+  readAdminGateSecret,
+  verifyAdminGateCookie,
+} from "@/features/admin/lib/admin-gate";
+import {
   runLoginAction,
   runLogoutAction,
   runRegisterAction,
   type AuthActionResult,
+  type LoginActionResult,
   type RegisterActionInput,
 } from "./auth-core";
 
 /**
  * Borde de las Server Actions de auth (`V-auth`, D17/D18): resuelve IP y cookies
  * con `next/headers` y delega en el núcleo testeable. Ningún valor de sesión ni
- * interno cruza al cliente: solo `{ ok: true }` o el shape de error público.
+ * interno cruza al cliente: solo `{ ok: true, redirectTo }` (destino de
+ * navegación calculado en servidor) o el shape de error público.
  */
+async function canViewAdminArea(): Promise<boolean> {
+  const secret = readAdminGateSecret();
+  if (!secret) return true; // puerta apagada (fail-open, igual que proxy.ts)
+  const jar = await cookies();
+  const cookieValue = jar.get(ADMIN_GATE_COOKIE_NAME)?.value;
+  return verifyAdminGateCookie(cookieValue, secret);
+}
 async function requestContext(): Promise<{ ip: string | null; fingerprintHeader: string | null }> {
   const h = await headers();
   return {
@@ -30,10 +44,11 @@ export async function loginAction(input: {
   email: string;
   password: string;
   deviceFingerprint?: string;
-}): Promise<AuthActionResult> {
+  nextPath?: string | null;
+}): Promise<LoginActionResult> {
   const ctx = await requestContext();
   return runLoginAction(
-    { email: input.email, password: input.password },
+    { email: input.email, password: input.password, nextPath: input.nextPath ?? null },
     {
       resolveIp: async () => ctx.ip,
       fingerprintHeader: ctx.fingerprintHeader ?? input.deviceFingerprint ?? null,
@@ -42,6 +57,7 @@ export async function loginAction(input: {
       clearCookie: clearSessionCookie,
       db: getPool(),
       assertLoginAllowedFn: assertLoginAllowed,
+      canViewAdminArea,
     },
   );
 }

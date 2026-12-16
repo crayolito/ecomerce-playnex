@@ -35,7 +35,7 @@ export type CloseRequestResult = { id: string; status: "open" | "closed" };
  */
 export async function closeRequest(
   db: Queryable,
-  input: { conversationId: string; viewer: ChatViewer },
+  input: { conversationId: string; viewer: ChatViewer; correlationId?: string | null },
 ): Promise<CloseRequestResult> {
   const row = await findConversationById(db, input.conversationId);
   if (!row) throw new BusinessError(CHAT_CONVERSATION_NOT_FOUND);
@@ -86,6 +86,7 @@ export async function closeRequest(
         via: adminViewer ? "admin" : "participant",
         closedByType: adminViewer ? "admin" : "customer",
       },
+      correlationId: input.correlationId ?? null,
     });
   }
 

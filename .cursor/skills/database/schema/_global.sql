@@ -1,6 +1,6 @@
 -- global: extensiones, funciones sin trigger, settings
 
--- generado de db/schema.sql (última migración 0029) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0035) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public;
 
@@ -23,6 +23,15 @@ ALTER TABLE public.audit_log ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     NO MAXVALUE
     CACHE 1
 );
+
+CREATE SEQUENCE public.auth_attempt_failures_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.auth_attempt_failures_id_seq OWNED BY public.auth_attempt_failures.id;
 
 ALTER TABLE public.jobs ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.jobs_id_seq
@@ -80,6 +89,20 @@ CREATE FUNCTION public.list_price_from_cost(cost_usd numeric, usd_to_bob numeric
     LANGUAGE sql IMMUTABLE
     AS $$
   SELECT round_up_to_step(cost_usd * usd_to_bob * (1 + commission_pct / 100), step)
+$$;
+
+CREATE FUNCTION public.purge_expired_auth_attempts() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  deleted_count integer;
+BEGIN
+  DELETE FROM auth_attempt_failures
+  WHERE failed_at < now() - interval '24 hours';
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  RETURN deleted_count;
+END;
 $$;
 
 CREATE FUNCTION public.purge_expired_sessions() RETURNS integer
@@ -192,4 +215,4 @@ CREATE FUNCTION public.unit_price(list_price numeric, promo_pct numeric, reselle
   )
 $$;
 
--- migraciones aplicadas (28): 0001 … 0029
+-- migraciones aplicadas (33): 0001 … 0035

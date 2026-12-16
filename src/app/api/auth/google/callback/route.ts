@@ -1,11 +1,15 @@
 import { resolveClientIp } from "../../../../../lib/net/client-ip";
-import { BusinessError, toProblemResponse } from "../../../../../lib/errors/problem";
+import { BusinessError } from "../../../../../lib/errors/problem";
 import {
   GOOGLE_EMAIL_NOT_VERIFIED,
   OAUTH_FAILED,
   RATE_LIMITED,
 } from "../../../../../lib/errors/codes";
-import { newCorrelationId } from "../../../../../lib/errors/correlation";
+import { requestIdsFromRequest } from "../../../../../lib/errors/correlation";
+import {
+  toProblemResponseForRequest,
+  withRequestCorrelation,
+} from "../../../../../lib/errors/route-response";
 import { getSession } from "../../../../../lib/session/get-session";
 import {
   readSessionCookie,
@@ -35,8 +39,14 @@ export const runtime = "nodejs";
 
 const INSTANCE = "/api/auth/google/callback";
 
-function failure(reason: string, ip: string | null, userId: string | null = null): Response {
-  const correlationId = newCorrelationId();
+function failure(
+  reason: string,
+  ip: string | null,
+  request: Request,
+  userId: string | null = null,
+): Response {
+  const ids = requestIdsFromRequest(request);
+  const correlationId = ids.correlationId;
   console.info(
     JSON.stringify({
       level: "security",
@@ -55,14 +65,22 @@ function failure(reason: string, ip: string | null, userId: string | null = null
     ip,
     outcome: "denied",
   });
-  return toProblemResponse(new BusinessError(OAUTH_FAILED), { instance: INSTANCE });
+  return toProblemResponseForRequest({
+    error: new BusinessError(OAUTH_FAILED),
+    request,
+    ids,
+    instance: INSTANCE,
+    event: "auth.google.callback.failed",
+  });
 }
 
-function rateLimited(retryAfterSec: number): Response {
-  return toProblemResponse(
-    new BusinessError(RATE_LIMITED, undefined, undefined, undefined, retryAfterSec),
-    { instance: INSTANCE },
-  );
+function rateLimited(request: Request, retryAfterSec: number): Response {
+  return toProblemResponseForRequest({
+    error: new BusinessError(RATE_LIMITED, undefined, undefined, undefined, retryAfterSec),
+    request,
+    instance: INSTANCE,
+    event: "auth.google.callback.failed",
+  });
 }
 
 /**
@@ -73,16 +91,18 @@ function rateLimited(retryAfterSec: number): Response {
 export async function GET(req: Request): Promise<Response> {
   const ip = resolveClientIp(req);
   const callbackRate = checkGoogleRateLimit(googleCallbackIpSpec(ip));
-  if (!callbackRate.allowed) return rateLimited(callbackRate.retryAfterSec);
+  if (!callbackRate.allowed) return rateLimited(req, callbackRate.retryAfterSec);
 
   let config;
   try {
     config = requireGoogleOAuthConfig();
   } catch (error) {
-    if (error instanceof BusinessError) {
-      return toProblemResponse(error, { instance: INSTANCE });
-    }
-    throw error;
+    return toProblemResponseForRequest({
+      error,
+      request: req,
+      instance: INSTANCE,
+      event: "auth.google.callback.failed",
+    });
   }
 
   const requestUrl = new URL(req.url);
@@ -95,21 +115,21 @@ export async function GET(req: Request): Promise<Response> {
   await clearOAuthStateCookie();
 
   if (oauthError !== null || !code || !rawState || !signedState) {
-    return failure("missing_code_state_or_error", ip);
+    return failure("missing_code_state_or_error", ip, req);
   }
 
   const payload = verifyOAuthState(signedState, config.clientSecret);
   if (!payload || !timingSafeEqualString(payload.state, rawState)) {
-    return failure("state_mismatch_or_expired", ip, payload?.userId ?? null);
+    return failure("state_mismatch_or_expired", ip, req, payload?.userId ?? null);
   }
 
   if (payload.intent === "link") {
     const session = await getSession();
     if (!session || session.userId !== payload.userId) {
-      return failure("link_csrf_session_mismatch", ip, session?.userId ?? null);
+      return failure("link_csrf_session_mismatch", ip, req, session?.userId ?? null);
     }
     const linkRate = checkGoogleRateLimit(googleLinkUserSpec(session.userId));
-    if (!linkRate.allowed) return rateLimited(linkRate.retryAfterSec);
+    if (!linkRate.allowed) return rateLimited(req, linkRate.retryAfterSec);
   }
 
   let idToken: string;
@@ -121,8 +141,13 @@ export async function GET(req: Request): Promise<Response> {
     });
     idToken = exchanged.idToken;
   } catch (error) {
-    if (error instanceof BusinessError) return failure("token_exchange_failed", ip);
-    throw error;
+    if (error instanceof BusinessError) return failure("token_exchange_failed", ip, req);
+    return toProblemResponseForRequest({
+      error,
+      request: req,
+      instance: INSTANCE,
+      event: "auth.google.callback.failed",
+    });
   }
 
   let claims;
@@ -135,15 +160,22 @@ export async function GET(req: Request): Promise<Response> {
   } catch (error) {
     if (error instanceof GoogleClaimError) {
       if (error.reason === "EMAIL_UNVERIFIED") {
-        return toProblemResponse(
-          new BusinessError(GOOGLE_EMAIL_NOT_VERIFIED),
-          { instance: INSTANCE },
-        );
+        return toProblemResponseForRequest({
+          error: new BusinessError(GOOGLE_EMAIL_NOT_VERIFIED),
+          request: req,
+          instance: INSTANCE,
+          event: "auth.google.callback.failed",
+        });
       }
-      return failure(`id_token_${error.reason.toLowerCase()}`, ip, payload.userId);
+      return failure(`id_token_${error.reason.toLowerCase()}`, ip, req, payload.userId);
     }
-    if (error instanceof BusinessError) return failure("jwks_failed", ip);
-    throw error;
+    if (error instanceof BusinessError) return failure("jwks_failed", ip, req);
+    return toProblemResponseForRequest({
+      error,
+      request: req,
+      instance: INSTANCE,
+      event: "auth.google.callback.failed",
+    });
   }
 
   let existingToken: string | null = null;
@@ -154,6 +186,7 @@ export async function GET(req: Request): Promise<Response> {
   }
 
   try {
+    const requestIds = requestIdsFromRequest(req);
     const result = await completeGoogleAuth({
       claims,
       intent: payload.intent,
@@ -161,19 +194,25 @@ export async function GET(req: Request): Promise<Response> {
       existingToken,
       ip,
       returnTo: payload.returnTo,
+      correlationId: requestIds.correlationId,
     });
     if (result.setCookie) await setSessionCookie(result.setCookie.value);
     logSecurityEvent({
       type: "oauth_login",
-      correlationId: newCorrelationId(),
+      correlationId: requestIds.correlationId,
       userId: result.userId,
       ip,
     });
-    return Response.redirect(new URL(result.redirectTo, req.url), 303);
+    return withRequestCorrelation(
+      Response.redirect(new URL(result.redirectTo, req.url), 303),
+      req,
+    );
   } catch (error) {
-    if (error instanceof BusinessError) {
-      return toProblemResponse(error, { instance: INSTANCE });
-    }
-    throw error;
+    return toProblemResponseForRequest({
+      error,
+      request: req,
+      instance: INSTANCE,
+      event: "auth.google.callback.failed",
+    });
   }
 }

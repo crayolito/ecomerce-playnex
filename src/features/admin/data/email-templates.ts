@@ -41,7 +41,7 @@ export type TestSendAuditInput = {
   eventId: EmailEventId;
   userId: string;
   ip: string | null;
-  correlationId: string;
+  correlationId: string | null;
   result: "sent" | "failed";
   code: string | null;
 };
@@ -206,10 +206,12 @@ export async function insertTestSendAudit(
   client: Queryable,
   input: TestSendAuditInput,
 ): Promise<void> {
+  const correlationId =
+    typeof input.correlationId === "string" ? input.correlationId.trim() || null : null;
   await client.query(
     `INSERT INTO audit_log
-       (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip)
-     VALUES ('user', $1, 'email_templates.test_send', 'email_template', $2, NULL, $3::jsonb, $4)`,
+       (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, correlation_id)
+     VALUES ('user', $1, 'email_templates.test_send', 'email_template', $2, NULL, $3::jsonb, $4, $5)`,
     [
       input.userId,
       input.eventId,
@@ -217,9 +219,10 @@ export async function insertTestSendAudit(
         eventId: input.eventId,
         result: input.result,
         code: input.code,
-        correlationId: input.correlationId,
+        correlationId: input.correlationId?.trim() || null,
       }),
       input.ip,
+      correlationId,
     ],
   );
 }

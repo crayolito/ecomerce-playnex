@@ -10,6 +10,7 @@ export type RefundApproveInput = {
   destination: "wallet" | "original_method";
   externalRef?: string | null;
   ip: string | null;
+  correlationId?: string | null;
 };
 
 export type RefundApproveOutcome = {
@@ -24,6 +25,7 @@ export type RefundRejectInput = {
   actorUserId: string;
   reason: string;
   ip: string | null;
+  correlationId?: string | null;
 };
 
 export type RefundRejectOutcome = {
@@ -36,6 +38,7 @@ export type RefundMarkDoneInput = {
   adminUserId: string;
   externalRef: string;
   ip: string | null;
+  correlationId?: string | null;
 };
 
 export type RefundMarkDoneOutcome = {

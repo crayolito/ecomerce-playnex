@@ -21,6 +21,7 @@ export type CompleteGoogleAuthInput = {
   existingToken: string | null;
   ip: string | null;
   returnTo: string | null;
+  correlationId?: string | null;
 };
 
 export type CompleteGoogleAuthResult = {

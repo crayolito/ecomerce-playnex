@@ -1,6 +1,6 @@
 -- tabla: audit_log
 
--- generado de db/schema.sql (última migración 0029) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0035) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.audit_log (
     id bigint NOT NULL,
@@ -13,11 +13,14 @@ CREATE TABLE public.audit_log (
     after jsonb,
     ip inet,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    correlation_id text,
     CONSTRAINT audit_log_actor_type_check CHECK ((actor_type = ANY (ARRAY['user'::text, 'system'::text, 'webhook'::text])))
 );
 
 ALTER TABLE ONLY public.audit_log
     ADD CONSTRAINT audit_log_pkey PRIMARY KEY (id);
+
+CREATE INDEX ix_audit_correlation ON public.audit_log USING btree (correlation_id) WHERE (correlation_id IS NOT NULL);
 
 CREATE INDEX ix_audit_entity ON public.audit_log USING btree (entity_type, entity_id, created_at DESC);
 

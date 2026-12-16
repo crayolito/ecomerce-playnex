@@ -19,7 +19,7 @@ import {
   REAUTH_ACTION_LIMIT,
   REAUTH_SCOPES,
   REAUTH_WINDOW_MS,
-  defaultReauthAttemptStore,
+  createPostgresReauthAttemptStore,
   issueReauthProof,
   reauthAttemptKey,
   type ReauthAttemptStore,
@@ -53,6 +53,7 @@ const REAUTH_INPUT_SCHEMA = z
 export type PaymentReauthDeps = {
   getSessionContext: () => Promise<{ session: SessionDTO; sessionId: string } | null>;
   getIp: () => Promise<string | null>;
+  getCorrelationId?: () => Promise<string | null>;
   pool: ReauthDb;
   clock?: Clock;
   securitySink?: SecurityEventSink;
@@ -168,9 +169,9 @@ export async function requestPaymentConfigReauth(
     if (!parsed.success) throw validationFailure(parsed.error);
     const { password, scope } = parsed.data;
 
-    const store = deps.attemptStore ?? defaultReauthAttemptStore;
+    const store = deps.attemptStore ?? createPostgresReauthAttemptStore(deps.pool);
     const attemptKey = reauthAttemptKey(session.userId, sessionId);
-    const lock = store.checkLocked(attemptKey, now);
+    const lock = await store.checkLocked(attemptKey, now);
     if (lock.locked) {
       sink({ event: "rate_limited", action: ACTION, userId: session.userId, ip, at });
       throw lockedError(lock.retryAfterSec);
@@ -194,7 +195,7 @@ export async function requestPaymentConfigReauth(
 
     const valid = await verifyPassword(password, passwordHash);
     if (!valid) {
-      const recorded = store.recordFailure(attemptKey, now);
+      const recorded = await store.recordFailure(attemptKey, now);
       sink({
         event: "admin.reauth_failed",
         action: ACTION,

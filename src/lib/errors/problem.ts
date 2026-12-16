@@ -1,5 +1,5 @@
 import { ERROR_HTTP_STATUS, defaultTitleForCode, type AccesoError } from "./codes";
-import { newCorrelationId } from "./correlation";
+import { CORRELATION_HEADER, REQUEST_ID_HEADER, newCorrelationId } from "./correlation";
 
 /** Error de negocio con `code` estable; el texto lo pone el cliente por catálogo. */
 export class BusinessError extends Error implements AccesoError {
@@ -61,9 +61,17 @@ export function toProblemDetails(error: AccesoError, opts?: { instance?: string 
   return body;
 }
 
-export function toProblemResponse(error: AccesoError, opts?: { instance?: string }): Response {
+export function toProblemResponse(
+  error: AccesoError,
+  opts?: { instance?: string; requestId?: string; correlationId?: string },
+): Response {
   const body = toProblemDetails(error, opts);
-  const headers = new Headers({ "Content-Type": "application/problem+json" });
+  if (opts?.correlationId) body.correlationId = opts.correlationId;
+  const headers = new Headers({
+    "Content-Type": "application/problem+json",
+    [CORRELATION_HEADER]: body.correlationId,
+  });
+  if (opts?.requestId) headers.set(REQUEST_ID_HEADER, opts.requestId);
   if (error.code === "RATE_LIMITED" && typeof error.retryAfterSec === "number" && error.retryAfterSec >= 0) {
     headers.set("Retry-After", String(Math.ceil(error.retryAfterSec)));
   }

@@ -32,6 +32,7 @@ export type AdminDeps = {
   getSession: () => Promise<SessionDTO | null>;
   /** IP del request (ya extraída del proxy); `null` si no hay o no es válida. */
   getIp: () => Promise<string | null>;
+  getCorrelationId?: () => Promise<string | null>;
   pool: Pick<Pool, "connect" | "query">;
   invalidate: (kind: CatalogInvalidationKind) => void;
   clock?: Clock;
@@ -47,7 +48,7 @@ export type MutationOutcome<T> = {
   data: T;
 };
 
-export type AdminActor = { userId: string };
+export type AdminActor = { userId: string; correlationId?: string | null };
 
 export class AdminValidationError extends BusinessError {
   readonly fields: Record<string, string[]>;
@@ -220,6 +221,7 @@ export async function runAdminMutation<S extends z.ZodType, T>(
   let data: T;
   try {
     const ip = sanitizeIp(await deps.getIp());
+    const correlationId = deps.getCorrelationId ? await deps.getCorrelationId() : null;
     const session = await requireAdmin(deps, spec.action, ip);
     enforceRateLimit(deps, spec.action, session, ip, spec.rateLimit);
 
@@ -233,11 +235,14 @@ export async function runAdminMutation<S extends z.ZodType, T>(
     try {
       await client.query("BEGIN");
       try {
-        const outcome = await spec.mutate(client, parsed.data, { userId: session.userId });
+        const actor: AdminActor = correlationId
+          ? { userId: session.userId, correlationId }
+          : { userId: session.userId };
+        const outcome = await spec.mutate(client, parsed.data, actor);
         // Mutación y audit en la MISMA transacción: no existe cambio sin rastro ni rastro sin cambio.
         await client.query(
-          `INSERT INTO audit_log (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip)
-           VALUES ('user', $1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)`,
+          `INSERT INTO audit_log (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, correlation_id)
+           VALUES ('user', $1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8)`,
           [
             session.userId,
             spec.action,
@@ -246,6 +251,7 @@ export async function runAdminMutation<S extends z.ZodType, T>(
             outcome.before === null ? null : JSON.stringify(outcome.before),
             outcome.after === null ? null : JSON.stringify(outcome.after),
             ip,
+            typeof correlationId === "string" ? correlationId.trim() || null : null,
           ],
         );
         await client.query("COMMIT");
@@ -312,13 +318,18 @@ export async function runAdminAction<T>(
 ): Promise<ActionResult<T>> {
   let sessionUserId: string;
   let ip: string | null;
+  let correlationId: string | null;
   let outcome: { data: T; after: unknown };
   try {
     ip = sanitizeIp(await deps.getIp());
+    correlationId = deps.getCorrelationId ? await deps.getCorrelationId() : null;
     const session = await requireAdmin(deps, spec.action, ip);
     sessionUserId = session.userId;
     enforceRateLimit(deps, spec.action, session, ip, spec.rateLimit);
-    outcome = await spec.run({ actor: { userId: session.userId }, ip });
+    const actor: AdminActor = correlationId
+      ? { userId: session.userId, correlationId }
+      : { userId: session.userId };
+    outcome = await spec.run({ actor, ip });
   } catch (error) {
     return failure(error, spec.action);
   }
@@ -338,16 +349,22 @@ export async function runAdminAction<T>(
   try {
     await client.query("BEGIN");
     try {
-      if (spec.mutate) await spec.mutate(client, { userId: sessionUserId });
+      if (spec.mutate) {
+        const actor: AdminActor = correlationId
+          ? { userId: sessionUserId, correlationId }
+          : { userId: sessionUserId };
+        await spec.mutate(client, actor);
+      }
       await client.query(
-        `INSERT INTO audit_log (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip)
-         VALUES ('user', $1, $2, $3, NULL, NULL, $4::jsonb, $5)`,
+        `INSERT INTO audit_log (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, correlation_id)
+         VALUES ('user', $1, $2, $3, NULL, NULL, $4::jsonb, $5, $6)`,
         [
           sessionUserId,
           spec.action,
           spec.entityType,
           outcome.after === null ? null : JSON.stringify(outcome.after),
           ip,
+          typeof correlationId === "string" ? correlationId.trim() || null : null,
         ],
       );
       await client.query("COMMIT");

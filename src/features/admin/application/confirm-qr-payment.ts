@@ -53,6 +53,7 @@ export function confirmQrBobPayment(
         paymentId: input.paymentId,
         adminUserId: actor.userId,
         ip,
+        correlationId: actor.correlationId ?? null,
       });
       return {
         entityId: result.paymentId,

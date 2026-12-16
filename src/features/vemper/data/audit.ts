@@ -16,13 +16,22 @@ export type ProviderAuditInput = {
   entityType: "provider" | "provider_order" | "product_variant";
   entityId: string;
   after?: Record<string, unknown>;
+  correlationId?: string | null;
 };
 
 export async function insertProviderAudit(db: Queryable, input: ProviderAuditInput): Promise<void> {
+  const correlationId =
+    typeof input.correlationId === "string" ? input.correlationId.trim() || null : null;
   await db.query(
-    `INSERT INTO audit_log (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip)
-     VALUES ('system', NULL, $1, $2, $3, NULL, $4::jsonb, NULL)`,
-    [input.action, input.entityType, input.entityId, input.after ? JSON.stringify(input.after) : null],
+    `INSERT INTO audit_log (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, correlation_id)
+     VALUES ('system', NULL, $1, $2, $3, NULL, $4::jsonb, NULL, $5)`,
+    [
+      input.action,
+      input.entityType,
+      input.entityId,
+      input.after ? JSON.stringify(input.after) : null,
+      correlationId,
+    ],
   );
 }
 

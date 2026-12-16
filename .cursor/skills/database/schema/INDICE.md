@@ -1,13 +1,14 @@
 # Índice del esquema
 
-> generado de db/schema.sql (última migración 0029) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
-> 54 objetos. Cómo se usa: elegí acá las tablas que toca la tarea y leé SOLO `tablas/<tabla>.sql` (trae columnas, constraints, FKs, índices, triggers y sus funciones). `→` = a quién apunta por FK, `←` = quién la apunta. Nunca leas el dump completo.
+> generado de db/schema.sql (última migración 0035) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+> 55 objetos. Cómo se usa: elegí acá las tablas que toca la tarea y leé SOLO `tablas/<tabla>.sql` (trae columnas, constraints, FKs, índices, triggers y sus funciones). `→` = a quién apunta por FK, `←` = quién la apunta. Nunca leas el dump completo.
 
 - `admin_reauth_proofs` — 7 col: id, user_id, session_id, scope, created_at, expires_at, consumed_at | PK id | → sessions, users | 2 idx | ~303 tok
 - `antifraud_blocked_domains` — 5 col: id, domain, reason, created_by, created_at | PK id | → users | ~198 tok
 - `antifraud_blocked_ips` — 5 col: id, ip, reason, created_by, created_at | PK id | → users | ~185 tok
 - `antifraud_events` — 7 col: id, kind, signal_code, actor_type, actor_user_id, meta, created_at | PK id | → users | 1 trg | ~287 tok
-- `audit_log` — 10 col: id, actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, created_at | PK id | → users | 2 idx | 1 trg | ~328 tok
+- `audit_log` — 11 col: id, actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, created_at, correlation_id | PK id | → users | 3 idx | 1 trg | ~364 tok
+- `auth_attempt_failures` — 4 col: id, scope, key_hash, failed_at | PK id | 1 idx | ~255 tok
 - `categories` — 9 col: id, name, slug, image_public_id, position, status, created_at, updated_at, deleted_at | PK id | ← products | 2 idx | 1 trg | ~323 tok
 - `checkout_device_context` — 4 col: id, order_id, fingerprint_hash, created_at | PK id | → orders | 2 idx | ~276 tok
 - `content_page_versions` — 8 col: id, page_id, version, title, html, restored_from_version, created_by, created_at | PK id | → content_pages, users | ← content_pages | 1 idx | 1 trg | ~494 tok
@@ -25,7 +26,7 @@
 - `order_access_tokens` — 7 col: id, order_id, token_hash, purpose, expires_at, created_at, revoked_at | PK id | → orders | 2 idx | ~341 tok
 - `order_items` — 21 col: id, order_id, variant_id, product_title, variant_name, fulfillment_type, quantity, list_price, promo_discount_pct, reseller_discount_pct, unit_price, line_total, cost_amount, cost_currency, cost_fx_rate, cost_bob, input_data, fulfillment_status, failure_reason, created_at, updated_at | PK id | → orders, product_variants | ← conversations, deliveries, provider_orders, refunds, stock_units | 5 idx | 1 trg | ~791 tok
 - `orders` — 21 col: id, public_code, user_id, guest_email, guest_phone, buyer_type, access_token_hash, status, needs_attention, currency, subtotal, discount_total, total, expires_at, paid_at, completed_at, created_ip, created_at, updated_at, price_audience, fx_rate_to_bob | PK id | → users | ← checkout_device_context, conversations, fraud_decisions, order_access_tokens, order_items, payments, refunds, wallet_ledger | 5 idx | 1 trg | ~853 tok
-- `page_versions` — 12 col: id, page_id, version, status, schema_version, content, created_by, created_at, published_at, revision, change_kind, restored_from_version | PK id | → storefront_pages, users | 2 idx | ~509 tok
+- `page_versions` — 12 col: id, page_id, version, status, schema_version, content, created_by, created_at, published_at, revision, change_kind, restored_from_version | PK id | → storefront_pages, users | 2 idx | 1 trg | ~1000 tok
 - `payment_method_credentials` — 7 col: id, method_code, field_key, value_enc, version, updated_by, updated_at | PK id | → payment_methods, users | ~320 tok
 - `payment_methods` — 7 col: code, display_name, currency, is_enabled, config, position, updated_at | PK code | ← payment_method_credentials, payment_qr_versions, payments | 1 trg | ~223 tok
 - `payment_qr_versions` — 15 col: id, method_code, version, status, public_id, format, width, height, bytes, sha256, created_by, created_at, published_by, published_at, archived_at | PK id | → payment_methods, users | 1 idx | 1 trg | ~797 tok
@@ -58,4 +59,4 @@
 - `wallets` — 4 col: user_id, balance, created_at, updated_at | PK user_id | → users | ← wallet_ledger | 1 trg | ~240 tok
 - `webhook_events` — 12 col: id, source, event_id, event_type, payment_id, provider_order_id, received_at, processed_at, processing_error, body_sha256, body_bytes, body_redacted | PK id | → payments, provider_orders | 2 idx | ~351 tok
 
-Global (extensiones, 8 funciones sin trigger): `_global.sql` (~1352 tok).
+Global (extensiones, 9 funciones sin trigger): `_global.sql` (~1497 tok).

@@ -32,9 +32,9 @@ compartidos: agregar un tipo de correo no agrega un lock nuevo.
 ## Ticks reservados (0)
 
 Hoy no hay ranuras `reserved`: las 2 de proveedores pasaron a `active` (D-11) y las
-4 funciones SQL de retención corren dentro de `purge-tick` (D-10):
-`purge_expired_sessions`, `purge_expired_user_tokens`, `purge_refund_guest_contact`
-y `purge_webhook_events` (ver `src/lib/db/purge.ts`). El tipo
+5 funciones SQL de retención corren dentro de `purge-tick` (D-10):
+`purge_expired_sessions`, `purge_expired_user_tokens`, `purge_refund_guest_contact`,
+`purge_webhook_events` y `purge_expired_auth_attempts` (ver `src/lib/db/purge.ts`). El tipo
 `ReservedTick` se conserva; una entrada `reserved` con ruta o invocador es drift.
 
 ## Fan-out por proveedor

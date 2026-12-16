@@ -71,7 +71,7 @@ function addOutcome(result: FulfillmentTickResult, outcome: ReleaseOutcome): voi
 async function runJob(
   client: PoolClient,
   job: ClaimedReleaseJob,
-  input: { now: Date; providerPort?: ProviderFulfillmentPort },
+  input: { now: Date; providerPort?: ProviderFulfillmentPort; correlationId: string },
 ): Promise<ReleaseOutcome> {
   await client.query("BEGIN");
   try {
@@ -85,6 +85,7 @@ async function runJob(
         via: job.payload.via,
       },
       providerPort: input.providerPort,
+      correlationId: input.correlationId,
     });
     await markJobDone(client, job.id);
     await client.query("COMMIT");
@@ -110,10 +111,11 @@ export async function runFulfillmentTick(input: {
   limit?: number;
   now?: Date;
   providerPort?: ProviderFulfillmentPort;
+  correlationId?: string;
 }): Promise<FulfillmentTickResult> {
   const now = input.now ?? new Date();
   const limit = input.limit ?? FULFILLMENT_TICK_LIMIT;
-  const correlationId = newCorrelationId();
+  const correlationId = input.correlationId ?? newCorrelationId();
   const result: FulfillmentTickResult = {
     locked: false,
     claimed: 0,
@@ -167,6 +169,7 @@ export async function runFulfillmentTick(input: {
         const outcome = await runJob(client, job, {
           now,
           providerPort: input.providerPort,
+          correlationId,
         });
         addOutcome(result, outcome);
       } catch (error) {
@@ -181,6 +184,7 @@ export async function runFulfillmentTick(input: {
             entityType: "job",
             entityId: String(job.id),
             after: { correlationId },
+            correlationId,
           });
           result.dead += 1;
           console.error(
@@ -202,7 +206,7 @@ export async function runFulfillmentTick(input: {
     }
 
     try {
-      result.alerts = await alertStaleManual(client);
+      result.alerts = await alertStaleManual(client, { correlationId });
     } catch (error) {
       console.error(
         JSON.stringify({

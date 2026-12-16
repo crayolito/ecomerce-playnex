@@ -247,6 +247,7 @@ export const TICK_REGISTRY = [
       sessions: "count",
       userTokens: "count",
       guestContact: "count",
+      authAttempts: "count",
       skippedFunctions: "id",
       durationMs: "count",
       correlationId: "id",

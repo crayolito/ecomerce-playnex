@@ -90,13 +90,13 @@ export function LoginForm({ preview, nextPath }: LoginFormProps) {
         email: email.trim(),
         password,
         deviceFingerprint,
+        nextPath: nextPath ?? null,
       });
       if (!result.ok) {
         setActionError(result);
         return;
       }
-      const target = nextPath && nextPath.startsWith("/") ? nextPath : "/cuenta";
-      router.replace(target);
+      router.replace(result.redirectTo);
       router.refresh();
     } catch {
       setActionError({

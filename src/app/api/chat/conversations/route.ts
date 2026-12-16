@@ -2,10 +2,13 @@ import { z } from "zod";
 import { getPool } from "../../../../lib/db/pool";
 import {
   CHAT_ORDER_ACCESS_DENIED,
-  INTERNAL_ERROR,
   VALIDATION_FAILED,
 } from "../../../../lib/errors/codes";
-import { BusinessError, toProblemResponse } from "../../../../lib/errors/problem";
+import { BusinessError } from "../../../../lib/errors/problem";
+import {
+  requestProblemResponse,
+  withRequestCorrelation,
+} from "../../../../lib/errors/route-response";
 import { getSession } from "../../../../lib/session/get-session";
 import { createRequest, type CreateRequestViewer } from "../../../../features/chat/application/create-request";
 import { listRequests } from "../../../../features/chat/application/list-requests";
@@ -40,20 +43,14 @@ class ValidationError extends BusinessError {
   }
 }
 
-function problem(error: unknown, instance: string): Response {
-  let response: Response;
-  if (error instanceof BusinessError) {
-    response = toProblemResponse(error, { instance });
-  } else {
-    const unavailable = new BusinessError(INTERNAL_ERROR);
-    console.error("chat conversations route failed", {
-      correlationId: unavailable.correlationId,
-      error,
-    });
-    response = toProblemResponse(unavailable, { instance });
-  }
-  response.headers.set("cache-control", "no-store");
-  return response;
+function problem(error: unknown, request: Request, instance: string): Response {
+  return requestProblemResponse({
+    error,
+    request,
+    instance,
+    event: "chat.conversations.failed",
+    headers: { "cache-control": "no-store" },
+  });
 }
 
 export async function GET(req: Request): Promise<Response> {
@@ -74,9 +71,12 @@ export async function GET(req: Request): Promise<Response> {
       limit: Number.isFinite(limit) ? limit : 20,
       offset: Number.isFinite(offset) ? offset : 0,
     });
-    return Response.json({ data }, { status: 200, headers: NO_STORE });
+    return withRequestCorrelation(
+      Response.json({ data }, { status: 200, headers: NO_STORE }),
+      req,
+    );
   } catch (error) {
-    return problem(error, INSTANCE);
+    return problem(error, req, INSTANCE);
   }
 }
 
@@ -85,11 +85,7 @@ export async function POST(req: Request): Promise<Response> {
   try {
     raw = await req.json();
   } catch {
-    const invalid = toProblemResponse(new BusinessError(VALIDATION_FAILED), {
-      instance: INSTANCE,
-    });
-    invalid.headers.set("cache-control", "no-store");
-    return invalid;
+    return problem(new BusinessError(VALIDATION_FAILED), req, INSTANCE);
   }
 
   const parsed = createBodySchema.safeParse(raw);
@@ -99,11 +95,8 @@ export async function POST(req: Request): Promise<Response> {
       const key = issue.path.length > 0 ? issue.path.join(".") : "_";
       (fields[key] ??= []).push(issue.code);
     }
-    const invalid = toProblemResponse(new ValidationError(fields), {
-      instance: INSTANCE,
-    });
-    invalid.headers.set("cache-control", "no-store");
-    return invalid;  }
+    return problem(new ValidationError(fields), req, INSTANCE);
+  }
 
   try {
     const session = await sessionViewer();
@@ -120,8 +113,11 @@ export async function POST(req: Request): Promise<Response> {
       orderItemId: parsed.data.orderItemId ?? null,
       viewer,
     });
-    return Response.json({ data }, { status: 201, headers: NO_STORE });
+    return withRequestCorrelation(
+      Response.json({ data }, { status: 201, headers: NO_STORE }),
+      req,
+    );
   } catch (error) {
-    return problem(error, INSTANCE);
+    return problem(error, req, INSTANCE);
   }
 }

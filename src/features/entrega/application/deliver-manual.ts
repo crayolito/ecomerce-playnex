@@ -37,6 +37,7 @@ export async function deliverManual(
     actorUserId: string;
     fields: DeliveryField[];
     ip: string | null;
+    correlationId?: string | null;
   },
 ): Promise<ManualDeliveryResult> {
   // Mismo orden de locks que TX-Release: pedido → ítem.
@@ -96,10 +97,14 @@ export async function deliverManual(
     entityId: item.id,
     after: { deliveryId },
     ip: input.ip,
+    correlationId: input.correlationId ?? null,
   });
 
   // AC-C8: la entrega manual resuelve la solicitud `manual_request` del ítem.
-  await closeOnResolve(db, { orderItemId: item.id });
+  await closeOnResolve(db, {
+    orderItemId: item.id,
+    correlationId: input.correlationId ?? null,
+  });
 
   return { orderId: item.orderId, itemId: item.id, deliveryId };
 }

@@ -98,8 +98,16 @@ test("helper: predicados de path limitan /admin/** y la entrada secreta", () => 
 });
 
 test("matcher incluye /admin/** y la entrada de la puerta", () => {
-  assert.ok(config.matcher.includes("/admin/:path*"));
-  assert.ok(config.matcher.includes("/_admin-gate/:path*"));
+  // D11 de hardening-observabilidad: el matcher pasó a un único patrón que cubre
+  // páginas y API (AC-OBS-01) y excluye estáticos, imágenes y assets con extensión.
+  assert.equal(config.matcher.length, 1);
+  const pattern = new RegExp(`^${config.matcher[0]}$`);
+  for (const path of ["/admin", "/admin/pedidos", "/_admin-gate/secreto", "/api/orders", "/login"]) {
+    assert.equal(pattern.test(path), true, path);
+  }
+  for (const path of ["/_next/static/chunk.js", "/_next/image", "/favicon.ico", "/logo.png"]) {
+    assert.equal(pattern.test(path), false, path);
+  }
 });
 
 test("sin cookie en /admin/** → rewrite al mismo 404 del sitio (segmento inválido como slug)", () => {

@@ -25,6 +25,7 @@ import {
 } from "../data/provider-orders";
 import { hasRecentProviderAudit, insertProviderAudit } from "../data/audit";
 import { scanForLine } from "./reconcile-line";
+import type { ReconcileScanner } from "./reconcile-scan-cache";
 import type { WorkClient, ZonaMovieWorkMethods } from "../ports/work-client";
 import { buildVemperCreateOrderPayload, vemperDeliveryContent } from "../domain/vemper-fulfillment";
 import { normalizeVemperOrder } from "../domain/vemper-shape";
@@ -41,6 +42,8 @@ export type CreateProviderOrderDeps = {
   /** Reloj inyectable (`ms`): la lógica de ventana es pura y testeable. */
   now?: () => number;
   correlationId: string;
+  /** Snapshot compartido del lote; ausente ⇒ scan propio de la llamada online. */
+  reconcileScan?: ReconcileScanner;
 };
 
 export type CreateProviderOrderResult = {
@@ -95,6 +98,7 @@ export async function createProviderOrder(
         entityType: "provider",
         entityId: provider,
         after: { balance, threshold, reason: "fulfillment_pausado" },
+        correlationId: deps.correlationId,
       });
     }
     return defer(deps, intent, LOW_BALANCE, nowMs);
@@ -138,7 +142,10 @@ export async function createProviderOrder(
   });
 
   if (action === "reconcile_first") {
-    const scan = await scanForLine(deps.client.client, externalRefFor(intent.orderItemId));
+    const externalRef = externalRefFor(intent.orderItemId);
+    const scan = deps.reconcileScan
+      ? await deps.reconcileScan.scan(externalRef)
+      : await scanForLine(deps.client.client, externalRef);
     if (scan.kind === "inconclusive") {
       return markUnknown(deps, intent, `reconcile: ${scan.reason}`, nowMs);
     }
@@ -185,6 +192,7 @@ async function handleVemperCreate(
         entityType: "provider_order",
         entityId: intent.id,
         after: { kind: call.kind, status: call.status },
+        correlationId: deps.correlationId,
       });
       return { ...base, outcome: "failed", reason: call.kind };
     }
@@ -324,6 +332,7 @@ async function handleCreate(
         entityType: "provider_order",
         entityId: intent.id,
         after: { kind: call.kind, status: call.status },
+        correlationId: deps.correlationId,
       });
       return { ...base, outcome: "failed", reason: "business" };
     }
@@ -338,6 +347,7 @@ async function handleCreate(
         entityType: "provider_order",
         entityId: intent.id,
         after: { kind: call.kind, status: call.status },
+        correlationId: deps.correlationId,
       });
       return { ...base, outcome: "failed", reason: "config" };
     }

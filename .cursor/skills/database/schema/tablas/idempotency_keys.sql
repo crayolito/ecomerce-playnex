@@ -1,6 +1,6 @@
 -- tabla: idempotency_keys
 
--- generado de db/schema.sql (última migración 0029) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0035) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.idempotency_keys (
     scope text NOT NULL,

@@ -42,6 +42,7 @@ export async function adminConfirmQrBobPayment(
     paymentId: string;
     adminUserId: string;
     ip: string | null;
+    correlationId?: string | null;
   },
 ): Promise<{ paymentId: string; orderId: string; alreadyConfirmed: boolean }> {
   const pay = await db.query<{
@@ -68,9 +69,11 @@ export async function adminConfirmQrBobPayment(
     },
   });
 
+  const correlationId =
+    typeof input.correlationId === "string" ? input.correlationId.trim() || null : null;
   await db.query(
-    `INSERT INTO audit_log (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip)
-     VALUES ('user', $1, 'payments.qr_bob.confirm', 'payment', $2, $3::jsonb, $4::jsonb, $5)`,
+    `INSERT INTO audit_log (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, correlation_id)
+     VALUES ('user', $1, 'payments.qr_bob.confirm', 'payment', $2, $3::jsonb, $4::jsonb, $5, $6)`,
     [
       input.adminUserId,
       row.id,
@@ -80,6 +83,7 @@ export async function adminConfirmQrBobPayment(
         alreadyConfirmed: result.alreadyConfirmed,
       }),
       input.ip,
+      correlationId,
     ],
   );
 

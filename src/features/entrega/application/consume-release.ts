@@ -67,6 +67,7 @@ export async function consumeRelease(
   input: {
     payload: ReleasePayload;
     providerPort?: ProviderFulfillmentPort;
+    correlationId?: string | null;
   },
 ): Promise<ReleaseOutcome> {
   const order = await lockOrderForUpdate(db, input.payload.orderId);
@@ -87,6 +88,7 @@ export async function consumeRelease(
       entityType: "order",
       entityId: order.id,
       after: { via },
+      correlationId: input.correlationId ?? null,
     });
   }
 

@@ -178,6 +178,7 @@ export async function runProviderTick(deps: ProviderTickDeps): Promise<ProviderT
           entityType: "provider",
           entityId: provider,
           after: { consecutiveFailures: state.consecutiveFailures, correlationId: deps.correlationId },
+          correlationId: deps.correlationId,
         });
       }
       throw error;
@@ -202,6 +203,7 @@ export async function runProviderTick(deps: ProviderTickDeps): Promise<ProviderT
           entityType: "provider",
           entityId: provider,
           after: { consecutiveFailures: state.consecutiveFailures, correlationId: deps.correlationId },
+          correlationId: deps.correlationId,
         });
       }
     } else if (retry.created > 0 || retry.reconciled > 0) {

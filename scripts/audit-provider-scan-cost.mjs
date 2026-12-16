@@ -10,8 +10,10 @@
  * reproducible (node_modules symlinkeado, ver INFORME-2 §G), así que esto mide
  * el costo estructural del algoritmo, no la latencia del proveedor.
  *
- * Hallazgo que verifica: `GET /lines` NO filtra por `notes`; cada intent en
- * duda ejecuta SU PROPIO scan paginado. N intents ≠ 1 escaneo compartido.
+ * Modelo vigente (S6): `retryPendingOrders` crea UN snapshot perezoso de
+ * `GET /lines` por lote (TTL corto, sin estado global). Los intents comparten
+ * las páginas ya pedidas y el peor caso del lote es `RECONCILE_MAX_PAGES`
+ * listados + un detalle `GET /lines/{id}` por intent adoptado.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -66,9 +68,9 @@ console.log(`  lote del tick         = ${BATCH} intents`);
 console.log("");
 
 console.log("Costo del tick cuando TODOS los intents del lote necesitan reconcile_first");
-console.log("(cada intent = 1 scan propio + 1 GET /lines/{id} de detalle al adoptar)");
+console.log("(UN snapshot compartido de GET /lines + 1 GET /lines/{id} de detalle por adoptado)");
 console.log("");
-console.log("| Intents | Scan (1 pág) | Scan (pleno) | Requests (pleno) | Tiempo throttle 250 ms | Tiempo throttle 1500 ms |");
+console.log("| Intents | Listados snapshot (peor) | Detalles (adoptados) | Requests (peor) | Tiempo throttle 250 ms | Tiempo throttle 1500 ms |");
 console.log("|---:|---:|---:|---:|---:|---:|");
 
 function ms(requests, throttle) {
@@ -81,19 +83,20 @@ function fmt(seconds) {
 }
 
 for (const n of [1, 10, 25, 50, 100]) {
-  const scanOnePage = n * 1;
-  const scanFull = n * MAX_PAGES;
-  const requestsFull = scanFull + n; // + detalle con credenciales al adoptar
+  const sharedListings = MAX_PAGES; // peor caso: un lote (aun de 1) toca el tope de páginas
+  const details = n; // cota: solo los adoptados piden GET /lines/{id}
+  const requestsFull = sharedListings + details;
   console.log(
-    `| ${n} | ${scanOnePage} | ${scanFull} | ${requestsFull} | ${fmt(ms(requestsFull, THROTTLE_MS))} | ${fmt(ms(requestsFull, 1500))} |`,
+    `| ${n} | ${sharedListings} | ${details} | ${requestsFull} | ${fmt(ms(requestsFull, THROTTLE_MS))} | ${fmt(ms(requestsFull, 1500))} |`,
   );
 }
 
 console.log("");
 console.log("Lectura:");
-console.log(`- Un lote de ${BATCH} intents en duda hace HASTA ${BATCH * MAX_PAGES} GET /lines + ${BATCH} de detalle`);
-console.log(`  = ${BATCH * MAX_PAGES + BATCH} requests, NO un escaneo compartido.`);
-console.log(`- Con el throttle default (${THROTTLE_MS} ms) ese lote tarda ~${fmt(ms(BATCH * MAX_PAGES + BATCH, THROTTLE_MS))} solo en espaciado;`);
-console.log(`  con 1500 ms (requisito del dev, NO verificado en el repo) ~${fmt(ms(BATCH * MAX_PAGES + BATCH, 1500))}.`);
-console.log(`- Si la línea buscada está en la página k, el scan corta en k: costo esperado = N × E[k].`);
-console.log("- Si se exigía un único escaneo compartido por tick: hoy NO existe (N scans independientes).");
+console.log(`- Un lote de ${BATCH} intents comparte UN snapshot perezoso: peor caso ${MAX_PAGES} GET /lines totales`);
+console.log(`  + ${BATCH} GET /lines/{id} de detalle = ${MAX_PAGES + BATCH} requests (antes: ${BATCH * MAX_PAGES + BATCH}).`);
+console.log(`- Con el throttle default (${THROTTLE_MS} ms) ese lote tarda ~${fmt(ms(MAX_PAGES + BATCH, THROTTLE_MS))} solo en espaciado;`);
+console.log(`  con 1500 ms (requisito del dev, NO verificado en el repo) ~${fmt(ms(MAX_PAGES + BATCH, 1500))}.`);
+console.log("- Las páginas se piden a demanda y se cachean dentro del TTL del snapshot; un ref hallado en la página k");
+console.log("  no pide páginas > k para ese ref, pero otro ref del mismo lote puede extender el snapshot hasta el tope.");
+console.log("- El scan online suelto (`createProviderOrder` sin lote) mantiene su scan propio; sin estado global compartido.");

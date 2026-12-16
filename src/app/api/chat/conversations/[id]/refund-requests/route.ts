@@ -1,8 +1,13 @@
 import { z } from "zod";
-import { INTERNAL_ERROR, VALIDATION_FAILED } from "../../../../../../lib/errors/codes";
-import { BusinessError, toProblemResponse } from "../../../../../../lib/errors/problem";
+import { VALIDATION_FAILED } from "../../../../../../lib/errors/codes";
+import { BusinessError } from "../../../../../../lib/errors/problem";
+import {
+  requestProblemResponse,
+  withRequestCorrelation,
+} from "../../../../../../lib/errors/route-response";
 import { withTransaction } from "../../../../../../lib/db/with-transaction";
 import { getSession } from "../../../../../../lib/session/get-session";
+import { requestIdsFromRequest } from "../../../../../../lib/errors/correlation";
 import { requestRefund } from "../../../../../../features/chat/application/request-refund";
 import { createPaymentRefundPort } from "../../../../../../features/chat/infra/payment-refund-adapter";
 import type { ChatViewer } from "../../../../../../features/chat/domain/types";
@@ -20,28 +25,24 @@ const refundBodySchema = z.object({
   guestWhatsapp: z.string().nullish(),
 });
 
-function problem(error: unknown): Response {
-  let response: Response;
-  if (error instanceof BusinessError) {
-    response = toProblemResponse(error, { instance: INSTANCE });
-  } else {
-    const unavailable = new BusinessError(INTERNAL_ERROR);
-    console.error("chat refund route failed", {
-      correlationId: unavailable.correlationId,
-      error,
-    });
-    response = toProblemResponse(unavailable, { instance: INSTANCE });
-  }
-  response.headers.set("cache-control", "no-store");
-  return response;
+function problem(error: unknown, request: Request): Response {
+  return requestProblemResponse({
+    error,
+    request,
+    instance: INSTANCE,
+    event: "chat.refund.failed",
+    headers: { "cache-control": "no-store" },
+  });
 }
 
-function invalidBody(): Response {
-  const response = toProblemResponse(new BusinessError(VALIDATION_FAILED), {
+function invalidBody(request: Request): Response {
+  return requestProblemResponse({
+    error: new BusinessError(VALIDATION_FAILED),
+    request,
     instance: INSTANCE,
+    event: "chat.refund.failed",
+    headers: { "cache-control": "no-store" },
   });
-  response.headers.set("cache-control", "no-store");
-  return response;
 }
 
 export async function POST(
@@ -52,11 +53,11 @@ export async function POST(
   try {
     raw = await req.json();
   } catch {
-    return invalidBody();
+    return invalidBody(req);
   }
 
   const parsed = refundBodySchema.safeParse(raw);
-  if (!parsed.success) return invalidBody();
+  if (!parsed.success) return invalidBody(req);
 
   try {
     const { id } = await context.params;
@@ -76,10 +77,14 @@ export async function POST(
         guestWhatsapp: parsed.data.guestWhatsapp,
         viewer,
         port: createPaymentRefundPort(client, createAntifraudOrderReleasePort()),
+        correlationId: requestIdsFromRequest(req).correlationId,
       }),
     );
-    return Response.json({ data }, { status: 200, headers: NO_STORE });
+    return withRequestCorrelation(
+      Response.json({ data }, { status: 200, headers: NO_STORE }),
+      req,
+    );
   } catch (error) {
-    return problem(error);
+    return problem(error, req);
   }
 }

@@ -1,6 +1,6 @@
 -- tabla: registration_ip_observations
 
--- generado de db/schema.sql (última migración 0029) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0035) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.registration_ip_observations (
     id uuid DEFAULT uuidv7() NOT NULL,
