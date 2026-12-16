@@ -71,9 +71,9 @@ Pedido literal (I2): "PASO 4 — CIERRE: deja el repo principal en integ/hardeni
 
 ## Tasks
 
-- T1 (S1,S2): sellar este documento y commitear el merge 1 (`feat/hardening-datos`) en `integ/hardening` con recibo completo 26/26 — inline — [ ] — commit: (pendiente)
-- T2 (S3,S4): merge 2 (`feat/hardening-observabilidad`) con renumeración 0035, unión de `package.json`, combinación de los 2 archivos de `src`, regeneración de `db/schema.sql`/índice, recibo en 27 gates, verificación 27/27 y commit — inline — [ ] — commit: (pendiente)
-- T3 (S5): cierre de la unidad: árbol limpio en `integ/hardening`, reporte completo al dev, documento aún abierto — inline — [ ] — commit: (n/a, sin cambios de código)
+- T1 (S1,S2): sellar este documento y commitear el merge 1 (`feat/hardening-datos`) en `integ/hardening` con recibo completo 26/26 — inline — [x] — commit: 7292fb6017cd9dc5d1e51e37b9ba560c86e46d8e
+- T2 (S3,S4): merge 2 (`feat/hardening-observabilidad`) con renumeración 0035, unión de `package.json`, combinación de los 2 archivos de `src`, regeneración de `db/schema.sql`/índice, recibo en 27 gates, verificación 27/27 y commit — inline — [x] — commit: 37a7758 (tree f0a197d73ff0e1108e6222b5554748d0f92fff4e)
+- T3 (S5): cierre de la unidad: árbol limpio en `integ/hardening`, reporte completo al dev, documento aún abierto — inline — [x] — commit: (n/a, actualización del doc commiteada aparte)
 
 ## Log
 
@@ -129,3 +129,23 @@ PASO 4 — CIERRE: deja el repo principal en integ/hardening, limpio, sin push, 
 REPORTA: caso del paso 0 (a/b/c), SHAs de los 2 merges, N/N gates de cada uno, lista final de migraciones (0031–0035), sha256 de db/schema.sql, conflictos resueltos (archivo y cómo), Paths finales del documento, desvíos, preguntas abiertas (máx. 3).
 
 L3 (2026-12-15 ~22:00, del asesor, sesión previa de análisis I1): análisis del gate y rutas de resolución: "`sdd-gate.mjs pre-commit` no tiene ninguna relajación para merges. Al commitear el merge 1, el diff trae `db/migrations/**`, `src/features/vemper/**`, `src/features/entrega/**`, `src/features/payments/**`, `src/app/api/**`, `src/lib/errors/**`… y exige que un documento ODD ABIERTO cubra cada path con `Paths:`. Los dos docs de hardening están cerrados (no cubren), `pagos-pago-tardio` (abierto/aprobado) cubre solo `admin + db/schema.sql + tests/admin`, y `limpieza-esquema` está `PENDIENTE` de aprobación. El log de bypass confirma que en merges anteriores esto se resolvió con... `--no-verify`". Opciones presentadas: "(a) abrir un documento ODD de integración (`odd/tasks/integ-hardening.md`, Estado: abierta, Paths que cubran lo traído, con tu aprobación sellada — es lo alineado con la constitución); o (b) tú ordenas explícitamente el bypass con motivo". Resto validado por el asesor y re-verificado en esta sesión: `Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf` vigente; BD `PLAYNEX_TEST_DB=playnex_integ_test node scripts/pg-test-db.mjs ensure` idempotente y permitida por la regex del kit (`playnex_*_test`); verify completo `PLAYNEX_TEST_DB=playnex_integ_test NEXT_PUBLIC_APP_URL=https://playnexstore.com npm run sdd:verify` (patrón exacto de la integración checkout-reanudar, L8 de su doc); rama obs trae `db/migrations/0031_hardening_observabilidad.sql` y `test:observabilidad-db` en su recibo (6 gates + 21 gatesSensibles = 27; main tiene 6+20); renumerar a `0035_hardening_observabilidad.sql` (git mv + referencias) no invalida el sello del doc ODD cerrado de observabilidad porque su `Paths:` nombra la migración solo como texto; el generador oficial es `node .cursor/scripts/db/schema-index.mjs` desde el dump (notas.md → `Fuente:`) y el gate `schema-index --check` valida contra él.
+
+L4 (2026-12-16): PASO 0 caso (a) confirmado: `integ/hardening` en `6b7dcbe`, `MERGE_HEAD=6eeef41e31291099941a580159959b7342d14df7`, 87 archivos stageados del merge 1 (`feat/hardening-datos`). Documento `odd/tasks/integ-hardening.md` creado y sellado (`sha256:506a4cdf2b73`, `Paths:` 210 entradas iniciales). `.env*` no abiertos.
+
+L5 (2026-12-16): **T1 ✅** Merge 1 commiteado: `7292fb6017cd9dc5d1e51e37b9ba560c86e46d8e` (`parents 6b7dcbe + 6eeef41`), verificación completa contra `playnex_integ_test`: **26/26 gates** (`6 gates + 20 gatesSensibles`, `sensible: true`). Recibo pegado:
+```
+=== RECIBO SDD ===
+tree 8a75dd931190239f7adc272dc224b913a38e9887
+head 6b7dcbec18e037137b4999a631f95c82d1ee3ca1
+```
+Nota guía de 400 líneas: 4221 líneas stageadas > 400; es un merge de integración de una rama completa ya aprobada, no se parte artificialmente.
+
+L6 (2026-12-16): **T2 ✅** Merge 2 commiteado: `37a7758` (`parents 7292fb6 + b3f3d98e6d259c6fb34e67f024fba585ec31f166`), verificación completa contra `playnex_integ_test`: **27/27 gates** (`6 gates + 21 gatesSensibles`, `sensible: true`). Recibo pegado:
+```
+=== RECIBO SDD ===
+tree f0a197d73ff0e1108e6222b5554748d0f92fff4e
+head 7292fb6017cd9dc5d1e51e37b9ba560c86e46d8e
+```
+Conflictos resueltos: `db/schema.sql` + 56 archivos de `.cursor/skills/database/schema/**` (se tomó el lado actual para desbloquear y se regeneraron desde la BD); `package.json` auto-merge = unión de scripts (keyring de datos + observabilidad); `src/features/admin/application/payment-config-reauth.ts` auto-merge = store persistente async (datos) + `getCorrelationId` (obs); `src/features/vemper/application/create-provider-order.ts` auto-merge = `reconcileScan` (datos) + `correlationId` (obs); `.cursor/sdd.receipt.json` auto-merge con 27 gates y `.cursor/scripts/sdd/receipt-config.test.mjs` verde. Migración obs renumerada con `git mv` `0031_hardening_observabilidad.sql` → `0035_hardening_observabilidad.sql`; referencias actualizadas: test renombrado `tests/observabilidad/db/audit-migration-0035.test.ts` (path y título), regex del `down` y mensaje de error de la migración; ODD cerrado de observabilidad sin editar. Migraciones en `playnex_integ_test`: 0001–0029 + 0031–0034 ya aplicadas; `0035_hardening_observabilidad.sql` aplicada con `node scripts/dbmate.mjs up` (wrapper test con `--no-dump-schema`). Dump regenerado con `dbmate dump` a `/tmp/schema-merged.sql`, copiado a `db/schema.sql` (sha256 `27c56dad6711d7ca5d20007d315460082f1846b97180f7c1dfd98fc32526c5b4`), índice regenerado con `node .cursor/scripts/db/schema-index.mjs` (55 objetos, `--check` verde). Desvío permitido: el primer commit fue rechazado por el hook porque `tests/observabilidad/db/audit-migration-0035.test.ts` (ruta nueva del rename) disparaba el patrón "operación destructiva de datos" y no estaba en `Paths:`; se amplió SOLO ese path en `Paths:` (211 entradas), sin tocar `## Specs`; se re-corrió `sdd:verify` completo (tercera corrida, sin flaky) y quedó 27/27. 4812 líneas stageadas > guía 400, merge de integración.
+
+L7 (2026-12-16): **T3 ✅** Cierre de la unidad: repo principal en `integ/hardening`, árbol limpio, HEAD `37a7758` + commit de esta actualización del doc; sin push; `main == origin/main == 6b7dcbe`; `Estado: abierta`. Tests flaky declarados no aparecieron en ninguna de las corridas (0 fallos).
