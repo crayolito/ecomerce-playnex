@@ -1,9 +1,11 @@
 import "server-only";
 import type { Pool, PoolClient } from "pg";
 import { getPool } from "../db/pool";
-import { INVALID_CREDENTIALS, RATE_LIMITED, VALIDATION_FAILED, type AccesoError } from "../errors/codes";
+import { INTERNAL_ERROR, INVALID_CREDENTIALS, RATE_LIMITED, VALIDATION_FAILED, type AccesoError } from "../errors/codes";
 import { newCorrelationId } from "../errors/correlation";
-import { checkLoginRateLimits, type Clock } from "../rate-limit/memory-rate-limit";
+import { checkLoginRateLimits, type Clock, type RateLimitResult } from "../rate-limit/memory-rate-limit";
+import { PostgresAttemptStore, type AttemptStore } from "./attempt-store";
+import { consumePersistentLoginLimits } from "./login-rate-limit";
 import { systemClock } from "../session/types";
 import { rotateSessionInTransaction } from "../session/rotate-session";
 import type { SessionCookieFlags } from "../session/cookie-options";
@@ -41,6 +43,13 @@ export type LoginDeps = {
   findUserByEmail?: (email: string, client: PoolClient | Pool) => Promise<UserRow | null>;
   auditLoginBlockedFn?: typeof insertAudit;
   auditFailureSink?: (event: LoginAuditFailureEvent) => void;
+  /** Doble del límite. En producción, si falta, se usa `PostgresAttemptStore` (sin memoria). */
+  checkRateLimit?: (input: {
+    ip: string;
+    emailNormalized: string;
+    clock?: Clock;
+  }) => Promise<RateLimitResult> | RateLimitResult;
+  attemptStore?: AttemptStore;
 };
 
 type UserRow = {
@@ -69,6 +78,24 @@ function defaultAuditFailureSink(event: LoginAuditFailureEvent): void {
   console.warn(JSON.stringify({ level: "security", ...event, at: new Date().toISOString() }));
 }
 
+async function applyLoginRateLimit(
+  input: { ip: string; emailNormalized: string; clock?: Clock },
+  deps: LoginDeps,
+  correlationId: string,
+): Promise<RateLimitResult | "unavailable"> {
+  try {
+    if (deps.checkRateLimit) return await deps.checkRateLimit(input);
+    if (deps.attemptStore || process.env.NODE_ENV === "production") {
+      const store = deps.attemptStore ?? new PostgresAttemptStore(deps.pool ?? getPool());
+      return await consumePersistentLoginLimits(store, input);
+    }
+    return checkLoginRateLimits(input);
+  } catch {
+    logSecurityEvent({ type: "login_rate_limit_unavailable", correlationId });
+    return "unavailable";
+  }
+}
+
 export async function login(input: LoginInput, deps: LoginDeps = {}): Promise<LoginResult> {
   const correlationId = newCorrelationId();
   const clock = deps.clock ?? systemClock;
@@ -79,7 +106,13 @@ export async function login(input: LoginInput, deps: LoginDeps = {}): Promise<Lo
 
   const emailNorm = normalizeEmail(parsed.data.email);
   const ip = input.ip?.trim() || "0.0.0.0";
-  const rate = checkLoginRateLimits({ ip, emailNormalized: emailNorm, clock });
+  const rate = await applyLoginRateLimit({ ip, emailNormalized: emailNorm, clock }, deps, correlationId);
+  if (rate === "unavailable") {
+    return {
+      ok: false,
+      error: { code: INTERNAL_ERROR, correlationId, detail: "No pudimos comprobar el límite de intentos" },
+    };
+  }
   if (!rate.allowed) {
     logSecurityEvent({ type: "login_rate_limited", correlationId, ip, code: RATE_LIMITED });
     return { ok: false, error: { code: RATE_LIMITED, correlationId, retryAfterSec: rate.retryAfterSec, detail: "Demasiados intentos" } };
