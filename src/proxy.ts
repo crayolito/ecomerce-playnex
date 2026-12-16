@@ -25,6 +25,7 @@ import {
   shouldEmitCsp,
   type DocumentCsp,
 } from "./lib/security/csp";
+import { canonicalHostRedirectUrl } from "./lib/security/canonical-host";
 import { applyDefaultReferrer } from "./lib/security/security-headers";
 
 /**
@@ -138,6 +139,16 @@ export function proxy(request: NextRequest) {
     development: process.env.NODE_ENV === "development",
     frameAncestors: isPreviewPath(pathname) ? "'self'" : "'none'",
   });
+  const canonicalUrl = canonicalHostRedirectUrl({
+    host: request.headers.get("host") ?? request.nextUrl.hostname,
+    pathname,
+    search: request.nextUrl.search,
+    appUrl: process.env.NEXT_PUBLIC_APP_URL,
+  });
+  if (canonicalUrl) {
+    const response = NextResponse.redirect(canonicalUrl, 308);
+    return withDocumentCsp(withCorrelation(response, ids), pathname, csp);
+  }
   if (csp.mode === "enforce" && csp.header && csp.nonce) {
     requestHeaders.set("x-nonce", csp.nonce);
     requestHeaders.set(CSP_ENFORCE_HEADER, csp.header.value);
