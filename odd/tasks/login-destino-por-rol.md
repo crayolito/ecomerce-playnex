@@ -3,7 +3,7 @@
 Objetivo: que el login por correo/contraseña mande al admin a `/admin` (si la puerta admin lo permite) y a cliente/revendedor a `/cuenta`, conservando `?next=` seguro y el flujo de la puerta. Branch: `feat/login-destino-por-rol` · Entrega: commit de unidad en la rama · Runner: `node --test` focal + `npm run sdd:verify`.
 
 Paths: src/features/auth-pages/actions/auth-core.ts, src/features/auth-pages/actions/auth-actions.ts, src/features/auth-pages/components/login-form.tsx, src/features/auth-pages/lib/post-login-target.ts, src/app/(admin)/admin/layout.tsx, tests/cuenta/auth-actions.test.ts, tests/admin/authz-matrix.test.ts, odd/tasks/login-destino-por-rol.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-16 sha256:3e16619a07f3 (sellado por agente; dev dijo: "Sí, aplicá el redireccionamiento por rol (admin → /admin; cliente y revendedor → /cuenta)")
 
@@ -66,3 +66,5 @@ test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run 
 test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
 escrito /root/proyectos/ecommerce/.sdd/receipt.json
 ==================
+
+- **L5** — Integración a `main` y deploy #8 (2026-12-16, UTC): simulación `git merge-tree --write-tree --messages main feat/login-destino-por-rol` limpia (0 conflictos; base `4a0f543`). Merge `--no-ff --no-commit` en `main` y verificación completa contra BD nueva y limpia `playnex_loginrol_merge_test` (cluster `playnex-local-test`): **27/27 gates** (`6 gates + 21 gatesSensibles`, `sensible: true`), recibo `tree f231303abe07c8fa689d62ec21c629be173cda30`, `head 4a0f543e51d39c1230a6a614f53008534bdf1f40`. Commit de merge: `ce1682389c5da35ac3a628a44529d3f00e74897b` (`parents 4a0f543 + 28c9769`). Push `4a0f543..ce16823` a `origin/main`; Dokploy no creó deployment por autoDeploy en 3 minutos, se disparó `application-deploy` UNA vez: deployment `pB5yxpZiBiA7aCvZQAkAI` `done` (17:19:30Z → 17:22:45Z, `errorMessage: null`) con `description: Commit: ce1682389c5da35ac3a628a44529d3f00e74897b`. Rollback preparado: imagen actual de `4a0f543` (`sha256:ec4ee6e8f060…`) etiquetada `playnexstore-web-jomfk5:rollback-4a0f543`; deployment previo `HsC6qeoEosQuhUJ8_lso7` (`done`, `4a0f543`). Verificación post-deploy: contenedor `running`, `RestartCount` 0, imagen nueva `sha256:0d8260bd5e2a…`; logs de 10 min sin `"level":"error"` (0) ni errores DB/crash; ticks `ok:true` (`email-tick` ×1, `fraud-tick` ×5, `fulfillment-tick` ×5, `pagos-tick` ×2), `ok:false` 0; `GET /` 200, `/login` 200, `/soporte` 200, `/admin` 404 (puerta); `x-correlation-id` presente; `POST /api/internal/jobs/email-tick` sin bearer 401 `application/problem+json`. Pendiente: pruebas manuales del dev en celular (cliente/reseller → `/cuenta`, admin con cookie de puerta → `/admin`, admin sin cookie → `/cuenta`, contraseña mala, `next` seguro). `Estado: cerrada`.
