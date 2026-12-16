@@ -6,6 +6,8 @@ import { useId, useState, type FocusEvent, type FormEvent } from "react";
 import type { AuthUiPreviewState } from "../../../../data/auth-pages.types";
 import type { ActionErrorShape } from "@/lib/errors/action-error";
 import { WordMark } from "@/components/word-mark";
+import { useTurnstileChallenge } from "@/components/turnstile";
+import { TurnstileSlot } from "../../cuenta/components/turnstile-slot";
 import { loginAction } from "../actions/auth-actions";
 import { authActionMessage, fieldServerError } from "../lib/action-error-message";
 import { getDeviceFingerprint } from "../lib/device-fingerprint";
@@ -17,6 +19,7 @@ import { PasswordInput } from "./password-input";
 type LoginFormProps = {
   preview: AuthUiPreviewState;
   nextPath?: string;
+  turnstileSiteKey?: string | null;
 };
 
 function SpinnerIcon({ className }: { className?: string }) {
@@ -47,13 +50,20 @@ function SpinnerIcon({ className }: { className?: string }) {
   );
 }
 
-export function LoginForm({ preview, nextPath }: LoginFormProps) {
+export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginFormProps) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [touched, setTouched] = useState({ email: false, password: false });
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState<ActionErrorShape | null>(null);
+  const {
+    token: turnstileToken,
+    setTokenFromWidget,
+    resetKey: turnstileResetKey,
+    resetAfterResponse: resetCaptchaAfterResponse,
+    resetAfterNetworkError: resetCaptchaAfterNetworkError,
+  } = useTurnstileChallenge();
 
   const emailId = useId();
   const passwordId = useId();
@@ -64,6 +74,8 @@ export function LoginForm({ preview, nextPath }: LoginFormProps) {
   const emailEmpty = email.trim() === "";
   const passwordEmpty = password.trim() === "";
   const requiredEmpty = emailEmpty || passwordEmpty;
+  const captchaRequired = Boolean(turnstileSiteKey);
+  const turnstileEmpty = turnstileToken.trim() === "";
 
   const serverEmailError = fieldServerError(actionError, "email");
   const serverPasswordError = fieldServerError(actionError, "password");
@@ -73,17 +85,19 @@ export function LoginForm({ preview, nextPath }: LoginFormProps) {
   const passwordFieldError =
     preview.showFieldError || (touched.password && passwordEmpty) || serverPasswordError !== null;
 
+  const serverCaptchaError = fieldServerError(actionError, "turnstileToken");
   const isLoading = preview.showLoading || pending;
-  const submitDisabled = requiredEmpty || isLoading;
+  const submitDisabled = requiredEmpty || isLoading || (captchaRequired && turnstileEmpty);
   const showSubmitError = preview.showSubmitError || actionError !== null;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setTouched({ email: true, password: true });
     setActionError(null);
-    if (requiredEmpty || pending) return;
+    if (requiredEmpty || pending || (captchaRequired && turnstileEmpty)) return;
 
     setPending(true);
+    let receivedResponse = false;
     try {
       const deviceFingerprint = await getDeviceFingerprint();
       const result = await loginAction({
@@ -91,7 +105,9 @@ export function LoginForm({ preview, nextPath }: LoginFormProps) {
         password,
         deviceFingerprint,
         nextPath: nextPath ?? null,
+        turnstileToken: captchaRequired ? turnstileToken.trim() : null,
       });
+      receivedResponse = true;
       if (!result.ok) {
         setActionError(result);
         return;
@@ -104,6 +120,10 @@ export function LoginForm({ preview, nextPath }: LoginFormProps) {
         error: { code: "NETWORK_ERROR", correlationId: "" },
       });
     } finally {
+      if (captchaRequired) {
+        if (receivedResponse) resetCaptchaAfterResponse();
+        else resetCaptchaAfterNetworkError();
+      }
       setPending(false);
     }
   }
@@ -236,6 +256,17 @@ export function LoginForm({ preview, nextPath }: LoginFormProps) {
               </p>
             ) : null}
           </div>
+
+          {captchaRequired ? (
+            <TurnstileSlot
+              siteKey={turnstileSiteKey}
+              onToken={setTokenFromWidget}
+              resetKey={turnstileResetKey}
+              showError={serverCaptchaError !== null}
+              errorId="login-captcha-error"
+              description="Completá el captcha para entrar."
+            />
+          ) : null}
 
           {showSubmitError ? (
             <p

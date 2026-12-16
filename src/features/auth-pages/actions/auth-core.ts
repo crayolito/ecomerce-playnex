@@ -1,7 +1,8 @@
 import { z } from "zod";
 import type { Pool } from "pg";
 import { login, type LoginResult } from "../../../lib/auth/login";
-import { VALIDATION_FAILED } from "../../../lib/errors/codes";import type { ActionErrorShape } from "../../../lib/errors/action-error";
+import { CAPTCHA_FAILED, CONFIG_MISSING, VALIDATION_FAILED } from "../../../lib/errors/codes";
+import type { ActionErrorShape } from "../../../lib/errors/action-error";
 import { toActionError } from "../../../lib/errors/action-error";
 import { BusinessError } from "../../../lib/errors/problem";
 import { newCorrelationId } from "../../../lib/errors/correlation";
@@ -9,6 +10,12 @@ import { revokeSession } from "../../../lib/session/revoke-session";
 import type { assertLoginAllowed } from "../../antifraud/application/assert-login-allowed";
 import { toAccesoError } from "../../cuenta/lib/errors";
 import { registerUser, type RegisterUserResult } from "../../cuenta/application/register-user";
+import { logEvent } from "../../../lib/log/app-log";
+import {
+  decideLoginCaptcha,
+  verifyLoginCaptcha,
+  type LoginCaptchaEnv,
+} from "../../checkout/lib/turnstile/login-mode";
 import { resolvePostLoginTarget } from "../lib/post-login-target";
 
 /**
@@ -48,6 +55,9 @@ export type LoginActionDeps = {
   fingerprintHeader?: string | null;
   /** `true` si la zona admin es accesible en este request (puerta apagada o cookie válida). */
   canViewAdminArea?: () => Promise<boolean> | boolean;
+  /** Env de esta petición. Sin cachear el modo ni el puerto. */
+  env?: LoginCaptchaEnv;
+  verifyCaptcha?: (input: { token: string; remoteIp: string | null }) => Promise<void>;
 };
 
 async function safeCanViewAdminArea(
@@ -67,13 +77,42 @@ async function safeCanViewAdminArea(
  * inválida y nunca deja cookie escrita.
  */
 export async function runLoginAction(
-  input: { email: string; password: string; nextPath?: string | null },
+  input: { email: string; password: string; nextPath?: string | null; turnstileToken?: string | null },
   deps: LoginActionDeps,
 ): Promise<LoginActionResult> {
   const ip = await safeIp(deps.resolveIp);
   const fingerprintHeader = deps.fingerprintHeader ?? null;
   const loginFn = deps.loginFn ?? login;
   const revoke = deps.revokeSessionFn ?? revokeSession;
+  const captcha = decideLoginCaptcha(deps.env ?? process.env);
+  if (captcha.status === "skip" && captcha.reason === "off") {
+    logEvent("warn", "turnstile.login_mode_off", {});
+  }
+  if (captcha.status === "misconfigured") {
+    logEvent("error", "turnstile.login_config_missing", { variables: captcha.missing.join(",") });
+    return toActionError(toAccesoError(new BusinessError(CONFIG_MISSING)));
+  }
+  if (captcha.status === "required") {
+    const token = input.turnstileToken?.trim() ?? "";
+    if (!token || token.length > 2048) {
+      return toActionError(
+        toAccesoError(
+          new BusinessError(VALIDATION_FAILED, undefined, newCorrelationId(), {
+            turnstileToken: ["required"],
+          }),
+        ),
+      );
+    }
+    try {
+      if (deps.verifyCaptcha) await deps.verifyCaptcha({ token, remoteIp: ip });
+      else await verifyLoginCaptcha(deps.env ?? process.env, { token, remoteIp: ip });
+    } catch (error) {
+      logEvent("warn", "captcha_failed", { flow: "login" });
+      const mapped = businessFailure(error);
+      if (mapped) return mapped;
+      return toActionError(toAccesoError(new BusinessError(CAPTCHA_FAILED)));
+    }
+  }
 
   try {
     await deps.assertLoginAllowedFn(deps.db, { userId: null, ip, fingerprintHeader });

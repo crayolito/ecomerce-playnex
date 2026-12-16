@@ -45,10 +45,16 @@ export async function loginAction(input: {
   password: string;
   deviceFingerprint?: string;
   nextPath?: string | null;
+  turnstileToken?: string | null;
 }): Promise<LoginActionResult> {
   const ctx = await requestContext();
   return runLoginAction(
-    { email: input.email, password: input.password, nextPath: input.nextPath ?? null },
+    {
+      email: input.email,
+      password: input.password,
+      nextPath: input.nextPath ?? null,
+      turnstileToken: input.turnstileToken,
+    },
     {
       resolveIp: async () => ctx.ip,
       fingerprintHeader: ctx.fingerprintHeader ?? input.deviceFingerprint ?? null,

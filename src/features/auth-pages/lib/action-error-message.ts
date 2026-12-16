@@ -13,6 +13,7 @@ const MESSAGES: Record<string, string> = {
   CURRENT_PASSWORD_INVALID: "La contraseña actual no es correcta.",
   TOKEN_INVALID: "El enlace es inválido o ya venció. Pedí uno nuevo.",
   CAPTCHA_FAILED: "No pudimos verificar el captcha. Intentá de nuevo.",
+  CONFIG_MISSING: "El inicio de sesión no está disponible porque falta configurar el captcha.",
   ACCESS_NOT_ALLOWED: "No podemos procesar la solicitud desde esta conexión.",
   FORBIDDEN: "No tenés permiso para esta acción.",
   RESOURCE_NOT_FOUND: "No encontramos lo que buscabas.",

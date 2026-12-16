@@ -1,10 +1,12 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 import {
   authPagesMocks,
   resolveAuthUiPreviewState,
 } from "../../../../data/auth-pages";
 import { AuthLayout } from "@/features/auth-pages/components/auth-layout";
 import { LoginForm } from "@/features/auth-pages/components/login-form";
+import { decideLoginCaptcha } from "@/features/checkout/lib/turnstile/login-mode";
 import { MarketingPanel } from "@/features/auth-pages/components/marketing-panel";
 
 type LoginPageProps = {
@@ -25,6 +27,8 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
 
 async function LoginPageBody({ searchParams }: LoginPageProps) {
   const params = await searchParams;
+  await connection();
+  const captcha = decideLoginCaptcha(process.env);
   const preview = resolveAuthUiPreviewState(
     params.error,
     authPagesMocks.forceFlags,
@@ -38,7 +42,13 @@ async function LoginPageBody({ searchParams }: LoginPageProps) {
           autoplayMs={authPagesMocks.marketingAutoplayMs}
         />
       }
-      panel={<LoginForm preview={preview} nextPath={params.next} />}
+      panel={
+        <LoginForm
+          preview={preview}
+          nextPath={params.next}
+          turnstileSiteKey={captcha.status === "required" ? captcha.siteKey : null}
+        />
+      }
     />
   );
 }

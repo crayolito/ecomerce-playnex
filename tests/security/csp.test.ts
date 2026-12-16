@@ -142,7 +142,10 @@ test("el proxy en report-only no pone CSP en el request; enforce sí, y off no e
     assert.equal(Buffer.from(firstNonce ?? "", "base64").length, 16);
     assert.notEqual(firstNonce, secondNonce);
     assert.equal(first.headers.get(CSP_REPORT_ONLY_HEADER), null);
-    assert.match(first.headers.get(CSP_ENFORCE_HEADER) ?? "", new RegExp(`'nonce-${firstNonce}'`));
+    assert.equal(
+      (first.headers.get(CSP_ENFORCE_HEADER) ?? "").includes(`'nonce-${firstNonce}'`),
+      true,
+    );
     assert.match(first.headers.get(CSP_ENFORCE_HEADER) ?? "", /'strict-dynamic'/);
     assert.equal(
       first.headers.get("x-middleware-request-content-security-policy"),

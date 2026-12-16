@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import type { LoginInput, LoginResult } from "../../src/lib/auth/login";
 import type { SessionDTO } from "../../src/lib/session/types";
-import { ACCESS_NOT_ALLOWED, INVALID_CREDENTIALS, VALIDATION_FAILED } from "../../src/lib/errors/codes";
+import { ACCESS_NOT_ALLOWED, CAPTCHA_FAILED, CONFIG_MISSING, INVALID_CREDENTIALS, VALIDATION_FAILED } from "../../src/lib/errors/codes";
 import { BusinessError } from "../../src/lib/errors/problem";
 import {
   RegisterInputSchema,
@@ -14,8 +14,10 @@ import {
   runLogoutAction,
   runRegisterAction,
   type LoginActionDeps,
+  type LoginActionResult,
   type RegisterActionDeps,
 } from "../../src/features/auth-pages/actions/auth-core";
+import { decideLoginCaptcha } from "../../src/features/checkout/lib/turnstile/login-mode";
 
 /**
  * U-auth: el núcleo de las Server Actions se prueba sin Next ni red inyectando
@@ -78,6 +80,7 @@ function baseDeps(overrides: Partial<LoginActionDeps> = {}): { deps: LoginAction
       else rec.postChecks.push({ userId: input.userId, ip: input.ip });
     },
     db: unusedPool(),
+    env: { NODE_ENV: "test" },
     ...overrides,
   };
   return { deps, rec };
@@ -353,4 +356,157 @@ test("AC-A3/R14: ni las actions ni los forms parsean x-forwarded-for", () => {
     const source = readFileSync(join(root, file), "utf8");
     assert.equal(source.includes("x-forwarded-for"), false, `${file} no debe leer x-forwarded-for`);
   }
+});
+
+const SITE = "playnex-site-key";
+const SECRET = "playnex-secret-key";
+const TEST_SITE = "1x00000000000000000000AA";
+const TEST_SECRET = "1x0000000000000000000000000000000AA";
+
+function failure(result: LoginActionResult) {
+  assert.equal(result.ok, false);
+  if (result.ok) throw new Error("expected failure");
+  return result.error;
+}
+
+test("Turnstile login: desarrollo sin claves entra; producción sin claves falla cerrado", async () => {
+  const dev = baseDeps({ env: { NODE_ENV: "development" } });
+  const devResult = await runLoginAction({ email: "user@example.com", password: "secreta123" }, dev.deps);
+  assert.equal(devResult.ok, true);
+  assert.equal(dev.rec.loginInputs.length, 1);
+
+  const prod = baseDeps({ env: { NODE_ENV: "production", TURNSTILE_LOGIN_MODE: "enforce" } });
+  const lines: string[] = [];
+  const original = console.error;
+  console.error = (line?: unknown) => {
+    lines.push(String(line));
+  };
+  try {
+    const result = await runLoginAction({ email: "user@example.com", password: "secreta123" }, prod.deps);
+    const error = failure(result);
+    assert.equal(error.code, CONFIG_MISSING);
+    assert.equal(prod.rec.loginInputs.length, 0);
+    assert.equal(prod.rec.setCookies.length, 0);
+    assert.equal(prod.rec.preChecks.length, 0);
+    assert.match(lines.join("\n"), /TURNSTILE_SITE_KEY/);
+    assert.match(lines.join("\n"), /TURNSTILE_SECRET_KEY/);
+    assert.equal(lines.join("\n").includes("secreta123"), false);
+  } finally {
+    console.error = original;
+  }
+});
+
+test("Turnstile login: interruptor off no exige captcha y deja warn; claves de prueba no sirven en producción", async () => {
+  const lines: string[] = [];
+  const original = console.warn;
+  console.warn = (line?: unknown) => {
+    lines.push(String(line));
+  };
+  try {
+    const off = baseDeps({
+      env: { NODE_ENV: "production", TURNSTILE_LOGIN_MODE: "off" },
+    });
+    const result = await runLoginAction({ email: "user@example.com", password: "secreta123" }, off.deps);
+    assert.equal(result.ok, true);
+    assert.match(lines.join("\n"), /turnstile\.login_mode_off/);
+  } finally {
+    console.warn = original;
+  }
+
+  assert.equal(
+    decideLoginCaptcha({
+      NODE_ENV: "production",
+      TURNSTILE_SITE_KEY: TEST_SITE,
+      TURNSTILE_SECRET_KEY: TEST_SECRET,
+    }).status,
+    "misconfigured",
+  );
+  assert.equal(decideLoginCaptcha({ NODE_ENV: "test", TURNSTILE_LOGIN_MODE: "maybe" }).status, "skip");
+});
+
+test("Turnstile login: token ausente o inválido no crea sesión ni llega a credenciales", async () => {
+  const env = { NODE_ENV: "production", TURNSTILE_SITE_KEY: SITE, TURNSTILE_SECRET_KEY: SECRET };
+  const missing = baseDeps({ env });
+  const missingResult = await runLoginAction(
+    { email: "user@example.com", password: "secreta123", turnstileToken: "  " },
+    missing.deps,
+  );
+  const missingError = failure(missingResult);
+  assert.equal(missingError.code, VALIDATION_FAILED);
+  assert.deepEqual(missingError.fields?.turnstileToken, ["required"]);
+  assert.equal(missing.rec.loginInputs.length, 0);
+
+  const calls: string[] = [];
+  const invalid = baseDeps({
+    env,
+    verifyCaptcha: async () => {
+      calls.push("verify");
+      throw new BusinessError(CAPTCHA_FAILED);
+    },
+    loginFn: async (input) => {
+      calls.push("login");
+      return okLogin("user-1");
+    },
+  });
+  const warnLines: string[] = [];
+  const original = console.warn;
+  console.warn = (line?: unknown) => {
+    warnLines.push(String(line));
+  };
+  try {
+    const result = await runLoginAction(
+      { email: "user@example.com", password: "secreta123", turnstileToken: "super-token-value" },
+      invalid.deps,
+    );
+    assert.equal(failure(result).code, CAPTCHA_FAILED);
+    assert.deepEqual(calls, ["verify"]);
+    assert.equal(invalid.rec.setCookies.length, 0);
+    assert.equal(invalid.rec.preChecks.length, 0);
+    assert.equal(warnLines.join("\n").includes("super-token-value"), false);
+    assert.equal(warnLines.join("\n").includes("secreta123"), false);
+  } finally {
+    console.warn = original;
+  }
+
+  const network = baseDeps({
+    env,
+    verifyCaptcha: async () => {
+      throw new Error("network down");
+    },
+  });
+  const networkResult = await runLoginAction(
+    { email: "user@example.com", password: "secreta123", turnstileToken: "token-ok" },
+    network.deps,
+  );
+  assert.equal(failure(networkResult).code, CAPTCHA_FAILED);
+  assert.equal(network.rec.loginInputs.length, 0);
+});
+
+test("Turnstile login: token válido corre antes que el login", async () => {
+  const calls: string[] = [];
+  const { deps } = baseDeps({
+    env: { NODE_ENV: "production", TURNSTILE_SITE_KEY: SITE, TURNSTILE_SECRET_KEY: SECRET },
+    verifyCaptcha: async ({ token, remoteIp }) => {
+      calls.push(`verify:${token}:${remoteIp}`);
+    },
+    loginFn: async (input) => {
+      calls.push("login");
+      return okLogin(input.email);
+    },
+  });
+  const result = await runLoginAction(
+    { email: "user@example.com", password: "secreta123", turnstileToken: "token-ok" },
+    deps,
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls, ["verify:token-ok:203.0.113.7", "login"]);
+});
+
+test("login muestra el widget solo con site key y la página lo resuelve en el request", () => {
+  const page = readFileSync(join(root, "src/app/(auth)/login/page.tsx"), "utf8");
+  const form = readFileSync(join(root, "src/features/auth-pages/components/login-form.tsx"), "utf8");
+  assert.match(page, /await connection\(\)/);
+  assert.match(page, /decideLoginCaptcha\(process\.env\)/);
+  assert.match(form, /captchaRequired && turnstileEmpty/);
+  assert.match(form, /captchaRequired \? \(/);
 });
