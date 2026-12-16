@@ -37,7 +37,7 @@ test("U-18 proxy: preview headers antes de no-store y matcher literal", () => {
   assert.match(PROXY, /export function isPreviewPath/);
   assert.match(
     PROXY,
-    /if \(isPreviewPath\(pathname\)\) \{[\s\S]*"Cache-Control", "no-store"[\s\S]*"Referrer-Policy", "no-referrer"[\s\S]*"X-Robots-Tag", "noindex"[\s\S]*return withDocumentCsp\(response, pathname\);[\s\S]*\}/,
+    /if \(isPreviewPath\(pathname\)\) \{[\s\S]*"Cache-Control", "no-store"[\s\S]*"Referrer-Policy", "no-referrer"[\s\S]*"X-Robots-Tag", "noindex"[\s\S]*return withDocumentCsp\(response, pathname, csp\);[\s\S]*\}/,
   );
   assert.match(PROXY, /frameAncestors: isPreviewPath\(pathname\) \? "'self'" : "'none'"/);
   assert.doesNotMatch(PROXY, /"Content-Security-Policy", "frame-ancestors 'self'"/);

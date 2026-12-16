@@ -18,7 +18,13 @@ import {
   resolveCorrelationId,
   type RequestIds,
 } from "./lib/errors/correlation";
-import { applyDocumentCsp, shouldEmitCsp } from "./lib/security/csp";
+import {
+  CSP_ENFORCE_HEADER,
+  decideDocumentCsp,
+  resolveCspMode,
+  shouldEmitCsp,
+  type DocumentCsp,
+} from "./lib/security/csp";
 import { applyDefaultReferrer } from "./lib/security/security-headers";
 
 /**
@@ -86,14 +92,15 @@ function withCorrelation(response: NextResponse, ids: RequestIds): NextResponse 
 }
 
 /**
- * CSP de documento en report-only. No reemplaza el matcher de observabilidad:
- * la API sigue entrando para correlación, pero no es un documento y no lleva CSP.
+ * Una sola cabecera CSP por respuesta. En report-only no se copia al request:
+ * Next leería ese header para poner nonces y el HTML dejaría de poder ser estático.
  */
-function withDocumentCsp(response: NextResponse, pathname: string): NextResponse {
-  applyDocumentCsp(response.headers, pathname, {
-    development: process.env.NODE_ENV === "development",
-    frameAncestors: isPreviewPath(pathname) ? "'self'" : "'none'",
-  });
+function withDocumentCsp(
+  response: NextResponse,
+  pathname: string,
+  csp: DocumentCsp,
+): NextResponse {
+  if (csp.header) response.headers.set(csp.header.name, csp.header.value);
   applyDefaultReferrer(response.headers, shouldEmitCsp(pathname));
   return response;
 }
@@ -125,6 +132,16 @@ function warnAdminGateDisabled(): void {
 export function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const { headers: requestHeaders, ids } = withRequestIds(request);
+  const csp = decideDocumentCsp({
+    mode: resolveCspMode(process.env.CSP_MODE),
+    pathname,
+    development: process.env.NODE_ENV === "development",
+    frameAncestors: isPreviewPath(pathname) ? "'self'" : "'none'",
+  });
+  if (csp.mode === "enforce" && csp.header && csp.nonce) {
+    requestHeaders.set("x-nonce", csp.nonce);
+    requestHeaders.set(CSP_ENFORCE_HEADER, csp.header.value);
+  }
   const adminGateSecret = readAdminGateSecret(process.env);
 
   if (isAdminGateEntryPath(pathname)) {
@@ -133,6 +150,7 @@ export function proxy(request: NextRequest) {
       return withDocumentCsp(
         withCorrelation(NextResponse.next({ request: { headers: requestHeaders } }), ids),
         pathname,
+        csp,
       );
     }
     const method = request.method.toUpperCase();
@@ -153,9 +171,9 @@ export function proxy(request: NextRequest) {
       response.headers.set("Cache-Control", "no-store");
       response.headers.set("Referrer-Policy", "no-referrer");
       response.headers.set("X-Robots-Tag", "noindex");
-      return withDocumentCsp(withCorrelation(response, ids), pathname);
+      return withDocumentCsp(withCorrelation(response, ids), pathname, csp);
     }
-    return withDocumentCsp(adminGateNotFoundResponse(request, requestHeaders, ids), pathname);
+    return withDocumentCsp(adminGateNotFoundResponse(request, requestHeaders, ids), pathname, csp);
   }
 
   if (isAdminAreaPath(pathname)) {
@@ -167,7 +185,7 @@ export function proxy(request: NextRequest) {
         adminGateSecret,
       )
     ) {
-      return withDocumentCsp(adminGateNotFoundResponse(request, requestHeaders, ids), pathname);
+      return withDocumentCsp(adminGateNotFoundResponse(request, requestHeaders, ids), pathname, csp);
     }
   }
 
@@ -177,15 +195,15 @@ export function proxy(request: NextRequest) {
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("Referrer-Policy", "no-referrer");
     response.headers.set("X-Robots-Tag", "noindex");
-    return withDocumentCsp(response, pathname);
+    return withDocumentCsp(response, pathname, csp);
   }
-  if (!isNoStorePath(pathname)) return withDocumentCsp(response, pathname);
+  if (!isNoStorePath(pathname)) return withDocumentCsp(response, pathname, csp);
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
   if (isNoIndexPath(pathname)) {
     response.headers.set("X-Robots-Tag", "noindex");
   }
-  return withDocumentCsp(response, pathname);
+  return withDocumentCsp(response, pathname, csp);
 }
 
 export const config = {
