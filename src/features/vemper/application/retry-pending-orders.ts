@@ -7,6 +7,7 @@ import {
 } from "../data/provider-orders";
 import { createProviderOrder, type CreateProviderOrderDeps } from "./create-provider-order";
 import { reconcileProviderOrder, type ReconcileResult } from "./reconcile-provider-order";
+import { createReconcileScanner } from "./reconcile-scan-cache";
 import type { WorkClient } from "../ports/work-client";
 
 /**
@@ -24,6 +25,8 @@ export type RetryDeps = {
   now?: () => number;
   correlationId: string;
   limit?: number;
+  /** TTL del snapshot compartido de scan (`ms`); por defecto el del scanner. */
+  reconcileScanTtlMs?: number;
 };
 
 export type RetryBatchResult = {
@@ -40,7 +43,8 @@ export const RETRY_BATCH_LIMIT = 50;
 
 export async function retryPendingOrders(deps: RetryDeps): Promise<RetryBatchResult> {
   const provider = deps.provider ?? "zonamovie";
-  const nowMs = deps.now?.() ?? Date.now();
+  const clock = deps.now ?? Date.now;
+  const nowMs = clock();
   const limit = Math.min(RETRY_BATCH_LIMIT, Math.max(1, deps.limit ?? RETRY_BATCH_LIMIT));
 
   const ids = await claimDueForRetry(deps.db, provider, { limit, now: new Date(nowMs) });
@@ -54,12 +58,20 @@ export async function retryPendingOrders(deps: RetryDeps): Promise<RetryBatchRes
     skipped: 0,
   };
 
+  const reconcileScan =
+    deps.client.kind === "zonamovie"
+      ? createReconcileScanner(deps.client.client, {
+          now: clock,
+          ...(deps.reconcileScanTtlMs === undefined ? {} : { ttlMs: deps.reconcileScanTtlMs }),
+        })
+      : undefined;
   const createDeps: CreateProviderOrderDeps = {
     db: deps.db,
     client: deps.client,
     provider,
     now: () => nowMs,
     correlationId: deps.correlationId,
+    ...(reconcileScan ? { reconcileScan } : {}),
   };
 
   for (const id of ids) {

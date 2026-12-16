@@ -1,8 +1,9 @@
 /**
- * Infra de datos del `purge-tick`: invoca las 4 funciones SQL de retención tal
- * cual (0002 / 0010 / 0007 / 0017). No duplica el `DELETE` en TS y no edita las
- * funciones (spec §7). Cada función corre en su **propia** transacción con
- * `SET LOCAL statement_timeout` acotado al remanente del presupuesto.
+ * Infra de datos del `purge-tick`: invoca las 5 funciones SQL de retención tal
+ * cual (0002 / 0010 / 0007 / 0017 / 0034). No duplica el `DELETE` en TS y no
+ * edita las funciones (spec §7). Cada función corre en su **propia**
+ * transacción con `SET LOCAL statement_timeout` acotado al remanente del
+ * presupuesto.
  */
 export type PurgeQueryable = {
   query(
@@ -23,6 +24,8 @@ export const PURGE_FUNCTIONS = [
   // 0017: el cuerpo del webhook ya no se guarda, pero la fila (hash + resumen)
   // tampoco tiene por qué vivir para siempre: misma ventana de 90 días.
   { fn: "purge_webhook_events", key: "webhookEvents" },
+  // 0034: fallos de autenticación (lockout persistente) con retención fija 24 h.
+  { fn: "purge_expired_auth_attempts", key: "authAttempts" },
 ] as const;
 
 export type PurgeCounters = {
@@ -30,6 +33,7 @@ export type PurgeCounters = {
   userTokens: number | null;
   guestContact: number | null;
   webhookEvents: number | null;
+  authAttempts: number | null;
 };
 
 export type PurgeRunData = PurgeCounters & {
@@ -63,6 +67,7 @@ export async function runRetentionPurge(input: {
     userTokens: null,
     guestContact: null,
     webhookEvents: null,
+    authAttempts: null,
     skippedFunctions: [],
     durationMs: 0,
     correlationId: input.correlationId,

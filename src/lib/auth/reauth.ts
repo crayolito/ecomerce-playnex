@@ -6,6 +6,10 @@ import {
   VALIDATION_FAILED,
 } from "../errors/codes";
 import { BusinessError } from "../errors/problem";
+import {
+  PostgresAttemptStore,
+  hashAttemptKey,
+} from "./attempt-store";
 
 /**
  * Re-autenticación fresca para mutaciones de configuración de pagos
@@ -161,8 +165,8 @@ export type ReauthFailureResult = {
 };
 
 export type ReauthAttemptStore = {
-  checkLocked(key: string, now: Date): ReauthLockState;
-  recordFailure(key: string, now: Date): ReauthFailureResult;
+  checkLocked(key: string, now: Date): Promise<ReauthLockState>;
+  recordFailure(key: string, now: Date): Promise<ReauthFailureResult>;
 };
 
 export function reauthAttemptKey(userId: string, sessionId: string): string {
@@ -192,13 +196,13 @@ export class InMemoryReauthAttemptStore implements ReauthAttemptStore {
     return { locked: true, retryAfterSec };
   }
 
-  checkLocked(key: string, now: Date): ReauthLockState {
+  async checkLocked(key: string, now: Date): Promise<ReauthLockState> {
     const nowMs = now.getTime();
     const fresh = this.prune(key, nowMs);
     return this.lockFrom(fresh, nowMs);
   }
 
-  recordFailure(key: string, now: Date): ReauthFailureResult {
+  async recordFailure(key: string, now: Date): Promise<ReauthFailureResult> {
     const nowMs = now.getTime();
     const fresh = this.prune(key, nowMs);
     fresh.push(nowMs);
@@ -213,7 +217,34 @@ export class InMemoryReauthAttemptStore implements ReauthAttemptStore {
   }
 }
 
-export const defaultReauthAttemptStore = new InMemoryReauthAttemptStore();
+const REAUTH_ATTEMPT_SCOPE = "reauth";
+const REAUTH_ATTEMPT_POLICY = {
+  maxAttempts: REAUTH_MAX_ATTEMPTS,
+  windowMs: REAUTH_WINDOW_MS,
+};
+
+/** Store de producción: persiste fallos en `auth_attempt_failures` (S4). */
+export function createPostgresReauthAttemptStore(
+  db: ReauthDb,
+): ReauthAttemptStore {
+  const store = new PostgresAttemptStore(db);
+  return {
+    checkLocked: (key, now) =>
+      store.checkLocked({
+        scope: REAUTH_ATTEMPT_SCOPE,
+        keyHash: hashAttemptKey(REAUTH_ATTEMPT_SCOPE, key),
+        now,
+        policy: REAUTH_ATTEMPT_POLICY,
+      }),
+    recordFailure: (key, now) =>
+      store.recordFailure({
+        scope: REAUTH_ATTEMPT_SCOPE,
+        keyHash: hashAttemptKey(REAUTH_ATTEMPT_SCOPE, key),
+        now,
+        policy: REAUTH_ATTEMPT_POLICY,
+      }),
+  };
+}
 
 /** Utilidad para tests que necesiten IDs únicos de sesión sin BD. */
 export function newReauthId(): string {
