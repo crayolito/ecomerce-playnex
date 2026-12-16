@@ -7,8 +7,8 @@ import { clearSessionCookie, readSessionCookie, setSessionCookie } from "@/lib/s
 import { assertLoginAllowed } from "@/features/antifraud/application/assert-login-allowed";
 import {
   ADMIN_GATE_COOKIE_NAME,
+  adminGateCookieToIssue,
   readAdminGateSecret,
-  verifyAdminGateCookie,
 } from "@/features/admin/lib/admin-gate";
 import {
   runLoginAction,
@@ -25,12 +25,18 @@ import {
  * interno cruza al cliente: solo `{ ok: true, redirectTo }` (destino de
  * navegación calculado en servidor) o el shape de error público.
  */
-async function canViewAdminArea(): Promise<boolean> {
+async function ensureAdminGateAccess(): Promise<boolean> {
   const secret = readAdminGateSecret();
   if (!secret) return true; // puerta apagada (fail-open, igual que proxy.ts)
   const jar = await cookies();
-  const cookieValue = jar.get(ADMIN_GATE_COOKIE_NAME)?.value;
-  return verifyAdminGateCookie(cookieValue, secret);
+  const issued = adminGateCookieToIssue(
+    secret,
+    jar.get(ADMIN_GATE_COOKIE_NAME)?.value,
+  );
+  if (issued) {
+    jar.set({ name: issued.name, value: issued.value, ...issued.options });
+  }
+  return true;
 }
 async function requestContext(): Promise<{ ip: string | null; fingerprintHeader: string | null }> {
   const h = await headers();
@@ -63,7 +69,7 @@ export async function loginAction(input: {
       clearCookie: clearSessionCookie,
       db: getPool(),
       assertLoginAllowedFn: assertLoginAllowed,
-      canViewAdminArea,
+      ensureAdminGateAccess,
     },
   );
 }

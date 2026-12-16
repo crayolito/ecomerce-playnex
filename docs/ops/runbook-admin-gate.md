@@ -11,6 +11,9 @@ del sitio).
   `Path=/`, `Max-Age=30 días`.
 - Entrada: `GET`/`HEAD` a `https://<host>/_admin-gate/<ADMIN_GATE_SECRET>` →
   `303` a `/admin` + `Set-Cookie`.
+- Login admin: un login por correo/contraseña exitoso con rol `admin` emite la
+  misma cookie firmada si el request no trae una válida y redirige a `/admin`
+  (ver "Login admin y /cuenta").
 - Ambos usan la misma variable: el valor de `ADMIN_GATE_SECRET` es el segmento
   secreto de entrada y la clave HMAC de la cookie. Nunca se escribe en el repo,
   en tickets ni en documentos; vive sólo en el entorno (Dokploy).
@@ -27,9 +30,11 @@ del sitio).
    Environment). Recomendado: ≥32 bytes y caracteres compatibles con path
    (base64url evita `/`, espacios y escapes).
 3. Redeploy de la app.
-4. Con una sesión admin iniciada, visitar una vez
-   `https://<host>/_admin-gate/<ADMIN_GATE_SECRET>`. Debe redirigir a `/admin`
-   y dejar la cookie. Los enlaces internos del panel no cambian.
+4. Iniciar sesión con la cuenta admin en `/login` (o, alternativamente,
+   visitar `https://<host>/_admin-gate/<ADMIN_GATE_SECRET>`). El login admin
+   emite la cookie y redirige a `/admin`; visitar la URL de entrada también
+   redirige a `/admin` y deja la cookie. Los enlaces internos del panel no
+   cambian.
 
 Con la variable presente, una request a `/admin` o `/admin/**` sin cookie
 válida (ausente, manipulada, firma de otro secreto o versión desconocida)
@@ -48,7 +53,9 @@ Si `ADMIN_GATE_SECRET` está ausente o vacía:
   {"type":"security","event":"admin_gate_disabled","reason":"secret_missing","at":"2026-12-15T00:00:00.000Z"}
   ```
 
-- La ruta de entrada `/_admin-gate/...` no entrega cookie.
+- La ruta de entrada `/_admin-gate/...` no entrega cookie y el login admin
+  tampoco emite la cookie de puerta (el login admin igual redirige a `/admin`,
+  que queda accesible por fail-open).
 - Para apagar la puerta a propósito: quitar la variable del entorno y redeploy.
   Es la vía de emergencia si el dueño queda bloqueado.
 
@@ -62,15 +69,28 @@ secreto = todas las sesiones/dispositivos tienen que reaprovisionar la cookie**.
 2. Reemplazar `ADMIN_GATE_SECRET` en el entorno y redeploy.
 3. Verificar que la cookie vieja ya no entra: `/admin` sin la cookie nueva
    responde 404.
-4. En cada dispositivo del dueño, visitar
-   `https://<host>/_admin-gate/<nuevo valor>` y volver a iniciar sesión admin
-   si la sesión expiró.
+4. En cada dispositivo del dueño, iniciar sesión admin en `/login` (emite la
+   cookie nueva y va a `/admin`) o visitar
+   `https://<host>/_admin-gate/<nuevo valor>`.
+
+## Login admin y /cuenta
+
+- Un login exitoso con rol `admin` emite la cookie de puerta si falta o no es
+  válida y redirige a `/admin`. No debilita la puerta: la autorización real
+  sigue siendo sesión + rol admin y `/api/admin/**` ya es alcanzable con sesión
+  admin sin la puerta.
+- Un `nextPath` seguro se respeta salvo que apunte a `/cuenta` o `/cuenta/**`:
+  para admin se ignora y se va a `/admin`. Si la puerta no se puede asegurar,
+  el login admin falla cerrado a `/` (ni `/admin` ni `/cuenta`).
+- `/cuenta` y sus subrutas redirigen al rol admin a `/admin`; cliente y
+  revendedor conservan `/cuenta`. El admin cambia su contraseña por el flujo de
+  recuperación.
 
 ## Recuperar acceso
 
 - **Perdí la cookie** (borré cookies, navegador nuevo, venció el `Max-Age`):
-  volver a visitar `https://<host>/_admin-gate/<ADMIN_GATE_SECRET>` estando en
-  el mismo dominio; luego iniciar sesión de admin si hace falta.
+  iniciar sesión admin en `/login` (emite la cookie de nuevo) o visitar
+  `https://<host>/_admin-gate/<ADMIN_GATE_SECRET>` estando en el mismo dominio.
 - **Perdí/olvidé el secreto** (no está en el entorno o no se recuerda): generar
   un secreto nuevo, cargarlo en el entorno y redeploy; la URL vieja deja de
   existir y se entra con la nueva. No hay recuperación del valor viejo por

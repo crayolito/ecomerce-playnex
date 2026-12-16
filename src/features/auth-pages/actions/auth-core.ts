@@ -53,21 +53,24 @@ export type LoginActionDeps = {
   db: Parameters<typeof assertLoginAllowed>[0];
   revokeSessionFn?: typeof revokeSession;
   fingerprintHeader?: string | null;
-  /** `true` si la zona admin es accesible en este request (puerta apagada o cookie válida). */
-  canViewAdminArea?: () => Promise<boolean> | boolean;
+  /**
+   * Asegura el acceso a la zona admin para un login `admin`: `true` si la puerta
+   * está apagada, ya hay cookie válida o se emitió la cookie firmada en este request.
+   */
+  ensureAdminGateAccess?: () => Promise<boolean> | boolean;
   /** Env de esta petición. Sin cachear el modo ni el puerto. */
   env?: LoginCaptchaEnv;
   verifyCaptcha?: (input: { token: string; remoteIp: string | null }) => Promise<void>;
 };
 
-async function safeCanViewAdminArea(
-  dep: LoginActionDeps["canViewAdminArea"],
+async function safeEnsureAdminGateAccess(
+  dep: LoginActionDeps["ensureAdminGateAccess"],
 ): Promise<boolean> {
   if (!dep) return false;
   try {
     return Boolean(await dep());
   } catch {
-    return false; // fail-closed: sin verificación de puerta no se manda al panel admin
+    return false; // fail-closed: sin puerta asegurada no se manda al panel admin
   }
 }
 
@@ -162,10 +165,15 @@ export async function runLoginAction(
   }
 
   await deps.setCookie(plaintext);
+  const role = result.data.session.role;
+  const canViewAdminArea =
+    role === "admin"
+      ? await safeEnsureAdminGateAccess(deps.ensureAdminGateAccess)
+      : false;
   const redirectTo = resolvePostLoginTarget({
-    role: result.data.session.role,
+    role,
     nextPath: input.nextPath ?? null,
-    canViewAdminArea: await safeCanViewAdminArea(deps.canViewAdminArea),
+    canViewAdminArea,
   });
   return { ok: true, redirectTo };
 }

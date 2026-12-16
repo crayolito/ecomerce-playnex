@@ -24,6 +24,7 @@ export default function CuentaRouteLayout({ children }: CuentaRouteLayoutProps) 
 async function CuentaRouteLayoutBody({ children }: CuentaRouteLayoutProps) {
   const session = await getCuentaSession();
   if (!session) redirect("/login?next=/cuenta");
+  if (session.role === "admin") redirect("/admin");
 
   const summary = await loadAccountSummary(getPool(), session.userId);
   if (!summary) redirect("/login?next=/cuenta");

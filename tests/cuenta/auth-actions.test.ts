@@ -151,54 +151,101 @@ test("AC-A3: IP no resuelta viaja como null (fail-closed) sin romper el login", 
   assert.equal(rec.preChecks[0].ip, null);
 });
 
-test("destino por rol: admin con zona admin accesible va a /admin", async () => {
+test("destino por rol: admin con puerta asegurada va a /admin y pide asegurar la puerta", async () => {
+  let ensured = 0;
   const { deps } = baseDeps({
     loginFn: async () => okLogin("admin-1", "plaintext-cookie", "admin"),
-    canViewAdminArea: async () => true,
-  });
-  const result = await runLoginAction({ email: "admin@example.com", password: "secreta123" }, deps);
-  assert.deepEqual(result, { ok: true, redirectTo: "/admin" });
-});
-
-test("destino por rol: admin sin puerta accesible cae en /cuenta (sin mandar a 404)", async () => {
-  const { deps } = baseDeps({
-    loginFn: async () => okLogin("admin-1", "plaintext-cookie", "admin"),
-    canViewAdminArea: async () => false,
-  });
-  const result = await runLoginAction({ email: "admin@example.com", password: "secreta123" }, deps);
-  assert.deepEqual(result, { ok: true, redirectTo: "/cuenta" });
-});
-
-test("destino por rol: reseller va a /cuenta aunque la zona admin sea accesible", async () => {
-  const { deps } = baseDeps({
-    loginFn: async () => okLogin("reseller-1", "plaintext-cookie", "reseller"),
-    canViewAdminArea: async () => true,
-  });
-  const result = await runLoginAction({ email: "reseller@example.com", password: "secreta123" }, deps);
-  assert.deepEqual(result, { ok: true, redirectTo: "/cuenta" });
-});
-
-test("destino por rol: canViewAdminArea que lanza falla cerrado a /cuenta", async () => {
-  const { deps } = baseDeps({
-    loginFn: async () => okLogin("admin-1", "plaintext-cookie", "admin"),
-    canViewAdminArea: async () => {
-      throw new Error("cookies fuera de request");
+    ensureAdminGateAccess: async () => {
+      ensured += 1;
+      return true;
     },
   });
   const result = await runLoginAction({ email: "admin@example.com", password: "secreta123" }, deps);
-  assert.deepEqual(result, { ok: true, redirectTo: "/cuenta" });
+  assert.deepEqual(result, { ok: true, redirectTo: "/admin" });
+  assert.equal(ensured, 1);
+});
+
+test("destino por rol: admin con puerta no asegurable cae a / (fail-closed, ni /admin ni /cuenta)", async () => {
+  for (const ensureAdminGateAccess of [
+    async () => false,
+    async () => {
+      throw new Error("cookies fuera de request");
+    },
+  ]) {
+    const { deps } = baseDeps({
+      loginFn: async () => okLogin("admin-1", "plaintext-cookie", "admin"),
+      ensureAdminGateAccess,
+    });
+    const result = await runLoginAction({ email: "admin@example.com", password: "secreta123" }, deps);
+    assert.deepEqual(result, { ok: true, redirectTo: "/" });
+  }
+});
+
+test("destino por rol: admin con nextPath /cuenta o /cuenta/** va a /admin", async () => {
+  for (const nextPath of ["/cuenta", "/cuenta/ajustes", "/cuenta?tab=1"]) {
+    const { deps } = baseDeps({
+      loginFn: async () => okLogin("admin-1", "plaintext-cookie", "admin"),
+      ensureAdminGateAccess: async () => true,
+    });
+    const result = await runLoginAction(
+      { email: "admin@example.com", password: "secreta123", nextPath },
+      deps,
+    );
+    assert.deepEqual(result, { ok: true, redirectTo: "/admin" }, `nextPath=${nextPath}`);
+  }
+});
+
+test("destino por rol: reseller y customer van a /cuenta sin invocar el asegurado de puerta", async () => {
+  for (const role of ["reseller", "customer"] as const) {
+    let ensured = 0;
+    const { deps } = baseDeps({
+      loginFn: async () => okLogin("user-1", "plaintext-cookie", role),
+      ensureAdminGateAccess: async () => {
+        ensured += 1;
+        return true;
+      },
+    });
+    const result = await runLoginAction({ email: "user@example.com", password: "secreta123" }, deps);
+    assert.deepEqual(result, { ok: true, redirectTo: "/cuenta" }, role);
+    assert.equal(ensured, 0, role);
+  }
 });
 
 test("destino por rol: nextPath interno seguro se respeta por encima del rol", async () => {
   const { deps } = baseDeps({
     loginFn: async () => okLogin("admin-1", "plaintext-cookie", "admin"),
-    canViewAdminArea: async () => true,
+    ensureAdminGateAccess: async () => true,
   });
   const result = await runLoginAction(
     { email: "admin@example.com", password: "secreta123", nextPath: "/admin/pedidos" },
     deps,
   );
   assert.deepEqual(result, { ok: true, redirectTo: "/admin/pedidos" });
+});
+
+test("destino por rol: reseller conserva su nextPath seguro dentro de /cuenta", async () => {
+  const { deps } = baseDeps({
+    loginFn: async () => okLogin("reseller-1", "plaintext-cookie", "reseller"),
+  });
+  const result = await runLoginAction(
+    { email: "reseller@example.com", password: "secreta123", nextPath: "/cuenta/ordenes" },
+    deps,
+  );
+  assert.deepEqual(result, { ok: true, redirectTo: "/cuenta/ordenes" });
+});
+
+test("loginAction: el borde asegura la puerta admin y el layout de /cuenta redirige al admin", () => {
+  const actions = readFileSync(
+    join(root, "src/features/auth-pages/actions/auth-actions.ts"),
+    "utf8",
+  );
+  assert.match(actions, /adminGateCookieToIssue/);
+  assert.match(actions, /ensureAdminGateAccess/);
+  const layout = readFileSync(
+    join(root, "src/app/(cuenta)/cuenta/layout.tsx"),
+    "utf8",
+  );
+  assert.match(layout, /if \(session\.role === "admin"\) redirect\("\/admin"\)/);
 });
 
 test("destino por rol: nextPath protocol-relative o externo se ignora", async () => {

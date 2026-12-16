@@ -8,10 +8,12 @@ import { afterEach, beforeEach, test } from "node:test";
 import { NextRequest } from "next/server";
 import { config, proxy } from "../../src/proxy.ts";
 import {
+  ADMIN_GATE_COOKIE_MAX_AGE_SEC,
   ADMIN_GATE_COOKIE_NAME,
   ADMIN_GATE_ENTRY_PREFIX,
   ADMIN_GATE_ENV,
   ADMIN_GATE_NOT_FOUND_PATH,
+  adminGateCookieToIssue,
   adminGateEntryPath,
   isAdminAreaPath,
   isAdminGateEntryPath,
@@ -104,6 +106,23 @@ test("helper: firma HMAC determinista, verificable y rechaza manipulación/otro 
   assert.equal(verifyAdminGateCookie("", SECRET), false);
   assert.equal(verifyAdminGateCookie(null, SECRET), false);
   assert.equal(verifyAdminGateCookie(undefined, SECRET), false);
+});
+
+test("helper: adminGateCookieToIssue no emite sin secreto ni con cookie válida; la emite correcta si falta o es inválida", () => {
+  assert.equal(adminGateCookieToIssue(null, undefined), null, "puerta apagada no emite cookie");
+  const valid = signAdminGateCookie(SECRET);
+  assert.equal(adminGateCookieToIssue(SECRET, valid), null, "cookie ya válida no se reemite");
+  for (const current of [undefined, "", "v1.invalida", signAdminGateCookie(OTHER_SECRET)]) {
+    const cookie = adminGateCookieToIssue(SECRET, current);
+    assert.ok(cookie, `debe emitir cookie para current=${String(current)}`);
+    assert.equal(cookie.name, ADMIN_GATE_COOKIE_NAME);
+    assert.equal(verifyAdminGateCookie(cookie.value, SECRET), true);
+    assert.equal(cookie.options.httpOnly, true);
+    assert.equal(cookie.options.secure, true);
+    assert.equal(cookie.options.sameSite, "strict");
+    assert.equal(cookie.options.path, "/");
+    assert.equal(cookie.options.maxAge, ADMIN_GATE_COOKIE_MAX_AGE_SEC);
+  }
 });
 
 test("helper: predicados de path limitan /admin/** y la entrada secreta", () => {
