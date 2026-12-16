@@ -15,7 +15,7 @@ export default async function AdminRouteLayout({
   children,
 }: AdminRouteLayoutProps) {
   const session = await getSession();
-  if (!session) redirect("/login");
+  if (!session) redirect("/login?next=/admin");
   if (session.role !== "admin") redirect("/");
 
   const { rows } = await getPool().query<AdminUserRow>(

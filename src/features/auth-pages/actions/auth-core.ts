@@ -9,6 +9,7 @@ import { revokeSession } from "../../../lib/session/revoke-session";
 import type { assertLoginAllowed } from "../../antifraud/application/assert-login-allowed";
 import { toAccesoError } from "../../cuenta/lib/errors";
 import { registerUser, type RegisterUserResult } from "../../cuenta/application/register-user";
+import { resolvePostLoginTarget } from "../lib/post-login-target";
 
 /**
  * Núcleo testeable de las Server Actions de auth (`V-auth`). No importa
@@ -18,6 +19,9 @@ import { registerUser, type RegisterUserResult } from "../../cuenta/application/
 
 export type AuthActionOk = { ok: true };
 export type AuthActionResult = AuthActionOk | ActionErrorShape;
+/** Login exitoso: `redirectTo` es un destino de navegación, nunca un valor de sesión. */
+export type LoginActionOk = AuthActionOk & { redirectTo: string };
+export type LoginActionResult = LoginActionOk | ActionErrorShape;
 
 function businessFailure(error: unknown): ActionErrorShape | null {
   if (error instanceof BusinessError) return toActionError(toAccesoError(error));
@@ -42,7 +46,20 @@ export type LoginActionDeps = {
   db: Parameters<typeof assertLoginAllowed>[0];
   revokeSessionFn?: typeof revokeSession;
   fingerprintHeader?: string | null;
+  /** `true` si la zona admin es accesible en este request (puerta apagada o cookie válida). */
+  canViewAdminArea?: () => Promise<boolean> | boolean;
 };
+
+async function safeCanViewAdminArea(
+  dep: LoginActionDeps["canViewAdminArea"],
+): Promise<boolean> {
+  if (!dep) return false;
+  try {
+    return Boolean(await dep());
+  } catch {
+    return false; // fail-closed: sin verificación de puerta no se manda al panel admin
+  }
+}
 
 /**
  * `loginAction` (AC-A2/A3/A4): borde pre-credenciales → `login()` → borde por
@@ -50,9 +67,9 @@ export type LoginActionDeps = {
  * inválida y nunca deja cookie escrita.
  */
 export async function runLoginAction(
-  input: { email: string; password: string },
+  input: { email: string; password: string; nextPath?: string | null },
   deps: LoginActionDeps,
-): Promise<AuthActionResult> {
+): Promise<LoginActionResult> {
   const ip = await safeIp(deps.resolveIp);
   const fingerprintHeader = deps.fingerprintHeader ?? null;
   const loginFn = deps.loginFn ?? login;
@@ -106,7 +123,12 @@ export async function runLoginAction(
   }
 
   await deps.setCookie(plaintext);
-  return { ok: true };
+  const redirectTo = resolvePostLoginTarget({
+    role: result.data.session.role,
+    nextPath: input.nextPath ?? null,
+    canViewAdminArea: await safeCanViewAdminArea(deps.canViewAdminArea),
+  });
+  return { ok: true, redirectTo };
 }
 
 export type LogoutActionDeps = {
