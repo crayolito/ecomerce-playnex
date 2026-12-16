@@ -1,0 +1,68 @@
+# login-destino-por-rol — destino de login según rol (admin → /admin)
+
+Objetivo: que el login por correo/contraseña mande al admin a `/admin` (si la puerta admin lo permite) y a cliente/revendedor a `/cuenta`, conservando `?next=` seguro y el flujo de la puerta. Branch: `feat/login-destino-por-rol` · Entrega: commit de unidad en la rama · Runner: `node --test` focal + `npm run sdd:verify`.
+
+Paths: src/features/auth-pages/actions/auth-core.ts, src/features/auth-pages/actions/auth-actions.ts, src/features/auth-pages/components/login-form.tsx, src/features/auth-pages/lib/post-login-target.ts, src/app/(admin)/admin/layout.tsx, tests/cuenta/auth-actions.test.ts, tests/admin/authz-matrix.test.ts, odd/tasks/login-destino-por-rol.md
+Estado: abierta
+Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
+Aprobado por dev: 2026-12-16 sha256:3e16619a07f3 (sellado por agente; dev dijo: "Sí, aplicá el redireccionamiento por rol (admin → /admin; cliente y revendedor → /cuenta)")
+
+## Specs
+
+- **S1** — Los tres roles existentes (`customer`, `reseller`, `admin`) mantienen su comportamiento; solo cambia el destino por defecto después de un login por correo/contraseña exitoso. Pedido verbatim del dev: "entre como admin pero no me redigiiro a cosas como un adminitnri si no como un cunet ucalqueir por que cuneta orden me madno por que ?" y "que sepa son 3 roles el revenednonr cleinte el admini debe ver lo del admin :v". Decisión confirmada por el dev: "Sí, aplicá el redireccionamiento por rol (admin → /admin; cliente y revendedor → /cuenta)".
+  - `reseller` y `customer` siguen yendo a `/cuenta`.
+  - `admin` va a `/admin` cuando la zona admin es accesible en este request (ver S2); si no lo es, va a `/cuenta`.
+- **S2** — Accesibilidad de la zona admin (integración con la feature `admin-puerta`, sin debilitarla): si `ADMIN_GATE_SECRET` está ausente/vacío la puerta está apagada y `/admin` es accesible; si está activo, `/admin` es accesible solo con cookie `playnex_admin_gate` válida (verificada con `verifyAdminGateCookie`). Si la puerta está activa y la cookie falta o es inválida, el admin logueado cae en `/cuenta` (no se manda a un 404 de `/admin`). Asunción declarada: la decisión reutiliza los helpers existentes de `src/features/admin/lib/admin-gate.ts` y falla cerrada (`false`) si la verificación lanza.
+- **S3** — `nextPath`: si es una ruta interna segura (`startsWith("/")` y no `startsWith("//")`), se respeta por encima del destino por rol (ej. `/login?next=/admin/pedidos`). Si no es segura, se ignora y aplica el destino por rol. El cálculo se hace en el servidor (Server Action) y el cliente solo navega al `redirectTo` devuelto.
+- **S4** — Flujo de la puerta: `/admin` y `/admin/**` sin sesión redirigen a `/login?next=/admin` (antes `/login`, perdiendo el destino); con sesión de rol no-admin se mantiene `redirect("/")`. Así el recorrido URL de puerta → `/admin` → login → panel admin funciona en una sola pasada.
+- **S5** — Contrato de la Server Action `loginAction`/`runLoginAction`: en éxito devuelve `{ ok: true, redirectTo: string }` (destino de navegación calculado en servidor, nunca un valor de sesión ni rol crudo); en error mantiene el shape público existente. Este cambio de shape invalida deliberadamente las dos aserciones existentes `assert.deepEqual(result, { ok: true })` de `tests/cuenta/auth-actions.test.ts` (líneas previas a esta feature: 85 y 141), que se actualizan a `{ ok: true, redirectTo: "/cuenta" }` en el mismo commit porque el requisito S1/S3 cambia el contrato; no se relaja ninguna otra aserción.
+- **S6** — Fuera de alcance: el login con Google (`src/app/api/auth/google/callback/route.ts` y `google-auth-flows.ts`) conserva su `returnTo`/destino por defecto actual (`/cuenta/ajustes` o `/cuenta`). No se tocan checks de autorización (el layout admin sigue exigiendo `role === "admin"`) ni auditoría/logs.
+- **S7** — Tests test-first (RED observado antes de implementar, luego GREEN) en `tests/cuenta/auth-actions.test.ts` y `tests/admin/authz-matrix.test.ts`: admin con puerta accesible → `/admin`; admin con puerta activa sin cookie válida → `/cuenta`; reseller → `/cuenta`; customer → `/cuenta`; `nextPath` seguro se respeta; `nextPath` protocol-relative (`//evil.example`) se ignora; si la verificación de puerta lanza, falla cerrada a `/cuenta`; el layout admin sin sesión redirige a `/login?next=/admin`.
+- **S8** — Verificación: tests focales verdes, `typecheck` y `arch` (si toca capas) verdes; si se commitea, `npm run sdd:verify` con recibo pegado en `## Log`. `Risk: item 2 (flujo de autenticación y redirección post-login), item 3 (shape de respuesta de loginAction consumido por el cliente)`.
+
+## Tasks
+
+- [x] **T1** (S1–S8) — Documento ODD abierto y aprobado (`2026-12-16 sha256:3e16619a07f3`) con `sdd-gate.mjs approve odd/tasks/login-destino-por-rol.md --dev-dijo "Sí, aplicá el redireccionamiento por rol (admin → /admin; cliente y revendedor → /cuenta)"`; `read-proof.mjs check` verde. Route: inline.
+- [x] **T2** (S7) — RED observado antes de implementar: `node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test tests/cuenta/auth-actions.test.ts tests/admin/authz-matrix.test.ts` falló con `actual { ok: true }` vs `expected { ok: true, redirectTo: ... }` y con el assert del layout admin esperando `/login?next=/admin`. Route: inline.
+- [x] **T3** (S1–S5) — GREEN: creado `src/features/auth-pages/lib/post-login-target.ts`; modificados `auth-core.ts`, `auth-actions.ts`, `login-form.tsx` y `src/app/(admin)/admin/layout.tsx`. Tests focales: 24/24 pass (18 auth-actions + 6 authz-matrix). `npm run typecheck` exit 0; `npm run lint` 0 errores (24 warnings preexistentes); `arch-guard` 862 módulos, 0 errores. Route: inline.
+- [x] **T4** (S8) — `npm run sdd:verify` verde 26/26 (6 gates + 20 gatesSensibles) sobre `PLAYNEX_TEST_DB=playnex_loginrol_test` y `NEXT_PUBLIC_APP_URL=https://playnexstore.com`; recibo `tree 30b44e87d5da` y commit `6133006`. Doc y espejo Engram al día. Route: inline.
+
+## Log
+
+- **L1** — Mensajes del dev en la sesión (2026-12-16): "entre como admin pero no me redigiiro a cosas como un adminitnri si no como un cunet ucalqueir por que cuneta orden me madno por que ?" y "que sepa son 3 roles el revenednonr cleinte el admini debe ver lo del admin :v". Aclaración previa: el login de producción está OK con `role: admin` en BD, pero `/login` siempre navega a `/cuenta` y `/admin` está protegido por la puerta `playnex_admin_gate`.
+- **L2** — Decisión del dev (2026-12-16, opción elegida en AskQuestion): "Sí, aplicá el redireccionamiento por rol (admin → /admin; cliente y revendedor → /cuenta)".
+- **L3** — Implementación (2026-12-16): `loginAction` calcula `redirectTo` en servidor (`resolvePostLoginTarget`); `canViewAdminArea` lee la cookie de puerta con `verifyAdminGateCookie` en el borde (`auth-actions.ts`) y falla cerrado; si la puerta está activa sin cookie válida el admin cae en `/cuenta`. `nextPath` se valida en servidor (se rechaza `//host`). `/admin` sin sesión conserva `?next=/admin`. Asunción declarada: el login con Google queda fuera de alcance (S6).
+- **L4** — Verificación (2026-12-16): tests focales `tests/cuenta/auth-actions.test.ts` + `tests/admin/authz-matrix.test.ts` 24/24; `typecheck` exit 0; `lint` 0 errores (24 warnings preexistentes); `arch` 862 módulos 0 errores. `npm run sdd:verify` con `NEXT_PUBLIC_APP_URL=https://playnexstore.com` y `PLAYNEX_TEST_DB=playnex_loginrol_test`: primer intento contra `playnex_int14_test` falló en `test:paginas` por drift preexistente de esa BD local (faltaban grants de `playnex_app_prod` en `content_pages` y había 20 páginas residuales que rompían `content-repo-pg`; no relacionado con este diff). Se reparó lo aditivo (GRANT de 0025 a `playnex_app_prod` en `playnex_int14_test`) y se pasó a una BD de test nueva y aislada (`playnex_loginrol_test`, según `docs/pg-test-local.md`). Segundo intento: flake del benchmark `sanitize-perf` (p95 101.70 ms > 100 ms, pasa standalone 3/3 a 61–87 ms). Tercer intento: exit 0, **26/26** gates (6 gates + 20 gatesSensibles). `Risk: item 2 (flujo de autenticación y redirección post-login), item 3 (shape de respuesta de loginAction consumido por el cliente)`. Commit de unidad `6133006` (tree `30b44e87d5da0db3af6ddab5817c574ec2119884`, 0 trailers de IA) en `feat/login-destino-por-rol`; push y merge quedan pendientes de decisión del dev.
+
+=== RECIBO SDD ===
+tree 30b44e87d5da0db3af6ddab5817c574ec2119884
+head 4a0f543e51d39c1230a6a614f53008534bdf1f40
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
+escrito /root/proyectos/ecommerce/.sdd/receipt.json
+==================

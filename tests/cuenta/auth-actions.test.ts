@@ -29,8 +29,12 @@ function unusedPool(): Pool {
   return new Pool({ connectionString: "postgresql://unused:unused@127.0.0.1:1/unused", connectionTimeoutMillis: 1 });
 }
 
-function okLogin(userId: string, cookieValue = "plaintext-cookie"): LoginResult {
-  const session: SessionDTO = { userId, role: "customer" };
+function okLogin(
+  userId: string,
+  cookieValue = "plaintext-cookie",
+  role: SessionDTO["role"] = "customer",
+): LoginResult {
+  const session: SessionDTO = { userId, role };
   return {
     ok: true,
     data: {
@@ -82,7 +86,7 @@ function baseDeps(overrides: Partial<LoginActionDeps> = {}): { deps: LoginAction
 test("AC-A2/A4: login ok pre-chequeo, credenciales, post-chequeo y cookie post-commit", async () => {
   const { deps, rec } = baseDeps();
   const result = await runLoginAction({ email: "user@example.com", password: "secreta123" }, deps);
-  assert.deepEqual(result, { ok: true });
+  assert.deepEqual(result, { ok: true, redirectTo: "/cuenta" });
   assert.equal(rec.preChecks.length, 1);
   assert.equal(rec.preChecks[0].userId, null);
   assert.equal(rec.preChecks[0].ip, "203.0.113.7");
@@ -140,8 +144,69 @@ test("AC-A3: IP no resuelta viaja como null (fail-closed) sin romper el login", 
     },
   });
   const result = await runLoginAction({ email: "user@example.com", password: "secreta123" }, deps);
-  assert.deepEqual(result, { ok: true });
+  assert.deepEqual(result, { ok: true, redirectTo: "/cuenta" });
   assert.equal(rec.preChecks[0].ip, null);
+});
+
+test("destino por rol: admin con zona admin accesible va a /admin", async () => {
+  const { deps } = baseDeps({
+    loginFn: async () => okLogin("admin-1", "plaintext-cookie", "admin"),
+    canViewAdminArea: async () => true,
+  });
+  const result = await runLoginAction({ email: "admin@example.com", password: "secreta123" }, deps);
+  assert.deepEqual(result, { ok: true, redirectTo: "/admin" });
+});
+
+test("destino por rol: admin sin puerta accesible cae en /cuenta (sin mandar a 404)", async () => {
+  const { deps } = baseDeps({
+    loginFn: async () => okLogin("admin-1", "plaintext-cookie", "admin"),
+    canViewAdminArea: async () => false,
+  });
+  const result = await runLoginAction({ email: "admin@example.com", password: "secreta123" }, deps);
+  assert.deepEqual(result, { ok: true, redirectTo: "/cuenta" });
+});
+
+test("destino por rol: reseller va a /cuenta aunque la zona admin sea accesible", async () => {
+  const { deps } = baseDeps({
+    loginFn: async () => okLogin("reseller-1", "plaintext-cookie", "reseller"),
+    canViewAdminArea: async () => true,
+  });
+  const result = await runLoginAction({ email: "reseller@example.com", password: "secreta123" }, deps);
+  assert.deepEqual(result, { ok: true, redirectTo: "/cuenta" });
+});
+
+test("destino por rol: canViewAdminArea que lanza falla cerrado a /cuenta", async () => {
+  const { deps } = baseDeps({
+    loginFn: async () => okLogin("admin-1", "plaintext-cookie", "admin"),
+    canViewAdminArea: async () => {
+      throw new Error("cookies fuera de request");
+    },
+  });
+  const result = await runLoginAction({ email: "admin@example.com", password: "secreta123" }, deps);
+  assert.deepEqual(result, { ok: true, redirectTo: "/cuenta" });
+});
+
+test("destino por rol: nextPath interno seguro se respeta por encima del rol", async () => {
+  const { deps } = baseDeps({
+    loginFn: async () => okLogin("admin-1", "plaintext-cookie", "admin"),
+    canViewAdminArea: async () => true,
+  });
+  const result = await runLoginAction(
+    { email: "admin@example.com", password: "secreta123", nextPath: "/admin/pedidos" },
+    deps,
+  );
+  assert.deepEqual(result, { ok: true, redirectTo: "/admin/pedidos" });
+});
+
+test("destino por rol: nextPath protocol-relative o externo se ignora", async () => {
+  for (const nextPath of ["//evil.example", "https://evil.example", "cuenta"]) {
+    const { deps } = baseDeps();
+    const result = await runLoginAction(
+      { email: "user@example.com", password: "secreta123", nextPath },
+      deps,
+    );
+    assert.deepEqual(result, { ok: true, redirectTo: "/cuenta" }, `nextPath=${nextPath}`);
+  }
 });
 
 test("AC-A5: logout revoca la cookie actual y la limpia", async () => {
