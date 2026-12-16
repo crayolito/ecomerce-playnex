@@ -27,6 +27,7 @@ import {
 export type PaymentActionDepsBase = {
   getSessionContext: () => Promise<{ session: SessionDTO; sessionId: string } | null>;
   getIp: () => Promise<string | null>;
+  getCorrelationId?: () => Promise<string | null>;
   pool: Pick<Pool, "connect" | "query">;
   clock?: Clock;
   securitySink?: SecurityEventSink;
@@ -36,6 +37,7 @@ export type AuthorizedAdmin = {
   session: SessionDTO;
   sessionId: string;
   ip: string | null;
+  correlationId: string | null;
   at: string;
   now: Date;
   sink: SecurityEventSink;
@@ -43,7 +45,7 @@ export type AuthorizedAdmin = {
 
 export type PaymentActionAuthDeps = Pick<
   PaymentActionDepsBase,
-  "getSessionContext" | "getIp" | "clock" | "securitySink"
+  "getSessionContext" | "getIp" | "getCorrelationId" | "clock" | "securitySink"
 >;
 
 export async function authorizePaymentAdmin(
@@ -54,6 +56,7 @@ export async function authorizePaymentAdmin(
   const now = deps.clock?.now() ?? new Date();
   const at = now.toISOString();
   const ip = sanitizeIp(await deps.getIp());
+  const correlationId = deps.getCorrelationId ? await deps.getCorrelationId() : null;
   const context = await deps.getSessionContext();
   if (!context) {
     sink({ event: "authn_missing", action, userId: null, ip, at });
@@ -64,7 +67,7 @@ export async function authorizePaymentAdmin(
     sink({ event: "authz_denied", action, userId: session.userId, ip, at });
     throw new BusinessError(FORBIDDEN);
   }
-  return { session, sessionId, ip, at, now, sink };
+  return { session, sessionId, ip, correlationId, at, now, sink };
 }
 
 export function enforcePaymentRateLimits(

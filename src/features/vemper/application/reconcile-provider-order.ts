@@ -79,6 +79,7 @@ export async function reconcileProviderOrder(
           entityType: "provider_order",
           entityId: intent.id,
           after: { kind: statusCall.kind, status: statusCall.status },
+          correlationId: deps.correlationId,
         });
       });
       return { ...base, outcome: "failed", reason: "config" };
@@ -249,6 +250,7 @@ async function markPending(
         entityType: "provider_order",
         entityId: intent.id,
         after: { reason: "max_intents", retry, correlationId: deps.correlationId },
+        correlationId: deps.correlationId,
       });
     });
     return;

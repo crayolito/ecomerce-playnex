@@ -301,6 +301,7 @@ export function fraudAdminCommands(deps: AdminDeps): FraudAdminCommands {
             adminUserId: actor.userId,
             paymentId: null,
             reason: input.reason,
+            correlationId: actor.correlationId ?? null,
           });
           return {
             entityId: input.orderId,

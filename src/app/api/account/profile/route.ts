@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { getPool } from "../../../../lib/db/pool";
-import { BusinessError, toProblemResponse } from "../../../../lib/errors/problem";
+import { BusinessError } from "../../../../lib/errors/problem";
+import {
+  toProblemResponseForRequest,
+  withRequestCorrelation,
+} from "../../../../lib/errors/route-response";
 import { UNAUTHENTICATED, VALIDATION_FAILED } from "../../../../lib/errors/codes";
 import { getSession } from "../../../../lib/session/get-session";
 import { updateAccountProfile } from "../../../../lib/account/queries/account-profile";
@@ -26,49 +30,78 @@ const BodySchema = z
   .strict();
 
 export async function PATCH(req: Request): Promise<Response> {
-  const pool = getPool();
-  const session = await getSession({ pool });
-  if (!session) {
-    return toProblemResponse(new BusinessError(UNAUTHENTICATED), { instance: INSTANCE });
-  }
-
-  let body: unknown;
   try {
-    body = await req.json();
-  } catch {
-    return toProblemResponse(new BusinessError(VALIDATION_FAILED, "Body inválido"), {
+    const pool = getPool();
+    const session = await getSession({ pool });
+    if (!session) {
+      return toProblemResponseForRequest({
+        error: new BusinessError(UNAUTHENTICATED),
+        request: req,
+        instance: INSTANCE,
+        event: "account.profile.update.failed",
+      });
+    }
+
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return toProblemResponseForRequest({
+        error: new BusinessError(VALIDATION_FAILED, "Body inválido"),
+        request: req,
+        instance: INSTANCE,
+        event: "account.profile.update.failed",
+      });
+    }
+    const parsed = BodySchema.safeParse(body);
+    if (!parsed.success) {
+      const fields: Record<string, string[]> = {};
+      for (const issue of parsed.error.issues) {
+        const key = issue.path[0]?.toString() || "_";
+        fields[key] = fields[key] ? [...fields[key], issue.code] : [issue.code];
+      }
+      return toProblemResponseForRequest({
+        error: new BusinessError(VALIDATION_FAILED, "Datos inválidos", undefined, fields),
+        request: req,
+        instance: INSTANCE,
+        event: "account.profile.update.failed",
+      });
+    }
+    if (parsed.data.fullName === undefined && parsed.data.phone === undefined) {
+      return toProblemResponseForRequest({
+        error: new BusinessError(VALIDATION_FAILED, "Nada para actualizar"),
+        request: req,
+        instance: INSTANCE,
+        event: "account.profile.update.failed",
+      });
+    }
+
+    const updated = await updateAccountProfile(pool, session.userId, {
+      fullName: parsed.data.fullName,
+      phone: parsed.data.phone,
+    });
+    if (!updated) {
+      return toProblemResponseForRequest({
+        error: new BusinessError(UNAUTHENTICATED),
+        request: req,
+        instance: INSTANCE,
+        event: "account.profile.update.failed",
+      });
+    }
+
+    return withRequestCorrelation(
+      Response.json(
+        { data: { fullName: updated.fullName, phone: updated.phone } },
+        { headers: { "Cache-Control": "no-store" } },
+      ),
+      req,
+    );
+  } catch (error) {
+    return toProblemResponseForRequest({
+      error,
+      request: req,
       instance: INSTANCE,
+      event: "account.profile.update.failed",
     });
   }
-  const parsed = BodySchema.safeParse(body);
-  if (!parsed.success) {
-    const fields: Record<string, string[]> = {};
-    for (const issue of parsed.error.issues) {
-      const key = issue.path[0]?.toString() || "_";
-      fields[key] = fields[key] ? [...fields[key], issue.code] : [issue.code];
-    }
-    return toProblemResponse(
-      new BusinessError(VALIDATION_FAILED, "Datos inválidos", undefined, fields),
-      { instance: INSTANCE },
-    );
-  }
-  if (parsed.data.fullName === undefined && parsed.data.phone === undefined) {
-    return toProblemResponse(
-      new BusinessError(VALIDATION_FAILED, "Nada para actualizar"),
-      { instance: INSTANCE },
-    );
-  }
-
-  const updated = await updateAccountProfile(pool, session.userId, {
-    fullName: parsed.data.fullName,
-    phone: parsed.data.phone,
-  });
-  if (!updated) {
-    return toProblemResponse(new BusinessError(UNAUTHENTICATED), { instance: INSTANCE });
-  }
-
-  return Response.json(
-    { data: { fullName: updated.fullName, phone: updated.phone } },
-    { headers: { "Cache-Control": "no-store" } },
-  );
 }

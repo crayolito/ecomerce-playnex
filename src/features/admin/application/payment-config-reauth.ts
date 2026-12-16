@@ -53,6 +53,7 @@ const REAUTH_INPUT_SCHEMA = z
 export type PaymentReauthDeps = {
   getSessionContext: () => Promise<{ session: SessionDTO; sessionId: string } | null>;
   getIp: () => Promise<string | null>;
+  getCorrelationId?: () => Promise<string | null>;
   pool: ReauthDb;
   clock?: Clock;
   securitySink?: SecurityEventSink;

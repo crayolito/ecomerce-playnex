@@ -369,7 +369,12 @@ function zodFields(error: z.ZodError): Record<string, string[]> {
  */
 async function auditTestSendFailure(
   deps: AdminDeps,
-  input: { eventId: EmailEventId; userId: string; ip: string | null },
+  input: {
+    eventId: EmailEventId;
+    userId: string;
+    ip: string | null;
+    correlationId: string | null;
+  },
   error: BusinessError,
 ): Promise<void> {
   try {
@@ -377,7 +382,7 @@ async function auditTestSendFailure(
       eventId: input.eventId,
       userId: input.userId,
       ip: input.ip,
-      correlationId: error.correlationId,
+      correlationId: input.correlationId,
       result: "failed",
       code: error.code,
     });
@@ -424,13 +429,31 @@ export function sendTestEmail(
       if (!actorEmail) {
         // Falla cerrada: sin email no hay destinatario y no se inventa uno.
         const error = new BusinessError(CONFIG_MISSING);
-        await auditTestSendFailure(deps, { eventId: input.eventId, userId: actor.userId, ip }, error);
+        await auditTestSendFailure(
+          deps,
+          {
+            eventId: input.eventId,
+            userId: actor.userId,
+            ip,
+            correlationId: actor.correlationId ?? null,
+          },
+          error,
+        );
         throw error;
       }
 
       if (!isSmtpConfigured()) {
         const error = new BusinessError(SMTP_NOT_CONFIGURED);
-        await auditTestSendFailure(deps, { eventId: input.eventId, userId: actor.userId, ip }, error);
+        await auditTestSendFailure(
+          deps,
+          {
+            eventId: input.eventId,
+            userId: actor.userId,
+            ip,
+            correlationId: actor.correlationId ?? null,
+          },
+          error,
+        );
         throw error;
       }
       // Tras `isSmtpConfigured()` la config existe; se relee para no exponerla ni
@@ -438,7 +461,16 @@ export function sendTestEmail(
       const config = readSmtpConfig();
       if (!config) {
         const error = new BusinessError(SMTP_NOT_CONFIGURED);
-        await auditTestSendFailure(deps, { eventId: input.eventId, userId: actor.userId, ip }, error);
+        await auditTestSendFailure(
+          deps,
+          {
+            eventId: input.eventId,
+            userId: actor.userId,
+            ip,
+            correlationId: actor.correlationId ?? null,
+          },
+          error,
+        );
         throw error;
       }
 
@@ -469,7 +501,16 @@ export function sendTestEmail(
         });
       } catch {
         const error = new BusinessError(SMTP_SEND_FAILED);
-        await auditTestSendFailure(deps, { eventId: input.eventId, userId: actor.userId, ip }, error);
+        await auditTestSendFailure(
+          deps,
+          {
+            eventId: input.eventId,
+            userId: actor.userId,
+            ip,
+            correlationId: actor.correlationId ?? null,
+          },
+          error,
+        );
         throw error;
       }
 

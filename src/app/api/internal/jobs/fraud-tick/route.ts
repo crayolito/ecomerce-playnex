@@ -1,7 +1,11 @@
 import { requireCronBearer } from "../../../../../lib/auth/cron-auth";
 import { getPool } from "../../../../../lib/db/pool";
-import { BusinessError, toProblemResponse } from "../../../../../lib/errors/problem";
-import { newCorrelationId } from "../../../../../lib/errors/correlation";
+import { BusinessError } from "../../../../../lib/errors/problem";
+import { requestIdsFromRequest } from "../../../../../lib/errors/correlation";
+import {
+  toProblemResponseForRequest,
+  withRequestCorrelation,
+} from "../../../../../lib/errors/route-response";
 import { internalFailure } from "../../../../../lib/errors/internal-failure";
 import { startTickRun } from "../../../../../lib/ops/tick-run-log";
 import { runFraudTick } from "../../../../../features/antifraud/application/fraud-tick";
@@ -26,7 +30,10 @@ export async function POST(req: Request): Promise<Response> {
   const denied = requireCronBearer(req, INSTANCE);
   if (denied) return denied;
 
-  const run = startTickRun({ tick: TICK, correlationId: newCorrelationId() });
+  const run = startTickRun({
+    tick: TICK,
+    correlationId: requestIdsFromRequest(req).correlationId,
+  });
   try {
     const tick = await runFraudTick({
       db: getPool(),
@@ -36,15 +43,23 @@ export async function POST(req: Request): Promise<Response> {
     // D-6: `locked` es "obtuve el lock"; sin él no hay trabajo ⇒ no-op explícito.
     if (!tick.locked) {
       run.finish();
-      return Response.json({ skipped: "locked" }, { status: 200 });
+      return withRequestCorrelation(
+        Response.json({ skipped: "locked" }, { status: 200 }),
+        req,
+      );
     }
     run.finish(tick);
-    return Response.json({ data: tick });
+    return withRequestCorrelation(Response.json({ data: tick }), req);
   } catch (err) {
     run.fail(err);
     if (err instanceof BusinessError) {
-      return toProblemResponse(err, { instance: INSTANCE });
+      return toProblemResponseForRequest({
+        error: err,
+        request: req,
+        instance: INSTANCE,
+        event: "internal_tick_failed",
+      });
     }
-    return internalFailure(INSTANCE, "internal_tick_failed", err);
+    return internalFailure(INSTANCE, "internal_tick_failed", err, req);
   }
 }

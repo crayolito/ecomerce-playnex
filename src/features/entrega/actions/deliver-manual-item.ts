@@ -28,6 +28,7 @@ export async function deliverManualItemAction(
         fields: input.fields,
         actorUserId: actor.userId,
         ip,
+        correlationId: actor.correlationId,
       }),
   });
 }

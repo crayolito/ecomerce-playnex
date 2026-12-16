@@ -1,7 +1,11 @@
 import { checkRateLimit } from "../../../../lib/rate-limit/memory-rate-limit";
 import { resolveClientIp } from "../../../../lib/net/client-ip";
 import { getPool } from "../../../../lib/db/pool";
-import { BusinessError, toProblemResponse } from "../../../../lib/errors/problem";
+import { BusinessError } from "../../../../lib/errors/problem";
+import {
+  toProblemResponseForRequest,
+  withRequestCorrelation,
+} from "../../../../lib/errors/route-response";
 import { internalFailure } from "../../../../lib/errors/internal-failure";
 import { RATE_LIMITED } from "../../../../lib/errors/codes";
 import { getCachedPaymentCredentials } from "../../../../features/payments/application/payment-credentials-cache";
@@ -24,7 +28,12 @@ export async function POST(req: Request): Promise<Response> {
     const err = new BusinessError(RATE_LIMITED);
     (err as BusinessError & { retryAfterSec: number }).retryAfterSec =
       rl.retryAfterSec;
-    return toProblemResponse(err, { instance: INSTANCE });
+    return toProblemResponseForRequest({
+      error: err,
+      request: req,
+      instance: INSTANCE,
+      event: "webhook_binance_rate_limited",
+    });
   }
 
   const pool = getPool();
@@ -39,6 +48,7 @@ export async function POST(req: Request): Promise<Response> {
       INSTANCE,
       "webhook_binance_config_missing",
       new Error("BinancePay config missing"),
+      req,
     );
   }
 
@@ -57,7 +67,7 @@ export async function POST(req: Request): Promise<Response> {
       config,
     });
     await client.query("COMMIT");
-    return Response.json({ data: result });
+    return withRequestCorrelation(Response.json({ data: result }), req);
   } catch (err) {
     try {
       await client.query("ROLLBACK");
@@ -65,11 +75,16 @@ export async function POST(req: Request): Promise<Response> {
       /* */
     }
     if (err instanceof BusinessError) {
-      return toProblemResponse(err, { instance: INSTANCE });
+      return toProblemResponseForRequest({
+        error: err,
+        request: req,
+        instance: INSTANCE,
+        event: "webhook_binance_failed",
+      });
     }
     // Falla inesperada: 500 para que el proveedor reintente (la TX ya volvió
     // atrás) y log con correlationId para atar el incidente.
-    return internalFailure(INSTANCE, "webhook_binance_failed", err);
+    return internalFailure(INSTANCE, "webhook_binance_failed", err, req);
   } finally {
     client.release();
   }

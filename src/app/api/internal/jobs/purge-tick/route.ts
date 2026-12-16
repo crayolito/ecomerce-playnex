@@ -6,7 +6,8 @@ import {
   tryAcquireAdvisoryLock,
 } from "../../../../../lib/db/advisory-lock";
 import { runRetentionPurge } from "../../../../../lib/db/purge";
-import { newCorrelationId } from "../../../../../lib/errors/correlation";
+import { requestIdsFromRequest } from "../../../../../lib/errors/correlation";
+import { withRequestCorrelation } from "../../../../../lib/errors/route-response";
 import { internalFailure } from "../../../../../lib/errors/internal-failure";
 import { startTickRun } from "../../../../../lib/ops/tick-run-log";
 
@@ -31,7 +32,7 @@ export async function POST(req: Request): Promise<Response> {
   const denied = requireCronBearer(req, INSTANCE);
   if (denied) return denied;
 
-  const correlationId = newCorrelationId();
+  const correlationId = requestIdsFromRequest(req).correlationId;
   const run = startTickRun({ tick: TICK, correlationId });
   let client: PoolClient | null = null;
   try {
@@ -39,19 +40,25 @@ export async function POST(req: Request): Promise<Response> {
     const acquired = await tryAcquireAdvisoryLock(client, PURGE_TICK_LOCK_KEY);
     if (!acquired) {
       run.finish();
-      return Response.json({ skipped: "locked" }, { status: 200 });
+      return withRequestCorrelation(
+        Response.json({ skipped: "locked" }, { status: 200 }),
+        req,
+      );
     }
 
     const purge = await runRetentionPurge({ client, correlationId });
     if (purge.error !== null) {
       run.fail(purge.error);
-      return internalFailure(INSTANCE, "internal_tick_failed", purge.error);
+      return internalFailure(INSTANCE, "internal_tick_failed", purge.error, req);
     }
     run.finish(purge.data);
-    return Response.json({ data: purge.data }, { status: 200 });
+    return withRequestCorrelation(
+      Response.json({ data: purge.data }, { status: 200 }),
+      req,
+    );
   } catch (err) {
     run.fail(err);
-    return internalFailure(INSTANCE, "internal_tick_failed", err);
+    return internalFailure(INSTANCE, "internal_tick_failed", err, req);
   } finally {
     if (client) {
       try {

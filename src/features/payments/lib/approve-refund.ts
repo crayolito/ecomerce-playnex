@@ -36,6 +36,7 @@ export async function approveRefundRequest(
     destination: "wallet" | "original_method";
     externalRef?: string | null;
     ip: string | null;
+    correlationId?: string | null;
   },
 ): Promise<ApproveRefundResult> {
   if (
@@ -156,6 +157,7 @@ export async function approveRefundRequest(
       before: { status: "requested" },
       after: { status: "done", destination: "wallet" },
       ip: input.ip,
+      correlationId: input.correlationId ?? null,
     });
     await enqueueRefundStateJob(db, {
       refundId: refund.id,
@@ -193,6 +195,7 @@ export async function approveRefundRequest(
     before: { status: "requested" },
     after: { status: "approved", destination: "original_method" },
     ip: input.ip,
+    correlationId: input.correlationId ?? null,
   });
   await enqueueRefundStateJob(db, {
     refundId: refund.id,
@@ -217,18 +220,22 @@ async function insertApproveAudit(
     before: Record<string, string>;
     after: Record<string, string>;
     ip: string | null;
+    correlationId?: string | null;
   },
 ): Promise<void> {
+  const correlationId =
+    typeof input.correlationId === "string" ? input.correlationId.trim() || null : null;
   await db.query(
     `INSERT INTO audit_log (
-       actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip
-     ) VALUES ('user', $1, 'refund.approve', 'refund', $2, $3::jsonb, $4::jsonb, $5)`,
+       actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, correlation_id
+     ) VALUES ('user', $1, 'refund.approve', 'refund', $2, $3::jsonb, $4::jsonb, $5, $6)`,
     [
       input.actorUserId,
       input.refundId,
       JSON.stringify(input.before),
       JSON.stringify(input.after),
       input.ip,
+      correlationId,
     ],
   );
 }

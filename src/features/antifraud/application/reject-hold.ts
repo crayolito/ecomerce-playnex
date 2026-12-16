@@ -43,6 +43,7 @@ export async function rejectHold(
     paymentId: string | null;
     reason: string;
     now?: Date;
+    correlationId?: string | null;
   },
 ): Promise<RejectHoldResult> {
   const reason = input.reason.trim();
@@ -100,6 +101,7 @@ export async function rejectHold(
     orderId: order.id,
     paymentId,
     requestedBy: input.adminUserId,
+    correlationId: input.correlationId ?? null,
   });
 
   return {

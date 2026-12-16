@@ -36,6 +36,7 @@ export async function alertProviderFulfillmentFailed(
       retry: input.retry ?? null,
       correlationId: input.correlationId ?? null,
     },
+    correlationId: input.correlationId ?? null,
   });
 }
 
@@ -56,5 +57,6 @@ export async function alertProviderRequiresAction(
     entityType: "provider_order",
     entityId: input.providerOrderId,
     after: { reason: input.reason, correlationId: input.correlationId ?? null },
+    correlationId: input.correlationId ?? null,
   });
 }

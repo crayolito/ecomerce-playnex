@@ -1,12 +1,10 @@
 import { getPool } from "../../../../lib/db/pool";
+import { VALIDATION_FAILED } from "../../../../lib/errors/codes";
+import { BusinessError } from "../../../../lib/errors/problem";
 import {
-  INTERNAL_ERROR,
-  VALIDATION_FAILED,
-} from "../../../../lib/errors/codes";
-import {
-  BusinessError,
-  toProblemResponse,
-} from "../../../../lib/errors/problem";
+  requestProblemResponse,
+  withRequestCorrelation,
+} from "../../../../lib/errors/route-response";
 import { resolveClientIp } from "../../../../lib/net/client-ip";
 import { recoverRequestSchema } from "../../../../features/checkout/lib/contract";
 import { recoverOrdersByGuestEmail } from "../../../../features/checkout/lib/order-access";
@@ -22,28 +20,24 @@ export const dynamic = "force-dynamic";
 const INSTANCE = "/api/orders/recover";
 const NO_STORE = { "cache-control": "no-store" } as const;
 
-function problem(error: unknown): Response {
-  let response: Response;
-  if (error instanceof BusinessError) {
-    response = toProblemResponse(error, { instance: INSTANCE });
-  } else {
-    const unavailable = new BusinessError(INTERNAL_ERROR);
-    console.error("orders recover route failed", {
-      correlationId: unavailable.correlationId,
-      error,
-    });
-    response = toProblemResponse(unavailable, { instance: INSTANCE });
-  }
-  response.headers.set("cache-control", "no-store");
-  return response;
+function problem(error: unknown, request: Request): Response {
+  return requestProblemResponse({
+    error,
+    request,
+    instance: INSTANCE,
+    event: "orders.recover.failed",
+    headers: { "cache-control": "no-store" },
+  });
 }
 
-function invalidBody(): Response {
-  const response = toProblemResponse(new BusinessError(VALIDATION_FAILED), {
+function invalidBody(request: Request): Response {
+  return requestProblemResponse({
+    error: new BusinessError(VALIDATION_FAILED),
+    request,
     instance: INSTANCE,
+    event: "orders.recover.failed",
+    headers: { "cache-control": "no-store" },
   });
-  response.headers.set("cache-control", "no-store");
-  return response;
 }
 
 /**
@@ -56,11 +50,11 @@ export async function POST(request: Request): Promise<Response> {
   try {
     raw = await request.json();
   } catch {
-    return invalidBody();
+    return invalidBody(request);
   }
 
   const parsed = recoverRequestSchema.safeParse(raw);
-  if (!parsed.success) return invalidBody();
+  if (!parsed.success) return invalidBody(request);
 
   try {
     const ip = resolveClientIp(request) ?? "unknown";
@@ -71,8 +65,11 @@ export async function POST(request: Request): Promise<Response> {
     assertRateLimit(CHECKOUT_RL.recoverIp(ip));
 
     const orders = await recoverOrdersByGuestEmail(getPool(), parsed.data.email);
-    return Response.json({ data: { orders } }, { status: 200, headers: NO_STORE });
+    return withRequestCorrelation(
+      Response.json({ data: { orders } }, { status: 200, headers: NO_STORE }),
+      request,
+    );
   } catch (error) {
-    return problem(error);
+    return problem(error, request);
   }
 }

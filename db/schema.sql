@@ -136,6 +136,25 @@ $$;
 
 
 --
+-- Name: purge_expired_auth_attempts(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.purge_expired_auth_attempts() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  deleted_count integer;
+BEGIN
+  DELETE FROM auth_attempt_failures
+  WHERE failed_at < now() - interval '24 hours';
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  RETURN deleted_count;
+END;
+$$;
+
+
+--
 -- Name: purge_expired_sessions(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -417,6 +436,7 @@ CREATE TABLE public.audit_log (
     after jsonb,
     ip inet,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    correlation_id text,
     CONSTRAINT audit_log_actor_type_check CHECK ((actor_type = ANY (ARRAY['user'::text, 'system'::text, 'webhook'::text])))
 );
 
@@ -433,6 +453,39 @@ ALTER TABLE public.audit_log ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     NO MAXVALUE
     CACHE 1
 );
+
+
+--
+-- Name: auth_attempt_failures; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.auth_attempt_failures (
+    id bigint NOT NULL,
+    scope text NOT NULL,
+    key_hash bytea NOT NULL,
+    failed_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_auth_attempt_failures_key_hash CHECK ((octet_length(key_hash) = 32)),
+    CONSTRAINT ck_auth_attempt_failures_scope CHECK (((char_length(scope) >= 1) AND (char_length(scope) <= 64)))
+);
+
+
+--
+-- Name: auth_attempt_failures_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.auth_attempt_failures_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: auth_attempt_failures_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.auth_attempt_failures_id_seq OWNED BY public.auth_attempt_failures.id;
 
 
 --
@@ -1720,6 +1773,13 @@ ALTER TABLE public.webhook_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTI
 
 
 --
+-- Name: auth_attempt_failures id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_attempt_failures ALTER COLUMN id SET DEFAULT nextval('public.auth_attempt_failures_id_seq'::regclass);
+
+
+--
 -- Name: admin_reauth_proofs admin_reauth_proofs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1773,6 +1833,14 @@ ALTER TABLE ONLY public.antifraud_events
 
 ALTER TABLE ONLY public.audit_log
     ADD CONSTRAINT audit_log_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: auth_attempt_failures auth_attempt_failures_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_attempt_failures
+    ADD CONSTRAINT auth_attempt_failures_pkey PRIMARY KEY (id);
 
 
 --
@@ -2358,6 +2426,13 @@ CREATE INDEX idx_admin_reauth_proofs_user_session ON public.admin_reauth_proofs 
 
 
 --
+-- Name: ix_audit_correlation; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_audit_correlation ON public.audit_log USING btree (correlation_id) WHERE (correlation_id IS NOT NULL);
+
+
+--
 -- Name: ix_audit_entity; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2369,6 +2444,13 @@ CREATE INDEX ix_audit_entity ON public.audit_log USING btree (entity_type, entit
 --
 
 CREATE INDEX ix_audit_time ON public.audit_log USING btree (created_at DESC);
+
+
+--
+-- Name: ix_auth_attempt_failures_scope_key_failed_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_auth_attempt_failures_scope_key_failed_at ON public.auth_attempt_failures USING btree (scope, key_hash, failed_at DESC);
 
 
 --
@@ -3890,4 +3972,6 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0029'),
     ('0031'),
     ('0032'),
-    ('0033');
+    ('0033'),
+    ('0034'),
+    ('0035');

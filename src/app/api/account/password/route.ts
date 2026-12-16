@@ -1,9 +1,13 @@
 import { z } from "zod";
 import { resolveClientIp } from "../../../../lib/net/client-ip";
 import { getPool } from "../../../../lib/db/pool";
-import { BusinessError, toProblemResponse } from "../../../../lib/errors/problem";
+import { BusinessError } from "../../../../lib/errors/problem";
 import { UNAUTHENTICATED, VALIDATION_FAILED } from "../../../../lib/errors/codes";
-import { newCorrelationId } from "../../../../lib/errors/correlation";
+import { requestIdsFromRequest } from "../../../../lib/errors/correlation";
+import {
+  toProblemResponseForRequest,
+  withRequestCorrelation,
+} from "../../../../lib/errors/route-response";
 import { getSession } from "../../../../lib/session/get-session";
 import { readSessionCookie } from "../../../../lib/session/cookie";
 import { hashOpaqueToken } from "../../../../lib/tokens/opaque-token";
@@ -30,36 +34,51 @@ export async function POST(req: Request): Promise<Response> {
   if (!session) {
     logSecurityEvent({
       type: "authz_denied",
-      correlationId: newCorrelationId(),
+      correlationId: requestIdsFromRequest(req).correlationId,
       userId: null,
       ip,
       outcome: "denied",
     });
-    return toProblemResponse(new BusinessError(UNAUTHENTICATED), { instance: INSTANCE });
+    return toProblemResponseForRequest({
+      error: new BusinessError(UNAUTHENTICATED),
+      request: req,
+      instance: INSTANCE,
+      event: "account.password.failed",
+    });
   }
 
   let body: unknown;
   try {
     body = await req.json();
   } catch {
-    return toProblemResponse(new BusinessError(VALIDATION_FAILED, "Body inválido"), {
+    return toProblemResponseForRequest({
+      error: new BusinessError(VALIDATION_FAILED, "Body inválido"),
+      request: req,
       instance: INSTANCE,
+      event: "account.password.failed",
     });
   }
   const parsed = BodySchema.safeParse(body);
   if (!parsed.success) {
-    return toProblemResponse(
-      new BusinessError(VALIDATION_FAILED, "Datos inválidos", undefined, {
+    return toProblemResponseForRequest({
+      error: new BusinessError(VALIDATION_FAILED, "Datos inválidos", undefined, {
         currentPassword: ["invalid"],
         newPassword: ["invalid"],
       }),
-      { instance: INSTANCE },
-    );
+      request: req,
+      instance: INSTANCE,
+      event: "account.password.failed",
+    });
   }
 
   const plaintext = await readSessionCookie();
   if (!plaintext) {
-    return toProblemResponse(new BusinessError(UNAUTHENTICATED), { instance: INSTANCE });
+    return toProblemResponseForRequest({
+      error: new BusinessError(UNAUTHENTICATED),
+      request: req,
+      instance: INSTANCE,
+      event: "account.password.failed",
+    });
   }
 
   try {
@@ -69,12 +88,18 @@ export async function POST(req: Request): Promise<Response> {
       newPassword: parsed.data.newPassword,
       keepTokenHash: hashOpaqueToken(plaintext),
       ip,
+      correlationId: requestIdsFromRequest(req).correlationId,
     });
-    return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+    return withRequestCorrelation(
+      Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } }),
+      req,
+    );
   } catch (error) {
-    if (error instanceof BusinessError) {
-      return toProblemResponse(error, { instance: INSTANCE });
-    }
-    throw error;
+    return toProblemResponseForRequest({
+      error,
+      request: req,
+      instance: INSTANCE,
+      event: "account.password.failed",
+    });
   }
 }

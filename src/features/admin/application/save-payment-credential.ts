@@ -73,6 +73,7 @@ const saveCredentialSchema = z
 export type SavePaymentCredentialDeps = {
   getSessionContext: () => Promise<{ session: SessionDTO; sessionId: string } | null>;
   getIp: () => Promise<string | null>;
+  getCorrelationId?: () => Promise<string | null>;
   pool: Pick<Pool, "connect" | "query">;
   env?: Record<string, string | undefined>;
   clock?: Clock;
@@ -141,6 +142,8 @@ export async function savePaymentCredential(
 
   try {
     const ip = sanitizeIp(await deps.getIp());
+    const correlationId =
+      (deps.getCorrelationId ? await deps.getCorrelationId() : null) ?? newCorrelationId();
     const context = await deps.getSessionContext();
     if (!context) {
       sink({ event: "authn_missing", action: ACTION, userId: null, ip, at });
@@ -242,6 +245,7 @@ export async function savePaymentCredential(
           },
           ip,
           nowIso: at,
+          correlationId,
         });
 
         const payload = paymentConfigAlertPayloadSchema.parse({
@@ -252,7 +256,7 @@ export async function savePaymentCredential(
           maskedHint: afterMasked,
           actorUserId: session.userId,
           at,
-          correlationId: newCorrelationId(),
+          correlationId,
         });
         await insertEmailJob(client, {
           type: PAYMENT_CONFIG_ALERT_TYPE,

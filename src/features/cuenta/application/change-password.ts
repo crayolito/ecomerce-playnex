@@ -38,10 +38,11 @@ export async function changePassword(
     newPassword: string;
     keepTokenHash: Buffer;
     ip: string | null;
+    correlationId?: string | null;
   },
   deps: ChangePasswordDeps = {},
 ): Promise<void> {
-  const correlationId = newCorrelationId();
+  const correlationId = input.correlationId ?? newCorrelationId();
   const pool = deps.pool ?? getPool();
   const clock = deps.clock ?? systemClock;
   const hash = deps.hashPasswordFn ?? hashPassword;

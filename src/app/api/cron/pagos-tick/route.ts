@@ -6,8 +6,12 @@ import {
   tryAcquireAdvisoryLock,
 } from "../../../../lib/db/advisory-lock";
 import { internalFailure } from "../../../../lib/errors/internal-failure";
-import { BusinessError, toProblemResponse } from "../../../../lib/errors/problem";
-import { newCorrelationId } from "../../../../lib/errors/correlation";
+import { BusinessError } from "../../../../lib/errors/problem";
+import { requestIdsFromRequest } from "../../../../lib/errors/correlation";
+import {
+  toProblemResponseForRequest,
+  withRequestCorrelation,
+} from "../../../../lib/errors/route-response";
 import { startTickRun } from "../../../../lib/ops/tick-run-log";
 import { sweepExpireJobs } from "../../../../features/checkout/lib/expire-order";
 import { pollPendingBinancePayments } from "../../../../features/payments/lib/binance-poll";
@@ -32,28 +36,42 @@ export async function POST(req: Request): Promise<Response> {
   if (denied) return denied;
 
   const pool = getPool();
-  const run = startTickRun({ tick: TICK, correlationId: newCorrelationId() });
+  const run = startTickRun({
+    tick: TICK,
+    correlationId: requestIdsFromRequest(req).correlationId,
+  });
   let client: PoolClient | null = null;
   try {
     client = await pool.connect();
     const acquired = await tryAcquireAdvisoryLock(client, PAGOS_TICK_LOCK_KEY);
     if (!acquired) {
       run.finish();
-      return Response.json({ skipped: "locked" }, { status: 200 });
+      return withRequestCorrelation(
+        Response.json({ skipped: "locked" }, { status: 200 }),
+        req,
+      );
     }
 
     const expire = await sweepExpireJobs({ db: pool, workerId: "pagos-tick" });
     const poll = await pollPendingBinancePayments({ db: pool });
     run.finish({ expire, poll });
-    return Response.json({
-      data: { expire, poll },
-    });
+    return withRequestCorrelation(
+      Response.json({
+        data: { expire, poll },
+      }),
+      req,
+    );
   } catch (err) {
     run.fail(err);
     if (err instanceof BusinessError) {
-      return toProblemResponse(err, { instance: "/api/cron/pagos-tick" });
+      return toProblemResponseForRequest({
+        error: err,
+        request: req,
+        instance: INSTANCE,
+        event: "internal_tick_failed",
+      });
     }
-    return internalFailure(INSTANCE, "internal_tick_failed", err);
+    return internalFailure(INSTANCE, "internal_tick_failed", err, req);
   } finally {
     if (client) {
       try {

@@ -34,6 +34,7 @@ export async function createRefund(
     orderId: string;
     paymentId: string;
     requestedBy: string | null;
+    correlationId?: string | null;
   },
 ): Promise<CreateRefundResult> {
   const orderRes = await db.query<{
@@ -147,6 +148,7 @@ export async function createRefund(
         await insertDoneAudit(db, {
           refundId: existing.id,
           before: existing.status,
+          correlationId: input.correlationId ?? null,
         });
         if (to) {
           await enqueueRefundStateJob(db, {
@@ -187,7 +189,11 @@ export async function createRefund(
         orderId: order.id,
         paymentId: input.paymentId,
       });
-      await insertDoneAudit(db, { refundId, before: null });
+      await insertDoneAudit(db, {
+        refundId,
+        before: null,
+        correlationId: input.correlationId ?? null,
+      });
       if (to) {
         await enqueueRefundStateJob(db, { refundId, status: "done", to, orderCode: order.public_code });
       }
@@ -207,7 +213,11 @@ export async function createRefund(
         [order.id, input.paymentId, line.itemId, line.amountBob, input.requestedBy],
       );
       const refundId = inserted.rows[0].id;
-      await insertDoneAudit(db, { refundId, before: null });
+      await insertDoneAudit(db, {
+        refundId,
+        before: null,
+        correlationId: input.correlationId ?? null,
+      });
       if (to) {
         await enqueueRefundStateJob(db, { refundId, status: "done", to, orderCode: order.public_code });
       }
@@ -269,15 +279,18 @@ async function insertRefundCredit(
 
 async function insertDoneAudit(
   db: PoolClient,
-  input: { refundId: string; before: string | null },
+  input: { refundId: string; before: string | null; correlationId?: string | null },
 ): Promise<void> {
+  const correlationId =
+    typeof input.correlationId === "string" ? input.correlationId.trim() || null : null;
   await db.query(
-    `INSERT INTO audit_log (actor_type, action, entity_type, entity_id, before, after)
-     VALUES ('system', 'refund.done', 'refund', $1, $2::jsonb, $3::jsonb)`,
+    `INSERT INTO audit_log (actor_type, action, entity_type, entity_id, before, after, correlation_id)
+     VALUES ('system', 'refund.done', 'refund', $1, $2::jsonb, $3::jsonb, $4)`,
     [
       input.refundId,
       input.before ? JSON.stringify({ status: input.before }) : null,
       JSON.stringify({ status: "done" }),
+      correlationId,
     ],
   );
 }
@@ -290,6 +303,7 @@ export async function adminMarkRefundDone(
     adminUserId: string;
     externalRef: string;
     ip: string | null;
+    correlationId?: string | null;
   },
 ): Promise<{ refundId: string; alreadyDone: boolean }> {
   if (!input.externalRef.trim()) throw new BusinessError(VALIDATION_FAILED);
@@ -332,15 +346,18 @@ export async function adminMarkRefundDone(
     [row.id, input.adminUserId, input.externalRef.trim()],
   );
 
+  const correlationId =
+    typeof input.correlationId === "string" ? input.correlationId.trim() || null : null;
   await db.query(
-    `INSERT INTO audit_log (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip)
-     VALUES ('user', $1, 'payments.refund.mark_done', 'refund', $2, $3::jsonb, $4::jsonb, $5)`,
+    `INSERT INTO audit_log (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, correlation_id)
+     VALUES ('user', $1, 'payments.refund.mark_done', 'refund', $2, $3::jsonb, $4::jsonb, $5, $6)`,
     [
       input.adminUserId,
       row.id,
       JSON.stringify({ status: row.status }),
       JSON.stringify({ status: "done", externalRef: input.externalRef.trim() }),
       input.ip,
+      correlationId,
     ],
   );
 

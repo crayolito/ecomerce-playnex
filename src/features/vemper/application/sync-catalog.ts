@@ -130,6 +130,7 @@ export async function runProviderSync(deps: SyncDeps): Promise<SyncResult> {
       entityType: "provider",
       entityId: provider,
       after: { error: message, correlationId: deps.correlationId },
+      correlationId: deps.correlationId,
     }).catch(() => undefined);
     return { ...base, status: "failed", error: message };
   } finally {
@@ -262,6 +263,7 @@ async function runCreditsSync(
       itemsSeen: plans.length,
       finishedAt: now(),
       error: creditsCall.ok ? null : `GET /credits ${creditsCall.kind}`,
+      correlationId: deps.correlationId,
     });
 
     return {
@@ -378,6 +380,7 @@ async function runUsdSync(
       itemsSeen: upserts.length + skippedPrices,
       finishedAt: now(),
       error: balanceError ?? categoriesError,
+      correlationId: deps.correlationId,
     });
 
     return {
@@ -408,6 +411,7 @@ type MirrorCommitInput = {
   itemsSeen: number;
   finishedAt: Date;
   error: string | null;
+  correlationId: string;
 };
 
 /**
@@ -457,11 +461,19 @@ async function commitMirror(
           entityType: "provider",
           entityId: input.provider,
           after: imported,
+          correlationId: input.correlationId,
         });
       }
     }
 
-    await writeBalanceWithAlert(connection, input.provider, input.account, input.balance, input.checkedAt);
+    await writeBalanceWithAlert(
+      connection,
+      input.provider,
+      input.account,
+      input.balance,
+      input.checkedAt,
+      input.correlationId,
+    );
 
     await finishSyncRun(connection, {
       id: input.runId,
@@ -491,6 +503,7 @@ async function writeBalanceWithAlert(
   account: ProviderAccount,
   balance: number | null,
   checkedAt: Date,
+  correlationId: string,
 ): Promise<void> {
   const threshold =
     account.lowBalanceThreshold === null ? null : Number(account.lowBalanceThreshold);
@@ -515,6 +528,7 @@ async function writeBalanceWithAlert(
       entityType: "provider",
       entityId: provider,
       after: { balance, threshold },
+      correlationId,
     });
   }
 }

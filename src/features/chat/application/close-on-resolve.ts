@@ -16,7 +16,9 @@ import {
  */
 export async function closeOnResolve(
   db: Queryable,
-  input: { orderItemId: string } | { conversationId: string },
+  input:
+    | { orderItemId: string; correlationId?: string | null }
+    | { conversationId: string; correlationId?: string | null },
 ): Promise<number> {
   const closedIds =
     "orderItemId" in input
@@ -31,6 +33,7 @@ export async function closeOnResolve(
       entityType: "conversation",
       entityId: conversationId,
       after: { via: "system", closedByType: "system" },
+      correlationId: input.correlationId ?? null,
     });
   }
 

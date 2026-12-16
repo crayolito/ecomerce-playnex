@@ -28,7 +28,8 @@
     "test:home-editable": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:home-editable\"",
     "test:migrations": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:migrations\"",
     "test:catalogo": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:catalogo\"",
-    "test:pg-isolation": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:pg-isolation\""
+    "test:pg-isolation": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:pg-isolation\"",
+    "test:observabilidad-db": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:observabilidad-db\""
   },
   "budget": {
     "maxLines": 400,

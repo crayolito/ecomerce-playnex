@@ -207,12 +207,15 @@ export async function insertAuditLog(
     after: unknown;
     ip: string | null;
     nowIso: string;
+    correlationId?: string | null;
   },
 ): Promise<string> {
+  const correlationId =
+    typeof input.correlationId === "string" ? input.correlationId.trim() || null : null;
   const result = await client.query<{ id: string }>(
     `INSERT INTO audit_log
-       (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, created_at)
-     VALUES ('user', $1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8::timestamptz)
+       (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, created_at, correlation_id)
+     VALUES ('user', $1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8::timestamptz, $9)
      RETURNING id::text AS id`,
     [
       input.actorUserId,
@@ -223,6 +226,7 @@ export async function insertAuditLog(
       JSON.stringify(input.after),
       input.ip,
       input.nowIso,
+      correlationId,
     ],
   );
   const id = result.rows[0]?.id;

@@ -98,6 +98,7 @@ export async function createProviderOrder(
         entityType: "provider",
         entityId: provider,
         after: { balance, threshold, reason: "fulfillment_pausado" },
+        correlationId: deps.correlationId,
       });
     }
     return defer(deps, intent, LOW_BALANCE, nowMs);
@@ -191,6 +192,7 @@ async function handleVemperCreate(
         entityType: "provider_order",
         entityId: intent.id,
         after: { kind: call.kind, status: call.status },
+        correlationId: deps.correlationId,
       });
       return { ...base, outcome: "failed", reason: call.kind };
     }
@@ -330,6 +332,7 @@ async function handleCreate(
         entityType: "provider_order",
         entityId: intent.id,
         after: { kind: call.kind, status: call.status },
+        correlationId: deps.correlationId,
       });
       return { ...base, outcome: "failed", reason: "business" };
     }
@@ -344,6 +347,7 @@ async function handleCreate(
         entityType: "provider_order",
         entityId: intent.id,
         after: { kind: call.kind, status: call.status },
+        correlationId: deps.correlationId,
       });
       return { ...base, outcome: "failed", reason: "config" };
     }

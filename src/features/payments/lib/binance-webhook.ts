@@ -146,7 +146,7 @@ export async function handleBinancePayWebhook(
     [inserted.rows[0].id, payment.id],
   );
 
-  const client = createBinancePayClient(input.config);
+  const client = createBinancePayClient(input.config, undefined, eventId);
   const queryRef = payment.provider_ref ?? prepayId;
   if (!queryRef) return { handled: false, paymentId: payment.id };
   const query = await client.queryOrder(queryRef);

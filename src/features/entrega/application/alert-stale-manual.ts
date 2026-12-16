@@ -11,7 +11,7 @@ export type StaleManualResult = { scanned: number; alerted: number; minutes: num
  */
 export async function alertStaleManual(
   db: Queryable,
-  input: { limit?: number } = {},
+  input: { limit?: number; correlationId?: string | null } = {},
 ): Promise<StaleManualResult> {
   const minutes = await getManualAlertMinutes(db);
   const limit = input.limit ?? 20;
@@ -48,6 +48,7 @@ export async function alertStaleManual(
       entityType: "order_item",
       entityId: row.id,
       after: { minutes },
+      correlationId: input.correlationId ?? null,
     });
     console.info(JSON.stringify({ type: "delivery.manual.stale", itemId: row.id }));
     alerted += 1;

@@ -1,7 +1,11 @@
 import { resolveClientIp } from "../../../../../lib/net/client-ip";
-import { BusinessError, toProblemResponse } from "../../../../../lib/errors/problem";
+import { BusinessError } from "../../../../../lib/errors/problem";
 import { RATE_LIMITED } from "../../../../../lib/errors/codes";
-import { newCorrelationId } from "../../../../../lib/errors/correlation";
+import { requestIdsFromRequest } from "../../../../../lib/errors/correlation";
+import {
+  toProblemResponseForRequest,
+  withRequestCorrelation,
+} from "../../../../../lib/errors/route-response";
 import { getSession } from "../../../../../lib/session/get-session";
 import { requireGoogleOAuthConfig } from "../../../../../lib/auth/google/config";
 import {
@@ -27,11 +31,13 @@ export const runtime = "nodejs";
 
 const INSTANCE = "/api/auth/google/start";
 
-function rateLimited(retryAfterSec: number): Response {
-  return toProblemResponse(
-    new BusinessError(RATE_LIMITED, undefined, undefined, undefined, retryAfterSec),
-    { instance: INSTANCE },
-  );
+function rateLimited(request: Request, retryAfterSec: number): Response {
+  return toProblemResponseForRequest({
+    error: new BusinessError(RATE_LIMITED, undefined, undefined, undefined, retryAfterSec),
+    request,
+    instance: INSTANCE,
+    event: "auth.google.start.failed",
+  });
 }
 
 /**
@@ -42,16 +48,18 @@ function rateLimited(retryAfterSec: number): Response {
 export async function GET(req: Request): Promise<Response> {
   const ip = resolveClientIp(req);
   const startRate = checkGoogleRateLimit(googleStartIpSpec(ip));
-  if (!startRate.allowed) return rateLimited(startRate.retryAfterSec);
+  if (!startRate.allowed) return rateLimited(req, startRate.retryAfterSec);
 
   let config;
   try {
     config = requireGoogleOAuthConfig();
   } catch (error) {
-    if (error instanceof BusinessError) {
-      return toProblemResponse(error, { instance: INSTANCE });
-    }
-    throw error;
+    return toProblemResponseForRequest({
+      error,
+      request: req,
+      instance: INSTANCE,
+      event: "auth.google.start.failed",
+    });
   }
 
   const requestUrl = new URL(req.url);
@@ -62,13 +70,16 @@ export async function GET(req: Request): Promise<Response> {
   if (intent === "link") {
     const session = await getSession();
     if (!session) {
-      return Response.redirect(
-        new URL("/login?next=/cuenta/ajustes", req.url),
-        302,
+      return withRequestCorrelation(
+        Response.redirect(
+          new URL("/login?next=/cuenta/ajustes", req.url),
+          302,
+        ),
+        req,
       );
     }
     const linkRate = checkGoogleRateLimit(googleLinkUserSpec(session.userId));
-    if (!linkRate.allowed) return rateLimited(linkRate.retryAfterSec);
+    if (!linkRate.allowed) return rateLimited(req, linkRate.retryAfterSec);
     sessionUserId = session.userId;
   }
 
@@ -95,7 +106,7 @@ export async function GET(req: Request): Promise<Response> {
 
   logSecurityEvent({
     type: "oauth_start",
-    correlationId: newCorrelationId(),
+    correlationId: requestIdsFromRequest(req).correlationId,
     userId: sessionUserId,
     ip,
   });
@@ -107,5 +118,5 @@ export async function GET(req: Request): Promise<Response> {
     codeChallenge: codeChallengeS256(verifier),
     intent,
   });
-  return Response.redirect(authorizationUrl, 302);
+  return withRequestCorrelation(Response.redirect(authorizationUrl, 302), req);
 }
