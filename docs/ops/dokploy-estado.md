@@ -255,3 +255,14 @@ Repo: `git worktree add ../playnex-ops-estado -b ops/dokploy-estado origin/main`
 3. **Cargar el env de verdad**: `DATABASE_URL` (al target correcto), `CRON_SECRET`, `TRUST_PROXY_HOPS=1` y las variables de las features activas.
 4. **`pg_dump` con timestamp** de `webhook_events` antes de aplicar `0018` (gate de datos destructivos).
 5. **Crear los scheduled jobs** por tick, con OK explícito del dev por acción (P0…P5 del runbook).
+
+---
+
+## Adenda 2026-12-16 05:47 (UTC-4) — bloque de env actualizado (solo lectura)
+
+> Verificación de solo lectura del bloque de variables de la app (`application.one` por API directa, `x-api-key`; **no** se ejecutó ningún `saveEnvironment`, **no** hubo deploy). Solo nombres, longitudes y hash8 (sha256[:8]); ningún valor impreso ni persistido. El origen de las cargas previas del bloque **no se registra** (a pedido del dev).
+
+- El bloque configurado ya **no** tiene 7 variables (§4 de esta medición del 13-dic): hoy son **22**, todas `SET` (bloque: len=1119, hash8 `6ce25330`), incluidas `CRON_SECRET`, `TRUST_PROXY_HOPS`, `PLAYNEX_DATA_KEYRING`, el bloque `SMTP_*`, `TURNSTILE_*`, `VEMPER_*` (4), `ZONAMOVIE_MIN_INTERVAL_MS`, `ADMIN_GATE_SECRET` y `CLOUDINARY_*` (4). `buildArgs` intacto (`NEXT_PUBLIC_APP_URL`, len=44).
+- `CLOUDINARY_API_KEY` (len=15, hash8 `06c1e5df`) y `CLOUDINARY_API_SECRET` (len=27, hash8 `336ee748`) **ya están cargadas** y sus huellas coinciden byte a byte con `.env.local`. `CLOUDINARY_CLOUD_NAME` también coincide (len=8, hash8 `c0c3594c`) → misma cuenta de Cloudinary.
+- El código lee además `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` y `CLOUDINARY_UPLOAD_FOLDER` (opcional; default `playnexstore`, igual al valor local) en `src/lib/cloudinary/sign-upload.ts` (`readCloudinaryUploadConfig`) — la lista de Cloudinary de `docs/ops/env-produccion.md` quedó actualizada en consecuencia (regenerada con `scripts/audit-env.mjs`, cambio sin commitear pendiente de revisión del dev).
+- **Este §4 quedó desactualizado a propósito**: es la medición congelada del 13-dic; el estado vigente del bloque es esta adenda.
