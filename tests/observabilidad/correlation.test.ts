@@ -22,6 +22,7 @@ import {
   CSP_ENFORCE_HEADER,
   CSP_REPORT_ONLY_HEADER,
 } from "../../src/lib/security/csp.ts";
+import { DEFAULT_REFERRER_POLICY } from "../../src/lib/security/security-headers.ts";
 
 const UUID_V4_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -212,7 +213,7 @@ test("AC-OBS-05: los headers de privacidad se mantienen junto a la correlación"
 
   const libre = runProxy("/login");
   assert.equal(libre.headers.get("Cache-Control"), null);
-  assert.equal(libre.headers.get("Referrer-Policy"), null);
+  assert.equal(libre.headers.get("Referrer-Policy"), DEFAULT_REFERRER_POLICY);
   assert.equal(libre.headers.get("X-Robots-Tag"), null);
   assert.match(libre.headers.get(CORRELATION_HEADER) ?? "", UUID_V4_RE);
 });

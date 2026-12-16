@@ -18,7 +18,8 @@ import {
   resolveCorrelationId,
   type RequestIds,
 } from "./lib/errors/correlation";
-import { applyDocumentCsp } from "./lib/security/csp";
+import { applyDocumentCsp, shouldEmitCsp } from "./lib/security/csp";
+import { applyDefaultReferrer } from "./lib/security/security-headers";
 
 /**
  * Headers de privacidad del camino de venta (AC-SF-18). Storefront es dueño de este
@@ -93,6 +94,7 @@ function withDocumentCsp(response: NextResponse, pathname: string): NextResponse
     development: process.env.NODE_ENV === "development",
     frameAncestors: isPreviewPath(pathname) ? "'self'" : "'none'",
   });
+  applyDefaultReferrer(response.headers, shouldEmitCsp(pathname));
   return response;
 }
 

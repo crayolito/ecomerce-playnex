@@ -73,7 +73,7 @@ test("U-23/AC-PG-22: isReservedSlug cubre rutas de primer nivel de src/app y pub
   }
 });
 
-test("U-23/AC-PG-16/17/23 estático: nav, secreto acotado, schemas strict y next.config sin headers", () => {
+test("U-23/AC-PG-16/17/23 estático: nav, secreto acotado, schemas strict y next.config sin CSP ni SRI", () => {
   const sidebar = readFileSync("src/features/admin/components/admin-sidebar.tsx", "utf8");
   assert.match(sidebar, /id:\s*"paginas"/);
   assert.match(sidebar, /href:\s*"\/admin\/paginas"/);
@@ -97,5 +97,9 @@ test("U-23/AC-PG-16/17/23 estático: nav, secreto acotado, schemas strict y next
   assert.match(catalogSchemas, /descriptionHtml: z\.string\(\)\.max\(PRODUCT_DESCRIPTION_HTML_MAX_BYTES\)\.nullable\(\)/);
 
   const nextConfig = readFileSync("next.config.ts", "utf8");
-  assert.doesNotMatch(nextConfig, /\bheaders\s*[:(]|Content-Security-Policy|Strict-Transport-Security/);
+  assert.match(nextConfig, /staticSecurityHeaders\(process\.env\.NODE_ENV === "production"\)/);
+  assert.doesNotMatch(
+    nextConfig,
+    /Content-Security-Policy|X-Frame-Options|allowedOrigins|experimental\.sri/,
+  );
 });

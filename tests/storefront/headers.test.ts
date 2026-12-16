@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { NextRequest } from "next/server";
 import { config, isNoStorePath, isPreviewPath, proxy } from "../../src/proxy.ts";
 import { buildReportOnlyCsp, CSP_ENFORCE_HEADER, CSP_REPORT_ONLY_HEADER } from "../../src/lib/security/csp.ts";
+import { DEFAULT_REFERRER_POLICY } from "../../src/lib/security/security-headers.ts";
 
 const NO_STORE_PATHS = [
   "/",
@@ -71,7 +72,7 @@ test("preview negativo: /admin y /admin-previewx sin headers de preview", () => 
     assert.equal(isPreviewPath(path), false, path);
     const response = proxy(new NextRequest(`http://localhost${path}`));
     assert.equal(response.headers.get("Cache-Control"), null, path);
-    assert.equal(response.headers.get("Referrer-Policy"), null, path);
+    assert.equal(response.headers.get("Referrer-Policy"), DEFAULT_REFERRER_POLICY, path);
     assert.equal(response.headers.get("X-Robots-Tag"), null, path);
     assert.equal(response.headers.get("Content-Security-Policy"), null, path);
   }
@@ -105,7 +106,10 @@ test("control negativo: fuera del matcher no se tocan los headers", () => {
     assert.equal(isNoStorePath(path), false, `${path} no debería estar en el matcher`);
     const response = proxy(new NextRequest(`http://localhost${path}`));
     assert.equal(response.headers.get("Cache-Control"), null);
-    assert.equal(response.headers.get("Referrer-Policy"), null);
+    assert.equal(
+      response.headers.get("Referrer-Policy"),
+      path.startsWith("/api/") ? null : DEFAULT_REFERRER_POLICY,
+    );
   }
 });
 

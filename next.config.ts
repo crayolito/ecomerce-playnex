@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { assertPublicAppUrl } from "./src/lib/email/app-url";
+import { staticSecurityHeaders } from "./src/lib/security/security-headers";
 
 // `NEXT_PUBLIC_APP_URL` se inlinea en build: sin la variable los links de los
 // correos apuntarían a localhost. Next carga `.env*` antes de este archivo, así
@@ -17,6 +18,14 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: staticSecurityHeaders(process.env.NODE_ENV === "production"),
+      },
+    ];
   },
 };
 
