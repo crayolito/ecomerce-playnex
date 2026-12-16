@@ -66,6 +66,42 @@ export function verifyAdminGateCookie(
   return timingSafeStringEqual(cookieValue, signAdminGateCookie(secret));
 }
 
+export type AdminGateCookieToIssue = {
+  name: typeof ADMIN_GATE_COOKIE_NAME;
+  value: string;
+  options: {
+    httpOnly: true;
+    secure: true;
+    sameSite: "strict";
+    path: "/";
+    maxAge: number;
+  };
+};
+
+/**
+ * Cookie a emitir en un login admin exitoso: sin secreto (puerta apagada) o con
+ * una cookie ya válida no emite nada; si falta o es inválida, devuelve la cookie
+ * firmada con los mismos flags que entrega `proxy.ts` en la entrada secreta.
+ */
+export function adminGateCookieToIssue(
+  secret: string | null,
+  currentCookieValue: string | null | undefined,
+): AdminGateCookieToIssue | null {
+  if (!secret) return null;
+  if (verifyAdminGateCookie(currentCookieValue, secret)) return null;
+  return {
+    name: ADMIN_GATE_COOKIE_NAME,
+    value: signAdminGateCookie(secret),
+    options: {
+      httpOnly: true,
+      secure: true,
+      sameSite: "strict",
+      path: "/",
+      maxAge: ADMIN_GATE_COOKIE_MAX_AGE_SEC,
+    },
+  };
+}
+
 export function isAdminGateEntryMatch(pathname: string, secret: string): boolean {
   return timingSafeStringEqual(pathname, adminGateEntryPath(secret));
 }
