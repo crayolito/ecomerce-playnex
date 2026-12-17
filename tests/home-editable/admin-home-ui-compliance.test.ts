@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { validateHomeContent } from "../../src/features/shop-home/content/validate";
 import {
@@ -17,7 +17,7 @@ function readAll(paths: readonly string[]): string {
   return paths.map((path) => readFileSync(path, "utf8")).join("\n");
 }
 
-test("T-23/T-26 UI admin home: sin inputs de precio/moneda, a11y, conflicto e historial", () => {
+test("T-23/T-26 UI admin home: sin inputs de precio/moneda, a11y, conflicto y sin preview/historial", () => {
   assert.ok(ADMIN_HOME_FILES.length >= 7);
   const source = readAll(ADMIN_HOME_FILES);
   assert.equal(/dangerouslySetInnerHTML/.test(source), false);
@@ -33,11 +33,11 @@ test("T-23/T-26 UI admin home: sin inputs de precio/moneda, a11y, conflicto e hi
   assert.match(source, /role="alert"/);
   assert.match(source, /aria-label=\{`Subir /);
   assert.match(source, /aria-label=\{`Bajar /);
-  assert.match(source, /\/admin\/home\/preview/);
-  assert.match(source, /Vista previa — no publicado/);
-  assert.match(source, /inert/);
   assert.match(source, /Subida deshabilitada/);
-  assert.equal(/Confirmar restaurar v/.test(source), true);
+  assert.match(source, /AdminUnsavedChangesGuard/);
+  assert.equal(/\/admin\/home\/preview/.test(source), false);
+  assert.equal(/Vista previa — no publicado/.test(source), false);
+  assert.equal(/Confirmar restaurar v/.test(source), false);
   assert.equal(/Borrar versión|Eliminar versión/.test(source), false);
   assert.equal(/:\s*any\b/.test(source), false);
 });
@@ -69,16 +69,15 @@ test("T-26/T-27 estática: delegación, sin secretos ni sanitizer propio, limpie
   assert.equal(/CLOUDINARY_API_SECRET|api_secret/.test(source), false);
   assert.equal(/\.fetch\(/.test(source.replace(/home-image-field\.tsx/g, "")), false);
 
-  const previewRoute = readFileSync("src/app/(admin)/admin/home/preview/route.ts", "utf8");
-  assert.match(previewRoute, /respondHomePreview/);
-  const previewPage = readFileSync("src/app/(preview)/admin-preview/home/page.tsx", "utf8");
-  assert.match(previewPage, /robots:\s*\{\s*index:\s*false,\s*follow:\s*false\s*\}/);
-  assert.match(previewPage, /dynamic = "force-dynamic"/);
-  assert.match(previewPage, /getSession/);
-  const previewRouteHelper = readFileSync("src/features/admin/data/home-preview-route.ts", "utf8");
-  assert.match(previewRouteHelper, /Cache-Control": "no-store"/);
-  assert.match(previewRouteHelper, /X-Robots-Tag": "noindex, nofollow"/);
-  assert.match(previewRouteHelper, /Referrer-Policy": "no-referrer"/);
+  // Preview del home eliminado (admin-home-sin-preview); se conserva preview de páginas.
+  assert.equal(existsSync("src/app/(admin)/admin/home/preview/route.ts"), false);
+  assert.equal(existsSync("src/app/(preview)/admin-preview/home/page.tsx"), false);
+  assert.equal(existsSync("src/features/admin/data/home-preview-route.ts"), false);
+  const contentPreview = readFileSync(
+    "src/app/(preview)/admin-preview/[id]/page.tsx",
+    "utf8",
+  );
+  assert.match(contentPreview, /getSession|notFound/);
 });
 
 test("T-26 XSS: URLs peligrosas rechazadas y sin HTML crudo en content", () => {
