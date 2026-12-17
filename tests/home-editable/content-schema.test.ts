@@ -49,6 +49,42 @@ test("T-03 default válido y round-trip estable", () => {
   });
 });
 
+test("T-03 utilityBar ausente → default apagado (compat versiones viejas)", () => {
+  const legacy = cloneDefault() as unknown as Record<string, unknown>;
+  const chrome = legacy.chrome as { header: Record<string, unknown> };
+  delete chrome.header.utilityBar;
+  const result = validateHomeContent(legacy);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(result.value.chrome.header.utilityBar, {
+    enabled: false,
+    messages: [],
+  });
+});
+
+test("T-03 utilityBar enabled+messages válidos; tope y vacíos se rechazan", () => {
+  const ok = cloneDefault();
+  ok.chrome.header.utilityBar = {
+    enabled: true,
+    messages: ["Entrega instantánea 24/7", "Pago seguro"],
+  };
+  assert.equal(validateHomeContent(ok).ok, true);
+
+  const tooMany = cloneDefault();
+  tooMany.chrome.header.utilityBar = {
+    enabled: true,
+    messages: Array.from({ length: HOME_LIMITS.maxUtilityMessages + 1 }, (_, i) => `Msg ${i + 1}`),
+  };
+  assertInvalid(tooMany, "utilityBar");
+
+  const blank = cloneDefault();
+  blank.chrome.header.utilityBar = {
+    enabled: true,
+    messages: ["   "],
+  };
+  assertInvalid(blank, "utilityBar");
+});
+
 test("T-03 schemaVersion distinto de 1 falla con mensaje claro", () => {
   const content = { ...cloneDefault(), schemaVersion: 2 };
   const result = validateHomeContent(content);

@@ -1,6 +1,9 @@
 import "server-only";
 import { PAGE_FIXED_MAP } from "../../../../data/home-editable";
-import type { Destination } from "../../../../data/home-editable.types";
+import type {
+  Destination,
+  HeaderUtilityBar,
+} from "../../../../data/home-editable.types";
 import type { Queryable } from "../../../lib/db/queryable";
 import { newCorrelationId } from "../../../lib/errors/correlation";
 import { describeError, logEvent } from "../../../lib/log/app-log";
@@ -9,10 +12,26 @@ import {
   resolveDestinationsBatch,
   type ResolvedDestination,
 } from "./destinations";
-import type { HomeViewWarning } from "./home-view-types";
+import type {
+  HomeViewWarning,
+  ResolvedHeaderUtilityBar,
+} from "./home-view-types";
 
 export function safeLogMessage(error: unknown): string {
   return describeError(error).replace(/<[^>]*>/g, " ").replace(/[<>]/g, "");
+}
+
+/** Normaliza la barra utility: enabled solo si hay mensajes no vacíos. */
+export function resolveUtilityBar(
+  utilityBar: HeaderUtilityBar | null | undefined,
+): ResolvedHeaderUtilityBar {
+  const messages = (utilityBar?.messages ?? [])
+    .map((message) => message.trim())
+    .filter((message) => message.length > 0);
+  return {
+    enabled: utilityBar?.enabled === true && messages.length > 0,
+    messages,
+  };
 }
 
 export function replaceYear(text: string, year: number): string {

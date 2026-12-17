@@ -9,6 +9,7 @@ import {
   replaceYear,
   resolveDestinationsSafely,
   resolveLink,
+  resolveUtilityBar,
 } from "./home-view-helpers";
 import type {
   HomeViewWarning,
@@ -159,6 +160,7 @@ export async function resolveShopChromeData(
       logoAlt: header.logoAlt,
       menu,
       promo,
+      utilityBar: resolveUtilityBar(header.utilityBar),
       categories: {
         visible: header.categories.visible && categories.length > 0,
         items: categories,

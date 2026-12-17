@@ -59,6 +59,11 @@ export type StoreHeaderLogo = {
   alt?: string;
 };
 
+export type StoreHeaderUtilityBar = {
+  enabled: boolean;
+  messages: readonly string[];
+};
+
 type StoreHeaderProps = {
   categories: readonly StoreHeaderCategory[];
   /** Moneda por defecto (SSR / sin preferencia guardada); el selector la sobreescribe con la cookie. */
@@ -75,6 +80,8 @@ type StoreHeaderProps = {
   menu?: readonly StoreHeaderMenuLink[];
   logo?: StoreHeaderLogo | null;
   logoAlt?: string;
+  /** Barra utility; omitida/disabled/sin mensajes → no se renderiza. */
+  utilityBar?: StoreHeaderUtilityBar | null;
 };
 
 const FALLBACK_LOGO_SRC = "/brand/logo.jpeg";
@@ -93,6 +100,7 @@ export function StoreHeader({
   menu = [],
   logo = null,
   logoAlt,
+  utilityBar = null,
 }: StoreHeaderProps) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -134,6 +142,13 @@ export function StoreHeader({
   const currencyId = useId();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const effectivePromo = promoProp ?? activePromo ?? null;
+  const utilityMessages =
+    utilityBar?.enabled === true
+      ? utilityBar.messages
+          .map((message) => message.trim())
+          .filter((message) => message.length > 0)
+      : [];
+  const showUtilityBar = utilityMessages.length > 0;
   const menuLinks = menu
     .slice(0, MENU_LINK_LIMIT)
     .filter((link) => link.label.trim().length > 0);
@@ -259,7 +274,7 @@ export function StoreHeader({
 
   return (
     <header data-chrome="header" className="sticky top-0 z-40 border-b border-surface bg-bg/95 backdrop-blur-sm">
-      <HeaderUtilityBar />
+      {showUtilityBar ? <HeaderUtilityBar messages={utilityMessages} /> : null}
 
       <div className="mx-auto flex max-w-6xl items-center gap-1.5 px-4 py-2.5 sm:gap-2">
         <Link
@@ -348,7 +363,7 @@ export function StoreHeader({
             ) : (
               <span
                 aria-label={`Moneda: ${currency}`}
-                className="min-h-11 rounded-lg bg-surface px-2 py-2 text-sm text-muted sm:px-2.5"
+                className="inline-flex min-h-11 items-center justify-center rounded-lg bg-surface px-2 py-2 text-sm text-muted sm:px-2.5"
               >
                 {currency}
               </span>

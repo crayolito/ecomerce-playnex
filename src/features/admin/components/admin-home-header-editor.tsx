@@ -25,6 +25,7 @@ import { moveInArray } from "./admin-home-sections-editorial";
 type Header = HomeContent["chrome"]["header"];
 
 const CATEGORY_ICONS = ["gift", "stream", "phone", "game", "wallet", "shield"] as const;
+const EMPTY_UTILITY_BAR = { enabled: false, messages: [] as string[] };
 
 export function AdminHomeHeaderEditor({
   header,
@@ -41,6 +42,7 @@ export function AdminHomeHeaderEditor({
   errors: FieldErrors;
   onChange: (next: Header) => void;
 }) {
+  const utilityBar = header.utilityBar ?? EMPTY_UTILITY_BAR;
   const addPromo = () =>
     onChange({
       ...header,
@@ -56,6 +58,8 @@ export function AdminHomeHeaderEditor({
     if (!header.promo) return;
     onChange({ ...header, promo: { ...header.promo, ...patch } });
   };
+  const patchUtilityBar = (patch: Partial<Header["utilityBar"]>) =>
+    onChange({ ...header, utilityBar: { ...utilityBar, ...patch } });
 
   return (
     <div className="flex flex-col gap-4">
@@ -72,6 +76,82 @@ export function AdminHomeHeaderEditor({
       <AdminHomeField id="header-logo-alt" label="Texto alternativo del logo" error={fieldError(errors, "chrome.header.logoAlt")}>
         <AdminHomeInput id="header-logo-alt" value={header.logoAlt} onChange={(logoAlt) => onChange({ ...header, logoAlt })} />
       </AdminHomeField>
+
+      <fieldset className={ADMIN_SUBGROUP_CLASS}>
+        <legend className="px-1 text-sm font-medium text-text">
+          Barra utility ({utilityBar.messages.length}/{HOME_LIMITS.maxUtilityMessages})
+        </legend>
+        <div className="flex flex-col gap-3">
+          <AdminHomeToggle
+            id="header-utility-enabled"
+            label="Mostrar barra utility"
+            checked={utilityBar.enabled}
+            onChange={(enabled) => patchUtilityBar({ enabled })}
+          />
+          {utilityBar.messages.map((message, index) => (
+            <article key={`utility-msg-${index}`} className="rounded-lg border border-surface p-3">
+              <header className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-medium text-text">Mensaje {index + 1}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ReorderButtons
+                    label={`mensaje utility ${index + 1}`}
+                    index={index}
+                    total={utilityBar.messages.length}
+                    onMove={(from, to) =>
+                      patchUtilityBar({
+                        messages: moveInArray(utilityBar.messages, from, to),
+                      })
+                    }
+                  />
+                  <button
+                    type="button"
+                    className={ADMIN_DANGER_CTA_CLASS}
+                    aria-label={`Quitar mensaje ${index + 1}`}
+                    onClick={() =>
+                      patchUtilityBar({
+                        messages: utilityBar.messages.filter((_, i) => i !== index),
+                      })
+                    }
+                  >
+                    Quitar
+                  </button>
+                </div>
+              </header>
+              <AdminHomeField
+                id={`header-utility-${index}`}
+                label="Texto"
+                error={fieldError(errors, `chrome.header.utilityBar.messages.${index}`)}
+              >
+                <AdminHomeInput
+                  id={`header-utility-${index}`}
+                  value={message}
+                  onChange={(next) =>
+                    patchUtilityBar({
+                      messages: utilityBar.messages.map((item, i) =>
+                        i === index ? next : item,
+                      ),
+                    })
+                  }
+                />
+              </AdminHomeField>
+            </article>
+          ))}
+          <div>
+            <button
+              type="button"
+              className={ADMIN_GHOST_CTA_CLASS}
+              disabled={utilityBar.messages.length >= HOME_LIMITS.maxUtilityMessages}
+              onClick={() =>
+                patchUtilityBar({
+                  messages: [...utilityBar.messages, "Entrega instantánea 24/7"],
+                })
+              }
+            >
+              Agregar mensaje
+            </button>
+          </div>
+        </div>
+      </fieldset>
 
       <fieldset className={ADMIN_SUBGROUP_CLASS}>
         <legend className="px-1 text-sm font-medium text-text">Promo del header</legend>

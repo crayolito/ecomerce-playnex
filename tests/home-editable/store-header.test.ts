@@ -145,6 +145,10 @@ test("T-14 header: logo/alt/fallback, saldo null oculto vs real, moneda efectiva
   });
   assert.match(singleCurrency, /aria-label="Moneda: BOB"/);
   assert.equal(singleCurrency.includes("<select"), false);
+  assert.match(
+    singleCurrency,
+    /aria-label="Moneda: BOB"[^>]*class="[^"]*inline-flex[^"]*items-center[^"]*justify-center/,
+  );
 
   const source = readFileSync(
     resolve(process.cwd(), "src/features/shop-home/components/store-header.tsx"),
@@ -153,6 +157,38 @@ test("T-14 header: logo/alt/fallback, saldo null oculto vs real, moneda efectiva
   assert.match(source, /\/brand\/logo\.jpeg/);
   assert.match(source, /onError=\{\(\) =>/);
   assert.match(source, /setLogoFailed\(true\)/);
+});
+
+test("T-14 header: utility bar apagada por default; enabled+messages la muestra", () => {
+  const offByDefault = renderHeader();
+  assert.equal(offByDefault.includes("header-utility-bar"), false);
+  assert.equal(offByDefault.includes("Entrega instantánea"), false);
+
+  const disabled = renderHeader({
+    utilityBar: { enabled: false, messages: ["Entrega instantánea 24/7"] },
+  });
+  assert.equal(disabled.includes("header-utility-bar"), false);
+
+  const empty = renderHeader({
+    utilityBar: { enabled: true, messages: [] },
+  });
+  assert.equal(empty.includes("header-utility-bar"), false);
+
+  const on = renderHeader({
+    utilityBar: {
+      enabled: true,
+      messages: ["Entrega instantánea 24/7", "Pago seguro"],
+    },
+  });
+  assert.match(on, /data-testid="header-utility-bar"/);
+  assert.match(on, /Entrega instantánea 24\/7/);
+
+  const utilitySource = readFileSync(
+    resolve(process.cwd(), "src/features/shop-home/components/header-utility-bar.tsx"),
+    "utf8",
+  );
+  assert.equal(utilitySource.includes("UTILITY_MESSAGES"), false);
+  assert.equal(utilitySource.includes("Entrega instantánea"), false);
 });
 
 test("T-14 header: drawer móvil accesible (teclado/foco/scroll), sin imports de mocks", () => {

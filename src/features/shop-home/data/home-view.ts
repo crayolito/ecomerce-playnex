@@ -32,6 +32,7 @@ import {
   replaceYear,
   resolveDestinationsSafely,
   resolveLink,
+  resolveUtilityBar,
   safeLogMessage,
 } from "./home-view-helpers";
 import type {
@@ -308,6 +309,7 @@ export async function resolveHomeView(
         logoAlt: header.logoAlt,
         menu,
         promo,
+        utilityBar: resolveUtilityBar(header.utilityBar),
         categories: {
           visible: header.categories.visible && resolvedCategories.length > 0,
           items: resolvedCategories,
