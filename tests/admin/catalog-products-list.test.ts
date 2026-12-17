@@ -113,41 +113,48 @@ async function seedCover(c: PoolClient, productId: string): Promise<void> {
 }
 
 test("lista productos con categoría, variantes vivas y DTO sin precio", { skip: !available }, async () => {
-  const pool = await testPool();
-  await withTestTransaction(pool, async (c) => {
-    const admin = await seedAdmin(c);
-    const categoryId = await seedCategory(c);
-    const token = randomUUID().slice(0, 8);
-    const productId = await seedProduct(c, {
-      title: `Producto ${token}`,
-      slug: `producto-${token}`,
-      status: "active",
-      categoryId,
-      position: 3,
-      isFeatured: true,
-    });
-    await seedVariant(c, productId);
-    await seedVariant(c, productId, true);
-    await seedCover(c, productId);
+  const savedCloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  delete process.env.CLOUDINARY_CLOUD_NAME;
+  try {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      const admin = await seedAdmin(c);
+      const categoryId = await seedCategory(c);
+      const token = randomUUID().slice(0, 8);
+      const productId = await seedProduct(c, {
+        title: `Producto ${token}`,
+        slug: `producto-${token}`,
+        status: "active",
+        categoryId,
+        position: 3,
+        isFeatured: true,
+      });
+      await seedVariant(c, productId);
+      await seedVariant(c, productId, true);
+      await seedCover(c, productId);
 
-    const result = await catalogCommands(depsFor(c, admin)).listProducts({ q: token });
-    assert.equal(result.ok, true);
-    if (!result.ok) return;
-    const item = result.data.items.find((row) => row.id === productId);
-    assert.ok(item, "el producto sembrado tiene que aparecer");
-    assert.equal(item.title, `Producto ${token}`);
-    assert.equal(item.slug, `producto-${token}`);
-    assert.equal(item.status, "active");
-    assert.equal(item.categoryId, categoryId);
-    assert.equal(item.categoryName, (await c.query<{ name: string }>(`SELECT name FROM categories WHERE id = $1`, [categoryId])).rows[0].name);
-    assert.equal(item.isFeatured, true);
-    assert.equal(item.position, 3);
-    assert.equal(item.variantCount, 1, "solo cuentan variantes no borradas");
-    assert.equal(item.coverSrc, null, "sin CLOUDINARY_CLOUD_NAME no se inventa URL");
-    assert.ok(!("listPrice" in item) && !("price" in item), "el DTO no expone precio");
-    assert.ok(!Number.isNaN(Date.parse(item.updatedAt)));
-    assert.ok(result.data.total >= 1);
-  });
+      const result = await catalogCommands(depsFor(c, admin)).listProducts({ q: token });
+      assert.equal(result.ok, true);
+      if (!result.ok) return;
+      const item = result.data.items.find((row) => row.id === productId);
+      assert.ok(item, "el producto sembrado tiene que aparecer");
+      assert.equal(item.title, `Producto ${token}`);
+      assert.equal(item.slug, `producto-${token}`);
+      assert.equal(item.status, "active");
+      assert.equal(item.categoryId, categoryId);
+      assert.equal(item.categoryName, (await c.query<{ name: string }>(`SELECT name FROM categories WHERE id = $1`, [categoryId])).rows[0].name);
+      assert.equal(item.isFeatured, true);
+      assert.equal(item.position, 3);
+      assert.equal(item.variantCount, 1, "solo cuentan variantes no borradas");
+      assert.equal(item.coverSrc, null, "sin CLOUDINARY_CLOUD_NAME no se inventa URL");
+      assert.ok(!("listPrice" in item) && !("price" in item), "el DTO no expone precio");
+      assert.ok(!Number.isNaN(Date.parse(item.updatedAt)));
+      assert.ok(result.data.total >= 1);
+    });
+  } finally {
+    if (savedCloudName === undefined) delete process.env.CLOUDINARY_CLOUD_NAME;
+    else process.env.CLOUDINARY_CLOUD_NAME = savedCloudName;
+  }
 });
 
 test("filtros q/status/category se combinan y el total refleja el filtro", { skip: !available }, async () => {

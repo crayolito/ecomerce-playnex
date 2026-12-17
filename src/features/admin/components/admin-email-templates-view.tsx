@@ -62,6 +62,20 @@ const EVENT_LABELS: Record<EmailEventId, string> = {
   "seguridad.payment_config_changed": "Aviso de seguridad de pagos",
 };
 
+/**
+ * Eventos que se muestran en la UI admin (pedido del dev, S4): solo los 4
+ * comerciales/operativos. El registro completo sigue existiendo para los envíos
+ * reales; esta lista solo recorta la pantalla.
+ */
+const VISIBLE_EVENT_IDS = [
+  "cuenta.password_reset",
+  "pagos.refund_state",
+  "pedido.manual_pendiente",
+  "pedido.automatico_listo",
+] as const satisfies readonly EmailEventId[];
+
+const VISIBLE_EVENT_SET: ReadonlySet<EmailEventId> = new Set(VISIBLE_EVENT_IDS);
+
 const CHANGE_KIND_LABELS: Record<EmailTemplateVersionRecord["changeKind"], string> = {
   publish: "Publicación",
   reset: "Restablecimiento",
@@ -109,13 +123,19 @@ export function AdminEmailTemplatesView({
   smtpConfigured,
   appUrl,
 }: AdminEmailTemplatesViewProps) {
-  const [selectedId, setSelectedId] = useState<EmailEventId>(() => EMAIL_EVENT_IDS[0]);
+  const visibleDetails = useMemo(
+    () => details.filter((detail) => VISIBLE_EVENT_SET.has(detail.eventId)),
+    [details],
+  );
+  const [selectedId, setSelectedId] = useState<EmailEventId>(
+    () => VISIBLE_EVENT_IDS[0] ?? EMAIL_EVENT_IDS[0],
+  );
   const summaries = useMemo(
     () => new Map(templates.map((template) => [template.eventId, template])),
     [templates],
   );
   const selected =
-    details.find((detail) => detail.eventId === selectedId) ?? details[0] ?? null;
+    visibleDetails.find((detail) => detail.eventId === selectedId) ?? visibleDetails[0] ?? null;
 
   return (
     <main data-testid="admin-plantillas-email" className={ADMIN_PAGE_CLASS}>
@@ -153,7 +173,7 @@ export function AdminEmailTemplatesView({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(240px,1fr)_2fr]">
         <ConfigCard title="Eventos" description="Correos transaccionales disponibles.">
           <ul className="flex flex-col gap-1" aria-label="Eventos de correo">
-            {EMAIL_EVENT_IDS.map((eventId) => {
+            {VISIBLE_EVENT_IDS.map((eventId) => {
               const summary = summaries.get(eventId);
               const active = selected?.eventId === eventId;
               return (

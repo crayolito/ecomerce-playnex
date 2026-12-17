@@ -42,9 +42,31 @@ export type CatalogPageOptions = {
   pageSize?: number;
   /** Slug ya validado; `null` = todas las categorías. */
   categorySlug?: string | null;
+  /** Término de búsqueda ya saneado; `null` = sin filtro de texto. */
+  q?: string | null;
   featuredOnly?: boolean;
   cloudName: string | undefined;
 };
+
+export const CATALOG_SEARCH_MAX_LENGTH = 80;
+export const CATALOG_SEARCH_MIN_LENGTH = 2;
+export const CATALOG_SEARCH_SUGGESTIONS = 5;
+
+/**
+ * Sanea `q` de la query string: colapsa espacios, recorta y acota el largo.
+ * Devuelve `null` cuando no hay término útil o es más corto que el mínimo.
+ */
+export function parseSearchQuery(raw: string | string[] | undefined): string | null {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const normalized = value?.replace(/\s+/g, " ").trim() ?? "";
+  if (normalized.length < CATALOG_SEARCH_MIN_LENGTH) return null;
+  return normalized.slice(0, CATALOG_SEARCH_MAX_LENGTH);
+}
+
+/** Escapa `%`, `_` y `\` para usar el término dentro de `ILIKE ... ESCAPE '\'`. */
+function likePattern(term: string): string {
+  return `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+}
 
 const ELIGIBLE_PRODUCTS_CTE = `
   eligible AS (
@@ -60,6 +82,12 @@ const ELIGIBLE_PRODUCTS_CTE = `
       AND (p.category_id IS NULL OR (c.deleted_at IS NULL AND c.status = 'active'))
       AND ($1::text IS NULL OR c.slug = $1::text)
       AND (NOT $2::boolean OR p.is_featured)
+      AND (
+        $3::text IS NULL
+        OR p.title ILIKE $3::text ESCAPE '\\'
+        OR COALESCE(p.description, '') ILIKE $3::text ESCAPE '\\'
+        OR p.slug ILIKE $3::text ESCAPE '\\'
+      )
     GROUP BY p.id, c.id
   )`;
 
@@ -107,7 +135,8 @@ export async function queryCatalogPage(
   const pageSize = options.pageSize ?? CATALOG_PAGE_SIZE;
   const categorySlug = options.categorySlug ?? null;
   const featuredOnly = options.featuredOnly ?? false;
-  const filterParams = [categorySlug, featuredOnly];
+  const term = options.q?.trim() ? options.q.trim() : null;
+  const filterParams = [categorySlug, featuredOnly, term ? likePattern(term) : null];
 
   const count = await db.query<{ total: string }>(
     `WITH ${ELIGIBLE_PRODUCTS_CTE} SELECT count(*)::text AS total FROM eligible`,
@@ -131,7 +160,7 @@ export async function queryCatalogPage(
        LIMIT 1
      ) cover ON true
      ORDER BY e.position, lower(e.title), e.id
-     LIMIT $3 OFFSET $4`,
+     LIMIT $4 OFFSET $5`,
     [...filterParams, pageSize, (page - 1) * pageSize],
   );
 
@@ -141,6 +170,80 @@ export async function queryCatalogPage(
     pageSize,
     total,
     totalPages,
+  };
+}
+
+export type CatalogSearchSuggestion = {
+  id: string;
+  slug: string;
+  name: string;
+  categoryName: string | null;
+  imageSrc: string;
+  imageAlt: string;
+  isAvailable: boolean;
+};
+
+export type CatalogSearchResult = {
+  items: CatalogSearchSuggestion[];
+  total: number;
+};
+
+/**
+ * Búsqueda rápida del header: Top N productos elegibles que matchean `q`.
+ * Solo devuelve campos públicos de tarjeta (sin precio ni datos internos).
+ */
+export async function queryCatalogSearch(
+  db: Queryable,
+  options: { q: string; limit?: number; cloudName: string | undefined },
+): Promise<CatalogSearchResult> {
+  const term = options.q.trim();
+  if (!term) return { items: [], total: 0 };
+  const limit = Math.min(
+    Math.max(1, options.limit ?? CATALOG_SEARCH_SUGGESTIONS),
+    20,
+  );
+  const pattern = likePattern(term);
+
+  const count = await db.query<{ total: string }>(
+    `WITH ${ELIGIBLE_PRODUCTS_CTE} SELECT count(*)::text AS total FROM eligible`,
+    [null, false, pattern],
+  );
+
+  const rows = await db.query<CardRow>(
+    `WITH ${ELIGIBLE_PRODUCTS_CTE}
+     SELECT e.id, e.slug, e.title, e.description, e.category_name, e.category_slug,
+            e.variant_ids, e.is_available,
+            cover.public_id, cover.version, cover.width, cover.height
+     FROM eligible e
+     LEFT JOIN LATERAL (
+       SELECT i.public_id, i.version, i.width, i.height
+       FROM product_images i
+       WHERE i.product_id = e.id
+       ORDER BY i.is_cover DESC, i.position, i.created_at, i.id
+       LIMIT 1
+     ) cover ON true
+     ORDER BY
+       (lower(e.title) = lower($4::text)) DESC,
+       (lower(e.title) LIKE lower($4::text) || '%') DESC,
+       e.position, lower(e.title), e.id
+     LIMIT $5`,
+    [null, false, pattern, term, limit],
+  );
+
+  return {
+    items: rows.rows.map((row) => {
+      const cover = resolveCover(row, options.cloudName, CARD_IMAGE_FALLBACK_SIZE);
+      return {
+        id: row.id,
+        slug: row.slug,
+        name: row.title,
+        categoryName: row.category_name,
+        imageSrc: cover.src,
+        imageAlt: row.title,
+        isAvailable: row.is_available,
+      };
+    }),
+    total: Number(count.rows[0].total),
   };
 }
 

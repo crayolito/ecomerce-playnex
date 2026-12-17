@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { DEFAULT_DASHBOARD_DAYS } from "@/features/admin/application/get-dashboard-metrics";
 import { getDashboardMetrics } from "@/features/admin/application/get-dashboard-metrics";
 import { AdminDashboardView } from "@/features/admin/components/admin-dashboard-view";
 import { ConfigAlert } from "@/features/admin/components/admin-config-cards";
@@ -11,19 +12,43 @@ import { getSession } from "@/lib/session/get-session";
 
 export const dynamic = "force-dynamic";
 
-const DEFAULT_DAYS = 30;
+const DEFAULT_DAYS = DEFAULT_DASHBOARD_DAYS;
 const DAYS_PATTERN = /^\d{1,3}$/;
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 type AdminHomePageProps = {
-  searchParams: Promise<{ days?: string | string[] }>;
+  searchParams: Promise<{ days?: string | string[]; from?: string | string[]; to?: string | string[] }>;
 };
+
+function single(raw: string | string[] | undefined): string | undefined {
+  return Array.isArray(raw) ? raw[0] : raw;
+}
 
 /** `?days` inválido o fuera de 1..365 ⇒ ventana por defecto, nunca rompe el render. */
 function parseDays(raw: string | string[] | undefined): number {
-  const value = Array.isArray(raw) ? raw[0] : raw;
+  const value = single(raw);
   if (!value || !DAYS_PATTERN.test(value)) return DEFAULT_DAYS;
   const days = Number(value);
   return days >= 1 && days <= 365 ? days : DEFAULT_DAYS;
+}
+
+type WindowInput = { days: number; from?: string; to?: string };
+
+/**
+ * Ventana del dashboard: `?from=`/`?to=` (rango personalizado, ambos presentes y
+ * con forma ISO) gana sobre `?days`; si falta o está mal formado cae a días.
+ */
+function parseWindow(params: {
+  days?: string | string[];
+  from?: string | string[];
+  to?: string | string[];
+}): WindowInput {
+  const from = single(params.from);
+  const to = single(params.to);
+  if (from && to && ISO_DATE_PATTERN.test(from) && ISO_DATE_PATTERN.test(to)) {
+    return { days: DEFAULT_DAYS, from, to };
+  }
+  return { days: parseDays(params.days) };
 }
 
 function AdminFallback() {
@@ -51,8 +76,8 @@ function DashboardLoadError({ error }: { error: ActionErrorShape["error"] }) {
   );
 }
 
-async function DashboardData({ days }: { days: number }) {
-  const result = await getDashboardMetrics(adminDeps(), { days });
+async function DashboardData({ windowInput }: { windowInput: WindowInput }) {
+  const result = await getDashboardMetrics(adminDeps(), windowInput);
   if (!result.ok) return <DashboardLoadError error={result.error} />;
   return <AdminDashboardView data={result.data} />;
 }
@@ -66,11 +91,11 @@ export default async function AdminHomePage({ searchParams }: AdminHomePageProps
   if (!session) redirect("/login");
   if (session.role !== "admin") redirect("/");
 
-  const days = parseDays((await searchParams).days);
+  const windowInput = parseWindow(await searchParams);
 
   return (
     <Suspense fallback={<AdminFallback />}>
-      <DashboardData days={days} />
+      <DashboardData windowInput={windowInput} />
     </Suspense>
   );
 }

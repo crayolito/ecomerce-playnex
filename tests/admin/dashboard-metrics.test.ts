@@ -196,17 +196,18 @@ test("sin sesión ⇒ UNAUTHENTICATED; customer ⇒ FORBIDDEN", { skip: !availab
   });
 });
 
-test("days: default 30; fuera de 1..365 ⇒ VALIDATION_FAILED", { skip: !available }, async () => {
+test("days: default 7; fuera de 1..365 ⇒ VALIDATION_FAILED", { skip: !available }, async () => {
   await withTestTransaction(await testPool(), async (client) => {
     const deps = depsFor(client, await seedAdmin(client));
 
     const def = await getDashboardMetrics(deps);
     assert.ok(def.ok);
-    assert.equal(def.data.days, 30);
+    assert.equal(def.data.days, 7);
+    assert.equal(def.data.range, null);
 
-    const ok = await getDashboardMetrics(deps, { days: 7 });
+    const ok = await getDashboardMetrics(deps, { days: 30 });
     assert.ok(ok.ok);
-    assert.equal(ok.data.days, 7);
+    assert.equal(ok.data.days, 30);
 
     for (const [days, code] of [
       [0, "too_small"],
@@ -218,5 +219,97 @@ test("days: default 30; fuera de 1..365 ⇒ VALIDATION_FAILED", { skip: !availab
       // El detalle acota el problema al campo: "algo falló" no es diagnosticable.
       assert.ok(bad.error.fields?.days?.includes(code), `fields.days=${bad.error.fields?.days}`);
     }
+  });
+});
+
+test("rango personalizado: inclusivo, cuenta días y rechaza invertido/inválido", { skip: !available }, async () => {
+  await withTestTransaction(await testPool(), async (client) => {
+    const deps = depsFor(client, await seedAdmin(client));
+
+    const ok = await getDashboardMetrics(deps, { from: "2026-01-01", to: "2026-01-07" });
+    assert.ok(ok.ok);
+    assert.equal(ok.data.days, 7);
+    assert.deepEqual(ok.data.range, { from: "2026-01-01", to: "2026-01-07" });
+
+    const inverted = await getDashboardMetrics(deps, { from: "2026-01-07", to: "2026-01-01" });
+    assert.ok(!inverted.ok);
+    assert.equal(inverted.error.code, "VALIDATION_FAILED");
+
+    const invalid = await getDashboardMetrics(deps, { from: "2026-02-31", to: "2026-03-01" });
+    assert.ok(!invalid.ok);
+    assert.equal(invalid.error.code, "VALIDATION_FAILED");
+
+    const partial = await getDashboardMetrics(deps, { from: "2026-01-01" });
+    assert.ok(!partial.ok);
+    assert.equal(partial.error.code, "VALIDATION_FAILED");
+  });
+});
+
+test("top 5 productos: solo pedidos vendidos de la ventana, ordenados por cantidad", { skip: !available }, async () => {
+  await withTestTransaction(await testPool(), async (client) => {
+    const deps = depsFor(client, await seedAdmin(client));
+    const variantA = randomUUID();
+    const variantB = randomUUID();
+    for (const [id, title] of [
+      [variantA, "Top A"],
+      [variantB, "Top B"],
+    ] as const) {
+      const productId = randomUUID();
+      await client.query(
+        `INSERT INTO products (id, slug, title, description, status)
+         VALUES ($1, $2, $3, 'desc', 'active')`,
+        [productId, `p-${productId.slice(0, 8)}`, title],
+      );
+      await client.query(
+        `INSERT INTO product_variants (id, product_id, name, fulfillment_type, price_mode, list_price, is_enabled)
+         VALUES ($1, $2, 'Estándar', 'manual_chat', 'fixed', 10, true)`,
+        [id, productId],
+      );
+    }
+    const seedItemOrder = async (variantId: string, title: string, qty: number, total: string, status = "paid") => {
+      const order = await seedOrder(client, { total, currency: "BOB", status });
+      await client.query(
+        `INSERT INTO order_items (order_id, variant_id, product_title, variant_name, fulfillment_type,
+                                  quantity, list_price, unit_price, line_total, fulfillment_status)
+         VALUES ($1, $2, $3, 'Estándar', 'manual_chat', $4, 10, 10, $5, 'pending')`,
+        [order, variantId, title, qty, total],
+      );
+    };
+    await seedItemOrder(variantA, "Top A", 5, "50.00");
+    await seedItemOrder(variantA, "Top A", 2, "20.00");
+    await seedItemOrder(variantB, "Top B", 3, "30.00");
+    await seedItemOrder(variantB, "Top B", 9, "90.00", "cancelled");
+
+    const result = await getDashboardMetrics(deps, { days: 7 });
+    assert.ok(result.ok);
+    const top = result.data.topProducts;
+    assert.equal(top[0]?.productTitle, "Top A");
+    assert.equal(top[0]?.quantity, 7);
+    assert.equal(cents(top[0]?.total ?? "0"), 7_000);
+    assert.equal(top.find((row) => row.productTitle === "Top B")?.quantity, 3);
+  });
+});
+
+test("top 5 clientes: agrupa registrados e invitados por importe en la ventana", { skip: !available }, async () => {
+  await withTestTransaction(await testPool(), async (client) => {
+    const deps = depsFor(client, await seedAdmin(client));
+    const buyer = randomUUID();
+    await client.query(
+      `INSERT INTO users (id, email, password_hash, full_name, role) VALUES ($1, $2, 'x', 'Ana Compradora', 'customer')`,
+      [buyer, `ana-${buyer}@test.local`],
+    );
+    const order1 = await seedOrder(client, { total: "120.00", currency: "BOB" });
+    await client.query(`UPDATE orders SET user_id = $2, buyer_type = 'customer' WHERE id = $1`, [order1, buyer]);
+    const order2 = await seedOrder(client, { total: "80.00", currency: "BOB" });
+    await client.query(`UPDATE orders SET user_id = $2, buyer_type = 'customer' WHERE id = $1`, [order2, buyer]);
+
+    const result = await getDashboardMetrics(deps, { days: 7 });
+    assert.ok(result.ok);
+    const top = result.data.topCustomers;
+    const ana = top.find((row) => row.userId === buyer);
+    assert.ok(ana, "comprador registrado presente");
+    assert.equal(ana.label, "Ana Compradora");
+    assert.equal(ana.orderCount, 2);
+    assert.equal(cents(ana.total), 20_000);
   });
 });

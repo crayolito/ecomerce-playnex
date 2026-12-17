@@ -33,16 +33,17 @@ function renderHeader(overrides: Record<string, unknown> = {}): string {
   );
 }
 
-test("T-14 header: categorías en orden, tope 4 + Ver todas /catalogo y bloque oculto si vacío", () => {
+test("T-14 header: categorías en orden, tope 3 + Ver todas /catalogo y bloque oculto si vacío", () => {
   const html = renderHeader();
-  const order = ["Gift Cards", "Streaming", "Recargas", "Juegos", "Ver todas"].map(
+  const order = ["Gift Cards", "Streaming", "Recargas", "Ver todas"].map(
     (label) => html.indexOf(label),
   );
   assert.ok(order.every((index) => index >= 0));
   for (let i = 1; i < order.length; i += 1) {
     assert.ok(order[i - 1] < order[i], "mantiene el orden de categorías");
   }
-  assert.equal(html.includes("Quinta"), false, "tope 4");
+  assert.equal(html.includes("Juegos"), false, "tope 3");
+  assert.equal(html.includes("Quinta"), false, "tope 3");
   assert.match(html, /href="\/catalogo"[^>]*data-testid="header-see-all-categories"|data-testid="header-see-all-categories"[^>]*href="\/catalogo"/);
   assert.match(html, /href="\/categoria\/gift-cards"/);
 
@@ -72,7 +73,7 @@ test("T-14 header: menú ≤6, destino none sin anchor, externo con rel y javasc
   assert.match(html, /<span[^>]*>Malo<\/span>/);
 });
 
-test("T-14 header: promo activa/inactiva, none sin anchor y externa con rel", () => {
+test("T-14 header: promo activa/inactiva, solo mensaje sin CTA ni anchor (S6)", () => {
   const active = renderHeader({
     promo: {
       id: "promo-1",
@@ -86,7 +87,9 @@ test("T-14 header: promo activa/inactiva, none sin anchor y externa con rel", ()
   });
   assert.match(active, /data-testid="header-promo-banner"/);
   assert.match(active, /Envío digital inmediato/);
-  assert.match(active, /href="https:\/\/example\.com\/oferta"[^>]*rel="noopener noreferrer"/);
+  assert.equal(active.includes("Ver oferta"), false, "sin CTA visible");
+  assert.equal(active.includes("https://example.com/oferta"), false, "sin enlace");
+  assert.equal(active.includes("header-promo-cta-text"), false, "sin texto de CTA");
 
   const inactive = renderHeader({
     promo: {
@@ -111,7 +114,8 @@ test("T-14 header: promo activa/inactiva, none sin anchor y externa con rel", ()
       active: true,
     },
   });
-  assert.match(noHref, /data-testid="header-promo-cta-text"[^>]*>CTA texto</);
+  assert.match(noHref, /Sin destino/);
+  assert.equal(noHref.includes("CTA texto"), false, "sin CTA");
   assert.equal(noHref.includes("href=\"#\""), false);
 });
 

@@ -11,7 +11,6 @@ import {
   useSyncExternalStore,
   useTransition,
 } from "react";
-import type { CategoryIconId } from "../../../../data/home-editable.types";
 import { WordMark } from "@/components/word-mark";
 import { formatBs } from "@/features/account/lib/format-bs";
 import {
@@ -30,6 +29,14 @@ import {
   subscribeCurrencyPreference,
 } from "../lib/currency-preference";
 import { safePublicHref } from "../lib/safe-href";
+import {
+  catalogSearchHref,
+  HEADER_SEARCH_DEBOUNCE_MS,
+  normalizeHeaderSearchTerm,
+  parseSearchSuggestions,
+  productDetailHref,
+  type HeaderSearchSuggestion,
+} from "../lib/search-suggestions";
 import { CategoryNav, type CategoryNavItem } from "./category-nav";
 import { HeaderUtilityBar } from "./header-utility-bar";
 import { PromoBanner, type PromoBannerPromo } from "./promo-banner";
@@ -90,6 +97,10 @@ export function StoreHeader({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [suggestions, setSuggestions] = useState<HeaderSearchSuggestion[]>([]);
+  const [searchStatus, setSearchStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const searchRequestRef = useRef(0);
   const router = useRouter();
   const [, startRefresh] = useTransition();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -139,6 +150,67 @@ export function StoreHeader({
     if (!isSearchOpen) return;
     searchInputRef.current?.focus();
   }, [isSearchOpen]);
+
+  useEffect(() => {
+    if (!isSearchOpen) return;
+    const term = normalizeHeaderSearchTerm(searchTerm);
+    if (term === null) return;
+    const requestId = ++searchRequestRef.current;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      fetch(`/api/catalog/search?q=${encodeURIComponent(term)}`, {
+        method: "GET",
+        headers: { accept: "application/json" },
+        signal: controller.signal,
+      })
+        .then(async (response) => {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return response.json() as Promise<unknown>;
+        })
+        .then((payload) => {
+          if (searchRequestRef.current !== requestId) return;
+          setSuggestions(parseSearchSuggestions(payload));
+          setSearchStatus("ready");
+        })
+        .catch(() => {
+          if (controller.signal.aborted || searchRequestRef.current !== requestId) return;
+          setSuggestions([]);
+          setSearchStatus("error");
+        });
+    }, HEADER_SEARCH_DEBOUNCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isSearchOpen, searchTerm]);
+
+  function onSearchTermChange(value: string) {
+    setSearchTerm(value);
+    const term = normalizeHeaderSearchTerm(value);
+    if (term === null) {
+      searchRequestRef.current += 1;
+      setSuggestions([]);
+      setSearchStatus("idle");
+      return;
+    }
+    setSearchStatus("loading");
+  }
+
+  function closeSearch() {
+    setIsSearchOpen(false);
+    setSearchTerm("");
+    setSuggestions([]);
+    setSearchStatus("idle");
+  }
+
+  function submitSearch() {
+    const term = normalizeHeaderSearchTerm(searchTerm);
+    if (term === null) return;
+    setIsSearchOpen(false);
+    setSuggestions([]);
+    setSearchStatus("idle");
+    router.push(catalogSearchHref(term));
+  }
 
   useEffect(() => {
     if (!isMenuOpen) return;
@@ -241,7 +313,9 @@ export function StoreHeader({
             aria-label={isSearchOpen ? "Cerrar buscador" : "Abrir buscador"}
             aria-expanded={isSearchOpen}
             aria-controls={searchId}
-            onClick={() => setIsSearchOpen((open) => !open)}
+            onClick={() =>
+              isSearchOpen ? closeSearch() : setIsSearchOpen(true)
+            }
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             <SearchIcon className="h-5 w-5" />
@@ -305,7 +379,7 @@ export function StoreHeader({
 
           <a
             href="/login"
-            className="elevate-interactive hidden min-h-11 items-center rounded-lg bg-action px-3 text-sm font-medium text-text hover:brightness-125 active:brightness-90 lg:flex focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="elevate-interactive hidden min-h-11 items-center justify-center rounded-lg bg-action px-3 text-sm font-medium leading-none text-text hover:brightness-125 active:brightness-90 lg:flex focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             Login
           </a>
@@ -336,7 +410,13 @@ export function StoreHeader({
             : "border-t border-surface px-4 py-3"
         }
       >
-        <form role="search" onSubmit={(event) => event.preventDefault()}>
+        <form
+          role="search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitSearch();
+          }}
+        >
           <label htmlFor={`${searchId}-input`} className="sr-only">
             Buscar productos
           </label>
@@ -348,9 +428,103 @@ export function StoreHeader({
               type="search"
               name="q"
               placeholder="Buscar productos"
+              autoComplete="off"
+              value={searchTerm}
+              onChange={(event) => onSearchTermChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  closeSearch();
+                }
+              }}
               tabIndex={isSearchOpen ? 0 : -1}
+              aria-label="Buscar productos"
+              aria-autocomplete="list"
+              aria-controls={`${searchId}-suggestions`}
               className="w-full rounded-lg border border-surface bg-surface py-2.5 pl-10 pr-3 text-sm text-text placeholder:text-muted caret-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             />
+            {searchTerm.trim().length > 0 ? (
+              <div
+                id={`${searchId}-suggestions`}
+                data-testid="header-search-suggestions"
+                className="absolute inset-x-0 top-full z-50 mt-1 overflow-hidden rounded-lg border border-surface bg-bg shadow-elevate"
+              >
+                {searchStatus === "loading" ? (
+                  <p
+                    data-testid="header-search-loading"
+                    className="px-3 py-2 text-sm text-muted"
+                    role="status"
+                  >
+                    Buscando…
+                  </p>
+                ) : searchStatus === "error" ? (
+                  <p
+                    data-testid="header-search-error"
+                    className="px-3 py-2 text-sm text-muted"
+                    role="alert"
+                  >
+                    No se pudo buscar. Probá de nuevo.
+                  </p>
+                ) : suggestions.length > 0 ? (
+                  <ul aria-label="Sugerencias de productos">
+                    {suggestions.map((suggestion) => (
+                      <li key={suggestion.id}>
+                        <Link
+                          href={productDetailHref(suggestion.slug)}
+                          data-testid="header-search-suggestion"
+                          onClick={() => {
+                            setIsSearchOpen(false);
+                            setSearchTerm("");
+                            setSuggestions([]);
+                            setSearchStatus("idle");
+                          }}
+                          className="flex min-h-11 items-center gap-3 px-3 py-2 text-sm text-text transition-[filter,background-color] duration-150 ease-out hover:bg-surface hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                        >
+                          <Image
+                            src={suggestion.imageSrc}
+                            alt={suggestion.imageAlt}
+                            width={40}
+                            height={40}
+                            unoptimized
+                            className="h-10 w-10 shrink-0 rounded-md object-cover"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">{suggestion.name}</span>
+                            {suggestion.categoryName ? (
+                              <span className="block truncate text-xs text-muted">
+                                {suggestion.categoryName}
+                              </span>
+                            ) : null}
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : searchStatus === "ready" ? (
+                  <p
+                    data-testid="header-search-empty"
+                    className="px-3 py-2 text-sm text-muted"
+                    role="status"
+                  >
+                    Sin resultados para «{searchTerm.trim()}».
+                  </p>
+                ) : null}
+                <Link
+                  href={catalogSearchHref(searchTerm)}
+                  data-testid="header-search-see-all"
+                  onClick={() => {
+                    setIsSearchOpen(false);
+                    setSearchTerm("");
+                    setSuggestions([]);
+                    setSearchStatus("idle");
+                  }}
+                  className="flex min-h-11 items-center justify-between border-t border-surface px-3 py-2 text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                >
+                  Ver todas las coincidencias
+                  <span aria-hidden="true">→</span>
+                </Link>
+              </div>
+            ) : null}
           </div>
         </form>
       </div>
@@ -422,7 +596,7 @@ export function StoreHeader({
 
             <a
               href="/login"
-              className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              className="inline-flex min-h-11 items-center justify-center rounded-lg px-2 text-sm font-medium leading-none text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
               Login
             </a>

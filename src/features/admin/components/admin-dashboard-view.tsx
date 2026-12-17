@@ -3,52 +3,26 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { StatCard } from "@/features/account/components/stat-card";
-import { StatusBadge, type StatusBadgeTone } from "@/features/account/components/status-badge";
-import { BadgeCheckIcon, BadgeClockIcon, BadgeDotIcon, BadgeXIcon } from "@/features/account/components/status-badge-icons";
-import { formatAccountDate } from "@/features/account/lib/format-account-date";
-import { orderStatusLabel } from "@/features/cuenta/lib/status-labels";
 import { amountToCents, formatCents } from "@/lib/currency/money";
 import { isStoreCurrency } from "@/lib/currency/store-currency";
 import type { DashboardDTO } from "../application/get-dashboard-metrics";
-import { ADMIN_CTA_CLASS, ADMIN_LINK_CLASS, ADMIN_PAGE_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import {
+  ADMIN_CTA_CLASS,
+  ADMIN_INPUT_CLASS,
+  ADMIN_LINK_CLASS,
+  ADMIN_PAGE_CLASS,
+  ADMIN_SECONDARY_CTA_CLASS,
+} from "../lib/admin-ui";
 import { ConfigAlert } from "./admin-config-cards";
-import { AdminDeliveriesIcon, AdminOrdersIcon, AdminPendingIcon, AdminSalesIcon, AdminStockIcon, AdminSuppliersIcon, AdminTicketsIcon } from "./admin-nav-icons";
+import { AdminCustomersIcon, AdminOrdersIcon, AdminSalesIcon, AdminSuppliersIcon } from "./admin-nav-icons";
 import { DataTable } from "./data-table";
 
-type LatestOrder = DashboardDTO["latestOrders"][number];
-type CountMetric = DashboardDTO["lowStock"];
-type StatusCount = DashboardDTO["ordersByStatus"][number];
+type TopProductRow = DashboardDTO["topProducts"][number];
+type TopCustomerRow = DashboardDTO["topCustomers"][number];
 
 const WINDOW_DAYS = [7, 30, 90] as const;
-
-const ORDER_STATUS_TONE: Record<string, StatusBadgeTone> = {
-  pending_payment: "warning",
-  paid: "action",
-  fulfilling: "action",
-  completed: "success",
-  expired: "muted",
-  cancelled: "danger",
-};
-
-function orderStatusIcon(status: string) {
-  if (status === "pending_payment") return <BadgeClockIcon />;
-  if (status === "cancelled") return <BadgeXIcon />;
-  if (status === "paid" || status === "fulfilling" || status === "completed") return <BadgeCheckIcon />;
-  return <BadgeDotIcon />;
-}
-
-/** Estados reales de `orders.status` con el copy del repo (nunca el enum del mock). */
-function OrderStatusBadge({ status }: { status: string }) {
-  return <StatusBadge label={orderStatusLabel(status)} tone={ORDER_STATUS_TONE[status] ?? "muted"} icon={orderStatusIcon(status)} />;
-}
-
-/** `created_at::text` trae `YYYY-MM-DD hh:mm:ss+00`; se presenta el día en UTC. */
-function formatOrderDay(iso: string): string {
-  const day = iso.slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? formatAccountDate(day) : iso;
-}
 
 /** Moneda explícita junto al importe; nunca suma ni convierte monedas. */
 function formatAmount(amount: string, currency: string): string {
@@ -70,22 +44,7 @@ function CardShell({ label, icon, children, footer, testId }: { label: string; i
   );
 }
 
-/** "No disponible" con su motivo corto: una fuente ausente nunca se presenta como 0. */
-function InfoCard({ label, value, note, icon, footer, testId }: { label: string; value: string; note: string; icon: ReactNode; footer?: ReactNode; testId: string }) {
-  return (
-    <CardShell label={label} icon={icon} footer={footer} testId={testId}>
-      <p className="text-base font-semibold text-text sm:text-xl">{value}</p>
-      <p className="text-xs leading-relaxed text-muted">{note}</p>
-    </CardShell>
-  );
-}
-
-function CountTile({ label, metric, reason, icon, footer, testId }: { label: string; metric: CountMetric; reason: string; icon: ReactNode; footer?: ReactNode; testId: string }) {
-  if (metric.status === "unavailable") return <InfoCard label={label} value="No disponible" note={reason} icon={icon} footer={footer} testId={testId} />;
-  return <StatCard label={label} value={metric.count} icon={icon} footer={footer} testId={testId} />;
-}
-
-function OrdersByStatusCard({ rows, needsAttention }: { rows: StatusCount[]; needsAttention: number }) {
+function OrdersByStatusCard({ rows, needsAttention }: { rows: DashboardDTO["ordersByStatus"]; needsAttention: number }) {
   return (
     <CardShell label="Pedidos por estado" icon={<AdminOrdersIcon className="h-5 w-5" />} testId="admin-stat-pedidos-por-estado"
       footer={<Link href="/admin/pedidos" className={ADMIN_LINK_CLASS}>Ver pedidos</Link>}>
@@ -97,7 +56,7 @@ function OrdersByStatusCard({ rows, needsAttention }: { rows: StatusCount[]; nee
         ) : (
           rows.map((row) => (
             <li key={row.status} className="flex items-baseline justify-between gap-2 text-sm">
-              <span className="min-w-0 truncate text-muted">{orderStatusLabel(row.status)}</span>
+              <span className="min-w-0 truncate text-muted">{row.status}</span>
               <span className="font-medium tabular-nums text-text">{row.count}</span>
             </li>
           ))
@@ -107,67 +66,111 @@ function OrdersByStatusCard({ rows, needsAttention }: { rows: StatusCount[]; nee
   );
 }
 
-function ProviderBalanceTile({ balance }: { balance: DashboardDTO["providerBalance"] }) {
-  const icon = <AdminSuppliersIcon className="h-5 w-5" />;
-  if (balance.status === "unavailable") {
-    return <InfoCard label="Saldo proveedor (US$)" value="No disponible" note="Se muestra cuando Vemper (0008) exponga el saldo." icon={icon} testId="admin-stat-proveedor" />;
-  }
-  if (balance.usd === null) {
-    return <InfoCard label="Saldo proveedor (US$)" value="Sin dato" note="Vemper todavía no reportó un saldo." icon={icon} testId="admin-stat-proveedor" />;
-  }
-  return <StatCard label="Saldo proveedor (US$)" value={amountToCents(balance.usd)} formatValue={(n) => formatCents(n, "USD")} icon={icon} testId="admin-stat-proveedor" />;
-}
-
-function TicketsTile({ tickets }: { tickets: DashboardDTO["recentTickets"] }) {
-  const icon = <AdminTicketsIcon className="h-5 w-5" />;
-  if (tickets.status === "unavailable") {
-    return <InfoCard label="Tickets recientes" value="No disponible" note="La tabla de tickets todavía no existe." icon={icon} testId="admin-stat-tickets" />;
-  }
-  return <StatCard label="Tickets recientes" value={tickets.items.length} icon={icon} testId="admin-stat-tickets" />;
-}
-
-function WindowSelector({ days }: { days: number }) {
+function WindowSelector({ days, range }: { days: number; range: DashboardDTO["range"] }) {
   const router = useRouter();
+  const isRange = range !== null;
+  const defaultFrom = range?.from ?? "";
+  const defaultTo = range?.to ?? "";
+  const [showRange, setShowRange] = useState(isRange);
+  const [from, setFrom] = useState(defaultFrom);
+  const [to, setTo] = useState(defaultTo);
+
+  const applyRange = () => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return;
+    router.push(`?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+  };
+
   return (
-    <div role="group" aria-label="Ventana de tiempo" className="flex flex-wrap items-center gap-2">
-      {WINDOW_DAYS.map((option) => (
-        <button key={option} type="button" aria-pressed={option === days} onClick={() => router.push(`?days=${option}`)}
-          className={option === days ? ADMIN_CTA_CLASS : ADMIN_SECONDARY_CTA_CLASS}>
-          {option} días
+    <div className="flex flex-col items-stretch gap-2 sm:items-end">
+      <div role="group" aria-label="Ventana de tiempo" className="flex flex-wrap items-center gap-2">
+        {WINDOW_DAYS.map((option) => (
+          <button key={option} type="button" aria-pressed={!isRange && option === days} onClick={() => router.push(`?days=${option}`)}
+            className={!isRange && option === days ? ADMIN_CTA_CLASS : ADMIN_SECONDARY_CTA_CLASS}>
+            {option} días
+          </button>
+        ))}
+        <button type="button" aria-pressed={isRange || showRange} onClick={() => setShowRange((open) => !open)}
+          className={isRange ? ADMIN_CTA_CLASS : ADMIN_SECONDARY_CTA_CLASS}>
+          Rango personalizado
         </button>
-      ))}
+      </div>
+      {showRange ? (
+        <div className="flex flex-wrap items-end gap-2" data-testid="admin-dashboard-range">
+          <label className="flex flex-col gap-1 text-xs text-muted">
+            Desde
+            <input type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} className={ADMIN_INPUT_CLASS} />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-muted">
+            Hasta
+            <input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} className={ADMIN_INPUT_CLASS} />
+          </label>
+          <button type="button" className={ADMIN_CTA_CLASS} disabled={!from || !to} onClick={applyRange}>
+            Aplicar
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
 
 export function AdminDashboardView({ data }: { data: DashboardDTO }) {
-  const columns = useMemo<ColumnDef<LatestOrder, unknown>[]>(
+  const productColumns = useMemo<ColumnDef<TopProductRow, unknown>[]>(
     () => [
       {
-        id: "publicCode",
-        accessorKey: "publicCode",
-        header: "Pedido",
-        meta: { card: "primary", label: "Pedido" },
-        cell: ({ row }) => <span className="font-medium">{row.original.publicCode}</span>,
+        id: "productTitle",
+        accessorKey: "productTitle",
+        header: "Producto",
+        meta: { card: "primary", label: "Producto" },
+        cell: ({ row }) => (
+          <span className="font-medium">
+            {row.original.productTitle}
+            {row.original.variantName ? <span className="block text-xs text-muted">{row.original.variantName}</span> : null}
+          </span>
+        ),
       },
       {
-        id: "createdAt",
-        accessorKey: "createdAt",
-        header: "Fecha",
-        meta: { card: "secondary", label: "Fecha" },
-        cell: ({ row }) => formatOrderDay(row.original.createdAt),
-      },
-      {
-        id: "status",
-        accessorKey: "status",
-        header: "Estado",
-        meta: { card: "secondary", label: "Estado" },
-        cell: ({ row }) => <OrderStatusBadge status={row.original.status} />,
+        id: "quantity",
+        accessorKey: "quantity",
+        header: "Vendidos",
+        meta: { card: "secondary", label: "Vendidos" },
+        cell: ({ row }) => <span className="tabular-nums">{row.original.quantity}</span>,
       },
       {
         id: "total",
         accessorKey: "total",
-        header: "Total",
+        header: "Importe",
+        meta: { card: "secondary", label: "Importe" },
+        cell: ({ row }) => <span className="tabular-nums">{formatAmount(row.original.total, row.original.currency)}</span>,
+      },
+    ],
+    [],
+  );
+
+  const customerColumns = useMemo<ColumnDef<TopCustomerRow, unknown>[]>(
+    () => [
+      {
+        id: "label",
+        accessorKey: "label",
+        header: "Cliente",
+        meta: { card: "primary", label: "Cliente" },
+        cell: ({ row }) => (
+          <span className="font-medium">
+            {row.original.label}
+            {row.original.label !== row.original.email ? <span className="block text-xs text-muted">{row.original.email}</span> : null}
+          </span>
+        ),
+      },
+      {
+        id: "orderCount",
+        accessorKey: "orderCount",
+        header: "Pedidos",
+        meta: { card: "secondary", label: "Pedidos" },
+        cell: ({ row }) => <span className="tabular-nums">{row.original.orderCount}</span>,
+      },
+      {
+        id: "total",
+        accessorKey: "total",
+        header: "Total comprado",
         meta: { card: "secondary", label: "Total" },
         cell: ({ row }) => <span className="tabular-nums">{formatAmount(row.original.total, row.original.currency)}</span>,
       },
@@ -175,14 +178,18 @@ export function AdminDashboardView({ data }: { data: DashboardDTO }) {
     [],
   );
 
+  const windowLabel = data.range
+    ? `Del ${data.range.from} al ${data.range.to} (${data.days} días)`
+    : `Últimos ${data.days} días`;
+
   return (
     <main data-testid="admin-dashboard" className={ADMIN_PAGE_CLASS}>
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">Dashboard</h1>
-          <p className="text-sm text-muted">Últimos {data.days} días · datos en vivo, calculados en el servidor.</p>
+          <p className="text-sm text-muted">{windowLabel} · datos en vivo, calculados en el servidor.</p>
         </div>
-        <WindowSelector days={data.days} />
+        <WindowSelector days={data.days} range={data.range} />
       </header>
 
       {data.fxMissing ? (
@@ -205,32 +212,26 @@ export function AdminDashboardView({ data }: { data: DashboardDTO }) {
         </div>
       </section>
 
-      <section aria-labelledby="admin-dash-operacion-heading" className="space-y-3">
-        <h2 id="admin-dash-operacion-heading" className="text-base font-semibold text-text">Operación</h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
-          <CountTile label="Variantes con stock bajo" metric={data.lowStock} reason="Lectura de stock no disponible."
-            icon={<AdminStockIcon className="h-5 w-5" />} testId="admin-stat-stock"
-            footer={<Link href="/admin/inventario" className={ADMIN_LINK_CLASS}>Ver inventario</Link>} />
-          <CountTile label="Entregas manuales vencidas" metric={data.manualOverdue} reason="Requiere la migración de Entrega (0007)."
-            icon={<AdminDeliveriesIcon className="h-5 w-5" />} testId="admin-stat-entregas"
-            footer={<Link href="/admin/entregas-manuales" className={ADMIN_LINK_CLASS}>Ver entregas</Link>} />
-          <CountTile label="Cola antifraude" metric={data.fraudQueue} reason="Requiere la tabla de Antifraude (0006)."
-            icon={<AdminPendingIcon className="h-5 w-5" />} testId="admin-stat-fraude" />
-          <ProviderBalanceTile balance={data.providerBalance} />
-          <TicketsTile tickets={data.recentTickets} />
-        </div>
-      </section>
-
-      <section aria-labelledby="admin-latest-orders-heading" className="space-y-3">
+      <section aria-labelledby="admin-top-products-heading" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div className="flex items-center gap-2">
-            <AdminOrdersIcon className="h-5 w-5 text-action-text" />
-            <h2 id="admin-latest-orders-heading" className="text-base font-semibold text-text">Últimos pedidos</h2>
+            <AdminSuppliersIcon className="h-5 w-5 text-action-text" />
+            <h2 id="admin-top-products-heading" className="text-base font-semibold text-text">Top 5 productos más vendidos</h2>
           </div>
-          <Link href="/admin/pedidos" className={ADMIN_LINK_CLASS}>Ver todos</Link>
         </div>
-        <DataTable compact compactLimit={5} data={data.latestOrders} columns={columns} getRowId={(row) => row.id}
-          empty={{ title: "Sin pedidos", body: "Cuando lleguen pedidos aparecerán aquí." }} testId="admin-dashboard-orders" />
+        <DataTable compact compactLimit={5} data={data.topProducts} columns={productColumns} getRowId={(row) => `${row.variantId}:${row.currency}`}
+          empty={{ title: "Sin ventas", body: "Cuando haya productos vendidos en la ventana aparecerán aquí." }} testId="admin-dashboard-top-products" />
+      </section>
+
+      <section aria-labelledby="admin-top-customers-heading" className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AdminCustomersIcon className="h-5 w-5 text-action-text" />
+            <h2 id="admin-top-customers-heading" className="text-base font-semibold text-text">Top 5 clientes que más compraron</h2>
+          </div>
+        </div>
+        <DataTable compact compactLimit={5} data={data.topCustomers} columns={customerColumns} getRowId={(row) => `${row.email}:${row.currency}`}
+          empty={{ title: "Sin compradores", body: "Cuando haya compras en la ventana aparecerán aquí." }} testId="admin-dashboard-top-customers" />
       </section>
     </main>
   );
