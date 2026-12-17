@@ -7,6 +7,7 @@ import { PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "@/lib/html/constants";
 import { defaultTitleForCode } from "@/lib/errors/codes";
 import { createProductAction, setProductCoverAction, updateProductAction } from "../actions/product-actions";
 import type { CategoryRowDTO, ProductRowDTO } from "../data/catalog-admin-ops";
+import { productRowFromCreatedData } from "../lib/admin-product-draft";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminDrawer } from "./admin-drawer";
@@ -88,9 +89,13 @@ function errorLine(error: { code: string; correlationId: string }): string {
   return `${error.code}: ${defaultTitleForCode(error.code)} · ref. ${error.correlationId}`;
 }
 
+const DRAWER_TAB_CLASS =
+  "inline-flex min-h-11 flex-1 items-center justify-center rounded-lg px-3 py-2 text-sm font-medium transition-[background-color,color,filter] duration-150 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action motion-reduce:transition-none disabled:opacity-40";
+
 /**
  * AC-PROD-03/04/06 — alta y edición con los campos exactos del schema, envío
  * solo de campos cambiados y portada por `public_id` (sin upload ni borrado).
+ * Tras crear el producto el drawer queda en modo edición sobre la pestaña Variantes.
  */
 export function AdminProductDrawer({
   row,
@@ -98,14 +103,18 @@ export function AdminProductDrawer({
   cloudName,
   onClose,
   onSaved,
+  onCreated,
 }: {
   row: ProductRowDTO | null;
   categories: CategoryRowDTO[];
   cloudName: string | null;
   onClose: () => void;
   onSaved: (message: string) => void;
+  onCreated?: (message: string) => void;
 }) {
   const baseId = useId();
+  const [createdRow, setCreatedRow] = useState<ProductRowDTO | null>(null);
+  const currentRow = row ?? createdRow;
   const [draft, setDraft] = useState<ProductDraft>(() => (row ? draftOf(row) : EMPTY_DRAFT));
   const [coverPublicId, setCoverPublicId] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -115,7 +124,7 @@ export function AdminProductDrawer({
 
   const preview = coverPublicId.trim() !== "" && cloudName
     ? buildCoverUrl(cloudName, coverPublicId.trim(), null)
-    : row?.coverSrc ?? null;
+    : currentRow?.coverSrc ?? null;
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -123,9 +132,9 @@ export function AdminProductDrawer({
     setFieldErrors({});
     const next = normalized(draft);
 
-    if (row) {
-      const baseline = normalized(draftOf(row));
-      const payload: Record<string, unknown> = { id: row.id };
+    if (currentRow) {
+      const baseline = normalized(draftOf(currentRow));
+      const payload: Record<string, unknown> = { id: currentRow.id };
       for (const [key, value] of Object.entries(next)) {
         if (value !== baseline[key as keyof typeof baseline]) payload[key] = value;
       }
@@ -152,12 +161,24 @@ export function AdminProductDrawer({
         setError(errorLine(result.error));
         return;
       }
-      onSaved("Producto creado");
+      const created = productRowFromCreatedData(result.data, { categoryName: null });
+      if (!created) {
+        onSaved("Producto creado");
+        return;
+      }
+      const category = created.categoryId
+        ? categories.find((item) => item.id === created.categoryId)
+        : undefined;
+      const editableRow = category ? { ...created, categoryName: category.name } : created;
+      setCreatedRow(editableRow);
+      setDraft(draftOf(editableRow));
+      setTab("variants");
+      onCreated?.("Producto creado");
     });
   };
 
   const saveCover = () => {
-    if (!row) return;
+    if (!currentRow) return;
     const publicId = coverPublicId.trim();
     if (publicId === "") {
       setError("Ingresá el public_id de Cloudinary.");
@@ -165,7 +186,7 @@ export function AdminProductDrawer({
     }
     setError(null);
     startTransition(async () => {
-      const result = await setProductCoverAction({ productId: row.id, publicId });
+      const result = await setProductCoverAction({ productId: currentRow.id, publicId });
       if (!result.ok) {
         setError(errorLine(result.error));
         return;
@@ -180,7 +201,7 @@ export function AdminProductDrawer({
   return (
     <AdminDrawer
       open
-      title={row ? "Editar producto" : "Nuevo producto"}
+      title={currentRow ? "Editar producto" : "Nuevo producto"}
       onClose={onClose}
       testId="admin-product-drawer"
       footer={
@@ -188,7 +209,7 @@ export function AdminProductDrawer({
           <button type="button" onClick={onClose} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>
             Cancelar
           </button>
-          {row && tab === "variants" ? null : (
+          {currentRow && tab === "variants" ? null : (
             <button type="submit" form={`${baseId}-product-form`} className={ADMIN_CTA_CLASS} disabled={pending}>
               {pending ? "Guardando…" : "Guardar"}
             </button>
@@ -196,14 +217,18 @@ export function AdminProductDrawer({
         </div>
       }
     >
-      {row ? (
-        <div role="tablist" aria-label="Secciones del producto" className="mb-4 flex gap-2">
+      {currentRow ? (
+        <div role="tablist" aria-label="Secciones del producto" className="mb-4 flex gap-1 rounded-xl bg-bg/40 p-1">
           <button
             type="button"
             role="tab"
             aria-selected={tab === "product"}
             onClick={() => setTab("product")}
-            className={tab === "product" ? ADMIN_CTA_CLASS : ADMIN_SECONDARY_CTA_CLASS}
+            className={`${DRAWER_TAB_CLASS} ${
+              tab === "product"
+                ? "bg-action text-text shadow-elevate-sm hover:brightness-125 active:brightness-90"
+                : "text-muted hover:bg-bg hover:text-text"
+            }`}
           >
             Producto
           </button>
@@ -212,15 +237,19 @@ export function AdminProductDrawer({
             role="tab"
             aria-selected={tab === "variants"}
             onClick={() => setTab("variants")}
-            className={tab === "variants" ? ADMIN_CTA_CLASS : ADMIN_SECONDARY_CTA_CLASS}
+            className={`${DRAWER_TAB_CLASS} ${
+              tab === "variants"
+                ? "bg-action text-text shadow-elevate-sm hover:brightness-125 active:brightness-90"
+                : "text-muted hover:bg-bg hover:text-text"
+            }`}
           >
             Variantes
           </button>
         </div>
       ) : null}
 
-      {row && tab === "variants" ? (
-        <AdminProductVariants productId={row.id} />
+      {currentRow && tab === "variants" ? (
+        <AdminProductVariants productId={currentRow.id} />
       ) : (
       <form id={`${baseId}-product-form`} onSubmit={submit} className="space-y-4" aria-busy={pending}>
         {error ? <ConfigAlert tone="error">{error}</ConfigAlert> : null}
@@ -277,7 +306,7 @@ export function AdminProductDrawer({
           </select>
         </label>
         <div className="space-y-1.5">
-          {row && row.descriptionHtml === null && row.description && row.description.trim() !== "" ? (
+          {currentRow && currentRow.descriptionHtml === null && currentRow.description && currentRow.description.trim() !== "" ? (
             <p className="text-xs text-muted" role="status">
               La descripción actual es texto plano; al guardar se convertirá a HTML sanitizado.
             </p>
@@ -335,7 +364,7 @@ export function AdminProductDrawer({
           </label>
         </div>
 
-        {row ? (
+        {currentRow ? (
           <section aria-labelledby={`${baseId}-cover-title`} className="space-y-2 border-t border-surface pt-4">
             <h3 id={`${baseId}-cover-title`} className="text-sm font-semibold text-text">
               Portada

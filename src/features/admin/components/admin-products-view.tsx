@@ -153,6 +153,10 @@ export function AdminProductsView({
             setDrawer(null);
             router.refresh();
           }}
+          onCreated={(message) => {
+            toast.success(message);
+            router.refresh();
+          }}
         />
       ) : null}
 

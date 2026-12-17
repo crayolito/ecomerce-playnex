@@ -553,6 +553,47 @@ test("A3 regression: updateVariant con inputSchema escribe el jsonb de la varian
   });
 });
 
+test("A3: listVariants expone inputSchema v1 de cada variante y arreglo vacío sin campos", async (t) => {
+  await withAdmin(t, async (h) => {
+    const productId = await seedProduct(h);
+    const withFields = okData(
+      await h.commands.createVariant({
+        productId,
+        name: `V ${uniq()}`,
+        fulfillmentType: "manual_chat",
+        inputSchema: [
+          { key: "player_id", label: " ID de jugador ", required: true, type: "text", placeholder: "Ej: 123456" },
+          { key: "server", label: "Servidor", required: false, type: "text" },
+        ],
+      }),
+    ) as { id: string };
+    const withoutFields = okData(
+      await h.commands.createVariant({
+        productId,
+        name: `V ${uniq()}`,
+        fulfillmentType: "own_stock",
+      }),
+    ) as { id: string };
+
+    const variants = okData(await h.commands.listVariants({ productId })) as Array<{
+      id: string;
+      name: string;
+      inputSchema: unknown;
+      slots: unknown;
+    }>;
+    assert.equal(variants.length, 2);
+    const found = variants.find((variant) => variant.id === withFields.id);
+    assert.deepEqual(found?.inputSchema, [
+      { key: "player_id", label: "ID de jugador", required: true, type: "text", placeholder: "Ej: 123456" },
+      { key: "server", label: "Servidor", required: false, type: "text" },
+    ]);
+    const empty = variants.find((variant) => variant.id === withoutFields.id);
+    assert.deepEqual(empty?.inputSchema, []);
+    assert.equal(typeof empty?.name, "string");
+    assert.deepEqual(empty?.slots, { clientBob: null, clientUsd: null, resellerBob: null, resellerUsd: null });
+  });
+});
+
 test("A3: cambiar modo manual→derivado limpia el monto; costo y moneda deben viajar juntos", async (t) => {
   await withAdmin(t, async (h) => {
     const productId = await seedProduct(h);

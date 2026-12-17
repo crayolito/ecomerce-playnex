@@ -14,7 +14,7 @@ import { BusinessError } from "../../../lib/errors/problem";
 import { buildCoverUrl } from "../../category-listing/lib/cover-url";
 import { sanitizeProductDescriptionHtml } from "../../../lib/html/sanitize";
 import { htmlToPlainText } from "../../../lib/html/plain-text";
-import { parseInputSchema } from "../../product-detail/lib/input-schema";
+import { parseInputSchema, type InputSchemaFieldV1 } from "../../product-detail/lib/input-schema";
 import { AdminValidationError, type AdminActor, type MutationOutcome } from "./admin-mutation";
 import type {
   categoryCreateSchema,
@@ -573,6 +573,7 @@ export type VariantRowDTO = {
     resellerBob: SlotDTO | null;
     resellerUsd: SlotDTO | null;
   };
+  inputSchema: InputSchemaFieldV1[];
   updatedAt: string;
 };
 
@@ -594,10 +595,17 @@ type VariantListRow = {
   providerVariantId: string | null;
   costAmount: string | null;
   costCurrency: "BOB" | "USD" | null;
+  inputSchema: unknown;
   updatedAt: string;
 } & Record<`${SlotKeyDTO}Mode`, string | null> &
   Record<`${SlotKeyDTO}Amount`, string | null> &
   Record<`${SlotKeyDTO}Margin`, string | null>;
+
+/** Lectura tolerante del jsonb: un input_schema inválido se muestra vacío y se reescribe al guardar. */
+function listInputSchema(raw: unknown): InputSchemaFieldV1[] {
+  const parsed = parseInputSchema(raw);
+  return parsed.ok ? parsed.fields : [];
+}
 
 function slotDTO(row: VariantListRow, key: SlotKeyDTO): SlotDTO | null {
   const mode = row[`${key}Mode`];
@@ -627,6 +635,7 @@ export async function listVariants(
     `provider_variant_id AS "providerVariantId"`,
     `cost_amount::text AS "costAmount"`,
     `cost_currency AS "costCurrency"`,
+    `input_schema AS "inputSchema"`,
     ...Object.entries(SLOT_COLUMNS).flatMap(([key, prefix]) => [
       `${prefix}_mode AS "${key}Mode"`,
       `${prefix}_amount::text AS "${key}Amount"`,
@@ -655,6 +664,7 @@ export async function listVariants(
       resellerBob: slotDTO(row, "resellerBob"),
       resellerUsd: slotDTO(row, "resellerUsd"),
     },
+    inputSchema: listInputSchema(row.inputSchema),
     updatedAt: row.updatedAt,
   }));
 }
