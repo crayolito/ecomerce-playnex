@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useId, useState, type FocusEvent, type FormEvent } from "react";
+import { getDefaultCountry } from "../../../../data/auth-pages";
 import type {
   AuthUiPreviewState,
   CountryOption,
@@ -60,8 +62,12 @@ export function RegisterForm({
   defaultCountryCode,
   turnstileSiteKey,
 }: RegisterFormProps) {
+  const router = useRouter();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [dialCode, setDialCode] = useState(
+    () => getDefaultCountry(countries, defaultCountryCode).dialCode,
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const {
@@ -73,7 +79,6 @@ export function RegisterForm({
   } = useTurnstileChallenge();
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState<ActionErrorShape | null>(null);
-  const [succeeded, setSucceeded] = useState(false);
   const [touched, setTouched] = useState({
     name: false,
     phone: false,
@@ -133,10 +138,11 @@ export function RegisterForm({
     let receivedResponse = false;
     try {
       const deviceFingerprint = await getDeviceFingerprint();
+      const national = phone.trim();
       const result = await registerAction({
         fullName: name.trim(),
         email: email.trim(),
-        phone: phone.trim() || undefined,
+        phone: national ? `${dialCode}${national}` : undefined,
         password,
         turnstileToken: turnstileToken.trim(),
         deviceFingerprint,
@@ -146,7 +152,8 @@ export function RegisterForm({
         setActionError(result);
         return;
       }
-      setSucceeded(true);
+      router.replace(result.redirectTo);
+      router.refresh();
     } catch {
       setActionError({
         ok: false,
@@ -189,26 +196,6 @@ export function RegisterForm({
           </div>
         </div>
 
-        {succeeded ? (
-          <div
-            data-testid="register-success"
-            role="status"
-            className="rounded-lg border border-surface p-4"
-          >
-            <h2 className="text-lg font-semibold text-text">Revisá tu correo</h2>
-            <p className="mt-2 text-sm leading-relaxed text-muted">
-              Te enviamos un enlace para verificar tu cuenta. Cuando lo
-              confirmes, podés iniciar sesión.
-            </p>
-            <Link
-              href="/login"
-              className="mt-4 inline-flex min-h-11 items-center font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-            >
-              Ir a iniciar sesión
-            </Link>
-          </div>
-        ) : (
-        <>
         <GoogleAuthButton />
         <div className="my-6 flex items-center gap-3" aria-hidden="true">
           <span className="h-px flex-1 bg-surface" />
@@ -273,6 +260,7 @@ export function RegisterForm({
               defaultCountryCode={defaultCountryCode}
               phone={phone}
               onPhoneChange={setPhone}
+              onCountryChange={(country) => setDialCode(country.dialCode)}
               onFocus={scrollFieldIntoView}
               onBlur={() =>
                 setTouched((current) => ({ ...current, phone: true }))
@@ -415,8 +403,6 @@ export function RegisterForm({
             )}
           </button>
         </form>
-        </>
-        )}
 
         <p className="mt-6 text-center text-sm text-muted">
           ¿Ya tenés cuenta?{" "}

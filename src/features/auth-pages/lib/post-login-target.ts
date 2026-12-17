@@ -1,6 +1,6 @@
 import type { SessionRole } from "../../../lib/session/types";
 
-export const DEFAULT_POST_LOGIN_PATH = "/cuenta";
+export const DEFAULT_POST_LOGIN_PATH = "/";
 export const ADMIN_POST_LOGIN_PATH = "/admin";
 /** Fail-closed para admin si la puerta no se puede asegurar: ni panel ni cuenta. */
 export const ADMIN_GATE_FAILCLOSED_PATH = "/";
@@ -25,7 +25,7 @@ function isCuentaPath(value: string): boolean {
 /**
  * Destino de navegación tras un login exitoso: `nextPath` seguro tiene prioridad;
  * si no hay, `admin` va a `/admin` (la puerta se asegura en el borde) salvo que
- * no se pueda asegurar (fail-closed a `/`); cliente y revendedor van a `/cuenta`.
+ * no se pueda asegurar (fail-closed a `/`); cliente y revendedor van a `/`.
  * Para admin, un `nextPath` que apunta a `/cuenta` se ignora.
  */
 export function resolvePostLoginTarget(input: {

@@ -10,9 +10,9 @@ import {
   registerIpSpec,
 } from "../../../lib/account/rate-limit-keys";
 import { logSecurityEvent } from "../../../lib/account/security-log";
-import { forgotPasswordUrl, loginUrl, verifyEmailUrl } from "../../../lib/account/links";
-import { issueUserToken } from "../../../lib/account/tokens/issue-user-token";
+import { forgotPasswordUrl, loginUrl } from "../../../lib/account/links";
 import { getPool } from "../../../lib/db/pool";
+import { rotateSessionInTransaction } from "../../../lib/session/rotate-session";
 import { systemClock, type Clock } from "../../../lib/session/types";
 import {
   assertRegistrationAllowed,
@@ -32,6 +32,8 @@ export type RegisterUserInput = {
   /** IP ya resuelta por `resolveClientIp`; null si no hay IP confiable. */
   ip: string | null;
   fingerprintHeader: string | null;
+  /** Cookie de sesión previa (si hay): se rota al emitir la sesión del alta. */
+  existingToken?: string | null;
 };
 
 export type RegisterUserDeps = {
@@ -45,6 +47,8 @@ export type RegisterUserDeps = {
 export type RegisterUserResult = {
   outcome: "new" | "existing";
   userId: string;
+  /** Solo alta nueva: plaintext de sesión para set-cookie post-commit. */
+  sessionPlaintext?: string;
 };
 
 type ExistingUserRow = { id: string; full_name: string | null };
@@ -59,13 +63,13 @@ function logInternal(event: string, error: unknown): void {
 }
 
 /**
- * Caso de uso de registro (AC-G1…G8, AC-A11).
+ * Caso de uso de registro.
  *
- * Orden no negociable: rate limit → Turnstile → `assertRegistrationAllowed`
- * → Argon2 → TX → COMMIT → `recordRegistrationFacts` → correo post-commit.
- * Ambas ramas (alta nueva / correo existente) recorren los MISMOS pasos y
- * devuelven el mismo resultado observable: quien llama responde `{ ok: true }`
- * sin cookie, sin distinguir existencia.
+ * Orden: rate limit → Turnstile → `assertRegistrationAllowed`
+ * → Argon2 → TX (alta + sesión o rama existente) → COMMIT →
+ * `recordRegistrationFacts` → correo `account_exists` solo si el correo ya existía.
+ * Alta nueva: sesión emitida en la misma TX; sin token ni mail de verificación.
+ * Ambas ramas recorren los mismos pasos pre-TX (captcha + Argon2).
  */
 export async function registerUser(
   input: RegisterUserInput,
@@ -107,7 +111,6 @@ export async function registerUser(
 
   const client = await pool.connect();
   let result: RegisterUserResult;
-  let verificationToken: { plaintext: string; tokenId: string } | null = null;
   let fullNameForEmail = input.fullName;
 
   try {
@@ -133,17 +136,18 @@ export async function registerUser(
 
       const created = inserted.rows[0];
       if (created) {
-        const token = await issueUserToken({
+        const rotated = await rotateSessionInTransaction({
           userId: created.id,
-          purpose: "email_verify",
+          role: "customer",
+          existingToken: input.existingToken,
           client,
           clock,
         });
-        if (!token.ok) {
-          throw new Error("registerUser: usuario recién creado no elegible para token");
-        }
-        verificationToken = { plaintext: token.plaintext, tokenId: token.tokenId };
-        result = { outcome: "new", userId: created.id };
+        result = {
+          outcome: "new",
+          userId: created.id,
+          sessionPlaintext: rotated.created.plaintext,
+        };
         fullNameForEmail = created.full_name ?? input.fullName;
       } else {
         // Carrera perdida contra otro alta del mismo correo: rama genérica.
@@ -182,36 +186,26 @@ export async function registerUser(
     logInternal("register_record_facts_failed", error);
   }
 
-  const message: TransactionalEmailMessage & { correlationId: string; idempotencyKey: string } =
-    verificationToken
-      ? {
-          template: "cuenta.email_verify",
-          to: input.email,
-          variables: {
-            fullName: fullNameForEmail,
-            verifyUrl: verifyEmailUrl(verificationToken.plaintext),
-            expiresInHours: 24,
-          },
-          correlationId,
-          idempotencyKey: `email_verify:${result.userId}:${verificationToken.tokenId}`,
-        }
-      : {
-          template: "cuenta.account_exists",
-          to: input.email,
-          variables: {
-            fullName: fullNameForEmail,
-            loginUrl: loginUrl(),
-            forgotUrl: forgotPasswordUrl(),
-          },
-          correlationId,
-          idempotencyKey: `account_exists:${result.userId}:${correlationId}`,
-        };
-
-  try {
-    const sent = await emailPort.send(message);
-    if (!sent.ok) logInternal("register_email_not_sent", sent.code);
-  } catch (error) {
-    logInternal("register_email_failed", error);
+  // Solo correo existente: avisar sin revelar el flujo de alta (anti-enumeración).
+  // Alta nueva: auto-login; sin mail ni token de verificación.
+  if (result.outcome === "existing") {
+    const message: TransactionalEmailMessage & { correlationId: string; idempotencyKey: string } = {
+      template: "cuenta.account_exists",
+      to: input.email,
+      variables: {
+        fullName: fullNameForEmail,
+        loginUrl: loginUrl(),
+        forgotUrl: forgotPasswordUrl(),
+      },
+      correlationId,
+      idempotencyKey: `account_exists:${result.userId}:${correlationId}`,
+    };
+    try {
+      const sent = await emailPort.send(message);
+      if (!sent.ok) logInternal("register_email_not_sent", sent.code);
+    } catch (error) {
+      logInternal("register_email_failed", error);
+    }
   }
 
   logSecurityEvent({
@@ -220,14 +214,6 @@ export async function registerUser(
     userId: result.userId,
     ip: input.ip,
   });
-  if (verificationToken) {
-    logSecurityEvent({
-      type: "email_verify_issued",
-      correlationId,
-      userId: result.userId,
-      ip: input.ip,
-    });
-  }
 
   return result;
 }

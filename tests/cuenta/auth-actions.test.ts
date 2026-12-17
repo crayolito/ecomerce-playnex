@@ -89,7 +89,7 @@ function baseDeps(overrides: Partial<LoginActionDeps> = {}): { deps: LoginAction
 test("AC-A2/A4: login ok pre-chequeo, credenciales, post-chequeo y cookie post-commit", async () => {
   const { deps, rec } = baseDeps();
   const result = await runLoginAction({ email: "user@example.com", password: "secreta123" }, deps);
-  assert.deepEqual(result, { ok: true, redirectTo: "/cuenta" });
+  assert.deepEqual(result, { ok: true, redirectTo: "/" });
   assert.equal(rec.preChecks.length, 1);
   assert.equal(rec.preChecks[0].userId, null);
   assert.equal(rec.preChecks[0].ip, "203.0.113.7");
@@ -147,7 +147,7 @@ test("AC-A3: IP no resuelta viaja como null (fail-closed) sin romper el login", 
     },
   });
   const result = await runLoginAction({ email: "user@example.com", password: "secreta123" }, deps);
-  assert.deepEqual(result, { ok: true, redirectTo: "/cuenta" });
+  assert.deepEqual(result, { ok: true, redirectTo: "/" });
   assert.equal(rec.preChecks[0].ip, null);
 });
 
@@ -195,7 +195,7 @@ test("destino por rol: admin con nextPath /cuenta o /cuenta/** va a /admin", asy
   }
 });
 
-test("destino por rol: reseller y customer van a /cuenta sin invocar el asegurado de puerta", async () => {
+test("destino por rol: reseller y customer van a / sin invocar el asegurado de puerta", async () => {
   for (const role of ["reseller", "customer"] as const) {
     let ensured = 0;
     const { deps } = baseDeps({
@@ -206,7 +206,7 @@ test("destino por rol: reseller y customer van a /cuenta sin invocar el asegurad
       },
     });
     const result = await runLoginAction({ email: "user@example.com", password: "secreta123" }, deps);
-    assert.deepEqual(result, { ok: true, redirectTo: "/cuenta" }, role);
+    assert.deepEqual(result, { ok: true, redirectTo: "/" }, role);
     assert.equal(ensured, 0, role);
   }
 });
@@ -255,7 +255,7 @@ test("destino por rol: nextPath protocol-relative o externo se ignora", async ()
       { email: "user@example.com", password: "secreta123", nextPath },
       deps,
     );
-    assert.deepEqual(result, { ok: true, redirectTo: "/cuenta" }, `nextPath=${nextPath}`);
+    assert.deepEqual(result, { ok: true, redirectTo: "/" }, `nextPath=${nextPath}`);
   }
 });
 
@@ -297,12 +297,22 @@ test("AC-A5: logout sin sesión es idempotente y limpia cookie igual", async () 
   assert.equal(cleared, 1);
 });
 
-function registerDeps(onRegister: RegisterActionDeps["registerUserFn"]): RegisterActionDeps {
-  return { resolveIp: async () => "203.0.113.7", registerUserFn: onRegister };
+function registerDeps(
+  onRegister: RegisterActionDeps["registerUserFn"],
+  overrides: Partial<RegisterActionDeps> = {},
+): RegisterActionDeps {
+  return {
+    resolveIp: async () => "203.0.113.7",
+    readCookie: async () => null,
+    setCookie: async () => {},
+    registerUserFn: onRegister,
+    ...overrides,
+  };
 }
 
-test("AC-A6/A11: registro exitoso devuelve { ok: true } sin tocar cookies", async () => {
+test("AC-A6/A11: registro nuevo setea cookie y redirige a /", async () => {
   let received: Record<string, unknown> | null = null;
+  const setCookies: string[] = [];
   const result = await runRegisterAction(
     {
       fullName: "Ana Pérez",
@@ -312,18 +322,48 @@ test("AC-A6/A11: registro exitoso devuelve { ok: true } sin tocar cookies", asyn
       turnstileToken: "token-turnstile",
       deviceFingerprint: "fp-abc",
     },
-    registerDeps(async (input) => {
-      received = input as unknown as Record<string, unknown>;
-      return { outcome: "new", userId: "u1" };
-    }),
+    registerDeps(
+      async (input) => {
+        received = input as unknown as Record<string, unknown>;
+        return { outcome: "new", userId: "u1", sessionPlaintext: "reg-session" };
+      },
+      {
+        setCookie: async (value) => {
+          setCookies.push(value);
+        },
+      },
+    ),
   );
-  assert.deepEqual(result, { ok: true });
+  assert.deepEqual(result, { ok: true, redirectTo: "/" });
+  assert.deepEqual(setCookies, ["reg-session"]);
   assert.notEqual(received, null);
   const sent = received as unknown as Record<string, unknown>;
   assert.equal(sent.email, "ana@example.com");
   assert.equal(sent.phone, null);
   assert.equal(sent.ip, "203.0.113.7");
   assert.equal(sent.fingerprintHeader, "fp-abc");
+});
+
+test("registro correo existente: ok + redirectTo / sin cookie", async () => {
+  const setCookies: string[] = [];
+  const result = await runRegisterAction(
+    {
+      fullName: "Ana Pérez",
+      email: "ana@example.com",
+      password: "secreta123",
+      turnstileToken: "token-turnstile",
+    },
+    registerDeps(
+      async () => ({ outcome: "existing", userId: "u1" }),
+      {
+        setCookie: async (value) => {
+          setCookies.push(value);
+        },
+      },
+    ),
+  );
+  assert.deepEqual(result, { ok: true, redirectTo: "/" });
+  assert.deepEqual(setCookies, []);
 });
 
 test("AC-G1: Zod rechaza contraseña corta con campos y no llama al UC", async () => {
@@ -390,6 +430,29 @@ test("AC-G1: el schema no acepta campos fuera del allowlist (role, email_verifie
   assert.equal(parsed.success, true);
   assert.equal(Object.prototype.hasOwnProperty.call(parsed.data, "role"), false);
   assert.equal(Object.prototype.hasOwnProperty.call(parsed.data, "emailVerifiedAt"), false);
+});
+
+test("registro: Zod acepta teléfono E.164 con dial code antepuesto", () => {
+  const parsed = RegisterInputSchema.safeParse({
+    fullName: "Ana Pérez",
+    email: "ana@example.com",
+    phone: "+59170000000",
+    password: "secreta123",
+    turnstileToken: "token-turnstile",
+  });
+  assert.equal(parsed.success, true);
+  if (parsed.success) assert.equal(parsed.data.phone, "+59170000000");
+});
+
+test("teléfono UI: select muestra dialCode y no hay span duplicado; form antepone dial", () => {
+  const phoneInput = readFileSync(join(root, "src/features/auth-pages/components/phone-input.tsx"), "utf8");
+  assert.match(phoneInput, /\{country\.code\} \{country\.dialCode\}/);
+  assert.equal(phoneInput.includes("{selected.dialCode}"), false);
+  const form = readFileSync(join(root, "src/features/auth-pages/components/register-form.tsx"), "utf8");
+  assert.match(form, /\$\{dialCode\}\$\{national\}/);
+  assert.match(form, /onCountryChange=\{/);
+  assert.match(form, /router\.replace\(result\.redirectTo\)/);
+  assert.equal(form.includes("Revisá tu correo"), false);
 });
 
 test("AC-A3/R14: ni las actions ni los forms parsean x-forwarded-for", () => {

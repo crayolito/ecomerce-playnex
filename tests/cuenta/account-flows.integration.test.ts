@@ -95,7 +95,7 @@ function fakeDeps(pool: Pool) {
   };
 }
 
-test("AC-G1..G8/A11 runtime: registro crea cuenta+token y la rama existente hace el mismo trabajo", async (t) => {
+test("AC-G1..G8/A11 runtime: registro crea cuenta+sesión y la rama existente hace el mismo trabajo", async (t) => {
   if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
   const pool = await testPool();
   const { calls, sent, deps } = fakeDeps(pool);
@@ -115,10 +115,12 @@ test("AC-G1..G8/A11 runtime: registro crea cuenta+token y la rama existente hace
       deps,
     );
     assert.equal(first.outcome, "new");
+    assert.equal(typeof first.sessionPlaintext, "string");
+    assert.ok(first.sessionPlaintext && first.sessionPlaintext.length > 0);
     userId = first.userId;
     assert.equal(calls.captcha, 1);
     assert.equal(calls.hash, 1, "Argon2 una vez en la rama nueva");
-    assert.deepEqual(sent.map((s) => s.template), ["cuenta.email_verify"]);
+    assert.deepEqual(sent.map((s) => s.template), [], "alta nueva: sin mail de verificación");
 
     const created = await pool.query<{
       role: string;
@@ -140,9 +142,15 @@ test("AC-G1..G8/A11 runtime: registro crea cuenta+token y la rama existente hace
       `SELECT count(*)::int AS n FROM user_tokens WHERE user_id = $1 AND purpose = 'email_verify'`,
       [first.userId],
     );
-    assert.equal(tokens.rows[0].n, 1, "un solo token pendiente");
+    assert.equal(tokens.rows[0].n, 0, "sin token de verificación en el alta");
 
-    // Misma email: mismo trabajo observable (Argon2 + captcha) y correo distinto.
+    const sessions = await pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM sessions WHERE user_id = $1 AND revoked_at IS NULL`,
+      [first.userId],
+    );
+    assert.equal(sessions.rows[0].n, 1, "sesión emitida en el alta");
+
+    // Misma email: mismo trabajo observable (Argon2 + captcha) y correo account_exists.
     const second = await registerUser(
       {
         fullName: "Otra Persona",
@@ -157,13 +165,11 @@ test("AC-G1..G8/A11 runtime: registro crea cuenta+token y la rama existente hace
     );
     assert.equal(second.outcome, "existing");
     assert.equal(second.userId, first.userId);
+    assert.equal(second.sessionPlaintext, undefined);
     assert.equal(calls.captcha, 2, "captcha en ambas ramas");
     assert.equal(calls.hash, 2, "AC-A11: Argon2 también en la rama existente");
-    assert.deepEqual(sent.map((s) => s.template), [
-      "cuenta.email_verify",
-      "cuenta.account_exists",
-    ]);
-    assert.deepEqual(sent.map((s) => s.to), [email, email], "correo del registro, nunca del body");
+    assert.deepEqual(sent.map((s) => s.template), ["cuenta.account_exists"]);
+    assert.deepEqual(sent.map((s) => s.to), [email], "correo del registro, nunca del body");
 
     const users = await pool.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM users WHERE lower(email::text) = lower($1) AND deleted_at IS NULL`,
@@ -179,7 +185,7 @@ test("AC-G1..G8/A11 runtime: registro crea cuenta+token y la rama existente hace
       `SELECT count(*)::int AS n FROM user_tokens WHERE user_id = $1 AND purpose = 'email_verify'`,
       [first.userId],
     );
-    assert.equal(tokensAfter.rows[0].n, 1, "la rama existente no emite token nuevo");
+    assert.equal(tokensAfter.rows[0].n, 0, "la rama existente no emite token");
   } finally {
     if (userId) await cleanupUser(pool, userId);
   }
