@@ -65,4 +65,5 @@ test("AC-PG-12 docker run canónico: postgres:18, 127.0.0.1:5433 y cluster_name"
   assert.ok(joined.includes(`${PLAYNEX_TEST_HOST}:${PLAYNEX_TEST_PORT}:5432`));
   assert.ok(joined.includes("postgres:18"));
   assert.ok(joined.includes(`cluster_name=${PLAYNEX_TEST_CLUSTER_NAME}`));
+  assert.ok(joined.includes("--shm-size=1g"));
 });
