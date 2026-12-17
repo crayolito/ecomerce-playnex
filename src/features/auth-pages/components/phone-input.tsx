@@ -79,13 +79,6 @@ export function PhoneInput({
         ))}
       </select>
 
-      <span
-        aria-hidden="true"
-        className="inline-flex min-h-11 items-center border-r border-surface px-2 text-sm tabular-nums text-muted"
-      >
-        {selected.dialCode}
-      </span>
-
       <input
         id={phoneId}
         name="phone"

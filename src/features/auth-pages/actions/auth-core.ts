@@ -16,7 +16,7 @@ import {
   verifyLoginCaptcha,
   type LoginCaptchaEnv,
 } from "../../checkout/lib/turnstile/login-mode";
-import { resolvePostLoginTarget } from "../lib/post-login-target";
+import { DEFAULT_POST_LOGIN_PATH, resolvePostLoginTarget } from "../lib/post-login-target";
 
 /**
  * Núcleo testeable de las Server Actions de auth (`V-auth`). No importa
@@ -26,9 +26,11 @@ import { resolvePostLoginTarget } from "../lib/post-login-target";
 
 export type AuthActionOk = { ok: true };
 export type AuthActionResult = AuthActionOk | ActionErrorShape;
-/** Login exitoso: `redirectTo` es un destino de navegación, nunca un valor de sesión. */
+/** Login/registro exitoso: `redirectTo` es un destino de navegación, nunca un valor de sesión. */
 export type LoginActionOk = AuthActionOk & { redirectTo: string };
 export type LoginActionResult = LoginActionOk | ActionErrorShape;
+export type RegisterActionOk = AuthActionOk & { redirectTo: string };
+export type RegisterActionResult = RegisterActionOk | ActionErrorShape;
 
 function businessFailure(error: unknown): ActionErrorShape | null {
   if (error instanceof BusinessError) return toActionError(toAccesoError(error));
@@ -228,18 +230,20 @@ export type RegisterActionInput = z.input<typeof RegisterInputSchema>;
 
 export type RegisterActionDeps = {
   resolveIp: () => Promise<string | null>;
+  readCookie: () => Promise<string | null>;
+  setCookie: (plaintext: string) => Promise<void>;
   registerUserFn?: typeof registerUser;
   pool?: Pool;
 };
 
 /**
- * `registerAction` (AC-A6/A11, D17/D19): Zod → UC de registro. La respuesta es
- * `{ ok: true }` idéntica en alta nueva y correo existente, sin cookie.
+ * `registerAction`: Zod → UC de registro. Alta nueva escribe cookie de sesión;
+ * correo existente no. Ambas ramas responden `{ ok: true, redirectTo }` (home).
  */
 export async function runRegisterAction(
   input: RegisterActionInput,
   deps: RegisterActionDeps,
-): Promise<AuthActionResult> {
+): Promise<RegisterActionResult> {
   const parsed = RegisterInputSchema.safeParse(input);
   if (!parsed.success) {
     const fields: Record<string, string[]> = {};
@@ -254,6 +258,13 @@ export async function runRegisterAction(
   const ip = await safeIp(deps.resolveIp);
   const register = deps.registerUserFn ?? registerUser;
 
+  let existingToken: string | null = null;
+  try {
+    existingToken = await deps.readCookie();
+  } catch {
+    existingToken = null;
+  }
+
   try {
     const result: RegisterUserResult = await register(
       {
@@ -264,11 +275,14 @@ export async function runRegisterAction(
         turnstileToken: parsed.data.turnstileToken,
         ip,
         fingerprintHeader: parsed.data.deviceFingerprint ?? null,
+        existingToken,
       },
       deps.pool ? { pool: deps.pool } : {},
     );
-    void result; // el borde no distingue alta nueva de correo existente
-    return { ok: true };
+    if (result.sessionPlaintext) {
+      await deps.setCookie(result.sessionPlaintext);
+    }
+    return { ok: true, redirectTo: DEFAULT_POST_LOGIN_PATH };
   } catch (error) {
     const mapped = businessFailure(error);
     if (mapped) return mapped;

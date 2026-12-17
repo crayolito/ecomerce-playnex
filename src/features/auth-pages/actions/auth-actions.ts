@@ -14,9 +14,9 @@ import {
   runLoginAction,
   runLogoutAction,
   runRegisterAction,
-  type AuthActionResult,
   type LoginActionResult,
   type RegisterActionInput,
+  type RegisterActionResult,
 } from "./auth-core";
 
 /**
@@ -81,10 +81,14 @@ export async function logoutAction(): Promise<{ ok: true }> {
   });
 }
 
-export async function registerAction(input: RegisterActionInput): Promise<AuthActionResult> {
+export async function registerAction(input: RegisterActionInput): Promise<RegisterActionResult> {
   const ctx = await requestContext();
   return runRegisterAction(
     { ...input, deviceFingerprint: input.deviceFingerprint ?? ctx.fingerprintHeader ?? undefined },
-    { resolveIp: async () => ctx.ip },
+    {
+      resolveIp: async () => ctx.ip,
+      readCookie: readSessionCookie,
+      setCookie: setSessionCookie,
+    },
   );
 }
