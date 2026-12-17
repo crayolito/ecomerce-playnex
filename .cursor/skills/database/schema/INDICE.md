@@ -1,6 +1,6 @@
 # Índice del esquema
 
-> generado de db/schema.sql (última migración 0035) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+> generado de db/schema.sql (última migración 0036) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 > 55 objetos. Cómo se usa: elegí acá las tablas que toca la tarea y leé SOLO `tablas/<tabla>.sql` (trae columnas, constraints, FKs, índices, triggers y sus funciones). `→` = a quién apunta por FK, `←` = quién la apunta. Nunca leas el dump completo.
 
 - `admin_reauth_proofs` — 7 col: id, user_id, session_id, scope, created_at, expires_at, consumed_at | PK id | → sessions, users | 2 idx | ~303 tok
@@ -9,7 +9,7 @@
 - `antifraud_events` — 7 col: id, kind, signal_code, actor_type, actor_user_id, meta, created_at | PK id | → users | 1 trg | ~287 tok
 - `audit_log` — 11 col: id, actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, created_at, correlation_id | PK id | → users | 3 idx | 1 trg | ~364 tok
 - `auth_attempt_failures` — 4 col: id, scope, key_hash, failed_at | PK id | 1 idx | ~255 tok
-- `categories` — 9 col: id, name, slug, image_public_id, position, status, created_at, updated_at, deleted_at | PK id | ← products | 2 idx | 1 trg | ~323 tok
+- `categories` — 11 col: id, name, slug, image_public_id, description, image_url, position, status, created_at, updated_at, deleted_at | PK id | ← products | 2 idx | 1 trg | ~333 tok
 - `checkout_device_context` — 4 col: id, order_id, fingerprint_hash, created_at | PK id | → orders | 2 idx | ~276 tok
 - `content_page_versions` — 8 col: id, page_id, version, title, html, restored_from_version, created_by, created_at | PK id | → content_pages, users | ← content_pages | 1 idx | 1 trg | ~494 tok
 - `content_pages` — 11 col: id, slug, title, html, status, version, published_version_id, created_by, updated_by, created_at, updated_at | PK id | → content_page_versions, users | ← content_page_versions | 1 idx | 1 trg | ~592 tok

@@ -42,6 +42,15 @@ export function AdminProductsIcon({ className }: IconProps) {
   );
 }
 
+export function AdminCategoriesIcon({ className }: IconProps) {
+  return (
+    <svg {...base(className)}>
+      <path d="M4 5h7l2 2h7v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" />
+      <path d="M4 11h16" />
+    </svg>
+  );
+}
+
 export function AdminOrdersIcon({ className }: IconProps) {
   return (
     <svg {...base(className)}>

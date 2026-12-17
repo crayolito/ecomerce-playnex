@@ -60,17 +60,26 @@ function buildSet(
 // A1 — categorías
 // ---------------------------------------------------------------------------
 
-const CATEGORY_COLUMNS = "id, name, slug, image_public_id, position, status";
+const CATEGORY_COLUMNS =
+  "id, name, slug, image_public_id, description, image_url, position, status";
 
 type CategoryCreate = z.output<typeof categoryCreateSchema>;
 type CategoryUpdate = z.output<typeof categoryUpdateSchema>;
 
 export async function createCategory(c: PoolClient, input: CategoryCreate): Promise<MutationOutcome<Row>> {
   const result = await c.query<Row>(
-    `INSERT INTO categories (name, slug, position, status, image_public_id)
-     VALUES ($1, $2, COALESCE($3, 0), COALESCE($4, 'active'), $5)
+    `INSERT INTO categories (name, slug, position, status, image_public_id, description, image_url)
+     VALUES ($1, $2, COALESCE($3, 0), COALESCE($4, 'active'), $5, $6, $7)
      RETURNING ${CATEGORY_COLUMNS}`,
-    [input.name, input.slug, input.position ?? null, input.status ?? null, input.imagePublicId ?? null],
+    [
+      input.name,
+      input.slug,
+      input.position ?? null,
+      input.status ?? null,
+      input.imagePublicId ?? null,
+      input.description ?? null,
+      input.imageUrl ?? null,
+    ],
   );
   const after = result.rows[0];
   return { entityId: String(after.id), before: null, after, data: after };
@@ -94,6 +103,8 @@ export async function updateCategory(c: PoolClient, input: CategoryUpdate): Prom
       ["position", input.position],
       ["status", input.status],
       ["image_public_id", input.imagePublicId],
+      ["description", input.description],
+      ["image_url", input.imageUrl],
     ],
     2,
   );
@@ -133,6 +144,8 @@ export type CategoryRowDTO = {
   name: string;
   slug: string;
   imagePublicId: string | null;
+  description: string | null;
+  imageUrl: string | null;
   position: number;
   status: "active" | "hidden";
   productCount: number;
@@ -148,7 +161,8 @@ export function listCategories(
     db,
     page,
     `SELECT count(*)::text AS total FROM categories WHERE deleted_at IS NULL`,
-    `SELECT c.id, c.name, c.slug, c.image_public_id AS "imagePublicId", c.position, c.status,
+    `SELECT c.id, c.name, c.slug, c.image_public_id AS "imagePublicId",
+            c.description, c.image_url AS "imageUrl", c.position, c.status,
             (SELECT count(*)::int FROM products p
               WHERE p.category_id = c.id AND p.deleted_at IS NULL) AS "productCount",
             c.updated_at::text AS "updatedAt"

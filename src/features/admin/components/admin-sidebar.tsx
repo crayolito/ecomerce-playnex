@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import {
+  AdminCategoriesIcon,
   AdminCustomersIcon,
   AdminDashboardIcon,
   AdminDeliveriesIcon,
@@ -50,6 +51,12 @@ const NAV_ITEMS: NavItem[] = [
     label: "Productos",
     href: "/admin/productos",
     icon: <AdminProductsIcon className="h-5 w-5" />,
+  },
+  {
+    id: "categorias",
+    label: "Categorías",
+    href: "/admin/categorias",
+    icon: <AdminCategoriesIcon className="h-5 w-5" />,
   },
   {
     id: "pedidos",

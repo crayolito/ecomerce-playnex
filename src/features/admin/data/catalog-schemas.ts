@@ -19,6 +19,26 @@ const longText = z.string().trim().max(5000);
 const position = z.number().int().min(0).max(100_000);
 const status = z.enum(["active", "hidden"]);
 
+/** Descripción opcional de categoría (texto plano, allowlist). */
+const categoryDescription = z.string().trim().max(2000).nullable().optional();
+
+/** URL https absoluta para imagen de categoría (Cloudinary o externa). */
+const categoryImageUrl = z
+  .string()
+  .trim()
+  .max(500)
+  .refine((value) => {
+    if (/\s/.test(value)) return false;
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === "https:" && parsed.hostname.length > 0;
+    } catch {
+      return false;
+    }
+  }, "https url")
+  .nullable()
+  .optional();
+
 // numeric(14,2) monto de venta; numeric(8,4) margen %; numeric(14,4) costo; numeric(14,6) tasa.
 const amount = z.string().regex(/^\d{1,12}(\.\d{1,2})?$/);
 const marginPct = z.string().regex(/^\d{1,4}(\.\d{1,4})?$/);
@@ -35,6 +55,8 @@ export const categoryCreateSchema = z.strictObject({
   slug,
   position: position.optional(),
   status: status.optional(),
+  description: categoryDescription,
+  imageUrl: categoryImageUrl,
   imagePublicId: z.string().regex(PUBLIC_ID_RE).nullable().optional(),
 });
 
@@ -44,6 +66,8 @@ export const categoryUpdateSchema = z.strictObject({
   slug: slug.optional(),
   position: position.optional(),
   status: status.optional(),
+  description: categoryDescription,
+  imageUrl: categoryImageUrl,
   imagePublicId: z.string().regex(PUBLIC_ID_RE).nullable().optional(),
 });
 

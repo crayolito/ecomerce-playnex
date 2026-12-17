@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
 import { AlertModal } from "@/components/alert-modal";
@@ -8,7 +9,6 @@ import { defaultTitleForCode } from "@/lib/errors/codes";
 import { deleteProductAction } from "../actions/product-actions";
 import type { AdminPage, CategoryRowDTO, ProductRowDTO } from "../data/catalog-admin-ops";
 import { ADMIN_CTA_CLASS, ADMIN_PAGE_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
-import { AdminCategoryManager } from "./admin-category-manager";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminProductDrawer } from "./admin-product-drawer";
 import { AdminProductFilters, type ProductFilters } from "./admin-product-filters";
@@ -39,7 +39,6 @@ export function AdminProductsView({
   const router = useRouter();
   const categories = categoryPage?.items ?? [];
   const [drawer, setDrawer] = useState<Drawer>(null);
-  const [showCategories, setShowCategories] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ProductRowDTO | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -82,9 +81,9 @@ export function AdminProductsView({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setShowCategories(true)} className={ADMIN_SECONDARY_CTA_CLASS} disabled={categoryPage === null}>
+          <Link href="/admin/categorias" className={ADMIN_SECONDARY_CTA_CLASS}>
             Categorías
-          </button>
+          </Link>
           <button type="button" onClick={() => setDrawer({ row: null })} className={ADMIN_CTA_CLASS}>
             Nuevo producto
           </button>
@@ -130,16 +129,6 @@ export function AdminProductsView({
           No hay productos con estos filtros.
         </p>
       )}
-
-      {showCategories && categoryPage !== null ? (
-        <AdminCategoryManager
-          initial={categoryPage}
-          onClose={() => {
-            setShowCategories(false);
-            router.refresh();
-          }}
-        />
-      ) : null}
 
       {drawer ? (
         <AdminProductDrawer
