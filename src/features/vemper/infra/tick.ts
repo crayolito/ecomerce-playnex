@@ -1,8 +1,7 @@
 import "server-only";
 import type { Pool } from "pg";
-import { createZonaMovieClient } from "../adapters/zonamovie/http-zonamovie-client";
-import { zonaMovieWork, type WorkClient } from "../ports/work-client";
-import { providerRequestLogger } from "../data/provider-requests";
+import { providerWorkClient } from "../application/provider-client";
+import type { WorkClient } from "../ports/work-client";
 import { getProviderAccount, saveBreakerState } from "../data/provider-accounts";
 import { expireAgedIntents } from "../data/provider-orders";
 import { insertProviderAudit } from "../data/audit";
@@ -70,17 +69,10 @@ export async function runProviderTick(deps: ProviderTickDeps): Promise<ProviderT
       return { provider, locked: true, retry: null, purged: 0, expired: 0, breaker: null };
     }
 
-    // Cliente de trabajo único: sirve para el lote y para la sonda del
-    // breaker (una petición barata de créditos). La generalización a un
-    // cliente por proveedor llega con U5/C4.
+    // Cliente de trabajo único del proveedor: sirve para el lote y para la
+    // sonda del breaker. La moneda de costo de la cuenta elige el adapter.
     const client: WorkClient =
-      deps.client ??
-      zonaMovieWork(
-        createZonaMovieClient({
-          context: { correlationId: deps.correlationId },
-          onAttempt: providerRequestLogger(deps.db),
-        }),
-      );
+      deps.client ?? providerWorkClient(account, deps.correlationId, deps.db);
 
     // 1) Edad máxima primero: libera del circuito lo que ya no se sondea.
     const expiredIds = await expireAgedIntents(connection, provider, {

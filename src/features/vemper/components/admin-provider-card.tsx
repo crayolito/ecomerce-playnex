@@ -31,6 +31,43 @@ export function money(value: string | null, currency: string | null): string {
   return `${value} ${currency ?? "USD"}`;
 }
 
+/**
+ * Estado de saldo que decide los badges de la tarjeta (S3):
+ * - `unknown`: nunca se sincronizó el saldo (`balanceAmount === null`) ⇒ no se
+ *   publica stock nuevo hasta sincronizar (vista `v_variant_availability`).
+ * - `low`: saldo conocido por debajo del umbral ⇒ tampoco publica stock nuevo.
+ * - `ok`: saldo conocido y por encima del umbral (o sin umbral configurado).
+ */
+export type BalanceStatus = "unknown" | "low" | "ok";
+
+export function balanceStatus(account: {
+  balanceAmount: string | null;
+  lowBalanceThreshold: string | null;
+}): BalanceStatus {
+  if (account.balanceAmount === null) return "unknown";
+  if (account.lowBalanceThreshold === null) return "ok";
+  const balance = Number(account.balanceAmount);
+  const threshold = Number(account.lowBalanceThreshold);
+  if (!Number.isFinite(balance) || !Number.isFinite(threshold)) return "unknown";
+  return balance < threshold ? "low" : "ok";
+}
+
+/**
+ * Equivalente en USD de un saldo en créditos (`porcentaje`? no: `tasa USD por
+ * crédito` × saldo). `null` si falta tasa o saldo: nunca inventar un número.
+ */
+export function creditsUsdEquivalent(
+  balanceAmount: string | null,
+  creditsUsdRate: string | null,
+  costCurrency: string,
+): string | null {
+  if (costCurrency !== "CREDITS" || balanceAmount === null || creditsUsdRate === null) return null;
+  const balance = Number(balanceAmount);
+  const rate = Number(creditsUsdRate);
+  if (!Number.isFinite(balance) || !Number.isFinite(rate)) return null;
+  return `≈ ${(balance * rate).toFixed(2)} USD`;
+}
+
 export function ResultMessage({ tone, text }: { tone: "error" | "ok"; text: string }) {
   return (
     <p
@@ -69,6 +106,12 @@ export function AccountCard({
   const [threshold, setThreshold] = useState(account.lowBalanceThreshold ?? "");
 
   const stale = account.stale;
+  const balance = balanceStatus(account);
+  const usdEquivalent = creditsUsdEquivalent(
+    account.balanceAmount,
+    account.creditsUsdRate,
+    account.costCurrency,
+  );
 
   const save = (patch: { enabled?: boolean; lowBalanceThreshold?: string | null }) => {
     startTransition(async () => {
@@ -108,6 +151,12 @@ export function AccountCard({
           ) : (
             <StatusBadge label="Sync al día" tone="success" icon={<BadgeCheckIcon />} />
           )}
+          {balance === "unknown" ? (
+            <StatusBadge label="Sin saldo sincronizado" tone="warning" icon={<BadgeShieldIcon />} />
+          ) : null}
+          {balance === "low" ? (
+            <StatusBadge label="Saldo bajo" tone="warning" icon={<BadgeShieldIcon />} />
+          ) : null}
           {account.enabled ? (
             <StatusBadge label="Habilitado" tone="success" icon={<BadgeCheckIcon />} />
           ) : (
@@ -116,10 +165,34 @@ export function AccountCard({
         </div>
       </header>
 
+      {balance === "unknown" ? (
+        <p
+          role="status"
+          data-testid="provider-balance-unknown"
+          className="rounded-lg border border-warning/40 px-3 py-2 text-sm text-warning"
+        >
+          Sin saldo conocido: no se publica stock nuevo hasta sincronizar.
+        </p>
+      ) : null}
+      {balance === "low" ? (
+        <p
+          role="status"
+          data-testid="provider-balance-low"
+          className="rounded-lg border border-warning/40 px-3 py-2 text-sm text-warning"
+        >
+          Saldo bajo el umbral: no se publica stock nuevo.
+        </p>
+      ) : null}
+
       <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
         <div>
           <dt className="text-xs text-muted">Saldo</dt>
-          <dd className="tabular-nums text-text">{money(account.balanceAmount, account.costCurrency)}</dd>
+          <dd className="tabular-nums text-text">
+            {money(account.balanceAmount, account.costCurrency)}
+            {usdEquivalent ? (
+              <span className="ml-1 text-xs text-muted">({usdEquivalent})</span>
+            ) : null}
+          </dd>
         </div>
         <div>
           <dt className="text-xs text-muted">Umbral</dt>
