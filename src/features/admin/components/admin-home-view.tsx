@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { DEFAULT_HOME_CONTENT, HOME_LIMITS } from "../../../../data/home-editable";
 import type { HomeContent, HomeSection } from "../../../../data/home-editable.types";
 import {
@@ -13,13 +13,9 @@ import {
   BadgeClockIcon,
   BadgeDotIcon,
 } from "@/features/account/components/status-badge-icons";
-import {
-  getHomeEditorData,
-  publishHome,
-  restoreHomeVersion,
-  saveHomeDraft,
-} from "../actions/home";
+import { getHomeEditorData, publishHome, saveHomeDraft } from "../actions/home";
 import type { HomeEditorData } from "../data/home-read";
+import { useUnsavedChangesGuard } from "../hooks/use-unsaved-changes-guard";
 import {
   ADMIN_CTA_CLASS,
   ADMIN_INPUT_CLASS,
@@ -33,7 +29,6 @@ import {
   sectionErrors,
 } from "./admin-home-fields";
 import { AdminHomeHeaderEditor } from "./admin-home-header-editor";
-import { AdminHomeHistory } from "./admin-home-history";
 import {
   LAST_EDITOR_ACTION_LABELS,
   SECTION_DESCRIPTIONS,
@@ -49,13 +44,10 @@ import {
   AdminHomePaymentsEditor,
   AdminHomeWhyUsEditor,
 } from "./admin-home-sections-extra";
-import { AdminDesktopIcon, AdminMobileIcon } from "./admin-nav-icons";
+import { AdminUnsavedChangesGuard } from "./admin-unsaved-changes-guard";
 
 type Banner = { tone: "ok" | "error"; text: string } | null;
 type PanelKey = "header" | "footer" | `section-${number}`;
-type EditorView = "editor" | "history";
-type PreviewDevice = "desktop" | "mobile";
-type CompactPane = "form" | "preview";
 
 const PAGE_CLASS =
   "relative mx-auto flex w-full max-w-[100rem] flex-col gap-5 px-4 py-5 sm:px-6 sm:py-6";
@@ -105,13 +97,6 @@ function navItemClass(active: boolean): string {
   ].join(" ");
 }
 
-function segmentClass(active: boolean): string {
-  return [
-    "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium motion-safe:transition-colors motion-safe:duration-150 motion-safe:ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-    active ? "bg-bg text-text shadow-elevate-sm" : "text-muted hover:text-text",
-  ].join(" ");
-}
-
 function statusIcon(kind: "published" | "draft" | "dirty", active: boolean) {
   if (!active) return <BadgeDotIcon />;
   if (kind === "published") return <BadgeCheckIcon />;
@@ -131,13 +116,9 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [banner, setBanner] = useState<Banner>(null);
   const [conflict, setConflict] = useState(false);
-  const [view, setView] = useState<EditorView>("editor");
   const [activePanel, setActivePanel] = useState<PanelKey>(() =>
     initialContent.sections.length > 0 ? "section-0" : "header",
   );
-  const [previewDevice, setPreviewDevice] = useState<PreviewDevice>("desktop");
-  const [compactPane, setCompactPane] = useState<CompactPane>("form");
-  const [previewKey, setPreviewKey] = useState(0);
   const [actionLabel, setActionLabel] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -188,32 +169,64 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
     });
   };
 
+  const persistDraft = useCallback(async (): Promise<boolean> => {
+    setBanner(null);
+    setActionLabel("Guardar");
+    try {
+      const result = await saveHomeDraft({ content, revision });
+      if (!result.ok) {
+        if (result.error.code === "HOME_CONFLICT" && !result.error.fields) setErrors({});
+        handleFailure(result.error, "No se pudo guardar el borrador");
+        return false;
+      }
+      setRevision(result.data.revision);
+      setSavedSnapshot(JSON.stringify(content));
+      setData((prev) => ({
+        ...prev,
+        draft: prev.draft
+          ? { ...prev.draft, revision: result.data.revision, content, updatedAt: result.data.savedAt }
+          : prev.draft,
+      }));
+      setErrors({});
+      setBanner({ tone: "ok", text: `Borrador guardado · revisión ${result.data.revision}` });
+      const fresh = await getHomeEditorData();
+      if (fresh.ok) applyFresh(fresh.data);
+      return true;
+    } finally {
+      setActionLabel(null);
+    }
+  }, [content, revision]);
+
+  const guard = useUnsavedChangesGuard({
+    dirty,
+    onSave: persistDraft,
+  });
+  const requestLeave = guard.requestLeave;
+
+  useEffect(() => {
+    if (!dirty) return;
+    const onClick = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest("a[href]");
+      if (!(anchor instanceof HTMLAnchorElement)) return;
+      const href = anchor.getAttribute("href");
+      if (!href || href.startsWith("#") || anchor.target === "_blank") return;
+      if (href.startsWith("/admin/home")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      requestLeave(() => {
+        window.location.assign(anchor.href);
+      });
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [dirty, requestLeave]);
+
   const handleSave = () => {
     if (pending) return;
-    setBanner(null);
     startTransition(async () => {
-      setActionLabel("Guardar");
-      try {
-        const result = await saveHomeDraft({ content, revision });
-        if (!result.ok) {
-          if (result.error.code === "HOME_CONFLICT" && !result.error.fields) setErrors({});
-          handleFailure(result.error, "No se pudo guardar el borrador");
-          return;
-        }
-        setRevision(result.data.revision);
-        setSavedSnapshot(JSON.stringify(content));
-        setData((prev) => ({
-          ...prev,
-          draft: prev.draft
-            ? { ...prev.draft, revision: result.data.revision, content, updatedAt: result.data.savedAt }
-            : prev.draft,
-        }));
-        setErrors({});
-        setBanner({ tone: "ok", text: `Borrador guardado · revisión ${result.data.revision}` });
-        if (await refresh()) setPreviewKey((key) => key + 1);
-      } finally {
-        setActionLabel(null);
-      }
+      await persistDraft();
     });
   };
 
@@ -233,30 +246,7 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
           tone: "ok",
           text: `Publicado v${result.data.publishedVersion} · nuevo borrador v${result.data.newDraftVersion}`,
         });
-        if (await refresh()) setPreviewKey((key) => key + 1);
-      } finally {
-        setActionLabel(null);
-      }
-    });
-  };
-
-  const handleRestore = (version: number) => {
-    if (pending) return;
-    setBanner(null);
-    startTransition(async () => {
-      setActionLabel("Restaurar");
-      try {
-        const result = await restoreHomeVersion({ version, revision });
-        if (!result.ok) {
-          handleFailure(result.error, "No se pudo restaurar la versión");
-          return;
-        }
-        setErrors({});
-        setBanner({
-          tone: "ok",
-          text: `Versión ${result.data.restoredFrom} restaurada como borrador v${result.data.draftVersion}`,
-        });
-        if (await refresh()) setPreviewKey((key) => key + 1);
+        await refresh();
       } finally {
         setActionLabel(null);
       }
@@ -281,12 +271,6 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
 
   const selectPanel = (next: PanelKey) => {
     setActivePanel(next);
-    setCompactPane("form");
-  };
-
-  const changeView = (next: EditorView) => {
-    setView(next);
-    if (typeof window !== "undefined") window.scrollTo({ top: 0 });
   };
 
   const errorList = Object.entries(errors).flatMap(([path, codes]) =>
@@ -397,11 +381,27 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
 
   const navItems = content.sections.map((section, index) => {
     const key: PanelKey = `section-${index}`;
-    return { key, label: SECTION_LABELS[section.type], summary: sectionSummary(section), visible: section.visible, active: resolvedPanel === key };
+    return {
+      key,
+      label: SECTION_LABELS[section.type],
+      summary: sectionSummary(section),
+      visible: section.visible,
+      active: resolvedPanel === key,
+    };
   });
 
   return (
     <div data-testid="admin-home-editor" className={PAGE_CLASS}>
+      <AdminUnsavedChangesGuard
+        open={guard.open}
+        busy={guard.busy}
+        onSave={() => {
+          void guard.saveAndLeave();
+        }}
+        onDiscard={guard.discard}
+        onStay={guard.stay}
+      />
+
       <header className={STICKY_HEADER_CLASS}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1.5">
@@ -434,47 +434,28 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
               </p>
             ) : null}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/admin/home/preview"
-              target="_blank"
-              rel="noopener noreferrer"
-              className={ADMIN_SECONDARY_CTA_CLASS}
-            >
-              Vista previa
-            </Link>
-            <button
-              type="button"
-              className={ADMIN_SECONDARY_CTA_CLASS}
-              onClick={() => changeView(view === "editor" ? "history" : "editor")}
-            >
-              {view === "editor" ? "Historial" : "Volver al editor"}
-            </button>
-          </div>
         </div>
 
-        {view === "editor" ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className={ADMIN_CTA_CLASS}
-              disabled={pending || !dirty}
-              onClick={handleSave}
-            >
-              {actionLabel === "Guardar" ? "Guardando…" : "Guardar borrador"}
-            </button>
-            <button
-              type="button"
-              className={ADMIN_SECONDARY_CTA_CLASS}
-              disabled={pending || dirty || hasErrors || noChangesVsPublished}
-              onClick={handlePublish}
-              title={publishReason ?? undefined}
-            >
-              {actionLabel === "Publicar" ? "Publicando…" : "Publicar"}
-            </button>
-            {publishReason ? <span className="text-xs text-muted">{publishReason}</span> : null}
-          </div>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className={ADMIN_CTA_CLASS}
+            disabled={pending || !dirty}
+            onClick={handleSave}
+          >
+            {actionLabel === "Guardar" ? "Guardando…" : "Guardar borrador"}
+          </button>
+          <button
+            type="button"
+            className={ADMIN_SECONDARY_CTA_CLASS}
+            disabled={pending || dirty || hasErrors || noChangesVsPublished}
+            onClick={handlePublish}
+            title={publishReason ?? undefined}
+          >
+            {actionLabel === "Publicar" ? "Publicando…" : "Publicar"}
+          </button>
+          {publishReason ? <span className="text-xs text-muted">{publishReason}</span> : null}
+        </div>
 
         <div aria-live="polite" data-testid="admin-home-live">
           {banner ? (
@@ -540,252 +521,151 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
         </div>
       ) : null}
 
-      {view === "history" ? (
-        <AdminHomeHistory versions={data.versions} pending={pending} onRestore={handleRestore} />
-      ) : (
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5 lg:hidden">
-            <label
-              htmlFor="admin-home-section-select"
-              className="text-xs font-medium uppercase tracking-wide text-muted"
-            >
-              Sección a editar
-            </label>
-            <select
-              id="admin-home-section-select"
-              value={resolvedPanel}
-              onChange={(event) => selectPanel(event.target.value as PanelKey)}
-              className={ADMIN_INPUT_CLASS}
-            >
-              <optgroup label="Secciones">
-                {content.sections.map((section, index) => (
-                  <option key={`${section.type}-${index}`} value={`section-${index}`}>
-                    {index + 1}. {SECTION_LABELS[section.type]} — {sectionSummary(section)}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Estructura">
-                <option value="header">Header</option>
-                <option value="footer">Footer</option>
-              </optgroup>
-            </select>
-          </div>
-
-          <div
-            role="group"
-            aria-label="Vista del editor"
-            className="inline-flex w-fit rounded-lg border border-surface bg-surface p-1 xl:hidden"
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5 lg:hidden">
+          <label
+            htmlFor="admin-home-section-select"
+            className="text-xs font-medium uppercase tracking-wide text-muted"
           >
-            <button
-              type="button"
-              aria-pressed={compactPane === "form"}
-              onClick={() => setCompactPane("form")}
-              className={segmentClass(compactPane === "form")}
-            >
-              Editar
-            </button>
-            <button
-              type="button"
-              aria-pressed={compactPane === "preview"}
-              onClick={() => setCompactPane("preview")}
-              className={segmentClass(compactPane === "preview")}
-            >
-              Vista previa
-            </button>
-          </div>
+            Sección a editar
+          </label>
+          <select
+            id="admin-home-section-select"
+            value={resolvedPanel}
+            onChange={(event) => selectPanel(event.target.value as PanelKey)}
+            className={ADMIN_INPUT_CLASS}
+          >
+            <optgroup label="Secciones">
+              {content.sections.map((section, index) => (
+                <option key={`${section.type}-${index}`} value={`section-${index}`}>
+                  {index + 1}. {SECTION_LABELS[section.type]} — {sectionSummary(section)}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Estructura">
+              <option value="header">Header</option>
+              <option value="footer">Footer</option>
+            </optgroup>
+          </select>
+        </div>
 
-          <div className="grid min-w-0 gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] xl:grid-cols-[13rem_minmax(0,1fr)_minmax(20rem,24rem)]">
-            <aside className="hidden min-w-0 lg:block">
-              <nav aria-label="Secciones del home" className={NAV_CLASS}>
-                <div className="flex flex-col gap-1">
-                  <p className="px-3 pt-1 text-xs font-medium uppercase tracking-wide text-muted">
-                    Secciones
-                  </p>
-                  <ul className="flex flex-col gap-1">
-                    {navItems.map((item) => (
-                      <li key={item.key}>
-                        <button
-                          type="button"
-                          aria-current={item.active ? "true" : undefined}
-                          onClick={() => selectPanel(item.key)}
-                          className={navItemClass(item.active)}
-                        >
-                          <span className="min-w-0">
-                            <span className="block truncate">{item.label}</span>
-                            <span className="mt-0.5 block truncate text-xs font-normal text-muted">
-                              {item.summary}
-                            </span>
-                          </span>
-                          {!item.visible ? (
-                            <span className="shrink-0 rounded-md border border-surface bg-bg px-1.5 py-0.5 text-xs font-normal text-warning">
-                              Oculta
-                            </span>
-                          ) : null}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <p className="px-3 text-xs font-medium uppercase tracking-wide text-muted">
-                    Estructura
-                  </p>
-                  <ul className="flex flex-col gap-1">
-                    <li>
+        <div className="grid min-w-0 gap-4 lg:grid-cols-[13rem_minmax(0,1fr)]">
+          <aside className="hidden min-w-0 lg:block">
+            <nav aria-label="Secciones del home" className={NAV_CLASS}>
+              <div className="flex flex-col gap-1">
+                <p className="px-3 pt-1 text-xs font-medium uppercase tracking-wide text-muted">
+                  Secciones
+                </p>
+                <ul className="flex flex-col gap-1">
+                  {navItems.map((item) => (
+                    <li key={item.key}>
                       <button
                         type="button"
-                        aria-current={resolvedPanel === "header" ? "true" : undefined}
-                        onClick={() => selectPanel("header")}
-                        className={navItemClass(resolvedPanel === "header")}
+                        aria-current={item.active ? "true" : undefined}
+                        onClick={() => selectPanel(item.key)}
+                        className={navItemClass(item.active)}
                       >
                         <span className="min-w-0">
-                          <span className="block">Header</span>
-                          <span className="mt-0.5 block text-xs font-normal text-muted">
-                            Logo, menú y promo
+                          <span className="block truncate">{item.label}</span>
+                          <span className="mt-0.5 block truncate text-xs font-normal text-muted">
+                            {item.summary}
                           </span>
                         </span>
-                      </button>
-                    </li>
-                    <li>
-                      <button
-                        type="button"
-                        aria-current={resolvedPanel === "footer" ? "true" : undefined}
-                        onClick={() => selectPanel("footer")}
-                        className={navItemClass(resolvedPanel === "footer")}
-                      >
-                        <span className="min-w-0">
-                          <span className="block">Footer</span>
-                          <span className="mt-0.5 block text-xs font-normal text-muted">
-                            Enlaces, redes y copyright
+                        {!item.visible ? (
+                          <span className="shrink-0 rounded-md border border-surface bg-bg px-1.5 py-0.5 text-xs font-normal text-warning">
+                            Oculta
                           </span>
-                        </span>
+                        ) : null}
                       </button>
                     </li>
-                  </ul>
-                </div>
-              </nav>
-            </aside>
-
-            <section
-              aria-label="Editor de la sección activa"
-              className={
-                compactPane === "preview"
-                  ? "hidden min-w-0 flex-col gap-4 rounded-xl bg-surface p-4 shadow-elevate-sm sm:p-5 xl:flex"
-                  : PANEL_CLASS
-              }
-            >
-              <header className="flex flex-wrap items-start justify-between gap-3 border-b border-surface pb-3">
-                <div className="min-w-0 space-y-0.5">
-                  <h2 className="text-base font-semibold text-text">{activeTitle}</h2>
-                  <p className="text-sm text-muted">{activeDescription}</p>
-                </div>
-                {activeSection && activeSectionIndex !== null ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <ReorderButtons
-                      label={`sección ${SECTION_LABELS[activeSection.type]}`}
-                      index={activeSectionIndex}
-                      total={content.sections.length}
-                      onMove={moveSection}
-                    />
-                    <AdminHomeToggle
-                      id={`section-${activeSectionIndex}-visible`}
-                      label="Visible"
-                      checked={activeSection.visible}
-                      onChange={(visible) => updateSection(activeSectionIndex, { ...activeSection, visible })}
-                    />
-                  </div>
-                ) : null}
-              </header>
-              {activeErrorItems.length > 0 ? (
-                <ul role="alert" className="list-disc rounded-lg bg-danger/10 py-2 pl-7 pr-3 text-xs text-danger">
-                  {activeErrorItems.map((line) => (
-                    <li key={line}>{line}</li>
                   ))}
                 </ul>
-              ) : null}
-              {activeEditor}
-            </section>
+              </div>
+              <div className="flex flex-col gap-1">
+                <p className="px-3 text-xs font-medium uppercase tracking-wide text-muted">
+                  Estructura
+                </p>
+                <ul className="flex flex-col gap-1">
+                  <li>
+                    <button
+                      type="button"
+                      aria-current={resolvedPanel === "header" ? "true" : undefined}
+                      onClick={() => selectPanel("header")}
+                      className={navItemClass(resolvedPanel === "header")}
+                    >
+                      <span className="min-w-0">
+                        <span className="block">Header</span>
+                        <span className="mt-0.5 block text-xs font-normal text-muted">
+                          Logo, menú y promo
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      aria-current={resolvedPanel === "footer" ? "true" : undefined}
+                      onClick={() => selectPanel("footer")}
+                      className={navItemClass(resolvedPanel === "footer")}
+                    >
+                      <span className="min-w-0">
+                        <span className="block">Footer</span>
+                        <span className="mt-0.5 block text-xs font-normal text-muted">
+                          Enlaces, redes y copyright
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                </ul>
+              </div>
+            </nav>
+          </aside>
 
-            <aside
-              aria-label="Vista previa"
-              className={compactPane === "form" ? "hidden min-w-0 xl:block" : "min-w-0"}
-            >
-              <div className="flex min-w-0 flex-col gap-3 rounded-xl bg-surface p-3 shadow-elevate-sm sm:p-4">
-                <header className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0 space-y-0.5">
-                    <h2 className="text-sm font-semibold text-text">Vista previa</h2>
-                    <p className="text-xs text-muted">
-                      {dirty
-                        ? "Hay cambios sin guardar: guardá el borrador para verlos acá."
-                        : "Muestra el último borrador guardado."}
-                    </p>
-                  </div>
-                  <Link
-                    href="/admin/home/preview"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs font-medium text-action-text underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-                  >
-                    Abrir en pestaña nueva
-                  </Link>
-                </header>
-                <div
-                  role="group"
-                  aria-label="Tamaño de la vista previa"
-                  className="inline-flex w-fit rounded-lg border border-surface bg-bg p-1"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={previewDevice === "desktop"}
-                    onClick={() => setPreviewDevice("desktop")}
-                    className={segmentClass(previewDevice === "desktop")}
-                  >
-                    <AdminDesktopIcon className="h-4 w-4" />
-                    Escritorio
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={previewDevice === "mobile"}
-                    onClick={() => setPreviewDevice("mobile")}
-                    className={segmentClass(previewDevice === "mobile")}
-                  >
-                    <AdminMobileIcon className="h-4 w-4" />
-                    Móvil
-                  </button>
-                </div>
-                <div
-                  className={
-                    previewDevice === "mobile"
-                      ? "mx-auto w-full max-w-[22rem] overflow-hidden rounded-lg border border-surface bg-bg"
-                      : "w-full overflow-hidden rounded-lg border border-surface bg-bg"
-                  }
-                >
-                  <iframe
-                    key={previewKey}
-                    title="Vista previa del home"
-                    src="/admin-preview/home"
-                    loading="lazy"
-                    className={`block w-full border-0 bg-bg ${
-                      previewDevice === "mobile" ? "h-[40rem]" : "h-[32rem] 2xl:h-[44rem]"
-                    }`}
+          <section aria-label="Editor de la sección activa" className={PANEL_CLASS}>
+            <header className="flex flex-wrap items-start justify-between gap-3 border-b border-surface pb-3">
+              <div className="min-w-0 space-y-0.5">
+                <h2 className="text-base font-semibold text-text">{activeTitle}</h2>
+                <p className="text-sm text-muted">{activeDescription}</p>
+              </div>
+              {activeSection && activeSectionIndex !== null ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <ReorderButtons
+                    label={`sección ${SECTION_LABELS[activeSection.type]}`}
+                    index={activeSectionIndex}
+                    total={content.sections.length}
+                    onMove={moveSection}
+                  />
+                  <AdminHomeToggle
+                    id={`section-${activeSectionIndex}-visible`}
+                    label="Visible"
+                    checked={activeSection.visible}
+                    onChange={(visible) => updateSection(activeSectionIndex, { ...activeSection, visible })}
                   />
                 </div>
-              </div>
-            </aside>
-          </div>
-
-          <p className="text-sm text-muted">
-            WhatsApp de soporte (solo lectura): {data.supportWhatsapp ?? "no configurado"} ·{" "}
-            <Link href="/admin/configuracion" className="text-action-text underline underline-offset-2">
-              Configurar en /admin/configuracion
-            </Link>
-          </p>
-          <p className="text-xs text-muted">
-            Límite de contenido: {HOME_LIMITS.maxContentBytes} bytes · versión actual del editor:{" "}
-            {data.nextVersion}
-          </p>
+              ) : null}
+            </header>
+            {activeErrorItems.length > 0 ? (
+              <ul role="alert" className="list-disc rounded-lg bg-danger/10 py-2 pl-7 pr-3 text-xs text-danger">
+                {activeErrorItems.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            ) : null}
+            {activeEditor}
+          </section>
         </div>
-      )}
+
+        <p className="text-sm text-muted">
+          WhatsApp de soporte (solo lectura): {data.supportWhatsapp ?? "no configurado"} ·{" "}
+          <Link href="/admin/configuracion" className="text-action-text underline underline-offset-2">
+            Configurar en /admin/configuracion
+          </Link>
+        </p>
+        <p className="text-xs text-muted">
+          Límite de contenido: {HOME_LIMITS.maxContentBytes} bytes · versión actual del editor:{" "}
+          {data.nextVersion}
+        </p>
+      </div>
     </div>
   );
 }
