@@ -3,7 +3,7 @@
 Objetivo: que el admin registre y configure proveedores (Vemper y ZonaMovie) desde `/admin/proveedores`, que sync/tick usen el cliente del proveedor según su moneda, y que la disponibilidad del comprador sea fail-closed sin polling al proveedor. Branch: `feat/admin-proveedores-activacion` · Entrega: commit de unidad en la rama · Runner: `node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test` focal + `node scripts/run-vemper-tests.mjs` + `npm run test:ops` + `npm run sdd:verify`.
 
 Paths: odd/tasks/admin-proveedores-activacion.md, src/features/vemper/application/provider-client.ts, src/app/api/internal/jobs/provider-sync/route.ts, src/features/vemper/application/force-provider-sync.ts, src/features/vemper/infra/tick.ts, src/features/vemper/components/admin-proveedores-view.tsx, src/features/vemper/components/admin-provider-register-drawer.tsx, src/features/vemper/components/admin-provider-card.tsx, src/features/vemper/components/provider-detail-copy.ts, src/features/vemper/application/admin-providers.ts, src/features/vemper/lib/provider-register-draft.ts, tests/vemper/provider-client-dispatch.test.ts, tests/vemper/admin-provider-register-ui.test.ts, tests/ops/provider-routes.test.ts, tests/vemper/admin-providers.test.ts, tests/ops/provider-tick-dispatch.test.ts
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-17 sha256:9f9e21e80d45 (sellado por agente; dev dijo: "arrreglalo por favor de una ves avanza")
 
@@ -21,8 +21,8 @@ Aprobado por dev: 2026-12-17 sha256:9f9e21e80d45 (sellado por agente; dev dijo: 
 - [x] **T1** (S1–S6) — Documento ODD abierto y aprobado con `node .cursor/scripts/sdd/sdd-gate.mjs approve odd/tasks/admin-proveedores-activacion.md --dev-dijo "arrreglalo por favor de una ves avanza"`; `read-proof.mjs check` verde. Route: inline.
 - [x] **T2** (S2, S5) — RED: tests de dispatch de cliente por moneda (provider-client-dispatch, provider-routes Vemper, tick dispatch) y luego implementación en `provider-client.ts`, `provider-sync/route.ts`, `force-provider-sync.ts`, `infra/tick.ts`. Route: inline.
 - [x] **T3** (S1, S3, S5) — RED: tests de draft/validación/render del drawer "Agregar proveedor" y de la tarjeta con avisos de saldo; luego implementación de `provider-register-draft.ts`, `admin-provider-register-drawer.tsx`, `admin-proveedores-view.tsx`, `admin-provider-card.tsx`, `provider-detail-copy.ts`. Route: inline.
-- [x] **T4** (S3, S5, S6) — Test de integración de registro (`registerProvider` con audit y rol) en `tests/vemper/admin-providers.test.ts`; correr focales + suites + typecheck + lint + arch + `npm run sdd:verify` (recibo pegado en Log) y commit de unidad. Route: inline.
-- [x] **T5** (S4, S6) — Verificación de no regresión fail-closed (tests de checkout/vemper existentes sobre `v_variant_availability`) y cierre del documento (`Estado: cerrada`, recibo, espejo Engram). Route: inline.
+- [x] **T4** (S3, S5, S6) — Test de integración de registro (`registerProvider` con audit y rol) en `tests/vemper/admin-providers.test.ts`; focales + suites + typecheck + lint + arch + `npm run sdd:verify` (27/27, recibo en Log) y commit de unidad `b1d6884`. Route: inline.
+- [x] **T5** (S4, S6) — Verificación de no regresión fail-closed (`tests/checkout/create-order.test.ts` + `tests/vemper/provider-registration.test.ts` 11/11) y cierre del documento (`Estado: cerrada`, recibo, espejo Engram). Route: inline.
 
 ## Log
 
@@ -69,3 +69,6 @@ test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run 
 test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
 escrito /root/proyectos/ecommerce/.sdd/receipt.json
 ==================
+- **L10** — Cierre: commit de unidad `b1d6884` en `feat/admin-proveedores-activacion` (15 archivos, +1202/−39; la guía de ~400 líneas es por incluir la verificación completa y el documento ODD; sin splits artificiales). El trabajo de la sesión paralela (`turnstile-solo-produccion`) se preservó y restauró en el working tree; no fue commiteado en esta unidad. `Estado: cerrada`.
+
+📚 Referencias cargadas: ninguna
