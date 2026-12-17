@@ -3,7 +3,7 @@
 Objetivo: convertir `/admin/home` en un panel tipo Shopify (navegación de secciones + editor por sección + vista previa embebida), quitar la vista previa del historial y arreglar el layout móvil, manteniendo la identidad visual y los contratos existentes. Branch: `feat/admin-home-panel` · Entrega: commit de unidad en la rama · Runner: `npm run test:home-editable` focal + `npm run sdd:verify`.
 
 Paths: src/features/admin/components/admin-home-*, src/features/admin/components/admin-nav-icons.tsx, src/features/admin/lib/admin-ui.ts, tests/home-editable/admin-home-panel.test.ts, tests/home-editable/admin-home-ui-compliance.test.ts, odd/tasks/admin-home-panel.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-16 sha256:4ea69ea05427 (sellado por agente; dev dijo: "con dale si es necesario un ODD plantea por que en mobil se ve horrible igual dale una repasa")
 
@@ -24,7 +24,7 @@ Aprobado por dev: 2026-12-16 sha256:4ea69ea05427 (sellado por agente; dev dijo: 
 - [x] **T2** (S1–S7) — RED: `tests/home-editable/admin-home-panel.test.ts` creado y fallando antes de implementar (sin `role="switch"`, sin `AdminChevronUpIcon`, historial con tabla/`Ver v`). Route: inline.
 - [x] **T3** (S1, S2, S4, S5) — Implementado `admin-home-view.tsx`: grid 3 zonas (`lg` 2 col + `xl` 3 col), nav de secciones + Header/Footer, `<nav aria-label="Secciones del home">`, `<select>` móvil "Sección a editar", segmentado Editar/Vista previa, iframe `/admin-preview/home` con Escritorio/Móvil y `key` de refresco, barra sticky con `StatusBadge` (publicado/borrador/cambios), `lastEditor`, CTA primario único + motivo de bloqueo de Publicar, acciones ocultas en historial. Route: inline.
 - [x] **T4** (S3, S5, S6) — Historial reescrito como cards responsive sin `Ver v`, enums en español (`admin-home-labels.ts`), `AlertModal` con `Confirmar restaurar v`, empty state; toggle `role="switch"`; íconos `AdminChevronUp/Desktop/Mobile/UploadIcon`; `ReorderButtons` reutilizado en footer; imagen con marco fijo + dropzone; banners/loading alineados a `admin-theme-view`; copy español de íconos/redes/cinta. Route: inline.
-- [ ] **T5** (S7, S8) — Focales + typecheck + lint + arch + `npm run sdd:verify` y commit de unidad. Route: inline.
+- [x] **T5** (S7, S8) — Focales + typecheck + lint + arch + `npm run sdd:verify` (27/27 gates, recibo `tree 58f9549211bb`) y commit de unidad `dedb5ad`. Route: inline.
 
 ## Log
 
@@ -34,3 +34,40 @@ Aprobado por dev: 2026-12-16 sha256:4ea69ea05427 (sellado por agente; dev dijo: 
 - **L4** — Auditoría previa (solo lectura, 2026-12-16): hallazgos principales — columna única con `max-w-6xl` y sidebar de 288px; acciones principales duplicadas y no sticky; cards anidadas 4 niveles; historial con `Ver vN`, enums crudos, confirmación inline y `min-w-[720px]`; glifos `↑/↓` como íconos; imagen con `<input type="file">` nativo; banners/loading distintos a `admin-theme-view`; `lastEditor` leído pero no mostrado. Decisión: vista previa embebida opción A (borrador guardado, iframe a `/admin-preview/home`) sin tocar backend.
 - **L5** — Implementación (2026-12-16): 10 componentes tocados + `admin-home-labels.ts`, `admin-home-panel.test.ts` y `admin-ui.ts` (solo constantes nuevas). El diff real supera la guía de ~400 líneas (~1060 líneas netas) porque reescribe la vista del editor (de formulario único apilado a workspace 3 zonas) y ajusta la presentación de los 7 subeditores para de-anidar cajas y unificar controles; no hay splits artificiales ni cambios de lógica/contratos. Sin cambios en server actions, DAL, schemas ni preview route. Nota de deuda: la CSP (`src/lib/security/csp.ts`) tiene `frame-src` sin `'self'`; hoy el modo por defecto es report-only y el iframe funciona, pero pasarlo a `enforce` requeriría agregar `'self'` a `frame-src` (fuera de esta feature, no se tocó seguridad).
 - **L6** — Verificación local (2026-12-16): `tests/home-editable/admin-home-panel.test.ts` + `admin-home-ui-compliance.test.ts` → 8/8 verdes; `npm run test:home-editable` → 91/91 verdes; `npm run typecheck` → exit 0; `npm run lint` → 0 errores (26 warnings preexistentes, 0 en archivos tocados con eslint focal); `npm run sdd:arch` → 0 errores. Pendiente T5: `npm run sdd:verify` y commit.
+- **L7** — Verificación completa (2026-12-16): `PLAYNEX_TEST_DB=playnex_adminhome_test NEXT_PUBLIC_APP_URL=https://playnexstore.com npm run sdd:verify` → exit 0, **27/27** gates (`6 gates + 21 gatesSensibles`, `sensible: true`). Primer intento falló por entorno (`build` con `NEXT_PUBLIC_APP_URL=http://localhost:3000` de `.env.local` y `test:paginas` sobre la BD compartida `playnex_int14_test` con páginas extra); segundo intento verde salvo `test:pg` (fallo transitorio no reproducido al re-ejecutarlo aislado) y tercer intento completo verde 27/27. Commit de unidad `dedb5ad` (`feat(admin): rediseñar editor del home estilo Shopify y vista previa embebida`, 13 archivos, 1272 inserciones, 499 eliminaciones). `Estado: cerrada`.
+
+```
+=== RECIBO SDD ===
+tree 58f9549211bb2915ca96eb8aed024fd80478ddef
+head a54bd369a1d55809cf0dde0d1dafa039f64b3d12
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
+==================
+```
+
+📚 Referencias cargadas: ninguna
