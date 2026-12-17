@@ -1,0 +1,224 @@
+import type { InputSchemaFieldV1 } from "../../product-detail/lib/input-schema";
+import type { ProductRowDTO, SlotDTO, VariantRowDTO } from "../data/catalog-admin-ops";
+
+/**
+ * Borradores y payloads puros del alta/edición de variantes. El servidor sigue siendo la
+ * autoridad de validación (`inputSchemaV1`); esto solo prepara y pre-valida la UI.
+ */
+
+/** Espejo de `INPUT_SCHEMA_MAX_FIELDS` (product-detail/input-schema) para no traer zod al cliente. */
+export const VARIANT_INPUT_FIELDS_MAX = 10;
+
+/** Mismo patrón que `input_schema` v1 en servidor. */
+const FIELD_KEY_RE = /^[a-z][a-z0-9_-]{0,39}$/;
+
+export type InputFieldType = InputSchemaFieldV1["type"];
+export type InputFieldDraft = {
+  key: string;
+  label: string;
+  required: boolean;
+  type: InputFieldType;
+  placeholder: string;
+};
+
+export type InputSchemaFieldInput = {
+  key: string;
+  label: string;
+  required: boolean;
+  type: InputFieldType;
+  placeholder?: string;
+};
+
+export type SlotKey = keyof VariantRowDTO["slots"];
+
+export const SLOT_KEYS: { key: SlotKey; label: string }[] = [
+  { key: "clientBob", label: "Cliente BOB" },
+  { key: "clientUsd", label: "Cliente USD" },
+  { key: "resellerBob", label: "Revendedor BOB" },
+  { key: "resellerUsd", label: "Revendedor USD" },
+];
+
+export type SlotDraft = { mode: "none" | "manual" | "derived"; amount: string; marginPct: string };
+
+export type VariantDraft = {
+  name: string;
+  fulfillmentType: "own_stock" | "manual_chat";
+  isEnabled: boolean;
+  position: string;
+  costAmount: string;
+  costCurrency: "" | "BOB" | "USD";
+  slots: Record<SlotKey, SlotDraft>;
+  inputSchema: InputFieldDraft[];
+};
+
+export type VariantPayload = {
+  name: string;
+  fulfillmentType: VariantDraft["fulfillmentType"];
+  isEnabled: boolean;
+  position: number;
+  slots?: Record<string, unknown>;
+  costAmount: string | null;
+  costCurrency: "BOB" | "USD" | null;
+  inputSchema: InputSchemaFieldInput[];
+};
+
+const EMPTY_SLOT: SlotDraft = { mode: "none", amount: "", marginPct: "" };
+
+function emptySlot(): SlotDraft {
+  return { ...EMPTY_SLOT };
+}
+
+export function emptyVariantDraft(): VariantDraft {
+  return {
+    name: "",
+    fulfillmentType: "own_stock",
+    isEnabled: false,
+    position: "0",
+    costAmount: "",
+    costCurrency: "",
+    slots: {
+      clientBob: emptySlot(),
+      clientUsd: emptySlot(),
+      resellerBob: emptySlot(),
+      resellerUsd: emptySlot(),
+    },
+    inputSchema: [],
+  };
+}
+
+function slotDraftOf(slot: SlotDTO | null): SlotDraft {
+  if (!slot) return emptySlot();
+  return slot.mode === "manual"
+    ? { mode: "manual", amount: slot.amount, marginPct: "" }
+    : { mode: "derived", amount: "", marginPct: slot.marginPct };
+}
+
+function inputFieldDraftOf(field: InputSchemaFieldV1): InputFieldDraft {
+  return {
+    key: field.key,
+    label: field.label,
+    required: field.required,
+    type: field.type,
+    placeholder: field.placeholder ?? "",
+  };
+}
+
+export function variantDraftFromRow(variant: VariantRowDTO): VariantDraft {
+  return {
+    name: variant.name,
+    fulfillmentType: variant.fulfillmentType === "manual_chat" ? "manual_chat" : "own_stock",
+    isEnabled: variant.isEnabled,
+    position: String(variant.position),
+    costAmount: variant.costAmount ?? "",
+    costCurrency: variant.costCurrency ?? "",
+    slots: {
+      clientBob: slotDraftOf(variant.slots.clientBob),
+      clientUsd: slotDraftOf(variant.slots.clientUsd),
+      resellerBob: slotDraftOf(variant.slots.resellerBob),
+      resellerUsd: slotDraftOf(variant.slots.resellerUsd),
+    },
+    inputSchema: variant.inputSchema.map(inputFieldDraftOf),
+  };
+}
+
+/** Pre-validación de UX; el servidor valida de nuevo con `inputSchemaV1`. */
+export function inputSchemaClientError(fields: InputFieldDraft[]): string | null {
+  if (fields.length > VARIANT_INPUT_FIELDS_MAX) {
+    return `Hasta ${VARIANT_INPUT_FIELDS_MAX} campos por variante.`;
+  }
+  const keys = new Set<string>();
+  for (const field of fields) {
+    const key = field.key.trim();
+    const label = field.label.trim();
+    if (key === "" || label === "") return "Cada campo requiere clave y etiqueta.";
+    if (!FIELD_KEY_RE.test(key)) {
+      return "Claves: minúsculas, números, guion o guion bajo; deben empezar con letra.";
+    }
+    if (label.length > 80) return "La etiqueta admite hasta 80 caracteres.";
+    if (field.placeholder.trim().length > 120) return "El placeholder admite hasta 120 caracteres.";
+    if (keys.has(key)) return "Las claves de los campos no pueden repetirse.";
+    keys.add(key);
+  }
+  return null;
+}
+
+function normalizedInputSchema(fields: InputFieldDraft[]): InputSchemaFieldInput[] {
+  return fields.map((field) => {
+    const placeholder = field.placeholder.trim();
+    return {
+      key: field.key.trim(),
+      label: field.label.trim(),
+      required: field.required,
+      type: field.type,
+      ...(placeholder === "" ? {} : { placeholder }),
+    };
+  });
+}
+
+export function buildVariantPayload(draft: VariantDraft): { ok: true; payload: VariantPayload } | { ok: false; message: string } {
+  const costAmount = draft.costAmount.trim();
+  const costCurrency = draft.costCurrency;
+  if ((costAmount === "") !== (costCurrency === "")) {
+    return { ok: false, message: "Costo y moneda van juntos o ambos vacíos." };
+  }
+  const fieldsError = inputSchemaClientError(draft.inputSchema);
+  if (fieldsError) return { ok: false, message: fieldsError };
+
+  const slots: Record<string, unknown> = {};
+  for (const { key } of SLOT_KEYS) {
+    const slot = draft.slots[key];
+    if (slot.mode === "manual") slots[key] = { mode: "manual", amount: slot.amount.trim() };
+    if (slot.mode === "derived") slots[key] = { mode: "derived", marginPct: slot.marginPct.trim() };
+  }
+
+  return {
+    ok: true,
+    payload: {
+      name: draft.name.trim(),
+      fulfillmentType: draft.fulfillmentType,
+      isEnabled: draft.isEnabled,
+      position: Number(draft.position),
+      ...(Object.keys(slots).length > 0 ? { slots } : {}),
+      costAmount: costAmount === "" ? null : costAmount,
+      costCurrency: costCurrency === "" ? null : costCurrency,
+      inputSchema: normalizedInputSchema(draft.inputSchema),
+    },
+  };
+}
+
+/**
+ * Convierte la fila `products` devuelta por `createProduct` (snake_case) al DTO editable del
+ * drawer. Devuelve `null` si la respuesta no tiene la forma esperada (fallback: cerrar drawer).
+ */
+export function productRowFromCreatedData(
+  raw: Record<string, unknown>,
+  options: { categoryName: string | null; now?: string },
+): ProductRowDTO | null {
+  const id = raw.id;
+  const title = raw.title;
+  const slug = raw.slug;
+  const status = raw.status;
+  if (typeof id !== "string" || typeof title !== "string" || typeof slug !== "string") return null;
+  if (status !== "active" && status !== "hidden") return null;
+  const position = typeof raw.position === "number" ? raw.position : Number(raw.position);
+  if (!Number.isFinite(position)) return null;
+  const nullableString = (value: unknown): string | null => (typeof value === "string" ? value : null);
+
+  return {
+    id,
+    title,
+    slug,
+    status,
+    categoryId: typeof raw.category_id === "string" ? raw.category_id : null,
+    categoryName: options.categoryName,
+    isFeatured: raw.is_featured === true,
+    position,
+    description: nullableString(raw.description),
+    descriptionHtml: nullableString(raw.description_html),
+    requirements: nullableString(raw.requirements),
+    instructions: nullableString(raw.instructions),
+    variantCount: 0,
+    coverSrc: null,
+    updatedAt: options.now ?? new Date().toISOString(),
+  };
+}
