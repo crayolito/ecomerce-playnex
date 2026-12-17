@@ -3,8 +3,13 @@ import Image from "next/image";
 import { useState, type ChangeEvent } from "react";
 import type { ImageSource } from "../../../../data/home-editable.types";
 import { signHomeImageUpload } from "../actions/home";
-import { ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import {
+  ADMIN_DANGER_CTA_CLASS,
+  ADMIN_INPUT_CLASS,
+  ADMIN_SECONDARY_CTA_CLASS,
+} from "../lib/admin-ui";
 import { AdminHomeField, type FieldErrors, fieldError } from "./admin-home-fields";
+import { AdminUploadIcon } from "./admin-nav-icons";
 
 type AdminHomeImageFieldProps = {
   id: string;
@@ -209,40 +214,50 @@ export function AdminHomeImageField({
                 : "JPG, PNG o WebP hasta 5 MB. La subida va directo del navegador a Cloudinary."
             }
           >
-            <input
-              id={`${baseId}-file`}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              disabled={uploading || uploadDisabled}
-              onChange={uploadFile}
-              className={ADMIN_INPUT_CLASS}
-            />
+            <label
+              htmlFor={`${baseId}-file`}
+              className={`flex min-h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-surface bg-bg px-4 py-2.5 text-sm font-medium text-text motion-safe:transition-[border-color,background-color] motion-safe:duration-150 motion-safe:ease-out hover:border-action/50 hover:bg-surface/60 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-action ${
+                uploading || uploadDisabled ? "pointer-events-none opacity-50" : "cursor-pointer"
+              }`}
+            >
+              <AdminUploadIcon className="h-4 w-4" />
+              <span>{uploading ? "Subiendo…" : "Elegir archivo"}</span>
+              <input
+                id={`${baseId}-file`}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={uploading || uploadDisabled}
+                onChange={uploadFile}
+                className="sr-only"
+              />
+            </label>
           </AdminHomeField>
         ) : null}
 
         <div className="flex flex-wrap items-center gap-3">
-          {src ? (
-            <Image
-              src={src}
-              alt={label}
-              width={value && "width" in value ? value.width : 160}
-              height={value && "height" in value ? value.height : 100}
-              unoptimized
-              className="h-20 w-auto rounded-lg border border-surface object-contain"
-            />
-          ) : (
-            <p className="text-sm text-muted">Sin imagen seleccionada</p>
-          )}
+          <div className="flex aspect-video w-full max-w-xs shrink-0 items-center justify-center overflow-hidden rounded-lg border border-surface bg-bg p-2">
+            {src ? (
+              <Image
+                src={src}
+                alt={label}
+                width={value && "width" in value ? value.width : 160}
+                height={value && "height" in value ? value.height : 100}
+                unoptimized
+                className="h-full w-full object-contain"
+              />
+            ) : (
+              <p className="px-2 text-center text-sm text-muted">Sin imagen seleccionada</p>
+            )}
+          </div>
           {allowNull && value ? (
             <button
               type="button"
               onClick={() => onChange(null)}
-              className={ADMIN_SECONDARY_CTA_CLASS}
+              className={ADMIN_DANGER_CTA_CLASS}
             >
               Quitar
             </button>
           ) : null}
-          {uploading ? <p className="text-sm text-muted">Subiendo…</p> : null}
         </div>
         {shownError ? (
           <p role="alert" className="text-xs text-danger">

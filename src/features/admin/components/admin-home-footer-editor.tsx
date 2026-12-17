@@ -3,15 +3,22 @@
 import type { HomeContent } from "../../../../data/home-editable.types";
 import { HOME_LIMITS, FOOTER_SOCIAL_NETWORKS } from "../../../../data/home-editable";
 import type { HomeEditorCategory, HomeEditorProduct } from "../data/home-read";
-import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import {
+  ADMIN_DANGER_CTA_CLASS,
+  ADMIN_GHOST_CTA_CLASS,
+  ADMIN_INPUT_CLASS,
+  ADMIN_SUBGROUP_CLASS,
+} from "../lib/admin-ui";
 import { AdminHomeDestinationEditor } from "./admin-home-destinations";
 import {
   AdminHomeField,
   AdminHomeInput,
   AdminHomeTextarea,
+  ReorderButtons,
   type FieldErrors,
   fieldError,
 } from "./admin-home-fields";
+import { SOCIAL_NETWORK_LABELS } from "./admin-home-labels";
 import { moveInArray } from "./admin-home-sections-editorial";
 
 type Footer = HomeContent["chrome"]["footer"];
@@ -55,9 +62,7 @@ export function AdminHomeFooterEditor({
   };
 
   return (
-    <section className="flex flex-col gap-4" aria-label="Footer">
-      <h3 className="text-base font-semibold text-text">Footer</h3>
-
+    <div className="flex flex-col gap-4">
       <AdminHomeField id="footer-description" label="Descripción" error={fieldError(errors, "chrome.footer.description")}>
         <AdminHomeTextarea
           id="footer-description"
@@ -80,14 +85,14 @@ export function AdminHomeFooterEditor({
         />
       </AdminHomeField>
 
-      <fieldset className="rounded-lg border border-surface p-3">
+      <fieldset className={ADMIN_SUBGROUP_CLASS}>
         <legend className="px-1 text-sm font-medium text-text">
           Grupos de enlaces ({footer.groups.length}/{HOME_LIMITS.maxFooterGroups})
         </legend>
         <div className="flex flex-col gap-3">
           {footer.groups.map((group, groupIndex) => (
             <article key={groupIndex} className="rounded-lg border border-surface p-3">
-              <header className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <header className="mb-2 flex flex-wrap items-end justify-between gap-2">
                 <AdminHomeField
                   id={`footer-group-${groupIndex}-title`}
                   label={`Título grupo ${groupIndex + 1}`}
@@ -101,48 +106,38 @@ export function AdminHomeFooterEditor({
                 </AdminHomeField>
                 <button
                   type="button"
-                  className={ADMIN_SECONDARY_CTA_CLASS}
+                  className={ADMIN_DANGER_CTA_CLASS}
+                  aria-label={`Quitar grupo ${groupIndex + 1}`}
                   onClick={() =>
                     onChange({ ...footer, groups: footer.groups.filter((_, i) => i !== groupIndex) })
                   }
                 >
-                  Quitar grupo {groupIndex + 1}
+                  Quitar
                 </button>
               </header>
               <div className="flex flex-col gap-3">
                 {group.links.map((link, linkIndex) => (
-                  <div key={linkIndex} className="rounded-lg border border-dashed border-surface p-3">
+                  <div key={linkIndex} className="rounded-lg bg-bg/60 p-3">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-medium text-muted">Enlace {linkIndex + 1}</span>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <ReorderButtons
+                          label={`enlace ${linkIndex + 1} del grupo ${groupIndex + 1}`}
+                          index={linkIndex}
+                          total={group.links.length}
+                          onMove={(from, to) => updateGroup(groupIndex, { links: moveInArray(group.links, from, to) })}
+                        />
                         <button
                           type="button"
-                          className={ADMIN_SECONDARY_CTA_CLASS}
-                          aria-label={`Subir enlace ${linkIndex + 1} del grupo ${groupIndex + 1}`}
-                          disabled={linkIndex === 0}
-                          onClick={() => updateGroup(groupIndex, { links: moveInArray(group.links, linkIndex, linkIndex - 1) })}
-                        >
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          className={ADMIN_SECONDARY_CTA_CLASS}
-                          aria-label={`Bajar enlace ${linkIndex + 1} del grupo ${groupIndex + 1}`}
-                          disabled={linkIndex === group.links.length - 1}
-                          onClick={() => updateGroup(groupIndex, { links: moveInArray(group.links, linkIndex, linkIndex + 1) })}
-                        >
-                          ↓
-                        </button>
-                        <button
-                          type="button"
-                          className={ADMIN_SECONDARY_CTA_CLASS}
+                          className={ADMIN_DANGER_CTA_CLASS}
+                          aria-label={`Quitar enlace ${linkIndex + 1}`}
                           onClick={() =>
                             updateGroup(groupIndex, {
                               links: group.links.filter((_, j) => j !== linkIndex),
                             })
                           }
                         >
-                          Quitar enlace {linkIndex + 1}
+                          Quitar
                         </button>
                       </div>
                     </div>
@@ -171,57 +166,62 @@ export function AdminHomeFooterEditor({
                     </div>
                   </div>
                 ))}
-                <button
-                  type="button"
-                  className={ADMIN_CTA_CLASS}
-                  disabled={group.links.length >= HOME_LIMITS.maxFooterLinksPerGroup}
-                  onClick={() =>
-                    updateGroup(groupIndex, {
-                      links: [...group.links, { label: "Nuevo enlace", destination: { type: "none" } }],
-                    })
-                  }
-                >
-                  Agregar enlace al grupo {groupIndex + 1}
-                </button>
+                <div>
+                  <button
+                    type="button"
+                    className={ADMIN_GHOST_CTA_CLASS}
+                    disabled={group.links.length >= HOME_LIMITS.maxFooterLinksPerGroup}
+                    onClick={() =>
+                      updateGroup(groupIndex, {
+                        links: [...group.links, { label: "Nuevo enlace", destination: { type: "none" } }],
+                      })
+                    }
+                  >
+                    Agregar enlace al grupo {groupIndex + 1}
+                  </button>
+                </div>
               </div>
             </article>
           ))}
-          <button
-            type="button"
-            className={ADMIN_CTA_CLASS}
-            disabled={footer.groups.length >= HOME_LIMITS.maxFooterGroups}
-            onClick={() =>
-              onChange({
-                ...footer,
-                groups: [
-                  ...footer.groups,
-                  { title: "Nuevo grupo", links: [{ label: "Nuevo enlace", destination: { type: "none" } }] },
-                ],
-              })
-            }
-          >
-            Agregar grupo de enlaces
-          </button>
+          <div>
+            <button
+              type="button"
+              className={ADMIN_GHOST_CTA_CLASS}
+              disabled={footer.groups.length >= HOME_LIMITS.maxFooterGroups}
+              onClick={() =>
+                onChange({
+                  ...footer,
+                  groups: [
+                    ...footer.groups,
+                    { title: "Nuevo grupo", links: [{ label: "Nuevo enlace", destination: { type: "none" } }] },
+                  ],
+                })
+              }
+            >
+              Agregar grupo de enlaces
+            </button>
+          </div>
         </div>
       </fieldset>
 
-      <fieldset className="rounded-lg border border-surface p-3">
+      <fieldset className={ADMIN_SUBGROUP_CLASS}>
         <legend className="px-1 text-sm font-medium text-text">
           Redes sociales ({footer.socials.length}/{HOME_LIMITS.maxFooterSocials})
         </legend>
         <div className="flex flex-col gap-3">
           {footer.socials.map((social, index) => (
             <article key={index} className="rounded-lg border border-surface p-3">
-              <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-medium text-text">Red {index + 1}</span>
                 <button
                   type="button"
-                  className={ADMIN_SECONDARY_CTA_CLASS}
+                  className={ADMIN_DANGER_CTA_CLASS}
+                  aria-label={`Quitar red ${index + 1}`}
                   onClick={() =>
                     onChange({ ...footer, socials: footer.socials.filter((_, i) => i !== index) })
                   }
                 >
-                  Quitar red {index + 1}
+                  Quitar
                 </button>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -233,7 +233,9 @@ export function AdminHomeFooterEditor({
                     className={ADMIN_INPUT_CLASS}
                   >
                     {FOOTER_SOCIAL_NETWORKS.map((network) => (
-                      <option key={network} value={network}>{network}</option>
+                      <option key={network} value={network}>
+                        {SOCIAL_NETWORK_LABELS[network]}
+                      </option>
                     ))}
                   </select>
                 </AdminHomeField>
@@ -257,21 +259,23 @@ export function AdminHomeFooterEditor({
               </div>
             </article>
           ))}
-          <button
-            type="button"
-            className={ADMIN_CTA_CLASS}
-            disabled={footer.socials.length >= HOME_LIMITS.maxFooterSocials}
-            onClick={() =>
-              onChange({
-                ...footer,
-                socials: [...footer.socials, { network: "instagram", label: "Instagram", url: null }],
-              })
-            }
-          >
-            Agregar red social
-          </button>
+          <div>
+            <button
+              type="button"
+              className={ADMIN_GHOST_CTA_CLASS}
+              disabled={footer.socials.length >= HOME_LIMITS.maxFooterSocials}
+              onClick={() =>
+                onChange({
+                  ...footer,
+                  socials: [...footer.socials, { network: "instagram", label: "Instagram", url: null }],
+                })
+              }
+            >
+              Agregar red social
+            </button>
+          </div>
         </div>
       </fieldset>
-    </section>
+    </div>
   );
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ADMIN_INPUT_CLASS } from "../lib/admin-ui";
+import { ADMIN_INPUT_CLASS, ADMIN_REORDER_BTN_CLASS } from "../lib/admin-ui";
+import { AdminChevronDownIcon, AdminChevronUpIcon } from "./admin-nav-icons";
 
 export type FieldErrors = Record<string, string[]>;
 
@@ -115,16 +116,28 @@ export function AdminHomeToggle({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label htmlFor={id} className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-text">
-      <input
-        id={id}
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        className="h-4 w-4 accent-[var(--color-action)]"
-      />
-      {label}
-    </label>
+    <button
+      id={id}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg text-sm text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+    >
+      <span
+        aria-hidden="true"
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border motion-safe:transition-colors motion-safe:duration-150 motion-safe:ease-out ${
+          checked ? "border-action bg-action" : "border-surface bg-bg"
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 left-0.5 h-3.5 w-3.5 rounded-full motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out ${
+            checked ? "translate-x-4 bg-text" : "translate-x-0 bg-muted"
+          }`}
+        />
+      </span>
+      <span>{label}</span>
+    </button>
   );
 }
 
@@ -146,18 +159,18 @@ export function ReorderButtons({
         aria-label={`Subir ${label}`}
         disabled={index === 0}
         onClick={() => onMove(index, index - 1)}
-        className="min-h-11 min-w-11 rounded-lg border border-surface bg-bg px-3 text-sm text-text disabled:opacity-40"
+        className={ADMIN_REORDER_BTN_CLASS}
       >
-        ↑
+        <AdminChevronUpIcon className="h-4 w-4" />
       </button>
       <button
         type="button"
         aria-label={`Bajar ${label}`}
         disabled={index === total - 1}
         onClick={() => onMove(index, index + 1)}
-        className="min-h-11 min-w-11 rounded-lg border border-surface bg-bg px-3 text-sm text-text disabled:opacity-40"
+        className={ADMIN_REORDER_BTN_CLASS}
       >
-        ↓
+        <AdminChevronDownIcon className="h-4 w-4" />
       </button>
     </span>
   );

@@ -3,7 +3,12 @@
 import type { HeaderPromo, HomeContent } from "../../../../data/home-editable.types";
 import { HOME_LIMITS } from "../../../../data/home-editable";
 import type { HomeEditorCategory, HomeEditorProduct } from "../data/home-read";
-import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import {
+  ADMIN_DANGER_CTA_CLASS,
+  ADMIN_GHOST_CTA_CLASS,
+  ADMIN_INPUT_CLASS,
+  ADMIN_SUBGROUP_CLASS,
+} from "../lib/admin-ui";
 import { AdminHomeDestinationEditor } from "./admin-home-destinations";
 import {
   AdminHomeField,
@@ -14,9 +19,12 @@ import {
   fieldError,
 } from "./admin-home-fields";
 import { AdminHomeImageField } from "./admin-home-image-field";
+import { CATEGORY_ICON_LABELS } from "./admin-home-labels";
 import { moveInArray } from "./admin-home-sections-editorial";
 
 type Header = HomeContent["chrome"]["header"];
+
+const CATEGORY_ICONS = ["gift", "stream", "phone", "game", "wallet", "shield"] as const;
 
 export function AdminHomeHeaderEditor({
   header,
@@ -50,9 +58,7 @@ export function AdminHomeHeaderEditor({
   };
 
   return (
-    <section className="flex flex-col gap-4" aria-label="Header">
-      <h3 className="text-base font-semibold text-text">Header</h3>
-
+    <div className="flex flex-col gap-4">
       <AdminHomeImageField
         id="header-logo"
         label="Logo"
@@ -67,7 +73,7 @@ export function AdminHomeHeaderEditor({
         <AdminHomeInput id="header-logo-alt" value={header.logoAlt} onChange={(logoAlt) => onChange({ ...header, logoAlt })} />
       </AdminHomeField>
 
-      <fieldset className="rounded-lg border border-surface p-3">
+      <fieldset className={ADMIN_SUBGROUP_CLASS}>
         <legend className="px-1 text-sm font-medium text-text">Promo del header</legend>
         {header.promo ? (
           <div className="flex flex-col gap-3">
@@ -84,8 +90,10 @@ export function AdminHomeHeaderEditor({
                 onChange={(event) => updatePromo({ icon: event.target.value as HeaderPromo["icon"] })}
                 className={ADMIN_INPUT_CLASS}
               >
-                {["gift", "stream", "phone", "game", "wallet", "shield"].map((icon) => (
-                  <option key={icon} value={icon}>{icon}</option>
+                {CATEGORY_ICONS.map((icon) => (
+                  <option key={icon} value={icon}>
+                    {CATEGORY_ICON_LABELS[icon]}
+                  </option>
                 ))}
               </select>
             </AdminHomeField>
@@ -105,18 +113,26 @@ export function AdminHomeHeaderEditor({
               errors={errors}
               path="chrome.header.promo.destination"
             />
-            <button type="button" className={ADMIN_SECONDARY_CTA_CLASS} onClick={() => onChange({ ...header, promo: null })}>
-              Quitar promo
-            </button>
+            <div>
+              <button
+                type="button"
+                className={ADMIN_DANGER_CTA_CLASS}
+                onClick={() => onChange({ ...header, promo: null })}
+              >
+                Quitar promo
+              </button>
+            </div>
           </div>
         ) : (
-          <button type="button" className={ADMIN_CTA_CLASS} onClick={addPromo}>
-            Agregar promo
-          </button>
+          <div>
+            <button type="button" className={ADMIN_GHOST_CTA_CLASS} onClick={addPromo}>
+              Agregar promo
+            </button>
+          </div>
         )}
       </fieldset>
 
-      <fieldset className="rounded-lg border border-surface p-3">
+      <fieldset className={ADMIN_SUBGROUP_CLASS}>
         <legend className="px-1 text-sm font-medium text-text">
           Menú adicional ({header.menu.length}/{HOME_LIMITS.maxMenuLinks})
         </legend>
@@ -125,7 +141,7 @@ export function AdminHomeHeaderEditor({
             <article key={link.id} className="rounded-lg border border-surface p-3">
               <header className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-medium text-text">Enlace {index + 1}</span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <ReorderButtons
                     label={`enlace de menú ${index + 1}`}
                     index={index}
@@ -134,10 +150,11 @@ export function AdminHomeHeaderEditor({
                   />
                   <button
                     type="button"
-                    className={ADMIN_SECONDARY_CTA_CLASS}
+                    className={ADMIN_DANGER_CTA_CLASS}
+                    aria-label={`Quitar enlace ${index + 1}`}
                     onClick={() => onChange({ ...header, menu: header.menu.filter((_, i) => i !== index) })}
                   >
-                    Quitar enlace {index + 1}
+                    Quitar
                   </button>
                 </div>
               </header>
@@ -172,26 +189,28 @@ export function AdminHomeHeaderEditor({
               </div>
             </article>
           ))}
-          <button
-            type="button"
-            className={ADMIN_CTA_CLASS}
-            disabled={header.menu.length >= HOME_LIMITS.maxMenuLinks}
-            onClick={() =>
-              onChange({
-                ...header,
-                menu: [
-                  ...header.menu,
-                  { id: crypto.randomUUID(), label: "Nuevo enlace", destination: { type: "none" } },
-                ],
-              })
-            }
-          >
-            Agregar enlace al menú
-          </button>
+          <div>
+            <button
+              type="button"
+              className={ADMIN_GHOST_CTA_CLASS}
+              disabled={header.menu.length >= HOME_LIMITS.maxMenuLinks}
+              onClick={() =>
+                onChange({
+                  ...header,
+                  menu: [
+                    ...header.menu,
+                    { id: crypto.randomUUID(), label: "Nuevo enlace", destination: { type: "none" } },
+                  ],
+                })
+              }
+            >
+              Agregar enlace al menú
+            </button>
+          </div>
         </div>
       </fieldset>
 
-      <fieldset className="rounded-lg border border-surface p-3">
+      <fieldset className={ADMIN_SUBGROUP_CLASS}>
         <legend className="px-1 text-sm font-medium text-text">
           Categorías del header ({header.categories.items.length}/{HOME_LIMITS.maxCategories})
         </legend>
@@ -206,7 +225,7 @@ export function AdminHomeHeaderEditor({
             <article key={`${item.categoryId}-${index}`} className="rounded-lg border border-surface p-3">
               <header className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-medium text-text">Categoría {index + 1}</span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <ReorderButtons
                     label={`categoría del header ${index + 1}`}
                     index={index}
@@ -223,7 +242,8 @@ export function AdminHomeHeaderEditor({
                   />
                   <button
                     type="button"
-                    className={ADMIN_SECONDARY_CTA_CLASS}
+                    className={ADMIN_DANGER_CTA_CLASS}
+                    aria-label={`Quitar categoría ${index + 1}`}
                     onClick={() =>
                       onChange({
                         ...header,
@@ -234,7 +254,7 @@ export function AdminHomeHeaderEditor({
                       })
                     }
                   >
-                    Quitar categoría {index + 1}
+                    Quitar
                   </button>
                 </div>
               </header>
@@ -283,8 +303,10 @@ export function AdminHomeHeaderEditor({
                     }
                     className={ADMIN_INPUT_CLASS}
                   >
-                    {["gift", "stream", "phone", "game", "wallet", "shield"].map((icon) => (
-                      <option key={icon} value={icon}>{icon}</option>
+                    {CATEGORY_ICONS.map((icon) => (
+                      <option key={icon} value={icon}>
+                        {CATEGORY_ICON_LABELS[icon]}
+                      </option>
                     ))}
                   </select>
                 </AdminHomeField>
@@ -310,27 +332,29 @@ export function AdminHomeHeaderEditor({
               </div>
             </article>
           ))}
-          <button
-            type="button"
-            className={ADMIN_CTA_CLASS}
-            disabled={header.categories.items.length >= HOME_LIMITS.maxCategories || categories.length === 0}
-            onClick={() =>
-              onChange({
-                ...header,
-                categories: {
-                  ...header.categories,
-                  items: [
-                    ...header.categories.items,
-                    { categoryId: categories[0].id, icon: "gift", description: "Categoría destacada" },
-                  ],
-                },
-              })
-            }
-          >
-            Agregar categoría al header
-          </button>
+          <div>
+            <button
+              type="button"
+              className={ADMIN_GHOST_CTA_CLASS}
+              disabled={header.categories.items.length >= HOME_LIMITS.maxCategories || categories.length === 0}
+              onClick={() =>
+                onChange({
+                  ...header,
+                  categories: {
+                    ...header.categories,
+                    items: [
+                      ...header.categories.items,
+                      { categoryId: categories[0].id, icon: "gift", description: "Categoría destacada" },
+                    ],
+                  },
+                })
+              }
+            >
+              Agregar categoría al header
+            </button>
+          </div>
         </div>
       </fieldset>
-    </section>
+    </div>
   );
 }

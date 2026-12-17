@@ -189,6 +189,43 @@ export function AdminChevronDownIcon({ className }: IconProps) {
   );
 }
 
+export function AdminChevronUpIcon({ className }: IconProps) {
+  return (
+    <svg {...base(className)}>
+      <path d="M6 15l6-6 6 6" />
+    </svg>
+  );
+}
+
+export function AdminDesktopIcon({ className }: IconProps) {
+  return (
+    <svg {...base(className)}>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8" />
+      <path d="M12 16v4" />
+    </svg>
+  );
+}
+
+export function AdminMobileIcon({ className }: IconProps) {
+  return (
+    <svg {...base(className)}>
+      <rect x="7" y="3" width="10" height="18" rx="2" />
+      <path d="M11 18h2" />
+    </svg>
+  );
+}
+
+export function AdminUploadIcon({ className }: IconProps) {
+  return (
+    <svg {...base(className)}>
+      <path d="M12 16V4" />
+      <path d="M7 9l5-5 5 5" />
+      <path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" />
+    </svg>
+  );
+}
+
 export function AdminSortIcon({ className }: IconProps) {
   return (
     <svg {...base(className)}>
