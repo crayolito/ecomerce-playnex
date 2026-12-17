@@ -3,7 +3,7 @@
 Objetivo: ajustar el dashboard admin (ventana por defecto 7 días + rango personalizado, quitar tiles de operación/saldo/tickets, Top 5 productos y clientes), ocultar 4 eventos no comerciales en Plantillas de email, sembrar Vemper y ZonaMovie en la BD QA local y aplicar los ajustes de chrome/búsqueda del storefront con responsividad móvil. Branch: `feat/admin-dash-storefront-ajustes` · Entrega: work-unit commits · Runner: `node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test` focal + `npm run test:admin-suite` + `npm run test:home-editable` + `npm run test:storefront` + `npm run test:catalogo` + `npm run sdd:verify`.
 
 Paths: odd/tasks/admin-dash-storefront-ajustes.md, src/features/admin/**, src/app/(admin)/admin/**, src/features/shop-home/**, src/features/category-listing/**, src/app/(shop)/catalogo/page.tsx, src/app/(shop)/categoria/**, src/app/api/catalog/**, tests/admin/**, tests/home-editable/**, tests/catalogo/**, tests/storefront/**, data/home-editable.ts
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-17 sha256:c388695e336d (sellado por agente; dev dijo: "epsera te paso las credenciale sque neceistas acaob de agfgea en .env.local continau con todo")
 
@@ -30,7 +30,7 @@ Aprobado por dev: 2026-12-17 sha256:c388695e336d (sellado por agente; dev dijo: 
 - [x] **T3** (S5, S13) — Sembrar `provider_accounts` local (Vemper USD y ZonaMovie CREDITS 0.01) y correr sync real; verificar `/admin/proveedores` y detalle con datos reales sin exponer secretos. Route: inline.
 - [x] **T4** (S6, S7, S8, S11, S12, S13) — Storefront chrome: PromoBanner sin CTA, CategoryNav tope 3, Login centrado, verificación saldo guest/logo editable, actualizar `tests/home-editable/store-header.test.ts`. Route: inline.
 - [x] **T5** (S9, S10, S11, S13) — Búsqueda storefront: `queryCatalogSearch` + endpoint `GET /api/catalog/search` (rate limit, validación), autocomplete Top 5 en `StoreHeader`, soporte `q` en catálogo/paginación/estado vacío y tests. Route: inline.
-- [ ] **T6** (S13) — Verificación completa (focales + suites + typecheck + lint + arch + `sdd:verify`), recibo en `## Log`, cierre del documento y espejo Engram. Route: inline.
+- [x] **T6** (S13) — Verificación completa (focales + suites + typecheck + lint + arch + `sdd:verify`), recibo en `## Log`, cierre del documento y espejo Engram. Route: inline.
 
 ## Log
 
@@ -74,3 +74,6 @@ test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run 
 test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
 escrito /root/proyectos/ecommerce/.sdd/receipt.json
 ==================
+- **L8** — Cierre (2026-12-17): commit de unidad `e8ef855` en `feat/admin-dash-storefront-ajustes` (22 archivos, +1380/−332; la guía de ~400 líneas se excede porque la unidad incluye la verificación completa y el documento ODD, sin splits artificiales). Recibo final verde 26/26 gates, `tree f6710505978df791772d04a23cb5a233bfb78fd3`, `head 5a60900fd9899a41c384e8ae89720b94cc193c79`. `Estado: cerrada`.
+
+📚 Referencias cargadas: ninguna
