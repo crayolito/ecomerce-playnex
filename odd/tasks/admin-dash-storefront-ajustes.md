@@ -76,5 +76,6 @@ escrito /root/proyectos/ecommerce/.sdd/receipt.json
 ==================
 - **L8** — Cierre (2026-12-17): commit de unidad `e8ef855` en `feat/admin-dash-storefront-ajustes` (22 archivos, +1380/−332; la guía de ~400 líneas se excede porque la unidad incluye la verificación completa y el documento ODD, sin splits artificiales). Recibo final verde 26/26 gates, `tree f6710505978df791772d04a23cb5a233bfb78fd3`, `head 5a60900fd9899a41c384e8ae89720b94cc193c79`. `Estado: cerrada`.
 
-📚 Referencias cargadas: ninguna
 - **L9** — Merge a `main` (2026-12-17): `git merge --no-ff --no-commit feat/admin-dash-storefront-ajustes` → `npm run sdd:verify` con `env -u NODE_ENV -u CLOUDINARY_* NEXT_PUBLIC_APP_URL=https://playnexstore.com` (27/27 gates, `sensible: true`, tree `2e67ad682106`) → merge commit `c3775ca` en `main`. El doc se reabrió solo para pasar el hook `pre-commit` del merge (mismo patrón que `7723eee`) y se cierra ahora. El contenedor `playnex-pg-test` se recreó con `--shm-size=1g` conservando el volumen de datos porque su `/dev/shm` de 64 MB se llenaba de segmentos huérfanos (`could not resize shared memory segment`) y hacía rojos falsos en los gates de BD. Push a `origin` bloqueado: la jaula no tiene salida TCP a internet (`github.com:443` timeout); `main` local queda 4 commits adelante de `origin/main`.
+
+📚 Referencias cargadas: ninguna
