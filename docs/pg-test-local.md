@@ -27,6 +27,7 @@ npm run pg:up
 
 ```bash
 docker run -d --name playnex-pg-test \
+  --shm-size=1g \
   -e POSTGRES_USER=playnex_test \
   -e POSTGRES_PASSWORD='…' \
   -e POSTGRES_DB=playnex_test \

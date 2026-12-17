@@ -53,6 +53,9 @@ export function buildDockerRunArgs(password) {
     "-d",
     "--name",
     CANONICAL_CONTAINER,
+    // shm por defecto de Docker (64 MB) se llena con segmentos huérfanos de Postgres
+    // ("could not resize shared memory segment"), haciendo fallar suites de BD.
+    "--shm-size=1g",
     "-e",
     `POSTGRES_USER=${PLAYNEX_TEST_ROLE}`,
     "-e",
