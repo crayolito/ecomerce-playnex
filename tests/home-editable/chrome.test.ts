@@ -77,6 +77,7 @@ test("T-16 chrome resolución: default seguro sin queries, categorías activas, 
   assert.equal(resolved.header.categories.visible, false);
   assert.deepEqual(resolved.header.menu.map((link) => link.href), ["/catalogo", "/soporte"]);
   assert.equal(resolved.header.promo, null);
+  assert.deepEqual(resolved.header.utilityBar, { enabled: false, messages: [] });
   assert.deepEqual(
     resolved.footer.groups.flatMap((group) => group.links.map((link) => link.href)),
     ["/catalogo", "/soporte", "/login", "/cuenta"],

@@ -133,6 +133,10 @@ export function buildSeedHomeContent({
         logoAlt: "PlayNexStore",
         menu: [],
         promo: promoContent,
+        utilityBar: {
+          enabled: false,
+          messages: [],
+        },
         categories: {
           visible: true,
           items: categories.slice(0, 8),

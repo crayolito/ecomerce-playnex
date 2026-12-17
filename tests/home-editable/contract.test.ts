@@ -40,7 +40,12 @@ test("T-02 default seguro: schemaVersion 1, 4 secciones Ãºnicas, sin IDs de catÃ
   );
   assert.deepEqual(findForbiddenKeys(DEFAULT_HOME_CONTENT), []);
   assert.equal(DEFAULT_HOME_CONTENT.chrome.header.promo, null);
+  assert.deepEqual(DEFAULT_HOME_CONTENT.chrome.header.utilityBar, {
+    enabled: false,
+    messages: [],
+  });
   assert.deepEqual(DEFAULT_HOME_CONTENT.chrome.header.categories.items, []);
+  assert.equal(HOME_LIMITS.maxUtilityMessages, 5);
   const promos = DEFAULT_HOME_CONTENT.sections.find(
     (section) => section.type === "promotions",
   );

@@ -2,21 +2,21 @@
 
 import { useEffect, useState } from "react";
 
-const UTILITY_MESSAGES = [
-  "Entrega instantánea 24/7",
-  "Pago seguro y encriptado",
-  "Soporte en minutos",
-] as const;
-
 const ROTATE_MS = 4000;
 
 /**
  * Barra utilitaria delgada (~32px) encima del header principal.
- * Rota mensajes de valor; con prefers-reduced-motion muestra los tres fijos.
+ * Rota mensajes de valor; con prefers-reduced-motion muestra todos fijos.
+ * El caller solo monta este componente si hay mensajes y está habilitada.
  */
-export function HeaderUtilityBar() {
+export function HeaderUtilityBar({
+  messages,
+}: {
+  messages: readonly string[];
+}) {
   const [index, setIndex] = useState(0);
   const [reduceMotion, setReduceMotion] = useState(false);
+  const count = messages.length;
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -29,12 +29,16 @@ export function HeaderUtilityBar() {
   }, []);
 
   useEffect(() => {
-    if (reduceMotion) return;
+    if (reduceMotion || count <= 1) return;
     const id = window.setInterval(() => {
-      setIndex((current) => (current + 1) % UTILITY_MESSAGES.length);
+      setIndex((current) => (current + 1) % count);
     }, ROTATE_MS);
     return () => window.clearInterval(id);
-  }, [reduceMotion]);
+  }, [reduceMotion, count]);
+
+  if (count === 0) return null;
+
+  const safeIndex = index % count;
 
   return (
     <div
@@ -43,15 +47,13 @@ export function HeaderUtilityBar() {
       aria-live="polite"
     >
       {reduceMotion ? (
-        <p className="truncate text-center">
-          {UTILITY_MESSAGES.join(" · ")}
-        </p>
+        <p className="truncate text-center">{messages.join(" · ")}</p>
       ) : (
         <p
-          key={index}
+          key={safeIndex}
           className="truncate text-center motion-safe:animate-[pns-panel-in_200ms_cubic-bezier(0.23,1,0.32,1)]"
         >
-          {UTILITY_MESSAGES[index]}
+          {messages[safeIndex]}
         </p>
       )}
     </div>

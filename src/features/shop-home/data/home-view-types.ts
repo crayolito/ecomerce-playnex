@@ -132,11 +132,17 @@ export type ResolvedFooterSocial = {
   url: string | null;
 };
 
+export type ResolvedHeaderUtilityBar = {
+  enabled: boolean;
+  messages: string[];
+};
+
 export type ResolvedShopHeader = {
   logo: ResolvedImage;
   logoAlt: string;
   menu: ResolvedMenuLink[];
   promo: ResolvedHeaderPromo | null;
+  utilityBar: ResolvedHeaderUtilityBar;
   categories: {
     visible: boolean;
     items: ResolvedHeaderCategory[];

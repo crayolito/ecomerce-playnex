@@ -29,6 +29,7 @@ export default async function ShopLayout({ children }: LayoutProps<"/">) {
         menu={chrome.header.menu}
         logo={chrome.header.logo}
         logoAlt={chrome.header.logoAlt}
+        utilityBar={chrome.header.utilityBar}
       />
       <main
         id="contenido"

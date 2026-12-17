@@ -209,6 +209,18 @@ const headerCategorySchema = z.strictObject({
   description: text(HOME_LIMITS.maxDescription),
 });
 
+const DEFAULT_UTILITY_BAR = { enabled: false, messages: [] as string[] };
+
+const headerUtilityBarSchema = z
+  .strictObject({
+    enabled: z.boolean().default(false),
+    messages: z
+      .array(text(HOME_LIMITS.maxLabel))
+      .max(HOME_LIMITS.maxUtilityMessages)
+      .default([]),
+  })
+  .default(DEFAULT_UTILITY_BAR);
+
 const homeContentSchema = z
   .strictObject({
     schemaVersion: z.literal(1, {
@@ -222,6 +234,7 @@ const homeContentSchema = z
         logoAlt: text(HOME_LIMITS.maxAlt),
         menu: z.array(menuLinkSchema).max(HOME_LIMITS.maxMenuLinks),
         promo: headerPromoSchema.nullable(),
+        utilityBar: headerUtilityBarSchema,
         categories: z.strictObject({
           visible: z.boolean(),
           items: z

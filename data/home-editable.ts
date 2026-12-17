@@ -43,6 +43,7 @@ export const HOME_LIMITS = {
   maxDurationMs: 15000,
   maxCategories: 8,
   maxMenuLinks: 6,
+  maxUtilityMessages: 5,
   maxPromoItems: 8,
   minFeatures: 1,
   maxFeatures: 6,
@@ -161,6 +162,10 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
         },
       ],
       promo: null,
+      utilityBar: {
+        enabled: false,
+        messages: [],
+      },
       categories: {
         visible: false,
         items: [],

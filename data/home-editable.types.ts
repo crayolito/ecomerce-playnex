@@ -123,6 +123,12 @@ export type HomeSection =
       label: string;
     };
 
+/** Barra utility delgada encima del header; apagada por defecto. */
+export type HeaderUtilityBar = {
+  enabled: boolean;
+  messages: string[];
+};
+
 export type HomeContent = {
   schemaVersion: 1;
   sections: HomeSection[];
@@ -132,6 +138,7 @@ export type HomeContent = {
       logoAlt: string;
       menu: MenuLink[];
       promo: HeaderPromo | null;
+      utilityBar: HeaderUtilityBar;
       categories: {
         visible: boolean;
         items: HomeHeaderCategory[];
