@@ -3,7 +3,7 @@
 Objetivo: que el admin registre y configure proveedores (Vemper y ZonaMovie) desde `/admin/proveedores`, que sync/tick usen el cliente del proveedor según su moneda, y que la disponibilidad del comprador sea fail-closed sin polling al proveedor. Branch: `feat/admin-proveedores-activacion` · Entrega: commit de unidad en la rama · Runner: `node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test` focal + `node scripts/run-vemper-tests.mjs` + `npm run test:ops` + `npm run sdd:verify`.
 
 Paths: odd/tasks/admin-proveedores-activacion.md, src/features/vemper/application/provider-client.ts, src/app/api/internal/jobs/provider-sync/route.ts, src/features/vemper/application/force-provider-sync.ts, src/features/vemper/infra/tick.ts, src/features/vemper/components/admin-proveedores-view.tsx, src/features/vemper/components/admin-provider-register-drawer.tsx, src/features/vemper/components/admin-provider-card.tsx, src/features/vemper/components/provider-detail-copy.ts, src/features/vemper/application/admin-providers.ts, src/features/vemper/lib/provider-register-draft.ts, tests/vemper/provider-client-dispatch.test.ts, tests/vemper/admin-provider-register-ui.test.ts, tests/ops/provider-routes.test.ts, tests/vemper/admin-providers.test.ts, tests/ops/provider-tick-dispatch.test.ts
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-17 sha256:9f9e21e80d45 (sellado por agente; dev dijo: "arrreglalo por favor de una ves avanza")
 
