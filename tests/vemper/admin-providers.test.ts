@@ -15,6 +15,7 @@ import {
 } from "../../scripts/pg-test-harness.mjs";
 import {
   getAdminProviders,
+  registerProvider,
   updateProviderAccount,
 } from "../../src/features/vemper/application/admin-providers.ts";
 import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
@@ -309,6 +310,99 @@ test("E-3: visible=false cuando la vista oculta y true cuando publica", { skip: 
       [provider],
     );
     await c.query(`DELETE FROM products WHERE slug LIKE 'p-e3-%'`);
+    await cleanup(provider);
+  }
+});
+
+/** S1: alta de proveedor desde el admin, fail-closed, auditada y con rol. */
+test("S1: admin registra proveedor USD/Vemper con audit; customer no puede", { skip: !hasDb }, async () => {
+  await seedActors();
+  const provider = `vem_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
+  const c = await pool();
+  try {
+    const denied = await registerProvider(await deps({ userId: customerId, role: "customer" }), {
+      provider,
+      displayName: "Vemper",
+      costCurrency: "USD",
+    });
+    assert.equal(denied.ok, false);
+    assert.equal(!denied.ok && denied.error.code, "FORBIDDEN");
+
+    const created = await registerProvider(await deps({ userId: adminId, role: "admin" }), {
+      provider,
+      displayName: "Vemper",
+      costCurrency: "USD",
+      hasWebhooks: false,
+      idempotencyWindowSeconds: 600,
+      syncIntervalMinutes: 30,
+    });
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+    assert.equal(created.data.provider, provider);
+    assert.equal(created.data.enabled, false, "nace deshabilitado (fail-closed)");
+
+    const row = await c.query<{
+      display_name: string;
+      enabled: boolean;
+      cost_currency: string;
+      balance_amount: string | null;
+      low_balance_threshold: string | null;
+      idempotency_window_seconds: number | null;
+      sync_interval_minutes: number;
+    }>(
+      `SELECT display_name, enabled, cost_currency, balance_amount, low_balance_threshold,
+              idempotency_window_seconds, sync_interval_minutes
+       FROM provider_accounts WHERE provider = $1`,
+      [provider],
+    );
+    assert.equal(row.rows[0].display_name, "Vemper");
+    assert.equal(row.rows[0].enabled, false);
+    assert.equal(row.rows[0].cost_currency, "USD");
+    assert.equal(row.rows[0].balance_amount, null);
+    assert.equal(row.rows[0].low_balance_threshold, null);
+    assert.equal(row.rows[0].idempotency_window_seconds, 600);
+    assert.equal(row.rows[0].sync_interval_minutes, 30);
+
+    const audit = await c.query<{ id: string }>(
+      `SELECT id FROM audit_log WHERE action = 'provider.register' AND entity_id = $1`,
+      [provider],
+    );
+    assert.equal(audit.rowCount, 1);
+  } finally {
+    await cleanup(provider);
+  }
+});
+
+/** S1: CREDITS exige tasa; campo fuera de allowlist se rechaza. */
+test("S1: registro CREDITS sin tasa o con campo extra ⇒ VALIDATION_FAILED", { skip: !hasDb }, async () => {
+  await seedActors();
+  const admin = await deps({ userId: adminId, role: "admin" });
+  const provider = `zmr_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
+  try {
+    const noRate = await registerProvider(admin, {
+      provider,
+      displayName: "ZonaMovie",
+      costCurrency: "CREDITS",
+    });
+    assert.equal(noRate.ok, false);
+    assert.equal(!noRate.ok && noRate.error.code, "VALIDATION_FAILED");
+
+    const extra = await registerProvider(admin, {
+      provider,
+      displayName: "ZonaMovie",
+      costCurrency: "CREDITS",
+      creditsUsdRate: "0.01",
+      balanceAmount: "999",
+    });
+    assert.equal(extra.ok, false);
+    assert.equal(!extra.ok && extra.error.code, "VALIDATION_FAILED");
+
+    const present = await (await pool()).query(
+      `SELECT 1 FROM provider_accounts WHERE provider = $1`,
+      [provider],
+    );
+    assert.equal(present.rowCount, 0);
+  } finally {
     await cleanup(provider);
   }
 });

@@ -11,9 +11,8 @@ import {
 import { internalFailure } from "../../../../../lib/errors/internal-failure";
 import { startTickRun } from "../../../../../lib/ops/tick-run-log";
 import { runProviderSync } from "../../../../../features/vemper/application/sync-catalog";
-import { createZonaMovieClient } from "../../../../../features/vemper/adapters/zonamovie/http-zonamovie-client";
+import { providerSyncClientForPool } from "../../../../../features/vemper/application/provider-client";
 import { getProviderAccount } from "../../../../../features/vemper/data/provider-accounts";
-import { providerRequestLogger } from "../../../../../features/vemper/data/provider-requests";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,17 +37,16 @@ export async function POST(req: Request): Promise<Response> {
   const correlationId = requestIdsFromRequest(req).correlationId;
   const run = startTickRun({ tick: TICK, correlationId });
   try {
-    if (param.explicit) {
-      const account = await getProviderAccount(db, param.provider);
-      if (!account) return validationError(INSTANCE, req);
-    }
+    const account = await getProviderAccount(db, param.provider);
+    if (param.explicit && !account) return validationError(INSTANCE, req);
 
     const result = await runProviderSync({
       pool: db,
-      client: createZonaMovieClient({
-        context: { correlationId },
-        onAttempt: providerRequestLogger(db),
-      }),
+      // Default sin cuenta: cliente neutro (ZonaMovie). Con cuenta: la moneda de
+      // costo elige el adapter (Vemper/USD vs ZonaMovie/CREDITS).
+      client: account
+        ? providerSyncClientForPool(account, correlationId, db)
+        : providerSyncClientForPool({ costCurrency: "CREDITS" }, correlationId, db),
       provider: param.provider,
       correlationId,
     });

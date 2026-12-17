@@ -10,8 +10,7 @@ import {
 import { newCorrelationId } from "../../../lib/errors/correlation";
 import { runAdminMutation, type ActionResult, type AdminDeps } from "../../admin/data";
 import type { MutationOutcome } from "../../admin/data/admin-mutation";
-import { createVemperClient } from "../adapters/vemper/http-vemper-client";
-import { createZonaMovieClient } from "../adapters/zonamovie/http-zonamovie-client";
+import { providerSyncClient } from "./provider-client";
 import { getProviderAccount, type ProviderAccount } from "../data/provider-accounts";
 import {
   countForcedSyncsSince,
@@ -118,17 +117,16 @@ export async function forceProviderSync(
   };
 }
 
-/** Cliente del proveedor según la moneda de costo de la cuenta. */
+/** Cliente del proveedor según la moneda de costo de la cuenta (dispatch único). */
 function clientFor(
   account: ProviderAccount,
   pool: AdminDeps["pool"],
   correlationId: string,
 ) {
-  const onAttempt = providerRequestLogger(pool as unknown as Parameters<typeof providerRequestLogger>[0]);
-  if (account.costCurrency === "CREDITS") {
-    return createZonaMovieClient({ context: { correlationId }, onAttempt });
-  }
-  return createVemperClient({ context: { correlationId }, onAttempt });
+  const onAttempt = providerRequestLogger(
+    pool as unknown as Parameters<typeof providerRequestLogger>[0],
+  );
+  return providerSyncClient(account, correlationId, onAttempt);
 }
 
 /** Referencia explícita al cooldown para que el copy de la UI no lo duplique. */
