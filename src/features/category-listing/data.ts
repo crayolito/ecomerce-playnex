@@ -7,9 +7,11 @@ import { guardCatalogRead } from "./lib/catalog-guard";
 import {
   queryActiveCategories,
   queryCatalogPage,
+  queryCatalogSearch,
   queryCategoryBySlug,
   type CatalogCategory,
   type CatalogPage,
+  type CatalogSearchResult,
 } from "./lib/catalog-queries";
 
 /** DAL de listados: sin importes (los resuelve PriceSlot) y sin caché de datos por request. */
@@ -31,10 +33,18 @@ function cloudName(): string | undefined {
 export function loadCatalogPage(input: {
   page: number;
   categorySlug?: string | null;
+  q?: string | null;
   featuredOnly?: boolean;
   pageSize?: number;
 }): Promise<CatalogPage> {
   return dynamicRead(() => queryCatalogPage(getPool(), { ...input, cloudName: cloudName() }));
+}
+
+export function loadCatalogSearch(input: {
+  q: string;
+  limit?: number;
+}): Promise<CatalogSearchResult> {
+  return dynamicRead(() => queryCatalogSearch(getPool(), { ...input, cloudName: cloudName() }));
 }
 
 export function loadActiveCategories(): Promise<CatalogCategory[]> {

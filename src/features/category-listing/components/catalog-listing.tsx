@@ -14,6 +14,8 @@ type CatalogListingProps = {
   /** `null` = catálogo completo. */
   categorySlug: string | null;
   page: number;
+  /** Término de búsqueda saneado (`?q=`); `null` = lista sin filtro de texto. */
+  q?: string | null;
 };
 
 type Loaded = {
@@ -29,21 +31,21 @@ const FOCUS_RING =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
 const CHIP_CLASS = `elevate-interactive inline-flex min-h-11 items-center rounded-lg border bg-surface px-4 py-2 text-sm font-medium text-text hover:brightness-125 active:brightness-90 ${FOCUS_RING}`;
 
-async function load(categorySlug: string | null, page: number): Promise<Loaded> {
+async function load(categorySlug: string | null, page: number, q: string | null): Promise<Loaded> {
   const [categories, category] = await Promise.all([
     loadActiveCategories(),
     categorySlug ? loadCategoryOrThrow(categorySlug) : Promise.resolve(null),
   ]);
-  const data = await loadCatalogPage({ page, categorySlug });
+  const data = await loadCatalogPage({ page, categorySlug, q });
   return { category, categories, ...data };
 }
 
 /** Listado paginado por servidor. Lee searchParams/cookies: montar siempre bajo `<Suspense>`. */
-export async function CatalogListing({ categorySlug, page }: CatalogListingProps) {
+export async function CatalogListing({ categorySlug, page, q = null }: CatalogListingProps) {
   let loaded: Loaded | null = null;
   let errorCode: string | null = null;
   try {
-    loaded = await load(categorySlug, page);
+    loaded = await load(categorySlug, page, q);
   } catch (error) {
     if (!(error instanceof BusinessError)) throw error;
     errorCode = error.code;
@@ -77,9 +79,19 @@ export async function CatalogListing({ categorySlug, page }: CatalogListingProps
       </nav>
 
       <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <h1 id="catalog-heading" className="text-3xl font-semibold text-text sm:text-4xl">
-          {title}
-        </h1>
+        <div className="space-y-1">
+          <h1 id="catalog-heading" className="text-3xl font-semibold text-text sm:text-4xl">
+            {title}
+          </h1>
+          {q ? (
+            <p data-testid="catalog-search-query" className="text-sm text-muted">
+              Resultados para <span className="font-medium text-text">«{q}»</span> ·{" "}
+              <Link href={basePath} className={`font-medium text-action-text hover:underline ${FOCUS_RING}`}>
+                Limpiar búsqueda
+              </Link>
+            </p>
+          ) : null}
+        </div>
         {loaded && loaded.total > 0 ? (
           <p
             data-testid="category-results-count"
@@ -123,7 +135,28 @@ export async function CatalogListing({ categorySlug, page }: CatalogListingProps
           ) : null}
 
           {loaded.items.length === 0 ? (
-            <CategoryEmptyState reason="category" categoryLabel={title} />
+            q ? (
+              <section
+                data-testid="catalog-search-empty"
+                role="status"
+                className="flex flex-col items-center justify-center rounded-xl bg-surface px-6 py-16 text-center shadow-elevate-sm"
+              >
+                <p className="text-base font-semibold text-text">
+                  No encontramos productos para «{q}»
+                </p>
+                <p className="mt-2 max-w-md text-sm text-muted">
+                  Probá con otro término o mirá todo el catálogo.
+                </p>
+                <Link
+                  href="/catalogo"
+                  className="elevate-interactive mt-6 inline-flex min-h-11 items-center justify-center rounded-lg bg-action px-4 py-2 text-sm font-medium text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                >
+                  Ver todo el catálogo
+                </Link>
+              </section>
+            ) : (
+              <CategoryEmptyState reason="category" categoryLabel={title} />
+            )
           ) : (
             <div className="flex flex-col gap-6">
               <CategoryProductGrid products={loaded.items} />
@@ -131,6 +164,7 @@ export async function CatalogListing({ categorySlug, page }: CatalogListingProps
                 basePath={basePath}
                 page={loaded.page}
                 totalPages={loaded.totalPages}
+                q={q}
               />
             </div>
           )}

@@ -1,6 +1,9 @@
 import { Suspense } from "react";
 import { CatalogListing } from "@/features/category-listing/components/catalog-listing";
-import { parsePageParam } from "@/features/category-listing/lib/catalog-queries";
+import {
+  parsePageParam,
+  parseSearchQuery,
+} from "@/features/category-listing/lib/catalog-queries";
 
 export default function CatalogoPage({ searchParams }: PageProps<"/catalogo">) {
   return (
@@ -11,8 +14,14 @@ export default function CatalogoPage({ searchParams }: PageProps<"/catalogo">) {
 }
 
 async function CatalogoBody({ searchParams }: Pick<PageProps<"/catalogo">, "searchParams">) {
-  const { page } = await searchParams;
-  return <CatalogListing categorySlug={null} page={parsePageParam(page)} />;
+  const { page, q } = await searchParams;
+  return (
+    <CatalogListing
+      categorySlug={null}
+      page={parsePageParam(page)}
+      q={parseSearchQuery(q)}
+    />
+  );
 }
 
 function CatalogListingFallback() {

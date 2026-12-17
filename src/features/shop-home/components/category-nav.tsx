@@ -3,8 +3,8 @@ import type { CategoryIconId } from "../../../../data/home-editable.types";
 import { CategoryIcon } from "./category-icon";
 import { safePublicHref } from "../lib/safe-href";
 
-/** Tope del chrome: si las categorías crecen, el header sigue en 4 + el link a catálogo. */
-const HEADER_CATEGORY_LIMIT = 4;
+/** Tope del chrome: el header muestra como máximo 3 categorías + el link a catálogo (S7). */
+const HEADER_CATEGORY_LIMIT = 3;
 
 export type CategoryNavItem = {
   id: string;

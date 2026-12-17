@@ -38,10 +38,31 @@ test("la página resuelve sesión y rol en servidor antes de renderizar", () => 
   assert.match(PAGE, /correlationId/, "el error de carga muestra la referencia");
 });
 
-test("la vista lista los 8 eventos del registro con etiqueta propia", () => {
+test("la vista muestra solo los 4 eventos comerciales del registro (S4)", () => {
   assert.equal(EMAIL_EVENT_IDS.length, 8);
-  assert.match(VIEW, /EMAIL_EVENT_IDS\.map/, "la lista itera el registro real");
-  const labels = VIEW.slice(VIEW.indexOf("const EVENT_LABELS"), VIEW.indexOf("const CHANGE_KIND_LABELS"));
+  const visible = [
+    "cuenta.password_reset",
+    "pagos.refund_state",
+    "pedido.manual_pendiente",
+    "pedido.automatico_listo",
+  ] as const;
+  assert.match(VIEW, /VISIBLE_EVENT_IDS\.map/, "la lista itera los eventos visibles");
+  const listBlock = VIEW.slice(
+    VIEW.indexOf("const VISIBLE_EVENT_IDS"),
+    VIEW.indexOf("const CHANGE_KIND_LABELS"),
+  );
+  for (const eventId of visible) {
+    assert.ok(listBlock.includes(`"${eventId}"`), `falta el evento visible ${eventId}`);
+  }
+  for (const hidden of [
+    "cuenta.email_verify",
+    "cuenta.account_exists",
+    "cuenta.google_only",
+    "seguridad.payment_config_changed",
+  ]) {
+    assert.ok(!listBlock.includes(`"${hidden}"`), `el evento ${hidden} no debe listarse en UI`);
+  }
+  const labels = VIEW.slice(VIEW.indexOf("const EVENT_LABELS"), VIEW.indexOf("const VISIBLE_EVENT_IDS"));
   for (const eventId of EMAIL_EVENT_IDS) {
     assert.ok(labels.includes(`"${eventId}"`), `falta la etiqueta de ${eventId}`);
   }
