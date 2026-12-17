@@ -30,9 +30,9 @@ function errorLine(error: { code: string; correlationId: string }): string {
 }
 
 /**
- * AC-PROD-10/13 — gestor de categorías: lista paginada con `productCount`, alta,
- * edición y soft-delete con aviso de productos que quedan sin categoría (D4: no
- * hay guarda nueva, el server archiva igual).
+ * Drawer embebido histórico (AC-PROD-10/13). La sección canónica es
+ * `/admin/categorias` (`AdminCategoriesView`); este manager queda por si un
+ * flujo embebido lo reutiliza.
  */
 export function AdminCategoryManager({
   initial,

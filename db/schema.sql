@@ -497,6 +497,8 @@ CREATE TABLE public.categories (
     name text NOT NULL,
     slug text NOT NULL,
     image_public_id text,
+    description text,
+    image_url text,
     "position" integer DEFAULT 0 NOT NULL,
     status text DEFAULT 'active'::text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -3974,4 +3976,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0032'),
     ('0033'),
     ('0034'),
-    ('0035');
+    ('0035'),
+    ('0036');
