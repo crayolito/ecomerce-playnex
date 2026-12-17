@@ -3,7 +3,7 @@
 Objetivo: que el contenedor `playnex-pg-test` se cree siempre con `--shm-size=1g` (hoy Docker aplica su default de 64 MB y se llena con segmentos huérfanos, haciendo fallar suites de BD con `could not resize shared memory segment`). Branch: `feat/pg-test-shm-size` · Entrega: work-unit commit · Runner: `node --test scripts/pg-test-up.test.mjs` + `npm run sdd:verify`.
 
 Paths: odd/tasks/pg-test-shm-size.md, scripts/pg-test-up.mjs, scripts/pg-test-up.test.mjs, docs/pg-test-local.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-17 sha256:41cf4e7cda87 (sellado por agente; dev dijo: "Arreglar de forma permanente el shm-size=1g en scripts/pg-test-up.mjs (hoy no lo fija)")
 
