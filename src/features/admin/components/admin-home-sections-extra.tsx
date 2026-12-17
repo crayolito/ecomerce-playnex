@@ -3,7 +3,12 @@
 import type { HomeSection } from "../../../../data/home-editable.types";
 import { HOME_LIMITS } from "../../../../data/home-editable";
 import type { HomeEditorCategory, HomeEditorProduct } from "../data/home-read";
-import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import {
+  ADMIN_DANGER_CTA_CLASS,
+  ADMIN_GHOST_CTA_CLASS,
+  ADMIN_INPUT_CLASS,
+} from "../lib/admin-ui";
+import { CATEGORY_ICON_LABELS } from "./admin-home-labels";
 import { moveInArray } from "./admin-home-sections-editorial";
 import {
   AdminHomeField,
@@ -38,10 +43,10 @@ export function AdminHomeWhyUsFeatures({
       {section.features.map((feature, index) => {
         const path = `sections.${sectionIndex}.features.${index}`;
         return (
-          <article key={feature.id} className="rounded-xl border border-surface p-3">
-            <header className="mb-2 flex items-center justify-between gap-2">
+          <article key={feature.id} className="rounded-lg bg-bg/40 p-3">
+            <header className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-sm font-semibold text-text">Ventaja {index + 1}</h4>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <ReorderButtons
                   label={`ventaja ${index + 1}`}
                   index={index}
@@ -52,13 +57,14 @@ export function AdminHomeWhyUsFeatures({
                 />
                 <button
                   type="button"
-                  className={ADMIN_SECONDARY_CTA_CLASS}
+                  className={ADMIN_DANGER_CTA_CLASS}
+                  aria-label={`Quitar ventaja ${index + 1}`}
                   disabled={section.features.length <= HOME_LIMITS.minFeatures}
                   onClick={() =>
                     onChange({ ...section, features: section.features.filter((_, i) => i !== index) })
                   }
                 >
-                  Quitar ventaja {index + 1}
+                  Quitar
                 </button>
               </div>
             </header>
@@ -77,8 +83,10 @@ export function AdminHomeWhyUsFeatures({
                   onChange={(event) => updateFeature(index, { icon: event.target.value as typeof feature.icon })}
                   className={ADMIN_INPUT_CLASS}
                 >
-                  {["gift", "stream", "phone", "game", "wallet", "shield"].map((icon) => (
-                    <option key={icon} value={icon}>{icon}</option>
+                  {(["gift", "stream", "phone", "game", "wallet", "shield"] as const).map((icon) => (
+                    <option key={icon} value={icon}>
+                      {CATEGORY_ICON_LABELS[icon]}
+                    </option>
                   ))}
                 </select>
               </AdminHomeField>
@@ -97,7 +105,7 @@ export function AdminHomeWhyUsFeatures({
       })}
       <button
         type="button"
-        className={ADMIN_CTA_CLASS}
+        className={ADMIN_GHOST_CTA_CLASS}
         disabled={section.features.length >= HOME_LIMITS.maxFeatures}
         onClick={() =>
           onChange({
@@ -164,9 +172,14 @@ export function AdminHomePaymentsEditor({
       </AdminHomeField>
       <div>
         <p className="text-sm font-medium text-text">Métodos visibles (solo lectura desde catálogo actual)</p>
-        <ul className="mt-1 list-disc pl-5 text-sm text-muted">
+        <ul className="mt-2 flex flex-wrap gap-2">
           {methods.map((method) => (
-            <li key={method}>{method}</li>
+            <li
+              key={method}
+              className="rounded-md border border-surface bg-bg/60 px-2.5 py-1 text-sm text-muted"
+            >
+              {method}
+            </li>
           ))}
         </ul>
       </div>

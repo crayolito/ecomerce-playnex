@@ -13,7 +13,12 @@ import type {
   HomeEditorProduct,
 } from "../data/home-read";
 import type { HomeSearchProduct } from "../data/home-search";
-import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import {
+  ADMIN_DANGER_CTA_CLASS,
+  ADMIN_GHOST_CTA_CLASS,
+  ADMIN_INPUT_CLASS,
+  ADMIN_SECONDARY_CTA_CLASS,
+} from "../lib/admin-ui";
 import { AdminHomeDestinationEditor } from "./admin-home-destinations";
 import {
   AdminHomeField,
@@ -76,7 +81,7 @@ export function AdminHomeHeroEditor({
       {section.slides.map((slide, index) => {
         const path = `sections.${sectionIndex}.slides.${index}`;
         return (
-          <article key={slide.id} className="rounded-xl border border-surface p-3">
+          <article key={slide.id} className="rounded-lg bg-bg/40 p-3">
             <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-sm font-semibold text-text">Slide {index + 1}</h4>
               <div className="flex flex-wrap items-center gap-2">
@@ -90,12 +95,13 @@ export function AdminHomeHeroEditor({
                 />
                 <button
                   type="button"
-                  className={ADMIN_SECONDARY_CTA_CLASS}
+                  className={ADMIN_DANGER_CTA_CLASS}
+                  aria-label={`Quitar slide ${index + 1}`}
                   onClick={() =>
                     onChange({ ...section, slides: section.slides.filter((_, i) => i !== index) })
                   }
                 >
-                  Quitar slide {index + 1}
+                  Quitar
                 </button>
               </div>
             </header>
@@ -165,7 +171,7 @@ export function AdminHomeHeroEditor({
       })}
       <button
         type="button"
-        className={ADMIN_CTA_CLASS}
+        className={ADMIN_GHOST_CTA_CLASS}
         disabled={section.slides.length >= HOME_LIMITS.maxSlides}
         onClick={() =>
           onChange({
@@ -284,7 +290,7 @@ export function AdminHomePromotionsEditor({
           ? `${editorProduct.price.amount} ${editorProduct.price.currency}`
           : "se resuelve desde catálogo";
         return (
-          <article key={item.id} className="rounded-xl border border-surface p-3">
+          <article key={item.id} className="rounded-lg bg-bg/40 p-3">
             <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h4 className="text-sm font-semibold text-text">{meta?.title ?? item.productId}</h4>
@@ -304,19 +310,23 @@ export function AdminHomePromotionsEditor({
                 />
                 <button
                   type="button"
-                  className={ADMIN_SECONDARY_CTA_CLASS}
+                  className={ADMIN_DANGER_CTA_CLASS}
+                  aria-label={`Quitar promoción ${index + 1}`}
                   onClick={() =>
                     onChange({ ...section, items: section.items.filter((_, i) => i !== index) })
                   }
                 >
-                  Quitar promoción {index + 1}
+                  Quitar
                 </button>
               </div>
             </header>
-            <p className="mb-3 text-sm text-text">Precio actual (solo lectura): {priceText}</p>
+            <p className="mb-3 inline-flex flex-wrap items-center gap-1 rounded-md bg-bg/60 px-2.5 py-1.5 text-xs text-muted">
+              <span className="font-medium text-text">Precio actual (solo lectura):</span>{" "}
+              <span className="tabular-nums">{priceText}</span>
+            </p>
             <AdminHomeField
               id={`${path}-ribbon`}
-              label={`Ribbon promoción ${index + 1}`}
+              label={`Texto de cinta de la promoción ${index + 1}`}
               help={`Opcional, máximo ${HOME_LIMITS.maxRibbon} caracteres`}
               error={fieldError(errors, `${path}.ribbon`)}
             >
@@ -331,7 +341,7 @@ export function AdminHomePromotionsEditor({
       })}
 
       {section.items.length < HOME_LIMITS.maxPromoItems ? (
-        <div className="rounded-xl border border-dashed border-surface p-3">
+        <div className="rounded-lg border border-dashed border-surface bg-bg/40 p-3">
           <AdminHomeField id={`promo-${sectionIndex}-search`} label="Buscar producto para promoción">
             <input
               id={`promo-${sectionIndex}-search`}
@@ -347,12 +357,16 @@ export function AdminHomePromotionsEditor({
             <ul className="mt-2 flex flex-col gap-2">
               {results.map((product) => (
                 <li key={product.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span>
-                    {product.title} <span className="text-xs text-muted">({product.status})</span>
+                  <span className="min-w-0">
+                    {product.title}{" "}
+                    <span className="text-xs text-muted">
+                      ({product.status === "active" ? "activo" : product.status === "hidden" ? "oculto" : product.status})
+                    </span>
                   </span>
                   <button
                     type="button"
                     className={ADMIN_SECONDARY_CTA_CLASS}
+                    aria-label={`Agregar ${product.title}`}
                     disabled={section.items.some((item) => item.productId === product.id)}
                     onClick={() =>
                       onChange({
@@ -361,7 +375,7 @@ export function AdminHomePromotionsEditor({
                       })
                     }
                   >
-                    Agregar {product.title}
+                    Agregar
                   </button>
                 </li>
               ))}
