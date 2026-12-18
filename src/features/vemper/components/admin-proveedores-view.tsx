@@ -3,22 +3,19 @@
 import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { BadgeCheckIcon, BadgeXIcon, StatusBadge } from "@/features/account";
-import { ADMIN_CTA_CLASS, ADMIN_PAGE_CLASS, DataTable } from "@/features/admin";
+import { ADMIN_PAGE_CLASS, DataTable } from "@/features/admin";
 import type { AdminProviderAccount } from "../data/admin-providers";
 import type { AdminProvidersView } from "../application/admin-providers";
 import { AccountCard, ResultMessage, formatDateTime, money } from "./admin-provider-card";
-import { AdminProviderRegisterDrawer } from "./admin-provider-register-drawer";
 
 /**
  * `/admin/proveedores` (U4.10): resumen tabular de las cuentas reales y una
  * tarjeta por proveedor con estado de sync, saldo y espejo del catálogo.
+ * Solo lectura para la identidad del proveedor: no hay alta/edición desde la UI.
  */
 export function AdminProveedoresView({ data }: { data: AdminProvidersView }) {
-  const router = useRouter();
   const [message, setMessage] = useState<{ tone: "error" | "ok"; text: string } | null>(null);
-  const [registerOpen, setRegisterOpen] = useState(false);
 
   const columns = useMemo<ColumnDef<AdminProviderAccount, unknown>[]>(
     () => [
@@ -89,14 +86,6 @@ export function AdminProveedoresView({ data }: { data: AdminProvidersView }) {
               Cuentas, sync y catálogo espejo reales. Al {formatDateTime(data.asOf)}.
             </p>
           </div>
-          <button
-            type="button"
-            className={ADMIN_CTA_CLASS}
-            onClick={() => setRegisterOpen(true)}
-            data-testid="admin-provider-add-cta"
-          >
-            Agregar proveedor
-          </button>
         </div>
       </header>
 
@@ -141,19 +130,6 @@ export function AdminProveedoresView({ data }: { data: AdminProvidersView }) {
           </div>
         </>
       )}
-
-      <AdminProviderRegisterDrawer
-        open={registerOpen}
-        onClose={() => setRegisterOpen(false)}
-        onRegistered={() => {
-          setRegisterOpen(false);
-          setMessage({
-            tone: "ok",
-            text: "Proveedor registrado. Completá su habilitación, umbral y saldo desde la tarjeta.",
-          });
-          router.refresh();
-        }}
-      />
     </main>
   );
 }

@@ -66,6 +66,22 @@ Module._load = function (request: string, parent: unknown, isMain: boolean) {
   if (typeof request === "string" && request.includes("/actions/update-provider-settings")) {
     return { updateProviderSettingsAction: async () => ({ ok: true, data: {} }) };
   }
+  if (typeof request === "string" && request.includes("/actions/import-all-provider-products")) {
+    return {
+      importAllProviderProductsAction: async () => ({
+        ok: true,
+        data: {
+          provider: "zonamovie",
+          productsCreated: 0,
+          variantsCreated: 0,
+          variantsExisting: 0,
+          categoriesCreated: 0,
+          costsUpdated: 0,
+          skipped: [],
+        },
+      }),
+    };
+  }
   return originalLoad.call(this, request, parent, isMain);
 };
 
@@ -195,14 +211,15 @@ test("render: drawer abierto muestra título, campos y botón de registro", () =
   assert.match(html, /data-testid="admin-provider-register-drawer"/);
 });
 
-test("render: /admin/proveedores muestra el botón Agregar proveedor", () => {
+test("render: /admin/proveedores no muestra el botón Agregar proveedor (solo lectura)", () => {
   const html = renderToStaticMarkup(
     React.createElement(AdminProveedoresView, {
       data: { accounts: [], runs: {}, variants: {}, requests: {}, asOf: new Date().toISOString() },
     }),
   );
-  assert.match(html, /Agregar proveedor/);
-  assert.match(html, /data-testid="admin-provider-add-cta"/);
+  assert.doesNotMatch(html, /Agregar proveedor/);
+  assert.doesNotMatch(html, /data-testid="admin-provider-add-cta"/);
+  assert.doesNotMatch(html, /data-testid="admin-provider-register-drawer"/);
 });
 
 test("tarjeta: saldo nulo ⇒ Sin saldo sincronizado; bajo umbral ⇒ Saldo bajo", () => {
@@ -264,4 +281,25 @@ test("tarjeta render: saldo bajo el umbral muestra aviso y equivalente USD", () 
   assert.match(html, /Saldo bajo/);
   assert.match(html, /no se publica stock nuevo/);
   assert.match(html, /≈ 1\.00 USD/);
+});
+
+function importAllButtonTag(html: string): string {
+  const match = html.match(/<button[^>]*data-testid="provider-import-all"[^>]*>/);
+  assert.ok(match, "no se encontró el botón Traer todos los productos");
+  return match[0];
+}
+
+test("tarjeta render: proveedor habilitado muestra el botón Traer todos los productos", () => {
+  const html = renderCard({ enabled: true });
+  assert.match(html, /Traer todos los productos/);
+  const tag = importAllButtonTag(html);
+  assert.doesNotMatch(tag, /disabled/);
+});
+
+test("tarjeta render: proveedor deshabilitado o con sync en curso deshabilita Traer todos", () => {
+  const disabled = renderCard({ enabled: false });
+  assert.match(disabled, /Traer todos los productos/);
+  assert.match(importAllButtonTag(disabled), /disabled/);
+  const running = renderCard({ enabled: true, runningSync: true });
+  assert.match(importAllButtonTag(running), /disabled/);
 });
