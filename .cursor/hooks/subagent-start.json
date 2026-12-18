@@ -1,0 +1,4 @@
+{
+  "$comment": "avisar = deja arrancar y te avisa si falta la constitución. bloquear = lo rechaza. Pasar a bloquear SOLO después de confirmar en Cursor que el campo task trae el prompt entero del subagente.",
+  "modo": "avisar"
+}

@@ -27,6 +27,12 @@ Endpoint nuevo → primero el contrato (openapi/tipos compartidos), después el 
 
 ## Alto riesgo → cargá `constitution-fases.mdc` y, al verificar, la skill `verificacion`
 
+## Subagentes llevan la constitución
+Writer, verificador, juez `jd-*`, `auditor` o general: en `## Skills to load before work` van `.cursor/rules/constitution.mdc` y `.cursor/rules/constitution-codigo.mdc` (+ `constitution-fases.mdc` si es alto riesgo); el hook `subagentStart` te avisa si faltan (en modo `bloquear` lo rechaza). Exentos: `explore`/`browser`; `generalPurpose` y `shell` solo con `[solo-lectura]` si no escriben ni juzgan código.
+
+## Tarea de feature grande cerrada + chat largo (20+ turnos o compactado) → sugerí chat nuevo
+Una línea y el prompt listo: `Retomá odd/tasks/<feature>.md desde <Tn>. Leé y respetá todo el stack .cursor (reglas, skills, hooks).` Es sugerencia: si el dev sigue acá, seguís sin insistir.
+
 ## Skills — solo ante la señal (índices, nunca árboles completos)
 | Señal | Cargá |
 |---|---|

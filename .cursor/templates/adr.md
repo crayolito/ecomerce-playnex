@@ -21,6 +21,6 @@ Opción elegida: "<A>", porque <criterio que la separa de las otras>.
 - Mal, porque … (incluye el costo de revertir: qué hay que reescribir/migrar si en 12 meses fue un error)
 
 ## Confirmación
-Cómo se verifica que se sigue cumpliendo con el tiempo (fitness function): regla de `.dependency-cruiser.cjs`, test de presupuesto, contrato en repo, o "manual" con fecha de revisión.
+Cómo se verifica que se sigue cumpliendo con el tiempo (fitness function): regla de `.cursor/dependency-cruiser.cjs`, test de presupuesto, contrato en repo, o "manual" con fecha de revisión.
 
 > Inmutable una vez `accepted`. Cambió la decisión → ADR nuevo con `superseded by`, nunca editar este. Numeración `decisions/NNNN-titulo-con-guiones.md`.

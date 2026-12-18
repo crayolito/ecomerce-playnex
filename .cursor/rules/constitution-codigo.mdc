@@ -6,11 +6,11 @@ alwaysApply: false
 
 # Constitución — reglas de código
 
-> Parte de la constitución (misma autoridad que `constitution.mdc`). Vive aparte para no cargarse en cada mensaje: se adjunta sola al tocar archivos de código y el agente la lee completa con prueba de lectura (el código del final lo verifica el gate). Toda referencia "constitución → Testing / SOLID / API / Frontend" apunta a este archivo.
+> Parte de la constitución (misma autoridad que `constitution.mdc`). Vive aparte para no cargarse en cada mensaje: se adjunta sola al tocar archivos de código. Los subagentes no la reciben solos: el padre les pasa la ruta y el hook `subagentStart` lo controla. Toda referencia "constitución → Testing / SOLID / API / Frontend" apunta a este archivo.
 
 ## SOLID y dependencias — no negociable
 
-- SOLID siempre; dependencias solo hacia adentro (el dominio no importa framework/ORM/HTTP). **Lo verifica `.dependency-cruiser.cjs` en el recibo (`npm run sdd:arch`), no vos de memoria**: una violación es ❌ de verify.
+- SOLID siempre; dependencias solo hacia adentro (el dominio no importa framework/ORM/HTTP). **Lo verifica `.cursor/dependency-cruiser.cjs` en el recibo (`npm run sdd:arch`), no vos de memoria**: una violación es ❌ de la verificación.
 - Lógica en su capa: negocio→dominio, orquestación→caso de uso, HTTP→controller, datos→repository. Enforcement: `patterns-by-layer.mdc`. Atomicidad, patrones y gating de arquitectura: `constitution-fases.mdc`.
 
 ## Comentarios — cross-stack
@@ -25,11 +25,11 @@ El comentario explica el **por qué**; el código, el **qué**. Sin autoría, si
 
 ## Testing — OBLIGATORIO por escala (FUENTE ÚNICA)
 
-> Un verify sin tests es un sello vacío. Tests **ejecutados**: `apply` los corre, `verify` los vuelve a correr. Rojo o sin correr = no está hecho.
+> Una verificación sin tests es un sello vacío. Tests **ejecutados**: quien escribe los corre (paso 6 de ODD) y el recibo / la skill `verificacion` los vuelve a correr. Rojo o sin correr = no está hecho.
 
 1. **CRUD trivial** → happy path ejecutado.
 2. **Flujo con lógica** → happy path + caminos de error + casos borde. Solo happy path = NO probado.
-3. **Camino crítico** (dinero, fulfillment, webhooks, auth) → nivel 2 + recovery de fallo parcial + segundo eje (concurrencia/contrato/tiempo/invariantes) + mutation: detalle completo en `constitution-fases.mdc`. Sin eso, no se archiva.
+3. **Camino crítico** (dinero, fulfillment, webhooks, auth) → nivel 2 + recovery de fallo parcial + segundo eje (concurrencia/contrato/tiempo/invariantes) + mutation: detalle completo en `constitution-fases.mdc`. Sin eso, la feature no se cierra (`Estado: cerrada`).
 
 - Tests con BD (integración/concurrencia) → **BD efímera local Docker** por proyecto, migraciones reales, teardown garantizado. **QA = PROD**: solo migraciones, jamás target de tests; URL de QA en config de tests = ❌. Detalle: `.cursor/skills/test-infra/SKILL.md`.
 - Opt-out SOLO: prototipo declarado por el dev Y no camino crítico. Dinero/auth jamás.

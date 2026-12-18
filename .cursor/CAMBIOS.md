@@ -1,3 +1,82 @@
+# Ronda 10.3 — cierre tras la prueba final con Claude Code en Windows (2026-12-18)
+
+| Falla | Arreglo |
+|---|---|
+| Engram colgado en Windows: al vencer el tiempo se mataba `cmd.exe` pero `engram` seguía vivo (y bloqueaba la carpeta del test) | `taskkill /PID … /T /F` del árbol entero; los tests reintentan el borrado |
+| Test "Engram sano" fallaba con la máquina cargada (8 s) | Los tests usan 30 s; el hook real sigue en 8 s |
+| El aviso de compactación proponía `odd/tasks/README.md` | Mismo filtro que `sdd-gate.mjs` (fuera `_*` y `README.md`) |
+| Falso aviso de bucle con `tsc --pretty`: dos errores distintos terminan en el mismo `Found 1 error in a.ts:1` | La firma usa TODAS las líneas de error, sin colores ni líneas de resumen (tsc, node --test, vitest/jest, npm) |
+| `branch-pr` apunta a `../issue-creation/SKILL.md`, que faltaba | Copiada la skill oficial `issue-creation` desde gentle-ai @16285a7, sin cambios |
+| `sdd.receipt.json` decía 16 gates sensibles | Son 20 |
+
+Se dejó a propósito: `specs/**` en `ignore` de `sdd.paths.json`/plantillas y `specs/` en el presupuesto de `check-receipt.mjs`. Solo excluyen la carpeta vieja de SDD (sus documentos ya no cubren nada); no cambian ningún control.
+
+Tests: 111 (110 pass, 1 skip fuera de Next, 0 fail) en Linux; 34 en `hooks.test.mjs`.
+
+---
+
+# Ronda 10.2 — freno de bucles, .cursorignore y aviso de compactación (2026-12-18)
+
+| Problema (foro de Cursor) | Arreglo | Dónde |
+|---|---|---|
+| Agentes que repiten el mismo intento fallido y queman millones de tokens | Hook `loop-guard`: cuenta por conversación las fallas iguales (comando + firma del error, sin números). A la 2.ª le pide al agente parar, explicar y preguntar. Un éxito borra la cuenta; interrupciones y permisos denegados no cuentan. No bloquea | `hooks/loop-guard.mjs` (postToolUse Shell + postToolUseFailure), `constitution.mdc` |
+| Lockfiles, builds y mapas versionados o generados entran al contexto | `scripts/sdd/cursorignore.mjs` (lo llama setup.sh): agrega lo que falta, no duplica, respeta tus líneas; carpetas ancladas a la raíz (`/build/` no tapa `src/features/build/`). La terminal no respeta `.cursorignore` → la constitución prohíbe leerlos con `cat`/`type` | `scripts/sdd/cursorignore.mjs`, `setup.sh`, `constitution.mdc` |
+| El resumen automático pierde tareas y specs | Hook `preCompact`: te muestra A VOS (sin tokens para el agente) el prompt para seguir en un chat nuevo desde el documento ODD abierto | `hooks/pre-compact.mjs` |
+
+Pendiente (L): saber si `sessionStart` también corre en cada subagente (le metería ~1.5k tokens de memoria a cada uno). La doc no trae ningún campo que lo diga; se mide en Cursor.
+
+Tests: 109 (108 pass, 1 skip fuera de Next, 0 fail) en Linux; 32 en `hooks.test.mjs`.
+
+---
+
+# Ronda 10.1 — correcciones tras la prueba real en PlayNex con Claude Code (2026-12-18)
+
+| Falla encontrada | Arreglo |
+|---|---|
+| «CodeGraph OK» sin índice: PlayNex versiona `.codegraph/.gitignore`, la carpeta existe siempre | El hook y `codegraph.mdc` miran `.codegraph/codegraph.db` |
+| Proyecto sin memorias (`unknown project` en Engram 3.7.2) se mostraba como caída | «Engram OK, sin memorias todavía», sin orden de parar |
+| `--project` de mcp.json distinto de `.engram/config.json` inyectaba memoria ajena | Avisa y NO inyecta |
+| `cmd /c codegraph.cmd` (Windows): solo se comprobaba `cmd` | Se comprueba el script; los `.cmd/.bat` se ejecutan vía shell |
+| `[solo-lectura]` eximía a `jd-fix-agent` y `best-of-n-runner` (escriben); `shell` exento aunque puede escribir | La marca solo exime a `generalPurpose` y `shell`; `shell` sin marca ya no es exento |
+| No está probado que `task` traiga el prompt entero: en modo rechazo podría frenar a todos los escritores | `hooks/subagent-start.json` → `"modo": "avisar"` (deja arrancar y te avisa). Pasar a `"bloquear"` después de la prueba en vivo |
+| Gate rojo cortado a 15 líneas (se perdía el nombre del test y el archivo) | Salida completa en `.sdd/logs/<gate>.log` + últimas 80 líneas y la ruta en pantalla |
+| Gate verde ocupaba 3 líneas | 1 línea (`✅ gate exit ms · comando`) + su línea en el bloque del recibo |
+| Mover un archivo fuera de `.cursor/` salteaba los tests del kit | `git diff --no-renames` |
+| En Windows se saltaban los 6 tests del hook (binarios falsos de `sh`) | Binarios falsos en Node con envoltorio `.cmd` en Windows y `sh` en el resto |
+| Rutas y restos | `.cursor/dependency-cruiser.cjs` (constitution-codigo, adr), restos de SDD en greenfield-skeleton, data-safety, git-espacio y verify-receipt, `engram.mdc` sin contradicción sobre `mem_context` al retomar, `.md*.md` |
+
+Pendiente de prueba en vivo en Cursor: que el bloque de `sessionStart` llegue al agente (la Ronda 5 lo descartó por eso; el respaldo es la regla "si no hay bloque, `mem_context` vos") y qué trae el campo `task` de `subagentStart`.
+
+`mcp.json` es archivo local del proyecto (kit.manifest): si tu PlayNex usa `cmd /c …` en Windows, conservá el tuyo al reemplazar `.cursor`.
+
+Tests: 102 (101 pass, 1 skip fuera de Next, 0 fail) en Linux; 25 en `hooks.test.mjs`.
+
+---
+
+# Ronda 10 — hooks de Cursor, restos de SDD y ahorro de tokens sin bajar calidad (2026-12-17)
+
+Auditoría: Gentleman trae hooks de Engram para Claude Code / OpenCode / Codex / Pi, no para Cursor; y la capa propia del kit seguía nombrando fases de SDD que ODD no tiene (controles sin dueño).
+
+| Problema | Arreglo | Dónde |
+|---|---|---|
+| "Engram y CodeGraph desde el primer mensaje" dependía de que el modelo se acordara | Hook `sessionStart`: chequea binarios de `mcp.json` y `.codegraph/`, corre `engram context --project <p>` e inyecta la memoria (tope ~1.5k tokens). Caído → `⚠️ STACK` en el contexto. Worktree sin índice = normal, sin alarma | `hooks.json`, `hooks/session-start.mjs`, `rules/engram.mdc` |
+| Los subagentes arrancan sin las reglas del proyecto (Cursor no tiene campo para inyectárselas) | Hook `subagentStart`: rechaza writer/verificador/juez/auditor/general cuyo `task` no nombra `constitution.mdc` + `constitution-codigo.mdc`. Exentos: explore/shell/browser/cursor-guide/ci-watcher y general `[solo-lectura]` (jueces y auditor nunca). Falla abierto ante entrada ilegible | `hooks/subagent-start.mjs`, `rules/odd-kit.mdc` |
+| Restos de SDD (`propose`, `explore`, `apply`, `verify`, `archive`) → controles que nadie hacía cumplir (ej. "escalonado con rollback, lo fuerza `propose`") | Mapeados a ODD: `## Specs`/`## Tasks` con rollback y commit por paso, paso 2 de ODD, skill `verificacion`, `Estado: cerrada` | `constitution*.mdc`, `skills/verificacion/SKILL.md` |
+| `gentle-ai.mdc` manda a `_shared/verify-method.md` (verificador de alto riesgo) y judgment-day a `review-ledger-contract.md`: no estaban | Copiados sin cambios desde gentle-ai @16285a7 | `skills/_shared/` |
+| El recibo imprimía 15 líneas de cada gate verde (~26 gates en zona sensible) | Gate verde = 1 línea; gate rojo = cola completa. `SDD_VERBOSE=1` para ver todo. Simulado: 3 gates, 53 → 22 líneas; el rojo sigue mostrando su falla | `scripts/sdd/verify-receipt.mjs`, `skills/verificacion` (evidencia = bloque del recibo) |
+| `sdd-self-test` corría los tests del kit (~20 s) en cada commit | Solo si lo stageado toca `.cursor/` (o sin HEAD, o `SDD_KIT_TEST=always`) | `scripts/sdd/kit-self-test.mjs`, `sdd.receipt.json` |
+| `mem_review list` en cada chat | Solo al retomar una feature o antes de decidir arquitectura | `rules/engram.mdc`, `rules/herramientas-detalle.mdc` |
+| Feature larga en un solo chat arrastra todo el historial en cada turno | Al cerrar una tarea con chat largo, el agente SUGIERE chat nuevo con el prompt de retomar (no obliga) | `rules/odd-kit.mdc` |
+| Doble lectura de `constitution-codigo` (glob + "leela") | "Leela solo si no está en contexto" | `rules/constitution.mdc` |
+
+Costo fijo: las reglas siempre activas suben ~1 KB (~280 tokens por mensaje) por las secciones nuevas; se compensa con la llamada `mem_context`/`mem_review` que ya no se hace en cada chat y con el recibo corto. `gentle-ai.mdc` no se tocó (oficial).
+
+**Ojo, documentos ODD abiertos:** `constitution-fases.mdc` cambió → código de lectura nuevo (`932b5e9e`). Un documento de zona sensible ABIERTO con `Lectura: … 291ae5bf` rebota en el gate hasta que el agente relea la regla y actualice esa línea.
+
+Tests: 94 (93 pass, 1 skip fuera de Next, 0 fail); 17 nuevos en `scripts/sdd/hooks.test.mjs` (Engram sano/ausente/con error/colgado/memoria enorme, repo y worktree sin índice, entrada basura, 6 casos de subagentes, `hooks.json`, 3 de `sdd-self-test`). Engram y CodeGraph simulados con binarios falsos: falta la prueba en vivo en Cursor.
+
+---
+
 # Ronda 9 — features en paralelo con worktrees, sin basura y con Engram compartido (2026-12-15)
 
 La Ronda 6 prohibió los worktrees porque el agente los creaba solo y nadie los borraba (90, ~31 GB). Esta ronda mantiene esa prohibición para el agente y abre una puerta con dueño: el dev decide, el script pone tope, slot y cierre.
@@ -18,7 +97,7 @@ La Ronda 6 prohibió los worktrees porque el agente los creaba solo y nadie los 
 **Simulaciones (fallas encontradas y corregidas antes de entregar):** dos `wt new` a la vez tomaban el mismo slot y uno quedaba sin registrar → candado entre procesos (`withLock`) + reserva; `setup` dos veces fallaba al recrear la BD → pasos idempotentes; abrir un worktree ensuciaba el `_bypass.log` del repo principal y trababa el recibo de otro agente → eventos a `.git/sdd-worktrees.log` (los forzados van al log de la feature); `./src/…` esquivaba el choque → globs normalizados; `done` dejaba la rama si el repo principal estaba en otra rama → `-D` tras verificar el merge contra `main`; un worktree de Cursor sin paths bloqueaba todo → `wt paths`; `status` marcaba "mergeada" una rama recién creada → se compara contra la base. Probado con Postgres 16 real: 3 slots corriendo `test:pg` a la vez, cada uno en su base (control sin slots: los 3 fallan); rol sin `CREATEDB` → `wt new` falla claro y `done --descartar` limpia.
 
 `sdd.worktrees.json` es LOCAL (manifest + defaults de `sync-kit`); plantilla en `templates/`.
-Contrato híbrido de BD del slot (confirmado): `db.create`/`db.drop` corren con `docker exec` en el contenedor local `playnex-pg-test` (rol `playnex_test` con CREATEDB); `db.migrate` corre en el host con `DATABASE_URL="$DATABASE_URL_TEST" node scripts/pg-test-bootstrap.mjs` (la variable que lee `scripts/pg-test-preflight.mjs` es `DATABASE_URL_TEST`).
+Pendiente del dev: `db.create`/`db.drop` y confirmar la variable que lee `scripts/pg-test-preflight.mjs`.
 
 Ojo: `pre-merge-commit` aplica a todo merge con commit (también traer `main` a una rama con merge): rebase o `pull --ff-only`, como ya pedía el kit.
 

@@ -75,6 +75,13 @@ Por defecto se trabaja en UN checkout. Para 2–3 features a la vez, cada una en
 
 Si abrís un worktree desde Cursor (`/worktree`, Agents Window), `.cursor/worktrees.json` corre `wt.mjs setup` y lo registra si hay slot libre; declarale paths con `wt.mjs paths <feature> --paths "..."` o bloquea los `wt new`. Evitá `/best-of-n` seguido: crea un worktree por modelo.
 
+## Hooks de Cursor (`hooks.json`)
+- `sessionStart` → `hooks/session-start.mjs`: al abrir un chat revisa Engram y CodeGraph e inyecta la memoria del proyecto. Si algo está caído, el agente te lo dice en su primera respuesta.
+- `subagentStart` → `hooks/subagent-start.mjs`: revisa que todo subagente que escribe o juzga código lleve la constitución en su prompt. Modo en `hooks/subagent-start.json`: `avisar` (por defecto) o `bloquear`.
+- `postToolUse`/`postToolUseFailure` → `hooks/loop-guard.mjs`: mismo error 2 veces → le pide al agente parar y preguntarte.
+- `preCompact` → `hooks/pre-compact.mjs`: antes de que Cursor resuma el chat, te muestra el prompt para seguir en uno nuevo.
+- Para verlos: Settings → Hooks (ahí aparecen los errores). Para medir el contexto: `/context`.
+
 ## Actualizar ODD
 `rules/gentle-ai.mdc` y `skills/{_shared,work-unit-commits,chained-pr,skill-registry,judgment-day,branch-pr}` + `agents/jd-*` vienen de gentle-ai (ver `skills/_shared/ORIGEN.md`). Para actualizarlos: `gentle-ai install --agent cursor --scope workspace` en el repo, o re-renderizarlos desde el repo de gentle-ai. No se editan a mano.
 
@@ -89,7 +96,7 @@ Si abrís un worktree desde Cursor (`/worktree`, Agents Window), `.cursor/worktr
 ## Verificar que está vivo
 
 ```sh
-node --test .cursor/scripts/sdd/*.test.mjs      # tests del kit (72 en un repo Next; alguno se salta fuera de Next)
+node --test .cursor/scripts/sdd/*.test.mjs      # tests del kit (111; alguno se salta fuera de Next)
 git config core.hooksPath                       # → .cursor/githooks
 echo "x" > src/wallet/probe.ts && git add . && git commit -m probe   # debe RECHAZAR (si wallet está en paths)
 ```
@@ -105,6 +112,7 @@ echo "x" > src/wallet/probe.ts && git add . && git commit -m probe   # debe RECH
 ├─ sdd.receipt.json     ← gates del recibo: gates + gatesSensibles   (ajustar)
 ├─ sdd.worktrees.json   ← tope, puertos y BD por slot de los worktrees (ajustar si usás paralelo)
 ├─ worktrees.json       ← hook de Cursor: al crear un worktree corre wt.mjs setup
+├─ hooks.json + hooks/  ← sessionStart, subagentStart, loop-guard y preCompact
 ├─ dependency-cruiser.cjs ← fitness function de capas             (ajustar)
 ├─ githooks/            ← pre-commit, pre-merge-commit, post-commit, pre-push, post-checkout, post-merge
 ├─ scripts/sdd/         ← sdd-gate, check-receipt, verify-receipt, wt (worktrees) + tests

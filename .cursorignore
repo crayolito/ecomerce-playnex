@@ -1,2 +1,22 @@
 # dump completo del esquema: el agente lee .cursor/skills/database/schema/INDICE.md + tablas/
 db/schema.sql
+
+# Kit .cursor: archivos grandes o generados (para versiones de dependencias: npm ls <paquete>)
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+bun.lockb
+bun.lock
+/.next/
+/dist/
+/build/
+/out/
+/coverage/
+/.turbo/
+/.vercel/
+/playwright-report/
+/test-results/
+/.sdd/
+*.min.js
+*.min.css
+*.map

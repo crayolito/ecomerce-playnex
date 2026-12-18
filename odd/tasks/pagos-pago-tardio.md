@@ -6,7 +6,7 @@ Origen: specs/pagos-pago-tardio/spec.md (sello dev 2026-12-14 sha256:ce4fe8c8276
 
 Paths: db/migrations/*_pagos_pago_tardio.sql, .cursor/skills/database/schema/schema.sql, .cursor/skills/database/schema/notes.md, db/schema.sql, src/features/payments/**, src/features/checkout/**, src/features/admin/**, src/app/(admin)/admin/**, src/app/api/webhooks/**, src/app/api/cron/**, src/lib/errors/codes.ts, tests/pagos/**, tests/admin/**, tests/checkout/**, scripts/run-pagos-tests.mjs, scripts/run-admin-tests.mjs
 Estado: abierta
-Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
+Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-15 sha256:4dbdd8598734 (sellado por agente; dev dijo: "Apruebo ambos documentos")
 
 ## Specs
