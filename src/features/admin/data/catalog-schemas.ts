@@ -160,6 +160,8 @@ export const slotsSchema = z.strictObject({
 
 const fulfillment = z.enum(["own_stock", "manual_chat"]);
 const costCurrency = z.enum(["USD", "BOB"]);
+/** Stock numérico de entrega manual; NULL = sin tope. Entero ≥ 0. */
+const stockQuantity = z.number().int().min(0).nullable();
 
 const variantBase = {
   name: shortText(120),
@@ -171,6 +173,7 @@ const variantBase = {
   inputSchema: z.unknown(),
   costAmount: costAmount.nullable(),
   costCurrency: costCurrency.nullable(),
+  stockQuantity,
 };
 
 export const variantCreateSchema = z
@@ -184,11 +187,16 @@ export const variantCreateSchema = z
     inputSchema: variantBase.inputSchema.optional(),
     costAmount: variantBase.costAmount.optional(),
     costCurrency: variantBase.costCurrency.optional(),
+    stockQuantity: variantBase.stockQuantity.optional(),
   })
   .refine((v) => (v.costAmount == null) === (v.costCurrency == null), {
     path: ["costAmount"],
     message: "cost pair",
-  });
+  })
+  .refine(
+    (v) => v.fulfillmentType === "manual_chat" || v.stockQuantity === undefined || v.stockQuantity === null,
+    { path: ["stockQuantity"], message: "solo manual_chat" },
+  );
 
 export const variantUpdateSchema = z
   .strictObject({
@@ -200,6 +208,7 @@ export const variantUpdateSchema = z
     inputSchema: variantBase.inputSchema.optional(),
     costAmount: variantBase.costAmount.optional(),
     costCurrency: variantBase.costCurrency.optional(),
+    stockQuantity: variantBase.stockQuantity.optional(),
   })
   // Costo y moneda viajan juntos y ambos null o ambos con valor (ck_variant_cost_pair).
   .refine(

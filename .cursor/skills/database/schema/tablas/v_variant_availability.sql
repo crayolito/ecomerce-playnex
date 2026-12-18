@@ -1,6 +1,6 @@
 -- vista: v_variant_availability
 
--- generado de db/schema.sql (última migración 0036) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0037) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE VIEW public.v_variant_availability AS
  SELECT v.id AS variant_id,
@@ -10,7 +10,7 @@ CREATE VIEW public.v_variant_availability AS
             WHEN 'own_stock'::text THEN (EXISTS ( SELECT 1
                FROM public.stock_units su
               WHERE ((su.variant_id = v.id) AND (su.status = 'available'::text))))
-            WHEN 'manual_chat'::text THEN true
+            WHEN 'manual_chat'::text THEN ((v.stock_quantity IS NULL) OR (v.stock_quantity > 0))
             WHEN 'provider_code'::text THEN COALESCE((pv.is_active AND (pv.missing_since IS NULL) AND ((pv.stock IS NULL) OR (pv.stock > 0)) AND (pv.validation_status = 'valid'::text) AND pa.enabled AND (pa.balance_amount IS NOT NULL) AND (pa.low_balance_threshold IS NOT NULL) AND (pa.balance_amount >= pa.low_balance_threshold) AND ((pv.additional_fields ->> 'is_trial'::text) IS DISTINCT FROM 'true'::text) AND (EXISTS ( SELECT 1
                FROM public.provider_sync_runs r
               WHERE ((r.provider = pv.provider) AND (r.status = 'ok'::text) AND (r.finished_at >= (now() - make_interval(mins => (pa.sync_interval_minutes * pa.stale_after_intervals)))))))), false)

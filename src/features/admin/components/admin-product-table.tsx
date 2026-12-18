@@ -36,6 +36,7 @@ export function AdminProductsTable({
             <th scope="col" className="px-3 py-2 font-medium">Producto</th>
             <th scope="col" className="px-3 py-2 font-medium">Categoría</th>
             <th scope="col" className="px-3 py-2 font-medium">Variantes</th>
+            <th scope="col" className="px-3 py-2 font-medium">Stock</th>
             <th scope="col" className="px-3 py-2 font-medium">Estado</th>
             <th scope="col" className="px-3 py-2 font-medium">Destacado</th>
             <th scope="col" className="px-3 py-2 font-medium">Acciones</th>
@@ -66,6 +67,9 @@ export function AdminProductsTable({
               </td>
               <td className="px-3 py-2.5 text-text">{row.categoryName ?? "Sin categoría"}</td>
               <td className="px-3 py-2.5 tabular-nums text-text">{row.variantCount}</td>
+              <td className="px-3 py-2.5 tabular-nums text-text">
+                {row.stockAvailable === null ? "—" : row.stockAvailable}
+              </td>
               <td className="px-3 py-2.5"><StatusPill status={row.status} /></td>
               <td className="px-3 py-2.5 text-text">{row.isFeatured ? "Sí" : "—"}</td>
               <td className="px-3 py-2.5">

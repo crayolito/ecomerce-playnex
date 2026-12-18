@@ -8,6 +8,11 @@ type AdminDrawerProps = {
   open: boolean;
   title: string;
   onClose: () => void;
+  /**
+   * Si retorna `false`, no cierra (X / Esc / overlay). Útil para confirmar
+   * cambios sin guardar; el caller puede cerrar después vía `onClose`.
+   */
+  beforeClose?: () => boolean | Promise<boolean>;
   children: ReactNode;
   footer?: ReactNode;
   testId?: string;
@@ -22,6 +27,7 @@ export function AdminDrawer({
   open,
   title,
   onClose,
+  beforeClose,
   children,
   footer,
   testId = "admin-drawer",
@@ -29,6 +35,21 @@ export function AdminDrawer({
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const [keyboardInset, setKeyboardInset] = useState(0);
+  const closingRef = useRef(false);
+
+  async function requestClose() {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    try {
+      if (beforeClose) {
+        const allowed = await beforeClose();
+        if (!allowed) return;
+      }
+      onClose();
+    } finally {
+      closingRef.current = false;
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -43,11 +64,13 @@ export function AdminDrawer({
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") void requestClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    // requestClose cierra sobre beforeClose/onClose actuales; no memoizamos a propósito.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- open gate only
+  }, [open, beforeClose, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -112,7 +135,7 @@ export function AdminDrawer({
         type="button"
         aria-label="Cerrar panel"
         className="absolute inset-0 bg-bg/80"
-        onClick={onClose}
+        onClick={() => void requestClose()}
       />
       <div
         ref={panelRef}
@@ -130,7 +153,7 @@ export function AdminDrawer({
           <button
             type="button"
             aria-label="Cerrar"
-            onClick={onClose}
+            onClick={() => void requestClose()}
             className={ADMIN_ICON_BTN_CLASS}
           >
             <AdminCloseIcon className="h-5 w-5" />

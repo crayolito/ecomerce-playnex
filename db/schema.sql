@@ -1139,6 +1139,7 @@ CREATE TABLE public.product_variants (
     price_reseller_usd_mode text DEFAULT 'manual'::text NOT NULL,
     price_reseller_usd_amount numeric(14,2),
     price_reseller_usd_margin_pct numeric(8,4),
+    stock_quantity integer,
     CONSTRAINT ck_price_client_bob_amount CHECK (((price_client_bob_amount IS NULL) OR (price_client_bob_amount >= (0)::numeric))),
     CONSTRAINT ck_price_client_bob_margin CHECK (((price_client_bob_margin_pct IS NULL) OR (price_client_bob_margin_pct >= (0)::numeric))),
     CONSTRAINT ck_price_client_bob_mode CHECK ((price_client_bob_mode = ANY (ARRAY['manual'::text, 'derived'::text]))),
@@ -1161,7 +1162,8 @@ CREATE TABLE public.product_variants (
     CONSTRAINT product_variants_fulfillment_type_check CHECK ((fulfillment_type = ANY (ARRAY['own_stock'::text, 'manual_chat'::text, 'provider_code'::text, 'provider_topup'::text]))),
     CONSTRAINT product_variants_list_price_check CHECK ((list_price >= (0)::numeric)),
     CONSTRAINT product_variants_price_mode_check CHECK ((price_mode = ANY (ARRAY['fixed'::text, 'commission'::text]))),
-    CONSTRAINT product_variants_reseller_price_override_check CHECK ((reseller_price_override >= (0)::numeric))
+    CONSTRAINT product_variants_reseller_price_override_check CHECK ((reseller_price_override >= (0)::numeric)),
+    CONSTRAINT product_variants_stock_quantity_check CHECK (((stock_quantity IS NULL) OR (stock_quantity >= 0)))
 );
 
 
@@ -1674,7 +1676,7 @@ CREATE VIEW public.v_variant_availability AS
             WHEN 'own_stock'::text THEN (EXISTS ( SELECT 1
                FROM public.stock_units su
               WHERE ((su.variant_id = v.id) AND (su.status = 'available'::text))))
-            WHEN 'manual_chat'::text THEN true
+            WHEN 'manual_chat'::text THEN ((v.stock_quantity IS NULL) OR (v.stock_quantity > 0))
             WHEN 'provider_code'::text THEN COALESCE((pv.is_active AND (pv.missing_since IS NULL) AND ((pv.stock IS NULL) OR (pv.stock > 0)) AND (pv.validation_status = 'valid'::text) AND pa.enabled AND (pa.balance_amount IS NOT NULL) AND (pa.low_balance_threshold IS NOT NULL) AND (pa.balance_amount >= pa.low_balance_threshold) AND ((pv.additional_fields ->> 'is_trial'::text) IS DISTINCT FROM 'true'::text) AND (EXISTS ( SELECT 1
                FROM public.provider_sync_runs r
               WHERE ((r.provider = pv.provider) AND (r.status = 'ok'::text) AND (r.finished_at >= (now() - make_interval(mins => (pa.sync_interval_minutes * pa.stale_after_intervals)))))))), false)
@@ -3977,4 +3979,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0033'),
     ('0034'),
     ('0035'),
-    ('0036');
+    ('0036'),
+    ('0037');

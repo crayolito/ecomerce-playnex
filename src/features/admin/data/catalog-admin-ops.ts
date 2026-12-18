@@ -325,6 +325,8 @@ export type ProductRowDTO = {
   requirements: string | null;
   instructions: string | null;
   variantCount: number;
+  /** Suma de stock disponible (códigos / espejo / stock_quantity). Null si no hay variantes. */
+  stockAvailable: number | null;
   coverSrc: string | null;
   updatedAt: string;
 };
@@ -375,12 +377,13 @@ type ProductListRow = {
   requirements: string | null;
   instructions: string | null;
   variantCount: number;
+  stockAvailable: number | null;
   coverPublicId: string | null;
   coverVersion: number | null;
   updatedAt: string;
 };
 
-/** DTO de lista: sin `list_price`, costos, proveedor ni stock (D2/D3). */
+/** DTO de lista: sin `list_price` ni costos (D2/D3); sí stock agregado por variante. */
 export async function listProducts(
   db: Pick<Pool, "query">,
   input: ProductListInput,
@@ -402,6 +405,24 @@ export async function listProducts(
             p.description, p.description_html, p.requirements, p.instructions,
             (SELECT count(*)::int FROM product_variants v
               WHERE v.product_id = p.id AND v.deleted_at IS NULL) AS "variantCount",
+            (SELECT CASE
+               WHEN count(*) = 0 THEN NULL
+               ELSE COALESCE(SUM(
+                 CASE v.fulfillment_type
+                   WHEN 'own_stock' THEN (
+                     SELECT count(*)::int FROM stock_units su
+                     WHERE su.variant_id = v.id AND su.status = 'available'
+                   )
+                   WHEN 'manual_chat' THEN COALESCE(v.stock_quantity, 0)
+                   WHEN 'provider_code' THEN COALESCE(pv.stock, 0)
+                   WHEN 'provider_topup' THEN COALESCE(pv.stock, 0)
+                   ELSE 0
+                 END
+               ), 0)::int
+             END
+             FROM product_variants v
+             LEFT JOIN provider_variants pv ON pv.id = v.provider_variant_id
+             WHERE v.product_id = p.id AND v.deleted_at IS NULL) AS "stockAvailable",
             img.public_id AS "coverPublicId", img.version AS "coverVersion",
             p.updated_at::text AS "updatedAt"
      FROM products p
@@ -430,6 +451,7 @@ export async function listProducts(
       requirements: row.requirements,
       instructions: row.instructions,
       variantCount: row.variantCount,
+      stockAvailable: row.stockAvailable,
       coverSrc: row.coverPublicId
         ? buildCoverUrl(process.env.CLOUDINARY_CLOUD_NAME, row.coverPublicId, row.coverVersion)
         : null,
@@ -458,6 +480,7 @@ const VARIANT_COLUMNS = [
   "id", "product_id", "name", "fulfillment_type", "price_mode", "is_enabled", "position", "input_schema",
   "provider_variant_id",
   "cost_amount::text AS cost_amount", "cost_currency",
+  "stock_quantity",
   ...Object.values(SLOT_COLUMN_PREFIX).flatMap((prefix) => [
     `${prefix}_mode`,
     `${prefix}_amount::text AS ${prefix}_amount`,
@@ -498,6 +521,8 @@ export async function createVariant(c: PoolClient, input: VariantCreate): Promis
   const product = await c.query(`SELECT 1 FROM products WHERE id = $1 AND deleted_at IS NULL`, [input.productId]);
   if (product.rowCount === 0) throw new BusinessError(PRODUCT_NOT_FOUND);
 
+  const stockQuantity =
+    input.fulfillmentType === "manual_chat" ? (input.stockQuantity ?? null) : null;
   const entries: Array<[string, unknown]> = [
     ["product_id", input.productId],
     ["name", input.name],
@@ -509,6 +534,7 @@ export async function createVariant(c: PoolClient, input: VariantCreate): Promis
     ["input_schema", validatedInputSchema(input.inputSchema ?? [])],
     ["cost_amount", input.costAmount ?? null],
     ["cost_currency", input.costCurrency ?? null],
+    ["stock_quantity", stockQuantity],
     ...slotEntries(input.slots),
   ];
   const inserted = await c.query<Row>(
@@ -543,8 +569,15 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
       input.costAmount !== undefined ||
       input.costCurrency !== undefined ||
       input.name !== undefined ||
-      input.position !== undefined;
+      input.position !== undefined ||
+      input.stockQuantity !== undefined;
     if (forbidden) throw new BusinessError(VARIANT_POLICY_VIOLATION);
+  }
+  if (
+    input.stockQuantity !== undefined &&
+    current.fulfillment_type !== "manual_chat"
+  ) {
+    throw new BusinessError(VARIANT_POLICY_VIOLATION);
   }
 
   const before = await readVariant(c, input.id);
@@ -557,6 +590,7 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
       ["input_schema", input.inputSchema === undefined ? undefined : validatedInputSchema(input.inputSchema)],
       ["cost_amount", input.costAmount],
       ["cost_currency", input.costCurrency],
+      ["stock_quantity", input.stockQuantity],
       ["list_price", listPrice],
       ...slotEntries(input.slots),
     ],
@@ -581,6 +615,12 @@ export type VariantRowDTO = {
   isProvider: boolean;
   costAmount: string | null;
   costCurrency: "BOB" | "USD" | null;
+  /** Solo `manual_chat`; NULL = sin tope. */
+  stockQuantity: number | null;
+  /** Códigos `available` para `own_stock`; null en otros tipos. */
+  availableUnits: number | null;
+  /** Stock espejado del proveedor; null si no aplica. */
+  providerStock: number | null;
   slots: {
     clientBob: SlotDTO | null;
     clientUsd: SlotDTO | null;
@@ -609,6 +649,9 @@ type VariantListRow = {
   providerVariantId: string | null;
   costAmount: string | null;
   costCurrency: "BOB" | "USD" | null;
+  stockQuantity: number | null;
+  availableUnits: number | null;
+  providerStock: number | null;
   inputSchema: unknown;
   updatedAt: string;
 } & Record<`${SlotKeyDTO}Mode`, string | null> &
@@ -640,47 +683,60 @@ export async function listVariants(
   input: { productId: string },
 ): Promise<VariantRowDTO[]> {
   const columns = [
-    `id`,
-    `product_id AS "productId"`,
-    `name`,
-    `fulfillment_type AS "fulfillmentType"`,
-    `is_enabled AS "isEnabled"`,
-    `position`,
-    `provider_variant_id AS "providerVariantId"`,
-    `cost_amount::text AS "costAmount"`,
-    `cost_currency AS "costCurrency"`,
-    `input_schema AS "inputSchema"`,
+    `v.id`,
+    `v.product_id AS "productId"`,
+    `v.name`,
+    `v.fulfillment_type AS "fulfillmentType"`,
+    `v.is_enabled AS "isEnabled"`,
+    `v.position`,
+    `v.provider_variant_id AS "providerVariantId"`,
+    `v.cost_amount::text AS "costAmount"`,
+    `v.cost_currency AS "costCurrency"`,
+    `v.stock_quantity AS "stockQuantity"`,
+    `(SELECT count(*)::int FROM stock_units su
+        WHERE su.variant_id = v.id AND su.status = 'available') AS "availableUnits"`,
+    `pv.stock AS "providerStock"`,
+    `v.input_schema AS "inputSchema"`,
     ...Object.entries(SLOT_COLUMNS).flatMap(([key, prefix]) => [
-      `${prefix}_mode AS "${key}Mode"`,
-      `${prefix}_amount::text AS "${key}Amount"`,
-      `${prefix}_margin_pct::text AS "${key}Margin"`,
+      `v.${prefix}_mode AS "${key}Mode"`,
+      `v.${prefix}_amount::text AS "${key}Amount"`,
+      `v.${prefix}_margin_pct::text AS "${key}Margin"`,
     ]),
-    `updated_at::text AS "updatedAt"`,
+    `v.updated_at::text AS "updatedAt"`,
   ].join(", ");
   const result = await db.query<VariantListRow>(
-    `SELECT ${columns} FROM product_variants
-     WHERE product_id = $1 AND deleted_at IS NULL ORDER BY position, created_at, id`,
+    `SELECT ${columns}
+     FROM product_variants v
+     LEFT JOIN provider_variants pv ON pv.id = v.provider_variant_id
+     WHERE v.product_id = $1 AND v.deleted_at IS NULL
+     ORDER BY v.position, v.created_at, v.id`,
     [input.productId],
   );
-  return result.rows.map((row) => ({
-    id: row.id,
-    productId: row.productId,
-    name: row.name,
-    fulfillmentType: row.fulfillmentType,
-    isEnabled: row.isEnabled,
-    position: row.position,
-    isProvider: row.providerVariantId !== null || row.fulfillmentType.startsWith("provider_"),
-    costAmount: row.costAmount,
-    costCurrency: row.costCurrency,
-    slots: {
-      clientBob: slotDTO(row, "clientBob"),
-      clientUsd: slotDTO(row, "clientUsd"),
-      resellerBob: slotDTO(row, "resellerBob"),
-      resellerUsd: slotDTO(row, "resellerUsd"),
-    },
-    inputSchema: listInputSchema(row.inputSchema),
-    updatedAt: row.updatedAt,
-  }));
+  return result.rows.map((row) => {
+    const isProvider = row.providerVariantId !== null || row.fulfillmentType.startsWith("provider_");
+    return {
+      id: row.id,
+      productId: row.productId,
+      name: row.name,
+      fulfillmentType: row.fulfillmentType,
+      isEnabled: row.isEnabled,
+      position: row.position,
+      isProvider,
+      costAmount: row.costAmount,
+      costCurrency: row.costCurrency,
+      stockQuantity: row.fulfillmentType === "manual_chat" ? row.stockQuantity : null,
+      availableUnits: row.fulfillmentType === "own_stock" ? row.availableUnits : null,
+      providerStock: isProvider ? row.providerStock : null,
+      slots: {
+        clientBob: slotDTO(row, "clientBob"),
+        clientUsd: slotDTO(row, "clientUsd"),
+        resellerBob: slotDTO(row, "resellerBob"),
+        resellerUsd: slotDTO(row, "resellerUsd"),
+      },
+      inputSchema: listInputSchema(row.inputSchema),
+      updatedAt: row.updatedAt,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -22,8 +22,8 @@ function errorLine(error: { code: string; correlationId: string }): string {
 
 /**
  * AC-PROD-01..13 — listado real con filtros server-side (URL), paginación offset,
- * alta/edición en drawer y archivo con confirmación. Sin precio, proveedor, SKU,
- * stock ni acciones masivas (D2/D3).
+ * alta/edición en drawer y archivo con confirmación. Columna Stock agregada;
+ * sin precio, proveedor, SKU ni acciones masivas (D2/D3).
  */
 export function AdminProductsView({
   initial,
