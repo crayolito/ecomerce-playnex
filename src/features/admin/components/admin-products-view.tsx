@@ -125,7 +125,7 @@ export function AdminProductsView({
           </div>
         </>
       ) : (
-        <p className="rounded-xl border border-surface bg-surface px-3 py-8 text-center text-sm text-muted">
+        <p className="rounded-xl bg-surface px-5 py-10 text-center text-sm text-muted shadow-elevate-sm">
           No hay productos con estos filtros.
         </p>
       )}

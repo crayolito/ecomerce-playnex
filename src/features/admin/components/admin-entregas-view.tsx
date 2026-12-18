@@ -32,10 +32,12 @@ export function AdminEntregasView({
   rows: initialRows,
   alertMinutes,
   asOfDateTime,
+  hideHeader = false,
 }: {
   rows: AdminDeliveryQueueRow[];
   alertMinutes: number;
   asOfDateTime: string;
+  hideHeader?: boolean;
 }) {
   const router = useRouter();
   const [pendingAction, startTransition] = useTransition();
@@ -249,15 +251,17 @@ export function AdminEntregasView({
 
   return (
     <section data-testid="admin-entregas" className="space-y-4 rounded-xl bg-surface p-4 shadow-elevate-sm sm:p-5">
-      <header className="space-y-1">
-        <h2 className="text-xl font-semibold tracking-tight text-text">
-          Entregas manuales
-        </h2>
-        <p className="text-sm text-muted">
-          Cola de entregas manuales y fallos de fulfillment. Más de{" "}
-          {alertMinutes} min en rojo.
-        </p>
-      </header>
+      {hideHeader ? null : (
+        <header className="space-y-1">
+          <h2 className="text-xl font-semibold tracking-tight text-text">
+            Entregas manuales
+          </h2>
+          <p className="text-sm text-muted">
+            Cola de entregas manuales y fallos de fulfillment. Más de{" "}
+            {alertMinutes} min en rojo.
+          </p>
+        </header>
+      )}
 
       <DataTable
         data={pending}

@@ -411,7 +411,7 @@ export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: Ad
 
   return (
     <main data-testid="admin-payment-config" className={ADMIN_PAGE_CLASS}>
-      <header className="space-y-2">
+      <header className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">
           Configuración de pagos
         </h1>
@@ -441,7 +441,7 @@ export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: Ad
         {config.methods.map((method) => (
           <article
             key={method.methodCode}
-            className="rounded-xl border border-surface bg-surface p-4 shadow-elevate-sm sm:p-5"
+            className="rounded-xl bg-surface p-4 shadow-elevate-sm sm:p-5"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -469,7 +469,7 @@ export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: Ad
               </p>
             ) : null}
             {method.source === "unavailable" ? (
-              <p role="alert" className="mt-3 rounded-lg border border-danger/40 bg-bg px-3 py-2 text-sm text-danger">
+              <p role="alert" className="mt-3 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2.5 text-sm leading-relaxed text-danger">
                 No se pudieron descifrar las credenciales guardadas (fail-closed); no se muestran secretos ni se permite guardar.
               </p>
             ) : null}
@@ -559,7 +559,7 @@ export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: Ad
       <section
         data-testid="admin-payment-qr"
         aria-labelledby={`${qrUploadId}-qr-title`}
-        className="space-y-4 rounded-xl border border-surface bg-surface p-4 shadow-elevate-sm sm:p-5"
+        className="space-y-4 rounded-xl bg-surface p-4 shadow-elevate-sm sm:p-5"
       >
         <div>
           <h2 id={`${qrUploadId}-qr-title`} className="text-xl font-semibold text-text">
@@ -599,7 +599,7 @@ export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: Ad
         </div>
 
         {qrError ? (
-          <div role="alert" className="rounded-lg border border-danger/40 bg-bg px-3 py-2 text-sm text-danger">
+          <div role="alert" className="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2.5 text-sm leading-relaxed text-danger">
             <p className="font-medium">
               {qrError.code}: {qrError.title}
             </p>

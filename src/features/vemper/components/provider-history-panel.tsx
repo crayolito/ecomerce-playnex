@@ -20,10 +20,10 @@ export function ProviderHistoryPanel({ view }: { view: View }) {
       {view.runs.length === 0 ? (
         <p className="text-sm text-muted">Sin corridas registradas.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto rounded-xl border border-surface">
           <table className="w-full min-w-2xl border-collapse text-sm" data-testid="provider-history-table">
             <caption className="sr-only">Historial de sincronizaciones de {view.account.displayName}</caption>
-            <thead className="bg-surface/40 text-left text-xs uppercase tracking-wide text-muted">
+            <thead className="border-b border-surface bg-bg/40 text-left text-xs uppercase tracking-wide text-muted">
               <tr>
                 <th scope="col" className="p-2">Inicio</th>
                 <th scope="col" className="p-2">Disparador</th>
@@ -35,7 +35,7 @@ export function ProviderHistoryPanel({ view }: { view: View }) {
             </thead>
             <tbody>
               {view.runs.map((run) => (
-                <tr key={run.id} className="border-t border-surface align-top">
+                <tr key={run.id} className="border-b border-surface/80 last:border-0 align-top">
                   <td className="p-2 tabular-nums text-text">{formatDateTime(run.startedAt)}</td>
                   <td className="p-2 text-muted">{run.trigger === "manual" ? "Manual" : "Programada"}</td>
                   <td className="p-2">

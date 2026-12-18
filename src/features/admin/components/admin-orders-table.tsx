@@ -269,10 +269,10 @@ export function AdminOrdersTable({ initial }: { initial: OrderListDTO }) {
 
       {hasRows ? (
         <>
-          <div className="overflow-x-auto rounded-lg border border-surface">
+          <div className="overflow-x-auto rounded-xl border border-surface">
             <table className="w-full min-w-[760px] text-left text-sm">
               <caption className="sr-only">Pedidos con los filtros aplicados</caption>
-              <thead className="bg-bg text-xs uppercase tracking-wide text-muted">
+              <thead className="border-b border-surface bg-bg/40 text-xs uppercase tracking-wide text-muted">
                 <tr>
                   <th scope="col" className="px-3 py-2 font-medium">Pedido</th>
                   <th scope="col" className="px-3 py-2 font-medium">Cliente</th>
@@ -329,7 +329,7 @@ export function AdminOrdersTable({ initial }: { initial: OrderListDTO }) {
 function OrderRow({ row, onSelect }: { row: OrderRowDTO; onSelect: () => void }) {
   const total = formatOrderAmount(row.total, row.currency);
   return (
-    <tr className="border-t border-surface align-top">
+    <tr className="border-b border-surface/80 last:border-0 align-top">
       <td className="px-3 py-2.5">
         <button type="button" onClick={onSelect} className="text-left font-medium text-action-text hover:underline">
           {row.publicCode}

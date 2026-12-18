@@ -5,6 +5,7 @@ import {
   normalizeProviderFilters,
 } from "@/features/vemper/application/admin-provider-detail";
 import { ProviderDetailView } from "@/features/vemper/components/provider-detail-view";
+import { ConfigAlert } from "@/features/admin/components/admin-config-cards";
 import { adminDeps } from "@/features/admin/data/admin-runtime";
 import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
 import { PROVIDER_ACCOUNT_NOT_FOUND } from "@/lib/errors/codes";
@@ -45,9 +46,9 @@ async function ProviderDetailContent({ params, searchParams }: ProviderPageProps
     return (
       <main data-testid="admin-proveedor-detalle" className={ADMIN_PAGE_CLASS}>
         <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">Proveedor</h1>
-        <p className="rounded-lg border border-danger/40 px-3 py-2 text-sm text-danger">
+        <ConfigAlert tone="error">
           No se pudo cargar el proveedor (ref. {detail.error.correlationId}).
-        </p>
+        </ConfigAlert>
       </main>
     );
   }

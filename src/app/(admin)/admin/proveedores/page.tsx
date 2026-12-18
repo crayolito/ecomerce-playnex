@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getAdminProviders } from "@/features/vemper/application/admin-providers";
 import { AdminProveedoresView } from "@/features/vemper/components/admin-proveedores-view";
+import { ConfigAlert } from "@/features/admin/components/admin-config-cards";
 import { adminDeps } from "@/features/admin/data/admin-runtime";
 import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
 import { defaultTitleForCode } from "@/lib/errors/codes";
@@ -24,10 +25,10 @@ export default async function AdminProveedoresPage() {
     return (
       <main data-testid="admin-proveedores" className={ADMIN_PAGE_CLASS}>
         <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">Proveedores</h1>
-        <p className="rounded-lg border border-danger/40 px-3 py-2 text-sm text-danger">
+        <ConfigAlert tone="error">
           No se pudo cargar proveedores ({providers.error.code}:{" "}
           {defaultTitleForCode(providers.error.code)} · ref. {providers.error.correlationId}).
-        </p>
+        </ConfigAlert>
       </main>
     );
   }

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getAdminFailures } from "@/features/vemper/application/admin-failures";
 import { AdminFailuresView } from "@/features/vemper/components/admin-failures-view";
+import { ConfigAlert } from "@/features/admin/components/admin-config-cards";
 import { adminDeps } from "@/features/admin/data/admin-runtime";
 import { ADMIN_PAGE_CLASS } from "@/features/admin";
 import { defaultTitleForCode } from "@/lib/errors/codes";
@@ -24,10 +25,10 @@ export default async function AdminProviderFailuresPage() {
         <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">
           Fallos de proveedores
         </h1>
-        <p className="rounded-lg border border-danger/40 px-3 py-2 text-sm text-danger">
+        <ConfigAlert tone="error">
           No se pudo cargar la cola ({failures.error.code}: {defaultTitleForCode(failures.error.code)}{" "}
           · ref. {failures.error.correlationId}).
-        </p>
+        </ConfigAlert>
       </main>
     );
   }

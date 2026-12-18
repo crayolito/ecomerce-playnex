@@ -146,7 +146,7 @@ export function AdminRefundsView({
 
       <p ref={announcementRef} role="status" aria-live="polite" className="sr-only">{announcement}</p>
 
-      <form onSubmit={apply} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Filtros de reembolsos">
+      <form onSubmit={apply} className="grid gap-3 rounded-xl bg-surface p-4 shadow-elevate-sm sm:grid-cols-2 lg:grid-cols-4" aria-label="Filtros de reembolsos">
         <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
           Destino
           <select
@@ -247,7 +247,7 @@ function RefundSection({
   actions: (row: RefundQueueRowDTO) => React.ReactNode;
 }) {
   return (
-    <section aria-label={title} className="space-y-3 rounded-xl bg-surface p-4 shadow-elevate-sm sm:p-5">
+    <section aria-label={title} className="space-y-4 rounded-xl bg-surface p-4 shadow-elevate-sm sm:p-5">
       <div className="space-y-1">
         <h2 className="text-xl font-semibold tracking-tight text-text">{title}</h2>
         <p className="text-sm text-muted">{description} <span className="tabular-nums">({total})</span></p>
@@ -255,9 +255,9 @@ function RefundSection({
       {rows.length === 0 ? (
         <p className="rounded-lg border border-surface bg-bg px-3 py-6 text-center text-sm text-muted">{empty}</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-surface">
+        <div className="overflow-x-auto rounded-xl border border-surface">
           <table className="w-full min-w-[760px] text-left text-sm">
-            <thead className="bg-bg text-xs uppercase tracking-wide text-muted">
+            <thead className="border-b border-surface bg-bg/40 text-xs uppercase tracking-wide text-muted">
               <tr>
                 <th scope="col" className="px-3 py-2 font-medium">Pedido</th>
                 <th scope="col" className="px-3 py-2 font-medium">Cliente</th>
@@ -270,7 +270,7 @@ function RefundSection({
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.refundId} className="border-t border-surface align-top">
+                <tr key={row.refundId} className="border-b border-surface/80 last:border-0 align-top">
                   <td className="px-3 py-2.5 tabular-nums text-text">{row.orderCode}</td>
                   <td className="px-3 py-2.5 text-text">
                     {row.clientLabel}

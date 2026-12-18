@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { toast } from "@/components/toast";
+import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "@/features/admin";
 import {
   chatStatusLabel,
   chatTopicLabel,
@@ -122,7 +123,7 @@ export function AdminConversationsList({
       <form
         method="get"
         action="/admin/conversaciones"
-        className="grid gap-3 rounded-xl bg-surface p-4 sm:grid-cols-[1fr_1fr_1.5fr_auto] sm:items-end"
+        className="grid gap-3 rounded-xl bg-surface p-4 shadow-elevate-sm sm:grid-cols-[1fr_1fr_1.5fr_auto] sm:items-end"
         data-testid="admin-conversaciones-filtros"
       >
         <label className="block space-y-1.5">
@@ -132,7 +133,7 @@ export function AdminConversationsList({
           <select
             name="status"
             defaultValue={filters.status ?? ""}
-            className="min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-sm text-text"
+            className={ADMIN_INPUT_CLASS}
           >
             <option value="">Todos</option>
             {STATUS_OPTIONS.map((status) => (
@@ -149,7 +150,7 @@ export function AdminConversationsList({
           <select
             name="topic"
             defaultValue={filters.topic ?? ""}
-            className="min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-sm text-text"
+            className={ADMIN_INPUT_CLASS}
           >
             <option value="">Todos</option>
             {TOPIC_OPTIONS.map((topic) => (
@@ -168,21 +169,15 @@ export function AdminConversationsList({
             name="q"
             defaultValue={filters.q}
             placeholder="Código o email exacto"
-            className="min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-sm text-text placeholder:text-muted"
+            className={ADMIN_INPUT_CLASS}
           />
         </label>
         <div className="flex gap-2">
-          <button
-            type="submit"
-            className="inline-flex min-h-11 items-center justify-center rounded-lg bg-action px-4 text-sm font-medium text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-          >
+          <button type="submit" className={ADMIN_CTA_CLASS}>
             Filtrar
           </button>
           {hasFilters ? (
-            <Link
-              href="/admin/conversaciones"
-              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-bg px-4 text-sm font-medium text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-            >
+            <Link href="/admin/conversaciones" className={ADMIN_SECONDARY_CTA_CLASS}>
               Limpiar
             </Link>
           ) : null}
@@ -193,7 +188,7 @@ export function AdminConversationsList({
         <p
           role="alert"
           data-testid="admin-conversaciones-error"
-          className="rounded-xl bg-surface p-4 text-sm font-medium text-action-text"
+          className="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2.5 text-sm leading-relaxed text-danger"
         >
           No pudimos cargar las solicitudes ({loadErrorCode}).
         </p>
@@ -204,7 +199,7 @@ export function AdminConversationsList({
       )}
 
       {loadErrorCode ? null : requests.length === 0 ? (
-        <div className="rounded-xl bg-surface p-6 text-center" data-testid="admin-conversaciones-vacio">
+        <div className="rounded-xl bg-surface px-5 py-10 text-center shadow-elevate-sm" data-testid="admin-conversaciones-vacio">
           <p className="text-sm font-semibold text-text">
             {hasFilters ? "Sin solicitudes con estos filtros" : "Sin solicitudes en esta página"}
           </p>
@@ -277,7 +272,7 @@ export function AdminConversationsList({
                       data-testid="admin-conversacion-cerrar"
                       disabled={closingId === request.id}
                       onClick={() => void handleClose(request)}
-                      className="inline-flex min-h-11 items-center rounded-lg bg-bg px-4 text-sm font-medium text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-50"
+                      className={`${ADMIN_SECONDARY_CTA_CLASS} disabled:cursor-not-allowed disabled:opacity-50`}
                     >
                       {closingId === request.id ? "Cerrando…" : "Cerrar solicitud"}
                     </button>
@@ -295,7 +290,7 @@ export function AdminConversationsList({
       >
         {hasPrev ? (
           <Link
-            className="inline-flex min-h-11 items-center rounded-lg bg-surface px-4 text-sm font-semibold text-text"
+            className={ADMIN_SECONDARY_CTA_CLASS}
             href={buildHref(Math.max(offset - PAGE_SIZE, 0), filters)}
           >
             Anterior
@@ -305,7 +300,7 @@ export function AdminConversationsList({
         )}
         {hasNext ? (
           <Link
-            className="inline-flex min-h-11 items-center rounded-lg bg-surface px-4 text-sm font-semibold text-text"
+            className={ADMIN_SECONDARY_CTA_CLASS}
             href={buildHref(offset + PAGE_SIZE, filters)}
           >
             Siguiente

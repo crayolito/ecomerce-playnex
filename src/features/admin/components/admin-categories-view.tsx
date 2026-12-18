@@ -266,38 +266,38 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
 
       {page.items.length > 0 ? (
         <>
-          <div className="overflow-x-auto rounded-xl border border-surface bg-surface">
+          <div className="overflow-x-auto rounded-xl bg-surface shadow-elevate-sm">
             <table className="w-full min-w-[720px] text-left text-sm">
               <caption className="sr-only">Categorías del catálogo</caption>
-              <thead className="bg-bg text-xs uppercase tracking-wide text-muted">
+              <thead className="border-b border-surface bg-bg/40 text-xs uppercase tracking-wide text-muted">
                 <tr>
-                  <th scope="col" className="px-3 py-2 font-medium">
+                  <th scope="col" className="px-3 py-3 font-medium">
                     Imagen
                   </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
+                  <th scope="col" className="px-3 py-3 font-medium">
                     Categoría
                   </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
+                  <th scope="col" className="px-3 py-3 font-medium">
                     Descripción
                   </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
+                  <th scope="col" className="px-3 py-3 font-medium">
                     Posición
                   </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
+                  <th scope="col" className="px-3 py-3 font-medium">
                     Estado
                   </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
+                  <th scope="col" className="px-3 py-3 font-medium">
                     Productos
                   </th>
-                  <th scope="col" className="px-3 py-2 font-medium">
+                  <th scope="col" className="px-3 py-3 font-medium">
                     Acciones
                   </th>
                 </tr>
               </thead>
               <tbody>
                 {page.items.map((category) => (
-                  <tr key={category.id} className="border-t border-surface align-middle">
-                    <td className="px-3 py-2.5">
+                  <tr key={category.id} className="border-b border-surface/80 last:border-0 align-middle">
+                    <td className="px-3 py-3">
                       {category.imageUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
@@ -316,7 +316,7 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-3 py-3">
                       <span className="block font-medium text-text">{category.name}</span>
                       <span className="block text-xs text-muted">{category.slug}</span>
                     </td>
@@ -326,11 +326,11 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
                       </span>
                     </td>
                     <td className="px-3 py-2.5 tabular-nums text-text">{category.position}</td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-3 py-3">
                       <StatusPill status={category.status} />
                     </td>
                     <td className="px-3 py-2.5 tabular-nums text-text">{category.productCount}</td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-3 py-3">
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
@@ -380,7 +380,7 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
           </div>
         </>
       ) : (
-        <p className="rounded-xl border border-surface bg-surface px-3 py-8 text-center text-sm text-muted">
+        <p className="rounded-xl bg-surface px-5 py-10 text-center text-sm text-muted shadow-elevate-sm">
           Sin categorías todavía.
         </p>
       )}

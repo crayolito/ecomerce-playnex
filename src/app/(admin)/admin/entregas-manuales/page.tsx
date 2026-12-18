@@ -42,10 +42,21 @@ async function EntregasData() {
     getManualAlertMinutes(pool),
   ]);
   return (
-    <AdminEntregasView
-      rows={rows}
-      alertMinutes={alertMinutes}
-      asOfDateTime={new Date().toISOString()}
-    />
+    <main data-testid="admin-entregas-manuales" className={ADMIN_PAGE_CLASS}>
+      <header className="space-y-1">
+        <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">
+          Entregas manuales
+        </h1>
+        <p className="text-sm text-muted">
+          Cola de entregas manuales y fallos de fulfillment. Más de {alertMinutes} min en rojo.
+        </p>
+      </header>
+      <AdminEntregasView
+        rows={rows}
+        alertMinutes={alertMinutes}
+        asOfDateTime={new Date().toISOString()}
+        hideHeader
+      />
+    </main>
   );
 }

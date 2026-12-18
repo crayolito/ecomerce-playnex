@@ -10,7 +10,10 @@ export default function ProviderDetailError({ error }: { error: Error & { digest
   return (
     <main data-testid="provider-detail-error" className={ADMIN_PAGE_CLASS}>
       <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">Proveedor</h1>
-      <p role="alert" className="rounded-lg border border-danger/40 px-3 py-2 text-sm text-danger">
+      <p
+        role="alert"
+        className="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2.5 text-sm leading-relaxed text-danger"
+      >
         No se pudo cargar el proveedor. Probá de nuevo en unos minutos
         {error.digest ? ` (ref. ${error.digest})` : ""}.
       </p>
