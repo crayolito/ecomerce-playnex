@@ -36,11 +36,28 @@ after(async () => {
   if (sharedPool) await sharedPool.end();
 });
 
+/** Mutaciones abren TX propia: dentro del test se traduce a SAVEPOINT. */
+function savepointPool(c: PoolClient): AdminDeps["pool"] {
+  const wrapper = {
+    query: (text: string, params?: unknown[]) => {
+      if (text === "BEGIN") return c.query("SAVEPOINT admin_mutation");
+      if (text === "COMMIT") return c.query("RELEASE SAVEPOINT admin_mutation");
+      if (text === "ROLLBACK") return c.query("ROLLBACK TO SAVEPOINT admin_mutation");
+      return c.query(text, params);
+    },
+    release: () => {},
+  };
+  return {
+    connect: async () => wrapper,
+    query: (text: string, params?: unknown[]) => c.query(text, params),
+  } as unknown as AdminDeps["pool"];
+}
+
 function depsFor(client: PoolClient, session: SessionDTO | null): AdminDeps {
   return {
     getSession: async () => session,
     getIp: async () => "203.0.113.7",
-    pool: { query: (text: string, params?: unknown[]) => client.query(text, params) } as AdminDeps["pool"],
+    pool: savepointPool(client),
     invalidate: () => {},
     securitySink: () => {},
   };
@@ -146,6 +163,7 @@ test("lista productos con categoría, variantes vivas y DTO sin precio", { skip:
       assert.equal(item.isFeatured, true);
       assert.equal(item.position, 3);
       assert.equal(item.variantCount, 1, "solo cuentan variantes no borradas");
+      assert.equal(item.stockAvailable, 0, "own_stock sin unidades available cuenta 0");
       assert.equal(item.coverSrc, null, "sin CLOUDINARY_CLOUD_NAME no se inventa URL");
       assert.ok(!("listPrice" in item) && !("price" in item), "el DTO no expone precio");
       assert.ok(!Number.isNaN(Date.parse(item.updatedAt)));
@@ -292,12 +310,89 @@ test("variantes: slots camelCase, costo y lectura de proveedor", { skip: !availa
     assert.equal(manual.slots.resellerUsd, null);
     assert.equal(manual.costAmount, "5.5000");
     assert.equal(manual.costCurrency, "USD");
+    assert.equal(manual.stockQuantity, null);
+    assert.equal(manual.availableUnits, 0, "own_stock sin códigos available");
     assert.ok(!("listPrice" in manual) && !("providerVariantId" in manual));
 
     const provider = byId.get(providerId);
     assert.ok(provider);
     assert.equal(provider.isProvider, true);
     assert.equal(provider.fulfillmentType, "provider_code");
+    assert.equal(provider.stockQuantity, null);
+  });
+});
+
+test("create/updateVariant persiste stockQuantity en manual_chat", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const productId = await seedProduct(c, {
+      title: `Stock ${randomUUID().slice(0, 8)}`,
+      slug: `stock-${randomUUID().slice(0, 8)}`,
+      status: "active",
+      categoryId: null,
+    });
+    const commands = catalogCommands(depsFor(c, admin));
+    const created = await commands.createVariant({
+      productId,
+      name: "Manual stock",
+      fulfillmentType: "manual_chat",
+      stockQuantity: 4,
+    });
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+    const id = String((created.data as { id: string }).id);
+
+    const listed = await commands.listVariants({ productId });
+    assert.equal(listed.ok, true);
+    if (!listed.ok) return;
+    const row = listed.data.find((item) => item.id === id);
+    assert.ok(row);
+    assert.equal(row.stockQuantity, 4);
+
+    const updated = await commands.updateVariant({ id, stockQuantity: 0 });
+    assert.equal(updated.ok, true);
+    const listed2 = await commands.listVariants({ productId });
+    assert.equal(listed2.ok, true);
+    if (!listed2.ok) return;
+    assert.equal(listed2.data.find((item) => item.id === id)?.stockQuantity, 0);
+
+    const ownRejected = await commands.createVariant({
+      productId,
+      name: "Own with stock",
+      fulfillmentType: "own_stock",
+      stockQuantity: 2,
+    });
+    assert.equal(ownRejected.ok, false);
+  });
+});
+
+test("v_variant_availability: manual_chat respeta stock_quantity", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const productId = await seedProduct(c, {
+      title: `Avail ${randomUUID().slice(0, 8)}`,
+      slug: `avail-${randomUUID().slice(0, 8)}`,
+      status: "active",
+      categoryId: null,
+    });
+    const unlimited = randomUUID();
+    const zero = randomUUID();
+    await c.query(
+      `INSERT INTO product_variants
+         (id, product_id, name, fulfillment_type, price_mode, list_price, is_enabled, stock_quantity)
+       VALUES
+         ($1, $3, 'Unlimited', 'manual_chat', 'fixed', '10.00', true, NULL),
+         ($2, $3, 'Zero', 'manual_chat', 'fixed', '10.00', true, 0)`,
+      [unlimited, zero, productId],
+    );
+    const rows = await c.query<{ variant_id: string; is_available: boolean }>(
+      `SELECT variant_id, is_available FROM v_variant_availability WHERE variant_id = ANY($1::uuid[])`,
+      [[unlimited, zero]],
+    );
+    const byId = new Map(rows.rows.map((row) => [row.variant_id, row.is_available]));
+    assert.equal(byId.get(unlimited), true);
+    assert.equal(byId.get(zero), false);
   });
 });
 

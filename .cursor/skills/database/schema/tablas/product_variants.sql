@@ -1,6 +1,6 @@
 -- tabla: product_variants
 
--- generado de db/schema.sql (última migración 0036) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0037) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.product_variants (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -36,6 +36,7 @@ CREATE TABLE public.product_variants (
     price_reseller_usd_mode text DEFAULT 'manual'::text NOT NULL,
     price_reseller_usd_amount numeric(14,2),
     price_reseller_usd_margin_pct numeric(8,4),
+    stock_quantity integer,
     CONSTRAINT ck_price_client_bob_amount CHECK (((price_client_bob_amount IS NULL) OR (price_client_bob_amount >= (0)::numeric))),
     CONSTRAINT ck_price_client_bob_margin CHECK (((price_client_bob_margin_pct IS NULL) OR (price_client_bob_margin_pct >= (0)::numeric))),
     CONSTRAINT ck_price_client_bob_mode CHECK ((price_client_bob_mode = ANY (ARRAY['manual'::text, 'derived'::text]))),
@@ -58,7 +59,8 @@ CREATE TABLE public.product_variants (
     CONSTRAINT product_variants_fulfillment_type_check CHECK ((fulfillment_type = ANY (ARRAY['own_stock'::text, 'manual_chat'::text, 'provider_code'::text, 'provider_topup'::text]))),
     CONSTRAINT product_variants_list_price_check CHECK ((list_price >= (0)::numeric)),
     CONSTRAINT product_variants_price_mode_check CHECK ((price_mode = ANY (ARRAY['fixed'::text, 'commission'::text]))),
-    CONSTRAINT product_variants_reseller_price_override_check CHECK ((reseller_price_override >= (0)::numeric))
+    CONSTRAINT product_variants_reseller_price_override_check CHECK ((reseller_price_override >= (0)::numeric)),
+    CONSTRAINT product_variants_stock_quantity_check CHECK (((stock_quantity IS NULL) OR (stock_quantity >= 0)))
 );
 
 ALTER TABLE ONLY public.product_variants

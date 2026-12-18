@@ -47,6 +47,8 @@ export type VariantDraft = {
   position: string;
   costAmount: string;
   costCurrency: "" | "BOB" | "USD";
+  /** Solo manual_chat; vacío = null (sin tope). */
+  stockQuantity: string;
   slots: Record<SlotKey, SlotDraft>;
   inputSchema: InputFieldDraft[];
 };
@@ -59,6 +61,7 @@ export type VariantPayload = {
   slots?: Record<string, unknown>;
   costAmount: string | null;
   costCurrency: "BOB" | "USD" | null;
+  stockQuantity?: number | null;
   inputSchema: InputSchemaFieldInput[];
 };
 
@@ -76,6 +79,7 @@ export function emptyVariantDraft(): VariantDraft {
     position: "0",
     costAmount: "",
     costCurrency: "",
+    stockQuantity: "",
     slots: {
       clientBob: emptySlot(),
       clientUsd: emptySlot(),
@@ -111,6 +115,10 @@ export function variantDraftFromRow(variant: VariantRowDTO): VariantDraft {
     position: String(variant.position),
     costAmount: variant.costAmount ?? "",
     costCurrency: variant.costCurrency ?? "",
+    stockQuantity:
+      variant.fulfillmentType === "manual_chat" && variant.stockQuantity !== null
+        ? String(variant.stockQuantity)
+        : "",
     slots: {
       clientBob: slotDraftOf(variant.slots.clientBob),
       clientUsd: slotDraftOf(variant.slots.clientUsd),
@@ -164,6 +172,20 @@ export function buildVariantPayload(draft: VariantDraft): { ok: true; payload: V
   const fieldsError = inputSchemaClientError(draft.inputSchema);
   if (fieldsError) return { ok: false, message: fieldsError };
 
+  let stockQuantity: number | null | undefined;
+  if (draft.fulfillmentType === "manual_chat") {
+    const raw = draft.stockQuantity.trim();
+    if (raw === "") {
+      stockQuantity = null;
+    } else {
+      const parsed = Number(raw);
+      if (!Number.isInteger(parsed) || parsed < 0) {
+        return { ok: false, message: "Stock debe ser un entero ≥ 0 o vacío (sin tope)." };
+      }
+      stockQuantity = parsed;
+    }
+  }
+
   const slots: Record<string, unknown> = {};
   for (const { key } of SLOT_KEYS) {
     const slot = draft.slots[key];
@@ -181,6 +203,7 @@ export function buildVariantPayload(draft: VariantDraft): { ok: true; payload: V
       ...(Object.keys(slots).length > 0 ? { slots } : {}),
       costAmount: costAmount === "" ? null : costAmount,
       costCurrency: costCurrency === "" ? null : costCurrency,
+      ...(stockQuantity !== undefined ? { stockQuantity } : {}),
       inputSchema: normalizedInputSchema(draft.inputSchema),
     },
   };
@@ -218,6 +241,7 @@ export function productRowFromCreatedData(
     requirements: nullableString(raw.requirements),
     instructions: nullableString(raw.instructions),
     variantCount: 0,
+    stockAvailable: null,
     coverSrc: null,
     updatedAt: options.now ?? new Date().toISOString(),
   };

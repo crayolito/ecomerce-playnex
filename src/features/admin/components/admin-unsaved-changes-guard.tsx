@@ -47,7 +47,7 @@ export function AdminUnsavedChangesGuard({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex min-h-dvh items-center justify-center bg-bg/80 p-4 sm:p-6"
+      className="fixed inset-0 z-[60] flex min-h-dvh items-center justify-center bg-bg/80 p-4 sm:p-6"
       data-testid="admin-unsaved-changes-guard"
       role="presentation"
     >

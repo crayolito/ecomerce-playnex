@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useState, useTransition, type FormEvent } from "react";
 import { toast } from "@/components/toast";
 import { defaultTitleForCode } from "@/lib/errors/codes";
+import { importStockAction } from "../actions/import-stock";
 import { createVariantAction, listVariantsAction, updateVariantAction } from "../actions/variant-actions";
 import type { VariantRowDTO } from "../data/catalog-admin-ops";
 import {
@@ -16,6 +17,8 @@ import {
 } from "../lib/admin-product-draft";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import { ConfigAlert } from "./admin-config-cards";
+import { AdminImportModal, type ImportSubmitInput } from "./admin-import-modal";
+import { AdminStockUnitsModal } from "./admin-stock-units-modal";
 import { AdminVariantInputFields } from "./admin-variant-input-fields";
 
 function errorLine(error: { code: string; correlationId: string }): string {
@@ -27,13 +30,39 @@ function slotLabel(slot: VariantRowDTO["slots"][keyof VariantRowDTO["slots"]]): 
   return slot.mode === "manual" ? `${slot.amount}` : `+${slot.marginPct}%`;
 }
 
+function draftsEqual(a: VariantDraft, b: VariantDraft): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function stockLabel(variant: VariantRowDTO): string {
+  if (variant.fulfillmentType === "own_stock") {
+    return variant.availableUnits === null ? "—" : String(variant.availableUnits);
+  }
+  if (variant.fulfillmentType === "manual_chat") {
+    return variant.stockQuantity === null ? "Sin tope" : String(variant.stockQuantity);
+  }
+  if (variant.isProvider) {
+    return variant.providerStock === null ? "—" : String(variant.providerStock);
+  }
+  return "—";
+}
+
 /**
  * AC-PROD-07..09 — variantes del producto: listado real, alta con 4 slots,
  * campos requeridos del comprador (`input_schema` v1) y edición sin cambiar
  * `fulfillmentType`. La variante de proveedor es solo lectura con link a
  * Proveedores; nunca se envía `provider*`/`commission*`/`priceMode`.
+ * Stock: numérico en manual_chat; unidades/import en own_stock.
  */
-export function AdminProductVariants({ productId }: { productId: string }) {
+export function AdminProductVariants({
+  productId,
+  onDirtyChange,
+  registerSaveHandler,
+}: {
+  productId: string;
+  onDirtyChange?: (dirty: boolean) => void;
+  registerSaveHandler?: (handler: (() => Promise<boolean>) | null) => void;
+}) {
   const [rows, setRows] = useState<VariantRowDTO[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<VariantRowDTO | "new" | null>(null);
@@ -42,7 +71,21 @@ export function AdminProductVariants({ productId }: { productId: string }) {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [reloadKey, setReloadKey] = useState(0);
   const [pending, startTransition] = useTransition();
+  const [unitsFor, setUnitsFor] = useState<{ variantId: string; label: string } | null>(null);
+  const [importFor, setImportFor] = useState<{ variantId: string; label: string } | null>(null);
   const inputFieldsId = useId();
+
+  const baseline = useMemo(() => {
+    if (editing === null) return null;
+    if (editing === "new") return emptyVariantDraft();
+    return variantDraftFromRow(editing);
+  }, [editing]);
+
+  const dirty = editing !== null && baseline !== null && !draftsEqual(draft, baseline);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   useEffect(() => {
     let active = true;
@@ -62,6 +105,65 @@ export function AdminProductVariants({ productId }: { productId: string }) {
   }, [productId, reloadKey]);
 
   const reload = () => setReloadKey((value) => value + 1);
+
+  const persistEditing = async (): Promise<boolean> => {
+    if (editing === null) return true;
+    setError(null);
+    setFieldErrors({});
+    const built = buildVariantPayload(draft);
+    if (!built.ok) {
+      setError(built.message);
+      return false;
+    }
+
+    if (editing === "new") {
+      const result = await createVariantAction({ productId, ...built.payload });
+      if (!result.ok) {
+        setFieldErrors(result.error.fields ?? {});
+        setError(errorLine(result.error));
+        return false;
+      }
+      toast.success("Variante creada");
+      setEditing(null);
+      reload();
+      return true;
+    }
+
+    const result = await updateVariantAction({
+      id: editing.id,
+      name: built.payload.name,
+      isEnabled: built.payload.isEnabled,
+      position: built.payload.position,
+      ...(built.payload.slots ? { slots: built.payload.slots } : {}),
+      costAmount: built.payload.costAmount,
+      costCurrency: built.payload.costCurrency,
+      ...(built.payload.stockQuantity !== undefined
+        ? { stockQuantity: built.payload.stockQuantity }
+        : {}),
+      inputSchema: built.payload.inputSchema,
+    });
+    if (!result.ok) {
+      setFieldErrors(result.error.fields ?? {});
+      setError(errorLine(result.error));
+      return false;
+    }
+    toast.success("Variante actualizada");
+    setEditing(null);
+    reload();
+    return true;
+  };
+
+  useEffect(() => {
+    if (!registerSaveHandler) return;
+    if (!dirty) {
+      registerSaveHandler(null);
+      return;
+    }
+    registerSaveHandler(persistEditing);
+    return () => registerSaveHandler(null);
+    // persistEditing cierra sobre editing/draft actuales; se re-registra al cambiar dirty.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- register on dirty toggles
+  }, [dirty, registerSaveHandler, editing, draft, productId]);
 
   const openCreate = () => {
     setEditing("new");
@@ -91,54 +193,24 @@ export function AdminProductVariants({ productId }: { productId: string }) {
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setError(null);
-    setFieldErrors({});
-    const built = buildVariantPayload(draft);
-    if (!built.ok) {
-      setError(built.message);
-      return;
-    }
-
-    if (editing === "new") {
-      startTransition(async () => {
-        const result = await createVariantAction({ productId, ...built.payload });
-        if (!result.ok) {
-          setFieldErrors(result.error.fields ?? {});
-          setError(errorLine(result.error));
-          return;
-        }
-        toast.success("Variante creada");
-        setEditing(null);
-        reload();
-      });
-      return;
-    }
-
-    if (editing === null) return;
     startTransition(async () => {
-      const result = await updateVariantAction({
-        id: editing.id,
-        name: built.payload.name,
-        isEnabled: built.payload.isEnabled,
-        position: built.payload.position,
-        ...(built.payload.slots ? { slots: built.payload.slots } : {}),
-        costAmount: built.payload.costAmount,
-        costCurrency: built.payload.costCurrency,
-        inputSchema: built.payload.inputSchema,
-      });
-      if (!result.ok) {
-        setFieldErrors(result.error.fields ?? {});
-        setError(errorLine(result.error));
-        return;
-      }
-      toast.success("Variante actualizada");
-      setEditing(null);
-      reload();
+      await persistEditing();
     });
   };
 
   const setSlot = (key: (typeof SLOT_KEYS)[number]["key"], patch: Partial<SlotDraft>) =>
     setDraft((prev) => ({ ...prev, slots: { ...prev.slots, [key]: { ...prev.slots[key], ...patch } } }));
+
+  async function handleImport(input: ImportSubmitInput) {
+    const result = await importStockAction(input);
+    if (result.ok) {
+      toast.success(
+        `Importación: ${result.data.valid} de ${result.data.total} códigos guardados`,
+      );
+      reload();
+    }
+    return result;
+  }
 
   return (
     <section aria-labelledby="admin-variants-title" className="space-y-4">
@@ -184,7 +256,11 @@ export function AdminProductVariants({ productId }: { productId: string }) {
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                     <span className="rounded-full border border-surface bg-bg px-2 py-0.5">
-                      {variant.fulfillmentType === "manual_chat" ? "Entrega manual" : "Stock propio"}
+                      {variant.fulfillmentType === "manual_chat"
+                        ? "Entrega manual"
+                        : variant.isProvider
+                          ? "Proveedor"
+                          : "Stock propio"}
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <span
@@ -192,6 +268,9 @@ export function AdminProductVariants({ productId }: { productId: string }) {
                         className={`size-1.5 rounded-full ${variant.isEnabled ? "bg-success" : "bg-muted"}`}
                       />
                       {variant.isEnabled ? "Habilitada" : "Deshabilitada"}
+                    </span>
+                    <span className="tabular-nums">
+                      Stock: <span className="font-medium text-text">{stockLabel(variant)}</span>
                     </span>
                   </div>
                 </div>
@@ -212,6 +291,35 @@ export function AdminProductVariants({ productId }: { productId: string }) {
                   )}
                 </div>
               </div>
+              {variant.fulfillmentType === "own_stock" ? (
+                <div className="flex flex-wrap gap-2 border-t border-surface pt-2.5">
+                  <button
+                    type="button"
+                    className={ADMIN_SECONDARY_CTA_CLASS}
+                    onClick={() =>
+                      setImportFor({
+                        variantId: variant.id,
+                        label: variant.name,
+                      })
+                    }
+                  >
+                    Importar códigos
+                  </button>
+                  <button
+                    type="button"
+                    className={ADMIN_SECONDARY_CTA_CLASS}
+                    onClick={() =>
+                      setUnitsFor({
+                        variantId: variant.id,
+                        label: variant.name,
+                      })
+                    }
+                    data-testid={`admin-variant-units-${variant.id}`}
+                  >
+                    Ver unidades
+                  </button>
+                </div>
+              ) : null}
               <ul className="flex flex-wrap gap-1.5 text-xs">
                 {SLOT_KEYS.map(({ key, label }) => {
                   const value = slotLabel(variant.slots[key]);
@@ -250,12 +358,15 @@ export function AdminProductVariants({ productId }: { productId: string }) {
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
-              Nombre
+              <span>
+                Nombre <span className="text-danger" aria-hidden="true">*</span>
+              </span>
               <input
                 value={draft.name}
                 onChange={(event) => setDraft((prev) => ({ ...prev, name: event.target.value }))}
                 maxLength={120}
                 required
+                aria-required="true"
                 disabled={pending}
                 className={ADMIN_INPUT_CLASS}
               />
@@ -265,7 +376,13 @@ export function AdminProductVariants({ productId }: { productId: string }) {
               Entrega
               <select
                 value={draft.fulfillmentType}
-                onChange={(event) => setDraft((prev) => ({ ...prev, fulfillmentType: event.target.value as VariantDraft["fulfillmentType"] }))}
+                onChange={(event) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    fulfillmentType: event.target.value as VariantDraft["fulfillmentType"],
+                    stockQuantity: event.target.value === "manual_chat" ? prev.stockQuantity : "",
+                  }))
+                }
                 disabled={editing !== "new" || pending}
                 className={ADMIN_INPUT_CLASS}
               >
@@ -297,6 +414,25 @@ export function AdminProductVariants({ productId }: { productId: string }) {
                 <option value="USD">USD</option>
               </select>
             </label>
+            {draft.fulfillmentType === "manual_chat" ? (
+              <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+                Stock disponible
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={draft.stockQuantity}
+                  onChange={(event) => setDraft((prev) => ({ ...prev, stockQuantity: event.target.value }))}
+                  placeholder="Vacío = sin tope"
+                  disabled={pending}
+                  className={`${ADMIN_INPUT_CLASS} tabular-nums`}
+                  data-testid="admin-variant-stock-quantity"
+                />
+                <span className="normal-case font-normal tracking-normal text-muted">
+                  Entero ≥ 0. Vacío deja el stock sin tope.
+                </span>
+              </label>
+            ) : null}
             <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
               Posición
               <input
@@ -384,6 +520,21 @@ export function AdminProductVariants({ productId }: { productId: string }) {
           </div>
         </form>
       ) : null}
+
+      <AdminImportModal
+        open={importFor !== null}
+        onClose={() => setImportFor(null)}
+        variants={importFor ? [{ variantId: importFor.variantId, label: importFor.label }] : []}
+        onSubmit={handleImport}
+      />
+
+      <AdminStockUnitsModal
+        key={unitsFor?.variantId ?? "closed"}
+        open={unitsFor !== null}
+        variant={unitsFor}
+        onClose={() => setUnitsFor(null)}
+        onVoided={reload}
+      />
     </section>
   );
 }

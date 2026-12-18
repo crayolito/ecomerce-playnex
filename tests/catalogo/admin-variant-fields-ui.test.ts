@@ -31,6 +31,9 @@ function variantRow(overrides: Partial<VariantRowDTO> = {}): VariantRowDTO {
     isProvider: false,
     costAmount: "10.0000",
     costCurrency: "BOB",
+    stockQuantity: 5,
+    availableUnits: null,
+    providerStock: null,
     slots: { clientBob: { mode: "manual", amount: "15.00" }, clientUsd: null, resellerBob: null, resellerUsd: null },
     inputSchema: [],
     updatedAt: "2026-12-16T12:00:00.000Z",
@@ -55,6 +58,7 @@ test("draft de variante: mapea inputSchema v1 guardado y conserva el resto de lo
   ]);
   assert.equal(draft.name, "Recarga 100 WC");
   assert.equal(draft.fulfillmentType, "manual_chat");
+  assert.equal(draft.stockQuantity, "5");
   assert.deepEqual(draft.slots.clientBob, { mode: "manual", amount: "15.00", marginPct: "" });
   assert.deepEqual(draft.slots.clientUsd, { mode: "none", amount: "", marginPct: "" });
 });
@@ -66,6 +70,7 @@ test("payload de variante: normaliza inputSchema, omite placeholder vacío y man
   draft.isEnabled = true;
   draft.costAmount = " 10.0000 ";
   draft.costCurrency = "BOB";
+  draft.stockQuantity = " 12 ";
   draft.slots.clientBob = { mode: "manual", amount: " 15.00 ", marginPct: "" };
   draft.inputSchema = [
     { key: " player_id ", label: " ID de jugador ", required: true, type: "text", placeholder: "  Ej: 123456  " },
@@ -77,6 +82,7 @@ test("payload de variante: normaliza inputSchema, omite placeholder vacío y man
   if (!built.ok) return;
   assert.equal(built.payload.name, "Recarga 100 WC");
   assert.equal(built.payload.fulfillmentType, "manual_chat");
+  assert.equal(built.payload.stockQuantity, 12);
   assert.deepEqual(built.payload.slots, { clientBob: { mode: "manual", amount: "15.00" } });
   assert.deepEqual(built.payload.inputSchema, [
     { key: "player_id", label: "ID de jugador", required: true, type: "text", placeholder: "Ej: 123456" },
@@ -90,6 +96,7 @@ test("payload de variante: normaliza inputSchema, omite placeholder vacío y man
   assert.equal(noFields.payload.costAmount, null);
   assert.equal(noFields.payload.costCurrency, null);
   assert.equal("slots" in noFields.payload, false);
+  assert.equal("stockQuantity" in noFields.payload, false);
 });
 
 test("payload de variante: costo y moneda van juntos; inputSchema inválido se informa en cliente", () => {
@@ -145,10 +152,37 @@ test("producto creado: la fila del servidor se mapea al DTO editable del drawer"
     requirements: null,
     instructions: "Enviar",
     variantCount: 0,
+    stockAvailable: null,
     coverSrc: null,
     updatedAt: "2026-12-16T12:00:00.000Z",
   });
   assert.equal(productRowFromCreatedData({ id: 1 }, { categoryName: null }), null);
+});
+
+test("payload manual_chat: stock vacío es null; own_stock no envía stockQuantity", () => {
+  const manual = emptyVariantDraft();
+  manual.name = "Manual";
+  manual.fulfillmentType = "manual_chat";
+  manual.stockQuantity = "";
+  const builtManual = buildVariantPayload(manual);
+  assert.equal(builtManual.ok, true);
+  if (!builtManual.ok) return;
+  assert.equal(builtManual.payload.stockQuantity, null);
+
+  const bad = emptyVariantDraft();
+  bad.name = "Manual";
+  bad.fulfillmentType = "manual_chat";
+  bad.stockQuantity = "-1";
+  assert.equal(buildVariantPayload(bad).ok, false);
+
+  const own = emptyVariantDraft();
+  own.name = "Own";
+  own.fulfillmentType = "own_stock";
+  own.stockQuantity = "9";
+  const builtOwn = buildVariantPayload(own);
+  assert.equal(builtOwn.ok, true);
+  if (!builtOwn.ok) return;
+  assert.equal("stockQuantity" in builtOwn.payload, false);
 });
 
 test("editor de campos requeridos: estados vacío, campos y tope de 10", () => {
@@ -203,9 +237,15 @@ test("drawer y variantes: alta queda en Variantes y el editor de campos se usa e
   assert.match(drawer, /productRowFromCreatedData/);
   assert.match(drawer, /setTab\("variants"\)/);
   assert.match(drawer, /onCreated/);
+  assert.match(drawer, /useUnsavedChangesGuard/);
+  assert.match(drawer, /AdminUnsavedChangesGuard/);
+  assert.match(drawer, /beforeClose/);
 
   const variants = readFileSync("src/features/admin/components/admin-product-variants.tsx", "utf8");
   assert.match(variants, /AdminVariantInputFields/);
   assert.match(variants, /buildVariantPayload/);
   assert.match(variants, /inputSchema/);
+  assert.match(variants, /stockQuantity/);
+  assert.match(variants, /AdminStockUnitsModal/);
+  assert.match(variants, /AdminImportModal/);
 });
