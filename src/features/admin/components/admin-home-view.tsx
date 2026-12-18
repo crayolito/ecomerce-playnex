@@ -405,7 +405,7 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
       <header className={STICKY_HEADER_CLASS}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1.5">
-            <h1 className="text-xl font-semibold tracking-tight text-text sm:text-2xl">Home</h1>
+            <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">Home</h1>
             <div className="flex flex-wrap items-center gap-2" data-testid="admin-home-status">
               <StatusBadge
                 label={data.published ? `Publicado v${data.published.version}` : "Sin versión publicada"}

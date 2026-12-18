@@ -186,10 +186,10 @@ export function ProviderCatalogPanel({
           No hay ítems que cumplan los filtros. Traé el catálogo con “Sincronizar ahora” o ampliá la búsqueda.
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-surface">
+        <div className="overflow-x-auto rounded-xl bg-surface shadow-elevate-sm">
           <table className="w-full min-w-3xl border-collapse text-sm" data-testid="provider-catalog-table">
             <caption className="sr-only">Catálogo del proveedor {account.displayName}</caption>
-            <thead className="bg-surface/40 text-left text-xs uppercase tracking-wide text-muted">
+            <thead className="border-b border-surface bg-bg/40 text-left text-xs uppercase tracking-wide text-muted">
               <tr>
                 <th scope="col" className="w-10 p-2">
                   <input
@@ -311,7 +311,7 @@ function CatalogRow({
           : "Publicar el producto local";
 
   return (
-    <tr className="border-t border-surface align-top">
+    <tr className="border-b border-surface/80 last:border-0 align-top">
       <td className="p-2">
         <input
           type="checkbox"

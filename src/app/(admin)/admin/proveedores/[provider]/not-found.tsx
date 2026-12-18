@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
+import { ADMIN_PAGE_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "@/features/admin/lib/admin-ui";
 
 /**
  * AC-PAN-1, AC-SEG-2 — proveedor inexistente: 404 propia en español, dentro
@@ -18,10 +18,7 @@ export default function ProviderNotFound() {
           La cuenta de proveedor no existe o no está habilitada en el panel.
         </p>
       </header>
-      <Link
-        href="/admin/proveedores"
-        className="w-fit rounded-lg border border-surface px-3 py-1.5 text-sm text-text hover:bg-surface"
-      >
+      <Link href="/admin/proveedores" className={`${ADMIN_SECONDARY_CTA_CLASS} w-fit`}>
         Volver a proveedores
       </Link>
     </main>

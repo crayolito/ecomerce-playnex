@@ -80,7 +80,7 @@ export function AdminContentPagesView({ initial }: { initial: ContentPageListDTO
       ) : null}
 
       {showForm ? (
-        <section className="rounded-xl border border-surface bg-surface/40 p-4" aria-label="Nueva página">
+        <section className="space-y-4 rounded-xl bg-surface p-4 shadow-elevate-sm sm:p-5" aria-label="Nueva página">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-sm font-medium text-text">
               Título
@@ -106,25 +106,25 @@ export function AdminContentPagesView({ initial }: { initial: ContentPageListDTO
       ) : null}
 
       {initial.items.length === 0 ? (
-        <p className="rounded-xl border border-surface bg-surface/40 p-6 text-sm text-muted">
+        <p className="rounded-xl bg-surface px-5 py-10 text-center text-sm text-muted shadow-elevate-sm">
           Todavía no hay páginas. Creá la primera con “Nueva página”.
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-surface">
+        <div className="overflow-x-auto rounded-xl bg-surface shadow-elevate-sm">
           <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="bg-surface/60 text-xs uppercase tracking-wide text-muted">
+            <thead className="border-b border-surface bg-bg/40 text-xs uppercase tracking-wide text-muted">
               <tr>
-                <th className="px-3 py-2 font-medium">Título</th>
-                <th className="px-3 py-2 font-medium">Slug</th>
-                <th className="px-3 py-2 font-medium">Estado</th>
-                <th className="px-3 py-2 font-medium">Versión</th>
-                <th className="px-3 py-2 font-medium">Actualizada</th>
-                <th className="px-3 py-2 font-medium">Acciones</th>
+                <th className="px-3 py-3 font-medium">Título</th>
+                <th className="px-3 py-3 font-medium">Slug</th>
+                <th className="px-3 py-3 font-medium">Estado</th>
+                <th className="px-3 py-3 font-medium">Versión</th>
+                <th className="px-3 py-3 font-medium">Actualizada</th>
+                <th className="px-3 py-3 font-medium">Acciones</th>
               </tr>
             </thead>
             <tbody>
               {initial.items.map((item) => (
-                <tr key={item.id} className="border-t border-surface align-middle">
+                <tr key={item.id} className="border-b border-surface/80 last:border-0 align-middle">
                   <td className="px-3 py-3 font-medium text-text">{item.title}</td>
                   <td className="px-3 py-3 text-muted">{item.slug}</td>
                   <td className="px-3 py-3">

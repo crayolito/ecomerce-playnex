@@ -44,40 +44,40 @@ export function AdminCustomersTable({
   onResellerChange: (row: CustomerRowDTO, reseller: boolean) => void;
 }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-surface bg-surface">
+    <div className="overflow-x-auto rounded-xl bg-surface shadow-elevate-sm">
       <table className="w-full min-w-[900px] text-left text-sm">
         <caption className="sr-only">Clientes con los filtros aplicados</caption>
-        <thead className="bg-bg text-xs uppercase tracking-wide text-muted">
+        <thead className="border-b border-surface bg-bg/40 text-xs uppercase tracking-wide text-muted">
           <tr>
-            <th scope="col" className="px-3 py-2 font-medium">Nombre</th>
-            <th scope="col" className="px-3 py-2 font-medium">Email</th>
-            <th scope="col" className="px-3 py-2 font-medium">Rol</th>
-            <th scope="col" className="px-3 py-2 font-medium">Estado</th>
-            <th scope="col" className="px-3 py-2 font-medium">Registro</th>
-            <th scope="col" className="px-3 py-2 font-medium">Último ingreso</th>
-            <th scope="col" className="px-3 py-2 font-medium">Gastado</th>
-            <th scope="col" className="px-3 py-2 font-medium">Acciones</th>
+            <th scope="col" className="px-3 py-3 font-medium">Nombre</th>
+            <th scope="col" className="px-3 py-3 font-medium">Email</th>
+            <th scope="col" className="px-3 py-3 font-medium">Rol</th>
+            <th scope="col" className="px-3 py-3 font-medium">Estado</th>
+            <th scope="col" className="px-3 py-3 font-medium">Registro</th>
+            <th scope="col" className="px-3 py-3 font-medium">Último ingreso</th>
+            <th scope="col" className="px-3 py-3 font-medium">Gastado</th>
+            <th scope="col" className="px-3 py-3 font-medium">Acciones</th>
           </tr>
         </thead>
         <tbody>
           {items.map((row) => (
-            <tr key={row.id} className="border-t border-surface align-middle">
-              <td className="px-3 py-2.5">
+            <tr key={row.id} className="border-b border-surface/80 last:border-0 align-middle">
+              <td className="px-3 py-3">
                 <span className="font-medium text-text">{row.name ?? "Sin nombre"}</span>
                 {row.anonymized ? (
                   <span className="ml-2 inline-flex rounded-full bg-bg px-2 py-0.5 text-xs text-muted">Anonimizado</span>
                 ) : null}
               </td>
-              <td className="px-3 py-2.5 text-text">{row.email}</td>
-              <td className="px-3 py-2.5 text-text">{ROLE_LABEL[row.role]}</td>
-              <td className="px-3 py-2.5"><StatusPill status={row.status} /></td>
-              <td className="px-3 py-2.5 text-text">{formatTimestamp(row.createdAt)}</td>
-              <td className="px-3 py-2.5 text-text">{row.lastLoginAt ? formatTimestamp(row.lastLoginAt) : "—"}</td>
-              <td className="px-3 py-2.5 tabular-nums text-text">
+              <td className="px-3 py-3 text-text">{row.email}</td>
+              <td className="px-3 py-3 text-text">{ROLE_LABEL[row.role]}</td>
+              <td className="px-3 py-3"><StatusPill status={row.status} /></td>
+              <td className="px-3 py-3 text-text">{formatTimestamp(row.createdAt)}</td>
+              <td className="px-3 py-3 text-text">{row.lastLoginAt ? formatTimestamp(row.lastLoginAt) : "—"}</td>
+              <td className="px-3 py-3 tabular-nums text-text">
                 <span className="block">{row.spentBob} BOB</span>
                 <span className="block text-xs text-muted">{row.spentUsd} USD</span>
               </td>
-              <td className="px-3 py-2.5">
+              <td className="px-3 py-3">
                 {canModerate(row) ? (
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => onStatusChange(row)} className={ADMIN_SECONDARY_CTA_CLASS}>

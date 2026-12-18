@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getPool } from "@/lib/db/pool";
 import { getSession } from "@/lib/session/get-session";
+import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
 import { listAdminRequestsPage } from "@/features/chat/application/list-requests";
 import {
   ADMIN_CONVERSATIONS_PAGE_SIZE,
@@ -80,10 +81,7 @@ async function ConversationsBody({ searchParams }: PageProps) {
   }
 
   return (
-    <main
-      data-testid="admin-conversaciones-page"
-      className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10"
-    >
+    <main data-testid="admin-conversaciones-page" className={ADMIN_PAGE_CLASS}>
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">
           Soporte
@@ -107,10 +105,9 @@ async function ConversationsBody({ searchParams }: PageProps) {
 
 function ConversationsFallback() {
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 py-6 sm:px-6 sm:py-10">
-      <div className="h-8 w-56 rounded-md bg-surface" aria-hidden="true" />
-      <div className="h-20 w-full rounded-xl bg-surface" aria-hidden="true" />
-      <div className="h-20 w-full rounded-xl bg-surface" aria-hidden="true" />
+    <div className={ADMIN_PAGE_CLASS} aria-busy="true">
+      <div className="h-8 w-56 animate-pulse rounded-lg bg-surface" aria-hidden="true" />
+      <div className="h-64 animate-pulse rounded-xl bg-surface" aria-hidden="true" />
     </div>
   );
 }

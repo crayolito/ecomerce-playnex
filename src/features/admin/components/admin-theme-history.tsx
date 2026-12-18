@@ -33,12 +33,12 @@ export function AdminThemeHistory({
       <h2 className="text-lg font-semibold tracking-tight text-text">
         Historial de versiones
       </h2>
-      <div className="overflow-x-auto rounded-xl border border-surface">
+      <div className="overflow-x-auto rounded-xl bg-surface shadow-elevate-sm">
         <table className="w-full min-w-[640px] border-collapse text-left text-sm">
           <caption className="sr-only">
             Últimas 50 versiones del tema con autor, fecha y cambio
           </caption>
-          <thead className="bg-surface text-xs uppercase tracking-wide text-muted">
+          <thead className="border-b border-surface bg-bg/40 text-xs uppercase tracking-wide text-muted">
             <tr>
               <th scope="col" className="px-3 py-2">Versión</th>
               <th scope="col" className="px-3 py-2">Cambio</th>
@@ -59,7 +59,7 @@ export function AdminThemeHistory({
               versions.map((version) => {
                 const isCurrent = version.version === currentVersion;
                 return (
-                  <tr key={version.version} className="border-t border-surface align-top">
+                  <tr key={version.version} className="border-b border-surface/80 last:border-0 align-top">
                     <td className="px-3 py-2 font-medium tabular-nums">v{version.version}</td>
                     <td className="px-3 py-2">
                       {THEME_CHANGE_KIND_LABELS[version.changeKind]}

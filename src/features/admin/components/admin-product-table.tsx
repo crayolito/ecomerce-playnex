@@ -27,25 +27,25 @@ export function AdminProductsTable({
   onArchive: (row: ProductRowDTO) => void;
 }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-surface bg-surface">
+    <div className="overflow-x-auto rounded-xl bg-surface shadow-elevate-sm">
       <table className="w-full min-w-[760px] text-left text-sm">
         <caption className="sr-only">Productos con los filtros aplicados</caption>
-        <thead className="bg-bg text-xs uppercase tracking-wide text-muted">
+        <thead className="border-b border-surface bg-bg/40 text-xs uppercase tracking-wide text-muted">
           <tr>
-            <th scope="col" className="px-3 py-2 font-medium">Portada</th>
-            <th scope="col" className="px-3 py-2 font-medium">Producto</th>
-            <th scope="col" className="px-3 py-2 font-medium">Categoría</th>
-            <th scope="col" className="px-3 py-2 font-medium">Variantes</th>
-            <th scope="col" className="px-3 py-2 font-medium">Stock</th>
-            <th scope="col" className="px-3 py-2 font-medium">Estado</th>
-            <th scope="col" className="px-3 py-2 font-medium">Destacado</th>
-            <th scope="col" className="px-3 py-2 font-medium">Acciones</th>
+            <th scope="col" className="px-3 py-3 font-medium">Portada</th>
+            <th scope="col" className="px-3 py-3 font-medium">Producto</th>
+            <th scope="col" className="px-3 py-3 font-medium">Categoría</th>
+            <th scope="col" className="px-3 py-3 font-medium">Variantes</th>
+            <th scope="col" className="px-3 py-3 font-medium">Stock</th>
+            <th scope="col" className="px-3 py-3 font-medium">Estado</th>
+            <th scope="col" className="px-3 py-3 font-medium">Destacado</th>
+            <th scope="col" className="px-3 py-3 font-medium">Acciones</th>
           </tr>
         </thead>
         <tbody>
           {items.map((row) => (
-            <tr key={row.id} className="border-t border-surface align-middle">
-              <td className="px-3 py-2.5">
+            <tr key={row.id} className="border-b border-surface/80 last:border-0 align-middle">
+              <td className="px-3 py-3">
                 {row.coverSrc ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
@@ -61,7 +61,7 @@ export function AdminProductsTable({
                   </span>
                 )}
               </td>
-              <td className="px-3 py-2.5">
+              <td className="px-3 py-3">
                 <span className="block font-medium text-text">{row.title}</span>
                 <span className="block text-xs text-muted">{row.slug}</span>
               </td>
@@ -70,9 +70,9 @@ export function AdminProductsTable({
               <td className="px-3 py-2.5 tabular-nums text-text">
                 {row.stockAvailable === null ? "—" : row.stockAvailable}
               </td>
-              <td className="px-3 py-2.5"><StatusPill status={row.status} /></td>
+              <td className="px-3 py-3"><StatusPill status={row.status} /></td>
               <td className="px-3 py-2.5 text-text">{row.isFeatured ? "Sí" : "—"}</td>
-              <td className="px-3 py-2.5">
+              <td className="px-3 py-3">
                 <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => onEdit(row)} className={ADMIN_SECONDARY_CTA_CLASS}>
                     Editar

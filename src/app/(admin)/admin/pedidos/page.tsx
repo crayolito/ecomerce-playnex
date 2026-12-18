@@ -16,10 +16,14 @@ export const dynamic = "force-dynamic";
 
 function OrdersFallback() {
   return (
-    <div className={ADMIN_PAGE_CLASS} aria-busy="true">
-      <div className="h-8 w-40 animate-pulse rounded-lg bg-surface" />
-      <div className="h-64 animate-pulse rounded-xl bg-surface" />
-    </div>
+    <section
+      aria-busy="true"
+      aria-label="Cargando pedidos"
+      className="space-y-4 rounded-xl bg-surface p-4 shadow-elevate-sm sm:p-5"
+    >
+      <div className="h-6 w-56 animate-pulse rounded-lg bg-bg" />
+      <div className="h-24 animate-pulse rounded-lg bg-bg" />
+    </section>
   );
 }
 
@@ -72,6 +76,12 @@ export default async function AdminPedidosPage() {
 
   return (
     <div data-testid="admin-pedidos" className={ADMIN_PAGE_CLASS}>
+      <header className="space-y-1">
+        <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">Pedidos</h1>
+        <p className="text-sm text-muted">
+          Listado de pedidos con filtros y entregas manuales integradas.
+        </p>
+      </header>
       <Suspense fallback={<OrdersFallback />}>
         <OrdersData />
       </Suspense>
