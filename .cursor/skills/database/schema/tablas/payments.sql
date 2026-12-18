@@ -1,6 +1,6 @@
 -- tabla: payments
 
--- generado de db/schema.sql (última migración 0037) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0038) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.payments (
     id uuid DEFAULT uuidv7() NOT NULL,

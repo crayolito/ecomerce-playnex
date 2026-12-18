@@ -14,7 +14,6 @@ import {
   ADMIN_CTA_CLASS,
   ADMIN_INPUT_CLASS,
   ADMIN_LINK_CLASS,
-  ADMIN_PAGE_CLASS,
   ADMIN_SECONDARY_CTA_CLASS,
 } from "../lib/admin-ui";
 import {
@@ -249,11 +248,11 @@ export function AdminEntregasView({
   );
 
   return (
-    <main data-testid="admin-entregas" className={ADMIN_PAGE_CLASS}>
+    <section data-testid="admin-entregas" className="space-y-4 rounded-xl bg-surface p-4 shadow-elevate-sm sm:p-5">
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">
+        <h2 className="text-xl font-semibold tracking-tight text-text">
           Entregas manuales
-        </h1>
+        </h2>
         <p className="text-sm text-muted">
           Cola de entregas manuales y fallos de fulfillment. Más de{" "}
           {alertMinutes} min en rojo.
@@ -407,6 +406,6 @@ export function AdminEntregasView({
           </div>
         ) : null}
       </AdminDrawer>
-    </main>
+    </section>
   );
 }

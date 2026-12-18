@@ -20,6 +20,12 @@ export const ORDER_STATUSES = [
 
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
+export const ORDER_ORIGINS = ["storefront", "admin"] as const;
+export type OrderOrigin = (typeof ORDER_ORIGINS)[number];
+
+export const ORDER_BUYER_TYPES = ["guest", "customer", "reseller"] as const;
+export type OrderBuyerType = (typeof ORDER_BUYER_TYPES)[number];
+
 /** Allowlist design §8: sin email crudo, sin contenido, sin `access_token_hash`. */
 export type OrderRowDTO = {
   id: string;
@@ -30,6 +36,8 @@ export type OrderRowDTO = {
   needsAttention: boolean;
   createdAt: string;
   clientLabel: string;
+  origin: OrderOrigin;
+  buyerType: OrderBuyerType;
 };
 
 export type OrderListDTO = {
@@ -43,6 +51,11 @@ const inputSchema = z.strictObject({
   needsAttention: z.boolean().optional(),
   currency: z.enum(["BOB", "USD"]).optional(),
   email: z.email().max(254).optional(),
+  buyerType: z.enum(ORDER_BUYER_TYPES).optional(),
+  origin: z.enum(ORDER_ORIGINS).optional(),
+  provider: z.string().min(1).max(64).optional(),
+  /** UUID de producto o variante para el EXISTS de ítems. */
+  productId: z.uuid().optional(),
   cursor: z.string().max(120).optional(),
   limit: z.number().int().min(1).max(50).default(20),
 });
@@ -52,6 +65,10 @@ type ListInput = {
   needsAttention?: boolean;
   currency?: "BOB" | "USD";
   email?: string;
+  buyerType?: OrderBuyerType;
+  origin?: OrderOrigin;
+  provider?: string;
+  productId?: string;
   cursor?: string;
   limit?: number;
 };
@@ -80,6 +97,10 @@ function toFilters(input: z.output<typeof inputSchema>): OrderListFilters {
     needsAttention: input.needsAttention ?? null,
     currency: input.currency ?? null,
     email: input.email ?? null,
+    buyerType: input.buyerType ?? null,
+    origin: input.origin ?? null,
+    provider: input.provider ?? null,
+    productId: input.productId ?? null,
   };
 }
 
@@ -115,6 +136,8 @@ export async function listOrders(
           ? maskEmail(row.clientEmail)
           : row.clientEmail
         : "Sin contacto",
+      origin: row.origin as OrderOrigin,
+      buyerType: row.buyerType as OrderBuyerType,
     }));
     return {
       items,

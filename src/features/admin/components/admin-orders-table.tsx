@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
 import { listOrdersAction } from "../actions/orders";
-import type { OrderListDTO, OrderRowDTO, OrderStatus } from "../application/list-orders";
+import type { OrderBuyerType, OrderListDTO, OrderOrigin, OrderRowDTO, OrderStatus } from "../application/list-orders";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import { ORDER_BUYER_TYPE_LABEL, ORDER_ORIGIN_LABEL } from "../lib/manual-order-labels";
 import { formatOrderAmount, formatOrderDay } from "../lib/order-format";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminOrderDrawer } from "./admin-order-drawer";
+import { AdminManualOrderModal } from "./admin-manual-order-modal";
 import { OrderStatusBadge } from "./admin-estado-badge";
 
 const STATUS_OPTIONS: { value: OrderStatus; label: string }[] = [
@@ -18,14 +20,32 @@ const STATUS_OPTIONS: { value: OrderStatus; label: string }[] = [
   { value: "cancelled", label: "Cancelado" },
 ];
 
+const PROVIDER_OPTIONS = [
+  { value: "vemper", label: "Vemper" },
+  { value: "zonamovie", label: "Zonamovie" },
+] as const;
+
 type Filters = {
   status: OrderStatus | "";
   currency: "" | "BOB" | "USD";
   needsAttention: boolean;
   email: string;
+  buyerType: "" | OrderBuyerType;
+  origin: "" | OrderOrigin;
+  provider: "" | (typeof PROVIDER_OPTIONS)[number]["value"];
+  productId: string;
 };
 
-const EMPTY_FILTERS: Filters = { status: "", currency: "", needsAttention: false, email: "" };
+const EMPTY_FILTERS: Filters = {
+  status: "",
+  currency: "",
+  needsAttention: false,
+  email: "",
+  buyerType: "",
+  origin: "",
+  provider: "",
+  productId: "",
+};
 
 function buildInput(filters: Filters, cursor: string | null) {
   return {
@@ -33,21 +53,26 @@ function buildInput(filters: Filters, cursor: string | null) {
     currency: filters.currency === "" ? undefined : filters.currency,
     needsAttention: filters.needsAttention ? true : undefined,
     email: filters.email.trim() === "" ? undefined : filters.email.trim(),
+    buyerType: filters.buyerType === "" ? undefined : filters.buyerType,
+    origin: filters.origin === "" ? undefined : filters.origin,
+    provider: filters.provider === "" ? undefined : filters.provider,
+    productId: filters.productId.trim() === "" ? undefined : filters.productId.trim(),
     cursor: cursor ?? undefined,
     limit: 20 as const,
   };
 }
 
 /**
- * AC-ORD-1/3/17 — listado real con filtros por estado/moneda/atención/cliente,
- * paginación keyset (sin huecos ni duplicados) y detalle lateral. Los datos
- * filtrados los decide el servidor; el cliente solo refleja el DTO allowlisted.
+ * AC-ORD-1/3/17 — listado real con filtros por estado/moneda/atención/cliente/
+ * comprador/origen/proveedor/producto, paginación keyset y detalle lateral.
+ * Los datos filtrados los decide el servidor; el cliente solo refleja el DTO allowlisted.
  */
 export function AdminOrdersTable({ initial }: { initial: OrderListDTO }) {
   const [data, setData] = useState<OrderListDTO>(initial);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [pending, setPending] = useState<Filters>(EMPTY_FILTERS);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [manualOpen, setManualOpen] = useState(false);
   const [error, setError] = useState<{ code: string; correlationId: string } | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -112,14 +137,23 @@ export function AdminOrdersTable({ initial }: { initial: OrderListDTO }) {
           <h2 id={liveId} className="text-xl font-semibold tracking-tight text-text">Todos los pedidos</h2>
           <p className="text-sm text-muted tabular-nums">{data.total} pedido(s) con estos filtros</p>
         </div>
-        <button
-          type="button"
-          onClick={handleClear}
-          className={ADMIN_SECONDARY_CTA_CLASS}
-          disabled={isPending}
-        >
-          Limpiar filtros
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setManualOpen(true)}
+            className={ADMIN_CTA_CLASS}
+          >
+            Nuevo pedido manual
+          </button>
+          <button
+            type="button"
+            onClick={handleClear}
+            className={ADMIN_SECONDARY_CTA_CLASS}
+            disabled={isPending}
+          >
+            Limpiar filtros
+          </button>
+        </div>
       </div>
 
       {error ? (
@@ -159,6 +193,54 @@ export function AdminOrdersTable({ initial }: { initial: OrderListDTO }) {
           </select>
         </label>
         <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+          Comprador
+          <select
+            value={pending.buyerType}
+            onChange={(event) => setPending({ ...pending, buyerType: event.target.value as Filters["buyerType"] })}
+            className={ADMIN_INPUT_CLASS}
+          >
+            <option value="">Todos</option>
+            <option value="guest">{ORDER_BUYER_TYPE_LABEL.guest}</option>
+            <option value="customer">{ORDER_BUYER_TYPE_LABEL.customer}</option>
+            <option value="reseller">{ORDER_BUYER_TYPE_LABEL.reseller}</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+          Origen
+          <select
+            value={pending.origin}
+            onChange={(event) => setPending({ ...pending, origin: event.target.value as Filters["origin"] })}
+            className={ADMIN_INPUT_CLASS}
+          >
+            <option value="">Todos</option>
+            <option value="storefront">{ORDER_ORIGIN_LABEL.storefront}</option>
+            <option value="admin">{ORDER_ORIGIN_LABEL.admin}</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+          Proveedor
+          <select
+            value={pending.provider}
+            onChange={(event) => setPending({ ...pending, provider: event.target.value as Filters["provider"] })}
+            className={ADMIN_INPUT_CLASS}
+          >
+            <option value="">Todos</option>
+            {PROVIDER_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+          Producto o variante (UUID)
+          <input
+            value={pending.productId}
+            onChange={(event) => setPending({ ...pending, productId: event.target.value })}
+            maxLength={36}
+            placeholder="00000000-0000-0000-0000-000000000000"
+            className={ADMIN_INPUT_CLASS}
+          />
+        </label>
+        <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
           Cliente (email)
           <input
             value={pending.email}
@@ -188,12 +270,14 @@ export function AdminOrdersTable({ initial }: { initial: OrderListDTO }) {
       {hasRows ? (
         <>
           <div className="overflow-x-auto rounded-lg border border-surface">
-            <table className="w-full min-w-[640px] text-left text-sm">
+            <table className="w-full min-w-[760px] text-left text-sm">
               <caption className="sr-only">Pedidos con los filtros aplicados</caption>
               <thead className="bg-bg text-xs uppercase tracking-wide text-muted">
                 <tr>
                   <th scope="col" className="px-3 py-2 font-medium">Pedido</th>
                   <th scope="col" className="px-3 py-2 font-medium">Cliente</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Comprador</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Origen</th>
                   <th scope="col" className="px-3 py-2 font-medium">Estado</th>
                   <th scope="col" className="px-3 py-2 font-medium">Total</th>
                   <th scope="col" className="px-3 py-2 font-medium">Fecha</th>
@@ -229,6 +313,15 @@ export function AdminOrdersTable({ initial }: { initial: OrderListDTO }) {
         onClose={() => setSelectedId(null)}
         onAttentionCleared={handleAttentionCleared}
       />
+      <AdminManualOrderModal
+        open={manualOpen}
+        onClose={() => setManualOpen(false)}
+        onCreated={(message) => {
+          setAnnouncement(message);
+          setManualOpen(false);
+          load(filters, null);
+        }}
+      />
     </section>
   );
 }
@@ -243,6 +336,18 @@ function OrderRow({ row, onSelect }: { row: OrderRowDTO; onSelect: () => void })
         </button>
       </td>
       <td className="px-3 py-2.5 text-text">{row.clientLabel || "Sin contacto"}</td>
+      <td className="px-3 py-2.5 text-text">{ORDER_BUYER_TYPE_LABEL[row.buyerType] ?? row.buyerType}</td>
+      <td className="px-3 py-2.5">
+        <span
+          className={
+            row.origin === "admin"
+              ? "inline-flex items-center rounded-full bg-action/15 px-2.5 py-1 text-xs font-medium text-action-text"
+              : "inline-flex items-center rounded-full bg-bg px-2.5 py-1 text-xs font-medium text-muted"
+          }
+        >
+          {ORDER_ORIGIN_LABEL[row.origin] ?? row.origin}
+        </span>
+      </td>
       <td className="px-3 py-2.5"><OrderStatusBadge status={row.status} /></td>
       <td className="px-3 py-2.5 tabular-nums text-text">{total}</td>
       <td className="px-3 py-2.5 tabular-nums text-muted">{formatOrderDay(row.createdAt)}</td>
