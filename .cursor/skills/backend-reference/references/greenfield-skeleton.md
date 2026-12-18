@@ -122,5 +122,5 @@ se sabe qué hace y en qué anillo vive, sin abrir el archivo.
 - Documentar en el README en 5 líneas: nivel + organización elegidos, la regla
   de dependencia, y el porqué — para que el próximo que entre no adivine.
 - Migrar de Liviano a Completo (o de capa a feature) después es una
-  intervención con riesgo → pasa por `explore`/`propose` como cualquier
+  intervención con riesgo → pasa por su propio documento ODD (explorar → `
   refactor, no se hace "de paso".

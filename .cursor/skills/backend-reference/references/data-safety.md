@@ -38,7 +38,7 @@ Aplica a cualquier borrado que el agente ejecute o escriba: migración destructi
 - Antes de un import/replace grande (ej. Excel de productos): exportar el estado actual primero y guardar el archivo. El import es una operación destructiva encubierta.
 - "El rollback es volver un paso" (expand-contract de migraciones) NO cubre datos borrados. Para datos, el respaldo es el dump. Reconciliá esto con `database/SKILL.md`: expand-contract sigue vigente para ESQUEMA; para DATOS borrados, dump.
 
-## Checklist de archive (lo chequea la verificación (skill `verificacion`))
+## Checklist de cierre, `Estado: cerrada` (lo chequea la verificación (skill `verificacion`))
 
 - [ ] Toda operación que borra datos hizo dump local con timestamp ANTES, y avisó el alcance
 - [ ] Ningún `CASCADE` de negocio nuevo sin guardia (confirmación + audit log)

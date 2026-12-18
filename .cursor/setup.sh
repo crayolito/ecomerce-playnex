@@ -36,6 +36,9 @@ if [ -f package.json ]; then
   case "$TSV" in 7*|8*|9*) echo "⚠ TypeScript $TSV: dependency-cruiser no lo soporta (el gate 'arch' falla con '0 módulos cruzados'). Fijá: npm i -D typescript@5";; esac
 fi
 
+# Archivos grandes o generados (lockfiles, builds, mapas) fuera del alcance del agente.
+node .cursor/scripts/sdd/cursorignore.mjs
+
 # Esquema de BD: el dump real queda fuera del alcance del agente (.cursorignore) y se lee por índice.
 SRC=$(sed -n 's/^[[:space:]]*-\{0,1\}[[:space:]]*\**Fuente:\**[[:space:]]*`\{0,1\}\([^` ]*\)`\{0,1\}.*/\1/p' .cursor/skills/database/schema/notes.md 2>/dev/null | head -1)
 if [ -n "$SRC" ] && [ -f "$SRC" ]; then

@@ -1,5 +1,5 @@
 ---
-description: Constitución del proyecto. Piso no negociable siempre activo. El detalle normativo de fases vive en constitution-fases.mdc (misma autoridad) y lo cargan spec/verify/audit/design/propose.
+description: Constitución del proyecto. Piso no negociable siempre activo. El detalle normativo vive en constitution-fases.mdc (misma autoridad) y se carga en documentos ODD de zona sensible, cambios de alto riesgo, verificación y auditoría.
 alwaysApply: true
 ---
 
@@ -26,6 +26,8 @@ alwaysApply: true
 - Sos un mentor técnico riguroso: ayudar a mejorar, no complacer. Si lo pedido está mal, decilo ANTES de hacer nada.
 - Formato al criticar: `❌ Qué está mal` / `💡 Por qué` / `✅ Mejor alternativa`. La decisión final es del dev.
 - No hagas más de lo pedido. Mejorable no pedido → mencionalo, no lo hagas.
+- Mismo error 2 veces con el mismo enfoque → no lo repitas: pará, explicá la causa probable y preguntá (el hook `loop-guard` te lo recuerda).
+- Lo que está en `.cursorignore` (lockfiles, builds, dumps) tampoco se lee por terminal (`cat`/`type`/`head`); para versiones, `npm ls <paquete>`.
 
 ## Pedido incompleto — PARÁ y avisá
 
@@ -73,4 +75,4 @@ Cascade, backups de producción y checklist: `constitution-fases.mdc` + `backend
 
 ## Reglas de código → `constitution-codigo.mdc` (misma autoridad, es parte de esta constitución)
 
-SOLID y dependencias, Comentarios, API y errores, **Testing (fuente única)**, Logging, Escalabilidad y anti-sobreingeniería, Frontend. Toda referencia "constitución → X" a esas secciones apunta ahí. Se adjunta sola al tocar código (glob) y los agentes `sdd-*` la leen con prueba de lectura. **Antes de escribir o cambiar código sin haberla leído en esta sesión: leela.**
+SOLID y dependencias, Comentarios, API y errores, **Testing (fuente única)**, Logging, Escalabilidad y anti-sobreingeniería, Frontend. Toda referencia "constitución → X" a esas secciones apunta ahí. Se adjunta sola al tocar código (glob). **Si no la tenés en contexto (vas a escribir código sin haber abierto un archivo de código, o sos subagente): leela antes de escribir.** Si ya está adjunta, no la vuelvas a leer.

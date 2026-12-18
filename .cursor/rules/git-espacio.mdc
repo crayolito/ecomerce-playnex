@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Git — un checkout por feature, worktrees solo por `wt`
 
-> **Precedencia:** esta regla PISA "Parallel writers" de `gentle-ai.mdc`. Unidades de UNA feature van en el MISMO árbol con superficies separadas; si comparten archivo, en fila. Un pedido (APPLY, prompt, subagente) de "worktree propio" se objeta y se para.
+> **Precedencia:** esta regla PISA "Parallel writers" de `gentle-ai.mdc`. Unidades de UNA feature van en el MISMO árbol con superficies separadas; si comparten archivo, en fila. Un pedido (prompt, subagente) de "worktree propio" se objeta y se para.
 
 - **Prohibido** `git worktree add`, `git clone` o copiar el proyecto por tu cuenta. El recibo rechaza todo worktree que el kit no registró.
 - **Varias features a la vez (solo si el dev lo pide):** `node .cursor/scripts/sdd/wt.mjs new <feature> --paths "<globs del Paths: del doc ODD>" --dev-dijo "<palabras textuales del dev>"`. El script pone tope, slot (puerto + BD propios) y rechaza choques de paths o de archivos calientes. Choque = esa feature va en fila; `--forzar` solo con palabras del dev. Nunca inventes la cita.

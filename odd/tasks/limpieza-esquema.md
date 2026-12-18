@@ -2,7 +2,7 @@
 
 Paths: db/migrations/0030_drop_unused_price_fns_and_columns.sql, db/schema.sql, .cursor/skills/database/schema/**, scripts/dbmate.mjs, tests/catalogo/price-resolver.test.ts, docs/esquema-por-feature.md
 Estado: abierta
-Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
+Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: PENDIENTE
 
 ## Specs

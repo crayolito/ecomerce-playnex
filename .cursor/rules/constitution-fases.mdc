@@ -5,7 +5,7 @@ alwaysApply: false
 
 # Constitución — detalle de fases
 
-> Este archivo ES parte de la constitución (misma autoridad). El piso siempre-activo vive en `constitution.mdc`; esto es el detalle que consumen las fases. Ninguna fase que lo requiera puede correr sin cargarlo.
+> Este archivo ES parte de la constitución (misma autoridad). El piso siempre-activo vive en `constitution.mdc`; esto es el detalle que se carga en los pasos de ODD que lo requieren (documento de zona sensible, cambio de alto riesgo, verificación, auditoría). Ningún paso que lo requiera puede correr sin cargarlo.
 
 ## Higiene del rulebook — cada incidente produce un gate, no un párrafo
 
@@ -23,7 +23,7 @@ alwaysApply: false
 ## Riesgo ≠ tamaño — ejes distintos
 
 - Tamaño = cuánto trabajo. Riesgo = qué pasa si sale mal y si se revierte. 3 líneas en pagos = chico y altísimo riesgo.
-- `explore` clasifica AMBOS. Riesgo alto → cambio escalonado con rollback por paso (lo fuerza `propose`), nunca big-bang. Playbook de legacy riesgoso: `.cursor/skills/backend-reference/references/refactor-legacy.md` (opt-in).
+- Al explorar (paso 2 de ODD) se clasifican AMBOS y quedan escritos en `## Specs` del documento. Riesgo alto → cambio escalonado: una tarea por paso en `## Tasks`, cada una con su rollback escrito y su propio commit (así la verificación la toma sola), nunca big-bang. Playbook de legacy riesgoso: `.cursor/skills/backend-reference/references/refactor-legacy.md` (opt-in).
 
 ## Datos destructivos — detalle
 
@@ -35,7 +35,7 @@ alwaysApply: false
 
 - Atomicidad: caso de uso que toca varios repositories → todo o nada (Unit of Work). El caso de uso define el límite; la infra lo implementa.
 - Patrones de diseño: cada uno responde a una señal de problema, no se adoptan de catálogo. Tabla: `.cursor/skills/backend-reference/references/patterns.md`.
-- Clean Architecture en backends con lógica de negocio real; NO en CRUD simple, MVP o prototipo (ahí, algo liviano). DDD: lo evalúa `explore` por complejidad de dominio (gating: `backend-reference/references/ddd.md`).
+- Clean Architecture en backends con lógica de negocio real; NO en CRUD simple, MVP o prototipo (ahí, algo liviano). DDD: se evalúa al explorar (paso 2 de ODD) por complejidad de dominio (gating: `backend-reference/references/ddd.md`).
 
 ## Seguridad situacional — automática ante la señal (situacional ≠ opcional)
 
@@ -62,7 +62,7 @@ Mapeo OWASP 2025 + API Top 10 2023, disparadores y ejemplos: `.cursor/skills/bac
 
 ## Testing — nivel 3 (camino crítico) en detalle
 
-Todo lo del nivel 2 + **recovery de fallo parcial** según los controles que Seguridad disparó: Unit of Work → test de que un fallo a mitad revierte todo; idempotency key → retry devuelve el MISMO resultado sin re-ejecutar; webhook **saliente** → test de timeout y respuesta inválida; webhook **entrante** → segundo eje (dedup/replay/concurrencia). Además, **mutation testing** sobre el módulo (Stryker) si está configurado; si no está y el cambio es camino crítico, `verify` ofrece configurarlo UNA vez (setup por stack en `.cursor/skills/mutation-testing/SKILL.md`) sin bloquear. Sin recovery testeado, el camino crítico **no está hecho y no se archiva**.
+Todo lo del nivel 2 + **recovery de fallo parcial** según los controles que Seguridad disparó: Unit of Work → test de que un fallo a mitad revierte todo; idempotency key → retry devuelve el MISMO resultado sin re-ejecutar; webhook **saliente** → test de timeout y respuesta inválida; webhook **entrante** → segundo eje (dedup/replay/concurrencia). Además, **mutation testing** sobre el módulo (Stryker) si está configurado; si no está y el cambio es camino crítico, la verificación ofrece configurarlo UNA vez (setup por stack en `.cursor/skills/mutation-testing/SKILL.md`) sin bloquear. Sin recovery testeado, el camino crítico **no está hecho y la feature no se cierra** (`Estado: cerrada`).
 
 ### Segundo eje — la DIMENSIÓN de la falla (solo camino crítico)
 
@@ -82,4 +82,4 @@ La escala mide *cuánta lógica*; no alcanza para *dónde* falla de verdad. En c
 - Componentes de datos — por naturaleza del dato, no por tamaño actual: colección que vive en el backend y crece nace con patrón de consumo (paginación/load more/scroll), búsqueda server-side con debounce y estados loading/vacío/error — aunque hoy tenga 4 ítems. Nunca "traer todo y filtrar en cliente". Colección cerrada (enum) → lista simple. Pedido literal de lista pelada sobre colección que crece → regla del pedido incompleto. Criterio completo: `.cursor/skills/frontend-reference/references/state-data.md`.
 - Conformidad visual — el aspecto es una DECISIÓN del proyecto, nunca el default del modelo. Con UI previa → extender el sistema visual existente, valores solo desde la fuente única de tokens, token faltante → regla del pedido incompleto. Decisión estética solo sin UI previa o a pedido, aprobada en checkpoint antes de codear. Piso de oficio: iconos de un set real (nunca emoji/unicode como icono), superficies del navegador tematizadas, motion con curva propia < 300ms. Criterio único: `.cursor/skills/frontend-reference/references/design-language.md`.
 
-Código de lectura: 291ae5bf
+Código de lectura: 932b5e9e

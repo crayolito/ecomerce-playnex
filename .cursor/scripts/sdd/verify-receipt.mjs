@@ -110,16 +110,32 @@ const schemaBefore = snapshotSchemaFiles(root);
 
 const results = {};
 let failed = false;
+// Salida de cada gate: verde = UNA línea (el exit code y el bloque del recibo son la evidencia).
+// Rojo = la salida COMPLETA queda en .sdd/logs/<gate>.log y en pantalla van las últimas RED_LINES
+// líneas + la ruta, así no se pierde el nombre del test ni el archivo. SDD_VERBOSE=1 = todo en pantalla.
+const RED_LINES = Number(process.env.SDD_RED_LINES) || 80;
+const logsDir = join(root, '.sdd', 'logs');
+rmSync(logsDir, { recursive: true, force: true });
 for (const [name, cmd] of Object.entries(gates)) {
   const t0 = Date.now();
-  process.stdout.write(`\n▶ gate ${name}: ${cmd}\n`);
-  const r = spawnSync(cmd, { cwd: root, shell: true, encoding: 'utf8', env: process.env });
+  const r = spawnSync(cmd, { cwd: root, shell: true, encoding: 'utf8', env: process.env, maxBuffer: 256 * 1024 * 1024 });
   const out = (r.stdout ?? '') + (r.stderr ?? '');
-  const tail = out.split('\n').filter(Boolean).slice(-15).join('\n');
-  results[name] = { cmd, exit: r.status ?? -1, ms: Date.now() - t0, tail };
-  console.log(tail);
-  console.log(`${r.status === 0 ? '✅' : '❌'} ${name} exit=${r.status} (${results[name].ms} ms)`);
-  if (r.status !== 0) failed = true;
+  const lines = out.split('\n').filter(Boolean);
+  results[name] = { cmd, exit: r.status ?? -1, ms: Date.now() - t0 };
+  const ok = r.status === 0;
+  console.log(`${ok ? '✅' : '❌'} ${name} exit=${r.status} (${results[name].ms} ms) · ${cmd}`);
+  if (process.env.SDD_VERBOSE === '1') console.log(out.trimEnd());
+  if (!ok) {
+    failed = true;
+    mkdirSync(logsDir, { recursive: true });
+    const log = join(logsDir, `${name.replace(/[^\w.-]/g, '_')}.log`);
+    writeFileSync(log, `$ ${cmd}\nexit ${r.status}\n\n${out}`);
+    if (process.env.SDD_VERBOSE !== '1') {
+      if (lines.length > RED_LINES) console.log(`   … ${lines.length - RED_LINES} líneas antes; salida completa en ${log}`);
+      console.log(lines.slice(-RED_LINES).join('\n'));
+    }
+    console.log(`   salida completa: ${log}`);
+  }
 }
 const schemaAfter = snapshotSchemaFiles(root);
 for (const rel of SCHEMA_GUARD_FILES) {
@@ -154,7 +170,7 @@ const receipt = {
 mkdirSync(receiptDir, { recursive: true });
 writeFileSync(receiptPath, JSON.stringify(receipt, null, 2) + '\n');
 
-// 4) Bloque de evidencia para pegar en el checklist de sdd-verify.
+// 4) Bloque de evidencia para pegar en el checklist de la verificación (skill `verificacion`).
 console.log('\n=== RECIBO SDD ===');
 console.log(`tree ${tree}`);
 console.log(`head ${head ?? '(sin HEAD)'}`);
