@@ -17,6 +17,7 @@ import type { AdminMirrorVariant, AdminProviderAccount } from "../data/admin-pro
 import type { ProviderSyncRun } from "../data/provider-sync-runs";
 import type { ProviderRequestSummary } from "../data/provider-requests";
 import { updateProviderSettingsAction } from "../actions/update-provider-settings";
+import { importAllProviderProductsAction } from "../actions/import-all-provider-products";
 
 export function formatDateTime(value: string | null): string {
   if (!value) return "—";
@@ -122,6 +123,26 @@ export function AccountCard({
       } else {
         onError(`${result.error.code} (ref. ${result.error.correlationId})`);
       }
+    });
+  };
+
+  const importAll = () => {
+    startTransition(async () => {
+      const result = await importAllProviderProductsAction({ provider: account.provider });
+      if (!result.ok) {
+        onError(`${result.error.code} (ref. ${result.error.correlationId})`);
+        return;
+      }
+      const { productsCreated, variantsCreated, variantsExisting, categoriesCreated, skipped } = result.data;
+      const parts = [
+        `Productos nuevos: ${productsCreated}`,
+        `variantes nuevas: ${variantsCreated}`,
+      ];
+      if (variantsExisting > 0) parts.push(`variantes agregadas a productos existentes: ${variantsExisting}`);
+      if (categoriesCreated > 0) parts.push(`categorías ocultas creadas: ${categoriesCreated}`);
+      if (skipped.length > 0) parts.push(`omitidos: ${skipped.length}`);
+      onDone(`Traer todos: ${parts.join(" · ")}.`);
+      router.refresh();
     });
   };
 
@@ -256,7 +277,28 @@ export function AccountCard({
         >
           {account.enabled ? "Deshabilitar" : "Habilitar"}
         </button>
+        <button
+          type="button"
+          className={ADMIN_CTA_CLASS}
+          disabled={pending || !account.enabled || account.runningSync}
+          onClick={importAll}
+          data-testid="provider-import-all"
+          title={
+            !account.enabled
+              ? "Habilitá el proveedor para traer sus productos"
+              : account.runningSync
+                ? "Esperá a que termine el sync en curso"
+                : "Importa todos los ítems válidos no vinculados del espejo; no pisa ediciones del admin"
+          }
+        >
+          Traer todos los productos
+        </button>
       </div>
+      <p className="text-xs text-muted">
+        «Traer todos los productos» importa los ítems válidos no vinculados: los productos nuevos nacen
+        ocultos y marcados como nuevos; las variantes nuevas de un producto existente nacen deshabilitadas;
+        las categorías nuevas del proveedor se crean ocultas.
+      </p>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="min-w-0">

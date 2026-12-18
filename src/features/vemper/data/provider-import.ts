@@ -146,6 +146,8 @@ export type ImportedVariantInput = {
   inputSchema: unknown;
   /** Margen (%) que se copia a los 4 slots `derived`. */
   marginPct: string;
+  /** `is_enabled` de la variante; por defecto `true` (import manual/auto-import). */
+  isEnabled?: boolean;
 };
 
 /**
@@ -165,13 +167,21 @@ export async function insertImportedVariant(
         price_reseller_bob_mode, price_reseller_bob_amount, price_reseller_bob_margin_pct,
         price_reseller_usd_mode, price_reseller_usd_amount, price_reseller_usd_margin_pct)
      VALUES ($1, $2, 'provider_code', $3, 'commission', 0,
-             $4::numeric, 'USD', $5::jsonb, true,
+             $4::numeric, 'USD', $5::jsonb, $7::boolean,
              'derived', NULL, $6,
              'derived', NULL, $6,
              'derived', NULL, $6,
              'derived', NULL, $6)
      RETURNING id`,
-    [input.productId, input.name, input.providerVariantId, input.cost, JSON.stringify(input.inputSchema), input.marginPct],
+    [
+      input.productId,
+      input.name,
+      input.providerVariantId,
+      input.cost,
+      JSON.stringify(input.inputSchema),
+      input.marginPct,
+      input.isEnabled ?? true,
+    ],
   );
   const id = result.rows[0]?.id;
   if (!id) throw new Error("import de variante sin id");

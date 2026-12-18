@@ -1,0 +1,368 @@
+/**
+ * F6 — «Traer todos los productos»: import masivo sin selección ni categoría
+ * local, no-pisado de ediciones del admin, categorías locales ocultas,
+ * reutilización por slug/nombre y variante nueva de producto existente
+ * deshabilitada. Gated sin BD de test (`hasDb`).
+ */
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, test } from "node:test";
+import type { Pool } from "pg";
+import {
+  ensureSchemaOnce,
+  isHappyPathAvailable,
+  openHarnessPool,
+  resolveTestDatabaseUrl,
+} from "../../scripts/pg-test-harness.mjs";
+import { importAllProviderProducts } from "../../src/features/vemper/application/import-all-provider-products.ts";
+import { importProviderProducts } from "../../src/features/vemper/application/import-provider-products.ts";
+import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
+import type { SessionDTO } from "../../src/lib/session/types.ts";
+
+const hasDb = isHappyPathAvailable();
+let sharedPool: Pool | null = null;
+
+async function db(): Promise<Pool> {
+  if (!sharedPool) {
+    const url = resolveTestDatabaseUrl();
+    assert.ok(url);
+    ensureSchemaOnce(url);
+    sharedPool = await openHarnessPool(url);
+  }
+  return sharedPool;
+}
+
+after(async () => {
+  if (sharedPool) await sharedPool.end();
+});
+
+let adminId = "";
+async function adminDeps(): Promise<AdminDeps> {
+  const c = await db();
+  if (!adminId) {
+    adminId = randomUUID();
+    await c.query(`INSERT INTO users (id, email, password_hash, role) VALUES ($1, $2, 'x', 'admin')`, [
+      adminId,
+      `all_${adminId.slice(0, 8)}@test.local`,
+    ]);
+  }
+  const session: SessionDTO = {
+    userId: adminId,
+    email: `all_${adminId.slice(0, 8)}@test.local`,
+    role: "admin",
+    emailVerified: true,
+  } as SessionDTO;
+  return {
+    getSession: async () => session,
+    getIp: async () => "127.0.0.1",
+    pool: c,
+    invalidate: () => undefined,
+    securitySink: () => undefined,
+  };
+}
+
+function newProvider(): string {
+  return `vall_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
+}
+
+async function seedAccount(c: Pool, provider: string): Promise<void> {
+  await c.query(
+    `INSERT INTO provider_accounts
+       (provider, display_name, enabled, cost_currency, balance_amount, low_balance_threshold,
+        sync_interval_minutes, stale_after_intervals)
+     VALUES ($1, $1, true, 'USD', 100, 5, 30, 3)`,
+    [provider],
+  );
+}
+
+type MirrorSeed = {
+  externalPriceId: string;
+  externalProductId?: string | null;
+  title?: string | null;
+  name?: string | null;
+  cost?: string;
+  stock?: number | null;
+  validationStatus?: "valid" | "invalid" | "pending";
+  isActive?: boolean;
+  missingSince?: string | null;
+  categoryExternalIds?: string[];
+  additionalFields?: Record<string, unknown>;
+  raw?: Record<string, unknown>;
+};
+
+async function seedMirror(c: Pool, provider: string, seed: MirrorSeed): Promise<string> {
+  const result = await c.query<{ id: string }>(
+    `INSERT INTO provider_variants
+       (provider, external_price_id, external_product_id, external_title, external_name, cost, stock,
+        is_active, missing_since, validation_status, validation_reasons, category_external_ids,
+        additional_fields, raw)
+     VALUES ($1, $2, $3, $4, $5, $6::numeric, $7, $8, $9, $10, '[]'::jsonb, $11, $12::jsonb, $13::jsonb)
+     RETURNING id`,
+    [
+      provider,
+      seed.externalPriceId,
+      seed.externalProductId ?? null,
+      seed.title ?? "Free Fire 210 Diamonds",
+      seed.name ?? "Free Fire 210",
+      seed.cost ?? "1.9000",
+      seed.stock ?? 10,
+      seed.isActive ?? true,
+      seed.missingSince ?? null,
+      seed.validationStatus ?? "valid",
+      seed.categoryExternalIds ?? [],
+      JSON.stringify(seed.additionalFields ?? { player_id: { required: true } }),
+      JSON.stringify(seed.raw ?? { product: { description: "desc", redeem: "canje" } }),
+    ],
+  );
+  return result.rows[0].id;
+}
+
+async function seedProviderCategory(
+  c: Pool,
+  provider: string,
+  externalId: string,
+  name: string,
+  slug: string,
+): Promise<void> {
+  await c.query(
+    `INSERT INTO provider_categories (provider, external_id, name, slug, state, product_count)
+     VALUES ($1, $2, $3, $4, true, 0)`,
+    [provider, externalId, name, slug],
+  );
+}
+
+async function cleanup(c: Pool, provider: string): Promise<void> {
+  const products = await c.query<{ product_id: string }>(
+    `SELECT DISTINCT v.product_id FROM product_variants v
+     JOIN provider_variants pv ON pv.id = v.provider_variant_id WHERE pv.provider = $1`,
+    [provider],
+  );
+  await c.query(
+    `DELETE FROM product_variants v USING provider_variants pv
+     WHERE v.provider_variant_id = pv.id AND pv.provider = $1`,
+    [provider],
+  );
+  for (const row of products.rows) {
+    await c.query(`DELETE FROM products WHERE id = $1`, [row.product_id]);
+  }
+  await c.query(`DELETE FROM provider_categories WHERE provider = $1`, [provider]);
+  await c.query(`DELETE FROM provider_variants WHERE provider = $1`, [provider]);
+  await c.query(`DELETE FROM provider_accounts WHERE provider = $1`, [provider]);
+}
+
+test("F6: trae todos los válidos no vinculados, crea categoría local oculta y producto oculto con is_new", { skip: !hasDb }, async () => {
+  const provider = newProvider();
+  const c = await db();
+  try {
+    await seedAccount(c, provider);
+    await seedProviderCategory(c, provider, "cat-1", `Juegos ${provider}`, `juegos-${provider}`);
+    await seedMirror(c, provider, {
+      externalPriceId: "price-1",
+      externalProductId: "prod-1",
+      categoryExternalIds: ["cat-1"],
+    });
+
+    const result = await importAllProviderProducts(await adminDeps(), { provider });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    if (!result.ok) return;
+    assert.equal(result.data.productsCreated, 1);
+    assert.equal(result.data.variantsCreated, 1);
+    assert.equal(result.data.categoriesCreated, 1);
+    assert.equal(result.data.skipped.length, 0);
+
+    const product = await c.query<{ status: string; is_new: boolean; category_id: string; title: string }>(
+      `SELECT p.status, p.is_new, p.category_id, p.title
+         FROM products p JOIN product_variants v ON v.product_id = p.id
+         JOIN provider_variants pv ON pv.id = v.provider_variant_id
+        WHERE pv.provider = $1 AND pv.external_price_id = 'price-1'`,
+      [provider],
+    );
+    assert.equal(product.rows[0].status, "hidden");
+    assert.equal(product.rows[0].is_new, true);
+
+    const category = await c.query<{ status: string; name: string; slug: string }>(
+      `SELECT status, name, slug FROM categories WHERE id = $1`,
+      [product.rows[0].category_id],
+    );
+    assert.equal(category.rows[0].status, "hidden");
+    assert.equal(category.rows[0].name, `Juegos ${provider}`);
+    assert.equal(category.rows[0].slug, `juegos-${provider.replace(/_/g, "-")}`);
+
+    const variant = await c.query<{ is_enabled: boolean; cost_amount: string; fulfillment_type: string }>(
+      `SELECT v.is_enabled, v.cost_amount, v.fulfillment_type
+         FROM product_variants v JOIN provider_variants pv ON pv.id = v.provider_variant_id
+        WHERE pv.provider = $1 AND pv.external_price_id = 'price-1'`,
+      [provider],
+    );
+    assert.equal(variant.rows[0].is_enabled, true);
+    assert.equal(Number(variant.rows[0].cost_amount), 1.9);
+    assert.equal(variant.rows[0].fulfillment_type, "provider_code");
+  } finally {
+    await cleanup(c, provider);
+  }
+});
+
+test("F6: categoría existente se reutiliza por slug o nombre sin duplicar", { skip: !hasDb }, async () => {
+  const provider = newProvider();
+  const c = await db();
+  try {
+    await seedAccount(c, provider);
+    const existing = await c.query<{ id: string }>(
+      `INSERT INTO categories (name, slug, status) VALUES ($1, $2, 'active') RETURNING id`,
+      [`Gaming ${provider}`, `gaming-${provider}`],
+    );
+    await seedProviderCategory(c, provider, "cat-1", "Gaming", `gaming-${provider}`);
+    await seedMirror(c, provider, {
+      externalPriceId: "price-1",
+      externalProductId: "prod-1",
+      categoryExternalIds: ["cat-1"],
+    });
+
+    const result = await importAllProviderProducts(await adminDeps(), { provider });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    if (!result.ok) return;
+    assert.equal(result.data.categoriesCreated, 0);
+
+    const linked = await c.query<{ category_id: string }>(
+      `SELECT p.category_id FROM products p JOIN product_variants v ON v.product_id = p.id
+       JOIN provider_variants pv ON pv.id = v.provider_variant_id WHERE pv.provider = $1`,
+      [provider],
+    );
+    assert.equal(linked.rows[0].category_id, existing.rows[0].id);
+
+    const count = await c.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM categories WHERE deleted_at IS NULL AND slug = $1`,
+      [`gaming-${provider}`],
+    );
+    assert.equal(count.rows[0].count, "1");
+  } finally {
+    await cleanup(c, provider);
+  }
+});
+
+test("F6: no pisa ediciones del admin; variante nueva de producto existente nace deshabilitada y propaga costo", { skip: !hasDb }, async () => {
+  const provider = newProvider();
+  const c = await db();
+  try {
+    await seedAccount(c, provider);
+    const categoryId = (
+      await c.query<{ id: string }>(
+        `INSERT INTO categories (name, slug, status) VALUES ($1, $2, 'active') RETURNING id`,
+        [`Cat ${provider}`, `cat-${provider}`],
+      )
+    ).rows[0].id;
+    await seedMirror(c, provider, { externalPriceId: "price-1", externalProductId: "prod-1", cost: "1.9000" });
+    const first = await importProviderProducts(await adminDeps(), {
+      provider,
+      categoryId,
+      externalPriceIds: ["price-1"],
+    });
+    assert.equal(first.ok, true, JSON.stringify(first));
+    if (!first.ok) return;
+    const { productId } = first.data.imported[0];
+
+    // El admin edita el producto y su variante: título, descripción, estado, precio manual.
+    await c.query(
+      `UPDATE products SET title = $2, description = 'editado por admin', status = 'active', is_new = false
+        WHERE id = $1`,
+      [productId, `Título Admin ${provider}`],
+    );
+    await c.query(
+      `UPDATE product_variants
+          SET price_client_usd_mode = 'manual', price_client_usd_amount = 9.99
+        WHERE product_id = $1`,
+      [productId],
+    );
+
+    // Nuevo ítem del mismo producto del proveedor + cambio de costo en el espejo.
+    await seedMirror(c, provider, {
+      externalPriceId: "price-2",
+      externalProductId: "prod-1",
+      name: "Free Fire 420",
+      title: "Free Fire 420 Diamonds",
+      cost: "2.5000",
+    });
+    await c.query(
+      `UPDATE provider_variants SET cost = 3.0000 WHERE provider = $1 AND external_price_id = 'price-1'`,
+      [provider],
+    );
+
+    const second = await importAllProviderProducts(await adminDeps(), { provider });
+    assert.equal(second.ok, true, JSON.stringify(second));
+    if (!second.ok) return;
+    assert.equal(second.data.productsCreated, 0);
+    assert.equal(second.data.variantsExisting, 1);
+    assert.equal(second.data.costsUpdated, 1);
+    assert.deepEqual(second.data.skipped, [{ externalPriceId: "price-1", reason: "ALREADY_LINKED" }]);
+
+    // Producto: el admin manda (no-pisado).
+    const product = await c.query<{ title: string; description: string; status: string; is_new: boolean }>(
+      `SELECT title, description, status, is_new FROM products WHERE id = $1`,
+      [productId],
+    );
+    assert.equal(product.rows[0].title, `Título Admin ${provider}`);
+    assert.equal(product.rows[0].description, "editado por admin");
+    assert.equal(product.rows[0].status, "active");
+    assert.equal(product.rows[0].is_new, false);
+
+    // Variante existente: conserva el precio manual; solo se actualiza el costo del espejo.
+    const existingVariant = await c.query<{
+      price_client_usd_mode: string;
+      price_client_usd_amount: string;
+      cost_amount: string;
+    }>(
+      `SELECT v.price_client_usd_mode, v.price_client_usd_amount, v.cost_amount
+         FROM product_variants v JOIN provider_variants pv ON pv.id = v.provider_variant_id
+        WHERE pv.provider = $1 AND pv.external_price_id = 'price-1'`,
+      [provider],
+    );
+    assert.equal(existingVariant.rows[0].price_client_usd_mode, "manual");
+    assert.equal(Number(existingVariant.rows[0].price_client_usd_amount), 9.99);
+    assert.equal(Number(existingVariant.rows[0].cost_amount), 3);
+
+    // Variante nueva del producto existente: deshabilitada y con stock espejado visible.
+    const newVariant = await c.query<{ is_enabled: boolean; stock: number | null }>(
+      `SELECT v.is_enabled, pv.stock
+         FROM product_variants v JOIN provider_variants pv ON pv.id = v.provider_variant_id
+        WHERE pv.provider = $1 AND pv.external_price_id = 'price-2'`,
+      [provider],
+    );
+    assert.equal(newVariant.rows[0].is_enabled, false);
+    assert.equal(newVariant.rows[0].stock, 10);
+
+    // Segunda corrida: idempotente (todo vinculado, no duplica).
+    const third = await importAllProviderProducts(await adminDeps(), { provider });
+    assert.equal(third.ok, true, JSON.stringify(third));
+    if (!third.ok) return;
+    assert.equal(third.data.productsCreated, 0);
+    assert.equal(third.data.variantsCreated, 0);
+    assert.equal(third.data.variantsExisting, 0);
+    assert.equal(third.data.skipped.length, 2);
+  } finally {
+    await cleanup(c, provider);
+  }
+});
+
+test("F6: ítems inválidos, inactivos, faltantes o pendientes se omiten con motivo", { skip: !hasDb }, async () => {
+  const provider = newProvider();
+  const c = await db();
+  try {
+    await seedAccount(c, provider);
+    await seedMirror(c, provider, { externalPriceId: "bad-1", validationStatus: "invalid" });
+    await seedMirror(c, provider, { externalPriceId: "off-1", isActive: false });
+    await seedMirror(c, provider, { externalPriceId: "miss-1", missingSince: "2026-12-01T00:00:00.000Z" });
+    await seedMirror(c, provider, { externalPriceId: "pend-1", validationStatus: "pending" });
+
+    const result = await importAllProviderProducts(await adminDeps(), { provider });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    if (!result.ok) return;
+    assert.equal(result.data.productsCreated, 0);
+    const reasons = new Map(result.data.skipped.map((row) => [row.externalPriceId, row.reason]));
+    assert.equal(reasons.get("bad-1"), "INVALID");
+    assert.equal(reasons.get("off-1"), "INACTIVE");
+    assert.equal(reasons.get("miss-1"), "MISSING");
+    assert.equal(reasons.get("pend-1"), "NOT_VALIDATED");
+  } finally {
+    await cleanup(c, provider);
+  }
+});
