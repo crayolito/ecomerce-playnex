@@ -123,9 +123,13 @@ test("detalle con ítems, pagos y referencias, sin contenido entregado", { skip:
     // AC-ORD-2: ningún campo de contenido ni de token de acceso en el DTO.
     assert.doesNotMatch(JSON.stringify(result.data), /content_enc|payload_enc|access_token_hash/);
     assert.deepEqual(Object.keys(order).sort(), [
-      "buyerType", "clientEmail", "completedAt", "createdAt", "currency", "discountTotal",
-      "expiresAt", "id", "needsAttention", "paidAt", "publicCode", "status", "subtotal", "total",
+      "buyerType", "clientEmail", "completedAt", "createdAt", "createdByAdmin", "currency",
+      "discountTotal", "expiresAt", "id", "needsAttention", "origin", "paidAt", "publicCode",
+      "status", "subtotal", "total",
     ]);
+    // Origen por defecto del checkout y sin creador admin en un pedido de tienda.
+    assert.equal(order.origin, "storefront");
+    assert.equal(order.createdByAdmin, null);
   });
 });
 

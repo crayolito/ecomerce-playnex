@@ -1,19 +1,19 @@
 -- tabla: categories
 
--- generado de db/schema.sql (última migración 0037) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0038) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.categories (
     id uuid DEFAULT uuidv7() NOT NULL,
     name text NOT NULL,
     slug text NOT NULL,
     image_public_id text,
-    description text,
-    image_url text,
     "position" integer DEFAULT 0 NOT NULL,
     status text DEFAULT 'active'::text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     deleted_at timestamp with time zone,
+    description text,
+    image_url text,
     CONSTRAINT categories_status_check CHECK ((status = ANY (ARRAY['active'::text, 'hidden'::text])))
 );
 

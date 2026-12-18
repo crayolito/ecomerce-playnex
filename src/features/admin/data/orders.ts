@@ -9,11 +9,20 @@ import type { Pool } from "pg";
 
 type DB = Pick<Pool, "query">;
 
+export type OrderOrigin = "storefront" | "admin";
+export type OrderBuyerType = "guest" | "customer" | "reseller";
+
 export type OrderListFilters = {
   status: string | null;
   needsAttention: boolean | null;
   currency: string | null;
   email: string | null;
+  buyerType: OrderBuyerType | null;
+  origin: OrderOrigin | null;
+  /** Filtro por proveedor (vemper | zonamovie): EXISTS sobre ítems → variante → provider_variants. */
+  provider: string | null;
+  /** UUID de producto o de variante: EXISTS por `product_id` o `variant_id`. */
+  productId: string | null;
 };
 
 export type OrderListRow = {
@@ -26,6 +35,8 @@ export type OrderListRow = {
   createdAt: string;
   clientEmail: string | null;
   clientAnonymized: boolean;
+  origin: string;
+  buyerType: string;
 };
 
 export type OrderCursor = { createdAt: string; id: string };
@@ -38,7 +49,9 @@ const ORDER_SELECT = `SELECT o.id::text AS "id",
        o.needs_attention AS "needsAttention",
        o.created_at::text AS "createdAt",
        COALESCE(u.email::text, o.guest_email::text) AS "clientEmail",
-       COALESCE(u.anonymized_at IS NOT NULL, false) AS "clientAnonymized"
+       COALESCE(u.anonymized_at IS NOT NULL, false) AS "clientAnonymized",
+       o.origin AS "origin",
+       o.buyer_type AS "buyerType"
   FROM orders o
   LEFT JOIN users u ON u.id = o.user_id`;
 
@@ -65,6 +78,41 @@ function filterClause(filters: OrderListFilters): { where: string; params: unkno
     params.push(filters.email);
     // Mismo parámetro para ambos lados: la búsqueda no distingue invitado de registrado.
     conditions.push(`(o.guest_email = $${params.length}::citext OR u.email = $${params.length}::citext)`);
+  }
+  if (filters.buyerType) {
+    params.push(filters.buyerType);
+    conditions.push(`o.buyer_type = $${params.length}`);
+  }
+  if (filters.origin) {
+    params.push(filters.origin);
+    conditions.push(`o.origin = $${params.length}`);
+  }
+  if (filters.productId) {
+    params.push(filters.productId);
+    const p = `$${params.length}`;
+    conditions.push(
+      `EXISTS (
+        SELECT 1
+        FROM order_items oi
+        JOIN product_variants pv ON pv.id = oi.variant_id
+        WHERE oi.order_id = o.id
+          AND (pv.product_id = ${p}::uuid OR oi.variant_id = ${p}::uuid)
+      )`,
+    );
+  }
+  if (filters.provider) {
+    params.push(filters.provider);
+    const p = `$${params.length}`;
+    conditions.push(
+      `EXISTS (
+        SELECT 1
+        FROM order_items oi
+        JOIN product_variants pv ON pv.id = oi.variant_id
+        JOIN provider_variants prv ON prv.id = pv.provider_variant_id
+        WHERE oi.order_id = o.id
+          AND prv.provider = ${p}
+      )`,
+    );
   }
   return { where: conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "", params };
 }

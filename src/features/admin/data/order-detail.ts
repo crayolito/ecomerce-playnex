@@ -26,6 +26,10 @@ export type OrderDetailRow = {
     expiresAt: string | null;
     clientEmail: string | null;
     clientAnonymized: boolean;
+    origin: string;
+    createdByAdminId: string | null;
+    createdByAdminEmail: string | null;
+    createdByAdminAnonymized: boolean;
   };
   items: {
     id: string;
@@ -66,9 +70,14 @@ export async function readOrderDetail(db: DB, orderId: string): Promise<OrderDet
             o.completed_at::text AS "completedAt",
             o.expires_at::text AS "expiresAt",
             COALESCE(u.email::text, o.guest_email::text) AS "clientEmail",
-            COALESCE(u.anonymized_at IS NOT NULL, false) AS "clientAnonymized"
+            COALESCE(u.anonymized_at IS NOT NULL, false) AS "clientAnonymized",
+            o.origin AS "origin",
+            o.created_by_admin_id::text AS "createdByAdminId",
+            admin_u.email::text AS "createdByAdminEmail",
+            COALESCE(admin_u.anonymized_at IS NOT NULL, false) AS "createdByAdminAnonymized"
        FROM orders o
        LEFT JOIN users u ON u.id = o.user_id
+       LEFT JOIN users admin_u ON admin_u.id = o.created_by_admin_id
       WHERE o.id = $1::uuid`,
     [orderId],
   );

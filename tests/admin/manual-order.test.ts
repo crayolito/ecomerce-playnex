@@ -1,0 +1,327 @@
+/**
+ * F4 — alta manual de pedidos por admin (S5). Precios de servidor (no del
+ * cliente), stock reservado, atomicidad con ítems, origen/creador y auditoría.
+ * Nivel 3: PG real, cada test en una TX con ROLLBACK.
+ */
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { after, test } from "node:test";
+import type { Pool, PoolClient } from "pg";
+import {
+  ensureSchemaOnce,
+  isHappyPathAvailable,
+  openHarnessPool,
+  resolveTestDatabaseUrl,
+  withTestTransaction,
+} from "../../scripts/pg-test-harness.mjs";
+import { createManualOrder } from "../../src/features/admin/application/create-manual-order.ts";
+import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
+import type { SessionDTO } from "../../src/lib/session/types.ts";
+
+const available = isHappyPathAvailable();
+let sharedPool: Pool | null = null;
+
+async function testPool(): Promise<Pool> {
+  if (!sharedPool) {
+    const url = resolveTestDatabaseUrl();
+    assert.ok(url);
+    ensureSchemaOnce(url);
+    sharedPool = await openHarnessPool(url);
+  }
+  return sharedPool;
+}
+
+after(async () => {
+  if (sharedPool) await sharedPool.end();
+});
+
+type TestDeps = AdminDeps & { enterRequestScope: () => Promise<void> };
+
+/** `runAdminMutation` pide un pool con connect()/query() pero SIN controlar TX acá:
+ *  cada test corre en una TX con ROLLBACK, así que el `connect()` devuelve un
+ *  cliente "sin BEGIN/COMMIT propios" (savetouch via SAVEPOINT se maneja abajo). */
+function depsFor(client: PoolClient, session: SessionDTO | null): TestDeps {
+  const txWrapper = {
+    query: (text: string, params?: unknown[]) => {
+      if (text === "BEGIN") return client.query("SAVEPOINT manual_order");
+      if (text === "COMMIT") return client.query("RELEASE SAVEPOINT manual_order");
+      if (text === "ROLLBACK") return client.query("ROLLBACK TO SAVEPOINT manual_order");
+      return client.query(text, params);
+    },
+    release: () => {},
+  };
+  return {
+    getSession: async () => session,
+    getIp: async () => "203.0.113.7",
+    getCorrelationId: async () => "corr-manual-order",
+    pool: {
+      connect: async () => txWrapper as unknown as PoolClient,
+      query: (text: string, params?: unknown[]) => client.query(text, params),
+    } as AdminDeps["pool"],
+    invalidate: () => {},
+    securitySink: () => {},
+    enterRequestScope: async () => {},
+  };
+}
+
+async function seedAdmin(c: PoolClient): Promise<SessionDTO> {
+  const userId = randomUUID();
+  await c.query(`INSERT INTO users (id, email, password_hash, role) VALUES ($1, $2, 'x', 'admin')`, [
+    userId,
+    `admin-${userId}@test.local`,
+  ]);
+  return { userId, role: "admin" };
+}
+
+async function seedUser(c: PoolClient, role: "customer" | "reseller"): Promise<{ id: string; email: string }> {
+  const id = randomUUID();
+  const email = `u-${id}@test.local`;
+  // `ck_reseller_authorized` y `ck_reseller_not_self` exigen un admin distinto como autorizador.
+  let authorizedBy: string | null = null;
+  if (role === "reseller") {
+    const adminId = randomUUID();
+    await c.query(`INSERT INTO users (id, email, password_hash, role) VALUES ($1, $2, 'x', 'admin')`, [
+      adminId,
+      `admin-${adminId}@test.local`,
+    ]);
+    authorizedBy = adminId;
+  }
+  await c.query(
+    `INSERT INTO users (id, email, password_hash, role, reseller_authorized_by, reseller_authorized_at)
+     VALUES ($1, $2, 'x', $3, $4::uuid, CASE WHEN $4::uuid IS NULL THEN NULL ELSE now() END)`,
+    [id, email, role, authorizedBy],
+  );
+  return { id, email };
+}
+
+async function seedRate(c: PoolClient): Promise<void> {
+  await c.query(
+    `INSERT INTO exchange_rates (base_currency, quote_currency, rate, note)
+     VALUES ('USD', 'BOB', '6.960000'::numeric, 'manual-order-test')`,
+  );
+}
+
+type SeedVariantInput = {
+  fulfillmentType?: "own_stock" | "manual_chat";
+  clientBob?: string;
+  resellerBob?: string;
+  stockUnits?: number;
+};
+
+/** Variante con precios de servidor; reserva una sesión reseller explícita. */
+async function seedVariant(c: PoolClient, input: SeedVariantInput = {}): Promise<string> {
+  const slug = `mo-${randomUUID().slice(0, 8)}`;
+  const product = await c.query<{ id: string }>(
+    `INSERT INTO products (title, slug, status, description) VALUES ($1, $2, 'active', 't') RETURNING id`,
+    [`P-${slug}`, slug],
+  );
+  const variant = await c.query<{ id: string }>(
+    `INSERT INTO product_variants (
+       product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
+       price_client_bob_mode, price_client_bob_amount,
+       price_reseller_bob_mode, price_reseller_bob_amount
+     ) VALUES ($1, 'v1', $2, 'fixed', '100.00', true,
+               'manual', $3, 'manual', $4)
+     RETURNING id`,
+    [
+      product.rows[0].id,
+      input.fulfillmentType ?? "own_stock",
+      input.clientBob ?? "100.00",
+      input.resellerBob ?? "90.00",
+    ],
+  );
+  const variantId = variant.rows[0].id;
+  if (input.fulfillmentType !== "manual_chat") {
+    for (let i = 0; i < (input.stockUnits ?? 2); i += 1) {
+      const payload = Buffer.from(`u-${randomUUID()}`);
+      await c.query(
+        `INSERT INTO stock_units (variant_id, payload_enc, content_hash, status) VALUES ($1, $2, $3, 'available')`,
+        [variantId, payload, createHash("sha256").update(payload).digest()],
+      );
+    }
+  }
+  return variantId;
+}
+
+test("alta manual con precios de servidor, origen admin, creador y auditoría", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    await seedRate(c);
+    const admin = await seedAdmin(c);
+    const variantId = await seedVariant(c, { clientBob: "100.00" });
+
+    const result = await createManualOrder(depsFor(c, admin), {
+      buyerType: "guest",
+      guestEmail: "manual-guest@test.local",
+      currency: "BOB",
+      status: "paid",
+      lines: [{ variantId, quantity: 2 }],
+    });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.data.origin, "admin");
+    assert.equal(result.data.total, "200.00", "total de servidor: 2 × 100.00");
+
+    const order = await c.query<{
+      origin: string;
+      created_by_admin_id: string;
+      buyer_type: string;
+      guest_email: string;
+      status: string;
+      total: string;
+      subtotal: string;
+      discount_total: string;
+      price_audience: string;
+    }>(
+      `SELECT origin, created_by_admin_id::text AS created_by_admin_id, buyer_type,
+              guest_email::text AS guest_email, status, total::text AS total,
+              subtotal::text AS subtotal, discount_total::text AS discount_total,
+              price_audience
+         FROM orders WHERE id = $1`,
+      [result.data.id],
+    );
+    const row = order.rows[0];
+    assert.ok(row);
+    assert.equal(row.origin, "admin");
+    assert.equal(row.created_by_admin_id, admin.userId);
+    assert.equal(row.buyer_type, "guest");
+    assert.equal(row.guest_email, "manual-guest@test.local");
+    assert.equal(row.status, "paid");
+    assert.equal(row.total, "200.00");
+    assert.equal(row.subtotal, "200.00");
+    assert.equal(row.discount_total, "0.00");
+    assert.equal(row.price_audience, "client");
+
+    const items = await c.query<{ unit_price: string; line_total: string; fulfillment_status: string }>(
+      `SELECT unit_price::text AS unit_price, line_total::text AS line_total, fulfillment_status
+         FROM order_items WHERE order_id = $1`,
+      [result.data.id],
+    );
+    assert.equal(items.rows[0]?.unit_price, "100.00");
+    assert.equal(items.rows[0]?.line_total, "200.00");
+
+    const audit = await c.query<{ action: string; actor_user_id: string }>(
+      `SELECT action, actor_user_id::text AS actor_user_id FROM audit_log
+        WHERE entity_id = $1 AND action = 'orders.manual_create'`,
+      [result.data.id],
+    );
+    assert.equal(audit.rows[0]?.actor_user_id, admin.userId);
+
+    const reserved = await c.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM stock_units WHERE variant_id = $1 AND status = 'reserved'`,
+      [variantId],
+    );
+    assert.equal(reserved.rows[0]?.count, "2", "reserva 2 unidades own_stock");
+  });
+});
+
+test("comprador reseller aplica precio y descuento de revendedor (audiencia reseller)", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    await seedRate(c);
+    const admin = await seedAdmin(c);
+    const reseller = await seedUser(c, "reseller");
+    await c.query(`UPDATE store_settings SET reseller_discount_pct = '10.00' WHERE id = true`);
+    const variantId = await seedVariant(c, { clientBob: "100.00", resellerBob: "90.00" });
+
+    const result = await createManualOrder(depsFor(c, admin), {
+      buyerType: "reseller",
+      userId: reseller.id,
+      currency: "BOB",
+      status: "pending_payment",
+      lines: [{ variantId, quantity: 1 }],
+    });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    // Precio reseller (90.00) con el descuento de revendedor configurado (10% → 81.00).
+    assert.equal(result.data.total, "81.00");
+
+    const order = await c.query<{ price_audience: string; buyer_type: string; user_id: string; origin: string }>(
+      `SELECT price_audience, buyer_type, user_id::text AS user_id, origin FROM orders WHERE id = $1`,
+      [result.data.id],
+    );
+    assert.equal(order.rows[0]?.price_audience, "reseller");
+    assert.equal(order.rows[0]?.buyer_type, "reseller");
+    assert.equal(order.rows[0]?.user_id, reseller.id);
+    assert.equal(order.rows[0]?.origin, "admin");
+  });
+});
+
+test("validaciones y authz: guest sin email, registrado sin userId, sin sesión y customer", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    await seedRate(c);
+    const admin = await seedAdmin(c);
+    const variantId = await seedVariant(c);
+
+    const noEmail = await createManualOrder(depsFor(c, admin), {
+      buyerType: "guest",
+      currency: "BOB",
+      lines: [{ variantId, quantity: 1 }],
+    });
+    assert.equal(noEmail.ok, false);
+
+    const noUser = await createManualOrder(depsFor(c, admin), {
+      buyerType: "customer",
+      currency: "BOB",
+      lines: [{ variantId, quantity: 1 }],
+    });
+    assert.equal(noUser.ok, false);
+
+    const noLines = await createManualOrder(depsFor(c, admin), {
+      buyerType: "guest",
+      guestEmail: "x@test.local",
+      currency: "BOB",
+      lines: [],
+    });
+    assert.equal(noLines.ok, false);
+
+    const anonymous = await createManualOrder(depsFor(c, null), {
+      buyerType: "guest",
+      guestEmail: "x@test.local",
+      currency: "BOB",
+      lines: [{ variantId, quantity: 1 }],
+    });
+    assert.equal(anonymous.ok, false);
+    if (!anonymous.ok) assert.equal(anonymous.error.code, "UNAUTHENTICATED");
+
+    const customer = await createManualOrder(depsFor(c, { userId: randomUUID(), role: "customer" }), {
+      buyerType: "guest",
+      guestEmail: "x@test.local",
+      currency: "BOB",
+      lines: [{ variantId, quantity: 1 }],
+    });
+    assert.equal(customer.ok, false);
+    if (!customer.ok) assert.equal(customer.error.code, "FORBIDDEN");
+  });
+});
+
+test("atomicidad: stock insuficiente revierte pedido, ítems y auditoría", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    await seedRate(c);
+    const admin = await seedAdmin(c);
+    const variantId = await seedVariant(c, { fulfillmentType: "own_stock", stockUnits: 1 });
+    const email = `atomic-${randomUUID().slice(0, 8)}@test.local`;
+
+    const result = await createManualOrder(depsFor(c, admin), {
+      buyerType: "guest",
+      guestEmail: email,
+      currency: "BOB",
+      lines: [{ variantId, quantity: 2 }],
+    });
+    assert.equal(result.ok, false);
+
+    const orders = await c.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM orders WHERE guest_email = $1`,
+      [email],
+    );
+    assert.equal(orders.rows[0]?.count, "0", "no queda pedido huérfano");
+    const audit = await c.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM audit_log WHERE action = 'orders.manual_create' AND correlation_id = 'corr-manual-order'`,
+    );
+    assert.equal(audit.rows[0]?.count, "0", "no queda auditoría sin pedido");
+  });
+});

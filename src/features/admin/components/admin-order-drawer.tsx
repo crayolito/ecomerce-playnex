@@ -6,6 +6,7 @@ import { toast } from "@/components/toast";
 import { clearOrderAttentionAction, getOrderAction } from "../actions/orders";
 import type { OrderDetailDTO } from "../application/get-order";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import { ORDER_BUYER_TYPE_LABEL, ORDER_ORIGIN_LABEL } from "../lib/manual-order-labels";
 import { formatOrderAmount, formatOrderDay } from "../lib/order-format";
 import { AdminDrawer } from "./admin-drawer";
 import { ConfigAlert } from "./admin-config-cards";
@@ -129,6 +130,20 @@ export function AdminOrderDrawer({ orderId, onClose, onAttentionCleared }: Order
               <dt className="text-xs font-medium uppercase tracking-wide text-muted">Fecha</dt>
               <dd className="mt-1 tabular-nums text-text">{formatOrderDay(detail.order.createdAt)}</dd>
             </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-muted">Origen</dt>
+              <dd className="mt-1 text-text">{ORDER_ORIGIN_LABEL[detail.order.origin] ?? detail.order.origin}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-muted">Comprador</dt>
+              <dd className="mt-1 text-text">{ORDER_BUYER_TYPE_LABEL[detail.order.buyerType] ?? detail.order.buyerType}</dd>
+            </div>
+            {detail.order.createdByAdmin ? (
+              <div className="sm:col-span-2">
+                <dt className="text-xs font-medium uppercase tracking-wide text-muted">Creado por admin</dt>
+                <dd className="mt-1 text-text">{detail.order.createdByAdmin.email ?? "Sin email"}</dd>
+              </div>
+            ) : null}
           </dl>
 
           <section aria-label="Ítems del pedido" className="space-y-2">

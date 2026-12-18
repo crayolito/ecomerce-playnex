@@ -8,7 +8,7 @@ import {
 } from "../data/admin-mutation";
 import { readOrderDetail } from "../data/order-detail";
 import { maskEmail } from "../../../lib/pii/mask-email";
-import type { OrderStatus } from "./list-orders";
+import type { OrderBuyerType, OrderOrigin, OrderStatus } from "./list-orders";
 
 /**
  * Detalle del pedido (AC-ORD-2/6). Allowlist: sin `deliveries.content_enc`,
@@ -21,7 +21,7 @@ export type OrderDetailDTO = {
     publicCode: string;
     status: OrderStatus;
     currency: string;
-    buyerType: string;
+    buyerType: OrderBuyerType;
     subtotal: string;
     discountTotal: string;
     total: string;
@@ -31,6 +31,8 @@ export type OrderDetailDTO = {
     completedAt: string | null;
     expiresAt: string | null;
     clientEmail: string;
+    origin: OrderOrigin;
+    createdByAdmin: { id: string; email: string | null } | null;
   };
   items: {
     id: string;
@@ -74,13 +76,28 @@ export async function getOrder(
     const row = await readOrderDetail(db, parsed.data.orderId);
     if (!row) throw new BusinessError(ORDER_NOT_FOUND);
     const { order } = row;
+
+    // Creador admin: solo email enmascarado si está anonimizado; nunca id crudo extra.
+    const createdByAdmin: OrderDetailDTO["order"]["createdByAdmin"] =
+      order.createdByAdminId !== null
+        ? {
+            id: order.createdByAdminId,
+            email:
+              order.createdByAdminEmail === null
+                ? null
+                : order.createdByAdminAnonymized
+                  ? maskEmail(order.createdByAdminEmail)
+                  : order.createdByAdminEmail,
+          }
+        : null;
+
     return {
       order: {
         id: order.id,
         publicCode: order.publicCode,
         status: order.status as OrderStatus,
         currency: order.currency,
-        buyerType: order.buyerType,
+        buyerType: order.buyerType as OrderBuyerType,
         subtotal: order.subtotal,
         discountTotal: order.discountTotal,
         total: order.total,
@@ -90,6 +107,8 @@ export async function getOrder(
         completedAt: order.completedAt,
         expiresAt: order.expiresAt,
         clientEmail: order.clientAnonymized ? maskEmail(order.clientEmail ?? "") : (order.clientEmail ?? ""),
+        origin: order.origin as OrderOrigin,
+        createdByAdmin,
       },
       items: row.items,
       payments: row.payments,
