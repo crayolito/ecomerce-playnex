@@ -4,7 +4,7 @@ Objetivo: mover el panel «Pagos por confirmar» (`AdminPendingQrPanel`) de `/ad
 
 Paths: src/app/(admin)/admin/pedidos/page.tsx, src/app/(admin)/admin/configuracion/pagos/page.tsx, src/features/admin/components/admin-payment-config-view.tsx, src/features/admin/components/admin-pending-qr-panel.tsx, tests/admin/**
 
-Estado: cerrada
+Estado: abierta
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-18 sha256:4036702e2521 (sellado por agente; dev dijo: "Implement the plan as specified")
 

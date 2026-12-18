@@ -4,7 +4,7 @@ Objetivo: quitar la gestión de identidad de proveedores de `/admin/proveedores`
 
 Paths: src/features/vemper/**, tests/vemper/**
 
-Estado: cerrada
+Estado: abierta
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-18 sha256:70d3bcffbfab (sellado por agente; dev dijo: "Implement the plan as specified")
 
