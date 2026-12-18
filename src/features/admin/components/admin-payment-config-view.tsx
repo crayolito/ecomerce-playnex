@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ImageField, type CloudinaryImageValue, type ImageFieldValue, type SignUploadResult } from "@/components/admin/image-field";
@@ -43,6 +43,8 @@ import { AdminReauthModal, type ReauthProofResult } from "./admin-reauth-modal";
 export type AdminPaymentConfigViewProps = {
   config: PaymentConfigView;
   initialHistory: PaymentQrHistoryPage | null;
+  /** Cola «Pagos por confirmar» (QR BOB), cargada en Suspense desde la página. */
+  pendingQr?: ReactNode;
 };
 
 type ActionOutcome<T> = { ok: true; data: T } | ActionErrorShape;
@@ -116,7 +118,7 @@ async function digestUploadedImage(value: CloudinaryImageValue): Promise<{ sha25
  * El proof de re-auth vive sólo en memoria (ref) y se consume en cada action;
  * nunca se guarda en storage, DOM oculto ni logs.
  */
-export function AdminPaymentConfigView({ config, initialHistory }: AdminPaymentConfigViewProps) {
+export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: AdminPaymentConfigViewProps) {
   const router = useRouter();
   const qrUploadId = useId();
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
@@ -417,6 +419,8 @@ export function AdminPaymentConfigView({ config, initialHistory }: AdminPaymentC
           Credenciales de pasarela enmascaradas y versionado del QR de pago. Cada cambio requiere confirmar tu contraseña.
         </p>
       </header>
+
+      {pendingQr}
 
       <div className="flex flex-col gap-2 rounded-xl border border-surface bg-surface p-4 text-sm text-text">
         <p>Agregar un método nuevo requiere desarrollo.</p>
