@@ -4,7 +4,7 @@ Objetivo: barrido visual de todas las pantallas de `src/app/(admin)/admin/**` pa
 
 Paths: src/app/(admin)/admin/**, src/features/admin/components/**, src/features/admin/lib/admin-ui.ts, src/features/chat/components/admin-conversations-list.tsx, src/features/vemper/components/**
 
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-18 sha256:6985a22042f5 (sellado por agente; dev dijo: "Implement the plan as specified")
 

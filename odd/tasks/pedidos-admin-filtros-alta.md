@@ -3,7 +3,7 @@
 Objetivo: corregir el layout de `/admin/pedidos`, agregar filtros por proveedor/producto/comprador/origen, registrar origen del pedido y alta manual por admin (migración 0038), e integrar entregas manuales dentro de Pedidos. Branch: `feat/pedidos-admin-filtros-alta`. Runner: `npm run test:admin-suite` + `test:entrega` + `test:migrations`.
 
 Paths: src/app/(admin)/admin/pedidos/**, src/features/admin/application/list-orders.ts, src/features/admin/application/get-order.ts, src/features/admin/application/create-manual-order.ts, src/features/admin/data/orders.ts, src/features/admin/data/order-detail.ts, src/features/admin/data/manual-order.ts, src/features/admin/actions/orders.ts, src/features/admin/components/admin-orders-table.tsx, src/features/admin/components/admin-order-drawer.tsx, src/features/admin/components/admin-manual-order-modal.tsx, src/features/admin/components/admin-entregas-view.tsx, src/features/admin/components/admin-sidebar.tsx, db/migrations/0038_pedidos_origen_alta_manual.sql, db/schema.sql, .cursor/skills/database/schema/**, tests/admin/**
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-18 sha256:be3651962da6 (sellado por agente; dev dijo: "Implement the plan as specified")
 

@@ -3,7 +3,7 @@
 Objetivo: barra utility configurable desde admin (apagada por default); centrar texto BOB en el header. Branch: `feat/storefront-header-barra-moneda`. Runner: `npm run test:home-editable` + `test:storefront`.
 
 Paths: src/features/shop-home/components/header-utility-bar.tsx, src/features/shop-home/components/store-header.tsx, data/home-editable.types.ts, data/home-editable.ts, src/features/admin/components/admin-home-header-editor.tsx, src/features/admin/data/home-schemas.ts, src/features/shop-home/**, tests/home-editable/**, tests/storefront/**, src/app/(shop)/layout.tsx, scripts/seed-home-editable.mts
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-17 sha256:ffeaad18544a (sellado por agente; dev dijo: "Implement the plan as specified")
 

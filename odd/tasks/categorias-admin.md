@@ -3,7 +3,7 @@
 Objetivo: sección `/admin/categorias` con CRUD de categorías (descripción + imagen por subida Cloudinary o URL). Branch: `feat/categorias-admin`. Runner: `npm run test:admin` + `test:migrations` + `test:catalogo`.
 
 Paths: src/app/(admin)/admin/categorias/**, src/features/admin/components/admin-categories-view.tsx, src/features/admin/components/admin-category-manager.tsx, src/features/admin/components/admin-products-view.tsx, src/features/admin/components/admin-sidebar.tsx, src/features/admin/components/admin-nav-icons.tsx, src/features/admin/data/catalog-schemas.ts, src/features/admin/data/catalog-admin-ops.ts, db/migrations/0036_categorias_descripcion_imagen.sql, db/schema.sql, .cursor/skills/database/schema/**, tests/admin/**
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-17 sha256:3349b020d0e7 (sellado por agente; dev dijo: "Implement the plan as specified")
 

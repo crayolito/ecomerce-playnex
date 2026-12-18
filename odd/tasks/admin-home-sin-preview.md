@@ -3,7 +3,7 @@
 Objetivo: en `/admin/home` quitar Vista previa (botón y panel) e Historial; detectar cambios sin guardar estilo Shopify (Descartar / Guardar); mejorar el layout en el espacio liberado. Branch: `feat/admin-home-sin-preview`. Entrega: commit de unidad. Runner: `npm run test:home-editable`.
 
 Paths: src/features/admin/components/admin-home-view.tsx, src/features/admin/components/admin-home-history.tsx, src/features/admin/components/admin-home-preview.tsx, src/features/admin/components/admin-unsaved-changes-guard.tsx, src/features/admin/hooks/use-unsaved-changes-guard.ts, src/app/(admin)/admin/home/preview/**, src/app/(preview)/admin-preview/home/**, src/features/admin/data/home-preview-route.ts, src/features/shop-home/data/home-preview.ts, tests/home-editable/**
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-17 sha256:6af6a659cb53 (sellado por agente; dev dijo: "Implement the plan as specified")
 

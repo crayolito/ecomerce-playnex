@@ -3,7 +3,7 @@
 Objetivo: quitar verificación de correo del registro (auto-login a `/`); cliente/revendedor post-login a `/`; admin a `/admin`; quitar +591 duplicado y anteponer dial code. Branch: `feat/auth-registro-login-telefono`. Runner: `npm run test:cuenta` + `test:acceso`.
 
 Paths: src/features/auth-pages/**, src/features/cuenta/application/register-user.ts, src/app/(auth)/register/**, src/app/(auth)/login/**, tests/cuenta/**, odd/tasks/login-destino-por-rol.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-17 sha256:8adfc780001f (sellado por agente; dev dijo: "Implement the plan as specified")
 

@@ -3,7 +3,7 @@
 Objetivo: confirmación al descartar cambios del drawer de producto; stock_quantity por variante; integrar inventario de códigos en el detalle de producto. Branch: `feat/productos-admin-ventana-stock`. Runner: `npm run test:admin` + `test:catalogo` + `test:checkout` focal.
 
 Paths: src/features/admin/components/admin-product-drawer.tsx, src/features/admin/components/admin-product-variants.tsx, src/features/admin/components/admin-drawer.tsx, src/features/admin/components/admin-product-table.tsx, src/features/admin/components/admin-products-view.tsx, src/features/admin/components/admin-inventory-view.tsx, src/features/admin/components/admin-sidebar.tsx, src/features/admin/hooks/use-unsaved-changes-guard.ts, src/features/admin/components/admin-unsaved-changes-guard.tsx, src/features/admin/data/catalog-schemas.ts, src/features/admin/data/catalog-admin-ops.ts, src/features/admin/lib/admin-product-draft.ts, src/features/admin/actions/variant-actions.ts, db/migrations/0037_variante_stock_numerico.sql, db/schema.sql, .cursor/skills/database/schema/**, tests/admin/**
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 291ae5bf
 Aprobado por dev: 2026-12-18 sha256:5ce9475f7c00 (sellado por agente; dev dijo: "Implement the plan as specified")
 
