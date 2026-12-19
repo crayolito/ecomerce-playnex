@@ -5,7 +5,7 @@ Repository file: `odd/tasks/fulfillment-manual-pools.md`
 Objective: definir y entregar pools de cuentas/códigos y recargas manuales con captura validada, reserva de stock y entrega reflejada en pedido/chat. Branch: `feat/fulfillment-manual-pools`. Delivery: `ask-on-risk`. Runner: `npm run sdd:verify`, `npm run test:admin`, `npm run test:catalogo`, `npm run test:checkout`, `npm run test:entrega`, `npm run test:order-confirmation`, `npm run test:storefront`, `npm run test:migrations`, `npm run typecheck`, `npm run lint`, `npm run sdd:arch`.
 
 Paths: db/migrations/0041_*.sql, db/schema.sql, .cursor/skills/database/schema/**, src/features/admin/**, src/features/entrega/**, src/features/checkout/**, src/features/product-detail/**, src/features/order-confirmation/**, src/features/chat/**, src/app/api/orders/**, tests/admin/**, tests/catalogo/**, tests/entrega/**, tests/checkout/**, tests/product-detail/**, tests/paginas/product-description-render.test.ts, tests/order-confirmation/**, tests/chat/**, tests/ops/tick-budget.test.ts, odd/tasks/fulfillment-manual-pools.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-19 sha256:eca61289eaa9 (sellado por agente; dev dijo: "Sí, apruebo S1–S6 y autorizo T1 sin backups ni QA/producción")
 
@@ -23,7 +23,7 @@ Aprobado por dev: 2026-12-19 sha256:eca61289eaa9 (sellado por agente; dev dijo: 
 - **T1 — S1, S4, S6; inline; implementation and verification complete; commit: `1b2c37c`; Risk: items 1 and 3 (schema/persisted fulfillment model and consumed catalog contract).** Diseñar el modelo aprobado y la migración aditiva, actualizar esquema/índice, conservar compatibilidad. Rollback: revertir el commit de T1; la migración no borra ni transforma datos existentes. Production is confirmed at `0038`; do not apply migrations in production.
 - **T2 — S2, S4, S5; inline; complete; commit: `48805ab`; Risk: items 1, 2 and 6 (encrypted credentials, stock reservation and concurrency).** Gestión/importación de pools de cuentas y códigos, estados y claim atómico; incluir recovery, autorización y pruebas concurrentes contra BD real. Rollback: revertir T2 sin borrar unidades persistidas; no hacer limpieza masiva.
 - **T3 — S3, S4, S5; inline; checkout implementation and verification complete; commits: `86b3c9d`, `af1839d`; Risk: items 1, 2, 3 and 6 (checkout input contract, validation and critical fulfillment flow).** Campos dinámicos de recarga validados en servidor y checkout sin stock finito. La referencia/confirmación de entrega se implementa en T4. Rollback: revertir T3 preservando pedidos y registros existentes.
-- **T4 — S2, S3, S5; inline; implementation and verification complete; commit: pending (this unit); Risk: items 1, 2 and 6 (delivery state, credentials and exactly-once claim).** Selección/entrega desde pedido o chat y publicación de resultado en ambas superficies; pruebas de concurrencia, seguridad y fallo parcial. Rollback: revertir T4 preservando entregas ya registradas.
+- **T4 — S2, S3, S5; inline; implementation and verification complete; commit: `5c6b0e4`; Risk: items 1, 2 and 6 (delivery state, credentials and exactly-once claim).** Selección/entrega desde pedido o chat y publicación de resultado en ambas superficies; pruebas de concurrencia, seguridad y fallo parcial. Rollback: revertir T4 preservando entregas ya registradas.
 
 ## Log
 
@@ -169,3 +169,4 @@ test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require -
 escrito /root/proyectos/ecommerce.wt/fulfillment-manual-pools/.sdd/receipt.json
 ==================
 ```
+- **L38 — F8 closed in main (2026-12-19):** merge commit `343cf0c` merges `feat/fulfillment-manual-pools` into `main`; the merged tree `b0da7c51106ff4e377cef86e1c1f0dff21cc66b6` passed `NEXT_PUBLIC_APP_URL=https://example.test npm run sdd:verify` with all 27 gates green (including `test:ops`). No backups, `.env` reads, or production/VPS mutations were performed; the accepted local-only debt remains the unverified production migration baseline through `0040` recorded in L11/L14. The feature worktree and merged branch are closed with `wt done` after this document is committed.
