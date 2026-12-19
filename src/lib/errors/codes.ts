@@ -129,6 +129,7 @@ export const PAGE_NOT_PUBLISHED = "PAGE_NOT_PUBLISHED";
 export const IMAGE_UPLOAD_NOT_CONFIGURED = "IMAGE_UPLOAD_NOT_CONFIGURED";
 export const IMAGE_TYPE_NOT_ALLOWED = "IMAGE_TYPE_NOT_ALLOWED";
 export const IMAGE_TOO_LARGE = "IMAGE_TOO_LARGE";
+export const IMAGE_DOWNLOAD_FAILED = "IMAGE_DOWNLOAD_FAILED";
 
 // Home editable (specs/home-editable): dominio del CMS de home.
 export const HOME_INVALID = "HOME_INVALID";
@@ -266,6 +267,7 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [IMAGE_UPLOAD_NOT_CONFIGURED]: 503,
   [IMAGE_TYPE_NOT_ALLOWED]: 422,
   [IMAGE_TOO_LARGE]: 422,
+  [IMAGE_DOWNLOAD_FAILED]: 422,
   [HOME_INVALID]: 422,
   [HOME_CONFLICT]: 409,
   [HOME_VERSION_NOT_FOUND]: 404,
@@ -408,6 +410,7 @@ const DEFAULT_TITLES: Record<string, string> = {
   [IMAGE_UPLOAD_NOT_CONFIGURED]: "La subida de imágenes no está configurada",
   [IMAGE_TYPE_NOT_ALLOWED]: "Tipo de imagen no permitido",
   [IMAGE_TOO_LARGE]: "La imagen supera el tamaño máximo",
+  [IMAGE_DOWNLOAD_FAILED]: "No se pudo descargar o procesar la imagen",
   [HOME_INVALID]: "El contenido del home no es válido",
   [HOME_CONFLICT]: "El borrador del home cambió en otra sesión",
   [HOME_VERSION_NOT_FOUND]: "Versión del home no encontrada",

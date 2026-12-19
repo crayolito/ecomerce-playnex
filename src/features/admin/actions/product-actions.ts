@@ -19,6 +19,10 @@ export async function setProductCoverAction(raw: unknown) {
   return catalogCommands(adminDeps()).setProductCover(raw);
 }
 
+export async function signProductCoverUploadAction(raw: unknown) {
+  return catalogCommands(adminDeps()).signProductCoverUpload(raw);
+}
+
 export async function listProductsAction(raw: unknown) {
   return catalogCommands(adminDeps()).listProducts(raw);
 }

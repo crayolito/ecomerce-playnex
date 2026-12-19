@@ -9,7 +9,7 @@ export type CloudinaryUploadConfig = {
 };
 
 export type CloudinaryUploadParams = {
-  folderSuffix: "content" | "home" | "payments";
+  folderSuffix: "content" | "home" | "payments" | "products";
   allowedFormats: string;
   maxFileSize: number;
   transformation?: string;
@@ -27,7 +27,7 @@ export type CloudinaryUploadSignature = {
   transformation?: string;
 };
 
-const ALLOWED_FOLDER_SUFFIXES: ReadonlySet<string> = new Set(["content", "home", "payments"]);
+const ALLOWED_FOLDER_SUFFIXES: ReadonlySet<string> = new Set(["content", "home", "payments", "products"]);
 const DEFAULT_UPLOAD_FOLDER = "playnexstore";
 
 function nonEmptyEnv(value: string | undefined): string | null {

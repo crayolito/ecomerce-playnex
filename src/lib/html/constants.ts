@@ -57,3 +57,4 @@ export const LEGAL_LINK_LABELS: Record<LegalPageSlugValue, "Términos" | "Privac
 export const CLOUDINARY_IMAGE_MAX_BYTES = 5_242_880;
 export const CLOUDINARY_CONTENT_FORMATS = "jpg,jpeg,png,webp,avif";
 export const CLOUDINARY_HOME_FORMATS = "jpg,jpeg,png,webp";
+export const CLOUDINARY_PRODUCT_FORMATS = "jpg,jpeg,png,webp,avif";

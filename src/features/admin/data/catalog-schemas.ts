@@ -88,13 +88,24 @@ export const productListSchema = z.strictObject({
 
 // ---- A2 productos -----------------------------------------------------------
 
+const contentTitle = z
+  .string()
+  .trim()
+  .max(120)
+  .nullable()
+  .transform((value) => (value === null || value === "" ? null : value));
+
 const productFields = {
   categoryId: uuid.nullable(),
   title: shortText(160),
   slug,
   descriptionHtml: z.string().max(PRODUCT_DESCRIPTION_HTML_MAX_BYTES).nullable(),
   requirements: longText.nullable(),
+  requirementsHtml: z.string().max(PRODUCT_DESCRIPTION_HTML_MAX_BYTES).nullable(),
+  requirementsTitle: contentTitle,
   instructions: longText.nullable(),
+  instructionsHtml: z.string().max(PRODUCT_DESCRIPTION_HTML_MAX_BYTES).nullable(),
+  instructionsTitle: contentTitle,
   isFeatured: z.boolean(),
   position,
   status,
@@ -106,7 +117,11 @@ export const productCreateSchema = z.strictObject({
   categoryId: productFields.categoryId.optional(),
   descriptionHtml: productFields.descriptionHtml.optional(),
   requirements: productFields.requirements.optional(),
+  requirementsHtml: productFields.requirementsHtml.optional(),
+  requirementsTitle: productFields.requirementsTitle.optional(),
   instructions: productFields.instructions.optional(),
+  instructionsHtml: productFields.instructionsHtml.optional(),
+  instructionsTitle: productFields.instructionsTitle.optional(),
   isFeatured: productFields.isFeatured.optional(),
   position: productFields.position.optional(),
   status: productFields.status.optional(),
@@ -119,11 +134,18 @@ export const productUpdateSchema = z.strictObject({
   categoryId: productFields.categoryId.optional(),
   descriptionHtml: productFields.descriptionHtml.optional(),
   requirements: productFields.requirements.optional(),
+  requirementsHtml: productFields.requirementsHtml.optional(),
+  requirementsTitle: productFields.requirementsTitle.optional(),
   instructions: productFields.instructions.optional(),
+  instructionsHtml: productFields.instructionsHtml.optional(),
+  instructionsTitle: productFields.instructionsTitle.optional(),
   isFeatured: productFields.isFeatured.optional(),
   position: productFields.position.optional(),
   status: productFields.status.optional(),
 });
+
+/** Firma de subida de portada de producto (carpeta products en Cloudinary). */
+export const productCoverSignSchema = z.strictObject({});
 
 /** Cover por `public_id` de Cloudinary ya subido; sin widget de upload y sin borrar imágenes. */
 export const productCoverSchema = z.strictObject({

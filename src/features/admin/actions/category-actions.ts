@@ -19,3 +19,7 @@ export async function listCategoriesAction(raw: unknown) {
   return catalogCommands(adminDeps()).listCategories(raw);
 }
 
+export async function listCategoryOptionsAction() {
+  return catalogCommands(adminDeps()).listCategoryOptions(undefined);
+}
+

@@ -139,6 +139,21 @@ async function pageOf<T extends Row>(
   return { items: rows.rows, page: clamped, pageSize: ADMIN_PAGE_SIZE, total, totalPages };
 }
 
+export type CategoryOptionDTO = { id: string; name: string };
+
+/** Todas las categorías no borradas (id, nombre) para selects/comboboxes; recorre todas las páginas. */
+export async function listCategoryOptions(db: Pick<Pool, "query">): Promise<CategoryOptionDTO[]> {
+  const options: CategoryOptionDTO[] = [];
+  let page = 1;
+  for (;;) {
+    const result = await listCategories(db, page);
+    for (const item of result.items) options.push({ id: item.id, name: item.name });
+    if (page >= result.totalPages) break;
+    page += 1;
+  }
+  return options;
+}
+
 export type CategoryRowDTO = {
   id: string;
   name: string;
@@ -176,7 +191,7 @@ export function listCategories(
 // ---------------------------------------------------------------------------
 
 const PRODUCT_COLUMNS =
-  "id, category_id, title, slug, description, description_html, requirements, instructions, is_featured, position, status";
+  "id, category_id, title, slug, description, description_html, requirements, requirements_html, requirements_title, instructions, instructions_html, instructions_title, is_featured, position, status";
 
 type ProductCreate = z.output<typeof productCreateSchema>;
 type ProductUpdate = z.output<typeof productUpdateSchema>;
@@ -189,6 +204,17 @@ function prepareDescription(raw: string | null | undefined): PreparedDescription
   if (!result.ok) throw new BusinessError(CONTENT_HTML_TOO_LARGE);
   if (result.html === "") return { description: null, descriptionHtml: null };
   return { description: htmlToPlainText(result.html, 5000), descriptionHtml: result.html };
+}
+
+type PreparedContentHtml = { html: string | null; plain: string | null };
+
+/** Requisitos/instrucciones HTML: mismo saneo y tope que la descripción; deriva texto plano. */
+function prepareContentHtml(raw: string | null | undefined): PreparedContentHtml {
+  if (raw === undefined || raw === null) return { html: null, plain: null };
+  const result = sanitizeProductDescriptionHtml(raw);
+  if (!result.ok) throw new BusinessError(CONTENT_HTML_TOO_LARGE);
+  if (result.html === "") return { html: null, plain: null };
+  return { html: result.html, plain: htmlToPlainText(result.html, 5000) };
 }
 
 /** Auditoría acotada de descripción: hash y bytes, nunca HTML ni texto completo. */
@@ -204,6 +230,30 @@ function descriptionAuditMeta(row: Row, html: string): Record<string, unknown> {
   };
 }
 
+/** Auditoría de requisitos/instrucciones: hash y bytes por campo HTML, nunca el contenido. */
+function contentAuditMeta(
+  row: Row,
+  fields: Array<[name: string, html: string | null]>,
+): Record<string, unknown> {
+  const meta: Record<string, unknown> = {
+    slug: row.slug,
+    title: row.title,
+    status: row.status,
+    requirementsTitle: typeof row.requirements_title === "string" ? row.requirements_title : null,
+    instructionsTitle: typeof row.instructions_title === "string" ? row.instructions_title : null,
+  };
+  for (const [name, html] of fields) {
+    if (html === null) {
+      meta[`${name}Sha256`] = null;
+      meta[`${name}Bytes`] = 0;
+      continue;
+    }
+    meta[`${name}Sha256`] = createHash("sha256").update(html, "utf8").digest("hex");
+    meta[`${name}Bytes`] = Buffer.byteLength(html, "utf8");
+  }
+  return meta;
+}
+
 async function assertCategoryUsable(c: PoolClient, categoryId: string | null | undefined): Promise<void> {
   if (categoryId == null) return;
   const result = await c.query(`SELECT 1 FROM categories WHERE id = $1 AND deleted_at IS NULL`, [categoryId]);
@@ -213,10 +263,17 @@ async function assertCategoryUsable(c: PoolClient, categoryId: string | null | u
 export async function createProduct(c: PoolClient, input: ProductCreate): Promise<MutationOutcome<Row>> {
   await assertCategoryUsable(c, input.categoryId);
   const prepared = prepareDescription(input.descriptionHtml);
+  const requirementsPrepared =
+    input.requirementsHtml !== undefined ? prepareContentHtml(input.requirementsHtml) : null;
+  const instructionsPrepared =
+    input.instructionsHtml !== undefined ? prepareContentHtml(input.instructionsHtml) : null;
   const result = await c.query<Row>(
     `INSERT INTO products
-       (category_id, title, slug, description, description_html, requirements, instructions, is_featured, position, status)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, false), COALESCE($9, 0), COALESCE($10, 'hidden'))
+       (category_id, title, slug, description, description_html,
+        requirements, requirements_html, requirements_title,
+        instructions, instructions_html, instructions_title,
+        is_featured, position, status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, false), COALESCE($13, 0), COALESCE($14, 'hidden'))
      RETURNING ${PRODUCT_COLUMNS}`,
     [
       input.categoryId ?? null,
@@ -224,17 +281,30 @@ export async function createProduct(c: PoolClient, input: ProductCreate): Promis
       input.slug,
       prepared.description,
       prepared.descriptionHtml,
-      input.requirements ?? null,
-      input.instructions ?? null,
+      requirementsPrepared ? requirementsPrepared.plain : (input.requirements ?? null),
+      requirementsPrepared ? requirementsPrepared.html : null,
+      input.requirementsTitle ?? null,
+      instructionsPrepared ? instructionsPrepared.plain : (input.instructions ?? null),
+      instructionsPrepared ? instructionsPrepared.html : null,
+      input.instructionsTitle ?? null,
       input.isFeatured ?? null,
       input.position ?? null,
       input.status ?? null,
     ],
   );
   const after = result.rows[0];
-  const auditAfter = input.descriptionHtml !== undefined
-    ? descriptionAuditMeta(after, prepared.descriptionHtml ?? "")
-    : after;
+  const hasNewHtml =
+    input.requirementsHtml !== undefined || input.instructionsHtml !== undefined;
+  const hasAnyHtml = input.descriptionHtml !== undefined || hasNewHtml;
+  const auditAfter = !hasAnyHtml
+    ? after
+    : hasNewHtml
+      ? contentAuditMeta(after, [
+          ["descriptionHtml", prepared.descriptionHtml],
+          ["requirementsHtml", requirementsPrepared ? requirementsPrepared.html : null],
+          ["instructionsHtml", instructionsPrepared ? instructionsPrepared.html : null],
+        ])
+      : descriptionAuditMeta(after, prepared.descriptionHtml ?? "");
   return { entityId: String(after.id), before: null, after: auditAfter, data: after };
 }
 
@@ -251,6 +321,10 @@ export async function updateProduct(c: PoolClient, input: ProductUpdate): Promis
   const before = await lockProduct(c, input.id);
   await assertCategoryUsable(c, input.categoryId);
   const prepared = input.descriptionHtml !== undefined ? prepareDescription(input.descriptionHtml) : null;
+  const requirementsPrepared =
+    input.requirementsHtml !== undefined ? prepareContentHtml(input.requirementsHtml) : null;
+  const instructionsPrepared =
+    input.instructionsHtml !== undefined ? prepareContentHtml(input.instructionsHtml) : null;
   const set = buildSet(
     [
       ["category_id", input.categoryId],
@@ -258,8 +332,12 @@ export async function updateProduct(c: PoolClient, input: ProductUpdate): Promis
       ["slug", input.slug],
       ["description", prepared ? prepared.description : undefined],
       ["description_html", prepared ? prepared.descriptionHtml : undefined],
-      ["requirements", input.requirements],
-      ["instructions", input.instructions],
+      ["requirements", requirementsPrepared ? requirementsPrepared.plain : input.requirements],
+      ["requirements_html", requirementsPrepared ? requirementsPrepared.html : undefined],
+      ["requirements_title", input.requirementsTitle],
+      ["instructions", instructionsPrepared ? instructionsPrepared.plain : input.instructions],
+      ["instructions_html", instructionsPrepared ? instructionsPrepared.html : undefined],
+      ["instructions_title", input.instructionsTitle],
       ["is_featured", input.isFeatured],
       ["position", input.position],
       ["status", input.status],
@@ -271,6 +349,27 @@ export async function updateProduct(c: PoolClient, input: ProductUpdate): Promis
     [input.id, ...set.params],
   );
   const after = result.rows[0];
+  const hasNewHtml =
+    input.requirementsHtml !== undefined || input.instructionsHtml !== undefined;
+  if (hasNewHtml) {
+    const beforeReq = typeof before.requirements_html === "string" ? before.requirements_html : null;
+    const beforeInst = typeof before.instructions_html === "string" ? before.instructions_html : null;
+    const beforeDesc = typeof before.description_html === "string" ? before.description_html : null;
+    return {
+      entityId: input.id,
+      before: contentAuditMeta(before, [
+        ["descriptionHtml", beforeDesc],
+        ["requirementsHtml", beforeReq],
+        ["instructionsHtml", beforeInst],
+      ]),
+      after: contentAuditMeta(after, [
+        ["descriptionHtml", prepared ? prepared.descriptionHtml : (typeof after.description_html === "string" ? after.description_html : null)],
+        ["requirementsHtml", requirementsPrepared ? requirementsPrepared.html : (typeof after.requirements_html === "string" ? after.requirements_html : null)],
+        ["instructionsHtml", instructionsPrepared ? instructionsPrepared.html : (typeof after.instructions_html === "string" ? after.instructions_html : null)],
+      ]),
+      data: after,
+    };
+  }
   if (prepared) {
     const beforeHtml = typeof before.description_html === "string" ? before.description_html : "";
     return {
@@ -323,7 +422,11 @@ export type ProductRowDTO = {
   description: string | null;
   descriptionHtml: string | null;
   requirements: string | null;
+  requirementsHtml: string | null;
+  requirementsTitle: string | null;
   instructions: string | null;
+  instructionsHtml: string | null;
+  instructionsTitle: string | null;
   variantCount: number;
   /** Suma de stock disponible (códigos / espejo / stock_quantity). Null si no hay variantes. */
   stockAvailable: number | null;
@@ -375,7 +478,11 @@ type ProductListRow = {
   description: string | null;
   description_html: string | null;
   requirements: string | null;
+  requirements_html: string | null;
+  requirements_title: string | null;
   instructions: string | null;
+  instructions_html: string | null;
+  instructions_title: string | null;
   variantCount: number;
   stockAvailable: number | null;
   coverPublicId: string | null;
@@ -402,7 +509,8 @@ export async function listProducts(
     `SELECT p.id, p.title, p.slug, p.status,
             p.category_id AS "categoryId", c.name AS "categoryName",
             p.is_featured AS "isFeatured", p.position,
-            p.description, p.description_html, p.requirements, p.instructions,
+            p.description, p.description_html, p.requirements, p.requirements_html, p.requirements_title,
+            p.instructions, p.instructions_html, p.instructions_title,
             (SELECT count(*)::int FROM product_variants v
               WHERE v.product_id = p.id AND v.deleted_at IS NULL) AS "variantCount",
             (SELECT CASE
@@ -449,7 +557,11 @@ export async function listProducts(
       description: row.description,
       descriptionHtml: row.description_html,
       requirements: row.requirements,
+      requirementsHtml: row.requirements_html,
+      requirementsTitle: row.requirements_title,
       instructions: row.instructions,
+      instructionsHtml: row.instructions_html,
+      instructionsTitle: row.instructions_title,
       variantCount: row.variantCount,
       stockAvailable: row.stockAvailable,
       coverSrc: row.coverPublicId
