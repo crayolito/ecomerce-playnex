@@ -1,3 +1,21 @@
+# Ronda 10.4 — auditoría completa del ecosistema Gentleman en Cursor (2026-12-19)
+
+| Hueco | Arreglo | Dónde |
+|---|---|---|
+| `.atl/skill-registry.md` no lo generaba nadie: cada delegación buscaba en Engram, no lo encontraba y avisaba | El hook de arranque lo crea o lo actualiza (si hay un `SKILL.md` más nuevo) con el comando oficial `gentle-ai skill-registry refresh`; sin `gentle-ai` en el PATH deja una nota (no ⚠️) y se usa la tabla de odd-kit. `.atl/` va a `.gitignore` | `hooks/session-start.mjs`, `setup.sh`, `hooks.json` (timeout 30 s) |
+| Gentleman se contradice: su orquestador dice "registro desde Engram primero" y `skill-resolver.md` / `skill-registry` (más nuevos, nov 2026) dicen "nunca una copia de Engram, el archivo del disco". Sigue así en v5.3.1 | odd-kit manda leer `.atl/skill-registry.md`; `skill-resolver.md` gana sobre ese paso de gentle-ai.mdc | `rules/odd-kit.mdc` |
+| gentle-ai.mdc busca las convenciones en `~/.cursor/skills/_shared/` o `.agent/skills/_shared/`; las tuyas están en `.cursor/skills/_shared/` | odd-kit dice dónde están | `rules/odd-kit.mdc` |
+| El modo de revisión de Gentleman (`gentle-ai review mode`) usa 5 agentes `review-*` que no están en el stack | odd-kit: no activarlo. La revisión la cubren la constitución, `auditor`, jueces `jd-*`, `verificacion` y Sonar | `rules/odd-kit.mdc` |
+| Documentación en inglés por la regla de idioma de Gentleman | Documentación para el dev (ODD, README, ADR, guías, PR) en español criollo, claro y breve. Código, comentarios, UI y tests sin cambios | `rules/odd-kit.mdc` |
+| Skills de Gentleman útiles que faltaban | `cognitive-doc-design` (documentación fácil de leer) y `skill-improver` (auditar o mejorar skills), oficiales @16285a7 sin cambios, en la tabla de odd-kit | `skills/` |
+| Restos de SDD que no vio la ronda anterior (la búsqueda falló) | `explore`/`verify` → exploración (paso 2 de ODD) / gates del recibo | `backend-reference` (SKILL + refactor-legacy), `nestjs-reference` |
+
+Revisado y bien: herramientas de Engram que nombra el stack contra el perfil `--tools=agent` (23); `mem_timeline`/`mem_delete` ya estaban marcadas como "no usar". Todas las referencias entre skills existen. Desde tu copia de Gentleman (@16285a7) a la v5.3.1 solo cambió `review-ledger-contract.md` (modo de revisión, que no usás).
+
+Tests: 116 (115 pass, 1 skip fuera de Next, 0 fail) en Linux; 39 en `hooks.test.mjs`.
+
+---
+
 # Ronda 10.3 — cierre tras la prueba final con Claude Code en Windows (2026-12-18)
 
 | Falla | Arreglo |

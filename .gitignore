@@ -56,3 +56,6 @@ reports/
 
 # Artefacto del indexador (no es fuente)
 .cursor.zip
+
+# registro de skills de Gentleman (lo regenera el hook de arranque)
+.atl/

@@ -2,7 +2,7 @@
   "version": 1,
   "hooks": {
     "sessionStart": [
-      { "command": "node .cursor/hooks/session-start.mjs", "timeout": 20 }
+      { "command": "node .cursor/hooks/session-start.mjs", "timeout": 30 }
     ],
     "subagentStart": [
       { "command": "node .cursor/hooks/subagent-start.mjs", "timeout": 10 }

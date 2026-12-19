@@ -10,7 +10,7 @@ Guarda el criterio específico de NestJS. Cargá SOLO la referencia que la tarea
 
 > **Precedencia (constitución → backend/framework):** constitución > esta skill > `backend-reference` genérico.
 > Esta skill manda en lo ESPECÍFICO del framework (el contenedor de DI, guards/pipes/interceptors/filters, estructura de módulos, ecosistema oficial, CÓMO se testea en Nest).
-> La constitución manda en POLÍTICA (QUÉ se testea, seguridad OWASP, atomicidad/Unit of Work, api-design, gates de verify) — eso NO cambia por framework.
+> La constitución manda en POLÍTICA (QUÉ se testea, seguridad OWASP, atomicidad/Unit of Work, api-design, gates del recibo) — eso NO cambia por framework.
 > Si el proyecto ya tiene un ejemplo del mismo patrón, seguí ESE, no el de la referencia.
 
 ## Principio rector de esta skill — el MENÚ, no el checklist
@@ -34,7 +34,7 @@ Ejemplo de la frontera: la regla "el caso de uso nunca recibe req/res" es de la 
 |---|---|
 | `references/estructura-modulos.md` | Estructura de carpetas (módulos por feature), encapsulación de `@Module()`, y los no-negociables día 1 (ValidationPipe, DTO≠Entity, config al boot, exception filter, pipeline de seguridad, controllers anoréxicos) |
 | `references/di-ciclo-request.md` | Inyección de dependencias (tokens, providers, scopes), y el ciclo del request como cadena: guards → pipes → interceptors → exception filters. Incluye el mapa "regla de la constitución → mecanismo Nest" |
-| `references/escalado-capas.md` | Decidir CUÁNTA arquitectura: service directo vs repositorio vs clean/hexagonal, según dolor real. CQRS/Event Sourcing/microservicios. Señales de sobreingeniería. **El gating de complejidad lo evalúa `explore`, no el tamaño** |
+| `references/escalado-capas.md` | Decidir CUÁNTA arquitectura: service directo vs repositorio vs clean/hexagonal, según dolor real. CQRS/Event Sourcing/microservicios. Señales de sobreingeniería. **El gating de complejidad lo evalúa la exploración (paso 2 de ODD), no el tamaño** |
 | `references/ecosistema.md` | Elegir un paquete oficial (`@nestjs/config`, `swagger`, `throttler`, `schedule`, `bullmq`, `cache-manager`, Terminus), módulos dinámicos (`forRoot/forFeature`), multi-transporte (GraphQL/gRPC/WS), Fastify adapter |
 | `references/produccion.md` | Operar en prod: logging estructurado, health checks, migraciones versionadas (nunca `synchronize: true`), graceful shutdown, versionado de API |
 | `references/testing-nest.md` | CÓMO se testea EN Nest (`Test.createTestingModule`, `overrideProvider`, supertest e2e, Vitest). El QUÉ es obligatorio lo define la constitución → Testing |

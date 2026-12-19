@@ -1,6 +1,6 @@
 # Referencia: Refactor e intervención de legacy riesgoso
 
-> Opt-in. Se carga cuando `explore` marcó la tarea como refactor/intervención de legacy de riesgo medio/alto.
+> Opt-in. Se carga cuando la exploración (paso 2 de ODD) marcó la tarea como refactor/intervención de legacy de riesgo medio/alto.
 > Ejemplos agnósticos. Traducí al stack del proyecto.
 > Regla madre (constitución): no se refactoriza por fealdad. El gatillo es el costo actual.
 
@@ -34,7 +34,7 @@ class NewBadooService    implements BadooService:   # crece acá, por partes
 La implementación nueva vive JUNTO a la vieja. Vas desviando un pedacito de las llamadas a la nueva, la hacés crecer, retirás la vieja por partes. El contrato queda estable → el resto del sistema nunca se rompe. Podés tardar meses con el sistema andando todo el tiempo.
 
 ### 4. Tranching — 1 flujo = 1 PR = 1 unidad de rollback
-Usá los flujos conectados que detectó `explore` para cortar. Cada incremento toca un flujo, se revisa solo, se revierte solo. Nunca un PR gigante irrevisable.
+Usá los flujos conectados que detectó la exploración (paso 2 de ODD, CodeGraph `impact`) para cortar. Cada incremento toca un flujo, se revisa solo, se revierte solo. Nunca un PR gigante irrevisable.
 
 ### 5. Orden — valor alto / riesgo bajo primero
 Arrancá por un pedazo chico para montar el arnés de tests y agarrar confianza. El monstruo va al final, cuando ya tenés red.

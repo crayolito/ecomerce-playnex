@@ -45,5 +45,11 @@ Una línea y el prompt listo: `Retomá odd/tasks/<feature>.md desde <Tn>. Leé y
 | Cron, poll, cola, job recurrente | `backend-reference/references/jobs-scheduling.md` |
 | Revisión de código generado por IA | `anti-slop/SKILL.md` |
 | Verificar alto riesgo o cerrar zona sensible | `verificacion/SKILL.md` |
+| Escribir documentación que lee el dev | `cognitive-doc-design/SKILL.md` |
+| Auditar o mejorar una skill | `skill-improver/SKILL.md` |
+
+**Documentación para el dev** (documento ODD, README, ADR, guías, descripción de PR): en español criollo, claro y breve; la respuesta primero, después el detalle. Pisa el "artifacts in English" de gentle-ai.mdc solo para esto: código, comentarios, UI y tests no cambian.
+
+**Registro de skills de Gentleman:** leé `.atl/skill-registry.md` (lo crea y actualiza el hook de arranque), no una copia de Engram: manda `_shared/skill-resolver.md` sobre el paso 1 de "Orchestrator skill resolution" de gentle-ai.mdc. Si no está, usá esta tabla. Las convenciones `_shared/` están en `.cursor/skills/_shared/`. No actives `gentle-ai review mode`: sus agentes `review-*` no están en este stack.
 
 Precedencia: constitución > skill de framework > referencia base. Cerrá cada tarea con `📚 Referencias cargadas: [lista]` (o `ninguna`).

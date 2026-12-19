@@ -81,7 +81,7 @@ function runSession(cwd, env = {}, input = '{"session_id":"s1"}') {
   const r = spawnSync(process.execPath, [SESSION], {
     cwd, input, encoding: 'utf8',
     // 30 s por defecto: con la máquina cargada el binario falso puede tardar más de los 8 s reales.
-    env: { ...process.env, CURSOR_PROJECT_DIR: '', WORKSPACE_FOLDER_PATHS: '', SDD_HOOK_TIMEOUT_MS: '30000', ...env },
+    env: { ...process.env, CURSOR_PROJECT_DIR: '', WORKSPACE_FOLDER_PATHS: '', SDD_HOOK_TIMEOUT_MS: '30000', SDD_GENTLE_AI_BIN: '', ...env },
   });
   assert.equal(r.status, 0, 'el hook de arranque nunca sale con error');
   const out = JSON.parse(r.stdout);
@@ -339,7 +339,7 @@ test('recibo: gate verde = 1 línea; gate rojo = log completo en .sdd/logs + col
     cpSync(KIT, join(dir, '.cursor'), { recursive: true });
     const ruidoso = `node -e "for(let i=0;i<40;i++)console.log('ok '+i)"`;
     // El nombre del test fallido sale al PRINCIPIO de 300 líneas: con una cola corta se perdería.
-    const rojo = `node -e "console.log('not ok 1 - checkout cobra dos veces (tests/pagos.test.ts:42)');for(let i=0;i<300;i++)console.log('detalle '+i);process.exitCode=1"`;
+    const rojo = `node -e "console.log('not ok 1 - checkout cobra dos veces (tests/pagos.test.ts:42)');for(let i=0;i<300;i++)console.log('detalle '+i);process.exit(1)"`;
     writeFileSync(join(dir, '.cursor', 'sdd.receipt.json'), JSON.stringify({
       gates: { verde1: ruidoso, verde2: ruidoso, rojo }, gatesSensibles: {}, budget: { maxLines: 100000, mode: 'warn' },
     }));
@@ -479,4 +479,67 @@ test('bucle: tsc --pretty con dos errores distintos y el mismo resumen → NO es
 
 test('referencias de branch-pr: la skill issue-creation existe', () => {
   assert.ok(existsSync(join(KIT, 'skills', 'issue-creation', 'SKILL.md')));
+});
+
+// ---------- Ronda 10.4: registro de skills de Gentleman (.atl/skill-registry.md) ----------
+import { utimesSync } from 'node:fs';
+const GENTLE_OK = `const fs=require('fs'),p=require('path');const a=process.argv.slice(2);const cwd=a[a.indexOf('--cwd')+1];fs.mkdirSync(p.join(cwd,'.atl'),{recursive:true});fs.writeFileSync(p.join(cwd,'.atl','skill-registry.md'),'# Skill Registry\\n');console.log('regenerated');`;
+function conSkill(dir) {
+  mkdirSync(join(dir, '.cursor', 'skills', 'database'), { recursive: true });
+  writeFileSync(join(dir, '.cursor', 'skills', 'database', 'SKILL.md'), '---\nname: database\n---\n');
+}
+
+test('registro: no existe y gentle-ai está → lo regenera con el comando oficial', () => {
+  const dir = repo(); conSkill(dir);
+  try {
+    const bin = fakeBin(join(dir, 'bin'), 'gentle-ai', GENTLE_OK.replace(/^/, "const require=(await import('node:module')).createRequire(import.meta.url);"));
+    const ctx = runSession(dir, { SDD_GENTLE_AI_BIN: bin });
+    assert.match(ctx, /Registro de skills regenerado \(no existía\)/);
+    assert.ok(existsSync(join(dir, '.atl', 'skill-registry.md')));
+    assert.doesNotMatch(ctx, /⚠️ STACK/);
+  } finally { rm(dir); }
+});
+
+test('registro: existe y está al día → no corre nada', () => {
+  const dir = repo(); conSkill(dir);
+  try {
+    mkdirSync(join(dir, '.atl')); writeFileSync(join(dir, '.atl', 'skill-registry.md'), 'x');
+    const ctx = runSession(dir, { SDD_GENTLE_AI_BIN: join(dir, 'bin', 'no-hay') });
+    assert.match(ctx, /Registro de skills al día/);
+  } finally { rm(dir); }
+});
+
+test('registro: una skill más nueva que el registro → lo regenera', () => {
+  const dir = repo(); conSkill(dir);
+  try {
+    mkdirSync(join(dir, '.atl')); const f = join(dir, '.atl', 'skill-registry.md'); writeFileSync(f, 'viejo');
+    const viejo = new Date(Date.now() - 3600 * 1000); utimesSync(f, viejo, viejo);
+    const bin = fakeBin(join(dir, 'bin'), 'gentle-ai', GENTLE_OK.replace(/^/, "const require=(await import('node:module')).createRequire(import.meta.url);"));
+    const ctx = runSession(dir, { SDD_GENTLE_AI_BIN: bin });
+    assert.match(ctx, /regenerado \(desactualizado/);
+  } finally { rm(dir); }
+});
+
+test('registro: sin gentle-ai o si el comando falla → nota (no ⚠️ ni orden de parar), usar la tabla de odd-kit', () => {
+  const dir = repo(); conSkill(dir);
+  try {
+    const sin = runSession(dir);
+    assert.match(sin, /no encuentro `gentle-ai`/);
+    assert.match(sin, /tabla de odd-kit/);
+    assert.doesNotMatch(sin, /⚠️ STACK/);
+    const malo = fakeBin(join(dir, 'bin'), 'gentle-ai', "console.error('unknown command skill-registry');process.exit(2);");
+    const ctx = runSession(dir, { SDD_GENTLE_AI_BIN: malo });
+    assert.match(ctx, /skill-registry refresh` falló \(unknown command skill-registry\)/);
+    assert.doesNotMatch(ctx, /⚠️ STACK/);
+  } finally { rm(dir); }
+});
+
+test('skills de Gentleman: las que nombra el stack existen; las 2 nuevas están', () => {
+  for (const s of ['branch-pr', 'chained-pr', 'work-unit-commits', 'judgment-day', 'skill-registry', 'issue-creation', 'cognitive-doc-design', 'skill-improver']) {
+    assert.ok(existsSync(join(KIT, 'skills', s, 'SKILL.md')), s);
+  }
+  for (const f of ['skill-resolver.md', 'engram-convention.md', 'persistence-contract.md', 'verify-method.md', 'review-ledger-contract.md']) {
+    assert.ok(existsSync(join(KIT, 'skills', '_shared', f)), f);
+  }
+  assert.ok(existsSync(join(KIT, 'skills', 'skill-improver', 'references', 'skill-style-guide.md')));
 });

@@ -18,7 +18,7 @@ Solo guarda el criterio detallado con ejemplos. Cargá SOLO la referencia que la
 | `references/api-design.md` | Endpoints, rutas, respuestas, códigos HTTP, paginación, idempotencia, versionado |
 | `references/error-handling.md` | Manejo de errores del lado servidor: familias, jerarquía de clases, handler global, timeout/retry/breaker. **El FORMATO de la respuesta de error NO vive acá** — es contrato transversal: `.cursor/skills/error-contract/SKILL.md` |
 | `references/security.md` | Autenticación, autorización, input, datos sensibles, endpoints públicos — **NO es opt-in: aplica siempre** |
-| `references/refactor-legacy.md` | Refactor o intervención de legacy de riesgo medio/alto — caracterización, seam, strangler, tranching. **Se carga cuando `explore` marcó riesgo medio/alto.** |
+| `references/refactor-legacy.md` | Refactor o intervención de legacy de riesgo medio/alto — caracterización, seam, strangler, tranching. **Se carga cuando la exploración (paso 2 de ODD) marcó riesgo medio/alto.** |
 | `references/logging.md` | Logging/observabilidad — **solo si el dev lo pidió** (opt-in). El logging de eventos de seguridad NO entra acá: va en `security.md` y es siempre. |
-| `references/jobs-scheduling.md` | Cron, polls, colas, workers: ¿hace falta cron o es reacción a un cambio?, dónde corre (in-process vs proceso aparte), límite de CPU en host compartido, escalera por escala. **Se carga cuando explore marca "recurrente"** |
+| `references/jobs-scheduling.md` | Cron, polls, colas, workers: ¿hace falta cron o es reacción a un cambio?, dónde corre (in-process vs proceso aparte), límite de CPU en host compartido, escalera por escala. **Se carga cuando la exploración (paso 2 de ODD) marca "recurrente"** |
 | `references/testing.md` | Tests — **obligatorio en implementación nueva** (constitución → Testing: happy path + recovery en camino crítico). En refactor sin cambio de spec: tests de caracterización (ver `refactor-legacy.md`). |

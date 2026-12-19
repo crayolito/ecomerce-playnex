@@ -10,10 +10,6 @@
 
 Soft-delete: `products`, `product_variants`, `categories`, `users`. Allowlist DELETE app: `product_images`, `jobs`, `provider_requests`. Detalle histórico en git; no inventar política distinta a `schema.sql`.
 
-Append-only: `page_versions` tiene trigger `trg_page_versions_append_only` (`0031`): `DELETE` siempre rechazado; drafts editables; `published` solo puede pasar a `archived` sin otros cambios; `archived` es inmutable; columnas de identidad (`id`, `page_id`, `version`, `created_by`, `created_at`, `schema_version`, `restored_from_version`) nunca cambian.
-
-ACL endurecido: `schema_migrations` sin `UPDATE` para roles app (`0032`; `INSERT` aún otorgado, deuda). Default ACL de `public` para tablas/secuencias futuras del rol migrador (`0033`): solo `SELECT, INSERT, UPDATE` en tablas y `USAGE, SELECT` en secuencias; sin `DELETE`/`TRUNCATE` por defecto.
-
 ## Runtime de bases
 
 Política de entornos: **`.cursor/skills/database/runtime/topology.md` → sección Entornos de datos**.

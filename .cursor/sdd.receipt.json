@@ -6,7 +6,7 @@
     "lint": "npm run lint",
     "arch": "node .cursor/scripts/sdd/arch-guard.mjs src",
     "unit": "npm run test:unit",
-    "sdd-self-test": "node --test .cursor/scripts/sdd/*.test.mjs"
+    "sdd-self-test": "node .cursor/scripts/sdd/kit-self-test.mjs"
   },
   "gatesSensibles": {
     "build": "npm run build",
@@ -28,13 +28,12 @@
     "test:home-editable": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:home-editable\"",
     "test:migrations": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:migrations\"",
     "test:catalogo": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:catalogo\"",
-    "test:pg-isolation": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:pg-isolation\"",
-    "test:observabilidad-db": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:observabilidad-db\""
+    "test:pg-isolation": "node scripts/pg-test-preflight.mjs --require --run \"npm run test:pg-isolation\""
   },
   "budget": {
     "maxLines": 400,
     "mode": "warn",
     "maxMinutes": 15,
-    "_maxMinutes": "5 gates rápidos en cada unidad. gatesSensibles: 16 con BD real/build, solo cuando la unidad toca zona sensible. Medido 9m49s (2026-12-08) + build ~20 s frío/~7 s caliente (B-5). Si se supera 15 min, mover las suites a un gate test:db aparte (documento en odd/tasks/)."
+    "_maxMinutes": "5 gates rápidos en cada unidad. gatesSensibles: 20 con BD real/build, solo cuando la unidad toca zona sensible. Medido 9m49s (2026-12-08) + build ~20 s frío/~7 s caliente (B-5). Si se supera 15 min, mover las suites a un gate test:db aparte (documento en odd/tasks/)."
   }
 }

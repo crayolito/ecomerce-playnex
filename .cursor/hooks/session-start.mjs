@@ -12,7 +12,7 @@
 // Nunca rompe la sesión: ante cualquier error emite un aviso y sale 0.
 // Salida (stdout): { "additional_context": "<texto>" } — campo documentado de sessionStart.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -91,6 +91,42 @@ function engramProjectFromConfig(root) {
   catch { return null; }
 }
 
+// Fecha de modificación más nueva entre los SKILL.md del proyecto (para saber si el registro quedó viejo).
+function ultimaSkill(root) {
+  let max = 0;
+  const base = join(root, '.cursor', 'skills');
+  const recorrer = (dir, nivel) => {
+    if (nivel > 3) return;
+    let items = [];
+    try { items = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const it of items) {
+      const p = join(dir, it.name);
+      if (it.isDirectory()) recorrer(p, nivel + 1);
+      else if (it.name === 'SKILL.md') { try { max = Math.max(max, statSync(p).mtimeMs); } catch { /* sigue */ } }
+    }
+  };
+  recorrer(base, 0);
+  return max;
+}
+
+export function registroDeSkills(root) {
+  const file = join(root, '.atl', 'skill-registry.md');
+  let mtime = 0;
+  try { mtime = statSync(file).mtimeMs; } catch { /* no existe */ }
+  if (mtime && mtime >= ultimaSkill(root)) return { estado: 'Registro de skills al día' };
+  const motivo = mtime ? 'desactualizado (hay skills más nuevas)' : 'no existía';
+  // SDD_GENTLE_AI_BIN: solo para tests ("" = no instalado). En uso normal se busca en el PATH.
+  const forzado = process.env.SDD_GENTLE_AI_BIN;
+  const bin = forzado === undefined ? findBinary('gentle-ai', root) : forzado && existsSync(forzado) ? forzado : null;
+  if (!bin) {
+    return { nota: `Registro de skills (.atl/skill-registry.md) ${motivo} y no encuentro \`gentle-ai\` en el PATH para regenerarlo. Elegí las skills con la tabla de odd-kit.mdc y pasá sus rutas igual.` };
+  }
+  const r = runBinary(bin, ['skill-registry', 'refresh', '--cwd', root], root);
+  if (r.status === 0 && existsSync(file)) return { estado: `Registro de skills regenerado (${motivo})` };
+  const err = `${r.stdout || ''}\n${r.stderr || ''}`.trim().split('\n').filter(Boolean).slice(-2).join(' | ');
+  return { nota: `Registro de skills ${motivo}: \`gentle-ai skill-registry refresh\` falló${err ? ` (${err})` : ''}. Elegí las skills con la tabla de odd-kit.mdc.` };
+}
+
 export function main() {
   const root = projectRoot();
   const avisos = [];
@@ -152,6 +188,14 @@ export function main() {
     avisos.push('CodeGraph no está en `.cursor/mcp.json`.');
   }
 
+  // --- Registro de skills de Gentleman (.atl/skill-registry.md) ---
+  // Nadie lo generaba: sin él, cada delegación busca en Engram, no lo encuentra y avisa. Lo crea o lo
+  // actualiza el comando oficial `gentle-ai skill-registry refresh` (nunca un índice hecho a mano).
+  const notas = [];
+  const reg = registroDeSkills(root);
+  if (reg.estado) estado.push(reg.estado);
+  if (reg.nota) notas.push(reg.nota);
+
   const partes = ['## Arranque del stack (hook sessionStart)'];
   if (estado.length) partes.push(estado.join(' · '));
   if (avisos.length) {
@@ -160,6 +204,7 @@ export function main() {
       '\nRegla (engram.mdc / codegraph.mdc): intentá repararlo UNA vez; si no se puede, PARÁ y preguntale al dev si sigue sin eso. Decíselo en tu primera respuesta.',
     );
   }
+  if (notas.length) partes.push(notas.map((n) => `ℹ️ ${n}`).join('\n'));
   if (memoria) {
     partes.push('### ENGRAM — contexto inicial (ya equivale a `mem_context`: no lo vuelvas a llamar salvo tras compactación)\n' + memoria);
   }

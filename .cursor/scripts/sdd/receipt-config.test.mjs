@@ -13,10 +13,10 @@ const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 const gates = receipt.gates ?? {};
 const gatesSensibles = receipt.gatesSensibles ?? {};
 
-test("recibo: 27 gates repartidos (6 rápidos + 21 sensibles — ronda 8 agrega schema-index a gates; hardening-observabilidad agrega test:observabilidad-db) con preflight --require en los gates de suite/BD", () => {
-  assert.equal(Object.keys(gates).length + Object.keys(gatesSensibles).length, 27);
+test("recibo: 26 gates repartidos (6 rápidos + 20 sensibles — ronda 8 agrega schema-index a gates) con preflight --require en los gates de suite/BD", () => {
+  assert.equal(Object.keys(gates).length + Object.keys(gatesSensibles).length, 26);
   assert.equal(Object.keys(gates).length, 6);
-  assert.equal(Object.keys(gatesSensibles).length, 21);
+  assert.equal(Object.keys(gatesSensibles).length, 20);
   // Los rápidos: typecheck, lint, arch, unit, sdd-self-test. Nada de BD, build ni Docker.
   for (const cmd of Object.values(gates)) {
     assert.doesNotMatch(cmd, /pg-test-preflight|npm run build|pg-test-db\.integration|run-theme-tests|run-cuenta-tests/, `un gate rápido corre cosas de BD/build/Docker: ${cmd}`);
@@ -40,10 +40,6 @@ test("recibo: 27 gates repartidos (6 rápidos + 21 sensibles — ronda 8 agrega 
   assert.equal(
     gatesSensibles["test:pg-isolation"],
     'node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"',
-  );
-  assert.equal(
-    gatesSensibles["test:observabilidad-db"],
-    'node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"',
   );
   assert.equal(gatesSensibles["build"], "npm run build");
 });
