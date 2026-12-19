@@ -754,8 +754,8 @@ function slotEntries(slots: Partial<Record<SlotKey, SlotInput>> | undefined): Ar
   return entries;
 }
 
-function validatedInputSchema(raw: unknown): string {
-  const parsed = parseInputSchema(raw);
+function validatedInputSchema(raw: unknown, allowNumber = false): string {
+  const parsed = parseInputSchema(raw, { allowNumber });
   if (!parsed.ok) throw new BusinessError(INPUT_SCHEMA_INVALID);
   return JSON.stringify(parsed.fields);
 }
@@ -818,9 +818,11 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
     fulfillment_type: string;
     provider_variant_id: string | null;
     provider: string | null;
+    manual_fulfillment_type: string | null;
   }>(
-    `SELECT v.fulfillment_type, v.provider_variant_id, pv.provider
+    `SELECT v.fulfillment_type, v.provider_variant_id, pv.provider, p.manual_fulfillment_type
        FROM product_variants v
+       JOIN products p ON p.id = v.product_id
        LEFT JOIN provider_variants pv ON pv.id = v.provider_variant_id
       WHERE v.id = $1 AND v.deleted_at IS NULL
       FOR UPDATE OF v`,
@@ -829,7 +831,13 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
   const current = locked.rows[0];
   if (!current) throw new BusinessError(VARIANT_NOT_FOUND);
   const isProvider = current.provider_variant_id !== null || current.fulfillment_type.startsWith("provider_");
-  const inputSchema = input.inputSchema === undefined ? undefined : validatedInputSchema(input.inputSchema);
+  const inputSchema =
+    input.inputSchema === undefined
+      ? undefined
+      : validatedInputSchema(
+          input.inputSchema,
+          current.manual_fulfillment_type === "manual_topup",
+        );
   // El proveedor sigue siendo dueño del costo, moneda y stock; el catálogo administra lo visible.
   if (isProvider) {
     const forbidden =
@@ -844,6 +852,13 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
   if (
     input.stockQuantity !== undefined &&
     current.fulfillment_type !== "manual_chat"
+  ) {
+    throw new BusinessError(VARIANT_POLICY_VIOLATION);
+  }
+  if (
+    current.manual_fulfillment_type === "manual_topup" &&
+    input.stockQuantity !== undefined &&
+    input.stockQuantity !== null
   ) {
     throw new BusinessError(VARIANT_POLICY_VIOLATION);
   }
@@ -923,14 +938,15 @@ type VariantListRow = {
   availableUnits: number | null;
   providerStock: number | null;
   inputSchema: unknown;
+  manualFulfillmentType: string | null;
   updatedAt: string;
 } & Record<`${SlotKeyDTO}Mode`, string | null> &
   Record<`${SlotKeyDTO}Amount`, string | null> &
   Record<`${SlotKeyDTO}Margin`, string | null>;
 
 /** Lectura tolerante del jsonb: un input_schema inválido se muestra vacío y se reescribe al guardar. */
-function listInputSchema(raw: unknown): InputSchemaFieldV1[] {
-  const parsed = parseInputSchema(raw);
+function listInputSchema(raw: unknown, allowNumber: boolean): InputSchemaFieldV1[] {
+  const parsed = parseInputSchema(raw, { allowNumber });
   return parsed.ok ? parsed.fields : [];
 }
 
@@ -968,6 +984,7 @@ export async function listVariants(
         WHERE su.variant_id = v.id AND su.status = 'available') AS "availableUnits"`,
     `pv.stock AS "providerStock"`,
     `v.input_schema AS "inputSchema"`,
+    `p.manual_fulfillment_type AS "manualFulfillmentType"`,
     ...Object.entries(SLOT_COLUMNS).flatMap(([key, prefix]) => [
       `v.${prefix}_mode AS "${key}Mode"`,
       `v.${prefix}_amount::text AS "${key}Amount"`,
@@ -978,6 +995,7 @@ export async function listVariants(
   const result = await db.query<VariantListRow>(
     `SELECT ${columns}
      FROM product_variants v
+     JOIN products p ON p.id = v.product_id
      LEFT JOIN provider_variants pv ON pv.id = v.provider_variant_id
      WHERE v.product_id = $1 AND v.deleted_at IS NULL
      ORDER BY v.position, v.created_at, v.id`,
@@ -1005,7 +1023,10 @@ export async function listVariants(
         resellerBob: slotDTO(row, "resellerBob"),
         resellerUsd: slotDTO(row, "resellerUsd"),
       },
-      inputSchema: listInputSchema(row.inputSchema),
+      inputSchema: listInputSchema(
+        row.inputSchema,
+        row.manualFulfillmentType === "manual_topup",
+      ),
       updatedAt: row.updatedAt,
     };
   });

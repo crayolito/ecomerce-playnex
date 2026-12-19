@@ -100,6 +100,12 @@ test("input_schema v1: válido pasa; claves duplicadas, campos extra, tipos o ex
   assert.equal(parsed.ok, true);
   if (parsed.ok) assert.equal(parsed.fields[0].type, "text");
 
+  const numeric = [{ key: "amount", label: "Monto", required: true, type: "number" }];
+  assert.equal(parseInputSchema(numeric).ok, false);
+  const manualTopup = parseInputSchema(numeric, { allowNumber: true });
+  assert.equal(manualTopup.ok, true);
+  if (manualTopup.ok) assert.equal(manualTopup.fields[0].type, "number");
+
   assert.equal(parseInputSchema([]).ok, true);
   const invalid: unknown[] = [
     null,
@@ -201,6 +207,7 @@ async function seedCategory(
 }
 
 type ProductSeed = {
+  manualFulfillmentType?: "account_pool" | "code_pool" | "manual_topup" | null;
   categoryId?: string | null;
   status?: "active" | "hidden";
   deleted?: boolean;
@@ -221,8 +228,9 @@ async function seedProduct(c: PoolClient, seed: ProductSeed = {}): Promise<{ id:
   const key = uniq();
   const slug = `prod-${key}`;
   const product = await c.query<{ id: string }>(
-    `INSERT INTO products (category_id, title, slug, description, status, is_featured, position, deleted_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8::boolean THEN now() END) RETURNING id`,
+    `INSERT INTO products (
+       category_id, title, slug, description, status, is_featured, position, deleted_at, manual_fulfillment_type
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8::boolean THEN now() END, $9) RETURNING id`,
     [
       seed.categoryId ?? null,
       seed.title ?? `Producto ${key}`,
@@ -232,6 +240,7 @@ async function seedProduct(c: PoolClient, seed: ProductSeed = {}): Promise<{ id:
       seed.featured ?? false,
       seed.position ?? 0,
       seed.deleted ?? false,
+      seed.manualFulfillmentType ?? null,
     ],
   );
   const variantIds: string[] = [];
@@ -428,8 +437,10 @@ test("PDP: solo productos visibles con ≥1 variante habilitada; solo variantes 
 test("PDP: input_schema válido se mapea a campos; inválido deja requiredFields=null (variante no vendible)", async (t) => {
   await inTx(t, async (c) => {
     const product = await seedProduct(c, {
+      manualFulfillmentType: "manual_topup",
       variants: [
         { name: "Con campos", inputSchema: [{ key: "uid", label: "ID", required: true, placeholder: "123" }] },
+        { name: "Con número", inputSchema: [{ key: "amount", label: "Monto", required: true, type: "number" }] },
         { name: "Sin campos", inputSchema: [] },
         { name: "Roto", inputSchema: [{ key: "BAD KEY", label: "x", required: true }] },
       ],
@@ -440,8 +451,20 @@ test("PDP: input_schema válido se mapea a campos; inválido deja requiredFields
     assert.deepEqual(byName.get("Con campos")!.requiredFields, [
       { id: "uid", label: "ID", required: true, inputType: "text", placeholder: "123" },
     ]);
+    assert.deepEqual(byName.get("Con número")!.requiredFields, [
+      { id: "amount", label: "Monto", required: true, inputType: "number" },
+    ]);
     assert.deepEqual(byName.get("Sin campos")!.requiredFields, []);
     assert.equal(byName.get("Roto")!.requiredFields, null);
+
+    const nonManual = await seedProduct(c, {
+      variants: [
+        { name: "Número no manual", inputSchema: [{ key: "amount", label: "Monto", required: true, type: "number" }] },
+      ],
+    });
+    const nonManualShell = await queryProductShell(c, nonManual.slug, undefined);
+    assert.ok(nonManualShell);
+    assert.equal(nonManualShell.shell.variants[0].requiredFields, null);
   });
 });
 

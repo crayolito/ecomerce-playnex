@@ -42,6 +42,7 @@ type ProductRow = CoverRow & {
   id: string;
   slug: string;
   title: string;
+  manual_fulfillment_type: string | null;
   description: string | null;
   description_html: string | null;
   requirements: string | null;
@@ -87,8 +88,8 @@ function normalizeOptionalTitle(value: string | null): string | null {
   return trimmed === "" ? null : trimmed;
 }
 
-function toRequiredFields(raw: unknown): RequiredField[] | null {
-  const parsed = parseInputSchema(raw);
+function toRequiredFields(raw: unknown, allowNumber: boolean): RequiredField[] | null {
+  const parsed = parseInputSchema(raw, { allowNumber });
   if (!parsed.ok) return null;
   return parsed.fields.map((field) => ({
     id: field.key,
@@ -111,7 +112,7 @@ export async function queryProductShell(
   if (!isValidSlug(slug)) return null;
 
   const product = await db.query<ProductRow>(
-    `SELECT p.id, p.slug, p.title, p.description, p.description_html, p.requirements, p.instructions,
+    `SELECT p.id, p.slug, p.title, p.manual_fulfillment_type, p.description, p.description_html, p.requirements, p.instructions,
             p.requirements_html, p.requirements_title, p.instructions_html, p.instructions_title,
             p.category_id, c.name AS category_name,
             cover.public_id, cover.version, cover.width, cover.height
@@ -159,7 +160,10 @@ export async function queryProductShell(
         id: variant.id,
         name: variant.name,
         isAvailable: variant.is_available,
-        requiredFields: toRequiredFields(variant.input_schema),
+        requiredFields: toRequiredFields(
+          variant.input_schema,
+          row.manual_fulfillment_type === "manual_topup",
+        ),
       })),
     },
   };

@@ -12,11 +12,13 @@ type AdminVariantInputFieldsProps = {
   fields: InputFieldDraft[];
   onChange: (fields: InputFieldDraft[]) => void;
   idPrefix: string;
+  allowNumber?: boolean;
   disabled?: boolean;
 };
 
 const FIELD_TYPE_OPTIONS: { value: InputFieldType; label: string }[] = [
   { value: "text", label: "Texto" },
+  { value: "number", label: "Número" },
   { value: "email", label: "Email" },
   { value: "textarea", label: "Texto largo" },
 ];
@@ -29,10 +31,14 @@ export function AdminVariantInputFields({
   fields,
   onChange,
   idPrefix,
+  allowNumber = false,
   disabled = false,
 }: AdminVariantInputFieldsProps) {
   const titleId = `${idPrefix}-input-fields-title`;
   const canAdd = !disabled && fields.length < VARIANT_INPUT_FIELDS_MAX;
+  const fieldTypeOptions = allowNumber
+    ? FIELD_TYPE_OPTIONS
+    : FIELD_TYPE_OPTIONS.filter((option) => option.value !== "number");
 
   const updateField = (index: number, patch: Partial<InputFieldDraft>) => {
     onChange(fields.map((field, i) => (i === index ? { ...field, ...patch } : field)));
@@ -124,7 +130,7 @@ export function AdminVariantInputFields({
                     disabled={disabled}
                     className={ADMIN_INPUT_CLASS}
                   >
-                    {FIELD_TYPE_OPTIONS.map((option) => (
+                    {fieldTypeOptions.map((option) => (
                       <option key={option.value} value={option.value}>
                         {option.label}
                       </option>

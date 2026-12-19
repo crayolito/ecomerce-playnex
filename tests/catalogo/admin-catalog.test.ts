@@ -721,6 +721,66 @@ test("A3: input_schema inválido → INPUT_SCHEMA_INVALID (422); válido se guar
   });
 });
 
+test("A3: campos numéricos solo se guardan en la variante manual_topup", async (t) => {
+  await withAdmin(t, async (h) => {
+    const regularProductId = await seedProduct(h);
+    const regularVariant = okData(
+      await h.commands.createVariant({
+        productId: regularProductId,
+        name: `V ${uniq()}`,
+        fulfillmentType: "own_stock",
+      }),
+    ) as { id: string };
+    const numericSchema: Array<{
+      key: string;
+      label: string;
+      required: boolean;
+      type: "number";
+    }> = [
+      { key: "amount", label: "Monto", required: true, type: "number" },
+    ];
+    assert.equal(
+      errorOf(await h.commands.updateVariant({
+        id: regularVariant.id,
+        inputSchema: numericSchema,
+      })).code,
+      INPUT_SCHEMA_INVALID,
+    );
+
+    const topupProductId = await seedProduct(h);
+    const topupVariant = okData(
+      await h.commands.createVariant({
+        productId: topupProductId,
+        name: `Topup ${uniq()}`,
+        fulfillmentType: "manual_chat",
+      }),
+    ) as { id: string };
+    await h.c.query(
+      `UPDATE products SET manual_fulfillment_type = 'manual_topup' WHERE id = $1`,
+      [topupProductId],
+    );
+    assert.equal(
+      errorOf(await h.commands.updateVariant({
+        id: topupVariant.id,
+        stockQuantity: 3,
+      })).code,
+      VARIANT_POLICY_VIOLATION,
+    );
+    const updated = okData(
+      await h.commands.updateVariant({
+        id: topupVariant.id,
+        inputSchema: numericSchema,
+      }),
+    ) as { input_schema: unknown };
+    assert.deepEqual(updated.input_schema, numericSchema);
+
+    const listed = okData(
+      await h.commands.listVariants({ productId: topupProductId }),
+    ) as Array<{ inputSchema: unknown }>;
+    assert.deepEqual(listed[0].inputSchema, numericSchema);
+  });
+});
+
 test("A3 regression: updateVariant con inputSchema escribe el jsonb de la variante, nunca el id", async (t) => {
   await withAdmin(t, async (h) => {
     const productId = await seedProduct(h);

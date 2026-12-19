@@ -13,7 +13,7 @@ export const inputSchemaFieldV1 = z.strictObject({
   key: z.string().regex(FIELD_KEY_RE),
   label: z.string().trim().min(1).max(80),
   required: z.boolean(),
-  type: z.enum(["text", "email", "textarea"]).default("text"),
+  type: z.enum(["text", "number", "email", "textarea"]).default("text"),
   placeholder: z.string().trim().max(120).optional(),
 });
 
@@ -30,7 +30,18 @@ export type ParsedInputSchema =
   | { ok: true; fields: InputSchemaFieldV1[] }
   | { ok: false };
 
-export function parseInputSchema(raw: unknown): ParsedInputSchema {
+export type ParseInputSchemaOptions = {
+  allowNumber?: boolean;
+};
+
+export function parseInputSchema(
+  raw: unknown,
+  options: ParseInputSchemaOptions = {},
+): ParsedInputSchema {
   const parsed = inputSchemaV1.safeParse(raw);
-  return parsed.success ? { ok: true, fields: parsed.data } : { ok: false };
+  if (!parsed.success) return { ok: false };
+  if (!options.allowNumber && parsed.data.some((field) => field.type === "number")) {
+    return { ok: false };
+  }
+  return { ok: true, fields: parsed.data };
 }

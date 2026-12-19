@@ -4,7 +4,7 @@ Repository file: `odd/tasks/fulfillment-manual-pools.md`
 
 Objective: definir y entregar pools de cuentas/códigos y recargas manuales con captura validada, reserva de stock y entrega reflejada en pedido/chat. Branch: `feat/fulfillment-manual-pools`. Delivery: `ask-on-risk`. Runner: `npm run sdd:verify`, `npm run test:admin`, `npm run test:catalogo`, `npm run test:checkout`, `npm run test:entrega`, `npm run test:order-confirmation`, `npm run test:storefront`, `npm run test:migrations`, `npm run typecheck`, `npm run lint`, `npm run sdd:arch`.
 
-Paths: db/migrations/0041_*.sql, db/schema.sql, .cursor/skills/database/schema/**, src/features/admin/**, src/features/entrega/**, src/features/checkout/**, src/features/product-detail/**, src/features/order-confirmation/**, src/features/chat/**, src/app/api/orders/**, tests/admin/**, tests/catalogo/**, tests/entrega/**, tests/checkout/**, tests/product-detail/**, tests/order-confirmation/**, tests/chat/**, odd/tasks/fulfillment-manual-pools.md
+Paths: db/migrations/0041_*.sql, db/schema.sql, .cursor/skills/database/schema/**, src/features/admin/**, src/features/entrega/**, src/features/checkout/**, src/features/product-detail/**, src/features/order-confirmation/**, src/features/chat/**, src/app/api/orders/**, tests/admin/**, tests/catalogo/**, tests/entrega/**, tests/checkout/**, tests/product-detail/**, tests/paginas/product-description-render.test.ts, tests/order-confirmation/**, tests/chat/**, odd/tasks/fulfillment-manual-pools.md
 Estado: abierta
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-19 sha256:eca61289eaa9 (sellado por agente; dev dijo: "Sí, apruebo S1–S6 y autorizo T1 sin backups ni QA/producción")
@@ -21,8 +21,8 @@ Aprobado por dev: 2026-12-19 sha256:eca61289eaa9 (sellado por agente; dev dijo: 
 ## Tasks
 
 - **T1 — S1, S4, S6; inline; implementation and verification complete; commit: `1b2c37c`; Risk: items 1 and 3 (schema/persisted fulfillment model and consumed catalog contract).** Diseñar el modelo aprobado y la migración aditiva, actualizar esquema/índice, conservar compatibilidad. Rollback: revertir el commit de T1; la migración no borra ni transforma datos existentes. Production is confirmed at `0038`; do not apply migrations in production.
-- **T2 — S2, S4, S5; inline; implementation complete, full SDD receipt passed, final receipt after log update and commit pending; Risk: items 1, 2 and 6 (encrypted credentials, stock reservation and concurrency).** Gestión/importación de pools de cuentas y códigos, estados y claim atómico; incluir recovery, autorización y pruebas concurrentes contra BD real. Rollback: revertir T2 sin borrar unidades persistidas; no hacer limpieza masiva.
-- **T3 — S3, S4, S5; inline; pending; commit: —; Risk: items 1, 2, 3 and 6 (checkout input contract, validation and critical fulfillment flow).** Campos dinámicos validados en servidor para recarga manual, checkout sin stock finito y registro de referencia/confirmación. Rollback: revertir T3 preservando pedidos y registros existentes.
+- **T2 — S2, S4, S5; inline; complete; commit: `48805ab`; Risk: items 1, 2 and 6 (encrypted credentials, stock reservation and concurrency).** Gestión/importación de pools de cuentas y códigos, estados y claim atómico; incluir recovery, autorización y pruebas concurrentes contra BD real. Rollback: revertir T2 sin borrar unidades persistidas; no hacer limpieza masiva.
+- **T3 — S3, S4, S5; inline; functional checks complete, independent verification pending; commit: pending; Risk: items 1, 2, 3 and 6 (checkout input contract, validation and critical fulfillment flow).** Campos dinámicos validados en servidor para recarga manual, checkout sin stock finito y registro de referencia/confirmación. Rollback: revertir T3 preservando pedidos y registros existentes.
 - **T4 — S2, S3, S5; inline; pending; commit: —; Risk: items 1, 2 and 6 (delivery state, credentials and exactly-once claim).** Selección/entrega desde pedido o chat y publicación de resultado en ambas superficies; pruebas de concurrencia, seguridad y fallo parcial. Rollback: revertir T4 preservando entregas ya registradas.
 
 ## Log
@@ -51,6 +51,48 @@ Aprobado por dev: 2026-12-19 sha256:eca61289eaa9 (sellado por agente; dev dijo: 
 === RECIBO SDD ===
 tree 96be04cc7b68b8b870a046b5e0fc9a856d8c18e4
 head 1b2c37c5246d394c8d0ae1507e61cd306f080e86
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
+escrito /root/proyectos/ecommerce.wt/fulfillment-manual-pools/.sdd/receipt.json
+==================
+```
+- **L20 — T2 close (2026-12-19):** the final `NEXT_PUBLIC_APP_URL=https://example.test npm run sdd:verify` passed all 27 gates (exit 0; final receipt tree `70f770ddcffe316ddde5de1ecba642d5316d9ce7`). Commit `48805ab` was accepted by the pre-commit gate against that receipt. The gate reported 421 staged authored lines above the 400-line guide; the change remains one coherent behavior (manual product type + importer format enforcement + shared modal guidance + regression/security tests), so it was not split artificially. No backups, production mutations, or environment-file changes.
+- **L21 — T3 start (2026-12-19):** T2 is committed as `48805ab`. T3 follows inline and sequentially under the approved S3-S5 scope; use the existing `parseInputSchema` and checkout validation path, with no production/VPS changes or backups. The bounded read-only map confirmed that the parser accepts only `text`/`email`/`textarea`, while S3 explicitly requires `text`/`number`; checkout currently persists `input_data` without validating it against `input_schema`. References: Engram #1874 (topic `fulfillment-manual-pools/t3-t4-map`) and `src/features/product-detail/lib/input-schema.ts`, `src/features/checkout/lib/create-order.ts`.
+- **L22 — T3 numeric-field validation assumption (2026-12-19):** S3 specifies numeric fields but no minimum/maximum or integer-only rule. Implement `number` as a finite decimal string with no additional range bounds; keep the existing string-valued `input_data` contract. Requiredness and field type are validated server-side against the saved schema; no client-supplied schema or price is trusted.
+- **L23 — T3 implementation and checks (2026-12-19):** enabled numeric input-schema fields only for `manual_topup`; validated schema keys, requiredness, email and finite decimal values server-side; hid finite-stock controls for top-ups and rejected finite stock through the admin command; rendered top-up fields in the storefront. RED was observed before implementation: `node .cursor/scripts/sdd/wt.mjs exec -- "node scripts/pg-test-preflight.mjs --require --run 'node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1 tests/checkout/create-order.test.ts tests/catalogo/store-catalog.test.ts'"` exited 1 on missing schema validation. GREEN: the focused catalog/admin/store/checkout command passed 65/65; after Stryker exposed missing assertions, `node .cursor/scripts/sdd/wt.mjs exec -- "node scripts/pg-test-preflight.mjs --require --run 'node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1 tests/checkout/create-order.test.ts'"` passed 8/8. `npm run typecheck` exit 0; `npm run lint` exit 0 (29 existing warnings, no errors); `ReadLints` found no edited-file diagnostics; `git diff --check` exit 0. `node .cursor/scripts/sdd/wt.mjs exec -- "npm run mutation:checkout"` passed 135/135 mutants (100%) for the configured pure checkout modules. Targeted Stryker on `create-order.ts:185-217` using `tests/checkout/create-order.test.ts`, concurrency 1, passed 50/50 mutants (100%; exit 0). The first targeted run found 16 surviving mutants; the added edge assertions killed all 16. All PostgreSQL checks used the local `playnex_s1_test` loopback slot. Independent high-risk verification and the SDD receipt remain pending. No backups, production/VPS access, or production mutations.
+- **L24 — T3 receipt correction (2026-12-19):** first `NEXT_PUBLIC_APP_URL=https://example.test npm run sdd:verify` exited 1 because `tests/paginas/product-description-render.test.ts` expected the prior product `SELECT` text and did not include `manual_fulfillment_type`; no runtime query failure occurred. Updated the assertion to require the new column while retaining the existing description-column assertions and added the test path above. Focused `node .cursor/scripts/sdd/wt.mjs exec -- "node scripts/pg-test-preflight.mjs --require --run 'node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1 tests/paginas/product-description-render.test.ts'"` passed 4/4 (exit 0); full receipt rerun pending.
+- **L25 — T3 unit size:** the staged unit totals 458 authored changed lines (425 additions, 33 deletions), including the focused edge-case tests and required SDD receipt evidence; it remains one coherent validation behavior without an artificial split.
+- **L26 — T3 first full SDD receipt (2026-12-19):** all 27 gates passed (exit 0; tree `73f08df50e0f128203a78fb5c88cdd67c96999c8`; head `48805abb4a2295f41ceeeca296decd7ca7c0f8cf`). This block is retained as evidence; rerun the receipt after recording it so the final receipt binds the updated staged tree.
+
+```text
+=== RECIBO SDD ===
+tree 73f08df50e0f128203a78fb5c88cdd67c96999c8
+head 48805abb4a2295f41ceeeca296decd7ca7c0f8cf
 schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
 typecheck: exit 0 · npm run typecheck
 lint: exit 0 · npm run lint

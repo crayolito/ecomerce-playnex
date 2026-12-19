@@ -17,6 +17,7 @@ import {
   ERROR_HTTP_STATUS,
   FX_RATE_MISSING,
   IDEMPOTENCY_CONFLICT,
+  INPUT_DATA_INVALID,
   INSUFFICIENT_STOCK,
   START_PAYMENT_FAILED,
   WALLET_NOT_FOR_GUEST,
@@ -79,27 +80,32 @@ async function seedRails(c: PoolClient): Promise<void> {
 
 async function seedProduct(
   c: PoolClient,
-  opts?: { fulfillment?: string; listPrice?: string },
+  opts?: {
+    fulfillment?: string;
+    listPrice?: string;
+    manualFulfillmentType?: string | null;
+    inputSchema?: unknown;
+  },
 ): Promise<{ productId: string; variantId: string }> {
   const slug = `chk-${randomUUID().slice(0, 8)}`;
   const product = await c.query<{ id: string }>(
-    `INSERT INTO products (title, slug, status, description)
-     VALUES ($1, $2, 'active', 't') RETURNING id`,
-    [`P-${slug}`, slug],
+    `INSERT INTO products (title, slug, status, description, manual_fulfillment_type)
+     VALUES ($1, $2, 'active', 't', $3) RETURNING id`,
+    [`P-${slug}`, slug, opts?.manualFulfillmentType ?? null],
   );
   const productId = product.rows[0].id;
   const fulfillment = opts?.fulfillment ?? "own_stock";
   const listPrice = opts?.listPrice ?? "10.00";
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (
-       product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
+       product_id, name, fulfillment_type, price_mode, list_price, is_enabled, input_schema,
        price_client_bob_mode, price_client_bob_amount,
        price_reseller_bob_mode, price_reseller_bob_amount
      ) VALUES (
-       $1, 'v1', $2, 'fixed', $3::numeric, true,
+       $1, 'v1', $2, 'fixed', $3::numeric, true, $4::jsonb,
        'manual', $3::numeric, 'manual', $3::numeric
      ) RETURNING id`,
-    [productId, fulfillment, listPrice],
+    [productId, fulfillment, listPrice, JSON.stringify(opts?.inputSchema ?? [])],
   );
   return { productId, variantId: variant.rows[0].id };
 }
@@ -143,6 +149,129 @@ test("matriz métodos: mismatch y wallet guest", () => {
   );
   assert.equal(ERROR_HTTP_STATUS[START_PAYMENT_FAILED], 502);
   assert.equal(ERROR_HTTP_STATUS[INSUFFICIENT_STOCK], 409);
+});
+
+test("manual_topup: checkout valida campos requeridos, extras y tipo numérico contra input_schema", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await seedRate(c);
+    await seedRails(c);
+    const inputSchema = [
+      { key: "player_id", label: "ID de jugador", required: true, type: "text" },
+      { key: "amount", label: "Monto", required: true, type: "number" },
+      { key: "contact_email", label: "Correo", required: false, type: "email" },
+      { key: "note", label: "Nota", required: false, type: "text" },
+    ];
+    const { variantId } = await seedProduct(c, {
+      fulfillment: "manual_chat",
+      manualFulfillmentType: "manual_topup",
+      inputSchema,
+    });
+    const deps = {
+      pool: savepointPool(c),
+      startPayment: okStartPayment,
+      captcha: { async verify() {} },
+      currencyRail: { load: loadOrderCurrencyRail },
+    };
+    const makeOrder = (inputData: Record<string, unknown>, suffix: string) =>
+      createOrder(
+        {
+          lines: [{ variantId, quantity: 1, inputData }],
+          currency: "BOB",
+          methodCode: "qr_bob",
+          guestEmail: "topup@test.local",
+          idempotencyKey: `topup-${suffix}-${randomUUID()}`,
+          session: null,
+          correlationId: randomUUID(),
+        },
+        deps,
+      );
+
+    const before = await c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM orders`,
+    );
+    await c.query(
+      `UPDATE product_variants SET input_schema = $2::jsonb WHERE id = $1`,
+      [variantId, JSON.stringify([{ key: "Bad Key", label: "ID", required: true, type: "text" }])],
+    );
+    await assert.rejects(
+      () => makeOrder({ player_id: "player-1", amount: "12.5" }, "invalid-schema"),
+      (error: unknown) =>
+        error instanceof BusinessError && error.code === INPUT_DATA_INVALID,
+    );
+    await c.query(
+      `UPDATE product_variants SET input_schema = $2::jsonb WHERE id = $1`,
+      [variantId, JSON.stringify(inputSchema)],
+    );
+    for (const invalidData of [
+      { player_id: "player-1" },
+      { player_id: "player-1", amount: "12.5", unexpected: "extra" },
+      { player_id: "player-1", amount: "twelve" },
+      { player_id: "player-1", amount: "1e309" },
+      { player_id: "player-1", amount: 12.5 },
+      { player_id: "   ", amount: "12.5" },
+      { player_id: "player-1", amount: "12.5", contact_email: "not-an-email" },
+    ]) {
+      await assert.rejects(
+        () => makeOrder(invalidData, "invalid"),
+        (error: unknown) =>
+          error instanceof BusinessError && error.code === INPUT_DATA_INVALID,
+      );
+    }
+    const afterInvalid = await c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM orders`,
+    );
+    assert.equal(afterInvalid.rows[0].n, before.rows[0].n);
+
+    const result = await makeOrder(
+      {
+        player_id: " player-1 ",
+        amount: " 12.5 ",
+        contact_email: " buyer@example.com ",
+        note: "   ",
+      },
+      "valid",
+    );
+    const item = await c.query<{ input_data: Record<string, string> }>(
+      `SELECT input_data FROM order_items WHERE order_id = $1`,
+      [result.orderId],
+    );
+    const afterFirst = await c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM orders`,
+    );
+    const secondResult = await makeOrder(
+      { player_id: "player-2", amount: "20" },
+      "valid-second",
+    );
+    const afterSecond = await c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM orders`,
+    );
+    const stockQuantity = await c.query<{ stock_quantity: number | null }>(
+      `SELECT stock_quantity FROM product_variants WHERE id = $1`,
+      [variantId],
+    );
+
+    assert.deepEqual(item.rows[0].input_data, {
+      player_id: "player-1",
+      amount: "12.5",
+      contact_email: "buyer@example.com",
+    });
+    assert.equal(result.status, "pending_payment");
+    assert.equal(before.rows[0].n + 1, afterFirst.rows[0].n);
+    assert.equal(secondResult.status, "pending_payment");
+    assert.equal(before.rows[0].n + 2, afterSecond.rows[0].n);
+    assert.equal(stockQuantity.rows[0].stock_quantity, null);
+    assert.equal(
+      (await c.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM stock_units WHERE variant_id = $1`,
+        [variantId],
+      )).rows[0].n,
+      0,
+    );
+  });
 });
 
 test("FX_RATE_MISSING pre-TX: cero escrituras orders/items/stock", async (t) => {

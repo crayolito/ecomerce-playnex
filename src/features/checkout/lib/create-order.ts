@@ -1,5 +1,6 @@
 import "server-only";
 import type { PoolClient } from "pg";
+import { z } from "zod";
 import {
   CONFIG_MISSING,
   INPUT_DATA_INVALID,
@@ -46,6 +47,9 @@ import type {
 } from "./ports";
 import { planOwnStockReservations } from "./stock-reserve-plan";
 import { reserveOwnStock } from "./stock";
+import { parseInputSchema } from "../../product-detail/lib/input-schema";
+
+const DECIMAL_INPUT_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 export type CreateOrderLineInput = {
   variantId: string;
@@ -100,6 +104,8 @@ type VariantSnap = {
   product_title: string;
   variant_name: string;
   fulfillment_type: string;
+  manual_fulfillment_type: string | null;
+  input_schema: unknown;
   cost_amount: string | null;
   cost_currency: StoreCurrency | null;
 };
@@ -148,6 +154,8 @@ async function loadVariantSnap(
             p.title AS product_title,
             v.name AS variant_name,
             v.fulfillment_type,
+            p.manual_fulfillment_type,
+            v.input_schema,
             v.cost_amount::text AS cost_amount,
             v.cost_currency AS cost_currency
      FROM product_variants v
@@ -172,6 +180,44 @@ async function loadVariantSnap(
     if (!avail.rows[0]?.ok) throw new BusinessError(VARIANT_UNAVAILABLE);
   }
   return row;
+}
+
+function validateManualTopupInputData(
+  inputData: Record<string, unknown>,
+  rawSchema: unknown,
+): Record<string, unknown> {
+  const parsedSchema = parseInputSchema(rawSchema, { allowNumber: true });
+  if (!parsedSchema.ok) throw new BusinessError(INPUT_DATA_INVALID);
+
+  const fields = new Map(parsedSchema.fields.map((field) => [field.key, field]));
+  if (Object.keys(inputData).some((key) => !fields.has(key))) {
+    throw new BusinessError(INPUT_DATA_INVALID);
+  }
+
+  const normalized: Record<string, unknown> = {};
+  for (const field of parsedSchema.fields) {
+    const rawValue = inputData[field.key];
+    if (rawValue === undefined) {
+      if (field.required) throw new BusinessError(INPUT_DATA_INVALID);
+      continue;
+    }
+    if (typeof rawValue !== "string") throw new BusinessError(INPUT_DATA_INVALID);
+
+    const value = rawValue.trim();
+    if (value === "") {
+      if (field.required) throw new BusinessError(INPUT_DATA_INVALID);
+      continue;
+    }
+    if (
+      (field.type === "email" && !z.email().safeParse(value).success) ||
+      (field.type === "number" &&
+        (!DECIMAL_INPUT_RE.test(value) || !Number.isFinite(Number(value))))
+    ) {
+      throw new BusinessError(INPUT_DATA_INVALID);
+    }
+    normalized[field.key] = value;
+  }
+  return normalized;
 }
 
 /**
@@ -305,6 +351,10 @@ export async function createOrder(
         throw new BusinessError(VALIDATION_FAILED);
       }
       const snap = await loadVariantSnap(client, line.variantId);
+      const inputData =
+        snap.manual_fulfillment_type === "manual_topup"
+          ? validateManualTopupInputData(line.inputData ?? {}, snap.input_schema)
+          : line.inputData ?? {};
       const price = await prices.resolve({
         variantId: line.variantId,
         session: input.session,
@@ -329,7 +379,7 @@ export async function createOrder(
       lines.push({
         variantId: line.variantId,
         quantity: line.quantity,
-        inputData: line.inputData ?? {},
+        inputData,
         listPrice: price.amount,
         unitPrice: unitAmount,
         lineTotal: rolled.lineTotal,

@@ -435,7 +435,14 @@ export function AdminProductVariants({
                 <option value="USD">USD</option>
               </select>
             </label>
-            {draft.fulfillmentType === "manual_chat" ? (
+            {draft.fulfillmentType === "manual_chat" && manualFulfillmentType === "manual_topup" ? (
+              <div className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+                Stock disponible
+                <span className="text-sm font-normal normal-case tracking-normal text-text">
+                  Sin límite; las recargas no consumen unidades de un pool.
+                </span>
+              </div>
+            ) : draft.fulfillmentType === "manual_chat" ? (
               <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
                 Stock disponible
                 <input
@@ -529,6 +536,7 @@ export function AdminProductVariants({
               fields={draft.inputSchema}
               onChange={(inputSchema) => setDraft((prev) => ({ ...prev, inputSchema }))}
               idPrefix={inputFieldsId}
+              allowNumber={manualFulfillmentType === "manual_topup"}
               disabled={pending}
             />
           ) : null}
