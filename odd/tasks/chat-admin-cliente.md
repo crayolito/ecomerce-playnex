@@ -3,7 +3,7 @@
 Objetivo: convertir las solicitudes de soporte en un chat real entre admin y cliente usando `messages` (texto plano 1..4000, allowlist de DTO), con autorización por objeto (dueño del pedido/conversación o admin), rate limit de envío, auditoría de acciones admin, inicio de conversación desde el pedido, mensajes paginados por cursor `(created_at, id)` sin OFFSET, carga inicial server-side y polling liviano pausado/backoff; la entrega manual publica su contenido como mensaje del chat y sigue visible en "Tu entrega". Branch: `feat/chat-admin-cliente`. Runner: `npm run test:entrega`, `npm run test:cuenta`, `npm run test:admin-suite`, `npm run typecheck`, `npm run lint`.
 
 Paths: src/features/chat/**, src/app/(admin)/admin/conversaciones/**, src/app/api/chat/**, src/app/(cuenta)/cuenta/soporte-garantias/**, src/app/(shop)/pedido/[token]/page.tsx, src/features/cuenta/components/support/**, src/features/entrega/application/deliver-manual.ts, src/features/admin/components/admin-order-drawer.tsx, src/features/admin/actions/orders.ts, tests/chat/**, tests/entrega/**, tests/cuenta/**
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-19 sha256:7cb10dd19176 (sellado por agente; dev dijo: "Implement the plan as specified")
 
@@ -20,7 +20,7 @@ Aprobado por dev: 2026-12-19 sha256:7cb10dd19176 (sellado por agente; dev dijo: 
 
 - [x] T1 — S1, S4, S5 — inline — chat messages (domain/data/application: send/list/start admin), hook en `deliverManual`, endpoints API, tests PG+unit RED→GREEN. Evidencia: `tests/chat/messages.integration.test.ts` + `tests/chat/domain.test.ts` (7 PASS en `playnex_s1_test`).
 - [x] T2 — S2, S3, S5, S6 — inline — `ChatThread` con polling/backoff/visibilidad, páginas admin detalle + inbox links + drawer iniciar chat, cuenta detalle + soporte, pedido invitado hilo, tests UI/estáticos RED→GREEN. Evidencia: `tests/chat/chat-ui.test.ts` (5 PASS); `npm run typecheck` PASS; `npm run test:entrega` 107 PASS; `npm run test:cuenta` 92 PASS; `npm run test:admin-suite` 344 PASS; eslint focal PASS.
-- [x] T3 — S6 — inline — verificación focal + `sdd:verify` (27/27 gates, `sensible: true`), recibo y commit de unidad `7087f6d`.
+- [x] T3 — S6 — inline — commit `7087f6d` + merge `f885b60` — verificación focal + `sdd:verify` 27/27 en unidad y 27/27 en merge, doc cerrado.
 
 ## Log
 
@@ -33,6 +33,41 @@ Aprobado por dev: 2026-12-19 sha256:7cb10dd19176 (sellado por agente; dev dijo: 
 
 === RECIBO SDD ===
 tree 19cc4f1c32f61e0e7caca39f06010fce1b80e933
+head 161904153e466b676b935b8045aedd1aac72397a
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
+==================
+
+
+- L5 (2026-12-19): Merge a `main`: `git fetch` + `git pull --ff-only` (main al día), `git merge --no-ff --no-commit feat/chat-admin-cliente` limpio; verificación completa del árbol de merge con BD fresca aislada `PLAYNEX_TEST_DB=playnex_f7_merge_test` (`env -u NODE_ENV NEXT_PUBLIC_APP_URL=https://playnexstore.com PLAYNEX_TEST_DB=playnex_f7_merge_test NODE_OPTIONS="--require /tmp/node-flush-exit.cjs" npm run sdd:verify`) → exit 0, 27/27 gates, `sensible: true`, árbol `66c8a7cd4ff10821c90de97d8b1dd2ad475d2441`. Commit de merge `f885b60`. Recibo:
+
+=== RECIBO SDD ===
+tree 66c8a7cd4ff10821c90de97d8b1dd2ad475d2441
 head 161904153e466b676b935b8045aedd1aac72397a
 schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
 typecheck: exit 0 · npm run typecheck
