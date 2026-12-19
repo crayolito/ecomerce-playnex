@@ -261,9 +261,6 @@ function renderCard(overrides: Record<string, unknown>) {
   return renderToStaticMarkup(
     React.createElement(AccountCard, {
       account: account(overrides),
-      runs: [],
-      variants: [],
-      requests: [],
       onError: () => {},
       onDone: () => {},
     }),
@@ -302,4 +299,23 @@ test("tarjeta render: proveedor deshabilitado o con sync en curso deshabilita Tr
   assert.match(importAllButtonTag(disabled), /disabled/);
   const running = renderCard({ enabled: true, runningSync: true });
   assert.match(importAllButtonTag(running), /disabled/);
+});
+
+test("tarjeta render: sin bloques de diagnóstico y con intervalo de sync editable", () => {
+  const html = renderCard({});
+  assert.equal(html.includes("Últimas corridas de sync"), false);
+  assert.equal(html.includes("Espejo del catálogo"), false);
+  assert.equal(html.includes("Últimas llamadas al proveedor"), false);
+  assert.match(html, /aria-label="Intervalo de sync \(min\) de ZonaMovie"/);
+  assert.match(html, /value="30"/);
+  assert.match(html, /Guardar intervalo/);
+  assert.match(html, /Saldo/);
+  assert.match(html, /Último sync OK/);
+  assert.match(html, /Variantes vinculadas/);
+  assert.match(html, /Traer todos los productos/);
+
+  const src = readFileSync("src/features/vemper/components/admin-provider-card.tsx", "utf8");
+  assert.match(src, /syncIntervalMinutes/);
+  assert.match(src, /updateProviderSettingsAction\(\{\s*provider: account\.provider,\s*\.\.\.patch/);
+  assert.match(src, /save\(\{ syncIntervalMinutes: minutes \}\)/);
 });
