@@ -11,6 +11,7 @@ type DB = Pick<Pool, "query">;
 
 export type OrderOrigin = "storefront" | "admin";
 export type OrderBuyerType = "guest" | "customer" | "reseller";
+export type OrderDeliveryFilter = "manual_pending" | "failed";
 
 export type OrderListFilters = {
   status: string | null;
@@ -23,6 +24,8 @@ export type OrderListFilters = {
   provider: string | null;
   /** UUID de producto o de variante: EXISTS por `product_id` o `variant_id`. */
   productId: string | null;
+  /** Cola operativa: manual pendiente o fallo de fulfillment en pedidos vivos. */
+  delivery: OrderDeliveryFilter | null;
 };
 
 export type OrderListRow = {
@@ -112,6 +115,26 @@ function filterClause(filters: OrderListFilters): { where: string; params: unkno
         WHERE oi.order_id = o.id
           AND prv.provider = ${p}
       )`,
+    );
+  }
+  if (filters.delivery === "manual_pending") {
+    conditions.push(
+      `o.status NOT IN ('cancelled', 'expired')
+       AND EXISTS (
+         SELECT 1 FROM order_items oi
+         WHERE oi.order_id = o.id
+           AND oi.fulfillment_type = 'manual_chat'
+           AND oi.fulfillment_status = 'awaiting_manual'
+       )`,
+    );
+  } else if (filters.delivery === "failed") {
+    conditions.push(
+      `o.status NOT IN ('cancelled', 'expired')
+       AND EXISTS (
+         SELECT 1 FROM order_items oi
+         WHERE oi.order_id = o.id
+           AND oi.fulfillment_status = 'failed'
+       )`,
     );
   }
   return { where: conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "", params };

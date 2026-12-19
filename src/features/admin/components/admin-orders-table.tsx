@@ -2,13 +2,22 @@
 
 import { useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
 import { listOrdersAction } from "../actions/orders";
-import type { OrderBuyerType, OrderListDTO, OrderOrigin, OrderRowDTO, OrderStatus } from "../application/list-orders";
+import type {
+  OrderBuyerType,
+  OrderDeliveryFilter,
+  OrderListDTO,
+  OrderOrigin,
+  OrderRowDTO,
+  OrderStatus,
+} from "../application/list-orders";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import { ORDER_BUYER_TYPE_LABEL, ORDER_ORIGIN_LABEL } from "../lib/manual-order-labels";
 import { formatOrderAmount, formatOrderDay } from "../lib/order-format";
+import type { OrdersSearchFilters } from "../lib/orders-search-params";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminOrderDrawer } from "./admin-order-drawer";
 import { AdminManualOrderModal } from "./admin-manual-order-modal";
+import { AdminDeliveryActions } from "./admin-entregas-view";
 import { OrderStatusBadge } from "./admin-estado-badge";
 
 const STATUS_OPTIONS: { value: OrderStatus; label: string }[] = [
@@ -27,6 +36,7 @@ const PROVIDER_OPTIONS = [
 
 type Filters = {
   status: OrderStatus | "";
+  delivery: OrderDeliveryFilter | "";
   currency: "" | "BOB" | "USD";
   needsAttention: boolean;
   email: string;
@@ -38,6 +48,7 @@ type Filters = {
 
 const EMPTY_FILTERS: Filters = {
   status: "",
+  delivery: "",
   currency: "",
   needsAttention: false,
   email: "",
@@ -47,9 +58,25 @@ const EMPTY_FILTERS: Filters = {
   productId: "",
 };
 
+function toFilters(initial?: OrdersSearchFilters): Filters {
+  return {
+    status: initial?.status ?? "",
+    delivery: initial?.delivery ?? "",
+    currency: initial?.currency ?? "",
+    needsAttention: initial?.needsAttention ?? false,
+    email: initial?.email ?? "",
+    buyerType: initial?.buyerType ?? "",
+    origin: initial?.origin ?? "",
+    provider:
+      PROVIDER_OPTIONS.find((option) => option.value === initial?.provider)?.value ?? "",
+    productId: initial?.productId ?? "",
+  };
+}
+
 function buildInput(filters: Filters, cursor: string | null) {
   return {
     status: filters.status === "" ? undefined : filters.status,
+    delivery: filters.delivery === "" ? undefined : filters.delivery,
     currency: filters.currency === "" ? undefined : filters.currency,
     needsAttention: filters.needsAttention ? true : undefined,
     email: filters.email.trim() === "" ? undefined : filters.email.trim(),
@@ -67,10 +94,16 @@ function buildInput(filters: Filters, cursor: string | null) {
  * comprador/origen/proveedor/producto, paginación keyset y detalle lateral.
  * Los datos filtrados los decide el servidor; el cliente solo refleja el DTO allowlisted.
  */
-export function AdminOrdersTable({ initial }: { initial: OrderListDTO }) {
+export function AdminOrdersTable({
+  initial,
+  initialFilters,
+}: {
+  initial: OrderListDTO;
+  initialFilters?: OrdersSearchFilters;
+}) {
   const [data, setData] = useState<OrderListDTO>(initial);
-  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
-  const [pending, setPending] = useState<Filters>(EMPTY_FILTERS);
+  const [filters, setFilters] = useState<Filters>(() => toFilters(initialFilters));
+  const [pending, setPending] = useState<Filters>(() => toFilters(initialFilters));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [error, setError] = useState<{ code: string; correlationId: string } | null>(null);
@@ -121,6 +154,11 @@ export function AdminOrdersTable({ initial }: { initial: OrderListDTO }) {
     },
     [filters, load],
   );
+
+  /** Tras una entrega/reintento/liberación, recarga con los filtros vigentes. */
+  const handleDeliveryChanged = useCallback(() => {
+    load(filters, null);
+  }, [filters, load]);
 
   useEffect(() => {
     if (announcement === "") return;
@@ -178,6 +216,18 @@ export function AdminOrdersTable({ initial }: { initial: OrderListDTO }) {
             {STATUS_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+          Entrega
+          <select
+            value={pending.delivery}
+            onChange={(event) => setPending({ ...pending, delivery: event.target.value as Filters["delivery"] })}
+            className={ADMIN_INPUT_CLASS}
+          >
+            <option value="">Todas</option>
+            <option value="manual_pending">Pendiente de entrega manual</option>
+            <option value="failed">Entrega fallida</option>
           </select>
         </label>
         <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
@@ -279,6 +329,7 @@ export function AdminOrdersTable({ initial }: { initial: OrderListDTO }) {
                   <th scope="col" className="px-3 py-2 font-medium">Comprador</th>
                   <th scope="col" className="px-3 py-2 font-medium">Origen</th>
                   <th scope="col" className="px-3 py-2 font-medium">Estado</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Entrega</th>
                   <th scope="col" className="px-3 py-2 font-medium">Total</th>
                   <th scope="col" className="px-3 py-2 font-medium">Fecha</th>
                   <th scope="col" className="px-3 py-2 font-medium">Atención</th>
@@ -286,7 +337,12 @@ export function AdminOrdersTable({ initial }: { initial: OrderListDTO }) {
               </thead>
               <tbody>
                 {data.items.map((row) => (
-                  <OrderRow key={row.id} row={row} onSelect={() => setSelectedId(row.id)} />
+                  <OrderRow
+                    key={row.id}
+                    row={row}
+                    onSelect={() => setSelectedId(row.id)}
+                    onChanged={handleDeliveryChanged}
+                  />
                 ))}
               </tbody>
             </table>
@@ -326,7 +382,15 @@ export function AdminOrdersTable({ initial }: { initial: OrderListDTO }) {
   );
 }
 
-function OrderRow({ row, onSelect }: { row: OrderRowDTO; onSelect: () => void }) {
+function OrderRow({
+  row,
+  onSelect,
+  onChanged,
+}: {
+  row: OrderRowDTO;
+  onSelect: () => void;
+  onChanged: () => void;
+}) {
   const total = formatOrderAmount(row.total, row.currency);
   return (
     <tr className="border-b border-surface/80 last:border-0 align-top">
@@ -349,6 +413,30 @@ function OrderRow({ row, onSelect }: { row: OrderRowDTO; onSelect: () => void })
         </span>
       </td>
       <td className="px-3 py-2.5"><OrderStatusBadge status={row.status} /></td>
+      <td className="px-3 py-2.5">
+        {row.deliveryItems.length === 0 ? (
+          <span className="text-xs text-muted">—</span>
+        ) : (
+          <ul className="space-y-2">
+            {row.deliveryItems.map((item) => (
+              <li key={item.id} className="space-y-1">
+                <p className="text-xs font-medium text-text">{item.productTitle}</p>
+                <p className="text-xs text-muted">
+                  {item.fulfillmentStatus === "awaiting_manual"
+                    ? "Pendiente manual"
+                    : "Fallo de entrega"}
+                </p>
+                <AdminDeliveryActions
+                  item={item}
+                  orderCode={row.publicCode}
+                  clientLabel={row.clientLabel || "Sin contacto"}
+                  onChanged={onChanged}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </td>
       <td className="px-3 py-2.5 tabular-nums text-text">{total}</td>
       <td className="px-3 py-2.5 tabular-nums text-muted">{formatOrderDay(row.createdAt)}</td>
       <td className="px-3 py-2.5">

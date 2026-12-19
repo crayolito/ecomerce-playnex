@@ -21,6 +21,16 @@ export type AdminDeliveryQueueRow = {
   canRelease: boolean;
 };
 
+/** Ítem operativo embebido en el listado de pedidos: allowlist sin `failure_reason`. */
+export type AdminOrderDeliveryItem = {
+  id: string;
+  productTitle: string;
+  fulfillmentStatus: "awaiting_manual" | "failed";
+  deliveryType: "manual" | "automatico";
+  canRetry: boolean;
+  canRelease: boolean;
+};
+
 type RawRow = {
   id: string;
   order_id: string;
@@ -39,6 +49,53 @@ type RawRow = {
  * Cola operativa: ítems `awaiting_manual` y `failed` de pedidos vivos.
  * No expone contenido ni `payload_enc`/`content_enc`.
  */
+/**
+ * Ítems operativos (`awaiting_manual` / `failed`) de los pedidos de una página
+ * del listado, agrupados por `orderId`. Solo pedidos vivos y sin exponer
+ * `failure_reason`: los flags se calculan acá con la misma política que la cola.
+ */
+export async function listAdminDeliveryItemsByOrderIds(
+  db: Queryable,
+  orderIds: readonly string[],
+): Promise<Map<string, AdminOrderDeliveryItem[]>> {
+  const grouped = new Map<string, AdminOrderDeliveryItem[]>();
+  if (orderIds.length === 0) return grouped;
+  const result = await db.query<{
+    id: string;
+    order_id: string;
+    product_title: string;
+    fulfillment_type: string;
+    fulfillment_status: "awaiting_manual" | "failed";
+    failure_reason: string | null;
+  }>(
+    `SELECT oi.id, oi.order_id, oi.product_title, oi.fulfillment_type,
+            oi.fulfillment_status, oi.failure_reason
+     FROM order_items oi
+     JOIN orders o ON o.id = oi.order_id
+     WHERE oi.order_id = ANY($1::uuid[])
+       AND oi.fulfillment_status IN ('awaiting_manual', 'failed')
+       AND o.status NOT IN ('cancelled', 'expired')
+     ORDER BY oi.created_at ASC, oi.id ASC`,
+    [orderIds],
+  );
+  for (const row of result.rows) {
+    const failed = row.fulfillment_status === "failed";
+    const item: AdminOrderDeliveryItem = {
+      id: row.id,
+      productTitle: row.product_title,
+      fulfillmentStatus: row.fulfillment_status,
+      deliveryType:
+        row.fulfillment_type === "manual_chat" ? "manual" : "automatico",
+      canRetry: failed && isRetryableFailureReason(row.failure_reason),
+      canRelease: failed && row.fulfillment_type === "own_stock",
+    };
+    const list = grouped.get(row.order_id);
+    if (list) list.push(item);
+    else grouped.set(row.order_id, [item]);
+  }
+  return grouped;
+}
+
 export async function listAdminDeliveryQueue(
   db: Queryable,
 ): Promise<AdminDeliveryQueueRow[]> {

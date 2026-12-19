@@ -7,7 +7,13 @@ import {
   findManualOrderBuyersAction as findManualOrderBuyers,
   searchManualOrderVariantsAction as searchManualOrderVariants,
 } from "../application/manual-order-options";
-import { listOrders, type OrderBuyerType, type OrderOrigin, type OrderStatus } from "../application/list-orders";
+import {
+  listOrders,
+  type OrderBuyerType,
+  type OrderDeliveryFilter,
+  type OrderOrigin,
+  type OrderStatus,
+} from "../application/list-orders";
 import { adminDeps } from "../data/admin-runtime";
 
 export type OrdersListActionInput = {
@@ -19,6 +25,7 @@ export type OrdersListActionInput = {
   origin?: OrderOrigin;
   provider?: string;
   productId?: string;
+  delivery?: OrderDeliveryFilter;
   cursor?: string;
   limit?: number;
 };
