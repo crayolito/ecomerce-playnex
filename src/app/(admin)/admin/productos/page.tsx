@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { listCategoriesAction } from "@/features/admin/actions/category-actions";
+import { listCategoryOptionsAction } from "@/features/admin/actions/category-actions";
 import { listProductsAction } from "@/features/admin/actions/product-actions";
 import { ConfigAlert } from "@/features/admin/components/admin-config-cards";
 import { AdminProductsView } from "@/features/admin/components/admin-products-view";
@@ -45,7 +45,7 @@ async function ProductsData({ searchParams }: { searchParams: SearchParams }) {
       status: status === "" ? undefined : status,
       category: category === "" ? undefined : category,
     }),
-    listCategoriesAction({ page: 1 }),
+    listCategoryOptionsAction(),
   ]);
 
   if (!products.ok) {
@@ -62,7 +62,7 @@ async function ProductsData({ searchParams }: { searchParams: SearchParams }) {
   return (
     <AdminProductsView
       initial={products.data}
-      categoryPage={categories.ok ? categories.data : null}
+      categories={categories.ok ? categories.data : []}
       filters={{ q, status, category }}
       cloudName={process.env.CLOUDINARY_CLOUD_NAME ?? null}
     />

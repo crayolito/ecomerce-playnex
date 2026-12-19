@@ -26,6 +26,12 @@ export function ProductInfo({ product }: ProductInfoProps) {
         ? product.howItWorks
         : product.terms;
 
+  const tabLabel = (tab: { id: ProductInfoTab; label: string }): string => {
+    if (tab.id === "how") return product.howItWorksTitle?.trim() || tab.label;
+    if (tab.id === "terms") return product.termsTitle?.trim() || tab.label;
+    return tab.label;
+  };
+
   return (
     <section aria-labelledby="product-info-heading" className="flex flex-col gap-4">
       <h2 id="product-info-heading" className="sr-only">
@@ -57,7 +63,7 @@ export function ProductInfo({ product }: ProductInfoProps) {
                   : "text-muted hover:brightness-125 active:brightness-90",
               ].join(" ")}
             >
-              {tab.label}
+              {tabLabel(tab)}
             </button>
           );
         })}
@@ -72,6 +78,14 @@ export function ProductInfo({ product }: ProductInfoProps) {
         {activeTab === "description" && product.descriptionHtml ? (
           <div className="cms-content cms-content-compact">
             <SanitizedHtml html={product.descriptionHtml} />
+          </div>
+        ) : activeTab === "how" && product.howItWorksHtml ? (
+          <div className="cms-content cms-content-compact">
+            <SanitizedHtml html={product.howItWorksHtml} />
+          </div>
+        ) : activeTab === "terms" && product.termsHtml ? (
+          <div className="cms-content cms-content-compact">
+            <SanitizedHtml html={product.termsHtml} />
           </div>
         ) : (
           <p>{panelText}</p>

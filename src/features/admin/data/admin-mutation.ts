@@ -348,35 +348,61 @@ export async function runAdminAction<T>(
   }
   try {
     await client.query("BEGIN");
+  } catch (error) {
+    client.release();
+    const auditFailure = new BusinessError(INTERNAL_ERROR);
+    console.error("admin action audit failed", {
+      action: spec.action,
+      correlationId: auditFailure.correlationId,
+      error,
+    });
+    return toActionError(auditFailure);
+  }
+
+  if (spec.mutate) {
     try {
-      if (spec.mutate) {
-        const actor: AdminActor = correlationId
-          ? { userId: sessionUserId, correlationId }
-          : { userId: sessionUserId };
-        await spec.mutate(client, actor);
-      }
-      await client.query(
-        `INSERT INTO audit_log (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, correlation_id)
-         VALUES ('user', $1, $2, $3, NULL, NULL, $4::jsonb, $5, $6)`,
-        [
-          sessionUserId,
-          spec.action,
-          spec.entityType,
-          outcome.after === null ? null : JSON.stringify(outcome.after),
-          ip,
-          typeof correlationId === "string" ? correlationId.trim() || null : null,
-        ],
-      );
-      await client.query("COMMIT");
+      const actor: AdminActor = correlationId
+        ? { userId: sessionUserId, correlationId }
+        : { userId: sessionUserId };
+      await spec.mutate(client, actor);
     } catch (error) {
       try {
         await client.query("ROLLBACK");
       } catch {
         /* manda el error original */
       }
-      throw error;
+      client.release();
+      if (error instanceof BusinessError) return failure(error, spec.action);
+      const auditFailure = new BusinessError(INTERNAL_ERROR);
+      console.error("admin action audit failed", {
+        action: spec.action,
+        correlationId: auditFailure.correlationId,
+        error,
+      });
+      return toActionError(auditFailure);
     }
+  }
+
+  try {
+    await client.query(
+      `INSERT INTO audit_log (actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, correlation_id)
+       VALUES ('user', $1, $2, $3, NULL, NULL, $4::jsonb, $5, $6)`,
+      [
+        sessionUserId,
+        spec.action,
+        spec.entityType,
+        outcome.after === null ? null : JSON.stringify(outcome.after),
+        ip,
+        typeof correlationId === "string" ? correlationId.trim() || null : null,
+      ],
+    );
+    await client.query("COMMIT");
   } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      /* manda el error original */
+    }
     const auditFailure = new BusinessError(INTERNAL_ERROR);
     console.error("admin action audit failed", {
       action: spec.action,

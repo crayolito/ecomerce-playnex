@@ -15,10 +15,10 @@ const ACTIONS_DIR = new URL("features/admin/actions/", SRC);
 /** Toda action exportada de `features/admin/actions` (una entrada explícita por action). */
 const AUTHZ_MATRIX: ReadonlySet<string> = new Set([
   "createProductAction", "updateProductAction", "deleteProductAction",
-  "setProductCoverAction", "listProductsAction",
+  "setProductCoverAction", "signProductCoverUploadAction", "importProductCoverFromUrlAction", "listProductsAction",
   "createVariantAction", "updateVariantAction", "listVariantsAction",
   "createCategoryAction", "updateCategoryAction", "deleteCategoryAction",
-  "listCategoriesAction", "publishFxRateAction", "listFxRatesAction",
+  "listCategoriesAction", "listCategoryOptionsAction", "publishFxRateAction", "listFxRatesAction",
   "readFraudSettingsAction", "updateFraudSettingsAction", "listFraudQueueAction",
   "approveFraudHoldAction", "rejectFraudHoldAction", "listFraudBlockedListsAction",
   "addFraudBlockedIpAction", "removeFraudBlockedIpAction",

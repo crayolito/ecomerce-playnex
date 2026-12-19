@@ -1190,7 +1190,15 @@ CREATE TABLE public.products (
     deleted_at timestamp with time zone,
     is_new boolean DEFAULT false NOT NULL,
     description_html text,
+    requirements_html text,
+    requirements_title text,
+    instructions_html text,
+    instructions_title text,
     CONSTRAINT products_description_html_check CHECK ((octet_length(description_html) <= 20480)),
+    CONSTRAINT products_instructions_html_check CHECK (((instructions_html IS NULL) OR (octet_length(instructions_html) <= 20480))),
+    CONSTRAINT products_instructions_title_check CHECK (((instructions_title IS NULL) OR ((char_length(btrim(instructions_title)) >= 1) AND (char_length(btrim(instructions_title)) <= 120)))),
+    CONSTRAINT products_requirements_html_check CHECK (((requirements_html IS NULL) OR (octet_length(requirements_html) <= 20480))),
+    CONSTRAINT products_requirements_title_check CHECK (((requirements_title IS NULL) OR ((char_length(btrim(requirements_title)) >= 1) AND (char_length(btrim(requirements_title)) <= 120)))),
     CONSTRAINT products_status_check CHECK ((status = ANY (ARRAY['active'::text, 'hidden'::text])))
 );
 
@@ -4006,4 +4014,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0035'),
     ('0036'),
     ('0037'),
-    ('0038');
+    ('0038'),
+    ('0039');

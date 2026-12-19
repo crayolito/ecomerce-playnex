@@ -83,6 +83,40 @@ export function sanitizeProductDescriptionForRender(
   }
 }
 
+export type ProductContentHtmlField = "requirements_html" | "instructions_html";
+
+/**
+ * Sanea HTML de requisitos o instrucciones en render. Ante rechazo del sanitizador
+ * (fail-closed) registra el evento y degrada al texto plano guardado en la columna legacy.
+ */
+export function sanitizeProductContentHtmlForRender(
+  raw: string | null,
+  slug: string,
+  field: ProductContentHtmlField,
+  logger: typeof logEvent = logEvent,
+): string | null {
+  if (raw === null || raw === "") return null;
+  try {
+    const result = sanitizeProductDescriptionHtml(raw);
+    if (!result.ok) {
+      logger("error", `product.${field}.render_error`, {
+        correlationId: newCorrelationId(),
+        slug,
+        reason: result.code,
+      });
+      return null;
+    }
+    return result.html === "" ? null : result.html;
+  } catch {
+    logger("error", `product.${field}.render_error`, {
+      correlationId: newCorrelationId(),
+      slug,
+      reason: "sanitize_exception",
+    });
+    return null;
+  }
+}
+
 /**
  * Detalle de producto para el request actual (rol + moneda). Lee cookies: solo bajo `<Suspense>`.
  * Producto inexistente/oculto → `PRODUCT_NOT_FOUND`.
@@ -121,6 +155,16 @@ export async function loadProductDetail(slug: string): Promise<ProductDetailData
     });
 
     const descriptionHtml = sanitizeProductDescriptionForRender(shell.descriptionHtml, shell.slug);
+    const howItWorksHtml = sanitizeProductContentHtmlForRender(
+      shell.howItWorksHtml,
+      shell.slug,
+      "instructions_html",
+    );
+    const termsHtml = sanitizeProductContentHtmlForRender(
+      shell.termsHtml,
+      shell.slug,
+      "requirements_html",
+    );
 
     const product: Product = {
       id: shell.id,
@@ -134,7 +178,11 @@ export async function loadProductDetail(slug: string): Promise<ProductDetailData
       description: shell.description,
       descriptionHtml,
       howItWorks: shell.howItWorks,
+      howItWorksHtml,
+      howItWorksTitle: shell.howItWorksTitle,
       terms: shell.terms,
+      termsHtml,
+      termsTitle: shell.termsTitle,
       variants: shell.variants.map((variant) => toVariant(variant, priceByVariant)),
       requiredFields: [],
     };

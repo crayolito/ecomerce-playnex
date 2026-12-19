@@ -1,5 +1,7 @@
 import type { z } from "zod";
 import {
+  AdminValidationError,
+  runAdminAction,
   runAdminMutation,
   runAdminRead,
   type ActionResult,
@@ -13,7 +15,9 @@ import {
   fxPublishSchema,
   idSchema,
   pageSchema,
+  productCoverImportSchema,
   productCoverSchema,
+  productCoverSignSchema,
   productCreateSchema,
   productListSchema,
   productUpdateSchema,
@@ -22,8 +26,15 @@ import {
   variantListSchema,
   variantUpdateSchema,
 } from "./catalog-schemas";
-import { VALIDATION_FAILED } from "../../../lib/errors/codes";
-import { PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "../../../lib/html/constants";
+import { IMAGE_UPLOAD_NOT_CONFIGURED, VALIDATION_FAILED } from "../../../lib/errors/codes";
+import {
+  CLOUDINARY_IMAGE_MAX_BYTES,
+  CLOUDINARY_PRODUCT_FORMATS,
+  PRODUCT_DESCRIPTION_HTML_MAX_BYTES,
+} from "../../../lib/html/constants";
+import { signCloudinaryUpload } from "../../../lib/cloudinary/sign-upload";
+import { uploadImageBufferToCloudinary } from "../../../lib/cloudinary/upload-server";
+import { downloadSafeImage } from "../../../lib/net/safe-image-fetch";
 import { assertHtmlBytesWithinLimit } from "./content-pages-schemas";
 import { BusinessError } from "../../../lib/errors/problem";
 
@@ -50,18 +61,28 @@ export function catalogCommands(deps: AdminDeps) {
         schema: idSchema, mutate: (c, input) => ops.softDeleteCategory(c, input),
       }),
     listCategories: (raw: unknown) => listWith(deps, "catalog.category.list", raw, (db, page) => ops.listCategories(db, page)),
+    listCategoryOptions: (raw: unknown) =>
+      runAdminRead(deps, "catalog.category.options", (db) => ops.listCategoryOptions(db)),
 
     // A2 — productos (+ cover por public_id)
     createProduct: (raw: unknown) =>
       runAdminMutation(deps, raw, {
         action: "catalog.product.create", entityType: "product", invalidate: null,
-        precheck: (input) => assertHtmlBytesWithinLimit(input, "descriptionHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES),
+        precheck: (input) => {
+          assertHtmlBytesWithinLimit(input, "descriptionHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES);
+          assertHtmlBytesWithinLimit(input, "requirementsHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES);
+          assertHtmlBytesWithinLimit(input, "instructionsHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES);
+        },
         schema: productCreateSchema, mutate: (c, input) => ops.createProduct(c, input),
       }),
     updateProduct: (raw: unknown) =>
       runAdminMutation(deps, raw, {
         action: "catalog.product.update", entityType: "product", invalidate: null,
-        precheck: (input) => assertHtmlBytesWithinLimit(input, "descriptionHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES),
+        precheck: (input) => {
+          assertHtmlBytesWithinLimit(input, "descriptionHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES);
+          assertHtmlBytesWithinLimit(input, "requirementsHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES);
+          assertHtmlBytesWithinLimit(input, "instructionsHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES);
+        },
         schema: productUpdateSchema, mutate: (c, input) => ops.updateProduct(c, input),
       }),
     deleteProduct: (raw: unknown) =>
@@ -74,6 +95,87 @@ export function catalogCommands(deps: AdminDeps) {
         action: "catalog.product.cover", entityType: "product", invalidate: null,
         schema: productCoverSchema, mutate: (c, input) => ops.setProductCover(c, input),
       }),
+    signProductCoverUpload: (raw: unknown) =>
+      runAdminMutation(deps, raw, {
+        action: "catalog.product.cover.sign", entityType: "product", invalidate: null,
+        schema: productCoverSignSchema,
+        mutate: async () => {
+          const signed = signCloudinaryUpload({
+            folderSuffix: "products",
+            allowedFormats: CLOUDINARY_PRODUCT_FORMATS,
+            maxFileSize: CLOUDINARY_IMAGE_MAX_BYTES,
+          });
+          if (!signed) throw new BusinessError(IMAGE_UPLOAD_NOT_CONFIGURED);
+          return {
+            entityId: null,
+            before: null,
+            after: {
+              cloudName: signed.cloudName,
+              folder: signed.folder,
+              allowedFormats: signed.allowedFormats,
+              maxFileSize: signed.maxFileSize,
+              timestamp: signed.timestamp,
+            },
+            data: signed,
+          };
+        },
+      }),
+    importProductCoverFromUrl: (raw: unknown) => {
+      let imported: Awaited<ReturnType<typeof uploadImageBufferToCloudinary>> | null = null;
+      let targetProductId: string | null = null;
+      return runAdminAction(deps, {
+        action: "catalog.product.cover.import",
+        entityType: "product",
+        rateLimit: { key: (session) => `admin:cover_import:${session.userId}`, limit: 10, windowMs: 60_000 },
+        run: async () => {
+          const parsed = productCoverImportSchema.safeParse(raw);
+          if (!parsed.success) {
+            const fields: Record<string, string[]> = {};
+            for (const issue of parsed.error.issues) {
+              const key = issue.path.length > 0 ? issue.path.join(".") : "_";
+              (fields[key] ??= []).push(issue.code);
+            }
+            throw new AdminValidationError(fields, VALIDATION_FAILED);
+          }
+          const image = await downloadSafeImage(parsed.data.url, { maxBytes: CLOUDINARY_IMAGE_MAX_BYTES });
+          imported = await uploadImageBufferToCloudinary({
+            buffer: image.buffer,
+            contentType: image.contentType,
+            format: image.format,
+          });
+          targetProductId = parsed.data.productId ?? null;
+          return {
+            data: {
+              publicId: imported.publicId,
+              version: imported.version,
+              width: imported.width,
+              height: imported.height,
+              format: imported.format,
+              secureUrl: imported.secureUrl,
+            },
+            after: {
+              publicId: imported.publicId,
+              version: imported.version,
+              width: imported.width,
+              height: imported.height,
+              format: imported.format,
+              productId: targetProductId,
+            },
+          };
+        },
+        mutate: async (client) => {
+          if (targetProductId === null || imported === null) return;
+          await ops.setProductCover(client, {
+            productId: targetProductId,
+            publicId: imported.publicId,
+            version: imported.version,
+            width: imported.width,
+            height: imported.height,
+            format: imported.format,
+          });
+        },
+      });
+    },
     listProducts: (raw: unknown) =>
       listWithInput(deps, "catalog.product.list", raw, productListSchema, (db, input) => ops.listProducts(db, input)),
 
