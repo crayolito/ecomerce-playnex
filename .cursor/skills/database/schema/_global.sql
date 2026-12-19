@@ -1,6 +1,6 @@
 -- global: extensiones, funciones sin trigger, settings
 
--- generado de db/schema.sql (última migración 0042) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0043) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public;
 
@@ -84,12 +84,6 @@ ALTER TABLE public.webhook_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTI
     NO MAXVALUE
     CACHE 1
 );
-
-CREATE FUNCTION public.list_price_from_cost(cost_usd numeric, usd_to_bob numeric, commission_pct numeric, step numeric) RETURNS numeric
-    LANGUAGE sql IMMUTABLE
-    AS $$
-  SELECT round_up_to_step(cost_usd * usd_to_bob * (1 + commission_pct / 100), step)
-$$;
 
 CREATE FUNCTION public.purge_expired_auth_attempts() RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
@@ -204,15 +198,4 @@ CREATE FUNCTION public.round_up_to_step(amount numeric, step numeric) RETURNS nu
   SELECT ceil(amount / step) * step
 $$;
 
-CREATE FUNCTION public.unit_price(list_price numeric, promo_pct numeric, reseller_pct numeric, cost_bob numeric, min_margin_pct numeric, step numeric) RETURNS numeric
-    LANGUAGE sql IMMUTABLE
-    AS $$
-  SELECT greatest(
-    round_up_to_step(list_price * (1 - coalesce(promo_pct, 0) / 100)
-                               * (1 - coalesce(reseller_pct, 0) / 100), step),
-    CASE WHEN cost_bob IS NULL THEN 0
-         ELSE round_up_to_step(cost_bob * (1 + min_margin_pct / 100), step) END
-  )
-$$;
-
--- migraciones aplicadas (41): 0001 … 0042
+-- migraciones aplicadas (41): 0001 … 0043

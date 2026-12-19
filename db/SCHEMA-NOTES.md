@@ -20,7 +20,7 @@
 
 ## Catálogo
 - Tablas: `categories`, `products`, `product_variants` (12 slots `price_{audience}_{currency}_{mode,amount,margin_pct}` + `list_price`/`price_mode` legado), `product_images`, `storefront_pages`* , `page_versions`*.
-- Funciones: `round_up_to_step` / `list_price_from_cost` (IMMUTABLE), `unit_price`, `forbid_mutation` (append-only).
+- Funciones: `round_up_to_step` (IMMUTABLE), `forbid_mutation` (append-only). `unit_price` y `list_price_from_cost` se eliminaron en `0043`.
 - Proveedor: `provider_orders`, `provider_variants`, `provider_sync_runs`, `provider_requests` (integración Vemper, allowlist DELETE).
 
 ## Checkout
@@ -77,3 +77,8 @@
 - `email_templates_event_type_check` admite el octavo evento `seguridad.payment_config_changed` (pre-check de datos desconocidos e idempotente).
 - Grants condicionales `playnex_app_prod`/`playnex_app_qa`: SELECT/INSERT/UPDATE en las 3 tablas (sin DELETE/TRUNCATE).
 - `db/schema.sql` regenerado desde `playnex_applypagoscfg_test` (0029 aplicada); bloque `schema_migrations` incluye `0029`.
+
+## Limpieza de esquema sin uso (`0043_drop_unused_price_fns_and_columns.sql`)
+
+- Contract: elimina `unit_price()`, `list_price_from_cost()` y `product_variants.sku`, `discount_starts_at`, `discount_ends_at`, `reseller_price_override` (sin consumidores en `src/`, `tests/` ni objetos de BD). `provider_variants.image_hash` se mantiene: la consumen `markProviderImageAttempts` y `loadKnownProviderImageAssets` de `src/features/vemper/data/provider-images.ts`. `down` restaura columnas, constraints (NOT VALID) y funciones; los datos no los revive el `down` (dump previo en `/tmp`, 0 valores no nulos en las tablas locales).
+- `db/schema.sql` regenerado con `dbmate dump` (0043) y `.cursor/skills/database/schema/**` con `schema-index.mjs`.

@@ -45,6 +45,7 @@ con todas las migraciones aplicadas (`scripts/pg-test-bootstrap.mjs`) — ver
 | `0027_home_editable` | paginas-html | `page_versions`: versionado y concurrencia optimista para la home |
 | `0028_site_theme` | tema-sitio | `site_theme` (singleton publicado) + `site_theme_versions` (historial append-only) |
 | `0029_payment_config_admin` | pagos | `payment_method_credentials` (cifrado), `payment_qr_versions`, `admin_reauth_proofs` |
+| `0043_drop_unused_price_fns_and_columns` | catálogo / proveedores | Contract: drop de `unit_price()`, `list_price_from_cost()` y columnas legacy sin uso |
 
 ## Cuenta / acceso
 
@@ -64,7 +65,10 @@ Funciones: `purge_expired_sessions()` (0002), `purge_expired_user_tokens()` (001
 | `categories` | 0001 | — |
 | `products` | 0001 | — |
 | `product_images` | 0001 | — |
-| `product_variants` | 0001 | 12 slots de precio + checks (0003) |
+| `product_variants` | 0001 | 12 slots de precio + checks (0003); drop de `sku`, `discount_starts_at`, `discount_ends_at`, `reseller_price_override` (0043) |
+
+Funciones `unit_price()` y `list_price_from_cost()`: eliminadas en `0043`
+(contract de funciones legacy sin consumidores).
 
 Vista `v_variant_availability`: creada en 0001, redefinida dos veces por
 `0008` (fail-closed por proveedor, sin literales, oculta planes de prueba).
@@ -74,7 +78,7 @@ Vista `v_variant_availability`: creada en 0001, redefinida dos veces por
 | Tabla | Creada en | Toques posteriores |
 |---|---|---|
 | `provider_orders` | 0001 | default de proveedor quitado (0008) |
-| `provider_variants` | 0001 | slots de precio (0003); `image_public_id`, `image_hash`, `cost_source_amount` (0008); `cost_source_currency` a `text` (0014) |
+| `provider_variants` | 0001 | slots de precio (0003); `image_public_id`, `image_hash`, `cost_source_amount` (0008); `cost_source_currency` a `text` (0014). `image_hash` se mantiene: la usa `src/features/vemper/data/provider-images.ts` |
 | `provider_sync_runs` | 0001 | default de proveedor quitado (0008) |
 | `provider_requests` | 0001 | default de proveedor quitado (0008) |
 | `provider_accounts` | 0008 | interruptor y edad máxima (0015); taxonomía (0019) |

@@ -125,17 +125,6 @@ END $$;
 
 
 --
--- Name: list_price_from_cost(numeric, numeric, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.list_price_from_cost(cost_usd numeric, usd_to_bob numeric, commission_pct numeric, step numeric) RETURNS numeric
-    LANGUAGE sql IMMUTABLE
-    AS $$
-  SELECT round_up_to_step(cost_usd * usd_to_bob * (1 + commission_pct / 100), step)
-$$;
-
-
---
 -- Name: purge_expired_auth_attempts(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -307,22 +296,6 @@ BEGIN
   UPDATE conversations SET last_message_at = NEW.created_at WHERE id = NEW.conversation_id;
   RETURN NEW;
 END $$;
-
-
---
--- Name: unit_price(numeric, numeric, numeric, numeric, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.unit_price(list_price numeric, promo_pct numeric, reseller_pct numeric, cost_bob numeric, min_margin_pct numeric, step numeric) RETURNS numeric
-    LANGUAGE sql IMMUTABLE
-    AS $$
-  SELECT greatest(
-    round_up_to_step(list_price * (1 - coalesce(promo_pct, 0) / 100)
-                               * (1 - coalesce(reseller_pct, 0) / 100), step),
-    CASE WHEN cost_bob IS NULL THEN 0
-         ELSE round_up_to_step(cost_bob * (1 + min_margin_pct / 100), step) END
-  )
-$$;
 
 
 --
@@ -1140,7 +1113,6 @@ CREATE TABLE public.product_variants (
     id uuid DEFAULT uuidv7() NOT NULL,
     product_id uuid NOT NULL,
     name text NOT NULL,
-    sku text,
     fulfillment_type text NOT NULL,
     provider_variant_id uuid,
     price_mode text NOT NULL,
@@ -1149,9 +1121,6 @@ CREATE TABLE public.product_variants (
     cost_amount numeric(14,4),
     cost_currency character(3),
     discount_pct numeric(5,2),
-    discount_starts_at timestamp with time zone,
-    discount_ends_at timestamp with time zone,
-    reseller_price_override numeric(14,2),
     input_schema jsonb DEFAULT '[]'::jsonb NOT NULL,
     is_enabled boolean DEFAULT false NOT NULL,
     "position" integer DEFAULT 0 NOT NULL,
@@ -1184,7 +1153,6 @@ CREATE TABLE public.product_variants (
     CONSTRAINT ck_price_reseller_usd_margin CHECK (((price_reseller_usd_margin_pct IS NULL) OR (price_reseller_usd_margin_pct >= (0)::numeric))),
     CONSTRAINT ck_price_reseller_usd_mode CHECK ((price_reseller_usd_mode = ANY (ARRAY['manual'::text, 'derived'::text]))),
     CONSTRAINT ck_variant_cost_pair CHECK (((cost_amount IS NULL) = (cost_currency IS NULL))),
-    CONSTRAINT ck_variant_discount_window CHECK (((discount_starts_at IS NULL) OR (discount_ends_at IS NULL) OR (discount_ends_at > discount_starts_at))),
     CONSTRAINT ck_variant_provider_link CHECK ((((fulfillment_type = ANY (ARRAY['provider_code'::text, 'provider_topup'::text])) AND (provider_variant_id IS NOT NULL)) OR ((fulfillment_type = ANY (ARRAY['own_stock'::text, 'manual_chat'::text])) AND (provider_variant_id IS NULL)))),
     CONSTRAINT product_variants_commission_pct_check CHECK ((commission_pct >= (0)::numeric)),
     CONSTRAINT product_variants_cost_amount_check CHECK ((cost_amount >= (0)::numeric)),
@@ -1193,7 +1161,6 @@ CREATE TABLE public.product_variants (
     CONSTRAINT product_variants_fulfillment_type_check CHECK ((fulfillment_type = ANY (ARRAY['own_stock'::text, 'manual_chat'::text, 'provider_code'::text, 'provider_topup'::text]))),
     CONSTRAINT product_variants_list_price_check CHECK ((list_price >= (0)::numeric)),
     CONSTRAINT product_variants_price_mode_check CHECK ((price_mode = ANY (ARRAY['fixed'::text, 'commission'::text]))),
-    CONSTRAINT product_variants_reseller_price_override_check CHECK ((reseller_price_override >= (0)::numeric)),
     CONSTRAINT product_variants_stock_quantity_check CHECK (((stock_quantity IS NULL) OR (stock_quantity >= 0)))
 );
 
@@ -4156,7 +4123,6 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0027'),
     ('0028'),
     ('0029'),
-    ('0030'),
     ('0031'),
     ('0032'),
     ('0033'),
@@ -4168,4 +4134,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0039'),
     ('0040'),
     ('0041'),
-    ('0042');
+    ('0042'),
+    ('0043');

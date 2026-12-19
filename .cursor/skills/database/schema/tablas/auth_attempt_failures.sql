@@ -1,6 +1,6 @@
 -- tabla: auth_attempt_failures
 
--- generado de db/schema.sql (última migración 0042) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0043) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.auth_attempt_failures (
     id bigint NOT NULL,

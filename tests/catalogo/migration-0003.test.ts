@@ -96,6 +96,7 @@ test("AC-M0 apply/assert/rollback gated playnex_test", async (t) => {
       );
       assert.equal(listPrice.rows[0]?.exists, true);
 
+      // 0043 (contract) drops legacy unit_price; 0003's additive guarantee is checked statically above.
       const unitPrice = await pool.query<{ exists: boolean }>(
         `SELECT EXISTS (
            SELECT 1 FROM pg_proc p
@@ -103,7 +104,7 @@ test("AC-M0 apply/assert/rollback gated playnex_test", async (t) => {
            WHERE n.nspname = 'public' AND p.proname = 'unit_price'
          ) AS exists`,
       );
-      assert.equal(unitPrice.rows[0]?.exists, true);
+      assert.equal(unitPrice.rows[0]?.exists, false);
 
       const backfill = await pool.query<{ ok: boolean }>(
         `SELECT NOT EXISTS (
