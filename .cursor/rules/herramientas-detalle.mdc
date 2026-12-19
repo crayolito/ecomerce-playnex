@@ -23,8 +23,8 @@ Tenés memoria persistente vía MCP: `mem_save`, `mem_search`, `mem_context`, `m
 - **Actualizar:** `mem_save` con el mismo `topic_key` reemplaza el contenido (no es historial): leé la observación actual antes y conservá lo que no cambia. Con el id exacto en mano, `mem_update`.
 - **Espejo de la feature:** tras cada transición de tarea, actualizá `odd/tasks/<feature>.md` y su espejo completo `odd/<feature>/tasks` y **releé los dos** (no son atómicos). Si el espejo falla, dejalo marcado pendiente; nunca digas que se guardó.
 - **Cierre de sesión:** al terminar trabajo significativo, `mem_session_summary` (Goal/Discoveries/Accomplished/Next Steps/Files).
-- **Arranque:** lo resuelve el hook `.cursor/hooks/session-start.mjs` (corre `engram context --project <el de mcp.json>`, recorta a ~1.5k tokens e inyecta el bloque `ENGRAM — contexto inicial`; también chequea los comandos de mcp.json, que el proyecto coincida con `.engram/config.json` y el índice `.codegraph/codegraph.db`). Si el bloque falta o dice `⚠️ STACK`, hacelo vos con `mem_context`.
-- **Tras compaction o context reset:** llamá `mem_context` para recuperar el estado ANTES de continuar (Cursor no deja que un hook lo haga en la compactación).
+- **Diagnóstico:** `node .cursor/scripts/sdd/diagnostico-stack.mjs` revisa los comandos de mcp.json, que `--project` coincida con `.engram/config.json`, el índice `.codegraph/codegraph.db` y el registro de skills, y trae la memoria (recortada a ~1.5k tokens). Usalo cuando Engram o CodeGraph fallen, no en cada chat.
+- **Tras compaction o context reset:** llamá `mem_context` para recuperar el estado ANTES de continuar.
 - **Si engram no está disponible** (MCP caído, binario ausente): intentá repararlo UNA vez (`engram doctor`, revisar `mcp.json`). Si no se puede, PARÁ y preguntale al dev si sigue sin memoria (decisión del dev). Los artefactos del repo (`odd/tasks/<feature>.md`) siguen siendo la fuente de verdad del handoff.
 
 ## Engram y CodeGraph con varios worktrees

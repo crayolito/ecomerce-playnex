@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Engram — memoria (resumen siempre activo)
 
-- **Arranque:** el hook `sessionStart` deja el bloque `ENGRAM — contexto inicial` (= `mem_context`, no lo repitas). Si dice `⚠️ STACK`, avisá al dev en tu primera respuesta y aplicá "Engram caído"; si no hay bloque, `mem_context` vos.
+- **Arranque:** en el primer mensaje de cada chat, `mem_context` (una vez). Si falla, corré `node .cursor/scripts/sdd/diagnostico-stack.mjs` para ver la causa y aplicá "Engram caído".
 - **Tras compaction o context reset:** `mem_context` ANTES de seguir.
 - **Guardá sin que te lo pidan (`mem_save`):** bugfix (causa raíz + fix), decisión de arquitectura o spec, descubrimiento no obvio, deuda aceptada. Título corto + Qué/Por qué/Dónde/Aprendido. **Nunca** secretos, tokens ni datos personales.
 - **Buscá (`mem_search`)** cuando el dev dice "recordá" / "como habíamos quedado", y al retomar una feature (`mem_search` filtrado por la feature → `mem_get_observation`; el contexto general ya lo trajo el hook o `mem_context`).
@@ -15,6 +15,6 @@ alwaysApply: true
 - `mem_timeline`/`mem_delete` no existen en `--tools=agent`: no las llames.
 - Al retomar una feature o antes de decidir arquitectura (no en cada chat): `mem_review` action `list`; las `needs_review` se verifican contra el código antes de usarlas. `mark_reviewed` solo con OK del dev.
 - Espejo ODD: `odd/<feature>/tasks` con el documento completo, **solo** al cambiar de tarea, ante un cambio de plan y al cerrar (el `## Log` intermedio va solo al archivo); tras escribir, releé archivo y espejo. Convención completa: `.cursor/skills/_shared/engram-convention.md`.
-- **Gasto de tokens:** `mem_context` solo tras compaction (el del arranque lo trae el hook), no en cada turno; de un `mem_search` abrí con `mem_get_observation` solo lo que vas a usar.
+- **Gasto de tokens:** `mem_context` al arrancar y tras compaction, no en cada turno; de un `mem_search` abrí con `mem_get_observation` solo lo que vas a usar.
 - **Worktrees (varios agentes):** una memoria para todos: el proyecto es el de `mcp.json` (`--project`); si `mem_current_project` dice otro, PARÁ. `<feature>` = nombre del worktree = doc ODD = topic del espejo (mismo topic = se sobrescribe: nunca reuses el de otra feature). Título de `mem_session_summary`: `[<feature>] …`. Antes de `wt.mjs done`: espejo y resumen al día (la carpeta se borra).
 - Proyecto ambiguo, `topic_key`, `capture_prompt`, qué tools usa el agente: `herramientas-detalle.mdc`.

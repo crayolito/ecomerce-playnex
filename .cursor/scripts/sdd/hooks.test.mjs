@@ -1,4 +1,4 @@
-// Ronda 10 — escenarios de los hooks de Cursor (sessionStart, subagentStart), del gate sdd-self-test
+// Ronda 10 — escenarios del diagnóstico del stack, de los hooks de Cursor (loop-guard, preCompact), del gate sdd-self-test
 // y de la salida del recibo. Engram y CodeGraph se simulan con binarios falsos escritos en Node
 // (envoltorio .cmd en Windows, sh en el resto): se prueba el contrato del hook, no Engram.
 import { test } from 'node:test';
@@ -8,12 +8,10 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decidir, leerModo } from '../../hooks/subagent-start.mjs';
-import { resolveCommand } from '../../hooks/session-start.mjs';
+import { resolveCommand } from './diagnostico-stack.mjs';
 
 const KIT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const SESSION = join(KIT, 'hooks', 'session-start.mjs');
-const SUBAGENT = join(KIT, 'hooks', 'subagent-start.mjs');
+const SESSION = join(KIT, 'scripts', 'sdd', 'diagnostico-stack.mjs');
 const SELFTEST = join(KIT, 'scripts', 'sdd', 'kit-self-test.mjs');
 const isWin = process.platform === 'win32';
 // maxRetries: en Windows un proceso recién terminado puede retener la carpeta unos instantes (EPERM).
@@ -43,10 +41,10 @@ function fakeBin(binDir, name, jsBody) {
 
 const ENGRAM = {
   ok: `const a=process.argv.slice(2);console.log('## Memoria reciente ('+a[a.indexOf('--project')+1]+')');console.log('- decisión: pagos con idempotency key');`,
-  falla: `console.error('database is locked');process.exit(1);`,
+  falla: `console.error('database is locked');process.exitCode=1;`,
   colgado: `setTimeout(()=>{},5000);`,
   enorme: `for(let i=0;i<3000;i++)console.log('linea de memoria '+i);`,
-  sinproyecto: `console.error('error: unknown project "playnexstore"');process.exit(1);`,
+  sinproyecto: `console.error('error: unknown project "playnexstore"');process.exitCode=1;`,
 };
 
 function repo({ engram = 'ok', codegraphBin = true, index = 'db', mcp = true, engramConfig = 'playnexstore' } = {}) {
@@ -83,25 +81,24 @@ function runSession(cwd, env = {}, input = '{"session_id":"s1"}') {
     // 30 s por defecto: con la máquina cargada el binario falso puede tardar más de los 8 s reales.
     env: { ...process.env, CURSOR_PROJECT_DIR: '', WORKSPACE_FOLDER_PATHS: '', SDD_HOOK_TIMEOUT_MS: '30000', SDD_GENTLE_AI_BIN: '', ...env },
   });
-  assert.equal(r.status, 0, 'el hook de arranque nunca sale con error');
-  const out = JSON.parse(r.stdout);
-  assert.equal(typeof out.additional_context, 'string');
-  return out.additional_context;
+  assert.equal(r.status, 0, 'el diagnóstico nunca sale con error');
+  assert.match(r.stdout, /^## Diagnóstico del stack/);
+  return r.stdout;
 }
 
-test('arranque: Engram y CodeGraph sanos → memoria inyectada, sin avisos', () => {
+test('diagnóstico: Engram y CodeGraph sanos → memoria inyectada, sin avisos', () => {
   const dir = repo();
   try {
     const ctx = runSession(dir);
     assert.match(ctx, /Engram OK \(proyecto playnexstore\)/);
     assert.match(ctx, /CodeGraph OK/);
-    assert.match(ctx, /ENGRAM — contexto inicial/);
+    assert.match(ctx, /ENGRAM — contexto del proyecto/);
     assert.match(ctx, /Memoria reciente \(playnexstore\)/, 'pasa --project de mcp.json');
     assert.doesNotMatch(ctx, /⚠️ STACK/);
   } finally { rm(dir); }
 });
 
-test('arranque: proyecto sin memorias todavía → normal, sin orden de parar', () => {
+test('diagnóstico: proyecto sin memorias todavía → normal, sin orden de parar', () => {
   const dir = repo({ engram: 'sinproyecto' });
   try {
     const ctx = runSession(dir);
@@ -110,28 +107,28 @@ test('arranque: proyecto sin memorias todavía → normal, sin orden de parar', 
   } finally { rm(dir); }
 });
 
-test('arranque: --project de mcp.json ≠ .engram/config.json → aviso y NO inyecta memoria ajena', () => {
+test('diagnóstico: --project de mcp.json ≠ .engram/config.json → aviso y NO inyecta memoria ajena', () => {
   const dir = repo({ engramConfig: 'otro-proyecto' });
   try {
     const ctx = runSession(dir);
     assert.match(ctx, /⚠️ STACK/);
     assert.match(ctx, /otro-proyecto/);
-    assert.doesNotMatch(ctx, /ENGRAM — contexto inicial/);
+    assert.doesNotMatch(ctx, /ENGRAM — contexto del proyecto/);
   } finally { rm(dir); }
 });
 
-test('arranque: binario de Engram ausente → aviso con la regla de reparar o preguntar', () => {
+test('diagnóstico: binario de Engram ausente → aviso con la regla de reparar o preguntar', () => {
   const dir = repo({ engram: 'ausente' });
   try {
     const ctx = runSession(dir);
     assert.match(ctx, /⚠️ STACK/);
     assert.match(ctx, /Engram: no encuentro/);
     assert.match(ctx, /PARÁ y preguntale al dev/);
-    assert.doesNotMatch(ctx, /ENGRAM — contexto inicial/);
+    assert.doesNotMatch(ctx, /ENGRAM — contexto del proyecto/);
   } finally { rm(dir); }
 });
 
-test('arranque: Engram responde con error → aviso con el motivo real', () => {
+test('diagnóstico: Engram responde con error → aviso con el motivo real', () => {
   const dir = repo({ engram: 'falla' });
   try {
     const ctx = runSession(dir);
@@ -140,7 +137,7 @@ test('arranque: Engram responde con error → aviso con el motivo real', () => {
   } finally { rm(dir); }
 });
 
-test('arranque: Engram colgado → no traba el chat, avisa por timeout', () => {
+test('diagnóstico: Engram colgado → no traba el chat, avisa por timeout', () => {
   const dir = repo({ engram: 'colgado' });
   try {
     const t0 = Date.now();
@@ -150,16 +147,16 @@ test('arranque: Engram colgado → no traba el chat, avisa por timeout', () => {
   } finally { rm(dir); }
 });
 
-test('arranque: memoria enorme → se recorta (techo de tokens) y lo dice', () => {
+test('diagnóstico: memoria enorme → se recorta (techo de tokens) y lo dice', () => {
   const dir = repo({ engram: 'enorme' });
   try {
     const ctx = runSession(dir, { SDD_HOOK_MAX_CHARS: '2000' });
-    assert.match(ctx, /recortado por el hook/);
-    assert.ok(ctx.length < 2600, `contexto acotado (${ctx.length} chars)`);
+    assert.match(ctx, /recortado: lo que falte/);
+    assert.ok(ctx.length < 3000, `contexto acotado (${ctx.length} chars)`);
   } finally { rm(dir); }
 });
 
-test('arranque: .codegraph/ solo con .gitignore (sin codegraph.db) → aviso, no "CodeGraph OK"', () => {
+test('diagnóstico: .codegraph/ solo con .gitignore (sin codegraph.db) → aviso, no "CodeGraph OK"', () => {
   const dir = repo({ index: 'carpeta' });
   try {
     const ctx = runSession(dir);
@@ -168,7 +165,7 @@ test('arranque: .codegraph/ solo con .gitignore (sin codegraph.db) → aviso, no
   } finally { rm(dir); }
 });
 
-test('arranque: worktree sin índice → normal, sin alarma', () => {
+test('diagnóstico: worktree sin índice → normal, sin alarma', () => {
   const dir = repo({ index: 'carpeta' });
   try {
     gitUser(dir);
@@ -182,7 +179,7 @@ test('arranque: worktree sin índice → normal, sin alarma', () => {
   } finally { rm(dir); }
 });
 
-test('arranque: sin mcp.json o con stdin basura → igual devuelve JSON válido y avisa', () => {
+test('diagnóstico: sin mcp.json o con stdin basura → igual devuelve JSON válido y avisa', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hook-'));
   try {
     git(dir, 'init', '-q');
@@ -192,13 +189,13 @@ test('arranque: sin mcp.json o con stdin basura → igual devuelve JSON válido 
   } finally { rm(dir); }
 });
 
-test('arranque: `cmd /c codegraph.cmd` → se comprueba el script, no `cmd`', () => {
+test('diagnóstico: `cmd /c codegraph.cmd` → se comprueba el script, no `cmd`', () => {
   assert.deepEqual(resolveCommand('cmd', ['/c', 'codegraph.cmd', 'serve']), { target: 'codegraph.cmd', rest: ['serve'] });
   assert.deepEqual(resolveCommand('C:\\Windows\\System32\\cmd.exe', ['/C', 'engram.cmd']).target, 'engram.cmd');
   assert.equal(resolveCommand('/usr/local/bin/engram', ['mcp']).target, '/usr/local/bin/engram');
 });
 
-test('arranque: mcp.json con `cmd /c <script inexistente>` → avisa que falta el script', () => {
+test('diagnóstico: mcp.json con `cmd /c <script inexistente>` → avisa que falta el script', () => {
   const dir = repo();
   try {
     const cfg = JSON.parse(readFileSync(join(dir, '.cursor', 'mcp.json'), 'utf8'));
@@ -209,74 +206,6 @@ test('arranque: mcp.json con `cmd /c <script inexistente>` → avisa que falta e
   } finally { rm(dir); }
 });
 
-const CON = '## Skills to load before work\n.cursor/rules/constitution.mdc\n.cursor/rules/constitution-codigo.mdc\nImplementá T2';
-
-test('subagentes (avisar, por defecto): sin la constitución → arranca y te avisa', () => {
-  const r = decidir({ subagent_type: 'generalPurpose', task: 'Implementá T2 de odd/tasks/pagos.md' });
-  assert.equal(r.permission, 'allow');
-  assert.match(r.user_message, /Aviso del stack/);
-  assert.match(r.user_message, /constitution\.mdc/);
-});
-
-test('subagentes (bloquear): sin la constitución → rechazado con el arreglo; con las dos → pasa', () => {
-  const r = decidir({ subagent_type: 'generalPurpose', task: 'Implementá T2' }, 'bloquear');
-  assert.equal(r.permission, 'deny');
-  assert.match(r.user_message, /Skills to load before work/);
-  assert.equal(decidir({ subagent_type: 'generalPurpose', task: CON }, 'bloquear').permission, 'allow');
-});
-
-test('subagentes: falta una de las dos rutas → la nombra', () => {
-  const r = decidir({ subagent_type: 'jd-fix-agent', task: '.cursor/rules/constitution.mdc' }, 'bloquear');
-  assert.equal(r.permission, 'deny');
-  assert.match(r.user_message, /constitution-codigo\.mdc/);
-});
-
-test('subagentes: exploradores de solo lectura pasan sin aviso', () => {
-  for (const t of ['explore', 'Explore', 'browser', 'cursor-guide', 'ci-watcher']) {
-    const r = decidir({ subagent_type: t, task: 'mapeá el flujo de checkout' }, 'bloquear');
-    assert.equal(r.permission, 'allow', t);
-    assert.equal(r.user_message, undefined, t);
-  }
-});
-
-test('subagentes: [solo-lectura] exime solo a generalPurpose y shell; nunca a los que escriben o juzgan', () => {
-  assert.equal(decidir({ subagent_type: 'generalPurpose', task: '[solo-lectura] resumí la doc' }, 'bloquear').permission, 'allow');
-  assert.equal(decidir({ subagent_type: 'shell', task: '[SOLO-LECTURA] corré git status' }, 'bloquear').permission, 'allow');
-  for (const t of ['shell', 'jd-fix-agent', 'best-of-n-runner', 'jd-judge-a', 'jd-judge-b', 'auditor']) {
-    const task = t === 'shell' ? 'corré el build y arreglá' : '[solo-lectura] trabajá';
-    assert.equal(decidir({ subagent_type: t, task }, 'bloquear').permission, 'deny', t);
-  }
-});
-
-test('subagentes: modo leído de subagent-start.json (por defecto avisar; bloquear solo si lo dice)', () => {
-  const d = mkdtempSync(join(tmpdir(), 'modo-'));
-  try {
-    assert.equal(leerModo(d), 'avisar', 'sin archivo');
-    writeFileSync(join(d, 'subagent-start.json'), '{"modo":"bloquear"}');
-    assert.equal(leerModo(d), 'bloquear');
-    writeFileSync(join(d, 'subagent-start.json'), 'roto');
-    assert.equal(leerModo(d), 'avisar', 'archivo roto → avisar');
-    assert.equal(leerModo(join(KIT, 'hooks')), 'avisar', 'el kit sale en avisar hasta la prueba en vivo');
-  } finally { rm(d); }
-});
-
-test('subagentes: el proceso real responde JSON y falla abierto ante entrada ilegible', () => {
-  const run = (input) => JSON.parse(spawnSync(process.execPath, [SUBAGENT], { input, encoding: 'utf8' }).stdout);
-  const r = run('{"subagent_type":"generalPurpose","task":"escribí"}');
-  assert.equal(r.permission, 'allow');
-  assert.match(r.user_message, /Aviso del stack/);
-  assert.equal(run('basura').permission, 'allow');
-  assert.equal(run('').permission, 'allow');
-});
-
-test('hooks.json: JSON válido, apunta a los dos hooks que existen', () => {
-  const cfg = JSON.parse(readFileSync(join(KIT, 'hooks.json'), 'utf8'));
-  assert.equal(cfg.version, 1);
-  for (const [ev, file] of [['sessionStart', 'session-start.mjs'], ['subagentStart', 'subagent-start.mjs']]) {
-    assert.match(cfg.hooks[ev][0].command, new RegExp(file.replace('.', '\\.')));
-    assert.ok(existsSync(join(KIT, 'hooks', file)), file);
-  }
-});
 
 function selfTestRepo() {
   const dir = mkdtempSync(join(tmpdir(), 'kitst-'));
@@ -288,7 +217,7 @@ function selfTestRepo() {
   return dir;
 }
 const selfTest = (cwd, env = {}) => spawnSync(process.execPath, [SELFTEST], {
-  cwd, encoding: 'utf8', env: { ...process.env, SDD_KIT_TEST: '', SDD_KIT_TEST_CMD: 'node -e "console.log(\'CORRIERON\');process.exit(3)"', ...env },
+  cwd, encoding: 'utf8', env: { ...process.env, SDD_KIT_TEST: '', SDD_KIT_TEST_CMD: 'node -e "console.log(\'CORRIERON\');process.exitCode=3"', ...env },
 });
 
 test('sdd-self-test: unidad que no toca .cursor/ → tests del kit saltados, exit 0', () => {
@@ -339,7 +268,7 @@ test('recibo: gate verde = 1 línea; gate rojo = log completo en .sdd/logs + col
     cpSync(KIT, join(dir, '.cursor'), { recursive: true });
     const ruidoso = `node -e "for(let i=0;i<40;i++)console.log('ok '+i)"`;
     // El nombre del test fallido sale al PRINCIPIO de 300 líneas: con una cola corta se perdería.
-    const rojo = `node -e "console.log('not ok 1 - checkout cobra dos veces (tests/pagos.test.ts:42)');for(let i=0;i<300;i++)console.log('detalle '+i);process.exit(1)"`;
+    const rojo = `node -e "console.log('not ok 1 - checkout cobra dos veces (tests/pagos.test.ts:42)');for(let i=0;i<300;i++)console.log('detalle '+i);process.exitCode=1"`;
     writeFileSync(join(dir, '.cursor', 'sdd.receipt.json'), JSON.stringify({
       gates: { verde1: ruidoso, verde2: ruidoso, rojo }, gatesSensibles: {}, budget: { maxLines: 100000, mode: 'warn' },
     }));
@@ -458,9 +387,10 @@ test('.cursorignore: agrega lo que falta, no duplica, respeta tus líneas y no t
   } finally { rm(d); }
 });
 
-test('hooks.json: los cinco eventos apuntan a scripts que existen', () => {
+test('hooks.json: solo los hooks que funcionan en Cursor, y apuntan a scripts que existen', () => {
   const cfg = JSON.parse(readFileSync(join(KIT, 'hooks.json'), 'utf8'));
-  for (const ev of ['sessionStart', 'subagentStart', 'postToolUse', 'postToolUseFailure', 'preCompact']) {
+  assert.deepEqual(Object.keys(cfg.hooks).sort(), ['postToolUse', 'postToolUseFailure', 'preCompact']);
+  for (const ev of ['postToolUse', 'postToolUseFailure', 'preCompact']) {
     const file = cfg.hooks[ev][0].command.split(' ').pop();
     assert.ok(existsSync(join(KIT, '..', file)), `${ev} → ${file}`);
   }
@@ -489,7 +419,7 @@ function conSkill(dir) {
   writeFileSync(join(dir, '.cursor', 'skills', 'database', 'SKILL.md'), '---\nname: database\n---\n');
 }
 
-test('registro: no existe y gentle-ai está → lo regenera con el comando oficial', () => {
+test('diagnóstico, registro: no existe y gentle-ai está → lo regenera con el comando oficial', () => {
   const dir = repo(); conSkill(dir);
   try {
     const bin = fakeBin(join(dir, 'bin'), 'gentle-ai', GENTLE_OK.replace(/^/, "const require=(await import('node:module')).createRequire(import.meta.url);"));
@@ -500,7 +430,7 @@ test('registro: no existe y gentle-ai está → lo regenera con el comando ofici
   } finally { rm(dir); }
 });
 
-test('registro: existe y está al día → no corre nada', () => {
+test('diagnóstico, registro: existe y está al día → no corre nada', () => {
   const dir = repo(); conSkill(dir);
   try {
     mkdirSync(join(dir, '.atl')); writeFileSync(join(dir, '.atl', 'skill-registry.md'), 'x');
@@ -509,7 +439,7 @@ test('registro: existe y está al día → no corre nada', () => {
   } finally { rm(dir); }
 });
 
-test('registro: una skill más nueva que el registro → lo regenera', () => {
+test('diagnóstico, registro: una skill más nueva que el registro → lo regenera', () => {
   const dir = repo(); conSkill(dir);
   try {
     mkdirSync(join(dir, '.atl')); const f = join(dir, '.atl', 'skill-registry.md'); writeFileSync(f, 'viejo');
@@ -520,14 +450,14 @@ test('registro: una skill más nueva que el registro → lo regenera', () => {
   } finally { rm(dir); }
 });
 
-test('registro: sin gentle-ai o si el comando falla → nota (no ⚠️ ni orden de parar), usar la tabla de odd-kit', () => {
+test('diagnóstico, registro: sin gentle-ai o si el comando falla → nota (no ⚠️ ni orden de parar), usar la tabla de odd-kit', () => {
   const dir = repo(); conSkill(dir);
   try {
     const sin = runSession(dir);
     assert.match(sin, /no encuentro `gentle-ai`/);
     assert.match(sin, /tabla de odd-kit/);
     assert.doesNotMatch(sin, /⚠️ STACK/);
-    const malo = fakeBin(join(dir, 'bin'), 'gentle-ai', "console.error('unknown command skill-registry');process.exit(2);");
+    const malo = fakeBin(join(dir, 'bin'), 'gentle-ai', "console.error('unknown command skill-registry');process.exitCode=2;");
     const ctx = runSession(dir, { SDD_GENTLE_AI_BIN: malo });
     assert.match(ctx, /skill-registry refresh` falló \(unknown command skill-registry\)/);
     assert.doesNotMatch(ctx, /⚠️ STACK/);
@@ -542,4 +472,34 @@ test('skills de Gentleman: las que nombra el stack existen; las 2 nuevas están'
     assert.ok(existsSync(join(KIT, 'skills', '_shared', f)), f);
   }
   assert.ok(existsSync(join(KIT, 'skills', 'skill-improver', 'references', 'skill-style-guide.md')));
+});
+
+test('recibo: un gate que imprime mucho y corta con process.exit() no pierde el final de su salida', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'recibo2-'));
+  try {
+    git(dir, 'init', '-q'); gitUser(dir);
+    cpSync(KIT, join(dir, '.cursor'), { recursive: true });
+    const brusco = `node -e "for(let i=0;i<3000;i++)console.log('linea '+i);console.error('FALLA FINAL: assert en pagos.test.ts:99');process.exit(1)"`;
+    writeFileSync(join(dir, '.cursor', 'sdd.receipt.json'), JSON.stringify({ gates: { brusco }, gatesSensibles: {}, budget: { maxLines: 100000, mode: 'warn' } }));
+    writeFileSync(join(dir, 'a.ts'), 'x'); git(dir, 'add', '-A');
+    for (let i = 0; i < 5; i++) {
+      spawnSync(process.execPath, ['.cursor/scripts/sdd/verify-receipt.mjs'], { cwd: dir, encoding: 'utf8' });
+      const log = readFileSync(join(dir, '.sdd', 'logs', 'brusco.log'), 'utf8');
+      assert.match(log, /linea 2999/, `corrida ${i}: no se cortó la salida`);
+      assert.match(log, /FALLA FINAL: assert en pagos\.test\.ts:99/, `corrida ${i}: está la falla`);
+    }
+  } finally { rm(dir); }
+});
+
+test('recibo: los gates verdes no dejan logs', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'recibo3-'));
+  try {
+    git(dir, 'init', '-q'); gitUser(dir);
+    cpSync(KIT, join(dir, '.cursor'), { recursive: true });
+    writeFileSync(join(dir, '.cursor', 'sdd.receipt.json'), JSON.stringify({ gates: { ok1: 'node -e "console.log(1)"' }, gatesSensibles: {}, budget: { maxLines: 100000, mode: 'warn' } }));
+    writeFileSync(join(dir, 'a.ts'), 'x'); git(dir, 'add', '-A');
+    const r = spawnSync(process.execPath, ['.cursor/scripts/sdd/verify-receipt.mjs'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!existsSync(join(dir, '.sdd', 'logs', 'ok1.log')));
+  } finally { rm(dir); }
 });

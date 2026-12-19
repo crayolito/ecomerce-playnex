@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Constitución — reglas de código
 
-> Parte de la constitución (misma autoridad que `constitution.mdc`). Vive aparte para no cargarse en cada mensaje: se adjunta sola al tocar archivos de código. Los subagentes no la reciben solos: el padre les pasa la ruta y el hook `subagentStart` lo controla. Toda referencia "constitución → Testing / SOLID / API / Frontend" apunta a este archivo.
+> Parte de la constitución (misma autoridad que `constitution.mdc`). Vive aparte para no cargarse en cada mensaje: se adjunta sola al tocar archivos de código. Un subagente que escribe o juzga código la recibe por ruta en su prompt (las reglas siempre activas ya le llegan solas). Toda referencia "constitución → Testing / SOLID / API / Frontend" apunta a este archivo.
 
 ## SOLID y dependencias — no negociable
 

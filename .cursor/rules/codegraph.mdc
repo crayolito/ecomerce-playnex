@@ -9,5 +9,5 @@ alwaysApply: true
 - **Antes de crear una función, helper o hook nuevo:** `codegraph_explore` buscando uno equivalente. Si existe, se reusa o se extiende.
 - Presupuesto: hasta 3 llamadas en el padre por pregunta (su salida queda en contexto); un mapeo mayor → explorador (Mapping trigger de ODD). El índice se auto-sincroniza: no corras `codegraph index`.
 - grep/read solo para lo que el grafo no cubre: no-código (configs, docs, SQL), texto literal, o si el grafo no devolvió lo buscado.
-- Sin índice (`.codegraph/codegraph.db`; la carpeta sola no alcanza): herramientas normales (el aviso ya lo da el hook de arranque).
+- Sin índice (`.codegraph/codegraph.db`; la carpeta sola no alcanza): herramientas normales; mencioná una vez que `codegraph init` lo habilita.
 - CLI para subagentes, índice fresco, evidencia en el documento ODD: `herramientas-detalle.mdc`.

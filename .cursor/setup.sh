@@ -16,7 +16,7 @@ if git ls-files -s .cursor/githooks 2>/dev/null | grep -q '^100644'; then
 fi
 
 grep -qx '.sdd/' .gitignore 2>/dev/null || printf '\n# SDD receipt (local, no se commitea)\n.sdd/\n' >> .gitignore
-grep -qx '.atl/' .gitignore 2>/dev/null || printf '\n# registro de skills de Gentleman (lo regenera el hook de arranque)\n.atl/\n' >> .gitignore
+grep -qx '.atl/' .gitignore 2>/dev/null || printf '\n# registro de skills de Gentleman (lo genera gentle-ai skill-registry refresh)\n.atl/\n' >> .gitignore
 mkdir -p odd/tasks decisions
 [ -f odd/tasks/README.md ] || printf '# odd/tasks/
 Un documento por feature grande o de zona sensible (formato ODD: cabecera, ## Specs, ## Tasks, ## Log). Tareas chicas no dejan archivos. `_bypass.log` lo escribe el hook post-commit.

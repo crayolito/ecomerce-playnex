@@ -1,16 +1,13 @@
 #!/usr/bin/env node
-// Hook sessionStart (Cursor / Grok Build). Cero dependencias.
+// Diagnóstico del stack (manual). Cero dependencias.
+// Uso: node .cursor/scripts/sdd/diagnostico-stack.mjs
 //
-// Qué hace, en cada chat nuevo y ANTES del primer mensaje:
+// Nació como hook sessionStart, pero en Cursor su salida NO llega al agente (probado en vivo en
+// la Ronda 5 y otra vez en la 10.5), así que quedó como diagnóstico. Qué revisa:
 //   1. Revisa que Engram y CodeGraph estén vivos (comando de mcp.json, índice .codegraph/codegraph.db).
 //   2. Trae la memoria del proyecto (`engram context --project <p>`) y la inyecta como contexto inicial.
-// Gentleman hace esto con hooks en Claude Code / OpenCode / Codex / Pi; para Cursor no trae nada.
-//
-// Respaldo: si el contexto del hook no llega al agente (bug reportado en Cursor, motivo por el que la
-// Ronda 5 lo descartó), engram.mdc ordena "si no hay bloque del hook, mem_context vos". Nunca se pierde nada.
-//
-// Nunca rompe la sesión: ante cualquier error emite un aviso y sale 0.
-// Salida (stdout): { "additional_context": "<texto>" } — campo documentado de sessionStart.
+//   3. Si `gentle-ai` está instalado, crea o actualiza .atl/skill-registry.md.
+// Imprime un informe en texto y sale 0.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, isAbsolute, join, resolve } from 'node:path';
@@ -20,10 +17,6 @@ const TIMEOUT_MS = Number(process.env.SDD_HOOK_TIMEOUT_MS) || 8000;
 // ~1.5k tokens: alcanza para el contexto reciente; lo demás se pide con mem_search.
 const MAX_CHARS = Number(process.env.SDD_HOOK_MAX_CHARS) || 6000;
 const isWin = process.platform === 'win32';
-
-function readStdin() {
-  try { return JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch { return {}; }
-}
 
 export function projectRoot() {
   const fromEnv = (process.env.CURSOR_PROJECT_DIR || process.env.WORKSPACE_FOLDER_PATHS || '')
@@ -167,7 +160,7 @@ export function main() {
         estado.push(`Engram OK${project ? ` (proyecto ${project})` : ''}`);
         memoria = (r.stdout || '').trim();
         if (memoria.length > MAX_CHARS) {
-          memoria = memoria.slice(0, MAX_CHARS) + '\n… [recortado por el hook: lo que falte, con mem_search]';
+          memoria = memoria.slice(0, MAX_CHARS) + '\n… [recortado: lo que falte, con mem_search]';
         }
       }
     }
@@ -189,37 +182,31 @@ export function main() {
   }
 
   // --- Registro de skills de Gentleman (.atl/skill-registry.md) ---
-  // Nadie lo generaba: sin él, cada delegación busca en Engram, no lo encuentra y avisa. Lo crea o lo
-  // actualiza el comando oficial `gentle-ai skill-registry refresh` (nunca un índice hecho a mano).
+  // Lo crea o actualiza el comando oficial `gentle-ai skill-registry refresh` (nunca un índice hecho a mano).
   const notas = [];
   const reg = registroDeSkills(root);
   if (reg.estado) estado.push(reg.estado);
   if (reg.nota) notas.push(reg.nota);
 
-  const partes = ['## Arranque del stack (hook sessionStart)'];
+  const partes = ['## Diagnóstico del stack'];
   if (estado.length) partes.push(estado.join(' · '));
   if (avisos.length) {
     partes.push(
       '⚠️ STACK con problemas:\n' + avisos.map((a) => `- ${a}`).join('\n') +
-      '\nRegla (engram.mdc / codegraph.mdc): intentá repararlo UNA vez; si no se puede, PARÁ y preguntale al dev si sigue sin eso. Decíselo en tu primera respuesta.',
+      '\nRegla (engram.mdc / codegraph.mdc): intentá repararlo UNA vez; si no se puede, PARÁ y preguntale al dev si sigue sin eso.',
     );
   }
   if (notas.length) partes.push(notas.map((n) => `ℹ️ ${n}`).join('\n'));
   if (memoria) {
-    partes.push('### ENGRAM — contexto inicial (ya equivale a `mem_context`: no lo vuelvas a llamar salvo tras compactación)\n' + memoria);
+    partes.push('### ENGRAM — contexto del proyecto\n' + memoria);
   }
   return partes.join('\n\n');
 }
 
 const esMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (esMain) {
-  readStdin(); // el payload no hace falta; se consume para no dejar el pipe colgado
-  let out;
-  try {
-    out = { additional_context: main() };
-  } catch (e) {
-    out = { additional_context: `## Arranque del stack (hook sessionStart)\n⚠️ El hook falló (${e?.message ?? e}). Llamá \`mem_context\` vos y revisá Engram/CodeGraph.` };
-  }
-  process.stdout.write(JSON.stringify(out));
+  let texto;
+  try { texto = main(); } catch (e) { texto = `## Diagnóstico del stack\n⚠️ El diagnóstico falló: ${e?.message ?? e}`; }
+  process.stdout.write(texto + '\n');
   process.exit(0);
 }

@@ -1,3 +1,24 @@
+# Ronda 10.5 — lo que la prueba en vivo en Cursor desmintió (2026-12-19)
+
+Prueba en un chat nuevo de Cursor, en PlayNex (VPS Linux):
+- `sessionStart`: su bloque NO llega al agente ni a los subagentes (igual que en la Ronda 5). El agente llamó `mem_context` por la regla y anduvo (329 observaciones).
+- `subagentStart`: en modo `bloquear` NO frenó un subagente sin la constitución. No sirve como control.
+- Los subagentes SÍ reciben las reglas siempre activas (`constitution.mdc` les llega sola) y la tarea entera.
+- `loop-guard` (postToolUse) SÍ funciona: frenó `tsc` a la 2.ª falla igual.
+
+| Cambio | Dónde |
+|---|---|
+| Fuera los hooks `sessionStart` y `subagentStart` (`hooks.json` queda con loop-guard y preCompact) | `hooks.json`, `hooks/` |
+| El chequeo de arranque queda como diagnóstico manual: Engram, CodeGraph, `--project`, índice y registro de skills | `scripts/sdd/diagnostico-stack.mjs` |
+| Arranque otra vez por regla: `mem_context` en el primer mensaje; si falla, el diagnóstico | `engram.mdc`, `herramientas-detalle.mdc`, `codegraph.mdc` |
+| Subagentes: la constitución base ya les llega; a quien escribe o juzga código se le pasa `constitution-codigo.mdc` (+ fases si es alto riesgo). Regla más corta | `odd-kit.mdc`, `constitution-codigo.mdc` |
+| El recibo guarda la salida de cada gate directo en un archivo, no por un pipe: un test runner que imprime mucho y corta con `process.exit()` ya no pierde el final (donde está la falla). stdout y stderr quedan en orden real | `scripts/sdd/verify-receipt.mjs` |
+| Test intermitente: el comando falso cortaba con `process.exit()` y a veces se perdía salida. Ahora termina con `process.exitCode` | `scripts/sdd/hooks.test.mjs` |
+
+Tests: 110 (109 pass, 1 skip fuera de Next, 0 fail) en Linux; 33 en `hooks.test.mjs`, estables en corridas repetidas.
+
+---
+
 # Ronda 10.4 — auditoría completa del ecosistema Gentleman en Cursor (2026-12-19)
 
 | Hueco | Arreglo | Dónde |

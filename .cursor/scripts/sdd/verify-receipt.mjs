@@ -6,7 +6,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { entryForPath, loadRegistry } from './wt-lib.mjs';
 
@@ -118,17 +118,24 @@ const logsDir = join(root, '.sdd', 'logs');
 rmSync(logsDir, { recursive: true, force: true });
 for (const [name, cmd] of Object.entries(gates)) {
   const t0 = Date.now();
-  const r = spawnSync(cmd, { cwd: root, shell: true, encoding: 'utf8', env: process.env, maxBuffer: 256 * 1024 * 1024 });
-  const out = (r.stdout ?? '') + (r.stderr ?? '');
+  // La salida va directo a un archivo (escritura sincrónica): por un pipe de Node, un comando que
+  // imprime mucho y corta con process.exit() puede perder el final, justo donde está la falla.
+  // Además stdout y stderr quedan intercalados en el orden real.
+  mkdirSync(logsDir, { recursive: true });
+  const log = join(logsDir, `${name.replace(/[^\w.-]/g, '_')}.log`);
+  const fd = openSync(log, 'w');
+  let r;
+  try { r = spawnSync(cmd, { cwd: root, shell: true, stdio: ['ignore', fd, fd], env: process.env }); }
+  finally { closeSync(fd); }
+  const out = readFileSync(log, 'utf8');
   const lines = out.split('\n').filter(Boolean);
   results[name] = { cmd, exit: r.status ?? -1, ms: Date.now() - t0 };
   const ok = r.status === 0;
   console.log(`${ok ? '✅' : '❌'} ${name} exit=${r.status} (${results[name].ms} ms) · ${cmd}`);
   if (process.env.SDD_VERBOSE === '1') console.log(out.trimEnd());
+  if (ok) rmSync(log, { force: true });
   if (!ok) {
     failed = true;
-    mkdirSync(logsDir, { recursive: true });
-    const log = join(logsDir, `${name.replace(/[^\w.-]/g, '_')}.log`);
     writeFileSync(log, `$ ${cmd}\nexit ${r.status}\n\n${out}`);
     if (process.env.SDD_VERBOSE !== '1') {
       if (lines.length > RED_LINES) console.log(`   … ${lines.length - RED_LINES} líneas antes; salida completa en ${log}`);
