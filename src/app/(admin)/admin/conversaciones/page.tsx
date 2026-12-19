@@ -5,10 +5,10 @@ import { getSession } from "@/lib/session/get-session";
 import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
 import { listAdminRequestsPage } from "@/features/chat/application/list-requests";
 import {
-  ADMIN_CONVERSATIONS_PAGE_SIZE,
   AdminConversationsList,
   type AdminConversationsFilters,
 } from "@/features/chat/components/admin-conversations-list";
+import { ADMIN_CONVERSATIONS_PAGE_SIZE } from "@/features/chat/domain/page-size";
 import type { ChatStatus, ChatTopic } from "@/features/chat/domain/types";
 
 export const dynamic = "force-dynamic";

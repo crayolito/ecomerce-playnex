@@ -3,6 +3,7 @@
  * Se ejercita el `proxy` real de Next y los helpers puros, sin red.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { NextRequest } from "next/server";
 import {
@@ -216,4 +217,18 @@ test("AC-OBS-05: los headers de privacidad se mantienen junto a la correlación"
   assert.equal(libre.headers.get("Referrer-Policy"), DEFAULT_REFERRER_POLICY);
   assert.equal(libre.headers.get("X-Robots-Tag"), null);
   assert.match(libre.headers.get(CORRELATION_HEADER) ?? "", UUID_V4_RE);
+});
+
+test("Edge Runtime: correlation e instrumentation no importan node:crypto", () => {
+  for (const file of [
+    "src/lib/errors/correlation.ts",
+    "src/instrumentation.ts",
+  ]) {
+    const src = readFileSync(file, "utf8");
+    assert.doesNotMatch(src, /from\s+["']node:crypto["']/, file);
+    assert.doesNotMatch(src, /from\s+["']crypto["']/, file);
+  }
+  const correlation = readFileSync("src/lib/errors/correlation.ts", "utf8");
+  assert.match(correlation, /globalThis\.crypto\.randomUUID\(\)/);
+  assert.equal(typeof globalThis.crypto?.randomUUID, "function");
 });

@@ -1,5 +1,6 @@
 import "server-only";
 import type { PoolClient } from "pg";
+import { DEFAULT_HOME_CONTENT } from "../../../../data/home-editable";
 import type { HomeContent } from "../../../../data/home-editable.types";
 import {
   HOME_CONFLICT,
@@ -73,7 +74,10 @@ async function lockHome(client: PoolClient): Promise<{ pageId: string }> {
   return { pageId: page.id };
 }
 
-async function lockDraft(client: PoolClient, pageId: string): Promise<VersionRow> {
+async function lockDraft(
+  client: PoolClient,
+  pageId: string,
+): Promise<VersionRow | null> {
   const result = await client.query<VersionRow>(
     `SELECT id::text AS id, version, revision, schema_version, content
      FROM page_versions
@@ -81,9 +85,7 @@ async function lockDraft(client: PoolClient, pageId: string): Promise<VersionRow
      FOR UPDATE`,
     [pageId],
   );
-  const draft = result.rows[0];
-  if (!draft) throw new BusinessError(HOME_CONFLICT);
-  return draft;
+  return result.rows[0] ?? null;
 }
 
 async function lockPublished(
@@ -100,12 +102,42 @@ async function lockPublished(
   return result.rows[0] ?? null;
 }
 
+async function createInitialDraft(
+  client: PoolClient,
+  pageId: string,
+  actorUserId: string,
+): Promise<VersionRow> {
+  const published = await lockPublished(client, pageId);
+  let content: HomeContent = DEFAULT_HOME_CONTENT;
+  let schemaVersion = 1;
+  if (published) {
+    const parsed = validateHomeContent(published.content);
+    if (parsed.ok) content = parsed.value;
+    schemaVersion = published.schema_version;
+  }
+  const inserted = await client.query<VersionRow>(
+    `INSERT INTO page_versions
+       (page_id, version, status, schema_version, content, created_by, change_kind, revision)
+     SELECT $1::uuid, COALESCE(MAX(version), 0) + 1, 'draft', $3, $4::jsonb, $2::uuid, 'save', 1
+     FROM page_versions
+     WHERE page_id = $1::uuid
+     RETURNING id::text AS id, version, revision, schema_version, content`,
+    [pageId, actorUserId, schemaVersion, JSON.stringify(content)],
+  );
+  return inserted.rows[0]!;
+}
+
 export async function saveHomeDraftTx(
   client: PoolClient,
   input: SaveHomeDraftInput,
+  actor: AdminActor,
 ): Promise<MutationOutcome<{ revision: number; savedAt: string }>> {
   const { pageId } = await lockHome(client);
-  const draft = await lockDraft(client, pageId);
+  let draft = await lockDraft(client, pageId);
+  if (!draft) {
+    if (input.revision !== 1) throw new BusinessError(HOME_CONFLICT);
+    draft = await createInitialDraft(client, pageId, actor.userId);
+  }
   if (draft.revision !== input.revision) {
     throw new BusinessError(HOME_CONFLICT);
   }
@@ -150,7 +182,13 @@ export async function publishHomeTx(
   MutationOutcome<{ publishedVersion: number; newDraftVersion: number }>
 > {
   const { pageId } = await lockHome(client);
-  const draft = await lockDraft(client, pageId);
+  let draft = await lockDraft(client, pageId);
+  let initialDraft = false;
+  if (!draft) {
+    if (input.revision !== 1) throw new BusinessError(HOME_CONFLICT);
+    draft = await createInitialDraft(client, pageId, actor.userId);
+    initialDraft = true;
+  }
   if (draft.revision !== input.revision) {
     throw new BusinessError(HOME_CONFLICT);
   }
@@ -159,7 +197,7 @@ export async function publishHomeTx(
   await validateHomeReferences(client, content);
   const hash = contentHash(content);
   const published = await lockPublished(client, pageId);
-  if (published) {
+  if (!initialDraft && published) {
     const publishedParsed = validateHomeContent(published.content);
     if (publishedParsed.ok && contentHash(publishedParsed.value) === hash) {
       throw new BusinessError(HOME_CONFLICT);
@@ -217,7 +255,7 @@ export async function restoreHomeVersionTx(
 ): Promise<MutationOutcome<{ draftVersion: number; restoredFrom: number }>> {
   const { pageId } = await lockHome(client);
   const draft = await lockDraft(client, pageId);
-  if (draft.revision !== input.revision) {
+  if (!draft || draft.revision !== input.revision) {
     throw new BusinessError(HOME_CONFLICT);
   }
 

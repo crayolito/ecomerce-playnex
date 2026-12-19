@@ -10,9 +10,10 @@ import {
   chatTopicLabel,
   refundStatusLabel,
 } from "../../cuenta/lib/status-labels";
+import { ADMIN_CONVERSATIONS_PAGE_SIZE } from "../domain/page-size";
 import type { ChatAdminRequestDTO, ChatStatus, ChatTopic } from "../domain/types";
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = ADMIN_CONVERSATIONS_PAGE_SIZE;
 
 export type AdminConversationsFilters = {
   status: ChatStatus | null;
