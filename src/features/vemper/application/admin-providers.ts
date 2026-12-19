@@ -11,19 +11,12 @@ import {
   type AdminDeps,
 } from "../../admin/data";
 import {
-  loadMirrorVariants,
   loadProviderAccounts,
   updateProviderSettings,
   upsertProviderAccountRow,
-  type AdminMirrorVariant,
   type AdminProviderAccount,
 } from "../data/admin-providers";
 import { getProviderAccount } from "../data/provider-accounts";
-import { listRecentSyncRuns, type ProviderSyncRun } from "../data/provider-sync-runs";
-import {
-  listRecentProviderRequests,
-  type ProviderRequestSummary,
-} from "../data/provider-requests";
 
 /**
  * Superficie `/admin/proveedores` (U4.10): datos reales de `provider_accounts`,
@@ -32,10 +25,6 @@ import {
  */
 export type AdminProvidersView = {
   accounts: AdminProviderAccount[];
-  runs: Record<string, ProviderSyncRun[]>;
-  variants: Record<string, AdminMirrorVariant[]>;
-  /** E-1: últimas 20 llamadas HTTP por proveedor, sin cuerpos ni credenciales. */
-  requests: Record<string, ProviderRequestSummary[]>;
   asOf: string;
 };
 
@@ -69,16 +58,7 @@ export const providerSettingsSchema = z
 export async function getAdminProviders(deps: AdminDeps): Promise<ActionResult<AdminProvidersView>> {
   return runAdminRead(deps, "providers.read", async (db) => {
     const accounts = await loadProviderAccounts(db);
-    const runs: Record<string, ProviderSyncRun[]> = {};
-    const variants: Record<string, AdminMirrorVariant[]> = {};
-    const requests: Record<string, ProviderRequestSummary[]> = {};
-    for (const account of accounts) {
-      runs[account.provider] = await listRecentSyncRuns(db, account.provider, 5);
-      variants[account.provider] = await loadMirrorVariants(db, account.provider, 50);
-      // AC-E1.2: una query acotada por proveedor, no una por request.
-      requests[account.provider] = await listRecentProviderRequests(db, account.provider, 20);
-    }
-    return { accounts, runs, variants, requests, asOf: new Date().toISOString() };
+    return { accounts, asOf: new Date().toISOString() };
   });
 }
 

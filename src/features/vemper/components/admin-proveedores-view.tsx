@@ -11,7 +11,7 @@ import { AccountCard, ResultMessage, formatDateTime, money } from "./admin-provi
 
 /**
  * `/admin/proveedores` (U4.10): resumen tabular de las cuentas reales y una
- * tarjeta por proveedor con estado de sync, saldo y espejo del catálogo.
+ * tarjeta por proveedor con estado de sync, saldo e intervalo editable.
  * Solo lectura para la identidad del proveedor: no hay alta/edición desde la UI.
  */
 export function AdminProveedoresView({ data }: { data: AdminProvidersView }) {
@@ -120,9 +120,6 @@ export function AdminProveedoresView({ data }: { data: AdminProvidersView }) {
               <AccountCard
                 key={account.provider}
                 account={account}
-                runs={data.runs[account.provider] ?? []}
-                variants={data.variants[account.provider] ?? []}
-                requests={data.requests[account.provider] ?? []}
                 onError={(text) => setMessage({ tone: "error", text })}
                 onDone={(text) => setMessage({ tone: "ok", text })}
               />

@@ -13,9 +13,7 @@ import {
   ADMIN_INPUT_CLASS,
   ADMIN_SECONDARY_CTA_CLASS,
 } from "@/features/admin";
-import type { AdminMirrorVariant, AdminProviderAccount } from "../data/admin-providers";
-import type { ProviderSyncRun } from "../data/provider-sync-runs";
-import type { ProviderRequestSummary } from "../data/provider-requests";
+import type { AdminProviderAccount } from "../data/admin-providers";
 import { updateProviderSettingsAction } from "../actions/update-provider-settings";
 import { importAllProviderProductsAction } from "../actions/import-all-provider-products";
 
@@ -83,28 +81,22 @@ export function ResultMessage({ tone, text }: { tone: "error" | "ok"; text: stri
 }
 
 /**
- * Tarjeta de una cuenta de proveedor: estado de sync, saldo, umbral editable y
- * últimas corridas + espejo. Escribe con la server action y refresca el RSC.
+ * Tarjeta de una cuenta de proveedor: estado de sync, saldo, umbral e intervalo
+ * editables. Escribe con la server action y refresca el RSC.
  */
 export function AccountCard({
   account,
-  runs,
-  variants,
-  requests,
   onError,
   onDone,
 }: {
   account: AdminProviderAccount;
-  runs: ProviderSyncRun[];
-  variants: AdminMirrorVariant[];
-  /** E-1: últimas llamadas al proveedor (sin cuerpos ni credenciales). */
-  requests: ProviderRequestSummary[];
   onError: (message: string) => void;
   onDone: (message: string) => void;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [threshold, setThreshold] = useState(account.lowBalanceThreshold ?? "");
+  const [interval, setInterval] = useState(String(account.syncIntervalMinutes));
 
   const stale = account.stale;
   const balance = balanceStatus(account);
@@ -114,7 +106,11 @@ export function AccountCard({
     account.costCurrency,
   );
 
-  const save = (patch: { enabled?: boolean; lowBalanceThreshold?: string | null }) => {
+  const save = (patch: {
+    enabled?: boolean;
+    lowBalanceThreshold?: string | null;
+    syncIntervalMinutes?: number;
+  }) => {
     startTransition(async () => {
       const result = await updateProviderSettingsAction({ provider: account.provider, ...patch });
       if (result.ok) {
@@ -124,6 +120,21 @@ export function AccountCard({
         onError(`${result.error.code} (ref. ${result.error.correlationId})`);
       }
     });
+  };
+
+  const saveInterval = () => {
+    const trimmed = interval.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      onError("Ingresá un intervalo de sync entero entre 30 y 480 minutos.");
+      return;
+    }
+    const minutes = Number(trimmed);
+    if (!Number.isInteger(minutes) || minutes < 30 || minutes > 480) {
+      onError("Ingresá un intervalo de sync entre 30 y 480 minutos.");
+      return;
+    }
+    if (minutes === account.syncIntervalMinutes) return;
+    save({ syncIntervalMinutes: minutes });
   };
 
   const importAll = () => {
@@ -216,34 +227,18 @@ export function AccountCard({
           </dd>
         </div>
         <div>
-          <dt className="text-xs text-muted">Umbral</dt>
-          <dd className="tabular-nums text-text">{account.lowBalanceThreshold ?? "sin umbral"}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted">Último chequeo</dt>
-          <dd className="text-text">{formatDateTime(account.balanceCheckedAt)}</dd>
-        </div>
-        <div>
           <dt className="text-xs text-muted">Último sync OK</dt>
           <dd className="text-text">{formatDateTime(account.lastOkSyncAt)}</dd>
         </div>
         <div>
-          <dt className="text-xs text-muted">Planes espejo</dt>
+          <dt className="text-xs text-muted">Variantes vinculadas</dt>
           <dd className="tabular-nums text-text">
-            {account.variantsTotal} ({account.variantsMissing} faltantes)
+            {account.variantsLinked} / {account.variantsTotal}
           </dd>
         </div>
         <div>
-          <dt className="text-xs text-muted">Variantes vinculadas</dt>
-          <dd className="tabular-nums text-text">{account.variantsLinked}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted">Alerta de saldo</dt>
-          <dd className="text-text">{formatDateTime(account.lowBalanceAlertedAt)}</dd>
-        </div>
-        <div>
           <dt className="text-xs text-muted">Frescura</dt>
-          <dd className="text-text">
+          <dd className="tabular-nums text-text">
             {account.syncIntervalMinutes} min × {account.staleAfterIntervals}
           </dd>
         </div>
@@ -268,6 +263,28 @@ export function AccountCard({
           onClick={() => save({ lowBalanceThreshold: threshold.trim() === "" ? null : threshold.trim() })}
         >
           Guardar umbral
+        </button>
+        <label className="flex flex-col gap-1 text-xs text-muted">
+          Intervalo de sync (min)
+          <input
+            type="number"
+            min={30}
+            max={480}
+            step={1}
+            className={`${ADMIN_INPUT_CLASS} max-w-32`}
+            inputMode="numeric"
+            value={interval}
+            onChange={(event) => setInterval(event.target.value)}
+            aria-label={`Intervalo de sync (min) de ${account.displayName}`}
+          />
+        </label>
+        <button
+          type="button"
+          className={ADMIN_SECONDARY_CTA_CLASS}
+          disabled={pending || interval === String(account.syncIntervalMinutes)}
+          onClick={saveInterval}
+        >
+          Guardar intervalo
         </button>
         <button
           type="button"
@@ -300,115 +317,6 @@ export function AccountCard({
         las categorías nuevas del proveedor se crean ocultas.
       </p>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="min-w-0">
-          <h3 className="mb-2 text-sm font-medium text-text">Últimas corridas de sync</h3>
-          {runs.length === 0 ? (
-            <p className="text-sm text-muted">Sin corridas registradas.</p>
-          ) : (
-            <ul className="space-y-1 text-xs text-muted">
-              {runs.map((run) => (
-                <li key={run.id} className="flex flex-wrap gap-x-3 gap-y-1">
-                  <span className="tabular-nums text-text">{formatDateTime(run.startedAt)}</span>
-                  <span
-                    className={
-                      run.status === "ok"
-                        ? "text-success"
-                        : run.status === "failed"
-                          ? "text-danger"
-                          : "text-action-text"
-                    }
-                  >
-                    {run.status}
-                  </span>
-                  <span>
-                    {run.itemsSeen ?? "—"} vistos / {run.itemsChanged ?? "—"} cambios
-                  </span>
-                  {run.error ? <span className="text-danger">{run.error}</span> : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        <div className="min-w-0">
-          <h3 className="mb-2 text-sm font-medium text-text">
-            Espejo del catálogo (top {variants.length})
-          </h3>
-          {variants.length === 0 ? (
-            <p className="text-sm text-muted">Todavía no hay planes sincronizados.</p>
-          ) : (
-            <ul className="max-h-56 space-y-1 overflow-y-auto text-xs text-muted">
-              {variants.map((variant) => (
-                <li key={variant.id} className="flex flex-wrap gap-x-2 gap-y-1">
-                  <span className="text-text">{variant.externalTitle ?? variant.externalPriceId}</span>
-                  <span className="tabular-nums">{variant.cost} USD</span>
-                  {variant.linkedVariants > 0 ? (
-                    <span className="text-success">{variant.linkedVariants} vinculada(s)</span>
-                  ) : (
-                    <span>sin vincular</span>
-                  )}
-                  {variant.linkedVariants > 0 ? (
-                    variant.visible === null ? null : variant.visible ? (
-                      <span className="text-success" data-testid="mirror-visible">
-                        publicada
-                      </span>
-                    ) : (
-                      <span className="text-warning" data-testid="mirror-oculta">
-                        oculta en la vista
-                      </span>
-                    )
-                  ) : null}
-                  {variant.isTrial ? <span className="text-warning">prueba (no publicada)</span> : null}
-                  {variant.missingSince ? <span className="text-danger">faltante</span> : null}
-                </li>
-              ))}
-            </ul>
-          )}
-          {variants.some((variant) => variant.visible === false) ? (
-            <p className="mt-2 text-xs text-muted" data-testid="mirror-oculta-nota">
-              La publicación la decide <code>v_variant_availability</code>: si una
-              variante figura oculta, revisá las señales de arriba (habilitado,
-              saldo, umbral, sync). La tarjeta no recalcula esa regla.
-            </p>
-          ) : null}
-        </div>
-      </div>
-
-      <div className="min-w-0">
-        <h3 className="mb-2 text-sm font-medium text-text">
-          Últimas llamadas al proveedor ({requests.length})
-        </h3>
-        {requests.length === 0 ? (
-          <p className="text-sm text-muted">Sin llamadas registradas.</p>
-        ) : (
-          <ul
-            className="max-h-56 space-y-1 overflow-y-auto text-xs text-muted"
-            data-testid="provider-requests"
-          >
-            {requests.map((request) => (
-              <li key={request.id} className="flex flex-wrap gap-x-2 gap-y-1">
-                <span className="tabular-nums text-text">{formatDateTime(request.createdAt)}</span>
-                <span className="font-mono">
-                  {request.method} {request.endpoint}
-                </span>
-                <span
-                  className={
-                    request.statusCode !== null && request.statusCode >= 400
-                      ? "text-danger"
-                      : "tabular-nums"
-                  }
-                >
-                  {request.statusCode ?? "—"}
-                </span>
-                <span className="tabular-nums">
-                  {request.durationMs === null ? "—" : `${request.durationMs} ms`}
-                </span>
-                {request.error ? <span className="text-danger">{request.error}</span> : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
     </section>
   );
 }
