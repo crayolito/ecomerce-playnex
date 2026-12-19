@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { AlertModal } from "@/components/alert-modal";
 import { toast } from "@/components/toast";
@@ -31,6 +33,10 @@ export function AdminOrderDrawer({ orderId, onClose, onAttentionCleared }: Order
   const [confirmClear, setConfirmClear] = useState(false);
   const [error, setError] = useState<{ code: string; correlationId: string } | null>(null);
   const [isPending, startTransition] = useTransition();
+  const router = useRouter();
+  const [chatMessage, setChatMessage] = useState("");
+  const [chatPending, setChatPending] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
 
   // Reinicio síncrono al cambiar de pedido (estado derivado de props, patrón React).
   if (orderId !== loadedId) {
@@ -39,6 +45,9 @@ export function AdminOrderDrawer({ orderId, onClose, onAttentionCleared }: Order
     setReason("");
     setError(null);
     setConfirmClear(false);
+    setChatMessage("");
+    setChatError(null);
+    setChatPending(false);
   }
 
   useEffect(() => {
@@ -83,6 +92,44 @@ export function AdminOrderDrawer({ orderId, onClose, onAttentionCleared }: Order
       onAttentionCleared(message);
     });
   }, [detail, onAttentionCleared, reason]);
+
+  const handleStartChat = useCallback(() => {
+    const target = detail;
+    if (!target || chatPending) return;
+    const message = chatMessage.trim();
+    if (message.length < 1 || message.length > 4000) {
+      setChatError("El mensaje debe tener entre 1 y 4000 caracteres.");
+      return;
+    }
+    setChatPending(true);
+    setChatError(null);
+    void (async () => {
+      try {
+        const res = await fetch("/api/chat/conversations/admin", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ orderId: target.order.id, message }),
+        });
+        const body = (await res.json().catch(() => ({}))) as {
+          data?: { conversationId?: string };
+          code?: string;
+        };
+        if (!res.ok || !body.data?.conversationId) {
+          setChatError(
+            body.code
+              ? `No se pudo iniciar el chat (${body.code}).`
+              : "No se pudo iniciar el chat.",
+          );
+          return;
+        }
+        router.push(`/admin/conversaciones/${body.data.conversationId}`);
+      } catch {
+        setChatError("No se pudo iniciar el chat. Revisá tu conexión.");
+      } finally {
+        setChatPending(false);
+      }
+    })();
+  }, [chatMessage, chatPending, detail, router]);
 
   return (
     <AdminDrawer
@@ -185,6 +232,44 @@ export function AdminOrderDrawer({ orderId, onClose, onAttentionCleared }: Order
             <p className="text-text">
               Reembolsos: {detail.refundIds.length > 0 ? `${detail.refundIds.length} solicitud(es)` : "ninguno"}
             </p>
+            {detail.conversationId ? (
+              <div className="pt-1">
+                <Link
+                  href={`/admin/conversaciones/${detail.conversationId}`}
+                  data-testid="admin-order-ver-chat"
+                  className={ADMIN_SECONDARY_CTA_CLASS}
+                >
+                  Ver conversación
+                </Link>
+              </div>
+            ) : (
+              <div className="mt-3 space-y-2" data-testid="admin-order-iniciar-chat">
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs font-medium uppercase tracking-wide text-muted">Iniciar chat con el cliente</span>
+                  <textarea
+                    data-testid="admin-order-chat-message"
+                    className={ADMIN_INPUT_CLASS}
+                    rows={3}
+                    maxLength={4000}
+                    value={chatMessage}
+                    onChange={(event) => setChatMessage(event.target.value)}
+                    placeholder="Escribí el primer mensaje para el cliente"
+                  />
+                </label>
+                {chatError ? (
+                  <p role="alert" data-testid="admin-order-chat-error" className="text-xs text-danger">{chatError}</p>
+                ) : null}
+                <button
+                  type="button"
+                  data-testid="admin-order-iniciar-chat-btn"
+                  onClick={handleStartChat}
+                  disabled={chatPending || chatMessage.trim().length === 0}
+                  className={`${ADMIN_CTA_CLASS} disabled:cursor-not-allowed disabled:opacity-50`}
+                >
+                  {chatPending ? "Iniciando…" : "Iniciar chat"}
+                </button>
+              </div>
+            )}
           </section>
 
           {detail.order.needsAttention ? (
