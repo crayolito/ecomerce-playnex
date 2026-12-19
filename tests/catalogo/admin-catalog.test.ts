@@ -794,6 +794,60 @@ test("AC-PRECIOS-1: en variante de proveedor se editan datos de catálogo y se p
   });
 });
 
+test("provider variant inputSchema: Vemper persists it; ZonaMovie rejects it and keeps it empty", async (t) => {
+  await withAdmin(t, async (h) => {
+    const productId = await seedProduct(h);
+    const vemperProvider = await h.c.query<{ id: string }>(
+      `INSERT INTO provider_variants (provider, external_price_id, cost) VALUES ('vemper', $1, 5) RETURNING id`,
+      [`ext-vemper-${uniq()}`],
+    );
+    const vemperVariant = await h.c.query<{ id: string }>(
+      `INSERT INTO product_variants
+         (product_id, name, fulfillment_type, provider_variant_id, price_mode, list_price, cost_amount, cost_currency)
+       VALUES ($1, $2, 'provider_code', $3, 'commission', 1, 5, 'USD') RETURNING id`,
+      [productId, `Vemper ${uniq()}`, vemperProvider.rows[0].id],
+    );
+    okData(
+      await h.commands.updateVariant({
+        id: vemperVariant.rows[0].id,
+        inputSchema: [{ key: "account_email", label: " Account email ", required: true }],
+      }),
+    );
+    const vemperRow = await h.c.query<{ input_schema: unknown }>(
+      `SELECT input_schema FROM product_variants WHERE id = $1`,
+      [vemperVariant.rows[0].id],
+    );
+    assert.deepEqual(vemperRow.rows[0].input_schema, [
+      { key: "account_email", label: "Account email", required: true, type: "text" },
+    ]);
+
+    const zoneProvider = await h.c.query<{ id: string }>(
+      `INSERT INTO provider_variants (provider, external_price_id, cost) VALUES ('zonamovie', $1, 5) RETURNING id`,
+      [`ext-zone-${uniq()}`],
+    );
+    const zoneVariant = await h.c.query<{ id: string }>(
+      `INSERT INTO product_variants
+         (product_id, name, fulfillment_type, provider_variant_id, price_mode, list_price, cost_amount, cost_currency)
+       VALUES ($1, $2, 'provider_code', $3, 'commission', 1, 5, 'USD') RETURNING id`,
+      [productId, `ZonaMovie ${uniq()}`, zoneProvider.rows[0].id],
+    );
+    assert.equal(
+      errorOf(
+        await h.commands.updateVariant({
+          id: zoneVariant.rows[0].id,
+          inputSchema: [{ key: "account_email", label: "Account email", required: true }],
+        }),
+      ).code,
+      VARIANT_POLICY_VIOLATION,
+    );
+    const zoneRow = await h.c.query<{ input_schema: unknown }>(
+      `SELECT input_schema FROM product_variants WHERE id = $1`,
+      [zoneVariant.rows[0].id],
+    );
+    assert.deepEqual(zoneRow.rows[0].input_schema, []);
+  });
+});
+
 test("AC-PRECIOS-5: reseller_discount_pct no cambia el resolver; min_margin_pct solo evalúa slots manuales", async (t) => {
   await withAdmin(t, async (h) => {
     const productId = await seedProduct(h);
