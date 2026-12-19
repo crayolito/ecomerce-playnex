@@ -11,6 +11,7 @@ import {
 import { internalFailure } from "../../../../../lib/errors/internal-failure";
 import { startTickRun } from "../../../../../lib/ops/tick-run-log";
 import { runProviderSync } from "../../../../../features/vemper/application/sync-catalog";
+import { ingestProviderImages } from "../../../../../features/vemper/application/provider-image-ingestion";
 import { providerSyncClientForPool } from "../../../../../features/vemper/application/provider-client";
 import { getProviderAccount } from "../../../../../features/vemper/data/provider-accounts";
 
@@ -49,6 +50,7 @@ export async function POST(req: Request): Promise<Response> {
         : providerSyncClientForPool({ costCurrency: "CREDITS" }, correlationId, db),
       provider: param.provider,
       correlationId,
+      imageIngestor: ingestProviderImages,
     });
     if (result.status === "skipped" && result.reason === "in_progress") {
       run.finish();

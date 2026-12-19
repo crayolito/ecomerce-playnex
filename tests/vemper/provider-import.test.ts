@@ -130,6 +130,14 @@ async function cleanup(c: Pool, provider: string): Promise<void> {
     [provider],
   );
   await c.query(
+    `DELETE FROM product_images image USING product_variants variant, provider_variants mirror
+     WHERE image.product_id = variant.product_id
+       AND variant.provider_variant_id = mirror.id
+       AND mirror.provider = $1`,
+    [provider],
+  );
+  await c.query(`DELETE FROM provider_product_images WHERE provider = $1`, [provider]);
+  await c.query(
     `DELETE FROM product_variants v USING provider_variants pv
      WHERE v.provider_variant_id = pv.id AND pv.provider = $1`,
     [provider],
@@ -152,6 +160,13 @@ test("AC-CAT-3/4: import válido nace oculto, con costo del espejo, 4 slots deri
       externalPriceId: "price-1",
       externalProductId: "prod-1",
     });
+    const sourceImage = await c.query<{ id: string }>(
+      `INSERT INTO provider_product_images
+         (provider, external_product_id, image_key, source_url, image_hash, image_public_id)
+       VALUES ($1, 'prod-1', 'square', 'https://cdn.example/square.png', $2, 'provider-square')
+       RETURNING id`,
+      [provider, "a".repeat(64)],
+    );
 
     const result = await importProviderProducts(await adminDeps(), {
       provider,
@@ -196,6 +211,16 @@ test("AC-CAT-3/4: import válido nace oculto, con costo del espejo, 4 slots deri
     assert.equal(row.is_enabled, true);
     assert.equal(Number(row.cost_amount), 1.9);
     assert.equal(row.cost_currency, "USD");
+    const linkedImage = await c.query<{ public_id: string; is_cover: boolean; provider_product_image_id: string }>(
+      `SELECT public_id, is_cover, provider_product_image_id
+         FROM product_images WHERE product_id = $1`,
+      [productId],
+    );
+    assert.deepEqual(linkedImage.rows, [{
+      public_id: "provider-square",
+      is_cover: false,
+      provider_product_image_id: sourceImage.rows[0].id,
+    }]);
     assert.deepEqual(
       row.input_schema.map((field) => field.key),
       buildInputSchemaFromProviderFields({ player_id: { required: true } }).map((field) => field.key),

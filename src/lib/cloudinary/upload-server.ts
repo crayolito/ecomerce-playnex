@@ -39,7 +39,7 @@ function finiteInt(value: unknown): number | null {
  * validación estricta de `secure_url` https + metadatos de respuesta.
  */
 export async function uploadImageBufferToCloudinary(
-  input: { buffer: Buffer; contentType: string; format: string; filename?: string },
+  input: { buffer: Buffer; contentType: string; format: string; filename?: string; publicId?: string },
   deps: UploadImageDeps = {},
 ): Promise<UploadedCloudinaryImage> {
   const signed = signCloudinaryUpload(
@@ -47,6 +47,7 @@ export async function uploadImageBufferToCloudinary(
       folderSuffix: "products",
       allowedFormats: CLOUDINARY_PRODUCT_FORMATS,
       maxFileSize: CLOUDINARY_IMAGE_MAX_BYTES,
+      ...(input.publicId !== undefined ? { publicId: input.publicId } : {}),
     },
     deps.env ?? process.env,
   );
@@ -58,6 +59,7 @@ export async function uploadImageBufferToCloudinary(
   form.set("timestamp", String(signed.timestamp));
   form.set("signature", signed.signature);
   form.set("folder", signed.folder);
+  if (signed.publicId !== undefined) form.set("public_id", signed.publicId);
   form.set("allowed_formats", signed.allowedFormats);
   form.set("max_file_size", String(signed.maxFileSize));
 

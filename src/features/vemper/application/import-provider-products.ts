@@ -20,6 +20,7 @@ import {
   uniqueProductSlug,
   type ImportableMirrorVariant,
 } from "../data/provider-import";
+import { associateProviderProductImages } from "../data/provider-images";
 
 /**
  * Import de una selección del espejo al catálogo local (AC-CAT-3/4, AC-VAL-3).
@@ -71,6 +72,7 @@ export async function importProviderProducts(
       const marginPct = await loadImportMarginPct(client);
 
       const result: ProviderImportResult = { provider: input.provider, imported: [], skipped: [] };
+      const importedProviderVariantIds: string[] = [];
       for (const externalPriceId of input.externalPriceIds) {
         const row = byId.get(externalPriceId);
         const skipReason = row ? skipReasonFor(row) : "NOT_FOUND";
@@ -89,11 +91,13 @@ export async function importProviderProducts(
           });
           await client.query("RELEASE SAVEPOINT provider_import_item");
           result.imported.push({ externalPriceId, ...created });
+          importedProviderVariantIds.push(row.id);
         } catch (error) {
           await client.query("ROLLBACK TO SAVEPOINT provider_import_item");
           result.skipped.push({ externalPriceId, reason: reasonOf(error) });
         }
       }
+      await associateProviderProductImages(client, input.provider, importedProviderVariantIds);
 
       return {
         entityId: input.provider,

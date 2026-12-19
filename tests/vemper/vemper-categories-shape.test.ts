@@ -63,3 +63,24 @@ test("normalizeVemperProducts: sin categories[] queda vacío, nunca null", () =>
   const [product] = normalizeVemperProducts({ products: [{ id: "prod-2", title: "X", prices: [] }] });
   assert.deepEqual(product.categoryExternalIds, []);
 });
+
+test("normalizeVemperProducts: preserva las tres imágenes del proveedor", () => {
+  const [product] = normalizeVemperProducts({
+    products: [{
+      id: "prod-images",
+      title: "Images",
+      images: {
+        square: "http://cdn.example/square.jpg",
+        rectangular: "https://cdn.example/rectangular.jpg",
+        smallSquare: "https://cdn.example/small.jpg",
+      },
+      prices: [],
+    }],
+  });
+
+  assert.deepEqual(product.images, {
+    square: "https://cdn.example/square.jpg",
+    rectangular: "https://cdn.example/rectangular.jpg",
+    smallSquare: "https://cdn.example/small.jpg",
+  });
+});

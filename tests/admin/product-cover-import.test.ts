@@ -145,7 +145,10 @@ test("S4 descarga: acepta https público con magic bytes válidos y devuelve buf
     assert.equal(result.contentType, contentType);
     assert.deepEqual(result.buffer, buffer);
     assert.deepEqual(usedLookup, PUBLIC_IP);
-    assert.equal(seenTimeout, 1234);
+    assert.ok(
+      seenTimeout !== null && seenTimeout > 0 && seenTimeout <= 1234,
+      `timeout restante: ${seenTimeout}ms`,
+    );
   }
 });
 
@@ -209,6 +212,40 @@ test("S4 descarga: rechaza DNS privado (cualquier dirección) y errores de red/t
     }),
     "IMAGE_DOWNLOAD_FAILED",
   );
+});
+
+test("S4 descarga: una resolución DNS pendiente respeta el timeout configurado", async () => {
+  let guard: ReturnType<typeof setTimeout> | undefined;
+  const timedDownload = Promise.race([
+    downloadSafeImage("https://slow-dns.example.com/a.jpg", {
+      lookup: async () => new Promise<ResolvedAddress[]>(() => {}),
+      timeoutMs: 5,
+    }),
+    new Promise<never>((_, reject) => {
+      guard = setTimeout(() => reject(new Error("test guard expired")), 250);
+    }),
+  ]);
+  try {
+    await expectCode(timedDownload, "IMAGE_DOWNLOAD_FAILED");
+  } finally {
+    if (guard !== undefined) clearTimeout(guard);
+  }
+});
+
+test("S4 descarga: DNS y conexión comparten el mismo presupuesto de timeout", async () => {
+  let openTimeoutMs = 0;
+  await downloadSafeImage("https://example.com/a.jpg", {
+    timeoutMs: 1_000,
+    lookup: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return PUBLIC_IP;
+    },
+    open: async ({ timeoutMs }) => {
+      openTimeoutMs = timeoutMs;
+      return mockResponse({});
+    },
+  });
+  assert.ok(openTimeoutMs > 0 && openTimeoutMs < 1_000, `timeout restante: ${openTimeoutMs}ms`);
 });
 
 test("S4 descarga: valida content-type, content-length, streaming y magic bytes", async () => {
@@ -288,10 +325,13 @@ test("S4 subida servidor→Cloudinary: firma HMAC propia, multipart válido y re
     captured.url = String(input);
     captured.body = init?.body as FormData;
     assert.ok(init?.signal instanceof AbortSignal);
+    const requestedPublicId = captured.body.get("public_id");
     return new Response(
       JSON.stringify({
         secure_url: "https://res.cloudinary.com/demo/image/upload/v42/playnexstore/products/cover.jpg",
-        public_id: "playnexstore/products/cover",
+        public_id: typeof requestedPublicId === "string"
+          ? `playnexstore/products/${requestedPublicId}`
+          : "playnexstore/products/cover",
         version: 42,
         width: 800,
         height: 600,
@@ -309,6 +349,7 @@ test("S4 subida servidor→Cloudinary: firma HMAC propia, multipart válido y re
   assert.ok(captured.body);
   assert.equal(captured.body.get("api_key"), "api-key");
   assert.equal(captured.body.get("folder"), "playnexstore/products");
+  assert.equal(captured.body.get("public_id"), null, "el upload manual conserva el ID asignado por Cloudinary");
   assert.equal(captured.body.get("allowed_formats"), "jpg,jpeg,png,webp,avif");
   assert.equal(captured.body.get("max_file_size"), "5242880");
   assert.match(String(captured.body.get("signature")), /^[0-9a-f]{40}$/);
@@ -317,6 +358,13 @@ test("S4 subida servidor→Cloudinary: firma HMAC propia, multipart válido y re
   assert.equal(uploaded.width, 800);
   assert.equal(uploaded.height, 600);
   assert.equal(uploaded.format, "jpg");
+
+  const deterministic = await uploadImageBufferToCloudinary(
+    { buffer: JPEG, contentType: "image/jpeg", format: "jpeg", publicId: "provider-abc" },
+    { fetchImpl, env },
+  );
+  assert.equal(captured.body.get("public_id"), "provider-abc");
+  assert.equal(deterministic.publicId, "playnexstore/products/provider-abc");
 
   await expectCode(
     uploadImageBufferToCloudinary({ buffer: JPEG, contentType: "image/jpeg", format: "jpeg" }, { fetchImpl, env: {} }),
@@ -453,6 +501,8 @@ test("S5 runAdminAction con mutate: conserva error de dominio, rollback y sin au
 test("S4 UI drawer: portada visible al crear, subida/URL con preview, y creación con portada", () => {
   assert.match(DRAWER, /signProductCoverUploadAction/);
   assert.match(DRAWER, /importProductCoverFromUrlAction/);
+  assert.match(DRAWER, /listProductProviderImagesAction/);
+  assert.match(DRAWER, /selectProductProviderImageAction/);
   assert.match(DRAWER, /setProductCoverAction/);
   assert.match(DRAWER, /label="Descripción"|Id=/);
   assert.match(DRAWER, /Subir imagen/);
@@ -476,5 +526,8 @@ test("S4 UI drawer: portada visible al crear, subida/URL con preview, y creació
   assert.match(DRAWER, /productId: created\.id, publicId: coverPublicIdForCreate/);
   assert.match(DRAWER, /setPendingCoverPublicId\(data\.publicId\)/);
   assert.match(DRAWER, /setProductCoverAction\(\{ productId: currentRow\.id, publicId \}\)/);
+  assert.match(DRAWER, /Usar como portada/);
+  assert.match(DRAWER, /Portada actual/);
+  assert.match(DRAWER, /pendingCoverPublicId\.trim\(\) !== ""/);
   assert.doesNotMatch(DRAWER, /setProductCoverAction\(\{[^}]*coverUrl/);
 });

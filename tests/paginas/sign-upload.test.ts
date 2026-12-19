@@ -82,6 +82,22 @@ test("transformación opcional entra en la firma y en la salida", () => {
   ) ?? {})));
 });
 
+test("public_id determinista entra en la firma y en la salida", () => {
+  const sig = signCloudinaryUpload(
+    {
+      folderSuffix: "products",
+      allowedFormats: "jpg,jpeg,png,webp,avif",
+      maxFileSize: CLOUDINARY_IMAGE_MAX_BYTES,
+      publicId: "provider-abc",
+      timestamp: FIXED_TS,
+    },
+    ENV,
+  );
+  assert.ok(sig);
+  assert.equal(sig.publicId, "provider-abc");
+  assert.equal(sig.signature, "f3180c72fba92b45babf57afcae7f2e032a46a84");
+});
+
 test("CLOUDINARY_UPLOAD_FOLDER personalizado se respeta", () => {
   const sig = signCloudinaryUpload(
     {

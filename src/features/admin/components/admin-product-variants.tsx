@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useId, useMemo, useState, useTransition, type FormEvent } from "react";
 import { toast } from "@/components/toast";
 import { defaultTitleForCode } from "@/lib/errors/codes";
@@ -50,8 +49,8 @@ function stockLabel(variant: VariantRowDTO): string {
 /**
  * AC-PROD-07..09 — variantes del producto: listado real, alta con 4 slots,
  * campos requeridos del comprador (`input_schema` v1) y edición sin cambiar
- * `fulfillmentType`. La variante de proveedor es solo lectura con link a
- * Proveedores; nunca se envía `provider*`/`commission*`/`priceMode`.
+ * `fulfillmentType`. Las variantes de proveedor permiten editar datos de catálogo,
+ * pero conservan costo, moneda y stock como datos derivados del espejo.
  * Stock: numérico en manual_chat; unidades/import en own_stock.
  */
 export function AdminProductVariants({
@@ -135,12 +134,18 @@ export function AdminProductVariants({
       isEnabled: built.payload.isEnabled,
       position: built.payload.position,
       ...(built.payload.slots ? { slots: built.payload.slots } : {}),
-      costAmount: built.payload.costAmount,
-      costCurrency: built.payload.costCurrency,
-      ...(built.payload.stockQuantity !== undefined
-        ? { stockQuantity: built.payload.stockQuantity }
-        : {}),
-      inputSchema: built.payload.inputSchema,
+      ...(editing.isProvider
+        ? editing.provider === "vemper"
+          ? { inputSchema: built.payload.inputSchema }
+          : {}
+        : {
+            costAmount: built.payload.costAmount,
+            costCurrency: built.payload.costCurrency,
+            ...(built.payload.stockQuantity !== undefined
+              ? { stockQuantity: built.payload.stockQuantity }
+              : {}),
+            inputSchema: built.payload.inputSchema,
+          }),
     });
     if (!result.ok) {
       setFieldErrors(result.error.fields ?? {});
@@ -201,6 +206,11 @@ export function AdminProductVariants({
   const setSlot = (key: (typeof SLOT_KEYS)[number]["key"], patch: Partial<SlotDraft>) =>
     setDraft((prev) => ({ ...prev, slots: { ...prev.slots, [key]: { ...prev.slots[key], ...patch } } }));
 
+  const isProviderEditing = editing !== null && editing !== "new" && editing.isProvider;
+  const canEditInputSchema =
+    editing === "new" ||
+    (editing !== null && (!editing.isProvider || editing.provider === "vemper"));
+
   async function handleImport(input: ImportSubmitInput) {
     const result = await importStockAction(input);
     if (result.ok) {
@@ -250,9 +260,6 @@ export function AdminProductVariants({
                 <div className="min-w-0 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-text">{variant.name}</span>
-                    {variant.isProvider ? (
-                      <span className="rounded-full border border-action bg-bg px-2 py-0.5 text-xs font-medium text-action-text">Proveedor</span>
-                    ) : null}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                     <span className="rounded-full border border-surface bg-bg px-2 py-0.5">
@@ -275,20 +282,12 @@ export function AdminProductVariants({
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {variant.isProvider ? (
-                    <Link href="/admin/proveedores" className={ADMIN_SECONDARY_CTA_CLASS}>
-                      Ver en Proveedores
-                    </Link>
-                  ) : (
-                    <>
-                      <button type="button" onClick={() => openEdit(variant)} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>
-                        Editar
-                      </button>
-                      <button type="button" onClick={() => toggle(variant)} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>
-                        {variant.isEnabled ? "Deshabilitar" : "Habilitar"}
-                      </button>
-                    </>
-                  )}
+                  <button type="button" onClick={() => openEdit(variant)} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>
+                    Editar
+                  </button>
+                  <button type="button" onClick={() => toggle(variant)} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>
+                    {variant.isEnabled ? "Deshabilitar" : "Habilitar"}
+                  </button>
                 </div>
               </div>
               {variant.fulfillmentType === "own_stock" ? (
@@ -353,7 +352,9 @@ export function AdminProductVariants({
             <p className="text-xs leading-relaxed text-muted">
               {editing === "new"
                 ? "La variante nace deshabilitada salvo que marques Habilitada."
-                : "Podés ajustar precios, estado y datos que se piden al comprador."}
+                : isProviderEditing
+                  ? "Podés ajustar nombre, orden, precios y estado. Costo, moneda y stock se sincronizan del proveedor."
+                  : "Podés ajustar precios, estado y datos que se piden al comprador."}
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -372,24 +373,31 @@ export function AdminProductVariants({
               />
               {fieldErrors.name ? <span className="text-xs text-danger">Nombre inválido.</span> : null}
             </label>
-            <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
-              Entrega
-              <select
-                value={draft.fulfillmentType}
-                onChange={(event) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    fulfillmentType: event.target.value as VariantDraft["fulfillmentType"],
-                    stockQuantity: event.target.value === "manual_chat" ? prev.stockQuantity : "",
-                  }))
-                }
-                disabled={editing !== "new" || pending}
-                className={ADMIN_INPUT_CLASS}
-              >
-                <option value="own_stock">Stock propio</option>
-                <option value="manual_chat">Entrega manual</option>
-              </select>
-            </label>
+            {isProviderEditing ? (
+              <div className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+                <span>Entrega</span>
+                <span className="text-sm font-normal normal-case text-text">Proveedor</span>
+              </div>
+            ) : (
+              <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+                Entrega
+                <select
+                  value={draft.fulfillmentType}
+                  onChange={(event) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      fulfillmentType: event.target.value as VariantDraft["fulfillmentType"],
+                      stockQuantity: event.target.value === "manual_chat" ? prev.stockQuantity : "",
+                    }))
+                  }
+                  disabled={editing !== "new" || pending}
+                  className={ADMIN_INPUT_CLASS}
+                >
+                  <option value="own_stock">Stock propio</option>
+                  <option value="manual_chat">Entrega manual</option>
+                </select>
+              </label>
+            )}
             <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
               Costo
               <input
@@ -397,7 +405,7 @@ export function AdminProductVariants({
                 onChange={(event) => setDraft((prev) => ({ ...prev, costAmount: event.target.value }))}
                 inputMode="decimal"
                 placeholder="0.0000"
-                disabled={pending}
+                disabled={pending || isProviderEditing}
                 className={`${ADMIN_INPUT_CLASS} tabular-nums`}
               />
             </label>
@@ -406,7 +414,7 @@ export function AdminProductVariants({
               <select
                 value={draft.costCurrency}
                 onChange={(event) => setDraft((prev) => ({ ...prev, costCurrency: event.target.value as VariantDraft["costCurrency"] }))}
-                disabled={pending}
+                disabled={pending || isProviderEditing}
                 className={ADMIN_INPUT_CLASS}
               >
                 <option value="">Sin costo</option>
@@ -503,12 +511,14 @@ export function AdminProductVariants({
             </p>
           </fieldset>
 
-          <AdminVariantInputFields
-            fields={draft.inputSchema}
-            onChange={(inputSchema) => setDraft((prev) => ({ ...prev, inputSchema }))}
-            idPrefix={inputFieldsId}
-            disabled={pending}
-          />
+          {canEditInputSchema ? (
+            <AdminVariantInputFields
+              fields={draft.inputSchema}
+              onChange={(inputSchema) => setDraft((prev) => ({ ...prev, inputSchema }))}
+              idPrefix={inputFieldsId}
+              disabled={pending}
+            />
+          ) : null}
 
           <div className="flex flex-wrap justify-end gap-2 border-t border-surface pt-4">
             <button type="button" onClick={() => setEditing(null)} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>

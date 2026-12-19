@@ -29,6 +29,7 @@ function variantRow(overrides: Partial<VariantRowDTO> = {}): VariantRowDTO {
     isEnabled: true,
     position: 0,
     isProvider: false,
+    provider: null,
     costAmount: "10.0000",
     costCurrency: "BOB",
     stockQuantity: 5,
@@ -252,4 +253,16 @@ test("drawer y variantes: alta queda en Variantes y el editor de campos se usa e
   assert.match(variants, /stockQuantity/);
   assert.match(variants, /AdminStockUnitsModal/);
   assert.match(variants, /AdminImportModal/);
+});
+
+test("variantes proveedor: edición disponible, sin link ni badge duplicado, y datos derivados bloqueados", () => {
+  const variants = readFileSync("src/features/admin/components/admin-product-variants.tsx", "utf8");
+  assert.doesNotMatch(variants, /Ver en Proveedores/);
+  assert.doesNotMatch(
+    variants,
+    /rounded-full border border-action bg-bg px-2 py-0\.5 text-xs font-medium text-action-text">Proveedor/,
+  );
+  assert.match(variants, /onClick=\{\(\) => openEdit\(variant\)\}/);
+  assert.match(variants, /disabled=\{pending \|\| isProviderEditing\}/);
+  assert.match(variants, /editing\.provider === "vemper"/);
 });

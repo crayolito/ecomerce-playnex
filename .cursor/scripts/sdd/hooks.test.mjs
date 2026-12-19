@@ -339,7 +339,7 @@ test('recibo: gate verde = 1 línea; gate rojo = log completo en .sdd/logs + col
     cpSync(KIT, join(dir, '.cursor'), { recursive: true });
     const ruidoso = `node -e "for(let i=0;i<40;i++)console.log('ok '+i)"`;
     // El nombre del test fallido sale al PRINCIPIO de 300 líneas: con una cola corta se perdería.
-    const rojo = `node -e "console.log('not ok 1 - checkout cobra dos veces (tests/pagos.test.ts:42)');for(let i=0;i<300;i++)console.log('detalle '+i);process.exit(1)"`;
+    const rojo = `node -e "console.log('not ok 1 - checkout cobra dos veces (tests/pagos.test.ts:42)');for(let i=0;i<300;i++)console.log('detalle '+i);process.exitCode=1"`;
     writeFileSync(join(dir, '.cursor', 'sdd.receipt.json'), JSON.stringify({
       gates: { verde1: ruidoso, verde2: ruidoso, rojo }, gatesSensibles: {}, budget: { maxLines: 100000, mode: 'warn' },
     }));

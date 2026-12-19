@@ -29,6 +29,10 @@ import { loadExistingExternalPriceIds } from "../data/provider-import";
 import { autoImportNewVariants } from "./auto-import";
 import { getProviderAccount, saveProviderBalance, type ProviderAccount } from "../data/provider-accounts";
 import { hasRecentProviderAudit, insertProviderAudit } from "../data/audit";
+import {
+  PROVIDER_SYNC_DURATION_BUDGET_MS,
+  type ProviderImageIngestor,
+} from "./provider-image-ingestion";
 
 /** Conexión dedicada: el advisory lock vive en la sesión, no en el pool. */
 export type SyncDeps = {
@@ -39,6 +43,8 @@ export type SyncDeps = {
   provider?: string;
   correlationId: string;
   now?: () => Date;
+  monotonicNow?: () => number;
+  imageIngestor?: ProviderImageIngestor;
   /** Botón "Sincronizar ahora": salta el due-check y marca la corrida como manual. */
   forced?: boolean;
   requestedBy?: string | null;
@@ -75,6 +81,8 @@ const VEMPER_PAGE_SIZE = 100;
 export async function runProviderSync(deps: SyncDeps): Promise<SyncResult> {
   const provider = deps.provider ?? "zonamovie";
   const now = deps.now ?? (() => new Date());
+  const monotonicNow = deps.monotonicNow ?? (() => performance.now());
+  const syncStartedAt = monotonicNow();
   const base: SyncResult = {
     provider,
     status: "skipped",
@@ -121,7 +129,17 @@ export async function runProviderSync(deps: SyncDeps): Promise<SyncResult> {
     if (account.costCurrency === "CREDITS") {
       return await runCreditsSync(deps, connection, provider, account, now, base, runOptions);
     }
-    return await runUsdSync(deps, connection, provider, account, now, base, runOptions);
+    return await runUsdSync(
+      deps,
+      connection,
+      provider,
+      account,
+      now,
+      base,
+      runOptions,
+      syncStartedAt,
+      monotonicNow,
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : "sync falló";
     const client = connection as unknown as Queryable;
@@ -292,6 +310,8 @@ async function runUsdSync(
   now: () => Date,
   base: SyncResult,
   runOptions: RunOptions,
+  syncStartedAt: number,
+  monotonicNow: () => number,
 ): Promise<SyncResult> {
   const client = deps.client as Pick<VemperClient, "listProducts" | "getBalance" | "listCategories">;
 
@@ -382,6 +402,16 @@ async function runUsdSync(
       error: balanceError ?? categoriesError,
       correlationId: deps.correlationId,
     });
+
+    if (deps.imageIngestor) {
+      await deps.imageIngestor(connection, provider, {
+        budgetMs: Math.max(
+          0,
+          PROVIDER_SYNC_DURATION_BUDGET_MS - (monotonicNow() - syncStartedAt),
+        ),
+        monotonicNow,
+      });
+    }
 
     return {
       ...base,

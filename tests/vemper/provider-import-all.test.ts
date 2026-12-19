@@ -138,6 +138,14 @@ async function cleanup(c: Pool, provider: string): Promise<void> {
     [provider],
   );
   await c.query(
+    `DELETE FROM product_images image USING product_variants variant, provider_variants mirror
+     WHERE image.product_id = variant.product_id
+       AND variant.provider_variant_id = mirror.id
+       AND mirror.provider = $1`,
+    [provider],
+  );
+  await c.query(`DELETE FROM provider_product_images WHERE provider = $1`, [provider]);
+  await c.query(
     `DELETE FROM product_variants v USING provider_variants pv
      WHERE v.provider_variant_id = pv.id AND pv.provider = $1`,
     [provider],
@@ -161,6 +169,13 @@ test("F6: trae todos los válidos no vinculados, crea categoría local oculta y 
       externalProductId: "prod-1",
       categoryExternalIds: ["cat-1"],
     });
+    const sourceImage = await c.query<{ id: string }>(
+      `INSERT INTO provider_product_images
+         (provider, external_product_id, image_key, source_url, image_hash, image_public_id)
+       VALUES ($1, 'prod-1', 'square', 'https://cdn.example/square.png', $2, 'provider-square')
+       RETURNING id`,
+      [provider, "b".repeat(64)],
+    );
 
     const result = await importAllProviderProducts(await adminDeps(), { provider });
     assert.equal(result.ok, true, JSON.stringify(result));
@@ -197,6 +212,19 @@ test("F6: trae todos los válidos no vinculados, crea categoría local oculta y 
     assert.equal(variant.rows[0].is_enabled, true);
     assert.equal(Number(variant.rows[0].cost_amount), 1.9);
     assert.equal(variant.rows[0].fulfillment_type, "provider_code");
+    const linkedImage = await c.query<{ public_id: string; is_cover: boolean; provider_product_image_id: string }>(
+      `SELECT image.public_id, image.is_cover, image.provider_product_image_id
+         FROM product_images image
+         JOIN product_variants variant ON variant.product_id = image.product_id
+         JOIN provider_variants mirror ON mirror.id = variant.provider_variant_id
+        WHERE mirror.provider = $1 AND mirror.external_price_id = 'price-1'`,
+      [provider],
+    );
+    assert.deepEqual(linkedImage.rows, [{
+      public_id: "provider-square",
+      is_cover: false,
+      provider_product_image_id: sourceImage.rows[0].id,
+    }]);
   } finally {
     await cleanup(c, provider);
   }
@@ -261,7 +289,8 @@ test("F6: no pisa ediciones del admin; variante nueva de producto existente nace
     if (!first.ok) return;
     const { productId } = first.data.imported[0];
 
-    // El admin edita el producto y su variante: título, descripción, estado, precio manual.
+    // El admin edita el producto y su variante: título, descripción, estado,
+    // nombre/posición/estado/input_schema de catálogo y precio manual.
     await c.query(
       `UPDATE products SET title = $2, description = 'editado por admin', status = 'active', is_new = false
         WHERE id = $1`,
@@ -269,9 +298,14 @@ test("F6: no pisa ediciones del admin; variante nueva de producto existente nace
     );
     await c.query(
       `UPDATE product_variants
-          SET price_client_usd_mode = 'manual', price_client_usd_amount = 9.99
+          SET name = 'Nombre admin', position = 42, is_enabled = false,
+              input_schema = $2::jsonb,
+              price_client_usd_mode = 'manual', price_client_usd_amount = 9.99
         WHERE product_id = $1`,
-      [productId],
+      [
+        productId,
+        JSON.stringify([{ key: "admin_field", label: "Campo admin", required: true, type: "text" }]),
+      ],
     );
 
     // Nuevo ítem del mismo producto del proveedor + cambio de costo en el espejo.
@@ -307,15 +341,26 @@ test("F6: no pisa ediciones del admin; variante nueva de producto existente nace
 
     // Variante existente: conserva el precio manual; solo se actualiza el costo del espejo.
     const existingVariant = await c.query<{
+      name: string;
+      position: number;
+      is_enabled: boolean;
+      input_schema: unknown;
       price_client_usd_mode: string;
       price_client_usd_amount: string;
       cost_amount: string;
     }>(
-      `SELECT v.price_client_usd_mode, v.price_client_usd_amount, v.cost_amount
+      `SELECT v.name, v.position, v.is_enabled, v.input_schema,
+              v.price_client_usd_mode, v.price_client_usd_amount, v.cost_amount
          FROM product_variants v JOIN provider_variants pv ON pv.id = v.provider_variant_id
         WHERE pv.provider = $1 AND pv.external_price_id = 'price-1'`,
       [provider],
     );
+    assert.equal(existingVariant.rows[0].name, "Nombre admin");
+    assert.equal(existingVariant.rows[0].position, 42);
+    assert.equal(existingVariant.rows[0].is_enabled, false);
+    assert.deepEqual(existingVariant.rows[0].input_schema, [
+      { key: "admin_field", label: "Campo admin", required: true, type: "text" },
+    ]);
     assert.equal(existingVariant.rows[0].price_client_usd_mode, "manual");
     assert.equal(Number(existingVariant.rows[0].price_client_usd_amount), 9.99);
     assert.equal(Number(existingVariant.rows[0].cost_amount), 3);

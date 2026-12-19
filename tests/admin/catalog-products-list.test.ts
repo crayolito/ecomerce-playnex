@@ -367,6 +367,93 @@ test("create/updateVariant persiste stockQuantity en manual_chat", { skip: !avai
   });
 });
 
+test(
+  "updateVariant permits catalog edits for Vemper providers but keeps ZoneMovie input schema empty",
+  { skip: !available },
+  async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const productId = await seedProduct(c, {
+      title: `Provider variant ${randomUUID().slice(0, 8)}`,
+      slug: `provider-variant-${randomUUID().slice(0, 8)}`,
+      categoryId: null,
+    });
+    const vemperMirrorId = randomUUID();
+    const zonamovieMirrorId = randomUUID();
+    await c.query(
+      `INSERT INTO provider_variants (id, provider, external_price_id, cost, stock)
+       VALUES ($1, 'vemper', $2, '3.0000', 10), ($3, 'zonamovie', $4, '2.0000', 5)`,
+      [vemperMirrorId, `vemper-${randomUUID()}`, zonamovieMirrorId, `zm-${randomUUID()}`],
+    );
+    const vemperVariantId = randomUUID();
+    const zonamovieVariantId = randomUUID();
+    await c.query(
+      `INSERT INTO product_variants
+         (id, product_id, name, fulfillment_type, provider_variant_id, price_mode, list_price,
+          is_enabled, position, cost_amount, cost_currency)
+       VALUES
+         ($1, $3, 'Original Vemper name', 'provider_code', $2, 'commission', 0, true, 1, '3.0000', 'USD'),
+         ($4, $3, 'Original ZoneMovie name', 'provider_code', $5, 'commission', 0, true, 2, '2.0000', 'USD')`,
+      [vemperVariantId, vemperMirrorId, productId, zonamovieVariantId, zonamovieMirrorId],
+    );
+    const commands = catalogCommands(depsFor(c, admin));
+
+    const updated = await commands.updateVariant({
+      id: vemperVariantId,
+      name: "Vemper admin name",
+      position: 4,
+      isEnabled: false,
+      slots: {
+        clientBob: { mode: "manual", amount: "12.50" },
+        clientUsd: { mode: "derived", marginPct: "6.00" },
+        resellerBob: { mode: "manual", amount: "10.00" },
+        resellerUsd: { mode: "derived", marginPct: "4.00" },
+      },
+      inputSchema: [{ key: "player_id", label: "Player ID", required: true, type: "text" }],
+    });
+    assert.equal(updated.ok, true, JSON.stringify(updated));
+
+    const listed = await commands.listVariants({ productId });
+    assert.equal(listed.ok, true);
+    if (!listed.ok) return;
+    const vemper = listed.data.find((row) => row.id === vemperVariantId);
+    assert.ok(vemper);
+    assert.equal(vemper.provider, "vemper");
+    assert.equal(vemper.name, "Vemper admin name");
+    assert.equal(vemper.position, 4);
+    assert.equal(vemper.isEnabled, false);
+    assert.deepEqual(vemper.slots.clientBob, { mode: "manual", amount: "12.50" });
+    assert.deepEqual(vemper.slots.clientUsd, { mode: "derived", marginPct: "6.0000" });
+    assert.deepEqual(vemper.slots.resellerBob, { mode: "manual", amount: "10.00" });
+    assert.deepEqual(vemper.slots.resellerUsd, { mode: "derived", marginPct: "4.0000" });
+    assert.deepEqual(vemper.inputSchema, [
+      { key: "player_id", label: "Player ID", required: true, type: "text" },
+    ]);
+
+    const costRejected = await commands.updateVariant({
+      id: vemperVariantId,
+      costAmount: "9.0000",
+      costCurrency: "USD",
+    });
+    const stockRejected = await commands.updateVariant({ id: vemperVariantId, stockQuantity: 0 });
+    assert.equal(costRejected.ok, false);
+    assert.equal(stockRejected.ok, false);
+
+    const zoneSchemaRejected = await commands.updateVariant({
+      id: zonamovieVariantId,
+      inputSchema: [{ key: "player_id", label: "Player ID", required: true, type: "text" }],
+    });
+    assert.equal(zoneSchemaRejected.ok, false);
+    const zonamovie = await c.query<{ input_schema: unknown }>(
+      `SELECT input_schema FROM product_variants WHERE id = $1`,
+      [zonamovieVariantId],
+    );
+    assert.deepEqual(zonamovie.rows[0].input_schema, []);
+  });
+    },
+);
+
 test("v_variant_availability: manual_chat respeta stock_quantity", { skip: !available }, async () => {
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
