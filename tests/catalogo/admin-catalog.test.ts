@@ -485,7 +485,7 @@ test("A3: provider_*/commission/price_mode≠fixed → VARIANT_POLICY_VIOLATION 
   });
 });
 
-test("A3: editar una variante de proveedor (Vemper) o inexistente se rechaza", async (t) => {
+test("A3: editar campos de catálogo en una variante de proveedor; inexistente se rechaza", async (t) => {
   await withAdmin(t, async (h) => {
     const productId = await seedProduct(h);
     const provider = await h.c.query<{ id: string }>(
@@ -498,14 +498,17 @@ test("A3: editar una variante de proveedor (Vemper) o inexistente se rechaza", a
        VALUES ($1, $2, 'provider_code', $3, 'commission', 1, 5, 'USD') RETURNING id`,
       [productId, `Prov ${uniq()}`, provider.rows[0].id],
     );
-    assert.equal(
-      errorOf(await h.commands.updateVariant({ id: variant.rows[0].id, name: "Hack", isEnabled: true })).code,
-      VARIANT_POLICY_VIOLATION,
-    );
+    okData(await h.commands.updateVariant({
+      id: variant.rows[0].id,
+      name: "Nombre de catálogo",
+      position: 4,
+      isEnabled: true,
+    }));
     assert.equal(errorOf(await h.commands.updateVariant({ id: randomUUID(), name: "X" })).code, "VARIANT_NOT_FOUND");
-    const row = await h.c.query(`SELECT name, is_enabled FROM product_variants WHERE id = $1`, [variant.rows[0].id]);
-    assert.equal(row.rows[0].is_enabled, false);
-    assert.notEqual(row.rows[0].name, "Hack");
+    const row = await h.c.query(`SELECT name, position, is_enabled FROM product_variants WHERE id = $1`, [variant.rows[0].id]);
+    assert.equal(row.rows[0].name, "Nombre de catálogo");
+    assert.equal(row.rows[0].position, 4);
+    assert.equal(row.rows[0].is_enabled, true);
   });
 });
 
@@ -734,7 +737,7 @@ test("AC-PRECIOS-2: cada perilla se persiste con audit before/after (parcial, si
   });
 });
 
-test("AC-PRECIOS-1: en variante de proveedor se editan slots e is_enabled, pero costo/moneda/nombre no", async (t) => {
+test("AC-PRECIOS-1: en variante de proveedor se editan datos de catálogo y se protegen costo/moneda/stock", async (t) => {
   await withAdmin(t, async (h) => {
     const productId = await seedProduct(h);
     const provider = await h.c.query<{ id: string }>(
@@ -752,25 +755,39 @@ test("AC-PRECIOS-1: en variante de proveedor se editan slots e is_enabled, pero 
     okData(
       await h.commands.updateVariant({
         id,
+        name: "Nombre de catálogo",
+        position: 7,
         isEnabled: true,
         slots: { clientUsd: { mode: "manual", amount: "9.99" }, resellerUsd: { mode: "derived", marginPct: "15" } },
       }),
     );
-    const row = await h.c.query<{ is_enabled: boolean; amt: string | null; margin: string | null; cost: string }>(
-      `SELECT is_enabled, price_client_usd_amount::text AS amt, price_reseller_usd_margin_pct::text AS margin,
-              cost_amount::text AS cost
+    const row = await h.c.query<{
+      name: string;
+      position: number;
+      is_enabled: boolean;
+      amt: string | null;
+      margin: string | null;
+      cost: string;
+      currency: string;
+    }>(
+      `SELECT name, position, is_enabled, price_client_usd_amount::text AS amt,
+              price_reseller_usd_margin_pct::text AS margin, cost_amount::text AS cost,
+              cost_currency AS currency
          FROM product_variants WHERE id = $1`,
       [id],
     );
+    assert.equal(row.rows[0].name, "Nombre de catálogo");
+    assert.equal(row.rows[0].position, 7);
     assert.equal(row.rows[0].is_enabled, true);
     assert.equal(row.rows[0].amt, "9.99");
     assert.equal(row.rows[0].margin, "15.0000");
     assert.equal(row.rows[0].cost, "5.0000", "el costo no se toca");
+    assert.equal(row.rows[0].currency, "USD", "la moneda no se toca");
 
     for (const raw of [
       { id, costAmount: "0.0001", costCurrency: "USD" },
-      { id, name: "Hack" },
-      { id, position: 0 },
+      { id, costAmount: "0.0001", costCurrency: "BOB" },
+      { id, stockQuantity: 0 },
     ]) {
       assert.equal(errorOf(await h.commands.updateVariant(raw)).code, VARIANT_POLICY_VIOLATION, JSON.stringify(raw));
     }

@@ -53,10 +53,11 @@ test("D3/AC-TEMA-7: compuestos tintados corregidos usan pares validados", () => 
   assert.doesNotMatch(categoryNav, /bg-action\/20/);
 
   const variants = read(join(root, "src/features/admin/components/admin-product-variants.tsx"));
-  assert.match(
+  assert.doesNotMatch(
     variants,
     /rounded-full border border-action bg-bg px-2 py-0\.5 text-xs font-medium text-action-text">Proveedor/,
   );
+  assert.doesNotMatch(variants, /Ver en Proveedores/);
   assert.doesNotMatch(variants, /bg-action\/15/);
 
   const fxCard = read(join(root, "src/features/admin/components/admin-fx-card.tsx"));

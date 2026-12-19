@@ -699,24 +699,32 @@ async function readVariant(db: Pick<Pool, "query">, id: string): Promise<Row> {
 }
 
 export async function updateVariant(c: PoolClient, input: VariantUpdate): Promise<MutationOutcome<Row>> {
-  const locked = await c.query<{ fulfillment_type: string; provider_variant_id: string | null }>(
-    `SELECT fulfillment_type, provider_variant_id FROM product_variants
-     WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+  const locked = await c.query<{
+    fulfillment_type: string;
+    provider_variant_id: string | null;
+    provider: string | null;
+  }>(
+    `SELECT v.fulfillment_type, v.provider_variant_id, pv.provider
+       FROM product_variants v
+       LEFT JOIN provider_variants pv ON pv.id = v.provider_variant_id
+      WHERE v.id = $1 AND v.deleted_at IS NULL
+      FOR UPDATE OF v`,
     [input.id],
   );
   const current = locked.rows[0];
   if (!current) throw new BusinessError(VARIANT_NOT_FOUND);
-  // AC-PRECIOS-1: en variantes de proveedor el admin edita los 4 slots, `is_enabled` y el
-  // input_schema (labels/tipos de Vemper, AC-VAL-4). Nombre/posición, costo, moneda y vínculo son
-  // server-owned: se rechaza inyectarlos.
-  if (current.provider_variant_id !== null || current.fulfillment_type.startsWith("provider_")) {
+  const isProvider = current.provider_variant_id !== null || current.fulfillment_type.startsWith("provider_");
+  const inputSchema = input.inputSchema === undefined ? undefined : validatedInputSchema(input.inputSchema);
+  // El proveedor sigue siendo dueño del costo, moneda y stock; el catálogo administra lo visible.
+  if (isProvider) {
     const forbidden =
       input.costAmount !== undefined ||
       input.costCurrency !== undefined ||
-      input.name !== undefined ||
-      input.position !== undefined ||
       input.stockQuantity !== undefined;
     if (forbidden) throw new BusinessError(VARIANT_POLICY_VIOLATION);
+    if (current.provider !== "vemper" && inputSchema?.length) {
+      throw new BusinessError(VARIANT_POLICY_VIOLATION);
+    }
   }
   if (
     input.stockQuantity !== undefined &&
@@ -732,7 +740,7 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
       ["name", input.name],
       ["is_enabled", input.isEnabled],
       ["position", input.position],
-      ["input_schema", input.inputSchema === undefined ? undefined : validatedInputSchema(input.inputSchema)],
+      ["input_schema", inputSchema],
       ["cost_amount", input.costAmount],
       ["cost_currency", input.costCurrency],
       ["stock_quantity", input.stockQuantity],
@@ -758,6 +766,7 @@ export type VariantRowDTO = {
   isEnabled: boolean;
   position: number;
   isProvider: boolean;
+  provider: string | null;
   costAmount: string | null;
   costCurrency: "BOB" | "USD" | null;
   /** Solo `manual_chat`; NULL = sin tope. */
@@ -792,6 +801,7 @@ type VariantListRow = {
   isEnabled: boolean;
   position: number;
   providerVariantId: string | null;
+  provider: string | null;
   costAmount: string | null;
   costCurrency: "BOB" | "USD" | null;
   stockQuantity: number | null;
@@ -835,6 +845,7 @@ export async function listVariants(
     `v.is_enabled AS "isEnabled"`,
     `v.position`,
     `v.provider_variant_id AS "providerVariantId"`,
+    `pv.provider AS "provider"`,
     `v.cost_amount::text AS "costAmount"`,
     `v.cost_currency AS "costCurrency"`,
     `v.stock_quantity AS "stockQuantity"`,
@@ -867,6 +878,7 @@ export async function listVariants(
       isEnabled: row.isEnabled,
       position: row.position,
       isProvider,
+      provider: row.provider,
       costAmount: row.costAmount,
       costCurrency: row.costCurrency,
       stockQuantity: row.fulfillmentType === "manual_chat" ? row.stockQuantity : null,

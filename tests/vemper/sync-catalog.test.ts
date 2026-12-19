@@ -142,6 +142,16 @@ test("sync ok escribe el espejo con costo derivado y no publica", { skip: !hasDb
   try {
     await seedAccount(c, provider);
     const linked = await seedLinkedVariant(c, provider, "101", { enabled: false });
+    await c.query(
+      `UPDATE product_variants
+          SET name = 'Nombre admin', position = 42,
+              input_schema = $2::jsonb
+        WHERE id = $1`,
+      [
+        linked,
+        JSON.stringify([{ key: "admin_field", label: "Campo admin", required: true, type: "text" }]),
+      ],
+    );
 
     const result = await runProviderSync({
       pool: c,
@@ -164,11 +174,23 @@ test("sync ok escribe el espejo con costo derivado y no publica", { skip: !hasDb
     assert.equal(rows.rows[0].cost, "0.1000");
 
     // INV-8: la variante vinculada sigue deshabilitada y el producto sigue oculto.
-    const variant = await c.query<{ is_enabled: boolean; cost_amount: string }>(
-      `SELECT is_enabled, cost_amount FROM product_variants WHERE id = $1`,
+    const variant = await c.query<{
+      name: string;
+      position: number;
+      is_enabled: boolean;
+      input_schema: unknown;
+      cost_amount: string;
+    }>(
+      `SELECT name, position, is_enabled, input_schema, cost_amount
+         FROM product_variants WHERE id = $1`,
       [linked],
     );
+    assert.equal(variant.rows[0].name, "Nombre admin");
+    assert.equal(variant.rows[0].position, 42);
     assert.equal(variant.rows[0].is_enabled, false);
+    assert.deepEqual(variant.rows[0].input_schema, [
+      { key: "admin_field", label: "Campo admin", required: true, type: "text" },
+    ]);
     assert.equal(variant.rows[0].cost_amount, "0.1000");
 
     const runs = await c.query<{ status: string }>(

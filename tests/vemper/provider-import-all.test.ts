@@ -261,7 +261,8 @@ test("F6: no pisa ediciones del admin; variante nueva de producto existente nace
     if (!first.ok) return;
     const { productId } = first.data.imported[0];
 
-    // El admin edita el producto y su variante: título, descripción, estado, precio manual.
+    // El admin edita el producto y su variante: título, descripción, estado,
+    // nombre/posición/estado/input_schema de catálogo y precio manual.
     await c.query(
       `UPDATE products SET title = $2, description = 'editado por admin', status = 'active', is_new = false
         WHERE id = $1`,
@@ -269,9 +270,14 @@ test("F6: no pisa ediciones del admin; variante nueva de producto existente nace
     );
     await c.query(
       `UPDATE product_variants
-          SET price_client_usd_mode = 'manual', price_client_usd_amount = 9.99
+          SET name = 'Nombre admin', position = 42, is_enabled = false,
+              input_schema = $2::jsonb,
+              price_client_usd_mode = 'manual', price_client_usd_amount = 9.99
         WHERE product_id = $1`,
-      [productId],
+      [
+        productId,
+        JSON.stringify([{ key: "admin_field", label: "Campo admin", required: true, type: "text" }]),
+      ],
     );
 
     // Nuevo ítem del mismo producto del proveedor + cambio de costo en el espejo.
@@ -307,15 +313,26 @@ test("F6: no pisa ediciones del admin; variante nueva de producto existente nace
 
     // Variante existente: conserva el precio manual; solo se actualiza el costo del espejo.
     const existingVariant = await c.query<{
+      name: string;
+      position: number;
+      is_enabled: boolean;
+      input_schema: unknown;
       price_client_usd_mode: string;
       price_client_usd_amount: string;
       cost_amount: string;
     }>(
-      `SELECT v.price_client_usd_mode, v.price_client_usd_amount, v.cost_amount
+      `SELECT v.name, v.position, v.is_enabled, v.input_schema,
+              v.price_client_usd_mode, v.price_client_usd_amount, v.cost_amount
          FROM product_variants v JOIN provider_variants pv ON pv.id = v.provider_variant_id
         WHERE pv.provider = $1 AND pv.external_price_id = 'price-1'`,
       [provider],
     );
+    assert.equal(existingVariant.rows[0].name, "Nombre admin");
+    assert.equal(existingVariant.rows[0].position, 42);
+    assert.equal(existingVariant.rows[0].is_enabled, false);
+    assert.deepEqual(existingVariant.rows[0].input_schema, [
+      { key: "admin_field", label: "Campo admin", required: true, type: "text" },
+    ]);
     assert.equal(existingVariant.rows[0].price_client_usd_mode, "manual");
     assert.equal(Number(existingVariant.rows[0].price_client_usd_amount), 9.99);
     assert.equal(Number(existingVariant.rows[0].cost_amount), 3);
