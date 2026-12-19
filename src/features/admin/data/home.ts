@@ -96,7 +96,7 @@ export function saveHomeDraft(
     invalidate: null,
     schema: saveHomeDraftInputSchema,
     errorCodes: HOME_MUTATION_ERRORS,
-    mutate: (client, input) => saveHomeDraftTx(client, input),
+    mutate: (client, input, actor) => saveHomeDraftTx(client, input, actor),
   });
 }
 

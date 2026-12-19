@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 export const CORRELATION_HEADER = "x-correlation-id";
 export const REQUEST_ID_HEADER = "x-request-id";
 
@@ -10,11 +8,11 @@ export const REQUEST_ID_HEADER = "x-request-id";
 const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{8,128}$/;
 
 export function newCorrelationId(): string {
-  return randomUUID();
+  return globalThis.crypto.randomUUID();
 }
 
 export function newRequestId(): string {
-  return randomUUID();
+  return globalThis.crypto.randomUUID();
 }
 
 export function isValidCorrelationId(value: string | null | undefined): value is string {
