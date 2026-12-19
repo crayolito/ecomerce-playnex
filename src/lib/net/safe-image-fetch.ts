@@ -273,6 +273,8 @@ export async function downloadSafeImage(
   const timeoutMs = deps.timeoutMs ?? SAFE_IMAGE_TIMEOUT_MS;
   const maxBytes = deps.maxBytes ?? SAFE_IMAGE_MAX_BYTES;
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
+  const startedAt = performance.now();
+  const remainingTimeoutMs = (): number => timeoutMs - (performance.now() - startedAt);
 
   let resolved: ResolvedAddress[];
   const literalFamily = isIP(hostname);
@@ -280,10 +282,21 @@ export async function downloadSafeImage(
     resolved = [{ address: hostname, family: literalFamily }];
   } else {
     const lookup = deps.lookup ?? defaultLookup;
+    let dnsTimeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      resolved = await lookup(hostname);
+      resolved = await Promise.race([
+        lookup(hostname),
+        new Promise<never>((_, reject) => {
+          dnsTimeout = setTimeout(
+            () => reject(new BusinessError(IMAGE_DOWNLOAD_FAILED)),
+            Math.max(0, Math.ceil(remainingTimeoutMs())),
+          );
+        }),
+      ]);
     } catch {
       throw new BusinessError(IMAGE_DOWNLOAD_FAILED);
+    } finally {
+      if (dnsTimeout !== undefined) clearTimeout(dnsTimeout);
     }
     if (!Array.isArray(resolved) || resolved.length === 0) {
       throw new BusinessError(IMAGE_DOWNLOAD_FAILED);
@@ -305,7 +318,9 @@ export async function downloadSafeImage(
   const open = deps.open ?? defaultOpen;
   let response: OpenedImageResponse;
   try {
-    response = await open({ url, lookup: safeLookup, timeoutMs });
+    const openTimeoutMs = Math.ceil(remainingTimeoutMs());
+    if (openTimeoutMs <= 0) throw new BusinessError(IMAGE_DOWNLOAD_FAILED);
+    response = await open({ url, lookup: safeLookup, timeoutMs: openTimeoutMs });
   } catch (error) {
     if (error instanceof BusinessError) throw error;
     throw new BusinessError(IMAGE_DOWNLOAD_FAILED);

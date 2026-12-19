@@ -145,7 +145,10 @@ test("S4 descarga: acepta https público con magic bytes válidos y devuelve buf
     assert.equal(result.contentType, contentType);
     assert.deepEqual(result.buffer, buffer);
     assert.deepEqual(usedLookup, PUBLIC_IP);
-    assert.equal(seenTimeout, 1234);
+    assert.ok(
+      seenTimeout !== null && seenTimeout > 0 && seenTimeout <= 1234,
+      `timeout restante: ${seenTimeout}ms`,
+    );
   }
 });
 
@@ -209,6 +212,40 @@ test("S4 descarga: rechaza DNS privado (cualquier dirección) y errores de red/t
     }),
     "IMAGE_DOWNLOAD_FAILED",
   );
+});
+
+test("S4 descarga: una resolución DNS pendiente respeta el timeout configurado", async () => {
+  let guard: ReturnType<typeof setTimeout> | undefined;
+  const timedDownload = Promise.race([
+    downloadSafeImage("https://slow-dns.example.com/a.jpg", {
+      lookup: async () => new Promise<ResolvedAddress[]>(() => {}),
+      timeoutMs: 5,
+    }),
+    new Promise<never>((_, reject) => {
+      guard = setTimeout(() => reject(new Error("test guard expired")), 250);
+    }),
+  ]);
+  try {
+    await expectCode(timedDownload, "IMAGE_DOWNLOAD_FAILED");
+  } finally {
+    if (guard !== undefined) clearTimeout(guard);
+  }
+});
+
+test("S4 descarga: DNS y conexión comparten el mismo presupuesto de timeout", async () => {
+  let openTimeoutMs = 0;
+  await downloadSafeImage("https://example.com/a.jpg", {
+    timeoutMs: 1_000,
+    lookup: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return PUBLIC_IP;
+    },
+    open: async ({ timeoutMs }) => {
+      openTimeoutMs = timeoutMs;
+      return mockResponse({});
+    },
+  });
+  assert.ok(openTimeoutMs > 0 && openTimeoutMs < 1_000, `timeout restante: ${openTimeoutMs}ms`);
 });
 
 test("S4 descarga: valida content-type, content-length, streaming y magic bytes", async () => {
