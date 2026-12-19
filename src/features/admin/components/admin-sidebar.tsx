@@ -20,7 +20,6 @@ import {
 } from "./admin-nav-icons";
 
 type AdminSidebarProps = {
-  user: { nombre: string };
   onNavigate?: () => void;
 };
 
@@ -119,7 +118,16 @@ function isActivePath(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function AdminSidebar({ user, onNavigate }: AdminSidebarProps) {
+export function sectionTitleForPath(pathname: string): string {
+  let match: NavItem | null = null;
+  for (const item of NAV_ITEMS) {
+    if (!isActivePath(pathname, item.href)) continue;
+    if (!match || item.href.length > match.href.length) match = item;
+  }
+  return match?.label ?? "Admin";
+}
+
+export function AdminSidebar({ onNavigate }: AdminSidebarProps) {
   const pathname = usePathname();
 
   return (
@@ -128,11 +136,11 @@ export function AdminSidebar({ user, onNavigate }: AdminSidebarProps) {
       className="flex h-full flex-col bg-surface"
     >
       <div className="border-b border-surface px-4 py-5">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted">
+        <p
+          data-testid="admin-brand"
+          className="text-xs font-medium uppercase tracking-wide text-muted"
+        >
           PlayNex Admin
-        </p>
-        <p className="mt-1 truncate text-sm font-semibold text-text">
-          {user.nombre}
         </p>
       </div>
 

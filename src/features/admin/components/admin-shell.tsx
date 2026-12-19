@@ -1,15 +1,16 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { logoutAction } from "@/features/auth-pages/actions/auth-actions";
 import { ADMIN_ICON_BTN_CLASS } from "../lib/admin-ui";
 import {
+  AdminChevronDownIcon,
   AdminCloseIcon,
   AdminLogoutIcon,
   AdminMenuIcon,
 } from "./admin-nav-icons";
-import { AdminSidebar } from "./admin-sidebar";
+import { AdminSidebar, sectionTitleForPath } from "./admin-sidebar";
 
 type AdminShellProps = {
   user: { nombre: string; email: string };
@@ -22,8 +23,13 @@ type AdminShellProps = {
  */
 export function AdminShell({ user, children }: AdminShellProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+  const userMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
+  const sectionTitle = sectionTitleForPath(pathname);
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -33,6 +39,27 @@ export function AdminShell({ user, children }: AdminShellProps) {
       document.body.style.overflow = previous;
     };
   }, [mobileOpen]);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!userMenuRef.current?.contains(event.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setUserMenuOpen(false);
+        userMenuTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [userMenuOpen]);
 
   async function handleLogout() {
     await logoutAction();
@@ -45,7 +72,7 @@ export function AdminShell({ user, children }: AdminShellProps) {
       className="flex min-h-full flex-1 bg-bg text-text"
     >
       <div className="sticky top-0 hidden h-dvh w-72 shrink-0 border-r border-surface lg:block">
-        <AdminSidebar user={user} />
+        <AdminSidebar />
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -64,22 +91,60 @@ export function AdminShell({ user, children }: AdminShellProps) {
             <AdminMenuIcon className="h-5 w-5" />
           </button>
 
-          <div className="min-w-0 flex-1">
-            <p id={titleId} className="truncate text-sm font-semibold text-text">
-              {user.nombre}
-            </p>
-            <p className="truncate text-xs text-muted">Admin</p>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleLogout}
-            data-testid="admin-logout"
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-muted transition-[filter,color] duration-150 ease-out hover:text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          <p
+            id={titleId}
+            className="min-w-0 flex-1 truncate text-base font-semibold text-text"
           >
-            <AdminLogoutIcon className="h-5 w-5" />
-            <span className="hidden sm:inline">Cerrar sesión</span>
-          </button>
+            {sectionTitle}
+          </p>
+
+          <div ref={userMenuRef} className="relative">
+            <button
+              ref={userMenuTriggerRef}
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={userMenuOpen}
+              aria-controls="admin-user-menu"
+              onClick={() => setUserMenuOpen((open) => !open)}
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-text transition-[filter,background-color] duration-150 ease-out hover:bg-bg/60 hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            >
+              <span className="hidden min-w-0 flex-col items-start leading-tight sm:flex">
+                <span className="max-w-40 truncate text-sm font-medium">
+                  {user.nombre}
+                </span>
+                <span className="max-w-48 truncate text-xs text-muted">
+                  {user.email}
+                </span>
+              </span>
+              <AdminChevronDownIcon className="h-4 w-4" />
+            </button>
+
+            {userMenuOpen ? (
+              <div
+                id="admin-user-menu"
+                role="menu"
+                aria-label="Menú de usuario"
+                className="absolute right-0 top-full z-30 mt-2 flex w-64 flex-col gap-1 rounded-xl border border-surface bg-surface p-2 shadow-elevate-lg"
+              >
+                <div className="border-b border-surface px-2 pb-2">
+                  <p className="truncate text-sm font-semibold text-text">
+                    {user.nombre}
+                  </p>
+                  <p className="truncate text-xs text-muted">{user.email}</p>
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleLogout}
+                  data-testid="admin-logout"
+                  className="inline-flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-sm font-medium text-muted transition-[filter,background-color,color] duration-150 ease-out hover:bg-bg/60 hover:text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                >
+                  <AdminLogoutIcon className="h-5 w-5" />
+                  Cerrar sesión
+                </button>
+              </div>
+            ) : null}
+          </div>
         </header>
 
         <div className="relative min-w-0 flex-1">
@@ -121,10 +186,7 @@ export function AdminShell({ user, children }: AdminShellProps) {
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <AdminSidebar
-                user={user}
-                onNavigate={() => setMobileOpen(false)}
-              />
+              <AdminSidebar onNavigate={() => setMobileOpen(false)} />
             </div>
           </div>
         </div>

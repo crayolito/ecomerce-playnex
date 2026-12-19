@@ -3,7 +3,7 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { StatCard } from "@/features/account/components/stat-card";
 import { amountToCents, formatCents } from "@/lib/currency/money";
 import { isStoreCurrency } from "@/lib/currency/store-currency";
@@ -66,22 +66,42 @@ function OrdersByStatusCard({ rows, needsAttention }: { rows: DashboardDTO["orde
   );
 }
 
-function WindowSelector({ days, range }: { days: number; range: DashboardDTO["range"] }) {
+export function WindowSelector({ days, range }: { days: number; range: DashboardDTO["range"] }) {
   const router = useRouter();
   const isRange = range !== null;
-  const defaultFrom = range?.from ?? "";
-  const defaultTo = range?.to ?? "";
-  const [showRange, setShowRange] = useState(isRange);
-  const [from, setFrom] = useState(defaultFrom);
-  const [to, setTo] = useState(defaultTo);
+  const [open, setOpen] = useState(false);
+  const [from, setFrom] = useState(range?.from ?? "");
+  const [to, setTo] = useState(range?.to ?? "");
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
 
   const applyRange = () => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return;
     router.push(`?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+    setOpen(false);
   };
 
   return (
-    <div className="flex flex-col items-stretch gap-2 sm:items-end">
+    <div ref={containerRef} className="relative flex flex-col items-stretch gap-2 sm:items-end">
       <div role="group" aria-label="Ventana de tiempo" className="flex flex-wrap items-center gap-2">
         {WINDOW_DAYS.map((option) => (
           <button key={option} type="button" aria-pressed={!isRange && option === days} onClick={() => router.push(`?days=${option}`)}
@@ -89,13 +109,27 @@ function WindowSelector({ days, range }: { days: number; range: DashboardDTO["ra
             {option} días
           </button>
         ))}
-        <button type="button" aria-pressed={isRange || showRange} onClick={() => setShowRange((open) => !open)}
-          className={isRange ? ADMIN_CTA_CLASS : ADMIN_SECONDARY_CTA_CLASS}>
-          Rango personalizado
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-pressed={isRange}
+          aria-controls="admin-dashboard-range"
+          onClick={() => setOpen((wasOpen) => !wasOpen)}
+          className={isRange ? ADMIN_CTA_CLASS : ADMIN_SECONDARY_CTA_CLASS}
+        >
+          Personalizado
         </button>
       </div>
-      {showRange ? (
-        <div className="flex flex-wrap items-end gap-2" data-testid="admin-dashboard-range">
+      {open ? (
+        <div
+          id="admin-dashboard-range"
+          role="dialog"
+          aria-label="Rango personalizado"
+          data-testid="admin-dashboard-range"
+          className="absolute right-0 top-full z-30 mt-2 flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-3 rounded-xl border border-surface bg-surface p-3 shadow-elevate-lg"
+        >
           <label className="flex flex-col gap-1 text-xs text-muted">
             Desde
             <input type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} className={ADMIN_INPUT_CLASS} />
@@ -104,9 +138,11 @@ function WindowSelector({ days, range }: { days: number; range: DashboardDTO["ra
             Hasta
             <input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} className={ADMIN_INPUT_CLASS} />
           </label>
-          <button type="button" className={ADMIN_CTA_CLASS} disabled={!from || !to} onClick={applyRange}>
-            Aplicar
-          </button>
+          <div className="flex justify-end">
+            <button type="button" className={ADMIN_CTA_CLASS} disabled={!from || !to} onClick={applyRange}>
+              Aplicar
+            </button>
+          </div>
         </div>
       ) : null}
     </div>

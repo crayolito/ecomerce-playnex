@@ -1,5 +1,9 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
 import type { CustomerRole, CustomerRowDTO, CustomerStatus } from "../application/list-customers";
-import { ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import { ADMIN_ICON_BTN_CLASS } from "../lib/admin-ui";
+import { AdminMoreIcon } from "./admin-nav-icons";
 
 const ROLE_LABEL: Record<CustomerRole, string> = {
   customer: "Cliente",
@@ -25,6 +29,139 @@ function StatusPill({ status }: { status: CustomerStatus }) {
     >
       {status === "active" ? "Activo" : "Suspendido"}
     </span>
+  );
+}
+
+type MenuPosition = { top: number; right: number };
+
+function CustomerRowActions({
+  row,
+  onStatusChange,
+  onResellerChange,
+}: {
+  row: CustomerRowDTO;
+  onStatusChange: (row: CustomerRowDTO) => void;
+  onResellerChange: (row: CustomerRowDTO, reseller: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState<MenuPosition | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuId = `customer-actions-${row.id}`;
+
+  const close = (restoreFocus = false) => {
+    setOpen(false);
+    if (restoreFocus) triggerRef.current?.focus();
+  };
+
+  const toggle = () => {
+    if (open) {
+      close();
+      return;
+    }
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (rect) {
+      const estimatedHeight = 112;
+      const fitsBelow = rect.bottom + 4 + estimatedHeight <= window.innerHeight;
+      setPosition({
+        top: fitsBelow ? rect.bottom + 4 : Math.max(8, rect.top - estimatedHeight - 4),
+        right: Math.max(8, window.innerWidth - rect.right),
+      });
+    }
+    setOpen(true);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (
+        !triggerRef.current?.contains(target) &&
+        !menuRef.current?.contains(target)
+      ) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        close(true);
+      }
+    };
+    const onDismiss = () => setOpen(false);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", onDismiss);
+    window.addEventListener("scroll", onDismiss, true);
+    menuRef.current
+      ?.querySelector<HTMLElement>('[role="menuitem"]')
+      ?.focus();
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onDismiss);
+      window.removeEventListener("scroll", onDismiss, true);
+    };
+  }, [open]);
+
+  const run = (action: () => void) => {
+    close();
+    action();
+  };
+
+  return (
+    <div className="relative inline-flex">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={menuId}
+        aria-label={`Acciones para ${row.email}`}
+        onClick={toggle}
+        className={ADMIN_ICON_BTN_CLASS}
+      >
+        <AdminMoreIcon className="h-5 w-5" />
+      </button>
+      {open && position ? (
+        <div
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          aria-label={`Acciones para ${row.email}`}
+          style={{ top: position.top, right: position.right, position: "fixed" }}
+          className="z-50 flex min-w-48 flex-col gap-1 rounded-xl border border-surface bg-surface p-1 shadow-elevate-lg"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => run(() => onStatusChange(row))}
+            className="inline-flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-text transition-[background-color,filter] duration-150 ease-out hover:bg-bg/60 hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          >
+            {row.status === "active" ? "Suspender" : "Reactivar"}
+          </button>
+          {row.role === "customer" && row.status === "active" ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => run(() => onResellerChange(row, true))}
+              className="inline-flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-text transition-[background-color,filter] duration-150 ease-out hover:bg-bg/60 hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            >
+              Hacer revendedor
+            </button>
+          ) : null}
+          {row.role === "reseller" ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => run(() => onResellerChange(row, false))}
+              className="inline-flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-text transition-[background-color,filter] duration-150 ease-out hover:bg-bg/60 hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            >
+              Quitar revendedor
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -79,29 +216,11 @@ export function AdminCustomersTable({
               </td>
               <td className="px-3 py-3">
                 {canModerate(row) ? (
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => onStatusChange(row)} className={ADMIN_SECONDARY_CTA_CLASS}>
-                      {row.status === "active" ? "Suspender" : "Reactivar"}
-                    </button>
-                    {row.role === "customer" && row.status === "active" ? (
-                      <button
-                        type="button"
-                        onClick={() => onResellerChange(row, true)}
-                        className={ADMIN_SECONDARY_CTA_CLASS}
-                      >
-                        Hacer revendedor
-                      </button>
-                    ) : null}
-                    {row.role === "reseller" ? (
-                      <button
-                        type="button"
-                        onClick={() => onResellerChange(row, false)}
-                        className={ADMIN_SECONDARY_CTA_CLASS}
-                      >
-                        Quitar revendedor
-                      </button>
-                    ) : null}
-                  </div>
+                  <CustomerRowActions
+                    row={row}
+                    onStatusChange={onStatusChange}
+                    onResellerChange={onResellerChange}
+                  />
                 ) : (
                   <span className="text-xs text-muted">—</span>
                 )}
