@@ -501,6 +501,8 @@ test("S5 runAdminAction con mutate: conserva error de dominio, rollback y sin au
 test("S4 UI drawer: portada visible al crear, subida/URL con preview, y creación con portada", () => {
   assert.match(DRAWER, /signProductCoverUploadAction/);
   assert.match(DRAWER, /importProductCoverFromUrlAction/);
+  assert.match(DRAWER, /listProductProviderImagesAction/);
+  assert.match(DRAWER, /selectProductProviderImageAction/);
   assert.match(DRAWER, /setProductCoverAction/);
   assert.match(DRAWER, /label="Descripción"|Id=/);
   assert.match(DRAWER, /Subir imagen/);
@@ -524,5 +526,8 @@ test("S4 UI drawer: portada visible al crear, subida/URL con preview, y creació
   assert.match(DRAWER, /productId: created\.id, publicId: coverPublicIdForCreate/);
   assert.match(DRAWER, /setPendingCoverPublicId\(data\.publicId\)/);
   assert.match(DRAWER, /setProductCoverAction\(\{ productId: currentRow\.id, publicId \}\)/);
+  assert.match(DRAWER, /Usar como portada/);
+  assert.match(DRAWER, /Portada actual/);
+  assert.match(DRAWER, /pendingCoverPublicId\.trim\(\) !== ""/);
   assert.doesNotMatch(DRAWER, /setProductCoverAction\(\{[^}]*coverUrl/);
 });

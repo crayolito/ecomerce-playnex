@@ -15,7 +15,8 @@ const ACTIONS_DIR = new URL("features/admin/actions/", SRC);
 /** Toda action exportada de `features/admin/actions` (una entrada explícita por action). */
 const AUTHZ_MATRIX: ReadonlySet<string> = new Set([
   "createProductAction", "updateProductAction", "deleteProductAction",
-  "setProductCoverAction", "signProductCoverUploadAction", "importProductCoverFromUrlAction", "listProductsAction",
+  "setProductCoverAction", "selectProductProviderImageAction", "signProductCoverUploadAction",
+  "importProductCoverFromUrlAction", "listProductsAction", "listProductProviderImagesAction",
   "createVariantAction", "updateVariantAction", "listVariantsAction",
   "createCategoryAction", "updateCategoryAction", "deleteCategoryAction",
   "listCategoriesAction", "listCategoryOptionsAction", "publishFxRateAction", "listFxRatesAction",

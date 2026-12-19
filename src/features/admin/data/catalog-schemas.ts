@@ -178,6 +178,16 @@ export const productCoverSchema = z.strictObject({
   format: z.string().regex(/^[a-z0-9]{2,5}$/).nullable().optional(),
 });
 
+export const productProviderImagesListSchema = z.strictObject({
+  productId: uuid,
+  page: z.number().int().min(1).max(500).default(1),
+});
+
+export const selectProductProviderImageSchema = z.strictObject({
+  productId: uuid,
+  imageId: uuid,
+});
+
 // ---- A3 variantes -----------------------------------------------------------
 
 /**

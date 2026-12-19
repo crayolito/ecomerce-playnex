@@ -8,11 +8,18 @@ import { defaultTitleForCode } from "@/lib/errors/codes";
 import {
   createProductAction,
   importProductCoverFromUrlAction,
+  listProductProviderImagesAction,
+  selectProductProviderImageAction,
   setProductCoverAction,
   signProductCoverUploadAction,
   updateProductAction,
 } from "../actions/product-actions";
-import type { CategoryOptionDTO, ProductRowDTO } from "../data/catalog-admin-ops";
+import type {
+  AdminPage,
+  CategoryOptionDTO,
+  ProductProviderImageDTO,
+  ProductRowDTO,
+} from "../data/catalog-admin-ops";
 import { useUnsavedChangesGuard } from "../hooks/use-unsaved-changes-guard";
 import { productRowFromCreatedData } from "../lib/admin-product-draft";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
@@ -159,6 +166,9 @@ export function AdminProductDrawer({
   const [coverUrl, setCoverUrl] = useState("");
   const [coverBusy, setCoverBusy] = useState(false);
   const [coverError, setCoverError] = useState<string | null>(null);
+  const [providerImages, setProviderImages] = useState<AdminPage<ProductProviderImageDTO> | null>(null);
+  const [providerImagesProductId, setProviderImagesProductId] = useState<string | null>(null);
+  const [providerImagesBusy, setProviderImagesBusy] = useState(false);
   const coverFileRef = useRef<HTMLInputElement>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [error, setError] = useState<string | null>(null);
@@ -312,6 +322,50 @@ export function AdminProductDrawer({
       }
       setPendingCoverPublicId("");
       onSaved("Portada guardada");
+    });
+  };
+
+  const loadProviderImages = async (page = 1) => {
+    if (!currentRow) return;
+    setCoverError(null);
+    setProviderImagesBusy(true);
+    setProviderImagesProductId(currentRow.id);
+    try {
+      const result = await listProductProviderImagesAction({ productId: currentRow.id, page });
+      if (!result.ok) {
+        setProviderImages(null);
+        setCoverError(errorLine(result.error));
+        return;
+      }
+      setProviderImages(result.data);
+    } finally {
+      setProviderImagesBusy(false);
+    }
+  };
+
+  const selectProviderImage = (imageId: string) => {
+    if (!currentRow) return;
+    setCoverError(null);
+    setCoverBusy(true);
+    startTransition(async () => {
+      try {
+        const result = await selectProductProviderImageAction({ productId: currentRow.id, imageId });
+        if (!result.ok) {
+          setCoverError(errorLine(result.error));
+          return;
+        }
+        setProviderImages((current) =>
+          current
+            ? {
+                ...current,
+                items: current.items.map((image) => ({ ...image, isCover: image.id === imageId })),
+              }
+            : current,
+        );
+        onSaved("Portada guardada");
+      } finally {
+        setCoverBusy(false);
+      }
     });
   };
 
@@ -698,6 +752,92 @@ export function AdminProductDrawer({
               </div>
               {cloudName === null && pendingCoverPublicId.trim() !== "" ? (
                 <p className="text-xs text-muted">Sin CLOUDINARY_CLOUD_NAME no hay vista previa desde el public_id.</p>
+              ) : null}
+              {currentRow ? (
+                <div className="space-y-3 border-t border-surface pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-semibold text-text">Imágenes del proveedor</h4>
+                    <button
+                      type="button"
+                      onClick={() => void loadProviderImages(1)}
+                      className={ADMIN_SECONDARY_CTA_CLASS}
+                      disabled={pending || coverBusy || providerImagesBusy}
+                    >
+                      {providerImagesBusy ? "Cargando…" : "Cargar imágenes"}
+                    </button>
+                  </div>
+                  {providerImagesProductId === currentRow.id && providerImages ? (
+                    <>
+                      {providerImages.items.length === 0 ? (
+                        <p className="text-xs text-muted" role="status">Este producto no tiene imágenes del proveedor.</p>
+                      ) : (
+                        <ul aria-label="Imágenes del proveedor" className="grid gap-2 sm:grid-cols-2">
+                          {providerImages.items.map((image) => (
+                            <li key={image.id} className="flex items-center gap-3 rounded-lg border border-surface p-2">
+                              {image.src ? (
+                                <Image
+                                  src={image.src}
+                                  alt={`Imagen ${image.imageKey}`}
+                                  width={64}
+                                  height={64}
+                                  unoptimized
+                                  className="h-16 w-16 shrink-0 rounded-md object-cover"
+                                />
+                              ) : (
+                                <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md bg-bg text-xs text-muted">
+                                  {image.imageKey}
+                                </span>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-medium">{image.imageKey}</p>
+                                <button
+                                  type="button"
+                                  aria-pressed={image.isCover}
+                                  onClick={() => selectProviderImage(image.id)}
+                                  className={ADMIN_SECONDARY_CTA_CLASS}
+                                  disabled={
+                                    pending ||
+                                    coverBusy ||
+                                    providerImagesBusy ||
+                                    image.isCover ||
+                                    pendingCoverPublicId.trim() !== ""
+                                  }
+                                >
+                                  {image.isCover ? "Portada actual" : "Usar como portada"}
+                                </button>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {providerImages.totalPages > 1 ? (
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void loadProviderImages(providerImages.page - 1)}
+                            className={ADMIN_SECONDARY_CTA_CLASS}
+                            disabled={pending || coverBusy || providerImagesBusy || providerImages.page <= 1}
+                          >
+                            Anterior
+                          </button>
+                          <span className="text-xs text-muted" aria-live="polite">
+                            Página {providerImages.page} de {providerImages.totalPages}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void loadProviderImages(providerImages.page + 1)}
+                            className={ADMIN_SECONDARY_CTA_CLASS}
+                            disabled={
+                              pending || coverBusy || providerImagesBusy || providerImages.page >= providerImages.totalPages
+                            }
+                          >
+                            Siguiente
+                          </button>
+                        </div>
+                      ) : null}
+                    </>
+                  ) : null}
+                </div>
               ) : null}
             </section>
           </form>

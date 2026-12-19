@@ -20,7 +20,9 @@ import {
   productCoverSignSchema,
   productCreateSchema,
   productListSchema,
+  productProviderImagesListSchema,
   productUpdateSchema,
+  selectProductProviderImageSchema,
   settingsUpdateSchema,
   variantCreateSchema,
   variantListSchema,
@@ -94,6 +96,11 @@ export function catalogCommands(deps: AdminDeps) {
       runAdminMutation(deps, raw, {
         action: "catalog.product.cover", entityType: "product", invalidate: null,
         schema: productCoverSchema, mutate: (c, input) => ops.setProductCover(c, input),
+      }),
+    selectProductProviderImage: (raw: unknown) =>
+      runAdminMutation(deps, raw, {
+        action: "catalog.product.provider-image.select", entityType: "product", invalidate: null,
+        schema: selectProductProviderImageSchema, mutate: (c, input) => ops.selectProductProviderImage(c, input),
       }),
     signProductCoverUpload: (raw: unknown) =>
       runAdminMutation(deps, raw, {
@@ -178,6 +185,14 @@ export function catalogCommands(deps: AdminDeps) {
     },
     listProducts: (raw: unknown) =>
       listWithInput(deps, "catalog.product.list", raw, productListSchema, (db, input) => ops.listProducts(db, input)),
+    listProductProviderImages: (raw: unknown) =>
+      listWithInput(
+        deps,
+        "catalog.product.provider-image.list",
+        raw,
+        productProviderImagesListSchema,
+        (db, input) => ops.listProductProviderImages(db, input),
+      ),
 
     // A3 — variantes: precios cambian lo que ven los compradores → invalida catalog:price
     createVariant: (raw: unknown) =>

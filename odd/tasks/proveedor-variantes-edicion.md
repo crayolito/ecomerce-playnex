@@ -4,7 +4,7 @@ Repository file: `odd/tasks/proveedor-variantes-edicion.md`
 
 Objective: safely edit imported provider variants and manage Vemper images in Cloudinary. Branch: `feat/proveedor-variantes-edicion`. Delivery: `ask-on-risk`. Runner: `npm run test:admin-suite`, `npm run test:catalogo`, `node scripts/run-vemper-tests.mjs`, `npm run test:migrations`, `npm run typecheck`, `npm run lint`, `npm run sdd:arch`.
 
-Paths: src/features/admin/components/admin-product-variants.tsx, src/features/admin/components/admin-product-drawer.tsx, src/features/admin/lib/admin-product-draft.ts, src/features/admin/actions/variant-actions.ts, src/features/admin/data/catalog-admin-ops.ts, src/features/admin/data/catalog-admin-commands.ts, src/features/admin/data/catalog-schemas.ts, src/features/vemper/**, src/app/api/internal/jobs/provider-sync/route.ts, src/lib/cloudinary/**, src/lib/net/**, db/migrations/**, db/schema.sql, .cursor/skills/database/schema/**, .cursor/scripts/sdd/hooks.test.mjs, tests/admin/**, tests/vemper/**, tests/paginas/sign-upload.test.ts, tests/catalogo/admin-catalog.test.ts, tests/catalogo/admin-variant-fields-ui.test.ts, tests/theme/adoption.test.ts
+Paths: src/features/admin/components/admin-product-variants.tsx, src/features/admin/components/admin-product-drawer.tsx, src/features/admin/lib/admin-product-draft.ts, src/features/admin/actions/variant-actions.ts, src/features/admin/actions/product-actions.ts, src/features/admin/data/catalog-admin-ops.ts, src/features/admin/data/catalog-admin-commands.ts, src/features/admin/data/catalog-schemas.ts, src/features/vemper/**, src/app/api/internal/jobs/provider-sync/route.ts, src/lib/cloudinary/**, src/lib/net/**, db/migrations/**, db/schema.sql, .cursor/skills/database/schema/**, .cursor/scripts/sdd/hooks.test.mjs, tests/admin/**, tests/vemper/**, tests/paginas/sign-upload.test.ts, tests/catalogo/admin-catalog.test.ts, tests/catalogo/admin-variant-fields-ui.test.ts, tests/theme/adoption.test.ts
 Estado: abierta
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-19 sha256:1d5dda981a54 (sellado por agente; dev dijo: "Sí, actualizar S3 y la prueba (Recomendado)")
@@ -22,8 +22,8 @@ Aprobado por dev: 2026-12-19 sha256:1d5dda981a54 (sellado por agente; dev dijo: 
 
 - **T0 — S6; inline; done; commit: `eb71d80`; Risk: item 5 (verification harness).** Make the simulated failing gate flush output before exiting; preserve the `detalle 299` assertion. Rollback: revert T0's commit; no product runtime behavior changes.
 - **T1 — S1-S2; inline; done; commits: `882b3b3`, `d6ebfcc`; Risk: item 1 (provider-owned persisted data).** Editable provider fields and protection from sync/import overwrites. Rollback: revert both T1 commits; no migration.
-- **T2 — S3; inline; in progress; commits: `6a5760e` + DNS correction pending; Risk: items 1 and 2 (persisted image state and external URL ingestion).** Additive image-source migration, incremental ingestion, and idempotent association with `product_images`. Rollback: revert T2's commits; migration only adds columns/indexes and does not delete data.
-- **T3 — S3-S4; inline; pending; commit: pending.** Provider image cover selector and manual replacement; preserve existing covers and one-cover-per-product invariant. Rollback: revert T3's commit.
+- **T2 — S3; inline; done; commits: `6a5760e`, `385a48f`; Risk: items 1 and 2 (persisted image state and external URL ingestion).** Additive image-source migration, incremental ingestion, and idempotent association with `product_images`. Rollback: revert T2's commits; migration only adds columns/indexes and does not delete data.
+- **T3 — S3-S4; inline; in progress; commit: pending; Risk: items 1 and 2 (persisted cover state and admin image URLs).** Provider image cover selector and manual replacement; preserve existing covers and one-cover-per-product invariant. Rollback: revert T3's commit.
 
 ## Log
 
@@ -121,3 +121,78 @@ escrito /root/proyectos/ecommerce.wt/proveedor-variantes-edicion/.sdd/receipt.js
 - **L26 — T2 correction self-check:** `node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test tests/admin/product-cover-import.test.ts` passed 11/11 (exit 0); `node scripts/run-vemper-tests.mjs` passed 184, skipped 117 for unavailable DB cases, failed 0 (exit 0); `npm run typecheck` passed (exit 0); `npm run lint` passed with 0 errors and 29 warnings (exit 0); `ReadLints` found no errors in either changed code file. An initial run exposed that elapsed DNS time can reduce the existing exact timeout assertion by more than fractional rounding alone accounts for; independent recheck reproduced this as a test failure. L27 documents the approved clarification and assertion update; the revised check and receipt are pending.
 - **L27 — User-approved S3 clarification (2026-12-19):** “Sí, actualizar S3 y la prueba (Recomendado)”. Clarify that DNS resolution and HTTPS share one download timeout budget; update the existing timeout assertion to verify the remaining budget instead of requiring a fresh full timeout after DNS. Reapproval is required because S3 changed.
 - **L28 — T2 independent recheck correction (2026-12-19):** the verifier confirmed the DNS timeout now returns `IMAGE_DOWNLOAD_FAILED` in about 5 ms (baseline reached the test guard at about 250 ms), but found the old exact-1234-ms assertion fails because the shared budget correctly leaves 1233 ms after DNS. Following L27, replaced that assertion with a positive remaining-time bound no greater than the configured timeout; the separate delayed-DNS test still proves that the connection receives less than the original budget. Focused recheck command `node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-name-pattern='resolución DNS pendiente|DNS y conexión|S4 descarga' tests/admin/product-cover-import.test.ts` passed 5/5 (exit 0). Full receipt and independent recheck are pending.
+- **L29 — T2 complete (2026-12-19):** final receipt passed all 27/27 gates on tree `1587c1391f2e9fbbab6bbe8b56e24cc7768d86cd`, HEAD `6a5760e078caafb1ae06fad62071cea3d9ab4024`; exact receipt follows. Independent recheck: candidate focused command passed 5/5 (exit 0); baseline DNS test reached its 250 ms guard and failed to return `IMAGE_DOWNLOAD_FAILED` (exit 1), while the fixed candidate returned the error promptly. The existing public-image timeout test passed on baseline and candidate; no direct regression found. Commit `385a48f` (`fix(vemper): bound provider image DNS timeout`) passed the pre-commit SDD gate using the receipt for tree `1587c1391f2e`. T2/S3 incremental ingestion is complete; T3 cover selection/manual replacement remains pending, so overall S3 is not yet complete.
+- **L30 — T3 started (2026-12-19):** inline implementation of the already-approved provider-image selector and manual cover replacement. Preserve admin cover choice and the one-cover-per-product invariant; UI uses elevated conformity to the existing admin product drawer. T3 remains high-risk (persisted image state and external image URL), so it requires its own tests, receipt, commit, and independent verification.
+- **L31 — T3 implementation and self-check:** the drawer now lists provider images in server-paged results and selects an existing product-owned row as cover; URL sources are not exposed to the client. The mutation locks the product, rejects cross-product image IDs, updates rather than duplicates the image row, and preserves the single-cover invariant. Existing Cloudinary upload/URL import remains intact; selection is disabled while a manual cover upload is staged. Added DB-backed ownership, allowlist, authz, preservation, and concurrent-selection tests plus the UI/authz-matrix assertions. `node .cursor/scripts/sdd/wt.mjs exec -- "npm run test:catalogo"` passed 111/111; `node .cursor/scripts/sdd/wt.mjs exec -- "node scripts/pg-test-preflight.mjs --require --run 'node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1 --test-name-pattern=\"T3 concurrent provider cover\" tests/catalogo/admin-catalog.test.ts'"` passed 1/1; `node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test tests/admin/authz-matrix.test.ts tests/admin/product-cover-import.test.ts` passed 16/16; `npm run typecheck` passed; focused ESLint exited 0 with one existing unused-`raw` warning in `catalog-admin-commands.ts:66`; `ReadLints` found no diagnostics. Full SDD receipt and independent verification are pending.
+- **L32 — T3 initial receipt:** `node .cursor/scripts/sdd/wt.mjs exec -- "env NEXT_PUBLIC_APP_URL=https://playnexstore.com npm run sdd:verify"` passed 27/27 gates on tree `80020c4101bcb9dd402dcae16c5d7f951cc14d33`, HEAD `385a48f49aa443c07fe7bd5ae437cb28c08bd652`. The temporary public URL override was build-only; no environment file or deployment was changed. The receipt is rerunning after this log update.
+- **L33 — T3 receipt rerun:** the same SDD command passed 27/27 gates on tree `f12145e26b973759e34d0729b286f65febdc55b6`, HEAD `385a48f49aa443c07fe7bd5ae437cb28c08bd652`. This receipt covered the staged L32 record; a final receipt will bind the next staged log update before commit. Independent verification remains pending.
+
+```text
+=== RECIBO SDD ===
+tree 80020c4101bcb9dd402dcae16c5d7f951cc14d33
+head 385a48f49aa443c07fe7bd5ae437cb28c08bd652
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
+escrito /root/proyectos/ecommerce.wt/proveedor-variantes-edicion/.sdd/receipt.json
+==================
+```
+
+```text
+=== RECIBO SDD ===
+tree 1587c1391f2e9fbbab6bbe8b56e24cc7768d86cd
+head 6a5760e078caafb1ae06fad62071cea3d9ab4024
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
+escrito /root/proyectos/ecommerce.wt/proveedor-variantes-edicion/.sdd/receipt.json
+==================
+```

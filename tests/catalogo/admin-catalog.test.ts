@@ -14,6 +14,7 @@ import {
   ERROR_HTTP_STATUS,
   FORBIDDEN,
   INPUT_SCHEMA_INVALID,
+  PRODUCT_NOT_FOUND,
   RATE_LIMITED,
   UNAUTHENTICATED,
   VALIDATION_FAILED,
@@ -197,9 +198,11 @@ const ALL_COMMANDS: Array<[name: keyof CatalogCommands, input: unknown]> = [
   ["updateProduct", { id: randomUUID(), title: "X" }],
   ["deleteProduct", { id: randomUUID() }],
   ["setProductCover", { productId: randomUUID(), publicId: "a/b" }],
+  ["selectProductProviderImage", { productId: randomUUID(), imageId: randomUUID() }],
   ["signProductCoverUpload", {}],
   ["importProductCoverFromUrl", { url: "https://example.com/a.jpg" }],
   ["listProducts", { page: 1 }],
+  ["listProductProviderImages", { productId: randomUUID(), page: 1 }],
   ["createVariant", { productId: randomUUID(), name: "X", fulfillmentType: "own_stock" }],
   ["updateVariant", { id: randomUUID(), name: "X" }],
   ["listVariants", { productId: randomUUID() }],
@@ -380,6 +383,192 @@ test("A2: producto con categoría válida; categoría borrada → CATEGORY_NOT_F
 
     assert.equal(errorOf(await h.commands.setProductCover({ productId: product.id, publicId: "../../etc" })).code, VALIDATION_FAILED);
   });
+});
+
+test("T3 provider image cover selection lists only product-owned images and preserves one cover", async (t) => {
+  await withAdmin(t, async (h) => {
+    const productId = await seedProduct(h);
+    const otherProductId = await seedProduct(h);
+    const sourceUrl = "https://images.example.test/provider-square.jpg";
+    const sourceImage = await h.c.query<{ id: string }>(
+      `INSERT INTO provider_product_images
+         (provider, external_product_id, image_key, source_url, image_hash, image_public_id)
+       VALUES ('vemper', $1, 'square', $2, $3, $4)
+       RETURNING id`,
+      [`external-${uniq()}`, sourceUrl, randomUUID().replaceAll("-", "").repeat(2), `provider/${randomUUID()}`],
+    );
+    const otherSourceImage = await h.c.query<{ id: string }>(
+      `INSERT INTO provider_product_images
+         (provider, external_product_id, image_key, source_url, image_hash, image_public_id)
+       VALUES ('vemper', $1, 'square', $2, $3, $4)
+       RETURNING id`,
+      [`external-${uniq()}`, sourceUrl, randomUUID().replaceAll("-", "").repeat(2), `provider/${randomUUID()}`],
+    );
+    const currentCover = await h.c.query<{ id: string }>(
+      `INSERT INTO product_images (product_id, public_id, is_cover)
+       VALUES ($1, $2, true) RETURNING id`,
+      [productId, `manual/${randomUUID()}`],
+    );
+    const providerCover = await h.c.query<{ id: string }>(
+      `INSERT INTO product_images (product_id, public_id, provider_product_image_id)
+       VALUES ($1, $2, $3) RETURNING id`,
+      [productId, `provider/${randomUUID()}`, sourceImage.rows[0].id],
+    );
+    const otherCover = await h.c.query<{ id: string }>(
+      `INSERT INTO product_images (product_id, public_id, provider_product_image_id)
+       VALUES ($1, $2, $3) RETURNING id`,
+      [otherProductId, `provider/${randomUUID()}`, otherSourceImage.rows[0].id],
+    );
+
+    const listed = okData(await h.commands.listProductProviderImages({ productId, page: 1 })) as {
+      items: Array<{ id: string; imageKey: string; isCover: boolean; src: string | null }>;
+      total: number;
+    };
+    assert.deepEqual(
+      listed.items.map(({ id, imageKey, isCover }) => ({ id, imageKey, isCover })),
+      [{
+        id: providerCover.rows[0].id,
+        imageKey: "square",
+        isCover: false,
+      }],
+    );
+    assert.equal(listed.total, 1);
+    assert.equal("sourceUrl" in listed.items[0], false, "no expone la URL externa de origen");
+
+    assert.equal(
+      errorOf(await h.commands.selectProductProviderImage({ productId, imageId: otherCover.rows[0].id })).code,
+      PRODUCT_NOT_FOUND,
+      "no permite seleccionar una imagen asociada a otro producto",
+    );
+    assert.deepEqual(
+      errorOf(await h.commands.listProductProviderImages({ productId, page: 1, extra: true })).code,
+      VALIDATION_FAILED,
+      "rechaza campos fuera de la allowlist",
+    );
+    const afterRejectedSelection = await h.c.query<{ id: string; is_cover: boolean }>(
+      `SELECT id, is_cover FROM product_images WHERE product_id = $1 ORDER BY id`,
+      [productId],
+    );
+    assert.deepEqual(
+      afterRejectedSelection.rows.map((image) => ({ id: image.id, is_cover: image.is_cover })),
+      [
+        { id: currentCover.rows[0].id, is_cover: true },
+        { id: providerCover.rows[0].id, is_cover: false },
+      ].sort((a, b) => a.id.localeCompare(b.id)),
+      "un rechazo no modifica ninguna imagen",
+    );
+
+    const selected = okData(
+      await h.commands.selectProductProviderImage({ productId, imageId: providerCover.rows[0].id }),
+    ) as { id: string; is_cover: boolean; provider_product_image_id: string };
+    assert.equal(selected.id, providerCover.rows[0].id);
+    assert.equal(selected.is_cover, true);
+    assert.equal(selected.provider_product_image_id, sourceImage.rows[0].id);
+
+    const images = await h.c.query<{ id: string; is_cover: boolean }>(
+      `SELECT id, is_cover FROM product_images WHERE product_id = $1 ORDER BY id`,
+      [productId],
+    );
+    assert.deepEqual(
+      images.rows.map((image) => ({ id: image.id, is_cover: image.is_cover })),
+      [
+        { id: currentCover.rows[0].id, is_cover: false },
+        { id: providerCover.rows[0].id, is_cover: true },
+      ].sort((a, b) => a.id.localeCompare(b.id)),
+      "selecciona la fila existente sin duplicarla y mantiene una única portada",
+    );
+
+    h.setSession(null);
+    assert.equal(
+      errorOf(await h.commands.listProductProviderImages({ productId, page: 1 })).code,
+      UNAUTHENTICATED,
+    );
+    h.setSession({ userId: h.adminId, role: "customer" });
+    assert.equal(
+      errorOf(await h.commands.selectProductProviderImage({ productId, imageId: providerCover.rows[0].id })).code,
+      FORBIDDEN,
+    );
+  });
+});
+
+test("T3 concurrent provider cover selections serialize and retain the one-cover invariant", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+
+  const pool = await testPool();
+  const provider = `race_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  const productId = randomUUID();
+  const adminId = randomUUID();
+  const sourceIds = [randomUUID(), randomUUID()];
+  const imageIds = [randomUUID(), randomUUID()];
+  const setup = await pool.connect();
+  try {
+    await setup.query(
+      `INSERT INTO users (id, email, password_hash, role)
+       VALUES ($1, $2, 'x', 'admin')`,
+      [adminId, `admin-${adminId}@test.local`],
+    );
+    await setup.query(
+      `INSERT INTO products (id, title, slug, status)
+       VALUES ($1, 'Cover race test', $2, 'hidden')`,
+      [productId, `cover-race-${productId}`],
+    );
+    for (const [index, sourceId] of sourceIds.entries()) {
+      await setup.query(
+        `INSERT INTO provider_product_images
+           (id, provider, external_product_id, image_key, source_url)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          sourceId,
+          provider,
+          `external-${index}-${productId}`,
+          index === 0 ? "square" : "rectangular",
+          `https://images.example.test/${index}.jpg`,
+        ],
+      );
+      await setup.query(
+        `INSERT INTO product_images (id, product_id, public_id, is_cover, provider_product_image_id)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [imageIds[index], productId, `provider/${imageIds[index]}`, index === 0, sourceId],
+      );
+    }
+
+    await Promise.all(imageIds.map(async (imageId) => {
+      const connection = await pool.connect();
+      const deps: AdminDeps = {
+        getSession: async () => ({ userId: adminId, role: "admin" }),
+        getIp: async () => TEST_IP,
+        pool: savepointPool(connection),
+        invalidate: () => assert.fail("selección de portada no invalida otros datos"),
+        securitySink: () => {},
+      };
+      try {
+        await connection.query("BEGIN");
+        const selected = okData(
+          await catalogCommands(deps).selectProductProviderImage({ productId, imageId }),
+        ) as { id: string; is_cover: boolean };
+        assert.equal(selected.id, imageId);
+        assert.equal(selected.is_cover, true);
+        const coverCount = await connection.query<{ count: string }>(
+          `SELECT count(*) FILTER (WHERE is_cover)::text AS count
+             FROM product_images WHERE product_id = $1`,
+          [productId],
+        );
+        assert.equal(coverCount.rows[0].count, "1");
+      } finally {
+        await connection.query("ROLLBACK");
+        connection.release();
+      }
+    }));
+  } finally {
+    setup.release();
+    await pool.query(`DELETE FROM product_images WHERE product_id = $1`, [productId]);
+    await pool.query(`DELETE FROM provider_product_images WHERE provider = $1`, [provider]);
+    await pool.query(`DELETE FROM products WHERE id = $1`, [productId]);
+    await pool.query(`DELETE FROM users WHERE id = $1`, [adminId]);
+  }
 });
 
 // ---------------------------------------------------------------------------
