@@ -3,7 +3,7 @@
 Objetivo: unificar `/admin/pedidos` y `/admin/entregas-manuales` en una única tabla de pedidos con filtros inteligentes (estado, entrega manual pendiente/fallida, búsqueda por cliente), mostrar el estado de entrega por pedido y permitir acciones directas sobre ítems pendientes/fallidos reutilizando `deliverManual` y la cola de entregas; `/admin/entregas-manuales` redirige a `/admin/pedidos` preservando filtros útiles. Branch: `feat/admin-pedidos-unificados`. Runner: `npm run test:admin-suite`, `npm run test:entrega`, `npm run test:unit`.
 
 Paths: src/features/admin/components/admin-orders-table.tsx, src/features/admin/components/admin-entregas-view.tsx, src/features/admin/components/admin-order-drawer.tsx, src/features/admin/components/admin-config-ownership.tsx, src/features/admin/application/list-orders.ts, src/features/admin/actions/orders.ts, src/features/admin/data/orders.ts, src/features/admin/lib/**, src/features/entrega/data/admin-queue.ts, src/features/entrega/actions/**, src/app/(admin)/admin/pedidos/**, src/app/(admin)/admin/entregas-manuales/**, tests/admin/**, tests/entrega/**
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-19 sha256:3c6d02445195 (sellado por agente; dev dijo: "Implement the plan as specified")
 
@@ -19,7 +19,7 @@ Aprobado por dev: 2026-12-19 sha256:3c6d02445195 (sellado por agente; dev dijo: 
 
 - [x] T1 — S2, S3, S5 — inline — `delivery` en `orders.ts`/`list-orders.ts`/actions + `listAdminDeliveryItemsByOrderIds` en `admin-queue.ts`; tests PG 4/4 (RED→GREEN).
 - [x] T2 — S1, S3, S4, S5 — inline — tabla unificada con filtro Entrega y `AdminDeliveryActions` (drawer reutilizado), `pedidos/page.tsx` con searchParams, redirect de `/admin/entregas-manuales`, enlace de config; tests UI/helpers 3/3 (RED→GREEN).
-- [ ] T3 — S5 — inline — pendiente — Verificación focal + `sdd:verify`, cierre de doc, commit de unidad y merge a `main`.
+- [x] T3 — S5 — inline — commit `22e84dc` + merge `9e650cb` — Verificación focal + `sdd:verify` 27/27 en unidad y 27/27 en merge, doc cerrado y rama borrada.
 
 ## Log
 
@@ -31,6 +31,40 @@ Aprobado por dev: 2026-12-19 sha256:3c6d02445195 (sellado por agente; dev dijo: 
 
 === RECIBO SDD ===
 tree 11dde158ae9be4e46fba2c0b771fe3b7998b76d4
+head 5d4e41dc3f1a78ae9e9997be7ad3d4f934f6b803
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
+==================
+
+- L4 (2026-12-19): Merge a `main`: `git merge --no-ff --no-commit feat/admin-pedidos-unificados` limpio; verificación completa del árbol de merge con BD aislada fresca (`env -u NODE_ENV -u CLOUDINARY_CLOUD_NAME NEXT_PUBLIC_APP_URL=https://playnexstore.com PLAYNEX_TEST_DB=playnex_f6_merge_test NODE_OPTIONS="--require /tmp/node-flush-exit.cjs" npm run sdd:verify`) → exit 0, 27/27 gates, `sensible: true`, árbol `995b64e9c793d056a54ca0d86931b43b0adc6f5e`. Commit de merge `9e650cb`; rama `feat/admin-pedidos-unificados` borrada. Feature cerrada.
+
+=== RECIBO SDD (merge) ===
+tree 995b64e9c793d056a54ca0d86931b43b0adc6f5e
 head 5d4e41dc3f1a78ae9e9997be7ad3d4f934f6b803
 schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
 typecheck: exit 0 · npm run typecheck
