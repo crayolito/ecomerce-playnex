@@ -1,5 +1,7 @@
 import type { z } from "zod";
 import {
+  AdminValidationError,
+  runAdminAction,
   runAdminMutation,
   runAdminRead,
   type ActionResult,
@@ -13,6 +15,7 @@ import {
   fxPublishSchema,
   idSchema,
   pageSchema,
+  productCoverImportSchema,
   productCoverSchema,
   productCoverSignSchema,
   productCreateSchema,
@@ -30,6 +33,8 @@ import {
   PRODUCT_DESCRIPTION_HTML_MAX_BYTES,
 } from "../../../lib/html/constants";
 import { signCloudinaryUpload } from "../../../lib/cloudinary/sign-upload";
+import { uploadImageBufferToCloudinary } from "../../../lib/cloudinary/upload-server";
+import { downloadSafeImage } from "../../../lib/net/safe-image-fetch";
 import { assertHtmlBytesWithinLimit } from "./content-pages-schemas";
 import { BusinessError } from "../../../lib/errors/problem";
 
@@ -115,6 +120,62 @@ export function catalogCommands(deps: AdminDeps) {
           };
         },
       }),
+    importProductCoverFromUrl: (raw: unknown) => {
+      let imported: Awaited<ReturnType<typeof uploadImageBufferToCloudinary>> | null = null;
+      let targetProductId: string | null = null;
+      return runAdminAction(deps, {
+        action: "catalog.product.cover.import",
+        entityType: "product",
+        rateLimit: { key: (session) => `admin:cover_import:${session.userId}`, limit: 10, windowMs: 60_000 },
+        run: async () => {
+          const parsed = productCoverImportSchema.safeParse(raw);
+          if (!parsed.success) {
+            const fields: Record<string, string[]> = {};
+            for (const issue of parsed.error.issues) {
+              const key = issue.path.length > 0 ? issue.path.join(".") : "_";
+              (fields[key] ??= []).push(issue.code);
+            }
+            throw new AdminValidationError(fields, VALIDATION_FAILED);
+          }
+          const image = await downloadSafeImage(parsed.data.url, { maxBytes: CLOUDINARY_IMAGE_MAX_BYTES });
+          imported = await uploadImageBufferToCloudinary({
+            buffer: image.buffer,
+            contentType: image.contentType,
+            format: image.format,
+          });
+          targetProductId = parsed.data.productId ?? null;
+          return {
+            data: {
+              publicId: imported.publicId,
+              version: imported.version,
+              width: imported.width,
+              height: imported.height,
+              format: imported.format,
+              secureUrl: imported.secureUrl,
+            },
+            after: {
+              publicId: imported.publicId,
+              version: imported.version,
+              width: imported.width,
+              height: imported.height,
+              format: imported.format,
+              productId: targetProductId,
+            },
+          };
+        },
+        mutate: async (client) => {
+          if (targetProductId === null || imported === null) return;
+          await ops.setProductCover(client, {
+            productId: targetProductId,
+            publicId: imported.publicId,
+            version: imported.version,
+            width: imported.width,
+            height: imported.height,
+            format: imported.format,
+          });
+        },
+      });
+    },
     listProducts: (raw: unknown) =>
       listWithInput(deps, "catalog.product.list", raw, productListSchema, (db, input) => ops.listProducts(db, input)),
 

@@ -54,7 +54,15 @@ export type Product = {
   /** HTML de descripción ya saneado en servidor; `null`/ausente usa `description` plano. */
   descriptionHtml?: string | null;
   howItWorks: string;
+  /** HTML saneado en servidor de instrucciones; `null`/ausente cae a `howItWorks` plano. */
+  howItWorksHtml?: string | null;
+  /** Título editable de instrucciones; vacío/ausente usa «Cómo funciona / Cómo canjear». */
+  howItWorksTitle?: string | null;
   terms: string;
+  /** HTML saneado en servidor de requisitos; `null`/ausente cae a `terms` plano. */
+  termsHtml?: string | null;
+  /** Título editable de requisitos; vacío/ausente usa «Términos y condiciones». */
+  termsTitle?: string | null;
   variants: Variant[];
   requiredFields: RequiredField[];
   /** Cargo de servicio en centavos; ausente/`null` = sin fee. */

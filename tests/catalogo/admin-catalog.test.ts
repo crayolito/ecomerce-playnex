@@ -198,6 +198,7 @@ const ALL_COMMANDS: Array<[name: keyof CatalogCommands, input: unknown]> = [
   ["deleteProduct", { id: randomUUID() }],
   ["setProductCover", { productId: randomUUID(), publicId: "a/b" }],
   ["signProductCoverUpload", {}],
+  ["importProductCoverFromUrl", { url: "https://example.com/a.jpg" }],
   ["listProducts", { page: 1 }],
   ["createVariant", { productId: randomUUID(), name: "X", fulfillmentType: "own_stock" }],
   ["updateVariant", { id: randomUUID(), name: "X" }],

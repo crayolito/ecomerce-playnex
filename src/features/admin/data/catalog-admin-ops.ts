@@ -254,6 +254,34 @@ function contentAuditMeta(
   return meta;
 }
 
+/** Hash y bytes de un campo HTML sin exponer su contenido en `audit_log`. */
+function htmlAuditFields(prefix: string, value: unknown): Record<string, unknown> {
+  if (typeof value !== "string") {
+    return { [`${prefix}Sha256`]: null, [`${prefix}Bytes`]: 0 };
+  }
+  return {
+    [`${prefix}Sha256`]: createHash("sha256").update(value, "utf8").digest("hex"),
+    [`${prefix}Bytes`]: Buffer.byteLength(value, "utf8"),
+  };
+}
+
+/**
+ * Auditoría acotada de producto para cambios que no traen HTML nuevo: metadatos
+ * y hashes de los tres campos HTML, nunca filas crudas ni contenido completo.
+ */
+function productAuditMeta(row: Row): Record<string, unknown> {
+  return {
+    slug: row.slug,
+    title: row.title,
+    status: row.status,
+    requirementsTitle: typeof row.requirements_title === "string" ? row.requirements_title : null,
+    instructionsTitle: typeof row.instructions_title === "string" ? row.instructions_title : null,
+    ...htmlAuditFields("descriptionHtml", row.description_html),
+    ...htmlAuditFields("requirementsHtml", row.requirements_html),
+    ...htmlAuditFields("instructionsHtml", row.instructions_html),
+  };
+}
+
 async function assertCategoryUsable(c: PoolClient, categoryId: string | null | undefined): Promise<void> {
   if (categoryId == null) return;
   const result = await c.query(`SELECT 1 FROM categories WHERE id = $1 AND deleted_at IS NULL`, [categoryId]);
@@ -295,16 +323,15 @@ export async function createProduct(c: PoolClient, input: ProductCreate): Promis
   const after = result.rows[0];
   const hasNewHtml =
     input.requirementsHtml !== undefined || input.instructionsHtml !== undefined;
-  const hasAnyHtml = input.descriptionHtml !== undefined || hasNewHtml;
-  const auditAfter = !hasAnyHtml
-    ? after
-    : hasNewHtml
-      ? contentAuditMeta(after, [
-          ["descriptionHtml", prepared.descriptionHtml],
-          ["requirementsHtml", requirementsPrepared ? requirementsPrepared.html : null],
-          ["instructionsHtml", instructionsPrepared ? instructionsPrepared.html : null],
-        ])
-      : descriptionAuditMeta(after, prepared.descriptionHtml ?? "");
+  const auditAfter = hasNewHtml
+    ? contentAuditMeta(after, [
+        ["descriptionHtml", prepared.descriptionHtml],
+        ["requirementsHtml", requirementsPrepared ? requirementsPrepared.html : null],
+        ["instructionsHtml", instructionsPrepared ? instructionsPrepared.html : null],
+      ])
+    : input.descriptionHtml !== undefined
+      ? descriptionAuditMeta(after, prepared.descriptionHtml ?? "")
+      : productAuditMeta(after);
   return { entityId: String(after.id), before: null, after: auditAfter, data: after };
 }
 
@@ -379,13 +406,19 @@ export async function updateProduct(c: PoolClient, input: ProductUpdate): Promis
       data: after,
     };
   }
-  return { entityId: input.id, before, after, data: after };
+  return {
+    entityId: input.id,
+    before: productAuditMeta(before),
+    after: productAuditMeta(after),
+    data: after,
+  };
 }
 
 export async function softDeleteProduct(c: PoolClient, input: { id: string }): Promise<MutationOutcome<{ id: string }>> {
   const before = await lockProduct(c, input.id);
   await c.query(`UPDATE products SET deleted_at = now() WHERE id = $1`, [input.id]);
-  return { entityId: input.id, before, after: { ...before, deleted: true }, data: { id: input.id } };
+  const meta = productAuditMeta(before);
+  return { entityId: input.id, before: meta, after: { ...meta, deleted: true }, data: { id: input.id } };
 }
 
 type ProductCover = z.output<typeof productCoverSchema>;

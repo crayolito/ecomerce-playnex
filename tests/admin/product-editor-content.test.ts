@@ -296,6 +296,53 @@ test("T1 PG: crear/actualizar requisitos e instrucciones HTML deriva plano, sane
   });
 });
 
+test("T1 PG: update sin HTML y delete auditan metadatos acotados sin HTML crudo", async (t) => {
+  await withAdmin(t, async ({ c, adminId, commands }) => {
+    const slug = `prod-audit-meta-${randomUUID().slice(0, 8)}`;
+    const created = okData(
+      await commands.createProduct({
+        title: "Producto auditado",
+        slug,
+        requirementsHtml: "<p>SENTINEL_REQ_REQUISITOS</p>",
+        instructionsHtml: "<p>SENTINEL_INST_INSTRUCCIONES</p>",
+      }),
+    ) as { id: string };
+
+    okData(await commands.updateProduct({ id: created.id, title: "Producto auditado 2" }));
+    const updateAudit = await c.query<{ before: Record<string, unknown>; after: Record<string, unknown> }>(
+      `SELECT before, after FROM audit_log
+       WHERE action = 'catalog.product.update' AND entity_id = $1 AND actor_user_id = $2
+       ORDER BY id DESC LIMIT 1`,
+      [created.id, adminId],
+    );
+    const updateRow = updateAudit.rows[0]!;
+    assert.equal(updateRow.after.title, "Producto auditado 2");
+    assert.equal(JSON.stringify(updateRow).includes("SENTINEL"), false);
+    assert.equal(JSON.stringify(updateRow).includes("<p>"), false);
+    for (const meta of [updateRow.before, updateRow.after]) {
+      const keys = Object.keys(meta);
+      assert.equal(keys.some((key) => key.includes("_html")), false, `clave cruda filtrada: ${keys.join(",")}`);
+      assert.equal(typeof meta.requirementsHtmlSha256, "string");
+      assert.equal(typeof meta.instructionsHtmlSha256, "string");
+      assert.equal(meta.requirementsTitle, null);
+    }
+
+    okData(await commands.deleteProduct({ id: created.id }));
+    const deleteAudit = await c.query<{ before: Record<string, unknown>; after: Record<string, unknown> }>(
+      `SELECT before, after FROM audit_log
+       WHERE action = 'catalog.product.delete' AND entity_id = $1 AND actor_user_id = $2
+       ORDER BY id DESC LIMIT 1`,
+      [created.id, adminId],
+    );
+    const deleteRow = deleteAudit.rows[0]!;
+    assert.equal(deleteRow.after.deleted, true);
+    assert.equal(JSON.stringify(deleteRow).includes("SENTINEL"), false);
+    assert.equal(JSON.stringify(deleteRow).includes("<p>"), false);
+    assert.equal(Object.keys(deleteRow.before).some((key) => key.includes("_html")), false);
+    assert.equal(typeof deleteRow.before.requirementsHtmlSha256, "string");
+  });
+});
+
 test("T1 PG: límites y errores de HTML en requisitos/instrucciones", async (t) => {
   await withAdmin(t, async ({ c, commands }) => {
     const slug = `prod-content-limit-${randomUUID().slice(0, 8)}`;

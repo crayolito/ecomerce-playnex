@@ -147,6 +147,27 @@ export const productUpdateSchema = z.strictObject({
 /** Firma de subida de portada de producto (carpeta products en Cloudinary). */
 export const productCoverSignSchema = z.strictObject({});
 
+const productCoverImportUrl = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2048)
+  .refine((value) => {
+    if (/\s/.test(value)) return false;
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === "https:" && parsed.username === "" && parsed.password === "" && parsed.hostname !== "";
+    } catch {
+      return false;
+    }
+  });
+
+/** Importa una portada desde URL https: el servidor descarga y sube a Cloudinary. */
+export const productCoverImportSchema = z.strictObject({
+  url: productCoverImportUrl,
+  productId: uuid.optional(),
+});
+
 /** Cover por `public_id` de Cloudinary ya subido; sin widget de upload y sin borrar imágenes. */
 export const productCoverSchema = z.strictObject({
   productId: uuid,

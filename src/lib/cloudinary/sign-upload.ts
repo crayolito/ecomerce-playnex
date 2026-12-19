@@ -50,7 +50,7 @@ export function readCloudinaryUploadConfig(
 
 export function signCloudinaryUpload(
   params: CloudinaryUploadParams,
-  env: NodeJS.ProcessEnv = process.env,
+  env: Record<string, string | undefined> = process.env,
 ): CloudinaryUploadSignature | null {
   if (!ALLOWED_FOLDER_SUFFIXES.has(params.folderSuffix)) return null;
   const config = readCloudinaryUploadConfig(env);

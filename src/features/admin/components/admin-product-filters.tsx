@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { CategoryRowDTO } from "../data/catalog-admin-ops";
+import type { CategoryOptionDTO } from "../data/catalog-admin-ops";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 
 export type ProductFilters = { q: string; status: string; category: string };
@@ -16,7 +16,7 @@ export function AdminProductFilters({
   onApply,
 }: {
   initial: ProductFilters;
-  categories: CategoryRowDTO[];
+  categories: CategoryOptionDTO[];
   onApply: (next: ProductFilters) => void;
 }) {
   const [draft, setDraft] = useState<ProductFilters>(initial);

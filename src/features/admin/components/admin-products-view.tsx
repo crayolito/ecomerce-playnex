@@ -7,7 +7,7 @@ import { AlertModal } from "@/components/alert-modal";
 import { toast } from "@/components/toast";
 import { defaultTitleForCode } from "@/lib/errors/codes";
 import { deleteProductAction } from "../actions/product-actions";
-import type { AdminPage, CategoryRowDTO, ProductRowDTO } from "../data/catalog-admin-ops";
+import type { AdminPage, CategoryOptionDTO, ProductRowDTO } from "../data/catalog-admin-ops";
 import { ADMIN_CTA_CLASS, ADMIN_PAGE_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminProductDrawer } from "./admin-product-drawer";
@@ -27,17 +27,16 @@ function errorLine(error: { code: string; correlationId: string }): string {
  */
 export function AdminProductsView({
   initial,
-  categoryPage,
+  categories,
   filters,
   cloudName,
 }: {
   initial: AdminPage<ProductRowDTO>;
-  categoryPage: AdminPage<CategoryRowDTO> | null;
+  categories: CategoryOptionDTO[];
   filters: ProductFilters;
   cloudName: string | null;
 }) {
   const router = useRouter();
-  const categories = categoryPage?.items ?? [];
   const [drawer, setDrawer] = useState<Drawer>(null);
   const [deleteTarget, setDeleteTarget] = useState<ProductRowDTO | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);

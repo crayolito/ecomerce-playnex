@@ -3,13 +3,20 @@
 import Image from "next/image";
 import { useCallback, useId, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 import { buildCoverUrl } from "@/features/category-listing/lib/cover-url";
-import { PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "@/lib/html/constants";
+import { CLOUDINARY_IMAGE_MAX_BYTES, PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "@/lib/html/constants";
 import { defaultTitleForCode } from "@/lib/errors/codes";
-import { createProductAction, setProductCoverAction, updateProductAction } from "../actions/product-actions";
-import type { CategoryRowDTO, ProductRowDTO } from "../data/catalog-admin-ops";
+import {
+  createProductAction,
+  importProductCoverFromUrlAction,
+  setProductCoverAction,
+  signProductCoverUploadAction,
+  updateProductAction,
+} from "../actions/product-actions";
+import type { CategoryOptionDTO, ProductRowDTO } from "../data/catalog-admin-ops";
 import { useUnsavedChangesGuard } from "../hooks/use-unsaved-changes-guard";
 import { productRowFromCreatedData } from "../lib/admin-product-draft";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import { AdminCategoryCombobox } from "./admin-category-combobox";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminDrawer } from "./admin-drawer";
 import { AdminProductVariants } from "./admin-product-variants";
@@ -22,10 +29,10 @@ type ProductDraft = {
   categoryId: string;
   status: "active" | "hidden";
   descriptionHtml: string;
-  requirements: string;
-  instructions: string;
-  isFeatured: boolean;
-  position: string;
+  requirementsTitle: string;
+  requirementsHtml: string;
+  instructionsTitle: string;
+  instructionsHtml: string;
 };
 
 type FieldErrors = Record<string, string[]>;
@@ -36,10 +43,10 @@ const EMPTY_DRAFT: ProductDraft = {
   categoryId: "",
   status: "hidden",
   descriptionHtml: "",
-  requirements: "",
-  instructions: "",
-  isFeatured: false,
-  position: "0",
+  requirementsTitle: "",
+  requirementsHtml: "",
+  instructionsTitle: "",
+  instructionsHtml: "",
 };
 
 function escapeHtmlText(value: string): string {
@@ -65,10 +72,10 @@ function draftOf(row: ProductRowDTO): ProductDraft {
     categoryId: row.categoryId ?? "",
     status: row.status,
     descriptionHtml: row.descriptionHtml ?? (row.description ? legacyTextToHtml(row.description) : ""),
-    requirements: row.requirements ?? "",
-    instructions: row.instructions ?? "",
-    isFeatured: row.isFeatured,
-    position: String(row.position),
+    requirementsTitle: row.requirementsTitle ?? "",
+    requirementsHtml: row.requirementsHtml ?? (row.requirements ? legacyTextToHtml(row.requirements) : ""),
+    instructionsTitle: row.instructionsTitle ?? "",
+    instructionsHtml: row.instructionsHtml ?? (row.instructions ? legacyTextToHtml(row.instructions) : ""),
   };
 }
 
@@ -80,10 +87,10 @@ function normalized(draft: ProductDraft) {
     categoryId: draft.categoryId === "" ? null : draft.categoryId,
     status: draft.status,
     descriptionHtml: text(draft.descriptionHtml),
-    requirements: text(draft.requirements),
-    instructions: text(draft.instructions),
-    isFeatured: draft.isFeatured,
-    position: Number(draft.position),
+    requirementsTitle: text(draft.requirementsTitle),
+    requirementsHtml: text(draft.requirementsHtml),
+    instructionsTitle: text(draft.instructionsTitle),
+    instructionsHtml: text(draft.instructionsHtml),
   };
 }
 
@@ -95,12 +102,36 @@ function errorLine(error: { code: string; correlationId: string }): string {
   return `${error.code}: ${defaultTitleForCode(error.code)} · ref. ${error.correlationId}`;
 }
 
+const COVER_ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"] as const;
+const COVER_ACCEPT = "image/jpeg,image/png,image/webp,image/avif";
+
+function isPreviewableHttpsUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed === "" || /\s/.test(trimmed)) return false;
+  try {
+    return new URL(trimmed).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+type SignedCoverUpload = {
+  cloudName: string;
+  apiKey: string;
+  timestamp: number;
+  signature: string;
+  folder: string;
+  allowedFormats: string;
+  maxFileSize: number;
+};
+
 const DRAWER_TAB_CLASS =
   "inline-flex min-h-11 flex-1 items-center justify-center rounded-lg px-3 py-2 text-sm font-medium transition-[background-color,color,filter] duration-150 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action motion-reduce:transition-none disabled:opacity-40";
 
 /**
  * AC-PROD-03/04/06 — alta y edición con los campos exactos del schema, envío
- * solo de campos cambiados y portada por `public_id` (sin upload ni borrado).
+ * solo de campos cambiados y portada por `public_id` (subida directa a Cloudinary
+ * o importación segura desde URL https, sin borrar imágenes previas).
  * Tras crear el producto el drawer queda en modo edición sobre la pestaña Variantes.
  * Cierre con cambios sin guardar: AdminUnsavedChangesGuard (Descartar / Guardar / Seguir).
  */
@@ -113,7 +144,7 @@ export function AdminProductDrawer({
   onCreated,
 }: {
   row: ProductRowDTO | null;
-  categories: CategoryRowDTO[];
+  categories: CategoryOptionDTO[];
   cloudName: string | null;
   onClose: () => void;
   onSaved: (message: string) => void;
@@ -123,7 +154,12 @@ export function AdminProductDrawer({
   const [createdRow, setCreatedRow] = useState<ProductRowDTO | null>(null);
   const currentRow = row ?? createdRow;
   const [draft, setDraft] = useState<ProductDraft>(() => (row ? draftOf(row) : EMPTY_DRAFT));
-  const [coverPublicId, setCoverPublicId] = useState("");
+  const [pendingCoverPublicId, setPendingCoverPublicId] = useState("");
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
+  const [coverUrl, setCoverUrl] = useState("");
+  const [coverBusy, setCoverBusy] = useState(false);
+  const [coverError, setCoverError] = useState<string | null>(null);
+  const coverFileRef = useRef<HTMLInputElement>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"product" | "variants">("product");
@@ -135,12 +171,18 @@ export function AdminProductDrawer({
     () => (currentRow ? draftOf(currentRow) : EMPTY_DRAFT),
     [currentRow],
   );
-  const productDirty = !draftsEqual(draft, baseline) || coverPublicId.trim() !== "";
+  const productDirty = !draftsEqual(draft, baseline) || pendingCoverPublicId.trim() !== "";
   const dirty = productDirty || variantsDirty;
 
-  const preview = coverPublicId.trim() !== "" && cloudName
-    ? buildCoverUrl(cloudName, coverPublicId.trim(), null)
-    : currentRow?.coverSrc ?? null;
+  const urlPreview = isPreviewableHttpsUrl(coverUrl) ? coverUrl.trim() : null;
+  const preview =
+    urlPreview ??
+    coverPreviewUrl ??
+    (pendingCoverPublicId.trim() !== "" && cloudName
+      ? buildCoverUrl(cloudName, pendingCoverPublicId.trim(), null)
+      : null) ??
+    currentRow?.coverSrc ??
+    null;
 
   const persistProductForm = useCallback(async (): Promise<boolean> => {
     setError(null);
@@ -154,7 +196,7 @@ export function AdminProductDrawer({
         if (value !== base[key as keyof typeof base]) payload[key] = value;
       }
 
-      const publicId = coverPublicId.trim();
+      const publicId = pendingCoverPublicId.trim();
       if (Object.keys(payload).length === 1 && publicId === "") {
         return true;
       }
@@ -174,7 +216,7 @@ export function AdminProductDrawer({
           setError(errorLine(coverResult.error));
           return false;
         }
-        setCoverPublicId("");
+        setPendingCoverPublicId("");
       }
 
       return true;
@@ -195,12 +237,23 @@ export function AdminProductDrawer({
       ? categories.find((item) => item.id === created.categoryId)
       : undefined;
     const editableRow = category ? { ...created, categoryName: category.name } : created;
+    const coverPublicIdForCreate = pendingCoverPublicId.trim();
+    if (coverPublicIdForCreate !== "") {
+      const coverResult = await setProductCoverAction({ productId: created.id, publicId: coverPublicIdForCreate });
+      if (!coverResult.ok) {
+        setCreatedRow(editableRow);
+        setDraft(draftOf(editableRow));
+        setError(errorLine(coverResult.error));
+        return false;
+      }
+      setPendingCoverPublicId("");
+    }
     setCreatedRow(editableRow);
     setDraft(draftOf(editableRow));
     setTab("variants");
     onCreated?.("Producto creado");
     return true;
-  }, [baseline, categories, coverPublicId, currentRow, draft, onCreated, onSaved]);
+  }, [baseline, categories, currentRow, draft, onCreated, onSaved, pendingCoverPublicId]);
 
   const persistPending = useCallback(async (): Promise<boolean> => {
     if (variantsDirty && saveVariantsRef.current) {
@@ -244,20 +297,118 @@ export function AdminProductDrawer({
 
   const saveCover = () => {
     if (!currentRow) return;
-    const publicId = coverPublicId.trim();
+    const publicId = pendingCoverPublicId.trim();
     if (publicId === "") {
-      setError("Ingresá el public_id de Cloudinary.");
+      setCoverError("Subí una imagen o importá una URL https primero.");
       return;
     }
     setError(null);
+    setCoverError(null);
     startTransition(async () => {
       const result = await setProductCoverAction({ productId: currentRow.id, publicId });
       if (!result.ok) {
-        setError(errorLine(result.error));
+        setCoverError(errorLine(result.error));
         return;
       }
-      setCoverPublicId("");
+      setPendingCoverPublicId("");
       onSaved("Portada guardada");
+    });
+  };
+
+  const onCoverFileSelected = async (file: File | null) => {
+    if (!file) return;
+    setCoverError(null);
+    if (!(COVER_ACCEPTED_TYPES as readonly string[]).includes(file.type)) {
+      setCoverError(`${defaultTitleForCode("IMAGE_TYPE_NOT_ALLOWED")} (jpg, png, webp o avif).`);
+      if (coverFileRef.current) coverFileRef.current.value = "";
+      return;
+    }
+    if (file.size > CLOUDINARY_IMAGE_MAX_BYTES) {
+      setCoverError(defaultTitleForCode("IMAGE_TOO_LARGE"));
+      if (coverFileRef.current) coverFileRef.current.value = "";
+      return;
+    }
+    setCoverBusy(true);
+    try {
+      const signedResult = await signProductCoverUploadAction({});
+      if (!signedResult.ok) {
+        if (signedResult.error.code === "IMAGE_UPLOAD_NOT_CONFIGURED") {
+          setCoverError("La subida de imágenes no está configurada. Podés importar una URL https.");
+        } else {
+          setCoverError(errorLine(signedResult.error));
+        }
+        return;
+      }
+      const signed = signedResult.data as SignedCoverUpload;
+      const body = new FormData();
+      body.set("file", file);
+      body.set("api_key", signed.apiKey);
+      body.set("timestamp", String(signed.timestamp));
+      body.set("signature", signed.signature);
+      body.set("folder", signed.folder);
+      body.set("allowed_formats", signed.allowedFormats);
+      body.set("max_file_size", String(signed.maxFileSize));
+
+      const response = await fetch(
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(signed.cloudName)}/image/upload`,
+        { method: "POST", body },
+      );
+      const payload: unknown = await response.json();
+      const record = typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>) : null;
+      const secureUrl = record?.secure_url;
+      const publicId = record?.public_id;
+      if (
+        !response.ok ||
+        typeof secureUrl !== "string" ||
+        !isPreviewableHttpsUrl(secureUrl) ||
+        typeof publicId !== "string" ||
+        publicId === ""
+      ) {
+        setCoverError("No se pudo subir la portada. Intentá de nuevo o importá una URL https.");
+        return;
+      }
+      setPendingCoverPublicId(publicId);
+      setCoverPreviewUrl(secureUrl);
+      setCoverUrl("");
+    } catch {
+      setCoverError("No se pudo subir la portada. Intentá de nuevo o importá una URL https.");
+    } finally {
+      setCoverBusy(false);
+      if (coverFileRef.current) coverFileRef.current.value = "";
+    }
+  };
+
+  const importCoverFromUrl = () => {
+    const trimmed = coverUrl.trim();
+    if (!isPreviewableHttpsUrl(trimmed)) {
+      setCoverError("Ingresá una URL https válida (sin espacios).");
+      return;
+    }
+    setCoverError(null);
+    setCoverBusy(true);
+    startTransition(async () => {
+      try {
+        const result = await importProductCoverFromUrlAction(
+          currentRow ? { url: trimmed, productId: currentRow.id } : { url: trimmed },
+        );
+        if (!result.ok) {
+          setCoverError(errorLine(result.error));
+          return;
+        }
+        const data = result.data as { publicId: string; secureUrl: string };
+        setCoverPreviewUrl(data.secureUrl);
+        setCoverUrl("");
+        if (currentRow) {
+          setPendingCoverPublicId("");
+          onSaved("Portada importada");
+          return;
+        }
+        setPendingCoverPublicId(data.publicId);
+      } catch {
+        setCoverError("No se pudo importar la portada desde la URL.");
+      } finally {
+        setCoverBusy(false);
+      }
     });
   };
 
@@ -362,22 +513,19 @@ export function AdminProductDrawer({
                 <span className="block text-xs text-danger">Slug inválido (minúsculas, números y guiones).</span>
               ) : null}
             </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium uppercase tracking-wide text-muted">Categoría</span>
-              <select
+            <div className="space-y-1.5">
+              <label htmlFor={`${baseId}-category`} className="text-xs font-medium uppercase tracking-wide text-muted">
+                Categoría
+              </label>
+              <AdminCategoryCombobox
+                id={`${baseId}-category`}
+                options={categories}
                 value={draft.categoryId}
-                onChange={(event) => setDraft((prev) => ({ ...prev, categoryId: event.target.value }))}
-                className={ADMIN_INPUT_CLASS}
-              >
-                <option value="">Sin categoría</option>
-                {categories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(categoryId) => setDraft((prev) => ({ ...prev, categoryId }))}
+                disabled={pending}
+              />
               {fieldError("categoryId") ? <span className="block text-xs text-danger">Categoría inexistente.</span> : null}
-            </label>
+            </div>
             <label className="block space-y-1.5">
               <span className="text-xs font-medium uppercase tracking-wide text-muted">Estado</span>
               <select
@@ -403,81 +551,155 @@ export function AdminProductDrawer({
                 disabled={pending}
               />
             </div>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium uppercase tracking-wide text-muted">Requisitos</span>
-              <textarea
-                value={draft.requirements}
-                onChange={(event) => setDraft((prev) => ({ ...prev, requirements: event.target.value }))}
-                maxLength={5000}
-                rows={2}
-                className={ADMIN_INPUT_CLASS}
-              />
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium uppercase tracking-wide text-muted">Instrucciones</span>
-              <textarea
-                value={draft.instructions}
-                onChange={(event) => setDraft((prev) => ({ ...prev, instructions: event.target.value }))}
-                maxLength={5000}
-                rows={2}
-                className={ADMIN_INPUT_CLASS}
-              />
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium uppercase tracking-wide text-muted">Posición</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={100_000}
-                  step={1}
-                  value={draft.position}
-                  onChange={(event) => setDraft((prev) => ({ ...prev, position: event.target.value }))}
-                  className={`${ADMIN_INPUT_CLASS} tabular-nums`}
-                />
-                {fieldError("position") ? <span className="block text-xs text-danger">Posición inválida.</span> : null}
-              </label>
-              <label className="flex min-h-11 items-center gap-2 self-end text-sm text-text">
-                <input
-                  type="checkbox"
-                  checked={draft.isFeatured}
-                  onChange={(event) => setDraft((prev) => ({ ...prev, isFeatured: event.target.checked }))}
-                  className="size-5 accent-action"
-                />
-                Destacado
-              </label>
-            </div>
-
-            {currentRow ? (
-              <section aria-labelledby={`${baseId}-cover-title`} className="space-y-2 border-t border-surface pt-4">
-                <h3 id={`${baseId}-cover-title`} className="text-sm font-semibold text-text">
-                  Portada
-                </h3>
-                <p className="text-xs text-muted">
-                  Se guarda el public_id de Cloudinary; no se suben archivos ni se borra la imagen anterior.
+            <section className="space-y-3 border-t border-surface pt-4">
+              {currentRow && currentRow.requirementsHtml === null && currentRow.requirements && currentRow.requirements.trim() !== "" ? (
+                <p className="text-xs text-muted" role="status">
+                  Los requisitos actuales son texto plano; al guardar se convertirán a HTML sanitizado.
                 </p>
-                <div className="flex items-center gap-3">
-                  {preview ? (
-                    <Image src={preview} alt="Portada actual" width={40} height={40} unoptimized className="h-10 w-10 rounded-lg bg-bg object-cover" />
-                  ) : (
-                    <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-lg bg-bg text-xs text-muted">—</span>
-                  )}
-                  <input
-                    value={coverPublicId}
-                    onChange={(event) => setCoverPublicId(event.target.value)}
-                    placeholder="carpeta/public_id"
-                    maxLength={200}
-                    className={ADMIN_INPUT_CLASS}
-                  />
-                </div>
-                <button type="button" onClick={saveCover} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>
-                  Guardar portada
-                </button>
-                {cloudName === null ? (
-                  <p className="text-xs text-muted">Sin CLOUDINARY_CLOUD_NAME: se guarda el id pero no hay vista previa.</p>
+              ) : null}
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium uppercase tracking-wide text-muted">Título de requisitos</span>
+                <input
+                  value={draft.requirementsTitle}
+                  onChange={(event) => setDraft((prev) => ({ ...prev, requirementsTitle: event.target.value }))}
+                  maxLength={120}
+                  placeholder="Términos y condiciones"
+                  className={ADMIN_INPUT_CLASS}
+                />
+                {fieldError("requirementsTitle") ? (
+                  <span className="block text-xs text-danger">Título inválido (máximo 120 caracteres).</span>
                 ) : null}
-              </section>
-            ) : null}
+              </label>
+              <HtmlEditor
+                value={draft.requirementsHtml}
+                onChange={(value) => setDraft((prev) => ({ ...prev, requirementsHtml: value }))}
+                maxBytes={PRODUCT_DESCRIPTION_HTML_MAX_BYTES}
+                label="Requisitos"
+                disabled={pending}
+              />
+            </section>
+            <section className="space-y-3 border-t border-surface pt-4">
+              {currentRow && currentRow.instructionsHtml === null && currentRow.instructions && currentRow.instructions.trim() !== "" ? (
+                <p className="text-xs text-muted" role="status">
+                  Las instrucciones actuales son texto plano; al guardar se convertirán a HTML sanitizado.
+                </p>
+              ) : null}
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium uppercase tracking-wide text-muted">Título de instrucciones</span>
+                <input
+                  value={draft.instructionsTitle}
+                  onChange={(event) => setDraft((prev) => ({ ...prev, instructionsTitle: event.target.value }))}
+                  maxLength={120}
+                  placeholder="Cómo funciona / Cómo canjear"
+                  className={ADMIN_INPUT_CLASS}
+                />
+                {fieldError("instructionsTitle") ? (
+                  <span className="block text-xs text-danger">Título inválido (máximo 120 caracteres).</span>
+                ) : null}
+              </label>
+              <HtmlEditor
+                value={draft.instructionsHtml}
+                onChange={(value) => setDraft((prev) => ({ ...prev, instructionsHtml: value }))}
+                maxBytes={PRODUCT_DESCRIPTION_HTML_MAX_BYTES}
+                label="Instrucciones"
+                disabled={pending}
+              />
+            </section>
+
+            <section aria-labelledby={`${baseId}-cover-title`} className="space-y-3 border-t border-surface pt-4">
+              <h3 id={`${baseId}-cover-title`} className="text-sm font-semibold text-text">
+                Portada
+              </h3>
+              <p className="text-xs text-muted">
+                Subí una imagen (JPG, PNG, WebP o AVIF, máx. 5 MB) o importá una URL https. Se guarda en Cloudinary y se
+                persiste el public_id; no se borra la portada anterior.
+              </p>
+              {coverError ? (
+                <p role="alert" className="text-sm text-danger">
+                  {coverError}
+                </p>
+              ) : null}
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+                <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-bg">
+                  {preview ? (
+                    <Image
+                      src={preview}
+                      alt="Vista previa de la portada"
+                      width={96}
+                      height={96}
+                      unoptimized
+                      className="h-24 w-24 bg-bg object-cover"
+                    />
+                  ) : (
+                    <span className="text-xs text-muted">Sin portada</span>
+                  )}
+                </div>
+                <div className="flex-1 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={coverFileRef}
+                      type="file"
+                      accept={COVER_ACCEPT}
+                      className="hidden"
+                      aria-label="Archivo de portada"
+                      disabled={pending || coverBusy}
+                      onChange={(event) => void onCoverFileSelected(event.target.files?.[0] ?? null)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => coverFileRef.current?.click()}
+                      className={ADMIN_SECONDARY_CTA_CLASS}
+                      disabled={pending || coverBusy}
+                    >
+                      {coverBusy ? "Procesando…" : "Subir imagen"}
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor={`${baseId}-cover-url`}
+                      className="text-xs font-medium uppercase tracking-wide text-muted"
+                    >
+                      URL https de la imagen
+                    </label>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        id={`${baseId}-cover-url`}
+                        type="url"
+                        value={coverUrl}
+                        onChange={(event) => {
+                          setCoverUrl(event.target.value);
+                          setCoverError(null);
+                        }}
+                        placeholder="https://…"
+                        className={ADMIN_INPUT_CLASS}
+                        disabled={pending || coverBusy}
+                      />
+                      <button
+                        type="button"
+                        onClick={importCoverFromUrl}
+                        className={ADMIN_SECONDARY_CTA_CLASS}
+                        disabled={pending || coverBusy || !isPreviewableHttpsUrl(coverUrl)}
+                      >
+                        Importar URL
+                      </button>
+                    </div>
+                    {urlPreview ? (
+                      <p className="text-xs text-muted" role="status">
+                        Vista previa de la URL https lista para importar.
+                      </p>
+                    ) : null}
+                  </div>
+                  {currentRow && pendingCoverPublicId.trim() !== "" ? (
+                    <button type="button" onClick={saveCover} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending || coverBusy}>
+                      Guardar portada
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+              {cloudName === null && pendingCoverPublicId.trim() !== "" ? (
+                <p className="text-xs text-muted">Sin CLOUDINARY_CLOUD_NAME no hay vista previa desde el public_id.</p>
+              ) : null}
+            </section>
           </form>
         )}
       </AdminDrawer>

@@ -26,7 +26,11 @@ export type ProductShell = {
   description: string;
   descriptionHtml: string | null;
   howItWorks: string;
+  howItWorksHtml: string | null;
+  howItWorksTitle: string | null;
   terms: string;
+  termsHtml: string | null;
+  termsTitle: string | null;
   imageSrc: string;
   imageAlt: string;
   imageWidth: number;
@@ -41,7 +45,11 @@ type ProductRow = CoverRow & {
   description: string | null;
   description_html: string | null;
   requirements: string | null;
+  requirements_html: string | null;
+  requirements_title: string | null;
   instructions: string | null;
+  instructions_html: string | null;
+  instructions_title: string | null;
   category_id: string | null;
   category_name: string | null;
 };
@@ -69,6 +77,16 @@ const COVER_LATERAL = `
     LIMIT 1
   ) cover ON true`;
 
+function normalizeOptionalHtml(value: string | null): string | null {
+  return value === null || value === "" ? null : value;
+}
+
+function normalizeOptionalTitle(value: string | null): string | null {
+  if (value === null) return null;
+  const trimmed = value.trim();
+  return trimmed === "" ? null : trimmed;
+}
+
 function toRequiredFields(raw: unknown): RequiredField[] | null {
   const parsed = parseInputSchema(raw);
   if (!parsed.ok) return null;
@@ -94,6 +112,7 @@ export async function queryProductShell(
 
   const product = await db.query<ProductRow>(
     `SELECT p.id, p.slug, p.title, p.description, p.description_html, p.requirements, p.instructions,
+            p.requirements_html, p.requirements_title, p.instructions_html, p.instructions_title,
             p.category_id, c.name AS category_name,
             cover.public_id, cover.version, cover.width, cover.height
      FROM products p
@@ -127,7 +146,11 @@ export async function queryProductShell(
       description: row.description ?? "",
       descriptionHtml: row.description_html ?? null,
       howItWorks: row.instructions ?? "",
+      howItWorksHtml: normalizeOptionalHtml(row.instructions_html),
+      howItWorksTitle: normalizeOptionalTitle(row.instructions_title),
       terms: row.requirements ?? "",
+      termsHtml: normalizeOptionalHtml(row.requirements_html),
+      termsTitle: normalizeOptionalTitle(row.requirements_title),
       imageSrc: cover.src,
       imageAlt: row.title,
       imageWidth: cover.width,
