@@ -250,3 +250,145 @@ test('desborde del buffer falla cerrado', () => {
   assert.notEqual(p.status, 0);
   r.done();
 });
+
+// ---------- Ronda 10.6: pre-push con features ya cerradas ----------
+// Flujo real: documento abierto y aprobado → commits de la feature → se cierra → recién se pushea.
+function cerrar(r, name) {
+  r.write(`odd/tasks/${name}.md`, r.read(`odd/tasks/${name}.md`).replace('Estado: abierta', 'Estado: cerrada'));
+  r.g('add', '-A'); r.g('commit', '-q', '-m', `docs(odd): cerrar ${name}`);
+}
+const pushRange = (r, base) => r.gate('pre-push', `refs/heads/main ${r.g('rev-parse', 'HEAD')} refs/heads/main ${base}\n`);
+
+test('pre-push: feature commiteada con su documento abierto y cerrada antes del push → pasa', () => {
+  const r = mkRepo();
+  const base = r.g('rev-parse', 'HEAD');
+  r.approved('wallet', { paths: ['src/**/wallet/**'] });
+  r.write('src/wallet/a.ts', 'x\n'); r.g('add', '-A'); r.g('commit', '-q', '-m', 'feat: wallet');
+  r.write('src/wallet/b.ts', 'y\n'); r.g('add', '-A'); r.g('commit', '-q', '-m', 'feat: wallet 2');
+  cerrar(r, 'wallet');
+  const p = pushRange(r, base);
+  assert.equal(p.status, 0, p.stderr);
+  assert.match(p.stdout, /cerradas, commiteadas mientras estaban abiertas: wallet/);
+  r.done();
+});
+
+test('pre-push: commit que toca la zona DESPUÉS de cerrar el documento → bloquea', () => {
+  const r = mkRepo();
+  const base = r.g('rev-parse', 'HEAD');
+  r.approved('wallet', { paths: ['src/**/wallet/**'] });
+  r.write('src/wallet/a.ts', 'x\n'); r.g('add', '-A'); r.g('commit', '-q', '-m', 'feat: wallet');
+  cerrar(r, 'wallet');
+  r.write('src/wallet/a.ts', 'cambio tarde\n'); r.g('add', '-A'); r.g('commit', '-q', '--no-verify', '-m', 'fix: tarde');
+  const p = pushRange(r, base);
+  assert.equal(p.status, 1);
+  assert.match(p.stderr, /está cerrada \(hay commits de este rango/);
+  r.done();
+});
+
+test('pre-push: commit sensible ANTES de que existiera el documento (bypass) → bloquea aunque después se cierre', () => {
+  const r = mkRepo();
+  const base = r.g('rev-parse', 'HEAD');
+  r.write('src/wallet/a.ts', 'x\n'); r.g('add', '-A'); r.g('commit', '-q', '--no-verify', '-m', 'feat: sin documento');
+  r.approved('wallet', { paths: ['src/**/wallet/**'] });
+  r.g('add', '-A'); r.g('commit', '-q', '-m', 'docs(odd): documento tardío');
+  cerrar(r, 'wallet');
+  assert.equal(pushRange(r, base).status, 1);
+  r.done();
+});
+
+test('pre-push: documento cerrado que nunca se aprobó → no cubre', () => {
+  const r = mkRepo();
+  const base = r.g('rev-parse', 'HEAD');
+  r.doc('wallet', { paths: ['src/**/wallet/**'] });
+  r.write('src/wallet/a.ts', 'x\n'); r.g('add', '-A'); r.g('commit', '-q', '--no-verify', '-m', 'feat: wallet');
+  cerrar(r, 'wallet');
+  assert.equal(pushRange(r, base).status, 1);
+  r.done();
+});
+
+test('pre-push: documento cerrado y después reabierto y vuelto a cerrar → cubre solo hasta el último cierre', () => {
+  const r = mkRepo();
+  const base = r.g('rev-parse', 'HEAD');
+  r.approved('wallet', { paths: ['src/**/wallet/**'] });
+  r.write('src/wallet/a.ts', 'x\n'); r.g('add', '-A'); r.g('commit', '-q', '-m', 'feat: wallet');
+  cerrar(r, 'wallet');
+  r.write('odd/tasks/wallet.md', r.read('odd/tasks/wallet.md').replace('Estado: cerrada', 'Estado: abierta'));
+  r.g('add', '-A'); r.g('commit', '-q', '-m', 'docs(odd): reabrir');
+  r.write('src/wallet/a.ts', 'segunda vuelta\n'); r.g('add', '-A'); r.g('commit', '-q', '-m', 'feat: wallet 2');
+  cerrar(r, 'wallet');
+  assert.equal(pushRange(r, base).status, 0);
+  r.done();
+});
+
+test('pre-commit: un documento cerrado sigue sin cubrir cambios nuevos (sin cambios en esta ronda)', () => {
+  const r = mkRepo();
+  r.approved('wallet', { paths: ['src/**/wallet/**'] });
+  r.g('add', '-A'); r.g('commit', '-q', '-m', 'docs');
+  cerrar(r, 'wallet');
+  r.write('src/wallet/a.ts', 'nuevo\n'); r.g('add', '-A');
+  const p = r.gate('pre-commit');
+  assert.equal(p.status, 1);
+  assert.match(p.stderr, /está cerrada: abrí un documento ODD nuevo/);
+  r.done();
+});
+
+test('pre-push: el mismo archivo sensible tocado por DOS features cerradas, cada una en su momento → pasa', () => {
+  const r = mkRepo();
+  const base = r.g('rev-parse', 'HEAD');
+  r.approved('wallet-saldo', { paths: ['src/**/wallet/**'] });
+  r.write('src/wallet/a.ts', 'saldo\n'); r.g('add', '-A'); r.g('commit', '-q', '-m', 'feat: saldo');
+  cerrar(r, 'wallet-saldo');
+  r.approved('wallet-limites', { paths: ['src/**/wallet/**'] });
+  r.write('src/wallet/a.ts', 'limites\n'); r.g('add', '-A'); r.g('commit', '-q', '-m', 'feat: limites');
+  cerrar(r, 'wallet-limites');
+  const p = pushRange(r, base);
+  assert.equal(p.status, 0, p.stderr);
+  assert.match(p.stdout, /wallet-saldo/);
+  assert.match(p.stdout, /wallet-limites/);
+  r.done();
+});
+
+test('pre-push: dos features cerradas, pero un commit entre medio sin documento abierto → bloquea', () => {
+  const r = mkRepo();
+  const base = r.g('rev-parse', 'HEAD');
+  r.approved('wallet-saldo', { paths: ['src/**/wallet/**'] });
+  r.write('src/wallet/a.ts', 'saldo\n'); r.g('add', '-A'); r.g('commit', '-q', '-m', 'feat: saldo');
+  cerrar(r, 'wallet-saldo');
+  r.write('src/wallet/a.ts', 'sin documento\n'); r.g('add', '-A'); r.g('commit', '-q', '--no-verify', '-m', 'fix: suelto');
+  r.approved('wallet-limites', { paths: ['src/**/wallet/**'] });
+  r.write('src/wallet/a.ts', 'limites\n'); r.g('add', '-A'); r.g('commit', '-q', '-m', 'feat: limites');
+  cerrar(r, 'wallet-limites');
+  assert.equal(pushRange(r, base).status, 1);
+  r.done();
+});
+
+test('pre-push: feature hecha en su rama, cerrada ahí y mergeada a main con --no-ff → pasa', () => {
+  const r = mkRepo();
+  const base = r.g('rev-parse', 'HEAD');
+  r.g('checkout', '-q', '-b', 'feature/wallet');
+  r.approved('wallet', { paths: ['src/**/wallet/**'] });
+  r.write('src/wallet/a.ts', 'x\n'); r.g('add', '-A'); r.g('commit', '-q', '-m', 'feat: wallet');
+  cerrar(r, 'wallet');
+  r.g('checkout', '-q', '-');
+  r.write('src/otro.ts', 'main sigue\n'); r.g('add', '-A'); r.g('commit', '-q', '-m', 'chore: main avanza');
+  r.g('merge', '-q', '--no-ff', '-m', 'merge: wallet', 'feature/wallet');
+  const p = pushRange(r, base);
+  assert.equal(p.status, 0, p.stderr);
+  r.done();
+});
+
+test('pre-push: merge que resuelve un conflicto en la zona sensible DESPUÉS del cierre → bloquea', () => {
+  const r = mkRepo();
+  r.write('src/wallet/a.ts', 'base\n'); r.g('add', '-A'); r.g('commit', '-q', '--no-verify', '-m', 'base previa');
+  const base = r.g('rev-parse', 'HEAD');
+  r.g('checkout', '-q', '-b', 'feature/wallet');
+  r.approved('wallet', { paths: ['src/**/wallet/**'] });
+  r.write('src/wallet/a.ts', 'rama\n'); r.g('add', '-A'); r.g('commit', '-q', '-m', 'feat: wallet');
+  cerrar(r, 'wallet');
+  r.g('checkout', '-q', '-');
+  r.write('src/wallet/a.ts', 'main\n'); r.g('add', '-A'); r.g('commit', '-q', '--no-verify', '-m', 'main toca lo mismo');
+  try { r.g('merge', '-q', '--no-ff', '-m', 'merge: wallet', 'feature/wallet'); } catch { /* conflicto esperado */ }
+  r.write('src/wallet/a.ts', 'resuelto a mano\n'); r.g('add', '-A'); r.g('commit', '-q', '--no-verify', '-m', 'merge: wallet');
+  assert.equal(pushRange(r, base).status, 1);
+  r.done();
+});

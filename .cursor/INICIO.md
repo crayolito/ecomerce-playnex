@@ -96,7 +96,7 @@ Si abrís un worktree desde Cursor (`/worktree`, Agents Window), `.cursor/worktr
 ## Verificar que está vivo
 
 ```sh
-node --test .cursor/scripts/sdd/*.test.mjs      # tests del kit (110; alguno se salta fuera de Next)
+node --test .cursor/scripts/sdd/*.test.mjs      # tests del kit (120; alguno se salta fuera de Next)
 git config core.hooksPath                       # → .cursor/githooks
 echo "x" > src/wallet/probe.ts && git add . && git commit -m probe   # debe RECHAZAR (si wallet está en paths)
 ```

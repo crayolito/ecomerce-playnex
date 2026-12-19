@@ -12,7 +12,7 @@
 // 3. Bypass con rastro: commit sin recibo (--no-verify, amend) queda en el log con hash.
 // Cada rechazo nombra el comando que lo resuelve.
 
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { readFileSync, existsSync, readdirSync, appendFileSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { createHash } from "node:crypto";
@@ -139,18 +139,70 @@ function loadSpecs() {
     });
 }
 
+// ---------- pre-push: cobertura por documentos ya cerrados ----------
+// Cada commit pasó el gate de pre-commit con su documento ABIERTO. Al pushear, el documento ya puede
+// estar cerrado: no por eso el commit deja de estar cubierto. Un archivo del rango queda cubierto si CADA
+// commit que lo toca cae dentro de la vida de algún documento cerrado y aprobado (Specs sin cambios) que
+// lo lista: después de que el documento existió y antes (o en) el commit que lo cerró.
+// Un commit posterior al cierre que toca lo mismo sigue bloqueado: necesita un documento nuevo.
+function git(args) {
+  return lf(execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: MAX_COMMAND_BUFFER })).trim();
+}
+function isAncestor(a, b) {
+  try { execFileSync("git", ["merge-base", "--is-ancestor", a, b], { cwd: ROOT, stdio: "ignore" }); return true; }
+  catch { return false; }
+}
+// Primer commit del documento y el commit que lo dejó cerrado (el último paso de abierta → cerrada).
+function docLifecycle(rel) {
+  let shas = [];
+  try { shas = git(["log", "--reverse", "--format=%H", "--", rel]).split("\n").filter(Boolean); } catch { return null; }
+  if (!shas.length) return null;
+  let closure = null;
+  let prevClosed = false;
+  for (const sha of shas) {
+    let content = null;
+    try { content = git(["show", `${sha}:${rel}`]); } catch { content = null; }
+    const closed = content !== null && /^cerrada$/i.test(headerValue(content, "Estado") ?? "");
+    if (closed && !prevClosed) closure = sha;
+    if (!closed) closure = null;
+    prevClosed = closed;
+  }
+  return closure ? { first: shas[0], closure } : null;
+}
+function coveredBeforeClosure(file, range, closedDocs) {
+  let commits = [];
+  try { commits = git(["rev-list", range, "--", file]).split("\n").filter(Boolean); } catch { return null; }
+  if (!commits.length) return null;
+  // Cada commit tiene que caer dentro de la vida de ALGÚN documento cerrado y aprobado (dos features
+  // distintas pueden haber tocado el mismo archivo en momentos distintos).
+  const vidas = closedDocs.filter((s) => s.approved).map((s) => ({ name: s.name, life: docLifecycle(s.rel) })).filter((v) => v.life);
+  const usados = new Set();
+  for (const c of commits) {
+    const v = vidas.find(({ life }) => isAncestor(life.first, c) && isAncestor(c, life.closure));
+    if (!v) return null;
+    usados.add(v.name);
+  }
+  return [...usados].join(", ");
+}
+
 function gate(range) {
   const hits = triggers(range);
   if (hits.size === 0) return ok("sin señales de zona sensible en el diff");
   if (!existsSync(join(ROOT, ".cursor", "sdd.readproof.json"))) console.error("⚠️  Prueba de lectura DESACTIVADA: falta .cursor/sdd.readproof.json.");
   const specs = loadSpecs();
   const problems = [];
+  const cubiertosCerrados = new Set();
   for (const [file, reasons] of hits) {
     const why = `${file}  ←  ${reasons.join(", ")}`;
     const covering = specs.filter((s) => matchAny(file, s.globs.filter((g) => !tooBroad(g))));
     const open = covering.filter((s) => !s.closed);
     if (covering.length && !open.length) {
-      problems.push(`${why}\n     ${covering.map((s) => s.rel).join(", ")} está cerrada: abrí un documento ODD nuevo para este cambio`);
+      if (stage === "pre-push" && range) {
+        const por = coveredBeforeClosure(file, range, covering);
+        if (por) { for (const n of por.split(", ")) cubiertosCerrados.add(n); continue; }
+      }
+      const extra = stage === "pre-push" ? " (hay commits de este rango que tocan este archivo fuera de la vida del documento: antes de crearlo o después de cerrarlo)" : "";
+      problems.push(`${why}\n     ${covering.map((s) => s.rel).join(", ")} está cerrada${extra}: abrí un documento ODD nuevo para este cambio`);
       continue;
     }
     if (!open.length) { problems.push(`${why}\n     ningún ${FEATURES_DIR}/*.md abierto lo lista en "Paths:"`); continue; }
@@ -164,7 +216,11 @@ function gate(range) {
     }
   }
   if (problems.length === 0) {
-    return ok(`zona sensible cubierta por: ${[...new Set(specs.filter((s) => !s.closed && [...hits.keys()].some((f) => matchAny(f, s.globs))).map((s) => s.name))].join(", ")}`);
+    const abiertas = [...new Set(specs.filter((s) => !s.closed && [...hits.keys()].some((f) => matchAny(f, s.globs))).map((s) => s.name))];
+    const partes = [];
+    if (abiertas.length) partes.push(abiertas.join(", "));
+    if (cubiertosCerrados.size) partes.push(`cerradas, commiteadas mientras estaban abiertas: ${[...cubiertosCerrados].join(", ")}`);
+    return ok(`zona sensible cubierta por: ${partes.join(" · ")}`);
   }
   console.error(`\n❌ Gate (${stage}) — el diff toca zonas sensibles y necesita un documento ODD aprobado:\n`);
   for (const p of problems) console.error(`  ${p}`);

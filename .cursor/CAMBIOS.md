@@ -1,3 +1,18 @@
+# Ronda 10.6 — el push no puede quedar trabado por features ya cerradas (2026-12-19)
+
+Falla (venía del kit original, no de la Ronda 10): `pre-push` revisaba el rango completo `origin/main..main` con la regla de pre-commit, donde un documento cerrado no cubre nada. Como el flujo cierra la feature (`Estado: cerrada`) antes del push, cualquier push de features cerradas quedaba bloqueado (en PlayNex: 48 commits trabados).
+
+Arreglo en `sdd-gate.mjs` (solo `pre-push`): un archivo sensible del rango queda cubierto si CADA commit que lo toca cae dentro de la vida de algún documento cerrado y aprobado que lo lista (después de crearse el documento y antes o en el commit que lo cerró). Sigue bloqueando:
+- un commit posterior al cierre que toca lo mismo;
+- un commit sensible anterior a la creación del documento (bypass);
+- un documento cerrado que nunca se aprobó o cuyos Specs cambiaron;
+- un merge que resuelve un conflicto en la zona sensible después del cierre.
+En `pre-commit` no cambia nada: un documento cerrado sigue sin cubrir cambios nuevos.
+
+Tests: 10 nuevos en `gate.test.mjs` (dos features sobre el mismo archivo, rama de feature mergeada con --no-ff, reabrir y volver a cerrar, entre otros).
+
+---
+
 # Ronda 10.5 — lo que la prueba en vivo en Cursor desmintió (2026-12-19)
 
 Prueba en un chat nuevo de Cursor, en PlayNex (VPS Linux):
