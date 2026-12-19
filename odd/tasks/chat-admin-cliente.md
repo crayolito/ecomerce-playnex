@@ -20,10 +20,45 @@ Aprobado por dev: 2026-12-19 sha256:7cb10dd19176 (sellado por agente; dev dijo: 
 
 - [x] T1 — S1, S4, S5 — inline — chat messages (domain/data/application: send/list/start admin), hook en `deliverManual`, endpoints API, tests PG+unit RED→GREEN. Evidencia: `tests/chat/messages.integration.test.ts` + `tests/chat/domain.test.ts` (7 PASS en `playnex_s1_test`).
 - [x] T2 — S2, S3, S5, S6 — inline — `ChatThread` con polling/backoff/visibilidad, páginas admin detalle + inbox links + drawer iniciar chat, cuenta detalle + soporte, pedido invitado hilo, tests UI/estáticos RED→GREEN. Evidencia: `tests/chat/chat-ui.test.ts` (5 PASS); `npm run typecheck` PASS; `npm run test:entrega` 107 PASS; `npm run test:cuenta` 92 PASS; `npm run test:admin-suite` 344 PASS; eslint focal PASS.
-- [ ] T3 — S6 — inline — verificación focal + `sdd:verify`, recibo, commit de unidad.
+- [x] T3 — S6 — inline — verificación focal + `sdd:verify` (27/27 gates, `sensible: true`), recibo y commit de unidad `7087f6d`.
 
 ## Log
 
 - L1 (2026-12-18): Pedido aprobado por el dev: «ok esta todo claro haremos un plan veremo si podemos trabjar mas rapido en paralelo con agente y terminar rapdio lo que veas prudente para lanzarlo y avanzar rapdio correctamente eso si no se te olvide cumplir .cursor a loq ue correspon no te pido que se rompan las cosas si algun flijo eta comproveonn en lo que toque tomarlo enunc para que no se rompa cositas asi» y «Implement the plan as specified». Ola 2 / F7 aprobado (ver S1–S6).
 - L2 (2026-12-19): T1 completado: dominio de mensaje (NFC, 1..4000, sin HTML/controles), cursor `createdAt|id`, keyset sin OFFSET, autorización por objeto (dueño/admin/invitado por token de conversación o pedido), cerrada solo lectura, rate limit, audit admin sin contenido, hook `publishManualDeliveryMessage` antes de `closeOnResolve`; tests PG 7/7 PASS.
 - L3 (2026-12-19): T2 completado: `ChatThread` con inicial server-side, «Cargar anteriores», polling `setTimeout` 5s con `document.hidden` y backoff hasta 60s; páginas `/admin/conversaciones/[id]` y `/cuenta/soporte-garantias/[id]`; enlaces desde bandeja y soporte; `AdminOrderDrawer` con «Ver conversación» / «Iniciar chat»; `/pedido/[token]` con `GuestChatThreads`. Evidencia: `test:entrega` 107 PASS, `test:cuenta` 92 PASS, `test:admin-suite` 344 PASS, `typecheck` PASS, eslint focal PASS.
+
+
+- L4 (2026-12-19): Verificación SDD de la unidad: `env -u NODE_ENV NEXT_PUBLIC_APP_URL=https://playnexstore.com node .cursor/scripts/sdd/wt.mjs exec -- npm run sdd:verify` → exit 0, 27/27 gates, `sensible: true`, árbol `19cc4f1c32f61e0e7caca39f06010fce1b80e933`, commit de unidad `7087f6d` (2280 líneas stageadas; la unidad es un único comportamiento cohesivo backend+UI+tests PG del chat real; guía de 400 es advisory y no se partió para no fragmentar contrato y pruebas). El primer intento con `NODE_ENV=development` falló solo en `build` por `/_global-error`; se repitió con `NODE_ENV` sin setear y pasó 27/27. Recibo:
+
+=== RECIBO SDD ===
+tree 19cc4f1c32f61e0e7caca39f06010fce1b80e933
+head 161904153e466b676b935b8045aedd1aac72397a
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
+==================
