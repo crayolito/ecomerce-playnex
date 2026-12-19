@@ -3,7 +3,7 @@
 Objetivo: dejar el drawer de `/admin/productos` listo para catálogo manual: quitar Posición/Destacado del formulario, selector de categorías con todas las categorías + combobox buscable, requisitos e instrucciones como rich text con título editable y persistencia aditiva (migración 0039), y portada por subida a Cloudinary o URL https importada de forma segura (SSRF-safe) con vista previa y creación con portada. Branch: `feat/admin-producto-editor`. Runner: `npm run test:admin-suite`, `npm run test:paginas`, `npm run test:catalogo`, `npm run test:migrations`.
 
 Paths: src/features/admin/components/**, src/features/admin/actions/**, src/features/admin/data/**, src/features/admin/lib/**, src/lib/cloudinary/**, src/lib/net/**, src/lib/html/**, src/lib/errors/codes.ts, src/features/product-detail/**, data/product-detail.types.ts, src/app/(admin)/admin/productos/page.tsx, db/migrations/**, db/schema.sql, .cursor/skills/database/schema/**, tests/admin/**, tests/catalogo/**, tests/paginas/**
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-19 sha256:a8674a078294 (sellado por agente; dev dijo: "Implement the plan as specified")
 
@@ -83,3 +83,37 @@ test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require -
 - L7 (2026-12-19): T4 implementado. `product-queries.ts` selecciona `requirements_html/title` e `instructions_html/title` y los expone como `termsHtml/termsTitle` y `howItWorksHtml/howItWorksTitle` (títulos con trim, vacío = null); `data.ts` sanea ambos HTML con el sanitizador de producto fail-closed y registra `product.requirements_html.render_error` / `product.instructions_html.render_error` sin filtrar contenido; DTO `Product` extendido aditivamente; `product-info.tsx` usa títulos guardados o defaults («Cómo funciona / Cómo canjear», «Términos y condiciones») y renderiza `SanitizedHtml` por pestaña con fallback `<p>` al texto plano. Test nuevo `tests/paginas/product-info-titles-html.test.ts` 4/4 (estático, helper fail-closed y PG real con datos modernos y legacy); `product-description-render.test.ts` 4/4 verde. Regresión focalizada total 39/39; `typecheck` verde. Docs/schema ya cerrados en T1 (esquema generado con columnas e índice). Pendiente: verificación SDD + verificador independiente de alto riesgo (S8) al cerrar la unidad.
 
 - L8 (2026-12-19): Verificador independiente de alto riesgo (S8) reportó 2 blockers y los corrigió el batch de corrección: (1) `catalog-admin-ops.ts` agrega `productAuditMeta` con hashes/bytes de los tres HTML + títulos; create sin HTML nuevo, update sin HTML/description y softDelete ya no vuelcan filas crudas ni HTML en `audit_log` (regresión PG en `product-editor-content.test.ts` para update solo-título y delete); (2) `admin-mutation.ts` `runAdminAction` separa `BEGIN`, y en `spec.mutate` hace ROLLBACK+release devolviendo el `BusinessError` de dominio (p. ej. `PRODUCT_NOT_FOUND`) sin audit; fallos de audit/COMMIT siguen `INTERNAL_ERROR` (regresión en `product-cover-import.test.ts`). Se bloqueó además `fec0::/10` en `isBlockedIpv6` (advisory del verificador). Recheck independiente acotado a ambos blockers: PASS/PASS con sondas PG propias (`SECRETO_HTML=false`, `rawCols=false`, códigos de dominio preservados y rollback sin audit); 29/29 tests focales y `typecheck` verdes. Queda correr `sdd:verify` final y commitear la unidad.
+
+- L9 (2026-12-19): Verificación final de la feature (S8): `env -u NODE_ENV -u CLOUDINARY_CLOUD_NAME NEXT_PUBLIC_APP_URL=https://playnexstore.com npm run sdd:verify` → exit 0, 27/27 gates (6 gates + 21 gatesSensibles), `sensible: true`, árbol `84024374d7e98904aecc176755c43c5f674d9b6e`. Commit de unidad `73f91bd` (T2–T4, 2243 líneas de código/tests; no se partió artificialmente porque T2–T4 son un único comportamiento coherente del drawer+PDP y comparten drawer/actions/tests; revisado por verificador independiente y recheck de blockers PASS). Feature cerrada. Recibo:
+
+=== RECIBO SDD ===
+tree 84024374d7e98904aecc176755c43c5f674d9b6e
+head e0468fc52566a58c8a36b405cdb52141d96f9174
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraude"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
+==================
