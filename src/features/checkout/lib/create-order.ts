@@ -190,22 +190,22 @@ function validateManualTopupInputData(
   if (!parsedSchema.ok) throw new BusinessError(INPUT_DATA_INVALID);
 
   const fields = new Map(parsedSchema.fields.map((field) => [field.key, field]));
-  if (Object.keys(inputData).some((key) => !fields.has(key))) {
-    throw new BusinessError(INPUT_DATA_INVALID);
-  }
-
   const normalized: Record<string, unknown> = {};
+  const fieldErrors = new Map<string, string[]>();
   for (const field of parsedSchema.fields) {
     const rawValue = inputData[field.key];
     if (rawValue === undefined) {
-      if (field.required) throw new BusinessError(INPUT_DATA_INVALID);
+      if (field.required) fieldErrors.set(field.key, [INPUT_DATA_INVALID]);
       continue;
     }
-    if (typeof rawValue !== "string") throw new BusinessError(INPUT_DATA_INVALID);
+    if (typeof rawValue !== "string") {
+      fieldErrors.set(field.key, [INPUT_DATA_INVALID]);
+      continue;
+    }
 
     const value = rawValue.trim();
     if (value === "") {
-      if (field.required) throw new BusinessError(INPUT_DATA_INVALID);
+      if (field.required) fieldErrors.set(field.key, [INPUT_DATA_INVALID]);
       continue;
     }
     if (
@@ -213,9 +213,21 @@ function validateManualTopupInputData(
       (field.type === "number" &&
         (!DECIMAL_INPUT_RE.test(value) || !Number.isFinite(Number(value))))
     ) {
-      throw new BusinessError(INPUT_DATA_INVALID);
+      fieldErrors.set(field.key, [INPUT_DATA_INVALID]);
+      continue;
     }
     normalized[field.key] = value;
+  }
+  for (const key of Object.keys(inputData)) {
+    if (!fields.has(key)) fieldErrors.set(key, [INPUT_DATA_INVALID]);
+  }
+  if (fieldErrors.size > 0) {
+    throw new BusinessError(
+      INPUT_DATA_INVALID,
+      undefined,
+      undefined,
+      Object.fromEntries(fieldErrors),
+    );
   }
   return normalized;
 }

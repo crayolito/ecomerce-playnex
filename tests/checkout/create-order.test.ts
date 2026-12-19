@@ -22,7 +22,10 @@ import {
   START_PAYMENT_FAILED,
   WALLET_NOT_FOR_GUEST,
 } from "../../src/lib/errors/codes.ts";
-import { BusinessError } from "../../src/lib/errors/problem.ts";
+import {
+  BusinessError,
+  toProblemResponse,
+} from "../../src/lib/errors/problem.ts";
 import {
   createOrder,
   type CreateOrderDeps,
@@ -221,6 +224,49 @@ test("manual_topup: checkout valida campos requeridos, extras y tipo numérico c
           error instanceof BusinessError && error.code === INPUT_DATA_INVALID,
       );
     }
+    let validationError: BusinessError | undefined;
+    await assert.rejects(
+      () =>
+        makeOrder(
+          {
+            amount: "not-a-number",
+            contact_email: "not-an-email",
+            unexpected: "must-not-be-echoed",
+          },
+          "multiple-invalid-fields",
+        ),
+      (error: unknown) => {
+        if (!(error instanceof BusinessError)) return false;
+        validationError = error;
+        return error.code === INPUT_DATA_INVALID;
+      },
+    );
+    assert.ok(validationError);
+    const expectedFieldErrors = {
+      player_id: [INPUT_DATA_INVALID],
+      amount: [INPUT_DATA_INVALID],
+      contact_email: [INPUT_DATA_INVALID],
+      unexpected: [INPUT_DATA_INVALID],
+    };
+    assert.deepEqual(validationError.fields, expectedFieldErrors);
+    const validationResponse = toProblemResponse(validationError);
+    assert.equal(validationResponse.status, 422);
+    assert.equal(
+      validationResponse.headers.get("content-type"),
+      "application/problem+json",
+    );
+    const validationProblem = await validationResponse.json();
+    assert.deepEqual(
+      validationProblem.errors,
+      Object.keys(expectedFieldErrors).map((field) => ({
+        field,
+        code: INPUT_DATA_INVALID,
+      })),
+    );
+    assert.equal(
+      JSON.stringify(validationProblem).includes("must-not-be-echoed"),
+      false,
+    );
     const afterInvalid = await c.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM orders`,
     );
