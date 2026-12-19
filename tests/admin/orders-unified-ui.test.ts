@@ -118,6 +118,11 @@ test("S1/S3/S4: UI unificada con filtro de entrega, acciones directas y ruta vie
 
   const deliveryUi = readFileSync("src/features/admin/components/admin-entregas-view.tsx", "utf8");
   assert.match(deliveryUi, /deliverManualItemAction/);
+  assert.match(deliveryUi, /deliverManualPoolItemAction/);
+  assert.match(deliveryUi, /listManualPoolUnitsAction/);
+  assert.match(deliveryUi, /Datos enviados por el comprador/);
+  assert.match(deliveryUi, /Referencia o confirmación de recarga/);
+  assert.match(deliveryUi, /buyerInputFields/);
   assert.match(deliveryUi, /retryFailedItemAction/);
   assert.match(deliveryUi, /releaseFailedItemStockAction/);
   assert.match(deliveryUi, /admin-entrega-drawer/);

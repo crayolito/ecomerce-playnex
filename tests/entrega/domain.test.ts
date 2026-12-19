@@ -70,6 +70,31 @@ test("delivery-plan: rutea por tipo y falla tipado sin datos del proveedor", () 
   );
 });
 
+test("delivery-plan: pools manuales esperan selección; own_stock legado sigue automático", () => {
+  const base = {
+    fulfillmentStatus: "pending" as const,
+    providerVariantId: null,
+    externalPriceId: null,
+  };
+  assert.equal(
+    planItem({
+      ...base,
+      fulfillmentType: "own_stock",
+      manualFulfillmentType: "account_pool",
+    }).kind,
+    "manual_stock",
+  );
+  assert.equal(
+    planItem({
+      ...base,
+      fulfillmentType: "own_stock",
+      manualFulfillmentType: "code_pool",
+    }).kind,
+    "manual_stock",
+  );
+  assert.equal(planItem({ ...base, fulfillmentType: "own_stock" }).kind, "own_stock");
+});
+
 test("retry-policy: allowlist cerrada; permanentes nunca reintentan", () => {
   for (const reason of [
     "OWN_STOCK_UNIT_COUNT_MISMATCH",

@@ -1,4 +1,8 @@
-import type { FulfillmentType, ItemStatus } from "../domain/types";
+import type {
+  FulfillmentType,
+  ItemStatus,
+  ManualFulfillmentType,
+} from "../domain/types";
 import type { Queryable } from "./db";
 
 export type LockedOrderItem = {
@@ -8,6 +12,7 @@ export type LockedOrderItem = {
   productTitle: string;
   variantName: string;
   fulfillmentType: FulfillmentType;
+  manualFulfillmentType: ManualFulfillmentType | null;
   fulfillmentStatus: ItemStatus;
   quantity: number;
   inputData: Record<string, unknown>;
@@ -25,6 +30,7 @@ type RawItemRow = {
   product_title: string;
   variant_name: string;
   fulfillment_type: FulfillmentType;
+  manual_fulfillment_type: ManualFulfillmentType | null;
   fulfillment_status: ItemStatus;
   quantity: number;
   input_data: Record<string, unknown>;
@@ -42,6 +48,7 @@ function mapItem(row: RawItemRow): LockedOrderItem {
     productTitle: row.product_title,
     variantName: row.variant_name,
     fulfillmentType: row.fulfillment_type,
+    manualFulfillmentType: row.manual_fulfillment_type,
     fulfillmentStatus: row.fulfillment_status,
     quantity: row.quantity,
     inputData: row.input_data ?? {},
@@ -54,9 +61,11 @@ function mapItem(row: RawItemRow): LockedOrderItem {
 
 const SELECT_ITEM = `SELECT oi.id, oi.order_id, oi.variant_id, oi.product_title, oi.variant_name,
        oi.fulfillment_type, oi.fulfillment_status, oi.quantity, oi.input_data,
-       oi.failure_reason, v.provider_variant_id, pv.external_price_id, pv.provider
+       oi.failure_reason, p.manual_fulfillment_type,
+       v.provider_variant_id, pv.external_price_id, pv.provider
 FROM order_items oi
 JOIN product_variants v ON v.id = oi.variant_id
+JOIN products p ON p.id = v.product_id
 LEFT JOIN provider_variants pv ON pv.id = v.provider_variant_id`;
 
 export async function lockItemsByOrder(

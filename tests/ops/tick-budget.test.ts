@@ -22,7 +22,8 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { Pool } from "pg";
 import {
-  ensureSchemaOnce,
+  createEphemeralTestDatabase,
+  dropEphemeralTestDatabase,
   isHappyPathAvailable,
   openHarnessPool,
   resolveTestDatabaseUrl,
@@ -52,6 +53,7 @@ const hasDb = isHappyPathAvailable();
 const VOLUME = 500;
 
 let pool: Pool | null = null;
+let ephemeralUrl: string | null = null;
 const tag = `budget-${randomUUID().slice(0, 8)}`;
 
 function budgetSeconds(tickId: string): number {
@@ -70,21 +72,29 @@ function batchLimit(tickId: string, job: string): number {
 
 before(async () => {
   if (!hasDb) return;
-  const url = resolveTestDatabaseUrl();
-  assert.ok(url);
-  ensureSchemaOnce(url);
-  pool = await openHarnessPool(url);
+  const baseUrl = resolveTestDatabaseUrl();
+  assert.ok(baseUrl);
+  // Base efímera propia: el control de queries no debe depender de filas
+  // awaiting_manual olvidadas por otras suites o corridas anteriores.
+  const ephemeral = await createEphemeralTestDatabase("opsbudget", {
+    baseUrl,
+    bootstrap: true,
+  });
+  ephemeralUrl = ephemeral.url;
+  pool = await openHarnessPool(ephemeral.url);
 });
 
 after(async () => {
-  if (!pool) return;
-  for (const queue of ["email", "checkout", "fulfillment", "post_payment"]) {
-    await pool.query(`DELETE FROM jobs WHERE dedup_key LIKE $1 AND queue = $2`, [
-      `${tag}:%`,
-      queue,
-    ]);
+  if (pool) {
+    for (const queue of ["email", "checkout", "fulfillment", "post_payment"]) {
+      await pool.query(`DELETE FROM jobs WHERE dedup_key LIKE $1 AND queue = $2`, [
+        `${tag}:%`,
+        queue,
+      ]);
+    }
+    await pool.end();
   }
-  await pool.end();
+  if (ephemeralUrl) await dropEphemeralTestDatabase(ephemeralUrl);
 });
 
 function assertWall(elapsedMs: number, tickId: string): void {

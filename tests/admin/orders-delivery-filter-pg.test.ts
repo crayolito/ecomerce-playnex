@@ -283,6 +283,9 @@ test("S3: deliveryItems expone solo ítems operativos allowlisted y flags por pe
       productTitle: "Manual F6",
       fulfillmentStatus: "awaiting_manual",
       deliveryType: "manual",
+      manualFulfillmentType: null,
+      buyerInputFields: [],
+      quantity: 1,
       canRetry: false,
       canRelease: false,
     });
@@ -291,6 +294,9 @@ test("S3: deliveryItems expone solo ítems operativos allowlisted y flags por pe
       productTitle: "Propio F6",
       fulfillmentStatus: "failed",
       deliveryType: "automatico",
+      manualFulfillmentType: null,
+      buyerInputFields: [],
+      quantity: 1,
       canRetry: true,
       canRelease: true,
     });
@@ -299,6 +305,9 @@ test("S3: deliveryItems expone solo ítems operativos allowlisted y flags por pe
       productTitle: "Proveedor F6",
       fulfillmentStatus: "failed",
       deliveryType: "automatico",
+      manualFulfillmentType: null,
+      buyerInputFields: [],
+      quantity: 1,
       canRetry: false,
       canRelease: false,
     });

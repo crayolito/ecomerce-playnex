@@ -25,6 +25,8 @@ export type FulfillmentType =
 
 export type DeliverySource = "own_stock" | "provider" | "admin_manual";
 
+export type ManualFulfillmentType = "account_pool" | "code_pool" | "manual_topup";
+
 export const FAILURE_REASON = {
   unstockCount: "OWN_STOCK_UNIT_COUNT_MISMATCH",
   unstockPayload: "OWN_STOCK_PAYLOAD_INVALID",
@@ -40,6 +42,7 @@ export type DeliveryField = { label: string; value: string };
 
 export type OrderItemForPlan = {
   fulfillmentType: FulfillmentType;
+  manualFulfillmentType?: ManualFulfillmentType | null;
   fulfillmentStatus: ItemStatus;
   providerVariantId: string | null;
   externalPriceId: string | null;
@@ -48,6 +51,7 @@ export type OrderItemForPlan = {
 export type ItemPlan =
   | { kind: "own_stock" }
   | { kind: "manual" }
+  | { kind: "manual_stock" }
   | {
       kind: "provider";
       providerVariantId: string;

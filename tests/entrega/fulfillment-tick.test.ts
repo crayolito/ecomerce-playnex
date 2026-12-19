@@ -65,13 +65,16 @@ async function seedOrderItem(input: {
   kind: SeedKind;
   withStock?: boolean;
   stockReservedUntil?: Date;
+  manualFulfillmentType?: "account_pool" | "code_pool";
 }): Promise<{ orderId: string; itemId: string; variantId: string; unitId: string | null }> {
   assert.ok(pool);
   const productId = randomUUID();
   created.products.push(productId);
   await pool.query(
-    `INSERT INTO products (id, title, slug, status) VALUES ($1, $2, $3, 'active')`,
-    [productId, `Tick ${productId}`, `tick-${productId}`],
+    `INSERT INTO products
+       (id, title, slug, status, manual_fulfillment_type)
+     VALUES ($1, $2, $3, 'active', $4)`,
+    [productId, `Tick ${productId}`, `tick-${productId}`, input.manualFulfillmentType ?? null],
   );
   const variantId = randomUUID();
   created.variants.push(variantId);
@@ -190,6 +193,39 @@ test("AC-OPS40a: camino feliz own_stock ⇒ delivered con stock e intents cohere
     seed.orderId,
   ]);
   assert.equal(order.rows[0].status, "completed");
+  const job = await pool.query<{ status: string }>(`SELECT status FROM jobs WHERE id = $1`, [jobId]);
+  assert.equal(job.rows[0].status, "done");
+});
+
+test("pool manual: release espera selección admin y conserva la unidad reservada", { skip: !hasDb }, async () => {
+  assert.ok(pool);
+  const seed = await seedOrderItem({
+    kind: "own_stock",
+    withStock: true,
+    manualFulfillmentType: "code_pool",
+  });
+  const jobId = await enqueueRelease(seed.orderId);
+  await parkOtherReleaseJobs([seed.orderId]);
+
+  const result = await runFulfillmentTick({ db: pool, workerId: "tick-manual-pool" });
+
+  assert.equal(result.delivered, 0);
+  assert.equal(result.awaitingManual, 1);
+  const item = await pool.query<{ fulfillment_status: string }>(
+    `SELECT fulfillment_status FROM order_items WHERE id = $1`,
+    [seed.itemId],
+  );
+  assert.equal(item.rows[0].fulfillment_status, "awaiting_manual");
+  const unit = await pool.query<{ status: string }>(
+    `SELECT status FROM stock_units WHERE id = $1`,
+    [seed.unitId],
+  );
+  assert.equal(unit.rows[0].status, "reserved");
+  const deliveries = await pool.query<{ count: string }>(
+    `SELECT count(*)::text AS count FROM deliveries WHERE order_item_id = $1`,
+    [seed.itemId],
+  );
+  assert.equal(deliveries.rows[0].count, "0");
   const job = await pool.query<{ status: string }>(`SELECT status FROM jobs WHERE id = $1`, [jobId]);
   assert.equal(job.rows[0].status, "done");
 });

@@ -11,6 +11,12 @@ export function planItem(item: OrderItemForPlan): ItemPlan {
 
   switch (item.fulfillmentType) {
     case "own_stock":
+      if (
+        item.manualFulfillmentType === "account_pool" ||
+        item.manualFulfillmentType === "code_pool"
+      ) {
+        return { kind: "manual_stock" };
+      }
       return { kind: "own_stock" };
     case "manual_chat":
       return { kind: "manual" };
