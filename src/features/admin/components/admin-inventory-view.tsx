@@ -181,7 +181,7 @@ export function AdminInventoryView({
     const result = await importStockAction(input);
     if (result.ok) {
       toast.success(
-        `Importación: ${result.data.valid} de ${result.data.total} códigos guardados`,
+        `Importación: ${result.data.valid} de ${result.data.total} unidades guardadas`,
       );
       reload();
     }
@@ -193,14 +193,14 @@ export function AdminInventoryView({
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">
-            Inventario de códigos
+            Inventario de unidades
           </h1>
           <p className="text-sm text-muted">
             Stock bajo según el umbral configurado, en ámbar; sin stock en rojo.
           </p>
         </div>
         <button type="button" onClick={() => setImportOpen(true)} className={ADMIN_CTA_CLASS}>
-          Importar códigos
+          Importar unidades
         </button>
       </header>
 
@@ -240,7 +240,7 @@ export function AdminInventoryView({
           body: query.trim()
             ? "Ninguna variante de stock propio coincide con la búsqueda."
             : "No hay variantes de stock propio para mostrar.",
-          ctaLabel: "Importar códigos",
+          ctaLabel: "Importar unidades",
           onCtaClick: () => setImportOpen(true),
         }}
         testId="admin-inventory-table"

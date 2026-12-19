@@ -121,10 +121,12 @@ async function seedAdmin(c: PoolClient): Promise<SessionDTO> {
 async function seedVariant(
   c: PoolClient,
   fulfillmentType: "own_stock" | "manual_chat" = "own_stock",
+  manualFulfillmentType: "account_pool" | "code_pool" | "manual_topup" | null = null,
 ): Promise<{ productId: string; variantId: string }> {
   const product = await c.query<{ id: string }>(
-    `INSERT INTO products (title, slug, status) VALUES ($1, $2, 'active') RETURNING id::text AS id`,
-    [`Producto ${randomUUID().slice(0, 8)}`, `p-${randomUUID()}`],
+    `INSERT INTO products (title, slug, status, manual_fulfillment_type)
+     VALUES ($1, $2, 'active', $3) RETURNING id::text AS id`,
+    [`Producto ${randomUUID().slice(0, 8)}`, `p-${randomUUID()}`, manualFulfillmentType],
   );
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (product_id, name, fulfillment_type, price_mode, list_price)
@@ -196,6 +198,130 @@ test("una columna: 3 códigos ⇒ 3 unidades available cifradas y audit sin cont
     assert.equal(audit.rows[0].entity_type, "stock_batch");
     assert.deepEqual(audit.rows[0].after, { total_rows: 3, valid_rows: 3, rejected_rows: 0 });
     assert.doesNotMatch(JSON.stringify(audit.rows[0].after), /CODIGO/);
+  });
+});
+
+test("manual account and code pools enforce their row shape without exposing imported values", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const account = await seedVariant(c, "own_stock", "account_pool");
+    const malformedAccount = await importStock(depsFor(c, admin), {
+      variantId: account.variantId,
+      text: "ACCOUNT-SECRET\n",
+    });
+    assert.equal(malformedAccount.ok, true);
+    if (!malformedAccount.ok) return;
+    assert.deepEqual(
+      { valid: malformedAccount.data.valid, rejected: malformedAccount.data.rejected },
+      { valid: 0, rejected: 1 },
+    );
+    assert.doesNotMatch(JSON.stringify(malformedAccount), /ACCOUNT-SECRET/);
+    assert.equal(await unitCount(c, account.variantId), 0);
+
+    const extraAccountField = await importStock(depsFor(c, admin), {
+      variantId: account.variantId,
+      text: "Correo,Contraseña,Extra\nCONTACT-SECRET@example.test,PASSWORD-SECRET,EXTRA-SECRET\n",
+    });
+    assert.equal(extraAccountField.ok, true);
+    if (!extraAccountField.ok) return;
+    assert.deepEqual(
+      { valid: extraAccountField.data.valid, rejected: extraAccountField.data.rejected },
+      { valid: 0, rejected: 1 },
+    );
+    assert.deepEqual(extraAccountField.data.errors, [
+      { row: 2, reason: "COLUMNS_MISMATCH", detail: "expected 2 columns, got 3" },
+    ]);
+    assert.doesNotMatch(
+      JSON.stringify(extraAccountField),
+      /CONTACT-SECRET|PASSWORD-SECRET|EXTRA-SECRET/,
+    );
+    const savedErrors = await c.query<{ errors: unknown }>(
+      `SELECT errors FROM stock_import_batches WHERE id = $1::uuid`,
+      [extraAccountField.data.batchId],
+    );
+    assert.doesNotMatch(
+      JSON.stringify(savedErrors.rows[0].errors),
+      /CONTACT-SECRET|PASSWORD-SECRET|EXTRA-SECRET/,
+    );
+    const audit = await c.query<{ after: Record<string, unknown> }>(
+      `SELECT after FROM audit_log WHERE entity_id = $1 AND action = 'stock.import'`,
+      [extraAccountField.data.batchId],
+    );
+    assert.equal(audit.rows.length, 1);
+    assert.doesNotMatch(
+      JSON.stringify(audit.rows[0].after),
+      /CONTACT-SECRET|PASSWORD-SECRET|EXTRA-SECRET/,
+    );
+    assert.equal(await unitCount(c, account.variantId), 0);
+
+    const emptyAccountField = await importStock(depsFor(c, admin), {
+      variantId: account.variantId,
+      text: "Correo,Contraseña\nEMPTY-USER-SECRET@example.test,   \n",
+    });
+    assert.equal(emptyAccountField.ok, true);
+    if (!emptyAccountField.ok) return;
+    assert.deepEqual(
+      { valid: emptyAccountField.data.valid, rejected: emptyAccountField.data.rejected },
+      { valid: 0, rejected: 1 },
+    );
+    assert.doesNotMatch(JSON.stringify(emptyAccountField), /EMPTY-USER-SECRET/);
+    assert.equal(await unitCount(c, account.variantId), 0);
+
+    const validAccount = await importStock(depsFor(c, admin), {
+      variantId: account.variantId,
+      text: "Correo,Contraseña\nVALID-USER@example.test,ACCOUNT-SECRET\n",
+    });
+    assert.equal(validAccount.ok, true);
+    if (!validAccount.ok) return;
+    assert.deepEqual(
+      { valid: validAccount.data.valid, rejected: validAccount.data.rejected },
+      { valid: 1, rejected: 0 },
+    );
+    assert.doesNotMatch(JSON.stringify(validAccount), /VALID-USER@example.test|ACCOUNT-SECRET/);
+    const storedAccount = await c.query<{ payload_enc: Buffer }>(
+      `SELECT payload_enc
+         FROM stock_units
+        WHERE variant_id = $1::uuid
+        ORDER BY created_at, id
+        LIMIT 1`,
+      [account.variantId],
+    );
+    assert.equal(storedAccount.rows.length, 1);
+    assert.doesNotMatch(
+      storedAccount.rows[0].payload_enc.toString("utf8"),
+      /VALID-USER|ACCOUNT-SECRET/,
+    );
+    assert.match(
+      decryptUnitPayload(storedAccount.rows[0].payload_enc),
+      /"value":"ACCOUNT-SECRET"/,
+    );
+
+    const code = await seedVariant(c, "own_stock", "code_pool");
+    const malformedCode = await importStock(depsFor(c, admin), {
+      variantId: code.variantId,
+      text: "Código,Extra\nLICENSE-1,EXTRA-SECRET\n",
+    });
+    assert.equal(malformedCode.ok, true);
+    if (!malformedCode.ok) return;
+    assert.deepEqual(
+      { valid: malformedCode.data.valid, rejected: malformedCode.data.rejected },
+      { valid: 0, rejected: 1 },
+    );
+    assert.doesNotMatch(JSON.stringify(malformedCode), /EXTRA-SECRET/);
+    assert.equal(await unitCount(c, code.variantId), 0);
+
+    const validCode = await importStock(depsFor(c, admin), {
+      variantId: code.variantId,
+      text: "LICENSE-VALID-1\nLICENSE-VALID-2\n",
+    });
+    assert.equal(validCode.ok, true);
+    if (!validCode.ok) return;
+    assert.deepEqual(
+      { valid: validCode.data.valid, rejected: validCode.data.rejected },
+      { valid: 2, rejected: 0 },
+    );
+    assert.doesNotMatch(JSON.stringify(validCode), /LICENSE-VALID/);
   });
 });
 

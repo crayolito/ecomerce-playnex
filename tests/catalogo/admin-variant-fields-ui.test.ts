@@ -136,6 +136,7 @@ test("producto creado: la fila del servidor se mapea al DTO editable del drawer"
       is_featured: true,
       position: 3,
       status: "hidden",
+      manual_fulfillment_type: null,
     },
     { categoryName: "Juegos", now: "2026-12-16T12:00:00.000Z" },
   );
@@ -144,6 +145,7 @@ test("producto creado: la fila del servidor se mapea al DTO editable del drawer"
     title: "Recargas",
     slug: "recargas",
     status: "hidden",
+    manualFulfillmentType: null,
     categoryId: "c1",
     categoryName: "Juegos",
     isFeatured: true,

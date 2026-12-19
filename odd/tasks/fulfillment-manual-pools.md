@@ -20,8 +20,8 @@ Aprobado por dev: 2026-12-19 sha256:eca61289eaa9 (sellado por agente; dev dijo: 
 
 ## Tasks
 
-- **T1 — S1, S4, S6; inline; implementation and verification complete; commit: pending; Risk: items 1 and 3 (schema/persisted fulfillment model and consumed catalog contract).** Diseñar el modelo aprobado y la migración aditiva, actualizar esquema/índice, conservar compatibilidad. Rollback: revertir el commit de T1; la migración no borra ni transforma datos existentes. Production is confirmed at `0038`; do not apply migrations in production.
-- **T2 — S2, S4, S5; inline; pending; commit: —; Risk: items 1, 2 and 6 (encrypted credentials, stock reservation and concurrency).** Gestión/importación de pools de cuentas y códigos, estados y claim atómico; incluir recovery, autorización y pruebas concurrentes contra BD real. Rollback: revertir T2 sin borrar unidades persistidas; no hacer limpieza masiva.
+- **T1 — S1, S4, S6; inline; implementation and verification complete; commit: `1b2c37c`; Risk: items 1 and 3 (schema/persisted fulfillment model and consumed catalog contract).** Diseñar el modelo aprobado y la migración aditiva, actualizar esquema/índice, conservar compatibilidad. Rollback: revertir el commit de T1; la migración no borra ni transforma datos existentes. Production is confirmed at `0038`; do not apply migrations in production.
+- **T2 — S2, S4, S5; inline; implementation complete, full SDD receipt passed, final receipt after log update and commit pending; Risk: items 1, 2 and 6 (encrypted credentials, stock reservation and concurrency).** Gestión/importación de pools de cuentas y códigos, estados y claim atómico; incluir recovery, autorización y pruebas concurrentes contra BD real. Rollback: revertir T2 sin borrar unidades persistidas; no hacer limpieza masiva.
 - **T3 — S3, S4, S5; inline; pending; commit: —; Risk: items 1, 2, 3 and 6 (checkout input contract, validation and critical fulfillment flow).** Campos dinámicos validados en servidor para recarga manual, checkout sin stock finito y registro de referencia/confirmación. Rollback: revertir T3 preservando pedidos y registros existentes.
 - **T4 — S2, S3, S5; inline; pending; commit: —; Risk: items 1, 2 and 6 (delivery state, credentials and exactly-once claim).** Selección/entrega desde pedido o chat y publicación de resultado en ambas superficies; pruebas de concurrencia, seguridad y fallo parcial. Rollback: revertir T4 preservando entregas ya registradas.
 
@@ -41,3 +41,43 @@ Aprobado por dev: 2026-12-19 sha256:eca61289eaa9 (sellado por agente; dev dijo: 
 - **L12 — T1 model and RED (2026-12-19):** represent the product-level manual type as nullable `products.manual_fulfillment_type` constrained to `account_pool`, `code_pool`, or `manual_topup`; `NULL` preserves existing/unclassified and provider products, with no backfill. The down migration will intentionally retain the added column to avoid deleting persisted type data. The focused real-PostgreSQL test was observed RED twice with SQLSTATE `42703` (`column "manual_fulfillment_type" ... does not exist`); the final RED command was `node .cursor/scripts/sdd/wt.mjs exec -- "node scripts/pg-test-preflight.mjs --require --run 'node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1 tests/catalogo/manual-fulfillment-product-type.test.ts'"`.
 - **L13 — T1 local GREEN and verification (2026-12-19):** migration `0041_manual_fulfillment_type.sql` applied only to local `playnex_s1_test` (`127.0.0.1:5433`, cluster `playnex-local-test`). Focused DB test passed 1/1; `npm run test:catalogo` passed 112/112; `npm run test:migrations` passed; `node .cursor/scripts/db/schema-index.mjs --check` passed. The full `npm run sdd:verify` receipt passed 27/27 gates. Independent verifier re-ran the focused DB test (1/1), catalog suite (112/112), and migration suite successfully; no blockers found for T1. Parent spot-check of the focused DB test also passed 1/1. `dbmate dump` refreshed only the schema artifact (`db/schema.sql`) from local test DDL; no row/data backup was made.
 - **L14 — Read-only production baseline check (2026-12-19):** the developer authorized investigation (“TE DOY ACCESO yo la politica del proyecot rompe en esto caos si la utizia final la tenog yo quedo claro ?”) and instructed: “OK HACELO TODO DE UNA VES PUES MIERAD PERO NADA DE BACKUPS”. A read-only query to the production PostgreSQL container confirmed database `playnex_pgprod` and latest applied migration `0038`; catalog checks confirmed effects of `0039` and `0040` are absent. No backup or production mutation was performed. Production work remains out of scope; reconcile `0039` and `0040` before any future production migration.
+- **L15 — T1 closed; T2 started (2026-12-19):** T1 committed as `1b2c37c` after the 27-gate SDD receipt and independent PostgreSQL verification passed. T2 begins locally; no production writes or backups.
+- **L16 — T2 compatibility and mapping (2026-12-19):** reuse the existing encrypted `stock_units` import, dedupe, and `SKIP LOCKED` reservation flows. New explicitly typed products get one internal variant (`account_pool`/`code_pool` → `own_stock`; `manual_topup` → `manual_chat`); prevent adding extra variants to those products. Preserve legacy products whose type is `NULL`: no backfill, no reclassification, and their existing `own_stock` import behavior remains unchanged. Account imports use two non-empty delimited fields (the UI will show `Correo,Contraseña`); code imports use one code per line. This derives the format from the approved examples and existing parser; no Specs changed.
+- **L17 — T2 implementation and focused verification (2026-12-19):** added the product type selector, transactional creation of one mapped internal variant, server-side rejection of extra variants, and type-specific account/code row validation while preserving legacy `NULL` imports. The focused PostgreSQL/UI command `node .cursor/scripts/sdd/wt.mjs exec -- "node scripts/pg-test-preflight.mjs --require --run 'node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1 tests/admin/product-editor-content.test.ts tests/admin/product-drawer-editor-ui.test.ts tests/admin/stock-import.test.ts'"` passed 28/28 (exit 0), including rejected-row no-persistence, redaction, and encrypted account payload checks. TDD rejection probe for extra variants was observed RED before the server guard and GREEN after. `npm run typecheck` passed (exit 0); `npm run lint` passed (exit 0, 29 warnings, none in changed files); `npm run sdd:arch` passed (exit 0, warnings). Independent verification initially found the shared modal's codes-only copy; the copy and success messages were corrected to describe units and both formats, and the verifier's targeted recheck passed 5/5 (exit 0). Its isolated PostgreSQL preflight lacked a test DSN; the parent ran the PostgreSQL tests successfully against the loopback test database. No production/VPS changes or backups. Full SDD receipt and T2 commit remain pending.
+- **L18 — First full receipt attempt and correction (2026-12-19):** `npm run sdd:verify` ran the complete sensitive gate set but exited 1 without a receipt. The build gate rejected the local default `NEXT_PUBLIC_APP_URL=http://localhost:3000` in production-build mode; the retry will override it only for the command with reserved test host `https://example.test`, without reading or changing env files. `test:paginas` and `test:catalogo` exposed an unrequested `manualFulfillmentType` addition to shared audit metadata and an outdated expected DTO shape. Removed the audit metadata addition; retained the required product-list DTO field and updated the exact mapping expectation. The focused rerun `node .cursor/scripts/sdd/wt.mjs exec -- "node scripts/pg-test-preflight.mjs --require --run 'node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1 tests/paginas/product-description-admin.test.ts tests/catalogo/admin-variant-fields-ui.test.ts'"` passed 14/14 (exit 0); `npm run typecheck` passed (exit 0). Receipt retry pending.
+- **L19 — Successful full SDD receipt (2026-12-19):** all 27 configured gates passed on the staged T2 tree using the process-only `NEXT_PUBLIC_APP_URL=https://example.test` override. This block records that run; after recording it, the full receipt is rerun so `.sdd/receipt.json` binds the final staged document too.
+
+```text
+=== RECIBO SDD ===
+tree 96be04cc7b68b8b870a046b5e0fc9a856d8c18e4
+head 1b2c37c5246d394c8d0ae1507e61cd306f080e86
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
+escrito /root/proyectos/ecommerce.wt/fulfillment-manual-pools/.sdd/receipt.json
+==================
+```

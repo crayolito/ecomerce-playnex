@@ -20,6 +20,7 @@ import type {
   categoryCreateSchema,
   categoryUpdateSchema,
   fxPublishSchema,
+  ManualFulfillmentType,
   productCoverSchema,
   productCreateSchema,
   productProviderImagesListSchema,
@@ -193,7 +194,7 @@ export function listCategories(
 // ---------------------------------------------------------------------------
 
 const PRODUCT_COLUMNS =
-  "id, category_id, title, slug, description, description_html, requirements, requirements_html, requirements_title, instructions, instructions_html, instructions_title, is_featured, position, status";
+  "id, category_id, title, slug, description, description_html, requirements, requirements_html, requirements_title, instructions, instructions_html, instructions_title, is_featured, position, status, manual_fulfillment_type";
 
 type ProductCreate = z.output<typeof productCreateSchema>;
 type ProductUpdate = z.output<typeof productUpdateSchema>;
@@ -302,8 +303,8 @@ export async function createProduct(c: PoolClient, input: ProductCreate): Promis
        (category_id, title, slug, description, description_html,
         requirements, requirements_html, requirements_title,
         instructions, instructions_html, instructions_title,
-        is_featured, position, status)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, false), COALESCE($13, 0), COALESCE($14, 'hidden'))
+        is_featured, position, status, manual_fulfillment_type)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, false), COALESCE($13, 0), COALESCE($14, 'hidden'), $15)
      RETURNING ${PRODUCT_COLUMNS}`,
     [
       input.categoryId ?? null,
@@ -320,9 +321,31 @@ export async function createProduct(c: PoolClient, input: ProductCreate): Promis
       input.isFeatured ?? null,
       input.position ?? null,
       input.status ?? null,
+      null,
     ],
   );
-  const after = result.rows[0];
+  let after = result.rows[0];
+  if (input.manualFulfillmentType) {
+    await createVariant(c, {
+      productId: String(after.id),
+      name: "Entrega digital",
+      fulfillmentType: input.manualFulfillmentType === "manual_topup" ? "manual_chat" : "own_stock",
+      isEnabled: false,
+      position: 0,
+      inputSchema: [],
+      costAmount: null,
+      costCurrency: null,
+      ...(input.manualFulfillmentType === "manual_topup" ? { stockQuantity: null } : {}),
+    });
+    const typed = await c.query<Row>(
+      `UPDATE products
+          SET manual_fulfillment_type = $2
+        WHERE id = $1
+        RETURNING ${PRODUCT_COLUMNS}`,
+      [String(after.id), input.manualFulfillmentType],
+    );
+    after = typed.rows[0];
+  }
   const hasNewHtml =
     input.requirementsHtml !== undefined || input.instructionsHtml !== undefined;
   const auditAfter = hasNewHtml
@@ -528,6 +551,7 @@ export type ProductRowDTO = {
   title: string;
   slug: string;
   status: "active" | "hidden";
+  manualFulfillmentType: ManualFulfillmentType | null;
   categoryId: string | null;
   categoryName: string | null;
   isFeatured: boolean;
@@ -584,6 +608,7 @@ type ProductListRow = {
   title: string;
   slug: string;
   status: "active" | "hidden";
+  manualFulfillmentType: ManualFulfillmentType | null;
   categoryId: string | null;
   categoryName: string | null;
   isFeatured: boolean;
@@ -620,6 +645,7 @@ export async function listProducts(
   const page = Math.min(Math.max(1, input.page), totalPages);
   const rows = await db.query<ProductListRow>(
     `SELECT p.id, p.title, p.slug, p.status,
+            p.manual_fulfillment_type AS "manualFulfillmentType",
             p.category_id AS "categoryId", c.name AS "categoryName",
             p.is_featured AS "isFeatured", p.position,
             p.description, p.description_html, p.requirements, p.requirements_html, p.requirements_title,
@@ -663,6 +689,7 @@ export async function listProducts(
       title: row.title,
       slug: row.slug,
       status: row.status,
+      manualFulfillmentType: row.manualFulfillmentType,
       categoryId: row.categoryId,
       categoryName: row.categoryName,
       isFeatured: row.isFeatured,
@@ -743,8 +770,16 @@ type VariantCreate = z.output<typeof variantCreateSchema>;
 type VariantUpdate = z.output<typeof variantUpdateSchema>;
 
 export async function createVariant(c: PoolClient, input: VariantCreate): Promise<MutationOutcome<Row>> {
-  const product = await c.query(`SELECT 1 FROM products WHERE id = $1 AND deleted_at IS NULL`, [input.productId]);
+  const product = await c.query<{ manual_fulfillment_type: string | null }>(
+    `SELECT manual_fulfillment_type
+       FROM products
+      WHERE id = $1 AND deleted_at IS NULL`,
+    [input.productId],
+  );
   if (product.rowCount === 0) throw new BusinessError(PRODUCT_NOT_FOUND);
+  if (product.rows[0].manual_fulfillment_type !== null) {
+    throw new BusinessError(VARIANT_POLICY_VIOLATION);
+  }
 
   const stockQuantity =
     input.fulfillmentType === "manual_chat" ? (input.stockQuantity ?? null) : null;

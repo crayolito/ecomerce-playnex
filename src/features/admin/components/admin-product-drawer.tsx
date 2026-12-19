@@ -34,6 +34,7 @@ type ProductDraft = {
   title: string;
   slug: string;
   categoryId: string;
+  manualFulfillmentType: Exclude<ProductRowDTO["manualFulfillmentType"], null> | "";
   status: "active" | "hidden";
   descriptionHtml: string;
   requirementsTitle: string;
@@ -48,6 +49,7 @@ const EMPTY_DRAFT: ProductDraft = {
   title: "",
   slug: "",
   categoryId: "",
+  manualFulfillmentType: "",
   status: "hidden",
   descriptionHtml: "",
   requirementsTitle: "",
@@ -77,6 +79,7 @@ function draftOf(row: ProductRowDTO): ProductDraft {
     title: row.title,
     slug: row.slug,
     categoryId: row.categoryId ?? "",
+    manualFulfillmentType: row.manualFulfillmentType ?? "",
     status: row.status,
     descriptionHtml: row.descriptionHtml ?? (row.description ? legacyTextToHtml(row.description) : ""),
     requirementsTitle: row.requirementsTitle ?? "",
@@ -92,6 +95,7 @@ function normalized(draft: ProductDraft) {
     title: draft.title.trim(),
     slug: draft.slug.trim(),
     categoryId: draft.categoryId === "" ? null : draft.categoryId,
+    manualFulfillmentType: draft.manualFulfillmentType || null,
     status: draft.status,
     descriptionHtml: text(draft.descriptionHtml),
     requirementsTitle: text(draft.requirementsTitle),
@@ -528,6 +532,7 @@ export function AdminProductDrawer({
         {currentRow && tab === "variants" ? (
           <AdminProductVariants
             productId={currentRow.id}
+            manualFulfillmentType={currentRow.manualFulfillmentType}
             onDirtyChange={setVariantsDirty}
             registerSaveHandler={(handler) => {
               saveVariantsRef.current = handler;
@@ -580,6 +585,36 @@ export function AdminProductDrawer({
               />
               {fieldError("categoryId") ? <span className="block text-xs text-danger">Categoría inexistente.</span> : null}
             </div>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium uppercase tracking-wide text-muted">
+                Tipo de entrega manual
+              </span>
+              <select
+                value={draft.manualFulfillmentType}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setDraft((prev) => ({
+                    ...prev,
+                    manualFulfillmentType:
+                      value === "account_pool" ||
+                      value === "code_pool" ||
+                      value === "manual_topup"
+                        ? value
+                        : "",
+                  }));
+                }}
+                disabled={pending || currentRow !== null}
+                className={ADMIN_INPUT_CLASS}
+              >
+                <option value="">Producto de proveedor o legado (sin tipo manual)</option>
+                <option value="account_pool">Pool de cuentas (correo y contraseña)</option>
+                <option value="code_pool">Pool de códigos/licencias</option>
+                <option value="manual_topup">Recarga manual</option>
+              </select>
+              <span className="block text-xs leading-relaxed text-muted">
+                La categoría clasifica el catálogo; este tipo define la entrega manual.
+              </span>
+            </label>
             <label className="block space-y-1.5">
               <span className="text-xs font-medium uppercase tracking-wide text-muted">Estado</span>
               <select

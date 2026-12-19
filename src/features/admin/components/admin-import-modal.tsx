@@ -37,7 +37,7 @@ function countLines(value: string): number {
 }
 
 /**
- * Importación real de códigos (AC-INV-3/4): elige la variante, pega o carga el
+ * Importación real de unidades (AC-INV-3/4): elige la variante, pega o carga el
  * CSV, y muestra el resultado del servidor con rechazos por fila (sin el valor
  * importado). El contenido nunca se registra ni se loguea en el cliente.
  */
@@ -140,10 +140,11 @@ export function AdminImportModal({
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <h2 id={titleId} className="text-base font-semibold text-text sm:text-lg">
-              Importar códigos
+              Importar unidades
             </h2>
             <p className="mt-1 text-sm text-muted">
-              Un código por línea o CSV con cabecera. Se guardan solo las filas válidas.
+              Cuentas: CSV de dos columnas con encabezado Correo,Contraseña. Códigos/licencias: un valor por línea.
+              Se guardan solo las filas válidas.
             </p>
           </div>
           <button
@@ -191,13 +192,13 @@ export function AdminImportModal({
         </label>
 
         <label className="block space-y-1.5">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted">Códigos</span>
+          <span className="text-xs font-medium uppercase tracking-wide text-muted">Datos de las unidades</span>
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={8}
             disabled={pending}
-            placeholder={"CODIGO-001\nCODIGO-002\nCODIGO-003"}
+            placeholder="Pega aquí las filas con el formato indicado para esta variante."
             className={`${ADMIN_INPUT_CLASS} resize-y font-mono text-xs`}
           />
         </label>
