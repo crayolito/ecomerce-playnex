@@ -65,13 +65,13 @@ function newProvider(): string {
   return `vall_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
 }
 
-async function seedAccount(c: Pool, provider: string): Promise<void> {
+async function seedAccount(c: Pool, provider: string, displayName = provider): Promise<void> {
   await c.query(
     `INSERT INTO provider_accounts
        (provider, display_name, enabled, cost_currency, balance_amount, low_balance_threshold,
         sync_interval_minutes, stale_after_intervals)
-     VALUES ($1, $1, true, 'USD', 100, 5, 30, 3)`,
-    [provider],
+     VALUES ($1, $2, true, 'USD', 100, 5, 30, 3)`,
+    [provider, displayName],
   );
 }
 
@@ -338,6 +338,94 @@ test("F6: no pisa ediciones del admin; variante nueva de producto existente nace
     assert.equal(third.data.variantsCreated, 0);
     assert.equal(third.data.variantsExisting, 0);
     assert.equal(third.data.skipped.length, 2);
+  } finally {
+    await cleanup(c, provider);
+  }
+});
+
+test("F6: ítem sin categorías del proveedor crea una categoría oculta con el display_name del proveedor", { skip: !hasDb }, async () => {
+  const provider = newProvider();
+  const displayName = `Streaming ${provider}`;
+  const c = await db();
+  try {
+    await seedAccount(c, provider, displayName);
+    await seedMirror(c, provider, {
+      externalPriceId: "price-1",
+      externalProductId: null,
+      title: "Plan 1 Mes 1 Pantalla",
+      name: "Plan 1 Mes 1 Pantalla",
+      categoryExternalIds: [],
+      additionalFields: {},
+    });
+    await seedMirror(c, provider, {
+      externalPriceId: "price-2",
+      externalProductId: null,
+      title: "Plan 2 Meses 2 Pantallas",
+      name: "Plan 2 Meses 2 Pantallas",
+      categoryExternalIds: [],
+      additionalFields: {},
+    });
+
+    const result = await importAllProviderProducts(await adminDeps(), { provider });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    if (!result.ok) return;
+    assert.equal(result.data.productsCreated, 2);
+    assert.equal(result.data.categoriesCreated, 1);
+
+    const products = await c.query<{ category_id: string | null }>(
+      `SELECT p.category_id FROM products p JOIN product_variants v ON v.product_id = p.id
+       JOIN provider_variants pv ON pv.id = v.provider_variant_id WHERE pv.provider = $1`,
+      [provider],
+    );
+    assert.equal(products.rows.length, 2);
+    const ids = new Set(products.rows.map((row) => row.category_id));
+    assert.equal(ids.size, 1);
+    const categoryId = [...ids][0];
+    assert.ok(categoryId);
+
+    const category = await c.query<{ name: string; slug: string; status: string }>(
+      `SELECT name, slug, status FROM categories WHERE id = $1`,
+      [categoryId],
+    );
+    assert.equal(category.rows[0].name, displayName);
+    assert.equal(category.rows[0].status, "hidden");
+    assert.equal(category.rows[0].slug, `streaming-${provider.replace(/_/g, "-")}`);
+  } finally {
+    await cleanup(c, provider);
+  }
+});
+
+test("F6: categoría del proveedor del ítem sin categorías se reutiliza si ya existe por nombre", { skip: !hasDb }, async () => {
+  const provider = newProvider();
+  const displayName = `ZonaMovie ${provider}`;
+  const c = await db();
+  try {
+    await seedAccount(c, provider, displayName);
+    const existing = await c.query<{ id: string }>(
+      `INSERT INTO categories (name, slug, status) VALUES ($1, $2, 'hidden') RETURNING id`,
+      [displayName, `zonamovie-${provider}`],
+    );
+    await seedMirror(c, provider, {
+      externalPriceId: "price-1",
+      externalProductId: null,
+      title: "Plan 3 Meses",
+      name: "Plan 3 Meses",
+      categoryExternalIds: [],
+      additionalFields: {},
+    });
+
+    const result = await importAllProviderProducts(await adminDeps(), { provider });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    if (!result.ok) return;
+    assert.equal(result.data.productsCreated, 1);
+    assert.equal(result.data.categoriesCreated, 0);
+
+    const linked = await c.query<{ category_id: string | null }>(
+      `SELECT p.category_id FROM products p JOIN product_variants v ON v.product_id = p.id
+       JOIN provider_variants pv ON pv.id = v.provider_variant_id WHERE pv.provider = $1`,
+      [provider],
+    );
+    assert.equal(linked.rows[0].category_id, existing.rows[0].id);
   } finally {
     await cleanup(c, provider);
   }

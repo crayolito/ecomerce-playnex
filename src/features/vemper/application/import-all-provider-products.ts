@@ -43,7 +43,9 @@ import {
  *   descripción, precios e imágenes; solo se le agrega la variante faltante
  *   (deshabilitada) y, si está vacía, la categoría del proveedor.
  * - Categorías del proveedor: se reutilizan por slug/nombre; las nuevas nacen
- *   `status='hidden'`.
+ *   `status='hidden'`. Si el ítem no declara categoría (`category_external_ids`
+ *   vacío, p. ej. ZonaMovie), se usa una categoría local con el `display_name`
+ *   del proveedor (creada oculta si no existe).
  * - Cada ítem corre en su propio SAVEPOINT: un error no tumba el lote.
  * - Propaga el costo del espejo a variantes ya vinculadas (solo costo/stock/
  *   disponibilidad: campos de origen proveedor).
@@ -88,6 +90,7 @@ export async function importAllProviderProducts(
       if (!account.enabled) throw new BusinessError(PROVIDER_ACCOUNT_NOT_FOUND);
 
       const items = await loadAllMirrorItems(client, input.provider);
+      const providerLabel = account.displayName.trim() || account.provider;
       const marginPct = await loadImportMarginPct(client);
       const providerCategories = await listProviderCategories(client, input.provider);
       const categoryMeta = new Map(
@@ -105,8 +108,8 @@ export async function importAllProviderProducts(
       };
       /** Grupos ya resueltos en esta corrida: `groupKey` → `productId` (null = no había producto). */
       const resolvedGroups = new Map<string, string>();
-      /** Categorías locales resueltas por `externalId` en esta corrida. */
-      const localCategoryByExternalId = new Map<string, string | null>();
+      /** Categorías locales resueltas por `externalId` (o fallback del proveedor) en esta corrida. */
+      const localCategoryByExternalId = new Map<string, string>();
 
       for (const item of items) {
         const groupKey = bulkGroupKey(item);
@@ -133,7 +136,14 @@ export async function importAllProviderProducts(
           }
 
           if (!productExists) {
-            const categoryId = await resolveLocalCategory(client, item, categoryMeta, localCategoryByExternalId, result);
+            const categoryId = await resolveLocalCategory(
+              client,
+              item,
+              categoryMeta,
+              localCategoryByExternalId,
+              result,
+              providerLabel,
+            );
             const title = item.externalTitle ?? item.externalName ?? item.externalPriceId;
             const state = bulkNewProductState();
             productId = await insertImportedProduct(client, {
@@ -149,8 +159,15 @@ export async function importAllProviderProducts(
           } else if (productId !== null) {
             // No-pisado: a un producto existente solo se le asigna categoría si
             // estaba vacía; jamás se sobreescribe una elegida por el admin.
-            const categoryId = await resolveLocalCategory(client, item, categoryMeta, localCategoryByExternalId, result);
-            if (categoryId) await assignCategoryIfEmpty(client, productId, categoryId);
+            const categoryId = await resolveLocalCategory(
+              client,
+              item,
+              categoryMeta,
+              localCategoryByExternalId,
+              result,
+              providerLabel,
+            );
+            await assignCategoryIfEmpty(client, productId, categoryId);
           }
 
           if (productId === null) throw new Error("import-all: producto sin id");
@@ -196,23 +213,30 @@ type CategoryMeta = { name: string | null; slug: string | null };
 
 /**
  * Resuelve (o crea) la categoría local de un ítem a partir de sus categorías
- * del proveedor. `null` si el ítem no declara categoría. Crea la categoría
- * `hidden` solo si no existe una local con mismo slug o nombre.
+ * del proveedor. Si el ítem no declara categoría (`category_external_ids`
+ * vacío, p. ej. ZonaMovie), usa una categoría local con el `display_name` del
+ * proveedor. Crea la categoría `hidden` solo si no existe una local con mismo
+ * slug o nombre.
  */
 async function resolveLocalCategory(
   client: PoolClient,
   item: BulkImportMirrorItem,
   categoryMeta: Map<string, CategoryMeta>,
-  cache: Map<string, string | null>,
+  cache: Map<string, string>,
   result: ImportAllProviderProductsResult,
-): Promise<string | null> {
+  providerLabel: string,
+): Promise<string> {
   const externalId = item.categoryExternalIds[0] ?? null;
-  if (externalId === null) return null;
-  if (cache.has(externalId)) return cache.get(externalId) ?? null;
+  const cacheKey = externalId ?? `provider:${item.provider}`;
+  const cached = cache.get(cacheKey);
+  if (cached) return cached;
 
-  const meta = categoryMeta.get(externalId);
-  const name = meta?.name ?? null;
-  const slugBase = categorySlugBase(meta?.slug ?? name, `${item.provider}-${externalId}`);
+  const meta = externalId === null ? null : categoryMeta.get(externalId);
+  const name = externalId === null ? providerLabel : (meta?.name ?? null);
+  const slugBase = categorySlugBase(
+    meta?.slug ?? name,
+    externalId === null ? item.provider : `${item.provider}-${externalId}`,
+  );
   const slugCandidates = meta?.slug ? [meta.slug, slugBase] : [slugBase];
 
   let existing: string | null = null;
@@ -221,16 +245,17 @@ async function resolveLocalCategory(
     if (existing) break;
   }
   if (existing) {
-    cache.set(externalId, existing);
+    cache.set(cacheKey, existing);
     return existing;
   }
 
-  // Nombre de la categoría: el del proveedor o el id externo; nunca inventado.
-  const categoryName = name ?? externalId;
+  // Nombre de la categoría: el del proveedor, o su display_name cuando el ítem
+  // no declara categoría; nunca inventado.
+  const categoryName = externalId === null ? providerLabel : (meta?.name ?? externalId);
   const uniqueSlug = await uniqueCategorySlug(client, slugBase);
   const created = await insertHiddenCategory(client, { name: categoryName, slug: uniqueSlug });
   result.categoriesCreated += 1;
-  cache.set(externalId, created);
+  cache.set(cacheKey, created);
   return created;
 }
 
