@@ -10,7 +10,8 @@ import { signContentImageUploadAction } from "../../src/features/admin/actions/c
 import { __endPoolForTests, getPool } from "../../src/lib/db/pool.ts";
 import { hashOpaqueToken } from "../../src/lib/tokens/opaque-token.ts";
 import {
-  ensureSchemaOnce, isHappyPathAvailable, resolveTestDatabaseUrl,
+  createEphemeralTestDatabase, dropEphemeralTestDatabase, ensureSchemaOnce,
+  isHappyPathAvailable, resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
 import { resetRateLimit } from "../../src/lib/rate-limit/memory-rate-limit.ts";
 import { revalidatedPaths, resetRevalidations } from "../../scripts/next-cache-stub.mjs";
@@ -33,6 +34,7 @@ const dbTest = available ? test : test.skip;
 type Actor = { userId: string; plaintext: string };
 let admin: Actor;
 let customer: Actor;
+let ephemeralUrl: string | undefined;
 
 async function seedActor(role: "admin" | "customer"): Promise<Actor> {
   const pool = getPool();
@@ -49,10 +51,13 @@ async function seedActor(role: "admin" | "customer"): Promise<Actor> {
 
 before(async () => {
   if (!available) return;
-  const url = resolveTestDatabaseUrl();
-  assert.ok(url);
-  ensureSchemaOnce(url);
-  process.env.DATABASE_URL = url;
+  const baseUrl = resolveTestDatabaseUrl();
+  assert.ok(baseUrl);
+  // Este flujo crea páginas y versiones append-only que no se pueden borrar;
+  // base efímera propia para no contaminar la BD compartida (p.ej. paginación exacta).
+  const ephemeral = await createEphemeralTestDatabase("contentactions", { baseUrl });
+  ephemeralUrl = ephemeral.url;
+  process.env.DATABASE_URL = ephemeralUrl;
   process.env.PLAYNEX_DB_HARNESS = "1";
   admin = await seedActor("admin");
   customer = await seedActor("customer");
@@ -65,6 +70,7 @@ after(async () => {
   await __endPoolForTests();
   delete process.env.DATABASE_URL;
   delete process.env.PLAYNEX_DB_HARNESS;
+  if (ephemeralUrl) await dropEphemeralTestDatabase(ephemeralUrl);
 });
 
 function samplePayloads(id = "11111111-1111-4111-8111-111111111111") {

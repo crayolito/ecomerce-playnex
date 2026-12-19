@@ -1,6 +1,6 @@
 -- tabla: payment_method_credentials
 
--- generado de db/schema.sql (última migración 0041) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0042) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.payment_method_credentials (
     id uuid DEFAULT uuidv7() NOT NULL,

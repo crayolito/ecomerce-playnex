@@ -132,8 +132,7 @@ export async function handleBinancePayWebhook(
          OR ($2::text IS NOT NULL AND id::text = $2)
        )
      ORDER BY created_at DESC
-     LIMIT 1
-     FOR UPDATE`,
+     LIMIT 1`,
     [prepayId, merchantTradeNo],
   );
   const payment = paymentRes.rows[0];

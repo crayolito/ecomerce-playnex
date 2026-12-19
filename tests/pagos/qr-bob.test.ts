@@ -102,3 +102,63 @@ test(
     });
   },
 );
+
+test(
+  "admin QR sobre pedido expirado registra late_confirmed y responde ok con lateConfirmationId (sin 409)",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c: PoolClient) => {
+      await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'qr_bob'`);
+      const admin = await c.query<{ id: string }>(
+        `INSERT INTO users (email, password_hash, role) VALUES ($1,'x','admin') RETURNING id`,
+        [`qa-${randomUUID().slice(0, 8)}@ex.com`],
+      );
+      const adminId = admin.rows[0].id;
+      const hash = createHash("sha256").update(randomUUID()).digest();
+      const order = await c.query<{ id: string }>(
+        `INSERT INTO orders (
+           guest_email, buyer_type, access_token_hash, status,
+           currency, subtotal, discount_total, total, expires_at,
+           price_audience, fx_rate_to_bob
+         ) VALUES (
+           $1, 'guest', $2, 'pending_payment',
+           'BOB', 15, 0, 15, now() - interval '10 minutes',
+           'client', '6.960000'
+         ) RETURNING id`,
+        [`g-${randomUUID().slice(0, 8)}@ex.com`, hash],
+      );
+      const orderId = order.rows[0].id;
+      const pay = await c.query<{ id: string }>(
+        `INSERT INTO payments (
+           order_id, method_code, status, currency, amount_expected, amount_bob
+         ) VALUES ($1, 'qr_bob', 'pending', 'BOB', 15, 15) RETURNING id`,
+        [orderId],
+      );
+      const paymentId = pay.rows[0].id;
+
+      const result = await adminConfirmQrBobPayment(c, {
+        paymentId,
+        adminUserId: adminId,
+        ip: "127.0.0.1",
+      });
+      assert.equal(result.alreadyConfirmed, false);
+      assert.equal(result.outcome, "late_confirmed");
+      assert.ok(result.lateConfirmationId);
+
+      const payment = await c.query<{ status: string }>(
+        `SELECT status FROM payments WHERE id = $1`,
+        [paymentId],
+      );
+      assert.equal(payment.rows[0]?.status, "late_confirmed");
+      const jobs = await c.query(`SELECT 1 FROM jobs WHERE dedup_key = $1`, [`order.paid:${orderId}`]);
+      assert.equal(jobs.rowCount, 0);
+      const late = await c.query<{ status: string; reason: string }>(
+        `SELECT status, reason FROM payment_late_confirmations WHERE id = $1`,
+        [result.lateConfirmationId],
+      );
+      assert.equal(late.rows[0]?.status, "open");
+      assert.equal(late.rows[0]?.reason, "effective_expired");
+    });
+  },
+);

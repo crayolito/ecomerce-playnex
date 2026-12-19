@@ -37,7 +37,7 @@ after(async () => {
 });
 
 test(
-  "0035: up idempotente, índice parcial y down con guardias de evidencia/0030",
+  "0035: up idempotente, índice parcial y down con guardias de evidencia/0042",
   { skip: !available },
   async () => {
     const pool = await testPool();
@@ -74,24 +74,24 @@ test(
       assert.equal(idx.rowCount, 1);
       assert.match(idx.rows[0]!.indexdef, /WHERE \(correlation_id IS NOT NULL\)/);
 
-      // down con 0030 aplicada: dropea el índice, pero preserva la columna.
-      await client.query("SAVEPOINT sp_0030");
-      await client.query(`INSERT INTO schema_migrations (version) VALUES ('0030')`);
+      // down con 0042 (pago tardío) aplicada: dropea el índice, pero preserva la columna.
+      await client.query("SAVEPOINT sp_0042");
+      await client.query(`INSERT INTO schema_migrations (version) VALUES ('0042')`);
       await client.query(downSql);
-      const colWith0030 = await client.query(
+      const colWith0042 = await client.query(
         `SELECT 1 FROM information_schema.columns
           WHERE table_schema = $1 AND table_name = 'audit_log' AND column_name = 'correlation_id'`,
         [schema],
       );
-      assert.equal(colWith0030.rowCount, 1);
+      assert.equal(colWith0042.rowCount, 1);
       const idxDropped = await client.query(
         `SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND indexname = 'ix_audit_correlation'`,
         [schema],
       );
       assert.equal(idxDropped.rowCount, 0);
-      await client.query("ROLLBACK TO SAVEPOINT sp_0030");
+      await client.query("ROLLBACK TO SAVEPOINT sp_0042");
 
-      // down sin 0030 con fila correlacionada: aborta y preserva evidencia/columna.
+      // down sin 0042 con fila correlacionada: aborta y preserva evidencia/columna.
       await client.query(
         `INSERT INTO audit_log (actor_type, action, entity_type, correlation_id)
          VALUES ('system', 'test', 'order', 'corr-1')`,
@@ -114,7 +114,7 @@ test(
       );
       assert.equal(colAfterAbort.rowCount, 1);
 
-      // down limpio: sin 0030 y sin filas correlacionadas dropea columna e índice.
+      // down limpio: sin 0042 y sin filas correlacionadas dropea columna e índice.
       await client.query("DELETE FROM audit_log");
       await client.query(downSql);
       const colAfter = await client.query(
@@ -128,6 +128,8 @@ test(
         [schema],
       );
       assert.equal(idxAfter.rowCount, 0);
+      // 0042 pudo revertirse antes y soltar la columna: repetir el down no falla (42703).
+      await client.query(downSql);
     });
   },
 );

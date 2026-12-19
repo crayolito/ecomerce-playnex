@@ -91,9 +91,12 @@ export function AdminPendingQrPanel({ initial, count: initialCount }: PendingQrP
         setBusyId(null);
         return;
       }
-      const message = result.data.alreadyConfirmed
-        ? "El pago ya estaba confirmado."
-        : `Pago confirmado para el pedido ${payment.publicCode}.`;
+      const message =
+        result.data.outcome === "late_confirmed"
+          ? `Pago tardío registrado para conciliación (pedido ${payment.publicCode}).`
+          : result.data.alreadyConfirmed
+            ? "El pago ya estaba confirmado."
+            : `Pago confirmado para el pedido ${payment.publicCode}.`;
       setAnnouncement(message);
       toast.success(message);
       await loadPage();
@@ -153,7 +156,7 @@ export function AdminPendingQrPanel({ initial, count: initialCount }: PendingQrP
         meta: { card: "secondary", label: "Acción" },
         cell: ({ row }) => {
           const item = row.original;
-          const disabled = item.isExpired || isPending || busyId === item.paymentId;
+          const disabled = isPending || busyId === item.paymentId;
           return (
             <div className="flex flex-col items-start gap-1">
               <button
@@ -166,7 +169,7 @@ export function AdminPendingQrPanel({ initial, count: initialCount }: PendingQrP
                 {busyId === item.paymentId ? "Confirmando…" : "Confirmar pago"}
               </button>
               {item.isExpired ? (
-                <span className="text-xs text-muted">Vencido: ya no se puede confirmar desde acá.</span>
+                <span className="text-xs text-muted">Vencido: se registrará como pago tardío para conciliación.</span>
               ) : null}
             </div>
           );
@@ -232,7 +235,7 @@ export function AdminPendingQrPanel({ initial, count: initialCount }: PendingQrP
         title="Confirmar pago QR"
         description={
           target
-            ? `Vas a confirmar el pago del pedido ${target.publicCode} por ${formatAmount(target.amountExpected, target.currency)}. Esto marca el pedido como pagado y dispara la entrega; no se puede deshacer.`
+            ? `Vas a confirmar el pago del pedido ${target.publicCode} por ${formatAmount(target.amountExpected, target.currency)}. Si el pedido sigue siendo pagable se marca como pagado y dispara la entrega; si ya venció o no es pagable, el pago queda en “Pagos tardíos” para conciliación.`
             : ""
         }
         confirmLabel="Confirmar pago"

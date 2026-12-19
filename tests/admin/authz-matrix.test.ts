@@ -36,6 +36,7 @@ const AUTHZ_MATRIX: ReadonlySet<string> = new Set([
   "rollbackPaymentQrVersion",
   "listPaymentQrVersions",
   "listPendingQrPaymentsAction",
+  "listLatePaymentsAction", "resolveLatePaymentAction",
   "listOrdersAction",
   "getOrderAction",
   "clearOrderAttentionAction",

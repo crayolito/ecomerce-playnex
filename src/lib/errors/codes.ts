@@ -114,6 +114,9 @@ export const TEMPLATE_INVALID = "TEMPLATE_INVALID";
 export const SMTP_CONFIG_MISSING = "SMTP_CONFIG_MISSING";
 export const SMTP_SEND_FAILED = "SMTP_SEND_FAILED";
 
+// Pagos — conciliación de pagos tardíos (specs/pagos-pago-tardio)
+export const LATE_PAYMENT_ALREADY_RESOLVED = "LATE_PAYMENT_ALREADY_RESOLVED";
+
 // Admin — plantillas de correo (specs/plantillas-correo §2.6)
 export const TEMPLATE_CONFLICT = "TEMPLATE_CONFLICT";
 export const SMTP_NOT_CONFIGURED = "SMTP_NOT_CONFIGURED";
@@ -244,6 +247,7 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [SMTP_CONFIG_MISSING]: 500,
   [SMTP_SEND_FAILED]: 502,
   [TEMPLATE_CONFLICT]: 409,
+  [LATE_PAYMENT_ALREADY_RESOLVED]: 409,
   [SMTP_NOT_CONFIGURED]: 503,
   [TOKEN_INVALID]: 422,
   [PASSWORD_POLICY_VIOLATION]: 422,
@@ -387,6 +391,7 @@ const DEFAULT_TITLES: Record<string, string> = {
   [SMTP_CONFIG_MISSING]: "Correo transaccional sin configurar",
   [SMTP_SEND_FAILED]: "No se pudo enviar el correo",
   [TEMPLATE_CONFLICT]: "Otra persona guardó cambios en esta plantilla",
+  [LATE_PAYMENT_ALREADY_RESOLVED]: "El pago tardío ya fue resuelto",
   [SMTP_NOT_CONFIGURED]: "El envío de correo no está configurado",
   [TOKEN_INVALID]: "Enlace inválido o vencido",
   [PASSWORD_POLICY_VIOLATION]: "Contraseña fuera de política",

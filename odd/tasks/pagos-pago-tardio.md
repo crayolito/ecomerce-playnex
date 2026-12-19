@@ -4,7 +4,7 @@ Objetivo: ningún pago confirmado se pierde en silencio — registrar la confirm
 
 Origen: specs/pagos-pago-tardio/spec.md (sello dev 2026-12-14 sha256:ce4fe8c82766), movida a docs/specs-historico/pagos-pago-tardio/ en la migración SDD→ODD. Criterios, decisiones D1-D5, contrato, migración propuesta y deuda copiados textuales.
 
-Paths: db/migrations/*_pagos_pago_tardio.sql, .cursor/skills/database/schema/schema.sql, .cursor/skills/database/schema/notes.md, db/schema.sql, src/features/payments/**, src/features/checkout/**, src/features/admin/**, src/app/(admin)/admin/**, src/app/api/webhooks/**, src/app/api/cron/**, src/lib/errors/codes.ts, tests/pagos/**, tests/admin/**, tests/checkout/**, scripts/run-pagos-tests.mjs, scripts/run-admin-tests.mjs
+Paths: db/migrations/*_pagos_pago_tardio.sql, db/migrations/0035_hardening_observabilidad.sql, .cursor/skills/database/schema/schema.sql, .cursor/skills/database/schema/notes.md, db/schema.sql, src/features/payments/**, src/features/checkout/**, src/features/admin/**, src/app/(admin)/admin/**, src/app/api/webhooks/**, src/app/api/cron/**, src/lib/errors/codes.ts, tests/pagos/**, tests/admin/**, tests/checkout/**, tests/observabilidad/db/audit-migration-0035.test.ts, scripts/run-pagos-tests.mjs, scripts/run-admin-tests.mjs
 Estado: abierta
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-15 sha256:4dbdd8598734 (sellado por agente; dev dijo: "Apruebo ambos documentos")
@@ -409,16 +409,56 @@ Todas corren sobre PostgreSQL real `playnex_spectardio_test` (`DATABASE_URL_TEST
 
 ## Tasks
 
-- T1 (S1) inline pendiente — AC-LP-01..04, AC-LP-08: predicado de pagabilidad puro y confirmación tardía que registra en vez de rechazar; orden de locks serializado.
-- T2 (S2) inline pendiente — AC-LP-05, AC-LP-16: auditoría de confirmación tardía con correlación y allowlist; logging de eventos.
-- T3 (S3) inline pendiente — AC-LP-06: idempotencia y replay de confirmación tardía.
-- T4 (S4) inline pendiente — AC-LP-07: cubrir QR manual, Binance webhook/poll y wallet con el mismo camino.
-- T5 (S5) inline pendiente — AC-LP-09, AC-LP-10: concurrencia confirmación vs expireOrder y recovery de fallo parcial (BD real, nivel 3).
-- T6 (S6) inline pendiente — AC-LP-11: migración, constraints e índices (diseño en Specs → migración propuesta).
-- T7 (S7) inline pendiente — AC-LP-12..14: cola admin de pagos tardíos (visible, FIFO, resolución con máquina de estados y auditoría).
-- T8 (S8) inline pendiente — AC-LP-15, AC-LP-17: no regresión del flujo normal y mutation del módulo crítico.
+- T1 (S1) inline hecho (cd00cd1) — AC-LP-01..04, AC-LP-08: predicado de pagabilidad puro y confirmación tardía que registra en vez de rechazar; orden de locks serializado. Evidencia: `late-payment-policy.ts`, `confirm-payment.ts`, `expire-order.ts`, tests de policy/late/concurrency verdes.
+- T2 (S2) inline hecho (cd00cd1) — AC-LP-05, AC-LP-16: auditoría de confirmación tardía con correlación y allowlist; logging de eventos. Evidencia: audit `payments.late_confirmation.recorded` y allowlist verificados en `late-payment.test.ts`/`late-payments.test.ts`.
+- T3 (S3) inline hecho (cd00cd1) — AC-LP-06: idempotencia y replay de confirmación tardía. Evidencia: replay devuelve mismo `lateConfirmationId` sin duplicar caso/audit/job.
+- T4 (S4) inline hecho (cd00cd1) — AC-LP-07: cubrir QR manual, Binance webhook/poll y wallet con el mismo camino. Evidencia: tests qr-bob, binance-apply-query, binance-poll, binance-late, admin qr-confirm.
+- T5 (S5) inline hecho (cd00cd1) — AC-LP-09, AC-LP-10: concurrencia confirmación vs expireOrder y recovery de fallo parcial (BD real, nivel 3). Evidencia: `late-payment-concurrency.test.ts` (locks reales, Promise.all, sin 40P01) y fallos inyectados con rollback.
+- T6 (S6) inline hecho (cd00cd1) — AC-LP-11: migración, constraints e índices (diseño en Specs → migración propuesta). Evidencia: `0042_pagos_pago_tardio.sql` (renumerada desde `0030` al mergear con main), `late-payment-migration.test.ts`, `test:migrations` verde, snapshot `db/schema.sql` + índice regenerado.
+- T7 (S7) inline hecho (cd00cd1) — AC-LP-12..14: cola admin de pagos tardíos (visible, FIFO, resolución con máquina de estados y auditoría). Evidencia: `late-payments.ts` data/application/actions, panel en `/admin/pedidos`, tests `late-payments.test.ts`/`late-payments-panel.test.ts`/matriz authz.
+- T8 (S8) inline hecho (cd00cd1) — AC-LP-15, AC-LP-17: no regresión del flujo normal y mutation del módulo crítico. Evidencia: `late-payment-regression.test.ts`, suites verdes en recibo, `mutation:pagos` 97.31% global y `late-payment-policy.ts` 30 killed / 0 survived.
 ## Log
 
 - L1: pedido original no registrado (Engram sin prompts; primera mención: specs/pagos-pago-tardio/spec.md, exploración por el hueco de dinero descubierto en checkout-reanudar R5).
 - L2: migración SDD→ODD (ronda 7): spec original movida a docs/specs-historico/pagos-pago-tardio/spec.md (sello dev 2026-12-14 sha256:ce4fe8c82766). Este documento la sucede; criterios y decisiones D1-D5 textuales.
 - L3: sin código en main: la spec está integrada como documentos, el apply nunca corrió. Es bloqueante para vender con dinero real (D-LATE-PAYMENT de checkout-reanudar).
+- L4 (2026-12-15): apply T1–T6 reanudado tras aprobación de Specs. Implementados `classifyOrderForConfirmation` puro con reloj inyectable, `confirmPayment` con resultado `late_confirmed`, auditoría correlacionada con allowlist, replay idempotente, cobertura de QR/Binance webhook+poll/wallet, locks `orders → payments → late/wallets` y `expireOrder` con `orders FOR UPDATE`, recovery por rollback y migración `0030_pagos_pago_tardio.sql` con guardia down. Risk: item 1 (migración/datos), item 2 (authz admin/rate limit), item 3 (contratos `ConfirmPaymentResult`/`ApplyBinanceQueryResult`/audit), item 4 (locks/concurrencia); verificación: suites pagos/checkout/admin contra PG real, tests de concurrencia/migración y recibo.
+- L5 (2026-12-15): T7 implementado: cola admin FIFO keyset `(created_at ASC, id ASC)` con allowlist estricta, acciones `listLatePaymentsAction`/`resolveLatePaymentAction`, resolución terminal validada, rate limit 60/h propio, auditoría doble en TX, `LATE_PAYMENT_ALREADY_RESOLVED` 409 y panel “Pagos tardíos” en `/admin/pedidos` con modal de descarte; matriz authz actualizada. Ajustes de robustez: limpieza transaccional aislada para casos abiertos residuales de corridas previas en tests admin, wrapper transaccional en poll Binance y esquema temporal para test down de migración. Risk: item 2 (authz/acciones admin), item 3 (DTOs/auditoría/UI); verificación: `tests/admin/late-payments.test.ts`, `late-payments-panel.test.ts`, `authz-matrix.test.ts`.
+- L6 (2026-12-15): T8 cerrado: `late-payment-regression.test.ts` cubre flujo pagable normal; `mutation:pagos` ampliado con `late-payment-policy.ts` y su test runner. Resultado observado `reports/mutation/pagos.json` (2026-12-15 16:37): `late-payment-policy.ts` 30 Killed / 0 Survived (12 Ignored); global 181/(181+5) = 97.31% (176 Killed + 5 Timeout / 186); sobrevivientes preexistentes en `amount-match.ts` (1) y `money.ts` (4), justificados como deuda ajena al path nuevo. Snapshot `db/schema.sql` actualizado con migración 0030 e índice de esquema regenerado/verificado con `schema-index --check`. Risk: item 6 cubierto (mutación/tests); sin cambios de producción en T8.
+- L7 (2026-12-15): recibo SDD final: `PLAYNEX_TEST_DB=playnex_spectardio_admin_test NEXT_PUBLIC_APP_URL=https://playnexstore.com npm run sdd:verify` exit 0, tree `09a8aec3018c3398f0b21f45928112cd209844b0` (commit `cd00cd1` coincide con ese tree). Antes del recibo final se corrigieron dos errores de typecheck destapados por el primer verify (`export type { LatePaymentQueueRow }` sin import y narrowing de unión en test de concurrencia) y la contaminación de la cola admin por casos abiertos acumulados en la BD de tests (aislamiento por helper dentro de la TX con rollback). La guía de 400 líneas se superó (4076 líneas stageadas; 3932 en el commit) porque la solución correcta abarca 18 ACs con migración, máquina de estados, cola admin UI, tests de concurrencia/recovery, snapshot de esquema e índice regenerado; no se partió artificialmente. Suites finales: pagos 222/222, admin 294/294, checkout 178/178, storefront 171 pass/6 skip, tests:pg/migrations/catálogo/resto verdes; build/typecheck/lint/arch/unit verdes.
+
+=== RECIBO SDD ===
+tree 09a8aec3018c3398f0b21f45928112cd209844b0
+head 7773866ace0ab1a91258479ee0b0dfb46e0adb57
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+escrito /root/proyectos/ecommerce/.sdd/receipt.json
+==================
+
+- L8 (2026-12-15): verificación final por AC: AC-LP-01..17 ✅ contra recibo/suites anteriores; seguridad revisada (allowlist DTO, authz 401/403, rate limit 429 + eventos, input estricto, SQL parametrizado, sin PII/secretos en audit); frontend revisado (panel con semántica, modal accesible, acciones deshabilitadas durante submit, tokens existentes, sin cálculo de montos en cliente); contrato de errores con `LATE_PAYMENT_ALREADY_RESOLVED` 409 y catálogo; migración reversible con guardia anti-destrucción y snapshot canónico actualizado. Estado: cerrada. Próximo paso: revisión/PR humano (no se pushea ni mergea por iniciativa). 📚 Referencias cargadas: verificacion/SKILL.md, constitution-fases.mdc, constitution-codigo.mdc, mutation-testing/SKILL.md, database/SKILL.md.
+
+- L9 (2026-12-19): integración en main tras F1–F8. La rama se basó en `7773866` (15-dic) y main avanzó con la hoja de ruta; al mergear se resolvieron los conflictos de `src/app/(admin)/admin/pedidos/page.tsx` (se conserva la lista unificada con filtros de F6 y se monta el panel de pagos tardíos en Suspense; la cola «Pagos por confirmar» permanece en `/admin/configuracion/pagos`), `src/features/payments/lib/qr-bob.ts` (flujo `late_confirmed` + `correlation_id` en audit) y el documento ODD. La migración `0030_pagos_pago_tardio.sql` se renumeró a `0042_pagos_pago_tardio.sql` porque main ya ocupa 0030–0041; su `up` es idempotente con `audit_log.correlation_id` de 0035. El `down` de `0035_hardening_observabilidad.sql` se ajustó a la versión renumerada `0042` y tolera que `0042` ya haya soltado la columna (fallaba el ciclo completo de downs en BD efímera con `42703`); se actualizó `tests/observabilidad/db/audit-migration-0035.test.ts` a la guardia 0042 con el caso de columna ya ausente, y se verificó bajando todas las migraciones hasta 0025 y re-aplicando con bootstrap. `db/schema.sql` y `.cursor/skills/database/schema/**` se regeneraron con dbmate dump + schema-index desde la BD local de tests. `tests/paginas/content-actions.test.ts` pasó a usar una base efímera propia: creaba páginas y versiones append-only que no se pueden borrar y acumulaban filas en la BD compartida hasta romper `U-12 listContentPages` (paginación exacta); se recrearon las bases locales de test `playnex_s1_test` y `playnex_int14_test` para descartar esas filas residuales de tests previos (datos solo de test). Verificación: typecheck, test:migrations, test:paginas 169/169 sin residuos (content_pages = 2 legales), test:pagos 222/222, test:admin-suite 369/369, test:checkout 179/179 y recibo SDD sensible completo antes del commit del merge. Sin backups ni cambios de producción.

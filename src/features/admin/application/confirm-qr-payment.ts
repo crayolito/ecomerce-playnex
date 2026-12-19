@@ -18,6 +18,8 @@ export type ConfirmQrPaymentDTO = {
   paymentId: string;
   orderId: string;
   alreadyConfirmed: boolean;
+  outcome: "confirmed" | "late_confirmed";
+  lateConfirmationId: string | null;
 };
 
 /**
@@ -58,8 +60,13 @@ export function confirmQrBobPayment(
       return {
         entityId: result.paymentId,
         before: null,
-        // Allowlist: ids y bandera, sin email, monto ni payload del QR.
-        after: { orderId: result.orderId, alreadyConfirmed: result.alreadyConfirmed },
+        // Allowlist: ids, bandera y outcome, sin email, monto ni payload del QR.
+        after: {
+          orderId: result.orderId,
+          alreadyConfirmed: result.alreadyConfirmed,
+          outcome: result.outcome,
+          lateConfirmationId: result.lateConfirmationId,
+        },
         data: result,
       };
     },
