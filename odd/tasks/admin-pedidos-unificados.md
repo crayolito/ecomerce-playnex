@@ -26,3 +26,37 @@ Aprobado por dev: 2026-12-19 sha256:3c6d02445195 (sellado por agente; dev dijo: 
 - L1 (2026-12-18): Pedido aprobado por el dev: «ok esta todo claro haremos un plan veremo si podemos trabjar mas rapido en paralelo con agente y terminar rapdio lo que veas prudente para lanzarlo y avanzar rapdio correctamente eso si no se te olvide cumplir .cursor a loq ue correspon no te pido que se rompan las cosas si algun flijo eta comproveonn en lo que toque tomarlo enunc para que no se rompa cositas asi» y «Implement the plan as specified». Plan Ola 2 / F6 aprobado (ver S1–S5).
 
 - L2 (2026-12-19): T1 y T2 implementados. Backend: `OrderListFilters.delivery` (`manual_pending` exige `manual_chat` en `awaiting_manual`; `failed` exige `failed` en cualquier tipo; ambos sobre pedidos vivos), `delivery` en `listOrders`/`listOrdersAction` con allowlist Zod 422; `listAdminDeliveryItemsByOrderIds` agrupa ítems operativos por pedido con flags allowlisted sin `failure_reason`; `OrderRowDTO.deliveryItems`. UI/rutas: `AdminOrdersTable` con filtro «Entrega», columna «Entrega» con ítems/acciones directas (`AdminDeliveryActions` extraído en `admin-entregas-view.tsx`, reutiliza `deliverManualItemAction`/retry/release y el drawer de credenciales), filtros iniciales desde URL; `/admin/pedidos` parsea `searchParams` server-side; `/admin/entregas-manuales` conserva authz/log y redirige con `buildLegacyEntregasRedirectUrl` (`delivery=manual_pending` por defecto); enlace de `admin-config-ownership.tsx` actualizado. RED observado antes de implementar (módulo helper ausente en UI y filtro `delivery` rechazado/`deliveryItems` undefined en PG). GREEN: `orders-delivery-filter-pg.test.ts` 4/4, `orders-unified-ui.test.ts` 3/3, regresión focal `orders-list`, `orders-list-filters`, `entrega/integration` 29/29; `typecheck` y `lint` (0 errores) verdes. `Risk: none` (listado admin/UI y query aditiva; authz, mutaciones y esquema reutilizados sin cambios).
+
+- L3 (2026-12-19): Verificación SDD de la unidad: `env -u NODE_ENV -u CLOUDINARY_CLOUD_NAME NEXT_PUBLIC_APP_URL=https://playnexstore.com PLAYNEX_TEST_DB=playnex_f6_verify_test NODE_OPTIONS="--require /tmp/node-flush-exit.cjs" npm run sdd:verify` → exit 0, 27/27 gates, `sensible: true`, árbol `11dde158ae9be4e46fba2c0b771fe3b7998b76d4`. Commit de unidad `22e84dc` (T1–T2, 1453 líneas stageadas adiciones+deletas incluyendo tests; no se partió porque backend de filtros/DTO y su consumo en la tabla unificada son un único comportamiento cohesivo y comparten contrato/tests). Recibo:
+
+=== RECIBO SDD ===
+tree 11dde158ae9be4e46fba2c0b771fe3b7998b76d4
+head 5d4e41dc3f1a78ae9e9997be7ad3d4f934f6b803
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
+==================
