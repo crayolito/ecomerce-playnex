@@ -3,12 +3,12 @@ import { redirect } from "next/navigation";
 import { listOrders } from "@/features/admin/application/list-orders";
 import { ConfigAlert } from "@/features/admin/components/admin-config-cards";
 import { AdminOrdersTable } from "@/features/admin/components/admin-orders-table";
-import { AdminEntregasView } from "@/features/admin/components/admin-entregas-view";
 import { adminDeps } from "@/features/admin/data/admin-runtime";
 import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
-import { listAdminDeliveryQueue } from "@/features/entrega/data/admin-queue";
-import { getManualAlertMinutes } from "@/features/entrega/data/settings";
-import { getPool } from "@/lib/db/pool";
+import {
+  parseOrdersSearchParams,
+  type RawOrdersSearchParams,
+} from "@/features/admin/lib/orders-search-params";
 import { defaultTitleForCode } from "@/lib/errors/codes";
 import { getSession } from "@/lib/session/get-session";
 
@@ -27,17 +27,9 @@ function OrdersFallback() {
   );
 }
 
-function EntregasFallback() {
-  return (
-    <section aria-busy="true" aria-label="Cargando entregas manuales" className="space-y-4 rounded-xl bg-surface p-4 shadow-elevate-sm sm:p-5">
-      <div className="h-6 w-56 animate-pulse rounded-lg bg-bg" />
-      <div className="h-24 animate-pulse rounded-lg bg-bg" />
-    </section>
-  );
-}
-
-async function OrdersData() {
-  const result = await listOrders(adminDeps());
+async function OrdersData({ searchParams }: { searchParams: Promise<RawOrdersSearchParams> }) {
+  const initialFilters = parseOrdersSearchParams(await searchParams);
+  const result = await listOrders(adminDeps(), initialFilters);
   if (!result.ok) {
     return (
       <ConfigAlert tone="error">
@@ -45,31 +37,21 @@ async function OrdersData() {
       </ConfigAlert>
     );
   }
-  return <AdminOrdersTable initial={result.data} />;
-}
-
-async function EntregasData() {
-  const pool = getPool();
-  const [rows, alertMinutes] = await Promise.all([
-    listAdminDeliveryQueue(pool),
-    getManualAlertMinutes(pool),
-  ]);
-  return (
-    <AdminEntregasView
-      rows={rows}
-      alertMinutes={alertMinutes}
-      asOfDateTime={new Date().toISOString()}
-    />
-  );
+  return <AdminOrdersTable initial={result.data} initialFilters={initialFilters} />;
 }
 
 /**
  * `/admin/pedidos` (AC-ORD-1..3). Authz en servidor como defensa en profundidad
- * sobre el layout: sin sesión `/login`, rol no-admin `/`. La tabla de pedidos y
- * las entregas manuales integradas leen datos reales. La cola «Pagos por
+ * sobre el layout: sin sesión `/login`, rol no-admin `/`. Única lista de pedidos
+ * con filtros, cola de entrega manual y fallos de fulfillment con acciones
+ * directas; `/admin/entregas-manuales` redirige acá. La cola «Pagos por
  * confirmar» vive en `/admin/configuracion/pagos`.
  */
-export default async function AdminPedidosPage() {
+export default async function AdminPedidosPage({
+  searchParams,
+}: {
+  searchParams: Promise<RawOrdersSearchParams>;
+}) {
   const session = await getSession();
   if (!session) redirect("/login");
   if (session.role !== "admin") redirect("/");
@@ -79,14 +61,11 @@ export default async function AdminPedidosPage() {
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">Pedidos</h1>
         <p className="text-sm text-muted">
-          Listado de pedidos con filtros y entregas manuales integradas.
+          Listado único de pedidos con filtros, entregas manuales y fallos de fulfillment.
         </p>
       </header>
       <Suspense fallback={<OrdersFallback />}>
-        <OrdersData />
-      </Suspense>
-      <Suspense fallback={<EntregasFallback />}>
-        <EntregasData />
+        <OrdersData searchParams={searchParams} />
       </Suspense>
     </div>
   );

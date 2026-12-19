@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import {
+  buildLegacyEntregasRedirectUrl,
+  parseOrdersSearchParams,
+} from "../../src/features/admin/lib/orders-search-params.ts";
+
+const productId = "11111111-1111-4111-8111-111111111111";
+
+test("S1/S4: parsea filtros válidos de la URL y descarta valores inválidos o arrays", () => {
+  const parsed = parseOrdersSearchParams({
+    delivery: "manual_pending",
+    status: "paid",
+    email: "cliente@ejemplo.test",
+    currency: "USD",
+    buyerType: "guest",
+    origin: "admin",
+    provider: "vemper",
+    productId,
+    needsAttention: "1",
+    junk: "x",
+  });
+  assert.deepEqual(parsed, {
+    delivery: "manual_pending",
+    status: "paid",
+    email: "cliente@ejemplo.test",
+    currency: "USD",
+    buyerType: "guest",
+    origin: "admin",
+    provider: "vemper",
+    productId,
+    needsAttention: true,
+  });
+
+  assert.deepEqual(
+    parseOrdersSearchParams({
+      delivery: "otro",
+      status: "otro",
+      email: "no-es-email",
+      currency: "EUR",
+      buyerType: "mayorista",
+      origin: "otro",
+      productId: "no-uuid",
+      needsAttention: "0",
+    }),
+    { needsAttention: false },
+  );
+  assert.deepEqual(parseOrdersSearchParams({ delivery: ["failed", "manual_pending"] }), {});
+});
+
+test("S1: /entregas-manuales redirige a /admin/pedidos preservando filtros útiles y agregando delivery", () => {
+  const defaults = new URL(buildLegacyEntregasRedirectUrl({}), "https://playnex.test");
+  assert.equal(defaults.pathname, "/admin/pedidos");
+  assert.equal(defaults.searchParams.get("delivery"), "manual_pending");
+  assert.equal(defaults.searchParams.size, 1);
+
+  const failed = new URL(buildLegacyEntregasRedirectUrl({ delivery: "failed" }), "https://playnex.test");
+  assert.equal(failed.searchParams.get("delivery"), "failed");
+
+  const preserved = new URL(
+    buildLegacyEntregasRedirectUrl({
+      status: "paid",
+      email: "cliente@ejemplo.test",
+      currency: "BOB",
+      buyerType: "customer",
+      origin: "storefront",
+      provider: "zonamovie",
+      productId,
+      needsAttention: "1",
+      foo: "bar",
+      delivery: "invalido",
+    }),
+    "https://playnex.test",
+  );
+  assert.equal(preserved.pathname, "/admin/pedidos");
+  assert.equal(preserved.searchParams.get("delivery"), "manual_pending");
+  assert.equal(preserved.searchParams.get("status"), "paid");
+  assert.equal(preserved.searchParams.get("email"), "cliente@ejemplo.test");
+  assert.equal(preserved.searchParams.get("currency"), "BOB");
+  assert.equal(preserved.searchParams.get("buyerType"), "customer");
+  assert.equal(preserved.searchParams.get("origin"), "storefront");
+  assert.equal(preserved.searchParams.get("provider"), "zonamovie");
+  assert.equal(preserved.searchParams.get("productId"), productId);
+  assert.equal(preserved.searchParams.get("needsAttention"), "1");
+  assert.equal(preserved.searchParams.has("foo"), false);
+});
+
+test("S1/S3/S4: UI unificada con filtro de entrega, acciones directas y ruta vieja redirigida", () => {
+  const pedidosPage = readFileSync("src/app/(admin)/admin/pedidos/page.tsx", "utf8");
+  assert.equal(pedidosPage.includes("AdminEntregasView"), false);
+  assert.equal(pedidosPage.includes("listAdminDeliveryQueue"), false);
+  assert.equal(pedidosPage.includes("admin-entregas"), false);
+  assert.match(pedidosPage, /parseOrdersSearchParams/);
+  assert.match(pedidosPage, /initialFilters/);
+  assert.match(pedidosPage, /listOrders\(adminDeps\(\),/);
+
+  const entregasPage = readFileSync("src/app/(admin)/admin/entregas-manuales/page.tsx", "utf8");
+  assert.equal(entregasPage.includes("AdminEntregasView"), false);
+  assert.equal(entregasPage.includes("listAdminDeliveryQueue"), false);
+  assert.match(entregasPage, /buildLegacyEntregasRedirectUrl/);
+  assert.match(entregasPage, /redirect\(/);
+
+  const ownership = readFileSync("src/features/admin/components/admin-config-ownership.tsx", "utf8");
+  assert.match(ownership, /href:\s*"\/admin\/pedidos\?delivery=manual_pending"/);
+  assert.equal(ownership.includes('href: "/admin/entregas-manuales"'), false);
+
+  const table = readFileSync("src/features/admin/components/admin-orders-table.tsx", "utf8");
+  assert.match(table, /initialFilters/);
+  assert.match(table, /deliveryItems/);
+  assert.match(table, /value="manual_pending"/);
+  assert.match(table, /value="failed"/);
+  assert.match(table, /Pendiente de entrega manual/);
+  assert.match(table, /Entrega fallida/);
+  assert.match(table, /Entrega<\/th>/);
+  assert.equal(table.includes("admin-entregas-table"), false);
+  assert.match(table, /AdminDeliveryActions/);
+
+  const deliveryUi = readFileSync("src/features/admin/components/admin-entregas-view.tsx", "utf8");
+  assert.match(deliveryUi, /deliverManualItemAction/);
+  assert.match(deliveryUi, /retryFailedItemAction/);
+  assert.match(deliveryUi, /releaseFailedItemStockAction/);
+  assert.match(deliveryUi, /admin-entrega-drawer/);
+  assert.match(deliveryUi, /Exportar|export function AdminDeliveryActions/);
+});

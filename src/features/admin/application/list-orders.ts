@@ -5,7 +5,8 @@ import {
   type ActionResult,
   type AdminDeps,
 } from "../data/admin-mutation";
-import { countOrders, readOrders, type OrderCursor, type OrderListFilters } from "../data/orders";
+import { countOrders, readOrders, type OrderCursor, type OrderDeliveryFilter, type OrderListFilters } from "../data/orders";
+import { listAdminDeliveryItemsByOrderIds, type AdminOrderDeliveryItem } from "../../entrega/data/admin-queue";
 import { maskEmail } from "../../../lib/pii/mask-email";
 
 /** `orders.status` (CHECK del schema). El enum vive acá y en la UI, no en la query. */
@@ -26,6 +27,9 @@ export type OrderOrigin = (typeof ORDER_ORIGINS)[number];
 export const ORDER_BUYER_TYPES = ["guest", "customer", "reseller"] as const;
 export type OrderBuyerType = (typeof ORDER_BUYER_TYPES)[number];
 
+export const ORDER_DELIVERY_FILTERS = ["manual_pending", "failed"] as const satisfies readonly OrderDeliveryFilter[];
+export type { OrderDeliveryFilter };
+
 /** Allowlist design §8: sin email crudo, sin contenido, sin `access_token_hash`. */
 export type OrderRowDTO = {
   id: string;
@@ -38,6 +42,8 @@ export type OrderRowDTO = {
   clientLabel: string;
   origin: OrderOrigin;
   buyerType: OrderBuyerType;
+  /** Ítems awaiting_manual/failed de pedidos vivos, allowlisted sin motivo interno. */
+  deliveryItems: AdminOrderDeliveryItem[];
 };
 
 export type OrderListDTO = {
@@ -56,6 +62,7 @@ const inputSchema = z.strictObject({
   provider: z.string().min(1).max(64).optional(),
   /** UUID de producto o variante para el EXISTS de ítems. */
   productId: z.uuid().optional(),
+  delivery: z.enum(ORDER_DELIVERY_FILTERS).optional(),
   cursor: z.string().max(120).optional(),
   limit: z.number().int().min(1).max(50).default(20),
 });
@@ -69,6 +76,7 @@ type ListInput = {
   origin?: OrderOrigin;
   provider?: string;
   productId?: string;
+  delivery?: OrderDeliveryFilter;
   cursor?: string;
   limit?: number;
 };
@@ -101,6 +109,7 @@ function toFilters(input: z.output<typeof inputSchema>): OrderListFilters {
     origin: input.origin ?? null,
     provider: input.provider ?? null,
     productId: input.productId ?? null,
+    delivery: input.delivery ?? null,
   };
 }
 
@@ -122,6 +131,10 @@ export async function listOrders(
     const filters = toFilters(parsed.data);
     const cursor = parsed.data.cursor ? decodeCursor(parsed.data.cursor) : undefined;
     const page = await readOrders(db, { filters, cursor, limit: parsed.data.limit });
+    const deliveryItemsByOrder = await listAdminDeliveryItemsByOrderIds(
+      db,
+      page.items.map((row) => row.id),
+    );
     const items: OrderRowDTO[] = page.items.map((row) => ({
       id: row.id,
       publicCode: row.publicCode,
@@ -138,6 +151,7 @@ export async function listOrders(
         : "Sin contacto",
       origin: row.origin as OrderOrigin,
       buyerType: row.buyerType as OrderBuyerType,
+      deliveryItems: deliveryItemsByOrder.get(row.id) ?? [],
     }));
     return {
       items,
