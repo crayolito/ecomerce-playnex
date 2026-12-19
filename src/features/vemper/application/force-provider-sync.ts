@@ -23,6 +23,7 @@ import {
   FORCED_SYNC_RATE_WINDOW_MS,
 } from "../domain/sync-schedule";
 import { runProviderSync, type SyncResult } from "./sync-catalog";
+import { ingestProviderImages } from "./provider-image-ingestion";
 
 /**
  * Botón "Sincronizar ahora" (AC-SYNC-3).
@@ -105,6 +106,7 @@ export async function forceProviderSync(
     forced: true,
     requestedBy: state.requestedBy,
     now: () => new Date(),
+    imageIngestor: ingestProviderImages,
   });
 
   return {

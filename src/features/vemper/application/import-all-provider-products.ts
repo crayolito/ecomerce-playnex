@@ -23,6 +23,7 @@ import {
   uniqueCategorySlug,
 } from "../data/provider-import-all";
 import { listProviderCategories } from "../data/provider-categories";
+import { associateProviderProductImages } from "../data/provider-images";
 import {
   categorySlugBase,
   decideBulkImport,
@@ -108,6 +109,7 @@ export async function importAllProviderProducts(
       };
       /** Grupos ya resueltos en esta corrida: `groupKey` → `productId` (null = no había producto). */
       const resolvedGroups = new Map<string, string>();
+      const importedProviderVariantIds: string[] = [];
       /** Categorías locales resueltas por `externalId` (o fallback del proveedor) en esta corrida. */
       const localCategoryByExternalId = new Map<string, string>();
 
@@ -181,6 +183,7 @@ export async function importAllProviderProducts(
             marginPct,
             isEnabled: bulkVariantEnabled(productExists),
           });
+          importedProviderVariantIds.push(item.id);
           await client.query("RELEASE SAVEPOINT provider_import_all_item");
           if (productExists) result.variantsExisting += 1;
           else result.variantsCreated += 1;
@@ -190,6 +193,7 @@ export async function importAllProviderProducts(
         }
       }
 
+      await associateProviderProductImages(client, input.provider, importedProviderVariantIds);
       result.costsUpdated = await propagateMirrorCosts(client, input.provider);
 
       return {

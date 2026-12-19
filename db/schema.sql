@@ -1100,7 +1100,8 @@ CREATE TABLE public.product_images (
     format text,
     is_cover boolean DEFAULT false NOT NULL,
     "position" integer DEFAULT 0 NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    provider_product_image_id uuid
 );
 
 
@@ -1281,6 +1282,33 @@ CREATE TABLE public.provider_orders (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT provider_orders_attempt_no_check CHECK ((attempt_no > 0)),
     CONSTRAINT provider_orders_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'completed'::text, 'failed'::text, 'unknown'::text, 'requires_action'::text])))
+);
+
+
+--
+-- Name: provider_product_images; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.provider_product_images (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    provider text NOT NULL,
+    external_product_id text NOT NULL,
+    image_key text NOT NULL,
+    source_url text NOT NULL,
+    image_hash text,
+    image_public_id text,
+    version integer,
+    width integer,
+    height integer,
+    format text,
+    last_attempt_at timestamp with time zone,
+    retry_after timestamp with time zone,
+    last_error text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT provider_product_images_hash_format CHECK (((image_hash IS NULL) OR (image_hash ~ '^[0-9a-f]{64}$'::text))),
+    CONSTRAINT provider_product_images_image_key_check CHECK ((image_key = ANY (ARRAY['square'::text, 'rectangular'::text, 'smallSquare'::text]))),
+    CONSTRAINT provider_product_images_public_id_requires_hash CHECK (((image_public_id IS NULL) OR (image_hash IS NOT NULL)))
 );
 
 
@@ -2155,6 +2183,22 @@ ALTER TABLE ONLY public.provider_orders
 
 
 --
+-- Name: provider_product_images provider_product_images_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_product_images
+    ADD CONSTRAINT provider_product_images_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: provider_product_images provider_product_images_provider_product_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_product_images
+    ADD CONSTRAINT provider_product_images_provider_product_key UNIQUE (provider, external_product_id, image_key);
+
+
+--
 -- Name: provider_requests provider_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2742,6 +2786,20 @@ CREATE INDEX ix_provider_orders_work ON public.provider_orders USING btree (prov
 
 
 --
+-- Name: ix_provider_product_images_hash; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_product_images_hash ON public.provider_product_images USING btree (provider, image_hash) WHERE ((image_hash IS NOT NULL) AND (image_public_id IS NOT NULL));
+
+
+--
+-- Name: ix_provider_product_images_pending; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_product_images_pending ON public.provider_product_images USING btree (provider, retry_after, last_attempt_at) WHERE (image_public_id IS NULL);
+
+
+--
 -- Name: ix_provider_requests_time; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3047,6 +3105,13 @@ CREATE UNIQUE INDEX uq_payments_provider_ref ON public.payments USING btree (met
 --
 
 CREATE UNIQUE INDEX uq_product_images_one_cover ON public.product_images USING btree (product_id) WHERE is_cover;
+
+
+--
+-- Name: uq_product_images_provider_source; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_product_images_provider_source ON public.product_images USING btree (product_id, provider_product_image_id) WHERE (provider_product_image_id IS NOT NULL);
 
 
 --
@@ -3688,6 +3753,14 @@ ALTER TABLE ONLY public.product_images
 
 
 --
+-- Name: product_images product_images_provider_product_image_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_images
+    ADD CONSTRAINT product_images_provider_product_image_fkey FOREIGN KEY (provider_product_image_id) REFERENCES public.provider_product_images(id);
+
+
+--
 -- Name: product_variants product_variants_product_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4015,4 +4088,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0036'),
     ('0037'),
     ('0038'),
-    ('0039');
+    ('0039'),
+    ('0040');

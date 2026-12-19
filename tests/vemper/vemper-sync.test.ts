@@ -398,6 +398,52 @@ test("producto desaparecido del catálogo: missing_since marcado, no borrado", {
   }
 });
 
+test("sync invokes provider image ingestion only after the mirror commit", { skip: !hasDb }, async () => {
+  const provider = newProvider();
+  const externalProductId = `product-${randomUUID()}`;
+  const c = await db();
+  let ingestionCalled = false;
+  let receivedBudgetMs = -1;
+  let monotonic = 0;
+  try {
+    await seedAccount(c, provider);
+    const result = await runProviderSync({
+      pool: c,
+      client: fakeClient({
+        productsPages: [ok(page([product({
+          id: externalProductId,
+          title: "Image product",
+          prices: [{ id: `price-${randomUUID()}`, price: 2 }],
+        })], 1))],
+        balance: ok({ balance: 3 }),
+      }),
+      provider,
+      correlationId: "test-vsync-image-ingestion",
+      monotonicNow: () => {
+        monotonic += 100;
+        return monotonic;
+      },
+      imageIngestor: async (_connection, actualProvider, options) => {
+        assert.equal(actualProvider, provider);
+        const visible = await c.query(
+          `SELECT 1 FROM provider_variants WHERE provider = $1 AND external_product_id = $2`,
+          [provider, externalProductId],
+        );
+        assert.equal(visible.rowCount, 1, "mirror row is visible from another connection");
+        ingestionCalled = true;
+        receivedBudgetMs = options.budgetMs;
+        return { processed: 0 };
+      },
+    });
+
+    assert.equal(result.status, "ok", result.error ?? "");
+    assert.equal(ingestionCalled, true);
+    assert.ok(receivedBudgetMs > 0 && receivedBudgetMs <= 25_000);
+  } finally {
+    await cleanup(c, provider);
+  }
+});
+
 test("sin cuenta configurada: skipped not_configured", { skip: !hasDb }, async () => {
   const provider = newProvider();
   const result = await runProviderSync({

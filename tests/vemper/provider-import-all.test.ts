@@ -138,6 +138,14 @@ async function cleanup(c: Pool, provider: string): Promise<void> {
     [provider],
   );
   await c.query(
+    `DELETE FROM product_images image USING product_variants variant, provider_variants mirror
+     WHERE image.product_id = variant.product_id
+       AND variant.provider_variant_id = mirror.id
+       AND mirror.provider = $1`,
+    [provider],
+  );
+  await c.query(`DELETE FROM provider_product_images WHERE provider = $1`, [provider]);
+  await c.query(
     `DELETE FROM product_variants v USING provider_variants pv
      WHERE v.provider_variant_id = pv.id AND pv.provider = $1`,
     [provider],
@@ -161,6 +169,13 @@ test("F6: trae todos los válidos no vinculados, crea categoría local oculta y 
       externalProductId: "prod-1",
       categoryExternalIds: ["cat-1"],
     });
+    const sourceImage = await c.query<{ id: string }>(
+      `INSERT INTO provider_product_images
+         (provider, external_product_id, image_key, source_url, image_hash, image_public_id)
+       VALUES ($1, 'prod-1', 'square', 'https://cdn.example/square.png', $2, 'provider-square')
+       RETURNING id`,
+      [provider, "b".repeat(64)],
+    );
 
     const result = await importAllProviderProducts(await adminDeps(), { provider });
     assert.equal(result.ok, true, JSON.stringify(result));
@@ -197,6 +212,19 @@ test("F6: trae todos los válidos no vinculados, crea categoría local oculta y 
     assert.equal(variant.rows[0].is_enabled, true);
     assert.equal(Number(variant.rows[0].cost_amount), 1.9);
     assert.equal(variant.rows[0].fulfillment_type, "provider_code");
+    const linkedImage = await c.query<{ public_id: string; is_cover: boolean; provider_product_image_id: string }>(
+      `SELECT image.public_id, image.is_cover, image.provider_product_image_id
+         FROM product_images image
+         JOIN product_variants variant ON variant.product_id = image.product_id
+         JOIN provider_variants mirror ON mirror.id = variant.provider_variant_id
+        WHERE mirror.provider = $1 AND mirror.external_price_id = 'price-1'`,
+      [provider],
+    );
+    assert.deepEqual(linkedImage.rows, [{
+      public_id: "provider-square",
+      is_cover: false,
+      provider_product_image_id: sourceImage.rows[0].id,
+    }]);
   } finally {
     await cleanup(c, provider);
   }

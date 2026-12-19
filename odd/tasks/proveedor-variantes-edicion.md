@@ -4,7 +4,7 @@ Repository file: `odd/tasks/proveedor-variantes-edicion.md`
 
 Objective: safely edit imported provider variants and manage Vemper images in Cloudinary. Branch: `feat/proveedor-variantes-edicion`. Delivery: `ask-on-risk`. Runner: `npm run test:admin-suite`, `npm run test:catalogo`, `node scripts/run-vemper-tests.mjs`, `npm run test:migrations`, `npm run typecheck`, `npm run lint`, `npm run sdd:arch`.
 
-Paths: src/features/admin/components/admin-product-variants.tsx, src/features/admin/components/admin-product-drawer.tsx, src/features/admin/lib/admin-product-draft.ts, src/features/admin/actions/variant-actions.ts, src/features/admin/data/catalog-admin-ops.ts, src/features/admin/data/catalog-admin-commands.ts, src/features/admin/data/catalog-schemas.ts, src/features/vemper/**, src/lib/cloudinary/**, src/lib/net/**, db/migrations/**, db/schema.sql, .cursor/skills/database/schema/**, .cursor/scripts/sdd/hooks.test.mjs, tests/admin/**, tests/vemper/**, tests/catalogo/admin-catalog.test.ts, tests/catalogo/admin-variant-fields-ui.test.ts, tests/theme/adoption.test.ts
+Paths: src/features/admin/components/admin-product-variants.tsx, src/features/admin/components/admin-product-drawer.tsx, src/features/admin/lib/admin-product-draft.ts, src/features/admin/actions/variant-actions.ts, src/features/admin/data/catalog-admin-ops.ts, src/features/admin/data/catalog-admin-commands.ts, src/features/admin/data/catalog-schemas.ts, src/features/vemper/**, src/app/api/internal/jobs/provider-sync/route.ts, src/lib/cloudinary/**, src/lib/net/**, db/migrations/**, db/schema.sql, .cursor/skills/database/schema/**, .cursor/scripts/sdd/hooks.test.mjs, tests/admin/**, tests/vemper/**, tests/paginas/sign-upload.test.ts, tests/catalogo/admin-catalog.test.ts, tests/catalogo/admin-variant-fields-ui.test.ts, tests/theme/adoption.test.ts
 Estado: abierta
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-19 sha256:b255465c5447 (sellado por agente; dev dijo: "Sí, autoriza el arreglo acotado del harness (Recomendado)")
@@ -21,8 +21,8 @@ Aprobado por dev: 2026-12-19 sha256:b255465c5447 (sellado por agente; dev dijo: 
 ## Tasks
 
 - **T0 — S6; inline; done; commit: `eb71d80`; Risk: item 5 (verification harness).** Make the simulated failing gate flush output before exiting; preserve the `detalle 299` assertion. Rollback: revert T0's commit; no product runtime behavior changes.
-- **T1 — S1-S2; inline; in progress; commit: pending; Risk: item 1 (provider-owned persisted data).** Editable provider fields and protection from sync/import overwrites. Rollback: revert T1's commit; no migration.
-- **T2 — S3; inline; pending; commit: pending.** Additive image-source migration, incremental ingestion, and idempotent association with `product_images`. Rollback: revert T2's commit; migration only adds columns/indexes and does not delete data.
+- **T1 — S1-S2; inline; done; commits: `882b3b3`, `d6ebfcc`; Risk: item 1 (provider-owned persisted data).** Editable provider fields and protection from sync/import overwrites. Rollback: revert both T1 commits; no migration.
+- **T2 — S3; inline; in progress; commit: pending; Risk: items 1 and 2 (persisted image state and external URL ingestion).** Additive image-source migration, incremental ingestion, and idempotent association with `product_images`. Rollback: revert T2's commit; migration only adds columns/indexes and does not delete data.
 - **T3 — S3-S4; inline; pending; commit: pending.** Provider image cover selector and manual replacement; preserve existing covers and one-cover-per-product invariant. Rollback: revert T3's commit.
 
 ## Log
@@ -40,6 +40,79 @@ Aprobado por dev: 2026-12-19 sha256:b255465c5447 (sellado por agente; dev dijo: 
 - **L11 — Kit self-test retry:** the receipt with the temporary URL override passed every gate except `sdd-self-test`; `hooks.test.mjs` failed its simulated noisy-gate tail assertion (`detalle 299`). The complete command `node --test .cursor/scripts/sdd/*.test.mjs` then passed (111/111). No `.cursor` file is part of T1's diff; no assertion was changed. One receipt retry is pending to distinguish a transient harness result from a persistent blocker.
 - **L12 — Receipt remains blocked:** the receipt retry passed all gates except `sdd-self-test`, which again failed in `hooks.test.mjs:357`: expected captured noisy-gate output through `detalle 299`, but this run captured only through `detalle 170`. No `.cursor` file is changed by F5, and the assertion was not edited. The previously failing `test:entrega` passed on isolated rerun (107/107); the chat files are unchanged from F5's base. T1 cannot be committed until the required receipt is green; fixing the SDD harness is outside the approved F5 scope.
 - **L13 (2026-12-19) — Scope update:** the developer selected “Sí, autoriza el arreglo acotado del harness (Recomendado)”. Add S6/T0 to fix only the test fixture's output flushing, preserving its existing tail assertion. Approval refreshed to hash `b255465c5447` before the code edit.
-- **L14 — T0 complete:** commit `eb71d80` contains only the fixture change and this feature record. Focused test passed 1/1; `node --test .cursor/scripts/sdd/*.test.mjs` passed 111/111; the T0 SDD receipt passed all 6 gates (tree `cba9fa5d4a788ff5d92a1ed2971994e953ede6ad`). Independent verification passed the focused test and full suite (111/111) in both baseline and candidate scratch copies after initializing local Git in each; the prior intermittent RED did not reproduce in those copies. Parent spot-check of the full suite passed 111/111. The `detalle 299` assertion remains unchanged. T1 is unblocked and resumed; its receipt is pending.
+- **L14 — T0 complete:** commit `eb71d80` contains the fixture change and feature record. Focused test passed 1/1; `node --test .cursor/scripts/sdd/*.test.mjs` passed 111/111. Independent verification passed the focused test and full suite (111/111) in baseline and candidate scratch copies; parent spot-check passed 111/111. The `detalle 299` assertion remains unchanged.
+
+```text
+=== RECIBO SDD ===
+tree cba9fa5d4a788ff5d92a1ed2971994e953ede6ad
+head 9cf0f70caf10b009451521d690278a9fcda8a869
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+escrito /root/proyectos/ecommerce.wt/proveedor-variantes-edicion/.sdd/receipt.json
+==================
+```
 - **L15 — T1 verification finding:** independent review found no provider-specific integration assertion for `inputSchema`: valid Vemper schema persistence and ZonaMovie rejection while preserving `[]`. The implementation already enforces this policy; the correction adds the missing DB-backed regression test only, without changing runtime behavior.
-- **L16 — T1 correction self-check:** the focused provider-schema integration test passed 1/1 on local slot `playnex_s1_test`; `node .cursor/scripts/sdd/wt.mjs exec -- npm run test:catalogo` passed 109/109. `ReadLints` found no errors in `tests/catalogo/admin-catalog.test.ts`. Full receipt and independent recheck of this finding are pending.
+- **L16 — T1 correction self-check:** `node .cursor/scripts/sdd/wt.mjs exec -- "node scripts/pg-test-preflight.mjs --require --run 'node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1 --test-name-pattern=\"provider variant inputSchema\" tests/catalogo/admin-catalog.test.ts'"` passed (1/1, exit 0) on local slot `playnex_s1_test`; `node .cursor/scripts/sdd/wt.mjs exec -- npm run test:catalogo` passed 109/109. `ReadLints` found no errors in `tests/catalogo/admin-catalog.test.ts`. The correction receipt passed all 6 gates; independent recheck was pending.
+
+- **L17 — T1 implementation receipt:** the full receipt passed 27/27 gates on tree `50b2b9eb3e85b4fb4eb06227ea221191f4f067ad`, head `eb71d8083480a88cbf6d989e19d7dbfa76ba8b3`.
+
+```text
+=== RECIBO SDD ===
+tree 50b2b9eb3e85b4fb4eb06227ea221191f4f067ad
+head eb71d8083480a88cbf6d989e19d7dbfa76ba8b3
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
+escrito /root/proyectos/ecommerce.wt/proveedor-variantes-edicion/.sdd/receipt.json
+==================
+```
+
+- **L18 — T1 correction receipt:** tree `cb603ad83b2060ccc434d7bb06270271fbd821fa`, head `882b3b30abdf2e91740b0eaec9d03e491d843595`; all 6 gates passed.
+
+```text
+=== RECIBO SDD ===
+tree cb603ad83b2060ccc434d7bb06270271fbd821fa
+head 882b3b30abdf2e91740b0eaec9d03e491d843595
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node --test .cursor/scripts/sdd/*.test.mjs
+escrito /root/proyectos/ecommerce.wt/proveedor-variantes-edicion/.sdd/receipt.json
+==================
+```
+
+- **L19 — T1 independent verification complete:** initial review found the missing provider-specific `inputSchema` persistence probe; after correction, the independent recheck ran it against `playnex_s1_test` (1/1, exit 0) and confirmed the diff adds test coverage only. Parent spot-check also passed 1/1. S1/S2/S5 are verified for T1; S3 remains assigned to T2/T3, and S6 was verified in T0.
+- **L20 — T2 started:** inline implementation of S3. Process the 1,711 existing Vemper variants through regular sync, with network and Cloudinary work outside the mirror transaction; no separate backfill or QA operation.
+- **L21 — Migration baseline confirmation (2026-12-19):** the developer selected “Sí, está sincronizado” for whether production migration history matches the real schema through `0039`. No production connection or operation was performed.
+- **L22 — Query-budget source correction (2026-12-19):** earlier L3 incorrectly recorded a fixed `≤20`-query cap for `provider-sync`. The current registry sets `queryBudget: "bounded-by-batch"` (`src/lib/ops/tick-registry.ts:266-269`), and `docs/ops/ticks.md:21-23` limits the fixed 20-query budget to other drain ticks. T2 adds at most six set-based database queries per ingest batch (two images maximum), none per product; it is bounded independently of catalog size and does not alter the sync's per-product query profile. The 25s remaining-time budget and 30s route timeout remain unchanged.
+- **L23 — Sensitive path gate correction (2026-12-19):** pre-commit correctly rejected T2 because `src/app/api/internal/jobs/provider-sync/route.ts` was missing from this feature's `Paths:` list. Added the exact route path; no Specs changed, so the existing approval remains valid. The rejected commit did not alter Git state.

@@ -12,6 +12,7 @@ export type CloudinaryUploadParams = {
   folderSuffix: "content" | "home" | "payments" | "products";
   allowedFormats: string;
   maxFileSize: number;
+  publicId?: string;
   transformation?: string;
   timestamp?: number;
 };
@@ -24,6 +25,7 @@ export type CloudinaryUploadSignature = {
   folder: string;
   allowedFormats: string;
   maxFileSize: number;
+  publicId?: string;
   transformation?: string;
 };
 
@@ -64,6 +66,9 @@ export function signCloudinaryUpload(
     max_file_size: String(params.maxFileSize),
     timestamp: String(timestamp),
   };
+  if (params.publicId !== undefined) {
+    fields.public_id = params.publicId;
+  }
   if (params.transformation !== undefined) {
     fields.transformation = params.transformation;
   }
@@ -81,6 +86,7 @@ export function signCloudinaryUpload(
     folder,
     allowedFormats: params.allowedFormats,
     maxFileSize: params.maxFileSize,
+    ...(params.publicId !== undefined ? { publicId: params.publicId } : {}),
     ...(params.transformation !== undefined ? { transformation: params.transformation } : {}),
   };
 }

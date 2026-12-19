@@ -114,6 +114,11 @@ export type NormalizedVemperProduct = {
   redeem: string | null;
   /** Primera imagen HTTPS disponible (`images.square|rectangular|smallSquare`). */
   imageUrl: string | null;
+  images: {
+    square: string | null;
+    rectangular: string | null;
+    smallSquare: string | null;
+  };
   /** Keys reales de `additional_fields_required` (`player_id`, `server_id`), no labels (§9.2). */
   additionalFieldsRequired: Rec;
   hasServerList: boolean | null;
@@ -121,17 +126,22 @@ export type NormalizedVemperProduct = {
   raw: Rec;
 };
 
-function normalizeImage(product: Rec): string | null {
-  const images = asRecord(product.images);
-  if (!images) return null;
-  for (const key of ["square", "rectangular", "smallSquare"] as const) {
-    const url = str(images[key]);
-    if (url && url.startsWith("https://")) return url;
-    // Esquema `http://` documentado (§9.3): sólo se reescribe a https para
-    // descargar y re-subir a Cloudinary; nunca se descarga por HTTP.
-    if (url && url.startsWith("http://")) return `https://${url.slice("http://".length)}`;
-  }
+function normalizeImageUrl(value: unknown): string | null {
+  const url = str(value);
+  if (!url) return null;
+  if (url.startsWith("https://")) return url;
+  // El proveedor documenta `http://`; sólo se reescribe para descargar por HTTPS.
+  if (url.startsWith("http://")) return `https://${url.slice("http://".length)}`;
   return null;
+}
+
+function normalizeImages(product: Rec): NormalizedVemperProduct["images"] {
+  const images = asRecord(product.images);
+  return {
+    square: normalizeImageUrl(images?.square),
+    rectangular: normalizeImageUrl(images?.rectangular),
+    smallSquare: normalizeImageUrl(images?.smallSquare),
+  };
 }
 
 function normalizePrices(product: Rec): NormalizedVemperPrice[] {
@@ -178,13 +188,15 @@ export function normalizeVemperProducts(body: unknown): NormalizedVemperProduct[
   for (const product of list) {
     const id = str(product.id) ?? (product.id === null || product.id === undefined ? null : String(product.id));
     if (!id) continue;
+    const images = normalizeImages(product);
     products.push({
       externalProductId: id,
       categoryExternalIds: normalizeCategoryIds(product),
       title: str(product.title),
       description: str(product.description),
       redeem: str(product.redeem),
-      imageUrl: normalizeImage(product),
+      imageUrl: images.square ?? images.rectangular ?? images.smallSquare,
+      images,
       additionalFieldsRequired: normalizeAdditionalFields(product),
       hasServerList: bool(product.has_server_list),
       prices: normalizePrices(product),

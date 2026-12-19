@@ -288,10 +288,13 @@ test("S4 subida servidor→Cloudinary: firma HMAC propia, multipart válido y re
     captured.url = String(input);
     captured.body = init?.body as FormData;
     assert.ok(init?.signal instanceof AbortSignal);
+    const requestedPublicId = captured.body.get("public_id");
     return new Response(
       JSON.stringify({
         secure_url: "https://res.cloudinary.com/demo/image/upload/v42/playnexstore/products/cover.jpg",
-        public_id: "playnexstore/products/cover",
+        public_id: typeof requestedPublicId === "string"
+          ? `playnexstore/products/${requestedPublicId}`
+          : "playnexstore/products/cover",
         version: 42,
         width: 800,
         height: 600,
@@ -309,6 +312,7 @@ test("S4 subida servidor→Cloudinary: firma HMAC propia, multipart válido y re
   assert.ok(captured.body);
   assert.equal(captured.body.get("api_key"), "api-key");
   assert.equal(captured.body.get("folder"), "playnexstore/products");
+  assert.equal(captured.body.get("public_id"), null, "el upload manual conserva el ID asignado por Cloudinary");
   assert.equal(captured.body.get("allowed_formats"), "jpg,jpeg,png,webp,avif");
   assert.equal(captured.body.get("max_file_size"), "5242880");
   assert.match(String(captured.body.get("signature")), /^[0-9a-f]{40}$/);
@@ -317,6 +321,13 @@ test("S4 subida servidor→Cloudinary: firma HMAC propia, multipart válido y re
   assert.equal(uploaded.width, 800);
   assert.equal(uploaded.height, 600);
   assert.equal(uploaded.format, "jpg");
+
+  const deterministic = await uploadImageBufferToCloudinary(
+    { buffer: JPEG, contentType: "image/jpeg", format: "jpeg", publicId: "provider-abc" },
+    { fetchImpl, env },
+  );
+  assert.equal(captured.body.get("public_id"), "provider-abc");
+  assert.equal(deterministic.publicId, "playnexstore/products/provider-abc");
 
   await expectCode(
     uploadImageBufferToCloudinary({ buffer: JPEG, contentType: "image/jpeg", format: "jpeg" }, { fetchImpl, env: {} }),
