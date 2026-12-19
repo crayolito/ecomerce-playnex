@@ -266,8 +266,15 @@ export function AdminConversationsList({
                     {request.closedByAnonymized ? " · Anonimizado" : ""}
                   </p>
                 ) : null}
-                {request.status === "open" ? (
-                  <div className="mt-3">
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Link
+                    href={`/admin/conversaciones/${request.id}`}
+                    data-testid="admin-conversacion-abrir"
+                    className={ADMIN_SECONDARY_CTA_CLASS}
+                  >
+                    Abrir conversación
+                  </Link>
+                  {request.status === "open" ? (
                     <button
                       type="button"
                       data-testid="admin-conversacion-cerrar"
@@ -277,8 +284,8 @@ export function AdminConversationsList({
                     >
                       {closingId === request.id ? "Cerrando…" : "Cerrar solicitud"}
                     </button>
-                  </div>
-                ) : null}
+                  ) : null}
+                </div>
               </li>
             );
           })}

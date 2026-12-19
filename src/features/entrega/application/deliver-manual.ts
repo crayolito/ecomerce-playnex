@@ -19,6 +19,7 @@ import { nextOrderState } from "../domain/order-state";
 import type { DeliveryField } from "../domain/types";
 import { sealContent } from "../infra/keyring";
 import { closeOnResolve } from "../../chat/application/close-on-resolve";
+import { publishManualDeliveryMessage } from "../../chat/application/delivery-message";
 
 export type ManualDeliveryResult = {
   orderId: string;
@@ -98,6 +99,14 @@ export async function deliverManual(
     after: { deliveryId },
     ip: input.ip,
     correlationId: input.correlationId ?? null,
+  });
+
+  // F7: el contenido entregado se refleja como mensaje del hilo del ítem;
+  // la fuente de verdad sigue siendo la fila `deliveries`.
+  await publishManualDeliveryMessage(db, {
+    orderId: item.orderId,
+    orderItemId: item.id,
+    fields,
   });
 
   // AC-C8: la entrega manual resuelve la solicitud `manual_request` del ítem.

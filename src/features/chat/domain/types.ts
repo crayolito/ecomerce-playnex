@@ -51,6 +51,24 @@ export type AdminConversationFilters = {
   q?: string | null;
 };
 
+export type ChatMessageSenderType = "customer" | "admin" | "system";
+
+/** DTO allowlist de mensaje: sin `sender_user_id`, tokens ni emails. */
+export type ChatMessageDTO = {
+  id: string;
+  senderType: ChatMessageSenderType;
+  body: string;
+  createdAt: string;
+  readAt: string | null;
+};
+
+/** Página de mensajes: `items` siempre en orden cronológico ascendente. */
+export type ChatMessagesPageDTO = {
+  items: ChatMessageDTO[];
+  nextCursor: string | null;
+  hasMore: boolean;
+};
+
 export type ChatViewer =
   | { kind: "user"; userId: string; role: "customer" | "reseller" | "admin" }
   | { kind: "guest"; token: string | null }

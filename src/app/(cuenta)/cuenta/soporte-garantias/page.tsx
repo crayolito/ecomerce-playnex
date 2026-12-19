@@ -10,7 +10,8 @@ export const dynamic = "force-dynamic";
 /**
  * `/cuenta/soporte-garantias` (AC-P8): lista las solicitudes del usuario
  * consumiendo el lector público de Entrega-Chat (`listRequests` → `listByUser`).
- * Cuenta no duplica la query ni inventa una ruta de detalle.
+ * Cuenta no duplica la query; cada solicitud enlaza al hilo real
+ * `/cuenta/soporte-garantias/[id]`.
  *
  * Sin WhatsApp y sin modal de “crear ticket”: la creación de solicitudes es de
  * Entrega-Chat desde el detalle del pedido.

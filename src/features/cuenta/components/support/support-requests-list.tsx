@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ChatRequestDTO } from "../../../chat/domain/types";
 import {
   chatStatusLabel,
@@ -61,6 +62,15 @@ export function SupportRequestsList({ requests }: { requests: ChatRequestDTO[] }
               {refundStatusLabel(request.refund.status)}
             </p>
           ) : null}
+          <div className="mt-3">
+            <Link
+              href={`/cuenta/soporte-garantias/${request.id}`}
+              data-testid="cuenta-soporte-abrir"
+              className="inline-flex min-h-10 items-center rounded-lg border border-surface px-3 text-sm font-medium text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            >
+              Ver conversación
+            </Link>
+          </div>
         </li>
       ))}
     </ul>

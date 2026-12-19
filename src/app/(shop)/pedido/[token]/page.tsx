@@ -6,6 +6,11 @@ import { OrderDeliverySection } from "@/features/entrega/components/order-delive
 import { OrderSupportSection } from "@/features/entrega/components/order-support-section";
 import { listRequests } from "@/features/chat/application/list-requests";
 import { GuestSupportPanel } from "@/features/chat/components/guest-support-panel";
+import {
+  GuestChatThreads,
+  type GuestChatThreadData,
+} from "@/features/chat/components/guest-chat-threads";
+import { listMessagesForConversation } from "@/features/chat/application/messages";
 import type { ChatRequestDTO } from "@/features/chat/domain/types";
 import { getPool } from "@/lib/db/pool";
 import { BusinessError } from "@/lib/errors/problem";
@@ -74,6 +79,28 @@ async function PedidoBody({
     }
   }
 
+  let initialThreads: GuestChatThreadData[] = [];
+  if (!session && !loadError && initialRequests.length > 0) {
+    initialThreads = await Promise.all(
+      initialRequests.map(async (request): Promise<GuestChatThreadData> => {
+        try {
+          const initialMessages = await listMessagesForConversation(getPool(), {
+            conversationId: request.id,
+            viewer: { kind: "guest", token },
+            limit: 30,
+          });
+          return { id: request.id, status: request.status, initialMessages };
+        } catch {
+          return {
+            id: request.id,
+            status: request.status,
+            initialMessages: { items: [], nextCursor: null, hasMore: false },
+          };
+        }
+      }),
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <OrderAccessPanel token={token} initial={state} />
@@ -82,10 +109,13 @@ async function PedidoBody({
         support={delivery.support}
         hasSession={Boolean(session)}
         guestPanel={
-          <GuestSupportPanel
-            initialRequests={initialRequests}
-            loadError={loadError}
-          />
+          <>
+            <GuestSupportPanel
+              initialRequests={initialRequests}
+              loadError={loadError}
+            />
+            <GuestChatThreads threads={initialThreads} />
+          </>
         }
       />
     </div>
