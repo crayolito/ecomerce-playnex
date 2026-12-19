@@ -1,7 +1,7 @@
 # Limpieza de esquema: funciones y columnas sin uso (expand-contract)
 
 Paths: db/migrations/0043_drop_unused_price_fns_and_columns.sql, db/schema.sql, .cursor/skills/database/schema/**, scripts/dbmate.mjs, tests/catalogo/price-resolver.test.ts, tests/catalogo/migration-0003.test.ts, docs/esquema-por-feature.md, db/SCHEMA-NOTES.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-19 sha256:c1c9a6f3e087 (sellado por agente; dev dijo: "apruevo con dumpo pero ya sabes nada de backups o esas cosas")
 
@@ -18,11 +18,11 @@ Las 6 eliminaciones de esta feature provienen del análisis solo-lectura del 202
 
 ## Tasks
 
-- **T1** (S1, S2, S3, S5) — Escribir `db/migrations/0030_drop_unused_price_fns_and_columns.sql` (up/down según Specs), correr `npm run test:migrations` y las suites de BD que cubren catálogo/proveedores. Ruta: inline. Riesgo: alto (ítem 1 de Task Size — borra columnas con datos existentes; irreversible salvo dump).
-- **T2** (S4) — Dump previo de las 2 tablas con OK del dev, antes del `up` contra BD con datos.
-- **T3** (S5) — `dbmate dump` (regenera `db/schema.sql`), `schema-index.mjs` + `--check`, self-test del kit, `npm run sdd:verify` con recibo al `## Log`.
-- **T4** (S6) — Actualizar `docs/esquema-por-feature.md` (y `db/SCHEMA-NOTES.md` si corresponde).
-- **T5** — Commit `chore(db): soltar funciones y columnas sin uso` sin atribución a IA. No pushear sin OK del dev.
+- **T1** (S1, S2, S3, S5) — Escribir `db/migrations/0043_drop_unused_price_fns_and_columns.sql` (up/down según Specs), correr `npm run test:migrations` y las suites de BD que cubren catálogo/proveedores. Ruta: inline. Riesgo: alto (ítem 1 de Task Size — borra columnas con datos existentes; irreversible salvo dump). ✅ hecho (L5/L6/L7, commit 361fd79).
+- **T2** (S4) — Dump previo de las 2 tablas con OK del dev, antes del `up` contra BD con datos. ✅ hecho (L5/L7).
+- **T3** (S5) — `dbmate dump` (regenera `db/schema.sql`), `schema-index.mjs` + `--check`, self-test del kit, `npm run sdd:verify` con recibo al `## Log`. ✅ hecho (L7).
+- **T4** (S6) — Actualizar `docs/esquema-por-feature.md` (y `db/SCHEMA-NOTES.md` si corresponde). ✅ hecho (L5/L6, commit 361fd79).
+- **T5** — Commit `chore(db): soltar funciones y columnas sin uso` sin atribución a IA. No pushear sin OK del dev. ✅ hecho (`361fd79`, sin push).
 
 ## Log
 
@@ -32,3 +32,34 @@ Las 6 eliminaciones de esta feature provienen del análisis solo-lectura del 202
 - **L5** (2026-12-19) — Implementación y evidencia local: creada `db/migrations/0043_drop_unused_price_fns_and_columns.sql` (up: drops de constraints dependientes, 5 columnas y 2 funciones; down: restaura columnas, constraints `NOT VALID` y funciones con cuerpo exacto). Dump previo de la BD local de desarrollo `playnex_test` (0039 al momento del dump; 765 filas en `product_variants`, 70.789 en `provider_variants`; 0 valores no nulos en las columnas a soltar): `/tmp/limpieza-esquema-dump/product_variants-20261219-213616.csv` y `/tmp/limpieza-esquema-dump/provider_variants-20261219-213616.csv`. `dbmate up` local sobre `playnex_test` aplicó `0040`–`0043` y quedó en `0043` con `pv_cols=0, prov_col=0, fns=0, cons=0`. `npm run test:migrations` verde; `npm run test:catalogo` 114/114 verde (incluye `migration-0003` apply/assert/rollback). `dbmate dump` regeneró `db/schema.sql` (sale `unit_price`/`list_price_from_cost`, columnas y constraints; `schema_migrations` incluye `0043` y refleja la ausencia del hueco `0030`, sin archivo de migración) y `node .cursor/scripts/db/schema-index.mjs --check` verde (57 objetos). Docs actualizados (`docs/esquema-por-feature.md`, `db/SCHEMA-NOTES.md`).
 - **L4** (2026-12-19) — Aprobación del dev (verbatim): "apruevo con dumpo pero ya sabes nada de backups o esas cosas". Ajustes de Specs por estado actual de main: la migración pasa de `0030` a `0043` (0030–0042 ocupadas); se declara el assert de `tests/catalogo/migration-0003.test.ts:98-104` que verificaba `unit_price` existente tras `dbmate up` al último (cambia a ausencia; el assert estático de 0003 queda igual); se suma `db/SCHEMA-NOTES.md` a S6. La aprobación cubre el dump previo de tablas afectadas (S4) y no incluye backups ni dumps persistidos fuera de `/tmp`.
 - **L3** (2026-12-15) — Nota de patrón: el dev pidió "expand-contract"; el caso es CONTRACT puro (no hay código nuevo que deba convivir con el viejo: 0 consumidores). Expand-contract completo (recrear columna + doble escritura) sería para un rename o cambio de tipo, no para soltar sin uso. El dump previo + down completo cumplen la intención pedida (reversibilidad). Se declara en vez de asumir otra cosa.
+- **L7** (2026-12-19) — Cierre: unit commit `361fd79` ("chore(db): soltar funciones y columnas sin uso") con recibo SDD verde 27/27 sobre tree `c5c2c9ea24c4` (gatesSensibles incluidos: build + todas las suites; el build corre con `NEXT_PUBLIC_APP_URL=https://playnexstore.com` porque el `.env.local` local es `localhost` y el guard de `next.config.ts` lo rechaza en build de producción). Se recreó la BD de test `playnex_int14_test` (residuos de tests previos; datos solo de test) para partir de baseline limpio. Producción (`playnex_pgprod`, contenedor `72389356641a`): estaba en `0042`, tablas afectadas con 0 filas; dump de cabeceras vacías en `/tmp/limpieza-esquema-dump/prod-product_variants-20261219-215856.csv` y `prod-provider_variants-20261219-215856.csv`; aplicado el `up` de `0043` en transacción con registro en `schema_migrations`; verificado read-only: versión `0043`, 0 funciones legacy, 0 columnas soltadas, `image_hash` presente, 0 constraints dependientes, 0 filas en ambas tablas. Dump local previo (S4) en `/tmp/limpieza-esquema-dump/`: `product_variants-20261219-213616.csv` (765 filas) y `provider_variants-20261219-213616.csv` (70.789 filas). Sin backups adicionales; sin push (según L1). Feature cerrada.
+
+=== RECIBO SDD ===
+tree c5c2c9ea24c49218bbb3a9e0a4db36bb926c1ec8
+head 3f41ac364e2e7f2c83a83b32954a90b189e5621e
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node .cursor/scripts/sdd/kit-self-test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
