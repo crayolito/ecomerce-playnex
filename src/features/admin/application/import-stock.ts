@@ -87,12 +87,32 @@ export function importStock(
       }
       if (parsed.totalRows === 0) throw new BusinessError(STOCK_IMPORT_INVALID);
 
+      const requiredFieldCount =
+        variant.manualFulfillmentType === "account_pool"
+          ? 2
+          : variant.manualFulfillmentType === "code_pool"
+            ? 1
+            : null;
+      const shapeRejected: ParseResult["rejected"] = [];
+      const importRows =
+        requiredFieldCount === null
+          ? parsed.rows
+          : parsed.rows.filter((row) => {
+              if (row.payload.fields.length === requiredFieldCount) return true;
+              shapeRejected.push({
+                row: row.row,
+                reason: "COLUMNS_MISMATCH",
+                detail: `expected ${requiredFieldCount} columns, got ${row.payload.fields.length}`,
+              });
+              return false;
+            });
+
       // Cifrado y hash ANTES de la primera escritura: un keyring ausente/inválido
       // deja cero unidades y cero lotes (AC-INV-5).
       const candidates: Candidate[] = [];
       const duplicates: DuplicateRow[] = [];
       const seen = new Set<string>();
-      for (const row of parsed.rows) {
+      for (const row of importRows) {
         const canonical = canonicalizeUnit(row.payload);
         const hashHex = contentHashFor(canonical).toString("hex");
         // Duplicado dentro del mismo lote: gana la primera fila.
@@ -144,6 +164,11 @@ export function importStock(
 
       const errors: ImportResultDTO["errors"] = [
         ...parsed.rejected.map((row) => ({
+          row: row.row,
+          reason: row.reason,
+          ...(row.detail ? { detail: row.detail } : {}),
+        })),
+        ...shapeRejected.map((row) => ({
           row: row.row,
           reason: row.reason,
           ...(row.detail ? { detail: row.detail } : {}),

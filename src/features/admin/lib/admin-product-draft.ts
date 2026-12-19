@@ -223,6 +223,12 @@ export function productRowFromCreatedData(
   const status = raw.status;
   if (typeof id !== "string" || typeof title !== "string" || typeof slug !== "string") return null;
   if (status !== "active" && status !== "hidden") return null;
+  const manualFulfillmentType =
+    raw.manual_fulfillment_type === "account_pool" ||
+    raw.manual_fulfillment_type === "code_pool" ||
+    raw.manual_fulfillment_type === "manual_topup"
+      ? raw.manual_fulfillment_type
+      : null;
   const position = typeof raw.position === "number" ? raw.position : Number(raw.position);
   if (!Number.isFinite(position)) return null;
   const nullableString = (value: unknown): string | null => (typeof value === "string" ? value : null);
@@ -232,6 +238,7 @@ export function productRowFromCreatedData(
     title,
     slug,
     status,
+    manualFulfillmentType,
     categoryId: typeof raw.category_id === "string" ? raw.category_id : null,
     categoryName: options.categoryName,
     isFeatured: raw.is_featured === true,

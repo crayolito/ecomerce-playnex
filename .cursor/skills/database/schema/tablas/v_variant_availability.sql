@@ -1,6 +1,6 @@
 -- vista: v_variant_availability
 
--- generado de db/schema.sql (última migración 0040) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0041) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE VIEW public.v_variant_availability AS
  SELECT v.id AS variant_id,

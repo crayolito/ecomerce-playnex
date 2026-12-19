@@ -96,6 +96,27 @@ test("schemas: requisitos/instrucciones HTML + títulos estrictos y acotados", (
   );
 });
 
+test("schema: manual fulfillment type is allowlisted on product creation", () => {
+  for (const manualFulfillmentType of ["account_pool", "code_pool", "manual_topup"]) {
+    assert.equal(
+      productCreateSchema.safeParse({
+        title: "X",
+        slug: "x",
+        manualFulfillmentType,
+      }).success,
+      true,
+    );
+  }
+  assert.equal(
+    productCreateSchema.safeParse({
+      title: "X",
+      slug: "x",
+      manualFulfillmentType: "provider_code",
+    }).success,
+    false,
+  );
+});
+
 test("sign-upload: sufijo products permitido y formatos de producto constantes", () => {
   const env: NodeJS.ProcessEnv = {
     NODE_ENV: "test",
@@ -199,6 +220,78 @@ async function withAdmin(
     await fn({ c, adminId, commands: catalogCommands(deps) });
   });
 }
+
+test("manual products create one mapped internal variant while legacy products remain unchanged", { skip: !isHappyPathAvailable() }, async (t) => {
+  await withAdmin(t, async ({ c, commands }) => {
+    const cases: Array<{
+      type: "account_pool" | "code_pool" | "manual_topup";
+      fulfillment: "own_stock" | "manual_chat";
+    }> = [
+      { type: "account_pool", fulfillment: "own_stock" },
+      { type: "code_pool", fulfillment: "own_stock" },
+      { type: "manual_topup", fulfillment: "manual_chat" },
+    ];
+
+    for (const { type, fulfillment } of cases) {
+      const slug = `manual-${type.replace("_", "-")}-${randomUUID().slice(0, 8)}`;
+      const created = okData(
+        await commands.createProduct({
+          title: `Manual ${type}`,
+          slug,
+          manualFulfillmentType: type,
+        }),
+      );
+      assert.equal(created.manual_fulfillment_type, type);
+      assert.equal(typeof created.id, "string");
+      if (typeof created.id !== "string") return;
+
+      const variants = await c.query<{
+        name: string;
+        fulfillment_type: string;
+        is_enabled: boolean;
+        stock_quantity: number | null;
+      }>(
+        `SELECT name, fulfillment_type, is_enabled, stock_quantity
+           FROM product_variants
+          WHERE product_id = $1::uuid AND deleted_at IS NULL`,
+        [created.id],
+      );
+      assert.deepEqual(variants.rows, [
+        {
+          name: "Entrega digital",
+          fulfillment_type: fulfillment,
+          is_enabled: false,
+          stock_quantity: null,
+        },
+      ]);
+
+      const extraVariant = await commands.createVariant({
+        productId: created.id,
+        name: "Entrega adicional",
+        fulfillmentType: fulfillment,
+      });
+      assert.equal(extraVariant.ok, false);
+      if (!extraVariant.ok) {
+        assert.equal(extraVariant.error.code, "VARIANT_POLICY_VIOLATION");
+      }
+    }
+
+    const legacy = okData(
+      await commands.createProduct({
+        title: "Manual legado",
+        slug: `manual-legacy-${randomUUID().slice(0, 8)}`,
+      }),
+      );
+    assert.equal(legacy.manual_fulfillment_type, null);
+    assert.equal(typeof legacy.id, "string");
+    if (typeof legacy.id !== "string") return;
+    const legacyVariants = await c.query(
+      `SELECT id FROM product_variants WHERE product_id = $1::uuid`,
+      [legacy.id],
+    );
+    assert.equal(legacyVariants.rowCount, 0);
+  });
+});
 
 test("T1 PG: crear/actualizar requisitos e instrucciones HTML deriva plano, sanea y audita sin HTML", async (t) => {
   await withAdmin(t, async ({ c, adminId, commands }) => {

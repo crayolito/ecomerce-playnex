@@ -37,6 +37,7 @@ export async function deliverManual(
     itemId: string;
     actorUserId: string;
     fields: DeliveryField[];
+    manualFulfillmentType?: "manual_topup";
     ip: string | null;
     correlationId?: string | null;
   },
@@ -50,6 +51,14 @@ export async function deliverManual(
   const item = await lockItemById(db, input.itemId);
   if (!item) throw new BusinessError(DELIVERY_ITEM_NOT_MANUAL);
   if (item.fulfillmentType !== "manual_chat") {
+    throw new BusinessError(DELIVERY_ITEM_NOT_MANUAL);
+  }
+  if (
+    (item.manualFulfillmentType === "manual_topup" &&
+      input.manualFulfillmentType !== "manual_topup") ||
+    (input.manualFulfillmentType !== undefined &&
+      item.manualFulfillmentType !== input.manualFulfillmentType)
+  ) {
     throw new BusinessError(DELIVERY_ITEM_NOT_MANUAL);
   }
   if (item.fulfillmentStatus === "delivered") {

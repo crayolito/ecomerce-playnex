@@ -33,8 +33,8 @@ export type RequiredField = {
   label: string;
   required: boolean;
   placeholder?: string;
-  /** Presentación del input; sin validación de formato. */
-  inputType?: "text" | "email" | "textarea";
+  /** Presentación del input; la validación real ocurre en el servidor. */
+  inputType?: "text" | "number" | "email" | "textarea";
 };
 
 export type Product = {

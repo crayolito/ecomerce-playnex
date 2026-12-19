@@ -5,7 +5,7 @@ import { toast } from "@/components/toast";
 import { defaultTitleForCode } from "@/lib/errors/codes";
 import { importStockAction } from "../actions/import-stock";
 import { createVariantAction, listVariantsAction, updateVariantAction } from "../actions/variant-actions";
-import type { VariantRowDTO } from "../data/catalog-admin-ops";
+import type { ProductRowDTO, VariantRowDTO } from "../data/catalog-admin-ops";
 import {
   SLOT_KEYS,
   buildVariantPayload,
@@ -55,10 +55,12 @@ function stockLabel(variant: VariantRowDTO): string {
  */
 export function AdminProductVariants({
   productId,
+  manualFulfillmentType,
   onDirtyChange,
   registerSaveHandler,
 }: {
   productId: string;
+  manualFulfillmentType: ProductRowDTO["manualFulfillmentType"];
   onDirtyChange?: (dirty: boolean) => void;
   registerSaveHandler?: (handler: (() => Promise<boolean>) | null) => void;
 }) {
@@ -215,7 +217,7 @@ export function AdminProductVariants({
     const result = await importStockAction(input);
     if (result.ok) {
       toast.success(
-        `Importación: ${result.data.valid} de ${result.data.total} códigos guardados`,
+        `Importación: ${result.data.valid} de ${result.data.total} unidades guardadas`,
       );
       reload();
     }
@@ -233,9 +235,11 @@ export function AdminProductVariants({
             Entrega, costos, precios por moneda y audiencia, y datos que se piden al comprador.
           </p>
         </div>
-        <button type="button" onClick={openCreate} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>
-          Nueva variante
-        </button>
+        {manualFulfillmentType === null ? (
+          <button type="button" onClick={openCreate} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>
+            Nueva variante
+          </button>
+        ) : null}
       </div>
 
       {loadError ? <ConfigAlert tone="error">{loadError}</ConfigAlert> : null}
@@ -302,8 +306,17 @@ export function AdminProductVariants({
                       })
                     }
                   >
-                    Importar códigos
+                    {manualFulfillmentType === "account_pool" ? "Importar cuentas" : "Importar códigos"}
                   </button>
+                  {manualFulfillmentType === "account_pool" ? (
+                    <p className="basis-full text-xs leading-relaxed text-muted">
+                      Una cuenta por fila: Correo,Contraseña.
+                    </p>
+                  ) : manualFulfillmentType === "code_pool" ? (
+                    <p className="basis-full text-xs leading-relaxed text-muted">
+                      Un código o licencia por fila.
+                    </p>
+                  ) : null}
                   <button
                     type="button"
                     className={ADMIN_SECONDARY_CTA_CLASS}
@@ -422,7 +435,14 @@ export function AdminProductVariants({
                 <option value="USD">USD</option>
               </select>
             </label>
-            {draft.fulfillmentType === "manual_chat" ? (
+            {draft.fulfillmentType === "manual_chat" && manualFulfillmentType === "manual_topup" ? (
+              <div className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+                Stock disponible
+                <span className="text-sm font-normal normal-case tracking-normal text-text">
+                  Sin límite; las recargas no consumen unidades de un pool.
+                </span>
+              </div>
+            ) : draft.fulfillmentType === "manual_chat" ? (
               <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
                 Stock disponible
                 <input
@@ -516,6 +536,7 @@ export function AdminProductVariants({
               fields={draft.inputSchema}
               onChange={(inputSchema) => setDraft((prev) => ({ ...prev, inputSchema }))}
               idPrefix={inputFieldsId}
+              allowNumber={manualFulfillmentType === "manual_topup"}
               disabled={pending}
             />
           ) : null}

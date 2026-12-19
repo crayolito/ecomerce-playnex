@@ -9,6 +9,9 @@ import { test } from "node:test";
 import { filterCategoryOptions, normalizeCategorySearch } from "../../src/features/admin/lib/category-combobox.ts";
 
 const DRAWER = readFileSync("src/features/admin/components/admin-product-drawer.tsx", "utf8");
+const VARIANTS = readFileSync("src/features/admin/components/admin-product-variants.tsx", "utf8");
+const IMPORT_MODAL = readFileSync("src/features/admin/components/admin-import-modal.tsx", "utf8");
+const INVENTORY = readFileSync("src/features/admin/components/admin-inventory-view.tsx", "utf8");
 const COMBOBOX = readFileSync("src/features/admin/components/admin-category-combobox.tsx", "utf8");
 const VIEW = readFileSync("src/features/admin/components/admin-products-view.tsx", "utf8");
 const FILTERS = readFileSync("src/features/admin/components/admin-product-filters.tsx", "utf8");
@@ -97,4 +100,21 @@ test("S3: requisitos e instrucciones usan título editable + HtmlEditor con lím
   assert.match(DRAWER, /Las instrucciones actuales son texto plano; al guardar se convertirán a HTML sanitizado/);
   assert.doesNotMatch(DRAWER, /dangerouslySetInnerHTML/);
   assert.doesNotMatch(DRAWER, /import "server-only"/);
+});
+
+test("F8: el producto manual define el tipo y limita la carga a su variante interna", () => {
+  assert.match(DRAWER, /Tipo de entrega manual/);
+  assert.match(DRAWER, /Pool de cuentas \(correo y contraseña\)/);
+  assert.match(DRAWER, /Pool de códigos\/licencias/);
+  assert.match(DRAWER, /Recarga manual/);
+  assert.match(VARIANTS, /manualFulfillmentType === null/);
+  assert.match(VARIANTS, /Una cuenta por fila: Correo,Contraseña/);
+  assert.match(VARIANTS, /Un código o licencia por fila/);
+  assert.match(IMPORT_MODAL, /Importar unidades/);
+  assert.match(IMPORT_MODAL, /Cuentas: CSV de dos columnas con encabezado Correo,Contraseña/);
+  assert.match(IMPORT_MODAL, /Códigos\/licencias: un valor por línea/);
+  assert.doesNotMatch(IMPORT_MODAL, /Importar códigos|Un código por línea/);
+  assert.match(INVENTORY, /Inventario de unidades/);
+  assert.match(INVENTORY, /Importar unidades/);
+  assert.match(INVENTORY, /unidades guardadas/);
 });

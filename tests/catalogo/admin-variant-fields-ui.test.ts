@@ -19,6 +19,9 @@ import { loadComponent, React, renderToHtml } from "../home-editable/render-help
 const { AdminVariantInputFields } = loadComponent(
   "src/features/admin/components/admin-variant-input-fields.tsx",
 );
+const { RequiredFieldsForm } = loadComponent(
+  "src/features/product-detail/components/required-fields-form.tsx",
+);
 
 function variantRow(overrides: Partial<VariantRowDTO> = {}): VariantRowDTO {
   return {
@@ -50,11 +53,13 @@ test("campos requeridos: máximo espeja INPUT_SCHEMA_MAX_FIELDS", () => {
 test("draft de variante: mapea inputSchema v1 guardado y conserva el resto de los slots", () => {
   const fields: InputSchemaFieldV1[] = [
     { key: "player_id", label: "ID de jugador", required: true, type: "text", placeholder: "Ej: 123456" },
+    { key: "amount", label: "Monto", required: true, type: "number" },
     { key: "nota", label: "Nota", required: false, type: "textarea" },
   ];
   const draft = variantDraftFromRow(variantRow({ inputSchema: fields }));
   assert.deepEqual(draft.inputSchema, [
     { key: "player_id", label: "ID de jugador", required: true, type: "text", placeholder: "Ej: 123456" },
+    { key: "amount", label: "Monto", required: true, type: "number", placeholder: "" },
     { key: "nota", label: "Nota", required: false, type: "textarea", placeholder: "" },
   ]);
   assert.equal(draft.name, "Recarga 100 WC");
@@ -136,6 +141,7 @@ test("producto creado: la fila del servidor se mapea al DTO editable del drawer"
       is_featured: true,
       position: 3,
       status: "hidden",
+      manual_fulfillment_type: null,
     },
     { categoryName: "Juegos", now: "2026-12-16T12:00:00.000Z" },
   );
@@ -144,6 +150,7 @@ test("producto creado: la fila del servidor se mapea al DTO editable del drawer"
     title: "Recargas",
     slug: "recargas",
     status: "hidden",
+    manualFulfillmentType: null,
     categoryId: "c1",
     categoryName: "Juegos",
     isFeatured: true,
@@ -210,6 +217,7 @@ test("editor de campos requeridos: estados vacío, campos y tope de 10", () => {
       ],
       onChange: () => {},
       idPrefix: "vf",
+      allowNumber: true,
     }),
   );
   assert.match(html, /value="player_id"/);
@@ -219,7 +227,19 @@ test("editor de campos requeridos: estados vacío, campos y tope de 10", () => {
   assert.match(html, /Quitar campo 1/);
   assert.match(html, /<select/);
   assert.match(html, /Texto largo/);
+  assert.match(html, /Número/);
   assert.match(html, /1\/10/);
+
+  const providerHtml = renderToHtml(
+    React.createElement(AdminVariantInputFields, {
+      fields: [
+        { key: "player_id", label: "ID de jugador", required: true, type: "text", placeholder: "" },
+      ],
+      onChange: () => {},
+      idPrefix: "provider-vf",
+    }),
+  );
+  assert.doesNotMatch(providerHtml, /Número/);
 
   const full = renderToHtml(
     React.createElement(AdminVariantInputFields, {
@@ -235,6 +255,22 @@ test("editor de campos requeridos: estados vacío, campos y tope de 10", () => {
     }),
   );
   assert.match(full, /<button[^>]*disabled=""[^>]*>Agregar campo/);
+});
+
+test("PDP: un campo numérico usa un input nativo number", () => {
+  const html = renderToHtml(
+    React.createElement(RequiredFieldsForm, {
+      fields: [
+        { id: "amount", label: "Monto", required: true, inputType: "number" },
+      ],
+      values: { amount: "12.5" },
+      touched: {},
+      onChange: () => {},
+      onBlur: () => {},
+    }),
+  );
+  assert.match(html, /<input[^>]*type="number"/);
+  assert.match(html, /for="field-amount"/);
 });
 
 test("drawer y variantes: alta queda en Variantes y el editor de campos se usa en el formulario", () => {

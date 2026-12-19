@@ -12,6 +12,7 @@ type DB = Pick<Pool, "query">;
 
 export const STOCK_UNIT_STATUSES = ["available", "reserved", "delivered", "void"] as const;
 export type StockUnitStatus = (typeof STOCK_UNIT_STATUSES)[number];
+export type ManualFulfillmentType = "account_pool" | "code_pool" | "manual_topup" | null;
 
 export type StockVariantRow = {
   variantId: string;
@@ -168,9 +169,12 @@ export async function readInventoryVariantOptions(
 export async function readImportableVariant(
   db: DB | PoolClient,
   variantId: string,
-): Promise<{ variantId: string } | null> {
-  const result = await db.query<{ id: string }>(
-    `SELECT v.id::text AS id
+): Promise<{ variantId: string; manualFulfillmentType: ManualFulfillmentType } | null> {
+  const result = await db.query<{
+    id: string;
+    manual_fulfillment_type: ManualFulfillmentType;
+  }>(
+    `SELECT v.id::text AS id, p.manual_fulfillment_type
        FROM product_variants v
        JOIN products p ON p.id = v.product_id
       WHERE v.id = $1::uuid
@@ -180,7 +184,9 @@ export async function readImportableVariant(
     [variantId],
   );
   const row = result.rows[0];
-  return row ? { variantId: row.id } : null;
+  return row
+    ? { variantId: row.id, manualFulfillmentType: row.manual_fulfillment_type }
+    : null;
 }
 
 /** Unidades de una variante sin contenido ni hash (AC-INV-10). */

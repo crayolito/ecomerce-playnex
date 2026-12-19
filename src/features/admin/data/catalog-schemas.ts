@@ -111,9 +111,13 @@ const productFields = {
   status,
 };
 
+export const manualFulfillmentTypeSchema = z.enum(["account_pool", "code_pool", "manual_topup"]);
+export type ManualFulfillmentType = z.infer<typeof manualFulfillmentTypeSchema>;
+
 export const productCreateSchema = z.strictObject({
   title: productFields.title,
   slug: productFields.slug,
+  manualFulfillmentType: manualFulfillmentTypeSchema.nullable().optional(),
   categoryId: productFields.categoryId.optional(),
   descriptionHtml: productFields.descriptionHtml.optional(),
   requirements: productFields.requirements.optional(),

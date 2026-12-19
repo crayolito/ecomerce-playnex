@@ -79,7 +79,8 @@ export function RequiredFieldsForm({
               <input
                 id={inputId}
                 name={field.id}
-                type={inputType === "email" ? "email" : "text"}
+                type={inputType === "email" || inputType === "number" ? inputType : "text"}
+                step={inputType === "number" ? "any" : undefined}
                 value={value}
                 placeholder={field.placeholder}
                 autoComplete={inputType === "email" ? "email" : undefined}
