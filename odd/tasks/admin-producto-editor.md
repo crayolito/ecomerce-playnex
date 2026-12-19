@@ -3,7 +3,7 @@
 Objetivo: dejar el drawer de `/admin/productos` listo para catálogo manual: quitar Posición/Destacado del formulario, selector de categorías con todas las categorías + combobox buscable, requisitos e instrucciones como rich text con título editable y persistencia aditiva (migración 0039), y portada por subida a Cloudinary o URL https importada de forma segura (SSRF-safe) con vista previa y creación con portada. Branch: `feat/admin-producto-editor`. Runner: `npm run test:admin-suite`, `npm run test:paginas`, `npm run test:catalogo`, `npm run test:migrations`.
 
 Paths: src/features/admin/components/**, src/features/admin/actions/**, src/features/admin/data/**, src/features/admin/lib/**, src/lib/cloudinary/**, src/lib/net/**, src/lib/html/**, src/lib/errors/codes.ts, src/features/product-detail/**, data/product-detail.types.ts, src/app/(admin)/admin/productos/page.tsx, db/migrations/**, db/schema.sql, .cursor/skills/database/schema/**, tests/admin/**, tests/catalogo/**, tests/paginas/**
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-19 sha256:a8674a078294 (sellado por agente; dev dijo: "Implement the plan as specified")
 
@@ -117,3 +117,5 @@ test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm
 test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
 test:observabilidad-db: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:observabilidad-db"
 ==================
+
+- L10 (2026-12-19): Merge a `main`: `git merge --no-ff --no-commit feat/admin-producto-editor` + verificación completa del árbol de merge (`NODE_OPTIONS="--require /tmp/node-flush-exit.cjs" PLAYNEX_TEST_DB=playnex_f4merge3_test ... npm run sdd:verify` → exit 0, 27/27 gates, árbol `6d33a911ab0269671e0df3fe23947d1624fbcd3e`, doc en `Estado: abierta` para el hook del merge). Commit de merge `1a720d0`; luego se cierra el documento en `main` y se borra la rama. Nota ambiental: `playnex_test` acumula páginas `acc-*` de `content-actions.test.ts` entre corridas (sin limpieza en `after`); el test U-12 asume `total <= 40` y falló por datos viejos del entorno, no por el cambio; se verificó con BD de test fresca aislada (`PLAYNEX_TEST_DB=playnex_f4merge3_test`), sin borrar datos. Deuda preexistente a reportar al dev.
