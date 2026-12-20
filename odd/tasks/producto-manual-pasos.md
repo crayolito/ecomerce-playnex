@@ -3,7 +3,7 @@
 Objetivo: clarificar el alta/edición de productos manuales: pasos explícitos, nombres de tipo claros, carga de cuentas con correo/contraseña y botón duplicar, códigos por línea o archivo, campos del comprador solo en recargas y stock numérico también en recargas. Branch: `feat/ajustes-dic20`. Delivery: `ask-on-risk`. Runner: `npm run typecheck`, `npm run lint`, `npm run test:admin-suite`, `npm run test:catalogo`, `npm run test:checkout`, `npm run test:storefront`.
 
 Paths: src/features/admin/components/admin-product-drawer.tsx, src/features/admin/components/admin-product-variants.tsx, src/features/admin/components/admin-import-modal.tsx, src/features/admin/components/admin-inventory-view.tsx, src/features/admin/data/catalog-admin-ops.ts, src/features/admin/lib/admin-product-draft.ts, src/features/checkout/lib/create-order.ts, tests/admin/**, tests/catalogo/**, odd/tasks/producto-manual-pasos.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-20 sha256:575ae62acf6c (sellado por agente; dev dijo: "dale avanz y create sub agenate necesiaro sin riesgo en el procesop para temianr rapido")
 

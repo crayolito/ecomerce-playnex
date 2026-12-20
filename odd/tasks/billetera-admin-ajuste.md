@@ -3,7 +3,7 @@
 Objetivo: mostrar el saldo de billetera BOB de cada cliente en `/admin/clientes` y permitir que un admin aplique un ajuste manual (acreditación o débito) con nota, en una sola transacción atómica con `wallet_ledger` y auditoría. Branch: `feat/ajustes-dic20`. Delivery: `ask-on-risk`. Runner: `npm run typecheck`, `npm run lint`, `npm run test:admin-suite`.
 
 Paths: src/features/admin/components/admin-customers-*.tsx, src/features/admin/application/list-customers.ts, src/features/admin/application/adjust-customer-wallet.ts, src/features/admin/actions/customer-actions.ts, src/features/admin/data/customers.ts, src/features/admin/data/wallet-adjustment.ts, src/features/admin/lib/**, tests/admin/customers*.test.ts, tests/admin/wallet-adjustment*.test.ts, tests/admin/admin-ux-shell.test.ts, tests/admin/authz-matrix.test.ts, odd/tasks/billetera-admin-ajuste.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-20 sha256:a3c39bd0c1c0 (sellado por agente; dev dijo: "dale avanz y create sub agenate necesiaro sin riesgo en el procesop para temianr rapido")
 

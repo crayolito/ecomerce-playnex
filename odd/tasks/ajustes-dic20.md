@@ -3,7 +3,7 @@
 Objetivo: aplicar los ajustes pedidos por el dev el 2026-12-20 en tienda/cuenta y admin: quitar la flecha del enlace de retorno, unificar contenido digital en órdenes, etiquetar estados en el dashboard, agregar «Ver tienda» al admin, usar la imagen de la categoría como fondo del hero del producto y marcar la portada por defecto entre imágenes de proveedor. Branch: `feat/ajustes-dic20`. Delivery: `ask-on-risk`. Runner: `npm run typecheck`, `npm run lint`, `npm run test:storefront`, `npm run test:cuenta`, `npm run test:admin-suite`.
 
 Paths: src/features/cuenta/**, src/app/(cuenta)/**, src/features/admin/components/admin-dashboard-view.tsx, src/features/admin/components/admin-sidebar.tsx, src/features/admin/components/admin-nav-icons.tsx, src/features/admin/components/admin-estado-badge.tsx, src/features/admin/components/admin-product-drawer.tsx, src/features/admin/data/catalog-admin-ops.ts, src/features/product-detail/**, data/product-detail.types.ts, src/lib/account/**, tests/storefront/**, tests/cuenta/**, tests/admin/product-dedicated-page.test.ts, tests/admin/product-editor-content.test.ts, tests/admin/admin-ux-shell.test.ts, odd/tasks/ajustes-dic20.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-20 sha256:8be7b90c2287 (sellado por agente; dev dijo: "dale avanz y create sub agenate necesiaro sin riesgo en el procesop para temianr rapido")
 

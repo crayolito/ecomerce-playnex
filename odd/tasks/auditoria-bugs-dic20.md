@@ -3,7 +3,7 @@
 Objetivo: corregir los bugs claros detectados al auditar toda la web el 2026-12-20: pago tardío `late_confirmed` (500), descuento reseller ausente en el quote, pedidos manuales sin validación de `input_data` ni expiración, stock de `manual_topup` no descontado, entregas manuales fuera de «Entregas digitales», totales USD mostrados como BOB, CSV de cuentas sin quoting y modal de importación del inventario sin tipo de entrega. Branch: `feat/ajustes-dic20`. Delivery: `ask-on-risk`. Runner: `npm run test:checkout`, `npm run test:storefront`, `npm run test:admin-suite`, `npm run test:cuenta`, `npm run typecheck`, `npm run lint`.
 
 Paths: src/features/checkout/**, src/features/admin/**, src/features/order-confirmation/**, src/lib/account/queries/account-giftcards.ts, src/app/(cuenta)/cuenta/ordenes/**, src/app/(shop)/checkout/pago/**, tests/checkout/**, tests/admin/**, tests/cuenta/**, tests/storefront/**, odd/tasks/auditoria-bugs-dic20.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-20 sha256:9117d6b842bf (sellado por agente; dev dijo: "ontinuarn pues gooo con todos lo puntos si neceis subagente sin perjuicar apra avanzar dale")
 

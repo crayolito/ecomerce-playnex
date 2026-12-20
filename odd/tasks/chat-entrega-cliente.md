@@ -3,7 +3,7 @@
 Objetivo: cerrar el punto 8 pendiente del backlog dic-2026: el cliente registrado abre el chat temporal de su pedido desde `/cuenta/ordenes` (entrega manual por ítem o consulta del pedido), el admin llega a la entrega desde la conversación y la entrega publicada sigue cerrando el hilo y completando el pedido. Branch: `feat/ajustes-dic20`. Delivery: `ask-on-risk`. Runner: `npm run test:cuenta`, `npm run test:entrega`, `npm run typecheck`, `npm run lint`.
 
 Paths: src/features/cuenta/**, src/app/(cuenta)/cuenta/ordenes/**, src/app/(admin)/admin/conversaciones/**, tests/cuenta/**, tests/chat/**, odd/tasks/chat-entrega-cliente.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-20 sha256:768069e545f7 (sellado por agente; dev dijo: "ontinuarn pues gooo con todos lo puntos si neceis subagente sin perjuicar apra avanzar dale")
 
