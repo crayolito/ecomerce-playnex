@@ -3,7 +3,7 @@
 Objetivo: rediseño visual COMPLETO de la tienda cliente (no admin) para que se vea viva, propia y premium y NO hecha por IA, sin cambiar la paleta ni la fuente Sora. Incluye Parte 0 (pendientes), Parte 1 (datos QA), Parte 2 (forma de cards), Parte A (dirección de arte), Parte B (base de primitivos) y Parte C (pantallas). Solo QA local (`playnexstore_qa`, Docker) y Cloudinary del dev; NUNCA producción. Branch: `feat/ui-rediseno-storefront`. Runner: `npm run test:storefront`, `npm run test:paginas`, `npm run test:checkout`, `npm run test:cuenta`, `npm run test:catalogo`, `npm run test:admin-suite`, `npm run test:unit`.
 
 Paths: src/app/globals.css, src/app/layout.tsx, src/app/(shop)/**, src/app/(auth)/**, src/app/(cuenta)/**, src/features/shop-home/**, src/features/category-listing/**, src/features/product-detail/**, src/features/cart-view/**, src/features/checkout/**, src/features/auth-pages/**, src/features/support/**, src/features/account/**, src/features/cuenta/**, src/features/chat/**, src/features/vemper/**, src/components/**, src/lib/**, specs/_done/foundation-scaffold/design.md, docs/diseno/**, docs/auditoria-ui/**, odd/tasks/**, data/auth-pages.ts, data/home-editable.ts, data/order-confirmation.ts, data/product-detail.ts, data/shop-home.ts, data/status-modal.ts, data/support.ts, tests/acceso/**, tests/admin/**, tests/catalogo/**, tests/checkout/**, tests/cuenta/**, tests/home-editable/**, tests/lib/**, tests/pagos/**, tests/storefront/**, tests/theme/**
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-20 sha256:a8c2649ac813 (sellado por agente; dev dijo: "OBJETIVO: rediseño visual COMPLETO de la tienda (no admin) para que se vea viva, propia y premium, y NO hecha por IA, SIN cambiar ningún color de la paleta ni la fuente Sora.")
 
@@ -50,8 +50,8 @@ Aprobado por dev: 2026-12-20 sha256:a8c2649ac813 (sellado por agente; dev dijo: 
 - [x] T13 — S11 — inline — login y registro — commit `f45f1d5`
 - [x] T14 — S12 — inline — soporte — commit `133dd5a`
 - [x] T15 — S13 — inline — cuenta (shell, resumen con saldo grande, órdenes con miniatura de arte y acciones por estado, billetera, giftcards, ajustes, soporte) — commit `e415f4a`
-- [ ] T16 — S14 — inline — 404 y errores (mensaje directo + búsqueda + link al catálogo, sin eyebrow)
-- [ ] T17 — S15 — inline — verificación, capturas ANTES/DESPUÉS, autocrítica y reporte final
+- [x] T16 — S14 — inline — 404 y errores (mensaje directo + búsqueda + link al catálogo, sin eyebrow) — commit `c79b0f3`
+- [x] T17 — S15 — inline — verificación, capturas ANTES/DESPUÉS, autocrítica y reporte final — ver L15
 
 ## Log
 
@@ -149,3 +149,26 @@ test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm
 test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
 ==================
 Entorno: `PLAYNEX_TEST_DB=playnex_final_test` (BD aislada fresca) y `NEXT_PUBLIC_APP_URL=https://playnexstore.com`. Commit `e415f4a`.
+
+- L15 (2026-12-20) T17 (S15) cerrado: capturas responsivas ANTES/DESPUÉS en `docs/auditoria-ui/capturas/rediseno/` (57 antes / 115 después = 23 pantallas y estados × 360/390/768/1440/1920), 0 px de overflow horizontal en las 115; excluidas de git por `.git/info/exclude` (`docs/auditoria-ui/`, config del dev, igual que la auditoría original). Informe final `docs/auditoria-ui/REPORTE-REDISENO.md` y autocrítica `docs/auditoria-ui/autocritica-rediseno.md` (catálogo del Paso 3 de la auditoría). Re-verificación tras T16 con `PLAYNEX_TEST_DB=playnex_final_test`: `test:storefront` 199 pass / 6 skip, `test:paginas` 169/169, `test:observabilidad` 41/41, `test:order-confirmation` ok. Recibo SDD de T16 (commit `c79b0f3`):
+  === RECIBO SDD (T16) ===
+  tree d294e63beccd01b950a8ece40ef577b45a21a63f
+  head e415f4aa0109b1e8d1315b36dd6eae3601ba3d58
+  schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+  typecheck: exit 0 · npm run typecheck
+  lint: exit 0 · npm run lint
+  arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+  unit: exit 0 · npm run test:unit
+  sdd-self-test: exit 0 · node .cursor/scripts/sdd/kit-self-test.mjs
+  ==================
+
+  === RECIBO SDD (CIERRE) ===
+  tree cb5cbbfe2eced8805e66eb9052f41bfb6d33e411
+  head c79b0f3efdab51e611e8704f3d94f8159338e015
+  schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+  typecheck: exit 0 · npm run typecheck
+  lint: exit 0 · npm run lint
+  arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+  unit: exit 0 · npm run test:unit
+  sdd-self-test: exit 0 · node .cursor/scripts/sdd/kit-self-test.mjs
+  ==================
