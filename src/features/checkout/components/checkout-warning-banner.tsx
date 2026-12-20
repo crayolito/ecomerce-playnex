@@ -6,10 +6,10 @@ export function CheckoutWarningBanner() {
     <div
       data-testid="checkout-warning"
       role="note"
-      className="flex gap-2.5 rounded-lg border border-surface bg-bg px-3 py-2.5"
+      className="flex gap-2.5 rounded-lg border border-white/10 bg-surface px-3 py-2.5"
     >
       <WarningIcon />
-      <p className="text-xs leading-relaxed text-muted">
+      <p className="text-sm leading-relaxed text-muted">
         Revisa que tu correo sea correcto antes de continuar: ahí enviaremos tu
         producto y las credenciales de acceso. Una vez confirmado el pago, no
         podremos reenviarlo a otra dirección.

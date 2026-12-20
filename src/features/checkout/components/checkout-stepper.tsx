@@ -24,11 +24,11 @@ export function CheckoutStepper({ current }: { current: CheckoutStep }) {
               <span
                 aria-current={isCurrent ? "step" : undefined}
                 className={[
-                  "inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-medium",
+                  "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 font-medium",
                   isCurrent
                     ? "bg-action text-text"
                     : isDone
-                      ? "text-text"
+                      ? "border border-white/10 bg-surface text-text"
                       : "text-muted",
                 ].join(" ")}
               >

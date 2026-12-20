@@ -25,15 +25,16 @@ export function PaymentDetails({
   return (
     <div
       data-testid="payment-details"
-      className="flex flex-col gap-4 rounded-2xl bg-surface p-3.5 shadow-elevate-md sm:gap-5 sm:p-4"
+      className="flex flex-col gap-4 rounded-lg border border-white/10 bg-surface p-4 shadow-elevate-sm sm:gap-5 sm:p-5"
     >
-      <h2 className="text-base font-semibold text-text">Detalles de pago</h2>
+      <h2 className="text-h3 font-semibold text-text">Detalles de pago</h2>
 
       <div className="flex flex-col gap-1">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted">
-          Monto a pagar
-        </p>
-        <p className="text-2xl font-bold tabular-nums text-action-text sm:text-3xl">
+        <p className="text-sm text-muted">Monto a pagar</p>
+        <p
+          data-testid="payment-amount"
+          className="text-price font-bold tabular-nums text-text"
+        >
           {formatMoney(amount, currency)}
         </p>
       </div>
@@ -53,7 +54,7 @@ export function PaymentDetails({
 
       <div
         role="status"
-        className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed text-warning"
+        className="rounded-md border border-warning/40 bg-surface px-3 py-2.5 text-sm leading-relaxed text-warning"
       >
         {expired
           ? "El pago expiró y no se cobró. Reintenta el pago desde el detalle del pedido."

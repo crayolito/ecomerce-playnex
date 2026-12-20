@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { emptyCart } from "@/features/cart-view/lib/cart-state";
 import { useCart } from "@/features/cart-view/lib/use-cart";
@@ -73,14 +74,14 @@ export function RepurchaseButton({ token }: { token: string }) {
 
   return (
     <div className="flex flex-col gap-2">
-      <button
+      <Button
         type="button"
         onClick={() => void repurchase()}
         disabled={loading}
-        className="inline-flex min-h-11 w-fit items-center justify-center rounded-xl bg-action px-4 text-sm font-semibold text-text transition-[filter] duration-150 ease-out hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:opacity-60"
+        className="w-fit"
       >
         {loading ? "Agregando…" : "Volver a comprar"}
-      </button>
+      </Button>
       {notice ? (
         <p role="alert" className="text-sm text-danger">
           {notice}

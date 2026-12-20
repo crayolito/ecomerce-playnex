@@ -24,11 +24,11 @@ export function QrCodeDisplay({
 }: QrCodeDisplayProps) {
   return (
     <div data-testid="qr-code-display" className="flex flex-col items-center gap-4">
-      <div className="w-full max-w-md rounded-2xl border border-surface bg-surface p-4 shadow-elevate-sm sm:p-5">
+      <div className="w-full max-w-md rounded-lg border border-white/10 bg-surface p-4 shadow-elevate-sm sm:p-5">
         {fixedQr ? (
           <>
-            <p className="text-xs font-medium uppercase tracking-wide text-muted">
-              Escaneá este código QR
+            <p className="text-sm font-medium text-muted">
+              Escanea este código QR
             </p>
             {/* URL determinística de Cloudinary armada en servidor; nunca HTML crudo. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -40,15 +40,15 @@ export function QrCodeDisplay({
               height={320}
               loading="eager"
               decoding="async"
-              className="mx-auto mt-2 h-auto w-full max-w-xs rounded-xl bg-white p-2"
+              className="mx-auto mt-2 h-auto w-full max-w-xs rounded-md bg-white p-2"
             />
           </>
         ) : (
           <>
-            <p className="text-xs font-medium uppercase tracking-wide text-muted">
+            <p className="text-sm font-medium text-muted">
               Código de pago
             </p>
-            <p className="mt-2 break-all font-mono text-sm leading-relaxed text-text select-all">
+            <p className="mt-2 break-all font-mono text-base leading-relaxed text-text select-all">
               {displayPayload}
             </p>
           </>
@@ -59,14 +59,14 @@ export function QrCodeDisplay({
         <p
           data-testid="qr-expired"
           role="status"
-          className="inline-flex items-center gap-2 rounded-full border border-danger/40 bg-danger/10 px-4 py-2 text-sm font-semibold text-danger"
+          className="inline-flex items-center gap-2 rounded-md border border-danger/40 bg-surface px-4 py-2 text-sm font-semibold text-danger"
         >
           El pago expiró
         </p>
       ) : remainingSeconds === null ? (
         <p
           data-testid="qr-countdown"
-          className="inline-flex items-center gap-2 rounded-full border border-surface bg-surface px-4 py-2 text-lg font-semibold tabular-nums text-text shadow-elevate-sm sm:text-xl"
+          className="inline-flex items-center gap-2 rounded-md border border-white/10 bg-surface px-4 py-2 text-h3 font-bold tabular-nums text-text shadow-elevate-sm"
           aria-live="polite"
         >
           {/* Primer render (servidor e hidratación): sin `Date.now()` ni mismatch. */}
@@ -75,7 +75,7 @@ export function QrCodeDisplay({
       ) : (
         <p
           data-testid="qr-countdown"
-          className="inline-flex items-center gap-2 rounded-full border border-surface bg-surface px-4 py-2 text-lg font-semibold tabular-nums text-text shadow-elevate-sm sm:text-xl"
+          className="inline-flex items-center gap-2 rounded-md border border-white/10 bg-surface px-4 py-2 text-h3 font-bold tabular-nums text-text shadow-elevate-sm"
           aria-live="polite"
         >
           <CountdownClockIcon />

@@ -58,17 +58,17 @@ async function CheckoutPageBody() {
 function CheckoutPageFallback() {
   return (
     <div
-      className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6"
+      className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-6 sm:px-6 sm:py-8"
       aria-busy="true"
       aria-live="polite"
     >
       <div className="h-8 w-48 rounded-md bg-surface" />
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_380px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex flex-col gap-4">
-          <div className="h-36 rounded-2xl bg-surface" />
-          <div className="h-36 rounded-2xl bg-surface" />
+          <div className="h-36 rounded-lg bg-surface" />
+          <div className="h-36 rounded-lg bg-surface" />
         </div>
-        <div className="h-64 rounded-2xl bg-surface" />
+        <div className="h-64 rounded-lg bg-surface" />
       </div>
     </div>
   );

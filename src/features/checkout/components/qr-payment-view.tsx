@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { StoreCurrency } from "@/lib/currency/store-currency";
@@ -37,15 +38,15 @@ type QrPaymentViewProps = {
 
 const INSTRUCTIONS = [
   "Abre la app de tu banco o billetera.",
-  "Buscá la opción «Pagar con QR» o «Transferir».",
+  "Busca la opción «Pagar con QR» o «Transferir».",
   "Usa el código de pago que aparece en esta pantalla.",
   "Un administrador confirmará tu pago y verás el cambio en el detalle del pedido.",
 ] as const;
 
 const FIXED_QR_INSTRUCTIONS = [
   "Abre la app de Binance o una billetera compatible con QR.",
-  "Escaneá el código QR que aparece en esta pantalla.",
-  "Transferí el monto exacto que se indica en el detalle del pago.",
+  "Escanea el código QR que aparece en esta pantalla.",
+  "Transfiere el monto exacto que se indica en el detalle del pago.",
   "Un administrador confirmará tu pago y verás el cambio en el detalle del pedido.",
 ] as const;
 
@@ -145,25 +146,28 @@ export function QrPaymentView({
     <div
       data-testid="qr-payment-view"
       data-status={paymentStatus}
-      className="relative mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 sm:py-8"
+      className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 sm:py-8"
     >
-      <div className="relative z-10 grid grid-cols-1 gap-5 lg:grid-cols-[1fr_380px] lg:gap-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-8">
         <div className="flex flex-col gap-4 sm:gap-5">
           <Link
             href={`/pedido/${token}`}
-            className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-action-text hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             ← Ver mi pedido
           </Link>
 
           <CheckoutStepper current={2} />
 
-          <header>
-            <h1 className="text-xl font-bold tracking-tight text-text sm:text-2xl">
+          <header className="flex flex-col gap-2">
+            <h1 className="text-h1 font-bold tracking-tight text-text">
               {isFixedQr ? "Pago con Binance Pay" : "Pago con QR Boliviano"}
             </h1>
+            <p className="text-base text-muted" data-testid="qr-what-next">
+              Escanea o copia el código y transfiere el monto exacto. El pago lo confirma un administrador.
+            </p>
             {expiryMessage ? (
-              <p className="mt-1 text-sm text-danger">{expiryMessage}</p>
+              <p className="text-sm font-medium text-danger">{expiryMessage}</p>
             ) : null}
           </header>
 
@@ -174,7 +178,7 @@ export function QrPaymentView({
             expired={expired}
           />
 
-          <ol className="flex list-decimal flex-col gap-2.5 pl-5 text-sm text-muted marker:font-semibold marker:text-action-text">
+          <ol className="flex list-decimal flex-col gap-2.5 pl-5 text-base text-muted marker:font-semibold marker:text-text">
             {instructions.map((step) => (
               <li key={step} className="pl-1 leading-relaxed text-text">
                 {step}
@@ -184,21 +188,21 @@ export function QrPaymentView({
 
           {expired && !orderExpired && !notPayable ? (
             <div className="flex flex-col gap-2">
-              <button
+              <Button
                 type="button"
                 onClick={() => void retryPayment()}
                 disabled={retrying}
-                className="inline-flex min-h-11 w-fit items-center justify-center rounded-xl bg-action px-4 text-sm font-semibold text-text transition-[filter] duration-150 ease-out hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:opacity-60"
+                className="w-fit"
               >
                 {retrying ? "Reintentando…" : "Reintentar pago"}
-              </button>
+              </Button>
             </div>
           ) : null}
 
           {orderExpired ? <RepurchaseButton token={token} /> : null}
 
           {retryError ? (
-            <div role="alert" className="text-sm text-danger">
+            <div role="alert" className="rounded-lg border border-danger/40 bg-surface p-3 text-sm text-danger">
               <p className="font-semibold">{checkoutErrorCopy(retryError).title}</p>
               {checkoutErrorCopy(retryError).action ? (
                 <p className="mt-0.5">{checkoutErrorCopy(retryError).action}</p>
