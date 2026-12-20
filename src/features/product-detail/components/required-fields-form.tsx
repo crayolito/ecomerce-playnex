@@ -34,7 +34,7 @@ const KNOWN_FIELDS: Record<string, FieldCopy> = {
   },
   server_id: {
     label: "Servidor",
-    help: "Número o identificador del servidor donde jugás.",
+    help: "Número o identificador del servidor donde juegas.",
     placeholder: "Ej: 1234",
     inputMode: "numeric",
     pattern: "[0-9]*",
@@ -110,10 +110,10 @@ export function RequiredFieldsForm({
           .join(" ");
         const inputType = field.inputType ?? "text";
         const sharedClassName = [
-          "w-full rounded-lg border bg-bg px-3 py-2 text-base text-text placeholder:text-muted sm:text-sm",
-          "transition-[border-color,filter] duration-150 ease-out",
+          "w-full rounded-md border bg-bg px-3 py-2 text-base text-text placeholder:text-muted sm:text-sm",
+          "transition-[border-color,filter] duration-150 ease-out motion-reduce:transition-none",
           "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-          showError ? "border-danger" : "border-surface",
+          showError ? "border-danger" : "border-white/15",
         ].join(" ");
 
         return (
@@ -135,7 +135,7 @@ export function RequiredFieldsForm({
             </label>
 
             {copy.help ? (
-              <p id={helpId} className="text-xs leading-relaxed text-muted">
+              <p id={helpId} className="text-sm leading-relaxed text-muted">
                 {copy.help}
               </p>
             ) : null}
@@ -173,7 +173,7 @@ export function RequiredFieldsForm({
             )}
 
             {showError ? (
-              <p id={errorId} role="alert" className="text-xs text-danger">
+              <p id={errorId} role="alert" className="text-sm text-danger">
                 {copy.errorRequired}
               </p>
             ) : null}

@@ -1,5 +1,5 @@
-import Image from "next/image";
 import Link from "next/link";
+import { ProductImage } from "@/components/ui/product-image";
 import type { RelatedProduct } from "../../../../data/product-detail.types";
 
 type ProductTileMiniProps = {
@@ -7,29 +7,27 @@ type ProductTileMiniProps = {
 };
 
 /**
- * Imagen dominante (~80–85% del alto con tile cuadrado + 1 línea de texto) +
- * nombre truncado. Sin precio, categoría, badge ni botón. Toda la tarjeta es link.
+ * Card de "También te puede interesar": misma card 4:5 del Home, arte real a
+ * sangre o fallback brand; toda la card es link.
  */
 export function ProductTileMini({ product }: ProductTileMiniProps) {
   return (
     <Link
       href={`/productos/${product.slug}`}
-      className="elevate-interactive group flex min-w-0 flex-col gap-1.5 rounded-lg"
+      className="group flex min-w-0 flex-col overflow-hidden rounded-lg border border-white/10 bg-surface transition-[border-color] duration-150 ease-out hover:border-white/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action motion-reduce:transition-none"
       data-testid="product-tile-mini"
     >
-      <div className="aspect-square w-full overflow-hidden rounded-lg bg-surface shadow-elevate-sm">
-        <Image
-          src={product.imageSrc}
-          alt={product.imageAlt}
-          width={product.imageWidth}
-          height={product.imageHeight}
-          unoptimized
-          className="h-full w-full object-cover transition-[filter] duration-150 ease-out group-hover:brightness-110"
-        />
-      </div>
-      <p className="truncate text-xs font-medium text-text sm:text-sm">
-        {product.name}
-      </p>
+      <ProductImage
+        src={product.imageSrc}
+        alt={product.imageAlt || product.name}
+        name={product.name}
+        width={product.imageWidth}
+        height={product.imageHeight}
+        sizes="(max-width: 768px) 50vw, 20vw"
+        aspectClassName="aspect-[4/5] rounded-none"
+        fallbackSize="sm"
+      />
+      <p className="line-clamp-2 p-2 text-sm font-medium leading-snug text-text">{product.name}</p>
     </Link>
   );
 }

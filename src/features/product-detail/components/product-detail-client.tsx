@@ -107,7 +107,7 @@ export function ProductDetailClient({
 
       <div className="relative">
         <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pb-28 pt-5 sm:gap-8 sm:px-6 sm:pt-6 lg:pb-10">
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_380px] lg:gap-6">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-10">
             <div className="flex flex-col gap-6 sm:gap-8">
               <VariantSelector
                 variants={product.variants}
