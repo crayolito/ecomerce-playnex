@@ -23,9 +23,9 @@ export function EmptyCart() {
         </div>
         <h2 className="text-xl font-semibold text-text">Tu carrito está vacío</h2>
         <p className="text-sm text-muted">
-          Explorá el catálogo y agregá productos digitales a tu carrito.
+          Explorá el catálogo y agregá gift cards o recargas a tu carrito.
         </p>
-        <Link href="/" className={CTA_CLASS}>
+        <Link href="/catalogo" className={CTA_CLASS}>
           Explorar catálogo
         </Link>
       </div>

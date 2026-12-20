@@ -38,7 +38,7 @@ export function TurnstileSlot({
         />
       </div>
       {showError ? (
-        <p id={errorId} role="alert" className="mt-1 text-xs text-action-text">
+        <p id={errorId} role="alert" className="mt-1 text-xs text-danger">
           Completá la verificación anti-bot.
         </p>
       ) : null}

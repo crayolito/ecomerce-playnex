@@ -1,8 +1,13 @@
 import { Suspense } from "react";
-import { PAYMENT_METHOD_ITEMS } from "../../../../data/home-editable";
 import { CheckoutViewClient } from "@/features/checkout/components/checkout-view-client";
 import { PendingOrderBanner } from "@/features/checkout/components/pending-order-banner";
+import {
+  loadEnabledPaymentRowsSafe,
+  toHomePaymentMethodItems,
+} from "@/features/checkout/lib/enabled-payment-methods";
 import { loadSessionEmail } from "@/features/checkout/lib/load-session-email";
+import { googleOAuthConfig } from "@/lib/auth/google/config";
+import { getPool } from "@/lib/db/pool";
 import { getShopLegalLinks } from "@/features/shop-home/data/legal";
 import { readStoreCurrencyState } from "@/lib/currency/read-currency";
 import { getSession } from "@/lib/session/get-session";
@@ -21,11 +26,14 @@ export default function CheckoutPage() {
 }
 
 async function CheckoutPageBody() {
-  const [session, currencyState, legal] = await Promise.all([
+  const [session, currencyState, legal, paymentMethodRows] = await Promise.all([
     getSession(),
     readStoreCurrencyState(),
     getShopLegalLinks(),
+    loadEnabledPaymentRowsSafe(getPool(), "checkout.payment_methods.error"),
   ]);
+  const paymentMethods = toHomePaymentMethodItems(paymentMethodRows);
+  const googleAvailable = googleOAuthConfig() !== null;
   const currency = currencyState.effective ?? currencyState.adminDefault;
   const sessionEmail = await loadSessionEmail(session);
   const termsHref = legal.links.find((link) => link.slug === "terminos")?.href ?? null;
@@ -38,9 +46,10 @@ async function CheckoutPageBody() {
         sessionEmail={sessionEmail}
         currency={currency}
         paymentMethodsLabel="Métodos de pago"
-        paymentMethods={PAYMENT_METHOD_ITEMS}
+        paymentMethods={paymentMethods}
         termsHref={termsHref}
         privacyHref={privacyHref}
+        googleAvailable={googleAvailable}
       />
     </>
   );

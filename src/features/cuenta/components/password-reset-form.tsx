@@ -29,7 +29,7 @@ export function PasswordResetForm({
 }
 
 const inputClass =
-  "min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-sm text-text placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
+  "min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
 
 function RequestResetForm({ siteKey }: { siteKey: string | null }) {
   const emailId = useId();
@@ -123,7 +123,7 @@ function RequestResetForm({ siteKey }: { siteKey: string | null }) {
         description="Completá el captcha para pedir el enlace."
       />
       {errorMessage ? (
-        <p role="alert" className="rounded-lg border border-action px-3 py-2 text-sm text-action-text">
+        <p role="alert" className="rounded-lg border border-danger px-3 py-2 text-sm text-danger">
           {errorMessage}
         </p>
       ) : null}
@@ -211,13 +211,13 @@ function CompleteResetForm({ token }: { token: string }) {
           className={inputClass}
         />
         {mismatch ? (
-          <p role="alert" className="text-xs text-action-text">
+          <p role="alert" className="text-xs text-danger">
             Las contraseñas no coinciden.
           </p>
         ) : null}
       </div>
       {errorMessage ? (
-        <p role="alert" className="rounded-lg border border-action px-3 py-2 text-sm text-action-text">
+        <p role="alert" className="rounded-lg border border-danger px-3 py-2 text-sm text-danger">
           {errorMessage}
         </p>
       ) : null}

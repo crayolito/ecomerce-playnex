@@ -19,8 +19,10 @@ const LINK_CLASS =
   "font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
 
 /**
- * Aviso legal del checkout (O1 2026-12-14): si un enlace no está publicado, se
- * omite sin bloquear el checkout; nunca se renderiza `href="#"`.
+ * Aviso legal del checkout: si falta Términos o Privacidad, nunca se oculta en
+ * silencio; muestra un aviso visible sin `href="#"` mientras el contenido se
+ * publica. TODO(contenido): publicar `/terminos` y `/privacidad` desde
+ * `/admin/paginas` para reemplazar el aviso por los enlaces reales.
  */
 export function CheckoutLegalNotice({
   termsHref,
@@ -29,10 +31,22 @@ export function CheckoutLegalNotice({
 }: CheckoutLegalNoticeProps) {
   const terms = usableHref(termsHref);
   const privacy = usableHref(privacyHref);
-  if (!terms && !privacy) return null;
+  const missing: string[] = [];
+  if (!terms) missing.push("Términos y condiciones");
+  if (!privacy) missing.push("Política de privacidad");
+
+  if (!terms && !privacy) {
+    return (
+      <p className={className} data-testid="checkout-legal-notice-pending">
+        Las condiciones de compra (Términos y condiciones y Política de
+        privacidad) están en revisión y se publicarán antes de habilitar el
+        pago. Si tenés dudas, consultá con soporte.
+      </p>
+    );
+  }
 
   return (
-    <p className={className}>
+    <p className={className} data-testid="checkout-legal-notice">
       Al continuar aceptas{" "}
       {terms ? (
         <>
@@ -51,7 +65,12 @@ export function CheckoutLegalNotice({
           </a>
         </>
       ) : null}
-      .
+      .{" "}
+      {missing.length > 0 ? (
+        <span data-testid="checkout-legal-notice-missing">
+          Falta publicar: {missing.join(" y ")}.
+        </span>
+      ) : null}
     </p>
   );
 }

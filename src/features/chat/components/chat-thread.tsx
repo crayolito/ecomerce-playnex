@@ -335,7 +335,7 @@ export function ChatThread({
             maxLength={MESSAGE_MAX_LENGTH}
             rows={2}
             placeholder="Escribí tu mensaje…"
-            className="min-h-16 w-full resize-y rounded-lg border border-surface bg-bg px-3 py-2 text-sm text-text placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="min-h-16 w-full resize-y rounded-lg border border-surface bg-bg px-3 py-2 text-base text-text placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action sm:text-sm"
           />
           <button
             type="submit"

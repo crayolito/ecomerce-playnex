@@ -20,6 +20,7 @@ export default async function ShopLayout({ children }: LayoutProps<"/">) {
     <div className="flex min-h-full flex-1 flex-col bg-bg text-text">
       <SkipLink />
       <StoreHeader
+        hasSession={chrome.header.hasSession === true}
         categories={headerCategories}
         currencyLabel={chrome.currency.label}
         sellableCurrencies={chrome.currency.sellable}

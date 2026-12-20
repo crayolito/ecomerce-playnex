@@ -3,7 +3,7 @@ import type {
   RequiredField,
   Variant,
 } from "../../../../data/product-detail.types";
-import { formatMoney, multiplyAmountByQuantity } from "../../../lib/currency/money";
+import { formatCents, formatMoney, multiplyAmountByQuantity } from "../../../lib/currency/money";
 import type { StoreCurrency } from "../../../lib/currency/store-currency";
 import { PriceBreakdown } from "./price-breakdown";
 import { QuantityStepper } from "./quantity-stepper";
@@ -71,6 +71,10 @@ export function PurchaseBox({
   const stepperDisabled = !canSelectVariant(selectedVariant);
   const maxQuantity = selectedVariant?.maxQuantity;
   const unitPrice = selectedVariant?.price ?? null;
+  const total = computePurchaseTotal(product, selectedVariant, quantity);
+  const ctaLabel = total
+    ? `Agregar al carrito · ${formatCents(total.cents, total.currency)}`
+    : "Agregar al carrito";
 
   return (
     <div
@@ -116,7 +120,7 @@ export function PurchaseBox({
             disabled={!canContinue}
             className={CTA_CLASS}
           >
-            Continuar
+            {ctaLabel}
           </button>
         </div>
       </div>

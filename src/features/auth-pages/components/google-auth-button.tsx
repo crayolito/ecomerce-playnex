@@ -42,9 +42,12 @@ function GoogleGlyph({ className }: { className?: string }) {
  */
 export function GoogleAuthButton({
   intent = "login",
+  returnTo,
   className = "",
 }: {
   intent?: "login" | "link";
+  /** Ruta interna a la que volver tras completar OAuth (ej. `/checkout`). */
+  returnTo?: string;
   className?: string;
 }) {
   const [pending, setPending] = useState(false);
@@ -52,6 +55,11 @@ export function GoogleAuthButton({
   function startOAuth() {
     if (pending) return;
     setPending(true);
+    if (returnTo) {
+      const params = new URLSearchParams({ intent, returnTo });
+      window.location.assign(`/api/auth/google/start?${params.toString()}`);
+      return;
+    }
     window.location.assign(`/api/auth/google/start?intent=${intent}`);
   }
 

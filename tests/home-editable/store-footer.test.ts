@@ -115,7 +115,10 @@ test("T-15 footer: legales 2/1/0 publicados, dedupe con content y {year} reempla
   assert.equal(one.includes("/privacidad"), false);
 
   const zero = renderFooter({ legalLinks: [] });
-  assert.equal(zero.includes('aria-label="Legal"'), false);
+  assert.match(zero, /aria-label="Legal"/);
+  assert.match(zero, /Términos y Privacidad en revisión/);
+  assert.equal(zero.includes("/terminos"), false);
+  assert.equal(zero.includes("/privacidad"), false);
 
   const deduped = renderFooter({
     groups: [

@@ -12,6 +12,7 @@ import type { FixedQrView, PaymentStatus, PaymentView } from "../lib/contract";
 import { checkoutErrorCopy } from "../lib/checkout-error-copy";
 import { clearPendingOrderIfToken } from "../lib/pending-order-storage";
 import { startQrOrderWatcher } from "../lib/qr-order-watcher";
+import { CheckoutStepper } from "./checkout-stepper";
 import { PaymentDetails } from "./payment-details";
 import { QrCodeDisplay } from "./qr-code-display";
 import { RepurchaseButton } from "./repurchase-button";
@@ -163,6 +164,8 @@ export function QrPaymentView({
           >
             ← Ver mi pedido
           </Link>
+
+          <CheckoutStepper current={2} />
 
           <header>
             <h1 className="text-xl font-bold tracking-tight text-text sm:text-2xl">

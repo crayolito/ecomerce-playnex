@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { WordMark } from "@/components/word-mark";
 import { CloseIcon, MenuIcon } from "../../account/components/account-nav-icons";
 import { logoutAction } from "../../auth-pages/actions/auth-actions";
@@ -17,19 +17,65 @@ type CuentaShellProps = {
 const NAV = [
   { href: "/cuenta", label: "Resumen" },
   { href: "/cuenta/ordenes", label: "Órdenes" },
+  { href: "/cuenta/giftcards", label: "Gift Cards" },
+  { href: "/cuenta/soporte-garantias", label: "Soporte y Garantías" },
   { href: "/cuenta/billetera", label: "Billetera" },
   { href: "/cuenta/ajustes", label: "Ajustes" },
 ] as const;
 
+const DRAWER_FOCUSABLE_SELECTOR =
+  'a[href],button:not([disabled]),select:not([disabled]),input:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
 /**
  * Shell de `/cuenta` (U7): navegación propia sin Header/Footer públicos.
- * No incluye secciones bloqueadas por Entrega (`giftcards`, `soporte-garantias`).
+ * Incluye todas las secciones reales de cuenta, retorno a la tienda y drawer
+ * móvil con foco atrapado y cierre por Escape.
  */
 export function CuentaShell({ fullName, email, emailVerified, children }: CuentaShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const drawer = drawerRef.current;
+    const focusable = drawer
+      ? Array.from(drawer.querySelectorAll<HTMLElement>(DRAWER_FOCUSABLE_SELECTOR))
+      : [];
+    focusable[0]?.focus();
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMobileOpen(false);
+        menuButtonRef.current?.focus();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !drawer?.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
+
+  function closeMenu() {
+    setMobileOpen(false);
+    menuButtonRef.current?.focus();
+  }
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -44,13 +90,20 @@ export function CuentaShell({ fullName, email, emailVerified, children }: Cuenta
 
   const nav = (
     <nav aria-label="Secciones de cuenta" className="flex flex-col gap-1 p-3">
+      <Link
+        href="/"
+        onClick={closeMenu}
+        className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted transition-[filter,background-color] duration-150 ease-out hover:bg-surface hover:text-text hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+      >
+        ← Volver a la tienda
+      </Link>
       {NAV.map((item) => {
         const active = pathname === item.href;
         return (
           <Link
             key={item.href}
             href={item.href}
-            onClick={() => setMobileOpen(false)}
+            onClick={closeMenu}
             aria-current={active ? "page" : undefined}
             className={[
               "inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium transition-[filter,background-color] duration-150 ease-out",
@@ -102,6 +155,7 @@ export function CuentaShell({ fullName, email, emailVerified, children }: Cuenta
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-surface bg-surface/95 px-4 py-3 lg:hidden">
           <button
+            ref={menuButtonRef}
             type="button"
             aria-expanded={mobileOpen}
             aria-controls="cuenta-mobile-drawer"
@@ -129,14 +183,17 @@ export function CuentaShell({ fullName, email, emailVerified, children }: Cuenta
             type="button"
             aria-label="Cerrar menú"
             className="absolute inset-0 bg-bg/80"
-            onClick={() => setMobileOpen(false)}
+            onClick={closeMenu}
           />
-          <div className="absolute inset-y-0 left-0 flex w-[min(18rem,88vw)] flex-col border-r border-surface bg-bg shadow-elevate-lg">
+          <div
+            ref={drawerRef}
+            className="absolute inset-y-0 left-0 flex w-[min(18rem,88vw)] flex-col border-r border-surface bg-bg shadow-elevate-lg"
+          >
             <div className="flex items-center justify-end px-3 pt-3">
               <button
                 type="button"
                 aria-label="Cerrar menú de cuenta"
-                onClick={() => setMobileOpen(false)}
+                onClick={closeMenu}
                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
               >
                 <CloseIcon />

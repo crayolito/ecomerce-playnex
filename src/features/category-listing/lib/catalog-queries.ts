@@ -1,6 +1,7 @@
 import type { CatalogCardProduct } from "../../../../data/shop-home.types";
 import type { Queryable } from "../../product-detail/lib/price-fx";
 import { resolveCover, type CoverRow } from "./cover-url";
+import { categoryDisplayName } from "./category-labels";
 
 /**
  * Lecturas de catálogo de la tienda (sin importes: el precio lo resuelve `resolveUnitPrice`).
@@ -117,7 +118,7 @@ function toCard(row: CardRow, cloudName: string | undefined): CatalogCardProduct
     slug: row.slug,
     name: row.title,
     description: excerpt(row.description),
-    categoryName: row.category_name,
+    categoryName: row.category_name === null ? null : categoryDisplayName(row.category_name),
     categorySlug: row.category_slug,
     imageSrc: cover.src,
     imageAlt: row.title,
@@ -237,7 +238,7 @@ export async function queryCatalogSearch(
         id: row.id,
         slug: row.slug,
         name: row.title,
-        categoryName: row.category_name,
+        categoryName: row.category_name === null ? null : categoryDisplayName(row.category_name),
         imageSrc: cover.src,
         imageAlt: row.title,
         isAvailable: row.is_available,
@@ -254,7 +255,7 @@ export async function queryActiveCategories(db: Queryable): Promise<CatalogCateg
      WHERE deleted_at IS NULL AND status = 'active'
      ORDER BY position, lower(name), id`,
   );
-  return result.rows;
+  return result.rows.map((row) => ({ ...row, name: categoryDisplayName(row.name) }));
 }
 
 /** `null` si el slug es inválido, no existe, está oculta o borrada (la página responde 404). */
@@ -269,5 +270,6 @@ export async function queryCategoryBySlug(
      WHERE slug = $1 AND deleted_at IS NULL AND status = 'active'`,
     [slug],
   );
-  return result.rows[0] ?? null;
+  const row = result.rows[0];
+  return row ? { ...row, name: categoryDisplayName(row.name) } : null;
 }

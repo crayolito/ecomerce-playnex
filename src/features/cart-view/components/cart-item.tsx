@@ -4,7 +4,10 @@ import Link from "next/link";
 import { formatCents } from "@/lib/currency/money";
 import type { StoreCurrency } from "@/lib/currency/store-currency";
 import { lineTotalCentavos } from "../lib/cart-totals";
-import type { CartItemView as CartItemModel } from "../lib/cart-view-model";
+import {
+  buildCartEditHref,
+  type CartItemView as CartItemModel,
+} from "../lib/cart-view-model";
 import { ProductTile } from "./product-tile";
 
 type CartItemEditableProps = {
@@ -36,6 +39,7 @@ export function CartItem(props: CartItemProps) {
   const hasEditableField =
     typeof item.requiredFieldValue === "string" &&
     item.requiredFieldValue.trim() !== "";
+  const editHref = buildCartEditHref(item);
 
   return (
     <article
@@ -91,15 +95,22 @@ export function CartItem(props: CartItemProps) {
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted">Entrega:</span>
             <span className="text-text">{item.requiredFieldValue}</span>
-            {!isReadOnly && item.productId ? (
+            {!isReadOnly && editHref ? (
             <Link
-              href={`/productos/${item.productId}`}
+              href={editHref}
               className="inline-flex min-h-11 items-center font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
               Editar
             </Link>
             ) : null}
           </div>
+        ) : !isReadOnly && editHref ? (
+          <Link
+            href={editHref}
+            className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          >
+            Editar
+          </Link>
         ) : null}
 
         <div className="flex flex-wrap items-end justify-between gap-4">

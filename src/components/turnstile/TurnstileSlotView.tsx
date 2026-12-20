@@ -97,9 +97,9 @@ export function TurnstileSlotView({
         aria-describedby={describedBy}
         onChange={(event) => onDevTokenChange?.(event.target.value)}
         className={[
-          "min-h-11 w-full rounded-lg border bg-bg px-3 py-2 text-sm text-text",
+          "min-h-11 w-full rounded-lg border bg-bg px-3 py-2 text-base text-text sm:text-sm",
           "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-          invalid ? "border-action" : "border-surface",
+          invalid ? "border-danger" : "border-surface",
         ].join(" ")}
       />
     </div>

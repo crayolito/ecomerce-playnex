@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { SupportChannel } from "../../../../data/support.types";
 import { SupportChannelCard } from "./support-channel-card";
 
@@ -16,11 +17,29 @@ export function SupportChannelsSection({
       >
         <div
           data-testid="support-channels-empty"
-          className="rounded-xl bg-surface p-6 text-center shadow-elevate-md"
+          className="rounded-xl bg-surface p-6 text-center shadow-elevate-md sm:p-8"
         >
-          <p className="text-sm font-medium text-text">
-            Todavía no hay canales configurados.
+          <p className="text-base font-semibold text-text">
+            Estamos habilitando los canales de atención
           </p>
+          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted">
+            Mientras terminamos de configurar WhatsApp y correo, podés revisar
+            tus pedidos o abrir un reclamo desde la orden correspondiente.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <Link
+              href="/cuenta/ordenes"
+              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-action px-4 text-sm font-semibold text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            >
+              Ver mis órdenes
+            </Link>
+            <Link
+              href="/catalogo"
+              className="inline-flex min-h-11 items-center justify-center rounded-lg border border-surface px-4 text-sm font-medium text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            >
+              Ir al catálogo
+            </Link>
+          </div>
         </div>
       </section>
     );

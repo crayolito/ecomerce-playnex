@@ -76,7 +76,7 @@ export function PasswordForm({ hasPassword = true }: { hasPassword?: boolean }) 
   }
 
   const inputClass =
-    "min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-sm text-text placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
+    "min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
@@ -126,14 +126,14 @@ export function PasswordForm({ hasPassword = true }: { hasPassword?: boolean }) 
           className={inputClass}
         />
         {mismatch ? (
-          <p role="alert" className="text-xs text-action-text">
+          <p role="alert" className="text-xs text-danger">
             Las contraseñas no coinciden.
           </p>
         ) : null}
       </div>
 
       {status === "error" && errorMessage ? (
-        <p role="alert" className="rounded-lg border border-action px-3 py-2 text-sm text-action-text">
+        <p role="alert" className="rounded-lg border border-danger px-3 py-2 text-sm text-danger">
           {errorMessage}
         </p>
       ) : null}

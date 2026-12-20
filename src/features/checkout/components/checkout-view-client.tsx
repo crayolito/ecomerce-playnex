@@ -15,11 +15,12 @@ import {
   toCartItemView,
 } from "@/features/cart-view/lib/cart-view-model";
 import { useCart } from "@/features/cart-view/lib/use-cart";
-import { amountToCents } from "@/lib/currency/money";
+import { amountToCents, formatCents } from "@/lib/currency/money";
 import { PaymentMethods } from "@/features/shop-home/components/payment-methods";
 import { checkoutErrorCopy } from "../lib/checkout-error-copy";
 import { useCheckoutQuote } from "../lib/use-checkout-quote";
 import { AccountStep } from "./account-step";
+import { CheckoutStepper } from "./checkout-stepper";
 import { CheckoutOrderSummary } from "./checkout-order-summary";
 import { CheckoutLegalNotice } from "./checkout-legal-notice";
 import { CheckoutWarningBanner } from "./checkout-warning-banner";
@@ -32,6 +33,7 @@ type CheckoutViewClientProps = {
   paymentMethods: readonly PaymentMethod[];
   termsHref: string | null;
   privacyHref: string | null;
+  googleAvailable: boolean;
 };
 
 const CTA_CLASS =
@@ -48,6 +50,7 @@ export function CheckoutViewClient({
   paymentMethods,
   termsHref,
   privacyHref,
+  googleAvailable,
 }: CheckoutViewClientProps) {
   const router = useRouter();
   const { state: cart, removeLine } = useCart();
@@ -124,6 +127,7 @@ export function CheckoutViewClient({
         <h1 className="text-xl font-bold tracking-tight text-text sm:text-2xl">
           Checkout
         </h1>
+        <CheckoutStepper current={1} />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted">{countLabel}</p>
           <Link
@@ -199,8 +203,9 @@ export function CheckoutViewClient({
             sessionEmail={sessionEmail ?? ""}
             guestEmail={null}
             onGuestEmailConfirm={() => {}}
-            onMockSignOut={() => router.push("/login?redirect=/checkout")}
+            onMockSignOut={() => router.push("/login?next=/checkout")}
             showGuestEmailForm={false}
+            googleAvailable={googleAvailable}
           />
 
           <CheckoutOrderSummary
@@ -219,7 +224,7 @@ export function CheckoutViewClient({
             onClick={() => router.push("/checkout/pago")}
             className={CTA_CLASS}
           >
-            Continuar con el pago
+            Ir al pago · {formatCents(subtotalCentavos, currency)}
           </button>
         </aside>
       </div>

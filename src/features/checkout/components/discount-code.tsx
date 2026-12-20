@@ -62,10 +62,10 @@ export function DiscountCode({
               if (error) setError(null);
             }}
             className={[
-              "min-h-11 w-full rounded-lg border bg-bg px-3 py-2.5 text-sm text-text placeholder:text-muted caret-action",
+              "min-h-11 w-full rounded-lg border bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted caret-action sm:text-sm",
               "transition-[border-color,filter] duration-150 ease-out",
               "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-              error ? "border-action" : "border-surface",
+              error ? "border-danger" : "border-surface",
             ].join(" ")}
           />
         </div>
@@ -74,7 +74,7 @@ export function DiscountCode({
         </button>
       </form>
       {error ? (
-        <p id={errorId} role="alert" className="mt-2 text-xs text-action-text">
+        <p id={errorId} role="alert" className="mt-2 text-xs text-danger">
           {error}
         </p>
       ) : null}

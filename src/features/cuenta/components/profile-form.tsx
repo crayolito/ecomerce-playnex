@@ -70,7 +70,7 @@ export function ProfileForm({ initialFullName, initialPhone }: ProfileFormProps)
           maxLength={120}
           value={fullName}
           onChange={(event) => setFullName(event.target.value)}
-          className="min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-sm text-text placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          className="min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         />
       </div>
 
@@ -87,12 +87,12 @@ export function ProfileForm({ initialFullName, initialPhone }: ProfileFormProps)
           value={phone}
           onChange={(event) => setPhone(event.target.value)}
           placeholder="+591 70000000"
-          className="min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-sm text-text placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          className="min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         />
       </div>
 
       {status === "error" && errorMessage ? (
-        <p role="alert" className="rounded-lg border border-action px-3 py-2 text-sm text-action-text">
+        <p role="alert" className="rounded-lg border border-danger px-3 py-2 text-sm text-danger">
           {errorMessage}
         </p>
       ) : null}

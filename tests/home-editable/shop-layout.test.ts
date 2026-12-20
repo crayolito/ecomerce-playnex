@@ -53,7 +53,7 @@ test("T-16 layout único, skip link, páginas hijas sin chrome ni mocks y no-sto
   assert.match(soporte, /supportMocks/);
   assert.match(soporte, /getSupportContact/);
   const checkout = readFileSync(resolve(shopDir, "checkout/page.tsx"), "utf8");
-  assert.match(checkout, /PAYMENT_METHOD_ITEMS/);
+  assert.match(checkout, /loadEnabledPaymentRowsSafe/);
   assert.match(checkout, /getShopLegalLinks\(\)/);
 
   const notice = (terms: string | null, privacy: string | null) =>
@@ -65,12 +65,20 @@ test("T-16 layout único, skip link, páginas hijas sin chrome ni mocks y no-sto
   assert.match(both, /<a href="\/privacidad"/);
   const onlyTerms = notice("/terminos", null);
   assert.match(onlyTerms, /Términos/);
-  assert.equal(onlyTerms.includes("Privacidad"), false);
+  assert.match(onlyTerms, /Falta publicar: Política de privacidad/);
+  assert.equal(onlyTerms.includes('href="/privacidad"'), false);
   const onlyPrivacy = notice(null, "/privacidad");
   assert.match(onlyPrivacy, /Privacidad/);
-  assert.equal(onlyPrivacy.includes("Términos"), false);
-  assert.equal(notice(null, null), "");
-  assert.equal(notice("#", "#"), "");
+  assert.match(onlyPrivacy, /Falta publicar: Términos y condiciones/);
+  assert.equal(onlyPrivacy.includes('href="/terminos"'), false);
+  const pending = notice(null, null);
+  assert.match(pending, /Términos y condiciones/);
+  assert.match(pending, /Política de privacidad/);
+  assert.match(pending, /en revisión/);
+  assert.equal(pending.includes('href="#"'), false);
+  const pendingHash = notice("#", "#");
+  assert.match(pendingHash, /en revisión/);
+  assert.equal(pendingHash.includes('href="#"'), false);
 
   const readCurrency = readFileSync(resolve(process.cwd(), "src/lib/currency/read-currency.ts"), "utf8");
   const priceResolver = readFileSync(

@@ -25,7 +25,7 @@ function HelpIcon({ className }: { className?: string }) {
   );
 }
 
-/** Footer Help Center / Soporte — ruta existente `/soporte` (Centro de ayuda). */
+/** Footer Centro de ayuda — ruta existente `/soporte`. */
 export function AuthSupportFooter({ className }: AuthSupportFooterProps) {
   return (
     <nav
@@ -39,7 +39,7 @@ export function AuthSupportFooter({ className }: AuthSupportFooterProps) {
         className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted transition-[filter,color] duration-150 ease-out hover:text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
       >
         <HelpIcon className="shrink-0 text-muted" />
-        Help Center
+        Centro de ayuda
       </Link>
       <Link
         href="/soporte"

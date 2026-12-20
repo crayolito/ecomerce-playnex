@@ -2,19 +2,23 @@ import "server-only";
 import { cache } from "react";
 import {
   DEFAULT_HOME_CONTENT,
-  PAYMENT_METHOD_ITEMS,
 } from "../../../../data/home-editable";
 import type {
   Destination,
   Feature,
   HomeContent,
   HomeSection,
+  PaymentMethodItem,
 } from "../../../../data/home-editable.types";
 import { readStoreCurrencyState } from "../../../lib/currency/read-currency";
 import {
   DEFAULT_STORE_CURRENCY,
   type StoreCurrency,
 } from "../../../lib/currency/store-currency";
+import {
+  loadEnabledPaymentRowsSafe,
+  toHomePaymentMethodItems,
+} from "../../checkout/lib/enabled-payment-methods";
 import { getPool } from "../../../lib/db/pool";
 import type { Queryable } from "../../../lib/db/queryable";
 import { newCorrelationId } from "../../../lib/errors/correlation";
@@ -70,6 +74,8 @@ export type ResolveHomeViewInput = {
   sourceVersion?: number | null;
   session: SessionDTO | null;
   currency: StoreCurrency;
+  /** Métodos reales habilitados en `payment_methods`; `[]` los oculta. */
+  paymentMethods?: readonly PaymentMethodItem[];
   cloudName?: string;
   currentYear?: number;
   logger?: typeof logEvent;
@@ -294,7 +300,7 @@ export async function resolveHomeView(
         type: "payments",
         visible: section.visible,
         label: section.label,
-        methods: PAYMENT_METHOD_ITEMS,
+        methods: input.paymentMethods ?? [],
       });
     }
   }
@@ -305,6 +311,7 @@ export async function resolveHomeView(
     sections,
     chrome: {
       header: {
+        hasSession: Boolean(input.session),
         logo: headerLogo,
         logoAlt: header.logoAlt,
         menu,
@@ -349,6 +356,14 @@ async function safeSession(): Promise<SessionDTO | null> {
   }
 }
 
+async function safePaymentMethods(): Promise<PaymentMethodItem[]> {
+  const rows = await loadEnabledPaymentRowsSafe(
+    getPool(),
+    "home.payment_methods.error",
+  );
+  return toHomePaymentMethodItems(rows);
+}
+
 async function safeCurrency(): Promise<StoreCurrency> {
   try {
     const state = await readStoreCurrencyState();
@@ -363,10 +378,11 @@ async function safeCurrency(): Promise<StoreCurrency> {
 }
 
 const requestHomeView = cache(async (): Promise<HomeViewData> => {
-  const [published, session, currency] = await Promise.all([
+  const [published, session, currency, paymentMethods] = await Promise.all([
     getPublishedHome(),
     safeSession(),
     safeCurrency(),
+    safePaymentMethods(),
   ]);
   return resolveHomeView({
     db: getPool(),
@@ -374,6 +390,7 @@ const requestHomeView = cache(async (): Promise<HomeViewData> => {
     sourceVersion: published?.version ?? null,
     session,
     currency,
+    paymentMethods,
     cloudName: process.env.CLOUDINARY_CLOUD_NAME,
     currentYear: new Date().getFullYear(),
     resolveDestinations,

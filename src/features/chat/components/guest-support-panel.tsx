@@ -136,7 +136,7 @@ export function GuestSupportPanel({
       </h3>
 
       {loadError ? (
-        <p role="alert" className="text-sm text-action-text" data-testid="guest-support-load-error">
+        <p role="alert" className="text-sm text-danger" data-testid="guest-support-load-error">
           No pudimos cargar tus solicitudes.
         </p>
       ) : requests.length === 0 ? (
@@ -189,7 +189,7 @@ export function GuestSupportPanel({
           rows={4}
           required
           aria-describedby="guest-support-note-help"
-          className="min-h-28 w-full resize-y rounded-lg border border-surface bg-bg px-3 py-2.5 text-sm text-text placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          className="min-h-28 w-full resize-y rounded-lg border border-surface bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action sm:text-sm"
           placeholder="Escribí tu consulta (1 a 280 caracteres)"
         />
         <div
@@ -203,7 +203,7 @@ export function GuestSupportPanel({
         </div>
 
         {errorMessage ? (
-          <p role="alert" aria-live="assertive" className="text-sm text-action-text">
+          <p role="alert" aria-live="assertive" className="text-sm text-danger">
             {errorMessage}
           </p>
         ) : null}

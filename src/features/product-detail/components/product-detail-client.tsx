@@ -26,6 +26,8 @@ import { VariantSelector } from "./variant-selector";
 type ProductDetailClientProps = {
   product: Product;
   relatedProducts: RelatedProduct[];
+  initialVariantId?: string | null;
+  initialFieldValues?: Record<string, string>;
 };
 
 /** Un valor por campo de cualquier variante: cambiar de variante no pierde lo ya escrito. */
@@ -40,16 +42,23 @@ function emptyFieldMap(product: Product): Record<string, string> {
 export function ProductDetailClient({
   product,
   relatedProducts,
+  initialVariantId = null,
+  initialFieldValues = {},
 }: ProductDetailClientProps) {
   const router = useRouter();
   const { addLine } = useCart();
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(
-    null,
+    () => product.variants.find((variant) => variant.id === initialVariantId)?.id ?? null,
   );
   const [quantity, setQuantity] = useState(1);
-  const [fieldValues, setFieldValues] = useState<Record<string, string>>(() =>
-    emptyFieldMap(product),
-  );
+  const [fieldValues, setFieldValues] = useState<Record<string, string>>(() => {
+    const base = emptyFieldMap(product);
+    const next = { ...base };
+    for (const [key, value] of Object.entries(initialFieldValues)) {
+      if (key in base && typeof value === "string") next[key] = value;
+    }
+    return next;
+  });
   const [fieldTouched, setFieldTouched] = useState<Record<string, boolean>>(
     {},
   );

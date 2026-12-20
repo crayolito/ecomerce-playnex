@@ -8,7 +8,7 @@ export type CheckoutPaymentMethodId =
   | "wallet";
 
 export type CheckoutPaymentMethodIcon =
-  | { kind: "stroke"; name: "binance" | "wallet" }
+  | { kind: "stroke"; name: "binance" | "wallet" | "qr" }
   | { kind: "image"; src: string; alt: string; width: number; height: number };
 
 export type CheckoutPaymentMethod = {

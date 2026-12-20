@@ -123,7 +123,7 @@ export function AdminCategoryCombobox({
         role="listbox"
         aria-label="Categorías"
         hidden={!open}
-        className="absolute z-30 mt-1 max-h-40 w-full overflow-y-auto rounded-lg border border-surface bg-surface p-1 shadow-elevate"
+        className="absolute z-30 mt-1 max-h-40 w-full overflow-y-auto rounded-lg border border-surface bg-surface p-1 shadow-elevate-lg"
       >
         {items.map((item, index) => {
           const isSelected = value === item.id;

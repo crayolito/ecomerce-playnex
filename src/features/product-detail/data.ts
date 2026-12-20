@@ -12,6 +12,7 @@ import { sanitizeProductDescriptionHtml } from "../../lib/html/sanitize";
 import { INPUT_SCHEMA_INVALID, PRODUCT_NOT_FOUND } from "../../lib/errors/codes";
 import { BusinessError } from "../../lib/errors/problem";
 import { guardCatalogRead } from "../category-listing/lib/catalog-guard";
+import { categoryDisplayName } from "../category-listing/lib/category-labels";
 import { getRequestPriceContext } from "./lib/request-price-context";
 import { resolveVariantPrices } from "./lib/request-prices";
 import {
@@ -170,7 +171,7 @@ export async function loadProductDetail(slug: string): Promise<ProductDetailData
       id: shell.id,
       slug: shell.slug,
       name: shell.name,
-      category: shell.categoryName ?? "",
+      category: shell.categoryName ? categoryDisplayName(shell.categoryName) : "",
       imageSrc: shell.imageSrc,
       imageAlt: shell.imageAlt,
       imageWidth: shell.imageWidth,
