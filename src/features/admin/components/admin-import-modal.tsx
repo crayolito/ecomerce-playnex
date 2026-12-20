@@ -29,11 +29,13 @@ type AdminImportModalProps = {
 
 const MAX_LISTED_REJECTIONS = 50;
 
-function countLines(value: string): number {
-  return value
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean).length;
+function countUnits(value: string): number {
+  const tokens = value
+    .split(/[,\t;\r\n]+/)
+    .map((token) => token.trim())
+    .filter(Boolean);
+  if (tokens.length > 1 && /^(c[oó]digo(s)?|code(s)?)$/i.test(tokens[0])) return tokens.length - 1;
+  return tokens.length;
 }
 
 /**
@@ -79,7 +81,7 @@ export function AdminImportModal({
   const selected = variants.some((option) => option.variantId === variantId)
     ? variantId
     : (variants[0]?.variantId ?? "");
-  const lines = countLines(text);
+  const lines = countUnits(text);
   const canSubmit = !pending && selected !== "" && lines > 0;
 
   function handleFileChange(file: File | null) {
@@ -143,8 +145,8 @@ export function AdminImportModal({
               Importar unidades
             </h2>
             <p className="mt-1 text-sm text-muted">
-              Cuentas: CSV de dos columnas con encabezado Correo,Contraseña. Códigos/licencias: un valor por línea.
-              Se guardan solo las filas válidas.
+              Cuentas: pares Correo,Contraseña (con encabezado Correo,Contraseña). Códigos/licencias: uno por línea o
+              separados por coma; se descartan vacíos y duplicados. Cada valor válido es una unidad de stock.
             </p>
           </div>
           <button

@@ -11,7 +11,10 @@ import {
   updateCategoryAction,
 } from "../actions/category-actions";
 import type { AdminPage, CategoryRowDTO } from "../data/catalog-admin-ops";
+import type { CategoryIconId } from "../../../../data/home-editable.types";
+import { categoryIconFromDb, categoryIconForSlug } from "../../shop-home/lib/category-icons";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import { AdminCategoryIconPicker } from "./admin-category-icon-picker";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminDrawer } from "./admin-drawer";
 
@@ -21,9 +24,10 @@ type Draft = {
   slug: string;
   position: string;
   status: "active" | "hidden";
+  icon: CategoryIconId | "";
 };
 
-const EMPTY_DRAFT: Draft = { id: null, name: "", slug: "", position: "0", status: "active" };
+const EMPTY_DRAFT: Draft = { id: null, name: "", slug: "", position: "0", status: "active", icon: "" };
 
 function errorLine(error: { code: string; correlationId: string }): string {
   return `${error.code}: ${defaultTitleForCode(error.code)} · ref. ${error.correlationId}`;
@@ -65,11 +69,17 @@ export function AdminCategoryManager({
     if (!draft) return;
     setError(null);
     setFieldErrors({});
+    if (!draft.icon) {
+      setFieldErrors({ icon: ["required"] });
+      setError("Elegí un ícono para la categoría.");
+      return;
+    }
     const payload = {
       name: draft.name.trim(),
       slug: draft.slug.trim(),
       position: Number(draft.position),
       status: draft.status,
+      icon: draft.icon,
     };
     startTransition(async () => {
       const result = draft.id
@@ -142,6 +152,7 @@ export function AdminCategoryManager({
                           slug: category.slug,
                           position: String(category.position),
                           status: category.status,
+                          icon: categoryIconFromDb(category.icon) ?? categoryIconForSlug(category.slug, category.name),
                         })
                       }
                       className={ADMIN_SECONDARY_CTA_CLASS}
@@ -199,6 +210,13 @@ export function AdminCategoryManager({
               />
               {fieldError("slug") ? <span className="text-xs text-danger">Slug inválido (minúsculas, números y guiones).</span> : null}
             </label>
+            <AdminCategoryIconPicker
+              id="admin-category-manager-icon"
+              value={draft.icon}
+              onChange={(icon) => setDraft((prev) => (prev ? { ...prev, icon } : prev))}
+              error={fieldError("icon") ? "Elegí un ícono para la categoría." : undefined}
+              disabled={pending}
+            />
             <div className="grid grid-cols-2 gap-3">
               <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
                 Posición

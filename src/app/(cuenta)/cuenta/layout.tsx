@@ -2,6 +2,8 @@ import { Suspense, type ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { getPool } from "@/lib/db/pool";
 import { loadAccountSummary } from "@/lib/account/queries/account-summary";
+import { resolveUserAvatar } from "@/features/account/lib/user-avatar";
+import { loadUserAvatar } from "@/features/account/server/user-avatar";
 import { CuentaShell } from "@/features/cuenta/components/cuenta-shell";
 import { getCuentaSession } from "@/features/cuenta/lib/current-session";
 
@@ -26,14 +28,18 @@ async function CuentaRouteLayoutBody({ children }: CuentaRouteLayoutProps) {
   if (!session) redirect("/login?next=/cuenta");
   if (session.role === "admin") redirect("/admin");
 
-  const summary = await loadAccountSummary(getPool(), session.userId);
+  const pool = getPool();
+  const [summary, avatar] = await Promise.all([
+    loadAccountSummary(pool, session.userId),
+    loadUserAvatar(pool, session.userId),
+  ]);
   if (!summary) redirect("/login?next=/cuenta");
 
   return (
     <CuentaShell
       fullName={summary.fullName}
       email={summary.email}
-      emailVerified={summary.emailVerified}
+      avatarSrc={resolveUserAvatar(avatar, session.userId)}
     >
       {children}
     </CuentaShell>

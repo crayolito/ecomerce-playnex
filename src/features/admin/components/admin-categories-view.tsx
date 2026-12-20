@@ -4,6 +4,9 @@ import { useState, useTransition, type ChangeEvent, type FormEvent } from "react
 import { AlertModal } from "@/components/alert-modal";
 import { toast } from "@/components/toast";
 import { defaultTitleForCode } from "@/lib/errors/codes";
+import type { CategoryIconId } from "../../../../data/home-editable.types";
+import { CategoryIcon } from "../../shop-home/components/category-icon";
+import { categoryIconFromDb, categoryIconForSlug } from "../../shop-home/lib/category-icons";
 import { isHttpsImageUrl } from "../lib/html-editor-insert";
 import {
   createCategoryAction,
@@ -20,7 +23,9 @@ import {
   ADMIN_SECONDARY_CTA_CLASS,
 } from "../lib/admin-ui";
 import { ConfigAlert } from "./admin-config-cards";
+import { AdminCategoryIconPicker } from "./admin-category-icon-picker";
 import { AdminDrawer } from "./admin-drawer";
+import { CATEGORY_ICON_LABELS } from "./admin-home-labels";
 import { AdminUploadIcon } from "./admin-nav-icons";
 
 type Draft = {
@@ -32,6 +37,7 @@ type Draft = {
   description: string;
   imageUrl: string;
   imagePublicId: string | null;
+  icon: CategoryIconId | "";
 };
 
 const EMPTY_DRAFT: Draft = {
@@ -43,6 +49,7 @@ const EMPTY_DRAFT: Draft = {
   description: "",
   imageUrl: "",
   imagePublicId: null,
+  icon: "",
 };
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -74,6 +81,7 @@ function draftFromRow(category: CategoryRowDTO): Draft {
     description: category.description ?? "",
     imageUrl: category.imageUrl ?? "",
     imagePublicId: category.imagePublicId,
+    icon: categoryIconFromDb(category.icon) ?? categoryIconForSlug(category.slug, category.name),
   };
 }
 
@@ -117,6 +125,12 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
       return;
     }
 
+    if (!draft.icon) {
+      setFieldErrors({ icon: ["required"] });
+      setError("Elegí un ícono para la categoría.");
+      return;
+    }
+
     const payload = {
       name: draft.name.trim(),
       slug: draft.slug.trim(),
@@ -125,6 +139,7 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
       description: draft.description.trim() === "" ? null : draft.description.trim(),
       imageUrl: trimmedUrl === "" ? null : trimmedUrl,
       imagePublicId: draft.imagePublicId,
+      icon: draft.icon,
     };
 
     startTransition(async () => {
@@ -317,8 +332,19 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
                       )}
                     </td>
                     <td className="px-3 py-3">
-                      <span className="block font-medium text-text">{category.name}</span>
-                      <span className="block text-xs text-muted">{category.slug}</span>
+                      <span className="flex items-center gap-2">
+                        <CategoryIcon
+                          id={categoryIconFromDb(category.icon) ?? categoryIconForSlug(category.slug, category.name)}
+                          className="h-5 w-5 shrink-0 text-action-text"
+                          title={CATEGORY_ICON_LABELS[
+                            categoryIconFromDb(category.icon) ?? categoryIconForSlug(category.slug, category.name)
+                          ]}
+                        />
+                        <span className="min-w-0">
+                          <span className="block font-medium text-text">{category.name}</span>
+                          <span className="block text-xs text-muted">{category.slug}</span>
+                        </span>
+                      </span>
                     </td>
                     <td className="max-w-[14rem] px-3 py-2.5 text-muted">
                       <span className="line-clamp-2">
@@ -418,6 +444,21 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
                 <span className="text-xs text-danger">Slug inválido (minúsculas, números y guiones).</span>
               ) : null}
             </label>
+            <AdminCategoryIconPicker
+              id="admin-category-icon"
+              value={draft.icon}
+              onChange={(icon) => {
+                setDraft((prev) => (prev ? { ...prev, icon } : prev));
+                setFieldErrors((prev) => {
+                  if (!prev.icon) return prev;
+                  const next = { ...prev };
+                  delete next.icon;
+                  return next;
+                });
+              }}
+              error={fieldError("icon") ? "Elegí un ícono para la categoría." : undefined}
+              disabled={pending || uploading}
+            />
             <div className="grid grid-cols-2 gap-3">
               <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
                 Posición

@@ -6,7 +6,6 @@ import {
 } from "../../../../data/auth-pages";
 import { AuthLayout } from "@/features/auth-pages/components/auth-layout";
 import { MarketingPanel } from "@/features/auth-pages/components/marketing-panel";
-import { loadAuthGameArt } from "@/features/auth-pages/data/auth-games";
 import { RegisterForm } from "@/features/auth-pages/components/register-form";
 import { resolveTurnstileSiteKey } from "@/features/checkout/lib/turnstile/site-key";
 
@@ -34,15 +33,11 @@ async function RegisterPageBody({ searchParams }: RegisterPageProps) {
     params.error,
     authPagesMocks.forceFlags,
   );
-  const games = await loadAuthGameArt();
 
   return (
     <AuthLayout
       marketing={
-        <MarketingPanel
-          message={authPagesMocks.marketing}
-          games={games}
-        />
+        <MarketingPanel message={authPagesMocks.marketing} />
       }
       panel={
         <RegisterForm

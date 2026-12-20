@@ -1,6 +1,6 @@
 -- tabla: stock_import_batches
 
--- generado de db/schema.sql (última migración 0043) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0045) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.stock_import_batches (
     id uuid DEFAULT uuidv7() NOT NULL,

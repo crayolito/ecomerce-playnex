@@ -35,6 +35,10 @@ export async function listProductsAction(raw: unknown) {
   return catalogCommands(adminDeps()).listProducts(raw);
 }
 
+export async function getProductAction(raw: unknown) {
+  return catalogCommands(adminDeps()).getProduct(raw);
+}
+
 export async function listProductProviderImagesAction(raw: unknown) {
   return catalogCommands(adminDeps()).listProductProviderImages(raw);
 }

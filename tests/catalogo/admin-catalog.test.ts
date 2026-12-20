@@ -157,7 +157,7 @@ async function auditRows(c: PoolClient, action: string, userId: string) {
 
 async function seedCategory(h: Harness): Promise<{ id: string; slug: string }> {
   const slug = `cat-${uniq()}`;
-  const data = okData(await h.commands.createCategory({ name: `Cat ${slug}`, slug })) as { id: string };
+  const data = okData(await h.commands.createCategory({ name: `Cat ${slug}`, slug, icon: "gift" })) as { id: string };
   return { id: data.id, slug };
 }
 
@@ -283,7 +283,7 @@ test("sanitizeIp: solo IPs válidas (primer valor de x-forwarded-for); basura �
 test("A1: crear/editar/borrar (soft) categoría deja audit before/after con actor, entidad e IP", async (t) => {
   await withAdmin(t, async (h) => {
     const slug = `cat-${uniq()}`;
-    const created = okData(await h.commands.createCategory({ name: `Nombre ${slug}`, slug, position: 3 })) as Record<string, unknown>;
+    const created = okData(await h.commands.createCategory({ name: `Nombre ${slug}`, slug, position: 3, icon: "gift" })) as Record<string, unknown>;
     assert.equal(created.status, "active");
 
     const updated = okData(await h.commands.updateCategory({ id: created.id, name: `Otro ${slug}`, status: "hidden" })) as Record<string, unknown>;
@@ -316,13 +316,13 @@ test("A1: crear/editar/borrar (soft) categoría deja audit before/after con acto
 test("A1: slug duplicado → CATALOG_CONFLICT (409) sin audit ni residuo; borrada libera el slug; inexistente → 404", async (t) => {
   await withAdmin(t, async (h) => {
     const category = await seedCategory(h);
-    const duplicate = errorOf(await h.commands.createCategory({ name: `Otra ${uniq()}`, slug: category.slug }));
+    const duplicate = errorOf(await h.commands.createCategory({ name: `Otra ${uniq()}`, slug: category.slug, icon: "gift" }));
     assert.equal(duplicate.code, CATALOG_CONFLICT);
     assert.equal(ERROR_HTTP_STATUS[CATALOG_CONFLICT], 409);
     assert.equal((await auditRows(h.c, "catalog.category.create", h.adminId)).length, 1, "solo el alta exitosa");
 
     okData(await h.commands.deleteCategory({ id: category.id }));
-    okData(await h.commands.createCategory({ name: `Reuso ${uniq()}`, slug: category.slug }));
+    okData(await h.commands.createCategory({ name: `Reuso ${uniq()}`, slug: category.slug, icon: "gift" }));
 
     assert.equal(errorOf(await h.commands.updateCategory({ id: randomUUID(), name: "X" })).code, "CATEGORY_NOT_FOUND");
     assert.equal(errorOf(await h.commands.deleteCategory({ id: category.id })).code, "CATEGORY_NOT_FOUND");
@@ -1228,7 +1228,7 @@ test("authz real contra BD: un customer con sesión no muta ni deja audit; un ad
 
     h.setSession({ userId: h.adminId, role: "admin" });
     h.setIp("garbage");
-    okData(await h.commands.createCategory({ name: `Ok ${uniq()}`, slug: `ok-${uniq()}` }));
+    okData(await h.commands.createCategory({ name: `Ok ${uniq()}`, slug: `ok-${uniq()}`, icon: "gift" }));
     const [row] = await auditRows(h.c, "catalog.category.create", h.adminId);
     assert.equal(row.ip, null, "IP inválida no entra al audit");
   });

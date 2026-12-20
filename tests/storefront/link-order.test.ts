@@ -1,9 +1,7 @@
 /**
- * AC-SF-21 — `link` resuelve `emailVerified` del read-model de Cuenta.
- *
- * Los tres caminos del guard (401 sin sesión, 403 no verificado / cuenta
- * inexistente, 200 verificado) se prueban con un fake del loader y un pedido de
- * invitado real en PG. El 404 de token inválido o ya vinculado no cambia.
+ * AC-SF-21 (S14) — `link` solo exige sesión; la verificación de correo ya no
+ * bloquea la vinculación de un pedido de invitado. El 404 de token inválido o
+ * ya vinculado no cambia.
  */
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -16,11 +14,7 @@ import {
   resolveTestDatabaseUrl,
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
-import {
-  EMAIL_NOT_VERIFIED,
-  ORDER_NOT_FOUND,
-  UNAUTHENTICATED,
-} from "../../src/lib/errors/codes.ts";
+import { ORDER_NOT_FOUND, UNAUTHENTICATED } from "../../src/lib/errors/codes.ts";
 import { BusinessError, toProblemResponse } from "../../src/lib/errors/problem.ts";
 import type { SessionDTO } from "../../src/lib/session/types.ts";
 import { generateOpaqueToken } from "../../src/lib/tokens/opaque-token.ts";
@@ -89,58 +83,7 @@ test("AC-SF-21: sin sesión → 401 UNAUTHENTICATED", async (t) => {
   });
 });
 
-test("AC-SF-21: email sin verificar → 403 EMAIL_NOT_VERIFIED y no vincula", async (t) => {
-  if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
-  const pool = await testPool();
-  await withTestTransaction(pool, async (c) => {
-    const userId = await insertUser(c);
-    const { orderId, token } = await insertGuestOrder(c);
-
-    const error = await linkOrderForSession({
-      db: c,
-      token,
-      session: session(userId),
-      loadSettings: async () => ({ emailVerified: false }),
-    }).catch((err: unknown) => err);
-
-    assert.equal(httpStatus(error), 403);
-    assert.equal((error as BusinessError).code, EMAIL_NOT_VERIFIED);
-
-    const row = await c.query<{ user_id: string | null; buyer_type: string }>(
-      `SELECT user_id, buyer_type FROM orders WHERE id = $1`,
-      [orderId],
-    );
-    assert.equal(row.rows[0].user_id, null);
-    assert.equal(row.rows[0].buyer_type, "guest");
-  });
-});
-
-test("AC-SF-21: cuenta inexistente (loader null) → 403 fail-closed", async (t) => {
-  if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
-  const pool = await testPool();
-  await withTestTransaction(pool, async (c) => {
-    const userId = await insertUser(c);
-    const { orderId, token } = await insertGuestOrder(c);
-
-    const error = await linkOrderForSession({
-      db: c,
-      token,
-      session: session(userId),
-      loadSettings: async () => null,
-    }).catch((err: unknown) => err);
-
-    assert.equal(httpStatus(error), 403);
-    assert.equal((error as BusinessError).code, EMAIL_NOT_VERIFIED);
-
-    const row = await c.query<{ user_id: string | null }>(
-      `SELECT user_id FROM orders WHERE id = $1`,
-      [orderId],
-    );
-    assert.equal(row.rows[0].user_id, null);
-  });
-});
-
-test("AC-SF-21: email verificado → vincula el pedido (200)", async (t) => {
+test("S14: cuenta sin verificación previa → vincula el pedido sin bloqueo", async (t) => {
   if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
@@ -151,7 +94,6 @@ test("AC-SF-21: email verificado → vincula el pedido (200)", async (t) => {
       db: c,
       token,
       session: session(userId),
-      loadSettings: async () => ({ emailVerified: true }),
     });
 
     const row = await c.query<{ user_id: string | null; buyer_type: string; guest_email: string | null }>(
@@ -164,64 +106,39 @@ test("AC-SF-21: email verificado → vincula el pedido (200)", async (t) => {
   });
 });
 
-test("AC-SF-21: el loader recibe el usuario de la SESIÓN, no un id del request", async (t) => {
-  if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
-  const pool = await testPool();
-  await withTestTransaction(pool, async (c) => {
-    const userId = await insertUser(c);
-    const { token } = await insertGuestOrder(c);
-    const seen: string[] = [];
-
-    await linkOrderForSession({
-      db: c,
-      token,
-      session: session(userId),
-      loadSettings: async (_db, id) => {
-        seen.push(id);
-        return { emailVerified: true };
-      },
-    });
-
-    assert.deepEqual(seen, [userId]);
-  });
-});
-
 test("AC-SF-21: token inválido o pedido ya vinculado → 404", async (t) => {
   if (!isHappyPathAvailable()) return t.skip("playnex_test no disponible");
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
     const userId = await insertUser(c);
-    const loadSettings = async () => ({ emailVerified: true });
 
     const missing = await linkOrderForSession({
       db: c,
       token: randomBytes(16).toString("base64url"),
       session: session(userId),
-      loadSettings,
     }).catch((err: unknown) => err);
     assert.equal(httpStatus(missing), 404);
     assert.equal((missing as BusinessError).code, ORDER_NOT_FOUND);
 
     const { token } = await insertGuestOrder(c);
-    await linkOrderForSession({ db: c, token, session: session(userId), loadSettings });
+    await linkOrderForSession({ db: c, token, session: session(userId) });
     // Segundo POST con el mismo token: ya no es un pedido de invitado.
     const again = await linkOrderForSession({
       db: c,
       token,
       session: session(userId),
-      loadSettings,
     }).catch((err: unknown) => err);
     assert.equal(httpStatus(again), 404);
   });
 });
 
-test("AC-SF-21: el route delega en el guard y no hardcodea el flag", async () => {
+test("S14: el route delega en el guard sin exigir verificación de correo", async () => {
   const { readFile } = await import("node:fs/promises");
   const source = await readFile("src/app/api/orders/[token]/link/route.ts", "utf8");
   assert.equal(source.includes("linkOrderForSession"), true);
   assert.equal(
-    /emailVerified:\s*false/.test(source),
+    /emailVerified/.test(source.replace(/\/\*[\s\S]*?\*\//g, "")),
     false,
-    "el flag no se hardcodea: sale del read-model de Cuenta",
+    "la verificación de correo ya no se consulta para vincular",
   );
 });

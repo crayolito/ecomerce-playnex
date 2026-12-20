@@ -22,7 +22,6 @@ import {
   linkGuestOrderToUser,
 } from "../../src/features/checkout/lib/order-access.ts";
 import {
-  EMAIL_NOT_VERIFIED,
   ORDER_NOT_FOUND,
   VALIDATION_FAILED,
 } from "../../src/lib/errors/codes.ts";
@@ -543,31 +542,16 @@ test("claim: un error distinto de 23505 se propaga sin enmascarar", async () => 
   }
 });
 
-test("link: sin email verificado → EMAIL_NOT_VERIFIED sin escribir", async () => {
-  const { db, calls } = fakeDb(() => ({ rows: [] }));
-  await assert.rejects(
-    () =>
-      linkGuestOrderToUser({
-        db,
-        orderId: "order-1",
-        session: { userId: "user-1", role: "customer" },
-        emailVerified: false,
-      }),
-    isBusinessError(EMAIL_NOT_VERIFIED),
-  );
-  assert.equal(calls.length, 0);
-});
-
-test("link: vincula el pedido guest y 404 si no había fila que actualizar", async () => {
+test("S14 link: vincula sin exigir verificación de correo", async () => {
   const updated = fakeDb(() => ({ rows: [{ id: "order-1" }] }));
   await linkGuestOrderToUser({
     db: updated.db,
     orderId: "order-1",
     session: { userId: "user-1", role: "reseller" },
-    emailVerified: true,
   });
   assert.match(updated.calls[0].text, /UPDATE orders/);
   assert.deepEqual(updated.calls[0].params, ["order-1", "user-1", "reseller"]);
+  assert.equal(updated.calls.length, 1);
 
   const missing = fakeDb(() => ({ rows: [] }));
   await assert.rejects(
@@ -576,7 +560,6 @@ test("link: vincula el pedido guest y 404 si no había fila que actualizar", asy
         db: missing.db,
         orderId: "order-1",
         session: { userId: "user-1", role: "customer" },
-        emailVerified: true,
       }),
     isBusinessError(ORDER_NOT_FOUND),
   );

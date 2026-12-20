@@ -190,3 +190,64 @@ export function parseImportText(
 
   return { rows, rejected, totalRows: dataRecords.length };
 }
+
+
+const CODE_HEADER_RE = /^(c[oó]digo(s)?|code(s)?|licencia(s)?|license(s)?|usuario|correo|email|clave|contrase[nñ]a|extra)$/i;
+
+function delimiterTokenCount(line: string, delimiter: string): number {
+  // Conteo simple de campos por línea para decidir si es una tabla CSV de códigos.
+  return line.split(delimiter).length;
+}
+
+/**
+ * Carga en lote de códigos/licencias (`code_pool`): acepta códigos separados por
+ * coma, punto y coma, tabulador o salto de línea. Ignora vacíos y permite una
+ * cabecera `Código` al inicio. Cada token es una unidad de stock; los duplicados
+ * exactos los descarta el importador (`DUPLICATE`).
+ */
+export function parseCodeBatchText(
+  text: string,
+  maxRows: number = DEFAULT_MAX_ROWS,
+): ParseResult {
+  const rawTokens = text.split(/[,\t;\r\n]+/).map((token) => token.trim());
+  const tokens = rawTokens.filter((token) => token !== "");
+  if (tokens.length > 1 && CODE_HEADER_RE.test(tokens[0])) tokens.shift();
+
+  const rows: ParsedRow[] = [];
+  const rejected: RejectedRow[] = [];
+  let totalRows = 0;
+  for (let index = 0; index < tokens.length; index += 1) {
+    totalRows += 1;
+    if (totalRows > maxRows) tooLarge(maxRows);
+    const validation = validateUnitPayload([{ label: SINGLE_COLUMN_LABEL, value: tokens[index] }]);
+    const row = index + 1;
+    if (validation.ok) rows.push({ row, payload: validation.payload });
+    else rejected.push({ row, reason: validation.reason, detail: validation.detail });
+  }
+  return { rows, rejected, totalRows };
+}
+
+/**
+ * Parser específico para variantes `code_pool`: si el texto pegado es una tabla
+ * CSV de varias columnas (p. ej. `Código,Extra`) mantiene el rechazo por forma;
+ * si es un lote de códigos separados por coma o uno por línea, los expande.
+ */
+export function parseCodePoolImportText(
+  text: string,
+  maxRows: number = DEFAULT_MAX_ROWS,
+): ParseResult {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
+  if (lines.length >= 2) {
+    const firstDelimiter = lines[0].includes("\t") ? "\t" : lines[0].includes(";") ? ";" : lines[0].includes(",") ? "," : null;
+    if (firstDelimiter !== null) {
+      const firstCount = delimiterTokenCount(lines[0], firstDelimiter);
+      const consistentTable =
+        firstCount >= 2 &&
+        lines.every((line) => delimiterTokenCount(line, firstDelimiter) === firstCount);
+      if (consistentTable && CODE_HEADER_RE.test(lines[0].split(firstDelimiter)[0].trim())) {
+        return parseImportText(text, maxRows);
+      }
+    }
+  }
+  return parseCodeBatchText(text, maxRows);
+}

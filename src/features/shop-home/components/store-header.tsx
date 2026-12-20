@@ -21,6 +21,7 @@ import {
   SearchIcon,
   UserIcon,
 } from "@/components/ui/icons";
+import { AccountRoundAvatar } from "@/features/account/components/account-round-avatar";
 import { formatBs } from "@/features/account/lib/format-bs";
 import {
   getServerCartSnapshot,
@@ -76,6 +77,8 @@ export type StoreHeaderUtilityBar = {
 type StoreHeaderProps = {
   /** Sesión activa en servidor: "Mi cuenta" en lugar de "Iniciar sesión". */
   hasSession?: boolean;
+  /** Avatar persistido o michi default estable, solo con sesión activa. */
+  avatarSrc?: string | null;
   categories: readonly StoreHeaderCategory[];
   /** Moneda por defecto (SSR / sin preferencia guardada); el selector la sobreescribe con la cookie. */
   currencyLabel: StoreCurrency;
@@ -102,6 +105,7 @@ const MENU_FOCUSABLE_SELECTOR =
 
 export function StoreHeader({
   hasSession = false,
+  avatarSrc = null,
   categories,
   currencyLabel,
   sellableCurrencies,
@@ -475,9 +479,18 @@ export function StoreHeader({
 
           <a
             href={hasSession ? "/cuenta" : "/login"}
-            className="elevate-interactive hidden min-h-11 items-center justify-center rounded-lg bg-action px-3 text-sm font-medium leading-none text-text hover:brightness-125 active:brightness-90 lg:flex focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="elevate-interactive hidden min-h-11 items-center justify-center gap-2 rounded-lg bg-action px-3 text-sm font-medium leading-none text-text hover:brightness-125 active:brightness-90 lg:flex focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
-            {hasSession ? "Mi cuenta" : "Iniciar sesión"}
+            {hasSession && avatarSrc ? (
+              <>
+                <AccountRoundAvatar src={avatarSrc} alt="Tu avatar" size="xs" />
+                <span>Mi cuenta</span>
+              </>
+            ) : hasSession ? (
+              "Mi cuenta"
+            ) : (
+              "Iniciar sesión"
+            )}
           </a>
 
           <a
@@ -486,7 +499,11 @@ export function StoreHeader({
             aria-label={hasSession ? "Mi cuenta" : "Iniciar sesión"}
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 lg:hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
-            <UserIcon size={20} />
+            {hasSession && avatarSrc ? (
+              <AccountRoundAvatar src={avatarSrc} alt="" size="xs" />
+            ) : (
+              <UserIcon size={20} />
+            )}
           </a>
 
           <button

@@ -10,10 +10,10 @@ import { money } from "./admin-provider-card";
 import { actionErrorMessage, type ResultState } from "./provider-detail-copy";
 
 const MARGIN_FIELDS = [
-  { key: "clientBob", label: "Cliente BOB" },
-  { key: "clientUsd", label: "Cliente USD" },
-  { key: "resellerBob", label: "Revendedor BOB" },
-  { key: "resellerUsd", label: "Revendedor USD" },
+  { key: "clientBob", label: "Bolivia (BOB) — Cliente" },
+  { key: "clientUsd", label: "Internacional (USD) — Cliente" },
+  { key: "resellerBob", label: "Bolivia (BOB) — Revendedor" },
+  { key: "resellerUsd", label: "Internacional (USD) — Revendedor" },
 ] as const;
 
 /**

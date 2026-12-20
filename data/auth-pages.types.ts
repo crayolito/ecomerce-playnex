@@ -8,14 +8,6 @@ export type AuthMarketingMessage = {
   subtitle: string;
 };
 
-/** Arte real de juegos populares para el panel de marca. */
-export type AuthGameArt = {
-  id: string;
-  name: string;
-  href: string;
-  imageSrc: string | null;
-};
-
 export type CountryOption = {
   /** ISO 3166-1 alpha-2 */
   code: string;

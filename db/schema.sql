@@ -477,6 +477,7 @@ CREATE TABLE public.categories (
     deleted_at timestamp with time zone,
     description text,
     image_url text,
+    icon text DEFAULT 'gift'::text NOT NULL,
     CONSTRAINT categories_status_check CHECK ((status = ANY (ARRAY['active'::text, 'hidden'::text])))
 );
 
@@ -1692,8 +1693,10 @@ CREATE TABLE public.users (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     deleted_at timestamp with time zone,
+    avatar text,
     CONSTRAINT ck_reseller_authorized CHECK (((role <> 'reseller'::text) OR ((reseller_authorized_by IS NOT NULL) AND (reseller_authorized_at IS NOT NULL)))),
     CONSTRAINT ck_reseller_not_self CHECK ((reseller_authorized_by IS DISTINCT FROM id)),
+    CONSTRAINT users_avatar_check CHECK (((avatar IS NULL) OR (((char_length(avatar) >= 1) AND (char_length(avatar) <= 500)) AND (avatar ~~ '/michis/michi%'::text)))),
     CONSTRAINT users_role_check CHECK ((role = ANY (ARRAY['customer'::text, 'reseller'::text, 'admin'::text]))),
     CONSTRAINT users_status_check CHECK ((status = ANY (ARRAY['active'::text, 'suspended'::text])))
 );
@@ -4135,4 +4138,6 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0040'),
     ('0041'),
     ('0042'),
-    ('0043');
+    ('0043'),
+    ('0044'),
+    ('0045');

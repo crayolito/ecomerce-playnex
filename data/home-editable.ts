@@ -65,11 +65,19 @@ export const HOME_LIMITS = {
 
 export const CATEGORY_ICON_IDS = [
   "gift",
-  "stream",
-  "phone",
   "game",
+  "phone",
+  "stream",
+  "movie",
+  "music",
   "wallet",
+  "software",
   "shield",
+  "license",
+  "cloud",
+  "ticket",
+  "book",
+  "support",
 ] as const satisfies readonly CategoryIconId[];
 
 export const FOOTER_SOCIAL_NETWORKS = [

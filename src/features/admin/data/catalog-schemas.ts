@@ -2,6 +2,7 @@ import { z } from "zod";
 import { VARIANT_POLICY_VIOLATION } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import { PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "../../../lib/html/constants";
+import { CATEGORY_ICON_IDS } from "../../../../data/home-editable";
 
 /**
  * Allowlist de escritura del catálogo: `strictObject` en todo — un campo no listado es un error
@@ -21,6 +22,9 @@ const status = z.enum(["active", "hidden"]);
 
 /** Descripción opcional de categoría (texto plano, allowlist). */
 const categoryDescription = z.string().trim().max(2000).nullable().optional();
+
+/** Ícono SVG de categoría (S7): obligatorio al crear, opcional al editar. */
+const categoryIcon = z.enum(CATEGORY_ICON_IDS);
 
 /** URL https absoluta para imagen de categoría (Cloudinary o externa). */
 const categoryImageUrl = z
@@ -58,6 +62,7 @@ export const categoryCreateSchema = z.strictObject({
   description: categoryDescription,
   imageUrl: categoryImageUrl,
   imagePublicId: z.string().regex(PUBLIC_ID_RE).nullable().optional(),
+  icon: categoryIcon,
 });
 
 export const categoryUpdateSchema = z.strictObject({
@@ -69,6 +74,7 @@ export const categoryUpdateSchema = z.strictObject({
   description: categoryDescription,
   imageUrl: categoryImageUrl,
   imagePublicId: z.string().regex(PUBLIC_ID_RE).nullable().optional(),
+  icon: categoryIcon.optional(),
 });
 
 export const idSchema = z.strictObject({ id: uuid });

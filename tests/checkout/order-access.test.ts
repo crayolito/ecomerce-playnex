@@ -10,7 +10,6 @@ import {
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
 import {
-  EMAIL_NOT_VERIFIED,
   ORDER_ACCESS_DENIED,
   ORDER_NOT_FOUND,
 } from "../../src/lib/errors/codes.ts";
@@ -218,16 +217,17 @@ test("get-by-token + recover + claim + link EMAIL_NOT_VERIFIED", async (t) => {
       `INSERT INTO users (email, password_hash, role) VALUES ($1,'x','customer') RETURNING id`,
       [`u-${randomUUID()}@test.local`],
     );
-    await assert.rejects(
-      () =>
-        linkGuestOrderToUser({
-          db: c,
-          orderId: created.orderId,
-          session: { userId: user.rows[0].id, role: "customer" },
-          emailVerified: false,
-        }),
-      (e: unknown) => e instanceof BusinessError && e.code === EMAIL_NOT_VERIFIED,
+    await linkGuestOrderToUser({
+      db: c,
+      orderId: created.orderId,
+      session: { userId: user.rows[0].id, role: "customer" },
+    });
+    const linked = await c.query<{ user_id: string | null; buyer_type: string }>(
+      `SELECT user_id, buyer_type FROM orders WHERE id = $1`,
+      [created.orderId],
     );
+    assert.equal(linked.rows[0].user_id, user.rows[0].id);
+    assert.equal(linked.rows[0].buyer_type, "customer");
   });
 });
 

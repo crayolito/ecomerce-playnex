@@ -5,7 +5,6 @@ import { loadAccountSummary } from "@/lib/account/queries/account-summary";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/surface";
 import { Skeleton } from "@/components/ui/skeleton";
-import { VerifyEmailBanner } from "@/features/cuenta/components/verify-email-banner";
 import { formatBobAmount } from "@/features/cuenta/lib/format-bob";
 import { getCuentaSession } from "@/features/cuenta/lib/current-session";
 
@@ -42,8 +41,6 @@ async function ResumenBody() {
         </h1>
         <p className="text-sm text-muted">{summary.email}</p>
       </header>
-
-      {summary.emailVerified ? null : <VerifyEmailBanner email={summary.email} />}
 
       <section
         aria-label="Resumen de cuenta"

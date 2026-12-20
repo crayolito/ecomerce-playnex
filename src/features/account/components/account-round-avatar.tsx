@@ -3,12 +3,13 @@ import Image from "next/image";
 type AccountRoundAvatarProps = {
   src: string;
   alt: string;
-  size?: "sm" | "md" | "lg";
+  size?: "xs" | "sm" | "md" | "lg";
   selected?: boolean;
   className?: string;
 };
 
 const SIZE_PX = {
+  xs: 32,
   sm: 48,
   md: 64,
   lg: 80,

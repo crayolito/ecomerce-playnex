@@ -2,6 +2,12 @@ import { SkipLink } from "@/features/shop-home/components/skip-link";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
 import { getShopChrome } from "@/features/shop-home/data/chrome";
+import { resolveUserAvatar } from "@/features/account/lib/user-avatar";
+import { loadUserAvatar } from "@/features/account/server/user-avatar";
+import { getPool } from "@/lib/db/pool";
+import { newCorrelationId } from "@/lib/errors/correlation";
+import { logEvent } from "@/lib/log/app-log";
+import { getSession } from "@/lib/session/get-session";
 
 /**
  * Layout `(shop)`: único dueño del chrome (header/footer/main) para las 11
@@ -11,7 +17,10 @@ import { getShopChrome } from "@/features/shop-home/data/chrome";
 export const dynamic = "force-dynamic";
 
 export default async function ShopLayout({ children }: LayoutProps<"/">) {
-  const chrome = await getShopChrome();
+  const [chrome, avatarSrc] = await Promise.all([
+    getShopChrome(),
+    loadHeaderAvatarSrc(),
+  ]);
   const headerCategories = chrome.header.categories.visible
     ? chrome.header.categories.items
     : [];
@@ -21,6 +30,7 @@ export default async function ShopLayout({ children }: LayoutProps<"/">) {
       <SkipLink />
       <StoreHeader
         hasSession={chrome.header.hasSession === true}
+        avatarSrc={avatarSrc}
         categories={headerCategories}
         currencyLabel={chrome.currency.label}
         sellableCurrencies={chrome.currency.sellable}
@@ -52,4 +62,20 @@ export default async function ShopLayout({ children }: LayoutProps<"/">) {
       />
     </div>
   );
+}
+
+/** Avatar del header: preset guardado o michi default estable; nunca rompe el layout. */
+async function loadHeaderAvatarSrc(): Promise<string | null> {
+  try {
+    const session = await getSession({ touch: false });
+    if (!session) return null;
+    const avatar = await loadUserAvatar(getPool(), session.userId);
+    return resolveUserAvatar(avatar, session.userId);
+  } catch (error) {
+    logEvent("error", "header.avatar.error", {
+      correlationId: newCorrelationId(),
+      message: error instanceof Error ? error.message : "unknown",
+    });
+    return null;
+  }
 }

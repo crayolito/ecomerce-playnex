@@ -320,3 +320,26 @@ test("baja: vuelve a manual_chat sin costo ni precio huérfano", { skip: !hasDb 
     await cleanup(fixture);
   }
 });
+
+test("enlazar proveedor conserva input_schema ya definido en la variante", { skip: !hasDb }, async () => {
+  const fixture = await seed();
+  try {
+    const c = await pool();
+    const schema = [{ key: "player_id", label: "ID de jugador", required: true, type: "text" }];
+    await c.query(`UPDATE product_variants SET input_schema = $2::jsonb WHERE id = $1`, [
+      fixture.productVariantId,
+      JSON.stringify(schema),
+    ]);
+    const result = await linkProviderVariant(await deps({ userId: adminId, role: "admin" }), {
+      productVariantId: fixture.productVariantId,
+      providerVariantId: fixture.zonamoviePlanId,
+      fulfillmentType: "provider_topup",
+      margins: { clientBob: 10 },
+    });
+    assert.equal(result.ok, true);
+    const row = await readVariant(fixture.productVariantId);
+    assert.deepEqual(row.input_schema, schema);
+  } finally {
+    await cleanup(fixture);
+  }
+});

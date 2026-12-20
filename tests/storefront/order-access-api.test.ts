@@ -13,7 +13,6 @@ import {
   resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
 import {
-  EMAIL_NOT_VERIFIED,
   ERROR_HTTP_STATUS,
   ORDER_NOT_FOUND,
   UNAUTHENTICATED,
@@ -242,7 +241,7 @@ test("claim: pedido ajeno, email incorrecto o inexistente → ORDER_NOT_FOUND (A
   }
 });
 
-test("link: fail-closed EMAIL_NOT_VERIFIED y el pedido no se modifica (AC-SF-21)", async (t) => {
+test("S14 link: vincula el pedido de invitado sin verificación previa de correo", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -254,32 +253,25 @@ test("link: fail-closed EMAIL_NOT_VERIFIED y el pedido no se modifica (AC-SF-21)
     const userId = await seedUser(client);
     const order = await seedOrder(client, { guestEmail: "invitado@test.local", userId: null });
 
-    await assert.rejects(
-      () =>
-        linkGuestOrderToUser({
-          db: queryable(client),
-          orderId: order.orderId,
-          session: { userId, role: "customer" },
-          emailVerified: false,
-        }),
-      (error: unknown) =>
-        error instanceof BusinessError && error.code === EMAIL_NOT_VERIFIED,
-    );
+    await linkGuestOrderToUser({
+      db: queryable(client),
+      orderId: order.orderId,
+      session: { userId, role: "customer" },
+    });
 
     const row = await client.query<{ user_id: string | null; guest_email: string | null }>(
       `SELECT user_id, guest_email FROM orders WHERE id = $1`,
       [order.orderId],
     );
-    assert.equal(row.rows[0].user_id, null);
-    assert.equal(row.rows[0].guest_email, "invitado@test.local");
+    assert.equal(row.rows[0].user_id, userId);
+    assert.equal(row.rows[0].guest_email, null);
   } finally {
     await client.query("ROLLBACK");
     client.release();
   }
 });
 
-test("mapeo HTTP: 401 sin sesión, 403 sin email verificado, 404 token desconocido (AC-SF-15/21)", () => {
+test("mapeo HTTP: 401 sin sesión y 404 token desconocido (AC-SF-15/21)", () => {
   assert.equal(ERROR_HTTP_STATUS[UNAUTHENTICATED], 401);
-  assert.equal(ERROR_HTTP_STATUS[EMAIL_NOT_VERIFIED], 403);
   assert.equal(ERROR_HTTP_STATUS[ORDER_NOT_FOUND], 404);
 });

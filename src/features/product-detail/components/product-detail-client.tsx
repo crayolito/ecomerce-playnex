@@ -147,6 +147,14 @@ export function ProductDetailClient({
         total={total}
         canContinue={canContinue}
         onContinue={handleContinue}
+        quantity={quantity}
+        maxQuantity={selectedVariant?.maxQuantity}
+        stepperDisabled={
+          selectedVariant === null ||
+          selectedVariant.stock !== "available" ||
+          selectedVariant.price === null
+        }
+        onQuantityChange={setQuantity}
       />
     </div>
   );

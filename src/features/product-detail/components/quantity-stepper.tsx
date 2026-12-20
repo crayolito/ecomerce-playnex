@@ -4,6 +4,10 @@ type QuantityStepperProps = {
   max?: number;
   disabled?: boolean;
   onChange: (next: number) => void;
+  /** Variante compacta para la barra fija móvil: etiqueta solo para lectores. */
+  compact?: boolean;
+  /** Id único del label cuando hay más de un stepper en la página. */
+  labelId?: string;
 };
 
 export function QuantityStepper({
@@ -12,14 +16,19 @@ export function QuantityStepper({
   max,
   disabled = false,
   onChange,
+  compact = false,
+  labelId = "qty-label",
 }: QuantityStepperProps) {
   const atMin = disabled || value <= min;
   const atMax =
     disabled || (typeof max === "number" ? value >= max : false);
 
   return (
-    <div className="flex flex-col gap-2">
-      <span id="qty-label" className="text-sm font-medium text-text">
+    <div className={compact ? "flex items-center" : "flex flex-col gap-2"}>
+      <span
+        id={labelId}
+        className={compact ? "sr-only" : "text-sm font-medium text-text"}
+      >
         Cantidad
       </span>
       <div
@@ -28,7 +37,7 @@ export function QuantityStepper({
           disabled ? "opacity-40" : "",
         ].join(" ")}
         role="group"
-        aria-labelledby="qty-label"
+        aria-labelledby={labelId}
         aria-disabled={disabled || undefined}
       >
         <button

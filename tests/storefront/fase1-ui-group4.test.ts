@@ -70,7 +70,7 @@ test("UI-022: menú de cuenta incluye todas las secciones y volver a la tienda",
     React.createElement(CuentaShell, {
       fullName: "Ada",
       email: "ada@example.com",
-      emailVerified: true,
+      avatarSrc: "/michis/michi1.jpg",
     }, React.createElement("p", null, "contenido")),
   );
   for (const [href, label] of [

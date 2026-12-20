@@ -1,9 +1,5 @@
 import "server-only";
-import {
-  EMAIL_NOT_VERIFIED,
-  ORDER_NOT_FOUND,
-  VALIDATION_FAILED,
-} from "../../../lib/errors/codes";
+import { ORDER_NOT_FOUND, VALIDATION_FAILED } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import type { SessionDTO } from "../../../lib/session/types";
 import {
@@ -372,18 +368,14 @@ export async function claimOrderIssue(input: {
 }
 
 /**
- * Link guest order → user. EMAIL_NOT_VERIFIED si Acceso aún no expone verified flag.
- * Hoy: exige sesión; verificación de email = diferido Acceso → falla tipada.
+ * Link guest order → user. La sesión autenticada es suficiente: verificar el
+ * correo ya no bloquea la compra ni la vinculación del pedido.
  */
 export async function linkGuestOrderToUser(input: {
   db: Queryable;
   orderId: string;
   session: SessionDTO;
-  emailVerified: boolean;
 }): Promise<void> {
-  if (!input.emailVerified) {
-    throw new BusinessError(EMAIL_NOT_VERIFIED);
-  }
   const updated = await input.db.query<{ id: string }>(
     `UPDATE orders
      SET user_id = $2,

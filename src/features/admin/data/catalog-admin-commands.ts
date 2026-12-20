@@ -185,6 +185,8 @@ export function catalogCommands(deps: AdminDeps) {
     },
     listProducts: (raw: unknown) =>
       listWithInput(deps, "catalog.product.list", raw, productListSchema, (db, input) => ops.listProducts(db, input)),
+    getProduct: (raw: unknown) =>
+      listWithInput(deps, "catalog.product.get", raw, idSchema, (db, input) => ops.getProduct(db, input)),
     listProductProviderImages: (raw: unknown) =>
       listWithInput(
         deps,

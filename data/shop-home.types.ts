@@ -50,11 +50,19 @@ export type CatalogCardProduct = {
 
 export type CategoryIconId =
   | "gift"
-  | "stream"
-  | "phone"
   | "game"
+  | "phone"
+  | "stream"
+  | "movie"
+  | "music"
   | "wallet"
-  | "shield";
+  | "software"
+  | "shield"
+  | "license"
+  | "cloud"
+  | "ticket"
+  | "book"
+  | "support";
 
 export type HeaderCategory = {
   id: string;

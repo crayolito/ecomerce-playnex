@@ -8,8 +8,8 @@ import type {
   ResolvedCategoryTile,
   ResolvedHeroGameTile,
 } from "./home-view-types";
-import type { CategoryIconId } from "../../../../data/shop-home.types";
 import { safeLogMessage } from "./home-view-helpers";
+import { categoryIconForSlug, categoryIconFromDb } from "../lib/category-icons";
 
 const CATEGORY_TILE_FALLBACK = { width: 640, height: 800 };
 const HERO_GAME_LIMIT = 5;
@@ -24,6 +24,7 @@ type CategoryTileRow = CoverRow & {
   id: string;
   slug: string;
   name: string;
+  icon: string | null;
   product_count: number;
 };
 
@@ -72,7 +73,7 @@ export async function resolveOperationalHome(
             imageSrc: hasArt ? cover.src : null,
             imageAlt: label,
             productCount: Number(row.product_count),
-            icon: categoryIconFor(row.slug, label),
+            icon: categoryIconFromDb(row.icon) ?? categoryIconForSlug(row.slug, label),
           };
         }),
       heroGames: heroRows.map((row) => {
@@ -95,18 +96,9 @@ export async function resolveOperationalHome(
   }
 }
 
-function categoryIconFor(slug: string, label: string): CategoryIconId {
-  const key = `${slug} ${label}`.toLowerCase();
-  if (key.includes("gift") || key.includes("tarjeta") || key.includes("card")) return "gift";
-  if (key.includes("stream") || key.includes("movie") || key.includes("cine")) return "stream";
-  if (key.includes("top") || key.includes("recarga") || key.includes("mobile")) return "phone";
-  if (key.includes("software") || key.includes("app")) return "wallet";
-  return "game";
-}
-
 async function queryCategoryTiles(db: Queryable): Promise<CategoryTileRow[]> {
   const result = await db.query<CategoryTileRow>(
-    `SELECT c.id, c.slug, c.name,
+    `SELECT c.id, c.slug, c.name, c.icon,
             cover.public_id, cover.version, cover.width, cover.height,
             (SELECT count(*) FROM products p
               WHERE p.category_id = c.id AND p.deleted_at IS NULL AND p.status = 'active')::int AS product_count

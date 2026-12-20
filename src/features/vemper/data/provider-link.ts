@@ -103,6 +103,7 @@ export type LinkProductVariantInput = {
  * resolver (`price-resolver.ts`) calcula costo + margen en cada lectura, así que
  * dejar el slot en `manual` con un monto viejo sería el precio equivocado.
  * `cost_amount` sale del espejo y es lo único que ancla la derivación.
+ * `input_schema` se conserva: enlazar un proveedor no pisa los campos del comprador ya definidos.
  */
 export async function linkProductVariant(
   db: Queryable,
@@ -112,7 +113,6 @@ export async function linkProductVariant(
     `UPDATE product_variants
        SET fulfillment_type = $2,
            provider_variant_id = $3,
-           input_schema = '[]'::jsonb,
            price_mode = 'commission',
            list_price = 0,
            commission_pct = NULL,
@@ -154,6 +154,7 @@ export async function linkProductVariant(
  * los 4 slots vuelven a `manual` sin monto ni margen: un slot `derived` sin
  * costo haría fallar el resolver, y uno `manual` con el monto viejo cobraría un
  * precio que ya no corresponde. Repreciar es tarea del admin (queda deshabilitada).
+ * La baja conserva `input_schema` para no perder los datos configurados del comprador.
  */
 export async function unlinkProductVariant(
   db: Queryable,
@@ -163,7 +164,6 @@ export async function unlinkProductVariant(
     `UPDATE product_variants
        SET fulfillment_type = 'manual_chat',
            provider_variant_id = NULL,
-           input_schema = '[]'::jsonb,
            price_mode = 'fixed',
            commission_pct = NULL,
            cost_amount = NULL,

@@ -50,7 +50,7 @@ test("S2: combobox buscable de categorías con listbox scroll limitado y Sin cat
 
   assert.match(VIEW, /import type \{ AdminPage, CategoryOptionDTO, ProductRowDTO \}/);
   assert.match(VIEW, /categories: CategoryOptionDTO\[\]/);
-  assert.match(VIEW, /<AdminProductDrawer[\s\S]{0,160}categories=\{categories\}/);
+  assert.doesNotMatch(VIEW, /AdminProductDrawer/);
   assert.match(FILTERS, /categories: CategoryOptionDTO\[\]/);
   assert.match(PAGE, /listCategoryOptionsAction/);
   assert.match(PAGE, /listCategoryOptionsAction\(\)/);
@@ -96,8 +96,9 @@ test("S3: requisitos e instrucciones usan título editable + HtmlEditor con lím
   assert.match(DRAWER, /PRODUCT_DESCRIPTION_HTML_MAX_BYTES/);
   assert.doesNotMatch(DRAWER, /requirements: text\(draft\.requirements\)/);
   assert.doesNotMatch(DRAWER, /instructions: text\(draft\.instructions\)/);
-  assert.match(DRAWER, /Los requisitos actuales son texto plano; al guardar se convertirán a HTML sanitizado/);
-  assert.match(DRAWER, /Las instrucciones actuales son texto plano; al guardar se convertirán a HTML sanitizado/);
+  assert.match(DRAWER, /Los requisitos actuales son texto simple; al guardar se mostrarán con el formato del editor/);
+  assert.match(DRAWER, /Las instrucciones actuales son texto simple; al guardar se mostrarán con el formato del editor/);
+  assert.doesNotMatch(DRAWER, /HTML sanitizado/);
   assert.doesNotMatch(DRAWER, /dangerouslySetInnerHTML/);
   assert.doesNotMatch(DRAWER, /import "server-only"/);
 });
@@ -111,8 +112,9 @@ test("F8: el producto manual define el tipo y limita la carga a su variante inte
   assert.match(VARIANTS, /Una cuenta por fila: Correo,Contraseña/);
   assert.match(VARIANTS, /Un código o licencia por fila/);
   assert.match(IMPORT_MODAL, /Importar unidades/);
-  assert.match(IMPORT_MODAL, /Cuentas: CSV de dos columnas con encabezado Correo,Contraseña/);
-  assert.match(IMPORT_MODAL, /Códigos\/licencias: un valor por línea/);
+  assert.match(IMPORT_MODAL, /Cuentas: pares Correo,Contraseña/);
+  assert.match(IMPORT_MODAL, /Códigos\/licencias: uno por línea o/);
+  assert.match(IMPORT_MODAL, /separados por coma/);
   assert.doesNotMatch(IMPORT_MODAL, /Importar códigos|Un código por línea/);
   assert.match(INVENTORY, /Inventario de unidades/);
   assert.match(INVENTORY, /Importar unidades/);

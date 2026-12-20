@@ -1,7 +1,7 @@
 "use client";
 
 import type { HeaderPromo, HomeContent } from "../../../../data/home-editable.types";
-import { HOME_LIMITS } from "../../../../data/home-editable";
+import { CATEGORY_ICON_IDS, HOME_LIMITS } from "../../../../data/home-editable";
 import type { HomeEditorCategory, HomeEditorProduct } from "../data/home-read";
 import {
   ADMIN_DANGER_CTA_CLASS,
@@ -19,12 +19,13 @@ import {
   fieldError,
 } from "./admin-home-fields";
 import { AdminHomeImageField } from "./admin-home-image-field";
+import { HOME_LOGO_FALLBACK_SRC } from "../lib/home-image-preview";
 import { CATEGORY_ICON_LABELS } from "./admin-home-labels";
 import { moveInArray } from "./admin-home-sections-editorial";
 
 type Header = HomeContent["chrome"]["header"];
 
-const CATEGORY_ICONS = ["gift", "stream", "phone", "game", "wallet", "shield"] as const;
+const CATEGORY_ICONS = CATEGORY_ICON_IDS;
 const EMPTY_UTILITY_BAR = { enabled: false, messages: [] as string[] };
 
 export function AdminHomeHeaderEditor({
@@ -72,6 +73,7 @@ export function AdminHomeHeaderEditor({
         cloudName={cloudName}
         errors={errors}
         path="chrome.header.logo"
+        fallbackSrc={HOME_LOGO_FALLBACK_SRC}
       />
       <AdminHomeField id="header-logo-alt" label="Texto alternativo del logo" error={fieldError(errors, "chrome.header.logoAlt")}>
         <AdminHomeInput id="header-logo-alt" value={header.logoAlt} onChange={(logoAlt) => onChange({ ...header, logoAlt })} />

@@ -13,6 +13,7 @@ import { TurnstileSlot } from "../../cuenta/components/turnstile-slot";
 import { loginAction } from "../actions/auth-actions";
 import { authActionMessage, fieldServerError } from "../lib/action-error-message";
 import { getDeviceFingerprint } from "../lib/device-fingerprint";
+import { AuthBackHomeLink } from "./auth-back-home-link";
 import { AuthBrandLogo } from "./auth-brand-logo";
 import { AuthSupportFooter } from "./auth-support-footer";
 import { GoogleAuthButton } from "./google-auth-button";
@@ -144,6 +145,7 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
       style={{ paddingBottom: "max(2.5rem, env(safe-area-inset-bottom))" }}
     >
       <div className="mx-auto w-full max-w-md">
+        <AuthBackHomeLink className="-ml-1 mb-2" />
         <div className="mb-8 flex flex-col items-start gap-4">
           <div className="flex items-center gap-3">
             <AuthBrandLogo />

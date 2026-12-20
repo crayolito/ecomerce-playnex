@@ -4,15 +4,16 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { WordMark } from "@/components/word-mark";
-import { Badge } from "@/components/ui/badge";
 import { buttonClassName } from "@/components/ui/button";
+import { AccountRoundAvatar } from "../../account/components/account-round-avatar";
 import { CloseIcon, MenuIcon } from "../../account/components/account-nav-icons";
 import { logoutAction } from "../../auth-pages/actions/auth-actions";
 
 type CuentaShellProps = {
   fullName: string | null;
   email: string;
-  emailVerified: boolean;
+  /** Preset guardado o michi default estable, ya resuelto en servidor. */
+  avatarSrc: string;
   children: ReactNode;
 };
 
@@ -34,7 +35,7 @@ const DRAWER_FOCUSABLE_SELECTOR =
  * móvil con foco atrapado y cierre por Escape. El ítem activo se marca en
  * bloque brand sólido (dirección de arte §1/§5).
  */
-export function CuentaShell({ fullName, email, emailVerified, children }: CuentaShellProps) {
+export function CuentaShell({ fullName, email, avatarSrc, children }: CuentaShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -127,14 +128,18 @@ export function CuentaShell({ fullName, email, emailVerified, children }: Cuenta
   const accountBlock = (
     <div className="border-t border-white/10 p-3">
       <div className="rounded-md border border-white/10 bg-surface p-3">
-        <p className="truncate text-sm font-semibold text-text">
-          {fullName ?? "Tu cuenta"}
-        </p>
-        <p className="truncate text-xs text-muted">{email}</p>
-        <div className="mt-2">
-          <Badge tone={emailVerified ? "success" : "warning"}>
-            {emailVerified ? "Correo verificado" : "Correo sin verificar"}
-          </Badge>
+        <div className="flex items-center gap-3">
+          <AccountRoundAvatar
+            src={avatarSrc}
+            alt="Tu avatar"
+            size="sm"
+          />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-text">
+              {fullName ?? "Tu cuenta"}
+            </p>
+            <p className="truncate text-xs text-muted">{email}</p>
+          </div>
         </div>
       </div>
       <button
@@ -173,6 +178,9 @@ export function CuentaShell({ fullName, email, emailVerified, children }: Cuenta
             <MenuIcon />
           </button>
           <WordMark sizeClassName="text-sm font-semibold tracking-tight" />
+          <span className="ml-auto">
+            <AccountRoundAvatar src={avatarSrc} alt="Tu avatar" size="xs" />
+          </span>
         </header>
 
         <div className="relative min-w-0 flex-1">{children}</div>

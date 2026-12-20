@@ -1,7 +1,7 @@
 "use client";
 
 import type { HomeSection } from "../../../../data/home-editable.types";
-import { HOME_LIMITS } from "../../../../data/home-editable";
+import { CATEGORY_ICON_IDS, HOME_LIMITS } from "../../../../data/home-editable";
 import type { HomeEditorCategory, HomeEditorProduct } from "../data/home-read";
 import {
   ADMIN_DANGER_CTA_CLASS,
@@ -83,7 +83,7 @@ export function AdminHomeWhyUsFeatures({
                   onChange={(event) => updateFeature(index, { icon: event.target.value as typeof feature.icon })}
                   className={ADMIN_INPUT_CLASS}
                 >
-                  {(["gift", "stream", "phone", "game", "wallet", "shield"] as const).map((icon) => (
+                  {CATEGORY_ICON_IDS.map((icon) => (
                     <option key={icon} value={icon}>
                       {CATEGORY_ICON_LABELS[icon]}
                     </option>

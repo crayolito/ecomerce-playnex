@@ -10,11 +10,8 @@ import { deleteProductAction } from "../actions/product-actions";
 import type { AdminPage, CategoryOptionDTO, ProductRowDTO } from "../data/catalog-admin-ops";
 import { ADMIN_CTA_CLASS, ADMIN_PAGE_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import { ConfigAlert } from "./admin-config-cards";
-import { AdminProductDrawer } from "./admin-product-drawer";
 import { AdminProductFilters, type ProductFilters } from "./admin-product-filters";
 import { AdminProductsTable } from "./admin-product-table";
-
-type Drawer = { row: ProductRowDTO | null } | null;
 
 function errorLine(error: { code: string; correlationId: string }): string {
   return `${error.code}: ${defaultTitleForCode(error.code)} · ref. ${error.correlationId}`;
@@ -22,37 +19,49 @@ function errorLine(error: { code: string; correlationId: string }): string {
 
 /**
  * AC-PROD-01..13 — listado real con filtros server-side (URL), paginación offset,
- * alta/edición en drawer y archivo con confirmación. Columna Stock agregada;
- * sin precio, proveedor, SKU ni acciones masivas (D2/D3).
+ * alta/edición en páginas dedicadas (`/admin/productos/nuevo` y `/admin/productos/[id]`)
+ * y archivo con confirmación. Columna Stock agregada; sin precio, proveedor, SKU ni
+ * acciones masivas (D2/D3). El enlace de vuelta conserva filtros, búsqueda y página.
  */
 export function AdminProductsView({
   initial,
   categories,
   filters,
-  cloudName,
 }: {
   initial: AdminPage<ProductRowDTO>;
   categories: CategoryOptionDTO[];
   filters: ProductFilters;
-  cloudName: string | null;
+  cloudName?: string | null;
 }) {
   const router = useRouter();
-  const [drawer, setDrawer] = useState<Drawer>(null);
   const [deleteTarget, setDeleteTarget] = useState<ProductRowDTO | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  const listQuery = useCallback((next: ProductFilters, page: number) => {
+    const params = new URLSearchParams();
+    if (next.q.trim() !== "") params.set("q", next.q.trim());
+    if (next.status !== "") params.set("status", next.status);
+    if (next.category !== "" && next.category !== "all") params.set("category", next.category);
+    if (page > 1) params.set("page", String(page));
+    return params.toString();
+  }, []);
+
   const pushList = useCallback(
     (next: ProductFilters, page: number) => {
-      const params = new URLSearchParams();
-      if (next.q.trim() !== "") params.set("q", next.q.trim());
-      if (next.status !== "") params.set("status", next.status);
-      if (next.category !== "" && next.category !== "all") params.set("category", next.category);
-      if (page > 1) params.set("page", String(page));
-      const query = params.toString();
+      const query = listQuery(next, page);
       router.push(query === "" ? "/admin/productos" : `/admin/productos?${query}`);
     },
-    [router],
+    [listQuery, router],
+  );
+
+  const currentQuery = listQuery(filters, initial.page);
+  const dedicatedHref = useCallback(
+    (path: string) =>
+      currentQuery === ""
+        ? path
+        : `${path}?volver=${encodeURIComponent(`/admin/productos?${currentQuery}`)}`,
+    [currentQuery],
   );
 
   const confirmDelete = () => {
@@ -83,9 +92,9 @@ export function AdminProductsView({
           <Link href="/admin/categorias" className={ADMIN_SECONDARY_CTA_CLASS}>
             Categorías
           </Link>
-          <button type="button" onClick={() => setDrawer({ row: null })} className={ADMIN_CTA_CLASS}>
+          <Link href={dedicatedHref("/admin/productos/nuevo")} className={ADMIN_CTA_CLASS}>
             Nuevo producto
-          </button>
+          </Link>
         </div>
       </header>
 
@@ -101,7 +110,7 @@ export function AdminProductsView({
         <>
           <AdminProductsTable
             items={initial.items}
-            onEdit={(row) => setDrawer({ row })}
+            editHref={(row) => dedicatedHref(`/admin/productos/${row.id}`)}
             onArchive={(row) => setDeleteTarget(row)}
           />
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -128,25 +137,6 @@ export function AdminProductsView({
           No hay productos con estos filtros.
         </p>
       )}
-
-      {drawer ? (
-        <AdminProductDrawer
-          key={drawer.row?.id ?? "create"}
-          row={drawer.row}
-          categories={categories}
-          cloudName={cloudName}
-          onClose={() => setDrawer(null)}
-          onSaved={(message) => {
-            toast.success(message);
-            setDrawer(null);
-            router.refresh();
-          }}
-          onCreated={(message) => {
-            toast.success(message);
-            router.refresh();
-          }}
-        />
-      ) : null}
 
       <AlertModal
         open={deleteTarget !== null}

@@ -8,7 +8,6 @@ import { AuthLayout } from "@/features/auth-pages/components/auth-layout";
 import { LoginForm } from "@/features/auth-pages/components/login-form";
 import { decideLoginCaptcha } from "@/features/checkout/lib/turnstile/login-mode";
 import { MarketingPanel } from "@/features/auth-pages/components/marketing-panel";
-import { loadAuthGameArt } from "@/features/auth-pages/data/auth-games";
 
 type LoginPageProps = {
   searchParams: Promise<{ error?: string; next?: string }>;
@@ -34,15 +33,11 @@ async function LoginPageBody({ searchParams }: LoginPageProps) {
     params.error,
     authPagesMocks.forceFlags,
   );
-  const games = await loadAuthGameArt();
 
   return (
     <AuthLayout
       marketing={
-        <MarketingPanel
-          message={authPagesMocks.marketing}
-          games={games}
-        />
+        <MarketingPanel message={authPagesMocks.marketing} />
       }
       panel={
         <LoginForm
