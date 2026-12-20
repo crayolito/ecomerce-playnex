@@ -20,8 +20,8 @@ Aprobado por dev: 2026-12-20 sha256:65033085ab9a (sellado por agente; dev dijo: 
 - [x] T1 — S1 — inline — commit `ea454b9`
 - [x] T2 — S2 — inline — commit `811a801`
 - [x] T3 — S3 — inline — commit `bcb65b1`
-- [x] T4 — S4 — inline — commit pendiente (ver recibo en Log)
-- [ ] T5 — S5 — inline — validación y capturas
+- [x] T4 — S4 — inline — commit `7915ac4`
+- [x] T5 — S5 — inline — 22 capturas en `docs/auditoria-ui/capturas/fase1/` (390/1440); feature abierta esperando OK del dev para merge
 
 ## Log
 
@@ -63,3 +63,8 @@ test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm
 test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
 escrito /root/proyectos/ecommerce/.sdd/receipt.json
 ==================
+
+- L6 (2026-12-20): T4 confirmado en commit `7915ac4` (árbol `17372c5d42ea55fda153c15d99b260f5a70da1de`, recibo SDD 26/26 gates exit 0, `sensible: true`, 4.8 min).
+- L7 (2026-12-20): T5 capturas responsivas después generadas en `docs/auditoria-ui/capturas/fase1/` (22 PNG) contra `playnex_ui_audit` en `localhost:3001` (viewports 390 y 1440): `producto_genshin*`, `producto_garena*`, `carrito_vacio*`, `carrito_lleno*`, `checkout*`, `cuenta_customer*`, `cuenta_ordenes*`, `cuenta_billetera*`, `cuenta_soporte*`. Los archivos quedan excluidos de git por `.git/info/exclude` (`docs/auditoria-ui/`), igual que las capturas originales de la auditoría.
+- L8 (2026-12-20): Verificación DOM en vivo (no solo tests): header sin sesión → "Iniciar sesión"; con sesión → "Mi cuenta" y acceso móvil presente; PDP Garena muestra 2 tabs reales (Descripción y Cómo funciona; Términos vacío queda oculto) y ArrowRight mueve el foco; PDP Genshin muestra CTA "Agregar al carrito · BOB 39.50" y campos "ID de jugador *" / "Servidor *"; Editar en carrito navega a `/productos/genshin-impact-global?variante=...&dato.player_id=...&dato.server=America` con valores precargados; "Seguir comprando" va a `/catalogo`; checkout muestra stepper "1 Datos → 2 Pago → 3 Confirmación", CTA "Ir al pago · BOB 39.50", aviso legal visible y Google OAuth navega a accounts.google.com; `/checkout/pago` sin métodos habilitados muestra estado vacío con acción; cuenta incluye las 6 secciones y "← Volver a la tienda"; footer muestra grupo "Legal" con "Términos y Privacidad en revisión"; Garena sin `<br>` literal en el DOM.
+- L9 (2026-12-20): Paso 0 re-verificado contra QA (`playnexstore_qa`, Docker 5433): 2 productos activos, 0 `product_images`, 0 `provider_product_images`, Vemper entrega URLs Cloudinary en `raw->product->images` (1711 variantes con `square`, 1461 con `rectangular`), ZonaMovie sin imágenes, 0 `page_versions`, `content_pages` `terminos`/`privacidad` en `draft`, 3 `payment_methods` con `is_enabled=false`, `support_email` y `support_whatsapp` null, 8 variantes habilitadas piden `player_id` (92 en total incluyendo deshabilitadas).
