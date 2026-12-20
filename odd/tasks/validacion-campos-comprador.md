@@ -3,7 +3,7 @@
 Objetivo: validar el `input_data` del comprador contra el `input_schema` de la variante en el servidor al crear el pedido, para todas las variantes (no solo recargas manuales), de modo que un campo requerido faltante o inválido no llegue al proveedor. Branch: `feat/ajustes-dic20`. Delivery: `ask-on-risk`. Runner: `npm run typecheck`, `npm run lint`, `npm run test:checkout`, `npm run test:entrega`, `npm run test:vemper`.
 
 Paths: src/features/checkout/lib/create-order.ts, src/features/checkout/lib/**, src/features/product-detail/lib/input-schema.ts, tests/checkout/**, tests/entrega/**, odd/tasks/validacion-campos-comprador.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-20 sha256:a624e0c8cee2 (sellado por agente; dev dijo: "dale avanz y create sub agenate necesiaro sin riesgo en el procesop para temianr rapido")
 
