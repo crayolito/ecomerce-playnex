@@ -20,6 +20,15 @@ export type AccountOrderItemDTO = {
   quantity: number;
   fulfillmentStatus: string;
   deliveredAt: string | null;
+  /** Slug del producto para enlazar/volver a comprar (null si fue borrado). */
+  productSlug: string | null;
+  /** Portada del producto (mismo allowlist que el catálogo: public_id/versión/tamaño). */
+  imagePublicId: string | null;
+  imageVersion: number | null;
+  imageWidth: number | null;
+  imageHeight: number | null;
+  /** Contenido digital entregado disponible para revelar en `/cuenta/giftcards`. */
+  hasDigitalContent: boolean;
 };
 
 export type AccountOrderDTO = {

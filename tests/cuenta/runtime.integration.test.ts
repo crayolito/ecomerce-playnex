@@ -283,7 +283,20 @@ test("AC-P3/P4 runtime: pedidos paginados por (created_at, id) y aislados por us
     );
     assert.deepEqual(
       Object.keys(newest.items[0]).sort(),
-      ["deliveredAt", "fulfillmentStatus", "id", "productTitle", "quantity", "variantName"],
+      [
+        "deliveredAt",
+        "fulfillmentStatus",
+        "hasDigitalContent",
+        "id",
+        "imageHeight",
+        "imagePublicId",
+        "imageVersion",
+        "imageWidth",
+        "productSlug",
+        "productTitle",
+        "quantity",
+        "variantName",
+      ],
     );
 
     const other = await loadAccountOrders(c, stranger.id);

@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { getPool } from "@/lib/db/pool";
+import { buttonClassName } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { BusinessError } from "@/lib/errors/problem";
 import {
   getConversationForThread,
@@ -71,7 +73,7 @@ async function DetailBody({ params }: PageProps) {
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <header className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight text-text sm:text-3xl">
+          <h1 className="text-h2 font-bold tracking-tight text-text">
             {chatTopicLabel(conversation.topic)}
           </h1>
           <p className="text-sm text-muted">
@@ -81,7 +83,7 @@ async function DetailBody({ params }: PageProps) {
         </header>
         <Link
           href="/cuenta/soporte-garantias"
-          className="inline-flex min-h-11 items-center rounded-lg border border-surface px-4 text-sm font-medium text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          className={buttonClassName("outline", "md")}
           data-testid="cuenta-soporte-volver"
         >
           Volver a soporte
@@ -103,8 +105,8 @@ async function DetailBody({ params }: PageProps) {
 function DetailFallback() {
   return (
     <div className="mx-auto w-full max-w-4xl space-y-4 px-4 py-6 sm:px-6 sm:py-10">
-      <div className="h-8 w-56 rounded-md bg-surface" aria-hidden="true" />
-      <div className="h-20 w-full rounded-xl bg-surface" aria-hidden="true" />
+      <Skeleton className="h-8 w-56" />
+      <Skeleton className="h-24 w-full rounded-lg" />
     </div>
   );
 }

@@ -1,8 +1,10 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getPool } from "@/lib/db/pool";
 import { loadAccountSummary } from "@/lib/account/queries/account-summary";
+import { Button } from "@/components/ui/button";
+import { Panel } from "@/components/ui/surface";
+import { Skeleton } from "@/components/ui/skeleton";
 import { VerifyEmailBanner } from "@/features/cuenta/components/verify-email-banner";
 import { formatBobAmount } from "@/features/cuenta/lib/format-bob";
 import { getCuentaSession } from "@/features/cuenta/lib/current-session";
@@ -12,6 +14,7 @@ export const dynamic = "force-dynamic";
 /**
  * Resumen de `/cuenta` (AC-P1/P2): datos propios desde `getSession()` — nunca
  * ids ni correos del request. Sin caché (`force-dynamic` + `no-store` del proxy).
+ * El saldo en billetera es el dato grande de la vista (dirección de arte §4/§13).
  */
 export default function CuentaResumenPage() {
   return (
@@ -33,8 +36,8 @@ async function ResumenBody() {
       data-testid="cuenta-resumen"
       className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10"
     >
-      <header className="space-y-2">
-        <h1 className="text-2xl font-bold tracking-tight text-text sm:text-3xl">
+      <header className="space-y-1">
+        <h1 className="text-h2 font-bold tracking-tight text-text">
           Hola{summary.fullName ? `, ${summary.fullName}` : ""}
         </h1>
         <p className="text-sm text-muted">{summary.email}</p>
@@ -44,52 +47,52 @@ async function ResumenBody() {
 
       <section
         aria-label="Resumen de cuenta"
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-[1.4fr_1fr]"
       >
-        <article className="rounded-xl bg-surface p-5 shadow-elevate-sm">
+        <Panel className="flex flex-col">
           <p className="text-sm text-muted">Saldo en billetera</p>
           <p
             data-testid="cuenta-saldo"
-            className="mt-2 text-2xl font-semibold text-text"
+            className="mt-2 text-display font-bold tabular-nums leading-none tracking-tight text-text"
           >
             {formatBobAmount(summary.balance)}
           </p>
-          <Link
-            href="/cuenta/billetera"
-            className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-          >
-            Ver movimientos
-          </Link>
-        </article>
+          <div className="mt-4">
+            <Button href="/cuenta/billetera" variant="outline" size="md">
+              Ver movimientos
+            </Button>
+          </div>
+        </Panel>
 
-        <article className="rounded-xl bg-surface p-5 shadow-elevate-sm">
+        <Panel className="flex flex-col">
           <p className="text-sm text-muted">Órdenes</p>
           <p
             data-testid="cuenta-ordenes-count"
-            className="mt-2 text-2xl font-semibold text-text"
+            className="mt-2 text-h1 font-bold tabular-nums leading-none tracking-tight text-text"
           >
             {summary.ordersCount}
           </p>
-          <Link
-            href="/cuenta/ordenes"
-            className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-          >
-            Ver órdenes
-          </Link>
-        </article>
+          <div className="mt-4">
+            <Button href="/cuenta/ordenes" variant="outline" size="md">
+              Ver órdenes
+            </Button>
+          </div>
+        </Panel>
       </section>
 
-      <section aria-labelledby="cuenta-ajustes-heading" className="space-y-3">
-        <h2 id="cuenta-ajustes-heading" className="text-base font-semibold text-text">
-          Datos de la cuenta
-        </h2>
-        <Link
-          href="/cuenta/ajustes"
-          className="inline-flex min-h-11 items-center rounded-lg bg-surface px-4 text-sm font-medium text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-        >
+      <Panel aria-labelledby="cuenta-ajustes-heading" className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 id="cuenta-ajustes-heading" className="text-h3 font-semibold text-text">
+            Datos de la cuenta
+          </h2>
+          <p className="mt-1 text-sm text-muted">
+            Nombre, teléfono, métodos de acceso y contraseña.
+          </p>
+        </div>
+        <Button href="/cuenta/ajustes" variant="outline" size="md">
           Editar perfil y contraseña
-        </Link>
-      </section>
+        </Button>
+      </Panel>
     </main>
   );
 }
@@ -97,8 +100,12 @@ async function ResumenBody() {
 function SummaryFallback() {
   return (
     <div className="mx-auto w-full max-w-4xl space-y-4 px-4 py-6 sm:px-6 sm:py-10">
-      <div className="h-8 w-56 rounded-md bg-surface" aria-hidden="true" />
-      <div className="h-32 w-full rounded-xl bg-surface" aria-hidden="true" />
+      <Skeleton className="h-8 w-56" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1.4fr_1fr]">
+        <Skeleton className="h-44 w-full rounded-lg" />
+        <Skeleton className="h-44 w-full rounded-lg" />
+      </div>
+      <Skeleton className="h-24 w-full rounded-lg" />
     </div>
   );
 }

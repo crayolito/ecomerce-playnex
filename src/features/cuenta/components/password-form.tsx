@@ -1,6 +1,8 @@
 "use client";
 
 import { useId, useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/field";
 import { accountErrorCopy } from "../lib/account-error-copy";
 
 type ProblemBody = { code?: string };
@@ -28,7 +30,7 @@ export function PasswordForm({ hasPassword = true }: { hasPassword?: boolean }) 
         Tu cuenta usa Google y todavía no tiene contraseña. Crea una desde{" "}
         <a
           href="/recuperar-contrasena"
-          className="font-medium text-action-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          className="font-medium text-action-text underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         >
           recuperar contraseña
         </a>
@@ -75,30 +77,25 @@ export function PasswordForm({ hasPassword = true }: { hasPassword?: boolean }) 
     }
   }
 
-  const inputClass =
-    "min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
-
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor={currentId} className="text-sm font-medium text-text">
-          Contraseña actual
-        </label>
-        <input
+      <Field label="Contraseña actual" htmlFor={currentId}>
+        <Input
           id={currentId}
           type="password"
           autoComplete="current-password"
           value={currentPassword}
           onChange={(event) => setCurrentPassword(event.target.value)}
-          className={inputClass}
         />
-      </div>
+      </Field>
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor={newId} className="text-sm font-medium text-text">
-          Contraseña nueva
-        </label>
-        <input
+      <Field
+        label="Contraseña nueva"
+        htmlFor={newId}
+        hint="Entre 8 y 128 caracteres."
+        error={tooShort ? "La contraseña debe tener al menos 8 caracteres." : null}
+      >
+        <Input
           id={newId}
           type="password"
           autoComplete="new-password"
@@ -107,33 +104,26 @@ export function PasswordForm({ hasPassword = true }: { hasPassword?: boolean }) 
           value={newPassword}
           onChange={(event) => setNewPassword(event.target.value)}
           aria-invalid={tooShort || undefined}
-          className={inputClass}
         />
-        <p className="text-xs text-muted">Entre 8 y 128 caracteres.</p>
-      </div>
+      </Field>
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor={repeatId} className="text-sm font-medium text-text">
-          Repetí la contraseña nueva
-        </label>
-        <input
+      <Field
+        label="Repite la contraseña nueva"
+        htmlFor={repeatId}
+        error={mismatch ? "Las contraseñas no coinciden." : null}
+      >
+        <Input
           id={repeatId}
           type="password"
           autoComplete="new-password"
           value={repeatPassword}
           onChange={(event) => setRepeatPassword(event.target.value)}
           aria-invalid={mismatch || undefined}
-          className={inputClass}
         />
-        {mismatch ? (
-          <p role="alert" className="text-xs text-danger">
-            Las contraseñas no coinciden.
-          </p>
-        ) : null}
-      </div>
+      </Field>
 
       {status === "error" && errorMessage ? (
-        <p role="alert" className="rounded-lg border border-danger px-3 py-2 text-sm text-danger">
+        <p role="alert" className="rounded-md border border-danger px-3 py-2 text-sm text-danger">
           {errorMessage}
         </p>
       ) : null}
@@ -143,13 +133,11 @@ export function PasswordForm({ hasPassword = true }: { hasPassword?: boolean }) 
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={disabled}
-        className="inline-flex min-h-11 w-fit items-center rounded-lg bg-action px-4 text-sm font-semibold text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {pending ? "Cambiando…" : "Cambiar contraseña"}
-      </button>
+      <div>
+        <Button type="submit" disabled={disabled} variant="primary" size="md">
+          {pending ? "Cambiando…" : "Cambiar contraseña"}
+        </Button>
+      </div>
     </form>
   );
 }

@@ -38,6 +38,12 @@ type OrderRow = {
   quantity: number | null;
   fulfillment_status: string | null;
   delivered_at: Date | string | null;
+  product_slug: string | null;
+  image_public_id: string | null;
+  image_version: number | null;
+  image_width: number | null;
+  image_height: number | null;
+  has_digital_content: boolean | null;
 };
 
 function itemFrom(row: OrderRow): AccountOrderItemDTO | null {
@@ -49,6 +55,12 @@ function itemFrom(row: OrderRow): AccountOrderItemDTO | null {
     quantity: row.quantity ?? 0,
     fulfillmentStatus: row.fulfillment_status ?? "pending",
     deliveredAt: row.delivered_at == null ? null : new Date(row.delivered_at).toISOString(),
+    productSlug: row.product_slug,
+    imagePublicId: row.image_public_id,
+    imageVersion: row.image_version,
+    imageWidth: row.image_width,
+    imageHeight: row.image_height,
+    hasDigitalContent: row.has_digital_content === true,
   };
 }
 
@@ -75,10 +87,23 @@ export async function loadAccountOrders(
      )
      SELECT p.id, p.public_code, p.status, p.created_at, p.currency, p.total,
             oi.id AS item_id, oi.product_title, oi.variant_name, oi.quantity,
-            oi.fulfillment_status, d.delivered_at
+            oi.fulfillment_status, d.delivered_at,
+            pr.slug AS product_slug,
+            cover.public_id AS image_public_id, cover.version AS image_version,
+            cover.width AS image_width, cover.height AS image_height,
+            (d.content_enc IS NOT NULL) AS has_digital_content
        FROM page p
        LEFT JOIN order_items oi ON oi.order_id = p.id
        LEFT JOIN deliveries d ON d.order_item_id = oi.id AND d.status = 'delivered'
+       LEFT JOIN product_variants pv ON pv.id = oi.variant_id
+       LEFT JOIN products pr ON pr.id = pv.product_id AND pr.deleted_at IS NULL
+       LEFT JOIN LATERAL (
+         SELECT i.public_id, i.version, i.width, i.height
+           FROM product_images i
+          WHERE i.product_id = pv.product_id
+          ORDER BY i.is_cover DESC, i.position, i.created_at, i.id
+          LIMIT 1
+       ) cover ON true
       ORDER BY p.created_at DESC, p.id DESC, oi.created_at ASC`,
     [userId, cursor?.createdAt ?? null, cursor?.id ?? null, PAGE_SIZE],
   );

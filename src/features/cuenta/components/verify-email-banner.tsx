@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Panel } from "@/components/ui/surface";
 
 type VerifyEmailBannerProps = {
   email: string;
@@ -36,37 +38,36 @@ export function VerifyEmailBanner({ email }: VerifyEmailBannerProps) {
   }
 
   return (
-    <div
-      data-testid="verify-email-banner"
-      role="status"
-      className="rounded-xl border border-action/60 bg-surface p-4"
-    >
-      <p className="text-sm font-semibold text-text">
-        Verifica tu correo para vincular tus compras de invitado
-      </p>
-      <p className="mt-1 text-sm text-muted">
-        Te enviamos un enlace a {email}. Puedes pedir uno nuevo si venció.
-      </p>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={handleResend}
-          disabled={state === "sending"}
-          className="inline-flex min-h-11 items-center rounded-lg bg-action px-4 text-sm font-semibold text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {state === "sending" ? "Enviando…" : "Reenviar enlace"}
-        </button>
-        {state === "sent" ? (
-          <p role="status" className="text-sm text-muted">
-            Si la cuenta lo necesita, el enlace va en camino.
-          </p>
-        ) : null}
-        {state === "error" ? (
-          <p role="alert" className="text-sm text-danger">
-            No pudimos enviar el enlace. Prueba de nuevo en unos minutos.
-          </p>
-        ) : null}
-      </div>
+    <div data-testid="verify-email-banner" role="status">
+      <Panel as="div">
+        <p className="text-sm font-semibold text-text">
+          Verifica tu correo para vincular tus compras de invitado
+        </p>
+        <p className="mt-1 text-sm text-muted">
+          Te enviamos un enlace a {email}. Puedes pedir uno nuevo si venció.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <Button
+            type="button"
+            onClick={handleResend}
+            disabled={state === "sending"}
+            variant="primary"
+            size="md"
+          >
+            {state === "sending" ? "Enviando…" : "Reenviar enlace"}
+          </Button>
+          {state === "sent" ? (
+            <p role="status" className="text-sm text-muted">
+              Si la cuenta lo necesita, el enlace va en camino.
+            </p>
+          ) : null}
+          {state === "error" ? (
+            <p role="alert" className="text-sm text-danger">
+              No pudimos enviar el enlace. Prueba de nuevo en unos minutos.
+            </p>
+          ) : null}
+        </div>
+      </Panel>
     </div>
   );
 }

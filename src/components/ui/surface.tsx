@@ -14,6 +14,7 @@ type PanelProps = {
   as?: "section" | "div" | "aside" | "article";
   "aria-label"?: string;
   "aria-labelledby"?: string;
+  "data-testid"?: string;
 };
 
 export function Panel({ children, className = "", as = "section", ...rest }: PanelProps) {

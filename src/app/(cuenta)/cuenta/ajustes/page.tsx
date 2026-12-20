@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getPool } from "@/lib/db/pool";
 import { loadAccountSettings } from "@/lib/account/queries/account-summary";
+import { Panel } from "@/components/ui/surface";
+import { Skeleton } from "@/components/ui/skeleton";
 import { AccessMethods } from "@/features/cuenta/components/access-methods";
 import { PasswordForm } from "@/features/cuenta/components/password-form";
 import { ProfileForm } from "@/features/cuenta/components/profile-form";
@@ -35,38 +37,36 @@ async function AjustesBody() {
       className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-6 sm:px-6 sm:py-10"
     >
       <header className="space-y-1">
-        <h1 className="text-2xl font-bold tracking-tight text-text sm:text-3xl">
-          Ajustes
-        </h1>
+        <h1 className="text-h2 font-bold tracking-tight text-text">Ajustes</h1>
         <p className="text-sm text-muted">Tus datos y tu contraseña.</p>
       </header>
 
       {settings.emailVerified ? null : <VerifyEmailBanner email={settings.email} />}
 
-      <section aria-labelledby="perfil-heading" className="space-y-3">
-        <h2 id="perfil-heading" className="text-base font-semibold text-text">
+      <section aria-labelledby="perfil-heading" className="space-y-4">
+        <h2 id="perfil-heading" className="text-h3 font-semibold text-text">
           Perfil
         </h2>
-        <div className="rounded-xl bg-surface p-4">
-          <p className="text-sm text-muted">Correo</p>
+        <Panel as="div" className="flex flex-col gap-1">
+          <p className="text-xs text-muted">Correo</p>
           <p
             data-testid="settings-email"
-            className="mt-1 text-sm font-medium text-text"
+            className="text-base font-medium text-text"
           >
             {settings.email}
           </p>
           <p className="mt-1 text-xs text-muted">
             El cambio de correo todavía no está disponible.
           </p>
-        </div>
+        </Panel>
         <ProfileForm
           initialFullName={settings.fullName}
           initialPhone={settings.phone}
         />
       </section>
 
-      <section aria-labelledby="access-heading" className="space-y-3">
-        <h2 id="access-heading" className="text-base font-semibold text-text">
+      <section aria-labelledby="access-heading" className="space-y-4">
+        <h2 id="access-heading" className="text-h3 font-semibold text-text">
           Métodos de acceso
         </h2>
         <AccessMethods
@@ -75,8 +75,8 @@ async function AjustesBody() {
         />
       </section>
 
-      <section aria-labelledby="password-heading" className="space-y-3">
-        <h2 id="password-heading" className="text-base font-semibold text-text">
+      <section aria-labelledby="password-heading" className="space-y-4">
+        <h2 id="password-heading" className="text-h3 font-semibold text-text">
           Contraseña
         </h2>
         <PasswordForm hasPassword={settings.hasPassword} />
@@ -88,8 +88,9 @@ async function AjustesBody() {
 function SettingsFallback() {
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4 px-4 py-6 sm:px-6 sm:py-10">
-      <div className="h-8 w-40 rounded-md bg-surface" aria-hidden="true" />
-      <div className="h-32 w-full rounded-xl bg-surface" aria-hidden="true" />
+      <Skeleton className="h-8 w-40" />
+      <Skeleton className="h-20 w-full rounded-lg" />
+      <Skeleton className="h-36 w-full rounded-lg" />
     </div>
   );
 }

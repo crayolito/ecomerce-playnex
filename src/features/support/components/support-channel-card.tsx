@@ -1,4 +1,3 @@
-import Link from "next/link";
 import type { SupportChannelIconId } from "../../../../data/support.types";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/surface";

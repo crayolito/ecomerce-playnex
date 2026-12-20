@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Panel } from "@/components/ui/surface";
 import type { AccountGiftcardDTO, DeliveryContentFieldDTO } from "@/lib/account/dto/types";
 
 type RevealState =
@@ -61,49 +63,62 @@ function GiftcardCard({ giftcard }: { giftcard: AccountGiftcardDTO }) {
   const busy = state.status === "loading";
 
   return (
-    <li data-testid="cuenta-giftcard" className="rounded-xl bg-surface p-4">
-      <p className="text-sm font-semibold text-text">
-        {giftcard.productTitle} · {giftcard.variantName} ×{giftcard.quantity}
-      </p>
-      <p className="mt-1 text-xs text-muted">
-        Entregado el {formatDate(giftcard.deliveredAt)}
-      </p>
+    <li data-testid="cuenta-giftcard">
+      <Panel as="article" className="flex flex-col gap-3">
+        <div>
+          <p className="text-base font-semibold text-text">
+            {giftcard.productTitle}
+          </p>
+          <p className="text-sm text-muted">
+            {giftcard.variantName} × {giftcard.quantity}
+          </p>
+          <p className="mt-1 text-xs text-muted">
+            Entregado el {formatDate(giftcard.deliveredAt)}
+          </p>
+        </div>
 
-      <button
-        type="button"
-        onClick={handleReveal}
-        disabled={busy}
-        aria-expanded={open}
-        aria-controls={panelId}
-        className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-action px-4 text-sm font-semibold text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {busy ? "Abriendo…" : open ? "Ocultar contenido" : "Ver contenido"}
-      </button>
+        <div>
+          <Button
+            type="button"
+            onClick={handleReveal}
+            disabled={busy}
+            aria-expanded={open}
+            aria-controls={panelId}
+            variant={open ? "outline" : "primary"}
+            size="md"
+          >
+            {busy ? "Abriendo…" : open ? "Ocultar contenido" : "Ver contenido"}
+          </Button>
+        </div>
 
-      {state.status === "error" ? (
-        <p role="alert" className="mt-2 text-sm text-action-text">
-          {state.reason === "session"
-            ? "Tu sesión venció. Vuelve a iniciar sesión."
-            : "No pudimos abrir el contenido. Prueba de nuevo en unos minutos."}
-        </p>
-      ) : null}
-
-      <div id={panelId} aria-live="polite">
-        {state.status === "ready" ? (
-          state.fields.length === 0 ? (
-            <p className="mt-2 text-sm text-muted">El contenido no tiene datos para mostrar.</p>
-          ) : (
-            <dl className="mt-3 space-y-1" data-testid="cuenta-giftcard-content">
-              {state.fields.map((field, index) => (
-                <div key={`${field.label}-${index}`} className="flex flex-wrap gap-2 text-sm">
-                  <dt className="text-muted">{field.label}</dt>
-                  <dd className="break-all font-mono text-text">{field.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )
+        {state.status === "error" ? (
+          <p role="alert" className="text-sm text-danger">
+            {state.reason === "session"
+              ? "Tu sesión venció. Vuelve a iniciar sesión."
+              : "No pudimos abrir el contenido. Prueba de nuevo en unos minutos."}
+          </p>
         ) : null}
-      </div>
+
+        <div id={panelId} aria-live="polite">
+          {state.status === "ready" ? (
+            state.fields.length === 0 ? (
+              <p className="text-sm text-muted">El contenido no tiene datos para mostrar.</p>
+            ) : (
+              <dl
+                className="flex flex-col gap-2 rounded-md border border-white/10 bg-bg p-4"
+                data-testid="cuenta-giftcard-content"
+              >
+                {state.fields.map((field, index) => (
+                  <div key={`${field.label}-${index}`} className="flex flex-col gap-0.5 sm:flex-row sm:gap-2">
+                    <dt className="text-xs text-muted sm:w-40 sm:shrink-0">{field.label}</dt>
+                    <dd className="break-all font-mono text-sm text-text">{field.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )
+          ) : null}
+        </div>
+      </Panel>
     </li>
   );
 }

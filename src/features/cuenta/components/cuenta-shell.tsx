@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { WordMark } from "@/components/word-mark";
+import { Badge } from "@/components/ui/badge";
+import { buttonClassName } from "@/components/ui/button";
 import { CloseIcon, MenuIcon } from "../../account/components/account-nav-icons";
 import { logoutAction } from "../../auth-pages/actions/auth-actions";
 
@@ -29,7 +31,8 @@ const DRAWER_FOCUSABLE_SELECTOR =
 /**
  * Shell de `/cuenta` (U7): navegación propia sin Header/Footer públicos.
  * Incluye todas las secciones reales de cuenta, retorno a la tienda y drawer
- * móvil con foco atrapado y cierre por Escape.
+ * móvil con foco atrapado y cierre por Escape. El ítem activo se marca en
+ * bloque brand sólido (dirección de arte §1/§5).
  */
 export function CuentaShell({ fullName, email, emailVerified, children }: CuentaShellProps) {
   const pathname = usePathname();
@@ -93,10 +96,11 @@ export function CuentaShell({ fullName, email, emailVerified, children }: Cuenta
       <Link
         href="/"
         onClick={closeMenu}
-        className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted transition-[filter,background-color] duration-150 ease-out hover:bg-surface hover:text-text hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+        className="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-muted transition-colors duration-150 ease-out hover:bg-surface hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
       >
         ← Volver a la tienda
       </Link>
+      <div className="my-2 h-px bg-white/10" aria-hidden="true" />
       {NAV.map((item) => {
         const active = pathname === item.href;
         return (
@@ -106,11 +110,11 @@ export function CuentaShell({ fullName, email, emailVerified, children }: Cuenta
             onClick={closeMenu}
             aria-current={active ? "page" : undefined}
             className={[
-              "inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium transition-[filter,background-color] duration-150 ease-out",
+              "inline-flex min-h-11 items-center rounded-md px-3 text-sm font-semibold transition-colors duration-150 ease-out",
               "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
               active
-                ? "bg-action text-text"
-                : "text-muted hover:bg-surface hover:text-text hover:brightness-110",
+                ? "bg-brand text-text"
+                : "text-muted hover:bg-surface hover:text-text",
             ].join(" ")}
           >
             {item.label}
@@ -121,21 +125,23 @@ export function CuentaShell({ fullName, email, emailVerified, children }: Cuenta
   );
 
   const accountBlock = (
-    <div className="border-t border-surface p-3">
-      <div className="rounded-lg bg-surface p-3">
+    <div className="border-t border-white/10 p-3">
+      <div className="rounded-md border border-white/10 bg-surface p-3">
         <p className="truncate text-sm font-semibold text-text">
           {fullName ?? "Tu cuenta"}
         </p>
         <p className="truncate text-xs text-muted">{email}</p>
-        <p className="mt-1 text-xs text-muted">
-          {emailVerified ? "Correo verificado" : "Correo sin verificar"}
-        </p>
+        <div className="mt-2">
+          <Badge tone={emailVerified ? "success" : "warning"}>
+            {emailVerified ? "Correo verificado" : "Correo sin verificar"}
+          </Badge>
+        </div>
       </div>
       <button
         type="button"
         onClick={handleLogout}
         disabled={loggingOut}
-        className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-surface px-3 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:opacity-50"
+        className={buttonClassName("outline", "md", "mt-2 w-full")}
       >
         {loggingOut ? "Saliendo…" : "Cerrar sesión"}
       </button>
@@ -144,16 +150,17 @@ export function CuentaShell({ fullName, email, emailVerified, children }: Cuenta
 
   return (
     <div data-testid="cuenta-shell" className="flex min-h-dvh flex-1 bg-bg text-text">
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-surface lg:flex">
-        <div className="flex items-center gap-2 px-4 py-4">
+      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-white/10 bg-bg lg:flex">
+        <div className="border-b border-white/10 px-4 py-5">
           <WordMark sizeClassName="text-lg font-semibold tracking-tight" />
+          <p className="mt-1 text-xs text-muted">Mi cuenta</p>
         </div>
         <div className="flex-1 overflow-y-auto">{nav}</div>
         {accountBlock}
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-surface bg-surface/95 px-4 py-3 lg:hidden">
+        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-white/10 bg-bg px-4 py-3 lg:hidden">
           <button
             ref={menuButtonRef}
             type="button"
@@ -161,11 +168,11 @@ export function CuentaShell({ fullName, email, emailVerified, children }: Cuenta
             aria-controls="cuenta-mobile-drawer"
             aria-label="Abrir menú de cuenta"
             onClick={() => setMobileOpen(true)}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-text hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             <MenuIcon />
           </button>
-          <p className="text-sm font-semibold text-text">Mi cuenta</p>
+          <WordMark sizeClassName="text-sm font-semibold tracking-tight" />
         </header>
 
         <div className="relative min-w-0 flex-1">{children}</div>
@@ -187,14 +194,15 @@ export function CuentaShell({ fullName, email, emailVerified, children }: Cuenta
           />
           <div
             ref={drawerRef}
-            className="absolute inset-y-0 left-0 flex w-[min(18rem,88vw)] flex-col border-r border-surface bg-bg shadow-elevate-lg"
+            className="absolute inset-y-0 left-0 flex w-[min(18rem,88vw)] flex-col border-r border-white/10 bg-bg shadow-elevate-lg"
           >
-            <div className="flex items-center justify-end px-3 pt-3">
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+              <WordMark sizeClassName="text-base font-semibold tracking-tight" />
               <button
                 type="button"
                 aria-label="Cerrar menú de cuenta"
                 onClick={closeMenu}
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted hover:bg-surface hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
               >
                 <CloseIcon />
               </button>
