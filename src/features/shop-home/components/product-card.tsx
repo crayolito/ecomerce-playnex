@@ -9,6 +9,8 @@ import { PriceSlot } from "./price-slot";
 type ProductCardProps = {
   product: CatalogCardProduct;
   ribbon?: string | null;
+  /** Badge automático (S3): Top en ventas / Nueva / Popular. El ribbon manual tiene prioridad. */
+  badge?: string | null;
   /** Precio batch resuelto server-side (home). Si falta, catálogo monta `PriceSlot`. */
   displayPrice?: ResolvedDisplayPrice;
 };
@@ -43,17 +45,21 @@ function HomeCardPrice({ price }: { price: ResolvedDisplayPrice }) {
 }
 
 /**
- * Tarjeta física de producto (dirección de arte §3): arte del juego a sangre
- * en 4:5, categoría como metadato, nombre y precio grande. Toda la card es un
- * único enlace al PDP: sin descripción, sin "En stock", sin botón azul.
+ * Tarjeta física de producto (dirección de arte §3 + S3): arte del juego a
+ * sangre en 4:5, categoría y stock como metadatos, nombre y precio grande.
+ * Toda la card es un único enlace al PDP. Máximo un badge por card.
  */
 export function ProductCard({
   product,
   ribbon = null,
+  badge = null,
   displayPrice,
 }: ProductCardProps) {
   const detailHref = `/productos/${product.slug}`;
   const ribbonText = ribbon?.trim() ? ribbon.trim() : null;
+  const autoBadge =
+    ribbonText === null && badge?.trim() ? badge.trim() : null;
+  const inStock = product.isAvailable;
 
   return (
     <Link
@@ -79,13 +85,43 @@ export function ProductCard({
           >
             {ribbonText}
           </span>
+        ) : autoBadge ? (
+          <span
+            data-testid="product-auto-badge"
+            className="absolute left-2 top-2 z-10 max-w-[calc(100%-1rem)] truncate rounded-sm bg-action px-2 py-1 text-xs font-semibold text-text shadow-elevate-sm"
+          >
+            {autoBadge}
+          </span>
         ) : null}
       </div>
 
       <div className="flex flex-1 flex-col gap-1 p-3 sm:p-4">
-        {product.categoryName ? (
-          <p className="truncate text-xs text-muted">{product.categoryName}</p>
-        ) : null}
+        <div className="flex items-center justify-between gap-2">
+          {product.categoryName ? (
+            <p className="min-w-0 truncate text-xs text-muted">
+              {product.categoryName}
+            </p>
+          ) : (
+            <span />
+          )}
+          <span className="inline-flex shrink-0 items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${
+                inStock ? "bg-success" : "bg-muted/60"
+              }`}
+            />
+            <span
+              data-testid="product-stock"
+              data-state={inStock ? "in" : "out"}
+              className={`text-xs font-medium ${
+                inStock ? "text-success" : "text-muted"
+              }`}
+            >
+              {inStock ? "En stock" : "Sin stock"}
+            </span>
+          </span>
+        </div>
         <h3 className="line-clamp-2 text-base font-semibold leading-tight text-text">
           {product.name}
         </h3>

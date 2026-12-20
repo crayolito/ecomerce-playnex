@@ -44,6 +44,7 @@ export function ProductsSection({
             key={item.id}
             product={item.product}
             ribbon={item.ribbon}
+            badge={item.badge}
             displayPrice={item.displayPrice}
           />
         ))}

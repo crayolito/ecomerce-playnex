@@ -15,6 +15,7 @@ import {
   resolveUnitPricesBatch,
   type BatchPriceResult,
 } from "../../product-detail/lib/price-resolver";
+import { resolvePromoBadge } from "../lib/product-badges";
 import { safeLogMessage } from "./home-view-helpers";
 import {
   queryFeaturedPromoProducts,
@@ -51,6 +52,8 @@ export type PromotionsDeps = {
   logger: typeof logEvent;
   warnings: HomeViewWarning[];
   sectionIndex: number;
+  /** Reloj inyectable para el badge «Nueva» (S3). */
+  now?: Date;
 };
 
 export async function resolvePromotionsSection(
@@ -116,6 +119,21 @@ export async function resolvePromotionsSection(
       priceResults.map((result) => [result.variantId, result]),
     );
 
+    // Ranking de badges automáticos (S3): puesto por unidades vendidas en los
+    // últimos 30 días entre los productos visibles; sin ventas no hay puesto.
+    const soldEntries = [...entries]
+      .filter((entry) => (entry.product.sales30d ?? 0) > 0)
+      .sort(
+        (a, b) =>
+          (b.product.sales30d ?? 0) - (a.product.sales30d ?? 0) ||
+          a.product.name.localeCompare(b.product.name) ||
+          a.product.id.localeCompare(b.product.id),
+      );
+    const rankByProductId = new Map(
+      soldEntries.map((entry, rankIndex) => [entry.product.id, rankIndex + 1]),
+    );
+    const now = deps.now ?? new Date();
+
     const resolvedItems: ResolvedPromoItem[] = entries.map((entry, index) => {
       const results = entry.product.variantIds
         .map((variantId) => priceByVariant.get(variantId))
@@ -130,6 +148,12 @@ export async function resolvePromotionsSection(
       return {
         id: entry.id,
         ribbon: entry.ribbon,
+        badge: resolvePromoBadge({
+          manualRibbon: entry.ribbon,
+          createdAt: entry.product.createdAt ?? null,
+          salesRank30d: rankByProductId.get(entry.product.id) ?? null,
+          now,
+        }),
         product: entry.product,
         displayPrice,
       };

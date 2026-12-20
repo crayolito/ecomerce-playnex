@@ -16,6 +16,8 @@ type PromoProductRow = CoverRow & {
   category_slug: string | null;
   variant_ids: string[];
   is_available: boolean;
+  created_at: string;
+  sales_30d: number;
 };
 
 function excerpt(text: string | null): string | null {
@@ -40,19 +42,32 @@ function toProduct(
     imageHeight: cover.height,
     isAvailable: row.is_available,
     variantIds: row.variant_ids,
+    createdAt: row.created_at,
+    sales30d: row.sales_30d,
   };
 }
 
 const ELIGIBLE_SELECT = `
-  SELECT p.id, p.slug, p.title, p.description,
+  SELECT p.id, p.slug, p.title, p.description, p.created_at,
          c.name AS category_name, c.slug AS category_slug,
          array_agg(v.id::text ORDER BY v.position, v.created_at, v.id) AS variant_ids,
          bool_or(COALESCE(a.is_available, false)) AS is_available,
+         max(sales.units)::int AS sales_30d,
          cover.public_id, cover.version, cover.width, cover.height
   FROM products p
   LEFT JOIN categories c ON c.id = p.category_id
   JOIN product_variants v ON v.product_id = p.id AND v.deleted_at IS NULL AND v.is_enabled
   LEFT JOIN v_variant_availability a ON a.variant_id = v.id
+  LEFT JOIN LATERAL (
+    SELECT COALESCE(SUM(oi.quantity), 0)::int AS units
+    FROM order_items oi
+    JOIN orders o ON o.id = oi.order_id
+    JOIN product_variants sv ON sv.id = oi.variant_id
+    WHERE sv.product_id = p.id
+      AND o.status IN ('paid', 'fulfilling', 'completed')
+      AND o.paid_at IS NOT NULL
+      AND o.paid_at >= now() - interval '30 days'
+  ) sales ON true
   LEFT JOIN LATERAL (
     SELECT i.public_id, i.version, i.width, i.height
     FROM product_images i
@@ -65,7 +80,7 @@ const ELIGIBLE_SELECT = `
 `;
 
 const GROUP_ORDER = `
-  GROUP BY p.id, c.id, cover.public_id, cover.version, cover.width, cover.height
+  GROUP BY p.id, p.created_at, c.id, cover.public_id, cover.version, cover.width, cover.height
 `;
 
 /** Productos de promoción visibles por lote (1 query, sin N+1). Agotados se conservan. */

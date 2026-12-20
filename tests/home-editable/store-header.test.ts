@@ -133,8 +133,13 @@ test("T-14 header: logo/alt/fallback, saldo null oculto vs real, moneda efectiva
   assert.match(custom, /alt="Alt del header"/);
   assert.equal(custom.includes("header-wallet-balance"), false, "guest sin saldo");
   assert.equal(custom.includes("Bs "), false, "no inventa 125_500");
-  assert.match(custom, /<option value="USD" selected="">USD<\/option>/);
+  // S5: selector de moneda propio (sin <select> nativo), con trigger accesible.
+  assert.match(custom, /data-testid="header-currency-trigger"[^>]*>USD</);
+  assert.match(custom, /aria-haspopup="listbox"/);
+  assert.equal(custom.includes("<select"), false, "sin select nativo");
   assert.match(custom, />3<\/span>/);
+  // S5: el buscador expandido tiene botón visible de cierre.
+  assert.match(custom, /aria-label="Cerrar búsqueda"/);
 
   const wallet = renderHeader({ walletBalanceCentavos: 125500 });
   assert.match(wallet, /data-testid="header-wallet-balance"[^>]*>Bs 1\.255,00</);
@@ -157,6 +162,11 @@ test("T-14 header: logo/alt/fallback, saldo null oculto vs real, moneda efectiva
   assert.match(source, /\/brand\/logo\.jpeg/);
   assert.match(source, /onError=\{\(\) =>/);
   assert.match(source, /setLogoFailed\(true\)/);
+  assert.equal(source.includes("<select"), false, "moneda sin select nativo (desktop y móvil)");
+  assert.match(source, /role="listbox"/);
+  assert.match(source, /storeCurrencyPreference\(/);
+  assert.match(source, /event\.key === "Escape"/);
+  assert.match(source, /aria-label="Cerrar búsqueda"/);
 });
 
 test("T-14 header: utility bar apagada por default; enabled+messages la muestra", () => {

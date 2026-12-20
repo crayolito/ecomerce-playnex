@@ -46,6 +46,10 @@ export type ResolvedPromoProduct = {
   imageHeight: number;
   isAvailable: boolean;
   variantIds: string[];
+  /** Fecha ISO de creación (badge «Nueva»). Opcional para mocks/tests. */
+  createdAt?: string | null;
+  /** Unidades vendidas en pedidos pagados de los últimos 30 días (ranking de badges). */
+  sales30d?: number;
 };
 
 export type ResolvedDisplayPrice =
@@ -60,6 +64,8 @@ export type ResolvedDisplayPrice =
 export type ResolvedPromoItem = {
   id: string;
   ribbon: string | null;
+  /** Badge automático (S3) cuando no hay ribbon manual. */
+  badge?: string | null;
   product: ResolvedPromoProduct;
   displayPrice: ResolvedDisplayPrice;
 };

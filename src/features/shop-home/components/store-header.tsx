@@ -14,6 +14,8 @@ import {
 import { WordMark } from "@/components/word-mark";
 import {
   CartIcon,
+  CheckIcon,
+  ChevronRightIcon,
   CloseIcon,
   MenuIcon,
   SearchIcon,
@@ -114,6 +116,9 @@ export function StoreHeader({
 }: StoreHeaderProps) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isCurrencyOpen, setIsCurrencyOpen] = useState(false);
+  const currencyMenuRef = useRef<HTMLDivElement>(null);
+  const currencyMenuId = useId();
   const [logoFailed, setLogoFailed] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [suggestions, setSuggestions] = useState<HeaderSearchSuggestion[]>([]);
@@ -175,6 +180,34 @@ export function StoreHeader({
     if (!isSearchOpen) return;
     searchInputRef.current?.focus();
   }, [isSearchOpen]);
+
+  useEffect(() => {
+    if (!isCurrencyOpen) return;
+    function onPointerDown(event: MouseEvent) {
+      if (
+        currencyMenuRef.current &&
+        !currencyMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsCurrencyOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setIsCurrencyOpen(false);
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isCurrencyOpen]);
+
+  function selectCurrency(next: StoreCurrency) {
+    setIsCurrencyOpen(false);
+    storeCurrencyPreference(next);
+    // Los importes los resuelve el servidor por moneda: hay que volver a pedirlos.
+    startRefresh(() => router.refresh());
+  }
 
   useEffect(() => {
     if (!isSearchOpen) return;
@@ -346,29 +379,68 @@ export function StoreHeader({
           </button>
 
           <div
+            ref={currencyMenuRef}
             data-testid="header-currency"
-            className="hidden min-h-11 items-center rounded-lg bg-surface sm:inline-flex"
+            className="relative hidden min-h-11 items-center rounded-lg bg-surface sm:inline-flex"
           >
             <label htmlFor={currencyId} className="sr-only">
               Moneda
             </label>
             {canSwitchCurrency ? (
-              <select
-                id={currencyId}
-                value={currency}
-                onChange={(event) => {
-                  storeCurrencyPreference(parseStoreCurrency(event.target.value));
-                  // Los importes los resuelve el servidor por moneda: hay que volver a pedirlos.
-                  startRefresh(() => router.refresh());
-                }}
-                className="min-h-11 cursor-pointer rounded-lg bg-surface py-2 pl-2 pr-1 text-base text-muted sm:rounded-l-lg sm:rounded-r-none sm:pl-2.5 sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-              >
-                {currencyOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
+              <>
+                <button
+                  id={currencyId}
+                  type="button"
+                  data-testid="header-currency-trigger"
+                  aria-haspopup="listbox"
+                  aria-expanded={isCurrencyOpen}
+                  aria-controls={currencyMenuId}
+                  onClick={() => setIsCurrencyOpen((open) => !open)}
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-lg bg-surface pl-2.5 pr-2 text-sm font-medium text-muted transition-[color,filter] duration-150 ease-out hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                >
+                  {currency}
+                  <ChevronRightIcon
+                    size={16}
+                    className={`shrink-0 transition-transform duration-150 ease-out ${
+                      isCurrencyOpen ? "-rotate-90" : "rotate-90"
+                    }`}
+                  />
+                </button>
+                {isCurrencyOpen ? (
+                  <ul
+                    id={currencyMenuId}
+                    role="listbox"
+                    aria-label="Moneda"
+                    className="absolute left-0 top-full z-50 mt-1 min-w-28 overflow-hidden rounded-lg border border-white/10 bg-bg p-1 shadow-elevate-lg"
+                  >
+                    {currencyOptions.map((option) => {
+                      const selected = option === currency;
+                      return (
+                        <li key={option}>
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={selected}
+                            onClick={() =>
+                              selectCurrency(parseStoreCurrency(option))
+                            }
+                            className={`flex min-h-9 w-full items-center justify-between gap-3 rounded-md px-2.5 text-left text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action ${
+                              selected
+                                ? "bg-surface text-text"
+                                : "text-muted hover:bg-surface/70 hover:text-text"
+                            }`}
+                          >
+                            {option}
+                            {selected ? (
+                              <CheckIcon size={16} className="text-action-text" />
+                            ) : null}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : null}
+              </>
             ) : (
               <span
                 aria-label={`Moneda: ${currency}`}
@@ -477,8 +549,16 @@ export function StoreHeader({
               aria-label="Buscar productos"
               aria-autocomplete="list"
               aria-controls={`${searchId}-suggestions`}
-              className="w-full rounded-lg border border-surface bg-surface py-2.5 pl-10 pr-3 text-base text-text placeholder:text-muted caret-action sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              className="w-full rounded-lg border border-surface bg-surface py-2.5 pl-10 pr-11 text-base text-text placeholder:text-muted caret-action sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             />
+            <button
+              type="button"
+              aria-label="Cerrar búsqueda"
+              onClick={closeSearch}
+              className="absolute right-2 top-1/2 inline-flex min-h-9 min-w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-[color,filter] duration-150 ease-out hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            >
+              <CloseIcon size={16} />
+            </button>
             {searchTerm.trim().length > 0 ? (
               <div
                 id={`${searchId}-suggestions`}
@@ -614,22 +694,36 @@ export function StoreHeader({
 
             {canSwitchCurrency ? (
               <div className="flex items-center justify-between gap-3 rounded-lg bg-surface px-3 py-2">
-                <span className="text-sm text-muted">Moneda</span>
-                <select
-                  aria-label="Moneda"
-                  value={currency}
-                  onChange={(event) => {
-                    storeCurrencyPreference(parseStoreCurrency(event.target.value));
-                    startRefresh(() => router.refresh());
-                  }}
-                  className="min-h-11 cursor-pointer rounded-lg bg-bg px-2 text-base text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                <span id={`${currencyId}-mobile`} className="text-sm text-muted">
+                  Moneda
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-labelledby={`${currencyId}-mobile`}
+                  className="inline-flex rounded-lg bg-bg p-0.5"
                 >
-                  {currencyOptions.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
+                  {currencyOptions.map((option) => {
+                    const selected = option === currency;
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() =>
+                          selectCurrency(parseStoreCurrency(option))
+                        }
+                        className={`min-h-9 rounded-md px-3 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action ${
+                          selected
+                            ? "bg-brand text-text"
+                            : "text-muted hover:text-text"
+                        }`}
+                      >
+                        {option}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             ) : null}
 
