@@ -45,8 +45,10 @@ async function QrBody({ params }: QrPageProps) {
   if (!payment || (payment.methodCode !== "qr_bob" && !hasFixedQr)) {
     redirect(`/pedido/${token}`);
   }
-  // Pago ya confirmado: el QR dejó de tener sentido.
-  if (payment.status === "confirmed") redirect(`/pedido/${token}`);
+  // Pago ya confirmado (o confirmado tardío): el QR dejó de tener sentido.
+  if (payment.status === "confirmed" || payment.status === "late_confirmed") {
+    redirect(`/pedido/${token}`);
+  }
 
   return (
     <QrPaymentView

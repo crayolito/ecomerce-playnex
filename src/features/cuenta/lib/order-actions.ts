@@ -62,7 +62,7 @@ export function orderPrimaryAction(order: AccountOrderDTO): {
   }
   const hasDigital = order.items.some((item) => item.hasDigitalContent);
   if (hasDigital) {
-    return { href: "/cuenta/giftcards", label: "Ver contenido", variant: "primary" };
+    return { href: "/cuenta/ordenes?vista=entregas", label: "Ver contenido", variant: "primary" };
   }
   return { href: "/cuenta/soporte-garantias", label: "Soporte", variant: "outline" };
 }

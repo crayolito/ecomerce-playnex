@@ -38,10 +38,12 @@ function CustomerRowActions({
   row,
   onStatusChange,
   onResellerChange,
+  onWalletAdjust,
 }: {
   row: CustomerRowDTO;
   onStatusChange: (row: CustomerRowDTO) => void;
   onResellerChange: (row: CustomerRowDTO, reseller: boolean) => void;
+  onWalletAdjust: (row: CustomerRowDTO) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<MenuPosition | null>(null);
@@ -159,6 +161,14 @@ function CustomerRowActions({
               Quitar revendedor
             </button>
           ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => run(() => onWalletAdjust(row))}
+            className="inline-flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-text transition-[background-color,filter] duration-150 ease-out hover:bg-bg/60 hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          >
+            Ajustar saldo
+          </button>
         </div>
       ) : null}
     </div>
@@ -174,11 +184,13 @@ export function AdminCustomersTable({
   canModerate,
   onStatusChange,
   onResellerChange,
+  onWalletAdjust,
 }: {
   items: CustomerRowDTO[];
   canModerate: (row: CustomerRowDTO) => boolean;
   onStatusChange: (row: CustomerRowDTO) => void;
   onResellerChange: (row: CustomerRowDTO, reseller: boolean) => void;
+  onWalletAdjust: (row: CustomerRowDTO) => void;
 }) {
   return (
     <div className="overflow-x-auto rounded-xl bg-surface shadow-elevate-sm">
@@ -193,6 +205,7 @@ export function AdminCustomersTable({
             <th scope="col" className="px-3 py-3 font-medium">Registro</th>
             <th scope="col" className="px-3 py-3 font-medium">Último ingreso</th>
             <th scope="col" className="px-3 py-3 font-medium">Gastado</th>
+            <th scope="col" className="px-3 py-3 font-medium">Saldo</th>
             <th scope="col" className="px-3 py-3 font-medium">Acciones</th>
           </tr>
         </thead>
@@ -214,12 +227,14 @@ export function AdminCustomersTable({
                 <span className="block">{row.spentBob} BOB</span>
                 <span className="block text-xs text-muted">{row.spentUsd} USD</span>
               </td>
+              <td className="px-3 py-3 tabular-nums text-text">{row.walletBalanceBob} BOB</td>
               <td className="px-3 py-3">
                 {canModerate(row) ? (
                   <CustomerRowActions
                     row={row}
                     onStatusChange={onStatusChange}
                     onResellerChange={onResellerChange}
+                    onWalletAdjust={onWalletAdjust}
                   />
                 ) : (
                   <span className="text-xs text-muted">—</span>

@@ -30,6 +30,7 @@ export type CustomerListRow = {
   lastLoginAt: string | null;
   spentBob: string;
   spentUsd: string;
+  walletBalanceBob: string;
 };
 
 export type CustomerCursor = { createdAt: string; id: string };
@@ -43,7 +44,8 @@ const CUSTOMER_SELECT = `SELECT u.id::text AS "id",
        u.created_at::text AS "createdAt",
        u.last_login_at::text AS "lastLoginAt",
        COALESCE(s.spent_bob, 0)::numeric(14,2)::text AS "spentBob",
-       COALESCE(s.spent_usd, 0)::numeric(14,2)::text AS "spentUsd"
+       COALESCE(s.spent_usd, 0)::numeric(14,2)::text AS "spentUsd",
+       COALESCE(w.balance, 0)::numeric(14,2)::text AS "walletBalanceBob"
   FROM users u
   LEFT JOIN LATERAL (
        -- Estados con dinero real (AC-CLI-8); nunca pending_payment/expired/cancelled.
@@ -52,7 +54,8 @@ const CUSTOMER_SELECT = `SELECT u.id::text AS "id",
          FROM orders o
         WHERE o.user_id = u.id
           AND o.status IN ('paid', 'fulfilling', 'completed')
-  ) s ON true`;
+  ) s ON true
+  LEFT JOIN wallets w ON w.user_id = u.id`;
 
 /**
  * Mismo builder para la página y el total: el contador no puede divergir de las filas.
@@ -163,6 +166,16 @@ function assertModerable(row: LockedCustomer, actor: AdminActor): void {
   if (row.userId === actor.userId || row.role === "admin" || row.deletedAt !== null || row.anonymizedAt !== null) {
     throw new BusinessError(USER_ACTION_NOT_ALLOWED);
   }
+}
+
+/** Guardas de moderación compartidas por las mutaciones admin sobre clientes. */
+export async function lockModerableCustomer(
+  client: PoolClient,
+  userId: string,
+  actor: AdminActor,
+): Promise<void> {
+  const row = await lockCustomer(client, userId);
+  assertModerable(row, actor);
 }
 
 function auditState(row: { role: string; status: string; resellerAuthorizedAt: string | null }): CustomerAuditState {

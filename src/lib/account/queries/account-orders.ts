@@ -74,6 +74,7 @@ export async function loadAccountOrders(
   db: Queryable,
   userId: string,
   cursorRaw?: string | null,
+  statuses?: string[] | null,
 ): Promise<AccountOrdersDTO> {
   const cursor = parseCursor(cursorRaw);
   const result = await db.query<OrderRow>(
@@ -82,6 +83,7 @@ export async function loadAccountOrders(
          FROM orders
         WHERE user_id = $1
           AND ($2::timestamptz IS NULL OR (created_at, id) < ($2::timestamptz, $3::uuid))
+          AND ($5::text[] IS NULL OR status = ANY($5::text[]))
         ORDER BY created_at DESC, id DESC
         LIMIT $4
      )
@@ -105,7 +107,7 @@ export async function loadAccountOrders(
           LIMIT 1
        ) cover ON true
       ORDER BY p.created_at DESC, p.id DESC, oi.created_at ASC`,
-    [userId, cursor?.createdAt ?? null, cursor?.id ?? null, PAGE_SIZE],
+    [userId, cursor?.createdAt ?? null, cursor?.id ?? null, PAGE_SIZE, statuses ?? null],
   );
 
   const byId = new Map<string, AccountOrderDTO>();

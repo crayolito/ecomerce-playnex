@@ -1,6 +1,7 @@
 "use server";
 
 import { listCustomers, type CustomerListInput } from "../application/list-customers";
+import { adjustCustomerWallet } from "../application/adjust-customer-wallet";
 import { setCustomerReseller } from "../application/set-customer-reseller";
 import { setCustomerStatus } from "../application/set-customer-status";
 import { adminDeps } from "../data/admin-runtime";
@@ -21,4 +22,9 @@ export async function setCustomerStatusAction(raw: unknown) {
 /** AC-CLI-5/6: autorizar/revocar revendedor; revalida estado y cierra sesiones. */
 export async function setCustomerResellerAction(raw: unknown) {
   return setCustomerReseller(adminDeps(), raw);
+}
+
+/** S2: ajuste manual de saldo BOB con ledger inmutable, auditoría e idempotencia. */
+export async function adjustCustomerWalletAction(raw: unknown) {
+  return adjustCustomerWallet(adminDeps(), raw);
 }

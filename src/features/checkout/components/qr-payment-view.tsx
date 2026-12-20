@@ -51,7 +51,7 @@ const FIXED_QR_INSTRUCTIONS = [
 ] as const;
 
 /** Estados de pago que ya no admiten esperar el QR. */
-const CLOSED_STATUSES = new Set<PaymentStatus>(["expired", "failed", "mismatch"]);
+const CLOSED_STATUSES = new Set<PaymentStatus>(["expired", "failed", "mismatch", "late_confirmed"]);
 
 /**
  * Paso QR con datos reales de `payments` (AC-SF-13): monto, referencia y vencimiento

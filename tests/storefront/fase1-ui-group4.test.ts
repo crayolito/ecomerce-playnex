@@ -76,14 +76,15 @@ test("UI-022: menú de cuenta incluye todas las secciones y volver a la tienda",
   for (const [href, label] of [
     ["/cuenta", "Resumen"],
     ["/cuenta/ordenes", "Órdenes"],
-    ["/cuenta/giftcards", "Gift Cards"],
     ["/cuenta/soporte-garantias", "Soporte y Garantías"],
     ["/cuenta/billetera", "Billetera"],
     ["/cuenta/ajustes", "Ajustes"],
   ] as const) {
     assert.match(html, new RegExp(`href="${href}"[^>]*>${label}<`));
   }
-  assert.match(html, /href="\/"[^>]*>← Volver a la tienda</);
+  assert.match(html, /href="\/"[^>]*>Volver a la tienda</);
+  assert.equal(html.includes("←"), false, "el enlace de retorno no muestra flecha");
+  assert.equal(html.includes("/cuenta/giftcards"), false, "Gift Cards ya no está en la navegación de cuenta");
 });
 
 test("UI-022: drawer móvil de cuenta tiene ARIA, focus trap y Escape", () => {

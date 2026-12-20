@@ -14,6 +14,9 @@ export type ManualOrderLineResolved = {
   productTitle: string;
   variantName: string;
   fulfillmentType: string;
+  manualFulfillmentType: string | null;
+  inputSchema: unknown;
+  stockQuantity: number | null;
   costAmount: string | null;
   costCurrency: "BOB" | "USD" | null;
 };
@@ -31,6 +34,9 @@ export async function loadManualOrderVariant(
     `SELECT p.title AS "productTitle",
             v.name AS "variantName",
             v.fulfillment_type AS "fulfillmentType",
+            p.manual_fulfillment_type AS "manualFulfillmentType",
+            v.input_schema AS "inputSchema",
+            v.stock_quantity AS "stockQuantity",
             v.cost_amount::text AS "costAmount",
             v.cost_currency AS "costCurrency"
        FROM product_variants v
@@ -44,7 +50,8 @@ export async function loadManualOrderVariant(
   );
   const row = result.rows[0];
   if (!row) throw new BusinessError(VARIANT_UNAVAILABLE);
-  if (row.fulfillmentType !== "own_stock") {
+  // own_stock y manual_chat con tope se deciden por UPDATE atómico (INSUFFICIENT_STOCK).
+  if (row.fulfillmentType !== "own_stock" && row.fulfillmentType !== "manual_chat") {
     const avail = await db.query<{ ok: boolean }>(
       `SELECT COALESCE(is_available, false) AS ok
          FROM v_variant_availability

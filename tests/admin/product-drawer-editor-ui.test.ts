@@ -7,10 +7,20 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { filterCategoryOptions, normalizeCategorySearch } from "../../src/features/admin/lib/category-combobox.ts";
+import {
+  accountPoolHasPartialRow,
+  accountPoolReadyCount,
+  buildVariantPayload,
+  countCodePoolLines,
+  emptyVariantDraft,
+  providerImageCoverLabel,
+  serializeAccountPoolRows,
+} from "../../src/features/admin/lib/admin-product-draft.ts";
 
 const DRAWER = readFileSync("src/features/admin/components/admin-product-drawer.tsx", "utf8");
 const VARIANTS = readFileSync("src/features/admin/components/admin-product-variants.tsx", "utf8");
 const IMPORT_MODAL = readFileSync("src/features/admin/components/admin-import-modal.tsx", "utf8");
+const OPS = readFileSync("src/features/admin/data/catalog-admin-ops.ts", "utf8");
 const INVENTORY = readFileSync("src/features/admin/components/admin-inventory-view.tsx", "utf8");
 const COMBOBOX = readFileSync("src/features/admin/components/admin-category-combobox.tsx", "utf8");
 const VIEW = readFileSync("src/features/admin/components/admin-products-view.tsx", "utf8");
@@ -105,9 +115,13 @@ test("S3: requisitos e instrucciones usan título editable + HtmlEditor con lím
 
 test("F8: el producto manual define el tipo y limita la carga a su variante interna", () => {
   assert.match(DRAWER, /Tipo de entrega manual/);
-  assert.match(DRAWER, /Pool de cuentas \(correo y contraseña\)/);
-  assert.match(DRAWER, /Pool de códigos\/licencias/);
-  assert.match(DRAWER, /Recarga manual/);
+  assert.match(DRAWER, /Cuentas \(correo y contraseña\)/);
+  assert.match(DRAWER, /Códigos o licencias/);
+  assert.match(DRAWER, /Recargas manuales/);
+  assert.match(DRAWER, /Elegí el tipo de entrega manual/);
+  assert.match(DRAWER, /Sin clasificar \(legado\)/);
+  assert.match(DRAWER, /required=\{currentRow === null\}/);
+  assert.doesNotMatch(DRAWER, /Producto de proveedor o legado/);
   assert.match(VARIANTS, /manualFulfillmentType === null/);
   assert.match(VARIANTS, /Una cuenta por fila: Correo,Contraseña/);
   assert.match(VARIANTS, /Un código o licencia por fila/);
@@ -115,8 +129,93 @@ test("F8: el producto manual define el tipo y limita la carga a su variante inte
   assert.match(IMPORT_MODAL, /Cuentas: pares Correo,Contraseña/);
   assert.match(IMPORT_MODAL, /Códigos\/licencias: uno por línea o/);
   assert.match(IMPORT_MODAL, /separados por coma/);
-  assert.doesNotMatch(IMPORT_MODAL, /Importar códigos|Un código por línea/);
+  assert.match(IMPORT_MODAL, /Un código por línea/);
+  assert.match(IMPORT_MODAL, /Agregar unidad/);
+  assert.match(IMPORT_MODAL, /Duplicar/);
+  assert.match(IMPORT_MODAL, /Correo/);
+  assert.match(IMPORT_MODAL, /Contraseña/);
   assert.match(INVENTORY, /Inventario de unidades/);
   assert.match(INVENTORY, /Importar unidades/);
   assert.match(INVENTORY, /unidades guardadas/);
+});
+
+test("S1-S2: alta manual en dos pasos visibles con botón principal explícito", () => {
+  assert.match(DRAWER, /Paso 1 de 2 · Datos del producto/);
+  assert.match(DRAWER, /Guardar y continuar al paso 2/);
+  assert.match(DRAWER, /Paso 2 de 2 · Stock y variantes/);
+  assert.match(DRAWER, /mode === "page"/);
+});
+
+test("S3: filas de cuentas por unidad, duplicar, validación y serialización CSV", () => {
+  assert.match(IMPORT_MODAL, /manualFulfillmentType/);
+  assert.match(IMPORT_MODAL, /serializeAccountPoolRows/);
+  assert.match(IMPORT_MODAL, /duplicateAccountRow/);
+  assert.match(IMPORT_MODAL, /Agregar unidad/);
+  assert.match(IMPORT_MODAL, /Quitar/);
+  assert.match(VARIANTS, /manualFulfillmentType=\{manualFulfillmentType\}/);
+
+  const rows = [
+    { correo: "  a@example.test ", contrasena: " clave " },
+    { correo: "", contrasena: "" },
+  ];
+  assert.equal(accountPoolReadyCount(rows), 1);
+  assert.equal(accountPoolHasPartialRow(rows), false);
+  const serialized = serializeAccountPoolRows(rows);
+  assert.equal(serialized.ok, true);
+  if (!serialized.ok) return;
+  assert.equal(serialized.units, 1);
+  assert.equal(serialized.text, "Correo,Contraseña\na@example.test,clave");
+
+  const partial = [{ correo: "solo@example.test", contrasena: "  " }];
+  assert.equal(accountPoolHasPartialRow(partial), true);
+  assert.equal(serializeAccountPoolRows(partial).ok, false);
+});
+
+test("S8: filas de cuentas entrecomillan campos CSV con coma, comilla, CR o LF (RFC 4180)", () => {
+  const special = serializeAccountPoolRows([
+    { correo: "a,b@example.test", contrasena: 'pa"ss,word' },
+    { correo: "multi\nline@example.test", contrasena: "carriage\rreturn" },
+  ]);
+  assert.equal(special.ok, true);
+  if (!special.ok) return;
+  assert.equal(special.units, 2);
+  assert.equal(
+    special.text,
+    'Correo,Contraseña\n"a,b@example.test","pa""ss,word"\n"multi\nline@example.test","carriage\rreturn"',
+  );
+
+  const plain = serializeAccountPoolRows([{ correo: "a@example.test", contrasena: "clave" }]);
+  assert.equal(plain.ok, true);
+  if (!plain.ok) return;
+  assert.equal(plain.text, "Correo,Contraseña\na@example.test,clave");
+});
+
+test("S4: code_pool cuenta líneas no vacías y conserva archivo .txt/.csv", () => {
+  assert.equal(countCodePoolLines("123\n\n 456 \r\n"), 2);
+  assert.match(IMPORT_MODAL, /Un código por línea/);
+  assert.match(IMPORT_MODAL, /\.txt/);
+  assert.match(IMPORT_MODAL, /countCodePoolLines/);
+});
+
+test("S5: campos del comprador solo en manual_topup/proveedor vemper y stock numérico", () => {
+  assert.match(VARIANTS, /manualFulfillmentType === "manual_topup"/);
+  assert.match(VARIANTS, /AdminVariantInputFields/);
+  assert.match(VARIANTS, /readOnlyProviderSchema = isProviderEditing && !canEditInputSchema/);
+  assert.doesNotMatch(VARIANTS, /Ilimitado/);
+  assert.match(OPS, /current\.manual_fulfillment_type === "manual_topup"/);
+  assert.doesNotMatch(
+    OPS,
+    /current\.manual_fulfillment_type === "manual_topup"[\s\S]{0,120}stockQuantity !== null/,
+  );
+  const draft = emptyVariantDraft();
+  draft.fulfillmentType = "manual_chat";
+  draft.stockQuantity = "3";
+  const built = buildVariantPayload(draft);
+  assert.equal(built.ok, true);
+  if (!built.ok) return;
+  assert.equal(built.payload.stockQuantity, 3);
+
+  assert.equal(providerImageCoverLabel({ isCover: true, isEffectiveCover: false }), "Portada actual");
+  assert.equal(providerImageCoverLabel({ isCover: false, isEffectiveCover: true }), "Portada por defecto");
+  assert.equal(providerImageCoverLabel({ isCover: false, isEffectiveCover: false }), "Usar como portada");
 });

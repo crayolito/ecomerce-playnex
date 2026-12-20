@@ -15,6 +15,7 @@ import {
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
 import { createManualOrder } from "../../src/features/admin/application/create-manual-order.ts";
+import { expireOrder } from "../../src/features/checkout/lib/expire-order.ts";
 import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
 import type { SessionDTO } from "../../src/lib/session/types.ts";
 
@@ -106,14 +107,18 @@ type SeedVariantInput = {
   clientBob?: string;
   resellerBob?: string;
   stockUnits?: number;
+  stockQuantity?: number | null;
+  inputSchema?: unknown;
+  manualFulfillmentType?: string | null;
 };
 
 /** Variante con precios de servidor; reserva una sesión reseller explícita. */
 async function seedVariant(c: PoolClient, input: SeedVariantInput = {}): Promise<string> {
   const slug = `mo-${randomUUID().slice(0, 8)}`;
   const product = await c.query<{ id: string }>(
-    `INSERT INTO products (title, slug, status, description) VALUES ($1, $2, 'active', 't') RETURNING id`,
-    [`P-${slug}`, slug],
+    `INSERT INTO products (title, slug, status, description, manual_fulfillment_type)
+     VALUES ($1, $2, 'active', 't', $3) RETURNING id`,
+    [`P-${slug}`, slug, input.manualFulfillmentType ?? null],
   );
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (
@@ -131,6 +136,18 @@ async function seedVariant(c: PoolClient, input: SeedVariantInput = {}): Promise
     ],
   );
   const variantId = variant.rows[0].id;
+  if (input.inputSchema !== undefined) {
+    await c.query(
+      `UPDATE product_variants SET input_schema = $2::jsonb WHERE id = $1`,
+      [variantId, JSON.stringify(input.inputSchema)],
+    );
+  }
+  if (input.stockQuantity !== undefined && input.stockQuantity !== null) {
+    await c.query(
+      `UPDATE product_variants SET stock_quantity = $2 WHERE id = $1`,
+      [variantId, input.stockQuantity],
+    );
+  }
   if (input.fulfillmentType !== "manual_chat") {
     for (let i = 0; i < (input.stockUnits ?? 2); i += 1) {
       const payload = Buffer.from(`u-${randomUUID()}`);
@@ -323,5 +340,220 @@ test("atomicidad: stock insuficiente revierte pedido, ítems y auditoría", { sk
       `SELECT count(*)::text AS count FROM audit_log WHERE action = 'orders.manual_create' AND correlation_id = 'corr-manual-order'`,
     );
     assert.equal(audit.rows[0]?.count, "0", "no queda auditoría sin pedido");
+  });
+});
+
+test("alta manual valida input_data contra input_schema (allowNumber solo manual_topup)", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    await seedRate(c);
+    const admin = await seedAdmin(c);
+    const schema = [
+      { key: "player_id", label: "ID", required: true, type: "text" },
+      { key: "amount", label: "Monto", required: true, type: "number" },
+    ];
+    const topupVariant = await seedVariant(c, {
+      fulfillmentType: "manual_chat",
+      manualFulfillmentType: "manual_topup",
+      inputSchema: schema,
+    });
+    const email = `mo-val-${randomUUID()}@test.local`;
+
+    const missing = await createManualOrder(depsFor(c, admin), {
+      buyerType: "guest",
+      guestEmail: email,
+      currency: "BOB",
+      status: "paid",
+      lines: [{ variantId: topupVariant, quantity: 1 }],
+    });
+    assert.equal(missing.ok, false);
+    if (!missing.ok) assert.equal(missing.error.code, "INPUT_DATA_INVALID");
+
+    const extra = await createManualOrder(depsFor(c, admin), {
+      buyerType: "guest",
+      guestEmail: email,
+      currency: "BOB",
+      status: "paid",
+      lines: [
+        {
+          variantId: topupVariant,
+          quantity: 1,
+          inputData: { player_id: "p1", amount: "10", extra: "x" },
+        },
+      ],
+    });
+    assert.equal(extra.ok, false);
+    if (!extra.ok) assert.equal(extra.error.code, "INPUT_DATA_INVALID");
+
+    const noOrders = await c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM orders WHERE guest_email = $1`,
+      [email],
+    );
+    assert.equal(noOrders.rows[0]?.n, 0, "no crea pedido con input inválido");
+
+    const valid = await createManualOrder(depsFor(c, admin), {
+      buyerType: "guest",
+      guestEmail: email,
+      currency: "BOB",
+      status: "paid",
+      lines: [
+        {
+          variantId: topupVariant,
+          quantity: 1,
+          inputData: { player_id: " p1 ", amount: " 10.5 " },
+        },
+      ],
+    });
+    assert.equal(valid.ok, true);
+    if (!valid.ok) return;
+    const item = await c.query<{ input_data: Record<string, string> }>(
+      `SELECT input_data FROM order_items WHERE order_id = $1`,
+      [valid.data.id],
+    );
+    assert.deepEqual(item.rows[0]?.input_data, { player_id: "p1", amount: "10.5" });
+
+    const accountVariant = await seedVariant(c, {
+      fulfillmentType: "manual_chat",
+      manualFulfillmentType: "account_pool",
+      inputSchema: [{ key: "qty", label: "Cantidad", required: true, type: "number" }],
+    });
+    const notAllowed = await createManualOrder(depsFor(c, admin), {
+      buyerType: "guest",
+      guestEmail: `mo-val2-${randomUUID()}@test.local`,
+      currency: "BOB",
+      status: "paid",
+      lines: [{ variantId: accountVariant, quantity: 1, inputData: { qty: "12" } }],
+    });
+    assert.equal(notAllowed.ok, false);
+    if (!notAllowed.ok) assert.equal(notAllowed.error.code, "INPUT_DATA_INVALID");
+  });
+});
+
+test("alta manual pending_payment encola order.expire; paid no", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    await seedRate(c);
+    const admin = await seedAdmin(c);
+    const variantId = await seedVariant(c, { stockUnits: 3 });
+
+    const pending = await createManualOrder(depsFor(c, admin), {
+      buyerType: "guest",
+      guestEmail: `mo-exp-${randomUUID()}@test.local`,
+      currency: "BOB",
+      status: "pending_payment",
+      lines: [{ variantId, quantity: 1 }],
+    });
+    assert.equal(pending.ok, true);
+    if (!pending.ok) return;
+
+    const job = await c.query<{
+      queue: string;
+      type: string;
+      payload: { orderId?: string };
+      same_run_at: boolean;
+      status: string;
+    }>(
+      `SELECT j.queue, j.type, j.payload, j.status, (j.run_at = o.expires_at) AS same_run_at
+         FROM jobs j JOIN orders o ON o.id = $1
+        WHERE j.dedup_key = $2`,
+      [pending.data.id, `order.expire:${pending.data.id}`],
+    );
+    assert.equal(job.rows[0]?.queue, "checkout");
+    assert.equal(job.rows[0]?.type, "order.expire");
+    assert.equal(job.rows[0]?.payload.orderId, pending.data.id);
+    assert.equal(job.rows[0]?.status, "pending");
+    assert.equal(job.rows[0]?.same_run_at, true);
+
+    const paid = await createManualOrder(depsFor(c, admin), {
+      buyerType: "guest",
+      guestEmail: `mo-paid-${randomUUID()}@test.local`,
+      currency: "BOB",
+      status: "paid",
+      lines: [{ variantId, quantity: 1 }],
+    });
+    assert.equal(paid.ok, true);
+    if (!paid.ok) return;
+    const noJob = await c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM jobs WHERE dedup_key = $1`,
+      [`order.expire:${paid.data.id}`],
+    );
+    assert.equal(noJob.rows[0]?.n, 0);
+  });
+});
+
+test("manual_chat con stock_quantity: alta descuenta, insuficiente revierte y expire restaura", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    await seedRate(c);
+    const admin = await seedAdmin(c);
+    const variantId = await seedVariant(c, {
+      fulfillmentType: "manual_chat",
+      stockQuantity: 2,
+    });
+
+    const created = await createManualOrder(depsFor(c, admin), {
+      buyerType: "guest",
+      guestEmail: `mo-stock-${randomUUID()}@test.local`,
+      currency: "BOB",
+      status: "pending_payment",
+      lines: [{ variantId, quantity: 2 }],
+    });
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+    const afterCreate = await c.query<{ stock_quantity: number | null }>(
+      `SELECT stock_quantity FROM product_variants WHERE id = $1`,
+      [variantId],
+    );
+    assert.equal(afterCreate.rows[0]?.stock_quantity, 0);
+
+    const email = `mo-ins-${randomUUID()}@test.local`;
+    const insufficient = await createManualOrder(depsFor(c, admin), {
+      buyerType: "guest",
+      guestEmail: email,
+      currency: "BOB",
+      lines: [{ variantId, quantity: 1 }],
+    });
+    assert.equal(insufficient.ok, false);
+    if (!insufficient.ok) assert.equal(insufficient.error.code, "INSUFFICIENT_STOCK");
+    const noOrder = await c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM orders WHERE guest_email = $1`,
+      [email],
+    );
+    assert.equal(noOrder.rows[0]?.n, 0);
+
+    const expired = await expireOrder(c, created.data.id);
+    assert.equal(expired.expired, true);
+    const afterExpire = await c.query<{ stock_quantity: number | null }>(
+      `SELECT stock_quantity FROM product_variants WHERE id = $1`,
+      [variantId],
+    );
+    assert.equal(afterExpire.rows[0]?.stock_quantity, 2);
+    const item = await c.query<{ fulfillment_status: string }>(
+      `SELECT fulfillment_status FROM order_items WHERE order_id = $1`,
+      [created.data.id],
+    );
+    assert.equal(item.rows[0]?.fulfillment_status, "cancelled");
+
+    const again = await expireOrder(c, created.data.id);
+    assert.equal(again.expired, false);
+    const second = await c.query<{ stock_quantity: number | null }>(
+      `SELECT stock_quantity FROM product_variants WHERE id = $1`,
+      [variantId],
+    );
+    assert.equal(second.rows[0]?.stock_quantity, 2, "no restaura dos veces");
+
+    const paid = await createManualOrder(depsFor(c, admin), {
+      buyerType: "guest",
+      guestEmail: `mo-stock-paid-${randomUUID()}@test.local`,
+      currency: "BOB",
+      status: "paid",
+      lines: [{ variantId, quantity: 1 }],
+    });
+    assert.equal(paid.ok, true);
+    const afterPaid = await c.query<{ stock_quantity: number | null }>(
+      `SELECT stock_quantity FROM product_variants WHERE id = $1`,
+      [variantId],
+    );
+    assert.equal(afterPaid.rows[0]?.stock_quantity, 1);
   });
 });

@@ -115,6 +115,7 @@ export type PaymentStatus =
   | "created"
   | "pending"
   | "confirmed"
+  | "late_confirmed"
   | "failed"
   | "expired"
   | "mismatch";

@@ -220,6 +220,81 @@ export function buildVariantPayload(draft: VariantDraft): { ok: true; payload: V
   };
 }
 
+export type AccountPoolRow = {
+  correo: string;
+  contrasena: string;
+};
+
+export const ACCOUNT_POOL_PARTIAL_ROW_MESSAGE =
+  "Completá correo y contraseña en cada fila, o quitá la fila incompleta.";
+
+export function emptyAccountPoolRow(): AccountPoolRow {
+  return { correo: "", contrasena: "" };
+}
+
+export function accountPoolRowState(row: AccountPoolRow): "empty" | "partial" | "ready" {
+  const hasCorreo = row.correo.trim() !== "";
+  const hasContrasena = row.contrasena.trim() !== "";
+  if (!hasCorreo && !hasContrasena) return "empty";
+  if (!hasCorreo || !hasContrasena) return "partial";
+  return "ready";
+}
+
+export function accountPoolReadyCount(rows: AccountPoolRow[]): number {
+  return rows.filter((row) => accountPoolRowState(row) === "ready").length;
+}
+
+export function accountPoolHasPartialRow(rows: AccountPoolRow[]): boolean {
+  return rows.some((row) => accountPoolRowState(row) === "partial");
+}
+
+const CSV_SPECIAL_FIELD_RE = /[",\r\n]/;
+
+/** RFC 4180 field: quote and double inner quotes only when the value needs it. */
+function csvField(value: string): string {
+  return CSV_SPECIAL_FIELD_RE.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
+/**
+ * Serializa las filas del formulario de cuentas al contrato CSV que espera el importador:
+ * la primera línea es la cabecera (el parser existente la toma como labels) y cada unidad
+ * válida va como `correo,contraseña` en su propia línea, recortada.
+ */
+export function serializeAccountPoolRows(
+  rows: AccountPoolRow[],
+): { ok: true; text: string; units: number } | { ok: false; message: string } {
+  if (accountPoolHasPartialRow(rows)) {
+    return { ok: false, message: ACCOUNT_POOL_PARTIAL_ROW_MESSAGE };
+  }
+  const readyRows = rows
+    .map((row) => ({ correo: row.correo.trim(), contrasena: row.contrasena.trim() }))
+    .filter((row) => row.correo !== "" && row.contrasena !== "");
+  if (readyRows.length === 0) {
+    return { ok: false, message: "Agregá al menos una cuenta con correo y contraseña." };
+  }
+  return {
+    ok: true,
+    text: [
+      "Correo,Contraseña",
+      ...readyRows.map((row) => `${csvField(row.correo)},${csvField(row.contrasena)}`),
+    ].join("\n"),
+    units: readyRows.length,
+  };
+}
+
+/** `code_pool` cuenta líneas no vacías: una línea es un código. */
+export function countCodePoolLines(text: string): number {
+  return text.split(/\r?\n/).filter((line) => line.trim() !== "").length;
+}
+
+export type ProviderImageCoverState = { isCover: boolean; isEffectiveCover: boolean };
+
+export function providerImageCoverLabel(image: ProviderImageCoverState): string {
+  if (image.isCover) return "Portada actual";
+  if (image.isEffectiveCover) return "Portada por defecto";
+  return "Usar como portada";
+}
+
 /**
  * Convierte la fila `products` devuelta por `createProduct` (snake_case) al DTO editable del
  * drawer. Devuelve `null` si la respuesta no tiene la forma esperada (fallback: cerrar drawer).

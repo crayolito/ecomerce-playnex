@@ -30,6 +30,7 @@ const PAYMENT_STATUS_LABELS: Record<PaymentView["status"], string> = {
   created: "iniciado",
   pending: "pendiente",
   confirmed: "confirmado",
+  late_confirmed: "confirmado tardío",
   failed: "falló",
   expired: "venció",
   mismatch: "monto no coincide",

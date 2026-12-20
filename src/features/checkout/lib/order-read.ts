@@ -23,6 +23,7 @@ const PAYMENT_STATUSES = [
   "created",
   "pending",
   "confirmed",
+  "late_confirmed",
   "failed",
   "expired",
   "mismatch",

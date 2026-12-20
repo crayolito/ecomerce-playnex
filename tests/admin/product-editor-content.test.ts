@@ -293,6 +293,36 @@ test("manual products create one mapped internal variant while legacy products r
   });
 });
 
+test("S5 PG: updateVariant acepta stockQuantity numérico o null en variantes manual_topup", async (t) => {
+  await withAdmin(t, async ({ commands }) => {
+    const slug = `manual-topup-stock-${randomUUID().slice(0, 8)}`;
+    const created = okData(
+      await commands.createProduct({
+        title: "Recarga con stock",
+        slug,
+        manualFulfillmentType: "manual_topup",
+      }),
+    ) as { id: string };
+    const variants = okData(await commands.listVariants({ productId: created.id })) as Array<{
+      id: string;
+      fulfillmentType: string;
+    }>;
+    assert.equal(variants.length, 1);
+    const variant = variants[0]!;
+    assert.equal(variant.fulfillmentType, "manual_chat");
+
+    const withStock = okData(
+      await commands.updateVariant({ id: variant.id, stockQuantity: 4 }),
+    ) as { stock_quantity: number | null };
+    assert.equal(withStock.stock_quantity, 4);
+
+    const withoutLimit = okData(
+      await commands.updateVariant({ id: variant.id, stockQuantity: null }),
+    ) as { stock_quantity: number | null };
+    assert.equal(withoutLimit.stock_quantity, null);
+  });
+});
+
 test("T1 PG: crear/actualizar requisitos e instrucciones HTML deriva plano, sanea y audita sin HTML", async (t) => {
   await withAdmin(t, async ({ c, adminId, commands }) => {
     const slug = `prod-content-${randomUUID().slice(0, 8)}`;

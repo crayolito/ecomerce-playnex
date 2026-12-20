@@ -14,6 +14,7 @@ import {
   AdminPaymentsIcon,
   AdminProductsIcon,
   AdminSettingsIcon,
+  AdminStoreIcon,
   AdminSuppliersIcon,
   AdminTicketsIcon,
   AdminThemeIcon,
@@ -170,6 +171,21 @@ export function AdminSidebar({ onNavigate }: AdminSidebarProps) {
             );
           })}
         </ul>
+        <div className="mt-4 border-t border-surface pt-4">
+          <Link
+            href="/"
+            target="_blank"
+            rel="noreferrer"
+            onClick={onNavigate}
+            data-testid="admin-ver-tienda"
+            className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted transition-[filter,background-color,color] duration-150 ease-out hover:bg-bg/60 hover:text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          >
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
+              <AdminStoreIcon className="h-5 w-5" />
+            </span>
+            <span className="min-w-0 truncate">Ver tienda</span>
+          </Link>
+        </div>
       </nav>
     </aside>
   );

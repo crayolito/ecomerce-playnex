@@ -45,11 +45,10 @@ import type {
   CatalogPricePort,
   StartPaymentPort,
 } from "./ports";
+import { enqueueOrderExpireJob } from "./order-expire-job";
 import { planOwnStockReservations } from "./stock-reserve-plan";
-import { reserveOwnStock } from "./stock";
-import { parseInputSchema } from "../../product-detail/lib/input-schema";
-
-const DECIMAL_INPUT_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+import { decrementManualStock, reserveOwnStock } from "./stock";
+import { validateCheckoutInputData } from "./validate-input-data";
 
 export type CreateOrderLineInput = {
   variantId: string;
@@ -106,6 +105,7 @@ type VariantSnap = {
   fulfillment_type: string;
   manual_fulfillment_type: string | null;
   input_schema: unknown;
+  stock_quantity: number | null;
   cost_amount: string | null;
   cost_currency: StoreCurrency | null;
 };
@@ -118,6 +118,7 @@ type LineBuilt = {
   unitPrice: string;
   lineTotal: string;
   fulfillmentType: string;
+  stockQuantity: number | null;
   productTitle: string;
   variantName: string;
   priceMode: "manual" | "derived";
@@ -156,6 +157,7 @@ async function loadVariantSnap(
             v.fulfillment_type,
             p.manual_fulfillment_type,
             v.input_schema,
+            v.stock_quantity,
             v.cost_amount::text AS cost_amount,
             v.cost_currency AS cost_currency
      FROM product_variants v
@@ -171,7 +173,8 @@ async function loadVariantSnap(
   if (!row) throw new BusinessError(VARIANT_UNAVAILABLE);
   // own_stock: la disponibilidad real se decide en SKIP LOCKED (INSUFFICIENT_STOCK),
   // no en la vista — evita TOCTOU que convierta la carrera en VARIANT_UNAVAILABLE.
-  if (row.fulfillment_type !== "own_stock") {
+  // manual_chat con stock_quantity tiene la misma carrera: la decide el UPDATE atómico.
+  if (row.fulfillment_type !== "own_stock" && row.fulfillment_type !== "manual_chat") {
     const avail = await db.query<{ ok: boolean }>(
       `SELECT COALESCE(is_available, false) AS ok
        FROM v_variant_availability WHERE variant_id = $1`,
@@ -180,56 +183,6 @@ async function loadVariantSnap(
     if (!avail.rows[0]?.ok) throw new BusinessError(VARIANT_UNAVAILABLE);
   }
   return row;
-}
-
-function validateManualTopupInputData(
-  inputData: Record<string, unknown>,
-  rawSchema: unknown,
-): Record<string, unknown> {
-  const parsedSchema = parseInputSchema(rawSchema, { allowNumber: true });
-  if (!parsedSchema.ok) throw new BusinessError(INPUT_DATA_INVALID);
-
-  const fields = new Map(parsedSchema.fields.map((field) => [field.key, field]));
-  const normalized: Record<string, unknown> = {};
-  const fieldErrors = new Map<string, string[]>();
-  for (const field of parsedSchema.fields) {
-    const rawValue = inputData[field.key];
-    if (rawValue === undefined) {
-      if (field.required) fieldErrors.set(field.key, [INPUT_DATA_INVALID]);
-      continue;
-    }
-    if (typeof rawValue !== "string") {
-      fieldErrors.set(field.key, [INPUT_DATA_INVALID]);
-      continue;
-    }
-
-    const value = rawValue.trim();
-    if (value === "") {
-      if (field.required) fieldErrors.set(field.key, [INPUT_DATA_INVALID]);
-      continue;
-    }
-    if (
-      (field.type === "email" && !z.email().safeParse(value).success) ||
-      (field.type === "number" &&
-        (!DECIMAL_INPUT_RE.test(value) || !Number.isFinite(Number(value))))
-    ) {
-      fieldErrors.set(field.key, [INPUT_DATA_INVALID]);
-      continue;
-    }
-    normalized[field.key] = value;
-  }
-  for (const key of Object.keys(inputData)) {
-    if (!fields.has(key)) fieldErrors.set(key, [INPUT_DATA_INVALID]);
-  }
-  if (fieldErrors.size > 0) {
-    throw new BusinessError(
-      INPUT_DATA_INVALID,
-      undefined,
-      undefined,
-      Object.fromEntries(fieldErrors),
-    );
-  }
-  return normalized;
 }
 
 /**
@@ -363,10 +316,11 @@ export async function createOrder(
         throw new BusinessError(VALIDATION_FAILED);
       }
       const snap = await loadVariantSnap(client, line.variantId);
-      const inputData =
-        snap.manual_fulfillment_type === "manual_topup"
-          ? validateManualTopupInputData(line.inputData ?? {}, snap.input_schema)
-          : line.inputData ?? {};
+      const inputData = validateCheckoutInputData(
+        line.inputData ?? {},
+        snap.input_schema,
+        { allowNumber: snap.manual_fulfillment_type === "manual_topup" },
+      );
       const price = await prices.resolve({
         variantId: line.variantId,
         session: input.session,
@@ -396,6 +350,7 @@ export async function createOrder(
         unitPrice: unitAmount,
         lineTotal: rolled.lineTotal,
         fulfillmentType: snap.fulfillment_type,
+        stockQuantity: snap.stock_quantity,
         productTitle: snap.product_title,
         variantName: snap.variant_name,
         priceMode: price.priceMode,
@@ -478,6 +433,8 @@ export async function createOrder(
       orderItemIds.push(itemIns.rows[0].id);
     }
 
+    await decrementManualStock({ db: client, lines });
+
     const reservePlan = planOwnStockReservations(lines);
     const ownStockIndexes = lines
       .map((line, index) =>
@@ -496,15 +453,7 @@ export async function createOrder(
       });
     }
 
-    await client.query(
-      `INSERT INTO jobs (queue, type, payload, run_at, dedup_key)
-       VALUES ('checkout', 'order.expire', $1::jsonb, $2, $3)`,
-      [
-        JSON.stringify({ orderId: order.id }),
-        expiresAt.toISOString(),
-        `order.expire:${order.id}`,
-      ],
-    );
+    await enqueueOrderExpireJob(client, { orderId: order.id, expiresAt });
 
     const resultBase: Omit<CreateOrderResult, "startPayment"> = {
       orderId: order.id,

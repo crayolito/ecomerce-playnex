@@ -191,6 +191,33 @@ test("estado completo: orden + pago + ítems del puerto, sin campos internos", a
   }
 });
 
+test("pago late_confirmed se lee con estado tipado (sin INTERNAL_ERROR)", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  const pool = await testPool();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { orderId } = await seedOrder(client);
+    await client.query(
+      `INSERT INTO payments (
+         order_id, method_code, status, currency, amount_expected, amount_bob,
+         provider_ref, confirmed_at, amount_received
+       ) VALUES ($1, 'qr_bob', 'late_confirmed', 'BOB', 12.50, 12.50, $2, now(), 12.50)`,
+      [orderId, `late-qr:${randomUUID()}`],
+    );
+
+    const payment = await readLastPayment(queryable(client), orderId);
+    assert.ok(payment);
+    assert.equal(payment.status, "late_confirmed");
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+});
+
 test("token desconocido o de otro pedido → ORDER_NOT_FOUND genérico (AC-SF-15)", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");

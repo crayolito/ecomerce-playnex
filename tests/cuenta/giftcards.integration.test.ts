@@ -132,12 +132,20 @@ test("AC-P5: lista solo contenido digital entregado del usuario, sin contenido",
       fulfillmentType: "provider_code",
       delivery: "delivered",
     });
-    // Mismo usuario, entrega manual: no es contenido digital.
-    await seedItem(db, {
+    // S6: la entrega manual `delivered` con contenido también aparece en
+    // «Entregas digitales» (el reveal se autoriza igual que las demás).
+    const manual = await seedItem(db, {
       orderId: order,
       variantId,
       fulfillmentType: "manual_chat",
       delivery: "delivered",
+    });
+    // Mismo usuario, entrega manual que no llegó a `delivered`.
+    await seedItem(db, {
+      orderId: order,
+      variantId,
+      fulfillmentType: "manual_chat",
+      delivery: "failed",
     });
     // Mismo usuario, entrega que no llegó a `delivered`.
     await seedItem(db, {
@@ -154,23 +162,33 @@ test("AC-P5: lista solo contenido digital entregado del usuario, sin contenido",
       fulfillmentType: "own_stock",
       delivery: "delivered",
     });
+    await seedItem(db, {
+      orderId: strangerOrder,
+      variantId,
+      fulfillmentType: "manual_chat",
+      delivery: "delivered",
+    });
 
     const list = await loadAccountGiftcards(db, owner);
-    assert.equal(list.giftcards.length, 1);
-    const card = list.giftcards[0];
-    assert.equal(card.orderItemId, digital);
-    assert.equal(card.productTitle, "Producto Fixture");
-    assert.equal(card.variantName, "Base");
-    assert.equal(card.quantity, 1);
-    assert.doesNotThrow(() => new Date(card.deliveredAt).toISOString());
-    // Allowlist del DTO: la lista NUNCA trae el contenido.
-    assert.deepEqual(Object.keys(card).sort(), [
-      "deliveredAt",
-      "orderItemId",
-      "productTitle",
-      "quantity",
-      "variantName",
-    ]);
+    assert.equal(list.giftcards.length, 2);
+    assert.deepEqual(
+      list.giftcards.map((card) => card.orderItemId).sort(),
+      [digital, manual].sort(),
+    );
+    for (const card of list.giftcards) {
+      assert.equal(card.productTitle, "Producto Fixture");
+      assert.equal(card.variantName, "Base");
+      assert.equal(card.quantity, 1);
+      assert.doesNotThrow(() => new Date(card.deliveredAt).toISOString());
+      // Allowlist del DTO: la lista NUNCA trae el contenido.
+      assert.deepEqual(Object.keys(card).sort(), [
+        "deliveredAt",
+        "orderItemId",
+        "productTitle",
+        "quantity",
+        "variantName",
+      ]);
+    }
     assert.equal(JSON.stringify(list).includes("cifrado-opaco"), false);
   });
 });

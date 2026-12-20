@@ -526,8 +526,7 @@ test("S4 UI drawer: portada visible al crear, subida/URL con preview, y creació
   assert.match(DRAWER, /productId: created\.id, publicId: coverPublicIdForCreate/);
   assert.match(DRAWER, /setPendingCoverPublicId\(data\.publicId\)/);
   assert.match(DRAWER, /setProductCoverAction\(\{ productId: currentRow\.id, publicId \}\)/);
-  assert.match(DRAWER, /Usar como portada/);
-  assert.match(DRAWER, /Portada actual/);
+  assert.match(DRAWER, /providerImageCoverLabel\(image\)/);
   assert.match(DRAWER, /pendingCoverPublicId\.trim\(\) !== ""/);
   assert.doesNotMatch(DRAWER, /setProductCoverAction\(\{[^}]*coverUrl/);
 });

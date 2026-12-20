@@ -34,12 +34,11 @@ function draftsEqual(a: VariantDraft, b: VariantDraft): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function stockLabel(variant: VariantRowDTO, manualFulfillmentType: ProductRowDTO["manualFulfillmentType"]): string {
+function stockLabel(variant: VariantRowDTO): string {
   if (variant.fulfillmentType === "own_stock") {
     return variant.availableUnits === null ? "—" : String(variant.availableUnits);
   }
   if (variant.fulfillmentType === "manual_chat") {
-    if (manualFulfillmentType === "manual_topup") return "Ilimitado";
     return variant.stockQuantity === null ? "Sin tope" : String(variant.stockQuantity);
   }
   if (variant.isProvider) {
@@ -86,6 +85,12 @@ export function AdminProductVariants({
 
   const dirty = editing !== null && baseline !== null && !draftsEqual(draft, baseline);
 
+  const isProviderEditing = editing !== null && editing !== "new" && editing.isProvider;
+  const canEditInputSchema =
+    editing !== null &&
+    (isProviderEditing ? editing.provider === "vemper" : manualFulfillmentType === "manual_topup");
+  const readOnlyProviderSchema = isProviderEditing && !canEditInputSchema ? editing : null;
+
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -113,14 +118,20 @@ export function AdminProductVariants({
     if (editing === null) return true;
     setError(null);
     setFieldErrors({});
-    const built = buildVariantPayload(draft);
+    const effectiveDraft = canEditInputSchema ? draft : { ...draft, inputSchema: [] };
+    const built = buildVariantPayload(effectiveDraft);
     if (!built.ok) {
       setError(built.message);
       return false;
     }
+    const payload = built.payload;
 
     if (editing === "new") {
-      const result = await createVariantAction({ productId, ...built.payload });
+      const result = await createVariantAction({
+        productId,
+        ...payload,
+        ...(canEditInputSchema ? { inputSchema: payload.inputSchema } : {}),
+      });
       if (!result.ok) {
         setFieldErrors(result.error.fields ?? {});
         setError(errorLine(result.error));
@@ -134,21 +145,21 @@ export function AdminProductVariants({
 
     const result = await updateVariantAction({
       id: editing.id,
-      name: built.payload.name,
-      isEnabled: built.payload.isEnabled,
-      position: built.payload.position,
-      ...(built.payload.slots ? { slots: built.payload.slots } : {}),
+      name: payload.name,
+      isEnabled: payload.isEnabled,
+      position: payload.position,
+      ...(payload.slots ? { slots: payload.slots } : {}),
       ...(editing.isProvider
-        ? editing.provider === "vemper"
-          ? { inputSchema: built.payload.inputSchema }
+        ? editing.provider === "vemper" && canEditInputSchema
+          ? { inputSchema: payload.inputSchema }
           : {}
         : {
-            costAmount: built.payload.costAmount,
-            costCurrency: built.payload.costCurrency,
-            ...(built.payload.stockQuantity !== undefined
-              ? { stockQuantity: built.payload.stockQuantity }
+            costAmount: payload.costAmount,
+            costCurrency: payload.costCurrency,
+            ...(payload.stockQuantity !== undefined
+              ? { stockQuantity: payload.stockQuantity }
               : {}),
-            inputSchema: built.payload.inputSchema,
+            ...(canEditInputSchema ? { inputSchema: payload.inputSchema } : {}),
           }),
     });
     if (!result.ok) {
@@ -234,13 +245,6 @@ export function AdminProductVariants({
   const setSlot = (key: (typeof SLOT_KEYS)[number]["key"], patch: Partial<SlotDraft>) =>
     setDraft((prev) => ({ ...prev, slots: { ...prev.slots, [key]: { ...prev.slots[key], ...patch } } }));
 
-  const isProviderEditing = editing !== null && editing !== "new" && editing.isProvider;
-  const canEditInputSchema =
-    editing === "new" ||
-    (editing !== null && (!editing.isProvider || editing.provider === "vemper"));
-  const readOnlyProviderSchema =
-    editing !== null && editing !== "new" && !canEditInputSchema ? editing : null;
-
   async function handleImport(input: ImportSubmitInput) {
     const result = await importStockAction(input);
     if (result.ok) {
@@ -309,7 +313,7 @@ export function AdminProductVariants({
                       {variant.isEnabled ? "Habilitada" : "Deshabilitada"}
                     </span>
                     <span className="tabular-nums">
-                      Stock: <span className="font-medium text-text">{stockLabel(variant, manualFulfillmentType)}</span>
+                      Stock: <span className="font-medium text-text">{stockLabel(variant)}</span>
                     </span>
                   </div>
                 </div>
@@ -490,14 +494,7 @@ export function AdminProductVariants({
                 <option value="USD">USD</option>
               </select>
             </label>
-            {draft.fulfillmentType === "manual_chat" && manualFulfillmentType === "manual_topup" ? (
-              <div className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
-                Stock disponible
-                <span className="text-sm font-normal normal-case tracking-normal text-text">
-                  Sin límite; las recargas no consumen unidades de un pool.
-                </span>
-              </div>
-            ) : draft.fulfillmentType === "manual_chat" ? (
+            {draft.fulfillmentType === "manual_chat" ? (
               <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
                 Stock disponible
                 <input
@@ -630,6 +627,7 @@ export function AdminProductVariants({
         open={importFor !== null}
         onClose={() => setImportFor(null)}
         variants={importFor ? [{ variantId: importFor.variantId, label: importFor.label }] : []}
+        manualFulfillmentType={manualFulfillmentType}
         onSubmit={handleImport}
       />
 

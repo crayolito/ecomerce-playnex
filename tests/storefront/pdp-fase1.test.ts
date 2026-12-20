@@ -13,6 +13,9 @@ import type { Product, RequiredField } from "../../data/product-detail.types.ts"
 const { ProductInfo } = loadComponent(
   "src/features/product-detail/components/product-info.tsx",
 );
+const { ProductHero } = loadComponent(
+  "src/features/product-detail/components/product-hero.tsx",
+);
 const { RequiredFieldsForm } = loadComponent(
   "src/features/product-detail/components/required-fields-form.tsx",
 );
@@ -178,4 +181,26 @@ test("UI-014: CTA del PDP y bottom bar muestran monto", () => {
     }),
   );
   assert.match(bar, /Agregar al carrito · Bs 69,25/);
+});
+
+
+test("S5 ajustes-dic20: el hero usa la imagen de la categoría como fondo decorativo cuando existe", () => {
+  const withArt = renderToHtml(
+    React.createElement(ProductHero, {
+      product: baseProduct({
+        categoryImageSrc: "https://res.cloudinary.com/demo/image/upload/categoria.jpg",
+      }),
+    }),
+  );
+  assert.match(withArt, /data-has-category-art="true"/);
+  assert.match(withArt, /data-testid="product-category-backdrop"/);
+  assert.match(withArt, /categoria\.jpg/);
+  const withoutArt = renderToHtml(React.createElement(ProductHero, { product: baseProduct() }));
+  assert.match(withoutArt, /data-has-category-art="false"/);
+  assert.equal(withoutArt.includes("product-category-backdrop"), false);
+  const queries = readFileSync(
+    resolve(process.cwd(), "src/features/product-detail/lib/product-queries.ts"),
+    "utf8",
+  );
+  assert.match(queries, /c\.image_url AS category_image_url/);
 });

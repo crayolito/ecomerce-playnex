@@ -80,13 +80,24 @@ async function DetailBody({ params }: PageProps) {
             {new Date(conversation.createdAt).toLocaleDateString("es-BO")}
           </p>
         </header>
-        <Link
-          href="/admin/conversaciones"
-          className={ADMIN_SECONDARY_CTA_CLASS}
-          data-testid="admin-conversacion-volver"
-        >
-          Volver a la bandeja
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {conversation.topic === "manual_request" || conversation.orderCode ? (
+            <Link
+              href="/admin/pedidos?delivery=manual_pending"
+              className={ADMIN_SECONDARY_CTA_CLASS}
+              data-testid="admin-conversacion-entrega"
+            >
+              Ir a la entrega
+            </Link>
+          ) : null}
+          <Link
+            href="/admin/conversaciones"
+            className={ADMIN_SECONDARY_CTA_CLASS}
+            data-testid="admin-conversacion-volver"
+          >
+            Volver a la bandeja
+          </Link>
+        </div>
       </div>
 
       <ChatThread

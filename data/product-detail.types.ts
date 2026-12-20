@@ -43,6 +43,8 @@ export type Product = {
   slug: string;
   name: string;
   category: string;
+  /** Imagen de la categoría para el fondo decorativo del hero; null/ausente = sin fondo. */
+  categoryImageSrc?: string | null;
   imageSrc: string;
   imageAlt: string;
   imageWidth: number;
@@ -75,6 +77,8 @@ export type RelatedProduct = {
   slug: string;
   name: string;
   category: string;
+  /** Imagen de la categoría para el fondo decorativo del hero; null/ausente = sin fondo. */
+  categoryImageSrc?: string | null;
   imageSrc: string;
   imageAlt: string;
   imageWidth: number;

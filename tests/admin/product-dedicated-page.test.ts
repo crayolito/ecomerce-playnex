@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { SLOT_KEYS } from "../../src/features/admin/lib/admin-product-draft.ts";
+import { SLOT_KEYS, providerImageCoverLabel } from "../../src/features/admin/lib/admin-product-draft.ts";
 
 const LIST_PAGE = "src/app/(admin)/admin/productos/page.tsx";
 const NEW_PAGE = "src/app/(admin)/admin/productos/nuevo/page.tsx";
@@ -108,4 +108,18 @@ test("S9: modal de importación documenta códigos en lote por coma y cuentas po
   assert.match(MODAL, /separados por coma/);
   assert.match(MODAL, /descartan vacíos y duplicados/);
   assert.match(MODAL, /1 cuenta|pares Correo,Contraseña/);
+});
+
+test("S6: imágenes de proveedor distinguen portada explícita y portada efectiva por defecto", () => {
+  assert.equal(providerImageCoverLabel({ isCover: true, isEffectiveCover: false }), "Portada actual");
+  assert.equal(providerImageCoverLabel({ isCover: false, isEffectiveCover: true }), "Portada por defecto");
+  assert.equal(providerImageCoverLabel({ isCover: false, isEffectiveCover: false }), "Usar como portada");
+  assert.equal(providerImageCoverLabel({ isCover: true, isEffectiveCover: true }), "Portada actual");
+
+  assert.match(EDITOR, /providerImageCoverLabel/);
+  assert.match(EDITOR, /isEffectiveCover: false/);
+  const OPS = readFileSync("src/features/admin/data/catalog-admin-ops.ts", "utf8");
+  assert.match(OPS, /isEffectiveCover: boolean/);
+  assert.match(OPS, /FROM product_images[\s\S]*is_cover/);
+  assert.match(OPS, /isEffectiveCover: image\.id === effectiveCoverId/);
 });
