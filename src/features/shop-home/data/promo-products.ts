@@ -1,7 +1,12 @@
 import "server-only";
 import type { Queryable } from "../../../lib/db/queryable";
-import { resolveCover, type CoverRow } from "../../category-listing/lib/cover-url";
+import { resolveProductCover, type CoverRow } from "../../category-listing/lib/cover-url";
 import { plainExcerpt } from "../../../lib/html/plain-text";
+import {
+  PRODUCT_COVER_IMAGE_URL_SQL,
+  coverCategoryLateralJoinSql,
+  PRODUCT_VISIBLE_SQL,
+} from "../../category-listing/lib/product-category-sql";
 import type { ResolvedPromoProduct } from "./home-view-types";
 
 const CARD_IMAGE_FALLBACK_SIZE = { width: 640, height: 480 };
@@ -14,6 +19,7 @@ type PromoProductRow = CoverRow & {
   description: string | null;
   category_name: string | null;
   category_slug: string | null;
+  category_image_url: string | null;
   variant_ids: string[];
   is_available: boolean;
   created_at: string;
@@ -28,7 +34,7 @@ function toProduct(
   row: PromoProductRow,
   cloudName: string | undefined,
 ): ResolvedPromoProduct {
-  const cover = resolveCover(row, cloudName, CARD_IMAGE_FALLBACK_SIZE);
+  const cover = resolveProductCover(row, cloudName, CARD_IMAGE_FALLBACK_SIZE);
   return {
     id: row.id,
     slug: row.slug,
@@ -50,12 +56,13 @@ function toProduct(
 const ELIGIBLE_SELECT = `
   SELECT p.id, p.slug, p.title, p.description, p.created_at,
          c.name AS category_name, c.slug AS category_slug,
+         ${PRODUCT_COVER_IMAGE_URL_SQL} AS category_image_url,
          array_agg(v.id::text ORDER BY v.position, v.created_at, v.id) AS variant_ids,
          bool_or(COALESCE(a.is_available, false)) AS is_available,
          max(sales.units)::int AS sales_30d,
          cover.public_id, cover.version, cover.width, cover.height
   FROM products p
-  LEFT JOIN categories c ON c.id = p.category_id
+  ${coverCategoryLateralJoinSql("c")}
   JOIN product_variants v ON v.product_id = p.id AND v.deleted_at IS NULL AND v.is_enabled
   LEFT JOIN v_variant_availability a ON a.variant_id = v.id
   LEFT JOIN LATERAL (
@@ -75,12 +82,12 @@ const ELIGIBLE_SELECT = `
     ORDER BY i.is_cover DESC, i.position, i.created_at, i.id
     LIMIT 1
   ) cover ON true
-  WHERE p.deleted_at IS NULL AND p.status = 'active'
-    AND (p.category_id IS NULL OR (c.deleted_at IS NULL AND c.status = 'active'))
+  WHERE ${PRODUCT_VISIBLE_SQL}
 `;
 
 const GROUP_ORDER = `
-  GROUP BY p.id, p.created_at, c.id, cover.public_id, cover.version, cover.width, cover.height
+  GROUP BY p.id, p.created_at, c.id, c.name, c.slug,
+           cover.public_id, cover.version, cover.width, cover.height
 `;
 
 /** Productos de promoción visibles por lote (1 query, sin N+1). Agotados se conservan. */

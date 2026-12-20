@@ -202,5 +202,6 @@ test("S5 ajustes-dic20: el hero usa la imagen de la categoría como fondo decora
     resolve(process.cwd(), "src/features/product-detail/lib/product-queries.ts"),
     "utf8",
   );
-  assert.match(queries, /c\.image_url AS category_image_url/);
+  assert.match(queries, /\$\{PRODUCT_COVER_IMAGE_URL_SQL\} AS category_image_url/);
+  assert.match(queries, /coverCategoryLateralJoinSql\("c"\)/);
 });

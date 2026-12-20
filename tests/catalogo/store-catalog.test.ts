@@ -208,6 +208,7 @@ async function seedCategory(
 
 type ProductSeed = {
   manualFulfillmentType?: "account_pool" | "code_pool" | "manual_topup" | null;
+  inputSchema?: unknown;
   categoryId?: string | null;
   status?: "active" | "hidden";
   deleted?: boolean;
@@ -229,8 +230,9 @@ async function seedProduct(c: PoolClient, seed: ProductSeed = {}): Promise<{ id:
   const slug = `prod-${key}`;
   const product = await c.query<{ id: string }>(
     `INSERT INTO products (
-       category_id, title, slug, description, status, is_featured, position, deleted_at, manual_fulfillment_type
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8::boolean THEN now() END, $9) RETURNING id`,
+       category_id, title, slug, description, status, is_featured, position, deleted_at, manual_fulfillment_type,
+       input_schema
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8::boolean THEN now() END, $9, $10::jsonb) RETURNING id`,
     [
       seed.categoryId ?? null,
       seed.title ?? `Producto ${key}`,
@@ -241,6 +243,7 @@ async function seedProduct(c: PoolClient, seed: ProductSeed = {}): Promise<{ id:
       seed.position ?? 0,
       seed.deleted ?? false,
       seed.manualFulfillmentType ?? null,
+      JSON.stringify(seed.inputSchema ?? []),
     ],
   );
   const variantIds: string[] = [];
@@ -434,37 +437,65 @@ test("PDP: solo productos visibles con ≥1 variante habilitada; solo variantes 
   });
 });
 
-test("PDP: input_schema válido se mapea a campos; inválido deja requiredFields=null (variante no vendible)", async (t) => {
+test("PDP: input_schema del producto se mapea a campos y lo heredan todas las variantes; inválido deja requiredFields=null", async (t) => {
   await inTx(t, async (c) => {
     const product = await seedProduct(c, {
       manualFulfillmentType: "manual_topup",
+      inputSchema: [
+        { key: "uid", label: "ID", required: true, placeholder: "123" },
+        { key: "amount", label: "Monto", required: true, type: "number" },
+      ],
       variants: [
-        { name: "Con campos", inputSchema: [{ key: "uid", label: "ID", required: true, placeholder: "123" }] },
-        { name: "Con número", inputSchema: [{ key: "amount", label: "Monto", required: true, type: "number" }] },
-        { name: "Sin campos", inputSchema: [] },
-        { name: "Roto", inputSchema: [{ key: "BAD KEY", label: "x", required: true }] },
+        { name: "Con campos", inputSchema: [{ key: "legacy", label: "Legado", required: true }] },
+        { name: "Sin schema propio", inputSchema: [] },
       ],
     });
     const found = await queryProductShell(c, product.slug, undefined);
     assert.ok(found);
-    const byName = new Map(found.shell.variants.map((v) => [v.name, v]));
-    assert.deepEqual(byName.get("Con campos")!.requiredFields, [
+    assert.deepEqual(found.shell.requiredFields, [
       { id: "uid", label: "ID", required: true, inputType: "text", placeholder: "123" },
-    ]);
-    assert.deepEqual(byName.get("Con número")!.requiredFields, [
       { id: "amount", label: "Monto", required: true, inputType: "number" },
     ]);
-    assert.deepEqual(byName.get("Sin campos")!.requiredFields, []);
-    assert.equal(byName.get("Roto")!.requiredFields, null);
+    for (const variant of found.shell.variants) {
+      assert.deepEqual(variant.requiredFields, found.shell.requiredFields, variant.name);
+    }
+
+    const validText = await seedProduct(c, {
+      manualFulfillmentType: "manual_topup",
+      inputSchema: [{ key: "uid", label: "ID", required: true, placeholder: "123" }],
+    });
+    const validTextShell = await queryProductShell(c, validText.slug, undefined);
+    assert.ok(validTextShell);
+    assert.deepEqual(validTextShell.shell.variants[0].requiredFields, [
+      { id: "uid", label: "ID", required: true, inputType: "text", placeholder: "123" },
+    ]);
+
+    const broken = await seedProduct(c, {
+      manualFulfillmentType: "manual_topup",
+      inputSchema: [{ key: "BAD KEY", label: "x", required: true }],
+    });
+    const brokenShell = await queryProductShell(c, broken.slug, undefined);
+    assert.ok(brokenShell);
+    assert.equal(brokenShell.shell.requiredFields, null);
+    assert.equal(brokenShell.shell.variants[0].requiredFields, null);
 
     const nonManual = await seedProduct(c, {
-      variants: [
-        { name: "Número no manual", inputSchema: [{ key: "amount", label: "Monto", required: true, type: "number" }] },
-      ],
+      inputSchema: [{ key: "amount", label: "Monto", required: true, type: "number" }],
     });
     const nonManualShell = await queryProductShell(c, nonManual.slug, undefined);
     assert.ok(nonManualShell);
+    assert.equal(nonManualShell.shell.requiredFields, null);
     assert.equal(nonManualShell.shell.variants[0].requiredFields, null);
+
+    const accountPool = await seedProduct(c, {
+      manualFulfillmentType: "account_pool",
+      inputSchema: [],
+      variants: [{ name: "Legado", inputSchema: [{ key: "qty", label: "Cantidad", required: true, type: "number" }] }],
+    });
+    const accountPoolShell = await queryProductShell(c, accountPool.slug, undefined);
+    assert.ok(accountPoolShell);
+    assert.deepEqual(accountPoolShell.shell.requiredFields, []);
+    assert.deepEqual(accountPoolShell.shell.variants[0].requiredFields, []);
   });
 });
 
@@ -478,10 +509,17 @@ test("PDP: relacionados = misma categoría, visibles, sin el propio producto; si
     const otherCategory = await seedCategory(c);
     await seedProduct(c, { categoryId: otherCategory.id });
 
-    const related = await queryRelatedProducts(c, { productId: main.id, categoryId: category.id, cloudName: undefined });
+    const related = await queryRelatedProducts(c, {
+      productId: main.id,
+      categoryIds: [category.id],
+      cloudName: undefined,
+    });
     assert.deepEqual(related.map((item) => item.slug), [sibling.slug]);
     assert.ok(!/amount|price|precio/i.test(JSON.stringify(related)));
 
-    assert.deepEqual(await queryRelatedProducts(c, { productId: main.id, categoryId: null, cloudName: undefined }), []);
+    assert.deepEqual(
+      await queryRelatedProducts(c, { productId: main.id, categoryIds: [], cloudName: undefined }),
+      [],
+    );
   });
 });

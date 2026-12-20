@@ -371,6 +371,58 @@ test("T-16 chrome presupuesto: hit ≤2 queries y miss ≤3 (sin queries de dest
   assert.equal(counter.queries, 3);
 });
 
+test("S6 chrome: país por IP resuelve la moneda sin cookie explícita (BO→BOB, extranjero→USD)", async () => {
+  const logger = makeLogger();
+  const { db, queries } = fakeDb(() => ({
+    rows: [{ ...SNAPSHOT_ROW, default_currency: "BOB", wallet_centavos: null }],
+  }));
+  const baseDeps = {
+    db,
+    logger: logger.logger,
+    getPublishedHome: async () => ({
+      version: 1,
+      content: DEFAULT_HOME_CONTENT,
+      publishedAt: "2026-12-14T00:00:00Z",
+    }),
+    getSession: async () => null,
+    getShopLegalLinks: async () => ({ links: [], missing: [], warning: null }),
+    readCurrencyCookie: async () => null,
+  };
+
+  const bolivia = await loadShopChrome({
+    ...baseDeps,
+    readGeoCountry: async () => "BO",
+  });
+  assert.equal(bolivia.currency.label, "BOB", "país BO → BOB");
+  assert.equal(queries(), 1, "el país no agrega queries");
+
+  const foreign = await loadShopChrome({
+    ...baseDeps,
+    readGeoCountry: async () => "US",
+  });
+  assert.equal(foreign.currency.label, "USD", "país no-BO → USD aunque el Admin tenga BOB");
+
+  const other = await loadShopChrome({
+    ...baseDeps,
+    readGeoCountry: async () => "OTHER",
+  });
+  assert.equal(other.currency.label, "USD");
+
+  const unknown = await loadShopChrome({
+    ...baseDeps,
+    readGeoCountry: async () => null,
+  });
+  assert.equal(unknown.currency.label, "USD", "sin país identificable se trata como extranjero");
+
+  const failedGeo = await loadShopChrome({
+    ...baseDeps,
+    readGeoCountry: async () => {
+      throw new Error("geo caído");
+    },
+  });
+  assert.equal(failedGeo.currency.label, "USD", "fallo de geo degrada a extranjero y no rompe");
+});
+
 test("T7 chrome: snapshot expone métodos de pago reales habilitados en footer (sin query extra)", async () => {
   const logger = makeLogger();
   let sql = "";

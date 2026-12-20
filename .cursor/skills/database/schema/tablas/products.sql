@@ -1,6 +1,6 @@
 -- tabla: products
 
--- generado de db/schema.sql (última migración 0045) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0046) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.products (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -23,6 +23,9 @@ CREATE TABLE public.products (
     instructions_html text,
     instructions_title text,
     manual_fulfillment_type text,
+    cover_category_id uuid,
+    input_schema jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT ck_products_input_schema_array CHECK ((jsonb_typeof(input_schema) = 'array'::text)),
     CONSTRAINT ck_products_manual_fulfillment_type CHECK (((manual_fulfillment_type IS NULL) OR (manual_fulfillment_type = ANY (ARRAY['account_pool'::text, 'code_pool'::text, 'manual_topup'::text])))),
     CONSTRAINT products_description_html_check CHECK ((octet_length(description_html) <= 20480)),
     CONSTRAINT products_instructions_html_check CHECK (((instructions_html IS NULL) OR (octet_length(instructions_html) <= 20480))),
@@ -47,6 +50,9 @@ CREATE TRIGGER trg_products_updated_at BEFORE UPDATE ON public.products FOR EACH
 
 ALTER TABLE ONLY public.products
     ADD CONSTRAINT products_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.categories(id);
+
+ALTER TABLE ONLY public.products
+    ADD CONSTRAINT products_cover_category_id_fkey FOREIGN KEY (cover_category_id) REFERENCES public.categories(id);
 
 -- funciones que usan sus triggers
 

@@ -156,7 +156,7 @@ async function loadVariantSnap(
             v.name AS variant_name,
             v.fulfillment_type,
             p.manual_fulfillment_type,
-            v.input_schema,
+            p.input_schema,
             v.stock_quantity,
             v.cost_amount::text AS cost_amount,
             v.cost_currency AS cost_currency

@@ -11,6 +11,7 @@ assertPublicAppUrl(process.env, { mode: "build" });
 const nextConfig: NextConfig = {
   /* config options here */
   output: "standalone",
+  serverExternalPackages: ["geoip-lite"],
   turbopack: {
     rules: {
       "*.css": {

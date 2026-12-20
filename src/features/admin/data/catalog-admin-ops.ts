@@ -7,6 +7,7 @@ import {
   CONTENT_HTML_TOO_LARGE,
   INPUT_SCHEMA_INVALID,
   PRODUCT_NOT_FOUND,
+  VALIDATION_FAILED,
   VARIANT_NOT_FOUND,
   VARIANT_POLICY_VIOLATION,
 } from "../../../lib/errors/codes";
@@ -144,15 +145,22 @@ async function pageOf<T extends Row>(
   return { items: rows.rows, page: clamped, pageSize: ADMIN_PAGE_SIZE, total, totalPages };
 }
 
-export type CategoryOptionDTO = { id: string; name: string };
+export type CategoryOptionDTO = {
+  id: string;
+  name: string;
+  slug: string;
+  imageUrl: string | null;
+};
 
-/** Todas las categorías no borradas (id, nombre) para selects/comboboxes; recorre todas las páginas. */
+/** Todas las categorías no borradas (id, nombre, slug, imagen) para selects/comboboxes; recorre todas las páginas. */
 export async function listCategoryOptions(db: Pick<Pool, "query">): Promise<CategoryOptionDTO[]> {
   const options: CategoryOptionDTO[] = [];
   let page = 1;
   for (;;) {
     const result = await listCategories(db, page);
-    for (const item of result.items) options.push({ id: item.id, name: item.name });
+    for (const item of result.items) {
+      options.push({ id: item.id, name: item.name, slug: item.slug, imageUrl: item.imageUrl });
+    }
     if (page >= result.totalPages) break;
     page += 1;
   }
@@ -184,8 +192,12 @@ export function listCategories(
     `SELECT count(*)::text AS total FROM categories WHERE deleted_at IS NULL`,
     `SELECT c.id, c.name, c.slug, c.image_public_id AS "imagePublicId",
             c.description, c.image_url AS "imageUrl", c.icon, c.position, c.status,
-            (SELECT count(*)::int FROM products p
-              WHERE p.category_id = c.id AND p.deleted_at IS NULL) AS "productCount",
+            (SELECT count(DISTINCT p.id)::int FROM products p
+              WHERE p.deleted_at IS NULL
+                AND (EXISTS (SELECT 1 FROM product_categories pc
+                              WHERE pc.product_id = p.id AND pc.category_id = c.id)
+                     OR (NOT EXISTS (SELECT 1 FROM product_categories pc WHERE pc.product_id = p.id)
+                         AND p.category_id = c.id))) AS "productCount",
             c.updated_at::text AS "updatedAt"
      FROM categories c WHERE c.deleted_at IS NULL
      ORDER BY c.position, lower(c.name), c.id LIMIT $1 OFFSET $2`,
@@ -197,7 +209,7 @@ export function listCategories(
 // ---------------------------------------------------------------------------
 
 const PRODUCT_COLUMNS =
-  "id, category_id, title, slug, description, description_html, requirements, requirements_html, requirements_title, instructions, instructions_html, instructions_title, is_featured, position, status, manual_fulfillment_type";
+  "id, category_id, cover_category_id, input_schema, title, slug, description, description_html, requirements, requirements_html, requirements_title, instructions, instructions_html, instructions_title, is_featured, position, status, manual_fulfillment_type";
 
 type ProductCreate = z.output<typeof productCreateSchema>;
 type ProductUpdate = z.output<typeof productUpdateSchema>;
@@ -288,14 +300,68 @@ function productAuditMeta(row: Row): Record<string, unknown> {
   };
 }
 
-async function assertCategoryUsable(c: PoolClient, categoryId: string | null | undefined): Promise<void> {
-  if (categoryId == null) return;
-  const result = await c.query(`SELECT 1 FROM categories WHERE id = $1 AND deleted_at IS NULL`, [categoryId]);
-  if (result.rowCount === 0) throw new BusinessError(CATEGORY_NOT_FOUND);
+function normalizeCategoryIds(input: {
+  categoryIds?: string[];
+  categoryId?: string | null;
+}): string[] | null {
+  if (input.categoryIds !== undefined) return [...new Set(input.categoryIds)];
+  if (input.categoryId !== undefined) return input.categoryId === null ? [] : [input.categoryId];
+  return null;
+}
+
+async function assertCategoriesUsable(c: PoolClient, categoryIds: string[]): Promise<void> {
+  if (categoryIds.length === 0) return;
+  const result = await c.query<{ id: string }>(
+    `SELECT id FROM categories WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL`,
+    [categoryIds],
+  );
+  if (result.rowCount !== categoryIds.length) throw new BusinessError(CATEGORY_NOT_FOUND);
+}
+
+function coverNotAssigned(): never {
+  throw new AdminValidationError({ coverCategoryId: ["not_assigned"] }, VALIDATION_FAILED);
+}
+
+/** `manual_topup` admite tipos numéricos; `account_pool`/`code_pool` exigen `[]`. */
+function productInputSchemaJson(manualType: ManualFulfillmentType | null, raw: unknown): string {
+  if (manualType === "account_pool" || manualType === "code_pool") {
+    if (raw === undefined || (Array.isArray(raw) && raw.length === 0)) return "[]";
+    throw new BusinessError(INPUT_SCHEMA_INVALID);
+  }
+  const parsed = parseInputSchema(raw === undefined ? [] : raw, {
+    allowNumber: manualType === "manual_topup",
+  });
+  if (!parsed.ok) throw new BusinessError(INPUT_SCHEMA_INVALID);
+  return JSON.stringify(parsed.fields);
+}
+
+async function replaceProductCategories(
+  c: PoolClient,
+  productId: string,
+  categoryIds: string[],
+): Promise<void> {
+  await c.query(`DELETE FROM product_categories WHERE product_id = $1`, [productId]);
+  if (categoryIds.length === 0) return;
+  await c.query(
+    `INSERT INTO product_categories (product_id, category_id, position)
+     SELECT $1::uuid, t.category_id, (t.ord - 1)::int
+       FROM unnest($2::uuid[]) WITH ORDINALITY AS t(category_id, ord)`,
+    [productId, categoryIds],
+  );
 }
 
 export async function createProduct(c: PoolClient, input: ProductCreate): Promise<MutationOutcome<Row>> {
-  await assertCategoryUsable(c, input.categoryId);
+  const categoryIds = normalizeCategoryIds(input) ?? [];
+  await assertCategoriesUsable(c, categoryIds);
+  const coverCategoryId =
+    input.coverCategoryId === undefined
+      ? (categoryIds[0] ?? null)
+      : input.coverCategoryId === null
+        ? null
+        : categoryIds.includes(input.coverCategoryId)
+          ? input.coverCategoryId
+          : coverNotAssigned();
+  const inputSchema = productInputSchemaJson(input.manualFulfillmentType ?? null, input.inputSchema);
   const prepared = prepareDescription(input.descriptionHtml);
   const requirementsPrepared =
     input.requirementsHtml !== undefined ? prepareContentHtml(input.requirementsHtml) : null;
@@ -306,11 +372,12 @@ export async function createProduct(c: PoolClient, input: ProductCreate): Promis
        (category_id, title, slug, description, description_html,
         requirements, requirements_html, requirements_title,
         instructions, instructions_html, instructions_title,
-        is_featured, position, status, manual_fulfillment_type)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, false), COALESCE($13, 0), COALESCE($14, 'hidden'), $15)
+        is_featured, position, status, manual_fulfillment_type,
+        cover_category_id, input_schema)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, false), COALESCE($13, 0), COALESCE($14, 'hidden'), $15, $16, $17::jsonb)
      RETURNING ${PRODUCT_COLUMNS}`,
     [
-      input.categoryId ?? null,
+      categoryIds[0] ?? null,
       input.title,
       input.slug,
       prepared.description,
@@ -324,30 +391,14 @@ export async function createProduct(c: PoolClient, input: ProductCreate): Promis
       input.isFeatured ?? null,
       input.position ?? null,
       input.status ?? null,
-      null,
+      input.manualFulfillmentType ?? null,
+      coverCategoryId,
+      inputSchema,
     ],
   );
-  let after = result.rows[0];
-  if (input.manualFulfillmentType) {
-    await createVariant(c, {
-      productId: String(after.id),
-      name: "Entrega digital",
-      fulfillmentType: input.manualFulfillmentType === "manual_topup" ? "manual_chat" : "own_stock",
-      isEnabled: false,
-      position: 0,
-      inputSchema: [],
-      costAmount: null,
-      costCurrency: null,
-      ...(input.manualFulfillmentType === "manual_topup" ? { stockQuantity: null } : {}),
-    });
-    const typed = await c.query<Row>(
-      `UPDATE products
-          SET manual_fulfillment_type = $2
-        WHERE id = $1
-        RETURNING ${PRODUCT_COLUMNS}`,
-      [String(after.id), input.manualFulfillmentType],
-    );
-    after = typed.rows[0];
+  const after = result.rows[0];
+  if (categoryIds.length > 0) {
+    await replaceProductCategories(c, String(after.id), categoryIds);
   }
   const hasNewHtml =
     input.requirementsHtml !== undefined || input.instructionsHtml !== undefined;
@@ -374,7 +425,47 @@ async function lockProduct(c: PoolClient, id: string): Promise<Row> {
 
 export async function updateProduct(c: PoolClient, input: ProductUpdate): Promise<MutationOutcome<Row>> {
   const before = await lockProduct(c, input.id);
-  await assertCategoryUsable(c, input.categoryId);
+  if (
+    input.manualFulfillmentType !== undefined &&
+    input.manualFulfillmentType !== before.manual_fulfillment_type
+  ) {
+    throw new BusinessError(VALIDATION_FAILED);
+  }
+  const requestedCategoryIds = normalizeCategoryIds(input);
+  let resultingCategoryIds: string[];
+  if (requestedCategoryIds !== null) {
+    await assertCategoriesUsable(c, requestedCategoryIds);
+    resultingCategoryIds = requestedCategoryIds;
+  } else {
+    const current = await c.query<{ category_id: string }>(
+      `SELECT pc.category_id
+         FROM product_categories pc
+         JOIN categories cat ON cat.id = pc.category_id AND cat.deleted_at IS NULL
+        WHERE pc.product_id = $1
+        ORDER BY pc.position, pc.created_at, pc.category_id`,
+      [input.id],
+    );
+    resultingCategoryIds = current.rows.map((row) => row.category_id);
+  }
+  const currentCover = typeof before.cover_category_id === "string" ? before.cover_category_id : null;
+  let coverCategoryId: string | null;
+  if (input.coverCategoryId !== undefined) {
+    if (input.coverCategoryId === null) coverCategoryId = null;
+    else if (!resultingCategoryIds.includes(input.coverCategoryId)) coverNotAssigned();
+    else coverCategoryId = input.coverCategoryId;
+  } else {
+    coverCategoryId =
+      currentCover !== null && resultingCategoryIds.includes(currentCover)
+        ? currentCover
+        : (resultingCategoryIds[0] ?? null);
+  }
+  const inputSchema =
+    input.inputSchema === undefined
+      ? undefined
+      : productInputSchemaJson(
+          before.manual_fulfillment_type as ManualFulfillmentType | null,
+          input.inputSchema,
+        );
   const prepared = input.descriptionHtml !== undefined ? prepareDescription(input.descriptionHtml) : null;
   const requirementsPrepared =
     input.requirementsHtml !== undefined ? prepareContentHtml(input.requirementsHtml) : null;
@@ -382,7 +473,9 @@ export async function updateProduct(c: PoolClient, input: ProductUpdate): Promis
     input.instructionsHtml !== undefined ? prepareContentHtml(input.instructionsHtml) : null;
   const set = buildSet(
     [
-      ["category_id", input.categoryId],
+      ["category_id", requestedCategoryIds !== null ? (resultingCategoryIds[0] ?? null) : undefined],
+      ["cover_category_id", (input.coverCategoryId !== undefined || coverCategoryId !== currentCover) ? coverCategoryId : undefined],
+      ["input_schema", inputSchema],
       ["title", input.title],
       ["slug", input.slug],
       ["description", prepared ? prepared.description : undefined],
@@ -399,10 +492,15 @@ export async function updateProduct(c: PoolClient, input: ProductUpdate): Promis
     ],
     2,
   );
+  // input_schema viaja como texto JSON: el cast va en el SET, no en el valor.
+  const sql = set.sql.replace(/\binput_schema = (\$\d+)/, "input_schema = $1::jsonb");
   const result = await c.query<Row>(
-    `UPDATE products SET ${set.sql} WHERE id = $1 RETURNING ${PRODUCT_COLUMNS}`,
+    `UPDATE products SET ${sql} WHERE id = $1 RETURNING ${PRODUCT_COLUMNS}`,
     [input.id, ...set.params],
   );
+  if (requestedCategoryIds !== null) {
+    await replaceProductCategories(c, input.id, requestedCategoryIds);
+  }
   const after = result.rows[0];
   const hasNewHtml =
     input.requirementsHtml !== undefined || input.instructionsHtml !== undefined;
@@ -567,6 +665,15 @@ export async function selectProductProviderImage(
   return { entityId: input.productId, before: previous.rows[0] ?? null, after, data: after };
 }
 
+export type ProductCategoryDTO = {
+  id: string;
+  name: string;
+  slug: string;
+  imageUrl: string | null;
+};
+
+export type BuyerFieldsMode = "manual_topup" | "provider" | "none";
+
 export type ProductRowDTO = {
   id: string;
   title: string;
@@ -575,6 +682,12 @@ export type ProductRowDTO = {
   manualFulfillmentType: ManualFulfillmentType | null;
   categoryId: string | null;
   categoryName: string | null;
+  categoryIds: string[];
+  categories: ProductCategoryDTO[];
+  coverCategoryId: string | null;
+  inputSchema: InputSchemaFieldV1[];
+  provider: string | null;
+  buyerFieldsMode: BuyerFieldsMode;
   isFeatured: boolean;
   position: number;
   description: string | null;
@@ -599,7 +712,7 @@ export type ProductListInput = {
   category?: "all" | "none" | string;
 };
 
-/** `category=none` incluye los productos cuya categoría fue borrada (el JOIN deja `c.id` NULL). */
+/** Filtro por vínculos vivos en `product_categories`; `none` = sin vínculos vivos. */
 function productWhere(input: ProductListInput): { where: string; params: unknown[] } {
   const clauses = ["p.deleted_at IS NULL"];
   const params: unknown[] = [];
@@ -615,10 +728,28 @@ function productWhere(input: ProductListInput): { where: string; params: unknown
   }
   if (input.category && input.category !== "all") {
     if (input.category === "none") {
-      clauses.push("c.id IS NULL");
+      clauses.push(`NOT EXISTS (
+        SELECT 1 FROM product_categories pc
+        JOIN categories cat ON cat.id = pc.category_id AND cat.deleted_at IS NULL
+        WHERE pc.product_id = p.id
+      ) AND NOT (
+        NOT EXISTS (SELECT 1 FROM product_categories pc WHERE pc.product_id = p.id)
+        AND c.id IS NOT NULL
+      )`);
     } else {
       params.push(input.category);
-      clauses.push(`p.category_id = $${params.length}`);
+      const placeholder = `$${params.length}`;
+      clauses.push(`(
+        EXISTS (
+          SELECT 1 FROM product_categories pc
+          JOIN categories cat ON cat.id = pc.category_id AND cat.deleted_at IS NULL
+          WHERE pc.product_id = p.id AND pc.category_id = ${placeholder}
+        )
+        OR (
+          NOT EXISTS (SELECT 1 FROM product_categories pc WHERE pc.product_id = p.id)
+          AND p.category_id = ${placeholder} AND c.id IS NOT NULL
+        )
+      )`);
     }
   }
   return { where: clauses.join(" AND "), params };
@@ -630,8 +761,14 @@ type ProductListRow = {
   slug: string;
   status: "active" | "hidden";
   manualFulfillmentType: ManualFulfillmentType | null;
-  categoryId: string | null;
-  categoryName: string | null;
+  legacyCategoryId: string | null;
+  legacyCategoryName: string | null;
+  categoryLinkCount: number;
+  categories: ProductCategoryDTO[] | null;
+  coverCategoryId: string | null;
+  coverImageUrl: string | null;
+  inputSchema: unknown;
+  provider: string | null;
   isFeatured: boolean;
   position: number;
   description: string | null;
@@ -650,14 +787,41 @@ type ProductListRow = {
 };
 
 function toProductRowDTO(row: ProductListRow): ProductRowDTO {
+  const categories = Array.isArray(row.categories) ? row.categories : [];
+  const legacyLive = row.categoryLinkCount === 0 && row.legacyCategoryId !== null && row.legacyCategoryName !== null;
+  const first = categories[0] ?? null;
+  const provider = row.provider ?? null;
+  const manualType = row.manualFulfillmentType;
+  const parsedSchema = parseInputSchema(row.inputSchema, {
+    allowNumber: manualType === "manual_topup",
+  });
+  const inputSchema = parsedSchema.ok ? parsedSchema.fields : [];
+  const buyerFieldsMode: BuyerFieldsMode =
+    manualType === "manual_topup"
+      ? "manual_topup"
+      : manualType === null && provider === "vemper"
+        ? "provider"
+        : "none";
+  const coverSrc =
+    typeof row.coverImageUrl === "string" && row.coverImageUrl.trim() !== ""
+      ? row.coverImageUrl
+      : row.coverPublicId
+        ? buildCoverUrl(process.env.CLOUDINARY_CLOUD_NAME, row.coverPublicId, row.coverVersion)
+        : null;
   return {
     id: row.id,
     title: row.title,
     slug: row.slug,
     status: row.status,
-    manualFulfillmentType: row.manualFulfillmentType,
-    categoryId: row.categoryId,
-    categoryName: row.categoryName,
+    manualFulfillmentType: manualType,
+    categoryId: first ? first.id : legacyLive ? row.legacyCategoryId : null,
+    categoryName: first ? first.name : legacyLive ? row.legacyCategoryName : null,
+    categoryIds: categories.map((category) => category.id),
+    categories,
+    coverCategoryId: row.coverCategoryId,
+    inputSchema,
+    provider,
+    buyerFieldsMode,
     isFeatured: row.isFeatured,
     position: row.position,
     description: row.description,
@@ -670,16 +834,33 @@ function toProductRowDTO(row: ProductListRow): ProductRowDTO {
     instructionsTitle: row.instructions_title,
     variantCount: row.variantCount,
     stockAvailable: row.stockAvailable,
-    coverSrc: row.coverPublicId
-      ? buildCoverUrl(process.env.CLOUDINARY_CLOUD_NAME, row.coverPublicId, row.coverVersion)
-      : null,
+    coverSrc,
     updatedAt: row.updatedAt,
   };
 }
 
 const PRODUCT_LIST_SELECT = `SELECT p.id, p.title, p.slug, p.status,
             p.manual_fulfillment_type AS "manualFulfillmentType",
-            p.category_id AS "categoryId", c.name AS "categoryName",
+            p.category_id AS "legacyCategoryId", c.name AS "legacyCategoryName",
+            (SELECT count(*)::int FROM product_categories pc WHERE pc.product_id = p.id) AS "categoryLinkCount",
+            COALESCE((
+              SELECT json_agg(
+                json_build_object('id', cat.id, 'name', cat.name, 'slug', cat.slug, 'imageUrl', cat.image_url)
+                ORDER BY pc.position, pc.created_at, cat.id
+              )
+              FROM product_categories pc
+              JOIN categories cat ON cat.id = pc.category_id AND cat.deleted_at IS NULL
+              WHERE pc.product_id = p.id
+            ), '[]'::json) AS "categories",
+            p.cover_category_id AS "coverCategoryId",
+            cover_cat.image_url AS "coverImageUrl",
+            p.input_schema AS "inputSchema",
+            (SELECT pv.provider
+               FROM product_variants v
+               JOIN provider_variants pv ON pv.id = v.provider_variant_id
+              WHERE v.product_id = p.id AND v.deleted_at IS NULL
+              ORDER BY v.position, v.created_at, v.id
+              LIMIT 1) AS "provider",
             p.is_featured AS "isFeatured", p.position,
             p.description, p.description_html, p.requirements, p.requirements_html, p.requirements_title,
             p.instructions, p.instructions_html, p.instructions_title,
@@ -707,6 +888,7 @@ const PRODUCT_LIST_SELECT = `SELECT p.id, p.title, p.slug, p.status,
             p.updated_at::text AS "updatedAt"
      FROM products p
      LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+     LEFT JOIN categories cover_cat ON cover_cat.id = p.cover_category_id AND cover_cat.deleted_at IS NULL
      LEFT JOIN LATERAL (
        SELECT public_id, version FROM product_images
        WHERE product_id = p.id AND is_cover LIMIT 1
@@ -818,20 +1000,28 @@ export async function createVariant(c: PoolClient, input: VariantCreate): Promis
     [input.productId],
   );
   if (product.rowCount === 0) throw new BusinessError(PRODUCT_NOT_FOUND);
-  if (product.rows[0].manual_fulfillment_type !== null) {
-    throw new BusinessError(VARIANT_POLICY_VIOLATION);
-  }
+  const manualType = product.rows[0].manual_fulfillment_type;
+  let fulfillmentType: "own_stock" | "manual_chat";
+  if (manualType === "manual_topup") fulfillmentType = "manual_chat";
+  else if (manualType === "account_pool" || manualType === "code_pool") fulfillmentType = "own_stock";
+  else fulfillmentType = input.fulfillmentType ?? "own_stock";
 
-  const stockQuantity =
-    input.fulfillmentType === "manual_chat" ? (input.stockQuantity ?? null) : null;
+  if (
+    fulfillmentType !== "manual_chat" &&
+    input.stockQuantity !== undefined &&
+    input.stockQuantity !== null
+  ) {
+    throw new BusinessError(VALIDATION_FAILED);
+  }
+  const stockQuantity = fulfillmentType === "manual_chat" ? (input.stockQuantity ?? null) : null;
   const entries: Array<[string, unknown]> = [
     ["product_id", input.productId],
     ["name", input.name],
-    ["fulfillment_type", input.fulfillmentType],
+    ["fulfillment_type", fulfillmentType],
     ["price_mode", "fixed"],
     ["list_price", legacyListPrice(input.slots) ?? "0"],
     ["is_enabled", input.isEnabled ?? false],
-    ["position", input.position ?? 0],
+    ["position", input.position ?? null],
     ["input_schema", validatedInputSchema(input.inputSchema ?? [])],
     ["cost_amount", input.costAmount ?? null],
     ["cost_currency", input.costCurrency ?? null],
@@ -840,7 +1030,15 @@ export async function createVariant(c: PoolClient, input: VariantCreate): Promis
   ];
   const inserted = await c.query<Row>(
     `INSERT INTO product_variants (${entries.map(([column]) => column).join(", ")})
-     VALUES (${entries.map(([column], i) => (column === "input_schema" ? `$${i + 1}::jsonb` : `$${i + 1}`)).join(", ")})
+     VALUES (${entries
+       .map(([column], i) => {
+         if (column === "input_schema") return `$${i + 1}::jsonb`;
+         if (column === "position") {
+           return `COALESCE($${i + 1}::int, (SELECT COALESCE(MAX(position) + 1, 0) FROM product_variants WHERE product_id = $1 AND deleted_at IS NULL))`;
+         }
+         return `$${i + 1}`;
+       })
+       .join(", ")})
      RETURNING id`,
     entries.map(([, value]) => value),
   );
@@ -918,6 +1116,61 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
   await c.query(`UPDATE product_variants SET ${sql} WHERE id = $1`, [input.id, ...set.params]);
   const after = await readVariant(c, input.id);
   return { entityId: input.id, before, after, data: after };
+}
+
+export async function deleteVariant(
+  c: PoolClient,
+  input: { id: string },
+): Promise<MutationOutcome<{ id: string }>> {
+  const locked = await c.query<Row>(
+    `SELECT ${VARIANT_COLUMNS} FROM product_variants WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+    [input.id],
+  );
+  const before = locked.rows[0];
+  if (!before) throw new BusinessError(VARIANT_NOT_FOUND);
+  await c.query(`UPDATE product_variants SET deleted_at = now() WHERE id = $1`, [input.id]);
+  return { entityId: input.id, before, after: { ...before, deleted: true }, data: { id: input.id } };
+}
+
+export async function reorderVariants(
+  c: PoolClient,
+  input: { productId: string; variantIds: string[] },
+): Promise<MutationOutcome<{ productId: string; variantIds: string[] }>> {
+  const product = await c.query<{ id: string }>(
+    `SELECT id FROM products WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+    [input.productId],
+  );
+  if (product.rowCount === 0) throw new BusinessError(PRODUCT_NOT_FOUND);
+  const current = await c.query<{ id: string }>(
+    `SELECT id FROM product_variants
+      WHERE product_id = $1 AND deleted_at IS NULL
+      ORDER BY position, created_at, id
+      FOR UPDATE`,
+    [input.productId],
+  );
+  const currentIds = current.rows.map((row) => row.id);
+  const requested = input.variantIds;
+  const requestedSet = new Set(requested);
+  if (
+    requestedSet.size !== requested.length ||
+    requested.length !== currentIds.length ||
+    currentIds.some((id) => !requestedSet.has(id))
+  ) {
+    throw new BusinessError(VALIDATION_FAILED);
+  }
+  await c.query(
+    `UPDATE product_variants v
+        SET position = (t.ord - 1)::int
+       FROM unnest($2::uuid[]) WITH ORDINALITY AS t(id, ord)
+      WHERE v.id = t.id AND v.product_id = $1 AND v.deleted_at IS NULL`,
+    [input.productId, requested],
+  );
+  return {
+    entityId: input.productId,
+    before: { productId: input.productId, variantIds: currentIds },
+    after: { productId: input.productId, variantIds: requested },
+    data: { productId: input.productId, variantIds: requested },
+  };
 }
 
 export type SlotDTO = { mode: "manual"; amount: string } | { mode: "derived"; marginPct: string };

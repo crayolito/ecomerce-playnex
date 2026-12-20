@@ -16,6 +16,7 @@ import {
 } from "../../scripts/pg-test-harness.mjs";
 import { importAllProviderProducts } from "../../src/features/vemper/application/import-all-provider-products.ts";
 import { importProviderProducts } from "../../src/features/vemper/application/import-provider-products.ts";
+import { assignCategoryIfEmpty } from "../../src/features/vemper/data/provider-import-all.ts";
 import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
 import type { SessionDTO } from "../../src/lib/session/types.ts";
 
@@ -150,6 +151,11 @@ async function cleanup(c: Pool, provider: string): Promise<void> {
      WHERE v.provider_variant_id = pv.id AND pv.provider = $1`,
     [provider],
   );
+  if (products.rows.length > 0) {
+    await c.query(`DELETE FROM product_categories WHERE product_id = ANY($1::uuid[])`, [
+      products.rows.map((row) => row.product_id),
+    ]);
+  }
   for (const row of products.rows) {
     await c.query(`DELETE FROM products WHERE id = $1`, [row.product_id]);
   }
@@ -194,6 +200,26 @@ test("F6: trae todos los válidos no vinculados, crea categoría local oculta y 
     );
     assert.equal(product.rows[0].status, "hidden");
     assert.equal(product.rows[0].is_new, true);
+
+    const linkedProduct = await c.query<{ cover_category_id: string | null }>(
+      `SELECT p.cover_category_id
+         FROM products p JOIN product_variants v ON v.product_id = p.id
+         JOIN provider_variants pv ON pv.id = v.provider_variant_id
+        WHERE pv.provider = $1 AND pv.external_price_id = 'price-1'`,
+      [provider],
+    );
+    assert.equal(linkedProduct.rows[0].cover_category_id, product.rows[0].category_id);
+    const productCategories = await c.query<{ category_id: string; position: number }>(
+      `SELECT pc.category_id, pc.position
+         FROM product_categories pc
+         JOIN product_variants v ON v.product_id = pc.product_id
+         JOIN provider_variants pv ON pv.id = v.provider_variant_id
+        WHERE pv.provider = $1 AND pv.external_price_id = 'price-1'`,
+      [provider],
+    );
+    assert.deepEqual(productCategories.rows, [
+      { category_id: product.rows[0].category_id, position: 0 },
+    ]);
 
     const category = await c.query<{ status: string; name: string; slug: string }>(
       `SELECT status, name, slug FROM categories WHERE id = $1`,
@@ -473,6 +499,63 @@ test("F6: categoría del proveedor del ítem sin categorías se reutiliza si ya 
     assert.equal(linked.rows[0].category_id, existing.rows[0].id);
   } finally {
     await cleanup(c, provider);
+  }
+});
+
+test("F6: assignCategoryIfEmpty crea vínculo y portada solo si el producto no tiene categoría ni vínculos", { skip: !hasDb }, async () => {
+  const c = await db();
+  const productIds: string[] = [];
+  const categoryIds: string[] = [];
+  try {
+    const category = await c.query<{ id: string }>(
+      `INSERT INTO categories (name, slug, status) VALUES ($1, $2, 'hidden') RETURNING id`,
+      [`Cat ${randomUUID().slice(0, 8)}`, `cat-${randomUUID().slice(0, 8)}`],
+    );
+    const otherCategory = await c.query<{ id: string }>(
+      `INSERT INTO categories (name, slug, status) VALUES ($1, $2, 'hidden') RETURNING id`,
+      [`Cat ${randomUUID().slice(0, 8)}`, `cat-${randomUUID().slice(0, 8)}`],
+    );
+    categoryIds.push(category.rows[0].id, otherCategory.rows[0].id);
+    const empty = await c.query<{ id: string }>(
+      `INSERT INTO products (title, slug, status) VALUES ($1, $2, 'hidden') RETURNING id`,
+      [`P ${randomUUID().slice(0, 8)}`, `p-${randomUUID().slice(0, 8)}`],
+    );
+    productIds.push(empty.rows[0].id);
+
+    assert.equal(await assignCategoryIfEmpty(c, empty.rows[0].id, category.rows[0].id), true);
+    const afterAssign = await c.query<{ category_id: string; cover_category_id: string | null }>(
+      `SELECT category_id, cover_category_id FROM products WHERE id = $1`,
+      [empty.rows[0].id],
+    );
+    assert.equal(afterAssign.rows[0].category_id, category.rows[0].id);
+    assert.equal(afterAssign.rows[0].cover_category_id, category.rows[0].id);
+    const links = await c.query<{ category_id: string; position: number }>(
+      `SELECT category_id, position FROM product_categories WHERE product_id = $1`,
+      [empty.rows[0].id],
+    );
+    assert.deepEqual(links.rows, [{ category_id: category.rows[0].id, position: 0 }]);
+
+    // No pisa si ya tiene categoría/vínculos.
+    assert.equal(await assignCategoryIfEmpty(c, empty.rows[0].id, otherCategory.rows[0].id), false);
+    const unchanged = await c.query<{ category_id: string; cover_category_id: string | null }>(
+      `SELECT category_id, cover_category_id FROM products WHERE id = $1`,
+      [empty.rows[0].id],
+    );
+    assert.equal(unchanged.rows[0].category_id, category.rows[0].id);
+    assert.equal(unchanged.rows[0].cover_category_id, category.rows[0].id);
+    const linksAfter = await c.query<{ category_id: string }>(
+      `SELECT category_id FROM product_categories WHERE product_id = $1`,
+      [empty.rows[0].id],
+    );
+    assert.deepEqual(linksAfter.rows, [{ category_id: category.rows[0].id }]);
+  } finally {
+    if (productIds.length > 0) {
+      await c.query(`DELETE FROM product_categories WHERE product_id = ANY($1::uuid[])`, [productIds]);
+      await c.query(`DELETE FROM products WHERE id = ANY($1::uuid[])`, [productIds]);
+    }
+    if (categoryIds.length > 0) {
+      await c.query(`DELETE FROM categories WHERE id = ANY($1::uuid[])`, [categoryIds]);
+    }
   }
 });
 

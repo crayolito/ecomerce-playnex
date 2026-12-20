@@ -120,11 +120,16 @@ const productFields = {
 export const manualFulfillmentTypeSchema = z.enum(["account_pool", "code_pool", "manual_topup"]);
 export type ManualFulfillmentType = z.infer<typeof manualFulfillmentTypeSchema>;
 
+const productCategoryIds = z.array(uuid).max(50);
+
 export const productCreateSchema = z.strictObject({
   title: productFields.title,
   slug: productFields.slug,
   manualFulfillmentType: manualFulfillmentTypeSchema.nullable().optional(),
   categoryId: productFields.categoryId.optional(),
+  categoryIds: productCategoryIds.optional(),
+  coverCategoryId: uuid.nullable().optional(),
+  inputSchema: z.unknown().optional(),
   descriptionHtml: productFields.descriptionHtml.optional(),
   requirements: productFields.requirements.optional(),
   requirementsHtml: productFields.requirementsHtml.optional(),
@@ -141,7 +146,11 @@ export const productUpdateSchema = z.strictObject({
   id: uuid,
   title: productFields.title.optional(),
   slug: productFields.slug.optional(),
+  manualFulfillmentType: manualFulfillmentTypeSchema.nullable().optional(),
   categoryId: productFields.categoryId.optional(),
+  categoryIds: productCategoryIds.optional(),
+  coverCategoryId: uuid.nullable().optional(),
+  inputSchema: z.unknown().optional(),
   descriptionHtml: productFields.descriptionHtml.optional(),
   requirements: productFields.requirements.optional(),
   requirementsHtml: productFields.requirementsHtml.optional(),
@@ -222,7 +231,7 @@ export const slotsSchema = z.strictObject({
 });
 
 const fulfillment = z.enum(["own_stock", "manual_chat"]);
-const costCurrency = z.enum(["USD", "BOB"]);
+const costCurrency = z.literal("USD");
 /** Stock numérico de entrega manual; NULL = sin tope. Entero ≥ 0. */
 const stockQuantity = z.number().int().min(0).nullable();
 
@@ -243,7 +252,7 @@ export const variantCreateSchema = z
   .strictObject({
     productId: uuid,
     name: variantBase.name,
-    fulfillmentType: variantBase.fulfillmentType,
+    fulfillmentType: variantBase.fulfillmentType.optional(),
     isEnabled: variantBase.isEnabled.optional(),
     position: variantBase.position.optional(),
     slots: variantBase.slots.optional(),
@@ -257,7 +266,11 @@ export const variantCreateSchema = z
     message: "cost pair",
   })
   .refine(
-    (v) => v.fulfillmentType === "manual_chat" || v.stockQuantity === undefined || v.stockQuantity === null,
+    (v) =>
+      v.fulfillmentType === undefined ||
+      v.fulfillmentType === "manual_chat" ||
+      v.stockQuantity === undefined ||
+      v.stockQuantity === null,
     { path: ["stockQuantity"], message: "solo manual_chat" },
   );
 
@@ -282,6 +295,13 @@ export const variantUpdateSchema = z
   );
 
 export const variantListSchema = z.strictObject({ productId: uuid });
+
+export const variantDeleteSchema = z.strictObject({ id: uuid });
+
+export const variantReorderSchema = z.strictObject({
+  productId: uuid,
+  variantIds: z.array(uuid).min(1).max(500),
+});
 
 /**
  * Política de variantes (A3): lo de proveedor/comisión es de la superficie Vemper. Se revisa sobre el

@@ -50,81 +50,96 @@ test("campos requeridos: máximo espeja INPUT_SCHEMA_MAX_FIELDS", () => {
   assert.equal(VARIANT_INPUT_FIELDS_MAX, 10);
 });
 
-test("draft de variante: mapea inputSchema v1 guardado y conserva el resto de los slots", () => {
+test("draft de variante: solo datos propios de la variante (sin fulfillmentType/costCurrency/inputSchema legados)", () => {
   const fields: InputSchemaFieldV1[] = [
     { key: "player_id", label: "ID de jugador", required: true, type: "text", placeholder: "Ej: 123456" },
-    { key: "amount", label: "Monto", required: true, type: "number" },
-    { key: "nota", label: "Nota", required: false, type: "textarea" },
   ];
   const draft = variantDraftFromRow(variantRow({ inputSchema: fields }));
-  assert.deepEqual(draft.inputSchema, [
-    { key: "player_id", label: "ID de jugador", required: true, type: "text", placeholder: "Ej: 123456" },
-    { key: "amount", label: "Monto", required: true, type: "number", placeholder: "" },
-    { key: "nota", label: "Nota", required: false, type: "textarea", placeholder: "" },
-  ]);
   assert.equal(draft.name, "Recarga 100 WC");
-  assert.equal(draft.fulfillmentType, "manual_chat");
+  assert.equal(draft.isEnabled, true);
+  assert.equal(draft.costAmount, "10.0000");
   assert.equal(draft.stockQuantity, "5");
   assert.deepEqual(draft.slots.clientBob, { mode: "manual", amount: "15.00", marginPct: "" });
   assert.deepEqual(draft.slots.clientUsd, { mode: "none", amount: "", marginPct: "" });
+  assert.equal("fulfillmentType" in draft, false);
+  assert.equal("inputSchema" in draft, false);
+  assert.equal("costCurrency" in draft, false);
 });
 
-test("payload de variante: normaliza inputSchema, omite placeholder vacío y mantiene el arreglo vacío", () => {
+test("payload de variante: costo USD automático, slots, stock opcional y sin campos legados", () => {
   const draft = emptyVariantDraft();
   draft.name = "  Recarga 100 WC  ";
-  draft.fulfillmentType = "manual_chat";
   draft.isEnabled = true;
   draft.costAmount = " 10.0000 ";
-  draft.costCurrency = "BOB";
   draft.stockQuantity = " 12 ";
   draft.slots.clientBob = { mode: "manual", amount: " 15.00 ", marginPct: "" };
-  draft.inputSchema = [
-    { key: " player_id ", label: " ID de jugador ", required: true, type: "text", placeholder: "  Ej: 123456  " },
-    { key: "server", label: "Servidor", required: false, type: "text", placeholder: "   " },
-  ];
+  draft.slots.clientUsd = { mode: "derived", amount: "", marginPct: " 25 " };
 
-  const built = buildVariantPayload(draft);
+  const built = buildVariantPayload(draft, { withStockQuantity: true });
   assert.equal(built.ok, true);
   if (!built.ok) return;
   assert.equal(built.payload.name, "Recarga 100 WC");
-  assert.equal(built.payload.fulfillmentType, "manual_chat");
+  assert.equal(built.payload.isEnabled, true);
+  assert.equal(built.payload.costAmount, "10.0000");
+  assert.equal(built.payload.costCurrency, "USD");
   assert.equal(built.payload.stockQuantity, 12);
-  assert.deepEqual(built.payload.slots, { clientBob: { mode: "manual", amount: "15.00" } });
-  assert.deepEqual(built.payload.inputSchema, [
-    { key: "player_id", label: "ID de jugador", required: true, type: "text", placeholder: "Ej: 123456" },
-    { key: "server", label: "Servidor", required: false, type: "text" },
-  ]);
+  assert.deepEqual(built.payload.slots, {
+    clientBob: { mode: "manual", amount: "15.00" },
+    clientUsd: { mode: "derived", marginPct: "25" },
+  });
+  assert.equal("fulfillmentType" in built.payload, false);
+  assert.equal("inputSchema" in built.payload, false);
 
   const noFields = buildVariantPayload(emptyVariantDraft());
   assert.equal(noFields.ok, true);
   if (!noFields.ok) return;
-  assert.deepEqual(noFields.payload.inputSchema, []);
+  assert.equal(noFields.payload.isEnabled, false);
   assert.equal(noFields.payload.costAmount, null);
   assert.equal(noFields.payload.costCurrency, null);
   assert.equal("slots" in noFields.payload, false);
   assert.equal("stockQuantity" in noFields.payload, false);
 });
 
-test("payload de variante: costo y moneda van juntos; inputSchema inválido se informa en cliente", () => {
+test("payload de variante: costo inválido o vacío y stock numérico inválido se informan en cliente", () => {
   const draft = emptyVariantDraft();
-  draft.costAmount = "10";
-  assert.deepEqual(buildVariantPayload(draft), { ok: false, message: "Costo y moneda van juntos o ambos vacíos." });
+  draft.name = "Variante";
+  draft.costAmount = "abc";
+  assert.equal(buildVariantPayload(draft).ok, false);
 
-  const clean = emptyVariantDraft();
-  clean.inputSchema = [{ key: "Bad Key", label: "ID", required: true, type: "text", placeholder: "" }];
-  assert.match(inputSchemaClientError(clean.inputSchema) ?? "", /minúsculas/);
-  assert.equal(buildVariantPayload(clean).ok, false);
+  const emptyCost = emptyVariantDraft();
+  emptyCost.name = "Variante";
+  const built = buildVariantPayload(emptyCost);
+  assert.equal(built.ok, true);
+  if (built.ok) {
+    assert.equal(built.payload.costAmount, null);
+    assert.equal(built.payload.costCurrency, null);
+  }
 
-  const duplicate = emptyVariantDraft();
-  duplicate.inputSchema = [
-    { key: "uid", label: "ID", required: true, type: "text", placeholder: "" },
-    { key: "uid", label: "Otro ID", required: false, type: "text", placeholder: "" },
+  const badStock = emptyVariantDraft();
+  badStock.name = "Manual";
+  badStock.stockQuantity = "-1";
+  assert.equal(buildVariantPayload(badStock, { withStockQuantity: true }).ok, false);
+});
+
+test("campos del comprador a nivel producto: inputSchemaClientError valida el esquema del producto", () => {
+  const badKey = [{ key: "Bad Key", label: "ID", required: true, type: "text" as const, placeholder: "" }];
+  assert.match(inputSchemaClientError(badKey) ?? "", /minúsculas/);
+
+  const duplicate = [
+    { key: "uid", label: "ID", required: true, type: "text" as const, placeholder: "" },
+    { key: "uid", label: "Otro ID", required: false, type: "text" as const, placeholder: "" },
   ];
-  assert.match(inputSchemaClientError(duplicate.inputSchema) ?? "", /repetir/);
+  assert.match(inputSchemaClientError(duplicate) ?? "", /repetir/);
 
-  const emptyKey = emptyVariantDraft();
-  emptyKey.inputSchema = [{ key: "", label: "ID", required: true, type: "text", placeholder: "" }];
-  assert.match(inputSchemaClientError(emptyKey.inputSchema) ?? "", /clave y etiqueta/);
+  const emptyKey = [{ key: "", label: "ID", required: true, type: "text" as const, placeholder: "" }];
+  assert.match(inputSchemaClientError(emptyKey) ?? "", /clave y etiqueta/);
+
+  assert.equal(
+    inputSchemaClientError([
+      { key: "player_id", label: "ID de jugador", required: true, type: "text", placeholder: "Ej: 123456" },
+    ]),
+    null,
+  );
 });
 
 test("producto creado: la fila del servidor se mapea al DTO editable del drawer", () => {
@@ -153,6 +168,12 @@ test("producto creado: la fila del servidor se mapea al DTO editable del drawer"
     manualFulfillmentType: null,
     categoryId: "c1",
     categoryName: "Juegos",
+    categoryIds: ["c1"],
+    categories: [],
+    coverCategoryId: "c1",
+    inputSchema: [],
+    provider: null,
+    buyerFieldsMode: "none",
     isFeatured: true,
     position: 3,
     description: "Texto",
@@ -169,32 +190,37 @@ test("producto creado: la fila del servidor se mapea al DTO editable del drawer"
     updatedAt: "2026-12-16T12:00:00.000Z",
   });
   assert.equal(productRowFromCreatedData({ id: 1 }, { categoryName: null }), null);
-});
 
-test("payload manual_chat: stock vacío es null; own_stock no envía stockQuantity", () => {
-  const manual = emptyVariantDraft();
-  manual.name = "Manual";
-  manual.fulfillmentType = "manual_chat";
-  manual.stockQuantity = "";
-  const builtManual = buildVariantPayload(manual);
-  assert.equal(builtManual.ok, true);
-  if (!builtManual.ok) return;
-  assert.equal(builtManual.payload.stockQuantity, null);
-
-  const bad = emptyVariantDraft();
-  bad.name = "Manual";
-  bad.fulfillmentType = "manual_chat";
-  bad.stockQuantity = "-1";
-  assert.equal(buildVariantPayload(bad).ok, false);
-
-  const own = emptyVariantDraft();
-  own.name = "Own";
-  own.fulfillmentType = "own_stock";
-  own.stockQuantity = "9";
-  const builtOwn = buildVariantPayload(own);
-  assert.equal(builtOwn.ok, true);
-  if (!builtOwn.ok) return;
-  assert.equal("stockQuantity" in builtOwn.payload, false);
+  const withOptions = productRowFromCreatedData(
+    {
+      id: "p2",
+      category_id: null,
+      title: "Recarga",
+      slug: "recarga",
+      status: "hidden",
+      is_featured: false,
+      position: 0,
+      manual_fulfillment_type: "manual_topup",
+    },
+    {
+      categoryName: "Recargas",
+      categoryIds: ["c1", "c2"],
+      categories: [
+        { id: "c1", name: "Recargas", slug: "recargas", imageUrl: "https://example.test/c1.jpg" },
+        { id: "c2", name: "Gaming", slug: "gaming", imageUrl: null },
+      ],
+      coverCategoryId: "c2",
+      inputSchema: [{ key: "player_id", label: "ID de jugador", required: true, type: "text" }],
+      provider: null,
+      now: "2026-12-16T12:00:00.000Z",
+    },
+  );
+  assert.ok(withOptions);
+  assert.deepEqual(withOptions.categoryIds, ["c1", "c2"]);
+  assert.equal(withOptions.categoryId, "c1");
+  assert.equal(withOptions.coverCategoryId, "c2");
+  assert.equal(withOptions.buyerFieldsMode, "manual_topup");
+  assert.equal(withOptions.inputSchema.length, 1);
 });
 
 test("editor de campos requeridos: estados vacío, campos y tope de 10", () => {
@@ -273,7 +299,7 @@ test("PDP: un campo numérico usa un input nativo number", () => {
   assert.match(html, /for="field-amount"/);
 });
 
-test("drawer y variantes: alta queda en Variantes y el editor de campos se usa en el formulario", () => {
+test("drawer y variantes: campos del comprador en el producto, no en el formulario de variante", () => {
   const drawer = readFileSync("src/features/admin/components/admin-product-drawer.tsx", "utf8");
   assert.match(drawer, /productRowFromCreatedData/);
   assert.match(drawer, /setTab\("variants"\)/);
@@ -281,11 +307,14 @@ test("drawer y variantes: alta queda en Variantes y el editor de campos se usa e
   assert.match(drawer, /useUnsavedChangesGuard/);
   assert.match(drawer, /AdminUnsavedChangesGuard/);
   assert.match(drawer, /beforeClose/);
+  assert.match(drawer, /AdminVariantInputFields/);
+  assert.match(drawer, /buyerFieldsMode/);
+  assert.match(drawer, /inputSchema/);
 
   const variants = readFileSync("src/features/admin/components/admin-product-variants.tsx", "utf8");
-  assert.match(variants, /AdminVariantInputFields/);
+  assert.doesNotMatch(variants, /AdminVariantInputFields/);
+  assert.doesNotMatch(variants, /inputSchema/);
   assert.match(variants, /buildVariantPayload/);
-  assert.match(variants, /inputSchema/);
   assert.match(variants, /stockQuantity/);
   assert.match(variants, /AdminStockUnitsModal/);
   assert.match(variants, /AdminImportModal/);
@@ -300,5 +329,5 @@ test("variantes proveedor: edición disponible, sin link ni badge duplicado, y d
   );
   assert.match(variants, /onClick=\{\(\) => openEdit\(variant\)\}/);
   assert.match(variants, /disabled=\{pending \|\| isProviderEditing\}/);
-  assert.match(variants, /editing\.provider === "vemper"/);
+  assert.match(variants, /const isProviderEditing = editing !== null && editing !== "new" && editing\.isProvider/);
 });

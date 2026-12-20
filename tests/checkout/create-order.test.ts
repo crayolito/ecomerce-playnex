@@ -89,13 +89,19 @@ async function seedProduct(
     listPrice?: string;
     manualFulfillmentType?: string | null;
     inputSchema?: unknown;
+    variantInputSchema?: unknown;
   },
 ): Promise<{ productId: string; variantId: string }> {
   const slug = `chk-${randomUUID().slice(0, 8)}`;
   const product = await c.query<{ id: string }>(
-    `INSERT INTO products (title, slug, status, description, manual_fulfillment_type)
-     VALUES ($1, $2, 'active', 't', $3) RETURNING id`,
-    [`P-${slug}`, slug, opts?.manualFulfillmentType ?? null],
+    `INSERT INTO products (title, slug, status, description, manual_fulfillment_type, input_schema)
+     VALUES ($1, $2, 'active', 't', $3, $4::jsonb) RETURNING id`,
+    [
+      `P-${slug}`,
+      slug,
+      opts?.manualFulfillmentType ?? null,
+      JSON.stringify(opts?.inputSchema ?? []),
+    ],
   );
   const productId = product.rows[0].id;
   const fulfillment = opts?.fulfillment ?? "own_stock";
@@ -109,7 +115,12 @@ async function seedProduct(
        $1, 'v1', $2, 'fixed', $3::numeric, true, $4::jsonb,
        'manual', $3::numeric, 'manual', $3::numeric
      ) RETURNING id`,
-    [productId, fulfillment, listPrice, JSON.stringify(opts?.inputSchema ?? [])],
+    [
+      productId,
+      fulfillment,
+      listPrice,
+      JSON.stringify(opts?.variantInputSchema ?? []),
+    ],
   );
   return { productId, variantId: variant.rows[0].id };
 }
@@ -198,7 +209,8 @@ test("manual_topup: checkout valida campos requeridos, extras y tipo numérico c
       `SELECT count(*)::int AS n FROM orders`,
     );
     await c.query(
-      `UPDATE product_variants SET input_schema = $2::jsonb WHERE id = $1`,
+      `UPDATE products SET input_schema = $2::jsonb WHERE id = (
+         SELECT product_id FROM product_variants WHERE id = $1)`,
       [variantId, JSON.stringify([{ key: "Bad Key", label: "ID", required: true, type: "text" }])],
     );
     await assert.rejects(
@@ -207,7 +219,8 @@ test("manual_topup: checkout valida campos requeridos, extras y tipo numérico c
         error instanceof BusinessError && error.code === INPUT_DATA_INVALID,
     );
     await c.query(
-      `UPDATE product_variants SET input_schema = $2::jsonb WHERE id = $1`,
+      `UPDATE products SET input_schema = $2::jsonb WHERE id = (
+         SELECT product_id FROM product_variants WHERE id = $1)`,
       [variantId, JSON.stringify(inputSchema)],
     );
     for (const invalidData of [
@@ -403,6 +416,51 @@ test("variante no-topup: checkout valida input_data contra input_schema antes de
       player_id: "123",
       contact_email: "ok@example.com",
     });
+  });
+});
+
+test("account_pool/code_pool: products.input_schema=[] no pide campos aunque la variante tenga schema legado", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await seedRate(c);
+    await seedRails(c);
+    const deps = {
+      pool: savepointPool(c),
+      startPayment: okStartPayment,
+      captcha: { async verify() {} },
+      currencyRail: { load: loadOrderCurrencyRail },
+    };
+    for (const manualFulfillmentType of ["account_pool", "code_pool"] as const) {
+      const { variantId } = await seedProduct(c, {
+        fulfillment: "manual_chat",
+        manualFulfillmentType,
+        inputSchema: [],
+        variantInputSchema: [
+          { key: "legacy_uid", label: "UID legado", required: true, type: "text" },
+        ],
+      });
+      const result = await createOrder(
+        {
+          lines: [{ variantId, quantity: 1 }],
+          currency: "BOB",
+          methodCode: "qr_bob",
+          guestEmail: `legacy-${manualFulfillmentType}-${randomUUID()}@test.local`,
+          idempotencyKey: `legacy-${manualFulfillmentType}-${randomUUID()}`,
+          session: null,
+          correlationId: randomUUID(),
+        },
+        deps,
+      );
+      assert.equal(result.status, "pending_payment");
+      const item = await c.query<{ input_data: Record<string, unknown> }>(
+        `SELECT input_data FROM order_items WHERE order_id = $1`,
+        [result.orderId],
+      );
+      assert.deepEqual(item.rows[0].input_data, {}, manualFulfillmentType);
+    }
   });
 });
 

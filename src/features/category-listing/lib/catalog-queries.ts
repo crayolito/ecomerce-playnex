@@ -1,8 +1,14 @@
 import type { CatalogCardProduct } from "../../../../data/shop-home.types";
 import type { Queryable } from "../../product-detail/lib/price-fx";
-import { resolveCover, type CoverRow } from "./cover-url";
+import { resolveProductCover, type CoverRow } from "./cover-url";
 import { categoryDisplayName } from "./category-labels";
 import { plainExcerpt } from "../../../lib/html/plain-text";
+import {
+  PRODUCT_COVER_IMAGE_URL_SQL,
+  PRODUCT_VISIBLE_SQL,
+  coverCategoryLateralJoinSql,
+  productCategorySlugCondition,
+} from "./product-category-sql";
 
 /**
  * Lecturas de catálogo de la tienda (sin importes: el precio lo resuelve `resolveUnitPrice`).
@@ -74,15 +80,15 @@ const ELIGIBLE_PRODUCTS_CTE = `
   eligible AS (
     SELECT p.id, p.slug, p.title, p.description, p.position,
            c.name AS category_name, c.slug AS category_slug,
+           ${PRODUCT_COVER_IMAGE_URL_SQL} AS category_image_url,
            array_agg(v.id::text ORDER BY v.position, v.created_at, v.id) AS variant_ids,
            bool_or(COALESCE(a.is_available, false)) AS is_available
     FROM products p
-    LEFT JOIN categories c ON c.id = p.category_id
+    ${coverCategoryLateralJoinSql("c")}
     JOIN product_variants v ON v.product_id = p.id AND v.deleted_at IS NULL AND v.is_enabled
     LEFT JOIN v_variant_availability a ON a.variant_id = v.id
-    WHERE p.deleted_at IS NULL AND p.status = 'active'
-      AND (p.category_id IS NULL OR (c.deleted_at IS NULL AND c.status = 'active'))
-      AND ($1::text IS NULL OR c.slug = $1::text)
+    WHERE ${PRODUCT_VISIBLE_SQL}
+      AND ($1::text IS NULL OR ${productCategorySlugCondition("$1")})
       AND (NOT $2::boolean OR p.is_featured)
       AND (
         $3::text IS NULL
@@ -90,7 +96,7 @@ const ELIGIBLE_PRODUCTS_CTE = `
         OR COALESCE(p.description, '') ILIKE $3::text ESCAPE '\\'
         OR p.slug ILIKE $3::text ESCAPE '\\'
       )
-    GROUP BY p.id, c.id
+    GROUP BY p.id, c.id, c.name, c.slug
   )`;
 
 type CardRow = CoverRow & {
@@ -100,6 +106,7 @@ type CardRow = CoverRow & {
   description: string | null;
   category_name: string | null;
   category_slug: string | null;
+  category_image_url: string | null;
   variant_ids: string[];
   is_available: boolean;
 };
@@ -109,7 +116,7 @@ function excerpt(text: string | null): string | null {
 }
 
 function toCard(row: CardRow, cloudName: string | undefined): CatalogCardProduct {
-  const cover = resolveCover(row, cloudName, CARD_IMAGE_FALLBACK_SIZE);
+  const cover = resolveProductCover(row, cloudName, CARD_IMAGE_FALLBACK_SIZE);
   return {
     id: row.id,
     slug: row.slug,
@@ -147,7 +154,7 @@ export async function queryCatalogPage(
   const rows = await db.query<CardRow>(
     `WITH ${ELIGIBLE_PRODUCTS_CTE}
      SELECT e.id, e.slug, e.title, e.description, e.category_name, e.category_slug,
-            e.variant_ids, e.is_available,
+            e.category_image_url, e.variant_ids, e.is_available,
             cover.public_id, cover.version, cover.width, cover.height
      FROM eligible e
      LEFT JOIN LATERAL (
@@ -210,7 +217,7 @@ export async function queryCatalogSearch(
   const rows = await db.query<CardRow>(
     `WITH ${ELIGIBLE_PRODUCTS_CTE}
      SELECT e.id, e.slug, e.title, e.description, e.category_name, e.category_slug,
-            e.variant_ids, e.is_available,
+            e.category_image_url, e.variant_ids, e.is_available,
             cover.public_id, cover.version, cover.width, cover.height
      FROM eligible e
      LEFT JOIN LATERAL (
@@ -230,7 +237,7 @@ export async function queryCatalogSearch(
 
   return {
     items: rows.rows.map((row) => {
-      const cover = resolveCover(row, options.cloudName, CARD_IMAGE_FALLBACK_SIZE);
+      const cover = resolveProductCover(row, options.cloudName, CARD_IMAGE_FALLBACK_SIZE);
       return {
         id: row.id,
         slug: row.slug,

@@ -2,7 +2,11 @@ import "server-only";
 import { DEFAULT_HOME_CONTENT } from "../../../../data/home-editable";
 import type { HomeContent } from "../../../../data/home-editable.types";
 import type { LegalPageSlug, PublishedLegalLink } from "../../content-pages/data/legal-links";
-import { resolveCover, type CoverRow } from "../../category-listing/lib/cover-url";
+import { resolveProductCover, type CoverRow } from "../../category-listing/lib/cover-url";
+import {
+  PRODUCT_COVER_IMAGE_URL_SQL,
+  coverCategoryLateralJoinSql,
+} from "../../category-listing/lib/product-category-sql";
 import {
   pickLowestDisplayPrice,
   resolveUnitPricesBatch,
@@ -118,6 +122,7 @@ type ProductEditorRow = CoverRow & {
   status: string;
   is_featured: boolean;
   category_name: string | null;
+  category_image_url: string | null;
   variant_ids: string[] | null;
   is_available: boolean;
 };
@@ -152,12 +157,13 @@ async function readProductsForEditor(
   const result = await db.query<ProductEditorRow>(
     `SELECT p.id::text AS id, p.title, p.slug, p.status, p.is_featured,
             c.name AS category_name,
+            ${PRODUCT_COVER_IMAGE_URL_SQL} AS category_image_url,
             COALESCE(array_agg(v.id::text ORDER BY v.position, v.created_at, v.id)
               FILTER (WHERE v.id IS NOT NULL), '{}') AS variant_ids,
             COALESCE(bool_or(COALESCE(a.is_available, false)), false) AS is_available,
             cover.public_id, cover.version, cover.width, cover.height
      FROM products p
-     LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+     ${coverCategoryLateralJoinSql("c")}
      LEFT JOIN product_variants v ON v.product_id = p.id
        AND v.deleted_at IS NULL AND v.is_enabled
      LEFT JOIN v_variant_availability a ON a.variant_id = v.id
@@ -169,7 +175,7 @@ async function readProductsForEditor(
        LIMIT 1
      ) cover ON true
      WHERE p.id = ANY($1::uuid[]) AND p.deleted_at IS NULL
-     GROUP BY p.id, c.id, cover.public_id, cover.version, cover.width, cover.height`,
+     GROUP BY p.id, c.id, c.name, cover.public_id, cover.version, cover.width, cover.height`,
     [ids],
   );
   const rowsById = new Map(result.rows.map((row) => [row.id, row]));
@@ -192,7 +198,7 @@ async function readProductsForEditor(
     const productPrices = variantIdsForProduct
       .map((variantId) => pricesByVariant.get(variantId))
       .filter((price): price is NonNullable<typeof price> => price !== undefined);
-    const cover = resolveCover(
+    const cover = resolveProductCover(
       row,
       process.env.CLOUDINARY_CLOUD_NAME,
       EDITOR_IMAGE_FALLBACK,

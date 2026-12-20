@@ -1,6 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { listCategoryOptionsAction } from "@/features/admin/actions/category-actions";
+import { listFxRatesAction } from "@/features/admin/actions/fx-actions";
 import { getProductAction } from "@/features/admin/actions/product-actions";
+import { readSettingsAction } from "@/features/admin/actions/settings-actions";
 import { AdminProductEditorView } from "@/features/admin/components/admin-product-editor-view";
 import { ConfigAlert } from "@/features/admin/components/admin-config-cards";
 import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
@@ -38,9 +40,11 @@ export default async function AdminProductoEditarPage({
   if (session.role !== "admin") redirect("/");
 
   const [{ id }, query] = await Promise.all([params, searchParams]);
-  const [product, categories] = await Promise.all([
+  const [product, categories, fx, settings] = await Promise.all([
     getProductAction({ id }),
     listCategoryOptionsAction(),
+    listFxRatesAction(),
+    readSettingsAction(),
   ]);
 
   if (!product.ok) {
@@ -60,6 +64,8 @@ export default async function AdminProductoEditarPage({
   if (product.data === null) notFound();
 
   const initialTab = single(query.tab) === "variants" ? "variants" : "product";
+  const usdToBobRate = fx.ok ? (fx.data[0]?.rate ?? null) : null;
+  const priceRoundingStep = settings.ok ? settings.data.priceRoundingStep : "1";
 
   return (
     <main data-testid="admin-product-page" className={ADMIN_PAGE_CLASS}>
@@ -71,7 +77,8 @@ export default async function AdminProductoEditarPage({
         key={product.data.id}
         row={product.data}
         categories={categories.ok ? categories.data : []}
-        cloudName={process.env.CLOUDINARY_CLOUD_NAME ?? null}
+        usdToBobRate={usdToBobRate}
+        priceRoundingStep={priceRoundingStep}
         initialTab={initialTab}
         returnTo={safeReturnTo(single(query.volver))}
       />

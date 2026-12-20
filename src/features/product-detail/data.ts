@@ -132,7 +132,7 @@ export async function loadProductDetail(slug: string): Promise<ProductDetailData
 
     const found = await queryProductShell(db, slug, cloudName);
     if (!found) throw new BusinessError(PRODUCT_NOT_FOUND);
-    const { shell, categoryId } = found;
+    const { shell, categoryIds } = found;
 
     const context = await getRequestPriceContext();
     const results = await resolveVariantPrices(
@@ -151,7 +151,7 @@ export async function loadProductDetail(slug: string): Promise<ProductDetailData
 
     const relatedProducts = await queryRelatedProducts(db, {
       productId: shell.id,
-      categoryId,
+      categoryIds,
       cloudName,
     });
 
@@ -186,7 +186,9 @@ export async function loadProductDetail(slug: string): Promise<ProductDetailData
       termsHtml,
       termsTitle: shell.termsTitle,
       variants: shell.variants.map((variant) => toVariant(variant, priceByVariant)),
-      requiredFields: [],
+      // `Product.requiredFields` no admite null en el tipo del contrato; `null` del shell
+      // (schema inválido) deja cada variante no vendible con `priceErrorCode`.
+      requiredFields: shell.requiredFields ?? [],
     };
     return { product, relatedProducts };
   });

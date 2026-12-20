@@ -1,7 +1,19 @@
 import "server-only";
 import type { Queryable } from "../../../lib/db/queryable";
 import { categoryDisplayName } from "../../category-listing/lib/category-labels";
-import { resolveCover, type CoverRow } from "../../category-listing/lib/cover-url";
+import {
+  COVER_PLACEHOLDER,
+  resolveCategoryImage,
+  resolveCover,
+  resolveProductCover,
+  type CoverRow,
+} from "../../category-listing/lib/cover-url";
+import {
+  PRODUCT_COVER_IMAGE_URL_SQL,
+  PRODUCT_VISIBLE_SQL,
+  coverCategoryLateralJoinSql,
+  productLinkedToCategoryCondition,
+} from "../../category-listing/lib/product-category-sql";
 import { newCorrelationId } from "../../../lib/errors/correlation";
 import type { logEvent } from "../../../lib/log/app-log";
 import type {
@@ -25,6 +37,7 @@ type CategoryTileRow = CoverRow & {
   slug: string;
   name: string;
   icon: string | null;
+  category_image_url: string | null;
   product_count: number;
 };
 
@@ -32,6 +45,7 @@ type HeroGameRow = CoverRow & {
   id: string;
   slug: string;
   title: string;
+  category_image_url: string | null;
 };
 
 type OperationalResult = {
@@ -64,20 +78,22 @@ export async function resolveOperationalHome(
             input.cloudName,
             CATEGORY_TILE_FALLBACK,
           );
-          const hasArt = row.public_id !== null && cover.src !== "/brand/logo.jpeg";
+          const hasProductArt = row.public_id !== null && cover.src !== COVER_PLACEHOLDER.src;
+          const categoryArt = resolveCategoryImage(row.category_image_url, CATEGORY_TILE_FALLBACK);
+          const image = hasProductArt ? cover : categoryArt;
           const label = categoryDisplayName(row.name);
           return {
             id: row.id,
             label,
             href: `/categoria/${row.slug}`,
-            imageSrc: hasArt ? cover.src : null,
+            imageSrc: image?.src ?? null,
             imageAlt: label,
             productCount: Number(row.product_count),
             icon: categoryIconFromDb(row.icon) ?? categoryIconForSlug(row.slug, label),
           };
         }),
       heroGames: heroRows.map((row) => {
-        const cover = resolveCover(row, input.cloudName, CATEGORY_TILE_FALLBACK);
+        const cover = resolveProductCover(row, input.cloudName, CATEGORY_TILE_FALLBACK);
         return {
           id: row.id,
           name: row.title,
@@ -98,16 +114,18 @@ export async function resolveOperationalHome(
 
 async function queryCategoryTiles(db: Queryable): Promise<CategoryTileRow[]> {
   const result = await db.query<CategoryTileRow>(
-    `SELECT c.id, c.slug, c.name, c.icon,
+    `SELECT c.id, c.slug, c.name, c.icon, c.image_url AS category_image_url,
             cover.public_id, cover.version, cover.width, cover.height,
             (SELECT count(*) FROM products p
-              WHERE p.category_id = c.id AND p.deleted_at IS NULL AND p.status = 'active')::int AS product_count
+              WHERE p.deleted_at IS NULL AND p.status = 'active'
+                AND ${productLinkedToCategoryCondition("c")})::int AS product_count
      FROM categories c
      LEFT JOIN LATERAL (
        SELECT i.public_id, i.version, i.width, i.height
        FROM products p
        JOIN product_images i ON i.product_id = p.id
-       WHERE p.category_id = c.id AND p.deleted_at IS NULL AND p.status = 'active'
+       WHERE p.deleted_at IS NULL AND p.status = 'active'
+         AND ${productLinkedToCategoryCondition("c")}
        ORDER BY p.is_featured DESC, i.is_cover DESC, p.position, i.position, i.id
        LIMIT 1
      ) cover ON true
@@ -120,19 +138,21 @@ async function queryCategoryTiles(db: Queryable): Promise<CategoryTileRow[]> {
 async function queryHeroGames(db: Queryable): Promise<HeroGameRow[]> {
   const result = await db.query<HeroGameRow>(
     `SELECT p.id, p.slug, p.title,
+            ${PRODUCT_COVER_IMAGE_URL_SQL} AS category_image_url,
             cover.public_id, cover.version, cover.width, cover.height
      FROM products p
-     JOIN categories c ON c.id = p.category_id
-     JOIN LATERAL (
+     ${coverCategoryLateralJoinSql("c")}
+     LEFT JOIN LATERAL (
        SELECT i.public_id, i.version, i.width, i.height
        FROM product_images i
        WHERE i.product_id = p.id
        ORDER BY i.is_cover DESC, i.position, i.created_at, i.id
        LIMIT 1
      ) cover ON true
-     WHERE p.deleted_at IS NULL AND p.status = 'active' AND p.is_featured
-       AND c.deleted_at IS NULL AND c.status = 'active'
-       AND cover.public_id IS NOT NULL
+     WHERE ${PRODUCT_VISIBLE_SQL}
+       AND p.is_featured
+       AND c.id IS NOT NULL
+       AND (cover.public_id IS NOT NULL OR ${PRODUCT_COVER_IMAGE_URL_SQL} IS NOT NULL)
      ORDER BY p.position, lower(p.title), p.id
      LIMIT $1`,
     [HERO_GAME_LIMIT * 2],

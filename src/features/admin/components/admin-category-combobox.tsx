@@ -1,16 +1,18 @@
 "use client";
 
 import { useId, useMemo, useState, type KeyboardEvent } from "react";
-import type { CategoryOptionDTO } from "../data/catalog-admin-ops";
 import { filterCategoryOptions } from "../lib/category-combobox";
 import { ADMIN_INPUT_CLASS } from "../lib/admin-ui";
 
 const OPTION_CLASS =
   "flex min-h-10 cursor-pointer items-center rounded-md px-2 text-sm text-text hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
 
+export type CategoryComboboxOption = { id: string; name: string };
+
 /**
  * Combobox buscable de categorías (rol combobox/listbox/option, teclado y click).
  * La lista muestra ~4 filas visibles con scroll propio (`max-h-40`).
+ * `allowNone` agrega la opción «Sin categoría» (selector único legacy/multicategoría).
  */
 export function AdminCategoryCombobox({
   id,
@@ -18,12 +20,18 @@ export function AdminCategoryCombobox({
   value,
   onChange,
   disabled = false,
+  allowNone = true,
+  ariaLabel = "Categoría",
+  placeholder = "Buscar categoría…",
 }: {
   id?: string;
-  options: readonly CategoryOptionDTO[];
+  options: readonly CategoryComboboxOption[];
   value: string;
   onChange: (categoryId: string) => void;
   disabled?: boolean;
+  allowNone?: boolean;
+  ariaLabel?: string;
+  placeholder?: string;
 }) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
@@ -35,8 +43,8 @@ export function AdminCategoryCombobox({
   const selected = options.find((option) => option.id === value);
   const filtered = useMemo(() => filterCategoryOptions(options, query), [options, query]);
   const items = useMemo(
-    () => [{ id: "", name: "Sin categoría" }, ...filtered],
-    [filtered],
+    () => (allowNone ? [{ id: "", name: "Sin categoría" }, ...filtered] : filtered),
+    [filtered, allowNone],
   );
 
   const choose = (categoryId: string) => {
@@ -96,7 +104,7 @@ export function AdminCategoryCombobox({
         id={inputId}
         type="text"
         role="combobox"
-        aria-label="Categoría"
+        aria-label={ariaLabel}
         aria-expanded={open}
         aria-controls={listboxId}
         aria-autocomplete="list"
@@ -105,7 +113,7 @@ export function AdminCategoryCombobox({
         disabled={disabled}
         className={ADMIN_INPUT_CLASS}
         value={open ? query : (selected?.name ?? "")}
-        placeholder={selected?.name ?? "Buscar categoría…"}
+        placeholder={selected?.name ?? placeholder}
         onFocus={() => {
           setOpen(true);
           setQuery("");

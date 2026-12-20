@@ -14,6 +14,8 @@ type AdminVariantInputFieldsProps = {
   idPrefix: string;
   allowNumber?: boolean;
   disabled?: boolean;
+  /** Copy contextual: por defecto explica que es a nivel producto y lo heredan las variantes. */
+  description?: string;
 };
 
 const FIELD_TYPE_OPTIONS: { value: InputFieldType; label: string }[] = [
@@ -23,9 +25,13 @@ const FIELD_TYPE_OPTIONS: { value: InputFieldType; label: string }[] = [
   { value: "textarea", label: "Texto largo" },
 ];
 
+const DEFAULT_DESCRIPTION =
+  "Se piden una vez por producto: todas las variantes los heredan. Se muestran en la tienda antes de comprar y el admin los ve en el pedido.";
+
 /**
- * Editor de `input_schema` v1 de la variante. Los campos se muestran en la tienda antes de
- * comprar; en entrega manual el admin los recibe en el pedido (p. ej. ID de cuenta, servidor).
+ * Editor de `input_schema` v1 del producto (fuente única: `products.input_schema`).
+ * Los campos se muestran en la tienda antes de comprar; en entrega manual el admin los
+ * recibe en el pedido (p. ej. ID de cuenta o servidor).
  */
 export function AdminVariantInputFields({
   fields,
@@ -33,6 +39,7 @@ export function AdminVariantInputFields({
   idPrefix,
   allowNumber = false,
   disabled = false,
+  description = DEFAULT_DESCRIPTION,
 }: AdminVariantInputFieldsProps) {
   const titleId = `${idPrefix}-input-fields-title`;
   const canAdd = !disabled && fields.length < VARIANT_INPUT_FIELDS_MAX;
@@ -54,16 +61,13 @@ export function AdminVariantInputFields({
   };
 
   return (
-    <section aria-labelledby={titleId} className="space-y-3 border-t border-surface pt-4">
+    <section aria-labelledby={titleId} className="space-y-3">
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-0.5">
           <h5 id={titleId} className="text-sm font-semibold text-text">
             Campos que debe completar el comprador
           </h5>
-          <p className="text-xs leading-relaxed text-muted">
-            Se piden en la tienda antes de comprar. En una entrega manual el admin los ve en el pedido para hacer la
-            recarga.
-          </p>
+          <p className="text-xs leading-relaxed text-muted">{description}</p>
         </div>
         <span className="shrink-0 rounded-full border border-surface bg-bg px-2 py-0.5 text-xs tabular-nums text-muted">
           {fields.length}/{VARIANT_INPUT_FIELDS_MAX}

@@ -1,7 +1,7 @@
 # Índice del esquema
 
-> generado de db/schema.sql (última migración 0045) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
-> 57 objetos. Cómo se usa: elegí acá las tablas que toca la tarea y leé SOLO `tablas/<tabla>.sql` (trae columnas, constraints, FKs, índices, triggers y sus funciones). `→` = a quién apunta por FK, `←` = quién la apunta. Nunca leas el dump completo.
+> generado de db/schema.sql (última migración 0046) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+> 58 objetos. Cómo se usa: elegí acá las tablas que toca la tarea y leé SOLO `tablas/<tabla>.sql` (trae columnas, constraints, FKs, índices, triggers y sus funciones). `→` = a quién apunta por FK, `←` = quién la apunta. Nunca leas el dump completo.
 
 - `admin_reauth_proofs` — 7 col: id, user_id, session_id, scope, created_at, expires_at, consumed_at | PK id | → sessions, users | 2 idx | ~303 tok
 - `antifraud_blocked_domains` — 5 col: id, domain, reason, created_by, created_at | PK id | → users | ~198 tok
@@ -9,7 +9,7 @@
 - `antifraud_events` — 7 col: id, kind, signal_code, actor_type, actor_user_id, meta, created_at | PK id | → users | 1 trg | ~287 tok
 - `audit_log` — 11 col: id, actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, created_at, correlation_id | PK id | → users | 3 idx | 1 trg | ~364 tok
 - `auth_attempt_failures` — 4 col: id, scope, key_hash, failed_at | PK id | 1 idx | ~255 tok
-- `categories` — 12 col: id, name, slug, image_public_id, position, status, created_at, updated_at, deleted_at, description, image_url, icon | PK id | ← products | 2 idx | 1 trg | ~344 tok
+- `categories` — 12 col: id, name, slug, image_public_id, position, status, created_at, updated_at, deleted_at, description, image_url, icon | PK id | ← product_categories, products | 2 idx | 1 trg | ~344 tok
 - `checkout_device_context` — 4 col: id, order_id, fingerprint_hash, created_at | PK id | → orders | 2 idx | ~276 tok
 - `content_page_versions` — 8 col: id, page_id, version, title, html, restored_from_version, created_by, created_at | PK id | → content_pages, users | ← content_pages | 1 idx | 1 trg | ~494 tok
 - `content_pages` — 11 col: id, slug, title, html, status, version, published_version_id, created_by, updated_by, created_at, updated_at | PK id | → content_page_versions, users | ← content_page_versions | 1 idx | 1 trg | ~592 tok
@@ -32,9 +32,10 @@
 - `payment_methods` — 7 col: code, display_name, currency, is_enabled, config, position, updated_at | PK code | ← payment_method_credentials, payment_qr_versions, payments | 1 trg | ~223 tok
 - `payment_qr_versions` — 15 col: id, method_code, version, status, public_id, format, width, height, bytes, sha256, created_by, created_at, published_by, published_at, archived_at | PK id | → payment_methods, users | 1 idx | 1 trg | ~797 tok
 - `payments` — 18 col: id, order_id, method_code, status, currency, amount_expected, amount_received, amount_bob, rate_to_bob, provider_ref, checkout_url, qr_payload, expires_at, confirmed_at, raw_confirmation, failure_reason, created_at, updated_at | PK id | → orders, payment_methods | ← fraud_decisions, payment_late_confirmations, refunds, wallet_ledger, webhook_events | 5 idx | 1 trg | ~676 tok
+- `product_categories` — 4 col: product_id, category_id, position, created_at | PK product_id, category_id | → categories, products | 1 idx | ~226 tok
 - `product_images` — 11 col: id, product_id, public_id, version, width, height, format, is_cover, position, created_at, provider_product_image_id | PK id | → products, provider_product_images | 3 idx | ~345 tok
 - `product_variants` — 30 col: id, product_id, name, fulfillment_type, provider_variant_id, price_mode, list_price, commission_pct, cost_amount, cost_currency, discount_pct, input_schema, is_enabled, position, created_at, updated_at, deleted_at, price_client_bob_mode, price_client_bob_amount, price_client_bob_margin_pct, price_client_usd_mode, price_client_usd_amount, price_client_usd_margin_pct, price_reseller_bob_mode, price_reseller_bob_amount, price_reseller_bob_margin_pct, price_reseller_usd_mode, price_reseller_usd_amount, price_reseller_usd_margin_pct, stock_quantity | PK id | → products, provider_variants | ← order_items, stock_import_batches, stock_units | 3 idx | 1 trg | ~1402 tok
-- `products` — 20 col: id, category_id, title, slug, description, requirements, instructions, is_featured, position, status, created_at, updated_at, deleted_at, is_new, description_html, requirements_html, requirements_title, instructions_html, instructions_title, manual_fulfillment_type | PK id | → categories | ← product_images, product_variants | 4 idx | 1 trg | ~721 tok
+- `products` — 22 col: id, category_id, title, slug, description, requirements, instructions, is_featured, position, status, created_at, updated_at, deleted_at, is_new, description_html, requirements_html, requirements_title, instructions_html, instructions_title, manual_fulfillment_type, cover_category_id, input_schema | PK id | → categories | ← product_categories, product_images, product_variants | 4 idx | 1 trg | ~804 tok
 - `provider_accounts` — 21 col: provider, display_name, enabled, cost_currency, credits_usd_rate, balance_amount, low_balance_threshold, balance_checked_at, low_balance_alerted_at, sync_interval_minutes, stale_after_intervals, has_webhooks, idempotency_window_seconds, updated_at, breaker_failure_threshold, breaker_consecutive_failures, breaker_opened_at, breaker_probe_at, breaker_probe_ok_at, max_orders_per_minute, max_order_age_minutes | PK provider | ~631 tok
 - `provider_categories` — 7 col: provider, external_id, name, slug, state, product_count, last_seen_at | PK provider, external_id | 1 idx | ~189 tok
 - `provider_orders` — 16 col: id, order_item_id, provider, attempt_no, idempotency_key, external_order_id, status, cost_total_usd, request_payload, response_payload, correlation_id, last_error, retry_count, next_retry_at, created_at, updated_at | PK id | → order_items | ← provider_requests, webhook_events | 3 idx | 1 trg | ~581 tok

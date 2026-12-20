@@ -126,7 +126,8 @@ superusuario del servicio (sin DSN desde el agente).
 - `REVOKE ALL ON DATABASE playnex_pgprod FROM PUBLIC` y `CONNECT` solo a los dos roles.
 - `REVOKE CREATE ON SCHEMA public FROM PUBLIC`.
 - **Sin `DELETE`/`TRUNCATE` por defecto**: el allowlist (`product_images`, `jobs`,
-  `provider_requests`, `idempotency_keys`) lo siguen otorgando las migraciones.
+  `provider_requests`, `idempotency_keys`, y `product_categories` desde 0046 porque
+  el editor reemplaza los vínculos del producto) lo siguen otorgando las migraciones.
 - `citext` es extensión *trusted* (verificado `trusted = t`): la puede crear el
   migrador como dueño de la base; no hace falta superusuario.
 - Verificación: `has_database_privilege` app `CONNECT=t`, `CREATE=f`;

@@ -1,9 +1,10 @@
 import { z } from "zod";
 
 /**
- * `product_variants.input_schema` v1: campos que el comprador completa en el pedido.
+ * `products.input_schema` v1: campos que el comprador completa en el pedido
+ * (a nivel producto; todas las variantes los heredan).
  * Misma validación en escritura (admin A3) y lectura (PDP): lo guardado que no cumpla
- * se trata como variante no vendible, nunca como "sin campos".
+ * se trata como producto no vendible, nunca como "sin campos".
  */
 const FIELD_KEY_RE = /^[a-z][a-z0-9_-]{0,39}$/;
 

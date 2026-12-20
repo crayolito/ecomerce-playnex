@@ -117,6 +117,45 @@ test("v2: el país sugiere BOB solo sin cookie y si BOB es vendible", () => {
   );
 });
 
+test("S6: país no-BO sugiere USD y cae al default efectivo si USD no es vendible", () => {
+  assert.equal(
+    resolveEffectiveCurrency({
+      cookie: null,
+      country: "US",
+      adminDefault: "BOB",
+      sellable: BOTH,
+    }),
+    "USD",
+  );
+  assert.equal(
+    resolveEffectiveCurrency({
+      cookie: null,
+      country: "OTHER",
+      adminDefault: "BOB",
+      sellable: BOTH,
+    }),
+    "USD",
+  );
+  assert.equal(
+    resolveEffectiveCurrency({
+      cookie: null,
+      country: "US",
+      adminDefault: "BOB",
+      sellable: ["BOB"],
+    }),
+    "BOB",
+  );
+  assert.equal(
+    resolveEffectiveCurrency({
+      cookie: null,
+      country: "OTHER",
+      adminDefault: "USD",
+      sellable: ["BOB"],
+    }),
+    "BOB",
+  );
+});
+
 test("cookie cruda inválida no se interpreta como moneda", () => {
   assert.equal(parseStoreCurrencyStrict("ARS"), null);
   assert.equal(parseStoreCurrencyStrict(""), null);

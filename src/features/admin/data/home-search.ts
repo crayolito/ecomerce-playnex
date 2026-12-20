@@ -1,5 +1,9 @@
 import "server-only";
-import { resolveCover, type CoverRow } from "../../category-listing/lib/cover-url";
+import { resolveProductCover, type CoverRow } from "../../category-listing/lib/cover-url";
+import {
+  COVER_CATEGORY_LATERAL,
+  PRODUCT_COVER_IMAGE_URL_SQL,
+} from "../../category-listing/lib/product-category-sql";
 import type { Queryable } from "../../../lib/db/queryable";
 
 export type HomeSearchProduct = {
@@ -18,6 +22,7 @@ type SearchProductRow = CoverRow & {
   slug: string;
   status: string;
   category_name: string | null;
+  category_image_url: string | null;
   is_featured: boolean;
 };
 
@@ -34,10 +39,11 @@ export async function readHomeProductSearch(
   const pattern = `%${escapeLike(input.q)}%`;
   const result = await db.query<SearchProductRow>(
     `SELECT p.id::text AS id, p.title, p.slug, p.status, p.is_featured,
-            c.name AS category_name,
+            cover_cat.name AS category_name,
+            ${PRODUCT_COVER_IMAGE_URL_SQL} AS category_image_url,
             cover.public_id, cover.version, cover.width, cover.height
      FROM products p
-     LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+     ${COVER_CATEGORY_LATERAL}
      LEFT JOIN LATERAL (
        SELECT i.public_id, i.version, i.width, i.height
        FROM product_images i
@@ -52,7 +58,7 @@ export async function readHomeProductSearch(
     [pattern, input.limit],
   );
   return result.rows.map((row) => {
-    const cover = resolveCover(
+    const cover = resolveProductCover(
       row,
       process.env.CLOUDINARY_CLOUD_NAME,
       EDITOR_IMAGE_FALLBACK,

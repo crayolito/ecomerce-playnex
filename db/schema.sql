@@ -1088,6 +1088,18 @@ CREATE TABLE public.payments (
 
 
 --
+-- Name: product_categories; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.product_categories (
+    product_id uuid NOT NULL,
+    category_id uuid NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: product_images; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1191,6 +1203,9 @@ CREATE TABLE public.products (
     instructions_html text,
     instructions_title text,
     manual_fulfillment_type text,
+    cover_category_id uuid,
+    input_schema jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT ck_products_input_schema_array CHECK ((jsonb_typeof(input_schema) = 'array'::text)),
     CONSTRAINT ck_products_manual_fulfillment_type CHECK (((manual_fulfillment_type IS NULL) OR (manual_fulfillment_type = ANY (ARRAY['account_pool'::text, 'code_pool'::text, 'manual_topup'::text])))),
     CONSTRAINT products_description_html_check CHECK ((octet_length(description_html) <= 20480)),
     CONSTRAINT products_instructions_html_check CHECK (((instructions_html IS NULL) OR (octet_length(instructions_html) <= 20480))),
@@ -2142,6 +2157,14 @@ ALTER TABLE ONLY public.payments
 
 
 --
+-- Name: product_categories product_categories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_categories
+    ADD CONSTRAINT product_categories_pkey PRIMARY KEY (product_id, category_id);
+
+
+--
 -- Name: product_images product_images_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2770,6 +2793,13 @@ CREATE INDEX ix_payments_open ON public.payments USING btree (expires_at) WHERE 
 --
 
 CREATE INDEX ix_payments_order ON public.payments USING btree (order_id);
+
+
+--
+-- Name: ix_product_categories_category; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_product_categories_category ON public.product_categories USING btree (category_id);
 
 
 --
@@ -3791,6 +3821,22 @@ ALTER TABLE ONLY public.payments
 
 
 --
+-- Name: product_categories product_categories_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_categories
+    ADD CONSTRAINT product_categories_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.categories(id);
+
+
+--
+-- Name: product_categories product_categories_product_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_categories
+    ADD CONSTRAINT product_categories_product_id_fkey FOREIGN KEY (product_id) REFERENCES public.products(id);
+
+
+--
 -- Name: product_images product_images_product_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3828,6 +3874,14 @@ ALTER TABLE ONLY public.product_variants
 
 ALTER TABLE ONLY public.products
     ADD CONSTRAINT products_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.categories(id);
+
+
+--
+-- Name: products products_cover_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.products
+    ADD CONSTRAINT products_cover_category_id_fkey FOREIGN KEY (cover_category_id) REFERENCES public.categories(id);
 
 
 --
@@ -4140,4 +4194,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0042'),
     ('0043'),
     ('0044'),
-    ('0045');
+    ('0045'),
+    ('0046');

@@ -26,7 +26,7 @@ export type ImportVariantOption = {
   manualFulfillmentType?: ProductRowDTO["manualFulfillmentType"];
 };
 
-export type ImportSubmitInput = { variantId: string; text: string; filename?: string };
+export type ImportSubmitInput = { variantId: string; text: string };
 
 type ImportRejection = { row: number; reason: string; detail?: string };
 
@@ -54,10 +54,10 @@ function countUnits(value: string): number {
 }
 
 /**
- * Importación real de unidades (AC-INV-3/4): elige la variante, carga el lote
- * según el tipo de entrega manual y muestra el resultado del servidor con
- * rechazos por fila (sin el valor importado). El contenido nunca se registra ni
- * se loguea en el cliente.
+ * Importación real de unidades (AC-INV-3/4): carga el lote según el tipo de entrega
+ * manual y muestra el resultado del servidor con rechazos por fila (sin el valor
+ * importado). Sin archivos ni selector de entrega: el tipo viene de la variante/producto.
+ * El contenido nunca se registra ni se loguea en el cliente.
  */
 export function AdminImportModal({
   open,
@@ -70,7 +70,6 @@ export function AdminImportModal({
   const panelRef = useRef<HTMLDivElement>(null);
   const [variantId, setVariantId] = useState("");
   const [text, setText] = useState("");
-  const [filename, setFilename] = useState<string | undefined>(undefined);
   const [accountRows, setAccountRows] = useState<AccountPoolRow[]>(() => [emptyAccountPoolRow()]);
   const [pending, setPending] = useState(false);
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
@@ -104,24 +103,18 @@ export function AdminImportModal({
   const fulfillmentType = selectedOption?.manualFulfillmentType ?? manualFulfillmentType;
   const isAccountMode = fulfillmentType === "account_pool";
   const isCodeMode = fulfillmentType === "code_pool";
+  const isManualTopup = fulfillmentType === "manual_topup";
   const accountReady = accountPoolReadyCount(accountRows);
   const accountPartial = accountPoolHasPartialRow(accountRows);
+  const manualTopupUnits = isManualTopup && /^\d+$/.test(text.trim()) ? Number(text.trim()) : 0;
   const lines = isAccountMode
     ? accountReady
     : isCodeMode
       ? countCodePoolLines(text)
-      : countUnits(text);
+      : isManualTopup
+        ? manualTopupUnits
+        : countUnits(text);
   const canSubmit = !pending && selected !== "" && lines > 0 && !(isAccountMode && accountPartial);
-
-  function handleFileChange(file: File | null) {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      setText(typeof reader.result === "string" ? reader.result : "");
-      setFilename(file.name.slice(0, 200));
-    };
-    reader.readAsText(file);
-  }
 
   function updateAccountRow(index: number, patch: Partial<AccountPoolRow>) {
     setAccountRows((current) =>
@@ -157,18 +150,13 @@ export function AdminImportModal({
     setPending(true);
     setOutcome(null);
     try {
-      const result = await onSubmit({
-        variantId: selected,
-        text: submitText,
-        ...(filename && !isAccountMode ? { filename } : {}),
-      });
+      const result = await onSubmit({ variantId: selected, text: submitText });
       setOutcome(result);
       if (result.ok) {
         if (isAccountMode) {
           setAccountRows([emptyAccountPoolRow()]);
         } else {
           setText("");
-          setFilename(undefined);
         }
       }
     } finally {
@@ -183,10 +171,12 @@ export function AdminImportModal({
       : 0;
 
   const intro = isAccountMode
-    ? "Una unidad por fila: completá Correo y Contraseña. Cada unidad lista suma una unidad de stock."
+    ? "Cargá una cuenta por fila: completá Correo y Contraseña. Cada cuenta lista suma una unidad de stock."
     : isCodeMode
-      ? "Un código por línea: cada línea no vacía es una unidad de stock. También podés cargar un archivo .txt o .csv; se descartan vacíos y duplicados."
-      : "Cuentas: pares Correo,Contraseña (con encabezado Correo,Contraseña). Códigos/licencias: uno por línea o separados por coma; se descartan vacíos y duplicados. Cada valor válido es una unidad de stock.";
+      ? "Un código por línea: cada línea no vacía es una unidad de stock; se descartan vacíos y duplicados."
+      : isManualTopup
+        ? "Indicá la cantidad de unidades de stock a cargar para esta variante."
+        : "Una unidad por línea o separadas por coma; se descartan vacíos y duplicados. Cada valor válido es una unidad de stock.";
 
   return (
     <div
@@ -225,37 +215,42 @@ export function AdminImportModal({
           </button>
         </div>
 
-        <label className="block space-y-1.5">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted">Variante</span>
-          <select
-            value={selected}
-            onChange={(e) => setVariantId(e.target.value)}
-            disabled={pending || variants.length === 0}
-            className={ADMIN_INPUT_CLASS}
-          >
-            {variants.length === 0 ? (
-              <option value="">Sin variantes de stock propio</option>
-            ) : (
-              variants.map((option) => (
+        {variants.length > 1 ? (
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium uppercase tracking-wide text-muted">Variante</span>
+            <select
+              value={selected}
+              onChange={(e) => setVariantId(e.target.value)}
+              disabled={pending}
+              className={ADMIN_INPUT_CLASS}
+            >
+              {variants.map((option) => (
                 <option key={option.variantId} value={option.variantId}>
                   {option.label}
                 </option>
-              ))
-            )}
-          </select>
-        </label>
+              ))}
+            </select>
+          </label>
+        ) : variants.length === 1 ? (
+          <div className="space-y-1">
+            <span className="text-xs font-medium uppercase tracking-wide text-muted">Variante</span>
+            <p className="text-sm font-medium text-text">{variants[0]!.label}</p>
+          </div>
+        ) : (
+          <p className="text-xs leading-relaxed text-muted">Sin variantes de stock propio.</p>
+        )}
 
         {isAccountMode ? (
           <section className="space-y-2.5" aria-label="Unidades de cuentas">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium uppercase tracking-wide text-muted">Unidades</span>
+              <span className="text-xs font-medium uppercase tracking-wide text-muted">Cuentas</span>
               <span className="text-xs tabular-nums text-muted" role="status" aria-live="polite">
-                {accountReady} unidad{accountReady === 1 ? "" : "es"} lista{accountReady === 1 ? "" : "s"}
+                {accountReady} cuenta{accountReady === 1 ? "" : "s"} lista{accountReady === 1 ? "" : "s"}
               </span>
             </div>
             {accountRows.length === 0 ? (
               <p className="text-xs leading-relaxed text-muted">
-                Todavía no hay unidades. Agregá una para importar.
+                Todavía no hay cuentas. Agregá una para importar.
               </p>
             ) : (
               <ul className="space-y-2.5">
@@ -263,7 +258,7 @@ export function AdminImportModal({
                   <li key={index} className="space-y-3 rounded-lg border border-surface bg-bg p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-medium uppercase tracking-wide text-muted">
-                        Unidad {index + 1}
+                        Cuenta {index + 1}
                       </span>
                       <div className="flex flex-wrap gap-2">
                         <button
@@ -272,13 +267,13 @@ export function AdminImportModal({
                           disabled={pending}
                           className={ADMIN_SECONDARY_CTA_CLASS}
                         >
-                          Duplicar
+                          Duplicar fila
                         </button>
                         <button
                           type="button"
                           onClick={() => removeAccountRow(index)}
                           disabled={pending}
-                          aria-label={`Quitar unidad ${index + 1}`}
+                          aria-label={`Quitar cuenta ${index + 1}`}
                           className={ADMIN_SECONDARY_CTA_CLASS}
                         >
                           Quitar
@@ -322,48 +317,54 @@ export function AdminImportModal({
               disabled={pending}
               className={ADMIN_SECONDARY_CTA_CLASS}
             >
-              Agregar unidad
+              Agregar cuenta
             </button>
           </section>
+        ) : isManualTopup ? (
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium uppercase tracking-wide text-muted">
+              Stock disponible (unidades)
+            </span>
+            <input
+              type="number"
+              min={0}
+              step={1}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              disabled={pending}
+              placeholder="Ej: 10"
+              className={`${ADMIN_INPUT_CLASS} tabular-nums`}
+              data-testid="admin-import-stock-quantity"
+            />
+          </label>
         ) : (
-          <>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium uppercase tracking-wide text-muted">
-                {isCodeMode ? "Archivo .txt o .csv (opcional)" : "Archivo CSV (opcional)"}
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium uppercase tracking-wide text-muted">
+              {isCodeMode ? "Un código por línea" : "Datos de las unidades"}
+            </span>
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={8}
+              disabled={pending}
+              placeholder={
+                isCodeMode
+                  ? "Un código por línea."
+                  : "Una unidad por línea o separadas por coma."
+              }
+              className={`${ADMIN_INPUT_CLASS} resize-y font-mono text-xs`}
+            />
+            {isCodeMode ? (
+              <span className="text-xs tabular-nums text-muted" role="status" aria-live="polite">
+                {lines} línea{lines === 1 ? "" : "s"} no vacía{lines === 1 ? "" : "s"} = {lines} código
+                {lines === 1 ? "" : "s"}
               </span>
-              <input
-                type="file"
-                accept=".txt,.csv,text/plain,text/csv"
-                disabled={pending}
-                onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
-                className="block w-full text-sm text-muted file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-bg file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-text"
-              />
-            </label>
-
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium uppercase tracking-wide text-muted">
-                {isCodeMode ? "Un código por línea" : "Datos de las unidades"}
+            ) : (
+              <span className="text-xs tabular-nums text-muted" role="status" aria-live="polite">
+                {lines} unidad{lines === 1 ? "" : "es"}
               </span>
-              <textarea
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                rows={8}
-                disabled={pending}
-                placeholder={
-                  isCodeMode
-                    ? "Pega un código por línea o cargá un archivo .txt/.csv."
-                    : "Pega aquí las filas con el formato indicado para esta variante."
-                }
-                className={`${ADMIN_INPUT_CLASS} resize-y font-mono text-xs`}
-              />
-              {isCodeMode ? (
-                <span className="text-xs tabular-nums text-muted" role="status" aria-live="polite">
-                  {lines} línea{lines === 1 ? "" : "s"} no vacía{lines === 1 ? "" : "s"} = {lines} código
-                  {lines === 1 ? "" : "s"}
-                </span>
-              ) : null}
-            </label>
-          </>
+            )}
+          </label>
         )}
 
         <div aria-live="polite" className="space-y-2 empty:hidden">

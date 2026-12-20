@@ -22,7 +22,7 @@ const TYPES = readFileSync("data/product-detail.types.ts", "utf8");
 test("U-20 estático: query selecciona description_html y data lo sanea fail-closed", () => {
   assert.match(
     QUERIES,
-    /SELECT p\.id, p\.slug, p\.title, p\.manual_fulfillment_type, p\.description, p\.description_html/,
+    /SELECT p\.id, p\.slug, p\.title, p\.manual_fulfillment_type, p\.input_schema,\s+p\.description, p\.description_html/,
   );
   assert.match(QUERIES, /descriptionHtml: row\.description_html \?\? null/);
   assert.match(TYPES, /descriptionHtml\?: string \| null/);

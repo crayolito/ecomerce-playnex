@@ -1,6 +1,6 @@
 -- tabla: checkout_device_context
 
--- generado de db/schema.sql (última migración 0045) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0046) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.checkout_device_context (
     id uuid DEFAULT uuidv7() NOT NULL,
