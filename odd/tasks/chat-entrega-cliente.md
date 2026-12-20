@@ -50,3 +50,4 @@ test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run
 test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
 test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
 test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+- LL2 (2026-12-20): Merge a `main` (`f4236d7`, verificado 26/26 con BD aislada `playnex_merge_test`), cierre de docs `f89920f`, push a `origin/main` y deploy a producción (Dokploy `J-vbwTCjevrjTwrTD7Es` → `done`, `errorMessage: null`, commit `f89920f`). Smoke: `/` 200, `/login` 200, `/cuenta` 200, `/admin` 404 sin cookie. Rama `feat/ajustes-dic20` borrada.
