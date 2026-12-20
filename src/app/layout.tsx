@@ -35,7 +35,7 @@ const manrope = localFont({
 
 export const metadata: Metadata = {
   title: "PlayNexStore",
-  description: "Ecommerce PlayNexStore — catálogo, carrito y pedidos.",
+  description: "Gift cards y recargas para juegos en Bolivia, pago por QR y Binance Pay.",
 };
 
 export async function generateViewport(): Promise<Viewport> {

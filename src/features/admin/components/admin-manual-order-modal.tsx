@@ -198,7 +198,7 @@ export function AdminManualOrderModal({ open, onClose, onCreated }: AdminManualO
         aria-modal="true"
         aria-labelledby={titleId}
         data-testid="admin-manual-order-modal"
-        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-surface p-5 shadow-elevate focus:outline-none"
+        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-surface p-5 shadow-elevate-lg focus:outline-none"
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <h2 id={titleId} className="text-xl font-semibold tracking-tight text-text">Nuevo pedido manual</h2>

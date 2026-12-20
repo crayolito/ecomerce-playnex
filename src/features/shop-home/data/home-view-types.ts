@@ -138,6 +138,8 @@ export type ResolvedHeaderUtilityBar = {
 };
 
 export type ResolvedShopHeader = {
+  /** Sesión de usuario derivada en servidor; `true` muestra "Mi cuenta". */
+  hasSession?: boolean;
   logo: ResolvedImage;
   logoAlt: string;
   menu: ResolvedMenuLink[];

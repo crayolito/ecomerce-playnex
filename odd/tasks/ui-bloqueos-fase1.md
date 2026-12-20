@@ -2,7 +2,7 @@
 
 Objetivo: resolver los bloqueos funcionales y de confianza listados en `docs/auditoria-ui/INFORME.md` sin cambiar el estilo visual. Branch: `feat/ui-bloqueos-fase1`. Runner: `npm run test:storefront`, `test:checkout`, `test:home-editable`, `test:paginas`, `test:cuenta`.
 
-Paths: src/features/cart-view/**, src/features/product-detail/**, src/features/checkout/**, src/features/shop-home/**, src/features/cuenta/**, src/features/support/**, src/features/auth-pages/**, src/app/(shop)/**, src/app/(cuenta)/**, src/app/layout.tsx, data/home-editable.ts, data/shop-home.ts, data/checkout-pago.ts, data/checkout-pago.types.ts, data/product-detail.ts, data/product-detail.types.ts, data/support.ts, tests/storefront/**, tests/checkout/**, tests/home-editable/**, tests/paginas/**, tests/cuenta/**, tests/catalogo/**, docs/auditoria-ui/**
+Paths: src/features/cart-view/**, src/features/product-detail/**, src/features/checkout/**, src/features/shop-home/**, src/features/cuenta/**, src/features/support/**, src/features/auth-pages/**, src/app/(shop)/**, src/app/(cuenta)/**, src/app/layout.tsx, data/home-editable.ts, data/shop-home.ts, data/checkout-pago.ts, data/checkout-pago.types.ts, data/product-detail.ts, data/product-detail.types.ts, data/support.ts, tests/storefront/**, tests/checkout/**, tests/home-editable/**, tests/paginas/**, tests/cuenta/**, tests/catalogo/**, docs/auditoria-ui/**, src/features/admin/**, src/features/chat/**, src/features/account/**, src/features/category-listing/**, src/components/turnstile/**
 Estado: abierta
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-20 sha256:65033085ab9a (sellado por agente; dev dijo: "ARREGLA (cada uno con su ID del informe)")
@@ -17,12 +17,49 @@ Aprobado por dev: 2026-12-20 sha256:65033085ab9a (sellado por agente; dev dijo: 
 
 ## Tasks
 
-- [ ] T1 — S1 — inline — carrito/catálogo
-- [ ] T2 — S2 — inline — producto
-- [ ] T3 — S3 — inline — checkout/pagos/legal
-- [ ] T4 — S4 — inline — header/cuenta/estados vacíos/tokens
+- [x] T1 — S1 — inline — commit `ea454b9`
+- [x] T2 — S2 — inline — commit `811a801`
+- [x] T3 — S3 — inline — commit `bcb65b1`
+- [x] T4 — S4 — inline — commit pendiente (ver recibo en Log)
 - [ ] T5 — S5 — inline — validación y capturas
 
 ## Log
 
 - L1 (2026-12-19): Pedido original del dev en chat (arreglo de IDs UI de `docs/auditoria-ui/INFORME.md`, rama propia, commits por grupo, capturas y sin merge a main). Autorización textual: "ARREGLA (cada uno con su ID del informe)".
+
+- L2 (2026-12-19): T1 cerrado (S1, UI-015/016): commit `ea454b9`.
+- L3 (2026-12-19): T2 cerrado (S2, UI-009/010/011/012/014): commit `811a801`.
+- L4 (2026-12-19): T3 cerrado (S3, UI-017/018/019/020/036): commit `bcb65b1`.
+- L5 (2026-12-19): T4 cerrado (S4, UI-006/007/021/022/023/025/034/037): tokens danger en errores de formulario, `shadow-elevate` reemplazado por `shadow-elevate-lg`, estados vacíos accionables, header con sesión y acceso móvil a cuenta, inputs 16px en móvil, shell de cuenta completo con focus trap y Escape, copy y SEO unificados. Tests nuevos en `tests/storefront/fase1-ui-group4.test.ts` (9/9). Recibo SDD de la unidad (27/27 gates, exit 0, `sensible: true`, árbol `2bdb17bc6f968419384344163efa312ed07e9bc1`):
+
+=== RECIBO SDD ===
+tree 2bdb17bc6f968419384344163efa312ed07e9bc1
+head bcb65b18a767611db303382fa25b2347530759bf
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node .cursor/scripts/sdd/kit-self-test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+escrito /root/proyectos/ecommerce/.sdd/receipt.json
+==================

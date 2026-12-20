@@ -88,10 +88,10 @@ export function PasswordInput({
         onFocus={onFocus}
         onBlur={onBlur}
         className={[
-          "min-h-11 w-full rounded-lg border bg-bg py-2.5 pl-3 pr-12 text-sm text-text placeholder:text-muted caret-action",
+          "min-h-11 w-full rounded-lg border bg-bg py-2.5 pl-3 pr-12 text-base text-text placeholder:text-muted caret-action sm:text-sm",
           "transition-[border-color,filter] duration-150 ease-out",
           "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-          showError ? "border-action" : "border-surface",
+          showError ? "border-danger" : "border-surface",
         ].join(" ")}
       />
       <button

@@ -107,7 +107,7 @@ export function AccessMethods({
               autoComplete="current-password"
               value={currentPassword}
               onChange={(event) => setCurrentPassword(event.target.value)}
-              className="min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-sm text-text placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              className="min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             />
             <div className="flex flex-wrap gap-2">
               <button
@@ -143,7 +143,7 @@ export function AccessMethods({
       ) : null}
 
       {errorMessage ? (
-        <p role="alert" className="text-sm text-action-text">
+        <p role="alert" className="text-sm text-danger">
           {errorMessage}
         </p>
       ) : null}

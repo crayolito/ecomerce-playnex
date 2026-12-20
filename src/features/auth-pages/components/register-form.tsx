@@ -228,10 +228,10 @@ export function RegisterForm({
                 setTouched((current) => ({ ...current, name: true }))
               }
               className={[
-                "min-h-11 w-full rounded-lg border bg-bg px-3 py-2.5 text-sm text-text placeholder:text-muted caret-action",
+                "min-h-11 w-full rounded-lg border bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted caret-action sm:text-sm",
                 "transition-[border-color,filter] duration-150 ease-out",
                 "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-                nameFieldError ? "border-action" : "border-surface",
+                nameFieldError ? "border-danger" : "border-surface",
               ].join(" ")}
             />
             {nameFieldError ? (
@@ -239,7 +239,7 @@ export function RegisterForm({
                 id={nameErrorId}
                 role="alert"
                 data-testid="field-error"
-                className="text-xs text-action-text"
+                className="text-xs text-danger"
               >
                 {serverNameError ?? "Este campo es requerido"}
               </p>
@@ -273,7 +273,7 @@ export function RegisterForm({
                 id={phoneErrorId}
                 role="alert"
                 data-testid="field-error"
-                className="text-xs text-action-text"
+                className="text-xs text-danger"
               >
                 {serverPhoneError ?? "Este campo es requerido"}
               </p>
@@ -303,10 +303,10 @@ export function RegisterForm({
                 setTouched((current) => ({ ...current, email: true }))
               }
               className={[
-                "min-h-11 w-full rounded-lg border bg-bg px-3 py-2.5 text-sm text-text placeholder:text-muted caret-action",
+                "min-h-11 w-full rounded-lg border bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted caret-action sm:text-sm",
                 "transition-[border-color,filter] duration-150 ease-out",
                 "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-                emailFieldError ? "border-action" : "border-surface",
+                emailFieldError ? "border-danger" : "border-surface",
               ].join(" ")}
             />
             {emailFieldError ? (
@@ -314,7 +314,7 @@ export function RegisterForm({
                 id={emailErrorId}
                 role="alert"
                 data-testid="field-error"
-                className="text-xs text-action-text"
+                className="text-xs text-danger"
               >
                 {serverEmailError ?? "Este campo es requerido"}
               </p>
@@ -354,7 +354,7 @@ export function RegisterForm({
                 id={passwordErrorId}
                 role="alert"
                 data-testid="field-error"
-                className="text-xs text-action-text"
+                className="text-xs text-danger"
               >
                 {serverPasswordError ?? "Este campo es requerido"}
               </p>
@@ -375,7 +375,7 @@ export function RegisterForm({
               id={submitErrorId}
               role="alert"
               data-testid="submit-error"
-              className="rounded-lg border border-action px-3 py-2 text-sm text-action-text"
+              className="rounded-lg border border-danger px-3 py-2 text-sm text-danger"
             >
               {actionError
                 ? authActionMessage(actionError.error.code)

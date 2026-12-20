@@ -100,6 +100,7 @@ export async function loadShopChrome(
   return resolveShopChromeData({
     db,
     content: published?.content ?? null,
+    hasSession: Boolean(session),
     currencyState: snapshot.currencyState,
     supportWhatsapp: snapshot.supportWhatsapp,
     legal,

@@ -311,6 +311,7 @@ export async function resolveHomeView(
     sections,
     chrome: {
       header: {
+        hasSession: Boolean(input.session),
         logo: headerLogo,
         logoAlt: header.logoAlt,
         menu,

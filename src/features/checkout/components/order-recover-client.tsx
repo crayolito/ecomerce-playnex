@@ -112,7 +112,7 @@ export function OrderRecoverClient({
             onChange={(event) => setEmail(event.target.value)}
             aria-describedby={errorCode ? errorId : undefined}
             aria-invalid={errorCode ? true : undefined}
-            className="min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2 text-sm text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2 text-base text-text sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           />
         </div>
 

@@ -344,14 +344,14 @@ export function CheckoutPaymentClient({
                   onChange={(event) => setGuestEmail(event.target.value)}
                   onBlur={() => setEmailTouched(true)}
                   className={[
-                    "mt-3 min-h-11 w-full rounded-lg border bg-bg px-3 py-2.5 text-sm text-text placeholder:text-muted caret-action",
+                    "mt-3 min-h-11 w-full rounded-lg border bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted caret-action sm:text-sm",
                     "transition-[border-color,filter] duration-150 ease-out",
                     "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-                    showEmailError ? "border-action" : "border-surface",
+                    showEmailError ? "border-danger" : "border-surface",
                   ].join(" ")}
                 />
                 {showEmailError ? (
-                  <p id={emailErrorId} role="alert" className="mt-1.5 text-xs text-action-text">
+                  <p id={emailErrorId} role="alert" className="mt-1.5 text-xs text-danger">
                     Ingresá un correo con formato válido
                   </p>
                 ) : null}

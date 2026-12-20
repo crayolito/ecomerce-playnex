@@ -157,14 +157,14 @@ function GuestCheckoutCard({
             onChange={(event) => setEmail(event.target.value)}
             onBlur={() => setTouched(true)}
             className={[
-              "min-h-11 w-full scroll-mt-28 rounded-lg border bg-bg px-3 py-2.5 text-sm text-text placeholder:text-muted caret-action",
+              "min-h-11 w-full scroll-mt-28 rounded-lg border bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted caret-action sm:text-sm",
               "transition-[border-color,filter] duration-150 ease-out",
               "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-              showError ? "border-action" : "border-surface",
+              showError ? "border-danger" : "border-surface",
             ].join(" ")}
           />
           {showError ? (
-            <p id={errorId} role="alert" className="text-xs text-action-text">
+            <p id={errorId} role="alert" className="text-xs text-danger">
               Ingresa un correo con formato válido
             </p>
           ) : null}

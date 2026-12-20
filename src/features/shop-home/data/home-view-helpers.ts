@@ -1,5 +1,6 @@
 import "server-only";
 import { PAGE_FIXED_MAP } from "../../../../data/home-editable";
+import { categoryDisplayName } from "../../category-listing/lib/category-labels";
 import type {
   Destination,
   HeaderUtilityBar,
@@ -124,7 +125,9 @@ export async function queryActiveCategoriesByIds(
        WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL AND status = 'active'`,
       [ids],
     );
-    return new Map(result.rows.map((row) => [row.id, row]));
+    return new Map(
+      result.rows.map((row) => [row.id, { ...row, name: categoryDisplayName(row.name) }]),
+    );
   } catch (error) {
     logger("error", "home.categories.error", {
       correlationId: newCorrelationId(),

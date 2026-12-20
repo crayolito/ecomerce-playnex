@@ -301,7 +301,7 @@ export function AdminLatePaymentsPanel({
             role="dialog"
             aria-modal="true"
             aria-labelledby={`${titleId}-dialog`}
-            className="w-full max-w-md space-y-4 rounded-xl bg-surface p-5 shadow-elevate"
+            className="w-full max-w-md space-y-4 rounded-xl bg-surface p-5 shadow-elevate-lg"
           >
             <h3 id={`${titleId}-dialog`} className="text-lg font-semibold text-text">
               Resolver pago tardío · {target.publicCode}

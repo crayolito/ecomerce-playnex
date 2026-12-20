@@ -156,6 +156,7 @@ export async function resolveShopChromeData(
 
   return {
     header: {
+      hasSession: input.hasSession ?? false,
       logo,
       logoAlt: header.logoAlt,
       menu,

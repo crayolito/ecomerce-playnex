@@ -62,7 +62,7 @@ export function VerifyEmailBanner({ email }: VerifyEmailBannerProps) {
           </p>
         ) : null}
         {state === "error" ? (
-          <p role="alert" className="text-sm text-action-text">
+          <p role="alert" className="text-sm text-danger">
             No pudimos enviar el enlace. Probá de nuevo en unos minutos.
           </p>
         ) : null}

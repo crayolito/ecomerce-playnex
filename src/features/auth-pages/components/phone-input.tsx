@@ -52,7 +52,7 @@ export function PhoneInput({
       data-testid="phone-input"
       className={[
         "flex min-h-11 overflow-hidden rounded-lg border bg-bg",
-        showError ? "border-action" : "border-surface",
+        showError ? "border-danger" : "border-surface",
       ].join(" ")}
     >
       <label htmlFor={countrySelectId} className="sr-only">
@@ -70,7 +70,7 @@ export function PhoneInput({
           onCountryChange?.(next);
         }}
         onBlur={onBlur}
-        className="min-h-11 min-w-[7.5rem] shrink-0 border-r border-surface bg-surface px-2 text-sm tabular-nums text-text caret-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-action"
+        className="min-h-11 min-w-[7.5rem] shrink-0 border-r border-surface bg-surface px-2 text-base tabular-nums text-text caret-action sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-action"
       >
         {countries.map((country) => (
           <option key={country.code} value={country.code}>
@@ -92,7 +92,7 @@ export function PhoneInput({
         onChange={(event) => onPhoneChange(digitsOnly(event.target.value))}
         onFocus={onFocus}
         onBlur={onBlur}
-        className="min-h-11 min-w-0 flex-1 bg-transparent px-3 text-sm text-text placeholder:text-muted caret-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-action"
+        className="min-h-11 min-w-0 flex-1 bg-transparent px-3 text-base text-text placeholder:text-muted caret-action sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-action"
       />
     </div>
   );

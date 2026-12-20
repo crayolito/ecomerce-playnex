@@ -1,6 +1,7 @@
 import type { RelatedProduct, RequiredField } from "../../../../data/product-detail.types";
 import { isValidSlug } from "../../category-listing/lib/catalog-queries";
 import { resolveCover, type CoverRow } from "../../category-listing/lib/cover-url";
+import { categoryDisplayName } from "../../category-listing/lib/category-labels";
 import { parseInputSchema } from "./input-schema";
 import type { Queryable } from "./price-fx";
 
@@ -198,7 +199,7 @@ export async function queryRelatedProducts(
       id: row.id,
       slug: row.slug,
       name: row.title,
-      category: row.category_name ?? "",
+      category: row.category_name ? categoryDisplayName(row.category_name) : "",
       imageSrc: cover.src,
       imageAlt: row.title,
       imageWidth: cover.width,

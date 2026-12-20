@@ -65,6 +65,8 @@ export type StoreHeaderUtilityBar = {
 };
 
 type StoreHeaderProps = {
+  /** Sesión activa en servidor: "Mi cuenta" en lugar de "Iniciar sesión". */
+  hasSession?: boolean;
   categories: readonly StoreHeaderCategory[];
   /** Moneda por defecto (SSR / sin preferencia guardada); el selector la sobreescribe con la cookie. */
   currencyLabel: StoreCurrency;
@@ -90,6 +92,7 @@ const MENU_FOCUSABLE_SELECTOR =
   'a[href],button:not([disabled]),select:not([disabled]),input:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 export function StoreHeader({
+  hasSession = false,
   categories,
   currencyLabel,
   sellableCurrencies,
@@ -352,7 +355,7 @@ export function StoreHeader({
                   // Los importes los resuelve el servidor por moneda: hay que volver a pedirlos.
                   startRefresh(() => router.refresh());
                 }}
-                className="min-h-11 cursor-pointer rounded-lg bg-surface py-2 pl-2 pr-1 text-sm text-muted sm:rounded-l-lg sm:rounded-r-none sm:pl-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                className="min-h-11 cursor-pointer rounded-lg bg-surface py-2 pl-2 pr-1 text-base text-muted sm:rounded-l-lg sm:rounded-r-none sm:pl-2.5 sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
               >
                 {currencyOptions.map((option) => (
                   <option key={option} value={option}>
@@ -393,10 +396,19 @@ export function StoreHeader({
           </a>
 
           <a
-            href="/login"
+            href={hasSession ? "/cuenta" : "/login"}
             className="elevate-interactive hidden min-h-11 items-center justify-center rounded-lg bg-action px-3 text-sm font-medium leading-none text-text hover:brightness-125 active:brightness-90 lg:flex focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
-            Login
+            {hasSession ? "Mi cuenta" : "Iniciar sesión"}
+          </a>
+
+          <a
+            href={hasSession ? "/cuenta" : "/login"}
+            data-testid="header-mobile-account"
+            aria-label={hasSession ? "Mi cuenta" : "Iniciar sesión"}
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 lg:hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          >
+            <AccountIcon className="h-5 w-5" />
           </a>
 
           <button
@@ -456,13 +468,13 @@ export function StoreHeader({
               aria-label="Buscar productos"
               aria-autocomplete="list"
               aria-controls={`${searchId}-suggestions`}
-              className="w-full rounded-lg border border-surface bg-surface py-2.5 pl-10 pr-3 text-sm text-text placeholder:text-muted caret-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              className="w-full rounded-lg border border-surface bg-surface py-2.5 pl-10 pr-3 text-base text-text placeholder:text-muted caret-action sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             />
             {searchTerm.trim().length > 0 ? (
               <div
                 id={`${searchId}-suggestions`}
                 data-testid="header-search-suggestions"
-                className="absolute inset-x-0 top-full z-50 mt-1 overflow-hidden rounded-lg border border-surface bg-bg shadow-elevate"
+                className="absolute inset-x-0 top-full z-50 mt-1 overflow-hidden rounded-lg border border-surface bg-bg shadow-elevate-lg"
               >
                 {searchStatus === "loading" ? (
                   <p
@@ -563,7 +575,7 @@ export function StoreHeader({
             role="dialog"
             aria-modal="true"
             aria-label="Menú móvil"
-            className="absolute right-0 top-0 flex h-full w-[min(20rem,90vw)] flex-col gap-3 overflow-y-auto border-l border-surface bg-bg px-4 py-3 shadow-elevate"
+            className="absolute right-0 top-0 flex h-full w-[min(20rem,90vw)] flex-col gap-3 overflow-y-auto border-l border-surface bg-bg px-4 py-3 shadow-elevate-lg"
           >
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-text">Menú</span>
@@ -610,10 +622,10 @@ export function StoreHeader({
             ) : null}
 
             <a
-              href="/login"
+              href={hasSession ? "/cuenta" : "/login"}
               className="inline-flex min-h-11 items-center justify-center rounded-lg px-2 text-sm font-medium leading-none text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
-              Login
+              {hasSession ? "Mi cuenta" : "Iniciar sesión"}
             </a>
           </nav>
         </div>
@@ -706,6 +718,26 @@ function CartIcon({ className }: { className?: string }) {
       <path d="M6 6l-1-3H2" />
       <circle cx="9" cy="20" r="1" />
       <circle cx="17" cy="20" r="1" />
+    </svg>
+  );
+}
+
+function AccountIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="8" r="3.5" />
+      <path d="M4.5 20a7.5 7.5 0 0 1 15 0" />
     </svg>
   );
 }

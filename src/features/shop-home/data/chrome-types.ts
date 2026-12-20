@@ -46,6 +46,7 @@ export type ResolvedShopChrome = {
 export type ResolveShopChromeInput = {
   db: Queryable;
   content: HomeContent | null;
+  hasSession?: boolean;
   currencyState: ChromeCurrencyState;
   supportWhatsapp: string | null;
   legal: ShopLegalLinksState;

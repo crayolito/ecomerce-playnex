@@ -675,6 +675,6 @@ export const shopHomeMocks: ShopHomeMocks = {
     },
   ],
   footerDescription:
-    "PlayNexStore — productos digitales genéricos para clientes y revendedores.",
+    "PlayNexStore — gift cards y recargas para juegos en Bolivia, con entrega digital y pago por QR o Binance Pay.",
   copyright: "© 2026 PlayNexStore. Todos los derechos reservados.",
 };

@@ -19,9 +19,16 @@ export function SupportRequestsList({ requests }: { requests: ChatRequestDTO[] }
     return (
       <div className="rounded-xl bg-surface p-6 text-center" data-testid="cuenta-soporte-vacio">
         <p className="text-sm font-semibold text-text">Todavía no hay solicitudes</p>
-        <p className="mt-1 text-sm text-muted">
-          Cuando abras una desde el detalle de tu pedido, la vas a ver acá.
+        <p className="mx-auto mt-1 max-w-md text-sm text-muted">
+          Si un pedido no llegó o tiene un problema, abrí un reclamo desde el
+          detalle de esa orden. La conversación aparece acá.
         </p>
+        <Link
+          href="/cuenta/ordenes"
+          className="mt-4 inline-flex min-h-11 items-center justify-center rounded-lg bg-action px-4 text-sm font-semibold text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+        >
+          Ver mis órdenes
+        </Link>
       </div>
     );
   }

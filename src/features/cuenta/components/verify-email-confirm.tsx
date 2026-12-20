@@ -42,7 +42,7 @@ export function VerifyEmailConfirm({ token }: { token: string | null }) {
 
   if (!token) {
     return (
-      <p role="alert" className="text-sm text-action-text">
+      <p role="alert" className="text-sm text-danger">
         Falta el enlace de verificación. Abrí el correo que te enviamos.
       </p>
     );
@@ -75,7 +75,7 @@ export function VerifyEmailConfirm({ token }: { token: string | null }) {
         {state === "sending" ? "Verificando…" : "Confirmar mi correo"}
       </button>
       {state === "error" && errorMessage ? (
-        <p role="alert" className="rounded-lg border border-action px-3 py-2 text-sm text-action-text">
+        <p role="alert" className="rounded-lg border border-danger px-3 py-2 text-sm text-danger">
           {errorMessage}
         </p>
       ) : null}

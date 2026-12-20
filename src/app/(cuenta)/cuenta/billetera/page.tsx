@@ -62,9 +62,24 @@ async function BilleteraBody({ searchParams }: BilleteraPageProps) {
           Movimientos
         </h2>
         {wallet.ledger.length === 0 ? (
-          <p className="rounded-xl bg-surface p-6 text-sm text-muted">
-            Todavía no hay movimientos.
-          </p>
+          <div
+            data-testid="wallet-ledger-empty"
+            className="rounded-xl bg-surface p-6 text-center"
+          >
+            <p className="text-sm font-semibold text-text">
+              Tu billetera todavía no tiene movimientos
+            </p>
+            <p className="mx-auto mt-1 max-w-md text-sm text-muted">
+              Acá verás los reembolsos y ajustes de tus compras. Podés pagar
+              directo con QR o Binance Pay y recibir reembolsos a este saldo.
+            </p>
+            <Link
+              href="/catalogo"
+              className="mt-4 inline-flex min-h-11 items-center justify-center rounded-lg bg-action px-4 text-sm font-semibold text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            >
+              Explorar catálogo
+            </Link>
+          </div>
         ) : (
           <ul className="flex flex-col gap-2">
             {wallet.ledger.map((entry) => (
