@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { emptyCart } from "@/features/cart-view/lib/cart-state";
 import { useCart } from "@/features/cart-view/lib/use-cart";
@@ -36,12 +37,12 @@ export function RepurchaseButton({ token }: { token: string }) {
           | null;
         const code = typeof body?.code === "string" ? body.code : "UNKNOWN_ERROR";
         const copy = checkoutErrorCopy(code);
-        setNotice(`${copy.title}. ${copy.action ?? "Probá de nuevo en unos segundos."}`);
+        setNotice(`${copy.title}. ${copy.action ?? "Prueba de nuevo en unos segundos."}`);
         return;
       }
       const parsed = parseRepurchaseResponse(await response.json().catch(() => null));
       if (!parsed) {
-        setNotice("No pudimos cargar los productos del pedido. Probá de nuevo.");
+        setNotice("No pudimos cargar los productos del pedido. Prueba de nuevo.");
         return;
       }
       const { addedCount } = addRepurchaseLines(cart ?? emptyCart(), parsed.lines);
@@ -59,13 +60,13 @@ export function RepurchaseButton({ token }: { token: string }) {
       }
       if (parsed.lines.length === 0 || parsed.skippedCount > 0) {
         setNotice(
-          "Los productos de este pedido ya no están disponibles. Revisá el catálogo.",
+          "Los productos de este pedido ya no están disponibles. Revisa el catálogo.",
         );
         return;
       }
-      setNotice("No se pudieron agregar los productos. Probá de nuevo.");
+      setNotice("No se pudieron agregar los productos. Prueba de nuevo.");
     } catch {
-      setNotice("No pudimos volver a comprar. Revisá tu conexión y probá de nuevo.");
+      setNotice("No pudimos volver a comprar. Revisa tu conexión y prueba de nuevo.");
     } finally {
       setLoading(false);
     }
@@ -73,14 +74,14 @@ export function RepurchaseButton({ token }: { token: string }) {
 
   return (
     <div className="flex flex-col gap-2">
-      <button
+      <Button
         type="button"
         onClick={() => void repurchase()}
         disabled={loading}
-        className="inline-flex min-h-11 w-fit items-center justify-center rounded-xl bg-action px-4 text-sm font-semibold text-text transition-[filter] duration-150 ease-out hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:opacity-60"
+        className="w-fit"
       >
         {loading ? "Agregando…" : "Volver a comprar"}
-      </button>
+      </Button>
       {notice ? (
         <p role="alert" className="text-sm text-danger">
           {notice}

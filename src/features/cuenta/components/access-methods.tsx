@@ -2,7 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonClassName } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/field";
+import { Panel } from "@/components/ui/surface";
 import { GoogleAuthButton } from "../../auth-pages/components/google-auth-button";
 import { authActionMessage } from "../../auth-pages/lib/action-error-message";
 
@@ -21,6 +25,7 @@ export function AccessMethods({
   googleLinked: boolean;
 }) {
   const router = useRouter();
+  const passwordId = useId();
   const [confirming, setConfirming] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [pending, setPending] = useState(false);
@@ -46,47 +51,44 @@ export function AccessMethods({
       setConfirming(false);
       router.refresh();
     } catch {
-      setErrorMessage("No pudimos desvincular Google. Revisá tu conexión.");
+      setErrorMessage("No pudimos desvincular Google. Revisa tu conexión.");
     } finally {
       setPending(false);
     }
   }
 
   return (
-    <div
-      data-testid="access-methods"
-      className="flex flex-col gap-4 rounded-xl bg-surface p-4"
-    >
+    <Panel as="div" data-testid="access-methods" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="space-y-1">
           <p className="text-sm font-medium text-text">Contraseña</p>
-          <p className="text-xs text-muted">
+          <Badge tone={hasPassword ? "success" : "warning"}>
             {hasPassword ? "Configurada" : "No configurada"}
-          </p>
+          </Badge>
         </div>
         {hasPassword ? null : (
           <Link
             href="/recuperar-contrasena"
-            className="inline-flex min-h-11 items-center text-sm font-medium text-action-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className={buttonClassName("outline", "md")}
           >
             Crear contraseña
           </Link>
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+        <div className="space-y-1">
           <p className="text-sm font-medium text-text">Google</p>
-          <p className="text-xs text-muted">
+          <Badge tone={googleLinked ? "success" : "neutral"}>
             {googleLinked ? "Vinculado" : "No vinculado"}
-          </p>
+          </Badge>
         </div>
         {googleLinked ? null : <GoogleAuthButton intent="link" />}
       </div>
 
       {googleLinked && !hasPassword ? (
-        <p className="text-xs text-muted">
-          Es tu único método de acceso. Creá una contraseña para poder
+        <p className="text-sm text-muted">
+          Es tu único método de acceso. Crea una contraseña para poder
           desvincular Google.
         </p>
       ) : null}
@@ -95,50 +97,53 @@ export function AccessMethods({
         confirming ? (
           <form
             onSubmit={handleUnlink}
-            className="flex flex-col gap-2 border-t border-bg pt-4"
+            className="flex flex-col gap-3 border-t border-white/10 pt-4"
             noValidate
           >
-            <label htmlFor="unlink-password" className="text-sm font-medium text-text">
-              Confirmá tu contraseña para desvincular
-            </label>
-            <input
-              id="unlink-password"
-              type="password"
-              autoComplete="current-password"
-              value={currentPassword}
-              onChange={(event) => setCurrentPassword(event.target.value)}
-              className="min-h-11 w-full rounded-lg border border-surface bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-            />
+            <Field label="Confirma tu contraseña para desvincular" htmlFor={passwordId}>
+              <Input
+                id={passwordId}
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+              />
+            </Field>
             <div className="flex flex-wrap gap-2">
-              <button
+              <Button
                 type="submit"
                 disabled={pending || currentPassword.length === 0}
-                className="inline-flex min-h-11 items-center rounded-lg bg-action px-4 text-sm font-semibold text-text hover:brightness-125 disabled:cursor-not-allowed disabled:opacity-50"
+                variant="primary"
+                size="md"
               >
                 {pending ? "Desvinculando…" : "Confirmar desvinculación"}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 onClick={() => {
                   setConfirming(false);
                   setCurrentPassword("");
                   setErrorMessage(null);
                 }}
-                className="inline-flex min-h-11 items-center rounded-lg border border-surface px-4 text-sm font-medium text-text hover:brightness-125"
+                variant="outline"
+                size="md"
               >
                 Cancelar
-              </button>
+              </Button>
             </div>
           </form>
         ) : (
-          <button
-            type="button"
-            data-testid="unlink-google"
-            onClick={() => setConfirming(true)}
-            className="inline-flex min-h-11 w-fit items-center rounded-lg border border-surface px-4 text-sm font-medium text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-          >
-            Desvincular Google
-          </button>
+          <div>
+            <Button
+              type="button"
+              data-testid="unlink-google"
+              onClick={() => setConfirming(true)}
+              variant="outline"
+              size="md"
+            >
+              Desvincular Google
+            </Button>
+          </div>
         )
       ) : null}
 
@@ -147,6 +152,6 @@ export function AccessMethods({
           {errorMessage}
         </p>
       ) : null}
-    </div>
+    </Panel>
   );
 }

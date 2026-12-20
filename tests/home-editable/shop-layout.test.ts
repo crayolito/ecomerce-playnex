@@ -14,7 +14,7 @@ const { CheckoutLegalNotice } = loadComponent(
 test("T-16 layout único, skip link, páginas hijas sin chrome ni mocks y no-store", () => {
   const layout = readFileSync(resolve(process.cwd(), "src/app/(shop)/layout.tsx"), "utf8");
   assert.match(layout, /export const dynamic = "force-dynamic"/);
-  assert.match(layout, /await getShopChrome\(\)/);
+  assert.match(layout, /await Promise\.all\(\[[\s\S]*?getShopChrome\(\)/);
   assert.match(layout, /<SkipLink \/>/);
   assert.match(layout, /<StoreHeader/);
   assert.match(layout, /<StoreFooter/);

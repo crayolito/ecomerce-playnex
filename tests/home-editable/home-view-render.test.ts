@@ -110,6 +110,17 @@ function makeView(overrides: Partial<HomeViewData> = {}): HomeViewData {
         ],
       },
     ],
+    categories: [
+      {
+        id: "cat-1",
+        label: "Gift Cards",
+        href: "/categoria/gift-cards",
+        imageSrc: null,
+        imageAlt: "Gift Cards",
+        productCount: 2,
+        icon: "gift",
+      },
+    ],
     chrome: {} as HomeViewData["chrome"],
     warnings: [],
     ...overrides,
@@ -123,14 +134,30 @@ test("T-11 HomeView: orden respetado, ocultas/vacías omitidas y h1 accesible si
   const paymentsIndex = html.indexOf("Métodos de pago");
   const heroIndex = html.indexOf('data-testid="hero-carousel"');
   const offersIndex = html.indexOf("Ofertas</h2>");
-  const whyIndex = html.indexOf("Por qué elegirnos");
-  assert.ok(paymentsIndex >= 0 && heroIndex >= 0 && offersIndex >= 0 && whyIndex >= 0);
+  const categoriesIndex = html.indexOf("Explora por categoría");
+  const whyUsIndex = html.indexOf("Por qué elegirnos");
+  assert.ok(
+    paymentsIndex >= 0 &&
+      heroIndex >= 0 &&
+      offersIndex >= 0 &&
+      categoriesIndex >= 0 &&
+      whyUsIndex >= 0,
+  );
   assert.ok(paymentsIndex < heroIndex, "respeta el orden de sections");
   assert.ok(heroIndex < offersIndex);
-  assert.ok(offersIndex < whyIndex);
+  // S2: ofertas destacadas antes que la grilla de categorías.
+  assert.ok(offersIndex < categoriesIndex, "ofertas antes que categorías");
+  assert.ok(categoriesIndex < whyUsIndex, "why_us en su lugar del orden");
+  // S4: vuelve la sección editable «Por qué elegirnos»; sin franja fija.
+  assert.equal(html.includes('data-testid="trust-strip"'), false);
+  assert.equal(html.includes('data-testid="hero-band"'), false);
   assert.equal(html.includes("No debe verse"), false, "sección visible:false omitida");
+  assert.match(html, /Por qué elegirnos<\/h2>/);
+  assert.match(html, /Seguro/);
+  assert.match(html, /Entrega digital/);
   assert.equal(html.includes("Feature oculta"), false);
   assert.equal(html.includes("Gift Card"), true);
+  assert.match(html, /data-testid="category-tile"/);
   assert.equal((html.match(/<h1/g) ?? []).length, 1, "un solo h1");
   // Sin chrome duplicado ni landmarks ajenos al layout.
   assert.equal(html.includes("<header"), false);

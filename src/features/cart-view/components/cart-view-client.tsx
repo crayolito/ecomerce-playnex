@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 import type { StoreCurrency } from "@/lib/currency/store-currency";
 import type { CartTotals } from "../lib/cart-totals";
 import { estimateTotals, lineKey } from "../lib/cart-state";
@@ -13,13 +14,21 @@ import { OrderSummary } from "./order-summary";
 
 type CartViewClientProps = {
   currency: StoreCurrency;
+  /** Nodo server con 4 productos populares para el estado vacío. */
+  emptySuggestions?: ReactNode;
+  /** Nombres de métodos de pago realmente habilitados. */
+  acceptedMethods?: readonly string[];
 };
 
 /**
  * Carrito real: lee `localStorage` vía store (nunca `cartViewMocks`).
  * Primer render sin storage → esqueleto; hidratado y vacío → EmptyCart (AC-SF-04).
  */
-export function CartViewClient({ currency }: CartViewClientProps) {
+export function CartViewClient({
+  currency,
+  emptySuggestions = null,
+  acceptedMethods = [],
+}: CartViewClientProps) {
   const { state, removeLine, setQuantity, clear } = useCart();
 
   if (state === null) {
@@ -27,7 +36,7 @@ export function CartViewClient({ currency }: CartViewClientProps) {
   }
 
   if (state.lines.length === 0) {
-    return <EmptyCart />;
+    return <EmptyCart suggestions={emptySuggestions} />;
   }
 
   const estimate = estimateTotals(state);
@@ -54,17 +63,8 @@ export function CartViewClient({ currency }: CartViewClientProps) {
         data-testid="cart-view"
         className="relative mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 pb-28 sm:gap-6 sm:px-6 sm:py-8 lg:pb-8"
       >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-36"
-          style={{
-            backgroundImage:
-              "radial-gradient(ellipse 75% 90% at 10% 0%, color-mix(in srgb, var(--color-brand) 30%, transparent), transparent 70%), radial-gradient(ellipse 50% 70% at 95% 10%, color-mix(in srgb, var(--color-action) 18%, transparent), transparent 65%)",
-          }}
-        />
-
-        <header className="relative z-10 flex flex-col gap-2">
-          <h1 className="text-xl font-bold tracking-tight text-text sm:text-2xl">
+        <header className="flex flex-col gap-2">
+          <h1 className="text-h1 font-bold tracking-tight text-text">
             Carrito de compras
           </h1>
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -72,14 +72,14 @@ export function CartViewClient({ currency }: CartViewClientProps) {
             <button
               type="button"
               onClick={clear}
-              className="inline-flex min-h-11 items-center text-sm font-medium text-muted transition-[filter,color] duration-150 ease-out hover:text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              className="inline-flex min-h-11 items-center text-sm font-medium text-muted transition-[color] duration-150 ease-out hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action motion-reduce:transition-none"
             >
               Vaciar carrito
             </button>
           </div>
         </header>
 
-        <div className="relative z-10 grid grid-cols-1 gap-5 lg:grid-cols-[1fr_380px] lg:gap-6">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-8">
           <div className="flex flex-col gap-3 sm:gap-4">
             <ul className="flex list-none flex-col gap-3 p-0 sm:gap-4">
               {state.lines.map((line) => {
@@ -99,7 +99,7 @@ export function CartViewClient({ currency }: CartViewClientProps) {
 
             <Link
               href="/catalogo"
-              className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-action-text hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
               ← Seguir comprando
             </Link>
@@ -112,6 +112,7 @@ export function CartViewClient({ currency }: CartViewClientProps) {
               itemCount={lineCount}
               checkoutDisabled={false}
               estimated
+              acceptedMethods={acceptedMethods}
             />
           </aside>
         </div>
@@ -136,12 +137,12 @@ function CartSkeleton() {
     >
       <div className="h-8 w-56 rounded-md bg-surface" />
       <div className="h-4 w-40 rounded-md bg-surface" />
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_380px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex flex-col gap-4">
-          <div className="h-36 rounded-2xl bg-surface" />
-          <div className="h-36 rounded-2xl bg-surface" />
+          <div className="h-36 rounded-lg bg-surface" />
+          <div className="h-36 rounded-lg bg-surface" />
         </div>
-        <div className="h-64 rounded-2xl bg-surface" />
+        <div className="h-64 rounded-lg bg-surface" />
       </div>
     </div>
   );

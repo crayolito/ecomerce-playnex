@@ -19,6 +19,25 @@ type MockCategory = (typeof shopHomeMocks.categories)[number];
 
 const SEED_LOCK_KEY = "seed-home-editable";
 
+/** Fotos reales de muestra para probar el hero en QA (no se usan en producción). */
+const SEED_HERO_PHOTOS = [
+  {
+    url: "https://images.unsplash.com/photo-1511512578047-dfb367046420?auto=format&fit=crop&w=1600&h=680&q=80",
+    width: 1600,
+    height: 680,
+  },
+  {
+    url: "https://images.unsplash.com/photo-1522869635100-9f4c5e86aa37?auto=format&fit=crop&w=1600&h=680&q=80",
+    width: 1600,
+    height: 680,
+  },
+  {
+    url: "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=1600&h=680&q=80",
+    width: 1600,
+    height: 680,
+  },
+] as const;
+
 function mapMockHref(
   href: string,
   categoryIdBySlug: ReadonlyMap<string, string>,
@@ -84,17 +103,27 @@ export function buildSeedHomeContent({
         type: "hero",
         visible: true,
         autoplay: true,
-        slides: shopHomeMocks.slides.map((slide) => ({
-          id: `seed-${slide.id}`,
-          image: {
-            kind: "asset",
-            path: slide.imageSrc,
-          } satisfies ImageSource,
-          alt: slide.imageAlt,
-          destination: mapMockHref(slide.href, categoryIdsBySlug),
-          durationMs: 6000,
-          active: true,
-        })),
+        slides: shopHomeMocks.slides.map((slide, index) => {
+          const photo = SEED_HERO_PHOTOS[index];
+          return {
+            id: `seed-${slide.id}`,
+            image: (photo
+              ? {
+                  kind: "external",
+                  url: photo.url,
+                  width: photo.width,
+                  height: photo.height,
+                }
+              : {
+                  kind: "asset",
+                  path: slide.imageSrc,
+                }) satisfies ImageSource,
+            alt: slide.imageAlt,
+            destination: mapMockHref(slide.href, categoryIdsBySlug),
+            durationMs: 6000,
+            active: true,
+          };
+        }),
       },
       {
         type: "promotions",

@@ -22,13 +22,6 @@ export function StatusBanner({ status }: StatusBannerProps) {
         backgroundColor: `color-mix(in srgb, ${toneVar} 14%, var(--color-bg))`,
       }}
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          backgroundImage: `radial-gradient(ellipse 80% 120% at 0% 0%, color-mix(in srgb, ${toneVar} 22%, transparent), transparent 65%), radial-gradient(ellipse 55% 90% at 100% 100%, color-mix(in srgb, ${toneVar} 12%, transparent), transparent 60%)`,
-        }}
-      />
       <div className="relative z-10 flex gap-4 sm:items-center">
         <span
           className={[

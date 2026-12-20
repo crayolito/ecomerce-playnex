@@ -26,8 +26,24 @@ export function centsToAmount(cents: number): string {
   return `${whole}.${fraction < 10 ? `0${fraction}` : fraction}`;
 }
 
+/** Símbolo de display: BOB usa el boliviano (Bs), USD mantiene su código. */
+const CURRENCY_DISPLAY: Record<StoreCurrency, string> = {
+  BOB: "Bs",
+  USD: "USD",
+};
+
+/**
+ * es-BO: punto para miles y coma para decimales, sin pasar por float.
+ * `centsToAmount` da `1250.50`; acá se vuelve `1.250,50`.
+ */
+function groupEsBo(amountDecimal: string): string {
+  const [whole, fraction] = amountDecimal.split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${grouped},${fraction}`;
+}
+
 export function formatCents(cents: number, currency: StoreCurrency): string {
-  return `${currency} ${centsToAmount(cents)}`;
+  return `${CURRENCY_DISPLAY[currency]} ${groupEsBo(centsToAmount(cents))}`;
 }
 
 export function formatMoney(amount: string, currency: StoreCurrency): string {

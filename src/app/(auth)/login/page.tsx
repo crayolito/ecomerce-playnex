@@ -37,10 +37,7 @@ async function LoginPageBody({ searchParams }: LoginPageProps) {
   return (
     <AuthLayout
       marketing={
-        <MarketingPanel
-          slides={authPagesMocks.slides}
-          autoplayMs={authPagesMocks.marketingAutoplayMs}
-        />
+        <MarketingPanel message={authPagesMocks.marketing} />
       }
       panel={
         <LoginForm

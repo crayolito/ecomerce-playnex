@@ -32,6 +32,8 @@ export type ResolvedShopChrome = {
   header: ResolvedShopHeader;
   footer: ResolvedShopFooter;
   supportWhatsapp: string | null;
+  supportEmail: string | null;
+  manualFulfillmentAlertMinutes: number | null;
   legalLinks: PublishedLegalLink[];
   legalWarning: string | null;
   currency: {
@@ -49,8 +51,12 @@ export type ResolveShopChromeInput = {
   hasSession?: boolean;
   currencyState: ChromeCurrencyState;
   supportWhatsapp: string | null;
+  supportEmail?: string | null;
+  manualFulfillmentAlertMinutes?: number | null;
   legal: ShopLegalLinksState;
   walletBalanceCentavos: number | null;
+  /** Métodos de pago habilitados (del snapshot); default `[]`. */
+  paymentMethods?: readonly { code: string; name: string }[];
   currentYear?: number;
   cloudName?: string;
   logger?: typeof logEvent;

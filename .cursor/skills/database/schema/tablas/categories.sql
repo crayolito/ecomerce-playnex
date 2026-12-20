@@ -1,6 +1,6 @@
 -- tabla: categories
 
--- generado de db/schema.sql (última migración 0043) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0045) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.categories (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -14,6 +14,7 @@ CREATE TABLE public.categories (
     deleted_at timestamp with time zone,
     description text,
     image_url text,
+    icon text DEFAULT 'gift'::text NOT NULL,
     CONSTRAINT categories_status_check CHECK ((status = ANY (ARRAY['active'::text, 'hidden'::text])))
 );
 

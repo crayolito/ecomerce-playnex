@@ -10,6 +10,7 @@ import {
   SLOT_KEYS,
   buildVariantPayload,
   emptyVariantDraft,
+  inputFieldTypeLabel,
   variantDraftFromRow,
   type SlotDraft,
   type VariantDraft,
@@ -33,11 +34,12 @@ function draftsEqual(a: VariantDraft, b: VariantDraft): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function stockLabel(variant: VariantRowDTO): string {
+function stockLabel(variant: VariantRowDTO, manualFulfillmentType: ProductRowDTO["manualFulfillmentType"]): string {
   if (variant.fulfillmentType === "own_stock") {
     return variant.availableUnits === null ? "—" : String(variant.availableUnits);
   }
   if (variant.fulfillmentType === "manual_chat") {
+    if (manualFulfillmentType === "manual_topup") return "Ilimitado";
     return variant.stockQuantity === null ? "Sin tope" : String(variant.stockQuantity);
   }
   if (variant.isProvider) {
@@ -198,6 +200,30 @@ export function AdminProductVariants({
     });
   };
 
+  const moveVariant = (index: number, delta: number) => {
+    if (!rows) return;
+    const target = index + delta;
+    if (target < 0 || target >= rows.length) return;
+    const reordered = [...rows];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(target, 0, moved);
+    setError(null);
+    startTransition(async () => {
+      for (let position = 0; position < reordered.length; position += 1) {
+        const variant = reordered[position];
+        if (variant.position === position) continue;
+        const result = await updateVariantAction({ id: variant.id, position });
+        if (!result.ok) {
+          setError(errorLine(result.error));
+          reload();
+          return;
+        }
+      }
+      toast.success("Orden de variantes actualizado");
+      reload();
+    });
+  };
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     startTransition(async () => {
@@ -212,6 +238,8 @@ export function AdminProductVariants({
   const canEditInputSchema =
     editing === "new" ||
     (editing !== null && (!editing.isProvider || editing.provider === "vemper"));
+  const readOnlyProviderSchema =
+    editing !== null && editing !== "new" && !canEditInputSchema ? editing : null;
 
   async function handleImport(input: ImportSubmitInput) {
     const result = await importStockAction(input);
@@ -258,7 +286,7 @@ export function AdminProductVariants({
         </div>
       ) : (
         <ul className="space-y-2.5">
-          {rows.map((variant) => (
+          {rows.map((variant, index) => (
             <li key={variant.id} className="space-y-2.5 rounded-xl border border-surface bg-bg/40 p-3.5 text-sm">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 space-y-1.5">
@@ -281,11 +309,29 @@ export function AdminProductVariants({
                       {variant.isEnabled ? "Habilitada" : "Deshabilitada"}
                     </span>
                     <span className="tabular-nums">
-                      Stock: <span className="font-medium text-text">{stockLabel(variant)}</span>
+                      Stock: <span className="font-medium text-text">{stockLabel(variant, manualFulfillmentType)}</span>
                     </span>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => moveVariant(index, -1)}
+                    className={ADMIN_SECONDARY_CTA_CLASS}
+                    disabled={pending || index === 0}
+                    aria-label={`Subir ${variant.name}`}
+                  >
+                    Subir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveVariant(index, 1)}
+                    className={ADMIN_SECONDARY_CTA_CLASS}
+                    disabled={pending || index === rows.length - 1}
+                    aria-label={`Bajar ${variant.name}`}
+                  >
+                    Bajar
+                  </button>
                   <button type="button" onClick={() => openEdit(variant)} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>
                     Editar
                   </button>
@@ -345,7 +391,16 @@ export function AdminProductVariants({
               {variant.inputSchema.length > 0 ? (
                 <p className="text-xs leading-relaxed text-muted">
                   Datos del comprador:{" "}
-                  <span className="text-text">{variant.inputSchema.map((field) => field.label).join(" · ")}</span>
+                  <span className="text-text">
+                    {variant.inputSchema
+                      .map(
+                        (field) =>
+                          `${field.label} (${inputFieldTypeLabel(field.type)}, ${
+                            field.required ? "obligatorio" : "opcional"
+                          })`,
+                      )
+                      .join(" · ")}
+                  </span>
                 </p>
               ) : null}
               {variant.isEnabled && !variant.slots.clientBob && !variant.slots.clientUsd ? (
@@ -366,7 +421,7 @@ export function AdminProductVariants({
               {editing === "new"
                 ? "La variante nace deshabilitada salvo que marques Habilitada."
                 : isProviderEditing
-                  ? "Podés ajustar nombre, orden, precios y estado. Costo, moneda y stock se sincronizan del proveedor."
+                  ? "Podés ajustar nombre, orden, precios y estado. Los campos del comprador se conservan al enlazar el proveedor; costo, moneda y stock se sincronizan del proveedor."
                   : "Podés ajustar precios, estado y datos que se piden al comprador."}
             </p>
           </div>
@@ -539,6 +594,25 @@ export function AdminProductVariants({
               allowNumber={manualFulfillmentType === "manual_topup"}
               disabled={pending}
             />
+          ) : readOnlyProviderSchema ? (
+            <section className="space-y-2 border-t border-surface pt-4">
+              <h5 className="text-sm font-semibold text-text">Campos que completa el comprador</h5>
+              <p className="text-xs leading-relaxed text-muted">
+                El proveedor define estos datos; no se editan desde el catálogo y se conservan al mantener el vínculo.
+              </p>
+              {readOnlyProviderSchema.inputSchema.length === 0 ? (
+                <p className="text-xs text-muted">Sin campos definidos.</p>
+              ) : (
+                <ul className="space-y-1 text-xs text-text">
+                  {readOnlyProviderSchema.inputSchema.map((field) => (
+                    <li key={field.key}>
+                      <span className="font-medium">{field.label}</span> · {inputFieldTypeLabel(field.type)} ·{" "}
+                      {field.required ? "Obligatorio" : "Opcional"}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           ) : null}
 
           <div className="flex flex-wrap justify-end gap-2 border-t border-surface pt-4">

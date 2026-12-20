@@ -37,10 +37,7 @@ async function RegisterPageBody({ searchParams }: RegisterPageProps) {
   return (
     <AuthLayout
       marketing={
-        <MarketingPanel
-          slides={authPagesMocks.slides}
-          autoplayMs={authPagesMocks.marketingAutoplayMs}
-        />
+        <MarketingPanel message={authPagesMocks.marketing} />
       }
       panel={
         <RegisterForm

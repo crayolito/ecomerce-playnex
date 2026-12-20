@@ -41,11 +41,16 @@ test("T-13 ProductCard home: ribbon, precio batch formateado, categoría, estado
     }),
   );
   assert.match(html, /data-testid="product-ribbon"[^>]*>Oferta</);
-  assert.match(html, /data-testid="home-price"[^>]*data-currency="BOB"[^>]*>BOB 50\.00</);
+  assert.match(html, /data-testid="home-price"[^>]*data-currency="BOB"[^>]*>Bs 50,00</);
   assert.match(html, /Gift Cards/);
   assert.match(html, /href="\/productos\/gift-card"/);
   assert.match(html, /alt="Gift Card \$10"/);
-  assert.match(html, /En stock/);
+  // S3: la card muestra estado real de stock; toda la card sigue siendo un único link.
+  assert.match(html, /data-testid="product-stock"[^>]*data-state="in"[^>]*>En stock</);
+  assert.equal(html.includes("<article"), false);
+  assert.equal((html.match(/<a /g) ?? []).length, 1, "un solo enlace en la card");
+  assert.match(html, /aspect-\[4\/5\]/);
+  assert.equal(html.includes("Ver detalle"), false);
   assert.equal(html.includes("data-testid=\"price-slot"), false);
   assert.equal(html.includes("price-slot-loading"), false);
 });
@@ -63,10 +68,43 @@ test("T-13 ProductCard: agotado conserva precio real y link al PDP; USD desde; p
       },
     }),
   );
-  assert.match(soldOut, />Agotado</);
-  assert.match(soldOut, /Desde USD 12\.50/);
+  // S3: si todas las variantes están agotadas se muestra «Sin stock»; conserva precio real y link.
+  assert.match(soldOut, /data-testid="product-stock"[^>]*data-state="out"[^>]*>Sin stock</);
+  assert.equal(soldOut.includes("Agotado"), false);
+  assert.match(soldOut, /Desde<\/span>\s*USD 12,50/);
   assert.equal(soldOut.includes('href="/productos/suscripcion"'), true);
   assert.equal(soldOut.includes("product-ribbon"), false);
+
+  // Badge automático (S3): se muestra si no hay ribbon manual; el ribbon manual lo reemplaza.
+  const withBadge = renderToHtml(
+    React.createElement(ProductCard, {
+      product,
+      ribbon: null,
+      badge: "Nueva",
+      displayPrice: {
+        ok: true,
+        amount: "50.00",
+        currency: "BOB",
+        isFrom: false,
+      },
+    }),
+  );
+  assert.match(withBadge, /data-testid="product-auto-badge"[^>]*>Nueva</);
+  const manualWins = renderToHtml(
+    React.createElement(ProductCard, {
+      product,
+      ribbon: "Oferta",
+      badge: "Top en ventas",
+      displayPrice: {
+        ok: true,
+        amount: "50.00",
+        currency: "BOB",
+        isFrom: false,
+      },
+    }),
+  );
+  assert.match(manualWins, /data-testid="product-ribbon"[^>]*>Oferta</);
+  assert.equal(manualWins.includes("Top en ventas"), false, "un solo badge por card");
 
   const failed = renderToHtml(
     React.createElement(ProductCard, {
@@ -122,6 +160,6 @@ test("T-13 ProductsSection: vacía no renderiza y con ítems monta tarjetas con 
   );
   assert.match(html, /Ofertas<\/h2>/);
   assert.match(html, /data-testid="product-ribbon"[^>]*>Top</);
-  assert.match(html, /BOB 50\.00/);
+  assert.match(html, /Bs 50,00/);
   assert.equal((html.match(/data-testid="product-card"/g) ?? []).length, 1);
 });

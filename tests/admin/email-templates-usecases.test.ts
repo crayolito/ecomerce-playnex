@@ -100,7 +100,7 @@ test("publish actualiza source a custom y reset vuelve al default (no-op la 2.ª
 
     const published = await publishTemplate(deps, {
       eventId,
-      subject: "Verificá tu correo {{fullName}}",
+      subject: "Verifica tu correo {{fullName}}",
       bodyText: draft.bodyText,
       expectedVersion: 0,
     });

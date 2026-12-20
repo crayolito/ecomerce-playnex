@@ -44,8 +44,8 @@ test("moneda de tienda: solo BOB|USD; VES, vacío o basura caen al default BOB",
 });
 
 test("formatMoney usa la moneda del DTO y rechaza montos inválidos", () => {
-  assert.equal(formatMoney("100.00", "BOB"), "BOB 100.00");
-  assert.equal(formatMoney("14.5", "USD"), "USD 14.50");
+  assert.equal(formatMoney("100.00", "BOB"), "Bs 100,00");
+  assert.equal(formatMoney("14.5", "USD"), "USD 14,50");
   for (const bad of ["1e3", "-1", "1.234", "", "abc"]) {
     assert.throws(() => formatMoney(bad, "BOB"), bad);
   }

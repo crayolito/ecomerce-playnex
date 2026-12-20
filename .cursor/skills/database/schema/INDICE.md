@@ -1,6 +1,6 @@
 # Índice del esquema
 
-> generado de db/schema.sql (última migración 0043) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+> generado de db/schema.sql (última migración 0045) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 > 57 objetos. Cómo se usa: elegí acá las tablas que toca la tarea y leé SOLO `tablas/<tabla>.sql` (trae columnas, constraints, FKs, índices, triggers y sus funciones). `→` = a quién apunta por FK, `←` = quién la apunta. Nunca leas el dump completo.
 
 - `admin_reauth_proofs` — 7 col: id, user_id, session_id, scope, created_at, expires_at, consumed_at | PK id | → sessions, users | 2 idx | ~303 tok
@@ -9,7 +9,7 @@
 - `antifraud_events` — 7 col: id, kind, signal_code, actor_type, actor_user_id, meta, created_at | PK id | → users | 1 trg | ~287 tok
 - `audit_log` — 11 col: id, actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, created_at, correlation_id | PK id | → users | 3 idx | 1 trg | ~364 tok
 - `auth_attempt_failures` — 4 col: id, scope, key_hash, failed_at | PK id | 1 idx | ~255 tok
-- `categories` — 11 col: id, name, slug, image_public_id, position, status, created_at, updated_at, deleted_at, description, image_url | PK id | ← products | 2 idx | 1 trg | ~333 tok
+- `categories` — 12 col: id, name, slug, image_public_id, position, status, created_at, updated_at, deleted_at, description, image_url, icon | PK id | ← products | 2 idx | 1 trg | ~344 tok
 - `checkout_device_context` — 4 col: id, order_id, fingerprint_hash, created_at | PK id | → orders | 2 idx | ~276 tok
 - `content_page_versions` — 8 col: id, page_id, version, title, html, restored_from_version, created_by, created_at | PK id | → content_pages, users | ← content_pages | 1 idx | 1 trg | ~494 tok
 - `content_pages` — 11 col: id, slug, title, html, status, version, published_version_id, created_by, updated_by, created_at, updated_at | PK id | → content_page_versions, users | ← content_page_versions | 1 idx | 1 trg | ~592 tok
@@ -55,7 +55,7 @@
 - `user_device_fingerprints` — 5 col: id, user_id, fingerprint_hash, first_seen_at, last_seen_at | PK id | → users | 1 idx | ~270 tok
 - `user_identities` — 7 col: id, user_id, provider, provider_subject, email_at_provider, email_verified, created_at | PK id | → users | 1 idx | ~282 tok
 - `user_tokens` — 8 col: id, user_id, purpose, token_hash, expires_at, consumed_at, invalidated_at, created_at | PK id | → users | 4 idx | ~421 tok
-- `users` — 15 col: id, email, password_hash, full_name, phone, role, status, reseller_authorized_by, reseller_authorized_at, email_verified_at, last_login_at, anonymized_at, created_at, updated_at, deleted_at | PK id | → users | ← admin_reauth_proofs, antifraud_blocked_domains, antifraud_blocked_ips, antifraud_events, audit_log, content_page_versions, content_pages, conversations, deliveries, email_template_versions, email_templates, exchange_rates, fraud_decisions, fraud_settings, messages, orders, page_versions, payment_late_confirmations, payment_method_credentials, payment_qr_versions, provider_sync_runs, refunds, registration_ip_observations, sessions, site_theme, site_theme_versions, stock_import_batches, store_settings, user_device_fingerprints, user_identities, user_tokens, users, wallet_ledger, wallets | 2 idx | 1 trg | ~494 tok
+- `users` — 16 col: id, email, password_hash, full_name, phone, role, status, reseller_authorized_by, reseller_authorized_at, email_verified_at, last_login_at, anonymized_at, created_at, updated_at, deleted_at, avatar | PK id | → users | ← admin_reauth_proofs, antifraud_blocked_domains, antifraud_blocked_ips, antifraud_events, audit_log, content_page_versions, content_pages, conversations, deliveries, email_template_versions, email_templates, exchange_rates, fraud_decisions, fraud_settings, messages, orders, page_versions, payment_late_confirmations, payment_method_credentials, payment_qr_versions, provider_sync_runs, refunds, registration_ip_observations, sessions, site_theme, site_theme_versions, stock_import_batches, store_settings, user_device_fingerprints, user_identities, user_tokens, users, wallet_ledger, wallets | 2 idx | 1 trg | ~540 tok
 - `v_variant_availability` (vista) — ~582 tok
 - `wallet_ledger` — 12 col: id, user_id, entry_type, amount, balance_after, refund_id, order_id, payment_id, idempotency_key, note, created_by, created_at | PK id | → orders, payments, refunds, users, wallets | 4 idx | 2 trg | ~960 tok
 - `wallets` — 4 col: user_id, balance, created_at, updated_at | PK user_id | → users | ← wallet_ledger | 1 trg | ~240 tok

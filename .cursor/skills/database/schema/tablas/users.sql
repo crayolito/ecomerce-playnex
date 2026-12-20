@@ -1,6 +1,6 @@
 -- tabla: users
 
--- generado de db/schema.sql (última migración 0043) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0045) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.users (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -18,8 +18,10 @@ CREATE TABLE public.users (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     deleted_at timestamp with time zone,
+    avatar text,
     CONSTRAINT ck_reseller_authorized CHECK (((role <> 'reseller'::text) OR ((reseller_authorized_by IS NOT NULL) AND (reseller_authorized_at IS NOT NULL)))),
     CONSTRAINT ck_reseller_not_self CHECK ((reseller_authorized_by IS DISTINCT FROM id)),
+    CONSTRAINT users_avatar_check CHECK (((avatar IS NULL) OR (((char_length(avatar) >= 1) AND (char_length(avatar) <= 500)) AND (avatar ~~ '/michis/michi%'::text)))),
     CONSTRAINT users_role_check CHECK ((role = ANY (ARRAY['customer'::text, 'reseller'::text, 'admin'::text]))),
     CONSTRAINT users_status_check CHECK ((status = ANY (ARRAY['active'::text, 'suspended'::text])))
 );

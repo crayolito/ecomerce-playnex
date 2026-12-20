@@ -29,24 +29,17 @@ function HelpIcon({ className }: { className?: string }) {
 export function AuthSupportFooter({ className }: AuthSupportFooterProps) {
   return (
     <nav
-      aria-label="Ayuda"
+      aria-label="Centro de ayuda"
       className={["flex flex-wrap items-center justify-center gap-4", className]
         .filter(Boolean)
         .join(" ")}
     >
       <Link
         href="/soporte"
-        className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted transition-[filter,color] duration-150 ease-out hover:text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+        className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted transition-[color] duration-150 ease-out hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
       >
         <HelpIcon className="shrink-0 text-muted" />
         Centro de ayuda
-      </Link>
-      <Link
-        href="/soporte"
-        className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted transition-[filter,color] duration-150 ease-out hover:text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-      >
-        <HelpIcon className="shrink-0 text-muted" />
-        Soporte
       </Link>
     </nav>
   );

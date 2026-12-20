@@ -69,7 +69,7 @@ function RequestResetForm({ siteKey }: { siteKey: string | null }) {
       setSent(true);
     } catch {
       setErrorCode(undefined);
-      setErrorMessage("No pudimos procesar la solicitud. Revisá tu conexión.");
+      setErrorMessage("No pudimos procesar la solicitud. Revisa tu conexión.");
     } finally {
       if (receivedResponse) resetCaptchaAfterResponse();
       else resetCaptchaAfterNetworkError();
@@ -82,7 +82,7 @@ function RequestResetForm({ siteKey }: { siteKey: string | null }) {
       <div className="space-y-3">
         <p role="status" className="text-sm text-text">
           Si existe una cuenta con ese correo, te enviamos un enlace para
-          restablecer la contraseña. Revisá también el spam.
+          restablecer la contraseña. Revisa también el spam.
         </p>
         <Link
           href="/login"
@@ -111,7 +111,7 @@ function RequestResetForm({ siteKey }: { siteKey: string | null }) {
         />
       </div>
       <p className="text-xs text-muted">
-        ¿Te registraste con Google? Usá el botón «Continuar con Google» en el
+        ¿Te registraste con Google? Usa el botón «Continuar con Google» en el
         inicio de sesión.
       </p>
       <TurnstileSlot
@@ -120,7 +120,7 @@ function RequestResetForm({ siteKey }: { siteKey: string | null }) {
         resetKey={turnstileResetKey}
         showError={errorCode === "CAPTCHA_FAILED"}
         errorId="reset-captcha-error"
-        description="Completá el captcha para pedir el enlace."
+        description="Completa el captcha para pedir el enlace."
       />
       {errorMessage ? (
         <p role="alert" className="rounded-lg border border-danger px-3 py-2 text-sm text-danger">
@@ -169,7 +169,7 @@ function CompleteResetForm({ token }: { token: string }) {
       router.replace("/cuenta");
       router.refresh();
     } catch {
-      setErrorMessage("No pudimos cambiar la contraseña. Revisá tu conexión.");
+      setErrorMessage("No pudimos cambiar la contraseña. Revisa tu conexión.");
     } finally {
       setPending(false);
     }
@@ -194,7 +194,7 @@ function CompleteResetForm({ token }: { token: string }) {
         <p className="text-xs text-muted">Entre 8 y 128 caracteres.</p>
       </div>
       <p className="text-xs text-muted">
-        ¿Te registraste con Google? Usá el botón «Continuar con Google» en el
+        ¿Te registraste con Google? Usa el botón «Continuar con Google» en el
         inicio de sesión.
       </p>
       <div className="flex flex-col gap-1.5">

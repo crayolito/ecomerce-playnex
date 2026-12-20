@@ -48,3 +48,19 @@ export function normalizeLegacyDescriptionText(raw: string): string {
   text = text.replace(TAG_RE, " ");
   return text.replace(/[\s\u00a0]+/g, " ").trim();
 }
+
+// Emojis y pictogramas de relleno que algunos proveedores mezclan en la
+// descripción (no se tocan los datos de origen: solo la presentación).
+const EMOJI_RE =
+  /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}\u{1F1E6}-\u{1F1FF}]/gu;
+
+/**
+ * Presentación de descripción del PDP: texto plano, sin HTML legado y sin
+ * emojis de relleno. No muta el dato persistido.
+ */
+export function cleanDescriptionForRender(raw: string): string {
+  return normalizeLegacyDescriptionText(raw)
+    .replace(EMOJI_RE, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}

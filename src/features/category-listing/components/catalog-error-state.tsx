@@ -11,9 +11,9 @@ export function CatalogErrorState({ code }: CatalogErrorStateProps) {
       data-testid="catalog-error-state"
       data-error-code={code}
       role="alert"
-      className="flex flex-col items-center justify-center rounded-xl bg-surface px-6 py-16 text-center shadow-elevate-sm"
+      className="flex flex-col items-center justify-center rounded-lg border border-white/10 bg-surface px-6 py-16 text-center shadow-elevate-sm"
     >
-      <p className="text-base font-semibold text-text">{catalogErrorCopy(code)}</p>
+      <p className="text-h3 font-semibold text-text">{catalogErrorCopy(code)}</p>
     </div>
   );
 }

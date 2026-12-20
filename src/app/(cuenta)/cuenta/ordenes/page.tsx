@@ -3,8 +3,22 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getPool } from "@/lib/db/pool";
 import { loadAccountOrders } from "@/lib/account/queries/account-orders";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonClassName } from "@/components/ui/button";
+import { Panel } from "@/components/ui/surface";
+import { Skeleton } from "@/components/ui/skeleton";
 import { formatBobAmount } from "@/features/cuenta/lib/format-bob";
-import { fulfillmentStatusLabel, orderStatusLabel } from "@/features/cuenta/lib/status-labels";
+import {
+  fulfillmentStatusLabel,
+  orderStatusLabel,
+} from "@/features/cuenta/lib/status-labels";
+import {
+  fulfillmentStatusTone,
+  orderPrimaryAction,
+  orderSecondaryAction,
+  orderStatusTone,
+} from "@/features/cuenta/lib/order-actions";
+import { OrderItemThumb } from "@/features/cuenta/components/order-item-thumb";
 import { getCuentaSession } from "@/features/cuenta/lib/current-session";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +30,7 @@ type OrdenesPageProps = {
 /**
  * `/cuenta/ordenes` (AC-P3/P4): lista paginada propia. El `userId` sale de la
  * sesión; el cursor se valida y un valor inválido cae a la primera página.
+ * Cada orden muestra arte real del producto y acciones según su estado (S13).
  */
 export default function CuentaOrdenesPage({ searchParams }: OrdenesPageProps) {
   return (
@@ -31,6 +46,7 @@ async function OrdenesBody({ searchParams }: OrdenesPageProps) {
   if (!session) redirect("/login?next=/cuenta/ordenes");
 
   const result = await loadAccountOrders(getPool(), session.userId, params.cursor);
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
 
   return (
     <main
@@ -38,9 +54,7 @@ async function OrdenesBody({ searchParams }: OrdenesPageProps) {
       className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10"
     >
       <header className="space-y-1">
-        <h1 className="text-2xl font-bold tracking-tight text-text sm:text-3xl">
-          Mis órdenes
-        </h1>
+        <h1 className="text-h2 font-bold tracking-tight text-text">Mis órdenes</h1>
         <p className="text-sm text-muted">
           Compras hechas con tu cuenta. Las de invitado se vinculan al verificar
           tu correo.
@@ -48,57 +62,93 @@ async function OrdenesBody({ searchParams }: OrdenesPageProps) {
       </header>
 
       {result.orders.length === 0 ? (
-        <div className="rounded-xl bg-surface p-6 text-center">
-          <p className="text-sm font-semibold text-text">Todavía no hay órdenes</p>
-          <p className="mt-1 text-sm text-muted">
-            Cuando compres algo, lo vas a ver acá.
-          </p>
-          <Link
-            href="/catalogo"
-            className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-action px-4 text-sm font-semibold text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-          >
+        <Panel className="flex flex-col items-start gap-3">
+          <div>
+            <p className="text-h3 font-semibold text-text">Todavía no hay órdenes</p>
+            <p className="mt-1 text-sm text-muted">
+              Cuando compres algo, lo vas a ver aquí.
+            </p>
+          </div>
+          <Button href="/catalogo" variant="primary" size="md">
             Explorar catálogo
-          </Link>
-        </div>
+          </Button>
+        </Panel>
       ) : (
-        <ul className="flex flex-col gap-3">
-          {result.orders.map((order) => (
-            <li
-              key={order.id}
-              data-testid="cuenta-orden"
-              className="rounded-xl bg-surface p-4 shadow-elevate-sm"
-            >
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <p className="text-sm font-semibold text-text">{order.publicCode}</p>
-                <span className="rounded-full bg-bg px-3 py-1 text-xs font-medium text-muted">
-                  {orderStatusLabel(order.status)}
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-muted">
-                {new Date(order.createdAt).toLocaleDateString("es-BO")} ·{" "}
-                {formatBobAmount(order.total)}
-              </p>
-              <ul className="mt-3 space-y-1">
-                {order.items.map((item) => (
-                  <li key={item.id} className="flex flex-wrap justify-between gap-2 text-sm">
-                    <span className="text-text">
-                      {item.productTitle} · {item.variantName} ×{item.quantity}
-                    </span>
-                    <span className="text-xs text-muted">
-                      {fulfillmentStatusLabel(item.fulfillmentStatus)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
+        <ul className="flex flex-col gap-4">
+          {result.orders.map((order) => {
+            const primary = orderPrimaryAction(order);
+            const secondary = orderSecondaryAction(order);
+            return (
+              <li key={order.id} data-testid="cuenta-orden">
+                <Panel as="article" className="flex flex-col gap-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold tabular-nums text-text">
+                          {order.publicCode}
+                        </p>
+                        <Badge tone={orderStatusTone(order.status)}>
+                          {orderStatusLabel(order.status)}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted">
+                        {new Date(order.createdAt).toLocaleDateString("es-BO")}
+                      </p>
+                    </div>
+                    <p className="text-h3 font-bold tabular-nums text-text">
+                      {formatBobAmount(order.total)}
+                    </p>
+                  </div>
+
+                  <ul className="flex flex-col gap-3">
+                    {order.items.map((item) => (
+                      <li key={item.id} className="flex gap-3">
+                        <OrderItemThumb item={item} cloudName={cloudName} />
+                        <div className="flex min-w-0 flex-1 flex-col gap-1">
+                          <p className="text-sm font-medium text-text">
+                            {item.productTitle}
+                          </p>
+                          <p className="text-sm text-muted">
+                            {item.variantName} × {item.quantity}
+                          </p>
+                          <div className="mt-1">
+                            <Badge tone={fulfillmentStatusTone(item.fulfillmentStatus)}>
+                              {fulfillmentStatusLabel(item.fulfillmentStatus)}
+                            </Badge>
+                          </div>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <div className="flex flex-wrap gap-2 border-t border-white/10 pt-4">
+                    <Button
+                      href={primary.href}
+                      variant={primary.variant}
+                      size="md"
+                    >
+                      {primary.label}
+                    </Button>
+                    {secondary ? (
+                      <Link
+                        href={secondary.href}
+                        className={buttonClassName("ghost", "md")}
+                      >
+                        {secondary.label}
+                      </Link>
+                    ) : null}
+                  </div>
+                </Panel>
+              </li>
+            );
+          })}
         </ul>
       )}
 
       {result.nextCursor ? (
         <Link
           href={`/cuenta/ordenes?cursor=${encodeURIComponent(result.nextCursor)}`}
-          className="inline-flex min-h-11 items-center justify-center rounded-lg border border-surface px-4 text-sm font-medium text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          className={buttonClassName("outline", "md", "self-center")}
         >
           Ver más
         </Link>
@@ -110,9 +160,9 @@ async function OrdenesBody({ searchParams }: OrdenesPageProps) {
 function OrdersFallback() {
   return (
     <div className="mx-auto w-full max-w-4xl space-y-4 px-4 py-6 sm:px-6 sm:py-10">
-      <div className="h-8 w-48 rounded-md bg-surface" aria-hidden="true" />
-      <div className="h-24 w-full rounded-xl bg-surface" aria-hidden="true" />
-      <div className="h-24 w-full rounded-xl bg-surface" aria-hidden="true" />
+      <Skeleton className="h-8 w-48" />
+      <Skeleton className="h-40 w-full rounded-lg" />
+      <Skeleton className="h-40 w-full rounded-lg" />
     </div>
   );
 }

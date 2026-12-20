@@ -1,6 +1,6 @@
 -- tabla: messages
 
--- generado de db/schema.sql (última migración 0043) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0045) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.messages (
     id bigint NOT NULL,

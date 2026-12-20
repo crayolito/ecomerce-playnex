@@ -22,17 +22,28 @@ export type ChromeCurrencyState = StoreCurrencyConfig & {
 type ChromeSnapshotRow = {
   default_currency: string | null;
   support_whatsapp: string | null;
+  support_email: string | null;
+  manual_fulfillment_alert_minutes: number | null;
   qr_enabled: boolean;
   wallet_enabled: boolean;
   binance_enabled: boolean;
   has_rate: boolean;
   wallet_centavos: string | null;
+  payment_methods: unknown;
+};
+
+export type ChromePaymentMethod = {
+  code: string;
+  name: string;
 };
 
 export type ChromeSnapshot = {
   currencyState: ChromeCurrencyState;
   supportWhatsapp: string | null;
+  supportEmail: string | null;
+  manualFulfillmentAlertMinutes: number | null;
   walletBalanceCentavos: number | null;
+  paymentMethods: ChromePaymentMethod[];
 };
 
 const EMPTY_CURRENCY: ChromeCurrencyState = {
@@ -45,9 +56,16 @@ const CHROME_SNAPSHOT_SQL = `
 SELECT
   (SELECT default_currency FROM store_settings WHERE id = true) AS default_currency,
   (SELECT support_whatsapp FROM store_settings WHERE id = true) AS support_whatsapp,
+  (SELECT support_email::text FROM store_settings WHERE id = true) AS support_email,
+  (SELECT manual_fulfillment_alert_minutes FROM store_settings WHERE id = true) AS manual_fulfillment_alert_minutes,
   COALESCE((SELECT is_enabled FROM payment_methods WHERE code = 'qr_bob'), false) AS qr_enabled,
   COALESCE((SELECT is_enabled FROM payment_methods WHERE code = 'wallet'), false) AS wallet_enabled,
   COALESCE((SELECT is_enabled FROM payment_methods WHERE code = 'binance_pay'), false) AS binance_enabled,
+  COALESCE((
+    SELECT json_agg(json_build_object('code', pm.code, 'name', pm.display_name) ORDER BY pm.position ASC, pm.code ASC)
+    FROM payment_methods pm
+    WHERE pm.is_enabled = true AND pm.code IN ('binance_pay', 'qr_bob', 'wallet')
+  ), '[]'::json) AS payment_methods,
   EXISTS(
     SELECT 1 FROM exchange_rates
     WHERE base_currency = 'USD' AND quote_currency = 'BOB'
@@ -60,10 +78,41 @@ SELECT
   END AS wallet_centavos
 `;
 
+function parseSupportEmail(value: string | null): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return null;
+  return trimmed;
+}
+
+function parseAlertMinutes(value: number | null): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+  return Math.round(value);
+}
+
 function parseWalletCentavos(value: string | null): number | null {
   if (value === null) return null;
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+const KNOWN_PAYMENT_CODES = new Set(["binance_pay", "qr_bob", "wallet"]);
+
+function parsePaymentMethods(value: unknown): ChromePaymentMethod[] {
+  if (!Array.isArray(value)) return [];
+  const methods: ChromePaymentMethod[] = [];
+  for (const entry of value) {
+    if (entry === null || typeof entry !== "object") continue;
+    const record = entry as Record<string, unknown>;
+    const code = record.code;
+    const name = record.name;
+    if (typeof code !== "string" || !KNOWN_PAYMENT_CODES.has(code)) continue;
+    if (typeof name !== "string" || name.trim().length === 0) continue;
+    methods.push({ code, name });
+  }
+  return methods;
 }
 
 /**
@@ -99,7 +148,12 @@ export async function loadChromeSnapshot(input: {
     return {
       currencyState: { ...config, effective },
       supportWhatsapp: whatsappHrefFromSetting(row?.support_whatsapp ?? null),
+      supportEmail: parseSupportEmail(row?.support_email ?? null),
+      manualFulfillmentAlertMinutes: parseAlertMinutes(
+        row?.manual_fulfillment_alert_minutes ?? null,
+      ),
       walletBalanceCentavos: parseWalletCentavos(row?.wallet_centavos ?? null),
+      paymentMethods: parsePaymentMethods(row?.payment_methods),
     };
   } catch (error) {
     const message = safeLogMessage(error);
@@ -120,7 +174,10 @@ export async function loadChromeSnapshot(input: {
     return {
       currencyState: EMPTY_CURRENCY,
       supportWhatsapp: null,
+      supportEmail: null,
+      manualFulfillmentAlertMinutes: null,
       walletBalanceCentavos: null,
+      paymentMethods: [],
     };
   }
 }

@@ -2,6 +2,7 @@ import type { CatalogCardProduct } from "../../../../data/shop-home.types";
 import type { Queryable } from "../../product-detail/lib/price-fx";
 import { resolveCover, type CoverRow } from "./cover-url";
 import { categoryDisplayName } from "./category-labels";
+import { plainExcerpt } from "../../../lib/html/plain-text";
 
 /**
  * Lecturas de catálogo de la tienda (sin importes: el precio lo resuelve `resolveUnitPrice`).
@@ -104,11 +105,7 @@ type CardRow = CoverRow & {
 };
 
 function excerpt(text: string | null): string | null {
-  const trimmed = text?.trim();
-  if (!trimmed) return null;
-  return trimmed.length > DESCRIPTION_EXCERPT_CHARS
-    ? `${trimmed.slice(0, DESCRIPTION_EXCERPT_CHARS).trimEnd()}…`
-    : trimmed;
+  return plainExcerpt(text, DESCRIPTION_EXCERPT_CHARS);
 }
 
 function toCard(row: CardRow, cloudName: string | undefined): CatalogCardProduct {

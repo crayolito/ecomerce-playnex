@@ -15,6 +15,7 @@ import type { StoreCurrency } from "@/lib/currency/store-currency";
 import { EmptyCart } from "@/features/cart-view/components/empty-cart";
 import { toCreateOrderLines } from "@/features/cart-view/lib/cart-state";
 import { useCart } from "@/features/cart-view/lib/use-cart";
+import { Button } from "@/components/ui/button";
 import { amountToCents, formatCents } from "@/lib/currency/money";
 import { toMethodCode } from "@/features/cart-view/lib/method-id-map";
 import { checkoutErrorCopy } from "../lib/checkout-error-copy";
@@ -39,9 +40,6 @@ type CheckoutPaymentClientProps = {
   privacyHref: string | null;
   turnstileSiteKey: string | null;
 };
-
-const CTA_CLASS =
-  "inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100";
 
 type ProblemBody = { code?: unknown };
 
@@ -104,7 +102,7 @@ export function CheckoutPaymentClient({
         aria-live="polite"
       >
         <div className="h-8 w-56 rounded-md bg-surface" />
-        <div className="h-64 rounded-2xl bg-surface" />
+        <div className="h-64 rounded-lg bg-surface" />
       </div>
     );
   }
@@ -257,18 +255,9 @@ export function CheckoutPaymentClient({
     <>
       <div
         data-testid="payment-method-step"
-        className="relative mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 pb-28 sm:gap-6 sm:px-6 sm:py-8 lg:pb-8"
+        className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 pb-28 sm:gap-6 sm:px-6 sm:py-8 lg:pb-8"
       >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-36"
-          style={{
-            backgroundImage:
-              "radial-gradient(ellipse 75% 90% at 10% 0%, color-mix(in srgb, var(--color-brand) 30%, transparent), transparent 70%), radial-gradient(ellipse 50% 70% at 95% 10%, color-mix(in srgb, var(--color-action) 18%, transparent), transparent 65%)",
-          }}
-        />
-
-        <div className="relative z-10 grid grid-cols-1 gap-5 lg:grid-cols-[1fr_380px] lg:gap-6">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-8">
           <form
             className="flex flex-col gap-4 sm:gap-5"
             onSubmit={handleCheckout}
@@ -276,17 +265,17 @@ export function CheckoutPaymentClient({
           >
             <Link
               href="/checkout"
-              className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+              className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-action-text hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
               ← Volver al checkout
             </Link>
 
             <header className="flex flex-col gap-1.5">
-              <h1 className="text-xl font-bold tracking-tight text-text sm:text-2xl">
-                Métodos de Pago
+              <h1 className="text-h1 font-bold tracking-tight text-text">
+                Métodos de pago
               </h1>
-              <p className="text-sm text-muted">
-                Seleccioná tu método de pago preferido
+              <p className="text-base text-muted">
+                Elige cómo quieres pagar tu pedido.
               </p>
             </header>
 
@@ -296,11 +285,11 @@ export function CheckoutPaymentClient({
               <div
                 role="alert"
                 data-testid="checkout-error"
-                className="rounded-2xl border border-surface bg-surface p-4 shadow-elevate-md"
+                className="rounded-lg border border-danger/40 bg-surface p-4 shadow-elevate-sm"
               >
-                <p className="text-sm font-semibold text-text">{errorCopy.title}</p>
+                <p className="text-base font-semibold text-danger">{errorCopy.title}</p>
                 {errorCopy.action ? (
-                  <p className="mt-1 text-sm text-muted">{errorCopy.action}</p>
+                  <p className="mt-1 text-sm text-text">{errorCopy.action}</p>
                 ) : null}
               </div>
             ) : null}
@@ -309,27 +298,27 @@ export function CheckoutPaymentClient({
               <div
                 role="alert"
                 data-testid="checkout-unavailable"
-                className="rounded-2xl border border-surface bg-surface p-4 shadow-elevate-md"
+                className="rounded-lg border border-warning/40 bg-surface p-4 shadow-elevate-sm"
               >
-                <p className="text-sm font-semibold text-text">
+                <p className="text-base font-semibold text-warning">
                   Un producto ya no está disponible
                 </p>
                 <p className="mt-1 text-sm text-muted">
-                  Volvé al carrito y quitá el producto para continuar.
+                  Vuelve al carrito y quita el producto para continuar.
                 </p>
               </div>
             ) : null}
 
             {isGuest ? (
-              <section className="rounded-2xl bg-surface p-3.5 shadow-elevate-md sm:p-4">
+              <section className="rounded-lg border border-white/10 bg-surface p-4 shadow-elevate-sm sm:p-5">
                 <label htmlFor={emailId} className="text-sm font-medium text-text">
-                  Email para recibir tu producto
-                  <span className="text-action-text" aria-hidden="true">
+                  Correo para recibir tu producto
+                  <span className="text-danger" aria-hidden="true">
                     {" "}
                     *
                   </span>
                 </label>
-                <p className="mt-1 text-xs text-muted">
+                <p className="mt-1 text-sm text-muted">
                   Ahí enviamos el producto y las credenciales de acceso.
                 </p>
                 <input
@@ -344,20 +333,20 @@ export function CheckoutPaymentClient({
                   onChange={(event) => setGuestEmail(event.target.value)}
                   onBlur={() => setEmailTouched(true)}
                   className={[
-                    "mt-3 min-h-11 w-full rounded-lg border bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted caret-action sm:text-sm",
-                    "transition-[border-color,filter] duration-150 ease-out",
+                    "mt-3 min-h-11 w-full rounded-md border bg-bg px-3 py-2 text-base text-text placeholder:text-muted caret-action sm:text-sm",
+                    "transition-[border-color] duration-150 ease-out motion-reduce:transition-none",
                     "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-                    showEmailError ? "border-danger" : "border-surface",
+                    showEmailError ? "border-danger" : "border-white/15",
                   ].join(" ")}
                 />
                 {showEmailError ? (
-                  <p id={emailErrorId} role="alert" className="mt-1.5 text-xs text-danger">
-                    Ingresá un correo con formato válido
+                  <p id={emailErrorId} role="alert" className="mt-1.5 text-sm text-danger">
+                    Ingresa un correo con formato válido
                   </p>
                 ) : null}
               </section>
             ) : (
-              <p className="rounded-2xl bg-surface p-3.5 text-sm text-text shadow-elevate-md sm:p-4">
+              <p className="rounded-lg border border-white/10 bg-surface p-4 text-sm text-text shadow-elevate-sm sm:p-5">
                 Comprando como{" "}
                 <span className="font-medium tabular-nums">{sessionEmail}</span>
               </p>
@@ -375,17 +364,17 @@ export function CheckoutPaymentClient({
               <div
                 role="status"
                 data-testid="checkout-no-payment-methods"
-                className="rounded-2xl bg-surface p-4 shadow-elevate-md"
+                className="rounded-lg border border-white/10 bg-surface p-4 shadow-elevate-sm"
               >
-                <p className="text-sm font-semibold text-text">
+                <p className="text-base font-semibold text-text">
                   No hay métodos de pago disponibles para esta moneda.
                 </p>
                 <p className="mt-1 text-sm text-muted">
-                  Volvé al carrito o escribinos a soporte para completar tu compra.
+                  Vuelve al carrito o escríbenos a soporte para completar tu compra.
                 </p>
                 <Link
                   href="/soporte"
-                  className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                  className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-text hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
                 >
                   Ir a soporte
                 </Link>
@@ -423,15 +412,15 @@ export function CheckoutPaymentClient({
 
             <CheckoutWarningBanner />
 
-            <button
+            <Button
               type="button"
               data-testid="checkout-pay-cta"
               disabled={!canSubmit}
               onClick={() => void handleCheckout()}
-              className={CTA_CLASS}
+              className="w-full"
             >
               {payLabel}
-            </button>
+            </Button>
 
             <CheckoutLegalNotice
               termsHref={termsHref}

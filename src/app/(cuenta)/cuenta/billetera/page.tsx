@@ -3,6 +3,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getPool } from "@/lib/db/pool";
 import { loadAccountWallet } from "@/lib/account/queries/account-wallet";
+import { Button, buttonClassName } from "@/components/ui/button";
+import { Panel } from "@/components/ui/surface";
+import { Skeleton } from "@/components/ui/skeleton";
 import { formatBobAmount } from "@/features/cuenta/lib/format-bob";
 import { getCuentaSession } from "@/features/cuenta/lib/current-session";
 
@@ -22,6 +25,7 @@ const ENTRY_TYPE_LABEL: Record<string, string> = {
 /**
  * `/cuenta/billetera` (AC-P7, enmienda 2): SOLO lectura. Sin recarga, sin
  * denominaciones, sin monto manual. `balance` es string formateado en servidor.
+ * El saldo es el dato grande de la vista (dirección de arte §4/§13).
  */
 export default function CuentaBilleteraPage({ searchParams }: BilleteraPageProps) {
   return (
@@ -44,41 +48,40 @@ async function BilleteraBody({ searchParams }: BilleteraPageProps) {
       className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10"
     >
       <header className="space-y-1">
-        <h1 className="text-2xl font-bold tracking-tight text-text sm:text-3xl">
-          Billetera
-        </h1>
+        <h1 className="text-h2 font-bold tracking-tight text-text">Billetera</h1>
         <p className="text-sm text-muted">Saldo y movimientos de tu cuenta.</p>
       </header>
 
-      <section className="rounded-xl bg-surface p-5 shadow-elevate-sm">
+      <Panel className="flex flex-col">
         <p className="text-sm text-muted">Saldo disponible</p>
-        <p data-testid="wallet-balance" className="mt-2 text-3xl font-semibold text-text">
+        <p
+          data-testid="wallet-balance"
+          className="mt-2 text-display font-bold tabular-nums leading-none tracking-tight text-text"
+        >
           {formatBobAmount(wallet.balance)}
         </p>
-      </section>
+      </Panel>
 
       <section aria-labelledby="wallet-ledger-heading" className="space-y-3">
-        <h2 id="wallet-ledger-heading" className="text-base font-semibold text-text">
+        <h2 id="wallet-ledger-heading" className="text-h3 font-semibold text-text">
           Movimientos
         </h2>
         {wallet.ledger.length === 0 ? (
-          <div
-            data-testid="wallet-ledger-empty"
-            className="rounded-xl bg-surface p-6 text-center"
-          >
-            <p className="text-sm font-semibold text-text">
-              Tu billetera todavía no tiene movimientos
-            </p>
-            <p className="mx-auto mt-1 max-w-md text-sm text-muted">
-              Acá verás los reembolsos y ajustes de tus compras. Podés pagar
-              directo con QR o Binance Pay y recibir reembolsos a este saldo.
-            </p>
-            <Link
-              href="/catalogo"
-              className="mt-4 inline-flex min-h-11 items-center justify-center rounded-lg bg-action px-4 text-sm font-semibold text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-            >
-              Explorar catálogo
-            </Link>
+          <div data-testid="wallet-ledger-empty">
+            <Panel className="flex flex-col items-start gap-3">
+              <div>
+                <p className="text-base font-semibold text-text">
+                  Tu billetera todavía no tiene movimientos
+                </p>
+                <p className="mt-1 max-w-md text-sm text-muted">
+                  Aquí verás los reembolsos y ajustes de tus compras. Puedes pagar
+                  directo con QR o Binance Pay y recibir reembolsos a este saldo.
+                </p>
+              </div>
+              <Button href="/catalogo" variant="primary" size="md">
+                Explorar catálogo
+              </Button>
+            </Panel>
           </div>
         ) : (
           <ul className="flex flex-col gap-2">
@@ -86,7 +89,7 @@ async function BilleteraBody({ searchParams }: BilleteraPageProps) {
               <li
                 key={entry.id}
                 data-testid="wallet-ledger-entry"
-                className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-surface p-4"
+                className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-white/10 bg-surface px-4 py-3"
               >
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-text">
@@ -98,10 +101,10 @@ async function BilleteraBody({ searchParams }: BilleteraPageProps) {
                   </p>
                 </div>
                 <div className="text-right">
-                  <p className="text-sm font-semibold text-text">
+                  <p className="text-sm font-semibold tabular-nums text-text">
                     {formatBobAmount(entry.amount)}
                   </p>
-                  <p className="text-xs text-muted">
+                  <p className="text-xs tabular-nums text-muted">
                     Saldo: {formatBobAmount(entry.balanceAfter)}
                   </p>
                 </div>
@@ -112,7 +115,7 @@ async function BilleteraBody({ searchParams }: BilleteraPageProps) {
         {wallet.nextCursor ? (
           <Link
             href={`/cuenta/billetera?cursor=${encodeURIComponent(wallet.nextCursor)}`}
-            className="inline-flex min-h-11 items-center justify-center rounded-lg border border-surface px-4 text-sm font-medium text-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className={buttonClassName("outline", "md", "self-center")}
           >
             Ver más
           </Link>
@@ -125,8 +128,9 @@ async function BilleteraBody({ searchParams }: BilleteraPageProps) {
 function WalletFallback() {
   return (
     <div className="mx-auto w-full max-w-4xl space-y-4 px-4 py-6 sm:px-6 sm:py-10">
-      <div className="h-8 w-40 rounded-md bg-surface" aria-hidden="true" />
-      <div className="h-28 w-full rounded-xl bg-surface" aria-hidden="true" />
+      <Skeleton className="h-8 w-40" />
+      <Skeleton className="h-36 w-full rounded-lg" />
+      <Skeleton className="h-24 w-full rounded-lg" />
     </div>
   );
 }

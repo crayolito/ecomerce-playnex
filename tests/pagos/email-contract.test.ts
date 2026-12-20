@@ -64,7 +64,7 @@ test("U6.1: evento registrado, default renderiza y override de plantilla es comp
     "admin@playnexstore.com",
     "00000000-0000-4000-8000-000000000000",
     "https://playnexstore.com/soporte",
-    "Si no reconocés este cambio",
+    "Si no reconoces este cambio",
   ]) {
     assert.ok(rendered.text.includes(fragment), `texto debe incluir ${fragment}`);
     assert.ok(rendered.html.includes(fragment), `html debe incluir ${fragment}`);

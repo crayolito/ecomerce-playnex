@@ -18,6 +18,7 @@ import { canonicalizeUnit } from "../../src/features/admin/domain/stock-canonica
 import {
   DEFAULT_MAX_ROWS,
   parseImportText,
+  parseCodePoolImportText,
   SINGLE_COLUMN_LABEL,
 } from "../../src/features/admin/domain/stock-import.ts";
 import { StockDomainError } from "../../src/features/admin/domain/errors.ts";
@@ -444,4 +445,26 @@ test("estado: motivo obligatorio y ≤ 500 (AC-INV-12)", () => {
   });
   assert.equal(overLimit.ok, false);
   if (!overLimit.ok) assert.equal(overLimit.code, "STOCK_VOID_REASON_REQUIRED");
+});
+
+
+test("code_pool: lote de códigos separados por coma descarta vacíos y cabecera", () => {
+  const batch = parseCodePoolImportText(" CÓD-1 , CÓD-2,, \n CÓD-3 ; CÓD-1\tCÓD-4 ");
+  assert.equal(batch.totalRows, 5);
+  assert.equal(batch.rejected.length, 0);
+  assert.deepEqual(
+    batch.rows.map((row) => row.payload.fields[0].value),
+    ["CÓD-1", "CÓD-2", "CÓD-3", "CÓD-1", "CÓD-4"],
+  );
+  const withHeader = parseCodePoolImportText("Código,LIC-1,LIC-2");
+  assert.deepEqual(
+    withHeader.rows.map((row) => row.payload.fields[0].value),
+    ["LIC-1", "LIC-2"],
+  );
+});
+
+test("code_pool: CSV de varias columnas sigue rechazándose por forma", () => {
+  const table = parseCodePoolImportText("Código,Extra\nLICENSE-1,EXTRA-SECRET\n");
+  assert.equal(table.totalRows, 1);
+  assert.equal(table.rows[0].payload.fields.length, 2);
 });

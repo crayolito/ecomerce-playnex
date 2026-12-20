@@ -40,7 +40,7 @@ export function CheckoutLegalNotice({
       <p className={className} data-testid="checkout-legal-notice-pending">
         Las condiciones de compra (Términos y condiciones y Política de
         privacidad) están en revisión y se publicarán antes de habilitar el
-        pago. Si tenés dudas, consultá con soporte.
+        pago. Si tienes dudas, consulta con soporte.
       </p>
     );
   }

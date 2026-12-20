@@ -70,13 +70,13 @@ export function assertPublicAppUrl(
   const normalized = normalizeAppUrl(raw);
   if (!normalized) {
     throw new Error(
-      `[app-url] NEXT_PUBLIC_APP_URL no es una URL absoluta http/https válida (valor: "${raw}"). Usá el dominio público, por ejemplo ${ENV_EXAMPLE}.`,
+      `[app-url] NEXT_PUBLIC_APP_URL no es una URL absoluta http/https válida (valor: "${raw}"). Usa el dominio público, por ejemplo ${ENV_EXAMPLE}.`,
     );
   }
 
   if (isProduction && isLoopback(new URL(normalized).hostname)) {
     throw new Error(
-      `[app-url] NEXT_PUBLIC_APP_URL apunta a localhost en producción (valor: "${raw}"): los links de los correos llegarían a ninguna parte. Usá el dominio público, por ejemplo ${ENV_EXAMPLE}.`,
+      `[app-url] NEXT_PUBLIC_APP_URL apunta a localhost en producción (valor: "${raw}"): los links de los correos llegarían a ninguna parte. Usa el dominio público, por ejemplo ${ENV_EXAMPLE}.`,
     );
   }
 

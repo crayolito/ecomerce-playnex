@@ -8,6 +8,11 @@ type VariantCardProps = {
   onSelect: (variantId: string) => void;
 };
 
+/**
+ * Paquete/variante (dirección de arte → §5 Selección): el elegido es bloque
+ * brand sólido con texto blanco; el resto, Card navegable con borde neutro.
+ * Precio grande tabular.
+ */
 export function VariantCard({
   variant,
   selected,
@@ -15,7 +20,6 @@ export function VariantCard({
 }: VariantCardProps) {
   const isOutOfStock = variant.stock === "out_of_stock";
   const price = variant.price;
-  // Sin precio resuelto no se puede elegir: el servidor es el único que fija el importe.
   const isUnselectable = isOutOfStock || price === null;
 
   const testId = isOutOfStock
@@ -29,50 +33,30 @@ export function VariantCard({
       type="button"
       data-testid={testId}
       data-variant-id={variant.id}
-      data-state={
-        isOutOfStock ? "out-of-stock" : selected ? "selected" : "default"
-      }
+      data-state={isOutOfStock ? "out-of-stock" : selected ? "selected" : "default"}
       disabled={isUnselectable}
       aria-pressed={selected && !isUnselectable}
       onClick={() => {
         if (!isUnselectable) onSelect(variant.id);
       }}
       className={[
-        "flex min-h-16 w-full flex-col items-start justify-center gap-1 rounded-xl border px-3 py-3 text-left transition-[filter,border-color,background-color,box-shadow,transform] duration-150 ease-out",
+        "flex min-h-20 w-full flex-col items-start justify-center gap-1 rounded-md border px-3 py-3 text-left transition-[border-color,background-color,filter] duration-150 ease-out motion-reduce:transition-none",
         "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
         isUnselectable
-          ? "cursor-not-allowed border-surface bg-surface/60 text-muted opacity-50"
+          ? "cursor-not-allowed border-white/10 bg-surface text-muted opacity-50"
           : selected
-            ? "elevate-interactive border-action bg-surface text-text shadow-elevate-sm"
-            : "elevate-interactive border-surface bg-surface text-text hover:brightness-125 active:brightness-90",
+            ? "border-brand bg-brand text-text"
+            : "border-white/15 bg-surface text-text hover:border-white/40",
       ].join(" ")}
     >
-      <span className="flex w-full items-center justify-between gap-2">
-        <span className="text-sm font-semibold">{variant.name}</span>
-        {selected && !isUnselectable ? (
-          <svg
-            viewBox="0 0 24 24"
-            width="16"
-            height="16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="shrink-0 text-action-text"
-            aria-hidden="true"
-          >
-            <path d="M5 12l5 5L20 7" />
-          </svg>
-        ) : null}
-      </span>
-
+      <span className="text-sm font-semibold leading-snug">{variant.name}</span>
       {isOutOfStock ? (
-        <span className="rounded bg-muted/20 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted">
-          Agotado
-        </span>
+        <span className="text-xs font-medium text-muted">Agotado</span>
       ) : price ? (
-        <span className="text-xs tabular-nums text-muted">
+        <span
+          data-testid="variant-price"
+          className="text-lg font-bold leading-none tabular-nums"
+        >
           {formatMoney(price.amount, price.currency)}
         </span>
       ) : (

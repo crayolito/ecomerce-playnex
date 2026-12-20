@@ -26,9 +26,9 @@ export function CheckoutOrderSummary({
   return (
     <section
       data-testid="checkout-order-summary"
-      className="rounded-2xl bg-surface p-3.5 shadow-elevate-md sm:p-4"
+      className="rounded-lg border border-white/10 bg-surface p-4 shadow-elevate-sm sm:p-5"
     >
-      <h2 className="text-base font-semibold text-text">Resumen del pedido</h2>
+      <h2 className="text-h3 font-semibold text-text">Resumen del pedido</h2>
       <dl className="mt-4 flex flex-col gap-2 text-sm">
         <div className="flex items-center justify-between gap-3">
           <dt className="text-muted">Subtotal ({productoLabel})</dt>
@@ -46,9 +46,9 @@ export function CheckoutOrderSummary({
           </div>
         ) : null}
 
-        <div className="flex items-center justify-between gap-3 border-t border-bg pt-2">
+        <div className="flex items-baseline justify-between gap-3 border-t border-white/10 pt-3">
           <dt className="font-semibold text-text">Total</dt>
-          <dd className="font-semibold tabular-nums text-text">
+          <dd className="text-price font-bold tabular-nums text-text">
             {formatCents(totalCentavos, currency)}
           </dd>
         </div>

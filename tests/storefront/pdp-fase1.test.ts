@@ -128,11 +128,11 @@ test("UI-012: campos del proveedor con labels humanos, ayuda, ejemplo y error es
   );
   assert.match(html, />ID de jugador/);
   assert.equal(/player_id\s*</.test(html), false);
-  assert.match(html, /Lo encontrás en tu perfil del juego/);
+  assert.match(html, /Lo encuentras en tu perfil del juego/);
   assert.match(html, /placeholder="Ej: 123456789"/);
   assert.match(html, /inputmode="numeric"/i);
   assert.match(html, /pattern="\[0-9\]\*"/);
-  assert.match(html, /Ingresá tu ID de jugador\./);
+  assert.match(html, /Ingresa tu ID de jugador\./);
   assert.match(html, /border-danger/);
   assert.match(html, /text-danger/);
   assert.equal(html.includes("border-action"), false);
@@ -167,7 +167,7 @@ test("UI-014: CTA del PDP y bottom bar muestran monto", () => {
       onFieldBlur: () => {},
     }),
   );
-  assert.match(html, /Agregar al carrito · BOB 25\.00/);
+  assert.match(html, /Agregar al carrito · Bs 25,00/);
   assert.equal(/>\s*Continuar\s*</.test(html), false);
 
   const bar = renderToHtml(
@@ -177,5 +177,5 @@ test("UI-014: CTA del PDP y bottom bar muestran monto", () => {
       onContinue: () => {},
     }),
   );
-  assert.match(bar, /Agregar al carrito · BOB 69\.25/);
+  assert.match(bar, /Agregar al carrito · Bs 69,25/);
 });

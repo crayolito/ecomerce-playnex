@@ -596,3 +596,23 @@ test("concurrencia: dos importaciones simultáneas dejan exactamente una unidad"
     await cleanup();
   }
 });
+
+test("code_pool: códigos separados por coma crean una unidad por código y descartan vacíos/duplicados", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const code = await seedVariant(c, "own_stock", "code_pool");
+    const result = await importStock(depsFor(c, admin), {
+      variantId: code.variantId,
+      text: "COD-1, COD-2,, COD-2 ,COD-3\n",
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    if (!result.ok) return;
+    assert.equal(result.data.total, 4);
+    assert.equal(result.data.valid, 3);
+    assert.equal(result.data.rejected, 1);
+    assert.equal(result.data.errors[0]?.reason, "DUPLICATE");
+    assert.equal(await unitCount(c, code.variantId), 3);
+    assert.doesNotMatch(JSON.stringify(result), /COD-1|COD-2|COD-3/);
+  });
+});

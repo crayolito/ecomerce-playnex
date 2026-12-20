@@ -13,11 +13,11 @@ import {
 } from "../../src/lib/currency/money.ts";
 
 test("BOB y USD se formatean con su moneda, nunca con un default", () => {
-  assert.equal(formatMoney("25.50", "BOB"), "BOB 25.50");
-  assert.equal(formatMoney("25.5", "BOB"), "BOB 25.50");
-  assert.equal(formatMoney("25", "USD"), "USD 25.00");
-  assert.equal(formatCents(1347, "BOB"), "BOB 13.47");
-  assert.equal(formatCents(0, "USD"), "USD 0.00");
+  assert.equal(formatMoney("25.50", "BOB"), "Bs 25,50");
+  assert.equal(formatMoney("25.5", "BOB"), "Bs 25,50");
+  assert.equal(formatMoney("25", "USD"), "USD 25,00");
+  assert.equal(formatCents(1347, "BOB"), "Bs 13,47");
+  assert.equal(formatCents(0, "USD"), "USD 0,00");
 });
 
 test("centavos ↔ monto decimal son inversos", () => {

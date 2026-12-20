@@ -38,22 +38,32 @@ export function PaymentMethodCard({
       onClick={() => onSelect(method.id)}
       onKeyDown={onKeyDown}
       className={[
-        "flex min-h-16 w-full items-center gap-3 rounded-xl border px-3 py-3 text-left transition-[filter,border-color,background-color,box-shadow,transform] duration-150 ease-out",
+        "flex min-h-16 w-full items-center gap-3 rounded-md border px-3 py-3 text-left transition-[border-color,background-color] duration-150 ease-out motion-reduce:transition-none",
         "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
         selected
-          ? "elevate-interactive border-action bg-surface text-text shadow-elevate-sm"
-          : "elevate-interactive border-surface bg-surface text-text hover:brightness-125 active:brightness-90",
+          ? "border-brand bg-brand text-text"
+          : "border-white/15 bg-surface text-text hover:border-white/35",
       ].join(" ")}
     >
-      <span className="flex h-10 w-14 shrink-0 items-center justify-center overflow-hidden rounded-md bg-bg">
-        <MethodIcon method={method} />
+      <span
+        className={[
+          "flex h-10 w-14 shrink-0 items-center justify-center overflow-hidden rounded-sm",
+          selected ? "bg-brand text-text" : "bg-bg text-muted",
+        ].join(" ")}
+      >
+        <MethodIcon method={method} selected={selected} />
       </span>
 
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-semibold text-text">
           {method.name}
         </span>
-        <span className="mt-0.5 block text-xs text-muted">
+        <span
+          className={[
+            "mt-0.5 block text-sm",
+            selected ? "text-text/85" : "text-muted",
+          ].join(" ")}
+        >
           {method.description}
         </span>
       </span>
@@ -65,10 +75,10 @@ export function PaymentMethodCard({
           height="16"
           fill="none"
           stroke="currentColor"
-          strokeWidth="2"
+          strokeWidth="1.75"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className="shrink-0 text-action-text"
+          className="shrink-0 text-text"
           aria-hidden="true"
         >
           <path d="M5 12l5 5L20 7" />
@@ -78,18 +88,24 @@ export function PaymentMethodCard({
   );
 }
 
-function MethodIcon({ method }: { method: CheckoutPaymentMethod }) {
+function MethodIcon({
+  method,
+  selected,
+}: {
+  method: CheckoutPaymentMethod;
+  selected: boolean;
+}) {
   const { icon } = method;
 
   if (icon.kind === "stroke") {
-    if (icon.name === "binance") return <BinanceStrokeIcon />;
-    if (icon.name === "qr") return <QrStrokeIcon />;
-    return <WalletStrokeIcon />;
+    if (icon.name === "binance") return <BinanceStrokeIcon selected={selected} />;
+    if (icon.name === "qr") return <QrStrokeIcon selected={selected} />;
+    return <WalletStrokeIcon selected={selected} />;
   }
-  return <QrStrokeIcon />;
+  return <QrStrokeIcon selected={selected} />;
 }
 
-function BinanceStrokeIcon() {
+function BinanceStrokeIcon({ selected }: { selected: boolean }) {
   return (
     <svg
       width="28"
@@ -100,7 +116,7 @@ function BinanceStrokeIcon() {
       strokeWidth="1.75"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="text-muted"
+      className={selected ? "text-text" : "text-muted"}
       aria-hidden="true"
     >
       <path d="M12 3l3 3-3 3-3-3 3-3z" />
@@ -112,7 +128,7 @@ function BinanceStrokeIcon() {
   );
 }
 
-function QrStrokeIcon() {
+function QrStrokeIcon({ selected }: { selected: boolean }) {
   return (
     <svg
       width="28"
@@ -123,7 +139,7 @@ function QrStrokeIcon() {
       strokeWidth="1.75"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="text-muted"
+      className={selected ? "text-text" : "text-muted"}
       aria-hidden="true"
     >
       <rect x="3" y="3" width="7" height="7" rx="1" />
@@ -135,7 +151,7 @@ function QrStrokeIcon() {
   );
 }
 
-function WalletStrokeIcon() {
+function WalletStrokeIcon({ selected }: { selected: boolean }) {
   return (
     <svg
       width="28"
@@ -146,7 +162,7 @@ function WalletStrokeIcon() {
       strokeWidth="1.75"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="text-muted"
+      className={selected ? "text-text" : "text-muted"}
       aria-hidden="true"
     >
       <rect x="3" y="6" width="18" height="13" rx="2" />

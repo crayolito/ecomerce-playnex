@@ -3,7 +3,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { Product } from "../../../../data/product-detail.types";
 import { SanitizedHtml } from "../../content-pages/components/sanitized-html";
-import { normalizeLegacyDescriptionText } from "../lib/legacy-description";
+import { cleanDescriptionForRender, normalizeLegacyDescriptionText } from "../lib/legacy-description";
 
 type ProductInfoTab = "description" | "how" | "terms";
 
@@ -60,7 +60,7 @@ export function ProductInfo({ product }: ProductInfoProps) {
       : visibleTab === "how"
         ? product.howItWorks
         : product.terms;
-  const panelText = normalizeLegacyDescriptionText(rawPanelText);
+  const panelText = cleanDescriptionForRender(rawPanelText);
 
   function selectTab(index: number) {
     const next = tabs[index];
@@ -92,7 +92,7 @@ export function ProductInfo({ product }: ProductInfoProps) {
       <div
         role="tablist"
         aria-label="Información del producto"
-        className="flex flex-wrap gap-2 border-b border-surface"
+        className="flex flex-wrap gap-2 border-b border-white/10"
       >
         {tabs.map((tab, index) => {
           const isActive = visibleTab === tab.id;
@@ -115,7 +115,7 @@ export function ProductInfo({ product }: ProductInfoProps) {
                 "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
                 isActive
                   ? "border-b-2 border-action text-text"
-                  : "text-muted hover:brightness-125 active:brightness-90",
+                  : "text-muted hover:text-text",
               ].join(" ")}
             >
               {tabLabel(tab)}
@@ -134,7 +134,7 @@ export function ProductInfo({ product }: ProductInfoProps) {
             aria-labelledby={`tab-${tab.id}`}
             hidden={!isActive}
             tabIndex={0}
-            className="text-sm leading-relaxed text-muted"
+            className="max-w-[65ch] text-base leading-relaxed text-muted"
           >
             {isActive ? (
               activeTab === "description" && product.descriptionHtml ? (

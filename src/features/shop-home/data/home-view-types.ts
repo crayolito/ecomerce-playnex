@@ -46,6 +46,10 @@ export type ResolvedPromoProduct = {
   imageHeight: number;
   isAvailable: boolean;
   variantIds: string[];
+  /** Fecha ISO de creación (badge «Nueva»). Opcional para mocks/tests. */
+  createdAt?: string | null;
+  /** Unidades vendidas en pedidos pagados de los últimos 30 días (ranking de badges). */
+  sales30d?: number;
 };
 
 export type ResolvedDisplayPrice =
@@ -60,6 +64,8 @@ export type ResolvedDisplayPrice =
 export type ResolvedPromoItem = {
   id: string;
   ribbon: string | null;
+  /** Badge automático (S3) cuando no hay ribbon manual. */
+  badge?: string | null;
   product: ResolvedPromoProduct;
   displayPrice: ResolvedDisplayPrice;
 };
@@ -151,12 +157,18 @@ export type ResolvedShopHeader = {
   };
 };
 
+export type ResolvedFooterPaymentMethod = {
+  code: string;
+  name: string;
+};
+
 export type ResolvedShopFooter = {
   logo: ResolvedImage;
   description: string;
   groups: ResolvedFooterGroup[];
   socials: ResolvedFooterSocial[];
   copyright: string;
+  paymentMethods: ResolvedFooterPaymentMethod[];
 };
 
 export type HomeViewWarning = {
@@ -169,11 +181,41 @@ export type HomeViewWarning = {
   path: string;
 };
 
+export type ResolvedCategoryTile = {
+  id: string;
+  label: string;
+  href: string;
+  /** Arte real de portada de un producto de la categoría; `null` usa ícono del set. */
+  imageSrc: string | null;
+  imageAlt: string;
+  productCount: number;
+  /** Ícono del set cuando no hay arte (los tiles no quedan vacíos). */
+  icon: CategoryIconId;
+};
+
+export type ResolvedHeroGameTile = {
+  id: string;
+  name: string;
+  href: string;
+  imageSrc: string;
+  imageAlt: string;
+};
+
+export type ResolvedHomeFacts = {
+  /** Minutos tras los cuales se alerta un pedido manual sin entregar (`store_settings`). */
+  manualAlertMinutes: number | null;
+  supportWhatsapp: string | null;
+  supportEmail: string | null;
+};
+
 export type HomeViewData = {
   /** Versión publicada leída; `null` cuando se usó el fallback por defecto. */
   sourceVersion: number | null;
   currentYear: number;
   sections: ResolvedHomeSection[];
+  categories?: ResolvedCategoryTile[];
+  heroGames?: ResolvedHeroGameTile[];
+  facts?: ResolvedHomeFacts;
   chrome: {
     header: ResolvedShopHeader;
     footer: ResolvedShopFooter;

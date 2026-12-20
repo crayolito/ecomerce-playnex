@@ -39,7 +39,7 @@ test("U-21 estático: drawer usa HtmlEditor, aviso legacy, sin textarea de descr
   assert.match(DRAWER, /import \{ HtmlEditor \} from "\.\/html-editor"/);
   assert.match(DRAWER, /<HtmlEditor/);
   assert.match(DRAWER, /PRODUCT_DESCRIPTION_HTML_MAX_BYTES/);
-  assert.match(DRAWER, /La descripción actual es texto plano; al guardar se convertirá a HTML sanitizado/);
+  assert.match(DRAWER, /La descripción actual es texto simple; al guardar se mostrará con el formato del editor\./);
   assert.match(DRAWER, /descriptionHtml: row\.descriptionHtml/);
   assert.doesNotMatch(DRAWER, /<textarea[\s\S]{0,200}Descripción/);
   assert.doesNotMatch(DRAWER, /import "server-only"/);

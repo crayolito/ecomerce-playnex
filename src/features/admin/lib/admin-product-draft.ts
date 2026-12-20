@@ -32,11 +32,22 @@ export type InputSchemaFieldInput = {
 export type SlotKey = keyof VariantRowDTO["slots"];
 
 export const SLOT_KEYS: { key: SlotKey; label: string }[] = [
-  { key: "clientBob", label: "Cliente BOB" },
-  { key: "clientUsd", label: "Cliente USD" },
-  { key: "resellerBob", label: "Revendedor BOB" },
-  { key: "resellerUsd", label: "Revendedor USD" },
+  { key: "clientBob", label: "Bolivia (BOB) — Cliente" },
+  { key: "clientUsd", label: "Internacional (USD) — Cliente" },
+  { key: "resellerBob", label: "Bolivia (BOB) — Revendedor" },
+  { key: "resellerUsd", label: "Internacional (USD) — Revendedor" },
 ];
+
+export const INPUT_FIELD_TYPES: ReadonlyArray<{ value: InputFieldType; label: string }> = [
+  { value: "text", label: "Texto" },
+  { value: "number", label: "Número" },
+  { value: "email", label: "Email" },
+  { value: "textarea", label: "Texto largo" },
+];
+
+export function inputFieldTypeLabel(type: InputFieldType): string {
+  return INPUT_FIELD_TYPES.find((option) => option.value === type)?.label ?? "Texto";
+}
 
 export type SlotDraft = { mode: "none" | "manual" | "derived"; amount: string; marginPct: string };
 

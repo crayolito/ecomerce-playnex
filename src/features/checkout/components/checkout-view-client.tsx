@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo } from "react";
 import type { PaymentMethod } from "../../../../data/shop-home.types";
 import type { StoreCurrency } from "@/lib/currency/store-currency";
+import { Button, buttonClassName } from "@/components/ui/button";
 import { CartItem } from "@/features/cart-view/components/cart-item";
 import { EmptyCart } from "@/features/cart-view/components/empty-cart";
 import { ProductTile } from "@/features/cart-view/components/product-tile";
@@ -35,9 +36,6 @@ type CheckoutViewClientProps = {
   privacyHref: string | null;
   googleAvailable: boolean;
 };
-
-const CTA_CLASS =
-  "inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100";
 
 /**
  * `/checkout` real: ítems del store del carrito + total del servidor (`quote`).
@@ -112,19 +110,10 @@ export function CheckoutViewClient({
   return (
     <div
       data-testid="checkout-view"
-      className="relative mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 sm:py-8"
+      className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 sm:py-8"
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-36"
-        style={{
-          backgroundImage:
-            "radial-gradient(ellipse 75% 90% at 10% 0%, color-mix(in srgb, var(--color-brand) 30%, transparent), transparent 70%), radial-gradient(ellipse 50% 70% at 95% 10%, color-mix(in srgb, var(--color-action) 18%, transparent), transparent 65%)",
-        }}
-      />
-
-      <header className="relative z-10 flex flex-col gap-2">
-        <h1 className="text-xl font-bold tracking-tight text-text sm:text-2xl">
+      <header className="flex flex-col gap-3">
+        <h1 className="text-h1 font-bold tracking-tight text-text">
           Checkout
         </h1>
         <CheckoutStepper current={1} />
@@ -132,24 +121,24 @@ export function CheckoutViewClient({
           <p className="text-sm text-muted">{countLabel}</p>
           <Link
             href="/carrito"
-            className="inline-flex min-h-11 items-center text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="inline-flex min-h-11 items-center text-sm font-medium text-action-text hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             ← Volver al carrito
           </Link>
         </div>
       </header>
 
-      <div className="relative z-10 grid grid-cols-1 gap-5 lg:grid-cols-[1fr_380px] lg:gap-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-8">
         <div className="flex flex-col gap-3 sm:gap-4">
           {errorCopy ? (
             <div
               role="alert"
               data-testid="checkout-quote-error"
-              className="rounded-2xl border border-surface bg-surface p-4 shadow-elevate-md"
+              className="rounded-lg border border-danger/40 bg-surface p-4 shadow-elevate-sm"
             >
-              <p className="text-sm font-semibold text-text">{errorCopy.title}</p>
+              <p className="text-base font-semibold text-danger">{errorCopy.title}</p>
               {errorCopy.action ? (
-                <p className="mt-1 text-sm text-muted">{errorCopy.action}</p>
+                <p className="mt-1 text-sm text-text">{errorCopy.action}</p>
               ) : null}
             </div>
           ) : null}
@@ -174,7 +163,7 @@ export function CheckoutViewClient({
                 return (
                   <li key={key}>
                     <div
-                      className="h-36 animate-pulse rounded-2xl bg-surface"
+                      className="h-36 animate-pulse rounded-lg bg-surface motion-reduce:animate-none"
                       aria-hidden="true"
                     />
                   </li>
@@ -217,24 +206,24 @@ export function CheckoutViewClient({
 
           <CheckoutWarningBanner />
 
-          <button
+          <Button
             type="button"
             data-testid="checkout-pay-cta"
             disabled={!canPay}
             onClick={() => router.push("/checkout/pago")}
-            className={CTA_CLASS}
+            className="w-full"
           >
             Ir al pago · {formatCents(subtotalCentavos, currency)}
-          </button>
+          </Button>
         </aside>
       </div>
 
-      <div className="relative z-10 -mx-4 sm:-mx-6">
+      <div className="-mx-4 sm:-mx-6">
         <PaymentMethods label={paymentMethodsLabel} methods={paymentMethods} />
         <CheckoutLegalNotice
           termsHref={termsHref}
           privacyHref={privacyHref}
-          className="mx-auto max-w-6xl px-4 pb-8 text-xs text-muted sm:px-6"
+          className="mx-auto max-w-6xl px-4 pb-8 text-sm text-muted sm:px-6"
         />
       </div>
     </div>
@@ -254,27 +243,31 @@ function UnavailableLine({
   return (
     <article
       data-testid="checkout-item-unavailable"
-      className="relative flex flex-col gap-4 rounded-2xl border border-surface bg-surface p-4 opacity-60 sm:flex-row sm:gap-5"
+      className="flex flex-col gap-4 rounded-lg border border-white/10 bg-surface p-4 opacity-60 sm:flex-row sm:gap-5"
     >
-      <ProductTile src={line.display.imageUrl} alt={line.display.productTitle} />
+      <ProductTile
+        src={line.display.imageUrl}
+        alt={line.display.productTitle}
+        name={line.display.productTitle}
+      />
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-semibold text-text">
               {line.display.productTitle}
             </h2>
-            <span className="rounded-md border border-surface bg-bg px-2 py-0.5 text-xs font-medium text-muted">
+            <span className="rounded-sm border border-white/15 bg-bg px-2 py-0.5 text-xs font-medium text-muted">
               Ya no disponible
             </span>
           </div>
           <p className="text-sm text-muted">{line.display.variantName}</p>
           <p className="text-sm text-muted">{copy.title}</p>
-          {copy.action ? <p className="text-xs text-muted">{copy.action}</p> : null}
+          {copy.action ? <p className="text-sm text-muted">{copy.action}</p> : null}
         </div>
         <button
           type="button"
           onClick={onRemove}
-          className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          className={buttonClassName("outline", "sm")}
         >
           Quitar del carrito
         </button>
@@ -291,12 +284,12 @@ function CheckoutSkeleton() {
       aria-live="polite"
     >
       <div className="h-8 w-48 rounded-md bg-surface" />
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_380px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex flex-col gap-4">
-          <div className="h-36 rounded-2xl bg-surface" />
-          <div className="h-36 rounded-2xl bg-surface" />
+          <div className="h-36 rounded-lg bg-surface" />
+          <div className="h-36 rounded-lg bg-surface" />
         </div>
-        <div className="h-64 rounded-2xl bg-surface" />
+        <div className="h-64 rounded-lg bg-surface" />
       </div>
     </div>
   );

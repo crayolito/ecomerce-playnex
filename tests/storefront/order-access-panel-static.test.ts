@@ -15,11 +15,11 @@ test("panel y QR no muestran mensaje genérico para ORDER_NOT_PAYABLE", () => {
   const panel = read("src/features/checkout/components/order-access-panel.tsx");
   const view = read("src/features/checkout/components/qr-payment-view.tsx");
   assert.equal(
-    panel.includes("No pudimos reintentar el pago. Probá de nuevo en unos segundos."),
+    panel.includes("No pudimos reintentar el pago. Prueba de nuevo en unos segundos."),
     false,
   );
   assert.equal(
-    view.includes("No pudimos reintentar el pago. Probá de nuevo en unos segundos."),
+    view.includes("No pudimos reintentar el pago. Prueba de nuevo en unos segundos."),
     false,
   );
   assert.match(panel, /checkoutErrorCopy\(retryError\)/);

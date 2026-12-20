@@ -39,20 +39,20 @@ const TOOLBAR_BUTTON_CLASS =
   "inline-flex min-h-9 items-center justify-center rounded-md border border-surface bg-bg px-2.5 text-xs font-medium text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-50";
 
 const TOOLBAR: ReadonlyArray<{ action: EditorToolbarAction; label: string }> = [
-  { action: "h2", label: "h2" },
-  { action: "p", label: "p" },
-  { action: "b", label: "b" },
-  { action: "i", label: "i" },
-  { action: "ul", label: "ul" },
-  { action: "ol", label: "ol" },
-  { action: "a", label: "a" },
-  { action: "blockquote", label: "blockquote" },
-  { action: "code", label: "code/pre" },
-  { action: "table", label: "table" },
-  { action: "hr", label: "hr" },
+  { action: "h2", label: "Título" },
+  { action: "p", label: "Párrafo" },
+  { action: "b", label: "Negrita" },
+  { action: "i", label: "Cursiva" },
+  { action: "ul", label: "Lista" },
+  { action: "ol", label: "Lista numerada" },
+  { action: "a", label: "Enlace" },
+  { action: "blockquote", label: "Cita" },
+  { action: "code", label: "Código" },
+  { action: "table", label: "Tabla" },
+  { action: "hr", label: "Separador" },
 ];
 
-/** Editor HTML reutilizable (admin páginas y drawer de producto). No sanitiza. */
+/** Editor de contenido reutilizable (admin páginas y productos). El servidor valida al guardar. */
 export function HtmlEditor({
   value,
   onChange,
@@ -102,7 +102,7 @@ export function HtmlEditor({
     setError(null);
     const trimmed = imageUrl.trim();
     if (!isHttpsImageUrl(trimmed)) {
-      setError("Solo se permiten URLs de imagen https:// (no http, data ni javascript).");
+      setError("Ingresá una dirección de imagen que empiece con https://.");
       return;
     }
     insertMarkup(imageMarkup(trimmed, imageAlt.trim()));
@@ -177,14 +177,14 @@ export function HtmlEditor({
         </label>
         <p
           data-testid="html-editor-bytes"
-          className={`text-xs tabular-nums ${overLimit ? "text-danger" : "text-muted"}`}
+          className={`text-xs ${overLimit ? "text-danger" : "text-muted"}`}
           aria-live="polite"
         >
-          {bytes} / {maxBytes} bytes UTF-8
+          {overLimit ? "El contenido es demasiado largo" : "Extensión dentro del límite"}
         </p>
       </div>
 
-      <div role="toolbar" aria-label="Formato HTML" className="flex flex-wrap gap-1.5">
+      <div role="toolbar" aria-label="Formato del contenido" className="flex flex-wrap gap-1.5">
         {TOOLBAR.map((item) => (
           <button
             key={item.action}
@@ -228,7 +228,7 @@ export function HtmlEditor({
       {urlPanel ? (
         <div className="flex flex-col gap-2 rounded-lg border border-surface bg-surface/40 p-3 sm:flex-row sm:items-end">
           <label className="flex flex-1 flex-col gap-1 text-xs font-medium text-text">
-            URL https de la imagen
+            Dirección de la imagen (https)
             <input
               type="url"
               className={ADMIN_INPUT_CLASS}
@@ -261,7 +261,7 @@ export function HtmlEditor({
       ) : null}
       {overLimit ? (
         <p role="alert" className="text-sm text-danger">
-          El HTML supera el máximo de {maxBytes} bytes UTF-8.
+          El contenido es demasiado largo. Quitá texto o imágenes hasta que entre en el límite.
         </p>
       ) : null}
 
@@ -276,7 +276,7 @@ export function HtmlEditor({
         onChange={(event) => onChange(event.target.value)}
       />
       <p id={`${fieldId}-hint`} className="text-xs text-muted">
-        El contenido se sanitiza en el servidor al guardar. El contador mide bytes UTF-8.
+        Podés dar formato con los botones de arriba. Los cambios se aplican al guardar.
       </p>
     </div>
   );

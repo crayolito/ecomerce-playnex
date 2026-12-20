@@ -41,19 +41,19 @@ const COPY_BY_STATUS: Record<OrderStatus, OrderStatusCopy> = {
   },
   completed: {
     title: "Pedido completado",
-    description: "Tu pedido está completo. Revisá la entrega más abajo.",
+    description: "Tu pedido está completo. Revisa la entrega más abajo.",
     tone: "success",
   },
   expired: {
     title: "El pago expiró",
     description:
-      "Venció el tiempo para pagar y el pedido no se cobró. Podés volver a comprar los productos desde esta pantalla.",
+      "Venció el tiempo para pagar y el pedido no se cobró. Puedes volver a comprar los productos desde esta pantalla.",
     tone: "danger",
   },
   cancelled: {
     title: "Pedido cancelado",
     description:
-      "Este pedido fue cancelado. Si tenés dudas, escribinos desde el detalle del pedido.",
+      "Este pedido fue cancelado. Si tienes dudas, escríbenos desde el detalle del pedido.",
     tone: "danger",
   },
 };
@@ -61,7 +61,7 @@ const COPY_BY_STATUS: Record<OrderStatus, OrderStatusCopy> = {
 export const UNKNOWN_ORDER_STATUS_COPY: OrderStatusCopy = {
   title: "Estado no disponible",
   description:
-    "No pudimos identificar el estado del pedido. Actualizá la página en unos segundos.",
+    "No pudimos identificar el estado del pedido. Actualiza la página en unos segundos.",
   tone: "neutral",
 };
 

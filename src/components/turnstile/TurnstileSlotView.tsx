@@ -15,7 +15,7 @@ export type TurnstileSlotViewProps = {
 };
 
 const UNAVAILABLE_COPY =
-  "La verificación anti-bot no está disponible. Intentá de nuevo más tarde.";
+  "La verificación anti-bot no está disponible. Intenta de nuevo más tarde.";
 
 export function TurnstileSlotView({
   siteKey,

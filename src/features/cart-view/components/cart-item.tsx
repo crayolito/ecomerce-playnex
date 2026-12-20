@@ -45,7 +45,7 @@ export function CartItem(props: CartItemProps) {
     <article
       data-testid={isOos ? "cart-item-oos" : "cart-item"}
       className={[
-        "elevate-interactive relative flex flex-col gap-4 rounded-2xl border border-surface bg-surface p-4 sm:flex-row sm:gap-5",
+        "relative flex flex-col gap-4 rounded-lg border border-white/10 bg-surface p-4 shadow-elevate-sm sm:flex-row sm:gap-5",
         isOos ? "opacity-60" : "",
       ].join(" ")}
     >
@@ -63,7 +63,7 @@ export function CartItem(props: CartItemProps) {
         </button>
       ) : null}
 
-      <ProductTile src={item.imagenUrl} alt={item.nombre} />
+      <ProductTile src={item.imagenUrl} alt={item.nombre} name={item.nombre} />
 
       <div
         className={[
@@ -75,12 +75,12 @@ export function CartItem(props: CartItemProps) {
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-semibold text-text">{item.nombre}</h2>
             {isOos ? (
-              <span className="rounded-md border border-surface bg-bg px-2 py-0.5 text-xs font-medium text-muted">
+              <span className="rounded-sm border border-white/15 bg-bg px-2 py-0.5 text-xs font-medium text-muted">
                 Ya no disponible
               </span>
             ) : null}
             {item.entregaInstantanea ? (
-              <span className="rounded-md border border-surface bg-bg px-2 py-0.5 text-xs font-medium text-action-text">
+              <span className="rounded-sm border border-white/15 bg-bg px-2 py-0.5 text-xs font-medium text-text">
                 Entrega instantánea
               </span>
             ) : null}
@@ -134,10 +134,10 @@ export function CartItem(props: CartItemProps) {
           )}
 
           <div className="flex flex-col items-end gap-0.5">
-            <p className="text-xs text-muted tabular-nums">
+            <p className="text-caption text-muted tabular-nums">
               {formatCents(item.precioUnitarioCentavos, currency)} × {item.cantidad}
             </p>
-            <p className="text-sm font-semibold tabular-nums text-text">
+            <p className="text-h3 font-bold tabular-nums text-text">
               {formatCents(lineTotal, currency)}
             </p>
           </div>
@@ -169,7 +169,7 @@ function CompactQuantityStepper({
       </span>
       <div
         className={[
-          "inline-flex items-center gap-1 rounded-lg bg-bg p-1",
+          "inline-flex items-center gap-1 rounded-md border border-white/15 bg-bg p-1",
           disabled ? "opacity-40" : "",
         ].join(" ")}
         role="group"

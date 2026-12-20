@@ -73,9 +73,9 @@ function QrFallback() {
       aria-live="polite"
     >
       <div className="h-8 w-64 rounded-md bg-surface" />
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_380px]">
-        <div className="h-72 rounded-2xl bg-surface" />
-        <div className="h-48 rounded-2xl bg-surface" />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="h-72 rounded-lg bg-surface" />
+        <div className="h-48 rounded-lg bg-surface" />
       </div>
     </div>
   );

@@ -2,12 +2,8 @@
  * Tipos de mocks tipados para pantallas auth (UI estática, sin runtime de sesión).
  */
 
-/** Íconos del MarketingPanel — el SVG vive en el componente; acá solo el id. */
-export type MarketingSlideIconId = "savings" | "instant_topup" | "history";
-
-export type MarketingSlide = {
-  id: string;
-  iconId: MarketingSlideIconId;
+/** Mensaje fijo del panel de marca en login/registro (sin carrusel). */
+export type AuthMarketingMessage = {
   title: string;
   subtitle: string;
 };
@@ -36,13 +32,11 @@ export type AuthUiForceFlags = {
 };
 
 export type AuthPagesMocks = {
-  slides: MarketingSlide[];
+  marketing: AuthMarketingMessage;
   countries: CountryOption[];
   /** Código ISO del país default del PhoneInput */
   defaultCountryCode: string;
   forceFlags: AuthUiForceFlags;
-  /** Intervalo de autoplay del MarketingPanel (ms); rango Must 3000–4000 */
-  marketingAutoplayMs: number;
 };
 
 export type AuthUiPreviewState = {

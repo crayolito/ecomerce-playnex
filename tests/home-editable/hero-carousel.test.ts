@@ -24,6 +24,29 @@ function slide(overrides: Partial<ResolvedHeroSlide> = {}): ResolvedHeroSlide {
   };
 }
 
+test("S1 carrusel protagonista: sin banda brand aunque reciba games", () => {
+  const html = renderToHtml(
+    React.createElement(HeroCarousel, {
+      slides: [slide({ id: "a", alt: "Slide real" })],
+      autoplay: true,
+      games: [
+        {
+          id: "g1",
+          name: "Free Fire",
+          href: "/productos/free-fire",
+          imageSrc: "/placeholders/product-game.svg",
+          imageAlt: "Free Fire",
+        },
+      ],
+    } as Record<string, unknown>),
+  );
+  assert.match(html, /data-testid="hero-carousel"/);
+  assert.match(html, /alt="Slide real"/);
+  assert.equal(html.includes('data-testid="hero-band"'), false);
+  assert.equal(html.includes("hero-games"), false);
+  assert.equal(html.includes("Gift cards y recargas para tus juegos favoritos"), false);
+});
+
 test("T-12 carrusel: 0 activos no renderiza; 1 activo sin controles; inactivos excluidos", () => {
   const none = renderToHtml(
     React.createElement(HeroCarousel, {

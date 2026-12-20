@@ -5,80 +5,71 @@ type ProductHeroProps = {
   product: Product;
 };
 
-/** Desktop: 144px (rango 120–160 del brief). Mobile: 96px. */
-const TILE_DESKTOP_PX = 144;
+const LOGO_SRC = "/brand/logo.jpeg";
 
-/** Elevación lg del sistema (tokens en globals.css). */
-const TILE_SHADOW = "shadow-elevate-lg";
+function usableArt(src: string | null | undefined): src is string {
+  if (!src) return false;
+  const trimmed = src.trim();
+  return trimmed !== "" && trimmed !== LOGO_SRC;
+}
 
-function ProductTile({ src, alt }: { src: string; alt: string }) {
+function ProductCover({ product }: { product: Product }) {
+  const src = product.imageSrc;
+  const alt = product.imageAlt || product.name;
+  const art = usableArt(src);
+
   return (
     <div
-      data-testid="product-tile"
+      data-testid="product-cover"
+      data-has-art={art ? "true" : "false"}
       className={[
-        "h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-surface ring-1 ring-surface sm:h-36 sm:w-36",
-        TILE_SHADOW,
+        "relative mx-auto w-full aspect-[4/5] max-w-md overflow-hidden rounded-lg",
+        art ? "bg-bg" : "bg-brand",
       ].join(" ")}
     >
-      <Image
-        src={src}
-        alt={alt}
-        width={TILE_DESKTOP_PX}
-        height={TILE_DESKTOP_PX}
-        unoptimized
-        className="h-full w-full object-cover"
-      />
+      {art ? (
+        <Image
+          src={src}
+          alt={alt}
+          width={product.imageWidth || 800}
+          height={product.imageHeight || 1000}
+          priority
+          unoptimized
+          sizes="(max-width: 1024px) 100vw, 420px"
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <span
+          data-testid="product-cover-fallback"
+          className="flex h-full w-full items-center justify-center p-6 text-center text-3xl font-bold leading-tight tracking-tight text-text sm:text-4xl"
+        >
+          {product.name}
+        </span>
+      )}
     </div>
   );
 }
 
 /**
- * Dos capas en un solo bloque:
- * 1) Fondo panorámico (~3:1) + gradiente oscuro abajo→arriba.
- * 2) Overlay inferior: ProductTile (izq) + categoría/título (derecha, flex-1).
- * min-height acompaña al tile (96px mobile / 144px sm+) para que no desborde.
+ * Portada del PDP (dirección de arte → §3): arte real del juego en 4:5 a sangre
+ * o fallback brand con el nombre grande. Sin logo estirado, sin marca de agua,
+ * sin gradientes. El nombre del juego es lo más grande de la vista; la
+ * categoría es metadato en oración (sin mayúsculas forzadas).
  */
 export function ProductHero({ product }: ProductHeroProps) {
-  const tileSrc = product.tileSrc ?? product.imageSrc;
-  const tileAlt = product.tileAlt ?? product.imageAlt;
-
   return (
-    <header className="relative w-full bg-bg" data-testid="product-hero">
-      <div className="relative w-full aspect-[3/1] min-h-32 sm:min-h-44">
-        {/* Capa fondo */}
-        <div className="absolute inset-0 z-0 overflow-hidden">
-          <Image
-            src={product.imageSrc}
-            alt={product.imageAlt}
-            width={product.imageWidth}
-            height={product.imageHeight}
-            unoptimized
-            priority
-            className="absolute inset-0 h-full w-full object-cover"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-10"
-            style={{
-              background:
-                "linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 70%, transparent) 45%, color-mix(in srgb, var(--color-bg) 30%, transparent) 100%)",
-            }}
-          />
+    <header className="mx-auto w-full max-w-6xl px-4 pt-6 sm:px-6 sm:pt-10" data-testid="product-hero">
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:gap-6">
+        <div className="w-full sm:w-64 sm:shrink-0 lg:w-80">
+          <ProductCover product={product} />
         </div>
-
-        {/* Capa superpuesta — esquina inferior izquierda */}
-        <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-4 sm:px-6">
-          <div className="mx-auto flex w-full max-w-6xl items-center gap-4">
-            <ProductTile src={tileSrc} alt={tileAlt} />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold uppercase tracking-wide text-muted">
-                {product.category}
-              </p>
-              <h1 className="mt-1 line-clamp-2 text-xl font-bold tracking-tight text-text sm:text-2xl">
-                {product.name}
-              </h1>
-            </div>
-          </div>
+        <div className="min-w-0 flex-1 sm:pt-1">
+          <p data-testid="product-category" className="text-sm text-muted">
+            {product.category}
+          </p>
+          <h1 className="mt-1 text-h1 font-bold leading-tight tracking-tight text-text">
+            {product.name}
+          </h1>
         </div>
       </div>
     </header>

@@ -57,12 +57,12 @@ async function CheckoutPagoBody() {
 function CheckoutPagoFallback() {
   return (
     <div
-      className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6"
+      className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-6 sm:px-6 sm:py-8"
       aria-busy="true"
       aria-live="polite"
     >
       <div className="h-8 w-56 rounded-md bg-surface" />
-      <div className="h-64 rounded-2xl bg-surface" />
+      <div className="h-64 rounded-lg bg-surface" />
     </div>
   );
 }

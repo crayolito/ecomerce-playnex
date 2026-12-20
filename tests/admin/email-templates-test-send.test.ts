@@ -268,7 +268,7 @@ test("sin draft envía el efectivo (default) renderizado con samples", { skip: !
     );
     assert.ok(result.ok);
     assert.equal(sent.length, 1);
-    assert.equal(sent[0]!.subject, "[PRUEBA] Verificá tu email");
+    assert.equal(sent[0]!.subject, "[PRUEBA] Verifica tu email");
     assert.match(sent[0]!.text, /PRUEBA-NO-REAL/);
   });
 });

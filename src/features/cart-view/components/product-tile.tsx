@@ -1,36 +1,26 @@
-import Image from "next/image";
-
-/** Duplicado visual del ProductTile PDP — NO importar ni editar product-hero. */
-const TILE_PX = 144;
-
-/**
- * Misma elevación lg que PDP ProductTile (duplicación deliberada; no extraer).
- * @see src/features/product-detail/components/product-hero.tsx
- */
-const TILE_SHADOW = "shadow-elevate-lg";
+import { ProductImage } from "@/components/ui/product-image";
 
 type ProductTileProps = {
   src: string;
   alt: string;
+  name?: string;
 };
 
-export function ProductTile({ src, alt }: ProductTileProps) {
+/**
+ * Miniatura del carrito con arte real 4:5 (dirección de arte → §3).
+ * Si el producto no tiene arte, cae al bloque brand con el nombre.
+ */
+export function ProductTile({ src, alt, name }: ProductTileProps) {
   return (
-    <div
-      data-testid="product-tile"
-      className={[
-        "shrink-0 overflow-hidden rounded-xl bg-surface ring-1 ring-surface",
-        TILE_SHADOW,
-      ].join(" ")}
-      style={{ width: TILE_PX, height: TILE_PX }}
-    >
-      <Image
+    <div className="w-20 shrink-0 sm:w-24">
+      <ProductImage
         src={src}
         alt={alt}
-        width={TILE_PX}
-        height={TILE_PX}
-        unoptimized
-        className="h-full w-full object-cover"
+        name={name ?? alt}
+        sizes="96px"
+        aspectClassName="aspect-[4/5]"
+        className="rounded-md"
+        fallbackSize="sm"
       />
     </div>
   );

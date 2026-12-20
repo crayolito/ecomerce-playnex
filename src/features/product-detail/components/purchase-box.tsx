@@ -3,6 +3,7 @@ import type {
   RequiredField,
   Variant,
 } from "../../../../data/product-detail.types";
+import { Button } from "@/components/ui/button";
 import { formatCents, formatMoney, multiplyAmountByQuantity } from "../../../lib/currency/money";
 import type { StoreCurrency } from "../../../lib/currency/store-currency";
 import { PriceBreakdown } from "./price-breakdown";
@@ -24,9 +25,6 @@ type PurchaseBoxProps = {
   hideMobileCta?: boolean;
 };
 
-const CTA_CLASS =
-  "inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100";
-
 /** Campos del form: los de la variante elegida (input_schema) o, si no define, los del producto. */
 export function fieldsForVariant(
   product: Product,
@@ -45,9 +43,8 @@ function requiredFieldsFilled(
 }
 
 /**
- * Contenido de la caja de compra.
- * Sticky vive en el <aside> del layout padre (lg+).
- * En mobile el CTA vive en PurchaseBottomBar.
+ * Caja de compra (Panel, sin hover): cantidad, campos requeridos y CTA con
+ * monto. Sin caja "Resumen del pedido" que repita lo que ya dice el CTA.
  */
 export function PurchaseBox({
   product,
@@ -79,18 +76,10 @@ export function PurchaseBox({
   return (
     <div
       aria-label="Caja de compra"
-      className="rounded-2xl bg-surface p-3.5 shadow-elevate-md sm:p-4"
+      data-testid="purchase-box"
+      className="rounded-lg border border-white/10 bg-surface p-4 shadow-elevate-sm sm:p-5"
     >
       <div className="flex flex-col gap-4 sm:gap-5">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-base font-semibold text-text">Resumen del pedido</h2>
-          <p className="text-sm text-muted">
-            {selectedVariant && unitPrice
-              ? `${selectedVariant.name} · ${formatMoney(unitPrice.amount, unitPrice.currency)}`
-              : "Elegí una variante para continuar"}
-          </p>
-        </div>
-
         <QuantityStepper
           value={quantity}
           min={1}
@@ -114,14 +103,14 @@ export function PurchaseBox({
         />
 
         <div className={hideMobileCta ? "hidden lg:block" : undefined}>
-          <button
+          <Button
             type="button"
             onClick={onContinue}
             disabled={!canContinue}
-            className={CTA_CLASS}
+            className="w-full"
           >
             {ctaLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

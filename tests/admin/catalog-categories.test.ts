@@ -81,6 +81,7 @@ test("categoryCreateSchema acepta description e imageUrl https; rechaza http y c
     description: "  Tarjetas digitales  ",
     imageUrl: "https://res.cloudinary.com/demo/image/upload/v1/cat.png",
     imagePublicId: "playnexstore/content/cat",
+    icon: "gift",
   });
   assert.equal(ok.success, true);
   if (ok.success) {
@@ -94,15 +95,19 @@ test("categoryCreateSchema acepta description e imageUrl https; rechaza http y c
     description: null,
     imageUrl: null,
     imagePublicId: null,
+    icon: "game",
   });
   assert.equal(nullables.success, true);
 
   for (const bad of [
-    { name: "X", slug: "x", imageUrl: "http://example.com/a.png" },
-    { name: "X", slug: "x", imageUrl: "javascript:alert(1)" },
-    { name: "X", slug: "x", imageUrl: `https://example.com/${"a".repeat(500)}` },
-    { name: "X", slug: "x", description: "x".repeat(2001) },
+    { name: "X", slug: "x", icon: "gift", imageUrl: "http://example.com/a.png" },
+    { name: "X", slug: "x", icon: "gift", imageUrl: "javascript:alert(1)" },
+    { name: "X", slug: "x", icon: "gift", imageUrl: `https://example.com/${"a".repeat(500)}` },
+    { name: "X", slug: "x", icon: "gift", description: "x".repeat(2001) },
     { name: "X", slug: "x", hack: true },
+    { name: "X", slug: "x", icon: "gift", hack: true },
+    { name: "X", slug: "x" },
+    { name: "X", slug: "x", icon: "not-an-icon" },
   ]) {
     assert.equal(categoryCreateSchema.safeParse(bad).success, false, JSON.stringify(bad));
   }
@@ -121,6 +126,7 @@ test("categoryUpdateSchema permite description/imageUrl parciales y mantiene ima
     id,
     imagePublicId: "folder/id",
     imageUrl: null,
+    icon: "stream",
   });
   assert.equal(withPublicId.success, true);
 
@@ -147,6 +153,7 @@ test("create/list categorías persisten description e imageUrl", { skip: !availa
       description: `Descripción ${token}`,
       imageUrl,
       imagePublicId: `playnexstore/content/cat-${token}`,
+      icon: "game",
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -155,15 +162,18 @@ test("create/list categorías persisten description e imageUrl", { skip: !availa
     assert.equal(row.description, `Descripción ${token}`);
     assert.equal(row.image_url, imageUrl);
     assert.equal(row.image_public_id, `playnexstore/content/cat-${token}`);
+    assert.equal(row.icon, "game");
 
     const db = await c.query<{
       description: string | null;
       image_url: string | null;
       image_public_id: string | null;
-    }>(`SELECT description, image_url, image_public_id FROM categories WHERE id = $1`, [row.id]);
+      icon: string;
+    }>(`SELECT description, image_url, image_public_id, icon FROM categories WHERE id = $1`, [row.id]);
     assert.equal(db.rows[0].description, `Descripción ${token}`);
     assert.equal(db.rows[0].image_url, imageUrl);
     assert.equal(db.rows[0].image_public_id, `playnexstore/content/cat-${token}`);
+    assert.equal(db.rows[0].icon, "game");
 
     let listed: CategoryRowDTO | undefined;
     for (let page = 1; page <= 50 && listed === undefined; page += 1) {
@@ -177,12 +187,14 @@ test("create/list categorías persisten description e imageUrl", { skip: !availa
     assert.equal(listed.description, `Descripción ${token}`);
     assert.equal(listed.imageUrl, imageUrl);
     assert.equal(listed.imagePublicId, `playnexstore/content/cat-${token}`);
+    assert.equal(listed.icon, "game");
 
     const updated = await commands.updateCategory({
       id: String(row.id),
       description: null,
       imageUrl: null,
       imagePublicId: null,
+      icon: "music",
     });
     assert.equal(updated.ok, true);
     if (!updated.ok) return;
@@ -190,5 +202,6 @@ test("create/list categorías persisten description e imageUrl", { skip: !availa
     assert.equal(after.description, null);
     assert.equal(after.image_url, null);
     assert.equal(after.image_public_id, null);
+    assert.equal(after.icon, "music");
   });
 });

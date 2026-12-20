@@ -65,11 +65,19 @@ export const HOME_LIMITS = {
 
 export const CATEGORY_ICON_IDS = [
   "gift",
-  "stream",
-  "phone",
   "game",
+  "phone",
+  "stream",
+  "movie",
+  "music",
   "wallet",
+  "software",
   "shield",
+  "license",
+  "cloud",
+  "ticket",
+  "book",
+  "support",
 ] as const satisfies readonly CategoryIconId[];
 
 export const FOOTER_SOCIAL_NETWORKS = [
@@ -131,7 +139,7 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
       visible: true,
       title: "Por qué elegirnos",
       subtitle:
-        "Seguridad, métodos locales y soporte cuando lo necesitás.",
+        "Seguridad, métodos locales y soporte cuando lo necesitas.",
       features: DEFAULT_FEATURES.map((feature) => ({
         id: `default-${feature.id}`,
         icon: feature.icon,

@@ -20,11 +20,11 @@ export function GuestTurnstileSlot({
   return (
     <div
       data-testid="turnstile-slot"
-      className="rounded-2xl bg-surface p-3.5 shadow-elevate-md sm:p-4"
+      className="rounded-lg border border-white/10 bg-surface p-4 shadow-elevate-sm sm:p-5"
     >
-      <p className="text-sm font-semibold text-text">Verificación anti-bot</p>
-      <p className="mt-1 text-xs text-muted">
-        Completá el captcha para crear el pedido como invitado.
+      <p className="text-h3 font-semibold text-text">Verificación anti-bot</p>
+      <p className="mt-1 text-sm text-muted">
+        Completa el captcha para crear el pedido como invitado.
       </p>
       <div className="mt-3">
         <TurnstileWidget

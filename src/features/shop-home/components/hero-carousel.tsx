@@ -10,12 +10,15 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
+import { ChevronLeftIcon, ChevronRightIcon } from "@/components/ui/icons";
 import type { ResolvedHeroSlide } from "../data/home-view-types";
 
 type HeroCarouselProps = {
   slides: ResolvedHeroSlide[];
   /** Autoplay global; respeta el `durationMs` del slide activo y reduced-motion. */
   autoplay?: boolean;
+  /** Emite un h1 `sr-only` cuando el hero solo muestra slides. */
+  withSrHeading?: boolean;
 };
 
 function safeHref(href: string | null): string | null {
@@ -37,7 +40,11 @@ function prefersReducedMotion(): boolean {
   );
 }
 
-export function HeroCarousel({ slides, autoplay = false }: HeroCarouselProps) {
+export function HeroCarousel({
+  slides,
+  autoplay = false,
+  withSrHeading = false,
+}: HeroCarouselProps) {
   const activeSlides = useMemo(
     () => slides.filter((slide) => slide.active),
     [slides],
@@ -140,7 +147,8 @@ export function HeroCarousel({ slides, autoplay = false }: HeroCarouselProps) {
     setIndex(closest);
   }
 
-  if (activeSlides.length === 0) {
+  const hasSlides = activeSlides.length > 0;
+  if (!hasSlides) {
     return null;
   }
 
@@ -159,25 +167,13 @@ export function HeroCarousel({ slides, autoplay = false }: HeroCarouselProps) {
         }
       }}
     >
-      {/* Fondo decorativo — rellena costados en pantallas anchas; no plano borde a borde */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-bg"
-        style={{
-          backgroundImage:
-            "radial-gradient(ellipse 70% 55% at 15% 40%, color-mix(in srgb, var(--color-brand) 45%, transparent), transparent 70%), radial-gradient(ellipse 55% 45% at 90% 20%, color-mix(in srgb, var(--color-action) 28%, transparent), transparent 65%), linear-gradient(180deg, var(--color-bg) 0%, color-mix(in srgb, var(--color-brand) 22%, var(--color-bg)) 45%, var(--color-bg) 100%)",
-        }}
-      />
-      {/* Transición vertical hacia la sección de productos */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-16"
-        style={{
-          background:
-            "linear-gradient(to bottom, transparent 0%, var(--color-bg) 100%)",
-        }}
-      />
+      {withSrHeading ? (
+        <h1 className="sr-only">
+          PlayNexStore — tienda de productos digitales
+        </h1>
+      ) : null}
 
+      {hasSlides ? (
       <div
         className="relative z-10 mx-auto max-w-6xl py-6 focus-within:outline-none sm:py-8"
         tabIndex={0}
@@ -264,6 +260,7 @@ export function HeroCarousel({ slides, autoplay = false }: HeroCarouselProps) {
           </>
         ) : null}
       </div>
+      ) : null}
 
       {showControls ? (
         <div
@@ -300,41 +297,5 @@ export function HeroCarousel({ slides, autoplay = false }: HeroCarouselProps) {
         </div>
       ) : null}
     </section>
-  );
-}
-
-function ChevronLeftIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M15 6l-6 6 6 6" />
-    </svg>
-  );
-}
-
-function ChevronRightIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M9 6l6 6-6 6" />
-    </svg>
   );
 }

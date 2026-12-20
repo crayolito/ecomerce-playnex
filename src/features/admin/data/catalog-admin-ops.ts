@@ -64,15 +64,15 @@ function buildSet(
 // ---------------------------------------------------------------------------
 
 const CATEGORY_COLUMNS =
-  "id, name, slug, image_public_id, description, image_url, position, status";
+  "id, name, slug, image_public_id, description, image_url, icon, position, status";
 
 type CategoryCreate = z.output<typeof categoryCreateSchema>;
 type CategoryUpdate = z.output<typeof categoryUpdateSchema>;
 
 export async function createCategory(c: PoolClient, input: CategoryCreate): Promise<MutationOutcome<Row>> {
   const result = await c.query<Row>(
-    `INSERT INTO categories (name, slug, position, status, image_public_id, description, image_url)
-     VALUES ($1, $2, COALESCE($3, 0), COALESCE($4, 'active'), $5, $6, $7)
+    `INSERT INTO categories (name, slug, position, status, image_public_id, description, image_url, icon)
+     VALUES ($1, $2, COALESCE($3, 0), COALESCE($4, 'active'), $5, $6, $7, $8)
      RETURNING ${CATEGORY_COLUMNS}`,
     [
       input.name,
@@ -82,6 +82,7 @@ export async function createCategory(c: PoolClient, input: CategoryCreate): Prom
       input.imagePublicId ?? null,
       input.description ?? null,
       input.imageUrl ?? null,
+      input.icon,
     ],
   );
   const after = result.rows[0];
@@ -108,6 +109,7 @@ export async function updateCategory(c: PoolClient, input: CategoryUpdate): Prom
       ["image_public_id", input.imagePublicId],
       ["description", input.description],
       ["image_url", input.imageUrl],
+      ["icon", input.icon],
     ],
     2,
   );
@@ -164,6 +166,7 @@ export type CategoryRowDTO = {
   imagePublicId: string | null;
   description: string | null;
   imageUrl: string | null;
+  icon: string;
   position: number;
   status: "active" | "hidden";
   productCount: number;
@@ -180,7 +183,7 @@ export function listCategories(
     page,
     `SELECT count(*)::text AS total FROM categories WHERE deleted_at IS NULL`,
     `SELECT c.id, c.name, c.slug, c.image_public_id AS "imagePublicId",
-            c.description, c.image_url AS "imageUrl", c.position, c.status,
+            c.description, c.image_url AS "imageUrl", c.icon, c.position, c.status,
             (SELECT count(*)::int FROM products p
               WHERE p.category_id = c.id AND p.deleted_at IS NULL) AS "productCount",
             c.updated_at::text AS "updatedAt"
@@ -501,7 +504,7 @@ export async function listProductProviderImages(
        FROM product_images image
        JOIN provider_product_images source ON source.id = image.provider_product_image_id
       WHERE image.product_id = $1
-      ORDER BY image.position, source.image_key, image.id
+      ORDER BY image.is_cover DESC, image.position, source.image_key, image.id
       LIMIT $2 OFFSET $3`,
     [input.productId],
   );
@@ -628,23 +631,35 @@ type ProductListRow = {
   updatedAt: string;
 };
 
-/** DTO de lista: sin `list_price` ni costos (D2/D3); sí stock agregado por variante. */
-export async function listProducts(
-  db: Pick<Pool, "query">,
-  input: ProductListInput,
-): Promise<AdminPage<ProductRowDTO>> {
-  const { where, params } = productWhere(input);
-  const count = await db.query<{ total: string }>(
-    `SELECT count(*)::text AS total FROM products p
-     LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
-     WHERE ${where}`,
-    params,
-  );
-  const total = Number(count.rows[0].total);
-  const totalPages = Math.max(1, Math.ceil(total / ADMIN_PAGE_SIZE));
-  const page = Math.min(Math.max(1, input.page), totalPages);
-  const rows = await db.query<ProductListRow>(
-    `SELECT p.id, p.title, p.slug, p.status,
+function toProductRowDTO(row: ProductListRow): ProductRowDTO {
+  return {
+    id: row.id,
+    title: row.title,
+    slug: row.slug,
+    status: row.status,
+    manualFulfillmentType: row.manualFulfillmentType,
+    categoryId: row.categoryId,
+    categoryName: row.categoryName,
+    isFeatured: row.isFeatured,
+    position: row.position,
+    description: row.description,
+    descriptionHtml: row.description_html,
+    requirements: row.requirements,
+    requirementsHtml: row.requirements_html,
+    requirementsTitle: row.requirements_title,
+    instructions: row.instructions,
+    instructionsHtml: row.instructions_html,
+    instructionsTitle: row.instructions_title,
+    variantCount: row.variantCount,
+    stockAvailable: row.stockAvailable,
+    coverSrc: row.coverPublicId
+      ? buildCoverUrl(process.env.CLOUDINARY_CLOUD_NAME, row.coverPublicId, row.coverVersion)
+      : null,
+    updatedAt: row.updatedAt,
+  };
+}
+
+const PRODUCT_LIST_SELECT = `SELECT p.id, p.title, p.slug, p.status,
             p.manual_fulfillment_type AS "manualFulfillmentType",
             p.category_id AS "categoryId", c.name AS "categoryName",
             p.is_featured AS "isFeatured", p.position,
@@ -677,43 +692,51 @@ export async function listProducts(
      LEFT JOIN LATERAL (
        SELECT public_id, version FROM product_images
        WHERE product_id = p.id AND is_cover LIMIT 1
-     ) img ON true
+     ) img ON true`;
+
+/** DTO de lista: sin `list_price` ni costos (D2/D3); sí stock agregado por variante. */
+export async function listProducts(
+  db: Pick<Pool, "query">,
+  input: ProductListInput,
+): Promise<AdminPage<ProductRowDTO>> {
+  const { where, params } = productWhere(input);
+  const count = await db.query<{ total: string }>(
+    `SELECT count(*)::text AS total FROM products p
+     LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+     WHERE ${where}`,
+    params,
+  );
+  const total = Number(count.rows[0].total);
+  const totalPages = Math.max(1, Math.ceil(total / ADMIN_PAGE_SIZE));
+  const page = Math.min(Math.max(1, input.page), totalPages);
+  const rows = await db.query<ProductListRow>(
+    `${PRODUCT_LIST_SELECT}
      WHERE ${where}
      ORDER BY p.position, lower(p.title), p.id
      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, ADMIN_PAGE_SIZE, (page - 1) * ADMIN_PAGE_SIZE],
   );
   return {
-    items: rows.rows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      slug: row.slug,
-      status: row.status,
-      manualFulfillmentType: row.manualFulfillmentType,
-      categoryId: row.categoryId,
-      categoryName: row.categoryName,
-      isFeatured: row.isFeatured,
-      position: row.position,
-      description: row.description,
-      descriptionHtml: row.description_html,
-      requirements: row.requirements,
-      requirementsHtml: row.requirements_html,
-      requirementsTitle: row.requirements_title,
-      instructions: row.instructions,
-      instructionsHtml: row.instructions_html,
-      instructionsTitle: row.instructions_title,
-      variantCount: row.variantCount,
-      stockAvailable: row.stockAvailable,
-      coverSrc: row.coverPublicId
-        ? buildCoverUrl(process.env.CLOUDINARY_CLOUD_NAME, row.coverPublicId, row.coverVersion)
-        : null,
-      updatedAt: row.updatedAt,
-    })),
+    items: rows.rows.map(toProductRowDTO),
     page,
     pageSize: ADMIN_PAGE_SIZE,
     total,
     totalPages,
   };
+}
+
+/** Producto individual para la página dedicada `/admin/productos/[id]`; `null` si no existe o fue archivado. */
+export async function getProduct(
+  db: Pick<Pool, "query">,
+  input: { id: string },
+): Promise<ProductRowDTO | null> {
+  const result = await db.query<ProductListRow>(
+    `${PRODUCT_LIST_SELECT}
+     WHERE p.id = $1 AND p.deleted_at IS NULL
+     LIMIT 1`,
+    [input.id],
+  );
+  return result.rows[0] ? toProductRowDTO(result.rows[0]) : null;
 }
 
 // ---------------------------------------------------------------------------

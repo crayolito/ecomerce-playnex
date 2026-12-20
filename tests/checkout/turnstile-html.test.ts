@@ -109,7 +109,7 @@ test("SSR producción sin site key (y R5 resuelta a null): alerta accesible, sin
   assert.match(html, /role="alert"/);
   assert.match(
     html,
-    /La verificación anti-bot no está disponible\. Intentá de nuevo más tarde\./,
+    /La verificación anti-bot no está disponible\. Intenta de nuevo más tarde\./,
   );
   assert.equal(html.includes("turnstile-widget"), false);
   assert.equal(html.includes("turnstile-token-input"), false);
@@ -208,7 +208,7 @@ test("SSR sentinel GuestTurnstileSlot producción: widget con site key, sin inpu
   const html = renderGuestSlot({ siteKey: "site-key-prod" }, "production");
   assert.match(html, /data-testid="turnstile-slot"/);
   assert.match(html, /Verificación anti-bot/);
-  assert.match(html, /Completá el captcha para crear el pedido como invitado\./);
+  assert.match(html, /Completa el captcha para crear el pedido como invitado\./);
   assert.match(html, /data-testid="turnstile-widget"/);
   assert.equal(html.includes("turnstile-token-input"), false);
   assert.equal(html.includes("turnstile-dev-token"), false);
@@ -222,7 +222,7 @@ test("SSR sentinel GuestTurnstileSlot producción sin site key: error accesible,
   assert.match(html, /role="alert"/);
   assert.match(
     html,
-    /La verificación anti-bot no está disponible\. Intentá de nuevo más tarde\./,
+    /La verificación anti-bot no está disponible\. Intenta de nuevo más tarde\./,
   );
   assert.equal(html.includes("turnstile-widget"), false);
   assert.equal(html.includes("turnstile-token-input"), false);

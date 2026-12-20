@@ -19,12 +19,20 @@ export const SECTION_DESCRIPTIONS: Record<HomeSection["type"], string> = {
 };
 
 export const CATEGORY_ICON_LABELS: Record<CategoryIconId, string> = {
-  gift: "Regalo",
-  stream: "Streaming",
-  phone: "Recarga",
+  gift: "Tarjeta de regalo",
   game: "Gaming",
-  wallet: "Billetera",
+  phone: "Recarga móvil",
+  stream: "Streaming",
+  movie: "Películas y series",
+  music: "Música",
+  wallet: "Billetera virtual",
+  software: "Software y apps",
   shield: "Seguridad",
+  license: "Licencias",
+  cloud: "Almacenamiento",
+  ticket: "Entradas y eventos",
+  book: "Cursos y libros",
+  support: "Soporte",
 };
 
 export const SOCIAL_NETWORK_LABELS: Record<FooterSocialNetwork, string> = {

@@ -48,8 +48,8 @@ test("C6/AC-17: emailBrand conserva sus 7 literales exactos", () => {
 test("C6/AC-17: snapshot de render del email sin cambios", () => {
   const result = renderEmail({
     eventId: "cuenta.email_verify",
-    subject: "Verificá tu email",
-    bodyText: "Hola {{fullName}},\n\nVerificá tu email acá:\n{{verifyUrl}}",
+    subject: "Verifica tu email",
+    bodyText: "Hola {{fullName}},\n\nVerifica tu email acá:\n{{verifyUrl}}",
     variables: {
       fullName: "Ana Pérez",
       verifyUrl:
@@ -76,7 +76,7 @@ test("C6/AC-17: snapshot de render del email sin cambios", () => {
     .digest("hex");
   assert.equal(
     digest,
-    "e33e568d2cdeaf8eb26dcf851baf3e101b3cf8d37b66d5878820e66bc81a0420",
+    "30e9b03977255402cd1a98539f1f2ee6d03671fde8f8b7ca3a46b0e04926545b",
   );
   assert.ok(result.html.includes("background:#F4F7FB"));
   assert.ok(result.html.includes("#2563EB"));

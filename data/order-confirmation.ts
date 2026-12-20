@@ -11,8 +11,8 @@ export const orderConfirmationMocks: OrderConfirmationMocks = {
   usageTips: [
     "No compartas tus credenciales con terceros. Son de uso personal.",
     "No cambies el correo, la contraseña ni los datos del perfil que te asignamos.",
-    "Si la cuenta es compartida, usá solo el perfil indicado y respetá las reglas de uso.",
-    "Ante cualquier problema, contactá soporte antes de modificar la cuenta.",
+    "Si la cuenta es compartida, usa solo el perfil indicado y respeta las reglas de uso.",
+    "Ante cualquier problema, contacta soporte antes de modificar la cuenta.",
   ],
   ordersById: {
     "pnx-1001": {

@@ -29,7 +29,7 @@ const VERIFY_VARIABLES = {
 const ORDER_VARIABLES = {
   fullName: "Ana Pérez",
   orderCode: "PX-000123",
-  orderTotal: "BOB 250.00",
+  orderTotal: "Bs 250,00",
   orderUrl: "https://playnexstore.com/pedido/PRUEBA-NO-REAL",
   supportUrl: "https://playnexstore.com/soporte",
 };
@@ -41,7 +41,7 @@ const ORDER_SYSTEM: OrderEmailSystemBlock = {
       productTitle: "Streaming Familiar",
       variantName: "1 pantalla",
       quantity: 1,
-      lineTotal: "BOB 150.00",
+      lineTotal: "Bs 150,00",
       statusLabel: "Listo",
       deliveryLabel: "Entrega automática",
     },
@@ -49,12 +49,12 @@ const ORDER_SYSTEM: OrderEmailSystemBlock = {
       productTitle: "Recarga de saldo",
       variantName: "Estándar",
       quantity: 2,
-      lineTotal: "BOB 100.00",
+      lineTotal: "Bs 100,00",
       statusLabel: "En preparación",
       deliveryLabel: "Entrega manual",
     },
   ],
-  total: "BOB 250.00",
+  total: "Bs 250,00",
   orderUrl: "https://playnexstore.com/pedido/PRUEBA-NO-REAL",
   supportUrl: "https://playnexstore.com/soporte",
   supportEmail: "soporte@playnexstore.com",
@@ -63,8 +63,8 @@ const ORDER_SYSTEM: OrderEmailSystemBlock = {
 function verifyInput(overrides: Partial<RenderInput> = {}): RenderInput {
   return {
     eventId: "cuenta.email_verify",
-    subject: "Verificá tu email",
-    bodyText: "Hola {{fullName}},\n\nVerificá tu email acá:\n{{verifyUrl}}",
+    subject: "Verifica tu email",
+    bodyText: "Hola {{fullName}},\n\nVerifica tu email acá:\n{{verifyUrl}}",
     variables: VERIFY_VARIABLES,
     context: CONTEXT,
     ...overrides,
@@ -208,11 +208,11 @@ test("AC-EM-07: HTML con doctype, lang, shell, logo con alt, links con rel y foo
   assert.ok(html.includes(`© ${CONTEXT.year} PlayNexStore`));
   assert.ok(
     html.includes(
-      "Recibís este correo porque hiciste una compra o una acción en PlayNexStore.",
+      "Recibes este correo porque hiciste una compra o una acción en PlayNexStore.",
     ),
   );
 
-  assert.equal(subject, "Verificá tu email");
+  assert.equal(subject, "Verifica tu email");
   assert.ok(!text.includes("<p"));
   assert.ok(!text.includes("<a "));
   assert.ok(text.includes(VERIFY_VARIABLES.verifyUrl));
@@ -299,10 +299,10 @@ test("AC-EM-07: el bloque de pedido trae código, ítems, total, CTA y soporte; 
     "PX-000123",
     "Streaming Familiar",
     "1 pantalla",
-    "BOB 150.00",
+    "Bs 150,00",
     "En preparación",
     "Entrega manual",
-    "Total: <strong>BOB 250.00</strong>",
+    "Total: <strong>Bs 250,00</strong>",
     "Ver mi pedido",
     "soporte@playnexstore.com",
   ]) {
@@ -313,10 +313,10 @@ test("AC-EM-07: el bloque de pedido trae código, ítems, total, CTA y soporte; 
   assert.ok(text.includes("Pedido: PX-000123"));
   assert.ok(
     text.includes(
-      "— Streaming Familiar — 1 pantalla ×1 — BOB 150.00 — Listo — Entrega automática",
+      "— Streaming Familiar — 1 pantalla ×1 — Bs 150,00 — Listo — Entrega automática",
     ),
   );
-  assert.ok(text.includes("Total: BOB 250.00"));
+  assert.ok(text.includes("Total: Bs 250,00"));
   assert.ok(text.includes("Ver mi pedido: https://playnexstore.com/pedido/PRUEBA-NO-REAL"));
 
   for (const forbidden of [

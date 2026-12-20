@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useId, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition, type ComponentProps, type FormEvent } from "react";
 import { buildCoverUrl } from "@/features/category-listing/lib/cover-url";
 import { CLOUDINARY_IMAGE_MAX_BYTES, PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "@/lib/html/constants";
 import { defaultTitleForCode } from "@/lib/errors/codes";
@@ -146,10 +147,13 @@ const DRAWER_TAB_CLASS =
  * Tras crear el producto el drawer queda en modo edición sobre la pestaña Variantes.
  * Cierre con cambios sin guardar: AdminUnsavedChangesGuard (Descartar / Guardar / Seguir).
  */
-export function AdminProductDrawer({
+export function AdminProductEditor({
   row,
   categories,
   cloudName,
+  mode = "drawer",
+  initialTab = "product",
+  returnTo = "/admin/productos",
   onClose,
   onSaved,
   onCreated,
@@ -157,10 +161,27 @@ export function AdminProductDrawer({
   row: ProductRowDTO | null;
   categories: CategoryOptionDTO[];
   cloudName: string | null;
-  onClose: () => void;
-  onSaved: (message: string) => void;
+  mode?: "drawer" | "page";
+  initialTab?: "product" | "variants";
+  returnTo?: string;
+  onClose?: () => void;
+  onSaved?: (message: string) => void;
   onCreated?: (message: string) => void;
 }) {
+  const router = useRouter();
+  const [notice, setNotice] = useState<string | null>(null);
+  const closeEditor = useCallback(() => {
+    if (onClose) onClose();
+    else router.push(returnTo);
+  }, [onClose, returnTo, router]);
+  const notifySaved = useCallback(
+    (message: string) => {
+      setNotice(message);
+      onSaved?.(message);
+      if (mode === "page") router.refresh();
+    },
+    [mode, onSaved, router],
+  );
   const baseId = useId();
   const [createdRow, setCreatedRow] = useState<ProductRowDTO | null>(null);
   const currentRow = row ?? createdRow;
@@ -176,7 +197,7 @@ export function AdminProductDrawer({
   const coverFileRef = useRef<HTMLInputElement>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"product" | "variants">("product");
+  const [tab, setTab] = useState<"product" | "variants">(initialTab);
   const [pending, startTransition] = useTransition();
   const [variantsDirty, setVariantsDirty] = useState(false);
   const saveVariantsRef = useRef<(() => Promise<boolean>) | null>(null);
@@ -244,7 +265,8 @@ export function AdminProductDrawer({
     }
     const created = productRowFromCreatedData(result.data, { categoryName: null });
     if (!created) {
-      onSaved("Producto creado");
+      onCreated?.("Producto creado");
+      notifySaved("Producto creado");
       return true;
     }
     const category = created.categoryId
@@ -266,8 +288,25 @@ export function AdminProductDrawer({
     setDraft(draftOf(editableRow));
     setTab("variants");
     onCreated?.("Producto creado");
+    notifySaved("Producto creado");
+    if (mode === "page") {
+      const volver = returnTo !== "/admin/productos" ? `&volver=${encodeURIComponent(returnTo)}` : "";
+      router.replace(`/admin/productos/${editableRow.id}?tab=variants${volver}`);
+      router.refresh();
+    }
     return true;
-  }, [baseline, categories, currentRow, draft, onCreated, onSaved, pendingCoverPublicId]);
+  }, [
+    baseline,
+    categories,
+    currentRow,
+    draft,
+    mode,
+    notifySaved,
+    onCreated,
+    pendingCoverPublicId,
+    returnTo,
+    router,
+  ]);
 
   const persistPending = useCallback(async (): Promise<boolean> => {
     if (variantsDirty && saveVariantsRef.current) {
@@ -296,16 +335,16 @@ export function AdminProductDrawer({
   const beforeClose = useCallback(() => {
     if (!dirty) return true;
     if (guardOpen) return false;
-    requestLeave(() => onClose());
+    requestLeave(() => closeEditor());
     return false;
-  }, [dirty, guardOpen, requestLeave, onClose]);
+  }, [dirty, guardOpen, requestLeave, closeEditor]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     startTransition(async () => {
       const ok = await persistProductForm();
       if (!ok) return;
-      if (currentRow) onSaved("Producto actualizado");
+      if (currentRow) notifySaved("Producto actualizado");
     });
   };
 
@@ -325,7 +364,7 @@ export function AdminProductDrawer({
         return;
       }
       setPendingCoverPublicId("");
-      onSaved("Portada guardada");
+      notifySaved("Portada guardada");
     });
   };
 
@@ -347,6 +386,33 @@ export function AdminProductDrawer({
     }
   };
 
+  const currentProductId = currentRow?.id ?? null;
+  useEffect(() => {
+    if (!currentProductId) return;
+    let cancelled = false;
+    const load = async () => {
+      setCoverError(null);
+      setProviderImagesBusy(true);
+      setProviderImagesProductId(currentProductId);
+      try {
+        const result = await listProductProviderImagesAction({ productId: currentProductId, page: 1 });
+        if (cancelled) return;
+        if (!result.ok) {
+          setProviderImages(null);
+          setCoverError(errorLine(result.error));
+          return;
+        }
+        setProviderImages(result.data);
+      } finally {
+        if (!cancelled) setProviderImagesBusy(false);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProductId]);
+
   const selectProviderImage = (imageId: string) => {
     if (!currentRow) return;
     setCoverError(null);
@@ -366,7 +432,7 @@ export function AdminProductDrawer({
               }
             : current,
         );
-        onSaved("Portada guardada");
+        notifySaved("Portada guardada");
       } finally {
         setCoverBusy(false);
       }
@@ -458,7 +524,7 @@ export function AdminProductDrawer({
         setCoverUrl("");
         if (currentRow) {
           setPendingCoverPublicId("");
-          onSaved("Portada importada");
+          notifySaved("Portada importada");
           return;
         }
         setPendingCoverPublicId(data.publicId);
@@ -472,32 +538,26 @@ export function AdminProductDrawer({
 
   const fieldError = (key: string) => (fieldErrors[key] ?? [])[0];
 
-  return (
-    <>
-      <AdminDrawer
-        open
-        title={currentRow ? "Editar producto" : "Nuevo producto"}
-        onClose={onClose}
-        beforeClose={beforeClose}
-        testId="admin-product-drawer"
-        footer={
-          <div className="flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => requestLeave(() => onClose())}
-              className={ADMIN_SECONDARY_CTA_CLASS}
-              disabled={pending || guardBusy}
-            >
-              Cancelar
-            </button>
-            {currentRow && tab === "variants" ? null : (
-              <button type="submit" form={`${baseId}-product-form`} className={ADMIN_CTA_CLASS} disabled={pending}>
-                {pending ? "Guardando…" : "Guardar"}
-              </button>
-            )}
-          </div>
-        }
+  const footer = (
+    <div className="flex flex-wrap justify-end gap-2">
+      <button
+        type="button"
+        onClick={() => requestLeave(() => closeEditor())}
+        className={ADMIN_SECONDARY_CTA_CLASS}
+        disabled={pending || guardBusy}
       >
+        Cancelar
+      </button>
+      {currentRow && tab === "variants" ? null : (
+        <button type="submit" form={`${baseId}-product-form`} className={ADMIN_CTA_CLASS} disabled={pending}>
+          {pending ? "Guardando…" : "Guardar"}
+        </button>
+      )}
+    </div>
+  );
+
+  const content = (
+    <>
         {currentRow ? (
           <div role="tablist" aria-label="Secciones del producto" className="mb-4 flex gap-1 rounded-xl bg-bg/40 p-1">
             <button
@@ -629,7 +689,7 @@ export function AdminProductDrawer({
             <div className="space-y-1.5">
               {currentRow && currentRow.descriptionHtml === null && currentRow.description && currentRow.description.trim() !== "" ? (
                 <p className="text-xs text-muted" role="status">
-                  La descripción actual es texto plano; al guardar se convertirá a HTML sanitizado.
+                  La descripción actual es texto simple; al guardar se mostrará con el formato del editor.
                 </p>
               ) : null}
               <HtmlEditor
@@ -643,7 +703,7 @@ export function AdminProductDrawer({
             <section className="space-y-3 border-t border-surface pt-4">
               {currentRow && currentRow.requirementsHtml === null && currentRow.requirements && currentRow.requirements.trim() !== "" ? (
                 <p className="text-xs text-muted" role="status">
-                  Los requisitos actuales son texto plano; al guardar se convertirán a HTML sanitizado.
+                  Los requisitos actuales son texto simple; al guardar se mostrarán con el formato del editor.
                 </p>
               ) : null}
               <label className="block space-y-1.5">
@@ -670,7 +730,7 @@ export function AdminProductDrawer({
             <section className="space-y-3 border-t border-surface pt-4">
               {currentRow && currentRow.instructionsHtml === null && currentRow.instructions && currentRow.instructions.trim() !== "" ? (
                 <p className="text-xs text-muted" role="status">
-                  Las instrucciones actuales son texto plano; al guardar se convertirán a HTML sanitizado.
+                  Las instrucciones actuales son texto simple; al guardar se mostrarán con el formato del editor.
                 </p>
               ) : null}
               <label className="block space-y-1.5">
@@ -792,15 +852,14 @@ export function AdminProductDrawer({
                 <div className="space-y-3 border-t border-surface pt-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-sm font-semibold text-text">Imágenes del proveedor</h4>
-                    <button
-                      type="button"
-                      onClick={() => void loadProviderImages(1)}
-                      className={ADMIN_SECONDARY_CTA_CLASS}
-                      disabled={pending || coverBusy || providerImagesBusy}
-                    >
-                      {providerImagesBusy ? "Cargando…" : "Cargar imágenes"}
-                    </button>
+                    <span className="text-xs text-muted" role="status" aria-live="polite">
+                      {providerImagesBusy ? "Cargando imágenes…" : "Sincronizadas automáticamente"}
+                    </span>
                   </div>
+                  <p className="text-xs text-muted">
+                    Se muestran todas las imágenes disponibles del proveedor. La portada elegida en el admin
+                    siempre tiene prioridad; elegí otra solo si querés reemplazarla.
+                  </p>
                   {providerImagesProductId === currentRow.id && providerImages ? (
                     <>
                       {providerImages.items.length === 0 ? (
@@ -877,6 +936,55 @@ export function AdminProductDrawer({
             </section>
           </form>
         )}
+    </>
+  );
+
+  if (mode === "page") {
+    return (
+      <>
+        <div data-testid="admin-product-editor" className="space-y-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold text-text">
+                {currentRow ? "Editar producto" : "Nuevo producto"}
+              </h2>
+              <p className="text-sm text-muted">
+                {currentRow
+                  ? "Actualizá el contenido y las variantes del producto."
+                  : "Completá los datos del producto; después vas a poder cargar sus variantes."}
+              </p>
+            </div>
+            {footer}
+          </div>
+          {notice ? (
+            <p role="status" className="rounded-xl border border-success/40 bg-success/10 px-3 py-2.5 text-sm leading-relaxed text-success">
+              {notice}
+            </p>
+          ) : null}
+          {content}
+        </div>
+        <AdminUnsavedChangesGuard
+          open={guardOpen}
+          busy={guardBusy}
+          onSave={() => void saveAndLeave()}
+          onDiscard={discard}
+          onStay={stay}
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <AdminDrawer
+        open
+        title={currentRow ? "Editar producto" : "Nuevo producto"}
+        onClose={closeEditor}
+        beforeClose={beforeClose}
+        testId="admin-product-drawer"
+        footer={footer}
+      >
+        {content}
       </AdminDrawer>
 
       <AdminUnsavedChangesGuard
@@ -888,4 +996,11 @@ export function AdminProductDrawer({
       />
     </>
   );
+}
+
+/** Alias histórico del editor en drawer; el alta/edición dedicada usa `mode="page"`. */
+export function AdminProductDrawer(
+  props: ComponentProps<typeof AdminProductEditor>,
+) {
+  return <AdminProductEditor {...props} mode="drawer" />;
 }

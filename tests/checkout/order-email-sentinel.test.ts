@@ -181,7 +181,7 @@ test("loadOrderEmailData: registrado, sin contenido entregado ni input_data", { 
     assert.equal(data.isGuest, false);
     assert.match(data.to, /^u-.*@test\.local$/);
     assert.equal(data.fullName, "Ana Pérez");
-    assert.equal(data.orderTotal, "BOB 25.50");
+    assert.equal(data.orderTotal, "Bs 25,50");
     assert.equal(data.items.length, 2);
     // El orden de ítems es por `created_at` (empate) e id: se buscan por variante.
     const delivered = data.items.find((item) => item.variantName === "Variante oro");
@@ -190,7 +190,7 @@ test("loadOrderEmailData: registrado, sin contenido entregado ni input_data", { 
       productTitle: "Recarga de prueba",
       variantName: "Variante oro",
       quantity: 1,
-      lineTotal: "BOB 10.00",
+      lineTotal: "Bs 10,00",
       statusLabel: "Listo",
       deliveryLabel: "Entrega automática",
     });
@@ -321,7 +321,7 @@ test("e2e: el correo renderizado no contiene el sentinel ni el token en jobs", {
     const body = delivered[0]!;
     assert.equal(body.text.includes(SENTINEL), false);
     assert.equal((body.html ?? "").includes(SENTINEL), false);
-    assert.match(body.text, /15\.50/);
+    assert.match(body.text, /15,50/);
     assert.match(body.text, /localhost:3000\/soporte/);
 
     const token = delivered[0]!.text.match(/localhost:3000\/pedido\/([A-Za-z0-9_-]+)/)?.[1];

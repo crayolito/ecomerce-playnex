@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ProductRowDTO } from "../data/catalog-admin-ops";
 import { ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 
@@ -19,11 +20,11 @@ function StatusPill({ status }: { status: "active" | "hidden" }) {
  */
 export function AdminProductsTable({
   items,
-  onEdit,
+  editHref,
   onArchive,
 }: {
   items: ProductRowDTO[];
-  onEdit: (row: ProductRowDTO) => void;
+  editHref: (row: ProductRowDTO) => string;
   onArchive: (row: ProductRowDTO) => void;
 }) {
   return (
@@ -74,9 +75,9 @@ export function AdminProductsTable({
               <td className="px-3 py-2.5 text-text">{row.isFeatured ? "Sí" : "—"}</td>
               <td className="px-3 py-3">
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={() => onEdit(row)} className={ADMIN_SECONDARY_CTA_CLASS}>
+                  <Link href={editHref(row)} className={ADMIN_SECONDARY_CTA_CLASS}>
                     Editar
-                  </button>
+                  </Link>
                   <button type="button" onClick={() => onArchive(row)} className={ADMIN_SECONDARY_CTA_CLASS}>
                     Archivar
                   </button>

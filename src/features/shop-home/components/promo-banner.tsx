@@ -27,11 +27,7 @@ export function PromoBanner({ promo }: PromoBannerProps) {
   return (
     <div
       data-testid="header-promo-banner"
-      className="flex min-h-14 items-center justify-center px-4 py-2 text-sm text-text sm:min-h-16"
-      style={{
-        backgroundImage:
-          "linear-gradient(90deg, var(--color-brand) 0%, var(--color-action) 50%, var(--color-brand) 100%)",
-      }}
+      className="flex min-h-14 items-center justify-center bg-brand px-4 py-2 text-sm text-text sm:min-h-16"
       role="region"
       aria-label="Promoción activa"
     >

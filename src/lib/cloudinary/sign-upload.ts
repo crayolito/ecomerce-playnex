@@ -1,5 +1,5 @@
 import "server-only";
-import { createHmac } from "node:crypto";
+import { createHash } from "node:crypto";
 
 export type CloudinaryUploadConfig = {
   cloudName: string;
@@ -60,10 +60,11 @@ export function signCloudinaryUpload(
 
   const folder = `${config.uploadFolder}/${params.folderSuffix}`;
   const timestamp = params.timestamp ?? Math.floor(Date.now() / 1000);
+  // `max_file_size` no es parámetro firmable de Cloudinary: viaja en el form pero
+  // queda fuera del string que se firma (si entra, Cloudinary responde 401).
   const fields: Record<string, string> = {
     allowed_formats: params.allowedFormats,
     folder,
-    max_file_size: String(params.maxFileSize),
     timestamp: String(timestamp),
   };
   if (params.publicId !== undefined) {
@@ -76,7 +77,8 @@ export function signCloudinaryUpload(
     .sort()
     .map((key) => `${key}=${fields[key]}`)
     .join("&");
-  const signature = createHmac("sha1", config.apiSecret).update(toSign).digest("hex");
+  // Cloudinary firma con SHA1(toSign + api_secret), no HMAC-SHA1.
+  const signature = createHash("sha1").update(`${toSign}${config.apiSecret}`).digest("hex");
 
   return {
     cloudName: config.cloudName,

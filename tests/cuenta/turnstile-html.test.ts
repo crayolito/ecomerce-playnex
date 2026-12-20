@@ -275,7 +275,7 @@ test("AC-CUENTA-3: TurnstileSlot en producción con site key: widget y sin input
   const html = renderSlot({ siteKey: "site-key-prod" });
   assert.match(html, /data-testid="turnstile-slot"/);
   assert.match(html, /Verificación anti-bot/);
-  assert.match(html, /Completá el captcha para continuar\./);
+  assert.match(html, /Completa el captcha para continuar\./);
   assert.match(html, /data-testid="turnstile-widget"/);
   assert.equal(html.includes("turnstile-token-input"), false);
   assert.equal(html.includes("turnstile-token"), false);
@@ -309,7 +309,7 @@ test("AC-CUENTA-3/6: TurnstileSlot producción sin site key o R5: alerta accesib
       assert.match(html, /role="alert"/);
       assert.match(
         html,
-        /La verificación anti-bot no está disponible\. Intentá de nuevo más tarde\./,
+        /La verificación anti-bot no está disponible\. Intenta de nuevo más tarde\./,
       );
       assert.equal(html.includes("turnstile-widget"), false);
       assert.equal(html.includes("turnstile-token-input"), false);
@@ -432,7 +432,7 @@ test("AC-CUENTA-5: callbacks limpian token y CAPTCHA_FAILED resetea token/resetK
   assert.equal(accountErrorCopy("CAPTCHA_FAILED").includes("sql"), false);
   assert.equal(
     accountErrorCopy("CAPTCHA_FAILED"),
-    "No pudimos verificar que no sos un robot. Intentá de nuevo.",
+    "No pudimos verificar que no eres un robot. Intenta de nuevo.",
   );
 });
 

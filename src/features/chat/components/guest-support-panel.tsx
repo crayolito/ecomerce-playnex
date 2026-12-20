@@ -14,7 +14,7 @@ const MAX_NOTE = 280;
 function createErrorMessage(code: string | undefined): string {
   switch (code) {
     case "CHAT_RATE_LIMITED":
-      return "Demasiadas solicitudes. Esperá unos instantes y volvé a intentar.";
+      return "Demasiadas solicitudes. Espera unos instantes y vuelve a intentar.";
     case "CHAT_NOTE_INVALID":
     case "VALIDATION_FAILED":
       return "La nota debe tener entre 1 y 280 caracteres.";
@@ -22,7 +22,7 @@ function createErrorMessage(code: string | undefined): string {
     case "CHAT_NOT_PARTICIPANT":
       return "No pudimos validar el acceso a este pedido.";
     default:
-      return "No pudimos abrir la solicitud. Intentá de nuevo.";
+      return "No pudimos abrir la solicitud. Intenta de nuevo.";
   }
 }
 
@@ -106,7 +106,7 @@ export function GuestSupportPanel({
       const wasExisting = body.data?.accessToken === null;
       setNote("");
       if (wasExisting) {
-        const message = "Ya tenés una solicitud abierta.";
+        const message = "Ya tienes una solicitud abierta.";
         setStatusMessage(message);
         toast.info(message);
       } else {
@@ -116,7 +116,7 @@ export function GuestSupportPanel({
       }
       router.refresh();
     } catch {
-      setErrorMessage("No pudimos abrir la solicitud. Revisá tu conexión.");
+      setErrorMessage("No pudimos abrir la solicitud. Revisa tu conexión.");
     } finally {
       setSubmitting(false);
     }
@@ -178,7 +178,7 @@ export function GuestSupportPanel({
 
       <form className="flex flex-col gap-3" onSubmit={handleSubmit} noValidate>
         <label htmlFor="guest-support-note" className="text-sm font-medium text-text">
-          Contanos qué pasó con tu pedido
+          Cuéntanos qué pasó con tu pedido
         </label>
         <textarea
           id="guest-support-note"
@@ -190,7 +190,7 @@ export function GuestSupportPanel({
           required
           aria-describedby="guest-support-note-help"
           className="min-h-28 w-full resize-y rounded-lg border border-surface bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action sm:text-sm"
-          placeholder="Escribí tu consulta (1 a 280 caracteres)"
+          placeholder="Escribe tu consulta (1 a 280 caracteres)"
         />
         <div
           id="guest-support-note-help"

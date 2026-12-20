@@ -171,5 +171,5 @@ export function guestEmailFieldError(
   isGuest: boolean,
 ): string | null {
   if (!isGuest) return null;
-  return input.guestEmail ? null : "Ingresá un correo para comprar como invitado";
+  return input.guestEmail ? null : "Ingresa un correo para comprar como invitado";
 }

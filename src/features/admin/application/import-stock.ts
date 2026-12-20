@@ -15,7 +15,7 @@ import {
 } from "../data/stock-units";
 import { canonicalizeUnit } from "../domain/stock-canonical";
 import { StockDomainError } from "../domain/errors";
-import { parseImportText, type ParseResult } from "../domain/stock-import";
+import { parseCodePoolImportText, parseImportText, type ParseResult } from "../domain/stock-import";
 import { contentHashFor, encryptUnitPayload } from "../infra/crypto";
 import { enforceActionRateLimit } from "../lib/action-rate-limit";
 
@@ -81,7 +81,10 @@ export function importStock(
 
       let parsed: ParseResult;
       try {
-        parsed = parseImportText(input.text);
+        parsed =
+          variant.manualFulfillmentType === "code_pool"
+            ? parseCodePoolImportText(input.text)
+            : parseImportText(input.text);
       } catch (error) {
         toBusinessError(error);
       }

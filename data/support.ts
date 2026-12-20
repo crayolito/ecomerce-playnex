@@ -6,37 +6,8 @@ import type { SupportMocks } from "./support.types";
  */
 export const supportMocks: SupportMocks = {
   copy: {
-    eyebrow: "Centro de ayuda",
-    titleBefore: "¿Necesitas ",
-    titleAccentWord: "ayuda?",
-    titleAfter: "",
+    title: "¿Necesitas ayuda?",
     subtitle:
-      "Elegí el canal que te quede más cómodo. Te orientamos con pedidos, códigos y dudas de la tienda.",
-    trustTitle: "Comprá con tranquilidad",
-    trustSubtitle:
-      "Protección en el pago, entrega digital ágil y alguien al otro lado cuando algo falla.",
+      "Elige el canal que te quede más cómodo. Te orientamos con pedidos, códigos y dudas de la tienda.",
   },
-  trustFeatures: [
-    {
-      id: "trust-protected",
-      title: "Transacciones protegidas",
-      description:
-        "Cada compra pasa por controles de la tienda antes de liberar el código.",
-      icon: "shield",
-    },
-    {
-      id: "trust-fast",
-      title: "Entregas digitales rápidas",
-      description:
-        "Recibís el producto en minutos cuando el stock y el pago están OK.",
-      icon: "stream",
-    },
-    {
-      id: "trust-support",
-      title: "Soporte cuando lo necesitás",
-      description:
-        "Canales oficiales listos para destrabar un código o una recarga.",
-      icon: "phone",
-    },
-  ],
 };
