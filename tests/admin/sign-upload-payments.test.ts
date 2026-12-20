@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import type { Pool } from "pg";
 import {
@@ -50,10 +50,9 @@ test("U5.1: firmador compartido acepta payments (solo jpg,png, 5 MB) sin apiSecr
   const toSign = [
     "allowed_formats=jpg,png",
     "folder=playnexstore/payments",
-    "max_file_size=5242880",
     "timestamp=1700000000",
   ].join("&");
-  const expected = createHmac("sha1", "TOP-SECRET-API").update(toSign).digest("hex");
+  const expected = createHash("sha1").update(`${toSign}TOP-SECRET-API`).digest("hex");
   assert.equal(result.signature, expected);
   assert.ok(!Object.keys(result).includes("apiSecret"));
   assert.ok(!JSON.stringify(result).includes("TOP-SECRET-API"));

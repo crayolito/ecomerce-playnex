@@ -19,7 +19,7 @@ const ENV: NodeJS.ProcessEnv = {
 };
 const FIXED_TS = 1_700_000_000;
 
-test("vector HMAC-SHA1 independiente para content con timestamp fijo", () => {
+test("vector SHA1(toSign + secret) independiente para content con timestamp fijo", () => {
   const sig = signCloudinaryUpload(
     {
       folderSuffix: "content",
@@ -34,14 +34,14 @@ test("vector HMAC-SHA1 independiente para content con timestamp fijo", () => {
     cloudName: "demo-cloud",
     apiKey: "123456",
     timestamp: FIXED_TS,
-    signature: "4f6ca479a505cc79b8305178b68be02ee7ddd8b9",
+    signature: "5965f894f85656cc3860d595fd6e246446c1a969",
     folder: "playnexstore/content",
     allowedFormats: "jpg,jpeg,png,webp,avif",
     maxFileSize: 5_242_880,
   });
 });
 
-test("vector HMAC-SHA1 independiente para home y formats home", () => {
+test("vector SHA1(toSign + secret) independiente para home y formats home", () => {
   const sig = signCloudinaryUpload(
     {
       folderSuffix: "home",
@@ -54,7 +54,7 @@ test("vector HMAC-SHA1 independiente para home y formats home", () => {
   assert.ok(sig);
   assert.equal(sig.folder, "playnexstore/home");
   assert.equal(sig.allowedFormats, "jpg,jpeg,png,webp");
-  assert.equal(sig.signature, "51851c63b441d1534331e41cf7a3cd95444ecfcb");
+  assert.equal(sig.signature, "272193b40e1b9a00bc6d52de48924e04b1489bbe");
 });
 
 test("transformación opcional entra en la firma y en la salida", () => {
@@ -69,7 +69,7 @@ test("transformación opcional entra en la firma y en la salida", () => {
     ENV,
   );
   assert.ok(sig);
-  assert.equal(sig.signature, "2a768e2358b965d10417d4897b88d18b38919020");
+  assert.equal(sig.signature, "1deb18aa25562191d16a8805aa0353797fcdba79");
   assert.equal(sig.transformation, "c_limit,w_1600,h_1600,c_fill,q_auto,f_auto");
   assert.ok(!("transformation" in (signCloudinaryUpload(
     {
@@ -95,7 +95,7 @@ test("public_id determinista entra en la firma y en la salida", () => {
   );
   assert.ok(sig);
   assert.equal(sig.publicId, "provider-abc");
-  assert.equal(sig.signature, "f3180c72fba92b45babf57afcae7f2e032a46a84");
+  assert.equal(sig.signature, "829f501072a8e2d02154fa69b29c906248f444bd");
 });
 
 test("CLOUDINARY_UPLOAD_FOLDER personalizado se respeta", () => {
