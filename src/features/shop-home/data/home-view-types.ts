@@ -175,11 +175,41 @@ export type HomeViewWarning = {
   path: string;
 };
 
+export type ResolvedCategoryTile = {
+  id: string;
+  label: string;
+  href: string;
+  /** Arte real de portada de un producto de la categoría; `null` usa ícono del set. */
+  imageSrc: string | null;
+  imageAlt: string;
+  productCount: number;
+  /** Ícono del set cuando no hay arte (los tiles no quedan vacíos). */
+  icon: CategoryIconId;
+};
+
+export type ResolvedHeroGameTile = {
+  id: string;
+  name: string;
+  href: string;
+  imageSrc: string;
+  imageAlt: string;
+};
+
+export type ResolvedHomeFacts = {
+  /** Minutos tras los cuales se alerta un pedido manual sin entregar (`store_settings`). */
+  manualAlertMinutes: number | null;
+  supportWhatsapp: string | null;
+  supportEmail: string | null;
+};
+
 export type HomeViewData = {
   /** Versión publicada leída; `null` cuando se usó el fallback por defecto. */
   sourceVersion: number | null;
   currentYear: number;
   sections: ResolvedHomeSection[];
+  categories?: ResolvedCategoryTile[];
+  heroGames?: ResolvedHeroGameTile[];
+  facts?: ResolvedHomeFacts;
   chrome: {
     header: ResolvedShopHeader;
     footer: ResolvedShopFooter;

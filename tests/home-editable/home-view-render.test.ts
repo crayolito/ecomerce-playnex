@@ -123,12 +123,16 @@ test("T-11 HomeView: orden respetado, ocultas/vacías omitidas y h1 accesible si
   const paymentsIndex = html.indexOf("Métodos de pago");
   const heroIndex = html.indexOf('data-testid="hero-carousel"');
   const offersIndex = html.indexOf("Ofertas</h2>");
-  const whyIndex = html.indexOf("Por qué elegirnos");
-  assert.ok(paymentsIndex >= 0 && heroIndex >= 0 && offersIndex >= 0 && whyIndex >= 0);
+  // S6: «Por qué elegirnos» se reemplaza por la franja de confianza con datos
+  // operativos reales, en el mismo lugar del orden de secciones.
+  const trustIndex = html.indexOf('data-testid="trust-strip"');
+  assert.ok(paymentsIndex >= 0 && heroIndex >= 0 && offersIndex >= 0 && trustIndex >= 0);
   assert.ok(paymentsIndex < heroIndex, "respeta el orden de sections");
   assert.ok(heroIndex < offersIndex);
-  assert.ok(offersIndex < whyIndex);
+  assert.ok(offersIndex < trustIndex);
+  assert.equal(html.includes("Por qué elegirnos"), false, "why_us reemplazada por franja");
   assert.equal(html.includes("No debe verse"), false, "sección visible:false omitida");
+  assert.equal(html.includes("Seguro"), false, "features de why_us no se renderizan");
   assert.equal(html.includes("Feature oculta"), false);
   assert.equal(html.includes("Gift Card"), true);
   assert.equal((html.match(/<h1/g) ?? []).length, 1, "un solo h1");

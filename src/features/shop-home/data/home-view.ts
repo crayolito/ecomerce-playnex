@@ -30,6 +30,7 @@ import {
   resolveDestinations,
   type ResolvedDestination,
 } from "./destinations";
+import { resolveOperationalHome } from "./home-operational";
 import { resolvePromotionsSection } from "./home-promotions";
 import {
   queryActiveCategoriesByIds,
@@ -42,6 +43,8 @@ import {
 import type {
   HomeViewData,
   HomeViewWarning,
+  ResolvedCategoryTile,
+  ResolvedHeroGameTile,
   ResolvedFooterGroup,
   ResolvedHeroSlide,
   ResolvedHomeSection,
@@ -50,6 +53,7 @@ import type {
   ResolvedShopHeader,
 } from "./home-view-types";
 import { getPublishedHome } from "./home-published";
+import { getShopChrome } from "./chrome";
 
 export type {
   HomeViewData,
@@ -79,6 +83,12 @@ export type ResolveHomeViewInput = {
   cloudName?: string;
   currentYear?: number;
   logger?: typeof logEvent;
+  /** Datos operativos reales del chrome (aviso de entrega manual, soporte). */
+  manualFulfillmentAlertMinutes?: number | null;
+  supportWhatsapp?: string | null;
+  supportEmail?: string | null;
+  /** Activa el armado de tiles de categoría / arte popular (Home page). Default false. */
+  operational?: boolean;
   resolveDestinations?: (
     inputs: readonly Destination[],
   ) => Promise<ResolvedDestination[]>;
@@ -229,6 +239,14 @@ export async function resolveHomeView(
     { alt: "PlayNexStore", cloudName: input.cloudName },
   );
 
+  let categoryTiles: ResolvedCategoryTile[] | undefined;
+  let heroGames: ResolvedHeroGameTile[] | undefined;
+  if (input.operational === true) {
+    const operational = await resolveOperationalHome(input, logger);
+    categoryTiles = operational.categoryTiles;
+    heroGames = operational.heroGames;
+  }
+
   const sections: ResolvedHomeSection[] = [];
   for (let index = 0; index < content.sections.length; index += 1) {
     const section = content.sections[index];
@@ -309,6 +327,13 @@ export async function resolveHomeView(
     sourceVersion: input.sourceVersion ?? null,
     currentYear,
     sections,
+    ...(categoryTiles !== undefined ? { categories: categoryTiles } : {}),
+    ...(heroGames !== undefined ? { heroGames } : {}),
+    facts: {
+      manualAlertMinutes: input.manualFulfillmentAlertMinutes ?? null,
+      supportWhatsapp: input.supportWhatsapp ?? null,
+      supportEmail: input.supportEmail ?? null,
+    },
     chrome: {
       header: {
         hasSession: Boolean(input.session),
@@ -381,12 +406,34 @@ async function safeCurrency(): Promise<StoreCurrency> {
   }
 }
 
+async function safeOperationalFacts(): Promise<{
+  manualAlertMinutes: number | null;
+  supportWhatsapp: string | null;
+  supportEmail: string | null;
+}> {
+  try {
+    const chrome = await getShopChrome();
+    return {
+      manualAlertMinutes: chrome.manualFulfillmentAlertMinutes ?? null,
+      supportWhatsapp: chrome.supportWhatsapp,
+      supportEmail: chrome.supportEmail ?? null,
+    };
+  } catch (error) {
+    logEvent("error", "home.operational.error", {
+      correlationId: newCorrelationId(),
+      message: safeLogMessage(error),
+    });
+    return { manualAlertMinutes: null, supportWhatsapp: null, supportEmail: null };
+  }
+}
+
 const requestHomeView = cache(async (): Promise<HomeViewData> => {
-  const [published, session, currency, paymentMethods] = await Promise.all([
+  const [published, session, currency, paymentMethods, facts] = await Promise.all([
     getPublishedHome(),
     safeSession(),
     safeCurrency(),
     safePaymentMethods(),
+    safeOperationalFacts(),
   ]);
   return resolveHomeView({
     db: getPool(),
@@ -395,6 +442,10 @@ const requestHomeView = cache(async (): Promise<HomeViewData> => {
     session,
     currency,
     paymentMethods,
+    manualFulfillmentAlertMinutes: facts.manualAlertMinutes,
+    supportWhatsapp: facts.supportWhatsapp,
+    supportEmail: facts.supportEmail,
+    operational: true,
     cloudName: process.env.CLOUDINARY_CLOUD_NAME,
     currentYear: new Date().getFullYear(),
     resolveDestinations,

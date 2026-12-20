@@ -103,6 +103,8 @@ export async function loadShopChrome(
     hasSession: Boolean(session),
     currencyState: snapshot.currencyState,
     supportWhatsapp: snapshot.supportWhatsapp,
+    supportEmail: snapshot.supportEmail,
+    manualFulfillmentAlertMinutes: snapshot.manualFulfillmentAlertMinutes,
     legal,
     walletBalanceCentavos: snapshot.walletBalanceCentavos,
     paymentMethods: snapshot.paymentMethods,

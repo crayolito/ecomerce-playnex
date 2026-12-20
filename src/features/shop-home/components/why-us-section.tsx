@@ -36,7 +36,7 @@ export function WhyUsSection({
       >
         <h2
           id="why-us-heading"
-          className="text-xl font-semibold text-text sm:text-2xl"
+          className="text-h2 font-semibold tracking-tight text-text"
         >
           {title}
         </h2>

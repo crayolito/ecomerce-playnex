@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import {
   useCallback,
   useEffect,
@@ -10,12 +11,23 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import type { ResolvedHeroSlide } from "../data/home-view-types";
+import { Button } from "@/components/ui/button";
+import { ChevronLeftIcon, ChevronRightIcon } from "@/components/ui/icons";
+import type {
+  ResolvedHeroGameTile,
+  ResolvedHeroSlide,
+} from "../data/home-view-types";
 
 type HeroCarouselProps = {
   slides: ResolvedHeroSlide[];
   /** Autoplay global; respeta el `durationMs` del slide activo y reduced-motion. */
   autoplay?: boolean;
+  /** Arte real de juegos populares para la banda brand (Home). */
+  games?: readonly ResolvedHeroGameTile[];
+  /** Medios de pago reales habilitados, en texto («QR en Bolivianos y Binance Pay»). */
+  paymentSummary?: string | null;
+  /** Emite un h1 `sr-only` cuando el hero solo muestra slides (sin banda brand). */
+  withSrHeading?: boolean;
 };
 
 function safeHref(href: string | null): string | null {
@@ -37,7 +49,47 @@ function prefersReducedMotion(): boolean {
   );
 }
 
-export function HeroCarousel({ slides, autoplay = false }: HeroCarouselProps) {
+function HeroGames({ games }: { games: readonly ResolvedHeroGameTile[] }) {
+  if (games.length === 0) return null;
+  return (
+    <ul
+      data-testid="hero-games"
+      aria-label="Juegos populares"
+      className="grid grid-cols-3 gap-2 sm:grid-cols-5 sm:gap-3"
+    >
+      {games.map((game) => (
+        <li key={game.id} className="min-w-0">
+          <Link
+            href={game.href}
+            aria-label={game.name}
+            title={game.name}
+            className="block overflow-hidden rounded-md bg-brand ring-1 ring-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+          >
+            <div className="relative aspect-[4/5] w-full overflow-hidden bg-brand">
+              <Image
+                src={game.imageSrc}
+                alt={game.imageAlt}
+                width={640}
+                height={800}
+                unoptimized
+                sizes="(max-width: 640px) 33vw, 18vw"
+                className="h-full w-full object-cover"
+              />
+            </div>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function HeroCarousel({
+  slides,
+  autoplay = false,
+  games = [],
+  paymentSummary = null,
+  withSrHeading = false,
+}: HeroCarouselProps) {
   const activeSlides = useMemo(
     () => slides.filter((slide) => slide.active),
     [slides],
@@ -140,14 +192,15 @@ export function HeroCarousel({ slides, autoplay = false }: HeroCarouselProps) {
     setIndex(closest);
   }
 
-  if (activeSlides.length === 0) {
+  const hasSlides = activeSlides.length > 0;
+  if (!hasSlides && games.length === 0) {
     return null;
   }
 
   return (
     <section
-      aria-roledescription="carrusel"
-      aria-label="Promociones destacadas"
+      aria-roledescription={hasSlides ? "carrusel" : undefined}
+      aria-label={hasSlides ? "Promociones destacadas" : "PlayNexStore"}
       data-testid="hero-carousel"
       className="relative w-full overflow-hidden"
       onMouseEnter={() => setIsPaused(true)}
@@ -159,6 +212,38 @@ export function HeroCarousel({ slides, autoplay = false }: HeroCarouselProps) {
         }
       }}
     >
+      {withSrHeading && games.length === 0 && hasSlides ? (
+        <h1 className="sr-only">
+          PlayNexStore — tienda de productos digitales
+        </h1>
+      ) : null}
+
+      {games.length > 0 ? (
+        <div className="bg-brand" data-testid="hero-band">
+          <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:px-6 sm:py-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)] lg:items-center lg:gap-12">
+            <div className="min-w-0">
+              <h1 className="text-display font-bold leading-[1.02] tracking-tight text-text">
+                Gift cards y recargas para tus juegos favoritos, en Bolivia
+              </h1>
+              <p className="mt-4 max-w-lg text-base leading-relaxed text-text/90">
+                {paymentSummary
+                  ? `Paga con ${paymentSummary}. Recibes tu código o recarga en la tienda.`
+                  : "Paga con QR en bolivianos, Binance Pay o el saldo de la tienda. Recibes tu código o recarga en la tienda."}
+              </p>
+              <div className="mt-6">
+                <Button href="/catalogo" size="lg">
+                  Ver catálogo
+                </Button>
+              </div>
+            </div>
+            <div className="min-w-0">
+              <HeroGames games={games} />
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {hasSlides ? (
       <div
         className="relative z-10 mx-auto max-w-6xl py-6 focus-within:outline-none sm:py-8"
         tabIndex={0}
@@ -245,6 +330,7 @@ export function HeroCarousel({ slides, autoplay = false }: HeroCarouselProps) {
           </>
         ) : null}
       </div>
+      ) : null}
 
       {showControls ? (
         <div
@@ -281,41 +367,5 @@ export function HeroCarousel({ slides, autoplay = false }: HeroCarouselProps) {
         </div>
       ) : null}
     </section>
-  );
-}
-
-function ChevronLeftIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M15 6l-6 6 6 6" />
-    </svg>
-  );
-}
-
-function ChevronRightIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M9 6l6 6-6 6" />
-    </svg>
   );
 }

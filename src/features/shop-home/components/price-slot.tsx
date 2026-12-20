@@ -6,7 +6,8 @@ import { priceErrorCopy } from "../../product-detail/lib/catalog-error-copy";
 import { getRequestPriceContext } from "../../product-detail/lib/request-price-context";
 import { pickLowestPrice, resolveVariantPrices } from "../../product-detail/lib/request-prices";
 
-const PRICE_CLASS = "mt-auto font-medium tabular-nums text-text";
+const PRICE_CLASS =
+  "mt-auto text-2xl font-bold leading-none tracking-tight tabular-nums text-text sm:text-[1.75rem]";
 
 type PriceSlotProps = {
   variantIds: readonly string[];
@@ -28,10 +29,11 @@ async function PriceSlotContent({ variantIds }: PriceSlotProps) {
       </p>
     );
   }
-  const prefix = display.kind === "desde" ? "Desde " : "";
   return (
     <p className={PRICE_CLASS} data-testid="price-slot" data-currency={display.currency}>
-      {prefix}
+      {display.kind === "desde" ? (
+        <span className="block text-xs font-medium text-muted">Desde</span>
+      ) : null}
       {formatMoney(display.amount, display.currency)}
     </p>
   );
@@ -40,7 +42,7 @@ async function PriceSlotContent({ variantIds }: PriceSlotProps) {
 function PriceSlotFallback() {
   return (
     <div
-      className="mt-auto h-6 w-24 rounded bg-bg"
+      className="mt-auto h-6 w-24 rounded-sm bg-bg"
       aria-busy="true"
       data-testid="price-slot-loading"
     />

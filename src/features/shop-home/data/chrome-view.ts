@@ -184,6 +184,8 @@ export async function resolveShopChromeData(
       })),
     },
     supportWhatsapp: input.supportWhatsapp,
+    supportEmail: input.supportEmail ?? null,
+    manualFulfillmentAlertMinutes: input.manualFulfillmentAlertMinutes ?? null,
     legalLinks: input.legal.links,
     legalWarning: input.legal.warning,
     currency: {

@@ -45,7 +45,12 @@ test("T-13 ProductCard home: ribbon, precio batch formateado, categoría, estado
   assert.match(html, /Gift Cards/);
   assert.match(html, /href="\/productos\/gift-card"/);
   assert.match(html, /alt="Gift Card \$10"/);
-  assert.match(html, /En stock/);
+  // Dirección de arte §3: la card no muestra estado ni botón; toda la card es el link.
+  assert.equal(html.includes("En stock"), false);
+  assert.equal(html.includes("<article"), false);
+  assert.equal((html.match(/<a /g) ?? []).length, 1, "un solo enlace en la card");
+  assert.match(html, /aspect-\[4\/5\]/);
+  assert.equal(html.includes("Ver detalle"), false);
   assert.equal(html.includes("data-testid=\"price-slot"), false);
   assert.equal(html.includes("price-slot-loading"), false);
 });
@@ -63,8 +68,9 @@ test("T-13 ProductCard: agotado conserva precio real y link al PDP; USD desde; p
       },
     }),
   );
-  assert.match(soldOut, />Agotado</);
-  assert.match(soldOut, /Desde USD 12,50/);
+  // Agotado conserva precio real y link; ya no hay badge de estado en la card.
+  assert.equal(soldOut.includes("Agotado"), false);
+  assert.match(soldOut, /Desde<\/span>\s*USD 12,50/);
   assert.equal(soldOut.includes('href="/productos/suscripcion"'), true);
   assert.equal(soldOut.includes("product-ribbon"), false);
 

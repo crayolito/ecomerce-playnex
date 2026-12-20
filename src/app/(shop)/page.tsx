@@ -25,10 +25,10 @@ function ShopHomeFallback() {
       className="mx-auto grid w-full max-w-6xl grid-cols-2 gap-4 px-4 py-8 sm:px-6 sm:py-12 lg:grid-cols-4"
       aria-busy="true"
     >
-      <div className="aspect-[4/3] rounded-xl bg-surface" />
-      <div className="aspect-[4/3] rounded-xl bg-surface" />
-      <div className="aspect-[4/3] rounded-xl bg-surface" />
-      <div className="aspect-[4/3] rounded-xl bg-surface" />
+      <div className="aspect-[4/5] rounded-lg bg-surface" />
+      <div className="aspect-[4/5] rounded-lg bg-surface" />
+      <div className="aspect-[4/5] rounded-lg bg-surface" />
+      <div className="aspect-[4/5] rounded-lg bg-surface" />
     </div>
   );
 }
