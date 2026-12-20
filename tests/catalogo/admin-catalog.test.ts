@@ -205,6 +205,8 @@ const ALL_COMMANDS: Array<[name: keyof CatalogCommands, input: unknown]> = [
   ["listProductProviderImages", { productId: randomUUID(), page: 1 }],
   ["createVariant", { productId: randomUUID(), name: "X", fulfillmentType: "own_stock" }],
   ["updateVariant", { id: randomUUID(), name: "X" }],
+  ["deleteVariant", { id: randomUUID() }],
+  ["reorderVariants", { productId: randomUUID(), variantIds: [randomUUID()] }],
   ["listVariants", { productId: randomUUID() }],
   ["updateSettings", { priceRoundingStep: "1.00" }],
   ["readSettings", undefined],
@@ -584,7 +586,7 @@ test("A3: crear con 4 slots — manual persiste monto (margen NULL), derivado pe
         name: `V ${uniq()}`,
         fulfillmentType: "manual_chat",
         costAmount: "10.0000",
-        costCurrency: "BOB",
+        costCurrency: "USD",
         slots: {
           clientBob: { mode: "manual", amount: "100.00" },
           clientUsd: { mode: "derived", marginPct: "20" },
@@ -861,7 +863,7 @@ test("A3: cambiar modo manual→derivado limpia el monto; costo y moneda deben v
 
     const updated = okData(
       await h.commands.updateVariant({
-        id: created.id, isEnabled: true, costAmount: "10.0000", costCurrency: "BOB",
+        id: created.id, isEnabled: true, costAmount: "10.0000", costCurrency: "USD",
         slots: { clientBob: { mode: "derived", marginPct: "20" } },
       }),
     ) as Record<string, unknown>;
@@ -890,10 +892,12 @@ test("A3 + resolver: el derivado se calcula al leer (monto nunca guardado) y A4 
     const variant = okData(
       await h.commands.createVariant({
         productId, name: `V ${uniq()}`, fulfillmentType: "own_stock", isEnabled: true,
-        costAmount: "10.0000", costCurrency: "BOB",
+        costAmount: "10.0000", costCurrency: "USD",
         slots: { clientBob: { mode: "derived", marginPct: "20" }, resellerBob: { mode: "manual", amount: "9.00" } },
       }),
     ) as { id: string };
+    // Dato legado con costo en BOB: el admin ya solo escribe USD, pero los precios siguen resolviéndolo.
+    await h.c.query(`UPDATE product_variants SET cost_currency = 'BOB' WHERE id = $1`, [variant.id]);
 
     await h.c.query(`UPDATE store_settings SET price_rounding_step = 0.50`);
     const before = await resolveUnitPrice({ variantId: variant.id, session: null, currency: "BOB", pool: h.c });
@@ -1035,11 +1039,15 @@ test("AC-PRECIOS-1: en variante de proveedor se editan datos de catálogo y se p
 
     for (const raw of [
       { id, costAmount: "0.0001", costCurrency: "USD" },
-      { id, costAmount: "0.0001", costCurrency: "BOB" },
       { id, stockQuantity: 0 },
     ]) {
       assert.equal(errorOf(await h.commands.updateVariant(raw)).code, VARIANT_POLICY_VIOLATION, JSON.stringify(raw));
     }
+    assert.equal(
+      errorOf(await h.commands.updateVariant({ id, costAmount: "0.0001", costCurrency: "BOB" })).code,
+      VALIDATION_FAILED,
+      "el admin solo acepta costo en USD",
+    );
   });
 });
 
@@ -1103,13 +1111,14 @@ test("AC-PRECIOS-5: reseller_discount_pct no cambia el resolver; min_margin_pct 
     const variant = okData(
       await h.commands.createVariant({
         productId, name: `V ${uniq()}`, fulfillmentType: "own_stock", isEnabled: true,
-        costAmount: "10.0000", costCurrency: "BOB",
+        costAmount: "10.0000", costCurrency: "USD",
         slots: {
           clientBob: { mode: "derived", marginPct: "1" },
           resellerBob: { mode: "manual", amount: "80.00" },
         },
       }),
     ) as { id: string };
+    await h.c.query(`UPDATE product_variants SET cost_currency = 'BOB' WHERE id = $1`, [variant.id]);
     await h.c.query(`UPDATE store_settings SET price_rounding_step = 0.50, reseller_discount_pct = 0, min_margin_pct = 0`);
 
     const read = async () => ({
@@ -1175,10 +1184,11 @@ test("A-FX: append-only (UPDATE/DELETE prohibidos por trigger) y la siguiente le
     const variant = okData(
       await h.commands.createVariant({
         productId, name: `V ${uniq()}`, fulfillmentType: "own_stock", isEnabled: true,
-        costAmount: "696.0000", costCurrency: "BOB",
+        costAmount: "696.0000", costCurrency: "USD",
         slots: { clientUsd: { mode: "derived", marginPct: "0" } },
       }),
     ) as { id: string };
+    await h.c.query(`UPDATE product_variants SET cost_currency = 'BOB' WHERE id = $1`, [variant.id]);
     await h.c.query(`UPDATE store_settings SET price_rounding_step = 0.50`);
 
     const first = okData(await h.commands.publishFxRate({ rate: "6.96" })) as { id: string };

@@ -109,6 +109,7 @@ type SeedVariantInput = {
   stockUnits?: number;
   stockQuantity?: number | null;
   inputSchema?: unknown;
+  variantInputSchema?: unknown;
   manualFulfillmentType?: string | null;
 };
 
@@ -116,32 +117,32 @@ type SeedVariantInput = {
 async function seedVariant(c: PoolClient, input: SeedVariantInput = {}): Promise<string> {
   const slug = `mo-${randomUUID().slice(0, 8)}`;
   const product = await c.query<{ id: string }>(
-    `INSERT INTO products (title, slug, status, description, manual_fulfillment_type)
-     VALUES ($1, $2, 'active', 't', $3) RETURNING id`,
-    [`P-${slug}`, slug, input.manualFulfillmentType ?? null],
+    `INSERT INTO products (title, slug, status, description, manual_fulfillment_type, input_schema)
+     VALUES ($1, $2, 'active', 't', $3, $4::jsonb) RETURNING id`,
+    [
+      `P-${slug}`,
+      slug,
+      input.manualFulfillmentType ?? null,
+      JSON.stringify(input.inputSchema ?? []),
+    ],
   );
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (
-       product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
+       product_id, name, fulfillment_type, price_mode, list_price, is_enabled, input_schema,
        price_client_bob_mode, price_client_bob_amount,
        price_reseller_bob_mode, price_reseller_bob_amount
-     ) VALUES ($1, 'v1', $2, 'fixed', '100.00', true,
+     ) VALUES ($1, 'v1', $2, 'fixed', '100.00', true, $5::jsonb,
                'manual', $3, 'manual', $4)
-     RETURNING id`,
+    RETURNING id`,
     [
       product.rows[0].id,
       input.fulfillmentType ?? "own_stock",
       input.clientBob ?? "100.00",
       input.resellerBob ?? "90.00",
+      JSON.stringify(input.variantInputSchema ?? []),
     ],
   );
   const variantId = variant.rows[0].id;
-  if (input.inputSchema !== undefined) {
-    await c.query(
-      `UPDATE product_variants SET input_schema = $2::jsonb WHERE id = $1`,
-      [variantId, JSON.stringify(input.inputSchema)],
-    );
-  }
   if (input.stockQuantity !== undefined && input.stockQuantity !== null) {
     await c.query(
       `UPDATE product_variants SET stock_quantity = $2 WHERE id = $1`,
@@ -426,6 +427,38 @@ test("alta manual valida input_data contra input_schema (allowNumber solo manual
     });
     assert.equal(notAllowed.ok, false);
     if (!notAllowed.ok) assert.equal(notAllowed.error.code, "INPUT_DATA_INVALID");
+  });
+});
+
+test("alta manual account_pool/code_pool: products.input_schema=[] no pide campos aunque la variante tenga schema legado", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    await seedRate(c);
+    const admin = await seedAdmin(c);
+    for (const manualFulfillmentType of ["account_pool", "code_pool"] as const) {
+      const variantId = await seedVariant(c, {
+        fulfillmentType: "manual_chat",
+        manualFulfillmentType,
+        inputSchema: [],
+        variantInputSchema: [
+          { key: "qty", label: "Cantidad", required: true, type: "number" },
+        ],
+      });
+      const result = await createManualOrder(depsFor(c, admin), {
+        buyerType: "guest",
+        guestEmail: `mo-legacy-${manualFulfillmentType}-${randomUUID()}@test.local`,
+        currency: "BOB",
+        status: "paid",
+        lines: [{ variantId, quantity: 1 }],
+      });
+      assert.equal(result.ok, true, JSON.stringify(result));
+      if (!result.ok) return;
+      const item = await c.query<{ input_data: Record<string, unknown> }>(
+        `SELECT input_data FROM order_items WHERE order_id = $1`,
+        [result.data.id],
+      );
+      assert.deepEqual(item.rows[0]?.input_data, {}, manualFulfillmentType);
+    }
   });
 });
 

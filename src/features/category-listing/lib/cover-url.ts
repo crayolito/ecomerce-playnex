@@ -44,3 +44,46 @@ export function resolveCover(
     height: row.height ?? fallbackSize.height,
   };
 }
+
+export type ProductCoverRow = CoverRow & {
+  category_image_url?: string | null;
+};
+
+/** URL de imagen de categoría utilizable: https absoluta, sin espacios ni userinfo. */
+export function usableCategoryImageUrl(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed === "" || /\s/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" || !parsed.hostname) return null;
+    if (parsed.username !== "" || parsed.password !== "") return null;
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
+/** Portada de categoría si existe; `null` si no hay URL utilizable. */
+export function resolveCategoryImage(
+  imageUrl: string | null | undefined,
+  fallbackSize: { width: number; height: number },
+): ResolvedCover | null {
+  const usable = usableCategoryImageUrl(imageUrl);
+  if (!usable) return null;
+  return { src: usable, width: fallbackSize.width, height: fallbackSize.height };
+}
+
+/**
+ * Portada del producto: primero `categories.image_url` de la categoría de portada;
+ * si no existe, cae al fallback legado de `product_images` (`resolveCover`).
+ */
+export function resolveProductCover(
+  row: ProductCoverRow,
+  cloudName: string | undefined,
+  fallbackSize: { width: number; height: number },
+): ResolvedCover {
+  const categoryCover = resolveCategoryImage(row.category_image_url, fallbackSize);
+  if (categoryCover) return categoryCover;
+  return resolveCover(row, cloudName, fallbackSize);
+}

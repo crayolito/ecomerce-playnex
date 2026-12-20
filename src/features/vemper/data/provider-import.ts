@@ -121,9 +121,17 @@ export async function insertImportedProduct(
   input: ImportedProductInput,
 ): Promise<string> {
   const result = await db.query<{ id: string }>(
-    `INSERT INTO products (category_id, title, slug, description, instructions, status, is_new)
-     VALUES ($1, $2, $3, $4, $5, 'hidden', $6)
-     RETURNING id`,
+    `WITH product AS (
+       INSERT INTO products (category_id, cover_category_id, title, slug, description, instructions, status, is_new)
+       VALUES ($1, $1, $2, $3, $4, $5, 'hidden', $6)
+       RETURNING id
+     ),
+     link AS (
+       INSERT INTO product_categories (product_id, category_id, position)
+       SELECT id, $1::uuid, 0 FROM product WHERE $1::uuid IS NOT NULL
+       ON CONFLICT (product_id, category_id) DO NOTHING
+     )
+     SELECT id FROM product`,
     [
       input.categoryId,
       input.title,
@@ -185,6 +193,16 @@ export async function insertImportedVariant(
   );
   const id = result.rows[0]?.id;
   if (!id) throw new Error("import de variante sin id");
+  if (Array.isArray(input.inputSchema) && input.inputSchema.length > 0) {
+    await db.query(
+      `UPDATE products
+          SET input_schema = $2::jsonb
+        WHERE id = $1
+          AND input_schema = '[]'::jsonb
+          AND (manual_fulfillment_type IS NULL OR manual_fulfillment_type = 'manual_topup')`,
+      [input.productId, JSON.stringify(input.inputSchema)],
+    );
+  }
   return id;
 }
 

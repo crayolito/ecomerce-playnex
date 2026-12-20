@@ -142,6 +142,11 @@ async function cleanup(c: Pool, provider: string): Promise<void> {
      WHERE v.provider_variant_id = pv.id AND pv.provider = $1`,
     [provider],
   );
+  if (products.rows.length > 0) {
+    await c.query(`DELETE FROM product_categories WHERE product_id = ANY($1::uuid[])`, [
+      products.rows.map((row) => row.product_id),
+    ]);
+  }
   for (const row of products.rows) {
     await c.query(`DELETE FROM products WHERE id = $1`, [row.product_id]);
   }
@@ -178,13 +183,31 @@ test("AC-CAT-3/4: import válido nace oculto, con costo del espejo, 4 slots deri
     assert.equal(result.data.imported.length, 1);
     const { productId, variantId } = result.data.imported[0];
 
-    const product = await c.query<{ status: string; is_new: boolean; category_id: string; title: string }>(
-      `SELECT status, is_new, category_id, title FROM products WHERE id = $1`,
+    const product = await c.query<{
+      status: string;
+      is_new: boolean;
+      category_id: string;
+      cover_category_id: string | null;
+      input_schema: Array<{ key: string }>;
+      title: string;
+    }>(
+      `SELECT status, is_new, category_id, cover_category_id, input_schema, title
+         FROM products WHERE id = $1`,
       [productId],
     );
     assert.equal(product.rows[0].status, "hidden");
     assert.equal(product.rows[0].is_new, true);
     assert.equal(product.rows[0].category_id, categoryId);
+    assert.equal(product.rows[0].cover_category_id, categoryId);
+    assert.deepEqual(
+      product.rows[0].input_schema.map((field) => field.key),
+      buildInputSchemaFromProviderFields({ player_id: { required: true } }).map((field) => field.key),
+    );
+    const productCategories = await c.query<{ category_id: string; position: number }>(
+      `SELECT category_id, position FROM product_categories WHERE product_id = $1`,
+      [productId],
+    );
+    assert.deepEqual(productCategories.rows, [{ category_id: categoryId, position: 0 }]);
 
     const variant = await c.query<{
       provider_variant_id: string;

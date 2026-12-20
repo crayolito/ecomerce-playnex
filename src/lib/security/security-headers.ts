@@ -10,7 +10,7 @@ export const HSTS_VALUE = "max-age=86400";
 export const NOSNIFF_HEADER = "X-Content-Type-Options";
 export const NOSNIFF_VALUE = "nosniff";
 export const PERMISSIONS_POLICY_HEADER = "Permissions-Policy";
-export const PERMISSIONS_POLICY_VALUE = "camera=(), microphone=(), geolocation=()";
+export const PERMISSIONS_POLICY_VALUE = "camera=(), microphone=(), geolocation=(self)";
 export const DEFAULT_REFERRER_POLICY = "strict-origin-when-cross-origin";
 export const SENSITIVE_REFERRER_POLICY = "no-referrer";
 

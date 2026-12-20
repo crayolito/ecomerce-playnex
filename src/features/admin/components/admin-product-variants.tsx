@@ -1,25 +1,48 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, useTransition, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useTransition,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import { AlertModal } from "@/components/alert-modal";
 import { toast } from "@/components/toast";
 import { defaultTitleForCode } from "@/lib/errors/codes";
 import { importStockAction } from "../actions/import-stock";
-import { createVariantAction, listVariantsAction, updateVariantAction } from "../actions/variant-actions";
+import {
+  createVariantAction,
+  deleteVariantAction,
+  listVariantsAction,
+  reorderVariantsAction,
+  updateVariantAction,
+} from "../actions/variant-actions";
 import type { ProductRowDTO, VariantRowDTO } from "../data/catalog-admin-ops";
 import {
   SLOT_KEYS,
   buildVariantPayload,
   emptyVariantDraft,
-  inputFieldTypeLabel,
+  formatPreviewMoney,
+  previewDerivedPrice,
   variantDraftFromRow,
   type SlotDraft,
+  type SlotKey,
   type VariantDraft,
 } from "../lib/admin-product-draft";
-import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
+import {
+  ADMIN_CTA_CLASS,
+  ADMIN_DANGER_CTA_CLASS,
+  ADMIN_INPUT_CLASS,
+  ADMIN_REORDER_BTN_CLASS,
+  ADMIN_SECONDARY_CTA_CLASS,
+} from "../lib/admin-ui";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminImportModal, type ImportSubmitInput } from "./admin-import-modal";
+import { AdminSortIcon } from "./admin-nav-icons";
 import { AdminStockUnitsModal } from "./admin-stock-units-modal";
-import { AdminVariantInputFields } from "./admin-variant-input-fields";
 
 function errorLine(error: { code: string; correlationId: string }): string {
   return `${error.code}: ${defaultTitleForCode(error.code)} · ref. ${error.correlationId}`;
@@ -28,6 +51,10 @@ function errorLine(error: { code: string; correlationId: string }): string {
 function slotLabel(slot: VariantRowDTO["slots"][keyof VariantRowDTO["slots"]]): string | null {
   if (!slot) return null;
   return slot.mode === "manual" ? `${slot.amount}` : `+${slot.marginPct}%`;
+}
+
+function slotCurrency(key: SlotKey): "BOB" | "USD" {
+  return key.endsWith("Bob") ? "BOB" : "USD";
 }
 
 function draftsEqual(a: VariantDraft, b: VariantDraft): boolean {
@@ -48,22 +75,26 @@ function stockLabel(variant: VariantRowDTO): string {
 }
 
 /**
- * AC-PROD-07..09 — variantes del producto: listado real, alta con 4 slots,
- * campos requeridos del comprador (`input_schema` v1) y edición sin cambiar
- * `fulfillmentType`. Las variantes de proveedor permiten editar datos de catálogo,
- * pero conservan costo, moneda y stock como datos derivados del espejo.
- * Stock: numérico en manual_chat; unidades/import en own_stock.
+ * AC-PROD-07..09 — variantes del producto estilo Shopify: listado real con orden por
+ * arrastre (persistido con `reorderVariantsAction`), alta/edición limpia (costo USD y
+ * margen con precio en vivo), habilitar/deshabilitar, eliminar con confirmación e
+ * importar stock. El tipo de entrega lo define el producto; las variantes nuevas
+ * nacen deshabilitadas.
  */
 export function AdminProductVariants({
   productId,
   manualFulfillmentType,
   onDirtyChange,
   registerSaveHandler,
+  usdToBobRate = null,
+  priceRoundingStep = "1",
 }: {
   productId: string;
   manualFulfillmentType: ProductRowDTO["manualFulfillmentType"];
   onDirtyChange?: (dirty: boolean) => void;
   registerSaveHandler?: (handler: (() => Promise<boolean>) | null) => void;
+  usdToBobRate?: string | null;
+  priceRoundingStep?: string;
 }) {
   const [rows, setRows] = useState<VariantRowDTO[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -75,7 +106,9 @@ export function AdminProductVariants({
   const [pending, startTransition] = useTransition();
   const [unitsFor, setUnitsFor] = useState<{ variantId: string; label: string } | null>(null);
   const [importFor, setImportFor] = useState<{ variantId: string; label: string } | null>(null);
-  const inputFieldsId = useId();
+  const [deleteTarget, setDeleteTarget] = useState<VariantRowDTO | null>(null);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
   const baseline = useMemo(() => {
     if (editing === null) return null;
@@ -86,10 +119,7 @@ export function AdminProductVariants({
   const dirty = editing !== null && baseline !== null && !draftsEqual(draft, baseline);
 
   const isProviderEditing = editing !== null && editing !== "new" && editing.isProvider;
-  const canEditInputSchema =
-    editing !== null &&
-    (isProviderEditing ? editing.provider === "vemper" : manualFulfillmentType === "manual_topup");
-  const readOnlyProviderSchema = isProviderEditing && !canEditInputSchema ? editing : null;
+  const usesStockQuantity = manualFulfillmentType === "manual_topup";
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -118,8 +148,7 @@ export function AdminProductVariants({
     if (editing === null) return true;
     setError(null);
     setFieldErrors({});
-    const effectiveDraft = canEditInputSchema ? draft : { ...draft, inputSchema: [] };
-    const built = buildVariantPayload(effectiveDraft);
+    const built = buildVariantPayload(draft, { withStockQuantity: usesStockQuantity });
     if (!built.ok) {
       setError(built.message);
       return false;
@@ -127,11 +156,7 @@ export function AdminProductVariants({
     const payload = built.payload;
 
     if (editing === "new") {
-      const result = await createVariantAction({
-        productId,
-        ...payload,
-        ...(canEditInputSchema ? { inputSchema: payload.inputSchema } : {}),
-      });
+      const result = await createVariantAction({ productId, ...payload });
       if (!result.ok) {
         setFieldErrors(result.error.fields ?? {});
         setError(errorLine(result.error));
@@ -147,19 +172,13 @@ export function AdminProductVariants({
       id: editing.id,
       name: payload.name,
       isEnabled: payload.isEnabled,
-      position: payload.position,
       ...(payload.slots ? { slots: payload.slots } : {}),
       ...(editing.isProvider
-        ? editing.provider === "vemper" && canEditInputSchema
-          ? { inputSchema: payload.inputSchema }
-          : {}
+        ? {}
         : {
             costAmount: payload.costAmount,
             costCurrency: payload.costCurrency,
-            ...(payload.stockQuantity !== undefined
-              ? { stockQuantity: payload.stockQuantity }
-              : {}),
-            ...(canEditInputSchema ? { inputSchema: payload.inputSchema } : {}),
+            ...(payload.stockQuantity !== undefined ? { stockQuantity: payload.stockQuantity } : {}),
           }),
     });
     if (!result.ok) {
@@ -204,6 +223,7 @@ export function AdminProductVariants({
       const result = await updateVariantAction({ id: variant.id, isEnabled: !variant.isEnabled });
       if (!result.ok) {
         setError(errorLine(result.error));
+        toast.error(errorLine(result.error));
         return;
       }
       toast.success(variant.isEnabled ? "Variante deshabilitada" : "Variante habilitada");
@@ -211,28 +231,83 @@ export function AdminProductVariants({
     });
   };
 
-  const moveVariant = (index: number, delta: number) => {
-    if (!rows) return;
-    const target = index + delta;
-    if (target < 0 || target >= rows.length) return;
-    const reordered = [...rows];
-    const [moved] = reordered.splice(index, 1);
-    reordered.splice(target, 0, moved);
-    setError(null);
+  const confirmDelete = () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeleteTarget(null);
     startTransition(async () => {
-      for (let position = 0; position < reordered.length; position += 1) {
-        const variant = reordered[position];
-        if (variant.position === position) continue;
-        const result = await updateVariantAction({ id: variant.id, position });
-        if (!result.ok) {
-          setError(errorLine(result.error));
-          reload();
-          return;
-        }
+      const result = await deleteVariantAction({ id: target.id });
+      if (!result.ok) {
+        setError(errorLine(result.error));
+        toast.error(errorLine(result.error));
+        return;
       }
-      toast.success("Orden de variantes actualizado");
+      toast.success("Variante eliminada");
+      if (editing !== null && editing !== "new" && editing.id === target.id) {
+        setEditing(null);
+      }
+      setRows((current) => (current ? current.filter((row) => row.id !== target.id) : current));
       reload();
     });
+  };
+
+  const reorder = (fromIndex: number | null, toIndex: number) => {
+    if (!rows || fromIndex === null) return;
+    if (fromIndex === toIndex || toIndex < 0 || toIndex >= rows.length) return;
+    const previous = rows;
+    const reordered = [...rows];
+    const [moved] = reordered.splice(fromIndex, 1);
+    if (!moved) return;
+    reordered.splice(toIndex, 0, moved);
+    setRows(reordered.map((variant, index) => ({ ...variant, position: index })));
+    setError(null);
+    startTransition(async () => {
+      const result = await reorderVariantsAction({
+        productId,
+        variantIds: reordered.map((variant) => variant.id),
+      });
+      if (!result.ok) {
+        setRows(previous);
+        setError(errorLine(result.error));
+        toast.error(errorLine(result.error));
+        return;
+      }
+      toast.success("Orden de variantes actualizado");
+    });
+  };
+
+  const onDragStart = (event: DragEvent<HTMLLIElement>, index: number) => {
+    setDragIndex(index);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(index));
+  };
+
+  const onDragOver = (event: DragEvent<HTMLLIElement>, index: number) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    if (dragOverIndex !== index) setDragOverIndex(index);
+  };
+
+  const onDrop = (event: DragEvent<HTMLLIElement>, index: number) => {
+    event.preventDefault();
+    reorder(dragIndex, index);
+    setDragIndex(null);
+    setDragOverIndex(null);
+  };
+
+  const onDragEnd = () => {
+    setDragIndex(null);
+    setDragOverIndex(null);
+  };
+
+  const onHandleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      reorder(index, index - 1);
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      reorder(index, index + 1);
+    }
   };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -242,7 +317,7 @@ export function AdminProductVariants({
     });
   };
 
-  const setSlot = (key: (typeof SLOT_KEYS)[number]["key"], patch: Partial<SlotDraft>) =>
+  const setSlot = (key: SlotKey, patch: Partial<SlotDraft>) =>
     setDraft((prev) => ({ ...prev, slots: { ...prev.slots, [key]: { ...prev.slots[key], ...patch } } }));
 
   async function handleImport(input: ImportSubmitInput) {
@@ -256,6 +331,8 @@ export function AdminProductVariants({
     return result;
   }
 
+  const canCreate = manualFulfillmentType !== null || (rows?.length ?? 0) === 0;
+
   return (
     <section aria-labelledby="admin-variants-title" className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -264,11 +341,11 @@ export function AdminProductVariants({
             Variantes
           </h3>
           <p className="text-xs leading-relaxed text-muted">
-            Entrega, costos, precios por moneda y audiencia, y datos que se piden al comprador.
+            Costo en USD, precios por mercado/audiencia, stock y estado. El tipo de entrega lo define el producto.
           </p>
         </div>
-        {manualFulfillmentType === null ? (
-          <button type="button" onClick={openCreate} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>
+        {canCreate ? (
+          <button type="button" onClick={openCreate} className={ADMIN_CTA_CLASS} disabled={pending}>
             Nueva variante
           </button>
         ) : null}
@@ -282,151 +359,173 @@ export function AdminProductVariants({
           Cargando variantes…
         </div>
       ) : rows.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-surface bg-bg/40 px-4 py-6 text-center">
-          <p className="text-sm font-medium text-text">Sin variantes todavía.</p>
-          <p className="mt-1 text-xs leading-relaxed text-muted">
-            Creá la primera con “Nueva variante” para definir precio y entrega.
+        <div className="space-y-3 rounded-xl border border-dashed border-surface bg-surface px-4 py-8 text-center">
+          <p className="text-sm font-semibold text-text">Sin variantes todavía.</p>
+          <p className="mx-auto max-w-md text-xs leading-relaxed text-muted">
+            Creá la primera con “Nueva variante” para definir costo, precio y stock. Las variantes nuevas nacen
+            deshabilitadas.
           </p>
+          {canCreate ? (
+            <button type="button" onClick={openCreate} className={ADMIN_CTA_CLASS} disabled={pending}>
+              Nueva variante
+            </button>
+          ) : null}
         </div>
       ) : (
-        <ul className="space-y-2.5">
-          {rows.map((variant, index) => (
-            <li key={variant.id} className="space-y-2.5 rounded-xl border border-surface bg-bg/40 p-3.5 text-sm">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 space-y-1.5">
+        <ul className="space-y-2.5" data-testid="admin-variants-list">
+          {rows.map((variant, index) => {
+            const isDropTarget = dragOverIndex === index && dragIndex !== index;
+            return (
+              <li
+                key={variant.id}
+                data-testid={`admin-variant-row-${variant.id}`}
+                draggable
+                onDragStart={(event) => onDragStart(event, index)}
+                onDragOver={(event) => onDragOver(event, index)}
+                onDrop={(event) => onDrop(event, index)}
+                onDragEnd={onDragEnd}
+                className={`space-y-2.5 rounded-xl border bg-surface p-3.5 text-sm shadow-elevate-sm transition-[border-color,opacity] duration-150 ease-out motion-reduce:transition-none ${
+                  isDropTarget ? "border-action" : "border-surface"
+                } ${dragIndex === index ? "opacity-60" : ""}`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-2">
+                    <button
+                      type="button"
+                      onKeyDown={(event) => onHandleKeyDown(event, index)}
+                      aria-label={`Reordenar ${variant.name}: presioná y mové, o usá flechas arriba y abajo`}
+                      title="Presioná y mové para cambiar el orden"
+                      className={`${ADMIN_REORDER_BTN_CLASS} shrink-0 cursor-grab active:cursor-grabbing`}
+                      disabled={pending}
+                    >
+                      <AdminSortIcon className="h-4 w-4" />
+                    </button>
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-text">{variant.name}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                        <span className="rounded-full border border-surface bg-bg px-2 py-0.5">
+                          {variant.fulfillmentType === "manual_chat"
+                            ? "Entrega manual"
+                            : variant.isProvider
+                              ? "Proveedor"
+                              : "Stock propio"}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            aria-hidden="true"
+                            className={`size-1.5 rounded-full ${variant.isEnabled ? "bg-success" : "bg-muted"}`}
+                          />
+                          {variant.isEnabled ? "Habilitada" : "Deshabilitada"}
+                        </span>
+                        <span className="tabular-nums">
+                          Stock: <span className="font-medium text-text">{stockLabel(variant)}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-text">{variant.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => openEdit(variant)}
+                      className={ADMIN_SECONDARY_CTA_CLASS}
+                      disabled={pending}
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggle(variant)}
+                      className={ADMIN_SECONDARY_CTA_CLASS}
+                      disabled={pending}
+                    >
+                      {variant.isEnabled ? "Deshabilitar" : "Habilitar"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(variant)}
+                      className={ADMIN_DANGER_CTA_CLASS}
+                      disabled={pending}
+                    >
+                      Eliminar
+                    </button>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-                    <span className="rounded-full border border-surface bg-bg px-2 py-0.5">
-                      {variant.fulfillmentType === "manual_chat"
-                        ? "Entrega manual"
-                        : variant.isProvider
-                          ? "Proveedor"
-                          : "Stock propio"}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        aria-hidden="true"
-                        className={`size-1.5 rounded-full ${variant.isEnabled ? "bg-success" : "bg-muted"}`}
-                      />
-                      {variant.isEnabled ? "Habilitada" : "Deshabilitada"}
-                    </span>
-                    <span className="tabular-nums">
-                      Stock: <span className="font-medium text-text">{stockLabel(variant)}</span>
-                    </span>
+                </div>
+                {variant.fulfillmentType === "own_stock" ? (
+                  <div className="flex flex-wrap gap-2 border-t border-surface pt-2.5">
+                    <button
+                      type="button"
+                      className={ADMIN_SECONDARY_CTA_CLASS}
+                      onClick={() =>
+                        setImportFor({
+                          variantId: variant.id,
+                          label: variant.name,
+                        })
+                      }
+                    >
+                      Importar stock
+                    </button>
+                    {manualFulfillmentType === "account_pool" ? (
+                      <p className="basis-full text-xs leading-relaxed text-muted">
+                        Una cuenta por fila: Correo,Contraseña.
+                      </p>
+                    ) : manualFulfillmentType === "code_pool" ? (
+                      <p className="basis-full text-xs leading-relaxed text-muted">
+                        Un código o licencia por fila.
+                      </p>
+                    ) : null}
+                    <button
+                      type="button"
+                      className={ADMIN_SECONDARY_CTA_CLASS}
+                      onClick={() =>
+                        setUnitsFor({
+                          variantId: variant.id,
+                          label: variant.name,
+                        })
+                      }
+                      data-testid={`admin-variant-units-${variant.id}`}
+                    >
+                      Ver unidades
+                    </button>
                   </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => moveVariant(index, -1)}
-                    className={ADMIN_SECONDARY_CTA_CLASS}
-                    disabled={pending || index === 0}
-                    aria-label={`Subir ${variant.name}`}
-                  >
-                    Subir
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => moveVariant(index, 1)}
-                    className={ADMIN_SECONDARY_CTA_CLASS}
-                    disabled={pending || index === rows.length - 1}
-                    aria-label={`Bajar ${variant.name}`}
-                  >
-                    Bajar
-                  </button>
-                  <button type="button" onClick={() => openEdit(variant)} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>
-                    Editar
-                  </button>
-                  <button type="button" onClick={() => toggle(variant)} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>
-                    {variant.isEnabled ? "Deshabilitar" : "Habilitar"}
-                  </button>
-                </div>
-              </div>
-              {variant.fulfillmentType === "own_stock" ? (
-                <div className="flex flex-wrap gap-2 border-t border-surface pt-2.5">
-                  <button
-                    type="button"
-                    className={ADMIN_SECONDARY_CTA_CLASS}
-                    onClick={() =>
-                      setImportFor({
-                        variantId: variant.id,
-                        label: variant.name,
-                      })
-                    }
-                  >
-                    {manualFulfillmentType === "account_pool" ? "Importar cuentas" : "Importar códigos"}
-                  </button>
-                  {manualFulfillmentType === "account_pool" ? (
-                    <p className="basis-full text-xs leading-relaxed text-muted">
-                      Una cuenta por fila: Correo,Contraseña.
-                    </p>
-                  ) : manualFulfillmentType === "code_pool" ? (
-                    <p className="basis-full text-xs leading-relaxed text-muted">
-                      Un código o licencia por fila.
-                    </p>
-                  ) : null}
-                  <button
-                    type="button"
-                    className={ADMIN_SECONDARY_CTA_CLASS}
-                    onClick={() =>
-                      setUnitsFor({
-                        variantId: variant.id,
-                        label: variant.name,
-                      })
-                    }
-                    data-testid={`admin-variant-units-${variant.id}`}
-                  >
-                    Ver unidades
-                  </button>
-                </div>
-              ) : null}
-              <ul className="flex flex-wrap gap-1.5 text-xs">
-                {SLOT_KEYS.map(({ key, label }) => {
-                  const value = slotLabel(variant.slots[key]);
-                  return value ? (
-                    <li key={key} className="rounded-full bg-bg px-2.5 py-1 text-muted">
-                      {label}: <span className="font-medium tabular-nums text-text">{value}</span>
-                    </li>
-                  ) : null;
-                })}
-              </ul>
-              {variant.inputSchema.length > 0 ? (
-                <p className="text-xs leading-relaxed text-muted">
-                  Datos del comprador:{" "}
-                  <span className="text-text">
-                    {variant.inputSchema
-                      .map(
-                        (field) =>
-                          `${field.label} (${inputFieldTypeLabel(field.type)}, ${
-                            field.required ? "obligatorio" : "opcional"
-                          })`,
-                      )
-                      .join(" · ")}
-                  </span>
-                </p>
-              ) : null}
-              {variant.isEnabled && !variant.slots.clientBob && !variant.slots.clientUsd ? (
-                <p className="text-xs text-warning">No se podrá cotizar hasta definir un precio de cliente.</p>
-              ) : null}
-            </li>
-          ))}
+                ) : null}
+                <ul className="flex flex-wrap gap-1.5 text-xs">
+                  {SLOT_KEYS.map(({ key, label }) => {
+                    const value = slotLabel(variant.slots[key]);
+                    return value ? (
+                      <li key={key} className="rounded-full bg-bg px-2.5 py-1 text-muted">
+                        {label}: <span className="font-medium tabular-nums text-text">{value}</span>
+                      </li>
+                    ) : null;
+                  })}
+                </ul>
+                {variant.isEnabled && !variant.slots.clientBob && !variant.slots.clientUsd ? (
+                  <p className="text-xs text-warning">No se podrá cotizar hasta definir un precio de cliente.</p>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       )}
 
       {editing !== null ? (
-        <form onSubmit={submit} className="space-y-4 rounded-xl bg-bg/40 p-4" aria-busy={pending}>
+        <form
+          onSubmit={submit}
+          className="space-y-4 rounded-xl border border-surface bg-surface p-4 shadow-elevate-sm sm:p-5"
+          aria-busy={pending}
+          data-testid="admin-variant-form"
+        >
           <div className="space-y-0.5">
             <h4 className="text-sm font-semibold text-text">
               {editing === "new" ? "Nueva variante" : "Editar variante"}
             </h4>
             <p className="text-xs leading-relaxed text-muted">
               {editing === "new"
-                ? "La variante nace deshabilitada salvo que marques Habilitada."
+                ? "La variante nace deshabilitada; podés habilitarla cuando esté lista."
                 : isProviderEditing
-                  ? "Podés ajustar nombre, orden, precios y estado. Los campos del comprador se conservan al enlazar el proveedor; costo, moneda y stock se sincronizan del proveedor."
-                  : "Podés ajustar precios, estado y datos que se piden al comprador."}
+                  ? "Podés ajustar nombre, precios y estado. Costo y stock se sincronizan del proveedor."
+                  : "Ajustá costo (USD), precios por margen o manual, stock y estado."}
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -445,56 +544,21 @@ export function AdminProductVariants({
               />
               {fieldErrors.name ? <span className="text-xs text-danger">Nombre inválido.</span> : null}
             </label>
-            {isProviderEditing ? (
-              <div className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
-                <span>Entrega</span>
-                <span className="text-sm font-normal normal-case text-text">Proveedor</span>
-              </div>
-            ) : (
-              <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
-                Entrega
-                <select
-                  value={draft.fulfillmentType}
-                  onChange={(event) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      fulfillmentType: event.target.value as VariantDraft["fulfillmentType"],
-                      stockQuantity: event.target.value === "manual_chat" ? prev.stockQuantity : "",
-                    }))
-                  }
-                  disabled={editing !== "new" || pending}
-                  className={ADMIN_INPUT_CLASS}
-                >
-                  <option value="own_stock">Stock propio</option>
-                  <option value="manual_chat">Entrega manual</option>
-                </select>
-              </label>
-            )}
             <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
-              Costo
+              Costo (USD)
               <input
                 value={draft.costAmount}
                 onChange={(event) => setDraft((prev) => ({ ...prev, costAmount: event.target.value }))}
                 inputMode="decimal"
-                placeholder="0.0000"
+                placeholder="Costo en dólares"
                 disabled={pending || isProviderEditing}
                 className={`${ADMIN_INPUT_CLASS} tabular-nums`}
               />
+              <span className="text-xs font-normal normal-case tracking-normal text-muted">
+                Costo en dólares; el margen se calcula sobre este valor.
+              </span>
             </label>
-            <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
-              Moneda del costo
-              <select
-                value={draft.costCurrency}
-                onChange={(event) => setDraft((prev) => ({ ...prev, costCurrency: event.target.value as VariantDraft["costCurrency"] }))}
-                disabled={pending || isProviderEditing}
-                className={ADMIN_INPUT_CLASS}
-              >
-                <option value="">Sin costo</option>
-                <option value="BOB">BOB</option>
-                <option value="USD">USD</option>
-              </select>
-            </label>
-            {draft.fulfillmentType === "manual_chat" ? (
+            {usesStockQuantity ? (
               <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
                 Stock disponible
                 <input
@@ -513,104 +577,101 @@ export function AdminProductVariants({
                 </span>
               </label>
             ) : null}
-            <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
-              Posición
-              <input
-                type="number"
-                min={0}
-                step={1}
-                value={draft.position}
-                onChange={(event) => setDraft((prev) => ({ ...prev, position: event.target.value }))}
-                disabled={pending}
-                className={`${ADMIN_INPUT_CLASS} tabular-nums`}
-              />
-            </label>
-            <label className="flex min-h-11 items-center gap-2 self-end text-sm text-text">
-              <input
-                type="checkbox"
-                checked={draft.isEnabled}
-                onChange={(event) => setDraft((prev) => ({ ...prev, isEnabled: event.target.checked }))}
-                disabled={pending}
-                className="size-5 accent-action"
-              />
-              Habilitada
-            </label>
+            {editing === "new" ? (
+              <p className="self-end text-xs leading-relaxed text-muted">
+                Nace deshabilitada. Usá “Habilitar” en la lista cuando quieras publicarla.
+              </p>
+            ) : (
+              <label className="flex min-h-11 items-center gap-2 self-end text-sm text-text">
+                <input
+                  type="checkbox"
+                  checked={draft.isEnabled}
+                  onChange={(event) => setDraft((prev) => ({ ...prev, isEnabled: event.target.checked }))}
+                  disabled={pending}
+                  className="size-5 accent-action"
+                />
+                Habilitada
+              </label>
+            )}
           </div>
 
           <fieldset className="space-y-2.5 border-t border-surface pt-4">
             <legend className="text-sm font-semibold text-text">Precios por audiencia</legend>
-            {SLOT_KEYS.map(({ key, label }) => (
-              <div key={key} className="grid grid-cols-1 items-end gap-2 sm:grid-cols-3">
-                <label className="flex flex-col gap-1 text-xs text-muted">
-                  {label}
-                  <select
-                    value={draft.slots[key].mode}
-                    onChange={(event) => setSlot(key, { mode: event.target.value as SlotDraft["mode"] })}
-                    disabled={pending}
-                    className={ADMIN_INPUT_CLASS}
-                  >
-                    <option value="none">Sin definir</option>
-                    <option value="manual">Manual (monto)</option>
-                    <option value="derived">Derivado (margen)</option>
-                  </select>
-                </label>
-                {draft.slots[key].mode === "manual" ? (
-                  <input
-                    value={draft.slots[key].amount}
-                    onChange={(event) => setSlot(key, { amount: event.target.value })}
-                    inputMode="decimal"
-                    placeholder="monto > 0"
-                    aria-label={`${label} monto`}
-                    disabled={pending}
-                    className={`${ADMIN_INPUT_CLASS} tabular-nums`}
-                  />
-                ) : null}
-                {draft.slots[key].mode === "derived" ? (
-                  <input
-                    value={draft.slots[key].marginPct}
-                    onChange={(event) => setSlot(key, { marginPct: event.target.value })}
-                    inputMode="decimal"
-                    placeholder="margen % 0..1000"
-                    aria-label={`${label} margen`}
-                    disabled={pending}
-                    className={`${ADMIN_INPUT_CLASS} tabular-nums`}
-                  />
-                ) : null}
-              </div>
-            ))}
+            {SLOT_KEYS.map(({ key, label }) => {
+              const slot = draft.slots[key];
+              const currency = slotCurrency(key);
+              const preview =
+                slot.mode === "derived"
+                  ? previewDerivedPrice({
+                      costUsd: draft.costAmount,
+                      marginPct: slot.marginPct,
+                      currency,
+                      usdToBobRate,
+                      roundingStep: priceRoundingStep,
+                    })
+                  : null;
+              return (
+                <div key={key} className="grid grid-cols-1 items-end gap-2 sm:grid-cols-3">
+                  <label className="flex flex-col gap-1 text-xs text-muted">
+                    {label}
+                    <select
+                      value={slot.mode}
+                      onChange={(event) => setSlot(key, { mode: event.target.value as SlotDraft["mode"] })}
+                      disabled={pending}
+                      className={ADMIN_INPUT_CLASS}
+                    >
+                      <option value="none">Sin definir</option>
+                      <option value="manual">Manual (monto)</option>
+                      <option value="derived">Por margen</option>
+                    </select>
+                  </label>
+                  {slot.mode === "manual" ? (
+                    <input
+                      value={slot.amount}
+                      onChange={(event) => setSlot(key, { amount: event.target.value })}
+                      inputMode="decimal"
+                      placeholder="monto > 0"
+                      aria-label={`${label} monto`}
+                      disabled={pending}
+                      className={`${ADMIN_INPUT_CLASS} tabular-nums`}
+                    />
+                  ) : null}
+                  {slot.mode === "derived" ? (
+                    <input
+                      value={slot.marginPct}
+                      onChange={(event) => setSlot(key, { marginPct: event.target.value })}
+                      inputMode="decimal"
+                      placeholder="margen % 0..1000"
+                      aria-label={`${label} margen`}
+                      disabled={pending}
+                      className={`${ADMIN_INPUT_CLASS} tabular-nums`}
+                    />
+                  ) : null}
+                  {slot.mode === "derived" && preview ? (
+                    <p
+                      role="status"
+                      aria-live="polite"
+                      data-testid={`admin-slot-preview-${key}`}
+                      className={`text-xs leading-relaxed ${
+                        preview.ok ? "font-medium tabular-nums text-text" : "text-muted"
+                      }`}
+                    >
+                      {preview.ok
+                        ? formatPreviewMoney(preview.amount, currency)
+                        : preview.reason === "missing_rate"
+                          ? "Falta tasa USD→BOB"
+                          : preview.reason === "missing_cost"
+                            ? "Cargá el costo (USD) para ver el precio"
+                            : "Margen inválido"}
+                    </p>
+                  ) : null}
+                </div>
+              );
+            })}
             <p className="text-xs leading-relaxed text-muted">
-              Derivado no persiste el importe: el resolver lo calcula al leer. Un slot sin definir se omite.
+              Por margen no persiste el importe: el resolvedor lo calcula al leer. Un slot sin definir se omite.
             </p>
           </fieldset>
-
-          {canEditInputSchema ? (
-            <AdminVariantInputFields
-              fields={draft.inputSchema}
-              onChange={(inputSchema) => setDraft((prev) => ({ ...prev, inputSchema }))}
-              idPrefix={inputFieldsId}
-              allowNumber={manualFulfillmentType === "manual_topup"}
-              disabled={pending}
-            />
-          ) : readOnlyProviderSchema ? (
-            <section className="space-y-2 border-t border-surface pt-4">
-              <h5 className="text-sm font-semibold text-text">Campos que completa el comprador</h5>
-              <p className="text-xs leading-relaxed text-muted">
-                El proveedor define estos datos; no se editan desde el catálogo y se conservan al mantener el vínculo.
-              </p>
-              {readOnlyProviderSchema.inputSchema.length === 0 ? (
-                <p className="text-xs text-muted">Sin campos definidos.</p>
-              ) : (
-                <ul className="space-y-1 text-xs text-text">
-                  {readOnlyProviderSchema.inputSchema.map((field) => (
-                    <li key={field.key}>
-                      <span className="font-medium">{field.label}</span> · {inputFieldTypeLabel(field.type)} ·{" "}
-                      {field.required ? "Obligatorio" : "Opcional"}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          ) : null}
 
           <div className="flex flex-wrap justify-end gap-2 border-t border-surface pt-4">
             <button type="button" onClick={() => setEditing(null)} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>
@@ -637,6 +698,15 @@ export function AdminProductVariants({
         variant={unitsFor}
         onClose={() => setUnitsFor(null)}
         onVoided={reload}
+      />
+
+      <AlertModal
+        open={deleteTarget !== null}
+        title="Eliminar variante"
+        description={`Se elimina “${deleteTarget?.name ?? ""}” (soft-delete). No se borra en duro ni afecta a otras variantes.`}
+        confirmLabel="Eliminar"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={confirmDelete}
       />
     </section>
   );

@@ -498,35 +498,32 @@ test("S5 runAdminAction con mutate: conserva error de dominio, rollback y sin au
   assert.equal(queries.some((sql) => sql === "ROLLBACK"), true);
 });
 
-test("S4 UI drawer: portada visible al crear, subida/URL con preview, y creación con portada", () => {
-  assert.match(DRAWER, /signProductCoverUploadAction/);
-  assert.match(DRAWER, /importProductCoverFromUrlAction/);
-  assert.match(DRAWER, /listProductProviderImagesAction/);
-  assert.match(DRAWER, /selectProductProviderImageAction/);
-  assert.match(DRAWER, /setProductCoverAction/);
-  assert.match(DRAWER, /label="Descripción"|Id=/);
-  assert.match(DRAWER, /Subir imagen/);
-  assert.match(DRAWER, /accept=\{COVER_ACCEPT\}/);
-  assert.match(DRAWER, /image\/jpeg,image\/png,image\/webp,image\/avif/);
-  assert.match(DRAWER, /type="file"/);
-  assert.match(DRAWER, /type="url"/);
-  assert.match(DRAWER, /placeholder="https:\/\/…"/);
-  assert.match(DRAWER, /Importar URL/);
-  assert.match(DRAWER, /isPreviewableHttpsUrl/);
-  assert.match(DRAWER, /urlPreview \?\?/);
-  assert.match(DRAWER, /alt="Vista previa de la portada"/);
-  assert.match(DRAWER, /CLOUDINARY_IMAGE_MAX_BYTES/);
-  assert.doesNotMatch(DRAWER, /placeholder="carpeta\/public_id"/);
-  assert.doesNotMatch(
-    DRAWER,
-    /\{currentRow \? \(\s*<section aria-labelledby=\{`\$\{baseId\}-cover-title`\}/,
-    "la sección Portada no debe estar condicionada a que el producto ya exista",
-  );
-  assert.match(DRAWER, /currentRow \? \{ url: trimmed, productId: currentRow\.id \} : \{ url: trimmed \}/);
-  assert.match(DRAWER, /productId: created\.id, publicId: coverPublicIdForCreate/);
-  assert.match(DRAWER, /setPendingCoverPublicId\(data\.publicId\)/);
-  assert.match(DRAWER, /setProductCoverAction\(\{ productId: currentRow\.id, publicId \}\)/);
-  assert.match(DRAWER, /providerImageCoverLabel\(image\)/);
-  assert.match(DRAWER, /pendingCoverPublicId\.trim\(\) !== ""/);
-  assert.doesNotMatch(DRAWER, /setProductCoverAction\(\{[^}]*coverUrl/);
+test("S1 UI drawer: la portada del producto sale de la categoría (sin subida/URL/imágenes de proveedor)", () => {
+  // Las actions backend legadas se conservan, pero el editor ya no las usa.
+  assert.doesNotMatch(DRAWER, /signProductCoverUploadAction/);
+  assert.doesNotMatch(DRAWER, /importProductCoverFromUrlAction/);
+  assert.doesNotMatch(DRAWER, /listProductProviderImagesAction/);
+  assert.doesNotMatch(DRAWER, /selectProductProviderImageAction/);
+  assert.doesNotMatch(DRAWER, /setProductCoverAction/);
+  assert.doesNotMatch(DRAWER, /Subir imagen/);
+  assert.doesNotMatch(DRAWER, /Importar URL/);
+  assert.doesNotMatch(DRAWER, /type="file"/);
+  assert.doesNotMatch(DRAWER, /type="url"/);
+  assert.doesNotMatch(DRAWER, /accept=\{COVER_ACCEPT\}/);
+  assert.doesNotMatch(DRAWER, /isPreviewableHttpsUrl/);
+  assert.doesNotMatch(DRAWER, /CLOUDINARY_IMAGE_MAX_BYTES/);
+  assert.doesNotMatch(DRAWER, /providerImageCoverLabel/);
+  assert.doesNotMatch(DRAWER, /pendingCoverPublicId/);
+  assert.doesNotMatch(DRAWER, /cloudName/);
+  assert.doesNotMatch(DRAWER, /Imágenes del proveedor/);
+  assert.doesNotMatch(DRAWER, /Sincronizadas automáticamente/);
+
+  // La portada ahora se elige entre las categorías asignadas y se previsualiza su imagen.
+  assert.match(DRAWER, /Categoría de portada/);
+  assert.match(DRAWER, /coverCategoryId/);
+  assert.match(DRAWER, /categoryIds/);
+  assert.match(DRAWER, /data-testid="admin-product-cover-preview"/);
+  assert.match(DRAWER, /alt="Portada del producto"/);
+  assert.match(DRAWER, /category\.imageUrl/);
+  assert.match(DRAWER, /label="Descripción"/);
 });

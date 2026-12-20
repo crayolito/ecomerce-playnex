@@ -53,27 +53,21 @@ export type SlotDraft = { mode: "none" | "manual" | "derived"; amount: string; m
 
 export type VariantDraft = {
   name: string;
-  fulfillmentType: "own_stock" | "manual_chat";
   isEnabled: boolean;
-  position: string;
+  /** Costo siempre en USD; vacío = sin costo. */
   costAmount: string;
-  costCurrency: "" | "BOB" | "USD";
-  /** Solo manual_chat; vacío = null (sin tope). */
+  /** Solo recargas manuales (`manual_topup`); vacío = null (sin tope). */
   stockQuantity: string;
   slots: Record<SlotKey, SlotDraft>;
-  inputSchema: InputFieldDraft[];
 };
 
 export type VariantPayload = {
   name: string;
-  fulfillmentType: VariantDraft["fulfillmentType"];
   isEnabled: boolean;
-  position: number;
   slots?: Record<string, unknown>;
   costAmount: string | null;
-  costCurrency: "BOB" | "USD" | null;
+  costCurrency: "USD" | null;
   stockQuantity?: number | null;
-  inputSchema: InputSchemaFieldInput[];
 };
 
 const EMPTY_SLOT: SlotDraft = { mode: "none", amount: "", marginPct: "" };
@@ -85,11 +79,8 @@ function emptySlot(): SlotDraft {
 export function emptyVariantDraft(): VariantDraft {
   return {
     name: "",
-    fulfillmentType: "own_stock",
     isEnabled: false,
-    position: "0",
     costAmount: "",
-    costCurrency: "",
     stockQuantity: "",
     slots: {
       clientBob: emptySlot(),
@@ -97,7 +88,6 @@ export function emptyVariantDraft(): VariantDraft {
       resellerBob: emptySlot(),
       resellerUsd: emptySlot(),
     },
-    inputSchema: [],
   };
 }
 
@@ -108,7 +98,7 @@ function slotDraftOf(slot: SlotDTO | null): SlotDraft {
     : { mode: "derived", amount: "", marginPct: slot.marginPct };
 }
 
-function inputFieldDraftOf(field: InputSchemaFieldV1): InputFieldDraft {
+export function inputFieldDraftOf(field: InputSchemaFieldV1): InputFieldDraft {
   return {
     key: field.key,
     label: field.label,
@@ -118,25 +108,22 @@ function inputFieldDraftOf(field: InputSchemaFieldV1): InputFieldDraft {
   };
 }
 
+export function inputSchemaDraftFromFields(fields: readonly InputSchemaFieldV1[]): InputFieldDraft[] {
+  return fields.map(inputFieldDraftOf);
+}
+
 export function variantDraftFromRow(variant: VariantRowDTO): VariantDraft {
   return {
     name: variant.name,
-    fulfillmentType: variant.fulfillmentType === "manual_chat" ? "manual_chat" : "own_stock",
     isEnabled: variant.isEnabled,
-    position: String(variant.position),
     costAmount: variant.costAmount ?? "",
-    costCurrency: variant.costCurrency ?? "",
-    stockQuantity:
-      variant.fulfillmentType === "manual_chat" && variant.stockQuantity !== null
-        ? String(variant.stockQuantity)
-        : "",
+    stockQuantity: variant.stockQuantity !== null ? String(variant.stockQuantity) : "",
     slots: {
       clientBob: slotDraftOf(variant.slots.clientBob),
       clientUsd: slotDraftOf(variant.slots.clientUsd),
       resellerBob: slotDraftOf(variant.slots.resellerBob),
       resellerUsd: slotDraftOf(variant.slots.resellerUsd),
     },
-    inputSchema: variant.inputSchema.map(inputFieldDraftOf),
   };
 }
 
@@ -161,7 +148,7 @@ export function inputSchemaClientError(fields: InputFieldDraft[]): string | null
   return null;
 }
 
-function normalizedInputSchema(fields: InputFieldDraft[]): InputSchemaFieldInput[] {
+export function normalizedInputSchema(fields: InputFieldDraft[]): InputSchemaFieldInput[] {
   return fields.map((field) => {
     const placeholder = field.placeholder.trim();
     return {
@@ -174,17 +161,24 @@ function normalizedInputSchema(fields: InputFieldDraft[]): InputSchemaFieldInput
   });
 }
 
-export function buildVariantPayload(draft: VariantDraft): { ok: true; payload: VariantPayload } | { ok: false; message: string } {
+const DECIMAL_INPUT_RE = /^\d+(?:\.\d+)?$/;
+
+/**
+ * Payload de variante para el flujo admin: sin `fulfillmentType`/`inputSchema`/`position`
+ * (el servidor deriva el tipo del producto y ubica la variante al final). El costo es
+ * siempre USD: `costCurrency` viaja `"USD"` con costo y `null` sin costo.
+ */
+export function buildVariantPayload(
+  draft: VariantDraft,
+  options?: { withStockQuantity?: boolean },
+): { ok: true; payload: VariantPayload } | { ok: false; message: string } {
   const costAmount = draft.costAmount.trim();
-  const costCurrency = draft.costCurrency;
-  if ((costAmount === "") !== (costCurrency === "")) {
-    return { ok: false, message: "Costo y moneda van juntos o ambos vacíos." };
+  if (costAmount !== "" && !DECIMAL_INPUT_RE.test(costAmount)) {
+    return { ok: false, message: "Costo inválido: usá un número en dólares (ej. 10.50)." };
   }
-  const fieldsError = inputSchemaClientError(draft.inputSchema);
-  if (fieldsError) return { ok: false, message: fieldsError };
 
   let stockQuantity: number | null | undefined;
-  if (draft.fulfillmentType === "manual_chat") {
+  if (options?.withStockQuantity) {
     const raw = draft.stockQuantity.trim();
     if (raw === "") {
       stockQuantity = null;
@@ -208,16 +202,110 @@ export function buildVariantPayload(draft: VariantDraft): { ok: true; payload: V
     ok: true,
     payload: {
       name: draft.name.trim(),
-      fulfillmentType: draft.fulfillmentType,
       isEnabled: draft.isEnabled,
-      position: Number(draft.position),
       ...(Object.keys(slots).length > 0 ? { slots } : {}),
       costAmount: costAmount === "" ? null : costAmount,
-      costCurrency: costCurrency === "" ? null : costCurrency,
+      costCurrency: costAmount === "" ? null : "USD",
       ...(stockQuantity !== undefined ? { stockQuantity } : {}),
-      inputSchema: normalizedInputSchema(draft.inputSchema),
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Vista previa de precio derivado (misma math que el resolvedor SQL)
+// ---------------------------------------------------------------------------
+
+type ExactDecimal = { units: bigint; scale: number };
+
+function parseUnsignedDecimal(raw: string): ExactDecimal | null {
+  const trimmed = raw.trim();
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(trimmed);
+  if (!match) return null;
+  const frac = match[2] ?? "";
+  return { units: BigInt(`${match[1]}${frac}`), scale: frac.length };
+}
+
+function pow10(exp: number): bigint {
+  return BigInt(`1${"0".repeat(exp)}`);
+}
+
+function formatScaled(units: bigint, scale: number): string {
+  const digits = units.toString().padStart(scale + 1, "0");
+  return `${digits.slice(0, digits.length - scale)}.${digits.slice(-scale)}`;
+}
+
+/** Redondeo half-up a 2 decimales (equivalente a `round(numeric, 2)` de PG). */
+function roundHalfUpToCents(numerator: bigint, scale: number): string {
+  if (scale <= 2) return formatScaled(numerator * pow10(2 - scale), 2);
+  const divisor = pow10(scale - 2);
+  const quotient = numerator / divisor;
+  const remainder = numerator % divisor;
+  return formatScaled(remainder * BigInt(2) >= divisor ? quotient + BigInt(1) : quotient, 2);
+}
+
+export type DerivedPricePreview =
+  | { ok: true; amount: string }
+  | { ok: false; reason: "missing_cost" | "invalid_margin" | "missing_rate" };
+
+/**
+ * Calcula en vivo el precio de un slot `derived` sin tocar la BD:
+ * - USD: round(costoUsd * (1 + margen/100), 2) half-up.
+ * - BOB: ceil(costoUsd * tasaUsdBob * (1 + margen/100) / step) * step (igual que `round_up_to_step`).
+ * Aritmética exacta con BigInt (sin floats) para que el preview coincida con el resolvedor.
+ */
+export function previewDerivedPrice(input: {
+  costUsd: string;
+  marginPct: string;
+  currency: "USD" | "BOB";
+  usdToBobRate?: string | null;
+  roundingStep?: string | null;
+}): DerivedPricePreview {
+  const cost = parseUnsignedDecimal(input.costUsd);
+  if (!cost || cost.units === BigInt(0)) return { ok: false, reason: "missing_cost" };
+
+  const marginRaw = input.marginPct.trim();
+  if (marginRaw === "") return { ok: false, reason: "invalid_margin" };
+  const margin = parseUnsignedDecimal(marginRaw);
+  if (!margin) return { ok: false, reason: "invalid_margin" };
+
+  // (100 + margen) con la escala del margen: factorNumerator / 10^margin.scale.
+  const hundredScaled = BigInt(100) * pow10(margin.scale);
+  const factorNumerator = hundredScaled + margin.units;
+  const marginDenominatorScale = margin.scale + 2; // /100
+
+  if (input.currency === "USD") {
+    const numerator = cost.units * factorNumerator;
+    const scale = cost.scale + marginDenominatorScale;
+    return { ok: true, amount: roundHalfUpToCents(numerator, scale) };
+  }
+
+  const rateRaw = (input.usdToBobRate ?? "").trim();
+  if (rateRaw === "") return { ok: false, reason: "missing_rate" };
+  const rate = parseUnsignedDecimal(rateRaw);
+  if (!rate || rate.units === BigInt(0)) return { ok: false, reason: "missing_rate" };
+
+  const stepRaw = (input.roundingStep ?? "").trim();
+  const parsedStep = stepRaw === "" ? null : parseUnsignedDecimal(stepRaw);
+  const step =
+    parsedStep && parsedStep.units !== BigInt(0) ? parsedStep : { units: BigInt(1), scale: 0 };
+
+  const rawNumerator = cost.units * rate.units * factorNumerator;
+  const rawScale = cost.scale + rate.scale + marginDenominatorScale;
+
+  // raw / step = (rawNumerator * 10^step.scale) / (10^rawScale * step.units)
+  const dividend = rawNumerator * pow10(step.scale);
+  const divisor = pow10(rawScale) * step.units;
+  const ceilUnits = (dividend + divisor - BigInt(1)) / divisor;
+  // resultado = ceilUnits * step.units / 10^step.scale
+  const resultUnits = ceilUnits * step.units;
+  const displayScale = Math.max(2, step.scale);
+  const scaledUnits = resultUnits * pow10(displayScale - step.scale);
+  return { ok: true, amount: formatScaled(scaledUnits, displayScale) };
+}
+
+/** Formato de dinero del preview admin: `US$ 12.00` / `Bs 83.50`. */
+export function formatPreviewMoney(amount: string, currency: "USD" | "BOB"): string {
+  return currency === "USD" ? `US$ ${amount}` : `Bs ${amount}`;
 }
 
 export type AccountPoolRow = {
@@ -295,13 +383,33 @@ export function providerImageCoverLabel(image: ProviderImageCoverState): string 
   return "Usar como portada";
 }
 
+export type ProductRowCategory = {
+  id: string;
+  name: string;
+  slug: string;
+  imageUrl: string | null;
+};
+
+export type ProductRowFromCreatedOptions = {
+  categoryName: string | null;
+  /** Vínculos del producto (los arma el editor a partir de `categoryIds` + catálogo). */
+  categoryIds?: string[];
+  categories?: ProductRowCategory[];
+  coverCategoryId?: string | null;
+  inputSchema?: InputSchemaFieldV1[];
+  provider?: string | null;
+  now?: string;
+};
+
 /**
  * Convierte la fila `products` devuelta por `createProduct` (snake_case) al DTO editable del
- * drawer. Devuelve `null` si la respuesta no tiene la forma esperada (fallback: cerrar drawer).
+ * drawer. El INSERT devuelve columnas base; los vínculos (`categoryIds`/`categories`),
+ * `coverCategoryId` y `inputSchema` llegan por `options` cuando el editor ya los conoce.
+ * Devuelve `null` si la respuesta no tiene la forma esperada.
  */
 export function productRowFromCreatedData(
   raw: Record<string, unknown>,
-  options: { categoryName: string | null; now?: string },
+  options: ProductRowFromCreatedOptions,
 ): ProductRowDTO | null {
   const id = raw.id;
   const title = raw.title;
@@ -318,6 +426,22 @@ export function productRowFromCreatedData(
   const position = typeof raw.position === "number" ? raw.position : Number(raw.position);
   if (!Number.isFinite(position)) return null;
   const nullableString = (value: unknown): string | null => (typeof value === "string" ? value : null);
+  const categoryId = typeof raw.category_id === "string" ? raw.category_id : null;
+  const categoryIds =
+    options.categoryIds ?? (categoryId !== null ? [categoryId] : []);
+  const categories = options.categories ?? [];
+  const rawCover = typeof raw.cover_category_id === "string" ? raw.cover_category_id : null;
+  const coverCategoryId =
+    options.coverCategoryId !== undefined
+      ? options.coverCategoryId
+      : rawCover ?? categoryIds[0] ?? null;
+  const provider = options.provider ?? (typeof raw.provider === "string" ? raw.provider : null);
+  const buyerFieldsMode: ProductRowDTO["buyerFieldsMode"] =
+    manualFulfillmentType === "manual_topup"
+      ? "manual_topup"
+      : provider !== null
+        ? "provider"
+        : "none";
 
   return {
     id,
@@ -325,8 +449,14 @@ export function productRowFromCreatedData(
     slug,
     status,
     manualFulfillmentType,
-    categoryId: typeof raw.category_id === "string" ? raw.category_id : null,
+    categoryId: categoryIds[0] ?? categoryId,
     categoryName: options.categoryName,
+    categoryIds,
+    categories,
+    coverCategoryId,
+    inputSchema: options.inputSchema ?? [],
+    provider,
+    buyerFieldsMode,
     isFeatured: raw.is_featured === true,
     position,
     description: nullableString(raw.description),

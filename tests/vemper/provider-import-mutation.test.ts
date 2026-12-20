@@ -127,6 +127,11 @@ async function cleanup(c: Pool, provider: string): Promise<void> {
      WHERE v.provider_variant_id = pv.id AND pv.provider = $1`,
     [provider],
   );
+  if (products.rows.length > 0) {
+    await c.query(`DELETE FROM product_categories WHERE product_id = ANY($1::uuid[])`, [
+      products.rows.map((row) => row.product_id),
+    ]);
+  }
   for (const row of products.rows) {
     await c.query(`DELETE FROM products WHERE id = $1`, [row.product_id]);
   }

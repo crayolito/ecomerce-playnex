@@ -39,7 +39,7 @@ test("sidebar ya no lista Inventario de códigos; la ruta inventario sigue exist
 });
 
 test("variantes own_stock enlazan importar/ver unidades", () => {
-  assert.match(VARIANTS, /Importar códigos/);
+  assert.match(VARIANTS, /Importar stock/);
   assert.match(VARIANTS, /Ver unidades/);
   assert.match(VARIANTS, /AdminStockUnitsModal/);
   assert.match(VARIANTS, /AdminImportModal/);

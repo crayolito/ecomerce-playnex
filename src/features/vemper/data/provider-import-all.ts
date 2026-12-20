@@ -124,12 +124,28 @@ export async function assignCategoryIfEmpty(
   productId: string,
   categoryId: string,
 ): Promise<boolean> {
-  const result = await db.query(
-    `UPDATE products SET category_id = $2
-      WHERE id = $1 AND category_id IS NULL AND deleted_at IS NULL`,
+  const result = await db.query<{ assigned: number }>(
+    `WITH target AS (
+       UPDATE products p
+          SET category_id = $2,
+              cover_category_id = COALESCE(p.cover_category_id, $2)
+        WHERE p.id = $1
+          AND p.category_id IS NULL
+          AND p.deleted_at IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM product_categories pc WHERE pc.product_id = p.id
+          )
+       RETURNING p.id
+     ),
+     link AS (
+       INSERT INTO product_categories (product_id, category_id, position)
+       SELECT id, $2::uuid, 0 FROM target
+       ON CONFLICT (product_id, category_id) DO NOTHING
+     )
+     SELECT count(*)::int AS assigned FROM target`,
     [productId, categoryId],
   );
-  return (result.rowCount ?? 0) > 0;
+  return Number(result.rows[0]?.assigned ?? 0) > 0;
 }
 
 /**

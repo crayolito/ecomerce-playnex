@@ -1,9 +1,11 @@
+import { GeoCurrencySync } from "@/features/shop-home/components/geo-currency-sync";
 import { SkipLink } from "@/features/shop-home/components/skip-link";
 import { StoreFooter } from "@/features/shop-home/components/store-footer";
 import { StoreHeader } from "@/features/shop-home/components/store-header";
 import { getShopChrome } from "@/features/shop-home/data/chrome";
 import { resolveUserAvatar } from "@/features/account/lib/user-avatar";
 import { loadUserAvatar } from "@/features/account/server/user-avatar";
+import { shouldPromptBrowserGeolocation } from "@/lib/currency/request-geo";
 import { getPool } from "@/lib/db/pool";
 import { newCorrelationId } from "@/lib/errors/correlation";
 import { logEvent } from "@/lib/log/app-log";
@@ -17,9 +19,10 @@ import { getSession } from "@/lib/session/get-session";
 export const dynamic = "force-dynamic";
 
 export default async function ShopLayout({ children }: LayoutProps<"/">) {
-  const [chrome, avatarSrc] = await Promise.all([
+  const [chrome, avatarSrc, promptGeo] = await Promise.all([
     getShopChrome(),
     loadHeaderAvatarSrc(),
+    shouldPromptBrowserGeolocation(),
   ]);
   const headerCategories = chrome.header.categories.visible
     ? chrome.header.categories.items
@@ -60,6 +63,7 @@ export default async function ShopLayout({ children }: LayoutProps<"/">) {
         paymentMethods={chrome.footer.paymentMethods}
         currentYear={chrome.currentYear}
       />
+      <GeoCurrencySync shouldPrompt={promptGeo} />
     </div>
   );
 }

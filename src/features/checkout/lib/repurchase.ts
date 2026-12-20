@@ -1,7 +1,11 @@
 import "server-only";
 import type { Queryable } from "../../product-detail/lib/price-fx";
 import { resolveUnitPricesBatch } from "../../product-detail/lib/price-resolver";
-import { resolveCover, type CoverRow } from "../../category-listing/lib/cover-url";
+import { resolveProductCover, type CoverRow } from "../../category-listing/lib/cover-url";
+import {
+  PRODUCT_COVER_IMAGE_URL_SQL,
+  PRODUCT_VISIBLE_SQL,
+} from "../../category-listing/lib/product-category-sql";
 import type { StoreCurrency } from "../../../lib/currency/store-currency";
 import { CURRENCY_COOKIE } from "../../../lib/currency/store-currency";
 import { resolveEffectiveCurrency } from "../../../lib/currency/effective-currency";
@@ -24,6 +28,7 @@ type CatalogRow = CoverRow & {
   variant_name: string;
   product_id: string;
   product_title: string;
+  category_image_url: string | null;
 };
 
 function readCookieValue(header: string | null, name: string): string | null {
@@ -111,12 +116,12 @@ export async function readRepurchaseLines(
               v.name AS variant_name,
               p.id AS product_id,
               p.title AS product_title,
+              ${PRODUCT_COVER_IMAGE_URL_SQL} AS category_image_url,
               cover.public_id, cover.version, cover.width, cover.height
        FROM product_variants v
        JOIN products p
          ON p.id = v.product_id
-        AND p.deleted_at IS NULL
-        AND p.status = 'active'
+        AND ${PRODUCT_VISIBLE_SQL}
        LEFT JOIN LATERAL (
          SELECT i.public_id, i.version, i.width, i.height
          FROM product_images i
@@ -151,7 +156,7 @@ export async function readRepurchaseLines(
       skippedCount += 1;
       continue;
     }
-    const cover = resolveCover(product, cloudName, COVER_FALLBACK);
+    const cover = resolveProductCover(product, cloudName, COVER_FALLBACK);
     lines.push({
       variantId: candidate.variantId,
       quantity: candidate.quantity,

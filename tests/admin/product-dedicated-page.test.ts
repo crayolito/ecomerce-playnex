@@ -48,7 +48,7 @@ test("S8: la página dedicada usa el editor en modo page con pestañas Producto 
   assert.match(EDITOR, /AdminUnsavedChangesGuard/);
   assert.match(EDITOR, /AdminCategoryCombobox/);
   assert.match(EDITOR, /mode === "page"[\s\S]*data-testid="admin-product-editor"/);
-  assert.match(EDITOR, /router\.replace\(`\/admin\/productos\/\$\{editableRow\.id\}\?tab=variants\$\{volver\}`\)/);
+  assert.match(EDITOR, /router\.replace\(`\/admin\/productos\/\$\{created\.id\}\?tab=variants\$\{volver\}`\)/);
   assert.match(EDITOR, /encodeURIComponent\(returnTo\)/);
 });
 
@@ -80,44 +80,58 @@ test("S10: los 4 slots de precio se rotulan por mercado (BOB/USD) y audiencia", 
   assert.match(VARIANTS, /Precios por audiencia/);
 });
 
-test("S10: variantes reordenables desde admin persisten posición", () => {
-  assert.match(VARIANTS, /const moveVariant = \(index: number, delta: number\)/);
-  assert.match(VARIANTS, />\s*Subir\s*</);
-  assert.match(VARIANTS, />\s*Bajar\s*</);
-  assert.match(VARIANTS, /updateVariantAction\(\{ id: variant\.id, position \}\)/);
+test("S3: variantes reordenables por arrastre desde admin persisten con reorderVariantsAction", () => {
+  assert.doesNotMatch(VARIANTS, /const moveVariant = \(index: number, delta: number\)/);
+  assert.doesNotMatch(VARIANTS, />\s*Subir\s*</);
+  assert.doesNotMatch(VARIANTS, />\s*Bajar\s*</);
+  assert.match(VARIANTS, /draggable/);
+  assert.match(VARIANTS, /onDragStart/);
+  assert.match(VARIANTS, /onDragOver/);
+  assert.match(VARIANTS, /onDrop/);
+  assert.match(VARIANTS, /onDragEnd/);
+  assert.match(VARIANTS, /reorderVariantsAction/);
+  assert.match(VARIANTS, /ArrowUp/);
+  assert.match(VARIANTS, /ArrowDown/);
 });
 
-test("S10: enlazar proveedor conserva input_schema y la UI muestra tipo/obligatoriedad", () => {
+test("S4: enlazar proveedor conserva input_schema y los campos del comprador están a nivel producto", () => {
   assert.doesNotMatch(PROVIDER_LINK, /input_schema\s*=\s*'\[\]'::jsonb/);
-  assert.match(VARIANTS, /inputFieldTypeLabel\(field\.type\)/);
-  assert.match(VARIANTS, /obligatorio/);
-  assert.match(VARIANTS, /opcional/);
-  assert.match(VARIANTS, /Campos que completa el comprador/);
-  assert.match(VARIANTS, /Se conservan al enlazar|se conservan al enlazar/);
+  const FIELDS = readFileSync("src/features/admin/components/admin-variant-input-fields.tsx", "utf8");
+  assert.match(EDITOR, /AdminVariantInputFields/);
+  assert.match(EDITOR, /buyerFieldsMode/);
+  assert.match(EDITOR, /Campos del comprador/);
+  assert.match(FIELDS, /Campos que debe completar el comprador/);
+  assert.match(FIELDS, /Obligatorio/);
+  assert.match(FIELDS, /Placeholder \(opcional\)/);
+  assert.doesNotMatch(VARIANTS, /AdminVariantInputFields/);
+  assert.doesNotMatch(VARIANTS, /inputSchema/);
 });
 
-test("S10: imágenes del proveedor se cargan automáticamente sin botón manual y priorizan portada", () => {
-  assert.match(EDITOR, /useEffect\(\(\) => \{[\s\S]*?listProductProviderImagesAction\(\{ productId: currentProductId, page: 1 \}\)/);
-  assert.doesNotMatch(EDITOR, /Cargar imágenes/);
-  assert.match(EDITOR, /Sincronizadas automáticamente/);
-  assert.match(EDITOR, /siempre tiene prioridad/);
+test("S1: las imágenes del proveedor ya no se editan desde el producto", () => {
+  assert.doesNotMatch(EDITOR, /listProductProviderImagesAction/);
+  assert.doesNotMatch(EDITOR, /selectProductProviderImageAction/);
+  assert.doesNotMatch(EDITOR, /Sincronizadas automáticamente/);
+  assert.doesNotMatch(EDITOR, /Imágenes del proveedor/);
 });
 
-test("S9: modal de importación documenta códigos en lote por coma y cuentas por par", () => {
+test("S5: modal de importación documenta códigos en lote y cuentas por fila sin archivos", () => {
   const MODAL = readFileSync("src/features/admin/components/admin-import-modal.tsx", "utf8");
-  assert.match(MODAL, /separados por coma/);
+  assert.match(MODAL, /separadas? por coma/);
   assert.match(MODAL, /descartan vacíos y duplicados/);
-  assert.match(MODAL, /1 cuenta|pares Correo,Contraseña/);
+  assert.match(MODAL, /Agregar cuenta/);
+  assert.match(MODAL, /Duplicar fila/);
+  assert.doesNotMatch(MODAL, /type="file"/);
+  assert.doesNotMatch(MODAL, /\.txt|\.csv/);
 });
 
-test("S6: imágenes de proveedor distinguen portada explícita y portada efectiva por defecto", () => {
+test("S6: imágenes de proveedor distinguen portada explícita y portada efectiva por defecto (helper legado)", () => {
   assert.equal(providerImageCoverLabel({ isCover: true, isEffectiveCover: false }), "Portada actual");
   assert.equal(providerImageCoverLabel({ isCover: false, isEffectiveCover: true }), "Portada por defecto");
   assert.equal(providerImageCoverLabel({ isCover: false, isEffectiveCover: false }), "Usar como portada");
   assert.equal(providerImageCoverLabel({ isCover: true, isEffectiveCover: true }), "Portada actual");
 
-  assert.match(EDITOR, /providerImageCoverLabel/);
-  assert.match(EDITOR, /isEffectiveCover: false/);
+  assert.doesNotMatch(EDITOR, /providerImageCoverLabel/);
+  assert.doesNotMatch(EDITOR, /isEffectiveCover/);
   const OPS = readFileSync("src/features/admin/data/catalog-admin-ops.ts", "utf8");
   assert.match(OPS, /isEffectiveCover: boolean/);
   assert.match(OPS, /FROM product_images[\s\S]*is_cover/);

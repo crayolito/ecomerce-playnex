@@ -50,7 +50,17 @@ test("next.config delega las cabeceras estáticas y no activa SRI", () => {
   const source = readFileSync("next.config.ts", "utf8");
   assert.match(source, /source: "\/:path\*"/);
   assert.match(source, /staticSecurityHeaders\(process\.env\.NODE_ENV === "production"\)/);
+  assert.match(source, /serverExternalPackages:\s*\["geoip-lite"\]/);
   assert.equal(source.includes("experimental"), false);
+});
+
+test("S6: Permissions-Policy habilita geolocalización solo al propio origen y queda documentado", () => {
+  assert.equal(
+    PERMISSIONS_POLICY_VALUE,
+    "camera=(), microphone=(), geolocation=(self)",
+  );
+  const docs = readFileSync("docs/ops/cabeceras-seguridad.md", "utf8");
+  assert.match(docs, /Permissions-Policy: camera=\(\), microphone=\(\), geolocation=\(self\)/);
 });
 
 test("referrer único: default en HTML y no-referrer en rutas sensibles", () => {

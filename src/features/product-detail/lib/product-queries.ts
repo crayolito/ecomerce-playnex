@@ -1,7 +1,14 @@
 import type { RelatedProduct, RequiredField } from "../../../../data/product-detail.types";
 import { isValidSlug } from "../../category-listing/lib/catalog-queries";
-import { resolveCover, type CoverRow } from "../../category-listing/lib/cover-url";
+import { resolveProductCover, type CoverRow } from "../../category-listing/lib/cover-url";
 import { categoryDisplayName } from "../../category-listing/lib/category-labels";
+import {
+  PRODUCT_ACTIVE_CATEGORY_IDS_SQL,
+  PRODUCT_COVER_IMAGE_URL_SQL,
+  PRODUCT_VISIBLE_SQL,
+  coverCategoryLateralJoinSql,
+  productInCategoryIdsCondition,
+} from "../../category-listing/lib/product-category-sql";
 import { parseInputSchema } from "./input-schema";
 import type { Queryable } from "./price-fx";
 
@@ -37,6 +44,8 @@ export type ProductShell = {
   imageAlt: string;
   imageWidth: number;
   imageHeight: number;
+  /** Campos del comprador del producto (heredados por todas las variantes); `null` = schema inválido. */
+  requiredFields: RequiredField[] | null;
   variants: ShellVariant[];
 };
 
@@ -45,6 +54,7 @@ type ProductRow = CoverRow & {
   slug: string;
   title: string;
   manual_fulfillment_type: string | null;
+  input_schema: unknown;
   description: string | null;
   description_html: string | null;
   requirements: string | null;
@@ -56,12 +66,12 @@ type ProductRow = CoverRow & {
   category_id: string | null;
   category_name: string | null;
   category_image_url: string | null;
+  category_ids: string[] | null;
 };
 
 type VariantRow = {
   id: string;
   name: string;
-  input_schema: unknown;
   is_available: boolean;
 };
 
@@ -70,6 +80,7 @@ type RelatedRow = CoverRow & {
   slug: string;
   title: string;
   category_name: string | null;
+  category_image_url: string | null;
 };
 
 const COVER_LATERAL = `
@@ -111,26 +122,28 @@ export async function queryProductShell(
   db: Queryable,
   slug: string,
   cloudName: string | undefined,
-): Promise<{ shell: ProductShell; categoryId: string | null } | null> {
+): Promise<{ shell: ProductShell; categoryId: string | null; categoryIds: string[] } | null> {
   if (!isValidSlug(slug)) return null;
 
   const product = await db.query<ProductRow>(
-    `SELECT p.id, p.slug, p.title, p.manual_fulfillment_type, p.description, p.description_html, p.requirements, p.instructions,
+    `SELECT p.id, p.slug, p.title, p.manual_fulfillment_type, p.input_schema,
+            p.description, p.description_html, p.requirements, p.instructions,
             p.requirements_html, p.requirements_title, p.instructions_html, p.instructions_title,
-            p.category_id, c.name AS category_name, c.image_url AS category_image_url,
+            c.id AS category_id, c.name AS category_name,
+            ${PRODUCT_COVER_IMAGE_URL_SQL} AS category_image_url,
+            ${PRODUCT_ACTIVE_CATEGORY_IDS_SQL} AS category_ids,
             cover.public_id, cover.version, cover.width, cover.height
      FROM products p
-     LEFT JOIN categories c ON c.id = p.category_id
+     ${coverCategoryLateralJoinSql("c")}
      ${COVER_LATERAL}
-     WHERE p.slug = $1 AND p.deleted_at IS NULL AND p.status = 'active'
-       AND (p.category_id IS NULL OR (c.deleted_at IS NULL AND c.status = 'active'))`,
+     WHERE p.slug = $1 AND ${PRODUCT_VISIBLE_SQL}`,
     [slug],
   );
   const row = product.rows[0];
   if (!row) return null;
 
   const variants = await db.query<VariantRow>(
-    `SELECT v.id, v.name, v.input_schema, COALESCE(a.is_available, false) AS is_available
+    `SELECT v.id, v.name, COALESCE(a.is_available, false) AS is_available
      FROM product_variants v
      LEFT JOIN v_variant_availability a ON a.variant_id = v.id
      WHERE v.product_id = $1 AND v.deleted_at IS NULL AND v.is_enabled
@@ -139,9 +152,14 @@ export async function queryProductShell(
   );
   if (variants.rows.length === 0) return null;
 
-  const cover = resolveCover(row, cloudName, HERO_IMAGE_FALLBACK_SIZE);
+  const cover = resolveProductCover(row, cloudName, HERO_IMAGE_FALLBACK_SIZE);
+  const requiredFields = toRequiredFields(
+    row.input_schema,
+    row.manual_fulfillment_type === "manual_topup",
+  );
   return {
     categoryId: row.category_id,
+    categoryIds: row.category_ids ?? [],
     shell: {
       id: row.id,
       slug: row.slug,
@@ -160,44 +178,44 @@ export async function queryProductShell(
       imageAlt: row.title,
       imageWidth: cover.width,
       imageHeight: cover.height,
+      requiredFields,
       variants: variants.rows.map((variant) => ({
         id: variant.id,
         name: variant.name,
         isAvailable: variant.is_available,
-        requiredFields: toRequiredFields(
-          variant.input_schema,
-          row.manual_fulfillment_type === "manual_topup",
-        ),
+        // Las variantes heredan los campos del comprador del producto.
+        requiredFields,
       })),
     },
   };
 }
 
-/** Otros productos visibles de la misma categoría; sin categoría no hay relacionados. */
+/** Otros productos visibles que comparten alguna categoría activa con el producto. */
 export async function queryRelatedProducts(
   db: Queryable,
-  input: { productId: string; categoryId: string | null; cloudName: string | undefined },
+  input: { productId: string; categoryIds: readonly string[]; cloudName: string | undefined },
 ): Promise<RelatedProduct[]> {
-  if (input.categoryId === null) return [];
+  if (input.categoryIds.length === 0) return [];
 
   const result = await db.query<RelatedRow>(
     `SELECT p.id, p.slug, p.title, c.name AS category_name,
+            ${PRODUCT_COVER_IMAGE_URL_SQL} AS category_image_url,
             cover.public_id, cover.version, cover.width, cover.height
      FROM products p
-     JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL AND c.status = 'active'
+     ${coverCategoryLateralJoinSql("c")}
      ${COVER_LATERAL}
-     WHERE p.category_id = $1 AND p.id <> $2
-       AND p.deleted_at IS NULL AND p.status = 'active'
+     WHERE ${productInCategoryIdsCondition("$1")} AND p.id <> $2
+       AND ${PRODUCT_VISIBLE_SQL}
        AND EXISTS (
          SELECT 1 FROM product_variants v
          WHERE v.product_id = p.id AND v.deleted_at IS NULL AND v.is_enabled)
      ORDER BY p.position, lower(p.title), p.id
      LIMIT $3`,
-    [input.categoryId, input.productId, RELATED_PRODUCTS_LIMIT],
+    [[...input.categoryIds], input.productId, RELATED_PRODUCTS_LIMIT],
   );
 
   return result.rows.map((row) => {
-    const cover = resolveCover(row, input.cloudName, RELATED_IMAGE_FALLBACK_SIZE);
+    const cover = resolveProductCover(row, input.cloudName, RELATED_IMAGE_FALLBACK_SIZE);
     return {
       id: row.id,
       slug: row.slug,

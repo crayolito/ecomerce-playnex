@@ -7,6 +7,7 @@ import { getPool } from "../../../lib/db/pool";
 import { newCorrelationId } from "../../../lib/errors/correlation";
 import { logEvent } from "../../../lib/log/app-log";
 import type { SessionDTO } from "../../../lib/session/types";
+import { readGeoCountry } from "../../../lib/currency/request-geo";
 import { resolveDestinations, type ResolvedDestination } from "./destinations";
 import {
   loadChromeSnapshot,
@@ -82,18 +83,21 @@ export async function loadShopChrome(
   const loadPublished = deps.getPublishedHome ?? getPublishedHome;
   const loadLegal = deps.getShopLegalLinks ?? (() => getShopLegalLinks());
   const readCookie = deps.readCurrencyCookie ?? readCurrencyCookie;
+  const readGeo = deps.readGeoCountry ?? readGeoCountry;
 
-  const [published, session, legal, cookieCurrency] = await Promise.all([
+  const [published, session, legal, cookieCurrency, geoCountry] = await Promise.all([
     safePublishedHome(loadPublished, logger),
     safeSession(loadSession, logger),
     safeLegalLinks(loadLegal, logger),
     readCookie().catch(() => null),
+    readGeo().catch(() => null),
   ]);
 
   const snapshot = await loadChromeSnapshot({
     db,
     userId: session?.userId ?? null,
     cookieCurrency,
+    geoCountry,
     logger,
   });
 

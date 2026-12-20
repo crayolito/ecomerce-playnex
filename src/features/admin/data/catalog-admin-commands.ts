@@ -25,7 +25,9 @@ import {
   selectProductProviderImageSchema,
   settingsUpdateSchema,
   variantCreateSchema,
+  variantDeleteSchema,
   variantListSchema,
+  variantReorderSchema,
   variantUpdateSchema,
 } from "./catalog-schemas";
 import { IMAGE_UPLOAD_NOT_CONFIGURED, VALIDATION_FAILED } from "../../../lib/errors/codes";
@@ -206,6 +208,16 @@ export function catalogCommands(deps: AdminDeps) {
       runAdminMutation(deps, raw, {
         action: "catalog.variant.update", entityType: "variant", invalidate: "price",
         precheck: assertVariantPolicy, schema: variantUpdateSchema, mutate: (c, input) => ops.updateVariant(c, input),
+      }),
+    deleteVariant: (raw: unknown) =>
+      runAdminMutation(deps, raw, {
+        action: "catalog.variant.delete", entityType: "variant", invalidate: "price",
+        precheck: assertVariantPolicy, schema: variantDeleteSchema, mutate: (c, input) => ops.deleteVariant(c, input),
+      }),
+    reorderVariants: (raw: unknown) =>
+      runAdminMutation(deps, raw, {
+        action: "catalog.variant.reorder", entityType: "variant", invalidate: "price",
+        precheck: assertVariantPolicy, schema: variantReorderSchema, mutate: (c, input) => ops.reorderVariants(c, input),
       }),
     listVariants: (raw: unknown) =>
       runAdminRead(deps, "catalog.variant.list", async (db) => {

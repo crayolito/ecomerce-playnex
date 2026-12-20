@@ -1,14 +1,17 @@
+import { resolveCurrencyForCountry } from "./geo-currency";
 import type { StoreCurrency } from "./store-currency";
 
 /**
- * Precedencia de la moneda efectiva por request (spec `moneda-region`, D1/D10).
+ * Precedencia de la moneda efectiva por request (spec `moneda-region` D1/D10 y
+ * `admin-catalogo-shopify-geo` S6).
  *
  * Puro: no hace I/O. El caller calcula `sellable` (monedas con al menos un riel
  * habilitado y sin bloqueo de release) en el request y lo pasa ya resuelto.
  *
- * Orden: cookie explícita vendible > país sugerido (v2) > default efectivo del
- * Admin. En v1 `country` siempre es `null`: el contrato ya lo acepta para que v2
- * enchufe el `GeoCountryPort` sin reescribir la precedencia.
+ * Orden: cookie explícita vendible > país sugerido > default efectivo del Admin.
+ * El país llega de la cookie geográfica o de la IP pública; `null` conserva el
+ * comportamiento histórico (default del Admin) y un país no nulo distinto de
+ * `BO` (p. ej. `US`/`OTHER`) sugiere USD si es vendible.
  */
 
 const OTHER: Record<StoreCurrency, StoreCurrency> = { BOB: "USD", USD: "BOB" };
@@ -44,7 +47,7 @@ export function resolveEffectiveDefaultCurrency(
 export type EffectiveCurrencyInput = {
   /** Cookie `playnex_currency` cruda; una moneda no vendible se ignora. */
   cookie: string | null | undefined;
-  /** v1: siempre `null`. v2: `"BO" | null` desde la base offline, solo sin cookie. */
+  /** País sugerido (`"BO"`, `"OTHER"`, ISO alfa-2) o `null` para el default del Admin. */
   country: string | null;
   adminDefault: StoreCurrency;
   sellable: SellableCurrencies;
@@ -86,8 +89,10 @@ export function resolveEffectiveCurrency(
   // `sellable.includes(null)` siempre es false, así que el guard no cambia el resultado.
   if (cookie !== null && input.sellable.includes(cookie)) return cookie;
 
-  // v1 no hay geo (el caller pasa null); el caso "BO" existe por contrato para v2.
-  if (input.country === "BO" && input.sellable.includes("BOB")) return "BOB";
+  if (input.country !== null) {
+    const byCountry = resolveCurrencyForCountry(input.country, input.sellable);
+    if (byCountry !== null) return byCountry;
+  }
 
   return resolveEffectiveDefaultCurrency({
     adminDefault: input.adminDefault,

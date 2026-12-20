@@ -26,7 +26,7 @@ En desarrollo y en tests el header no se envía.
 
 - Documentos HTML: `Referrer-Policy: strict-origin-when-cross-origin`.
 - Rutas que ya eran sensibles (`/pedido`, `/checkout/pago`, `/api/orders`, `/verificar-correo`, `/recuperar-contrasena`, home, catálogo, carrito, categoría, productos y `/admin-preview`): se conserva un solo `Referrer-Policy: no-referrer`.
-- Todas las respuestas, vía `headers()` de `next.config.ts`: `X-Content-Type-Options: nosniff` y `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
+- Todas las respuestas, vía `headers()` de `next.config.ts`: `X-Content-Type-Options: nosniff` y `Permissions-Policy: camera=(), microphone=(), geolocation=(self)`. `geolocation=(self)` habilita el prompt de ubicación del navegador que usa el storefront cuando no hay cookie de moneda ni país por IP (BO→BOB, resto→USD); si el usuario rechaza o falla, la página igual carga con el fallback.
 - No se envía `X-Frame-Options`. El framing lo decide CSP (`frame-ancestors`).
 
 ## CSP

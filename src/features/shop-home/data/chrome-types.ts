@@ -20,6 +20,7 @@ export type GetShopChromeDeps = {
   getSession?: () => Promise<import("../../../lib/session/types").SessionDTO | null>;
   getShopLegalLinks?: () => Promise<ShopLegalLinksState>;
   readCurrencyCookie?: () => Promise<string | null>;
+  readGeoCountry?: () => Promise<string | null>;
   currentYear?: number;
   cloudName?: string;
   resolveDestinations?: (

@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 import { listCategoryOptionsAction } from "@/features/admin/actions/category-actions";
+import { listFxRatesAction } from "@/features/admin/actions/fx-actions";
+import { readSettingsAction } from "@/features/admin/actions/settings-actions";
 import { AdminProductEditorView } from "@/features/admin/components/admin-product-editor-view";
 import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
 import { getSession } from "@/lib/session/get-session";
@@ -32,8 +34,14 @@ export default async function AdminProductoNuevoPage({
   if (!session) redirect("/login");
   if (session.role !== "admin") redirect("/");
 
-  const params = await searchParams;
+  const [params, fx, settings] = await Promise.all([
+    searchParams,
+    listFxRatesAction(),
+    readSettingsAction(),
+  ]);
   const categories = await listCategoryOptionsAction();
+  const usdToBobRate = fx.ok ? (fx.data[0]?.rate ?? null) : null;
+  const priceRoundingStep = settings.ok ? settings.data.priceRoundingStep : "1";
 
   return (
     <main data-testid="admin-product-page" className={ADMIN_PAGE_CLASS}>
@@ -41,7 +49,8 @@ export default async function AdminProductoNuevoPage({
       <AdminProductEditorView
         row={null}
         categories={categories.ok ? categories.data : []}
-        cloudName={process.env.CLOUDINARY_CLOUD_NAME ?? null}
+        usdToBobRate={usdToBobRate}
+        priceRoundingStep={priceRoundingStep}
         returnTo={safeReturnTo(single(params.volver))}
       />
     </main>

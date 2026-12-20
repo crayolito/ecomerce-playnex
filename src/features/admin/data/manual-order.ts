@@ -35,7 +35,7 @@ export async function loadManualOrderVariant(
             v.name AS "variantName",
             v.fulfillment_type AS "fulfillmentType",
             p.manual_fulfillment_type AS "manualFulfillmentType",
-            v.input_schema AS "inputSchema",
+            p.input_schema AS "inputSchema",
             v.stock_quantity AS "stockQuantity",
             v.cost_amount::text AS "costAmount",
             v.cost_currency AS "costCurrency"

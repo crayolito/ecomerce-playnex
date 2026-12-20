@@ -7,6 +7,7 @@ import {
   type StoreCurrencyConfig,
 } from "./store-currency-availability";
 import { CURRENCY_COOKIE, type StoreCurrency } from "./store-currency";
+import { readGeoCountry } from "./request-geo";
 
 export type StoreCurrencyState = StoreCurrencyConfig & {
   /** Moneda efectiva del request; `null` ⇒ ninguna moneda vendible. */
@@ -14,15 +15,19 @@ export type StoreCurrencyState = StoreCurrencyConfig & {
 };
 
 /**
- * Estado completo de moneda del request (spec `moneda-region`): cookie vendible
- * > default efectivo del Admin. Lee cookies y `store_settings`/`payment_methods`.
+ * Estado completo de moneda del request (spec `moneda-region` + S6): cookie
+ * explícita vendible > país (cookie geográfica o IP pública) > default efectivo
+ * del Admin. Sin país identificable se trata como extranjero (`OTHER`).
  */
 export async function readStoreCurrencyState(): Promise<StoreCurrencyState> {
   const jar = await cookies();
-  const config = await loadStoreCurrencyConfig(getPool());
+  const [config, geoCountry] = await Promise.all([
+    loadStoreCurrencyConfig(getPool()),
+    readGeoCountry(),
+  ]);
   const effective = resolveEffectiveCurrency({
     cookie: jar.get(CURRENCY_COOKIE)?.value,
-    country: null,
+    country: geoCountry ?? "OTHER",
     adminDefault: config.adminDefault,
     sellable: config.sellable,
   });

@@ -221,7 +221,7 @@ async function withAdmin(
   });
 }
 
-test("manual products create one mapped internal variant while legacy products remain unchanged", { skip: !isHappyPathAvailable() }, async (t) => {
+test("manual products create zero variants; createVariant derives fulfillment type and starts disabled", { skip: !isHappyPathAvailable() }, async (t) => {
   await withAdmin(t, async ({ c, commands }) => {
     const cases: Array<{
       type: "account_pool" | "code_pool" | "manual_topup";
@@ -245,35 +245,58 @@ test("manual products create one mapped internal variant while legacy products r
       assert.equal(typeof created.id, "string");
       if (typeof created.id !== "string") return;
 
+      const initialVariants = await c.query(
+        `SELECT id FROM product_variants WHERE product_id = $1::uuid AND deleted_at IS NULL`,
+        [created.id],
+      );
+      assert.equal(initialVariants.rowCount, 0, "el producto nace con 0 variantes");
+
+      okData(
+        await commands.createVariant({
+          productId: created.id,
+          name: "Variante manual",
+        }),
+      );
       const variants = await c.query<{
         name: string;
         fulfillment_type: string;
         is_enabled: boolean;
         stock_quantity: number | null;
+        position: number;
       }>(
-        `SELECT name, fulfillment_type, is_enabled, stock_quantity
+        `SELECT name, fulfillment_type, is_enabled, stock_quantity, position
            FROM product_variants
-          WHERE product_id = $1::uuid AND deleted_at IS NULL`,
+          WHERE product_id = $1::uuid AND deleted_at IS NULL
+          ORDER BY position, created_at, id`,
         [created.id],
       );
       assert.deepEqual(variants.rows, [
         {
-          name: "Entrega digital",
+          name: "Variante manual",
           fulfillment_type: fulfillment,
           is_enabled: false,
           stock_quantity: null,
+          position: 0,
         },
       ]);
 
-      const extraVariant = await commands.createVariant({
-        productId: created.id,
-        name: "Entrega adicional",
-        fulfillmentType: fulfillment,
+      okData(
+        await commands.createVariant({
+          productId: created.id,
+          name: "Segunda variante",
+        }),
+      );
+      const second = await c.query<{ position: number; is_enabled: boolean; fulfillment_type: string }>(
+        `SELECT position, is_enabled, fulfillment_type
+           FROM product_variants
+          WHERE product_id = $1::uuid AND deleted_at IS NULL AND name = 'Segunda variante'`,
+        [created.id],
+      );
+      assert.deepEqual(second.rows[0], {
+        position: 1,
+        is_enabled: false,
+        fulfillment_type: fulfillment,
       });
-      assert.equal(extraVariant.ok, false);
-      if (!extraVariant.ok) {
-        assert.equal(extraVariant.error.code, "VARIANT_POLICY_VIOLATION");
-      }
     }
 
     const legacy = okData(
@@ -281,7 +304,7 @@ test("manual products create one mapped internal variant while legacy products r
         title: "Manual legado",
         slug: `manual-legacy-${randomUUID().slice(0, 8)}`,
       }),
-      );
+    );
     assert.equal(legacy.manual_fulfillment_type, null);
     assert.equal(typeof legacy.id, "string");
     if (typeof legacy.id !== "string") return;
@@ -303,6 +326,13 @@ test("S5 PG: updateVariant acepta stockQuantity numérico o null en variantes ma
         manualFulfillmentType: "manual_topup",
       }),
     ) as { id: string };
+    const empty = okData(await commands.listVariants({ productId: created.id })) as Array<{
+      id: string;
+      fulfillmentType: string;
+    }>;
+    assert.equal(empty.length, 0);
+
+    okData(await commands.createVariant({ productId: created.id, name: "Recarga" }));
     const variants = okData(await commands.listVariants({ productId: created.id })) as Array<{
       id: string;
       fulfillmentType: string;
@@ -510,7 +540,7 @@ test("T1 PG: listCategoryOptions recorre todas las páginas y excluye borradas",
     const mine = options.filter((option) => option.name.includes(token));
     assert.equal(mine.length, 23);
     assert.equal(mine.some((option) => option.name.includes("Cat borrada")), false);
-    assert.ok(mine.every((option) => Object.keys(option).sort().join(",") === "id,name"));
+    assert.ok(mine.every((option) => Object.keys(option).sort().join(",") === "id,imageUrl,name,slug"));
     assert.deepEqual(mine.map((option) => option.name), [...mine.map((option) => option.name)].sort());
   });
 });

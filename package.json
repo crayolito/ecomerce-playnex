@@ -78,6 +78,7 @@
     "@node-rs/argon2": "^2.2.2",
     "@react-email/components": "^1.0.12",
     "@tanstack/react-table": "^8.21.3",
+    "geoip-lite": "2.0.3",
     "next": "16.4.6",
     "pg": "^8.23.1",
     "react": "19.3.0",

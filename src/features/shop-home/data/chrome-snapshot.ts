@@ -124,6 +124,8 @@ export async function loadChromeSnapshot(input: {
   db: Queryable;
   userId: string | null;
   cookieCurrency: string | null;
+  /** País resuelto (cookie geográfica o IP); ausente = extranjero (`OTHER`). */
+  geoCountry?: string | null;
   logger: typeof logEvent;
 }): Promise<ChromeSnapshot> {
   try {
@@ -141,7 +143,7 @@ export async function loadChromeSnapshot(input: {
     });
     const effective = resolveEffectiveCurrency({
       cookie: input.cookieCurrency,
-      country: null,
+      country: input.geoCountry ?? "OTHER",
       adminDefault: config.adminDefault,
       sellable: config.sellable,
     });

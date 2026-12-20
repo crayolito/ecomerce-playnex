@@ -2,46 +2,54 @@
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition, type ComponentProps, type FormEvent } from "react";
-import { buildCoverUrl } from "@/features/category-listing/lib/cover-url";
-import { CLOUDINARY_IMAGE_MAX_BYTES, PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "@/lib/html/constants";
-import { defaultTitleForCode } from "@/lib/errors/codes";
 import {
-  createProductAction,
-  importProductCoverFromUrlAction,
-  listProductProviderImagesAction,
-  selectProductProviderImageAction,
-  setProductCoverAction,
-  signProductCoverUploadAction,
-  updateProductAction,
-} from "../actions/product-actions";
-import type {
-  AdminPage,
-  CategoryOptionDTO,
-  ProductProviderImageDTO,
-  ProductRowDTO,
-} from "../data/catalog-admin-ops";
+  useCallback,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  type ComponentProps,
+  type FormEvent,
+} from "react";
+import { defaultTitleForCode } from "@/lib/errors/codes";
+import { PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "@/lib/html/constants";
+import { createProductAction, updateProductAction } from "../actions/product-actions";
+import type { CategoryOptionDTO, ProductRowDTO } from "../data/catalog-admin-ops";
 import { useUnsavedChangesGuard } from "../hooks/use-unsaved-changes-guard";
-import { productRowFromCreatedData, providerImageCoverLabel } from "../lib/admin-product-draft";
+import {
+  inputSchemaClientError,
+  inputSchemaDraftFromFields,
+  normalizedInputSchema,
+  productRowFromCreatedData,
+  type InputFieldDraft,
+} from "../lib/admin-product-draft";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import { AdminCategoryCombobox } from "./admin-category-combobox";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminDrawer } from "./admin-drawer";
 import { AdminProductVariants } from "./admin-product-variants";
 import { AdminUnsavedChangesGuard } from "./admin-unsaved-changes-guard";
+import { AdminVariantInputFields } from "./admin-variant-input-fields";
 import { HtmlEditor } from "./html-editor";
+
+type ManualFulfillmentChoice = Exclude<ProductRowDTO["manualFulfillmentType"], null> | "";
 
 type ProductDraft = {
   title: string;
   slug: string;
-  categoryId: string;
-  manualFulfillmentType: Exclude<ProductRowDTO["manualFulfillmentType"], null> | "";
+  /** Categorías asignadas en orden de selección (0..N). */
+  categoryIds: string[];
+  /** Categoría cuya imagen es la portada del producto; vacío = sin portada elegida. */
+  coverCategoryId: string;
+  manualFulfillmentType: ManualFulfillmentChoice;
   status: "active" | "hidden";
   descriptionHtml: string;
   requirementsTitle: string;
   requirementsHtml: string;
   instructionsTitle: string;
   instructionsHtml: string;
+  inputSchema: InputFieldDraft[];
 };
 
 type FieldErrors = Record<string, string[]>;
@@ -49,7 +57,8 @@ type FieldErrors = Record<string, string[]>;
 const EMPTY_DRAFT: ProductDraft = {
   title: "",
   slug: "",
-  categoryId: "",
+  categoryIds: [],
+  coverCategoryId: "",
   manualFulfillmentType: "",
   status: "hidden",
   descriptionHtml: "",
@@ -57,6 +66,7 @@ const EMPTY_DRAFT: ProductDraft = {
   requirementsHtml: "",
   instructionsTitle: "",
   instructionsHtml: "",
+  inputSchema: [],
 };
 
 function escapeHtmlText(value: string): string {
@@ -76,10 +86,21 @@ function legacyTextToHtml(text: string): string {
 }
 
 function draftOf(row: ProductRowDTO): ProductDraft {
+  const categoryIds =
+    row.categoryIds.length > 0
+      ? [...row.categoryIds]
+      : row.categoryId
+        ? [row.categoryId]
+        : [];
+  const coverCategoryId =
+    row.coverCategoryId && categoryIds.includes(row.coverCategoryId)
+      ? row.coverCategoryId
+      : (categoryIds[0] ?? "");
   return {
     title: row.title,
     slug: row.slug,
-    categoryId: row.categoryId ?? "",
+    categoryIds,
+    coverCategoryId,
     manualFulfillmentType: row.manualFulfillmentType ?? "",
     status: row.status,
     descriptionHtml: row.descriptionHtml ?? (row.description ? legacyTextToHtml(row.description) : ""),
@@ -87,15 +108,28 @@ function draftOf(row: ProductRowDTO): ProductDraft {
     requirementsHtml: row.requirementsHtml ?? (row.requirements ? legacyTextToHtml(row.requirements) : ""),
     instructionsTitle: row.instructionsTitle ?? "",
     instructionsHtml: row.instructionsHtml ?? (row.instructions ? legacyTextToHtml(row.instructions) : ""),
+    inputSchema: inputSchemaDraftFromFields(row.inputSchema),
   };
 }
 
-function normalized(draft: ProductDraft) {
+function buyerFieldsVisible(row: ProductRowDTO | null, manualType: ManualFulfillmentChoice): boolean {
+  if (row) {
+    return row.buyerFieldsMode === "manual_topup" || row.buyerFieldsMode === "provider";
+  }
+  return manualType === "manual_topup";
+}
+
+function normalized(draft: ProductDraft, keepInputSchema: boolean) {
   const text = (value: string) => (value.trim() === "" ? null : value.trim());
+  const categoryIds = [...draft.categoryIds];
+  const coverCategoryId = categoryIds.includes(draft.coverCategoryId)
+    ? draft.coverCategoryId
+    : (categoryIds[0] ?? null);
   return {
     title: draft.title.trim(),
     slug: draft.slug.trim(),
-    categoryId: draft.categoryId === "" ? null : draft.categoryId,
+    categoryIds,
+    coverCategoryId,
     manualFulfillmentType: draft.manualFulfillmentType || null,
     status: draft.status,
     descriptionHtml: text(draft.descriptionHtml),
@@ -103,6 +137,7 @@ function normalized(draft: ProductDraft) {
     requirementsHtml: text(draft.requirementsHtml),
     instructionsTitle: text(draft.instructionsTitle),
     instructionsHtml: text(draft.instructionsHtml),
+    inputSchema: keepInputSchema ? normalizedInputSchema(draft.inputSchema) : [],
   };
 }
 
@@ -114,56 +149,42 @@ function errorLine(error: { code: string; correlationId: string }): string {
   return `${error.code}: ${defaultTitleForCode(error.code)} · ref. ${error.correlationId}`;
 }
 
-const COVER_ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"] as const;
-const COVER_ACCEPT = "image/jpeg,image/png,image/webp,image/avif";
-
-function isPreviewableHttpsUrl(value: string): boolean {
-  const trimmed = value.trim();
-  if (trimmed === "" || /\s/.test(trimmed)) return false;
-  try {
-    return new URL(trimmed).protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
-type SignedCoverUpload = {
-  cloudName: string;
-  apiKey: string;
-  timestamp: number;
-  signature: string;
-  folder: string;
-  allowedFormats: string;
-  maxFileSize: number;
-};
-
 const DRAWER_TAB_CLASS =
   "inline-flex min-h-11 flex-1 items-center justify-center rounded-lg px-3 py-2 text-sm font-medium transition-[background-color,color,filter] duration-150 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action motion-reduce:transition-none disabled:opacity-40";
 
+const CARD_CLASS = "space-y-4 rounded-xl border border-surface bg-surface p-4 shadow-elevate-sm sm:p-5";
+
+const FIELD_LABEL_CLASS = "block space-y-1.5 text-xs font-medium uppercase tracking-wide text-muted";
+
+const CHIP_CLASS =
+  "inline-flex min-h-9 items-center gap-1.5 rounded-full border border-surface bg-bg py-1 pl-1.5 pr-2 text-xs font-medium text-text";
+
 /**
- * AC-PROD-03/04/06 — alta y edición con los campos exactos del schema, envío
- * solo de campos cambiados y portada por `public_id` (subida directa a Cloudinary
- * o importación segura desde URL https, sin borrar imágenes previas).
- * Tras crear el producto el drawer queda en modo edición sobre la pestaña Variantes.
- * Cierre con cambios sin guardar: AdminUnsavedChangesGuard (Descartar / Guardar / Seguir).
+ * AC-PROD-03/04/06 + S1..S4 — alta y edición de producto estilo Shopify:
+ * multi-categoría con chips y portada derivada de la categoría elegida (sin subida
+ * de portada de producto), tipo de entrega manual bloqueado tras crear, variantes con
+ * orden por arrastre/margen en vivo y campos del comprador a nivel producto.
+ * Tras crear el producto queda en modo edición sobre la pestaña Variantes (0 variantes).
  */
 export function AdminProductEditor({
   row,
   categories,
-  cloudName,
   mode = "drawer",
   initialTab = "product",
   returnTo = "/admin/productos",
+  usdToBobRate = null,
+  priceRoundingStep = "1",
   onClose,
   onSaved,
   onCreated,
 }: {
   row: ProductRowDTO | null;
   categories: CategoryOptionDTO[];
-  cloudName: string | null;
   mode?: "drawer" | "page";
   initialTab?: "product" | "variants";
   returnTo?: string;
+  usdToBobRate?: string | null;
+  priceRoundingStep?: string;
   onClose?: () => void;
   onSaved?: (message: string) => void;
   onCreated?: (message: string) => void;
@@ -186,15 +207,6 @@ export function AdminProductEditor({
   const [createdRow, setCreatedRow] = useState<ProductRowDTO | null>(null);
   const currentRow = row ?? createdRow;
   const [draft, setDraft] = useState<ProductDraft>(() => (row ? draftOf(row) : EMPTY_DRAFT));
-  const [pendingCoverPublicId, setPendingCoverPublicId] = useState("");
-  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
-  const [coverUrl, setCoverUrl] = useState("");
-  const [coverBusy, setCoverBusy] = useState(false);
-  const [coverError, setCoverError] = useState<string | null>(null);
-  const [providerImages, setProviderImages] = useState<AdminPage<ProductProviderImageDTO> | null>(null);
-  const [providerImagesProductId, setProviderImagesProductId] = useState<string | null>(null);
-  const [providerImagesBusy, setProviderImagesBusy] = useState(false);
-  const coverFileRef = useRef<HTMLInputElement>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"product" | "variants">(initialTab);
@@ -202,59 +214,54 @@ export function AdminProductEditor({
   const [variantsDirty, setVariantsDirty] = useState(false);
   const saveVariantsRef = useRef<(() => Promise<boolean>) | null>(null);
 
-  const baseline = useMemo(
-    () => (currentRow ? draftOf(currentRow) : EMPTY_DRAFT),
-    [currentRow],
-  );
-  const productDirty = !draftsEqual(draft, baseline) || pendingCoverPublicId.trim() !== "";
+  const baseline = useMemo(() => (currentRow ? draftOf(currentRow) : EMPTY_DRAFT), [currentRow]);
+  const productDirty = !draftsEqual(draft, baseline);
   const dirty = productDirty || variantsDirty;
-
-  const urlPreview = isPreviewableHttpsUrl(coverUrl) ? coverUrl.trim() : null;
-  const preview =
-    urlPreview ??
-    coverPreviewUrl ??
-    (pendingCoverPublicId.trim() !== "" && cloudName
-      ? buildCoverUrl(cloudName, pendingCoverPublicId.trim(), null)
-      : null) ??
-    currentRow?.coverSrc ??
-    null;
+  const baselineFieldsVisible = useMemo(
+    () => buyerFieldsVisible(currentRow, baseline.manualFulfillmentType),
+    [currentRow, baseline.manualFulfillmentType],
+  );
+  const showBuyerFields = buyerFieldsVisible(currentRow, draft.manualFulfillmentType);
+  const allowNumberFields =
+    currentRow !== null
+      ? currentRow.buyerFieldsMode === "manual_topup"
+      : draft.manualFulfillmentType === "manual_topup";
 
   const persistProductForm = useCallback(async (): Promise<boolean> => {
     setError(null);
     setFieldErrors({});
-    const next = normalized(draft);
+    if (showBuyerFields) {
+      const schemaError = inputSchemaClientError(draft.inputSchema);
+      if (schemaError) {
+        setError(schemaError);
+        return false;
+      }
+    }
+    const next = normalized(draft, showBuyerFields);
 
     if (currentRow) {
-      const base = normalized(baseline);
+      const base = normalized(baseline, baselineFieldsVisible);
       const payload: Record<string, unknown> = { id: currentRow.id };
       for (const [key, value] of Object.entries(next)) {
-        if (value !== base[key as keyof typeof base]) payload[key] = value;
-      }
-
-      const publicId = pendingCoverPublicId.trim();
-      if (Object.keys(payload).length === 1 && publicId === "") {
-        return true;
-      }
-
-      if (Object.keys(payload).length > 1) {
-        const result = await updateProductAction(payload);
-        if (!result.ok) {
-          setFieldErrors(result.error.fields ?? {});
-          setError(errorLine(result.error));
-          return false;
+        if (key === "manualFulfillmentType") continue;
+        if (JSON.stringify(value) !== JSON.stringify(base[key as keyof typeof base])) {
+          payload[key] = value;
         }
       }
+      if (Object.keys(payload).length === 1) return true;
 
-      if (publicId !== "") {
-        const coverResult = await setProductCoverAction({ productId: currentRow.id, publicId });
-        if (!coverResult.ok) {
-          setError(errorLine(coverResult.error));
-          return false;
-        }
-        setPendingCoverPublicId("");
+      const result = await updateProductAction(payload);
+      if (!result.ok) {
+        setFieldErrors(result.error.fields ?? {});
+        setError(errorLine(result.error));
+        return false;
       }
-
       return true;
+    }
+
+    if (next.manualFulfillmentType === null) {
+      setError("Elegí el tipo de entrega manual.");
+      return false;
     }
 
     const result = await createProductAction(next);
@@ -263,49 +270,45 @@ export function AdminProductEditor({
       setError(errorLine(result.error));
       return false;
     }
-    const created = productRowFromCreatedData(result.data, { categoryName: null });
+    const assigned = next.categoryIds
+      .map((id) => categories.find((item) => item.id === id))
+      .filter((item): item is CategoryOptionDTO => item !== undefined);
+    const created = productRowFromCreatedData(result.data, {
+      categoryName: assigned[0]?.name ?? null,
+      categoryIds: next.categoryIds,
+      categories: assigned,
+      coverCategoryId: next.coverCategoryId,
+      inputSchema: next.inputSchema,
+      provider: null,
+    });
     if (!created) {
       onCreated?.("Producto creado");
       notifySaved("Producto creado");
       return true;
     }
-    const category = created.categoryId
-      ? categories.find((item) => item.id === created.categoryId)
-      : undefined;
-    const editableRow = category ? { ...created, categoryName: category.name } : created;
-    const coverPublicIdForCreate = pendingCoverPublicId.trim();
-    if (coverPublicIdForCreate !== "") {
-      const coverResult = await setProductCoverAction({ productId: created.id, publicId: coverPublicIdForCreate });
-      if (!coverResult.ok) {
-        setCreatedRow(editableRow);
-        setDraft(draftOf(editableRow));
-        setError(errorLine(coverResult.error));
-        return false;
-      }
-      setPendingCoverPublicId("");
-    }
-    setCreatedRow(editableRow);
-    setDraft(draftOf(editableRow));
+    setCreatedRow(created);
+    setDraft(draftOf(created));
     setTab("variants");
     onCreated?.("Producto creado");
     notifySaved("Producto creado");
     if (mode === "page") {
       const volver = returnTo !== "/admin/productos" ? `&volver=${encodeURIComponent(returnTo)}` : "";
-      router.replace(`/admin/productos/${editableRow.id}?tab=variants${volver}`);
+      router.replace(`/admin/productos/${created.id}?tab=variants${volver}`);
       router.refresh();
     }
     return true;
   }, [
     baseline,
+    baselineFieldsVisible,
     categories,
     currentRow,
     draft,
     mode,
     notifySaved,
     onCreated,
-    pendingCoverPublicId,
     returnTo,
     router,
+    showBuyerFields,
   ]);
 
   const persistPending = useCallback(async (): Promise<boolean> => {
@@ -348,199 +351,50 @@ export function AdminProductEditor({
     });
   };
 
-  const saveCover = () => {
-    if (!currentRow) return;
-    const publicId = pendingCoverPublicId.trim();
-    if (publicId === "") {
-      setCoverError("Subí una imagen o importá una URL https primero.");
-      return;
-    }
-    setError(null);
-    setCoverError(null);
-    startTransition(async () => {
-      const result = await setProductCoverAction({ productId: currentRow.id, publicId });
-      if (!result.ok) {
-        setCoverError(errorLine(result.error));
-        return;
-      }
-      setPendingCoverPublicId("");
-      notifySaved("Portada guardada");
-    });
-  };
-
-  const loadProviderImages = async (page = 1) => {
-    if (!currentRow) return;
-    setCoverError(null);
-    setProviderImagesBusy(true);
-    setProviderImagesProductId(currentRow.id);
-    try {
-      const result = await listProductProviderImagesAction({ productId: currentRow.id, page });
-      if (!result.ok) {
-        setProviderImages(null);
-        setCoverError(errorLine(result.error));
-        return;
-      }
-      setProviderImages(result.data);
-    } finally {
-      setProviderImagesBusy(false);
-    }
-  };
-
-  const currentProductId = currentRow?.id ?? null;
-  useEffect(() => {
-    if (!currentProductId) return;
-    let cancelled = false;
-    const load = async () => {
-      setCoverError(null);
-      setProviderImagesBusy(true);
-      setProviderImagesProductId(currentProductId);
-      try {
-        const result = await listProductProviderImagesAction({ productId: currentProductId, page: 1 });
-        if (cancelled) return;
-        if (!result.ok) {
-          setProviderImages(null);
-          setCoverError(errorLine(result.error));
-          return;
-        }
-        setProviderImages(result.data);
-      } finally {
-        if (!cancelled) setProviderImagesBusy(false);
-      }
-    };
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [currentProductId]);
-
-  const selectProviderImage = (imageId: string) => {
-    if (!currentRow) return;
-    setCoverError(null);
-    setCoverBusy(true);
-    startTransition(async () => {
-      try {
-        const result = await selectProductProviderImageAction({ productId: currentRow.id, imageId });
-        if (!result.ok) {
-          setCoverError(errorLine(result.error));
-          return;
-        }
-        setProviderImages((current) =>
-          current
-            ? {
-                ...current,
-                items: current.items.map((image) => ({
-                  ...image,
-                  isCover: image.id === imageId,
-                  isEffectiveCover: false,
-                })),
-              }
-            : current,
-        );
-        notifySaved("Portada guardada");
-      } finally {
-        setCoverBusy(false);
-      }
-    });
-  };
-
-  const onCoverFileSelected = async (file: File | null) => {
-    if (!file) return;
-    setCoverError(null);
-    if (!(COVER_ACCEPTED_TYPES as readonly string[]).includes(file.type)) {
-      setCoverError(`${defaultTitleForCode("IMAGE_TYPE_NOT_ALLOWED")} (jpg, png, webp o avif).`);
-      if (coverFileRef.current) coverFileRef.current.value = "";
-      return;
-    }
-    if (file.size > CLOUDINARY_IMAGE_MAX_BYTES) {
-      setCoverError(defaultTitleForCode("IMAGE_TOO_LARGE"));
-      if (coverFileRef.current) coverFileRef.current.value = "";
-      return;
-    }
-    setCoverBusy(true);
-    try {
-      const signedResult = await signProductCoverUploadAction({});
-      if (!signedResult.ok) {
-        if (signedResult.error.code === "IMAGE_UPLOAD_NOT_CONFIGURED") {
-          setCoverError("La subida de imágenes no está configurada. Podés importar una URL https.");
-        } else {
-          setCoverError(errorLine(signedResult.error));
-        }
-        return;
-      }
-      const signed = signedResult.data as SignedCoverUpload;
-      const body = new FormData();
-      body.set("file", file);
-      body.set("api_key", signed.apiKey);
-      body.set("timestamp", String(signed.timestamp));
-      body.set("signature", signed.signature);
-      body.set("folder", signed.folder);
-      body.set("allowed_formats", signed.allowedFormats);
-      body.set("max_file_size", String(signed.maxFileSize));
-
-      const response = await fetch(
-        `https://api.cloudinary.com/v1_1/${encodeURIComponent(signed.cloudName)}/image/upload`,
-        { method: "POST", body },
-      );
-      const payload: unknown = await response.json();
-      const record = typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>) : null;
-      const secureUrl = record?.secure_url;
-      const publicId = record?.public_id;
-      if (
-        !response.ok ||
-        typeof secureUrl !== "string" ||
-        !isPreviewableHttpsUrl(secureUrl) ||
-        typeof publicId !== "string" ||
-        publicId === ""
-      ) {
-        setCoverError("No se pudo subir la portada. Intentá de nuevo o importá una URL https.");
-        return;
-      }
-      setPendingCoverPublicId(publicId);
-      setCoverPreviewUrl(secureUrl);
-      setCoverUrl("");
-    } catch {
-      setCoverError("No se pudo subir la portada. Intentá de nuevo o importá una URL https.");
-    } finally {
-      setCoverBusy(false);
-      if (coverFileRef.current) coverFileRef.current.value = "";
-    }
-  };
-
-  const importCoverFromUrl = () => {
-    const trimmed = coverUrl.trim();
-    if (!isPreviewableHttpsUrl(trimmed)) {
-      setCoverError("Ingresá una URL https válida (sin espacios).");
-      return;
-    }
-    setCoverError(null);
-    setCoverBusy(true);
-    startTransition(async () => {
-      try {
-        const result = await importProductCoverFromUrlAction(
-          currentRow ? { url: trimmed, productId: currentRow.id } : { url: trimmed },
-        );
-        if (!result.ok) {
-          setCoverError(errorLine(result.error));
-          return;
-        }
-        const data = result.data as { publicId: string; secureUrl: string };
-        setCoverPreviewUrl(data.secureUrl);
-        setCoverUrl("");
-        if (currentRow) {
-          setPendingCoverPublicId("");
-          notifySaved("Portada importada");
-          return;
-        }
-        setPendingCoverPublicId(data.publicId);
-      } catch {
-        setCoverError("No se pudo importar la portada desde la URL.");
-      } finally {
-        setCoverBusy(false);
-      }
-    });
-  };
-
   const fieldError = (key: string) => (fieldErrors[key] ?? [])[0];
+  const categoryError = fieldError("categoryIds") ?? fieldError("coverCategoryId") ?? fieldError("categoryId");
+
+  const assignedCategories = useMemo(
+    () =>
+      draft.categoryIds.map(
+        (id) =>
+          categories.find((item) => item.id === id) ?? {
+            id,
+            name: "Categoría no disponible",
+            slug: "",
+            imageUrl: null as string | null,
+          },
+      ),
+    [categories, draft.categoryIds],
+  );
+  const availableCategories = useMemo(
+    () => categories.filter((item) => !draft.categoryIds.includes(item.id)),
+    [categories, draft.categoryIds],
+  );
+  const coverCategory = assignedCategories.find((item) => item.id === draft.coverCategoryId) ?? null;
+  const coverImageUrl = coverCategory?.imageUrl ?? null;
+
+  const addCategory = (categoryId: string) => {
+    if (categoryId === "") return;
+    setDraft((prev) => {
+      if (prev.categoryIds.includes(categoryId)) return prev;
+      const nextIds = [...prev.categoryIds, categoryId];
+      return {
+        ...prev,
+        categoryIds: nextIds,
+        coverCategoryId: prev.coverCategoryId === "" ? categoryId : prev.coverCategoryId,
+      };
+    });
+  };
+
+  const removeCategory = (categoryId: string) => {
+    setDraft((prev) => {
+      const nextIds = prev.categoryIds.filter((id) => id !== categoryId);
+      const nextCover =
+        prev.coverCategoryId === categoryId ? (nextIds[0] ?? "") : prev.coverCategoryId;
+      return { ...prev, categoryIds: nextIds, coverCategoryId: nextCover };
+    });
+  };
 
   const stepLabel =
     mode === "page"
@@ -576,143 +430,332 @@ export function AdminProductEditor({
 
   const content = (
     <>
-        {currentRow ? (
-          <div role="tablist" aria-label="Secciones del producto" className="mb-4 flex gap-1 rounded-xl bg-bg/40 p-1">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "product"}
-              onClick={() => setTab("product")}
-              className={`${DRAWER_TAB_CLASS} ${
-                tab === "product"
-                  ? "bg-action text-text shadow-elevate-sm hover:brightness-125 active:brightness-90"
-                  : "text-muted hover:bg-bg hover:text-text"
-              }`}
-            >
-              Producto
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "variants"}
-              onClick={() => setTab("variants")}
-              className={`${DRAWER_TAB_CLASS} ${
-                tab === "variants"
-                  ? "bg-action text-text shadow-elevate-sm hover:brightness-125 active:brightness-90"
-                  : "text-muted hover:bg-bg hover:text-text"
-              }`}
-            >
-              Variantes
-            </button>
-          </div>
-        ) : null}
+      {currentRow ? (
+        <div role="tablist" aria-label="Secciones del producto" className="mb-4 flex gap-1 rounded-xl bg-bg/40 p-1">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "product"}
+            onClick={() => setTab("product")}
+            className={`${DRAWER_TAB_CLASS} ${
+              tab === "product"
+                ? "bg-action text-text shadow-elevate-sm hover:brightness-125 active:brightness-90"
+                : "text-muted hover:bg-bg hover:text-text"
+            }`}
+          >
+            Producto
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "variants"}
+            onClick={() => setTab("variants")}
+            className={`${DRAWER_TAB_CLASS} ${
+              tab === "variants"
+                ? "bg-action text-text shadow-elevate-sm hover:brightness-125 active:brightness-90"
+                : "text-muted hover:bg-bg hover:text-text"
+            }`}
+          >
+            Variantes
+          </button>
+        </div>
+      ) : null}
 
-        {currentRow && tab === "variants" ? (
-          <AdminProductVariants
-            productId={currentRow.id}
-            manualFulfillmentType={currentRow.manualFulfillmentType}
-            onDirtyChange={setVariantsDirty}
-            registerSaveHandler={(handler) => {
-              saveVariantsRef.current = handler;
-            }}
-          />
-        ) : (
-          <form id={`${baseId}-product-form`} onSubmit={submit} className="space-y-4" aria-busy={pending}>
-            {error ? <ConfigAlert tone="error">{error}</ConfigAlert> : null}
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium uppercase tracking-wide text-muted">
-                Título <span className="text-danger" aria-hidden="true">*</span>
-              </span>
-              <input
-                value={draft.title}
-                onChange={(event) => setDraft((prev) => ({ ...prev, title: event.target.value }))}
-                maxLength={160}
-                required
-                aria-required="true"
-                className={ADMIN_INPUT_CLASS}
-              />
-              {fieldError("title") ? <span className="block text-xs text-danger">Título inválido.</span> : null}
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium uppercase tracking-wide text-muted">
-                Slug <span className="text-danger" aria-hidden="true">*</span>
-              </span>
-              <input
-                value={draft.slug}
-                onChange={(event) => setDraft((prev) => ({ ...prev, slug: event.target.value }))}
-                maxLength={120}
-                required
-                aria-required="true"
-                placeholder="mi-producto"
-                className={ADMIN_INPUT_CLASS}
-              />
-              {fieldError("slug") ? (
-                <span className="block text-xs text-danger">Slug inválido (minúsculas, números y guiones).</span>
-              ) : null}
-            </label>
-            <div className="space-y-1.5">
-              <label htmlFor={`${baseId}-category`} className="text-xs font-medium uppercase tracking-wide text-muted">
-                Categoría
-              </label>
-              <AdminCategoryCombobox
-                id={`${baseId}-category`}
-                options={categories}
-                value={draft.categoryId}
-                onChange={(categoryId) => setDraft((prev) => ({ ...prev, categoryId }))}
-                disabled={pending}
-              />
-              {fieldError("categoryId") ? <span className="block text-xs text-danger">Categoría inexistente.</span> : null}
+      {currentRow && tab === "variants" ? (
+        <AdminProductVariants
+          productId={currentRow.id}
+          manualFulfillmentType={currentRow.manualFulfillmentType}
+          onDirtyChange={setVariantsDirty}
+          registerSaveHandler={(handler) => {
+            saveVariantsRef.current = handler;
+          }}
+          usdToBobRate={usdToBobRate}
+          priceRoundingStep={priceRoundingStep}
+        />
+      ) : (
+        <form id={`${baseId}-product-form`} onSubmit={submit} className="space-y-4" aria-busy={pending}>
+          {error ? <ConfigAlert tone="error">{error}</ConfigAlert> : null}
+
+          <section className={CARD_CLASS} aria-labelledby={`${baseId}-basic-title`}>
+            <div className="space-y-0.5">
+              <h3 id={`${baseId}-basic-title`} className="text-base font-semibold text-text">
+                Información básica
+              </h3>
+              <p className="text-xs leading-relaxed text-muted">
+                El título y el slug identifican el producto en la tienda.
+              </p>
             </div>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium uppercase tracking-wide text-muted">
-                Tipo de entrega manual
-                {currentRow === null ? <span className="text-danger" aria-hidden="true"> *</span> : null}
-              </span>
-              <select
-                value={draft.manualFulfillmentType}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setDraft((prev) => ({
-                    ...prev,
-                    manualFulfillmentType:
-                      value === "account_pool" ||
-                      value === "code_pool" ||
-                      value === "manual_topup"
-                        ? value
-                        : "",
-                  }));
-                }}
-                required={currentRow === null}
-                aria-required={currentRow === null ? "true" : undefined}
-                disabled={pending || currentRow !== null}
-                className={ADMIN_INPUT_CLASS}
-              >
-                {currentRow === null ? (
-                  <option value="" disabled>
-                    Elegí el tipo de entrega manual
-                  </option>
-                ) : currentRow.manualFulfillmentType === null ? (
-                  <option value="">Sin clasificar (legado)</option>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className={`${FIELD_LABEL_CLASS} sm:col-span-2`}>
+                <span>
+                  Título <span className="text-danger" aria-hidden="true">*</span>
+                </span>
+                <input
+                  value={draft.title}
+                  onChange={(event) => setDraft((prev) => ({ ...prev, title: event.target.value }))}
+                  maxLength={160}
+                  required
+                  aria-required="true"
+                  disabled={pending}
+                  className={ADMIN_INPUT_CLASS}
+                />
+                {fieldError("title") ? <span className="block text-xs text-danger">Título inválido.</span> : null}
+              </label>
+              <label className={`${FIELD_LABEL_CLASS} sm:col-span-2`}>
+                <span>
+                  Slug <span className="text-danger" aria-hidden="true">*</span>
+                </span>
+                <input
+                  value={draft.slug}
+                  onChange={(event) => setDraft((prev) => ({ ...prev, slug: event.target.value }))}
+                  maxLength={120}
+                  required
+                  aria-required="true"
+                  placeholder="mi-producto"
+                  disabled={pending}
+                  className={ADMIN_INPUT_CLASS}
+                />
+                {fieldError("slug") ? (
+                  <span className="block text-xs text-danger">Slug inválido (minúsculas, números y guiones).</span>
                 ) : null}
-                <option value="account_pool">Cuentas (correo y contraseña)</option>
-                <option value="code_pool">Códigos o licencias</option>
-                <option value="manual_topup">Recargas manuales</option>
-              </select>
-              <span className="block text-xs leading-relaxed text-muted">
-                La categoría clasifica el catálogo; este tipo define la entrega manual.
-              </span>
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium uppercase tracking-wide text-muted">Estado</span>
-              <select
-                value={draft.status}
-                onChange={(event) => setDraft((prev) => ({ ...prev, status: event.target.value as "active" | "hidden" }))}
-                className={ADMIN_INPUT_CLASS}
-              >
-                <option value="active">Activo</option>
-                <option value="hidden">Oculto</option>
-              </select>
-            </label>
+              </label>
+            </div>
+          </section>
+
+          <section className={CARD_CLASS} aria-labelledby={`${baseId}-categories-title`}>
+            <div className="space-y-0.5">
+              <h3 id={`${baseId}-categories-title`} className="text-base font-semibold text-text">
+                Categorías y portada
+              </h3>
+              <p className="text-xs leading-relaxed text-muted">
+                Un producto puede estar en varias categorías. La portada se toma de la imagen de una de las
+                categorías asignadas.
+              </p>
+            </div>
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_14rem]">
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <span className="text-xs font-medium uppercase tracking-wide text-muted">Categorías asignadas</span>
+                  {assignedCategories.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-surface bg-bg/40 px-3 py-3 text-xs leading-relaxed text-muted">
+                      Sin categorías asignadas. Elegí al menos una para definir la portada del producto.
+                    </p>
+                  ) : (
+                    <ul className="flex flex-wrap gap-2" data-testid="admin-product-categories">
+                      {assignedCategories.map((category) => (
+                        <li key={category.id} className={CHIP_CLASS}>
+                          {category.imageUrl ? (
+                            <Image
+                              src={category.imageUrl}
+                              alt=""
+                              width={24}
+                              height={24}
+                              unoptimized
+                              className="h-6 w-6 shrink-0 rounded-full bg-bg object-cover"
+                            />
+                          ) : null}
+                          <span>{category.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => removeCategory(category.id)}
+                            aria-label={`Quitar ${category.name}`}
+                            disabled={pending}
+                            className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-full text-muted transition-[color,background-color] duration-150 ease-out hover:bg-surface hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:opacity-40"
+                          >
+                            <span aria-hidden="true">×</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {categoryError ? (
+                    <span className="block text-xs text-danger">Revisá las categorías y la portada elegidas.</span>
+                  ) : null}
+                </div>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor={`${baseId}-category-add`}
+                    className="text-xs font-medium uppercase tracking-wide text-muted"
+                  >
+                    Agregar categoría
+                  </label>
+                  <AdminCategoryCombobox
+                    id={`${baseId}-category-add`}
+                    options={availableCategories}
+                    value=""
+                    onChange={addCategory}
+                    disabled={pending || availableCategories.length === 0}
+                    allowNone={false}
+                    ariaLabel="Agregar categoría"
+                    placeholder={
+                      availableCategories.length === 0 ? "Ya están todas las categorías asignadas" : "Buscar categoría…"
+                    }
+                  />
+                </div>
+                <fieldset className="space-y-2">
+                  <legend className="text-xs font-medium uppercase tracking-wide text-muted">
+                    Categoría de portada
+                  </legend>
+                  {assignedCategories.length === 0 ? (
+                    <p className="text-xs leading-relaxed text-muted">
+                      Asigná al menos una categoría para elegir la portada.
+                    </p>
+                  ) : (
+                    <ul className="space-y-1.5">
+                      {assignedCategories.map((category) => {
+                        const selected = draft.coverCategoryId === category.id;
+                        return (
+                          <li key={category.id}>
+                            <label
+                              className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition-[border-color,background-color] duration-150 ease-out ${
+                                selected ? "border-action bg-action/10" : "border-surface bg-bg"
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name={`${baseId}-cover-category`}
+                                value={category.id}
+                                checked={selected}
+                                onChange={() =>
+                                  setDraft((prev) => ({ ...prev, coverCategoryId: category.id }))
+                                }
+                                disabled={pending}
+                                className="size-4 accent-action"
+                              />
+                              {category.imageUrl ? (
+                                <Image
+                                  src={category.imageUrl}
+                                  alt=""
+                                  width={40}
+                                  height={40}
+                                  unoptimized
+                                  className="h-10 w-10 shrink-0 rounded-md bg-bg object-cover"
+                                />
+                              ) : (
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-surface text-[10px] text-muted">
+                                  Sin img.
+                                </span>
+                              )}
+                              <span className="min-w-0 flex-1 truncate font-medium text-text">{category.name}</span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </fieldset>
+              </div>
+              <div className="space-y-1.5">
+                <span className="text-xs font-medium uppercase tracking-wide text-muted">Vista previa de portada</span>
+                <div
+                  data-testid="admin-product-cover-preview"
+                  className="flex aspect-square w-full max-w-56 items-center justify-center overflow-hidden rounded-xl border border-surface bg-bg"
+                >
+                  {coverImageUrl ? (
+                    <Image
+                      src={coverImageUrl}
+                      alt="Portada del producto"
+                      width={224}
+                      height={224}
+                      unoptimized
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <p className="px-3 text-center text-xs leading-relaxed text-muted">
+                      {coverCategory
+                        ? `La categoría “${coverCategory.name}” no tiene imagen; elegí otra categoría con imagen para la portada.`
+                        : "Sin portada: asigná una categoría y elegila como portada."}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className={CARD_CLASS} aria-labelledby={`${baseId}-status-title`}>
+            <div className="space-y-0.5">
+              <h3 id={`${baseId}-status-title`} className="text-base font-semibold text-text">
+                Publicación y entrega
+              </h3>
+              <p className="text-xs leading-relaxed text-muted">
+                El estado controla la visibilidad en la tienda. El tipo de entrega manual queda fijo al crear.
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className={FIELD_LABEL_CLASS}>
+                <span>
+                  Tipo de entrega manual
+                  {currentRow === null ? <span className="text-danger" aria-hidden="true"> *</span> : null}
+                </span>
+                <select
+                  value={draft.manualFulfillmentType}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setDraft((prev) => ({
+                      ...prev,
+                      manualFulfillmentType:
+                        value === "account_pool" || value === "code_pool" || value === "manual_topup"
+                          ? value
+                          : "",
+                    }));
+                  }}
+                  required={currentRow === null}
+                  aria-required={currentRow === null ? "true" : undefined}
+                  disabled={pending || currentRow !== null}
+                  className={ADMIN_INPUT_CLASS}
+                  data-testid="admin-product-fulfillment-type"
+                >
+                  {currentRow === null ? (
+                    <option value="" disabled>
+                      Elegí el tipo de entrega manual
+                    </option>
+                  ) : currentRow.manualFulfillmentType === null ? (
+                    <option value="">Sin clasificar (legado)</option>
+                  ) : null}
+                  <option value="account_pool">Cuentas (correo y contraseña)</option>
+                  <option value="code_pool">Códigos o licencias</option>
+                  <option value="manual_topup">Recargas manuales</option>
+                </select>
+                {currentRow !== null ? (
+                  <span className="block text-xs font-normal normal-case leading-relaxed tracking-normal text-muted">
+                    No se puede cambiar después de crear el producto.
+                  </span>
+                ) : (
+                  <span className="block text-xs font-normal normal-case leading-relaxed tracking-normal text-muted">
+                    Se elige una sola vez al crear el producto.
+                  </span>
+                )}
+                {fieldError("manualFulfillmentType") ? (
+                  <span className="block text-xs text-danger">Tipo de entrega inválido.</span>
+                ) : null}
+              </label>
+              <label className={FIELD_LABEL_CLASS}>
+                Estado
+                <select
+                  value={draft.status}
+                  onChange={(event) =>
+                    setDraft((prev) => ({ ...prev, status: event.target.value as "active" | "hidden" }))
+                  }
+                  disabled={pending}
+                  className={ADMIN_INPUT_CLASS}
+                >
+                  <option value="active">Activo</option>
+                  <option value="hidden">Oculto</option>
+                </select>
+                <span className="block text-xs font-normal normal-case leading-relaxed tracking-normal text-muted">
+                  Activo = visible; Oculto = borrador no visible en la tienda.
+                </span>
+              </label>
+            </div>
+          </section>
+
+          <section className={CARD_CLASS} aria-labelledby={`${baseId}-description-title`}>
+            <div className="space-y-0.5">
+              <h3 id={`${baseId}-description-title`} className="text-base font-semibold text-text">
+                Descripción
+              </h3>
+              <p className="text-xs leading-relaxed text-muted">Se muestra en la ficha del producto en la tienda.</p>
+            </div>
             <div className="space-y-1.5">
               {currentRow && currentRow.descriptionHtml === null && currentRow.description && currentRow.description.trim() !== "" ? (
                 <p className="text-xs text-muted" role="status">
@@ -727,19 +770,31 @@ export function AdminProductEditor({
                 disabled={pending}
               />
             </div>
-            <section className="space-y-3 border-t border-surface pt-4">
+          </section>
+
+          <div className="grid gap-4 xl:grid-cols-2">
+            <section className={CARD_CLASS} aria-labelledby={`${baseId}-requirements-title`}>
+              <div className="space-y-0.5">
+                <h3 id={`${baseId}-requirements-title`} className="text-base font-semibold text-text">
+                  Requisitos
+                </h3>
+                <p className="text-xs leading-relaxed text-muted">
+                  Condiciones que el comprador debe cumplir para recibir la entrega.
+                </p>
+              </div>
               {currentRow && currentRow.requirementsHtml === null && currentRow.requirements && currentRow.requirements.trim() !== "" ? (
                 <p className="text-xs text-muted" role="status">
                   Los requisitos actuales son texto simple; al guardar se mostrarán con el formato del editor.
                 </p>
               ) : null}
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium uppercase tracking-wide text-muted">Título de requisitos</span>
+              <label className={FIELD_LABEL_CLASS}>
+                Título de requisitos
                 <input
                   value={draft.requirementsTitle}
                   onChange={(event) => setDraft((prev) => ({ ...prev, requirementsTitle: event.target.value }))}
                   maxLength={120}
                   placeholder="Términos y condiciones"
+                  disabled={pending}
                   className={ADMIN_INPUT_CLASS}
                 />
                 {fieldError("requirementsTitle") ? (
@@ -754,19 +809,27 @@ export function AdminProductEditor({
                 disabled={pending}
               />
             </section>
-            <section className="space-y-3 border-t border-surface pt-4">
+
+            <section className={CARD_CLASS} aria-labelledby={`${baseId}-instructions-title`}>
+              <div className="space-y-0.5">
+                <h3 id={`${baseId}-instructions-title`} className="text-base font-semibold text-text">
+                  Instrucciones
+                </h3>
+                <p className="text-xs leading-relaxed text-muted">Cómo funciona / cómo canjear el producto.</p>
+              </div>
               {currentRow && currentRow.instructionsHtml === null && currentRow.instructions && currentRow.instructions.trim() !== "" ? (
                 <p className="text-xs text-muted" role="status">
                   Las instrucciones actuales son texto simple; al guardar se mostrarán con el formato del editor.
                 </p>
               ) : null}
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium uppercase tracking-wide text-muted">Título de instrucciones</span>
+              <label className={FIELD_LABEL_CLASS}>
+                Título de instrucciones
                 <input
                   value={draft.instructionsTitle}
                   onChange={(event) => setDraft((prev) => ({ ...prev, instructionsTitle: event.target.value }))}
                   maxLength={120}
                   placeholder="Cómo funciona / Cómo canjear"
+                  disabled={pending}
                   className={ADMIN_INPUT_CLASS}
                 />
                 {fieldError("instructionsTitle") ? (
@@ -781,188 +844,33 @@ export function AdminProductEditor({
                 disabled={pending}
               />
             </section>
+          </div>
 
-            <section aria-labelledby={`${baseId}-cover-title`} className="space-y-3 border-t border-surface pt-4">
-              <h3 id={`${baseId}-cover-title`} className="text-sm font-semibold text-text">
-                Portada
-              </h3>
-              <p className="text-xs text-muted">
-                Subí una imagen (JPG, PNG, WebP o AVIF, máx. 5 MB) o importá una URL https. Se guarda en Cloudinary y se
-                persiste el public_id; no se borra la portada anterior.
-              </p>
-              {coverError ? (
-                <p role="alert" className="text-sm text-danger">
-                  {coverError}
-                </p>
-              ) : null}
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-                <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-bg">
-                  {preview ? (
-                    <Image
-                      src={preview}
-                      alt="Vista previa de la portada"
-                      width={96}
-                      height={96}
-                      unoptimized
-                      className="h-24 w-24 bg-bg object-cover"
-                    />
-                  ) : (
-                    <span className="text-xs text-muted">Sin portada</span>
-                  )}
-                </div>
-                <div className="flex-1 space-y-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      ref={coverFileRef}
-                      type="file"
-                      accept={COVER_ACCEPT}
-                      className="hidden"
-                      aria-label="Archivo de portada"
-                      disabled={pending || coverBusy}
-                      onChange={(event) => void onCoverFileSelected(event.target.files?.[0] ?? null)}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => coverFileRef.current?.click()}
-                      className={ADMIN_SECONDARY_CTA_CLASS}
-                      disabled={pending || coverBusy}
-                    >
-                      {coverBusy ? "Procesando…" : "Subir imagen"}
-                    </button>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor={`${baseId}-cover-url`}
-                      className="text-xs font-medium uppercase tracking-wide text-muted"
-                    >
-                      URL https de la imagen
-                    </label>
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                      <input
-                        id={`${baseId}-cover-url`}
-                        type="url"
-                        value={coverUrl}
-                        onChange={(event) => {
-                          setCoverUrl(event.target.value);
-                          setCoverError(null);
-                        }}
-                        placeholder="https://…"
-                        className={ADMIN_INPUT_CLASS}
-                        disabled={pending || coverBusy}
-                      />
-                      <button
-                        type="button"
-                        onClick={importCoverFromUrl}
-                        className={ADMIN_SECONDARY_CTA_CLASS}
-                        disabled={pending || coverBusy || !isPreviewableHttpsUrl(coverUrl)}
-                      >
-                        Importar URL
-                      </button>
-                    </div>
-                    {urlPreview ? (
-                      <p className="text-xs text-muted" role="status">
-                        Vista previa de la URL https lista para importar.
-                      </p>
-                    ) : null}
-                  </div>
-                  {currentRow && pendingCoverPublicId.trim() !== "" ? (
-                    <button type="button" onClick={saveCover} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending || coverBusy}>
-                      Guardar portada
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-              {cloudName === null && pendingCoverPublicId.trim() !== "" ? (
-                <p className="text-xs text-muted">Sin CLOUDINARY_CLOUD_NAME no hay vista previa desde el public_id.</p>
-              ) : null}
-              {currentRow ? (
-                <div className="space-y-3 border-t border-surface pt-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="text-sm font-semibold text-text">Imágenes del proveedor</h4>
-                    <span className="text-xs text-muted" role="status" aria-live="polite">
-                      {providerImagesBusy ? "Cargando imágenes…" : "Sincronizadas automáticamente"}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted">
-                    Se muestran todas las imágenes disponibles del proveedor. La portada elegida en el admin
-                    siempre tiene prioridad; elegí otra solo si querés reemplazarla.
-                  </p>
-                  {providerImagesProductId === currentRow.id && providerImages ? (
-                    <>
-                      {providerImages.items.length === 0 ? (
-                        <p className="text-xs text-muted" role="status">Este producto no tiene imágenes del proveedor.</p>
-                      ) : (
-                        <ul aria-label="Imágenes del proveedor" className="grid gap-2 sm:grid-cols-2">
-                          {providerImages.items.map((image) => (
-                            <li key={image.id} className="flex items-center gap-3 rounded-lg border border-surface p-2">
-                              {image.src ? (
-                                <Image
-                                  src={image.src}
-                                  alt={`Imagen ${image.imageKey}`}
-                                  width={64}
-                                  height={64}
-                                  unoptimized
-                                  className="h-16 w-16 shrink-0 rounded-md object-cover"
-                                />
-                              ) : (
-                                <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md bg-bg text-xs text-muted">
-                                  {image.imageKey}
-                                </span>
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-medium">{image.imageKey}</p>
-                                <button
-                                  type="button"
-                                  aria-pressed={image.isCover}
-                                  onClick={() => selectProviderImage(image.id)}
-                                  className={ADMIN_SECONDARY_CTA_CLASS}
-                                  disabled={
-                                    pending ||
-                                    coverBusy ||
-                                    providerImagesBusy ||
-                                    image.isCover ||
-                                    pendingCoverPublicId.trim() !== ""
-                                  }
-                                >
-                                  {providerImageCoverLabel(image)}
-                                </button>
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      {providerImages.totalPages > 1 ? (
-                        <div className="flex items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void loadProviderImages(providerImages.page - 1)}
-                            className={ADMIN_SECONDARY_CTA_CLASS}
-                            disabled={pending || coverBusy || providerImagesBusy || providerImages.page <= 1}
-                          >
-                            Anterior
-                          </button>
-                          <span className="text-xs text-muted" aria-live="polite">
-                            Página {providerImages.page} de {providerImages.totalPages}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => void loadProviderImages(providerImages.page + 1)}
-                            className={ADMIN_SECONDARY_CTA_CLASS}
-                            disabled={
-                              pending || coverBusy || providerImagesBusy || providerImages.page >= providerImages.totalPages
-                            }
-                          >
-                            Siguiente
-                          </button>
-                        </div>
-                      ) : null}
-                    </>
-                  ) : null}
-                </div>
+          {showBuyerFields ? (
+            <section
+              className={CARD_CLASS}
+              data-testid="admin-product-buyer-fields"
+              aria-labelledby={`${baseId}-product-input-fields-title`}
+            >
+              <AdminVariantInputFields
+                fields={draft.inputSchema}
+                onChange={(fields) => setDraft((prev) => ({ ...prev, inputSchema: fields }))}
+                idPrefix={`${baseId}-product`}
+                allowNumber={allowNumberFields}
+                disabled={pending}
+                description={
+                  allowNumberFields
+                    ? "Se piden una vez por producto: todas las variantes los heredan. En recargas manuales el admin los recibe en el pedido."
+                    : "Se piden una vez por producto: todas las variantes los heredan. El comprador los completa al finalizar la compra."
+                }
+              />
+              {fieldError("inputSchema") ? (
+                <span className="block text-xs text-danger">Campos del comprador inválidos.</span>
               ) : null}
             </section>
-          </form>
-        )}
+          ) : null}
+        </form>
+      )}
     </>
   );
 
@@ -972,9 +880,7 @@ export function AdminProductEditor({
         <div data-testid="admin-product-editor" className="space-y-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              {stepLabel ? (
-                <p className="text-xs font-medium tracking-wide text-muted">{stepLabel}</p>
-              ) : null}
+              {stepLabel ? <p className="text-xs font-medium tracking-wide text-muted">{stepLabel}</p> : null}
               <h2 className="text-lg font-semibold text-text">
                 {currentRow ? "Editar producto" : "Nuevo producto"}
               </h2>
@@ -987,7 +893,10 @@ export function AdminProductEditor({
             {footer}
           </div>
           {notice ? (
-            <p role="status" className="rounded-xl border border-success/40 bg-success/10 px-3 py-2.5 text-sm leading-relaxed text-success">
+            <p
+              role="status"
+              className="rounded-xl border border-success/40 bg-success/10 px-3 py-2.5 text-sm leading-relaxed text-success"
+            >
               {notice}
             </p>
           ) : null}
@@ -1029,8 +938,6 @@ export function AdminProductEditor({
 }
 
 /** Alias histórico del editor en drawer; el alta/edición dedicada usa `mode="page"`. */
-export function AdminProductDrawer(
-  props: ComponentProps<typeof AdminProductEditor>,
-) {
+export function AdminProductDrawer(props: ComponentProps<typeof AdminProductEditor>) {
   return <AdminProductEditor {...props} mode="drawer" />;
 }

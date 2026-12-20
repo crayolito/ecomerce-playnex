@@ -17,6 +17,7 @@ import {
   isPageKey,
   isSafeHttpsUrl,
 } from "../content/schema";
+import { PRODUCT_VISIBLE_SQL } from "../../category-listing/lib/product-category-sql";
 
 const PAGE_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -53,16 +54,13 @@ async function queryProducts(
 ): Promise<Map<string, ProductRow>> {
   const result = await db.query<ProductRow>(
     `SELECT p.id, p.slug,
-            (p.deleted_at IS NULL AND p.status = 'active'
-             AND (p.category_id IS NULL OR (c.id IS NOT NULL AND c.deleted_at IS NULL AND c.status = 'active'))
-             AND count(v.id) > 0) AS visible,
+            (${PRODUCT_VISIBLE_SQL} AND count(v.id) > 0) AS visible,
             COALESCE(bool_or(COALESCE(a.is_available, false)), false) AS has_available
      FROM products p
-     LEFT JOIN categories c ON c.id = p.category_id
      LEFT JOIN product_variants v ON v.product_id = p.id AND v.deleted_at IS NULL AND v.is_enabled
      LEFT JOIN v_variant_availability a ON a.variant_id = v.id
      WHERE p.id = ANY($1::uuid[])
-     GROUP BY p.id, c.id`,
+     GROUP BY p.id`,
     [ids],
   );
   return new Map(result.rows.map((row) => [row.id, row]));
