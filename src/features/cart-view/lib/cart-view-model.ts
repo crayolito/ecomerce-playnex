@@ -9,6 +9,9 @@ export type CartItemView = {
   /** Clave estable de la línea (`lineKey`). */
   id: string;
   productId: string | null;
+  productSlug: string | null;
+  variantId: string;
+  inputData: Record<string, string>;
   nombre: string;
   categoria?: string;
   varianteNombre: string;
@@ -29,6 +32,19 @@ export function lineUnitPriceCentavos(line: CartLine): number {
   }
 }
 
+export function buildCartEditHref(
+  item: Pick<CartItemView, "productSlug" | "variantId" | "inputData">,
+): string | null {
+  if (!item.productSlug || item.productSlug.trim() === "") return null;
+  if (!item.variantId) return null;
+  const params = new URLSearchParams({ variante: item.variantId });
+  for (const [key, value] of Object.entries(item.inputData)) {
+    const trimmed = value.trim();
+    if (trimmed !== "") params.set(`dato.${key}`, trimmed);
+  }
+  return `/productos/${encodeURIComponent(item.productSlug)}?${params.toString()}`;
+}
+
 export function toCartItemView(line: CartLine, id: string): CartItemView {
   const firstInput = Object.values(line.inputData).find(
     (value) => value.trim() !== "",
@@ -36,6 +52,9 @@ export function toCartItemView(line: CartLine, id: string): CartItemView {
   return {
     id,
     productId: line.display.productId,
+    productSlug: line.display.productSlug ?? null,
+    variantId: line.variantId,
+    inputData: { ...line.inputData },
     nombre: line.display.productTitle,
     varianteNombre: line.display.variantName,
     imagenUrl: line.display.imageUrl,

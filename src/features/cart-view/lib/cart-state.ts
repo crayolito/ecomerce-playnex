@@ -15,6 +15,8 @@ export const MAX_QTY_PER_LINE = 10;
 
 export type CartDisplay = {
   productId: string | null;
+  /** Slug del PDP para "Editar"; opcional para carritos guardados antes de UI-015. */
+  productSlug?: string | null;
   productTitle: string;
   variantName: string;
   imageUrl: string;
@@ -80,7 +82,7 @@ function parseDisplay(value: unknown): CartDisplay | null {
     return null;
   }
   const raw = value as Record<string, unknown>;
-  const { productId, productTitle, variantName, imageUrl, unitPriceAmount } = raw;
+  const { productId, productSlug, productTitle, variantName, imageUrl, unitPriceAmount } = raw;
   if (
     typeof productTitle !== "string" ||
     typeof variantName !== "string" ||
@@ -91,8 +93,13 @@ function parseDisplay(value: unknown): CartDisplay | null {
   ) {
     return null;
   }
+  const parsedSlug =
+    typeof productSlug === "string" && productSlug.trim() !== ""
+      ? productSlug.trim()
+      : null;
   return {
     productId: typeof productId === "string" ? productId : null,
+    ...(parsedSlug !== null ? { productSlug: parsedSlug } : {}),
     productTitle,
     variantName,
     imageUrl,

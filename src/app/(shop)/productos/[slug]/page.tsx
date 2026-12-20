@@ -6,16 +6,31 @@ import { loadProductDetail } from "@/features/product-detail/data";
 import { PRODUCT_NOT_FOUND } from "@/lib/errors/codes";
 import { BusinessError } from "@/lib/errors/problem";
 
-export default function ProductDetailPage({ params }: PageProps<"/productos/[slug]">) {
+export default function ProductDetailPage({ params, searchParams }: PageProps<"/productos/[slug]">) {
   return (
     <Suspense fallback={<ProductDetailFallback />}>
-      <ProductDetailBody params={params} />
+      <ProductDetailBody params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function ProductDetailBody({ params }: Pick<PageProps<"/productos/[slug]">, "params">) {
-  const { slug } = await params;
+async function ProductDetailBody({
+  params,
+  searchParams,
+}: Pick<PageProps<"/productos/[slug]">, "params" | "searchParams">) {
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
+  const initialVariantId =
+    typeof query.variante === "string" && query.variante.trim() !== ""
+      ? query.variante.trim()
+      : null;
+  const initialFieldValues: Record<string, string> = {};
+  for (const [key, value] of Object.entries(query)) {
+    if (!key.startsWith("dato.")) continue;
+    const raw = Array.isArray(value) ? value[0] : value;
+    if (typeof raw !== "string") continue;
+    const fieldId = key.slice("dato.".length);
+    if (fieldId) initialFieldValues[fieldId] = raw;
+  }
 
   let data: Awaited<ReturnType<typeof loadProductDetail>> | null = null;
   let errorCode: string | null = null;
@@ -40,6 +55,8 @@ async function ProductDetailBody({ params }: Pick<PageProps<"/productos/[slug]">
       key={data.product.id}
       product={data.product}
       relatedProducts={data.relatedProducts}
+      initialVariantId={initialVariantId}
+      initialFieldValues={initialFieldValues}
     />
   );
 }

@@ -98,7 +98,7 @@ export function CartViewClient({ currency }: CartViewClientProps) {
             </ul>
 
             <Link
-              href="/"
+              href="/catalogo"
               className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
               ← Seguir comprando
