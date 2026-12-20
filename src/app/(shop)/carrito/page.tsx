@@ -1,4 +1,6 @@
 import { Suspense } from "react";
+import { EmptyCartSuggestions } from "@/features/cart-view/components/empty-cart-suggestions";
+import { getShopChrome } from "@/features/shop-home/data/chrome";
 import { CartViewClient } from "@/features/cart-view/components/cart-view-client";
 import { PendingOrderBanner } from "@/features/checkout/components/pending-order-banner";
 import { readStoreCurrencyState } from "@/lib/currency/read-currency";
@@ -17,13 +19,22 @@ export default function CartPage() {
 }
 
 async function CartPageBody() {
-  const currencyState = await readStoreCurrencyState();
+  const [currencyState, chrome] = await Promise.all([readStoreCurrencyState(), getShopChrome()]);
   const currency = currencyState.effective ?? currencyState.adminDefault;
+  const acceptedMethods = chrome.footer.paymentMethods.map((method) => method.name);
   // El badge real del carrito lo hidrata el store en el cliente (cartCount=0 en SSR).
   return (
     <>
       <PendingOrderBanner />
-      <CartViewClient currency={currency} />
+      <CartViewClient
+        currency={currency}
+        acceptedMethods={acceptedMethods}
+        emptySuggestions={
+          <Suspense fallback={null}>
+            <EmptyCartSuggestions />
+          </Suspense>
+        }
+      />
     </>
   );
 }
@@ -37,12 +48,12 @@ function CartPageFallback() {
     >
       <div className="h-8 w-56 rounded-md bg-surface" />
       <div className="h-4 w-40 rounded-md bg-surface" />
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_380px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex flex-col gap-4">
-          <div className="h-36 rounded-2xl bg-surface" />
-          <div className="h-36 rounded-2xl bg-surface" />
+          <div className="h-36 rounded-lg bg-surface" />
+          <div className="h-36 rounded-lg bg-surface" />
         </div>
-        <div className="h-64 rounded-2xl bg-surface" />
+        <div className="h-64 rounded-lg bg-surface" />
       </div>
     </div>
   );

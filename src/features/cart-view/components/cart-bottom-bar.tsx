@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { buttonClassName } from "@/components/ui/button";
 import { formatCents } from "@/lib/currency/money";
 import type { StoreCurrency } from "@/lib/currency/store-currency";
 
@@ -13,9 +14,6 @@ type CartBottomBarProps = {
   /** Carrito: el importe es estimate del cliente, no el del servidor. */
   estimated?: boolean;
 };
-
-const CTA_CLASS =
-  "inline-flex min-h-11 flex-1 items-center justify-center rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100";
 
 /**
  * Barra fija mobile: total + CTA de pago.
@@ -32,15 +30,15 @@ export function CartBottomBar({
   return (
     <div
       data-testid="cart-bottom-bar"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-surface bg-surface px-4 py-3 lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-bg px-4 py-3 lg:hidden"
       style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
     >
       <div className="mx-auto flex w-full max-w-6xl items-center gap-3">
         <div className="min-w-0">
-          <p className="text-xs text-muted">
+          <p className="text-caption text-muted">
             {estimated ? "Total estimado" : "Total"}
           </p>
-          <p className="truncate text-base font-semibold tabular-nums text-text">
+          <p className="truncate text-lg font-bold tabular-nums text-text">
             {formatCents(totalCentavos, currency)}
           </p>
         </div>
@@ -50,7 +48,7 @@ export function CartBottomBar({
             data-testid="cart-checkout-cta-mobile"
             disabled={checkoutDisabled}
             onClick={onCheckout}
-            className={CTA_CLASS}
+            className={buttonClassName("primary", "md", "flex-1")}
           >
             Proceder al pago
           </button>
@@ -58,7 +56,7 @@ export function CartBottomBar({
           <span
             data-testid="cart-checkout-cta-mobile"
             aria-disabled="true"
-            className={`${CTA_CLASS} cursor-not-allowed opacity-40 hover:brightness-100`}
+            className={buttonClassName("primary", "md", "flex-1 cursor-not-allowed opacity-40")}
           >
             Proceder al pago
           </span>
@@ -66,7 +64,7 @@ export function CartBottomBar({
           <Link
             href={checkoutHref}
             data-testid="cart-checkout-cta-mobile"
-            className={CTA_CLASS}
+            className={buttonClassName("primary", "md", "flex-1")}
           >
             Proceder al pago
           </Link>
