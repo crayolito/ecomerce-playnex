@@ -3,7 +3,7 @@
 Objetivo: dejar el alta/edición de productos y variantes con una experiencia estilo Shopify: producto en varias categorías con portada tomada de una categoría asignada, tipo de entrega inmutable tras crear, variantes sin campos redundantes (costo USD, margen con precio en vivo, orden por arrastre, eliminar, nacen deshabilitadas), producto nace con 0 variantes, campos del comprador a nivel producto solo para recargas manuales/Vemper, importación de stock sin archivos `.txt/.csv`, y moneda del storefront resuelta por país (IP pública + geolocalización del navegador: BO→BOB, resto→USD, fallback al default del Admin). Branch: `feat/admin-catalogo-shopify-geo`. Delivery: `ask-on-risk`. Runner: `npm run typecheck`, `npm run lint`, `npm run test:admin-suite`, `npm run test:catalogo`, `npm run test:storefront`, `npm run test:checkout`, `npm run test:home-editable`, `npm run test:security`, `npm run test:unit`, `npm run build`.
 
 Paths: src/features/admin/**, src/features/category-listing/**, src/features/product-detail/**, src/features/shop-home/**, src/features/vemper/**, src/features/checkout/**, src/features/account/**, src/features/order-confirmation/**, src/lib/currency/**, src/lib/security/**, src/app/(shop)/**, src/app/(admin)/**, next.config.ts, package.json, package-lock.json, db/migrations/**, db/schema.sql, .cursor/skills/database/schema/**, tests/admin/**, tests/catalogo/**, tests/checkout/**, tests/home-editable/**, tests/paginas/**, tests/security/**, tests/storefront/**, tests/vemper/**, odd/tasks/admin-catalogo-shopify-geo.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-20 sha256:cd9f8047c61e (sellado por agente; dev dijo: "duda si agare eso dale  arrac cmo guste planed y too si pudes hacelro mas rapido con agente en paraleo sin reigso de no cumpli con toado lo que te pdi dale")
 
@@ -36,3 +36,37 @@ Aprobado por dev: 2026-12-20 sha256:cd9f8047c61e (sellado por agente; dev dijo: 
 - L1 (2026-12-20): Pedido literal inicial: «1. te pedi que ya no habra portada en los productos no lo quitates ya que la protaf del producot sera la de la categoria y que el cleinte oodra usar la protada que guste de la categori peude estar en varias un producot ... 3. ... esta demas ...». Confirmaciones posteriores: «SI ACUTALMENTE EL CREAD EDIAR PRODUCO VARIANTE ESTA FEO QUIER UN VISTA PRODUCO COMO SHOPIFUY A NIVEL ADMINITRADOR pantalal del amind ...» y autorización final: «duda si agare eso dale  arrac cmo guste planed y too si pudes hacelro mas rapido con agente en paraleo sin reigso de no cumpli con toado lo que te pdi dale». Se crea rama `feat/admin-catalogo-shopify-geo` desde `main` al día (`0 0` vs origin/main).
 - L2 (2026-12-20): Integración T5 (parent). Migración 0046 aplicada en `playnexstore_qa` y `playnex_test`; `db/schema.sql` regenerado con dbmate y `node .cursor/scripts/db/schema-index.mjs` (58 objetos, índice al día). Ajustes de integración: `tests/storefront/pdp-fase1.test.ts` y `tests/paginas/product-description-render.test.ts` actualizados para el SQL compartido de portada/`input_schema` (sin cambiar comportamiento); `tests/vemper/provider-import-mutation.test.ts` limpia `product_categories` antes de borrar `products` (nueva FK). Deriva detectada en la BD compartida `playnex_test` (no causada por la feature): grants de más para `playnex_app_qa` en `email_template_versions`/`content_pages`/`content_page_versions` (revocados a la definición de las migraciones 0023/0025) y filas `content_pages acc-*` de pruebas viejas que rompen el conteo de U-12. Verificación funcional final sobre BD limpia `playnex_catalogo_verify_test` (migraciones 0001–0046 + fixture de tasa).
 - L3 (2026-12-20): Verificación independiente (read-only, diff vs `4aea0c2`). Veredicto por S#: S2–S6 cumplen; S1/S7 con **1 blocker real**: `product_categories` no tenía `GRANT DELETE` para `playnex_app_prod`/`playnex_app_qa` (el ACL por defecto de 0033 solo da SELECT/INSERT/UPDATE y `replaceProductCategories` ejecuta `DELETE`), lo que rompería alta/edición de producto con categorías en prod/QA. Corregido en `0046` (grants condicionales por rol + filtro defensivo `jsonb_typeof(input_schema) = 'array'` en el backfill), documentado en `docs/ops/postgres-produccion.md`, y cubierto con test de grants en `tests/catalogo/admin-catalogo-shopify.test.ts` (132/132 en catálogo sobre BD recreada desde cero). Grants aplicados también a las BD locales `playnexstore_qa` y `playnex_test` (migración ya registrada allí). Nits del verificador no corregidos (no bloqueantes, impacto bajo): `assertCategoriesUsable` sin lock, preview de costo 0 marca `missing_cost`, rama numérica del modal de import alcanzable solo en variantes legadas, `buyerFieldsMode` según primera variante viva.
+- L4 (2026-12-20): T5 cerrada. Commit de implementación `7a4c6d8` (árbol del recibo). `npm run sdd:verify` exit 0 con 26 gates (incluye build y todas las suites PG) sobre BD limpia `playnex_catalogo_verify_test`.
+
+```
+=== RECIBO SDD ===
+tree 303af1deb512ec04c6cb7d3e2f41aad2519634e1
+head 4aea0c2bb389814297d484d4a90f5956dd9a8a7b
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node .cursor/scripts/sdd/kit-self-test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+==================
+```
