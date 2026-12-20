@@ -20,6 +20,9 @@ export function PurchaseBottomBar({
   canContinue,
   onContinue,
 }: PurchaseBottomBarProps) {
+  const ctaLabel = total
+    ? `Agregar al carrito · ${formatCents(total.cents, total.currency)}`
+    : "Agregar al carrito";
   return (
     <div
       data-testid="purchase-bottom-bar"
@@ -39,7 +42,7 @@ export function PurchaseBottomBar({
           disabled={!canContinue}
           className={CTA_CLASS}
         >
-          Continuar
+          {ctaLabel}
         </button>
       </div>
     </div>

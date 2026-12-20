@@ -8,10 +8,77 @@ type RequiredFieldsFormProps = {
   onBlur: (fieldId: string) => void;
 };
 
+type FieldCopy = {
+  label: string;
+  help?: string;
+  placeholder: string;
+  inputMode?: "text" | "numeric" | "decimal" | "email";
+  pattern?: string;
+  errorRequired: string;
+};
+
+const KNOWN_FIELDS: Record<string, FieldCopy> = {
+  player_id: {
+    label: "ID de jugador",
+    help: "Lo encontrás en tu perfil del juego. Ingresá solo números, sin espacios.",
+    placeholder: "Ej: 123456789",
+    inputMode: "numeric",
+    pattern: "[0-9]*",
+    errorRequired: "Ingresá tu ID de jugador.",
+  },
+  server: {
+    label: "Servidor",
+    help: "Región o servidor donde tenés tu cuenta en el juego.",
+    placeholder: "Ej: EU, NA o 1234",
+    errorRequired: "Indicá tu servidor.",
+  },
+  server_id: {
+    label: "Servidor",
+    help: "Número o identificador del servidor donde jugás.",
+    placeholder: "Ej: 1234",
+    inputMode: "numeric",
+    pattern: "[0-9]*",
+    errorRequired: "Ingresá el identificador de tu servidor.",
+  },
+};
+
+function humanizeFieldId(id: string): string {
+  const words = id.replace(/[_-]+/g, " ").trim();
+  if (!words) return "Campo requerido";
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export function resolveRequiredFieldCopy(field: RequiredField): FieldCopy {
+  const known = KNOWN_FIELDS[field.id];
+  const rawLabel = field.label.trim();
+  const rawIsKey =
+    rawLabel === "" ||
+    rawLabel === field.id ||
+    /^(player|user)[\s_-]?id$/i.test(rawLabel) ||
+    /^server([\s_-]?id)?$/i.test(rawLabel);
+  const label = known && rawIsKey
+    ? known.label
+    : rawLabel || known?.label || humanizeFieldId(field.id);
+  const inputType = field.inputType ?? "text";
+  const inputMode =
+    known?.inputMode ??
+    (inputType === "number" ? "decimal" : inputType === "email" ? "email" : undefined);
+  return {
+    label,
+    help: known?.help,
+    placeholder:
+      known?.placeholder ??
+      (field.placeholder?.trim() || (inputType === "email" ? "nombre@ejemplo.com" : "")),
+    inputMode,
+    pattern: known?.pattern,
+    errorRequired: known?.errorRequired ?? `Completá el campo ${label}.`,
+  };
+}
+
 /**
- * Campos desde RequiredField[] del mock — sin hardcode de labels.
+ * Campos desde RequiredField[] (input_schema v1): labels humanos y ayuda para
+ * claves conocidas del proveedor, con fallback al label guardado.
  * Estados visuales: vacío / completado / error (touched+vacío en required).
- * Sin validación de formato.
  */
 export function RequiredFieldsForm({
   fields,
@@ -33,15 +100,20 @@ export function RequiredFieldsForm({
           : isEmpty
             ? "empty"
             : "completed";
+        const copy = resolveRequiredFieldCopy(field);
 
         const inputId = `field-${field.id}`;
+        const helpId = `${inputId}-help`;
         const errorId = `${inputId}-error`;
+        const describedBy = [copy.help ? helpId : null, showError ? errorId : null]
+          .filter(Boolean)
+          .join(" ");
         const inputType = field.inputType ?? "text";
         const sharedClassName = [
-          "w-full rounded-lg border bg-bg px-3 py-2 text-sm text-text placeholder:text-muted",
+          "w-full rounded-lg border bg-bg px-3 py-2 text-base text-text placeholder:text-muted sm:text-sm",
           "transition-[border-color,filter] duration-150 ease-out",
           "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-          showError ? "border-action" : "border-surface",
+          showError ? "border-danger" : "border-surface",
         ].join(" ");
 
         return (
@@ -51,9 +123,9 @@ export function RequiredFieldsForm({
             className="flex flex-col gap-1.5"
           >
             <label htmlFor={inputId} className="text-sm font-medium text-text">
-              {field.label}
+              {copy.label}
               {field.required ? (
-                <span className="text-action-text" aria-hidden="true">
+                <span className="text-danger" aria-hidden="true">
                   {" "}
                   *
                 </span>
@@ -62,15 +134,21 @@ export function RequiredFieldsForm({
               )}
             </label>
 
+            {copy.help ? (
+              <p id={helpId} className="text-xs leading-relaxed text-muted">
+                {copy.help}
+              </p>
+            ) : null}
+
             {inputType === "textarea" ? (
               <textarea
                 id={inputId}
                 name={field.id}
                 rows={3}
                 value={value}
-                placeholder={field.placeholder}
+                placeholder={copy.placeholder}
                 aria-invalid={showError || undefined}
-                aria-describedby={showError ? errorId : undefined}
+                aria-describedby={describedBy || undefined}
                 onChange={(event) => onChange(field.id, event.target.value)}
                 onBlur={() => onBlur(field.id)}
                 className={sharedClassName}
@@ -80,12 +158,14 @@ export function RequiredFieldsForm({
                 id={inputId}
                 name={field.id}
                 type={inputType === "email" || inputType === "number" ? inputType : "text"}
+                inputMode={copy.inputMode}
+                pattern={copy.pattern}
                 step={inputType === "number" ? "any" : undefined}
                 value={value}
-                placeholder={field.placeholder}
+                placeholder={copy.placeholder}
                 autoComplete={inputType === "email" ? "email" : undefined}
                 aria-invalid={showError || undefined}
-                aria-describedby={showError ? errorId : undefined}
+                aria-describedby={describedBy || undefined}
                 onChange={(event) => onChange(field.id, event.target.value)}
                 onBlur={() => onBlur(field.id)}
                 className={["min-h-11", sharedClassName].join(" ")}
@@ -93,8 +173,8 @@ export function RequiredFieldsForm({
             )}
 
             {showError ? (
-              <p id={errorId} role="alert" className="text-xs text-action-text">
-                Este campo es requerido
+              <p id={errorId} role="alert" className="text-xs text-danger">
+                {copy.errorRequired}
               </p>
             ) : null}
           </div>
