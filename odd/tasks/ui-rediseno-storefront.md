@@ -47,8 +47,8 @@ Aprobado por dev: 2026-12-20 sha256:a8c2649ac813 (sellado por agente; dev dijo: 
 - [ ] T10 — S8 — inline — producto
 - [ ] T11 — S9 — inline — carrito
 - [ ] T12 — S10 — inline — checkout y pago
-- [ ] T13 — S11 — inline — login y registro
-- [ ] T14 — S12 — inline — soporte
+- [x] T13 — S11 — inline — login y registro — commit `f45f1d5`
+- [x] T14 — S12 — inline — soporte
 - [ ] T15 — S13 — inline — cuenta
 - [ ] T16 — S14 — inline — 404 y errores
 - [ ] T17 — S15 — inline — verificación, capturas ANTES/DESPUÉS, autocrítica y reporte final
@@ -99,5 +99,17 @@ Aprobado por dev: 2026-12-20 sha256:a8c2649ac813 (sellado por agente; dev dijo: 
   ==================
 - L7 (2026-12-20) T7 (S5) hecho: header sólido sin blur (`store-header.tsx`) con iconos del set único (`icons.tsx`: Search/Cart/User/Menu/Close/Binance/Qr/Wallet, stroke 1.75); WordMark visible y compacto en móvil (`text-sm sm:text-lg`), cuenta visible, selector de moneda movido al drawer en `<sm`, sin eyebrows en mayúsculas. Footer (`store-footer.tsx`) con grid `md:grid-cols-[1.5fr_2fr]` (marca más ancha), `paymentMethods` reales con glifo SVG (`binance_pay`, `qr_bob`, `wallet`) y texto, enlace de soporte WhatsApp, y «Términos y Privacidad en revisión» como texto discreto sin link. `chrome-snapshot.ts` agrega los métodos activos en la MISMA query única del snapshot (`json_agg` sobre `payment_methods`), propagado por `chrome-types/view/chrome`, `home-view-types/home-view` y `(shop)/layout.tsx`. Tests nuevos en `tests/home-editable/store-footer.test.ts` y `tests/home-editable/chrome.test.ts`. Verificado responsive por CDP a 360/390/768/1440 (0px overflow horizontal). Suites: `test:home-editable` 103/103, `test:storefront` 199/199; typecheck y lint exit 0. `sdd:verify` gates (schema-index, typecheck, lint, arch, unit, sdd-self-test) exit 0.
 
-- L8 (2026-12-20) T8 (S6) en curso: se decidió que la card de producto del Home/catálogo deja de mostrar «En stock» y el botón «Ver detalle» (dirección de arte §3, pedido S6). Se actualizaron los asserts de `tests/home-editable/product-card.test.ts` que exigían `En stock`, `>Agotado<` y `<article>`, alineándolos al nuevo contrato (card = único `<Link>`, 4:5). `home-view-render.test.ts` y `hero-carousel.test.ts` no se tocaron y siguen en verde. Pendiente de T8: validar en vivo (CDP 360/390/768/1440), capturas y commit del bloque home.
+- L8 (2026-12-20) T8 (S6) en curso: se decidió que la card de producto del Home/catálogo deja de mostrar «En stock» y el botón «Ver detalle» (dirección de arte §3, pedido S6). Se actualizaron los asserts de `tests/home-editable/product-card.test.ts` que exigían `En stock`, `>Agotado<` y `<article>`, alineándolos al nuevo contrato (card = único `<Link>`, 4:5). `home-view-render.test.ts` y `hero-carousel.test.ts` no se tocaron y siguen en verde. Pendiente de T8: validar en vivo (CDP 360/390/768/1440), capturas y commit del bloque home.- L11 (2026-12-20) T14 (S12) hecho: `/soporte` sin eyebrow ni palabra resaltada ni aurora; H1 izquierda (`text-h1`) con `supportMocks.copy` simplificado a `{ title: "¿Necesitas ayuda?", subtitle }`. `SupportChannelsSection` y `SupportChannelCard` migrados a `Panel`, `Button` y set único de íconos; canales reales desde `store_settings` con estado vacío accionable (Ver mis órdenes / Ir al catálogo). Reemplazadas las 3 cards de "Por qué elegirnos" por 3 bloques informativos: tiempos de entrega con `manual_fulfillment_alert_minutes` real de BD, qué hacer si un código falla, y garantía/reembolsos con `TODO(dev)` visible (sin inventar política). `support-channel-icon.tsx` usa `ExternalLinkIcon` del set (`whatsapp`/`mail` simplificados). Tests `test:storefront` 199, `test:entrega` 116, `test:home-editable` 103, `test:paginas` 169 todos exit 0; typecheck exit 0; `sdd:verify` verde (tree cd46379, recibo en Log) y commit.
+- L10 (2026-12-20) T13 (S11) hecho: `MarketingPanel` dejó el carrusel con autoplay y pasó a bloque brand sólido (`bg-brand`) con mensaje fijo (`authPagesMocks.marketing`: título + subtítulo) y hasta 4 juegos populares con arte real (`loadAuthGameArt()` en `src/features/auth-pages/data/auth-games.ts`, query LATERAL con cover real, degradando a lista vacía si falla). Forms `login-form.tsx` y `register-form.tsx` migrados a `Button`, `Field`, `Input`, `inputClassName`, `PasswordInput` y `PhoneInput` con borde/error `danger` y tamaño `text-base`; `GoogleAuthButton` usa `buttonClassName("outline")`; `AuthSupportFooter` queda solo con "Centro de ayuda" en español. Separador "o con tu correo" en minúscula sin uppercase tracking. Títulos con `text-h1`. Verificación: `test:storefront` 199 pass (6 skip), `test:acceso` 136 pass, `test:cuenta` 92 pass; typecheck y lint exit 0; `sdd:verify` con BD aislada fresca `playnex_t13_test` 28/28 gates exit 0 (recibo tree `6c7d8289a4b6b9ce57f486123b660b1ee74f4318`). Commit `f45f1d5`.
 - L9 (2026-12-20) T8 (S6) funcional: `HeroCarousel` ahora pinta la banda brand sólida con H1 visible y hasta 5 juegos populares reales (`home-operational.ts` resuelve categorías y juegos en 2 queries batcheadas, opt-in con `operational: true`); `CategoryTiles` muestra tiles 16:10 con arte real; `TrustStrip` reemplaza «Por qué elegirnos» con métodos habilitados + minutos de `manual_fulfillment_alert_minutes` + soporte (chrome snapshot agrega `support_email` y `manual_fulfillment_alert_minutes`). `ProductCard` = único `<Link>` 4:5 con `ProductImage` y precio grande. Tests: `test:home-editable` 103/103, `test:storefront` 199/199; typecheck y lint pendientes de correr.
+
+=== RECIBO SDD ===
+tree cd46379676c29007e5447a0320d0bbefea888bae
+head f45f1d515e1c82bb8dc34a6355e288867269fe63
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node .cursor/scripts/sdd/kit-self-test.mjs
+==================

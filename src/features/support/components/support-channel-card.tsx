@@ -1,8 +1,8 @@
+import Link from "next/link";
 import type { SupportChannelIconId } from "../../../../data/support.types";
+import { Button } from "@/components/ui/button";
+import { Panel } from "@/components/ui/surface";
 import { SupportChannelIcon } from "./support-channel-icon";
-
-const CTA_CLASS =
-  "elevate-interactive inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-action px-4 py-2.5 text-sm font-medium text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
 
 type SupportChannelCardProps = {
   icon: SupportChannelIconId;
@@ -13,40 +13,29 @@ type SupportChannelCardProps = {
   href: string;
 };
 
-/** Tarjeta de canal de soporte con CTA externo (solo canales reales). */
+/** Canal de soporte real con CTA externo (solo canales de store_settings). */
 export function SupportChannelCard(props: SupportChannelCardProps) {
   const { icon, tag, title, description, buttonLabel, href } = props;
 
   return (
-    <article className="flex h-full flex-col rounded-xl bg-surface p-4 shadow-elevate-md sm:p-7">
+    <Panel as="article" className="flex h-full flex-col gap-4">
       <div className="flex items-start justify-between gap-3">
-        <div className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-bg text-action-text sm:h-14 sm:w-14">
-          <SupportChannelIcon id={icon} className="h-5 w-5 sm:h-6 sm:w-6" />
-        </div>
-        <span className="rounded-full bg-bg px-3 py-1 text-xs font-medium text-muted">
+        <h2 className="text-h3 font-semibold tracking-tight text-text">
+          {title}
+        </h2>
+        <span className="shrink-0 rounded-full bg-bg px-2.5 py-1 text-xs font-medium text-muted">
           {tag}
         </span>
       </div>
-
-      <div className="mt-5 flex flex-1 flex-col gap-2">
-        <h2 className="text-lg font-semibold tracking-tight text-text sm:text-xl">
-          {title}
-        </h2>
-        <p className="max-w-prose text-sm leading-relaxed text-muted">
-          {description}
-        </p>
-      </div>
-
-      <div className="mt-6">
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={CTA_CLASS}
-        >
+      <p className="max-w-prose flex-1 text-base leading-relaxed text-muted">
+        {description}
+      </p>
+      <div className="mt-1 flex items-center gap-2">
+        <SupportChannelIcon id={icon} className="shrink-0 text-muted" />
+        <Button href={href} external variant="outline" size="md" className="flex-1">
           {buttonLabel}
-        </a>
+        </Button>
       </div>
-    </article>
+    </Panel>
   );
 }
