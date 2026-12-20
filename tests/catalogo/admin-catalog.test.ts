@@ -759,13 +759,13 @@ test("A3: campos numéricos solo se guardan en la variante manual_topup", async 
       `UPDATE products SET manual_fulfillment_type = 'manual_topup' WHERE id = $1`,
       [topupProductId],
     );
-    assert.equal(
-      errorOf(await h.commands.updateVariant({
+    const withStock = okData(
+      await h.commands.updateVariant({
         id: topupVariant.id,
         stockQuantity: 3,
-      })).code,
-      VARIANT_POLICY_VIOLATION,
-    );
+      }),
+    ) as { stock_quantity: number | null };
+    assert.equal(withStock.stock_quantity, 3);
     const updated = okData(
       await h.commands.updateVariant({
         id: topupVariant.id,

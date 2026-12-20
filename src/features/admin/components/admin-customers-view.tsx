@@ -5,12 +5,16 @@ import { useCallback, useState, useTransition } from "react";
 import { AlertModal } from "@/components/alert-modal";
 import { toast } from "@/components/toast";
 import { defaultTitleForCode } from "@/lib/errors/codes";
-import { setCustomerResellerAction, setCustomerStatusAction } from "../actions/customer-actions";
+import { setCustomerResellerAction, setCustomerStatusAction, adjustCustomerWalletAction } from "../actions/customer-actions";
 import type { CustomerListDTO, CustomerRowDTO, CustomerStatus } from "../application/list-customers";
 import { ADMIN_PAGE_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminCustomerFilters, type CustomerFilters } from "./admin-customer-filters";
 import { AdminCustomersTable } from "./admin-customers-table";
+import {
+  AdminCustomersWalletModal,
+  type WalletAdjustmentFormValues,
+} from "./admin-customers-wallet-modal";
 
 type Confirm =
   | { kind: "status"; row: CustomerRowDTO; status: CustomerStatus }
@@ -67,6 +71,9 @@ export function AdminCustomersView({
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [adjustRow, setAdjustRow] = useState<CustomerRowDTO | null>(null);
+  const [adjustError, setAdjustError] = useState<string | null>(null);
+  const [adjustPending, startAdjust] = useTransition();
 
   const pushList = useCallback(
     (next: Omit<CustomerFilters, "cursor">, cursor: string) => {
@@ -99,6 +106,28 @@ export function AdminCustomersView({
     });
   };
 
+  const submitAdjustment = (values: WalletAdjustmentFormValues) => {
+    if (!adjustRow) return;
+    const userId = adjustRow.id;
+    startAdjust(async () => {
+      const result = await adjustCustomerWalletAction({ userId, ...values });
+      if (!result.ok) {
+        setAdjustError(errorLine(result.error));
+        return;
+      }
+      setAdjustRow(null);
+      setAdjustError(null);
+      toast.success("Saldo del cliente actualizado");
+      router.refresh();
+    });
+  };
+
+  const closeAdjustment = () => {
+    if (adjustPending) return;
+    setAdjustRow(null);
+    setAdjustError(null);
+  };
+
   const canModerate = (row: CustomerRowDTO): boolean =>
     !row.anonymized && row.role !== "admin" && row.id !== actorUserId;
 
@@ -122,6 +151,10 @@ export function AdminCustomersView({
               setConfirm({ kind: "status", row, status: row.status === "active" ? "suspended" : "active" })
             }
             onResellerChange={(row, reseller) => setConfirm({ kind: "reseller", row, reseller })}
+            onWalletAdjust={(row) => {
+              setAdjustError(null);
+              setAdjustRow(row);
+            }}
           />
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button
@@ -155,6 +188,14 @@ export function AdminCustomersView({
         confirmLabel={confirm ? confirmCopy(confirm).label : "Confirmar"}
         onCancel={() => setConfirm(null)}
         onConfirm={runConfirm}
+      />
+      <AdminCustomersWalletModal
+        open={adjustRow !== null}
+        row={adjustRow}
+        pending={adjustPending}
+        error={adjustError}
+        onClose={closeAdjustment}
+        onSubmit={submitAdjustment}
       />
       {pending ? <p role="status" aria-live="polite" className="sr-only">Guardando…</p> : null}
     </main>

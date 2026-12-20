@@ -16,6 +16,7 @@ import {
   ADMIN_SECONDARY_CTA_CLASS,
 } from "../lib/admin-ui";
 import { ConfigAlert } from "./admin-config-cards";
+import { ORDER_STATUS_LABEL } from "./admin-estado-badge";
 import { AdminCustomersIcon, AdminOrdersIcon, AdminSalesIcon, AdminSuppliersIcon } from "./admin-nav-icons";
 import { DataTable } from "./data-table";
 
@@ -56,7 +57,9 @@ function OrdersByStatusCard({ rows, needsAttention }: { rows: DashboardDTO["orde
         ) : (
           rows.map((row) => (
             <li key={row.status} className="flex items-baseline justify-between gap-2 text-sm">
-              <span className="min-w-0 truncate text-muted">{row.status}</span>
+              <span className="min-w-0 truncate text-muted">
+                {ORDER_STATUS_LABEL[row.status as keyof typeof ORDER_STATUS_LABEL] ?? row.status}
+              </span>
               <span className="font-medium tabular-nums text-text">{row.count}</span>
             </li>
           ))

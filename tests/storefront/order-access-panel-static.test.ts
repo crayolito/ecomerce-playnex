@@ -28,6 +28,15 @@ test("panel y QR no muestran mensaje genérico para ORDER_NOT_PAYABLE", () => {
   assert.match(view, /\.action/);
 });
 
+test("late_confirmed se muestra como confirmado tardío y el QR lo trata como cerrado", () => {
+  const panel = read("src/features/checkout/components/order-access-panel.tsx");
+  const view = read("src/features/checkout/components/qr-payment-view.tsx");
+  const page = read("src/app/(shop)/checkout/pago/[token]/qr/page.tsx");
+  assert.match(panel, /late_confirmed:\s*"confirmado tardío"/);
+  assert.match(view, /CLOSED_STATUSES = new Set<PaymentStatus>\(\[[^\]]*"late_confirmed"/);
+  assert.match(page, /payment\.status === "confirmed" \|\| payment\.status === "late_confirmed"/);
+});
+
 test("botón de reintento se oculta ante ORDER_NOT_PAYABLE", () => {
   const panel = read("src/features/checkout/components/order-access-panel.tsx");
   const view = read("src/features/checkout/components/qr-payment-view.tsx");

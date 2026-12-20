@@ -24,6 +24,7 @@ export type ProductShell = {
   slug: string;
   name: string;
   categoryName: string | null;
+  categoryImageUrl: string | null;
   description: string;
   descriptionHtml: string | null;
   howItWorks: string;
@@ -54,6 +55,7 @@ type ProductRow = CoverRow & {
   instructions_title: string | null;
   category_id: string | null;
   category_name: string | null;
+  category_image_url: string | null;
 };
 
 type VariantRow = {
@@ -115,7 +117,7 @@ export async function queryProductShell(
   const product = await db.query<ProductRow>(
     `SELECT p.id, p.slug, p.title, p.manual_fulfillment_type, p.description, p.description_html, p.requirements, p.instructions,
             p.requirements_html, p.requirements_title, p.instructions_html, p.instructions_title,
-            p.category_id, c.name AS category_name,
+            p.category_id, c.name AS category_name, c.image_url AS category_image_url,
             cover.public_id, cover.version, cover.width, cover.height
      FROM products p
      LEFT JOIN categories c ON c.id = p.category_id
@@ -145,6 +147,7 @@ export async function queryProductShell(
       slug: row.slug,
       name: row.title,
       categoryName: row.category_name,
+      categoryImageUrl: row.category_image_url,
       description: row.description ?? "",
       descriptionHtml: row.description_html ?? null,
       howItWorks: row.instructions ?? "",

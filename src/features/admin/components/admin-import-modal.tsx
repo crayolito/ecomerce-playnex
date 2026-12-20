@@ -3,6 +3,16 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminCloseIcon } from "./admin-nav-icons";
+import type { ProductRowDTO } from "../data/catalog-admin-ops";
+import {
+  ACCOUNT_POOL_PARTIAL_ROW_MESSAGE,
+  accountPoolHasPartialRow,
+  accountPoolReadyCount,
+  countCodePoolLines,
+  emptyAccountPoolRow,
+  serializeAccountPoolRows,
+  type AccountPoolRow,
+} from "../lib/admin-product-draft";
 import {
   ADMIN_CTA_CLASS,
   ADMIN_ICON_BTN_CLASS,
@@ -10,7 +20,11 @@ import {
   ADMIN_SECONDARY_CTA_CLASS,
 } from "../lib/admin-ui";
 
-export type ImportVariantOption = { variantId: string; label: string };
+export type ImportVariantOption = {
+  variantId: string;
+  label: string;
+  manualFulfillmentType?: ProductRowDTO["manualFulfillmentType"];
+};
 
 export type ImportSubmitInput = { variantId: string; text: string; filename?: string };
 
@@ -24,6 +38,7 @@ type AdminImportModalProps = {
   open: boolean;
   onClose: () => void;
   variants: ImportVariantOption[];
+  manualFulfillmentType?: ProductRowDTO["manualFulfillmentType"];
   onSubmit: (input: ImportSubmitInput) => Promise<ImportOutcome>;
 };
 
@@ -39,14 +54,16 @@ function countUnits(value: string): number {
 }
 
 /**
- * Importación real de unidades (AC-INV-3/4): elige la variante, pega o carga el
- * CSV, y muestra el resultado del servidor con rechazos por fila (sin el valor
- * importado). El contenido nunca se registra ni se loguea en el cliente.
+ * Importación real de unidades (AC-INV-3/4): elige la variante, carga el lote
+ * según el tipo de entrega manual y muestra el resultado del servidor con
+ * rechazos por fila (sin el valor importado). El contenido nunca se registra ni
+ * se loguea en el cliente.
  */
 export function AdminImportModal({
   open,
   onClose,
   variants,
+  manualFulfillmentType,
   onSubmit,
 }: AdminImportModalProps) {
   const titleId = useId();
@@ -54,6 +71,7 @@ export function AdminImportModal({
   const [variantId, setVariantId] = useState("");
   const [text, setText] = useState("");
   const [filename, setFilename] = useState<string | undefined>(undefined);
+  const [accountRows, setAccountRows] = useState<AccountPoolRow[]>(() => [emptyAccountPoolRow()]);
   const [pending, setPending] = useState(false);
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
 
@@ -81,8 +99,19 @@ export function AdminImportModal({
   const selected = variants.some((option) => option.variantId === variantId)
     ? variantId
     : (variants[0]?.variantId ?? "");
-  const lines = countUnits(text);
-  const canSubmit = !pending && selected !== "" && lines > 0;
+  const selectedOption = variants.find((option) => option.variantId === selected);
+  // Inventory options carry their own product type; the product drawer falls back to the prop.
+  const fulfillmentType = selectedOption?.manualFulfillmentType ?? manualFulfillmentType;
+  const isAccountMode = fulfillmentType === "account_pool";
+  const isCodeMode = fulfillmentType === "code_pool";
+  const accountReady = accountPoolReadyCount(accountRows);
+  const accountPartial = accountPoolHasPartialRow(accountRows);
+  const lines = isAccountMode
+    ? accountReady
+    : isCodeMode
+      ? countCodePoolLines(text)
+      : countUnits(text);
+  const canSubmit = !pending && selected !== "" && lines > 0 && !(isAccountMode && accountPartial);
 
   function handleFileChange(file: File | null) {
     if (!file) return;
@@ -94,20 +123,53 @@ export function AdminImportModal({
     reader.readAsText(file);
   }
 
+  function updateAccountRow(index: number, patch: Partial<AccountPoolRow>) {
+    setAccountRows((current) =>
+      current.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+    );
+  }
+
+  function addAccountRow() {
+    setAccountRows((current) => [...current, emptyAccountPoolRow()]);
+  }
+
+  function duplicateAccountRow(index: number) {
+    setAccountRows((current) => {
+      const source = current[index];
+      if (!source) return current;
+      const copy: AccountPoolRow = { correo: source.correo, contrasena: source.contrasena };
+      return [...current.slice(0, index + 1), copy, ...current.slice(index + 1)];
+    });
+  }
+
+  function removeAccountRow(index: number) {
+    setAccountRows((current) => current.filter((_, i) => i !== index));
+  }
+
   async function handleSubmit() {
     if (!canSubmit) return;
+    let submitText = text;
+    if (isAccountMode) {
+      const serialized = serializeAccountPoolRows(accountRows);
+      if (!serialized.ok) return;
+      submitText = serialized.text;
+    }
     setPending(true);
     setOutcome(null);
     try {
       const result = await onSubmit({
         variantId: selected,
-        text,
-        ...(filename ? { filename } : {}),
+        text: submitText,
+        ...(filename && !isAccountMode ? { filename } : {}),
       });
       setOutcome(result);
       if (result.ok) {
-        setText("");
-        setFilename(undefined);
+        if (isAccountMode) {
+          setAccountRows([emptyAccountPoolRow()]);
+        } else {
+          setText("");
+          setFilename(undefined);
+        }
       }
     } finally {
       setPending(false);
@@ -119,6 +181,12 @@ export function AdminImportModal({
     outcome?.ok && outcome.data.errors.length > MAX_LISTED_REJECTIONS
       ? outcome.data.errors.length - MAX_LISTED_REJECTIONS
       : 0;
+
+  const intro = isAccountMode
+    ? "Una unidad por fila: completá Correo y Contraseña. Cada unidad lista suma una unidad de stock."
+    : isCodeMode
+      ? "Un código por línea: cada línea no vacía es una unidad de stock. También podés cargar un archivo .txt o .csv; se descartan vacíos y duplicados."
+      : "Cuentas: pares Correo,Contraseña (con encabezado Correo,Contraseña). Códigos/licencias: uno por línea o separados por coma; se descartan vacíos y duplicados. Cada valor válido es una unidad de stock.";
 
   return (
     <div
@@ -144,10 +212,7 @@ export function AdminImportModal({
             <h2 id={titleId} className="text-base font-semibold text-text sm:text-lg">
               Importar unidades
             </h2>
-            <p className="mt-1 text-sm text-muted">
-              Cuentas: pares Correo,Contraseña (con encabezado Correo,Contraseña). Códigos/licencias: uno por línea o
-              separados por coma; se descartan vacíos y duplicados. Cada valor válido es una unidad de stock.
-            </p>
+            <p className="mt-1 text-sm text-muted">{intro}</p>
           </div>
           <button
             type="button"
@@ -180,30 +245,126 @@ export function AdminImportModal({
           </select>
         </label>
 
-        <label className="block space-y-1.5">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted">
-            Archivo CSV (opcional)
-          </span>
-          <input
-            type="file"
-            accept=".csv,text/csv,text/plain"
-            disabled={pending}
-            onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
-            className="block w-full text-sm text-muted file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-bg file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-text"
-          />
-        </label>
+        {isAccountMode ? (
+          <section className="space-y-2.5" aria-label="Unidades de cuentas">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium uppercase tracking-wide text-muted">Unidades</span>
+              <span className="text-xs tabular-nums text-muted" role="status" aria-live="polite">
+                {accountReady} unidad{accountReady === 1 ? "" : "es"} lista{accountReady === 1 ? "" : "s"}
+              </span>
+            </div>
+            {accountRows.length === 0 ? (
+              <p className="text-xs leading-relaxed text-muted">
+                Todavía no hay unidades. Agregá una para importar.
+              </p>
+            ) : (
+              <ul className="space-y-2.5">
+                {accountRows.map((row, index) => (
+                  <li key={index} className="space-y-3 rounded-lg border border-surface bg-bg p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-medium uppercase tracking-wide text-muted">
+                        Unidad {index + 1}
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => duplicateAccountRow(index)}
+                          disabled={pending}
+                          className={ADMIN_SECONDARY_CTA_CLASS}
+                        >
+                          Duplicar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeAccountRow(index)}
+                          disabled={pending}
+                          aria-label={`Quitar unidad ${index + 1}`}
+                          className={ADMIN_SECONDARY_CTA_CLASS}
+                        >
+                          Quitar
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+                        Correo
+                        <input
+                          value={row.correo}
+                          onChange={(event) => updateAccountRow(index, { correo: event.target.value })}
+                          autoComplete="off"
+                          disabled={pending}
+                          className={ADMIN_INPUT_CLASS}
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+                        Contraseña
+                        <input
+                          value={row.contrasena}
+                          onChange={(event) => updateAccountRow(index, { contrasena: event.target.value })}
+                          autoComplete="off"
+                          disabled={pending}
+                          className={ADMIN_INPUT_CLASS}
+                        />
+                      </label>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {accountPartial ? (
+              <p role="alert" className="text-sm text-danger">
+                {ACCOUNT_POOL_PARTIAL_ROW_MESSAGE}
+              </p>
+            ) : null}
+            <button
+              type="button"
+              onClick={addAccountRow}
+              disabled={pending}
+              className={ADMIN_SECONDARY_CTA_CLASS}
+            >
+              Agregar unidad
+            </button>
+          </section>
+        ) : (
+          <>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium uppercase tracking-wide text-muted">
+                {isCodeMode ? "Archivo .txt o .csv (opcional)" : "Archivo CSV (opcional)"}
+              </span>
+              <input
+                type="file"
+                accept=".txt,.csv,text/plain,text/csv"
+                disabled={pending}
+                onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
+                className="block w-full text-sm text-muted file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-bg file:px-3 file:py-2.5 file:text-sm file:font-medium file:text-text"
+              />
+            </label>
 
-        <label className="block space-y-1.5">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted">Datos de las unidades</span>
-          <textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            rows={8}
-            disabled={pending}
-            placeholder="Pega aquí las filas con el formato indicado para esta variante."
-            className={`${ADMIN_INPUT_CLASS} resize-y font-mono text-xs`}
-          />
-        </label>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium uppercase tracking-wide text-muted">
+                {isCodeMode ? "Un código por línea" : "Datos de las unidades"}
+              </span>
+              <textarea
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                rows={8}
+                disabled={pending}
+                placeholder={
+                  isCodeMode
+                    ? "Pega un código por línea o cargá un archivo .txt/.csv."
+                    : "Pega aquí las filas con el formato indicado para esta variante."
+                }
+                className={`${ADMIN_INPUT_CLASS} resize-y font-mono text-xs`}
+              />
+              {isCodeMode ? (
+                <span className="text-xs tabular-nums text-muted" role="status" aria-live="polite">
+                  {lines} línea{lines === 1 ? "" : "s"} no vacía{lines === 1 ? "" : "s"} = {lines} código
+                  {lines === 1 ? "" : "s"}
+                </span>
+              ) : null}
+            </label>
+          </>
+        )}
 
         <div aria-live="polite" className="space-y-2 empty:hidden">
           {outcome && !outcome.ok ? (

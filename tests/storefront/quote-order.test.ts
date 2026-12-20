@@ -12,7 +12,7 @@ import {
   resolveTestDatabaseUrl,
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
-import { FX_RATE_MISSING } from "../../src/lib/errors/codes.ts";
+import { CONFIG_MISSING, FX_RATE_MISSING } from "../../src/lib/errors/codes.ts";
 import { BusinessError } from "../../src/lib/errors/problem.ts";
 import { quoteOrder } from "../../src/features/checkout/lib/quote-order.ts";
 
@@ -136,6 +136,84 @@ test("quote no escribe y devuelve el total del servidor (AC-SF-05)", async (t) =
     assert.equal(result.total, "25.00");
 
     assert.deepEqual(await writeCounts(c), before);
+  });
+});
+
+test("quote reseller aplica reseller_discount_pct igual que createOrder", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await seedRate(c);
+    await c.query(
+      `UPDATE store_settings SET reseller_discount_pct = '10.00' WHERE id = true`,
+    );
+    const slug = `quo-${randomUUID().slice(0, 8)}`;
+    const product = await c.query<{ id: string }>(
+      `INSERT INTO products (title, slug, status, description)
+       VALUES ($1, $2, 'active', 't') RETURNING id`,
+      [`P-${slug}`, slug],
+    );
+    const variant = await c.query<{ id: string }>(
+      `INSERT INTO product_variants (
+         product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
+         price_client_bob_mode, price_client_bob_amount,
+         price_reseller_bob_mode, price_reseller_bob_amount
+       ) VALUES ($1, 'v1', 'manual_chat', 'fixed', '100.00', true,
+                 'manual', 100.00, 'manual', 100.00)
+       RETURNING id`,
+      [product.rows[0].id],
+    );
+    const variantId = variant.rows[0].id;
+
+    const reseller = await quoteOrder(
+      { pool: queryable(c) },
+      {
+        lines: [{ variantId, quantity: 2 }],
+        currency: "BOB",
+        session: { userId: randomUUID(), role: "reseller" },
+      },
+    );
+    assert.equal(reseller.lines[0]?.status, "priced");
+    assert.equal(reseller.lines[0]?.status === "priced" && reseller.lines[0].unitPrice, "90.00");
+    assert.equal(reseller.lines[0]?.status === "priced" && reseller.lines[0].lineTotal, "180.00");
+    assert.equal(reseller.subtotal, "180.00");
+    assert.equal(reseller.total, "180.00");
+
+    // El descuento de revendedor no toca la cotización de un cliente normal.
+    const client = await quoteOrder(
+      { pool: queryable(c) },
+      {
+        lines: [{ variantId, quantity: 2 }],
+        currency: "BOB",
+        session: null,
+      },
+    );
+    assert.equal(client.total, "200.00");
+
+    // Sin fila de settings, el quote reseller falla cerrado como createOrder.
+    const noSettings = {
+      query: ((text: string, params?: unknown[]) => {
+        if (/FROM\s+store_settings/i.test(text)) {
+          return Promise.resolve({ rows: [], rowCount: 0 });
+        }
+        return c.query(text, params);
+      }) as PoolClient["query"],
+    };
+    await assert.rejects(
+      () =>
+        quoteOrder(
+          { pool: noSettings },
+          {
+            lines: [{ variantId, quantity: 1 }],
+            currency: "BOB",
+            session: { userId: randomUUID(), role: "reseller" },
+          },
+        ),
+      (error: unknown) =>
+        error instanceof BusinessError && error.code === CONFIG_MISSING,
+    );
   });
 });
 

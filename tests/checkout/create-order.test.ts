@@ -32,6 +32,7 @@ import {
 } from "../../src/features/checkout/lib/create-order.ts";
 import { assertPaymentMethodAllowed } from "../../src/features/checkout/lib/method-matrix.ts";
 import { loadOrderCurrencyRail } from "../../src/features/checkout/lib/order-currency-rail.ts";
+import { expireOrder } from "../../src/features/checkout/lib/expire-order.ts";
 import type { StartPaymentPort } from "../../src/features/checkout/lib/ports.ts";
 import { failClosedStartPayment } from "../../src/features/checkout/lib/start-payment-fail-closed.ts";
 
@@ -317,6 +318,91 @@ test("manual_topup: checkout valida campos requeridos, extras y tipo numérico c
       )).rows[0].n,
       0,
     );
+  });
+});
+
+test("variante no-topup: checkout valida input_data contra input_schema antes de crear el pedido", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await seedRate(c);
+    await seedRails(c);
+    const inputSchema = [
+      { key: "player_id", label: "ID de jugador", required: true, type: "text" },
+      { key: "contact_email", label: "Correo", required: false, type: "email" },
+    ];
+    const { variantId } = await seedProduct(c, {
+      fulfillment: "manual_chat",
+      manualFulfillmentType: "account_pool",
+      inputSchema,
+    });
+    const deps = {
+      pool: savepointPool(c),
+      startPayment: okStartPayment,
+      captcha: { async verify() {} },
+      currencyRail: { load: loadOrderCurrencyRail },
+    };
+    const guestEmail = `pool-${randomUUID()}@test.local`;
+    let validationError: BusinessError | undefined;
+    await assert.rejects(
+      () =>
+        createOrder(
+          {
+            lines: [{ variantId, quantity: 1, inputData: { contact_email: "bad" } }],
+            currency: "BOB",
+            methodCode: "qr_bob",
+            guestEmail,
+            idempotencyKey: `pool-invalid-${randomUUID()}`,
+            session: null,
+            correlationId: randomUUID(),
+          },
+          deps,
+        ),
+      (error: unknown) => {
+        if (!(error instanceof BusinessError)) return false;
+        validationError = error;
+        return error.code === INPUT_DATA_INVALID;
+      },
+    );
+    assert.ok(validationError);
+    assert.deepEqual(validationError.fields, {
+      player_id: [INPUT_DATA_INVALID],
+      contact_email: [INPUT_DATA_INVALID],
+    });
+    const before = await c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM orders WHERE guest_email = $1`,
+      [guestEmail],
+    );
+    assert.equal(before.rows[0].n, 0);
+
+    const result = await createOrder(
+      {
+        lines: [
+          {
+            variantId,
+            quantity: 1,
+            inputData: { player_id: " 123 ", contact_email: "ok@example.com" },
+          },
+        ],
+        currency: "BOB",
+        methodCode: "qr_bob",
+        guestEmail,
+        idempotencyKey: `pool-valid-${randomUUID()}`,
+        session: null,
+        correlationId: randomUUID(),
+      },
+      deps,
+    );
+    const item = await c.query<{ input_data: Record<string, string> }>(
+      `SELECT input_data FROM order_items WHERE order_id = $1`,
+      [result.orderId],
+    );
+    assert.deepEqual(item.rows[0].input_data, {
+      player_id: "123",
+      contact_email: "ok@example.com",
+    });
   });
 });
 
@@ -734,4 +820,90 @@ test("stock insuficiente + concurrencia SKIP LOCKED: una gana", async (t) => {
       cleaner.release();
     }
   }
+});
+
+test("manual_chat con stock_quantity: descuenta, insuficiente revierte y expire restaura", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await seedRate(c);
+    await seedRails(c);
+    const { variantId } = await seedProduct(c, { fulfillment: "manual_chat" });
+    await c.query(
+      `UPDATE product_variants SET stock_quantity = 2 WHERE id = $1`,
+      [variantId],
+    );
+    const deps = {
+      pool: savepointPool(c),
+      startPayment: okStartPayment,
+      captcha: { async verify() {} },
+      currencyRail: { load: loadOrderCurrencyRail },
+    };
+    const email = `mc-${randomUUID()}@test.local`;
+    const created = await createOrder(
+      {
+        lines: [{ variantId, quantity: 2 }],
+        currency: "BOB",
+        methodCode: "qr_bob",
+        guestEmail: email,
+        idempotencyKey: `mc-${randomUUID()}`,
+        session: null,
+        correlationId: randomUUID(),
+      },
+      deps,
+    );
+    const afterCreate = await c.query<{ stock_quantity: number | null }>(
+      `SELECT stock_quantity FROM product_variants WHERE id = $1`,
+      [variantId],
+    );
+    assert.equal(afterCreate.rows[0]?.stock_quantity, 0, "descuenta las unidades del pedido");
+
+    const insufficientEmail = `mc-ins-${randomUUID()}@test.local`;
+    await assert.rejects(
+      () =>
+        createOrder(
+          {
+            lines: [{ variantId, quantity: 1 }],
+            currency: "BOB",
+            methodCode: "qr_bob",
+            guestEmail: insufficientEmail,
+            idempotencyKey: `mc-ins-${randomUUID()}`,
+            session: null,
+            correlationId: randomUUID(),
+          },
+          deps,
+        ),
+      (error: unknown) =>
+        error instanceof BusinessError && error.code === INSUFFICIENT_STOCK,
+    );
+    const noOrder = await c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM orders WHERE guest_email = $1`,
+      [insufficientEmail],
+    );
+    assert.equal(noOrder.rows[0]?.n, 0, "sin pedido huérfano al fallar el stock");
+
+    const expired = await expireOrder(c, created.orderId);
+    assert.equal(expired.expired, true);
+    if (expired.expired) assert.equal(expired.releasedStock, 2);
+    const afterExpire = await c.query<{ stock_quantity: number | null }>(
+      `SELECT stock_quantity FROM product_variants WHERE id = $1`,
+      [variantId],
+    );
+    assert.equal(afterExpire.rows[0]?.stock_quantity, 2, "expire restaura el stock manual");
+    const items = await c.query<{ fulfillment_status: string }>(
+      `SELECT fulfillment_status FROM order_items WHERE order_id = $1`,
+      [created.orderId],
+    );
+    assert.equal(items.rows[0]?.fulfillment_status, "cancelled");
+
+    const again = await expireOrder(c, created.orderId);
+    assert.equal(again.expired, false);
+    const afterSecond = await c.query<{ stock_quantity: number | null }>(
+      `SELECT stock_quantity FROM product_variants WHERE id = $1`,
+      [variantId],
+    );
+    assert.equal(afterSecond.rows[0]?.stock_quantity, 2, "expire no restaura dos veces");
+  });
 });

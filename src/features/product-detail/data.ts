@@ -172,6 +172,7 @@ export async function loadProductDetail(slug: string): Promise<ProductDetailData
       slug: shell.slug,
       name: shell.name,
       category: shell.categoryName ? categoryDisplayName(shell.categoryName) : "",
+      categoryImageSrc: shell.categoryImageUrl,
       imageSrc: shell.imageSrc,
       imageAlt: shell.imageAlt,
       imageWidth: shell.imageWidth,

@@ -78,11 +78,20 @@ async function seedAdmin(c: PoolClient): Promise<SessionDTO> {
 
 async function seedVariant(
   c: PoolClient,
-  opts: { title?: string; name?: string } = {},
+  opts: {
+    title?: string;
+    name?: string;
+    manualFulfillmentType?: "account_pool" | "code_pool" | "manual_topup" | null;
+  } = {},
 ): Promise<{ productId: string; variantId: string }> {
   const product = await c.query<{ id: string }>(
-    `INSERT INTO products (title, slug, status) VALUES ($1, $2, 'active') RETURNING id::text AS id`,
-    [opts.title ?? `Producto ${randomUUID().slice(0, 8)}`, `p-${randomUUID()}`],
+    `INSERT INTO products (title, slug, status, manual_fulfillment_type)
+     VALUES ($1, $2, 'active', $3) RETURNING id::text AS id`,
+    [
+      opts.title ?? `Producto ${randomUUID().slice(0, 8)}`,
+      `p-${randomUUID()}`,
+      opts.manualFulfillmentType ?? null,
+    ],
   );
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (product_id, name, fulfillment_type, price_mode, list_price)
@@ -215,13 +224,14 @@ test("listado: umbral desde store_settings y sin payload/hash en el DTO", { skip
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
     const admin = await seedAdmin(c);
-    const { variantId } = await seedVariant(c);
+    const title = `Listado ${randomUUID().slice(0, 8)}`;
+    const { variantId } = await seedVariant(c, { title });
     await seedUnit(c, variantId, "available");
     await seedUnit(c, variantId, "available");
     await seedUnit(c, variantId, "delivered", await seedOrderItem(c, variantId, "delivered"));
     await c.query(`UPDATE store_settings SET low_stock_threshold = 3 WHERE id = true`);
 
-    const two = await listInventory(depsFor(c, admin), { limit: 100 });
+    const two = await listInventory(depsFor(c, admin), { limit: 100, q: title });
     assert.equal(two.ok, true);
     if (!two.ok) return;
     const low = two.data.items.find((item) => item.variantId === variantId);
@@ -233,7 +243,7 @@ test("listado: umbral desde store_settings y sin payload/hash en el DTO", { skip
     assert.doesNotMatch(JSON.stringify(low), /payload|hash/i);
 
     await c.query(`UPDATE store_settings SET low_stock_threshold = 2 WHERE id = true`);
-    const raised = await listInventory(depsFor(c, admin), { limit: 100 });
+    const raised = await listInventory(depsFor(c, admin), { limit: 100, q: title });
     assert.equal(raised.ok, true);
     if (!raised.ok) return;
     const same = raised.data.items.find((item) => item.variantId === variantId);
@@ -305,6 +315,8 @@ test("AC-INV-3: el selector del import trae el catálogo completo, no la página
   await withTestTransaction(pool, async (c) => {
     const admin = await seedAdmin(c);
     const tag = randomUUID().slice(0, 8);
+    const early = await seedVariant(c, { title: `Aaa ${tag}`, name: "Primera" });
+    await c.query(`UPDATE product_variants SET position = -1 WHERE id = $1::uuid`, [early.variantId]);
     const late = await seedVariant(c, { title: `Zzz ${tag}`, name: "Última" });
 
     // Con paginación de 1, la variante sembrada queda fuera de la primera página.
@@ -317,13 +329,23 @@ test("AC-INV-3: el selector del import trae el catálogo completo, no la página
       "fixture: la variante no está en la primera página",
     );
 
+    const account = await seedVariant(c, {
+      title: `Cuentas ${tag}`,
+      name: "Cuenta",
+      manualFulfillmentType: "account_pool",
+    });
     const options = await listInventoryOptions(depsFor(c, admin), { limit: 500 });
     assert.equal(options.ok, true);
     if (!options.ok) return;
     const option = options.data.find((item) => item.variantId === late.variantId);
     assert.ok(option, "el selector ve variantes fuera de la página cargada");
     assert.equal(option.label, `Zzz ${tag} · Última`);
-    assert.deepEqual(Object.keys(option).sort(), ["label", "variantId"]);
+    assert.equal(option.manualFulfillmentType, null);
+    assert.deepEqual(Object.keys(option).sort(), ["label", "manualFulfillmentType", "variantId"]);
+
+    const accountOption = options.data.find((item) => item.variantId === account.variantId);
+    assert.ok(accountOption, "la variante account_pool aparece en el selector");
+    assert.equal(accountOption.manualFulfillmentType, "account_pool");
 
     const tooMany = await listInventoryOptions(depsFor(c, admin), { limit: 501 });
     assert.equal(tooMany.ok, false);

@@ -139,13 +139,24 @@ export async function readInventoryVariants(
 export async function readInventoryVariantOptions(
   db: DB,
   input: { limit: number },
-): Promise<Array<{ variantId: string; productTitle: string; variantName: string }>> {
+): Promise<
+  Array<{
+    variantId: string;
+    productTitle: string;
+    variantName: string;
+    manualFulfillmentType: ManualFulfillmentType;
+  }>
+> {
   const result = await db.query<{
     variant_id: string;
     product_title: string;
     variant_name: string;
+    manual_fulfillment_type: ManualFulfillmentType;
   }>(
-    `SELECT v.id::text AS variant_id, p.title AS product_title, v.name AS variant_name
+    `SELECT v.id::text AS variant_id,
+            p.title AS product_title,
+            v.name AS variant_name,
+            p.manual_fulfillment_type
        FROM product_variants v
        JOIN products p ON p.id = v.product_id
       WHERE v.fulfillment_type = 'own_stock'
@@ -159,6 +170,7 @@ export async function readInventoryVariantOptions(
     variantId: row.variant_id,
     productTitle: row.product_title,
     variantName: row.variant_name,
+    manualFulfillmentType: row.manual_fulfillment_type,
   }));
 }
 

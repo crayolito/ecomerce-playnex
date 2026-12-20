@@ -12,6 +12,9 @@ test("S2: sidebar muestra una sola marca PlayNex Admin", () => {
   assert.match(html, /id: "dashboard"|Dashboard/);
   assert.match(html, /href="\/admin\/productos"/);
   assert.equal(html.includes("Entregas manuales"), false);
+  assert.match(html, /data-testid="admin-ver-tienda"/);
+  assert.match(html, /href="\/"/);
+  assert.match(html, /Ver tienda/);
 });
 
 test("S2: sectionTitleForPath deriva el título de la sección desde NAV_ITEMS", () => {
@@ -100,6 +103,7 @@ test("S4: acciones de clientes se compactan en un menú desbordante accesible", 
       lastLoginAt: null,
       spentBob: "0.00",
       spentUsd: "0.00",
+      walletBalanceBob: "0.00",
     },
     {
       id: "u2",
@@ -112,6 +116,7 @@ test("S4: acciones de clientes se compactan en un menú desbordante accesible", 
       lastLoginAt: null,
       spentBob: "10.00",
       spentUsd: "1.50",
+      walletBalanceBob: "5.25",
     },
   ];
   const html = renderToHtml(
@@ -120,6 +125,7 @@ test("S4: acciones de clientes se compactan en un menú desbordante accesible", 
       canModerate: () => true,
       onStatusChange: () => {},
       onResellerChange: () => {},
+      onWalletAdjust: () => {},
     }),
   );
   assert.match(html, /aria-label="Acciones para uno@test\.local"/);
@@ -136,6 +142,7 @@ test("S4: acciones de clientes se compactan en un menú desbordante accesible", 
       canModerate: () => false,
       onStatusChange: () => {},
       onResellerChange: () => {},
+      onWalletAdjust: () => {},
     }),
   );
   assert.equal(blocked.includes("aria-label=\"Acciones para"), false);
@@ -151,4 +158,28 @@ test("S4: acciones de clientes se compactan en un menú desbordante accesible", 
   for (const label of ["Suspender", "Reactivar", "Hacer revendedor", "Quitar revendedor"]) {
     assert.equal(src.includes(label), true, label);
   }
+});
+
+
+test("S3/S4 ajustes-dic20: dashboard usa etiquetas de estado y admin tiene enlace Ver tienda", () => {
+  const dashboard = readFileSync(
+    "src/features/admin/components/admin-dashboard-view.tsx",
+    "utf8",
+  );
+  assert.match(dashboard, /import \{ ORDER_STATUS_LABEL \} from "\.\/admin-estado-badge"/);
+  assert.match(dashboard, /ORDER_STATUS_LABEL\[row\.status/);
+  assert.match(dashboard, /\?\? row\.status/);
+  assert.equal(dashboard.includes(">{row.status}<"), false);
+  const badge = readFileSync(
+    "src/features/admin/components/admin-estado-badge.tsx",
+    "utf8",
+  );
+  assert.match(badge, /export const ORDER_STATUS_LABEL/);
+  assert.match(badge, /pending_payment: "Pendiente de pago"/);
+  const sidebar = readFileSync(
+    "src/features/admin/components/admin-sidebar.tsx",
+    "utf8",
+  );
+  assert.match(sidebar, /AdminStoreIcon/);
+  assert.match(sidebar, /Ver tienda/);
 });

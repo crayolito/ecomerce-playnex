@@ -298,6 +298,17 @@ export function AdminHomeIcon({ className }: IconProps) {
   );
 }
 
+export function AdminStoreIcon({ className }: IconProps) {
+  return (
+    <svg {...base(className)}>
+      <path d="M4 10l1.5-5.5h13L20 10" />
+      <path d="M4 10a3 3 0 006 0 3 3 0 006 0 3 3 0 004 0" />
+      <path d="M5.5 12.5V20h13v-7.5" />
+      <path d="M9.5 20v-4.5h5V20" />
+    </svg>
+  );
+}
+
 export function AdminThemeIcon({ className }: IconProps) {
   return (
     <svg {...base(className)}>

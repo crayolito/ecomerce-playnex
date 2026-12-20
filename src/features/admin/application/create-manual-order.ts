@@ -13,8 +13,10 @@ import {
   totalFromSubtotalCents,
 } from "../../checkout/lib/create-order-money";
 import { freezeFxRateToBob } from "../../checkout/lib/fx-freeze";
+import { enqueueOrderExpireJob } from "../../checkout/lib/order-expire-job";
 import { planOwnStockReservations } from "../../checkout/lib/stock-reserve-plan";
-import { reserveOwnStock } from "../../checkout/lib/stock";
+import { decrementManualStock, reserveOwnStock } from "../../checkout/lib/stock";
+import { validateCheckoutInputData } from "../../checkout/lib/validate-input-data";
 import { insertReleaseJob } from "../../entrega/data/jobs";
 import {
   insertManualOrder,
@@ -113,6 +115,7 @@ export function createManualOrder(
         productTitle: string;
         variantName: string;
         fulfillmentType: string;
+        stockQuantity: number | null;
         quantity: number;
         listPrice: string;
         resellerDiscountPct: string;
@@ -129,6 +132,11 @@ export function createManualOrder(
 
       for (const line of input.lines) {
         const snap = await loadManualOrderVariant(client, line.variantId);
+        const inputData = validateCheckoutInputData(
+          line.inputData ?? {},
+          snap.inputSchema,
+          { allowNumber: snap.manualFulfillmentType === "manual_topup" },
+        );
         const price = await resolveUnitPrice({
           variantId: line.variantId,
           session: buyerSession,
@@ -156,6 +164,7 @@ export function createManualOrder(
           productTitle: snap.productTitle,
           variantName: snap.variantName,
           fulfillmentType: snap.fulfillmentType,
+          stockQuantity: snap.stockQuantity,
           quantity: line.quantity,
           listPrice: price.amount,
           resellerDiscountPct,
@@ -165,7 +174,7 @@ export function createManualOrder(
           costCurrency: costs.costCurrency,
           costFxRate: costs.costFxRate,
           costBob: costs.costBob,
-          inputData: line.inputData ?? {},
+          inputData,
           // Own stock reserva tras insertar; el resto arranca pendiente.
           fulfillmentStatus: snap.fulfillmentType === "own_stock" ? "reserved" : "pending",
         });
@@ -200,6 +209,8 @@ export function createManualOrder(
         auditCorrelationId: actor.correlationId ?? null,
       });
 
+      await decrementManualStock({ db: client, lines });
+
       const reservePlan = planOwnStockReservations(lines);
       const ownStockIndexes = lines
         .map((line, index) => (line.fulfillmentType === "own_stock" ? index : -1))
@@ -220,6 +231,11 @@ export function createManualOrder(
       // Entrega que usa el retry admin (`insertReleaseJob`, fuente única del job).
       if (status === "paid") {
         await insertReleaseJob(client, { orderId: created.id, now });
+      } else {
+        await enqueueOrderExpireJob(client, {
+          orderId: created.id,
+          expiresAt: reservedUntil,
+        });
       }
 
       const data: CreateManualOrderDTO = {

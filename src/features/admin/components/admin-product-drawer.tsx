@@ -22,7 +22,7 @@ import type {
   ProductRowDTO,
 } from "../data/catalog-admin-ops";
 import { useUnsavedChangesGuard } from "../hooks/use-unsaved-changes-guard";
-import { productRowFromCreatedData } from "../lib/admin-product-draft";
+import { productRowFromCreatedData, providerImageCoverLabel } from "../lib/admin-product-draft";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import { AdminCategoryCombobox } from "./admin-category-combobox";
 import { ConfigAlert } from "./admin-config-cards";
@@ -428,7 +428,11 @@ export function AdminProductEditor({
           current
             ? {
                 ...current,
-                items: current.items.map((image) => ({ ...image, isCover: image.id === imageId })),
+                items: current.items.map((image) => ({
+                  ...image,
+                  isCover: image.id === imageId,
+                  isEffectiveCover: false,
+                })),
               }
             : current,
         );
@@ -538,6 +542,20 @@ export function AdminProductEditor({
 
   const fieldError = (key: string) => (fieldErrors[key] ?? [])[0];
 
+  const stepLabel =
+    mode === "page"
+      ? !currentRow
+        ? "Paso 1 de 2 · Datos del producto"
+        : tab === "variants"
+          ? "Paso 2 de 2 · Stock y variantes"
+          : null
+      : null;
+  const primarySubmitLabel = pending
+    ? "Guardando…"
+    : mode === "page" && !currentRow
+      ? "Guardar y continuar al paso 2"
+      : "Guardar";
+
   const footer = (
     <div className="flex flex-wrap justify-end gap-2">
       <button
@@ -550,7 +568,7 @@ export function AdminProductEditor({
       </button>
       {currentRow && tab === "variants" ? null : (
         <button type="submit" form={`${baseId}-product-form`} className={ADMIN_CTA_CLASS} disabled={pending}>
-          {pending ? "Guardando…" : "Guardar"}
+          {primarySubmitLabel}
         </button>
       )}
     </div>
@@ -648,6 +666,7 @@ export function AdminProductEditor({
             <label className="block space-y-1.5">
               <span className="text-xs font-medium uppercase tracking-wide text-muted">
                 Tipo de entrega manual
+                {currentRow === null ? <span className="text-danger" aria-hidden="true"> *</span> : null}
               </span>
               <select
                 value={draft.manualFulfillmentType}
@@ -663,13 +682,21 @@ export function AdminProductEditor({
                         : "",
                   }));
                 }}
+                required={currentRow === null}
+                aria-required={currentRow === null ? "true" : undefined}
                 disabled={pending || currentRow !== null}
                 className={ADMIN_INPUT_CLASS}
               >
-                <option value="">Producto de proveedor o legado (sin tipo manual)</option>
-                <option value="account_pool">Pool de cuentas (correo y contraseña)</option>
-                <option value="code_pool">Pool de códigos/licencias</option>
-                <option value="manual_topup">Recarga manual</option>
+                {currentRow === null ? (
+                  <option value="" disabled>
+                    Elegí el tipo de entrega manual
+                  </option>
+                ) : currentRow.manualFulfillmentType === null ? (
+                  <option value="">Sin clasificar (legado)</option>
+                ) : null}
+                <option value="account_pool">Cuentas (correo y contraseña)</option>
+                <option value="code_pool">Códigos o licencias</option>
+                <option value="manual_topup">Recargas manuales</option>
               </select>
               <span className="block text-xs leading-relaxed text-muted">
                 La categoría clasifica el catálogo; este tipo define la entrega manual.
@@ -897,7 +924,7 @@ export function AdminProductEditor({
                                     pendingCoverPublicId.trim() !== ""
                                   }
                                 >
-                                  {image.isCover ? "Portada actual" : "Usar como portada"}
+                                  {providerImageCoverLabel(image)}
                                 </button>
                               </div>
                             </li>
@@ -945,6 +972,9 @@ export function AdminProductEditor({
         <div data-testid="admin-product-editor" className="space-y-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
+              {stepLabel ? (
+                <p className="text-xs font-medium tracking-wide text-muted">{stepLabel}</p>
+              ) : null}
               <h2 className="text-lg font-semibold text-text">
                 {currentRow ? "Editar producto" : "Nuevo producto"}
               </h2>

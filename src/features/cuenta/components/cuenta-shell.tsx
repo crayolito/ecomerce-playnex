@@ -20,7 +20,6 @@ type CuentaShellProps = {
 const NAV = [
   { href: "/cuenta", label: "Resumen" },
   { href: "/cuenta/ordenes", label: "Órdenes" },
-  { href: "/cuenta/giftcards", label: "Gift Cards" },
   { href: "/cuenta/soporte-garantias", label: "Soporte y Garantías" },
   { href: "/cuenta/billetera", label: "Billetera" },
   { href: "/cuenta/ajustes", label: "Ajustes" },
@@ -99,7 +98,7 @@ export function CuentaShell({ fullName, email, avatarSrc, children }: CuentaShel
         onClick={closeMenu}
         className="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-muted transition-colors duration-150 ease-out hover:bg-surface hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
       >
-        ← Volver a la tienda
+        Volver a la tienda
       </Link>
       <div className="my-2 h-px bg-white/10" aria-hidden="true" />
       {NAV.map((item) => {

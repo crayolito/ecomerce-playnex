@@ -9,6 +9,7 @@ import {
   readInventoryVariantOptions,
   readInventoryVariants,
   readStockUnits,
+  type ManualFulfillmentType,
   type StockUnitRow,
   type StockVariantCursor,
   type StockVariantRow,
@@ -104,7 +105,11 @@ function toUnitDTO(row: StockUnitRow): StockUnitDTO {
   };
 }
 
-export type InventoryVariantOptionDTO = { variantId: string; label: string };
+export type InventoryVariantOptionDTO = {
+  variantId: string;
+  label: string;
+  manualFulfillmentType: ManualFulfillmentType;
+};
 
 export type ListInventoryInput = z.input<typeof pageSchema>;
 export type ListStockUnitsInput = z.input<typeof unitsSchema>;
@@ -160,6 +165,7 @@ export async function listInventoryOptions(
     return rows.map((row) => ({
       variantId: row.variantId,
       label: `${row.productTitle} · ${row.variantName}`,
+      manualFulfillmentType: row.manualFulfillmentType,
     }));
   });
 }

@@ -57,9 +57,27 @@ function ProductCover({ product }: { product: Product }) {
  * categoría es metadato en oración (sin mayúsculas forzadas).
  */
 export function ProductHero({ product }: ProductHeroProps) {
+  const categoryArt = usableArt(product.categoryImageSrc) ? product.categoryImageSrc.trim() : null;
   return (
-    <header className="mx-auto w-full max-w-6xl px-4 pt-6 sm:px-6 sm:pt-10" data-testid="product-hero">
-      <div className="flex flex-col items-start gap-4 sm:flex-row sm:gap-6">
+    <header
+      className="relative isolate mx-auto w-full max-w-6xl overflow-hidden px-4 pt-6 sm:px-6 sm:pt-10"
+      data-testid="product-hero"
+      data-has-category-art={categoryArt ? "true" : "false"}
+    >
+      {categoryArt ? (
+        <div aria-hidden="true" data-testid="product-category-backdrop" className="pointer-events-none absolute inset-0 -z-10">
+          <Image
+            src={categoryArt}
+            alt=""
+            fill
+            unoptimized
+            sizes="(max-width: 1024px) 100vw, 1152px"
+            className="h-full w-full object-cover opacity-40"
+          />
+          <div className="absolute inset-0 bg-bg/75" />
+        </div>
+      ) : null}
+      <div className="relative flex flex-col items-start gap-4 sm:flex-row sm:gap-6">
         <div className="w-full sm:w-64 sm:shrink-0 lg:w-80">
           <ProductCover product={product} />
         </div>

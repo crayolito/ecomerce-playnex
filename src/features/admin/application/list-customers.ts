@@ -32,6 +32,7 @@ export type CustomerRowDTO = {
   lastLoginAt: string | null;
   spentBob: string;
   spentUsd: string;
+  walletBalanceBob: string;
 };
 
 export type CustomerListDTO = {
@@ -106,6 +107,7 @@ export async function listCustomers(
       lastLoginAt: row.lastLoginAt,
       spentBob: row.spentBob,
       spentUsd: row.spentUsd,
+      walletBalanceBob: row.walletBalanceBob,
     }));
     return {
       items,

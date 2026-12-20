@@ -477,6 +477,7 @@ export type ProductProviderImageDTO = {
   id: string;
   imageKey: "square" | "rectangular" | "smallSquare";
   isCover: boolean;
+  isEffectiveCover: boolean;
   src: string | null;
 };
 
@@ -492,28 +493,45 @@ export async function listProductProviderImages(
   db: Pick<Pool, "query">,
   input: ProductProviderImagesList,
 ): Promise<AdminPage<ProductProviderImageDTO>> {
-  const page = await pageOf<ProductProviderImageRow>(
-    db,
-    input.page,
-    `SELECT count(*)::text AS total
-       FROM product_images image
-       JOIN provider_product_images source ON source.id = image.provider_product_image_id
-      WHERE image.product_id = $1`,
-    `SELECT image.id, source.image_key AS "imageKey", image.is_cover AS "isCover",
-            image.public_id AS "publicId", image.version
-       FROM product_images image
-       JOIN provider_product_images source ON source.id = image.provider_product_image_id
-      WHERE image.product_id = $1
-      ORDER BY image.is_cover DESC, image.position, source.image_key, image.id
-      LIMIT $2 OFFSET $3`,
-    [input.productId],
-  );
+  const [coverState, page] = await Promise.all([
+    db.query<{ id: string; isCover: boolean; isProvider: boolean }>(
+      `SELECT id, is_cover AS "isCover",
+              provider_product_image_id IS NOT NULL AS "isProvider"
+         FROM product_images
+        WHERE product_id = $1
+        ORDER BY is_cover DESC, position, created_at, id
+        LIMIT 1`,
+      [input.productId],
+    ),
+    pageOf<ProductProviderImageRow>(
+      db,
+      input.page,
+      `SELECT count(*)::text AS total
+         FROM product_images image
+         JOIN provider_product_images source ON source.id = image.provider_product_image_id
+        WHERE image.product_id = $1`,
+      `SELECT image.id, source.image_key AS "imageKey", image.is_cover AS "isCover",
+              image.public_id AS "publicId", image.version
+         FROM product_images image
+         JOIN provider_product_images source ON source.id = image.provider_product_image_id
+        WHERE image.product_id = $1
+        ORDER BY image.is_cover DESC, image.position, image.created_at, image.id
+        LIMIT $2 OFFSET $3`,
+      [input.productId],
+    ),
+  ]);
+  // La tienda usa la primera imagen del producto como portada si no hay una explícita.
+  // Solo marcamos la portada por defecto cuando esa primera imagen es de proveedor.
+  const firstImage = coverState.rows[0];
+  const effectiveCoverId =
+    firstImage && !firstImage.isCover && firstImage.isProvider ? firstImage.id : null;
   return {
     ...page,
     items: page.items.map((image) => ({
       id: image.id,
       imageKey: image.imageKey,
       isCover: image.isCover,
+      isEffectiveCover: image.id === effectiveCoverId,
       src: buildCoverUrl(process.env.CLOUDINARY_CLOUD_NAME, image.publicId, image.version),
     })),
   };
@@ -875,13 +893,6 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
   if (
     input.stockQuantity !== undefined &&
     current.fulfillment_type !== "manual_chat"
-  ) {
-    throw new BusinessError(VARIANT_POLICY_VIOLATION);
-  }
-  if (
-    current.manual_fulfillment_type === "manual_topup" &&
-    input.stockQuantity !== undefined &&
-    input.stockQuantity !== null
   ) {
     throw new BusinessError(VARIANT_POLICY_VIOLATION);
   }

@@ -225,6 +225,53 @@ test("nota y tema: inválidos ⇒ 422; manual sobre ítem no awaiting_manual ⇒
   });
 });
 
+test("usuario registrado: crea manual_request propio, reutiliza hilo abierto y rechaza ajeno", { skip: !hasDb }, async () => {
+  const p = await pool();
+  await withTestTransaction(p, async (c) => {
+    const owner = await seedUser(c);
+    const other = await seedUser(c);
+    const orderId = randomUUID();
+    await c.query(
+      `INSERT INTO orders
+         (id, user_id, buyer_type, status, price_audience, fx_rate_to_bob, subtotal, total, paid_at)
+       VALUES ($1, $2, 'customer', 'paid', 'client', 1, 10, 10, now())`,
+      [orderId, owner],
+    );
+    const itemId = await seedManualItem(c, orderId);
+    const viewer = { kind: "user" as const, userId: owner, role: "customer" as const };
+
+    const first = await createRequest(c, {
+      topic: "manual_request",
+      orderItemId: itemId,
+      note: "quiero mi entrega",
+      viewer,
+    });
+    assert.equal(first.request.topic, "manual_request");
+    assert.equal(first.accessToken, null);
+
+    // Reutiliza el hilo abierto existente del mismo ítem (idempotente).
+    const second = await createRequest(c, {
+      topic: "manual_request",
+      orderItemId: itemId,
+      viewer,
+    });
+    assert.equal(second.request.id, first.request.id);
+    assert.equal(second.accessToken, null);
+
+    const foreignViewer = { kind: "user" as const, userId: other, role: "customer" as const };
+    // Ítem de otro usuario: mismo error que pedido ajeno (no filtra existencia).
+    await assert.rejects(
+      createRequest(c, { topic: "manual_request", orderItemId: itemId, viewer: foreignViewer }),
+      isCode("CHAT_ORDER_ACCESS_DENIED"),
+    );
+    // Pedido ajeno en order_issue.
+    await assert.rejects(
+      createRequest(c, { topic: "order_issue", orderId, viewer: foreignViewer }),
+      isCode("CHAT_ORDER_ACCESS_DENIED"),
+    );
+  });
+});
+
 test("orden ajena ⇒ CHAT_ORDER_ACCESS_DENIED (no filtra existencia)", { skip: !hasDb }, async () => {
   const p = await pool();
   await withTestTransaction(p, async (c) => {

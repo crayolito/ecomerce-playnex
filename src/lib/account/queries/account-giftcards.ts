@@ -20,7 +20,9 @@ type GiftcardRow = {
  * Contenido digital entregado del usuario (AC-P5): sólo ítems de SUS pedidos,
  * con entrega `delivered` + `content_enc` presente, y filtro por
  * `order_items.fulfillment_type` (no por `deliveries.source`, que usa otro
- * vocabulario). Nunca se selecciona `deliveries.content_enc`.
+ * vocabulario). Las entregas manuales (`manual_chat`) entregadas también
+ * aparecen (S6) porque su contenido se revela igual. Nunca se selecciona
+ * `deliveries.content_enc`.
  */
 export async function loadAccountGiftcards(
   db: Queryable,
@@ -33,7 +35,7 @@ export async function loadAccountGiftcards(
        JOIN orders o ON o.id = oi.order_id
        JOIN deliveries d ON d.order_item_id = oi.id AND d.status = 'delivered'
       WHERE o.user_id = $1
-        AND oi.fulfillment_type IN ('own_stock', 'provider_code', 'provider_topup')
+        AND oi.fulfillment_type IN ('own_stock', 'manual_chat', 'provider_code', 'provider_topup')
         AND d.content_enc IS NOT NULL
       ORDER BY d.delivered_at DESC, oi.id DESC
       LIMIT $2`,
