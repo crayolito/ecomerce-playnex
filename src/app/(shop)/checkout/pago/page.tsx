@@ -1,8 +1,12 @@
 import { Suspense } from "react";
-import { methodsForCurrency } from "../../../../../data/checkout-pago";
 import { CheckoutPaymentClient } from "@/features/checkout/components/checkout-payment-client";
 import { PendingOrderBanner } from "@/features/checkout/components/pending-order-banner";
+import {
+  loadEnabledPaymentRowsSafe,
+  toCheckoutPaymentMethods,
+} from "@/features/checkout/lib/enabled-payment-methods";
 import { loadSessionEmail } from "@/features/checkout/lib/load-session-email";
+import { getPool } from "@/lib/db/pool";
 import { resolveTurnstileSiteKey } from "@/features/checkout/lib/turnstile/site-key";
 import { getShopLegalLinks } from "@/features/shop-home/data/legal";
 import { readStoreCurrencyState } from "@/lib/currency/read-currency";
@@ -22,14 +26,15 @@ export default function CheckoutPagoPage() {
 }
 
 async function CheckoutPagoBody() {
-  const [session, currencyState, legal] = await Promise.all([
+  const [session, currencyState, legal, paymentMethodRows] = await Promise.all([
     getSession(),
     readStoreCurrencyState(),
     getShopLegalLinks(),
+    loadEnabledPaymentRowsSafe(getPool(), "checkout.payment_methods.error"),
   ]);
   const currency = currencyState.effective ?? currencyState.adminDefault;
   const sessionEmail = await loadSessionEmail(session);
-  const methods = methodsForCurrency(currency);
+  const methods = toCheckoutPaymentMethods(paymentMethodRows, currency);
   const turnstileSiteKey = resolveTurnstileSiteKey();
   const termsHref = legal.links.find((link) => link.slug === "terminos")?.href ?? null;
   const privacyHref = legal.links.find((link) => link.slug === "privacidad")?.href ?? null;

@@ -2,13 +2,20 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import type { CheckoutPaymentMethod } from "../../../../data/checkout-pago.types";
 import type { StoreCurrency } from "@/lib/currency/store-currency";
 import { EmptyCart } from "@/features/cart-view/components/empty-cart";
 import { toCreateOrderLines } from "@/features/cart-view/lib/cart-state";
 import { useCart } from "@/features/cart-view/lib/use-cart";
-import { amountToCents } from "@/lib/currency/money";
+import { amountToCents, formatCents } from "@/lib/currency/money";
 import { toMethodCode } from "@/features/cart-view/lib/method-id-map";
 import { checkoutErrorCopy } from "../lib/checkout-error-copy";
 import { isValidGuestEmail } from "../lib/checkout-discount";
@@ -18,6 +25,7 @@ import { useCheckoutQuote } from "../lib/use-checkout-quote";
 import { useTurnstileChallenge } from "@/components/turnstile";
 import { CheckoutOrderSummary } from "./checkout-order-summary";
 import { CheckoutLegalNotice } from "./checkout-legal-notice";
+import { CheckoutStepper } from "./checkout-stepper";
 import { CheckoutWarningBanner } from "./checkout-warning-banner";
 import { GuestTurnstileSlot } from "./guest-turnstile-slot";
 import { PaymentMethodCard } from "./payment-method-card";
@@ -66,6 +74,7 @@ export function CheckoutPaymentClient({
     resetAfterNetworkError: resetCaptchaAfterNetworkError,
   } = useTurnstileChallenge();
   const [submitting, setSubmitting] = useState(false);
+  const methodButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const idempotencyRef = useRef<{ signature: string; key: string } | null>(null);
 
@@ -84,6 +93,8 @@ export function CheckoutPaymentClient({
     [cart, currency],
   );
   const quote = useCheckoutQuote(quoteInput);
+  const selectedIndex = visibleMethods.findIndex((m) => m.id === selectedId);
+  const rovingIndex = selectedIndex >= 0 ? selectedIndex : 0;
 
   if (cart === null) {
     return (
@@ -121,6 +132,41 @@ export function CheckoutPaymentClient({
     : 0;
   const itemCount = cart.lines.reduce((total, line) => total + line.quantity, 0);
   const errorCopy = errorCode ? checkoutErrorCopy(errorCode) : null;
+  const selectedMethod =
+    visibleMethods.find((method) => method.id === selectedId) ?? null;
+  const amountLabel = formatCents(subtotalCentavos, currency);
+  const payLabel = submitting
+    ? "Creando tu pedido…"
+    : selectedMethod
+      ? `Pagar ${amountLabel} con ${selectedMethod.name}`
+      : `Pagar ${amountLabel}`;
+
+  function selectMethodAt(index: number) {
+    const next = visibleMethods[index];
+    if (!next) return;
+    setSelectedId(next.id);
+    methodButtonRefs.current[index]?.focus();
+  }
+
+  function handleMethodKeyDown(
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) {
+    if (visibleMethods.length === 0) return;
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+      nextIndex = (index + 1) % visibleMethods.length;
+    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + visibleMethods.length) % visibleMethods.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = visibleMethods.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    selectMethodAt(nextIndex);
+  }
 
   function newIdempotencyKey(): string {
     const maybe = globalThis.crypto as { randomUUID?: () => string } | undefined;
@@ -244,6 +290,8 @@ export function CheckoutPaymentClient({
               </p>
             </header>
 
+            <CheckoutStepper current={2} />
+
             {errorCopy ? (
               <div
                 role="alert"
@@ -323,20 +371,46 @@ export function CheckoutPaymentClient({
               />
             ) : null}
 
-            <div
-              role="radiogroup"
-              aria-label="Métodos de pago"
-              className="flex flex-col gap-3"
-            >
-              {visibleMethods.map((method) => (
-                <PaymentMethodCard
-                  key={method.id}
-                  method={method}
-                  selected={selectedId === method.id}
-                  onSelect={setSelectedId}
-                />
-              ))}
-            </div>
+            {visibleMethods.length === 0 ? (
+              <div
+                role="status"
+                data-testid="checkout-no-payment-methods"
+                className="rounded-2xl bg-surface p-4 shadow-elevate-md"
+              >
+                <p className="text-sm font-semibold text-text">
+                  No hay métodos de pago disponibles para esta moneda.
+                </p>
+                <p className="mt-1 text-sm text-muted">
+                  Volvé al carrito o escribinos a soporte para completar tu compra.
+                </p>
+                <Link
+                  href="/soporte"
+                  className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                >
+                  Ir a soporte
+                </Link>
+              </div>
+            ) : (
+              <div
+                role="radiogroup"
+                aria-label="Métodos de pago"
+                className="flex flex-col gap-3"
+              >
+                {visibleMethods.map((method, index) => (
+                  <PaymentMethodCard
+                    key={method.id}
+                    method={method}
+                    selected={selectedId === method.id}
+                    onSelect={setSelectedId}
+                    tabIndex={index === rovingIndex ? 0 : -1}
+                    onKeyDown={(event) => handleMethodKeyDown(event, index)}
+                    buttonRef={(node) => {
+                      methodButtonRefs.current[index] = node;
+                    }}
+                  />
+                ))}
+              </div>
+            )}
           </form>
 
           <aside className="flex h-fit flex-col gap-3 lg:sticky lg:top-20 sm:gap-4">
@@ -356,7 +430,7 @@ export function CheckoutPaymentClient({
               onClick={() => void handleCheckout()}
               className={CTA_CLASS}
             >
-              {submitting ? "Creando tu pedido…" : "Pagar y crear pedido"}
+              {payLabel}
             </button>
 
             <CheckoutLegalNotice

@@ -8,6 +8,7 @@ import type { OrderStateView, PaymentView } from "../lib/contract";
 import { formatOrderExpiry } from "../lib/format-order-expiry";
 import { useOrderStatus } from "../lib/use-order-status";
 import { OrderStatusBanner } from "../../order-confirmation/components/order-status-banner";
+import { CheckoutStepper } from "./checkout-stepper";
 import { RepurchaseButton } from "./repurchase-button";
 
 type OrderAccessPanelProps = {
@@ -96,6 +97,7 @@ export function OrderAccessPanel({ token, initial }: OrderAccessPanelProps) {
       data-status={order.status}
       className="flex flex-col gap-4"
     >
+      <CheckoutStepper current={3} />
       <OrderStatusBanner status={order.status} />
 
       <div className="rounded-2xl bg-surface p-4 shadow-elevate-md sm:p-5">

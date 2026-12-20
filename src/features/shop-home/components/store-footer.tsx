@@ -95,8 +95,6 @@ function buildFooterGroups(
       !existingLabels.has(link.label.trim().toLowerCase())
     );
   });
-  if (extras.length === 0) return visibleGroups;
-
   const legalLinksNormalized: StoreFooterLink[] = extras.map((link) => ({
     label: link.label,
     href: link.href,
@@ -107,8 +105,17 @@ function buildFooterGroups(
   );
   if (legalGroup) {
     legalGroup.links = [...legalGroup.links, ...legalLinksNormalized];
-  } else {
+    return visibleGroups;
+  }
+  if (legalLinksNormalized.length > 0) {
     visibleGroups.push({ title: LEGAL_GROUP_TITLE, links: legalLinksNormalized });
+  } else {
+    // TODO(contenido): publicar Términos y Privacidad; mientras faltan, el
+    // grupo Legal queda visible con el aviso en vez de desaparecer.
+    visibleGroups.push({
+      title: LEGAL_GROUP_TITLE,
+      links: [{ label: "Términos y Privacidad en revisión", href: null }],
+    });
   }
   return visibleGroups;
 }
