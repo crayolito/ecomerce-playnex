@@ -10,6 +10,8 @@ import type {
 } from "../../../../data/auth-pages.types";
 import type { ActionErrorShape } from "@/lib/errors/action-error";
 import { WordMark } from "@/components/word-mark";
+import { Button } from "@/components/ui/button";
+import { Field, Input, inputClassName } from "@/components/ui/field";
 import { useTurnstileChallenge } from "@/components/turnstile";
 import { registerAction } from "../actions/auth-actions";
 import { authActionMessage, fieldServerError } from "../lib/action-error-message";
@@ -176,44 +178,36 @@ export function RegisterForm({
   return (
     <div
       data-testid="register-form"
-      className="flex min-h-dvh flex-col justify-center px-6 py-8 pt-10 sm:px-10 sm:py-10"
+      className="flex min-h-dvh flex-col justify-center px-6 py-8 pt-10 sm:px-10 sm:py-12"
       style={{ paddingBottom: "max(2.5rem, env(safe-area-inset-bottom))" }}
     >
       <div className="mx-auto w-full max-w-md">
-        <div className="mb-6 flex flex-col items-start gap-3 sm:mb-8 sm:gap-4">
+        <div className="mb-8 flex flex-col items-start gap-4">
           <div className="flex items-center gap-3">
             <AuthBrandLogo />
             <WordMark sizeClassName="text-xl font-semibold tracking-tight" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-text sm:text-3xl">
-              Registrarse
+            <h1 className="text-h1 font-bold tracking-tight text-text">
+              Crear cuenta
             </h1>
-            <p className="mt-2 text-sm leading-relaxed text-muted">
-              Crea tu cuenta en PlayNexStore para comprar más rápido y guardar
-              tu historial.
+            <p className="mt-2 text-base leading-relaxed text-muted">
+              Compra más rápido y guarda tu historial de pedidos.
             </p>
           </div>
         </div>
 
         <GoogleAuthButton />
         <div className="my-6 flex items-center gap-3" aria-hidden="true">
-          <span className="h-px flex-1 bg-surface" />
-          <span className="text-xs font-medium uppercase tracking-wide text-muted">
+          <span className="h-px flex-1 bg-white/15" />
+          <span className="text-sm font-medium text-muted">
             o con tu correo
           </span>
-          <span className="h-px flex-1 bg-surface" />
+          <span className="h-px flex-1 bg-white/15" />
         </div>
         <form className="flex flex-col gap-4" onSubmit={handleSubmit} noValidate>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={nameId} className="text-sm font-medium text-text">
-              Nombre
-              <span className="text-action-text" aria-hidden="true">
-                {" "}
-                *
-              </span>
-            </label>
-            <input
+          <Field label="Nombre" htmlFor={nameId} required>
+            <Input
               id={nameId}
               name="name"
               type="text"
@@ -227,33 +221,20 @@ export function RegisterForm({
               onBlur={() =>
                 setTouched((current) => ({ ...current, name: true }))
               }
-              className={[
-                "min-h-11 w-full rounded-lg border bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted caret-action sm:text-sm",
-                "transition-[border-color,filter] duration-150 ease-out",
-                "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-                nameFieldError ? "border-danger" : "border-surface",
-              ].join(" ")}
             />
             {nameFieldError ? (
               <p
                 id={nameErrorId}
                 role="alert"
                 data-testid="field-error"
-                className="text-xs text-danger"
+                className="text-sm text-danger"
               >
-                {serverNameError ?? "Este campo es requerido"}
+                {serverNameError ?? "Completa este campo para continuar."}
               </p>
             ) : null}
-          </div>
+          </Field>
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={phoneId} className="text-sm font-medium text-text">
-              Teléfono
-              <span className="text-action-text" aria-hidden="true">
-                {" "}
-                *
-              </span>
-            </label>
+          <Field label="Teléfono" htmlFor={phoneId} required>
             <PhoneInput
               id={phoneId}
               countries={countries}
@@ -273,22 +254,15 @@ export function RegisterForm({
                 id={phoneErrorId}
                 role="alert"
                 data-testid="field-error"
-                className="text-xs text-danger"
+                className="text-sm text-danger"
               >
-                {serverPhoneError ?? "Este campo es requerido"}
+                {serverPhoneError ?? "Completa este campo para continuar."}
               </p>
             ) : null}
-          </div>
+          </Field>
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={emailId} className="text-sm font-medium text-text">
-              Email
-              <span className="text-action-text" aria-hidden="true">
-                {" "}
-                *
-              </span>
-            </label>
-            <input
+          <Field label="Correo electrónico" htmlFor={emailId} required>
+            <Input
               id={emailId}
               name="email"
               type="email"
@@ -302,36 +276,20 @@ export function RegisterForm({
               onBlur={() =>
                 setTouched((current) => ({ ...current, email: true }))
               }
-              className={[
-                "min-h-11 w-full rounded-lg border bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted caret-action sm:text-sm",
-                "transition-[border-color,filter] duration-150 ease-out",
-                "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-                emailFieldError ? "border-danger" : "border-surface",
-              ].join(" ")}
             />
             {emailFieldError ? (
               <p
                 id={emailErrorId}
                 role="alert"
                 data-testid="field-error"
-                className="text-xs text-danger"
+                className="text-sm text-danger"
               >
-                {serverEmailError ?? "Este campo es requerido"}
+                {serverEmailError ?? "Completa este campo para continuar."}
               </p>
             ) : null}
-          </div>
+          </Field>
 
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor={passwordId}
-              className="text-sm font-medium text-text"
-            >
-              Contraseña
-              <span className="text-action-text" aria-hidden="true">
-                {" "}
-                *
-              </span>
-            </label>
+          <Field label="Contraseña" htmlFor={passwordId} required>
             <PasswordInput
               id={passwordId}
               name="password"
@@ -346,7 +304,7 @@ export function RegisterForm({
               showError={passwordFieldError}
               errorId={passwordErrorId}
             />
-            <p className="text-xs text-muted">
+            <p className="text-sm text-muted">
               ¿Te registraste con Google? Usa el botón «Continuar con Google».
             </p>
             {passwordFieldError ? (
@@ -354,12 +312,12 @@ export function RegisterForm({
                 id={passwordErrorId}
                 role="alert"
                 data-testid="field-error"
-                className="text-xs text-danger"
+                className="text-sm text-danger"
               >
-                {serverPasswordError ?? "Este campo es requerido"}
+                {serverPasswordError ?? "Completa este campo para continuar."}
               </p>
             ) : null}
-          </div>
+          </Field>
 
           <TurnstileSlot
             siteKey={turnstileSiteKey}
@@ -375,7 +333,7 @@ export function RegisterForm({
               id={submitErrorId}
               role="alert"
               data-testid="submit-error"
-              className="rounded-lg border border-danger px-3 py-2 text-sm text-danger"
+              className="rounded-md border border-danger/60 bg-surface px-3 py-2 text-sm text-danger"
             >
               {actionError
                 ? authActionMessage(actionError.error.code)
@@ -383,7 +341,7 @@ export function RegisterForm({
             </p>
           ) : null}
 
-          <button
+          <Button
             type="submit"
             data-testid="submit-button"
             disabled={submitDisabled}
@@ -391,7 +349,7 @@ export function RegisterForm({
             aria-describedby={
               showSubmitError ? submitErrorId : undefined
             }
-            className="elevate-interactive inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-action px-4 text-sm font-semibold text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100 disabled:hover:transform-none"
+            className="w-full"
           >
             {isLoading ? (
               <>
@@ -399,16 +357,16 @@ export function RegisterForm({
                 Creando cuenta…
               </>
             ) : (
-              "Registrarse"
+              "Crear cuenta"
             )}
-          </button>
+          </Button>
         </form>
 
         <p className="mt-6 text-center text-sm text-muted">
           ¿Ya tienes cuenta?{" "}
           <Link
             href="/login"
-            className="inline-flex min-h-11 items-center font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="inline-flex min-h-11 items-center font-medium text-action-text hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
             Inicia sesión
           </Link>

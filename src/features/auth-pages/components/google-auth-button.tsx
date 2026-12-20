@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { buttonClassName } from "@/components/ui/button";
 
 function GoogleGlyph({ className }: { className?: string }) {
   return (
@@ -70,14 +71,7 @@ export function GoogleAuthButton({
       onClick={startOAuth}
       disabled={pending}
       aria-busy={pending || undefined}
-      className={[
-        "elevate-interactive inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg",
-        "border border-surface bg-transparent px-4 text-sm font-medium text-text",
-        "hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2",
-        "focus-visible:outline-offset-2 focus-visible:outline-action",
-        "disabled:cursor-not-allowed disabled:opacity-50",
-        className,
-      ].join(" ")}
+      className={buttonClassName("outline", "md", ["w-full", className].filter(Boolean).join(" "))}
     >
       <GoogleGlyph className="text-text" />
       {pending ? "Redirigiendo…" : "Continuar con Google"}

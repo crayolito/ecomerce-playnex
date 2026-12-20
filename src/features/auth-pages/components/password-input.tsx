@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState, type FocusEvent } from "react";
+import { inputClassName } from "@/components/ui/field";
 
 type PasswordInputProps = {
   id?: string;
@@ -87,12 +88,7 @@ export function PasswordInput({
         onChange={(event) => onChange(event.target.value)}
         onFocus={onFocus}
         onBlur={onBlur}
-        className={[
-          "min-h-11 w-full rounded-lg border bg-bg py-2.5 pl-3 pr-12 text-base text-text placeholder:text-muted caret-action sm:text-sm",
-          "transition-[border-color,filter] duration-150 ease-out",
-          "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-          showError ? "border-danger" : "border-surface",
-        ].join(" ")}
+        className={[inputClassName, "pr-12", showError ? "border-danger" : ""].filter(Boolean).join(" ")}
       />
       <button
         type="button"
@@ -100,7 +96,7 @@ export function PasswordInput({
         aria-label={visible ? "Ocultar contraseña" : "Mostrar contraseña"}
         aria-pressed={visible}
         onClick={() => setVisible((current) => !current)}
-        className="absolute right-1 top-1/2 inline-flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-lg text-muted transition-[filter,color] duration-150 ease-out hover:text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+        className="absolute right-1 top-1/2 inline-flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-[color] duration-150 ease-out hover:text-text active:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
       >
         <EyeIcon open={visible} />
       </button>

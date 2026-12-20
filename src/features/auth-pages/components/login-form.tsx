@@ -6,6 +6,8 @@ import { useId, useState, type FocusEvent, type FormEvent } from "react";
 import type { AuthUiPreviewState } from "../../../../data/auth-pages.types";
 import type { ActionErrorShape } from "@/lib/errors/action-error";
 import { WordMark } from "@/components/word-mark";
+import { Button } from "@/components/ui/button";
+import { inputClassName } from "@/components/ui/field";
 import { useTurnstileChallenge } from "@/components/turnstile";
 import { TurnstileSlot } from "../../cuenta/components/turnstile-slot";
 import { loginAction } from "../actions/auth-actions";
@@ -138,22 +140,21 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
   return (
     <div
       data-testid="login-form"
-      className="flex min-h-dvh flex-col justify-center px-6 py-8 pt-10 sm:px-10 sm:py-10"
+      className="flex min-h-dvh flex-col justify-center px-6 py-8 pt-10 sm:px-10 sm:py-12"
       style={{ paddingBottom: "max(2.5rem, env(safe-area-inset-bottom))" }}
     >
       <div className="mx-auto w-full max-w-md">
-        <div className="mb-6 flex flex-col items-start gap-3 sm:mb-8 sm:gap-4">
+        <div className="mb-8 flex flex-col items-start gap-4">
           <div className="flex items-center gap-3">
             <AuthBrandLogo />
             <WordMark sizeClassName="text-xl font-semibold tracking-tight" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-text sm:text-3xl">
+            <h1 className="text-h1 font-bold tracking-tight text-text">
               Iniciar sesión
             </h1>
-            <p className="mt-2 text-sm leading-relaxed text-muted">
-              Entra a tu cuenta de PlayNexStore para seguir comprando y ver tu
-              historial.
+            <p className="mt-2 text-base leading-relaxed text-muted">
+              Entra a tu cuenta para seguir comprando y ver tus pedidos.
             </p>
           </div>
         </div>
@@ -161,19 +162,19 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
         <GoogleAuthButton />
 
         <div className="my-6 flex items-center gap-3" aria-hidden="true">
-          <span className="h-px flex-1 bg-surface" />
-          <span className="text-xs font-medium uppercase tracking-wide text-muted">
+          <span className="h-px flex-1 bg-white/15" />
+          <span className="text-sm font-medium text-muted">
             o con tu correo
           </span>
-          <span className="h-px flex-1 bg-surface" />
+          <span className="h-px flex-1 bg-white/15" />
         </div>
         <p className="sr-only">o con tu correo</p>
 
         <form className="flex flex-col gap-4" onSubmit={handleSubmit} noValidate>
           <div className="flex flex-col gap-1.5">
             <label htmlFor={emailId} className="text-sm font-medium text-text">
-              Email
-              <span className="text-action-text" aria-hidden="true">
+              Correo electrónico
+              <span className="text-danger" aria-hidden="true">
                 {" "}
                 *
               </span>
@@ -192,21 +193,16 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
               onBlur={() =>
                 setTouched((current) => ({ ...current, email: true }))
               }
-              className={[
-                "min-h-11 w-full rounded-lg border bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted caret-action sm:text-sm",
-                "transition-[border-color,filter] duration-150 ease-out",
-                "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-                emailFieldError ? "border-danger" : "border-surface",
-              ].join(" ")}
+              className={inputClassName}
             />
             {emailFieldError ? (
               <p
                 id={emailErrorId}
                 role="alert"
                 data-testid="field-error"
-                className="text-xs text-danger"
+                className="text-sm text-danger"
               >
-                {serverEmailError ?? "Este campo es requerido"}
+                {serverEmailError ?? "Completa este campo para continuar."}
               </p>
             ) : null}
           </div>
@@ -218,17 +214,17 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
                 className="text-sm font-medium text-text"
               >
                 Contraseña
-                <span className="text-action-text" aria-hidden="true">
+                <span className="text-danger" aria-hidden="true">
                   {" "}
                   *
                 </span>
               </label>
-              <a
+              <Link
                 href="/recuperar-contrasena"
-                className="inline-flex min-h-11 items-center text-xs font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                className="inline-flex min-h-11 items-center text-sm font-medium text-action-text hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
               >
                 ¿Olvidaste tu contraseña?
-              </a>
+              </Link>
             </div>
             <PasswordInput
               id={passwordId}
@@ -242,7 +238,7 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
               showError={passwordFieldError}
               errorId={passwordErrorId}
             />
-            <p className="text-xs text-muted">
+            <p className="text-sm text-muted">
               ¿Te registraste con Google? Usa el botón «Continuar con Google».
             </p>
             {passwordFieldError ? (
@@ -250,9 +246,9 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
                 id={passwordErrorId}
                 role="alert"
                 data-testid="field-error"
-                className="text-xs text-danger"
+                className="text-sm text-danger"
               >
-                {serverPasswordError ?? "Este campo es requerido"}
+                {serverPasswordError ?? "Completa este campo para continuar."}
               </p>
             ) : null}
           </div>
@@ -273,7 +269,7 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
               id={submitErrorId}
               role="alert"
               data-testid="submit-error"
-              className="rounded-lg border border-danger px-3 py-2 text-sm text-danger"
+              className="rounded-md border border-danger/60 bg-surface px-3 py-2 text-sm text-danger"
             >
               {actionError
                 ? authActionMessage(actionError.error.code)
@@ -281,7 +277,7 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
             </p>
           ) : null}
 
-          <button
+          <Button
             type="submit"
             data-testid="submit-button"
             disabled={submitDisabled}
@@ -289,7 +285,7 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
             aria-describedby={
               showSubmitError ? submitErrorId : undefined
             }
-            className="elevate-interactive inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-action px-4 text-sm font-semibold text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100 disabled:hover:transform-none"
+            className="w-full"
           >
             {isLoading ? (
               <>
@@ -299,16 +295,16 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
             ) : (
               "Iniciar sesión"
             )}
-          </button>
+          </Button>
         </form>
 
         <p className="mt-6 text-center text-sm text-muted">
           ¿No tienes cuenta?{" "}
           <Link
             href="/register"
-            className="inline-flex min-h-11 items-center font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+            className="inline-flex min-h-11 items-center font-medium text-action-text hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
-            Registrate
+            Crea una cuenta
           </Link>
         </p>
 

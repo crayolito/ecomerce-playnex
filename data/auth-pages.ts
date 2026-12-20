@@ -8,36 +8,18 @@ import type {
 import { AUTH_ERROR_QUERY_VALUES } from "./auth-pages.types";
 
 /**
- * Fuente única de mocks para auth-pages (slides, países, flags de preview).
+ * Fuente única de mocks para auth-pages (mensaje, países, flags de preview).
  * Prohibido duplicar listas en componentes.
  *
  * Precedencia de estados UI: query `?error=` (allowlist) overridea `forceFlags`
  * del mock. Sin query válida → se usan los flags (default false).
  */
 export const authPagesMocks: AuthPagesMocks = {
-  slides: [
-    {
-      id: "slide-savings",
-      iconId: "savings",
-      title: "Ahorrá en cada recarga",
-      subtitle:
-        "Precios claros en PlayNexStore: compará y cargá saldo sin sorpresas en el total.",
-    },
-    {
-      id: "slide-instant",
-      iconId: "instant_topup",
-      title: "Recarga instantánea",
-      subtitle:
-        "Confirmas el pago y el código o saldo llega al instante a tu cuenta o correo.",
-    },
-    {
-      id: "slide-history",
-      iconId: "history",
-      title: "Historial siempre a mano",
-      subtitle:
-        "Revisa pedidos anteriores y recompra lo que ya usas, sin empezar de cero.",
-    },
-  ],
+  marketing: {
+    title: "Recargas y gift cards de tus juegos",
+    subtitle:
+      "Paga con QR o Binance Pay y revisa tus pedidos desde tu cuenta.",
+  },
   countries: [
     { code: "BO", dialCode: "+591", label: "Bolivia" },
     { code: "AR", dialCode: "+54", label: "Argentina" },
@@ -52,7 +34,6 @@ export const authPagesMocks: AuthPagesMocks = {
     forceSubmitError: false,
     forceLoading: false,
   },
-  marketingAutoplayMs: 3500,
 };
 
 export function getDefaultCountry(
