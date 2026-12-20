@@ -49,7 +49,7 @@ Aprobado por dev: 2026-12-20 sha256:a8c2649ac813 (sellado por agente; dev dijo: 
 - [x] T12 — S10 — inline — checkout y pago — commit `5925752`
 - [x] T13 — S11 — inline — login y registro — commit `f45f1d5`
 - [x] T14 — S12 — inline — soporte — commit `133dd5a`
-- [ ] T15 — S13 — inline — cuenta (shell, resumen con saldo grande, órdenes con miniatura de arte y acciones por estado, billetera, giftcards, ajustes, soporte)
+- [x] T15 — S13 — inline — cuenta (shell, resumen con saldo grande, órdenes con miniatura de arte y acciones por estado, billetera, giftcards, ajustes, soporte) — commit `e415f4a`
 - [ ] T16 — S14 — inline — 404 y errores (mensaje directo + búsqueda + link al catálogo, sin eyebrow)
 - [ ] T17 — S15 — inline — verificación, capturas ANTES/DESPUÉS, autocrítica y reporte final
 
@@ -117,3 +117,35 @@ sdd-self-test: exit 0 · node .cursor/scripts/sdd/kit-self-test.mjs
 - L12 (2026-12-20) T9–T12 (S7–S10) hechos y commiteados por bloque: T9 catálogo/categoría `f20af9b` (cabecera de categoría en bloque brand, búsqueda visible, chips con estado activo, grilla 4:5 consistente); T10 producto `7ae86f7` (portada con arte real, paquete seleccionado en brand, 2 columnas en móvil, CTA fijo inferior); T11 carrito `3a5c334` (miniaturas con arte real, un solo CTA primario, métodos verificables y sugerencias populares en vacío); T12 checkout/pago `5925752` (stepper limpio, jerarquía de cuenta, método seleccionado en brand, confirmación QR clara).
 - L13 (2026-12-20) T15 (S13) hecho: `CuentaShell` con primitivos nuevos (`Badge`, `buttonClassName`), activo en `bg-brand`, enlace de vuelta a la tienda y drawer móvil con focus trap/Escape. Resumen `/cuenta` con saldo como dato grande (`text-display font-bold tabular-nums`) y tarjeta de ajustes; `/cuenta/ordenes` con badges de estado (`orderStatusTone`/`fulfillmentStatusTone`), miniatura de arte 4:5 (`OrderItemThumb`/`ProductImage`), acciones por estado (`orderPrimaryAction`/`orderSecondaryAction`) y DTO extendido (`AccountOrderItemDTO` con `productSlug`, imagen y `hasDigitalContent`, query con JOIN a variante/producto/imagen; test de allowlist actualizado); `/cuenta/billetera` con saldo grande, movimientos y vacío accionable; `/cuenta/giftcards` con `Panel`/`Button` y estado de revelado; `/cuenta/ajustes` con `Field`/`Input`/`Panel`; `/cuenta/soporte-garantias` y detalle con badges y hilo. Archivos nuevos: `order-item-thumb.tsx`, `order-actions.ts`, `order-actions-types.ts`. Tests `test:cuenta` (account-ui, giftcards.integration, runtime.integration) en verde; typecheck y lint exit 0; probado en vivo con orden QA con ítem (miniatura real, «Ver contenido», «Volver a comprar»), 0 overflow a 1440 y 390.
 - L14 (2026-12-20) T16 (S14) hecho: 404 de contenido (`src/app/(shop)/[slug]/not-found.tsx`) rediseñada con `Panel` + mensaje directo + búsqueda (`GET /catalogo?q=`) + CTA «Ir al catálogo» + «Volver al inicio», sin eyebrow «ERROR 404». `ErrorFallback` migrado a `Panel`/`Button` con búsqueda, «Reintentar» y «Ir al catálogo», conservando `role="alert"`, referencia `digest` y copy genérico (contacto con tests AC-OBS-14/15). `OrderNotFound` migrado a `Panel`/`Button`. Verificado en vivo `/esto-no-existe` a 1440 y 390 (0 overflow, sin «ERROR 404», form de búsqueda `action=/catalogo`).
+
+=== RECIBO SDD (T15) ===
+tree 2334d76bae82c4c20e6ff6b0f525bf09eaa940e3
+head 133dd5a9dbf90f08013bb7776425e11bcb29412d
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node .cursor/scripts/sdd/kit-self-test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+==================
+Entorno: `PLAYNEX_TEST_DB=playnex_final_test` (BD aislada fresca) y `NEXT_PUBLIC_APP_URL=https://playnexstore.com`. Commit `e415f4a`.
