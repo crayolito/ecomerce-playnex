@@ -104,24 +104,6 @@ export function MarketingPanel({ slides, autoplayMs }: MarketingPanelProps) {
         }
       }}
     >
-      {/* Gradiente a sangre — tokens only; sin asset fotográfico full-bleed en el repo. */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-bg"
-        style={{
-          backgroundImage:
-            "radial-gradient(ellipse 80% 60% at 20% 30%, color-mix(in srgb, var(--color-brand) 55%, transparent), transparent 70%), radial-gradient(ellipse 70% 50% at 85% 75%, color-mix(in srgb, var(--color-action) 35%, transparent), transparent 65%), linear-gradient(160deg, var(--color-bg) 0%, color-mix(in srgb, var(--color-brand) 40%, var(--color-bg)) 45%, var(--color-bg) 100%)",
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background:
-            "linear-gradient(to top, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 55%, transparent) 40%, transparent 100%)",
-        }}
-      />
-
       <div className="relative z-10 flex flex-1 flex-col justify-end gap-8 px-10 pb-12 pt-16 xl:px-14">
         <div
           id={regionId}

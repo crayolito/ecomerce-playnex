@@ -114,15 +114,6 @@ export function CheckoutViewClient({
       data-testid="checkout-view"
       className="relative mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 sm:py-8"
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-36"
-        style={{
-          backgroundImage:
-            "radial-gradient(ellipse 75% 90% at 10% 0%, color-mix(in srgb, var(--color-brand) 30%, transparent), transparent 70%), radial-gradient(ellipse 50% 70% at 95% 10%, color-mix(in srgb, var(--color-action) 18%, transparent), transparent 65%)",
-        }}
-      />
-
       <header className="relative z-10 flex flex-col gap-2">
         <h1 className="text-xl font-bold tracking-tight text-text sm:text-2xl">
           Checkout

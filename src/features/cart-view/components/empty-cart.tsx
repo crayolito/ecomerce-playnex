@@ -9,14 +9,6 @@ export function EmptyCart() {
       data-testid="empty-cart"
       className="relative mx-auto flex w-full max-w-md flex-col items-center px-4 py-10 text-center sm:py-12"
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-40"
-        style={{
-          backgroundImage:
-            "radial-gradient(ellipse 80% 90% at 50% 0%, color-mix(in srgb, var(--color-brand) 28%, transparent), transparent 70%), radial-gradient(ellipse 55% 60% at 85% 30%, color-mix(in srgb, var(--color-action) 16%, transparent), transparent 65%)",
-        }}
-      />
       <div className="relative z-10 flex w-full flex-col items-center gap-4 rounded-2xl bg-surface px-5 py-8 shadow-elevate-md sm:gap-5 sm:px-6 sm:py-9">
         <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-bg text-muted shadow-elevate-sm sm:h-16 sm:w-16">
           <EmptyCartIcon />

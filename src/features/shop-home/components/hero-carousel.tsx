@@ -159,25 +159,6 @@ export function HeroCarousel({ slides, autoplay = false }: HeroCarouselProps) {
         }
       }}
     >
-      {/* Fondo decorativo — rellena costados en pantallas anchas; no plano borde a borde */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-bg"
-        style={{
-          backgroundImage:
-            "radial-gradient(ellipse 70% 55% at 15% 40%, color-mix(in srgb, var(--color-brand) 45%, transparent), transparent 70%), radial-gradient(ellipse 55% 45% at 90% 20%, color-mix(in srgb, var(--color-action) 28%, transparent), transparent 65%), linear-gradient(180deg, var(--color-bg) 0%, color-mix(in srgb, var(--color-brand) 22%, var(--color-bg)) 45%, var(--color-bg) 100%)",
-        }}
-      />
-      {/* Transición vertical hacia la sección de productos */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-16"
-        style={{
-          background:
-            "linear-gradient(to bottom, transparent 0%, var(--color-bg) 100%)",
-        }}
-      />
-
       <div
         className="relative z-10 mx-auto max-w-6xl py-6 focus-within:outline-none sm:py-8"
         tabIndex={0}

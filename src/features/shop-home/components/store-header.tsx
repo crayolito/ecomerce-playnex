@@ -276,7 +276,7 @@ export function StoreHeader({
   }
 
   return (
-    <header data-chrome="header" className="sticky top-0 z-40 border-b border-surface bg-bg/95 backdrop-blur-sm">
+    <header data-chrome="header" className="sticky top-0 z-40 border-b border-surface bg-bg">
       {showUtilityBar ? <HeaderUtilityBar messages={utilityMessages} /> : null}
 
       <div className="mx-auto flex max-w-6xl items-center gap-1.5 px-4 py-2.5 sm:gap-2">

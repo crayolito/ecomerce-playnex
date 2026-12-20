@@ -106,14 +106,6 @@ export function ProductDetailClient({
       <ProductHero product={product} />
 
       <div className="relative">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-48"
-          style={{
-            backgroundImage:
-              "radial-gradient(ellipse 70% 80% at 20% 0%, color-mix(in srgb, var(--color-brand) 32%, transparent), transparent 70%), radial-gradient(ellipse 55% 60% at 90% 20%, color-mix(in srgb, var(--color-action) 20%, transparent), transparent 65%)",
-          }}
-        />
         <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pb-28 pt-5 sm:gap-8 sm:px-6 sm:pt-6 lg:pb-10">
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_380px] lg:gap-6">
             <div className="flex flex-col gap-6 sm:gap-8">

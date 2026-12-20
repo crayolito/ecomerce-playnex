@@ -58,14 +58,6 @@ export function AccountLayout({ role, user, children }: AccountLayoutProps) {
         </header>
 
         <div className="relative min-w-0 flex-1">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-28 lg:h-36"
-            style={{
-              backgroundImage:
-                "radial-gradient(ellipse 70% 100% at 0% 0%, color-mix(in srgb, var(--color-brand) 18%, transparent), transparent 70%), radial-gradient(ellipse 45% 80% at 100% 0%, color-mix(in srgb, var(--color-action) 12%, transparent), transparent 65%)",
-            }}
-          />
           <div className="relative z-10 min-h-full">{children}</div>
         </div>
       </div>

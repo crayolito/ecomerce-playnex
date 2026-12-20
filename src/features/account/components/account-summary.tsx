@@ -41,11 +41,7 @@ export function AccountSummary({ user, role, summary }: AccountSummaryProps) {
     >
       <header
         data-testid="account-welcome-banner"
-        className="relative z-10 overflow-hidden rounded-xl border border-surface p-4 shadow-elevate-md sm:p-6"
-        style={{
-          backgroundImage:
-            "linear-gradient(120deg, color-mix(in srgb, var(--color-brand) 42%, var(--color-surface)), color-mix(in srgb, var(--color-action) 28%, var(--color-surface)) 55%, var(--color-surface))",
-        }}
+        className="relative z-10 overflow-hidden rounded-xl border border-surface bg-brand p-4 shadow-elevate-md sm:p-6"
       >
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-start gap-3 sm:items-center sm:gap-4">
