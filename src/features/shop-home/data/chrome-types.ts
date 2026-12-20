@@ -51,6 +51,8 @@ export type ResolveShopChromeInput = {
   supportWhatsapp: string | null;
   legal: ShopLegalLinksState;
   walletBalanceCentavos: number | null;
+  /** Métodos de pago habilitados (del snapshot); default `[]`. */
+  paymentMethods?: readonly { code: string; name: string }[];
   currentYear?: number;
   cloudName?: string;
   logger?: typeof logEvent;

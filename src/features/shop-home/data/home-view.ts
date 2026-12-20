@@ -338,6 +338,10 @@ export async function resolveHomeView(
           content.chrome.footer.copyrightText,
           currentYear,
         ),
+        paymentMethods: (input.paymentMethods ?? []).map((method) => ({
+          code: method.id,
+          name: method.name,
+        })),
       },
     },
     warnings,

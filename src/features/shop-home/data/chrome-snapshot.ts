@@ -27,12 +27,19 @@ type ChromeSnapshotRow = {
   binance_enabled: boolean;
   has_rate: boolean;
   wallet_centavos: string | null;
+  payment_methods: unknown;
+};
+
+export type ChromePaymentMethod = {
+  code: string;
+  name: string;
 };
 
 export type ChromeSnapshot = {
   currencyState: ChromeCurrencyState;
   supportWhatsapp: string | null;
   walletBalanceCentavos: number | null;
+  paymentMethods: ChromePaymentMethod[];
 };
 
 const EMPTY_CURRENCY: ChromeCurrencyState = {
@@ -48,6 +55,11 @@ SELECT
   COALESCE((SELECT is_enabled FROM payment_methods WHERE code = 'qr_bob'), false) AS qr_enabled,
   COALESCE((SELECT is_enabled FROM payment_methods WHERE code = 'wallet'), false) AS wallet_enabled,
   COALESCE((SELECT is_enabled FROM payment_methods WHERE code = 'binance_pay'), false) AS binance_enabled,
+  COALESCE((
+    SELECT json_agg(json_build_object('code', pm.code, 'name', pm.display_name) ORDER BY pm.position ASC, pm.code ASC)
+    FROM payment_methods pm
+    WHERE pm.is_enabled = true AND pm.code IN ('binance_pay', 'qr_bob', 'wallet')
+  ), '[]'::json) AS payment_methods,
   EXISTS(
     SELECT 1 FROM exchange_rates
     WHERE base_currency = 'USD' AND quote_currency = 'BOB'
@@ -64,6 +76,23 @@ function parseWalletCentavos(value: string | null): number | null {
   if (value === null) return null;
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+const KNOWN_PAYMENT_CODES = new Set(["binance_pay", "qr_bob", "wallet"]);
+
+function parsePaymentMethods(value: unknown): ChromePaymentMethod[] {
+  if (!Array.isArray(value)) return [];
+  const methods: ChromePaymentMethod[] = [];
+  for (const entry of value) {
+    if (entry === null || typeof entry !== "object") continue;
+    const record = entry as Record<string, unknown>;
+    const code = record.code;
+    const name = record.name;
+    if (typeof code !== "string" || !KNOWN_PAYMENT_CODES.has(code)) continue;
+    if (typeof name !== "string" || name.trim().length === 0) continue;
+    methods.push({ code, name });
+  }
+  return methods;
 }
 
 /**
@@ -100,6 +129,7 @@ export async function loadChromeSnapshot(input: {
       currencyState: { ...config, effective },
       supportWhatsapp: whatsappHrefFromSetting(row?.support_whatsapp ?? null),
       walletBalanceCentavos: parseWalletCentavos(row?.wallet_centavos ?? null),
+      paymentMethods: parsePaymentMethods(row?.payment_methods),
     };
   } catch (error) {
     const message = safeLogMessage(error);
@@ -121,6 +151,7 @@ export async function loadChromeSnapshot(input: {
       currencyState: EMPTY_CURRENCY,
       supportWhatsapp: null,
       walletBalanceCentavos: null,
+      paymentMethods: [],
     };
   }
 }

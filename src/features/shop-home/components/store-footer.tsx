@@ -1,6 +1,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import { WordMark } from "@/components/word-mark";
+import {
+  BinanceIcon,
+  QrIcon,
+  WalletIcon,
+} from "@/components/ui/icons";
 import { whatsappHrefFromSetting } from "@/lib/support/contact";
 import { getShopLegalLinks } from "../data/legal";
 import { safePublicHref } from "../lib/safe-href";
@@ -43,6 +48,11 @@ export type StoreFooterLegalLink = {
   href: string;
 };
 
+export type StoreFooterPaymentMethod = {
+  code: string;
+  name: string;
+};
+
 export type StoreFooterProps = {
   logo?: StoreFooterLogo | null;
   description: string;
@@ -53,6 +63,8 @@ export type StoreFooterProps = {
   supportWhatsapp?: string | null;
   legalLinks?: readonly StoreFooterLegalLink[];
   currentYear?: number;
+  /** Métodos de pago reales habilitados (`payment_methods`); vacío los oculta. */
+  paymentMethods?: readonly StoreFooterPaymentMethod[];
 };
 
 const FALLBACK_LOGO_SRC = "/brand/logo.jpeg";
@@ -133,6 +145,7 @@ export function StoreFooterView({
   supportWhatsapp = null,
   legalLinks = [],
   currentYear = new Date().getFullYear(),
+  paymentMethods = [],
 }: StoreFooterProps) {
   const resolvedGroups = buildFooterGroups(groups, legalLinks);
   const logoSrc = safePublicHref(logo?.src) ?? FALLBACK_LOGO_SRC;
@@ -144,7 +157,7 @@ export function StoreFooterView({
 
   return (
     <footer data-chrome="footer" className="border-t border-surface bg-surface">
-      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.2fr_2fr]">
+      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.5fr_2fr]">
         <div className="min-w-0 space-y-4">
           <Link
             href="/"
@@ -164,6 +177,25 @@ export function StoreFooterView({
           <p className="max-w-sm break-words text-sm text-muted">
             {description}
           </p>
+          {paymentMethods.length > 0 ? (
+            <ul
+              data-testid="footer-payment-methods"
+              aria-label="Métodos de pago habilitados"
+              className="flex flex-wrap items-center gap-2 pt-1"
+            >
+              {paymentMethods.map((method) => (
+                <li
+                  key={method.code}
+                  data-testid="footer-payment-method"
+                  data-method-id={method.code}
+                  className="inline-flex min-h-9 items-center gap-2 rounded-md border border-bg bg-bg px-2.5 py-1.5 text-xs font-medium text-muted"
+                >
+                  <PaymentMethodGlyph code={method.code} />
+                  <span>{method.name}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {whatsappHref ? (
             <a
               href={whatsappHref}
@@ -173,7 +205,7 @@ export function StoreFooterView({
               className="inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
             >
               <WhatsAppIcon />
-              <span>WhatsApp</span>
+              <span>Escríbenos por WhatsApp</span>
             </a>
           ) : null}
           {socials.length > 0 ? (
@@ -276,6 +308,13 @@ export async function StoreFooter(props: StoreFooterProps) {
   const legalLinks =
     props.legalLinks ?? (await getShopLegalLinks()).links;
   return <StoreFooterView {...props} legalLinks={legalLinks} />;
+}
+
+function PaymentMethodGlyph({ code }: { code: string }) {
+  if (code === "binance_pay") return <BinanceIcon size={16} />;
+  if (code === "qr_bob") return <QrIcon size={16} />;
+  if (code === "wallet") return <WalletIcon size={16} />;
+  return null;
 }
 
 function SocialIcon({ network }: { network: StoreFooterSocialNetwork }) {

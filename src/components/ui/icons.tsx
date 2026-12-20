@@ -210,3 +210,41 @@ export function ArrowRightIcon(props: IconBaseProps) {
     </svg>
   );
 }
+
+export function BinanceIcon(props: IconBaseProps) {
+  return (
+    <svg {...baseProps(props)} {...STROKE}>
+      <Title title={props.title} />
+      <path d="M12 3l3 3-3 3-3-3 3-3z" />
+      <path d="M6.5 8.5l3 3-3 3-3-3 3-3z" />
+      <path d="M17.5 8.5l3 3-3 3-3-3 3-3z" />
+      <path d="M12 14l3 3-3 3-3-3 3-3z" />
+      <path d="M9.5 12l2.5-2.5L14.5 12 12 14.5 9.5 12z" />
+    </svg>
+  );
+}
+
+export function QrIcon(props: IconBaseProps) {
+  return (
+    <svg {...baseProps(props)} {...STROKE}>
+      <Title title={props.title} />
+      <rect x="3" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="3" width="7" height="7" rx="1" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+      <path d="M14 14h3v3h-3z" />
+      <path d="M20 14v3M14 20h3M20 20h1" />
+    </svg>
+  );
+}
+
+export function WalletIcon(props: IconBaseProps) {
+  return (
+    <svg {...baseProps(props)} {...STROKE}>
+      <Title title={props.title} />
+      <rect x="3" y="6" width="18" height="13" rx="2" />
+      <path d="M3 10h18" />
+      <path d="M16 14h2" />
+    </svg>
+  );
+}
+

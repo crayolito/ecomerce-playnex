@@ -178,6 +178,10 @@ export async function resolveShopChromeData(
           social.url !== null && isSafeHttpsUrl(social.url) ? social.url : null,
       })),
       copyright: replaceYear(content.chrome.footer.copyrightText, currentYear),
+      paymentMethods: (input.paymentMethods ?? []).map((method) => ({
+        code: method.code,
+        name: method.name,
+      })),
     },
     supportWhatsapp: input.supportWhatsapp,
     legalLinks: input.legal.links,

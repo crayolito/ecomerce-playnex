@@ -41,7 +41,7 @@ Aprobado por dev: 2026-12-20 sha256:a8c2649ac813 (sellado por agente; dev dijo: 
 - [x] T4 — S2 — inline — medición de ratios square/rectangular y decisión de forma justificada — commit `a807a51`
 - [x] T5 — S3 — inline — `docs/diseno/direccion-de-arte.md` + actualización `design.md` — commit `a807a51`
 - [x] T6 — S4 — inline — tokens, primitivos, íconos, ProductImage; eliminar radiales y backdrop-blur
-- [ ] T7 — S5 — inline — header y footer
+- [x] T7 — S5 — inline — header y footer — header sólido con marca compacta y cuenta visible en móvil, footer con bloque de marca más ancho, métodos de pago reales (1 sola query en snapshot) y aviso legal discreto
 - [ ] T8 — S6 — inline — home
 - [ ] T9 — S7 — inline — catálogo y categoría
 - [ ] T10 — S8 — inline — producto
@@ -97,3 +97,4 @@ Aprobado por dev: 2026-12-20 sha256:a8c2649ac813 (sellado por agente; dev dijo: 
   head a807a51de95c734978443f5ae98def4cd682694d
   todos los gates exit 0 (schema-index, typecheck, lint, arch, unit, sdd-self-test, build, test:pg-db-integration, test:cuenta, test:email, test:theme, test:vemper, test:pg, test:entrega, test:pagos, test:antifraude, test:admin, test:storefront, test:checkout, test:acceso, test:ops, test:paginas, test:home-editable, test:migrations, test:catalogo, test:pg-isolation)
   ==================
+- L7 (2026-12-20) T7 (S5) hecho: header sólido sin blur (`store-header.tsx`) con iconos del set único (`icons.tsx`: Search/Cart/User/Menu/Close/Binance/Qr/Wallet, stroke 1.75); WordMark visible y compacto en móvil (`text-sm sm:text-lg`), cuenta visible, selector de moneda movido al drawer en `<sm`, sin eyebrows en mayúsculas. Footer (`store-footer.tsx`) con grid `md:grid-cols-[1.5fr_2fr]` (marca más ancha), `paymentMethods` reales con glifo SVG (`binance_pay`, `qr_bob`, `wallet`) y texto, enlace de soporte WhatsApp, y «Términos y Privacidad en revisión» como texto discreto sin link. `chrome-snapshot.ts` agrega los métodos activos en la MISMA query única del snapshot (`json_agg` sobre `payment_methods`), propagado por `chrome-types/view/chrome`, `home-view-types/home-view` y `(shop)/layout.tsx`. Tests nuevos en `tests/home-editable/store-footer.test.ts` y `tests/home-editable/chrome.test.ts`. Verificado responsive por CDP a 360/390/768/1440 (0px overflow horizontal). Suites: `test:home-editable` 103/103, `test:storefront` 199/199; typecheck y lint exit 0. `sdd:verify` gates (schema-index, typecheck, lint, arch, unit, sdd-self-test) exit 0.

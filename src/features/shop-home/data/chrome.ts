@@ -105,6 +105,7 @@ export async function loadShopChrome(
     supportWhatsapp: snapshot.supportWhatsapp,
     legal,
     walletBalanceCentavos: snapshot.walletBalanceCentavos,
+    paymentMethods: snapshot.paymentMethods,
     currentYear: deps.currentYear ?? new Date().getFullYear(),
     cloudName: deps.cloudName ?? process.env.CLOUDINARY_CLOUD_NAME,
     logger,

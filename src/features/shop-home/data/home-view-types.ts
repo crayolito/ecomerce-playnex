@@ -151,12 +151,18 @@ export type ResolvedShopHeader = {
   };
 };
 
+export type ResolvedFooterPaymentMethod = {
+  code: string;
+  name: string;
+};
+
 export type ResolvedShopFooter = {
   logo: ResolvedImage;
   description: string;
   groups: ResolvedFooterGroup[];
   socials: ResolvedFooterSocial[];
   copyright: string;
+  paymentMethods: ResolvedFooterPaymentMethod[];
 };
 
 export type HomeViewWarning = {

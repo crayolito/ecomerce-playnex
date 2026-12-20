@@ -12,6 +12,13 @@ import {
   useTransition,
 } from "react";
 import { WordMark } from "@/components/word-mark";
+import {
+  CartIcon,
+  CloseIcon,
+  MenuIcon,
+  SearchIcon,
+  UserIcon,
+} from "@/components/ui/icons";
 import { formatBs } from "@/features/account/lib/format-bs";
 import {
   getServerCartSnapshot,
@@ -300,9 +307,8 @@ export function StoreHeader({
             data-testid="header-logo"
             className="h-9 w-9 object-contain sm:h-10 sm:w-10"
           />
-          {/* WordMark oculto en el viewport más angosto: la fila no cabe con logo + saldo + 3 iconos. */}
+          {/* Marca compacta siempre visible; en móvil el wordmark va en tamaño reducido. */}
           <WordMark
-            className="hidden sm:inline"
             sizeClassName="text-sm font-semibold tracking-tight sm:text-lg"
           />
         </Link>
@@ -336,12 +342,12 @@ export function StoreHeader({
             }
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
-            <SearchIcon className="h-5 w-5" />
+            <SearchIcon size={20} />
           </button>
 
           <div
             data-testid="header-currency"
-            className="inline-flex min-h-11 items-center rounded-lg bg-surface"
+            className="hidden min-h-11 items-center rounded-lg bg-surface sm:inline-flex"
           >
             <label htmlFor={currencyId} className="sr-only">
               Moneda
@@ -387,7 +393,7 @@ export function StoreHeader({
             aria-label="Carrito"
             className="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
-            <CartIcon className="h-5 w-5" />
+            <CartIcon size={20} />
             {liveCartCount > 0 ? (
               <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-action px-1 text-[10px] font-medium tabular-nums text-text">
                 {liveCartCount}
@@ -408,7 +414,7 @@ export function StoreHeader({
             aria-label={hasSession ? "Mi cuenta" : "Iniciar sesión"}
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 lg:hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
-            <AccountIcon className="h-5 w-5" />
+            <UserIcon size={20} />
           </a>
 
           <button
@@ -422,7 +428,7 @@ export function StoreHeader({
             }
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 lg:hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
-            <MenuIcon className="h-5 w-5" open={isMenuOpen} />
+            {isMenuOpen ? <CloseIcon size={20} /> : <MenuIcon size={20} />}
           </button>
         </div>
       </div>
@@ -448,7 +454,10 @@ export function StoreHeader({
             Buscar productos
           </label>
           <div className="relative mx-auto max-w-xl">
-            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+            <SearchIcon
+              size={16}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+            />
             <input
               ref={searchInputRef}
               id={`${searchId}-input`}
@@ -585,7 +594,7 @@ export function StoreHeader({
                 onClick={closeMenu}
                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
               >
-                <MenuIcon className="h-5 w-5" open />
+                <CloseIcon size={20} />
               </button>
             </div>
 
@@ -603,9 +612,30 @@ export function StoreHeader({
               </div>
             ) : null}
 
+            {canSwitchCurrency ? (
+              <div className="flex items-center justify-between gap-3 rounded-lg bg-surface px-3 py-2">
+                <span className="text-sm text-muted">Moneda</span>
+                <select
+                  aria-label="Moneda"
+                  value={currency}
+                  onChange={(event) => {
+                    storeCurrencyPreference(parseStoreCurrency(event.target.value));
+                    startRefresh(() => router.refresh());
+                  }}
+                  className="min-h-11 cursor-pointer rounded-lg bg-bg px-2 text-base text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                >
+                  {currencyOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+
             {categories.length > 0 ? (
               <div>
-                <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
+                <p className="mb-2 text-sm font-medium text-muted">
                   Categorías
                 </p>
                 <CategoryNav categories={categories} layout="stack" />
@@ -614,7 +644,7 @@ export function StoreHeader({
 
             {menuLinks.length > 0 ? (
               <div>
-                <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
+                <p className="mb-2 text-sm font-medium text-muted">
                   Menú
                 </p>
                 <HeaderMenuLinks links={menuLinks} layout="stack" />
@@ -677,97 +707,5 @@ function HeaderMenuLinks({
         );
       })}
     </ul>
-  );
-}
-
-function SearchIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <circle cx="11" cy="11" r="7" />
-      <path d="M20 20l-3.5-3.5" />
-    </svg>
-  );
-}
-
-function CartIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M6 6h15l-1.5 9h-12z" />
-      <path d="M6 6l-1-3H2" />
-      <circle cx="9" cy="20" r="1" />
-      <circle cx="17" cy="20" r="1" />
-    </svg>
-  );
-}
-
-function AccountIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="8" r="3.5" />
-      <path d="M4.5 20a7.5 7.5 0 0 1 15 0" />
-    </svg>
-  );
-}
-
-function MenuIcon({ className, open }: { className?: string; open: boolean }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {open ? (
-        <>
-          <path d="M6 6l12 12" />
-          <path d="M18 6l-12 12" />
-        </>
-      ) : (
-        <>
-          <path d="M4 7h16" />
-          <path d="M4 12h16" />
-          <path d="M4 17h16" />
-        </>
-      )}
-    </svg>
   );
 }

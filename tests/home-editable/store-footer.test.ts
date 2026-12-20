@@ -188,3 +188,34 @@ test("T-15 footer consume helper legal y falla degradado sin romper", async () =
   assert.ok(events.some((entry) => entry.event === "home.legal_links.missing"));
   assert.ok(events.every((entry) => entry.level !== "log"));
 });
+
+test("T7 footer: métodos de pago reales con glifo propio, ocultos si vacío y sin placeholder", () => {
+  const html = renderFooter({
+    paymentMethods: [
+      { code: "binance_pay", name: "Binance Pay" },
+      { code: "qr_bob", name: "QR en Bolivianos" },
+      { code: "wallet", name: "Saldo de la tienda" },
+    ],
+  });
+  assert.match(html, /data-testid="footer-payment-methods"/);
+  const ids = [...html.matchAll(/data-testid="footer-payment-method"[^>]*data-method-id="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(ids, ["binance_pay", "qr_bob", "wallet"]);
+  assert.match(html, /Binance Pay/);
+  assert.match(html, /QR en Bolivianos/);
+  assert.match(html, /Saldo de la tienda/);
+  assert.equal(html.includes("placeholders/pay-"), false);
+  assert.equal(html.includes("<img") && /placeholders\/pay-/.test(html), false);
+
+  const empty = renderFooter({ paymentMethods: [] });
+  assert.equal(empty.includes("footer-payment-methods"), false);
+  assert.equal(empty.includes("Binance Pay"), false);
+});
+
+test("T7 footer: bloque de marca más ancho que las columnas de links y aviso legal discreto", () => {
+  const html = renderFooter();
+  assert.match(html, /md:grid-cols-\[1\.5fr_2fr\]/);
+  assert.match(html, /Términos y Privacidad en revisión/);
+  const legalNotice = html.slice(html.indexOf("Términos y Privacidad en revisión") - 200, html.indexOf("Términos y Privacidad en revisión") + 40);
+  assert.equal(/href=/.test(legalNotice), false, "aviso en revisión no es enlace");
+  assert.match(legalNotice, /text-muted/);
+});

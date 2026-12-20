@@ -370,3 +370,42 @@ test("T-16 chrome presupuesto: hit ≤2 queries y miss ≤3 (sin queries de dest
   assert.ok(counter.queries <= 3, `miss queries=${counter.queries}`);
   assert.equal(counter.queries, 3);
 });
+
+test("T7 chrome: snapshot expone métodos de pago reales habilitados en footer (sin query extra)", async () => {
+  const logger = makeLogger();
+  let sql = "";
+  const { db } = fakeDb((text) => {
+    sql = String(text);
+    return {
+      rows: [
+        {
+          ...SNAPSHOT_ROW,
+          payment_methods: [
+            { code: "binance_pay", name: "Binance Pay" },
+            { code: "qr_bob", name: "QR en Bolivianos" },
+            { code: "wallet", name: "Saldo de la tienda" },
+            { code: "desconocido", name: "Otro" },
+          ],
+        },
+      ],
+    };
+  });
+  const chrome = await loadShopChrome({
+    db,
+    logger: logger.logger,
+    getPublishedHome: async () => ({
+      version: 1,
+      content: DEFAULT_HOME_CONTENT,
+      publishedAt: "2026-12-14T00:00:00Z",
+    }),
+    getSession: async () => null,
+    getShopLegalLinks: async () => ({ links: [], missing: [], warning: null }),
+    readCurrencyCookie: async () => "BOB",
+  });
+  assert.match(sql, /payment_methods/);
+  assert.deepEqual(chrome.footer.paymentMethods, [
+    { code: "binance_pay", name: "Binance Pay" },
+    { code: "qr_bob", name: "QR en Bolivianos" },
+    { code: "wallet", name: "Saldo de la tienda" },
+  ]);
+});

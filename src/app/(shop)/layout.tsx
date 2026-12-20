@@ -47,6 +47,7 @@ export default async function ShopLayout({ children }: LayoutProps<"/">) {
         copyright={chrome.footer.copyright}
         supportWhatsapp={chrome.supportWhatsapp}
         legalLinks={chrome.legalLinks}
+        paymentMethods={chrome.footer.paymentMethods}
         currentYear={chrome.currentYear}
       />
     </div>
