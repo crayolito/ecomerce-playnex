@@ -137,7 +137,7 @@ test("T-14 header: logo/alt/fallback, saldo null oculto vs real, moneda efectiva
   assert.match(custom, />3<\/span>/);
 
   const wallet = renderHeader({ walletBalanceCentavos: 125500 });
-  assert.match(wallet, /data-testid="header-wallet-balance"[^>]*>Bs 1255\.00</);
+  assert.match(wallet, /data-testid="header-wallet-balance"[^>]*>Bs 1\.255,00</);
 
   const singleCurrency = renderHeader({
     currencyLabel: "BOB",

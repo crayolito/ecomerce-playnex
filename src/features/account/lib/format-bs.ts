@@ -1,15 +1,9 @@
+import { formatCents } from "../../../lib/currency/money";
+
 /**
- * Formatea centavos enteros a display en bolivianos (Bs).
- * No usa float como fuente de verdad del monto.
+ * Formatea centavos enteros a display en bolivianos (Bs, es-BO).
+ * Delegado al formateador único: misma salida que el resto del sitio.
  */
 export function formatBs(centavos: number): string {
-  if (!Number.isInteger(centavos) || centavos < 0) {
-    throw new Error("formatBs: centavos debe ser un entero >= 0");
-  }
-
-  const whole = Math.trunc(centavos / 100);
-  const fraction = Math.abs(centavos % 100);
-  const fractionPad = fraction < 10 ? `0${fraction}` : String(fraction);
-
-  return `Bs ${whole}.${fractionPad}`;
+  return formatCents(centavos, "BOB");
 }

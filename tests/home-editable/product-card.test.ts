@@ -41,7 +41,7 @@ test("T-13 ProductCard home: ribbon, precio batch formateado, categoría, estado
     }),
   );
   assert.match(html, /data-testid="product-ribbon"[^>]*>Oferta</);
-  assert.match(html, /data-testid="home-price"[^>]*data-currency="BOB"[^>]*>BOB 50\.00</);
+  assert.match(html, /data-testid="home-price"[^>]*data-currency="BOB"[^>]*>Bs 50,00</);
   assert.match(html, /Gift Cards/);
   assert.match(html, /href="\/productos\/gift-card"/);
   assert.match(html, /alt="Gift Card \$10"/);
@@ -64,7 +64,7 @@ test("T-13 ProductCard: agotado conserva precio real y link al PDP; USD desde; p
     }),
   );
   assert.match(soldOut, />Agotado</);
-  assert.match(soldOut, /Desde USD 12\.50/);
+  assert.match(soldOut, /Desde USD 12,50/);
   assert.equal(soldOut.includes('href="/productos/suscripcion"'), true);
   assert.equal(soldOut.includes("product-ribbon"), false);
 
@@ -122,6 +122,6 @@ test("T-13 ProductsSection: vacía no renderiza y con ítems monta tarjetas con 
   );
   assert.match(html, /Ofertas<\/h2>/);
   assert.match(html, /data-testid="product-ribbon"[^>]*>Top</);
-  assert.match(html, /BOB 50\.00/);
+  assert.match(html, /Bs 50,00/);
   assert.equal((html.match(/data-testid="product-card"/g) ?? []).length, 1);
 });

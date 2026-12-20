@@ -41,12 +41,12 @@ const ORDER_SYSTEM: OrderEmailSystemBlock = {
       productTitle: "Juego de prueba",
       variantName: "Standard",
       quantity: 1,
-      lineTotal: "BOB 250.00",
+      lineTotal: "Bs 250,00",
       statusLabel: "Entregado",
       deliveryLabel: "Entrega automática",
     },
   ],
-  total: "BOB 250.00",
+  total: "Bs 250,00",
   orderUrl: "https://playnexstore.com/pedido/PRUEBA-NO-REAL",
   supportUrl: "https://playnexstore.com/soporte",
   supportEmail: "soporte@playnexstore.com",
@@ -55,7 +55,7 @@ const ORDER_SYSTEM: OrderEmailSystemBlock = {
 const ORDER_VARIABLES = {
   fullName: "Ana Pérez",
   orderCode: "PX-000123",
-  orderTotal: "BOB 250.00",
+  orderTotal: "Bs 250,00",
   orderUrl: "https://playnexstore.com/pedido/PRUEBA-NO-REAL",
   supportUrl: "https://playnexstore.com/soporte",
 };

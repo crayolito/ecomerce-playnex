@@ -167,7 +167,7 @@ test("UI-014: CTA del PDP y bottom bar muestran monto", () => {
       onFieldBlur: () => {},
     }),
   );
-  assert.match(html, /Agregar al carrito · BOB 25\.00/);
+  assert.match(html, /Agregar al carrito · Bs 25,00/);
   assert.equal(/>\s*Continuar\s*</.test(html), false);
 
   const bar = renderToHtml(
@@ -177,5 +177,5 @@ test("UI-014: CTA del PDP y bottom bar muestran monto", () => {
       onContinue: () => {},
     }),
   );
-  assert.match(bar, /Agregar al carrito · BOB 69\.25/);
+  assert.match(bar, /Agregar al carrito · Bs 69,25/);
 });

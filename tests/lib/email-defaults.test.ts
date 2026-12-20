@@ -139,8 +139,8 @@ test("AC-EM-07: los defaults de pedido renderizan con el bloque de sistema", () 
       "PX-000123",
       "Suscripción mensual",
       "Recarga de prueba",
-      "BOB 250.00",
-      "BOB 150.00",
+      "Bs 250,00",
+      "Bs 150,00",
       "https://playnexstore.com/pedido/PRUEBA-NO-REAL",
       "https://playnexstore.com/soporte",
       "soporte@playnexstore.com",
@@ -149,7 +149,7 @@ test("AC-EM-07: los defaults de pedido renderizan con el bloque de sistema", () 
     }
     assert.ok(result.text.includes("Suscripción mensual"), id);
     assert.ok(result.text.includes("Recarga de prueba"), id);
-    assert.ok(result.text.includes("BOB 250.00"), id);
+    assert.ok(result.text.includes("Bs 250,00"), id);
   }
 });
 
