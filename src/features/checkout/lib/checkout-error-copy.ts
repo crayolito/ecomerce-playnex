@@ -17,140 +17,140 @@ export type CheckoutErrorCopy = {
 
 export const CHECKOUT_ERROR_COPY: Record<string, CheckoutErrorCopy> = {
   UNAUTHENTICATED: {
-    title: "Necesitás iniciar sesión",
-    action: "Iniciá sesión o seguí como invitado",
+    title: "Necesitas iniciar sesión",
+    action: "Inicia sesión o sigue como invitado",
     severity: "page",
   },
   VALIDATION_FAILED: {
-    title: "Revisá los datos",
-    action: "Corregí el campo marcado",
+    title: "Revisa los datos",
+    action: "Corrige el campo marcado",
     severity: "inline",
   },
   INPUT_DATA_INVALID: {
     title: "Faltan datos de este producto",
-    action: "Volvé al carrito y completalos",
+    action: "Vuelve al carrito y complétalos",
     severity: "inline",
   },
   INPUT_SCHEMA_INVALID: {
     title: "Formato de datos inválido",
-    action: "Revisá los datos del producto",
+    action: "Revisa los datos del producto",
     severity: "inline",
   },
   CAPTCHA_FAILED: {
-    title: "No pudimos verificar que sos humano",
-    action: "Reintentá el captcha",
+    title: "No pudimos verificar que eres humano",
+    action: "Reintenta el captcha",
     severity: "inline",
   },
   CURRENCY_METHOD_MISMATCH: {
     title: "Ese método no sirve para esta moneda",
-    action: "Elegí otro método de pago",
+    action: "Elige otro método de pago",
     severity: "inline",
   },
   WALLET_NOT_FOR_GUEST: {
     title: "La billetera requiere cuenta",
-    action: "Iniciá sesión o elegí otro método",
+    action: "Inicia sesión o elige otro método",
     severity: "inline",
   },
   IDEMPOTENCY_CONFLICT: {
     title: "Ese intento ya se usó con otro carrito",
-    action: "Recargá el checkout y probá de nuevo",
+    action: "Recarga el checkout y prueba de nuevo",
     severity: "banner",
   },
   VARIANT_UNAVAILABLE: {
     title: "Un producto ya no está disponible",
-    action: "Quitalo del carrito para continuar",
+    action: "Quítalo del carrito para continuar",
     severity: "banner",
   },
   INSUFFICIENT_STOCK: {
     title: "No hay stock suficiente",
-    action: "Ajustá la cantidad en el carrito",
+    action: "Ajusta la cantidad en el carrito",
     severity: "banner",
   },
   GUEST_EMAIL_MISMATCH: {
     title: "El email no coincide con el del pedido",
-    action: "Usá el correo con el que compraste",
+    action: "Usa el correo con el que compraste",
     severity: "inline",
   },
   EMAIL_NOT_VERIFIED: {
-    title: "Verificá tu email para vincular el pedido",
-    action: "Revisá tu correo de verificación",
+    title: "Verifica tu email para vincular el pedido",
+    action: "Revisa tu correo de verificación",
     severity: "page",
   },
   ORDER_NOT_FOUND: {
     title: "No encontramos ese pedido",
-    action: "Revisá el enlace o recuperá tu pedido",
+    action: "Revisa el enlace o recupera tu pedido",
     severity: "page",
   },
   ORDER_NOT_PAYABLE: {
     title: "Este pedido ya no admite pago",
-    action: "Revisá el estado del pedido",
+    action: "Revisa el estado del pedido",
     severity: "banner",
   },
   START_PAYMENT_FAILED: {
     title: "No pudimos iniciar el pago",
-    action: "Reintentá en unos segundos",
+    action: "Reintenta en unos segundos",
     severity: "banner",
   },
   PAYMENT_METHOD_DISABLED: {
     title: "Ese método no está disponible ahora",
-    action: "Elegí otro método de pago",
+    action: "Elige otro método de pago",
     severity: "inline",
   },
   AMOUNT_MISMATCH: {
     title: "El monto cambió",
-    action: "Volvé al resumen y confirmá el total",
+    action: "Vuelve al resumen y confirma el total",
     severity: "banner",
   },
   WALLET_CURRENCY: {
     title: "La billetera opera solo en bolivianos",
-    action: "Cambiá la moneda o elegí otro método",
+    action: "Cambia la moneda o elige otro método",
     severity: "inline",
   },
   INSUFFICIENT_WALLET: {
     title: "Saldo insuficiente en tu billetera",
-    action: "Elegí otro método de pago",
+    action: "Elige otro método de pago",
     severity: "inline",
   },
   FX_RATE_MISSING: {
     title: "No hay tipo de cambio disponible",
-    action: "Avisanos y probá más tarde",
+    action: "Avísanos y prueba más tarde",
     severity: "page",
   },
   VARIANT_PRICE_INCOMPLETE: {
     title: "Este producto no tiene precio publicado",
-    action: "Quitalo del carrito o probá más tarde",
+    action: "Quítalo del carrito o prueba más tarde",
     severity: "banner",
   },
   PRICE_CURRENCY_INVALID: {
     title: "Moneda no soportada",
-    action: "Cambiá la moneda del selector",
+    action: "Cambia la moneda del selector",
     severity: "inline",
   },
   RATE_LIMITED: {
     title: "Demasiados intentos",
-    action: "Esperá unos minutos y volvé a intentar",
+    action: "Espera unos minutos y vuelve a intentar",
     severity: "banner",
   },
   REFUND_ITEM_NOT_IN_ORDER: {
     title: "Ese ítem no pertenece al pedido",
-    action: "Elegí un ítem del pedido",
+    action: "Elige un ítem del pedido",
     severity: "inline",
   },
   REFUND_ITEM_ALREADY_ACTIVE: {
     title: "Ese ítem ya tiene un reembolso en curso",
-    action: "Esperá la resolución del reembolso",
+    action: "Espera la resolución del reembolso",
     severity: "inline",
   },
   REFUND_EXCEEDS_ITEM_PAID: {
     title: "El monto supera lo pagado por ese ítem",
-    action: "Ajustá el monto solicitado",
+    action: "Ajusta el monto solicitado",
     severity: "inline",
   },
 };
 
 export const CHECKOUT_ERROR_FALLBACK: CheckoutErrorCopy = {
   title: "Algo salió mal",
-  action: "Probá de nuevo en unos segundos",
+  action: "Prueba de nuevo en unos segundos",
   severity: "page",
 };
 

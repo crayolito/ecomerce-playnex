@@ -20,7 +20,7 @@ export function SupportRequestsList({ requests }: { requests: ChatRequestDTO[] }
       <div className="rounded-xl bg-surface p-6 text-center" data-testid="cuenta-soporte-vacio">
         <p className="text-sm font-semibold text-text">Todavía no hay solicitudes</p>
         <p className="mx-auto mt-1 max-w-md text-sm text-muted">
-          Si un pedido no llegó o tiene un problema, abrí un reclamo desde el
+          Si un pedido no llegó o tiene un problema, abre un reclamo desde el
           detalle de esa orden. La conversación aparece acá.
         </p>
         <Link
@@ -60,8 +60,8 @@ export function SupportRequestsList({ requests }: { requests: ChatRequestDTO[] }
               className="mt-2 rounded-lg bg-bg px-3 py-2 text-xs text-muted"
               data-testid="cuenta-soporte-cerrada"
             >
-              Solicitud cerrada. No se puede reabrir: si necesitás ayuda otra vez,
-              abrí una solicitud nueva desde el detalle del pedido.
+              Solicitud cerrada. No se puede reabrir: si necesitas ayuda otra vez,
+              abre una solicitud nueva desde el detalle del pedido.
             </p>
           ) : null}
           {request.refund ? (

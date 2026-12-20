@@ -131,7 +131,7 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
       visible: true,
       title: "Por qué elegirnos",
       subtitle:
-        "Seguridad, métodos locales y soporte cuando lo necesitás.",
+        "Seguridad, métodos locales y soporte cuando lo necesitas.",
       features: DEFAULT_FEATURES.map((feature) => ({
         id: `default-${feature.id}`,
         icon: feature.icon,

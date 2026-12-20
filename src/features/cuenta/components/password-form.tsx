@@ -25,7 +25,7 @@ export function PasswordForm({ hasPassword = true }: { hasPassword?: boolean }) 
   if (!hasPassword) {
     return (
       <p className="text-sm text-muted">
-        Tu cuenta usa Google y todavía no tiene contraseña. Creá una desde{" "}
+        Tu cuenta usa Google y todavía no tiene contraseña. Crea una desde{" "}
         <a
           href="/recuperar-contrasena"
           className="font-medium text-action-text hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
@@ -69,7 +69,7 @@ export function PasswordForm({ hasPassword = true }: { hasPassword?: boolean }) 
       setRepeatPassword("");
     } catch {
       setStatus("error");
-      setErrorMessage("No pudimos cambiar la contraseña. Revisá tu conexión.");
+      setErrorMessage("No pudimos cambiar la contraseña. Revisa tu conexión.");
     } finally {
       setPending(false);
     }

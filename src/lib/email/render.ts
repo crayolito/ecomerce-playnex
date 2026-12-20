@@ -162,7 +162,7 @@ function renderFooterHtml(context: RenderInput["context"]): string {
             <p style="margin:0 0 8px;font-size:13px;line-height:18px;font-weight:600;color:${emailBrand.text}">${escapeHtml(context.storeName)}</p>
             <p style="margin:0 0 8px;font-size:12px;line-height:18px;color:${emailBrand.muted}">Soporte: ${support}</p>
             <p style="margin:0 0 8px;font-size:12px;line-height:18px;color:${emailBrand.muted}">© ${context.year} ${escapeHtml(context.storeName)}</p>
-            <p style="margin:0;font-size:12px;line-height:18px;color:${emailBrand.muted}">Recibís este correo porque hiciste una compra o una acción en PlayNexStore.</p>`;
+            <p style="margin:0;font-size:12px;line-height:18px;color:${emailBrand.muted}">Recibes este correo porque hiciste una compra o una acción en PlayNexStore.</p>`;
 }
 
 function renderFooterText(context: RenderInput["context"]): string {
@@ -173,7 +173,7 @@ function renderFooterText(context: RenderInput["context"]): string {
     context.storeName,
     support,
     `© ${context.year} ${context.storeName}`,
-    "Recibís este correo porque hiciste una compra o una acción en PlayNexStore.",
+    "Recibes este correo porque hiciste una compra o una acción en PlayNexStore.",
   ].join("\n");
 }
 

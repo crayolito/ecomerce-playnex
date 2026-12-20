@@ -70,7 +70,7 @@ async function BilleteraBody({ searchParams }: BilleteraPageProps) {
               Tu billetera todavía no tiene movimientos
             </p>
             <p className="mx-auto mt-1 max-w-md text-sm text-muted">
-              Acá verás los reembolsos y ajustes de tus compras. Podés pagar
+              Aquí verás los reembolsos y ajustes de tus compras. Puedes pagar
               directo con QR o Binance Pay y recibir reembolsos a este saldo.
             </p>
             <Link

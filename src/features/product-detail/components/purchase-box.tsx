@@ -87,7 +87,7 @@ export function PurchaseBox({
           <p className="text-sm text-muted">
             {selectedVariant && unitPrice
               ? `${selectedVariant.name} · ${formatMoney(unitPrice.amount, unitPrice.currency)}`
-              : "Elegí una variante para continuar"}
+              : "Elige una variante para continuar"}
           </p>
         </div>
 

@@ -245,3 +245,17 @@ Alineado a spec:
 ---
 
 📚 Referencias cargadas: [constitution-fases e3160314, constitution-codigo 2c261a0a, explore.md foundation-scaffold, spec.md foundation-scaffold, frontend-reference/greenfield-skeleton, frontend-reference/design-language, nextjs-reference/estructura, backend-reference/greenfield-skeleton (declaración LIVIANO/una-app)]
+
+---
+
+## Actualización 2026-12-20 — rediseño visual de la tienda (`docs/diseno/direccion-de-arte.md`)
+
+Fuente operativa del rediseño: **`docs/diseno/direccion-de-arte.md`**. Paleta y Sora intactas; cambia el uso, no los tokens.
+
+- **Concepto "tienda nocturna":** navy plano; `brand #000295` solo en bloques sólidos grandes con texto blanco (hero, cabecera de categoría, franja de confianza, selección). Nunca texto ni borde fino.
+- **Rol de color afinado:** `action #2563EB` = fondo del CTA primario (1 por vista) y foco; `action-text` = links; `danger` = errores; `success`/`warning` = estados reales; `muted` = metadatos.
+- **Elemento propio:** producto como tarjeta física con arte a sangre (ratio 4:5 en grilla). Fallback sin imagen: bloque brand con nombre en Sora 700. El logo de la tienda nunca es imagen de producto.
+- **Escala tipográfica y superficies:** tokens display/h1/h2/h3/body/small/caption y 3 niveles (Panel, Card, Selección) con radios cerrados `sm 8 / md 12 / lg 16 / full`.
+- **Prohibiciones:** aurora/radiales decorativos, `backdrop-blur`, glow, 3 cards iguales, hero centrado de plantilla, carruseles con autoplay, eyebrows en mayúsculas, palabras resaltadas en títulos y claims sin respaldo.
+- **Copy:** sentence case, tuteo, verbos concretos, sin " · " por defecto.
+- Esta actualización **prevalece** sobre la sección "Design-language — modo CREACIÓN" anterior solo en lo que contradiga (p. ej. "sin cards" pasa a card física de producto); la paleta, Sora y el dual surface marca/producto se mantienen.

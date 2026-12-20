@@ -272,7 +272,7 @@ export function AccountSettings({ user, settings }: AccountSettingsProps) {
             Acciones rápidas
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Guardá todos los cambios o desactivá la cuenta.
+            Guarda todos los cambios o desactiva la cuenta.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -299,7 +299,7 @@ export function AccountSettings({ user, settings }: AccountSettingsProps) {
         open={deactivateOpen}
         status="warning"
         title="¿Desactivar tu cuenta?"
-        description="Esta acción es un mock: no borra datos reales. Confirmá solo si querés simular la desactivación."
+        description="Esta acción es un mock: no borra datos reales. Confirma solo si quieres simular la desactivación."
         primaryLabel="Desactivar"
         secondaryLabel="Cancelar"
         onPrimary={() => setDeactivateOpen(false)}

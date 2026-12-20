@@ -11,11 +11,11 @@ export type EmailDefault = { subject: string; bodyText: string };
 
 export const EMAIL_DEFAULTS: Record<EmailEventId, EmailDefault> = {
   "cuenta.email_verify": {
-    subject: "Verificá tu email",
+    subject: "Verifica tu email",
     bodyText: [
       "Hola {{fullName}},",
       "",
-      "Gracias por crear tu cuenta en PlayNexStore. Para activarla, confirmá tu email con este enlace:",
+      "Gracias por crear tu cuenta en PlayNexStore. Para activarla, confirma tu email con este enlace:",
       "",
       "{{verifyUrl}}",
       "",
@@ -27,7 +27,7 @@ export const EMAIL_DEFAULTS: Record<EmailEventId, EmailDefault> = {
     bodyText: [
       "Hola {{fullName}},",
       "",
-      "Recibimos una solicitud para restablecer la contraseña de tu cuenta. Elegí una nueva acá:",
+      "Recibimos una solicitud para restablecer la contraseña de tu cuenta. Elige una nueva acá:",
       "",
       "{{resetUrl}}",
       "",
@@ -39,11 +39,11 @@ export const EMAIL_DEFAULTS: Record<EmailEventId, EmailDefault> = {
     bodyText: [
       "Hola {{fullName}},",
       "",
-      "Tu cuenta usa el inicio de sesión con Google. Entrá con el botón de Google acá:",
+      "Tu cuenta usa el inicio de sesión con Google. Entra con el botón de Google acá:",
       "",
       "{{loginUrl}}",
       "",
-      "Si querés crear una contraseña para esta cuenta, usá este enlace de un solo uso:",
+      "Si quieres crear una contraseña para esta cuenta, usa este enlace de un solo uso:",
       "",
       "{{createPasswordUrl}}",
       "",
@@ -51,15 +51,15 @@ export const EMAIL_DEFAULTS: Record<EmailEventId, EmailDefault> = {
     ].join("\n"),
   },
   "cuenta.account_exists": {
-    subject: "Ya tenés una cuenta",
+    subject: "Ya tienes una cuenta",
     bodyText: [
       "Hola {{fullName}},",
       "",
-      "Alguien intentó crear una cuenta con este email, pero ya tenés una en PlayNexStore. Podés ingresar acá:",
+      "Alguien intentó crear una cuenta con este email, pero ya tienes una en PlayNexStore. Puedes ingresar acá:",
       "",
       "{{loginUrl}}",
       "",
-      "¿Olvidaste tu contraseña? La podés restablecer acá:",
+      "¿Olvidaste tu contraseña? La puedes restablecer acá:",
       "",
       "{{forgotUrl}}",
     ].join("\n"),
@@ -71,7 +71,7 @@ export const EMAIL_DEFAULTS: Record<EmailEventId, EmailDefault> = {
       "",
       "Tu solicitud de reembolso cambió de estado: {{status}}.",
       "",
-      "Si tenés dudas sobre el reembolso, respondé este correo y te ayudamos.",
+      "Si tienes dudas sobre el reembolso, responde este correo y te ayudamos.",
     ].join("\n"),
   },
   "pedido.manual_pendiente": {
@@ -89,7 +89,7 @@ export const EMAIL_DEFAULTS: Record<EmailEventId, EmailDefault> = {
     bodyText: [
       "Hola {{fullName}},",
       "",
-      "Tu pedido {{orderCode}} por {{orderTotal}} ya está listo. Revisá abajo cómo se entrega cada ítem.",
+      "Tu pedido {{orderCode}} por {{orderTotal}} ya está listo. Revisa abajo cómo se entrega cada ítem.",
       "",
       "Gracias por comprar en PlayNexStore.",
     ].join("\n"),
@@ -111,7 +111,7 @@ export const EMAIL_DEFAULTS: Record<EmailEventId, EmailDefault> = {
       "Referencia: {{correlationId}}",
       "",
       "Este aviso no incluye valores completos de credenciales ni secretos.",
-      "Si no reconocés este cambio, revisá los accesos de administradores cuanto antes.",
+      "Si no reconoces este cambio, revisa los accesos de administradores cuanto antes.",
       "",
       "Más información: {{supportUrl}}",
     ].join("\n"),

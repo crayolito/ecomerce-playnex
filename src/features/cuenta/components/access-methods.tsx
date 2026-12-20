@@ -46,7 +46,7 @@ export function AccessMethods({
       setConfirming(false);
       router.refresh();
     } catch {
-      setErrorMessage("No pudimos desvincular Google. Revisá tu conexión.");
+      setErrorMessage("No pudimos desvincular Google. Revisa tu conexión.");
     } finally {
       setPending(false);
     }
@@ -86,7 +86,7 @@ export function AccessMethods({
 
       {googleLinked && !hasPassword ? (
         <p className="text-xs text-muted">
-          Es tu único método de acceso. Creá una contraseña para poder
+          Es tu único método de acceso. Crea una contraseña para poder
           desvincular Google.
         </p>
       ) : null}
@@ -99,7 +99,7 @@ export function AccessMethods({
             noValidate
           >
             <label htmlFor="unlink-password" className="text-sm font-medium text-text">
-              Confirmá tu contraseña para desvincular
+              Confirma tu contraseña para desvincular
             </label>
             <input
               id="unlink-password"

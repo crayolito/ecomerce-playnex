@@ -286,7 +286,7 @@ export function CheckoutPaymentClient({
                 Métodos de Pago
               </h1>
               <p className="text-sm text-muted">
-                Seleccioná tu método de pago preferido
+                Selecciona tu método de pago preferido
               </p>
             </header>
 
@@ -315,7 +315,7 @@ export function CheckoutPaymentClient({
                   Un producto ya no está disponible
                 </p>
                 <p className="mt-1 text-sm text-muted">
-                  Volvé al carrito y quitá el producto para continuar.
+                  Vuelve al carrito y quita el producto para continuar.
                 </p>
               </div>
             ) : null}
@@ -352,7 +352,7 @@ export function CheckoutPaymentClient({
                 />
                 {showEmailError ? (
                   <p id={emailErrorId} role="alert" className="mt-1.5 text-xs text-danger">
-                    Ingresá un correo con formato válido
+                    Ingresa un correo con formato válido
                   </p>
                 ) : null}
               </section>
@@ -381,7 +381,7 @@ export function CheckoutPaymentClient({
                   No hay métodos de pago disponibles para esta moneda.
                 </p>
                 <p className="mt-1 text-sm text-muted">
-                  Volvé al carrito o escribinos a soporte para completar tu compra.
+                  Vuelve al carrito o escríbenos a soporte para completar tu compra.
                 </p>
                 <Link
                   href="/soporte"

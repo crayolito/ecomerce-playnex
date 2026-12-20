@@ -122,7 +122,7 @@ test("AC-UI-1/2: botón único accesible con estado pending", () => {
   assert.match(googleButton, /if \(pending\) return;/);
   for (const form of [loginForm, registerForm]) {
     assert.match(form, /<GoogleAuthButton \/>/);
-    assert.match(form, /¿Te registraste con Google\? Usá el botón «Continuar con Google»\./);
+    assert.match(form, /¿Te registraste con Google\? Usa el botón «Continuar con Google»\./);
   }
 });
 

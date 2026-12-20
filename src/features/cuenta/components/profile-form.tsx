@@ -49,7 +49,7 @@ export function ProfileForm({ initialFullName, initialPhone }: ProfileFormProps)
       router.refresh();
     } catch {
       setStatus("error");
-      setErrorMessage("No pudimos guardar los cambios. Revisá tu conexión.");
+      setErrorMessage("No pudimos guardar los cambios. Revisa tu conexión.");
     } finally {
       setPending(false);
     }

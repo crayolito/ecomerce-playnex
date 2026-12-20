@@ -36,12 +36,12 @@ export function RepurchaseButton({ token }: { token: string }) {
           | null;
         const code = typeof body?.code === "string" ? body.code : "UNKNOWN_ERROR";
         const copy = checkoutErrorCopy(code);
-        setNotice(`${copy.title}. ${copy.action ?? "Probá de nuevo en unos segundos."}`);
+        setNotice(`${copy.title}. ${copy.action ?? "Prueba de nuevo en unos segundos."}`);
         return;
       }
       const parsed = parseRepurchaseResponse(await response.json().catch(() => null));
       if (!parsed) {
-        setNotice("No pudimos cargar los productos del pedido. Probá de nuevo.");
+        setNotice("No pudimos cargar los productos del pedido. Prueba de nuevo.");
         return;
       }
       const { addedCount } = addRepurchaseLines(cart ?? emptyCart(), parsed.lines);
@@ -59,13 +59,13 @@ export function RepurchaseButton({ token }: { token: string }) {
       }
       if (parsed.lines.length === 0 || parsed.skippedCount > 0) {
         setNotice(
-          "Los productos de este pedido ya no están disponibles. Revisá el catálogo.",
+          "Los productos de este pedido ya no están disponibles. Revisa el catálogo.",
         );
         return;
       }
-      setNotice("No se pudieron agregar los productos. Probá de nuevo.");
+      setNotice("No se pudieron agregar los productos. Prueba de nuevo.");
     } catch {
-      setNotice("No pudimos volver a comprar. Revisá tu conexión y probá de nuevo.");
+      setNotice("No pudimos volver a comprar. Revisa tu conexión y prueba de nuevo.");
     } finally {
       setLoading(false);
     }

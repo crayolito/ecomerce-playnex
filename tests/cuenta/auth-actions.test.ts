@@ -452,7 +452,7 @@ test("teléfono UI: select muestra dialCode y no hay span duplicado; form antepo
   assert.match(form, /\$\{dialCode\}\$\{national\}/);
   assert.match(form, /onCountryChange=\{/);
   assert.match(form, /router\.replace\(result\.redirectTo\)/);
-  assert.equal(form.includes("Revisá tu correo"), false);
+  assert.equal(form.includes("Revisa tu correo"), false);
 });
 
 test("AC-A3/R14: ni las actions ni los forms parsean x-forwarded-for", () => {

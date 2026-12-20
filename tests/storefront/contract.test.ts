@@ -51,7 +51,7 @@ test("invitado sin guestEmail ⇒ error inline; con email o con sesión ⇒ ok",
     currency: "BOB",
     methodCode: "qr_bob",
   });
-  assert.equal(guestEmailFieldError(parsed, true), "Ingresá un correo para comprar como invitado");
+  assert.equal(guestEmailFieldError(parsed, true), "Ingresa un correo para comprar como invitado");
   assert.equal(guestEmailFieldError({ ...parsed, guestEmail: "a@b.co" }, true), null);
   assert.equal(guestEmailFieldError(parsed, false), null);
 });

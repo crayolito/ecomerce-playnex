@@ -2,7 +2,7 @@
 
 Objetivo: rediseño visual COMPLETO de la tienda cliente (no admin) para que se vea viva, propia y premium y NO hecha por IA, sin cambiar la paleta ni la fuente Sora. Incluye Parte 0 (pendientes), Parte 1 (datos QA), Parte 2 (forma de cards), Parte A (dirección de arte), Parte B (base de primitivos) y Parte C (pantallas). Solo QA local (`playnexstore_qa`, Docker) y Cloudinary del dev; NUNCA producción. Branch: `feat/ui-rediseno-storefront`. Runner: `npm run test:storefront`, `npm run test:paginas`, `npm run test:checkout`, `npm run test:cuenta`, `npm run test:catalogo`, `npm run test:admin-suite`, `npm run test:unit`.
 
-Paths: src/app/globals.css, src/app/layout.tsx, src/app/(shop)/**, src/app/(auth)/**, src/app/(cuenta)/**, src/features/shop-home/**, src/features/category-listing/**, src/features/product-detail/**, src/features/cart-view/**, src/features/checkout/**, src/features/auth-pages/**, src/features/support/**, src/features/account/**, src/features/cuenta/**, src/features/vemper/**, src/components/**, src/lib/currency/**, specs/_done/foundation-scaffold/design.md, docs/diseno/**, docs/auditoria-ui/**, odd/tasks/**
+Paths: src/app/globals.css, src/app/layout.tsx, src/app/(shop)/**, src/app/(auth)/**, src/app/(cuenta)/**, src/features/shop-home/**, src/features/category-listing/**, src/features/product-detail/**, src/features/cart-view/**, src/features/checkout/**, src/features/auth-pages/**, src/features/support/**, src/features/account/**, src/features/cuenta/**, src/features/chat/**, src/features/vemper/**, src/components/**, src/lib/**, specs/_done/foundation-scaffold/design.md, docs/diseno/**, docs/auditoria-ui/**, odd/tasks/**, data/auth-pages.ts, data/home-editable.ts, data/order-confirmation.ts, data/product-detail.ts, data/shop-home.ts, data/status-modal.ts, data/support.ts, tests/acceso/**, tests/admin/**, tests/catalogo/**, tests/checkout/**, tests/cuenta/**, tests/home-editable/**, tests/lib/**, tests/pagos/**, tests/storefront/**, tests/theme/**
 Estado: abierta
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-20 sha256:a8c2649ac813 (sellado por agente; dev dijo: "OBJETIVO: rediseño visual COMPLETO de la tienda (no admin) para que se vea viva, propia y premium, y NO hecha por IA, SIN cambiar ningún color de la paleta ni la fuente Sora.")
@@ -33,10 +33,10 @@ Aprobado por dev: 2026-12-20 sha256:a8c2649ac813 (sellado por agente; dev dijo: 
 
 ## Tasks
 
-- [x] T0 — S0.1 — inline — precio único es-BO (money.ts, formatBs/formatBobAmount, tests)
+- [x] T0 — S0.1 — inline — precio único es-BO (money.ts, formatBs/formatBobAmount, tests) — commit `4048479`
 - [ ] T0b — S0.2 — inline — merge ya ejecutado (`f1dd5e5`, push `1660f50`)
-- [ ] T1 — S0.3 — inline — pipeline Vemper en QA: reescritura https, content-type, sin nombres de proveedor, idempotencia, no pisa portada admin, URLs limpias
-- [ ] T2 — S0.4, S0.5 — inline — extractos saneados y voz única (tú / Centro de ayuda)
+- [x] T1 — S0.3 — inline — pipeline Vemper en QA: reescritura https, content-type, sin nombres de proveedor, idempotencia, no pisa portada admin, URLs limpias — commit `62037d6` (fix firma Cloudinary) + corrida real QA
+- [x] T2 — S0.4, S0.5 — inline — extractos saneados (`plainExcerpt` en `plain-text.ts` usado por catálogo y home) y voz única en tú (`Home Center` → `Centro de ayuda` ya estaba en español)
 - [ ] T3 — S1 — inline — datos QA (~24 con imagen + 2 ZonaMovie sin imagen + 3 métodos), archivo de cambios y script de reversión
 - [ ] T4 — S2 — inline — medición de ratios square/rectangular y decisión de forma justificada
 - [ ] T5 — S3 — inline — `docs/diseno/direccion-de-arte.md` + actualización `design.md`
@@ -57,3 +57,37 @@ Aprobado por dev: 2026-12-20 sha256:a8c2649ac813 (sellado por agente; dev dijo: 
 
 - L1 (2026-12-20): Pedido original del dev verbatim (ver mensaje de la conversación, registrado en S0.1–S16). Autoriza escribir en BD QA (`playnexstore_qa`) y Cloudinary del dev; NUNCA producción. Sin merge a `main` al cerrar.
 - L2 (2026-12-20): S0.2 ejecutado: `feat/ui-bloqueos-fase1` mergeada a `main` (`f1dd5e5`) y pusheada (`1660f50`). Verificación SDD 27/27 gates exit 0 con recibo árbol `c8dafacad4bcbde737e1e953fea8843acf8691e1`; dos fallos de test-infra preexistentes ajenos al merge (documentados en `odd/tasks/ui-bloqueos-fase1.md` L10) resueltos con DB aislada `playnex_redesign_iso3_test` + baseline.
+- L3 (2026-12-20) T0 (S0.1) hecho: `formatCents`/`formatMoney` en `src/lib/currency/money.ts` ahora formatean es-BO (BOB → `Bs 39,50` / `Bs 1.250,00`, USD → `USD 39,50`); `formatBs` y `formatBobAmount` delegan al único formateador; tests y samples de email actualizados. RED observado en `tests/storefront/money.test.ts` antes de tocar `money.ts` (esperaba `Bs 25,50`, devolvía `BOB 25.50`), GREEN después. Suites `test:storefront` (191 pass), `test:home-editable` (100), `test:cuenta` (92), `test:catalogo` (114), `test:email` (121) en verde. Commit `4048479`.
+  === RECIBO SDD ===
+  tree 95c7fa5a3f00
+  head 1660f50f2b1a
+  schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+  typecheck: exit 0 · npm run typecheck
+  lint: exit 0 · npm run lint
+  arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+  unit: exit 0 · npm run test:unit
+  sdd-self-test: exit 0 · node .cursor/scripts/sdd/kit-self-test.mjs
+  build: exit 0 · npm run build
+  test:pg-db-integration: exit 0
+  test:cuenta: exit 0 · npm run test:cuenta
+  test:email: exit 0 · npm run test:email
+  test:theme: exit 0 · npm run test:theme
+  test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+  test:pg: exit 0 · npm run test:pg
+  test:entrega: exit 0
+  test:pagos: exit 0
+  test:antifraude: exit 0
+  test:admin: exit 0
+  test:storefront: exit 0
+  test:checkout: exit 0
+  test:acceso: exit 0
+  test:ops: exit 0
+  test:paginas: exit 0
+  test:home-editable: exit 0
+  test:migrations: exit 0
+  test:catalogo: exit 0
+  test:pg-isolation: exit 0
+  ==================
+  Entorno: `PLAYNEX_TEST_DB=playnex_rediseno_test` (BD aislada) y `NEXT_PUBLIC_APP_URL=https://playnexstore.com`.
+- L4 (2026-12-20) T1 (S0.3) hecho: causa raíz de los 401 de Cloudinary en ingestión — `src/lib/cloudinary/sign-upload.ts` firmaba con HMAC-SHA1 y además metía `max_file_size` en el string a firmar (Cloudinary exige `SHA1(toSign + api_secret)` y no firma `max_file_size`). Corregido y tests actualizados (`tests/paginas/sign-upload.test.ts`, `tests/admin/sign-upload-payments.test.ts`); commit `62037d6`. Corrida real del pipeline (`provider-image-ingestion.ts`) contra `playnexstore_qa` con Cloudinary del dev: 691 candidatos procesados, 2 fallos genuinos registrados (`IMAGE_TYPE_NOT_ALLOWED` en un `/raw/upload/` que no es imagen) sin romper el resto; 0 URLs con dmhggj0za/dc629i0tc/bamboo-assets/giftango/vemper en `product_images` ni `provider_variants.image_public_id`; `public_id` = `playnexstore/products/provider-<sha256>`; idempotente por hash; `is_cover` del admin intacto (0 covers pisadas); URLs renderizadas usan cloud `q8rlmiq8` + `provider-<hash>`.
+- L5 (2026-12-20) T2 (S0.4, S0.5) hecho: extractos — nuevo `plainExcerpt` en `src/lib/html/plain-text.ts` (quita tags/entidades/scripts, colapsa whitespace, trunca por code points con `…`) con test RED→GREEN `tests/lib/plain-excerpt.test.ts`; usado por `category-listing/lib/catalog-queries.ts` y `shop-home/data/promo-products.ts`. Voz — voseo convertido a tuteo en todas las cadenas de tienda (data, checkout, cuenta, auth, producto, catálogo, home, soporte, chat, emails, errores); admin queda fuera. Tests de copy actualizados. Suites: storefront 191, paginas 169, cuenta 92, catalogo 114, email 124, home-editable 100, acceso 136, checkout 183, todos exit 0; typecheck y lint exit 0.

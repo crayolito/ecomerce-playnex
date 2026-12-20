@@ -490,7 +490,7 @@ export function StoreHeader({
                     className="px-3 py-2 text-sm text-muted"
                     role="alert"
                   >
-                    No se pudo buscar. Probá de nuevo.
+                    No se pudo buscar. Prueba de nuevo.
                   </p>
                 ) : suggestions.length > 0 ? (
                   <ul aria-label="Sugerencias de productos">

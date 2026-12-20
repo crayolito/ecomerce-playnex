@@ -25,8 +25,8 @@ export function CategoryEmptyState({
       </p>
       <p className="mt-2 max-w-md text-sm text-muted">
         {isCategoryEmpty
-          ? "Volvé más tarde o explorá otra categoría desde el menú."
-          : "Ajustá el rango de precio, la plataforma o restablecé los filtros."}
+          ? "Vuelve más tarde o explora otra categoría desde el menú."
+          : "Ajusta el rango de precio, la plataforma o restablece los filtros."}
       </p>
       {!isCategoryEmpty && onClearFilters ? (
         <button

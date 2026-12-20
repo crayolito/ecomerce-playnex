@@ -28,14 +28,14 @@ export const authPagesMocks: AuthPagesMocks = {
       iconId: "instant_topup",
       title: "Recarga instantánea",
       subtitle:
-        "Confirmás el pago y el código o saldo llega al instante a tu cuenta o correo.",
+        "Confirmas el pago y el código o saldo llega al instante a tu cuenta o correo.",
     },
     {
       id: "slide-history",
       iconId: "history",
       title: "Historial siempre a mano",
       subtitle:
-        "Revisá pedidos anteriores y recomprá lo que ya usás, sin empezar de cero.",
+        "Revisa pedidos anteriores y recompra lo que ya usas, sin empezar de cero.",
     },
   ],
   countries: [

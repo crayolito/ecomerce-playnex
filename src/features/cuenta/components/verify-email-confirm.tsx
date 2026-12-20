@@ -28,7 +28,7 @@ export function VerifyEmailConfirm({ token }: { token: string | null }) {
         setState("error");
         setErrorMessage(
           problem.code === "TOKEN_INVALID"
-            ? "El enlace es inválido o ya venció. Pedí uno nuevo desde tu cuenta."
+            ? "El enlace es inválido o ya venció. Pide uno nuevo desde tu cuenta."
             : problem.detail ?? "No pudimos verificar tu correo.",
         );
         return;
@@ -36,14 +36,14 @@ export function VerifyEmailConfirm({ token }: { token: string | null }) {
       setState("done");
     } catch {
       setState("error");
-      setErrorMessage("No pudimos verificar tu correo. Revisá tu conexión.");
+      setErrorMessage("No pudimos verificar tu correo. Revisa tu conexión.");
     }
   }
 
   if (!token) {
     return (
       <p role="alert" className="text-sm text-danger">
-        Falta el enlace de verificación. Abrí el correo que te enviamos.
+        Falta el enlace de verificación. Abre el correo que te enviamos.
       </p>
     );
   }

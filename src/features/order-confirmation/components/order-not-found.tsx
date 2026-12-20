@@ -10,8 +10,8 @@ export function OrderNotFound() {
     >
       <h1 className="text-xl font-semibold text-text">Pedido no encontrado</h1>
       <p className="text-sm leading-relaxed text-muted">
-        No encontramos un pedido con ese identificador. Revisá el enlace o
-        volvé a Mis compras.
+        No encontramos un pedido con ese identificador. Revisa el enlace o
+        vuelve a Mis compras.
       </p>
       <Link
         href="/cuenta/ordenes"

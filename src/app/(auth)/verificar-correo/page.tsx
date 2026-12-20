@@ -23,7 +23,7 @@ export default function VerificarCorreoPage({ searchParams }: VerificarCorreoPag
             Verificar correo
           </h1>
           <p className="text-sm text-muted">
-            Confirmá que este correo es tuyo para vincular tus compras de
+            Confirma que este correo es tuyo para vincular tus compras de
             invitado.
           </p>
         </div>

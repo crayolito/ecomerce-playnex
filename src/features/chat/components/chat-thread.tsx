@@ -52,13 +52,13 @@ function sendErrorMessage(code: string | undefined): string {
     case "CHAT_CONVERSATION_CLOSED":
       return "La solicitud está cerrada: el hilo es solo lectura.";
     case "CHAT_RATE_LIMITED":
-      return "Demasiados mensajes seguidos. Esperá unos instantes.";
+      return "Demasiados mensajes seguidos. Espera unos instantes.";
     case "CHAT_NOT_PARTICIPANT":
-      return "No tenés permiso para escribir en este hilo.";
+      return "No tienes permiso para escribir en este hilo.";
     case "VALIDATION_FAILED":
       return "El mensaje debe tener entre 1 y 4000 caracteres, sin HTML.";
     default:
-      return "No pudimos enviar el mensaje. Revisá tu conexión.";
+      return "No pudimos enviar el mensaje. Revisa tu conexión.";
   }
 }
 
@@ -334,7 +334,7 @@ export function ChatThread({
             onChange={(event) => setDraft(event.target.value)}
             maxLength={MESSAGE_MAX_LENGTH}
             rows={2}
-            placeholder="Escribí tu mensaje…"
+            placeholder="Escribe tu mensaje…"
             className="min-h-16 w-full resize-y rounded-lg border border-surface bg-bg px-3 py-2 text-base text-text placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action sm:text-sm"
           />
           <button

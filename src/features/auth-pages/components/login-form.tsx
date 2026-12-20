@@ -152,7 +152,7 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
               Iniciar sesión
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-muted">
-              Entrá a tu cuenta de PlayNexStore para seguir comprando y ver tu
+              Entra a tu cuenta de PlayNexStore para seguir comprando y ver tu
               historial.
             </p>
           </div>
@@ -243,7 +243,7 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
               errorId={passwordErrorId}
             />
             <p className="text-xs text-muted">
-              ¿Te registraste con Google? Usá el botón «Continuar con Google».
+              ¿Te registraste con Google? Usa el botón «Continuar con Google».
             </p>
             {passwordFieldError ? (
               <p
@@ -264,7 +264,7 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
               resetKey={turnstileResetKey}
               showError={serverCaptchaError !== null}
               errorId="login-captcha-error"
-              description="Completá el captcha para entrar."
+              description="Completa el captcha para entrar."
             />
           ) : null}
 
@@ -277,7 +277,7 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
             >
               {actionError
                 ? authActionMessage(actionError.error.code)
-                : "No pudimos iniciar sesión. Revisá tus datos e intentá de nuevo."}
+                : "No pudimos iniciar sesión. Revisa tus datos e intenta de nuevo."}
             </p>
           ) : null}
 
@@ -303,7 +303,7 @@ export function LoginForm({ preview, nextPath, turnstileSiteKey = null }: LoginF
         </form>
 
         <p className="mt-6 text-center text-sm text-muted">
-          ¿No tenés cuenta?{" "}
+          ¿No tienes cuenta?{" "}
           <Link
             href="/register"
             className="inline-flex min-h-11 items-center font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"

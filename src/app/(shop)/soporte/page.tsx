@@ -24,7 +24,7 @@ export default async function SupportPage() {
       tag: "Respuesta inmediata",
       title: "WhatsApp",
       description:
-        "Escribinos y te respondemos por el canal que ya usás todos los días.",
+        "Escríbenos y te respondemos por el canal que ya usas todos los días.",
       buttonLabel: "Escribir por WhatsApp",
       variant: "external-link",
       href: whatsappHref,
@@ -36,7 +36,7 @@ export default async function SupportPage() {
       icon: "mail",
       tag: "Correo",
       title: "Correo",
-      description: "Escribinos y te respondemos a la brevedad.",
+      description: "Escríbenos y te respondemos a la brevedad.",
       buttonLabel: "Escribir por correo",
       variant: "external-link",
       href: emailHref,

@@ -21,7 +21,7 @@ export function TurnstileSlot({
   resetKey,
   showError,
   errorId,
-  description = "Completá el captcha para continuar.",
+  description = "Completa el captcha para continuar.",
 }: TurnstileSlotProps) {
   return (
     <div data-testid="turnstile-slot" className="rounded-lg border border-surface p-3">
@@ -39,7 +39,7 @@ export function TurnstileSlot({
       </div>
       {showError ? (
         <p id={errorId} role="alert" className="mt-1 text-xs text-danger">
-          Completá la verificación anti-bot.
+          Completa la verificación anti-bot.
         </p>
       ) : null}
     </div>

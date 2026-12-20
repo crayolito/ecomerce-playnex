@@ -142,7 +142,7 @@ test("preview válida: HTML con muestras, sin scripts y con bloque de sistema", 
 test("un error del renderer no produce HTML (la vista no arma srcDoc)", () => {
   const result = buildTemplatePreview({
     eventId: "cuenta.email_verify",
-    subject: "Verificá tu email",
+    subject: "Verifica tu email",
     bodyText: "Hola {{orderCode}}",
     appUrl: "https://playnexstore.com",
     year: 2026,

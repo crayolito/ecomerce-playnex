@@ -36,14 +36,14 @@ type QrPaymentViewProps = {
 };
 
 const INSTRUCTIONS = [
-  "Abrí la app de tu banco o billetera.",
+  "Abre la app de tu banco o billetera.",
   "Buscá la opción «Pagar con QR» o «Transferir».",
-  "Usá el código de pago que aparece en esta pantalla.",
+  "Usa el código de pago que aparece en esta pantalla.",
   "Un administrador confirmará tu pago y verás el cambio en el detalle del pedido.",
 ] as const;
 
 const FIXED_QR_INSTRUCTIONS = [
-  "Abrí la app de Binance o una billetera compatible con QR.",
+  "Abre la app de Binance o una billetera compatible con QR.",
   "Escaneá el código QR que aparece en esta pantalla.",
   "Transferí el monto exacto que se indica en el detalle del pago.",
   "Un administrador confirmará tu pago y verás el cambio en el detalle del pedido.",
@@ -109,9 +109,9 @@ export function QrPaymentView({
   const remainingSeconds =
     nowMs === null ? null : computeRemainingSeconds(expiresAt, nowMs);
   const expiryMessage = orderExpired
-    ? "El pedido venció. Podés volver a comprar los productos."
+    ? "El pedido venció. Puedes volver a comprar los productos."
     : expired
-      ? "El tiempo para pagar venció. Podés iniciar un pago nuevo."
+      ? "El tiempo para pagar venció. Puedes iniciar un pago nuevo."
       : null;
 
   async function retryPayment() {

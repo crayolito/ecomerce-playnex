@@ -93,7 +93,7 @@ export function OrderRecoverClient({
           Recuperar mis pedidos
         </h1>
         <p className="text-sm leading-relaxed text-muted">
-          Ingresá el correo con el que compraste y te mostramos tus últimos pedidos.
+          Ingresa el correo con el que compraste y te mostramos tus últimos pedidos.
         </p>
       </header>
 
@@ -139,7 +139,7 @@ export function OrderRecoverClient({
           <h2 className="text-base font-semibold text-text">Pedidos encontrados</h2>
           {orders.length === 0 ? (
             <p className="rounded-xl border border-surface bg-surface px-4 py-3 text-sm text-muted">
-              No encontramos pedidos para ese correo. Revisá el email usado en la compra.
+              No encontramos pedidos para ese correo. Revisa el email usado en la compra.
             </p>
           ) : (
             <ul className="flex flex-col gap-2">
@@ -160,7 +160,7 @@ export function OrderRecoverClient({
             </ul>
           )}
           <p className="text-xs text-muted">
-            Para abrir un pedido usá el enlace que te enviamos al correo al comprar.
+            Para abrir un pedido usa el enlace que te enviamos al correo al comprar.
           </p>
         </section>
       ) : null}

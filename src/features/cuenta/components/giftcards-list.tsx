@@ -83,8 +83,8 @@ function GiftcardCard({ giftcard }: { giftcard: AccountGiftcardDTO }) {
       {state.status === "error" ? (
         <p role="alert" className="mt-2 text-sm text-action-text">
           {state.reason === "session"
-            ? "Tu sesión venció. Volvé a iniciar sesión."
-            : "No pudimos abrir el contenido. Probá de nuevo en unos minutos."}
+            ? "Tu sesión venció. Vuelve a iniciar sesión."
+            : "No pudimos abrir el contenido. Prueba de nuevo en unos minutos."}
         </p>
       ) : null}
 

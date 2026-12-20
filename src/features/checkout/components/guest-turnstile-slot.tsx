@@ -24,7 +24,7 @@ export function GuestTurnstileSlot({
     >
       <p className="text-sm font-semibold text-text">Verificación anti-bot</p>
       <p className="mt-1 text-xs text-muted">
-        Completá el captcha para crear el pedido como invitado.
+        Completa el captcha para crear el pedido como invitado.
       </p>
       <div className="mt-3">
         <TurnstileWidget

@@ -11,8 +11,8 @@ export const supportMocks: SupportMocks = {
     titleAccentWord: "ayuda?",
     titleAfter: "",
     subtitle:
-      "Elegí el canal que te quede más cómodo. Te orientamos con pedidos, códigos y dudas de la tienda.",
-    trustTitle: "Comprá con tranquilidad",
+      "Elige el canal que te quede más cómodo. Te orientamos con pedidos, códigos y dudas de la tienda.",
+    trustTitle: "Compra con tranquilidad",
     trustSubtitle:
       "Protección en el pago, entrega digital ágil y alguien al otro lado cuando algo falla.",
   },
@@ -28,12 +28,12 @@ export const supportMocks: SupportMocks = {
       id: "trust-fast",
       title: "Entregas digitales rápidas",
       description:
-        "Recibís el producto en minutos cuando el stock y el pago están OK.",
+        "Recibes el producto en minutos cuando el stock y el pago están OK.",
       icon: "stream",
     },
     {
       id: "trust-support",
-      title: "Soporte cuando lo necesitás",
+      title: "Soporte cuando lo necesitas",
       description:
         "Canales oficiales listos para destrabar un código o una recarga.",
       icon: "phone",

@@ -611,7 +611,7 @@ export const shopHomeMocks: ShopHomeMocks = {
       id: "feat-qr",
       title: "Pago QR local",
       description:
-        "Pagá con métodos locales visibles en tienda, sin pasos confusos.",
+        "Paga con métodos locales visibles en tienda, sin pasos confusos.",
       icon: "wallet",
     },
     {

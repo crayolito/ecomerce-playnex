@@ -63,8 +63,8 @@ const ORDER_SYSTEM: OrderEmailSystemBlock = {
 function verifyInput(overrides: Partial<RenderInput> = {}): RenderInput {
   return {
     eventId: "cuenta.email_verify",
-    subject: "Verificá tu email",
-    bodyText: "Hola {{fullName}},\n\nVerificá tu email acá:\n{{verifyUrl}}",
+    subject: "Verifica tu email",
+    bodyText: "Hola {{fullName}},\n\nVerifica tu email acá:\n{{verifyUrl}}",
     variables: VERIFY_VARIABLES,
     context: CONTEXT,
     ...overrides,
@@ -208,11 +208,11 @@ test("AC-EM-07: HTML con doctype, lang, shell, logo con alt, links con rel y foo
   assert.ok(html.includes(`© ${CONTEXT.year} PlayNexStore`));
   assert.ok(
     html.includes(
-      "Recibís este correo porque hiciste una compra o una acción en PlayNexStore.",
+      "Recibes este correo porque hiciste una compra o una acción en PlayNexStore.",
     ),
   );
 
-  assert.equal(subject, "Verificá tu email");
+  assert.equal(subject, "Verifica tu email");
   assert.ok(!text.includes("<p"));
   assert.ok(!text.includes("<a "));
   assert.ok(text.includes(VERIFY_VARIABLES.verifyUrl));

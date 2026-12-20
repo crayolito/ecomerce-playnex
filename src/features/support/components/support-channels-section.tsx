@@ -23,7 +23,7 @@ export function SupportChannelsSection({
             Estamos habilitando los canales de atención
           </p>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted">
-            Mientras terminamos de configurar WhatsApp y correo, podés revisar
+            Mientras terminamos de configurar WhatsApp y correo, puedes revisar
             tus pedidos o abrir un reclamo desde la orden correspondiente.
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">

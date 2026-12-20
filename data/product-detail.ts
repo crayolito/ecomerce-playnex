@@ -64,9 +64,9 @@ function thinProduct(input: {
     tileAlt: input.tileAlt,
     description:
       input.description ??
-      `${input.name} es un producto digital de la categoría ${input.category}. Elegí la variante que necesitás, completá los datos de entrega y continuá al siguiente paso. Entrega inmediata al correo o ID indicado una vez confirmado el pedido.`,
+      `${input.name} es un producto digital de la categoría ${input.category}. Elige la variante que necesitas, completa los datos de entrega y continúa al siguiente paso. Entrega inmediata al correo o ID indicado una vez confirmado el pedido.`,
     howItWorks:
-      "1) Seleccioná la variante. 2) Completá los campos requeridos. 3) Continuá al pedido (mock). Las instrucciones de canje llegan al dato de contacto indicado.",
+      "1) Selecciona la variante. 2) Completa los campos requeridos. 3) Continúa al pedido (mock). Las instrucciones de canje llegan al dato de contacto indicado.",
     terms:
       "Producto digital de mock PlayNexStore. No reembolsable una vez entregado. El comprador es responsable de los datos cargados. Copy genérico; sin marcas de terceros.",
     serviceFeeCentavos: 50,
@@ -97,9 +97,9 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-gift.svg",
       tileAlt: "Ícono de gift card digital",
       description:
-        "Código digital genérico para tiendas online y entretenimiento. Elegí la denominación que necesitás y indicá el correo donde querés recibir el código. La entrega es automática una vez confirmado el pedido. Ideal para regalar o recargar saldo sin pasos extra.",
+        "Código digital genérico para tiendas online y entretenimiento. Elige la denominación que necesitas y indica el correo donde quieres recibir el código. La entrega es automática una vez confirmado el pedido. Ideal para regalar o recargar saldo sin pasos extra.",
       howItWorks:
-        "1) Seleccioná la denominación. 2) Completá correo e ID si aplica. 3) Continuá al pedido (mock). El código llega al correo indicado una vez confirmado.",
+        "1) Selecciona la denominación. 2) Completa correo e ID si aplica. 3) Continúa al pedido (mock). El código llega al correo indicado una vez confirmado.",
       terms:
         "Producto digital no reembolsable una vez entregado el código. El comprador es responsable de la dirección de correo. PlayNexStore no se asocia a marcas de terceros; el mock usa denominaciones genéricas del mismo producto.",
       serviceFeeCentavos: 50,
@@ -180,9 +180,9 @@ export const productDetailMocks: ProductDetailMocks = {
       tileSrc: "/placeholders/product-stream.svg",
       tileAlt: "Ícono de suscripción streaming",
       description:
-        "Acceso digital a un plan de contenido bajo demanda. Elegí la duración del plan e indicá el correo de la cuenta a activar. Recibís las instrucciones de canje por email. Sin trucos: el mock muestra el flujo completo de selección hasta continuar.",
+        "Acceso digital a un plan de contenido bajo demanda. Elige la duración del plan e indica el correo de la cuenta a activar. Recibes las instrucciones de canje por email. Sin trucos: el mock muestra el flujo completo de selección hasta continuar.",
       howItWorks:
-        "1) Seleccioná el plan. 2) Indicá el correo de la cuenta. 3) Continuá al pedido (mock). Las instrucciones llegan al correo indicado.",
+        "1) Selecciona el plan. 2) Indica el correo de la cuenta. 3) Continúa al pedido (mock). Las instrucciones llegan al correo indicado.",
       terms:
         "Producto digital sujeto a los términos del proveedor de contenido. PlayNexStore usa copy genérico; no representa marcas de terceros.",
       serviceFeeCentavos: 50,

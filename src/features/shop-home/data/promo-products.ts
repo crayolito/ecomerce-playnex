@@ -1,6 +1,7 @@
 import "server-only";
 import type { Queryable } from "../../../lib/db/queryable";
 import { resolveCover, type CoverRow } from "../../category-listing/lib/cover-url";
+import { plainExcerpt } from "../../../lib/html/plain-text";
 import type { ResolvedPromoProduct } from "./home-view-types";
 
 const CARD_IMAGE_FALLBACK_SIZE = { width: 640, height: 480 };
@@ -18,11 +19,7 @@ type PromoProductRow = CoverRow & {
 };
 
 function excerpt(text: string | null): string | null {
-  const trimmed = text?.trim();
-  if (!trimmed) return null;
-  return trimmed.length > DESCRIPTION_EXCERPT_CHARS
-    ? `${trimmed.slice(0, DESCRIPTION_EXCERPT_CHARS).trimEnd()}…`
-    : trimmed;
+  return plainExcerpt(text, DESCRIPTION_EXCERPT_CHARS);
 }
 
 function toProduct(

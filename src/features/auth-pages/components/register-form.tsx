@@ -190,7 +190,7 @@ export function RegisterForm({
               Registrarse
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-muted">
-              Creá tu cuenta en PlayNexStore para comprar más rápido y guardar
+              Crea tu cuenta en PlayNexStore para comprar más rápido y guardar
               tu historial.
             </p>
           </div>
@@ -342,12 +342,12 @@ export function RegisterForm({
               onBlur={() =>
                 setTouched((current) => ({ ...current, password: true }))
               }
-              placeholder="Creá una contraseña"
+              placeholder="Crea una contraseña"
               showError={passwordFieldError}
               errorId={passwordErrorId}
             />
             <p className="text-xs text-muted">
-              ¿Te registraste con Google? Usá el botón «Continuar con Google».
+              ¿Te registraste con Google? Usa el botón «Continuar con Google».
             </p>
             {passwordFieldError ? (
               <p
@@ -367,7 +367,7 @@ export function RegisterForm({
             resetKey={turnstileResetKey}
             showError={serverCaptchaError !== null}
             errorId="register-captcha-error"
-            description="Completá el captcha para crear tu cuenta."
+            description="Completa el captcha para crear tu cuenta."
           />
 
           {showSubmitError ? (
@@ -379,7 +379,7 @@ export function RegisterForm({
             >
               {actionError
                 ? authActionMessage(actionError.error.code)
-                : "No pudimos crear la cuenta. Revisá los datos e intentá de nuevo."}
+                : "No pudimos crear la cuenta. Revisa los datos e intenta de nuevo."}
             </p>
           ) : null}
 
@@ -405,12 +405,12 @@ export function RegisterForm({
         </form>
 
         <p className="mt-6 text-center text-sm text-muted">
-          ¿Ya tenés cuenta?{" "}
+          ¿Ya tienes cuenta?{" "}
           <Link
             href="/login"
             className="inline-flex min-h-11 items-center font-medium text-action-text transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
           >
-            Iniciá sesión
+            Inicia sesión
           </Link>
         </p>
 

@@ -56,7 +56,7 @@ export function AccountWallet({ user, wallet }: AccountWalletProps) {
   function handleRecharge() {
     const amount = resolveRechargeCentavos();
     if (amount === null || amount <= 0) {
-      toast.error("Elegí un monto o escribí uno válido");
+      toast.error("Elige un monto o escribe uno válido");
       return;
     }
 
@@ -74,7 +74,7 @@ export function AccountWallet({ user, wallet }: AccountWalletProps) {
           Mi Billetera
         </h1>
         <p className="max-w-xl text-sm text-muted sm:text-base">
-          Consultá tu saldo y simulá una recarga (mock).
+          Consulta tu saldo y simulá una recarga (mock).
         </p>
       </header>
 

@@ -42,10 +42,10 @@ export function VerifyEmailBanner({ email }: VerifyEmailBannerProps) {
       className="rounded-xl border border-action/60 bg-surface p-4"
     >
       <p className="text-sm font-semibold text-text">
-        Verificá tu correo para vincular tus compras de invitado
+        Verifica tu correo para vincular tus compras de invitado
       </p>
       <p className="mt-1 text-sm text-muted">
-        Te enviamos un enlace a {email}. Podés pedir uno nuevo si venció.
+        Te enviamos un enlace a {email}. Puedes pedir uno nuevo si venció.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button
@@ -63,7 +63,7 @@ export function VerifyEmailBanner({ email }: VerifyEmailBannerProps) {
         ) : null}
         {state === "error" ? (
           <p role="alert" className="text-sm text-danger">
-            No pudimos enviar el enlace. Probá de nuevo en unos minutos.
+            No pudimos enviar el enlace. Prueba de nuevo en unos minutos.
           </p>
         ) : null}
       </div>

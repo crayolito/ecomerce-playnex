@@ -19,12 +19,12 @@ export function priceErrorCopy(code: string | null | undefined): string {
 }
 
 const CATALOG_COPY: Record<string, string> = {
-  CATALOG_UNAVAILABLE: "No pudimos cargar el catálogo. Probá de nuevo en unos minutos.",
+  CATALOG_UNAVAILABLE: "No pudimos cargar el catálogo. Prueba de nuevo en unos minutos.",
   PRODUCT_NOT_FOUND: "Este producto no está disponible.",
   CATEGORY_NOT_FOUND: "Esta categoría no está disponible.",
 };
 
-const CATALOG_COPY_FALLBACK = "No pudimos cargar el catálogo. Probá de nuevo en unos minutos.";
+const CATALOG_COPY_FALLBACK = "No pudimos cargar el catálogo. Prueba de nuevo en unos minutos.";
 
 export function catalogErrorCopy(code: string | null | undefined): string {
   return (code && CATALOG_COPY[code]) || CATALOG_COPY_FALLBACK;

@@ -145,7 +145,7 @@ export async function CatalogListing({ categorySlug, page, q = null }: CatalogLi
                   No encontramos productos para «{q}»
                 </p>
                 <p className="mt-2 max-w-md text-sm text-muted">
-                  Probá con otro término o mirá todo el catálogo.
+                  Prueba con otro término o mira todo el catálogo.
                 </p>
                 <Link
                   href="/catalogo"

@@ -27,6 +27,32 @@ function decodeEntities(input: string): string {
 }
 
 /**
+ * Convierte HTML crudo (o texto con entidades/tags legacy) a extracto plano.
+ * Devuelve `null` si no queda texto. Trunca por code points y agrega `…` solo
+ * si recortó.
+ */
+export function plainExcerpt(raw: string | null | undefined, maxChars: number): string | null {
+  const limit = Number.isFinite(maxChars) ? Math.max(0, Math.trunc(maxChars)) : 0;
+  const input = raw?.trim();
+  if (!input || limit === 0) return null;
+  const decodedOnce = decodeEntities(input);
+  const withoutScripts = decodedOnce
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ");
+  const withBoundaries = withoutScripts.replace(BLOCK_BOUNDARY_RE, " ");
+  const stripped = sanitizeHtml(withBoundaries, {
+    allowedTags: [],
+    allowedAttributes: {},
+    disallowedTagsMode: "discard",
+  });
+  const plain = decodeEntities(stripped).replace(/[\s\u00a0]+/g, " ").trim();
+  if (plain === "") return null;
+  const chars = Array.from(plain);
+  if (chars.length <= limit) return plain;
+  return `${chars.slice(0, limit).join("").trimEnd()}…`;
+}
+
+/**
  * Convierte HTML ya sanitizado a texto plano (sin DOM), colapsa whitespace,
  * recorta y trunca sin partir pares surrogados.
  */

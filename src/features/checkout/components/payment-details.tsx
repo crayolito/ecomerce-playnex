@@ -56,8 +56,8 @@ export function PaymentDetails({
         className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed text-warning"
       >
         {expired
-          ? "El pago expiró y no se cobró. Reintentá el pago desde el detalle del pedido."
-          : "Pagá el monto exacto mostrado arriba. Un administrador confirmará tu pago."}
+          ? "El pago expiró y no se cobró. Reintenta el pago desde el detalle del pedido."
+          : "Paga el monto exacto mostrado arriba. Un administrador confirmará tu pago."}
       </div>
     </div>
   );

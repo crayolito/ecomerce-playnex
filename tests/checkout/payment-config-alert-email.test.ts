@@ -231,7 +231,7 @@ dbTest("U6.3: job de U4 enviado por runEmailTick al support_email vigente, cuerp
           admin.fullName,
           sentinel.slice(0, 4),
           "https://playnexstore.com/soporte",
-          "Si no reconocés este cambio",
+          "Si no reconoces este cambio",
         ]) {
           assert.ok(mail.text.includes(expected), `texto debe incluir ${expected}`);
           assert.ok(mail.html?.includes(expected), `html debe incluir ${expected}`);

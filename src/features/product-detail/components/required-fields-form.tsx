@@ -20,17 +20,17 @@ type FieldCopy = {
 const KNOWN_FIELDS: Record<string, FieldCopy> = {
   player_id: {
     label: "ID de jugador",
-    help: "Lo encontrás en tu perfil del juego. Ingresá solo números, sin espacios.",
+    help: "Lo encuentras en tu perfil del juego. Ingresa solo números, sin espacios.",
     placeholder: "Ej: 123456789",
     inputMode: "numeric",
     pattern: "[0-9]*",
-    errorRequired: "Ingresá tu ID de jugador.",
+    errorRequired: "Ingresa tu ID de jugador.",
   },
   server: {
     label: "Servidor",
-    help: "Región o servidor donde tenés tu cuenta en el juego.",
+    help: "Región o servidor donde tienes tu cuenta en el juego.",
     placeholder: "Ej: EU, NA o 1234",
-    errorRequired: "Indicá tu servidor.",
+    errorRequired: "Indica tu servidor.",
   },
   server_id: {
     label: "Servidor",
@@ -38,7 +38,7 @@ const KNOWN_FIELDS: Record<string, FieldCopy> = {
     placeholder: "Ej: 1234",
     inputMode: "numeric",
     pattern: "[0-9]*",
-    errorRequired: "Ingresá el identificador de tu servidor.",
+    errorRequired: "Ingresa el identificador de tu servidor.",
   },
 };
 
@@ -71,7 +71,7 @@ export function resolveRequiredFieldCopy(field: RequiredField): FieldCopy {
       (field.placeholder?.trim() || (inputType === "email" ? "nombre@ejemplo.com" : "")),
     inputMode,
     pattern: known?.pattern,
-    errorRequired: known?.errorRequired ?? `Completá el campo ${label}.`,
+    errorRequired: known?.errorRequired ?? `Completa el campo ${label}.`,
   };
 }
 

@@ -18,7 +18,7 @@ export function ErrorFallback({
   error,
   retry,
   title = "Algo salió mal",
-  description = "No pudimos completar la solicitud. Probá de nuevo en unos minutos.",
+  description = "No pudimos completar la solicitud. Prueba de nuevo en unos minutos.",
   testId,
 }: ErrorFallbackProps) {
   const reference = referenceOf(error);

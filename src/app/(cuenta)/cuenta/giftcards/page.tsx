@@ -36,7 +36,7 @@ async function GiftcardsBody() {
       <header className="space-y-1">
         <h1 className="text-2xl font-bold tracking-tight text-text sm:text-3xl">Giftcards</h1>
         <p className="text-sm text-muted">
-          Códigos y claves de lo que ya te entregamos. El contenido se abre solo cuando lo pedís.
+          Códigos y claves de lo que ya te entregamos. El contenido se abre solo cuando lo pides.
         </p>
       </header>
 
