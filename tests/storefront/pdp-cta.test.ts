@@ -15,6 +15,7 @@ import {
   writeStoredCart,
 } from "../../src/features/cart-view/lib/cart-storage.ts";
 import { buildPdpCartLine } from "../../src/features/product-detail/lib/build-pdp-cart-line.ts";
+import type { RequiredField } from "../../data/product-detail.types.ts";
 
 type FakeStorage = {
   getItem(key: string): string | null;
@@ -84,15 +85,60 @@ test("PDP: arma la línea con variante, campos requeridos y precio de display", 
   );
 });
 
-test("PDP: campos vacíos no viajan en inputData (clave del carrito estable)", () => {
+test("PDP: campo requerido vacío bloquea la línea; opcionales vacíos no viajan", () => {
   const { product, variant } = giftVariant();
   const fields = variant.requiredFields ?? product.requiredFields;
   const partial = Object.fromEntries(
     fields.map((field, index) => [field.id, index === 0 ? `${field.id}-valor` : "   "]),
   );
-  const line = buildPdpCartLine({ product, variant, quantity: 1, fieldValues: partial, fields });
+  assert.equal(
+    buildPdpCartLine({ product, variant, quantity: 1, fieldValues: partial, fields }),
+    null,
+  );
+
+  const optionalFields = fields.map((field, index) => ({
+    ...field,
+    required: index === 0,
+  }));
+  const line = buildPdpCartLine({
+    product,
+    variant,
+    quantity: 1,
+    fieldValues: partial,
+    fields: optionalFields,
+  });
   assert.ok(line);
   assert.deepEqual(Object.keys(line.inputData), [fields[0].id]);
+});
+
+test("PDP: campos manuales exigen presencia pero no validan formato de email ni número", () => {
+  const { product, variant } = giftVariant();
+  const fields: RequiredField[] = [
+    { id: "contact_email", label: "Correo", required: true, inputType: "email" },
+    { id: "amount", label: "Monto", required: true, inputType: "number" },
+  ];
+  const line = buildPdpCartLine({
+    product,
+    variant,
+    quantity: 1,
+    fieldValues: { contact_email: "no-es-un-email", amount: "doce" },
+    fields,
+  });
+  assert.ok(line);
+  assert.deepEqual(line.inputData, {
+    contact_email: "no-es-un-email",
+    amount: "doce",
+  });
+  assert.equal(
+    buildPdpCartLine({
+      product,
+      variant,
+      quantity: 1,
+      fieldValues: { contact_email: "no-es-un-email", amount: "   " },
+      fields,
+    }),
+    null,
+  );
 });
 
 test("PDP: sin variante, sin precio o cantidad inválida → no agrega nada", () => {

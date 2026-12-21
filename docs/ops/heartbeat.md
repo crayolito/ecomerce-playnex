@@ -9,7 +9,7 @@ Dos señales, ninguna depende de que el scheduler avise:
 - **Señal A — corrida observable**: cada handler emite **una** línea
   `tick.finished`/`tick.failed` con `tick`, `ok`, `durationMs`,
   `correlationId` y `counters` (JSON plano de numéricos). Es la única señal
-  para `purge-tick`.
+  para `purge-tick` y `chat-auto-close-tick`.
 - **Señal C — trabajo pendiente**: edad del ítem más viejo de la cola que el
   tick debe drenar, más contadores de filas rotas (`processing` colgados,
   `dead` recientes). Es la señal de `email`, `pagos`, `fraud` y
@@ -72,6 +72,7 @@ GROUP BY queue;
 | `fraud-tick` | `post_payment`, `fraud` | 4 min |
 | `fulfillment-tick` | `fulfillment` | 4 min |
 | `purge-tick` | — (no encola ni drena colas) | solo señal A |
+| `chat-auto-close-tick` | — (no encola ni drena colas; barre `conversations`) | solo señal A |
 
 `pagos-tick` además sondea Binance Pay: el poll **no encola** en `jobs`, así
 que no tiene señal C propia; su salud se ve en la línea `tick.finished` de la
@@ -167,6 +168,7 @@ destructivos: `docs/ops/runbook-ticks.md` §Activación de `purge-tick`.
 
 | Tick | Cadencia | `maxSilenceMinutes` | Alerta si… |
 |---|---|---|---|
+| `chat-auto-close-tick` | 60 min | 120 | no hay `tick.finished` con `ok:true` en 120 min |
 | `email-tick` | 15 min | 30 | no hay `tick.finished` con `ok:true` en 30 min |
 | `pagos-tick` | 5 min | 10 | no hay `tick.finished` con `ok:true` en 10 min |
 | `fraud-tick` | 2 min | 4 | no hay `tick.finished` con `ok:true` en 4 min |

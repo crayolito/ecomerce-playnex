@@ -24,8 +24,18 @@ export const dynamic = "force-dynamic";
 const INSTANCE = "/api/chat/conversations/[id]/messages";
 const NO_STORE = { "cache-control": "no-store" } as const;
 
+const imageAttachmentSchema = z.strictObject({
+  publicId: z.string().min(1).max(200),
+  version: z.number().int().positive(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  format: z.string().min(1).max(10),
+  bytes: z.number().int().positive(),
+});
+
 const sendBodySchema = z.strictObject({
-  body: z.string(),
+  body: z.string().max(4000).optional(),
+  image: imageAttachmentSchema.optional(),
 });
 
 function problem(error: unknown, request: Request): Response {
@@ -111,7 +121,8 @@ export async function POST(
       sendMessage(client, {
         conversationId,
         viewer,
-        body: parsed.data.body,
+        ...(parsed.data.body !== undefined ? { body: parsed.data.body } : {}),
+        ...(parsed.data.image !== undefined ? { image: parsed.data.image } : {}),
         correlationId: requestIdsFromRequest(req).correlationId,
       }),
     );

@@ -1,6 +1,6 @@
 -- tabla: conversations
 
--- generado de db/schema.sql (última migración 0046) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0048) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.conversations (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -21,6 +21,7 @@ CREATE TABLE public.conversations (
     CONSTRAINT ck_conv_closed_by_admin CHECK (((closed_by_type IS DISTINCT FROM 'admin'::text) OR (closed_by IS NOT NULL))),
     CONSTRAINT ck_conv_closed_by_type CHECK (((closed_by_type IS NULL) OR (closed_by_type = ANY (ARRAY['customer'::text, 'admin'::text, 'system'::text])))),
     CONSTRAINT ck_conv_issue_needs_order CHECK (((topic <> 'order_issue'::text) OR (order_id IS NOT NULL))),
+    CONSTRAINT ck_conv_manual_request_order CHECK (((topic <> 'manual_request'::text) OR (order_id IS NOT NULL))),
     CONSTRAINT ck_conv_note_length CHECK (((note IS NULL) OR ((length(note) >= 1) AND (length(note) <= 280)))),
     CONSTRAINT ck_conv_party CHECK (((user_id IS NOT NULL) OR (guest_email IS NOT NULL))),
     CONSTRAINT conversations_status_check CHECK ((status = ANY (ARRAY['open'::text, 'closed'::text]))),
@@ -35,6 +36,8 @@ ALTER TABLE ONLY public.conversations
 
 CREATE INDEX ix_conversations_admin_keyset ON public.conversations USING btree (created_at DESC, id DESC);
 
+CREATE INDEX ix_conversations_general_open_activity ON public.conversations USING btree (COALESCE(last_message_at, created_at)) WHERE ((status = 'open'::text) AND (topic = 'general'::text));
+
 CREATE INDEX ix_conversations_inbox ON public.conversations USING btree (last_message_at DESC) WHERE (status = 'open'::text);
 
 CREATE INDEX ix_conversations_order ON public.conversations USING btree (order_id) WHERE (order_id IS NOT NULL);
@@ -45,7 +48,7 @@ CREATE INDEX ix_conversations_user ON public.conversations USING btree (user_id)
 
 CREATE UNIQUE INDEX uq_conversations_one_open_general_user ON public.conversations USING btree (user_id) WHERE ((status = 'open'::text) AND (topic = 'general'::text) AND (user_id IS NOT NULL));
 
-CREATE UNIQUE INDEX uq_conversations_one_open_manual_request ON public.conversations USING btree (order_item_id) WHERE ((status = 'open'::text) AND (topic = 'manual_request'::text) AND (order_item_id IS NOT NULL));
+CREATE UNIQUE INDEX uq_conversations_one_open_manual_order ON public.conversations USING btree (order_id) WHERE ((status = 'open'::text) AND (topic = 'manual_request'::text) AND (order_id IS NOT NULL));
 
 CREATE UNIQUE INDEX uq_conversations_one_open_order_issue ON public.conversations USING btree (order_id) WHERE ((status = 'open'::text) AND (topic = 'order_issue'::text) AND (order_id IS NOT NULL));
 

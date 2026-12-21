@@ -441,17 +441,71 @@ test("S1: category options incluye slug e imageUrl de categorías vivas", async 
 // S2 — tipo de entrega inmutable y producto sin variante dummy
 // ---------------------------------------------------------------------------
 
-test("S2: createProduct persiste manual_fulfillment_type y nace con 0 variantes", async (t) => {
+test("S2: createProduct persiste manual_fulfillment_type y Códigos/Cuentas nacen con una variante única", async (t) => {
   await withAdmin(t, async (h) => {
-    for (const type of ["account_pool", "code_pool", "manual_topup"] as const) {
-      const created = await seedProduct(h, { manualFulfillmentType: type });
+    for (const type of ["account_pool", "code_pool"] as const) {
+      assert.equal(
+        errorOf(
+          await h.commands.createProduct({
+            title: `Sin variante ${type}`,
+            slug: `sin-var-${uniq()}`,
+            manualFulfillmentType: type,
+          }),
+        ).code,
+        VALIDATION_FAILED,
+      );
+      const created = await seedProduct(h, {
+        manualFulfillmentType: type,
+        initialVariant: {
+          stockQuantity: 4,
+          slots: {
+            clientBob: { mode: "manual", amount: "70" },
+            clientUsd: { mode: "derived", marginPct: "20" },
+          },
+          costAmount: "5",
+          costCurrency: "USD",
+        },
+      });
       assert.equal(created.manual_fulfillment_type, type);
-      const variants = await h.c.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM product_variants WHERE product_id = $1`,
+      const variants = await h.c.query<{
+        name: string;
+        fulfillment_type: string;
+        is_enabled: boolean;
+        stock_quantity: number;
+        position: number;
+        price_client_bob_amount: string;
+        price_client_usd_mode: string;
+        input_schema: unknown;
+      }>(
+        `SELECT name, fulfillment_type, is_enabled, stock_quantity, position,
+                price_client_bob_amount::text AS price_client_bob_amount,
+                price_client_usd_mode, input_schema
+           FROM product_variants
+          WHERE product_id = $1 AND deleted_at IS NULL`,
         [created.id],
       );
-      assert.equal(variants.rows[0].n, 0, `${type} no crea variante dummy`);
+      assert.deepEqual(variants.rows, [
+        {
+          name: "Estándar",
+          fulfillment_type: "manual_chat",
+          is_enabled: false,
+          stock_quantity: 4,
+          position: 0,
+          price_client_bob_amount: "70.00",
+          price_client_usd_mode: "derived",
+          input_schema: [],
+        },
+      ]);
     }
+
+    const topup = await seedProduct(h, { manualFulfillmentType: "manual_topup" });
+    assert.equal(topup.manual_fulfillment_type, "manual_topup");
+    const topupVariants = await h.c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM product_variants WHERE product_id = $1`,
+      [topup.id],
+    );
+    assert.equal(topupVariants.rows[0].n, 0, "manual_topup sigue naciendo sin variantes");
+
     const legacy = await seedProduct(h);
     assert.equal(legacy.manual_fulfillment_type, null);
     const legacyVariants = await h.c.query<{ n: number }>(
@@ -517,39 +571,97 @@ test("S2: createVariant deriva fulfillment, nace deshabilitada y al final de la 
     assert.equal(v2.position, 1);
     assert.equal(v2.stock_quantity, 5);
 
-    const accounts = await seedProduct(h, { manualFulfillmentType: "account_pool" });
-    const a1 = okData(
-      await h.commands.createVariant({ productId: accounts.id, name: `V ${uniq()}` }),
-    ) as Record<string, unknown>;
-    assert.equal(a1.fulfillment_type, "own_stock");
-    assert.equal(a1.is_enabled, false);
-    assert.equal(a1.position, 0);
-    const a2 = okData(
-      await h.commands.createVariant({
-        productId: accounts.id,
-        name: `V ${uniq()}`,
-        fulfillmentType: "own_stock",
-        position: 4,
-      }),
-    ) as Record<string, unknown>;
-    assert.equal(a2.fulfillment_type, "own_stock");
-    assert.equal(a2.position, 4);
-    const a3 = okData(
-      await h.commands.createVariant({ productId: accounts.id, name: `V ${uniq()}` }),
-    ) as Record<string, unknown>;
-    assert.equal(a3.position, 5, "posición omitida = MAX(position)+1 de variantes vivas");
+    for (const type of ["account_pool", "code_pool"] as const) {
+      const product = await seedProduct(h, {
+        manualFulfillmentType: type,
+        initialVariant: { stockQuantity: 3 },
+      });
+      assert.equal(
+        errorOf(
+          await h.commands.createVariant({ productId: product.id, name: `Extra ${uniq()}` }),
+        ).code,
+        "VARIANT_POLICY_VIOLATION",
+        `${type} no admite una segunda variante`,
+      );
+      assert.equal(
+        errorOf(
+          await h.commands.createVariant({
+            productId: product.id,
+            name: `Extra ${uniq()}`,
+            stockQuantity: 2,
+          }),
+        ).code,
+        "VARIANT_POLICY_VIOLATION",
+      );
+      const listed = okData(await h.commands.listVariants({ productId: product.id })) as Array<{
+        id: string;
+        name: string;
+        fulfillmentType: string;
+        stockQuantity: number | null;
+        isEnabled: boolean;
+      }>;
+      assert.equal(listed.length, 1);
+      assert.equal(listed[0]!.name, "Estándar");
+      assert.equal(listed[0]!.fulfillmentType, "manual_chat");
+      assert.equal(listed[0]!.stockQuantity, 3);
+      assert.equal(listed[0]!.isEnabled, false);
+      const variantId = listed[0]!.id;
 
-    assert.equal(
-      errorOf(
-        await h.commands.createVariant({
-          productId: accounts.id,
-          name: `V ${uniq()}`,
-          stockQuantity: 2,
-        }),
-      ).code,
-      VALIDATION_FAILED,
-      "stockQuantity en derivado own_stock se rechaza en ops",
+      assert.equal(
+        errorOf(await h.commands.deleteVariant({ id: variantId })).code,
+        "VARIANT_POLICY_VIOLATION",
+      );
+      assert.equal(
+        errorOf(
+          await h.commands.reorderVariants({ productId: product.id, variantIds: [variantId] }),
+        ).code,
+        "VARIANT_POLICY_VIOLATION",
+      );
+      assert.equal(
+        errorOf(await h.commands.updateVariant({ id: variantId, stockQuantity: null })).code,
+        VALIDATION_FAILED,
+        `${type} rechaza stock null`,
+      );
+      const updated = okData(
+        await h.commands.updateVariant({ id: variantId, stockQuantity: 0 }),
+      ) as { stock_quantity: number | null };
+      assert.equal(updated.stock_quantity, 0);
+    }
+
+    // Producto legado de Códigos/Cuentas: su variante existente sigue siendo editable (precio/stock).
+    const legacyPool = await seedProduct(h, {
+      manualFulfillmentType: "code_pool",
+      initialVariant: { stockQuantity: 1 },
+    });
+    await h.c.query(
+      `UPDATE product_variants SET fulfillment_type = 'own_stock', stock_quantity = NULL WHERE product_id = $1`,
+      [legacyPool.id],
     );
+    const legacyList = okData(await h.commands.listVariants({ productId: legacyPool.id })) as Array<{
+      id: string;
+      stockQuantity: number | null;
+    }>;
+    const legacyVariant = legacyList[0]!;
+    const legacyEdited = okData(
+      await h.commands.updateVariant({
+        id: legacyVariant.id,
+        stockQuantity: 8,
+        slots: { clientBob: { mode: "manual", amount: "55" } },
+      }),
+    ) as { stock_quantity: number | null };
+    assert.equal(legacyEdited.stock_quantity, 8);
+    const legacyListed = okData(await h.commands.listVariants({ productId: legacyPool.id })) as Array<{
+      id: string;
+      stockQuantity: number | null;
+      slots: { clientBob: { mode: "manual"; amount: string } | null };
+    }>;
+    assert.equal(legacyListed[0]!.stockQuantity, 8);
+    assert.deepEqual(legacyListed[0]!.slots.clientBob, { mode: "manual", amount: "55.00" });
+    assert.equal(
+      errorOf(await h.commands.updateVariant({ id: legacyVariant.id, stockQuantity: null })).code,
+      VALIDATION_FAILED,
+    );
+
     assert.equal(
       errorOf(
         await h.commands.createVariant({ productId: randomUUID(), name: "Nope" }),
@@ -774,12 +886,16 @@ test("S4: account_pool/code_pool rechazan campos no vacíos y productos legacy s
             title: `Bad ${type}`,
             slug: `bad-${type.replace(/_/g, "-")}-${uniq()}`,
             manualFulfillmentType: type,
+            initialVariant: { stockQuantity: 1 },
             inputSchema: [{ key: "uid", label: "ID", required: true }],
           }),
         ).code,
         INPUT_SCHEMA_INVALID,
       );
-      const created = await seedProduct(h, { manualFulfillmentType: type });
+      const created = await seedProduct(h, {
+        manualFulfillmentType: type,
+        initialVariant: { stockQuantity: 1 },
+      });
       const row = await h.c.query<{ input_schema: unknown }>(
         `SELECT input_schema FROM products WHERE id = $1`,
         [created.id],

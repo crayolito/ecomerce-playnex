@@ -62,7 +62,12 @@ test("0029: el dump incluye las 3 tablas, trigger, CHECK de formato y 0029", () 
 });
 
 test("0029: no admite webp y el dump integrado conserva 0028 y 0029", () => {
-  assert.ok(!canonicalSchema.includes("'webp'"));
+  // El assert es sobre el CHECK de QR de pagos, no global: `messages.ck_messages_shape`
+  // admite 'webp' para imágenes del chat (0048).
+  const qrFormatCheck =
+    canonicalSchema.match(/payment_qr_versions_format_check CHECK \(\([^\n]+/)?.[0] ?? "";
+  assert.ok(qrFormatCheck.length > 0, "falta payment_qr_versions_format_check en el dump");
+  assert.ok(!qrFormatCheck.includes("'webp'"), "payment_qr_versions no debe admitir webp");
   assert.ok(canonicalSchema.includes("('0028')"), "falta 0028_site_theme en el dump integrado");
   assert.ok(canonicalSchema.includes("('0029')"), "falta 0029_payment_config_admin en el dump");
 });

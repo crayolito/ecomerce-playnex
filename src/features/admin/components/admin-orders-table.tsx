@@ -17,7 +17,7 @@ import type { OrdersSearchFilters } from "../lib/orders-search-params";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminOrderDrawer } from "./admin-order-drawer";
 import { AdminManualOrderModal } from "./admin-manual-order-modal";
-import { AdminDeliveryActions } from "./admin-entregas-view";
+import { AdminDeliveryActions, adminDeliveryStatusLabel } from "./admin-entregas-view";
 import { OrderStatusBadge } from "./admin-estado-badge";
 
 const STATUS_OPTIONS: { value: OrderStatus; label: string }[] = [
@@ -368,6 +368,7 @@ export function AdminOrdersTable({
         orderId={selectedId}
         onClose={() => setSelectedId(null)}
         onAttentionCleared={handleAttentionCleared}
+        onOrderChanged={handleDeliveryChanged}
       />
       <AdminManualOrderModal
         open={manualOpen}
@@ -422,9 +423,7 @@ function OrderRow({
               <li key={item.id} className="space-y-1">
                 <p className="text-xs font-medium text-text">{item.productTitle}</p>
                 <p className="text-xs text-muted">
-                  {item.fulfillmentStatus === "awaiting_manual"
-                    ? "Pendiente manual"
-                    : "Fallo de entrega"}
+                  {adminDeliveryStatusLabel(item)}
                 </p>
                 <AdminDeliveryActions
                   item={item}

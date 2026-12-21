@@ -13,12 +13,16 @@ import { formatOrderAmount, formatOrderDay } from "../lib/order-format";
 import { AdminDrawer } from "./admin-drawer";
 import { ConfigAlert } from "./admin-config-cards";
 import { OrderStatusBadge } from "./admin-estado-badge";
+import { adminDeliveryStatusLabel } from "./admin-entregas-view";
+import { AdminRefundFailedItemModal } from "./admin-refund-decision-modal";
 
 type OrderDrawerProps = {
   orderId: string | null;
   onClose: () => void;
   /** Tras despejar la atención: la tabla recarga para reflejar el cambio. */
   onAttentionCleared: (message: string) => void;
+  /** Tras reembolsar un ítem: la tabla recarga para reflejar estado/entrega. */
+  onOrderChanged?: () => void;
 };
 
 /**
@@ -26,7 +30,12 @@ type OrderDrawerProps = {
  * `orderId`), muestra `failure_reason` interno y referencias, y único mutador:
  * despejar `needs_attention` con motivo. Nunca pide estado ni contenido.
  */
-export function AdminOrderDrawer({ orderId, onClose, onAttentionCleared }: OrderDrawerProps) {
+export function AdminOrderDrawer({
+  orderId,
+  onClose,
+  onAttentionCleared,
+  onOrderChanged,
+}: OrderDrawerProps) {
   const [detail, setDetail] = useState<OrderDetailDTO | null>(null);
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -37,6 +46,11 @@ export function AdminOrderDrawer({ orderId, onClose, onAttentionCleared }: Order
   const [chatMessage, setChatMessage] = useState("");
   const [chatPending, setChatPending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [refundTarget, setRefundTarget] = useState<{
+    id: string;
+    productTitle: string;
+  } | null>(null);
 
   // Reinicio síncrono al cambiar de pedido (estado derivado de props, patrón React).
   if (orderId !== loadedId) {
@@ -48,6 +62,7 @@ export function AdminOrderDrawer({ orderId, onClose, onAttentionCleared }: Order
     setChatMessage("");
     setChatError(null);
     setChatPending(false);
+    setRefundTarget(null);
   }
 
   useEffect(() => {
@@ -65,7 +80,7 @@ export function AdminOrderDrawer({ orderId, onClose, onAttentionCleared }: Order
     return () => {
       cancelled = true;
     };
-  }, [orderId]);
+  }, [orderId, refreshTick]);
 
   const handleClose = useCallback(() => {
     setConfirmClear(false);
@@ -200,9 +215,33 @@ export function AdminOrderDrawer({ orderId, onClose, onAttentionCleared }: Order
                 <li key={item.id} className="rounded-lg border border-surface bg-bg px-3 py-2">
                   <p className="text-text">{item.productTitle} · {item.variantName}</p>
                   <p className="text-xs text-muted tabular-nums">
-                    {item.quantity} × {item.unitPrice} = {item.lineTotal} · {item.fulfillmentStatus}
+                    {item.quantity} × {item.unitPrice} = {item.lineTotal} ·{" "}
+                    {adminDeliveryStatusLabel(item)}
                   </p>
                   {item.failureReason ? <p className="text-xs text-danger">Motivo interno: {item.failureReason}</p> : null}
+                  {item.isProviderFailure &&
+                  item.fulfillmentStatus === "failed" &&
+                  item.refundStatus !== "done" ? (
+                    item.canWalletRefund ? (
+                      <button
+                        type="button"
+                        aria-label={`Reembolsar a billetera: ${item.productTitle}`}
+                        className={`${ADMIN_CTA_CLASS} mt-2`}
+                        onClick={() =>
+                          setRefundTarget({
+                            id: item.id,
+                            productTitle: item.productTitle,
+                          })
+                        }
+                      >
+                        Reembolsar a billetera
+                      </button>
+                    ) : detail.order.buyerType === "guest" ? (
+                      <p className="mt-1 text-xs text-muted">
+                        Pedido de invitado: coordinar el reembolso por el medio original.
+                      </p>
+                    ) : null
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -303,6 +342,19 @@ export function AdminOrderDrawer({ orderId, onClose, onAttentionCleared }: Order
         onConfirm={handleClearAttention}
         onCancel={() => setConfirmClear(false)}
       />
+      {refundTarget ? (
+        <AdminRefundFailedItemModal
+          open
+          orderItemId={refundTarget.id}
+          orderCode={detail?.order.publicCode ?? ""}
+          productTitle={refundTarget.productTitle}
+          onClose={() => setRefundTarget(null)}
+          onRefunded={() => {
+            setRefreshTick((tick) => tick + 1);
+            onOrderChanged?.();
+          }}
+        />
+      ) : null}
     </AdminDrawer>
   );
 }

@@ -44,7 +44,26 @@ test("order-state: failed ⇒ fulfilling + atención; terminales ⇒ completed",
     setCompletedAt: false,
     raiseAttention: false,
   });
-  assert.deepEqual(nextOrderState("fulfilling", items("cancelled")), { kind: "noop" });
+  // S9: ítems reembolsados/cancelados cuentan como resueltos; si todos son
+  // terminales el pedido cierra como completed (también solo de proveedor).
+  assert.deepEqual(nextOrderState("fulfilling", items("cancelled")), {
+    kind: "transition",
+    status: "completed",
+    setCompletedAt: true,
+    raiseAttention: false,
+  });
+  assert.deepEqual(nextOrderState("paid", items("delivered", "cancelled")), {
+    kind: "transition",
+    status: "completed",
+    setCompletedAt: true,
+    raiseAttention: false,
+  });
+  assert.deepEqual(nextOrderState("fulfilling", items("cancelled", "failed")), {
+    kind: "transition",
+    status: "fulfilling",
+    setCompletedAt: false,
+    raiseAttention: true,
+  });
   assert.deepEqual(nextOrderState("completed", items("delivered")), { kind: "noop" });
 });
 
@@ -70,28 +89,13 @@ test("delivery-plan: rutea por tipo y falla tipado sin datos del proveedor", () 
   );
 });
 
-test("delivery-plan: pools manuales esperan selección; own_stock legado sigue automático", () => {
+test("delivery-plan: manual_chat (cuentas/códigos) espera entrega manual; own_stock legado sigue automático", () => {
   const base = {
     fulfillmentStatus: "pending" as const,
     providerVariantId: null,
     externalPriceId: null,
   };
-  assert.equal(
-    planItem({
-      ...base,
-      fulfillmentType: "own_stock",
-      manualFulfillmentType: "account_pool",
-    }).kind,
-    "manual_stock",
-  );
-  assert.equal(
-    planItem({
-      ...base,
-      fulfillmentType: "own_stock",
-      manualFulfillmentType: "code_pool",
-    }).kind,
-    "manual_stock",
-  );
+  assert.equal(planItem({ ...base, fulfillmentType: "manual_chat" }).kind, "manual");
   assert.equal(planItem({ ...base, fulfillmentType: "own_stock" }).kind, "own_stock");
 });
 

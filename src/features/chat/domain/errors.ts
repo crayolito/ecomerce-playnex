@@ -1,7 +1,7 @@
-import { CHAT_RATE_LIMITED } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
+import { CHAT_RATE_LIMITED } from "../../../lib/errors/codes";
 
-/** `CHAT_RATE_LIMITED` con `Retry-After` (AC-C7). */
+/** Límite por actor/ventana; `retryAfter` viaja en el header de la respuesta. */
 export class ChatRateLimitedError extends BusinessError {
   readonly retryAfterSec: number;
 

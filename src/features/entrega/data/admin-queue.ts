@@ -13,7 +13,7 @@ export type AdminDeliveryQueueRow = {
   clienteEmail: string;
   productId: string;
   productoNombre: string;
-  deliveryType: "manual" | "pool" | "automatico";
+  deliveryType: "manual" | "automatico";
   manualFulfillmentType: ManualFulfillmentType | null;
   estado: "pendiente" | "entregado";
   purchasedAt: string;
@@ -22,17 +22,31 @@ export type AdminDeliveryQueueRow = {
   canRelease: boolean;
 };
 
+export type AdminDeliveryRefundStatus =
+  | "requested"
+  | "approved"
+  | "done"
+  | "rejected";
+
 /** Ítem operativo embebido en el listado de pedidos: allowlist sin `failure_reason`. */
 export type AdminOrderDeliveryItem = {
   id: string;
   productTitle: string;
-  fulfillmentStatus: "awaiting_manual" | "failed";
-  deliveryType: "manual" | "pool" | "automatico";
+  fulfillmentStatus: "awaiting_manual" | "failed" | "cancelled";
+  deliveryType: "manual" | "automatico";
   manualFulfillmentType: ManualFulfillmentType | null;
   buyerInputFields: Array<{ label: string; value: string }>;
   quantity: number;
   canRetry: boolean;
   canRelease: boolean;
+  /** S9: fallo de proveedor (ítem `failed` de `provider_code|provider_topup`). */
+  isProviderFailure: boolean;
+  /** S9: el admin puede reembolsar a billetera (registrado, pedido vivo, sin done). */
+  canWalletRefund: boolean;
+  /** S9: pedido de invitado (el reembolso se coordina por el medio original). */
+  isGuestOrder: boolean;
+  /** Último estado relevante de refund del ítem (`done` ⇒ «Reembolsado»). */
+  refundStatus: AdminDeliveryRefundStatus | null;
 };
 
 type RawRow = {
@@ -85,39 +99,68 @@ export async function listAdminDeliveryItemsByOrderIds(
     product_title: string;
     fulfillment_type: string;
     manual_fulfillment_type: ManualFulfillmentType | null;
-    fulfillment_status: "awaiting_manual" | "failed";
+    fulfillment_status: "awaiting_manual" | "failed" | "cancelled";
     input_data: Record<string, unknown>;
     quantity: number;
     failure_reason: string | null;
+    order_status: string;
+    is_guest_order: boolean;
+    refund_status: string | null;
   }>(
     `SELECT oi.id, oi.order_id, oi.product_title, oi.fulfillment_type,
             p.manual_fulfillment_type, oi.fulfillment_status, oi.quantity,
             oi.input_data,
-            oi.failure_reason
+            oi.failure_reason,
+            o.status AS order_status,
+            (o.user_id IS NULL) AS is_guest_order,
+            CASE
+              WHEN EXISTS (
+                SELECT 1 FROM refunds rd
+                WHERE rd.order_item_id = oi.id AND rd.status = 'done'
+              ) THEN 'done'
+              ELSE (
+                SELECT r.status FROM refunds r
+                WHERE r.order_item_id = oi.id
+                ORDER BY r.created_at DESC, r.id DESC
+                LIMIT 1
+              )
+            END AS refund_status
      FROM order_items oi
      JOIN orders o ON o.id = oi.order_id
      JOIN product_variants v ON v.id = oi.variant_id
      JOIN products p ON p.id = v.product_id
      WHERE oi.order_id = ANY($1::uuid[])
-       AND oi.fulfillment_status IN ('awaiting_manual', 'failed')
+       AND (
+         oi.fulfillment_status IN ('awaiting_manual', 'failed')
+         OR (
+           oi.fulfillment_status = 'cancelled'
+           AND EXISTS (
+             SELECT 1 FROM refunds rd
+             WHERE rd.order_item_id = oi.id AND rd.status = 'done'
+           )
+         )
+       )
        AND o.status NOT IN ('cancelled', 'expired')
      ORDER BY oi.created_at ASC, oi.id ASC`,
     [orderIds],
   );
   for (const row of result.rows) {
     const failed = row.fulfillment_status === "failed";
+    const refundStatus = isDeliveryRefundStatus(row.refund_status)
+      ? row.refund_status
+      : null;
+    const isProviderFailure =
+      failed &&
+      (row.fulfillment_type === "provider_code" ||
+        row.fulfillment_type === "provider_topup");
+    const orderAlive =
+      row.order_status === "paid" || row.order_status === "fulfilling";
     const item: AdminOrderDeliveryItem = {
       id: row.id,
       productTitle: row.product_title,
       fulfillmentStatus: row.fulfillment_status,
       deliveryType:
-        row.fulfillment_type === "manual_chat"
-          ? "manual"
-          : row.fulfillment_type === "own_stock" &&
-              (row.manual_fulfillment_type === "account_pool" ||
-                row.manual_fulfillment_type === "code_pool")
-            ? "pool"
-            : "automatico",
+        row.fulfillment_type === "manual_chat" ? "manual" : "automatico",
       manualFulfillmentType: row.manual_fulfillment_type,
       buyerInputFields:
         row.manual_fulfillment_type === "manual_topup"
@@ -126,12 +169,31 @@ export async function listAdminDeliveryItemsByOrderIds(
       quantity: row.quantity,
       canRetry: failed && isRetryableFailureReason(row.failure_reason),
       canRelease: failed && row.fulfillment_type === "own_stock",
+      isProviderFailure,
+      canWalletRefund:
+        isProviderFailure &&
+        !row.is_guest_order &&
+        refundStatus !== "done" &&
+        orderAlive,
+      isGuestOrder: row.is_guest_order,
+      refundStatus,
     };
     const list = grouped.get(row.order_id);
     if (list) list.push(item);
     else grouped.set(row.order_id, [item]);
   }
   return grouped;
+}
+
+function isDeliveryRefundStatus(
+  value: string | null,
+): value is AdminDeliveryRefundStatus {
+  return (
+    value === "requested" ||
+    value === "approved" ||
+    value === "done" ||
+    value === "rejected"
+  );
 }
 
 export async function listAdminDeliveryQueue(
@@ -165,13 +227,7 @@ export async function listAdminDeliveryQueue(
       productId: row.variant_id,
       productoNombre: row.product_title,
       deliveryType:
-        row.fulfillment_type === "manual_chat"
-          ? "manual"
-          : row.fulfillment_type === "own_stock" &&
-              (row.manual_fulfillment_type === "account_pool" ||
-                row.manual_fulfillment_type === "code_pool")
-            ? "pool"
-            : "automatico",
+        row.fulfillment_type === "manual_chat" ? "manual" : "automatico",
       manualFulfillmentType: row.manual_fulfillment_type,
       estado: "pendiente",
       purchasedAt: row.created_at.toISOString(),

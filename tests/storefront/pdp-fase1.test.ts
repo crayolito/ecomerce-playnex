@@ -145,6 +145,69 @@ test("UI-012: campos del proveedor con labels humanos, ayuda, ejemplo y error es
   assert.match(html, /placeholder="Ej: EU, NA o 1234"/);
 });
 
+test("S3: PDP exige todos los campos requeridos sin bloquear por formato nativo", () => {
+  const fields: RequiredField[] = [
+    { id: "contact_email", label: "Correo", required: true, inputType: "email" },
+    { id: "amount", label: "Monto", required: true, inputType: "number" },
+  ];
+  const product = baseProduct({
+    requiredFields: fields,
+    variants: [
+      {
+        id: "v1",
+        name: "Recarga",
+        price: { amount: "25.00", currency: "BOB" },
+        stock: "available",
+        maxQuantity: 5,
+      },
+    ],
+  });
+
+  const renderBox = (fieldValues: Record<string, string>) =>
+    renderToHtml(
+      React.createElement(PurchaseBox, {
+        product,
+        selectedVariant: product.variants[0],
+        quantity: 1,
+        fieldValues,
+        fieldTouched: {},
+        onContinue: () => {},
+        onQuantityChange: () => {},
+        onFieldChange: () => {},
+        onFieldBlur: () => {},
+      }),
+    );
+
+  const missing = renderBox({ contact_email: "correo@ejemplo.com" });
+  assert.match(missing, /data-testid="pdp-missing-required-fields"/);
+  assert.match(missing, /Completá los campos obligatorios para agregar al carrito/);
+  assert.match(missing, /Monto/);
+  assert.equal(/<form[\s>]/.test(missing), false);
+  const missingCtaStart = missing.lastIndexOf("<button", missing.indexOf("Agregar al carrito"));
+  assert.ok(missingCtaStart >= 0);
+  assert.match(missing.slice(missingCtaStart, missing.indexOf(">", missingCtaStart) + 1), /disabled/);
+
+  const filledInvalidFormat = renderBox({
+    contact_email: "no-es-un-email",
+    amount: "doce",
+  });
+  assert.equal(filledInvalidFormat.includes("pdp-missing-required-fields"), false);
+  const filledCtaStart = filledInvalidFormat.lastIndexOf(
+    "<button",
+    filledInvalidFormat.indexOf("Agregar al carrito"),
+  );
+  assert.ok(filledCtaStart >= 0);
+  assert.equal(
+    / disabled(?:=""|[\s>])/.test(
+      filledInvalidFormat.slice(
+        filledCtaStart,
+        filledInvalidFormat.indexOf(">", filledCtaStart) + 1,
+      ),
+    ),
+    false,
+  );
+});
+
 test("UI-014: CTA del PDP y bottom bar muestran monto", () => {
   const product = baseProduct({
     requiredFields: [],

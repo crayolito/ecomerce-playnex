@@ -6,10 +6,11 @@
 > mismo registro; si un valor aparece acá y no en el registro, es drift.
 > Verificación: `npm run test:ops` (drift doc ↔ registro ⇒ rojo).
 
-## Ticks activos (7)
+## Ticks activos (8)
 
 | id | ruta | dueño | cadencia | timeout / budget | lote | lock | onOverlap | failurePolicy |
 |---|---|---|---|---|---|---|---|---|
+| `chat-auto-close-tick` | `POST /api/internal/jobs/chat-auto-close-tick` | ops | 60 min (`dev-approved`) | 30 s / 25 s | `chat.general_auto_close` ≤ 200 (`CHAT_AUTO_CLOSE_BATCH_LIMIT`) | `4249501` (handler) | `200 skipped:locked` | `ok:[200]` · reintento en la cadencia siguiente · no reintenta `401/403` · alerta a los 2 misses |
 | `email-tick` | `POST /api/internal/jobs/email-tick` | checkout | 15 min (`dev-approved`) | 30 s / 30 s | `refund_state` ≤ 10 (`REFUND_EMAIL_TICK_LIMIT`) + `pedido.manual_pendiente` ≤ 10 + `pedido.automatico_listo` ≤ 10 (`ORDER_EMAIL_TICK_LIMIT`), todos sobre un claim compartido ≤ 10 | `4247001` (handler) | `200 skipped:locked` | `ok:[200]` · reintento en la cadencia siguiente · no reintenta `401/403` · alerta a los 2 misses |
 | `fraud-tick` | `POST /api/internal/jobs/fraud-tick` | antifraud | 2 min (`dev-approved`) | 30 s / 30 s | `claim` ≤ 20 (`FRAUD_TICK_LIMIT`) | `4242001` (worker) | `200 skipped:locked` | `ok:[200]` · reintento en la cadencia siguiente · no reintenta `401/403` · alerta a los 2 misses |
 | `fulfillment-tick` | `POST /api/internal/jobs/fulfillment-tick` | entrega | 2 min (`dev-approved`) | 30 s / 25 s | `order.release` ≤ 5 (`FULFILLMENT_TICK_LIMIT`) | `4245001` (worker) | `200 skipped:locked` | `ok:[200]` · reintento en la cadencia siguiente · no reintenta `401/403` · alerta a los 2 misses |
@@ -19,8 +20,9 @@
 | `provider-tick` | `POST /api/internal/jobs/provider-tick` | proveedores | 1 min (`dev-approved`) | 30 s / 25 s | `retry` ≤ 50 (`RETRY_BATCH_LIMIT`) + `expire` ≤ 100 + `purge` ≤ 5000 | `hashtext('<provider>:tick')` (worker, por proveedor) | `200 skipped:locked` | `ok:[200]` · reintento en la cadencia siguiente · no reintenta `401/403` · alerta a los 2 misses |
 
 `queryBudget`: 20 consultas por corrida en los 4 ticks de drenaje restantes; `bounded-by-batch`
-en los 2 de proveedores y en `email-tick` (el conteo crece con el lote reclamado —hasta 10
-jobs del outbox— nunca con el backlog).
+en los 2 de proveedores, en `email-tick` (el conteo crece con el lote reclamado —hasta 10
+jobs del outbox— nunca con el backlog) y en `chat-auto-close-tick` (1 UPDATE acotado +
+1 audit por conversación cerrada, hasta 200 por corrida).
 
 `email-tick` es un **dispatcher por `type`**: reclama una sola vez la cola `email` con
 `FOR UPDATE SKIP LOCKED` y despacha cada job a su handler (`pagos.refund_state`,
@@ -50,6 +52,7 @@ habilitado sin job se detecta por el heartbeat (`docs/ops/heartbeat.md`).
 
 | tick | fuente | señales | silencio máximo |
 |---|---|---|---|
+| `chat-auto-close-tick` | — | — (sólo señal A: una línea `tick.finished` por corrida) | 120 min |
 | `email-tick` | `jobs` | `email` | 30 min |
 | `fraud-tick` | `jobs` | `post_payment`, `fraud` | 4 min |
 | `fulfillment-tick` | `jobs` | `fulfillment` | 4 min |

@@ -8,14 +8,16 @@ const STATUS_LABEL: Record<string, string> = {
   processing: "Procesando",
   awaiting_manual: "Entrega manual",
   delivered: "Entregado",
-  failed: "No disponible",
+  // Falla de proveedor: el comprador ve una revisión en curso, nunca "Falló"
+  // ni el `failure_reason` interno.
+  failed: "En revisión",
   cancelled: "Cancelado",
 };
 
 /**
  * Vista cliente de la entrega (AC-E13/AC-E14): reusa los componentes de la
  * confirmación sin cambiar el lenguaje visual. `failed` es genérico: nunca
- * muestra `failure_reason`.
+ * muestra `failure_reason`; un reembolso completado se muestra «Reembolsado».
  */
 export function OrderDeliverySection({ view }: { view: OrderDeliveryViewDTO }) {
   return (
@@ -32,55 +34,64 @@ export function OrderDeliverySection({ view }: { view: OrderDeliveryViewDTO }) {
       </h2>
 
       <ul className="flex flex-col gap-3">
-        {view.items.map((item, index) => (
-          <li
-            key={`${item.productTitle}-${index}`}
-            data-testid="order-delivery-item"
-            data-status={item.fulfillmentStatus}
-            className="rounded-2xl border border-surface bg-surface p-4 shadow-elevate-sm sm:p-5"
-          >
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-sm font-semibold text-text">
-                {item.productTitle}
-                {item.variantName ? (
-                  <span className="ml-1 font-normal text-muted">
-                    · {item.variantName}
-                  </span>
-                ) : null}
-              </p>
-              <span className="text-xs text-muted">
-                Cantidad: <span className="tabular-nums">{item.quantity}</span>
-              </span>
-            </div>
-
-            <p className="mt-1 text-xs font-medium uppercase tracking-wide text-muted">
-              {STATUS_LABEL[item.fulfillmentStatus] ?? item.fulfillmentStatus}
-            </p>
-
-            {item.fulfillmentStatus === "delivered" && item.content ? (
-              <div className="mt-3">
-                <CredentialFields
-                  fields={item.content}
-                  showTitle
-                  testId={`order-delivery-content-${index}`}
-                />
+        {view.items.map((item, index) => {
+          const refunded = item.refundStatus === "done";
+          const statusLabel = refunded
+            ? "Reembolsado"
+            : (STATUS_LABEL[item.fulfillmentStatus] ?? item.fulfillmentStatus);
+          return (
+            <li
+              key={`${item.productTitle}-${index}`}
+              data-testid="order-delivery-item"
+              data-status={item.fulfillmentStatus}
+              className="rounded-2xl border border-surface bg-surface p-4 shadow-elevate-sm sm:p-5"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <p className="text-sm font-semibold text-text">
+                  {item.productTitle}
+                  {item.variantName ? (
+                    <span className="ml-1 font-normal text-muted">
+                      · {item.variantName}
+                    </span>
+                  ) : null}
+                </p>
+                <span className="text-xs text-muted">
+                  Cantidad: <span className="tabular-nums">{item.quantity}</span>
+                </span>
               </div>
-            ) : null}
 
-            {item.fulfillmentStatus === "awaiting_manual" ? (
-              <div className="mt-3">
-                <ManualDeliveryPending />
-              </div>
-            ) : null}
-
-            {item.fulfillmentStatus === "failed" ? (
-              <p className="mt-2 text-sm leading-relaxed text-muted">
-                No pudimos completar esta entrega. El equipo de soporte ya fue
-                notificado y te contactará para resolverlo.
+              <p className="mt-1 text-xs font-medium uppercase tracking-wide text-muted">
+                {statusLabel}
               </p>
-            ) : null}
-          </li>
-        ))}
+
+              {item.fulfillmentStatus === "delivered" && item.content ? (
+                <div className="mt-3">
+                  <CredentialFields
+                    fields={item.content}
+                    showTitle
+                    testId={`order-delivery-content-${index}`}
+                  />
+                </div>
+              ) : null}
+
+              {item.fulfillmentStatus === "awaiting_manual" ? (
+                <div className="mt-3">
+                  <ManualDeliveryPending />
+                </div>
+              ) : null}
+
+              {refunded ? (
+                <p className="mt-2 text-sm leading-relaxed text-muted">
+                  El importe de este ítem fue reembolsado.
+                </p>
+              ) : item.fulfillmentStatus === "failed" ? (
+                <p className="mt-2 text-sm leading-relaxed text-muted">
+                  Estamos revisando tu producto; te avisamos cuando se resuelva.
+                </p>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

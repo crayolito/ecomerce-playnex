@@ -15,7 +15,7 @@ import {
   listForAdmin,
   type ConversationWithRefundRow,
 } from "../data/conversations";
-import { canAccessAs } from "../domain/access-policy";
+import { canAccessConversation, isAdminViewer } from "./access";
 import type {
   AdminConversationFilters,
   ChatAdminRequestDTO,
@@ -32,12 +32,10 @@ export async function getRequest(
 ): Promise<ChatRequestDTO> {
   const row = await findConversationById(db, input.conversationId);
   if (!row) throw new BusinessError(CHAT_CONVERSATION_NOT_FOUND);
-  const allowed = canAccessAs(input.viewer, {
-    userId: row.userId,
-    accessTokenHash: row.accessTokenHash,
-  });
-  if (!allowed) throw new BusinessError(CHAT_NOT_PARTICIPANT);
-  return toChatRequestDTO(row);
+  if (!(await canAccessConversation(db, row, input.viewer))) {
+    throw new BusinessError(CHAT_NOT_PARTICIPANT);
+  }
+  return toChatRequestDTO(row, isAdminViewer(input.viewer));
 }
 
 export async function listRequests(
@@ -53,7 +51,7 @@ export async function listRequests(
 
   if (input.viewer.kind === "user") {
     const rows = await listByUser(db, input.viewer.userId, { limit, offset });
-    return rows.map(toChatRequestDTO);
+    return rows.map((row) => toChatRequestDTO(row));
   }
   if (input.viewer.kind === "guest" && input.viewer.token) {
     const order = await findOrderForChatByTokenHash(
@@ -62,7 +60,7 @@ export async function listRequests(
     );
     if (!order) throw new BusinessError(CHAT_ORDER_ACCESS_DENIED);
     const rows = await listByOrderId(db, order.id, { limit, offset });
-    return rows.map(toChatRequestDTO);
+    return rows.map((row) => toChatRequestDTO(row));
   }
   throw new BusinessError(CHAT_ORDER_ACCESS_DENIED);
 }

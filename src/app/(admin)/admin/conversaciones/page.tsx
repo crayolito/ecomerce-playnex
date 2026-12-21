@@ -82,13 +82,15 @@ async function ConversationsBody({ searchParams }: PageProps) {
 
   return (
     <main data-testid="admin-conversaciones-page" className={ADMIN_PAGE_CLASS}>
-      <header className="space-y-1">
+      <header className="space-y-1.5">
         <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">
           Soporte
         </h1>
-        <p className="text-sm text-muted">
+        <p className="text-sm leading-relaxed text-muted">
           Solicitudes de soporte y entrega manual. Una solicitud cerrada queda en
-          solo lectura y no se reabre.
+          solo lectura y no se reabre. La consulta general la puede cerrar el
+          cliente o un admin; el problema con un pedido solo lo cierra un admin;
+          la entrega manual se cierra automáticamente al completar la entrega.
         </p>
       </header>
 

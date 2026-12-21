@@ -43,6 +43,9 @@ export type OrderDetailDTO = {
     lineTotal: string;
     fulfillmentStatus: string;
     failureReason: string | null;
+    isProviderFailure: boolean;
+    canWalletRefund: boolean;
+    refundStatus: "requested" | "approved" | "done" | "rejected" | null;
   }[];
   payments: {
     id: string;

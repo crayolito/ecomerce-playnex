@@ -489,12 +489,13 @@ test("entrega manual: publica el contenido como mensaje system en la conversaci√
     });
     assert.ok(out.deliveryId);
 
-    const conv = await c.query<{ id: string; status: string; order_item_id: string | null }>(
-      `SELECT id, status, order_item_id FROM conversations WHERE order_item_id = $1`,
-      [itemId],
+    const conv = await c.query<{ id: string; status: string; order_item_id: string | null; order_id: string | null }>(
+      `SELECT id, status, order_item_id, order_id FROM conversations WHERE order_id = $1 AND topic = 'manual_request'`,
+      [orderId],
     );
     assert.equal(conv.rows.length, 1);
     assert.equal(conv.rows[0].status, "closed");
+    assert.equal(conv.rows[0].order_item_id, null);
 
     const messages = await c.query<{ sender_type: string; body: string; kind: string }>(
       `SELECT sender_type, body, kind FROM messages WHERE conversation_id = $1 ORDER BY id ASC`,

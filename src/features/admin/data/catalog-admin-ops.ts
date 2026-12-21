@@ -47,6 +47,11 @@ function emptyUpdate(): never {
   throw new AdminValidationError({ _: ["too_small"] });
 }
 
+/** `account_pool`/`code_pool` usan una única variante interna creada junto con el producto. */
+function hasSingleAutomaticVariant(manualType: string | null | undefined): boolean {
+  return manualType === "account_pool" || manualType === "code_pool";
+}
+
 /** SET dinámico solo con columnas de la allowlist y valores ya validados por Zod. */
 function buildSet(
   entries: Array<[column: string, value: unknown]>,
@@ -399,6 +404,22 @@ export async function createProduct(c: PoolClient, input: ProductCreate): Promis
   const after = result.rows[0];
   if (categoryIds.length > 0) {
     await replaceProductCategories(c, String(after.id), categoryIds);
+  }
+  if (hasSingleAutomaticVariant(input.manualFulfillmentType)) {
+    const initialVariant = input.initialVariant;
+    if (!initialVariant) throw new BusinessError(VALIDATION_FAILED);
+    await insertVariantRow(c, {
+      productId: String(after.id),
+      name: "Estándar",
+      fulfillmentType: "manual_chat",
+      isEnabled: false,
+      position: 0,
+      inputSchema: "[]",
+      costAmount: initialVariant.costAmount ?? null,
+      costCurrency: initialVariant.costCurrency ?? null,
+      stockQuantity: initialVariant.stockQuantity,
+      slots: initialVariant.slots,
+    });
   }
   const hasNewHtml =
     input.requirementsHtml !== undefined || input.instructionsHtml !== undefined;
@@ -996,40 +1017,32 @@ function legacyListPrice(slots: Partial<Record<SlotKey, SlotInput>> | undefined)
 type VariantCreate = z.output<typeof variantCreateSchema>;
 type VariantUpdate = z.output<typeof variantUpdateSchema>;
 
-export async function createVariant(c: PoolClient, input: VariantCreate): Promise<MutationOutcome<Row>> {
-  const product = await c.query<{ manual_fulfillment_type: string | null }>(
-    `SELECT manual_fulfillment_type
-       FROM products
-      WHERE id = $1 AND deleted_at IS NULL`,
-    [input.productId],
-  );
-  if (product.rowCount === 0) throw new BusinessError(PRODUCT_NOT_FOUND);
-  const manualType = product.rows[0].manual_fulfillment_type;
-  let fulfillmentType: "own_stock" | "manual_chat";
-  if (manualType === "manual_topup") fulfillmentType = "manual_chat";
-  else if (manualType === "account_pool" || manualType === "code_pool") fulfillmentType = "own_stock";
-  else fulfillmentType = input.fulfillmentType ?? "own_stock";
+type VariantInsert = {
+  productId: string;
+  name: string;
+  fulfillmentType: "own_stock" | "manual_chat";
+  isEnabled: boolean;
+  position: number | null;
+  inputSchema: string;
+  costAmount: string | null;
+  costCurrency: "USD" | null;
+  stockQuantity: number | null;
+  slots: Partial<Record<SlotKey, SlotInput>> | undefined;
+};
 
-  if (
-    fulfillmentType !== "manual_chat" &&
-    input.stockQuantity !== undefined &&
-    input.stockQuantity !== null
-  ) {
-    throw new BusinessError(VALIDATION_FAILED);
-  }
-  const stockQuantity = fulfillmentType === "manual_chat" ? (input.stockQuantity ?? null) : null;
+async function insertVariantRow(c: PoolClient, input: VariantInsert): Promise<string> {
   const entries: Array<[string, unknown]> = [
     ["product_id", input.productId],
     ["name", input.name],
-    ["fulfillment_type", fulfillmentType],
+    ["fulfillment_type", input.fulfillmentType],
     ["price_mode", "fixed"],
     ["list_price", legacyListPrice(input.slots) ?? "0"],
-    ["is_enabled", input.isEnabled ?? false],
-    ["position", input.position ?? null],
-    ["input_schema", validatedInputSchema(input.inputSchema ?? [])],
-    ["cost_amount", input.costAmount ?? null],
-    ["cost_currency", input.costCurrency ?? null],
-    ["stock_quantity", stockQuantity],
+    ["is_enabled", input.isEnabled],
+    ["position", input.position],
+    ["input_schema", input.inputSchema],
+    ["cost_amount", input.costAmount],
+    ["cost_currency", input.costCurrency],
+    ["stock_quantity", input.stockQuantity],
     ...slotEntries(input.slots),
   ];
   const inserted = await c.query<Row>(
@@ -1046,7 +1059,49 @@ export async function createVariant(c: PoolClient, input: VariantCreate): Promis
      RETURNING id`,
     entries.map(([, value]) => value),
   );
-  const id = String(inserted.rows[0].id);
+  return String(inserted.rows[0].id);
+}
+
+function derivedFulfillmentType(
+  manualType: string | null,
+  requested: "own_stock" | "manual_chat" | undefined,
+): "own_stock" | "manual_chat" {
+  if (manualType === "manual_topup" || hasSingleAutomaticVariant(manualType)) return "manual_chat";
+  return requested ?? "own_stock";
+}
+
+export async function createVariant(c: PoolClient, input: VariantCreate): Promise<MutationOutcome<Row>> {
+  const product = await c.query<{ manual_fulfillment_type: string | null }>(
+    `SELECT manual_fulfillment_type
+       FROM products
+      WHERE id = $1 AND deleted_at IS NULL`,
+    [input.productId],
+  );
+  if (product.rowCount === 0) throw new BusinessError(PRODUCT_NOT_FOUND);
+  const manualType = product.rows[0].manual_fulfillment_type;
+  if (hasSingleAutomaticVariant(manualType)) throw new BusinessError(VARIANT_POLICY_VIOLATION);
+  const fulfillmentType = derivedFulfillmentType(manualType, input.fulfillmentType);
+
+  if (
+    fulfillmentType !== "manual_chat" &&
+    input.stockQuantity !== undefined &&
+    input.stockQuantity !== null
+  ) {
+    throw new BusinessError(VALIDATION_FAILED);
+  }
+  const stockQuantity = fulfillmentType === "manual_chat" ? (input.stockQuantity ?? null) : null;
+  const id = await insertVariantRow(c, {
+    productId: input.productId,
+    name: input.name,
+    fulfillmentType,
+    isEnabled: input.isEnabled ?? false,
+    position: input.position ?? null,
+    inputSchema: validatedInputSchema(input.inputSchema ?? []),
+    costAmount: input.costAmount ?? null,
+    costCurrency: input.costCurrency ?? null,
+    stockQuantity,
+    slots: input.slots,
+  });
   const after = await readVariant(c, id);
   return { entityId: id, before: null, after, data: after };
 }
@@ -1074,6 +1129,7 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
   const current = locked.rows[0];
   if (!current) throw new BusinessError(VARIANT_NOT_FOUND);
   const isProvider = current.provider_variant_id !== null || current.fulfillment_type.startsWith("provider_");
+  const isSingleVariantProduct = hasSingleAutomaticVariant(current.manual_fulfillment_type);
   const inputSchema =
     input.inputSchema === undefined
       ? undefined
@@ -1092,7 +1148,12 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
       throw new BusinessError(VARIANT_POLICY_VIOLATION);
     }
   }
-  if (
+  if (isSingleVariantProduct) {
+    // La variante única de Códigos/Cuentas siempre conserva un stock numérico obligatorio.
+    if (input.stockQuantity === undefined || input.stockQuantity === null) {
+      throw new AdminValidationError({ stockQuantity: ["required"] }, VALIDATION_FAILED);
+    }
+  } else if (
     input.stockQuantity !== undefined &&
     current.fulfillment_type !== "manual_chat"
   ) {
@@ -1126,12 +1187,19 @@ export async function deleteVariant(
   c: PoolClient,
   input: { id: string },
 ): Promise<MutationOutcome<{ id: string }>> {
-  const locked = await c.query<Row>(
-    `SELECT ${VARIANT_COLUMNS} FROM product_variants WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+  const locked = await c.query<{ id: string; manual_fulfillment_type: string | null }>(
+    `SELECT v.id, p.manual_fulfillment_type
+       FROM product_variants v
+       JOIN products p ON p.id = v.product_id
+      WHERE v.id = $1 AND v.deleted_at IS NULL
+      FOR UPDATE OF v`,
     [input.id],
   );
-  const before = locked.rows[0];
-  if (!before) throw new BusinessError(VARIANT_NOT_FOUND);
+  if (!locked.rows[0]) throw new BusinessError(VARIANT_NOT_FOUND);
+  if (hasSingleAutomaticVariant(locked.rows[0].manual_fulfillment_type)) {
+    throw new BusinessError(VARIANT_POLICY_VIOLATION);
+  }
+  const before = await readVariant(c, input.id);
   await c.query(`UPDATE product_variants SET deleted_at = now() WHERE id = $1`, [input.id]);
   return { entityId: input.id, before, after: { ...before, deleted: true }, data: { id: input.id } };
 }
@@ -1140,11 +1208,14 @@ export async function reorderVariants(
   c: PoolClient,
   input: { productId: string; variantIds: string[] },
 ): Promise<MutationOutcome<{ productId: string; variantIds: string[] }>> {
-  const product = await c.query<{ id: string }>(
-    `SELECT id FROM products WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+  const product = await c.query<{ id: string; manual_fulfillment_type: string | null }>(
+    `SELECT id, manual_fulfillment_type FROM products WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
     [input.productId],
   );
   if (product.rowCount === 0) throw new BusinessError(PRODUCT_NOT_FOUND);
+  if (hasSingleAutomaticVariant(product.rows[0].manual_fulfillment_type)) {
+    throw new BusinessError(VARIANT_POLICY_VIOLATION);
+  }
   const current = await c.query<{ id: string }>(
     `SELECT id FROM product_variants
       WHERE product_id = $1 AND deleted_at IS NULL
@@ -1190,7 +1261,7 @@ export type VariantRowDTO = {
   provider: string | null;
   costAmount: string | null;
   costCurrency: "BOB" | "USD" | null;
-  /** Solo `manual_chat`; NULL = sin tope. */
+  /** `manual_chat` o variante única de `account_pool`/`code_pool`; NULL = sin tope (solo `manual_topup`). */
   stockQuantity: number | null;
   /** Códigos `available` para `own_stock`; null en otros tipos. */
   availableUnits: number | null;
@@ -1294,6 +1365,7 @@ export async function listVariants(
   );
   return result.rows.map((row) => {
     const isProvider = row.providerVariantId !== null || row.fulfillmentType.startsWith("provider_");
+    const isSingleVariantProduct = hasSingleAutomaticVariant(row.manualFulfillmentType);
     return {
       id: row.id,
       productId: row.productId,
@@ -1305,7 +1377,8 @@ export async function listVariants(
       provider: row.provider,
       costAmount: row.costAmount,
       costCurrency: row.costCurrency,
-      stockQuantity: row.fulfillmentType === "manual_chat" ? row.stockQuantity : null,
+      stockQuantity:
+        row.fulfillmentType === "manual_chat" || isSingleVariantProduct ? row.stockQuantity : null,
       availableUnits: row.fulfillmentType === "own_stock" ? row.availableUnits : null,
       providerStock: isProvider ? row.providerStock : null,
       slots: {

@@ -3,27 +3,38 @@ import { insertAudit } from "../../entrega/data/audit";
 import {
   closeOpenByConversation,
   closeOpenByOrderItem,
+  closeOpenManualByOrder,
+  countAwaitingManualByOrder,
 } from "../data/conversations";
 
 /**
- * Cierre determinístico por resolución (AC-C8). Lo invocan la entrega manual y
- * la decisión de refund (dueño Pagos/Admin ORD); nunca un TTL.
+ * Cierre determinístico por resolución (AC-C8 + S5/S7). Lo invocan la entrega
+ * manual (incluida la entrega desde chat) y la decisión de refund; nunca un TTL.
  *
- * AC-C17: el cierre queda trazado con `closed_by_type='system'` y un audit
- * `chat.conversation_closed` por conversación efectivamente cerrada (sin
- * contenido de la nota). Como el `UPDATE` filtra `status='open'`, la segunda
- * llamada no devuelve ids y no duplica el evento.
+ * `manual_request` vive por pedido: se cierra sólo cuando ya no quedan ítems
+ * `awaiting_manual` en ese pedido. Si quedan otros pendientes, el hilo sigue
+ * abierto para entregar el resto.
+ *
+ * AC-C17: trazado `closed_by_type='system'` + audit `chat.conversation_closed`
+ * por conversación efectivamente cerrada. El `UPDATE` filtra `status='open'`,
+ * así que repetir no duplica el evento.
  */
 export async function closeOnResolve(
   db: Queryable,
   input:
     | { orderItemId: string; correlationId?: string | null }
+    | { orderId: string; correlationId?: string | null }
     | { conversationId: string; correlationId?: string | null },
 ): Promise<number> {
-  const closedIds =
-    "orderItemId" in input
-      ? await closeOpenByOrderItem(db, input.orderItemId)
-      : await closeOpenByConversation(db, input.conversationId);
+  let closedIds: string[];
+  if ("orderId" in input) {
+    const pending = await countAwaitingManualByOrder(db, input.orderId);
+    closedIds = pending > 0 ? [] : await closeOpenManualByOrder(db, input.orderId);
+  } else if ("orderItemId" in input) {
+    closedIds = await closeOpenByOrderItem(db, input.orderItemId);
+  } else {
+    closedIds = await closeOpenByConversation(db, input.conversationId);
+  }
 
   for (const conversationId of closedIds) {
     await insertAudit(db, {

@@ -1,6 +1,6 @@
 /**
  * U14 — una línea `tick.finished`/`tick.failed` por corrida (AC-OPS22).
- * Spy de consola sobre las 7 rutas reales + unit del helper: `finish`/`fail`
+ * Spy de consola sobre las 8 rutas reales + unit del helper: `finish`/`fail`
  * son idempotentes, `counters` no lleva objetos anidados y no hay PII.
  */
 import assert from "node:assert/strict";
@@ -91,8 +91,8 @@ function req(route: string): Request {
   });
 }
 
-test("AC-OPS22: cada uno de los 7 handlers emite exactamente una línea tick.*", { skip: !hasDb }, async () => {
-  assert.equal(routes.length, 7);
+test("AC-OPS22: cada uno de los 8 handlers emite exactamente una línea tick.*", { skip: !hasDb }, async () => {
+  assert.equal(routes.length, 8);
   for (const r of routes) {
     installSpy();
     let res: Response;

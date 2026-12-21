@@ -52,6 +52,27 @@ const roundingStep = z.string().regex(/^\d{1,4}(\.\d{1,2})?$/);
 
 const isPositive = (value: string): boolean => Number(value) > 0;
 
+/**
+ * Un slot es manual (monto) o derivado (margen). Derivado NO acepta `amount`: el importe calculado
+ * nunca se persiste (spec §2); el resolver lo calcula al leer.
+ */
+/** Manual exige monto > 0; derivado exige margen 0..1000 (AC-PRECIOS-1). */
+export const slotSchema = z.discriminatedUnion("mode", [
+  z.strictObject({ mode: z.literal("manual"), amount: amount.refine(isPositive, "monto > 0") }),
+  z.strictObject({
+    mode: z.literal("derived"),
+    marginPct: marginPct.refine((v) => Number(v) <= 1000, "margen 0..1000"),
+  }),
+]);
+export type SlotInput = z.infer<typeof slotSchema>;
+
+export const slotsSchema = z.strictObject({
+  clientBob: slotSchema.optional(),
+  clientUsd: slotSchema.optional(),
+  resellerBob: slotSchema.optional(),
+  resellerUsd: slotSchema.optional(),
+});
+
 // ---- A1 categorías ----------------------------------------------------------
 
 export const categoryCreateSchema = z.strictObject({
@@ -122,25 +143,49 @@ export type ManualFulfillmentType = z.infer<typeof manualFulfillmentTypeSchema>;
 
 const productCategoryIds = z.array(uuid).max(50);
 
-export const productCreateSchema = z.strictObject({
-  title: productFields.title,
-  slug: productFields.slug,
-  manualFulfillmentType: manualFulfillmentTypeSchema.nullable().optional(),
-  categoryId: productFields.categoryId.optional(),
-  categoryIds: productCategoryIds.optional(),
-  coverCategoryId: uuid.nullable().optional(),
-  inputSchema: z.unknown().optional(),
-  descriptionHtml: productFields.descriptionHtml.optional(),
-  requirements: productFields.requirements.optional(),
-  requirementsHtml: productFields.requirementsHtml.optional(),
-  requirementsTitle: productFields.requirementsTitle.optional(),
-  instructions: productFields.instructions.optional(),
-  instructionsHtml: productFields.instructionsHtml.optional(),
-  instructionsTitle: productFields.instructionsTitle.optional(),
-  isFeatured: productFields.isFeatured.optional(),
-  position: productFields.position.optional(),
-  status: productFields.status.optional(),
-});
+const initialVariantSchema = z
+  .strictObject({
+    stockQuantity: z.number().int().min(0),
+    slots: slotsSchema.optional(),
+    costAmount: costAmount.nullable().optional(),
+    costCurrency: z.literal("USD").nullable().optional(),
+  })
+  .refine((v) => (v.costAmount == null) === (v.costCurrency == null), {
+    path: ["costAmount"],
+    message: "cost pair",
+  });
+
+export const productCreateSchema = z
+  .strictObject({
+    title: productFields.title,
+    slug: productFields.slug,
+    manualFulfillmentType: manualFulfillmentTypeSchema.nullable().optional(),
+    categoryId: productFields.categoryId.optional(),
+    categoryIds: productCategoryIds.optional(),
+    coverCategoryId: uuid.nullable().optional(),
+    inputSchema: z.unknown().optional(),
+    descriptionHtml: productFields.descriptionHtml.optional(),
+    requirements: productFields.requirements.optional(),
+    requirementsHtml: productFields.requirementsHtml.optional(),
+    requirementsTitle: productFields.requirementsTitle.optional(),
+    instructions: productFields.instructions.optional(),
+    instructionsHtml: productFields.instructionsHtml.optional(),
+    instructionsTitle: productFields.instructionsTitle.optional(),
+    isFeatured: productFields.isFeatured.optional(),
+    position: productFields.position.optional(),
+    status: productFields.status.optional(),
+    initialVariant: initialVariantSchema.optional(),
+  })
+  .superRefine((value, ctx) => {
+    const needsInitialVariant =
+      value.manualFulfillmentType === "account_pool" || value.manualFulfillmentType === "code_pool";
+    if (needsInitialVariant && value.initialVariant === undefined) {
+      ctx.addIssue({ code: "custom", path: ["initialVariant"], message: "required" });
+    }
+    if (!needsInitialVariant && value.initialVariant !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["initialVariant"], message: "unexpected" });
+    }
+  });
 
 export const productUpdateSchema = z.strictObject({
   id: uuid,
@@ -208,27 +253,6 @@ export const selectProductProviderImageSchema = z.strictObject({
 });
 
 // ---- A3 variantes -----------------------------------------------------------
-
-/**
- * Un slot es manual (monto) o derivado (margen). Derivado NO acepta `amount`: el importe calculado
- * nunca se persiste (spec §2); el resolver lo calcula al leer.
- */
-/** Manual exige monto > 0; derivado exige margen 0..1000 (AC-PRECIOS-1). */
-export const slotSchema = z.discriminatedUnion("mode", [
-  z.strictObject({ mode: z.literal("manual"), amount: amount.refine(isPositive, "monto > 0") }),
-  z.strictObject({
-    mode: z.literal("derived"),
-    marginPct: marginPct.refine((v) => Number(v) <= 1000, "margen 0..1000"),
-  }),
-]);
-export type SlotInput = z.infer<typeof slotSchema>;
-
-export const slotsSchema = z.strictObject({
-  clientBob: slotSchema.optional(),
-  clientUsd: slotSchema.optional(),
-  resellerBob: slotSchema.optional(),
-  resellerUsd: slotSchema.optional(),
-});
 
 const fulfillment = z.enum(["own_stock", "manual_chat"]);
 const costCurrency = z.literal("USD");

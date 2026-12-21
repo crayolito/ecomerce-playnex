@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { toast } from "@/components/toast";
+import { refundFailedItemToWalletAction } from "../actions/refund-failed-item";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import type { RefundQueueRowDTO } from "../application/list-refund-queue";
 import { AdminCloseIcon } from "./admin-nav-icons";
@@ -183,6 +185,159 @@ export function AdminRefundDecisionModal({
             className={ADMIN_CTA_CLASS}
           >
             {pending ? "Procesando…" : copy.confirm}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type AdminRefundFailedItemModalProps = {
+  open: boolean;
+  orderItemId: string;
+  orderCode: string;
+  productTitle: string;
+  onClose: () => void;
+  /** Se invoca tras el reembolso exitoso para refrescar la vista que lo abrió. */
+  onRefunded: () => void;
+};
+
+/**
+ * S9: confirmación de "Reembolsar a billetera" para un ítem con falla de
+ * proveedor de un cliente registrado. Self-contained (llama la action admin),
+ * con error inline y estado loading; reutiliza el patrón visual de los modales
+ * de reembolso.
+ */
+export function AdminRefundFailedItemModal({
+  open,
+  orderItemId,
+  orderCode,
+  productTitle,
+  onClose,
+  onRefunded,
+}: AdminRefundFailedItemModalProps) {
+  const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [lastKey, setLastKey] = useState<string | null>(null);
+  const key = open ? orderItemId : null;
+
+  if (key !== lastKey) {
+    setLastKey(key);
+    setError(null);
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    panelRef.current?.focus();
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape" && !pending) onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose, pending]);
+
+  if (!open) return null;
+
+  const handleConfirm = () => {
+    if (pending) return;
+    setError(null);
+    startTransition(async () => {
+      try {
+        const result = await refundFailedItemToWalletAction({ orderItemId });
+        if (!result.ok) {
+          setError(
+            `No se pudo reembolsar (${result.error.code} · ref. ${result.error.correlationId}).`,
+          );
+          return;
+        }
+        toast.success(`Reembolsado a billetera: ${orderCode}`);
+        onRefunded();
+        onClose();
+      } catch {
+        setError("No se pudo reembolsar. Revisá tu conexión.");
+      }
+    });
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex min-h-dvh items-center justify-center bg-bg/80 p-4 sm:p-6"
+      data-testid="refund-failed-item-modal"
+    >
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="mx-auto w-full max-w-lg rounded-2xl border border-surface bg-surface p-5 shadow-elevate-lg outline-none sm:p-6"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h2 id={titleId} className="text-lg font-semibold text-text">
+              Reembolsar a billetera
+            </h2>
+            <p className="text-sm leading-relaxed text-muted">
+              Fallo de proveedor · requiere reembolso. Se acreditará a la billetera del cliente
+              el monto pagado por este ítem. El ítem quedará como Reembolsado y esta acción no
+              se puede deshacer.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={pending}
+            aria-label="Cerrar"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted disabled:opacity-40"
+          >
+            <AdminCloseIcon />
+          </button>
+        </div>
+
+        <dl className="mt-4 grid gap-2 rounded-lg border border-surface bg-bg px-3 py-2 text-sm sm:grid-cols-2">
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-muted">Pedido</dt>
+            <dd className="tabular-nums text-text">{orderCode}</dd>
+          </div>
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-muted">Producto</dt>
+            <dd className="text-text">{productTitle}</dd>
+          </div>
+        </dl>
+
+        {error ? (
+          <p role="alert" className="mt-3 text-sm text-danger">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={pending}
+            className={ADMIN_SECONDARY_CTA_CLASS}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirm}
+            disabled={pending}
+            className={ADMIN_CTA_CLASS}
+          >
+            {pending ? "Reembolsando…" : "Reembolsar a billetera"}
           </button>
         </div>
       </div>

@@ -262,6 +262,7 @@ test("bandeja: no admin recibe CHAT_NOT_PARTICIPANT y DTO conserva campos públi
     accessTokenHash: null,
     closedAt: null,
     closedByType: null,
+    lastMessageAt: null,
     closedByEmail: null,
     clientAnonymized: false,
     closedByAnonymized: false,

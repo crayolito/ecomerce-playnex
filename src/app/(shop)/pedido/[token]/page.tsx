@@ -89,12 +89,22 @@ async function PedidoBody({
             viewer: { kind: "guest", token },
             limit: 30,
           });
-          return { id: request.id, status: request.status, initialMessages };
+          return {
+            id: request.id,
+            status: request.status,
+            initialMessages,
+            topic: request.topic,
+            canClose: request.canClose,
+            closeBlockedReason: request.closeBlockedReason,
+          };
         } catch {
           return {
             id: request.id,
             status: request.status,
             initialMessages: { items: [], nextCursor: null, hasMore: false },
+            topic: request.topic,
+            canClose: request.canClose,
+            closeBlockedReason: request.closeBlockedReason,
           };
         }
       }),

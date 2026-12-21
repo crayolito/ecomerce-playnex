@@ -52,11 +52,12 @@ async function insertConversation(
     status?: "open" | "closed";
     accessTokenHash?: Buffer | null;
     createdAt?: Date;
+    orderId?: string | null;
   },
 ): Promise<string> {
   const res = await c.query<{ id: string }>(
-    `INSERT INTO conversations (user_id, guest_email, topic, status, access_token_hash, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO conversations (user_id, guest_email, topic, status, access_token_hash, created_at, order_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      RETURNING id`,
     [
       input.userId,
@@ -65,7 +66,18 @@ async function insertConversation(
       input.status ?? "open",
       input.accessTokenHash ?? null,
       (input.createdAt ?? new Date()).toISOString(),
+      input.orderId ?? null,
     ],
+  );
+  return res.rows[0].id;
+}
+
+async function insertOrder(c: PoolClient, userId: string): Promise<string> {
+  const res = await c.query<{ id: string }>(
+    `INSERT INTO orders (user_id, buyer_type, status, currency, subtotal, discount_total, total, price_audience, fx_rate_to_bob)
+     VALUES ($1, 'customer', 'paid', 'BOB', 100, 0, 100, 'client', 6.96)
+     RETURNING id`,
+    [userId],
   );
   return res.rows[0].id;
 }
@@ -87,6 +99,7 @@ test("AC-P8: solo las solicitudes del usuario de la sesión", async (t) => {
       topic: "manual_request",
       status: "closed",
       createdAt: new Date("2026-12-02T10:00:00Z"),
+      orderId: await insertOrder(c, owner),
     });
     // De otro usuario: nunca aparece.
     await insertConversation(c, { userId: stranger, topic: "general" });
@@ -124,9 +137,12 @@ test("AC-P8: el DTO no expone datos de invitado, hashes ni IDs internos", async 
     const request = list[0];
 
     assert.deepEqual(Object.keys(request).sort(), [
+      "canClose",
+      "closeBlockedReason",
       "closedAt",
       "createdAt",
       "id",
+      "lastMessageAt",
       "note",
       "refund",
       "status",
@@ -152,18 +168,12 @@ test("AC-P8: reembolso asociado se muestra por estado, sin motivo interno", asyn
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
     const owner = await insertUser(c);
+    const orderId = await insertOrder(c, owner);
     const conversationId = await insertConversation(c, {
       userId: owner,
       topic: "manual_request",
+      orderId,
     });
-
-    const order = await c.query<{ id: string }>(
-      `INSERT INTO orders (user_id, buyer_type, status, currency, subtotal, discount_total, total, price_audience, fx_rate_to_bob)
-       VALUES ($1, 'customer', 'paid', 'BOB', 100, 0, 100, 'client', 6.96)
-       RETURNING id`,
-      [owner],
-    );
-    const orderId = order.rows[0].id;
     const productId = randomUUID();
     await c.query(`INSERT INTO products (id, title, slug, status) VALUES ($1, 'P', $2, 'active')`, [
       productId,

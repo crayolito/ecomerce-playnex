@@ -15,11 +15,23 @@ const ORDER_STATUS: Record<string, string> = {
 const FULFILLMENT_STATUS: Record<string, string> = {
   pending: "Pendiente",
   reserved: "Reservado",
-  processing: "Procesando",
-  awaiting_manual: "Esperando entrega manual",
+  processing: "En proceso",
+  awaiting_manual: "Pendiente de entrega manual",
   delivered: "Entregado",
-  failed: "Falló",
+  // El comprador nunca ve "Falló" ni el motivo técnico: falla del proveedor
+  // queda "En revisión" hasta que se reembolse.
+  failed: "En revisión",
   cancelled: "Cancelado",
+};
+
+/** Tipos legibles del ítem para el comprador (derivados en el DTO de cuenta). */
+const PRODUCT_TYPE: Record<string, string> = {
+  manual_topup: "Recarga manual",
+  code_pool: "Código",
+  account_pool: "Cuenta streaming",
+  manual_chat: "Entrega manual",
+  provider: "Proveedor",
+  own_stock: "Stock",
 };
 
 export function orderStatusLabel(status: string): string {
@@ -28,6 +40,10 @@ export function orderStatusLabel(status: string): string {
 
 export function fulfillmentStatusLabel(status: string): string {
   return FULFILLMENT_STATUS[status] ?? status;
+}
+
+export function productTypeLabel(type: string): string {
+  return PRODUCT_TYPE[type] ?? type;
 }
 
 /** Tipos de solicitud de soporte (Entrega-Chat). Desconocido se muestra crudo. */

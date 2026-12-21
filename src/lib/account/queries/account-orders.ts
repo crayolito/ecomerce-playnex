@@ -1,6 +1,12 @@
 import "server-only";
 import type { Queryable } from "../../db/queryable";
-import type { AccountOrderDTO, AccountOrderItemDTO, AccountOrdersDTO } from "../dto/types";
+import type {
+  AccountOrderDTO,
+  AccountOrderItemDTO,
+  AccountOrderItemType,
+  AccountOrderRefundStatus,
+  AccountOrdersDTO,
+} from "../dto/types";
 
 const PAGE_SIZE = 20;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -37,6 +43,8 @@ type OrderRow = {
   variant_name: string | null;
   quantity: number | null;
   fulfillment_status: string | null;
+  product_type: string | null;
+  refund_status: string | null;
   delivered_at: Date | string | null;
   product_slug: string | null;
   image_public_id: string | null;
@@ -46,6 +54,32 @@ type OrderRow = {
   has_digital_content: boolean | null;
 };
 
+function toProductType(raw: string | null): AccountOrderItemType {
+  switch (raw) {
+    case "manual_topup":
+    case "code_pool":
+    case "account_pool":
+    case "manual_chat":
+    case "provider":
+    case "own_stock":
+      return raw;
+    default:
+      return "manual_chat";
+  }
+}
+
+function toRefundStatus(raw: string | null): AccountOrderRefundStatus | null {
+  switch (raw) {
+    case "requested":
+    case "approved":
+    case "done":
+    case "rejected":
+      return raw;
+    default:
+      return null;
+  }
+}
+
 function itemFrom(row: OrderRow): AccountOrderItemDTO | null {
   if (!row.item_id || row.product_title == null || row.variant_name == null) return null;
   return {
@@ -54,6 +88,8 @@ function itemFrom(row: OrderRow): AccountOrderItemDTO | null {
     variantName: row.variant_name,
     quantity: row.quantity ?? 0,
     fulfillmentStatus: row.fulfillment_status ?? "pending",
+    productType: toProductType(row.product_type),
+    refundStatus: toRefundStatus(row.refund_status),
     deliveredAt: row.delivered_at == null ? null : new Date(row.delivered_at).toISOString(),
     productSlug: row.product_slug,
     imagePublicId: row.image_public_id,
@@ -68,7 +104,7 @@ function itemFrom(row: OrderRow): AccountOrderItemDTO | null {
  * Lista propia de pedidos (AC-P3/P4): SIEMPRE `user_id = $1` (la sesión es la
  * única fuente del id). Paginación por `(created_at, id)` — sin duplicados ni
  * saltos entre páginas. Nunca selecciona `access_token_hash`, `guest_email`,
- * `guest_phone` ni `failure_reason`.
+ * `guest_phone`, `failure_reason`, `refunds.reason` ni `refunds.external_ref`.
  */
 export async function loadAccountOrders(
   db: Queryable,
@@ -89,7 +125,16 @@ export async function loadAccountOrders(
      )
      SELECT p.id, p.public_code, p.status, p.created_at, p.currency, p.total,
             oi.id AS item_id, oi.product_title, oi.variant_name, oi.quantity,
-            oi.fulfillment_status, d.delivered_at,
+            oi.fulfillment_status,
+            CASE
+              WHEN ptype.manual_fulfillment_type IN ('manual_topup', 'code_pool', 'account_pool')
+                THEN ptype.manual_fulfillment_type
+              WHEN oi.fulfillment_type IN ('provider_code', 'provider_topup') THEN 'provider'
+              WHEN oi.fulfillment_type = 'own_stock' THEN 'own_stock'
+              ELSE 'manual_chat'
+            END AS product_type,
+            rf.status AS refund_status,
+            d.delivered_at,
             pr.slug AS product_slug,
             cover.public_id AS image_public_id, cover.version AS image_version,
             cover.width AS image_width, cover.height AS image_height,
@@ -99,6 +144,14 @@ export async function loadAccountOrders(
        LEFT JOIN deliveries d ON d.order_item_id = oi.id AND d.status = 'delivered'
        LEFT JOIN product_variants pv ON pv.id = oi.variant_id
        LEFT JOIN products pr ON pr.id = pv.product_id AND pr.deleted_at IS NULL
+       LEFT JOIN products ptype ON ptype.id = pv.product_id
+       LEFT JOIN LATERAL (
+         SELECT r.status
+           FROM refunds r
+          WHERE r.order_item_id = oi.id
+          ORDER BY r.created_at DESC, r.id DESC
+          LIMIT 1
+       ) rf ON true
        LEFT JOIN LATERAL (
          SELECT i.public_id, i.version, i.width, i.height
            FROM product_images i

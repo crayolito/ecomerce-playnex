@@ -108,7 +108,7 @@ export async function consumeRelease(
       continue;
     }
 
-    if (plan.kind === "manual" || plan.kind === "manual_stock") {
+    if (plan.kind === "manual") {
       if (await markAwaitingManual(db, item.id)) outcome.awaitingManual += 1;
       continue;
     }

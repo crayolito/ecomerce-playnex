@@ -1,7 +1,7 @@
 import type { Queryable } from "../../entrega/data/db";
 import type { DeliveryField } from "../../entrega/domain/types";
+import { findOpenByManualOrder } from "../data/conversations";
 import {
-  findOpenConversationByOrderItem,
   insertMessage,
   insertThreadConversation,
   touchConversation,
@@ -22,9 +22,10 @@ export function formatDeliveryMessage(fields: readonly DeliveryField[]): string 
 
 /**
  * Publica el contenido entregado como mensaje `system` del hilo
- * `manual_request` del ítem. Reutiliza el hilo abierto o lo crea con el dueño
- * del pedido; el llamador (`deliverManual`) cierra luego con `closeOnResolve`.
- * La fuente de verdad del contenido sigue siendo `deliveries`.
+ * `manual_request` del pedido (S5: un hilo por pedido, `order_item_id NULL`).
+ * Reutiliza el hilo abierto o lo crea con el dueño del pedido; el llamador
+ * (`deliverManual`) cierra luego con `closeOnResolve`. La fuente de verdad del
+ * contenido sigue siendo `deliveries`.
  */
 export async function publishManualDeliveryMessage(
   db: Queryable,
@@ -47,7 +48,7 @@ export async function publishManualDeliveryMessage(
   const order = orderRes.rows[0];
   if (!order) return null;
 
-  const existing = await findOpenConversationByOrderItem(db, input.orderItemId);
+  const existing = await findOpenByManualOrder(db, input.orderId);
   let conversationId = existing?.id ?? null;
   if (!conversationId) {
     if (!order.user_id && !order.guest_email) return null;
@@ -55,7 +56,7 @@ export async function publishManualDeliveryMessage(
       userId: order.user_id,
       guestEmail: order.user_id ? null : order.guest_email,
       orderId: input.orderId,
-      orderItemId: input.orderItemId,
+      orderItemId: null,
       topic: "manual_request",
     });
   }

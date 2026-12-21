@@ -8,6 +8,8 @@ export type ChatAction = "create_request" | "refund_request" | "close_request";
 
 export type RefundStatus = "requested" | "done" | "rejected";
 
+export type ChatCloseBlockedReason = "closed" | "admin_only" | "manual_request_auto";
+
 export type ChatConversationDTO = {
   id: string;
   topic: ChatTopic;
@@ -15,6 +17,10 @@ export type ChatConversationDTO = {
   note: string | null;
   createdAt: string;
   closedAt: string | null;
+  lastMessageAt: string | null;
+  /** Derivado de topic/status/rol: la UI no recalcula reglas de cierre. */
+  canClose: boolean;
+  closeBlockedReason: ChatCloseBlockedReason | null;
 };
 
 export type ChatRefundDTO = {
@@ -53,13 +59,46 @@ export type AdminConversationFilters = {
 
 export type ChatMessageSenderType = "customer" | "admin" | "system";
 
-/** DTO allowlist de mensaje: sin `sender_user_id`, tokens ni emails. */
+export type ChatMessageKind = "text" | "image" | "delivery";
+
+export type ChatDeliveryAccount = {
+  email: string;
+  password: string;
+  profile?: string;
+  cutoffDate?: string;
+};
+
+export type ChatDeliveryFields =
+  | { kind: "code_pool"; codes: string[] }
+  | { kind: "account_pool"; accounts: ChatDeliveryAccount[] };
+
+export type ChatDeliveryDraftDTO = {
+  messageId: string;
+  fields: ChatDeliveryFields;
+  updatedAt: string | null;
+};
+
+/**
+ * DTO allowlist de mensaje: sin `sender_user_id`, tokens, emails de terceros ni
+ * `image_public_id`. `deliveryFields` viaja solo al admin; el cliente ve el
+ * `body` legible de la entrega. `editable` solo es true para el admin sobre el
+ * mensaje `delivery` de un ítem aún `awaiting_manual` con la conversación abierta.
+ */
 export type ChatMessageDTO = {
   id: string;
+  kind: ChatMessageKind;
   senderType: ChatMessageSenderType;
   body: string;
   createdAt: string;
+  editedAt: string | null;
   readAt: string | null;
+  imageSrc: string | null;
+  imageWidth: number | null;
+  imageHeight: number | null;
+  imageFormat: string | null;
+  orderItemId: string | null;
+  deliveryFields: ChatDeliveryFields | null;
+  editable: boolean;
 };
 
 /** Página de mensajes: `items` siempre en orden cronológico ascendente. */
@@ -73,3 +112,20 @@ export type ChatViewer =
   | { kind: "user"; userId: string; role: "customer" | "reseller" | "admin" }
   | { kind: "guest"; token: string | null }
   | { kind: "none" };
+
+export type ChatDeliveryContextItemDTO = {
+  orderItemId: string;
+  productTitle: string;
+  variantName: string;
+  manualFulfillmentType: "code_pool" | "account_pool" | "manual_topup" | null;
+  quantity: number;
+  hasDraft: boolean;
+  draft: ChatDeliveryDraftDTO | null;
+  canComplete: boolean;
+};
+
+export type ChatDeliveryContextDTO = {
+  conversationId: string;
+  orderId: string;
+  items: ChatDeliveryContextItemDTO[];
+};

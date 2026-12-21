@@ -40,6 +40,9 @@ export type OrderDetailRow = {
     lineTotal: string;
     fulfillmentStatus: string;
     failureReason: string | null;
+    isProviderFailure: boolean;
+    canWalletRefund: boolean;
+    refundStatus: "requested" | "approved" | "done" | "rejected" | null;
   }[];
   payments: {
     id: string;
@@ -93,8 +96,30 @@ export async function readOrderDetail(db: DB, orderId: string): Promise<OrderDet
               i.unit_price::text AS "unitPrice",
               i.line_total::text AS "lineTotal",
               i.fulfillment_status AS "fulfillmentStatus",
-              i.failure_reason AS "failureReason"
+              i.failure_reason AS "failureReason",
+              (
+                i.fulfillment_status = 'failed'
+                AND i.fulfillment_type IN ('provider_code', 'provider_topup')
+              ) AS "isProviderFailure",
+              (
+                i.fulfillment_status = 'failed'
+                AND i.fulfillment_type IN ('provider_code', 'provider_topup')
+                AND o.user_id IS NOT NULL
+                AND o.status IN ('paid', 'fulfilling')
+                AND NOT EXISTS (
+                  SELECT 1 FROM refunds rd
+                  WHERE rd.order_item_id = i.id AND rd.status = 'done'
+                )
+              ) AS "canWalletRefund",
+              rf.status AS "refundStatus"
          FROM order_items i
+         JOIN orders o ON o.id = i.order_id
+         LEFT JOIN LATERAL (
+           SELECT r.status FROM refunds r
+           WHERE r.order_item_id = i.id
+           ORDER BY (r.status = 'done') DESC, r.created_at DESC, r.id DESC
+           LIMIT 1
+         ) rf ON true
         WHERE i.order_id = $1::uuid
         ORDER BY i.created_at ASC, i.id ASC`,
       [orderId],

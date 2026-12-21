@@ -15,9 +15,8 @@ function StatusPill({ status }: { status: "active" | "hidden" }) {
 }
 
 /**
- * Tabla de productos del listado real (AC-PROD-01/11): imagen del producto (o
- * portada de categoría como fallback), título+slug, categoría, variantes, estado,
- * destacado y acciones. Sin precio ni proveedor.
+ * Tabla de productos del listado real (AC-PROD-01/11, S1): título+slug, categoría,
+ * variantes, stock, estado, destacado y acciones. Sin miniaturas ni precio/proveedor.
  */
 export function AdminProductsTable({
   items,
@@ -34,7 +33,6 @@ export function AdminProductsTable({
         <caption className="sr-only">Productos con los filtros aplicados</caption>
         <thead className="border-b border-surface bg-bg/40 text-xs uppercase tracking-wide text-muted">
           <tr>
-            <th scope="col" className="px-3 py-3 font-medium">Imagen</th>
             <th scope="col" className="px-3 py-3 font-medium">Producto</th>
             <th scope="col" className="px-3 py-3 font-medium">Categoría</th>
             <th scope="col" className="px-3 py-3 font-medium">Variantes</th>
@@ -45,26 +43,8 @@ export function AdminProductsTable({
           </tr>
         </thead>
         <tbody>
-          {items.map((row) => {
-            const thumbnailSrc = row.productImageSrc ?? row.coverSrc;
-            return (
+          {items.map((row) => (
             <tr key={row.id} className="border-b border-surface/80 last:border-0 align-middle">
-              <td className="px-3 py-3">
-                {thumbnailSrc ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={thumbnailSrc}
-                    alt={row.title}
-                    width={40}
-                    height={40}
-                    className="h-10 w-10 rounded-lg bg-bg object-cover"
-                  />
-                ) : (
-                  <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-lg bg-bg text-xs text-muted">
-                    —
-                  </span>
-                )}
-              </td>
               <td className="px-3 py-3">
                 <span className="block font-medium text-text">{row.title}</span>
                 <span className="block text-xs text-muted">{row.slug}</span>
@@ -87,8 +67,7 @@ export function AdminProductsTable({
                 </div>
               </td>
             </tr>
-            );
-          })}
+          ))}
         </tbody>
       </table>
     </div>

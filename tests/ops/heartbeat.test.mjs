@@ -60,7 +60,7 @@ function minutesIn(text) {
 }
 
 test("AC-OPS24b: todo maxSilenceMinutes es 2 × cadence (incluye proveedores)", () => {
-  assert.equal(active.length, 7);
+  assert.equal(active.length, 8);
   for (const tick of active) {
     assert.equal(
       tick.heartbeat.maxSilenceMinutes,
@@ -72,20 +72,20 @@ test("AC-OPS24b: todo maxSilenceMinutes es 2 × cadence (incluye proveedores)", 
   assert.equal(sync.heartbeat.maxSilenceMinutes, 30);
 });
 
-test("AC-OPS24c/d: colas citadas ⊆ signals; purge es el único sin señal C", () => {
+test("AC-OPS24c/d: colas citadas ⊆ signals; purge y chat-auto-close no tienen señal C", () => {
   assert.deepEqual(active.find((tick) => tick.id === "purge-tick").heartbeat.signals, []);
+  assert.deepEqual(active.find((tick) => tick.id === "chat-auto-close-tick").heartbeat.signals, []);
   const withoutSignals = active.filter((tick) => tick.heartbeat.signals.length === 0);
-  assert.equal(withoutSignals.length, 1);
-  assert.equal(withoutSignals[0].id, "purge-tick");
+  assert.equal(withoutSignals.length, 2);
+  assert.deepEqual(withoutSignals.map((tick) => tick.id).sort(), ["chat-auto-close-tick", "purge-tick"]);
 
   const rows = tableRows(section(heartbeat, "### 1.4", "## 2."));
-  assert.equal(rows.length, 5);
+  assert.equal(rows.length, 6);
   for (const [tickId, queues, threshold] of rows) {
     const tick = active.find((entry) => entry.id === tickId);
     assert.ok(tick, `tick desconocido en la tabla: ${tickId}`);
-    if (tick.id === "purge-tick") {
+    if (tick.heartbeat.signals.length === 0) {
       assert.match(threshold, /solo señal A/);
-      assert.deepEqual(tick.heartbeat.signals, []);
       continue;
     }
     const cited = [...queues.matchAll(/[a-z_]+/g)].map((m) => m[0]);
@@ -128,7 +128,7 @@ test("AC-OPS23/43: consultas de jobs y de proveedores con 2 × cadence", () => {
 
   // Regla "sin corrida OK en 2 × cadencia" por tick (§4).
   const rows = tableRows(section(heartbeat, "## 4.", "## 5."));
-  assert.equal(rows.length, 7);
+  assert.equal(rows.length, 8);
   for (const [tickId, , silence, alert] of rows) {
     const tick = active.find((entry) => entry.id === tickId);
     assert.ok(tick, tickId);

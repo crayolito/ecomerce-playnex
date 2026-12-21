@@ -563,6 +563,7 @@ CREATE TABLE public.conversations (
     CONSTRAINT ck_conv_closed_by_admin CHECK (((closed_by_type IS DISTINCT FROM 'admin'::text) OR (closed_by IS NOT NULL))),
     CONSTRAINT ck_conv_closed_by_type CHECK (((closed_by_type IS NULL) OR (closed_by_type = ANY (ARRAY['customer'::text, 'admin'::text, 'system'::text])))),
     CONSTRAINT ck_conv_issue_needs_order CHECK (((topic <> 'order_issue'::text) OR (order_id IS NOT NULL))),
+    CONSTRAINT ck_conv_manual_request_order CHECK (((topic <> 'manual_request'::text) OR (order_id IS NOT NULL))),
     CONSTRAINT ck_conv_note_length CHECK (((note IS NULL) OR ((length(note) >= 1) AND (length(note) <= 280)))),
     CONSTRAINT ck_conv_party CHECK (((user_id IS NOT NULL) OR (guest_email IS NOT NULL))),
     CONSTRAINT conversations_status_check CHECK ((status = ANY (ARRAY['open'::text, 'closed'::text]))),
@@ -815,9 +816,18 @@ CREATE TABLE public.messages (
     body text NOT NULL,
     read_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    image_public_id text,
+    image_version integer,
+    image_width integer,
+    image_height integer,
+    image_format text,
+    image_bytes integer,
+    order_item_id uuid,
+    delivery_fields jsonb,
+    edited_at timestamp with time zone,
+    CONSTRAINT ck_messages_shape CHECK ((((kind = 'text'::text) AND ((length(body) >= 1) AND (length(body) <= 4000)) AND (image_public_id IS NULL) AND (image_version IS NULL) AND (image_width IS NULL) AND (image_height IS NULL) AND (image_format IS NULL) AND (image_bytes IS NULL) AND (order_item_id IS NULL) AND (delivery_fields IS NULL)) OR ((kind = 'image'::text) AND ((length(body) >= 0) AND (length(body) <= 4000)) AND (image_public_id IS NOT NULL) AND ((length(image_public_id) >= 1) AND (length(image_public_id) <= 200)) AND (image_version IS NOT NULL) AND (image_version > 0) AND (image_width IS NOT NULL) AND (image_width > 0) AND (image_height IS NOT NULL) AND (image_height > 0) AND (image_format IS NOT NULL) AND (image_format = ANY (ARRAY['jpg'::text, 'jpeg'::text, 'png'::text, 'webp'::text])) AND (image_bytes IS NOT NULL) AND ((image_bytes >= 1) AND (image_bytes <= 5242880)) AND (order_item_id IS NULL) AND (delivery_fields IS NULL)) OR ((kind = 'delivery'::text) AND ((length(body) >= 1) AND (length(body) <= 4000)) AND (order_item_id IS NOT NULL) AND (delivery_fields IS NOT NULL) AND (jsonb_typeof(delivery_fields) = 'object'::text) AND (image_public_id IS NULL) AND (image_version IS NULL) AND (image_width IS NULL) AND (image_height IS NULL) AND (image_format IS NULL) AND (image_bytes IS NULL)))),
     CONSTRAINT ck_msg_admin_sender CHECK (((sender_type <> 'admin'::text) OR (sender_user_id IS NOT NULL))),
-    CONSTRAINT messages_body_check CHECK (((length(body) >= 1) AND (length(body) <= 4000))),
-    CONSTRAINT messages_kind_check CHECK ((kind = 'text'::text)),
+    CONSTRAINT messages_kind_check CHECK ((kind = ANY (ARRAY['text'::text, 'image'::text, 'delivery'::text]))),
     CONSTRAINT messages_sender_type_check CHECK ((sender_type = ANY (ARRAY['customer'::text, 'admin'::text, 'system'::text])))
 );
 
@@ -2586,6 +2596,13 @@ CREATE INDEX ix_conversations_admin_keyset ON public.conversations USING btree (
 
 
 --
+-- Name: ix_conversations_general_open_activity; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_conversations_general_open_activity ON public.conversations USING btree (COALESCE(last_message_at, created_at)) WHERE ((status = 'open'::text) AND (topic = 'general'::text));
+
+
+--
 -- Name: ix_conversations_inbox; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3048,10 +3065,10 @@ CREATE UNIQUE INDEX uq_conversations_one_open_general_user ON public.conversatio
 
 
 --
--- Name: uq_conversations_one_open_manual_request; Type: INDEX; Schema: public; Owner: -
+-- Name: uq_conversations_one_open_manual_order; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX uq_conversations_one_open_manual_request ON public.conversations USING btree (order_item_id) WHERE ((status = 'open'::text) AND (topic = 'manual_request'::text) AND (order_item_id IS NOT NULL));
+CREATE UNIQUE INDEX uq_conversations_one_open_manual_order ON public.conversations USING btree (order_id) WHERE ((status = 'open'::text) AND (topic = 'manual_request'::text) AND (order_id IS NOT NULL));
 
 
 --
@@ -3108,6 +3125,13 @@ CREATE UNIQUE INDEX uq_ledger_one_debit_per_payment ON public.wallet_ledger USIN
 --
 
 CREATE UNIQUE INDEX uq_ledger_one_reversal_per_payment ON public.wallet_ledger USING btree (payment_id) WHERE (entry_type = 'purchase_reversal'::text);
+
+
+--
+-- Name: uq_messages_delivery_item; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_messages_delivery_item ON public.messages USING btree (order_item_id) WHERE (kind = 'delivery'::text);
 
 
 --
@@ -3677,6 +3701,14 @@ ALTER TABLE ONLY public.messages
 
 
 --
+-- Name: messages messages_order_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.messages
+    ADD CONSTRAINT messages_order_item_id_fkey FOREIGN KEY (order_item_id) REFERENCES public.order_items(id);
+
+
+--
 -- Name: messages messages_sender_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4195,4 +4227,6 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0043'),
     ('0044'),
     ('0045'),
-    ('0046');
+    ('0046'),
+    ('0047'),
+    ('0048');

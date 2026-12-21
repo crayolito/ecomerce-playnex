@@ -90,6 +90,7 @@ async function seedProduct(
     manualFulfillmentType?: string | null;
     inputSchema?: unknown;
     variantInputSchema?: unknown;
+    stockQuantity?: number | null;
   },
 ): Promise<{ productId: string; variantId: string }> {
   const slug = `chk-${randomUUID().slice(0, 8)}`;
@@ -122,7 +123,14 @@ async function seedProduct(
       JSON.stringify(opts?.variantInputSchema ?? []),
     ],
   );
-  return { productId, variantId: variant.rows[0].id };
+  const variantId = variant.rows[0].id;
+  if (opts?.stockQuantity !== undefined && opts.stockQuantity !== null) {
+    await c.query(
+      `UPDATE product_variants SET stock_quantity = $2 WHERE id = $1`,
+      [variantId, opts.stockQuantity],
+    );
+  }
+  return { productId, variantId };
 }
 
 async function seedStock(c: PoolClient, variantId: string, n: number): Promise<void> {
@@ -166,7 +174,7 @@ test("matriz métodos: mismatch y wallet guest", () => {
   assert.equal(ERROR_HTTP_STATUS[INSUFFICIENT_STOCK], 409);
 });
 
-test("manual_topup: checkout valida campos requeridos, extras y tipo numérico contra input_schema", async (t) => {
+test("manual_topup: checkout exige requeridos y claves sin validar formato (email/número)", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -226,11 +234,8 @@ test("manual_topup: checkout valida campos requeridos, extras y tipo numérico c
     for (const invalidData of [
       { player_id: "player-1" },
       { player_id: "player-1", amount: "12.5", unexpected: "extra" },
-      { player_id: "player-1", amount: "twelve" },
-      { player_id: "player-1", amount: "1e309" },
       { player_id: "player-1", amount: 12.5 },
       { player_id: "   ", amount: "12.5" },
-      { player_id: "player-1", amount: "12.5", contact_email: "not-an-email" },
     ]) {
       await assert.rejects(
         () => makeOrder(invalidData, "invalid"),
@@ -243,7 +248,7 @@ test("manual_topup: checkout valida campos requeridos, extras y tipo numérico c
       () =>
         makeOrder(
           {
-            amount: "not-a-number",
+            player_id: "   ",
             contact_email: "not-an-email",
             unexpected: "must-not-be-echoed",
           },
@@ -259,7 +264,6 @@ test("manual_topup: checkout valida campos requeridos, extras y tipo numérico c
     const expectedFieldErrors = {
       player_id: [INPUT_DATA_INVALID],
       amount: [INPUT_DATA_INVALID],
-      contact_email: [INPUT_DATA_INVALID],
       unexpected: [INPUT_DATA_INVALID],
     };
     assert.deepEqual(validationError.fields, expectedFieldErrors);
@@ -289,8 +293,8 @@ test("manual_topup: checkout valida campos requeridos, extras y tipo numérico c
     const result = await makeOrder(
       {
         player_id: " player-1 ",
-        amount: " 12.5 ",
-        contact_email: " buyer@example.com ",
+        amount: " doce ",
+        contact_email: " correo-no-valido ",
         note: "   ",
       },
       "valid",
@@ -303,8 +307,12 @@ test("manual_topup: checkout valida campos requeridos, extras y tipo numérico c
       `SELECT count(*)::int AS n FROM orders`,
     );
     const secondResult = await makeOrder(
-      { player_id: "player-2", amount: "20" },
+      { player_id: "player-2", amount: "20", contact_email: "otro-correo-invalido" },
       "valid-second",
+    );
+    const secondItem = await c.query<{ input_data: Record<string, string> }>(
+      `SELECT input_data FROM order_items WHERE order_id = $1`,
+      [secondResult.orderId],
     );
     const afterSecond = await c.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM orders`,
@@ -316,8 +324,13 @@ test("manual_topup: checkout valida campos requeridos, extras y tipo numérico c
 
     assert.deepEqual(item.rows[0].input_data, {
       player_id: "player-1",
-      amount: "12.5",
-      contact_email: "buyer@example.com",
+      amount: "doce",
+      contact_email: "correo-no-valido",
+    });
+    assert.deepEqual(secondItem.rows[0].input_data, {
+      player_id: "player-2",
+      amount: "20",
+      contact_email: "otro-correo-invalido",
     });
     assert.equal(result.status, "pending_payment");
     assert.equal(before.rows[0].n + 1, afterFirst.rows[0].n);
@@ -334,7 +347,7 @@ test("manual_topup: checkout valida campos requeridos, extras y tipo numérico c
   });
 });
 
-test("variante no-topup: checkout valida input_data contra input_schema antes de crear el pedido", async (t) => {
+test("variante manual (account_pool): exige requeridos sin validar formato de email antes de crear el pedido", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -357,17 +370,17 @@ test("variante no-topup: checkout valida input_data contra input_schema antes de
       captcha: { async verify() {} },
       currencyRail: { load: loadOrderCurrencyRail },
     };
-    const guestEmail = `pool-${randomUUID()}@test.local`;
+    const guestEmail = `manual-${randomUUID()}@test.local`;
     let validationError: BusinessError | undefined;
     await assert.rejects(
       () =>
         createOrder(
           {
-            lines: [{ variantId, quantity: 1, inputData: { contact_email: "bad" } }],
+            lines: [{ variantId, quantity: 1, inputData: { contact_email: "correo-no-valido" } }],
             currency: "BOB",
             methodCode: "qr_bob",
             guestEmail,
-            idempotencyKey: `pool-invalid-${randomUUID()}`,
+            idempotencyKey: `manual-invalid-${randomUUID()}`,
             session: null,
             correlationId: randomUUID(),
           },
@@ -382,7 +395,6 @@ test("variante no-topup: checkout valida input_data contra input_schema antes de
     assert.ok(validationError);
     assert.deepEqual(validationError.fields, {
       player_id: [INPUT_DATA_INVALID],
-      contact_email: [INPUT_DATA_INVALID],
     });
     const before = await c.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM orders WHERE guest_email = $1`,
@@ -396,13 +408,13 @@ test("variante no-topup: checkout valida input_data contra input_schema antes de
           {
             variantId,
             quantity: 1,
-            inputData: { player_id: " 123 ", contact_email: "ok@example.com" },
+            inputData: { player_id: " 123 ", contact_email: "correo-no-valido" },
           },
         ],
         currency: "BOB",
         methodCode: "qr_bob",
         guestEmail,
-        idempotencyKey: `pool-valid-${randomUUID()}`,
+        idempotencyKey: `manual-valid-${randomUUID()}`,
         session: null,
         correlationId: randomUUID(),
       },
@@ -414,7 +426,7 @@ test("variante no-topup: checkout valida input_data contra input_schema antes de
     );
     assert.deepEqual(item.rows[0].input_data, {
       player_id: "123",
-      contact_email: "ok@example.com",
+      contact_email: "correo-no-valido",
     });
   });
 });
@@ -441,6 +453,7 @@ test("account_pool/code_pool: products.input_schema=[] no pide campos aunque la 
         variantInputSchema: [
           { key: "legacy_uid", label: "UID legado", required: true, type: "text" },
         ],
+        stockQuantity: 1,
       });
       const result = await createOrder(
         {
@@ -460,6 +473,29 @@ test("account_pool/code_pool: products.input_schema=[] no pide campos aunque la 
         [result.orderId],
       );
       assert.deepEqual(item.rows[0].input_data, {}, manualFulfillmentType);
+      const stock = await c.query<{ stock_quantity: number | null }>(
+        `SELECT stock_quantity FROM product_variants WHERE id = $1`,
+        [variantId],
+      );
+      assert.equal(stock.rows[0]?.stock_quantity, 0, manualFulfillmentType);
+
+      await assert.rejects(
+        () =>
+          createOrder(
+            {
+              lines: [{ variantId, quantity: 1 }],
+              currency: "BOB",
+              methodCode: "qr_bob",
+              guestEmail: `legacy-out-${manualFulfillmentType}-${randomUUID()}@test.local`,
+              idempotencyKey: `legacy-out-${manualFulfillmentType}-${randomUUID()}`,
+              session: null,
+              correlationId: randomUUID(),
+            },
+            deps,
+          ),
+        (error: unknown) =>
+          error instanceof BusinessError && error.code === INSUFFICIENT_STOCK,
+      );
     }
   });
 });
@@ -880,7 +916,7 @@ test("stock insuficiente + concurrencia SKIP LOCKED: una gana", async (t) => {
   }
 });
 
-test("manual_chat con stock_quantity: descuenta, insuficiente revierte y expire restaura", async (t) => {
+test("manual_chat con stock_quantity (code_pool/account_pool): descuenta, insuficiente revierte y expire restaura", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -888,11 +924,11 @@ test("manual_chat con stock_quantity: descuenta, insuficiente revierte y expire 
   await withTestTransaction(await testPool(), async (c) => {
     await seedRate(c);
     await seedRails(c);
-    const { variantId } = await seedProduct(c, { fulfillment: "manual_chat" });
-    await c.query(
-      `UPDATE product_variants SET stock_quantity = 2 WHERE id = $1`,
-      [variantId],
-    );
+    const { variantId } = await seedProduct(c, {
+      fulfillment: "manual_chat",
+      manualFulfillmentType: "code_pool",
+      stockQuantity: 2,
+    });
     const deps = {
       pool: savepointPool(c),
       startPayment: okStartPayment,
@@ -964,4 +1000,126 @@ test("manual_chat con stock_quantity: descuenta, insuficiente revierte y expire 
     );
     assert.equal(afterSecond.rows[0]?.stock_quantity, 2, "expire no restaura dos veces");
   });
+});
+
+test("manual_chat con stock_quantity (account_pool): concurrencia real ⇒ una gana, una INSUFFICIENT_STOCK", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  const pool = await testPool();
+  const setup = await pool.connect();
+  let productId = "";
+  let variantId = "";
+  const orderIds: string[] = [];
+  const keys: string[] = [];
+  try {
+    await setup.query("BEGIN");
+    await seedRate(setup);
+    await seedRails(setup);
+    const seeded = await seedProduct(setup, {
+      fulfillment: "manual_chat",
+      manualFulfillmentType: "account_pool",
+      stockQuantity: 1,
+    });
+    productId = seeded.productId;
+    variantId = seeded.variantId;
+    await setup.query("COMMIT");
+  } catch (e) {
+    try {
+      await setup.query("ROLLBACK");
+    } catch {
+      /* ignore */
+    }
+    setup.release();
+    throw e;
+  }
+  setup.release();
+
+  try {
+    const mk = (email: string, key: string) => {
+      keys.push(key);
+      return createOrder(
+        {
+          lines: [{ variantId, quantity: 1 }],
+          currency: "BOB",
+          methodCode: "qr_bob",
+          guestEmail: email,
+          idempotencyKey: key,
+          session: null,
+          correlationId: randomUUID(),
+        },
+        {
+          pool,
+          startPayment: okStartPayment,
+          captcha: { async verify() {} },
+          currencyRail: { load: loadOrderCurrencyRail },
+        },
+      );
+    };
+
+    const settled = await Promise.allSettled([
+      mk(`mc-a-${randomUUID()}@test.local`, `mc-conc-a-${randomUUID()}`),
+      mk(`mc-b-${randomUUID()}@test.local`, `mc-conc-b-${randomUUID()}`),
+    ]);
+
+    const wins = settled.filter((s) => s.status === "fulfilled");
+    const losses = settled.filter((s) => s.status === "rejected");
+    assert.equal(wins.length, 1, "exactamente un create debe ganar el stock manual");
+    assert.equal(losses.length, 1);
+    const err = (losses[0] as PromiseRejectedResult).reason;
+    assert.ok(err instanceof BusinessError);
+    assert.equal(err.code, INSUFFICIENT_STOCK);
+    for (const w of wins) {
+      if (w.status === "fulfilled") orderIds.push(w.value.orderId);
+    }
+    const stock = await pool.query<{ stock_quantity: number | null }>(
+      `SELECT stock_quantity FROM product_variants WHERE id = $1`,
+      [variantId],
+    );
+    assert.equal(stock.rows[0]?.stock_quantity, 0);
+    const orderCount = await pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM orders WHERE id = ANY($1::uuid[])`,
+      [orderIds],
+    );
+    assert.equal(orderCount.rows[0]?.n, 1);
+  } finally {
+    const cleaner = await pool.connect();
+    try {
+      await cleaner.query("BEGIN");
+      if (orderIds.length) {
+        await cleaner.query(`DELETE FROM jobs WHERE dedup_key = ANY($1::text[])`, [
+          orderIds.map((id) => `order.expire:${id}`),
+        ]);
+        await cleaner.query(`DELETE FROM order_items WHERE order_id = ANY($1::uuid[])`, [
+          orderIds,
+        ]);
+        await cleaner.query(`DELETE FROM orders WHERE id = ANY($1::uuid[])`, [orderIds]);
+      }
+      if (keys.length) {
+        await cleaner.query(
+          `DELETE FROM idempotency_keys WHERE scope = 'checkout.create_order' AND key = ANY($1::text[])`,
+          [keys],
+        );
+      }
+      if (variantId) {
+        await cleaner.query(`DELETE FROM product_variants WHERE id = $1`, [variantId]);
+      }
+      if (productId) {
+        await cleaner.query(`DELETE FROM products WHERE id = $1`, [productId]);
+      }
+      await cleaner.query(
+        `UPDATE payment_methods SET is_enabled = false WHERE code = 'qr_bob'`,
+      );
+      await cleaner.query("COMMIT");
+    } catch {
+      try {
+        await cleaner.query("ROLLBACK");
+      } catch {
+        /* ignore */
+      }
+    } finally {
+      cleaner.release();
+    }
+  }
 });

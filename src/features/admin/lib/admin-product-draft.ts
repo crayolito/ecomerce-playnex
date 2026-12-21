@@ -49,6 +49,13 @@ export function inputFieldTypeLabel(type: InputFieldType): string {
   return INPUT_FIELD_TYPES.find((option) => option.value === type)?.label ?? "Texto";
 }
 
+export const SINGLE_VARIANT_NAME = "Estándar";
+
+/** Códigos y Cuentas Streaming usan una única variante interna automática «Estándar». */
+export function isSingleAutomaticManualType(value: string | null | undefined): boolean {
+  return value === "account_pool" || value === "code_pool";
+}
+
 export type SlotDraft = { mode: "none" | "manual" | "derived"; amount: string; marginPct: string };
 
 export type VariantDraft = {
@@ -170,7 +177,7 @@ const DECIMAL_INPUT_RE = /^\d+(?:\.\d+)?$/;
  */
 export function buildVariantPayload(
   draft: VariantDraft,
-  options?: { withStockQuantity?: boolean },
+  options?: { withStockQuantity?: boolean; requireStockQuantity?: boolean },
 ): { ok: true; payload: VariantPayload } | { ok: false; message: string } {
   const costAmount = draft.costAmount.trim();
   if (costAmount !== "" && !DECIMAL_INPUT_RE.test(costAmount)) {
@@ -181,11 +188,19 @@ export function buildVariantPayload(
   if (options?.withStockQuantity) {
     const raw = draft.stockQuantity.trim();
     if (raw === "") {
+      if (options.requireStockQuantity) {
+        return { ok: false, message: "Stock obligatorio: ingresá un entero ≥ 0." };
+      }
       stockQuantity = null;
     } else {
       const parsed = Number(raw);
       if (!Number.isInteger(parsed) || parsed < 0) {
-        return { ok: false, message: "Stock debe ser un entero ≥ 0 o vacío (sin tope)." };
+        return {
+          ok: false,
+          message: options.requireStockQuantity
+            ? "Stock obligatorio: ingresá un entero ≥ 0."
+            : "Stock debe ser un entero ≥ 0 o vacío (sin tope).",
+        };
       }
       stockQuantity = parsed;
     }
@@ -207,6 +222,41 @@ export function buildVariantPayload(
       costAmount: costAmount === "" ? null : costAmount,
       costCurrency: costAmount === "" ? null : "USD",
       ...(stockQuantity !== undefined ? { stockQuantity } : {}),
+    },
+  };
+}
+
+export type InitialVariantPayload = {
+  stockQuantity: number;
+  slots?: Record<string, unknown>;
+  costAmount: string | null;
+  costCurrency: "USD" | null;
+};
+
+/**
+ * Variante única automática de `account_pool`/`code_pool`: stock obligatorio (entero ≥ 0) y
+ * slots como en el alta de variante. Nombre y `is_enabled` los fija el servidor.
+ */
+export function buildInitialVariantPayload(
+  draft: VariantDraft,
+):
+  | { ok: true; payload: InitialVariantPayload }
+  | { ok: false; message: string } {
+  const built = buildVariantPayload(
+    { ...draft, name: SINGLE_VARIANT_NAME, isEnabled: false },
+    { withStockQuantity: true, requireStockQuantity: true },
+  );
+  if (!built.ok) return built;
+  if (built.payload.stockQuantity === null || built.payload.stockQuantity === undefined) {
+    return { ok: false, message: "Stock obligatorio: ingresá un entero ≥ 0." };
+  }
+  return {
+    ok: true,
+    payload: {
+      stockQuantity: built.payload.stockQuantity,
+      ...(built.payload.slots ? { slots: built.payload.slots } : {}),
+      costAmount: built.payload.costAmount,
+      costCurrency: built.payload.costCurrency,
     },
   };
 }
@@ -398,6 +448,8 @@ export type ProductRowFromCreatedOptions = {
   coverCategoryId?: string | null;
   inputSchema?: InputSchemaFieldV1[];
   provider?: string | null;
+  variantCount?: number;
+  stockAvailable?: number | null;
   now?: string;
 };
 
@@ -467,8 +519,8 @@ export function productRowFromCreatedData(
     instructions: nullableString(raw.instructions),
     instructionsHtml: nullableString(raw.instructions_html),
     instructionsTitle: nullableString(raw.instructions_title),
-    variantCount: 0,
-    stockAvailable: null,
+    variantCount: options.variantCount ?? 0,
+    stockAvailable: options.stockAvailable ?? null,
     coverSrc: null,
     productImageSrc: null,
     updatedAt: options.now ?? new Date().toISOString(),

@@ -9,10 +9,10 @@ const OPEN_ORDER: ReadonlySet<OrderStatus> = new Set(["paid", "fulfilling"]);
 const TERMINAL_ITEM: ReadonlySet<ItemStatus> = new Set(["delivered", "cancelled"]);
 
 /**
- * Máquina de estados del pedido (design §5.2):
+ * Máquina de estados del pedido (design §5.2 + S9):
  * - `failed` ⇒ fulfilling + atención (monótona).
- * - todos `delivered|cancelled` y ≥1 `delivered` ⇒ completed + completed_at.
- * - todos `cancelled` ⇒ noop (lo cerró Antifraude/Pagos).
+ * - todos `delivered|cancelled` ⇒ completed + completed_at (también si todos
+ *   los ítems fueron reembolsados/cancelados: pedido solo de proveedor cierra).
  * - resto ⇒ fulfilling.
  */
 export function nextOrderState(
@@ -32,8 +32,6 @@ export function nextOrderState(
 
   const allTerminal = items.length > 0 && items.every((item) => TERMINAL_ITEM.has(item.status));
   if (allTerminal) {
-    const anyDelivered = items.some((item) => item.status === "delivered");
-    if (!anyDelivered) return { kind: "noop" };
     return {
       kind: "transition",
       status: "completed",

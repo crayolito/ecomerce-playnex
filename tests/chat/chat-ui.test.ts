@@ -28,6 +28,103 @@ test("ChatThread: carga inicial server-side, cursor after/before, polling con se
   // Carga de mensajes anteriores y render como texto escapado por React.
   assert.match(thread, /Cargar mensajes anteriores/);
   assert.match(thread, /\{message\.body\}/);
+
+  // S6: burbujas estilo WhatsApp (avatar, hora, separador de fecha) y adjuntos.
+  assert.match(thread, /data-testid="chat-avatar"/);
+  assert.match(thread, /data-testid="chat-time"/);
+  assert.match(thread, /data-testid="chat-date-separator"/);
+  assert.match(thread, /data-testid="chat-delivery-badge"/);
+  assert.match(thread, /data-testid="chat-image-input"/);
+  assert.match(thread, /accept=\{CHAT_IMAGE_ACCEPT\}/);
+  assert.match(thread, /data-testid="chat-image-preview"/);
+  assert.match(thread, /data-testid="chat-image-remove"/);
+  assert.match(thread, /URL\.createObjectURL/);
+  assert.match(thread, /URL\.revokeObjectURL/);
+  assert.match(thread, /data-testid="chat-char-count"/);
+  assert.match(thread, /CHAT_MESSAGE_MAX_LENGTH/);
+  assert.match(thread, /uploadChatImage/);
+  assert.match(thread, /validateChatImageFile/);
+  assert.match(thread, /from "next\/image"/);
+
+  // Cierre por rol/tema: botón solo con canClose; si está bloqueado se explica.
+  assert.match(thread, /data-testid="chat-close"/);
+  assert.match(thread, /data-testid="chat-close-blocked"/);
+  assert.match(thread, /canClose/);
+  assert.match(thread, /closeBlockedReason/);
+});
+
+test("S6: subida de imagen del chat firma con image-sign, sube a Cloudinary y valida metadata/tamaño", () => {
+  const upload = read("src/features/chat/lib/upload-chat-image.ts");
+  assert.match(upload, /\/api\/chat\/conversations\/\$\{encodeURIComponent\(conversationId\)\}\/image-sign/);
+  assert.match(upload, /validateImageFileMetadata/);
+  assert.match(upload, /validateUploadSignature/);
+  assert.match(upload, /uploadToCloudinaryWithVersion/);
+  assert.match(upload, /CHAT_IMAGE_MAX_BYTES/);
+  assert.match(upload, /publicId/);
+  assert.match(upload, /version/);
+
+  const helper = read("src/components/admin/image-field/upload-to-cloudinary.ts");
+  assert.match(helper, /export async function uploadToCloudinaryWithVersion/);
+  assert.match(helper, /readVersion\(parsed\)/);
+});
+
+test("S5/S7: detalle admin cablea contexto de entrega, panel, modal y reglas de cierre", () => {
+  const detail = read("src/app/(admin)/admin/conversaciones/[id]/page.tsx");
+  assert.match(detail, /getManualDeliveryContext/);
+  assert.match(detail, /<DeliveryPanel/);
+  assert.match(detail, /topic=\{conversation\.topic\}/);
+  assert.match(detail, /canClose=\{conversation\.canClose\}/);
+  assert.match(detail, /closeBlockedReason=\{conversation\.closeBlockedReason\}/);
+
+  const panel = read("src/features/chat/components/delivery-panel.tsx");
+  assert.match(panel, /\/delivery-context/);
+  assert.match(panel, /\/delivery-complete/);
+  assert.match(panel, /"delivery-open"/);
+  assert.match(panel, /"delivery-edit"/);
+  assert.match(panel, /Editar entrega/);
+  assert.match(panel, /Completar entrega/);
+  assert.match(panel, /Confirmar y completar/);
+  assert.match(panel, /Se entrega desde la cola de entregas/);
+  assert.match(panel, /DELIVERY_ALREADY_DONE/);
+  assert.match(panel, /router\.refresh\(\)/);
+  assert.match(panel, /\{!draftable \?/);
+
+  const modal = read("src/features/chat/components/delivery-modal.tsx");
+  assert.match(modal, /\/delivery-draft/);
+  assert.match(modal, /Un código por línea/);
+  assert.match(modal, /data-testid="delivery-code-counter"/);
+  assert.match(modal, /validateCodePoolInput/);
+  assert.match(modal, /validateAccountPoolInput/);
+  assert.match(modal, /Correo \*/);
+  assert.match(modal, /Contraseña \*/);
+  assert.match(modal, /Perfil \(opcional\)/);
+  assert.match(modal, /Fecha de corte \(opcional\)/);
+  assert.match(modal, /data-testid="delivery-account-block"/);
+  assert.match(modal, /data-testid="delivery-submit"/);
+  assert.match(modal, /data-testid="delivery-modal-error"/);
+  assert.match(modal, /deliveryApiErrorMessage/);
+  assert.match(modal, /orderItemId/);
+});
+
+test("S5: bandeja admin con filtros server-side, búsqueda por código/email y cierre según canClose", () => {
+  const list = read("src/features/chat/components/admin-conversations-list.tsx");
+  assert.match(list, /name="status"/);
+  assert.match(list, /name="topic"/);
+  assert.match(list, /name="q"/);
+  assert.match(list, /Abiertas/);
+  assert.match(list, /Cerradas/);
+  assert.match(list, /Todas/);
+  assert.match(list, /Buscar por código de pedido o email/);
+  assert.match(list, /request\.canClose/);
+  assert.match(list, /closeBlockedMessage/);
+  assert.match(list, /data-testid="admin-conversacion-cierre-bloqueado"/);
+  assert.match(list, /data-testid="admin-conversaciones-reglas"/);
+  assert.match(list, /Reglas de cierre/);
+
+  const page = read("src/app/(admin)/admin/conversaciones/page.tsx");
+  assert.match(page, /La consulta general/);
+  assert.match(page, /solo lo cierra un admin/);
+  assert.match(page, /se cierra automáticamente al completar la entrega/);
 });
 
 test("Admin: inbox enlaza detalle, detalle server-side responde el hilo y drawer inicia/abre chat", () => {
@@ -69,6 +166,9 @@ test("Cliente: soporte enlaza el detalle y el hilo se responde con sesión dueñ
   assert.match(detail, /getConversationForThread/);
   assert.match(detail, /listMessagesForConversation/);
   assert.match(detail, /<ChatThread[\s\S]*viewerRole="customer"/);
+  assert.match(detail, /canClose=\{conversation\.canClose\}/);
+  assert.match(detail, /closeBlockedReason=\{conversation\.closeBlockedReason\}/);
+  assert.match(detail, /topic=\{conversation\.topic\}/);
 });
 
 test("Invitado: /pedido/[token] carga los hilos de sus solicitudes y los muestra en el apartado de soporte", () => {
@@ -91,10 +191,16 @@ test("No se reintroduce render HTML inseguro ni polling agresivo en componentes 
     "src/features/chat/components/guest-chat-threads.tsx",
     "src/features/chat/components/guest-support-panel.tsx",
     "src/features/chat/components/admin-conversations-list.tsx",
+    "src/features/chat/components/delivery-panel.tsx",
+    "src/features/chat/components/delivery-modal.tsx",
+    "src/features/chat/components/chat-icons.tsx",
+    "src/features/chat/lib/chat-ui.ts",
+    "src/features/chat/lib/upload-chat-image.ts",
   ];
   for (const file of files) {
     const content = read(file);
     assert.equal(/dangerouslySetInnerHTML/.test(content), false, file);
     assert.equal(/\bsetInterval\s*\(/.test(content), false, file);
+    assert.equal(/localStorage|sessionStorage/.test(content), false, file);
   }
 });

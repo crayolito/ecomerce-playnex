@@ -344,7 +344,7 @@ test("atomicidad: stock insuficiente revierte pedido, ítems y auditoría", { sk
   });
 });
 
-test("alta manual valida input_data contra input_schema (allowNumber solo manual_topup)", { skip: !available }, async () => {
+test("alta manual exige requeridos y claves sin validar formato (allowNumber solo manual_topup)", { skip: !available }, async () => {
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
     await seedRate(c);
@@ -413,6 +413,31 @@ test("alta manual valida input_data contra input_schema (allowNumber solo manual
     );
     assert.deepEqual(item.rows[0]?.input_data, { player_id: "p1", amount: "10.5" });
 
+    const malformed = await createManualOrder(depsFor(c, admin), {
+      buyerType: "guest",
+      guestEmail: `mo-val-format-${randomUUID()}@test.local`,
+      currency: "BOB",
+      status: "paid",
+      lines: [
+        {
+          variantId: topupVariant,
+          quantity: 1,
+          inputData: { player_id: " p2 ", amount: " diez " },
+        },
+      ],
+    });
+    assert.equal(malformed.ok, true, JSON.stringify(malformed));
+    if (malformed.ok) {
+      const malformedItem = await c.query<{ input_data: Record<string, string> }>(
+        `SELECT input_data FROM order_items WHERE order_id = $1`,
+        [malformed.data.id],
+      );
+      assert.deepEqual(malformedItem.rows[0]?.input_data, {
+        player_id: "p2",
+        amount: "diez",
+      });
+    }
+
     const accountVariant = await seedVariant(c, {
       fulfillmentType: "manual_chat",
       manualFulfillmentType: "account_pool",
@@ -443,6 +468,7 @@ test("alta manual account_pool/code_pool: products.input_schema=[] no pide campo
         variantInputSchema: [
           { key: "qty", label: "Cantidad", required: true, type: "number" },
         ],
+        stockQuantity: 1,
       });
       const result = await createManualOrder(depsFor(c, admin), {
         buyerType: "guest",
@@ -458,6 +484,23 @@ test("alta manual account_pool/code_pool: products.input_schema=[] no pide campo
         [result.data.id],
       );
       assert.deepEqual(item.rows[0]?.input_data, {}, manualFulfillmentType);
+      const stock = await c.query<{ stock_quantity: number | null }>(
+        `SELECT stock_quantity FROM product_variants WHERE id = $1`,
+        [variantId],
+      );
+      assert.equal(stock.rows[0]?.stock_quantity, 0, manualFulfillmentType);
+
+      const outOfStock = await createManualOrder(depsFor(c, admin), {
+        buyerType: "guest",
+        guestEmail: `mo-legacy-out-${manualFulfillmentType}-${randomUUID()}@test.local`,
+        currency: "BOB",
+        status: "paid",
+        lines: [{ variantId, quantity: 1 }],
+      });
+      assert.equal(outOfStock.ok, false, manualFulfillmentType);
+      if (!outOfStock.ok) {
+        assert.equal(outOfStock.error.code, "INSUFFICIENT_STOCK", manualFulfillmentType);
+      }
     }
   });
 });
@@ -521,6 +564,7 @@ test("manual_chat con stock_quantity: alta descuenta, insuficiente revierte y ex
     const admin = await seedAdmin(c);
     const variantId = await seedVariant(c, {
       fulfillmentType: "manual_chat",
+      manualFulfillmentType: "account_pool",
       stockQuantity: 2,
     });
 

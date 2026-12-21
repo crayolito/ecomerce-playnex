@@ -97,21 +97,72 @@ test("schemas: requisitos/instrucciones HTML + títulos estrictos y acotados", (
 });
 
 test("schema: manual fulfillment type is allowlisted on product creation", () => {
-  for (const manualFulfillmentType of ["account_pool", "code_pool", "manual_topup"]) {
+  for (const manualFulfillmentType of ["manual_topup", "provider_code"] as const) {
+    const result = productCreateSchema.safeParse({
+      title: "X",
+      slug: "x",
+      manualFulfillmentType,
+    });
+    assert.equal(result.success, manualFulfillmentType === "manual_topup");
+  }
+
+  for (const manualFulfillmentType of ["account_pool", "code_pool"] as const) {
+    // S2: Códigos/Cuentas exigen la variante única con stock entero ≥ 0 en el mismo alta.
     assert.equal(
       productCreateSchema.safeParse({
         title: "X",
         slug: "x",
         manualFulfillmentType,
       }).success,
-      true,
+      false,
     );
+    assert.equal(
+      productCreateSchema.safeParse({
+        title: "X",
+        slug: "x",
+        manualFulfillmentType,
+        initialVariant: { stockQuantity: -1 },
+      }).success,
+      false,
+    );
+    assert.equal(
+      productCreateSchema.safeParse({
+        title: "X",
+        slug: "x",
+        manualFulfillmentType,
+        initialVariant: { stockQuantity: 1.5 },
+      }).success,
+      false,
+    );
+    const ok = productCreateSchema.safeParse({
+      title: "X",
+      slug: "x",
+      manualFulfillmentType,
+      initialVariant: {
+        stockQuantity: 0,
+        slots: { clientBob: { mode: "manual", amount: "10" } },
+        costAmount: "5",
+        costCurrency: "USD",
+      },
+    });
+    assert.equal(ok.success, true);
   }
+
+  // initialVariant solo aplica a Códigos/Cuentas.
   assert.equal(
     productCreateSchema.safeParse({
       title: "X",
       slug: "x",
-      manualFulfillmentType: "provider_code",
+      manualFulfillmentType: "manual_topup",
+      initialVariant: { stockQuantity: 1 },
+    }).success,
+    false,
+  );
+  assert.equal(
+    productCreateSchema.safeParse({
+      title: "X",
+      slug: "x",
+      initialVariant: { stockQuantity: 1 },
     }).success,
     false,
   );
@@ -221,83 +272,130 @@ async function withAdmin(
   });
 }
 
-test("manual products create zero variants; createVariant derives fulfillment type and starts disabled", { skip: !isHappyPathAvailable() }, async (t) => {
+test("S2 PG: Códigos/Cuentas nacen con su variante única manual_chat; manual_topup conserva su alta", { skip: !isHappyPathAvailable() }, async (t) => {
   await withAdmin(t, async ({ c, commands }) => {
-    const cases: Array<{
-      type: "account_pool" | "code_pool" | "manual_topup";
-      fulfillment: "own_stock" | "manual_chat";
-    }> = [
-      { type: "account_pool", fulfillment: "own_stock" },
-      { type: "code_pool", fulfillment: "own_stock" },
-      { type: "manual_topup", fulfillment: "manual_chat" },
-    ];
-
-    for (const { type, fulfillment } of cases) {
+    for (const type of ["account_pool", "code_pool"] as const) {
       const slug = `manual-${type.replace("_", "-")}-${randomUUID().slice(0, 8)}`;
       const created = okData(
         await commands.createProduct({
           title: `Manual ${type}`,
           slug,
           manualFulfillmentType: type,
+          initialVariant: {
+            stockQuantity: 7,
+            slots: {
+              clientBob: { mode: "manual", amount: "70" },
+              clientUsd: { mode: "derived", marginPct: "20" },
+            },
+            costAmount: "5",
+            costCurrency: "USD",
+          },
         }),
-      );
+      ) as { id: string; manual_fulfillment_type: string | null };
       assert.equal(created.manual_fulfillment_type, type);
-      assert.equal(typeof created.id, "string");
-      if (typeof created.id !== "string") return;
 
-      const initialVariants = await c.query(
-        `SELECT id FROM product_variants WHERE product_id = $1::uuid AND deleted_at IS NULL`,
-        [created.id],
-      );
-      assert.equal(initialVariants.rowCount, 0, "el producto nace con 0 variantes");
-
-      okData(
-        await commands.createVariant({
-          productId: created.id,
-          name: "Variante manual",
-        }),
-      );
-      const variants = await c.query<{
+      const initialVariants = await c.query<{
         name: string;
         fulfillment_type: string;
         is_enabled: boolean;
         stock_quantity: number | null;
         position: number;
+        price_client_bob_amount: string | null;
+        price_client_usd_mode: string | null;
       }>(
-        `SELECT name, fulfillment_type, is_enabled, stock_quantity, position
+        `SELECT name, fulfillment_type, is_enabled, stock_quantity, position,
+                price_client_bob_amount::text AS price_client_bob_amount,
+                price_client_usd_mode
            FROM product_variants
-          WHERE product_id = $1::uuid AND deleted_at IS NULL
-          ORDER BY position, created_at, id`,
+          WHERE product_id = $1::uuid AND deleted_at IS NULL`,
         [created.id],
       );
-      assert.deepEqual(variants.rows, [
+      assert.deepEqual(initialVariants.rows, [
         {
-          name: "Variante manual",
-          fulfillment_type: fulfillment,
+          name: "Estándar",
+          fulfillment_type: "manual_chat",
           is_enabled: false,
-          stock_quantity: null,
+          stock_quantity: 7,
           position: 0,
+          price_client_bob_amount: "70.00",
+          price_client_usd_mode: "derived",
         },
       ]);
 
-      okData(
-        await commands.createVariant({
-          productId: created.id,
-          name: "Segunda variante",
+      assert.equal(
+        errorOf(
+          await commands.createVariant({ productId: created.id, name: "Extra" }),
+        ).code,
+        "VARIANT_POLICY_VIOLATION",
+        `${type} no crea una segunda variante`,
+      );
+      const variantId = (
+        await c.query<{ id: string }>(
+          `SELECT id FROM product_variants WHERE product_id = $1::uuid AND deleted_at IS NULL`,
+          [created.id],
+        )
+      ).rows[0]!.id;
+      assert.equal(
+        errorOf(await commands.deleteVariant({ id: variantId })).code,
+        "VARIANT_POLICY_VIOLATION",
+      );
+      assert.equal(
+        errorOf(
+          await commands.reorderVariants({ productId: created.id, variantIds: [variantId] }),
+        ).code,
+        "VARIANT_POLICY_VIOLATION",
+      );
+      assert.equal(
+        errorOf(await commands.updateVariant({ id: variantId, stockQuantity: null })).code,
+        "VALIDATION_FAILED",
+      );
+      const edited = okData(
+        await commands.updateVariant({
+          id: variantId,
+          stockQuantity: 0,
+          slots: { clientUsd: { mode: "manual", amount: "9.99" } },
         }),
-      );
-      const second = await c.query<{ position: number; is_enabled: boolean; fulfillment_type: string }>(
-        `SELECT position, is_enabled, fulfillment_type
-           FROM product_variants
-          WHERE product_id = $1::uuid AND deleted_at IS NULL AND name = 'Segunda variante'`,
-        [created.id],
-      );
-      assert.deepEqual(second.rows[0], {
-        position: 1,
-        is_enabled: false,
-        fulfillment_type: fulfillment,
-      });
+      ) as { stock_quantity: number | null; price_client_usd_amount: string | null };
+      assert.equal(edited.stock_quantity, 0);
+      assert.equal(edited.price_client_usd_amount, "9.99");
     }
+
+    const topup = okData(
+      await commands.createProduct({
+        title: "Recarga manual",
+        slug: `manual-topup-${randomUUID().slice(0, 8)}`,
+        manualFulfillmentType: "manual_topup",
+      }),
+    ) as { id: string };
+    const initialTopup = await c.query(
+      `SELECT id FROM product_variants WHERE product_id = $1::uuid AND deleted_at IS NULL`,
+      [topup.id],
+    );
+    assert.equal(initialTopup.rowCount, 0, "manual_topup sigue naciendo sin variantes");
+
+    okData(await commands.createVariant({ productId: topup.id, name: "Recarga 100" }));
+    const topupVariants = await c.query<{
+      name: string;
+      fulfillment_type: string;
+      is_enabled: boolean;
+      stock_quantity: number | null;
+      position: number;
+    }>(
+      `SELECT name, fulfillment_type, is_enabled, stock_quantity, position
+         FROM product_variants
+        WHERE product_id = $1::uuid AND deleted_at IS NULL
+        ORDER BY position, created_at, id`,
+      [topup.id],
+    );
+    assert.deepEqual(topupVariants.rows, [
+      {
+        name: "Recarga 100",
+        fulfillment_type: "manual_chat",
+        is_enabled: false,
+        stock_quantity: null,
+        position: 0,
+      },
+    ]);
 
     const legacy = okData(
       await commands.createProduct({

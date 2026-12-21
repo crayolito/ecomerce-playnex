@@ -20,7 +20,7 @@ const expected = (await configLines()).join("\n");
 test("AC-OPS19: --check verde contra el registro", () => {
   const result = spawnSync(process.execPath, [script, "--check"], { cwd: root, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /sincronizado con el registro \(7 ticks\)/);
+  assert.match(result.stdout, /sincronizado con el registro \(8 ticks\)/);
 });
 
 test("AC-OPS19: ruta, cadencia o timeout divergentes ⇒ drift", () => {

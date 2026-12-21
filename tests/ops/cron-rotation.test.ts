@@ -1,5 +1,5 @@
 /**
- * U9 — rotación end-to-end contra las 7 rutas (AC-OPS15, 16, 31).
+ * U9 — rotación end-to-end contra las 8 rutas (AC-OPS15, 16, 31).
  * El scheduler se simula llamando al handler con `Request` reales; el set de
  * rutas sale del registro (sin lista paralela).
  *
@@ -61,12 +61,12 @@ function req(route: string, authorization?: string): Request {
   });
 }
 
-test("AC-OPS12/31: el registro cubre las 7 rutas con handler POST", () => {
-  assert.equal(routes.length, 7);
+test("AC-OPS12/31: el registro cubre las 8 rutas con handler POST", () => {
+  assert.equal(routes.length, 8);
   for (const r of routes) assert.equal(typeof r.post, "function", r.id);
 });
 
-test("AC-OPS15b/31: primario + previo ⇒ 200 en las 7 (rotación sin downtime)", { skip: !hasDb }, async () => {
+test("AC-OPS15b/31: primario + previo ⇒ 200 en las 8 (rotación sin downtime)", { skip: !hasDb }, async () => {
   for (const r of routes) {
     const res = await r.post(req(r.route, `Bearer ${PRIMARY}`));
     assert.equal(res.status, 200, `${r.id} primario`);
@@ -78,7 +78,7 @@ test("AC-OPS15b/31: primario + previo ⇒ 200 en las 7 (rotación sin downtime)"
   }
 });
 
-test("AC-OPS15: token incorrecto ⇒ 401 INTERNAL_TICK_UNAUTHORIZED en las 7", async () => {
+test("AC-OPS15: token incorrecto ⇒ 401 INTERNAL_TICK_UNAUTHORIZED en las 8", async () => {
   for (const r of routes) {
     const res = await r.post(req(r.route, "Bearer no-es-el-secreto"));
     assert.equal(res.status, 401, r.id);
@@ -86,7 +86,7 @@ test("AC-OPS15: token incorrecto ⇒ 401 INTERNAL_TICK_UNAUTHORIZED en las 7", a
   }
 });
 
-test("AC-OPS15e/31: sin CRON_SECRET ⇒ 503 en las 7 (aunque haya previo)", async () => {
+test("AC-OPS15e/31: sin CRON_SECRET ⇒ 503 en las 8 (aunque haya previo)", async () => {
   delete process.env.CRON_SECRET;
   try {
     for (const r of routes) {
@@ -101,7 +101,7 @@ test("AC-OPS15e/31: sin CRON_SECRET ⇒ 503 en las 7 (aunque haya previo)", asyn
   }
 });
 
-test("AC-OPS15: sin header ⇒ 401 en las 7", async () => {
+test("AC-OPS15: sin header ⇒ 401 en las 8", async () => {
   for (const r of routes) {
     const res = await r.post(req(r.route));
     assert.equal(res.status, 401, r.id);

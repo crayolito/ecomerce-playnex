@@ -92,9 +92,9 @@ test("S1: multi-categoría con chips, portada de categoría vertical 4:5 e image
   assert.match(DRAWER, /prev\.coverCategoryId === categoryId \? \(nextIds\[0\] \?\? ""\)/);
   assert.match(DRAWER, /inputSchema: keepInputSchema \? normalizedInputSchema\(draft\.inputSchema\) : \[\]/);
 
-  // La portada de categoría y la imagen propia del producto son secciones distintas; la vista previa es vertical 4:5.
+  // S1: portada de categoría 4:5; imagen del producto (propia o de proveedor) siempre cuadrada 1:1.
   assert.match(DRAWER, /aspect-\[4\/5\]/);
-  assert.doesNotMatch(DRAWER, /aspect-square/);
+  assert.match(DRAWER, /aspect-square/);
   assert.match(DRAWER, /Imagen del producto/);
   assert.match(DRAWER, /data-testid="admin-product-image-preview"/);
   assert.match(DRAWER, /alt="Imagen del producto"/);
@@ -111,11 +111,18 @@ test("S1: multi-categoría con chips, portada de categoría vertical 4:5 e image
   assert.match(DRAWER, /cloudName/);
   assert.match(DRAWER, /CLOUDINARY_IMAGE_MAX_BYTES/);
 
-  // Las imágenes de proveedor siguen fuera de la UI.
-  assert.doesNotMatch(DRAWER, /listProductProviderImagesAction/);
-  assert.doesNotMatch(DRAWER, /selectProductProviderImageAction/);
-  assert.doesNotMatch(DRAWER, /providerImageCoverLabel/);
-  assert.doesNotMatch(DRAWER, /Imágenes del proveedor/);
+  // S1: imágenes de proveedor visibles (cuadradas) con selector de portada; sin subida propia en ese caso.
+  assert.match(DRAWER, /listProductProviderImagesAction/);
+  assert.match(DRAWER, /selectProductProviderImageAction/);
+  assert.match(DRAWER, /providerImageCoverLabel/);
+  assert.match(DRAWER, /hasProviderImages \?/);
+  assert.match(DRAWER, /admin-provider-images-grid/);
+  assert.match(DRAWER, /admin-provider-image-preview/);
+  assert.match(DRAWER, /Imágenes del proveedor/);
+  assert.match(DRAWER, /selectProviderCover\(image\.id\)/);
+  assert.match(DRAWER, /isEffectiveCover/);
+  assert.match(DRAWER, /providerCoverNotice/);
+  assert.match(DRAWER, /providerCoverError/);
 });
 
 test("S1: filtro local de categorías ignora mayúsculas y diacríticos y busca por substring", () => {
@@ -247,8 +254,9 @@ test("S3: formulario de variante limpio (Costo USD, margen con precio en vivo, s
   assert.doesNotMatch(VARIANTS, /inputSchema/);
   assert.doesNotMatch(VARIANTS, /Campos que debe completar el comprador/);
   assert.match(VARIANTS, /manualFulfillmentType=\{manualFulfillmentType\}/);
-  assert.match(VARIANTS, /Una cuenta por fila: Correo,Contraseña/);
-  assert.match(VARIANTS, /Un código o licencia por fila/);
+  // S2: para Códigos/Cuentas no se muestran importación ni unidades de pool legado.
+  assert.match(VARIANTS, /!isSingleAutomatic && variant\.fulfillmentType === "own_stock"/);
+  assert.match(VARIANTS, /isSingleAutomatic/);
 });
 
 test("S3 helper previewDerivedPrice: USD half-up, BOB ceil al step, faltantes y formato", () => {
@@ -410,9 +418,9 @@ test("S5: code_pool cuenta líneas no vacías sin archivos", () => {
   assert.match(IMPORT_MODAL, /countCodePoolLines/);
 });
 
-test("S10: portada de proveedor conserva etiquetas de estado (helper legado)", () => {
+test("S10/S1: portada de proveedor conserva etiquetas de estado y el drawer las usa", () => {
   assert.equal(providerImageCoverLabel({ isCover: true, isEffectiveCover: false }), "Portada actual");
   assert.equal(providerImageCoverLabel({ isCover: false, isEffectiveCover: true }), "Portada por defecto");
   assert.equal(providerImageCoverLabel({ isCover: false, isEffectiveCover: false }), "Usar como portada");
-  assert.doesNotMatch(DRAWER, /providerImageCoverLabel/);
+  assert.match(DRAWER, /providerImageCoverLabel/);
 });
