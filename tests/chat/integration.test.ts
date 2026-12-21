@@ -294,7 +294,7 @@ test("orden ajena ⇒ CHAT_ORDER_ACCESS_DENIED (no filtra existencia)", { skip: 
   });
 });
 
-test("cierre: idempotente y por resolución de la entrega manual", { skip: !hasDb }, async () => {
+test("cierre: manual_request es automático (closeOnResolve) e idempotente; invitado cierra general/order_issue según regla", { skip: !hasDb }, async () => {
   const p = await pool();
   await withTestTransaction(p, async (c) => {
     const { orderId, token } = await seedGuestOrder(c);
@@ -305,44 +305,26 @@ test("cierre: idempotente y por resolución de la entrega manual", { skip: !hasD
       viewer: { kind: "guest", orderToken: token },
     });
 
-    const closed = await closeRequest(c, {
-      conversationId: created.request.id,
-      viewer: { kind: "guest", token: created.accessToken },
-    });
-    assert.equal(closed.status, "closed");
-    const again = await closeRequest(c, {
-      conversationId: created.request.id,
-      viewer: { kind: "guest", token: created.accessToken },
-    });
-    assert.equal(again.status, "closed");
-
-    // AC-C17: el invitado cierra con tipo `customer` y sin uuid (no es un usuario).
-    const guestRow = await c.query<{ closed_by: string | null; closed_by_type: string | null }>(
-      `SELECT closed_by, closed_by_type FROM conversations WHERE id = $1`,
-      [created.request.id],
+    // S5: manual_request no se cierra manualmente; sólo closeOnResolve.
+    await assert.rejects(
+      closeRequest(c, {
+        conversationId: created.request.id,
+        viewer: { kind: "guest", token: created.accessToken },
+      }),
+      isCode("CHAT_CLOSE_NOT_ALLOWED"),
     );
-    assert.equal(guestRow.rows[0].closed_by, null);
-    assert.equal(guestRow.rows[0].closed_by_type, "customer");
-    // Y el audit no se duplica al repetir el cierre.
-    const audits = await c.query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM audit_log
-        WHERE action = 'chat.conversation_closed' AND entity_id = $1`,
-      [created.request.id],
-    );
-    assert.equal(audits.rows[0].count, "1");
 
-    const secondOrder = await seedGuestOrder(c);
-    const secondItem = await seedManualItem(c, secondOrder.orderId);
-    const second = await createRequest(c, {
-      topic: "manual_request",
-      orderItemId: secondItem,
-      viewer: { kind: "guest", orderToken: secondOrder.token },
-    });
-    const resolved = await closeOnResolve(c, { orderItemId: secondItem });
+    // Mientras quede un ítem awaiting_manual el hilo sigue abierto.
+    assert.equal(await closeOnResolve(c, { orderItemId: itemId }), 0);
+    await c.query(
+      `UPDATE order_items SET fulfillment_status = 'delivered' WHERE id = $1`,
+      [itemId],
+    );
+    const resolved = await closeOnResolve(c, { orderItemId: itemId });
     assert.equal(resolved, 1);
     const row = await c.query<{ status: string; closed_at: Date | null; closed_by_type: string | null }>(
       `SELECT status, closed_at, closed_by_type FROM conversations WHERE id = $1`,
-      [second.request.id],
+      [created.request.id],
     );
     assert.equal(row.rows[0].status, "closed");
     assert.ok(row.rows[0].closed_at);
@@ -352,11 +334,31 @@ test("cierre: idempotente y por resolución de la entrega manual", { skip: !hasD
       `SELECT count(*)::text AS count FROM audit_log
         WHERE action = 'chat.conversation_closed' AND entity_id = $1
           AND after->>'via' = 'system'`,
-      [second.request.id],
+      [created.request.id],
     );
     assert.equal(systemAudit.rows[0].count, "1");
     // Repetir la resolución no reescribe ni re-audita (ya no está `open`).
-    assert.equal(await closeOnResolve(c, { orderItemId: secondItem }), 0);
+    assert.equal(await closeOnResolve(c, { orderItemId: itemId }), 0);
+    // Repetir el cierre manual sobre una ya cerrada es idempotente.
+    const again = await closeRequest(c, {
+      conversationId: created.request.id,
+      viewer: { kind: "guest", token: created.accessToken },
+    });
+    assert.equal(again.status, "closed");
+
+    // AC-C17: un invitado que cierra un order_issue no puede (admin-only).
+    const issue = await createRequest(c, {
+      topic: "order_issue",
+      note: "problema",
+      viewer: { kind: "guest", orderToken: token },
+    });
+    await assert.rejects(
+      closeRequest(c, {
+        conversationId: issue.request.id,
+        viewer: { kind: "guest", token },
+      }),
+      isCode("CHAT_CLOSE_ADMIN_ONLY"),
+    );
   });
 });
 

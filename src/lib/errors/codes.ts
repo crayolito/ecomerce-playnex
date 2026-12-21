@@ -91,6 +91,11 @@ export const CHAT_ORDER_ACCESS_DENIED = "CHAT_ORDER_ACCESS_DENIED";
 export const CHAT_GENERAL_REQUIRES_SESSION = "CHAT_GENERAL_REQUIRES_SESSION";
 export const CHAT_RATE_LIMITED = "CHAT_RATE_LIMITED";
 export const CHAT_NOTE_INVALID = "CHAT_NOTE_INVALID";
+export const CHAT_CLOSE_NOT_ALLOWED = "CHAT_CLOSE_NOT_ALLOWED";
+export const CHAT_CLOSE_ADMIN_ONLY = "CHAT_CLOSE_ADMIN_ONLY";
+export const CHAT_IMAGE_INVALID = "CHAT_IMAGE_INVALID";
+export const DELIVERY_DRAFT_INVALID = "DELIVERY_DRAFT_INVALID";
+export const DELIVERY_DRAFT_MISSING = "DELIVERY_DRAFT_MISSING";
 export const REFUND_REQUEST_INVALID = "REFUND_REQUEST_INVALID";
 
 // Reembolsos por ítem (specs/pagos-reembolsos): ciclo de vida de la solicitud.
@@ -233,6 +238,11 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [CHAT_GENERAL_REQUIRES_SESSION]: 401,
   [CHAT_RATE_LIMITED]: 429,
   [CHAT_NOTE_INVALID]: 422,
+  [CHAT_CLOSE_NOT_ALLOWED]: 409,
+  [CHAT_CLOSE_ADMIN_ONLY]: 403,
+  [CHAT_IMAGE_INVALID]: 422,
+  [DELIVERY_DRAFT_INVALID]: 422,
+  [DELIVERY_DRAFT_MISSING]: 409,
   [REFUND_REQUEST_INVALID]: 422,
   [REFUND_NOT_FOUND]: 404,
   [REFUND_ITEM_NOT_IN_ORDER]: 404,
@@ -376,6 +386,11 @@ const DEFAULT_TITLES: Record<string, string> = {
   [CHAT_GENERAL_REQUIRES_SESSION]: "Necesitas iniciar sesión",
   [CHAT_RATE_LIMITED]: "Demasiadas solicitudes",
   [CHAT_NOTE_INVALID]: "Nota inválida",
+  [CHAT_CLOSE_NOT_ALLOWED]: "Esta conversación se cierra automáticamente al completar la entrega",
+  [CHAT_CLOSE_ADMIN_ONLY]: "Solo un administrador puede cerrar esta conversación",
+  [CHAT_IMAGE_INVALID]: "La imagen adjunta no es válida",
+  [DELIVERY_DRAFT_INVALID]: "Borrador de entrega inválido",
+  [DELIVERY_DRAFT_MISSING]: "Falta enviar el mensaje de entrega antes de completar",
   [REFUND_REQUEST_INVALID]: "Solicitud de reembolso inválida",
   [REFUND_NOT_FOUND]: "Reembolso no encontrado",
   [REFUND_ITEM_NOT_IN_ORDER]: "Ítem no pertenece al pedido",

@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
+  useEffect,
   useId,
   useMemo,
   useRef,
@@ -18,18 +19,31 @@ import { buildCoverUrl } from "@/features/category-listing/lib/cover-url";
 import {
   createProductAction,
   importProductCoverFromUrlAction,
+  listProductProviderImagesAction,
+  selectProductProviderImageAction,
   setProductCoverAction,
   signProductCoverUploadAction,
   updateProductAction,
 } from "../actions/product-actions";
-import type { CategoryOptionDTO, ProductRowDTO } from "../data/catalog-admin-ops";
+import type { CategoryOptionDTO, ProductProviderImageDTO, ProductRowDTO } from "../data/catalog-admin-ops";
 import { useUnsavedChangesGuard } from "../hooks/use-unsaved-changes-guard";
 import {
+  SLOT_KEYS,
+  buildInitialVariantPayload,
+  emptyVariantDraft,
+  formatPreviewMoney,
   inputSchemaClientError,
   inputSchemaDraftFromFields,
+  isSingleAutomaticManualType,
   normalizedInputSchema,
+  previewDerivedPrice,
   productRowFromCreatedData,
+  providerImageCoverLabel,
   type InputFieldDraft,
+  type InitialVariantPayload,
+  type SlotDraft,
+  type SlotKey,
+  type VariantDraft,
 } from "../lib/admin-product-draft";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import { AdminCategoryCombobox } from "./admin-category-combobox";
@@ -57,6 +71,8 @@ type ProductDraft = {
   instructionsTitle: string;
   instructionsHtml: string;
   inputSchema: InputFieldDraft[];
+  /** Alta de `account_pool`/`code_pool`: precio y stock de la variante única «Estándar». */
+  initialVariant: VariantDraft;
 };
 
 type FieldErrors = Record<string, string[]>;
@@ -74,6 +90,7 @@ const EMPTY_DRAFT: ProductDraft = {
   instructionsTitle: "",
   instructionsHtml: "",
   inputSchema: [],
+  initialVariant: emptyVariantDraft(),
 };
 
 function escapeHtmlText(value: string): string {
@@ -116,6 +133,7 @@ function draftOf(row: ProductRowDTO): ProductDraft {
     instructionsTitle: row.instructionsTitle ?? "",
     instructionsHtml: row.instructionsHtml ?? (row.instructions ? legacyTextToHtml(row.instructions) : ""),
     inputSchema: inputSchemaDraftFromFields(row.inputSchema),
+    initialVariant: emptyVariantDraft(),
   };
 }
 
@@ -168,6 +186,10 @@ const CHIP_CLASS =
 
 const COVER_ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"] as const;
 const COVER_ACCEPT = "image/jpeg,image/png,image/webp,image/avif";
+
+function slotCurrencyFor(key: SlotKey): "BOB" | "USD" {
+  return key.endsWith("Bob") ? "BOB" : "USD";
+}
 
 function isPreviewableHttpsUrl(value: string): boolean {
   const trimmed = value.trim();
@@ -252,6 +274,18 @@ export function AdminProductEditor({
   const [pending, startTransition] = useTransition();
   const [variantsDirty, setVariantsDirty] = useState(false);
   const saveVariantsRef = useRef<(() => Promise<boolean>) | null>(null);
+  const [providerImagesState, setProviderImagesState] = useState<{
+    requestKey: string;
+    items?: ProductProviderImageDTO[];
+    error?: string;
+  } | null>(null);
+  const [providerImagesReloadKey, setProviderImagesReloadKey] = useState(0);
+  const [providerCoverBusyId, setProviderCoverBusyId] = useState<string | null>(null);
+  const [providerCoverFeedback, setProviderCoverFeedback] = useState<{
+    productId: string;
+    error?: string;
+    notice?: string;
+  } | null>(null);
 
   const baseline = useMemo(() => (currentRow ? draftOf(currentRow) : EMPTY_DRAFT), [currentRow]);
   const productDirty = !draftsEqual(draft, baseline) || pendingCoverPublicId.trim() !== "";
@@ -265,6 +299,105 @@ export function AdminProductEditor({
     currentRow !== null
       ? currentRow.buyerFieldsMode === "manual_topup"
       : draft.manualFulfillmentType === "manual_topup";
+  const showInitialVariant =
+    currentRow === null && isSingleAutomaticManualType(draft.manualFulfillmentType);
+  const singleVariantProduct = isSingleAutomaticManualType(currentRow?.manualFulfillmentType);
+  const currentRowId = currentRow?.id ?? null;
+  const providerRequestKey = currentRowId === null ? null : `${currentRowId}:${providerImagesReloadKey}`;
+  const providerLoad =
+    providerRequestKey !== null && providerImagesState?.requestKey === providerRequestKey
+      ? providerImagesState
+      : null;
+  const providerImages = providerLoad?.items ?? [];
+  const providerImagesError = providerLoad?.error ?? null;
+  const providerImagesPending = currentRowId !== null && providerLoad === null;
+  const hasProviderImages =
+    currentRowId !== null && providerImagesError === null && providerImages.length > 0;
+  const providerCoverError =
+    providerCoverFeedback !== null && providerCoverFeedback.productId === currentRowId
+      ? (providerCoverFeedback.error ?? null)
+      : null;
+  const providerCoverNotice =
+    providerCoverFeedback !== null && providerCoverFeedback.productId === currentRowId
+      ? (providerCoverFeedback.notice ?? null)
+      : null;
+
+  useEffect(() => {
+    if (currentRowId === null) return;
+    let active = true;
+    const requestKey = `${currentRowId}:${providerImagesReloadKey}`;
+    void (async () => {
+      try {
+        const collected: ProductProviderImageDTO[] = [];
+        let page = 1;
+        let totalPages = 1;
+        do {
+          const result = await listProductProviderImagesAction({ productId: currentRowId, page });
+          if (!active) return;
+          if (!result.ok) {
+            setProviderImagesState({ requestKey, error: errorLine(result.error) });
+            return;
+          }
+          collected.push(...result.data.items);
+          totalPages = result.data.totalPages;
+          page += 1;
+        } while (page <= totalPages && page <= 500);
+        if (!active) return;
+        setProviderImagesState({ requestKey, items: collected });
+      } catch {
+        if (!active) return;
+        setProviderImagesState({
+          requestKey,
+          error: "No se pudieron cargar las imágenes del proveedor.",
+        });
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [currentRowId, providerImagesReloadKey]);
+
+  const selectProviderCover = async (imageId: string) => {
+    if (currentRowId === null) return;
+    setProviderCoverFeedback(null);
+    setProviderCoverBusyId(imageId);
+    try {
+      const result = await selectProductProviderImageAction({ productId: currentRowId, imageId });
+      if (!result.ok) {
+        setProviderCoverFeedback({ productId: currentRowId, error: errorLine(result.error) });
+        return;
+      }
+      setProviderImagesState((prev) =>
+        prev && prev.items
+          ? {
+              ...prev,
+              items: prev.items.map((image) => ({
+                ...image,
+                isCover: image.id === imageId,
+                isEffectiveCover: false,
+              })),
+            }
+          : prev,
+      );
+      setProviderCoverFeedback({ productId: currentRowId, notice: "Portada actualizada." });
+    } catch {
+      setProviderCoverFeedback({ productId: currentRowId, error: "No se pudo actualizar la portada." });
+    } finally {
+      setProviderCoverBusyId(null);
+    }
+  };
+
+  const setInitialSlot = (key: SlotKey, patch: Partial<SlotDraft>) =>
+    setDraft((prev) => ({
+      ...prev,
+      initialVariant: {
+        ...prev.initialVariant,
+        slots: {
+          ...prev.initialVariant.slots,
+          [key]: { ...prev.initialVariant.slots[key], ...patch },
+        },
+      },
+    }));
 
   const persistProductForm = useCallback(async (): Promise<boolean> => {
     setError(null);
@@ -315,7 +448,20 @@ export function AdminProductEditor({
       return false;
     }
 
-    const result = await createProductAction(next);
+    let initialVariantPayload: InitialVariantPayload | null = null;
+    if (isSingleAutomaticManualType(next.manualFulfillmentType)) {
+      const builtInitial = buildInitialVariantPayload(draft.initialVariant);
+      if (!builtInitial.ok) {
+        setError(builtInitial.message);
+        return false;
+      }
+      initialVariantPayload = builtInitial.payload;
+    }
+    const createPayload = initialVariantPayload
+      ? { ...next, initialVariant: initialVariantPayload }
+      : next;
+
+    const result = await createProductAction(createPayload);
     if (!result.ok) {
       setFieldErrors(result.error.fields ?? {});
       setError(errorLine(result.error));
@@ -331,6 +477,9 @@ export function AdminProductEditor({
       coverCategoryId: next.coverCategoryId,
       inputSchema: next.inputSchema,
       provider: null,
+      ...(initialVariantPayload
+        ? { variantCount: 1, stockAvailable: initialVariantPayload.stockQuantity }
+        : {}),
     });
     if (!created) {
       onCreated?.("Producto creado");
@@ -349,14 +498,20 @@ export function AdminProductEditor({
       }
       setPendingCoverPublicId("");
     }
+    const createdSingleVariant = initialVariantPayload !== null;
     setCreatedRow(created);
     setDraft(draftOf(created));
-    setTab("variants");
+    setTab(createdSingleVariant ? "product" : "variants");
     onCreated?.("Producto creado");
     notifySaved("Producto creado");
     if (mode === "page") {
-      const volver = returnTo !== "/admin/productos" ? `&volver=${encodeURIComponent(returnTo)}` : "";
-      router.replace(`/admin/productos/${created.id}?tab=variants${volver}`);
+      if (createdSingleVariant) {
+        const query = returnTo !== "/admin/productos" ? `?volver=${encodeURIComponent(returnTo)}` : "";
+        router.replace(`/admin/productos/${created.id}${query}`);
+      } else {
+        const volver = returnTo !== "/admin/productos" ? `&volver=${encodeURIComponent(returnTo)}` : "";
+        router.replace(`/admin/productos/${created.id}?tab=variants${volver}`);
+      }
       router.refresh();
     }
     return true;
@@ -588,7 +743,9 @@ export function AdminProductEditor({
   const stepLabel =
     mode === "page"
       ? !currentRow
-        ? "Paso 1 de 2 · Datos del producto"
+        ? showInitialVariant
+          ? "Alta de producto · Precio y stock de la variante única"
+          : "Paso 1 de 2 · Datos del producto"
         : tab === "variants"
           ? "Paso 2 de 2 · Stock y variantes"
           : null
@@ -596,7 +753,9 @@ export function AdminProductEditor({
   const primarySubmitLabel = pending
     ? "Guardando…"
     : mode === "page" && !currentRow
-      ? "Guardar y continuar al paso 2"
+      ? showInitialVariant
+        ? "Guardar producto"
+        : "Guardar y continuar al paso 2"
       : "Guardar";
 
   const footer = (
@@ -717,104 +876,187 @@ export function AdminProductEditor({
                 Imagen del producto
               </h3>
               <p className="text-xs leading-relaxed text-muted">
-                Es la imagen que ven los compradores en las tarjetas y en la página del producto; es distinta de la
-                portada de la categoría. Subí una imagen (JPG, PNG, WebP o AVIF, máx. 5 MB) o importá una URL https.
-                Se guarda en Cloudinary y no se borra la imagen anterior.
+                {hasProviderImages
+                  ? "Imágenes del proveedor: se muestran todas en formato cuadrado y podés elegir cuál es la portada que ve el comprador. Mientras el proveedor traiga imágenes no se sube imagen propia."
+                  : "Es la imagen que ven los compradores en las tarjetas y en la página del producto; es distinta de la portada de la categoría. Una sola imagen propia en formato cuadrado (JPG, PNG, WebP o AVIF, máx. 5 MB) o importada desde una URL https. Se guarda en Cloudinary y no se borra la imagen anterior."}
               </p>
             </div>
-            {coverError ? (
-              <p role="alert" className="text-sm text-danger">
-                {coverError}
+            {providerImagesPending ? (
+              <p role="status" className="text-sm text-muted">
+                Cargando imágenes del proveedor…
               </p>
-            ) : null}
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-              <div
-                data-testid="admin-product-image-preview"
-                className="flex aspect-[4/5] w-full max-w-40 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-surface bg-bg"
-              >
-                {productImagePreview ? (
-                  <Image
-                    src={productImagePreview}
-                    alt="Imagen del producto"
-                    width={160}
-                    height={200}
-                    unoptimized
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <p className="px-3 text-center text-xs leading-relaxed text-muted">Sin imagen del producto</p>
-                )}
+            ) : providerImagesError ? (
+              <div className="space-y-2">
+                <p role="alert" className="text-sm text-danger">
+                  {providerImagesError}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setProviderImagesReloadKey((value) => value + 1)}
+                  className={ADMIN_SECONDARY_CTA_CLASS}
+                >
+                  Reintentar
+                </button>
               </div>
-              <div className="flex-1 space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    ref={coverFileRef}
-                    type="file"
-                    accept={COVER_ACCEPT}
-                    className="hidden"
-                    aria-label="Archivo de imagen del producto"
-                    disabled={pending || coverBusy}
-                    onChange={(event) => void onCoverFileSelected(event.target.files?.[0] ?? null)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => coverFileRef.current?.click()}
-                    className={ADMIN_SECONDARY_CTA_CLASS}
-                    disabled={pending || coverBusy}
+            ) : hasProviderImages ? (
+              <div className="space-y-3">
+                {providerCoverError ? (
+                  <p role="alert" className="text-sm text-danger">
+                    {providerCoverError}
+                  </p>
+                ) : null}
+                {providerCoverNotice ? (
+                  <p role="status" className="text-sm text-success">
+                    {providerCoverNotice}
+                  </p>
+                ) : null}
+                <fieldset>
+                  <legend className="sr-only">Portada del producto entre las imágenes del proveedor</legend>
+                  <ul
+                    className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+                    data-testid="admin-provider-images-grid"
                   >
-                    {coverBusy ? "Procesando…" : "Subir imagen"}
-                  </button>
-                </div>
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor={`${baseId}-cover-url`}
-                    className="text-xs font-medium uppercase tracking-wide text-muted"
+                    {providerImages.map((image) => {
+                      const effective = image.isCover || image.isEffectiveCover;
+                      const busy = pending || providerCoverBusyId !== null;
+                      return (
+                        <li key={image.id} className="space-y-2">
+                          <div
+                            data-testid="admin-provider-image-preview"
+                            className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl border border-surface bg-bg"
+                          >
+                            {image.src ? (
+                              <Image
+                                src={image.src}
+                                alt="Imagen del proveedor"
+                                width={200}
+                                height={200}
+                                unoptimized
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <p className="px-2 text-center text-xs leading-relaxed text-muted">Sin vista previa</p>
+                            )}
+                          </div>
+                          <label
+                            className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-xs transition-[border-color,background-color] duration-150 ease-out ${
+                              effective ? "border-action bg-action/10" : "border-surface bg-bg"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name={`${baseId}-provider-cover`}
+                              checked={image.isCover}
+                              disabled={busy || image.isCover}
+                              onChange={() => void selectProviderCover(image.id)}
+                              className="size-4 accent-action"
+                              data-testid={`admin-provider-image-cover-${image.id}`}
+                            />
+                            <span className="font-medium text-text">{providerImageCoverLabel(image)}</span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </fieldset>
+              </div>
+            ) : (
+              <>
+                {coverError ? (
+                  <p role="alert" className="text-sm text-danger">
+                    {coverError}
+                  </p>
+                ) : null}
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                  <div
+                    data-testid="admin-product-image-preview"
+                    className="flex aspect-square w-full max-w-40 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-surface bg-bg"
                   >
-                    URL https de la imagen
-                  </label>
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    <input
-                      id={`${baseId}-cover-url`}
-                      type="url"
-                      value={coverUrl}
-                      onChange={(event) => {
-                        setCoverUrl(event.target.value);
-                        setCoverError(null);
-                      }}
-                      placeholder="https://…"
-                      className={ADMIN_INPUT_CLASS}
-                      disabled={pending || coverBusy}
-                    />
-                    <button
-                      type="button"
-                      onClick={importCoverFromUrl}
-                      className={ADMIN_SECONDARY_CTA_CLASS}
-                      disabled={pending || coverBusy || !isPreviewableHttpsUrl(coverUrl)}
-                    >
-                      Importar URL
-                    </button>
+                    {productImagePreview ? (
+                      <Image
+                        src={productImagePreview}
+                        alt="Imagen del producto"
+                        width={160}
+                        height={160}
+                        unoptimized
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <p className="px-3 text-center text-xs leading-relaxed text-muted">Sin imagen del producto</p>
+                    )}
                   </div>
-                  {urlPreview ? (
-                    <p className="text-xs text-muted" role="status">
-                      Vista previa de la URL https lista para importar.
-                    </p>
-                  ) : null}
+                  <div className="flex-1 space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={coverFileRef}
+                        type="file"
+                        accept={COVER_ACCEPT}
+                        className="hidden"
+                        aria-label="Archivo de imagen del producto"
+                        disabled={pending || coverBusy}
+                        onChange={(event) => void onCoverFileSelected(event.target.files?.[0] ?? null)}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => coverFileRef.current?.click()}
+                        className={ADMIN_SECONDARY_CTA_CLASS}
+                        disabled={pending || coverBusy}
+                      >
+                        {coverBusy ? "Procesando…" : "Subir imagen"}
+                      </button>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor={`${baseId}-cover-url`}
+                        className="text-xs font-medium uppercase tracking-wide text-muted"
+                      >
+                        URL https de la imagen
+                      </label>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <input
+                          id={`${baseId}-cover-url`}
+                          type="url"
+                          value={coverUrl}
+                          onChange={(event) => {
+                            setCoverUrl(event.target.value);
+                            setCoverError(null);
+                          }}
+                          placeholder="https://…"
+                          className={ADMIN_INPUT_CLASS}
+                          disabled={pending || coverBusy}
+                        />
+                        <button
+                          type="button"
+                          onClick={importCoverFromUrl}
+                          className={ADMIN_SECONDARY_CTA_CLASS}
+                          disabled={pending || coverBusy || !isPreviewableHttpsUrl(coverUrl)}
+                        >
+                          Importar URL
+                        </button>
+                      </div>
+                      {urlPreview ? (
+                        <p className="text-xs text-muted" role="status">
+                          Vista previa de la URL https lista para importar.
+                        </p>
+                      ) : null}
+                    </div>
+                    {currentRow && pendingCoverPublicId.trim() !== "" ? (
+                      <button
+                        type="button"
+                        onClick={saveCover}
+                        className={ADMIN_SECONDARY_CTA_CLASS}
+                        disabled={pending || coverBusy}
+                      >
+                        Guardar imagen
+                      </button>
+                    ) : null}
+                    {cloudName === null && pendingCoverPublicId.trim() !== "" ? (
+                      <p className="text-xs text-muted">Sin CLOUDINARY_CLOUD_NAME no hay vista previa desde el public_id.</p>
+                    ) : null}
+                  </div>
                 </div>
-                {currentRow && pendingCoverPublicId.trim() !== "" ? (
-                  <button
-                    type="button"
-                    onClick={saveCover}
-                    className={ADMIN_SECONDARY_CTA_CLASS}
-                    disabled={pending || coverBusy}
-                  >
-                    Guardar imagen
-                  </button>
-                ) : null}
-                {cloudName === null && pendingCoverPublicId.trim() !== "" ? (
-                  <p className="text-xs text-muted">Sin CLOUDINARY_CLOUD_NAME no hay vista previa desde el public_id.</p>
-                ) : null}
-              </div>
-            </div>
+              </>
+            )}
           </section>
 
           <section className={CARD_CLASS} aria-labelledby={`${baseId}-categories-title`}>
@@ -1044,6 +1286,152 @@ export function AdminProductEditor({
             </div>
           </section>
 
+          {showInitialVariant ? (
+            <section
+              className={CARD_CLASS}
+              aria-labelledby={`${baseId}-initial-variant-title`}
+              data-testid="admin-product-initial-variant"
+            >
+              <div className="space-y-0.5">
+                <h3 id={`${baseId}-initial-variant-title`} className="text-base font-semibold text-text">
+                  Variante única (precio y stock)
+                </h3>
+                <p className="text-xs leading-relaxed text-muted">
+                  Códigos y Cuentas usan una sola variante interna «Estándar» con entrega manual por chat. El stock es
+                  obligatorio y se descuenta al crear cada pedido; después podés ajustar precio y stock en la pestaña
+                  Variantes.
+                </p>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className={FIELD_LABEL_CLASS}>
+                  <span>
+                    Stock disponible <span className="text-danger" aria-hidden="true">*</span>
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={draft.initialVariant.stockQuantity}
+                    onChange={(event) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        initialVariant: { ...prev.initialVariant, stockQuantity: event.target.value },
+                      }))
+                    }
+                    required
+                    aria-required="true"
+                    placeholder="Ej: 10"
+                    disabled={pending}
+                    className={`${ADMIN_INPUT_CLASS} tabular-nums`}
+                    data-testid="admin-product-initial-stock"
+                  />
+                  <span className="block text-xs font-normal normal-case leading-relaxed tracking-normal text-muted">
+                    Entero ≥ 0. Obligatorio; la variante queda agotada sin stock.
+                  </span>
+                  {fieldError("initialVariant.stockQuantity") ? (
+                    <span className="block text-xs text-danger">Stock inválido: usá un entero ≥ 0.</span>
+                  ) : null}
+                </label>
+                <label className={FIELD_LABEL_CLASS}>
+                  Costo (USD)
+                  <input
+                    value={draft.initialVariant.costAmount}
+                    onChange={(event) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        initialVariant: { ...prev.initialVariant, costAmount: event.target.value },
+                      }))
+                    }
+                    inputMode="decimal"
+                    placeholder="Costo en dólares"
+                    disabled={pending}
+                    className={`${ADMIN_INPUT_CLASS} tabular-nums`}
+                  />
+                  <span className="block text-xs font-normal normal-case leading-relaxed tracking-normal text-muted">
+                    Opcional. El margen se calcula sobre este valor.
+                  </span>
+                </label>
+              </div>
+              <fieldset className="space-y-2.5 border-t border-surface pt-4">
+                <legend className="text-sm font-semibold text-text">Precios por audiencia</legend>
+                {SLOT_KEYS.map(({ key, label }) => {
+                  const slot = draft.initialVariant.slots[key];
+                  const currency = slotCurrencyFor(key);
+                  const preview =
+                    slot.mode === "derived"
+                      ? previewDerivedPrice({
+                          costUsd: draft.initialVariant.costAmount,
+                          marginPct: slot.marginPct,
+                          currency,
+                          usdToBobRate,
+                          roundingStep: priceRoundingStep,
+                        })
+                      : null;
+                  return (
+                    <div key={key} className="grid grid-cols-1 items-end gap-2 sm:grid-cols-3">
+                      <label className="flex flex-col gap-1 text-xs text-muted">
+                        {label}
+                        <select
+                          value={slot.mode}
+                          onChange={(event) => setInitialSlot(key, { mode: event.target.value as SlotDraft["mode"] })}
+                          disabled={pending}
+                          className={ADMIN_INPUT_CLASS}
+                        >
+                          <option value="none">Sin definir</option>
+                          <option value="manual">Manual (monto)</option>
+                          <option value="derived">Por margen</option>
+                        </select>
+                      </label>
+                      {slot.mode === "manual" ? (
+                        <input
+                          value={slot.amount}
+                          onChange={(event) => setInitialSlot(key, { amount: event.target.value })}
+                          inputMode="decimal"
+                          placeholder="monto > 0"
+                          aria-label={`${label} monto`}
+                          disabled={pending}
+                          className={`${ADMIN_INPUT_CLASS} tabular-nums`}
+                        />
+                      ) : null}
+                      {slot.mode === "derived" ? (
+                        <input
+                          value={slot.marginPct}
+                          onChange={(event) => setInitialSlot(key, { marginPct: event.target.value })}
+                          inputMode="decimal"
+                          placeholder="margen % 0..1000"
+                          aria-label={`${label} margen`}
+                          disabled={pending}
+                          className={`${ADMIN_INPUT_CLASS} tabular-nums`}
+                        />
+                      ) : null}
+                      {slot.mode === "derived" && preview ? (
+                        <p
+                          role="status"
+                          aria-live="polite"
+                          data-testid={`admin-initial-slot-preview-${key}`}
+                          className={`text-xs leading-relaxed ${
+                            preview.ok ? "font-medium tabular-nums text-text" : "text-muted"
+                          }`}
+                        >
+                          {preview.ok
+                            ? formatPreviewMoney(preview.amount, currency)
+                            : preview.reason === "missing_rate"
+                              ? "Falta tasa USD→BOB"
+                              : preview.reason === "missing_cost"
+                                ? "Cargá el costo (USD) para ver el precio"
+                                : "Margen inválido"}
+                        </p>
+                      ) : null}
+                    </div>
+                  );
+                })}
+                <p className="text-xs leading-relaxed text-muted">
+                  Por margen no persiste el importe: el resolvedor lo calcula al leer. Un slot sin definir se omite.
+                </p>
+              </fieldset>
+            </section>
+          ) : null}
+
           <section className={CARD_CLASS} aria-labelledby={`${baseId}-description-title`}>
             <div className="space-y-0.5">
               <h3 id={`${baseId}-description-title`} className="text-base font-semibold text-text">
@@ -1181,8 +1569,12 @@ export function AdminProductEditor({
               </h2>
               <p className="text-sm text-muted">
                 {currentRow
-                  ? "Actualizá el contenido y las variantes del producto."
-                  : "Completá los datos del producto; después vas a poder cargar sus variantes."}
+                  ? singleVariantProduct
+                    ? "Actualizá los datos del producto; el precio y stock de la variante única se editan en la pestaña Variantes."
+                    : "Actualizá el contenido y las variantes del producto."
+                  : showInitialVariant
+                    ? "Completá los datos, los precios y el stock de la variante única; se crean juntos al guardar."
+                    : "Completá los datos del producto; después vas a poder cargar sus variantes."}
               </p>
             </div>
             {footer}

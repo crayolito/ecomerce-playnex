@@ -498,7 +498,7 @@ test("S5 runAdminAction con mutate: conserva error de dominio, rollback y sin au
   assert.equal(queries.some((sql) => sql === "ROLLBACK"), true);
 });
 
-test("S1 UI drawer: imagen propia del producto (subida/URL) separada de la portada de categoría; imágenes de proveedor fuera", () => {
+test("S1 UI drawer: imágenes de proveedor cuadradas con portada elegible; si no hay, una imagen propia cuadrada", () => {
   // La imagen propia del producto usa las actions existentes (subida firmada, import por URL, guardado).
   assert.match(DRAWER, /signProductCoverUploadAction/);
   assert.match(DRAWER, /importProductCoverFromUrlAction/);
@@ -516,16 +516,24 @@ test("S1 UI drawer: imagen propia del producto (subida/URL) separada de la porta
   assert.match(DRAWER, /Imagen del producto/);
   assert.match(DRAWER, /data-testid="admin-product-image-preview"/);
   assert.match(DRAWER, /alt="Imagen del producto"/);
+  assert.match(DRAWER, /aspect-square/);
+
+  // S1: si el producto trae imágenes de proveedor, se listan todas (cuadradas) y se elige portada.
+  assert.match(DRAWER, /listProductProviderImagesAction/);
+  assert.match(DRAWER, /selectProductProviderImageAction/);
+  assert.match(DRAWER, /providerImageCoverLabel/);
+  assert.match(DRAWER, /hasProviderImages \?/);
+  assert.match(DRAWER, /Imágenes del proveedor/);
+  assert.match(DRAWER, /data-testid="admin-provider-images-grid"/);
+  assert.match(DRAWER, /data-testid="admin-provider-image-preview"/);
+  assert.match(DRAWER, /aspect-square/);
+  assert.match(DRAWER, /Portada del producto entre las imágenes del proveedor/);
+  assert.match(DRAWER, /selectProviderCover\(image\.id\)/);
+  assert.match(DRAWER, /isEffectiveCover/);
+  assert.match(DRAWER, /providerCoverNotice/);
+
+  // La portada de categoría conserva 4:5 y se elige entre las categorías asignadas.
   assert.match(DRAWER, /aspect-\[4\/5\]/);
-
-  // Las imágenes de proveedor siguen fuera de la UI.
-  assert.doesNotMatch(DRAWER, /listProductProviderImagesAction/);
-  assert.doesNotMatch(DRAWER, /selectProductProviderImageAction/);
-  assert.doesNotMatch(DRAWER, /providerImageCoverLabel/);
-  assert.doesNotMatch(DRAWER, /Imágenes del proveedor/);
-  assert.doesNotMatch(DRAWER, /Sincronizadas automáticamente/);
-
-  // La portada se elige entre las categorías asignadas y se previsualiza su imagen.
   assert.match(DRAWER, /Categoría de portada/);
   assert.match(DRAWER, /coverCategoryId/);
   assert.match(DRAWER, /categoryIds/);

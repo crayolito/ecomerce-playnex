@@ -10,7 +10,11 @@ const providerSchema = [
   { key: "contact_email", label: "Correo", required: false, type: "email" },
 ];
 
-function rejectsWithFields(input: unknown, schema: unknown, options?: { allowNumber?: boolean }) {
+function rejectsWithFields(
+  input: unknown,
+  schema: unknown,
+  options?: { allowNumber?: boolean; validateFormat?: boolean },
+) {
   let error: BusinessError | undefined;
   assert.throws(
     () => validateCheckoutInputData(input, schema, options),
@@ -79,5 +83,72 @@ test("topup permite número y exige schema válido; input_data no-objeto se rech
   assert.throws(
     () => validateCheckoutInputData({ player_id: "1" }, [{ key: "Bad Key", label: "x", required: true }]),
     (caught: unknown) => caught instanceof BusinessError && caught.code === INPUT_DATA_INVALID,
+  );
+});
+
+test("manual (validateFormat:false): exige requeridos y claves, sin validar email ni número", () => {
+  const manualSchema = [
+    { key: "contact_email", label: "Correo", required: true, type: "email" },
+    { key: "amount", label: "Monto", required: true, type: "number" },
+    { key: "note", label: "Nota", required: false, type: "text" },
+  ];
+  const options = { allowNumber: true, validateFormat: false };
+
+  assert.deepEqual(
+    validateCheckoutInputData(
+      { contact_email: "correo-no-valido", amount: "doce", note: "   " },
+      manualSchema,
+      options,
+    ),
+    { contact_email: "correo-no-valido", amount: "doce" },
+  );
+  assert.deepEqual(
+    rejectsWithFields({ contact_email: "correo-no-valido" }, manualSchema, options),
+    { amount: [INPUT_DATA_INVALID] },
+  );
+  assert.deepEqual(
+    rejectsWithFields({ contact_email: "   ", amount: "doce" }, manualSchema, options),
+    { contact_email: [INPUT_DATA_INVALID] },
+  );
+  assert.deepEqual(
+    rejectsWithFields(
+      { contact_email: "x", amount: "1", extra: "no" },
+      manualSchema,
+      options,
+    ),
+    { extra: [INPUT_DATA_INVALID] },
+  );
+  assert.deepEqual(rejectsWithFields({ contact_email: 123, amount: "1" }, manualSchema, options), {
+    contact_email: [INPUT_DATA_INVALID],
+  });
+
+  // Proveedor (default validateFormat=true) sí rechaza formato inválido.
+  const providerSchemaWithNumber = [
+    { key: "contact_email", label: "Correo", required: true, type: "email" },
+    { key: "amount", label: "Monto", required: true, type: "number" },
+  ];
+  assert.deepEqual(
+    rejectsWithFields(
+      { contact_email: "correo-no-valido", amount: "12" },
+      providerSchemaWithNumber,
+      { allowNumber: true },
+    ),
+    { contact_email: [INPUT_DATA_INVALID] },
+  );
+  assert.deepEqual(
+    rejectsWithFields(
+      { contact_email: "ok@example.com", amount: "doce" },
+      providerSchemaWithNumber,
+      { allowNumber: true },
+    ),
+    { amount: [INPUT_DATA_INVALID] },
+  );
+  assert.deepEqual(
+    validateCheckoutInputData(
+      { contact_email: " ok@example.com ", amount: "12" },
+      providerSchemaWithNumber,
+      { allowNumber: true },
+    ),
+    { contact_email: "ok@example.com", amount: "12" },
   );
 });

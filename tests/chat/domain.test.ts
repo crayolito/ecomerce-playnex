@@ -43,13 +43,13 @@ test("note-policy: normaliza NFC antes de medir", () => {
   assert.equal(normalizeNote(composed).ok, true);
 });
 
-test("topic-policy: general exige sesión; manual exige ítem awaiting_manual", () => {
+test("topic-policy: general exige sesión; manual exige pedido activo con ítem awaiting_manual", () => {
   assert.deepEqual(
-    validateTopic({ topic: "general", hasSession: false, orderStatus: null, itemStatus: null }),
+    validateTopic({ topic: "general", hasSession: false, orderStatus: null, hasAwaitingManual: false }),
     { ok: false, code: "CHAT_GENERAL_REQUIRES_SESSION" },
   );
   assert.deepEqual(
-    validateTopic({ topic: "general", hasSession: true, orderStatus: null, itemStatus: null }),
+    validateTopic({ topic: "general", hasSession: true, orderStatus: null, hasAwaitingManual: false }),
     { ok: true },
   );
   assert.deepEqual(
@@ -57,7 +57,7 @@ test("topic-policy: general exige sesión; manual exige ítem awaiting_manual", 
       topic: "manual_request",
       hasSession: true,
       orderStatus: "fulfilling",
-      itemStatus: "pending",
+      hasAwaitingManual: false,
     }),
     { ok: false, code: "CHAT_TOPIC_INVALID" },
   );
@@ -66,7 +66,16 @@ test("topic-policy: general exige sesión; manual exige ítem awaiting_manual", 
       topic: "manual_request",
       hasSession: true,
       orderStatus: "fulfilling",
-      itemStatus: "awaiting_manual",
+      hasAwaitingManual: true,
+    }),
+    { ok: true },
+  );
+  assert.deepEqual(
+    validateTopic({
+      topic: "manual_request",
+      hasSession: false,
+      orderStatus: "fulfilling",
+      hasAwaitingManual: true,
     }),
     { ok: true },
   );
@@ -75,7 +84,7 @@ test("topic-policy: general exige sesión; manual exige ítem awaiting_manual", 
       topic: "manual_request",
       hasSession: true,
       orderStatus: "completed",
-      itemStatus: "awaiting_manual",
+      hasAwaitingManual: true,
     }),
     { ok: false, code: "CHAT_TOPIC_INVALID" },
   );
@@ -84,12 +93,12 @@ test("topic-policy: general exige sesión; manual exige ítem awaiting_manual", 
       topic: "order_issue",
       hasSession: true,
       orderStatus: "completed",
-      itemStatus: null,
+      hasAwaitingManual: false,
     }),
     { ok: true },
   );
   assert.deepEqual(
-    validateTopic({ topic: "nope", hasSession: true, orderStatus: null, itemStatus: null }),
+    validateTopic({ topic: "nope", hasSession: true, orderStatus: null, hasAwaitingManual: false }),
     { ok: false, code: "CHAT_TOPIC_INVALID" },
   );
   assert.equal(isChatTopic("order_issue"), true);

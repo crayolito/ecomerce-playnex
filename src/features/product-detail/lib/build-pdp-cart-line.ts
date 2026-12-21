@@ -20,13 +20,14 @@ export type BuildPdpCartLineInput = {
   quantity: number;
   /** Valores del formulario; `inputData` sale SOLO de los campos de la variante. */
   fieldValues: Record<string, string>;
-  fields: ReadonlyArray<{ id: string }>;
+  fields: ReadonlyArray<{ id: string; required?: boolean }>;
 };
 
 /**
  * Payload de la línea del carrito del PDP (AC-SF-22), sin estado de React.
  * Precio viaja como snapshot de display: el servidor sigue siendo la verdad.
- * `null` cuando falta variante, precio o cantidad válida (el CTA queda deshabilitado).
+ * `null` cuando falta variante, precio, cantidad válida o algún campo requerido
+ * del `input_schema` (el CTA queda deshabilitado).
  */
 export function buildPdpCartLine(input: BuildPdpCartLineInput): PdpCartLine | null {
   const { product, variant } = input;
@@ -36,6 +37,7 @@ export function buildPdpCartLine(input: BuildPdpCartLineInput): PdpCartLine | nu
   const inputData: Record<string, string> = {};
   for (const field of input.fields) {
     const value = (input.fieldValues[field.id] ?? "").trim();
+    if (field.required && value === "") return null;
     if (value !== "") inputData[field.id] = value;
   }
 

@@ -151,6 +151,21 @@ test("vista invitado: force-dynamic, panel sin token por props y sin persistir t
   assert.match(panel, /orderToken/);
   assert.equal(/localStorage|sessionStorage/.test(panel), false);
   assert.equal(/accessToken/.test(panel.replace(/accessToken\?: string \| null/g, "")), true);
+
+  // S6/S5: los hilos de invitado reciben tema y reglas de cierre derivadas del
+  // servidor (sin botón para order_issue/manual_request, que no puede cerrar).
+  assert.match(page, /topic:\s*request\.topic/);
+  assert.match(page, /canClose:\s*request\.canClose/);
+  assert.match(page, /closeBlockedReason:\s*request\.closeBlockedReason/);
+  const threads = readFileSync(
+    join(root, "src/features/chat/components/guest-chat-threads.tsx"),
+    "utf8",
+  );
+  assert.match(threads, /topic=\{thread\.topic\}/);
+  assert.match(threads, /canClose=\{thread\.canClose === true\}/);
+  assert.match(threads, /closeBlockedReason=\{thread\.closeBlockedReason \?\? null\}/);
+  assert.equal(/dangerouslySetInnerHTML/.test(threads), false);
+  assert.equal(/\bsetInterval\s*\(/.test(threads), false);
 });
 
 test("vista invitado: contacto desde delivery.support usa buildSupportChannels y oculta NULL", () => {

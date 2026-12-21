@@ -276,6 +276,8 @@ test("AC-P3/P4 runtime: pedidos paginados por (created_at, id) y aislados por us
     assert.equal(newest.publicCode, created[created.length - 1]);
     assert.equal(newest.items.length, 1);
     assert.equal(newest.items[0].fulfillmentStatus, "delivered");
+    assert.equal(newest.items[0].productType, "own_stock");
+    assert.equal(newest.items[0].refundStatus, null);
     assert.ok(newest.items[0].deliveredAt);
     assert.deepEqual(
       Object.keys(newest).sort(),
@@ -294,10 +296,21 @@ test("AC-P3/P4 runtime: pedidos paginados por (created_at, id) y aislados por us
         "imageWidth",
         "productSlug",
         "productTitle",
+        "productType",
         "quantity",
+        "refundStatus",
         "variantName",
       ],
     );
+    const serialized = JSON.stringify(newest);
+    for (const forbidden of [
+      "failure_reason",
+      "failureReason",
+      "external_ref",
+      "externalRef",
+    ]) {
+      assert.equal(serialized.includes(forbidden), false, `no debe filtrarse ${forbidden}`);
+    }
 
     const other = await loadAccountOrders(c, stranger.id);
     assert.equal(other.orders.length, 1);

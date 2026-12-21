@@ -6,17 +6,32 @@ import type {
 } from "./types";
 import { validateUploadedImage } from "./validate-image";
 
-export function uploadToCloudinary(args: {
+export type CloudinaryChatUploadResult = CloudinaryImageValue & { version: number };
+
+type UploadArgs = {
   file: File;
   signature: UploadSignature;
   constraints?: ImageFieldConstraints;
   signal?: AbortSignal;
   onProgress?: (percent: number | null) => void;
-}): Promise<CloudinaryImageValue> {
+};
+
+type RawUploadResult = {
+  value: CloudinaryImageValue;
+  version: number | null;
+};
+
+function readVersion(parsed: unknown): number | null {
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const value = (parsed as { version?: unknown }).version;
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : null;
+}
+
+function runUpload(args: UploadArgs): Promise<RawUploadResult> {
   const { file, signature, constraints, signal, onProgress } = args;
   if (signal?.aborted) return Promise.reject(new ImageFieldFailure(ABORTED));
 
-  return new Promise<CloudinaryImageValue>((resolve, reject) => {
+  return new Promise<RawUploadResult>((resolve, reject) => {
     let settled = false;
     let abortHandler: (() => void) | null = null;
     const cleanup = () => {
@@ -80,7 +95,7 @@ export function uploadToCloudinary(args: {
         fail(validation.code);
         return;
       }
-      settle(() => resolve(validation.value));
+      settle(() => resolve({ value: validation.value, version: readVersion(parsed) }));
     };
     xhr.onerror = () => fail(IMAGE_UPLOAD_FAILED);
     xhr.ontimeout = () => fail(IMAGE_UPLOAD_FAILED);
@@ -99,4 +114,22 @@ export function uploadToCloudinary(args: {
     }
     xhr.send(form);
   });
+}
+
+export async function uploadToCloudinary(args: UploadArgs): Promise<CloudinaryImageValue> {
+  const { value } = await runUpload(args);
+  return value;
+}
+
+/**
+ * Variante para adjuntos del chat: además de validar la imagen, exige el
+ * `version` que Cloudinary devuelve en la respuesta para construir la URL y
+ * el contrato del mensaje (`image.version`). `uploadToCloudinary` sigue igual.
+ */
+export async function uploadToCloudinaryWithVersion(
+  args: UploadArgs,
+): Promise<CloudinaryChatUploadResult> {
+  const { value, version } = await runUpload(args);
+  if (version === null) throw new ImageFieldFailure(IMAGE_UPLOAD_FAILED);
+  return { ...value, version };
 }

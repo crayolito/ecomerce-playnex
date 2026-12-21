@@ -6,6 +6,7 @@ import { toast } from "@/components/toast";
 import type { ChatRequestDTO } from "../domain/types";
 import {
   chatStatusLabel,
+  chatTopicLabel,
   refundStatusLabel,
 } from "../../cuenta/lib/status-labels";
 
@@ -152,10 +153,15 @@ export function GuestSupportPanel({
               data-status={request.status}
               className="rounded-xl bg-bg p-3"
             >
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="text-sm font-semibold text-text">
-                  {chatStatusLabel(request.status)}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-text">
+                    {chatTopicLabel(request.topic)}
+                  </span>
+                  <span className="rounded-full border border-surface bg-surface px-2 py-0.5 text-[11px] font-medium text-muted">
+                    {chatStatusLabel(request.status)}
+                  </span>
+                </div>
                 <span className="text-xs text-muted">
                   {new Date(request.createdAt).toLocaleDateString("es-BO")}
                 </span>

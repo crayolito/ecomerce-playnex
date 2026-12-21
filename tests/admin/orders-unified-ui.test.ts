@@ -118,8 +118,10 @@ test("S1/S3/S4: UI unificada con filtro de entrega, acciones directas y ruta vie
 
   const deliveryUi = readFileSync("src/features/admin/components/admin-entregas-view.tsx", "utf8");
   assert.match(deliveryUi, /deliverManualItemAction/);
-  assert.match(deliveryUi, /deliverManualPoolItemAction/);
-  assert.match(deliveryUi, /listManualPoolUnitsAction/);
+  assert.equal(deliveryUi.includes("deliverManualPoolItemAction"), false);
+  assert.equal(deliveryUi.includes("listManualPoolUnitsAction"), false);
+  assert.equal(deliveryUi.includes("AdminManualPoolDeliveryDrawer"), false);
+  assert.equal(deliveryUi.includes("admin-pool-delivery-drawer"), false);
   assert.match(deliveryUi, /Datos enviados por el comprador/);
   assert.match(deliveryUi, /Referencia o confirmación de recarga/);
   assert.match(deliveryUi, /buyerInputFields/);
@@ -127,4 +129,18 @@ test("S1/S3/S4: UI unificada con filtro de entrega, acciones directas y ruta vie
   assert.match(deliveryUi, /releaseFailedItemStockAction/);
   assert.match(deliveryUi, /admin-entrega-drawer/);
   assert.match(deliveryUi, /Exportar|export function AdminDeliveryActions/);
+  assert.match(deliveryUi, /Fallo de proveedor · requiere reembolso/);
+  assert.match(deliveryUi, /Reembolsar a billetera/);
+  assert.match(deliveryUi, /AdminRefundFailedItemModal/);
+
+  const drawer = readFileSync("src/features/admin/components/admin-order-drawer.tsx", "utf8");
+  assert.match(drawer, /adminDeliveryStatusLabel/);
+  assert.match(drawer, /AdminRefundFailedItemModal/);
+  assert.match(drawer, /Reembolsar a billetera/);
+
+  const failuresView = readFileSync("src/features/vemper/components/admin-failures-view.tsx", "utf8");
+  assert.match(failuresView, /Fallo de proveedor · requiere reembolso/);
+  assert.match(failuresView, /Reembolsar a billetera/);
+  assert.match(failuresView, /Resolver por chat/);
+  assert.match(failuresView, /AdminRefundFailedItemModal/);
 });

@@ -1,0 +1,164 @@
+/**
+ * S1/S2 admin UI — imágenes de producto cuadradas (proveedor vs propia), cero miniaturas
+ * en tablas admin, y alta/edición de Códigos/Cuentas con variante única interna.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import {
+  SINGLE_VARIANT_NAME,
+  buildInitialVariantPayload,
+  buildVariantPayload,
+  emptyVariantDraft,
+  isSingleAutomaticManualType,
+} from "../../src/features/admin/lib/admin-product-draft.ts";
+import { productCreateSchema } from "../../src/features/admin/data/catalog-schemas.ts";
+
+const DRAWER = readFileSync("src/features/admin/components/admin-product-drawer.tsx", "utf8");
+const VARIANTS = readFileSync("src/features/admin/components/admin-product-variants.tsx", "utf8");
+const TABLE = readFileSync("src/features/admin/components/admin-product-table.tsx", "utf8");
+const VIEW = readFileSync("src/features/admin/components/admin-products-view.tsx", "utf8");
+const FILTERS = readFileSync("src/features/admin/components/admin-product-filters.tsx", "utf8");
+const OPS = readFileSync("src/features/admin/data/catalog-admin-ops.ts", "utf8");
+
+test("S1: tabla y listado admin de productos no tienen columna Imagen ni miniaturas", () => {
+  assert.doesNotMatch(TABLE, />\s*Imagen\s*</);
+  assert.doesNotMatch(TABLE, /<img\b|<Image\b|next\/image/);
+  assert.doesNotMatch(TABLE, /productImageSrc|coverSrc/);
+  assert.doesNotMatch(VIEW, /<img\b|<Image\b|productImageSrc|coverSrc/);
+  assert.doesNotMatch(FILTERS, /<img\b|<Image\b/);
+});
+
+test("S1: editor distingue imágenes de proveedor (grid cuadrada + portada) de una imagen propia cuadrada", () => {
+  // Proveedor: lista paginada completa, grid 1:1 y selección de portada con feedback.
+  assert.match(DRAWER, /listProductProviderImagesAction/);
+  assert.match(DRAWER, /selectProductProviderImageAction/);
+  assert.match(DRAWER, /totalPages/);
+  assert.match(DRAWER, /hasProviderImages/);
+  assert.match(DRAWER, /admin-provider-images-grid/);
+  assert.match(DRAWER, /grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4/);
+  assert.match(DRAWER, /admin-provider-image-preview/);
+  assert.match(DRAWER, /aspect-square/);
+  assert.match(DRAWER, /object-cover/);
+  assert.match(DRAWER, /type="radio"/);
+  assert.match(DRAWER, /selectProviderCover\(image\.id\)/);
+  assert.match(DRAWER, /image\.isCover \|\| image\.isEffectiveCover/);
+  assert.match(DRAWER, /providerImageCoverLabel\(image\)/);
+  assert.match(DRAWER, /providerCoverNotice/);
+  assert.match(DRAWER, /providerCoverError/);
+
+  // Rama propia (sin imágenes de proveedor): una sola imagen, preview cuadrada 1:1.
+  assert.match(DRAWER, /admin-product-image-preview[\s\S]{0,220}aspect-square/);
+  assert.match(DRAWER, /width=\{160\}[\s\S]{0,120}height=\{160\}/);
+  assert.match(DRAWER, /Una sola imagen propia en formato cuadrado/);
+
+  // La subida/import/guardado propios viven en la rama sin imágenes de proveedor.
+  const providerBranchStart = DRAWER.indexOf(") : hasProviderImages ? (");
+  const ownBranchStart = DRAWER.indexOf(") : (\n              <>\n                {coverError");
+  assert.ok(providerBranchStart > 0 && ownBranchStart > providerBranchStart);
+  const providerBranch = DRAWER.slice(providerBranchStart, ownBranchStart);
+  assert.doesNotMatch(providerBranch, /Subir imagen|Importar URL|Guardar imagen|type="file"|type="url"/);
+  const ownBranch = DRAWER.slice(ownBranchStart, DRAWER.indexOf("</section>", ownBranchStart));
+  assert.match(ownBranch, /Subir imagen/);
+  assert.match(ownBranch, /Importar URL/);
+  assert.match(ownBranch, /Guardar imagen/);
+
+  // La portada de categoría conserva la relación 4:5.
+  assert.match(DRAWER, /admin-product-cover-preview[\s\S]{0,200}aspect-\[4\/5\]/);
+});
+
+test("S2: creación de Códigos/Cuentas pide precio y stock obligatorio y crea la variante única", () => {
+  assert.equal(isSingleAutomaticManualType("account_pool"), true);
+  assert.equal(isSingleAutomaticManualType("code_pool"), true);
+  assert.equal(isSingleAutomaticManualType("manual_topup"), false);
+  assert.equal(isSingleAutomaticManualType(null), false);
+  assert.equal(SINGLE_VARIANT_NAME, "Estándar");
+
+  assert.match(DRAWER, /showInitialVariant/);
+  assert.match(DRAWER, /admin-product-initial-variant/);
+  assert.match(DRAWER, /admin-product-initial-stock/);
+  assert.match(DRAWER, /Variante única \(precio y stock\)/);
+  assert.match(DRAWER, /min=\{0\}/);
+  assert.match(DRAWER, /required\s*\n?\s*aria-required="true"/);
+  assert.match(DRAWER, /buildInitialVariantPayload\(draft\.initialVariant\)/);
+  assert.match(DRAWER, /initialVariant: initialVariantPayload/);
+  assert.match(DRAWER, /SLOT_KEYS\.map/);
+  assert.match(DRAWER, /setInitialSlot/);
+  assert.match(DRAWER, /previewDerivedPrice/);
+  // Tras crear, no redirige a un paso obligatorio de variantes.
+  assert.match(DRAWER, /createdSingleVariant \? "product" : "variants"/);
+  assert.match(DRAWER, /if \(createdSingleVariant\) \{/);
+  assert.match(DRAWER, /router\.replace\(`\/admin\/productos\/\$\{created\.id\}\$\{query\}`\)/);
+
+  // Ops: una sola variante interna «Estándar» manual_chat con stock y slots en la misma transacción.
+  assert.match(OPS, /hasSingleAutomaticVariant/);
+  assert.match(OPS, /name: "Estándar"/);
+  assert.match(OPS, /fulfillmentType: "manual_chat"/);
+  assert.match(OPS, /isEnabled: false/);
+  assert.match(OPS, /stockQuantity: initialVariant\.stockQuantity/);
+  assert.match(OPS, /hasSingleAutomaticVariant\(manualType\)\) throw new BusinessError\(VARIANT_POLICY_VIOLATION\)/);
+  assert.match(OPS, /hasSingleAutomaticVariant\(product\.rows\[0\]\.manual_fulfillment_type\)/);
+  assert.match(OPS, /hasSingleAutomaticVariant\(locked\.rows\[0\]\.manual_fulfillment_type\)/);
+});
+
+test("S2: UI de variantes para Códigos/Cuentas oculta alta/baja/orden/import y exige stock", () => {
+  assert.match(VARIANTS, /const isSingleAutomatic =/);
+  assert.match(VARIANTS, /const stockRequired = isSingleAutomatic/);
+  assert.match(VARIANTS, /requireStockQuantity: stockRequired/);
+  assert.match(VARIANTS, /const canCreate = !isSingleAutomatic/);
+  assert.match(VARIANTS, /draggable=\{!isSingleAutomatic\}/);
+  assert.match(VARIANTS, /\{!isSingleAutomatic \? \(/);
+  assert.match(VARIANTS, /!isSingleAutomatic && variant\.fulfillmentType === "own_stock"/);
+  assert.match(VARIANTS, /Variante única «Estándar»/);
+  assert.match(VARIANTS, /admin-variant-stock-quantity/);
+  assert.match(VARIANTS, /placeholder=\{stockRequired \? "Stock obligatorio \(entero ≥ 0\)" : "Vacío = sin tope"\}/);
+  assert.match(VARIANTS, /required=\{stockRequired\}/);
+  // manual_topup conserva su copy de stock opcional.
+  assert.match(VARIANTS, /Vacío deja el stock sin tope/);
+});
+
+test("S2: payload de variante única exige stock entero ≥ 0 y normaliza slots/costo", () => {
+  const draft = emptyVariantDraft();
+  draft.name = "Ignorado";
+  draft.slots.clientBob = { mode: "manual", amount: " 70 ", marginPct: "" };
+  draft.slots.resellerUsd = { mode: "derived", amount: "", marginPct: " 15 " };
+  draft.costAmount = " 5.00 ";
+
+  const missing = buildInitialVariantPayload(draft);
+  assert.equal(missing.ok, false);
+  if (!missing.ok) assert.match(missing.message, /Stock obligatorio/);
+
+  const negative = buildInitialVariantPayload({ ...draft, stockQuantity: "-1" });
+  assert.equal(negative.ok, false);
+
+  const decimal = buildInitialVariantPayload({ ...draft, stockQuantity: "1.5" });
+  assert.equal(decimal.ok, false);
+
+  const zero = buildInitialVariantPayload({ ...draft, stockQuantity: "0" });
+  assert.equal(zero.ok, true);
+  if (!zero.ok) return;
+  assert.equal(zero.payload.stockQuantity, 0);
+  assert.equal(zero.payload.costAmount, "5.00");
+  assert.equal(zero.payload.costCurrency, "USD");
+  assert.deepEqual(zero.payload.slots, {
+    clientBob: { mode: "manual", amount: "70" },
+    resellerUsd: { mode: "derived", marginPct: "15" },
+  });
+  assert.equal("name" in zero.payload, false, "el servidor fija el nombre «Estándar»");
+  assert.equal("isEnabled" in zero.payload, false);
+
+  const manualTopupOptional = buildVariantPayload(
+    { ...draft, stockQuantity: "" },
+    { withStockQuantity: true, requireStockQuantity: false },
+  );
+  assert.equal(manualTopupOptional.ok, true);
+  if (manualTopupOptional.ok) assert.equal(manualTopupOptional.payload.stockQuantity, null);
+
+  const schema = productCreateSchema.safeParse({
+    title: "Cuenta",
+    slug: "cuenta",
+    manualFulfillmentType: "account_pool",
+    initialVariant: { stockQuantity: 0, slots: { clientUsd: { mode: "manual", amount: "9.99" } } },
+  });
+  assert.equal(schema.success, true);
+});

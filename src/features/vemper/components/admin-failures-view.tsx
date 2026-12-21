@@ -4,12 +4,14 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { BadgeShieldIcon, BadgeXIcon } from "@/features/account";
 import { StatusBadge } from "@/features/account";
+import { AdminRefundFailedItemModal } from "@/features/admin/components/admin-refund-decision-modal";
 import { resolveProviderFailureAction } from "../actions/resolve-provider-failure";
 import type { AdminProviderFailure } from "../data/admin-failures";
 
 /**
- * Cola admin de fallos (U7.3): encargos `failed` / `requires_action` con la
- * única acción "resolver por chat" (sin reintento manual, AC-V27). La fila
+ * Cola admin de fallos (U7.3 + S9): encargos `failed` / `requires_action` con
+ * "resolver por chat" (sin reintento manual, AC-V27) y, si el ítem es falla de
+ * proveedor de un cliente registrado, "reembolsar a billetera". La fila
  * muestra el código de orden — nunca el nombre interno del proveedor (7.5).
  */
 export function AdminFailuresView({ failures }: { failures: AdminProviderFailure[] }) {
@@ -17,6 +19,7 @@ export function AdminFailuresView({ failures }: { failures: AdminProviderFailure
   const [pending, startTransition] = useTransition();
   const [note, setNote] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<{ tone: "error" | "ok"; text: string } | null>(null);
+  const [refundTarget, setRefundTarget] = useState<AdminProviderFailure | null>(null);
 
   if (failures.length === 0) {
     return (
@@ -66,6 +69,18 @@ export function AdminFailuresView({ failures }: { failures: AdminProviderFailure
               <p className="font-medium text-text">
                 {failure.orderPublicCode ?? "orden sin código"}
               </p>
+              {failure.productTitle ? (
+                <p className="text-sm text-text">{failure.productTitle}</p>
+              ) : null}
+              {failure.isProviderFailure ? (
+                <p className="text-xs font-medium text-text">
+                  {failure.refundStatus === "done"
+                    ? "Reembolsado"
+                    : "Fallo de proveedor · requiere reembolso"}
+                </p>
+              ) : failure.refundStatus === "done" ? (
+                <p className="text-xs font-medium text-success">Reembolsado</p>
+              ) : null}
               <p className="text-xs text-muted">
                 {failure.lastError ?? "sin detalle"} · {failure.retryCount} intentos ·{" "}
                 {new Date(failure.updatedAt).toLocaleString("es-BO")}
@@ -77,6 +92,24 @@ export function AdminFailuresView({ failures }: { failures: AdminProviderFailure
               <StatusBadge label="Fallido" tone="danger" icon={<BadgeXIcon />} />
             )}
           </header>
+          {failure.isProviderFailure && failure.refundStatus !== "done" ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {failure.canWalletRefund && failure.orderItemId ? (
+                <button
+                  type="button"
+                  aria-label={`Reembolsar a billetera: ${failure.productTitle ?? failure.orderPublicCode ?? failure.id}`}
+                  onClick={() => setRefundTarget(failure)}
+                  className="rounded-lg border border-surface px-3 py-2 text-sm font-medium text-text disabled:opacity-50"
+                >
+                  Reembolsar a billetera
+                </button>
+              ) : failure.isGuestOrder ? (
+                <span className="text-xs text-muted">
+                  Pedido de invitado: coordinar el reembolso por el medio original.
+                </span>
+              ) : null}
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="text"
@@ -97,6 +130,16 @@ export function AdminFailuresView({ failures }: { failures: AdminProviderFailure
           </div>
         </article>
       ))}
+      {refundTarget?.orderItemId ? (
+        <AdminRefundFailedItemModal
+          open
+          orderItemId={refundTarget.orderItemId}
+          orderCode={refundTarget.orderPublicCode ?? ""}
+          productTitle={refundTarget.productTitle ?? "Producto"}
+          onClose={() => setRefundTarget(null)}
+          onRefunded={() => router.refresh()}
+        />
+      ) : null}
     </div>
   );
 }

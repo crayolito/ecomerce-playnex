@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { getPool } from "@/lib/db/pool";
 import { buttonClassName } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BusinessError } from "@/lib/errors/problem";
 import {
@@ -19,12 +20,19 @@ import {
 import type {
   ChatMessagesPageDTO,
   ChatRequestDTO,
+  ChatTopic,
 } from "@/features/chat/domain/types";
 
 export const dynamic = "force-dynamic";
 
 type PageProps = {
   params: Promise<{ id: string }>;
+};
+
+const TOPIC_TONE: Record<ChatTopic, "action" | "warning" | "success"> = {
+  general: "action",
+  order_issue: "warning",
+  manual_request: "success",
 };
 
 export default function CuentaSoporteDetallePage({ params }: PageProps) {
@@ -69,10 +77,18 @@ async function DetailBody({ params }: PageProps) {
   return (
     <main
       data-testid="cuenta-soporte-detalle"
-      className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10"
+      className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 sm:py-10"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <header className="space-y-1">
+        <header className="min-w-0 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={TOPIC_TONE[conversation.topic]}>
+              {chatTopicLabel(conversation.topic)}
+            </Badge>
+            <Badge tone={conversation.status === "open" ? "success" : "neutral"}>
+              {chatStatusLabel(conversation.status)}
+            </Badge>
+          </div>
           <h1 className="text-h2 font-bold tracking-tight text-text">
             {chatTopicLabel(conversation.topic)}
           </h1>
@@ -97,6 +113,9 @@ async function DetailBody({ params }: PageProps) {
         viewerRole="customer"
         status={conversation.status}
         note={conversation.note}
+        topic={conversation.topic}
+        canClose={conversation.canClose}
+        closeBlockedReason={conversation.closeBlockedReason}
       />
     </main>
   );

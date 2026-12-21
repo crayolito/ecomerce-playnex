@@ -13,12 +13,31 @@ export type AccountSummaryDTO = {
   ordersCount: number;
 };
 
+/**
+ * Categoría legible del ítem derivada del producto y su tipo de entrega
+ * (nunca expone IDs internos ni datos del proveedor).
+ */
+export type AccountOrderItemType =
+  | "manual_topup"
+  | "code_pool"
+  | "account_pool"
+  | "manual_chat"
+  | "provider"
+  | "own_stock";
+
+/** Último estado relevante de `refunds` para el ítem (sin motivos ni refs). */
+export type AccountOrderRefundStatus = "requested" | "approved" | "done" | "rejected";
+
 export type AccountOrderItemDTO = {
   id: string;
   productTitle: string;
   variantName: string;
   quantity: number;
   fulfillmentStatus: string;
+  /** Tipo legible del producto/entrega para mostrar al comprador. */
+  productType: AccountOrderItemType;
+  /** Estado del último reembolso del ítem; `null` si nunca hubo uno. */
+  refundStatus: AccountOrderRefundStatus | null;
   deliveredAt: string | null;
   /** Slug del producto para enlazar/volver a comprar (null si fue borrado). */
   productSlug: string | null;

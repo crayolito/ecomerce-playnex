@@ -3,6 +3,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   useTransition,
   type DragEvent,
@@ -119,7 +120,15 @@ export function AdminProductVariants({
   const dirty = editing !== null && baseline !== null && !draftsEqual(draft, baseline);
 
   const isProviderEditing = editing !== null && editing !== "new" && editing.isProvider;
-  const usesStockQuantity = manualFulfillmentType === "manual_topup";
+  const isSingleAutomatic =
+    manualFulfillmentType === "account_pool" || manualFulfillmentType === "code_pool";
+  const usesStockQuantity = manualFulfillmentType === "manual_topup" || isSingleAutomatic;
+  const stockRequired = isSingleAutomatic;
+  const autoOpenedRef = useRef(false);
+
+  useEffect(() => {
+    if (isSingleAutomatic) autoOpenedRef.current = false;
+  }, [isSingleAutomatic]);
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -136,19 +145,36 @@ export function AdminProductVariants({
       }
       setLoadError(null);
       setRows(result.data);
+      if (isSingleAutomatic && !autoOpenedRef.current && result.data[0]) {
+        autoOpenedRef.current = true;
+        setEditing(result.data[0]);
+        setDraft(variantDraftFromRow(result.data[0]));
+        setError(null);
+        setFieldErrors({});
+      }
     })();
     return () => {
       active = false;
     };
-  }, [productId, reloadKey]);
+  }, [productId, reloadKey, isSingleAutomatic]);
 
   const reload = () => setReloadKey((value) => value + 1);
+
+  const openEdit = (variant: VariantRowDTO) => {
+    setEditing(variant);
+    setDraft(variantDraftFromRow(variant));
+    setError(null);
+    setFieldErrors({});
+  };
 
   const persistEditing = async (): Promise<boolean> => {
     if (editing === null) return true;
     setError(null);
     setFieldErrors({});
-    const built = buildVariantPayload(draft, { withStockQuantity: usesStockQuantity });
+    const built = buildVariantPayload(draft, {
+      withStockQuantity: usesStockQuantity,
+      requireStockQuantity: stockRequired,
+    });
     if (!built.ok) {
       setError(built.message);
       return false;
@@ -207,13 +233,6 @@ export function AdminProductVariants({
   const openCreate = () => {
     setEditing("new");
     setDraft(emptyVariantDraft());
-    setError(null);
-    setFieldErrors({});
-  };
-
-  const openEdit = (variant: VariantRowDTO) => {
-    setEditing(variant);
-    setDraft(variantDraftFromRow(variant));
     setError(null);
     setFieldErrors({});
   };
@@ -331,7 +350,7 @@ export function AdminProductVariants({
     return result;
   }
 
-  const canCreate = manualFulfillmentType !== null || (rows?.length ?? 0) === 0;
+  const canCreate = !isSingleAutomatic && (manualFulfillmentType !== null || (rows?.length ?? 0) === 0);
 
   return (
     <section aria-labelledby="admin-variants-title" className="space-y-4">
@@ -341,7 +360,9 @@ export function AdminProductVariants({
             Variantes
           </h3>
           <p className="text-xs leading-relaxed text-muted">
-            Costo en USD, precios por mercado/audiencia, stock y estado. El tipo de entrega lo define el producto.
+            {isSingleAutomatic
+              ? "Variante única «Estándar»: editá precio y stock obligatorio. No se crean, eliminan ni reordenan variantes."
+              : "Costo en USD, precios por mercado/audiencia, stock y estado. El tipo de entrega lo define el producto."}
           </p>
         </div>
         {canCreate ? (
@@ -360,10 +381,13 @@ export function AdminProductVariants({
         </div>
       ) : rows.length === 0 ? (
         <div className="space-y-3 rounded-xl border border-dashed border-surface bg-surface px-4 py-8 text-center">
-          <p className="text-sm font-semibold text-text">Sin variantes todavía.</p>
+          <p className="text-sm font-semibold text-text">
+            {isSingleAutomatic ? "Sin variante única todavía." : "Sin variantes todavía."}
+          </p>
           <p className="mx-auto max-w-md text-xs leading-relaxed text-muted">
-            Creá la primera con “Nueva variante” para definir costo, precio y stock. Las variantes nuevas nacen
-            deshabilitadas.
+            {isSingleAutomatic
+              ? "Códigos y Cuentas crean su variante «Estándar» junto con el producto. Si es un producto legado sin variante, no se puede agregar desde acá."
+              : "Creá la primera con “Nueva variante” para definir costo, precio y stock. Las variantes nuevas nacen deshabilitadas."}
           </p>
           {canCreate ? (
             <button type="button" onClick={openCreate} className={ADMIN_CTA_CLASS} disabled={pending}>
@@ -379,27 +403,29 @@ export function AdminProductVariants({
               <li
                 key={variant.id}
                 data-testid={`admin-variant-row-${variant.id}`}
-                draggable
-                onDragStart={(event) => onDragStart(event, index)}
-                onDragOver={(event) => onDragOver(event, index)}
-                onDrop={(event) => onDrop(event, index)}
-                onDragEnd={onDragEnd}
+                draggable={!isSingleAutomatic}
+                onDragStart={isSingleAutomatic ? undefined : (event) => onDragStart(event, index)}
+                onDragOver={isSingleAutomatic ? undefined : (event) => onDragOver(event, index)}
+                onDrop={isSingleAutomatic ? undefined : (event) => onDrop(event, index)}
+                onDragEnd={isSingleAutomatic ? undefined : onDragEnd}
                 className={`space-y-2.5 rounded-xl border bg-surface p-3.5 text-sm shadow-elevate-sm transition-[border-color,opacity] duration-150 ease-out motion-reduce:transition-none ${
                   isDropTarget ? "border-action" : "border-surface"
                 } ${dragIndex === index ? "opacity-60" : ""}`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex min-w-0 items-start gap-2">
-                    <button
-                      type="button"
-                      onKeyDown={(event) => onHandleKeyDown(event, index)}
-                      aria-label={`Reordenar ${variant.name}: presioná y mové, o usá flechas arriba y abajo`}
-                      title="Presioná y mové para cambiar el orden"
-                      className={`${ADMIN_REORDER_BTN_CLASS} shrink-0 cursor-grab active:cursor-grabbing`}
-                      disabled={pending}
-                    >
-                      <AdminSortIcon className="h-4 w-4" />
-                    </button>
+                    {!isSingleAutomatic ? (
+                      <button
+                        type="button"
+                        onKeyDown={(event) => onHandleKeyDown(event, index)}
+                        aria-label={`Reordenar ${variant.name}: presioná y mové, o usá flechas arriba y abajo`}
+                        title="Presioná y mové para cambiar el orden"
+                        className={`${ADMIN_REORDER_BTN_CLASS} shrink-0 cursor-grab active:cursor-grabbing`}
+                        disabled={pending}
+                      >
+                        <AdminSortIcon className="h-4 w-4" />
+                      </button>
+                    ) : null}
                     <div className="min-w-0 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-text">{variant.name}</span>
@@ -442,17 +468,19 @@ export function AdminProductVariants({
                     >
                       {variant.isEnabled ? "Deshabilitar" : "Habilitar"}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(variant)}
-                      className={ADMIN_DANGER_CTA_CLASS}
-                      disabled={pending}
-                    >
-                      Eliminar
-                    </button>
+                    {!isSingleAutomatic ? (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(variant)}
+                        className={ADMIN_DANGER_CTA_CLASS}
+                        disabled={pending}
+                      >
+                        Eliminar
+                      </button>
+                    ) : null}
                   </div>
                 </div>
-                {variant.fulfillmentType === "own_stock" ? (
+                {!isSingleAutomatic && variant.fulfillmentType === "own_stock" ? (
                   <div className="flex flex-wrap gap-2 border-t border-surface pt-2.5">
                     <button
                       type="button"
@@ -466,15 +494,6 @@ export function AdminProductVariants({
                     >
                       Importar stock
                     </button>
-                    {manualFulfillmentType === "account_pool" ? (
-                      <p className="basis-full text-xs leading-relaxed text-muted">
-                        Una cuenta por fila: Correo,Contraseña.
-                      </p>
-                    ) : manualFulfillmentType === "code_pool" ? (
-                      <p className="basis-full text-xs leading-relaxed text-muted">
-                        Un código o licencia por fila.
-                      </p>
-                    ) : null}
                     <button
                       type="button"
                       className={ADMIN_SECONDARY_CTA_CLASS}
@@ -525,7 +544,9 @@ export function AdminProductVariants({
                 ? "La variante nace deshabilitada; podés habilitarla cuando esté lista."
                 : isProviderEditing
                   ? "Podés ajustar nombre, precios y estado. Costo y stock se sincronizan del proveedor."
-                  : "Ajustá costo (USD), precios por margen o manual, stock y estado."}
+                  : isSingleAutomatic
+                    ? "Variante única automática: ajustá precio y stock obligatorio (entero ≥ 0) y estado."
+                    : "Ajustá costo (USD), precios por margen o manual, stock y estado."}
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -539,9 +560,14 @@ export function AdminProductVariants({
                 maxLength={120}
                 required
                 aria-required="true"
-                disabled={pending}
+                disabled={pending || isSingleAutomatic}
                 className={ADMIN_INPUT_CLASS}
               />
+              {isSingleAutomatic ? (
+                <span className="text-xs font-normal normal-case tracking-normal text-muted">
+                  La variante única se llama «Estándar».
+                </span>
+              ) : null}
               {fieldErrors.name ? <span className="text-xs text-danger">Nombre inválido.</span> : null}
             </label>
             <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
@@ -561,20 +587,30 @@ export function AdminProductVariants({
             {usesStockQuantity ? (
               <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
                 Stock disponible
+                {stockRequired ? <span className="text-danger" aria-hidden="true"> *</span> : null}
                 <input
                   type="number"
                   min={0}
                   step={1}
                   value={draft.stockQuantity}
                   onChange={(event) => setDraft((prev) => ({ ...prev, stockQuantity: event.target.value }))}
-                  placeholder="Vacío = sin tope"
+                  placeholder={stockRequired ? "Stock obligatorio (entero ≥ 0)" : "Vacío = sin tope"}
+                  required={stockRequired}
+                  aria-required={stockRequired ? "true" : undefined}
                   disabled={pending}
                   className={`${ADMIN_INPUT_CLASS} tabular-nums`}
                   data-testid="admin-variant-stock-quantity"
                 />
                 <span className="normal-case font-normal tracking-normal text-muted">
-                  Entero ≥ 0. Vacío deja el stock sin tope.
+                  {stockRequired
+                    ? "Entero ≥ 0. Obligatorio para Códigos y Cuentas."
+                    : "Entero ≥ 0. Vacío deja el stock sin tope."}
                 </span>
+                {fieldErrors.stockQuantity ? (
+                  <span className="normal-case font-normal tracking-normal text-xs text-danger">
+                    Stock obligatorio: ingresá un entero ≥ 0.
+                  </span>
+                ) : null}
               </label>
             ) : null}
             {editing === "new" ? (

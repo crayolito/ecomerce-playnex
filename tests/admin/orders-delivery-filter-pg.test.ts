@@ -288,6 +288,10 @@ test("S3: deliveryItems expone solo ítems operativos allowlisted y flags por pe
       quantity: 1,
       canRetry: false,
       canRelease: false,
+      isProviderFailure: false,
+      canWalletRefund: false,
+      isGuestOrder: true,
+      refundStatus: null,
     });
     assert.deepEqual(byId.get(retryableId), {
       id: retryableId,
@@ -299,6 +303,10 @@ test("S3: deliveryItems expone solo ítems operativos allowlisted y flags por pe
       quantity: 1,
       canRetry: true,
       canRelease: true,
+      isProviderFailure: false,
+      canWalletRefund: false,
+      isGuestOrder: true,
+      refundStatus: null,
     });
     assert.deepEqual(byId.get(permanentId), {
       id: permanentId,
@@ -310,6 +318,10 @@ test("S3: deliveryItems expone solo ítems operativos allowlisted y flags por pe
       quantity: 1,
       canRetry: false,
       canRelease: false,
+      isProviderFailure: true,
+      canWalletRefund: false,
+      isGuestOrder: true,
+      refundStatus: null,
     });
     const serialized = JSON.stringify(row.deliveryItems);
     assert.equal(serialized.includes("failure_reason"), false);

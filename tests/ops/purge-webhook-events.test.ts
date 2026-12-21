@@ -166,7 +166,7 @@ test("AC-RET-3: el rol app no puede borrar webhook_events; el borrado vive en la
   assert.equal(publicGrants.rows[0].n, 0);
 });
 
-test("AC-MSG-1: kind='credential' viola el CHECK (23514) y kind='text' sigue funcionando", { skip: !hasDb }, async () => {
+test("AC-MSG-1: kind='credential' viola el CHECK (23514) y text/image/delivery son los kinds válidos", { skip: !hasDb }, async () => {
   assert.ok(pool);
 
   const constraint = await pool.query<{ def: string }>(
@@ -175,7 +175,9 @@ test("AC-MSG-1: kind='credential' viola el CHECK (23514) y kind='text' sigue fun
       WHERE conrelid = 'messages'::regclass AND conname = 'messages_kind_check'`,
   );
   assert.equal(constraint.rows.length, 1);
-  assert.match(constraint.rows[0].def, /kind = 'text'/);
+  assert.match(constraint.rows[0].def, /'text'/);
+  assert.match(constraint.rows[0].def, /'image'/);
+  assert.match(constraint.rows[0].def, /'delivery'/);
 
   // El camino válido sigue vivo: solo texto, con una conversación real.
   await withTestTransaction(pool, async (client) => {

@@ -9,8 +9,9 @@ import type { Queryable } from "../../entrega/data/db";
 import { checkRateLimit } from "../../../lib/rate-limit/memory-rate-limit";
 import { generateOpaqueToken, hashOpaqueToken } from "../../../lib/tokens/opaque-token";
 import {
+  countAwaitingManualByOrder,
   findItemForChat,
-  findOpenByManualItem,
+  findOpenByManualOrder,
   findOpenByOrderIssue,
   findOpenGeneralByUser,
   findOrderForChatById,
@@ -49,9 +50,31 @@ export type CreateRequestResult = {
 
 type ResolvedScope = {
   order: ChatOrderRow | null;
+  /** Referencia histórica opcional; el hilo manual vive por pedido. */
   orderItemId: string | null;
-  itemStatus: string | null;
+  hasAwaitingManual: boolean;
 };
+
+function isAdminViewer(viewer: CreateRequestViewer): boolean {
+  return viewer.kind === "user" && viewer.role === "admin";
+}
+
+async function parseManualScope(
+  db: Queryable,
+  orderId: string | null,
+  orderItemId: string | null,
+): Promise<{ orderId: string; orderItemId: string | null } | null> {
+  if (!orderId && !orderItemId) return null;
+  let resolvedOrderId = orderId;
+  if (orderItemId) {
+    const item = await findItemForChat(db, orderItemId);
+    if (!item) return null;
+    if (resolvedOrderId && item.orderId !== resolvedOrderId) return null;
+    resolvedOrderId = item.orderId;
+  }
+  if (!resolvedOrderId) return null;
+  return { orderId: resolvedOrderId, orderItemId };
+}
 
 async function resolveScope(
   db: Queryable,
@@ -62,10 +85,49 @@ async function resolveScope(
     if (input.viewer.kind === "none") throw new BusinessError(CHAT_GENERAL_REQUIRES_SESSION);
     if (input.viewer.kind === "guest") throw new BusinessError(CHAT_GENERAL_REQUIRES_SESSION);
     if (input.orderId || input.orderItemId) throw new BusinessError(CHAT_TOPIC_INVALID);
-    return { order: null, orderItemId: null, itemStatus: null };
+    return { order: null, orderItemId: null, hasAwaitingManual: false };
   }
 
   if (input.viewer.kind === "none") throw new BusinessError(CHAT_ORDER_ACCESS_DENIED);
+
+  if (topic === "manual_request") {
+    const scope = await parseManualScope(
+      db,
+      input.orderId ?? null,
+      input.orderItemId ?? null,
+    );
+    if (!scope) {
+      if (input.viewer.kind === "guest") {
+        const tokenOrder = await findOrderForChatByTokenHash(
+          db,
+          hashOpaqueToken(input.viewer.orderToken),
+        );
+        if (tokenOrder) throw new BusinessError(CHAT_ORDER_ACCESS_DENIED);
+      }
+      throw new BusinessError(CHAT_TOPIC_INVALID);
+    }
+    const order = await findOrderForChatById(db, scope.orderId);
+    if (!order) throw new BusinessError(CHAT_ORDER_ACCESS_DENIED);
+
+    if (input.viewer.kind === "guest") {
+      const tokenOrder = await findOrderForChatByTokenHash(
+        db,
+        hashOpaqueToken(input.viewer.orderToken),
+      );
+      if (!tokenOrder || tokenOrder.userId !== null || tokenOrder.id !== order.id) {
+        throw new BusinessError(CHAT_ORDER_ACCESS_DENIED);
+      }
+    } else if (!isAdminViewer(input.viewer) && order.userId !== input.viewer.userId) {
+      throw new BusinessError(CHAT_ORDER_ACCESS_DENIED);
+    }
+
+    const awaiting = await countAwaitingManualByOrder(db, order.id);
+    return {
+      order,
+      orderItemId: scope.orderItemId,
+      hasAwaitingManual: awaiting > 0,
+    };
+  }
 
   if (input.viewer.kind === "guest") {
     const order = await findOrderForChatByTokenHash(
@@ -73,33 +135,16 @@ async function resolveScope(
       hashOpaqueToken(input.viewer.orderToken),
     );
     if (!order || order.userId !== null) throw new BusinessError(CHAT_ORDER_ACCESS_DENIED);
-    if (topic === "manual_request") {
-      if (!input.orderItemId) throw new BusinessError(CHAT_TOPIC_INVALID);
-      const item = await findItemForChat(db, input.orderItemId);
-      if (!item || item.orderId !== order.id) throw new BusinessError(CHAT_ORDER_ACCESS_DENIED);
-      return { order, orderItemId: item.id, itemStatus: item.fulfillmentStatus };
-    }
-    return { order, orderItemId: null, itemStatus: null };
+    return { order, orderItemId: null, hasAwaitingManual: false };
   }
 
-  if (topic === "order_issue") {
-    if (!input.orderId) throw new BusinessError(CHAT_TOPIC_INVALID);
-    const order = await findOrderForChatById(db, input.orderId);
-    if (!order || order.userId !== input.viewer.userId) {
-      throw new BusinessError(CHAT_ORDER_ACCESS_DENIED);
-    }
-    return { order, orderItemId: null, itemStatus: null };
-  }
-
-  // manual_request de usuario registrado: el ítem manda (y fija el pedido).
-  if (!input.orderItemId) throw new BusinessError(CHAT_TOPIC_INVALID);
-  const item = await findItemForChat(db, input.orderItemId);
-  if (!item) throw new BusinessError(CHAT_TOPIC_INVALID);
-  const order = await findOrderForChatById(db, item.orderId);
-  if (!order || order.userId !== input.viewer.userId) {
+  if (!input.orderId) throw new BusinessError(CHAT_TOPIC_INVALID);
+  const order = await findOrderForChatById(db, input.orderId);
+  const admin = isAdminViewer(input.viewer);
+  if (!order || (!admin && order.userId !== input.viewer.userId)) {
     throw new BusinessError(CHAT_ORDER_ACCESS_DENIED);
   }
-  return { order, orderItemId: item.id, itemStatus: item.fulfillmentStatus };
+  return { order, orderItemId: null, hasAwaitingManual: false };
 }
 
 async function findExistingOpen(
@@ -114,16 +159,17 @@ async function findExistingOpen(
   if (topic === "order_issue" && scope.order) {
     return findOpenByOrderIssue(db, scope.order.id);
   }
-  if (topic === "manual_request" && scope.orderItemId) {
-    return findOpenByManualItem(db, scope.orderItemId);
+  if (topic === "manual_request" && scope.order) {
+    return findOpenByManualOrder(db, scope.order.id);
   }
   return null;
 }
 
 /**
- * `create_request` (design §6.5). Autoriza tema/pedido/ítem antes de escribir,
- * valida la nota, respeta rate limit y devuelve la solicitud abierta existente
- * ante una violación de unicidad (idempotente). NO escribe `messages`.
+ * `create_request` (design §6.5 + S5). Autoriza tema/pedido/ítem antes de
+ * escribir, valida la nota, respeta rate limit y devuelve la solicitud abierta
+ * existente ante una violación de unicidad (idempotente). NO escribe `messages`.
+ * `manual_request` es un hilo por pedido con al menos un ítem `awaiting_manual`.
  */
 export async function createRequest(
   db: Queryable,
@@ -140,7 +186,7 @@ export async function createRequest(
     topic,
     hasSession: input.viewer.kind === "user",
     orderStatus: scope.order?.status ?? null,
-    itemStatus: scope.itemStatus,
+    hasAwaitingManual: scope.hasAwaitingManual,
   });
   if (!decision.ok) throw new BusinessError(decision.code);
 
@@ -162,7 +208,8 @@ export async function createRequest(
     userId: input.viewer.kind === "user" ? input.viewer.userId : null,
     guestEmail: guest ? (scope.order?.guestEmail ?? null) : null,
     orderId: scope.order?.id ?? null,
-    orderItemId: scope.orderItemId,
+    // El hilo manual es por pedido; `order_item_id` queda NULL.
+    orderItemId: topic === "manual_request" ? null : scope.orderItemId,
     topic,
     note: note.note,
     accessTokenHash: token ? token.hash : null,
@@ -170,19 +217,22 @@ export async function createRequest(
 
   if (inserted) {
     return {
-      request: toChatRequestDTO({
-        ...inserted,
-        closedByEmail: null,
-        clientAnonymized: false,
-        closedByAnonymized: false,
-        refundId: null,
-        refundStatus: null,
-        refundAmountBob: null,
-        refundDestination: null,
-        refundProcessedAt: null,
-        orderCode: null,
-        clientEmail: scope.order?.guestEmail ?? null,
-      }),
+      request: toChatRequestDTO(
+        {
+          ...inserted,
+          closedByEmail: null,
+          clientAnonymized: false,
+          closedByAnonymized: false,
+          refundId: null,
+          refundStatus: null,
+          refundAmountBob: null,
+          refundDestination: null,
+          refundProcessedAt: null,
+          orderCode: null,
+          clientEmail: scope.order?.guestEmail ?? null,
+        },
+        isAdminViewer(input.viewer),
+      ),
       accessToken: token?.plaintext ?? null,
     };
   }
@@ -190,5 +240,8 @@ export async function createRequest(
   const existing = await findExistingOpen(db, topic, input, scope);
   if (!existing) throw new BusinessError(CHAT_TOPIC_INVALID);
   // El plaintext del token no se puede recuperar: el invitado conserva el que recibió.
-  return { request: toChatRequestDTO(existing), accessToken: null };
+  return {
+    request: toChatRequestDTO(existing, isAdminViewer(input.viewer)),
+    accessToken: null,
+  };
 }

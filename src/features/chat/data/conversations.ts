@@ -21,6 +21,7 @@ export type ConversationRow = {
   accessTokenHash: Buffer | null;
   closedAt: Date | null;
   closedByType: ClosedByType | null;
+  lastMessageAt: Date | null;
   createdAt: Date;
 };
 
@@ -53,6 +54,7 @@ type RawRow = {
   closed_by_email: string | null;
   client_anonymized: boolean;
   closed_by_anonymized: boolean;
+  last_message_at: Date | null;
   created_at: Date;
   refund_id: string | null;
   refund_status: RefundStatus | null;
@@ -68,7 +70,7 @@ const SELECT_CONVERSATION = `SELECT c.id, c.user_id, c.guest_email::text AS gues
        c.closed_at, c.closed_by_type, ccl.email::text AS closed_by_email,
        COALESCE(u.anonymized_at IS NOT NULL, false) AS client_anonymized,
        COALESCE(ccl.anonymized_at IS NOT NULL, false) AS closed_by_anonymized,
-       c.created_at,
+       c.last_message_at, c.created_at,
        r.id AS refund_id, r.status AS refund_status, r.amount_bob::text AS refund_amount_bob,
        r.destination AS refund_destination, r.processed_at AS refund_processed_at,
        o.public_code AS order_code,
@@ -101,6 +103,7 @@ function mapRow(row: RawRow): ConversationWithRefundRow {
     closedByEmail: row.closed_by_email,
     clientAnonymized: row.client_anonymized,
     closedByAnonymized: row.closed_by_anonymized,
+    lastMessageAt: row.last_message_at,
     createdAt: row.created_at,
     refundId: row.refund_id,
     refundStatus: row.refund_status,
@@ -132,7 +135,8 @@ export async function insertConversation(
      RETURNING id, user_id, guest_email::text AS guest_email, order_id, order_item_id,
                topic, status, note, access_token_hash, closed_at,
                NULL::text AS closed_by_type, NULL::text AS closed_by_email,
-               false AS client_anonymized, false AS closed_by_anonymized, created_at,
+               false AS client_anonymized, false AS closed_by_anonymized,
+               NULL::timestamptz AS last_message_at, created_at,
                NULL::uuid AS refund_id, NULL::text AS refund_status,
                NULL::text AS refund_amount_bob, NULL::text AS refund_destination,
                NULL::timestamptz AS refund_processed_at, NULL::text AS order_code,
@@ -163,6 +167,25 @@ export async function findConversationById(
   return row ? mapRow(row) : null;
 }
 
+export async function lockConversationById(
+  db: Queryable,
+  id: string,
+): Promise<{ id: string; orderId: string | null; status: ChatStatus; topic: ChatTopic } | null> {
+  const result = await db.query<{
+    id: string;
+    order_id: string | null;
+    status: ChatStatus;
+    topic: ChatTopic;
+  }>(
+    `SELECT id, order_id, status, topic FROM conversations WHERE id = $1 FOR UPDATE`,
+    [id],
+  );
+  const row = result.rows[0];
+  return row
+    ? { id: row.id, orderId: row.order_id, status: row.status, topic: row.topic }
+    : null;
+}
+
 export async function findOpenGeneralByUser(
   db: Queryable,
   userId: string,
@@ -191,14 +214,31 @@ export async function findOpenByOrderIssue(
   return row ? mapRow(row) : null;
 }
 
+/** Hilo `manual_request` abierto por pedido (S5: un solo hilo por pedido). */
+export async function findOpenByManualOrder(
+  db: Queryable,
+  orderId: string,
+): Promise<ConversationWithRefundRow | null> {
+  const result = await db.query<RawRow>(
+    `${SELECT_CONVERSATION}
+     WHERE c.order_id = $1 AND c.topic = 'manual_request' AND c.status = 'open'
+     ORDER BY c.created_at ASC LIMIT 1`,
+    [orderId],
+  );
+  const row = result.rows[0];
+  return row ? mapRow(row) : null;
+}
+
+/** Compatibilidad: resuelve el pedido del ítem y busca el hilo por pedido. */
 export async function findOpenByManualItem(
   db: Queryable,
   orderItemId: string,
 ): Promise<ConversationWithRefundRow | null> {
   const result = await db.query<RawRow>(
     `${SELECT_CONVERSATION}
-     WHERE c.order_item_id = $1 AND c.topic = 'manual_request' AND c.status = 'open'
-     ORDER BY c.created_at DESC LIMIT 1`,
+     WHERE c.topic = 'manual_request' AND c.status = 'open'
+       AND c.order_id = (SELECT order_id FROM order_items WHERE id = $1)
+     ORDER BY c.created_at ASC LIMIT 1`,
     [orderItemId],
   );
   const row = result.rows[0];
@@ -297,7 +337,8 @@ export async function countForAdmin(
   return Number(result.rows[0]?.total ?? 0);
 }
 
-/** `0` filas ⇒ caller decide (inexistente, ajeno o ya cerrada). */export async function closeOwnConversation(
+/** `0` filas ⇒ caller decide (inexistente, ajeno o ya cerrada). */
+export async function closeOwnConversation(
   db: Queryable,
   input: { id: string; userId: string },
 ): Promise<number> {
@@ -325,6 +366,25 @@ export async function closeGuestConversation(
   return result.rowCount ?? 0;
 }
 
+/**
+ * Cierre de invitado por dueño del pedido (`x-order-token`): cubre hilos
+ * `general` (no aplican a invitado) y `order_issue` sólo si el caller ya
+ * verificó que el pedido es de ese token. La regla por tema vive en use cases.
+ */
+export async function closeConversationAsOrderOwner(
+  db: Queryable,
+  input: { id: string; orderId: string },
+): Promise<number> {
+  const result = await db.query(
+    `UPDATE conversations
+     SET status = 'closed', closed_at = now(), closed_by = NULL,
+         closed_by_type = 'customer', updated_at = now()
+     WHERE id = $1 AND status = 'open' AND order_id = $2`,
+    [input.id, input.orderId],
+  );
+  return result.rowCount ?? 0;
+}
+
 export async function closeConversationAsAdmin(
   db: Queryable,
   input: { id: string; adminUserId: string },
@@ -348,9 +408,31 @@ export async function closeOpenByOrderItem(
     `UPDATE conversations
      SET status = 'closed', closed_at = now(), closed_by = NULL,
          closed_by_type = 'system', updated_at = now()
-     WHERE order_item_id = $1 AND topic = 'manual_request' AND status = 'open'
+     WHERE topic = 'manual_request' AND status = 'open'
+       AND order_id = (SELECT order_id FROM order_items WHERE id = $1)
+       AND NOT EXISTS (
+         SELECT 1 FROM order_items oi
+         WHERE oi.order_id = conversations.order_id
+           AND oi.fulfillment_status = 'awaiting_manual'
+       )
      RETURNING id`,
     [orderItemId],
+  );
+  return result.rows.map((row) => row.id);
+}
+
+/** Cierre determinístico S7: hilos `manual_request` abiertos del pedido. */
+export async function closeOpenManualByOrder(
+  db: Queryable,
+  orderId: string,
+): Promise<string[]> {
+  const result = await db.query<{ id: string }>(
+    `UPDATE conversations
+     SET status = 'closed', closed_at = now(), closed_by = NULL,
+         closed_by_type = 'system', updated_at = now()
+     WHERE order_id = $1 AND topic = 'manual_request' AND status = 'open'
+     RETURNING id`,
+    [orderId],
   );
   return result.rows.map((row) => row.id);
 }
@@ -369,6 +451,74 @@ export async function closeOpenByConversation(
     [conversationId],
   );
   return result.rows.map((row) => row.id);
+}
+
+export type AutoClosedConversationRow = {
+  id: string;
+  userId: string | null;
+  guestEmail: string | null;
+};
+
+/**
+ * Auto-cierre 24 h de `general` (S5), en un solo UPDATE acotado.
+ * Mismo predicado que documenta `docs/ops/ticks.md`:
+ * `COALESCE(last_message_at, created_at) < now() - interval '24 hours'`.
+ */
+export async function closeStaleGeneralConversations(
+  db: Queryable,
+  input: { limit: number },
+): Promise<AutoClosedConversationRow[]> {
+  const result = await db.query<{
+    id: string;
+    user_id: string | null;
+    guest_email: string | null;
+  }>(
+    `WITH stale AS (
+       SELECT id
+       FROM conversations
+       WHERE topic = 'general' AND status = 'open'
+         AND COALESCE(last_message_at, created_at) < now() - interval '24 hours'
+       ORDER BY COALESCE(last_message_at, created_at) ASC, id ASC
+       LIMIT $1
+       FOR UPDATE SKIP LOCKED
+     )
+     UPDATE conversations c
+     SET status = 'closed', closed_at = now(), closed_by = NULL,
+         closed_by_type = 'system', updated_at = now()
+     FROM stale
+     WHERE c.id = stale.id
+     RETURNING c.id, c.user_id, c.guest_email::text AS guest_email`,
+    [input.limit],
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    userId: row.user_id,
+    guestEmail: row.guest_email,
+  }));
+}
+
+export async function countAwaitingManualByOrder(
+  db: Queryable,
+  orderId: string,
+): Promise<number> {
+  const result = await db.query<{ total: string }>(
+    `SELECT count(*)::text AS total
+     FROM order_items
+     WHERE order_id = $1 AND fulfillment_status = 'awaiting_manual'`,
+    [orderId],
+  );
+  return Number(result.rows[0]?.total ?? 0);
+}
+
+export async function lockOrderForChat(
+  db: Queryable,
+  orderId: string,
+): Promise<boolean> {
+  const result = await db.query<{ id: string }>(
+    `SELECT id FROM orders WHERE id = $1 FOR UPDATE`,
+    [orderId],
+  );
+  return result.rows.length > 0;
 }
 
 export type ChatOrderRow = {

@@ -38,6 +38,7 @@ test("el DTO de ítems no admite campos internos (allowlist de AC-SF-17)", () =>
     quantity: 1,
     fulfillmentStatus: "delivered",
     deliveredAt: null,
+    refundStatus: null,
     content: null,
   };
   assert.deepEqual(Object.keys(item).sort(), [
@@ -46,6 +47,7 @@ test("el DTO de ítems no admite campos internos (allowlist de AC-SF-17)", () =>
     "fulfillmentStatus",
     "productTitle",
     "quantity",
+    "refundStatus",
     "variantName",
   ]);
 
@@ -59,6 +61,9 @@ test("el DTO de ítems no admite campos internos (allowlist de AC-SF-17)", () =>
   for (const forbidden of [
     "cost_",
     "failure_reason",
+    "failureReason",
+    "external_ref",
+    "refunds.reason",
     "access_token_hash",
     "guest_whatsapp",
     "payload_enc",

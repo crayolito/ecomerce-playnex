@@ -42,7 +42,6 @@ export type DeliveryField = { label: string; value: string };
 
 export type OrderItemForPlan = {
   fulfillmentType: FulfillmentType;
-  manualFulfillmentType?: ManualFulfillmentType | null;
   fulfillmentStatus: ItemStatus;
   providerVariantId: string | null;
   externalPriceId: string | null;
@@ -51,7 +50,6 @@ export type OrderItemForPlan = {
 export type ItemPlan =
   | { kind: "own_stock" }
   | { kind: "manual" }
-  | { kind: "manual_stock" }
   | {
       kind: "provider";
       providerVariantId: string;

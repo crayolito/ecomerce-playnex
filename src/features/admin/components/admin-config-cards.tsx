@@ -13,6 +13,19 @@ export function ConfigCard(props: { title: string; description?: string; childre
   );
 }
 
+/** Bloque temático dentro de una card: título, propósito y campos relacionados. */
+export function ConfigGroup(props: { title: string; description?: string; children: ReactNode }) {
+  return (
+    <section className="space-y-3 rounded-lg bg-bg/40 p-3 sm:p-4">
+      <header className="space-y-0.5">
+        <h3 className="text-sm font-semibold tracking-tight text-text">{props.title}</h3>
+        {props.description ? <p className="text-xs leading-relaxed text-muted">{props.description}</p> : null}
+      </header>
+      {props.children}
+    </section>
+  );
+}
+
 /** Label real + control + ayuda enlazada por `aria-describedby`. */
 export function ConfigField(props: { id: string; label: string; help?: string; helpId?: string; children: ReactNode }) {
   return (

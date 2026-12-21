@@ -3,7 +3,10 @@ import type { PoolClient } from "pg";
 import {
   FORBIDDEN,
   ORDER_NOT_FOUND,
+  REFUND_ACTION_NOT_ALLOWED,
   REFUND_ALREADY_DONE,
+  REFUND_ALREADY_PROCESSED,
+  REFUND_REQUEST_INVALID,
   VALIDATION_FAILED,
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
@@ -293,6 +296,140 @@ async function insertDoneAudit(
       correlationId,
     ],
   );
+}
+
+export type CompleteItemRefundToWalletInput = {
+  order: {
+    id: string;
+    user_id: string;
+    currency: "BOB" | "USD";
+    fx_rate_to_bob: string;
+    public_code: string;
+    user_email: string | null;
+    guest_email: string | null;
+  };
+  orderItemId: string;
+  existingRefund: {
+    id: string;
+    payment_id: string;
+    amount_bob: string;
+    status: "requested" | "approved";
+  } | null;
+  actorUserId: string;
+};
+
+export type CompleteItemRefundToWalletResult = {
+  refundId: string;
+  amountBob: string;
+  paymentId: string;
+};
+
+/**
+ * S9: cierra un reembolso de ítem `done` a billetera reutilizando la misma
+ * contabilidad que `createRefund`/`approveRefundRequest` (ledger + trigger +
+ * notificación). El llamador ya bloqueó `orders → order_items → refunds` y
+ * validó que el ítem es una falla de proveedor de un cliente registrado.
+ *
+ * Si existe una fila activa (`requested`/`approved`) la reutiliza; si no,
+ * crea una fila `done` con el monto prorrateado de la línea pagada. El
+ * `ON CONFLICT` del ledger evita un segundo crédito si se reintenta.
+ */
+export async function completeItemRefundToWallet(
+  db: PoolClient,
+  input: CompleteItemRefundToWalletInput,
+): Promise<CompleteItemRefundToWalletResult> {
+  const userId = input.order.user_id;
+  if (!userId) throw new BusinessError(REFUND_ACTION_NOT_ALLOWED);
+  const to = input.order.user_email ?? input.order.guest_email;
+  if (!to) throw new BusinessError(REFUND_REQUEST_INVALID);
+
+  let refundId: string;
+  let amountBob: string;
+  let paymentId: string;
+
+  if (input.existingRefund) {
+    const existing = input.existingRefund;
+    const updated = await db.query<{ id: string }>(
+      `UPDATE refunds
+       SET status = 'done',
+           destination = 'wallet',
+           approved_by = COALESCE(approved_by, $2),
+           approved_at = COALESCE(approved_at, now()),
+           processed_by = $2,
+           processed_at = now(),
+           updated_at = now()
+       WHERE id = $1 AND status IN ('requested', 'approved')
+       RETURNING id`,
+      [existing.id, input.actorUserId],
+    );
+    if ((updated.rowCount ?? 0) === 0) {
+      throw new BusinessError(REFUND_ALREADY_PROCESSED);
+    }
+    refundId = existing.id;
+    amountBob = existing.amount_bob;
+    paymentId = existing.payment_id;
+  } else {
+    const paymentRes = await db.query<{ id: string; amount_bob: string }>(
+      `SELECT id, amount_bob::text AS amount_bob
+       FROM payments
+       WHERE order_id = $1 AND status = 'confirmed'
+       ORDER BY created_at ASC, id ASC
+       LIMIT 1`,
+      [input.order.id],
+    );
+    const payment = paymentRes.rows[0];
+    if (!payment) throw new BusinessError(VALIDATION_FAILED);
+
+    let lines: RefundableLine[];
+    try {
+      lines = await loadRefundableLines(db, {
+        orderId: input.order.id,
+        currency: input.order.currency,
+        fxRateToBob: input.order.fx_rate_to_bob,
+        paidBob: payment.amount_bob,
+      });
+    } catch (err) {
+      if (err instanceof RefundProrationError) {
+        throw new BusinessError(VALIDATION_FAILED);
+      }
+      throw err;
+    }
+    const line = lines.find((row) => row.itemId === input.orderItemId);
+    if (!line) throw new BusinessError(VALIDATION_FAILED);
+
+    paymentId = payment.id;
+    amountBob = line.amountBob;
+    const inserted = await db.query<{ id: string }>(
+      `INSERT INTO refunds (
+         order_id, payment_id, order_item_id, amount_bob, destination,
+         status, requested_by, approved_by, approved_at, processed_by, processed_at
+       ) VALUES ($1, $2, $3, $4::numeric, 'wallet', 'done', $5, $5, now(), $5, now())
+       RETURNING id`,
+      [input.order.id, paymentId, input.orderItemId, amountBob, input.actorUserId],
+    );
+    refundId = inserted.rows[0].id;
+  }
+
+  await db.query(
+    `INSERT INTO wallets (user_id, balance) VALUES ($1, 0)
+     ON CONFLICT (user_id) DO NOTHING`,
+    [userId],
+  );
+  await db.query(
+    `INSERT INTO wallet_ledger (
+       user_id, entry_type, amount, refund_id, order_id, payment_id, idempotency_key
+     ) VALUES ($1, 'refund_credit', $2::numeric, $3, $4, $5, $6)
+     ON CONFLICT (idempotency_key) DO NOTHING`,
+    [userId, amountBob, refundId, input.order.id, paymentId, `refund:${refundId}`],
+  );
+  await enqueueRefundStateJob(db, {
+    refundId,
+    status: "done",
+    to,
+    orderCode: input.order.public_code,
+  });
+
+  return { refundId, amountBob, paymentId };
 }
 
 /** Admin marca "devuelto" (D1 idempotente). Acepta `requested|approved` (AC-R-06b). */

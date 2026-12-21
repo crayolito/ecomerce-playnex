@@ -13,12 +13,16 @@ import {
 import { flattenForView } from "../domain/content-envelope";
 import { ContentDecodeError, openContent } from "../infra/keyring";
 
+export type OrderDeliveryRefundStatus = "requested" | "approved" | "done" | "rejected";
+
 export type OrderDeliveryItemDTO = {
   productTitle: string;
   variantName: string;
   quantity: number;
   fulfillmentStatus: ItemStatus;
   deliveredAt: string | null;
+  /** Último estado del reembolso del ítem; opcional para consumidores previos. */
+  refundStatus?: OrderDeliveryRefundStatus | null;
   /** Filas aplanadas SOLO si el ítem está `delivered` y el acceso fue autorizado. */
   content: DeliveryField[] | null;
 };
@@ -52,14 +56,34 @@ type ViewRow = {
   fulfillment_status: ItemStatus | null;
   delivered_at: Date | null;
   content_enc: Buffer | null;
+  refund_status: string | null;
 };
+
+function toRefundStatus(raw: string | null): OrderDeliveryRefundStatus | null {
+  switch (raw) {
+    case "requested":
+    case "approved":
+    case "done":
+    case "rejected":
+      return raw;
+    default:
+      return null;
+  }
+}
 
 const SELECT_VIEW = `SELECT o.public_code, o.status, o.user_id, o.access_token_hash,
        oi.id AS item_id, oi.product_title, oi.variant_name, oi.quantity,
-       oi.fulfillment_status, d.delivered_at, d.content_enc
+       oi.fulfillment_status, d.delivered_at, d.content_enc, rf.status AS refund_status
 FROM orders o
 LEFT JOIN order_items oi ON oi.order_id = o.id
 LEFT JOIN deliveries d ON d.order_item_id = oi.id AND d.status = 'delivered'
+LEFT JOIN LATERAL (
+  SELECT r.status
+    FROM refunds r
+   WHERE r.order_item_id = oi.id
+   ORDER BY r.created_at DESC, r.id DESC
+   LIMIT 1
+) rf ON true
 WHERE `;
 
 function decodeContent(blob: Buffer | null, revealed: boolean): DeliveryField[] | null {
@@ -106,8 +130,9 @@ async function loadRows(
 }
 
 /**
- * Único lector de `orders` + `order_items` + `deliveries` para la vista cliente
- * (AC-E18). Nunca devuelve `failure_reason`, `content_enc`, `payload_enc` ni IDs internos.
+ * Único lector de `orders` + `order_items` + `deliveries` + `refunds` para la
+ * vista cliente (AC-E18). Nunca devuelve `failure_reason`, `refunds.reason`,
+ * `refunds.external_ref`, `content_enc`, `payload_enc` ni IDs internos.
  */
 export async function getOrderDeliveryView(
   input: OrderDeliveryViewInput,
@@ -144,6 +169,7 @@ export async function getOrderDeliveryView(
       quantity: row.quantity ?? 0,
       fulfillmentStatus: row.fulfillment_status ?? "pending",
       deliveredAt: row.delivered_at ? row.delivered_at.toISOString() : null,
+      refundStatus: toRefundStatus(row.refund_status),
       content: decodeContent(row.content_enc, revealed),
     }));
 

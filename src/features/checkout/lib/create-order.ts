@@ -48,7 +48,10 @@ import type {
 import { enqueueOrderExpireJob } from "./order-expire-job";
 import { planOwnStockReservations } from "./stock-reserve-plan";
 import { decrementManualStock, reserveOwnStock } from "./stock";
-import { validateCheckoutInputData } from "./validate-input-data";
+import {
+  shouldValidateInputFormat,
+  validateCheckoutInputData,
+} from "./validate-input-data";
 
 export type CreateOrderLineInput = {
   variantId: string;
@@ -319,7 +322,13 @@ export async function createOrder(
       const inputData = validateCheckoutInputData(
         line.inputData ?? {},
         snap.input_schema,
-        { allowNumber: snap.manual_fulfillment_type === "manual_topup" },
+        {
+          allowNumber: snap.manual_fulfillment_type === "manual_topup",
+          validateFormat: shouldValidateInputFormat({
+            fulfillmentType: snap.fulfillment_type,
+            manualFulfillmentType: snap.manual_fulfillment_type,
+          }),
+        },
       );
       const price = await prices.resolve({
         variantId: line.variantId,

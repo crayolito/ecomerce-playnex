@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 
 export type OrderChatTarget =
-  | { topic: "manual_request"; orderItemId: string }
-  | { topic: "order_issue"; orderId: string };
+  | { topic: "manual_request"; orderId: string }
+  | { topic: "order_issue"; orderId: string; note?: string };
 
 type OrderChatButtonProps = {
   target: OrderChatTarget;
@@ -17,9 +17,9 @@ type OrderChatButtonProps = {
 const GENERIC_ERROR = "No pudimos abrir el chat. Prueba de nuevo en unos minutos.";
 
 /**
- * Opens the temporary conversation for a manual delivery or an order issue and
- * navigates to the thread detail. The server authorizes the target and reuses
- * the open conversation idempotently; the button only posts topic + target.
+ * Opens the per-order conversation for a manual delivery or an order issue and
+ * navigates to the thread detail. The server authorizes the order and reuses
+ * the open conversation idempotently; the button only posts topic + orderId.
  */
 export function OrderChatButton({ target, label, testId }: OrderChatButtonProps) {
   const router = useRouter();

@@ -8,7 +8,7 @@ import { formatCents, formatMoney, multiplyAmountByQuantity } from "../../../lib
 import type { StoreCurrency } from "../../../lib/currency/store-currency";
 import { PriceBreakdown } from "./price-breakdown";
 import { QuantityStepper } from "./quantity-stepper";
-import { RequiredFieldsForm } from "./required-fields-form";
+import { RequiredFieldsForm, resolveRequiredFieldCopy } from "./required-fields-form";
 
 type PurchaseBoxProps = {
   product: Product;
@@ -33,13 +33,13 @@ export function fieldsForVariant(
   return variant?.requiredFields ?? product.requiredFields;
 }
 
-function requiredFieldsFilled(
+function missingRequiredFields(
   fields: RequiredField[],
   values: Record<string, string>,
-): boolean {
-  return fields
-    .filter((field) => field.required)
-    .every((field) => (values[field.id] ?? "").trim() !== "");
+): RequiredField[] {
+  return fields.filter(
+    (field) => field.required && (values[field.id] ?? "").trim() === "",
+  );
 }
 
 /**
@@ -64,6 +64,9 @@ export function PurchaseBox({
     selectedVariant,
     fieldValues,
   );
+  const missingFields = missingRequiredFields(fields, fieldValues);
+  const showMissingFieldsMessage =
+    canSelectVariant(selectedVariant) && missingFields.length > 0;
 
   const stepperDisabled = !canSelectVariant(selectedVariant);
   const maxQuantity = selectedVariant?.maxQuantity;
@@ -95,6 +98,20 @@ export function PurchaseBox({
           onChange={onFieldChange}
           onBlur={onFieldBlur}
         />
+
+        {showMissingFieldsMessage ? (
+          <p
+            role="status"
+            data-testid="pdp-missing-required-fields"
+            className="text-sm text-danger"
+          >
+            Completá los campos obligatorios para agregar al carrito:{" "}
+            {missingFields
+              .map((field) => resolveRequiredFieldCopy(field).label)
+              .join(", ")}
+            .
+          </p>
+        ) : null}
 
         <PriceBreakdown
           unitPrice={unitPrice}
@@ -129,7 +146,7 @@ export function computePurchaseCanContinue(
 ): boolean {
   return (
     canSelectVariant(selectedVariant) &&
-    requiredFieldsFilled(fieldsForVariant(product, selectedVariant), fieldValues)
+    missingRequiredFields(fieldsForVariant(product, selectedVariant), fieldValues).length === 0
   );
 }
 

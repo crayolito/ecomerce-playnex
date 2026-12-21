@@ -32,3 +32,28 @@ export function normalizeMessageBody(raw: unknown): MessageBodyResult {
   }
   return { ok: true, body };
 }
+
+
+/**
+ * Caption de una imagen: mismo saneamiento que el texto plano, pero admite
+ * vacío (0..4000). `null`/`undefined` ⇒ caption vacío.
+ */
+export function normalizeImageCaption(raw: unknown): MessageBodyResult {
+  if (raw === null || raw === undefined) return { ok: true, body: "" };
+  if (typeof raw !== "string") return { ok: false, code: VALIDATION_FAILED };
+  const body = raw
+    .normalize("NFC")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+  if (body.length > MESSAGE_MAX_LENGTH) {
+    return { ok: false, code: VALIDATION_FAILED };
+  }
+  if (
+    body.includes("<") ||
+    body.includes(">") ||
+    FORBIDDEN_CONTROL_CHARS.test(body)
+  ) {
+    return { ok: false, code: VALIDATION_FAILED };
+  }
+  return { ok: true, body };
+}

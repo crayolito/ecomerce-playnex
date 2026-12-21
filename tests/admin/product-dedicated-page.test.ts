@@ -107,11 +107,15 @@ test("S4: enlazar proveedor conserva input_schema y los campos del comprador est
   assert.doesNotMatch(VARIANTS, /inputSchema/);
 });
 
-test("S1: las imágenes del proveedor ya no se editan desde el producto", () => {
-  assert.doesNotMatch(EDITOR, /listProductProviderImagesAction/);
-  assert.doesNotMatch(EDITOR, /selectProductProviderImageAction/);
+test("S1: las imágenes del proveedor se muestran cuadradas y la portada se elige desde el producto", () => {
+  assert.match(EDITOR, /listProductProviderImagesAction/);
+  assert.match(EDITOR, /selectProductProviderImageAction/);
+  assert.match(EDITOR, /providerImageCoverLabel/);
+  assert.match(EDITOR, /data-testid="admin-provider-images-grid"/);
+  assert.match(EDITOR, /data-testid="admin-provider-image-preview"/);
+  assert.match(EDITOR, /Imágenes del proveedor/);
+  assert.match(EDITOR, /aspect-square/);
   assert.doesNotMatch(EDITOR, /Sincronizadas automáticamente/);
-  assert.doesNotMatch(EDITOR, /Imágenes del proveedor/);
 });
 
 test("S5: modal de importación documenta códigos en lote y cuentas por fila sin archivos", () => {
@@ -124,14 +128,14 @@ test("S5: modal de importación documenta códigos en lote y cuentas por fila si
   assert.doesNotMatch(MODAL, /\.txt|\.csv/);
 });
 
-test("S6: imágenes de proveedor distinguen portada explícita y portada efectiva por defecto (helper legado)", () => {
+test("S6/S1: imágenes de proveedor distinguen portada explícita y portada efectiva por defecto", () => {
   assert.equal(providerImageCoverLabel({ isCover: true, isEffectiveCover: false }), "Portada actual");
   assert.equal(providerImageCoverLabel({ isCover: false, isEffectiveCover: true }), "Portada por defecto");
   assert.equal(providerImageCoverLabel({ isCover: false, isEffectiveCover: false }), "Usar como portada");
   assert.equal(providerImageCoverLabel({ isCover: true, isEffectiveCover: true }), "Portada actual");
 
-  assert.doesNotMatch(EDITOR, /providerImageCoverLabel/);
-  assert.doesNotMatch(EDITOR, /isEffectiveCover/);
+  assert.match(EDITOR, /providerImageCoverLabel/);
+  assert.match(EDITOR, /isEffectiveCover/);
   const OPS = readFileSync("src/features/admin/data/catalog-admin-ops.ts", "utf8");
   assert.match(OPS, /isEffectiveCover: boolean/);
   assert.match(OPS, /FROM product_images[\s\S]*is_cover/);

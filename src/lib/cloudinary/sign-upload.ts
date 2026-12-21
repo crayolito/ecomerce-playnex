@@ -9,7 +9,7 @@ export type CloudinaryUploadConfig = {
 };
 
 export type CloudinaryUploadParams = {
-  folderSuffix: "content" | "home" | "payments" | "products";
+  folderSuffix: "chat" | "content" | "home" | "payments" | "products";
   allowedFormats: string;
   maxFileSize: number;
   publicId?: string;
@@ -29,13 +29,20 @@ export type CloudinaryUploadSignature = {
   transformation?: string;
 };
 
-const ALLOWED_FOLDER_SUFFIXES: ReadonlySet<string> = new Set(["content", "home", "payments", "products"]);
+const ALLOWED_FOLDER_SUFFIXES: ReadonlySet<string> = new Set(["chat", "content", "home", "payments", "products"]);
 const DEFAULT_UPLOAD_FOLDER = "playnexstore";
 
 function nonEmptyEnv(value: string | undefined): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? value : null;
+}
+
+export function cloudinaryUploadFolder(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const rawFolder = env.CLOUDINARY_UPLOAD_FOLDER?.trim();
+  return rawFolder && rawFolder.length > 0 ? rawFolder : DEFAULT_UPLOAD_FOLDER;
 }
 
 export function readCloudinaryUploadConfig(
@@ -45,9 +52,12 @@ export function readCloudinaryUploadConfig(
   const apiKey = nonEmptyEnv(env.CLOUDINARY_API_KEY);
   const apiSecret = nonEmptyEnv(env.CLOUDINARY_API_SECRET);
   if (!cloudName || !apiKey || !apiSecret) return null;
-  const rawFolder = env.CLOUDINARY_UPLOAD_FOLDER?.trim();
-  const uploadFolder = rawFolder && rawFolder.length > 0 ? rawFolder : DEFAULT_UPLOAD_FOLDER;
-  return { cloudName, apiKey, apiSecret, uploadFolder };
+  return {
+    cloudName,
+    apiKey,
+    apiSecret,
+    uploadFolder: cloudinaryUploadFolder(env),
+  };
 }
 
 export function signCloudinaryUpload(

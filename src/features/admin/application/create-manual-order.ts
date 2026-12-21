@@ -16,7 +16,10 @@ import { freezeFxRateToBob } from "../../checkout/lib/fx-freeze";
 import { enqueueOrderExpireJob } from "../../checkout/lib/order-expire-job";
 import { planOwnStockReservations } from "../../checkout/lib/stock-reserve-plan";
 import { decrementManualStock, reserveOwnStock } from "../../checkout/lib/stock";
-import { validateCheckoutInputData } from "../../checkout/lib/validate-input-data";
+import {
+  shouldValidateInputFormat,
+  validateCheckoutInputData,
+} from "../../checkout/lib/validate-input-data";
 import { insertReleaseJob } from "../../entrega/data/jobs";
 import {
   insertManualOrder,
@@ -135,7 +138,13 @@ export function createManualOrder(
         const inputData = validateCheckoutInputData(
           line.inputData ?? {},
           snap.inputSchema,
-          { allowNumber: snap.manualFulfillmentType === "manual_topup" },
+          {
+            allowNumber: snap.manualFulfillmentType === "manual_topup",
+            validateFormat: shouldValidateInputFormat({
+              fulfillmentType: snap.fulfillmentType,
+              manualFulfillmentType: snap.manualFulfillmentType,
+            }),
+          },
         );
         const price = await resolveUnitPrice({
           variantId: line.variantId,

@@ -4,14 +4,29 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { toast } from "@/components/toast";
-import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "@/features/admin";
+import { Badge } from "@/components/ui/badge";
+import {
+  ADMIN_CTA_CLASS,
+  ADMIN_DANGER_CTA_CLASS,
+  ADMIN_INPUT_CLASS,
+  ADMIN_SECONDARY_CTA_CLASS,
+} from "@/features/admin/lib/admin-ui";
 import {
   chatStatusLabel,
   chatTopicLabel,
   refundStatusLabel,
 } from "../../cuenta/lib/status-labels";
 import { ADMIN_CONVERSATIONS_PAGE_SIZE } from "../domain/page-size";
-import type { ChatAdminRequestDTO, ChatStatus, ChatTopic } from "../domain/types";
+import type {
+  ChatAdminRequestDTO,
+  ChatStatus,
+  ChatTopic,
+} from "../domain/types";
+import {
+  chatApiErrorMessage,
+  closeBlockedMessage,
+  formatShortDateTime,
+} from "../lib/chat-ui";
 
 const PAGE_SIZE = ADMIN_CONVERSATIONS_PAGE_SIZE;
 
@@ -28,7 +43,17 @@ const DEFAULT_FILTERS: AdminConversationsFilters = {
 };
 
 const STATUS_OPTIONS: ChatStatus[] = ["open", "closed"];
-const TOPIC_OPTIONS: ChatTopic[] = ["manual_request", "order_issue", "general"];
+const TOPIC_OPTIONS: ChatTopic[] = [
+  "general",
+  "order_issue",
+  "manual_request",
+];
+
+const TOPIC_TONE: Record<ChatTopic, "action" | "warning" | "success"> = {
+  general: "action",
+  order_issue: "warning",
+  manual_request: "success",
+};
 
 /** Quién cerró (AC-C18) sin exponer hashes ni ids internos de pedido. */
 function closedByLabel(request: ChatAdminRequestDTO): string | null {
@@ -61,9 +86,11 @@ function buildHref(
 }
 
 /**
- * Bandeja `/admin/conversaciones` (AC-SOP-02/03/04): solicitudes reales con
- * filtros exactos, total, paginación offset y cierre de solicitudes abiertas.
- * Las cerradas son de solo lectura: no hay acción de reapertura.
+ * Bandeja `/admin/conversaciones` (AC-SOP-02/03/04, S5): solicitudes reales con
+ * filtros server-side exactos (estado, tema, código de pedido o email), total,
+ * paginación offset y cierre de solicitudes abiertas. El botón de cierre solo
+ * aparece cuando `canClose` es true; si está bloqueado se explica el motivo
+ * (tema o rol). Las cerradas son de solo lectura: no hay reapertura.
  */
 export function AdminConversationsList({
   requests,
@@ -100,18 +127,19 @@ export function AdminConversationsList({
           { method: "POST" },
         );
         if (!res.ok) {
-          const problem = (await res.json().catch(() => ({}))) as { code?: string };
-          toast.error(
-            problem.code
-              ? `No se pudo cerrar la solicitud (${problem.code})`
-              : "No se pudo cerrar la solicitud",
-          );
+          const problem = (await res.json().catch(() => ({}))) as {
+            code?: string;
+            detail?: string;
+          };
+          toast.error(chatApiErrorMessage(problem.code, problem.detail));
           return;
         }
         toast.success("Solicitud cerrada");
         router.refresh();
       } catch {
-        toast.error("No se pudo cerrar la solicitud. Revisá tu conexión.");
+        toast.error(
+          "No se pudo cerrar la solicitud. Revisa tu conexión e intenta de nuevo.",
+        );
       } finally {
         setClosingId(null);
       }
@@ -124,7 +152,7 @@ export function AdminConversationsList({
       <form
         method="get"
         action="/admin/conversaciones"
-        className="grid gap-3 rounded-xl bg-surface p-4 shadow-elevate-sm sm:grid-cols-[1fr_1fr_1.5fr_auto] sm:items-end"
+        className="grid gap-3 rounded-2xl border border-surface bg-surface p-4 shadow-elevate-sm sm:grid-cols-[1fr_1fr_1.5fr_auto] sm:items-end sm:p-5"
         data-testid="admin-conversaciones-filtros"
       >
         <label className="block space-y-1.5">
@@ -136,10 +164,10 @@ export function AdminConversationsList({
             defaultValue={filters.status ?? ""}
             className={ADMIN_INPUT_CLASS}
           >
-            <option value="">Todos</option>
+            <option value="">Todas</option>
             {STATUS_OPTIONS.map((status) => (
               <option key={status} value={status}>
-                {chatStatusLabel(status)}
+                {status === "open" ? "Abiertas" : "Cerradas"}
               </option>
             ))}
           </select>
@@ -153,7 +181,7 @@ export function AdminConversationsList({
             defaultValue={filters.topic ?? ""}
             className={ADMIN_INPUT_CLASS}
           >
-            <option value="">Todos</option>
+            <option value="">Todas</option>
             {TOPIC_OPTIONS.map((topic) => (
               <option key={topic} value={topic}>
                 {chatTopicLabel(topic)}
@@ -163,27 +191,38 @@ export function AdminConversationsList({
         </label>
         <label className="block space-y-1.5">
           <span className="text-xs font-medium uppercase tracking-wide text-muted">
-            Código o email exacto
+            Buscar por código de pedido o email
           </span>
           <input
             type="search"
             name="q"
             defaultValue={filters.q}
             placeholder="Código o email exacto"
+            aria-label="Buscar por código de pedido o email exacto"
             className={ADMIN_INPUT_CLASS}
           />
         </label>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button type="submit" className={ADMIN_CTA_CLASS}>
             Filtrar
           </button>
           {hasFilters ? (
             <Link href="/admin/conversaciones" className={ADMIN_SECONDARY_CTA_CLASS}>
-              Limpiar
+              Limpiar filtros
             </Link>
           ) : null}
         </div>
       </form>
+
+      <p
+        data-testid="admin-conversaciones-reglas"
+        className="rounded-xl border border-surface bg-bg/50 px-4 py-3 text-xs leading-relaxed text-muted"
+      >
+        <span className="font-medium text-text">Reglas de cierre:</span> una
+        consulta general abierta la puede cerrar el cliente o un admin (se cierra
+        sola a las 24 h). Un problema con un pedido solo lo cierra un admin. Una
+        entrega manual se cierra automáticamente al completar la entrega.
+      </p>
 
       {loadErrorCode ? (
         <p
@@ -191,100 +230,167 @@ export function AdminConversationsList({
           data-testid="admin-conversaciones-error"
           className="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2.5 text-sm leading-relaxed text-danger"
         >
-          No pudimos cargar las solicitudes ({loadErrorCode}).
+          No pudimos cargar las solicitudes. Intenta recargar la página en unos
+          segundos.
         </p>
       ) : (
-        <p className="text-sm text-muted" data-testid="admin-conversaciones-total">
+        <p
+          className="text-sm text-muted"
+          data-testid="admin-conversaciones-total"
+        >
           {total} {total === 1 ? "solicitud" : "solicitudes"}
+          {hasFilters ? " con los filtros aplicados" : ""}
         </p>
       )}
 
       {loadErrorCode ? null : requests.length === 0 ? (
-        <div className="rounded-xl bg-surface px-5 py-10 text-center shadow-elevate-sm" data-testid="admin-conversaciones-vacio">
+        <div
+          className="rounded-2xl border border-surface bg-surface px-5 py-10 text-center shadow-elevate-sm"
+          data-testid="admin-conversaciones-vacio"
+        >
           <p className="text-sm font-semibold text-text">
-            {hasFilters ? "Sin solicitudes con estos filtros" : "Sin solicitudes en esta página"}
+            {hasFilters
+              ? "Sin solicitudes con estos filtros"
+              : "Sin solicitudes en esta página"}
           </p>
           <p className="mt-1 text-sm text-muted">
             {hasFilters
-              ? "Probá con otros filtros o limpiá la búsqueda."
+              ? "Prueba con otros filtros o limpia la búsqueda."
               : offset > 0
-                ? "Volvé a la primera página para ver las más recientes."
+                ? "Vuelve a la primera página para ver las más recientes."
                 : "Cuando un cliente abra una solicitud, va a aparecer acá."}
           </p>
+          {hasFilters ? (
+            <Link
+              href="/admin/conversaciones"
+              className={`${ADMIN_SECONDARY_CTA_CLASS} mt-4`}
+            >
+              Limpiar filtros
+            </Link>
+          ) : null}
         </div>
       ) : (
         <ul className="flex flex-col gap-3" data-testid="admin-conversaciones">
           {requests.map((request) => {
             const closedBy = closedByLabel(request);
+            const lastActivity =
+              request.lastMessageAt ?? request.closedAt ?? request.createdAt;
+            const blockedCopy =
+              request.status === "open" &&
+              !request.canClose &&
+              request.closeBlockedReason !== "closed"
+                ? closeBlockedMessage(request.closeBlockedReason)
+                : null;
             return (
               <li
                 key={request.id}
                 data-testid="admin-conversacion-item"
                 data-status={request.status}
-                className="rounded-xl bg-surface p-4 shadow-elevate-sm"
+                data-topic={request.topic}
+                className="rounded-2xl border border-surface bg-surface p-4 shadow-elevate-sm transition-[border-color] duration-150 ease-out hover:border-action/40 sm:p-5"
               >
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <p className="text-sm font-semibold text-text">
-                    {chatTopicLabel(request.topic)}
-                    {request.orderCode ? ` · ${request.orderCode}` : ""}
-                  </p>
-                  <span className="rounded-full bg-bg px-3 py-1 text-xs font-medium text-muted">
-                    {chatStatusLabel(request.status)}
-                  </span>
-                </div>
-                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
-                  <span>{request.clientEmail ?? "Invitado"}</span>
-                  {request.clientAnonymized ? (
-                    <span className="rounded-full bg-bg px-2 py-0.5 text-[11px] font-medium text-muted">
-                      Anonimizado
-                    </span>
-                  ) : null}
-                  <span>
-                    · abierta el{" "}
-                    {new Date(request.createdAt).toLocaleDateString("es-BO")}
-                  </span>
-                </p>
-                {request.note ? (
-                  <p className="mt-2 whitespace-pre-line break-words text-sm text-text">
-                    {request.note}
-                  </p>
-                ) : null}
-                {request.refund ? (
-                  <p className="mt-2 text-sm text-text">
-                    {refundStatusLabel(request.refund.status)} ·{" "}
-                    {request.refund.amountBob} BOB ·{" "}
-                    {refundDestinationLabel(request.refund.destination)}
-                  </p>
-                ) : null}
-                {closedBy ? (
-                  <p className="mt-2 text-xs text-muted" data-testid="admin-conversacion-cerrada">
-                    {closedBy}
-                    {request.closedAt
-                      ? ` el ${new Date(request.closedAt).toLocaleDateString("es-BO")}`
-                      : ""}
-                    {" · solo lectura"}
-                    {request.closedByAnonymized ? " · Anonimizado" : ""}
-                  </p>
-                ) : null}
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Link
-                    href={`/admin/conversaciones/${request.id}`}
-                    data-testid="admin-conversacion-abrir"
-                    className={ADMIN_SECONDARY_CTA_CLASS}
-                  >
-                    Abrir conversación
-                  </Link>
-                  {request.status === "open" ? (
-                    <button
-                      type="button"
-                      data-testid="admin-conversacion-cerrar"
-                      disabled={closingId === request.id}
-                      onClick={() => void handleClose(request)}
-                      className={`${ADMIN_SECONDARY_CTA_CLASS} disabled:cursor-not-allowed disabled:opacity-50`}
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={TOPIC_TONE[request.topic]}>
+                        {chatTopicLabel(request.topic)}
+                      </Badge>
+                      <Badge tone={request.status === "open" ? "success" : "neutral"}>
+                        {chatStatusLabel(request.status)}
+                      </Badge>
+                      {request.orderCode ? (
+                        <span className="inline-flex items-center rounded-lg border border-surface bg-bg px-2 py-1 font-mono text-xs font-medium text-text tabular-nums">
+                          {request.orderCode}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted">Sin pedido asociado</span>
+                      )}
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-text">
+                        <span className="break-all">
+                          {request.clientEmail ?? "Invitado"}
+                        </span>
+                        {request.clientAnonymized ? (
+                          <span className="rounded-full border border-surface bg-bg px-2 py-0.5 text-[11px] font-medium text-muted">
+                            Anonimizado
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="text-xs text-muted">
+                        Abierta el {formatShortDateTime(request.createdAt)} ·
+                        Última actividad: {formatShortDateTime(lastActivity)}
+                      </p>
+                    </div>
+
+                    {request.note ? (
+                      <p className="line-clamp-3 whitespace-pre-line break-words rounded-lg border border-surface bg-bg/50 px-3 py-2 text-sm leading-relaxed text-text">
+                        {request.note}
+                      </p>
+                    ) : null}
+
+                    {request.refund ? (
+                      <p className="text-xs text-text">
+                        {refundStatusLabel(request.refund.status)} ·{" "}
+                        <span className="tabular-nums">
+                          {request.refund.amountBob} BOB
+                        </span>{" "}
+                        · {refundDestinationLabel(request.refund.destination)}
+                      </p>
+                    ) : null}
+
+                    {closedBy ? (
+                      <p
+                        className="text-xs text-muted"
+                        data-testid="admin-conversacion-cerrada"
+                      >
+                        {closedBy}
+                        {request.closedAt
+                          ? ` el ${formatShortDateTime(request.closedAt)}`
+                          : ""}
+                        {" · solo lectura"}
+                        {request.closedByAnonymized ? " · Anonimizado" : ""}
+                      </p>
+                    ) : null}
+
+                    {blockedCopy ? (
+                      <p
+                        className="rounded-lg border border-surface bg-bg/60 px-3 py-2 text-xs leading-relaxed text-muted"
+                        data-testid="admin-conversacion-cierre-bloqueado"
+                      >
+                        No se puede cerrar manualmente: {blockedCopy}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-col lg:items-stretch">
+                    <Link
+                      href={`/admin/conversaciones/${request.id}`}
+                      data-testid="admin-conversacion-abrir"
+                      className={ADMIN_SECONDARY_CTA_CLASS}
                     >
-                      {closingId === request.id ? "Cerrando…" : "Cerrar solicitud"}
-                    </button>
-                  ) : null}
+                      Abrir conversación
+                    </Link>
+                    {request.status === "open" && request.canClose ? (
+                      <button
+                        type="button"
+                        data-testid="admin-conversacion-cerrar"
+                        disabled={closingId === request.id}
+                        onClick={() => void handleClose(request)}
+                        className={ADMIN_DANGER_CTA_CLASS}
+                      >
+                        {closingId === request.id
+                          ? "Cerrando…"
+                          : "Cerrar solicitud"}
+                      </button>
+                    ) : null}
+                    {request.status === "closed" ? (
+                      <span className="inline-flex min-h-11 items-center justify-center rounded-lg border border-surface bg-bg/60 px-3 text-xs text-muted">
+                        Solo lectura
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
               </li>
             );

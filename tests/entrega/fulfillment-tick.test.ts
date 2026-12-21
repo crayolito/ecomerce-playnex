@@ -197,39 +197,6 @@ test("AC-OPS40a: camino feliz own_stock ⇒ delivered con stock e intents cohere
   assert.equal(job.rows[0].status, "done");
 });
 
-test("pool manual: release espera selección admin y conserva la unidad reservada", { skip: !hasDb }, async () => {
-  assert.ok(pool);
-  const seed = await seedOrderItem({
-    kind: "own_stock",
-    withStock: true,
-    manualFulfillmentType: "code_pool",
-  });
-  const jobId = await enqueueRelease(seed.orderId);
-  await parkOtherReleaseJobs([seed.orderId]);
-
-  const result = await runFulfillmentTick({ db: pool, workerId: "tick-manual-pool" });
-
-  assert.equal(result.delivered, 0);
-  assert.equal(result.awaitingManual, 1);
-  const item = await pool.query<{ fulfillment_status: string }>(
-    `SELECT fulfillment_status FROM order_items WHERE id = $1`,
-    [seed.itemId],
-  );
-  assert.equal(item.rows[0].fulfillment_status, "awaiting_manual");
-  const unit = await pool.query<{ status: string }>(
-    `SELECT status FROM stock_units WHERE id = $1`,
-    [seed.unitId],
-  );
-  assert.equal(unit.rows[0].status, "reserved");
-  const deliveries = await pool.query<{ count: string }>(
-    `SELECT count(*)::text AS count FROM deliveries WHERE order_item_id = $1`,
-    [seed.itemId],
-  );
-  assert.equal(deliveries.rows[0].count, "0");
-  const job = await pool.query<{ status: string }>(`SELECT status FROM jobs WHERE id = $1`, [jobId]);
-  assert.equal(job.rows[0].status, "done");
-});
-
 test("AC-OPS40b: lock tomado ⇒ locked=false y cero efectos", { skip: !hasDb }, async () => {
   assert.ok(pool);
   const seed = await seedOrderItem({ kind: "own_stock", withStock: true });
@@ -325,7 +292,10 @@ test("AC-OPS40d: recoverStuck devuelve a pending un processing con locked_at > 5
 
 test("AC-OPS40e: failed y awaitingManual se clasifican sin tocar el dominio", { skip: !hasDb }, async () => {
   assert.ok(pool);
-  const manual = await seedOrderItem({ kind: "manual_chat" });
+  const manual = await seedOrderItem({
+    kind: "manual_chat",
+    manualFulfillmentType: "code_pool",
+  });
   const failing = await seedOrderItem({ kind: "provider_code" });
   await enqueueRelease(manual.orderId);
   await enqueueRelease(failing.orderId);

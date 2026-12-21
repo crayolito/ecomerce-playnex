@@ -14,7 +14,12 @@ import {
   markItemDelivered,
 } from "../data/order-items";
 import { applyOrderState, lockOrderForUpdate } from "../data/orders";
-import { buildManualEnvelope, normalizeManualFields } from "../domain/content-envelope";
+import {
+  buildManualEnvelope,
+  normalizeManualFields,
+  VIEW_MAX_LABEL,
+  VIEW_MAX_VALUE,
+} from "../domain/content-envelope";
 import { nextOrderState } from "../domain/order-state";
 import type { DeliveryField } from "../domain/types";
 import { sealContent } from "../infra/keyring";
@@ -38,6 +43,9 @@ export async function deliverManual(
     actorUserId: string;
     fields: DeliveryField[];
     manualFulfillmentType?: "manual_topup";
+    /** Entrega originada en el hilo `manual_request` (S7): el mensaje
+     * `delivery` ya existe en el chat y no se publica un mensaje system extra. */
+    fromChat?: boolean;
     ip: string | null;
     correlationId?: string | null;
   },
@@ -68,7 +76,32 @@ export async function deliverManual(
     throw new BusinessError(DELIVERY_ITEM_NOT_MANUAL);
   }
 
-  const fields = normalizeManualFields(input.fields);
+  let fields: DeliveryField[] | null;
+  if (input.fromChat) {
+    // Las filas vienen de `delivery_fields` ya validado del servidor; pueden
+    // superar el tope de 20 filas del formulario directo (pools por cantidad).
+    fields =
+      Array.isArray(input.fields) && input.fields.length >= 1 && input.fields.length <= 1000
+        ? input.fields.map((field) => ({
+            label: typeof field.label === "string" ? field.label.trim() : "",
+            value: typeof field.value === "string" ? field.value.trim() : "",
+          }))
+        : null;
+    if (
+      !fields ||
+      fields.some(
+        (field) =>
+          field.label.length === 0 ||
+          field.label.length > VIEW_MAX_LABEL ||
+          field.value.length === 0 ||
+          field.value.length > VIEW_MAX_VALUE,
+      )
+    ) {
+      throw new BusinessError(DELIVERY_CONTENT_INVALID);
+    }
+  } else {
+    fields = normalizeManualFields(input.fields);
+  }
   if (!fields) throw new BusinessError(DELIVERY_CONTENT_INVALID);
 
   const contentEnc = sealContent(buildManualEnvelope(fields));
@@ -110,17 +143,21 @@ export async function deliverManual(
     correlationId: input.correlationId ?? null,
   });
 
-  // F7: el contenido entregado se refleja como mensaje del hilo del ítem;
-  // la fuente de verdad sigue siendo la fila `deliveries`.
-  await publishManualDeliveryMessage(db, {
-    orderId: item.orderId,
-    orderItemId: item.id,
-    fields,
-  });
+  // F7: el contenido entregado se refleja como mensaje del hilo del pedido;
+  // la fuente de verdad sigue siendo la fila `deliveries`. En la entrega desde
+  // chat el mensaje `delivery` ya está publicado y es el que ve el comprador.
+  if (!input.fromChat) {
+    await publishManualDeliveryMessage(db, {
+      orderId: item.orderId,
+      orderItemId: item.id,
+      fields,
+    });
+  }
 
-  // AC-C8: la entrega manual resuelve la solicitud `manual_request` del ítem.
+  // AC-C8 + S5/S7: cierra el hilo manual del pedido sólo si ya no quedan
+  // ítems `awaiting_manual`.
   await closeOnResolve(db, {
-    orderItemId: item.id,
+    orderId: item.orderId,
     correlationId: input.correlationId ?? null,
   });
 

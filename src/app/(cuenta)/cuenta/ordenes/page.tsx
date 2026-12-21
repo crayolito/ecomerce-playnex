@@ -9,15 +9,13 @@ import { Button, buttonClassName } from "@/components/ui/button";
 import { Panel } from "@/components/ui/surface";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatOrderTotal } from "@/features/cuenta/lib/format-order-total";
+import { productTypeLabel } from "@/features/cuenta/lib/status-labels";
 import {
-  fulfillmentStatusLabel,
-  orderStatusLabel,
-} from "@/features/cuenta/lib/status-labels";
-import {
-  fulfillmentStatusTone,
+  buyerItemState,
+  customerOrderStatus,
   orderPrimaryAction,
+  orderProgress,
   orderSecondaryAction,
-  orderStatusTone,
 } from "@/features/cuenta/lib/order-actions";
 import { GiftcardsList } from "@/features/cuenta/components/giftcards-list";
 import { OrderChatButton } from "@/features/cuenta/components/order-chat-button";
@@ -47,9 +45,10 @@ function filterHref(id: string): string {
 }
 
 /**
- * `/cuenta/ordenes` (AC-P3/P4): lista paginada propia. El `userId` sale de la
- * sesión; el cursor se valida y un valor inválido cae a la primera página.
- * Cada orden muestra arte real del producto y acciones según su estado (S13).
+ * `/cuenta/ordenes` (AC-P3/P4, S8): lista paginada propia. El `userId` sale de
+ * la sesión; el cursor se valida y un valor inválido cae a la primera página.
+ * Cada pedido muestra estado general, progreso y por ítem su tipo y estado;
+ * el chat de entrega se abre por pedido (un hilo por pedido).
  */
 export default function CuentaOrdenesPage({ searchParams }: OrdenesPageProps) {
   return (
@@ -82,7 +81,7 @@ async function OrdenesBody({ searchParams }: OrdenesPageProps) {
       data-testid="cuenta-ordenes"
       className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-10"
     >
-      <header className="space-y-1">
+      <header className="space-y-1.5">
         <h1 className="text-h2 font-bold tracking-tight text-text">Mis órdenes</h1>
         <p className="text-sm text-muted">
           Compras hechas con tu cuenta. Las de invitado se vinculan al verificar
@@ -100,8 +99,8 @@ async function OrdenesBody({ searchParams }: OrdenesPageProps) {
               aria-current={active ? "page" : undefined}
               className={
                 active
-                  ? "inline-flex min-h-11 items-center rounded-md bg-brand px-3 text-sm font-semibold text-text"
-                  : "inline-flex min-h-11 items-center rounded-md border border-white/10 px-3 text-sm font-medium text-muted transition-colors duration-150 ease-out hover:bg-surface hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                  ? "inline-flex min-h-11 items-center rounded-md bg-brand px-3.5 text-sm font-semibold text-text"
+                  : "inline-flex min-h-11 items-center rounded-md border border-white/10 px-3.5 text-sm font-medium text-muted transition-colors duration-150 ease-out hover:bg-surface hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
               }
             >
               {filter.label}
@@ -155,90 +154,152 @@ async function OrdenesBody({ searchParams }: OrdenesPageProps) {
           {result.orders.map((order) => {
             const primary = orderPrimaryAction(order);
             const secondary = orderSecondaryAction(order);
-            const hasAwaitingManual = order.items.some(
-              (item) => item.fulfillmentStatus === "awaiting_manual",
-            );
-            const canOpenOrderChat =
-              (order.status === "paid" ||
-                order.status === "fulfilling" ||
-                order.status === "completed") &&
-              !hasAwaitingManual;
+            const status = customerOrderStatus(order);
+            const progress = orderProgress(order);
+            const awaitingManual = progress.awaitingManual;
+            const canOpenSupportChat =
+              order.status === "paid" ||
+              order.status === "fulfilling" ||
+              order.status === "completed";
+            const progressPct =
+              progress.total > 0
+                ? Math.round((progress.resolved / progress.total) * 100)
+                : 0;
             return (
               <li key={order.id} data-testid="cuenta-orden">
-                <Panel as="article" className="flex flex-col gap-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-semibold tabular-nums text-text">
-                          {order.publicCode}
+                <Panel as="article" className="flex flex-col gap-5">
+                  <header className="flex flex-col gap-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold tabular-nums text-text">
+                            {order.publicCode}
+                          </p>
+                          <Badge tone={status.tone}>{status.label}</Badge>
+                        </div>
+                        <p className="text-xs text-muted">
+                          Realizado el {new Date(order.createdAt).toLocaleDateString("es-BO")}
                         </p>
-                        <Badge tone={orderStatusTone(order.status)}>
-                          {orderStatusLabel(order.status)}
-                        </Badge>
                       </div>
-                      <p className="text-xs text-muted">
-                        {new Date(order.createdAt).toLocaleDateString("es-BO")}
+                      <p className="text-h3 font-bold tabular-nums text-text">
+                        {formatOrderTotal(order.total, order.currency)}
                       </p>
                     </div>
-                    <p className="text-h3 font-bold tabular-nums text-text">
-                      {formatOrderTotal(order.total, order.currency)}
-                    </p>
-                  </div>
 
-                  <ul className="flex flex-col gap-3">
-                    {order.items.map((item) => (
-                      <li key={item.id} className="flex gap-3">
-                        <OrderItemThumb item={item} cloudName={cloudName} />
-                        <div className="flex min-w-0 flex-1 flex-col gap-1">
-                          <p className="text-sm font-medium text-text">
-                            {item.productTitle}
-                          </p>
-                          <p className="text-sm text-muted">
-                            {item.variantName} × {item.quantity}
-                          </p>
-                          <div className="mt-1">
-                            <Badge tone={fulfillmentStatusTone(item.fulfillmentStatus)}>
-                              {fulfillmentStatusLabel(item.fulfillmentStatus)}
-                            </Badge>
-                          </div>
-                          {item.fulfillmentStatus === "awaiting_manual" ? (
-                            <div className="mt-2">
-                              <OrderChatButton
-                                target={{ topic: "manual_request", orderItemId: item.id }}
-                                label="Abrir chat de entrega"
-                                testId={`cuenta-chat-manual-${item.id}`}
-                              />
-                            </div>
-                          ) : null}
+                    <div className="rounded-md border border-white/10 bg-bg px-4 py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-medium text-text">{progress.label}</p>
+                        {progress.underReview > 0 ? (
+                          <Badge tone="warning">En revisión ({progress.underReview})</Badge>
+                        ) : null}
+                      </div>
+                      {progress.total > 0 ? (
+                        <div
+                          role="progressbar"
+                          aria-label={`Progreso del pedido ${order.publicCode}`}
+                          aria-valuemin={0}
+                          aria-valuemax={progress.total}
+                          aria-valuenow={progress.resolved}
+                          className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface"
+                        >
+                          <div
+                            className="h-full rounded-full bg-action transition-[width] duration-200 ease-out"
+                            style={{ width: `${progressPct}%` }}
+                          />
                         </div>
-                      </li>
-                    ))}
+                      ) : null}
+                      {status.clarification ? (
+                        <p className="mt-2 text-xs leading-relaxed text-muted">
+                          {status.clarification}
+                        </p>
+                      ) : null}
+                    </div>
+                  </header>
+
+                  <ul className="flex flex-col divide-y divide-white/10 border-y border-white/10">
+                    {order.items.map((item) => {
+                      const itemState = buyerItemState(item);
+                      return (
+                        <li
+                          key={item.id}
+                          data-testid={`cuenta-orden-item-${item.id}`}
+                          className="flex gap-3 py-3 first:pt-0 last:pb-0"
+                        >
+                          <OrderItemThumb item={item} cloudName={cloudName} />
+                          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="min-w-0 space-y-0.5">
+                                <p className="text-sm font-medium text-text">
+                                  {item.productTitle}
+                                </p>
+                                <p className="text-xs text-muted">
+                                  {item.variantName} · Cantidad:{" "}
+                                  <span className="tabular-nums">{item.quantity}</span>
+                                </p>
+                              </div>
+                              {item.fulfillmentStatus === "delivered" && item.hasDigitalContent ? (
+                                <Link
+                                  href="/cuenta/ordenes?vista=entregas#entregas"
+                                  className={buttonClassName("ghost", "sm")}
+                                >
+                                  Ver contenido
+                                </Link>
+                              ) : null}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge tone="neutral" className="border border-white/10">
+                                {productTypeLabel(item.productType)}
+                              </Badge>
+                              <Badge tone={itemState.tone}>{itemState.label}</Badge>
+                            </div>
+                            {itemState.note ? (
+                              <p className="text-xs leading-relaxed text-muted">
+                                {itemState.note}
+                              </p>
+                            ) : null}
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
 
-                  <div className="flex flex-wrap gap-2 border-t border-white/10 pt-4">
-                    <Button
-                      href={primary.href}
-                      variant={primary.variant}
-                      size="md"
-                    >
-                      {primary.label}
-                    </Button>
-                    {secondary ? (
-                      <Link
-                        href={secondary.href}
-                        className={buttonClassName("ghost", "md")}
+                  <footer className="flex flex-col gap-3">
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        href={primary.href}
+                        variant={primary.variant}
+                        size="md"
                       >
-                        {secondary.label}
-                      </Link>
+                        {primary.label}
+                      </Button>
+                      {secondary ? (
+                        <Link
+                          href={secondary.href}
+                          className={buttonClassName("ghost", "md")}
+                        >
+                          {secondary.label}
+                        </Link>
+                      ) : null}
+                    </div>
+                    {awaitingManual || canOpenSupportChat ? (
+                      <div className="flex flex-wrap items-start gap-2 border-t border-white/10 pt-4">
+                        {awaitingManual ? (
+                          <OrderChatButton
+                            target={{ topic: "manual_request", orderId: order.id }}
+                            label="Abrir chat de entrega"
+                            testId={`cuenta-chat-manual-${order.id}`}
+                          />
+                        ) : null}
+                        {canOpenSupportChat ? (
+                          <OrderChatButton
+                            target={{ topic: "order_issue", orderId: order.id }}
+                            label="Abrir chat de soporte"
+                            testId={`cuenta-chat-pedido-${order.id}`}
+                          />
+                        ) : null}
+                      </div>
                     ) : null}
-                    {canOpenOrderChat ? (
-                      <OrderChatButton
-                        target={{ topic: "order_issue", orderId: order.id }}
-                        label="Abrir chat de soporte"
-                        testId={`cuenta-chat-pedido-${order.id}`}
-                      />
-                    ) : null}
-                  </div>
+                  </footer>
                 </Panel>
               </li>
             );
