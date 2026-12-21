@@ -6,9 +6,11 @@ import {
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import type { Queryable } from "../../entrega/data/db";
+import { insertAudit } from "../../entrega/data/audit";
 import { checkRateLimit } from "../../../lib/rate-limit/memory-rate-limit";
 import { generateOpaqueToken, hashOpaqueToken } from "../../../lib/tokens/opaque-token";
 import {
+  closeStaleGeneralByUser,
   countAwaitingManualByOrder,
   findItemForChat,
   findOpenByManualOrder,
@@ -200,6 +202,21 @@ export async function createRequest(
     windowMs: CHAT_CREATE_WINDOW_MS,
   });
   if (!limit.allowed) throw new ChatRateLimitedError(limit.retryAfterSec);
+
+  if (topic === "general" && input.viewer.kind === "user") {
+    const stale = await closeStaleGeneralByUser(db, input.viewer.userId);
+    for (const closed of stale) {
+      await insertAudit(db, {
+        actorType: "system",
+        actorUserId: null,
+        action: "chat.conversation_closed",
+        entityType: "conversation",
+        entityId: closed.id,
+        after: { via: "system", closedByType: "system", reason: "auto_close_24h" },
+        correlationId: null,
+      });
+    }
+  }
 
   const guest = input.viewer.kind === "guest";
   const token = guest ? generateOpaqueToken() : null;

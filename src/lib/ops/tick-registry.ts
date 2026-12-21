@@ -103,31 +103,6 @@ const FAILURE_POLICY: FailurePolicy = {
 export const TICK_REGISTRY = [
   {
     status: "active",
-    id: "chat-auto-close-tick",
-    title: "Chat: auto-cierre 24 h de conversaciones generales",
-    owner: "ops",
-    route: "/api/internal/jobs/chat-auto-close-tick",
-    method: "POST",
-    auth: "bearer:cron_secret",
-    cadence: { minutes: 60, status: "dev-approved" },
-    timeoutSeconds: 30,
-    durationBudgetSeconds: 25,
-    batchLimit: [
-      {
-        job: "chat.general_auto_close",
-        limit: 200,
-        source: "chat-auto-close.ts:CHAT_AUTO_CLOSE_BATCH_LIMIT",
-      },
-    ],
-    queryBudget: "bounded-by-batch",
-    overlap: { mode: "advisory-lock", scope: "fixed", key: 4249501, takenBy: "handler" },
-    onOverlap: "200:skipped-locked",
-    failurePolicy: FAILURE_POLICY,
-    successShape: { closed: "count" },
-    heartbeat: { source: "jobs", signals: [], maxSilenceMinutes: 120 },
-  },
-  {
-    status: "active",
     id: "email-tick",
     title: "Outbox de correo transaccional (reembolso y pedidos)",
     owner: "checkout",

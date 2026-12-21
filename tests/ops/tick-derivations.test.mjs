@@ -16,9 +16,9 @@ const registry = (await loadRegistry()).filter((tick) => tick.status === "active
 const lines = await configLines();
 const parsed = lines.map((line) => JSON.parse(line));
 
-test("AC-OPS4: 8 líneas JSONL, ordenadas por id y con las llaves del contrato", () => {
-  assert.equal(lines.length, 8);
-  assert.equal(new Set(parsed.map((line) => line.id)).size, 8);
+test("AC-OPS4: 7 líneas JSONL, ordenadas por id y con las llaves del contrato", () => {
+  assert.equal(lines.length, 7);
+  assert.equal(new Set(parsed.map((line) => line.id)).size, 7);
   const ids = parsed.map((line) => line.id);
   assert.deepEqual(ids, [...ids].sort());
   for (const line of parsed) {
@@ -51,7 +51,7 @@ test("AC-OPS4: la salida coincide con el registro (sin valores propios)", () => 
   }
 });
 
-test("AC-OPS4: la doc menciona las 8 rutas ni más ni menos", () => {
+test("AC-OPS4: la doc menciona las 7 rutas ni más ni menos", () => {
   const routes = new Set(doc.match(/\/api\/[a-z0-9\-/]+/g) ?? []);
   assert.deepEqual([...routes].sort(), registry.map((tick) => tick.route).sort());
   for (const tick of registry) {

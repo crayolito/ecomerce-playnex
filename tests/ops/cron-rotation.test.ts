@@ -1,5 +1,5 @@
 /**
- * U9 — rotación end-to-end contra las 8 rutas (AC-OPS15, 16, 31).
+ * U9 — rotación end-to-end contra las 7 rutas (AC-OPS15, 16, 31).
  * El scheduler se simula llamando al handler con `Request` reales; el set de
  * rutas sale del registro (sin lista paralela).
  *
@@ -61,8 +61,8 @@ function req(route: string, authorization?: string): Request {
   });
 }
 
-test("AC-OPS12/31: el registro cubre las 8 rutas con handler POST", () => {
-  assert.equal(routes.length, 8);
+test("AC-OPS12/31: el registro cubre las 7 rutas con handler POST", () => {
+  assert.equal(routes.length, 7);
   for (const r of routes) assert.equal(typeof r.post, "function", r.id);
 });
 
