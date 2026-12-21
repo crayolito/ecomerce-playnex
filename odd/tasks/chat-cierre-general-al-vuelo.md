@@ -3,7 +3,7 @@
 Objetivo: eliminar el tick `chat-auto-close-tick` y calcular el auto-cierre 24 h de conversaciones `general` al vuelo según la última actividad (`COALESCE(last_message_at, created_at)`), sin job programado en Dokploy. Branch: `feat/chat-cierre-general-al-vuelo`. Delivery: `ask-on-risk`. Runner: `npm run typecheck`, `npm run lint`, `npm run test:entrega`, `npm run test:ops`, `npm run test:cuenta`, `npm run sdd:verify`.
 
 Paths: src/features/chat/**, src/lib/ops/**, src/app/api/internal/jobs/**, tests/chat/**, tests/ops/**, docs/ops/**, scripts/ops-activation-plan.mjs, odd/tasks/chat-cierre-general-al-vuelo.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-21 sha256:4773e7faca54 (sellado por agente; dev dijo: "eso quita hace lo que te dije tnemo la ultima actidabidba deacuerd a eso basemos a la sacamos la ro acutal hacemo el cauclo")
 
@@ -19,7 +19,7 @@ Aprobado por dev: 2026-12-21 sha256:4773e7faca54 (sellado por agente; dev dijo: 
 
 - [x] T1 — S1/S2: cálculo al vuelo de general (data/application de chat) y eliminación de ruta/worker/registro del tick. Ruta: inline. Riesgo: items 1,3 (cambio de contrato de estado/filtros y eliminación de endpoint ops).
 - [x] T2 — S1/S3: docs/ops + scripts/tests de ops (7 ticks, 5 claves) y test de integración S5 reescrito para cierre al vuelo. Ruta: inline. Riesgo: item 3.
-- [ ] T3 — S3: verificación completa (`typecheck`, `lint`, `test:entrega`, `test:ops`, `test:cuenta`, `sdd:verify`), recibo y cierre. Ruta: inline. Riesgo: transversal.
+- [x] T3 — S3: verificación completa (`typecheck`, `lint`, `test:entrega`, `test:ops`, `test:cuenta`, `sdd:verify`), recibo y cierre. Ruta: inline. Riesgo: transversal. Evidencia: `npm run sdd:verify` completo en verde (25 gates exit 0) sobre el árbol `5373d7263edb2ddb8394609e7446b642e98b348a`; commit de unidad `b667b46` y merge en `main` `e863ed9`; verificación independiente PASS (bloqueante de atomicidad corregido y recheck acotado).
 
 ## Log
 
@@ -29,3 +29,5 @@ Aprobado por dev: 2026-12-21 sha256:4773e7faca54 (sellado por agente; dev dijo: 
 - L4 (2026-12-21): Verificador independiente señaló un bloqueante de atomicidad en `POST /api/chat/conversations`: `createRequest` corría sobre `getPool()` con auto-commit por sentencia. Se corrigió envolviendo la llamada en `withTransaction` en `src/app/api/chat/conversations/route.ts`, igual patrón que el POST de mensajes.
 - L5 (2026-12-21): Verificación observada: `npm run typecheck` OK; `npm run lint` 0 errores; `test:ops` 132 pass / 2 skip; `test:entrega` 133 pass; `test:cuenta` 108 pass; `test:chat` focalizado (s5-s7, admin-inbox, integration) 23 pass / 0 fail. Riesgo: item 3 por cambio de contrato de estado/filtros y eliminación de endpoint ops; verificación independiente ejecutada.
 - L6 (2026-12-21): Referencias cargadas: `.cursor/rules/constitution-codigo.mdc`, `.cursor/rules/constitution-fases.mdc`, `.cursor/skills/verificacion/SKILL.md`.
+- L7 (2026-12-21): Recibo SDD completo en verde (25 gates exit 0, `env -u NODE_ENV -u CLOUDINARY_CLOUD_NAME NEXT_PUBLIC_APP_URL=https://playnexstore.com PLAYNEX_TEST_DB=playnex_cierre_vuelo_test npm run sdd:verify`) sobre el árbol `5373d7263edb2ddb8394609e7446b642e98b348a`. La unidad supera la guía de 400 líneas (525: 264 adiciones, 292 eliminaciones) porque incluye el borrado de la ruta/worker del tick, la reescritura del test S5, docs/ops y el arreglo transaccional de `createRequest` como un solo comportamiento coherente; no se partió artificialmente.
+- L8 (2026-12-21, merge a main): feature integrada en `main` con `git merge --no-ff --no-commit feat/chat-cierre-general-al-vuelo` (commit de merge `e863ed9`); durante la verificación del merge el documento se mantuvo `Estado: abierta` y se cerró en este commit docs-only. `sdd:verify` completo en verde sobre el árbol del merge (25 gates exit 0).
