@@ -75,15 +75,26 @@ export function resolveCategoryImage(
 }
 
 /**
- * Portada del producto: primero `categories.image_url` de la categoría de portada;
- * si no existe, cae al fallback legado de `product_images` (`resolveCover`).
+ * Imagen principal del producto: primero su imagen propia (`product_images`, cover
+ * resuelta con `buildCoverUrl`); si no tiene o falta el cloud name, cae a la portada
+ * de categoría (`categories.image_url`); si ninguna sirve, placeholder.
  */
 export function resolveProductCover(
   row: ProductCoverRow,
   cloudName: string | undefined,
   fallbackSize: { width: number; height: number },
 ): ResolvedCover {
+  if (row.public_id) {
+    const ownUrl = buildCoverUrl(cloudName, row.public_id, row.version);
+    if (ownUrl) {
+      return {
+        src: ownUrl,
+        width: row.width ?? fallbackSize.width,
+        height: row.height ?? fallbackSize.height,
+      };
+    }
+  }
   const categoryCover = resolveCategoryImage(row.category_image_url, fallbackSize);
   if (categoryCover) return categoryCover;
-  return resolveCover(row, cloudName, fallbackSize);
+  return { ...COVER_PLACEHOLDER };
 }

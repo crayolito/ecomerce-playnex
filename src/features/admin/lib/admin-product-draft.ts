@@ -470,6 +470,7 @@ export function productRowFromCreatedData(
     variantCount: 0,
     stockAvailable: null,
     coverSrc: null,
+    productImageSrc: null,
     updatedAt: options.now ?? new Date().toISOString(),
   };
 }

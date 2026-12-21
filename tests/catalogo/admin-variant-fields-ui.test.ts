@@ -187,6 +187,7 @@ test("producto creado: la fila del servidor se mapea al DTO editable del drawer"
     variantCount: 0,
     stockAvailable: null,
     coverSrc: null,
+    productImageSrc: null,
     updatedAt: "2026-12-16T12:00:00.000Z",
   });
   assert.equal(productRowFromCreatedData({ id: 1 }, { categoryName: null }), null);

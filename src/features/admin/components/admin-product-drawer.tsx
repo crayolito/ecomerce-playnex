@@ -13,8 +13,15 @@ import {
   type FormEvent,
 } from "react";
 import { defaultTitleForCode } from "@/lib/errors/codes";
-import { PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "@/lib/html/constants";
-import { createProductAction, updateProductAction } from "../actions/product-actions";
+import { CLOUDINARY_IMAGE_MAX_BYTES, PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "@/lib/html/constants";
+import { buildCoverUrl } from "@/features/category-listing/lib/cover-url";
+import {
+  createProductAction,
+  importProductCoverFromUrlAction,
+  setProductCoverAction,
+  signProductCoverUploadAction,
+  updateProductAction,
+} from "../actions/product-actions";
 import type { CategoryOptionDTO, ProductRowDTO } from "../data/catalog-admin-ops";
 import { useUnsavedChangesGuard } from "../hooks/use-unsaved-changes-guard";
 import {
@@ -159,16 +166,41 @@ const FIELD_LABEL_CLASS = "block space-y-1.5 text-xs font-medium uppercase track
 const CHIP_CLASS =
   "inline-flex min-h-9 items-center gap-1.5 rounded-full border border-surface bg-bg py-1 pl-1.5 pr-2 text-xs font-medium text-text";
 
+const COVER_ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"] as const;
+const COVER_ACCEPT = "image/jpeg,image/png,image/webp,image/avif";
+
+function isPreviewableHttpsUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed === "" || /\s/.test(trimmed)) return false;
+  try {
+    return new URL(trimmed).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+type SignedCoverUpload = {
+  cloudName: string;
+  apiKey: string;
+  timestamp: number;
+  signature: string;
+  folder: string;
+  allowedFormats: string;
+  maxFileSize: number;
+};
+
 /**
  * AC-PROD-03/04/06 + S1..S4 — alta y edición de producto estilo Shopify:
- * multi-categoría con chips y portada derivada de la categoría elegida (sin subida
- * de portada de producto), tipo de entrega manual bloqueado tras crear, variantes con
+ * imagen propia del producto (subida a Cloudinary o URL https) separada de la
+ * portada de categoría, multi-categoría con chips y portada derivada de la
+ * categoría elegida, tipo de entrega manual bloqueado tras crear, variantes con
  * orden por arrastre/margen en vivo y campos del comprador a nivel producto.
  * Tras crear el producto queda en modo edición sobre la pestaña Variantes (0 variantes).
  */
 export function AdminProductEditor({
   row,
   categories,
+  cloudName = null,
   mode = "drawer",
   initialTab = "product",
   returnTo = "/admin/productos",
@@ -180,6 +212,7 @@ export function AdminProductEditor({
 }: {
   row: ProductRowDTO | null;
   categories: CategoryOptionDTO[];
+  cloudName?: string | null;
   mode?: "drawer" | "page";
   initialTab?: "product" | "variants";
   returnTo?: string;
@@ -207,6 +240,12 @@ export function AdminProductEditor({
   const [createdRow, setCreatedRow] = useState<ProductRowDTO | null>(null);
   const currentRow = row ?? createdRow;
   const [draft, setDraft] = useState<ProductDraft>(() => (row ? draftOf(row) : EMPTY_DRAFT));
+  const [pendingCoverPublicId, setPendingCoverPublicId] = useState("");
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
+  const [coverUrl, setCoverUrl] = useState("");
+  const [coverBusy, setCoverBusy] = useState(false);
+  const [coverError, setCoverError] = useState<string | null>(null);
+  const coverFileRef = useRef<HTMLInputElement>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"product" | "variants">(initialTab);
@@ -215,7 +254,7 @@ export function AdminProductEditor({
   const saveVariantsRef = useRef<(() => Promise<boolean>) | null>(null);
 
   const baseline = useMemo(() => (currentRow ? draftOf(currentRow) : EMPTY_DRAFT), [currentRow]);
-  const productDirty = !draftsEqual(draft, baseline);
+  const productDirty = !draftsEqual(draft, baseline) || pendingCoverPublicId.trim() !== "";
   const dirty = productDirty || variantsDirty;
   const baselineFieldsVisible = useMemo(
     () => buyerFieldsVisible(currentRow, baseline.manualFulfillmentType),
@@ -248,13 +287,25 @@ export function AdminProductEditor({
           payload[key] = value;
         }
       }
-      if (Object.keys(payload).length === 1) return true;
+      const publicId = pendingCoverPublicId.trim();
+      if (Object.keys(payload).length === 1 && publicId === "") return true;
 
-      const result = await updateProductAction(payload);
-      if (!result.ok) {
-        setFieldErrors(result.error.fields ?? {});
-        setError(errorLine(result.error));
-        return false;
+      if (Object.keys(payload).length > 1) {
+        const result = await updateProductAction(payload);
+        if (!result.ok) {
+          setFieldErrors(result.error.fields ?? {});
+          setError(errorLine(result.error));
+          return false;
+        }
+      }
+
+      if (publicId !== "") {
+        const coverResult = await setProductCoverAction({ productId: currentRow.id, publicId });
+        if (!coverResult.ok) {
+          setCoverError(errorLine(coverResult.error));
+          return false;
+        }
+        setPendingCoverPublicId("");
       }
       return true;
     }
@@ -286,6 +337,18 @@ export function AdminProductEditor({
       notifySaved("Producto creado");
       return true;
     }
+    const coverPublicIdForCreate = pendingCoverPublicId.trim();
+    if (coverPublicIdForCreate !== "") {
+      const coverResult = await setProductCoverAction({ productId: created.id, publicId: coverPublicIdForCreate });
+      if (!coverResult.ok) {
+        const withCover = { ...created, productImageSrc: coverPreviewUrl };
+        setCreatedRow(withCover);
+        setDraft(draftOf(withCover));
+        setCoverError(errorLine(coverResult.error));
+        return false;
+      }
+      setPendingCoverPublicId("");
+    }
     setCreatedRow(created);
     setDraft(draftOf(created));
     setTab("variants");
@@ -301,11 +364,13 @@ export function AdminProductEditor({
     baseline,
     baselineFieldsVisible,
     categories,
+    coverPreviewUrl,
     currentRow,
     draft,
     mode,
     notifySaved,
     onCreated,
+    pendingCoverPublicId,
     returnTo,
     router,
     showBuyerFields,
@@ -351,6 +416,123 @@ export function AdminProductEditor({
     });
   };
 
+  const saveCover = () => {
+    if (!currentRow) return;
+    const publicId = pendingCoverPublicId.trim();
+    if (publicId === "") {
+      setCoverError("Subí una imagen o importá una URL https primero.");
+      return;
+    }
+    setCoverError(null);
+    setError(null);
+    startTransition(async () => {
+      const result = await setProductCoverAction({ productId: currentRow.id, publicId });
+      if (!result.ok) {
+        setCoverError(errorLine(result.error));
+        return;
+      }
+      setPendingCoverPublicId("");
+      notifySaved("Imagen del producto guardada");
+    });
+  };
+
+  const onCoverFileSelected = async (file: File | null) => {
+    if (!file) return;
+    setCoverError(null);
+    if (!(COVER_ACCEPTED_TYPES as readonly string[]).includes(file.type)) {
+      setCoverError(`${defaultTitleForCode("IMAGE_TYPE_NOT_ALLOWED")} (jpg, png, webp o avif).`);
+      if (coverFileRef.current) coverFileRef.current.value = "";
+      return;
+    }
+    if (file.size > CLOUDINARY_IMAGE_MAX_BYTES) {
+      setCoverError(defaultTitleForCode("IMAGE_TOO_LARGE"));
+      if (coverFileRef.current) coverFileRef.current.value = "";
+      return;
+    }
+    setCoverBusy(true);
+    try {
+      const signedResult = await signProductCoverUploadAction({});
+      if (!signedResult.ok) {
+        if (signedResult.error.code === "IMAGE_UPLOAD_NOT_CONFIGURED") {
+          setCoverError("La subida de imágenes no está configurada. Podés importar una URL https.");
+        } else {
+          setCoverError(errorLine(signedResult.error));
+        }
+        return;
+      }
+      const signed = signedResult.data as SignedCoverUpload;
+      const body = new FormData();
+      body.set("file", file);
+      body.set("api_key", signed.apiKey);
+      body.set("timestamp", String(signed.timestamp));
+      body.set("signature", signed.signature);
+      body.set("folder", signed.folder);
+      body.set("allowed_formats", signed.allowedFormats);
+      body.set("max_file_size", String(signed.maxFileSize));
+
+      const response = await fetch(
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(signed.cloudName)}/image/upload`,
+        { method: "POST", body },
+      );
+      const payload: unknown = await response.json();
+      const record = typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>) : null;
+      const secureUrl = record?.secure_url;
+      const publicId = record?.public_id;
+      if (
+        !response.ok ||
+        typeof secureUrl !== "string" ||
+        !isPreviewableHttpsUrl(secureUrl) ||
+        typeof publicId !== "string" ||
+        publicId === ""
+      ) {
+        setCoverError("No se pudo subir la imagen del producto. Intentá de nuevo o importá una URL https.");
+        return;
+      }
+      setPendingCoverPublicId(publicId);
+      setCoverPreviewUrl(secureUrl);
+      setCoverUrl("");
+    } catch {
+      setCoverError("No se pudo subir la imagen del producto. Intentá de nuevo o importá una URL https.");
+    } finally {
+      setCoverBusy(false);
+      if (coverFileRef.current) coverFileRef.current.value = "";
+    }
+  };
+
+  const importCoverFromUrl = () => {
+    const trimmed = coverUrl.trim();
+    if (!isPreviewableHttpsUrl(trimmed)) {
+      setCoverError("Ingresá una URL https válida (sin espacios).");
+      return;
+    }
+    setCoverError(null);
+    setCoverBusy(true);
+    startTransition(async () => {
+      try {
+        const result = await importProductCoverFromUrlAction(
+          currentRow ? { url: trimmed, productId: currentRow.id } : { url: trimmed },
+        );
+        if (!result.ok) {
+          setCoverError(errorLine(result.error));
+          return;
+        }
+        const data = result.data as { publicId: string; secureUrl: string };
+        setCoverPreviewUrl(data.secureUrl);
+        setCoverUrl("");
+        if (currentRow) {
+          setPendingCoverPublicId("");
+          notifySaved("Imagen del producto importada");
+          return;
+        }
+        setPendingCoverPublicId(data.publicId);
+      } catch {
+        setCoverError("No se pudo importar la imagen desde la URL.");
+      } finally {
+        setCoverBusy(false);
+      }
+    });
+  };
+
   const fieldError = (key: string) => (fieldErrors[key] ?? [])[0];
   const categoryError = fieldError("categoryIds") ?? fieldError("coverCategoryId") ?? fieldError("categoryId");
 
@@ -373,6 +555,13 @@ export function AdminProductEditor({
   );
   const coverCategory = assignedCategories.find((item) => item.id === draft.coverCategoryId) ?? null;
   const coverImageUrl = coverCategory?.imageUrl ?? null;
+  const urlPreview = isPreviewableHttpsUrl(coverUrl) ? coverUrl.trim() : null;
+  const pendingCoverPreview =
+    coverPreviewUrl ??
+    (pendingCoverPublicId.trim() !== "" && cloudName
+      ? buildCoverUrl(cloudName, pendingCoverPublicId.trim(), null)
+      : null);
+  const productImagePreview = pendingCoverPreview ?? currentRow?.productImageSrc ?? null;
 
   const addCategory = (categoryId: string) => {
     if (categoryId === "") return;
@@ -522,14 +711,120 @@ export function AdminProductEditor({
             </div>
           </section>
 
+          <section className={CARD_CLASS} aria-labelledby={`${baseId}-product-image-title`}>
+            <div className="space-y-0.5">
+              <h3 id={`${baseId}-product-image-title`} className="text-base font-semibold text-text">
+                Imagen del producto
+              </h3>
+              <p className="text-xs leading-relaxed text-muted">
+                Es la imagen que ven los compradores en las tarjetas y en la página del producto; es distinta de la
+                portada de la categoría. Subí una imagen (JPG, PNG, WebP o AVIF, máx. 5 MB) o importá una URL https.
+                Se guarda en Cloudinary y no se borra la imagen anterior.
+              </p>
+            </div>
+            {coverError ? (
+              <p role="alert" className="text-sm text-danger">
+                {coverError}
+              </p>
+            ) : null}
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+              <div
+                data-testid="admin-product-image-preview"
+                className="flex aspect-[4/5] w-full max-w-40 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-surface bg-bg"
+              >
+                {productImagePreview ? (
+                  <Image
+                    src={productImagePreview}
+                    alt="Imagen del producto"
+                    width={160}
+                    height={200}
+                    unoptimized
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <p className="px-3 text-center text-xs leading-relaxed text-muted">Sin imagen del producto</p>
+                )}
+              </div>
+              <div className="flex-1 space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={coverFileRef}
+                    type="file"
+                    accept={COVER_ACCEPT}
+                    className="hidden"
+                    aria-label="Archivo de imagen del producto"
+                    disabled={pending || coverBusy}
+                    onChange={(event) => void onCoverFileSelected(event.target.files?.[0] ?? null)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => coverFileRef.current?.click()}
+                    className={ADMIN_SECONDARY_CTA_CLASS}
+                    disabled={pending || coverBusy}
+                  >
+                    {coverBusy ? "Procesando…" : "Subir imagen"}
+                  </button>
+                </div>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor={`${baseId}-cover-url`}
+                    className="text-xs font-medium uppercase tracking-wide text-muted"
+                  >
+                    URL https de la imagen
+                  </label>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      id={`${baseId}-cover-url`}
+                      type="url"
+                      value={coverUrl}
+                      onChange={(event) => {
+                        setCoverUrl(event.target.value);
+                        setCoverError(null);
+                      }}
+                      placeholder="https://…"
+                      className={ADMIN_INPUT_CLASS}
+                      disabled={pending || coverBusy}
+                    />
+                    <button
+                      type="button"
+                      onClick={importCoverFromUrl}
+                      className={ADMIN_SECONDARY_CTA_CLASS}
+                      disabled={pending || coverBusy || !isPreviewableHttpsUrl(coverUrl)}
+                    >
+                      Importar URL
+                    </button>
+                  </div>
+                  {urlPreview ? (
+                    <p className="text-xs text-muted" role="status">
+                      Vista previa de la URL https lista para importar.
+                    </p>
+                  ) : null}
+                </div>
+                {currentRow && pendingCoverPublicId.trim() !== "" ? (
+                  <button
+                    type="button"
+                    onClick={saveCover}
+                    className={ADMIN_SECONDARY_CTA_CLASS}
+                    disabled={pending || coverBusy}
+                  >
+                    Guardar imagen
+                  </button>
+                ) : null}
+                {cloudName === null && pendingCoverPublicId.trim() !== "" ? (
+                  <p className="text-xs text-muted">Sin CLOUDINARY_CLOUD_NAME no hay vista previa desde el public_id.</p>
+                ) : null}
+              </div>
+            </div>
+          </section>
+
           <section className={CARD_CLASS} aria-labelledby={`${baseId}-categories-title`}>
             <div className="space-y-0.5">
               <h3 id={`${baseId}-categories-title`} className="text-base font-semibold text-text">
                 Categorías y portada
               </h3>
               <p className="text-xs leading-relaxed text-muted">
-                Un producto puede estar en varias categorías. La portada se toma de la imagen de una de las
-                categorías asignadas.
+                Un producto puede estar en varias categorías. La portada es la imagen de la categoría de portada,
+                distinta de la imagen propia del producto.
               </p>
             </div>
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_14rem]">
@@ -649,14 +944,14 @@ export function AdminProductEditor({
                 <span className="text-xs font-medium uppercase tracking-wide text-muted">Vista previa de portada</span>
                 <div
                   data-testid="admin-product-cover-preview"
-                  className="flex aspect-square w-full max-w-56 items-center justify-center overflow-hidden rounded-xl border border-surface bg-bg"
+                  className="flex aspect-[4/5] w-full max-w-56 items-center justify-center overflow-hidden rounded-xl border border-surface bg-bg"
                 >
                   {coverImageUrl ? (
                     <Image
                       src={coverImageUrl}
                       alt="Portada del producto"
                       width={224}
-                      height={224}
+                      height={280}
                       unoptimized
                       className="h-full w-full object-cover"
                     />
