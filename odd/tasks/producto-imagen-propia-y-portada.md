@@ -3,7 +3,7 @@
 Objetivo: cada producto creado por el admin tiene su propia imagen (subida a Cloudinary o importada desde URL https, con vista previa), visible en el admin y en el storefront (tarjetas y PDP), separada de la portada de categoría; la vista previa de portada del admin pasa a vertical 4:5. Branch: `feat/producto-imagen-propia-y-portada`. Delivery: `ask-on-risk`. Runner: `npm run typecheck`, `npm run lint`, `npm run test:admin-suite`, `npm run test:catalogo`, `npm run test:storefront`, `npm run test:unit`.
 
 Paths: src/features/admin/**, src/features/category-listing/**, src/features/product-detail/**, src/features/shop-home/**, src/features/checkout/**, src/app/(admin)/admin/productos/**, tests/admin/**, tests/catalogo/**, tests/storefront/**, tests/checkout/**, odd/tasks/producto-imagen-propia-y-portada.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-21 sha256:e9d9b3a22850 (sellado por agente; dev dijo: "1. cada produco creado por el admin se debe subir la imagen del produco no la veo para nad ni a nivel admn ni a lo que era el comprador otra cosa arregal lo de la prota es una cosa la iimgen del produco es otra quedo claro ? dale acorreglolo por favo")
 
@@ -63,3 +63,5 @@ test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run 
 escrito /root/proyectos/ecommerce/.sdd/receipt.json
 ==================
 ```
+
+- L6 (2026-12-21, merge a main): merge integrado en `main` con `git merge --no-ff --no-commit` (commit de merge `7cc8d09`); durante la verificación del merge el documento se mantuvo `Estado: abierta` para el gate de pre-commit y se volvió a `cerrada` en este commit docs-only. `npm run sdd:verify` completo en verde sobre el árbol del merge (BD de test aislada `playnex_merge1_test`, `NEXT_PUBLIC_APP_URL=https://playnexstore.com`).
