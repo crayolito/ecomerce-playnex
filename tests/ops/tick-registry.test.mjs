@@ -41,7 +41,6 @@ const reserved = TICK_REGISTRY.filter((tick) => tick.status === "reserved");
 const byId = Object.fromEntries(active.map((tick) => [tick.id, tick]));
 
 const EXPECTED_IDS = [
-  "chat-auto-close-tick",
   "email-tick",
   "fraud-tick",
   "fulfillment-tick",
@@ -51,8 +50,8 @@ const EXPECTED_IDS = [
   "provider-tick",
 ];
 
-// IM-1 — ocho activos completos; batchLimit vacío sólo con batchMode.
-test("IM-1: ocho ticks active, con todos los campos poblados", () => {
+// IM-1 — siete activos completos; batchLimit vacío sólo con batchMode.
+test("IM-1: siete ticks active, con todos los campos poblados", () => {
   assert.deepEqual(active.map((tick) => tick.id).sort(), [...EXPECTED_IDS].sort());
   const required = [
     "status", "id", "title", "owner", "route", "method", "auth", "cadence",
@@ -94,20 +93,19 @@ test("IM-3: method/auth/onOverlap son los literales del contrato", () => {
   assert.equal(byId["provider-tick"].onOverlap, "200:skipped-locked");
 });
 
-// IM-4 — lock advisory en los 8: 6 fijos + 2 por proveedor.
-test("IM-4: advisory lock en los 8 (6 fixed + 2 per-provider) y claves únicas", () => {
+// IM-4 — lock advisory en los 7: 5 fijos + 2 por proveedor.
+test("IM-4: advisory lock en los 7 (5 fixed + 2 per-provider) y claves únicas", () => {
   for (const tick of active) assert.equal(tick.overlap.mode, "advisory-lock");
   const fixed = active.filter((tick) => tick.overlap.scope === "fixed");
   const perProvider = active.filter((tick) => tick.overlap.scope === "per-provider");
-  assert.equal(fixed.length, 6);
+  assert.equal(fixed.length, 5);
   assert.equal(perProvider.map((tick) => tick.id).sort().join(","), "provider-sync,provider-tick");
   const keys = fixed.map((tick) => tick.overlap.key);
-  assert.equal(new Set(keys).size, 6, "las 6 claves fijas deben ser únicas");
+  assert.equal(new Set(keys).size, 5, "las 5 claves fijas deben ser únicas");
   for (const key of keys) assert.ok(key >= 4240001 && key <= 4249999, `clave fuera del namespace: ${key}`);
   assert.deepEqual(
     fixed.map((tick) => [tick.id, tick.overlap.key]),
     [
-      ["chat-auto-close-tick", 4249501],
       ["email-tick", 4247001],
       ["fraud-tick", 4242001],
       ["fulfillment-tick", 4245001],
@@ -127,9 +125,6 @@ test("IM-4: advisory lock en los 8 (6 fixed + 2 per-provider) y claves únicas",
 // IM-5 — el lote coincide con la constante del worker.
 test("IM-5: batchLimit coincide con las constantes del código", () => {
   const constants = {
-    "chat-auto-close-tick": [
-      ["chat.general_auto_close", readNumberConst("src/features/chat/application/chat-auto-close.ts", "CHAT_AUTO_CLOSE_BATCH_LIMIT")],
-    ],
     "email-tick": [
       ["refund_state", readNumberConst("src/features/checkout/lib/email/refund-state-email.ts", "REFUND_EMAIL_TICK_LIMIT")],
       ["pedido.manual_pendiente", readNumberConst("src/features/checkout/lib/email/order-email.ts", "ORDER_EMAIL_TICK_LIMIT")],

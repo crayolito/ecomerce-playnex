@@ -57,9 +57,9 @@ const registry = await loadRegistry();
 const active = registry.filter((tick) => tick.status === "active");
 
 if (CHECK) {
-  // Contrato del plan: 8 activos, cadencia derivable y ruta propia por tick.
+  // Contrato del plan: 7 activos, cadencia derivable y ruta propia por tick.
   const problems = [];
-  if (active.length !== 8) problems.push(`esperaba 8 ticks active, hay ${active.length}`);
+  if (active.length !== 7) problems.push(`esperaba 7 ticks active, hay ${active.length}`);
   if (registry.some((tick) => tick.status === "reserved")) problems.push("reserved no vacío");
   for (const tick of active) {
     if (!tick.route.startsWith("/api/")) problems.push(`${tick.id}: ruta fuera de /api`);

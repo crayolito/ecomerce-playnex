@@ -65,9 +65,21 @@ type RawRow = {
   client_email: string | null;
 };
 
+/**
+ * Auto-cierre 24 h de `general` calculado al vuelo (S5): una general abierta
+ * cuya última actividad (`COALESCE(last_message_at, created_at)`) quedó antes
+ * de `now() - 24 h` se lee como cerrada por sistema, sin tick ni job.
+ */
+const GENERAL_STALE_SQL = `c.topic = 'general' AND COALESCE(c.last_message_at, c.created_at) < now() - interval '24 hours'`;
+const EFFECTIVE_STATUS_SQL = `CASE WHEN c.status = 'open' AND ${GENERAL_STALE_SQL} THEN 'closed' ELSE c.status END`;
+const EFFECTIVE_CLOSED_AT_SQL = `CASE WHEN c.status = 'open' AND ${GENERAL_STALE_SQL} THEN COALESCE(c.last_message_at, c.created_at) + interval '24 hours' ELSE c.closed_at END`;
+const EFFECTIVE_CLOSED_BY_TYPE_SQL = `CASE WHEN c.status = 'open' AND ${GENERAL_STALE_SQL} THEN 'system' ELSE c.closed_by_type END`;
+const EFFECTIVE_CLOSED_BY_EMAIL_SQL = `CASE WHEN c.status = 'open' AND ${GENERAL_STALE_SQL} THEN NULL ELSE ccl.email::text END`;
+
 const SELECT_CONVERSATION = `SELECT c.id, c.user_id, c.guest_email::text AS guest_email, c.order_id,
-       c.order_item_id, c.topic, c.status, c.note, c.access_token_hash,
-       c.closed_at, c.closed_by_type, ccl.email::text AS closed_by_email,
+       c.order_item_id, c.topic, ${EFFECTIVE_STATUS_SQL} AS status, c.note, c.access_token_hash,
+       ${EFFECTIVE_CLOSED_AT_SQL} AS closed_at, ${EFFECTIVE_CLOSED_BY_TYPE_SQL} AS closed_by_type,
+       ${EFFECTIVE_CLOSED_BY_EMAIL_SQL} AS closed_by_email,
        COALESCE(u.anonymized_at IS NOT NULL, false) AS client_anonymized,
        COALESCE(ccl.anonymized_at IS NOT NULL, false) AS closed_by_anonymized,
        c.last_message_at, c.created_at,
@@ -193,6 +205,7 @@ export async function findOpenGeneralByUser(
   const result = await db.query<RawRow>(
     `${SELECT_CONVERSATION}
      WHERE c.user_id = $1 AND c.topic = 'general' AND c.status = 'open'
+       AND COALESCE(c.last_message_at, c.created_at) >= now() - interval '24 hours'
      ORDER BY c.created_at DESC LIMIT 1`,
     [userId],
   );
@@ -284,7 +297,7 @@ function buildAdminFilter(filters: AdminConversationFilters = {}): AdminFilterSq
 
   if (filters.status) {
     params.push(filters.status);
-    clauses.push(`c.status = $${params.length}`);
+    clauses.push(`(${EFFECTIVE_STATUS_SQL}) = $${params.length}`);
   }
   if (filters.topic) {
     params.push(filters.topic);
@@ -453,48 +466,25 @@ export async function closeOpenByConversation(
   return result.rows.map((row) => row.id);
 }
 
-export type AutoClosedConversationRow = {
-  id: string;
-  userId: string | null;
-  guestEmail: string | null;
-};
-
 /**
- * Auto-cierre 24 h de `general` (S5), en un solo UPDATE acotado.
- * Mismo predicado que documenta `docs/ops/ticks.md`:
- * `COALESCE(last_message_at, created_at) < now() - interval '24 hours'`.
+ * Persiste el cierre de las generales vencidas del usuario (S5) antes de crear
+ * una nueva: libera `uq_conversations_one_open_general_user` sin tick ni lote.
  */
-export async function closeStaleGeneralConversations(
+export async function closeStaleGeneralByUser(
   db: Queryable,
-  input: { limit: number },
-): Promise<AutoClosedConversationRow[]> {
-  const result = await db.query<{
-    id: string;
-    user_id: string | null;
-    guest_email: string | null;
-  }>(
-    `WITH stale AS (
-       SELECT id
-       FROM conversations
-       WHERE topic = 'general' AND status = 'open'
-         AND COALESCE(last_message_at, created_at) < now() - interval '24 hours'
-       ORDER BY COALESCE(last_message_at, created_at) ASC, id ASC
-       LIMIT $1
-       FOR UPDATE SKIP LOCKED
-     )
-     UPDATE conversations c
-     SET status = 'closed', closed_at = now(), closed_by = NULL,
-         closed_by_type = 'system', updated_at = now()
-     FROM stale
-     WHERE c.id = stale.id
-     RETURNING c.id, c.user_id, c.guest_email::text AS guest_email`,
-    [input.limit],
+  userId: string,
+): Promise<{ id: string }[]> {
+  const result = await db.query<{ id: string }>(
+    `UPDATE conversations
+     SET status = 'closed',
+         closed_at = COALESCE(last_message_at, created_at) + interval '24 hours',
+         closed_by = NULL, closed_by_type = 'system', updated_at = now()
+     WHERE user_id = $1 AND topic = 'general' AND status = 'open'
+       AND COALESCE(last_message_at, created_at) < now() - interval '24 hours'
+     RETURNING id`,
+    [userId],
   );
-  return result.rows.map((row) => ({
-    id: row.id,
-    userId: row.user_id,
-    guestEmail: row.guest_email,
-  }));
+  return result.rows;
 }
 
 export async function countAwaitingManualByOrder(

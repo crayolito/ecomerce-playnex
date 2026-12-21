@@ -1,6 +1,6 @@
 /**
  * S5/S6/S7 — chat: hilo manual_request por pedido, imágenes adjuntas,
- * borrador/entrega manual y auto-cierre 24 h con tick registrado.
+ * borrador/entrega manual y auto-cierre 24 h de general calculado al vuelo.
  */
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -16,10 +16,14 @@ import {
 import { BusinessError } from "../../src/lib/errors/problem.ts";
 import { generateOpaqueToken } from "../../src/lib/tokens/opaque-token.ts";
 import { createRequest } from "../../src/features/chat/application/create-request.ts";
-import { getRequest } from "../../src/features/chat/application/list-requests.ts";
+import {
+  getRequest,
+  listAdminRequestsPage,
+} from "../../src/features/chat/application/list-requests.ts";
 import { closeRequest } from "../../src/features/chat/application/close-request.ts";
 import { closeOnResolve } from "../../src/features/chat/application/close-on-resolve.ts";
 import {
+  getAdminConversation,
   listMessagesForConversation,
   sendMessage,
 } from "../../src/features/chat/application/messages.ts";
@@ -38,7 +42,6 @@ import {
   normalizeCodePool,
   deliveryFieldsToRows,
 } from "../../src/features/chat/domain/delivery.ts";
-import { runChatAutoCloseTick } from "../../src/features/chat/application/chat-auto-close.ts";
 import { openContent } from "../../src/features/entrega/infra/keyring.ts";
 import type { ChatViewer } from "../../src/features/chat/domain/types.ts";
 import {
@@ -874,13 +877,19 @@ test("S7: no-admin no completa entregas ajenas ni de otro pedido", { skip: !hasD
   });
 });
 
-test("S5: auto-cierre 24 h de general (predicado, audit y lote) en BD real", { skip: !hasDb }, async () => {
+test("S5: auto-cierre 24 h de general calculado al vuelo (lectura, envío, cierre y nueva solicitud)", { skip: !hasDb }, async () => {
   const p = await pool();
   const client = await p.connect();
   const email = `auto-close-${randomUUID()}@test.local`;
   const createdIds: string[] = [];
+  const createdUserIds: string[] = [];
   const issueOrderId = randomUUID();
   try {
+    const adminId = await seedUser(client, "admin");
+    const userId = await seedUser(client);
+    createdUserIds.push(adminId, userId);
+    const adminViewer: ChatViewer = { kind: "user", userId: adminId, role: "admin" };
+
     await client.query(
       `INSERT INTO orders
          (id, guest_email, buyer_type, access_token_hash, status, price_audience, fx_rate_to_bob, subtotal, total, paid_at)
@@ -903,44 +912,137 @@ test("S5: auto-cierre 24 h de general (predicado, audit y lote) en BD real", { s
       [stale, email, recent, oldIssue, oldClosed, noActivityStale, issueOrderId],
     );
     createdIds.push(stale, recent, oldIssue, oldClosed, noActivityStale);
-    // Guard extra: sólo debe cerrar las dos general abiertas inactivas >24h.
-    // Aseguramos que no haya otras filas del test con el mismo email (no las hay).
-    const result = await runChatAutoCloseTick({
-      db: client,
-      correlationId: randomUUID(),
+
+    // Lectura al vuelo: general vencida = cerrada por sistema; el resto intacto.
+    const staleDto = await getRequest(client, { conversationId: stale, viewer: adminViewer });
+    assert.equal(staleDto.status, "closed");
+    assert.equal(staleDto.canClose, false);
+    assert.equal(staleDto.closeBlockedReason, "closed");
+    const expectedClosedAt = await client.query<{ closed_at: Date }>(
+      `SELECT last_message_at + interval '24 hours' AS closed_at
+         FROM conversations WHERE id = $1`,
+      [stale],
+    );
+    assert.equal(staleDto.closedAt, expectedClosedAt.rows[0]?.closed_at.toISOString());
+    const staleAdmin = await getAdminConversation(client, {
+      conversationId: stale,
+      viewer: adminViewer,
     });
-    assert.ok(result.closed >= 2);
+    assert.equal(staleAdmin.status, "closed");
+    assert.equal(staleAdmin.closedByType, "system");
+    assert.equal(staleAdmin.closedByEmail, null);
 
-    const rows = await client.query<{ id: string; status: string; closed_by_type: string | null }>(
-      `SELECT id, status, closed_by_type FROM conversations WHERE id = ANY($1::uuid[])`,
-      [createdIds],
-    );
-    const byId = new Map(rows.rows.map((row) => [row.id, row]));
-    assert.equal(byId.get(stale)?.status, "closed");
-    assert.equal(byId.get(stale)?.closed_by_type, "system");
-    assert.equal(byId.get(noActivityStale)?.status, "closed");
-    assert.equal(byId.get(recent)?.status, "open");
-    assert.equal(byId.get(oldIssue)?.status, "open");
-    assert.equal(byId.get(oldClosed)?.status, "closed");
+    const noActivityDto = await getRequest(client, {
+      conversationId: noActivityStale,
+      viewer: adminViewer,
+    });
+    assert.equal(noActivityDto.status, "closed");
+    assert.ok(noActivityDto.closedAt);
+    const recentDto = await getRequest(client, { conversationId: recent, viewer: adminViewer });
+    assert.equal(recentDto.status, "open");
+    assert.equal(recentDto.canClose, true);
+    const oldIssueDto = await getRequest(client, { conversationId: oldIssue, viewer: adminViewer });
+    assert.equal(oldIssueDto.status, "open");
+    const oldClosedDto = await getRequest(client, {
+      conversationId: oldClosed,
+      viewer: adminViewer,
+    });
+    assert.equal(oldClosedDto.status, "closed");
 
-    const audits = await client.query<{ entity_id: string; after: { reason?: string } }>(
-      `SELECT entity_id, after FROM audit_log
-        WHERE action = 'chat.conversation_closed' AND entity_id = ANY($1::text[])`,
-      [createdIds],
+    // Filtro y total admin usan el estado efectivo.
+    const adminOpen = await listAdminRequestsPage(client, {
+      viewer: adminViewer,
+      limit: 50,
+      filters: { status: "open", topic: "general", q: email },
+    });
+    assert.deepEqual(adminOpen.items.map((item) => item.id), [recent]);
+    assert.equal(adminOpen.total, 1);
+    const adminClosed = await listAdminRequestsPage(client, {
+      viewer: adminViewer,
+      limit: 50,
+      filters: { status: "closed", topic: "general", q: email },
+    });
+    assert.deepEqual(
+      adminClosed.items.map((item) => item.id).sort(),
+      [stale, oldClosed, noActivityStale].sort(),
     );
-    const audited = new Map(audits.rows.map((row) => [row.entity_id, row.after]));
-    assert.equal(audited.has(stale), true);
-    assert.equal(audited.has(noActivityStale), true);
-    assert.equal(audited.has(recent), false);
-    assert.equal(audited.has(oldIssue), false);
-    assert.equal(audited.get(stale)?.reason ?? (audited.get(stale) as Record<string, unknown>).via, "auto_close_24h");
+    assert.equal(adminClosed.total, 3);
+
+    // Enviar a una general vencida ⇒ cerrada (sin insertar mensajes).
+    await assert.rejects(
+      sendMessage(client, {
+        conversationId: stale,
+        viewer: adminViewer,
+        body: "mensaje tardío",
+      }),
+      isCode("CHAT_CONVERSATION_CLOSED"),
+    );
+    const staleMessages = await client.query<{ total: string }>(
+      `SELECT count(*)::text AS total FROM messages WHERE conversation_id = $1`,
+      [stale],
+    );
+    assert.equal(Number(staleMessages.rows[0]?.total ?? -1), 0);
+
+    // Cierre manual sobre una general vencida: idempotente, no sobrescribe trazado.
+    const closedResult = await closeRequest(client, {
+      conversationId: stale,
+      viewer: adminViewer,
+    });
+    assert.deepEqual(closedResult, { id: stale, status: "closed" });
+    const staleRaw = await client.query<{ status: string; closed_by_type: string | null }>(
+      `SELECT status, closed_by_type FROM conversations WHERE id = $1`,
+      [stale],
+    );
+    assert.equal(staleRaw.rows[0]?.status, "open");
+    assert.equal(staleRaw.rows[0]?.closed_by_type, null);
+
+    // Nueva consulta general del usuario: cierra la vencida en BD, audita y crea otra abierta.
+    const staleUserConv = randomUUID();
+    await client.query(
+      `INSERT INTO conversations (id, user_id, topic, status, last_message_at, created_at)
+       VALUES ($1, $2, 'general', 'open', now() - interval '25 hours', now() - interval '30 hours')`,
+      [staleUserConv, userId],
+    );
+    createdIds.push(staleUserConv);
+    const created = await createRequest(client, {
+      topic: "general",
+      viewer: { kind: "user", userId, role: "customer" },
+    });
+    createdIds.push(created.request.id);
+    assert.notEqual(created.request.id, staleUserConv);
+    assert.equal(created.request.status, "open");
+
+    const persisted = await client.query<{
+      status: string;
+      closed_by_type: string | null;
+      closed_at_matches: boolean;
+    }>(
+      `SELECT status, closed_by_type,
+              closed_at = last_message_at + interval '24 hours' AS closed_at_matches
+         FROM conversations WHERE id = $1`,
+      [staleUserConv],
+    );
+    assert.equal(persisted.rows[0]?.status, "closed");
+    assert.equal(persisted.rows[0]?.closed_by_type, "system");
+    assert.equal(persisted.rows[0]?.closed_at_matches, true);
+
+    const audits = await client.query<{ after: { reason?: string; via?: string } }>(
+      `SELECT after FROM audit_log
+        WHERE action = 'chat.conversation_closed' AND entity_id = $1`,
+      [staleUserConv],
+    );
+    assert.equal(audits.rows.length, 1);
+    assert.equal(audits.rows[0]?.after.reason, "auto_close_24h");
+    assert.equal(audits.rows[0]?.after.via, "system");
   } finally {
-    // Cleanup fuera de transacción para no dejar residuos del tick.
+    // audit_log es append-only: las filas de auditoría quedan.
     if (createdIds.length > 0) {
-      // audit_log es append-only: las filas de auditoría del tick quedan.
       await p.query(`DELETE FROM conversations WHERE id = ANY($1::uuid[])`, [createdIds]).catch(() => {});
     }
     await p.query(`DELETE FROM orders WHERE id = $1`, [issueOrderId]).catch(() => {});
+    if (createdUserIds.length > 0) {
+      await p.query(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [createdUserIds]).catch(() => {});
+    }
     client.release();
   }
 });

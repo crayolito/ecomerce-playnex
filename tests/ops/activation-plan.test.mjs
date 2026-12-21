@@ -21,10 +21,10 @@ function run(args) {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
-test("AC-OPS18/19: --check verde con los 8 ticks del registro", () => {
+test("AC-OPS18/19: --check verde con los 7 ticks del registro", () => {
   const result = run(["--check"]);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /8 ticks active/);
+  assert.match(result.stdout, /7 ticks active/);
 });
 
 test("AC-OPS18: sin --providers ni --purge-time no inventa jobs", () => {

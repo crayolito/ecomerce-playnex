@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getPool } from "../../../../lib/db/pool";
+import { withTransaction } from "../../../../lib/db/with-transaction";
 import {
   CHAT_ORDER_ACCESS_DENIED,
   VALIDATION_FAILED,
@@ -106,13 +107,15 @@ export async function POST(req: Request): Promise<Response> {
         ? { kind: "guest", orderToken: parsed.data.orderToken }
         : { kind: "none" };
 
-    const data = await createRequest(getPool(), {
-      topic: parsed.data.topic,
-      note: parsed.data.note,
-      orderId: parsed.data.orderId ?? null,
-      orderItemId: parsed.data.orderItemId ?? null,
-      viewer,
-    });
+    const data = await withTransaction((client) =>
+      createRequest(client, {
+        topic: parsed.data.topic,
+        note: parsed.data.note,
+        orderId: parsed.data.orderId ?? null,
+        orderItemId: parsed.data.orderItemId ?? null,
+        viewer,
+      }),
+    );
     return withRequestCorrelation(
       Response.json({ data }, { status: 201, headers: NO_STORE }),
       req,

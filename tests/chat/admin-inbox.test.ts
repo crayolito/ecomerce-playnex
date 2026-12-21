@@ -73,8 +73,8 @@ async function seedGuestConversation(
   const id = randomUUID();
   await c.query(
     `INSERT INTO conversations
-       (id, guest_email, topic, status, note, created_at, closed_at, closed_by, closed_by_type)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+       (id, guest_email, topic, status, note, created_at, last_message_at, closed_at, closed_by, closed_by_type)
+     VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $4 = 'open' THEN now() ELSE NULL END, $7, $8, $9)`,
     [
       id,
       input.guestEmail,
@@ -101,8 +101,8 @@ async function seedUserConversation(
 ): Promise<string> {
   const id = randomUUID();
   await c.query(
-    `INSERT INTO conversations (id, user_id, topic, status, created_at)
-     VALUES ($1, $2, $3, $4, $5)`,
+    `INSERT INTO conversations (id, user_id, topic, status, created_at, last_message_at)
+     VALUES ($1, $2, $3, $4, $5, CASE WHEN $4 = 'open' THEN now() ELSE NULL END)`,
     [
       id,
       input.userId,

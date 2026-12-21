@@ -11,7 +11,6 @@
 ## Bloque de config (verbatim del registro)
 
 ```jsonl
-{"id":"chat-auto-close-tick","method":"POST","route":"/api/internal/jobs/chat-auto-close-tick","auth":"bearer:cron_secret","cadence":{"minutes":60,"status":"dev-approved"},"timeoutSeconds":30,"failurePolicy":{"ok":[200],"retry":"next-cadence","noRetryOn":[401,403],"alertAfterMisses":2},"onOverlap":"200:skipped-locked"}
 {"id":"email-tick","method":"POST","route":"/api/internal/jobs/email-tick","auth":"bearer:cron_secret","cadence":{"minutes":15,"status":"dev-approved"},"timeoutSeconds":30,"failurePolicy":{"ok":[200],"retry":"next-cadence","noRetryOn":[401,403],"alertAfterMisses":2},"onOverlap":"200:skipped-locked"}
 {"id":"fraud-tick","method":"POST","route":"/api/internal/jobs/fraud-tick","auth":"bearer:cron_secret","cadence":{"minutes":2,"status":"dev-approved"},"timeoutSeconds":30,"failurePolicy":{"ok":[200],"retry":"next-cadence","noRetryOn":[401,403],"alertAfterMisses":2},"onOverlap":"200:skipped-locked"}
 {"id":"fulfillment-tick","method":"POST","route":"/api/internal/jobs/fulfillment-tick","auth":"bearer:cron_secret","cadence":{"minutes":2,"status":"dev-approved"},"timeoutSeconds":30,"failurePolicy":{"ok":[200],"retry":"next-cadence","noRetryOn":[401,403],"alertAfterMisses":2},"onOverlap":"200:skipped-locked"}
@@ -25,11 +24,11 @@
 
 | # | Requisito | Valor concreto (del registro) |
 |---|---|---|
-| R1 | `POST` a la URL exacta del registro, sobre red interna si el scheduler corre en el mismo host | 8 rutas del bloque; destino interno `http://127.0.0.1:3000` (D-8, loopback dentro del contenedor) |
+| R1 | `POST` a la URL exacta del registro, sobre red interna si el scheduler corre en el mismo host | 7 rutas del bloque; destino interno `http://127.0.0.1:3000` (D-8, loopback dentro del contenedor) |
 | R2 | `Authorization: Bearer <CRON_SECRET>`; el secreto vive **sólo** en el almacén del scheduler | `auth:"bearer:cron_secret"`; el registro guarda el esquema, jamás el valor. El comando del job hereda el env del contenedor |
-| R3 | Cadencia = `cadence.minutes`, por tick, con **horarios escalonados** (no todos en `:00`) | chat-auto-close 60 · email 15 · fraud 2 · fulfillment 2 · pagos 5 · purge 1440 · provider-sync 15 · provider-tick 1; offsets 0/15/30/45 s (D-7) |
-| R4 | Timeout por request = `timeoutSeconds` (≤ 30 s) | 30 s en los 8; el presupuesto interno corta antes (25 s en fulfillment, provider-sync y provider-tick) |
-| R5 | **No solapar**: la garantía es del servidor | advisory lock por tick (6 claves fijas) o por proveedor (`hashtext`); la segunda corrida es `200 {skipped}` sin efectos |
+| R3 | Cadencia = `cadence.minutes`, por tick, con **horarios escalonados** (no todos en `:00`) | email 15 · fraud 2 · fulfillment 2 · pagos 5 · purge 1440 · provider-sync 15 · provider-tick 1; offsets 0/15/30/45 s (D-7) |
+| R4 | Timeout por request = `timeoutSeconds` (≤ 30 s) | 30 s en los 7; el presupuesto interno corta antes (25 s en fulfillment, provider-sync y provider-tick) |
+| R5 | **No solapar**: la garantía es del servidor | advisory lock por tick (5 claves fijas) o por proveedor (`hashtext`); la segunda corrida es `200 {skipped}` sin efectos |
 | R6 | **Reintento** en la cadencia siguiente, nunca inmediato; nunca reintentar `401/403` | `failurePolicy: {ok:[200], retry:"next-cadence", noRetryOn:[401,403]}` |
 | R7 | **Alerta** si no hay corrida OK en `2 × cadencia` (canal: monitor externo, D-4) | `maxSilenceMinutes = 2 × cadence`; consultas en `docs/ops/heartbeat.md` |
 | R8 | La config se **deriva** del registro; divergencia = drift en el repo | `node scripts/ops-tick-config.mjs --check` (en `npm run test:ops`) |
@@ -94,4 +93,4 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "authorization: Bearer $CRON
   'http://127.0.0.1:3000/api/internal/jobs/provider-sync?provider=no_existe'                                     # 422
 ```
 
-Sin `CRON_SECRET` en el servidor las 8 responden `503 INTERNAL_TICK_NOT_CONFIGURED`.
+Sin `CRON_SECRET` en el servidor las 7 responden `503 INTERNAL_TICK_NOT_CONFIGURED`.
