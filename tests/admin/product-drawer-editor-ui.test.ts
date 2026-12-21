@@ -72,7 +72,7 @@ test("S1: combobox buscable de categorías con listbox scroll limitado y Sin cat
   assert.match(PAGE, /categories=\{categories\.ok \? categories\.data : \[\]\}/);
 });
 
-test("S1: multi-categoría con chips y portada derivada de la categoría (sin subida de portada)", () => {
+test("S1: multi-categoría con chips, portada de categoría vertical 4:5 e imagen propia del producto (subida/URL)", () => {
   assert.match(DRAWER, /categoryIds: string\[\]/);
   assert.match(DRAWER, /coverCategoryId: string/);
   assert.match(DRAWER, /\[\.\.\.row\.categoryIds\]/);
@@ -92,18 +92,29 @@ test("S1: multi-categoría con chips y portada derivada de la categoría (sin su
   assert.match(DRAWER, /prev\.coverCategoryId === categoryId \? \(nextIds\[0\] \?\? ""\)/);
   assert.match(DRAWER, /inputSchema: keepInputSchema \? normalizedInputSchema\(draft\.inputSchema\) : \[\]/);
 
-  // La sección de portada de producto (subida/URL/imágenes de proveedor) ya no existe.
-  assert.doesNotMatch(DRAWER, /type="file"/);
-  assert.doesNotMatch(DRAWER, /type="url"/);
-  assert.doesNotMatch(DRAWER, /Subir imagen/);
-  assert.doesNotMatch(DRAWER, /Importar URL/);
-  assert.doesNotMatch(DRAWER, /setProductCoverAction/);
-  assert.doesNotMatch(DRAWER, /signProductCoverUploadAction/);
-  assert.doesNotMatch(DRAWER, /importProductCoverFromUrlAction/);
+  // La portada de categoría y la imagen propia del producto son secciones distintas; la vista previa es vertical 4:5.
+  assert.match(DRAWER, /aspect-\[4\/5\]/);
+  assert.doesNotMatch(DRAWER, /aspect-square/);
+  assert.match(DRAWER, /Imagen del producto/);
+  assert.match(DRAWER, /data-testid="admin-product-image-preview"/);
+  assert.match(DRAWER, /alt="Imagen del producto"/);
+  assert.match(DRAWER, /productImageSrc/);
+  assert.match(DRAWER, /pendingCoverPublicId/);
+  assert.match(DRAWER, /type="file"/);
+  assert.match(DRAWER, /type="url"/);
+  assert.match(DRAWER, /Subir imagen/);
+  assert.match(DRAWER, /Importar URL/);
+  assert.match(DRAWER, /Guardar imagen/);
+  assert.match(DRAWER, /setProductCoverAction/);
+  assert.match(DRAWER, /signProductCoverUploadAction/);
+  assert.match(DRAWER, /importProductCoverFromUrlAction/);
+  assert.match(DRAWER, /cloudName/);
+  assert.match(DRAWER, /CLOUDINARY_IMAGE_MAX_BYTES/);
+
+  // Las imágenes de proveedor siguen fuera de la UI.
   assert.doesNotMatch(DRAWER, /listProductProviderImagesAction/);
   assert.doesNotMatch(DRAWER, /selectProductProviderImageAction/);
   assert.doesNotMatch(DRAWER, /providerImageCoverLabel/);
-  assert.doesNotMatch(DRAWER, /cloudName/);
   assert.doesNotMatch(DRAWER, /Imágenes del proveedor/);
 });
 
@@ -203,7 +214,7 @@ test("S2: acciones de variante Editar/Habilitar/Deshabilitar/Eliminar/Importar y
   assert.doesNotMatch(VARIANTS, />\s*Subir\s*</);
   assert.doesNotMatch(VARIANTS, />\s*Bajar\s*</);
   assert.doesNotMatch(VARIANTS, /\bSubir\b|\bBajar\b/);
-  assert.doesNotMatch(DRAWER, /\bSubir\b|\bBajar\b/);
+  assert.doesNotMatch(DRAWER, />\s*(Subir|Bajar)\s*</);
 });
 
 test("S3: orden por arrastre HTML5 + teclado persistido con reorderVariantsAction", () => {

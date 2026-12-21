@@ -15,8 +15,9 @@ function StatusPill({ status }: { status: "active" | "hidden" }) {
 }
 
 /**
- * Tabla de productos del listado real (AC-PROD-01/11): portada, título+slug,
- * categoría, variantes, estado, destacado y acciones. Sin precio ni proveedor.
+ * Tabla de productos del listado real (AC-PROD-01/11): imagen del producto (o
+ * portada de categoría como fallback), título+slug, categoría, variantes, estado,
+ * destacado y acciones. Sin precio ni proveedor.
  */
 export function AdminProductsTable({
   items,
@@ -33,7 +34,7 @@ export function AdminProductsTable({
         <caption className="sr-only">Productos con los filtros aplicados</caption>
         <thead className="border-b border-surface bg-bg/40 text-xs uppercase tracking-wide text-muted">
           <tr>
-            <th scope="col" className="px-3 py-3 font-medium">Portada</th>
+            <th scope="col" className="px-3 py-3 font-medium">Imagen</th>
             <th scope="col" className="px-3 py-3 font-medium">Producto</th>
             <th scope="col" className="px-3 py-3 font-medium">Categoría</th>
             <th scope="col" className="px-3 py-3 font-medium">Variantes</th>
@@ -44,13 +45,15 @@ export function AdminProductsTable({
           </tr>
         </thead>
         <tbody>
-          {items.map((row) => (
+          {items.map((row) => {
+            const thumbnailSrc = row.productImageSrc ?? row.coverSrc;
+            return (
             <tr key={row.id} className="border-b border-surface/80 last:border-0 align-middle">
               <td className="px-3 py-3">
-                {row.coverSrc ? (
+                {thumbnailSrc ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={row.coverSrc}
+                    src={thumbnailSrc}
                     alt={row.title}
                     width={40}
                     height={40}
@@ -84,7 +87,8 @@ export function AdminProductsTable({
                 </div>
               </td>
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
     </div>

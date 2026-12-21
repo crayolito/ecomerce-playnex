@@ -257,6 +257,66 @@ test("S1: producto multi-categoría con portada, DTO y filtro por categoría", a
   });
 });
 
+test("S1: DTO admin expone productImageSrc de la imagen propia (null sin Cloudinary; URL con Cloudinary) y conserva coverSrc", async (t) => {
+  await withAdmin(t, async (h) => {
+    const cat = await seedCategory(h, { imageUrl: "https://images.example.test/cat.jpg" });
+    const slug = `prod-img-${uniq()}`;
+    const created = await seedProduct(h, {
+      title: `Prod imagen ${slug}`,
+      slug,
+      status: "active",
+      categoryIds: [cat.id],
+      coverCategoryId: cat.id,
+    });
+    const productId = String(created.id);
+    okData(
+      await h.commands.setProductCover({
+        productId,
+        publicId: "p/own-image",
+        version: 4,
+        width: 1000,
+        height: 1250,
+        format: "jpg",
+      }),
+    );
+
+    const savedCloudName = process.env.CLOUDINARY_CLOUD_NAME;
+    try {
+      delete process.env.CLOUDINARY_CLOUD_NAME;
+      const withoutCloud = okData(await h.commands.getProduct({ id: productId })) as {
+        productImageSrc: string | null;
+        coverSrc: string | null;
+      };
+      assert.equal(withoutCloud.productImageSrc, null, "sin CLOUDINARY_CLOUD_NAME no se inventa URL");
+      assert.equal(withoutCloud.coverSrc, cat.imageUrl, "coverSrc conserva la portada de categoría");
+
+      process.env.CLOUDINARY_CLOUD_NAME = "demo";
+      const withCloud = okData(await h.commands.getProduct({ id: productId })) as {
+        productImageSrc: string | null;
+        coverSrc: string | null;
+      };
+      assert.equal(
+        withCloud.productImageSrc,
+        "https://res.cloudinary.com/demo/image/upload/f_auto,q_auto/v4/p/own-image",
+      );
+      assert.equal(withCloud.coverSrc, cat.imageUrl);
+
+      const listed = okData(await h.commands.listProducts({ q: slug })) as {
+        items: Array<{ id: string; productImageSrc: string | null }>;
+      };
+      const item = listed.items.find((row) => row.id === productId);
+      assert.ok(item);
+      assert.equal(
+        item.productImageSrc,
+        "https://res.cloudinary.com/demo/image/upload/f_auto,q_auto/v4/p/own-image",
+      );
+    } finally {
+      if (savedCloudName === undefined) delete process.env.CLOUDINARY_CLOUD_NAME;
+      else process.env.CLOUDINARY_CLOUD_NAME = savedCloudName;
+    }
+  });
+});
+
 test("S1: categoría borrada deja de contar como vínculo vivo (filtro none) y dedupe preserva orden", async (t) => {
   await withAdmin(t, async (h) => {
     const catA = await seedCategory(h);

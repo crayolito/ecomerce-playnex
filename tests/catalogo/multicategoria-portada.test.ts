@@ -217,47 +217,76 @@ test("visibilidad: producto sin categorías sigue visible; todas las categorías
   });
 });
 
-test("portada: fallback a image_url de otra categoría asignada y luego a product_images", async (t) => {
+test("portada: imagen propia del producto primero; sin imagen propia cae a la categoría de portada; sin ambas a placeholder", async (t) => {
   await inTx(t, async (c) => {
-    const noImageCover = await seedCategory(c, { position: 0, imageUrl: null });
-    const withImageOther = await seedCategory(c, { position: 1, imageUrl: "https://cdn.example/other.png" });
+    const catWithImage = await seedCategory(c, { position: 0, imageUrl: "https://cdn.example/cat-own.png" });
+    const noImageCover = await seedCategory(c, { position: 1, imageUrl: null });
+    const withImageOther = await seedCategory(c, { position: 2, imageUrl: "https://cdn.example/other.png" });
+
+    // Producto con imagen propia + categoría con imagen: gana la imagen propia del producto.
+    const productWithOwnImage = await seedProduct(c, {
+      categories: [{ id: catWithImage.id, position: 0 }],
+      coverCategoryId: catWithImage.id,
+    });
+    await c.query(
+      `INSERT INTO product_images (product_id, public_id, version, width, height, is_cover, position)
+       VALUES ($1, 'p/own-cover', 5, 1000, 1250, true, 0)`,
+      [productWithOwnImage.id],
+    );
+    const ownPage = await queryCatalogPage(c, {
+      page: 1,
+      categorySlug: catWithImage.slug,
+      cloudName: "demo",
+    });
+    const ownItem = ownPage.items.find((row) => row.slug === productWithOwnImage.slug)!;
+    assert.equal(
+      ownItem.imageSrc,
+      "https://res.cloudinary.com/demo/image/upload/f_auto,q_auto/v5/p/own-cover",
+    );
+    assert.deepEqual([ownItem.imageWidth, ownItem.imageHeight], [1000, 1250]);
+
+    const ownShell = await queryProductShell(c, productWithOwnImage.slug, "demo");
+    assert.ok(ownShell);
+    assert.equal(
+      ownShell.shell.imageSrc,
+      "https://res.cloudinary.com/demo/image/upload/f_auto,q_auto/v5/p/own-cover",
+    );
+    assert.equal(
+      ownShell.shell.categoryImageUrl,
+      "https://cdn.example/cat-own.png",
+      "la portada de categoría sigue siendo el fondo del PDP",
+    );
+
+    // Sin imagen propia (o sin Cloudinary) cae a la imagen de otra categoría asignada.
     const productWithSharedImage = await seedProduct(c, {
       categories: [{ id: noImageCover.id, position: 0 }, { id: withImageOther.id, position: 1 }],
       coverCategoryId: noImageCover.id,
     });
-
     const sharedShell = await queryProductShell(c, productWithSharedImage.slug, "demo");
     assert.ok(sharedShell);
     assert.equal(sharedShell.shell.categoryName, noImageCover.name);
     assert.equal(sharedShell.shell.imageSrc, "https://cdn.example/other.png");
 
-    const catNoImage = await seedCategory(c, { imageUrl: null });
-    const productWithLegacyCover = await seedProduct(c, { categories: [{ id: catNoImage.id }] });
-    await c.query(
-      `INSERT INTO product_images (product_id, public_id, version, width, height, is_cover, position)
-       VALUES ($1, 'p/legacy-cover', 3, 900, 700, true, 0)`,
-      [productWithLegacyCover.id],
+    const ownNoCloud = await queryCatalogPage(c, {
+      page: 1,
+      categorySlug: catWithImage.slug,
+      cloudName: undefined,
+    });
+    assert.equal(
+      ownNoCloud.items.find((row) => row.slug === productWithOwnImage.slug)!.imageSrc,
+      "https://cdn.example/cat-own.png",
     );
 
-    const page = await queryCatalogPage(c, {
+    // Sin imagen propia ni de categoría: placeholder.
+    const catNoImage = await seedCategory(c, { imageUrl: null });
+    const productWithoutAnyImage = await seedProduct(c, { categories: [{ id: catNoImage.id }] });
+    const noImagePage = await queryCatalogPage(c, {
       page: 1,
       categorySlug: catNoImage.slug,
       cloudName: "demo",
     });
-    const item = page.items.find((row) => row.slug === productWithLegacyCover.slug)!;
     assert.equal(
-      item.imageSrc,
-      "https://res.cloudinary.com/demo/image/upload/f_auto,q_auto/v3/p/legacy-cover",
-    );
-    assert.deepEqual([item.imageWidth, item.imageHeight], [900, 700]);
-
-    const noCloud = await queryCatalogPage(c, {
-      page: 1,
-      categorySlug: catNoImage.slug,
-      cloudName: undefined,
-    });
-    assert.equal(
-      noCloud.items.find((row) => row.slug === productWithLegacyCover.slug)!.imageSrc,
+      noImagePage.items.find((row) => row.slug === productWithoutAnyImage.slug)!.imageSrc,
       COVER_PLACEHOLDER.src,
     );
   });

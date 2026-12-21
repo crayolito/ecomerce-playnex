@@ -702,6 +702,8 @@ export type ProductRowDTO = {
   /** Suma de stock disponible (códigos / espejo / stock_quantity). Null si no hay variantes. */
   stockAvailable: number | null;
   coverSrc: string | null;
+  /** Imagen propia del producto (`product_images` cover); null si no tiene o falta Cloudinary. */
+  productImageSrc: string | null;
   updatedAt: string;
 };
 
@@ -802,12 +804,13 @@ function toProductRowDTO(row: ProductListRow): ProductRowDTO {
       : manualType === null && provider === "vemper"
         ? "provider"
         : "none";
+  const productImageSrc = row.coverPublicId
+    ? buildCoverUrl(process.env.CLOUDINARY_CLOUD_NAME, row.coverPublicId, row.coverVersion)
+    : null;
   const coverSrc =
     typeof row.coverImageUrl === "string" && row.coverImageUrl.trim() !== ""
       ? row.coverImageUrl
-      : row.coverPublicId
-        ? buildCoverUrl(process.env.CLOUDINARY_CLOUD_NAME, row.coverPublicId, row.coverVersion)
-        : null;
+      : productImageSrc;
   return {
     id: row.id,
     title: row.title,
@@ -835,6 +838,7 @@ function toProductRowDTO(row: ProductListRow): ProductRowDTO {
     variantCount: row.variantCount,
     stockAvailable: row.stockAvailable,
     coverSrc,
+    productImageSrc,
     updatedAt: row.updatedAt,
   };
 }

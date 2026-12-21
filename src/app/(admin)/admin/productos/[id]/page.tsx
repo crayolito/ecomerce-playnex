@@ -77,6 +77,7 @@ export default async function AdminProductoEditarPage({
         key={product.data.id}
         row={product.data}
         categories={categories.ok ? categories.data : []}
+        cloudName={process.env.CLOUDINARY_CLOUD_NAME ?? null}
         usdToBobRate={usdToBobRate}
         priceRoundingStep={priceRoundingStep}
         initialTab={initialTab}

@@ -49,6 +49,7 @@ export default async function AdminProductoNuevoPage({
       <AdminProductEditorView
         row={null}
         categories={categories.ok ? categories.data : []}
+        cloudName={process.env.CLOUDINARY_CLOUD_NAME ?? null}
         usdToBobRate={usdToBobRate}
         priceRoundingStep={priceRoundingStep}
         returnTo={safeReturnTo(single(params.volver))}
