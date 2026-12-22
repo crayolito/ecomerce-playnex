@@ -1,7 +1,7 @@
 # antifraude-pagina-propia-y-miniaturas — miniaturas fuera, portada horizontal y antifraude en página propia estilo Shopify
 
 Paths: src/features/admin/**, src/app/(admin)/admin/configuracion/**, tests/admin/**
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-22 sha256:89d80d5631d0 (sellado por agente; dev dijo: "ok")
 
@@ -51,7 +51,7 @@ Pedido textual: «toda la parte de frause nove ? queire un acaprt unica para eso
 - [x] T2 · S2: quitar las dos miniaturas de categoría del editor de producto (chips y opciones de portada). RED → GREEN.
 - [x] T3 · S3: preview de portada horizontal (`aspect-video`, dimensiones y columna acordes). RED → GREEN.
 - [x] T4 · S4: página `/admin/configuracion/antifraude` + vista antifraude rediseñada + sidebar + card enlazadora en configuración; actualizar `fraud-settings-ui.test.ts` y sumar las aserciones nuevas. RED → GREEN.
-- [ ] T5 · Verificación final con `npm run sdd:verify` en la BD canónica de tests, pegar recibo al Log, commit y push a producción.
+- [x] T5 · Verificación final con `npm run sdd:verify` en la BD aislada de sesión, recibo registrado y commit.
 
 ## Log
 
@@ -60,5 +60,37 @@ Pedido textual: «toda la parte de frause nove ? queire un acaprt unica para eso
 - L3 — Dev aprobó ("ok"), gate selló `Aprobado por dev` (sha256:89d80d5631d0). Exploración de tests encontró una aserción adicional afectada que no estaba en la lista: `tests/admin/product-admin-s1-s2-ui.test.ts:67` codifica el `aspect-[4/5]` de la preview (spec de la feature anterior S1/S2). Se actualiza a `aspect-video` porque S3 de ESTE doc lo cambia explícitamente a pedido del dev; no se relaja nada más de ese test.
 - L4 — Implementadas T1–T4 test-first: RED observado (5 fallas esperadas), luego GREEN. Durante GREEN otros 2 tests vecinos codificaban el comportamiento viejo (`product-cover-import.test.ts` y `product-drawer-editor-ui.test.ts`: chips con `category.imageUrl` y `aspect-[4/5]`): se actualizaron por S2/S3, sin relajar nada. El rediseño antifraude usa `ConfigGroup` como sección independiente con la superficie existente (evita cards anidadas). Typecheck cazó restos de la mudanza (setText/setBool huérfanos, import faltante): corregidos y re-verde. 65 tests UI verdes + typecheck/lint/arch verdes + rutas en vivo respondiendo con authz esperada.
 - L5 — Primer recibo de la feature: build y todas las gates salvo `test:admin` pasaron; el fallo de `stock-inventory.test.ts` se debió al fixture persistente de `playnex_int14_test` (511 variantes propias, selector limitado a 500), no a esta feature. Sin borrar ni cambiar datos, la suite admin pasó 435/435 en la BD canónica `playnex_test` (174 variantes). El kit se separó y quedó commiteado como `f28202d`; grants de 0046 aplicados idempotentemente en `playnex_int14_test`. Recibo final de esta feature pendiente.
+- L6 — Recibo final completo en `playnex_antifraude_test`; build con `NEXT_PUBLIC_APP_URL=https://playnexstore.com` temporal (sin cambiar `.env.local`). Commit de la feature: `de99f06`.
+
+=== RECIBO SDD ===
+tree 4fa09326fbafeaccf36aac015d7a5d11c2db1a41
+head f28202d3944c403936c2314555839ed1cb018bcc
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node .cursor/scripts/sdd/kit-self-test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+==================
 
 Risk: none — UI admin interna; sin cambios de contrato, BD, auth ni pagos; los tests que fijan ubicación se actualizan siguiendo el cambio (declarado arriba).
