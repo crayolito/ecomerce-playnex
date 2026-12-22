@@ -1,7 +1,7 @@
 # sync-proveedores-produccion — excepción sin backup y carga de catálogos
 
 Paths: .cursor/rules/constitution-fases.mdc, .cursor/skills/backend-reference/references/data-safety.md, docs/backups-go-live.md, docs/ops/postgres-produccion.md, docs/dbmate-migrate.md, db/migrations/0049_provider_product_images_app_grants.sql, scripts/pg-grants.test.mjs, scripts/prod-migrate.mjs, scripts/prod-migrate.test.mjs, package.json, src/features/vemper/**, src/app/api/internal/jobs/provider-sync/**
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 792e262d
 Aprobado por dev: 2026-12-22 sha256:bf05fd88084f (sellado por agente; dev dijo: "tiene mi permiso todo par ahace gooo")
 
@@ -128,3 +128,5 @@ test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run 
 escrito /root/proyectos/ecommerce/.sdd/receipt.json
 ==================
 ```
+
+- **L18 — Cierre (2026-12-22):** T7 quedó commiteado en `edf7baf` (`feat(ops): add fast production migration runner`) con el recibo verde `tree 6e462a2f1e44`. La unidad supera la guía de 400 líneas (512 stageadas) porque incluye el runner completo `scripts/prod-migrate.mjs`, sus tests unitarios, la documentación operativa y el registro ODD de toda la operación de producción en curso; no se parte artificialmente. Un intento intermedio de verificación falló por timing de `tests/chat/messages.integration.test.ts` (orden de mensajes con timestamps iguales), no por T7; el reintento completo dio 27/27 verde. La feature se cierra con los catálogos sincronizados/importados y las limitaciones conocidas (11 variantes omitidas por nombre duplicado dentro del producto e imágenes pendientes de ingesta por cupo de 2 por sync) documentadas en L16.
