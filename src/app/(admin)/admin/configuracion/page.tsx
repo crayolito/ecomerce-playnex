@@ -55,7 +55,7 @@ export default async function AdminConfiguracionPage() {
   return (
     <AdminConfigView
       overview={overview.data}
-      fraudSettings={fraud.data}
+      fraudEnabled={fraud.data.enabled}
       priceSettings={prices.ok ? prices.data : null}
       fxCurrent={fxCurrent}
       fxHistory={fxHistory}

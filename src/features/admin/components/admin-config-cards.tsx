@@ -13,13 +13,13 @@ export function ConfigCard(props: { title: string; description?: string; childre
   );
 }
 
-/** Bloque temático dentro de una card: título, propósito y campos relacionados. */
+/** Sección independiente dentro de una página, con la misma superficie del panel. */
 export function ConfigGroup(props: { title: string; description?: string; children: ReactNode }) {
   return (
-    <section className="space-y-3 rounded-lg bg-bg/40 p-3 sm:p-4">
-      <header className="space-y-0.5">
-        <h3 className="text-sm font-semibold tracking-tight text-text">{props.title}</h3>
-        {props.description ? <p className="text-xs leading-relaxed text-muted">{props.description}</p> : null}
+    <section className="space-y-4 rounded-xl bg-surface p-4 shadow-elevate-sm sm:p-5">
+      <header className="space-y-1">
+        <h2 className="text-lg font-semibold tracking-tight text-text">{props.title}</h2>
+        {props.description ? <p className="text-sm leading-relaxed text-muted">{props.description}</p> : null}
       </header>
       {props.children}
     </section>

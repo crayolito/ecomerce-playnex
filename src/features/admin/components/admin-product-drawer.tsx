@@ -1069,7 +1069,7 @@ export function AdminProductEditor({
                 distinta de la imagen propia del producto.
               </p>
             </div>
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_14rem]">
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
               <div className="space-y-4">
                 <div className="space-y-2">
                   <span className="text-xs font-medium uppercase tracking-wide text-muted">Categorías asignadas</span>
@@ -1081,16 +1081,6 @@ export function AdminProductEditor({
                     <ul className="flex flex-wrap gap-2" data-testid="admin-product-categories">
                       {assignedCategories.map((category) => (
                         <li key={category.id} className={CHIP_CLASS}>
-                          {category.imageUrl ? (
-                            <Image
-                              src={category.imageUrl}
-                              alt=""
-                              width={24}
-                              height={24}
-                              unoptimized
-                              className="h-6 w-6 shrink-0 rounded-full bg-bg object-cover"
-                            />
-                          ) : null}
                           <span>{category.name}</span>
                           <button
                             type="button"
@@ -1159,20 +1149,6 @@ export function AdminProductEditor({
                                 disabled={pending}
                                 className="size-4 accent-action"
                               />
-                              {category.imageUrl ? (
-                                <Image
-                                  src={category.imageUrl}
-                                  alt=""
-                                  width={40}
-                                  height={40}
-                                  unoptimized
-                                  className="h-10 w-10 shrink-0 rounded-md bg-bg object-cover"
-                                />
-                              ) : (
-                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-surface text-[10px] text-muted">
-                                  Sin img.
-                                </span>
-                              )}
                               <span className="min-w-0 flex-1 truncate font-medium text-text">{category.name}</span>
                             </label>
                           </li>
@@ -1186,14 +1162,14 @@ export function AdminProductEditor({
                 <span className="text-xs font-medium uppercase tracking-wide text-muted">Vista previa de portada</span>
                 <div
                   data-testid="admin-product-cover-preview"
-                  className="flex aspect-[4/5] w-full max-w-56 items-center justify-center overflow-hidden rounded-xl border border-surface bg-bg"
+                  className="flex aspect-video w-full max-w-64 items-center justify-center overflow-hidden rounded-xl border border-surface bg-bg"
                 >
                   {coverImageUrl ? (
                     <Image
                       src={coverImageUrl}
                       alt="Portada del producto"
-                      width={224}
-                      height={280}
+                      width={256}
+                      height={144}
                       unoptimized
                       className="h-full w-full object-cover"
                     />

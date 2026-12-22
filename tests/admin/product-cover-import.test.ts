@@ -532,13 +532,12 @@ test("S1 UI drawer: imágenes de proveedor cuadradas con portada elegible; si no
   assert.match(DRAWER, /isEffectiveCover/);
   assert.match(DRAWER, /providerCoverNotice/);
 
-  // La portada de categoría conserva 4:5 y se elige entre las categorías asignadas.
-  assert.match(DRAWER, /aspect-\[4\/5\]/);
+  // La portada de categoría es horizontal (16:9) y se elige entre las categorías asignadas.
+  assert.match(DRAWER, /aspect-video/);
   assert.match(DRAWER, /Categoría de portada/);
   assert.match(DRAWER, /coverCategoryId/);
   assert.match(DRAWER, /categoryIds/);
   assert.match(DRAWER, /data-testid="admin-product-cover-preview"/);
   assert.match(DRAWER, /alt="Portada del producto"/);
-  assert.match(DRAWER, /category\.imageUrl/);
   assert.match(DRAWER, /label="Descripción"/);
 });

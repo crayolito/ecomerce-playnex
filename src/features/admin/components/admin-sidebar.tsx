@@ -14,6 +14,7 @@ import {
   AdminPaymentsIcon,
   AdminProductsIcon,
   AdminSettingsIcon,
+  AdminShieldIcon,
   AdminStoreIcon,
   AdminSuppliersIcon,
   AdminTicketsIcon,
@@ -103,6 +104,12 @@ const NAV_ITEMS: NavItem[] = [
     label: "Configuración",
     href: "/admin/configuracion",
     icon: <AdminSettingsIcon className="h-5 w-5" />,
+  },
+  {
+    id: "antifraude",
+    label: "Configuración de antifraude",
+    href: "/admin/configuracion/antifraude",
+    icon: <AdminShieldIcon className="h-5 w-5" />,
   },
   {
     id: "pagos",

@@ -72,7 +72,7 @@ test("S1: combobox buscable de categorías con listbox scroll limitado y Sin cat
   assert.match(PAGE, /categories=\{categories\.ok \? categories\.data : \[\]\}/);
 });
 
-test("S1: multi-categoría con chips, portada de categoría vertical 4:5 e imagen propia del producto (subida/URL)", () => {
+test("S1: multi-categoría con chips (sin miniaturas), portada de categoría horizontal 16:9 e imagen propia del producto (subida/URL)", () => {
   assert.match(DRAWER, /categoryIds: string\[\]/);
   assert.match(DRAWER, /coverCategoryId: string/);
   assert.match(DRAWER, /\[\.\.\.row\.categoryIds\]/);
@@ -84,7 +84,6 @@ test("S1: multi-categoría con chips, portada de categoría vertical 4:5 e image
   assert.match(DRAWER, /type="radio"/);
   assert.match(DRAWER, /data-testid="admin-product-cover-preview"/);
   assert.match(DRAWER, /alt="Portada del producto"/);
-  assert.match(DRAWER, /category\.imageUrl/);
   assert.match(DRAWER, /no tiene imagen/);
   assert.match(DRAWER, /Elegí al menos una para definir la portada/);
   assert.match(DRAWER, /Asigná al menos una categoría para elegir la portada/);
@@ -92,8 +91,8 @@ test("S1: multi-categoría con chips, portada de categoría vertical 4:5 e image
   assert.match(DRAWER, /prev\.coverCategoryId === categoryId \? \(nextIds\[0\] \?\? ""\)/);
   assert.match(DRAWER, /inputSchema: keepInputSchema \? normalizedInputSchema\(draft\.inputSchema\) : \[\]/);
 
-  // S1: portada de categoría 4:5; imagen del producto (propia o de proveedor) siempre cuadrada 1:1.
-  assert.match(DRAWER, /aspect-\[4\/5\]/);
+  // S1: portada de categoría horizontal (16:9); imagen del producto (propia o de proveedor) siempre cuadrada 1:1.
+  assert.match(DRAWER, /aspect-video/);
   assert.match(DRAWER, /aspect-square/);
   assert.match(DRAWER, /Imagen del producto/);
   assert.match(DRAWER, /data-testid="admin-product-image-preview"/);

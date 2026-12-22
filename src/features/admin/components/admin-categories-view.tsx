@@ -287,9 +287,6 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
               <thead className="border-b border-surface bg-bg/40 text-xs uppercase tracking-wide text-muted">
                 <tr>
                   <th scope="col" className="px-3 py-3 font-medium">
-                    Imagen
-                  </th>
-                  <th scope="col" className="px-3 py-3 font-medium">
                     Categoría
                   </th>
                   <th scope="col" className="px-3 py-3 font-medium">
@@ -312,25 +309,6 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
               <tbody>
                 {page.items.map((category) => (
                   <tr key={category.id} className="border-b border-surface/80 last:border-0 align-middle">
-                    <td className="px-3 py-3">
-                      {category.imageUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={category.imageUrl}
-                          alt={category.name}
-                          width={40}
-                          height={40}
-                          className="h-10 w-10 rounded-lg bg-bg object-cover"
-                        />
-                      ) : (
-                        <span
-                          aria-hidden="true"
-                          className="flex h-10 w-10 items-center justify-center rounded-lg bg-bg text-xs text-muted"
-                        >
-                          —
-                        </span>
-                      )}
-                    </td>
                     <td className="px-3 py-3">
                       <span className="flex items-center gap-2">
                         <CategoryIcon

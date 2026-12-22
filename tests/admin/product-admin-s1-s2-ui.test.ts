@@ -63,8 +63,8 @@ test("S1: editor distingue imágenes de proveedor (grid cuadrada + portada) de u
   assert.match(ownBranch, /Importar URL/);
   assert.match(ownBranch, /Guardar imagen/);
 
-  // La portada de categoría conserva la relación 4:5.
-  assert.match(DRAWER, /admin-product-cover-preview[\s\S]{0,200}aspect-\[4\/5\]/);
+  // La portada de categoría es horizontal (16:9) según S3 de antifraude-pagina-propia-y-miniaturas.
+  assert.match(DRAWER, /admin-product-cover-preview[\s\S]{0,200}aspect-video/);
 });
 
 test("S2: creación de Códigos/Cuentas pide precio y stock obligatorio y crea la variante única", () => {

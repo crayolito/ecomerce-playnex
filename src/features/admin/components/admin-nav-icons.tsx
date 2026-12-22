@@ -340,3 +340,12 @@ export function AdminMoreIcon({ className }: IconProps) {
     </svg>
   );
 }
+
+export function AdminShieldIcon({ className }: IconProps) {
+  return (
+    <svg {...base(className)}>
+      <path d="M12 3l7 3v5c0 4.5-3 7.5-7 10-4-2.5-7-5.5-7-10V6l7-3z" />
+      <path d="M9.5 11.5l2 2 3.5-3.5" />
+    </svg>
+  );
+}

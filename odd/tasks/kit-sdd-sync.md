@@ -1,7 +1,7 @@
 # kit-sdd-sync — sincronización del kit SDD (.cursor)
 
 Paths: .cursor/rules/**, .cursor/skills/**, .cursor/scripts/**, .cursor/agents/**, .cursor/INICIO.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-22 sha256:99fcee77abdc (sellado por agente; dev dijo: "Kit aparte + mi unidad (Recomendado)")
 
@@ -16,10 +16,11 @@ Pedido textual (decisión del dev ante árbol sucio con dos unidades mezcladas):
 
 ## Tasks
 
-- [ ] T1 · `git add .cursor` + commit `chore(kit)`, luego la unidad de la feature con `npm run sdd:verify`.
+- [x] T1 · `git add .cursor` + commit `chore(kit)`, luego la unidad de la feature con `npm run sdd:verify`.
 
 ## Log
 
 - L1 — Pedido original (verbatim): «Kit aparte + mi unidad (Recomendado)» (selección del dev en la pregunta sobre cómo manejar los commits con el árbol sucio).
+- L2 — Kit validado por `npm run sdd:verify` (incluyó build y todas las gates sensibles) con `NEXT_PUBLIC_APP_URL=https://playnexstore.com` temporal; commit `f28202d chore(kit): sincroniza reglas, skills y scripts del kit SDD`.
 
 Risk: none — solo documentación del kit; sin código de producto, BD, auth ni contratos.

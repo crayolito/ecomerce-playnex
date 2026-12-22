@@ -13,6 +13,9 @@ const read = (path: string): string => readFileSync(new URL(path, ROOT), "utf8")
 
 const VIEW = read("src/features/admin/components/admin-config-view.tsx");
 const CARDS = read("src/features/admin/components/admin-config-cards.tsx");
+const FRAUD_PAGE = read("src/app/(admin)/admin/configuracion/antifraude/page.tsx");
+const FRAUD_VIEW = read("src/features/admin/components/admin-fraud-settings-view.tsx");
+const SIDEBAR = read("src/features/admin/components/admin-sidebar.tsx");
 
 const EXPECTED_COLUMNS = [
   "block_disposable_email_enabled",
@@ -96,32 +99,43 @@ test("los campos se agrupan en los cinco bloques y la vista los muestra con tít
       FRAUD_SETTINGS_FIELDS.some((field) => field.group === group),
       `el bloque ${group} tiene al menos un campo`,
     );
-    assert.ok(VIEW.includes(`title: "${group}"`), `admin-config-view.tsx debe declarar el título ${group}`);
+    assert.ok(FRAUD_VIEW.includes(`title: "${group}"`), `admin-fraud-settings-view.tsx debe declarar el título ${group}`);
   }
-  assert.match(VIEW, /FRAUD_GROUPS\.map/, "la vista recorre los bloques en orden fijo");
-  assert.match(VIEW, /<ConfigGroup /, "los bloques usan el componente compartido");
-  assert.match(CARDS, /export function ConfigGroup/, "ConfigGroup vive en admin-config-cards");
+  assert.match(FRAUD_VIEW, /FRAUD_GROUPS\.map/, "la vista recorre los bloques en orden fijo");
+  assert.match(FRAUD_VIEW, /<ConfigGroup /, "cada bloque es una sección propia con título y propósito");
+  assert.match(CARDS, /export function ConfigGroup/, "las secciones usan el grupo compartido");
+  assert.match(FRAUD_PAGE, /<AdminFraudSettingsView/, "la página /antifraude monta la vista antifraude");
 });
 
-test("la vista explica el motor en tres pasos con ejemplo y conserva aviso y botón", () => {
-  assert.match(VIEW, /Cómo funciona el motor/);
-  assert.match(VIEW, /Suma puntos por señales\./);
-  assert.match(VIEW, /Compara con las bandas y el monto\./);
-  assert.match(VIEW, /Decide\./);
-  assert.match(VIEW, /Ejemplo con los valores por defecto:/);
-  assert.match(VIEW, /revisión manual/);
-  assert.match(VIEW, /Si el motor está desactivado/);
-  assert.match(VIEW, /Guardar antifraude/);
-  assert.match(VIEW, /Motor desactivado: guardar estos valores no lo activa/);
-  assert.match(VIEW, /ConfigCard/);
-  assert.match(VIEW, /ConfigField/);
-  assert.match(VIEW, /ConfigAlert/);
-  assert.doesNotMatch(VIEW, /fraud_settings_|_check|ck_fraud/);
-  assert.match(VIEW, /Activado/);
-  assert.match(VIEW, /Desactivado/);
+test("la página de antifraude explica el motor en tres pasos con ejemplo y conserva aviso y botón", () => {
+  assert.match(FRAUD_VIEW, /Cómo funciona el motor/);
+  assert.match(FRAUD_VIEW, /Suma puntos por señales\./);
+  assert.match(FRAUD_VIEW, /Compara con las bandas y el monto\./);
+  assert.match(FRAUD_VIEW, /Decide\./);
+  assert.match(FRAUD_VIEW, /Ejemplo con los valores por defecto:/);
+  assert.match(FRAUD_VIEW, /revisión manual/);
+  assert.match(FRAUD_VIEW, /Si el motor está desactivado/);
+  assert.match(FRAUD_VIEW, /Guardar antifraude/);
+  assert.match(FRAUD_VIEW, /Motor desactivado: guardar estos valores no lo activa/);
+  assert.match(FRAUD_VIEW, /ConfigCard/);
+  assert.match(FRAUD_VIEW, /ConfigField/);
+  assert.match(FRAUD_VIEW, /ConfigAlert/);
+  assert.match(FRAUD_PAGE, /Configuración de antifraude/);
+  assert.match(FRAUD_VIEW, /Activado/);
+  assert.match(FRAUD_VIEW, /Desactivado/);
+  assert.doesNotMatch(FRAUD_VIEW, /fraud_settings_|_check|ck_fraud/);
+});
+
+test("la página de antifraude vive fuera de Configuración con su propio ítem de sidebar", () => {
+  assert.match(SIDEBAR, /href: "\/admin\/configuracion\/antifraude"/);
+  assert.match(SIDEBAR, /AdminShieldIcon/);
+  assert.equal(SIDEBAR.includes("toda la parte de antifraude se edita en su pantalla dueña"), false);
+  assert.match(VIEW, /\/admin\/configuracion\/antifraude/, "la card de Configuración enlaza a la página nueva");
+  assert.match(FRAUD_PAGE, /Administrá señales, umbrales y controles/);
 });
 
 test("sin literales de color en la sección rediseñada", () => {
   assert.doesNotMatch(CARDS, /#[0-9a-fA-F]{3,8}\b/);
   assert.doesNotMatch(VIEW, /#[0-9a-fA-F]{3,8}\b/);
+  assert.doesNotMatch(FRAUD_VIEW, /#[0-9a-fA-F]{3,8}\b/);
 });
