@@ -1,9 +1,11 @@
 import { redirect } from "next/navigation";
 import { getFraudSettings } from "@/features/admin/application/fraud-settings";
+import { AdminFraudBlockedLists } from "@/features/admin/components/admin-fraud-blocked-lists";
 import { AdminFraudSettingsView } from "@/features/admin/components/admin-fraud-settings-view";
 import { ConfigAlert } from "@/features/admin/components/admin-config-cards";
 import { adminDeps } from "@/features/admin/data/admin-runtime";
 import { fraudSettingsAdapter } from "@/features/admin/infra/fraud-settings-adapter";
+import { fraudAdminCommands } from "@/features/antifraud/admin/commands";
 import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
 import type { ActionErrorShape } from "@/lib/errors/action-error";
 import { defaultTitleForCode } from "@/lib/errors/codes";
@@ -33,8 +35,13 @@ export default async function AdminAntifraudePage() {
   if (!session) redirect("/login");
   if (session.role !== "admin") redirect("/");
 
-  const result = await getFraudSettings(adminDeps(), fraudSettingsAdapter);
+  const [result, listsResult] = await Promise.all([
+    getFraudSettings(adminDeps(), fraudSettingsAdapter),
+    fraudAdminCommands(adminDeps()).listBlockedLists(),
+  ]);
   if (!result.ok) return <FraudLoadError error={result.error} />;
+  const initialLists = listsResult.ok ? listsResult.data : null;
+  const initialLoadError = listsResult.ok ? null : listsResult.error;
 
   return (
     <main data-testid="admin-antifraude" className={ADMIN_PAGE_CLASS}>
@@ -46,6 +53,10 @@ export default async function AdminAntifraudePage() {
         </p>
       </header>
       <AdminFraudSettingsView initialSettings={result.data} />
+      <AdminFraudBlockedLists
+        initial={initialLists}
+        initialLoadError={initialLoadError}
+      />
     </main>
   );
 }

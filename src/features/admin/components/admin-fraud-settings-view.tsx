@@ -62,7 +62,7 @@ const FRAUD_GROUPS = [
   },
   {
     title: "Umbrales de monto y decisión",
-    description: "Montos en bolivianos y puntajes que separan un pedido normal, demorado o retenido para revisión manual.",
+    description: "Montos en bolivianos (los pedidos en dólares se convierten a bolivianos con la tasa congelada de la compra) y puntajes que separan un pedido normal, demorado o retenido para revisión manual.",
   },
   {
     title: "Puntajes por señal",
