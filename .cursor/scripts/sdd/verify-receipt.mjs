@@ -184,3 +184,5 @@ console.log(`head ${head ?? '(sin HEAD)'}`);
 for (const [k, v] of Object.entries(results)) console.log(`${k}: exit ${v.exit} · ${v.cmd}`);
 console.log(`escrito ${receiptPath}`);
 console.log('==================');
+// Aviso en la salida (el agente sí la lee; los hooks de Cursor no pueden avisar antes de compactar).
+console.log('▶ Unidad verificada. Si el chat ya es largo (20+ turnos, ~100k tokens o compactado): después del commit, dejá al día el documento y sugerí chat nuevo con el prompt listo (odd-kit → Chat largo).');

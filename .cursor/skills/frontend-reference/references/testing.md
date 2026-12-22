@@ -60,7 +60,7 @@ Corta la frontera en la capa de red (fetch/axios/GraphQL client vía MSW u otra 
 ## Mutation testing (solo camino crítico — constitución → Testing nivel 3)
 
 - **Qué es**: Stryker muta el código (invierte condiciones, borra líneas); si los tests siguen verdes, no afirman nada — detecta tests débiles que pasan sin verificar.
-- **Por qué acá**: en el SDD el mismo agente escribe código y tests; mutation es el control de que no se autocalifica.
+- **Por qué acá**: en ODD el mismo agente escribe código y tests; mutation es el control de que no se autocalifica.
 - **Alcance**: SOLO módulos de camino crítico (checkout, login/pago). En todo el repo es caro en CI y sobreingeniería.
 - **Herramienta**: `@stryker-mutator/core` — funciona con Jest, Vitest y Karma/Jasmine (cubre React, Vue y Angular). Config: `mutate` apuntando solo a los archivos del módulo crítico.
 - **Gate sugerido**: mutation score ≥ 80% en el módulo crítico, o justificación explícita de cada mutante superviviente.

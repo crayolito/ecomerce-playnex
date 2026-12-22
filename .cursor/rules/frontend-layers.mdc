@@ -1,6 +1,6 @@
 ---
 description: Reglas mínimas siempre-activas al tocar archivos de frontend (componentes, hooks, estilos, páginas). El detalle vive en .cursor/skills/frontend-reference/ — esta regla solo fuerza lo innegociable y apunta a la referencia correcta.
-globs: **/components/**,**/hooks/**,**/composables/**,**/pages/**,**/src/app/**,**/views/**,**/features/**,**/*.component.ts,**/*.component.html,**/*.directive.ts,**/*.pipe.ts,**/*.tsx,**/*.jsx,**/*.vue,**/*.svelte,**/*.css,**/*.scss
+globs: **/components/**,**/hooks/**,**/composables/**,**/pages/**,**/views/**,**/lib/use-*.ts,**/*.component.ts,**/*.component.html,**/*.directive.ts,**/*.pipe.ts,**/*.tsx,**/*.jsx,**/*.vue,**/*.svelte,**/*.css,**/*.scss
 alwaysApply: false
 ---
 

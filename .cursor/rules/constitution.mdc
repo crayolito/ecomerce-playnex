@@ -27,7 +27,7 @@ alwaysApply: true
 - Formato al criticar: `❌ Qué está mal` / `💡 Por qué` / `✅ Mejor alternativa`. La decisión final es del dev.
 - No hagas más de lo pedido. Mejorable no pedido → mencionalo, no lo hagas.
 - Mismo error 2 veces con el mismo enfoque → no lo repitas: pará, explicá la causa probable y preguntá (el hook `loop-guard` te lo recuerda).
-- Lo que está en `.cursorignore` (lockfiles, builds, dumps) tampoco se lee por terminal (`cat`/`type`/`head`); para versiones, `npm ls <paquete>`.
+- Lo que está en `.cursorignore` (lockfiles, builds, dumps) tampoco se lee por terminal (`cat`/`type`/`head`). Excepción: los logs del kit en `.sdd/salidas/` y `.sdd/logs/`, con grep o tail; para versiones, `npm ls <paquete>`.
 
 ## Pedido incompleto — PARÁ y avisá
 

@@ -1,6 +1,6 @@
 # Server Actions, Route Handlers y errores
 
-> El FORMATO del error es contrato transversal: `.cursor/skills/error-contract/SKILL.md` (incluye "Transporte sin HTTP status" para actions). Acá solo el cableado Next.
+> El FORMATO del error es contrato transversal: `.cursor/skills/error-contract/references/servidor.md` (incluye "Transporte sin HTTP status" para actions). Acá solo el cableado Next.
 
 ## Server Action — checklist de cada action (el orden importa)
 

@@ -1,6 +1,10 @@
 ---
 name: test-infra
-description: Infra local para tests de integración HTTP+BD (Docker de tests, puertos, teardown, higiene de procesos). Cargar cuando la tarea escribe o corre tests contra BD real o toca scripts que levantan contenedores.
+description: "Trigger: tests de integración HTTP+BD, BD de tests, Docker de tests, puertos, teardown, contenedores huérfanos. Infra local para tests contra BD real, siempre en loopback."
+license: Apache-2.0
+metadata:
+  author: kit
+  version: "2.0"
 ---
 
 # Infraestructura de tests — BD real, siempre local

@@ -103,7 +103,7 @@ Hoy el back testea con mock-repo y el front con MSW: dos mocks independientes de
 ## Mutation testing (solo camino crítico — constitución → Testing nivel 3)
 
 - **Qué es**: Stryker muta el código (invierte condiciones, cambia operadores, borra líneas); si los tests siguen verdes, los asserts no verifican nada real.
-- **Por qué acá**: en el SDD el mismo agente escribe código y tests; mutation es el control externo de que los tests afirman algo (el agente no se autocalifica).
+- **Por qué acá**: en ODD el mismo agente escribe código y tests; mutation es el control externo de que los tests afirman algo (el agente no se autocalifica).
 - **Alcance**: SOLO módulos de camino crítico (dinero, fulfillment, webhooks, auth). Repo entero = CI lentísimo y sobreingeniería.
 - **Herramienta (stack TS/Nest)**: `@stryker-mutator/core` + runner del proyecto (Jest/Vitest). Config: `mutate: ["src/payments/**/*.ts"]` — solo el módulo crítico.
 - **Gate sugerido**: mutation score ≥ 80% en el módulo crítico, o justificación de cada mutante superviviente en lógica de dinero/auth.

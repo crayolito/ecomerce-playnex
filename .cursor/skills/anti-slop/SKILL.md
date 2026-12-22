@@ -1,6 +1,10 @@
 ---
 name: anti-slop
-description: Criterio para detectar código especulativo, sobre-ingeniería y defectos típicos del código generado por IA (YAGNI y familia, code smells de "algo que existe sin que nada lo use", defensive overreach, bugs enmascarados, helpers duplicados). Cargar SOLO en auditor, en la verificación al revisar un diff generado por agente, o cuando el dev pida review/limpieza de código IA. NO cargar al escribir código normal: el piso ya vive en la constitución y aplica siempre sin esta skill.
+description: "Trigger: review o limpieza de código generado por IA, auditoría, sobre-ingeniería, YAGNI, helpers duplicados, bugs enmascarados. NO cargar al escribir código normal: el piso ya está en la constitución."
+license: Apache-2.0
+metadata:
+  author: kit
+  version: "2.0"
 ---
 
 # Anti-slop — lo que la IA agrega y nadie pidió
@@ -10,19 +14,6 @@ description: Criterio para detectar código especulativo, sobre-ingeniería y de
 ## 1. La regla de fondo
 
 Tratar el output del agente como el PR de un junior: mismo review línea por línea, mismos gates, mismo estándar. "Pasaron los tests" no es review — los tests los pudo haber escrito o ajustado el mismo agente.
-
-## 2. YAGNI y familia — qué pregunta responde cada una
-
-| Regla | Origen | Pregunta en el review |
-|---|---|---|
-| YAGNI | XP (Beck, Jeffries) | ¿Hay un caso real HOY, o es para "cuando crezca"? |
-| DTSTTCPW | XP | ¿Es lo más simple que resuelve el caso de hoy? |
-| 4 reglas de Simple Design | Kent Beck | ¿Pasa tests → revela intención → sin duplicación → mínimo de elementos? (en ese orden de prioridad) |
-| Rule of Three | Don Roberts, vía Fowler (*Refactoring*) | ¿Esta abstracción tiene 3 usos reales o 1-2? |
-| AHA | Kent C. Dodds | ¿Esta abstracción es correcta, o es peor que duplicar? |
-| Premature optimization | Knuth, 1974 | ¿Hay medición que justifique la optimización? |
-
-Límite de YAGNI: decisiones caras de revertir (esquema de tabla grande, contrato público, protocolo con terceros) sí merecen diseño anticipado — eso es el diseño (en el documento ODD) + ADR, no especulación. YAGNI se templa ahí, no se ignora.
 
 ## 3. Smells que son síntoma directo de no haber aplicado YAGNI
 
@@ -55,10 +46,4 @@ Del catálogo de *Refactoring* (Fowler/Beck; la agrupación en "Dispensables/Cou
 4. Por cada try/catch y null-check nuevo: ¿está en una frontera de confianza? Si no → 🟡.
 5. Por cada `setTimeout`, retry, `as`, `!`, `@ts-expect-error` nuevo: ¿resuelve la causa o la tapa? Tapa → 🟠.
 
-## 6. Herramientas opcionales (NO son gate por defecto)
-
-- `jscpd` — detección de duplicación, madura. Candidata a gate del recibo si el equipo la adopta.
-- `slop-scan` — heurísticas de código generado (catch que loguea y sigue, wrappers pass-through, firmas duplicadas); su modo `delta` falla solo por hallazgos NUEVOS respecto de la rama base, que es lo único útil en un repo existente. Proyecto joven (2026): evaluarlo antes de hacerlo gate.
-- `deslop` (CLI sobre el diff, salida JSON) — muy joven (repo de un commit al verificar, 2026-09-22). No usar como gate.
-
-Adoptar cualquiera es dependencia nueva → pedirlo al dev (constitución → Anti-invención). Ninguna reemplaza el paso 1 de la sección 5.
+Duda sobre una abstracción (secciones 2 y 6: YAGNI, herramientas) → leé `references/yagni-herramientas.md`.

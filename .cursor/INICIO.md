@@ -76,14 +76,15 @@ Por defecto se trabaja en UN checkout. Para 2–3 features a la vez, cada una en
 Si abrís un worktree desde Cursor (`/worktree`, Agents Window), `.cursor/worktrees.json` corre `wt.mjs setup` y lo registra si hay slot libre; declarale paths con `wt.mjs paths <feature> --paths "..."` o bloquea los `wt new`. Evitá `/best-of-n` seguido: crea un worktree por modelo.
 
 ## Hooks de Cursor (`hooks.json`)
-- `postToolUse`/`postToolUseFailure` → `hooks/loop-guard.mjs`: mismo error 2 veces → le pide al agente parar y preguntarte.
+- `postToolUse`/`postToolUseFailure` → `hooks/loop-guard.mjs`: mismo error 2 veces → le pide al agente parar y preguntarte. Cursor confirmó que en Shell ese texto se descarta; por eso `scripts/sdd/corto.mjs` repite el freno en su propia salida.
 - `preCompact` → `hooks/pre-compact.mjs`: antes de que Cursor resuma el chat, te muestra el prompt para seguir en uno nuevo.
+- Salida corta de cualquier comando, con el mismo exit code: `node .cursor/scripts/sdd/corto.mjs "<comando>"` (log entero en `.sdd/salidas/`).
 - Diagnóstico manual (Engram, CodeGraph, registro de skills): `node .cursor/scripts/sdd/diagnostico-stack.mjs`.
 - `sessionStart` y `subagentStart` NO se usan: en Cursor no llegan al agente / no frenan (probado en vivo, Ronda 10.5).
 - Para verlos: Settings → Hooks (ahí aparecen los errores). Para medir el contexto: `/context`.
 
 ## Actualizar ODD
-`rules/gentle-ai.mdc` y `skills/{_shared,work-unit-commits,chained-pr,skill-registry,judgment-day,branch-pr}` + `agents/jd-*` vienen de gentle-ai (ver `skills/_shared/ORIGEN.md`). Para actualizarlos: `gentle-ai install --agent cursor --scope workspace` en el repo, o re-renderizarlos desde el repo de gentle-ai. No se editan a mano.
+`rules/gentle-ai.mdc` y `skills/{_shared,work-unit-commits,chained-pr,skill-registry,judgment-day,branch-pr}` + `agents/jd-*` vienen de gentle-ai (ver `skills/_shared/ORIGEN.md`). **Ojo:** `rules/gentle-ai.mdc` es un núcleo corto y el texto oficial completo está en `skills/_shared/odd/`. `gentle-ai install --agent cursor --scope workspace` pisa ese núcleo con la versión larga (~15k tokens en cada llamada): después de actualizar, volvé a separarlo. `skills.test.mjs` falla si te olvidás. El resto no se edita a mano.
 
 ## Tareas periódicas tuyas
 

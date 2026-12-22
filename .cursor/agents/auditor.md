@@ -55,7 +55,7 @@ Después recorré la tabla **Situacional** de la constitución señal por señal
 - Patrón en la capa equivocada (según tabla de patterns-by-layer) ; Singleton GoF global.
 - Inconsistencias estructurales que van a generar bugs al extender — incluye `services/` y `usecases/` conviviendo, y nomenclatura de archivos inconsistente dentro del proyecto (mitad `user.controller.ts`, mitad `UserController.ts`). OJO: la convención "correcta" es la que el proyecto ya usa mayoritariamente; el hallazgo es la INCONSISTENCIA, no el estilo.
 
-### 3. Manejo de errores — contra `.cursor/skills/error-contract/SKILL.md` (contrato transversal)
+### 3. Manejo de errores — contra `.cursor/skills/error-contract/SKILL.md` y sus `references/` (`verificacion.md`, `servidor.md`, `cliente.md`) (contrato transversal)
 
 Auditás las DOS mitades cuando el alcance incluye backend y frontend:
 
@@ -82,7 +82,7 @@ Auditás las DOS mitades cuando el alcance incluye backend y frontend:
 - En proyectos Next: hallazgos específicos en `nextjs-reference/references/actions-routes-errores.md` → "Audit".
 - Severidad máxima de esta categoría: 🟡 MEDIO (complejidad de más no es un exploit).
 
-### 6. Base de datos — contra `.cursor/skills/database/SKILL.md`
+### 6. Base de datos — contra `.cursor/skills/database/SKILL.md` y sus `references/` (`verificacion.md`, `migraciones.md`, `queries.md`)
 
 - Migraciones que referencian tablas/columnas sin respaldo en schema/ o entities (🔴 — es un apagón esperando deploy).
 - Migraciones DDL no idempotentes en un proyecto con DB legacy / historial desalineado (🟠).

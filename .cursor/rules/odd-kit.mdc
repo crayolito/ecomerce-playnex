@@ -5,7 +5,7 @@ alwaysApply: true
 
 # ODD + controles del kit
 
-> El proceso es ODD (`gentle-ai.mdc`, oficial de Gentle AI, no se edita a mano). Esto agrega solo lo que ODD no tiene en Cursor: controles deterministas. La `constitution.mdc` manda sobre todo.
+> El proceso es ODD: núcleo en `gentle-ai.mdc`, texto oficial completo y literal en `.cursor/skills/_shared/odd/` (no se edita a mano; se lee según la tabla del núcleo). Esto agrega solo lo que ODD no tiene en Cursor: controles deterministas. La `constitution.mdc` manda sobre todo.
 
 ## Documento de la feature — `odd/tasks/<feature>.md`
 Formato ODD (cabecera, `## Specs`, `## Tasks`, `## Log`). En una zona sensible la cabecera además lleva, antes de `## Specs`:
@@ -22,6 +22,9 @@ Aprobado por dev: PENDIENTE
 ## Antes de cada commit de unidad
 `npm run sdd:verify` (recibo atado al árbol). Corren `gates`; si la unidad toca zona sensible, también `gatesSensibles` (BD real, build). Pegá el bloque `=== RECIBO SDD ===` en el `## Log`. Nunca sugieras `--no-verify`.
 
+## Salidas cortas (comandos fuera del recibo)
+Test, suite, build, lint u otro comando que imprima mucho: `node .cursor/scripts/sdd/corto.mjs "<comando>"`. Si el comando está en `sdd.receipt.json`, usá ese mismo (los de BD llevan `pg-test-preflight`). Corre lo mismo y conserva el exit code; las fallas llegan con su contexto y el log entero queda en `.sdd/salidas/` (abrilo por terminal con grep o tail; `Read` no puede). Sin `| tail` ni `| head`: tapan el exit code. Ahorrar salida nunca es correr menos pruebas, y si el resumen no alcanza para decidir, leé el log. No va con servidores, comandos interactivos ni `sdd:verify`.
+
 ## Triage de contrato (no negociable)
 Endpoint nuevo → primero el contrato (openapi/tipos compartidos), después el código. Renombrar o cambiar un campo que viaja en request/response, o tocar BD, dinero o auth = **alto riesgo** de ODD (ítems 1–3), aunque suene chico.
 
@@ -30,26 +33,30 @@ Endpoint nuevo → primero el contrato (openapi/tipos compartidos), después el 
 ## Subagentes que escriben o juzgan código
 Las reglas siempre activas (`constitution.mdc` incluida) les llegan solas. Writer, verificador, juez `jd-*` o `auditor`: en `## Skills to load before work` va `.cursor/rules/constitution-codigo.mdc` (+ `constitution-fases.mdc` si es alto riesgo). Exploradores y tareas de solo lectura no la necesitan.
 
-## Tarea de feature grande cerrada + chat largo (20+ turnos o compactado) → sugerí chat nuevo
-Una línea y el prompt listo: `Retomá odd/tasks/<feature>.md desde <Tn>. Leé y respetá todo el stack .cursor (reglas, skills, hooks).` Es sugerencia: si el dev sigue acá, seguís sin insistir.
+## Chat largo → cerrá la unidad y sugerí chat nuevo
+Cada llamada vuelve a pagar todo el chat. Señales: ~100k tokens de contexto (el dev lo ve con `/context`), 20+ turnos, chat compactado, o feature grande cerrada. Con cualquiera: terminá la unidad en curso, nunca cortes a la mitad; dejá al día el documento ODD y el espejo si existen; y pasá una línea con el prompt listo: `Retomá odd/tasks/<feature>.md desde <Tn>. Leé y respetá todo el stack .cursor (reglas, skills, hooks).` Sin documento, el prompt lleva pedido, archivos tocados y qué falta. Es sugerencia: si el dev sigue acá, seguís sin insistir.
 
 ## Skills — solo ante la señal (índices, nunca árboles completos)
+Clasificá por los archivos que vas a tocar. Leé el `SKILL.md` de cada fila que aplique y, de ahí, SOLO las referencias que su tabla marca, en un lote. **Fullstack, por etapas:** contrato + BD → backend → UI → verificación. Al planificar, los `SKILL.md` de las filas que apliquen (en zona sensible, también las referencias de seguridad, datos y errores antes de escribir `## Specs`); el resto de las referencias, al llegar a la etapa que las usa. Es orden de lectura y escritura de UNA misma unidad: no la parte entre writers ni saltea tests.
+
 | Señal | Cargá |
 |---|---|
-| Migraciones, esquema, deploy, queries | `database/SKILL.md` (esquema: `schema/INDICE.md` → `schema/tablas/<tabla>.sql`; nunca el dump) |
+| Endpoint, action, use-case, servicio, auth, pagos, webhooks, borrado de datos | `backend-reference/SKILL.md` |
+| Migraciones, esquema, deploy, queries, repositories | `database/SKILL.md` (esquema: `schema/notes.md` → `schema/INDICE.md` → `schema/tablas/<tabla>.sql`; nunca el dump) |
+| Toca UI: componente, estilo, pantalla, estado de cliente | `frontend-reference/SKILL.md` |
+| Define/cambia/consume/muestra un error de API | `error-contract/SKILL.md` |
+| El proyecto es Next.js / NestJS / Angular | además `nextjs-reference/SKILL.md` / `nestjs-reference/SKILL.md` / `angular-reference/SKILL.md` |
+| Cron, poll, cola, job recurrente | `backend-reference/references/jobs-scheduling.md` |
 | Tests HTTP+BD, Docker de tests | `test-infra/SKILL.md` |
 | Camino crítico + mutation testing | `mutation-testing/SKILL.md` |
-| Define/cambia/consume un error de API | `error-contract/SKILL.md` |
-| Toca UI | índice de `frontend-reference` |
-| Angular / NestJS / Next.js | índice de `angular-reference` / `nestjs-reference` / `nextjs-reference` |
-| Cron, poll, cola, job recurrente | `backend-reference/references/jobs-scheduling.md` |
+| Verificar alto riesgo o cerrar zona sensible (al verificar, no al planificar) | `verificacion/SKILL.md` |
 | Revisión de código generado por IA | `anti-slop/SKILL.md` |
-| Verificar alto riesgo o cerrar zona sensible | `verificacion/SKILL.md` |
+| Docstrings/JSDoc o review de comentarios | `code-comments/SKILL.md` |
 | Escribir documentación que lee el dev | `cognitive-doc-design/SKILL.md` |
 | Auditar o mejorar una skill | `skill-improver/SKILL.md` |
 
 **Documentación para el dev** (documento ODD, README, ADR, guías, descripción de PR): en español criollo, claro y breve; la respuesta primero, después el detalle. Pisa el "artifacts in English" de gentle-ai.mdc solo para esto: código, comentarios, UI y tests no cambian.
 
-**Registro de skills de Gentleman:** si existe `.atl/skill-registry.md` (lo genera `gentle-ai skill-registry refresh`), leé ese archivo, no una copia de Engram: manda `_shared/skill-resolver.md` sobre el paso 1 de "Orchestrator skill resolution" de gentle-ai.mdc. Si no está, usá esta tabla. Las convenciones `_shared/` están en `.cursor/skills/_shared/`. No actives `gentle-ai review mode`: sus agentes `review-*` no están en este stack.
+**Registro de skills de Gentleman:** si existe `.atl/skill-registry.md` (lo genera `gentle-ai skill-registry refresh`), leé ese archivo, no una copia de Engram: manda `_shared/skill-resolver.md` sobre el paso 1 de "Orchestrator skill resolution" de `_shared/odd/delegacion.md`. Si no está, usá esta tabla. Las convenciones `_shared/` están en `.cursor/skills/_shared/`. No actives `gentle-ai review mode`: sus agentes `review-*` no están en este stack.
 
 Precedencia: constitución > skill de framework > referencia base. Cerrá cada tarea con `📚 Referencias cargadas: [lista]` (o `ninguna`).

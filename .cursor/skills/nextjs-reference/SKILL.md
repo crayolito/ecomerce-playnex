@@ -1,6 +1,10 @@
 ---
 name: nextjs-reference
-description: Referencias técnicas específicas de Next.js (v16+, App Router, Server Components, Server Actions, Route Handlers, proxy.ts, Cache Components) cuando Next actúa como frontend, backend o ambos. Cargar SOLO si el proyecto ES Next — señales: existe next.config.*, `next` en dependencies de package.json, archivos app/**/page.tsx, app/**/route.ts, proxy.ts/middleware.ts en la raíz, o el dev menciona Next explícitamente. NO cargar en React puro (Vite/CRA), Remix, Angular, Nest ni Express (ahí aplican frontend-reference / backend-reference genéricos). No es un workflow.
+description: "Trigger: next.config, app router, page.tsx, route.ts, Server Components, Server Actions, proxy.ts, middleware, cache, render, deploy de Next. SOLO si el proyecto es Next.js: rol de cada archivo y qué referencia leer."
+license: Apache-2.0
+metadata:
+  author: kit
+  version: "2.0"
 ---
 
 # Referencias de Next.js (divulgación progresiva)
@@ -45,14 +49,4 @@ Next mezcla código de servidor y de cliente bajo `app/`. Las reglas glob del ki
 | `references/testing-next.md` | CÓMO se testea en Next (async Server Components → E2E). El QUÉ lo define la constitución |
 | `references/versiones-seguridad.md` | Versión del proyecto, soporte LTS, parches mensuales, CVEs de RSC. **Datos con fecha — único archivo a actualizar** |
 
-## Fronteras con otras piezas — no dupliques criterio
-
-- **Formato de error**: `.cursor/skills/error-contract/SKILL.md` → sección "Transporte sin HTTP status". Acá solo cómo se cablea en Next.
-- **Jobs / cron**: `.cursor/skills/backend-reference/references/jobs-scheduling.md`. Next no trae scheduler; acá solo el delta de runtime.
-- **BD** (migraciones, Prisma, N+1): `.cursor/skills/database/SKILL.md`. Conexiones según runtime: `references/deploy-runtime.md`.
-- **UI** (estado cliente, CSS, a11y, design language): `frontend-reference`. Next no cambia ese criterio.
-- **Monorepo Next + Nest**: ambos índices, nunca los dos árboles. Si Nest es el backend real, Next queda como BFF/presentación y la lógica de negocio NO se duplica en actions.
-
-## Fuentes para ampliar esta skill (no de memoria — constitución → Anti-invención)
-
-Docs oficiales versionadas (`nextjs.org/docs`, llms.txt por versión), OWASP *Next.js Security Cheat Sheet*, y `vercel-labs/next-skills` como fuente de lectura (no instalar tal cual: sus defaults asumen Vercel y no conocen esta constitución).
+Errores → `error-contract`; BD → `database`; UI → `frontend-reference`; jobs → `backend-reference`. Detalle: `references/fronteras-fuentes.md`.

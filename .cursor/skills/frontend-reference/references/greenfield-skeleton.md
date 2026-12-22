@@ -74,7 +74,7 @@ src/
 ## Innegociable desde la primera pantalla (no esperan a "cuando crezca")
 
 - **`tokens.css` (o `@theme`) existe ANTES del primer componente.** Cero literales de color/spacing/radius/sombra/tipografía en el código. Configurá el token-lint (`design-lint.md`) en el arranque: es más barato prevenir el literal que cazarlo después.
-- **`design-language.md` en modo CREACIÓN:** las cuatro decisiones (color, tipografía, layout, elemento signature) + la superficie (marca vs producto) escritas y aprobadas en checkpoint ANTES de codear. Sin UI previa, esto no es opcional: es lo que evita el output genérico reconocible como IA.
+- **`design-language.md` + `design-creation.md` (modo CREACIÓN):** las cuatro decisiones (color, tipografía, layout, elemento signature) + la superficie (marca vs producto) escritas y aprobadas en checkpoint ANTES de codear. Sin UI previa, esto no es opcional: es lo que evita el output genérico reconocible como IA.
 - **Seguridad frontend y accesibilidad AA** (constitución → Frontend): activas desde el día 1, no se agregan al final.
 - **Testing Trophy** desde la primera feature con lógica (constitución → Testing, misma escala que backend).
 

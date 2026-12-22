@@ -1,6 +1,10 @@
 ---
 name: angular-reference
-description: Referencias técnicas específicas de Angular (v22+, signals, zoneless, standalone) para crear proyectos nuevos o intervenir existentes. Cargar SOLO si el proyecto ES Angular — señales: existe angular.json, @angular/core en package.json, archivos *.component.ts, o el dev menciona Angular explícitamente. NO cargar en proyectos React, Next, Vue, Svelte ni de otro framework (ahí aplica solo frontend-reference genérico). No es un workflow.
+description: "Trigger: angular.json, @angular/core, *.component.ts, signals, RxJS, zoneless, standalone. SOLO si el proyecto es Angular (no React, Next, Vue ni Svelte): delta de Angular y qué referencia leer."
+license: Apache-2.0
+metadata:
+  author: kit
+  version: "2.0"
 ---
 
 # Referencias de Angular (divulgación progresiva)

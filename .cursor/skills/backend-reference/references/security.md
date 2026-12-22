@@ -181,7 +181,7 @@ logger.security("admin.action",     { adminId, action, targetId })
 # Rate limit excedido
 HTTP 429 Too Many Requests
 Header: Retry-After: 30
-{ "error": { "code": "RATE_LIMITED", "message": "Demasiados intentos" } }
+{ "type": "about:blank", "title": "Demasiados intentos", "status": 429, "code": "RATE_LIMITED", "correlationId": "corr-abc-123" }
 ```
 
 > No metas estos controles sin la señal. CSRF en una API stateless con Bearer token, o rate limiting

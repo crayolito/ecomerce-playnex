@@ -8,7 +8,7 @@ alwaysApply: true
 - **Arranque:** en el primer mensaje de cada chat, `mem_context` (una vez). Si falla, corré `node .cursor/scripts/sdd/diagnostico-stack.mjs` para ver la causa y aplicá "Engram caído".
 - **Tras compaction o context reset:** `mem_context` ANTES de seguir.
 - **Guardá sin que te lo pidan (`mem_save`):** bugfix (causa raíz + fix), decisión de arquitectura o spec, descubrimiento no obvio, deuda aceptada. Título corto + Qué/Por qué/Dónde/Aprendido. **Nunca** secretos, tokens ni datos personales.
-- **Buscá (`mem_search`)** cuando el dev dice "recordá" / "como habíamos quedado", y al retomar una feature (`mem_search` filtrado por la feature → `mem_get_observation`; el contexto general ya lo trajo el hook o `mem_context`).
+- **Buscá (`mem_search`)** cuando el dev dice "recordá" / "como habíamos quedado", y al retomar una feature (`mem_search` filtrado por la feature → `mem_get_observation`; el contexto general ya lo trajo `mem_context`).
 - **El repo gana:** una memoria nunca reemplaza el documento ODD ni `topology.md`; si los contradice, gana el repo.
 - **Cierre de trabajo significativo:** `mem_session_summary`.
 - **Engram caído:** intentá repararlo una vez; si no, PARÁ y preguntá al dev si sigue sin memoria.

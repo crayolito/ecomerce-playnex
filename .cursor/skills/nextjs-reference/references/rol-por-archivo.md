@@ -1,6 +1,6 @@
 # Rol por archivo y frontera server/cliente
 
-> Resuelve el choque entre las reglas glob del kit y Next: `frontend-layers.mdc` matchea `**/*.tsx` y `**/src/app/**`, así que se dispara también sobre Server Components y Server Actions. Esta tabla decide cuál aplica. Precedencia: constitución > esta skill > frontend/backend-reference.
+> Resuelve el choque entre las reglas glob del kit y Next: `frontend-layers.mdc` matchea `**/*.tsx`, así que se dispara también sobre Server Components (y sobre actions escritas en `.tsx`). Esta tabla decide cuál aplica. Precedencia: constitución > esta skill > frontend/backend-reference.
 
 ## Cómo clasificar un archivo (en este orden)
 
