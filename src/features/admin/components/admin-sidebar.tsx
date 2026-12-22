@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   AdminCategoriesIcon,
+  AdminChevronDownIcon,
   AdminCustomersIcon,
   AdminDashboardIcon,
   AdminEmailIcon,
@@ -30,7 +31,28 @@ type NavItem = {
   label: string;
   href: string;
   icon: ReactNode;
+  /** Título del topbar cuando difiere del label visible dentro del menú. */
+  sectionTitle?: string;
+  /** Hijos opcionales: el ítem pasa a ser un grupo desplegable. */
+  children?: readonly NavItem[];
 };
+
+const CONFIG_CHILDREN: readonly NavItem[] = [
+  {
+    id: "antifraude",
+    label: "Antifraude",
+    sectionTitle: "Configuración de antifraude",
+    href: "/admin/configuracion/antifraude",
+    icon: <AdminShieldIcon className="h-5 w-5" />,
+  },
+  {
+    id: "pagos",
+    label: "Pagos",
+    sectionTitle: "Configuración de pagos",
+    href: "/admin/configuracion/pagos",
+    icon: <AdminPaymentsIcon className="h-5 w-5" />,
+  },
+];
 
 const NAV_ITEMS: NavItem[] = [
   {
@@ -104,18 +126,7 @@ const NAV_ITEMS: NavItem[] = [
     label: "Configuración",
     href: "/admin/configuracion",
     icon: <AdminSettingsIcon className="h-5 w-5" />,
-  },
-  {
-    id: "antifraude",
-    label: "Configuración de antifraude",
-    href: "/admin/configuracion/antifraude",
-    icon: <AdminShieldIcon className="h-5 w-5" />,
-  },
-  {
-    id: "pagos",
-    label: "Configuración de pagos",
-    href: "/admin/configuracion/pagos",
-    icon: <AdminPaymentsIcon className="h-5 w-5" />,
+    children: CONFIG_CHILDREN,
   },
 ];
 
@@ -126,17 +137,51 @@ function isActivePath(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+/** Un grupo padre solo se marca activo en su ruta exacta; en subrutas se marca el hijo. */
+function isItemActive(pathname: string, item: NavItem): boolean {
+  if (item.children && item.children.length > 0) {
+    return pathname === item.href;
+  }
+  return isActivePath(pathname, item.href);
+}
+
+function navItemClass(active: boolean): string {
+  return [
+    "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-[filter,background-color,color] duration-150 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
+    active
+      ? "bg-bg text-action-text"
+      : "text-muted hover:bg-bg/60 hover:text-text hover:brightness-125 active:brightness-90",
+  ].join(" ");
+}
+
 export function sectionTitleForPath(pathname: string): string {
+  const matches: NavItem[] = [];
+  const visit = (items: readonly NavItem[]) => {
+    for (const item of items) {
+      if (isActivePath(pathname, item.href)) matches.push(item);
+      if (item.children) visit(item.children);
+    }
+  };
+  visit(NAV_ITEMS);
+
   let match: NavItem | null = null;
-  for (const item of NAV_ITEMS) {
-    if (!isActivePath(pathname, item.href)) continue;
+  for (const item of matches) {
     if (!match || item.href.length > match.href.length) match = item;
   }
-  return match?.label ?? "Admin";
+  const title = match?.sectionTitle ?? match?.label;
+  return title ?? "Admin";
 }
 
 export function AdminSidebar({ onNavigate }: AdminSidebarProps) {
   const pathname = usePathname();
+  // Overrides manuales del toggle, atados a la ruta: al navegar se descartan y
+  // el grupo vuelve a abrirse solo si la ruta actual es la suya o una subruta.
+  const [groupOverrides, setGroupOverrides] = useState<{
+    pathname: string;
+    groups: Record<string, boolean>;
+  }>(() => ({ pathname, groups: {} }));
+  const overridesForPath =
+    groupOverrides.pathname === pathname ? groupOverrides.groups : {};
 
   return (
     <aside
@@ -155,25 +200,96 @@ export function AdminSidebar({ onNavigate }: AdminSidebarProps) {
       <nav aria-label="Navegación admin" className="flex-1 overflow-y-auto p-3">
         <ul className="flex flex-col gap-1">
           {NAV_ITEMS.map((item) => {
-            const active = isActivePath(pathname, item.href);
+            const active = isItemActive(pathname, item);
+            const children = item.children ?? [];
+            const hasChildren = children.length > 0;
+
+            if (!hasChildren) {
+              return (
+                <li key={item.id}>
+                  <Link
+                    href={item.href}
+                    onClick={onNavigate}
+                    aria-current={active ? "page" : undefined}
+                    className={navItemClass(active)}
+                  >
+                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
+                      {item.icon}
+                    </span>
+                    <span className="min-w-0 truncate">{item.label}</span>
+                  </Link>
+                </li>
+              );
+            }
+
+            const open =
+              overridesForPath[item.id] ?? isActivePath(pathname, item.href);
             return (
               <li key={item.id}>
-                <Link
-                  href={item.href}
-                  onClick={onNavigate}
-                  aria-current={active ? "page" : undefined}
-                  className={[
-                    "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-[filter,background-color,color] duration-150 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
-                    active
-                      ? "bg-bg text-action-text"
-                      : "text-muted hover:bg-bg/60 hover:text-text hover:brightness-125 active:brightness-90",
-                  ].join(" ")}
-                >
-                  <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
-                    {item.icon}
-                  </span>
-                  <span className="min-w-0 truncate">{item.label}</span>
-                </Link>
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center gap-1">
+                    <Link
+                      href={item.href}
+                      onClick={onNavigate}
+                      aria-current={active ? "page" : undefined}
+                      className={`${navItemClass(active)} min-w-0 flex-1`}
+                    >
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
+                        {item.icon}
+                      </span>
+                      <span className="min-w-0 truncate">{item.label}</span>
+                    </Link>
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      aria-controls={`admin-nav-group-${item.id}`}
+                      aria-label={
+                        open
+                          ? `Ocultar opciones de ${item.label}`
+                          : `Mostrar opciones de ${item.label}`
+                      }
+                      onClick={() =>
+                        setGroupOverrides({
+                          pathname,
+                          groups: { ...overridesForPath, [item.id]: !open },
+                        })
+                      }
+                      className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-muted transition-[background-color,color,filter] duration-150 ease-out hover:bg-bg/60 hover:text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+                    >
+                      <AdminChevronDownIcon
+                        className={`h-4 w-4 transition-transform duration-150 ease-out motion-reduce:transition-none ${
+                          open ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {open ? (
+                    <ul
+                      id={`admin-nav-group-${item.id}`}
+                      className="ml-4 flex flex-col gap-1 border-l border-surface pl-2"
+                    >
+                      {children.map((child) => {
+                        const childActive = isItemActive(pathname, child);
+                        return (
+                          <li key={child.id}>
+                            <Link
+                              href={child.href}
+                              onClick={onNavigate}
+                              aria-current={childActive ? "page" : undefined}
+                              className={navItemClass(childActive)}
+                            >
+                              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
+                                {child.icon}
+                              </span>
+                              <span className="min-w-0 truncate">{child.label}</span>
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
+                </div>
               </li>
             );
           })}

@@ -1,0 +1,62 @@
+# admin-config-submenu-y-listas-bloqueo — submenú de Configuración, listas de bloqueo editables y aclaración de moneda en umbrales
+
+Objetivo: ordenar la navegación de Configuración en el sidebar admin (un solo ítem con submenú Antifraude/Pagos), permitir gestionar desde `/admin/configuracion/antifraude` las listas de IPs bloqueadas y dominios desechables (las actions ya existen, faltaba la UI) y aclarar en la ayuda de los umbrales que los pedidos en USD se convierten a Bs con la tasa congelada.
+
+Paths: src/features/admin/components/**, src/features/admin/lib/**, src/app/(admin)/admin/configuracion/**, tests/admin/**, odd/tasks/admin-config-submenu-y-listas-bloqueo.md
+Estado: abierta
+Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
+Aprobado por dev: 2026-12-22 sha256:41c3e7bad5bc (sellado por agente; dev dijo: "Submenú + pantalla de listas bloqueadas (con doc ODD) + texto de ayuda de moneda")
+
+## Specs
+
+### S1 — Submenú desplegable «Configuración» en el sidebar admin
+
+Pedido textual: «esos 3 me dijeron podes ahcerlo mejro una ves presion configaurion se despleige un pequelo menu de esas 2 opcion es muy dereini condigao de anrigu o pago que se farua o o pagos sabes a que me refiero ?». Selección del dev en la consulta de alcance: «Submenú + pantalla de listas bloqueadas (con doc ODD) + texto de ayuda de moneda».
+
+- En `admin-sidebar.tsx`, «Configuración» deja de convivir con 2 ítems planos: queda como ítem con link a `/admin/configuracion` + botón de despliegue (chevron del set existente, sin emoji) accesible (`type="button"`, `aria-expanded`, `aria-controls`, `aria-label`), que muestra/oculta un submenú con 2 hijos: **Antifraude** (`/admin/configuracion/antifraude`, `AdminShieldIcon`) y **Pagos** (`/admin/configuracion/pagos`, `AdminPaymentsIcon`).
+- El submenú se abre automáticamente al estar en `/admin/configuracion` o en cualquiera de sus subrutas; el botón permite colapsarlo/abrirlo. En el drawer móvil el toggle NO cierra el drawer; los links de los hijos sí usan `onNavigate`.
+- `sectionTitleForPath` no cambia su resultado: `/admin` → «Dashboard», `/admin/configuracion` → «Configuración», `/admin/configuracion/antifraude` → «Configuración de antifraude», `/admin/configuracion/pagos` → «Configuración de pagos».
+- Solo se resalta (clase activa + `aria-current="page"`) el ítem de la ruta actual: el padre no se marca activo cuando la ruta es de un hijo.
+- Se conservan los literales que los tests existentes exigen en el source: `href: "/admin/configuracion/antifraude"`, `href: "/admin/configuracion/pagos"`, `AdminShieldIcon`, `AdminPaymentsIcon`, `AdminChevronDownIcon` y `? "bg-bg text-action-text"`.
+
+### S2 — Listas de IPs bloqueadas y dominios desechables editables desde antifraude
+
+Pedido textual: «deone sta la lsita para agregaAR?» (sobre «Bloquear IPs de la lista») y «este igual» (sobre «Bloquear emails desechables de la lista»).
+
+- Debajo del formulario de los 25 campos de `/admin/configuracion/antifraude` se muestran dos secciones: **IPs bloqueadas** y **Dominios de email desechables**, con listado (más reciente primero), alta (valor + motivo opcional) y baja («Quitar»).
+- La UI consume las Server Actions admin ya existentes (`listFraudBlockedListsAction`, `addFraudBlockedIpAction`, `removeFraudBlockedIpAction`, `addFraudBlockedDomainAction`, `removeFraudBlockedDomainAction`). No cambian backend, esquema, validaciones Zod, authz, rate limit ni `audit_log`.
+- La lectura inicial se hace en el Server Component (`listBlockedLists`) y se pasa como snapshot inicial; si esa lectura falla, la sección muestra error con botón **Reintentar** sin tumbar el resto de la página (el formulario de settings sigue vivo).
+- Estados: vacío por primer uso diferenciado («No hay IPs bloqueadas todavía.» / «No hay dominios bloqueados todavía.»), error de acción inline (mensaje legible por `code`/`fields`, nunca el `code` crudo; `correlationId` solo para fallos inesperados), éxito con toast, botones deshabilitados mientras hay una acción en curso (anti doble submit), contador de entradas con `aria-live="polite"`.
+- Accesibilidad: `<label>` real + ayuda enlazada con `aria-describedby` en cada input; alertas con `role="alert"` (vía `ConfigAlert`); foco visible con las clases `ADMIN_*_CLASS` existentes.
+- La copy aclara que agregar a la lista no bloquea por sí solo: eso lo deciden los interruptores «Bloquear IPs de la lista» y «Bloquear emails desechables de la lista»; un pedido pagado desde esa IP o dominio queda retenido igual.
+- Límite conocido del backend existente: `listBlockedIps`/`listBlockedDomains` traen hasta 100 entradas (`ORDER BY created_at DESC`). La UI lo declara cuando la lista llega al tope; no se cambia el contrato en esta feature.
+
+### S3 — Ayuda de moneda en los umbrales de monto
+
+Pedido textual: «que sepa tenemo 2 tipos de valor umbral … solo hay en Bolvianos y en Dolares en al tien que recmeodno ?»; selección del dev: «… + texto de ayuda de moneda».
+
+- Las ayudas de «Umbral de alto valor (Bs)» y «Umbral de revisión manual (Bs)» en `fraud-settings-fields.ts` aclaran que los pedidos en dólares se convierten a bolivianos con la tasa de cambio congelada al momento de la compra (la conversión real que hace `assessOrder`).
+- La descripción del bloque «Umbrales de monto y decisión» en la vista lo resume del mismo modo.
+- No cambian columnas, keys, tipos, rangos, validaciones ni contrato de `fraud_settings`; se cumplen los asserts de contrato de S10 (ayuda 60–600 caracteres, con «Rango:» y «Ejemplo:», sin nombres técnicos ni guion bajo).
+
+### S4 — Pruebas y regresión
+
+- Tests nuevos en `tests/admin/` para el submenú (render + estáticos), las listas bloqueadas (render + estáticos) y la aclaración de moneda.
+- Ajustes declarados: `tests/admin/fraud-settings-ui.test.ts` sigue exigiendo los 25 campos, grupos y ayudas válidas; se agrega la aserción de la aclaración USD. `tests/admin/admin-ux-shell.test.ts` suma `sectionTitleForPath("/admin/configuracion/antifraude")` y `/admin/configuracion`. Ningún assert existente se relaja.
+- Verificación: tests focalizados, `npm run typecheck`, `npm run lint`, `npm run sdd:arch` y `npm run sdd:verify` en la BD de test aislada.
+- Riesgo: none — UI admin y lectura/CRUD sobre actions existentes con authz/rate limit/audit intactos; sin cambios de contrato, BD, auth ni pagos.
+
+## Tasks
+
+- [x] T1 · Crear doc ODD, espejo Engram y aprobación sellada por `sdd-gate`.
+- [x] T2 · Tests RED: submenú de sidebar, listas de bloqueo en antifraude y ayuda de moneda.
+- [x] T3 · S1: implementar el submenú desplegable en `admin-sidebar.tsx`.
+- [x] T4 · S2/S3: implementar `AdminFraudBlockedLists` + page antifraude + ayudas de moneda.
+- [x] T5 · Correr tests focalizados, typecheck, lint y arch.
+- [ ] T6 · `npm run sdd:verify`, recibo en el Log y cierre.
+
+## Log
+
+- L1 — Pedido original del dev (verbatim): «Me dijeron a nivel administrativo los sigueinte cambios - [DOM `/admin/configuracion`] »Configuración« - [DOM `/admin/configuracion/antifraude`] »Configuración de antifraude« - [DOM `/admin/configuracion/pagos`] »Configuración de pagos« esos 3 me dijeron podes ahcerlo mejro una ves presion configaurion se despleige un pequelo menu de esas 2 opcion es muy dereini condigao de anrigu o pago que se farua o o pagos sabes a que me refiero ? - [DOM `highValueThresholdBob` / `manualReviewThresholdBob`] que sepa tenemo 2 tipos de valor umbral … solo hay en Bolvianos y en Dolares en al tien que recmeodno ? - [DOM `scoreDelayAt`] - [DOM switch bloqueo IP] - [DOM »Bloquear IPs de la lista«] deone sta la lsita para agregaAR? [DOM »Bloquear emails desechables de la lista«] este igual - [DOM switch] esto lo ahace al ascar la ip publica al registor del usauro nove ? cualuda uda emma avisas breve aclara dudas si se peud ehace ro no». Respuesta de aclaración + consulta de alcance; el dev seleccionó: «Submenú + pantalla de listas bloqueadas (con doc ODD) + texto de ayuda de moneda».
+
+- **L2 — Implementación y verificación focal (2026-12-22):** RED observado en `tests/admin/admin-config-submenu.test.ts` (sin `aria-expanded` ni `AdminChevronDownIcon`), `tests/admin/fraud-blocked-lists-ui.test.ts` (módulo ausente) y `tests/admin/fraud-settings-ui.test.ts` (ayuda sin mención de dólares/tasa congelada). GREEN: sidebar con grupo desplegable «Configuración» (hijo activo solo en su ruta, padre activo solo en `/admin/configuracion`, toggles con estado derivado por ruta sin `useEffect`), `AdminFraudBlockedLists` con alta/baja/motivo, estados vacío/error/retry/toast y `useTransition`, page antifraude con `Promise.all` de `getFraudSettings` + `listBlockedLists`, y ayudas de umbrales con conversión USD→Bs por tasa congelada. Tests focales 21/21; `typecheck`, `lint` (0 errores), `arch` y `sdd:verify` 26/26 verdes (dos corridas previas fallaron por flakes ajenos: `sanitize-perf` p95 y orden de mensajes de chat; ambos gates pasaron solos y en la corrida final).

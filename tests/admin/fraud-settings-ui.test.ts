@@ -139,3 +139,18 @@ test("sin literales de color en la sección rediseñada", () => {
   assert.doesNotMatch(VIEW, /#[0-9a-fA-F]{3,8}\b/);
   assert.doesNotMatch(FRAUD_VIEW, /#[0-9a-fA-F]{3,8}\b/);
 });
+
+test("S3: la ayuda de umbrales aclara la conversión de pedidos en dólares con tasa congelada", () => {
+  for (const key of ["highValueThresholdBob", "manualReviewThresholdBob"] as const) {
+    const field = FRAUD_SETTINGS_FIELDS.find((candidate) => candidate.key === key);
+    assert.ok(field, `${key} debe existir`);
+    assert.match(field.help, /dólares/i, `${key}: debe nombrar los pedidos en dólares`);
+    assert.match(field.help, /tasa/i, `${key}: debe mencionar la tasa de cambio`);
+    assert.match(field.help, /congelada/i, `${key}: debe aclarar que la tasa es la congelada de la compra`);
+  }
+  assert.match(
+    FRAUD_VIEW,
+    /se convierten a bolivianos con la tasa congelada/,
+    "la descripción del bloque de umbrales resume la conversión",
+  );
+});

@@ -47,13 +47,13 @@ export const FRAUD_SETTINGS_FIELDS: readonly FraudSettingsField[] = [
   {
     column: "high_value_threshold_bob", key: "highValueThresholdBob", group: THRESHOLDS,
     label: "Umbral de alto valor (Bs)",
-    help: "Si el monto del pedido en bolivianos es igual o mayor a este valor, se suma el puntaje de alto valor; por sí solo no manda el pedido a revisión manual. Rango: monto en Bs de 0 hacia arriba, hasta 2 decimales; vacío = sin umbral (solo con el motor desactivado). Obligatorio al activar el motor y debe ser menor o igual al umbral de revisión manual. Ejemplo: con 500, un pedido de Bs 600 suma los puntos de alto valor.",
+    help: "Si el monto del pedido en bolivianos es igual o mayor a este valor, se suma el puntaje de alto valor; por sí solo no manda el pedido a revisión manual. Rango: monto en Bs de 0 hacia arriba, hasta 2 decimales; vacío = sin umbral (solo con el motor desactivado). Obligatorio al activar el motor y debe ser menor o igual al umbral de revisión manual. Los pedidos en dólares se convierten a bolivianos con la tasa de cambio congelada al momento de la compra. Ejemplo: con 500, un pedido de Bs 600 suma los puntos de alto valor.",
     kind: "money", min: 0, nullable: true,
   },
   {
     column: "manual_review_threshold_bob", key: "manualReviewThresholdBob", group: THRESHOLDS,
     label: "Umbral de revisión manual (Bs)",
-    help: "Si el monto del pedido en bolivianos es igual o mayor a este valor, el pedido queda retenido para revisión manual aunque el puntaje sea bajo, y además suma el puntaje de revisión manual. Rango: monto en Bs de 0 hacia arriba, hasta 2 decimales; vacío = sin umbral (solo con el motor desactivado). Obligatorio al activar el motor y debe ser mayor o igual al umbral de alto valor. Ejemplo: con 2.000, un pedido de Bs 2.500 va a revisión manual.",
+    help: "Si el monto del pedido en bolivianos es igual o mayor a este valor, el pedido queda retenido para revisión manual aunque el puntaje sea bajo, y además suma el puntaje de revisión manual. Rango: monto en Bs de 0 hacia arriba, hasta 2 decimales; vacío = sin umbral (solo con el motor desactivado). Obligatorio al activar el motor y debe ser mayor o igual al umbral de alto valor. Los pedidos en dólares se convierten a bolivianos con la tasa de cambio congelada al momento de la compra. Ejemplo: con 2.000, un pedido de Bs 2.500 va a revisión manual.",
     kind: "money", min: 0, nullable: true,
   },
   {

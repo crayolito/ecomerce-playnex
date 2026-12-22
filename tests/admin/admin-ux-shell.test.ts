@@ -21,6 +21,8 @@ test("S2: sectionTitleForPath deriva el título de la sección desde NAV_ITEMS",
   assert.equal(sectionTitleForPath("/admin"), "Dashboard");
   assert.equal(sectionTitleForPath("/admin/productos"), "Productos");
   assert.equal(sectionTitleForPath("/admin/productos/abc-123"), "Productos");
+  assert.equal(sectionTitleForPath("/admin/configuracion"), "Configuración");
+  assert.equal(sectionTitleForPath("/admin/configuracion/antifraude"), "Configuración de antifraude");
   assert.equal(sectionTitleForPath("/admin/configuracion/pagos"), "Configuración de pagos");
   assert.equal(sectionTitleForPath("/admin/conversaciones"), "Soporte");
   assert.equal(sectionTitleForPath("/ruta-desconocida"), "Admin");
