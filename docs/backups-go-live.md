@@ -13,10 +13,13 @@ Requisito constitucional (`data-safety` / Must #11 / AC-A5): **dump diario autom
   declarado (`destination.all` → `[]` al último relevamiento) y no se ejecutó
   prueba de restauración. La decisión previa del 2026-12-13 (sin backups, riesgo
   aceptado) quedó reemplazada en dirección, no en hechos consumados.
-- **Gate vigente:** mientras el destino no esté declarado/configurado y la prueba
-  de restauración no tenga resultado OK, corresponde reportar
-  **`GO_LIVE_DATA_BLOCKED`** para go-live con datos reales. Las casillas del
-  checklist DEV **no se marcan en nombre del DEV**.
+- **Gate vigente:** por defecto, mientras el destino no esté declarado/configurado
+  y la prueba de restauración no tenga resultado OK, corresponde reportar
+  **`GO_LIVE_DATA_BLOCKED`** para go-live con datos reales. Excepción puntual:
+  una operación nombrada puede avanzar solo con autorización explícita del dueño
+  final y aceptación documentada del riesgo; no marca el checklist como hecho ni
+  habilita otros go-live. Las casillas del checklist DEV **no se marcan en nombre
+  del DEV**.
 
 ## Requisito (repo)
 
@@ -38,7 +41,8 @@ credenciales. Sin declaración del DEV → el destino se considera **ausente**.
 | **A (recomendada)** — backup gestionado de Dokploy a destino S3-compatible con versioning y cifrado en reposo; schedule diario full, retención 7–14 días, destino separado del VPS | Panel de Dokploy + bucket S3-compatible con versioning/cifrado | Dependen del schedule y del gestor; objetivo propuesto RPO ≤24 h y RTO a medir `[NO VERIFICADO]` | Bajo–medio; costo del proveedor S3 `[NO VERIFICADO]` | Cuenta/destino S3-compatible, credenciales y feature de backup de Dokploy disponibles `[NO VERIFICADO]` | Restaurar el último dump en base aislada `playnex_restore_test`, validar y destruir |
 | **B** — `pg_dump` programado en host + cifrado (age/GPG) + copia off-site (S3/objeto o `rsync` a host distinto), retención 7–14 días y verificación de integridad | Cron/script propio + monitoreo de fallos + rotación de credenciales/clave de cifrado | Dependen de la periodicidad del cron; RTO manual; objetivo propuesto RPO ≤24 h y RTO por medir `[NO VERIFICADO]` | Medio–alto (cron, monitoreo, credenciales, script); costo de destino/host off-site `[NO VERIFICADO]` | Host con cron, destino off-site separado, gestor de la clave de cifrado y credenciales | Descifrar en host aislado, restaurar en `playnex_restore_test`, validar y destruir |
 | **C** — `pg_dump` local en el VPS antes de migraciones destructivas (mitigación mínima actual) | Disco local del mismo VPS | No es backup: se pierde con disco/VPS/corrupción; RPO/RTO indefinidos ante pérdida total | Bajo costo operativo; sin piezas nuevas | El mismo VPS | Solo si el disco/VPS sobrevive; no cubre fallo de disco ni borrado amplio |
-| **D** — mantener "sin backups" (riesgo aceptado) | Ninguno | RPO/RTO no definidos / sin recuperación ante pérdida total | Cero esfuerzo; costo cero | Decisión explícita del DEV registrada con fecha, dueño y RPO/RTO aceptados | Imposible ante pérdida del VPS/disco; incumple este gate y debe reportar `GO_LIVE_DATA_BLOCKED` para datos reales |
+| **D** — mantener "sin backups" (riesgo aceptado) | Ninguno | RPO/RTO no definidos / sin recuperación ante pérdida total | Cero esfuerzo; costo cero | Decisión explícita del DEV registrada con fecha, dueño y RPO/RTO aceptados | Imposible ante pérdida del VPS/disco; sigue bloqueando go-live general con `GO_LIVE_DATA_BLOCKED` |
+| **E** — excepción única del dueño para una operación nombrada | Ninguno | Riesgo de pérdida total; RPO/RTO no definidos | Cero esfuerzo; costo cero | Autorización explícita del dueño final, alcance exacto, riesgo aceptado y registro en ODD + documentación operativa | No hay recuperación ante pérdida total; no equivale a backup, no completa el checklist ni habilita otros go-live |
 
 ## Recomendación
 
@@ -64,7 +68,7 @@ credenciales, job y prueba de restauración.
 
 | Código | Cuándo | Efecto |
 |---|---|---|
-| `GO_LIVE_DATA_BLOCKED` | Destino de backup **no** declarado/configurado por el DEV, o falta la prueba de restauración con resultado OK | Bloquea **go-live con datos reales** en verify/archive |
+| `GO_LIVE_DATA_BLOCKED` | Destino de backup **no** declarado/configurado por el DEV, o falta la prueba de restauración con resultado OK | Bloquea por defecto el **go-live con datos reales** en verify/archive; una excepción E cubre solo la operación nombrada y registrada, sin cambiar el estado del gate para otras operaciones |
 
 ### Qué NO bloquea
 
@@ -72,7 +76,7 @@ credenciales, job y prueba de restauración.
 - Avance de apply de unidades **repo** (docs, migraciones versionadas, harness, etc.)
 - Commits y PRs de artefactos sin datos de negocio en prod
 
-Sin destino ni restauración probada = **no** poner datos reales en producción. El apply de Base puede seguir en el repo.
+Sin destino ni restauración probada = **no** poner datos reales en producción, salvo la excepción E: únicamente la operación expresamente nombrada y registrada puede avanzar. El gate permanece para cualquier otra operación. El apply de Base puede seguir en el repo.
 
 ## Checklist DEV (tarea humana — fuera del agente)
 
@@ -88,7 +92,7 @@ Marcá cuando esté hecho (fecha + iniciales del DEV; sin pegar secretos):
 - [ ] Prueba de restauración aislada ejecutada con resultado OK (fecha: ________ / quién: ________)
 - [ ] Declaración DEV: destino **presente** — fecha: ________ / quién: ________
 
-Si **cualquier** casilla de destino/job/retención/restauración queda vacía → verify/archive debe reportar **`GO_LIVE_DATA_BLOCKED`** para go-live de datos.
+Si **cualquier** casilla de destino/job/retención/restauración queda vacía → verify/archive debe reportar **`GO_LIVE_DATA_BLOCKED`** para go-live de datos. Una excepción E registrada permite únicamente la operación expresamente nombrada; no se marcan casillas ni se considera que el destino está presente.
 
 ## Procedimiento de prueba de restauración aislada
 

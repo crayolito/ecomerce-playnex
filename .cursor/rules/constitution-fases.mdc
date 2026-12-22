@@ -28,7 +28,7 @@ alwaysApply: false
 ## Datos destructivos — detalle
 
 - **Cascade sobre datos de negocio = 🔴.** La exploración y el `auditor` lo marcan; si el diseño lo pide, se declara guardia (confirmación + audit log) en el endpoint destructivo — un `CASCADE` mudo que borra en silencio no se aprueba.
-- **Producción no va sin respaldo declarado.** Antes de go-live tiene que existir dump diario automático (retención 7–14 días). "El rollback es volver un paso" vale para migraciones de esquema; NO cubre datos borrados — para eso está el dump. Sin backup declarado, producción no se aprueba.
+- **Producción por defecto no va sin respaldo declarado.** Antes de go-live tiene que existir dump diario automático (retención 7–14 días). "El rollback es volver un paso" vale para migraciones de esquema; NO cubre datos borrados — para eso está el dump. Sin backup declarado, producción no se aprueba, salvo una excepción puntual para una operación nombrada: requiere autorización explícita del dueño final, aceptación documentada del riesgo de pérdida total y RPO/RTO no definidos, y registro en su ODD y en la documentación operativa. La excepción no declara que existe un backup ni levanta el gate para otros go-live u operaciones.
 - Detalle, comandos y checklist: `.cursor/skills/backend-reference/references/data-safety.md`.
 
 ## Arquitectura — atomicidad y patrones
@@ -82,4 +82,4 @@ La escala mide *cuánta lógica*; no alcanza para *dónde* falla de verdad. En c
 - Componentes de datos — por naturaleza del dato, no por tamaño actual: colección que vive en el backend y crece nace con patrón de consumo (paginación/load more/scroll), búsqueda server-side con debounce y estados loading/vacío/error — aunque hoy tenga 4 ítems. Nunca "traer todo y filtrar en cliente". Colección cerrada (enum) → lista simple. Pedido literal de lista pelada sobre colección que crece → regla del pedido incompleto. Criterio completo: `.cursor/skills/frontend-reference/references/state-data.md`.
 - Conformidad visual — el aspecto es una DECISIÓN del proyecto, nunca el default del modelo. Con UI previa → extender el sistema visual existente, valores solo desde la fuente única de tokens, token faltante → regla del pedido incompleto. Decisión estética solo sin UI previa o a pedido, aprobada en checkpoint antes de codear. Piso de oficio: iconos de un set real (nunca emoji/unicode como icono), superficies del navegador tematizadas, motion con curva propia < 300ms. Criterio único: `.cursor/skills/frontend-reference/references/design-language.md`.
 
-Código de lectura: 932b5e9e
+Código de lectura: 792e262d
