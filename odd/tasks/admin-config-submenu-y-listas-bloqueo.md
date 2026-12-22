@@ -3,7 +3,7 @@
 Objetivo: ordenar la navegación de Configuración en el sidebar admin (un solo ítem con submenú Antifraude/Pagos), permitir gestionar desde `/admin/configuracion/antifraude` las listas de IPs bloqueadas y dominios desechables (las actions ya existen, faltaba la UI) y aclarar en la ayuda de los umbrales que los pedidos en USD se convierten a Bs con la tasa congelada.
 
 Paths: src/features/admin/components/**, src/features/admin/lib/**, src/app/(admin)/admin/configuracion/**, tests/admin/**, odd/tasks/admin-config-submenu-y-listas-bloqueo.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-22 sha256:41c3e7bad5bc (sellado por agente; dev dijo: "Submenú + pantalla de listas bloqueadas (con doc ODD) + texto de ayuda de moneda")
 
@@ -93,3 +93,5 @@ test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "n
 test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
 test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
 ==================
+
+- **L4 — Merge a `main` (2026-12-22, UTC):** merge `--no-ff --no-commit` de `feat/admin-config-submenu-y-listas-bloqueo` sobre `main` al día (`82a71e0`) con el doc en `Estado: abierta` (el gate de pre-commit rechaza un doc cerrado en el árbol del merge; el cierre va después en `main`, igual que las features previas). `env -u NODE_ENV -u CLOUDINARY_CLOUD_NAME NEXT_PUBLIC_APP_URL=https://playnexstore.com PLAYNEX_TEST_DB=playnex_admincfg_merge_v4_test npm run sdd:verify` → exit 0, **26/26** gates (`sensible: true`), recibo `tree 3a99783de2ea33013d565c7bd4675d045a9d864a`, `head 82a71e0d50769f0b437caace38b30084c878116b`. Commit de merge `334411e`. Corridas previas del verify en el merge cayeron por flakes ajenos preexistentes (`email-templates-data` conflicto de versión, orden de mensajes de chat empate de timestamp) que pasaron en la corrida verde siguiente. Push a `origin/main` y deploy en Dokploy PENDIENTES: sin conectividad saliente en el entorno (falla TCP a github.com:443 y al VPS 187.127.17.128:3000); reintentar en cuanto vuelva la red.
