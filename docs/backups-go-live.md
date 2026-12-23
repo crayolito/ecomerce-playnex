@@ -20,6 +20,14 @@ Requisito constitucional (`data-safety` / Must #11 / AC-A5): **dump diario autom
   final y aceptación documentada del riesgo; no marca el checklist como hecho ni
   habilita otros go-live. Las casillas del checklist DEV **no se marcan en nombre
   del DEV**.
+- **Excepción E registrada (2026-12-23):** operación nombrada
+  `deploy-prod-binance-recarga-catalogo-usd` (variables `BINANCE_SAPI_*` en Dokploy,
+  migraciones `0050`–`0052` en `playnex_pgprod` y deploy de `main` `e3a31b5`)
+  ejecutada **sin dump/backup previo** por autorización explícita del dueño final
+  («go sin backups ni nada», registrada en
+  `odd/tasks/deploy-prod-binance-recarga-catalogo-usd.md`). Riesgo de pérdida total
+  aceptado; RPO/RTO no definidos. No declara backup, no marca el checklist DEV y no
+  habilita otras operaciones.
 
 ## Requisito (repo)
 

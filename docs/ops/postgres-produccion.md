@@ -3,9 +3,12 @@
 > **Estado: PARCIAL. Backups: dirección A/B adoptada por el dev (2026-12-15),
 > destino/credenciales aún pendientes del DEV; hoy no hay backup automático
 > configurado ni prueba de restauración ejecutada → `GO_LIVE_DATA_BLOCKED` por
-> defecto. Excepción puntual: la carga de catálogos Vemper/ZonaMovie aprobada por
-> el dueño en `odd/tasks/sync-proveedores-produccion.md`; no declara backups ni
-> habilita otros go-live.** Ver `docs/backups-go-live.md`. Servicio creado, con volumen
+> defecto. Excepciones puntuales registradas: la carga de catálogos Vemper/ZonaMovie
+> aprobada por el dueño en `odd/tasks/sync-proveedores-produccion.md` y la operación
+> `odd/tasks/deploy-prod-binance-recarga-catalogo-usd.md` (variables `BINANCE_SAPI_*`,
+> migraciones `0050`–`0052` y deploy de `main` `e3a31b5`, sin dump por autorización
+> explícita del dueño 2026-12-23); no declaran backups ni
+> habilitan otros go-live.** Ver `docs/backups-go-live.md`. Servicio creado, con volumen
 > persistente y solo red interna; roles restringidos `playnex_app_prod` /
 > `playnex_migrator_prod` creados y `DATABASE_URL` de la app apuntando al rol de
 > app. La decisión previa del 2026-12-13 (riesgo aceptado sin backups) quedó
@@ -218,6 +221,10 @@ para go-live con datos reales hasta que el DEV complete el checklist de
 `docs/backups-go-live.md` y declare destino presente. La excepción de
 `odd/tasks/sync-proveedores-produccion.md` cubre únicamente la sincronización e
 importación Vemper/ZonaMovie; no marca el checklist ni autoriza otras operaciones.
+La excepción de `odd/tasks/deploy-prod-binance-recarga-catalogo-usd.md` cubre
+únicamente las variables `BINANCE_SAPI_*` en Dokploy, las migraciones `0050`–`0052`
+en `playnex_pgprod` y el deploy de `main` `e3a31b5` sin dump (dueño, 2026-12-23);
+tampoco marca el checklist ni autoriza otras operaciones.
 No se marcan casillas en nombre del DEV.
 
 **Mitigación mínima obligatoria (se conserva):** antes de cada migración destructiva
@@ -234,7 +241,7 @@ fallo de disco ni un borrado accidental amplio.
 | Prueba de restauración | **No ejecutada** (obligatoria antes del go-live con datos reales) |
 | RPO / RTO | Objetivo propuesto RPO ≤24 h y RTO por definir con el proveedor `[NO VERIFICADO]`; aún no acordados/declarados |
 | Mitigación actual | `pg_dump` local en el VPS antes de migraciones destructivas (esp. `0018`) |
-| Gate go-live | **`GO_LIVE_DATA_BLOCKED`** por defecto hasta destino presente + restauración OK; excepción puntual registrada solo para sync/import de Vemper y ZonaMovie |
+| Gate go-live | **`GO_LIVE_DATA_BLOCKED`** por defecto hasta destino presente + restauración OK; excepciones puntuales registradas solo para sync/import de Vemper y ZonaMovie (`sync-proveedores-produccion`) y `deploy-prod-binance-recarga-catalogo-usd` (variables SAPI, migraciones 0050–0052 y deploy sin dump) |
 
 Referencia: `docs/backups-go-live.md`, regla de datos destructivos de la
 constitución (dump antes + aviso) y `backend-reference/references/data-safety.md`.
@@ -256,14 +263,14 @@ restaura sobre prod ni toca datos productivos).
 
 | # | Deuda | Efecto |
 |---|---|---|
-| D-1 | **Backups: dirección A/B adoptada (2026-12-15) pero sin destino/credenciales ni prueba ejecutada** | Hoy persiste el riesgo de pérdida total ante fallo de disco/corrupción/error; `GO_LIVE_DATA_BLOCKED` por defecto. Excepción puntual, registrada en `odd/tasks/sync-proveedores-produccion.md`, solo para sync/import de proveedores. Mitigación mínima: `pg_dump` local antes de migraciones destructivas (esp. `0018`). Ver `docs/backups-go-live.md` |
+| D-1 | **Backups: dirección A/B adoptada (2026-12-15) pero sin destino/credenciales ni prueba ejecutada** | Hoy persiste el riesgo de pérdida total ante fallo de disco/corrupción/error; `GO_LIVE_DATA_BLOCKED` por defecto. Excepciones puntuales registradas en `odd/tasks/sync-proveedores-produccion.md` (sync/import de proveedores) y `odd/tasks/deploy-prod-binance-recarga-catalogo-usd.md` (variables SAPI, migraciones 0050–0052 y deploy sin dump). Mitigación mínima: `pg_dump` local antes de migraciones destructivas (esp. `0018`). Ver `docs/backups-go-live.md` |
 | D-2 | `DATABASE_URL` cargada pero **app sin redeploy** | La variable no está en el contenedor actual; aplica en el próximo deploy |
 | D-3 | `main` no compila (`cacheComponents`, ver `docs/proveedores/webhook-registro.md` §5) | Mientras no compile, no hay redeploy que tome `DATABASE_URL` |
 | D-4 | Roles restringidos ya creados (§2.3) y `DATABASE_URL` apunta a `playnex_app_prod`; **faltan migraciones** y verificar los grants por tabla en runtime | Sin migraciones la app no tiene tablas; los grants por tabla se aplican al migrar |
 | D-5 | El DSN del migrador vive en `/tmp/playnex-pgprod-roles.env` (0600); `/tmp/playnex-pgprod.env` ya se borró con `shred` | Guardar el DSN del migrador en un vault y borrar el archivo temporal |
 | D-6 | `postgres.*` devuelve `databasePassword` en las respuestas | Cualquier lectura futura debe redactarse |
 | D-7 | `.env.local` contiene metacaracteres de shell en `VPS_SSH_ROOT_PASSWORD` | **No sourcear** `.env.local` en bash: parsearlo con Node. Un `. ./.env.local` ejecuta sustitución de comandos |
-| D-8 | Destino S3/off-site **pendiente del DEV**: la dirección A/B se adoptó el 2026-12-15 | Falta que el DEV elija/configure destino A o B, job, retención, credenciales y prueba de restauración; `GO_LIVE_DATA_BLOCKED` sigue aplicando salvo la excepción puntual de sync/import de proveedores |
+| D-8 | Destino S3/off-site **pendiente del DEV**: la dirección A/B se adoptó el 2026-12-15 | Falta que el DEV elija/configure destino A o B, job, retención, credenciales y prueba de restauración; `GO_LIVE_DATA_BLOCKED` sigue aplicando salvo las excepciones puntuales de sync/import de proveedores y de `deploy-prod-binance-recarga-catalogo-usd` |
 
 ## 7. Reproducción (sin secretos)
 
@@ -310,14 +317,17 @@ curl -sS -H "x-api-key: $DOKPLOY_API_KEY" "$DOKPLOY_URL/api/destination.all"
 | 2026-12-13 | Decisión del dev: **sin backups ni destino S3** (riesgo aceptado); mitigación `pg_dump` local antes de migraciones destructivas (esp. `0018`) | Pasos 4/5 y destino S3 cancelados |
 | 2026-12-15 | Decisión del dev: se adopta la recomendación **A/B** de `docs/backups-go-live.md` (backup gestionado S3-compatible o `pg_dump` cifrado off-site con prueba de restauración antes del go-live) | Dirección adoptada; infraestructura/destino/credenciales pendientes del DEV; sin destino presente ni restauración OK ⇒ `GO_LIVE_DATA_BLOCKED` para datos reales |
 | 2026-12-22 | El dueño autoriza excepción puntual sin backup para sincronizar e importar Vemper y ZonaMovie | Se acepta riesgo de pérdida total sin RPO/RTO definidos; el estado de backup sigue ausente y el gate permanece para cualquier otra operación |
+| 2026-12-23 | El dueño autoriza excepción puntual sin backup para subir variables `BINANCE_SAPI_*`, aplicar migraciones `0050`–`0052` en `playnex_pgprod` y desplegar `main` `e3a31b5` («go sin backups ni nada») | Se aplica `--no-dump`; se acepta riesgo de pérdida total sin RPO/RTO definidos; el estado de backup sigue ausente y el gate permanece para cualquier otra operación |
 
 ## 10. Para cerrar
 
 1. Completar el checklist DEV de `docs/backups-go-live.md`: dirección A/B
    adoptada (2026-12-15), pendiente que el DEV configure destino A o B, job diario,
    retención 7–14 días, credenciales y prueba de restauración aislada con OK. Hasta
-   entonces rige `GO_LIVE_DATA_BLOCKED` por defecto; la única excepción actual es
-   sync/import de Vemper y ZonaMovie en `odd/tasks/sync-proveedores-produccion.md`.
+   entonces rige `GO_LIVE_DATA_BLOCKED` por defecto; las excepciones actuales son
+   sync/import de Vemper y ZonaMovie en `odd/tasks/sync-proveedores-produccion.md`
+   y `odd/tasks/deploy-prod-binance-recarga-catalogo-usd.md` (variables SAPI,
+   migraciones 0050–0052 y deploy sin dump).
 2. Guardar el DSN del migrador (`/tmp/playnex-pgprod-roles.env`) en un vault y
    borrar el archivo.
 3. **Obligatorio:** `pg_dump` local en el VPS antes de la migración `0018` (y de
