@@ -1,7 +1,7 @@
 # sync-proveedores-produccion — excepción sin backup y carga de catálogos
 
 Paths: .cursor/rules/constitution-fases.mdc, .cursor/skills/backend-reference/references/data-safety.md, docs/backups-go-live.md, docs/ops/postgres-produccion.md, docs/dbmate-migrate.md, db/migrations/0049_provider_product_images_app_grants.sql, scripts/pg-grants.test.mjs, scripts/prod-migrate.mjs, scripts/prod-migrate.test.mjs, package.json, src/features/vemper/**, src/app/api/internal/jobs/provider-sync/**
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 792e262d
 Aprobado por dev: 2026-12-22 sha256:bf05fd88084f (sellado por agente; dev dijo: "tiene mi permiso todo par ahace gooo")
 
@@ -130,3 +130,4 @@ escrito /root/proyectos/ecommerce/.sdd/receipt.json
 ```
 
 - **L18 — Cierre (2026-12-22):** T7 quedó commiteado en `edf7baf` (`feat(ops): add fast production migration runner`) con el recibo verde `tree 6e462a2f1e44`. La unidad supera la guía de 400 líneas (512 stageadas) porque incluye el runner completo `scripts/prod-migrate.mjs`, sus tests unitarios, la documentación operativa y el registro ODD de toda la operación de producción en curso; no se parte artificialmente. Un intento intermedio de verificación falló por timing de `tests/chat/messages.integration.test.ts` (orden de mensajes con timestamps iguales), no por T7; el reintento completo dio 27/27 verde. La feature se cierra con los catálogos sincronizados/importados y las limitaciones conocidas (11 variantes omitidas por nombre duplicado dentro del producto e imágenes pendientes de ingesta por cupo de 2 por sync) documentadas en L16.
+- **L19 — Merge a `main` (2026-12-23):** merge `--no-ff --no-commit` de `feat/sync-proveedores-produccion` sobre `main` (`92b6125`, ya con el stack de pagos/catálogo USD mergeado) con el doc reabierto para el gate; `env -u NODE_ENV -u CLOUDINARY_CLOUD_NAME NEXT_PUBLIC_APP_URL=https://playnexstore.com PLAYNEX_TEST_DB=playnex_merge_sync_test npm run sdd:verify` → exit 0, 25/25 gates (`sensible: true`), recibo `tree d6420860d915`, `head 92b6125`. Commit de merge `e746a58`; cierre del doc en `main` en el commit docs-only siguiente. Con este merge `main` recupera la migración `0049` y `scripts/prod-migrate.mjs` (antes solo locales), y `constitution-fases.mdc` queda con código de lectura `792e262d`. Producción ya tenía aplicada la `0049`; quedan pendientes de aplicar `0050`–`0052` y el deploy.
