@@ -5,7 +5,7 @@ Objetivo: reemplazar la confirmación manual del pago Binance (`binance_pay` / Q
 Origen: pedido directo del dev (2026-12-22) y definiciones posteriores del mismo chat.
 
 Paths: src/features/payments/**, src/features/checkout/**, src/app/api/orders/[token]/binance/**, src/app/(shop)/checkout/**, db/migrations/**, db/schema.sql, .cursor/skills/database/schema/**, tests/pagos/**, tests/checkout/**, tests/storefront/**, tests/ops/**, tests/security/**, .env.example, docs/ops/env-produccion.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-22 sha256:cc552a1090f2 (sellado por agente; dev dijo: "Dale, aprobado: arrancá con la implementación")
 
@@ -147,7 +147,7 @@ Riesgo: **alto** — ítems 1 (migración/estado de pagos), 2 (seguridad: creden
 - L4 (2026-12-22): Verificación T6 completada. `npm run sdd:verify` exit 0 con todos los gates y gatesSensibles verdes (typecheck, lint, arch, unit, sdd-self-test, build, test:pg-db-integration, test:cuenta, test:email, test:theme, test:vemper, test:pg, test:entrega, test:pagos, test:antifraude, test:admin, test:storefront, test:checkout, test:acceso, test:ops, test:paginas, test:home-editable, test:migrations, test:catalogo, test:pg-isolation). `npm run mutation:pagos` exit 0, score 95.99% (umbral 90; 592 matados, 7 timeout, 25 supervivientes documentados en `.sdd/salidas/20261222214717709-617866.log`). Verificador independiente read-only: APROBADO, S1–S13 conformes, sin bloqueantes; observaciones no bloqueantes: `retry_after_until` necesario para S2/S6, down de migración más seguro con guardia de datos existentes, repo sin token-lint visual, y passthrough de `binanceSync.result = "error"` cubierto a nivel de sync. Deuda vigente S13: primera confirmación con pago real end-to-end y allowlist de IP/QR↔cuenta SAPI a confirmar por el dev en producción. Aclaración de navegación: el estado del cobro (monto, código, QR, vencimiento) vive en BD y se resuelve por token; refrescar/atrás/recargar devuelve el mismo pago abierto sin generar códigos nuevos ni pedidos duplicados (test de refresh/retry en `binance-sapi-charge.test.ts`). Feature cerrada.
   ```
   === RECIBO SDD ===
-  tree d4cc2b8e44964b7baddee78f49a8cff4f2f2570a
+  tree 0b93a46dd34a040039efa08320857e1fea3e22c4
   head cc64a15096c0d90582cc839477758808ce9206e9
   schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
   typecheck: exit 0 · npm run typecheck
