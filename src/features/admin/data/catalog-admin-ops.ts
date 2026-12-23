@@ -965,14 +965,12 @@ export async function getProduct(
 }
 
 // ---------------------------------------------------------------------------
-// A3 — variantes (4 slots, sin proveedor/comisión)
+// A3 — variantes (slots base USD, sin proveedor/comisión)
 // ---------------------------------------------------------------------------
 
-type SlotKey = "clientBob" | "clientUsd" | "resellerBob" | "resellerUsd";
+type SlotKey = "clientUsd" | "resellerUsd";
 const SLOT_COLUMN_PREFIX: Record<SlotKey, string> = {
-  clientBob: "price_client_bob",
   clientUsd: "price_client_usd",
-  resellerBob: "price_reseller_bob",
   resellerUsd: "price_reseller_usd",
 };
 
@@ -1008,9 +1006,9 @@ function validatedInputSchema(raw: unknown, allowNumber = false): string {
   return JSON.stringify(parsed.fields);
 }
 
-/** `list_price` (legado NOT NULL) acompaña al slot cliente-BOB manual; sin él queda en 0 y el resolver no lo lee. */
+/** `list_price` (legado NOT NULL) acompaña al slot cliente-USD manual; sin él queda en 0 y el resolver no lo lee. */
 function legacyListPrice(slots: Partial<Record<SlotKey, SlotInput>> | undefined): string | undefined {
-  const slot = slots?.clientBob;
+  const slot = slots?.clientUsd;
   return slot?.mode === "manual" ? slot.amount : undefined;
 }
 
@@ -1268,9 +1266,7 @@ export type VariantRowDTO = {
   /** Stock espejado del proveedor; null si no aplica. */
   providerStock: number | null;
   slots: {
-    clientBob: SlotDTO | null;
     clientUsd: SlotDTO | null;
-    resellerBob: SlotDTO | null;
     resellerUsd: SlotDTO | null;
   };
   inputSchema: InputSchemaFieldV1[];
@@ -1279,9 +1275,7 @@ export type VariantRowDTO = {
 
 type SlotKeyDTO = keyof VariantRowDTO["slots"];
 const SLOT_COLUMNS: Record<SlotKeyDTO, string> = {
-  clientBob: "price_client_bob",
   clientUsd: "price_client_usd",
-  resellerBob: "price_reseller_bob",
   resellerUsd: "price_reseller_usd",
 };
 
@@ -1382,9 +1376,7 @@ export async function listVariants(
       availableUnits: row.fulfillmentType === "own_stock" ? row.availableUnits : null,
       providerStock: isProvider ? row.providerStock : null,
       slots: {
-        clientBob: slotDTO(row, "clientBob"),
         clientUsd: slotDTO(row, "clientUsd"),
-        resellerBob: slotDTO(row, "resellerBob"),
         resellerUsd: slotDTO(row, "resellerUsd"),
       },
       inputSchema: listInputSchema(

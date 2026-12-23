@@ -1,5 +1,7 @@
 import "server-only";
 import type { Queryable } from "../../db/queryable";
+import type { StoreCurrency } from "../../currency/store-currency";
+import { resolveOrderDisplayMoney } from "../../currency/order-display";
 import type {
   AccountOrderDTO,
   AccountOrderItemDTO,
@@ -38,6 +40,7 @@ type OrderRow = {
   created_at: Date | string;
   currency: string;
   total: string;
+  fx_rate_to_bob: string | null;
   item_id: string | null;
   product_title: string | null;
   variant_name: string | null;
@@ -111,11 +114,13 @@ export async function loadAccountOrders(
   userId: string,
   cursorRaw?: string | null,
   statuses?: string[] | null,
+  viewCurrency?: StoreCurrency,
 ): Promise<AccountOrdersDTO> {
   const cursor = parseCursor(cursorRaw);
   const result = await db.query<OrderRow>(
     `WITH page AS (
-       SELECT id, public_code, status, created_at, currency, total::text AS total
+       SELECT id, public_code, status, created_at, currency, total::text AS total,
+              fx_rate_to_bob::text AS fx_rate_to_bob
          FROM orders
         WHERE user_id = $1
           AND ($2::timestamptz IS NULL OR (created_at, id) < ($2::timestamptz, $3::uuid))
@@ -124,6 +129,7 @@ export async function loadAccountOrders(
         LIMIT $4
      )
      SELECT p.id, p.public_code, p.status, p.created_at, p.currency, p.total,
+            p.fx_rate_to_bob,
             oi.id AS item_id, oi.product_title, oi.variant_name, oi.quantity,
             oi.fulfillment_status,
             CASE
@@ -167,6 +173,13 @@ export async function loadAccountOrders(
   for (const row of result.rows) {
     let order = byId.get(row.id);
     if (!order) {
+      const orderCurrency: StoreCurrency = row.currency === "USD" ? "USD" : "BOB";
+      const display = resolveOrderDisplayMoney({
+        amount: row.total,
+        orderCurrency,
+        fxRateToBob: row.fx_rate_to_bob,
+        viewCurrency: viewCurrency ?? orderCurrency,
+      });
       order = {
         id: row.id,
         publicCode: row.public_code,
@@ -174,6 +187,8 @@ export async function loadAccountOrders(
         createdAt: new Date(row.created_at).toISOString(),
         currency: row.currency,
         total: row.total,
+        displayTotal: display.amount,
+        displayCurrency: display.currency,
         items: [],
       };
       byId.set(row.id, order);

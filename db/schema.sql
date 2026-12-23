@@ -462,6 +462,24 @@ ALTER SEQUENCE public.auth_attempt_failures_id_seq OWNED BY public.auth_attempt_
 
 
 --
+-- Name: binance_sapi_sync_state; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.binance_sapi_sync_state (
+    id boolean DEFAULT true NOT NULL,
+    last_success_at timestamp with time zone,
+    last_attempt_at timestamp with time zone,
+    window_started_at timestamp with time zone,
+    calls_in_window integer DEFAULT 0 NOT NULL,
+    retry_after_until timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT binance_sapi_sync_state_calls_in_window_check CHECK ((calls_in_window >= 0)),
+    CONSTRAINT binance_sapi_sync_state_id_check CHECK (id),
+    CONSTRAINT ck_binance_sapi_sync_window CHECK ((((window_started_at IS NULL) AND (calls_in_window = 0)) OR (window_started_at IS NOT NULL)))
+);
+
+
+--
 -- Name: categories; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -726,14 +744,18 @@ CREATE TABLE public.fraud_settings (
     multi_account_window_hours integer DEFAULT 24 NOT NULL,
     updated_by uuid,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    high_value_threshold_usd numeric(14,2),
+    manual_review_threshold_usd numeric(14,2),
     CONSTRAINT ck_fraud_bands CHECK ((score_hold_at >= score_delay_at)),
-    CONSTRAINT ck_fraud_enable_thresholds CHECK (((enabled = false) OR ((high_value_threshold_bob IS NOT NULL) AND (manual_review_threshold_bob IS NOT NULL) AND (manual_review_threshold_bob >= high_value_threshold_bob)))),
+    CONSTRAINT ck_fraud_enable_thresholds CHECK (((enabled = false) OR ((high_value_threshold_usd IS NOT NULL) AND (manual_review_threshold_usd IS NOT NULL) AND (manual_review_threshold_usd >= high_value_threshold_usd)))),
     CONSTRAINT fraud_settings_burst_count_check CHECK ((burst_count > 0)),
     CONSTRAINT fraud_settings_burst_window_minutes_check CHECK ((burst_window_minutes > 0)),
     CONSTRAINT fraud_settings_delay_minutes_check CHECK (((delay_minutes >= 0) AND (delay_minutes <= 1440))),
     CONSTRAINT fraud_settings_high_value_threshold_bob_check CHECK (((high_value_threshold_bob IS NULL) OR (high_value_threshold_bob >= (0)::numeric))),
+    CONSTRAINT fraud_settings_high_value_threshold_usd_check CHECK (((high_value_threshold_usd IS NULL) OR (high_value_threshold_usd >= (0)::numeric))),
     CONSTRAINT fraud_settings_id_check CHECK (id),
     CONSTRAINT fraud_settings_manual_review_threshold_bob_check CHECK (((manual_review_threshold_bob IS NULL) OR (manual_review_threshold_bob >= (0)::numeric))),
+    CONSTRAINT fraud_settings_manual_review_threshold_usd_check CHECK (((manual_review_threshold_usd IS NULL) OR (manual_review_threshold_usd >= (0)::numeric))),
     CONSTRAINT fraud_settings_max_accounts_per_fingerprint_check CHECK ((max_accounts_per_fingerprint > 0)),
     CONSTRAINT fraud_settings_max_accounts_per_ip_24h_check CHECK ((max_accounts_per_ip_24h > 0)),
     CONSTRAINT fraud_settings_multi_account_window_hours_check CHECK ((multi_account_window_hours > 0)),
@@ -1090,8 +1112,10 @@ CREATE TABLE public.payments (
     failure_reason text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    note_code text,
     CONSTRAINT ck_payment_confirmed CHECK (((status <> 'confirmed'::text) OR ((confirmed_at IS NOT NULL) AND (amount_received IS NOT NULL)))),
     CONSTRAINT ck_payment_late_confirmed CHECK (((status <> 'late_confirmed'::text) OR ((confirmed_at IS NOT NULL) AND (amount_received IS NOT NULL)))),
+    CONSTRAINT ck_payments_note_code_format CHECK (((note_code IS NULL) OR (note_code ~ '^[ABCDEFGHJKMNPQRSTVWXYZ23456789]{5}$'::text))),
     CONSTRAINT payments_amount_expected_check CHECK ((amount_expected > (0)::numeric)),
     CONSTRAINT payments_status_check CHECK ((status = ANY (ARRAY['created'::text, 'pending'::text, 'confirmed'::text, 'failed'::text, 'expired'::text, 'mismatch'::text, 'late_confirmed'::text])))
 );
@@ -1771,10 +1795,11 @@ CREATE TABLE public.wallet_ledger (
     note text,
     created_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_ledger_refs CHECK ((((entry_type <> 'refund_credit'::text) OR (refund_id IS NOT NULL)) AND ((entry_type <> ALL (ARRAY['purchase_debit'::text, 'purchase_reversal'::text])) OR (payment_id IS NOT NULL)) AND ((entry_type <> 'admin_adjustment'::text) OR ((note IS NOT NULL) AND (created_by IS NOT NULL))))),
-    CONSTRAINT ck_ledger_sign CHECK ((((entry_type = ANY (ARRAY['refund_credit'::text, 'purchase_reversal'::text])) AND (amount > (0)::numeric)) OR ((entry_type = 'purchase_debit'::text) AND (amount < (0)::numeric)) OR (entry_type = 'admin_adjustment'::text))),
+    topup_id uuid,
+    CONSTRAINT ck_ledger_refs CHECK ((((entry_type <> 'refund_credit'::text) OR (refund_id IS NOT NULL)) AND ((entry_type <> ALL (ARRAY['purchase_debit'::text, 'purchase_reversal'::text])) OR (payment_id IS NOT NULL)) AND ((entry_type <> 'topup_credit'::text) OR (topup_id IS NOT NULL)) AND ((entry_type <> 'admin_adjustment'::text) OR ((note IS NOT NULL) AND (created_by IS NOT NULL))))),
+    CONSTRAINT ck_ledger_sign CHECK ((((entry_type = ANY (ARRAY['refund_credit'::text, 'purchase_reversal'::text, 'topup_credit'::text])) AND (amount > (0)::numeric)) OR ((entry_type = 'purchase_debit'::text) AND (amount < (0)::numeric)) OR (entry_type = 'admin_adjustment'::text))),
     CONSTRAINT wallet_ledger_amount_check CHECK ((amount <> (0)::numeric)),
-    CONSTRAINT wallet_ledger_entry_type_check CHECK ((entry_type = ANY (ARRAY['refund_credit'::text, 'purchase_debit'::text, 'purchase_reversal'::text, 'admin_adjustment'::text])))
+    CONSTRAINT wallet_ledger_entry_type_check CHECK ((entry_type = ANY (ARRAY['refund_credit'::text, 'purchase_debit'::text, 'purchase_reversal'::text, 'admin_adjustment'::text, 'topup_credit'::text])))
 );
 
 
@@ -1789,6 +1814,45 @@ ALTER TABLE public.wallet_ledger ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTIT
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
+);
+
+
+--
+-- Name: wallet_topups; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.wallet_topups (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_id uuid NOT NULL,
+    amount_bob numeric(14,2) NOT NULL,
+    base_usdt numeric(14,2) NOT NULL,
+    amount_usdt_expected numeric(20,8) NOT NULL,
+    fx_rate_to_bob numeric(20,8) NOT NULL,
+    note_code text NOT NULL,
+    status text DEFAULT 'created'::text NOT NULL,
+    provider_ref text,
+    token_hash text NOT NULL,
+    raw_confirmation jsonb,
+    failure_reason text,
+    review_reason text,
+    reviewed_by uuid,
+    reviewed_at timestamp with time zone,
+    created_ip inet,
+    expires_at timestamp with time zone NOT NULL,
+    confirmed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_wallet_topups_confirmed CHECK (((status <> ALL (ARRAY['confirmed'::text, 'late_confirmed'::text])) OR ((confirmed_at IS NOT NULL) AND (provider_ref IS NOT NULL)))),
+    CONSTRAINT ck_wallet_topups_mismatch CHECK (((status <> 'mismatch'::text) OR ((failure_reason IS NOT NULL) AND (btrim(failure_reason) <> ''::text)))),
+    CONSTRAINT ck_wallet_topups_note_code_format CHECK ((note_code ~ '^[ABCDEFGHJKMNPQRSTVWXYZ23456789]{5}$'::text)),
+    CONSTRAINT ck_wallet_topups_rejected CHECK (((status <> 'rejected'::text) OR ((failure_reason IS NOT NULL) AND (btrim(failure_reason) <> ''::text)))),
+    CONSTRAINT ck_wallet_topups_review CHECK (((status <> 'review'::text) OR ((review_reason IS NOT NULL) AND (btrim(review_reason) <> ''::text)))),
+    CONSTRAINT ck_wallet_topups_reviewed CHECK (((reviewed_by IS NULL) OR (status = ANY (ARRAY['confirmed'::text, 'late_confirmed'::text, 'rejected'::text])))),
+    CONSTRAINT ck_wallet_topups_status CHECK ((status = ANY (ARRAY['created'::text, 'pending'::text, 'confirmed'::text, 'late_confirmed'::text, 'expired'::text, 'mismatch'::text, 'review'::text, 'rejected'::text]))),
+    CONSTRAINT wallet_topups_amount_bob_check CHECK ((amount_bob > (0)::numeric)),
+    CONSTRAINT wallet_topups_amount_usdt_expected_check CHECK ((amount_usdt_expected > (0)::numeric)),
+    CONSTRAINT wallet_topups_base_usdt_check CHECK ((base_usdt > (0)::numeric)),
+    CONSTRAINT wallet_topups_fx_rate_to_bob_check CHECK ((fx_rate_to_bob > (0)::numeric))
 );
 
 
@@ -1908,6 +1972,14 @@ ALTER TABLE ONLY public.audit_log
 
 ALTER TABLE ONLY public.auth_attempt_failures
     ADD CONSTRAINT auth_attempt_failures_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: binance_sapi_sync_state binance_sapi_sync_state_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.binance_sapi_sync_state
+    ADD CONSTRAINT binance_sapi_sync_state_pkey PRIMARY KEY (id);
 
 
 --
@@ -2495,6 +2567,22 @@ ALTER TABLE ONLY public.wallet_ledger
 
 
 --
+-- Name: wallet_topups wallet_topups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wallet_topups
+    ADD CONSTRAINT wallet_topups_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: wallet_topups wallet_topups_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wallet_topups
+    ADD CONSTRAINT wallet_topups_token_hash_key UNIQUE (token_hash);
+
+
+--
 -- Name: wallets wallets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2799,6 +2887,13 @@ CREATE INDEX ix_payment_late_open ON public.payment_late_confirmations USING btr
 
 
 --
+-- Name: ix_payments_binance_sapi_match; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_payments_binance_sapi_match ON public.payments USING btree (amount_expected) WHERE ((method_code = 'binance_pay'::text) AND (note_code IS NOT NULL));
+
+
+--
 -- Name: ix_payments_open; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3030,6 +3125,20 @@ CREATE INDEX ix_wallet_ledger_user ON public.wallet_ledger USING btree (user_id,
 
 
 --
+-- Name: ix_wallet_topups_binance_match; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_wallet_topups_binance_match ON public.wallet_topups USING btree (amount_usdt_expected) WHERE (status = ANY (ARRAY['created'::text, 'pending'::text, 'expired'::text]));
+
+
+--
+-- Name: ix_wallet_topups_user_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_wallet_topups_user_created ON public.wallet_topups USING btree (user_id, created_at DESC);
+
+
+--
 -- Name: ix_webhook_events_pending; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3111,6 +3220,13 @@ CREATE UNIQUE INDEX uq_jobs_dedup ON public.jobs USING btree (dedup_key) WHERE (
 --
 
 CREATE UNIQUE INDEX uq_ledger_one_credit_per_refund ON public.wallet_ledger USING btree (refund_id) WHERE (entry_type = 'refund_credit'::text);
+
+
+--
+-- Name: uq_ledger_one_credit_per_topup; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_ledger_one_credit_per_topup ON public.wallet_ledger USING btree (topup_id) WHERE (entry_type = 'topup_credit'::text);
 
 
 --
@@ -3268,6 +3384,20 @@ CREATE UNIQUE INDEX uq_variants_provider_active ON public.product_variants USING
 
 
 --
+-- Name: uq_wallet_topups_one_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_wallet_topups_one_open ON public.wallet_topups USING btree (user_id) WHERE (status = ANY (ARRAY['created'::text, 'pending'::text, 'review'::text]));
+
+
+--
+-- Name: uq_wallet_topups_provider_ref; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_wallet_topups_provider_ref ON public.wallet_topups USING btree (provider_ref) WHERE (provider_ref IS NOT NULL);
+
+
+--
 -- Name: antifraud_events trg_antifraud_events_append_only; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -3279,6 +3409,13 @@ CREATE TRIGGER trg_antifraud_events_append_only BEFORE DELETE OR UPDATE ON publi
 --
 
 CREATE TRIGGER trg_audit_log_append_only BEFORE DELETE OR UPDATE ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.forbid_mutation();
+
+
+--
+-- Name: binance_sapi_sync_state trg_binance_sapi_sync_state_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_binance_sapi_sync_state_updated_at BEFORE UPDATE ON public.binance_sapi_sync_state FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -3475,6 +3612,13 @@ CREATE TRIGGER trg_wallet_ledger_append_only BEFORE DELETE OR UPDATE ON public.w
 --
 
 CREATE TRIGGER trg_wallet_ledger_apply BEFORE INSERT ON public.wallet_ledger FOR EACH ROW EXECUTE FUNCTION public.wallet_apply_entry();
+
+
+--
+-- Name: wallet_topups trg_wallet_topups_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_wallet_topups_updated_at BEFORE UPDATE ON public.wallet_topups FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -4141,11 +4285,35 @@ ALTER TABLE ONLY public.wallet_ledger
 
 
 --
+-- Name: wallet_ledger wallet_ledger_topup_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wallet_ledger
+    ADD CONSTRAINT wallet_ledger_topup_id_fkey FOREIGN KEY (topup_id) REFERENCES public.wallet_topups(id);
+
+
+--
 -- Name: wallet_ledger wallet_ledger_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.wallet_ledger
     ADD CONSTRAINT wallet_ledger_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.wallets(user_id);
+
+
+--
+-- Name: wallet_topups wallet_topups_reviewed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wallet_topups
+    ADD CONSTRAINT wallet_topups_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES public.users(id);
+
+
+--
+-- Name: wallet_topups wallet_topups_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wallet_topups
+    ADD CONSTRAINT wallet_topups_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
 
 
 --
@@ -4229,4 +4397,7 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0045'),
     ('0046'),
     ('0047'),
-    ('0048');
+    ('0048'),
+    ('0050'),
+    ('0051'),
+    ('0052');

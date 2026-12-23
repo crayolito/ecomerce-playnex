@@ -13,6 +13,8 @@ import type { OrderStateView, PaymentStatus, PaymentView } from "./contract";
 import { fixedQrViewFromSnapshot } from "./fixed-qr-view";
 import { getOrderByAccessToken } from "./order-access";
 import { computeEffectiveOrderStatus } from "./order-effective-status";
+import { normalizeExpectedAmount } from "../../payments/lib/payment-amount";
+import { resolveOrderDisplayMoney } from "../../../lib/currency/order-display";
 
 /**
  * Lectura de pedido por token (AC-SF-15/17). El token resuelve la orden acá y los
@@ -39,12 +41,13 @@ const PAYMENT_ALLOWLIST = `id,
        method_code,
        status,
        currency,
-       amount_expected::numeric(14,2)::text AS amount_expected,
+       amount_expected::numeric::text AS amount_expected,
        amount_bob::numeric(14,2)::text AS amount_bob,
        expires_at,
        qr_payload,
        checkout_url,
-       raw_confirmation`;
+       raw_confirmation,
+       note_code`;
 
 type PaymentRow = {
   id: string;
@@ -57,6 +60,7 @@ type PaymentRow = {
   qr_payload: string | null;
   checkout_url: string | null;
   raw_confirmation: unknown;
+  note_code: string | null;
 };
 
 function asPaymentStatus(value: string): PaymentStatus {
@@ -71,18 +75,37 @@ function asStoreCurrency(value: string): StoreCurrency {
   throw new BusinessError(INTERNAL_ERROR);
 }
 
-function toPaymentView(row: PaymentRow): PaymentView {
+export type PaymentDisplayContext = {
+  fxRateToBob: string | null;
+  viewCurrency: StoreCurrency;
+};
+
+function toPaymentView(
+  row: PaymentRow,
+  display?: PaymentDisplayContext,
+): PaymentView {
+  const currency = asStoreCurrency(row.currency);
+  const amountExpected = normalizeExpectedAmount(row.amount_expected);
+  const view = resolveOrderDisplayMoney({
+    amount: amountExpected,
+    orderCurrency: currency,
+    fxRateToBob: display?.fxRateToBob ?? null,
+    viewCurrency: display?.viewCurrency ?? currency,
+  });
   return {
     paymentId: row.id,
     methodCode: row.method_code as PaymentView["methodCode"],
     status: asPaymentStatus(row.status),
-    currency: asStoreCurrency(row.currency),
-    amountExpected: row.amount_expected,
+    currency,
+    amountExpected,
+    displayAmountExpected: view.amount,
+    displayCurrency: view.currency,
     amountBob: row.amount_bob,
     expiresAt: row.expires_at ? row.expires_at.toISOString() : null,
     displayPayload: row.qr_payload,
     checkoutUrl: row.checkout_url,
     fixedQr: fixedQrViewFromSnapshot(row.raw_confirmation),
+    noteCode: row.note_code,
   };
 }
 
@@ -90,6 +113,7 @@ function toPaymentView(row: PaymentRow): PaymentView {
 export async function readLastPayment(
   db: Queryable,
   orderId: string,
+  display?: PaymentDisplayContext,
 ): Promise<PaymentView | null> {
   const result = await db.query<PaymentRow>(
     `SELECT ${PAYMENT_ALLOWLIST}
@@ -100,7 +124,7 @@ export async function readLastPayment(
     [orderId],
   );
   const row = result.rows[0];
-  return row ? toPaymentView(row) : null;
+  return row ? toPaymentView(row, display) : null;
 }
 
 export type ReadOrderStateInput = {
@@ -108,6 +132,8 @@ export type ReadOrderStateInput = {
   /** Puerto real de Entrega (enmienda 5): el dueño del query y del DTO de ítems. */
   delivery: Pick<OrderDeliveryViewPort, "getOrderDeliveryView">;
   token: string;
+  /** Preferencia de visualización del cliente; por defecto, la moneda real del pedido. */
+  viewCurrency?: StoreCurrency;
 };
 
 /**
@@ -117,18 +143,33 @@ export type ReadOrderStateInput = {
 export async function readOrderHeader(
   db: Queryable,
   token: string,
-): Promise<{ orderId: string; order: OrderStateView["order"] }> {
+  viewCurrency?: StoreCurrency,
+): Promise<{
+  orderId: string;
+  order: OrderStateView["order"];
+  fxRateToBob: string | null;
+}> {
   const order = await getOrderByAccessToken(db, token);
+  const currency = asStoreCurrency(order.currency);
+  const display = resolveOrderDisplayMoney({
+    amount: order.total,
+    orderCurrency: currency,
+    fxRateToBob: order.fxRateToBob,
+    viewCurrency: viewCurrency ?? currency,
+  });
   return {
     orderId: order.orderId,
+    fxRateToBob: order.fxRateToBob,
     order: {
       publicCode: order.publicCode,
       status: computeEffectiveOrderStatus({
         status: order.status,
         expiresAt: order.expiresAt,
       }),
-      currency: asStoreCurrency(order.currency),
+      currency,
       total: order.total,
+      displayTotal: display.amount,
+      displayCurrency: display.currency,
       expiresAt: order.expiresAt,
       updatedAt: order.updatedAt,
     },
@@ -142,9 +183,16 @@ export async function readOrderHeader(
 export async function readOrderState(
   input: ReadOrderStateInput,
 ): Promise<OrderStateView> {
-  const { orderId, order } = await readOrderHeader(input.db, input.token);
+  const { orderId, order, fxRateToBob } = await readOrderHeader(
+    input.db,
+    input.token,
+    input.viewCurrency,
+  );
   const [payment, delivery] = await Promise.all([
-    readLastPayment(input.db, orderId),
+    readLastPayment(input.db, orderId, {
+      fxRateToBob,
+      viewCurrency: order.displayCurrency,
+    }),
     // El token ya autorizó arriba: el puerto recibe el `orderId` resuelto.
     input.delivery.getOrderDeliveryView({ orderId }),
   ]);
@@ -159,8 +207,16 @@ export async function readOrderStateWithDelivery(input: {
   db: Queryable;
   token: string;
   deliveryItems: OrderDeliveryViewDTO["items"];
+  viewCurrency?: StoreCurrency;
 }): Promise<OrderStateView> {
-  const { orderId, order } = await readOrderHeader(input.db, input.token);
-  const payment = await readLastPayment(input.db, orderId);
+  const { orderId, order, fxRateToBob } = await readOrderHeader(
+    input.db,
+    input.token,
+    input.viewCurrency,
+  );
+  const payment = await readLastPayment(input.db, orderId, {
+    fxRateToBob,
+    viewCurrency: order.displayCurrency,
+  });
   return { order, payment, items: input.deliveryItems };
 }

@@ -1,4 +1,7 @@
 import "server-only";
+import { bobEquivalentFromUsd } from "../../../lib/currency/bob-equivalent";
+
+export { bobEquivalentFromUsd };
 
 /**
  * Dinero de Pagos: strings decimal (numeric PG). Nunca float.
@@ -49,33 +52,6 @@ export function compareDecimals(a: string, b: string): number {
   const right = y.units * pow10(scale - y.scale);
   if (left === right) return 0;
   return left < right ? -1 : 1;
-}
-
-/**
- * Equivalente BOB de un total USD con FX congelado.
- * `round_half_up(total × fxFrozen, 14, 2)` — escala final 2.
- */
-export function bobEquivalentFromUsd(totalUsd: string, fxFrozen: string): string {
-  const x = parse(totalUsd);
-  const y = parse(fxFrozen);
-  const productScale = x.scale + y.scale;
-  const productUnits = x.units * y.units;
-  const fractionDigits = 2;
-
-  if (productScale <= fractionDigits) {
-    return format({
-      units: productUnits * pow10(fractionDigits - productScale),
-      scale: fractionDigits,
-    });
-  }
-
-  const drop = productScale - fractionDigits;
-  const divisor = pow10(drop);
-  const quotient = productUnits / divisor;
-  const remainder = productUnits % divisor;
-  const half = divisor / BigInt(2);
-  const rounded = remainder >= half ? quotient + BigInt(1) : quotient;
-  return format({ units: rounded, scale: fractionDigits });
 }
 
 /** amount_bob desde pedido: BOB = total; USD = half-up(total × fx). */

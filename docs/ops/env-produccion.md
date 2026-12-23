@@ -27,6 +27,9 @@ Archivos de valores ausentes en este worktree: .env, .env.local, .env.production
 | `BINANCE_PAY_BASE_URL` | declarada (comentada) | ausente en todos | src/features/payments/lib/binance-config.ts |
 | `BINANCE_PAY_MERCHANT_ID` | declarada (comentada) | ausente en todos | src/features/payments/lib/binance-config.ts |
 | `BINANCE_PAY_WEBHOOK_PUBLIC_KEY` | declarada (comentada) | ausente en todos | src/features/payments/lib/binance-config.ts |
+| `BINANCE_SAPI_API_KEY` | declarada (comentada) | ausente en todos | src/features/payments/lib/binance-sapi-config.ts |
+| `BINANCE_SAPI_API_SECRET` | declarada (comentada) | ausente en todos | src/features/payments/lib/binance-sapi-config.ts |
+| `BINANCE_SAPI_BASE_URL` | declarada (comentada) | ausente en todos | src/features/payments/lib/binance-sapi-config.ts |
 | `CLOUDINARY_CLOUD_NAME` | declarada (comentada) | ausente en todos | src/app/(admin)/admin/productos/page.tsx<br>src/features/admin/data/catalog-admin-ops.ts<br>src/features/category-listing/data.ts<br>… (4) |
 | `CRON_SECRET` | declarada (comentada) | ausente en todos | scripts/ops-activation-plan.mjs<br>src/lib/auth/cron-auth.ts |
 | `CRON_SECRET_PREVIOUS` | declarada (comentada) | ausente en todos | src/lib/auth/cron-auth.ts |

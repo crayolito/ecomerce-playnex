@@ -67,9 +67,10 @@ async function seedRate(c: PoolClient): Promise<void> {
   );
 }
 
-/** AC-MR-22: habilita el riel BOB (BD de test nace con is_enabled=false). */
+/** AC-MR-22: habilita el riel USD (BD de test nace con is_enabled=false). */
 async function seedRails(c: PoolClient): Promise<void> {
-  await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'qr_bob'`);
+  await c.query(`UPDATE payment_methods SET is_enabled = false`);
+  await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'binance_pay'`);
 }
 
 async function setDiscountPct(c: PoolClient, pct: string): Promise<void> {
@@ -105,8 +106,8 @@ async function seedVariant(c: PoolClient): Promise<string> {
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (
        product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
-       price_client_bob_mode, price_client_bob_amount,
-       price_reseller_bob_mode, price_reseller_bob_amount
+       price_client_usd_mode, price_client_usd_amount,
+       price_reseller_usd_mode, price_reseller_usd_amount
      ) VALUES ($1, 'v1', 'own_stock', 'fixed', '100.00', true,
                'manual', '100.00', 'manual', '90.00')
      RETURNING id`,
@@ -153,18 +154,18 @@ test("audiencia: solo sesión reseller abre el slot reseller (AC-RES-01/03)", { 
     assert.equal(buyerTypeOf(customer), "customer");
     assert.equal(buyerTypeOf(reseller), "reseller");
 
-    const guest = await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c });
-    const asCustomer = await resolveUnitPrice({ variantId, session: customer, currency: "BOB", pool: c });
-    const asReseller = await resolveUnitPrice({ variantId, session: reseller, currency: "BOB", pool: c });
+    const guest = await resolveUnitPrice({ variantId, session: null, currency: "USD", pool: c });
+    const asCustomer = await resolveUnitPrice({ variantId, session: customer, currency: "USD", pool: c });
+    const asReseller = await resolveUnitPrice({ variantId, session: reseller, currency: "USD", pool: c });
     assert.equal(guest.roleAudience, "client");
     assert.equal(guest.amount, "100.00");
     assert.deepEqual(asCustomer, guest, "customer usa el mismo slot que guest");
     assert.equal(asReseller.roleAudience, "reseller");
-    assert.equal(asReseller.amount, "90.00", "reseller usa price_reseller_bob");
+    assert.equal(asReseller.amount, "90.00", "reseller usa price_reseller_usd");
   });
 });
 
-test("create BOB de invitado: audiencia client, sin descuento y totales del servidor (AC-RES-01/02)", { skip: !available }, async () => {
+test("create USD de invitado: audiencia client, sin descuento y totales del servidor (AC-RES-01/02)", { skip: !available }, async () => {
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
     await seedRate(c);
@@ -175,8 +176,8 @@ test("create BOB de invitado: audiencia client, sin descuento y totales del serv
     // El cliente intenta imponer audiencia y totales: createOrder debe ignorarlos.
     const forged = {
       lines: [{ variantId, quantity: 1 }],
-      currency: "BOB",
-      methodCode: "qr_bob",
+      currency: "USD",
+      methodCode: "binance_pay",
       guestEmail: "guest@test.local",
       idempotencyKey: `guest-${randomUUID()}`,
       session: null,
@@ -205,7 +206,7 @@ test("create BOB de invitado: audiencia client, sin descuento y totales del serv
   });
 });
 
-test("create BOB de revendedor: slot + pct + snapshot del descuento (AC-RES-02/03)", { skip: !available }, async () => {
+test("create USD de revendedor: slot + pct + snapshot del descuento (AC-RES-02/03)", { skip: !available }, async () => {
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
     await seedRate(c);
@@ -219,8 +220,8 @@ test("create BOB de revendedor: slot + pct + snapshot del descuento (AC-RES-02/0
     const result = await createOrder(
       {
         lines: [{ variantId, quantity: 1 }],
-        currency: "BOB",
-        methodCode: "qr_bob",
+        currency: "USD",
+        methodCode: "binance_pay",
         idempotencyKey: `reseller-${randomUUID()}`,
         session: { userId: resellerId, role: "reseller" },
         correlationId: randomUUID(),
@@ -253,8 +254,8 @@ test("descuento 0: el snapshot guarda 0.00 y el unitario es el del slot", { skip
     const result = await createOrder(
       {
         lines: [{ variantId, quantity: 1 }],
-        currency: "BOB",
-        methodCode: "qr_bob",
+        currency: "USD",
+        methodCode: "binance_pay",
         idempotencyKey: `zero-${randomUUID()}`,
         session: { userId: resellerId, role: "reseller" },
         correlationId: randomUUID(),

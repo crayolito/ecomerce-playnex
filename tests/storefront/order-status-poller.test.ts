@@ -18,6 +18,8 @@ const state: OrderStateView = {
     status: "paid",
     currency: "BOB",
     total: "12.50",
+    displayTotal: "12.50",
+    displayCurrency: "BOB",
     expiresAt: null,
     updatedAt: "2026-12-10T12:00:00.000Z",
   },

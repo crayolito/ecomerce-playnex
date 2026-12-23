@@ -49,7 +49,8 @@ before(async () => {
   previousSettings = current.rows[0] ?? null;
   await pool.query(
     `UPDATE fraud_settings
-     SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000
+     SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000,
+         high_value_threshold_usd = 72, manual_review_threshold_usd = 300
      WHERE id = true`,
   );
 });
@@ -61,11 +62,14 @@ after(async () => {
   if (previousSettings) {
     await pool.query(
       `UPDATE fraud_settings SET enabled = $1, high_value_threshold_bob = $2,
-              manual_review_threshold_bob = $3 WHERE id = true`,
+              manual_review_threshold_bob = $3, high_value_threshold_usd = $4,
+              manual_review_threshold_usd = $5 WHERE id = true`,
       [
         previousSettings.enabled,
         previousSettings.high_value_threshold_bob,
         previousSettings.manual_review_threshold_bob,
+        previousSettings.high_value_threshold_usd,
+        previousSettings.manual_review_threshold_usd,
       ],
     );
   }

@@ -6,6 +6,7 @@ import {
 import { resolveClientIp } from "../../../../lib/net/client-ip";
 import { getOrderDeliveryView } from "../../../../features/entrega/application/get-order-delivery-view";
 import { readOrderState } from "../../../../features/checkout/lib/order-read";
+import { readCurrencyPreference } from "../../../../lib/currency/read-currency";
 import {
   assertRateLimit,
   CHECKOUT_RL,
@@ -42,10 +43,12 @@ export async function GET(
     const ip = resolveClientIp(request) ?? "unknown";
     assertRateLimit(CHECKOUT_RL.pollIp(ip));
 
+    const viewCurrency = await readCurrencyPreference();
     const data = await readOrderState({
       db: getPool(),
       delivery: { getOrderDeliveryView },
       token,
+      viewCurrency,
     });
     return withRequestCorrelation(
       Response.json(

@@ -80,18 +80,19 @@ test("UI-020: métodos de pago salen de payment_methods habilitados y sin placeh
   assert.match(sql, /ORDER BY position ASC, code ASC/);
   assert.equal(rows.length, 3);
 
-  const checkoutBob = toCheckoutPaymentMethods(rows, "BOB");
+  // Etapa B: los pedidos nuevos son USD; el checkout ofrece sus rieles
+  // (`wallet`/`binance_pay`) aunque el cliente esté en vista BOB, y nunca `qr_bob`.
+  const checkout = toCheckoutPaymentMethods(rows);
   assert.deepEqual(
-    checkoutBob.map((m) => m.id),
-    ["qr-boliviano", "wallet"],
+    checkout.map((m) => m.id),
+    ["wallet", "binance-pay"],
   );
-  assert.equal(checkoutBob[0]?.name, "QR en Bolivianos");
-  assert.equal(checkoutBob.some((m) => m.icon.kind === "image"), false);
-  const checkoutUsd = toCheckoutPaymentMethods(rows, "USD");
-  assert.deepEqual(
-    checkoutUsd.map((m) => m.id),
-    ["binance-pay"],
-  );
+  assert.equal(checkout.every((m) => m.currencies.includes("USD")), true);
+  assert.equal(checkout.some((m) => m.id === "qr-boliviano"), false);
+  assert.equal(checkout.some((m) => m.icon.kind === "image"), false);
+  const checkoutPage = read("src/app/(shop)/checkout/pago/page.tsx");
+  assert.match(checkoutPage, /toCheckoutPaymentMethods\(paymentMethodRows\)/);
+  assert.doesNotMatch(checkoutPage, /toCheckoutPaymentMethods\([^)]*currency/);
   const home = toHomePaymentMethodItems(rows);
   assert.deepEqual(
     home.map((m) => m.id),

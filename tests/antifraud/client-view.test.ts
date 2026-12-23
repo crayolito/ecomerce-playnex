@@ -121,7 +121,9 @@ test("AC-C1 vista desde BD solo trae state/label (cero score o señales)", async
     await c.query(
       `UPDATE fraud_settings
        SET enabled = true, high_value_threshold_bob = 500,
-           manual_review_threshold_bob = 2000, score_delay_at = 0, score_hold_at = 20
+           manual_review_threshold_bob = 2000,
+           high_value_threshold_usd = 72, manual_review_threshold_usd = 300,
+           score_delay_at = 0, score_hold_at = 20
        WHERE id = true`,
     );
     const orderId = await seedPaidOrder(c);

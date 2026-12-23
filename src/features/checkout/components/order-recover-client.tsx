@@ -2,7 +2,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 import { formatMoney } from "@/lib/currency/money";
-import { isStoreCurrency } from "@/lib/currency/store-currency";
+import { parseStoreCurrency } from "@/lib/currency/store-currency";
 import { useTurnstileChallenge } from "@/components/turnstile";
 import { checkoutErrorCopy } from "../lib/checkout-error-copy";
 import { GuestTurnstileSlot } from "./guest-turnstile-slot";
@@ -12,6 +12,8 @@ type RecoverOrderRow = {
   status: string;
   total: string;
   currency: string;
+  displayTotal?: string;
+  displayCurrency?: string;
   createdAt: string;
 };
 
@@ -151,9 +153,10 @@ export function OrderRecoverClient({
                   <span className="font-semibold text-text">{order.publicCode}</span>
                   <span className="text-muted">{formatDate(order.createdAt)}</span>
                   <span className="tabular-nums text-text">
-                    {isStoreCurrency(order.currency)
-                      ? formatMoney(order.total, order.currency)
-                      : order.total}
+                    {formatMoney(
+                      order.displayTotal ?? order.total,
+                      parseStoreCurrency(order.displayCurrency ?? order.currency),
+                    )}
                   </span>
                 </li>
               ))}

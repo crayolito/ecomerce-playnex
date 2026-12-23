@@ -4,6 +4,7 @@ import { getPool } from "../../../lib/db/pool";
 import {
   CATALOG_UNAVAILABLE,
   CONFIG_MISSING,
+  FX_RATE_MISSING,
   PRICE_CURRENCY_INVALID,
   PRICE_MARGIN_AT_RISK,
   PRICE_MODE_INVALID,
@@ -12,6 +13,7 @@ import {
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import type { SessionDTO } from "../../../lib/session/types";
+import { bobEquivalentFromUsd } from "../../payments/lib/money";
 import { evaluatePriceBatchSql } from "./price-batch-sql";
 import { assertNotBelowCost } from "./price-floor";
 import { assertMarginNotAtRisk } from "./price-margin-guard";
@@ -50,11 +52,10 @@ function isUuid(value: string): boolean {
 }
 
 // Nombres de columna fijos (nunca derivados de input) para poder interpolarlos en el SQL.
+// Etapa B: el precio de venta vive siempre en los slots USD; los slots BOB quedan legados.
 const SLOT_COLUMNS = {
-  client_BOB: { mode: "price_client_bob_mode", amount: "price_client_bob_amount", margin: "price_client_bob_margin_pct" },
-  client_USD: { mode: "price_client_usd_mode", amount: "price_client_usd_amount", margin: "price_client_usd_margin_pct" },
-  reseller_BOB: { mode: "price_reseller_bob_mode", amount: "price_reseller_bob_amount", margin: "price_reseller_bob_margin_pct" },
-  reseller_USD: { mode: "price_reseller_usd_mode", amount: "price_reseller_usd_amount", margin: "price_reseller_usd_margin_pct" },
+  client: { mode: "price_client_usd_mode", amount: "price_client_usd_amount", margin: "price_client_usd_margin_pct" },
+  reseller: { mode: "price_reseller_usd_mode", amount: "price_reseller_usd_amount", margin: "price_reseller_usd_margin_pct" },
 } as const;
 
 type SlotRow = {
@@ -77,9 +78,8 @@ async function loadSlot(
   db: Queryable,
   variantId: string,
   audience: RoleAudience,
-  currency: StoreCurrency,
 ): Promise<SlotRow> {
-  const cols = SLOT_COLUMNS[`${audience}_${currency}`];
+  const cols = SLOT_COLUMNS[audience];
   const result = await db.query<SlotRow>(
     `SELECT v.${cols.mode} AS mode,
             v.${cols.amount}::text AS amount,
@@ -99,23 +99,16 @@ async function loadSlot(
 }
 
 // El redondeo vive en SQL para no duplicar la aritmética de las funciones de PG.
-// D8: BOB usa round_up_to_step; USD va al centavo con round(x, 2) (half-up),
-// independiente del step BOB. Los manuales nunca pasan por acá.
-async function deriveAmount(
+// El precio base es siempre USD: round(x, 2) half-up, independiente del step BOB legado.
+// Los manuales nunca pasan por acá.
+async function deriveAmountUsd(
   db: Queryable,
-  cost: string,
+  costUsd: string,
   marginPct: string,
-  currency: StoreCurrency,
 ): Promise<string> {
   const result = await db.query<{ amount: string }>(
-    `SELECT (CASE WHEN $3::text = 'USD'
-              THEN round($1::numeric * (1 + $2::numeric / 100), 2)
-              ELSE round_up_to_step(
-                     $1::numeric * (1 + $2::numeric / 100),
-                     (SELECT price_rounding_step FROM store_settings)
-                   )
-            END)::text AS amount`,
-    [cost, marginPct, currency],
+    `SELECT round($1::numeric * (1 + $2::numeric / 100), 2)::text AS amount`,
+    [costUsd, marginPct],
   );
   return result.rows[0].amount;
 }
@@ -127,50 +120,60 @@ export async function resolveUnitPrice(input: ResolvePriceInput): Promise<Resolv
 
   const db: Queryable = input.pool ?? getPool();
   const roleAudience = audienceFor(session);
-  const slot = await loadSlot(db, variantId, roleAudience, currency);
+  const slot = await loadSlot(db, variantId, roleAudience);
 
   if (slot.mode !== "manual" && slot.mode !== "derived") {
     throw new BusinessError(PRICE_MODE_INVALID);
   }
 
-  // needsFx solo si hay costo Y la moneda del costo difiere del slot.
   const hasCost = slot.cost_amount !== null;
-  const needsFx = hasCost && slot.cost_currency !== currency;
+  const costCurrency = slot.cost_currency as StoreCurrency | null;
+  const needsCostFx = hasCost && costCurrency !== "USD";
+  const needsViewFx = currency === "BOB";
+  const needsFx = needsCostFx || needsViewFx;
   const rate = needsFx ? await loadLatestUsdToBobRate(db) : null;
-  const costInCurrency = hasCost
+  if (needsFx && rate === null) throw new BusinessError(FX_RATE_MISSING);
+
+  const costInUsd = hasCost
     ? convertCostToCurrency(
         slot.cost_amount as string,
-        slot.cost_currency as StoreCurrency,
-        currency,
-        rate,
+        costCurrency as StoreCurrency,
+        "USD",
+        needsCostFx ? rate : null,
       )
     : null;
 
-  let amount: string;
+  let amountUsd: string;
   if (slot.mode === "manual") {
     if (slot.amount === null) throw new BusinessError(VARIANT_PRICE_INCOMPLETE);
-    amount = slot.amount;
+    amountUsd = slot.amount;
   } else {
-    if (costInCurrency === null || slot.margin_pct === null) {
+    if (costInUsd === null || slot.margin_pct === null) {
       throw new BusinessError(VARIANT_PRICE_INCOMPLETE);
     }
     if (slot.margin_pct.startsWith("-")) throw new BusinessError(PRICE_MODE_INVALID);
-    amount = await deriveAmount(db, costInCurrency, slot.margin_pct, currency);
+    amountUsd = await deriveAmountUsd(db, costInUsd, slot.margin_pct);
   }
 
-  assertNotBelowCost(amount, costInCurrency);
+  // Piso de costo y margen mínimo se evalúan siempre en la moneda base USD.
+  assertNotBelowCost(amountUsd, costInUsd);
   // D-1: sólo el slot manual se evalúa contra el margen mínimo; derived tiene margen explícito.
   if (slot.mode === "manual") {
-    await assertMarginNotAtRisk(db, { amount, costInSameCurrency: costInCurrency });
+    await assertMarginNotAtRisk(db, { amount: amountUsd, costInSameCurrency: costInUsd });
   }
 
+  const amount = needsViewFx ? bobEquivalentFromUsd(amountUsd, rate as string) : amountUsd;
   return {
     variantId,
     amount,
     currency,
     roleAudience,
     priceMode: slot.mode,
-    fxRateUsed: slot.mode === "derived" && needsFx ? rate : null,
+    fxRateUsed: needsViewFx
+      ? rate
+      : slot.mode === "derived" && needsCostFx
+        ? rate
+        : null,
   };
 }
 
@@ -200,15 +203,16 @@ type BatchCandidate = {
   row: BatchSlotRow;
   mode: PriceSlotMode;
   rowNeedsFx: boolean;
-  costInCurrency: string | null;
+  costInUsd: string | null;
 };
 
 /**
  * Resuelve precios de N variantes con la misma math que `resolveUnitPrice` y
- * ≤3 queries totales: (1) slots + costos visibles por allowlist de columnas,
- * (2) tasa FX única si alguna variante la necesita, (3) derivación SQL y margen
- * mínimo en una sola query. Los errores de dominio son por variante (no lanza);
- * solo una moneda inválida o una falla de infraestructura propagan.
+ * ≤3 queries totales: (1) slots USD + costos visibles por allowlist de columnas,
+ * (2) tasa FX única si alguna variante la necesita (costo BOB o vista Bs), (3)
+ * derivación SQL y margen mínimo en una sola query. Los errores de dominio son
+ * por variante (no lanza); solo una moneda inválida o una falla de
+ * infraestructura propagan.
  */
 export async function resolveUnitPricesBatch(
   input: ResolvePricesBatchInput,
@@ -220,6 +224,7 @@ export async function resolveUnitPricesBatch(
   if (variantIds.length === 0) return [];
 
   const roleAudience = audienceFor(session);
+  const needsViewFx = currency === "BOB";
   const uniqueIds = [...new Set(variantIds)];
   const resultsById = new Map<string, BatchPriceResult>();
   const error = (variantId: string, code: string): BatchPriceResult => ({
@@ -235,7 +240,7 @@ export async function resolveUnitPricesBatch(
   }
 
   if (validIds.length > 0) {
-    const cols = SLOT_COLUMNS[`${roleAudience}_${currency}`];
+    const cols = SLOT_COLUMNS[roleAudience];
     const slotResult = await db.query<BatchSlotRow>(
       `SELECT v.id,
               v.${cols.mode} AS mode,
@@ -253,7 +258,7 @@ export async function resolveUnitPricesBatch(
     const rowById = new Map(slotResult.rows.map((row) => [row.id, row]));
 
     const candidates: BatchCandidate[] = [];
-    let needsFx = false;
+    let needsFx = needsViewFx;
     for (const id of validIds) {
       const row = rowById.get(id);
       if (!row) {
@@ -265,18 +270,47 @@ export async function resolveUnitPricesBatch(
         continue;
       }
       const hasCost = row.cost_amount !== null;
-      const rowNeedsFx = hasCost && row.cost_currency !== currency;
+      const rowNeedsFx = hasCost && row.cost_currency !== "USD";
       if (rowNeedsFx) needsFx = true;
       candidates.push({
         id,
         row,
         mode: row.mode,
         rowNeedsFx,
-        costInCurrency: null,
+        costInUsd: null,
       });
     }
 
     const rate = needsFx ? await loadLatestUsdToBobRate(db) : null;
+
+    const emitPriced = (
+      candidate: BatchCandidate,
+      amountUsd: string,
+    ): void => {
+      if (needsViewFx && rate === null) {
+        resultsById.set(candidate.id, error(candidate.id, FX_RATE_MISSING));
+        return;
+      }
+      const amount = needsViewFx
+        ? bobEquivalentFromUsd(amountUsd, rate as string)
+        : amountUsd;
+      resultsById.set(candidate.id, {
+        ok: true,
+        variantId: candidate.id,
+        price: {
+          variantId: candidate.id,
+          amount,
+          currency,
+          roleAudience,
+          priceMode: candidate.mode,
+          fxRateUsed: needsViewFx
+            ? rate
+            : candidate.mode === "derived" && candidate.rowNeedsFx
+              ? rate
+              : null,
+        },
+      });
+    };
 
     const sqlWork: Array<{
       candidate: BatchCandidate;
@@ -286,12 +320,12 @@ export async function resolveUnitPricesBatch(
     for (const candidate of candidates) {
       const { row } = candidate;
       try {
-        candidate.costInCurrency =
+        candidate.costInUsd =
           row.cost_amount !== null
             ? convertCostToCurrency(
                 row.cost_amount,
                 row.cost_currency as StoreCurrency,
-                currency,
+                "USD",
                 candidate.rowNeedsFx ? rate : null,
               )
             : null;
@@ -311,28 +345,17 @@ export async function resolveUnitPricesBatch(
           );
           continue;
         }
-        if (candidate.costInCurrency !== null) {
+        if (candidate.costInUsd !== null) {
           sqlWork.push({
             candidate,
             amount: row.amount,
             marginPct: null,
           });
         } else {
-          resultsById.set(candidate.id, {
-            ok: true,
-            variantId: candidate.id,
-            price: {
-              variantId: candidate.id,
-              amount: row.amount,
-              currency,
-              roleAudience,
-              priceMode: candidate.mode,
-              fxRateUsed: null,
-            },
-          });
+          emitPriced(candidate, row.amount);
         }
       } else {
-        if (candidate.costInCurrency === null || row.margin_pct === null) {
+        if (candidate.costInUsd === null || row.margin_pct === null) {
           resultsById.set(
             candidate.id,
             error(candidate.id, VARIANT_PRICE_INCOMPLETE),
@@ -360,16 +383,15 @@ export async function resolveUnitPricesBatch(
                 idx,
                 kind: "manual" as const,
                 amount: work.amount as string,
-                cost: work.candidate.costInCurrency as string,
+                cost: work.candidate.costInUsd as string,
               }
             : {
                 idx,
                 kind: "derived" as const,
                 marginPct: work.marginPct as string,
-                cost: work.candidate.costInCurrency as string,
+                cost: work.candidate.costInUsd as string,
               },
         ),
-        currency,
       );
 
       for (let idx = 0; idx < sqlWork.length; idx += 1) {
@@ -388,25 +410,11 @@ export async function resolveUnitPricesBatch(
           continue;
         }
         try {
-          assertNotBelowCost(row.amount, candidate.costInCurrency);
+          assertNotBelowCost(row.amount, candidate.costInUsd);
           if (candidate.mode === "manual" && row.atRisk) {
             throw new BusinessError(PRICE_MARGIN_AT_RISK);
           }
-          resultsById.set(candidate.id, {
-            ok: true,
-            variantId: candidate.id,
-            price: {
-              variantId: candidate.id,
-              amount: row.amount,
-              currency,
-              roleAudience,
-              priceMode: candidate.mode,
-              fxRateUsed:
-                candidate.mode === "derived" && candidate.rowNeedsFx
-                  ? rate
-                  : null,
-            },
-          });
+          emitPriced(candidate, row.amount);
         } catch (cause) {
           if (cause instanceof BusinessError) {
             resultsById.set(candidate.id, error(candidate.id, cause.code));

@@ -71,11 +71,16 @@ test("AC-P10: /cuenta deja de alimentarse de data/account y sin 2FA/avatar/recar
   }
 });
 
-test("AC-P7: la billetera no ofrece recarga", () => {
+test("AC-P7 (actualizado por recarga-billetera-binance): la billetera ofrece recarga vía panel dedicado, sin denominaciones viejas inline", () => {
   const source = readFileSync(join(cuentaApp, "cuenta/billetera/page.tsx"), "utf8");
+  const panel = readFileSync(
+    join(cuentaApp, "cuenta/billetera/wallet-topup-panel.tsx"),
+    "utf8",
+  );
   assert.equal(source.includes("denominationsCentavos"), false);
-  assert.equal(/>\s*Recargar\s*</.test(source), false);
-  assert.equal(source.includes("<input"), false);
+  assert.match(source, /<WalletTopupPanel/);
+  assert.equal(panel.includes("denominationsCentavos"), false);
+  assert.match(panel, /Recargar saldo/);
 });
 
 
@@ -192,6 +197,8 @@ test("S8 ajustes-dic21: progreso y estado general de un pedido con ítems variad
     createdAt: "2026-12-01T00:00:00.000Z",
     currency: "BOB",
     total: "100.00",
+    displayTotal: "100.00",
+    displayCurrency: "BOB",
     items: [
       makeItem({ id: "i1", fulfillmentStatus: "delivered" }),
       makeItem({ id: "i2", fulfillmentStatus: "awaiting_manual", productType: "code_pool" }),
@@ -276,7 +283,7 @@ test("S7 auditoria-dic20: el total de la orden respeta su moneda y la billetera 
   assert.equal(formatOrderTotal("100.00", "XXX"), "Bs 100,00");
 
   const ordenes = readFileSync(join(cuentaApp, "cuenta/ordenes/page.tsx"), "utf8");
-  assert.match(ordenes, /formatOrderTotal\(order\.total, order\.currency\)/);
+  assert.match(ordenes, /formatOrderTotal\(order\.displayTotal, order\.displayCurrency\)/);
   assert.equal(/formatBobAmount\(order\.total\)/.test(ordenes), false);
 
   const billetera = readFileSync(join(cuentaApp, "cuenta/billetera/page.tsx"), "utf8");

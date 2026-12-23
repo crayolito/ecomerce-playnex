@@ -20,6 +20,7 @@ import {
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
 import {
+  CURRENCY_METHOD_MISMATCH,
   ERROR_HTTP_STATUS,
   FX_RATE_MISSING,
   PAYMENT_METHOD_DISABLED,
@@ -133,7 +134,7 @@ async function railCounts(c: PoolClient, variantId: string): Promise<RailCounts>
   };
 }
 
-test("AC-MR-22: BOB sin qr_bob ni wallet habilitados → 422 PAYMENT_METHOD_DISABLED y cero filas", async (t) => {
+test("S3: input BOB con qr_bob → 422 CURRENCY_METHOD_MISMATCH y cero filas (pedidos nuevos son USD)", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -159,16 +160,16 @@ test("AC-MR-22: BOB sin qr_bob ni wallet habilitados → 422 PAYMENT_METHOD_DISA
           railDeps(c),
         ),
       (e: unknown) =>
-        e instanceof BusinessError && e.code === PAYMENT_METHOD_DISABLED,
+        e instanceof BusinessError && e.code === CURRENCY_METHOD_MISMATCH,
     );
 
     const after = await railCounts(c, variantId);
     assert.deepEqual(after, before, "cero filas escritas (antes == después)");
-    assert.equal(ERROR_HTTP_STATUS[PAYMENT_METHOD_DISABLED], 422);
+    assert.equal(ERROR_HTTP_STATUS[CURRENCY_METHOD_MISMATCH], 422);
   });
 });
 
-test("AC-MR-22: USD sin binance_pay habilitado → 422 PAYMENT_METHOD_DISABLED y cero filas", async (t) => {
+test("AC-MR-22: USD sin binance_pay ni wallet habilitados → 422 PAYMENT_METHOD_DISABLED y cero filas", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -200,7 +201,22 @@ test("AC-MR-22: USD sin binance_pay habilitado → 422 PAYMENT_METHOD_DISABLED y
   });
 });
 
-test("AC-MR-22: BOB con riel habilitado → el pedido se crea como hoy", async (t) => {
+test("AC-MR-22/T4: USD con wallet habilitada (sin binance_pay) → riel USD habilitado", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await c.query(`UPDATE payment_methods SET is_enabled = false`);
+    await enableMethod(c, "wallet");
+
+    const rail = await loadOrderCurrencyRail(c);
+    assert.equal(rail.USD, true);
+    assert.equal(rail.BOB, true);
+  });
+});
+
+test("S3: input BOB con riel USD habilitado → el pedido se crea en USD (base única)", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -210,14 +226,14 @@ test("AC-MR-22: BOB con riel habilitado → el pedido se crea como hoy", async (
       `INSERT INTO exchange_rates (base_currency, quote_currency, rate, note)
        VALUES ('USD', 'BOB', '6.960000'::numeric, 'rail-test')`,
     );
-    await enableMethod(c, "qr_bob");
+    await enableMethod(c, "binance_pay");
     const variantId = await seedProduct(c);
 
     const result = await createOrder(
       {
         lines: [{ variantId, quantity: 1 }],
         currency: "BOB",
-        methodCode: "qr_bob",
+        methodCode: "binance_pay",
         guestEmail: "rail-ok@test.local",
         idempotencyKey: `rail-ok-${randomUUID()}`,
         session: null,
@@ -226,7 +242,7 @@ test("AC-MR-22: BOB con riel habilitado → el pedido se crea como hoy", async (
       railDeps(c),
     );
     assert.equal(result.status, "pending_payment");
-    assert.equal(result.currency, "BOB");
+    assert.equal(result.currency, "USD");
     assert.equal(result.total, "25.50");
     const order = await c.query<{ status: string; total: string }>(
       `SELECT status, total::text AS total FROM orders WHERE id = $1`,
@@ -237,7 +253,7 @@ test("AC-MR-22: BOB con riel habilitado → el pedido se crea como hoy", async (
   });
 });
 
-test("AC-MR-22: BOB sin riel habilitado NO cae a FX_RATE_MISSING (orden de guardas)", async (t) => {
+test("AC-MR-22: riel USD apagado bloquea antes de FX (orden de guardas)", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -250,8 +266,8 @@ test("AC-MR-22: BOB sin riel habilitado NO cae a FX_RATE_MISSING (orden de guard
         createOrder(
           {
             lines: [{ variantId, quantity: 1 }],
-            currency: "BOB",
-            methodCode: "qr_bob",
+            currency: "USD",
+            methodCode: "binance_pay",
             guestEmail: "rail-order@test.local",
             idempotencyKey: `rail-order-${randomUUID()}`,
             session: null,

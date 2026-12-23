@@ -12,6 +12,8 @@ import { FRAUD_SETTINGS_INVALID } from "../../../lib/errors/codes";
 export const fraudSettingsInputSchema = z
   .object({
     enabled: z.boolean(),
+    highValueThresholdUsd: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/).nullable(),
+    manualReviewThresholdUsd: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/).nullable(),
     highValueThresholdBob: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/).nullable(),
     manualReviewThresholdBob: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/).nullable(),
     delayMinutes: z.number().int().min(0).max(1440),
@@ -48,29 +50,29 @@ export const fraudSettingsInputSchema = z
       });
     }
     if (!value.enabled) return;
-    if (value.highValueThresholdBob === null) {
+    if (value.highValueThresholdUsd === null) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ["highValueThresholdBob"],
+        path: ["highValueThresholdUsd"],
         message: "requerido al habilitar el motor",
       });
     }
-    if (value.manualReviewThresholdBob === null) {
+    if (value.manualReviewThresholdUsd === null) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ["manualReviewThresholdBob"],
+        path: ["manualReviewThresholdUsd"],
         message: "requerido al habilitar el motor",
       });
     }
     if (
-      value.highValueThresholdBob !== null &&
-      value.manualReviewThresholdBob !== null &&
-      Number(value.manualReviewThresholdBob) < Number(value.highValueThresholdBob)
+      value.highValueThresholdUsd !== null &&
+      value.manualReviewThresholdUsd !== null &&
+      Number(value.manualReviewThresholdUsd) < Number(value.highValueThresholdUsd)
     ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ["manualReviewThresholdBob"],
-        message: "debe ser >= highValueThresholdBob",
+        path: ["manualReviewThresholdUsd"],
+        message: "debe ser >= highValueThresholdUsd",
       });
     }
   });
@@ -84,6 +86,8 @@ export type FraudSettingsRow = FraudSettingsInput & {
 
 type DbRow = {
   enabled: boolean;
+  high_value_threshold_usd: string | null;
+  manual_review_threshold_usd: string | null;
   high_value_threshold_bob: string | null;
   manual_review_threshold_bob: string | null;
   delay_minutes: number;
@@ -115,6 +119,8 @@ type DbRow = {
 function toDto(row: DbRow): FraudSettingsRow {
   return {
     enabled: row.enabled,
+    highValueThresholdUsd: row.high_value_threshold_usd,
+    manualReviewThresholdUsd: row.manual_review_threshold_usd,
     highValueThresholdBob: row.high_value_threshold_bob,
     manualReviewThresholdBob: row.manual_review_threshold_bob,
     delayMinutes: row.delay_minutes,
@@ -147,6 +153,8 @@ function toDto(row: DbRow): FraudSettingsRow {
 }
 
 const SETTINGS_COLUMNS = `enabled,
+  high_value_threshold_usd::text AS high_value_threshold_usd,
+  manual_review_threshold_usd::text AS manual_review_threshold_usd,
   high_value_threshold_bob::text AS high_value_threshold_bob,
   manual_review_threshold_bob::text AS manual_review_threshold_bob,
   delay_minutes, score_delay_at, score_hold_at,
@@ -180,36 +188,40 @@ export async function writeFraudSettings(
   const result = await db.query<DbRow>(
     `UPDATE fraud_settings
      SET enabled = $1,
-         high_value_threshold_bob = $2::numeric,
-         manual_review_threshold_bob = $3::numeric,
-         delay_minutes = $4,
-         score_delay_at = $5,
-         score_hold_at = $6,
-         points_high_value = $7,
-         points_manual_review = $8,
-         points_new_account = $9,
-         points_first_purchase = $10,
-         points_burst = $11,
-         points_crypto = $12,
-         points_ip_blocked = $13,
-         points_disposable_email = $14,
-         points_multi_account = $15,
-         new_account_max_hours = $16,
-         burst_window_minutes = $17,
-         burst_count = $18,
-         block_ip_enabled = $19,
-         block_disposable_email_enabled = $20,
-         multi_account_enabled = $21,
-         fingerprint_enabled = $22,
-         max_accounts_per_ip_24h = $23,
-         max_accounts_per_fingerprint = $24,
-         multi_account_window_hours = $25,
-         updated_by = $26,
+         high_value_threshold_usd = $2::numeric,
+         manual_review_threshold_usd = $3::numeric,
+         high_value_threshold_bob = $4::numeric,
+         manual_review_threshold_bob = $5::numeric,
+         delay_minutes = $6,
+         score_delay_at = $7,
+         score_hold_at = $8,
+         points_high_value = $9,
+         points_manual_review = $10,
+         points_new_account = $11,
+         points_first_purchase = $12,
+         points_burst = $13,
+         points_crypto = $14,
+         points_ip_blocked = $15,
+         points_disposable_email = $16,
+         points_multi_account = $17,
+         new_account_max_hours = $18,
+         burst_window_minutes = $19,
+         burst_count = $20,
+         block_ip_enabled = $21,
+         block_disposable_email_enabled = $22,
+         multi_account_enabled = $23,
+         fingerprint_enabled = $24,
+         max_accounts_per_ip_24h = $25,
+         max_accounts_per_fingerprint = $26,
+         multi_account_window_hours = $27,
+         updated_by = $28,
          updated_at = now()
      WHERE id = true
      RETURNING ${SETTINGS_COLUMNS}`,
     [
       s.enabled,
+      s.highValueThresholdUsd,
+      s.manualReviewThresholdUsd,
       s.highValueThresholdBob,
       s.manualReviewThresholdBob,
       s.delayMinutes,

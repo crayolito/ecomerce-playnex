@@ -2,6 +2,8 @@ import "server-only";
 import { ORDER_NOT_FOUND, VALIDATION_FAILED } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import type { SessionDTO } from "../../../lib/session/types";
+import type { StoreCurrency } from "../../../lib/currency/store-currency";
+import { resolveOrderDisplayMoney } from "../../../lib/currency/order-display";
 import {
   generateOpaqueToken,
   hashOpaqueToken,
@@ -261,6 +263,8 @@ export type RecoverOrderRow = {
   status: string;
   total: string;
   currency: string;
+  displayTotal: string;
+  displayCurrency: StoreCurrency;
   createdAt: string;
 };
 
@@ -271,6 +275,7 @@ export type RecoverOrderRow = {
 export async function recoverOrdersByGuestEmail(
   db: Queryable,
   guestEmail: string,
+  viewCurrency?: StoreCurrency,
 ): Promise<RecoverOrderRow[]> {
   const email = guestEmail.trim().toLowerCase();
   if (!email || !email.includes("@")) throw new BusinessError(VALIDATION_FAILED);
@@ -279,22 +284,34 @@ export async function recoverOrdersByGuestEmail(
     status: string;
     total: string;
     currency: string;
+    fx_rate_to_bob: string | null;
     created_at: Date;
   }>(
-    `SELECT public_code, status, total::text, currency, created_at
+    `SELECT public_code, status, total::text, currency, fx_rate_to_bob::text AS fx_rate_to_bob, created_at
      FROM orders
      WHERE guest_email = $1
      ORDER BY created_at DESC
      LIMIT 10`,
     [email],
   );
-  return result.rows.map((row) => ({
-    publicCode: row.public_code,
-    status: row.status,
-    total: row.total,
-    currency: row.currency,
-    createdAt: row.created_at.toISOString(),
-  }));
+  return result.rows.map((row) => {
+    const orderCurrency = row.currency === "USD" ? "USD" : "BOB";
+    const display = resolveOrderDisplayMoney({
+      amount: row.total,
+      orderCurrency,
+      fxRateToBob: row.fx_rate_to_bob,
+      viewCurrency: viewCurrency ?? orderCurrency,
+    });
+    return {
+      publicCode: row.public_code,
+      status: row.status,
+      total: row.total,
+      currency: row.currency,
+      displayTotal: display.amount,
+      displayCurrency: display.currency,
+      createdAt: row.created_at.toISOString(),
+    };
+  });
 }
 
 /**

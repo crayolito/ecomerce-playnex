@@ -77,9 +77,10 @@ async function seedRate(c: PoolClient, rate = "6.960000"): Promise<void> {
   );
 }
 
-/** AC-MR-22: habilita los rieles de checkout (BD de test nace con is_enabled=false). */
+/** AC-MR-22: habilita el riel USD (BD de test nace con is_enabled=false). */
 async function seedRails(c: PoolClient): Promise<void> {
-  await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'qr_bob'`);
+  await c.query(`UPDATE payment_methods SET is_enabled = false`);
+  await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'binance_pay'`);
 }
 
 async function seedProduct(
@@ -110,8 +111,8 @@ async function seedProduct(
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (
        product_id, name, fulfillment_type, price_mode, list_price, is_enabled, input_schema,
-       price_client_bob_mode, price_client_bob_amount,
-       price_reseller_bob_mode, price_reseller_bob_amount
+       price_client_usd_mode, price_client_usd_amount,
+       price_reseller_usd_mode, price_reseller_usd_amount
      ) VALUES (
        $1, 'v1', $2, 'fixed', $3::numeric, true, $4::jsonb,
        'manual', $3::numeric, 'manual', $3::numeric
@@ -170,6 +171,23 @@ test("matriz métodos: mismatch y wallet guest", () => {
       }),
     (e: unknown) => e instanceof BusinessError && e.code === WALLET_NOT_FOR_GUEST,
   );
+  // T4: USD + wallet permitido para usuario logueado; invitado sigue rechazado.
+  assert.doesNotThrow(() =>
+    assertPaymentMethodAllowed({
+      currency: "USD",
+      methodCode: "wallet",
+      isGuest: false,
+    }),
+  );
+  assert.throws(
+    () =>
+      assertPaymentMethodAllowed({
+        currency: "USD",
+        methodCode: "wallet",
+        isGuest: true,
+      }),
+    (e: unknown) => e instanceof BusinessError && e.code === WALLET_NOT_FOR_GUEST,
+  );
   assert.equal(ERROR_HTTP_STATUS[START_PAYMENT_FAILED], 502);
   assert.equal(ERROR_HTTP_STATUS[INSUFFICIENT_STOCK], 409);
 });
@@ -203,8 +221,8 @@ test("manual_topup: checkout exige requeridos y claves sin validar formato (emai
       createOrder(
         {
           lines: [{ variantId, quantity: 1, inputData }],
-          currency: "BOB",
-          methodCode: "qr_bob",
+          currency: "USD",
+          methodCode: "binance_pay",
           guestEmail: "topup@test.local",
           idempotencyKey: `topup-${suffix}-${randomUUID()}`,
           session: null,
@@ -377,8 +395,8 @@ test("variante manual (account_pool): exige requeridos sin validar formato de em
         createOrder(
           {
             lines: [{ variantId, quantity: 1, inputData: { contact_email: "correo-no-valido" } }],
-            currency: "BOB",
-            methodCode: "qr_bob",
+            currency: "USD",
+            methodCode: "binance_pay",
             guestEmail,
             idempotencyKey: `manual-invalid-${randomUUID()}`,
             session: null,
@@ -411,8 +429,8 @@ test("variante manual (account_pool): exige requeridos sin validar formato de em
             inputData: { player_id: " 123 ", contact_email: "correo-no-valido" },
           },
         ],
-        currency: "BOB",
-        methodCode: "qr_bob",
+        currency: "USD",
+        methodCode: "binance_pay",
         guestEmail,
         idempotencyKey: `manual-valid-${randomUUID()}`,
         session: null,
@@ -458,8 +476,8 @@ test("account_pool/code_pool: products.input_schema=[] no pide campos aunque la 
       const result = await createOrder(
         {
           lines: [{ variantId, quantity: 1 }],
-          currency: "BOB",
-          methodCode: "qr_bob",
+          currency: "USD",
+          methodCode: "binance_pay",
           guestEmail: `legacy-${manualFulfillmentType}-${randomUUID()}@test.local`,
           idempotencyKey: `legacy-${manualFulfillmentType}-${randomUUID()}`,
           session: null,
@@ -484,8 +502,8 @@ test("account_pool/code_pool: products.input_schema=[] no pide campos aunque la 
           createOrder(
             {
               lines: [{ variantId, quantity: 1 }],
-              currency: "BOB",
-              methodCode: "qr_bob",
+              currency: "USD",
+              methodCode: "binance_pay",
               guestEmail: `legacy-out-${manualFulfillmentType}-${randomUUID()}@test.local`,
               idempotencyKey: `legacy-out-${manualFulfillmentType}-${randomUUID()}`,
               session: null,
@@ -508,6 +526,11 @@ test("FX_RATE_MISSING pre-TX: cero escrituras orders/items/stock", async (t) => 
   await withTestTransaction(await testPool(), async (c) => {
     await seedRails(c);
     const { variantId } = await seedProduct(c, { fulfillment: "manual_chat" });
+    // Costo legado en BOB: la base USD exige la tasa para convertir el costo.
+    await c.query(
+      `UPDATE product_variants SET cost_amount = 50.0000, cost_currency = 'BOB' WHERE id = $1`,
+      [variantId],
+    );
     const beforeOrders = await c.query(`SELECT count(*)::int AS n FROM orders`);
     const base = savepointPool(c);
     const noFxPool = {
@@ -524,8 +547,8 @@ test("FX_RATE_MISSING pre-TX: cero escrituras orders/items/stock", async (t) => 
         createOrder(
           {
             lines: [{ variantId, quantity: 1 }],
-            currency: "BOB",
-            methodCode: "qr_bob",
+            currency: "USD",
+            methodCode: "binance_pay",
             guestEmail: "g@test.local",
             idempotencyKey: `fx-${randomUUID()}`,
             session: null,
@@ -551,7 +574,7 @@ test("FX_RATE_MISSING pre-TX: cero escrituras orders/items/stock", async (t) => 
   });
 });
 
-test("create BOB: freeze fx_rate_to_bob + snapshots + StartPayment fail-closed no borra", async (t) => {
+test("create USD: freeze fx_rate_to_bob + snapshots + StartPayment fail-closed no borra", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -565,8 +588,8 @@ test("create BOB: freeze fx_rate_to_bob + snapshots + StartPayment fail-closed n
     const result = await createOrder(
       {
         lines: [{ variantId, quantity: 1 }],
-        currency: "BOB",
-        methodCode: "qr_bob",
+        currency: "USD",
+        methodCode: "binance_pay",
         guestEmail: "buyer@test.local",
         idempotencyKey: `bob-${randomUUID()}`,
         session: null,
@@ -582,7 +605,7 @@ test("create BOB: freeze fx_rate_to_bob + snapshots + StartPayment fail-closed n
     );
 
     assert.equal(result.status, "pending_payment");
-    assert.equal(result.currency, "BOB");
+    assert.equal(result.currency, "USD");
     assert.equal(result.total, "25.50");
     assert.equal(result.fxRateToBob, "6.960000");
     assert.equal(result.priceAudience, "client");
@@ -645,8 +668,8 @@ test("AC-PRECIOS-4: expires_at sale de store_settings.reservation_ttl_minutes (1
     const result = await createOrder(
       {
         lines: [{ variantId, quantity: 1 }],
-        currency: "BOB",
-        methodCode: "qr_bob",
+        currency: "USD",
+        methodCode: "binance_pay",
         guestEmail: "ttl@test.local",
         idempotencyKey: `ttl-${randomUUID()}`,
         session: null,
@@ -686,8 +709,8 @@ test("AC-PRECIOS-5: reseller aplica store_settings.reseller_discount_pct y guard
     const customer = await createOrder(
       {
         lines: [{ variantId, quantity: 2 }],
-        currency: "BOB",
-        methodCode: "qr_bob",
+        currency: "USD",
+        methodCode: "binance_pay",
         guestEmail: "cli@test.local",
         idempotencyKey: `cli-${randomUUID()}`,
         session: null,
@@ -721,8 +744,8 @@ test("AC-PRECIOS-5: reseller aplica store_settings.reseller_discount_pct y guard
     const reseller = await createOrder(
       {
         lines: [{ variantId, quantity: 2 }],
-        currency: "BOB",
-        methodCode: "qr_bob",
+        currency: "USD",
+        methodCode: "binance_pay",
         idempotencyKey: `res-${randomUUID()}`,
         session: { userId: resellerUser.rows[0].id, role: "reseller" },
         correlationId: randomUUID(),
@@ -770,8 +793,8 @@ test("idempotencia: mismo key+body → mismo orderId; body distinto → CONFLICT
     const first = await createOrder(
       {
         lines: [{ variantId, quantity: 1 }],
-        currency: "BOB",
-        methodCode: "qr_bob",
+        currency: "USD",
+        methodCode: "binance_pay",
         guestEmail: "idem@test.local",
         idempotencyKey: key,
         session: null,
@@ -782,8 +805,8 @@ test("idempotencia: mismo key+body → mismo orderId; body distinto → CONFLICT
     const second = await createOrder(
       {
         lines: [{ variantId, quantity: 1 }],
-        currency: "BOB",
-        methodCode: "qr_bob",
+        currency: "USD",
+        methodCode: "binance_pay",
         guestEmail: "idem@test.local",
         idempotencyKey: key,
         session: null,
@@ -798,8 +821,8 @@ test("idempotencia: mismo key+body → mismo orderId; body distinto → CONFLICT
         createOrder(
           {
             lines: [{ variantId, quantity: 2 }],
-            currency: "BOB",
-            methodCode: "qr_bob",
+            currency: "USD",
+            methodCode: "binance_pay",
             guestEmail: "idem@test.local",
             idempotencyKey: key,
             session: null,
@@ -845,8 +868,8 @@ test("stock insuficiente + concurrencia SKIP LOCKED: una gana", async (t) => {
       createOrder(
         {
           lines: [{ variantId, quantity: 1 }],
-          currency: "BOB",
-          methodCode: "qr_bob",
+          currency: "USD",
+          methodCode: "binance_pay",
           guestEmail: email,
           idempotencyKey: key,
           session: null,
@@ -901,7 +924,7 @@ test("stock insuficiente + concurrencia SKIP LOCKED: una gana", async (t) => {
       }
       await cleaner.query(`DELETE FROM product_variants WHERE id = $1`, [variantId]);
       await cleaner.query(
-        `UPDATE payment_methods SET is_enabled = false WHERE code = 'qr_bob'`,
+        `UPDATE payment_methods SET is_enabled = false WHERE code = 'binance_pay'`,
       );
       await cleaner.query("COMMIT");
     } catch {
@@ -939,8 +962,8 @@ test("manual_chat con stock_quantity (code_pool/account_pool): descuenta, insufi
     const created = await createOrder(
       {
         lines: [{ variantId, quantity: 2 }],
-        currency: "BOB",
-        methodCode: "qr_bob",
+        currency: "USD",
+        methodCode: "binance_pay",
         guestEmail: email,
         idempotencyKey: `mc-${randomUUID()}`,
         session: null,
@@ -960,8 +983,8 @@ test("manual_chat con stock_quantity (code_pool/account_pool): descuenta, insufi
         createOrder(
           {
             lines: [{ variantId, quantity: 1 }],
-            currency: "BOB",
-            methodCode: "qr_bob",
+            currency: "USD",
+            methodCode: "binance_pay",
             guestEmail: insufficientEmail,
             idempotencyKey: `mc-ins-${randomUUID()}`,
             session: null,
@@ -1042,8 +1065,8 @@ test("manual_chat con stock_quantity (account_pool): concurrencia real ⇒ una g
       return createOrder(
         {
           lines: [{ variantId, quantity: 1 }],
-          currency: "BOB",
-          methodCode: "qr_bob",
+          currency: "USD",
+          methodCode: "binance_pay",
           guestEmail: email,
           idempotencyKey: key,
           session: null,
@@ -1109,7 +1132,7 @@ test("manual_chat con stock_quantity (account_pool): concurrencia real ⇒ una g
         await cleaner.query(`DELETE FROM products WHERE id = $1`, [productId]);
       }
       await cleaner.query(
-        `UPDATE payment_methods SET is_enabled = false WHERE code = 'qr_bob'`,
+        `UPDATE payment_methods SET is_enabled = false WHERE code = 'binance_pay'`,
       );
       await cleaner.query("COMMIT");
     } catch {

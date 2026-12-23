@@ -75,21 +75,21 @@ async function seedVariant(c: PoolClient, seed: Seed = {}): Promise<string> {
   );
   const columns = [
     "product_id", "name", "fulfillment_type", "price_mode", "list_price", "is_enabled",
-    "price_client_bob_mode",
+    "price_client_usd_mode",
   ];
   const values: unknown[] = [
     product.rows[0].id, `var ${suffix}`, "own_stock", "fixed", "1", true, seed.slot ?? "manual",
   ];
   if ((seed.slot ?? "manual") === "manual") {
-    columns.push("price_client_bob_amount");
+    columns.push("price_client_usd_amount");
     values.push(seed.amount ?? "0.00");
   } else {
-    columns.push("price_client_bob_margin_pct");
+    columns.push("price_client_usd_margin_pct");
     values.push(seed.marginPct ?? "0");
   }
   if (seed.cost !== null) {
     columns.push("cost_amount", "cost_currency");
-    values.push(seed.cost ?? null, seed.costCurrency ?? "BOB");
+    values.push(seed.cost ?? null, seed.costCurrency ?? "USD");
   }
   const placeholders = values.map((_, i) => `$${i + 1}`).join(", ");
   const variant = await c.query<{ id: string }>(
@@ -101,7 +101,10 @@ async function seedVariant(c: PoolClient, seed: Seed = {}): Promise<string> {
 }
 
 async function addRate(c: PoolClient, rate: string): Promise<void> {
-  await c.query(`INSERT INTO exchange_rates (rate, created_at) VALUES ($1, now())`, [rate]);
+  await c.query(
+    `INSERT INTO exchange_rates (rate, created_at) VALUES ($1, '2999-01-01T00:00:00Z'::timestamptz)`,
+    [rate],
+  );
 }
 
 /** AC-MARGEN-1/2: el manual bajo el margen mínimo ya no resuelve (D-1, fail-closed por slot). */
@@ -110,7 +113,7 @@ test("AC-MARGEN-2: manual ≥ costo pero bajo min_margin_pct → PRICE_MARGIN_AT
     // costo 90, margen mínimo 50% → piso 135; manual 100 ≥ costo y < 135.
     const variantId = await seedVariant(c, { amount: "100.00", cost: "90.0000", minMarginPct: "50" });
     await rejectsWithCode(
-      resolveUnitPrice({ variantId, session: customer, currency: "BOB", pool: c }),
+      resolveUnitPrice({ variantId, session: customer, currency: "USD", pool: c }),
       PRICE_MARGIN_AT_RISK,
     );
   });
@@ -119,34 +122,34 @@ test("AC-MARGEN-2: manual ≥ costo pero bajo min_margin_pct → PRICE_MARGIN_AT
 test("AC-MARGEN-2: borde exacto — igual al mínimo resuelve, un centavo menos no", async (t) => {
   await inTx(t, async (c) => {
     const exactly = await seedVariant(c, { amount: "135.00", cost: "90.0000", minMarginPct: "50" });
-    const price = await resolveUnitPrice({ variantId: exactly, session: customer, currency: "BOB", pool: c });
+    const price = await resolveUnitPrice({ variantId: exactly, session: customer, currency: "USD", pool: c });
     assert.equal(price.amount, "135.00");
 
     const oneCentBelow = await seedVariant(c, { amount: "134.99", cost: "90.0000", minMarginPct: "50" });
     await rejectsWithCode(
-      resolveUnitPrice({ variantId: oneCentBelow, session: customer, currency: "BOB", pool: c }),
+      resolveUnitPrice({ variantId: oneCentBelow, session: customer, currency: "USD", pool: c }),
       PRICE_MARGIN_AT_RISK,
     );
   });
 });
 
-test("AC-MARGEN-2: con FX el mínimo se calcula en la moneda del slot", async (t) => {
+test("AC-MARGEN-2: con costo en BOB el mínimo se calcula en la moneda base (USD)", async (t) => {
   await inTx(t, async (c) => {
     await addRate(c, "6.960000");
-    // 10 USD × 6.96 = 69.6 BOB; +20% = 83.52 BOB.
+    // 696 BOB / 6.96 = 100 USD; +20% = 120 USD.
     const ok = await seedVariant(c, {
-      amount: "83.52", cost: "10.0000", costCurrency: "USD", minMarginPct: "20",
+      amount: "120.00", cost: "696.0000", costCurrency: "BOB", minMarginPct: "20",
     });
     assert.equal(
-      (await resolveUnitPrice({ variantId: ok, session: customer, currency: "BOB", pool: c })).amount,
-      "83.52",
+      (await resolveUnitPrice({ variantId: ok, session: customer, currency: "USD", pool: c })).amount,
+      "120.00",
     );
 
     const risk = await seedVariant(c, {
-      amount: "83.51", cost: "10.0000", costCurrency: "USD", minMarginPct: "20",
+      amount: "119.99", cost: "696.0000", costCurrency: "BOB", minMarginPct: "20",
     });
     await rejectsWithCode(
-      resolveUnitPrice({ variantId: risk, session: customer, currency: "BOB", pool: c }),
+      resolveUnitPrice({ variantId: risk, session: customer, currency: "USD", pool: c }),
       PRICE_MARGIN_AT_RISK,
     );
   });
@@ -156,7 +159,7 @@ test("AC-MARGEN-2: el piso de costo sigue ganando como motivo; derived no se mar
   await inTx(t, async (c) => {
     const belowCost = await seedVariant(c, { amount: "89.99", cost: "90.0000", minMarginPct: "50" });
     await rejectsWithCode(
-      resolveUnitPrice({ variantId: belowCost, session: customer, currency: "BOB", pool: c }),
+      resolveUnitPrice({ variantId: belowCost, session: customer, currency: "USD", pool: c }),
       PRICE_BELOW_COST,
     );
 
@@ -164,9 +167,9 @@ test("AC-MARGEN-2: el piso de costo sigue ganando como motivo; derived no se mar
     const derived = await seedVariant(c, {
       slot: "derived", marginPct: "10", cost: "90.0000", minMarginPct: "50",
     });
-    const price = await resolveUnitPrice({ variantId: derived, session: customer, currency: "BOB", pool: c });
+    const price = await resolveUnitPrice({ variantId: derived, session: customer, currency: "USD", pool: c });
     assert.equal(price.priceMode, "derived");
-    assert.equal(price.amount, "99.00"); // 90 × 1.10 redondeado al step 0.50
+    assert.equal(price.amount, "99.00"); // 90 × 1.10 en base USD
   });
 });
 
@@ -174,7 +177,7 @@ test("AC-MARGEN-2: sin costo conocido no hay margen que evaluar", async (t) => {
   await inTx(t, async (c) => {
     const variantId = await seedVariant(c, { amount: "1.00", cost: null, minMarginPct: "50" });
     assert.equal(
-      (await resolveUnitPrice({ variantId, session: customer, currency: "BOB", pool: c })).amount,
+      (await resolveUnitPrice({ variantId, session: customer, currency: "USD", pool: c })).amount,
       "1.00",
     );
   });

@@ -21,13 +21,16 @@ import type {
  */
 
 /** Forma de un monto BOB serializado; el rango lo decide el CHECK de Antifraude. */
-const moneyBob = z.string().trim().regex(/^\d{1,12}(\.\d{1,2})?$/, "monto BOB");
+const moneyAmount = z.string().trim().regex(/^\d{1,12}(\.\d{1,2})?$/, "monto");
+const moneyUsd = moneyAmount;
 
 export const fraudSettingsPatchSchema = z
   .strictObject({
     enabled: z.boolean(),
-    highValueThresholdBob: moneyBob.nullable(),
-    manualReviewThresholdBob: moneyBob.nullable(),
+    highValueThresholdUsd: moneyUsd.nullable(),
+    manualReviewThresholdUsd: moneyUsd.nullable(),
+    highValueThresholdBob: moneyAmount.nullable(),
+    manualReviewThresholdBob: moneyAmount.nullable(),
     delayMinutes: z.number().int(),
     scoreDelayAt: z.number().int(),
     scoreHoldAt: z.number().int(),

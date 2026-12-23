@@ -275,11 +275,10 @@ test("variantes: slots camelCase, costo y lectura de proveedor", { skip: !availa
       `INSERT INTO product_variants
          (id, product_id, name, fulfillment_type, price_mode, list_price, is_enabled, position,
           cost_amount, cost_currency,
-          price_client_bob_mode, price_client_bob_amount,
           price_client_usd_mode, price_client_usd_margin_pct,
-          price_reseller_bob_mode, price_reseller_bob_amount)
+          price_reseller_usd_mode, price_reseller_usd_amount)
        VALUES ($1, $2, 'Manual', 'own_stock', 'fixed', '10.00', true, 1,
-               '5.5000', 'USD', 'manual', '12.50', 'derived', '30.0000', 'manual', '9.90')`,
+               '5.5000', 'USD', 'derived', '30.0000', 'manual', '9.90')`,
       [manualId, productId],
     );
     const providerVariantId = randomUUID();
@@ -304,10 +303,9 @@ test("variantes: slots camelCase, costo y lectura de proveedor", { skip: !availa
     const manual = byId.get(manualId);
     assert.ok(manual);
     assert.equal(manual.isProvider, false);
-    assert.deepEqual(manual.slots.clientBob, { mode: "manual", amount: "12.50" });
     assert.deepEqual(manual.slots.clientUsd, { mode: "derived", marginPct: "30.0000" });
-    assert.deepEqual(manual.slots.resellerBob, { mode: "manual", amount: "9.90" });
-    assert.equal(manual.slots.resellerUsd, null);
+    assert.deepEqual(manual.slots.resellerUsd, { mode: "manual", amount: "9.90" });
+    assert.equal("clientBob" in manual.slots, false);
     assert.equal(manual.costAmount, "5.5000");
     assert.equal(manual.costCurrency, "USD");
     assert.equal(manual.stockQuantity, null);
@@ -405,9 +403,7 @@ test(
       position: 4,
       isEnabled: false,
       slots: {
-        clientBob: { mode: "manual", amount: "12.50" },
         clientUsd: { mode: "derived", marginPct: "6.00" },
-        resellerBob: { mode: "manual", amount: "10.00" },
         resellerUsd: { mode: "derived", marginPct: "4.00" },
       },
       inputSchema: [{ key: "player_id", label: "Player ID", required: true, type: "text" }],
@@ -423,9 +419,7 @@ test(
     assert.equal(vemper.name, "Vemper admin name");
     assert.equal(vemper.position, 4);
     assert.equal(vemper.isEnabled, false);
-    assert.deepEqual(vemper.slots.clientBob, { mode: "manual", amount: "12.50" });
     assert.deepEqual(vemper.slots.clientUsd, { mode: "derived", marginPct: "6.0000" });
-    assert.deepEqual(vemper.slots.resellerBob, { mode: "manual", amount: "10.00" });
     assert.deepEqual(vemper.slots.resellerUsd, { mode: "derived", marginPct: "4.0000" });
     assert.deepEqual(vemper.inputSchema, [
       { key: "player_id", label: "Player ID", required: true, type: "text" },

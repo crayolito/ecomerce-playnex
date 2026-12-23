@@ -4,6 +4,8 @@ import type { FraudSettingsSnapshot } from "../domain/types";
 
 type SettingsRow = {
   enabled: boolean;
+  high_value_threshold_usd: string | null;
+  manual_review_threshold_usd: string | null;
   high_value_threshold_bob: string | null;
   manual_review_threshold_bob: string | null;
   delay_minutes: number;
@@ -33,6 +35,8 @@ type SettingsRow = {
 export function rowToSnapshot(row: SettingsRow): FraudSettingsSnapshot {
   return {
     enabled: row.enabled,
+    highValueThresholdUsd: row.high_value_threshold_usd,
+    manualReviewThresholdUsd: row.manual_review_threshold_usd,
     highValueThresholdBob: row.high_value_threshold_bob,
     manualReviewThresholdBob: row.manual_review_threshold_bob,
     delayMinutes: row.delay_minutes,
@@ -68,6 +72,8 @@ export async function loadFraudSettings(
 ): Promise<FraudSettingsSnapshot | null> {
   const result = await db.query<SettingsRow>(
     `SELECT enabled,
+            high_value_threshold_usd::text AS high_value_threshold_usd,
+            manual_review_threshold_usd::text AS manual_review_threshold_usd,
             high_value_threshold_bob::text AS high_value_threshold_bob,
             manual_review_threshold_bob::text AS manual_review_threshold_bob,
             delay_minutes, score_delay_at, score_hold_at,

@@ -33,6 +33,14 @@ const CLOUDINARY_ENV = {
   CLOUDINARY_API_SECRET: "cloud-secret",
 };
 
+// S1: fixed_qr exige credenciales SAPI completas (fail-closed).
+const SAPI_ENV = {
+  BINANCE_SAPI_API_KEY: "sapi-key",
+  BINANCE_SAPI_API_SECRET: "sapi-secret",
+};
+
+const FIXED_QR_ENV = { ...CLOUDINARY_ENV, ...SAPI_ENV };
+
 async function withEnvAsync<T>(
   vars: Record<string, string | undefined>,
   fn: () => Promise<T>,
@@ -227,7 +235,7 @@ test("U7: startOrderPayment fixed_qr guarda snapshot y payment view expone fixed
     const { orderId, token } = await seedOrder(c);
 
     try {
-      await withEnvAsync(CLOUDINARY_ENV, async () => {
+      await withEnvAsync(FIXED_QR_ENV, async () => {
         const payment = await startOrderPayment(
           { pool: savepointPool(c) },
           { token, methodCode: "binance_pay", correlationId: randomUUID() },
@@ -286,7 +294,7 @@ test("U7: nueva carga toma la versión vigente (v2) y el pago viejo conserva su 
     const firstOrder = await seedOrder(c);
 
     try {
-      await withEnvAsync(CLOUDINARY_ENV, async () => {
+      await withEnvAsync(FIXED_QR_ENV, async () => {
         const firstPayment = await startOrderPayment(
           { pool: savepointPool(c) },
           { token: firstOrder.token, methodCode: "binance_pay", correlationId: randomUUID() },
@@ -301,7 +309,7 @@ test("U7: nueva carga toma la versión vigente (v2) y el pago viejo conserva su 
         await seedQrVersion(c, { version: 2, status: "published" });
         invalidatePublishedPaymentQr("binance_pay");
 
-        const availability = await resolveBinancePayCheckoutAvailability(c, CLOUDINARY_ENV);
+        const availability = await resolveBinancePayCheckoutAvailability(c, FIXED_QR_ENV);
         assert.equal(availability.fixedQr?.version, 2);
 
         const secondOrder = await seedOrder(c);
@@ -332,7 +340,7 @@ test("U7: nueva carga toma la versión vigente (v2) y el pago viejo conserva su 
   });
 });
 
-test("U7: binance fixed_qr sigue disponible sin credenciales API si hay QR + Cloudinary", async (t) => {
+test("U7: binance fixed_qr sigue disponible sin credenciales merchant API si hay QR + Cloudinary + SAPI", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -346,12 +354,44 @@ test("U7: binance fixed_qr sigue disponible sin credenciales API si hay QR + Clo
     await seedQrVersion(c, { version: 1, status: "published" });
     try {
       const availability = await withEnvAsync(
-        { ...CLOUDINARY_ENV, PLAYNEX_DATA_KEYRING: undefined },
-        () => resolveBinancePayCheckoutAvailability(c, CLOUDINARY_ENV),
+        { ...FIXED_QR_ENV, PLAYNEX_DATA_KEYRING: undefined },
+        () => resolveBinancePayCheckoutAvailability(c, FIXED_QR_ENV),
       );
       assert.equal(availability.mode, "fixed_qr");
       assert.equal(availability.available, true);
       assert.equal(availability.resolvedCredentials, null);
+    } finally {
+      clearPublishedPaymentQrCache();
+    }
+  });
+});
+
+test("S1: binance fixed_qr queda no disponible sin credenciales SAPI (fail-closed)", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  clearPublishedPaymentQrCache();
+  await withTestTransaction(await testPool(), async (c) => {
+    await c.query(
+      `UPDATE payment_qr_versions SET status = 'archived', archived_at = now() WHERE method_code = 'binance_pay' AND status = 'published'`,
+    );
+    await seedQrVersion(c, { version: 1, status: "published" });
+    try {
+      const availability = await withEnvAsync(
+        {
+          ...CLOUDINARY_ENV,
+          BINANCE_SAPI_API_KEY: undefined,
+          BINANCE_SAPI_API_SECRET: undefined,
+        },
+        () =>
+          resolveBinancePayCheckoutAvailability(c, {
+            ...CLOUDINARY_ENV,
+          }),
+      );
+      assert.equal(availability.mode, "fixed_qr");
+      assert.equal(availability.available, false);
+      assert.equal(availability.fixedQr?.version, 1);
     } finally {
       clearPublishedPaymentQrCache();
     }

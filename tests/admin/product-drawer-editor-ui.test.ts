@@ -241,7 +241,7 @@ test("S3: orden por arrastre HTML5 + teclado persistido con reorderVariantsActio
 test("S3: formulario de variante limpio (Costo USD, margen con precio en vivo, sin campos del comprador)", () => {
   assert.match(VARIANTS, /Costo \(USD\)/);
   assert.match(VARIANTS, /Costo en dólares/);
-  assert.match(VARIANTS, /previewDerivedPrice/);
+  assert.match(VARIANTS, /previewSlotPrice/);
   assert.match(VARIANTS, /formatPreviewMoney/);
   assert.match(VARIANTS, /Falta tasa USD→BOB/);
   assert.match(VARIANTS, /Margen inválido/);
@@ -258,7 +258,7 @@ test("S3: formulario de variante limpio (Costo USD, margen con precio en vivo, s
   assert.match(VARIANTS, /isSingleAutomatic/);
 });
 
-test("S3 helper previewDerivedPrice: USD half-up, BOB ceil al step, faltantes y formato", () => {
+test("S3 helper previewDerivedPrice: USD half-up, vista Bs half-up con tasa vigente, faltantes y formato", () => {
   assert.deepEqual(
     previewDerivedPrice({ costUsd: "10", marginPct: "20", currency: "USD" }),
     { ok: true, amount: "12.00" },
@@ -269,11 +269,11 @@ test("S3 helper previewDerivedPrice: USD half-up, BOB ceil al step, faltantes y 
   );
   assert.deepEqual(
     previewDerivedPrice({ costUsd: "10", marginPct: "10", currency: "BOB", usdToBobRate: "6.96", roundingStep: "0.5" }),
-    { ok: true, amount: "77.00" },
+    { ok: true, amount: "76.56" },
   );
   assert.deepEqual(
     previewDerivedPrice({ costUsd: "10", marginPct: "0", currency: "BOB", usdToBobRate: "6.96", roundingStep: "1" }),
-    { ok: true, amount: "70.00" },
+    { ok: true, amount: "69.60" },
   );
   assert.deepEqual(
     previewDerivedPrice({ costUsd: "", marginPct: "10", currency: "USD" }),
@@ -297,8 +297,8 @@ test("S2/S3: payload de variante admin con costo USD, slots y stock numérico", 
   draft.isEnabled = true;
   draft.costAmount = " 10.50 ";
   draft.stockQuantity = " 3 ";
-  draft.slots.clientBob = { mode: "derived", amount: "", marginPct: " 25 " };
-  draft.slots.clientUsd = { mode: "manual", amount: " 15.00 ", marginPct: "" };
+  draft.slots.clientUsd = { mode: "derived", amount: "", marginPct: " 25 " };
+  draft.slots.resellerUsd = { mode: "manual", amount: " 15.00 ", marginPct: "" };
   const built = buildVariantPayload(draft, { withStockQuantity: true });
   assert.equal(built.ok, true);
   if (!built.ok) return;
@@ -308,8 +308,8 @@ test("S2/S3: payload de variante admin con costo USD, slots y stock numérico", 
   assert.equal(built.payload.costCurrency, "USD");
   assert.equal(built.payload.stockQuantity, 3);
   assert.deepEqual(built.payload.slots, {
-    clientBob: { mode: "derived", marginPct: "25" },
-    clientUsd: { mode: "manual", amount: "15.00" },
+    clientUsd: { mode: "derived", marginPct: "25" },
+    resellerUsd: { mode: "manual", amount: "15.00" },
   });
 
   const noStock = buildVariantPayload({ ...draft, stockQuantity: "" }, { withStockQuantity: true });

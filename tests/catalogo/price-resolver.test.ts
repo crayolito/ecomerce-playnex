@@ -268,52 +268,58 @@ async function setStep(c: PoolClient, step: string): Promise<void> {
   await c.query(`UPDATE store_settings SET price_rounding_step = $1`, [step]);
 }
 
-test("manual: client vs reseller devuelven montos distintos; guest ≡ customer ≡ admin", async (t) => {
+test("manual: client vs reseller devuelven montos distintos en USD; guest ≡ customer ≡ admin", async (t) => {
   await inTx(t, async (c) => {
     const variantId = await seedVariant(c, {
-      slots: { price_client_bob_amount: "100.00", price_reseller_bob_amount: "80.00" },
+      slots: { price_client_usd_amount: "100.00", price_reseller_usd_amount: "80.00" },
     });
-    const guest = await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c });
-    const asCustomer = await resolveUnitPrice({ variantId, session: customer, currency: "BOB", pool: c });
-    const asAdmin = await resolveUnitPrice({ variantId, session: admin, currency: "BOB", pool: c });
-    const asReseller = await resolveUnitPrice({ variantId, session: reseller, currency: "BOB", pool: c });
+    const guest = await resolveUnitPrice({ variantId, session: null, currency: "USD", pool: c });
+    const asCustomer = await resolveUnitPrice({ variantId, session: customer, currency: "USD", pool: c });
+    const asAdmin = await resolveUnitPrice({ variantId, session: admin, currency: "USD", pool: c });
+    const asReseller = await resolveUnitPrice({ variantId, session: reseller, currency: "USD", pool: c });
 
     assert.deepEqual(guest, {
-      variantId, amount: "100.00", currency: "BOB", roleAudience: "client", priceMode: "manual", fxRateUsed: null,
+      variantId, amount: "100.00", currency: "USD", roleAudience: "client", priceMode: "manual", fxRateUsed: null,
     });
     assert.deepEqual(asCustomer, guest);
     assert.deepEqual(asAdmin, guest);
     assert.deepEqual(asReseller, {
-      variantId, amount: "80.00", currency: "BOB", roleAudience: "reseller", priceMode: "manual", fxRateUsed: null,
+      variantId, amount: "80.00", currency: "USD", roleAudience: "reseller", priceMode: "manual", fxRateUsed: null,
     });
     assert.notEqual(guest.amount, asReseller.amount);
   });
 });
 
-test("manual: BOB y USD usan columnas distintas; misma lectura dos veces → mismo amount", async (t) => {
+test("manual: USD es la base y la vista BOB se calcula con la tasa vigente; misma lectura dos veces → mismo amount", async (t) => {
   await inTx(t, async (c) => {
+    await addRate(c, "6.960000", "2999-01-01T00:00:00Z");
     const variantId = await seedVariant(c, {
       slots: {
-        price_client_bob_amount: "100.00", price_client_usd_amount: "14.50",
-        price_reseller_bob_amount: "80.00", price_reseller_usd_amount: "11.25",
+        price_client_usd_amount: "14.50",
+        price_reseller_usd_amount: "11.25",
       },
     });
     const clientBob = await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c });
     const clientUsd = await resolveUnitPrice({ variantId, session: null, currency: "USD", pool: c });
     const resellerUsd = await resolveUnitPrice({ variantId, session: reseller, currency: "USD", pool: c });
-    assert.equal(clientBob.amount, "100.00");
-    assert.equal(clientBob.currency, "BOB");
+    const resellerBob = await resolveUnitPrice({ variantId, session: reseller, currency: "BOB", pool: c });
     assert.equal(clientUsd.amount, "14.50");
     assert.equal(clientUsd.currency, "USD");
+    assert.equal(clientUsd.fxRateUsed, null);
+    // Vista Bs derivada del base USD: 14.50 × 6.96 = 100.92.
+    assert.equal(clientBob.amount, "100.92");
+    assert.equal(clientBob.currency, "BOB");
+    assert.equal(clientBob.fxRateUsed, "6.960000");
     assert.equal(resellerUsd.amount, "11.25");
+    assert.equal(resellerBob.amount, "78.30");
     assert.deepEqual(await resolveUnitPrice({ variantId, session: null, currency: "USD", pool: c }), clientUsd);
   });
 });
 
-test("manual sin costo no consulta exchange_rates", async (t) => {
+test("manual sin costo en USD no consulta exchange_rates", async (t) => {
   await inTx(t, async (c) => {
     const variantId = await seedVariant(c, {
-      slots: { price_client_bob_amount: "50.00" },
+      slots: { price_client_usd_amount: "50.00" },
     });
     let fxQueries = 0;
     const wrapped = {
@@ -326,7 +332,7 @@ test("manual sin costo no consulta exchange_rates", async (t) => {
     const price = await resolveUnitPrice({
       variantId,
       session: null,
-      currency: "BOB",
+      currency: "USD",
       pool: wrapped as unknown as Pool,
     });
     assert.equal(price.amount, "50.00");
@@ -335,7 +341,7 @@ test("manual sin costo no consulta exchange_rates", async (t) => {
   });
 });
 
-test("manual: monto NULL → VARIANT_PRICE_INCOMPLETE (USD sin backfill)", async (t) => {
+test("manual: monto USD NULL → VARIANT_PRICE_INCOMPLETE (sin usar BOB legado ni backfill)", async (t) => {
   await inTx(t, async (c) => {
     const variantId = await seedVariant(c, { slots: { price_client_bob_amount: "100.00" } });
     await rejectsWithCode(
@@ -350,19 +356,19 @@ test("derived: cost USD + último rate; insertar rate nuevo cambia la SIGUIENTE 
     await setStep(c, "0.50");
     const variantId = await seedVariant(c, {
       cost: { amount: "10.0000", currency: "USD" },
-      slots: { price_client_bob_mode: "derived", price_client_bob_margin_pct: "20" },
+      slots: { price_client_usd_mode: "derived", price_client_usd_margin_pct: "20" },
     });
     const r1 = await addRate(c, "6.960000", "2999-01-01T00:00:00Z");
 
     const first = await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c });
     assert.deepEqual(first, {
-      variantId, amount: "84.00", currency: "BOB", roleAudience: "client", priceMode: "derived", fxRateUsed: "6.960000",
-    }); // 10 × 6.96 × 1.20 = 83.52 → 84.00
+      variantId, amount: "83.52", currency: "BOB", roleAudience: "client", priceMode: "derived", fxRateUsed: "6.960000",
+    }); // base USD 12.00 × 6.96 = 83.52
     assert.deepEqual(await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c }), first);
 
     await addRate(c, "8.000000", "2999-01-02T00:00:00Z");
     const second = await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c });
-    assert.equal(second.amount, "96.00"); // 10 × 8 × 1.20
+    assert.equal(second.amount, "96.00"); // 12.00 USD × 8.00
     assert.equal(second.fxRateUsed, "8.000000");
 
     const old = await c.query<{ rate: string }>(`SELECT rate::text AS rate FROM exchange_rates WHERE id = $1`, [r1]);
@@ -415,17 +421,17 @@ test("derived USD: half-up hacia abajo por debajo del costo falla cerrado (D8/AC
   });
 });
 
-test("derived: misma moneda que el costo no necesita tasa y fxRateUsed es null", async (t) => {
+test("derived: costo y venta en USD no necesitan tasa y fxRateUsed es null", async (t) => {
   await inTx(t, async (c) => {
     await setStep(c, "0.50");
     // Tasa publicada a propósito: si needsFx se fuerza a true, fxRateUsed dejaría de ser null.
     await clearRates(c);
     await addRate(c, "6.960000", "2026-01-01T00:00:00Z");
     const variantId = await seedVariant(c, {
-      cost: { amount: "100.0000", currency: "BOB" },
-      slots: { price_reseller_bob_mode: "derived", price_reseller_bob_margin_pct: "12.5" },
+      cost: { amount: "100.0000", currency: "USD" },
+      slots: { price_reseller_usd_mode: "derived", price_reseller_usd_margin_pct: "12.5" },
     });
-    const price = await resolveUnitPrice({ variantId, session: reseller, currency: "BOB", pool: c });
+    const price = await resolveUnitPrice({ variantId, session: reseller, currency: "USD", pool: c });
     assert.equal(price.amount, "112.50");
     assert.equal(price.fxRateUsed, null);
     assert.equal(price.roleAudience, "reseller");
@@ -436,27 +442,28 @@ test("derived: margen distinto por audiencia; reseller derivado ≠ client", asy
   await inTx(t, async (c) => {
     await setStep(c, "0.50");
     const variantId = await seedVariant(c, {
-      cost: { amount: "100.0000", currency: "BOB" },
+      cost: { amount: "100.0000", currency: "USD" },
       slots: {
-        price_client_bob_mode: "derived", price_client_bob_margin_pct: "30",
-        price_reseller_bob_mode: "derived", price_reseller_bob_margin_pct: "10",
+        price_client_usd_mode: "derived", price_client_usd_margin_pct: "30",
+        price_reseller_usd_mode: "derived", price_reseller_usd_margin_pct: "10",
       },
     });
-    assert.equal((await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c })).amount, "130.00");
-    assert.equal((await resolveUnitPrice({ variantId, session: reseller, currency: "BOB", pool: c })).amount, "110.00");
+    assert.equal((await resolveUnitPrice({ variantId, session: null, currency: "USD", pool: c })).amount, "130.00");
+    assert.equal((await resolveUnitPrice({ variantId, session: reseller, currency: "USD", pool: c })).amount, "110.00");
   });
 });
 
-test("derived: cambiar price_rounding_step afecta la siguiente lectura", async (t) => {
+test("derived: price_rounding_step legado no afecta la vista Bs (regla única half-up)", async (t) => {
   await inTx(t, async (c) => {
+    await addRate(c, "6.960000", "2999-01-01T00:00:00Z");
     const variantId = await seedVariant(c, {
-      cost: { amount: "10.0000", currency: "BOB" },
-      slots: { price_client_bob_mode: "derived", price_client_bob_margin_pct: "5" },
+      cost: { amount: "10.0000", currency: "USD" },
+      slots: { price_client_usd_mode: "derived", price_client_usd_margin_pct: "5" },
     });
     await setStep(c, "0.50");
-    assert.equal((await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c })).amount, "10.50");
+    assert.equal((await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c })).amount, "73.08");
     await setStep(c, "1.00");
-    assert.equal((await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c })).amount, "11.00");
+    assert.equal((await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c })).amount, "73.08");
   });
 });
 
@@ -465,7 +472,7 @@ test("derived sin tasa necesaria → FX_RATE_MISSING; manual con costo en otra m
     await clearRates(c);
     const derivedId = await seedVariant(c, {
       cost: { amount: "10.0000", currency: "USD" },
-      slots: { price_client_bob_mode: "derived", price_client_bob_margin_pct: "20" },
+      slots: { price_client_usd_mode: "derived", price_client_usd_margin_pct: "20" },
     });
     await rejectsWithCode(
       resolveUnitPrice({ variantId: derivedId, session: null, currency: "BOB", pool: c }),
@@ -473,7 +480,7 @@ test("derived sin tasa necesaria → FX_RATE_MISSING; manual con costo en otra m
     );
     const manualId = await seedVariant(c, {
       cost: { amount: "10.0000", currency: "USD" },
-      slots: { price_client_bob_amount: "500.00" },
+      slots: { price_client_usd_amount: "500.00" },
     });
     await rejectsWithCode(
       resolveUnitPrice({ variantId: manualId, session: null, currency: "BOB", pool: c }),
@@ -482,107 +489,104 @@ test("derived sin tasa necesaria → FX_RATE_MISSING; manual con costo en otra m
   });
 });
 
-test("piso de costo: manual bajo el costo convertido → PRICE_BELOW_COST; igual al costo pasa", async (t) => {
+test("piso de costo: manual USD bajo el costo → PRICE_BELOW_COST; igual al costo pasa", async (t) => {
   await inTx(t, async (c) => {
-    await addRate(c, "6.960000", "2999-01-01T00:00:00Z");
     const below = await seedVariant(c, {
       cost: { amount: "10.0000", currency: "USD" },
-      slots: { price_client_bob_amount: "69.59" },
+      slots: { price_client_usd_amount: "9.99" },
     });
     await rejectsWithCode(
-      resolveUnitPrice({ variantId: below, session: null, currency: "BOB", pool: c }),
+      resolveUnitPrice({ variantId: below, session: null, currency: "USD", pool: c }),
       PRICE_BELOW_COST,
     );
     const equal = await seedVariant(c, {
       cost: { amount: "10.0000", currency: "USD" },
-      slots: { price_client_bob_amount: "69.60" },
+      slots: { price_client_usd_amount: "10.00" },
     });
-    const ok = await resolveUnitPrice({ variantId: equal, session: null, currency: "BOB", pool: c });
-    assert.equal(ok.amount, "69.60");
+    const ok = await resolveUnitPrice({ variantId: equal, session: null, currency: "USD", pool: c });
+    assert.equal(ok.amount, "10.00");
     assert.equal(ok.fxRateUsed, null);
   });
 });
 
-test("piso de costo en misma moneda y en el slot reseller", async (t) => {
+test("piso de costo en la moneda base y en el slot reseller", async (t) => {
   await inTx(t, async (c) => {
     const variantId = await seedVariant(c, {
-      cost: { amount: "100.0000", currency: "BOB" },
-      slots: { price_client_bob_amount: "100.00", price_reseller_bob_amount: "99.99" },
+      cost: { amount: "100.0000", currency: "USD" },
+      slots: { price_client_usd_amount: "100.00", price_reseller_usd_amount: "99.99" },
     });
-    assert.equal((await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c })).amount, "100.00");
+    assert.equal((await resolveUnitPrice({ variantId, session: null, currency: "USD", pool: c })).amount, "100.00");
     await rejectsWithCode(
-      resolveUnitPrice({ variantId, session: reseller, currency: "BOB", pool: c }),
+      resolveUnitPrice({ variantId, session: reseller, currency: "USD", pool: c }),
       PRICE_BELOW_COST,
     );
   });
 });
 
-test("invariante: derived = round_up(cost × (1 + m/100), step) y amount decimal parseable", async (t) => {
+test("invariante: USD derived half-up a centavos y vista Bs = half-up(USD × tasa), amount decimal parseable", async (t) => {
   await inTx(t, async (c) => {
     await addRate(c, "6.960000", "2999-01-01T00:00:00Z");
     const cases = [
-      { cost: "10.0000", currency: "USD", margin: "20", step: "0.50", expected: "84.00" },
-      { cost: "3.3300", currency: "USD", margin: "0", step: "0.10", expected: "23.20" }, // 23.1768 → 23.20
-      { cost: "47.3800", currency: "BOB", margin: "0", step: "0.50", expected: "47.50" },
-      { cost: "47.5000", currency: "BOB", margin: "0", step: "0.50", expected: "47.50" },
-      { cost: "9.9900", currency: "BOB", margin: "33.3333", step: "0.25", expected: "13.50" }, // 13.3198… → 13.50
+      { cost: "10.0000", currency: "USD", margin: "20", expectedUsd: "12.00", expectedBob: "83.52" },
+      { cost: "3.3300", currency: "USD", margin: "0", expectedUsd: "3.33", expectedBob: "23.18" }, // 23.1768 → 23.18
+      { cost: "47.3800", currency: "BOB", margin: "0", expectedUsd: "6.81", expectedBob: "47.40" }, // 6.8074 → 6.81
+      { cost: "9.9900", currency: "USD", margin: "33.3333", expectedUsd: "13.32", expectedBob: "92.71" },
     ] as const;
     for (const k of cases) {
-      await setStep(c, k.step);
+      await setStep(c, "0.50");
       const variantId = await seedVariant(c, {
         cost: { amount: k.cost, currency: k.currency },
-        slots: { price_client_bob_mode: "derived", price_client_bob_margin_pct: k.margin },
+        slots: { price_client_usd_mode: "derived", price_client_usd_margin_pct: k.margin },
       });
-      const price = await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c });
-      assert.equal(price.amount, k.expected, JSON.stringify(k));
-      assert.match(price.amount, DECIMAL_RE);
+      const usd = await resolveUnitPrice({ variantId, session: null, currency: "USD", pool: c });
+      assert.equal(usd.amount, k.expectedUsd, JSON.stringify(k));
+      assert.match(usd.amount, DECIMAL_RE);
 
-      // Referencia independiente: ceil(x / step) × step sin pasar por round_up_to_step.
-      const costBob = k.currency === "USD" ? `${k.cost}::numeric * 6.96` : `${k.cost}::numeric`;
-      const ref = await c.query<{ amount: string; raw: string }>(
-        `SELECT (ceil((${costBob} * (1 + $1::numeric / 100)) / $2::numeric) * $2::numeric)::text AS amount,
-                (${costBob} * (1 + $1::numeric / 100))::text AS raw`,
-        [k.margin, k.step],
+      const bob = await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c });
+      assert.equal(bob.amount, k.expectedBob, JSON.stringify(k));
+      assert.match(bob.amount, DECIMAL_RE);
+      const ref = await c.query<{ amount: string }>(
+        `SELECT round($1::numeric * 6.96, 2)::text AS amount`,
+        [k.expectedUsd],
       );
-      assert.equal(price.amount, ref.rows[0].amount, JSON.stringify(k));
-      assert.ok(compareDecimal(price.amount, ref.rows[0].raw) >= 0, "nunca por debajo del bruto");
+      assert.equal(bob.amount, ref.rows[0].amount, JSON.stringify(k));
     }
   });
 });
 
 test("modo inválido (CHECK retirado dentro de la TX) → PRICE_MODE_INVALID; derived incompleto → VARIANT_PRICE_INCOMPLETE", async (t) => {
   await inTx(t, async (c) => {
-    const weird = await seedVariant(c, { slots: { price_client_bob_amount: "10.00" } });
-    await c.query(`ALTER TABLE product_variants DROP CONSTRAINT ck_price_client_bob_mode`);
-    await c.query(`UPDATE product_variants SET price_client_bob_mode = 'weird' WHERE id = $1`, [weird]);
+    const weird = await seedVariant(c, { slots: { price_client_usd_amount: "10.00" } });
+    await c.query(`ALTER TABLE product_variants DROP CONSTRAINT ck_price_client_usd_mode`);
+    await c.query(`UPDATE product_variants SET price_client_usd_mode = 'weird' WHERE id = $1`, [weird]);
     await rejectsWithCode(
-      resolveUnitPrice({ variantId: weird, session: null, currency: "BOB", pool: c }),
+      resolveUnitPrice({ variantId: weird, session: null, currency: "USD", pool: c }),
       PRICE_MODE_INVALID,
     );
 
-    await c.query(`ALTER TABLE product_variants DROP CONSTRAINT ck_price_client_bob_margin`);
+    await c.query(`ALTER TABLE product_variants DROP CONSTRAINT ck_price_client_usd_margin`);
     const negative = await seedVariant(c, {
-      cost: { amount: "10.0000", currency: "BOB" },
-      slots: { price_client_bob_mode: "derived", price_client_bob_margin_pct: "-1" },
+      cost: { amount: "10.0000", currency: "USD" },
+      slots: { price_client_usd_mode: "derived", price_client_usd_margin_pct: "-1" },
     });
     await rejectsWithCode(
-      resolveUnitPrice({ variantId: negative, session: null, currency: "BOB", pool: c }),
+      resolveUnitPrice({ variantId: negative, session: null, currency: "USD", pool: c }),
       PRICE_MODE_INVALID,
     );
 
     const noCost = await seedVariant(c, {
-      slots: { price_client_bob_mode: "derived", price_client_bob_margin_pct: "10" },
+      slots: { price_client_usd_mode: "derived", price_client_usd_margin_pct: "10" },
     });
     await rejectsWithCode(
-      resolveUnitPrice({ variantId: noCost, session: null, currency: "BOB", pool: c }),
+      resolveUnitPrice({ variantId: noCost, session: null, currency: "USD", pool: c }),
       VARIANT_PRICE_INCOMPLETE,
     );
     const noMargin = await seedVariant(c, {
-      cost: { amount: "10.0000", currency: "BOB" },
-      slots: { price_client_bob_mode: "derived" },
+      cost: { amount: "10.0000", currency: "USD" },
+      slots: { price_client_usd_mode: "derived" },
     });
     await rejectsWithCode(
-      resolveUnitPrice({ variantId: noMargin, session: null, currency: "BOB", pool: c }),
+      resolveUnitPrice({ variantId: noMargin, session: null, currency: "USD", pool: c }),
       VARIANT_PRICE_INCOMPLETE,
     );
   });
@@ -590,7 +594,7 @@ test("modo inválido (CHECK retirado dentro de la TX) → PRICE_MODE_INVALID; de
 
 test("variante deshabilitada, borrada, producto oculto o inexistente → VARIANT_NOT_FOUND", async (t) => {
   await inTx(t, async (c) => {
-    const slots = { price_client_bob_amount: "10.00" };
+    const slots = { price_client_usd_amount: "10.00" };
     const ids = [
       await seedVariant(c, { slots, isEnabled: false }),
       await seedVariant(c, { slots, variantDeleted: true }),
@@ -608,11 +612,11 @@ test("el resolver no escribe: ninguna fila cambia tras resolver un derivado", as
     await addRate(c, "6.960000", "2999-01-01T00:00:00Z");
     const variantId = await seedVariant(c, {
       cost: { amount: "10.0000", currency: "USD" },
-      slots: { price_client_bob_mode: "derived", price_client_bob_margin_pct: "20" },
+      slots: { price_client_usd_mode: "derived", price_client_usd_margin_pct: "20" },
     });
     await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c });
     const row = await c.query<{ amount: string | null }>(
-      `SELECT price_client_bob_amount::text AS amount FROM product_variants WHERE id = $1`,
+      `SELECT price_client_usd_amount::text AS amount FROM product_variants WHERE id = $1`,
       [variantId],
     );
     assert.equal(row.rows[0].amount, null);

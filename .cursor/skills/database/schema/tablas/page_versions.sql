@@ -1,6 +1,6 @@
 -- tabla: page_versions
 
--- generado de db/schema.sql (última migración 0048) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0052) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.page_versions (
     id uuid DEFAULT uuidv7() NOT NULL,

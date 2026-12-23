@@ -53,6 +53,9 @@ import {
   validateCheckoutInputData,
 } from "./validate-input-data";
 
+/** S3: todo pedido nuevo se cobra en USD; la moneda de entrada es solo vista. */
+const ORDER_CURRENCY: StoreCurrency = "USD";
+
 export type CreateOrderLineInput = {
   variantId: string;
   quantity: number;
@@ -231,14 +234,14 @@ export async function createOrder(
   });
 
   assertPaymentMethodAllowed({
-    currency: input.currency,
+    currency: ORDER_CURRENCY,
     methodCode: input.methodCode,
     isGuest,
   });
 
   const requestHash = hashIdempotencyRequest({
     lines: input.lines,
-    currency: input.currency,
+    currency: ORDER_CURRENCY,
     methodCode: input.methodCode,
     guestEmail: isGuest ? (input.guestEmail ?? "").trim().toLowerCase() : null,
     userId: input.session?.userId ?? null,
@@ -258,7 +261,7 @@ export async function createOrder(
   // AC-MR-22 (fail-closed): la moneda sin NINGÚN riel habilitado no crea pedido.
   // Antes del freeze FX (AC-MR-11: sin tasa + riel encendido sigue 503) y de la TX.
   assertOrderCurrencyRailEnabled({
-    currency: input.currency,
+    currency: ORDER_CURRENCY,
     rail: await deps.currencyRail.load(deps.pool),
   });
 
@@ -333,10 +336,10 @@ export async function createOrder(
       const price = await prices.resolve({
         variantId: line.variantId,
         session: input.session,
-        currency: input.currency,
+        currency: ORDER_CURRENCY,
         db: client,
       });
-      if (price.currency !== input.currency) {
+      if (price.currency !== ORDER_CURRENCY) {
         throw new BusinessError(VALIDATION_FAILED);
       }
       // El descuento de audiencia se aplica sobre el precio ya resuelto (conserva el piso de costo).
@@ -349,7 +352,7 @@ export async function createOrder(
         costAmount: snap.cost_amount,
         costCurrency: snap.cost_currency,
         fxRateToBob: fxRate,
-        orderCurrency: input.currency,
+        orderCurrency: ORDER_CURRENCY,
       });
       lines.push({
         variantId: line.variantId,
@@ -389,7 +392,7 @@ export async function createOrder(
         isGuest ? (input.guestEmail ?? "").trim().toLowerCase() : null,
         buyerType,
         hash,
-        input.currency,
+        ORDER_CURRENCY,
         total,
         expiresAt.toISOString(),
         input.clientIp ?? null,
@@ -468,7 +471,7 @@ export async function createOrder(
       orderId: order.id,
       publicCode: order.public_code,
       accessToken: plaintext,
-      currency: input.currency,
+      currency: ORDER_CURRENCY,
       total,
       priceAudience,
       fxRateToBob: fxRate,
@@ -513,7 +516,7 @@ export async function createOrder(
       orderId: committed.orderId,
       publicCode: committed.publicCode,
       amount: committed.total,
-      currency: input.currency as StoreCurrency,
+      currency: ORDER_CURRENCY,
       buyerType,
       userId: isGuest ? null : input.session!.userId,
       priceAudience,

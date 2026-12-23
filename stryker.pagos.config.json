@@ -7,6 +7,9 @@
     "src/features/payments/lib/money.ts",
     "src/features/payments/lib/amount-match.ts",
     "src/features/payments/lib/binance-hmac.ts",
+    "src/features/payments/lib/binance-sapi-amount.ts",
+    "src/features/payments/lib/binance-sapi-config.ts",
+    "src/features/payments/lib/binance-sapi-client.ts",
     "src/features/payments/lib/binance-webhook-verify.ts",
     "src/features/payments/lib/refund-policy.ts",
     "src/features/payments/lib/late-payment-policy.ts"

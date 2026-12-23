@@ -157,7 +157,7 @@ test(
 );
 
 test(
-  "AC-M1: matriz rechaza wallet en USD y wallet guest",
+  "AC-M1/T4: matriz permite wallet en USD (amount_bob con fx congelado) y rechaza wallet guest",
   { skip: gated },
   async () => {
     const pool = await testPool();
@@ -170,16 +170,38 @@ test(
         fx: "6.960000",
         userId,
       });
+      const payment = await createPayment(c, {
+        orderId: usd.orderId,
+        methodCode: "wallet",
+        quotedAmount: "5.00",
+        quotedCurrency: "USD",
+        userId,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        correlationId: "corr-matrix-usd",
+      });
+      assert.equal(payment.currency, "USD");
+      assert.equal(payment.methodCode, "wallet");
+      assert.equal(payment.amountExpected, "5.00");
+      assert.equal(payment.amountBob, "34.80");
+      assert.equal(payment.status, "pending");
+
+      // La matriz sigue rechazando un método que no pertenece a la moneda.
+      const usdMismatch = await seedOrder(c, {
+        currency: "USD",
+        total: "5.00",
+        fx: "6.960000",
+        userId,
+      });
       await assert.rejects(
         () =>
           createPayment(c, {
-            orderId: usd.orderId,
-            methodCode: "wallet",
+            orderId: usdMismatch.orderId,
+            methodCode: "qr_bob",
             quotedAmount: "5.00",
             quotedCurrency: "USD",
             userId,
             expiresAt: new Date(Date.now() + 60_000).toISOString(),
-            correlationId: "corr-matrix-usd",
+            correlationId: "corr-matrix-mismatch",
           }),
         (e: unknown) =>
           e instanceof BusinessError && e.code === CURRENCY_METHOD_MISMATCH,

@@ -7,6 +7,8 @@
  */
 export type FraudSettingsDTO = {
   enabled: boolean;
+  highValueThresholdUsd: string | null;
+  manualReviewThresholdUsd: string | null;
   highValueThresholdBob: string | null;
   manualReviewThresholdBob: string | null;
   delayMinutes: number;
@@ -33,7 +35,7 @@ export type FraudSettingsDTO = {
   multiAccountWindowHours: number;
 };
 
-/** Allowlist columna a columna (25 editables); ningún otro campo viaja al UPDATE. */
+/** Allowlist columna a columna (27 editables; 2 BOB quedan legado oculto en UI); ningún otro campo viaja al UPDATE. */
 export type FraudSettingsPatch = Partial<FraudSettingsDTO>;
 
 /**

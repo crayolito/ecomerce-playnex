@@ -117,10 +117,13 @@ test("pago: allowlist exacta y display payload de `payments` (AC-SF-13/17)", asy
       "amountExpected",
       "checkoutUrl",
       "currency",
+      "displayAmountExpected",
+      "displayCurrency",
       "displayPayload",
       "expiresAt",
       "fixedQr",
       "methodCode",
+      "noteCode",
       "paymentId",
       "status",
     ]);
@@ -129,6 +132,7 @@ test("pago: allowlist exacta y display payload de `payments` (AC-SF-13/17)", asy
     assert.equal(payment.currency, "BOB");
     assert.ok(payment.displayPayload?.startsWith("QR_BOB|12.50|"));
     assert.equal(payment.fixedQr, null);
+    assert.equal(payment.noteCode, null);
   } finally {
     await client.query("ROLLBACK");
     client.release();
@@ -156,6 +160,8 @@ test("estado completo: orden + pago + ítems del puerto, sin campos internos", a
     assert.deepEqual(Object.keys(state).sort(), ["items", "order", "payment"]);
     assert.deepEqual(Object.keys(state.order).sort(), [
       "currency",
+      "displayCurrency",
+      "displayTotal",
       "expiresAt",
       "publicCode",
       "status",

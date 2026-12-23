@@ -60,10 +60,7 @@ export async function loadOrderCurrencyRail(
   );
   return {
     BOB: methodsOfCurrency("BOB").some((code) => enabled.has(code)),
-    // Matriz USD de un elemento: some ≡ every (mutante equivalente, ver
-    // tests/checkout/create-order-pure.unit.test.ts). El aserto del unit test
-    // ancla la semántica "al menos uno" de D10.
-    // Stryker disable next-line MethodExpression
+    // D10: ≥1 riel habilitado de la matriz de SU moneda (USD: binance_pay o wallet).
     USD: methodsOfCurrency("USD").some((code) => enabled.has(code)),
   };
 }

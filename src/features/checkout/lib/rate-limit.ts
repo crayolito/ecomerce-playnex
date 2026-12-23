@@ -59,6 +59,11 @@ export const CHECKOUT_RL = {
     limit: 60,
     windowMs: 60 * 1000,
   }),
+  binanceSync: (tokenHash: string, ip: string): RateLimitRule => ({
+    key: `checkout:binance-sync:${tokenHash}:${ip}`,
+    limit: 30,
+    windowMs: 60 * 1000,
+  }),
   claimIp: (ip: string): RateLimitRule => ({
     key: `checkout:claim:${ip}`,
     limit: 10,

@@ -3,7 +3,6 @@ import type { Pool, PoolClient } from "pg";
 import {
   ORDER_NOT_FOUND,
   ORDER_NOT_PAYABLE,
-  PAYMENT_METHOD_DISABLED,
   START_PAYMENT_FAILED,
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
@@ -13,6 +12,7 @@ import type { CheckoutMethodCode } from "./method-matrix";
 import { getOrderByAccessToken } from "./order-access";
 import { computeEffectiveOrderStatus } from "./order-effective-status";
 import { startPaymentInTx } from "../../payments/lib/start-payment";
+import { normalizeExpectedAmount } from "../../payments/lib/payment-amount";
 
 /**
  * Start/retry de pago con token de acceso (AC-SF-12, AC-SF-30).
@@ -55,20 +55,25 @@ type PaymentRow = {
   qr_payload: string | null;
   checkout_url: string | null;
   raw_confirmation: unknown;
+  note_code: string | null;
 };
 
 function toPaymentView(row: PaymentRow): PaymentView {
+  const amountExpected = normalizeExpectedAmount(row.amount_expected);
   return {
     paymentId: row.id,
     methodCode: row.method_code,
     status: row.status,
     currency: row.currency,
-    amountExpected: row.amount_expected,
+    amountExpected,
+    displayAmountExpected: amountExpected,
+    displayCurrency: row.currency,
     amountBob: row.amount_bob,
     expiresAt: row.expires_at ? row.expires_at.toISOString() : null,
     displayPayload: row.qr_payload,
     checkoutUrl: row.checkout_url,
     fixedQr: fixedQrViewFromSnapshot(row.raw_confirmation),
+    noteCode: row.note_code,
   };
 }
 
@@ -86,7 +91,8 @@ async function loadLatestPayment(
             expires_at,
             qr_payload,
             checkout_url,
-            raw_confirmation
+            raw_confirmation,
+            note_code
      FROM payments
      WHERE order_id = $1
      ORDER BY created_at DESC, id DESC
@@ -173,11 +179,9 @@ export async function startOrderPayment(
 
     if (!started.ok) {
       // El catch hace ROLLBACK: no queda un pago a medias; la orden sigue `pending_payment`.
-      throw new BusinessError(
-        started.code === PAYMENT_METHOD_DISABLED
-          ? PAYMENT_METHOD_DISABLED
-          : START_PAYMENT_FAILED,
-      );
+      // `startPaymentInTx` ya traduce fallos desconocidos a START_PAYMENT_FAILED;
+      // los códigos de negocio (p. ej. INSUFFICIENT_WALLET) llegan tal cual al cliente.
+      throw new BusinessError(started.code);
     }
 
     const created = await loadLatestPayment(client, order.id);

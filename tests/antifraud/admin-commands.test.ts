@@ -134,11 +134,15 @@ async function holdOrder(
 
 const HOLD_SETTINGS = `UPDATE fraud_settings
   SET enabled = true, high_value_threshold_bob = 500,
-      manual_review_threshold_bob = 2000, score_delay_at = 0, score_hold_at = 20
+      manual_review_threshold_bob = 2000,
+      high_value_threshold_usd = 72, manual_review_threshold_usd = 300,
+      score_delay_at = 0, score_hold_at = 20
   WHERE id = true`;
 
 const validSettings = {
   enabled: true,
+  highValueThresholdUsd: "72.00",
+  manualReviewThresholdUsd: "300.00",
   highValueThresholdBob: "500.00",
   manualReviewThresholdBob: "2000.00",
   delayMinutes: 30,
@@ -179,7 +183,7 @@ test("AC-A1 settings inválidos (habilitar sin umbrales) → FRAUD_SETTINGS_INVA
     const out = await fraudAdminCommands(depsFor(c, "admin")).updateSettings({
       ...validSettings,
       enabled: true,
-      highValueThresholdBob: null,
+      highValueThresholdUsd: null,
     });
     assert.equal(out.ok, false);
     if (out.ok) return;
@@ -280,7 +284,8 @@ test("AC-A2 approve sobre pedido normal → FRAUD_NOT_IN_HOLD", async (t) => {
     await seedAdmin(c);
     await c.query(
       `UPDATE fraud_settings
-       SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000
+       SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000,
+           high_value_threshold_usd = 72, manual_review_threshold_usd = 300
        WHERE id = true`,
     );
     const { orderId, paymentId } = await seedPaidOrder(c);
@@ -391,6 +396,7 @@ test("AC-A4 cola de revisión lista hold y excluye normales/resueltos", async (t
     await c.query(
       `UPDATE fraud_settings
        SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000,
+           high_value_threshold_usd = 72, manual_review_threshold_usd = 300,
            score_delay_at = 31, score_hold_at = 51
        WHERE id = true`,
     );
@@ -488,5 +494,88 @@ test("AC-B8 listas admin: no-admin, duplicado, entrada ausente y validación", a
     const invalid = await commands.addBlockedIp({ ip: "no-es-ip" });
     assert.equal(invalid.ok, false);
     if (!invalid.ok) assert.equal(invalid.error.code, "VALIDATION_FAILED");
+  });
+});
+
+test("T6: cola de pedidos pagina con cursor server-side, sin duplicar ni filtrar DTO", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await seedAdmin(c);
+    const orderIds: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const seeded = await seedPaidOrder(c, false);
+      orderIds.push(seeded.orderId);
+      await c.query(
+        `INSERT INTO fraud_decisions (
+           order_id, kind, outcome, score, signal_codes, amount_bob,
+           currency, amount_original, fx_rate_to_bob, created_at
+         ) VALUES (
+           $1, 'assessment', 'retencion', 60,
+           ARRAY['NEW_ACCOUNT_OR_EMAIL', 'HIGH_VALUE'], 100,
+           'BOB', 100, 6.960000, $2::timestamptz
+         )`,
+        [seeded.orderId, `1900-01-01T00:0${i}:00.000Z`],
+      );
+    }
+
+    const commands = fraudAdminCommands(depsFor(c, "customer"));
+    const forbidden = await commands.listQueuePage({ limit: 2 });
+    assert.equal(forbidden.ok, false);
+    if (!forbidden.ok) assert.equal(forbidden.error.code, "FORBIDDEN");
+
+    const admin = fraudAdminCommands(depsFor(c, "admin"));
+    const page1 = await admin.listQueuePage({ limit: 2 });
+    assert.equal(page1.ok, true, JSON.stringify(page1));
+    if (!page1.ok) return;
+    assert.deepEqual(
+      page1.data.items.map((row) => row.orderId),
+      [orderIds[0], orderIds[1]],
+    );
+    assert.ok(page1.data.nextCursor);
+    assert.deepEqual(
+      Object.keys(page1.data.items[0]).sort(),
+      [
+        "amountBob",
+        "currency",
+        "decidedAt",
+        "kind",
+        "orderId",
+        "outcome",
+        "publicCode",
+        "score",
+        "signalCodes",
+        "total",
+      ],
+    );
+    assert.ok(!("email" in page1.data.items[0]));
+
+    const page2 = await admin.listQueuePage({
+      limit: 2,
+      cursor: page1.data.nextCursor,
+    });
+    assert.equal(page2.ok, true, JSON.stringify(page2));
+    if (!page2.ok) return;
+    assert.equal(page2.data.items[0]?.orderId, orderIds[2]);
+    assert.ok(
+      !page2.data.items.some(
+        (row) => row.orderId === orderIds[0] || row.orderId === orderIds[1],
+      ),
+    );
+
+    const invalidLimit = await admin.listQueuePage({ limit: 51 });
+    assert.equal(invalidLimit.ok, false);
+    if (!invalidLimit.ok) {
+      assert.equal(invalidLimit.error.code, "VALIDATION_FAILED");
+      assert.ok(invalidLimit.error.fields?.limit);
+    }
+    const invalidCursor = await admin.listQueuePage({ cursor: "bad-cursor" });
+    assert.equal(invalidCursor.ok, false);
+    if (!invalidCursor.ok) {
+      assert.equal(invalidCursor.error.code, "VALIDATION_FAILED");
+      assert.ok(invalidCursor.error.fields?.cursor);
+    }
   });
 });

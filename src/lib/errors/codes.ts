@@ -35,6 +35,11 @@ export const ORDER_NOT_PAYABLE = "ORDER_NOT_PAYABLE";
 export const WALLET_CURRENCY = "WALLET_CURRENCY";
 export const REFUND_ALREADY_DONE = "REFUND_ALREADY_DONE";
 export const INSUFFICIENT_WALLET = "INSUFFICIENT_WALLET";
+// Recarga de billetera con Binance (recarga-billetera-binance S3/S7)
+export const WALLET_TOPUP_INVALID_AMOUNT = "WALLET_TOPUP_INVALID_AMOUNT";
+export const WALLET_TOPUP_DAILY_LIMIT = "WALLET_TOPUP_DAILY_LIMIT";
+export const WALLET_TOPUP_REVIEW_PENDING = "WALLET_TOPUP_REVIEW_PENDING";
+export const WALLET_TOPUP_NOT_FOUND = "WALLET_TOPUP_NOT_FOUND";
 export const FRAUD_SETTINGS_INVALID = "FRAUD_SETTINGS_INVALID";
 export const FRAUD_NOT_IN_HOLD = "FRAUD_NOT_IN_HOLD";
 export const FRAUD_ALREADY_RESOLVED = "FRAUD_ALREADY_RESOLVED";
@@ -201,6 +206,10 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [WALLET_CURRENCY]: 422,
   [REFUND_ALREADY_DONE]: 409,
   [INSUFFICIENT_WALLET]: 409,
+  [WALLET_TOPUP_INVALID_AMOUNT]: 422,
+  [WALLET_TOPUP_DAILY_LIMIT]: 422,
+  [WALLET_TOPUP_REVIEW_PENDING]: 409,
+  [WALLET_TOPUP_NOT_FOUND]: 404,
   [FRAUD_SETTINGS_INVALID]: 422,
   [FRAUD_NOT_IN_HOLD]: 409,
   [FRAUD_ALREADY_RESOLVED]: 409,
@@ -346,9 +355,13 @@ const DEFAULT_TITLES: Record<string, string> = {
   [PAYMENT_METHOD_DISABLED]: "Método de pago no disponible",
   [AMOUNT_MISMATCH]: "El monto no coincide",
   [ORDER_NOT_PAYABLE]: "El pedido no admite pago",
-  [WALLET_CURRENCY]: "Billetera solo en BOB",
+  [WALLET_CURRENCY]: "Billetera no disponible para esta moneda",
   [REFUND_ALREADY_DONE]: "Reembolso ya procesado",
   [INSUFFICIENT_WALLET]: "Saldo insuficiente",
+  [WALLET_TOPUP_INVALID_AMOUNT]: "Monto de recarga inválido",
+  [WALLET_TOPUP_DAILY_LIMIT]: "Límite diario de recarga alcanzado",
+  [WALLET_TOPUP_REVIEW_PENDING]: "Tenés una recarga en revisión",
+  [WALLET_TOPUP_NOT_FOUND]: "Recarga no encontrada",
   [FRAUD_SETTINGS_INVALID]: "Configuración antifraude inválida",
   [FRAUD_NOT_IN_HOLD]: "El pedido no está en revisión",
   [FRAUD_ALREADY_RESOLVED]: "Revisión antifraude ya resuelta",

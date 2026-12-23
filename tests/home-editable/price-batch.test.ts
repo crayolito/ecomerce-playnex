@@ -203,35 +203,33 @@ test("T-09 PG: paridad batch vs resolveUnitPrice y ≤3 queries", async (t) => {
 
     const manualNoCost = await seedVariant(c, {
       slots: {
-        price_client_bob_mode: "manual",
-        price_client_bob_amount: "100.00",
-        price_reseller_bob_mode: "manual",
-        price_reseller_bob_amount: "80.00",
         price_client_usd_mode: "manual",
         price_client_usd_amount: "15.50",
+        price_reseller_usd_mode: "manual",
+        price_reseller_usd_amount: "12.50",
       },
     });
     const manualOkCost = await seedVariant(c, {
-      cost: { amount: "100", currency: "BOB" },
+      cost: { amount: "10", currency: "USD" },
       slots: {
-        price_client_bob_mode: "manual",
-        price_client_bob_amount: "130.00",
-        price_reseller_bob_mode: "manual",
-        price_reseller_bob_amount: "125.00",
+        price_client_usd_mode: "manual",
+        price_client_usd_amount: "15.00",
+        price_reseller_usd_mode: "manual",
+        price_reseller_usd_amount: "13.00",
       },
     });
     const manualAtRisk = await seedVariant(c, {
-      cost: { amount: "100", currency: "BOB" },
+      cost: { amount: "10", currency: "USD" },
       slots: {
-        price_client_bob_mode: "manual",
-        price_client_bob_amount: "115.00",
+        price_client_usd_mode: "manual",
+        price_client_usd_amount: "11.50",
       },
     });
     const manualBelowCost = await seedVariant(c, {
-      cost: { amount: "100", currency: "BOB" },
+      cost: { amount: "10", currency: "USD" },
       slots: {
-        price_client_bob_mode: "manual",
-        price_client_bob_amount: "95.00",
+        price_client_usd_mode: "manual",
+        price_client_usd_amount: "9.50",
       },
     });
     const derivedUsd = await seedVariant(c, {
@@ -244,10 +242,10 @@ test("T-09 PG: paridad batch vs resolveUnitPrice y ≤3 queries", async (t) => {
     const derivedBobFx = await seedVariant(c, {
       cost: { amount: "10", currency: "USD" },
       slots: {
-        price_client_bob_mode: "derived",
-        price_client_bob_margin_pct: "20",
-        price_reseller_bob_mode: "derived",
-        price_reseller_bob_margin_pct: "15",
+        price_client_usd_mode: "derived",
+        price_client_usd_margin_pct: "20",
+        price_reseller_usd_mode: "derived",
+        price_reseller_usd_margin_pct: "15",
       },
     });
     const derivedUsdFx = await seedVariant(c, {
@@ -258,24 +256,24 @@ test("T-09 PG: paridad batch vs resolveUnitPrice y ≤3 queries", async (t) => {
       },
     });
     const incompleteManual = await seedVariant(c, {
-      slots: { price_client_bob_mode: "manual" },
+      slots: { price_client_usd_mode: "manual" },
     });
     const incompleteDerived = await seedVariant(c, {
       cost: { amount: "10", currency: "USD" },
-      slots: { price_client_bob_mode: "derived" },
+      slots: { price_client_usd_mode: "derived" },
     });
     const hiddenProduct = await seedVariant(c, {
       productStatus: "hidden",
       slots: {
-        price_client_bob_mode: "manual",
-        price_client_bob_amount: "20.00",
+        price_client_usd_mode: "manual",
+        price_client_usd_amount: "20.00",
       },
     });
     const deletedVariant = await seedVariant(c, {
       variantDeleted: true,
       slots: {
-        price_client_bob_mode: "manual",
-        price_client_bob_amount: "20.00",
+        price_client_usd_mode: "manual",
+        price_client_usd_amount: "20.00",
       },
     });
 
@@ -370,17 +368,29 @@ test("T-09 PG: paridad batch vs resolveUnitPrice y ≤3 queries", async (t) => {
       variantId: derivedBobFx,
       code: FX_RATE_MISSING,
     });
-    assert.equal(fxBatch[1].ok, true);
+    assert.deepEqual(fxBatch[1], {
+      ok: false,
+      variantId: manualNoCost,
+      code: FX_RATE_MISSING,
+    });
     assertParity(
       fxBatch[0],
       await singleResult(derivedBobFx, customer, "BOB", c),
       "FX_RATE_MISSING",
     );
+    const usdNoFx = await resolveUnitPricesBatch({
+      variantIds: [manualNoCost],
+      session: customer,
+      currency: "USD",
+      db: c,
+    });
+    assert.equal(usdNoFx[0].ok, true);
+    if (usdNoFx[0].ok) assert.equal(usdNoFx[0].price.amount, "15.50");
 
     const codes = await resolveUnitPricesBatch({
       variantIds: [manualAtRisk, manualBelowCost, incompleteManual, hiddenProduct],
       session: customer,
-      currency: "BOB",
+      currency: "USD",
       db: c,
     });
     assert.equal(codes[0].ok, false);

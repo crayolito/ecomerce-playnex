@@ -1,6 +1,6 @@
 -- tabla: wallet_ledger
 
--- generado de db/schema.sql (última migración 0048) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0052) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.wallet_ledger (
     id bigint NOT NULL,
@@ -15,10 +15,11 @@ CREATE TABLE public.wallet_ledger (
     note text,
     created_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_ledger_refs CHECK ((((entry_type <> 'refund_credit'::text) OR (refund_id IS NOT NULL)) AND ((entry_type <> ALL (ARRAY['purchase_debit'::text, 'purchase_reversal'::text])) OR (payment_id IS NOT NULL)) AND ((entry_type <> 'admin_adjustment'::text) OR ((note IS NOT NULL) AND (created_by IS NOT NULL))))),
-    CONSTRAINT ck_ledger_sign CHECK ((((entry_type = ANY (ARRAY['refund_credit'::text, 'purchase_reversal'::text])) AND (amount > (0)::numeric)) OR ((entry_type = 'purchase_debit'::text) AND (amount < (0)::numeric)) OR (entry_type = 'admin_adjustment'::text))),
+    topup_id uuid,
+    CONSTRAINT ck_ledger_refs CHECK ((((entry_type <> 'refund_credit'::text) OR (refund_id IS NOT NULL)) AND ((entry_type <> ALL (ARRAY['purchase_debit'::text, 'purchase_reversal'::text])) OR (payment_id IS NOT NULL)) AND ((entry_type <> 'topup_credit'::text) OR (topup_id IS NOT NULL)) AND ((entry_type <> 'admin_adjustment'::text) OR ((note IS NOT NULL) AND (created_by IS NOT NULL))))),
+    CONSTRAINT ck_ledger_sign CHECK ((((entry_type = ANY (ARRAY['refund_credit'::text, 'purchase_reversal'::text, 'topup_credit'::text])) AND (amount > (0)::numeric)) OR ((entry_type = 'purchase_debit'::text) AND (amount < (0)::numeric)) OR (entry_type = 'admin_adjustment'::text))),
     CONSTRAINT wallet_ledger_amount_check CHECK ((amount <> (0)::numeric)),
-    CONSTRAINT wallet_ledger_entry_type_check CHECK ((entry_type = ANY (ARRAY['refund_credit'::text, 'purchase_debit'::text, 'purchase_reversal'::text, 'admin_adjustment'::text])))
+    CONSTRAINT wallet_ledger_entry_type_check CHECK ((entry_type = ANY (ARRAY['refund_credit'::text, 'purchase_debit'::text, 'purchase_reversal'::text, 'admin_adjustment'::text, 'topup_credit'::text])))
 );
 
 ALTER TABLE ONLY public.wallet_ledger
@@ -30,6 +31,8 @@ ALTER TABLE ONLY public.wallet_ledger
 CREATE INDEX ix_wallet_ledger_user ON public.wallet_ledger USING btree (user_id, id DESC);
 
 CREATE UNIQUE INDEX uq_ledger_one_credit_per_refund ON public.wallet_ledger USING btree (refund_id) WHERE (entry_type = 'refund_credit'::text);
+
+CREATE UNIQUE INDEX uq_ledger_one_credit_per_topup ON public.wallet_ledger USING btree (topup_id) WHERE (entry_type = 'topup_credit'::text);
 
 CREATE UNIQUE INDEX uq_ledger_one_debit_per_payment ON public.wallet_ledger USING btree (payment_id) WHERE (entry_type = 'purchase_debit'::text);
 
@@ -50,6 +53,9 @@ ALTER TABLE ONLY public.wallet_ledger
 
 ALTER TABLE ONLY public.wallet_ledger
     ADD CONSTRAINT wallet_ledger_refund_id_fkey FOREIGN KEY (refund_id) REFERENCES public.refunds(id);
+
+ALTER TABLE ONLY public.wallet_ledger
+    ADD CONSTRAINT wallet_ledger_topup_id_fkey FOREIGN KEY (topup_id) REFERENCES public.wallet_topups(id);
 
 ALTER TABLE ONLY public.wallet_ledger
     ADD CONSTRAINT wallet_ledger_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.wallets(user_id);

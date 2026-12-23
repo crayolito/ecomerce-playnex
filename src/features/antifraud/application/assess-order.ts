@@ -51,7 +51,10 @@ export function assessOrder(
   if (amountBob === null) return { ok: false, code: "CURRENCY_RATE_MISSING" };
   if (settings === null) return { ok: false, code: "SETTINGS_MISSING" };
 
+  const amountUsd = facts.currency === "USD" ? facts.total : null;
   const signals = {
+    currency: facts.currency,
+    amountUsd,
     amountBob,
     paymentMethod: facts.paymentMethod ?? "",
     accountAgeHours: facts.accountAgeHours,
@@ -62,6 +65,13 @@ export function assessOrder(
   };
 
   const score = assessFraudScore(signals, settings);
-  const outcome = decideOutcome({ score: score.score, amountBob, signals, settings });
+  const outcome = decideOutcome({
+    score: score.score,
+    amountBob,
+    currency: facts.currency,
+    amountUsd,
+    signals,
+    settings,
+  });
   return { ok: true, amountBob, score, outcome };
 }

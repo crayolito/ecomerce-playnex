@@ -49,6 +49,8 @@ async function enableDelayBand(c: PoolClient): Promise<void> {
      SET enabled = true,
          high_value_threshold_bob = 500,
          manual_review_threshold_bob = 2000,
+         high_value_threshold_usd = 72,
+         manual_review_threshold_usd = 300,
          score_delay_at = 0,
          score_hold_at = 51
      WHERE id = true`,
@@ -118,7 +120,8 @@ test("AC-G3 evaluación normal no libera por demora", async (t) => {
   await withTestTransaction(await testPool(), async (c) => {
     await c.query(
       `UPDATE fraud_settings
-       SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000
+       SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000,
+           high_value_threshold_usd = 72, manual_review_threshold_usd = 300
        WHERE id = true`,
     );
     const orderId = await seedPaidOrder(c);

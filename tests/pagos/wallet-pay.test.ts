@@ -1,5 +1,6 @@
 /**
- * U2 — wallet BOB: TX paid+debit+job; rechazo USD/guest; carrera doble gasto.
+ * U2/T4 — wallet BOB y USD: TX paid+debit+job, conversión Bs con fx congelado,
+ * saldo insuficiente sin escrituras, guest/deshabilitada y carrera doble gasto.
  */
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -13,15 +14,16 @@ import {
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
 import {
-  FORBIDDEN,
   INSUFFICIENT_WALLET,
-  WALLET_CURRENCY,
+  ORDER_NOT_FOUND,
+  PAYMENT_METHOD_DISABLED,
   WALLET_NOT_FOR_GUEST,
 } from "../../src/lib/errors/codes.ts";
 import { BusinessError } from "../../src/lib/errors/problem.ts";
 import { payWithWallet } from "../../src/features/payments/lib/confirm-payment.ts";
 import { createPayment } from "../../src/features/payments/lib/create-payment.ts";
 import { confirmPayment } from "../../src/features/payments/lib/confirm-payment.ts";
+import { startPaymentInTx } from "../../src/features/payments/lib/start-payment.ts";
 
 let sharedPool: Pool | null = null;
 
@@ -150,35 +152,94 @@ test(
 );
 
 test(
-  "wallet rechaza USD y guest",
+  "wallet USD: saldo justo, debita amount_bob con fx congelado y confirma pedido",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      await enableWallet(c);
+      const userId = await seedUser(c, "34.80");
+      const orderId = await seedOrder(c, {
+        currency: "USD",
+        total: "5.00",
+        userId,
+      });
+      const result = await payWithWallet(c, {
+        orderId,
+        userId,
+        quotedAmount: "5.00",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        correlationId: "corr-wallet-usd-ok",
+      });
+      assert.equal(result.alreadyConfirmed, false);
+
+      const payment = await c.query<{
+        method_code: string;
+        status: string;
+        currency: string;
+        amount_expected: string;
+        amount_bob: string;
+      }>(
+        `SELECT method_code, status, currency,
+                amount_expected::text AS amount_expected,
+                amount_bob::text AS amount_bob
+         FROM payments WHERE id = $1`,
+        [result.paymentId],
+      );
+      assert.deepEqual(payment.rows[0], {
+        method_code: "wallet",
+        status: "confirmed",
+        currency: "USD",
+        amount_expected: "5.00000000",
+        amount_bob: "34.80",
+      });
+
+      const order = await c.query<{ status: string }>(
+        `SELECT status FROM orders WHERE id = $1`,
+        [orderId],
+      );
+      assert.equal(order.rows[0].status, "paid");
+
+      const wallet = await c.query<{ balance: string }>(
+        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        [userId],
+      );
+      assert.equal(wallet.rows[0].balance, "0.00");
+
+      const ledger = await c.query<{
+        entry_type: string;
+        amount: string;
+        order_id: string;
+      }>(
+        `SELECT entry_type, amount::text AS amount, order_id
+         FROM wallet_ledger WHERE payment_id = $1`,
+        [result.paymentId],
+      );
+      assert.equal(ledger.rows.length, 1);
+      assert.equal(ledger.rows[0].entry_type, "purchase_debit");
+      assert.equal(ledger.rows[0].amount, "-34.80");
+      assert.equal(ledger.rows[0].order_id, orderId);
+
+      const job = await c.query(
+        `SELECT 1 FROM jobs WHERE dedup_key = $1`,
+        [`order.paid:${orderId}`],
+      );
+      assert.equal(job.rowCount, 1);
+    });
+  },
+);
+
+test(
+  "wallet: guest rechazado y wallet deshabilitada sin escrituras",
   { skip: gated },
   async () => {
     const pool = await testPool();
     await withTestTransaction(pool, async (c) => {
       await enableWallet(c);
       const userId = await seedUser(c, "100.00");
-      const usdOrder = await seedOrder(c, {
-        currency: "USD",
-        total: "5.00",
-        userId,
-      });
-      // createPayment matriz primero
-      await assert.rejects(
-        () =>
-          createPayment(c, {
-            orderId: usdOrder,
-            methodCode: "wallet",
-            quotedAmount: "5.00",
-            quotedCurrency: "USD",
-            userId,
-            expiresAt: new Date(Date.now() + 60_000).toISOString(),
-            correlationId: "corr-usd",
-          }),
-        (e: unknown) => e instanceof BusinessError,
-      );
 
       const guestOrder = await seedOrder(c, {
-        currency: "BOB",
+        currency: "USD",
         total: "5.00",
         userId: null,
       });
@@ -188,7 +249,7 @@ test(
             orderId: guestOrder,
             methodCode: "wallet",
             quotedAmount: "5.00",
-            quotedCurrency: "BOB",
+            quotedCurrency: "USD",
             userId: null,
             expiresAt: new Date(Date.now() + 60_000).toISOString(),
             correlationId: "corr-guest",
@@ -196,11 +257,170 @@ test(
         (e: unknown) =>
           e instanceof BusinessError && e.code === WALLET_NOT_FOR_GUEST,
       );
+      const startedGuest = await startPaymentInTx(c, {
+        orderId: guestOrder,
+        publicCode: "ORD-GUEST",
+        amount: "5.00",
+        currency: "USD",
+        buyerType: "guest",
+        userId: null,
+        priceAudience: "client",
+        fxRateToBob: "6.960000",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        methodCode: "wallet",
+        correlationId: "corr-start-guest",
+      });
+      assert.deepEqual(startedGuest, {
+        ok: false,
+        code: WALLET_NOT_FOR_GUEST,
+        retryable: false,
+      });
 
-      // confirm path: payment wallet sobre pedido USD (si se forzara)
-      void FORBIDDEN;
-      void WALLET_CURRENCY;
-      void INSUFFICIENT_WALLET;
+      await c.query(
+        `UPDATE payment_methods SET is_enabled = false WHERE code = 'wallet'`,
+      );
+      const orderId = await seedOrder(c, {
+        currency: "USD",
+        total: "5.00",
+        userId,
+      });
+      await assert.rejects(
+        () =>
+          payWithWallet(c, {
+            orderId,
+            userId,
+            quotedAmount: "5.00",
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            correlationId: "corr-wallet-disabled",
+          }),
+        (e: unknown) =>
+          e instanceof BusinessError && e.code === PAYMENT_METHOD_DISABLED,
+      );
+      const counts = await c.query<{
+        payments: number;
+        ledger: number;
+        paid_jobs: number;
+        order_status: string;
+      }>(
+        `SELECT
+           (SELECT count(*)::int FROM payments WHERE order_id = $1) AS payments,
+           (SELECT count(*)::int FROM wallet_ledger WHERE order_id = $1) AS ledger,
+           (SELECT count(*)::int FROM jobs WHERE dedup_key = $2) AS paid_jobs,
+           (SELECT status FROM orders WHERE id = $1) AS order_status`,
+        [orderId, `order.paid:${orderId}`],
+      );
+      assert.deepEqual(counts.rows[0], {
+        payments: 0,
+        ledger: 0,
+        paid_jobs: 0,
+        order_status: "pending_payment",
+      });
+      const wallet = await c.query<{ balance: string }>(
+        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        [userId],
+      );
+      assert.equal(wallet.rows[0].balance, "100.00");
+    });
+  },
+);
+
+test(
+  "wallet insuficiente (USD y BOB): INSUFFICIENT_WALLET sin escrituras y TX usable",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      await enableWallet(c);
+      const userId = await seedUser(c, "34.79");
+      const usdOrder = await seedOrder(c, {
+        currency: "USD",
+        total: "5.00",
+        userId,
+      });
+      await assert.rejects(
+        () =>
+          payWithWallet(c, {
+            orderId: usdOrder,
+            userId,
+            quotedAmount: "5.00",
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            correlationId: "corr-ins-usd",
+          }),
+        (e: unknown) =>
+          e instanceof BusinessError && e.code === INSUFFICIENT_WALLET,
+      );
+      // La TX del caller debe seguir usable tras el ROLLBACK TO SAVEPOINT.
+      const ping = await c.query<{ ok: number }>(`SELECT 1 AS ok`);
+      assert.equal(ping.rows[0].ok, 1);
+
+      const bobOrder = await seedOrder(c, {
+        currency: "BOB",
+        total: "34.80",
+        userId,
+      });
+      await assert.rejects(
+        () =>
+          payWithWallet(c, {
+            orderId: bobOrder,
+            userId,
+            quotedAmount: "34.80",
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            correlationId: "corr-ins-bob",
+          }),
+        (e: unknown) =>
+          e instanceof BusinessError && e.code === INSUFFICIENT_WALLET,
+      );
+
+      for (const orderId of [usdOrder, bobOrder]) {
+        const counts = await c.query<{
+          payments: number;
+          ledger: number;
+          paid_jobs: number;
+          order_status: string;
+        }>(
+          `SELECT
+             (SELECT count(*)::int FROM payments WHERE order_id = $1) AS payments,
+             (SELECT count(*)::int FROM wallet_ledger WHERE order_id = $1) AS ledger,
+             (SELECT count(*)::int FROM jobs WHERE dedup_key = $2) AS paid_jobs,
+             (SELECT status FROM orders WHERE id = $1) AS order_status`,
+          [orderId, `order.paid:${orderId}`],
+        );
+        assert.deepEqual(counts.rows[0], {
+          payments: 0,
+          ledger: 0,
+          paid_jobs: 0,
+          order_status: "pending_payment",
+        });
+      }
+      const wallet = await c.query<{ balance: string }>(
+        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        [userId],
+      );
+      assert.equal(wallet.rows[0].balance, "34.79");
+    });
+  },
+);
+
+test(
+  "payWithWallet: pedido inexistente → ORDER_NOT_FOUND",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    await withTestTransaction(pool, async (c) => {
+      await enableWallet(c);
+      const userId = await seedUser(c, "100.00");
+      await assert.rejects(
+        () =>
+          payWithWallet(c, {
+            orderId: randomUUID(),
+            userId,
+            quotedAmount: "5.00",
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            correlationId: "corr-missing-order",
+          }),
+        (e: unknown) =>
+          e instanceof BusinessError && e.code === ORDER_NOT_FOUND,
+      );
     });
   },
 );
@@ -279,6 +499,117 @@ test(
       );
       assert.equal(jobs.rowCount, 1);
       // ledger es append-only: no DELETE. Datos de carrera quedan en playnex_test (efímeros).
+    } finally {
+      check.release();
+    }
+  },
+);
+
+test(
+  "carrera USD: dos payWithWallet concurrentes sobre distinto pedido → un cobro",
+  { skip: gated },
+  async () => {
+    const pool = await testPool();
+    const clientSetup = await pool.connect();
+    let userId = "";
+    let orderA = "";
+    let orderB = "";
+    try {
+      await clientSetup.query("BEGIN");
+      await enableWallet(clientSetup);
+      userId = await seedUser(clientSetup, "34.80");
+      orderA = await seedOrder(clientSetup, {
+        currency: "USD",
+        total: "5.00",
+        userId,
+      });
+      orderB = await seedOrder(clientSetup, {
+        currency: "USD",
+        total: "5.00",
+        userId,
+      });
+      await clientSetup.query("COMMIT");
+    } catch (e) {
+      await clientSetup.query("ROLLBACK");
+      throw e;
+    } finally {
+      clientSetup.release();
+    }
+
+    const run = async (orderId: string) => {
+      const c = await pool.connect();
+      try {
+        await c.query("BEGIN");
+        const result = await payWithWallet(c, {
+          orderId,
+          userId,
+          quotedAmount: "5.00",
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          correlationId: `corr-race-usd-${randomUUID()}`,
+        });
+        await c.query("COMMIT");
+        return { ok: true as const, result };
+      } catch (err) {
+        try {
+          await c.query("ROLLBACK");
+        } catch {
+          /* */
+        }
+        return { ok: false as const, err };
+      } finally {
+        c.release();
+      }
+    };
+
+    const [a, b] = await Promise.all([run(orderA), run(orderB)]);
+    const wins = [a, b].filter((x) => x.ok).length;
+    const fails = [a, b].filter((x) => !x.ok).length;
+    assert.equal(wins, 1, "exactamente un cobro");
+    assert.equal(fails, 1, "exactamente un rechazo");
+    const failed = [a, b].filter((x) => !x.ok);
+    assert.equal(failed.length, 1);
+    const err = "err" in failed[0] ? failed[0].err : undefined;
+    assert.ok(err instanceof BusinessError);
+    assert.equal(err.code, INSUFFICIENT_WALLET);
+
+    const check = await pool.connect();
+    try {
+      const order = await check.query<{ id: string; status: string }>(
+        `SELECT id, status FROM orders WHERE id = ANY($1::uuid[])`,
+        [[orderA, orderB]],
+      );
+      const paid = order.rows.filter((r) => r.status === "paid");
+      const pending = order.rows.filter((r) => r.status === "pending_payment");
+      assert.equal(paid.length, 1);
+      assert.equal(pending.length, 1);
+
+      const wallet = await check.query<{ balance: string }>(
+        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        [userId],
+      );
+      assert.equal(wallet.rows[0].balance, "0.00");
+
+      const payments = await check.query(
+        `SELECT 1 FROM payments WHERE order_id = ANY($1::uuid[])`,
+        [[orderA, orderB]],
+      );
+      assert.equal(payments.rowCount, 1);
+
+      const ledger = await check.query<{ entry_type: string; amount: string }>(
+        `SELECT entry_type, amount::text AS amount
+         FROM wallet_ledger WHERE user_id = $1`,
+        [userId],
+      );
+      assert.equal(ledger.rows.length, 1);
+      assert.equal(ledger.rows[0].entry_type, "purchase_debit");
+      assert.equal(ledger.rows[0].amount, "-34.80");
+
+      const jobs = await check.query(
+        `SELECT 1 FROM jobs
+         WHERE dedup_key = ANY($1::text[])`,
+        [[`order.paid:${orderA}`, `order.paid:${orderB}`]],
+      );
+      assert.equal(jobs.rowCount, 1);
     } finally {
       check.release();
     }

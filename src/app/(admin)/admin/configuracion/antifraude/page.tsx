@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getFraudSettings } from "@/features/admin/application/fraud-settings";
 import { AdminFraudBlockedLists } from "@/features/admin/components/admin-fraud-blocked-lists";
+import { AdminFraudReviewQueue } from "@/features/admin/components/admin-fraud-review-queue";
 import { AdminFraudSettingsView } from "@/features/admin/components/admin-fraud-settings-view";
 import { ConfigAlert } from "@/features/admin/components/admin-config-cards";
 import { adminDeps } from "@/features/admin/data/admin-runtime";
@@ -35,9 +36,12 @@ export default async function AdminAntifraudePage() {
   if (!session) redirect("/login");
   if (session.role !== "admin") redirect("/");
 
-  const [result, listsResult] = await Promise.all([
+  const commands = fraudAdminCommands(adminDeps());
+  const [result, listsResult, ordersResult, topupsResult] = await Promise.all([
     getFraudSettings(adminDeps(), fraudSettingsAdapter),
-    fraudAdminCommands(adminDeps()).listBlockedLists(),
+    commands.listBlockedLists(),
+    commands.listQueuePage({}),
+    commands.listTopupQueue({}),
   ]);
   if (!result.ok) return <FraudLoadError error={result.error} />;
   const initialLists = listsResult.ok ? listsResult.data : null;
@@ -53,6 +57,12 @@ export default async function AdminAntifraudePage() {
         </p>
       </header>
       <AdminFraudSettingsView initialSettings={result.data} />
+      <AdminFraudReviewQueue
+        initialOrders={ordersResult.ok ? ordersResult.data : null}
+        ordersError={ordersResult.ok ? null : ordersResult.error}
+        initialTopups={topupsResult.ok ? topupsResult.data : null}
+        topupsError={topupsResult.ok ? null : topupsResult.error}
+      />
       <AdminFraudBlockedLists
         initial={initialLists}
         initialLoadError={initialLoadError}

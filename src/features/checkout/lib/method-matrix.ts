@@ -11,7 +11,7 @@ export type CheckoutMethodCode = "qr_bob" | "wallet" | "binance_pay";
 const METHODS_BY_CURRENCY: Record<StoreCurrency, ReadonlySet<CheckoutMethodCode>> =
   {
     BOB: new Set(["qr_bob", "wallet"]),
-    USD: new Set(["binance_pay"]),
+    USD: new Set(["binance_pay", "wallet"]),
   };
 
 /** Matriz de métodos de una moneda (orden estable); la consume AC-MR-22. */

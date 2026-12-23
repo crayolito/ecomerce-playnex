@@ -15,6 +15,11 @@ import {
   type LateConfirmationReason,
   type LateConfirmationSource,
 } from "./late-payment-policy";
+import { compareDecimals } from "./money";
+
+function isWalletOrderCurrency(value: string): value is "BOB" | "USD" {
+  return value === "BOB" || value === "USD";
+}
 
 export type { LateConfirmationReason, LateConfirmationSource };
 
@@ -159,12 +164,23 @@ export async function confirmPayment(
   }
 
   if (payment.method_code === "wallet") {
-    if (order.currency !== "BOB") throw new BusinessError(WALLET_CURRENCY);
+    if (!isWalletOrderCurrency(order.currency)) {
+      throw new BusinessError(WALLET_CURRENCY);
+    }
     if (!order.user_id) throw new BusinessError(FORBIDDEN);
     await ensureWallet(db, order.user_id);
-    await db.query(`SELECT user_id FROM wallets WHERE user_id = $1 FOR UPDATE`, [
-      order.user_id,
-    ]);
+    const walletRes = await db.query<{ balance: string }>(
+      `SELECT balance::text AS balance
+       FROM wallets
+       WHERE user_id = $1
+       FOR UPDATE`,
+      [order.user_id],
+    );
+    const balance = walletRes.rows[0]?.balance;
+    if (balance === undefined) throw new BusinessError(INTERNAL_ERROR);
+    if (compareDecimals(balance, payment.amount_bob) < 0) {
+      throw new BusinessError(INSUFFICIENT_WALLET);
+    }
     try {
       await db.query(
         `INSERT INTO wallet_ledger (
@@ -371,21 +387,42 @@ export async function payWithWallet(
     clock?: { now(): Date };
   },
 ): Promise<ConfirmPaymentResult> {
-  const payment = await createPayment(db, {
-    orderId: input.orderId,
-    methodCode: "wallet",
-    quotedAmount: input.quotedAmount,
-    quotedCurrency: "BOB",
-    userId: input.userId,
-    expiresAt: input.expiresAt,
-    correlationId: input.correlationId,
-  });
-  return confirmPayment(db, {
-    paymentId: payment.paymentId,
-    amountReceived: payment.amountExpected,
-    rawConfirmation: { method: "wallet" },
-    clock: input.clock,
-    source: "wallet",
-    correlationId: input.correlationId,
-  });
+  const orderRes = await db.query<{ currency: string }>(
+    `SELECT currency FROM orders WHERE id = $1`,
+    [input.orderId],
+  );
+  const order = orderRes.rows[0];
+  if (!order) throw new BusinessError(ORDER_NOT_FOUND);
+  if (!isWalletOrderCurrency(order.currency)) {
+    throw new BusinessError(WALLET_CURRENCY);
+  }
+
+  // Savepoint: si el pago se crea pero falla la confirmación (p. ej. saldo
+  // insuficiente), el caller conserva su TX y no quedan filas a medias.
+  await db.query("SAVEPOINT wallet_pay");
+  try {
+    const payment = await createPayment(db, {
+      orderId: input.orderId,
+      methodCode: "wallet",
+      quotedAmount: input.quotedAmount,
+      quotedCurrency: order.currency,
+      userId: input.userId,
+      expiresAt: input.expiresAt,
+      correlationId: input.correlationId,
+    });
+    const result = await confirmPayment(db, {
+      paymentId: payment.paymentId,
+      amountReceived: payment.amountExpected,
+      rawConfirmation: { method: "wallet" },
+      clock: input.clock,
+      source: "wallet",
+      correlationId: input.correlationId,
+    });
+    await db.query("RELEASE SAVEPOINT wallet_pay");
+    return result;
+  } catch (err) {
+    await db.query("ROLLBACK TO SAVEPOINT wallet_pay");
+    await db.query("RELEASE SAVEPOINT wallet_pay");
+    throw err;
+  }
 }

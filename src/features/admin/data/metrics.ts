@@ -162,7 +162,7 @@ export async function readTopCustomers(
             currency,
             order_count AS "orderCount"
        FROM grouped
-      ORDER BY total DESC, order_count DESC, email ASC
+      ORDER BY grouped.total DESC, grouped.order_count DESC, grouped.email ASC
       LIMIT $${w.nextIndex}`,
     [...w.params, limit],
   );

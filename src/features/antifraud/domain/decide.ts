@@ -3,7 +3,12 @@ import type { FraudOutcome, FraudSettingsSnapshot, FraudSignals } from "./types"
 
 export type DecideInput = {
   score: number;
+  /** Monto de referencia en BOB (equivalente congelado para pedidos USD). */
   amountBob: string;
+  /** Moneda del pedido para elegir el umbral (default BOB). */
+  currency?: "USD" | "BOB";
+  /** Total del pedido en USD cuando `currency === "USD"`. */
+  amountUsd?: string | null;
   signals: FraudSignals;
   settings: FraudSettingsSnapshot;
 };
@@ -26,8 +31,18 @@ export function decideOutcome(input: DecideInput): FraudOutcome {
   if (!settings.enabled) return "normal";
   if (signals.hardHold) return "retencion";
 
-  const manualReview = settings.manualReviewThresholdBob;
-  if (manualReview !== null && compareBobAmounts(amountBob, manualReview) >= 0) {
+  const isUsdOrder = (input.currency ?? signals.currency) === "USD";
+  const manualReview = isUsdOrder
+    ? settings.manualReviewThresholdUsd
+    : settings.manualReviewThresholdBob;
+  const amount = isUsdOrder
+    ? input.amountUsd ?? signals.amountUsd ?? null
+    : amountBob;
+  if (
+    manualReview !== null &&
+    amount !== null &&
+    compareBobAmounts(amount, manualReview) >= 0
+  ) {
     return "retencion";
   }
 

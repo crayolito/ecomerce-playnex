@@ -13,6 +13,7 @@ import {
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
 import {
+  INSUFFICIENT_WALLET,
   ORDER_NOT_FOUND,
   ORDER_NOT_PAYABLE,
   PAYMENT_METHOD_DISABLED,
@@ -64,22 +65,36 @@ async function enableMethod(c: PoolClient, code: string): Promise<void> {
 
 async function seedOrder(
   c: PoolClient,
-  opts?: { status?: string; currency?: "BOB" | "USD"; total?: string },
+  opts?: {
+    status?: string;
+    currency?: "BOB" | "USD";
+    total?: string;
+    userId?: string | null;
+  },
 ): Promise<{ orderId: string; token: string }> {
   const { plaintext, hash } = generateOpaqueToken();
   const currency = opts?.currency ?? "BOB";
   const total = opts?.total ?? "12.50";
+  const userId = opts?.userId ?? null;
   const result = await c.query<{ id: string }>(
     `INSERT INTO orders (
        user_id, guest_email, buyer_type, access_token_hash, status,
        currency, subtotal, discount_total, total, expires_at, created_ip,
        price_audience, fx_rate_to_bob
      ) VALUES (
-       NULL, 'guest@test.local', 'guest', $1, $2,
-       $3, $4::numeric, 0, $4::numeric, now() + interval '20 minutes', NULL,
+       $1, $2, $3, $4, $5,
+       $6, $7::numeric, 0, $7::numeric, now() + interval '20 minutes', NULL,
        'client', 6.960000
      ) RETURNING id`,
-    [hash, opts?.status ?? "pending_payment", currency, total],
+    [
+      userId,
+      userId ? null : "guest@test.local",
+      userId ? "customer" : "guest",
+      hash,
+      opts?.status ?? "pending_payment",
+      currency,
+      total,
+    ],
   );
   return { orderId: result.rows[0].id, token: plaintext };
 }
@@ -100,7 +115,8 @@ test("qr_bob: persiste qr_payload + provider_ref en la misma TX (T13/AC-SF-12)",
 
     assert.equal(payment.methodCode, "qr_bob");
     assert.equal(payment.currency, "BOB");
-    assert.equal(payment.amountExpected, "12.50000000");
+    assert.equal(payment.amountExpected, "12.50");
+    assert.equal(payment.noteCode, null);
     assert.ok(payment.status === "created" || payment.status === "pending");
     assert.ok(payment.displayPayload?.startsWith("QR_BOB|12.50|manual-qr:"));
     assert.ok(payment.displayPayload?.includes(payment.paymentId));
@@ -112,6 +128,120 @@ test("qr_bob: persiste qr_payload + provider_ref en la misma TX (T13/AC-SF-12)",
     assert.equal(row.rows[0].qr_payload, payment.displayPayload);
     assert.equal(row.rows[0].provider_ref, `manual-qr:${payment.paymentId}`);
 
+    const order = await c.query<{ status: string }>(
+      `SELECT status FROM orders WHERE id = $1`,
+      [orderId],
+    );
+    assert.equal(order.rows[0].status, "pending_payment");
+  });
+});
+
+test("wallet USD: startOrderPayment debita en Bs con fx congelado y confirma el pedido", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await enableMethod(c, "wallet");
+    const user = await c.query<{ id: string }>(
+      `INSERT INTO users (email, password_hash, role)
+       VALUES ($1, 'x', 'customer') RETURNING id`,
+      [`wallet-${randomUUID().slice(0, 8)}@test.local`],
+    );
+    const userId = user.rows[0].id;
+    await c.query(
+      `INSERT INTO wallets (user_id, balance) VALUES ($1, '100.00'::numeric)`,
+      [userId],
+    );
+    const { orderId, token } = await seedOrder(c, {
+      currency: "USD",
+      total: "10.00",
+      userId,
+    });
+
+    const payment = await startOrderPayment(
+      { pool: savepointPool(c) },
+      { token, methodCode: "wallet", correlationId: randomUUID() },
+    );
+
+    assert.equal(payment.methodCode, "wallet");
+    assert.equal(payment.currency, "USD");
+    assert.equal(payment.status, "confirmed");
+    assert.equal(payment.amountExpected, "10.00");
+    assert.equal(payment.amountBob, "69.60");
+
+    const order = await c.query<{ status: string }>(
+      `SELECT status FROM orders WHERE id = $1`,
+      [orderId],
+    );
+    assert.equal(order.rows[0].status, "paid");
+
+    const wallet = await c.query<{ balance: string }>(
+      `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+      [userId],
+    );
+    assert.equal(wallet.rows[0].balance, "30.40");
+
+    const ledger = await c.query<{ entry_type: string; amount: string }>(
+      `SELECT entry_type, amount::text AS amount
+       FROM wallet_ledger WHERE payment_id = $1`,
+      [payment.paymentId],
+    );
+    assert.equal(ledger.rows.length, 1);
+    assert.equal(ledger.rows[0].entry_type, "purchase_debit");
+    assert.equal(ledger.rows[0].amount, "-69.60");
+
+    const job = await c.query(
+      `SELECT 1 FROM jobs WHERE dedup_key = $1`,
+      [`order.paid:${orderId}`],
+    );
+    assert.equal(job.rowCount, 1);
+  });
+});
+
+test("wallet USD con saldo insuficiente: propaga INSUFFICIENT_WALLET sin escribir", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await enableMethod(c, "wallet");
+    const user = await c.query<{ id: string }>(
+      `INSERT INTO users (email, password_hash, role)
+       VALUES ($1, 'x', 'customer') RETURNING id`,
+      [`wallet-low-${randomUUID().slice(0, 8)}@test.local`],
+    );
+    const userId = user.rows[0].id;
+    await c.query(
+      `INSERT INTO wallets (user_id, balance) VALUES ($1, '10.00'::numeric)`,
+      [userId],
+    );
+    const { orderId, token } = await seedOrder(c, {
+      currency: "USD",
+      total: "10.00",
+      userId,
+    });
+
+    await assert.rejects(
+      () =>
+        startOrderPayment(
+          { pool: savepointPool(c) },
+          { token, methodCode: "wallet", correlationId: randomUUID() },
+        ),
+      (error: unknown) =>
+        error instanceof BusinessError && error.code === INSUFFICIENT_WALLET,
+    );
+
+    const payments = await c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM payments WHERE order_id = $1`,
+      [orderId],
+    );
+    assert.equal(payments.rows[0].n, 0);
+    const wallet = await c.query<{ balance: string }>(
+      `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+      [userId],
+    );
+    assert.equal(wallet.rows[0].balance, "10.00");
     const order = await c.query<{ status: string }>(
       `SELECT status FROM orders WHERE id = $1`,
       [orderId],
