@@ -84,7 +84,7 @@ test("S2: creación de Códigos/Cuentas pide precio y stock obligatorio y crea l
   assert.match(DRAWER, /initialVariant: initialVariantPayload/);
   assert.match(DRAWER, /SLOT_KEYS\.map/);
   assert.match(DRAWER, /setInitialSlot/);
-  assert.match(DRAWER, /previewDerivedPrice/);
+  assert.match(DRAWER, /previewSlotPrice/);
   // Tras crear, no redirige a un paso obligatorio de variantes.
   assert.match(DRAWER, /createdSingleVariant \? "product" : "variants"/);
   assert.match(DRAWER, /if \(createdSingleVariant\) \{/);
@@ -120,7 +120,7 @@ test("S2: UI de variantes para Códigos/Cuentas oculta alta/baja/orden/import y 
 test("S2: payload de variante única exige stock entero ≥ 0 y normaliza slots/costo", () => {
   const draft = emptyVariantDraft();
   draft.name = "Ignorado";
-  draft.slots.clientBob = { mode: "manual", amount: " 70 ", marginPct: "" };
+  draft.slots.clientUsd = { mode: "manual", amount: " 70 ", marginPct: "" };
   draft.slots.resellerUsd = { mode: "derived", amount: "", marginPct: " 15 " };
   draft.costAmount = " 5.00 ";
 
@@ -141,7 +141,7 @@ test("S2: payload de variante única exige stock entero ≥ 0 y normaliza slots/
   assert.equal(zero.payload.costAmount, "5.00");
   assert.equal(zero.payload.costCurrency, "USD");
   assert.deepEqual(zero.payload.slots, {
-    clientBob: { mode: "manual", amount: "70" },
+    clientUsd: { mode: "manual", amount: "70" },
     resellerUsd: { mode: "derived", marginPct: "15" },
   });
   assert.equal("name" in zero.payload, false, "el servidor fija el nombre «Estándar»");

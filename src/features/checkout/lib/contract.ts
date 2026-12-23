@@ -138,6 +138,9 @@ export type PaymentView = {
   status: PaymentStatus;
   currency: StoreCurrency;
   amountExpected: string;
+  /** Equivalente para la vista del cliente (Bs si vista BOB y pedido USD); nunca es monto de cobro. */
+  displayAmountExpected: string;
+  displayCurrency: StoreCurrency;
   amountBob: string;
   expiresAt: string | null;
   displayPayload: string | null;
@@ -153,6 +156,9 @@ export type OrderSummaryView = {
   status: string;
   currency: StoreCurrency;
   total: string;
+  /** Total de vista para el cliente (Bs con la tasa congelada si vista BOB y pedido USD). */
+  displayTotal: string;
+  displayCurrency: StoreCurrency;
   expiresAt: string | null;
   updatedAt: string;
 };

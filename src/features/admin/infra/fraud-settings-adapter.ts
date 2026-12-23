@@ -23,6 +23,8 @@ import type {
 function fromRow(row: FraudSettingsRow): FraudSettingsDTO {
   return {
     enabled: row.enabled,
+    highValueThresholdUsd: row.highValueThresholdUsd,
+    manualReviewThresholdUsd: row.manualReviewThresholdUsd,
     highValueThresholdBob: row.highValueThresholdBob,
     manualReviewThresholdBob: row.manualReviewThresholdBob,
     delayMinutes: row.delayMinutes,
@@ -53,6 +55,8 @@ function fromRow(row: FraudSettingsRow): FraudSettingsDTO {
 function toInput(dto: FraudSettingsDTO): FraudSettingsInput {
   return {
     enabled: dto.enabled,
+    highValueThresholdUsd: dto.highValueThresholdUsd,
+    manualReviewThresholdUsd: dto.manualReviewThresholdUsd,
     highValueThresholdBob: dto.highValueThresholdBob,
     manualReviewThresholdBob: dto.manualReviewThresholdBob,
     delayMinutes: dto.delayMinutes,

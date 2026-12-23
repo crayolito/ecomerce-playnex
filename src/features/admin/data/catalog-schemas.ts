@@ -66,10 +66,9 @@ export const slotSchema = z.discriminatedUnion("mode", [
 ]);
 export type SlotInput = z.infer<typeof slotSchema>;
 
+/** S2: los slots de precio se editan solo en USD; BOB es vista calculada. */
 export const slotsSchema = z.strictObject({
-  clientBob: slotSchema.optional(),
   clientUsd: slotSchema.optional(),
-  resellerBob: slotSchema.optional(),
   resellerUsd: slotSchema.optional(),
 });
 

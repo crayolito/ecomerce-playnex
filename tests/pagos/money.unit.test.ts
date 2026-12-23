@@ -36,6 +36,49 @@ test("bobEquivalentFromUsd half-up a 2 decimales", () => {
   assert.equal(bobEquivalentFromUsd("1.5", "2"), "3.00");
 });
 
+const ZERO = BigInt(0);
+const ONE = BigInt(1);
+const TWO = BigInt(2);
+const HUNDRED = BigInt(100);
+const ONE_MILLION = BigInt(1_000_000);
+
+function lcg(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 0x100000000;
+  };
+}
+
+test("property: bobEquivalentFromUsd cumple half-up, formato y monotonicidad", () => {
+  const rand = lcg(20261223);
+  for (let iteration = 0; iteration < 300; iteration += 1) {
+    const usdCents = BigInt(1 + Math.floor(rand() * 9_999_999));
+    const amount = `${usdCents / HUNDRED}.${String(usdCents % HUNDRED).padStart(2, "0")}`;
+    const fxMicros = BigInt(1_000_000 + Math.floor(rand() * 99_000_000));
+    const fx = `${fxMicros / ONE_MILLION}.${String(fxMicros % ONE_MILLION).padStart(6, "0")}`;
+
+    const out = bobEquivalentFromUsd(amount, fx);
+    assert.match(out, /^\d+\.\d{2}$/);
+    const outCents = BigInt(out.replace(".", ""));
+    // Referencia racional exacta en centavos BOB: usdCents × fxMicros / 1e6.
+    const numerator = usdCents * fxMicros;
+    const quotient = numerator / ONE_MILLION;
+    const remainder = numerator % ONE_MILLION;
+    const expected = remainder * TWO >= ONE_MILLION ? quotient + ONE : quotient;
+    assert.equal(outCents, expected, `${amount} × ${fx}`);
+    assert.ok(outCents >= ZERO);
+
+    const plusCents = usdCents + ONE;
+    const plusAmount = `${plusCents / HUNDRED}.${String(plusCents % HUNDRED).padStart(2, "0")}`;
+    const plusOut = bobEquivalentFromUsd(plusAmount, fx);
+    assert.ok(
+      BigInt(plusOut.replace(".", "")) >= outCents,
+      `monotonicidad: ${plusAmount} × ${fx}`,
+    );
+  }
+});
+
 test("amountBobFromOrder BOB vs USD", () => {
   assert.equal(
     amountBobFromOrder({

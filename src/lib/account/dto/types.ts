@@ -58,6 +58,9 @@ export type AccountOrderDTO = {
   createdAt: string;
   currency: string;
   total: string;
+  /** Total y moneda para la vista del cliente (S3). */
+  displayTotal: string;
+  displayCurrency: string;
   items: AccountOrderItemDTO[];
 };
 

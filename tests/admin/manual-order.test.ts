@@ -104,8 +104,8 @@ async function seedRate(c: PoolClient): Promise<void> {
 
 type SeedVariantInput = {
   fulfillmentType?: "own_stock" | "manual_chat";
-  clientBob?: string;
-  resellerBob?: string;
+  clientUsd?: string;
+  resellerUsd?: string;
   stockUnits?: number;
   stockQuantity?: number | null;
   inputSchema?: unknown;
@@ -129,16 +129,16 @@ async function seedVariant(c: PoolClient, input: SeedVariantInput = {}): Promise
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (
        product_id, name, fulfillment_type, price_mode, list_price, is_enabled, input_schema,
-       price_client_bob_mode, price_client_bob_amount,
-       price_reseller_bob_mode, price_reseller_bob_amount
+       price_client_usd_mode, price_client_usd_amount,
+       price_reseller_usd_mode, price_reseller_usd_amount
      ) VALUES ($1, 'v1', $2, 'fixed', '100.00', true, $5::jsonb,
                'manual', $3, 'manual', $4)
     RETURNING id`,
     [
       product.rows[0].id,
       input.fulfillmentType ?? "own_stock",
-      input.clientBob ?? "100.00",
-      input.resellerBob ?? "90.00",
+      input.clientUsd ?? "100.00",
+      input.resellerUsd ?? "90.00",
       JSON.stringify(input.variantInputSchema ?? []),
     ],
   );
@@ -166,12 +166,12 @@ test("alta manual con precios de servidor, origen admin, creador y auditoría", 
   await withTestTransaction(pool, async (c) => {
     await seedRate(c);
     const admin = await seedAdmin(c);
-    const variantId = await seedVariant(c, { clientBob: "100.00" });
+    const variantId = await seedVariant(c, { clientUsd: "100.00" });
 
     const result = await createManualOrder(depsFor(c, admin), {
       buyerType: "guest",
       guestEmail: "manual-guest@test.local",
-      currency: "BOB",
+      currency: "USD",
       status: "paid",
       lines: [{ variantId, quantity: 2 }],
     });
@@ -241,12 +241,12 @@ test("comprador reseller aplica precio y descuento de revendedor (audiencia rese
     const admin = await seedAdmin(c);
     const reseller = await seedUser(c, "reseller");
     await c.query(`UPDATE store_settings SET reseller_discount_pct = '10.00' WHERE id = true`);
-    const variantId = await seedVariant(c, { clientBob: "100.00", resellerBob: "90.00" });
+    const variantId = await seedVariant(c, { clientUsd: "100.00", resellerUsd: "90.00" });
 
     const result = await createManualOrder(depsFor(c, admin), {
       buyerType: "reseller",
       userId: reseller.id,
-      currency: "BOB",
+      currency: "USD",
       status: "pending_payment",
       lines: [{ variantId, quantity: 1 }],
     });
@@ -276,14 +276,14 @@ test("validaciones y authz: guest sin email, registrado sin userId, sin sesión 
 
     const noEmail = await createManualOrder(depsFor(c, admin), {
       buyerType: "guest",
-      currency: "BOB",
+      currency: "USD",
       lines: [{ variantId, quantity: 1 }],
     });
     assert.equal(noEmail.ok, false);
 
     const noUser = await createManualOrder(depsFor(c, admin), {
       buyerType: "customer",
-      currency: "BOB",
+      currency: "USD",
       lines: [{ variantId, quantity: 1 }],
     });
     assert.equal(noUser.ok, false);
@@ -291,15 +291,24 @@ test("validaciones y authz: guest sin email, registrado sin userId, sin sesión 
     const noLines = await createManualOrder(depsFor(c, admin), {
       buyerType: "guest",
       guestEmail: "x@test.local",
-      currency: "BOB",
+      currency: "USD",
       lines: [],
     });
     assert.equal(noLines.ok, false);
 
-    const anonymous = await createManualOrder(depsFor(c, null), {
+    const legacyBob = await createManualOrder(depsFor(c, admin), {
       buyerType: "guest",
       guestEmail: "x@test.local",
       currency: "BOB",
+      lines: [{ variantId, quantity: 1 }],
+    });
+    assert.equal(legacyBob.ok, false);
+    if (!legacyBob.ok) assert.equal(legacyBob.error.code, "VALIDATION_FAILED");
+
+    const anonymous = await createManualOrder(depsFor(c, null), {
+      buyerType: "guest",
+      guestEmail: "x@test.local",
+      currency: "USD",
       lines: [{ variantId, quantity: 1 }],
     });
     assert.equal(anonymous.ok, false);
@@ -308,7 +317,7 @@ test("validaciones y authz: guest sin email, registrado sin userId, sin sesión 
     const customer = await createManualOrder(depsFor(c, { userId: randomUUID(), role: "customer" }), {
       buyerType: "guest",
       guestEmail: "x@test.local",
-      currency: "BOB",
+      currency: "USD",
       lines: [{ variantId, quantity: 1 }],
     });
     assert.equal(customer.ok, false);
@@ -327,7 +336,7 @@ test("atomicidad: stock insuficiente revierte pedido, ítems y auditoría", { sk
     const result = await createManualOrder(depsFor(c, admin), {
       buyerType: "guest",
       guestEmail: email,
-      currency: "BOB",
+      currency: "USD",
       lines: [{ variantId, quantity: 2 }],
     });
     assert.equal(result.ok, false);
@@ -363,7 +372,7 @@ test("alta manual exige requeridos y claves sin validar formato (allowNumber sol
     const missing = await createManualOrder(depsFor(c, admin), {
       buyerType: "guest",
       guestEmail: email,
-      currency: "BOB",
+      currency: "USD",
       status: "paid",
       lines: [{ variantId: topupVariant, quantity: 1 }],
     });
@@ -373,7 +382,7 @@ test("alta manual exige requeridos y claves sin validar formato (allowNumber sol
     const extra = await createManualOrder(depsFor(c, admin), {
       buyerType: "guest",
       guestEmail: email,
-      currency: "BOB",
+      currency: "USD",
       status: "paid",
       lines: [
         {
@@ -395,7 +404,7 @@ test("alta manual exige requeridos y claves sin validar formato (allowNumber sol
     const valid = await createManualOrder(depsFor(c, admin), {
       buyerType: "guest",
       guestEmail: email,
-      currency: "BOB",
+      currency: "USD",
       status: "paid",
       lines: [
         {
@@ -416,7 +425,7 @@ test("alta manual exige requeridos y claves sin validar formato (allowNumber sol
     const malformed = await createManualOrder(depsFor(c, admin), {
       buyerType: "guest",
       guestEmail: `mo-val-format-${randomUUID()}@test.local`,
-      currency: "BOB",
+      currency: "USD",
       status: "paid",
       lines: [
         {
@@ -446,7 +455,7 @@ test("alta manual exige requeridos y claves sin validar formato (allowNumber sol
     const notAllowed = await createManualOrder(depsFor(c, admin), {
       buyerType: "guest",
       guestEmail: `mo-val2-${randomUUID()}@test.local`,
-      currency: "BOB",
+      currency: "USD",
       status: "paid",
       lines: [{ variantId: accountVariant, quantity: 1, inputData: { qty: "12" } }],
     });
@@ -473,7 +482,7 @@ test("alta manual account_pool/code_pool: products.input_schema=[] no pide campo
       const result = await createManualOrder(depsFor(c, admin), {
         buyerType: "guest",
         guestEmail: `mo-legacy-${manualFulfillmentType}-${randomUUID()}@test.local`,
-        currency: "BOB",
+        currency: "USD",
         status: "paid",
         lines: [{ variantId, quantity: 1 }],
       });
@@ -493,7 +502,7 @@ test("alta manual account_pool/code_pool: products.input_schema=[] no pide campo
       const outOfStock = await createManualOrder(depsFor(c, admin), {
         buyerType: "guest",
         guestEmail: `mo-legacy-out-${manualFulfillmentType}-${randomUUID()}@test.local`,
-        currency: "BOB",
+        currency: "USD",
         status: "paid",
         lines: [{ variantId, quantity: 1 }],
       });
@@ -515,7 +524,7 @@ test("alta manual pending_payment encola order.expire; paid no", { skip: !availa
     const pending = await createManualOrder(depsFor(c, admin), {
       buyerType: "guest",
       guestEmail: `mo-exp-${randomUUID()}@test.local`,
-      currency: "BOB",
+      currency: "USD",
       status: "pending_payment",
       lines: [{ variantId, quantity: 1 }],
     });
@@ -543,7 +552,7 @@ test("alta manual pending_payment encola order.expire; paid no", { skip: !availa
     const paid = await createManualOrder(depsFor(c, admin), {
       buyerType: "guest",
       guestEmail: `mo-paid-${randomUUID()}@test.local`,
-      currency: "BOB",
+      currency: "USD",
       status: "paid",
       lines: [{ variantId, quantity: 1 }],
     });
@@ -571,7 +580,7 @@ test("manual_chat con stock_quantity: alta descuenta, insuficiente revierte y ex
     const created = await createManualOrder(depsFor(c, admin), {
       buyerType: "guest",
       guestEmail: `mo-stock-${randomUUID()}@test.local`,
-      currency: "BOB",
+      currency: "USD",
       status: "pending_payment",
       lines: [{ variantId, quantity: 2 }],
     });
@@ -587,7 +596,7 @@ test("manual_chat con stock_quantity: alta descuenta, insuficiente revierte y ex
     const insufficient = await createManualOrder(depsFor(c, admin), {
       buyerType: "guest",
       guestEmail: email,
-      currency: "BOB",
+      currency: "USD",
       lines: [{ variantId, quantity: 1 }],
     });
     assert.equal(insufficient.ok, false);
@@ -622,7 +631,7 @@ test("manual_chat con stock_quantity: alta descuenta, insuficiente revierte y ex
     const paid = await createManualOrder(depsFor(c, admin), {
       buyerType: "guest",
       guestEmail: `mo-stock-paid-${randomUUID()}@test.local`,
-      currency: "BOB",
+      currency: "USD",
       status: "paid",
       lines: [{ variantId, quantity: 1 }],
     });

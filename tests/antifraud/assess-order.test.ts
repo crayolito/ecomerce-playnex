@@ -12,6 +12,8 @@ function settings(
 ): FraudSettingsSnapshot {
   return {
     enabled: true,
+    highValueThresholdUsd: null,
+    manualReviewThresholdUsd: null,
     highValueThresholdBob: null,
     manualReviewThresholdBob: null,
     delayMinutes: 30,
@@ -92,6 +94,35 @@ test("AC-S3 banda media → demora; banda alta → retención", () => {
 
   const hold = assessOrder(baseFacts, settings({ scoreHoldAt: 0 }));
   assert.equal(hold.ok && hold.outcome, "retencion");
+});
+
+test("AC-S5 pedido USD usa umbrales USD; BOB histórico usa umbrales BOB", () => {
+  const config = settings({
+    highValueThresholdUsd: "100.00",
+    manualReviewThresholdUsd: "120.00",
+    highValueThresholdBob: "50000.00",
+    manualReviewThresholdBob: "60000.00",
+  });
+  const usd = assessOrder(
+    {
+      ...baseFacts,
+      currency: "USD",
+      total: "120.00",
+      fxRateToBob: "6.960000",
+    },
+    config,
+  );
+  assert.equal(usd.ok, true);
+  if (!usd.ok) return;
+  assert.equal(usd.amountBob, "835.20");
+  assert.equal(usd.outcome, "retencion");
+  assert.deepEqual(usd.score.codes, ["HIGH_VALUE", "MANUAL_REVIEW_AMOUNT"]);
+
+  const bob = assessOrder(baseFacts, config);
+  assert.equal(bob.ok, true);
+  if (!bob.ok) return;
+  assert.equal(bob.outcome, "normal");
+  assert.deepEqual(bob.score.codes, []);
 });
 
 test("AC-G2 enabled=false → normal incluso con hit duro (el caller marca skipped)", () => {

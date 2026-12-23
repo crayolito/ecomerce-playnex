@@ -38,7 +38,7 @@ function variantRow(overrides: Partial<VariantRowDTO> = {}): VariantRowDTO {
     stockQuantity: 5,
     availableUnits: null,
     providerStock: null,
-    slots: { clientBob: { mode: "manual", amount: "15.00" }, clientUsd: null, resellerBob: null, resellerUsd: null },
+    slots: { clientUsd: { mode: "manual", amount: "15.00" }, resellerUsd: null },
     inputSchema: [],
     updatedAt: "2026-12-16T12:00:00.000Z",
     ...overrides,
@@ -59,8 +59,8 @@ test("draft de variante: solo datos propios de la variante (sin fulfillmentType/
   assert.equal(draft.isEnabled, true);
   assert.equal(draft.costAmount, "10.0000");
   assert.equal(draft.stockQuantity, "5");
-  assert.deepEqual(draft.slots.clientBob, { mode: "manual", amount: "15.00", marginPct: "" });
-  assert.deepEqual(draft.slots.clientUsd, { mode: "none", amount: "", marginPct: "" });
+  assert.deepEqual(draft.slots.clientUsd, { mode: "manual", amount: "15.00", marginPct: "" });
+  assert.deepEqual(draft.slots.resellerUsd, { mode: "none", amount: "", marginPct: "" });
   assert.equal("fulfillmentType" in draft, false);
   assert.equal("inputSchema" in draft, false);
   assert.equal("costCurrency" in draft, false);
@@ -72,8 +72,8 @@ test("payload de variante: costo USD automático, slots, stock opcional y sin ca
   draft.isEnabled = true;
   draft.costAmount = " 10.0000 ";
   draft.stockQuantity = " 12 ";
-  draft.slots.clientBob = { mode: "manual", amount: " 15.00 ", marginPct: "" };
-  draft.slots.clientUsd = { mode: "derived", amount: "", marginPct: " 25 " };
+  draft.slots.clientUsd = { mode: "manual", amount: " 15.00 ", marginPct: "" };
+  draft.slots.resellerUsd = { mode: "derived", amount: "", marginPct: " 25 " };
 
   const built = buildVariantPayload(draft, { withStockQuantity: true });
   assert.equal(built.ok, true);
@@ -84,8 +84,8 @@ test("payload de variante: costo USD automático, slots, stock opcional y sin ca
   assert.equal(built.payload.costCurrency, "USD");
   assert.equal(built.payload.stockQuantity, 12);
   assert.deepEqual(built.payload.slots, {
-    clientBob: { mode: "manual", amount: "15.00" },
-    clientUsd: { mode: "derived", marginPct: "25" },
+    clientUsd: { mode: "manual", amount: "15.00" },
+    resellerUsd: { mode: "derived", marginPct: "25" },
   });
   assert.equal("fulfillmentType" in built.payload, false);
   assert.equal("inputSchema" in built.payload, false);

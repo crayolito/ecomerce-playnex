@@ -1,5 +1,5 @@
 import "server-only";
-import type { Queryable, StoreCurrency } from "./price-fx";
+import type { Queryable } from "./price-fx";
 
 export type PriceBatchSqlItem =
   | {
@@ -21,16 +21,15 @@ export type PriceBatchSqlResult = {
 };
 
 /**
- * Resuelve en UNA query la derivación de montos `derived` (misma aritmética SQL
- * que `deriveAmount`: `round(...,2)` USD / `round_up_to_step` BOB) y el margen
+ * Resuelve en UNA query la derivación de montos `derived` en USD base (misma
+ * aritmética SQL que `deriveAmountUsd`: `round(...,2)` half-up) y el margen
  * mínimo de los `manual` con costo (mismo cálculo que `evaluateMarginRisk`:
- * `amount < cost * (1 + min_margin_pct/100)`). Los costos ya convertidos a la
- * moneda del slot llegan desde el resolver (`convertCostToCurrency`).
+ * `amount < cost * (1 + min_margin_pct/100)`). Los costos ya convertidos a USD
+ * llegan desde el resolver (`convertCostToCurrency`).
  */
 export async function evaluatePriceBatchSql(
   db: Queryable,
   items: readonly PriceBatchSqlItem[],
-  currency: StoreCurrency,
 ): Promise<Map<number, PriceBatchSqlResult>> {
   const result = new Map<number, PriceBatchSqlResult>();
   if (items.length === 0) return result;
@@ -73,14 +72,7 @@ export async function evaluatePriceBatchSql(
               kind,
               cost_num,
               CASE
-                WHEN kind = 'derived' THEN
-                  CASE WHEN $6::text = 'USD'
-                    THEN round(cost_num * (1 + margin_num / 100), 2)
-                    ELSE round_up_to_step(
-                           cost_num * (1 + margin_num / 100),
-                           (SELECT price_rounding_step FROM store_settings)
-                         )
-                  END
+                WHEN kind = 'derived' THEN round(cost_num * (1 + margin_num / 100), 2)
                 ELSE amount_num
               END AS resolved_amount
        FROM prepared
@@ -95,7 +87,7 @@ export async function evaluatePriceBatchSql(
      CROSS JOIN store_settings s
      WHERE s.id = true
      ORDER BY c.idx`,
-    [idxs, kinds, amounts, margins, costs, currency],
+    [idxs, kinds, amounts, margins, costs],
   );
 
   for (const row of rows.rows) {

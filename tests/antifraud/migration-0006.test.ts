@@ -203,12 +203,12 @@ test("AC-M1/P2/G4 esquema gated playnex_test", async (t) => {
     await expectFail("enable sin montos", `UPDATE fraud_settings SET enabled = true`, [], /ck_fraud_enable_thresholds/);
     await expectFail(
       "manual < high",
-      `UPDATE fraud_settings SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 100`,
+      `UPDATE fraud_settings SET enabled = true, high_value_threshold_usd = 500, manual_review_threshold_usd = 100`,
       [], /ck_fraud_enable_thresholds/,
     );
     await expectFail("bandas", `UPDATE fraud_settings SET score_hold_at = 10`, [], /ck_fraud_bands/);
     await db.query(
-      `UPDATE fraud_settings SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 500`,
+      `UPDATE fraud_settings SET enabled = true, high_value_threshold_usd = 500, manual_review_threshold_usd = 500`,
     );
     await expectFail("singleton", `INSERT INTO fraud_settings (id) VALUES (false)`, [], /check|violates/i);
 

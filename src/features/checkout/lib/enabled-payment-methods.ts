@@ -11,6 +11,9 @@ import { newCorrelationId } from "../../../lib/errors/correlation";
 import { describeError, logEvent } from "../../../lib/log/app-log";
 import type { StoreCurrency } from "../../../lib/currency/store-currency";
 
+/** Los pedidos nuevos se cobran siempre en USD; la moneda de vista es solo display. */
+const CHECKOUT_ORDER_CURRENCY: StoreCurrency = "USD";
+
 /**
  * Fuente única de los métodos de pago visibles en Home y checkout: filas
  * habilitadas de `payment_methods`, en el orden definido por el Admin.
@@ -80,12 +83,15 @@ export async function loadEnabledPaymentRowsSafe(
   }
 }
 
-/** Métodos del paso `/checkout/pago` filtrados por moneda vendible. */
+/**
+ * Métodos del paso `/checkout/pago` para los rieles del pedido nuevo (USD).
+ * La moneda efectiva del cliente (BOB/USD) es solo vista y no filtra rieles:
+ * un cliente en vista BOB debe ver `binance_pay`/`wallet`, nunca `qr_bob`.
+ */
 export function toCheckoutPaymentMethods(
   rows: readonly EnabledPaymentMethodRow[],
-  currency: StoreCurrency,
 ): CheckoutPaymentMethod[] {
-  const allowed = new Set<string>(methodsOfCurrency(currency));
+  const allowed = new Set<string>(methodsOfCurrency(CHECKOUT_ORDER_CURRENCY));
   return rows
     .filter((row) => KNOWN_CODES.has(row.code) && allowed.has(row.code))
     .map((row) => {
@@ -95,7 +101,7 @@ export function toCheckoutPaymentMethods(
         name: row.displayName,
         description: CHECKOUT_DESCRIPTIONS[code],
         icon: CHECKOUT_ICONS[code],
-        currencies: [currency],
+        currencies: [CHECKOUT_ORDER_CURRENCY],
         navigatesToQr: code === "qr_bob",
       };
     });

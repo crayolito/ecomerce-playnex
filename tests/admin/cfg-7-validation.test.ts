@@ -96,16 +96,21 @@ test("enabled=true con umbrales nulos o invertidos ⇒ SETTINGS_INVALID", { skip
   await withTestTransaction(await testPool(), async (client) => {
     const adminId = await seedAdmin(client);
 
+    await fraudSettingsAdapter.updateFraudSettings(
+      client,
+      { enabled: false, highValueThresholdUsd: null, manualReviewThresholdUsd: null },
+      adminId,
+    );
     await expectInvalid(
       fraudSettingsAdapter.updateFraudSettings(client, { enabled: true }, adminId),
     );
 
     const inverted = await fraudSettingsAdapter.updateFraudSettings(
       client,
-      { highValueThresholdBob: "500", manualReviewThresholdBob: "100" },
+      { highValueThresholdUsd: "500", manualReviewThresholdUsd: "100" },
       adminId,
     );
-    assert.equal(Number(inverted.highValueThresholdBob), 500);
+    assert.equal(Number(inverted.highValueThresholdUsd), 500);
 
     await expectInvalid(
       fraudSettingsAdapter.updateFraudSettings(client, { enabled: true }, adminId),
@@ -130,7 +135,7 @@ test("los switches aceptan booleanos y `enabled` habilita con umbrales válidos"
 
     await fraudSettingsAdapter.updateFraudSettings(
       client,
-      { highValueThresholdBob: "500", manualReviewThresholdBob: "2000" },
+      { highValueThresholdUsd: "500", manualReviewThresholdUsd: "2000" },
       adminId,
     );
     const enabled = await fraudSettingsAdapter.updateFraudSettings(

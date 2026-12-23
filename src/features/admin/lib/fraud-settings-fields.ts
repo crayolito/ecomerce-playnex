@@ -1,5 +1,6 @@
 /**
- * Metadata de los 25 controles de CFG-7 (singleton `fraud_settings`).
+ * Metadata de los 25 controles visibles de CFG-7 (singleton `fraud_settings`).
+ * Los umbrales de pedidos se editan en USD; las columnas BOB quedan legado oculto.
  * PURO: lo consumen el formulario y los tests de contrato. Cada `min`/`max`/regla
  * se deriva del CHECK real de `0006_antifraude.sql`, no de una descripción genérica.
  */
@@ -45,15 +46,15 @@ export const FRAUD_SETTINGS_FIELDS: readonly FraudSettingsField[] = [
     kind: "switch",
   },
   {
-    column: "high_value_threshold_bob", key: "highValueThresholdBob", group: THRESHOLDS,
-    label: "Umbral de alto valor (Bs)",
-    help: "Si el monto del pedido en bolivianos es igual o mayor a este valor, se suma el puntaje de alto valor; por sí solo no manda el pedido a revisión manual. Rango: monto en Bs de 0 hacia arriba, hasta 2 decimales; vacío = sin umbral (solo con el motor desactivado). Obligatorio al activar el motor y debe ser menor o igual al umbral de revisión manual. Los pedidos en dólares se convierten a bolivianos con la tasa de cambio congelada al momento de la compra. Ejemplo: con 500, un pedido de Bs 600 suma los puntos de alto valor.",
+    column: "high_value_threshold_usd", key: "highValueThresholdUsd", group: THRESHOLDS,
+    label: "Umbral de alto valor (USD)",
+    help: "Si el total del pedido en dólares es igual o mayor a este valor, se suma el puntaje de alto valor; por sí solo no manda el pedido a revisión manual. Rango: monto en USD de 0 hacia arriba, hasta 2 decimales; vacío = sin umbral (solo con el motor desactivado). Obligatorio al activar el motor y debe ser menor o igual al umbral de revisión manual. Los pedidos históricos en bolivianos se comparan con su umbral legado en Bs. Ejemplo: con 72, un pedido de USD 85 suma los puntos de alto valor.",
     kind: "money", min: 0, nullable: true,
   },
   {
-    column: "manual_review_threshold_bob", key: "manualReviewThresholdBob", group: THRESHOLDS,
-    label: "Umbral de revisión manual (Bs)",
-    help: "Si el monto del pedido en bolivianos es igual o mayor a este valor, el pedido queda retenido para revisión manual aunque el puntaje sea bajo, y además suma el puntaje de revisión manual. Rango: monto en Bs de 0 hacia arriba, hasta 2 decimales; vacío = sin umbral (solo con el motor desactivado). Obligatorio al activar el motor y debe ser mayor o igual al umbral de alto valor. Los pedidos en dólares se convierten a bolivianos con la tasa de cambio congelada al momento de la compra. Ejemplo: con 2.000, un pedido de Bs 2.500 va a revisión manual.",
+    column: "manual_review_threshold_usd", key: "manualReviewThresholdUsd", group: THRESHOLDS,
+    label: "Umbral de revisión manual (USD)",
+    help: "Si el total del pedido en dólares es igual o mayor a este valor, el pedido queda retenido para revisión manual aunque el puntaje sea bajo, y además suma el puntaje de revisión manual. Rango: monto en USD de 0 hacia arriba, hasta 2 decimales; vacío = sin umbral (solo con el motor desactivado). Obligatorio al activar el motor y debe ser mayor o igual al umbral de alto valor. Los pedidos históricos en bolivianos se comparan con su umbral legado en Bs. Ejemplo: con 300, un pedido de USD 350 va a revisión manual.",
     kind: "money", min: 0, nullable: true,
   },
   {

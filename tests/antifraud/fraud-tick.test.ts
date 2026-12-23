@@ -70,7 +70,8 @@ async function seedPaidOrder(c: PoolClient): Promise<string> {
 async function enableEngine(c: PoolClient): Promise<void> {
   await c.query(
     `UPDATE fraud_settings
-     SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000
+     SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000,
+         high_value_threshold_usd = 72, manual_review_threshold_usd = 300
      WHERE id = true`,
   );
 }
@@ -237,7 +238,9 @@ test("AC-G3 fraud.delay vencido libera y cierra el job", async (t) => {
     await c.query(
       `UPDATE fraud_settings
        SET enabled = true, high_value_threshold_bob = 500,
-           manual_review_threshold_bob = 2000, score_delay_at = 0, score_hold_at = 51
+           manual_review_threshold_bob = 2000,
+           high_value_threshold_usd = 72, manual_review_threshold_usd = 300,
+           score_delay_at = 0, score_hold_at = 51
        WHERE id = true`,
     );
     const orderId = await seedPaidOrder(c);

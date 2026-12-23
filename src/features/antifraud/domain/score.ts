@@ -26,16 +26,27 @@ export function assessFraudScore(
   const codes: FraudSignalCode[] = [];
   let score = 0;
 
-  const highValue = settings.highValueThresholdBob;
-  if (highValue !== null && compareBobAmounts(signals.amountBob, highValue) >= 0) {
+  const isUsdOrder = signals.currency === "USD";
+  const amountForThreshold = isUsdOrder ? signals.amountUsd ?? null : signals.amountBob;
+  const highValue = isUsdOrder
+    ? settings.highValueThresholdUsd
+    : settings.highValueThresholdBob;
+  if (
+    highValue !== null &&
+    amountForThreshold !== null &&
+    compareBobAmounts(amountForThreshold, highValue) >= 0
+  ) {
     score += settings.points.highValue;
     codes.push("HIGH_VALUE");
   }
 
-  const manualReview = settings.manualReviewThresholdBob;
+  const manualReview = isUsdOrder
+    ? settings.manualReviewThresholdUsd
+    : settings.manualReviewThresholdBob;
   if (
     manualReview !== null &&
-    compareBobAmounts(signals.amountBob, manualReview) >= 0
+    amountForThreshold !== null &&
+    compareBobAmounts(amountForThreshold, manualReview) >= 0
   ) {
     score += settings.points.manualReview;
     codes.push("MANUAL_REVIEW_AMOUNT");

@@ -1,5 +1,6 @@
 import type { InputSchemaFieldV1 } from "../../product-detail/lib/input-schema";
 import type { ProductRowDTO, SlotDTO, VariantRowDTO } from "../data/catalog-admin-ops";
+import { bobEquivalentFromUsd } from "../../../lib/currency/bob-equivalent";
 
 /**
  * Borradores y payloads puros del alta/edición de variantes. El servidor sigue siendo la
@@ -32,10 +33,8 @@ export type InputSchemaFieldInput = {
 export type SlotKey = keyof VariantRowDTO["slots"];
 
 export const SLOT_KEYS: { key: SlotKey; label: string }[] = [
-  { key: "clientBob", label: "Bolivia (BOB) — Cliente" },
-  { key: "clientUsd", label: "Internacional (USD) — Cliente" },
-  { key: "resellerBob", label: "Bolivia (BOB) — Revendedor" },
-  { key: "resellerUsd", label: "Internacional (USD) — Revendedor" },
+  { key: "clientUsd", label: "Cliente (USD)" },
+  { key: "resellerUsd", label: "Revendedor (USD)" },
 ];
 
 export const INPUT_FIELD_TYPES: ReadonlyArray<{ value: InputFieldType; label: string }> = [
@@ -90,9 +89,7 @@ export function emptyVariantDraft(): VariantDraft {
     costAmount: "",
     stockQuantity: "",
     slots: {
-      clientBob: emptySlot(),
       clientUsd: emptySlot(),
-      resellerBob: emptySlot(),
       resellerUsd: emptySlot(),
     },
   };
@@ -126,9 +123,7 @@ export function variantDraftFromRow(variant: VariantRowDTO): VariantDraft {
     costAmount: variant.costAmount ?? "",
     stockQuantity: variant.stockQuantity !== null ? String(variant.stockQuantity) : "",
     slots: {
-      clientBob: slotDraftOf(variant.slots.clientBob),
       clientUsd: slotDraftOf(variant.slots.clientUsd),
-      resellerBob: slotDraftOf(variant.slots.resellerBob),
       resellerUsd: slotDraftOf(variant.slots.resellerUsd),
     },
   };
@@ -298,9 +293,9 @@ export type DerivedPricePreview =
   | { ok: false; reason: "missing_cost" | "invalid_margin" | "missing_rate" };
 
 /**
- * Calcula en vivo el precio de un slot `derived` sin tocar la BD:
- * - USD: round(costoUsd * (1 + margen/100), 2) half-up.
- * - BOB: ceil(costoUsd * tasaUsdBob * (1 + margen/100) / step) * step (igual que `round_up_to_step`).
+ * Calcula en vivo el precio de un slot `derived` sin tocar la BD.
+ * La base es siempre USD: `round(costoUsd * (1 + margen/100), 2)` half-up.
+ * Para la vista BOB se aplica la regla única `bobEquivalentFromUsd` con la tasa vigente.
  * Aritmética exacta con BigInt (sin floats) para que el preview coincida con el resolvedor.
  */
 export function previewDerivedPrice(input: {
@@ -308,6 +303,7 @@ export function previewDerivedPrice(input: {
   marginPct: string;
   currency: "USD" | "BOB";
   usdToBobRate?: string | null;
+  /** Legado: la vista Bs derivada de USD ya no usa paso de redondeo. */
   roundingStep?: string | null;
 }): DerivedPricePreview {
   const cost = parseUnsignedDecimal(input.costUsd);
@@ -323,34 +319,71 @@ export function previewDerivedPrice(input: {
   const factorNumerator = hundredScaled + margin.units;
   const marginDenominatorScale = margin.scale + 2; // /100
 
-  if (input.currency === "USD") {
-    const numerator = cost.units * factorNumerator;
-    const scale = cost.scale + marginDenominatorScale;
-    return { ok: true, amount: roundHalfUpToCents(numerator, scale) };
-  }
+  const numerator = cost.units * factorNumerator;
+  const scale = cost.scale + marginDenominatorScale;
+  const amountUsd = roundHalfUpToCents(numerator, scale);
 
-  const rateRaw = (input.usdToBobRate ?? "").trim();
-  if (rateRaw === "") return { ok: false, reason: "missing_rate" };
+  if (input.currency === "USD") return { ok: true, amount: amountUsd };
+
+  const bob = previewBobEquivalent(amountUsd, input.usdToBobRate);
+  if (bob === null) return { ok: false, reason: "missing_rate" };
+  return { ok: true, amount: bob };
+}
+
+/** Equivalente Bs de un monto USD con la tasa vigente, o `null` si falta/es inválida. */
+export function previewBobEquivalent(
+  amountUsd: string,
+  usdToBobRate?: string | null,
+): string | null {
+  const rateRaw = (usdToBobRate ?? "").trim();
+  if (rateRaw === "") return null;
   const rate = parseUnsignedDecimal(rateRaw);
-  if (!rate || rate.units === BigInt(0)) return { ok: false, reason: "missing_rate" };
+  if (!rate || rate.units === BigInt(0)) return null;
+  const amount = parseUnsignedDecimal(amountUsd);
+  if (!amount || amount.units <= BigInt(0)) return null;
+  try {
+    return bobEquivalentFromUsd(amountUsd.trim(), rateRaw);
+  } catch {
+    return null;
+  }
+}
 
-  const stepRaw = (input.roundingStep ?? "").trim();
-  const parsedStep = stepRaw === "" ? null : parseUnsignedDecimal(stepRaw);
-  const step =
-    parsedStep && parsedStep.units !== BigInt(0) ? parsedStep : { units: BigInt(1), scale: 0 };
+export type SlotPreview =
+  | { ok: false; reason: "missing_cost" | "invalid_margin" | "invalid_amount" }
+  | { ok: true; usd: string; bob: string | null };
 
-  const rawNumerator = cost.units * rate.units * factorNumerator;
-  const rawScale = cost.scale + rate.scale + marginDenominatorScale;
-
-  // raw / step = (rawNumerator * 10^step.scale) / (10^rawScale * step.units)
-  const dividend = rawNumerator * pow10(step.scale);
-  const divisor = pow10(rawScale) * step.units;
-  const ceilUnits = (dividend + divisor - BigInt(1)) / divisor;
-  // resultado = ceilUnits * step.units / 10^step.scale
-  const resultUnits = ceilUnits * step.units;
-  const displayScale = Math.max(2, step.scale);
-  const scaledUnits = resultUnits * pow10(displayScale - step.scale);
-  return { ok: true, amount: formatScaled(scaledUnits, displayScale) };
+/** Vista previa de un slot en USD base y su equivalente Bs con la tasa vigente (si existe). */
+export function previewSlotPrice(input: {
+  mode: SlotDraft["mode"];
+  amount: string;
+  marginPct: string;
+  costUsd: string;
+  usdToBobRate?: string | null;
+}): SlotPreview | null {
+  if (input.mode === "none") return null;
+  if (input.mode === "manual") {
+    const raw = input.amount.trim();
+    if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(raw) || Number(raw) <= 0) {
+      return { ok: false, reason: "invalid_amount" };
+    }
+    return { ok: true, usd: raw, bob: previewBobEquivalent(raw, input.usdToBobRate) };
+  }
+  const derived = previewDerivedPrice({
+    costUsd: input.costUsd,
+    marginPct: input.marginPct,
+    currency: "USD",
+  });
+  if (!derived.ok) {
+    return {
+      ok: false,
+      reason: derived.reason === "missing_cost" ? "missing_cost" : "invalid_margin",
+    };
+  }
+  return {
+    ok: true,
+    usd: derived.amount,
+    bob: previewBobEquivalent(derived.amount, input.usdToBobRate),
+  };
 }
 
 /** Formato de dinero del preview admin: `US$ 12.00` / `Bs 83.50`. */

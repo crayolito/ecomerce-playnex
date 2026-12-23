@@ -36,7 +36,7 @@ import {
   inputSchemaDraftFromFields,
   isSingleAutomaticManualType,
   normalizedInputSchema,
-  previewDerivedPrice,
+  previewSlotPrice,
   productRowFromCreatedData,
   providerImageCoverLabel,
   type InputFieldDraft,
@@ -186,10 +186,6 @@ const CHIP_CLASS =
 
 const COVER_ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"] as const;
 const COVER_ACCEPT = "image/jpeg,image/png,image/webp,image/avif";
-
-function slotCurrencyFor(key: SlotKey): "BOB" | "USD" {
-  return key.endsWith("Bob") ? "BOB" : "USD";
-}
 
 function isPreviewableHttpsUrl(value: string): boolean {
   const trimmed = value.trim();
@@ -1332,17 +1328,13 @@ export function AdminProductEditor({
                 <legend className="text-sm font-semibold text-text">Precios por audiencia</legend>
                 {SLOT_KEYS.map(({ key, label }) => {
                   const slot = draft.initialVariant.slots[key];
-                  const currency = slotCurrencyFor(key);
-                  const preview =
-                    slot.mode === "derived"
-                      ? previewDerivedPrice({
-                          costUsd: draft.initialVariant.costAmount,
-                          marginPct: slot.marginPct,
-                          currency,
-                          usdToBobRate,
-                          roundingStep: priceRoundingStep,
-                        })
-                      : null;
+                  const preview = previewSlotPrice({
+                    mode: slot.mode,
+                    amount: slot.amount,
+                    marginPct: slot.marginPct,
+                    costUsd: draft.initialVariant.costAmount,
+                    usdToBobRate,
+                  });
                   return (
                     <div key={key} className="grid grid-cols-1 items-end gap-2 sm:grid-cols-3">
                       <label className="flex flex-col gap-1 text-xs text-muted">
@@ -1380,7 +1372,7 @@ export function AdminProductEditor({
                           className={`${ADMIN_INPUT_CLASS} tabular-nums`}
                         />
                       ) : null}
-                      {slot.mode === "derived" && preview ? (
+                      {preview ? (
                         <p
                           role="status"
                           aria-live="polite"
@@ -1389,13 +1381,18 @@ export function AdminProductEditor({
                             preview.ok ? "font-medium tabular-nums text-text" : "text-muted"
                           }`}
                         >
-                          {preview.ok
-                            ? formatPreviewMoney(preview.amount, currency)
-                            : preview.reason === "missing_rate"
-                              ? "Falta tasa USD→BOB"
-                              : preview.reason === "missing_cost"
-                                ? "Cargá el costo (USD) para ver el precio"
-                                : "Margen inválido"}
+                          {preview.ok ? (
+                            <>
+                              {formatPreviewMoney(preview.usd, "USD")}
+                              {preview.bob ? ` · ≈ ${formatPreviewMoney(preview.bob, "BOB")}` : " · Falta tasa USD→BOB"}
+                            </>
+                          ) : preview.reason === "missing_cost" ? (
+                            "Cargá el costo (USD) para ver el precio"
+                          ) : preview.reason === "invalid_amount" ? (
+                            "Monto inválido"
+                          ) : (
+                            "Margen inválido"
+                          )}
                         </p>
                       ) : null}
                     </div>

@@ -1,6 +1,6 @@
 # Índice del esquema
 
-> generado de db/schema.sql (última migración 0051) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+> generado de db/schema.sql (última migración 0052) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 > 60 objetos. Cómo se usa: elegí acá las tablas que toca la tarea y leé SOLO `tablas/<tabla>.sql` (trae columnas, constraints, FKs, índices, triggers y sus funciones). `→` = a quién apunta por FK, `←` = quién la apunta. Nunca leas el dump completo.
 
 - `admin_reauth_proofs` — 7 col: id, user_id, session_id, scope, created_at, expires_at, consumed_at | PK id | → sessions, users | 2 idx | ~303 tok
@@ -20,7 +20,7 @@
 - `email_templates` — 10 col: key, event_type, subject, body_text, body_html, variables_schema, is_active, version, updated_by, updated_at | PK key | → users | ← email_template_versions | ~448 tok
 - `exchange_rates` — 7 col: id, base_currency, quote_currency, rate, note, created_by, created_at | PK id | → users | 1 idx | 1 trg | ~318 tok
 - `fraud_decisions` — 16 col: id, order_id, payment_id, kind, outcome, score, signal_codes, amount_bob, currency, amount_original, fx_rate_to_bob, settings_snapshot, actor_type, actor_user_id, reason, created_at | PK id | → orders, payments, users | 4 idx | 1 trg | ~975 tok
-- `fraud_settings` — 28 col: id, enabled, high_value_threshold_bob, manual_review_threshold_bob, delay_minutes, score_delay_at, score_hold_at, points_high_value, points_manual_review, points_new_account, points_first_purchase, points_burst, points_crypto, points_ip_blocked, points_disposable_email, points_multi_account, new_account_max_hours, burst_window_minutes, burst_count, block_ip_enabled, block_disposable_email_enabled, multi_account_enabled, fingerprint_enabled, max_accounts_per_ip_24h, max_accounts_per_fingerprint, multi_account_window_hours, updated_by, updated_at | PK id | → users | 1 trg | ~1122 tok
+- `fraud_settings` — 30 col: id, enabled, high_value_threshold_bob, manual_review_threshold_bob, delay_minutes, score_delay_at, score_hold_at, points_high_value, points_manual_review, points_new_account, points_first_purchase, points_burst, points_crypto, points_ip_blocked, points_disposable_email, points_multi_account, new_account_max_hours, burst_window_minutes, burst_count, block_ip_enabled, block_disposable_email_enabled, multi_account_enabled, fingerprint_enabled, max_accounts_per_ip_24h, max_accounts_per_fingerprint, multi_account_window_hours, updated_by, updated_at, high_value_threshold_usd, manual_review_threshold_usd | PK id | → users | 1 trg | ~1224 tok
 - `idempotency_keys` — 6 col: scope, key, request_hash, response, created_at, expires_at | PK scope, key | 1 idx | ~155 tok
 - `jobs` — 14 col: id, queue, type, payload, status, run_at, attempts, max_attempts, locked_at, locked_by, dedup_key, last_error, created_at, finished_at | PK id | 3 idx | ~319 tok
 - `messages` — 17 col: id, conversation_id, sender_type, sender_user_id, kind, body, read_at, created_at, image_public_id, image_version, image_width, image_height, image_format, image_bytes, order_item_id, delivery_fields, edited_at | PK id | → conversations, order_items, users | 3 idx | 1 trg | ~903 tok

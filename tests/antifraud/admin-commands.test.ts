@@ -134,11 +134,15 @@ async function holdOrder(
 
 const HOLD_SETTINGS = `UPDATE fraud_settings
   SET enabled = true, high_value_threshold_bob = 500,
-      manual_review_threshold_bob = 2000, score_delay_at = 0, score_hold_at = 20
+      manual_review_threshold_bob = 2000,
+      high_value_threshold_usd = 72, manual_review_threshold_usd = 300,
+      score_delay_at = 0, score_hold_at = 20
   WHERE id = true`;
 
 const validSettings = {
   enabled: true,
+  highValueThresholdUsd: "72.00",
+  manualReviewThresholdUsd: "300.00",
   highValueThresholdBob: "500.00",
   manualReviewThresholdBob: "2000.00",
   delayMinutes: 30,
@@ -179,7 +183,7 @@ test("AC-A1 settings inválidos (habilitar sin umbrales) → FRAUD_SETTINGS_INVA
     const out = await fraudAdminCommands(depsFor(c, "admin")).updateSettings({
       ...validSettings,
       enabled: true,
-      highValueThresholdBob: null,
+      highValueThresholdUsd: null,
     });
     assert.equal(out.ok, false);
     if (out.ok) return;
@@ -280,7 +284,8 @@ test("AC-A2 approve sobre pedido normal → FRAUD_NOT_IN_HOLD", async (t) => {
     await seedAdmin(c);
     await c.query(
       `UPDATE fraud_settings
-       SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000
+       SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000,
+           high_value_threshold_usd = 72, manual_review_threshold_usd = 300
        WHERE id = true`,
     );
     const { orderId, paymentId } = await seedPaidOrder(c);
@@ -391,6 +396,7 @@ test("AC-A4 cola de revisión lista hold y excluye normales/resueltos", async (t
     await c.query(
       `UPDATE fraud_settings
        SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000,
+           high_value_threshold_usd = 72, manual_review_threshold_usd = 300,
            score_delay_at = 31, score_hold_at = 51
        WHERE id = true`,
     );

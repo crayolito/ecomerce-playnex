@@ -79,9 +79,10 @@ async function seedRate(c: PoolClient, rate = "6.960000"): Promise<void> {
   );
 }
 
-/** AC-MR-22: habilita el riel BOB (BD de test nace con is_enabled=false). */
+/** AC-MR-22: habilita el riel USD (BD de test nace con is_enabled=false). */
 async function seedRails(c: PoolClient): Promise<void> {
-  await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'qr_bob'`);
+  await c.query(`UPDATE payment_methods SET is_enabled = false`);
+  await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'binance_pay'`);
 }
 
 async function seedVariant(c: PoolClient, listPrice = "10.00"): Promise<string> {
@@ -94,7 +95,7 @@ async function seedVariant(c: PoolClient, listPrice = "10.00"): Promise<string> 
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (
        product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
-       price_client_bob_mode, price_client_bob_amount
+       price_client_usd_mode, price_client_usd_amount
      ) VALUES ($1, 'v1', 'manual_chat', 'fixed', $2::numeric, true, 'manual', $2::numeric)
      RETURNING id`,
     [product.rows[0].id, listPrice],
@@ -103,8 +104,8 @@ async function seedVariant(c: PoolClient, listPrice = "10.00"): Promise<string> 
 }
 
 const baseCreate = {
-  currency: "BOB",
-  methodCode: "qr_bob",
+  currency: "USD",
+  methodCode: "binance_pay",
   guestEmail: "buyer@test.local",
   captchaToken: "ok",
   session: null,

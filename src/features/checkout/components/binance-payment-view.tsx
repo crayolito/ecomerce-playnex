@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { formatMoney } from "@/lib/currency/money";
 import type { StoreCurrency } from "@/lib/currency/store-currency";
 import { INTERNAL_ERROR } from "@/lib/errors/codes";
 import {
@@ -30,6 +31,8 @@ type BinancePaymentViewProps = {
   token: string;
   amount: string;
   currency: StoreCurrency;
+  displayAmount: string;
+  displayCurrency: StoreCurrency;
   publicCode: string;
   paymentId: string;
   fixedQr: FixedQrView;
@@ -137,6 +140,8 @@ export function BinancePaymentView({
   token,
   amount,
   currency,
+  displayAmount,
+  displayCurrency,
   publicCode,
   paymentId,
   fixedQr,
@@ -271,6 +276,14 @@ export function BinancePaymentView({
               >
                 {copyValues.amount} {currency}
               </p>
+              {displayCurrency !== currency ? (
+                <p
+                  data-testid="binance-display-equivalent"
+                  className="text-sm text-muted"
+                >
+                  Equivale a {formatMoney(displayAmount, displayCurrency)}
+                </p>
+              ) : null}
               <CopyButton
                 value={copyValues.amount}
                 label="Copiar monto"

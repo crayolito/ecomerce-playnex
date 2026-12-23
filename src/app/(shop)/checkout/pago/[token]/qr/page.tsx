@@ -8,6 +8,7 @@ import {
 } from "@/features/checkout/lib/order-read";
 import { getPool } from "@/lib/db/pool";
 import { BusinessError } from "@/lib/errors/problem";
+import { readCurrencyPreference } from "@/lib/currency/read-currency";
 
 type QrPageProps = {
   params: Promise<{ token: string }>;
@@ -27,8 +28,12 @@ export default function CheckoutPagoQrPage({ params }: QrPageProps) {
 
 async function loadQrState(token: string) {
   try {
-    const header = await readOrderHeader(getPool(), token);
-    const payment = await readLastPayment(getPool(), header.orderId);
+    const viewCurrency = await readCurrencyPreference();
+    const header = await readOrderHeader(getPool(), token, viewCurrency);
+    const payment = await readLastPayment(getPool(), header.orderId, {
+      fxRateToBob: header.fxRateToBob,
+      viewCurrency: header.order.displayCurrency,
+    });
     return { order: header.order, payment };
   } catch (error) {
     if (error instanceof BusinessError) notFound();
@@ -61,6 +66,8 @@ async function QrBody({ params }: QrPageProps) {
         token={token}
         amount={payment.amountExpected}
         currency={payment.currency}
+        displayAmount={payment.displayAmountExpected}
+        displayCurrency={payment.displayCurrency}
         publicCode={order.publicCode}
         paymentId={payment.paymentId}
         fixedQr={payment.fixedQr}
@@ -75,8 +82,8 @@ async function QrBody({ params }: QrPageProps) {
   return (
     <QrPaymentView
       token={token}
-      amount={payment.amountExpected}
-      currency={payment.currency}
+      amount={payment.displayAmountExpected}
+      currency={payment.displayCurrency}
       publicCode={order.publicCode}
       paymentId={payment.paymentId}
       displayPayload={payment.displayPayload ?? ""}

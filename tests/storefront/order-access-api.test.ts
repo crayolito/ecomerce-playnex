@@ -120,6 +120,8 @@ test("recover: email sin pedidos → lista vacía; con pedidos → hasta 10, má
     assert.deepEqual(Object.keys(rows[0]).sort(), [
       "createdAt",
       "currency",
+      "displayCurrency",
+      "displayTotal",
       "publicCode",
       "status",
       "total",

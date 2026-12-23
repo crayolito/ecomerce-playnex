@@ -1,6 +1,6 @@
 -- tabla: store_settings
 
--- generado de db/schema.sql (última migración 0051) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0052) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.store_settings (
     id boolean DEFAULT true NOT NULL,

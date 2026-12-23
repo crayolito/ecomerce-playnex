@@ -140,7 +140,7 @@ test("schema: manual fulfillment type is allowlisted on product creation", () =>
       manualFulfillmentType,
       initialVariant: {
         stockQuantity: 0,
-        slots: { clientBob: { mode: "manual", amount: "10" } },
+        slots: { clientUsd: { mode: "manual", amount: "10" } },
         costAmount: "5",
         costCurrency: "USD",
       },
@@ -284,7 +284,6 @@ test("S2 PG: Códigos/Cuentas nacen con su variante única manual_chat; manual_t
           initialVariant: {
             stockQuantity: 7,
             slots: {
-              clientBob: { mode: "manual", amount: "70" },
               clientUsd: { mode: "derived", marginPct: "20" },
             },
             costAmount: "5",
@@ -302,10 +301,12 @@ test("S2 PG: Códigos/Cuentas nacen con su variante única manual_chat; manual_t
         position: number;
         price_client_bob_amount: string | null;
         price_client_usd_mode: string | null;
+        price_client_usd_amount: string | null;
       }>(
         `SELECT name, fulfillment_type, is_enabled, stock_quantity, position,
                 price_client_bob_amount::text AS price_client_bob_amount,
-                price_client_usd_mode
+                price_client_usd_mode,
+                price_client_usd_amount::text AS price_client_usd_amount
            FROM product_variants
           WHERE product_id = $1::uuid AND deleted_at IS NULL`,
         [created.id],
@@ -317,8 +318,9 @@ test("S2 PG: Códigos/Cuentas nacen con su variante única manual_chat; manual_t
           is_enabled: false,
           stock_quantity: 7,
           position: 0,
-          price_client_bob_amount: "70.00",
+          price_client_bob_amount: null,
           price_client_usd_mode: "derived",
+          price_client_usd_amount: null,
         },
       ]);
 

@@ -117,6 +117,8 @@ test("pago: allowlist exacta y display payload de `payments` (AC-SF-13/17)", asy
       "amountExpected",
       "checkoutUrl",
       "currency",
+      "displayAmountExpected",
+      "displayCurrency",
       "displayPayload",
       "expiresAt",
       "fixedQr",
@@ -158,6 +160,8 @@ test("estado completo: orden + pago + ítems del puerto, sin campos internos", a
     assert.deepEqual(Object.keys(state).sort(), ["items", "order", "payment"]);
     assert.deepEqual(Object.keys(state.order).sort(), [
       "currency",
+      "displayCurrency",
+      "displayTotal",
       "expiresAt",
       "publicCode",
       "status",

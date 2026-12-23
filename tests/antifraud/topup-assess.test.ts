@@ -17,6 +17,8 @@ function settings(
 ): FraudSettingsSnapshot {
   return {
     enabled: true,
+    highValueThresholdUsd: null,
+    manualReviewThresholdUsd: null,
     highValueThresholdBob: null,
     manualReviewThresholdBob: null,
     delayMinutes: 30,

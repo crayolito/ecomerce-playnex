@@ -26,6 +26,8 @@ function settings(
 ): FraudSettingsSnapshot {
   return {
     enabled: true,
+    highValueThresholdUsd: null,
+    manualReviewThresholdUsd: null,
     highValueThresholdBob: "500.00",
     manualReviewThresholdBob: "1000.00",
     delayMinutes: 30,
@@ -167,6 +169,49 @@ test("AC-S6 cripto suma; qr_bob y wallet no", () => {
     assert.equal(out.score, 0);
     assert.deepEqual(out.codes, []);
   }
+});
+
+test("AC-S5 pedidos USD comparan umbrales USD; pedidos BOB históricos comparan umbrales BOB", () => {
+  const s = settings({
+    highValueThresholdUsd: "50.00",
+    manualReviewThresholdUsd: "100.00",
+    highValueThresholdBob: "500.00",
+    manualReviewThresholdBob: "1000.00",
+  });
+  const usdSignals = signals({
+    currency: "USD",
+    amountUsd: "100.00",
+    amountBob: "696.00",
+  });
+  const usd = assessFraudScore(usdSignals, s);
+  assert.equal(usd.score, 50);
+  assert.deepEqual(usd.codes, ["HIGH_VALUE", "MANUAL_REVIEW_AMOUNT"]);
+  assert.equal(
+    decideOutcome({
+      score: usd.score,
+      amountBob: "696.00",
+      currency: "USD",
+      amountUsd: "100.00",
+      signals: usdSignals,
+      settings: s,
+    }),
+    "retencion",
+  );
+
+  const bobSignals = signals({ currency: "BOB", amountBob: "600.00" });
+  const bob = assessFraudScore(bobSignals, s);
+  assert.equal(bob.score, 30, "600 BOB no debe disparar el umbral USD de 100");
+  assert.deepEqual(bob.codes, ["HIGH_VALUE"]);
+  assert.equal(
+    decideOutcome({
+      score: bob.score,
+      amountBob: "600.00",
+      currency: "BOB",
+      signals: bobSignals,
+      settings: s,
+    }),
+    "normal",
+  );
 });
 
 test("AC-S7 USD usa la tasa congelada inyectada; BOB no multiplica", () => {

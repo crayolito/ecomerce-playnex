@@ -24,6 +24,10 @@ export type PaymentMethodCode = "binance_pay" | "qr_bob" | "wallet" | string;
 
 /** Señales ya resueltas por `application` (el dominio no consulta la BD). */
 export type FraudSignals = {
+  /** Moneda del pedido evaluado (default BOB: recargas y pedidos históricos). */
+  currency?: "USD" | "BOB";
+  /** Total del pedido cuando `currency === "USD"`. */
+  amountUsd?: string | null;
   amountBob: string;
   paymentMethod: PaymentMethodCode;
   /** null = sin historial suficiente (guest sin cuenta): no dispara nuevo/primera. */
@@ -50,6 +54,8 @@ export type FraudPoints = {
 
 export type FraudSettingsSnapshot = {
   enabled: boolean;
+  highValueThresholdUsd: string | null;
+  manualReviewThresholdUsd: string | null;
   highValueThresholdBob: string | null;
   manualReviewThresholdBob: string | null;
   delayMinutes: number;

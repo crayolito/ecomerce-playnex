@@ -62,9 +62,10 @@ async function seedRate(c: PoolClient): Promise<void> {
   );
 }
 
-/** AC-MR-22: habilita el riel BOB (BD de test nace con is_enabled=false). */
+/** AC-MR-22: habilita el riel USD (BD de test nace con is_enabled=false). */
 async function seedRails(c: PoolClient): Promise<void> {
-  await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'qr_bob'`);
+  await c.query(`UPDATE payment_methods SET is_enabled = false`);
+  await c.query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'binance_pay'`);
 }
 
 async function seedOwnStockVariant(c: PoolClient): Promise<string> {
@@ -76,8 +77,8 @@ async function seedOwnStockVariant(c: PoolClient): Promise<string> {
   const v = await c.query<{ id: string }>(
     `INSERT INTO product_variants (
        product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
-       price_client_bob_mode, price_client_bob_amount,
-       price_reseller_bob_mode, price_reseller_bob_amount
+       price_client_usd_mode, price_client_usd_amount,
+       price_reseller_usd_mode, price_reseller_usd_amount
      ) VALUES ($1,'v','own_stock','fixed',10,true,'manual',10,'manual',10)
      RETURNING id`,
     [p.rows[0].id],
@@ -114,8 +115,8 @@ test("sweep expire sobre paid + reserved_until vencido mantiene stock reserved",
     const created = await createOrder(
       {
         lines: [{ variantId, quantity: 1 }],
-        currency: "BOB",
-        methodCode: "qr_bob",
+        currency: "USD",
+        methodCode: "binance_pay",
         guestEmail: "paid-sweep@test.local",
         idempotencyKey: `psw-${randomUUID()}`,
         session: null,

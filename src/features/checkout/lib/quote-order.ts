@@ -11,6 +11,7 @@ import {
   type Queryable,
 } from "../../product-detail/lib/price-fx";
 import { resolveUnitPrice } from "../../product-detail/lib/price-resolver";
+import { bobEquivalentFromUsd } from "../../payments/lib/money";
 import type {
   QuoteLineResult,
   QuoteResult,
@@ -71,11 +72,12 @@ export async function quoteOrder(
   }
   const currency = input.currency;
 
-  // BOB exige tasa (freeze de cost_bob y prerrequisito de go-live). USD no: la
-  // tasa se usa solo si una línea derivada convierte moneda (`fxRateUsed`).
-  const initialRate =
+  // La vista BOB exige tasa vigente USD→BOB (precio base USD convertido con
+  // bobEquivalentFromUsd). USD no: la tasa se usa solo si una línea derivada
+  // necesita convertir un costo en BOB (`fxRateUsed`).
+  const viewRate =
     currency === "BOB" ? await loadLatestUsdToBobRate(deps.pool) : null;
-  if (currency === "BOB" && initialRate === null) {
+  if (currency === "BOB" && viewRate === null) {
     throw new BusinessError(FX_RATE_MISSING);
   }
 
@@ -99,10 +101,12 @@ export async function quoteOrder(
   for (const line of input.lines) {
     let priced;
     try {
+      // El precio base es siempre USD; la vista Bs se calcula después del
+      // descuento de revendedor con la tasa vigente (S2).
       priced = await resolveUnitPrice({
         variantId: line.variantId,
         session: input.session,
-        currency,
+        currency: "USD",
         pool: deps.pool,
       });
     } catch (error) {
@@ -117,31 +121,43 @@ export async function quoteOrder(
 
     if (priced.fxRateUsed !== null) fxRateUsed = priced.fxRateUsed;
 
-    const unitAmount =
+    const unitAmountUsd =
       resellerDiscountPct === "0"
         ? priced.amount
         : applyDiscountPct(priced.amount, resellerDiscountPct);
-    const { nextSubtotalCents, lineTotal } = addLineToSubtotal(
+    const usdLine = addLineToSubtotal(
       subtotalCents,
-      unitAmount,
+      unitAmountUsd,
       line.quantity,
     );
-    subtotalCents = nextSubtotalCents;
+    subtotalCents = usdLine.nextSubtotalCents;
+    const unitPrice =
+      currency === "BOB"
+        ? bobEquivalentFromUsd(unitAmountUsd, viewRate as string)
+        : unitAmountUsd;
+    const lineTotal =
+      currency === "BOB"
+        ? bobEquivalentFromUsd(usdLine.lineTotal, viewRate as string)
+        : usdLine.lineTotal;
     lines.push({
       variantId: line.variantId,
       status: "priced",
-      unitPrice: unitAmount,
+      unitPrice,
       lineTotal,
     });
   }
 
-  const total = totalFromSubtotalCents(subtotalCents);
+  const totalUsd = totalFromSubtotalCents(subtotalCents);
+  const total =
+    currency === "BOB"
+      ? bobEquivalentFromUsd(totalUsd, viewRate as string)
+      : totalUsd;
   return {
     currency,
     subtotal: total,
     total,
     // USD sin conversión no necesita tasa: `null` es un valor de contrato válido.
-    fxRateToBob: currency === "BOB" ? initialRate : fxRateUsed,
+    fxRateToBob: currency === "BOB" ? viewRate : fxRateUsed,
     lines,
   };
 }

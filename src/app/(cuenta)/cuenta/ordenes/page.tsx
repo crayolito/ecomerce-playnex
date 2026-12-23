@@ -21,6 +21,7 @@ import { GiftcardsList } from "@/features/cuenta/components/giftcards-list";
 import { OrderChatButton } from "@/features/cuenta/components/order-chat-button";
 import { OrderItemThumb } from "@/features/cuenta/components/order-item-thumb";
 import { getCuentaSession } from "@/features/cuenta/lib/current-session";
+import { readCurrencyPreference } from "@/lib/currency/read-currency";
 
 export const dynamic = "force-dynamic";
 
@@ -64,12 +65,14 @@ async function OrdenesBody({ searchParams }: OrdenesPageProps) {
   if (!session) redirect("/login?next=/cuenta/ordenes");
 
   const activeFilter = resolveFilter(params.estado);
+  const viewCurrency = await readCurrencyPreference();
   const [result, giftcardsResult] = await Promise.all([
     loadAccountOrders(
       getPool(),
       session.userId,
       params.cursor,
       activeFilter.statuses ? [...activeFilter.statuses] : null,
+      viewCurrency,
     ),
     loadAccountGiftcards(getPool(), session.userId),
   ]);
@@ -182,7 +185,7 @@ async function OrdenesBody({ searchParams }: OrdenesPageProps) {
                         </p>
                       </div>
                       <p className="text-h3 font-bold tabular-nums text-text">
-                        {formatOrderTotal(order.total, order.currency)}
+                        {formatOrderTotal(order.displayTotal, order.displayCurrency)}
                       </p>
                     </div>
 

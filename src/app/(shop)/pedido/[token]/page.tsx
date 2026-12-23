@@ -15,6 +15,7 @@ import type { ChatRequestDTO } from "@/features/chat/domain/types";
 import { getPool } from "@/lib/db/pool";
 import { BusinessError } from "@/lib/errors/problem";
 import { getSession } from "@/lib/session/get-session";
+import { readCurrencyPreference } from "@/lib/currency/read-currency";
 
 export const dynamic = "force-dynamic";
 
@@ -36,10 +37,12 @@ export default async function PedidoPage({ params }: PedidoPageProps) {
     // `params` ya viene decodificado por Next: no se decodifica dos veces.
     // Único lector de ítems (Entrega): el mismo DTO alimenta la sección y el panel.
     delivery = await getOrderDeliveryView({ token });
+    const viewCurrency = await readCurrencyPreference();
     state = await readOrderStateWithDelivery({
       db: getPool(),
       token,
       deliveryItems: delivery.items,
+      viewCurrency,
     });
   } catch (error) {
     // Token desconocido o malformado: 404 genérica, sin distinguir "no existe" (AC-SF-15).

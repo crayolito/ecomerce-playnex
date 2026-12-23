@@ -49,7 +49,7 @@ async function seedRate(c: PoolClient, rate = "6.960000"): Promise<void> {
 
 async function seedVariant(
   c: PoolClient,
-  opts?: { bobAmount?: string | null },
+  opts?: { usdAmount?: string | null },
 ): Promise<string> {
   const slug = `quo-${randomUUID().slice(0, 8)}`;
   const product = await c.query<{ id: string }>(
@@ -57,13 +57,14 @@ async function seedVariant(
      VALUES ($1, $2, 'active', 't') RETURNING id`,
     [`P-${slug}`, slug],
   );
+  const usdAmount = opts?.usdAmount === undefined ? "12.50" : opts.usdAmount;
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (
        product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
-       price_client_bob_mode, price_client_bob_amount
+       price_client_usd_mode, price_client_usd_amount
      ) VALUES ($1, 'v1', 'manual_chat', 'fixed', '10.00', true, 'manual', $2::numeric)
      RETURNING id`,
-    [product.rows[0].id, opts?.bobAmount === undefined ? "12.50" : opts.bobAmount],
+    [product.rows[0].id, usdAmount],
   );
   return variant.rows[0].id;
 }
@@ -114,7 +115,7 @@ test("quote no escribe y devuelve el total del servidor (AC-SF-05)", async (t) =
   }
   await withTestTransaction(await testPool(), async (c) => {
     await seedRate(c);
-    const variantId = await seedVariant(c, { bobAmount: "12.50" });
+    const variantId = await seedVariant(c, { usdAmount: "12.50" });
     const before = await writeCounts(c);
 
     const result = await quoteOrder(
@@ -130,10 +131,11 @@ test("quote no escribe y devuelve el total del servidor (AC-SF-05)", async (t) =
     assert.equal(result.fxRateToBob, "6.960000");
     assert.equal(result.lines.length, 1);
     assert.equal(result.lines[0]?.status, "priced");
-    assert.equal(result.lines[0]?.status === "priced" && result.lines[0].unitPrice, "12.50");
-    assert.equal(result.lines[0]?.status === "priced" && result.lines[0].lineTotal, "25.00");
-    assert.equal(result.subtotal, "25.00");
-    assert.equal(result.total, "25.00");
+    // Vista Bs derivada del precio base USD (12.50 × 6.96 = 87.00).
+    assert.equal(result.lines[0]?.status === "priced" && result.lines[0].unitPrice, "87.00");
+    assert.equal(result.lines[0]?.status === "priced" && result.lines[0].lineTotal, "174.00");
+    assert.equal(result.subtotal, "174.00");
+    assert.equal(result.total, "174.00");
 
     assert.deepEqual(await writeCounts(c), before);
   });
@@ -158,8 +160,8 @@ test("quote reseller aplica reseller_discount_pct igual que createOrder", async 
     const variant = await c.query<{ id: string }>(
       `INSERT INTO product_variants (
          product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
-         price_client_bob_mode, price_client_bob_amount,
-         price_reseller_bob_mode, price_reseller_bob_amount
+         price_client_usd_mode, price_client_usd_amount,
+         price_reseller_usd_mode, price_reseller_usd_amount
        ) VALUES ($1, 'v1', 'manual_chat', 'fixed', '100.00', true,
                  'manual', 100.00, 'manual', 100.00)
        RETURNING id`,
@@ -176,10 +178,11 @@ test("quote reseller aplica reseller_discount_pct igual que createOrder", async 
       },
     );
     assert.equal(reseller.lines[0]?.status, "priced");
-    assert.equal(reseller.lines[0]?.status === "priced" && reseller.lines[0].unitPrice, "90.00");
-    assert.equal(reseller.lines[0]?.status === "priced" && reseller.lines[0].lineTotal, "180.00");
-    assert.equal(reseller.subtotal, "180.00");
-    assert.equal(reseller.total, "180.00");
+    // Descuento sobre USD (90.00) y luego vista Bs (× 6.96): 626.40 × 2 = 1252.80.
+    assert.equal(reseller.lines[0]?.status === "priced" && reseller.lines[0].unitPrice, "626.40");
+    assert.equal(reseller.lines[0]?.status === "priced" && reseller.lines[0].lineTotal, "1252.80");
+    assert.equal(reseller.subtotal, "1252.80");
+    assert.equal(reseller.total, "1252.80");
 
     // El descuento de revendedor no toca la cotización de un cliente normal.
     const client = await quoteOrder(
@@ -190,7 +193,7 @@ test("quote reseller aplica reseller_discount_pct igual que createOrder", async 
         session: null,
       },
     );
-    assert.equal(client.total, "200.00");
+    assert.equal(client.total, "1392.00");
 
     // Sin fila de settings, el quote reseller falla cerrado como createOrder.
     const noSettings = {
@@ -260,8 +263,8 @@ test("variante inexistente o sin precio: línea unavailable, no tumba el quote",
   }
   await withTestTransaction(await testPool(), async (c) => {
     await seedRate(c);
-    const pricedVariant = await seedVariant(c, { bobAmount: "5.00" });
-    const withoutPrice = await seedVariant(c, { bobAmount: null });
+    const pricedVariant = await seedVariant(c, { usdAmount: "5.00" });
+    const withoutPrice = await seedVariant(c, { usdAmount: null });
 
     const result = await quoteOrder(
       { pool: queryable(c) },
@@ -287,7 +290,7 @@ test("variante inexistente o sin precio: línea unavailable, no tumba el quote",
       result.lines[2]?.status === "unavailable" && result.lines[2].code,
       "VARIANT_UNAVAILABLE",
     );
-    assert.equal(result.total, "5.00");
+    assert.equal(result.total, "34.80");
   });
 });
 

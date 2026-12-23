@@ -111,7 +111,7 @@ export function OrderAccessPanel({ token, initial }: OrderAccessPanelProps) {
               data-testid="order-total"
               className="text-price font-bold tabular-nums text-text"
             >
-              {formatMoney(order.total, order.currency)}
+              {formatMoney(order.displayTotal, order.displayCurrency)}
             </dd>
           </div>
           {order.expiresAt ? (

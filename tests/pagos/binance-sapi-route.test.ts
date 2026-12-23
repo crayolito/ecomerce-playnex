@@ -24,6 +24,7 @@ import { binanceSyncSummarySchema } from "../../src/features/checkout/lib/contra
 import { __endPoolForTests } from "../../src/lib/db/pool.ts";
 
 const hasDb = isHappyPathAvailable();
+const CONTEXT_KEY = "__PLAYNEX_HEADERS_CONTEXT__";
 let harnessPool: Pool | null = null;
 
 before(async () => {
@@ -34,12 +35,17 @@ before(async () => {
   process.env.PLAYNEX_DB_HARNESS = "1";
   process.env.DATABASE_URL = url;
   harnessPool = await openHarnessPool(url);
+  Reflect.set(globalThis, CONTEXT_KEY, {
+    cookies: { get: () => undefined },
+    headers: new Headers(),
+  });
 });
 
 after(async () => {
   if (harnessPool) await harnessPool.end();
   delete process.env.DATABASE_URL;
   delete process.env.PLAYNEX_DB_HARNESS;
+  Reflect.deleteProperty(globalThis, CONTEXT_KEY);
   await __endPoolForTests();
 });
 

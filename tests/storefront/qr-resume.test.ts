@@ -23,6 +23,8 @@ function stateWithStatus(status: string): OrderStateView {
       status,
       currency: "BOB",
       total: "12.50",
+      displayTotal: "12.50",
+      displayCurrency: "BOB",
       expiresAt: "2026-12-15T12:20:00.000Z",
       updatedAt: "2026-12-15T12:00:00.000Z",
     },

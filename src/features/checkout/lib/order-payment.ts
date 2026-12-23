@@ -59,12 +59,15 @@ type PaymentRow = {
 };
 
 function toPaymentView(row: PaymentRow): PaymentView {
+  const amountExpected = normalizeExpectedAmount(row.amount_expected);
   return {
     paymentId: row.id,
     methodCode: row.method_code,
     status: row.status,
     currency: row.currency,
-    amountExpected: normalizeExpectedAmount(row.amount_expected),
+    amountExpected,
+    displayAmountExpected: amountExpected,
+    displayCurrency: row.currency,
     amountBob: row.amount_bob,
     expiresAt: row.expires_at ? row.expires_at.toISOString() : null,
     displayPayload: row.qr_payload,

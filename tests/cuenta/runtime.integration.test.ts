@@ -281,7 +281,7 @@ test("AC-P3/P4 runtime: pedidos paginados por (created_at, id) y aislados por us
     assert.ok(newest.items[0].deliveredAt);
     assert.deepEqual(
       Object.keys(newest).sort(),
-      ["createdAt", "currency", "id", "items", "publicCode", "status", "total"],
+      ["createdAt", "currency", "displayCurrency", "displayTotal", "id", "items", "publicCode", "status", "total"],
     );
     assert.deepEqual(
       Object.keys(newest.items[0]).sort(),

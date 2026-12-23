@@ -14,7 +14,8 @@ import { getSession } from "@/lib/session/get-session";
 
 /**
  * Paso método de pago SIN token (AC-SF-31): el pedido nace acá con
- * `POST /api/orders`. Métodos filtrados por la moneda del selector.
+ * `POST /api/orders`. Los métodos se filtran por los rieles USD del pedido
+ * nuevo; la moneda efectiva del cliente solo se usa para mostrar montos.
  * Suspense alrededor de cookies/DB — mismo requisito cacheComponents que PDP/pedido.
  */
 export default function CheckoutPagoPage() {
@@ -34,7 +35,7 @@ async function CheckoutPagoBody() {
   ]);
   const currency = currencyState.effective ?? currencyState.adminDefault;
   const sessionEmail = await loadSessionEmail(session);
-  const methods = toCheckoutPaymentMethods(paymentMethodRows, currency);
+  const methods = toCheckoutPaymentMethods(paymentMethodRows);
   const turnstileSiteKey = resolveTurnstileSiteKey();
   const termsHref = legal.links.find((link) => link.slug === "terminos")?.href ?? null;
   const privacyHref = legal.links.find((link) => link.slug === "privacidad")?.href ?? null;

@@ -76,6 +76,11 @@ export function createManualOrder(
     invalidate: null,
     schema: inputSchema,
     mutate: async (client, input, actor) => {
+      // S3: pedidos nuevos siempre USD; BOB rechazado explícitamente.
+      if (input.currency !== "USD") {
+        throw new BusinessError(VALIDATION_FAILED);
+      }
+      const orderCurrency = "USD" as const;
       if (input.buyerType === "guest" && !input.guestEmail) {
         throw new BusinessError(INPUT_DATA_INVALID);
       }
@@ -149,10 +154,10 @@ export function createManualOrder(
         const price = await resolveUnitPrice({
           variantId: line.variantId,
           session: buyerSession,
-          currency: input.currency,
+          currency: orderCurrency,
           pool: client as never,
         });
-        if (price.currency !== input.currency) {
+        if (price.currency !== orderCurrency) {
           throw new BusinessError(VALIDATION_FAILED);
         }
         const unitAmount =
@@ -166,7 +171,7 @@ export function createManualOrder(
           costAmount: snap.costAmount,
           costCurrency: snap.costCurrency,
           fxRateToBob: fxRate,
-          orderCurrency: input.currency,
+          orderCurrency,
         });
         lines.push({
           variantId: line.variantId,
@@ -205,7 +210,7 @@ export function createManualOrder(
         guestEmail: input.buyerType === "guest" ? buyerEmail : null,
         buyerType: input.buyerType,
         adminId: actor.userId,
-        currency: input.currency,
+        currency: orderCurrency,
         subtotal: total,
         total,
         priceAudience,
@@ -251,7 +256,7 @@ export function createManualOrder(
         id: created.id,
         publicCode: created.publicCode,
         status,
-        currency: input.currency,
+        currency: orderCurrency,
         total,
         origin: "admin",
       };
@@ -263,7 +268,7 @@ export function createManualOrder(
           origin: "admin",
           buyer_type: input.buyerType,
           status,
-          currency: input.currency,
+          currency: orderCurrency,
           total,
         },
         data,

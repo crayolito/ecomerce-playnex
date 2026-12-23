@@ -16,6 +16,7 @@ import { consoleSecuritySink } from "../../../../../../lib/log/security-event";
 import { resolveClientIp } from "../../../../../../lib/net/client-ip";
 import { getOrderDeliveryView } from "../../../../../../features/entrega/application/get-order-delivery-view";
 import { readLastPayment, readOrderState } from "../../../../../../features/checkout/lib/order-read";
+import { readCurrencyPreference } from "../../../../../../lib/currency/read-currency";
 import { getOrderByAccessToken } from "../../../../../../features/checkout/lib/order-access";
 import type {
   BinanceSyncResultValue,
@@ -166,10 +167,12 @@ export async function POST(
     }
 
     const binanceSync: BinanceSyncSummary = { result, manual };
+    const viewCurrency = await readCurrencyPreference();
     const state = await readOrderState({
       db,
       delivery: { getOrderDeliveryView },
       token,
+      viewCurrency,
     });
 
     return withRequestCorrelation(

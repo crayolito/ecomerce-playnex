@@ -65,18 +65,14 @@ test("S8: el listado enlaza a las páginas dedicadas y preserva filtros/búsqued
   assert.match(listPage, /filters=\{\{ q, status, category \}\}/);
 });
 
-test("S10: los 4 slots de precio se rotulan por mercado (BOB/USD) y audiencia", () => {
+test("S10: los slots de precio se rotulan por audiencia en base USD (BOB es vista calculada)", () => {
   const labels = SLOT_KEYS.map((slot) => slot.label);
-  assert.deepEqual(labels, [
-    "Bolivia (BOB) — Cliente",
-    "Internacional (USD) — Cliente",
-    "Bolivia (BOB) — Revendedor",
-    "Internacional (USD) — Revendedor",
-  ]);
+  assert.deepEqual(labels, ["Cliente (USD)", "Revendedor (USD)"]);
   assert.match(VARIANTS, /SLOT_KEYS/);
   for (const label of labels) {
-    assert.equal(LINK_PANEL.includes(label), true, label);
+    assert.equal(LINK_PANEL.includes(label), false, `el panel de proveedor no usa el slot nuevo: ${label}`);
   }
+  assert.match(LINK_PANEL, /clientUsd|resellerUsd/);
   assert.match(VARIANTS, /Precios por audiencia/);
 });
 

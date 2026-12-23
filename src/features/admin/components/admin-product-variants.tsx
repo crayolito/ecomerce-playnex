@@ -27,7 +27,7 @@ import {
   buildVariantPayload,
   emptyVariantDraft,
   formatPreviewMoney,
-  previewDerivedPrice,
+  previewSlotPrice,
   variantDraftFromRow,
   type SlotDraft,
   type SlotKey,
@@ -51,11 +51,7 @@ function errorLine(error: { code: string; correlationId: string }): string {
 
 function slotLabel(slot: VariantRowDTO["slots"][keyof VariantRowDTO["slots"]]): string | null {
   if (!slot) return null;
-  return slot.mode === "manual" ? `${slot.amount}` : `+${slot.marginPct}%`;
-}
-
-function slotCurrency(key: SlotKey): "BOB" | "USD" {
-  return key.endsWith("Bob") ? "BOB" : "USD";
+  return slot.mode === "manual" ? `USD ${slot.amount}` : `+${slot.marginPct}% (USD)`;
 }
 
 function draftsEqual(a: VariantDraft, b: VariantDraft): boolean {
@@ -519,7 +515,7 @@ export function AdminProductVariants({
                     ) : null;
                   })}
                 </ul>
-                {variant.isEnabled && !variant.slots.clientBob && !variant.slots.clientUsd ? (
+                {variant.isEnabled && !variant.slots.clientUsd ? (
                   <p className="text-xs text-warning">No se podrá cotizar hasta definir un precio de cliente.</p>
                 ) : null}
               </li>
@@ -635,17 +631,13 @@ export function AdminProductVariants({
             <legend className="text-sm font-semibold text-text">Precios por audiencia</legend>
             {SLOT_KEYS.map(({ key, label }) => {
               const slot = draft.slots[key];
-              const currency = slotCurrency(key);
-              const preview =
-                slot.mode === "derived"
-                  ? previewDerivedPrice({
-                      costUsd: draft.costAmount,
-                      marginPct: slot.marginPct,
-                      currency,
-                      usdToBobRate,
-                      roundingStep: priceRoundingStep,
-                    })
-                  : null;
+              const preview = previewSlotPrice({
+                mode: slot.mode,
+                amount: slot.amount,
+                marginPct: slot.marginPct,
+                costUsd: draft.costAmount,
+                usdToBobRate,
+              });
               return (
                 <div key={key} className="grid grid-cols-1 items-end gap-2 sm:grid-cols-3">
                   <label className="flex flex-col gap-1 text-xs text-muted">
@@ -683,7 +675,7 @@ export function AdminProductVariants({
                       className={`${ADMIN_INPUT_CLASS} tabular-nums`}
                     />
                   ) : null}
-                  {slot.mode === "derived" && preview ? (
+                  {preview ? (
                     <p
                       role="status"
                       aria-live="polite"
@@ -692,20 +684,25 @@ export function AdminProductVariants({
                         preview.ok ? "font-medium tabular-nums text-text" : "text-muted"
                       }`}
                     >
-                      {preview.ok
-                        ? formatPreviewMoney(preview.amount, currency)
-                        : preview.reason === "missing_rate"
-                          ? "Falta tasa USD→BOB"
-                          : preview.reason === "missing_cost"
-                            ? "Cargá el costo (USD) para ver el precio"
-                            : "Margen inválido"}
+                      {preview.ok ? (
+                        <>
+                          {formatPreviewMoney(preview.usd, "USD")}
+                          {preview.bob ? ` · ≈ ${formatPreviewMoney(preview.bob, "BOB")}` : " · Falta tasa USD→BOB"}
+                        </>
+                      ) : preview.reason === "missing_cost" ? (
+                        "Cargá el costo (USD) para ver el precio"
+                      ) : preview.reason === "invalid_amount" ? (
+                        "Monto inválido"
+                      ) : (
+                        "Margen inválido"
+                      )}
                     </p>
                   ) : null}
                 </div>
               );
             })}
             <p className="text-xs leading-relaxed text-muted">
-              Por margen no persiste el importe: el resolvedor lo calcula al leer. Un slot sin definir se omite.
+              El precio se guarda en USD; la vista en Bs se calcula con la tasa vigente. Por margen no persiste el importe: el resolvedor lo calcula al leer. Un slot sin definir se omite.
             </p>
           </fieldset>
 

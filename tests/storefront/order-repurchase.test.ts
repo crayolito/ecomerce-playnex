@@ -21,17 +21,20 @@ process.env.PLAYNEX_DB_HARNESS = "1";
 const hasDb = isHappyPathAvailable();
 const created = { orders: [] as string[], products: [] as string[] };
 
-before(() => {
+before(async () => {
   if (!hasDb) return;
   const url = resolveTestDatabaseUrl();
   assert.ok(url);
   ensureSchemaOnce(url);
   process.env.DATABASE_URL = url;
+  // USD vendible: el display de recompra usa la cookie USD de los requests.
+  await getPool().query(`UPDATE payment_methods SET is_enabled = true WHERE code = 'binance_pay'`);
 });
 
 after(async () => {
   if (hasDb) {
     const pool = getPool();
+    await pool.query(`UPDATE payment_methods SET is_enabled = false WHERE code = 'binance_pay'`);
     for (const orderId of created.orders) {
       await pool.query("DELETE FROM order_items WHERE order_id = $1", [orderId]);
       await pool.query("DELETE FROM payments WHERE order_id = $1", [orderId]);
@@ -49,7 +52,7 @@ after(async () => {
 });
 
 async function seedVariant(
-  opts: { bobAmount?: string; disabled?: boolean; productStatus?: string } = {},
+  opts: { usdAmount?: string; disabled?: boolean; productStatus?: string } = {},
 ): Promise<{ variantId: string; productId: string }> {
   const pool = getPool();
   const slug = `rep-${randomUUID().slice(0, 8)}`;
@@ -63,10 +66,10 @@ async function seedVariant(
   const variant = await pool.query<{ id: string }>(
     `INSERT INTO product_variants (
        product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
-       price_client_bob_mode, price_client_bob_amount
+       price_client_usd_mode, price_client_usd_amount
      ) VALUES ($1, 'Variante 1', 'manual_chat', 'fixed', 10.00, $2, 'manual', $3::numeric)
      RETURNING id`,
-    [productId, !opts.disabled, opts.bobAmount ?? "12.50"],
+    [productId, !opts.disabled, opts.usdAmount ?? "12.50"],
   );
   return { variantId: variant.rows[0].id, productId };
 }
@@ -110,7 +113,7 @@ async function seedItem(
 function request(token: string): Request {
   return new Request(`http://localhost/api/orders/${encodeURIComponent(token)}/repurchase`, {
     method: "GET",
-    headers: { accept: "application/json" },
+    headers: { accept: "application/json", cookie: "playnex_currency=USD" },
   });
 }
 
@@ -174,7 +177,7 @@ test("headers no-store no-referrer noindex", { skip: !hasDb }, async () => {
 
 test("allowlist exacta de respuesta de recompra", { skip: !hasDb }, async () => {
   __resetCheckoutRateLimits();
-  const { variantId } = await seedVariant({ bobAmount: "12.50" });
+  const { variantId } = await seedVariant({ usdAmount: "12.50" });
   const { orderId, token } = await seedOrder();
   await seedItem(orderId, variantId, { quantity: 2, inputData: { email: "a@b.c" } });
 
@@ -252,7 +255,7 @@ test("recompra es solo lectura y no toca stock", { skip: !hasDb }, async () => {
 
 test("precio display es actual no snapshot", { skip: !hasDb }, async () => {
   __resetCheckoutRateLimits();
-  const { variantId } = await seedVariant({ bobAmount: "12.50" });
+  const { variantId } = await seedVariant({ usdAmount: "12.50" });
   const { orderId, token } = await seedOrder();
   await seedItem(orderId, variantId, { unitPrice: "1.00" });
   const first = await GET(request(token), context(token));
@@ -260,7 +263,7 @@ test("precio display es actual no snapshot", { skip: !hasDb }, async () => {
   assert.equal((await first.json()).data.lines[0].display.unitPriceAmount, "12.50");
 
   await getPool().query(
-    `UPDATE product_variants SET price_client_bob_amount = 15.75 WHERE id = $1`,
+    `UPDATE product_variants SET price_client_usd_amount = 15.75 WHERE id = $1`,
     [variantId],
   );
   const second = await GET(request(token), context(token));
@@ -271,7 +274,7 @@ test("precio display es actual no snapshot", { skip: !hasDb }, async () => {
 
 test("filas corruptas se omiten con skippedCount", { skip: !hasDb }, async () => {
   __resetCheckoutRateLimits();
-  const good = await seedVariant({ bobAmount: "12.50" });
+  const good = await seedVariant({ usdAmount: "12.50" });
   const disabled = await seedVariant({ disabled: true });
   const { orderId, token } = await seedOrder();
   await seedItem(orderId, good.variantId);

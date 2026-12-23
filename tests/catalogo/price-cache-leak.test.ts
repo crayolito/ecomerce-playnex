@@ -31,9 +31,9 @@ const reseller: SessionDTO = { userId: "u-reseller", role: "reseller" };
 
 // Importes sentinela, únicos por (rol, moneda): si uno aparece donde no corresponde, hay fuga.
 const AMOUNTS = {
-  client_BOB: "101.00",
+  client_BOB: "101.27", // 14.55 USD × 6.96
   client_USD: "14.55",
-  reseller_BOB: "82.00",
+  reseller_BOB: "78.30", // 11.25 USD × 6.96
   reseller_USD: "11.25",
 } as const;
 
@@ -285,15 +285,17 @@ async function seedVariantWithAllSlots(c: PoolClient): Promise<string> {
     `INSERT INTO products (category_id, title, slug, status) VALUES ($1, $2, $3, 'active') RETURNING id`,
     [category.rows[0].id, `prod ${suffix}`, `prod-${suffix}`],
   );
+  await c.query(
+    `INSERT INTO exchange_rates (rate, created_at) VALUES ('6.960000', '2999-01-01T00:00:00Z'::timestamptz)`,
+  );
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants
        (product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
-        price_client_bob_amount, price_client_usd_amount,
-        price_reseller_bob_amount, price_reseller_usd_amount)
-     VALUES ($1, $2, 'own_stock', 'fixed', 1, true, $3, $4, $5, $6) RETURNING id`,
+        price_client_usd_amount, price_reseller_usd_amount)
+     VALUES ($1, $2, 'own_stock', 'fixed', 1, true, $3, $4) RETURNING id`,
     [
       product.rows[0].id, `var ${suffix}`,
-      AMOUNTS.client_BOB, AMOUNTS.client_USD, AMOUNTS.reseller_BOB, AMOUNTS.reseller_USD,
+      AMOUNTS.client_USD, AMOUNTS.reseller_USD,
     ],
   );
   return variant.rows[0].id;

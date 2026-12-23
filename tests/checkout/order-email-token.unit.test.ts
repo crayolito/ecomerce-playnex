@@ -367,6 +367,8 @@ test("recover: normaliza el email y devuelve hasta las filas con fecha ISO", asy
       status: "paid",
       total: "10.00",
       currency: "BOB",
+      displayTotal: "10.00",
+      displayCurrency: "BOB",
       createdAt: "2026-12-01T00:00:00.000Z",
     },
     {
@@ -374,6 +376,8 @@ test("recover: normaliza el email y devuelve hasta las filas con fecha ISO", asy
       status: "delivered",
       total: "20.00",
       currency: "BOB",
+      displayTotal: "20.00",
+      displayCurrency: "BOB",
       createdAt: "2026-11-30T00:00:00.000Z",
     },
   ]);

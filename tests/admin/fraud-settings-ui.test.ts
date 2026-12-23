@@ -25,8 +25,8 @@ const EXPECTED_COLUMNS = [
   "delay_minutes",
   "enabled",
   "fingerprint_enabled",
-  "high_value_threshold_bob",
-  "manual_review_threshold_bob",
+  "high_value_threshold_usd",
+  "manual_review_threshold_usd",
   "max_accounts_per_fingerprint",
   "max_accounts_per_ip_24h",
   "multi_account_enabled",
@@ -53,12 +53,12 @@ const EXPECTED_GROUPS = [
   "Controles de cuenta y dispositivo",
 ];
 
-test("los 25 campos conservan exactamente sus columnas, keys y tipos", () => {
+test("los 25 campos conservan exactamente sus columnas, keys y tipos (umbrales USD, BOB legado oculto)", () => {
   assert.equal(FRAUD_SETTINGS_FIELDS.length, 25);
   assert.deepEqual(
     FRAUD_SETTINGS_FIELDS.map((field) => field.column).sort(),
     EXPECTED_COLUMNS,
-    "las 25 columnas siguen presentes sin sobrar ni faltar",
+    "las columnas siguen presentes sin sobrar ni faltar",
   );
   assert.equal(new Set(FRAUD_SETTINGS_FIELDS.map((field) => field.key)).size, 25);
   assert.equal(FRAUD_SETTINGS_FIELDS.filter((field) => field.kind === "switch").length, 5);
@@ -140,17 +140,18 @@ test("sin literales de color en la sección rediseñada", () => {
   assert.doesNotMatch(FRAUD_VIEW, /#[0-9a-fA-F]{3,8}\b/);
 });
 
-test("S3: la ayuda de umbrales aclara la conversión de pedidos en dólares con tasa congelada", () => {
-  for (const key of ["highValueThresholdBob", "manualReviewThresholdBob"] as const) {
+test("S5: los umbrales se editan en USD y aclaran que los pedidos históricos BOB usan su umbral legado", () => {
+  for (const key of ["highValueThresholdUsd", "manualReviewThresholdUsd"] as const) {
     const field = FRAUD_SETTINGS_FIELDS.find((candidate) => candidate.key === key);
     assert.ok(field, `${key} debe existir`);
+    assert.equal(field.kind, "money");
     assert.match(field.help, /dólares/i, `${key}: debe nombrar los pedidos en dólares`);
-    assert.match(field.help, /tasa/i, `${key}: debe mencionar la tasa de cambio`);
-    assert.match(field.help, /congelada/i, `${key}: debe aclarar que la tasa es la congelada de la compra`);
+    assert.match(field.help, /históricos/i, `${key}: debe aclarar el trato de pedidos históricos`);
+    assert.match(field.help, /bolivianos/i, `${key}: debe nombrar el umbral legado en Bs`);
   }
   assert.match(
     FRAUD_VIEW,
-    /se convierten a bolivianos con la tasa congelada/,
-    "la descripción del bloque de umbrales resume la conversión",
+    /pedidos históricos en bolivianos usan sus umbrales legados/,
+    "la descripción del bloque de umbrales aclara el legado BOB",
   );
 });

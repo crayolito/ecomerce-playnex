@@ -62,7 +62,7 @@ const FRAUD_GROUPS = [
   },
   {
     title: "Umbrales de monto y decisión",
-    description: "Montos en bolivianos (los pedidos en dólares se convierten a bolivianos con la tasa congelada de la compra) y puntajes que separan un pedido normal, demorado o retenido para revisión manual.",
+    description: "Montos en dólares para los pedidos nuevos (los pedidos históricos en bolivianos usan sus umbrales legados en Bs) y puntajes que separan un pedido normal, demorado o retenido para revisión manual.",
   },
   {
     title: "Puntajes por señal",
@@ -139,10 +139,10 @@ export function AdminFraudSettingsView({ initialSettings }: { initialSettings: F
         </p>
         <p className="rounded-lg bg-surface px-3 py-2 text-xs leading-relaxed text-muted">
           <span className="font-medium text-text">Ejemplo con los valores por defecto:</span> una cuenta creada hace 2 horas hace su primer
-          pedido por Bs 600 y los umbrales de monto están en 500 Bs (alto valor) y 2.000 Bs (revisión manual). Suma 20 por cuenta nueva
+          pedido por USD 85 y los umbrales de monto están en USD 72 (alto valor) y USD 300 (revisión manual). Suma 20 por cuenta nueva
           + 10 por primera compra + 30 por alto valor = 60 puntos; como el mínimo de retención es 51, el pedido queda retenido para
-          revisión manual. Si el mismo pedido fuera por Bs 300, sumaría 20 + 10 = 30 puntos, por debajo del mínimo de demora (31), y se
-          liberaría normal. Un pedido desde 2.000 Bs va directo a revisión manual aunque el puntaje sea bajo.
+          revisión manual. Si el mismo pedido fuera por USD 45, sumaría 20 + 10 = 30 puntos, por debajo del mínimo de demora (31), y se
+          liberaría normal. Un pedido desde USD 300 va directo a revisión manual aunque el puntaje sea bajo.
         </p>
       </ConfigCard>
 
@@ -182,7 +182,7 @@ export function AdminFraudSettingsView({ initialSettings }: { initialSettings: F
         {errors.fraud ? <ConfigAlert tone="error">{errors.fraud}</ConfigAlert> : null}
         <div className="flex flex-col gap-3 rounded-xl border border-surface bg-surface p-4 shadow-elevate-sm sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs leading-relaxed text-muted">
-            Se guardan los 25 ajustes de la sección; los rangos y reglas cruzadas se validan al guardar.
+            Se guardan los 25 ajustes visibles de la sección; los rangos y reglas cruzadas se validan al guardar.
           </p>
           <button type="submit" className={`${ADMIN_CTA_CLASS} w-fit`} disabled={pending}>Guardar antifraude</button>
         </div>

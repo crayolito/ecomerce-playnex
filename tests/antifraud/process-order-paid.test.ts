@@ -99,7 +99,7 @@ test("AC-G1 pedido limpio con motor prendido → normal + release", async (t) =>
     return;
   }
   await withTestTransaction(await testPool(), async (c) => {
-    await c.query(`UPDATE fraud_settings SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000 WHERE id = true`);
+    await c.query(`UPDATE fraud_settings SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000, high_value_threshold_usd = 72, manual_review_threshold_usd = 300 WHERE id = true`);
     const orderId = await seedPaidOrder(c);
 
     const out = await processOrderPaid(c, { orderId, paymentId: null });
@@ -130,7 +130,7 @@ test("AC-G3 banda media → fraud.delay con run_at = paidAt + delay, sin release
   await withTestTransaction(await testPool(), async (c) => {
     await c.query(
       `UPDATE fraud_settings
-       SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000, score_delay_at = 0, score_hold_at = 51, delay_minutes = 45
+       SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000, high_value_threshold_usd = 72, manual_review_threshold_usd = 300, score_delay_at = 0, score_hold_at = 51, delay_minutes = 45
        WHERE id = true`,
     );
     const orderId = await seedPaidOrder(c);
@@ -163,7 +163,7 @@ test("AC-G3 banda alta → retención sin jobs", async (t) => {
   }
   await withTestTransaction(await testPool(), async (c) => {
     await c.query(
-      `UPDATE fraud_settings SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000, score_delay_at = 0, score_hold_at = 20 WHERE id = true`,
+      `UPDATE fraud_settings SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000, high_value_threshold_usd = 72, manual_review_threshold_usd = 300, score_delay_at = 0, score_hold_at = 20 WHERE id = true`,
     );
     const orderId = await seedPaidOrder(c);
 
@@ -206,7 +206,7 @@ test("AC-G4 pedido con release encolado no se re-evalúa", async (t) => {
     return;
   }
   await withTestTransaction(await testPool(), async (c) => {
-    await c.query(`UPDATE fraud_settings SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000 WHERE id = true`);
+    await c.query(`UPDATE fraud_settings SET enabled = true, high_value_threshold_bob = 500, manual_review_threshold_bob = 2000, high_value_threshold_usd = 72, manual_review_threshold_usd = 300 WHERE id = true`);
     const orderId = await seedPaidOrder(c);
     await c.query(
       `INSERT INTO jobs (queue, type, payload, dedup_key)
@@ -257,6 +257,62 @@ test("AC-G1 agotar reintentos → assessment_failed (retención, sin release)", 
       orderId,
     ]);
     assert.equal(again.rows.length, 1);
+  });
+});
+
+test("AC-S5 BD: pedido USD usa umbrales USD y pedido BOB histórico usa umbrales BOB", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await c.query(
+      `UPDATE fraud_settings
+          SET enabled = true,
+              high_value_threshold_usd = 100,
+              manual_review_threshold_usd = 120,
+              high_value_threshold_bob = 50000,
+              manual_review_threshold_bob = 60000
+        WHERE id = true`,
+    );
+
+    const usdOrder = await seedPaidOrder(c, { currency: "USD", total: "120.00" });
+    const usdOut = await processOrderPaid(c, { orderId: usdOrder, paymentId: null });
+    assert.equal(usdOut.status, "assessed");
+    if (usdOut.status !== "assessed") return;
+    assert.equal(usdOut.outcome, "retencion");
+    assert.equal(usdOut.released, false);
+    assert.equal(usdOut.delayed, false);
+    const usdDecision = await c.query<{
+      outcome: string;
+      currency: string;
+      amount_bob: string;
+      signal_codes: string[];
+    }>(
+      `SELECT outcome, currency, amount_bob::text AS amount_bob, signal_codes
+         FROM fraud_decisions WHERE order_id = $1`,
+      [usdOrder],
+    );
+    assert.equal(usdDecision.rows[0].outcome, "retencion");
+    assert.equal(usdDecision.rows[0].currency, "USD");
+    assert.equal(usdDecision.rows[0].amount_bob, "835.20");
+    assert.ok(usdDecision.rows[0].signal_codes.includes("HIGH_VALUE"));
+    assert.ok(usdDecision.rows[0].signal_codes.includes("MANUAL_REVIEW_AMOUNT"));
+    assert.equal((await countJobs(c, usdOrder, "order.release")).n, 0);
+    assert.equal((await countJobs(c, usdOrder, "fraud.delay")).n, 0);
+
+    const bobOrder = await seedPaidOrder(c, { currency: "BOB", total: "120.00" });
+    const bobOut = await processOrderPaid(c, { orderId: bobOrder, paymentId: null });
+    assert.equal(bobOut.status, "assessed");
+    if (bobOut.status !== "assessed") return;
+    assert.equal(bobOut.outcome, "normal");
+    assert.equal(bobOut.released, true);
+    const bobDecision = await c.query<{ signal_codes: string[] }>(
+      `SELECT signal_codes FROM fraud_decisions WHERE order_id = $1`,
+      [bobOrder],
+    );
+    assert.equal(bobDecision.rows[0].signal_codes.includes("HIGH_VALUE"), false);
+    assert.equal(bobDecision.rows[0].signal_codes.includes("MANUAL_REVIEW_AMOUNT"), false);
   });
 });
 

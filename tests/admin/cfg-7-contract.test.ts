@@ -55,7 +55,11 @@ test("las 25 columnas editables coinciden con los descriptores", { skip: !availa
   const result = await pool.query<{ column_name: string }>(
     `SELECT column_name FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'fraud_settings'
-        AND column_name NOT IN ('id', 'updated_by', 'updated_at')
+        AND column_name NOT IN (
+          'id', 'updated_by', 'updated_at',
+          -- catalogo-pedidos-base-usd: umbrales BOB conservados como legado sin edicion.
+          'high_value_threshold_bob', 'manual_review_threshold_bob'
+        )
       ORDER BY column_name`,
   );
   const columns = result.rows.map((row) => row.column_name);

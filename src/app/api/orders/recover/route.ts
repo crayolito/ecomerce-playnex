@@ -8,6 +8,7 @@ import {
 import { resolveClientIp } from "../../../../lib/net/client-ip";
 import { recoverRequestSchema } from "../../../../features/checkout/lib/contract";
 import { recoverOrdersByGuestEmail } from "../../../../features/checkout/lib/order-access";
+import { readCurrencyPreference } from "../../../../lib/currency/read-currency";
 import {
   assertRateLimit,
   CHECKOUT_RL,
@@ -64,7 +65,8 @@ export async function POST(request: Request): Promise<Response> {
     });
     assertRateLimit(CHECKOUT_RL.recoverIp(ip));
 
-    const orders = await recoverOrdersByGuestEmail(getPool(), parsed.data.email);
+    const viewCurrency = await readCurrencyPreference();
+    const orders = await recoverOrdersByGuestEmail(getPool(), parsed.data.email, viewCurrency);
     return withRequestCorrelation(
       Response.json({ data: { orders } }, { status: 200, headers: NO_STORE }),
       request,

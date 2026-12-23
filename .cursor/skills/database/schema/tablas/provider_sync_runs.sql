@@ -1,6 +1,6 @@
 -- tabla: provider_sync_runs
 
--- generado de db/schema.sql (última migración 0051) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0052) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.provider_sync_runs (
     id uuid DEFAULT uuidv7() NOT NULL,

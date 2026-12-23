@@ -459,7 +459,6 @@ test("S2: createProduct persiste manual_fulfillment_type y Códigos/Cuentas nace
         initialVariant: {
           stockQuantity: 4,
           slots: {
-            clientBob: { mode: "manual", amount: "70" },
             clientUsd: { mode: "derived", marginPct: "20" },
           },
           costAmount: "5",
@@ -473,13 +472,13 @@ test("S2: createProduct persiste manual_fulfillment_type y Códigos/Cuentas nace
         is_enabled: boolean;
         stock_quantity: number;
         position: number;
-        price_client_bob_amount: string;
         price_client_usd_mode: string;
+        price_client_usd_amount: string | null;
         input_schema: unknown;
       }>(
         `SELECT name, fulfillment_type, is_enabled, stock_quantity, position,
-                price_client_bob_amount::text AS price_client_bob_amount,
-                price_client_usd_mode, input_schema
+                price_client_usd_mode, price_client_usd_amount::text AS price_client_usd_amount,
+                input_schema
            FROM product_variants
           WHERE product_id = $1 AND deleted_at IS NULL`,
         [created.id],
@@ -491,8 +490,8 @@ test("S2: createProduct persiste manual_fulfillment_type y Códigos/Cuentas nace
           is_enabled: false,
           stock_quantity: 4,
           position: 0,
-          price_client_bob_amount: "70.00",
           price_client_usd_mode: "derived",
+          price_client_usd_amount: null,
           input_schema: [],
         },
       ]);
@@ -646,17 +645,17 @@ test("S2: createVariant deriva fulfillment, nace deshabilitada y al final de la 
       await h.commands.updateVariant({
         id: legacyVariant.id,
         stockQuantity: 8,
-        slots: { clientBob: { mode: "manual", amount: "55" } },
+        slots: { clientUsd: { mode: "manual", amount: "55" } },
       }),
     ) as { stock_quantity: number | null };
     assert.equal(legacyEdited.stock_quantity, 8);
     const legacyListed = okData(await h.commands.listVariants({ productId: legacyPool.id })) as Array<{
       id: string;
       stockQuantity: number | null;
-      slots: { clientBob: { mode: "manual"; amount: string } | null };
+      slots: { clientUsd: { mode: "manual"; amount: string } | null };
     }>;
     assert.equal(legacyListed[0]!.stockQuantity, 8);
-    assert.deepEqual(legacyListed[0]!.slots.clientBob, { mode: "manual", amount: "55.00" });
+    assert.deepEqual(legacyListed[0]!.slots.clientUsd, { mode: "manual", amount: "55.00" });
     assert.equal(
       errorOf(await h.commands.updateVariant({ id: legacyVariant.id, stockQuantity: null })).code,
       VALIDATION_FAILED,
