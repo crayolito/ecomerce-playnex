@@ -3,7 +3,6 @@ import type { Pool, PoolClient } from "pg";
 import {
   ORDER_NOT_FOUND,
   ORDER_NOT_PAYABLE,
-  PAYMENT_METHOD_DISABLED,
   START_PAYMENT_FAILED,
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
@@ -177,11 +176,9 @@ export async function startOrderPayment(
 
     if (!started.ok) {
       // El catch hace ROLLBACK: no queda un pago a medias; la orden sigue `pending_payment`.
-      throw new BusinessError(
-        started.code === PAYMENT_METHOD_DISABLED
-          ? PAYMENT_METHOD_DISABLED
-          : START_PAYMENT_FAILED,
-      );
+      // `startPaymentInTx` ya traduce fallos desconocidos a START_PAYMENT_FAILED;
+      // los códigos de negocio (p. ej. INSUFFICIENT_WALLET) llegan tal cual al cliente.
+      throw new BusinessError(started.code);
     }
 
     const created = await loadLatestPayment(client, order.id);

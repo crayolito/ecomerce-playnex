@@ -71,11 +71,16 @@ test("AC-P10: /cuenta deja de alimentarse de data/account y sin 2FA/avatar/recar
   }
 });
 
-test("AC-P7: la billetera no ofrece recarga", () => {
+test("AC-P7 (actualizado por recarga-billetera-binance): la billetera ofrece recarga vía panel dedicado, sin denominaciones viejas inline", () => {
   const source = readFileSync(join(cuentaApp, "cuenta/billetera/page.tsx"), "utf8");
+  const panel = readFileSync(
+    join(cuentaApp, "cuenta/billetera/wallet-topup-panel.tsx"),
+    "utf8",
+  );
   assert.equal(source.includes("denominationsCentavos"), false);
-  assert.equal(/>\s*Recargar\s*</.test(source), false);
-  assert.equal(source.includes("<input"), false);
+  assert.match(source, /<WalletTopupPanel/);
+  assert.equal(panel.includes("denominationsCentavos"), false);
+  assert.match(panel, /Recargar saldo/);
 });
 
 

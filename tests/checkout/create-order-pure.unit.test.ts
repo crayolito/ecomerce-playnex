@@ -231,16 +231,35 @@ test("matriz moneda/método (puro)", () => {
     methodCode: "binance_pay",
     isGuest: true,
   });
+  // T4: wallet habilitada también para pedidos USD (solo usuario logueado).
+  assert.doesNotThrow(() =>
+    assertPaymentMethodAllowed({
+      currency: "USD",
+      methodCode: "wallet",
+      isGuest: false,
+    }),
+  );
+  assert.throws(
+    () =>
+      assertPaymentMethodAllowed({
+        currency: "USD",
+        methodCode: "wallet",
+        isGuest: true,
+      }),
+    (e: unknown) =>
+      e instanceof BusinessError && e.code === WALLET_NOT_FOR_GUEST,
+  );
 });
 
 test("methodsOfCurrency: matriz fuente única (AC-MR-22)", () => {
   assert.deepEqual(methodsOfCurrency("BOB"), ["qr_bob", "wallet"]);
-  assert.deepEqual(methodsOfCurrency("USD"), ["binance_pay"]);
+  assert.deepEqual(methodsOfCurrency("USD"), ["binance_pay", "wallet"]);
 });
 
 test("AC-MR-22 loadOrderCurrencyRail (stub de db): riel por matriz, sin PG", async () => {
   const query = (rows: { code: string; is_enabled: boolean }[]) =>
     async () => ({ rows, rowCount: rows.length });
+  // wallet habilita BOB y USD (matriz USD: binance_pay + wallet).
   const rail = await loadOrderCurrencyRail({
     query: query([
       { code: "qr_bob", is_enabled: false },
@@ -248,7 +267,7 @@ test("AC-MR-22 loadOrderCurrencyRail (stub de db): riel por matriz, sin PG", asy
       { code: "binance_pay", is_enabled: false },
     ]),
   });
-  assert.deepEqual(rail, { BOB: true, USD: false });
+  assert.deepEqual(rail, { BOB: true, USD: true });
 
   const railAllOff = await loadOrderCurrencyRail({ query: query([]) });
   assert.deepEqual(railAllOff, { BOB: false, USD: false });
@@ -257,6 +276,12 @@ test("AC-MR-22 loadOrderCurrencyRail (stub de db): riel por matriz, sin PG", asy
     query: query([{ code: "binance_pay", is_enabled: true }]),
   });
   assert.deepEqual(railUsd, { BOB: false, USD: true });
+
+  // some (≥1 riel) y no every: con UN método USD habilitado alcanza.
+  const railBobOnly = await loadOrderCurrencyRail({
+    query: query([{ code: "qr_bob", is_enabled: true }]),
+  });
+  assert.deepEqual(railBobOnly, { BOB: true, USD: false });
 });
 
 test("AC-MR-22 assertOrderCurrencyRailEnabled (puro): sin riel ⇒ PAYMENT_METHOD_DISABLED", () => {

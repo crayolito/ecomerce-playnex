@@ -168,7 +168,7 @@ test("AC-MR-22: BOB sin qr_bob ni wallet habilitados → 422 PAYMENT_METHOD_DISA
   });
 });
 
-test("AC-MR-22: USD sin binance_pay habilitado → 422 PAYMENT_METHOD_DISABLED y cero filas", async (t) => {
+test("AC-MR-22: USD sin binance_pay ni wallet habilitados → 422 PAYMENT_METHOD_DISABLED y cero filas", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -197,6 +197,21 @@ test("AC-MR-22: USD sin binance_pay habilitado → 422 PAYMENT_METHOD_DISABLED y
     );
     const after = await railCounts(c, variantId);
     assert.deepEqual(after, before);
+  });
+});
+
+test("AC-MR-22/T4: USD con wallet habilitada (sin binance_pay) → riel USD habilitado", async (t) => {
+  if (!isHappyPathAvailable()) {
+    t.skip("playnex_test no disponible");
+    return;
+  }
+  await withTestTransaction(await testPool(), async (c) => {
+    await c.query(`UPDATE payment_methods SET is_enabled = false`);
+    await enableMethod(c, "wallet");
+
+    const rail = await loadOrderCurrencyRail(c);
+    assert.equal(rail.USD, true);
+    assert.equal(rail.BOB, true);
   });
 });
 

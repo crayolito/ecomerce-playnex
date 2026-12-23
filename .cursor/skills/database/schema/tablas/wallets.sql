@@ -1,6 +1,6 @@
 -- tabla: wallets
 
--- generado de db/schema.sql (última migración 0050) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0051) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.wallets (
     user_id uuid NOT NULL,

@@ -87,10 +87,11 @@ test("UI-020: métodos de pago salen de payment_methods habilitados y sin placeh
   );
   assert.equal(checkoutBob[0]?.name, "QR en Bolivianos");
   assert.equal(checkoutBob.some((m) => m.icon.kind === "image"), false);
+  // T4: wallet también es riel de USD (orden según payment_methods.posición).
   const checkoutUsd = toCheckoutPaymentMethods(rows, "USD");
   assert.deepEqual(
     checkoutUsd.map((m) => m.id),
-    ["binance-pay"],
+    ["wallet", "binance-pay"],
   );
   const home = toHomePaymentMethodItems(rows);
   assert.deepEqual(

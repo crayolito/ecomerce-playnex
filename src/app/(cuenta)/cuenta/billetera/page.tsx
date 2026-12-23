@@ -7,7 +7,10 @@ import { Button, buttonClassName } from "@/components/ui/button";
 import { Panel } from "@/components/ui/surface";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatBobAmount } from "@/features/cuenta/lib/format-bob";
+import { walletEntryTypeLabel } from "@/features/cuenta/lib/wallet-topup-presentation";
 import { getCuentaSession } from "@/features/cuenta/lib/current-session";
+import { getOpenWalletTopupForUser } from "@/features/payments/lib/wallet-topup";
+import { WalletTopupPanel } from "./wallet-topup-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -15,17 +18,10 @@ type BilleteraPageProps = {
   searchParams: Promise<{ cursor?: string }>;
 };
 
-const ENTRY_TYPE_LABEL: Record<string, string> = {
-  refund_credit: "Reembolso",
-  purchase_debit: "Compra",
-  purchase_reversal: "Reversión",
-  admin_adjustment: "Ajuste",
-};
-
 /**
- * `/cuenta/billetera` (AC-P7, enmienda 2): SOLO lectura. Sin recarga, sin
- * denominaciones, sin monto manual. `balance` es string formateado en servidor.
- * El saldo es el dato grande de la vista (dirección de arte §4/§13).
+ * `/cuenta/billetera`: saldo, recarga Binance (solo sesión) y movimientos.
+ * `balance` es string formateado en servidor. El token de una recarga abierta
+ * no se persiste: la tarjeta pendiente lo reemite con el refresh del servidor.
  */
 export default function CuentaBilleteraPage({ searchParams }: BilleteraPageProps) {
   return (
@@ -40,7 +36,11 @@ async function BilleteraBody({ searchParams }: BilleteraPageProps) {
   const session = await getCuentaSession();
   if (!session) redirect("/login?next=/cuenta/billetera");
 
-  const wallet = await loadAccountWallet(getPool(), session.userId, params.cursor);
+  const pool = getPool();
+  const [wallet, openTopup] = await Promise.all([
+    loadAccountWallet(pool, session.userId, params.cursor),
+    getOpenWalletTopupForUser(pool, session.userId),
+  ]);
 
   return (
     <main
@@ -62,6 +62,12 @@ async function BilleteraBody({ searchParams }: BilleteraPageProps) {
         </p>
       </Panel>
 
+      <WalletTopupPanel
+        openTopup={
+          openTopup ? { amountBob: openTopup.amountBob, status: openTopup.status } : null
+        }
+      />
+
       <section aria-labelledby="wallet-ledger-heading" className="space-y-3">
         <h2 id="wallet-ledger-heading" className="text-h3 font-semibold text-text">
           Movimientos
@@ -74,8 +80,8 @@ async function BilleteraBody({ searchParams }: BilleteraPageProps) {
                   Tu billetera todavía no tiene movimientos
                 </p>
                 <p className="mt-1 max-w-md text-sm text-muted">
-                  Aquí verás los reembolsos y ajustes de tus compras. Puedes pagar
-                  directo con QR o Binance Pay y recibir reembolsos a este saldo.
+                  Aquí verás tus recargas, reembolsos y ajustes de tus compras. Puedes
+                  pagar directo con QR o Binance Pay y recibir reembolsos a este saldo.
                 </p>
               </div>
               <Button href="/catalogo" variant="primary" size="md">
@@ -93,7 +99,7 @@ async function BilleteraBody({ searchParams }: BilleteraPageProps) {
               >
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-text">
-                    {ENTRY_TYPE_LABEL[entry.type] ?? entry.type}
+                    {walletEntryTypeLabel(entry.type)}
                   </p>
                   <p className="text-xs text-muted">
                     {new Date(entry.createdAt).toLocaleDateString("es-BO")}

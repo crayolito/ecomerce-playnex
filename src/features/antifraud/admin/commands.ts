@@ -1,7 +1,6 @@
 import "server-only";
 import { isIP } from "node:net";
 import { z } from "zod";
-import type { PoolClient } from "pg";
 import {
   FRAUD_LIST_ENTRY_NOT_FOUND,
   FRAUD_REASON_REQUIRED,
@@ -9,9 +8,15 @@ import {
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import type { AdminDeps, ActionResult } from "../../admin/data/admin-mutation";
-import { runAdminMutation, runAdminRead } from "../../admin/data/admin-mutation";
+import {
+  AdminValidationError,
+  runAdminMutation,
+  runAdminRead,
+} from "../../admin/data/admin-mutation";
 import { approveHold } from "../application/approve-hold";
+import { approveTopup } from "../application/approve-topup";
 import { rejectHold } from "../application/reject-hold";
+import { rejectTopup } from "../application/reject-topup";
 import {
   deleteBlockedDomain,
   deleteBlockedIp,
@@ -23,11 +28,29 @@ import {
   type BlockedIpRow,
 } from "../data/blocked-lists";
 import {
+  listReviewQueue,
+  listReviewQueuePage,
+  listTopupReviewQueuePage,
+} from "../data/review-queue";
+import type {
+  ReviewQueueRow,
+  TopupReviewQueuePage,
+} from "./dto";
+import {
+  decodeQueueCursor,
+  fraudQueuePageInputSchema,
+  type FraudQueuePageInput,
+  type QueueCursor,
+} from "./pagination";
+import {
   fraudSettingsInputSchema,
   readFraudSettings,
   writeFraudSettings,
   type FraudSettingsRow,
 } from "./settings";
+
+export type { ReviewQueueRow } from "./dto";
+export { listReviewQueue };
 
 const orderIdSchema = z.string().uuid();
 
@@ -39,6 +62,19 @@ export const rejectHoldInputSchema = z.object({
   orderId: orderIdSchema,
   reason: z.string().trim().min(3).max(500),
 });
+
+export const approveTopupInputSchema = z
+  .object({
+    topupId: z.string().uuid(),
+  })
+  .strict();
+
+export const rejectTopupInputSchema = z
+  .object({
+    topupId: z.string().uuid(),
+    reason: z.string().trim().min(3).max(500),
+  })
+  .strict();
 
 const ipAddressSchema = z
   .string()
@@ -78,61 +114,44 @@ export type BlockedListsSnapshot = {
   domains: BlockedDomainRow[];
 };
 
-export type ReviewQueueRow = {
-  orderId: string;
-  publicCode: string;
-  currency: string;
-  total: string;
-  outcome: "demora" | "retencion" | null;
-  kind: "assessment" | "assessment_failed";
-  score: number | null;
-  signalCodes: string[];
-  amountBob: string | null;
-  decidedAt: string;
-};
+function queueValidationFields(error: z.ZodError): Record<string, string[]> {
+  const fields: Record<string, string[]> = {};
+  for (const issue of error.issues) {
+    const key = issue.path.length > 0 ? issue.path.join(".") : "_";
+    (fields[key] ??= []).push(issue.code);
+  }
+  return fields;
+}
 
-/** Cola de revisión (delay | hold | assessment_failed), sin PII del comprador. */
-export async function listReviewQueue(
-  db: { query: PoolClient["query"] },
-): Promise<ReviewQueueRow[]> {
-  const result = await db.query<ReviewQueueRow>(
-    `SELECT o.id AS "orderId",
-            o.public_code AS "publicCode",
-            o.currency::text AS currency,
-            o.total::text AS total,
-            d.outcome,
-            d.kind,
-            d.score,
-            d.signal_codes AS "signalCodes",
-            d.amount_bob::text AS "amountBob",
-            d.created_at::text AS "decidedAt"
-     FROM fraud_decisions d
-     JOIN orders o ON o.id = d.order_id
-     WHERE d.kind IN ('assessment', 'assessment_failed')
-       AND (d.outcome IN ('demora', 'retencion') OR d.kind = 'assessment_failed')
-       AND NOT EXISTS (
-         SELECT 1 FROM fraud_decisions r
-         WHERE r.order_id = d.order_id
-           AND r.kind IN ('approved', 'rejected', 'delay_released')
-       )
-       AND NOT EXISTS (
-         SELECT 1 FROM jobs j
-         WHERE j.dedup_key = 'order.release:' || d.order_id::text
-       )
-     ORDER BY d.created_at ASC
-     LIMIT 100`,
-  );
-  return result.rows;
+function parseQueueInput(raw: unknown): FraudQueuePageInput {
+  const parsed = fraudQueuePageInputSchema.safeParse(raw ?? {});
+  if (!parsed.success) {
+    throw new AdminValidationError(queueValidationFields(parsed.error));
+  }
+  return parsed.data;
+}
+
+function parseQueueCursor(input: FraudQueuePageInput): QueueCursor | null {
+  if (!input.cursor) return null;
+  const cursor = decodeQueueCursor(input.cursor);
+  if (!cursor) {
+    throw new AdminValidationError({ cursor: ["invalid"] });
+  }
+  return cursor;
 }
 
 export type FraudAdminCommands = {
   readSettings(): Promise<ActionResult<FraudSettingsRow>>;
   updateSettings(raw: unknown): Promise<ActionResult<FraudSettingsRow>>;
   listQueue(): Promise<ActionResult<ReviewQueueRow[]>>;
+  listQueuePage(raw?: unknown): Promise<ActionResult<{ items: ReviewQueueRow[]; nextCursor: string | null }>>;
   approve(raw: unknown): Promise<ActionResult<{ orderId: string }>>;
   reject(raw: unknown): Promise<
     ActionResult<{ orderId: string; refundId: string; refundDestination: string }>
   >;
+  listTopupQueue(raw?: unknown): Promise<ActionResult<TopupReviewQueuePage>>;
+  approveTopup(raw: unknown): Promise<ActionResult<{ topupId: string; status: string }>>;
+  rejectTopup(raw: unknown): Promise<ActionResult<{ topupId: string; status: string }>>;
   listBlockedLists(): Promise<ActionResult<BlockedListsSnapshot>>;
   addBlockedIp(raw: unknown): Promise<ActionResult<BlockedIpRow>>;
   removeBlockedIp(raw: unknown): Promise<ActionResult<{ removed: true }>>;
@@ -175,6 +194,80 @@ export function fraudAdminCommands(deps: AdminDeps): FraudAdminCommands {
 
     listQueue: () =>
       runAdminRead(deps, "antifraud.queue.read", (db) => listReviewQueue(db)),
+
+    listQueuePage: (raw) =>
+      runAdminRead(deps, "antifraud.queue.read", async (db) => {
+        const input = parseQueueInput(raw);
+        return listReviewQueuePage(db, {
+          limit: input.limit,
+          cursor: parseQueueCursor(input),
+        });
+      }),
+
+    listTopupQueue: (raw) =>
+      runAdminRead(deps, "antifraud.queue.topup.read", async (db) => {
+        const input = parseQueueInput(raw);
+        return listTopupReviewQueuePage(db, {
+          limit: input.limit,
+          cursor: parseQueueCursor(input),
+        });
+      }),
+
+    approveTopup: (raw) =>
+      runAdminMutation(deps, raw, {
+        action: "antifraud.topup.approve",
+        entityType: "wallet_topup",
+        invalidate: null,
+        schema: approveTopupInputSchema,
+        mutate: async (client, input, actor) => {
+          const out = await approveTopup(client, {
+            topupId: input.topupId,
+            adminUserId: actor.userId,
+          });
+          return {
+            entityId: out.topupId,
+            before: { status: out.previousStatus },
+            after: {
+              status: out.status,
+              amountBob: out.amountBob,
+            },
+            data: { topupId: out.topupId, status: out.status },
+          };
+        },
+      }),
+
+    rejectTopup: (raw) =>
+      runAdminMutation(deps, raw, {
+        action: "antifraud.topup.reject",
+        entityType: "wallet_topup",
+        invalidate: null,
+        schema: rejectTopupInputSchema,
+        precheck: (value) => {
+          const reason =
+            typeof value === "object" && value !== null
+              ? (value as { reason?: unknown }).reason
+              : undefined;
+          if (typeof reason !== "string" || reason.trim().length < 3) {
+            throw new BusinessError(FRAUD_REASON_REQUIRED);
+          }
+        },
+        mutate: async (client, input, actor) => {
+          const out = await rejectTopup(client, {
+            topupId: input.topupId,
+            adminUserId: actor.userId,
+            reason: input.reason,
+          });
+          return {
+            entityId: out.topupId,
+            before: { status: out.previousStatus },
+            after: {
+              status: out.status,
+              ...(out.status === "rejected" ? { reason: input.reason } : {}),
+            },
+            data: { topupId: out.topupId, status: out.status },
+          };
+        },
+      }),
 
     listBlockedLists: () =>
       runAdminRead(deps, "antifraud.lists.read", async (db) => ({

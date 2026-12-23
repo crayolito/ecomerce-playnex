@@ -102,8 +102,8 @@ export const CHECKOUT_ERROR_COPY: Record<string, CheckoutErrorCopy> = {
     severity: "banner",
   },
   WALLET_CURRENCY: {
-    title: "La billetera opera solo en bolivianos",
-    action: "Cambia la moneda o elige otro método",
+    title: "La billetera no admite esta moneda",
+    action: "Elige otro método de pago",
     severity: "inline",
   },
   INSUFFICIENT_WALLET: {

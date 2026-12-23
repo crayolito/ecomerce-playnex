@@ -1,6 +1,10 @@
 import "server-only";
 import type { Pool, PoolClient } from "pg";
-import { PAYMENT_METHOD_DISABLED, START_PAYMENT_FAILED } from "../../../lib/errors/codes";
+import {
+  PAYMENT_METHOD_DISABLED,
+  START_PAYMENT_FAILED,
+  WALLET_NOT_FOR_GUEST,
+} from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import { readCloudinaryUploadConfig } from "../../../lib/cloudinary/sign-upload";
 import type {
@@ -20,6 +24,7 @@ import { type EnvLike } from "./binance-config";
 import { createBinancePayClient } from "./binance-client";
 import { isBinanceSapiConfigured } from "./binance-sapi-config";
 import { allocateBinanceSapiCharge } from "./binance-sapi-charge";
+import { payWithWallet } from "./confirm-payment";
 import { createPayment } from "./create-payment";
 import { ManualQrBobAdapter } from "./qr-bob";
 
@@ -156,6 +161,18 @@ export async function startPaymentInTx(
   }
 
   try {
+    if (command.methodCode === "wallet") {
+      if (!command.userId) throw new BusinessError(WALLET_NOT_FOR_GUEST);
+      await payWithWallet(client, {
+        orderId: command.orderId,
+        userId: command.userId,
+        quotedAmount: command.amount,
+        expiresAt: command.expiresAt,
+        correlationId: command.correlationId,
+      });
+      return { ok: true, providerRef: null };
+    }
+
     const payment = await createPayment(client, {
       orderId: command.orderId,
       methodCode: command.methodCode,

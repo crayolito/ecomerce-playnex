@@ -18,6 +18,17 @@ import { loadBinanceSapiConfig } from "./binance-sapi-config";
 import { confirmPayment } from "./confirm-payment";
 import { isPositiveDecimal } from "./payment-amount";
 import type { BinanceSyncResultValue } from "../../checkout/lib/contract";
+import { loadFraudSettings } from "../../antifraud/data/fraud-settings";
+import { isIpBlocked } from "../../antifraud/data/blocked-lists";
+import { countRegistrationsByIpSince } from "../../antifraud/data/registration-ip-observations";
+import { isOverCap } from "../../antifraud/domain/edge-checks";
+import {
+  assessTopupRisk,
+  formatTopupReviewReason,
+  type TopupRiskFacts,
+  type TopupRiskResult,
+} from "../../antifraud/domain/topup-assessment";
+import { isTopupLate, noteMatchesTopup } from "../domain/wallet-topup";
 
 /**
  * Sincronización SAPI (`GET /sapi/v1/pay/transactions`) — S6/S7.
@@ -81,6 +92,19 @@ type CandidatePaymentRow = {
   amount_expected: string;
 };
 
+type CandidateTopupRow = {
+  id: string;
+  user_id: string;
+  amount_bob: string;
+  amount_usdt_expected: string;
+  note_code: string;
+  status: string;
+  provider_ref: string | null;
+  created_ip: string | null;
+  expires_at: Date;
+  created_at: Date;
+};
+
 type ApplyOutcome = "confirmed" | "late_confirmed" | "mismatch" | "skipped";
 
 function emptyResult(
@@ -121,6 +145,371 @@ function transactionSnapshot(tx: BinanceSapiTransaction): unknown {
   };
 }
 
+async function insertTopupAudit(
+  client: PoolClient,
+  input: {
+    action: string;
+    entityId: string;
+    before: unknown;
+    after: unknown;
+    ip: string | null;
+    correlationId: string;
+  },
+): Promise<void> {
+  await client.query(
+    `INSERT INTO audit_log (
+       actor_type, action, entity_type, entity_id,
+       before, after, ip, correlation_id
+     ) VALUES ('system', $1, 'wallet_topup', $2, $3::jsonb, $4::jsonb, $5::inet, $6)`,
+    [
+      input.action,
+      input.entityId,
+      input.before === null ? null : JSON.stringify(input.before),
+      JSON.stringify(input.after),
+      input.ip,
+      input.correlationId,
+    ],
+  );
+}
+
+async function evaluateTopupRisk(
+  client: PoolClient,
+  topup: CandidateTopupRow,
+  at: Date,
+  correlationId: string,
+): Promise<TopupRiskResult> {
+  const fallbackFacts: TopupRiskFacts = {
+    amountBob: topup.amount_bob,
+    accountAgeHours: null,
+    priorConfirmedTopups: 0,
+    topupsInLastHour: 0,
+    ipBlocked: false,
+    multiAccountIp: false,
+    multiAccountFingerprint: false,
+  };
+  try {
+    const settings = await loadFraudSettings(client);
+    if (settings === null) return assessTopupRisk(fallbackFacts, null);
+
+    const age = await client.query<{ age_hours: number | null }>(
+      `SELECT floor(extract(epoch FROM ($2::timestamptz - created_at)) / 3600)::int AS age_hours
+       FROM users WHERE id = $1`,
+      [topup.user_id, at.toISOString()],
+    );
+    const prior = await client.query<{ n: number }>(
+      `SELECT count(*)::int AS n
+       FROM wallet_topups
+       WHERE user_id = $1 AND status IN ('confirmed', 'late_confirmed')`,
+      [topup.user_id],
+    );
+    const recent = await client.query<{ n: number }>(
+      `SELECT count(*)::int AS n
+       FROM wallet_topups
+       WHERE user_id = $1
+         AND created_at >= $2::timestamptz - interval '1 hour'`,
+      [topup.user_id, at.toISOString()],
+    );
+    const ipHit = topup.created_ip
+      ? await isIpBlocked(client, topup.created_ip)
+      : false;
+
+    let multiAccountIp = false;
+    if (settings.multiAccountEnabled && topup.created_ip) {
+      const since = new Date(
+        at.getTime() - settings.multiAccountWindowHours * 3_600_000,
+      );
+      const count = await countRegistrationsByIpSince(
+        client,
+        topup.created_ip,
+        since,
+      );
+      multiAccountIp = isOverCap(count, settings.maxAccountsPerIp24h);
+    }
+
+    const facts: TopupRiskFacts = {
+      amountBob: topup.amount_bob,
+      accountAgeHours: age.rows[0]?.age_hours ?? null,
+      priorConfirmedTopups: prior.rows[0]?.n ?? 0,
+      topupsInLastHour: recent.rows[0]?.n ?? 0,
+      ipBlocked: ipHit,
+      multiAccountIp,
+      multiAccountFingerprint: false,
+    };
+    return assessTopupRisk(facts, settings);
+  } catch (err) {
+    logEvent("error", "wallet_topup_assessment_failed", {
+      correlationId,
+      topupId: topup.id,
+      error: describeError(err),
+    });
+    throw err;
+  }
+}
+
+async function applyTopupTransaction(
+  client: PoolClient,
+  tx: BinanceSapiTransaction,
+  correlationId: string,
+  txIso: string,
+  snapshot: unknown,
+): Promise<ApplyOutcome> {
+  const candidate = await client.query<CandidateTopupRow>(
+    `SELECT id,
+            user_id,
+            amount_bob::text AS amount_bob,
+            amount_usdt_expected::text AS amount_usdt_expected,
+            note_code,
+            status,
+            provider_ref,
+            host(created_ip) AS created_ip,
+            expires_at,
+            created_at
+     FROM wallet_topups
+     WHERE note_code IS NOT NULL
+       AND status IN ('created', 'pending', 'expired')
+       AND amount_usdt_expected = $1::numeric
+       AND created_at <= $2::timestamptz + interval '60 seconds'
+       AND created_at >= $2::timestamptz - interval '24 hours'
+     ORDER BY created_at DESC, id DESC
+     LIMIT 1`,
+    [tx.amount, txIso],
+  );
+  const candidateRow = candidate.rows[0];
+  if (!candidateRow) return "skipped";
+
+  await client.query("SAVEPOINT binance_sapi_topup_apply");
+  try {
+    const locked = await client.query<CandidateTopupRow>(
+      `SELECT id,
+              user_id,
+              amount_bob::text AS amount_bob,
+              amount_usdt_expected::text AS amount_usdt_expected,
+              note_code,
+              status,
+              provider_ref,
+              host(created_ip) AS created_ip,
+              expires_at,
+              created_at
+       FROM wallet_topups
+       WHERE id = $1
+       FOR UPDATE`,
+      [candidateRow.id],
+    );
+    const topup = locked.rows[0];
+    if (
+      !topup ||
+      topup.provider_ref !== null ||
+      (topup.status !== "created" &&
+        topup.status !== "pending" &&
+        topup.status !== "expired")
+    ) {
+      await client.query("RELEASE SAVEPOINT binance_sapi_topup_apply");
+      return "skipped";
+    }
+
+    if (!noteMatchesTopup(tx.note, topup.note_code)) {
+      const updated = await client.query<{ id: string }>(
+        `UPDATE wallet_topups
+         SET status = 'mismatch',
+             failure_reason = $2,
+             provider_ref = $3,
+             raw_confirmation = $4::jsonb,
+             updated_at = $5::timestamptz
+         WHERE id = $1 AND status IN ('created', 'pending', 'expired')
+         RETURNING id`,
+        [
+          topup.id,
+          BINANCE_SAPI_NOTE_MISMATCH_REASON,
+          tx.transactionId,
+          JSON.stringify(snapshot),
+          txIso,
+        ],
+      );
+      if (!updated.rows[0]) {
+        await client.query("RELEASE SAVEPOINT binance_sapi_topup_apply");
+        return "skipped";
+      }
+      await insertTopupAudit(client, {
+        action: "wallet_topup.mismatch",
+        entityId: topup.id,
+        before: { status: topup.status },
+        after: {
+          result: "mismatch",
+          status: "mismatch",
+          reason: BINANCE_SAPI_NOTE_MISMATCH_REASON,
+        },
+        ip: topup.created_ip,
+        correlationId,
+      });
+      await client.query("RELEASE SAVEPOINT binance_sapi_topup_apply");
+      logEvent("warn", "binance_sapi_topup_note_mismatch", {
+        correlationId,
+        topupId: topup.id,
+        transactionId: tx.transactionId,
+        reason: BINANCE_SAPI_NOTE_MISMATCH_REASON,
+      });
+      return "mismatch";
+    }
+
+    const at = new Date(tx.transactionTime);
+    let risk: TopupRiskResult;
+    await client.query("SAVEPOINT binance_sapi_topup_eval");
+    try {
+      risk = await evaluateTopupRisk(client, topup, at, correlationId);
+      await client.query("RELEASE SAVEPOINT binance_sapi_topup_eval");
+    } catch (err) {
+      await client.query("ROLLBACK TO SAVEPOINT binance_sapi_topup_eval");
+      await client.query("RELEASE SAVEPOINT binance_sapi_topup_eval");
+      logEvent("error", "wallet_topup_assessment_failed", {
+        correlationId,
+        topupId: topup.id,
+        error: describeError(err),
+      });
+      risk = {
+        outcome: "review",
+        codes: ["ASSESSMENT_FAILED"],
+        score: null,
+        engineEnabled: false,
+      };
+    }
+
+    if (risk.outcome === "review") {
+      const reasonCodes =
+        risk.codes.length > 0 ? risk.codes : (["ASSESSMENT_FAILED"] as const);
+      const reviewReason = formatTopupReviewReason(reasonCodes);
+      const updated = await client.query<{ id: string }>(
+        `UPDATE wallet_topups
+         SET status = 'review',
+             provider_ref = $2,
+             raw_confirmation = $3::jsonb,
+             review_reason = $4,
+             failure_reason = NULL,
+             updated_at = $5::timestamptz
+         WHERE id = $1 AND status IN ('created', 'pending', 'expired')
+         RETURNING id`,
+        [
+          topup.id,
+          tx.transactionId,
+          JSON.stringify(snapshot),
+          reviewReason,
+          txIso,
+        ],
+      );
+      if (!updated.rows[0]) {
+        await client.query("RELEASE SAVEPOINT binance_sapi_topup_apply");
+        return "skipped";
+      }
+      await insertTopupAudit(client, {
+        action: "wallet_topup.review",
+        entityId: topup.id,
+        before: { status: topup.status },
+        after: {
+          result: "review",
+          status: "review",
+          amountBob: topup.amount_bob,
+          amountUsdtExpected: topup.amount_usdt_expected,
+          score: risk.score,
+          reviewReason,
+          signals: risk.codes,
+        },
+        ip: topup.created_ip,
+        correlationId,
+      });
+      await client.query("RELEASE SAVEPOINT binance_sapi_topup_apply");
+      logEvent("warn", "wallet_topup_review", {
+        userId: topup.user_id,
+        topupId: topup.id,
+        amountBob: topup.amount_bob,
+        amountUsdt: topup.amount_usdt_expected,
+        result: "review",
+        correlationId,
+      });
+      return "skipped";
+    }
+
+    const late =
+      topup.status === "expired" ||
+      isTopupLate(topup.expires_at, tx.transactionTime);
+    const nextStatus: ApplyOutcome = late ? "late_confirmed" : "confirmed";
+    const updated = await client.query<{ id: string }>(
+      `UPDATE wallet_topups
+       SET status = $2,
+           provider_ref = $3,
+           confirmed_at = $4::timestamptz,
+           raw_confirmation = $5::jsonb,
+           failure_reason = NULL,
+           review_reason = NULL,
+           updated_at = $4::timestamptz
+       WHERE id = $1 AND status IN ('created', 'pending', 'expired')
+       RETURNING id`,
+      [
+        topup.id,
+        nextStatus,
+        tx.transactionId,
+        txIso,
+        JSON.stringify(snapshot),
+      ],
+    );
+    if (!updated.rows[0]) {
+      await client.query("RELEASE SAVEPOINT binance_sapi_topup_apply");
+      return "skipped";
+    }
+
+    await client.query(
+      `INSERT INTO wallets (user_id, balance) VALUES ($1, 0)
+       ON CONFLICT (user_id) DO NOTHING`,
+      [topup.user_id],
+    );
+    await client.query(
+      `INSERT INTO wallet_ledger (
+         user_id, entry_type, amount, topup_id, idempotency_key, note
+       ) VALUES ($1, 'topup_credit', $2::numeric, $3, $4, 'Recarga Binance')`,
+      [
+        topup.user_id,
+        topup.amount_bob,
+        topup.id,
+        `topup:${topup.id}`,
+      ],
+    );
+
+    await insertTopupAudit(client, {
+      action: `wallet_topup.${nextStatus}`,
+      entityId: topup.id,
+      before: { status: topup.status },
+      after: {
+        result: nextStatus,
+        status: nextStatus,
+        amountBob: topup.amount_bob,
+        amountUsdtExpected: topup.amount_usdt_expected,
+        score: risk.score,
+        signals: risk.codes,
+      },
+      ip: topup.created_ip,
+      correlationId,
+    });
+    await client.query("RELEASE SAVEPOINT binance_sapi_topup_apply");
+    logEvent("info", `wallet_topup_${nextStatus}`, {
+      userId: topup.user_id,
+      topupId: topup.id,
+      amountBob: topup.amount_bob,
+      amountUsdt: topup.amount_usdt_expected,
+      result: nextStatus,
+      correlationId,
+    });
+    return nextStatus;
+  } catch (err) {
+    await client.query("ROLLBACK TO SAVEPOINT binance_sapi_topup_apply");
+    await client.query("RELEASE SAVEPOINT binance_sapi_topup_apply");
+    if (
+      (err instanceof BusinessError && err.code === ORDER_NOT_PAYABLE) ||
+      pgCode(err) === "23505"
+    ) {
+      return "skipped";
+    }
+    throw err;
+  }
+}
+
 async function applyTransaction(
   client: PoolClient,
   tx: BinanceSapiTransaction,
@@ -131,12 +520,16 @@ async function applyTransaction(
   }
 
   const used = await client.query(
-    `SELECT 1 FROM payments WHERE provider_ref = $1 LIMIT 1`,
+    `SELECT 1 FROM payments WHERE provider_ref = $1
+     UNION ALL
+     SELECT 1 FROM wallet_topups WHERE provider_ref = $1
+     LIMIT 1`,
     [tx.transactionId],
   );
   if (used.rows[0]) return "skipped";
 
   const txIso = new Date(tx.transactionTime).toISOString();
+  const snapshot = transactionSnapshot(tx);
   const candidate = await client.query<CandidatePaymentRow>(
     `SELECT id,
             order_id,
@@ -154,12 +547,12 @@ async function applyTransaction(
     [tx.amount, txIso],
   );
   const payment = candidate.rows[0];
-  if (!payment) return "skipped";
+  if (!payment) {
+    return applyTopupTransaction(client, tx, correlationId, txIso, snapshot);
+  }
 
   await client.query("SAVEPOINT binance_sapi_apply");
   try {
-    const snapshot = transactionSnapshot(tx);
-
     if (tx.note !== null && tx.note !== payment.note_code) {
       // Mismo orden de locks que `confirmPayment` (orders → payments) para
       // evitar deadlocks con una confirmación concurrente del mismo pago.

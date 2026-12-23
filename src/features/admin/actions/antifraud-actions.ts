@@ -7,8 +7,8 @@ export async function readFraudSettingsAction() {
   return fraudAdminCommands(adminDeps()).readSettings();
 }
 
-export async function listFraudQueueAction() {
-  return fraudAdminCommands(adminDeps()).listQueue();
+export async function listFraudQueueAction(raw?: unknown) {
+  return fraudAdminCommands(adminDeps()).listQueuePage(raw);
 }
 
 export async function approveFraudHoldAction(raw: unknown) {
@@ -17,6 +17,18 @@ export async function approveFraudHoldAction(raw: unknown) {
 
 export async function rejectFraudHoldAction(raw: unknown) {
   return fraudAdminCommands(adminDeps()).reject(raw);
+}
+
+export async function listFraudTopupQueueAction(raw?: unknown) {
+  return fraudAdminCommands(adminDeps()).listTopupQueue(raw);
+}
+
+export async function approveFraudTopupAction(raw: unknown) {
+  return fraudAdminCommands(adminDeps()).approveTopup(raw);
+}
+
+export async function rejectFraudTopupAction(raw: unknown) {
+  return fraudAdminCommands(adminDeps()).rejectTopup(raw);
 }
 
 export async function listFraudBlockedListsAction() {

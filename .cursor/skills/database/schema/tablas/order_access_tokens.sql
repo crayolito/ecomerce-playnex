@@ -1,6 +1,6 @@
 -- tabla: order_access_tokens
 
--- generado de db/schema.sql (última migración 0050) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0051) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.order_access_tokens (
     id uuid DEFAULT uuidv7() NOT NULL,

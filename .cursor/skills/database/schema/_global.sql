@@ -1,6 +1,6 @@
 -- global: extensiones, funciones sin trigger, settings
 
--- generado de db/schema.sql (última migración 0050) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0051) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public;
 
@@ -198,4 +198,4 @@ CREATE FUNCTION public.round_up_to_step(amount numeric, step numeric) RETURNS nu
   SELECT ceil(amount / step) * step
 $$;
 
--- migraciones aplicadas (47): 0001 … 0050
+-- migraciones aplicadas (48): 0001 … 0051

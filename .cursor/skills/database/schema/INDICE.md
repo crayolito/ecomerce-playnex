@@ -1,7 +1,7 @@
 # Índice del esquema
 
-> generado de db/schema.sql (última migración 0050) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
-> 59 objetos. Cómo se usa: elegí acá las tablas que toca la tarea y leé SOLO `tablas/<tabla>.sql` (trae columnas, constraints, FKs, índices, triggers y sus funciones). `→` = a quién apunta por FK, `←` = quién la apunta. Nunca leas el dump completo.
+> generado de db/schema.sql (última migración 0051) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+> 60 objetos. Cómo se usa: elegí acá las tablas que toca la tarea y leé SOLO `tablas/<tabla>.sql` (trae columnas, constraints, FKs, índices, triggers y sus funciones). `→` = a quién apunta por FK, `←` = quién la apunta. Nunca leas el dump completo.
 
 - `admin_reauth_proofs` — 7 col: id, user_id, session_id, scope, created_at, expires_at, consumed_at | PK id | → sessions, users | 2 idx | ~303 tok
 - `antifraud_blocked_domains` — 5 col: id, domain, reason, created_by, created_at | PK id | → users | ~198 tok
@@ -57,9 +57,10 @@
 - `user_device_fingerprints` — 5 col: id, user_id, fingerprint_hash, first_seen_at, last_seen_at | PK id | → users | 1 idx | ~270 tok
 - `user_identities` — 7 col: id, user_id, provider, provider_subject, email_at_provider, email_verified, created_at | PK id | → users | 1 idx | ~282 tok
 - `user_tokens` — 8 col: id, user_id, purpose, token_hash, expires_at, consumed_at, invalidated_at, created_at | PK id | → users | 4 idx | ~421 tok
-- `users` — 16 col: id, email, password_hash, full_name, phone, role, status, reseller_authorized_by, reseller_authorized_at, email_verified_at, last_login_at, anonymized_at, created_at, updated_at, deleted_at, avatar | PK id | → users | ← admin_reauth_proofs, antifraud_blocked_domains, antifraud_blocked_ips, antifraud_events, audit_log, content_page_versions, content_pages, conversations, deliveries, email_template_versions, email_templates, exchange_rates, fraud_decisions, fraud_settings, messages, orders, page_versions, payment_late_confirmations, payment_method_credentials, payment_qr_versions, provider_sync_runs, refunds, registration_ip_observations, sessions, site_theme, site_theme_versions, stock_import_batches, store_settings, user_device_fingerprints, user_identities, user_tokens, users, wallet_ledger, wallets | 2 idx | 1 trg | ~540 tok
+- `users` — 16 col: id, email, password_hash, full_name, phone, role, status, reseller_authorized_by, reseller_authorized_at, email_verified_at, last_login_at, anonymized_at, created_at, updated_at, deleted_at, avatar | PK id | → users | ← admin_reauth_proofs, antifraud_blocked_domains, antifraud_blocked_ips, antifraud_events, audit_log, content_page_versions, content_pages, conversations, deliveries, email_template_versions, email_templates, exchange_rates, fraud_decisions, fraud_settings, messages, orders, page_versions, payment_late_confirmations, payment_method_credentials, payment_qr_versions, provider_sync_runs, refunds, registration_ip_observations, sessions, site_theme, site_theme_versions, stock_import_batches, store_settings, user_device_fingerprints, user_identities, user_tokens, users, wallet_ledger, wallet_topups, wallets | 2 idx | 1 trg | ~540 tok
 - `v_variant_availability` (vista) — ~582 tok
-- `wallet_ledger` — 12 col: id, user_id, entry_type, amount, balance_after, refund_id, order_id, payment_id, idempotency_key, note, created_by, created_at | PK id | → orders, payments, refunds, users, wallets | 4 idx | 2 trg | ~960 tok
+- `wallet_ledger` — 13 col: id, user_id, entry_type, amount, balance_after, refund_id, order_id, payment_id, idempotency_key, note, created_by, created_at, topup_id | PK id | → orders, payments, refunds, users, wallet_topups, wallets | 5 idx | 2 trg | ~1065 tok
+- `wallet_topups` — 20 col: id, user_id, amount_bob, base_usdt, amount_usdt_expected, fx_rate_to_bob, note_code, status, provider_ref, token_hash, raw_confirmation, failure_reason, review_reason, reviewed_by, reviewed_at, created_ip, expires_at, confirmed_at, created_at, updated_at | PK id | → users | ← wallet_ledger | 4 idx | 1 trg | ~958 tok
 - `wallets` — 4 col: user_id, balance, created_at, updated_at | PK user_id | → users | ← wallet_ledger | 1 trg | ~240 tok
 - `webhook_events` — 12 col: id, source, event_id, event_type, payment_id, provider_order_id, received_at, processed_at, processing_error, body_sha256, body_bytes, body_redacted | PK id | → payments, provider_orders | 2 idx | ~351 tok
 

@@ -1,6 +1,6 @@
 -- tabla: binance_sapi_sync_state
 
--- generado de db/schema.sql (última migración 0050) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0051) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.binance_sapi_sync_state (
     id boolean DEFAULT true NOT NULL,

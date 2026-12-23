@@ -170,6 +170,23 @@ test("matriz métodos: mismatch y wallet guest", () => {
       }),
     (e: unknown) => e instanceof BusinessError && e.code === WALLET_NOT_FOR_GUEST,
   );
+  // T4: USD + wallet permitido para usuario logueado; invitado sigue rechazado.
+  assert.doesNotThrow(() =>
+    assertPaymentMethodAllowed({
+      currency: "USD",
+      methodCode: "wallet",
+      isGuest: false,
+    }),
+  );
+  assert.throws(
+    () =>
+      assertPaymentMethodAllowed({
+        currency: "USD",
+        methodCode: "wallet",
+        isGuest: true,
+      }),
+    (e: unknown) => e instanceof BusinessError && e.code === WALLET_NOT_FOR_GUEST,
+  );
   assert.equal(ERROR_HTTP_STATUS[START_PAYMENT_FAILED], 502);
   assert.equal(ERROR_HTTP_STATUS[INSUFFICIENT_STOCK], 409);
 });
