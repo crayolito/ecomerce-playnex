@@ -5,7 +5,7 @@ Objetivo: reemplazar la confirmación manual del pago Binance (`binance_pay` / Q
 Origen: pedido directo del dev (2026-12-22) y definiciones posteriores del mismo chat.
 
 Paths: src/features/payments/**, src/features/checkout/**, src/app/api/orders/[token]/binance/**, src/app/(shop)/checkout/**, db/migrations/**, db/schema.sql, .cursor/skills/database/schema/**, tests/pagos/**, tests/checkout/**, tests/storefront/**, tests/ops/**, tests/security/**, .env.example, docs/ops/env-produccion.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-22 sha256:cc552a1090f2 (sellado por agente; dev dijo: "Dale, aprobado: arrancá con la implementación")
 
@@ -176,3 +176,5 @@ Riesgo: **alto** — ítems 1 (migración/estado de pagos), 2 (seguridad: creden
   test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
   test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
   ```
+
+- L5 (2026-12-23): Merge a `main` en `3af9dab` junto con `recarga-billetera-binance` y `catalogo-pedidos-base-usd` (`git merge --no-ff --no-commit feat/catalogo-pedidos-base-usd`); documento reabierto durante el merge para el gate y cerrado en `main` en el commit docs-only siguiente. `npm run sdd:verify` → exit 0, 25/25 gates (`sensible: true`), recibo `tree 99cd465f2808`, `head cc64a15`. Push y deploy a producción pendientes.

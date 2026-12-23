@@ -3,7 +3,7 @@
 Objetivo: hacer de **USD la moneda base** del catálogo, pedidos, pagos, reembolsos y antifraude de pedidos: el precio de venta se carga/deriva en USD (lo que cobran los proveedores), el precio en Bs se calcula con la tasa del admin como vista, los pedidos nuevos se cobran siempre en USD y la billetera sigue en Bs pagando pedidos USD con la tasa congelada del pedido.
 
 Paths: src/features/product-detail/**, src/features/admin/**, src/features/checkout/**, src/features/payments/**, src/features/antifraud/**, src/features/cart-view/**, src/features/shop-home/**, src/features/category-listing/**, src/features/cuenta/**, src/features/order-confirmation/**, src/lib/currency/**, src/lib/account/**, src/app/(shop)/**, src/app/(admin)/**, src/app/(cuenta)/**, src/app/api/orders/**, db/migrations/**, db/schema.sql, .cursor/skills/database/schema/**, tests/admin/**, tests/antifraud/**, tests/catalogo/**, tests/checkout/**, tests/cuenta/**, tests/ops/**, tests/pagos/**, tests/paginas/**, tests/storefront/**, tests/unit/**, odd/tasks/catalogo-pedidos-base-usd.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 932b5e9e
 Aprobado por dev: 2026-12-23 sha256:95a0d07a4143 (sellado por agente; dev dijo: "podemo continnuar con esto ? go")
 
@@ -128,4 +128,6 @@ Aprobado por dev: 2026-12-23 sha256:95a0d07a4143 (sellado por agente; dev dijo: 
   test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
   ==================
   ```
+
+- L3 (2026-12-23): Merge a `main` en `3af9dab` junto con `binance-sapi-cobro-unico` y `recarga-billetera-binance` (`git merge --no-ff --no-commit feat/catalogo-pedidos-base-usd`); documento reabierto durante el merge para el gate y cerrado en `main` en el commit docs-only siguiente. `npm run sdd:verify` → exit 0, 25/25 gates (`sensible: true`), recibo `tree 99cd465f2808`, `head cc64a15`. Push y deploy a producción pendientes.
 
