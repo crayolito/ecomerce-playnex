@@ -32,11 +32,12 @@ Aplica a cualquier borrado que el agente ejecute o escriba: migración destructi
 - Si el negocio necesita cascade, el endpoint/acción destructiva lleva **guardia**: confirmación que muestra el alcance ("se irán N registros") + audit log de quién borró qué y cuándo.
 - la exploración (ODD)/`auditor` marcan 🔴 cualquier cascade de negocio nuevo o existente sin guardia. la verificación (skill `verificacion`) no archiva una feature de borrado sin dump-previo + guardia + audit.
 
-## Regla 3 — Producción no va sin backup declarado
+## Regla 3 — Producción por defecto no va sin backup declarado
 
 - Hard-delete exige red de seguridad a nivel infra: **dump diario automático de PostgreSQL, retención 7–14 días.** (`pg_dump` por cron/job del proveedor; guardar fuera de la misma máquina.)
 - Antes de un import/replace grande (ej. Excel de productos): exportar el estado actual primero y guardar el archivo. El import es una operación destructiva encubierta.
 - "El rollback es volver un paso" (expand-contract de migraciones) NO cubre datos borrados. Para datos, el respaldo es el dump. Reconciliá esto con `database/SKILL.md`: expand-contract sigue vigente para ESQUEMA; para DATOS borrados, dump.
+- Excepción puntual: una operación nombrada puede avanzar sin backup solo con autorización explícita del dueño final, aceptación documentada del riesgo de pérdida total y RPO/RTO no definidos, y registro en su ODD y en la documentación operativa. No cuenta como backup ni autoriza operaciones posteriores; las reglas de dump previo y confirmación para borrados siguen obligatorias.
 
 ## Checklist de cierre, `Estado: cerrada` (lo chequea la verificación (skill `verificacion`))
 

@@ -89,6 +89,10 @@ const migration0032Path = join(
   root,
   "db/migrations/0032_hardening_datos_schema_migrations_revoke.sql",
 );
+const migration0049Path = join(
+  root,
+  "db/migrations/0049_provider_product_images_app_grants.sql",
+);
 
 function isPgUnreachable(err) {
   const msg = err instanceof Error ? err.message : String(err);
@@ -584,6 +588,54 @@ test("AC-T1 allowlist DELETE + TRUNCATE + S2/S3 en fixture local", async (t) => 
       assert.deepEqual(seqPriv.rows[0], { usage: true, sel: true, upd: false });
     });
   }
+});
+
+test("AC-T4 app grants provider_product_images: idempotencia, mínimo privilegio y reversa", async (t) => {
+  const fixture = await ensureFixture(t);
+  if (!fixture) return;
+  const migration = readFileSync(migration0049Path, "utf8");
+  const upStart = migration.indexOf("-- migrate:up");
+  const downStart = migration.indexOf("-- migrate:down");
+  assert.ok(upStart >= 0 && downStart > upStart, "0049 declara up y down");
+  const up = migration.slice(upStart + "-- migrate:up".length, downStart);
+  const down = migration.slice(downStart + "-- migrate:down".length);
+  const appRoles = ["playnex_app_prod", "playnex_app_qa"];
+
+  await withTestTransaction(fixture.testPool, async (client) => {
+    const readPrivileges = async (role) => {
+      const result = await client.query(
+        `SELECT has_table_privilege($1, 'public.provider_product_images', 'SELECT') AS sel,
+                has_table_privilege($1, 'public.provider_product_images', 'INSERT') AS ins,
+                has_table_privilege($1, 'public.provider_product_images', 'UPDATE') AS upd,
+                has_table_privilege($1, 'public.provider_product_images', 'DELETE') AS del,
+                has_table_privilege($1, 'public.provider_product_images', 'TRUNCATE') AS trc`,
+        [role],
+      );
+      return result.rows[0];
+    };
+    const before = new Map(
+      await Promise.all(appRoles.map(async (role) => [role, await readPrivileges(role)])),
+    );
+
+    await client.query(up);
+    await client.query(up);
+    for (const role of appRoles) {
+      assert.deepEqual(
+        await readPrivileges(role),
+        { sel: true, ins: true, upd: true, del: false, trc: false },
+        `${role}: provider_product_images permite solo SELECT/INSERT/UPDATE`,
+      );
+    }
+
+    await client.query(down);
+    for (const role of appRoles) {
+      assert.deepEqual(
+        await readPrivileges(role),
+        before.get(role),
+        `${role}: down revierte solamente el ACL creado por 0049`,
+      );
+    }
+  });
 });
 
 test("AC-T1 centinela: fixture no altera objetos ajenos y limpia todo (idempotente)", async (t) => {
