@@ -13,6 +13,7 @@ const files = [
   "tests/pagos/money.unit.test.ts",
   "tests/pagos/amount-match.unit.test.ts",
   "tests/pagos/binance.contract.test.ts",
+  "tests/pagos/binance-sapi-pure.unit.test.ts",
   "tests/pagos/refund-policy.unit.test.ts",
   "tests/pagos/tick-auth.test.ts",
   "tests/pagos/late-payment-policy.test.ts",

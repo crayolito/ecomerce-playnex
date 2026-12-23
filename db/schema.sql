@@ -462,6 +462,24 @@ ALTER SEQUENCE public.auth_attempt_failures_id_seq OWNED BY public.auth_attempt_
 
 
 --
+-- Name: binance_sapi_sync_state; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.binance_sapi_sync_state (
+    id boolean DEFAULT true NOT NULL,
+    last_success_at timestamp with time zone,
+    last_attempt_at timestamp with time zone,
+    window_started_at timestamp with time zone,
+    calls_in_window integer DEFAULT 0 NOT NULL,
+    retry_after_until timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT binance_sapi_sync_state_calls_in_window_check CHECK ((calls_in_window >= 0)),
+    CONSTRAINT binance_sapi_sync_state_id_check CHECK (id),
+    CONSTRAINT ck_binance_sapi_sync_window CHECK ((((window_started_at IS NULL) AND (calls_in_window = 0)) OR (window_started_at IS NOT NULL)))
+);
+
+
+--
 -- Name: categories; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1090,8 +1108,10 @@ CREATE TABLE public.payments (
     failure_reason text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    note_code text,
     CONSTRAINT ck_payment_confirmed CHECK (((status <> 'confirmed'::text) OR ((confirmed_at IS NOT NULL) AND (amount_received IS NOT NULL)))),
     CONSTRAINT ck_payment_late_confirmed CHECK (((status <> 'late_confirmed'::text) OR ((confirmed_at IS NOT NULL) AND (amount_received IS NOT NULL)))),
+    CONSTRAINT ck_payments_note_code_format CHECK (((note_code IS NULL) OR (note_code ~ '^[ABCDEFGHJKMNPQRSTVWXYZ23456789]{5}$'::text))),
     CONSTRAINT payments_amount_expected_check CHECK ((amount_expected > (0)::numeric)),
     CONSTRAINT payments_status_check CHECK ((status = ANY (ARRAY['created'::text, 'pending'::text, 'confirmed'::text, 'failed'::text, 'expired'::text, 'mismatch'::text, 'late_confirmed'::text])))
 );
@@ -1908,6 +1928,14 @@ ALTER TABLE ONLY public.audit_log
 
 ALTER TABLE ONLY public.auth_attempt_failures
     ADD CONSTRAINT auth_attempt_failures_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: binance_sapi_sync_state binance_sapi_sync_state_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.binance_sapi_sync_state
+    ADD CONSTRAINT binance_sapi_sync_state_pkey PRIMARY KEY (id);
 
 
 --
@@ -2799,6 +2827,13 @@ CREATE INDEX ix_payment_late_open ON public.payment_late_confirmations USING btr
 
 
 --
+-- Name: ix_payments_binance_sapi_match; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_payments_binance_sapi_match ON public.payments USING btree (amount_expected) WHERE ((method_code = 'binance_pay'::text) AND (note_code IS NOT NULL));
+
+
+--
 -- Name: ix_payments_open; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3279,6 +3314,13 @@ CREATE TRIGGER trg_antifraud_events_append_only BEFORE DELETE OR UPDATE ON publi
 --
 
 CREATE TRIGGER trg_audit_log_append_only BEFORE DELETE OR UPDATE ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.forbid_mutation();
+
+
+--
+-- Name: binance_sapi_sync_state trg_binance_sapi_sync_state_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_binance_sapi_sync_state_updated_at BEFORE UPDATE ON public.binance_sapi_sync_state FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 
 --
@@ -4229,4 +4271,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0045'),
     ('0046'),
     ('0047'),
-    ('0048');
+    ('0048'),
+    ('0050');

@@ -13,6 +13,7 @@ import type { OrderStateView, PaymentStatus, PaymentView } from "./contract";
 import { fixedQrViewFromSnapshot } from "./fixed-qr-view";
 import { getOrderByAccessToken } from "./order-access";
 import { computeEffectiveOrderStatus } from "./order-effective-status";
+import { normalizeExpectedAmount } from "../../payments/lib/payment-amount";
 
 /**
  * Lectura de pedido por token (AC-SF-15/17). El token resuelve la orden acá y los
@@ -39,12 +40,13 @@ const PAYMENT_ALLOWLIST = `id,
        method_code,
        status,
        currency,
-       amount_expected::numeric(14,2)::text AS amount_expected,
+       amount_expected::numeric::text AS amount_expected,
        amount_bob::numeric(14,2)::text AS amount_bob,
        expires_at,
        qr_payload,
        checkout_url,
-       raw_confirmation`;
+       raw_confirmation,
+       note_code`;
 
 type PaymentRow = {
   id: string;
@@ -57,6 +59,7 @@ type PaymentRow = {
   qr_payload: string | null;
   checkout_url: string | null;
   raw_confirmation: unknown;
+  note_code: string | null;
 };
 
 function asPaymentStatus(value: string): PaymentStatus {
@@ -77,12 +80,13 @@ function toPaymentView(row: PaymentRow): PaymentView {
     methodCode: row.method_code as PaymentView["methodCode"],
     status: asPaymentStatus(row.status),
     currency: asStoreCurrency(row.currency),
-    amountExpected: row.amount_expected,
+    amountExpected: normalizeExpectedAmount(row.amount_expected),
     amountBob: row.amount_bob,
     expiresAt: row.expires_at ? row.expires_at.toISOString() : null,
     displayPayload: row.qr_payload,
     checkoutUrl: row.checkout_url,
     fixedQr: fixedQrViewFromSnapshot(row.raw_confirmation),
+    noteCode: row.note_code,
   };
 }
 

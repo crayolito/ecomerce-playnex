@@ -100,7 +100,8 @@ test("qr_bob: persiste qr_payload + provider_ref en la misma TX (T13/AC-SF-12)",
 
     assert.equal(payment.methodCode, "qr_bob");
     assert.equal(payment.currency, "BOB");
-    assert.equal(payment.amountExpected, "12.50000000");
+    assert.equal(payment.amountExpected, "12.50");
+    assert.equal(payment.noteCode, null);
     assert.ok(payment.status === "created" || payment.status === "pending");
     assert.ok(payment.displayPayload?.startsWith("QR_BOB|12.50|manual-qr:"));
     assert.ok(payment.displayPayload?.includes(payment.paymentId));

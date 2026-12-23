@@ -13,7 +13,7 @@ export type OrderStatusResult = {
 };
 
 /** Código del problem details; sin `code` string o body ilegible → UNKNOWN_ERROR. */
-async function readProblemCode(response: Response): Promise<string> {
+export async function readProblemCode(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as { code?: unknown };
     return typeof body.code === "string" ? body.code : "UNKNOWN_ERROR";
@@ -66,7 +66,7 @@ export type OrderStatusPollOptions = {
   cancel?: (handle: unknown) => void;
 };
 
-function defaultDocument(): PollDocumentLike | null {
+export function defaultDocument(): PollDocumentLike | null {
   if (typeof document === "undefined") return null;
   return {
     get visibilityState() {
@@ -79,7 +79,7 @@ function defaultDocument(): PollDocumentLike | null {
   };
 }
 
-function defaultWindow(): PollWindowLike | null {
+export function defaultWindow(): PollWindowLike | null {
   if (typeof window === "undefined") return null;
   return {
     addEventListener: (type, listener) =>

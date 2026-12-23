@@ -13,6 +13,7 @@ import type { CheckoutMethodCode } from "./method-matrix";
 import { getOrderByAccessToken } from "./order-access";
 import { computeEffectiveOrderStatus } from "./order-effective-status";
 import { startPaymentInTx } from "../../payments/lib/start-payment";
+import { normalizeExpectedAmount } from "../../payments/lib/payment-amount";
 
 /**
  * Start/retry de pago con token de acceso (AC-SF-12, AC-SF-30).
@@ -55,6 +56,7 @@ type PaymentRow = {
   qr_payload: string | null;
   checkout_url: string | null;
   raw_confirmation: unknown;
+  note_code: string | null;
 };
 
 function toPaymentView(row: PaymentRow): PaymentView {
@@ -63,12 +65,13 @@ function toPaymentView(row: PaymentRow): PaymentView {
     methodCode: row.method_code,
     status: row.status,
     currency: row.currency,
-    amountExpected: row.amount_expected,
+    amountExpected: normalizeExpectedAmount(row.amount_expected),
     amountBob: row.amount_bob,
     expiresAt: row.expires_at ? row.expires_at.toISOString() : null,
     displayPayload: row.qr_payload,
     checkoutUrl: row.checkout_url,
     fixedQr: fixedQrViewFromSnapshot(row.raw_confirmation),
+    noteCode: row.note_code,
   };
 }
 
@@ -86,7 +89,8 @@ async function loadLatestPayment(
             expires_at,
             qr_payload,
             checkout_url,
-            raw_confirmation
+            raw_confirmation,
+            note_code
      FROM payments
      WHERE order_id = $1
      ORDER BY created_at DESC, id DESC

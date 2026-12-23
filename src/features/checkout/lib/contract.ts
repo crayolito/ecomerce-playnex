@@ -144,6 +144,8 @@ export type PaymentView = {
   checkoutUrl: string | null;
   /** Derivado del snapshot `fixed_qr`; `null` para `qr_bob`, `wallet` o sin QR. */
   fixedQr: FixedQrView | null;
+  /** Código de 5 caracteres para la nota Binance SAPI; `null` fuera de Binance SAPI. */
+  noteCode: string | null;
 };
 
 export type OrderSummaryView = {
@@ -159,6 +161,31 @@ export type OrderStateView = {
   order: OrderSummaryView;
   payment: PaymentView | null;
   items: OrderDeliveryItemDTO[];
+};
+
+/** Resultado de la verificación Binance SAPI (S8), compartido borde ↔ UI. */
+export const BINANCE_SYNC_RESULT_VALUES = [
+  "synced",
+  "throttled",
+  "unconfigured",
+  "error",
+] as const;
+
+export const binanceSyncSummarySchema = z.strictObject({
+  result: z.enum(BINANCE_SYNC_RESULT_VALUES),
+  manual: z.boolean(),
+});
+
+export type BinanceSyncResultValue =
+  (typeof BINANCE_SYNC_RESULT_VALUES)[number];
+
+export type BinanceSyncSummary = {
+  result: BinanceSyncResultValue;
+  manual: boolean;
+};
+
+export type BinanceSyncState = OrderStateView & {
+  binanceSync: BinanceSyncSummary;
 };
 
 export type CreateOrderResponse = CreateOrderResult;

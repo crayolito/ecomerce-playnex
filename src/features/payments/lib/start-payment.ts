@@ -18,6 +18,8 @@ import {
 } from "../domain/method-registry";
 import { type EnvLike } from "./binance-config";
 import { createBinancePayClient } from "./binance-client";
+import { isBinanceSapiConfigured } from "./binance-sapi-config";
+import { allocateBinanceSapiCharge } from "./binance-sapi-charge";
 import { createPayment } from "./create-payment";
 import { ManualQrBobAdapter } from "./qr-bob";
 
@@ -59,7 +61,8 @@ async function loadPublishedFixedQr(
 
 /**
  * Disponibilidad E1/AC-PC-21 de binance_pay según modo:
- * - fixed_qr: QR published+verificado y Cloudinary configurado; no lee credenciales.
+ * - fixed_qr: QR published+verificado, Cloudinary configurado y credenciales
+ *   SAPI completas (fail-closed: sin SAPI no hay verificación automática).
  * - api: juego completo de credenciales resueltas (DB/env); keyring roto → disabled.
  */
 export async function resolveBinancePayCheckoutAvailability(
@@ -73,13 +76,15 @@ export async function resolveBinancePayCheckoutAvailability(
   if (mode === "fixed_qr") {
     const fixedQr = await loadPublishedFixedQr(db);
     const cloudinaryConfigured = readCloudinaryUploadConfig(env) !== null;
-    const available = isPaymentMethodAvailable({
-      methodCode: "binance_pay",
-      mode,
-      qrPublishedVerified: fixedQr !== null,
-      cloudinaryConfigured,
-      completeCredentials: false,
-    });
+    const sapiConfigured = isBinanceSapiConfigured(env);
+    const available =
+      isPaymentMethodAvailable({
+        methodCode: "binance_pay",
+        mode,
+        qrPublishedVerified: fixedQr !== null,
+        cloudinaryConfigured,
+        completeCredentials: false,
+      }) && sapiConfigured;
     return { mode, available, fixedQr, resolvedCredentials: null };
   }
 
@@ -169,14 +174,26 @@ export async function startPaymentInTx(
         if (!snapshot) {
           return { ok: false, code: PAYMENT_METHOD_DISABLED, retryable: false };
         }
+        const charge = await allocateBinanceSapiCharge(client, {
+          paymentId: payment.paymentId,
+          baseAmount: command.amount,
+          correlationId: command.correlationId,
+        });
         await client.query(
           `UPDATE payments
-           SET raw_confirmation = $2::jsonb,
+           SET amount_expected = $2::numeric,
+               note_code = $3,
+               raw_confirmation = $4::jsonb,
                provider_ref = NULL,
                checkout_url = NULL,
                updated_at = now()
            WHERE id = $1`,
-          [payment.paymentId, JSON.stringify(snapshot)],
+          [
+            payment.paymentId,
+            charge.amountExpected,
+            charge.noteCode,
+            JSON.stringify(snapshot),
+          ],
         );
         return { ok: true, providerRef: null };
       }

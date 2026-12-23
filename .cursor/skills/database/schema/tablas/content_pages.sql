@@ -1,6 +1,6 @@
 -- tabla: content_pages
 
--- generado de db/schema.sql (última migración 0048) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0050) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.content_pages (
     id uuid DEFAULT uuidv7() NOT NULL,

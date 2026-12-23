@@ -93,6 +93,8 @@ const CLOUDINARY_ENV = {
   CLOUDINARY_CLOUD_NAME: "demo-cloud",
   CLOUDINARY_API_KEY: "cloud-key",
   CLOUDINARY_API_SECRET: "cloud-secret",
+  BINANCE_SAPI_API_KEY: "sapi-key",
+  BINANCE_SAPI_API_SECRET: "sapi-secret",
 };
 
 const PAYMENT_ENV_KEYS = [
@@ -323,9 +325,17 @@ dbTest("U2: disponibilidad E1 fixed_qr×QR×Cloudinary y api×5 credenciales", a
       const apiIncomplete = await resolveBinancePayCheckoutAvailability(client, {}, { mode: "api" });
       assert.equal(apiIncomplete.available, false);
 
-      // fixed_qr sin credenciales sigue disponible si hay QR + Cloudinary.
+      // fixed_qr no exige credenciales merchant (sí SAPI): sigue disponible.
       const fixedWithoutCreds = await resolveBinancePayCheckoutAvailability(client, CLOUDINARY_ENV);
       assert.equal(fixedWithoutCreds.available, true);
+
+      // S1: sin credenciales SAPI completas, fixed_qr falla cerrado.
+      const fixedWithoutSapi = await resolveBinancePayCheckoutAvailability(client, {
+        CLOUDINARY_CLOUD_NAME: "demo-cloud",
+        CLOUDINARY_API_KEY: "cloud-key",
+        CLOUDINARY_API_SECRET: "cloud-secret",
+      });
+      assert.equal(fixedWithoutSapi.available, false);
     });
   });
 });
@@ -369,7 +379,7 @@ dbTest("U2/U7: startPaymentInTx fail-closed sin QR y snapshot fixed_qr con QR", 
     );
     assert.equal(paymentsAfterDisable.rows[0]!.count, "0");
 
-    // Con QR published + Cloudinary y SIN credenciales → crea pago y snapshot.
+    // Con QR published + Cloudinary + credenciales SAPI y SIN credenciales merchant → crea pago y snapshot.
     await client.query(
       `UPDATE payment_methods SET is_enabled = true WHERE code = 'binance_pay'`,
     );

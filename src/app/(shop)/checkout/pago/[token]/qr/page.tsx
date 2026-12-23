@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
+import { BinancePaymentView } from "@/features/checkout/components/binance-payment-view";
 import { QrPaymentView } from "@/features/checkout/components/qr-payment-view";
 import {
   readLastPayment,
@@ -48,6 +49,27 @@ async function QrBody({ params }: QrPageProps) {
   // Pago ya confirmado (o confirmado tardío): el QR dejó de tener sentido.
   if (payment.status === "confirmed" || payment.status === "late_confirmed") {
     redirect(`/pedido/${token}`);
+  }
+
+  if (
+    payment.methodCode === "binance_pay" &&
+    payment.fixedQr !== null &&
+    payment.noteCode !== null
+  ) {
+    return (
+      <BinancePaymentView
+        token={token}
+        amount={payment.amountExpected}
+        currency={payment.currency}
+        publicCode={order.publicCode}
+        paymentId={payment.paymentId}
+        fixedQr={payment.fixedQr}
+        noteCode={payment.noteCode}
+        expiresAt={payment.expiresAt}
+        paymentStatus={payment.status}
+        orderStatus={order.status}
+      />
+    );
   }
 
   return (
