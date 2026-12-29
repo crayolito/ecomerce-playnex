@@ -4,7 +4,7 @@ Objetivo: cada variante cobra uno de 4 precios (Bolivia/extranjero × cliente/re
 Rama: `feat/precios-region-entrega-billetera-usd`. Entrega: `ask-on-risk`. Runner: `npm run sdd:verify` (suites en `.cursor/sdd.receipt.json`). Solo local: sin producción ni deploy.
 
 Paths: db/migrations/**, db/schema.sql, db/SCHEMA-NOTES.md, .cursor/skills/database/schema/**, src/features/product-detail/**, src/features/admin/**, src/features/vemper/**, src/features/checkout/**, src/features/cart-view/**, src/features/shop-home/**, src/features/category-listing/**, src/features/entrega/**, src/features/chat/**, src/features/cuenta/**, src/features/account/**, src/features/order-confirmation/**, src/features/payments/**, src/features/antifraud/**, src/lib/currency/**, src/lib/catalog/**, src/lib/account/**, src/lib/errors/**, src/lib/email/**, src/app/(shop)/**, src/app/(admin)/**, src/app/(cuenta)/**, src/app/(preview)/**, src/app/api/orders/**, src/app/api/account/**, src/app/api/admin/**, src/app/api/catalog/**, src/app/api/chat/**, src/app/api/wallet/**, data/admin.types.ts, data/admin.ts, data/cart-view.ts, data/cart-view.types.ts, data/checkout.types.ts, data/product-detail.ts, data/product-detail.types.ts, data/order-confirmation.ts, data/order-confirmation.types.ts, data/account.ts, data/account.types.ts, data/shop-home.types.ts, data/home-editable.types.ts, tests/acceso/**, tests/admin/**, tests/antifraud/**, tests/catalogo/**, tests/chat/**, tests/checkout/**, tests/cuenta/**, tests/entrega/**, tests/helpers/**, tests/home-editable/**, tests/lib/**, tests/observabilidad/**, tests/ops/**, tests/paginas/**, tests/pagos/**, tests/security/**, tests/storefront/**, tests/support/**, tests/theme/**, tests/vemper/**, scripts/audit-seed-explain.mjs, scripts/seed-home-editable.mts, scripts/cleanup-old-pool-local.mjs, stryker.reembolsos.config.json, odd/tasks/precios-region-entrega-billetera-usd.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 792e262d
 Aprobado por dev: 2026-12-29 sha256:5b63842f8554 (sellado por agente; dev dijo: "ok")
 
@@ -141,7 +141,7 @@ Las marcas **(propuesta)** son decisiones que el pedido dejó abiertas. Se confi
 - [x] T2 — S9, S10 — delegado, en paralelo con T1 — Billetera USD de punta a punta (migración, movimientos, lecturas e interfaz). Commit `c025c6d`. Rollback: revert + `down`.
 - [x] T4 — S2, S3, S4, S5 — delegado — Migración de precios, resolvedor, región, checkout, escritura admin/proveedor, retiro del descuento global e interfaz admin de precios. Commit `24a3f11`. Rollback: revert + `down`.
 - [x] T6 — S7, S8 — delegado — Tienda y pedidos sin variante visible; estado por ítem. Commit `075c0b8`. Rollback: revert.
-- [x] T7 — S1, S10 — inline + delegado + verificador independiente — Suites completas, mutation, navegador y recibo. Rollback: n/a.
+- [x] T7 — S1, S10 — inline + delegado + verificador independiente — Suites completas, mutation, navegador y recibo. Commit `15fca18`. Rollback: n/a.
 
 ## Log
 
@@ -217,3 +217,38 @@ escrito /root/proyectos/ecommerce/.sdd/receipt.json
 - L18 (2026-12-28): Navegador sobre copia aislada de la BD local, 6/6 flujos verdes: alta inmediata con stock y vista previa de los 4 precios, alta manual ilimitada, edición/config/alta manual de pedido, precios por región y rol, compra mixta pagada con billetera y vistas de cuenta y admin. Los jobs de antifraude y entrega se dispararon a mano. Previos, sin tocar: la variante única nace deshabilitada; el modal «Entregar» de `/admin/pedidos` pide datos de cuenta para códigos; `next dev` imprime argumentos de server actions (solo desarrollo).
 - L19 (2026-12-29): Mutation (Stryker, `playnex_precios4_test`). Primera corrida completa: catálogo 47,41 % (umbral 100), pagos 94,58 % (90), reembolsos 72,34 % (sin umbral), import de stock 93,39 % (90), dominio de stock 84,72 % (90), storefront 86,40 % (100). Los runners ignoraban los tests nuevos y había huecos reales en `refundAmountUsd`, `amountUsdFromOrder` y `withAccountLabels`. Se sumaron casos a los archivos que esos runners ejecutan y `wallet-usd.unit.test.ts` a `stryker.reembolsos.config.json`. Recorrida con los runners oficiales acotada a las líneas cambiadas: 92 mutantes muertos y 2 vivos equivalentes en `refund-proration.ts:89,108`. Los puntajes globales bajo umbral vienen de código anterior a esta feature (resolución por lote, `order-status-poller.ts`, stock previo). `stryker.checkout` no incluye módulos cambiados.
 - L20 (2026-12-29): Veredicto S1–S10 ✅ según verificadores de L8, L12 y L17, navegador L18 y este recibo. S10 cubierta por concurrencia en BD real, reversión, contrato compartido y property tests en `create-order`, `delivery-mode`, `wallet-usd-*`, `variant-pricing` y `price-region`.
+- L21 (2026-12-29): T7 en `15fca18`. Como solo toca tests, su recibo `8f49bce892f9` corrió los 6 gates base. Suites afectadas sobre `playnex_precios_test`, exit 0: `test:pagos` 360, `test:admin-suite` 468, `test:catalogo` 155. El último recibo completo, sobre el mismo código de `src` y `db`, es este. `Estado: cerrada`.
+
+```
+=== RECIBO SDD ===
+tree dfee877d7ac797ff957ead98cc3e68e615173ef8
+head 24a3f1123968a9b34436d771ca5270aa61b24a06
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node .cursor/scripts/sdd/kit-self-test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+escrito /root/proyectos/ecommerce/.sdd/receipt.json
+==================
+```
