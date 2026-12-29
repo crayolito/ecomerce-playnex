@@ -1,4 +1,5 @@
 import "server-only";
+import { buyerVariantVisibility } from "../../catalog/buyer-variant";
 import type { Queryable } from "../../db/queryable";
 import type { StoreCurrency } from "../../currency/store-currency";
 import { resolveOrderDisplayMoney } from "../../currency/order-display";
@@ -47,6 +48,7 @@ type OrderRow = {
   quantity: number | null;
   fulfillment_status: string | null;
   product_type: string | null;
+  fulfillment_type: string | null;
   refund_status: string | null;
   delivered_at: Date | string | null;
   product_slug: string | null;
@@ -89,6 +91,7 @@ function itemFrom(row: OrderRow): AccountOrderItemDTO | null {
     id: row.item_id,
     productTitle: row.product_title,
     variantName: row.variant_name,
+    ...buyerVariantVisibility(row.product_type, row.fulfillment_type),
     quantity: row.quantity ?? 0,
     fulfillmentStatus: row.fulfillment_status ?? "pending",
     productType: toProductType(row.product_type),
@@ -131,7 +134,7 @@ export async function loadAccountOrders(
      SELECT p.id, p.public_code, p.status, p.created_at, p.currency, p.total,
             p.fx_rate_to_bob,
             oi.id AS item_id, oi.product_title, oi.variant_name, oi.quantity,
-            oi.fulfillment_status,
+            oi.fulfillment_status, oi.fulfillment_type,
             CASE
               WHEN ptype.manual_fulfillment_type IN ('manual_topup', 'code_pool', 'account_pool')
                 THEN ptype.manual_fulfillment_type

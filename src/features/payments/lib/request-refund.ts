@@ -11,7 +11,7 @@ import {
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import type { OrderReleasePort } from "../ports/order-release-port";
-import { loadRefundableLines, type RefundableLine } from "./refund-lines";
+import { loadRefundableLines, refundUsdFor, type RefundableLine } from "./refund-lines";
 import { enqueueRefundStateJob } from "./refund-notification";
 import { RefundProrationError } from "./refund-proration";
 import { resolveRefundDestination } from "./refund-policy";
@@ -97,13 +97,13 @@ async function tryInsertRefund(
   const sql = includeGuestColumn
     ? `INSERT INTO refunds (
          order_id, payment_id, order_item_id, conversation_id, amount_bob,
-         destination, status, reason, requested_by, guest_whatsapp
-       ) VALUES ($1, $2, $3, $4, $5::numeric, $6, 'requested', $7, $8, $9)
+         destination, status, reason, requested_by, amount_usd, guest_whatsapp
+       ) VALUES ($1, $2, $3, $4, $5::numeric, $6, 'requested', $7, $8, $9::numeric, $10)
        RETURNING id`
     : `INSERT INTO refunds (
          order_id, payment_id, order_item_id, conversation_id, amount_bob,
-         destination, status, reason, requested_by
-       ) VALUES ($1, $2, $3, $4, $5::numeric, $6, 'requested', $7, $8)
+         destination, status, reason, requested_by, amount_usd
+       ) VALUES ($1, $2, $3, $4, $5::numeric, $6, 'requested', $7, $8, $9::numeric)
        RETURNING id`;
   await db.query("SAVEPOINT refund_insert");
   try {
@@ -163,12 +163,14 @@ export async function requestRefund(
     currency: "BOB" | "USD";
     status: string;
     fx_rate_to_bob: string;
+    total: string;
     guest_email: string | null;
     user_email: string | null;
     public_code: string;
   }>(
     `SELECT o.id, o.user_id, o.currency, o.status,
             o.fx_rate_to_bob::text AS fx_rate_to_bob,
+            o.total::text AS total,
             o.guest_email, o.public_code, u.email AS user_email
      FROM orders o
      LEFT JOIN users u ON u.id = o.user_id
@@ -198,14 +200,15 @@ export async function requestRefund(
   const payment = paymentRes.rows[0];
   if (!payment) throw new BusinessError(VALIDATION_FAILED);
 
+  const pricing = {
+    currency: order.currency,
+    fxRateToBob: order.fx_rate_to_bob,
+    paidBob: payment.amount_bob,
+    orderTotal: order.total,
+  };
   let lines: RefundableLine[];
   try {
-    lines = await loadRefundableLines(db, {
-      orderId: order.id,
-      currency: order.currency,
-      fxRateToBob: order.fx_rate_to_bob,
-      paidBob: payment.amount_bob,
-    });
+    lines = await loadRefundableLines(db, { ...pricing, orderId: order.id });
   } catch (err) {
     if (err instanceof RefundProrationError) {
       throw new BusinessError(REFUND_EXCEEDS_ITEM_PAID);
@@ -257,6 +260,7 @@ export async function requestRefund(
     destination,
     reason,
     input.requestedByUserId,
+    refundUsdFor(pricing, line, amountBob),
   ];
   let outcome = await tryInsertRefund(
     db,

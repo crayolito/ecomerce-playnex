@@ -2,6 +2,13 @@ import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { z } from "zod";
 import {
+  MARKUP_KEYS,
+  normalizedMarkups,
+  type MarkupKey,
+  type PriceMarkups,
+} from "../../../lib/currency/region-pricing";
+import { convertCostToCurrency, loadLatestUsdToBobRate } from "../../product-detail/lib/price-fx";
+import {
   CATEGORY_NOT_FOUND,
   CONFIG_MISSING,
   CONTENT_HTML_TOO_LARGE,
@@ -19,6 +26,8 @@ import { parseInputSchema, type InputSchemaFieldV1 } from "../../product-detail/
 import { AdminValidationError, type AdminActor, type MutationOutcome } from "./admin-mutation";
 import type {
   categoryCreateSchema,
+  FixedPricingInput,
+  PricingInput,
   categoryUpdateSchema,
   fxPublishSchema,
   ManualFulfillmentType,
@@ -28,7 +37,6 @@ import type {
   productUpdateSchema,
   selectProductProviderImageSchema,
   settingsUpdateSchema,
-  SlotInput,
   variantCreateSchema,
   variantUpdateSchema,
 } from "./catalog-schemas";
@@ -405,20 +413,22 @@ export async function createProduct(c: PoolClient, input: ProductCreate): Promis
   if (categoryIds.length > 0) {
     await replaceProductCategories(c, String(after.id), categoryIds);
   }
+  let initialFulfillmentType: VariantInsert["fulfillmentType"] | null = null;
   if (hasSingleAutomaticVariant(input.manualFulfillmentType)) {
     const initialVariant = input.initialVariant;
     if (!initialVariant) throw new BusinessError(VALIDATION_FAILED);
+    initialFulfillmentType = initialVariant.fulfillmentType ?? "manual_chat";
     await insertVariantRow(c, {
       productId: String(after.id),
       name: "Estándar",
-      fulfillmentType: "manual_chat",
+      fulfillmentType: initialFulfillmentType,
       isEnabled: false,
       position: 0,
       inputSchema: "[]",
       costAmount: initialVariant.costAmount ?? null,
       costCurrency: initialVariant.costCurrency ?? null,
-      stockQuantity: initialVariant.stockQuantity,
-      slots: initialVariant.slots,
+      stockQuantity: null,
+      pricing: initialVariant.pricing,
     });
   }
   const hasNewHtml =
@@ -432,7 +442,13 @@ export async function createProduct(c: PoolClient, input: ProductCreate): Promis
     : input.descriptionHtml !== undefined
       ? descriptionAuditMeta(after, prepared.descriptionHtml ?? "")
       : productAuditMeta(after);
-  return { entityId: String(after.id), before: null, after: auditAfter, data: after };
+  // La elección es irreversible y no pasa por `catalog.variant.create`.
+  return {
+    entityId: String(after.id),
+    before: null,
+    after: initialFulfillmentType ? { ...auditAfter, fulfillmentType: initialFulfillmentType } : auditAfter,
+    data: after,
+  };
 }
 
 async function lockProduct(c: PoolClient, id: string): Promise<Row> {
@@ -720,7 +736,10 @@ export type ProductRowDTO = {
   instructionsHtml: string | null;
   instructionsTitle: string | null;
   variantCount: number;
-  /** Suma de stock disponible (códigos / espejo / stock_quantity). Null si no hay variantes. */
+  /**
+   * Suma de stock disponible (códigos / espejo / stock_quantity). Null si no hay variantes o si
+   * un `account_pool`/`code_pool` manual es ilimitado.
+   */
   stockAvailable: number | null;
   coverSrc: string | null;
   /** Imagen propia del producto (`product_images` cover); null si no tiene o falta Cloudinary. */
@@ -893,6 +912,8 @@ const PRODUCT_LIST_SELECT = `SELECT p.id, p.title, p.slug, p.status,
               WHERE v.product_id = p.id AND v.deleted_at IS NULL) AS "variantCount",
             (SELECT CASE
                WHEN count(*) = 0 THEN NULL
+               WHEN p.manual_fulfillment_type IN ('account_pool', 'code_pool')
+                AND bool_and(v.fulfillment_type = 'manual_chat' AND v.stock_quantity IS NULL) THEN NULL
                ELSE COALESCE(SUM(
                  CASE v.fulfillment_type
                    WHEN 'own_stock' THEN (
@@ -965,13 +986,14 @@ export async function getProduct(
 }
 
 // ---------------------------------------------------------------------------
-// A3 — variantes (slots base USD, sin proveedor/comisión)
+// A3 — variantes (base USD + 4 recargos, sin proveedor/comisión)
 // ---------------------------------------------------------------------------
 
-type SlotKey = "clientUsd" | "resellerUsd";
-const SLOT_COLUMN_PREFIX: Record<SlotKey, string> = {
-  clientUsd: "price_client_usd",
-  resellerUsd: "price_reseller_usd",
+const MARKUP_COLUMNS: Record<MarkupKey, string> = {
+  boliviaClient: "markup_bolivia_client_pct",
+  boliviaReseller: "markup_bolivia_reseller_pct",
+  foreignClient: "markup_foreign_client_pct",
+  foreignReseller: "markup_foreign_reseller_pct",
 };
 
 const VARIANT_COLUMNS = [
@@ -979,37 +1001,28 @@ const VARIANT_COLUMNS = [
   "provider_variant_id",
   "cost_amount::text AS cost_amount", "cost_currency",
   "stock_quantity",
-  ...Object.values(SLOT_COLUMN_PREFIX).flatMap((prefix) => [
-    `${prefix}_mode`,
-    `${prefix}_amount::text AS ${prefix}_amount`,
-    `${prefix}_margin_pct::text AS ${prefix}_margin_pct`,
-  ]),
+  "price_base_mode", "price_base_usd::text AS price_base_usd",
+  ...MARKUP_KEYS.map((key) => `${MARKUP_COLUMNS[key]}::text AS ${MARKUP_COLUMNS[key]}`),
 ].join(", ");
 
-/** manual → monto (margen NULL); derivado → margen (monto NULL: el calculado nunca se persiste). */
-function slotEntries(slots: Partial<Record<SlotKey, SlotInput>> | undefined): Array<[string, unknown]> {
-  const entries: Array<[string, unknown]> = [];
-  for (const key of Object.keys(SLOT_COLUMN_PREFIX) as SlotKey[]) {
-    const slot = slots?.[key];
-    if (!slot) continue;
-    const prefix = SLOT_COLUMN_PREFIX[key];
-    entries.push([`${prefix}_mode`, slot.mode]);
-    entries.push([`${prefix}_amount`, slot.mode === "manual" ? slot.amount : null]);
-    entries.push([`${prefix}_margin_pct`, slot.mode === "derived" ? slot.marginPct : null]);
-  }
-  return entries;
+function fixedBase(pricing: PricingInput | undefined): string | undefined {
+  return pricing === undefined || pricing.baseMode === "derived" ? undefined : pricing.baseUsd;
+}
+
+function pricingEntries(pricing: PricingInput | undefined): Array<[string, unknown]> {
+  if (!pricing) return [];
+  const markups = normalizedMarkups(pricing.markups);
+  return [
+    ["price_base_mode", pricing.baseMode ?? "manual"],
+    ["price_base_usd", fixedBase(pricing) ?? null],
+    ...MARKUP_KEYS.map((key): [string, unknown] => [MARKUP_COLUMNS[key], markups[key]]),
+  ];
 }
 
 function validatedInputSchema(raw: unknown, allowNumber = false): string {
   const parsed = parseInputSchema(raw, { allowNumber });
   if (!parsed.ok) throw new BusinessError(INPUT_SCHEMA_INVALID);
   return JSON.stringify(parsed.fields);
-}
-
-/** `list_price` (legado NOT NULL) acompaña al slot cliente-USD manual; sin él queda en 0 y el resolver no lo lee. */
-function legacyListPrice(slots: Partial<Record<SlotKey, SlotInput>> | undefined): string | undefined {
-  const slot = slots?.clientUsd;
-  return slot?.mode === "manual" ? slot.amount : undefined;
 }
 
 type VariantCreate = z.output<typeof variantCreateSchema>;
@@ -1025,7 +1038,7 @@ type VariantInsert = {
   costAmount: string | null;
   costCurrency: "USD" | null;
   stockQuantity: number | null;
-  slots: Partial<Record<SlotKey, SlotInput>> | undefined;
+  pricing: FixedPricingInput;
 };
 
 async function insertVariantRow(c: PoolClient, input: VariantInsert): Promise<string> {
@@ -1034,14 +1047,15 @@ async function insertVariantRow(c: PoolClient, input: VariantInsert): Promise<st
     ["name", input.name],
     ["fulfillment_type", input.fulfillmentType],
     ["price_mode", "fixed"],
-    ["list_price", legacyListPrice(input.slots) ?? "0"],
+    // `list_price` is legacy NOT NULL; the resolver never reads it.
+    ["list_price", input.pricing.baseUsd],
     ["is_enabled", input.isEnabled],
     ["position", input.position],
     ["input_schema", input.inputSchema],
     ["cost_amount", input.costAmount],
     ["cost_currency", input.costCurrency],
     ["stock_quantity", input.stockQuantity],
-    ...slotEntries(input.slots),
+    ...pricingEntries(input.pricing),
   ];
   const inserted = await c.query<Row>(
     `INSERT INTO product_variants (${entries.map(([column]) => column).join(", ")})
@@ -1098,7 +1112,7 @@ export async function createVariant(c: PoolClient, input: VariantCreate): Promis
     costAmount: input.costAmount ?? null,
     costCurrency: input.costCurrency ?? null,
     stockQuantity,
-    slots: input.slots,
+    pricing: input.pricing,
   });
   const after = await readVariant(c, id);
   return { entityId: id, before: null, after, data: after };
@@ -1112,11 +1126,13 @@ async function readVariant(db: Pick<Pool, "query">, id: string): Promise<Row> {
 export async function updateVariant(c: PoolClient, input: VariantUpdate): Promise<MutationOutcome<Row>> {
   const locked = await c.query<{
     fulfillment_type: string;
+    stock_quantity: number | null;
     provider_variant_id: string | null;
     provider: string | null;
     manual_fulfillment_type: string | null;
+    price_base_mode: string;
   }>(
-    `SELECT v.fulfillment_type, v.provider_variant_id, pv.provider, p.manual_fulfillment_type
+    `SELECT v.price_base_mode, v.fulfillment_type, v.stock_quantity, v.provider_variant_id, pv.provider, p.manual_fulfillment_type
        FROM product_variants v
        JOIN products p ON p.id = v.product_id
        LEFT JOIN provider_variants pv ON pv.id = v.provider_variant_id
@@ -1146,10 +1162,10 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
       throw new BusinessError(VARIANT_POLICY_VIOLATION);
     }
   }
-  if (isSingleVariantProduct) {
-    // La variante única de Códigos/Cuentas siempre conserva un stock numérico obligatorio.
-    if (input.stockQuantity === undefined || input.stockQuantity === null) {
-      throw new AdminValidationError({ stockQuantity: ["required"] }, VALIDATION_FAILED);
+  if (isSingleVariantProduct && current.fulfillment_type === "manual_chat") {
+    // Solo los productos creados antes de la elección de entrega tienen tope: se conserva o se quita, nunca se estrena.
+    if (typeof input.stockQuantity === "number" && current.stock_quantity === null) {
+      throw new BusinessError(VARIANT_POLICY_VIOLATION);
     }
   } else if (
     input.stockQuantity !== undefined &&
@@ -1158,8 +1174,13 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
     throw new BusinessError(VARIANT_POLICY_VIOLATION);
   }
 
+  // Admin-created variants take a fixed base; a cost-tied one migrated from the old model may keep it.
+  if (input.pricing?.baseMode === "derived" && !isProvider && current.price_base_mode !== "derived") {
+    throw new BusinessError(VARIANT_POLICY_VIOLATION);
+  }
+
   const before = await readVariant(c, input.id);
-  const listPrice = legacyListPrice(input.slots);
+  const listPrice = fixedBase(input.pricing);
   const set = buildSet(
     [
       ["name", input.name],
@@ -1170,7 +1191,7 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
       ["cost_currency", input.costCurrency],
       ["stock_quantity", input.stockQuantity],
       ["list_price", listPrice],
-      ...slotEntries(input.slots),
+      ...pricingEntries(input.pricing),
     ],
     2,
   );
@@ -1246,7 +1267,12 @@ export async function reorderVariants(
   };
 }
 
-export type SlotDTO = { mode: "manual"; amount: string } | { mode: "derived"; marginPct: string };
+export type VariantPricingDTO = {
+  baseMode: "manual" | "derived";
+  /** With `derived` this is the current cost in USD (null if a BOB cost has no rate). */
+  baseUsd: string | null;
+  markups: PriceMarkups;
+};
 
 export type VariantRowDTO = {
   id: string;
@@ -1259,24 +1285,19 @@ export type VariantRowDTO = {
   provider: string | null;
   costAmount: string | null;
   costCurrency: "BOB" | "USD" | null;
-  /** `manual_chat` o variante única de `account_pool`/`code_pool`; NULL = sin tope (solo `manual_topup`). */
+  /** `manual_chat`; NULL = sin tope. */
   stockQuantity: number | null;
   /** Códigos `available` para `own_stock`; null en otros tipos. */
   availableUnits: number | null;
+  /** Unidades reservadas y entregadas; solo en la variante inmediata de `account_pool`/`code_pool`. */
+  reservedUnits?: number;
+  deliveredUnits?: number;
   /** Stock espejado del proveedor; null si no aplica. */
   providerStock: number | null;
-  slots: {
-    clientUsd: SlotDTO | null;
-    resellerUsd: SlotDTO | null;
-  };
+  /** null when the variant has no price yet. */
+  pricing: VariantPricingDTO | null;
   inputSchema: InputSchemaFieldV1[];
   updatedAt: string;
-};
-
-type SlotKeyDTO = keyof VariantRowDTO["slots"];
-const SLOT_COLUMNS: Record<SlotKeyDTO, string> = {
-  clientUsd: "price_client_usd",
-  resellerUsd: "price_reseller_usd",
 };
 
 type VariantListRow = {
@@ -1292,13 +1313,15 @@ type VariantListRow = {
   costCurrency: "BOB" | "USD" | null;
   stockQuantity: number | null;
   availableUnits: number | null;
+  reservedUnits: number;
+  deliveredUnits: number;
   providerStock: number | null;
   inputSchema: unknown;
   manualFulfillmentType: string | null;
   updatedAt: string;
-} & Record<`${SlotKeyDTO}Mode`, string | null> &
-  Record<`${SlotKeyDTO}Amount`, string | null> &
-  Record<`${SlotKeyDTO}Margin`, string | null>;
+  baseMode: VariantPricingDTO["baseMode"];
+  baseUsd: string | null;
+} & PriceMarkups;
 
 /** Lectura tolerante del jsonb: un input_schema inválido se muestra vacío y se reescribe al guardar. */
 function listInputSchema(raw: unknown, allowNumber: boolean): InputSchemaFieldV1[] {
@@ -1306,20 +1329,23 @@ function listInputSchema(raw: unknown, allowNumber: boolean): InputSchemaFieldV1
   return parsed.ok ? parsed.fields : [];
 }
 
-function slotDTO(row: VariantListRow, key: SlotKeyDTO): SlotDTO | null {
-  const mode = row[`${key}Mode`];
-  if (mode === "manual") {
-    const amount = row[`${key}Amount`];
-    return amount === null ? null : { mode: "manual", amount };
+function pricingDTO(row: VariantListRow, rate: string | null): VariantPricingDTO | null {
+  let baseUsd = row.baseUsd;
+  if (row.baseMode === "derived") {
+    if (row.costAmount === null || row.costCurrency === null) return null;
+    baseUsd =
+      row.costCurrency !== "USD" && rate === null
+        ? null
+        : convertCostToCurrency(row.costAmount, row.costCurrency, "USD", rate);
+  } else if (baseUsd === null) {
+    return null;
   }
-  if (mode === "derived") {
-    const marginPct = row[`${key}Margin`];
-    return marginPct === null ? null : { mode: "derived", marginPct };
-  }
-  return null;
+  const markups = normalizedMarkups(undefined);
+  for (const key of MARKUP_KEYS) markups[key] = row[key];
+  return { baseMode: row.baseMode, baseUsd, markups };
 }
 
-/** Variantes de un producto para el drawer: slots camelCase y `isProvider` sin exponer el vínculo crudo. */
+/** Variantes de un producto para el drawer: precios camelCase y `isProvider` sin exponer el vínculo crudo. */
 export async function listVariants(
   db: Pick<Pool, "query">,
   input: { productId: string },
@@ -1338,14 +1364,16 @@ export async function listVariants(
     `v.stock_quantity AS "stockQuantity"`,
     `(SELECT count(*)::int FROM stock_units su
         WHERE su.variant_id = v.id AND su.status = 'available') AS "availableUnits"`,
+    `(SELECT count(*)::int FROM stock_units su
+        WHERE su.variant_id = v.id AND su.status = 'reserved') AS "reservedUnits"`,
+    `(SELECT count(*)::int FROM stock_units su
+        WHERE su.variant_id = v.id AND su.status = 'delivered') AS "deliveredUnits"`,
     `pv.stock AS "providerStock"`,
     `v.input_schema AS "inputSchema"`,
     `p.manual_fulfillment_type AS "manualFulfillmentType"`,
-    ...Object.entries(SLOT_COLUMNS).flatMap(([key, prefix]) => [
-      `v.${prefix}_mode AS "${key}Mode"`,
-      `v.${prefix}_amount::text AS "${key}Amount"`,
-      `v.${prefix}_margin_pct::text AS "${key}Margin"`,
-    ]),
+    `v.price_base_mode AS "baseMode"`,
+    `v.price_base_usd::text AS "baseUsd"`,
+    ...MARKUP_KEYS.map((key) => `v.${MARKUP_COLUMNS[key]}::text AS "${key}"`),
     `v.updated_at::text AS "updatedAt"`,
   ].join(", ");
   const result = await db.query<VariantListRow>(
@@ -1357,6 +1385,8 @@ export async function listVariants(
      ORDER BY v.position, v.created_at, v.id`,
     [input.productId],
   );
+  const needsRate = result.rows.some((row) => row.baseMode === "derived" && row.costCurrency === "BOB");
+  const rate = needsRate ? await loadLatestUsdToBobRate(db) : null;
   return result.rows.map((row) => {
     const isProvider = row.providerVariantId !== null || row.fulfillmentType.startsWith("provider_");
     const isSingleVariantProduct = hasSingleAutomaticVariant(row.manualFulfillmentType);
@@ -1371,14 +1401,13 @@ export async function listVariants(
       provider: row.provider,
       costAmount: row.costAmount,
       costCurrency: row.costCurrency,
-      stockQuantity:
-        row.fulfillmentType === "manual_chat" || isSingleVariantProduct ? row.stockQuantity : null,
+      stockQuantity: row.fulfillmentType === "manual_chat" ? row.stockQuantity : null,
       availableUnits: row.fulfillmentType === "own_stock" ? row.availableUnits : null,
+      ...(isSingleVariantProduct && row.fulfillmentType === "own_stock"
+        ? { reservedUnits: row.reservedUnits, deliveredUnits: row.deliveredUnits }
+        : {}),
       providerStock: isProvider ? row.providerStock : null,
-      slots: {
-        clientUsd: slotDTO(row, "clientUsd"),
-        resellerUsd: slotDTO(row, "resellerUsd"),
-      },
+      pricing: pricingDTO(row, rate),
       inputSchema: listInputSchema(
         row.inputSchema,
         row.manualFulfillmentType === "manual_topup",
@@ -1398,28 +1427,24 @@ export type SettingsView = {
   priceRoundingStep: string;
   minMarginPct: string;
   defaultCommissionPct: string;
-  resellerDiscountPct: string;
   reservationTtlMinutes: number;
 };
 
 const SETTINGS_READ_COLUMNS = `price_rounding_step::text AS step,
        min_margin_pct::text AS margin,
        default_commission_pct::text AS commission,
-       reseller_discount_pct::text AS reseller,
        reservation_ttl_minutes`;
 
 function settingsView(row: {
   step: string;
   margin: string;
   commission: string;
-  reseller: string;
   reservation_ttl_minutes: number;
 }): SettingsView {
   return {
     priceRoundingStep: row.step,
     minMarginPct: row.margin,
     defaultCommissionPct: row.commission,
-    resellerDiscountPct: row.reseller,
     reservationTtlMinutes: row.reservation_ttl_minutes,
   };
 }
@@ -1434,7 +1459,6 @@ export async function updateSettings(
     step: string;
     margin: string;
     commission: string;
-    reseller: string;
     reservation_ttl_minutes: number;
   }>(`SELECT ${SETTINGS_READ_COLUMNS} FROM store_settings WHERE id = true FOR UPDATE`);
   const before = settingsView(current.rows[0]);
@@ -1445,9 +1469,6 @@ export async function updateSettings(
   if (input.defaultCommissionPct !== undefined) {
     columns.push(["default_commission_pct", input.defaultCommissionPct]);
   }
-  if (input.resellerDiscountPct !== undefined) {
-    columns.push(["reseller_discount_pct", input.resellerDiscountPct]);
-  }
   if (input.reservationTtlMinutes !== undefined) {
     columns.push(["reservation_ttl_minutes", input.reservationTtlMinutes]);
   }
@@ -1457,7 +1478,6 @@ export async function updateSettings(
     step: string;
     margin: string;
     commission: string;
-    reseller: string;
     reservation_ttl_minutes: number;
   }>(
     `UPDATE store_settings SET ${assignments}, updated_by = $${columns.length + 1}
@@ -1474,7 +1494,6 @@ export async function readSettings(db: Pick<Pool, "query">): Promise<SettingsVie
     step: string;
     margin: string;
     commission: string;
-    reseller: string;
     reservation_ttl_minutes: number;
   }>(`SELECT ${SETTINGS_READ_COLUMNS} FROM store_settings`);
   const row = result.rows[0];

@@ -15,7 +15,12 @@ import {
 } from "../data/stock-units";
 import { canonicalizeUnit } from "../domain/stock-canonical";
 import { StockDomainError } from "../domain/errors";
-import { parseCodePoolImportText, parseImportText, type ParseResult } from "../domain/stock-import";
+import {
+  parseCodePoolImportText,
+  parseImportText,
+  withAccountLabels,
+  type ParseResult,
+} from "../domain/stock-import";
 import { contentHashFor, encryptUnitPayload } from "../infra/crypto";
 import { enforceActionRateLimit } from "../lib/action-rate-limit";
 
@@ -109,13 +114,21 @@ export function importStock(
               });
               return false;
             });
+      let labeledRows = importRows;
+      if (variant.manualFulfillmentType === "account_pool") {
+        try {
+          labeledRows = importRows.map((row) => ({ ...row, payload: withAccountLabels(row.payload) }));
+        } catch (error) {
+          toBusinessError(error);
+        }
+      }
 
       // Cifrado y hash ANTES de la primera escritura: un keyring ausente/inválido
       // deja cero unidades y cero lotes (AC-INV-5).
       const candidates: Candidate[] = [];
       const duplicates: DuplicateRow[] = [];
       const seen = new Set<string>();
-      for (const row of importRows) {
+      for (const row of labeledRows) {
         const canonical = canonicalizeUnit(row.payload);
         const hashHex = contentHashFor(canonical).toString("hex");
         // Duplicado dentro del mismo lote: gana la primera fila.

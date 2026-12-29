@@ -8,6 +8,7 @@ import { test } from "node:test";
 import {
   SINGLE_VARIANT_NAME,
   buildInitialVariantPayload,
+  createdProductTab,
   buildVariantPayload,
   emptyVariantDraft,
   isSingleAutomaticManualType,
@@ -16,6 +17,7 @@ import { productCreateSchema } from "../../src/features/admin/data/catalog-schem
 
 const DRAWER = readFileSync("src/features/admin/components/admin-product-drawer.tsx", "utf8");
 const VARIANTS = readFileSync("src/features/admin/components/admin-product-variants.tsx", "utf8");
+const PRICING = readFileSync("src/features/admin/components/admin-pricing-fields.tsx", "utf8");
 const TABLE = readFileSync("src/features/admin/components/admin-product-table.tsx", "utf8");
 const VIEW = readFileSync("src/features/admin/components/admin-products-view.tsx", "utf8");
 const FILTERS = readFileSync("src/features/admin/components/admin-product-filters.tsx", "utf8");
@@ -67,7 +69,7 @@ test("S1: editor distingue imágenes de proveedor (grid cuadrada + portada) de u
   assert.match(DRAWER, /admin-product-cover-preview[\s\S]{0,200}aspect-video/);
 });
 
-test("S2: creación de Códigos/Cuentas pide precio y stock obligatorio y crea la variante única", () => {
+test("S2: creación de Códigos/Cuentas pide precio y modo de entrega y crea la variante única", () => {
   assert.equal(isSingleAutomaticManualType("account_pool"), true);
   assert.equal(isSingleAutomaticManualType("code_pool"), true);
   assert.equal(isSingleAutomaticManualType("manual_topup"), false);
@@ -76,74 +78,76 @@ test("S2: creación de Códigos/Cuentas pide precio y stock obligatorio y crea l
 
   assert.match(DRAWER, /showInitialVariant/);
   assert.match(DRAWER, /admin-product-initial-variant/);
-  assert.match(DRAWER, /admin-product-initial-stock/);
+  assert.doesNotMatch(DRAWER, /admin-product-initial-stock/);
+  assert.match(DRAWER, /admin-product-delivery-mode/);
   assert.match(DRAWER, /Variante única \(precio y stock\)/);
-  assert.match(DRAWER, /min=\{0\}/);
+  assert.doesNotMatch(DRAWER, /min=\{0\}/);
   assert.match(DRAWER, /required\s*\n?\s*aria-required="true"/);
-  assert.match(DRAWER, /buildInitialVariantPayload\(draft\.initialVariant\)/);
+  assert.match(DRAWER, /buildInitialVariantPayload\(draft\.initialVariant, draft\.deliveryMode\)/);
   assert.match(DRAWER, /initialVariant: initialVariantPayload/);
-  assert.match(DRAWER, /SLOT_KEYS\.map/);
-  assert.match(DRAWER, /setInitialSlot/);
-  assert.match(DRAWER, /previewSlotPrice/);
-  // Tras crear, no redirige a un paso obligatorio de variantes.
-  assert.match(DRAWER, /createdSingleVariant \? "product" : "variants"/);
-  assert.match(DRAWER, /if \(createdSingleVariant\) \{/);
+  assert.match(PRICING, /PRICING_FIELDS\.map/);
+  assert.match(DRAWER, /<AdminPricingFields/);
+  assert.match(PRICING, /previewFinalPrice/);
+  // Tras crear uno manual, no redirige a un paso obligatorio de variantes; uno inmediato va a cargar stock.
+  assert.equal(createdProductTab("manual_chat"), "product");
+  assert.equal(createdProductTab(null), "variants");
+  assert.equal(createdProductTab("own_stock"), "variants");
+  assert.match(DRAWER, /if \(createdMode === "manual_chat"\) \{/);
   assert.match(DRAWER, /router\.replace\(`\/admin\/productos\/\$\{created\.id\}\$\{query\}`\)/);
 
-  // Ops: una sola variante interna «Estándar» manual_chat con stock y slots en la misma transacción.
+  // Ops: una sola variante interna «Estándar» con el modo elegido, sin tope y con slots en la misma transacción.
   assert.match(OPS, /hasSingleAutomaticVariant/);
   assert.match(OPS, /name: "Estándar"/);
-  assert.match(OPS, /fulfillmentType: "manual_chat"/);
+  assert.match(OPS, /initialVariant\.fulfillmentType \?\? "manual_chat"/);
   assert.match(OPS, /isEnabled: false/);
-  assert.match(OPS, /stockQuantity: initialVariant\.stockQuantity/);
+  assert.match(OPS, /stockQuantity: null,\s+pricing: initialVariant\.pricing/);
   assert.match(OPS, /hasSingleAutomaticVariant\(manualType\)\) throw new BusinessError\(VARIANT_POLICY_VIOLATION\)/);
   assert.match(OPS, /hasSingleAutomaticVariant\(product\.rows\[0\]\.manual_fulfillment_type\)/);
   assert.match(OPS, /hasSingleAutomaticVariant\(locked\.rows\[0\]\.manual_fulfillment_type\)/);
 });
 
-test("S2: UI de variantes para Códigos/Cuentas oculta alta/baja/orden/import y exige stock", () => {
+test("S2: UI de variantes para Códigos/Cuentas oculta alta/baja/orden y ya no exige stock", () => {
   assert.match(VARIANTS, /const isSingleAutomatic =/);
-  assert.match(VARIANTS, /const stockRequired = isSingleAutomatic/);
-  assert.match(VARIANTS, /requireStockQuantity: stockRequired/);
+  assert.doesNotMatch(VARIANTS, /stockRequired/);
+  assert.match(VARIANTS, /editsStockQuantity\(manualFulfillmentType, editing\)/);
   assert.match(VARIANTS, /const canCreate = !isSingleAutomatic/);
   assert.match(VARIANTS, /draggable=\{!isSingleAutomatic\}/);
   assert.match(VARIANTS, /\{!isSingleAutomatic \? \(/);
-  assert.match(VARIANTS, /!isSingleAutomatic && variant\.fulfillmentType === "own_stock"/);
+  assert.doesNotMatch(VARIANTS, /!isSingleAutomatic && variant\.fulfillmentType === "own_stock"/);
   assert.match(VARIANTS, /Variante única «Estándar»/);
   assert.match(VARIANTS, /admin-variant-stock-quantity/);
-  assert.match(VARIANTS, /placeholder=\{stockRequired \? "Stock obligatorio \(entero ≥ 0\)" : "Vacío = sin tope"\}/);
-  assert.match(VARIANTS, /required=\{stockRequired\}/);
+  assert.match(VARIANTS, /placeholder="Vacío = sin tope"/);
+  assert.doesNotMatch(VARIANTS, /required=\{stockRequired\}/);
   // manual_topup conserva su copy de stock opcional.
   assert.match(VARIANTS, /Vacío deja el stock sin tope/);
 });
 
-test("S2: payload de variante única exige stock entero ≥ 0 y normaliza slots/costo", () => {
+test("S2: payload de variante única exige modo de entrega, omite stock y normaliza slots/costo", () => {
   const draft = emptyVariantDraft();
   draft.name = "Ignorado";
-  draft.slots.clientUsd = { mode: "manual", amount: " 70 ", marginPct: "" };
-  draft.slots.resellerUsd = { mode: "derived", amount: "", marginPct: " 15 " };
+  draft.pricing.baseUsd = " 70 ";
+  draft.pricing.markups.boliviaReseller = " 15 ";
   draft.costAmount = " 5.00 ";
 
-  const missing = buildInitialVariantPayload(draft);
+  const missing = buildInitialVariantPayload(draft, "");
   assert.equal(missing.ok, false);
-  if (!missing.ok) assert.match(missing.message, /Stock obligatorio/);
+  if (!missing.ok) assert.match(missing.message, /Elegí el modo de entrega/);
 
-  const negative = buildInitialVariantPayload({ ...draft, stockQuantity: "-1" });
+  // La validación de stock numérico sigue viva en la edición de variantes.
+  const negative = buildVariantPayload({ ...draft, stockQuantity: "-1" }, { withStockQuantity: true });
   assert.equal(negative.ok, false);
 
-  const decimal = buildInitialVariantPayload({ ...draft, stockQuantity: "1.5" });
+  const decimal = buildVariantPayload({ ...draft, stockQuantity: "1.5" }, { withStockQuantity: true });
   assert.equal(decimal.ok, false);
 
-  const zero = buildInitialVariantPayload({ ...draft, stockQuantity: "0" });
+  const zero = buildInitialVariantPayload({ ...draft, stockQuantity: "0" }, "manual_chat");
   assert.equal(zero.ok, true);
   if (!zero.ok) return;
-  assert.equal(zero.payload.stockQuantity, 0);
+  assert.equal("stockQuantity" in zero.payload, false);
+  assert.equal(zero.payload.fulfillmentType, "manual_chat");
   assert.equal(zero.payload.costAmount, "5.00");
   assert.equal(zero.payload.costCurrency, "USD");
-  assert.deepEqual(zero.payload.slots, {
-    clientUsd: { mode: "manual", amount: "70" },
-    resellerUsd: { mode: "derived", marginPct: "15" },
-  });
+  assert.deepEqual(zero.payload.pricing, { baseUsd: "70", markups: { boliviaClient: "", boliviaReseller: "15", foreignClient: "", foreignReseller: "" } });
   assert.equal("name" in zero.payload, false, "el servidor fija el nombre «Estándar»");
   assert.equal("isEnabled" in zero.payload, false);
 
@@ -158,7 +162,7 @@ test("S2: payload de variante única exige stock entero ≥ 0 y normaliza slots/
     title: "Cuenta",
     slug: "cuenta",
     manualFulfillmentType: "account_pool",
-    initialVariant: { stockQuantity: 0, slots: { clientUsd: { mode: "manual", amount: "9.99" } } },
+    initialVariant: { fulfillmentType: "manual_chat", pricing: { baseUsd: "9.99" } },
   });
   assert.equal(schema.success, true);
 });

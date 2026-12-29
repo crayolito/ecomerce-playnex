@@ -1,5 +1,6 @@
 "use client";
 
+import { formatRefundAmount } from "@/lib/currency/wallet-money";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
@@ -334,7 +335,7 @@ export function AdminConversationsList({
                       <p className="text-xs text-text">
                         {refundStatusLabel(request.refund.status)} ·{" "}
                         <span className="tabular-nums">
-                          {request.refund.amountBob} BOB
+                          {formatRefundAmount(request.refund.amountUsd, request.refund.amountBob)}
                         </span>{" "}
                         · {refundDestinationLabel(request.refund.destination)}
                       </p>

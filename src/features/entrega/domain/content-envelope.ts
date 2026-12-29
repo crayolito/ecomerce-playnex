@@ -76,6 +76,51 @@ function flattenD2Unit(unit: { fields: unknown[] }, rows: DeliveryField[]): void
   }
 }
 
+const ACCOUNT_LABEL_ORDER = ["Correo", "Contraseña"];
+
+function d2Fields(unit: unknown): DeliveryField[] {
+  if (!isD2Unit(unit)) return [];
+  const fields: DeliveryField[] = [];
+  for (const field of unit.fields) {
+    if (!isRecord(field) || typeof field.label !== "string" || typeof field.value !== "string") return [];
+    fields.push({ label: field.label, value: field.value });
+  }
+  return fields;
+}
+
+/**
+ * Vista de Cuentas/Códigos inmediatos: etiquetas fijas, numeradas si hay varias unidades y sin
+ * tope de filas (un pedido manual admite 999 unidades y el comprador debe verlas todas).
+ * `null` si alguna unidad no tiene esa forma: rige el aplanado general.
+ */
+function flattenPoolUnits(units: unknown[], productType: string | null): DeliveryField[] | null {
+  if ((productType !== "account_pool" && productType !== "code_pool") || units.length === 0) return null;
+  const several = units.length > 1;
+  const rows: DeliveryField[] = [];
+  for (const [index, unit] of units.entries()) {
+    const fields = d2Fields(unit);
+    const number = index + 1;
+    if (productType === "code_pool") {
+      if (fields.length !== 1) return null;
+      rows.push({
+        label: several ? `Código ${number}` : "Código",
+        value: truncate(fields[0].value, VIEW_MAX_VALUE),
+      });
+      continue;
+    }
+    if (fields.length !== ACCOUNT_LABEL_ORDER.length) return null;
+    for (const label of ACCOUNT_LABEL_ORDER) {
+      const field = fields.find((candidate) => candidate.label === label);
+      if (!field) return null;
+      rows.push({
+        label: several ? `Unidad ${number} · ${label}` : label,
+        value: truncate(field.value, VIEW_MAX_VALUE),
+      });
+    }
+  }
+  return rows;
+}
+
 /** Fallback no-D2: primitivas → una fila; objetos → una fila por clave. */
 function flattenFallback(value: unknown, rows: DeliveryField[], labelPrefix: string): void {
   if (rows.length >= VIEW_MAX_ROWS) return;
@@ -105,8 +150,10 @@ function flattenFallback(value: unknown, rows: DeliveryField[], labelPrefix: str
 /**
  * Aplana contenido entregado a filas `{label,value}` (AC-E13/AC-E14).
  * Nunca devuelve el blob, bytes, `v` ni JSON crudo.
+ * `productType` (`manual_fulfillment_type`) solo da formato al stock propio; se usa al leer para
+ * no alterar el envelope guardado.
  */
-export function flattenForView(content: unknown): DeliveryField[] {
+export function flattenForView(content: unknown, productType: string | null = null): DeliveryField[] {
   const rows: DeliveryField[] = [];
   if (!isRecord(content)) {
     flattenFallback(content, rows, "Contenido");
@@ -129,6 +176,8 @@ export function flattenForView(content: unknown): DeliveryField[] {
   }
 
   if (kind === "stock" && Array.isArray(content.units)) {
+    const poolRows = flattenPoolUnits(content.units, productType);
+    if (poolRows) return poolRows;
     content.units.forEach((unit, index) => {
       if (rows.length >= VIEW_MAX_ROWS) return;
       if (isD2Unit(unit)) {

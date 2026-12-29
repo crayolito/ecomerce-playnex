@@ -750,9 +750,12 @@ function TopupsQueue({ initial, initialLoadError = null }: TopupsQueueProps) {
 
                 <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
                   <div>
-                    <dt className="text-xs text-muted">Monto en Bs</dt>
+                    <dt className="text-xs text-muted">A acreditar</dt>
                     <dd className="tabular-nums font-medium text-text">
-                      {formatMoney(row.amountBob, "BOB")}
+                      {formatMoney(row.amountUsd, "USD")}
+                    </dd>
+                    <dd className="text-xs tabular-nums text-muted">
+                      ≈ {formatMoney(row.amountBob, "BOB")}
                     </dd>
                   </div>
                   <div>

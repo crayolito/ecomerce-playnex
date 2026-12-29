@@ -37,7 +37,8 @@ export default async function ShopLayout({ children }: LayoutProps<"/">) {
         categories={headerCategories}
         currencyLabel={chrome.currency.label}
         sellableCurrencies={chrome.currency.sellable}
-        walletBalanceCentavos={chrome.walletBalanceCentavos}
+        walletBalanceUsd={chrome.walletBalanceUsd}
+        walletFxRate={chrome.walletFxRate}
         cartCount={0}
         promo={chrome.header.promo}
         menu={chrome.header.menu}

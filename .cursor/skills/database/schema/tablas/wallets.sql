@@ -1,13 +1,15 @@
 -- tabla: wallets
 
--- generado de db/schema.sql (última migración 0052) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0054) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.wallets (
     user_id uuid NOT NULL,
     balance numeric(14,2) DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT wallets_balance_check CHECK ((balance >= (0)::numeric))
+    balance_usd numeric(14,2) DEFAULT 0 NOT NULL,
+    CONSTRAINT wallets_balance_check CHECK ((balance >= (0)::numeric)),
+    CONSTRAINT wallets_balance_usd_check CHECK ((balance_usd >= (0)::numeric))
 );
 
 ALTER TABLE ONLY public.wallets

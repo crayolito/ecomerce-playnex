@@ -1,5 +1,6 @@
 "use client";
 
+import { formatRefundAmount } from "@/lib/currency/wallet-money";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { toast } from "@/components/toast";
 import { refundFailedItemToWalletAction } from "../actions/refund-failed-item";
@@ -20,25 +21,25 @@ export const REFUND_DECISION_COPY: Record<RefundDecisionKind, DecisionCopy> = {
   wallet: {
     title: "Acreditar a saldo",
     description: (row) =>
-      `Se acredita ${row.amountBob} BOB al saldo del cliente registrado. El importe lo fijó Pagos al solicitar el reembolso; no se recalcula.`,
+      `Se acredita ${formatRefundAmount(row.amountUsd, row.amountBob)} al saldo del cliente registrado. El importe lo fijó Pagos al solicitar el reembolso; no se recalcula.`,
     confirm: "Acreditar",
   },
   coordinate: {
     title: "Coordinar devolución",
     description: (row) =>
-      `La solicitud de ${row.amountBob} BOB queda aprobada y la transferencia se coordina fuera del sistema con el cliente. Ningún dinero se acredita automáticamente.`,
+      `La solicitud de ${manualAmount(row)} queda aprobada y la transferencia se coordina fuera del sistema con el cliente. Ningún dinero se acredita automáticamente.`,
     confirm: "Coordinar",
   },
   done: {
     title: "Marcar devuelto",
     description: (row) =>
-      `Confirmá que la devolución de ${row.amountBob} BOB ya se realizó. La solicitud pasa a devuelta y se notifica al cliente.`,
+      `Confirmá que la devolución de ${manualAmount(row)} ya se realizó. La solicitud pasa a devuelta y se notifica al cliente.`,
     confirm: "Marcar devuelto",
   },
   reject: {
     title: "Rechazar solicitud",
     description: (row) =>
-      `La solicitud de ${row.amountBob} BOB queda rechazada sin mover dinero. El motivo queda en la auditoría y no se muestra al cliente.`,
+      `La solicitud de ${formatRefundAmount(row.amountUsd, row.amountBob)} queda rechazada sin mover dinero. El motivo queda en la auditoría y no se muestra al cliente.`,
     confirm: "Rechazar",
   },
 };
@@ -343,4 +344,9 @@ export function AdminRefundFailedItemModal({
       </div>
     </div>
   );
+}
+
+/** Manual payouts may be settled in either currency, so both references are shown. */
+function manualAmount(row: { amountUsd: string | null; amountBob: string }): string {
+  return row.amountUsd ? `${row.amountUsd} USD (${row.amountBob} BOB)` : `${row.amountBob} BOB`;
 }

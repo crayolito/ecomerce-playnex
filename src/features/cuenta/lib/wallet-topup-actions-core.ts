@@ -1,5 +1,10 @@
 import "server-only";
-import { UNAUTHENTICATED, WALLET_TOPUP_NOT_FOUND } from "../../../lib/errors/codes";
+import type { StoreCurrency } from "../../../lib/currency/store-currency";
+import {
+  UNAUTHENTICATED,
+  VALIDATION_FAILED,
+  WALLET_TOPUP_NOT_FOUND,
+} from "../../../lib/errors/codes";
 import type { ActionErrorShape } from "../../../lib/errors/action-error";
 import { toActionError } from "../../../lib/errors/action-error";
 import { BusinessError } from "../../../lib/errors/problem";
@@ -22,6 +27,8 @@ export type WalletTopupActionResult = WalletTopupActionOk | ActionErrorShape;
 export type WalletTopupActionDeps = {
   resolveUserId: () => Promise<string | null>;
   resolveIp: () => Promise<string | null>;
+  /** Currency shown to the user; decides the only accepted input mode (default BOB). */
+  resolveViewCurrency?: () => Promise<StoreCurrency>;
   pool: WalletTopupDeps["pool"];
   createTopup?: typeof createWalletTopup;
   getOpenTopup?: typeof getOpenWalletTopupForUser;
@@ -43,7 +50,7 @@ function unauthenticated(): ActionErrorShape {
  * y lo valida el caso de uso; un rechazo de negocio se devuelve como `code`.
  */
 export async function runStartWalletTopupAction(
-  input: { amountRaw: unknown },
+  input: { amountRaw: unknown; amountUsdRaw?: unknown },
   deps: WalletTopupActionDeps,
 ): Promise<WalletTopupActionResult> {
   const userId = await deps.resolveUserId();
@@ -52,11 +59,19 @@ export async function runStartWalletTopupAction(
   const ip = await deps.resolveIp();
   const createTopup = deps.createTopup ?? createWalletTopup;
   try {
+    const viewCurrency = deps.resolveViewCurrency ? await deps.resolveViewCurrency() : "BOB";
+    const hasUsd = input.amountUsdRaw != null;
+    // A form left open in the other currency must not be read in the new one.
+    if (viewCurrency === "USD" ? input.amountRaw != null : hasUsd) {
+      throw new BusinessError(VALIDATION_FAILED);
+    }
     const result = await createTopup(
       { pool: deps.pool },
       {
         userId,
-        amountBobRaw: input.amountRaw,
+        ...(viewCurrency === "USD"
+          ? { amountUsdRaw: input.amountUsdRaw }
+          : { amountBobRaw: input.amountRaw }),
         ip,
         correlationId: deps.correlationId,
         clock: deps.clock,

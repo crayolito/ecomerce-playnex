@@ -15,7 +15,7 @@ export type { WalletAdjustmentDTO };
 export type AdjustCustomerWalletInput = {
   userId: string;
   direction: "credit" | "debit";
-  amount: string;
+  amountUsd: string;
   note: string;
   idempotencyKey: string;
 };
@@ -43,7 +43,7 @@ const amountSchema = z
 const inputSchema = z.strictObject({
   userId: z.uuid(),
   direction: z.enum(["credit", "debit"]),
-  amount: amountSchema,
+  amountUsd: amountSchema,
   note: z.string().trim().min(1).max(200),
   idempotencyKey: z.uuid(),
 });

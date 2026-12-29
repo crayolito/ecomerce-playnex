@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   RefundProrationError,
   refundableBobByLine,
+  refundAmountUsd,
 } from "../../src/features/payments/lib/refund-proration.ts";
 import { fromCents, toCents } from "../../src/features/payments/lib/refund-state.ts";
 
@@ -175,4 +176,31 @@ test("sin líneas: error de prorrateo propio (no el de Σ = 0)", () => {
       err.code === "REFUND_NO_REFUNDABLE_LINES" &&
       /sin líneas/.test(err.message),
   );
+});
+
+// Each path yields a different amount so a wrong branch cannot pass by coincidence.
+const USD_REFUND = {
+  currency: "USD",
+  fxRateToBob: "7",
+  amountBob: "10.00",
+  line: { amountBob: "20.00", amountUsd: "3.00" },
+  paidBob: "70.00",
+  paidUsd: "10.00",
+} as const;
+
+test("refundAmountUsd: USD prorates over the line, BOB converts at the order rate", () => {
+  assert.equal(refundAmountUsd(USD_REFUND), "1.50");
+  assert.equal(refundAmountUsd({ ...USD_REFUND, currency: "BOB" }), "1.43");
+});
+
+test("refundAmountUsd: a missing or non-positive line falls back to the paid totals", () => {
+  for (const line of [null, { amountBob: "0.00", amountUsd: "0.01" }, { amountBob: "-1.00", amountUsd: "0.01" }]) {
+    assert.equal(refundAmountUsd({ ...USD_REFUND, paidBob: "80.00", line }), "1.25");
+  }
+});
+
+test("refundAmountUsd: without a positive base it converts at the order rate", () => {
+  for (const paidBob of ["0.00", "-5.00"]) {
+    assert.equal(refundAmountUsd({ ...USD_REFUND, line: null, paidBob }), "1.43");
+  }
 });

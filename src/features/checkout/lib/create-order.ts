@@ -9,6 +9,7 @@ import {
   VARIANT_UNAVAILABLE,
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
+import type { PriceRegion } from "../../../lib/currency/region-pricing";
 import type { SessionDTO } from "../../../lib/session/types";
 import { generateOpaqueToken } from "../../../lib/tokens/opaque-token";
 import {
@@ -19,7 +20,6 @@ import {
 import { resolveUnitPrice } from "../../product-detail/lib/price-resolver";
 import {
   addLineToSubtotal,
-  applyDiscountPct,
   costSnapshot,
   totalFromSubtotalCents,
 } from "./create-order-money";
@@ -70,6 +70,8 @@ export type CreateOrderInput = {
   captchaToken?: string | null;
   idempotencyKey: string;
   session: SessionDTO | null;
+  /** Server-derived price region; never taken from the body. */
+  region?: PriceRegion;
   correlationId: string;
   clientIp?: string | null;
   /** Header `X-Device-Fingerprint` crudo; el puerto B lo normaliza y hashea. */
@@ -139,17 +141,13 @@ type LineBuilt = {
  */
 async function loadCheckoutSettings(
   db: Queryable,
-): Promise<{ reservationTtlMinutes: number; resellerDiscountPct: string }> {
-  const result = await db.query<{ reservation_ttl_minutes: number; reseller_discount_pct: string }>(
-    `SELECT reservation_ttl_minutes, reseller_discount_pct::text AS reseller_discount_pct
-     FROM store_settings WHERE id = true`,
+): Promise<{ reservationTtlMinutes: number }> {
+  const result = await db.query<{ reservation_ttl_minutes: number }>(
+    `SELECT reservation_ttl_minutes FROM store_settings WHERE id = true`,
   );
   const row = result.rows[0];
   if (!row) throw new BusinessError(CONFIG_MISSING);
-  return {
-    reservationTtlMinutes: row.reservation_ttl_minutes,
-    resellerDiscountPct: row.reseller_discount_pct,
-  };
+  return { reservationTtlMinutes: row.reservation_ttl_minutes };
 }
 
 async function loadVariantSnap(
@@ -239,7 +237,9 @@ export async function createOrder(
     isGuest,
   });
 
+  const priceRegion: PriceRegion = input.region ?? "foreign";
   const requestHash = hashIdempotencyRequest({
+    priceRegion,
     lines: input.lines,
     currency: ORDER_CURRENCY,
     methodCode: input.methodCode,
@@ -267,20 +267,20 @@ export async function createOrder(
 
   const fxRate = freezeFxRateToBob(await loadLatestUsdToBobRate(deps.pool));
 
-  // AC-PRECIOS-4/6: TTL y descuento salen de `store_settings`; no hay valores hardcodeados.
+  // AC-PRECIOS-4/6: el TTL sale de `store_settings`; no hay valores hardcodeados.
   const checkoutSettings = await loadCheckoutSettings(deps.pool);
 
   const clock = deps.clock ?? { now: () => new Date() };
   const now = clock.now();
   const expiresAt = new Date(now.getTime() + checkoutSettings.reservationTtlMinutes * 60_000);
   const priceAudience = audienceFor(input.session);
-  const resellerDiscountPct = priceAudience === "reseller" ? checkoutSettings.resellerDiscountPct : "0";
   const prices: CatalogPricePort = deps.prices ?? {
     resolve: ({ variantId, session, currency, db }) =>
       resolveUnitPrice({
         variantId,
         session,
         currency,
+        region: priceRegion,
         pool: db as never,
       }),
   };
@@ -337,14 +337,13 @@ export async function createOrder(
         variantId: line.variantId,
         session: input.session,
         currency: ORDER_CURRENCY,
+        region: priceRegion,
         db: client,
       });
       if (price.currency !== ORDER_CURRENCY) {
         throw new BusinessError(VALIDATION_FAILED);
       }
-      // El descuento de audiencia se aplica sobre el precio ya resuelto (conserva el piso de costo).
-      const unitAmount =
-        resellerDiscountPct === "0" ? price.amount : applyDiscountPct(price.amount, resellerDiscountPct);
+      const unitAmount = price.amount;
       const rolled = addLineToSubtotal(subtotalCents, unitAmount, line.quantity);
       subtotalCents = rolled.nextSubtotalCents;
       const costs = costSnapshot({
@@ -380,11 +379,11 @@ export async function createOrder(
       `INSERT INTO orders (
          user_id, guest_email, buyer_type, access_token_hash, status,
          currency, subtotal, discount_total, total, expires_at, created_ip,
-         price_audience, fx_rate_to_bob
+         price_audience, fx_rate_to_bob, price_region
        ) VALUES (
          $1, $2, $3, $4, 'pending_payment',
          $5, $6::numeric, 0, $6::numeric, $7, $8::inet,
-         $9, $10::numeric
+         $9, $10::numeric, $11
        )
        RETURNING id, public_code`,
       [
@@ -398,6 +397,7 @@ export async function createOrder(
         input.clientIp ?? null,
         priceAudience,
         fxRate,
+        priceRegion,
       ],
     );
     const order = orderIns.rows[0];
@@ -432,7 +432,7 @@ export async function createOrder(
           line.fulfillmentType,
           line.quantity,
           line.listPrice,
-          resellerDiscountPct,
+          "0",
           line.unitPrice,
           line.lineTotal,
           line.costAmount,

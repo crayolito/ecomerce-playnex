@@ -6,6 +6,7 @@ import {
   withRequestCorrelation,
 } from "../../../../lib/errors/route-response";
 import { resolveClientIp } from "../../../../lib/net/client-ip";
+import { priceRegionFromRequest } from "../../../../lib/currency/request-geo";
 import { getSession } from "../../../../lib/session/get-session";
 import { quoteRequestSchema } from "../../../../features/checkout/lib/contract";
 import { quoteOrder } from "../../../../features/checkout/lib/quote-order";
@@ -84,6 +85,7 @@ export async function POST(request: Request): Promise<Response> {
         lines: parsed.data.lines,
         currency: parsed.data.currency,
         session,
+        region: priceRegionFromRequest(request),
       },
     );
     return withRequestCorrelation(

@@ -32,7 +32,7 @@ const KNOWN_CODES = new Set(["binance_pay", "qr_bob", "wallet"]);
 const CHECKOUT_DESCRIPTIONS: Record<string, string> = {
   binance_pay: "Pagar con saldo de Binance.",
   qr_bob: "Pagar con un código QR desde tu banco.",
-  wallet: "Pagar con tu billetera en bolivianos.",
+  wallet: "Pagar con el saldo de tu billetera.",
 };
 
 const CHECKOUT_ICONS: Record<string, CheckoutPaymentMethodIcon> = {

@@ -27,6 +27,7 @@ export type TopupReviewQueueRow = {
   userEmail: string;
   createdAt: string;
   amountBob: string;
+  amountUsd: string;
   amountUsdtExpected: string;
   fxRateToBob: string;
   status: "review";

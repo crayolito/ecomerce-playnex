@@ -43,7 +43,7 @@ function confirmCopy(confirm: NonNullable<Confirm>): { title: string; descriptio
   return confirm.reseller
     ? {
         title: "Hacer revendedor",
-        description: `Se habilita el rol revendedor a ${label}, se cierran sus sesiones y se invalidan los precios por rol. El porcentaje de descuento se configura en Precios y reservas.`,
+        description: `Se habilita el rol revendedor a ${label}, se cierran sus sesiones y se invalidan los precios por rol. Paga el precio de revendedor configurado en cada variante.`,
         label: "Hacer revendedor",
       }
     : {

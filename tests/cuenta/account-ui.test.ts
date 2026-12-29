@@ -287,5 +287,5 @@ test("S7 auditoria-dic20: el total de la orden respeta su moneda y la billetera 
   assert.equal(/formatBobAmount\(order\.total\)/.test(ordenes), false);
 
   const billetera = readFileSync(join(cuentaApp, "cuenta/billetera/page.tsx"), "utf8");
-  assert.match(billetera, /formatBobAmount\(wallet\.balance\)/);
+  assert.match(billetera, /formatWalletAmount\(wallet\.balanceUsd, view\)/);
 });

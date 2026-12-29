@@ -3,9 +3,11 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { StoreCurrency } from "@/lib/currency/store-currency";
+import { checkoutErrorCopy } from "@/features/checkout/lib/checkout-error-copy";
 import type { CartTotals } from "../lib/cart-totals";
 import { estimateTotals, lineKey } from "../lib/cart-state";
 import { toCartItemView } from "../lib/cart-view-model";
+import { useQuotedCart } from "../lib/use-quoted-cart";
 import { useCart } from "../lib/use-cart";
 import { CartBottomBar } from "./cart-bottom-bar";
 import { CartItem } from "./cart-item";
@@ -29,9 +31,11 @@ export function CartViewClient({
   emptySuggestions = null,
   acceptedMethods = [],
 }: CartViewClientProps) {
-  const { state, removeLine, setQuantity, clear } = useCart();
+  const { state: stored, removeLine, setQuantity, clear } = useCart();
+  const quote = useQuotedCart(stored, currency);
+  const { state } = quote;
 
-  if (state === null) {
+  if (state === null || quote.isLoading) {
     return <CartSkeleton />;
   }
 
@@ -81,6 +85,11 @@ export function CartViewClient({
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-8">
           <div className="flex flex-col gap-3 sm:gap-4">
+            {quote.errorCode ? (
+              <p role="alert" className="text-sm text-muted">
+                {checkoutErrorCopy(quote.errorCode).title}
+              </p>
+            ) : null}
             <ul className="flex list-none flex-col gap-3 p-0 sm:gap-4">
               {state.lines.map((line) => {
                 const key = lineKey(line);

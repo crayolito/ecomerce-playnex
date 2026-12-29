@@ -42,7 +42,11 @@ import {
   normalizeCodePool,
   deliveryFieldsToRows,
 } from "../../src/features/chat/domain/delivery.ts";
-import { openContent } from "../../src/features/entrega/infra/keyring.ts";
+import { openContent, sealContent } from "../../src/features/entrega/infra/keyring.ts";
+import { consumeRelease } from "../../src/features/entrega/application/consume-release.ts";
+import { deliverManual } from "../../src/features/entrega/application/deliver-manual.ts";
+import { createProduct, listVariants } from "../../src/features/admin/data/catalog-admin-ops.ts";
+import { productCreateSchema } from "../../src/features/admin/data/catalog-schemas.ts";
 import type { ChatViewer } from "../../src/features/chat/domain/types.ts";
 import {
   cloudinaryUploadFolder,
@@ -1208,4 +1212,149 @@ test("S7: concurrencia real de complete ⇒ una sola delivery y un DELIVERY_ALRE
     await p.query(`DELETE FROM products WHERE id = $1`, [productId]).catch(() => {});
     await p.query(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [[customer, admin]]).catch(() => {});
   }
+});
+
+// --- precios-region-entrega-billetera-usd S8 ---------------------------------
+
+async function seedMixedItem(
+  c: PoolClient,
+  orderId: string,
+  kind: "immediate" | "provider",
+): Promise<string> {
+  let variantId: string = randomUUID();
+  const type = kind === "immediate" ? "own_stock" : "provider_code";
+  const slug = `mix-${randomUUID().slice(0, 8)}`;
+  if (kind === "immediate") {
+    const parsed = productCreateSchema.safeParse({
+      title: slug,
+      slug,
+      manualFulfillmentType: "code_pool",
+      initialVariant: { pricing: { baseUsd: "100" }, fulfillmentType: "own_stock" },
+    });
+    assert.ok(parsed.success, "el alta acepta entrega inmediata");
+    const created = await createProduct(c, parsed.data);
+    variantId = (await listVariants(c, { productId: String(created.data.id) }))[0].id;
+  } else {
+    const productId = randomUUID();
+    const providerVariantId = randomUUID();
+    await c.query(`INSERT INTO products (id, title, slug, status) VALUES ($1, 'Prov', $2, 'active')`, [productId, slug]);
+    await c.query(
+      `INSERT INTO provider_variants (id, provider, external_price_id, cost, is_active) VALUES ($1, 'vemper', $2, 1, true)`,
+      [providerVariantId, `ext-${providerVariantId}`],
+    );
+    await c.query(
+      `INSERT INTO product_variants
+         (id, product_id, name, fulfillment_type, provider_variant_id, price_mode, list_price, cost_amount, cost_currency, is_enabled)
+       VALUES ($1, $2, 'v', 'provider_code', $3, 'commission', 10, 1, 'USD', true)`,
+      [variantId, productId, providerVariantId],
+    );
+  }
+  const itemId = randomUUID();
+  await c.query(
+    `INSERT INTO order_items
+       (id, order_id, variant_id, product_title, variant_name, fulfillment_type,
+        quantity, list_price, unit_price, line_total, fulfillment_status)
+     SELECT $1, $2, v.id, 'Mixto', 'v', v.fulfillment_type, 1, 10, 10, 10, $4
+       FROM product_variants v WHERE v.id = $3`,
+    [itemId, orderId, variantId, kind === "immediate" ? "reserved" : "pending"],
+  );
+  if (type === "own_stock") {
+    await c.query(
+      `INSERT INTO stock_units (variant_id, payload_enc, content_hash, status, order_item_id, reserved_until)
+       VALUES ($1, $2, $3, 'reserved', $4, now() + interval '10 minutes')`,
+      [variantId, sealContent({ v: 1, fields: [{ label: "Código", value: "INMEDIATO" }] }), randomBytes(32), itemId],
+    );
+  }
+  return itemId;
+}
+
+async function statusOf(c: PoolClient, table: "orders" | "order_items", id: string): Promise<string> {
+  const sql =
+    table === "orders"
+      ? `SELECT status FROM orders WHERE id = $1`
+      : `SELECT fulfillment_status AS status FROM order_items WHERE id = $1`;
+  return (await c.query<{ status: string }>(sql, [id])).rows[0].status;
+}
+
+test("S8 mixto: lo inmediato sale solo, el chat lista y cierra únicamente los ítems manuales", { skip: !hasDb }, async () => {
+  await withTestTransaction(await pool(), async (c) => {
+    const customer = await seedUser(c);
+    const admin = await seedUser(c, "admin");
+    const viewer: ChatViewer = { kind: "user", userId: admin, role: "admin" };
+    const orderId = await seedUserOrder(c, customer);
+    const immediate = await seedMixedItem(c, orderId, "immediate");
+    const manual = await seedManualItem(c, orderId, { manualType: "code_pool", status: "pending" });
+    const topup = await seedManualItem(c, orderId, { manualType: "manual_topup", status: "pending" });
+
+    const outcome = await consumeRelease(c, { payload: { orderId, via: "test" } });
+    assert.deepEqual([outcome.delivered, outcome.awaitingManual], [1, 2]);
+    assert.equal(await statusOf(c, "order_items", immediate), "delivered");
+    assert.equal(await statusOf(c, "orders", orderId), "fulfilling");
+
+    const conv = await createRequest(c, {
+      topic: "manual_request",
+      orderId,
+      viewer: { kind: "user", userId: customer, role: "customer" },
+    });
+    const conversationId = conv.request.id;
+    const context = await getManualDeliveryContext(c, { conversationId, viewer });
+    assert.deepEqual(context.items.map((item) => item.orderItemId).sort(), [manual.itemId, topup.itemId].sort());
+
+    await assert.rejects(
+      sendManualDeliveryDraft(c, { conversationId, viewer, orderItemId: immediate, codes: ["X"] }),
+      isCode("DELIVERY_ITEM_NOT_MANUAL"),
+    );
+    await assert.rejects(
+      completeManualDeliveryFromChat(c, { conversationId, viewer, orderItemId: immediate, ip: null }),
+      isCode("DELIVERY_ITEM_NOT_MANUAL"),
+    );
+
+    await sendManualDeliveryDraft(c, { conversationId, viewer, orderItemId: manual.itemId, codes: ["M-1"] });
+    const done = await completeManualDeliveryFromChat(c, { conversationId, viewer, orderItemId: manual.itemId, ip: null });
+    assert.equal(done.conversationClosed, false);
+    assert.equal(await statusOf(c, "orders", orderId), "fulfilling");
+
+    await deliverManual(c, {
+      itemId: topup.itemId,
+      actorUserId: admin,
+      fields: [{ label: "Referencia de recarga", value: "R-1" }],
+      manualFulfillmentType: "manual_topup",
+      ip: null,
+    });
+    assert.equal(await statusOf(c, "orders", orderId), "completed");
+    const threads = await c.query(`SELECT status FROM conversations WHERE order_id = $1`, [orderId]);
+    assert.deepEqual(threads.rows, [{ status: "closed" }]);
+  });
+});
+
+test("S8 mixto: un fallo de proveedor no frena lo inmediato ni lo manual", { skip: !hasDb }, async () => {
+  await withTestTransaction(await pool(), async (c) => {
+    const customer = await seedUser(c);
+    const admin = await seedUser(c, "admin");
+    const viewer: ChatViewer = { kind: "user", userId: admin, role: "admin" };
+    const orderId = await seedUserOrder(c, customer);
+    const provider = await seedMixedItem(c, orderId, "provider");
+    const immediate = await seedMixedItem(c, orderId, "immediate");
+    const manual = await seedManualItem(c, orderId, { manualType: "account_pool", status: "pending" });
+
+    const outcome = await consumeRelease(c, { payload: { orderId, via: "test" } });
+    assert.deepEqual([outcome.delivered, outcome.failed, outcome.awaitingManual], [1, 1, 1]);
+    assert.equal(await statusOf(c, "order_items", provider), "failed");
+    assert.equal(await statusOf(c, "order_items", immediate), "delivered");
+
+    const conv = await createRequest(c, {
+      topic: "manual_request",
+      orderId,
+      viewer: { kind: "user", userId: customer, role: "customer" },
+    });
+    const conversationId = conv.request.id;
+    await sendManualDeliveryDraft(c, {
+      conversationId,
+      viewer,
+      orderItemId: manual.itemId,
+      accounts: [{ email: "a@test.local", password: "p" }],
+    });
+    await completeManualDeliveryFromChat(c, { conversationId, viewer, orderItemId: manual.itemId, ip: null });
+    assert.equal(await statusOf(c, "orders", orderId), "fulfilling");
+  });
 });

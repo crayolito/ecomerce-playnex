@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ProductRowDTO } from "../data/catalog-admin-ops";
+import { productStockLabel } from "../lib/admin-product-draft";
 import { ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 
 function StatusPill({ status }: { status: "active" | "hidden" }) {
@@ -52,7 +53,7 @@ export function AdminProductsTable({
               <td className="px-3 py-2.5 text-text">{row.categoryName ?? "Sin categoría"}</td>
               <td className="px-3 py-2.5 tabular-nums text-text">{row.variantCount}</td>
               <td className="px-3 py-2.5 tabular-nums text-text">
-                {row.stockAvailable === null ? "—" : row.stockAvailable}
+                {productStockLabel(row.stockAvailable, row)}
               </td>
               <td className="px-3 py-3"><StatusPill status={row.status} /></td>
               <td className="px-3 py-2.5 text-text">{row.isFeatured ? "Sí" : "—"}</td>

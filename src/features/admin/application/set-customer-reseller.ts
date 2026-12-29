@@ -14,8 +14,8 @@ const inputSchema = z.strictObject({
 });
 
 /**
- * AC-CLI-5/6 (spec §7.2): autorizar/revocar revendedor. El rol habilita los slots
- * `price_reseller_*`, por eso el cambio invalida `catalog:price` tras el COMMIT.
+ * AC-CLI-5/6 (spec §7.2): autorizar/revocar revendedor. El rol habilita los precios
+ * `markup_*_reseller_pct`, por eso el cambio invalida `catalog:price` tras el COMMIT.
  */
 export async function setCustomerReseller(
   deps: AdminDeps,

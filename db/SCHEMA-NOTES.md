@@ -82,3 +82,21 @@
 
 - Contract: elimina `unit_price()`, `list_price_from_cost()` y `product_variants.sku`, `discount_starts_at`, `discount_ends_at`, `reseller_price_override` (sin consumidores en `src/`, `tests/` ni objetos de BD). `provider_variants.image_hash` se mantiene: la consumen `markProviderImageAttempts` y `loadKnownProviderImageAssets` de `src/features/vemper/data/provider-images.ts`. `down` restaura columnas, constraints (NOT VALID) y funciones; los datos no los revive el `down` (dump previo en `/tmp`, 0 valores no nulos en las tablas locales).
 - `db/schema.sql` regenerado con `dbmate dump` (0043) y `.cursor/skills/database/schema/**` con `schema-index.mjs`.
+
+## Billetera en USD (`0053_wallet_usd.sql`)
+
+- `wallets.balance_usd` es el saldo vivo (`>= 0`). `wallets.balance` y las filas del ledger con `amount`/`balance_after` quedan congelados como historia en Bs.
+- Los asientos nuevos usan `wallet_ledger.amount_usd` y `balance_after_usd`. `ck_ledger_currency` exige una sola moneda por fila y `wallet_apply_entry()` rechaza asientos nuevos en Bs.
+- La conversión única inserta un asiento `currency_conversion` por billetera con saldo (`conversion_source_bob`, `conversion_fx_rate`; half-up, piso 0.01). Después `trg_wallet_ledger_block_conversion` impide repetirla.
+- Falla sin cambios si hay saldos y no hay tasa, o si algún saldo no cuadra con su ledger.
+- `refunds.amount_usd`: monto USD del reembolso. Se rellena para solicitudes abiertas; las filas `done`/`rejected` anteriores a 0053 quedan en `NULL`.
+- `down` solo corre si no hubo movimientos USD posteriores. Antes de aplicar en producción: dump previo y OK aparte.
+
+## Cuatro precios por región y rol (`0054_variant_region_pricing.sql`)
+
+- `product_variants.price_base_mode` (`manual` = base fija en `price_base_usd`; `derived` = la base es el costo en USD) y cuatro recargos `markup_{bolivia,foreign}_{client,reseller}_pct` (0–1000). Precio final: `round(base × (1 + %/100), 2)`. Base `NULL` en `manual` = precio incompleto.
+- El backfill conserva el precio de cliente y revendedor y lo copia a ambas regiones. Solo corre la primera vez.
+- Falla sin cambios si falta una tasa necesaria, si alguna variante viva no entra en 0–1000 % o si `default_commission_pct` supera 1000.
+- Las columnas `price_{client,reseller}_*`, `price_mode` y `list_price` se conservan; `price_mode` y `list_price` se siguen llenando en los altas.
+- `orders.price_region` (`bolivia` | `foreign`), `NULL` en pedidos históricos.
+- `down` borra solo las columnas nuevas y pierde los precios cargados en ellas. Antes de aplicar en producción: dump previo y OK aparte.

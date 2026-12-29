@@ -41,7 +41,8 @@ export type ResolvedShopChrome = {
     label: StoreCurrency;
     sellable: StoreCurrency[];
   };
-  walletBalanceCentavos: number | null;
+  walletBalanceUsd: string | null;
+  walletFxRate: string | null;
   currentYear: number;
   warnings: HomeViewWarning[];
 };
@@ -55,7 +56,8 @@ export type ResolveShopChromeInput = {
   supportEmail?: string | null;
   manualFulfillmentAlertMinutes?: number | null;
   legal: ShopLegalLinksState;
-  walletBalanceCentavos: number | null;
+  walletBalanceUsd: string | null;
+  walletFxRate?: string | null;
   /** Métodos de pago habilitados (del snapshot); default `[]`. */
   paymentMethods?: readonly { code: string; name: string }[];
   currentYear?: number;

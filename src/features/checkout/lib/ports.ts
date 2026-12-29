@@ -1,4 +1,5 @@
 import "server-only";
+import type { PriceRegion } from "../../../lib/currency/region-pricing";
 import type { SessionDTO } from "../../../lib/session/types";
 import type { ResolvedUnitPrice } from "../../product-detail/lib/price-resolver";
 import type { StoreCurrency } from "../../product-detail/lib/price-fx";
@@ -9,6 +10,7 @@ export type CatalogPricePort = {
     variantId: string;
     session: SessionDTO | null;
     currency: StoreCurrency;
+    region?: PriceRegion;
     db: { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
   }): Promise<ResolvedUnitPrice>;
 };

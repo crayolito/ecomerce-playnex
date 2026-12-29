@@ -90,7 +90,7 @@ async function seedUser(c: PoolClient): Promise<string> {
   );
   const userId = row.rows[0].id;
   await c.query(
-    `INSERT INTO wallets (user_id, balance) VALUES ($1, 0) ON CONFLICT DO NOTHING`,
+    `INSERT INTO wallets (user_id, balance_usd) VALUES ($1, 0) ON CONFLICT DO NOTHING`,
     [userId],
   );
   return userId;

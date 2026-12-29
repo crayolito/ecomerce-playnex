@@ -15,6 +15,7 @@ import {
   resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
 import { linkProviderVariant } from "../../src/features/vemper/application/link-provider-variant.ts";
+import { listLinkableProductVariants } from "../../src/features/vemper/data/provider-link.ts";
 import { resolveUnitPrice } from "../../src/features/product-detail/lib/price-resolver.ts";
 import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
 import type { SessionDTO } from "../../src/lib/session/types.ts";
@@ -134,14 +135,14 @@ async function readVariant(id: string) {
   }>(
     `SELECT fulfillment_type, provider_variant_id, price_mode, list_price::text,
             cost_amount::text, cost_currency, is_enabled, input_schema,
-            price_client_bob_mode AS cb_mode, price_client_bob_amount::text AS cb_amount,
-            price_client_bob_margin_pct::text AS cb_margin,
-            price_client_usd_mode AS cu_mode, price_client_usd_amount::text AS cu_amount,
-            price_client_usd_margin_pct::text AS cu_margin,
-            price_reseller_bob_mode AS rb_mode, price_reseller_bob_amount::text AS rb_amount,
-            price_reseller_bob_margin_pct::text AS rb_margin,
-            price_reseller_usd_mode AS ru_mode, price_reseller_usd_amount::text AS ru_amount,
-            price_reseller_usd_margin_pct::text AS ru_margin
+            price_base_mode AS cb_mode, price_base_usd::text AS cb_amount,
+            markup_bolivia_client_pct::text AS cb_margin,
+            price_base_mode AS cu_mode, price_base_usd::text AS cu_amount,
+            markup_foreign_client_pct::text AS cu_margin,
+            price_base_mode AS rb_mode, price_base_usd::text AS rb_amount,
+            markup_bolivia_reseller_pct::text AS rb_margin,
+            price_base_mode AS ru_mode, price_base_usd::text AS ru_amount,
+            markup_foreign_reseller_pct::text AS ru_margin
        FROM product_variants WHERE id = $1`,
     [id],
   );
@@ -191,7 +192,7 @@ test("alta en ZonaMovie: commission, list_price 0, costo del espejo y audit", { 
       productVariantId: fixture.productVariantId,
       providerVariantId: fixture.zonamoviePlanId,
       fulfillmentType: "provider_topup",
-      margins: { clientBob: 12.5, clientUsd: 10 },
+      markups: { boliviaClient: "12.5", foreignClient: "10" },
     });
     assert.equal(result.ok, true);
 
@@ -211,9 +212,9 @@ test("alta en ZonaMovie: commission, list_price 0, costo del espejo y audit", { 
       assert.equal(slot.mode, "derived");
       assert.equal(slot.amount, null, "el monto derivado nunca se persiste");
     }
-    assert.notEqual(row.slots.clientBob.margin, null);
-    assert.notEqual(row.slots.clientUsd.margin, null);
-    assert.equal(row.slots.resellerUsd.margin, null, "slot sin margen queda incompleto (fail-closed)");
+    assert.equal(row.slots.clientBob.margin, "12.5000");
+    assert.equal(row.slots.clientUsd.margin, "10.0000");
+    assert.equal(row.slots.resellerUsd.margin, "0.0000", "S2: sin % se cobra la base");
 
     // Precio real: costo del espejo × margen del slot. Slots USD usan half-up al centavo
     // (D8 de specs/moneda-region): el step de redondeo de BOB no aplica a USD.
@@ -314,7 +315,7 @@ test("baja: vuelve a manual_chat sin costo ni precio huérfano", { skip: !hasDb 
     for (const slot of Object.values(row.slots)) {
       assert.equal(slot.mode, "manual");
       assert.equal(slot.amount, null);
-      assert.equal(slot.margin, null);
+      assert.equal(slot.margin, "0.0000");
     }
   } finally {
     await cleanup(fixture);
@@ -334,11 +335,42 @@ test("enlazar proveedor conserva input_schema ya definido en la variante", { ski
       productVariantId: fixture.productVariantId,
       providerVariantId: fixture.zonamoviePlanId,
       fulfillmentType: "provider_topup",
-      margins: { clientBob: 10 },
+      markups: { boliviaClient: "10" },
     });
     assert.equal(result.ok, true);
     const row = await readVariant(fixture.productVariantId);
     assert.deepEqual(row.input_schema, schema);
+  } finally {
+    await cleanup(fixture);
+  }
+});
+
+test("Cuentas y Códigos no se pueden vincular ni desvincular de un proveedor", { skip: !hasDb }, async () => {
+  const fixture = await seed();
+  try {
+    const c = await pool();
+    const admin = await deps({ userId: adminId, role: "admin" });
+    for (const type of ["account_pool", "code_pool"]) {
+      await c.query(
+        `UPDATE products SET manual_fulfillment_type = $2, title = $3
+          WHERE id = (SELECT product_id FROM product_variants WHERE id = $1)`,
+        [fixture.productVariantId, type, `0000 link ${randomUUID().slice(0, 8)}`],
+      );
+      await c.query(`UPDATE product_variants SET fulfillment_type = 'own_stock' WHERE id = $1`, [fixture.productVariantId]);
+      const link = await linkProviderVariant(admin, {
+        productVariantId: fixture.productVariantId,
+        providerVariantId: fixture.zonamoviePlanId,
+        fulfillmentType: "provider_code",
+      });
+      assert.equal(!link.ok && link.error.code, "VARIANT_POLICY_VIOLATION");
+      const unlink = await linkProviderVariant(admin, { productVariantId: fixture.productVariantId, providerVariantId: null });
+      assert.equal(!unlink.ok && unlink.error.code, "VARIANT_POLICY_VIOLATION");
+      const row = await readVariant(fixture.productVariantId);
+      assert.equal(row.fulfillment_type, "own_stock");
+      assert.equal(row.provider_variant_id, null);
+      const linkable = await listLinkableProductVariants(c, 200);
+      assert.equal(linkable.some((v) => v.id === fixture.productVariantId), false);
+    }
   } finally {
     await cleanup(fixture);
   }

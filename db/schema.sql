@@ -307,14 +307,29 @@ CREATE FUNCTION public.wallet_apply_entry() RETURNS trigger
     AS $$
 DECLARE new_balance numeric;
 BEGIN
-  UPDATE wallets SET balance = balance + NEW.amount
+  IF NEW.amount IS NOT NULL OR NEW.balance_after IS NOT NULL OR NEW.amount_usd IS NULL THEN
+    RAISE EXCEPTION 'la billetera opera en USD: los movimientos en Bs ya no se aceptan';
+  END IF;
+  UPDATE wallets SET balance_usd = balance_usd + NEW.amount_usd
    WHERE user_id = NEW.user_id
-   RETURNING balance INTO new_balance;      -- el CHECK (balance >= 0) frena el sobregiro
+   RETURNING balance_usd INTO new_balance;  -- CHECK (balance_usd >= 0) stops overdrafts
   IF NOT FOUND THEN
     RAISE EXCEPTION 'la billetera de % no existe', NEW.user_id;
   END IF;
-  NEW.balance_after := new_balance;
+  NEW.balance_after_usd := new_balance;
   RETURN NEW;
+END $$;
+
+
+--
+-- Name: wallet_block_conversion(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.wallet_block_conversion() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  RAISE EXCEPTION 'la conversion de saldos a USD ya se realizo';
 END $$;
 
 
@@ -962,11 +977,13 @@ CREATE TABLE public.orders (
     fx_rate_to_bob numeric(14,6) NOT NULL,
     origin text DEFAULT 'storefront'::text NOT NULL,
     created_by_admin_id uuid,
+    price_region text,
     CONSTRAINT ck_order_buyer CHECK ((((buyer_type = 'guest'::text) AND (user_id IS NULL) AND (guest_email IS NOT NULL)) OR ((buyer_type <> 'guest'::text) AND (user_id IS NOT NULL)))),
     CONSTRAINT ck_order_total CHECK ((total = (subtotal - discount_total))),
     CONSTRAINT ck_orders_currency CHECK ((currency = ANY (ARRAY['BOB'::bpchar, 'USD'::bpchar]))),
     CONSTRAINT ck_orders_fx_rate_to_bob CHECK ((fx_rate_to_bob > (0)::numeric)),
     CONSTRAINT ck_orders_price_audience CHECK ((price_audience = ANY (ARRAY['client'::text, 'reseller'::text]))),
+    CONSTRAINT ck_orders_price_region CHECK (((price_region IS NULL) OR (price_region = ANY (ARRAY['bolivia'::text, 'foreign'::text])))),
     CONSTRAINT orders_buyer_type_check CHECK ((buyer_type = ANY (ARRAY['guest'::text, 'customer'::text, 'reseller'::text]))),
     CONSTRAINT orders_discount_total_check CHECK ((discount_total >= (0)::numeric)),
     CONSTRAINT orders_origin_check CHECK ((origin = ANY (ARRAY['storefront'::text, 'admin'::text]))),
@@ -1187,12 +1204,20 @@ CREATE TABLE public.product_variants (
     price_reseller_usd_amount numeric(14,2),
     price_reseller_usd_margin_pct numeric(8,4),
     stock_quantity integer,
+    price_base_mode text DEFAULT 'manual'::text NOT NULL,
+    price_base_usd numeric(14,2),
+    markup_bolivia_client_pct numeric(8,4) DEFAULT 0 NOT NULL,
+    markup_bolivia_reseller_pct numeric(8,4) DEFAULT 0 NOT NULL,
+    markup_foreign_client_pct numeric(8,4) DEFAULT 0 NOT NULL,
+    markup_foreign_reseller_pct numeric(8,4) DEFAULT 0 NOT NULL,
+    CONSTRAINT ck_price_base CHECK ((((price_base_mode = 'manual'::text) AND ((price_base_usd IS NULL) OR (price_base_usd >= (0)::numeric))) OR ((price_base_mode = 'derived'::text) AND (price_base_usd IS NULL)))),
     CONSTRAINT ck_price_client_bob_amount CHECK (((price_client_bob_amount IS NULL) OR (price_client_bob_amount >= (0)::numeric))),
     CONSTRAINT ck_price_client_bob_margin CHECK (((price_client_bob_margin_pct IS NULL) OR (price_client_bob_margin_pct >= (0)::numeric))),
     CONSTRAINT ck_price_client_bob_mode CHECK ((price_client_bob_mode = ANY (ARRAY['manual'::text, 'derived'::text]))),
     CONSTRAINT ck_price_client_usd_amount CHECK (((price_client_usd_amount IS NULL) OR (price_client_usd_amount >= (0)::numeric))),
     CONSTRAINT ck_price_client_usd_margin CHECK (((price_client_usd_margin_pct IS NULL) OR (price_client_usd_margin_pct >= (0)::numeric))),
     CONSTRAINT ck_price_client_usd_mode CHECK ((price_client_usd_mode = ANY (ARRAY['manual'::text, 'derived'::text]))),
+    CONSTRAINT ck_price_markups CHECK ((((markup_bolivia_client_pct >= (0)::numeric) AND (markup_bolivia_client_pct <= (1000)::numeric)) AND ((markup_bolivia_reseller_pct >= (0)::numeric) AND (markup_bolivia_reseller_pct <= (1000)::numeric)) AND ((markup_foreign_client_pct >= (0)::numeric) AND (markup_foreign_client_pct <= (1000)::numeric)) AND ((markup_foreign_reseller_pct >= (0)::numeric) AND (markup_foreign_reseller_pct <= (1000)::numeric)))),
     CONSTRAINT ck_price_reseller_bob_amount CHECK (((price_reseller_bob_amount IS NULL) OR (price_reseller_bob_amount >= (0)::numeric))),
     CONSTRAINT ck_price_reseller_bob_margin CHECK (((price_reseller_bob_margin_pct IS NULL) OR (price_reseller_bob_margin_pct >= (0)::numeric))),
     CONSTRAINT ck_price_reseller_bob_mode CHECK ((price_reseller_bob_mode = ANY (ARRAY['manual'::text, 'derived'::text]))),
@@ -1469,11 +1494,13 @@ CREATE TABLE public.refunds (
     guest_whatsapp text,
     approved_by uuid,
     approved_at timestamp with time zone,
+    amount_usd numeric(14,2),
     CONSTRAINT ck_refund_approved CHECK (((status <> 'approved'::text) OR ((approved_by IS NOT NULL) AND (approved_at IS NOT NULL)))),
     CONSTRAINT ck_refund_done CHECK (((status <> 'done'::text) OR ((processed_by IS NOT NULL) AND (processed_at IS NOT NULL)))),
     CONSTRAINT ck_refund_guest_whatsapp_e164 CHECK (((guest_whatsapp IS NULL) OR (guest_whatsapp ~ '^\+[1-9][0-9]{7,14}$'::text))),
     CONSTRAINT ck_refund_status CHECK ((status = ANY (ARRAY['requested'::text, 'approved'::text, 'done'::text, 'rejected'::text]))),
     CONSTRAINT refunds_amount_bob_check CHECK ((amount_bob > (0)::numeric)),
+    CONSTRAINT refunds_amount_usd_check CHECK ((amount_usd > (0)::numeric)),
     CONSTRAINT refunds_destination_check CHECK ((destination = ANY (ARRAY['wallet'::text, 'original_method'::text])))
 );
 
@@ -1786,8 +1813,8 @@ CREATE TABLE public.wallet_ledger (
     id bigint NOT NULL,
     user_id uuid NOT NULL,
     entry_type text NOT NULL,
-    amount numeric(14,2) NOT NULL,
-    balance_after numeric(14,2) NOT NULL,
+    amount numeric(14,2),
+    balance_after numeric(14,2),
     refund_id uuid,
     order_id uuid,
     payment_id uuid,
@@ -1796,10 +1823,17 @@ CREATE TABLE public.wallet_ledger (
     created_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     topup_id uuid,
+    amount_usd numeric(14,2),
+    balance_after_usd numeric(14,2),
+    conversion_source_bob numeric(14,2),
+    conversion_fx_rate numeric(14,6),
+    CONSTRAINT ck_ledger_conversion CHECK ((((entry_type = 'currency_conversion'::text) AND (conversion_source_bob IS NOT NULL) AND (conversion_source_bob > (0)::numeric) AND (conversion_fx_rate IS NOT NULL) AND (conversion_fx_rate > (0)::numeric)) OR ((entry_type <> 'currency_conversion'::text) AND (conversion_source_bob IS NULL) AND (conversion_fx_rate IS NULL)))),
+    CONSTRAINT ck_ledger_currency CHECK ((((amount IS NOT NULL) AND (balance_after IS NOT NULL) AND (amount_usd IS NULL) AND (balance_after_usd IS NULL) AND (entry_type <> 'currency_conversion'::text)) OR ((amount_usd IS NOT NULL) AND (balance_after_usd IS NOT NULL) AND (balance_after_usd >= (0)::numeric) AND (amount IS NULL) AND (balance_after IS NULL)))),
     CONSTRAINT ck_ledger_refs CHECK ((((entry_type <> 'refund_credit'::text) OR (refund_id IS NOT NULL)) AND ((entry_type <> ALL (ARRAY['purchase_debit'::text, 'purchase_reversal'::text])) OR (payment_id IS NOT NULL)) AND ((entry_type <> 'topup_credit'::text) OR (topup_id IS NOT NULL)) AND ((entry_type <> 'admin_adjustment'::text) OR ((note IS NOT NULL) AND (created_by IS NOT NULL))))),
-    CONSTRAINT ck_ledger_sign CHECK ((((entry_type = ANY (ARRAY['refund_credit'::text, 'purchase_reversal'::text, 'topup_credit'::text])) AND (amount > (0)::numeric)) OR ((entry_type = 'purchase_debit'::text) AND (amount < (0)::numeric)) OR (entry_type = 'admin_adjustment'::text))),
+    CONSTRAINT ck_ledger_sign CHECK ((((entry_type = ANY (ARRAY['refund_credit'::text, 'purchase_reversal'::text, 'topup_credit'::text, 'currency_conversion'::text])) AND (COALESCE(amount_usd, amount) > (0)::numeric)) OR ((entry_type = 'purchase_debit'::text) AND (COALESCE(amount_usd, amount) < (0)::numeric)) OR (entry_type = 'admin_adjustment'::text))),
     CONSTRAINT wallet_ledger_amount_check CHECK ((amount <> (0)::numeric)),
-    CONSTRAINT wallet_ledger_entry_type_check CHECK ((entry_type = ANY (ARRAY['refund_credit'::text, 'purchase_debit'::text, 'purchase_reversal'::text, 'admin_adjustment'::text, 'topup_credit'::text])))
+    CONSTRAINT wallet_ledger_amount_usd_check CHECK ((amount_usd <> (0)::numeric)),
+    CONSTRAINT wallet_ledger_entry_type_check CHECK ((entry_type = ANY (ARRAY['refund_credit'::text, 'purchase_debit'::text, 'purchase_reversal'::text, 'admin_adjustment'::text, 'topup_credit'::text, 'currency_conversion'::text])))
 );
 
 
@@ -1865,7 +1899,9 @@ CREATE TABLE public.wallets (
     balance numeric(14,2) DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT wallets_balance_check CHECK ((balance >= (0)::numeric))
+    balance_usd numeric(14,2) DEFAULT 0 NOT NULL,
+    CONSTRAINT wallets_balance_check CHECK ((balance >= (0)::numeric)),
+    CONSTRAINT wallets_balance_usd_check CHECK ((balance_usd >= (0)::numeric))
 );
 
 
@@ -3216,6 +3252,13 @@ CREATE UNIQUE INDEX uq_jobs_dedup ON public.jobs USING btree (dedup_key) WHERE (
 
 
 --
+-- Name: uq_ledger_one_conversion_per_wallet; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_ledger_one_conversion_per_wallet ON public.wallet_ledger USING btree (user_id) WHERE (entry_type = 'currency_conversion'::text);
+
+
+--
 -- Name: uq_ledger_one_credit_per_refund; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3612,6 +3655,13 @@ CREATE TRIGGER trg_wallet_ledger_append_only BEFORE DELETE OR UPDATE ON public.w
 --
 
 CREATE TRIGGER trg_wallet_ledger_apply BEFORE INSERT ON public.wallet_ledger FOR EACH ROW EXECUTE FUNCTION public.wallet_apply_entry();
+
+
+--
+-- Name: wallet_ledger trg_wallet_ledger_block_conversion; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_wallet_ledger_block_conversion BEFORE INSERT ON public.wallet_ledger FOR EACH ROW WHEN ((new.entry_type = 'currency_conversion'::text)) EXECUTE FUNCTION public.wallet_block_conversion();
 
 
 --
@@ -4398,6 +4448,9 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0046'),
     ('0047'),
     ('0048'),
+    ('0049'),
     ('0050'),
     ('0051'),
-    ('0052');
+    ('0052'),
+    ('0053'),
+    ('0054');

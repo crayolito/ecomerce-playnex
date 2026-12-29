@@ -1,5 +1,6 @@
 "use client";
 
+import { formatRefundAmount } from "@/lib/currency/wallet-money";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
 import { toast } from "@/components/toast";
@@ -262,7 +263,7 @@ function RefundSection({
                 <th scope="col" className="px-3 py-2 font-medium">Pedido</th>
                 <th scope="col" className="px-3 py-2 font-medium">Cliente</th>
                 <th scope="col" className="px-3 py-2 font-medium">Ítem</th>
-                <th scope="col" className="px-3 py-2 font-medium">Monto (BOB)</th>
+                <th scope="col" className="px-3 py-2 font-medium">Monto</th>
                 <th scope="col" className="px-3 py-2 font-medium">Destino provisional</th>
                 <th scope="col" className="px-3 py-2 font-medium">Solicitado</th>
                 <th scope="col" className="px-3 py-2 font-medium">Acciones</th>
@@ -284,7 +285,7 @@ function RefundSection({
                       <span className="mt-1 inline-flex rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">Ítem ya entregado</span>
                     ) : null}
                   </td>
-                  <td className="px-3 py-2.5 tabular-nums text-text">{row.amountBob}</td>
+                  <td className="px-3 py-2.5 tabular-nums text-text">{formatRefundAmount(row.amountUsd, row.amountBob)}</td>
                   <td className="px-3 py-2.5 text-text">{row.destination === "wallet" ? "Saldo" : "Devolución"}</td>
                   <td className="px-3 py-2.5 tabular-nums text-muted">{formatOrderDay(row.requestedAt)}</td>
                   <td className="px-3 py-2.5">

@@ -155,7 +155,7 @@ async function cleanup(c: Pool, provider: string): Promise<void> {
   await c.query(`DELETE FROM provider_accounts WHERE provider = $1`, [provider]);
 }
 
-test("AC-CAT-3/4: import válido nace oculto, con costo del espejo, 4 slots derived y input_schema", { skip: !hasDb }, async () => {
+test("AC-CAT-3/4: import válido nace oculto, con costo del espejo, base atada al costo y input_schema", { skip: !hasDb }, async () => {
   const provider = newProvider();
   const c = await db();
   try {
@@ -216,15 +216,10 @@ test("AC-CAT-3/4: import válido nace oculto, con costo del espejo, 4 slots deri
       cost_amount: string;
       cost_currency: string;
       input_schema: Array<{ key: string; required: boolean }>;
-      price_client_bob_mode: string;
-      price_client_usd_mode: string;
-      price_reseller_bob_mode: string;
-      price_reseller_usd_mode: string;
-      price_client_usd_margin_pct: string;
+      price_base_mode: string;
     }>(
       `SELECT provider_variant_id, fulfillment_type, is_enabled, cost_amount, cost_currency,
-              input_schema, price_client_bob_mode, price_client_usd_mode,
-              price_reseller_bob_mode, price_reseller_usd_mode, price_client_usd_margin_pct
+              input_schema, price_base_mode
          FROM product_variants WHERE id = $1`,
       [variantId],
     );
@@ -248,14 +243,7 @@ test("AC-CAT-3/4: import válido nace oculto, con costo del espejo, 4 slots deri
       row.input_schema.map((field) => field.key),
       buildInputSchemaFromProviderFields({ player_id: { required: true } }).map((field) => field.key),
     );
-    for (const mode of [
-      row.price_client_bob_mode,
-      row.price_client_usd_mode,
-      row.price_reseller_bob_mode,
-      row.price_reseller_usd_mode,
-    ]) {
-      assert.equal(mode, "derived");
-    }
+    assert.equal(row.price_base_mode, "derived");
   } finally {
     await cleanup(c, provider);
   }

@@ -470,7 +470,7 @@ test("T5: billetera muestra Recargar saldo/pendiente y mapea topup_credit → Re
   assert.match(page, /<WalletTopupPanel/);
   assert.match(page, /getOpenWalletTopupForUser\(pool, session\.userId\)/);
   assert.match(page, /openTopup=\{/);
-  assert.match(page, /formatBobAmount\(wallet\.balance\)/);
+  assert.match(page, /formatWalletAmount\(wallet\.balanceUsd, view\)/);
   assert.match(page, /walletEntryTypeLabel\(entry\.type\)/);
   assert.equal(page.includes("<input"), false);
   assert.equal(page.includes("denominationsCentavos"), false);
@@ -478,12 +478,12 @@ test("T5: billetera muestra Recargar saldo/pendiente y mapea topup_credit → Re
   const panel = read("src/app/(cuenta)/cuenta/billetera/wallet-topup-panel.tsx");
   assert.match(panel, /"use client"/);
   assert.match(panel, /Recargar saldo/);
-  assert.match(panel, /TOPUP_QUICK_AMOUNTS/);
+  assert.match(panel, /topupFormCopy\(view\)/);
   assert.match(panel, /role="group"/);
   assert.match(panel, /aria-pressed/);
-  assert.match(panel, /"Monto en Bs"/);
+  assert.match(panel, /label=\{copy\.label\}/);
   assert.match(panel, /inputMode="decimal"/);
-  assert.match(panel, /validateTopupAmountBob/);
+  assert.match(panel, /checkTopupInput\(amount, view\)/);
   assert.match(panel, /useActionState/);
   assert.match(panel, /startWalletTopupAction/);
   assert.match(panel, /resumeWalletTopupAction/);
@@ -491,7 +491,7 @@ test("T5: billetera muestra Recargar saldo/pendiente y mapea topup_credit → Re
   assert.match(panel, /Ver estado/);
   assert.match(panel, /Recarga en revisión/);
   assert.match(panel, /walletTopupActionErrorMessage/);
-  assert.match(panel, /walletTopupErrorCopy\("WALLET_TOPUP_INVALID_AMOUNT"\)/);
+  assert.match(panel, /walletTopupErrorCopy\("WALLET_TOPUP_INVALID_AMOUNT", view\)/);
   for (const forbidden of ["BINANCE_SAPI", "binance-sapi", "server-only", "process.env"]) {
     assert.equal(panel.includes(forbidden), false, `panel contiene ${forbidden}`);
   }
@@ -553,8 +553,8 @@ test("T5: pantalla de recarga — QR fijo, monto/código con copiar, contador 15
     "binanceCopyValues(",
     "copyTextToClipboard(navigator.clipboard, value)",
     "Recarga acreditada",
-    "+{formatBobAmount(topup.amountBob)}",
-    "Saldo actual: {formatBobAmount(balance)}",
+    "+{formatWalletAmount(topup.baseUsdt, view)}",
+    "Saldo actual: {formatWalletAmount(balanceUsd, view)}",
     "Ver mi billetera",
     "Seguir comprando",
     '"/cuenta/billetera"',

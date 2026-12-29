@@ -41,6 +41,8 @@ export type EmailVariables = Readonly<Record<string, string>>;
 export type OrderEmailSystemItem = {
   productTitle: string;
   variantName: string;
+  /** Admin Accounts/Codes: the UI omits the variant. */
+  hideVariant?: boolean;
   quantity: number;
   lineTotal: string;
   /** Etiqueta ya traducida por `itemStatusLabel`. */

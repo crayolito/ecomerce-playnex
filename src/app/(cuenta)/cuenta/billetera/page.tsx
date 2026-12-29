@@ -3,10 +3,16 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getPool } from "@/lib/db/pool";
 import { loadAccountWallet } from "@/lib/account/queries/account-wallet";
+import { Badge } from "@/components/ui/badge";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { Panel } from "@/components/ui/surface";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatBobAmount } from "@/features/cuenta/lib/format-bob";
+import {
+  formatWalletAmount,
+  formatWalletEntry,
+  WALLET_RATE_MISSING_NOTICE,
+} from "@/lib/currency/wallet-money";
+import { loadWalletView } from "@/features/cuenta/lib/wallet-view";
 import { walletEntryTypeLabel } from "@/features/cuenta/lib/wallet-topup-presentation";
 import { getCuentaSession } from "@/features/cuenta/lib/current-session";
 import { getOpenWalletTopupForUser } from "@/features/payments/lib/wallet-topup";
@@ -20,7 +26,7 @@ type BilleteraPageProps = {
 
 /**
  * `/cuenta/billetera`: saldo, recarga Binance (solo sesión) y movimientos.
- * `balance` es string formateado en servidor. El token de una recarga abierta
+ * `balanceUsd` es string formateado en servidor. El token de una recarga abierta
  * no se persiste: la tarjeta pendiente lo reemite con el refresh del servidor.
  */
 export default function CuentaBilleteraPage({ searchParams }: BilleteraPageProps) {
@@ -37,9 +43,10 @@ async function BilleteraBody({ searchParams }: BilleteraPageProps) {
   if (!session) redirect("/login?next=/cuenta/billetera");
 
   const pool = getPool();
-  const [wallet, openTopup] = await Promise.all([
+  const [wallet, openTopup, view] = await Promise.all([
     loadAccountWallet(pool, session.userId, params.cursor),
     getOpenWalletTopupForUser(pool, session.userId),
+    loadWalletView(pool),
   ]);
 
   return (
@@ -58,13 +65,21 @@ async function BilleteraBody({ searchParams }: BilleteraPageProps) {
           data-testid="wallet-balance"
           className="mt-2 text-display font-bold tabular-nums leading-none tracking-tight text-text"
         >
-          {formatBobAmount(wallet.balance)}
+          {formatWalletAmount(wallet.balanceUsd, view)}
         </p>
+        {view.rateMissing ? (
+          <p role="status" className="mt-3 text-sm text-muted">
+            {WALLET_RATE_MISSING_NOTICE}
+          </p>
+        ) : null}
       </Panel>
 
       <WalletTopupPanel
+        view={view}
         openTopup={
-          openTopup ? { amountBob: openTopup.amountBob, status: openTopup.status } : null
+          openTopup
+            ? { amountBob: openTopup.amountBob, baseUsdt: openTopup.baseUsdt, status: openTopup.status }
+            : null
         }
       />
 
@@ -91,31 +106,37 @@ async function BilleteraBody({ searchParams }: BilleteraPageProps) {
           </div>
         ) : (
           <ul className="flex flex-col gap-2">
-            {wallet.ledger.map((entry) => (
-              <li
-                key={entry.id}
-                data-testid="wallet-ledger-entry"
-                className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-white/10 bg-surface px-4 py-3"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-text">
-                    {walletEntryTypeLabel(entry.type)}
-                  </p>
-                  <p className="text-xs text-muted">
-                    {new Date(entry.createdAt).toLocaleDateString("es-BO")}
-                    {entry.ref ? ` · ${entry.ref}` : ""}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-semibold tabular-nums text-text">
-                    {formatBobAmount(entry.amount)}
-                  </p>
-                  <p className="text-xs tabular-nums text-muted">
-                    Saldo: {formatBobAmount(entry.balanceAfter)}
-                  </p>
-                </div>
-              </li>
-            ))}
+            {wallet.ledger.map((entry) => {
+              const money = formatWalletEntry(entry, view);
+              return (
+                <li
+                  key={entry.id}
+                  data-testid="wallet-ledger-entry"
+                  className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-white/10 bg-surface px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-text">
+                      {walletEntryTypeLabel(entry.type)}
+                      {money.historical ? (
+                        <Badge className="ml-2">Histórico</Badge>
+                      ) : null}
+                    </p>
+                    <p className="text-xs text-muted">
+                      {new Date(entry.createdAt).toLocaleDateString("es-BO")}
+                      {entry.ref ? ` · ${entry.ref}` : ""}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-semibold tabular-nums text-text">
+                      {money.amount}
+                    </p>
+                    <p className="text-xs tabular-nums text-muted">
+                      Saldo: {money.balanceAfter}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
         {wallet.nextCursor ? (

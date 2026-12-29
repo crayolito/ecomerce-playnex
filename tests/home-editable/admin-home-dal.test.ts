@@ -55,8 +55,8 @@ async function setup() {
   const variant = await pool.query<{ id: string }>(
     `INSERT INTO product_variants
        (product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
-        price_client_usd_mode, price_client_usd_amount)
-     VALUES ($1, 'v1', 'own_stock', 'fixed', 10, true, 'manual', 10)
+        price_client_usd_mode, price_client_usd_amount, price_base_usd)
+     VALUES ($1, 'v1', 'own_stock', 'fixed', 10, true, 'manual', 10, 10)
      RETURNING id`,
     [activeProduct.rows[0].id],
   );

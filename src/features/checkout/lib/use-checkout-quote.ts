@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { CreateOrderLineInput } from "@/features/cart-view/lib/cart-state";
+import { GEO_COUNTRY_CHANGED_EVENT } from "../../../lib/currency/geo-cookie";
 import type { QuoteResult } from "./contract";
 
 /**
@@ -113,6 +114,12 @@ export function useCheckoutQuote(
 
     return () => controller.abort();
   }, [body, revision]);
+
+  useEffect(() => {
+    const requote = () => setRevision((current) => current + 1);
+    window.addEventListener(GEO_COUNTRY_CHANGED_EVENT, requote);
+    return () => window.removeEventListener(GEO_COUNTRY_CHANGED_EVENT, requote);
+  }, []);
 
   const matches =
     result !== null && result.body === body && result.revision === revision;

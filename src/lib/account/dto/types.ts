@@ -3,13 +3,14 @@
  * completos: solo los campos que la UI necesita. Los `numeric` viajan como
  * string (nunca float en el cliente).
  */
+import type { WalletEntryMoney } from "../../currency/wallet-money";
 
 export type AccountSummaryDTO = {
   fullName: string | null;
   email: string;
   emailVerified: boolean;
-  /** Saldo BOB como string (`numeric(14,2)`), `"0.00"` si no hay wallet. */
-  balance: string;
+  /** Saldo USD como string (`numeric(14,2)`), `"0.00"` si no hay wallet. */
+  balanceUsd: string;
   ordersCount: number;
 };
 
@@ -32,6 +33,8 @@ export type AccountOrderItemDTO = {
   id: string;
   productTitle: string;
   variantName: string;
+  /** Admin Accounts/Codes: the UI omits the variant. */
+  hideVariant?: boolean;
   quantity: number;
   fulfillmentStatus: string;
   /** Tipo legible del producto/entrega para mostrar al comprador. */
@@ -69,19 +72,20 @@ export type AccountOrdersDTO = {
   nextCursor: string | null;
 };
 
+/**
+ * Signed amounts: the panel tells credits from debits without recomputing.
+ * `historical` entries are the BOB movements recorded before the USD conversion.
+ */
 export type WalletLedgerEntryDTO = {
   id: string;
   /** `wallet_ledger.entry_type` (allowlist de la DB, no un enum inventado). */
   type: string;
-  /** Con signo: el panel distingue abono/cargo sin recalcular. */
-  amount: string;
-  balanceAfter: string;
   createdAt: string;
   ref: string | null;
-};
+} & WalletEntryMoney;
 
 export type WalletDTO = {
-  balance: string;
+  balanceUsd: string;
   ledger: WalletLedgerEntryDTO[];
   nextCursor: string | null;
 };
@@ -101,6 +105,8 @@ export type AccountGiftcardDTO = {
   orderItemId: string;
   productTitle: string;
   variantName: string;
+  /** Admin Accounts/Codes: the UI omits the variant. */
+  hideVariant?: boolean;
   quantity: number;
   /** ISO-8601. */
   deliveredAt: string;

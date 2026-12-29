@@ -66,8 +66,7 @@ async function seedVariant(
   const variant = await pool.query<{ id: string }>(
     `INSERT INTO product_variants (
        product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
-       price_client_usd_mode, price_client_usd_amount
-     ) VALUES ($1, 'Variante 1', 'manual_chat', 'fixed', 10.00, $2, 'manual', $3::numeric)
+       price_client_usd_mode, price_client_usd_amount, price_base_usd) VALUES ($1, 'Variante 1', 'manual_chat', 'fixed', 10.00, $2, 'manual', $3::numeric, $3::numeric)
      RETURNING id`,
     [productId, !opts.disabled, opts.usdAmount ?? "12.50"],
   );
@@ -263,7 +262,7 @@ test("precio display es actual no snapshot", { skip: !hasDb }, async () => {
   assert.equal((await first.json()).data.lines[0].display.unitPriceAmount, "12.50");
 
   await getPool().query(
-    `UPDATE product_variants SET price_client_usd_amount = 15.75 WHERE id = $1`,
+    `UPDATE product_variants SET price_base_usd = 15.75 WHERE id = $1`,
     [variantId],
   );
   const second = await GET(request(token), context(token));

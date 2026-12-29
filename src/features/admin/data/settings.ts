@@ -15,7 +15,6 @@ export type ConfigOverview = {
   /** Monedas cobrables ahora (riel habilitado + bloqueo de release). */
   sellableCurrencies: StoreCurrency[];
   priceRoundingStep: string;
-  resellerDiscountPct: string;
   minMarginPct: string;
   manualFulfillmentAlertMinutes: number;
   reservationTtlMinutes: number;
@@ -32,7 +31,6 @@ type SettingsRow = {
   support_whatsapp: string | null;
   default_currency: StoreCurrency;
   price_rounding_step: string;
-  reseller_discount_pct: string;
   min_margin_pct: string;
   manual_fulfillment_alert_minutes: number;
   reservation_ttl_minutes: number;
@@ -46,7 +44,6 @@ const SETTINGS_SELECT = `SELECT low_stock_threshold,
        support_whatsapp,
        default_currency,
        price_rounding_step::text AS price_rounding_step,
-       reseller_discount_pct::text AS reseller_discount_pct,
        min_margin_pct::text AS min_margin_pct,
        manual_fulfillment_alert_minutes,
        reservation_ttl_minutes,
@@ -77,7 +74,6 @@ export async function readConfigOverview(
     defaultCurrency: row.default_currency,
     sellableCurrencies: currency.sellable,
     priceRoundingStep: row.price_rounding_step,
-    resellerDiscountPct: row.reseller_discount_pct,
     minMarginPct: row.min_margin_pct,
     manualFulfillmentAlertMinutes: row.manual_fulfillment_alert_minutes,
     reservationTtlMinutes: row.reservation_ttl_minutes,

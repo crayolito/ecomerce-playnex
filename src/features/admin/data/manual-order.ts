@@ -2,6 +2,7 @@ import "server-only";
 import type { PoolClient } from "pg";
 import { VARIANT_UNAVAILABLE } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
+import type { PriceRegion } from "../../../lib/currency/region-pricing";
 import { insertAudit } from "../../../lib/audit/insert-audit";
 
 export type ManualOrderLineInput = {
@@ -73,6 +74,7 @@ export type CreateManualOrderRowInput = {
   subtotal: string;
   total: string;
   priceAudience: "client" | "reseller";
+  priceRegion: PriceRegion;
   fxRateToBob: string;
   status: "pending_payment" | "paid";
   paidAt: string | null;
@@ -119,11 +121,11 @@ export async function insertManualOrder(
     `INSERT INTO orders (
        user_id, guest_email, buyer_type, access_token_hash, status,
        currency, subtotal, discount_total, total, expires_at, created_ip,
-       price_audience, fx_rate_to_bob, origin, created_by_admin_id, paid_at
+       price_audience, fx_rate_to_bob, origin, created_by_admin_id, paid_at, price_region
      ) VALUES (
        $1, $2, $3, NULL, $4,
        $5, $6::numeric, 0, $6::numeric, $11::timestamptz, NULL,
-       $7, $8::numeric, 'admin', $9::uuid, $10::timestamptz
+       $7, $8::numeric, 'admin', $9::uuid, $10::timestamptz, $12
      )
      RETURNING id::text AS id, public_code`,
     [
@@ -138,6 +140,7 @@ export async function insertManualOrder(
       input.adminId,
       input.paidAt,
       input.expiresAt,
+      input.priceRegion,
     ],
   );
   const created = order.rows[0];
@@ -188,6 +191,7 @@ export async function insertManualOrder(
       public_code: created.public_code,
       origin: "admin",
       buyer_type: input.buyerType,
+      price_region: input.priceRegion,
       status: input.status,
       currency: input.currency,
       total: input.total,

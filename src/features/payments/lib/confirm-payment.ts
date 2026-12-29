@@ -15,7 +15,7 @@ import {
   type LateConfirmationReason,
   type LateConfirmationSource,
 } from "./late-payment-policy";
-import { compareDecimals } from "./money";
+import { amountUsdFromOrder, compareDecimals } from "./money";
 
 function isWalletOrderCurrency(value: string): value is "BOB" | "USD" {
   return value === "BOB" || value === "USD";
@@ -92,10 +92,12 @@ export async function confirmPayment(
     status: string;
     currency: string;
     total: string;
+    fx_rate_to_bob: string;
     user_id: string | null;
     expires_at: Date | null;
   }>(
-    `SELECT id, status, currency, total::text AS total, user_id, expires_at
+    `SELECT id, status, currency, total::text AS total,
+            fx_rate_to_bob::text AS fx_rate_to_bob, user_id, expires_at
      FROM orders
      WHERE id = $1
      FOR UPDATE`,
@@ -169,28 +171,33 @@ export async function confirmPayment(
     }
     if (!order.user_id) throw new BusinessError(FORBIDDEN);
     await ensureWallet(db, order.user_id);
-    const walletRes = await db.query<{ balance: string }>(
-      `SELECT balance::text AS balance
+    const walletRes = await db.query<{ balance_usd: string }>(
+      `SELECT balance_usd::text AS balance_usd
        FROM wallets
        WHERE user_id = $1
        FOR UPDATE`,
       [order.user_id],
     );
-    const balance = walletRes.rows[0]?.balance;
+    const balance = walletRes.rows[0]?.balance_usd;
     if (balance === undefined) throw new BusinessError(INTERNAL_ERROR);
-    if (compareDecimals(balance, payment.amount_bob) < 0) {
+    const amountUsd = amountUsdFromOrder({
+      currency: order.currency,
+      total: order.total,
+      fxRateToBob: order.fx_rate_to_bob,
+    });
+    if (compareDecimals(balance, amountUsd) < 0) {
       throw new BusinessError(INSUFFICIENT_WALLET);
     }
     try {
       await db.query(
         `INSERT INTO wallet_ledger (
-           user_id, entry_type, amount, order_id, payment_id, idempotency_key
+           user_id, entry_type, amount_usd, order_id, payment_id, idempotency_key
          ) VALUES (
            $1, 'purchase_debit', $2::numeric, $3, $4, $5
          )`,
         [
           order.user_id,
-          `-${payment.amount_bob}`,
+          `-${amountUsd}`,
           order.id,
           payment.id,
           `pay:${payment.id}`,
@@ -369,7 +376,7 @@ async function recordLateConfirmation(
 
 async function ensureWallet(db: PoolClient, userId: string): Promise<void> {
   await db.query(
-    `INSERT INTO wallets (user_id, balance) VALUES ($1, 0)
+    `INSERT INTO wallets (user_id, balance_usd) VALUES ($1, 0)
      ON CONFLICT (user_id) DO NOTHING`,
     [userId],
   );

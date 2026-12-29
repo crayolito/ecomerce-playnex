@@ -15,6 +15,7 @@ import {
   resolveTestDatabaseUrl,
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
+import { revertToLegacyWallet } from "./wallet-usd-fixtures.ts";
 
 const root = process.cwd();
 const migrationSql = readFileSync(
@@ -109,6 +110,8 @@ dbTest("0051: migrate:up es idempotente y crea columnas e índices", async () =>
   const pool = await testPool();
   const up = migrationSql.split("-- migrate:down")[0] ?? "";
   await withTestTransaction(pool, async (client) => {
+    // 0051 is exercised on the schema it shipped for; 0053 rejects BOB ledger rows.
+    await revertToLegacyWallet(client);
     await client.query(up);
     const column = await client.query<{ data_type: string }>(
       `SELECT data_type FROM information_schema.columns
@@ -125,6 +128,8 @@ dbTest("0051: migrate:up es idempotente y crea columnas e índices", async () =>
 dbTest("0051: una sola recarga abierta por usuario; cerradas no bloquean", async () => {
   const pool = await testPool();
   await withTestTransaction(pool, async (client) => {
+    // 0051 is exercised on the schema it shipped for; 0053 rejects BOB ledger rows.
+    await revertToLegacyWallet(client);
     const userId = await seedUser(client);
     await seedTopup(client, userId, { status: "created" });
     await client.query("SAVEPOINT sp_open");
@@ -139,6 +144,8 @@ dbTest("0051: una sola recarga abierta por usuario; cerradas no bloquean", async
 dbTest("0051: una recarga en review bloquea otra abierta y exige motivo", async () => {
   const pool = await testPool();
   await withTestTransaction(pool, async (client) => {
+    // 0051 is exercised on the schema it shipped for; 0053 rejects BOB ledger rows.
+    await revertToLegacyWallet(client);
     const userId = await seedUser(client);
     await client.query("SAVEPOINT sp_reason");
     await assert.rejects(
@@ -160,6 +167,8 @@ dbTest("0051: una recarga en review bloquea otra abierta y exige motivo", async 
 dbTest("0051: note_code valida formato y status/confirmed/rejected tienen sus guardas", async () => {
   const pool = await testPool();
   await withTestTransaction(pool, async (client) => {
+    // 0051 is exercised on the schema it shipped for; 0053 rejects BOB ledger rows.
+    await revertToLegacyWallet(client);
     const userId = await seedUser(client);
     const reject = async (overrides: Record<string, unknown>, re: RegExp) => {
       await client.query("SAVEPOINT sp_bad");
@@ -187,6 +196,8 @@ dbTest("0051: note_code valida formato y status/confirmed/rejected tienen sus gu
 dbTest("0051: token_hash único, provider_ref único entre no nulos y reutilizable null", async () => {
   const pool = await testPool();
   await withTestTransaction(pool, async (client) => {
+    // 0051 is exercised on the schema it shipped for; 0053 rejects BOB ledger rows.
+    await revertToLegacyWallet(client);
     const userA = await seedUser(client);
     const userB = await seedUser(client);
     const token = `tok-${randomUUID()}`;
@@ -227,6 +238,8 @@ dbTest("0051: token_hash único, provider_ref único entre no nulos y reutilizab
 dbTest("0051: topup_credit exige topup_id, monto positivo, acredita una vez y es append-only", async () => {
   const pool = await testPool();
   await withTestTransaction(pool, async (client) => {
+    // 0051 is exercised on the schema it shipped for; 0053 rejects BOB ledger rows.
+    await revertToLegacyWallet(client);
     const userId = await seedUser(client);
     await seedWallet(client, userId, "100");
     const topup = await seedTopup(client, userId, {
@@ -291,6 +304,8 @@ dbTest("0051: el down se niega si hay recargas o créditos de recarga", async ()
   const pool = await testPool();
   const down = migrationSql.split("-- migrate:down")[1] ?? "";
   await withTestTransaction(pool, async (client) => {
+    // 0051 is exercised on the schema it shipped for; 0053 rejects BOB ledger rows.
+    await revertToLegacyWallet(client);
     const userId = await seedUser(client);
     await seedWallet(client, userId, "0");
     const topup = await seedTopup(client, userId, {
@@ -313,6 +328,8 @@ dbTest("0051: el down revierte esquema cuando no hay recargas", async () => {
   const down = migrationSql.split("-- migrate:down")[1] ?? "";
   const up = migrationSql.split("-- migrate:down")[0] ?? "";
   await withTestTransaction(pool, async (client) => {
+    // 0051 is exercised on the schema it shipped for; 0053 rejects BOB ledger rows.
+    await revertToLegacyWallet(client);
     await client.query(down);
     const column = await client.query(
       `SELECT 1 FROM information_schema.columns

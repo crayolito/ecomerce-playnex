@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidMarkupPct } from "../../../lib/currency/region-pricing";
 import { VARIANT_POLICY_VIOLATION } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import { PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "../../../lib/html/constants";
@@ -43,34 +44,44 @@ const categoryImageUrl = z
   .nullable()
   .optional();
 
-// numeric(14,2) monto de venta; numeric(8,4) margen %; numeric(14,4) costo; numeric(14,6) tasa.
+// numeric(14,2) monto de venta; numeric(14,4) costo; numeric(14,6) tasa.
 const amount = z.string().regex(/^\d{1,12}(\.\d{1,2})?$/);
-const marginPct = z.string().regex(/^\d{1,4}(\.\d{1,4})?$/);
 const costAmount = z.string().regex(/^\d{1,10}(\.\d{1,4})?$/);
 const fxRate = z.string().regex(/^\d{1,8}(\.\d{1,6})?$/);
 const roundingStep = z.string().regex(/^\d{1,4}(\.\d{1,2})?$/);
 
 const isPositive = (value: string): boolean => Number(value) > 0;
 
-/**
- * Un slot es manual (monto) o derivado (margen). Derivado NO acepta `amount`: el importe calculado
- * nunca se persiste (spec §2); el resolver lo calcula al leer.
- */
-/** Manual exige monto > 0; derivado exige margen 0..1000 (AC-PRECIOS-1). */
-export const slotSchema = z.discriminatedUnion("mode", [
-  z.strictObject({ mode: z.literal("manual"), amount: amount.refine(isPositive, "monto > 0") }),
-  z.strictObject({
-    mode: z.literal("derived"),
-    marginPct: marginPct.refine((v) => Number(v) <= 1000, "margen 0..1000"),
-  }),
-]);
-export type SlotInput = z.infer<typeof slotSchema>;
+// Markup over the USD base. Empty, null or omitted means 0.
+const markupPct = z
+  .string()
+  .refine((v) => v === "" || isValidMarkupPct(v), "recargo 0..1000")
+  .nullable()
+  .optional();
 
-/** S2: los slots de precio se editan solo en USD; BOB es vista calculada. */
-export const slotsSchema = z.strictObject({
-  clientUsd: slotSchema.optional(),
-  resellerUsd: slotSchema.optional(),
+export const markupsSchema = z.strictObject({
+  boliviaClient: markupPct,
+  boliviaReseller: markupPct,
+  foreignClient: markupPct,
+  foreignReseller: markupPct,
 });
+
+/** Fixed base. A pricing write replaces the base and all four markups. */
+export const fixedPricingSchema = z.strictObject({
+  baseMode: z.literal("manual").optional(),
+  baseUsd: amount.refine(isPositive, "monto > 0"),
+  markups: markupsSchema.optional(),
+});
+export type FixedPricingInput = z.infer<typeof fixedPricingSchema>;
+
+/** Base tied to the cost: no amount is accepted or stored. */
+const costTiedPricingSchema = z.strictObject({
+  baseMode: z.literal("derived"),
+  markups: markupsSchema.optional(),
+});
+
+export const pricingSchema = z.union([fixedPricingSchema, costTiedPricingSchema]);
+export type PricingInput = z.infer<typeof pricingSchema>;
 
 // ---- A1 categorías ----------------------------------------------------------
 
@@ -142,10 +153,17 @@ export type ManualFulfillmentType = z.infer<typeof manualFulfillmentTypeSchema>;
 
 const productCategoryIds = z.array(uuid).max(50);
 
+const fulfillment = z.enum(["own_stock", "manual_chat"]);
+
+/**
+ * Variante única de `account_pool`/`code_pool`. El modo de entrega se elige solo acá (omitido =
+ * `manual_chat`) y queda fijo: los esquemas de edición no lo admiten. Sin `stockQuantity`:
+ * manual nace ilimitado e inmediata cuenta las unidades cargadas.
+ */
 const initialVariantSchema = z
   .strictObject({
-    stockQuantity: z.number().int().min(0),
-    slots: slotsSchema.optional(),
+    fulfillmentType: fulfillment.optional(),
+    pricing: fixedPricingSchema,
     costAmount: costAmount.nullable().optional(),
     costCurrency: z.literal("USD").nullable().optional(),
   })
@@ -253,7 +271,6 @@ export const selectProductProviderImageSchema = z.strictObject({
 
 // ---- A3 variantes -----------------------------------------------------------
 
-const fulfillment = z.enum(["own_stock", "manual_chat"]);
 const costCurrency = z.literal("USD");
 /** Stock numérico de entrega manual; NULL = sin tope. Entero ≥ 0. */
 const stockQuantity = z.number().int().min(0).nullable();
@@ -263,7 +280,7 @@ const variantBase = {
   fulfillmentType: fulfillment,
   isEnabled: z.boolean(),
   position,
-  slots: slotsSchema,
+  pricing: pricingSchema,
   // `unknown` + chequeo aparte: un input_schema roto debe salir como INPUT_SCHEMA_INVALID, no VALIDATION_FAILED.
   inputSchema: z.unknown(),
   costAmount: costAmount.nullable(),
@@ -278,7 +295,7 @@ export const variantCreateSchema = z
     fulfillmentType: variantBase.fulfillmentType.optional(),
     isEnabled: variantBase.isEnabled.optional(),
     position: variantBase.position.optional(),
-    slots: variantBase.slots.optional(),
+    pricing: fixedPricingSchema,
     inputSchema: variantBase.inputSchema.optional(),
     costAmount: variantBase.costAmount.optional(),
     costCurrency: variantBase.costCurrency.optional(),
@@ -303,7 +320,7 @@ export const variantUpdateSchema = z
     name: variantBase.name.optional(),
     isEnabled: variantBase.isEnabled.optional(),
     position: variantBase.position.optional(),
-    slots: variantBase.slots.optional(),
+    pricing: variantBase.pricing.optional(),
     inputSchema: variantBase.inputSchema.optional(),
     costAmount: variantBase.costAmount.optional(),
     costCurrency: variantBase.costCurrency.optional(),
@@ -348,7 +365,6 @@ export function assertVariantPolicy(raw: unknown): void {
 
 // Perillas de precio/reserva (AC-PRECIOS-2). Allowlist estricta: cualquier otra key es error.
 const pctUpTo1000 = z.string().regex(/^\d{1,4}(\.\d{1,2})?$/).refine((v) => Number(v) <= 1000, "0..1000");
-const discountPct = z.string().regex(/^\d{1,2}(\.\d{1,2})?$/).refine((v) => Number(v) < 100, "0..<100");
 const ttlMinutes = z.number().int().min(1).max(1440);
 
 export const settingsUpdateSchema = z
@@ -356,7 +372,6 @@ export const settingsUpdateSchema = z
     priceRoundingStep: roundingStep.refine(isPositive).optional(),
     minMarginPct: pctUpTo1000.optional(),
     defaultCommissionPct: pctUpTo1000.optional(),
-    resellerDiscountPct: discountPct.optional(),
     reservationTtlMinutes: ttlMinutes.optional(),
   })
   .refine((v) => Object.values(v).some((value) => value !== undefined), {

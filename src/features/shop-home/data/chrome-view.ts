@@ -192,7 +192,8 @@ export async function resolveShopChromeData(
       label: input.currencyState.effective ?? input.currencyState.adminDefault,
       sellable: [...input.currencyState.sellable],
     },
-    walletBalanceCentavos: input.walletBalanceCentavos,
+    walletBalanceUsd: input.walletBalanceUsd,
+    walletFxRate: input.walletFxRate ?? null,
     currentYear,
     warnings,
   };

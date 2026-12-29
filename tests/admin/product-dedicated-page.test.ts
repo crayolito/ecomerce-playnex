@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { SLOT_KEYS, providerImageCoverLabel } from "../../src/features/admin/lib/admin-product-draft.ts";
+import { PRICING_FIELDS, providerImageCoverLabel } from "../../src/features/admin/lib/admin-product-draft.ts";
 
 const LIST_PAGE = "src/app/(admin)/admin/productos/page.tsx";
 const NEW_PAGE = "src/app/(admin)/admin/productos/nuevo/page.tsx";
@@ -15,6 +15,7 @@ const TABLE = readFileSync("src/features/admin/components/admin-product-table.ts
 const EDITOR = readFileSync("src/features/admin/components/admin-product-drawer.tsx", "utf8");
 const EDITOR_VIEW = readFileSync("src/features/admin/components/admin-product-editor-view.tsx", "utf8");
 const VARIANTS = readFileSync("src/features/admin/components/admin-product-variants.tsx", "utf8");
+const PRICING = readFileSync("src/features/admin/components/admin-pricing-fields.tsx", "utf8");
 const LINK_PANEL = readFileSync("src/features/vemper/components/provider-link-panel.tsx", "utf8");
 const PROVIDER_LINK = readFileSync("src/features/vemper/data/provider-link.ts", "utf8");
 
@@ -65,15 +66,13 @@ test("S8: el listado enlaza a las páginas dedicadas y preserva filtros/búsqued
   assert.match(listPage, /filters=\{\{ q, status, category \}\}/);
 });
 
-test("S10: los slots de precio se rotulan por audiencia en base USD (BOB es vista calculada)", () => {
-  const labels = SLOT_KEYS.map((slot) => slot.label);
-  assert.deepEqual(labels, ["Cliente (USD)", "Revendedor (USD)"]);
-  assert.match(VARIANTS, /SLOT_KEYS/);
-  for (const label of labels) {
-    assert.equal(LINK_PANEL.includes(label), false, `el panel de proveedor no usa el slot nuevo: ${label}`);
-  }
-  assert.match(LINK_PANEL, /clientUsd|resellerUsd/);
-  assert.match(VARIANTS, /Precios por audiencia/);
+test("S10: los precios se rotulan por región y audiencia (BOB es vista calculada)", () => {
+  const labels = PRICING_FIELDS.map((field) => field.label);
+  assert.deepEqual(labels, ["Bolivia — Cliente", "Bolivia — Revendedor", "Extranjero — Cliente", "Extranjero — Revendedor"]);
+  assert.match(VARIANTS, /PRICING_FIELDS/);
+  assert.match(VARIANTS, /<AdminPricingFields/);
+  assert.match(LINK_PANEL, /MARKUP_LABELS/);
+  assert.match(PRICING, /Precios por audiencia/);
 });
 
 test("S3: variantes reordenables por arrastre desde admin persisten con reorderVariantsAction", () => {

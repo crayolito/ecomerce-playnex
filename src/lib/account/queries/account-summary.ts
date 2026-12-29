@@ -6,7 +6,7 @@ type SummaryRow = {
   full_name: string | null;
   email: string;
   email_verified_at: Date | string | null;
-  balance: string;
+  balance_usd: string;
   orders_count: string;
 };
 
@@ -27,7 +27,7 @@ export async function loadAccountSummary(
     `SELECT u.full_name,
             u.email::text AS email,
             u.email_verified_at,
-            COALESCE(w.balance, 0)::text AS balance,
+            COALESCE(w.balance_usd, 0)::text AS balance_usd,
             (SELECT count(*) FROM orders o WHERE o.user_id = u.id) AS orders_count
        FROM users u
        LEFT JOIN wallets w ON w.user_id = u.id
@@ -40,7 +40,7 @@ export async function loadAccountSummary(
     fullName: row.full_name,
     email: row.email,
     emailVerified: isPresent(row.email_verified_at),
-    balance: row.balance,
+    balanceUsd: row.balance_usd,
     ordersCount: Number(row.orders_count),
   };
 }

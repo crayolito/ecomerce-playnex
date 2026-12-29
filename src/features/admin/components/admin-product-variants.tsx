@@ -23,14 +23,12 @@ import {
 } from "../actions/variant-actions";
 import type { ProductRowDTO, VariantRowDTO } from "../data/catalog-admin-ops";
 import {
-  SLOT_KEYS,
+  PRICING_FIELDS,
   buildVariantPayload,
+  editsStockQuantity,
   emptyVariantDraft,
-  formatPreviewMoney,
-  previewSlotPrice,
+  previewFinalPrice,
   variantDraftFromRow,
-  type SlotDraft,
-  type SlotKey,
   type VariantDraft,
 } from "../lib/admin-product-draft";
 import {
@@ -43,15 +41,17 @@ import {
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminImportModal, type ImportSubmitInput } from "./admin-import-modal";
 import { AdminSortIcon } from "./admin-nav-icons";
+import { AdminPricingFields } from "./admin-pricing-fields";
 import { AdminStockUnitsModal } from "./admin-stock-units-modal";
 
 function errorLine(error: { code: string; correlationId: string }): string {
   return `${error.code}: ${defaultTitleForCode(error.code)} · ref. ${error.correlationId}`;
 }
 
-function slotLabel(slot: VariantRowDTO["slots"][keyof VariantRowDTO["slots"]]): string | null {
-  if (!slot) return null;
-  return slot.mode === "manual" ? `USD ${slot.amount}` : `+${slot.marginPct}% (USD)`;
+function priceLabel(pricing: VariantRowDTO["pricing"], key: (typeof PRICING_FIELDS)[number]["key"]): string | null {
+  if (!pricing) return null;
+  const preview = previewFinalPrice({ base: pricing.baseUsd ?? "", markupPct: pricing.markups[key] });
+  return preview?.ok ? `USD ${preview.usd}` : `costo +${pricing.markups[key]}%`;
 }
 
 function draftsEqual(a: VariantDraft, b: VariantDraft): boolean {
@@ -118,8 +118,7 @@ export function AdminProductVariants({
   const isProviderEditing = editing !== null && editing !== "new" && editing.isProvider;
   const isSingleAutomatic =
     manualFulfillmentType === "account_pool" || manualFulfillmentType === "code_pool";
-  const usesStockQuantity = manualFulfillmentType === "manual_topup" || isSingleAutomatic;
-  const stockRequired = isSingleAutomatic;
+  const usesStockQuantity = editsStockQuantity(manualFulfillmentType, editing);
   const autoOpenedRef = useRef(false);
 
   useEffect(() => {
@@ -169,13 +168,18 @@ export function AdminProductVariants({
     setFieldErrors({});
     const built = buildVariantPayload(draft, {
       withStockQuantity: usesStockQuantity,
-      requireStockQuantity: stockRequired,
+      // A variant that never had a price can still be edited without setting one.
+      allowUnpriced: editing !== "new" && editing.pricing === null,
     });
     if (!built.ok) {
       setError(built.message);
       return false;
     }
     const payload = built.payload;
+    // Reenviar un tope heredado sin cambios pisaría las compras hechas mientras se editaba.
+    if (isSingleAutomatic && editing !== "new" && payload.stockQuantity === editing.stockQuantity) {
+      delete payload.stockQuantity;
+    }
 
     if (editing === "new") {
       const result = await createVariantAction({ productId, ...payload });
@@ -194,7 +198,7 @@ export function AdminProductVariants({
       id: editing.id,
       name: payload.name,
       isEnabled: payload.isEnabled,
-      ...(payload.slots ? { slots: payload.slots } : {}),
+      ...(payload.pricing ? { pricing: payload.pricing } : {}),
       ...(editing.isProvider
         ? {}
         : {
@@ -332,8 +336,18 @@ export function AdminProductVariants({
     });
   };
 
-  const setSlot = (key: SlotKey, patch: Partial<SlotDraft>) =>
-    setDraft((prev) => ({ ...prev, slots: { ...prev.slots, [key]: { ...prev.slots[key], ...patch } } }));
+  const canTieToCost =
+    editing !== null &&
+    editing !== "new" &&
+    editing.costAmount !== null &&
+    (editing.isProvider || editing.pricing?.baseMode === "derived");
+  const costTiedBaseUsd = !canTieToCost
+    ? undefined
+    : editing.costCurrency === "USD"
+      ? draft.costAmount
+      : editing.pricing?.baseMode === "derived"
+        ? editing.pricing.baseUsd
+        : null;
 
   async function handleImport(input: ImportSubmitInput) {
     const result = await importStockAction(input);
@@ -357,7 +371,7 @@ export function AdminProductVariants({
           </h3>
           <p className="text-xs leading-relaxed text-muted">
             {isSingleAutomatic
-              ? "Variante única «Estándar»: editá precio y stock obligatorio. No se crean, eliminan ni reordenan variantes."
+              ? "Variante única «Estándar»: el modo de entrega es fijo. No se crean, eliminan ni reordenan variantes."
               : "Costo en USD, precios por mercado/audiencia, stock y estado. El tipo de entrega lo define el producto."}
           </p>
         </div>
@@ -432,7 +446,9 @@ export function AdminProductVariants({
                             ? "Entrega manual"
                             : variant.isProvider
                               ? "Proveedor"
-                              : "Stock propio"}
+                              : isSingleAutomatic
+                                ? "Entrega inmediata"
+                                : "Stock propio"}
                         </span>
                         <span className="inline-flex items-center gap-1.5">
                           <span
@@ -444,6 +460,13 @@ export function AdminProductVariants({
                         <span className="tabular-nums">
                           Stock: <span className="font-medium text-text">{stockLabel(variant)}</span>
                         </span>
+                        {variant.reservedUnits !== undefined && variant.deliveredUnits !== undefined ? (
+                          <span className="tabular-nums" data-testid="admin-variant-unit-counts">
+                            Reservadas: <span className="font-medium text-text">{variant.reservedUnits}</span>
+                            {" · "}
+                            Entregadas: <span className="font-medium text-text">{variant.deliveredUnits}</span>
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                   </div>
@@ -476,11 +499,11 @@ export function AdminProductVariants({
                     ) : null}
                   </div>
                 </div>
-                {!isSingleAutomatic && variant.fulfillmentType === "own_stock" ? (
+                {variant.fulfillmentType === "own_stock" ? (
                   <div className="flex flex-wrap gap-2 border-t border-surface pt-2.5">
                     <button
                       type="button"
-                      className={ADMIN_SECONDARY_CTA_CLASS}
+                      className={isSingleAutomatic ? ADMIN_CTA_CLASS : ADMIN_SECONDARY_CTA_CLASS}
                       onClick={() =>
                         setImportFor({
                           variantId: variant.id,
@@ -488,7 +511,7 @@ export function AdminProductVariants({
                         })
                       }
                     >
-                      Importar stock
+                      {isSingleAutomatic ? "Cargar stock" : "Importar stock"}
                     </button>
                     <button
                       type="button"
@@ -506,8 +529,8 @@ export function AdminProductVariants({
                   </div>
                 ) : null}
                 <ul className="flex flex-wrap gap-1.5 text-xs">
-                  {SLOT_KEYS.map(({ key, label }) => {
-                    const value = slotLabel(variant.slots[key]);
+                  {PRICING_FIELDS.map(({ key, label }) => {
+                    const value = priceLabel(variant.pricing, key);
                     return value ? (
                       <li key={key} className="rounded-full bg-bg px-2.5 py-1 text-muted">
                         {label}: <span className="font-medium tabular-nums text-text">{value}</span>
@@ -515,8 +538,14 @@ export function AdminProductVariants({
                     ) : null;
                   })}
                 </ul>
-                {variant.isEnabled && !variant.slots.clientUsd ? (
-                  <p className="text-xs text-warning">No se podrá cotizar hasta definir un precio de cliente.</p>
+                {isSingleAutomatic && variant.availableUnits === 0 ? (
+                  <p className="text-xs text-warning">Sin unidades disponibles: figura agotado en la tienda.</p>
+                ) : null}
+                {isSingleAutomatic && variant.fulfillmentType === "own_stock" && !variant.isEnabled ? (
+                  <p className="text-xs text-muted">Habilitá la variante para que se pueda comprar.</p>
+                ) : null}
+                {variant.isEnabled && !variant.pricing ? (
+                  <p className="text-xs text-warning">No se podrá cotizar hasta definir un precio base.</p>
                 ) : null}
               </li>
             );
@@ -541,8 +570,8 @@ export function AdminProductVariants({
                 : isProviderEditing
                   ? "Podés ajustar nombre, precios y estado. Costo y stock se sincronizan del proveedor."
                   : isSingleAutomatic
-                    ? "Variante única automática: ajustá precio y stock obligatorio (entero ≥ 0) y estado."
-                    : "Ajustá costo (USD), precios por margen o manual, stock y estado."}
+                    ? "Variante única automática: ajustá costo, precio y estado."
+                    : "Ajustá costo (USD), precio base y porcentajes, stock y estado."}
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -583,28 +612,25 @@ export function AdminProductVariants({
             {usesStockQuantity ? (
               <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
                 Stock disponible
-                {stockRequired ? <span className="text-danger" aria-hidden="true"> *</span> : null}
                 <input
                   type="number"
                   min={0}
                   step={1}
                   value={draft.stockQuantity}
                   onChange={(event) => setDraft((prev) => ({ ...prev, stockQuantity: event.target.value }))}
-                  placeholder={stockRequired ? "Stock obligatorio (entero ≥ 0)" : "Vacío = sin tope"}
-                  required={stockRequired}
-                  aria-required={stockRequired ? "true" : undefined}
+                  placeholder="Vacío = sin tope"
                   disabled={pending}
                   className={`${ADMIN_INPUT_CLASS} tabular-nums`}
                   data-testid="admin-variant-stock-quantity"
                 />
                 <span className="normal-case font-normal tracking-normal text-muted">
-                  {stockRequired
-                    ? "Entero ≥ 0. Obligatorio para Códigos y Cuentas."
+                  {isSingleAutomatic
+                    ? "Tope anterior. Vacialo para dejarlo ilimitado; después no se puede volver a poner."
                     : "Entero ≥ 0. Vacío deja el stock sin tope."}
                 </span>
                 {fieldErrors.stockQuantity ? (
                   <span className="normal-case font-normal tracking-normal text-xs text-danger">
-                    Stock obligatorio: ingresá un entero ≥ 0.
+                    Stock inválido: usá un entero ≥ 0.
                   </span>
                 ) : null}
               </label>
@@ -627,84 +653,14 @@ export function AdminProductVariants({
             )}
           </div>
 
-          <fieldset className="space-y-2.5 border-t border-surface pt-4">
-            <legend className="text-sm font-semibold text-text">Precios por audiencia</legend>
-            {SLOT_KEYS.map(({ key, label }) => {
-              const slot = draft.slots[key];
-              const preview = previewSlotPrice({
-                mode: slot.mode,
-                amount: slot.amount,
-                marginPct: slot.marginPct,
-                costUsd: draft.costAmount,
-                usdToBobRate,
-              });
-              return (
-                <div key={key} className="grid grid-cols-1 items-end gap-2 sm:grid-cols-3">
-                  <label className="flex flex-col gap-1 text-xs text-muted">
-                    {label}
-                    <select
-                      value={slot.mode}
-                      onChange={(event) => setSlot(key, { mode: event.target.value as SlotDraft["mode"] })}
-                      disabled={pending}
-                      className={ADMIN_INPUT_CLASS}
-                    >
-                      <option value="none">Sin definir</option>
-                      <option value="manual">Manual (monto)</option>
-                      <option value="derived">Por margen</option>
-                    </select>
-                  </label>
-                  {slot.mode === "manual" ? (
-                    <input
-                      value={slot.amount}
-                      onChange={(event) => setSlot(key, { amount: event.target.value })}
-                      inputMode="decimal"
-                      placeholder="monto > 0"
-                      aria-label={`${label} monto`}
-                      disabled={pending}
-                      className={`${ADMIN_INPUT_CLASS} tabular-nums`}
-                    />
-                  ) : null}
-                  {slot.mode === "derived" ? (
-                    <input
-                      value={slot.marginPct}
-                      onChange={(event) => setSlot(key, { marginPct: event.target.value })}
-                      inputMode="decimal"
-                      placeholder="margen % 0..1000"
-                      aria-label={`${label} margen`}
-                      disabled={pending}
-                      className={`${ADMIN_INPUT_CLASS} tabular-nums`}
-                    />
-                  ) : null}
-                  {preview ? (
-                    <p
-                      role="status"
-                      aria-live="polite"
-                      data-testid={`admin-slot-preview-${key}`}
-                      className={`text-xs leading-relaxed ${
-                        preview.ok ? "font-medium tabular-nums text-text" : "text-muted"
-                      }`}
-                    >
-                      {preview.ok ? (
-                        <>
-                          {formatPreviewMoney(preview.usd, "USD")}
-                          {preview.bob ? ` · ≈ ${formatPreviewMoney(preview.bob, "BOB")}` : " · Falta tasa USD→BOB"}
-                        </>
-                      ) : preview.reason === "missing_cost" ? (
-                        "Cargá el costo (USD) para ver el precio"
-                      ) : preview.reason === "invalid_amount" ? (
-                        "Monto inválido"
-                      ) : (
-                        "Margen inválido"
-                      )}
-                    </p>
-                  ) : null}
-                </div>
-              );
-            })}
-            <p className="text-xs leading-relaxed text-muted">
-              El precio se guarda en USD; la vista en Bs se calcula con la tasa vigente. Por margen no persiste el importe: el resolvedor lo calcula al leer. Un slot sin definir se omite.
-            </p>
-          </fieldset>
+          <AdminPricingFields
+            value={draft.pricing}
+            onChange={(pricing) => setDraft((prev) => ({ ...prev, pricing }))}
+            usdToBobRate={usdToBobRate}
+            disabled={pending}
+            testIdPrefix="admin-pricing"
+            costTiedBaseUsd={costTiedBaseUsd}
+          />
 
           <div className="flex flex-wrap justify-end gap-2 border-t border-surface pt-4">
             <button type="button" onClick={() => setEditing(null)} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>

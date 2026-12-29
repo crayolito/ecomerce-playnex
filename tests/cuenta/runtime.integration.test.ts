@@ -207,7 +207,7 @@ test("AC-P1/P9 runtime: resumen y ajustes leen el usuario de la sesión", async 
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
     const user = await insertUser(c);
-    await c.query(`INSERT INTO wallets (user_id, balance) VALUES ($1, 120.50)`, [user.id]);
+    await c.query(`INSERT INTO wallets (user_id, balance_usd) VALUES ($1, 120.50)`, [user.id]);
     const variantId = await seedVariant(c);
     await seedOrder(c, { userId: user.id, variantId, createdAt: new Date("2026-12-01T10:00:00Z") });
     await seedOrder(c, { userId: user.id, variantId, createdAt: new Date("2026-12-02T10:00:00Z") });
@@ -217,11 +217,11 @@ test("AC-P1/P9 runtime: resumen y ajustes leen el usuario de la sesión", async 
     assert.equal(summary.fullName, "Fixture Cuenta");
     assert.equal(summary.email, user.email);
     assert.equal(summary.emailVerified, false);
-    assert.equal(summary.balance, "120.50");
+    assert.equal(summary.balanceUsd, "120.50");
     assert.equal(summary.ordersCount, 2);
     assert.deepEqual(
       Object.keys(summary).sort(),
-      ["balance", "email", "emailVerified", "fullName", "ordersCount"],
+      ["balanceUsd", "email", "emailVerified", "fullName", "ordersCount"],
     );
 
     const settings = await loadAccountSettings(c, user.id);
@@ -334,9 +334,9 @@ test("AC-P7 runtime: billetera solo lectura con cursor por id (ids que cruzan 10
   await withTestTransaction(pool, async (c) => {
     const user = await insertUser(c);
     const empty = await loadAccountWallet(c, user.id);
-    assert.deepEqual(empty, { balance: "0.00", ledger: [], nextCursor: null });
+    assert.deepEqual(empty, { balanceUsd: "0.00", ledger: [], nextCursor: null });
 
-    await c.query(`INSERT INTO wallets (user_id, balance) VALUES ($1, 300.00)`, [user.id]);
+    await c.query(`INSERT INTO wallets (user_id, balance_usd) VALUES ($1, 300.00)`, [user.id]);
     // Ids explícitos que cruzan una potencia de 10 (p. ej. 99→100), donde
     // `ORDER BY id` con alias texto ordenaría lexicográficamente y rompería el
     // cursor. La base se calcula sobre el máximo real: la secuencia de
@@ -349,7 +349,7 @@ test("AC-P7 runtime: billetera solo lectura con cursor por id (ids que cruzan 10
     const start = 10 ** String(maxId + 21).length - 20;
     for (let id = start; id <= start + 25; id += 1) {
       await c.query(
-        `INSERT INTO wallet_ledger (id, user_id, entry_type, amount, balance_after, idempotency_key, note, created_by)
+        `INSERT INTO wallet_ledger (id, user_id, entry_type, amount_usd, balance_after_usd, idempotency_key, note, created_by)
          OVERRIDING SYSTEM VALUE
          VALUES ($1, $2, 'admin_adjustment', 10, 300, $3, 'fixture', $2)`,
         [id, user.id, `cuenta-fixture-${randomUUID()}`],
@@ -358,7 +358,7 @@ test("AC-P7 runtime: billetera solo lectura con cursor por id (ids que cruzan 10
 
     const page1 = await loadAccountWallet(c, user.id);
     // `trg_wallet_ledger_apply` suma cada entrada al saldo: 300 + 26 × 10.
-    assert.equal(page1.balance, "560.00");
+    assert.equal(page1.balanceUsd, "560.00");
     assert.equal(page1.ledger.length, 25);
     assert.ok(page1.nextCursor);
     assert.deepEqual(
@@ -367,8 +367,10 @@ test("AC-P7 runtime: billetera solo lectura con cursor por id (ids que cruzan 10
       "DESC numérico (no lexicográfico)",
     );
     assert.equal(page1.nextCursor, String(start + 1));
-    assert.equal(page1.ledger[0].amount, "10.00");
-    assert.equal(page1.ledger[0].balanceAfter, "560.00");
+    const latest = page1.ledger[0];
+    assert.ok(latest.kind === "usd");
+    assert.equal(latest.amountUsd, "10.00");
+    assert.equal(latest.balanceAfterUsd, "560.00");
 
     const page2 = await loadAccountWallet(c, user.id, page1.nextCursor);
     assert.deepEqual(
@@ -377,7 +379,7 @@ test("AC-P7 runtime: billetera solo lectura con cursor por id (ids que cruzan 10
       "la página 2 no repite ni salta",
     );
     assert.equal(page2.nextCursor, null);
-    assert.equal(page2.balance, "560.00");
+    assert.equal(page2.balanceUsd, "560.00");
 
     // Cursor manipulado: no debe tirar 500 (bigint/uuid fuera de rango).
     assert.equal((await loadAccountWallet(c, user.id, "99999999999999999999")).ledger.length, 25);

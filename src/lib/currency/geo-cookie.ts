@@ -4,6 +4,8 @@
  * pisa una preferencia explícita de moneda (`playnex_currency`).
  */
 export const GEO_COUNTRY_COOKIE = "playnex_geo_country";
+/** Lets already-fetched client quotes refresh after the cookie is written. */
+export const GEO_COUNTRY_CHANGED_EVENT = "pnx:geo-country-changed";
 export const GEO_COUNTRY_COOKIE_MAX_AGE_SEC = 60 * 60 * 24 * 365;
 
 export type GeoCountryCookie = "BO" | "OTHER";

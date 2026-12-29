@@ -262,14 +262,14 @@ test("saldo de billetera por LEFT JOIN: 0.00 sin fila y 2 decimales con saldo", 
     const token = randomUUID().slice(0, 8);
     const withWallet = await seedCustomer(c, { token, suffix: "wallet" });
     const withoutWallet = await seedCustomer(c, { token, suffix: "nowallet" });
-    await c.query(`INSERT INTO wallets (user_id, balance) VALUES ($1, $2::numeric)`, [withWallet, "42.5"]);
+    await c.query(`INSERT INTO wallets (user_id, balance_usd) VALUES ($1, $2::numeric)`, [withWallet, "42.5"]);
 
     const page = await customersFor(c, admin)({ q: token });
     assert.equal(page.ok, true);
     if (!page.ok) return;
     const byId = new Map(page.data.items.map((row) => [row.id, row]));
-    assert.equal(byId.get(withWallet)?.walletBalanceBob, "42.50");
-    assert.equal(byId.get(withoutWallet)?.walletBalanceBob, "0.00");
+    assert.equal(byId.get(withWallet)?.walletBalanceUsd, "42.50");
+    assert.equal(byId.get(withoutWallet)?.walletBalanceUsd, "0.00");
     assert.ok(!("balance" in (byId.get(withWallet) ?? {})));
   });
 });

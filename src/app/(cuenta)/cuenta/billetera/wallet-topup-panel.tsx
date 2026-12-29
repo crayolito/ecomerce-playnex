@@ -4,33 +4,36 @@ import { useActionState, useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Panel } from "@/components/ui/surface";
-import { formatBobAmount } from "@/features/cuenta/lib/format-bob";
 import {
+  checkTopupInput,
+  formatTopupRequest,
   INITIAL_WALLET_TOPUP_STATE,
-  TOPUP_QUICK_AMOUNTS,
+  topupCreditPreview,
+  topupFormCopy,
   walletTopupActionErrorMessage,
   walletTopupErrorCopy,
 } from "@/features/cuenta/lib/wallet-topup-presentation";
-import { validateTopupAmountBob } from "@/features/payments/domain/wallet-topup";
+import { formatMoney } from "@/lib/currency/money";
+import type { WalletView } from "@/lib/currency/wallet-money";
 import { resumeWalletTopupAction, startWalletTopupAction } from "./actions";
 
 export type OpenTopupSummary = {
   amountBob: string;
+  baseUsdt: string;
   status: string;
 };
 
 type WalletTopupPanelProps = {
   openTopup: OpenTopupSummary | null;
+  view: WalletView;
 };
-
-const INVALID_AMOUNT_COPY = walletTopupErrorCopy("WALLET_TOPUP_INVALID_AMOUNT");
 
 /**
  * Billetera → recarga (S3/S4): botón «Recargar saldo», montos rápidos y monto
  * manual. La validación real vive en el servidor; acá solo hay UX inmediata y
  * la tarjeta de la recarga abierta que reemite su token en servidor.
  */
-export function WalletTopupPanel({ openTopup }: WalletTopupPanelProps) {
+export function WalletTopupPanel({ openTopup, view }: WalletTopupPanelProps) {
   const inputId = useId();
   const formId = useId();
   const [formOpen, setFormOpen] = useState(false);
@@ -46,18 +49,19 @@ export function WalletTopupPanel({ openTopup }: WalletTopupPanelProps) {
   );
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    const check = validateTopupAmountBob(amount);
-    if (!check.ok) {
+    if (!checkTopupInput(amount, view)) {
       event.preventDefault();
-      setClientError(INVALID_AMOUNT_COPY);
+      setClientError(walletTopupErrorCopy("WALLET_TOPUP_INVALID_AMOUNT", view));
       return;
     }
     setClientError(null);
   }
 
+  const copy = topupFormCopy(view);
+  const creditPreview = topupCreditPreview(amount, view);
   const serverError =
     formState.status === "error"
-      ? walletTopupActionErrorMessage(formState.code, formState.correlationId)
+      ? walletTopupActionErrorMessage(formState.code, formState.correlationId, view)
       : null;
 
   return (
@@ -71,7 +75,7 @@ export function WalletTopupPanel({ openTopup }: WalletTopupPanelProps) {
           >
             <p className="text-base font-semibold text-text">Recarga en revisión</p>
             <p className="text-sm text-muted">
-              Tenés una recarga de {formatBobAmount(openTopup.amountBob)} en revisión.
+              Tenés una recarga de {formatTopupRequest(openTopup, view)} en revisión.
               No se acreditó saldo todavía.
             </p>
           </Panel>
@@ -83,7 +87,7 @@ export function WalletTopupPanel({ openTopup }: WalletTopupPanelProps) {
           >
             <div>
               <p className="text-base font-semibold text-text">
-                Recarga pendiente de {formatBobAmount(openTopup.amountBob)}
+                Recarga pendiente de {formatTopupRequest(openTopup, view)}
               </p>
               <p className="mt-1 text-sm text-muted">
                 Seguí el pago de tu recarga abierta con el mismo monto y código.
@@ -104,6 +108,7 @@ export function WalletTopupPanel({ openTopup }: WalletTopupPanelProps) {
                   {walletTopupActionErrorMessage(
                     resumeState.code,
                     resumeState.correlationId,
+                    view,
                   )}
                 </p>
               ) : null}
@@ -137,7 +142,7 @@ export function WalletTopupPanel({ openTopup }: WalletTopupPanelProps) {
             className="flex flex-col gap-4 rounded-lg border border-white/10 bg-surface p-4 shadow-elevate-sm sm:p-5"
           >
             <div role="group" aria-label="Montos rápidos" className="flex flex-wrap gap-2">
-              {TOPUP_QUICK_AMOUNTS.map((value) => (
+              {copy.quickAmounts.map((value) => (
                 <Button
                   key={value}
                   type="button"
@@ -150,25 +155,25 @@ export function WalletTopupPanel({ openTopup }: WalletTopupPanelProps) {
                   }}
                   data-testid={`wallet-topup-quick-${value}`}
                 >
-                  {formatBobAmount(value)}
+                  {formatMoney(value, view.currency)}
                 </Button>
               ))}
             </div>
 
             <Field
-              label="Monto en Bs"
+              label={copy.label}
               htmlFor={inputId}
-              hint="Entre Bs 20 y Bs 500, con hasta 2 decimales."
+              hint={copy.hint}
               error={clientError}
             >
               <Input
                 id={inputId}
-                name="amountBob"
+                name={copy.fieldName}
                 type="text"
                 inputMode="decimal"
                 autoComplete="off"
                 maxLength={8}
-                placeholder="20.00"
+                placeholder={copy.placeholder}
                 value={amount}
                 aria-invalid={clientError ? true : undefined}
                 onChange={(event) => {
@@ -177,6 +182,18 @@ export function WalletTopupPanel({ openTopup }: WalletTopupPanelProps) {
                 }}
               />
             </Field>
+
+            {view.currency === "BOB" ? (
+              <p
+                aria-live="polite"
+                data-testid="wallet-topup-credit-preview"
+                className="text-sm tabular-nums text-muted"
+              >
+                {creditPreview
+                  ? `Se acreditan ${creditPreview} en tu billetera.`
+                  : "El monto se acredita en USD."}
+              </p>
+            ) : null}
 
             {serverError ? (
               <p

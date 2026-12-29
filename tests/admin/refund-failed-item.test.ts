@@ -365,20 +365,20 @@ test("S9: ítem fallido de proveedor registrado ⇒ refund done, 1 crédito, ít
     assert.ok(row.processed_at);
 
     const ledger = await c.query<{ amount: string; idempotency_key: string; entry_type: string }>(
-      `SELECT amount::text AS amount, idempotency_key, entry_type
+      `SELECT amount_usd::text AS amount, idempotency_key, entry_type
        FROM wallet_ledger WHERE refund_id = $1`,
       [refundId],
     );
     assert.equal(ledger.rowCount, 1);
-    assert.equal(ledger.rows[0].amount, "69.60");
+    assert.equal(ledger.rows[0].amount, "10.00");
     assert.equal(ledger.rows[0].idempotency_key, `refund:${refundId}`);
     assert.equal(ledger.rows[0].entry_type, "refund_credit");
 
     const wallet = await c.query<{ balance: string }>(
-      `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+      `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
       [userId],
     );
-    assert.equal(wallet.rows[0]?.balance, "69.60");
+    assert.equal(wallet.rows[0]?.balance, "10.00");
 
     const job = await c.query(`SELECT 1 FROM jobs WHERE dedup_key = $1`, [`refund:${refundId}:done`]);
     assert.equal(job.rowCount, 1);
@@ -477,18 +477,18 @@ test("S9: reutiliza refund requested del ítem sin duplicar fila ni crédito", {
     assert.equal(rows.rows[0].processed_by, admin.userId);
 
     const ledger = await c.query<{ amount: string; idempotency_key: string }>(
-      `SELECT amount::text AS amount, idempotency_key FROM wallet_ledger WHERE refund_id = $1`,
+      `SELECT amount_usd::text AS amount, idempotency_key FROM wallet_ledger WHERE refund_id = $1`,
       [refundId],
     );
     assert.equal(ledger.rowCount, 1);
-    assert.equal(ledger.rows[0].amount, "50.00");
+    assert.equal(ledger.rows[0].amount, "7.18");
     assert.equal(ledger.rows[0].idempotency_key, `refund:${refundId}`);
 
     const wallet = await c.query<{ balance: string }>(
-      `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+      `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
       [userId],
     );
-    assert.equal(wallet.rows[0]?.balance, "50.00");
+    assert.equal(wallet.rows[0]?.balance, "7.18");
   });
 });
 
@@ -858,18 +858,18 @@ test("S9 concurrencia real: dos llamadas simultáneas al mismo ítem ⇒ un solo
     refundId = createdRefundId;
 
     const ledger = await pool.query<{ count: number; total: string }>(
-      `SELECT count(*)::int AS count, COALESCE(SUM(amount), 0)::text AS total
+      `SELECT count(*)::int AS count, COALESCE(SUM(amount_usd), 0)::text AS total
        FROM wallet_ledger WHERE refund_id = $1 AND entry_type = 'refund_credit'`,
       [createdRefundId],
     );
     assert.equal(ledger.rows[0]?.count, 1);
-    assert.equal(ledger.rows[0]?.total, "69.60");
+    assert.equal(ledger.rows[0]?.total, "10.00");
 
     const wallet = await pool.query<{ balance: string }>(
-      `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+      `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
       [userId],
     );
-    assert.equal(wallet.rows[0]?.balance, "69.60");
+    assert.equal(wallet.rows[0]?.balance, "10.00");
 
     const item = await pool.query<{ fulfillment_status: string }>(
       `SELECT fulfillment_status FROM order_items WHERE id = $1`,

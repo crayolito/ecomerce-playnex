@@ -11,6 +11,7 @@ type LockedTopup = {
   id: string;
   userId: string;
   amountBob: string;
+  amountUsd: string;
   status: string;
 };
 
@@ -19,6 +20,7 @@ export type ApproveTopupResult = {
   topupId: string;
   userId: string;
   amountBob: string;
+  amountUsd: string;
   previousStatus: string;
 };
 
@@ -38,7 +40,8 @@ export async function approveTopup(
 ): Promise<ApproveTopupResult> {
   const now = input.now ?? new Date();
   const locked = await db.query<LockedTopup>(
-    `SELECT id, user_id AS "userId", amount_bob::text AS "amountBob", status
+    `SELECT id, user_id AS "userId", amount_bob::text AS "amountBob",
+            base_usdt::text AS "amountUsd", status
      FROM wallet_topups
      WHERE id = $1
      FOR UPDATE`,
@@ -53,6 +56,7 @@ export async function approveTopup(
       topupId: topup.id,
       userId: topup.userId,
       amountBob: topup.amountBob,
+      amountUsd: topup.amountUsd,
       previousStatus: topup.status,
     };
   }
@@ -79,22 +83,23 @@ export async function approveTopup(
       topupId: topup.id,
       userId: topup.userId,
       amountBob: topup.amountBob,
+      amountUsd: topup.amountUsd,
       previousStatus: topup.status,
     };
   }
 
   await db.query(
-    `INSERT INTO wallets (user_id, balance) VALUES ($1, 0)
+    `INSERT INTO wallets (user_id, balance_usd) VALUES ($1, 0)
      ON CONFLICT (user_id) DO NOTHING`,
     [topup.userId],
   );
   await db.query(
     `INSERT INTO wallet_ledger (
-       user_id, entry_type, amount, topup_id, idempotency_key, note, created_by
+       user_id, entry_type, amount_usd, topup_id, idempotency_key, note, created_by
      ) VALUES ($1, 'topup_credit', $2::numeric, $3, $4, 'Recarga Binance', $5)`,
     [
       topup.userId,
-      topup.amountBob,
+      topup.amountUsd,
       topup.id,
       `topup:${topup.id}`,
       input.adminUserId,
@@ -106,6 +111,7 @@ export async function approveTopup(
     topupId: topup.id,
     userId: topup.userId,
     amountBob: topup.amountBob,
+    amountUsd: topup.amountUsd,
     previousStatus: topup.status,
   };
 }

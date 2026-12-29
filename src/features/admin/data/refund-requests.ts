@@ -27,6 +27,7 @@ export type RefundQueueRow = {
   clientAnonymized: boolean;
   guestWhatsapp: string | null;
   amountBob: string;
+  amountUsd: string | null;
   destination: string;
   requestedAt: string;
   itemTitle: string | null;
@@ -98,6 +99,7 @@ export async function readRefundQueue(
             COALESCE(u.anonymized_at IS NOT NULL, false) AS "clientAnonymized",
             ${whatsapp ? "r.guest_whatsapp" : "NULL::text"} AS "guestWhatsapp",
             r.amount_bob::text AS "amountBob",
+            r.amount_usd::text AS "amountUsd",
             r.destination,
             r.created_at::text AS "requestedAt",
             oi.product_title AS "itemTitle",

@@ -19,6 +19,8 @@ export type CartDisplay = {
   productSlug?: string | null;
   productTitle: string;
   variantName: string;
+  /** Admin Accounts/Codes: the UI omits the variant. */
+  hideVariant?: boolean;
   imageUrl: string;
   /** Decimal string del servidor; SOLO display, nunca cruza la frontera. */
   unitPriceAmount: string;
@@ -102,6 +104,7 @@ function parseDisplay(value: unknown): CartDisplay | null {
     ...(parsedSlug !== null ? { productSlug: parsedSlug } : {}),
     productTitle,
     variantName,
+    ...(raw.hideVariant === true ? { hideVariant: true } : {}),
     imageUrl,
     unitPriceAmount,
   };

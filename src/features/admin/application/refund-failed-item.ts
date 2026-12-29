@@ -27,6 +27,7 @@ export type RefundFailedItemDTO = {
   orderItemId: string;
   refundId: string;
   amountBob: string;
+  amountUsd: string;
   orderStatus: OrderStatus;
 };
 
@@ -227,11 +228,13 @@ export function refundFailedItemToWallet(
           refundId: settlement.refundId,
           destination: "wallet",
           amountBob: settlement.amountBob,
+          amountUsd: settlement.amountUsd,
         },
         data: {
           orderItemId: item.id,
           refundId: settlement.refundId,
           amountBob: settlement.amountBob,
+          amountUsd: settlement.amountUsd,
           orderStatus,
         },
       };

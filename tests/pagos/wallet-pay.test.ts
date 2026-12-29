@@ -59,7 +59,7 @@ async function seedUser(
   );
   const userId = row.rows[0].id;
   await c.query(
-    `INSERT INTO wallets (user_id, balance) VALUES ($1, $2::numeric)`,
+    `INSERT INTO wallets (user_id, balance_usd) VALUES ($1, $2::numeric)`,
     [userId, balance],
   );
   return userId;
@@ -127,18 +127,18 @@ test(
       assert.equal(order.rows[0].status, "paid");
 
       const wallet = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [userId],
       );
-      assert.equal(wallet.rows[0].balance, "37.50");
+      assert.equal(wallet.rows[0].balance, "48.20");
 
       const ledger = await c.query<{ entry_type: string; amount: string }>(
-        `SELECT entry_type, amount::text AS amount FROM wallet_ledger WHERE payment_id = $1`,
+        `SELECT entry_type, amount_usd::text AS amount FROM wallet_ledger WHERE payment_id = $1`,
         [result.paymentId],
       );
       assert.equal(ledger.rows.length, 1);
       assert.equal(ledger.rows[0].entry_type, "purchase_debit");
-      assert.equal(ledger.rows[0].amount, "-12.50");
+      assert.equal(ledger.rows[0].amount, "-1.80");
 
       const job = await c.query<{ dedup_key: string; queue: string; type: string }>(
         `SELECT dedup_key, queue, type FROM jobs WHERE dedup_key = $1`,
@@ -152,13 +152,13 @@ test(
 );
 
 test(
-  "wallet USD: saldo justo, debita amount_bob con fx congelado y confirma pedido",
+  "wallet USD: saldo justo, debita orders.total en USD y confirma pedido",
   { skip: gated },
   async () => {
     const pool = await testPool();
     await withTestTransaction(pool, async (c) => {
       await enableWallet(c);
-      const userId = await seedUser(c, "34.80");
+      const userId = await seedUser(c, "5.00");
       const orderId = await seedOrder(c, {
         currency: "USD",
         total: "5.00",
@@ -201,7 +201,7 @@ test(
       assert.equal(order.rows[0].status, "paid");
 
       const wallet = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [userId],
       );
       assert.equal(wallet.rows[0].balance, "0.00");
@@ -211,13 +211,13 @@ test(
         amount: string;
         order_id: string;
       }>(
-        `SELECT entry_type, amount::text AS amount, order_id
+        `SELECT entry_type, amount_usd::text AS amount, order_id
          FROM wallet_ledger WHERE payment_id = $1`,
         [result.paymentId],
       );
       assert.equal(ledger.rows.length, 1);
       assert.equal(ledger.rows[0].entry_type, "purchase_debit");
-      assert.equal(ledger.rows[0].amount, "-34.80");
+      assert.equal(ledger.rows[0].amount, "-5.00");
       assert.equal(ledger.rows[0].order_id, orderId);
 
       const job = await c.query(
@@ -316,7 +316,7 @@ test(
         order_status: "pending_payment",
       });
       const wallet = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [userId],
       );
       assert.equal(wallet.rows[0].balance, "100.00");
@@ -331,7 +331,7 @@ test(
     const pool = await testPool();
     await withTestTransaction(pool, async (c) => {
       await enableWallet(c);
-      const userId = await seedUser(c, "34.79");
+      const userId = await seedUser(c, "4.99");
       const usdOrder = await seedOrder(c, {
         currency: "USD",
         total: "5.00",
@@ -393,10 +393,10 @@ test(
         });
       }
       const wallet = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [userId],
       );
-      assert.equal(wallet.rows[0].balance, "34.79");
+      assert.equal(wallet.rows[0].balance, "4.99");
     });
   },
 );
@@ -436,7 +436,7 @@ test(
     try {
       await clientSetup.query("BEGIN");
       await enableWallet(clientSetup);
-      userId = await seedUser(clientSetup, "20.00");
+      userId = await seedUser(clientSetup, "3.00");
       orderId = await seedOrder(clientSetup, {
         currency: "BOB",
         total: "15.00",
@@ -489,10 +489,10 @@ test(
       );
       assert.equal(order.rows[0].status, "paid");
       const wallet = await check.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [userId],
       );
-      assert.equal(wallet.rows[0].balance, "5.00");
+      assert.equal(wallet.rows[0].balance, "0.84");
       const jobs = await check.query(
         `SELECT 1 FROM jobs WHERE dedup_key = $1`,
         [`order.paid:${orderId}`],
@@ -517,7 +517,7 @@ test(
     try {
       await clientSetup.query("BEGIN");
       await enableWallet(clientSetup);
-      userId = await seedUser(clientSetup, "34.80");
+      userId = await seedUser(clientSetup, "5.00");
       orderA = await seedOrder(clientSetup, {
         currency: "USD",
         total: "5.00",
@@ -584,7 +584,7 @@ test(
       assert.equal(pending.length, 1);
 
       const wallet = await check.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [userId],
       );
       assert.equal(wallet.rows[0].balance, "0.00");
@@ -596,13 +596,13 @@ test(
       assert.equal(payments.rowCount, 1);
 
       const ledger = await check.query<{ entry_type: string; amount: string }>(
-        `SELECT entry_type, amount::text AS amount
+        `SELECT entry_type, amount_usd::text AS amount
          FROM wallet_ledger WHERE user_id = $1`,
         [userId],
       );
       assert.equal(ledger.rows.length, 1);
       assert.equal(ledger.rows[0].entry_type, "purchase_debit");
-      assert.equal(ledger.rows[0].amount, "-34.80");
+      assert.equal(ledger.rows[0].amount, "-5.00");
 
       const jobs = await check.query(
         `SELECT 1 FROM jobs

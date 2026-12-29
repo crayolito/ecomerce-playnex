@@ -2,7 +2,7 @@
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
   "testRunner": "command",
   "commandRunner": {
-    "command": "node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1 tests/pagos/refund-state.test.ts tests/pagos/refund-proration.test.ts"
+    "command": "node --import ./scripts/stub-server-only.mjs --experimental-strip-types --test --test-concurrency=1 tests/pagos/refund-state.test.ts tests/pagos/refund-proration.test.ts tests/pagos/wallet-usd.unit.test.ts"
   },
   "coverageAnalysis": "off",
   "mutate": [

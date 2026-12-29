@@ -118,7 +118,7 @@ async function seedPaidOrder(
 const gated = !isHappyPathAvailable();
 
 test(
-  "AC-R-WALLET: USD user refund → wallet BOB con fx congelado fijo",
+  "AC-R-WALLET: USD user refund → wallet USD exacto",
   { skip: gated },
   async () => {
     const pool = await testPool();
@@ -140,11 +140,11 @@ test(
       assert.equal(refund.amountBob, "69.60");
       assert.equal(refund.status, "done");
       const ledger = await c.query(
-        `SELECT amount::text AS amount FROM wallet_ledger WHERE refund_id = $1`,
+        `SELECT amount_usd::text AS amount FROM wallet_ledger WHERE refund_id = $1`,
         [refund.refundId],
       );
       assert.equal(ledger.rows.length, 1);
-      assert.equal(ledger.rows[0].amount, "69.60");
+      assert.equal(ledger.rows[0].amount, "10.00");
     });
   },
 );

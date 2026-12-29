@@ -14,13 +14,18 @@ import {
   computeRemainingSeconds,
   isPaymentExpired,
 } from "@/features/order-confirmation/lib/expiry-countdown";
-import { formatBobAmount } from "@/features/cuenta/lib/format-bob";
+import {
+  formatWalletAmount,
+  WALLET_RATE_MISSING_NOTICE,
+  type WalletView,
+} from "@/lib/currency/wallet-money";
 import {
   WALLET_TOPUP_POLL_INTERVAL_MS,
   startWalletTopupPoll,
   type WalletTopupPollController,
 } from "@/features/cuenta/lib/wallet-topup-poll";
 import {
+  formatTopupRequest,
   walletTopupStateKind,
   walletTopupSyncFeedback,
 } from "@/features/cuenta/lib/wallet-topup-presentation";
@@ -29,7 +34,8 @@ import type { WalletTopupClientView } from "@/features/cuenta/lib/wallet-topup-t
 type WalletTopupViewProps = {
   token: string;
   initialTopup: WalletTopupClientView;
-  balance: string;
+  balanceUsd: string;
+  view: WalletView;
 };
 
 const INSTRUCTIONS = [
@@ -111,7 +117,12 @@ function ResultActions({
  * nota, contador de 15 min, poll cada 10 s + «Verificar», y estados de éxito,
  * revisión, vencida y mismatch. Nunca redirige automáticamente al confirmar.
  */
-export function WalletTopupView({ token, initialTopup, balance }: WalletTopupViewProps) {
+export function WalletTopupView({
+  token,
+  initialTopup,
+  balanceUsd,
+  view,
+}: WalletTopupViewProps) {
   const router = useRouter();
   const controllerRef = useRef<WalletTopupPollController | null>(null);
   const [liveTopup, setLiveTopup] = useState<{
@@ -207,11 +218,14 @@ export function WalletTopupView({ token, initialTopup, balance }: WalletTopupVie
               data-testid="wallet-topup-success-amount"
               className="text-display font-bold tabular-nums leading-none text-success"
             >
-              +{formatBobAmount(topup.amountBob)}
+              +{formatWalletAmount(topup.baseUsdt, view)}
             </p>
             <p data-testid="wallet-topup-success-balance" className="text-base text-muted">
-              Saldo actual: {formatBobAmount(balance)}
+              Saldo actual: {formatWalletAmount(balanceUsd, view)}
             </p>
+            {view.rateMissing ? (
+              <p className="text-sm text-muted">{WALLET_RATE_MISSING_NOTICE}</p>
+            ) : null}
           </div>
           <ResultActions primaryLabel="Ver mi billetera" primaryHref="/cuenta/billetera" />
         </section>
@@ -221,7 +235,7 @@ export function WalletTopupView({ token, initialTopup, balance }: WalletTopupVie
           <header className="flex flex-col gap-2">
             <h1 className="text-h1 font-bold tracking-tight text-text">Recargar saldo</h1>
             <p data-testid="wallet-topup-summary" className="text-base text-muted">
-              Recargás {formatBobAmount(topup.amountBob)} · Enviá {copyValues.amount} USDT ·
+              Recargás {formatTopupRequest(topup, view)} · Enviá {copyValues.amount} USDT ·
               Tasa usada 1 USD = {topup.fxRateToBob} Bs
             </p>
           </header>

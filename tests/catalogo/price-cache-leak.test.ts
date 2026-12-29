@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { FIXED_PRICE_PAIR_COLUMNS, fixedPricePairSql } from "../helpers/pricing-fixtures.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { after, test } from "node:test";
@@ -291,8 +292,8 @@ async function seedVariantWithAllSlots(c: PoolClient): Promise<string> {
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants
        (product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
-        price_client_usd_amount, price_reseller_usd_amount)
-     VALUES ($1, $2, 'own_stock', 'fixed', 1, true, $3, $4) RETURNING id`,
+        ${FIXED_PRICE_PAIR_COLUMNS})
+     VALUES ($1, $2, 'own_stock', 'fixed', 1, true, ${fixedPricePairSql("$3", "$4")}) RETURNING id`,
     [
       product.rows[0].id, `var ${suffix}`,
       AMOUNTS.client_USD, AMOUNTS.reseller_USD,

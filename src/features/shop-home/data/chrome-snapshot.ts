@@ -28,7 +28,8 @@ type ChromeSnapshotRow = {
   wallet_enabled: boolean;
   binance_enabled: boolean;
   has_rate: boolean;
-  wallet_centavos: string | null;
+  wallet_balance_usd: string | null;
+  wallet_fx_rate: string | null;
   payment_methods: unknown;
 };
 
@@ -42,7 +43,8 @@ export type ChromeSnapshot = {
   supportWhatsapp: string | null;
   supportEmail: string | null;
   manualFulfillmentAlertMinutes: number | null;
-  walletBalanceCentavos: number | null;
+  walletBalanceUsd: string | null;
+  walletFxRate: string | null;
   paymentMethods: ChromePaymentMethod[];
 };
 
@@ -72,10 +74,16 @@ SELECT
   ) AS has_rate,
   CASE WHEN $1::uuid IS NULL THEN NULL
        ELSE COALESCE((
-         SELECT ROUND(COALESCE(w.balance, 0) * 100)::bigint
-         FROM wallets w WHERE w.user_id = $1::uuid
-       ), 0)::text
-  END AS wallet_centavos
+         SELECT w.balance_usd FROM wallets w WHERE w.user_id = $1::uuid
+       ), 0.00)::text
+  END AS wallet_balance_usd,
+  CASE WHEN $1::uuid IS NULL THEN NULL
+       ELSE (
+         SELECT rate::text FROM exchange_rates
+         WHERE base_currency = 'USD' AND quote_currency = 'BOB'
+         ORDER BY created_at DESC, id DESC LIMIT 1
+       )
+  END AS wallet_fx_rate
 `;
 
 function parseSupportEmail(value: string | null): string | null {
@@ -90,12 +98,6 @@ function parseAlertMinutes(value: number | null): number | null {
     return null;
   }
   return Math.round(value);
-}
-
-function parseWalletCentavos(value: string | null): number | null {
-  if (value === null) return null;
-  const parsed = Number.parseInt(value, 10);
-  return Number.isFinite(parsed) ? parsed : null;
 }
 
 const KNOWN_PAYMENT_CODES = new Set(["binance_pay", "qr_bob", "wallet"]);
@@ -154,7 +156,8 @@ export async function loadChromeSnapshot(input: {
       manualFulfillmentAlertMinutes: parseAlertMinutes(
         row?.manual_fulfillment_alert_minutes ?? null,
       ),
-      walletBalanceCentavos: parseWalletCentavos(row?.wallet_centavos ?? null),
+      walletBalanceUsd: row?.wallet_balance_usd ?? null,
+      walletFxRate: row?.wallet_fx_rate ?? null,
       paymentMethods: parsePaymentMethods(row?.payment_methods),
     };
   } catch (error) {
@@ -178,7 +181,8 @@ export async function loadChromeSnapshot(input: {
       supportWhatsapp: null,
       supportEmail: null,
       manualFulfillmentAlertMinutes: null,
-      walletBalanceCentavos: null,
+      walletBalanceUsd: null,
+      walletFxRate: null,
       paymentMethods: [],
     };
   }

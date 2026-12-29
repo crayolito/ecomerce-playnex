@@ -8,7 +8,7 @@ import { ADMIN_LINK_CLASS } from "../lib/admin-ui";
 const OWNERSHIP: ReadonlyArray<{ setting: string; owner: string; href: string }> = [
   { setting: "Umbral de stock bajo y contacto de soporte", owner: "Esta pantalla", href: "/admin/configuracion" },
   { setting: "Reglas y umbrales antifraude (fraud_settings)", owner: "Lógica: Antifraude · Editor: este bloque", href: "/admin/configuracion" },
-  { setting: "Redondeo de precio, descuento de reseller y margen mínimo", owner: "Catálogo y precios (0003)", href: "/admin/productos" },
+  { setting: "Redondeo de precio y margen mínimo", owner: "Catálogo y precios (0003)", href: "/admin/productos" },
   { setting: "Alerta de entrega manual y TTL de reserva", owner: "Entrega / Checkout", href: "/admin/pedidos?delivery=manual_pending" },
   { setting: "Saldo del proveedor", owner: "Pagos", href: "/admin/pedidos" },
   { setting: "Solicitudes de reembolso (decisión)", owner: "Pedidos · Reembolsos", href: "/admin/pedidos/reembolsos" },

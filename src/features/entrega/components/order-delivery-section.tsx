@@ -49,7 +49,7 @@ export function OrderDeliverySection({ view }: { view: OrderDeliveryViewDTO }) {
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <p className="text-sm font-semibold text-text">
                   {item.productTitle}
-                  {item.variantName ? (
+                  {item.variantName && !item.hideVariant ? (
                     <span className="ml-1 font-normal text-muted">
                       · {item.variantName}
                     </span>

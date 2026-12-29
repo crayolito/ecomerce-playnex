@@ -27,8 +27,10 @@ import { allocateBinanceSapiTopupCharge } from "./binance-sapi-charge";
 import type { RandomInt } from "./binance-sapi-amount";
 import { normalizeExpectedAmount } from "./payment-amount";
 import {
+  parseTopupAmountBob,
   quoteBaseUsdt,
   validateTopupAmountBob,
+  validateTopupAmountUsd,
   WALLET_TOPUP_TTL_MS,
   wouldExceedDailyTopupLimit,
   type TopupStatus,
@@ -116,7 +118,9 @@ export function walletTopupViewFromRow(
 
 export type CreateWalletTopupInput = {
   userId: string;
-  amountBobRaw: unknown;
+  /** Exactly one of the two amounts is accepted. */
+  amountBobRaw?: unknown;
+  amountUsdRaw?: unknown;
   ip: string | null;
   correlationId?: string;
   clock?: { now(): Date };
@@ -204,9 +208,26 @@ async function createWalletTopupInTx(
   const now = input.clock?.now() ?? new Date();
   const nowIso = now.toISOString();
 
-  const validated = validateTopupAmountBob(input.amountBobRaw);
-  if (!validated.ok) throw new BusinessError(WALLET_TOPUP_INVALID_AMOUNT);
-  const amountBob = validated.amountBob;
+  const usdMode = input.amountUsdRaw !== undefined;
+  let amountBob: string;
+  let amountUsd: string | null = null;
+  let frozenRate: string | null = null;
+  if (usdMode) {
+    if (input.amountBobRaw !== undefined || parseTopupAmountBob(input.amountUsdRaw) === null) {
+      throw new BusinessError(WALLET_TOPUP_INVALID_AMOUNT);
+    }
+    const usdRate = await loadLatestUsdToBobRate(db);
+    if (usdRate === null) throw new BusinessError(FX_RATE_MISSING);
+    const validated = validateTopupAmountUsd(input.amountUsdRaw, usdRate);
+    if (!validated.ok) throw new BusinessError(WALLET_TOPUP_INVALID_AMOUNT);
+    amountBob = validated.amountBob;
+    amountUsd = validated.amountUsd;
+    frozenRate = usdRate;
+  } else {
+    const validated = validateTopupAmountBob(input.amountBobRaw);
+    if (!validated.ok) throw new BusinessError(WALLET_TOPUP_INVALID_AMOUNT);
+    amountBob = validated.amountBob;
+  }
 
   // Serializa la creación por usuario: una abierta, tope diario y ráfaga.
   const user = await db.query<{ id: string }>(
@@ -274,9 +295,9 @@ async function createWalletTopupInTx(
     throw new BusinessError(WALLET_TOPUP_DAILY_LIMIT);
   }
 
-  const rate = await loadLatestUsdToBobRate(db);
+  const rate = frozenRate ?? (await loadLatestUsdToBobRate(db));
   if (rate === null) throw new BusinessError(FX_RATE_MISSING);
-  const baseUsdt = quoteBaseUsdt(amountBob, rate);
+  const baseUsdt = amountUsd ?? quoteBaseUsdt(amountBob, rate);
   if (baseUsdt === null) throw new BusinessError(FX_RATE_MISSING);
 
   const publishedQr = await getCachedPublishedPaymentQr("binance_pay", { db });

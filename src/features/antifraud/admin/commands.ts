@@ -230,6 +230,7 @@ export function fraudAdminCommands(deps: AdminDeps): FraudAdminCommands {
             after: {
               status: out.status,
               amountBob: out.amountBob,
+              amountUsd: out.amountUsd,
             },
             data: { topupId: out.topupId, status: out.status },
           };

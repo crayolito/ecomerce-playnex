@@ -29,7 +29,6 @@ const PRICE_FIELDS = [
   { key: "priceRoundingStep", label: "Paso de redondeo", help: "> 0, hasta 2 decimales; afecta los precios derivados." },
   { key: "minMarginPct", label: "Margen mínimo (%)", help: "0–1000; un precio manual por debajo no se publica." },
   { key: "defaultCommissionPct", label: "Comisión por defecto (%)", help: "0–1000; margen inicial propuesto en el import." },
-  { key: "resellerDiscountPct", label: "Descuento revendedor (%)", help: "0–99; sólo aplica a sesiones revendedor." },
   { key: "reservationTtlMinutes", label: "TTL de reserva (min)", help: "1–1440; lo lee el checkout al crear la orden." },
 ] as const;
 
@@ -58,7 +57,6 @@ export function AdminConfigView({
           priceRoundingStep: priceSettings.priceRoundingStep,
           minMarginPct: priceSettings.minMarginPct,
           defaultCommissionPct: priceSettings.defaultCommissionPct,
-          resellerDiscountPct: priceSettings.resellerDiscountPct,
           reservationTtlMinutes: String(priceSettings.reservationTtlMinutes),
         }
       : {},
@@ -92,7 +90,6 @@ export function AdminConfigView({
         priceRoundingStep: updated.priceRoundingStep,
         minMarginPct: updated.minMarginPct,
         defaultCommissionPct: updated.defaultCommissionPct,
-        resellerDiscountPct: updated.resellerDiscountPct,
         reservationTtlMinutes: String(updated.reservationTtlMinutes),
       });
       toast.success("Precios y reservas guardados");
@@ -227,7 +224,7 @@ export function AdminConfigView({
       </ConfigCard>
 
       <ConfigCard title="Precios y reservas"
-        description="Valores únicos de la tienda: redondeo, margen mínimo, comisión del import, descuento revendedor y TTL de reserva del checkout.">
+        description="Valores únicos de la tienda: redondeo, margen mínimo, comisión del import y TTL de reserva del checkout.">
         {priceSettings === null ? (
           <ConfigAlert tone="error">No se pudieron cargar los ajustes de precios; recargá la página.</ConfigAlert>
         ) : (

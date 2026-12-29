@@ -222,19 +222,19 @@ test(
         amount: string;
         idempotency_key: string;
       }>(
-        `SELECT amount::text AS amount, idempotency_key
+        `SELECT amount_usd::text AS amount, idempotency_key
          FROM wallet_ledger WHERE refund_id = $1`,
         [refundId],
       );
       assert.equal(ledger.rowCount, 1);
-      assert.equal(ledger.rows[0].amount, "10.00");
+      assert.equal(ledger.rows[0].amount, "1.44");
       assert.equal(ledger.rows[0].idempotency_key, `refund:${refundId}`);
 
       const wallet = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [userId],
       );
-      assert.equal(wallet.rows[0].balance, "10.00");
+      assert.equal(wallet.rows[0].balance, "1.44");
     });
   },
 );

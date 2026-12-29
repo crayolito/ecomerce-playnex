@@ -106,6 +106,7 @@ try {
     await client.query(
       `UPDATE wallets
           SET balance = COALESCE((SELECT SUM(amount) FROM wallet_ledger WHERE user_id = $1), 0),
+              balance_usd = COALESCE((SELECT SUM(amount_usd) FROM wallet_ledger WHERE user_id = $1), 0),
               updated_at = now()
         WHERE user_id = $1`,
       [userId],

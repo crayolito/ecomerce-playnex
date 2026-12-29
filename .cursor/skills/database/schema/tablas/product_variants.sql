@@ -1,6 +1,6 @@
 -- tabla: product_variants
 
--- generado de db/schema.sql (última migración 0052) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0054) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.product_variants (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -33,12 +33,20 @@ CREATE TABLE public.product_variants (
     price_reseller_usd_amount numeric(14,2),
     price_reseller_usd_margin_pct numeric(8,4),
     stock_quantity integer,
+    price_base_mode text DEFAULT 'manual'::text NOT NULL,
+    price_base_usd numeric(14,2),
+    markup_bolivia_client_pct numeric(8,4) DEFAULT 0 NOT NULL,
+    markup_bolivia_reseller_pct numeric(8,4) DEFAULT 0 NOT NULL,
+    markup_foreign_client_pct numeric(8,4) DEFAULT 0 NOT NULL,
+    markup_foreign_reseller_pct numeric(8,4) DEFAULT 0 NOT NULL,
+    CONSTRAINT ck_price_base CHECK ((((price_base_mode = 'manual'::text) AND ((price_base_usd IS NULL) OR (price_base_usd >= (0)::numeric))) OR ((price_base_mode = 'derived'::text) AND (price_base_usd IS NULL)))),
     CONSTRAINT ck_price_client_bob_amount CHECK (((price_client_bob_amount IS NULL) OR (price_client_bob_amount >= (0)::numeric))),
     CONSTRAINT ck_price_client_bob_margin CHECK (((price_client_bob_margin_pct IS NULL) OR (price_client_bob_margin_pct >= (0)::numeric))),
     CONSTRAINT ck_price_client_bob_mode CHECK ((price_client_bob_mode = ANY (ARRAY['manual'::text, 'derived'::text]))),
     CONSTRAINT ck_price_client_usd_amount CHECK (((price_client_usd_amount IS NULL) OR (price_client_usd_amount >= (0)::numeric))),
     CONSTRAINT ck_price_client_usd_margin CHECK (((price_client_usd_margin_pct IS NULL) OR (price_client_usd_margin_pct >= (0)::numeric))),
     CONSTRAINT ck_price_client_usd_mode CHECK ((price_client_usd_mode = ANY (ARRAY['manual'::text, 'derived'::text]))),
+    CONSTRAINT ck_price_markups CHECK ((((markup_bolivia_client_pct >= (0)::numeric) AND (markup_bolivia_client_pct <= (1000)::numeric)) AND ((markup_bolivia_reseller_pct >= (0)::numeric) AND (markup_bolivia_reseller_pct <= (1000)::numeric)) AND ((markup_foreign_client_pct >= (0)::numeric) AND (markup_foreign_client_pct <= (1000)::numeric)) AND ((markup_foreign_reseller_pct >= (0)::numeric) AND (markup_foreign_reseller_pct <= (1000)::numeric)))),
     CONSTRAINT ck_price_reseller_bob_amount CHECK (((price_reseller_bob_amount IS NULL) OR (price_reseller_bob_amount >= (0)::numeric))),
     CONSTRAINT ck_price_reseller_bob_margin CHECK (((price_reseller_bob_margin_pct IS NULL) OR (price_reseller_bob_margin_pct >= (0)::numeric))),
     CONSTRAINT ck_price_reseller_bob_mode CHECK ((price_reseller_bob_mode = ANY (ARRAY['manual'::text, 'derived'::text]))),

@@ -168,3 +168,17 @@ test("PDP → carrito: la línea sobrevive a la recarga (localStorage)", () => {
   assert.equal(reloaded.lines[0].variantId, variant.id);
   assert.deepEqual(reloaded.lines[0].inputData, line.inputData);
 });
+
+test("S7: the hidden-variant flag reaches the stored cart line only when set", () => {
+  const { product, variant } = giftVariant();
+  const base = { variant, quantity: 1, fieldValues: {}, fields: [] };
+  const plain = buildPdpCartLine({ ...base, product });
+  assert.ok(plain);
+  assert.equal("hideVariant" in plain.display, false);
+  const hidden = buildPdpCartLine({ ...base, product: { ...product, hideVariant: true } });
+  assert.ok(hidden);
+  assert.equal(hidden.display.hideVariant, true);
+  assert.equal(hidden.display.variantName, variant.name);
+  assert.ok(writeStoredCart(addLine(emptyCart(), hidden)));
+  assert.equal(readStoredCart().lines[0].display.hideVariant, true);
+});

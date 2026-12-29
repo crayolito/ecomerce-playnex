@@ -1,3 +1,12 @@
+import { formatWalletAmount, resolveWalletView, type WalletView } from "../../../lib/currency/wallet-money";
+import {
+  parseTopupAmountBob,
+  quoteBaseUsdt,
+  topupLimitsUsd,
+  validateTopupAmountBob,
+  validateTopupAmountUsd,
+} from "../../payments/domain/wallet-topup";
+import { formatBobAmount } from "./format-bob";
 import {
   INTERNAL_ERROR,
   RATE_LIMITED,
@@ -67,16 +76,103 @@ const TOPUP_ERROR_COPY: Record<string, string> = {
 const GENERIC_TOPUP_ERROR_COPY =
   "No pudimos completar la recarga. Probá de nuevo en unos minutos.";
 
-export function walletTopupErrorCopy(code: string | null | undefined): string {
+const TOPUP_QUICK_AMOUNTS_USD = ["5.00", "10.00", "20.00", "50.00", "100.00"] as const;
+const USD_VIEW = resolveWalletView("USD", null);
+
+const usd = (amountUsd: string) => formatWalletAmount(amountUsd, USD_VIEW);
+
+export type TopupFormCopy = {
+  fieldName: "amountBob" | "amountUsd";
+  label: string;
+  hint: string;
+  placeholder: string;
+  quickAmounts: readonly string[];
+};
+
+export const BOB_TOPUP_FORM_COPY: TopupFormCopy = {
+  fieldName: "amountBob",
+  label: "Monto en Bs",
+  hint: "Entre Bs 20 y Bs 500, con hasta 2 decimales.",
+  placeholder: "20.00",
+  quickAmounts: TOPUP_QUICK_AMOUNTS,
+};
+
+export function topupFormCopy(view: WalletView): TopupFormCopy {
+  if (view.currency === "BOB") return BOB_TOPUP_FORM_COPY;
+  const limits = topupLimitsUsd(view.fxRate);
+  const rate = view.fxRate;
+  if (!limits || rate === null) {
+    return {
+      fieldName: "amountUsd",
+      label: "Monto en USD",
+      hint: "Hasta 2 decimales.",
+      placeholder: "10.00",
+      quickAmounts: [],
+    };
+  }
+  return {
+    fieldName: "amountUsd",
+    label: "Monto en USD",
+    hint: `Entre ${usd(limits.minUsd)} y ${usd(limits.maxUsd)}, con hasta 2 decimales.`,
+    placeholder: limits.minUsd,
+    quickAmounts: TOPUP_QUICK_AMOUNTS_USD.filter((v) => validateTopupAmountUsd(v, rate).ok),
+  };
+}
+
+export function checkTopupInput(raw: string, view: WalletView): boolean {
+  if (view.currency === "BOB") return validateTopupAmountBob(raw).ok;
+  // Without a rate only the format is checked; the server reports FX_RATE_MISSING.
+  if (view.fxRate === null) return parseTopupAmountBob(raw) !== null;
+  return validateTopupAmountUsd(raw, view.fxRate).ok;
+}
+
+/** USD that a Bs topup will credit; `null` in USD mode or for invalid input. */
+export function topupCreditPreview(raw: string, view: WalletView): string | null {
+  if (view.currency !== "BOB" || view.fxRate === null) return null;
+  const check = validateTopupAmountBob(raw);
+  if (!check.ok) return null;
+  const credit = quoteBaseUsdt(check.amountBob, view.fxRate);
+  return credit === null ? null : usd(credit);
+}
+
+/** Requested topup amount; in Bs it also states the USD that reaches the wallet. */
+export function formatTopupRequest(
+  topup: { amountBob: string; baseUsdt: string },
+  view: WalletView,
+): string {
+  const credit = usd(topup.baseUsdt);
+  if (view.currency === "USD") return credit;
+  return `${formatBobAmount(topup.amountBob)} (${credit})`;
+}
+
+function usdErrorCopy(code: string, view: WalletView): string | null {
+  if (view.currency !== "USD") return null;
+  const limits = topupLimitsUsd(view.fxRate);
+  if (code === "WALLET_TOPUP_INVALID_AMOUNT") {
+    return limits
+      ? `El monto debe estar entre ${usd(limits.minUsd)} y ${usd(limits.maxUsd)}, con hasta 2 decimales.`
+      : "Revisá el monto: usá números con hasta 2 decimales.";
+  }
+  if (code === "WALLET_TOPUP_DAILY_LIMIT") {
+    const limit = limits ? ` (${usd(limits.dailyUsd)})` : "";
+    return `Superaste el límite diario de recargas${limit}. Probá con un monto menor o mañana.`;
+  }
+  return null;
+}
+
+export function walletTopupErrorCopy(code: string | null | undefined, view?: WalletView): string {
   if (!code) return GENERIC_TOPUP_ERROR_COPY;
+  const localized = view ? usdErrorCopy(code, view) : null;
+  if (localized) return localized;
   return TOPUP_ERROR_COPY[code] ?? GENERIC_TOPUP_ERROR_COPY;
 }
 
 export function walletTopupActionErrorMessage(
   code: string,
   correlationId: string | null | undefined,
+  view?: WalletView,
 ): string {
-  const message = walletTopupErrorCopy(code);
+  const message = walletTopupErrorCopy(code, view);
   if (code === INTERNAL_ERROR && correlationId) {
     return `${message} Código de referencia: ${correlationId}`;
   }
@@ -120,6 +216,7 @@ const ENTRY_TYPE_LABEL: Record<string, string> = {
   purchase_reversal: "Reversión",
   admin_adjustment: "Ajuste",
   topup_credit: "Recarga",
+  currency_conversion: "Conversión a USD",
 };
 
 export function walletEntryTypeLabel(type: string): string {

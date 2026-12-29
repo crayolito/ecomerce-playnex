@@ -164,7 +164,7 @@ test("wallet tardío no inserta purchase_debit ni cambia balance", { skip: gated
       [`late-wallet-${randomUUID().slice(0, 8)}@example.com`],
     );
     const userId = user.rows[0]!.id;
-    await c.query(`INSERT INTO wallets (user_id, balance) VALUES ($1, 100)`, [userId]);
+    await c.query(`INSERT INTO wallets (user_id, balance_usd) VALUES ($1, 100)`, [userId]);
     const orderId = await seedOrder(c, { userId, total: "12.00" });
     const paymentId = await seedPayment(c, orderId, { method: "wallet" });
     const result = await confirmPayment(c, {
@@ -179,7 +179,7 @@ test("wallet tardío no inserta purchase_debit ni cambia balance", { skip: gated
     ]);
     assert.equal(ledger.rowCount, 0);
     const wallet = await c.query<{ balance: string }>(
-      `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+      `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
       [userId],
     );
     assert.equal(wallet.rows[0]?.balance, "100.00");

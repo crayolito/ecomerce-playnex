@@ -111,7 +111,7 @@ function renderOrderBlockHtml(system: OrderEmailSystemBlock): string {
               <tr>
                 <td style="padding:8px 0;border-top:1px solid ${emailBrand.border};font-size:14px;line-height:20px;color:${emailBrand.text}">
                   <strong>${escapeHtml(item.productTitle)}</strong><br>
-                  <span style="font-size:12px;color:${emailBrand.muted}">${escapeHtml(item.variantName)} · ×${item.quantity} · ${escapeHtml(item.statusLabel)} · ${escapeHtml(item.deliveryLabel)}</span>
+                  <span style="font-size:12px;color:${emailBrand.muted}">${item.hideVariant ? "" : `${escapeHtml(item.variantName)} · `}×${item.quantity} · ${escapeHtml(item.statusLabel)} · ${escapeHtml(item.deliveryLabel)}</span>
                 </td>
                 <td align="right" style="padding:8px 0;border-top:1px solid ${emailBrand.border};font-size:14px;color:${emailBrand.text};white-space:nowrap">${escapeHtml(item.lineTotal)}</td>
               </tr>`,
@@ -137,7 +137,7 @@ function renderOrderBlockHtml(system: OrderEmailSystemBlock): string {
 function renderOrderBlockText(system: OrderEmailSystemBlock): string {
   const items = system.items.map(
     (item) =>
-      `— ${item.productTitle} — ${item.variantName} ×${item.quantity} — ${item.lineTotal} — ${item.statusLabel} — ${item.deliveryLabel}`,
+      `— ${item.productTitle}${item.hideVariant ? "" : ` — ${item.variantName}`} ×${item.quantity} — ${item.lineTotal} — ${item.statusLabel} — ${item.deliveryLabel}`,
   );
   const support = system.supportEmail
     ? `Soporte: ${system.supportUrl} (${system.supportEmail})`

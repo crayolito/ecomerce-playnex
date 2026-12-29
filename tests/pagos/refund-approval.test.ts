@@ -251,19 +251,19 @@ test(
       assert.ok(refund.rows[0].processed_at);
 
       const ledger = await c.query<{ amount: string; idempotency_key: string }>(
-        `SELECT amount::text AS amount, idempotency_key
+        `SELECT amount_usd::text AS amount, idempotency_key
          FROM wallet_ledger WHERE refund_id = $1`,
         [refundId],
       );
       assert.equal(ledger.rowCount, 1);
-      assert.equal(ledger.rows[0].amount, "69.60");
+      assert.equal(ledger.rows[0].amount, "10.00");
       assert.equal(ledger.rows[0].idempotency_key, `refund:${refundId}`);
 
       const wallet = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [userId],
       );
-      assert.equal(wallet.rows[0].balance, "69.60");
+      assert.equal(wallet.rows[0].balance, "10.00");
 
       const audit = await c.query<{ action: string }>(
         `SELECT action FROM audit_log WHERE entity_type = 'refund' AND entity_id = $1`,
@@ -484,10 +484,10 @@ test(
       );
       assert.equal(ledger.rowCount, 1);
       const wallet = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [userId],
       );
-      assert.equal(wallet.rows[0].balance, "10.00");
+      assert.equal(wallet.rows[0].balance, "1.44");
     });
   },
 );
@@ -508,13 +508,13 @@ test(
       const refundId = await seedRequested(c, fixture, {
         requestedByUserId: userId,
       });
-      await c.query(`INSERT INTO wallets (user_id, balance) VALUES ($1, 0)`, [
+      await c.query(`INSERT INTO wallets (user_id, balance_usd) VALUES ($1, 0)`, [
         userId,
       ]);
       // Fuerza el fallo del INSERT del ledger (idempotency_key duplicada).
       await c.query(
         `INSERT INTO wallet_ledger (
-           user_id, entry_type, amount, order_id, idempotency_key, note, created_by
+           user_id, entry_type, amount_usd, order_id, idempotency_key, note, created_by
          ) VALUES ($1, 'admin_adjustment', 1.00, $2, $3, 'setup', $4)`,
         [userId, fixture.orderId, `refund:${refundId}`, admin],
       );
@@ -535,7 +535,7 @@ test(
       );
       assert.equal(row.rows[0].status, "requested");
       const wallet = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [userId],
       );
       assert.equal(wallet.rows[0].balance, "1.00");
@@ -644,17 +644,17 @@ test(
       assert.equal(rows.rows[0].id, refundId);
 
       const ledger = await c.query<{ amount: string }>(
-        `SELECT amount::text AS amount FROM wallet_ledger WHERE refund_id = $1`,
+        `SELECT amount_usd::text AS amount FROM wallet_ledger WHERE refund_id = $1`,
         [refundId],
       );
       assert.equal(ledger.rowCount, 1);
-      assert.equal(ledger.rows[0].amount, "10.00");
+      assert.equal(ledger.rows[0].amount, "1.44");
 
       const wallet = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [userId],
       );
-      assert.equal(wallet.rows[0].balance, "30.00");
+      assert.equal(wallet.rows[0].balance, "4.31");
 
       const audit = await c.query<{ actor_type: string }>(
         `SELECT actor_type FROM audit_log
@@ -739,16 +739,16 @@ test(
         ["10.00", "20.00"],
       );
       const ledger = await c.query<{ total: string }>(
-        `SELECT COALESCE(SUM(amount), 0)::text AS total FROM wallet_ledger
+        `SELECT COALESCE(SUM(amount_usd), 0)::text AS total FROM wallet_ledger
          WHERE entry_type = 'refund_credit' AND user_id = $1`,
         [userId],
       );
-      assert.equal(ledger.rows[0].total, "30.00");
+      assert.equal(ledger.rows[0].total, "4.31");
       const wallet = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [userId],
       );
-      assert.equal(wallet.rows[0].balance, "30.00");
+      assert.equal(wallet.rows[0].balance, "4.31");
       const jobs = await c.query(
         `SELECT 1 FROM jobs WHERE dedup_key LIKE 'refund:%:done'`,
       );
@@ -765,11 +765,11 @@ test(
       ]);
       assert.equal(rowsAgain.rowCount, 2);
       const ledgerAgain = await c.query<{ total: string }>(
-        `SELECT COALESCE(SUM(amount), 0)::text AS total FROM wallet_ledger
+        `SELECT COALESCE(SUM(amount_usd), 0)::text AS total FROM wallet_ledger
          WHERE entry_type = 'refund_credit' AND user_id = $1`,
         [userId],
       );
-      assert.equal(ledgerAgain.rows[0].total, "30.00");
+      assert.equal(ledgerAgain.rows[0].total, "4.31");
     });
   },
 );
@@ -836,17 +836,18 @@ test(
     const check = await pool.connect();
     try {
       const ledger = await check.query<{ n: number; total: string }>(
-        `SELECT count(*)::int AS n, COALESCE(SUM(amount), 0)::text AS total
+        `SELECT count(*)::int AS n, COALESCE(SUM(amount_usd), 0)::text AS total
          FROM wallet_ledger WHERE refund_id = $1`,
         [refundId],
       );
       assert.equal(ledger.rows[0].n, 1);
-      assert.equal(ledger.rows[0].total, "10.00");
-      const refund = await check.query<{ amount_bob: string }>(
-        `SELECT amount_bob::text AS amount_bob FROM refunds WHERE id = $1`,
+      assert.equal(ledger.rows[0].total, "1.44");
+      const refund = await check.query<{ amount_bob: string; amount_usd: string }>(
+        `SELECT amount_bob::text AS amount_bob, amount_usd::text AS amount_usd FROM refunds WHERE id = $1`,
         [refundId],
       );
-      assert.equal(refund.rows[0].amount_bob, ledger.rows[0].total);
+      assert.equal(refund.rows[0].amount_bob, "10.00");
+      assert.equal(refund.rows[0].amount_usd, ledger.rows[0].total);
     } finally {
       check.release();
       // Limpieza de la fila commiteada: el ledger es append-only, así que se

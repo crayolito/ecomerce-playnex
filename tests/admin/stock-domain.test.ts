@@ -20,6 +20,7 @@ import {
   parseImportText,
   parseCodePoolImportText,
   SINGLE_COLUMN_LABEL,
+  withAccountLabels,
 } from "../../src/features/admin/domain/stock-import.ts";
 import { StockDomainError } from "../../src/features/admin/domain/errors.ts";
 import {
@@ -467,4 +468,30 @@ test("code_pool: CSV de varias columnas sigue rechazándose por forma", () => {
   const table = parseCodePoolImportText("Código,Extra\nLICENSE-1,EXTRA-SECRET\n");
   assert.equal(table.totalRows, 1);
   assert.equal(table.rows[0].payload.fields.length, 2);
+});
+
+test("withAccountLabels: fixes labels and order for known account headers", () => {
+  const fields = [
+    { label: "PASSWORD", value: "clave1" },
+    { label: "Email", value: "a@test.local" },
+  ];
+  assert.deepEqual(withAccountLabels({ v: 1, fields }), {
+    v: 1,
+    fields: [
+      { label: "Correo", value: "a@test.local" },
+      { label: "Contraseña", value: "clave1" },
+    ],
+  });
+});
+
+test("withAccountLabels: any unknown header is rejected", () => {
+  for (const [first, second] of [["foo", "bar"], ["Correo", "foo"], ["foo", "clave"]]) {
+    assert.throws(
+      () => withAccountLabels({ v: 1, fields: [{ label: first, value: "a" }, { label: second, value: "b" }] }),
+      (error: unknown) =>
+        error instanceof StockDomainError &&
+        error.code === "STOCK_IMPORT_INVALID" &&
+        error.message === "unknown account header",
+    );
+  }
 });

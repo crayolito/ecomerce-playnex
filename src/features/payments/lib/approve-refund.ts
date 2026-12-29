@@ -9,6 +9,7 @@ import {
   VALIDATION_FAILED,
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
+import { resolveRefundAmountUsd } from "./refund-lines";
 import { enqueueRefundStateJob } from "./refund-notification";
 import { planApprove } from "./refund-state";
 
@@ -17,6 +18,7 @@ export type ApproveRefundResult = {
   destination: "wallet" | "original_method";
   status: "approved" | "done";
   amountBob: string;
+  amountUsd: string;
   /** true solo cuando se acreditó a la billetera. */
   credited: boolean;
 };
@@ -116,10 +118,11 @@ export async function approveRefundRequest(
   const to = order.user_email ?? order.guest_email;
   if (!to) throw new BusinessError(REFUND_REQUEST_INVALID);
 
+  const amountUsd = await resolveRefundAmountUsd(db, refund.id);
   if (input.destination === "wallet") {
     if (!order.user_id) throw new BusinessError(REFUND_ACTION_NOT_ALLOWED);
     await db.query(
-      `INSERT INTO wallets (user_id, balance) VALUES ($1, 0)
+      `INSERT INTO wallets (user_id, balance_usd) VALUES ($1, 0)
        ON CONFLICT (user_id) DO NOTHING`,
       [order.user_id],
     );
@@ -127,24 +130,25 @@ export async function approveRefundRequest(
       `UPDATE refunds
        SET status = 'done',
            destination = 'wallet',
+           amount_usd = $3::numeric,
            approved_by = $2,
            approved_at = now(),
            processed_by = $2,
            processed_at = now(),
            updated_at = now()
        WHERE id = $1 AND status = 'requested'`,
-      [refund.id, input.actorUserId],
+      [refund.id, input.actorUserId, amountUsd],
     );
     if ((updated.rowCount ?? 0) === 0) {
       throw new BusinessError(REFUND_ALREADY_PROCESSED);
     }
     await db.query(
       `INSERT INTO wallet_ledger (
-         user_id, entry_type, amount, refund_id, order_id, payment_id, idempotency_key
+         user_id, entry_type, amount_usd, refund_id, order_id, payment_id, idempotency_key
        ) VALUES ($1, 'refund_credit', $2::numeric, $3, $4, $5, $6)`,
       [
         order.user_id,
-        refund.amount_bob,
+        amountUsd,
         refund.id,
         refund.order_id,
         refund.payment_id,
@@ -170,6 +174,7 @@ export async function approveRefundRequest(
       destination: "wallet",
       status: "done",
       amountBob: refund.amount_bob,
+      amountUsd,
       credited: true,
     };
   }
@@ -182,9 +187,10 @@ export async function approveRefundRequest(
          approved_by = $2,
          approved_at = now(),
          external_ref = $3,
+         amount_usd = $4::numeric,
          updated_at = now()
      WHERE id = $1 AND status = 'requested'`,
-    [refund.id, input.actorUserId, externalRef],
+    [refund.id, input.actorUserId, externalRef, amountUsd],
   );
   if ((updated.rowCount ?? 0) === 0) {
     throw new BusinessError(REFUND_ALREADY_PROCESSED);
@@ -208,6 +214,7 @@ export async function approveRefundRequest(
     destination: "original_method",
     status: "approved",
     amountBob: refund.amount_bob,
+    amountUsd,
     credited: false,
   };
 }

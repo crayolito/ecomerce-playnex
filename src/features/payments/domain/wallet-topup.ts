@@ -3,6 +3,8 @@
  * Sin I/O, sin `Date.now()`: fechas y cuentas entran como parámetros.
  * Aritmética decimal exacta con BigInt (nunca float).
  */
+import { bobEquivalentFromUsd } from "../../../lib/currency/bob-equivalent";
+import { usdCentsRatio } from "../../../lib/currency/wallet-money";
 import { compareBobAmounts } from "../../antifraud/domain/money";
 
 export const WALLET_TOPUP_MIN_BOB = "20.00";
@@ -62,6 +64,62 @@ export function validateTopupAmountBob(
     return { ok: false };
   }
   return { ok: true, amountBob };
+}
+
+const USD_INPUT_MAX_LENGTH = 16;
+
+function validRate(rate: string | null): rate is string {
+  if (rate === null) return false;
+  const parsed = parseDecimal(rate);
+  return parsed !== null && parsed.units > BigInt(0);
+}
+
+function bobCents(limitBob: string): bigint {
+  return BigInt(limitBob.replace(".", ""));
+}
+
+/** Smallest USD cents whose half-up BOB equivalent reaches `centsBob`. */
+function firstUsdCentsReaching(centsBob: bigint, rate: string): bigint {
+  // The rounding threshold is half a cent below, so work with twice the value.
+  const { numerator, denominator } = usdCentsRatio(formatScaled(centsBob * BigInt(2) - BigInt(1), 2), rate);
+  const divisor = denominator * BigInt(2);
+  return (numerator + divisor - BigInt(1)) / divisor;
+}
+
+/** Largest USD cents whose half-up BOB equivalent stays within `limitBob`. */
+function lastUsdCentsWithin(limitBob: string, rate: string): bigint {
+  return firstUsdCentsReaching(bobCents(limitBob) + BigInt(1), rate) - BigInt(1);
+}
+
+export type TopupLimitsUsd = { minUsd: string; maxUsd: string; dailyUsd: string };
+
+/** The fixed Bs limits expressed as the exact USD range the server accepts. */
+export function topupLimitsUsd(rateUsdToBob: string | null): TopupLimitsUsd | null {
+  if (!validRate(rateUsdToBob)) return null;
+  const rate = rateUsdToBob.trim();
+  let min = firstUsdCentsReaching(bobCents(WALLET_TOPUP_MIN_BOB), rate);
+  if (min < BigInt(1)) min = BigInt(1);
+  const max = lastUsdCentsWithin(WALLET_TOPUP_MAX_BOB, rate);
+  if (min > max) return null;
+  return {
+    minUsd: formatScaled(min, 2),
+    maxUsd: formatScaled(max, 2),
+    dailyUsd: formatScaled(lastUsdCentsWithin(WALLET_TOPUP_DAILY_LIMIT_BOB, rate), 2),
+  };
+}
+
+/** USD mode: the input is `base_usdt` and the limits apply to its BOB equivalent. */
+export function validateTopupAmountUsd(
+  raw: unknown,
+  rateUsdToBob: string,
+): { ok: true; amountUsd: string; amountBob: string } | { ok: false } {
+  if (typeof raw !== "string" || raw.length > USD_INPUT_MAX_LENGTH || !validRate(rateUsdToBob)) {
+    return { ok: false };
+  }
+  const amountUsd = parseTopupAmountBob(raw);
+  if (amountUsd === null) return { ok: false };
+  const checked = validateTopupAmountBob(bobEquivalentFromUsd(amountUsd, rateUsdToBob.trim()));
+  return checked.ok ? { ok: true, amountUsd, amountBob: checked.amountBob } : { ok: false };
 }
 
 /**

@@ -33,11 +33,12 @@ export default async function PedidoPage({ params }: PedidoPageProps) {
 
   let delivery;
   let state;
+  let viewCurrency: Awaited<ReturnType<typeof readCurrencyPreference>>;
   try {
     // `params` ya viene decodificado por Next: no se decodifica dos veces.
     // Único lector de ítems (Entrega): el mismo DTO alimenta la sección y el panel.
     delivery = await getOrderDeliveryView({ token });
-    const viewCurrency = await readCurrencyPreference();
+    viewCurrency = await readCurrencyPreference();
     state = await readOrderStateWithDelivery({
       db: getPool(),
       token,
@@ -52,7 +53,7 @@ export default async function PedidoPage({ params }: PedidoPageProps) {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-8 sm:px-6 sm:py-10">
-      <PedidoBody token={token} state={state} delivery={delivery} />
+      <PedidoBody token={token} state={state} delivery={delivery} viewCurrency={viewCurrency} />
     </div>
   );
 }
@@ -61,10 +62,12 @@ async function PedidoBody({
   token,
   state,
   delivery,
+  viewCurrency,
 }: {
   token: string;
   state: Awaited<ReturnType<typeof readOrderStateWithDelivery>>;
   delivery: Awaited<ReturnType<typeof getOrderDeliveryView>>;
+  viewCurrency: Awaited<ReturnType<typeof readCurrencyPreference>>;
 }) {
   const session = await getSession();
 
@@ -126,6 +129,7 @@ async function PedidoBody({
             <GuestSupportPanel
               initialRequests={initialRequests}
               loadError={loadError}
+              viewCurrency={viewCurrency}
             />
             <GuestChatThreads threads={initialThreads} />
           </>

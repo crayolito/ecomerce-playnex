@@ -94,7 +94,7 @@ async function seedUser(c: PoolClient, input: SeedUser = {}): Promise<string> {
     ],
   );
   if (input.walletBalance !== undefined) {
-    await c.query(`INSERT INTO wallets (user_id, balance) VALUES ($1, $2::numeric)`, [
+    await c.query(`INSERT INTO wallets (user_id, balance_usd) VALUES ($1, $2::numeric)`, [
       id,
       input.walletBalance,
     ]);
@@ -106,7 +106,7 @@ function inputFor(userId: string, overrides: Record<string, unknown> = {}) {
   return {
     userId,
     direction: "credit",
-    amount: "25.50",
+    amountUsd: "25.50",
     note: "Ajuste de prueba",
     idempotencyKey: randomUUID(),
     ...overrides,
@@ -115,7 +115,7 @@ function inputFor(userId: string, overrides: Record<string, unknown> = {}) {
 
 async function walletBalance(c: PoolClient, userId: string): Promise<string | null> {
   const result = await c.query<{ balance: string }>(
-    `SELECT balance::numeric(14,2)::text AS balance FROM wallets WHERE user_id = $1`,
+    `SELECT balance_usd::numeric(14,2)::text AS balance FROM wallets WHERE user_id = $1`,
     [userId],
   );
   return result.rows[0]?.balance ?? null;
@@ -131,8 +131,8 @@ async function ledgerRows(c: PoolClient, userId: string) {
     note: string | null;
     created_by: string | null;
   }>(
-    `SELECT id::text AS id, entry_type, amount::numeric(14,2)::text AS amount,
-            balance_after::numeric(14,2)::text AS balance_after,
+    `SELECT id::text AS id, entry_type, amount_usd::numeric(14,2)::text AS amount,
+            balance_after_usd::numeric(14,2)::text AS balance_after,
             idempotency_key, note, created_by::text AS created_by
        FROM wallet_ledger
       WHERE user_id = $1
@@ -169,15 +169,15 @@ test("acreditar: crea wallet, aplica saldo, registra ledger y auditoría (S1-S2)
     const result = await adjustCustomerWallet(depsFor(c, admin), {
       userId: target,
       direction: "credit",
-      amount: "25.5",
+      amountUsd: "25.5",
       note: "  Ajuste manual  ",
       idempotencyKey: key,
     });
     assert.equal(result.ok, true);
     if (!result.ok) return;
     assert.equal(result.data.userId, target);
-    assert.equal(result.data.balanceBefore, "0.00");
-    assert.equal(result.data.balanceAfter, "25.50");
+    assert.equal(result.data.balanceBeforeUsd, "0.00");
+    assert.equal(result.data.balanceAfterUsd, "25.50");
     assert.match(result.data.ledgerId, /^\d+$/);
 
     assert.equal(await walletBalance(c, target), "25.50");
@@ -208,12 +208,12 @@ test("acreditar: crea wallet, aplica saldo, registra ledger y auditoría (S1-S2)
     assert.equal(audit[0]?.actor_user_id, admin.userId);
     assert.equal(audit[0]?.entity_type, "wallet");
     assert.equal(audit[0]?.entity_id, target);
-    assert.deepEqual(audit[0]?.before, { balance_bob: "0.00" });
+    assert.deepEqual(audit[0]?.before, { balance_usd: "0.00" });
     assert.deepEqual(audit[0]?.after, {
-      balance_bob: "25.50",
+      balance_usd: "25.50",
       ledger_id: result.data.ledgerId,
       direction: "credit",
-      amount: "25.50",
+      amount_usd: "25.50",
     });
   });
 });
@@ -226,14 +226,14 @@ test("debitar: descuenta del saldo existente y registra monto negativo", { skip:
     const result = await adjustCustomerWallet(depsFor(c, admin), {
       userId: target,
       direction: "debit",
-      amount: "40.25",
+      amountUsd: "40.25",
       note: "Corrección de saldo",
       idempotencyKey: randomUUID(),
     });
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.equal(result.data.balanceBefore, "100.00");
-    assert.equal(result.data.balanceAfter, "59.75");
+    assert.equal(result.data.balanceBeforeUsd, "100.00");
+    assert.equal(result.data.balanceAfterUsd, "59.75");
     assert.equal(await walletBalance(c, target), "59.75");
     const ledger = await ledgerRows(c, target);
     assert.equal(ledger.length, 1);
@@ -251,7 +251,7 @@ test("débito que dejaría saldo negativo se rechaza sin escrituras (S2)", { ski
     const result = await adjustCustomerWallet(depsFor(c, admin), {
       userId: target,
       direction: "debit",
-      amount: "10.01",
+      amountUsd: "10.01",
       note: "Intento de sobregiro",
       idempotencyKey: randomUUID(),
     });
@@ -274,7 +274,7 @@ test("débito sin fila de wallet se rechaza y revierte la creación de wallet", 
     const result = await adjustCustomerWallet(depsFor(c, admin), {
       userId: target,
       direction: "debit",
-      amount: "1.00",
+      amountUsd: "1.00",
       note: "Débito sin saldo",
       idempotencyKey: randomUUID(),
     });
@@ -296,7 +296,7 @@ test("idempotencia: mismo key y payload devuelve el resultado previo sin duplica
     const payload = {
       userId: target,
       direction: "credit" as const,
-      amount: "15.00",
+      amountUsd: "15.00",
       note: "Carga inicial",
       idempotencyKey: key,
     };
@@ -311,7 +311,7 @@ test("idempotencia: mismo key y payload devuelve el resultado previo sin duplica
     assert.equal(await walletBalance(c, target), "15.00");
     assert.equal((await ledgerRows(c, target)).length, 1);
 
-    const conflict = await adjustCustomerWallet(deps, { ...payload, amount: "16.00" });
+    const conflict = await adjustCustomerWallet(deps, { ...payload, amountUsd: "16.00" });
     assert.equal(conflict.ok, false);
     if (!conflict.ok) {
       assert.equal(conflict.error.code, "IDEMPOTENCY_CONFLICT");
@@ -369,17 +369,18 @@ test("validación estricta: monto, nota, uuid y campos extra", { skip: !availabl
     const target = await seedUser(c);
     const deps = depsFor(c, admin);
     const invalidInputs: Array<Record<string, unknown>> = [
-      inputFor(target, { amount: "0" }),
-      inputFor(target, { amount: "0.00" }),
-      inputFor(target, { amount: "10.123" }),
-      inputFor(target, { amount: "1000000.00" }),
-      inputFor(target, { amount: "-5.00" }),
+      inputFor(target, { amountUsd: "0" }),
+      inputFor(target, { amountUsd: "0.00" }),
+      inputFor(target, { amountUsd: "10.123" }),
+      inputFor(target, { amountUsd: "1000000.00" }),
+      inputFor(target, { amountUsd: "-5.00" }),
       inputFor(target, { note: "   " }),
       inputFor(target, { note: "x".repeat(201) }),
       inputFor(target, { idempotencyKey: "no-uuid" }),
       inputFor(target, { direction: "refund" }),
       inputFor(target, { created_by: admin.userId }),
       inputFor(target, { balance: "999.00" }),
+      Object.fromEntries(Object.entries(inputFor(target)).map(([k, v]) => [k === "amountUsd" ? "amount" : k, v])),
     ];
     for (const input of invalidInputs) {
       const result = await adjustCustomerWallet(deps, input);

@@ -251,3 +251,28 @@ export function parseCodePoolImportText(
   }
   return parseCodeBatchText(text, maxRows);
 }
+
+const ACCOUNT_EMAIL_LABEL = "Correo";
+const ACCOUNT_PASSWORD_LABEL = "Contraseña";
+const EMAIL_HEADER_RE = /^(correo( electr[oó]nico)?|e-?mail|usuario|user(name)?)$/i;
+const PASSWORD_HEADER_RE = /^(contrase[nñ]a|clave|password|pass)$/i;
+
+/**
+ * Fija las etiquetas de una fila de dos columnas de `account_pool`: el comprador ve siempre
+ * Correo/Contraseña y la misma cuenta da el mismo hash. Una cabecera desconocida suele ser una
+ * cuenta sin cabecera, así que se rechaza antes de guardar una credencial como etiqueta.
+ */
+export function withAccountLabels(payload: UnitPayloadV1): UnitPayloadV1 {
+  const email = payload.fields.find((field) => EMAIL_HEADER_RE.test(field.label));
+  const password = payload.fields.find((field) => PASSWORD_HEADER_RE.test(field.label));
+  if (!email || !password) {
+    throw new StockDomainError("STOCK_IMPORT_INVALID", "unknown account header");
+  }
+  return {
+    v: 1,
+    fields: [
+      { label: ACCOUNT_EMAIL_LABEL, value: email.value },
+      { label: ACCOUNT_PASSWORD_LABEL, value: password.value },
+    ],
+  };
+}

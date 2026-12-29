@@ -1,3 +1,4 @@
+import type { PriceMarkups } from "../../../lib/currency/region-pricing";
 import type { Queryable } from "../../entrega";
 
 /**
@@ -81,6 +82,18 @@ export async function findProductVariantLinkSnapshot(
   };
 }
 
+/** Cuentas y Códigos fijan su modo de entrega al crearse: ni vincular ni desvincular puede cambiarlo. */
+export async function hasLockedDeliveryMode(db: Queryable, productVariantId: string): Promise<boolean> {
+  const result = await db.query(
+    `SELECT 1
+       FROM product_variants v
+       JOIN products p ON p.id = v.product_id
+      WHERE v.id = $1 AND p.manual_fulfillment_type IN ('account_pool', 'code_pool')`,
+    [productVariantId],
+  );
+  return result.rows.length > 0;
+}
+
 export type LinkProductVariantInput = {
   productVariantId: string;
   providerVariantId: string;
@@ -88,20 +101,13 @@ export type LinkProductVariantInput = {
   /** Costo del espejo: se copia, nunca se recibe del cliente (§3). */
   cost: string;
   isEnabled: boolean;
-  margins: {
-    clientBob: number | null;
-    clientUsd: number | null;
-    resellerBob: number | null;
-    resellerUsd: number | null;
-  };
+  markups: PriceMarkups;
 };
 
 /**
  * Alta/edición del vínculo en UNA query. `price_mode='commission'` (legado) y
  * `list_price=0` son el contrato con Catálogo: el precio se **deriva**, no se
- * persiste. Los 4 slots pasan a `derived` con su margen y **sin monto**: el
- * resolver (`price-resolver.ts`) calcula costo + margen en cada lectura, así que
- * dejar el slot en `manual` con un monto viejo sería el precio equivocado.
+ * persiste. La base queda atada al costo y se aplican los 4 recargos.
  * `cost_amount` sale del espejo y es lo único que ancla la derivación.
  * `input_schema` se conserva: enlazar un proveedor no pisa los campos del comprador ya definidos.
  */
@@ -118,18 +124,12 @@ export async function linkProductVariant(
            commission_pct = NULL,
            cost_amount = $4::numeric,
            cost_currency = 'USD',
-           price_client_bob_mode = 'derived',
-           price_client_bob_amount = NULL,
-           price_client_bob_margin_pct = $5,
-           price_client_usd_mode = 'derived',
-           price_client_usd_amount = NULL,
-           price_client_usd_margin_pct = $6,
-           price_reseller_bob_mode = 'derived',
-           price_reseller_bob_amount = NULL,
-           price_reseller_bob_margin_pct = $7,
-           price_reseller_usd_mode = 'derived',
-           price_reseller_usd_amount = NULL,
-           price_reseller_usd_margin_pct = $8,
+           price_base_mode = 'derived',
+           price_base_usd = NULL,
+           markup_bolivia_client_pct = $5::numeric,
+           markup_bolivia_reseller_pct = $6::numeric,
+           markup_foreign_client_pct = $7::numeric,
+           markup_foreign_reseller_pct = $8::numeric,
            is_enabled = $9,
            updated_at = now()
      WHERE id = $1 AND deleted_at IS NULL`,
@@ -138,10 +138,10 @@ export async function linkProductVariant(
       input.fulfillmentType,
       input.providerVariantId,
       input.cost,
-      input.margins.clientBob,
-      input.margins.clientUsd,
-      input.margins.resellerBob,
-      input.margins.resellerUsd,
+      input.markups.boliviaClient,
+      input.markups.boliviaReseller,
+      input.markups.foreignClient,
+      input.markups.foreignReseller,
       input.isEnabled,
     ],
   );
@@ -151,9 +151,8 @@ export async function linkProductVariant(
  * Baja del vínculo: la variante vuelve a `manual_chat` sin precio huérfano
  * (`ck_variant_provider_link` exige `provider_variant_id` NULL y `fixed`).
  * El costo del proveedor se limpia para no dejar un costo que ya no aplica, y
- * los 4 slots vuelven a `manual` sin monto ni margen: un slot `derived` sin
- * costo haría fallar el resolver, y uno `manual` con el monto viejo cobraría un
- * precio que ya no corresponde. Repreciar es tarea del admin (queda deshabilitada).
+ * el precio vuelve a base fija vacía y sin recargos: una base atada a un costo
+ * ausente no sirve, y conservar un monto viejo cobraría un precio que ya no corresponde. Repreciar es tarea del admin (queda deshabilitada).
  * La baja conserva `input_schema` para no perder los datos configurados del comprador.
  */
 export async function unlinkProductVariant(
@@ -168,18 +167,12 @@ export async function unlinkProductVariant(
            commission_pct = NULL,
            cost_amount = NULL,
            cost_currency = NULL,
-           price_client_bob_mode = 'manual',
-           price_client_bob_amount = NULL,
-           price_client_bob_margin_pct = NULL,
-           price_client_usd_mode = 'manual',
-           price_client_usd_amount = NULL,
-           price_client_usd_margin_pct = NULL,
-           price_reseller_bob_mode = 'manual',
-           price_reseller_bob_amount = NULL,
-           price_reseller_bob_margin_pct = NULL,
-           price_reseller_usd_mode = 'manual',
-           price_reseller_usd_amount = NULL,
-           price_reseller_usd_margin_pct = NULL,
+           price_base_mode = 'manual',
+           price_base_usd = NULL,
+           markup_bolivia_client_pct = 0,
+           markup_bolivia_reseller_pct = 0,
+           markup_foreign_client_pct = 0,
+           markup_foreign_reseller_pct = 0,
            is_enabled = false,
            updated_at = now()
       WHERE id = $1 AND deleted_at IS NULL`,
@@ -214,6 +207,7 @@ export async function listLinkableProductVariants(
       WHERE v.deleted_at IS NULL
         AND p.deleted_at IS NULL
         AND v.fulfillment_type IN ('own_stock', 'manual_chat')
+        AND (p.manual_fulfillment_type IS NULL OR p.manual_fulfillment_type = 'manual_topup')
       ORDER BY p.title, v.name
       LIMIT $1`,
     [Math.min(200, Math.max(1, limit))],

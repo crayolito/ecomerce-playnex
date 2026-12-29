@@ -22,7 +22,7 @@ function renderHeader(overrides: Record<string, unknown> = {}): string {
       categories,
       currencyLabel: "BOB",
       sellableCurrencies: ["BOB", "USD"],
-      walletBalanceCentavos: null,
+      walletBalanceUsd: null,
       cartCount: 0,
       promo: null,
       menu: [],
@@ -123,7 +123,7 @@ test("T-14 header: logo/alt/fallback, saldo null oculto vs real, moneda efectiva
   const custom = renderHeader({
     logo: { src: "/brand/logo.jpeg", width: 1254, height: 1254, alt: "Logo custom" },
     logoAlt: "Alt del header",
-    walletBalanceCentavos: null,
+    walletBalanceUsd: null,
     currencyLabel: "USD",
     sellableCurrencies: ["BOB", "USD"],
     cartCount: 3,
@@ -141,8 +141,13 @@ test("T-14 header: logo/alt/fallback, saldo null oculto vs real, moneda efectiva
   // S5: el buscador expandido tiene botón visible de cierre.
   assert.match(custom, /aria-label="Cerrar búsqueda"/);
 
-  const wallet = renderHeader({ walletBalanceCentavos: 125500 });
+  const wallet = renderHeader({ walletBalanceUsd: "125.50", walletFxRate: "10" });
   assert.match(wallet, /data-testid="header-wallet-balance"[^>]*>Bs 1\.255,00</);
+  const walletUsd = renderHeader({ currencyLabel: "USD", walletBalanceUsd: "125.50", walletFxRate: "10" });
+  assert.match(walletUsd, /data-testid="header-wallet-balance"[^>]*>USD 125,50</);
+  const walletNoRate = renderHeader({ sellableCurrencies: [], walletBalanceUsd: "125.50", walletFxRate: null });
+  assert.match(walletNoRate, /USD 125,50/);
+  assert.match(walletNoRate, /No hay tipo de cambio disponible/);
 
   const singleCurrency = renderHeader({
     currencyLabel: "BOB",

@@ -27,6 +27,8 @@ export type ChatRefundDTO = {
   id: string;
   status: RefundStatus;
   amountBob: string;
+  /** `null` for refunds closed before the USD conversion. */
+  amountUsd: string | null;
   destination: "wallet" | "original_method";
   processedAt: string | null;
 };

@@ -53,7 +53,7 @@ test("migración 0037: stock_quantity + vista manual_chat por cantidad", () => {
 });
 
 test("schemas: stockQuantity solo en create manual_chat; update acepta entero ≥ 0 o null", () => {
-  const okManual = variantCreateSchema.safeParse({
+  const okManual = variantCreateSchema.safeParse({ pricing: { baseUsd: "100" },
     productId: "11111111-1111-4111-8111-111111111111",
     name: "Manual",
     fulfillmentType: "manual_chat",
@@ -61,7 +61,7 @@ test("schemas: stockQuantity solo en create manual_chat; update acepta entero �
   });
   assert.equal(okManual.success, true);
 
-  const rejectOwn = variantCreateSchema.safeParse({
+  const rejectOwn = variantCreateSchema.safeParse({ pricing: { baseUsd: "100" },
     productId: "11111111-1111-4111-8111-111111111111",
     name: "Own",
     fulfillmentType: "own_stock",

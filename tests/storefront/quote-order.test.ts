@@ -12,7 +12,7 @@ import {
   resolveTestDatabaseUrl,
   withTestTransaction,
 } from "../../scripts/pg-test-harness.mjs";
-import { CONFIG_MISSING, FX_RATE_MISSING } from "../../src/lib/errors/codes.ts";
+import { FX_RATE_MISSING } from "../../src/lib/errors/codes.ts";
 import { BusinessError } from "../../src/lib/errors/problem.ts";
 import { quoteOrder } from "../../src/features/checkout/lib/quote-order.ts";
 
@@ -61,8 +61,7 @@ async function seedVariant(
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (
        product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
-       price_client_usd_mode, price_client_usd_amount
-     ) VALUES ($1, 'v1', 'manual_chat', 'fixed', '10.00', true, 'manual', $2::numeric)
+       price_client_usd_mode, price_client_usd_amount, price_base_usd) VALUES ($1, 'v1', 'manual_chat', 'fixed', '10.00', true, 'manual', $2::numeric, $2::numeric)
      RETURNING id`,
     [product.rows[0].id, usdAmount],
   );
@@ -84,9 +83,8 @@ async function seedUsdVariant(
     `INSERT INTO product_variants (
        product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
        price_client_usd_mode, price_client_usd_amount,
-       cost_amount, cost_currency
-     ) VALUES ($1, 'v1', 'manual_chat', 'fixed', '10.00', true,
-               'manual', $2::numeric, $3::numeric, $4)
+       cost_amount, cost_currency, price_base_usd) VALUES ($1, 'v1', 'manual_chat', 'fixed', '10.00', true,
+               'manual', $2::numeric, $3::numeric, $4, $2::numeric)
      RETURNING id`,
     [product.rows[0].id, opts?.usdAmount ?? "12.50", cost?.amount ?? null, cost?.currency ?? null],
   );
@@ -141,7 +139,7 @@ test("quote no escribe y devuelve el total del servidor (AC-SF-05)", async (t) =
   });
 });
 
-test("quote reseller aplica reseller_discount_pct igual que createOrder", async (t) => {
+test("(S4) quote reseller ignora reseller_discount_pct igual que createOrder", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -161,9 +159,8 @@ test("quote reseller aplica reseller_discount_pct igual que createOrder", async 
       `INSERT INTO product_variants (
          product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
          price_client_usd_mode, price_client_usd_amount,
-         price_reseller_usd_mode, price_reseller_usd_amount
-       ) VALUES ($1, 'v1', 'manual_chat', 'fixed', '100.00', true,
-                 'manual', 100.00, 'manual', 100.00)
+         price_reseller_usd_mode, price_reseller_usd_amount, price_base_usd) VALUES ($1, 'v1', 'manual_chat', 'fixed', '100.00', true,
+                 'manual', 100.00, 'manual', 100.00, 100.00)
        RETURNING id`,
       [product.rows[0].id],
     );
@@ -178,11 +175,11 @@ test("quote reseller aplica reseller_discount_pct igual que createOrder", async 
       },
     );
     assert.equal(reseller.lines[0]?.status, "priced");
-    // Descuento sobre USD (90.00) y luego vista Bs (× 6.96): 626.40 × 2 = 1252.80.
-    assert.equal(reseller.lines[0]?.status === "priced" && reseller.lines[0].unitPrice, "626.40");
-    assert.equal(reseller.lines[0]?.status === "priced" && reseller.lines[0].lineTotal, "1252.80");
-    assert.equal(reseller.subtotal, "1252.80");
-    assert.equal(reseller.total, "1252.80");
+    // Sin descuento global: 100.00 USD y vista Bs (× 6.96): 696.00 × 2 = 1392.00.
+    assert.equal(reseller.lines[0]?.status === "priced" && reseller.lines[0].unitPrice, "696.00");
+    assert.equal(reseller.lines[0]?.status === "priced" && reseller.lines[0].lineTotal, "1392.00");
+    assert.equal(reseller.subtotal, "1392.00");
+    assert.equal(reseller.total, "1392.00");
 
     // El descuento de revendedor no toca la cotización de un cliente normal.
     const client = await quoteOrder(
@@ -195,7 +192,7 @@ test("quote reseller aplica reseller_discount_pct igual que createOrder", async 
     );
     assert.equal(client.total, "1392.00");
 
-    // Sin fila de settings, el quote reseller falla cerrado como createOrder.
+    // S4: el quote reseller ya no lee store_settings.
     const noSettings = {
       query: ((text: string, params?: unknown[]) => {
         if (/FROM\s+store_settings/i.test(text)) {
@@ -204,19 +201,15 @@ test("quote reseller aplica reseller_discount_pct igual que createOrder", async 
         return c.query(text, params);
       }) as PoolClient["query"],
     };
-    await assert.rejects(
-      () =>
-        quoteOrder(
-          { pool: noSettings },
-          {
-            lines: [{ variantId, quantity: 1 }],
-            currency: "BOB",
-            session: { userId: randomUUID(), role: "reseller" },
-          },
-        ),
-      (error: unknown) =>
-        error instanceof BusinessError && error.code === CONFIG_MISSING,
+    const withoutSettings = await quoteOrder(
+      { pool: noSettings },
+      {
+        lines: [{ variantId, quantity: 1 }],
+        currency: "BOB",
+        session: { userId: randomUUID(), role: "reseller" },
+      },
     );
+    assert.equal(withoutSettings.total, "696.00");
   });
 });
 
@@ -349,9 +342,8 @@ test("quote USD sin tasa con una línea que requiere conversión: FX_RATE_MISSIN
       `INSERT INTO product_variants (
          product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
          price_client_usd_mode, price_client_usd_margin_pct,
-         cost_amount, cost_currency
-       ) VALUES ($1, 'v1', 'manual_chat', 'fixed', '10.00', true,
-                 'derived', 10, 50.0000, 'BOB')`,
+         cost_amount, cost_currency, price_base_mode, markup_bolivia_client_pct, markup_bolivia_reseller_pct, markup_foreign_client_pct, markup_foreign_reseller_pct) VALUES ($1, 'v1', 'manual_chat', 'fixed', '10.00', true,
+                 'derived', 10, 50.0000, 'BOB', 'derived', 10, 10, 10, 10)`,
       [product.rows[0].id],
     );
     const variant = await c.query<{ id: string }>(
