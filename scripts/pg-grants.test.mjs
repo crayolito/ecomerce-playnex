@@ -638,6 +638,50 @@ test("AC-T4 app grants provider_product_images: idempotencia, mínimo privilegio
   });
 });
 
+test("AC-T5 app grants 0055: billetera, pagos tardíos y sync Binance sin permisos previos", async (t) => {
+  const fixture = await ensureFixture(t);
+  if (!fixture) return;
+  const migration = readFileSync(
+    join(root, "db/migrations/0055_wallet_payments_app_grants.sql"),
+    "utf8",
+  );
+  const up = migration.slice(
+    migration.indexOf("-- migrate:up") + "-- migrate:up".length,
+    migration.indexOf("-- migrate:down"),
+  );
+  const tables = ["wallet_topups", "payment_late_confirmations", "binance_sapi_sync_state"];
+  const roles = ["playnex_app_prod", "playnex_app_qa"];
+
+  await withTestTransaction(fixture.testPool, async (client) => {
+    const readPrivileges = async (role, table) => {
+      const result = await client.query(
+        `SELECT p, has_table_privilege($1, 'public.' || $2, p) AS ok
+         FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p`,
+        [role, table],
+      );
+      return result.rows.filter((row) => row.ok).map((row) => row.p).sort();
+    };
+    for (const role of roles) {
+      for (const table of tables) {
+        await client.query(`REVOKE ALL ON TABLE public.${table} FROM ${role}`);
+        assert.deepEqual(await readPrivileges(role, table), [], `${role}/${table}: parte sin permisos`);
+      }
+    }
+
+    await client.query(up);
+    await client.query(up);
+    for (const role of roles) {
+      for (const table of tables) {
+        assert.deepEqual(
+          await readPrivileges(role, table),
+          ["INSERT", "SELECT", "UPDATE"],
+          `${role}/${table}: solo SELECT/INSERT/UPDATE`,
+        );
+      }
+    }
+  });
+});
+
 test("AC-T1 centinela: fixture no altera objetos ajenos y limpia todo (idempotente)", async (t) => {
   const fixture = await ensureFixture(t);
   if (!fixture) return;
