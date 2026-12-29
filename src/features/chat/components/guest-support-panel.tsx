@@ -1,5 +1,6 @@
 "use client";
 
+import { formatRefundAmount } from "@/lib/currency/wallet-money";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "@/components/toast";
@@ -35,8 +36,10 @@ function createErrorMessage(code: string | undefined): string {
 export function GuestSupportPanel({
   initialRequests,
   loadError = false,
+  viewCurrency = "USD",
 }: {
   initialRequests: ChatRequestDTO[];
+  viewCurrency?: "BOB" | "USD";
   loadError?: boolean;
 }) {
   const router = useRouter();
@@ -174,7 +177,10 @@ export function GuestSupportPanel({
               {request.refund ? (
                 <p className="mt-1 text-xs text-muted">
                   {refundStatusLabel(request.refund.status)} ·{" "}
-                  {request.refund.amountBob} BOB
+                  {formatRefundAmount(
+                    viewCurrency === "BOB" ? null : request.refund.amountUsd,
+                    request.refund.amountBob,
+                  )}
                 </p>
               ) : null}
             </li>

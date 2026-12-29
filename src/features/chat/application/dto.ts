@@ -23,6 +23,7 @@ function toRefund(row: ConversationWithRefundRow): ChatRefundDTO | null {
     id: row.refundId,
     status: row.refundStatus,
     amountBob: row.refundAmountBob,
+    amountUsd: row.refundAmountUsd ?? null,
     destination: row.refundDestination,
     processedAt: row.refundProcessedAt ? row.refundProcessedAt.toISOString() : null,
   };

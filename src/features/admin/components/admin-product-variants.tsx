@@ -25,6 +25,7 @@ import type { ProductRowDTO, VariantRowDTO } from "../data/catalog-admin-ops";
 import {
   SLOT_KEYS,
   buildVariantPayload,
+  editsStockQuantity,
   emptyVariantDraft,
   formatPreviewMoney,
   previewSlotPrice,
@@ -118,8 +119,7 @@ export function AdminProductVariants({
   const isProviderEditing = editing !== null && editing !== "new" && editing.isProvider;
   const isSingleAutomatic =
     manualFulfillmentType === "account_pool" || manualFulfillmentType === "code_pool";
-  const usesStockQuantity = manualFulfillmentType === "manual_topup" || isSingleAutomatic;
-  const stockRequired = isSingleAutomatic;
+  const usesStockQuantity = editsStockQuantity(manualFulfillmentType, editing);
   const autoOpenedRef = useRef(false);
 
   useEffect(() => {
@@ -169,13 +169,16 @@ export function AdminProductVariants({
     setFieldErrors({});
     const built = buildVariantPayload(draft, {
       withStockQuantity: usesStockQuantity,
-      requireStockQuantity: stockRequired,
     });
     if (!built.ok) {
       setError(built.message);
       return false;
     }
     const payload = built.payload;
+    // Reenviar un tope heredado sin cambios pisaría las compras hechas mientras se editaba.
+    if (isSingleAutomatic && editing !== "new" && payload.stockQuantity === editing.stockQuantity) {
+      delete payload.stockQuantity;
+    }
 
     if (editing === "new") {
       const result = await createVariantAction({ productId, ...payload });
@@ -357,7 +360,7 @@ export function AdminProductVariants({
           </h3>
           <p className="text-xs leading-relaxed text-muted">
             {isSingleAutomatic
-              ? "Variante única «Estándar»: editá precio y stock obligatorio. No se crean, eliminan ni reordenan variantes."
+              ? "Variante única «Estándar»: el modo de entrega es fijo. No se crean, eliminan ni reordenan variantes."
               : "Costo en USD, precios por mercado/audiencia, stock y estado. El tipo de entrega lo define el producto."}
           </p>
         </div>
@@ -432,7 +435,9 @@ export function AdminProductVariants({
                             ? "Entrega manual"
                             : variant.isProvider
                               ? "Proveedor"
-                              : "Stock propio"}
+                              : isSingleAutomatic
+                                ? "Entrega inmediata"
+                                : "Stock propio"}
                         </span>
                         <span className="inline-flex items-center gap-1.5">
                           <span
@@ -444,6 +449,13 @@ export function AdminProductVariants({
                         <span className="tabular-nums">
                           Stock: <span className="font-medium text-text">{stockLabel(variant)}</span>
                         </span>
+                        {variant.reservedUnits !== undefined && variant.deliveredUnits !== undefined ? (
+                          <span className="tabular-nums" data-testid="admin-variant-unit-counts">
+                            Reservadas: <span className="font-medium text-text">{variant.reservedUnits}</span>
+                            {" · "}
+                            Entregadas: <span className="font-medium text-text">{variant.deliveredUnits}</span>
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                   </div>
@@ -476,11 +488,11 @@ export function AdminProductVariants({
                     ) : null}
                   </div>
                 </div>
-                {!isSingleAutomatic && variant.fulfillmentType === "own_stock" ? (
+                {variant.fulfillmentType === "own_stock" ? (
                   <div className="flex flex-wrap gap-2 border-t border-surface pt-2.5">
                     <button
                       type="button"
-                      className={ADMIN_SECONDARY_CTA_CLASS}
+                      className={isSingleAutomatic ? ADMIN_CTA_CLASS : ADMIN_SECONDARY_CTA_CLASS}
                       onClick={() =>
                         setImportFor({
                           variantId: variant.id,
@@ -488,7 +500,7 @@ export function AdminProductVariants({
                         })
                       }
                     >
-                      Importar stock
+                      {isSingleAutomatic ? "Cargar stock" : "Importar stock"}
                     </button>
                     <button
                       type="button"
@@ -515,6 +527,12 @@ export function AdminProductVariants({
                     ) : null;
                   })}
                 </ul>
+                {isSingleAutomatic && variant.availableUnits === 0 ? (
+                  <p className="text-xs text-warning">Sin unidades disponibles: figura agotado en la tienda.</p>
+                ) : null}
+                {isSingleAutomatic && variant.fulfillmentType === "own_stock" && !variant.isEnabled ? (
+                  <p className="text-xs text-muted">Habilitá la variante para que se pueda comprar.</p>
+                ) : null}
                 {variant.isEnabled && !variant.slots.clientUsd ? (
                   <p className="text-xs text-warning">No se podrá cotizar hasta definir un precio de cliente.</p>
                 ) : null}
@@ -541,7 +559,7 @@ export function AdminProductVariants({
                 : isProviderEditing
                   ? "Podés ajustar nombre, precios y estado. Costo y stock se sincronizan del proveedor."
                   : isSingleAutomatic
-                    ? "Variante única automática: ajustá precio y stock obligatorio (entero ≥ 0) y estado."
+                    ? "Variante única automática: ajustá costo, precio y estado."
                     : "Ajustá costo (USD), precios por margen o manual, stock y estado."}
             </p>
           </div>
@@ -583,28 +601,25 @@ export function AdminProductVariants({
             {usesStockQuantity ? (
               <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
                 Stock disponible
-                {stockRequired ? <span className="text-danger" aria-hidden="true"> *</span> : null}
                 <input
                   type="number"
                   min={0}
                   step={1}
                   value={draft.stockQuantity}
                   onChange={(event) => setDraft((prev) => ({ ...prev, stockQuantity: event.target.value }))}
-                  placeholder={stockRequired ? "Stock obligatorio (entero ≥ 0)" : "Vacío = sin tope"}
-                  required={stockRequired}
-                  aria-required={stockRequired ? "true" : undefined}
+                  placeholder="Vacío = sin tope"
                   disabled={pending}
                   className={`${ADMIN_INPUT_CLASS} tabular-nums`}
                   data-testid="admin-variant-stock-quantity"
                 />
                 <span className="normal-case font-normal tracking-normal text-muted">
-                  {stockRequired
-                    ? "Entero ≥ 0. Obligatorio para Códigos y Cuentas."
+                  {isSingleAutomatic
+                    ? "Tope anterior. Vacialo para dejarlo ilimitado; después no se puede volver a poner."
                     : "Entero ≥ 0. Vacío deja el stock sin tope."}
                 </span>
                 {fieldErrors.stockQuantity ? (
                   <span className="normal-case font-normal tracking-normal text-xs text-danger">
-                    Stock obligatorio: ingresá un entero ≥ 0.
+                    Stock inválido: usá un entero ≥ 0.
                   </span>
                 ) : null}
               </label>

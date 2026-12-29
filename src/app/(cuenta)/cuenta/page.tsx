@@ -5,7 +5,8 @@ import { loadAccountSummary } from "@/lib/account/queries/account-summary";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/surface";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatBobAmount } from "@/features/cuenta/lib/format-bob";
+import { formatWalletAmount, WALLET_RATE_MISSING_NOTICE } from "@/lib/currency/wallet-money";
+import { loadWalletView } from "@/features/cuenta/lib/wallet-view";
 import { getCuentaSession } from "@/features/cuenta/lib/current-session";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,7 @@ async function ResumenBody() {
 
   const summary = await loadAccountSummary(getPool(), session.userId);
   if (!summary) redirect("/login?next=/cuenta");
+  const view = await loadWalletView(getPool());
 
   return (
     <main
@@ -52,8 +54,13 @@ async function ResumenBody() {
             data-testid="cuenta-saldo"
             className="mt-2 text-display font-bold tabular-nums leading-none tracking-tight text-text"
           >
-            {formatBobAmount(summary.balance)}
+            {formatWalletAmount(summary.balanceUsd, view)}
           </p>
+          {view.rateMissing ? (
+            <p role="status" className="mt-3 text-sm text-muted">
+              {WALLET_RATE_MISSING_NOTICE}
+            </p>
+          ) : null}
           <div className="mt-4">
             <Button href="/cuenta/billetera" variant="outline" size="md">
               Ver movimientos

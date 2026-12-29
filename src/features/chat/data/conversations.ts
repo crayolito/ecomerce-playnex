@@ -33,6 +33,7 @@ export type ConversationWithRefundRow = ConversationRow & {
   refundId: string | null;
   refundStatus: RefundStatus | null;
   refundAmountBob: string | null;
+  refundAmountUsd?: string | null;
   refundDestination: "wallet" | "original_method" | null;
   refundProcessedAt: Date | null;
   orderCode: string | null;
@@ -59,6 +60,7 @@ type RawRow = {
   refund_id: string | null;
   refund_status: RefundStatus | null;
   refund_amount_bob: string | null;
+  refund_amount_usd: string | null;
   refund_destination: "wallet" | "original_method" | null;
   refund_processed_at: Date | null;
   order_code: string | null;
@@ -84,12 +86,13 @@ const SELECT_CONVERSATION = `SELECT c.id, c.user_id, c.guest_email::text AS gues
        COALESCE(ccl.anonymized_at IS NOT NULL, false) AS closed_by_anonymized,
        c.last_message_at, c.created_at,
        r.id AS refund_id, r.status AS refund_status, r.amount_bob::text AS refund_amount_bob,
+       r.amount_usd::text AS refund_amount_usd,
        r.destination AS refund_destination, r.processed_at AS refund_processed_at,
        o.public_code AS order_code,
        COALESCE(u.email::text, c.guest_email::text) AS client_email
 FROM conversations c
 LEFT JOIN LATERAL (
-  SELECT id, status, amount_bob, destination, processed_at
+  SELECT id, status, amount_bob, amount_usd, destination, processed_at
   FROM refunds
   WHERE conversation_id = c.id
   ORDER BY created_at DESC
@@ -120,6 +123,7 @@ function mapRow(row: RawRow): ConversationWithRefundRow {
     refundId: row.refund_id,
     refundStatus: row.refund_status,
     refundAmountBob: row.refund_amount_bob,
+    refundAmountUsd: row.refund_amount_usd,
     refundDestination: row.refund_destination,
     refundProcessedAt: row.refund_processed_at,
     orderCode: row.order_code,
@@ -150,7 +154,7 @@ export async function insertConversation(
                false AS client_anonymized, false AS closed_by_anonymized,
                NULL::timestamptz AS last_message_at, created_at,
                NULL::uuid AS refund_id, NULL::text AS refund_status,
-               NULL::text AS refund_amount_bob, NULL::text AS refund_destination,
+               NULL::text AS refund_amount_bob, NULL::text AS refund_amount_usd, NULL::text AS refund_destination,
                NULL::timestamptz AS refund_processed_at, NULL::text AS order_code,
                NULL::text AS client_email`,
     [

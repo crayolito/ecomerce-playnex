@@ -253,8 +253,9 @@ test("S3: formulario de variante limpio (Costo USD, margen con precio en vivo, s
   assert.doesNotMatch(VARIANTS, /inputSchema/);
   assert.doesNotMatch(VARIANTS, /Campos que debe completar el comprador/);
   assert.match(VARIANTS, /manualFulfillmentType=\{manualFulfillmentType\}/);
-  // S2: para Códigos/Cuentas no se muestran importación ni unidades de pool legado.
-  assert.match(VARIANTS, /!isSingleAutomatic && variant\.fulfillmentType === "own_stock"/);
+  // Importación y unidades dependen solo de que la variante sea own_stock.
+  assert.doesNotMatch(VARIANTS, /!isSingleAutomatic && variant\.fulfillmentType === "own_stock"/);
+  assert.match(VARIANTS, /\{variant\.fulfillmentType === "own_stock" \? \(/);
   assert.match(VARIANTS, /isSingleAutomatic/);
 });
 

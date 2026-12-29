@@ -457,7 +457,7 @@ test("S2: createProduct persiste manual_fulfillment_type y Códigos/Cuentas nace
       const created = await seedProduct(h, {
         manualFulfillmentType: type,
         initialVariant: {
-          stockQuantity: 4,
+          fulfillmentType: "manual_chat",
           slots: {
             clientUsd: { mode: "derived", marginPct: "20" },
           },
@@ -470,7 +470,7 @@ test("S2: createProduct persiste manual_fulfillment_type y Códigos/Cuentas nace
         name: string;
         fulfillment_type: string;
         is_enabled: boolean;
-        stock_quantity: number;
+        stock_quantity: number | null;
         position: number;
         price_client_usd_mode: string;
         price_client_usd_amount: string | null;
@@ -488,7 +488,7 @@ test("S2: createProduct persiste manual_fulfillment_type y Códigos/Cuentas nace
           name: "Estándar",
           fulfillment_type: "manual_chat",
           is_enabled: false,
-          stock_quantity: 4,
+          stock_quantity: null,
           position: 0,
           price_client_usd_mode: "derived",
           price_client_usd_amount: null,
@@ -573,8 +573,10 @@ test("S2: createVariant deriva fulfillment, nace deshabilitada y al final de la 
     for (const type of ["account_pool", "code_pool"] as const) {
       const product = await seedProduct(h, {
         manualFulfillmentType: type,
-        initialVariant: { stockQuantity: 3 },
+        initialVariant: { fulfillmentType: "manual_chat" },
       });
+      // Tope heredado de un producto manual anterior a la elección de entrega.
+      await h.c.query(`UPDATE product_variants SET stock_quantity = 3 WHERE product_id = $1`, [product.id]);
       assert.equal(
         errorOf(
           await h.commands.createVariant({ productId: product.id, name: `Extra ${uniq()}` }),
@@ -616,21 +618,20 @@ test("S2: createVariant deriva fulfillment, nace deshabilitada y al final de la 
         ).code,
         "VARIANT_POLICY_VIOLATION",
       );
-      assert.equal(
-        errorOf(await h.commands.updateVariant({ id: variantId, stockQuantity: null })).code,
-        VALIDATION_FAILED,
-        `${type} rechaza stock null`,
-      );
       const updated = okData(
         await h.commands.updateVariant({ id: variantId, stockQuantity: 0 }),
       ) as { stock_quantity: number | null };
       assert.equal(updated.stock_quantity, 0);
+      const unlimited = okData(
+        await h.commands.updateVariant({ id: variantId, stockQuantity: null }),
+      ) as { stock_quantity: number | null };
+      assert.equal(unlimited.stock_quantity, null, `${type} admite pasar a stock ilimitado`);
     }
 
-    // Producto legado de Códigos/Cuentas: su variante existente sigue siendo editable (precio/stock).
+    // Producto legado de Códigos/Cuentas: una own_stock edita precio; su stock sale solo de las unidades.
     const legacyPool = await seedProduct(h, {
       manualFulfillmentType: "code_pool",
-      initialVariant: { stockQuantity: 1 },
+      initialVariant: { fulfillmentType: "manual_chat" },
     });
     await h.c.query(
       `UPDATE product_variants SET fulfillment_type = 'own_stock', stock_quantity = NULL WHERE product_id = $1`,
@@ -644,21 +645,24 @@ test("S2: createVariant deriva fulfillment, nace deshabilitada y al final de la 
     const legacyEdited = okData(
       await h.commands.updateVariant({
         id: legacyVariant.id,
-        stockQuantity: 8,
         slots: { clientUsd: { mode: "manual", amount: "55" } },
       }),
     ) as { stock_quantity: number | null };
-    assert.equal(legacyEdited.stock_quantity, 8);
+    assert.equal(legacyEdited.stock_quantity, null);
+    assert.equal(
+      errorOf(await h.commands.updateVariant({ id: legacyVariant.id, stockQuantity: 8 })).code,
+      "VARIANT_POLICY_VIOLATION",
+    );
     const legacyListed = okData(await h.commands.listVariants({ productId: legacyPool.id })) as Array<{
       id: string;
       stockQuantity: number | null;
       slots: { clientUsd: { mode: "manual"; amount: string } | null };
     }>;
-    assert.equal(legacyListed[0]!.stockQuantity, 8);
+    assert.equal(legacyListed[0]!.stockQuantity, null);
     assert.deepEqual(legacyListed[0]!.slots.clientUsd, { mode: "manual", amount: "55.00" });
     assert.equal(
       errorOf(await h.commands.updateVariant({ id: legacyVariant.id, stockQuantity: null })).code,
-      VALIDATION_FAILED,
+      "VARIANT_POLICY_VIOLATION",
     );
 
     assert.equal(
@@ -885,7 +889,7 @@ test("S4: account_pool/code_pool rechazan campos no vacíos y productos legacy s
             title: `Bad ${type}`,
             slug: `bad-${type.replace(/_/g, "-")}-${uniq()}`,
             manualFulfillmentType: type,
-            initialVariant: { stockQuantity: 1 },
+            initialVariant: { fulfillmentType: "manual_chat" },
             inputSchema: [{ key: "uid", label: "ID", required: true }],
           }),
         ).code,
@@ -893,7 +897,7 @@ test("S4: account_pool/code_pool rechazan campos no vacíos y productos legacy s
       );
       const created = await seedProduct(h, {
         manualFulfillmentType: type,
-        initialVariant: { stockQuantity: 1 },
+        initialVariant: { fulfillmentType: "manual_chat" },
       });
       const row = await h.c.query<{ input_schema: unknown }>(
         `SELECT input_schema FROM products WHERE id = $1`,

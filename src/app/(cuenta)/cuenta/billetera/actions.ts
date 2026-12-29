@@ -2,6 +2,7 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { loadWalletView } from "@/features/cuenta/lib/wallet-view";
 import { getPool } from "@/lib/db/pool";
 import { resolveRequestIdsFromHeaders } from "@/lib/errors/correlation";
 import { resolveClientIp } from "@/lib/net/client-ip";
@@ -39,7 +40,8 @@ async function requestContext(): Promise<{ ip: string | null; correlationId: str
 
 /**
  * Borde de la recarga (`S3/S4`): la sesión y la IP se resuelven en servidor.
- * El formulario solo aporta `amountBob`; `userId`, `amountUsdt`, tasa y estado
+ * The form only sends `amountBob` or `amountUsd` (mode chosen by the server);
+ * `userId`, `amountUsdt`, tasa y estado
  * se ignoran si llegan del cliente. `redirect()` corre fuera del try/catch.
  */
 export async function startWalletTopupAction(
@@ -52,10 +54,11 @@ export async function startWalletTopupAction(
 
   const { ip, correlationId } = await requestContext();
   const result = await runStartWalletTopupAction(
-    { amountRaw: formData.get("amountBob") },
+    { amountRaw: formData.get("amountBob"), amountUsdRaw: formData.get("amountUsd") },
     {
       resolveUserId: async () => session.userId,
       resolveIp: async () => ip,
+      resolveViewCurrency: async () => (await loadWalletView(pool)).currency,
       pool,
       correlationId,
     },

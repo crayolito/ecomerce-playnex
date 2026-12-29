@@ -230,8 +230,8 @@ test("AC-ORD-7: dos solicitudes de ítems distintos del mismo pedido ⇒ dos fil
     );
     const a = await seedRefund(c, order, { amountBob: "69.60", createdAt: at(10) });
     const b = await c.query<{ id: string }>(
-      `INSERT INTO refunds (order_id, payment_id, order_item_id, amount_bob, destination, status, created_at)
-       VALUES ($1, $2, $3, 139.20, 'wallet', 'requested', '${at(11)}') RETURNING id`,
+      `INSERT INTO refunds (order_id, payment_id, order_item_id, amount_bob, amount_usd, destination, status, created_at)
+       VALUES ($1, $2, $3, 139.20, 20, 'wallet', 'requested', '${at(11)}') RETURNING id`,
       [order.orderId, order.paymentId, itemTwo.rows[0].id],
     );
     const bId = b.rows[0].id;
@@ -243,6 +243,7 @@ test("AC-ORD-7: dos solicitudes de ítems distintos del mismo pedido ⇒ dos fil
     assert.equal(mine.length, 2);
     assert.equal(mine[0].amountBob, "69.60");
     assert.equal(mine[1].amountBob, "139.20");
+    assert.equal(mine[1].amountUsd, "20.00");
   });
 });
 

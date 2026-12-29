@@ -15,6 +15,7 @@ import {
   resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
 import { linkProviderVariant } from "../../src/features/vemper/application/link-provider-variant.ts";
+import { listLinkableProductVariants } from "../../src/features/vemper/data/provider-link.ts";
 import { resolveUnitPrice } from "../../src/features/product-detail/lib/price-resolver.ts";
 import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
 import type { SessionDTO } from "../../src/lib/session/types.ts";
@@ -339,6 +340,37 @@ test("enlazar proveedor conserva input_schema ya definido en la variante", { ski
     assert.equal(result.ok, true);
     const row = await readVariant(fixture.productVariantId);
     assert.deepEqual(row.input_schema, schema);
+  } finally {
+    await cleanup(fixture);
+  }
+});
+
+test("Cuentas y Códigos no se pueden vincular ni desvincular de un proveedor", { skip: !hasDb }, async () => {
+  const fixture = await seed();
+  try {
+    const c = await pool();
+    const admin = await deps({ userId: adminId, role: "admin" });
+    for (const type of ["account_pool", "code_pool"]) {
+      await c.query(
+        `UPDATE products SET manual_fulfillment_type = $2, title = $3
+          WHERE id = (SELECT product_id FROM product_variants WHERE id = $1)`,
+        [fixture.productVariantId, type, `0000 link ${randomUUID().slice(0, 8)}`],
+      );
+      await c.query(`UPDATE product_variants SET fulfillment_type = 'own_stock' WHERE id = $1`, [fixture.productVariantId]);
+      const link = await linkProviderVariant(admin, {
+        productVariantId: fixture.productVariantId,
+        providerVariantId: fixture.zonamoviePlanId,
+        fulfillmentType: "provider_code",
+      });
+      assert.equal(!link.ok && link.error.code, "VARIANT_POLICY_VIOLATION");
+      const unlink = await linkProviderVariant(admin, { productVariantId: fixture.productVariantId, providerVariantId: null });
+      assert.equal(!unlink.ok && unlink.error.code, "VARIANT_POLICY_VIOLATION");
+      const row = await readVariant(fixture.productVariantId);
+      assert.equal(row.fulfillment_type, "own_stock");
+      assert.equal(row.provider_variant_id, null);
+      const linkable = await listLinkableProductVariants(c, 200);
+      assert.equal(linkable.some((v) => v.id === fixture.productVariantId), false);
+    }
   } finally {
     await cleanup(fixture);
   }

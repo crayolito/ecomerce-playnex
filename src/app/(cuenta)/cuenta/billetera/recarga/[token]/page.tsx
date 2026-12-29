@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { getPool } from "@/lib/db/pool";
+import { loadWalletView } from "@/features/cuenta/lib/wallet-view";
 import { loadAccountWallet } from "@/lib/account/queries/account-wallet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WALLET_TOPUP_NOT_FOUND } from "@/lib/errors/codes";
@@ -53,10 +54,16 @@ async function RecargaBody({ params }: RecargaPageProps) {
   }
 
   const wallet = await loadAccountWallet(pool, session.userId);
+  const view = await loadWalletView(pool);
 
   return (
     <main data-testid="cuenta-billetera-recarga" className="w-full">
-      <WalletTopupView token={token} initialTopup={topup} balance={wallet.balance} />
+      <WalletTopupView
+        token={token}
+        initialTopup={topup}
+        balanceUsd={wallet.balanceUsd}
+        view={view}
+      />
     </main>
   );
 }

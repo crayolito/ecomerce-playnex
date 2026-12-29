@@ -24,7 +24,7 @@ export async function setCustomerResellerAction(raw: unknown) {
   return setCustomerReseller(adminDeps(), raw);
 }
 
-/** S2: ajuste manual de saldo BOB con ledger inmutable, auditoría e idempotencia. */
+/** S2: ajuste manual de saldo USD con ledger inmutable, auditoría e idempotencia. */
 export async function adjustCustomerWalletAction(raw: unknown) {
   return adjustCustomerWallet(adminDeps(), raw);
 }

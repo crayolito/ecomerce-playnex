@@ -431,7 +431,7 @@ async function applyTopupTransaction(
       topup.status === "expired" ||
       isTopupLate(topup.expires_at, tx.transactionTime);
     const nextStatus: ApplyOutcome = late ? "late_confirmed" : "confirmed";
-    const updated = await client.query<{ id: string }>(
+    const updated = await client.query<{ id: string; base_usdt: string }>(
       `UPDATE wallet_topups
        SET status = $2,
            provider_ref = $3,
@@ -441,7 +441,7 @@ async function applyTopupTransaction(
            review_reason = NULL,
            updated_at = $4::timestamptz
        WHERE id = $1 AND status IN ('created', 'pending', 'expired')
-       RETURNING id`,
+       RETURNING id, base_usdt::text AS base_usdt`,
       [
         topup.id,
         nextStatus,
@@ -456,17 +456,17 @@ async function applyTopupTransaction(
     }
 
     await client.query(
-      `INSERT INTO wallets (user_id, balance) VALUES ($1, 0)
+      `INSERT INTO wallets (user_id, balance_usd) VALUES ($1, 0)
        ON CONFLICT (user_id) DO NOTHING`,
       [topup.user_id],
     );
     await client.query(
       `INSERT INTO wallet_ledger (
-         user_id, entry_type, amount, topup_id, idempotency_key, note
+         user_id, entry_type, amount_usd, topup_id, idempotency_key, note
        ) VALUES ($1, 'topup_credit', $2::numeric, $3, $4, 'Recarga Binance')`,
       [
         topup.user_id,
-        topup.amount_bob,
+        updated.rows[0].base_usdt,
         topup.id,
         `topup:${topup.id}`,
       ],

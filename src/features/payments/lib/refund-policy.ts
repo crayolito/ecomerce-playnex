@@ -1,5 +1,5 @@
 /**
- * Destino de reembolso (puro): user → wallet BOB; guest → original_method.
+ * Destino de reembolso (puro): user → wallet USD; guest → original_method.
  */
 export function resolveRefundDestination(
   userId: string | null,

@@ -56,6 +56,7 @@ type ViewRow = {
   fulfillment_status: ItemStatus | null;
   delivered_at: Date | null;
   content_enc: Buffer | null;
+  manual_fulfillment_type: string | null;
   refund_status: string | null;
 };
 
@@ -73,9 +74,12 @@ function toRefundStatus(raw: string | null): OrderDeliveryRefundStatus | null {
 
 const SELECT_VIEW = `SELECT o.public_code, o.status, o.user_id, o.access_token_hash,
        oi.id AS item_id, oi.product_title, oi.variant_name, oi.quantity,
-       oi.fulfillment_status, d.delivered_at, d.content_enc, rf.status AS refund_status
+       oi.fulfillment_status, d.delivered_at, d.content_enc, rf.status AS refund_status,
+       p.manual_fulfillment_type
 FROM orders o
 LEFT JOIN order_items oi ON oi.order_id = o.id
+LEFT JOIN product_variants v ON v.id = oi.variant_id
+LEFT JOIN products p ON p.id = v.product_id
 LEFT JOIN deliveries d ON d.order_item_id = oi.id AND d.status = 'delivered'
 LEFT JOIN LATERAL (
   SELECT r.status
@@ -86,10 +90,10 @@ LEFT JOIN LATERAL (
 ) rf ON true
 WHERE `;
 
-function decodeContent(blob: Buffer | null, revealed: boolean): DeliveryField[] | null {
+function decodeContent(blob: Buffer | null, revealed: boolean, productType: string | null): DeliveryField[] | null {
   if (!blob || !revealed) return null;
   try {
-    return flattenForView(openContent(blob).value);
+    return flattenForView(openContent(blob).value, productType);
   } catch (error) {
     if (error instanceof ContentDecodeError) return null;
     throw error;
@@ -170,7 +174,7 @@ export async function getOrderDeliveryView(
       fulfillmentStatus: row.fulfillment_status ?? "pending",
       deliveredAt: row.delivered_at ? row.delivered_at.toISOString() : null,
       refundStatus: toRefundStatus(row.refund_status),
-      content: decodeContent(row.content_enc, revealed),
+      content: decodeContent(row.content_enc, revealed, row.manual_fulfillment_type),
     }));
 
   return {

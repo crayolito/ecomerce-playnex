@@ -91,7 +91,7 @@ async function seedCustomer(
   const id = row.rows[0].id;
   if (options.walletBalance !== null) {
     await db.query(
-      `INSERT INTO wallets (user_id, balance) VALUES ($1, $2::numeric)`,
+      `INSERT INTO wallets (user_id, balance_usd) VALUES ($1, $2::numeric)`,
       [id, options.walletBalance ?? "0.00"],
     );
   }
@@ -213,6 +213,7 @@ test("T6: cola de recargas lista solo review, DTO acotado y paginación por curs
       Object.keys(page1.data.items[0]).sort(),
       [
         "amountBob",
+        "amountUsd",
         "amountUsdtExpected",
         "createdAt",
         "createdIp",
@@ -320,10 +321,10 @@ test("T6: approve acredita una sola vez, asegura wallet y audita", { skip: gated
     assert.ok(topup.rows[0].reviewed_at);
 
     const wallet = await c.query<{ balance: string }>(
-      `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+      `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
       [user.id],
     );
-    assert.equal(wallet.rows[0].balance, "100.00");
+    assert.equal(wallet.rows[0].balance, "14.37");
 
     const ledger = await c.query<{
       entry_type: string;
@@ -332,14 +333,14 @@ test("T6: approve acredita una sola vez, asegura wallet y audita", { skip: gated
       idempotency_key: string;
       created_by: string;
     }>(
-      `SELECT entry_type, amount::text AS amount, topup_id,
+      `SELECT entry_type, amount_usd::text AS amount, topup_id,
               idempotency_key, created_by
        FROM wallet_ledger WHERE topup_id = $1`,
       [topupId],
     );
     assert.equal(ledger.rows.length, 1);
     assert.equal(ledger.rows[0].entry_type, "topup_credit");
-    assert.equal(ledger.rows[0].amount, "100.00");
+    assert.equal(ledger.rows[0].amount, "14.37");
     assert.equal(ledger.rows[0].idempotency_key, `topup:${topupId}`);
     assert.equal(ledger.rows[0].created_by, adminId);
 
@@ -371,10 +372,10 @@ test("T6: approve acredita una sola vez, asegura wallet y audita", { skip: gated
     );
     assert.equal(ledgerAfter.rows[0].n, 1);
     const walletAfter = await c.query<{ balance: string }>(
-      `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+      `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
       [user.id],
     );
-    assert.equal(walletAfter.rows[0].balance, "100.00");
+    assert.equal(walletAfter.rows[0].balance, "14.37");
   });
 });
 
@@ -392,10 +393,10 @@ test("T6: approve suma al saldo existente de la billetera", { skip: gated }, asy
     ).approveTopup({ topupId });
     assert.equal(out.ok, true, JSON.stringify(out));
     const wallet = await c.query<{ balance: string }>(
-      `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+      `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
       [user.id],
     );
-    assert.equal(wallet.rows[0].balance, "100.00");
+    assert.equal(wallet.rows[0].balance, "54.37");
   });
 });
 
@@ -465,7 +466,7 @@ test("T6: reject valida motivo 3..500, no acredita, audita y es idempotente", { 
     );
     assert.equal(ledger.rows[0].n, 0);
     const wallet = await c.query<{ balance: string }>(
-      `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+      `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
       [user.id],
     );
     assert.equal(wallet.rows[0].balance, "10.00");
@@ -673,10 +674,10 @@ test("T6: dos approves concurrentes ⇒ un solo asiento y un solo crédito", { s
     );
     assert.equal(ledger.rows[0].n, 1);
     const wallet = await pool.query<{ balance: string }>(
-      `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+      `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
       [userId],
     );
-    assert.equal(wallet.rows[0].balance, "100.00");
+    assert.equal(wallet.rows[0].balance, "14.37");
     const topup = await pool.query<{ status: string }>(
       `SELECT status FROM wallet_topups WHERE id = $1`,
       [topupId],

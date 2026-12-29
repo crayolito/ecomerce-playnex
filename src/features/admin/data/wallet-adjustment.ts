@@ -10,8 +10,8 @@ export type WalletAdjustmentDirection = "credit" | "debit";
 
 export type WalletAdjustmentDTO = {
   userId: string;
-  balanceBefore: string;
-  balanceAfter: string;
+  balanceBeforeUsd: string;
+  balanceAfterUsd: string;
   ledgerId: string;
 };
 
@@ -19,7 +19,7 @@ export type WalletAdjustmentCommandInput = {
   userId: string;
   direction: WalletAdjustmentDirection;
   /** Decimal canónico con 2 decimales (`25.50`). */
-  amount: string;
+  amountUsd: string;
   note: string;
   idempotencyKey: string;
 };
@@ -27,15 +27,16 @@ export type WalletAdjustmentCommandInput = {
 type ExistingLedgerRow = {
   ledgerId: string;
   userId: string;
-  amount: string;
-  balanceBefore: string;
-  balanceAfter: string;
+  // NULL for pre-conversion BOB rows, so replaying an old key conflicts.
+  amount: string | null;
+  balanceBeforeUsd: string;
+  balanceAfterUsd: string;
   note: string | null;
 };
 
 type InsertedLedgerRow = {
   ledgerId: string;
-  balanceAfter: string;
+  balanceAfterUsd: string;
 };
 
 function toCents(decimal: string): number {
@@ -65,13 +66,13 @@ export async function adjustCustomerWallet(
   await lockModerableCustomer(client, input.userId, actor);
 
   await client.query(
-    `INSERT INTO wallets (user_id, balance) VALUES ($1, 0)
+    `INSERT INTO wallets (user_id, balance_usd) VALUES ($1, 0)
      ON CONFLICT (user_id) DO NOTHING`,
     [input.userId],
   );
 
-  const wallet = await client.query<{ balance: string }>(
-    `SELECT balance::numeric(14,2)::text AS balance
+  const wallet = await client.query<{ balanceUsd: string }>(
+    `SELECT balance_usd::numeric(14,2)::text AS "balanceUsd"
        FROM wallets
       WHERE user_id = $1
       FOR UPDATE`,
@@ -79,17 +80,17 @@ export async function adjustCustomerWallet(
   );
   const locked = wallet.rows[0];
   if (!locked) throw new BusinessError(INTERNAL_ERROR);
-  const balanceBefore = locked.balance;
+  const balanceBeforeUsd = locked.balanceUsd;
 
-  const signedAmount = input.direction === "credit" ? input.amount : `-${input.amount}`;
+  const signedAmount = input.direction === "credit" ? input.amountUsd : `-${input.amountUsd}`;
   const ledgerKey = `admin_adjustment:${input.userId}:${input.idempotencyKey}`;
 
   const existing = await client.query<ExistingLedgerRow>(
     `SELECT id::text AS "ledgerId",
             user_id::text AS "userId",
-            amount::numeric(14,2)::text AS "amount",
-            (balance_after - amount)::numeric(14,2)::text AS "balanceBefore",
-            balance_after::numeric(14,2)::text AS "balanceAfter",
+            amount_usd::numeric(14,2)::text AS "amount",
+            (balance_after_usd - amount_usd)::numeric(14,2)::text AS "balanceBeforeUsd",
+            balance_after_usd::numeric(14,2)::text AS "balanceAfterUsd",
             note
        FROM wallet_ledger
       WHERE idempotency_key = $1`,
@@ -106,23 +107,23 @@ export async function adjustCustomerWallet(
     }
     return {
       entityId: input.userId,
-      before: { balance_bob: prior.balanceBefore },
+      before: { balance_usd: prior.balanceBeforeUsd },
       after: {
-        balance_bob: prior.balanceAfter,
+        balance_usd: prior.balanceAfterUsd,
         ledger_id: prior.ledgerId,
         direction: input.direction,
-        amount: input.amount,
+        amount_usd: input.amountUsd,
       },
       data: {
         userId: input.userId,
-        balanceBefore: prior.balanceBefore,
-        balanceAfter: prior.balanceAfter,
+        balanceBeforeUsd: prior.balanceBeforeUsd,
+        balanceAfterUsd: prior.balanceAfterUsd,
         ledgerId: prior.ledgerId,
       },
     };
   }
 
-  if (input.direction === "debit" && toCents(balanceBefore) < toCents(input.amount)) {
+  if (input.direction === "debit" && toCents(balanceBeforeUsd) < toCents(input.amountUsd)) {
     throw new BusinessError(INSUFFICIENT_WALLET);
   }
 
@@ -130,12 +131,12 @@ export async function adjustCustomerWallet(
   try {
     const result = await client.query<InsertedLedgerRow>(
       `INSERT INTO wallet_ledger (
-         user_id, entry_type, amount, idempotency_key, note, created_by
+         user_id, entry_type, amount_usd, idempotency_key, note, created_by
        ) VALUES (
          $1, 'admin_adjustment', $2::numeric, $3, $4, $5
        )
        RETURNING id::text AS "ledgerId",
-                 balance_after::numeric(14,2)::text AS "balanceAfter"`,
+                 balance_after_usd::numeric(14,2)::text AS "balanceAfterUsd"`,
       [input.userId, signedAmount, ledgerKey, input.note, actor.userId],
     );
     const row = result.rows[0];
@@ -148,18 +149,18 @@ export async function adjustCustomerWallet(
 
   const data: WalletAdjustmentDTO = {
     userId: input.userId,
-    balanceBefore,
-    balanceAfter: inserted.balanceAfter,
+    balanceBeforeUsd,
+    balanceAfterUsd: inserted.balanceAfterUsd,
     ledgerId: inserted.ledgerId,
   };
   return {
     entityId: input.userId,
-    before: { balance_bob: balanceBefore },
+    before: { balance_usd: balanceBeforeUsd },
     after: {
-      balance_bob: data.balanceAfter,
+      balance_usd: data.balanceAfterUsd,
       ledger_id: data.ledgerId,
       direction: input.direction,
-      amount: input.amount,
+      amount_usd: input.amountUsd,
     },
     data,
   };

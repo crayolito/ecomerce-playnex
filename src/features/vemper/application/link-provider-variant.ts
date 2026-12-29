@@ -11,6 +11,7 @@ import { supportsNoInputLinking } from "../domain/linkable-providers";
 import {
   findProductVariantLinkSnapshot,
   findProviderVariantForLink,
+  hasLockedDeliveryMode,
   linkProductVariant,
   unlinkProductVariant,
 } from "../data/provider-link";
@@ -62,6 +63,9 @@ export async function linkProviderVariant(
     mutate: async (client, input): Promise<MutationOutcome<LinkProviderVariantResult>> => {
       const before = await findProductVariantLinkSnapshot(client, input.productVariantId);
       if (!before) throw new BusinessError(VARIANT_NOT_FOUND);
+      if (before.providerVariantId === null && (await hasLockedDeliveryMode(client, input.productVariantId))) {
+        throw new BusinessError(VARIANT_POLICY_VIOLATION, "El modo de entrega de este producto es fijo");
+      }
 
       if (input.providerVariantId === null) {
         await unlinkProductVariant(client, input.productVariantId);

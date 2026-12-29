@@ -227,7 +227,7 @@ export function AdminCustomersTable({
                 <span className="block">{row.spentBob} BOB</span>
                 <span className="block text-xs text-muted">{row.spentUsd} USD</span>
               </td>
-              <td className="px-3 py-3 tabular-nums text-text">{row.walletBalanceBob} BOB</td>
+              <td className="px-3 py-3 tabular-nums text-text">{row.walletBalanceUsd} USD</td>
               <td className="px-3 py-3">
                 {canModerate(row) ? (
                   <CustomerRowActions

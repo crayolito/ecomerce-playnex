@@ -19,10 +19,10 @@ const row = {
   lastLoginAt: null,
   spentBob: "0.00",
   spentUsd: "0.00",
-  walletBalanceBob: "25.50",
+  walletBalanceUsd: "25.50",
 };
 
-test("S1/S3: la tabla muestra la columna Saldo en BOB y ofrece Ajustar saldo solo en acciones moderables", () => {
+test("S1/S3: la tabla muestra la columna Saldo en USD y ofrece Ajustar saldo solo en acciones moderables", () => {
   const html = renderToHtml(
     React.createElement(AdminCustomersTable, {
       items: [row],
@@ -33,7 +33,7 @@ test("S1/S3: la tabla muestra la columna Saldo en BOB y ofrece Ajustar saldo sol
     }),
   );
   assert.match(html, /<th[^>]*>Saldo<\/th>/);
-  assert.match(html, /25\.50 BOB/);
+  assert.match(html, /25\.50 USD/);
 
   const blocked = renderToHtml(
     React.createElement(AdminCustomersTable, {
@@ -50,7 +50,7 @@ test("S1/S3: la tabla muestra la columna Saldo en BOB y ofrece Ajustar saldo sol
   const src = readFileSync("src/features/admin/components/admin-customers-table.tsx", "utf8");
   assert.match(src, /Ajustar saldo/);
   assert.match(src, /onWalletAdjust/);
-  assert.match(src, /walletBalanceBob/);
+  assert.match(src, /walletBalanceUsd/);
 });
 
 test("S3: modal accesible con saldo actual, acreditar/debitar, monto, nota, error visible y submit bloqueado", () => {
@@ -80,10 +80,10 @@ test("S3: modal accesible con saldo actual, acreditar/debitar, monto, nota, erro
   assert.match(html, /aria-modal="true"/);
   assert.match(html, /Ajustar saldo/);
   assert.match(html, /Saldo actual/);
-  assert.match(html, /25\.50 BOB/);
+  assert.match(html, /25\.50 USD/);
   assert.match(html, /Acreditar/);
   assert.match(html, /Debitar/);
-  assert.match(html, /Monto \(Bs\)/);
+  assert.match(html, /Monto \(USD\)/);
   assert.match(html, /Nota \(1\.\.200\)/);
   assert.match(html, /required/);
   assert.match(html, /<button type="submit" disabled=""/);

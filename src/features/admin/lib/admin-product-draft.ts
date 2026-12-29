@@ -55,6 +55,42 @@ export function isSingleAutomaticManualType(value: string | null | undefined): b
   return value === "account_pool" || value === "code_pool";
 }
 
+export type DeliveryMode = "manual_chat" | "own_stock";
+
+/** Modo de entrega de Códigos/Cuentas: se elige en el alta y queda fijo. */
+export const DELIVERY_MODE_OPTIONS: ReadonlyArray<{ value: DeliveryMode; label: string; hint: string }> = [
+  { value: "manual_chat", label: "Manual", hint: "Entregás vos por chat. El stock es ilimitado." },
+  {
+    value: "own_stock",
+    label: "Inmediata",
+    hint: "Se entrega sola tras el pago. Cada unidad cargada suma 1 de stock; después de guardar vas a cargarla.",
+  },
+];
+
+/** Recargas: siempre. Códigos/Cuentas: solo el tope que ya traía un producto manual anterior. */
+export function editsStockQuantity(
+  manualType: ProductRowDTO["manualFulfillmentType"],
+  variant: VariantRowDTO | "new" | null,
+): boolean {
+  if (manualType === "manual_topup") return true;
+  if (!isSingleAutomaticManualType(manualType) || variant === null || variant === "new") return false;
+  return variant.fulfillmentType === "manual_chat" && variant.stockQuantity !== null;
+}
+
+/** `null` = producto sin variante automática. */
+export function createdProductTab(mode: DeliveryMode | null): "product" | "variants" {
+  return mode === "manual_chat" ? "product" : "variants";
+}
+
+export function productStockLabel(
+  stockAvailable: number | null,
+  row: Pick<ProductRowDTO, "manualFulfillmentType" | "variantCount">,
+): string | number {
+  if (stockAvailable !== null) return stockAvailable;
+  // El servidor solo manda `null` con variante cuando el producto manual de Códigos/Cuentas no tiene tope.
+  return isSingleAutomaticManualType(row.manualFulfillmentType) && row.variantCount > 0 ? "Ilimitado" : "—";
+}
+
 export type SlotDraft = { mode: "none" | "manual" | "derived"; amount: string; marginPct: string };
 
 export type VariantDraft = {
@@ -222,33 +258,29 @@ export function buildVariantPayload(
 }
 
 export type InitialVariantPayload = {
-  stockQuantity: number;
+  fulfillmentType: DeliveryMode;
   slots?: Record<string, unknown>;
   costAmount: string | null;
   costCurrency: "USD" | null;
 };
 
 /**
- * Variante única automática de `account_pool`/`code_pool`: stock obligatorio (entero ≥ 0) y
- * slots como en el alta de variante. Nombre y `is_enabled` los fija el servidor.
+ * Variante única automática de `account_pool`/`code_pool`: modo de entrega explícito (después no
+ * se cambia) y slots como en el alta de variante. Nombre, `is_enabled` y stock los fija el servidor.
  */
 export function buildInitialVariantPayload(
   draft: VariantDraft,
+  mode: DeliveryMode | "",
 ):
   | { ok: true; payload: InitialVariantPayload }
   | { ok: false; message: string } {
-  const built = buildVariantPayload(
-    { ...draft, name: SINGLE_VARIANT_NAME, isEnabled: false },
-    { withStockQuantity: true, requireStockQuantity: true },
-  );
+  if (mode === "") return { ok: false, message: "Elegí el modo de entrega: Manual o Inmediata." };
+  const built = buildVariantPayload({ ...draft, name: SINGLE_VARIANT_NAME, isEnabled: false });
   if (!built.ok) return built;
-  if (built.payload.stockQuantity === null || built.payload.stockQuantity === undefined) {
-    return { ok: false, message: "Stock obligatorio: ingresá un entero ≥ 0." };
-  }
   return {
     ok: true,
     payload: {
-      stockQuantity: built.payload.stockQuantity,
+      fulfillmentType: mode,
       ...(built.payload.slots ? { slots: built.payload.slots } : {}),
       costAmount: built.payload.costAmount,
       costCurrency: built.payload.costCurrency,

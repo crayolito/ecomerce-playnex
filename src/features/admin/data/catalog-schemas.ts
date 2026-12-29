@@ -142,9 +142,16 @@ export type ManualFulfillmentType = z.infer<typeof manualFulfillmentTypeSchema>;
 
 const productCategoryIds = z.array(uuid).max(50);
 
+const fulfillment = z.enum(["own_stock", "manual_chat"]);
+
+/**
+ * Variante única de `account_pool`/`code_pool`. El modo de entrega se elige solo acá (omitido =
+ * `manual_chat`) y queda fijo: los esquemas de edición no lo admiten. Sin `stockQuantity`:
+ * manual nace ilimitado e inmediata cuenta las unidades cargadas.
+ */
 const initialVariantSchema = z
   .strictObject({
-    stockQuantity: z.number().int().min(0),
+    fulfillmentType: fulfillment.optional(),
     slots: slotsSchema.optional(),
     costAmount: costAmount.nullable().optional(),
     costCurrency: z.literal("USD").nullable().optional(),
@@ -253,7 +260,6 @@ export const selectProductProviderImageSchema = z.strictObject({
 
 // ---- A3 variantes -----------------------------------------------------------
 
-const fulfillment = z.enum(["own_stock", "manual_chat"]);
 const costCurrency = z.literal("USD");
 /** Stock numérico de entrega manual; NULL = sin tope. Entero ≥ 0. */
 const stockQuantity = z.number().int().min(0).nullable();

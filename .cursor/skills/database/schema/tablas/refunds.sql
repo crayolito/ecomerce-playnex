@@ -1,6 +1,6 @@
 -- tabla: refunds
 
--- generado de db/schema.sql (última migración 0052) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0053) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.refunds (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -21,11 +21,13 @@ CREATE TABLE public.refunds (
     guest_whatsapp text,
     approved_by uuid,
     approved_at timestamp with time zone,
+    amount_usd numeric(14,2),
     CONSTRAINT ck_refund_approved CHECK (((status <> 'approved'::text) OR ((approved_by IS NOT NULL) AND (approved_at IS NOT NULL)))),
     CONSTRAINT ck_refund_done CHECK (((status <> 'done'::text) OR ((processed_by IS NOT NULL) AND (processed_at IS NOT NULL)))),
     CONSTRAINT ck_refund_guest_whatsapp_e164 CHECK (((guest_whatsapp IS NULL) OR (guest_whatsapp ~ '^\+[1-9][0-9]{7,14}$'::text))),
     CONSTRAINT ck_refund_status CHECK ((status = ANY (ARRAY['requested'::text, 'approved'::text, 'done'::text, 'rejected'::text]))),
     CONSTRAINT refunds_amount_bob_check CHECK ((amount_bob > (0)::numeric)),
+    CONSTRAINT refunds_amount_usd_check CHECK ((amount_usd > (0)::numeric)),
     CONSTRAINT refunds_destination_check CHECK ((destination = ANY (ARRAY['wallet'::text, 'original_method'::text])))
 );
 

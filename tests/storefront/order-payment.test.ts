@@ -136,7 +136,7 @@ test("qr_bob: persiste qr_payload + provider_ref en la misma TX (T13/AC-SF-12)",
   });
 });
 
-test("wallet USD: startOrderPayment debita en Bs con fx congelado y confirma el pedido", async (t) => {
+test("wallet USD: startOrderPayment debita orders.total en USD y confirma el pedido", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -150,7 +150,7 @@ test("wallet USD: startOrderPayment debita en Bs con fx congelado y confirma el 
     );
     const userId = user.rows[0].id;
     await c.query(
-      `INSERT INTO wallets (user_id, balance) VALUES ($1, '100.00'::numeric)`,
+      `INSERT INTO wallets (user_id, balance_usd) VALUES ($1, '100.00'::numeric)`,
       [userId],
     );
     const { orderId, token } = await seedOrder(c, {
@@ -177,19 +177,19 @@ test("wallet USD: startOrderPayment debita en Bs con fx congelado y confirma el 
     assert.equal(order.rows[0].status, "paid");
 
     const wallet = await c.query<{ balance: string }>(
-      `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+      `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
       [userId],
     );
-    assert.equal(wallet.rows[0].balance, "30.40");
+    assert.equal(wallet.rows[0].balance, "90.00");
 
     const ledger = await c.query<{ entry_type: string; amount: string }>(
-      `SELECT entry_type, amount::text AS amount
+      `SELECT entry_type, amount_usd::text AS amount
        FROM wallet_ledger WHERE payment_id = $1`,
       [payment.paymentId],
     );
     assert.equal(ledger.rows.length, 1);
     assert.equal(ledger.rows[0].entry_type, "purchase_debit");
-    assert.equal(ledger.rows[0].amount, "-69.60");
+    assert.equal(ledger.rows[0].amount, "-10.00");
 
     const job = await c.query(
       `SELECT 1 FROM jobs WHERE dedup_key = $1`,
@@ -213,7 +213,7 @@ test("wallet USD con saldo insuficiente: propaga INSUFFICIENT_WALLET sin escribi
     );
     const userId = user.rows[0].id;
     await c.query(
-      `INSERT INTO wallets (user_id, balance) VALUES ($1, '10.00'::numeric)`,
+      `INSERT INTO wallets (user_id, balance_usd) VALUES ($1, '9.99'::numeric)`,
       [userId],
     );
     const { orderId, token } = await seedOrder(c, {
@@ -238,10 +238,10 @@ test("wallet USD con saldo insuficiente: propaga INSUFFICIENT_WALLET sin escribi
     );
     assert.equal(payments.rows[0].n, 0);
     const wallet = await c.query<{ balance: string }>(
-      `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+      `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
       [userId],
     );
-    assert.equal(wallet.rows[0].balance, "10.00");
+    assert.equal(wallet.rows[0].balance, "9.99");
     const order = await c.query<{ status: string }>(
       `SELECT status FROM orders WHERE id = $1`,
       [orderId],

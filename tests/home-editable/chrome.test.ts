@@ -42,7 +42,8 @@ const SNAPSHOT_ROW = {
   wallet_enabled: false,
   binance_enabled: true,
   has_rate: true,
-  wallet_centavos: "125500" as string | null,
+  wallet_fx_rate: "10.000000" as string | null,
+  wallet_balance_usd: "1255.00" as string | null,
 };
 
 const currencyState = {
@@ -68,7 +69,7 @@ test("T-16 chrome resolución: default seguro sin queries, categorías activas, 
     currencyState,
     supportWhatsapp: "https://wa.me/59170000000",
     legal: emptyLegal,
-    walletBalanceCentavos: 125500,
+    walletBalanceUsd: "1255.00",
     currentYear: 2031,
     logger: logger.logger,
   });
@@ -85,7 +86,7 @@ test("T-16 chrome resolución: default seguro sin queries, categorías activas, 
   assert.equal(resolved.footer.copyright, "© 2031 PlayNexStore. Todos los derechos reservados.");
   assert.equal(resolved.currency.label, "BOB");
   assert.deepEqual(resolved.currency.sellable, ["BOB", "USD"]);
-  assert.equal(resolved.walletBalanceCentavos, 125500);
+  assert.equal(resolved.walletBalanceUsd, "1255.00");
   assert.equal(resolved.supportWhatsapp, "https://wa.me/59170000000");
   assert.equal(resolved.legalWarning, "faltan");
 
@@ -146,7 +147,7 @@ test("T-16 chrome resolución: default seguro sin queries, categorías activas, 
     currencyState,
     supportWhatsapp: null,
     legal: emptyLegal,
-    walletBalanceCentavos: null,
+    walletBalanceUsd: null,
     currentYear: 2030,
     logger: logger.logger,
     resolveDestinations: fakeDestinations,
@@ -234,7 +235,7 @@ test("T-16 chrome: si la BD falla NO se cae (default seguro, logs y recuperació
   ]);
   assert.equal(first.supportWhatsapp, null);
   assert.deepEqual(first.legalLinks, []);
-  assert.equal(first.walletBalanceCentavos, null);
+  assert.equal(first.walletBalanceUsd, null);
   assert.equal(first.currency.label, "BOB");
   assert.deepEqual(first.currency.sellable, []);
 
@@ -245,7 +246,7 @@ test("T-16 chrome: si la BD falla NO se cae (default seguro, logs y recuperació
     }
     assert.match(sql, /FROM wallets w/);
     assert.equal(params?.[0], "u-1");
-    return { rows: [{ ...SNAPSHOT_ROW, default_currency: "BOB", wallet_centavos: "900" }] };
+    return { rows: [{ ...SNAPSHOT_ROW, default_currency: "BOB", wallet_balance_usd: "9.00" }] };
   });
   const recovered = await loadShopChrome({
     db: healthy.db,
@@ -271,7 +272,7 @@ test("T-16 chrome: si la BD falla NO se cae (default seguro, logs y recuperació
   assert.equal(recovered.header.categories.items[0].label, "Gift Cards");
   assert.equal(recovered.legalLinks.length, 2);
   assert.equal(recovered.legalWarning, null);
-  assert.equal(recovered.walletBalanceCentavos, 900);
+  assert.equal(recovered.walletBalanceUsd, "9.00");
   assert.equal(recovered.currency.label, "USD");
   assert.equal(recovered.footer.copyright, "© 2033 PlayNexStore. Todos los derechos reservados.");
 });
@@ -287,7 +288,7 @@ test("T-16 snapshot: una query de settings/moneda/soporte/saldo; guest null y lo
       rows: [
         {
           ...SNAPSHOT_ROW,
-          wallet_centavos: params?.[0] === null ? null : SNAPSHOT_ROW.wallet_centavos,
+          wallet_balance_usd: params?.[0] === null ? null : SNAPSHOT_ROW.wallet_balance_usd,
         },
       ],
     };
@@ -302,7 +303,7 @@ test("T-16 snapshot: una query de settings/moneda/soporte/saldo; guest null y lo
   });
   assert.equal(seenParam, null);
   assert.equal(snapshotDb.queries(), 1);
-  assert.equal(guest.walletBalanceCentavos, null);
+  assert.equal(guest.walletBalanceUsd, null);
   assert.equal(guest.currency.label, "USD", "cookie vendible gana al default USD");
   assert.equal(guest.supportWhatsapp, "https://wa.me/59170000000");
 
@@ -315,7 +316,7 @@ test("T-16 snapshot: una query de settings/moneda/soporte/saldo; guest null y lo
     readCurrencyCookie: async () => "BOB",
   });
   assert.equal(seenParam, "u-9");
-  assert.equal(logged.walletBalanceCentavos, 125500);
+  assert.equal(logged.walletBalanceUsd, "1255.00");
   assert.equal(logged.currency.label, "BOB");
   assert.deepEqual(logged.currency.sellable, ["BOB", "USD"]);
 });
@@ -326,7 +327,7 @@ test("T-16 chrome presupuesto: hit ≤2 queries y miss ≤3 (sin queries de dest
   const db = {
     query: async () => {
       counter.queries += 1;
-      return { rows: [{ ...SNAPSHOT_ROW, wallet_centavos: null }] };
+      return { rows: [{ ...SNAPSHOT_ROW, wallet_balance_usd: null }] };
     },
   } as unknown as Queryable;
   const content: HomeContent = structuredClone(DEFAULT_HOME_CONTENT);
@@ -374,7 +375,7 @@ test("T-16 chrome presupuesto: hit ≤2 queries y miss ≤3 (sin queries de dest
 test("S6 chrome: país por IP resuelve la moneda sin cookie explícita (BO→BOB, extranjero→USD)", async () => {
   const logger = makeLogger();
   const { db, queries } = fakeDb(() => ({
-    rows: [{ ...SNAPSHOT_ROW, default_currency: "BOB", wallet_centavos: null }],
+    rows: [{ ...SNAPSHOT_ROW, default_currency: "BOB", wallet_balance_usd: null }],
   }));
   const baseDeps = {
     db,

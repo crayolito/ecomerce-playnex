@@ -30,7 +30,7 @@ export type CustomerListRow = {
   lastLoginAt: string | null;
   spentBob: string;
   spentUsd: string;
-  walletBalanceBob: string;
+  walletBalanceUsd: string;
 };
 
 export type CustomerCursor = { createdAt: string; id: string };
@@ -45,7 +45,7 @@ const CUSTOMER_SELECT = `SELECT u.id::text AS "id",
        u.last_login_at::text AS "lastLoginAt",
        COALESCE(s.spent_bob, 0)::numeric(14,2)::text AS "spentBob",
        COALESCE(s.spent_usd, 0)::numeric(14,2)::text AS "spentUsd",
-       COALESCE(w.balance, 0)::numeric(14,2)::text AS "walletBalanceBob"
+       COALESCE(w.balance_usd, 0)::numeric(14,2)::text AS "walletBalanceUsd"
   FROM users u
   LEFT JOIN LATERAL (
        -- Estados con dinero real (AC-CLI-8); nunca pending_payment/expired/cancelled.

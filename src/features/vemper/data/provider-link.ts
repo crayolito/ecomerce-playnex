@@ -81,6 +81,18 @@ export async function findProductVariantLinkSnapshot(
   };
 }
 
+/** Cuentas y Códigos fijan su modo de entrega al crearse: ni vincular ni desvincular puede cambiarlo. */
+export async function hasLockedDeliveryMode(db: Queryable, productVariantId: string): Promise<boolean> {
+  const result = await db.query(
+    `SELECT 1
+       FROM product_variants v
+       JOIN products p ON p.id = v.product_id
+      WHERE v.id = $1 AND p.manual_fulfillment_type IN ('account_pool', 'code_pool')`,
+    [productVariantId],
+  );
+  return result.rows.length > 0;
+}
+
 export type LinkProductVariantInput = {
   productVariantId: string;
   providerVariantId: string;
@@ -214,6 +226,7 @@ export async function listLinkableProductVariants(
       WHERE v.deleted_at IS NULL
         AND p.deleted_at IS NULL
         AND v.fulfillment_type IN ('own_stock', 'manual_chat')
+        AND (p.manual_fulfillment_type IS NULL OR p.manual_fulfillment_type = 'manual_topup')
       ORDER BY p.title, v.name
       LIMIT $1`,
     [Math.min(200, Math.max(1, limit))],

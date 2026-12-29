@@ -1,5 +1,6 @@
 import "server-only";
 import { bobEquivalentFromUsd } from "../../../lib/currency/bob-equivalent";
+import { walletUsdFromBob } from "../../../lib/currency/wallet-money";
 
 export { bobEquivalentFromUsd };
 
@@ -62,4 +63,14 @@ export function amountBobFromOrder(input: {
 }): string {
   if (input.currency === "BOB") return toScale(input.total, 2);
   return bobEquivalentFromUsd(input.total, input.fxRateToBob);
+}
+
+/** USD moved by the wallet for an order: USD = total; BOB = converted at the order rate. */
+export function amountUsdFromOrder(input: {
+  currency: "BOB" | "USD";
+  total: string;
+  fxRateToBob: string;
+}): string {
+  if (input.currency === "USD") return toScale(input.total, 2);
+  return walletUsdFromBob(input.total, input.fxRateToBob);
 }

@@ -22,7 +22,11 @@ import {
   UserIcon,
 } from "@/components/ui/icons";
 import { AccountRoundAvatar } from "@/features/account/components/account-round-avatar";
-import { formatBs } from "@/features/account/lib/format-bs";
+import {
+  formatWalletAmount,
+  resolveWalletView,
+  WALLET_RATE_MISSING_NOTICE,
+} from "@/lib/currency/wallet-money";
 import {
   getServerCartSnapshot,
   readCartSnapshot,
@@ -84,8 +88,10 @@ type StoreHeaderProps = {
   currencyLabel: StoreCurrency;
   /** Monedas cobrables ahora (riel habilitado). Sin dato, el header no ofrece alternativas. */
   sellableCurrencies?: readonly StoreCurrency[];
-  /** Centavos enteros de Bs; `null` (guest/sin dato) oculta el saldo. */
-  walletBalanceCentavos: number | null;
+  /** USD balance; `null` (guest/unknown) hides it. */
+  walletBalanceUsd?: string | null;
+  /** Current Bs per USD used when the selected currency is BOB. */
+  walletFxRate?: string | null;
   /** Badge client-side desde `cart-store`; default 0 en SSR. */
   cartCount?: number;
   promo?: StoreHeaderPromo | null;
@@ -109,7 +115,8 @@ export function StoreHeader({
   categories,
   currencyLabel,
   sellableCurrencies,
-  walletBalanceCentavos,
+  walletBalanceUsd = null,
+  walletFxRate = null,
   cartCount = 0,
   promo: promoProp = null,
   activePromo = null,
@@ -171,8 +178,9 @@ export function StoreHeader({
   const menuLinks = menu
     .slice(0, MENU_LINK_LIMIT)
     .filter((link) => link.label.trim().length > 0);
+  const walletView = resolveWalletView(currency, walletFxRate);
   const balanceLabel =
-    walletBalanceCentavos === null ? null : formatBs(walletBalanceCentavos);
+    walletBalanceUsd === null ? null : formatWalletAmount(walletBalanceUsd, walletView);
 
   const resolvedLogoSrc = safePublicHref(logo?.src) ?? FALLBACK_LOGO_SRC;
   const logoSrc = logoFailed ? FALLBACK_LOGO_SRC : resolvedLogoSrc;
@@ -457,10 +465,14 @@ export function StoreHeader({
             {balanceLabel !== null ? (
               <span
                 data-testid="header-wallet-balance"
+                title={walletView.rateMissing ? WALLET_RATE_MISSING_NOTICE : undefined}
                 className="hidden border-l border-bg px-2.5 text-sm font-semibold tabular-nums text-text sm:inline"
               >
                 {balanceLabel}
               </span>
+            ) : null}
+            {balanceLabel !== null && walletView.rateMissing ? (
+              <span className="sr-only">{WALLET_RATE_MISSING_NOTICE}</span>
             ) : null}
           </div>
 
@@ -706,6 +718,9 @@ export function StoreHeader({
                 >
                   {balanceLabel}
                 </p>
+                {walletView.rateMissing ? (
+                  <p className="mt-1 text-xs text-muted">{WALLET_RATE_MISSING_NOTICE}</p>
+                ) : null}
               </div>
             ) : null}
 

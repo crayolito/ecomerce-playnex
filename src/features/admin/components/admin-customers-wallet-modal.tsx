@@ -11,7 +11,7 @@ import { AdminCloseIcon } from "./admin-nav-icons";
 
 export type WalletAdjustmentFormValues = {
   direction: "credit" | "debit";
-  amount: string;
+  amountUsd: string;
   note: string;
   idempotencyKey: string;
 };
@@ -26,7 +26,7 @@ type AdminCustomersWalletModalProps = {
 };
 
 /**
- * Ajuste manual de saldo BOB (S3): acreditar/debitar con monto y nota
+ * Ajuste manual de saldo USD (S3): acreditar/debitar con monto y nota
  * obligatorios. El cliente solo manda el payload; saldos y actor se resuelven
  * en servidor. Mismo patrón bloqueante/accesible que `AdminRefundDecisionModal`.
  */
@@ -46,7 +46,7 @@ export function AdminCustomersWalletModal({
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [lastKey, setLastKey] = useState<string | null>(null);
-  const formKey = open && row ? `${row.id}:${row.walletBalanceBob}` : null;
+  const formKey = open && row ? `${row.id}:${row.walletBalanceUsd}` : null;
 
   // Al abrir otro cliente o reabrir el modal, el formulario arranca vacío.
   if (formKey !== lastKey) {
@@ -94,7 +94,7 @@ export function AdminCustomersWalletModal({
     }
     onSubmit({
       direction,
-      amount: trimmedAmount,
+      amountUsd: trimmedAmount,
       note: trimmedNote,
       idempotencyKey: submissionRef.current.key,
     });
@@ -138,7 +138,7 @@ export function AdminCustomersWalletModal({
           </div>
           <div>
             <dt className="text-xs uppercase tracking-wide text-muted">Saldo actual</dt>
-            <dd className="tabular-nums text-text">{row.walletBalanceBob} BOB</dd>
+            <dd className="tabular-nums text-text">{row.walletBalanceUsd} USD</dd>
           </div>
         </dl>
 
@@ -174,7 +174,7 @@ export function AdminCustomersWalletModal({
           </fieldset>
 
           <label className="flex flex-col gap-1.5 text-sm">
-            <span className="text-xs font-medium uppercase tracking-wide text-muted">Monto (Bs)</span>
+            <span className="text-xs font-medium uppercase tracking-wide text-muted">Monto (USD)</span>
             <input
               type="text"
               inputMode="decimal"

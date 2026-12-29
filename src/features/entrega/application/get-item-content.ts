@@ -80,10 +80,13 @@ export async function getItemContent(
     throw new BusinessError(RESOURCE_NOT_FOUND);
   }
 
-  const delivery = await db.query<{ content_enc: Buffer | null }>(
-    `SELECT content_enc
-       FROM deliveries
-      WHERE order_item_id = $1 AND status = 'delivered'
+  const delivery = await db.query<{ content_enc: Buffer | null; manual_fulfillment_type: string | null }>(
+    `SELECT d.content_enc, p.manual_fulfillment_type
+       FROM deliveries d
+       JOIN order_items oi ON oi.id = d.order_item_id
+       LEFT JOIN product_variants v ON v.id = oi.variant_id
+       LEFT JOIN products p ON p.id = v.product_id
+      WHERE d.order_item_id = $1 AND d.status = 'delivered'
       LIMIT 1`,
     [input.orderItemId],
   );
@@ -92,7 +95,7 @@ export async function getItemContent(
   if (!blob) throw new BusinessError(RESOURCE_NOT_FOUND);
 
   try {
-    return { fields: flattenForView(openContent(blob).value) };
+    return { fields: flattenForView(openContent(blob).value, delivery.rows[0].manual_fulfillment_type) };
   } catch (error) {
     if (error instanceof ContentDecodeError) throw new BusinessError(KEYRING_INVALID);
     throw error;

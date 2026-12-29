@@ -405,19 +405,21 @@ export async function createProduct(c: PoolClient, input: ProductCreate): Promis
   if (categoryIds.length > 0) {
     await replaceProductCategories(c, String(after.id), categoryIds);
   }
+  let initialFulfillmentType: VariantInsert["fulfillmentType"] | null = null;
   if (hasSingleAutomaticVariant(input.manualFulfillmentType)) {
     const initialVariant = input.initialVariant;
     if (!initialVariant) throw new BusinessError(VALIDATION_FAILED);
+    initialFulfillmentType = initialVariant.fulfillmentType ?? "manual_chat";
     await insertVariantRow(c, {
       productId: String(after.id),
       name: "Estándar",
-      fulfillmentType: "manual_chat",
+      fulfillmentType: initialFulfillmentType,
       isEnabled: false,
       position: 0,
       inputSchema: "[]",
       costAmount: initialVariant.costAmount ?? null,
       costCurrency: initialVariant.costCurrency ?? null,
-      stockQuantity: initialVariant.stockQuantity,
+      stockQuantity: null,
       slots: initialVariant.slots,
     });
   }
@@ -432,7 +434,13 @@ export async function createProduct(c: PoolClient, input: ProductCreate): Promis
     : input.descriptionHtml !== undefined
       ? descriptionAuditMeta(after, prepared.descriptionHtml ?? "")
       : productAuditMeta(after);
-  return { entityId: String(after.id), before: null, after: auditAfter, data: after };
+  // La elección es irreversible y no pasa por `catalog.variant.create`.
+  return {
+    entityId: String(after.id),
+    before: null,
+    after: initialFulfillmentType ? { ...auditAfter, fulfillmentType: initialFulfillmentType } : auditAfter,
+    data: after,
+  };
 }
 
 async function lockProduct(c: PoolClient, id: string): Promise<Row> {
@@ -720,7 +728,10 @@ export type ProductRowDTO = {
   instructionsHtml: string | null;
   instructionsTitle: string | null;
   variantCount: number;
-  /** Suma de stock disponible (códigos / espejo / stock_quantity). Null si no hay variantes. */
+  /**
+   * Suma de stock disponible (códigos / espejo / stock_quantity). Null si no hay variantes o si
+   * un `account_pool`/`code_pool` manual es ilimitado.
+   */
   stockAvailable: number | null;
   coverSrc: string | null;
   /** Imagen propia del producto (`product_images` cover); null si no tiene o falta Cloudinary. */
@@ -893,6 +904,8 @@ const PRODUCT_LIST_SELECT = `SELECT p.id, p.title, p.slug, p.status,
               WHERE v.product_id = p.id AND v.deleted_at IS NULL) AS "variantCount",
             (SELECT CASE
                WHEN count(*) = 0 THEN NULL
+               WHEN p.manual_fulfillment_type IN ('account_pool', 'code_pool')
+                AND bool_and(v.fulfillment_type = 'manual_chat' AND v.stock_quantity IS NULL) THEN NULL
                ELSE COALESCE(SUM(
                  CASE v.fulfillment_type
                    WHEN 'own_stock' THEN (
@@ -1112,11 +1125,12 @@ async function readVariant(db: Pick<Pool, "query">, id: string): Promise<Row> {
 export async function updateVariant(c: PoolClient, input: VariantUpdate): Promise<MutationOutcome<Row>> {
   const locked = await c.query<{
     fulfillment_type: string;
+    stock_quantity: number | null;
     provider_variant_id: string | null;
     provider: string | null;
     manual_fulfillment_type: string | null;
   }>(
-    `SELECT v.fulfillment_type, v.provider_variant_id, pv.provider, p.manual_fulfillment_type
+    `SELECT v.fulfillment_type, v.stock_quantity, v.provider_variant_id, pv.provider, p.manual_fulfillment_type
        FROM product_variants v
        JOIN products p ON p.id = v.product_id
        LEFT JOIN provider_variants pv ON pv.id = v.provider_variant_id
@@ -1146,10 +1160,10 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
       throw new BusinessError(VARIANT_POLICY_VIOLATION);
     }
   }
-  if (isSingleVariantProduct) {
-    // La variante única de Códigos/Cuentas siempre conserva un stock numérico obligatorio.
-    if (input.stockQuantity === undefined || input.stockQuantity === null) {
-      throw new AdminValidationError({ stockQuantity: ["required"] }, VALIDATION_FAILED);
+  if (isSingleVariantProduct && current.fulfillment_type === "manual_chat") {
+    // Solo los productos creados antes de la elección de entrega tienen tope: se conserva o se quita, nunca se estrena.
+    if (typeof input.stockQuantity === "number" && current.stock_quantity === null) {
+      throw new BusinessError(VARIANT_POLICY_VIOLATION);
     }
   } else if (
     input.stockQuantity !== undefined &&
@@ -1259,10 +1273,13 @@ export type VariantRowDTO = {
   provider: string | null;
   costAmount: string | null;
   costCurrency: "BOB" | "USD" | null;
-  /** `manual_chat` o variante única de `account_pool`/`code_pool`; NULL = sin tope (solo `manual_topup`). */
+  /** `manual_chat`; NULL = sin tope. */
   stockQuantity: number | null;
   /** Códigos `available` para `own_stock`; null en otros tipos. */
   availableUnits: number | null;
+  /** Unidades reservadas y entregadas; solo en la variante inmediata de `account_pool`/`code_pool`. */
+  reservedUnits?: number;
+  deliveredUnits?: number;
   /** Stock espejado del proveedor; null si no aplica. */
   providerStock: number | null;
   slots: {
@@ -1292,6 +1309,8 @@ type VariantListRow = {
   costCurrency: "BOB" | "USD" | null;
   stockQuantity: number | null;
   availableUnits: number | null;
+  reservedUnits: number;
+  deliveredUnits: number;
   providerStock: number | null;
   inputSchema: unknown;
   manualFulfillmentType: string | null;
@@ -1338,6 +1357,10 @@ export async function listVariants(
     `v.stock_quantity AS "stockQuantity"`,
     `(SELECT count(*)::int FROM stock_units su
         WHERE su.variant_id = v.id AND su.status = 'available') AS "availableUnits"`,
+    `(SELECT count(*)::int FROM stock_units su
+        WHERE su.variant_id = v.id AND su.status = 'reserved') AS "reservedUnits"`,
+    `(SELECT count(*)::int FROM stock_units su
+        WHERE su.variant_id = v.id AND su.status = 'delivered') AS "deliveredUnits"`,
     `pv.stock AS "providerStock"`,
     `v.input_schema AS "inputSchema"`,
     `p.manual_fulfillment_type AS "manualFulfillmentType"`,
@@ -1371,9 +1394,11 @@ export async function listVariants(
       provider: row.provider,
       costAmount: row.costAmount,
       costCurrency: row.costCurrency,
-      stockQuantity:
-        row.fulfillmentType === "manual_chat" || isSingleVariantProduct ? row.stockQuantity : null,
+      stockQuantity: row.fulfillmentType === "manual_chat" ? row.stockQuantity : null,
       availableUnits: row.fulfillmentType === "own_stock" ? row.availableUnits : null,
+      ...(isSingleVariantProduct && row.fulfillmentType === "own_stock"
+        ? { reservedUnits: row.reservedUnits, deliveredUnits: row.deliveredUnits }
+        : {}),
       providerStock: isProvider ? row.providerStock : null,
       slots: {
         clientUsd: slotDTO(row, "clientUsd"),

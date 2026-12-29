@@ -187,11 +187,11 @@ test("AC-ORD-8: acreditar a saldo deja done + 1 asiento refund_credit y job", { 
     assert.deepEqual(refund.rows[0], { status: "done", destination: "wallet" });
 
     const ledger = await c.query<{ amount: string; idempotency_key: string }>(
-      `SELECT amount::text AS amount, idempotency_key FROM wallet_ledger WHERE refund_id = $1`,
+      `SELECT amount_usd::text AS amount, idempotency_key FROM wallet_ledger WHERE refund_id = $1`,
       [refundId],
     );
     assert.equal(ledger.rowCount, 1);
-    assert.equal(ledger.rows[0].amount, "69.60");
+    assert.equal(ledger.rows[0].amount, "10.00");
     assert.equal(ledger.rows[0].idempotency_key, `refund:${refundId}`);
 
     const job = await c.query(`SELECT 1 FROM jobs WHERE dedup_key = $1`, [`refund:${refundId}:done`]);

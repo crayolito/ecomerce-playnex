@@ -61,6 +61,7 @@ const TOPUP = {
   userEmail: "ana@test.local",
   createdAt: "2026-12-22 11:00:00+00",
   amountBob: "100.00",
+  amountUsd: "14.37",
   amountUsdtExpected: "14.37042",
   fxRateToBob: "6.960000",
   status: "review",
@@ -99,6 +100,7 @@ test("T6: renderiza «Cola de revisión» con pedidos, recargas, señales y acci
   assert.match(html, /2026-12-22/);
   assert.match(html, /USD · USD 14,37/);
   assert.match(html, /Bs 100,00/);
+  assert.match(html, /USD 14,37/);
   assert.match(html, /Retención/);
   assert.match(html, />60</);
 

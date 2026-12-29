@@ -1,6 +1,6 @@
 # Índice del esquema
 
-> generado de db/schema.sql (última migración 0052) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+> generado de db/schema.sql (última migración 0053) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 > 60 objetos. Cómo se usa: elegí acá las tablas que toca la tarea y leé SOLO `tablas/<tabla>.sql` (trae columnas, constraints, FKs, índices, triggers y sus funciones). `→` = a quién apunta por FK, `←` = quién la apunta. Nunca leas el dump completo.
 
 - `admin_reauth_proofs` — 7 col: id, user_id, session_id, scope, created_at, expires_at, consumed_at | PK id | → sessions, users | 2 idx | ~303 tok
@@ -44,7 +44,7 @@
 - `provider_requests` — 10 col: id, provider_order_id, provider, method, endpoint, status_code, duration_ms, correlation_id, error, created_at | PK id | → provider_orders | 1 idx | ~213 tok
 - `provider_sync_runs` — 11 col: id, provider, status, items_seen, items_changed, balance, error, started_at, finished_at, trigger, requested_by | PK id | → users | 2 idx | ~332 tok
 - `provider_variants` — 24 col: id, provider, external_price_id, external_product_id, external_title, external_name, currency, cost, stock, is_active, additional_fields, raw, last_seen_at, missing_since, created_at, updated_at, image_public_id, image_hash, cost_source_amount, cost_source_currency, category_external_ids, validation_status, validation_reasons, validated_at | PK id | ← product_variants | 4 idx | 1 trg | ~640 tok
-- `refunds` — 18 col: id, order_id, payment_id, order_item_id, conversation_id, amount_bob, destination, status, reason, external_ref, requested_by, processed_by, processed_at, created_at, updated_at, guest_whatsapp, approved_by, approved_at | PK id | → conversations, order_items, orders, payments, users | ← wallet_ledger | 3 idx | 1 trg | ~865 tok
+- `refunds` — 19 col: id, order_id, payment_id, order_item_id, conversation_id, amount_bob, destination, status, reason, external_ref, requested_by, processed_by, processed_at, created_at, updated_at, guest_whatsapp, approved_by, approved_at, amount_usd | PK id | → conversations, order_items, orders, payments, users | ← wallet_ledger | 3 idx | 1 trg | ~892 tok
 - `registration_ip_observations` — 4 col: id, user_id, ip, created_at | PK id | → users | 2 idx | ~227 tok
 - `schema_migrations` — 1 col: version | PK version | ~85 tok
 - `sessions` — 7 col: id, user_id, token_hash, created_at, expires_at, last_seen_at, revoked_at | PK id | → users | ← admin_reauth_proofs | 3 idx | ~245 tok
@@ -59,9 +59,9 @@
 - `user_tokens` — 8 col: id, user_id, purpose, token_hash, expires_at, consumed_at, invalidated_at, created_at | PK id | → users | 4 idx | ~421 tok
 - `users` — 16 col: id, email, password_hash, full_name, phone, role, status, reseller_authorized_by, reseller_authorized_at, email_verified_at, last_login_at, anonymized_at, created_at, updated_at, deleted_at, avatar | PK id | → users | ← admin_reauth_proofs, antifraud_blocked_domains, antifraud_blocked_ips, antifraud_events, audit_log, content_page_versions, content_pages, conversations, deliveries, email_template_versions, email_templates, exchange_rates, fraud_decisions, fraud_settings, messages, orders, page_versions, payment_late_confirmations, payment_method_credentials, payment_qr_versions, provider_sync_runs, refunds, registration_ip_observations, sessions, site_theme, site_theme_versions, stock_import_batches, store_settings, user_device_fingerprints, user_identities, user_tokens, users, wallet_ledger, wallet_topups, wallets | 2 idx | 1 trg | ~540 tok
 - `v_variant_availability` (vista) — ~582 tok
-- `wallet_ledger` — 13 col: id, user_id, entry_type, amount, balance_after, refund_id, order_id, payment_id, idempotency_key, note, created_by, created_at, topup_id | PK id | → orders, payments, refunds, users, wallet_topups, wallets | 5 idx | 2 trg | ~1065 tok
+- `wallet_ledger` — 17 col: id, user_id, entry_type, amount, balance_after, refund_id, order_id, payment_id, idempotency_key, note, created_by, created_at, topup_id, amount_usd, balance_after_usd, conversion_source_bob, conversion_fx_rate | PK id | → orders, payments, refunds, users, wallet_topups, wallets | 6 idx | 3 trg | ~1512 tok
 - `wallet_topups` — 20 col: id, user_id, amount_bob, base_usdt, amount_usdt_expected, fx_rate_to_bob, note_code, status, provider_ref, token_hash, raw_confirmation, failure_reason, review_reason, reviewed_by, reviewed_at, created_ip, expires_at, confirmed_at, created_at, updated_at | PK id | → users | ← wallet_ledger | 4 idx | 1 trg | ~958 tok
-- `wallets` — 4 col: user_id, balance, created_at, updated_at | PK user_id | → users | ← wallet_ledger | 1 trg | ~240 tok
+- `wallets` — 5 col: user_id, balance, created_at, updated_at, balance_usd | PK user_id | → users | ← wallet_ledger | 1 trg | ~273 tok
 - `webhook_events` — 12 col: id, source, event_id, event_type, payment_id, provider_order_id, received_at, processed_at, processing_error, body_sha256, body_bytes, body_redacted | PK id | → payments, provider_orders | 2 idx | ~351 tok
 
 Global (extensiones, 7 funciones sin trigger): `_global.sql` (~1307 tok).

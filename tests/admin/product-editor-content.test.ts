@@ -107,7 +107,7 @@ test("schema: manual fulfillment type is allowlisted on product creation", () =>
   }
 
   for (const manualFulfillmentType of ["account_pool", "code_pool"] as const) {
-    // S2: Códigos/Cuentas exigen la variante única con stock entero ≥ 0 en el mismo alta.
+    // Códigos/Cuentas exigen la variante única en el mismo alta, sin stock numérico.
     assert.equal(
       productCreateSchema.safeParse({
         title: "X",
@@ -139,7 +139,7 @@ test("schema: manual fulfillment type is allowlisted on product creation", () =>
       slug: "x",
       manualFulfillmentType,
       initialVariant: {
-        stockQuantity: 0,
+        fulfillmentType: "manual_chat",
         slots: { clientUsd: { mode: "manual", amount: "10" } },
         costAmount: "5",
         costCurrency: "USD",
@@ -154,7 +154,7 @@ test("schema: manual fulfillment type is allowlisted on product creation", () =>
       title: "X",
       slug: "x",
       manualFulfillmentType: "manual_topup",
-      initialVariant: { stockQuantity: 1 },
+      initialVariant: { fulfillmentType: "manual_chat" },
     }).success,
     false,
   );
@@ -162,7 +162,7 @@ test("schema: manual fulfillment type is allowlisted on product creation", () =>
     productCreateSchema.safeParse({
       title: "X",
       slug: "x",
-      initialVariant: { stockQuantity: 1 },
+      initialVariant: { fulfillmentType: "manual_chat" },
     }).success,
     false,
   );
@@ -282,7 +282,7 @@ test("S2 PG: Códigos/Cuentas nacen con su variante única manual_chat; manual_t
           slug,
           manualFulfillmentType: type,
           initialVariant: {
-            stockQuantity: 7,
+            fulfillmentType: "manual_chat",
             slots: {
               clientUsd: { mode: "derived", marginPct: "20" },
             },
@@ -316,7 +316,7 @@ test("S2 PG: Códigos/Cuentas nacen con su variante única manual_chat; manual_t
           name: "Estándar",
           fulfillment_type: "manual_chat",
           is_enabled: false,
-          stock_quantity: 7,
+          stock_quantity: null,
           position: 0,
           price_client_bob_amount: null,
           price_client_usd_mode: "derived",
@@ -347,10 +347,8 @@ test("S2 PG: Códigos/Cuentas nacen con su variante única manual_chat; manual_t
         ).code,
         "VARIANT_POLICY_VIOLATION",
       );
-      assert.equal(
-        errorOf(await commands.updateVariant({ id: variantId, stockQuantity: null })).code,
-        "VALIDATION_FAILED",
-      );
+      // Tope heredado de un producto manual anterior a la elección de entrega.
+      await c.query(`UPDATE product_variants SET stock_quantity = 7 WHERE id = $1::uuid`, [variantId]);
       const edited = okData(
         await commands.updateVariant({
           id: variantId,
@@ -360,6 +358,10 @@ test("S2 PG: Códigos/Cuentas nacen con su variante única manual_chat; manual_t
       ) as { stock_quantity: number | null; price_client_usd_amount: string | null };
       assert.equal(edited.stock_quantity, 0);
       assert.equal(edited.price_client_usd_amount, "9.99");
+      const unlimited = okData(
+        await commands.updateVariant({ id: variantId, stockQuantity: null }),
+      ) as { stock_quantity: number | null };
+      assert.equal(unlimited.stock_quantity, null);
     }
 
     const topup = okData(

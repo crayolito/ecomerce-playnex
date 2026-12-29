@@ -26,6 +26,8 @@ export type RefundQueueRowDTO = {
   guestWhatsapp: string | null;
   /** Prorrateo de la línea fijado por Pagos; nunca se recalcula en Admin. */
   amountBob: string;
+  /** Wallet credit in USD; `null` for rows closed before the USD conversion. */
+  amountUsd: string | null;
   /** Provisional hasta la aprobación: el destino final lo elige el admin. */
   destination: "wallet" | "original_method";
   requestedAt: string;
@@ -104,6 +106,7 @@ export async function listRefundQueue(
             : row.clientEmail,
       guestWhatsapp: row.guestWhatsapp,
       amountBob: row.amountBob,
+      amountUsd: row.amountUsd,
       destination: row.destination === "wallet" ? "wallet" : "original_method",
       requestedAt: row.requestedAt,
       itemTitle: row.itemTitle,

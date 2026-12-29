@@ -28,8 +28,10 @@ import {
 import type { CategoryOptionDTO, ProductProviderImageDTO, ProductRowDTO } from "../data/catalog-admin-ops";
 import { useUnsavedChangesGuard } from "../hooks/use-unsaved-changes-guard";
 import {
+  DELIVERY_MODE_OPTIONS,
   SLOT_KEYS,
   buildInitialVariantPayload,
+  createdProductTab,
   emptyVariantDraft,
   formatPreviewMoney,
   inputSchemaClientError,
@@ -39,6 +41,7 @@ import {
   previewSlotPrice,
   productRowFromCreatedData,
   providerImageCoverLabel,
+  type DeliveryMode,
   type InputFieldDraft,
   type InitialVariantPayload,
   type SlotDraft,
@@ -71,8 +74,10 @@ type ProductDraft = {
   instructionsTitle: string;
   instructionsHtml: string;
   inputSchema: InputFieldDraft[];
-  /** Alta de `account_pool`/`code_pool`: precio y stock de la variante única «Estándar». */
+  /** Alta de `account_pool`/`code_pool`: precio de la variante única «Estándar». */
   initialVariant: VariantDraft;
+  /** Vacío hasta que el admin elige: la elección es irreversible. */
+  deliveryMode: DeliveryMode | "";
 };
 
 type FieldErrors = Record<string, string[]>;
@@ -91,6 +96,7 @@ const EMPTY_DRAFT: ProductDraft = {
   instructionsHtml: "",
   inputSchema: [],
   initialVariant: emptyVariantDraft(),
+  deliveryMode: "",
 };
 
 function escapeHtmlText(value: string): string {
@@ -134,6 +140,7 @@ function draftOf(row: ProductRowDTO): ProductDraft {
     instructionsHtml: row.instructionsHtml ?? (row.instructions ? legacyTextToHtml(row.instructions) : ""),
     inputSchema: inputSchemaDraftFromFields(row.inputSchema),
     initialVariant: emptyVariantDraft(),
+    deliveryMode: "",
   };
 }
 
@@ -446,7 +453,7 @@ export function AdminProductEditor({
 
     let initialVariantPayload: InitialVariantPayload | null = null;
     if (isSingleAutomaticManualType(next.manualFulfillmentType)) {
-      const builtInitial = buildInitialVariantPayload(draft.initialVariant);
+      const builtInitial = buildInitialVariantPayload(draft.initialVariant, draft.deliveryMode);
       if (!builtInitial.ok) {
         setError(builtInitial.message);
         return false;
@@ -474,7 +481,10 @@ export function AdminProductEditor({
       inputSchema: next.inputSchema,
       provider: null,
       ...(initialVariantPayload
-        ? { variantCount: 1, stockAvailable: initialVariantPayload.stockQuantity }
+        ? {
+            variantCount: 1,
+            stockAvailable: initialVariantPayload.fulfillmentType === "own_stock" ? 0 : null,
+          }
         : {}),
     });
     if (!created) {
@@ -494,14 +504,16 @@ export function AdminProductEditor({
       }
       setPendingCoverPublicId("");
     }
-    const createdSingleVariant = initialVariantPayload !== null;
+    const createdMode = initialVariantPayload?.fulfillmentType ?? null;
+    const nextTab = createdProductTab(createdMode);
+    const createdMessage = createdMode === "own_stock" ? "Producto creado. Ahora cargá el stock." : "Producto creado";
     setCreatedRow(created);
     setDraft(draftOf(created));
-    setTab(createdSingleVariant ? "product" : "variants");
-    onCreated?.("Producto creado");
-    notifySaved("Producto creado");
+    setTab(nextTab);
+    onCreated?.(createdMessage);
+    notifySaved(createdMessage);
     if (mode === "page") {
-      if (createdSingleVariant) {
+      if (createdMode === "manual_chat") {
         const query = returnTo !== "/admin/productos" ? `?volver=${encodeURIComponent(returnTo)}` : "";
         router.replace(`/admin/productos/${created.id}${query}`);
       } else {
@@ -740,17 +752,21 @@ export function AdminProductEditor({
     mode === "page"
       ? !currentRow
         ? showInitialVariant
-          ? "Alta de producto · Precio y stock de la variante única"
+          ? "Alta de producto · Entrega y precio de la variante única"
           : "Paso 1 de 2 · Datos del producto"
         : tab === "variants"
-          ? "Paso 2 de 2 · Stock y variantes"
+          ? singleVariantProduct
+            ? "Stock, precio y estado"
+            : "Paso 2 de 2 · Stock y variantes"
           : null
       : null;
   const primarySubmitLabel = pending
     ? "Guardando…"
     : mode === "page" && !currentRow
       ? showInitialVariant
-        ? "Guardar producto"
+        ? draft.deliveryMode === "own_stock"
+          ? "Guardar y cargar stock"
+          : "Guardar producto"
         : "Guardar y continuar al paso 2"
       : "Guardar";
 
@@ -1269,39 +1285,46 @@ export function AdminProductEditor({
                   Variante única (precio y stock)
                 </h3>
                 <p className="text-xs leading-relaxed text-muted">
-                  Códigos y Cuentas usan una sola variante interna «Estándar» con entrega manual por chat. El stock es
-                  obligatorio y se descuenta al crear cada pedido; después podés ajustar precio y stock en la pestaña
-                  Variantes.
+                  Códigos y Cuentas usan una sola variante interna «Estándar». Después podés ajustar el precio en la
+                  pestaña Variantes.
                 </p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className={FIELD_LABEL_CLASS}>
                   <span>
-                    Stock disponible <span className="text-danger" aria-hidden="true">*</span>
+                    Modo de entrega <span className="text-danger" aria-hidden="true">*</span>
                   </span>
-                  <input
-                    type="number"
-                    min={0}
-                    step={1}
-                    value={draft.initialVariant.stockQuantity}
-                    onChange={(event) =>
+                  <select
+                    value={draft.deliveryMode}
+                    onChange={(event) => {
+                      const value = event.target.value;
                       setDraft((prev) => ({
                         ...prev,
-                        initialVariant: { ...prev.initialVariant, stockQuantity: event.target.value },
-                      }))
-                    }
+                        deliveryMode: value === "manual_chat" || value === "own_stock" ? value : "",
+                      }));
+                    }}
                     required
                     aria-required="true"
-                    placeholder="Ej: 10"
                     disabled={pending}
-                    className={`${ADMIN_INPUT_CLASS} tabular-nums`}
-                    data-testid="admin-product-initial-stock"
-                  />
+                    className={ADMIN_INPUT_CLASS}
+                    data-testid="admin-product-delivery-mode"
+                  >
+                    <option value="" disabled>
+                      Elegí el modo de entrega
+                    </option>
+                    {DELIVERY_MODE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
                   <span className="block text-xs font-normal normal-case leading-relaxed tracking-normal text-muted">
-                    Entero ≥ 0. Obligatorio; la variante queda agotada sin stock.
+                    {DELIVERY_MODE_OPTIONS.find((option) => option.value === draft.deliveryMode)?.hint ??
+                      "Manual: por chat. Inmediata: automática desde el stock cargado."}{" "}
+                    No se puede cambiar después.
                   </span>
-                  {fieldError("initialVariant.stockQuantity") ? (
-                    <span className="block text-xs text-danger">Stock inválido: usá un entero ≥ 0.</span>
+                  {fieldError("initialVariant.fulfillmentType") ? (
+                    <span className="block text-xs text-danger">Modo de entrega inválido.</span>
                   ) : null}
                 </label>
                 <label className={FIELD_LABEL_CLASS}>
@@ -1546,7 +1569,7 @@ export function AdminProductEditor({
                     ? "Actualizá los datos del producto; el precio y stock de la variante única se editan en la pestaña Variantes."
                     : "Actualizá el contenido y las variantes del producto."
                   : showInitialVariant
-                    ? "Completá los datos, los precios y el stock de la variante única; se crean juntos al guardar."
+                    ? "Completá los datos, el modo de entrega y los precios de la variante única; se crean juntos al guardar."
                     : "Completá los datos del producto; después vas a poder cargar sus variantes."}
               </p>
             </div>

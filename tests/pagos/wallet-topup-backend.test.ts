@@ -130,7 +130,7 @@ async function seedUser(
   const userId = row.rows[0]!.id;
   if (opts?.balance !== null) {
     await c.query(
-      `INSERT INTO wallets (user_id, balance) VALUES ($1, $2::numeric)`,
+      `INSERT INTO wallets (user_id, balance_usd) VALUES ($1, $2::numeric)`,
       [userId, opts?.balance ?? "0.00"],
     );
   }
@@ -601,10 +601,10 @@ test(
       assert.ok(row.rows[0]!.confirmed_at);
 
       const wallet = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [userId],
       );
-      assert.equal(wallet.rows[0]!.balance, "100.00");
+      assert.equal(wallet.rows[0]!.balance, "14.37");
       const ledger = await c.query<{
         entry_type: string;
         amount: string;
@@ -612,15 +612,15 @@ test(
         topup_id: string;
         idempotency_key: string;
       }>(
-        `SELECT entry_type, amount::text AS amount, balance_after::text AS balance_after,
+        `SELECT entry_type, amount_usd::text AS amount, balance_after_usd::text AS balance_after,
                 topup_id, idempotency_key
            FROM wallet_ledger WHERE topup_id = $1`,
         [topup.topupId],
       );
       assert.equal(ledger.rows.length, 1);
       assert.equal(ledger.rows[0]!.entry_type, "topup_credit");
-      assert.equal(ledger.rows[0]!.amount, "100.00");
-      assert.equal(ledger.rows[0]!.balance_after, "100.00");
+      assert.equal(ledger.rows[0]!.amount, "14.37");
+      assert.equal(ledger.rows[0]!.balance_after, "14.37");
       assert.equal(ledger.rows[0]!.idempotency_key, `topup:${topup.topupId}`);
 
       const audit = await c.query<{ action: string }>(
@@ -646,10 +646,10 @@ test(
       );
       assert.equal(ledgerAfter.rows[0]!.n, 1);
       const walletAfter = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [userId],
       );
-      assert.equal(walletAfter.rows[0]!.balance, "100.00");
+      assert.equal(walletAfter.rows[0]!.balance, "14.37");
     });
   },
 );
@@ -692,10 +692,10 @@ test(
       );
       assert.equal(lateRow.rows[0]!.status, "late_confirmed");
       const lateBalance = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [lateUser],
       );
-      assert.equal(lateBalance.rows[0]!.balance, "60.00");
+      assert.equal(lateBalance.rows[0]!.balance, "8.63");
 
       // Nota no coincide → mismatch sin crédito.
       await resetSyncState(c);
@@ -740,7 +740,7 @@ test(
       );
       assert.equal(mismatchLedger.rows[0]!.n, 0);
       const mismatchBalance = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [mismatchUser],
       );
       assert.equal(mismatchBalance.rows[0]!.balance, "0.00");
@@ -837,7 +837,7 @@ test(
       );
       assert.equal(ledger.rows[0]!.n, 0);
       const wallet = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [user],
       );
       assert.equal(wallet.rows[0]!.balance, "0.00");
@@ -959,7 +959,7 @@ test(
       );
       assert.equal(newLedger.rows[0]!.n, 0);
       const newBalance = await c.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [newUser],
       );
       assert.equal(newBalance.rows[0]!.balance, "0.00");
@@ -1107,7 +1107,7 @@ test(
         [`conc-${randomUUID().slice(0, 8)}@example.com`],
       );
       userId = user.rows[0]!.id;
-      await setup.query(`INSERT INTO wallets (user_id, balance) VALUES ($1, 0)`, [userId]);
+      await setup.query(`INSERT INTO wallets (user_id, balance_usd) VALUES ($1, 0)`, [userId]);
       const amount = "55.00042";
       const nowMs = Date.now();
       const inserted = await setup.query<{ id: string }>(
@@ -1172,10 +1172,10 @@ test(
       );
       assert.equal(ledger.rows[0]!.n, 1);
       const wallet = await p.query<{ balance: string }>(
-        `SELECT balance::text AS balance FROM wallets WHERE user_id = $1`,
+        `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
         [userId],
       );
-      assert.equal(wallet.rows[0]!.balance, "50.00");
+      assert.equal(wallet.rows[0]!.balance, "7.18");
       const topup = await p.query<{ status: string }>(
         `SELECT status FROM wallet_topups WHERE id = $1`,
         [topupId],
