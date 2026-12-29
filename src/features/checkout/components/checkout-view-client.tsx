@@ -260,7 +260,9 @@ function UnavailableLine({
               Ya no disponible
             </span>
           </div>
-          <p className="text-sm text-muted">{line.display.variantName}</p>
+          {line.display.hideVariant ? null : (
+            <p className="text-sm text-muted">{line.display.variantName}</p>
+          )}
           <p className="text-sm text-muted">{copy.title}</p>
           {copy.action ? <p className="text-sm text-muted">{copy.action}</p> : null}
         </div>

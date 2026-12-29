@@ -66,6 +66,8 @@ export type Product = {
   /** Título editable de requisitos; vacío/ausente usa «Términos y condiciones». */
   termsTitle?: string | null;
   variants: Variant[];
+  /** Admin Accounts/Codes: the UI omits the variant. */
+  hideVariant?: boolean;
   requiredFields: RequiredField[];
   /** Cargo de servicio en centavos; ausente/`null` = sin fee. */
   serviceFeeCentavos?: number | null;

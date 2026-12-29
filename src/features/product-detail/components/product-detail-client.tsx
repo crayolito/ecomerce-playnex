@@ -11,6 +11,7 @@ import {
   buildPdpCartLine,
   type PdpCartLine,
 } from "../lib/build-pdp-cart-line";
+import { HiddenVariantSummary } from "./hidden-variant-summary";
 import { ProductHero } from "./product-hero";
 import { ProductInfo } from "./product-info";
 import { PurchaseBottomBar } from "./purchase-bottom-bar";
@@ -63,7 +64,10 @@ export function ProductDetailClient({
     {},
   );
 
+  const hiddenVariant =
+    product.hideVariant && product.variants.length === 1 ? product.variants[0] : null;
   const selectedVariant =
+    hiddenVariant ??
     product.variants.find((variant) => variant.id === selectedVariantId) ??
     null;
 
@@ -109,11 +113,15 @@ export function ProductDetailClient({
         <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pb-28 pt-5 sm:gap-8 sm:px-6 sm:pt-6 lg:pb-10">
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-10">
             <div className="flex flex-col gap-6 sm:gap-8">
-              <VariantSelector
-                variants={product.variants}
-                selectedVariantId={selectedVariantId}
-                onSelect={handleSelectVariant}
-              />
+              {hiddenVariant ? (
+                <HiddenVariantSummary variant={hiddenVariant} />
+              ) : (
+                <VariantSelector
+                  variants={product.variants}
+                  selectedVariantId={selectedVariantId}
+                  onSelect={handleSelectVariant}
+                />
+              )}
               <ProductInfo product={product} />
             </div>
 

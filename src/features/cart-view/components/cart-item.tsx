@@ -85,10 +85,14 @@ export function CartItem(props: CartItemProps) {
               </span>
             ) : null}
           </div>
-          <p className="text-sm text-muted">
-            {item.categoria ? `${item.categoria} · ` : ""}
-            {item.varianteNombre}
-          </p>
+          {item.hideVariant ? (
+            item.categoria ? <p className="text-sm text-muted">{item.categoria}</p> : null
+          ) : (
+            <p className="text-sm text-muted">
+              {item.categoria ? `${item.categoria} · ` : ""}
+              {item.varianteNombre}
+            </p>
+          )}
         </div>
 
         {hasEditableField ? (

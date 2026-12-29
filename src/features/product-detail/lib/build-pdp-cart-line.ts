@@ -9,13 +9,14 @@ export type PdpCartLine = {
     productSlug: string;
     productTitle: string;
     variantName: string;
+    hideVariant?: boolean;
     imageUrl: string;
     unitPriceAmount: string;
   };
 };
 
 export type BuildPdpCartLineInput = {
-  product: Pick<Product, "id" | "slug" | "name" | "imageSrc">;
+  product: Pick<Product, "id" | "slug" | "name" | "imageSrc" | "hideVariant">;
   variant: Pick<Variant, "id" | "name" | "price"> | null;
   quantity: number;
   /** Valores del formulario; `inputData` sale SOLO de los campos de la variante. */
@@ -50,6 +51,7 @@ export function buildPdpCartLine(input: BuildPdpCartLineInput): PdpCartLine | nu
       productSlug: product.slug,
       productTitle: product.name,
       variantName: variant.name,
+      ...(product.hideVariant ? { hideVariant: true } : {}),
       imageUrl: product.imageSrc,
       unitPriceAmount: variant.price.amount,
     },

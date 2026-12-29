@@ -10,6 +10,7 @@ import {
   productInCategoryIdsCondition,
 } from "../../category-listing/lib/product-category-sql";
 import { parseInputSchema } from "./input-schema";
+import { buyerVariantVisibility } from "../../../lib/catalog/buyer-variant";
 import type { Queryable } from "./price-fx";
 
 /** Lecturas de la PDP sin importes: el precio por variante lo resuelve `resolveUnitPrice`. */
@@ -47,6 +48,7 @@ export type ProductShell = {
   /** Campos del comprador del producto (heredados por todas las variantes); `null` = schema inválido. */
   requiredFields: RequiredField[] | null;
   variants: ShellVariant[];
+  hideVariant?: boolean;
 };
 
 type ProductRow = CoverRow & {
@@ -73,6 +75,7 @@ type VariantRow = {
   id: string;
   name: string;
   is_available: boolean;
+  fulfillment_type: string;
 };
 
 type RelatedRow = CoverRow & {
@@ -143,7 +146,7 @@ export async function queryProductShell(
   if (!row) return null;
 
   const variants = await db.query<VariantRow>(
-    `SELECT v.id, v.name, COALESCE(a.is_available, false) AS is_available
+    `SELECT v.id, v.name, v.fulfillment_type, COALESCE(a.is_available, false) AS is_available
      FROM product_variants v
      LEFT JOIN v_variant_availability a ON a.variant_id = v.id
      WHERE v.product_id = $1 AND v.deleted_at IS NULL AND v.is_enabled
@@ -179,6 +182,10 @@ export async function queryProductShell(
       imageWidth: cover.width,
       imageHeight: cover.height,
       requiredFields,
+      // With several visible variants the selector must stay, or the buyer could not choose.
+      ...(variants.rows.length === 1
+        ? buyerVariantVisibility(row.manual_fulfillment_type, variants.rows[0].fulfillment_type)
+        : {}),
       variants: variants.rows.map((variant) => ({
         id: variant.id,
         name: variant.name,

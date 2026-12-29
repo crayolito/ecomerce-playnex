@@ -1,4 +1,5 @@
 import "server-only";
+import { buyerVariantVisibility } from "../../../../lib/catalog/buyer-variant";
 import { getAppUrl } from "../../../../lib/email/app-url";
 import { deliveryTypeLabel, itemStatusLabel } from "../../../../lib/email/labels";
 import type { OrderEmailSystemBlock, OrderEmailSystemItem } from "../../../../lib/email/types";
@@ -44,20 +45,23 @@ type OrderEmailRow = {
   line_total: string | null;
   fulfillment_status: string | null;
   fulfillment_type: string | null;
+  manual_fulfillment_type: string | null;
 };
 
 /**
- * Una sola query con allowlist de columnas (orders + users + order_items).
+ * Una sola query con allowlist de columnas (orders + users + order_items + product type).
  * `null` si el pedido no existe; un pedido sin ítems devuelve `items: []`.
  */
 const SELECT_ORDER_EMAIL = `SELECT o.public_code, o.currency, o.total,
        o.user_id, o.guest_email,
        u.email AS user_email, u.full_name,
        oi.product_title, oi.variant_name, oi.quantity, oi.line_total,
-       oi.fulfillment_status, oi.fulfillment_type
+       oi.fulfillment_status, oi.fulfillment_type, p.manual_fulfillment_type
 FROM orders o
 LEFT JOIN users u ON u.id = o.user_id
 LEFT JOIN order_items oi ON oi.order_id = o.id
+LEFT JOIN product_variants v ON v.id = oi.variant_id
+LEFT JOIN products p ON p.id = v.product_id
 WHERE o.id = $1
 ORDER BY oi.created_at ASC, oi.id ASC`;
 
@@ -93,6 +97,7 @@ export async function loadOrderEmailData(
     items.push({
       productTitle: row.product_title,
       variantName: row.variant_name,
+      ...buyerVariantVisibility(row.manual_fulfillment_type, row.fulfillment_type),
       quantity: row.quantity,
       lineTotal: formatMoney(row.line_total, currency),
       statusLabel: itemStatusLabel(row.fulfillment_status),

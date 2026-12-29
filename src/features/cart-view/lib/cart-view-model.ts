@@ -15,6 +15,7 @@ export type CartItemView = {
   nombre: string;
   categoria?: string;
   varianteNombre: string;
+  hideVariant?: boolean;
   imagenUrl: string;
   entregaInstantanea: boolean;
   /** Primer dato de entrega cargado (p. ej. email de la gift card), solo display. */
@@ -57,6 +58,7 @@ export function toCartItemView(line: CartLine, id: string): CartItemView {
     inputData: { ...line.inputData },
     nombre: line.display.productTitle,
     varianteNombre: line.display.variantName,
+    ...(line.display.hideVariant ? { hideVariant: true } : {}),
     imagenUrl: line.display.imageUrl,
     // El estado del carrito no guarda tipo de entrega: no se inventa un badge.
     entregaInstantanea: false,

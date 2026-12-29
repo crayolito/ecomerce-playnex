@@ -422,3 +422,15 @@ test("AC-EM-07: el texto plano recorta el cuerpo y no deja líneas vacías extra
   assert.ok(!result.text.includes("\n\n\n"));
 });
 
+
+test("S7: a hidden variant leaves no dangling separator in HTML or text", () => {
+  const [first, second] = ORDER_SYSTEM.items;
+  const { html, text } = assertSuccess(
+    renderEmail(orderInput({ system: { ...ORDER_SYSTEM, items: [{ ...first, hideVariant: true }, second] } })),
+  );
+  assert.ok(!html.includes("1 pantalla") && !text.includes("1 pantalla"));
+  assert.ok(html.includes(">×1 · Listo · Entrega automática<"));
+  assert.ok(text.includes("— Streaming Familiar ×1 — Bs 150,00 — Listo — Entrega automática"));
+  assert.ok(html.includes(">Estándar · ×2 · "));
+  assert.ok(text.includes("— Recarga de saldo — Estándar ×2 — "));
+});

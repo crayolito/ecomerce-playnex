@@ -33,6 +33,8 @@ export type AccountOrderItemDTO = {
   id: string;
   productTitle: string;
   variantName: string;
+  /** Admin Accounts/Codes: the UI omits the variant. */
+  hideVariant?: boolean;
   quantity: number;
   fulfillmentStatus: string;
   /** Tipo legible del producto/entrega para mostrar al comprador. */
@@ -103,6 +105,8 @@ export type AccountGiftcardDTO = {
   orderItemId: string;
   productTitle: string;
   variantName: string;
+  /** Admin Accounts/Codes: the UI omits the variant. */
+  hideVariant?: boolean;
   quantity: number;
   /** ISO-8601. */
   deliveredAt: string;

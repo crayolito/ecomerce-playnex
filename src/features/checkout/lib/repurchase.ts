@@ -6,6 +6,7 @@ import {
   PRODUCT_COVER_IMAGE_URL_SQL,
   PRODUCT_VISIBLE_SQL,
 } from "../../category-listing/lib/product-category-sql";
+import { buyerVariantVisibility } from "../../../lib/catalog/buyer-variant";
 import type { PriceRegion } from "../../../lib/currency/region-pricing";
 import { getSession } from "../../../lib/session/get-session";
 import { SESSION_COOKIE_NAME, type SessionDTO } from "../../../lib/session/types";
@@ -29,6 +30,8 @@ type OrderItemRow = {
 type CatalogRow = CoverRow & {
   variant_id: string;
   variant_name: string;
+  fulfillment_type: string;
+  manual_fulfillment_type: string | null;
   product_id: string;
   product_title: string;
   category_image_url: string | null;
@@ -124,6 +127,8 @@ export async function readRepurchaseLines(
     db.query<CatalogRow>(
       `SELECT v.id AS variant_id,
               v.name AS variant_name,
+              v.fulfillment_type,
+              p.manual_fulfillment_type,
               p.id AS product_id,
               p.title AS product_title,
               ${PRODUCT_COVER_IMAGE_URL_SQL} AS category_image_url,
@@ -176,6 +181,7 @@ export async function readRepurchaseLines(
         productId: product.product_id,
         productTitle: product.product_title,
         variantName: product.variant_name,
+        ...buyerVariantVisibility(product.manual_fulfillment_type, product.fulfillment_type),
         imageUrl: cover.src,
         unitPriceAmount: price.amount,
       },

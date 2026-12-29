@@ -236,7 +236,7 @@ async function OrdenesBody({ searchParams }: OrdenesPageProps) {
                                   {item.productTitle}
                                 </p>
                                 <p className="text-xs text-muted">
-                                  {item.variantName} · Cantidad:{" "}
+                                  {item.hideVariant ? null : <>{item.variantName} · </>}Cantidad:{" "}
                                   <span className="tabular-nums">{item.quantity}</span>
                                 </p>
                               </div>

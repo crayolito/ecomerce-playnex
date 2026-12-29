@@ -6,6 +6,8 @@ export type RepurchaseDisplay = {
   productId: string | null;
   productTitle: string;
   variantName: string;
+  /** Admin Accounts/Codes: the UI omits the variant. */
+  hideVariant?: boolean;
   imageUrl: string;
   unitPriceAmount: string;
 };
@@ -47,6 +49,7 @@ export function isRepurchaseLine(value: unknown): value is RepurchaseLine {
     !(typeof display.productId === "string" || display.productId === null) ||
     typeof display.productTitle !== "string" ||
     typeof display.variantName !== "string" ||
+    !(typeof display.hideVariant === "boolean" || display.hideVariant === undefined) ||
     typeof display.imageUrl !== "string" ||
     typeof display.unitPriceAmount !== "string"
   ) {

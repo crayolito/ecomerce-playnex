@@ -70,7 +70,11 @@ function GiftcardCard({ giftcard }: { giftcard: AccountGiftcardDTO }) {
             {giftcard.productTitle}
           </p>
           <p className="text-sm text-muted">
-            {giftcard.variantName} × {giftcard.quantity}
+            {giftcard.hideVariant ? (
+              `Cantidad: ${giftcard.quantity}`
+            ) : (
+              <>{giftcard.variantName} × {giftcard.quantity}</>
+            )}
           </p>
           <p className="mt-1 text-xs text-muted">
             Entregado el {formatDate(giftcard.deliveredAt)}

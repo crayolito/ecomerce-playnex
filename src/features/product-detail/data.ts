@@ -186,6 +186,7 @@ export async function loadProductDetail(slug: string): Promise<ProductDetailData
       termsHtml,
       termsTitle: shell.termsTitle,
       variants: shell.variants.map((variant) => toVariant(variant, priceByVariant)),
+      ...(shell.hideVariant ? { hideVariant: true } : {}),
       // `Product.requiredFields` no admite null en el tipo del contrato; `null` del shell
       // (schema inválido) deja cada variante no vendible con `priceErrorCode`.
       requiredFields: shell.requiredFields ?? [],
