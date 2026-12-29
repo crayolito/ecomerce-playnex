@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { applyLegacyRolePrices } from "../helpers/pricing-fixtures.ts";
+import { applyLegacyRolePrices, seedPricedVariant } from "../helpers/pricing-fixtures.ts";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
@@ -26,7 +26,7 @@ import type { SessionDTO } from "../../src/lib/session/types.ts";
 import { compareDecimal, divideDecimalCeil, multiplyDecimal } from "../../src/features/product-detail/lib/price-decimal.ts";
 import { assertNotBelowCost } from "../../src/features/product-detail/lib/price-floor.ts";
 import { convertCostToCurrency, loadLatestUsdToBobRate } from "../../src/features/product-detail/lib/price-fx.ts";
-import { resolveUnitPrice } from "../../src/features/product-detail/lib/price-resolver.ts";
+import { resolveUnitPrice, resolveUnitPricesBatch } from "../../src/features/product-detail/lib/price-resolver.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -607,5 +607,24 @@ test("el resolver no escribe: ninguna fila cambia tras resolver un derivado", as
       [variantId],
     );
     assert.equal(row.rows[0].amount, null);
+  });
+});
+
+test("each region and role charges its own markup, alone and in batch", async (t) => {
+  await inTx(t, async (c) => {
+    const { variantId } = await seedPricedVariant(c);
+    const cases = [
+      ["bolivia", customer, "110.00"],
+      ["bolivia", reseller, "102.00"],
+      ["foreign", customer, "120.00"],
+      ["foreign", reseller, "105.00"],
+    ] as const;
+    for (const [region, session, amount] of cases) {
+      const single = await resolveUnitPrice({ variantId, session, currency: "USD", region, pool: c });
+      assert.equal(single.amount, amount);
+      const [batch] = await resolveUnitPricesBatch({ variantIds: [variantId], session, currency: "USD", region, db: c });
+      assert.ok(batch.ok);
+      assert.equal(batch.price.amount, amount);
+    }
   });
 });

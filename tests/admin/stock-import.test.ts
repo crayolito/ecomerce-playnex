@@ -616,3 +616,27 @@ test("code_pool: códigos separados por coma crean una unidad por código y desc
     assert.doesNotMatch(JSON.stringify(result), /COD-1|COD-2|COD-3/);
   });
 });
+
+test("account_pool: stores Correo/Contraseña and rejects unknown headers", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const deps = depsFor(c, await seedAdmin(c));
+    const { variantId } = await seedVariant(c, "own_stock", "account_pool");
+    const stored = await importStock(deps, { variantId, text: "PASSWORD;Email\nclave1;a@test.local" });
+    assert.equal(stored.ok, true);
+    const rows = await c.query<{ payload_enc: Buffer }>(
+      `SELECT payload_enc FROM stock_units WHERE variant_id = $1::uuid`,
+      [variantId],
+    );
+    const fields: Array<{ label: string; value: string }> = JSON.parse(decryptUnitPayload(rows.rows[0].payload_enc)).fields;
+    assert.deepEqual(
+      Object.fromEntries(fields.map((field) => [field.label, field.value])),
+      { Correo: "a@test.local", Contraseña: "clave1" },
+    );
+
+    const rejected = await importStock(deps, { variantId, text: "Correo,foo\nb@test.local,clave2" });
+    assert.equal(rejected.ok, false);
+    if (!rejected.ok) assert.equal(rejected.error.code, "STOCK_IMPORT_INVALID");
+    assert.equal(await unitCount(c, variantId), 1);
+  });
+});

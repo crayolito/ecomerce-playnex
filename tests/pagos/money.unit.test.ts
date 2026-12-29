@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   amountBobFromOrder,
+  amountUsdFromOrder,
   bobEquivalentFromUsd,
   compareDecimals,
 } from "../../src/features/payments/lib/money.ts";
@@ -112,4 +113,9 @@ test("amountBobFromOrder BOB vs USD", () => {
     }),
     "69.60",
   );
+});
+
+test("amountUsdFromOrder: USD keeps the total, BOB converts at the order rate", () => {
+  assert.equal(amountUsdFromOrder({ currency: "USD", total: "12.5", fxRateToBob: "10" }), "12.50");
+  assert.equal(amountUsdFromOrder({ currency: "BOB", total: "35.55", fxRateToBob: "10" }), "3.56");
 });
