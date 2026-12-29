@@ -24,7 +24,6 @@ import {
 import { AdminHomeFooterEditor } from "./admin-home-footer-editor";
 import {
   AdminHomeToggle,
-  ReorderButtons,
   type FieldErrors,
   sectionErrors,
 } from "./admin-home-fields";
@@ -38,7 +37,6 @@ import {
 import {
   AdminHomeHeroEditor,
   AdminHomePromotionsEditor,
-  moveInArray,
 } from "./admin-home-sections-editorial";
 import {
   AdminHomePaymentsEditor,
@@ -66,15 +64,6 @@ function resolvePanel(panel: PanelKey, sectionCount: number): PanelKey {
   const index = Number(panel.slice("section-".length));
   if (Number.isInteger(index) && index >= 0 && index < sectionCount) return panel;
   return sectionCount > 0 ? "section-0" : "header";
-}
-
-function shiftPanel(panel: PanelKey, from: number, to: number): PanelKey {
-  if (!panel.startsWith("section-")) return panel;
-  const index = Number(panel.slice("section-".length));
-  if (index === from) return `section-${to}`;
-  if (from < to && index > from && index <= to) return `section-${index - 1}`;
-  if (from > to && index < from && index >= to) return `section-${index + 1}`;
-  return panel;
 }
 
 function sectionSummary(section: HomeSection): string {
@@ -258,15 +247,6 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
       ...prev,
       sections: prev.sections.map((section, i) => (i === index ? next : section)),
     }));
-  };
-
-  const moveSection = (from: number, to: number) => {
-    if (to < 0 || to >= content.sections.length) return;
-    setContent((prev) => ({
-      ...prev,
-      sections: moveInArray(prev.sections, from, to),
-    }));
-    setActivePanel((prev) => shiftPanel(prev, from, to));
   };
 
   const selectPanel = (next: PanelKey) => {
@@ -629,12 +609,6 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
               </div>
               {activeSection && activeSectionIndex !== null ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <ReorderButtons
-                    label={`sección ${SECTION_LABELS[activeSection.type]}`}
-                    index={activeSectionIndex}
-                    total={content.sections.length}
-                    onMove={moveSection}
-                  />
                   <AdminHomeToggle
                     id={`section-${activeSectionIndex}-visible`}
                     label="Visible"

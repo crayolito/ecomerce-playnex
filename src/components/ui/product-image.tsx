@@ -82,7 +82,7 @@ export function ProductImage({
           sizes={sizes}
           priority={priority}
           unoptimized
-          className={["h-full w-full object-cover", imgClassName].filter(Boolean).join(" ")}
+          className={["h-full w-full object-contain", imgClassName].filter(Boolean).join(" ")}
         />
       ) : (
         <span

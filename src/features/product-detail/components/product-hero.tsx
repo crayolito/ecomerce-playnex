@@ -36,7 +36,7 @@ function ProductCover({ product }: { product: Product }) {
           priority
           unoptimized
           sizes="(max-width: 1024px) 100vw, 420px"
-          className="h-full w-full object-cover"
+          className="h-full w-full object-contain"
         />
       ) : (
         <span

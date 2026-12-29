@@ -194,7 +194,7 @@ export function HeroCarousel({
             const isActive = slideIndex === index;
             const href = safeHref(slide.href);
             const media = (
-              <div className="relative aspect-[16/9] max-h-52 w-full sm:aspect-[21/9] sm:max-h-none md:aspect-auto">
+              <div className="relative aspect-[16/9] w-full overflow-hidden bg-surface sm:aspect-[21/9]">
                 <Image
                   src={slide.src}
                   alt={slide.alt}
@@ -203,7 +203,7 @@ export function HeroCarousel({
                   unoptimized
                   priority={slideIndex === 0}
                   loading={slideIndex === 0 ? "eager" : "lazy"}
-                  className="h-full w-full object-cover md:h-auto md:aspect-auto"
+                  className="h-full w-full object-contain"
                 />
               </div>
             );

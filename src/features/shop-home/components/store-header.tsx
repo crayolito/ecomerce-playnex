@@ -631,7 +631,7 @@ export function StoreHeader({
                             width={40}
                             height={40}
                             unoptimized
-                            className="h-10 w-10 shrink-0 rounded-md object-cover"
+                            className="h-10 w-10 shrink-0 rounded-md bg-bg object-contain"
                           />
                           <span className="min-w-0 flex-1">
                             <span className="block truncate font-medium">{suggestion.name}</span>

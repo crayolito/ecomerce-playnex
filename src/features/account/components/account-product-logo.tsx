@@ -30,7 +30,7 @@ export function AccountProductLogo({
         width={px}
         height={px}
         unoptimized
-        className="h-full w-full object-cover"
+        className="h-full w-full object-contain"
       />
     </div>
   );

@@ -718,7 +718,7 @@ export function ChatThread({
                 width={80}
                 height={80}
                 unoptimized
-                className="h-20 w-20 shrink-0 rounded-lg border border-surface object-cover"
+                className="h-20 w-20 shrink-0 rounded-lg border border-surface bg-bg object-contain"
               />
               <div className="min-w-0 flex-1 space-y-1">
                 <p className="truncate text-xs font-medium text-text">

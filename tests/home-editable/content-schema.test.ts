@@ -49,6 +49,23 @@ test("T-03 default válido y round-trip estable", () => {
   });
 });
 
+test("T-03 secciones siempre en orden fijo (hero primero) aunque el JSON venga movido", () => {
+  const moved = cloneDefault();
+  moved.sections = [
+    moved.sections[2]!,
+    moved.sections[0]!,
+    moved.sections[3]!,
+    moved.sections[1]!,
+  ];
+  const result = validateHomeContent(moved);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(
+    result.value.sections.map((section) => section.type),
+    ["hero", "promotions", "why_us", "payments"],
+  );
+});
+
 test("T-03 utilityBar ausente → default apagado (compat versiones viejas)", () => {
   const legacy = cloneDefault() as unknown as Record<string, unknown>;
   const chrome = legacy.chrome as { header: Record<string, unknown> };

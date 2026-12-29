@@ -61,6 +61,22 @@ function scanForbidden(
   }
 }
 
+/** Orden fijo de las secciones del home: no se reordenan desde el editor. */
+const SECTION_ORDER: Record<HomeContent["sections"][number]["type"], number> = {
+  hero: 0,
+  promotions: 1,
+  why_us: 2,
+  payments: 3,
+};
+
+function normalizeSectionOrder(
+  sections: HomeContent["sections"],
+): HomeContent["sections"] {
+  return [...sections].sort(
+    (a, b) => SECTION_ORDER[a.type] - SECTION_ORDER[b.type],
+  );
+}
+
 /** Precheck de claves de precio/moneda antes de validar el schema. */
 export function precheckForbiddenKeys(raw: unknown): HomeValidationError[] {
   const errors: HomeValidationError[] = [];
@@ -120,5 +136,11 @@ export function validateHomeContent(raw: unknown): HomeValidationResult {
     };
   }
 
-  return { ok: true, value: parsed.data };
+  return {
+    ok: true,
+    value: {
+      ...parsed.data,
+      sections: normalizeSectionOrder(parsed.data.sections),
+    },
+  };
 }

@@ -534,7 +534,7 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
                     alt="Vista previa"
                     width={96}
                     height={96}
-                    className="h-24 w-24 rounded-lg border border-surface bg-bg object-cover"
+                    className="h-24 w-24 rounded-lg border border-surface bg-bg object-contain"
                   />
                   <button
                     type="button"

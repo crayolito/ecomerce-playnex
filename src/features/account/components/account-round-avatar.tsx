@@ -16,8 +16,8 @@ const SIZE_PX = {
 } as const;
 
 /**
- * Avatar siempre circular. La foto no se estira: object-cover recorta
- * manteniendo proporción (misma idea que los michis de referencia).
+ * Avatar siempre circular. La foto no se estira ni se recorta: object-contain
+ * la encaja completa dentro del círculo manteniendo proporción.
  */
 export function AccountRoundAvatar({
   src,
@@ -44,7 +44,7 @@ export function AccountRoundAvatar({
         width={px}
         height={px}
         unoptimized
-        className="h-full w-full object-cover object-center"
+        className="h-full w-full object-contain object-center"
       />
     </span>
   );
