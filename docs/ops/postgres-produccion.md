@@ -7,7 +7,9 @@
 > aprobada por el dueño en `odd/tasks/sync-proveedores-produccion.md` y la operación
 > `odd/tasks/deploy-prod-binance-recarga-catalogo-usd.md` (variables `BINANCE_SAPI_*`,
 > migraciones `0050`–`0052` y deploy de `main` `e3a31b5`, sin dump por autorización
-> explícita del dueño 2026-12-23); no declaran backups ni
+> explícita del dueño 2026-12-23) y la operación
+> `odd/tasks/deploy-prod-precios-region-billetera-usd.md` (migraciones `0053`–`0055` y
+> deploy de `main` `ad2d354`, **con** dump local previo, 2026-12-29); no declaran backups ni
 > habilitan otros go-live.** Ver `docs/backups-go-live.md`. Servicio creado, con volumen
 > persistente y solo red interna; roles restringidos `playnex_app_prod` /
 > `playnex_migrator_prod` creados y `DATABASE_URL` de la app apuntando al rol de

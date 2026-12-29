@@ -28,6 +28,10 @@ Requisito constitucional (`data-safety` / Must #11 / AC-A5): **dump diario autom
   `odd/tasks/deploy-prod-binance-recarga-catalogo-usd.md`). Riesgo de pérdida total
   aceptado; RPO/RTO no definidos. No declara backup, no marca el checklist DEV y no
   habilita otras operaciones.
+- **Operación registrada (2026-12-29):** `deploy-prod-precios-region-billetera-usd`
+  (migraciones `0053`–`0055` y deploy de `main` `ad2d354`), con dump local previo en
+  `/root/playnex-dumps` del VPS. Es la mitigación C: no es backup externo, no se
+  probó la restauración, no marca el checklist DEV y no habilita otras operaciones.
 
 ## Requisito (repo)
 

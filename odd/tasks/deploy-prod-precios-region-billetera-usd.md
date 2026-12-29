@@ -3,7 +3,7 @@
 Objetivo: llevar a producción `precios-region-entrega-billetera-usd`: dump previo, migraciones `0053` y `0054` en `playnex_pgprod` y deploy de `main` en Dokploy.
 
 Paths: odd/tasks/deploy-prod-precios-region-billetera-usd.md, docs/ops/postgres-produccion.md, docs/backups-go-live.md, db/migrations/0055_wallet_payments_app_grants.sql, db/schema.sql, scripts/pg-grants.test.mjs, .cursor/skills/database/schema/**
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 792e262d
 Aprobado por dev: 2026-12-29 sha256:84af3f8837e8 (sellado por agente; dev dijo: "dale subilo todo migraicon todo no quiero nada pendiente por favor")
 
@@ -24,8 +24,8 @@ Aprobado por dev: 2026-12-29 sha256:84af3f8837e8 (sellado por agente; dev dijo: 
 - [x] T1 — S1 — revisión de datos en solo lectura.
 - [x] T2 — S3 — merge, recibo y push.
 - [x] T3 — S2, S4 — dump, migraciones y deploy.
-- [ ] T4 — S6 — migración `0055` con prueba, aplicada y comprobada.
-- [ ] T5 — S5 — verificación en producción y cierre de documentos.
+- [x] T4 — S6 — migración `0055` con prueba, aplicada y comprobada.
+- [x] T5 — S5 — verificación en producción y cierre de documentos.
 
 ## Log
 
@@ -35,3 +35,7 @@ Aprobado por dev: 2026-12-29 sha256:84af3f8837e8 (sellado por agente; dev dijo: 
 - L4 (2026-12-29): Dump `/root/playnex-dumps/pre-prod-migrate-0053-0054-20261229T142335Z.dump` (567 entradas) y `0053` + `0054` aplicadas: `applied=52 max=0054 pending=0`. Push y deploy `0N_qrq6xBabYcCghasusj` en `done` con `4684015`; se disparó por API porque el push no generó deployment en 30 s.
 - L5 (2026-12-29): Los 1.723 precios de cliente y revendedor quedaron iguales a los de antes; ninguna variante sin base. `/`, `/login`, `/register`, `/catalogo`, `/soporte`, `/carrito`, `/checkout` en 200; `/admin` en 404 sin cookie; `/cuenta` y `/cuenta/billetera` redirigen a login; job sin bearer en 401; contenedor sin reinicios y logs sin errores. Apex muestra Bs 246,80 (35,46 × 6,96).
 - L6 (2026-12-29): Hallazgo previo a este deploy: tres tablas creadas por `playnex_pgprod` en `0042`, `0050` y `0051` quedaron sin permisos para `playnex_app_prod`. Las pruebas no lo ven porque usan el dueño de la base. Se agrega S6. RED: la prueba falla sin la migración; GREEN: 6 de 6 en `test:pg-grants`.
+- L7 (2026-12-29): `ad2d354` con recibo completo (26 de 26, tree `6b33cfc7`). Dump `pre-prod-migrate-0055-20261229T143726Z.dump` y `0055` aplicada: `applied=53 max=0055 pending=0`; las tres tablas quedaron con SELECT, INSERT y UPDATE para la app. Deploy `PxzYH8yGp8pxDCYom-hBW` en `done` con `ad2d354`.
+- L8 (2026-12-29): Rutas públicas en 200, `/admin` en 404 sin cookie, job sin bearer en 401, tareas programadas de proveedores, pagos, fraude y entregas en `ok`, 0 errores en logs. Una variante nueva de proveedor entró después de la migración con el formato nuevo.
+- L9 (2026-12-29): **Sin probar en producción:** compra, entrega inmediata, recarga de billetera y conciliación con Binance. No hay compradores ni pedidos, y Binance se consulta solo con un cobro pendiente. Están cubiertas por las pruebas contra base real local.
+- L10 (2026-12-29): Fuera de alcance, para el dev: backup automático externo sin configurar; `flujo`, `zona-movie` y dos de iTunes activos pero con todas sus categorías ocultas (dan 404); en FLUJO el revendedor paga 34 y el cliente 23, así estaba cargado antes de migrar.

@@ -4,7 +4,7 @@ Objetivo: cada variante cobra uno de 4 precios (Bolivia/extranjero × cliente/re
 Rama: `feat/precios-region-entrega-billetera-usd`. Entrega: `ask-on-risk`. Runner: `npm run sdd:verify` (suites en `.cursor/sdd.receipt.json`). Solo local: sin producción ni deploy.
 
 Paths: db/migrations/**, db/schema.sql, db/SCHEMA-NOTES.md, .cursor/skills/database/schema/**, src/features/product-detail/**, src/features/admin/**, src/features/vemper/**, src/features/checkout/**, src/features/cart-view/**, src/features/shop-home/**, src/features/category-listing/**, src/features/entrega/**, src/features/chat/**, src/features/cuenta/**, src/features/account/**, src/features/order-confirmation/**, src/features/payments/**, src/features/antifraud/**, src/lib/currency/**, src/lib/catalog/**, src/lib/account/**, src/lib/errors/**, src/lib/email/**, src/app/(shop)/**, src/app/(admin)/**, src/app/(cuenta)/**, src/app/(preview)/**, src/app/api/orders/**, src/app/api/account/**, src/app/api/admin/**, src/app/api/catalog/**, src/app/api/chat/**, src/app/api/wallet/**, data/admin.types.ts, data/admin.ts, data/cart-view.ts, data/cart-view.types.ts, data/checkout.types.ts, data/product-detail.ts, data/product-detail.types.ts, data/order-confirmation.ts, data/order-confirmation.types.ts, data/account.ts, data/account.types.ts, data/shop-home.types.ts, data/home-editable.types.ts, tests/acceso/**, tests/admin/**, tests/antifraud/**, tests/catalogo/**, tests/chat/**, tests/checkout/**, tests/cuenta/**, tests/entrega/**, tests/helpers/**, tests/home-editable/**, tests/lib/**, tests/observabilidad/**, tests/ops/**, tests/paginas/**, tests/pagos/**, tests/security/**, tests/storefront/**, tests/support/**, tests/theme/**, tests/vemper/**, scripts/audit-seed-explain.mjs, scripts/seed-home-editable.mts, scripts/cleanup-old-pool-local.mjs, stryker.reembolsos.config.json, odd/tasks/precios-region-entrega-billetera-usd.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 792e262d
 Aprobado por dev: 2026-12-29 sha256:5b63842f8554 (sellado por agente; dev dijo: "ok")
 
@@ -253,3 +253,4 @@ escrito /root/proyectos/ecommerce/.sdd/receipt.json
 ==================
 ```
 - L22 (2026-12-29): Se reabre para el merge a `main`: el cierre de L21 se hizo antes de mergear y el orden correcto es merge y después cierre. Specs sin cambios. Deploy en `odd/tasks/deploy-prod-precios-region-billetera-usd.md`.
+- L23 (2026-12-29): Mergeada en `main` (`4684015`) y desplegada en producción. Cerrada.
