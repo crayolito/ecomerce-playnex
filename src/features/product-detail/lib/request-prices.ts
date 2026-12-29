@@ -1,4 +1,5 @@
 import { compareAmounts } from "../../../lib/currency/money";
+import type { PriceRegion } from "../../../lib/currency/region-pricing";
 import type { StoreCurrency } from "../../../lib/currency/store-currency";
 import { CATALOG_UNAVAILABLE } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
@@ -14,6 +15,7 @@ import { resolveUnitPrice, type ResolvedUnitPrice } from "./price-resolver";
 export type RequestPriceContext = {
   session: SessionDTO | null;
   currency: StoreCurrency;
+  region?: PriceRegion;
 };
 
 export type VariantPriceResult =
@@ -39,6 +41,7 @@ export async function resolveVariantPrices(
         variantId,
         session: context.session,
         currency: context.currency,
+        region: context.region,
         pool: db,
       });
       results.push({ ok: true, variantId, price });

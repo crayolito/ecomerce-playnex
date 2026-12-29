@@ -37,7 +37,6 @@ const OVERVIEW: ConfigOverview = {
   defaultCurrency: "BOB",
   sellableCurrencies: ["BOB"],
   priceRoundingStep: "0.50",
-  resellerDiscountPct: "5.00",
   minMarginPct: "10.00",
   manualFulfillmentAlertMinutes: 120,
   reservationTtlMinutes: 30,

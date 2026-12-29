@@ -38,7 +38,7 @@ function variantRow(overrides: Partial<VariantRowDTO> = {}): VariantRowDTO {
     stockQuantity: 5,
     availableUnits: null,
     providerStock: null,
-    slots: { clientUsd: { mode: "manual", amount: "15.00" }, resellerUsd: null },
+    pricing: { baseMode: "manual", baseUsd: "15.00", markups: { boliviaClient: "0", boliviaReseller: "0", foreignClient: "0", foreignReseller: "0" } },
     inputSchema: [],
     updatedAt: "2026-12-16T12:00:00.000Z",
     ...overrides,
@@ -59,8 +59,7 @@ test("draft de variante: solo datos propios de la variante (sin fulfillmentType/
   assert.equal(draft.isEnabled, true);
   assert.equal(draft.costAmount, "10.0000");
   assert.equal(draft.stockQuantity, "5");
-  assert.deepEqual(draft.slots.clientUsd, { mode: "manual", amount: "15.00", marginPct: "" });
-  assert.deepEqual(draft.slots.resellerUsd, { mode: "none", amount: "", marginPct: "" });
+  assert.deepEqual(draft.pricing, { baseMode: "manual", baseUsd: "15.00", markups: { boliviaClient: "0", boliviaReseller: "0", foreignClient: "0", foreignReseller: "0" } });
   assert.equal("fulfillmentType" in draft, false);
   assert.equal("inputSchema" in draft, false);
   assert.equal("costCurrency" in draft, false);
@@ -72,8 +71,8 @@ test("payload de variante: costo USD automático, slots, stock opcional y sin ca
   draft.isEnabled = true;
   draft.costAmount = " 10.0000 ";
   draft.stockQuantity = " 12 ";
-  draft.slots.clientUsd = { mode: "manual", amount: " 15.00 ", marginPct: "" };
-  draft.slots.resellerUsd = { mode: "derived", amount: "", marginPct: " 25 " };
+  draft.pricing.baseUsd = " 15.00 ";
+  draft.pricing.markups.boliviaReseller = " 25 ";
 
   const built = buildVariantPayload(draft, { withStockQuantity: true });
   assert.equal(built.ok, true);
@@ -83,14 +82,13 @@ test("payload de variante: costo USD automático, slots, stock opcional y sin ca
   assert.equal(built.payload.costAmount, "10.0000");
   assert.equal(built.payload.costCurrency, "USD");
   assert.equal(built.payload.stockQuantity, 12);
-  assert.deepEqual(built.payload.slots, {
-    clientUsd: { mode: "manual", amount: "15.00" },
-    resellerUsd: { mode: "derived", marginPct: "25" },
-  });
+  assert.deepEqual(built.payload.pricing, { baseUsd: "15.00", markups: { boliviaClient: "", boliviaReseller: "25", foreignClient: "", foreignReseller: "" } });
   assert.equal("fulfillmentType" in built.payload, false);
   assert.equal("inputSchema" in built.payload, false);
 
-  const noFields = buildVariantPayload(emptyVariantDraft());
+  const pricedOnly = emptyVariantDraft();
+  pricedOnly.pricing.baseUsd = "10";
+  const noFields = buildVariantPayload(pricedOnly);
   assert.equal(noFields.ok, true);
   if (!noFields.ok) return;
   assert.equal(noFields.payload.isEnabled, false);
@@ -103,11 +101,13 @@ test("payload de variante: costo USD automático, slots, stock opcional y sin ca
 test("payload de variante: costo inválido o vacío y stock numérico inválido se informan en cliente", () => {
   const draft = emptyVariantDraft();
   draft.name = "Variante";
+  draft.pricing.baseUsd = "10";
   draft.costAmount = "abc";
   assert.equal(buildVariantPayload(draft).ok, false);
 
   const emptyCost = emptyVariantDraft();
   emptyCost.name = "Variante";
+  emptyCost.pricing.baseUsd = "10";
   const built = buildVariantPayload(emptyCost);
   assert.equal(built.ok, true);
   if (built.ok) {
@@ -117,6 +117,7 @@ test("payload de variante: costo inválido o vacío y stock numérico inválido 
 
   const badStock = emptyVariantDraft();
   badStock.name = "Manual";
+  badStock.pricing.baseUsd = "10";
   badStock.stockQuantity = "-1";
   assert.equal(buildVariantPayload(badStock, { withStockQuantity: true }).ok, false);
 });

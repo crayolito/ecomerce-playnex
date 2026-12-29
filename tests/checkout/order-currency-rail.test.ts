@@ -93,11 +93,9 @@ async function seedProduct(c: PoolClient, listPrice = "25.50"): Promise<string> 
     `INSERT INTO product_variants (
        product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
        price_client_bob_mode, price_client_bob_amount,
-       price_client_usd_mode, price_client_usd_amount
-     ) VALUES (
+       price_client_usd_mode, price_client_usd_amount, price_base_usd) VALUES (
        $1, 'v1', 'manual_chat', 'fixed', $2::numeric, true,
-       'manual', $2::numeric, 'manual', $2::numeric
-     ) RETURNING id`,
+       'manual', $2::numeric, 'manual', $2::numeric, $2::numeric) RETURNING id`,
     [product.rows[0].id, listPrice],
   );
   return variant.rows[0].id;

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { applyLegacyRolePrices } from "../helpers/pricing-fixtures.ts";
 import { after, test } from "node:test";
 import pg from "pg";
 import type { Pool, PoolClient } from "pg";
@@ -61,21 +62,7 @@ function assertParity(
   }
 }
 
-const SLOT_COLUMNS = [
-  "price_client_bob_mode",
-  "price_client_bob_amount",
-  "price_client_bob_margin_pct",
-  "price_client_usd_mode",
-  "price_client_usd_amount",
-  "price_client_usd_margin_pct",
-  "price_reseller_bob_mode",
-  "price_reseller_bob_amount",
-  "price_reseller_bob_margin_pct",
-  "price_reseller_usd_mode",
-  "price_reseller_usd_amount",
-  "price_reseller_usd_margin_pct",
-] as const;
-type SlotColumn = (typeof SLOT_COLUMNS)[number];
+type SlotColumn = `price_${"client"|"reseller"}_${"bob"|"usd"}_${"mode"|"amount"|"margin_pct"}`;
 type VariantSeed = {
   slots?: Partial<Record<SlotColumn, string | null>>;
   cost?: { amount: string; currency: "USD" | "BOB" } | null;
@@ -122,19 +109,13 @@ async function seedVariant(c: PoolClient, seed: VariantSeed = {}): Promise<strin
     columns.push("cost_amount", "cost_currency");
     values.push(seed.cost.amount, seed.cost.currency);
   }
-  for (const column of SLOT_COLUMNS) {
-    const value = seed.slots?.[column];
-    if (value !== undefined) {
-      columns.push(column);
-      values.push(value);
-    }
-  }
   const placeholders = values.map((_, i) => `$${i + 1}`).join(", ");
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (${columns.join(", ")})
      VALUES (${placeholders}) RETURNING id`,
     values,
   );
+  await applyLegacyRolePrices(c, variant.rows[0].id, seed.slots);
   if (seed.variantDeleted) {
     await c.query(`UPDATE product_variants SET deleted_at = now() WHERE id = $1`, [
       variant.rows[0].id,
@@ -259,7 +240,6 @@ test("T-09 PG: paridad batch vs resolveUnitPrice y ≤3 queries", async (t) => {
       slots: { price_client_usd_mode: "manual" },
     });
     const incompleteDerived = await seedVariant(c, {
-      cost: { amount: "10", currency: "USD" },
       slots: { price_client_usd_mode: "derived" },
     });
     const hiddenProduct = await seedVariant(c, {

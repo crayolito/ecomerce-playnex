@@ -2,6 +2,7 @@
  * S6 — Cuentas y Códigos se crean con entrega Manual (`manual_chat`, stock ilimitado)
  * o Inmediata (`own_stock`, una unidad cargada = una unidad de stock). BD real.
  */
+import { ZERO_MARKUPS } from "../helpers/pricing-fixtures.ts";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { after, test } from "node:test";
@@ -27,7 +28,7 @@ process.env.PLAYNEX_DATA_KEYRING = Buffer.concat([Buffer.from([1]), Buffer.from(
 
 const dbTest = isHappyPathAvailable() ? test : test.skip;
 const POOL_TYPES = ["account_pool", "code_pool"] as const;
-const SLOTS = { clientUsd: { mode: "manual", amount: "12" } };
+const PRICING = { baseUsd: "12" };
 
 let sharedPool: Pool | null = null;
 async function testPool(): Promise<Pool> {
@@ -88,7 +89,7 @@ function productInput(type: string | null, initialVariant?: unknown) {
 }
 
 async function createPool(h: Harness, type: string, fulfillmentType?: "manual_chat" | "own_stock") {
-  const input = productInput(type, { ...(fulfillmentType ? { fulfillmentType } : {}), slots: SLOTS });
+  const input = productInput(type, { ...(fulfillmentType ? { fulfillmentType } : {}), pricing: PRICING });
   const productId = String(okData(await h.commands.createProduct(input)).id);
   const [variant] = okData(await h.commands.listVariants({ productId }));
   assert.ok(variant);
@@ -125,14 +126,14 @@ async function payloads(c: PoolClient, variantId: string): Promise<Array<Record<
 test("S6 contrato: initialVariant acepta solo los dos modos propios", () => {
   for (const type of POOL_TYPES) {
     for (const fulfillmentType of ["manual_chat", "own_stock"]) {
-      assert.equal(productCreateSchema.safeParse(productInput(type, { fulfillmentType })).success, true);
+      assert.equal(productCreateSchema.safeParse(productInput(type, { pricing: PRICING, fulfillmentType })).success, true);
     }
     for (const fulfillmentType of ["provider_code", "immediate", "", null]) {
-      assert.equal(productCreateSchema.safeParse(productInput(type, { fulfillmentType })).success, false);
+      assert.equal(productCreateSchema.safeParse(productInput(type, { pricing: PRICING, fulfillmentType })).success, false);
     }
   }
   assert.equal(
-    productCreateSchema.safeParse(productInput("manual_topup", { fulfillmentType: "own_stock" })).success,
+    productCreateSchema.safeParse(productInput("manual_topup", { pricing: PRICING, fulfillmentType: "own_stock" })).success,
     false,
   );
 });
@@ -140,10 +141,10 @@ test("S6 contrato: initialVariant acepta solo los dos modos propios", () => {
 test("S6 contrato: el alta rechaza cualquier stock numérico", () => {
   for (const type of POOL_TYPES) {
     for (const stockQuantity of [0, 5]) {
-      assert.equal(productCreateSchema.safeParse(productInput(type, { stockQuantity })).success, false);
+      assert.equal(productCreateSchema.safeParse(productInput(type, { pricing: PRICING, stockQuantity })).success, false);
       for (const fulfillmentType of ["manual_chat", "own_stock"]) {
         assert.equal(
-          productCreateSchema.safeParse(productInput(type, { fulfillmentType, stockQuantity })).success,
+          productCreateSchema.safeParse(productInput(type, { pricing: PRICING, fulfillmentType, stockQuantity })).success,
           false,
         );
       }
@@ -160,7 +161,7 @@ dbTest("S6: el modo elegido queda en la variante única y omitirlo conserva manu
         assert.equal(okData(await h.commands.listVariants({ productId })).length, 1);
         assert.equal(variant.name, "Estándar");
         assert.equal(variant.fulfillmentType, expected);
-        assert.deepEqual(variant.slots.clientUsd, { mode: "manual", amount: "12.00" });
+        assert.deepEqual(variant.pricing, { baseMode: "manual", baseUsd: "12.00", markups: ZERO_MARKUPS });
         assert.deepEqual(await storedVariant(h.c, variant.id), {
           fulfillment_type: expected,
           stock_quantity: null,
@@ -208,11 +209,11 @@ dbTest("S6: el modo no se puede cambiar después del alta", () =>
         VALIDATION_FAILED,
       );
       assert.equal(
-        errorCode(await h.commands.updateProduct({ id: productId, initialVariant: { fulfillmentType: other } })),
+        errorCode(await h.commands.updateProduct({ id: productId, initialVariant: { pricing: { baseUsd: "100" }, fulfillmentType: other } })),
         VALIDATION_FAILED,
       );
       assert.equal(
-        errorCode(await h.commands.createVariant({ productId, name: "Otra", fulfillmentType: other })),
+        errorCode(await h.commands.createVariant({ pricing: { baseUsd: "100" }, productId, name: "Otra", fulfillmentType: other })),
         VARIANT_POLICY_VIOLATION,
       );
       assert.equal((await storedVariant(h.c, variant.id)).fulfillment_type, mode);
@@ -254,7 +255,7 @@ dbTest("S6: la variante inmediata se edita y su stock sale solo de las unidades"
       await h.commands.updateVariant({
         id: variant.id,
         isEnabled: true,
-        slots: { clientUsd: { mode: "manual", amount: "20" } },
+        pricing: { baseUsd: "20" },
       }),
     );
     assert.equal(
@@ -295,7 +296,7 @@ dbTest("S6: la variante inmediata se edita y su stock sale solo de las unidades"
     assert.equal(row.stockQuantity, null);
     assert.equal(row.availableUnits, 1);
     assert.deepEqual([row.reservedUnits, row.deliveredUnits], [1, 1]);
-    assert.deepEqual(row.slots.clientUsd, { mode: "manual", amount: "20.00" });
+    assert.deepEqual(row.pricing, { baseMode: "manual", baseUsd: "20.00", markups: ZERO_MARKUPS });
     assert.equal(okData(await h.commands.getProduct({ id: productId }))?.stockAvailable, 1);
     assert.doesNotMatch(JSON.stringify([row, units, batch]), /ONE-1|TWO-2|payload/);
   }),
@@ -338,7 +339,7 @@ dbTest("S6: un fallo al crear la variante revierte el producto", () =>
     await h.c.query(
       `ALTER TABLE product_variants ADD CONSTRAINT tmp_fail_own_stock CHECK (fulfillment_type <> 'own_stock') NOT VALID`,
     );
-    const input = productInput("code_pool", { fulfillmentType: "own_stock", slots: SLOTS });
+    const input = productInput("code_pool", { fulfillmentType: "own_stock", pricing: PRICING });
     assert.equal(productCreateSchema.safeParse(input).success, true);
     const result = await h.commands.createProduct(input);
     errorCode(result);
@@ -349,7 +350,7 @@ dbTest("S6: un fallo al crear la variante revierte el producto", () =>
 
 dbTest("S10: sin sesión o sin rol admin no se crea un producto inmediato", () =>
   withAdmin(async (h) => {
-    const input = productInput("code_pool", { fulfillmentType: "own_stock" });
+    const input = productInput("code_pool", { pricing: PRICING, fulfillmentType: "own_stock" });
     assert.equal(errorCode(await catalogCommands({ ...h.deps, getSession: async () => null }).createProduct(input)), UNAUTHENTICATED);
     const customer = catalogCommands({ ...h.deps, getSession: async () => ({ userId: h.adminId, role: "customer" }) });
     assert.equal(errorCode(await customer.createProduct(input)), FORBIDDEN);
@@ -361,11 +362,11 @@ dbTest("regresión: manual_topup conserva variantes, stock y entrega manual", ()
     const productId = String(okData(await h.commands.createProduct(productInput("manual_topup"))).id);
     assert.equal(okData(await h.commands.listVariants({ productId })).length, 0);
     const created = okData(
-      await h.commands.createVariant({ productId, name: "100", fulfillmentType: "own_stock" }),
+      await h.commands.createVariant({ pricing: { baseUsd: "100" }, productId, name: "100", fulfillmentType: "own_stock" }),
     );
     assert.equal(created.fulfillment_type, "manual_chat");
     assert.equal(created.stock_quantity, null);
-    okData(await h.commands.createVariant({ productId, name: "200", stockQuantity: 2 }));
+    okData(await h.commands.createVariant({ pricing: { baseUsd: "100" }, productId, name: "200", stockQuantity: 2 }));
     assert.equal(okData(await h.commands.updateVariant({ id: created.id, stockQuantity: 7 })).stock_quantity, 7);
     assert.equal(okData(await h.commands.updateVariant({ id: created.id, stockQuantity: null })).stock_quantity, null);
     assert.equal(okData(await h.commands.getProduct({ id: productId }))?.stockAvailable, 2);

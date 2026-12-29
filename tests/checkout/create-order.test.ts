@@ -114,11 +114,9 @@ async function seedProduct(
     `INSERT INTO product_variants (
        product_id, name, fulfillment_type, price_mode, list_price, is_enabled, input_schema,
        price_client_usd_mode, price_client_usd_amount,
-       price_reseller_usd_mode, price_reseller_usd_amount
-     ) VALUES (
+       price_reseller_usd_mode, price_reseller_usd_amount, price_base_usd) VALUES (
        $1, 'v1', $2, 'fixed', $3::numeric, true, $4::jsonb,
-       'manual', $3::numeric, 'manual', $3::numeric
-     ) RETURNING id`,
+       'manual', $3::numeric, 'manual', $3::numeric, $3::numeric) RETURNING id`,
     [
       productId,
       fulfillment,
@@ -696,7 +694,7 @@ test("AC-PRECIOS-4: expires_at sale de store_settings.reservation_ttl_minutes (1
   });
 });
 
-test("AC-PRECIOS-5: reseller aplica store_settings.reseller_discount_pct y guarda snapshot; customer = 0", async (t) => {
+test("AC-PRECIOS-5: (S4) reseller ya no aplica store_settings.reseller_discount_pct; customer = 0", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -755,24 +753,24 @@ test("AC-PRECIOS-5: reseller aplica store_settings.reseller_discount_pct y guard
       deps,
     );
     assert.equal(reseller.priceAudience, "reseller");
-    assert.equal(reseller.total, "180.00", "100 − 10% = 90 × 2");
+    assert.equal(reseller.total, "200.00", "100 × 2, sin el 10% global");
     const resellerItem = await c.query<{ unit_price: string; list_price: string; reseller_discount_pct: string; line_total: string }>(
       `SELECT unit_price::text, list_price::text, reseller_discount_pct::text, line_total::text
        FROM order_items WHERE order_id = $1`,
       [reseller.orderId],
     );
     assert.deepEqual(resellerItem.rows[0], {
-      unit_price: "90.00",
+      unit_price: "100.00",
       list_price: "100.00",
-      reseller_discount_pct: "10.00",
-      line_total: "180.00",
+      reseller_discount_pct: "0.00",
+      line_total: "200.00",
     });
 
     const order = await c.query<{ subtotal: string; total: string }>(
       `SELECT subtotal::text, total::text FROM orders WHERE id = $1`,
       [reseller.orderId],
     );
-    assert.deepEqual(order.rows[0], { subtotal: "180.00", total: "180.00" });
+    assert.deepEqual(order.rows[0], { subtotal: "200.00", total: "200.00" });
   });
 });
 
@@ -1165,10 +1163,7 @@ async function seedAdminPoolProduct(
     manualFulfillmentType,
     initialVariant: {
       fulfillmentType,
-      slots: {
-        clientUsd: { mode: "manual", amount: "10.00" },
-        resellerUsd: { mode: "manual", amount: "10.00" },
-      },
+      pricing: { baseUsd: "10.00", markups: { boliviaClient: "0", foreignClient: "0", boliviaReseller: "0", foreignReseller: "0" } },
     },
   });
   assert.ok(parsed.success, "el alta acepta el modo de entrega");

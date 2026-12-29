@@ -36,7 +36,7 @@ function row(overrides: Partial<VariantRowDTO>): VariantRowDTO {
     stockQuantity: null,
     availableUnits: null,
     providerStock: null,
-    slots: { clientUsd: { mode: "manual", amount: "10.00" }, resellerUsd: null },
+    pricing: { baseMode: "manual", baseUsd: "10.00", markups: { boliviaClient: "0", boliviaReseller: "0", foreignClient: "0", foreignReseller: "0" } },
     inputSchema: [],
     updatedAt: "2026-12-28T00:00:00.000Z",
     ...overrides,
@@ -46,6 +46,7 @@ function row(overrides: Partial<VariantRowDTO>): VariantRowDTO {
 test("S6 contrato UI→servidor: el alta manda siempre un modo explícito y nunca stock", () => {
   assert.deepEqual(DELIVERY_MODE_OPTIONS.map((option) => option.label), ["Manual", "Inmediata"]);
   const draft = { ...emptyVariantDraft(), stockQuantity: "9" };
+  draft.pricing.baseUsd = "10";
   for (const { value } of DELIVERY_MODE_OPTIONS) {
     const built = buildInitialVariantPayload(draft, value);
     assert.ok(built.ok);

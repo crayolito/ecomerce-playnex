@@ -9,6 +9,7 @@ import { CATALOG_UNAVAILABLE } from "../../../lib/errors/codes";
 import { newCorrelationId } from "../../../lib/errors/correlation";
 import { BusinessError } from "../../../lib/errors/problem";
 import type { logEvent } from "../../../lib/log/app-log";
+import type { PriceRegion } from "../../../lib/currency/region-pricing";
 import type { SessionDTO } from "../../../lib/session/types";
 import {
   pickLowestDisplayPrice,
@@ -48,6 +49,7 @@ export type PromotionsDeps = {
   cloudName: string | undefined;
   session: SessionDTO | null;
   currency: StoreCurrency;
+  region?: PriceRegion;
   bootstrap: boolean;
   logger: typeof logEvent;
   warnings: HomeViewWarning[];
@@ -112,6 +114,7 @@ export async function resolvePromotionsSection(
             variantIds,
             session: deps.session,
             currency: deps.currency,
+            region: deps.region,
             db: deps.db,
           })
         : [];

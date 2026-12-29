@@ -6,6 +6,9 @@ import {
   PRODUCT_COVER_IMAGE_URL_SQL,
   PRODUCT_VISIBLE_SQL,
 } from "../../category-listing/lib/product-category-sql";
+import type { PriceRegion } from "../../../lib/currency/region-pricing";
+import { getSession } from "../../../lib/session/get-session";
+import { SESSION_COOKIE_NAME, type SessionDTO } from "../../../lib/session/types";
 import type { StoreCurrency } from "../../../lib/currency/store-currency";
 import { CURRENCY_COOKIE } from "../../../lib/currency/store-currency";
 import { resolveEffectiveCurrency } from "../../../lib/currency/effective-currency";
@@ -59,6 +62,12 @@ export async function resolveRepurchaseCurrency(
   return effective ?? config.adminDefault;
 }
 
+/** Reads the session off the `Request`, like the currency above. Read-only: does not touch it. */
+export function resolveRepurchaseSession(request: Request): Promise<SessionDTO | null> {
+  const plaintext = readCookieValue(request.headers.get("cookie"), SESSION_COOKIE_NAME) || null;
+  return getSession({ plaintext, touch: false });
+}
+
 function parseInputData(raw: unknown): Record<string, string> | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
   const result: Record<string, string> = {};
@@ -79,6 +88,7 @@ export async function readRepurchaseLines(
   db: Queryable,
   orderId: string,
   currency: StoreCurrency,
+  buyer: { region?: PriceRegion; session?: SessionDTO | null } = {},
 ): Promise<RepurchaseResponse> {
   const rows = await db.query<OrderItemRow>(
     `SELECT variant_id, quantity, input_data
@@ -136,7 +146,8 @@ export async function readRepurchaseLines(
     ),
     resolveUnitPricesBatch({
       variantIds,
-      session: null,
+      session: buyer.session ?? null,
+      region: buyer.region,
       currency,
       db,
     }),

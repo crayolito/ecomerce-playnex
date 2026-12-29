@@ -8,7 +8,6 @@ import { loadLatestUsdToBobRate } from "../../product-detail/lib/price-fx";
 import { resolveUnitPrice } from "../../product-detail/lib/price-resolver";
 import {
   addLineToSubtotal,
-  applyDiscountPct,
   costSnapshot,
   totalFromSubtotalCents,
 } from "../../checkout/lib/create-order-money";
@@ -30,6 +29,7 @@ import {
   type ActionResult,
   type AdminDeps,
 } from "../data/admin-mutation";
+import { PRICE_REGIONS } from "../../../lib/currency/region-pricing";
 import type { SessionDTO } from "../../../lib/session/types";
 
 export type CreateManualOrderDTO = {
@@ -54,6 +54,8 @@ const inputSchema = z.strictObject({
   /** UUID de usuario registrado (cuando `buyerType = customer | reseller`). */
   userId: z.uuid().optional(),
   currency: z.enum(["BOB", "USD"]),
+  // The admin's own IP says nothing about the buyer.
+  priceRegion: z.enum(PRICE_REGIONS),
   status: z.enum(["pending_payment", "paid"]).optional(),
   lines: z.array(lineSchema).min(1).max(50),
 });
@@ -108,15 +110,10 @@ export function createManualOrder(
       }
 
       const fxRate = freezeFxRateToBob(await loadLatestUsdToBobRate(client));
-      const settings = await client.query<{ reseller_discount_pct: string }>(
-        `SELECT reseller_discount_pct::text AS reseller_discount_pct
-           FROM store_settings WHERE id = true`,
-      );
+      const settings = await client.query(`SELECT 1 FROM store_settings WHERE id = true`);
       if (!settings.rows[0]) throw new BusinessError(VALIDATION_FAILED);
-      const resellerDiscountPctRaw = settings.rows[0].reseller_discount_pct;
       const priceAudience: "client" | "reseller" =
         input.buyerType === "reseller" ? "reseller" : "client";
-      const resellerDiscountPct = priceAudience === "reseller" ? resellerDiscountPctRaw : "0";
 
       const lines: {
         variantId: string;
@@ -155,15 +152,13 @@ export function createManualOrder(
           variantId: line.variantId,
           session: buyerSession,
           currency: orderCurrency,
+          region: input.priceRegion,
           pool: client as never,
         });
         if (price.currency !== orderCurrency) {
           throw new BusinessError(VALIDATION_FAILED);
         }
-        const unitAmount =
-          resellerDiscountPct === "0"
-            ? price.amount
-            : applyDiscountPct(price.amount, resellerDiscountPct);
+        const unitAmount = price.amount;
         const rolled = addLineToSubtotal(subtotalCents, unitAmount, line.quantity);
         subtotalCents = rolled.nextSubtotalCents;
         const costs = costSnapshot({
@@ -181,7 +176,7 @@ export function createManualOrder(
           stockQuantity: snap.stockQuantity,
           quantity: line.quantity,
           listPrice: price.amount,
-          resellerDiscountPct,
+          resellerDiscountPct: "0",
           unitPrice: unitAmount,
           lineTotal: rolled.lineTotal,
           costAmount: costs.costAmount,
@@ -214,6 +209,7 @@ export function createManualOrder(
         subtotal: total,
         total,
         priceAudience,
+        priceRegion: input.priceRegion,
         fxRateToBob: fxRate,
         status,
         paidAt: status === "paid" ? now.toISOString() : null,
@@ -267,6 +263,7 @@ export function createManualOrder(
           public_code: created.publicCode,
           origin: "admin",
           buyer_type: input.buyerType,
+          price_region: input.priceRegion,
           status,
           currency: orderCurrency,
           total,

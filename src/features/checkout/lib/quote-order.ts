@@ -1,10 +1,10 @@
 import "server-only";
 import {
-  CONFIG_MISSING,
   FX_RATE_MISSING,
   VARIANT_NOT_FOUND,
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
+import type { PriceRegion } from "../../../lib/currency/region-pricing";
 import type { SessionDTO } from "../../../lib/session/types";
 import {
   loadLatestUsdToBobRate,
@@ -19,7 +19,6 @@ import type {
 } from "./contract";
 import {
   addLineToSubtotal,
-  applyDiscountPct,
   totalFromSubtotalCents,
 } from "./create-order-money";
 import { isStoreCurrency } from "./create-order-party";
@@ -44,6 +43,7 @@ export type QuoteOrderInput = {
   lines: QuoteOrderLineInput[];
   currency: string;
   session: SessionDTO | null;
+  region?: PriceRegion;
 };
 
 export type QuoteOrderDeps = {
@@ -81,19 +81,6 @@ export async function quoteOrder(
     throw new BusinessError(FX_RATE_MISSING);
   }
 
-  // Mismo descuento de audiencia que createOrder: el reseller cotiza con
-  // `store_settings.reseller_discount_pct` y sin fila falla cerrado.
-  let resellerDiscountPct = "0";
-  if (input.session?.role === "reseller") {
-    const settings = await deps.pool.query<{ reseller_discount_pct: string }>(
-      `SELECT reseller_discount_pct::text AS reseller_discount_pct
-       FROM store_settings WHERE id = true`,
-    );
-    const row = settings.rows[0];
-    if (!row) throw new BusinessError(CONFIG_MISSING);
-    resellerDiscountPct = row.reseller_discount_pct;
-  }
-
   const lines: QuoteLineResult[] = [];
   let subtotalCents = 0;
   let fxRateUsed: string | null = null;
@@ -101,12 +88,12 @@ export async function quoteOrder(
   for (const line of input.lines) {
     let priced;
     try {
-      // El precio base es siempre USD; la vista Bs se calcula después del
-      // descuento de revendedor con la tasa vigente (S2).
+      // El precio base es siempre USD; la vista Bs se calcula después con la tasa vigente.
       priced = await resolveUnitPrice({
         variantId: line.variantId,
         session: input.session,
         currency: "USD",
+        region: input.region,
         pool: deps.pool,
       });
     } catch (error) {
@@ -121,10 +108,7 @@ export async function quoteOrder(
 
     if (priced.fxRateUsed !== null) fxRateUsed = priced.fxRateUsed;
 
-    const unitAmountUsd =
-      resellerDiscountPct === "0"
-        ? priced.amount
-        : applyDiscountPct(priced.amount, resellerDiscountPct);
+    const unitAmountUsd = priced.amount;
     const usdLine = addLineToSubtotal(
       subtotalCents,
       unitAmountUsd,

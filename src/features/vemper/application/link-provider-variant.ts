@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { normalizedMarkups } from "../../../lib/currency/region-pricing";
+import { markupsSchema } from "../../admin/data/catalog-schemas";
 import { BusinessError } from "../../../lib/errors/problem";
 import { VARIANT_NOT_FOUND, VARIANT_POLICY_VIOLATION } from "../../../lib/errors/codes";
 import {
@@ -16,8 +18,6 @@ import {
   unlinkProductVariant,
 } from "../data/provider-link";
 
-const marginPct = z.number().min(0).max(1000);
-
 /** Allowlist estricta (§6.1): lo que no está acá se rechaza, montos incluidos. */
 export const linkProviderVariantSchema = z.strictObject({
   productVariantId: z.string().uuid(),
@@ -25,14 +25,7 @@ export const linkProviderVariantSchema = z.strictObject({
   providerVariantId: z.string().uuid().nullable(),
   fulfillmentType: z.enum(["provider_code", "provider_topup"]).optional(),
   isEnabled: z.boolean().optional(),
-  margins: z
-    .strictObject({
-      clientBob: marginPct.optional(),
-      clientUsd: marginPct.optional(),
-      resellerBob: marginPct.optional(),
-      resellerUsd: marginPct.optional(),
-    })
-    .optional(),
+  markups: markupsSchema.optional(),
 });
 
 export type LinkProviderVariantResult = {
@@ -102,6 +95,7 @@ export async function linkProviderVariant(
         throw new BusinessError(VARIANT_POLICY_VIOLATION, "El plan no está activo en el espejo");
       }
 
+      const markups = normalizedMarkups(input.markups);
       await linkProductVariant(client, {
         productVariantId: input.productVariantId,
         providerVariantId: input.providerVariantId,
@@ -109,12 +103,7 @@ export async function linkProviderVariant(
         // El costo se copia del espejo: el cliente nunca envía montos.
         cost: mirror.cost,
         isEnabled: input.isEnabled ?? false,
-        margins: {
-          clientBob: input.margins?.clientBob ?? null,
-          clientUsd: input.margins?.clientUsd ?? null,
-          resellerBob: input.margins?.resellerBob ?? null,
-          resellerUsd: input.margins?.resellerUsd ?? null,
-        },
+        markups,
       });
 
       return {
@@ -127,6 +116,7 @@ export async function linkProviderVariant(
           externalPriceId: mirror.externalPriceId,
           costAmount: mirror.cost,
           isEnabled: input.isEnabled ?? false,
+          markups,
         },
         data: {
           productVariantId: input.productVariantId,

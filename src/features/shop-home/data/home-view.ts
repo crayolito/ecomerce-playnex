@@ -24,6 +24,8 @@ import type { Queryable } from "../../../lib/db/queryable";
 import { newCorrelationId } from "../../../lib/errors/correlation";
 import { logEvent } from "../../../lib/log/app-log";
 import { getSession } from "../../../lib/session/get-session";
+import type { PriceRegion } from "../../../lib/currency/region-pricing";
+import { readPriceRegion } from "../../../lib/currency/request-geo";
 import type { SessionDTO } from "../../../lib/session/types";
 import { isSafeHttpsUrl, resolveImageSource } from "../lib/image-source";
 import {
@@ -78,6 +80,7 @@ export type ResolveHomeViewInput = {
   sourceVersion?: number | null;
   session: SessionDTO | null;
   currency: StoreCurrency;
+  region?: PriceRegion;
   /** Métodos reales habilitados en `payment_methods`; `[]` los oculta. */
   paymentMethods?: readonly PaymentMethodItem[];
   cloudName?: string;
@@ -293,6 +296,7 @@ export async function resolveHomeView(
           cloudName: input.cloudName,
           session: input.session,
           currency: input.currency,
+          region: input.region,
           bootstrap,
           logger,
           warnings,
@@ -428,12 +432,13 @@ async function safeOperationalFacts(): Promise<{
 }
 
 const requestHomeView = cache(async (): Promise<HomeViewData> => {
-  const [published, session, currency, paymentMethods, facts] = await Promise.all([
+  const [published, session, currency, paymentMethods, facts, region] = await Promise.all([
     getPublishedHome(),
     safeSession(),
     safeCurrency(),
     safePaymentMethods(),
     safeOperationalFacts(),
+    readPriceRegion(),
   ]);
   return resolveHomeView({
     db: getPool(),
@@ -441,6 +446,7 @@ const requestHomeView = cache(async (): Promise<HomeViewData> => {
     sourceVersion: published?.version ?? null,
     session,
     currency,
+    region,
     paymentMethods,
     manualFulfillmentAlertMinutes: facts.manualAlertMinutes,
     supportWhatsapp: facts.supportWhatsapp,

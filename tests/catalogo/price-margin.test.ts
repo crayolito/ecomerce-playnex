@@ -75,17 +75,17 @@ async function seedVariant(c: PoolClient, seed: Seed = {}): Promise<string> {
   );
   const columns = [
     "product_id", "name", "fulfillment_type", "price_mode", "list_price", "is_enabled",
-    "price_client_usd_mode",
+    "price_base_mode",
   ];
   const values: unknown[] = [
     product.rows[0].id, `var ${suffix}`, "own_stock", "fixed", "1", true, seed.slot ?? "manual",
   ];
   if ((seed.slot ?? "manual") === "manual") {
-    columns.push("price_client_usd_amount");
+    columns.push("price_base_usd");
     values.push(seed.amount ?? "0.00");
   } else {
-    columns.push("price_client_usd_margin_pct");
-    values.push(seed.marginPct ?? "0");
+    columns.push("markup_bolivia_client_pct", "markup_foreign_client_pct");
+    values.push(seed.marginPct ?? "0", seed.marginPct ?? "0");
   }
   if (seed.cost !== null) {
     columns.push("cost_amount", "cost_currency");

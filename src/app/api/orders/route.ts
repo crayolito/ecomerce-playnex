@@ -7,6 +7,7 @@ import {
   withRequestCorrelation,
 } from "../../../lib/errors/route-response";
 import { resolveClientIp } from "../../../lib/net/client-ip";
+import { priceRegionFromRequest } from "../../../lib/currency/request-geo";
 import { getSession } from "../../../lib/session/get-session";
 import { createOrderRequestSchema } from "../../../features/checkout/lib/contract";
 import { createOrder } from "../../../features/checkout/lib/create-order";
@@ -101,6 +102,7 @@ export async function POST(request: Request): Promise<Response> {
         captchaToken: parsed.data.captchaToken ?? null,
         idempotencyKey,
         session,
+        region: priceRegionFromRequest(request),
         correlationId: requestIdsFromRequest(request).correlationId,
         clientIp: resolveClientIp(request),
         deviceFingerprintHeader: request.headers.get("x-device-fingerprint"),

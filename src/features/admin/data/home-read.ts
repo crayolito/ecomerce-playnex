@@ -12,6 +12,7 @@ import {
   resolveUnitPricesBatch,
   type LowestDisplayPrice,
 } from "../../product-detail/lib/price-resolver";
+import { priceRegionForDefaultCurrency, type PriceRegion } from "../../../lib/currency/region-pricing";
 import type { StoreCurrency } from "../../../lib/currency/store-currency";
 import {
   loadStoreCurrencyConfig,
@@ -152,6 +153,7 @@ async function readProductsForEditor(
   ids: readonly string[],
   currency: StoreCurrency,
   session: SessionDTO,
+  region: PriceRegion,
 ): Promise<HomeEditorProduct[]> {
   if (ids.length === 0) return [];
   const result = await db.query<ProductEditorRow>(
@@ -184,6 +186,7 @@ async function readProductsForEditor(
     variantIds,
     session,
     currency,
+    region,
     db,
   });
   const pricesByVariant = new Map(
@@ -329,6 +332,7 @@ export async function readHomeEditorData(
     promoProductIds(draftContent),
     effectiveCurrency,
     options.session,
+    priceRegionForDefaultCurrency(currencyConfig.adminDefault),
   );
 
   const lastEditorRow = lastEditorResult.rows[0];

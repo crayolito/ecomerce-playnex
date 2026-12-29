@@ -3,6 +3,7 @@
  * ni `createOrder` (dueños: specs/catalogo y specs/checkout): los ejercita.
  * Nivel 3: PG real, cada test en una TX con ROLLBACK.
  */
+import { FIXED_PRICE_PAIR_COLUMNS, fixedPricePairSql } from "../helpers/pricing-fixtures.ts";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { after, test } from "node:test";
@@ -106,10 +107,9 @@ async function seedVariant(c: PoolClient): Promise<string> {
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (
        product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
-       price_client_usd_mode, price_client_usd_amount,
-       price_reseller_usd_mode, price_reseller_usd_amount
+       ${FIXED_PRICE_PAIR_COLUMNS}
      ) VALUES ($1, 'v1', 'own_stock', 'fixed', '100.00', true,
-               'manual', '100.00', 'manual', '90.00')
+               ${fixedPricePairSql("100", "90")})
      RETURNING id`,
     [product.rows[0].id],
   );
@@ -206,7 +206,7 @@ test("create USD de invitado: audiencia client, sin descuento y totales del serv
   });
 });
 
-test("create USD de revendedor: slot + pct + snapshot del descuento (AC-RES-02/03)", { skip: !available }, async () => {
+test("create USD de revendedor: precio reseller sin descuento global (AC-RES-02/03)", { skip: !available }, async () => {
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
     await seedRate(c);
@@ -233,11 +233,11 @@ test("create USD de revendedor: slot + pct + snapshot del descuento (AC-RES-02/0
     const { head, line } = await readOrder(c, result.orderId);
     assert.equal(head.priceAudience, "reseller");
     assert.equal(head.buyerType, "reseller");
-    // Base de la audiencia = slot reseller 90.00; 15% ⇒ 76.50, y el snapshot conserva la base.
+    // S4: precio reseller 90.00; el 15% global ya no se aplica.
     assert.equal(line.list, "90.00");
-    assert.equal(line.unit, "76.50");
-    assert.equal(line.pct, "15.00");
-    assert.equal(head.total, "76.50");
+    assert.equal(line.unit, "90.00");
+    assert.equal(line.pct, "0.00");
+    assert.equal(head.total, "90.00");
   });
 });
 

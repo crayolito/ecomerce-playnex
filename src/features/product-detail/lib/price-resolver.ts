@@ -1,5 +1,6 @@
 import "server-only";
 import { compareAmounts } from "../../../lib/currency/money";
+import type { PriceRegion } from "../../../lib/currency/region-pricing";
 import { getPool } from "../../../lib/db/pool";
 import {
   CATALOG_UNAVAILABLE,
@@ -26,6 +27,7 @@ import {
 
 export type { StoreCurrency } from "./price-fx";
 export type RoleAudience = "client" | "reseller";
+/** `manual`: fixed base. `derived`: base tied to the cost. */
 export type PriceSlotMode = "manual" | "derived";
 
 export type ResolvedUnitPrice = {
@@ -42,6 +44,8 @@ export type ResolvePriceInput = {
   session: SessionDTO | null;
   /** Llega sin validar desde el request: la frontera es este resolver. */
   currency: string;
+  /** Decided by the server; omitted means foreign, like an unknown country. */
+  region?: PriceRegion;
   pool?: Queryable;
 };
 
@@ -51,12 +55,19 @@ function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
 
-// Nombres de columna fijos (nunca derivados de input) para poder interpolarlos en el SQL.
-// Etapa B: el precio de venta vive siempre en los slots USD; los slots BOB quedan legados.
-const SLOT_COLUMNS = {
-  client: { mode: "price_client_usd_mode", amount: "price_client_usd_amount", margin: "price_client_usd_margin_pct" },
-  reseller: { mode: "price_reseller_usd_mode", amount: "price_reseller_usd_amount", margin: "price_reseller_usd_margin_pct" },
-} as const;
+// Fixed column names (never built from input), safe to interpolate into SQL.
+const MARKUP_COLUMNS: Record<PriceRegion, Record<RoleAudience, string>> = {
+  bolivia: { client: "markup_bolivia_client_pct", reseller: "markup_bolivia_reseller_pct" },
+  foreign: { client: "markup_foreign_client_pct", reseller: "markup_foreign_reseller_pct" },
+};
+const DEFAULT_REGION: PriceRegion = "foreign";
+
+// A fixed base is priced in the same read so listings keep their query budget.
+function pricingSelect(column: string): string {
+  return `v.price_base_mode AS mode,
+            round(v.price_base_usd * (1 + v.${column} / 100), 2)::text AS amount,
+            v.${column}::text AS margin_pct,`;
+}
 
 type SlotRow = {
   mode: string;
@@ -78,12 +89,11 @@ async function loadSlot(
   db: Queryable,
   variantId: string,
   audience: RoleAudience,
+  region: PriceRegion,
 ): Promise<SlotRow> {
-  const cols = SLOT_COLUMNS[audience];
+  const column = MARKUP_COLUMNS[region][audience];
   const result = await db.query<SlotRow>(
-    `SELECT v.${cols.mode} AS mode,
-            v.${cols.amount}::text AS amount,
-            v.${cols.margin}::text AS margin_pct,
+    `SELECT ${pricingSelect(column)}
             v.cost_amount::text AS cost_amount,
             v.cost_currency AS cost_currency
      FROM product_variants v
@@ -100,7 +110,7 @@ async function loadSlot(
 
 // El redondeo vive en SQL para no duplicar la aritmética de las funciones de PG.
 // El precio base es siempre USD: round(x, 2) half-up, independiente del step BOB legado.
-// Los manuales nunca pasan por acá.
+// Fixed bases use the same expression inside pricingSelect.
 async function deriveAmountUsd(
   db: Queryable,
   costUsd: string,
@@ -120,7 +130,7 @@ export async function resolveUnitPrice(input: ResolvePriceInput): Promise<Resolv
 
   const db: Queryable = input.pool ?? getPool();
   const roleAudience = audienceFor(session);
-  const slot = await loadSlot(db, variantId, roleAudience);
+  const slot = await loadSlot(db, variantId, roleAudience, input.region ?? DEFAULT_REGION);
 
   if (slot.mode !== "manual" && slot.mode !== "derived") {
     throw new BusinessError(PRICE_MODE_INVALID);
@@ -186,6 +196,8 @@ export type ResolvePricesBatchInput = {
   session: SessionDTO | null;
   /** Llega sin validar desde el request: la frontera es este resolver. */
   currency: string;
+  /** Decided by the server; omitted means foreign, like an unknown country. */
+  region?: PriceRegion;
   db: Queryable;
 };
 
@@ -208,7 +220,7 @@ type BatchCandidate = {
 
 /**
  * Resuelve precios de N variantes con la misma math que `resolveUnitPrice` y
- * ≤3 queries totales: (1) slots USD + costos visibles por allowlist de columnas,
+ * ≤3 queries totales: (1) precio fijo o recargo + costos visibles por allowlist de columnas,
  * (2) tasa FX única si alguna variante la necesita (costo BOB o vista Bs), (3)
  * derivación SQL y margen mínimo en una sola query. Los errores de dominio son
  * por variante (no lanza); solo una moneda inválida o una falla de
@@ -224,6 +236,7 @@ export async function resolveUnitPricesBatch(
   if (variantIds.length === 0) return [];
 
   const roleAudience = audienceFor(session);
+  const region = input.region ?? DEFAULT_REGION;
   const needsViewFx = currency === "BOB";
   const uniqueIds = [...new Set(variantIds)];
   const resultsById = new Map<string, BatchPriceResult>();
@@ -240,12 +253,10 @@ export async function resolveUnitPricesBatch(
   }
 
   if (validIds.length > 0) {
-    const cols = SLOT_COLUMNS[roleAudience];
+    const column = MARKUP_COLUMNS[region][roleAudience];
     const slotResult = await db.query<BatchSlotRow>(
       `SELECT v.id,
-              v.${cols.mode} AS mode,
-              v.${cols.amount}::text AS amount,
-              v.${cols.margin}::text AS margin_pct,
+              ${pricingSelect(column)}
               v.cost_amount::text AS cost_amount,
               v.cost_currency AS cost_currency
        FROM product_variants v

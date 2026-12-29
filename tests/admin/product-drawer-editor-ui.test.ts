@@ -23,6 +23,7 @@ import {
 
 const DRAWER = readFileSync("src/features/admin/components/admin-product-drawer.tsx", "utf8");
 const VARIANTS = readFileSync("src/features/admin/components/admin-product-variants.tsx", "utf8");
+const PRICING = readFileSync("src/features/admin/components/admin-pricing-fields.tsx", "utf8");
 const IMPORT_MODAL = readFileSync("src/features/admin/components/admin-import-modal.tsx", "utf8");
 const OPS = readFileSync("src/features/admin/data/catalog-admin-ops.ts", "utf8");
 const INVENTORY = readFileSync("src/features/admin/components/admin-inventory-view.tsx", "utf8");
@@ -193,6 +194,8 @@ test("S2: variantes nuevas nacen deshabilitadas y el alta inicia vacía", () => 
   assert.equal(draft.stockQuantity, "");
   assert.doesNotMatch(JSON.stringify(draft), /fulfillmentType|inputSchema/);
 
+  assert.equal(buildVariantPayload(draft).ok, false, "S2: la base es obligatoria");
+  draft.pricing.baseUsd = "10";
   const built = buildVariantPayload(draft);
   assert.equal(built.ok, true);
   if (!built.ok) return;
@@ -241,11 +244,12 @@ test("S3: orden por arrastre HTML5 + teclado persistido con reorderVariantsActio
 test("S3: formulario de variante limpio (Costo USD, margen con precio en vivo, sin campos del comprador)", () => {
   assert.match(VARIANTS, /Costo \(USD\)/);
   assert.match(VARIANTS, /Costo en dólares/);
-  assert.match(VARIANTS, /previewSlotPrice/);
-  assert.match(VARIANTS, /formatPreviewMoney/);
-  assert.match(VARIANTS, /Falta tasa USD→BOB/);
-  assert.match(VARIANTS, /Margen inválido/);
-  assert.match(VARIANTS, /Precios por audiencia/);
+  assert.match(VARIANTS, /<AdminPricingFields/);
+  assert.match(PRICING, /previewFinalPrice/);
+  assert.match(PRICING, /formatPreviewMoney/);
+  assert.match(PRICING, /Falta tasa USD→BOB/);
+  assert.match(PRICING, /Margen inválido/);
+  assert.match(PRICING, /Precios por audiencia/);
   assert.doesNotMatch(VARIANTS, />Posición</);
   assert.doesNotMatch(VARIANTS, /Moneda del costo/);
   assert.doesNotMatch(VARIANTS, /label=\{label\}[\s\S]{0,80}<select[\s\S]{0,80}Entrega/);
@@ -298,8 +302,8 @@ test("S2/S3: payload de variante admin con costo USD, slots y stock numérico", 
   draft.isEnabled = true;
   draft.costAmount = " 10.50 ";
   draft.stockQuantity = " 3 ";
-  draft.slots.clientUsd = { mode: "derived", amount: "", marginPct: " 25 " };
-  draft.slots.resellerUsd = { mode: "manual", amount: " 15.00 ", marginPct: "" };
+  draft.pricing.baseUsd = " 15.00 ";
+  draft.pricing.markups.boliviaClient = " 25 ";
   const built = buildVariantPayload(draft, { withStockQuantity: true });
   assert.equal(built.ok, true);
   if (!built.ok) return;
@@ -308,10 +312,7 @@ test("S2/S3: payload de variante admin con costo USD, slots y stock numérico", 
   assert.equal(built.payload.costAmount, "10.50");
   assert.equal(built.payload.costCurrency, "USD");
   assert.equal(built.payload.stockQuantity, 3);
-  assert.deepEqual(built.payload.slots, {
-    clientUsd: { mode: "derived", marginPct: "25" },
-    resellerUsd: { mode: "manual", amount: "15.00" },
-  });
+  assert.deepEqual(built.payload.pricing, { baseUsd: "15.00", markups: { boliviaClient: "25", boliviaReseller: "", foreignClient: "", foreignReseller: "" } });
 
   const noStock = buildVariantPayload({ ...draft, stockQuantity: "" }, { withStockQuantity: true });
   assert.equal(noStock.ok, true);

@@ -16,7 +16,8 @@ import {
   ADMIN_INPUT_CLASS,
   ADMIN_SECONDARY_CTA_CLASS,
 } from "../lib/admin-ui";
-import { FULFILLMENT_TYPE_LABEL, ORDER_BUYER_TYPE_LABEL } from "../lib/manual-order-labels";
+import { PRICE_REGIONS, type PriceRegion } from "../../../lib/currency/region-pricing";
+import { FULFILLMENT_TYPE_LABEL, PRICE_REGION_LABEL, ORDER_BUYER_TYPE_LABEL } from "../lib/manual-order-labels";
 import { formatOrderAmount } from "../lib/order-format";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminCloseIcon } from "./admin-nav-icons";
@@ -50,6 +51,7 @@ export function AdminManualOrderModal({ open, onClose, onCreated }: AdminManualO
   const [buyerSearching, setBuyerSearching] = useState(false);
   const [selectedBuyer, setSelectedBuyer] = useState<ManualOrderBuyerOption | null>(null);
   const [currency, setCurrency] = useState<"BOB" | "USD">("BOB");
+  const [priceRegion, setPriceRegion] = useState<PriceRegion | "">("");
   const [status, setStatus] = useState<"pending_payment" | "paid">("pending_payment");
   const [query, setQuery] = useState("");
   const [variantResults, setVariantResults] = useState<ManualOrderVariantOption[]>([]);
@@ -65,6 +67,7 @@ export function AdminManualOrderModal({ open, onClose, onCreated }: AdminManualO
     setBuyerMatches([]);
     setSelectedBuyer(null);
     setCurrency("BOB");
+    setPriceRegion("");
     setStatus("pending_payment");
     setQuery("");
     setVariantResults([]);
@@ -158,7 +161,7 @@ export function AdminManualOrderModal({ open, onClose, onCreated }: AdminManualO
   const handleSubmit = useCallback(
     (event: React.FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      if (lines.length === 0) {
+      if (lines.length === 0 || priceRegion === "") {
         setError({ code: "VALIDATION_FAILED", correlationId: "—" });
         return;
       }
@@ -168,6 +171,7 @@ export function AdminManualOrderModal({ open, onClose, onCreated }: AdminManualO
           guestEmail: buyerType === "guest" ? guestEmail.trim() : undefined,
           userId: buyerType === "guest" ? undefined : selectedBuyer?.userId,
           currency,
+          priceRegion,
           status,
           lines: lines.map((line) => ({ variantId: line.variantId, quantity: line.quantity })),
         });
@@ -184,7 +188,7 @@ export function AdminManualOrderModal({ open, onClose, onCreated }: AdminManualO
         reset();
       });
     },
-    [buyerType, currency, guestEmail, lines, onCreated, reset, selectedBuyer, status],
+    [buyerType, currency, priceRegion, guestEmail, lines, onCreated, reset, selectedBuyer, status],
   );
 
   if (!open) return null;
@@ -302,6 +306,24 @@ export function AdminManualOrderModal({ open, onClose, onCreated }: AdminManualO
               <select value={currency} onChange={(event) => setCurrency(event.target.value as "BOB" | "USD")} className={ADMIN_INPUT_CLASS}>
                 <option value="BOB">BOB</option>
                 <option value="USD">USD</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+              Región de precio
+              <select
+                required
+                value={priceRegion}
+                onChange={(event) => setPriceRegion(PRICE_REGIONS.find((region) => region === event.target.value) ?? "")}
+                className={ADMIN_INPUT_CLASS}
+              >
+                <option value="" disabled>
+                  Elegí una región
+                </option>
+                {PRICE_REGIONS.map((region) => (
+                  <option key={region} value={region}>
+                    {PRICE_REGION_LABEL[region]}
+                  </option>
+                ))}
               </select>
             </label>
             <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">

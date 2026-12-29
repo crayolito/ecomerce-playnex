@@ -2,6 +2,7 @@
  * T2 — listado real de `/admin/productos` (AC-PROD-01/02/11).
  * Nivel 3: PG real, cada test en una TX con ROLLBACK.
  */
+import { roleMarkups } from "../helpers/pricing-fixtures.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
@@ -265,7 +266,7 @@ test("category=none incluye sin categoría y categoría borrada", { skip: !avail
   });
 });
 
-test("variantes: slots camelCase, costo y lectura de proveedor", { skip: !available }, async () => {
+test("variantes: precios camelCase, costo y lectura de proveedor", { skip: !available }, async () => {
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
     const admin = await seedAdmin(c);
@@ -275,10 +276,9 @@ test("variantes: slots camelCase, costo y lectura de proveedor", { skip: !availa
       `INSERT INTO product_variants
          (id, product_id, name, fulfillment_type, price_mode, list_price, is_enabled, position,
           cost_amount, cost_currency,
-          price_client_usd_mode, price_client_usd_margin_pct,
-          price_reseller_usd_mode, price_reseller_usd_amount)
+          price_base_usd, markup_bolivia_client_pct, markup_foreign_client_pct)
        VALUES ($1, $2, 'Manual', 'own_stock', 'fixed', '10.00', true, 1,
-               '5.5000', 'USD', 'derived', '30.0000', 'manual', '9.90')`,
+               '5.5000', 'USD', '9.90', '30', '30')`,
       [manualId, productId],
     );
     const providerVariantId = randomUUID();
@@ -303,9 +303,10 @@ test("variantes: slots camelCase, costo y lectura de proveedor", { skip: !availa
     const manual = byId.get(manualId);
     assert.ok(manual);
     assert.equal(manual.isProvider, false);
-    assert.deepEqual(manual.slots.clientUsd, { mode: "derived", marginPct: "30.0000" });
-    assert.deepEqual(manual.slots.resellerUsd, { mode: "manual", amount: "9.90" });
-    assert.equal("clientBob" in manual.slots, false);
+    assert.deepEqual(manual.pricing, {
+      baseMode: "manual", baseUsd: "9.90", markups: roleMarkups("30.0000", "0.0000"),
+    });
+    assert.equal("slots" in manual, false);
     assert.equal(manual.costAmount, "5.5000");
     assert.equal(manual.costCurrency, "USD");
     assert.equal(manual.stockQuantity, null);
@@ -331,7 +332,7 @@ test("create/updateVariant persiste stockQuantity en manual_chat", { skip: !avai
       categoryId: null,
     });
     const commands = catalogCommands(depsFor(c, admin));
-    const created = await commands.createVariant({
+    const created = await commands.createVariant({ pricing: { baseUsd: "100" },
       productId,
       name: "Manual stock",
       fulfillmentType: "manual_chat",
@@ -355,7 +356,7 @@ test("create/updateVariant persiste stockQuantity en manual_chat", { skip: !avai
     if (!listed2.ok) return;
     assert.equal(listed2.data.find((item) => item.id === id)?.stockQuantity, 0);
 
-    const ownRejected = await commands.createVariant({
+    const ownRejected = await commands.createVariant({ pricing: { baseUsd: "100" },
       productId,
       name: "Own with stock",
       fulfillmentType: "own_stock",
@@ -402,10 +403,7 @@ test(
       name: "Vemper admin name",
       position: 4,
       isEnabled: false,
-      slots: {
-        clientUsd: { mode: "derived", marginPct: "6.00" },
-        resellerUsd: { mode: "derived", marginPct: "4.00" },
-      },
+      pricing: { baseMode: "derived", markups: roleMarkups("6.00", "4.00") },
       inputSchema: [{ key: "player_id", label: "Player ID", required: true, type: "text" }],
     });
     assert.equal(updated.ok, true, JSON.stringify(updated));
@@ -419,8 +417,8 @@ test(
     assert.equal(vemper.name, "Vemper admin name");
     assert.equal(vemper.position, 4);
     assert.equal(vemper.isEnabled, false);
-    assert.deepEqual(vemper.slots.clientUsd, { mode: "derived", marginPct: "6.0000" });
-    assert.deepEqual(vemper.slots.resellerUsd, { mode: "derived", marginPct: "4.0000" });
+    assert.equal(vemper.pricing?.baseMode, "derived");
+    assert.deepEqual(vemper.pricing?.markups, roleMarkups("6.0000", "4.0000"));
     assert.deepEqual(vemper.inputSchema, [
       { key: "player_id", label: "Player ID", required: true, type: "text" },
     ]);

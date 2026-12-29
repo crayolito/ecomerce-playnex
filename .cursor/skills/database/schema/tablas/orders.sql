@@ -1,6 +1,6 @@
 -- tabla: orders
 
--- generado de db/schema.sql (última migración 0053) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0054) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.orders (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -26,11 +26,13 @@ CREATE TABLE public.orders (
     fx_rate_to_bob numeric(14,6) NOT NULL,
     origin text DEFAULT 'storefront'::text NOT NULL,
     created_by_admin_id uuid,
+    price_region text,
     CONSTRAINT ck_order_buyer CHECK ((((buyer_type = 'guest'::text) AND (user_id IS NULL) AND (guest_email IS NOT NULL)) OR ((buyer_type <> 'guest'::text) AND (user_id IS NOT NULL)))),
     CONSTRAINT ck_order_total CHECK ((total = (subtotal - discount_total))),
     CONSTRAINT ck_orders_currency CHECK ((currency = ANY (ARRAY['BOB'::bpchar, 'USD'::bpchar]))),
     CONSTRAINT ck_orders_fx_rate_to_bob CHECK ((fx_rate_to_bob > (0)::numeric)),
     CONSTRAINT ck_orders_price_audience CHECK ((price_audience = ANY (ARRAY['client'::text, 'reseller'::text]))),
+    CONSTRAINT ck_orders_price_region CHECK (((price_region IS NULL) OR (price_region = ANY (ARRAY['bolivia'::text, 'foreign'::text])))),
     CONSTRAINT orders_buyer_type_check CHECK ((buyer_type = ANY (ARRAY['guest'::text, 'customer'::text, 'reseller'::text]))),
     CONSTRAINT orders_discount_total_check CHECK ((discount_total >= (0)::numeric)),
     CONSTRAINT orders_origin_check CHECK ((origin = ANY (ARRAY['storefront'::text, 'admin'::text]))),

@@ -95,8 +95,7 @@ async function seedVariant(c: PoolClient, listPrice = "10.00"): Promise<string> 
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (
        product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
-       price_client_usd_mode, price_client_usd_amount
-     ) VALUES ($1, 'v1', 'manual_chat', 'fixed', $2::numeric, true, 'manual', $2::numeric)
+       price_client_usd_mode, price_client_usd_amount, price_base_usd) VALUES ($1, 'v1', 'manual_chat', 'fixed', $2::numeric, true, 'manual', $2::numeric, $2::numeric)
      RETURNING id`,
     [product.rows[0].id, listPrice],
   );

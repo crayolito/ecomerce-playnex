@@ -1,3 +1,4 @@
+import type { PriceRegion } from "../../../lib/currency/region-pricing";
 import type { OrderBuyerType, OrderOrigin } from "../application/list-orders";
 
 export const ORDER_ORIGIN_LABEL: Record<OrderOrigin, string> = {
@@ -16,4 +17,9 @@ export const FULFILLMENT_TYPE_LABEL: Record<string, string> = {
   manual_chat: "Entrega manual",
   provider_code: "Código proveedor",
   provider_topup: "Recarga proveedor",
+};
+
+export const PRICE_REGION_LABEL: Record<PriceRegion, string> = {
+  bolivia: "Bolivia",
+  foreign: "Extranjero",
 };

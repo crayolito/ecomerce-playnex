@@ -137,10 +137,10 @@ Las marcas **(propuesta)** son decisiones que el pedido dejó abiertas. Se confi
 
 ## Tasks
 
-- [x] T1 — S6, S8 — delegado, en paralelo con T2 — Entrega inmediata y stock ilimitado manual, de punta a punta (backend e interfaz admin de entrega y stock). Rollback: revert.
-- [x] T2 — S9, S10 — delegado, en paralelo con T1 — Billetera USD de punta a punta (migración, movimientos, lecturas e interfaz). Rollback: revert + `down`.
-- [ ] T4 — S2, S3, S4, S5 — delegado — Migración de precios, resolvedor, región, checkout, escritura admin/proveedor, retiro del descuento global e interfaz admin de precios. Rollback: revert + `down`.
-- [ ] T6 — S7, S8 — inline — Tienda y pedidos sin variante visible; estado por ítem. Rollback: revert.
+- [x] T1 — S6, S8 — delegado, en paralelo con T2 — Entrega inmediata y stock ilimitado manual, de punta a punta (backend e interfaz admin de entrega y stock). Commit `c025c6d`. Rollback: revert.
+- [x] T2 — S9, S10 — delegado, en paralelo con T1 — Billetera USD de punta a punta (migración, movimientos, lecturas e interfaz). Commit `c025c6d`. Rollback: revert + `down`.
+- [x] T4 — S2, S3, S4, S5 — delegado — Migración de precios, resolvedor, región, checkout, escritura admin/proveedor, retiro del descuento global e interfaz admin de precios. Rollback: revert + `down`.
+- [ ] T6 — S7, S8 — delegado — Tienda y pedidos sin variante visible; estado por ítem. Rollback: revert.
 - [ ] T7 — S1, S10 — inline + verificador independiente — Suites completas, mutation, navegador y recibo. Rollback: n/a.
 
 ## Log
@@ -189,3 +189,25 @@ test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run 
 escrito /root/proyectos/ecommerce/.sdd/receipt.json
 ==================
 ```
+
+- L11 (2026-12-28): Commit `c025c6d` con recibo válido (tree `03dad5f1995b`). T1 y T2 van juntas y superan las 400 líneas porque comparten archivos de admin, entrega y cuenta; separarlas dejaría un estado intermedio roto.
+- L12 (2026-12-28): T4 hecha (Risk: items 1, 2, 3). Migración `0054`: `price_base_mode`, `price_base_usd`, `markup_{bolivia,foreign}_{client,reseller}_pct` y `orders.price_region`. Contrato admin `pricing`; vínculo de proveedor usa `markups`; alta manual exige `priceRegion`. RED (pasan/total): migración 0/9, `price-region` 1/8, `price-region-geo` 1/5, `variant-pricing` 0/8; el test de rollback endureció su expectativa a `INSUFFICIENT_STOCK` después. GREEN: catálogo 154, checkout 212, admin 465, storefront 226, vemper 304, resto de suites afectadas en verde. Verificador independiente sin bloqueantes (31/31 y 4 pruebas propias). Supera 400 líneas porque el cambio de modelo de precios y sus fixtures no admite un estado intermedio coherente.
+- L13 (2026-12-28): Decisiones de T4. La migración aborta si un precio vivo no entra en 0–1000 % o si `default_commission_pct` supera 1000. Recompra ahora respeta la sesión. El carrito muestra la cotización del servidor. Antes de producción revisar slots mixtos cuyo derivado quedaría bajo el margen mínimo; un reintento con clave de idempotencia previa al deploy da `IDEMPOTENCY_CONFLICT`.
+- L14 (2026-12-28): Asserts cambiados en T4:
+  - tests/admin/manual-order.test.ts: reseller total 81.00 -> 90.00 (S4)
+  - tests/admin/reseller-pricing.test.ts: reseller unit/total 76.50 -> 90.00, pct 15.00 -> 0.00 (S4)
+  - tests/checkout/create-order.test.ts: reseller unit 90->100, pct 10->0, line/subtotal/total 180->200 (S4)
+  - tests/storefront/quote-order.test.ts: reseller 626.40/1252.80 -> 696.00/1392.00; fail-closed CONFIG_MISSING without settings -> quote succeeds without reading settings (S4)
+  - tests/catalogo/delivery-mode.test.ts: DTO slots.clientUsd -> pricing (S2)
+  - tests/admin/catalog-products-list.test.ts: DTO mixed slots and derived provider slots -> pricing DTO (S2)
+  - tests/admin/product-editor-content.test.ts: initial variant derived slot fixture -> fixed base; stored slot columns/DTO -> price_base_* (S2)
+  - tests/catalogo/admin-catalogo-shopify.test.ts: initial variant derived slot fixture -> fixed base; stored slot columns/DTO -> price_base_* (S2)
+  - tests/catalogo/admin-catalog.test.ts: slot columns/DTO/audit on create+update -> base+markups; resellerDiscountPct removed from settings DTO and audit (S2, S4)
+  - tests/catalogo/price-resolver.test.ts: derived without margin VARIANT_PRICE_INCOMPLETE -> pays cost (S2 empty % = 0)
+  - tests/vemper/provider-import-all.test.ts: same values read from price_base_* (S2)
+  - tests/vemper/provider-import.test.ts: four derived slot modes -> price_base_mode derived (S2)
+  - tests/vemper/admin-link.test.ts: link/unlink slot reads -> new columns; omitted and cleared margins null -> 0 (S2)
+  - tests/admin/product-dedicated-page.test.ts: two slot labels -> four region×role labels, shared with the provider link panel (S2)
+  - tests/admin/product-drawer-editor-ui.test.ts: preview source checks -> shared pricing component; payload slots -> pricing; draft without base now rejected (S2)
+  - tests/admin/product-admin-s1-s2-ui.test.ts: source checks and initial payload slots -> pricing (S2)
+  - tests/catalogo/admin-variant-fields-ui.test.ts: draft and payload slots -> pricing (S2)

@@ -90,8 +90,8 @@ async function seed() {
   await must(
     `INSERT INTO product_variants
        (product_id, name, fulfillment_type, price_mode, list_price, is_enabled,
-        price_client_bob_mode, price_client_bob_amount)
-     SELECT p.id, 'Variante audit ' || v, 'own_stock', 'fixed', 100, true, 'manual', 100
+        price_base_usd)
+     SELECT p.id, 'Variante audit ' || v, 'own_stock', 'fixed', 100, true, 100
      FROM products p
      CROSS JOIN generate_series(1, 10) AS v
      WHERE p.slug LIKE $1

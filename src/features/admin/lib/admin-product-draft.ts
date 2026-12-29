@@ -1,6 +1,15 @@
 import type { InputSchemaFieldV1 } from "../../product-detail/lib/input-schema";
-import type { ProductRowDTO, SlotDTO, VariantRowDTO } from "../data/catalog-admin-ops";
+import type { ProductRowDTO, VariantRowDTO } from "../data/catalog-admin-ops";
 import { bobEquivalentFromUsd } from "../../../lib/currency/bob-equivalent";
+import {
+  MARKUP_KEYS,
+  MARKUP_LABELS,
+  applyMarkupUsd,
+  emptyMarkups,
+  isValidMarkupPct,
+  type MarkupKey,
+  type PriceMarkups,
+} from "../../../lib/currency/region-pricing";
 
 /**
  * Borradores y payloads puros del alta/edición de variantes. El servidor sigue siendo la
@@ -30,12 +39,10 @@ export type InputSchemaFieldInput = {
   placeholder?: string;
 };
 
-export type SlotKey = keyof VariantRowDTO["slots"];
-
-export const SLOT_KEYS: { key: SlotKey; label: string }[] = [
-  { key: "clientUsd", label: "Cliente (USD)" },
-  { key: "resellerUsd", label: "Revendedor (USD)" },
-];
+export const PRICING_FIELDS: { key: MarkupKey; label: string }[] = MARKUP_KEYS.map((key) => ({
+  key,
+  label: MARKUP_LABELS[key],
+}));
 
 export const INPUT_FIELD_TYPES: ReadonlyArray<{ value: InputFieldType; label: string }> = [
   { value: "text", label: "Texto" },
@@ -91,7 +98,11 @@ export function productStockLabel(
   return isSingleAutomaticManualType(row.manualFulfillmentType) && row.variantCount > 0 ? "Ilimitado" : "—";
 }
 
-export type SlotDraft = { mode: "none" | "manual" | "derived"; amount: string; marginPct: string };
+/** With `derived` the base is the cost and is never sent. */
+export type PricingDraft = { baseMode: "manual" | "derived"; baseUsd: string; markups: PriceMarkups };
+
+type FixedPricingPayload = { baseUsd: string; markups: PriceMarkups };
+export type PricingPayload = FixedPricingPayload | { baseMode: "derived"; markups: PriceMarkups };
 
 export type VariantDraft = {
   name: string;
@@ -100,23 +111,17 @@ export type VariantDraft = {
   costAmount: string;
   /** Solo recargas manuales (`manual_topup`); vacío = null (sin tope). */
   stockQuantity: string;
-  slots: Record<SlotKey, SlotDraft>;
+  pricing: PricingDraft;
 };
 
 export type VariantPayload = {
   name: string;
   isEnabled: boolean;
-  slots?: Record<string, unknown>;
+  pricing?: PricingPayload;
   costAmount: string | null;
   costCurrency: "USD" | null;
   stockQuantity?: number | null;
 };
-
-const EMPTY_SLOT: SlotDraft = { mode: "none", amount: "", marginPct: "" };
-
-function emptySlot(): SlotDraft {
-  return { ...EMPTY_SLOT };
-}
 
 export function emptyVariantDraft(): VariantDraft {
   return {
@@ -124,18 +129,8 @@ export function emptyVariantDraft(): VariantDraft {
     isEnabled: false,
     costAmount: "",
     stockQuantity: "",
-    slots: {
-      clientUsd: emptySlot(),
-      resellerUsd: emptySlot(),
-    },
+    pricing: { baseMode: "manual", baseUsd: "", markups: emptyMarkups() },
   };
-}
-
-function slotDraftOf(slot: SlotDTO | null): SlotDraft {
-  if (!slot) return emptySlot();
-  return slot.mode === "manual"
-    ? { mode: "manual", amount: slot.amount, marginPct: "" }
-    : { mode: "derived", amount: "", marginPct: slot.marginPct };
 }
 
 export function inputFieldDraftOf(field: InputSchemaFieldV1): InputFieldDraft {
@@ -158,10 +153,9 @@ export function variantDraftFromRow(variant: VariantRowDTO): VariantDraft {
     isEnabled: variant.isEnabled,
     costAmount: variant.costAmount ?? "",
     stockQuantity: variant.stockQuantity !== null ? String(variant.stockQuantity) : "",
-    slots: {
-      clientUsd: slotDraftOf(variant.slots.clientUsd),
-      resellerUsd: slotDraftOf(variant.slots.resellerUsd),
-    },
+    pricing: variant.pricing
+      ? { baseMode: variant.pricing.baseMode, baseUsd: variant.pricing.baseUsd ?? "", markups: { ...variant.pricing.markups } }
+      : { baseMode: "manual", baseUsd: "", markups: emptyMarkups() },
   };
 }
 
@@ -200,6 +194,13 @@ export function normalizedInputSchema(fields: InputFieldDraft[]): InputSchemaFie
 }
 
 const DECIMAL_INPUT_RE = /^\d+(?:\.\d+)?$/;
+const BASE_INPUT_RE = /^\d{1,12}(?:\.\d{1,2})?$/;
+
+function trimmedMarkups(markups: PriceMarkups): PriceMarkups {
+  const result = emptyMarkups();
+  for (const key of MARKUP_KEYS) result[key] = markups[key].trim();
+  return result;
+}
 
 /**
  * Payload de variante para el flujo admin: sin `fulfillmentType`/`inputSchema`/`position`
@@ -208,7 +209,7 @@ const DECIMAL_INPUT_RE = /^\d+(?:\.\d+)?$/;
  */
 export function buildVariantPayload(
   draft: VariantDraft,
-  options?: { withStockQuantity?: boolean; requireStockQuantity?: boolean },
+  options?: { withStockQuantity?: boolean; requireStockQuantity?: boolean; allowUnpriced?: boolean },
 ): { ok: true; payload: VariantPayload } | { ok: false; message: string } {
   const costAmount = draft.costAmount.trim();
   if (costAmount !== "" && !DECIMAL_INPUT_RE.test(costAmount)) {
@@ -237,11 +238,21 @@ export function buildVariantPayload(
     }
   }
 
-  const slots: Record<string, unknown> = {};
-  for (const { key } of SLOT_KEYS) {
-    const slot = draft.slots[key];
-    if (slot.mode === "manual") slots[key] = { mode: "manual", amount: slot.amount.trim() };
-    if (slot.mode === "derived") slots[key] = { mode: "derived", marginPct: slot.marginPct.trim() };
+  const baseUsd = draft.pricing.baseUsd.trim();
+  const markups = trimmedMarkups(draft.pricing.markups);
+  const invalid = PRICING_FIELDS.find(({ key }) => markups[key] !== "" && !isValidMarkupPct(markups[key]));
+  if (invalid) {
+    return { ok: false, message: `${invalid.label}: usá un % entre 0 y 1000, con hasta 4 decimales.` };
+  }
+  let pricing: PricingPayload | undefined;
+  if (draft.pricing.baseMode === "derived") {
+    if (costAmount === "") return { ok: false, message: "Una base atada al costo necesita un costo cargado." };
+    pricing = { baseMode: "derived", markups };
+  } else if (!(options?.allowUnpriced && baseUsd === "" && MARKUP_KEYS.every((key) => markups[key] === ""))) {
+    if (!BASE_INPUT_RE.test(baseUsd) || !/[1-9]/.test(baseUsd)) {
+      return { ok: false, message: "Precio base obligatorio: usá un monto en dólares mayor a 0, con hasta 2 decimales." };
+    }
+    pricing = { baseUsd, markups };
   }
 
   return {
@@ -249,7 +260,7 @@ export function buildVariantPayload(
     payload: {
       name: draft.name.trim(),
       isEnabled: draft.isEnabled,
-      ...(Object.keys(slots).length > 0 ? { slots } : {}),
+      ...(pricing ? { pricing } : {}),
       costAmount: costAmount === "" ? null : costAmount,
       costCurrency: costAmount === "" ? null : "USD",
       ...(stockQuantity !== undefined ? { stockQuantity } : {}),
@@ -259,14 +270,14 @@ export function buildVariantPayload(
 
 export type InitialVariantPayload = {
   fulfillmentType: DeliveryMode;
-  slots?: Record<string, unknown>;
+  pricing: FixedPricingPayload;
   costAmount: string | null;
   costCurrency: "USD" | null;
 };
 
 /**
  * Variante única automática de `account_pool`/`code_pool`: modo de entrega explícito (después no
- * se cambia) y slots como en el alta de variante. Nombre, `is_enabled` y stock los fija el servidor.
+ * se cambia) y precios como en el alta de variante. Nombre, `is_enabled` y stock los fija el servidor.
  */
 export function buildInitialVariantPayload(
   draft: VariantDraft,
@@ -275,13 +286,18 @@ export function buildInitialVariantPayload(
   | { ok: true; payload: InitialVariantPayload }
   | { ok: false; message: string } {
   if (mode === "") return { ok: false, message: "Elegí el modo de entrega: Manual o Inmediata." };
-  const built = buildVariantPayload({ ...draft, name: SINGLE_VARIANT_NAME, isEnabled: false });
+  const built = buildVariantPayload({
+    ...draft,
+    name: SINGLE_VARIANT_NAME,
+    isEnabled: false,
+    pricing: { ...draft.pricing, baseMode: "manual" },
+  });
   if (!built.ok) return built;
   return {
     ok: true,
     payload: {
       fulfillmentType: mode,
-      ...(built.payload.slots ? { slots: built.payload.slots } : {}),
+      pricing: { baseUsd: draft.pricing.baseUsd.trim(), markups: trimmedMarkups(draft.pricing.markups) },
       costAmount: built.payload.costAmount,
       costCurrency: built.payload.costCurrency,
     },
@@ -380,42 +396,23 @@ export function previewBobEquivalent(
   }
 }
 
-export type SlotPreview =
-  | { ok: false; reason: "missing_cost" | "invalid_margin" | "invalid_amount" }
+export type FinalPricePreview =
+  | { ok: false; reason: "invalid_markup" | "invalid_amount" }
   | { ok: true; usd: string; bob: string | null };
 
-/** Vista previa de un slot en USD base y su equivalente Bs con la tasa vigente (si existe). */
-export function previewSlotPrice(input: {
-  mode: SlotDraft["mode"];
-  amount: string;
-  marginPct: string;
-  costUsd: string;
+/** Live final price for one markup; `null` while there is no base. Cost-tied bases may carry 4+ decimals. */
+export function previewFinalPrice(input: {
+  base: string;
+  markupPct: string;
   usdToBobRate?: string | null;
-}): SlotPreview | null {
-  if (input.mode === "none") return null;
-  if (input.mode === "manual") {
-    const raw = input.amount.trim();
-    if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(raw) || Number(raw) <= 0) {
-      return { ok: false, reason: "invalid_amount" };
-    }
-    return { ok: true, usd: raw, bob: previewBobEquivalent(raw, input.usdToBobRate) };
-  }
-  const derived = previewDerivedPrice({
-    costUsd: input.costUsd,
-    marginPct: input.marginPct,
-    currency: "USD",
-  });
-  if (!derived.ok) {
-    return {
-      ok: false,
-      reason: derived.reason === "missing_cost" ? "missing_cost" : "invalid_margin",
-    };
-  }
-  return {
-    ok: true,
-    usd: derived.amount,
-    bob: previewBobEquivalent(derived.amount, input.usdToBobRate),
-  };
+}): FinalPricePreview | null {
+  const base = input.base.trim();
+  if (base === "") return null;
+  if (!parseUnsignedDecimal(base)) return { ok: false, reason: "invalid_amount" };
+  const pct = input.markupPct.trim() || "0";
+  if (!isValidMarkupPct(pct)) return { ok: false, reason: "invalid_markup" };
+  const usd = applyMarkupUsd(base, pct);
+  return { ok: true, usd, bob: previewBobEquivalent(usd, input.usdToBobRate) };
 }
 
 /** Formato de dinero del preview admin: `US$ 12.00` / `Bs 83.50`. */

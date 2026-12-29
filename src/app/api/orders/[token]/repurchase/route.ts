@@ -4,10 +4,12 @@ import {
   withRequestCorrelation,
 } from "../../../../../lib/errors/route-response";
 import { resolveClientIp } from "../../../../../lib/net/client-ip";
+import { priceRegionFromRequest } from "../../../../../lib/currency/request-geo";
 import { getOrderByAccessToken } from "../../../../../features/checkout/lib/order-access";
 import {
   readRepurchaseLines,
   resolveRepurchaseCurrency,
+  resolveRepurchaseSession,
 } from "../../../../../features/checkout/lib/repurchase";
 import {
   assertRateLimit,
@@ -51,7 +53,10 @@ export async function GET(
     const db = getPool();
     const order = await getOrderByAccessToken(db, token);
     const currency = await resolveRepurchaseCurrency(request, db);
-    const data = await readRepurchaseLines(db, order.orderId, currency);
+    const data = await readRepurchaseLines(db, order.orderId, currency, {
+      region: priceRegionFromRequest(request),
+      session: await resolveRepurchaseSession(request),
+    });
     return withRequestCorrelation(
       Response.json(
         { data },

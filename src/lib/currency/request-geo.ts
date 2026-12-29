@@ -6,8 +6,7 @@ import {
   GEO_COUNTRY_COOKIE,
   parseGeoCountryCookie,
 } from "./geo-cookie";
-import { CURRENCY_COOKIE } from "./store-currency";
-import { parseStoreCurrencyStrict } from "./effective-currency";
+import { priceRegionForCountry, type PriceRegion } from "./region-pricing";
 
 /**
  * País del request para resolver la moneda (S6): primero la cookie que dejó la
@@ -30,24 +29,42 @@ export async function readGeoCountry(): Promise<string | null> {
   }
 }
 
+// The cookie is written by the browser, so for pricing it only fills in when the IP gives nothing.
+function priceRegionOf(requestHeaders: Headers, rawCookie: string | null | undefined): PriceRegion {
+  const fromIp = geoCountryFromIp(resolveClientIp({ headers: requestHeaders }));
+  return priceRegionForCountry(fromIp ?? parseGeoCountryCookie(rawCookie));
+}
+
+function geoCookieFromHeader(header: string | null): string | null {
+  for (const part of (header ?? "").split(";")) {
+    const [key, ...rest] = part.trim().split("=");
+    if (key === GEO_COUNTRY_COOKIE) return rest.join("=");
+  }
+  return null;
+}
+
+/** Price region for Route Handlers. */
+export function priceRegionFromRequest(request: { headers: Headers }): PriceRegion {
+  return priceRegionOf(request.headers, geoCookieFromHeader(request.headers.get("cookie")));
+}
+
+/** Price region for Server Components. Outside a request context → foreign. */
+export async function readPriceRegion(): Promise<PriceRegion> {
+  try {
+    const [requestHeaders, jar] = await Promise.all([headers(), cookies()]);
+    return priceRegionOf(requestHeaders, jar.get(GEO_COUNTRY_COOKIE)?.value);
+  } catch {
+    return priceRegionForCountry(null);
+  }
+}
+
 /**
- * Solo pide geolocalización al navegador cuando ninguna otra señal resolvió la
- * moneda: sin cookie explícita de moneda, sin cookie geográfica válida y sin
- * país por IP (p. ej. localhost o IP sin datos). Cualquier fallo → `false`.
+ * Asks the browser for a location when neither the IP nor the geo cookie gives a
+ * country. A chosen currency does not settle the price region. Any failure → `false`.
  */
 export async function shouldPromptBrowserGeolocation(): Promise<boolean> {
   try {
-    const jar = await cookies();
-    if (
-      parseStoreCurrencyStrict(jar.get(CURRENCY_COOKIE)?.value) !== null
-    ) {
-      return false;
-    }
-    if (
-      parseGeoCountryCookie(jar.get(GEO_COUNTRY_COOKIE)?.value) !== null
-    ) {
-      return false;
-    }
+    await cookies();
     return (await readGeoCountry()) === null;
   } catch {
     return false;

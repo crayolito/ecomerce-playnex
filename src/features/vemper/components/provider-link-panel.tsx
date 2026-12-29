@@ -3,18 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "@/features/admin";
+import { MARKUP_KEYS, MARKUP_LABELS, applyMarkupUsd, emptyMarkups, isValidMarkupPct } from "@/lib/currency/region-pricing";
 import type { ProviderDetailView as View } from "../application/admin-provider-detail";
 import { linkProviderVariantAction } from "../actions/link-provider-variant";
 import { supportsNoInputLinking } from "../domain/linkable-providers";
 import { money } from "./admin-provider-card";
 import { actionErrorMessage, type ResultState } from "./provider-detail-copy";
 
-const MARGIN_FIELDS = [
-  { key: "clientBob", label: "Bolivia (BOB) — Cliente" },
-  { key: "clientUsd", label: "Internacional (USD) — Cliente" },
-  { key: "resellerBob", label: "Bolivia (BOB) — Revendedor" },
-  { key: "resellerUsd", label: "Internacional (USD) — Revendedor" },
-] as const;
+const MARGIN_FIELDS = MARKUP_KEYS.map((key) => ({ key, label: MARKUP_LABELS[key] }));
 
 /**
  * AC-LINK-1..3 — vincular / desvincular plan ↔ variante con la action existente
@@ -34,8 +30,9 @@ export function ProviderLinkPanel({
   const [variantId, setVariantId] = useState("");
   const [fulfillment, setFulfillment] = useState<"provider_code" | "provider_topup">("provider_code");
   const [enabled, setEnabled] = useState(false);
-  const [margins, setMargins] = useState<Record<string, string>>({});
+  const [margins, setMargins] = useState(emptyMarkups);
   const { account, catalog } = view;
+  const invalidMarkups = MARKUP_KEYS.some((key) => margins[key].trim() !== "" && !isValidMarkupPct(margins[key].trim()));
   const canLink = supportsNoInputLinking(account.provider);
 
   // El `id` del ítem ES el `provider_variant_id`: un solo mapa alcanza.
@@ -43,17 +40,14 @@ export function ProviderLinkPanel({
 
   const submit = (providerVariantId: string) => {
     startTransition(async () => {
-      const marginPayload: Record<string, number> = {};
-      for (const field of MARGIN_FIELDS) {
-        const raw = margins[field.key]?.trim();
-        if (raw) marginPayload[field.key] = Number(raw);
-      }
+      const markups = emptyMarkups();
+      for (const key of MARKUP_KEYS) markups[key] = margins[key].trim();
       const response = await linkProviderVariantAction({
         productVariantId: variantId,
         providerVariantId,
         fulfillmentType: fulfillment,
         isEnabled: enabled,
-        ...(Object.keys(marginPayload).length > 0 ? { margins: marginPayload } : {}),
+        markups,
       });
       if (!response.ok) {
         onResult({ tone: "error", text: actionErrorMessage(response.error.code, response.error.correlationId) });
@@ -68,7 +62,7 @@ export function ProviderLinkPanel({
 
   const unlink = (providerVariantId: string, productVariantId: string, title: string) => {
     const confirmed = window.confirm(
-      `¿Desvincular “${title}”? La variante queda deshabilitada y sin costo hasta que la vuelvas a vincular.`,
+      `¿Desvincular “${title}”? La variante queda deshabilitada y sin costo ni precio hasta que la vuelvas a vincular.`,
     );
     if (!confirmed) return;
     startTransition(async () => {
@@ -106,8 +100,7 @@ export function ProviderLinkPanel({
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted">
-        Elegí una variante local sin vínculo y asociála al plan. El costo se copia del espejo; los slots quedan
-        en modo derivado.
+        Elegí una variante local sin vínculo y asociála al plan. El costo se copia del espejo y es el precio base. Cada % se suma; vacío o 0 cobra el costo.
       </p>
 
       {view.linkable.length === 0 ? (
@@ -178,7 +171,9 @@ export function ProviderLinkPanel({
               <input
                 className={`${ADMIN_INPUT_CLASS} w-28`}
                 inputMode="decimal"
-                value={margins[field.key] ?? ""}
+                value={margins[field.key]}
+                placeholder="0"
+                aria-invalid={margins[field.key].trim() !== "" && !isValidMarkupPct(margins[field.key].trim())}
                 onChange={(event) =>
                   setMargins((current) => ({ ...current, [field.key]: event.target.value }))
                 }
@@ -196,6 +191,11 @@ export function ProviderLinkPanel({
             Habilitar al vincular
           </label>
         </div>
+        {invalidMarkups ? (
+          <p role="alert" className="text-xs text-danger">
+            Cada % va de 0 a 1000, con hasta 4 decimales.
+          </p>
+        ) : null}
 
         {catalog.items.length === 0 ? (
           <p className="text-sm text-muted">El catálogo del proveedor está vacío.</p>
@@ -212,7 +212,13 @@ export function ProviderLinkPanel({
                     </span>
                     {linked ? (
                       <span className="ml-2 text-xs text-success">vinculado a {linked.productTitle}</span>
-                    ) : null}
+                    ) : invalidMarkups ? null : (
+                      <span aria-live="polite" className="block tabular-nums text-xs text-muted">
+                        {MARGIN_FIELDS.map(
+                          (field) => `${field.label}: ${money(applyMarkupUsd(item.cost, margins[field.key].trim() || "0"), "USD")}`,
+                        ).join(" · ")}
+                      </span>
+                    )}
                   </span>
                   {linked ? (
                     <button
@@ -227,7 +233,7 @@ export function ProviderLinkPanel({
                     <button
                       type="button"
                       className={ADMIN_SECONDARY_CTA_CLASS}
-                      disabled={pending || variantId === "" || !item.isActive || item.missingSince !== null}
+                      disabled={pending || invalidMarkups || variantId === "" || !item.isActive || item.missingSince !== null}
                       onClick={() => {
                         setLinking(item.id);
                         submit(item.id);

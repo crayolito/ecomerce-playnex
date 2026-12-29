@@ -1,3 +1,6 @@
+import { isValidMarkupPct } from "../../../lib/currency/region-pricing";
+import { VALIDATION_FAILED } from "../../../lib/errors/codes";
+import { BusinessError } from "../../../lib/errors/problem";
 import type { Queryable } from "../../entrega";
 
 /**
@@ -152,14 +155,14 @@ export type ImportedVariantInput = {
   providerVariantId: string;
   cost: string;
   inputSchema: unknown;
-  /** Margen (%) que se copia a los 4 slots `derived`. */
+  /** Margen (%) que se copia a los 4 recargos. */
   marginPct: string;
   /** `is_enabled` de la variante; por defecto `true` (import manual/auto-import). */
   isEnabled?: boolean;
 };
 
 /**
- * Variante de proveedor habilitada, con costo del espejo y 4 slots `derived`
+ * Variante de proveedor habilitada, con costo del espejo y base atada al costo
  * (AC-CAT-3): el precio se deriva en cada lectura, nunca se persiste.
  */
 export async function insertImportedVariant(
@@ -170,16 +173,10 @@ export async function insertImportedVariant(
     `INSERT INTO product_variants
        (product_id, name, fulfillment_type, provider_variant_id, price_mode, list_price,
         cost_amount, cost_currency, input_schema, is_enabled,
-        price_client_bob_mode, price_client_bob_amount, price_client_bob_margin_pct,
-        price_client_usd_mode, price_client_usd_amount, price_client_usd_margin_pct,
-        price_reseller_bob_mode, price_reseller_bob_amount, price_reseller_bob_margin_pct,
-        price_reseller_usd_mode, price_reseller_usd_amount, price_reseller_usd_margin_pct)
+        price_base_mode, price_base_usd, markup_bolivia_client_pct, markup_bolivia_reseller_pct, markup_foreign_client_pct, markup_foreign_reseller_pct)
      VALUES ($1, $2, 'provider_code', $3, 'commission', 0,
              $4::numeric, 'USD', $5::jsonb, $7::boolean,
-             'derived', NULL, $6,
-             'derived', NULL, $6,
-             'derived', NULL, $6,
-             'derived', NULL, $6)
+             'derived', NULL, $6::numeric, $6::numeric, $6::numeric, $6::numeric)
      RETURNING id`,
     [
       input.productId,
@@ -211,7 +208,10 @@ export async function loadImportMarginPct(db: Queryable): Promise<string> {
   const result = await db.query<{ margin: string }>(
     `SELECT default_commission_pct::text AS margin FROM store_settings WHERE id`,
   );
-  return result.rows[0]?.margin ?? "0";
+  const margin = result.rows[0]?.margin ?? "0";
+  // The settings column admits more than a markup can hold.
+  if (!isValidMarkupPct(margin)) throw new BusinessError(VALIDATION_FAILED, "default_commission_pct fuera de 0..1000");
+  return margin;
 }
 
 /** IDs del lote que YA existían en el espejo antes de este sync (AC-CAT-5). */

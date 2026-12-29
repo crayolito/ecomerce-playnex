@@ -29,29 +29,25 @@ import type { CategoryOptionDTO, ProductProviderImageDTO, ProductRowDTO } from "
 import { useUnsavedChangesGuard } from "../hooks/use-unsaved-changes-guard";
 import {
   DELIVERY_MODE_OPTIONS,
-  SLOT_KEYS,
   buildInitialVariantPayload,
   createdProductTab,
   emptyVariantDraft,
-  formatPreviewMoney,
   inputSchemaClientError,
   inputSchemaDraftFromFields,
   isSingleAutomaticManualType,
   normalizedInputSchema,
-  previewSlotPrice,
   productRowFromCreatedData,
   providerImageCoverLabel,
   type DeliveryMode,
   type InputFieldDraft,
   type InitialVariantPayload,
-  type SlotDraft,
-  type SlotKey,
   type VariantDraft,
 } from "../lib/admin-product-draft";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import { AdminCategoryCombobox } from "./admin-category-combobox";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminDrawer } from "./admin-drawer";
+import { AdminPricingFields } from "./admin-pricing-fields";
 import { AdminProductVariants } from "./admin-product-variants";
 import { AdminUnsavedChangesGuard } from "./admin-unsaved-changes-guard";
 import { AdminVariantInputFields } from "./admin-variant-input-fields";
@@ -389,18 +385,6 @@ export function AdminProductEditor({
       setProviderCoverBusyId(null);
     }
   };
-
-  const setInitialSlot = (key: SlotKey, patch: Partial<SlotDraft>) =>
-    setDraft((prev) => ({
-      ...prev,
-      initialVariant: {
-        ...prev.initialVariant,
-        slots: {
-          ...prev.initialVariant.slots,
-          [key]: { ...prev.initialVariant.slots[key], ...patch },
-        },
-      },
-    }));
 
   const persistProductForm = useCallback(async (): Promise<boolean> => {
     setError(null);
@@ -1347,84 +1331,15 @@ export function AdminProductEditor({
                   </span>
                 </label>
               </div>
-              <fieldset className="space-y-2.5 border-t border-surface pt-4">
-                <legend className="text-sm font-semibold text-text">Precios por audiencia</legend>
-                {SLOT_KEYS.map(({ key, label }) => {
-                  const slot = draft.initialVariant.slots[key];
-                  const preview = previewSlotPrice({
-                    mode: slot.mode,
-                    amount: slot.amount,
-                    marginPct: slot.marginPct,
-                    costUsd: draft.initialVariant.costAmount,
-                    usdToBobRate,
-                  });
-                  return (
-                    <div key={key} className="grid grid-cols-1 items-end gap-2 sm:grid-cols-3">
-                      <label className="flex flex-col gap-1 text-xs text-muted">
-                        {label}
-                        <select
-                          value={slot.mode}
-                          onChange={(event) => setInitialSlot(key, { mode: event.target.value as SlotDraft["mode"] })}
-                          disabled={pending}
-                          className={ADMIN_INPUT_CLASS}
-                        >
-                          <option value="none">Sin definir</option>
-                          <option value="manual">Manual (monto)</option>
-                          <option value="derived">Por margen</option>
-                        </select>
-                      </label>
-                      {slot.mode === "manual" ? (
-                        <input
-                          value={slot.amount}
-                          onChange={(event) => setInitialSlot(key, { amount: event.target.value })}
-                          inputMode="decimal"
-                          placeholder="monto > 0"
-                          aria-label={`${label} monto`}
-                          disabled={pending}
-                          className={`${ADMIN_INPUT_CLASS} tabular-nums`}
-                        />
-                      ) : null}
-                      {slot.mode === "derived" ? (
-                        <input
-                          value={slot.marginPct}
-                          onChange={(event) => setInitialSlot(key, { marginPct: event.target.value })}
-                          inputMode="decimal"
-                          placeholder="margen % 0..1000"
-                          aria-label={`${label} margen`}
-                          disabled={pending}
-                          className={`${ADMIN_INPUT_CLASS} tabular-nums`}
-                        />
-                      ) : null}
-                      {preview ? (
-                        <p
-                          role="status"
-                          aria-live="polite"
-                          data-testid={`admin-initial-slot-preview-${key}`}
-                          className={`text-xs leading-relaxed ${
-                            preview.ok ? "font-medium tabular-nums text-text" : "text-muted"
-                          }`}
-                        >
-                          {preview.ok ? (
-                            <>
-                              {formatPreviewMoney(preview.usd, "USD")}
-                              {preview.bob ? ` · ≈ ${formatPreviewMoney(preview.bob, "BOB")}` : " · Falta tasa USD→BOB"}
-                            </>
-                          ) : preview.reason === "missing_cost" ? (
-                            "Cargá el costo (USD) para ver el precio"
-                          ) : preview.reason === "invalid_amount" ? (
-                            "Monto inválido"
-                          ) : (
-                            "Margen inválido"
-                          )}
-                        </p>
-                      ) : null}
-                    </div>
-                  );
-                })}
-                <p className="text-xs leading-relaxed text-muted">
-                  Por margen no persiste el importe: el resolvedor lo calcula al leer. Un slot sin definir se omite.
-                </p>
-              </fieldset>
+              <AdminPricingFields
+                value={draft.initialVariant.pricing}
+                onChange={(pricing) =>
+                  setDraft((prev) => ({ ...prev, initialVariant: { ...prev.initialVariant, pricing } }))
+                }
+                usdToBobRate={usdToBobRate}
+                disabled={pending}
+                testIdPrefix="admin-initial-pricing"
+              />
             </section>
           ) : null}
 

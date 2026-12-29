@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { applyLegacyRolePrices } from "../helpers/pricing-fixtures.ts";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
@@ -169,14 +170,8 @@ test("fuente del resolver: sin fórmulas legado ni 'use cache'", () => {
 // Integración playnex_test: UNA TX + ROLLBACK por test.
 // ---------------------------------------------------------------------------
 
-const SLOT_COLUMNS = [
-  "price_client_bob_mode", "price_client_bob_amount", "price_client_bob_margin_pct",
-  "price_client_usd_mode", "price_client_usd_amount", "price_client_usd_margin_pct",
-  "price_reseller_bob_mode", "price_reseller_bob_amount", "price_reseller_bob_margin_pct",
-  "price_reseller_usd_mode", "price_reseller_usd_amount", "price_reseller_usd_margin_pct",
-] as const;
-
-type SlotValues = Partial<Record<(typeof SLOT_COLUMNS)[number], string | null>>;
+type SlotColumn = `price_${"client"|"reseller"}_${"bob"|"usd"}_${"mode"|"amount"|"margin_pct"}`;
+type SlotValues = Partial<Record<SlotColumn, string | null>>;
 type VariantSeed = {
   slots?: SlotValues;
   cost?: { amount: string; currency: "USD" | "BOB" } | null;
@@ -231,18 +226,12 @@ async function seedVariant(c: PoolClient, seed: VariantSeed = {}): Promise<strin
     columns.push("cost_amount", "cost_currency");
     values.push(seed.cost.amount, seed.cost.currency);
   }
-  for (const column of SLOT_COLUMNS) {
-    const value = seed.slots?.[column];
-    if (value !== undefined) {
-      columns.push(column);
-      values.push(value);
-    }
-  }
   const placeholders = values.map((_, i) => `$${i + 1}`).join(", ");
   const variant = await c.query<{ id: string }>(
     `INSERT INTO product_variants (${columns.join(", ")}) VALUES (${placeholders}) RETURNING id`,
     values,
   );
+  await applyLegacyRolePrices(c, variant.rows[0].id, seed.slots);
   if (seed.variantDeleted) {
     await c.query(`UPDATE product_variants SET deleted_at = now() WHERE id = $1`, [variant.rows[0].id]);
   }
@@ -557,14 +546,14 @@ test("invariante: USD derived half-up a centavos y vista Bs = half-up(USD × tas
 test("modo inválido (CHECK retirado dentro de la TX) → PRICE_MODE_INVALID; derived incompleto → VARIANT_PRICE_INCOMPLETE", async (t) => {
   await inTx(t, async (c) => {
     const weird = await seedVariant(c, { slots: { price_client_usd_amount: "10.00" } });
-    await c.query(`ALTER TABLE product_variants DROP CONSTRAINT ck_price_client_usd_mode`);
-    await c.query(`UPDATE product_variants SET price_client_usd_mode = 'weird' WHERE id = $1`, [weird]);
+    await c.query(`ALTER TABLE product_variants DROP CONSTRAINT ck_price_base`);
+    await c.query(`UPDATE product_variants SET price_base_mode = 'weird' WHERE id = $1`, [weird]);
     await rejectsWithCode(
       resolveUnitPrice({ variantId: weird, session: null, currency: "USD", pool: c }),
       PRICE_MODE_INVALID,
     );
 
-    await c.query(`ALTER TABLE product_variants DROP CONSTRAINT ck_price_client_usd_margin`);
+    await c.query(`ALTER TABLE product_variants DROP CONSTRAINT ck_price_markups`);
     const negative = await seedVariant(c, {
       cost: { amount: "10.0000", currency: "USD" },
       slots: { price_client_usd_mode: "derived", price_client_usd_margin_pct: "-1" },
@@ -585,10 +574,8 @@ test("modo inválido (CHECK retirado dentro de la TX) → PRICE_MODE_INVALID; de
       cost: { amount: "10.0000", currency: "USD" },
       slots: { price_client_usd_mode: "derived" },
     });
-    await rejectsWithCode(
-      resolveUnitPrice({ variantId: noMargin, session: null, currency: "USD", pool: c }),
-      VARIANT_PRICE_INCOMPLETE,
-    );
+    // S2: a missing markup is 0.
+    assert.equal((await resolveUnitPrice({ variantId: noMargin, session: null, currency: "USD", pool: c })).amount, "10.00");
   });
 });
 
@@ -616,7 +603,7 @@ test("el resolver no escribe: ninguna fila cambia tras resolver un derivado", as
     });
     await resolveUnitPrice({ variantId, session: null, currency: "BOB", pool: c });
     const row = await c.query<{ amount: string | null }>(
-      `SELECT price_client_usd_amount::text AS amount FROM product_variants WHERE id = $1`,
+      `SELECT price_base_usd::text AS amount FROM product_variants WHERE id = $1`,
       [variantId],
     );
     assert.equal(row.rows[0].amount, null);
