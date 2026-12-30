@@ -26,7 +26,7 @@ import { parseInputSchema, type InputSchemaFieldV1 } from "../../product-detail/
 import { AdminValidationError, type AdminActor, type MutationOutcome } from "./admin-mutation";
 import type {
   categoryCreateSchema,
-  FixedPricingInput,
+  CostBasePricingInput,
   PricingInput,
   categoryUpdateSchema,
   fxPublishSchema,
@@ -363,7 +363,7 @@ async function replaceProductCategories(
   );
 }
 
-export async function createProduct(c: PoolClient, input: ProductCreate): Promise<MutationOutcome<Row>> {
+export async function createProduct(c: PoolClient, input: ProductCreate): Promise<MutationOutcome<Row> & { after: Row; initialVariantId: string | null }> {
   const categoryIds = normalizeCategoryIds(input) ?? [];
   await assertCategoriesUsable(c, categoryIds);
   const coverCategoryId =
@@ -414,19 +414,18 @@ export async function createProduct(c: PoolClient, input: ProductCreate): Promis
     await replaceProductCategories(c, String(after.id), categoryIds);
   }
   let initialFulfillmentType: VariantInsert["fulfillmentType"] | null = null;
+  let initialVariantId: string | null = null;
   if (hasSingleAutomaticVariant(input.manualFulfillmentType)) {
     const initialVariant = input.initialVariant;
     if (!initialVariant) throw new BusinessError(VALIDATION_FAILED);
     initialFulfillmentType = initialVariant.fulfillmentType ?? "manual_chat";
-    await insertVariantRow(c, {
+    initialVariantId = await insertVariantRow(c, {
       productId: String(after.id),
       name: "Estándar",
       fulfillmentType: initialFulfillmentType,
       isEnabled: false,
       position: 0,
       inputSchema: "[]",
-      costAmount: initialVariant.costAmount ?? null,
-      costCurrency: initialVariant.costCurrency ?? null,
       stockQuantity: null,
       pricing: initialVariant.pricing,
     });
@@ -448,6 +447,7 @@ export async function createProduct(c: PoolClient, input: ProductCreate): Promis
     before: null,
     after: initialFulfillmentType ? { ...auditAfter, fulfillmentType: initialFulfillmentType } : auditAfter,
     data: after,
+    initialVariantId,
   };
 }
 
@@ -986,7 +986,7 @@ export async function getProduct(
 }
 
 // ---------------------------------------------------------------------------
-// A3 — variantes (base USD + 4 recargos, sin proveedor/comisión)
+// A3 — variantes (costo base USD + 4 recargos, sin proveedor/comisión)
 // ---------------------------------------------------------------------------
 
 const MARKUP_COLUMNS: Record<MarkupKey, string> = {
@@ -1005,16 +1005,23 @@ const VARIANT_COLUMNS = [
   ...MARKUP_KEYS.map((key) => `${MARKUP_COLUMNS[key]}::text AS ${MARKUP_COLUMNS[key]}`),
 ].join(", ");
 
-function fixedBase(pricing: PricingInput | undefined): string | undefined {
-  return pricing === undefined || pricing.baseMode === "derived" ? undefined : pricing.baseUsd;
-}
-
 function pricingEntries(pricing: PricingInput | undefined): Array<[string, unknown]> {
   if (!pricing) return [];
   const markups = normalizedMarkups(pricing.markups);
+  // The admin's cost base is the cost itself, so every sale price derives from a single number.
+  const costBase: Array<[string, unknown]> =
+    "baseUsd" in pricing
+      ? [
+          ["cost_amount", pricing.baseUsd],
+          ["cost_currency", "USD"],
+          // `list_price` is legacy NOT NULL; the resolver never reads it.
+          ["list_price", pricing.baseUsd],
+        ]
+      : [];
   return [
-    ["price_base_mode", pricing.baseMode ?? "manual"],
-    ["price_base_usd", fixedBase(pricing) ?? null],
+    ["price_base_mode", "derived"],
+    ["price_base_usd", null],
+    ...costBase,
     ...MARKUP_KEYS.map((key): [string, unknown] => [MARKUP_COLUMNS[key], markups[key]]),
   ];
 }
@@ -1035,10 +1042,8 @@ type VariantInsert = {
   isEnabled: boolean;
   position: number | null;
   inputSchema: string;
-  costAmount: string | null;
-  costCurrency: "USD" | null;
   stockQuantity: number | null;
-  pricing: FixedPricingInput;
+  pricing: CostBasePricingInput;
 };
 
 async function insertVariantRow(c: PoolClient, input: VariantInsert): Promise<string> {
@@ -1047,13 +1052,9 @@ async function insertVariantRow(c: PoolClient, input: VariantInsert): Promise<st
     ["name", input.name],
     ["fulfillment_type", input.fulfillmentType],
     ["price_mode", "fixed"],
-    // `list_price` is legacy NOT NULL; the resolver never reads it.
-    ["list_price", input.pricing.baseUsd],
     ["is_enabled", input.isEnabled],
     ["position", input.position],
     ["input_schema", input.inputSchema],
-    ["cost_amount", input.costAmount],
-    ["cost_currency", input.costCurrency],
     ["stock_quantity", input.stockQuantity],
     ...pricingEntries(input.pricing),
   ];
@@ -1109,8 +1110,6 @@ export async function createVariant(c: PoolClient, input: VariantCreate): Promis
     isEnabled: input.isEnabled ?? false,
     position: input.position ?? null,
     inputSchema: validatedInputSchema(input.inputSchema ?? []),
-    costAmount: input.costAmount ?? null,
-    costCurrency: input.costCurrency ?? null,
     stockQuantity,
     pricing: input.pricing,
   });
@@ -1130,9 +1129,8 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
     provider_variant_id: string | null;
     provider: string | null;
     manual_fulfillment_type: string | null;
-    price_base_mode: string;
   }>(
-    `SELECT v.price_base_mode, v.fulfillment_type, v.stock_quantity, v.provider_variant_id, pv.provider, p.manual_fulfillment_type
+    `SELECT v.fulfillment_type, v.stock_quantity, v.provider_variant_id, pv.provider, p.manual_fulfillment_type
        FROM product_variants v
        JOIN products p ON p.id = v.product_id
        LEFT JOIN provider_variants pv ON pv.id = v.provider_variant_id
@@ -1153,11 +1151,7 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
         );
   // El proveedor sigue siendo dueño del costo, moneda y stock; el catálogo administra lo visible.
   if (isProvider) {
-    const forbidden =
-      input.costAmount !== undefined ||
-      input.costCurrency !== undefined ||
-      input.stockQuantity !== undefined;
-    if (forbidden) throw new BusinessError(VARIANT_POLICY_VIOLATION);
+    if (input.stockQuantity !== undefined) throw new BusinessError(VARIANT_POLICY_VIOLATION);
     if (current.provider !== "vemper" && inputSchema?.length) {
       throw new BusinessError(VARIANT_POLICY_VIOLATION);
     }
@@ -1174,23 +1168,19 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
     throw new BusinessError(VARIANT_POLICY_VIOLATION);
   }
 
-  // Admin-created variants take a fixed base; a cost-tied one migrated from the old model may keep it.
-  if (input.pricing?.baseMode === "derived" && !isProvider && current.price_base_mode !== "derived") {
+  // The admin owns the cost base of its variants; the provider sync owns the other one.
+  if (input.pricing && "baseUsd" in input.pricing === isProvider) {
     throw new BusinessError(VARIANT_POLICY_VIOLATION);
   }
 
   const before = await readVariant(c, input.id);
-  const listPrice = fixedBase(input.pricing);
   const set = buildSet(
     [
       ["name", input.name],
       ["is_enabled", input.isEnabled],
       ["position", input.position],
       ["input_schema", inputSchema],
-      ["cost_amount", input.costAmount],
-      ["cost_currency", input.costCurrency],
       ["stock_quantity", input.stockQuantity],
-      ["list_price", listPrice],
       ...pricingEntries(input.pricing),
     ],
     2,
@@ -1329,6 +1319,11 @@ function listInputSchema(raw: unknown, allowNumber: boolean): InputSchemaFieldV1
   return parsed.ok ? parsed.fields : [];
 }
 
+/** Costs come with 4+ decimals; the form accepts 2, so padding zeros are dropped and real digits kept. */
+function trimToCents(amount: string): string {
+  return amount.replace(/(\.\d{2}\d*?)0+$/, "$1");
+}
+
 function pricingDTO(row: VariantListRow, rate: string | null): VariantPricingDTO | null {
   let baseUsd = row.baseUsd;
   if (row.baseMode === "derived") {
@@ -1342,7 +1337,7 @@ function pricingDTO(row: VariantListRow, rate: string | null): VariantPricingDTO
   }
   const markups = normalizedMarkups(undefined);
   for (const key of MARKUP_KEYS) markups[key] = row[key];
-  return { baseMode: row.baseMode, baseUsd, markups };
+  return { baseMode: row.baseMode, baseUsd: baseUsd === null ? null : trimToCents(baseUsd), markups };
 }
 
 /** Variantes de un producto para el drawer: precios camelCase y `isProvider` sin exponer el vínculo crudo. */

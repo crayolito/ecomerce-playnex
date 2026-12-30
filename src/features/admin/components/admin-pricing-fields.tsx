@@ -15,53 +15,38 @@ export function AdminPricingFields({
   usdToBobRate,
   disabled,
   testIdPrefix,
-  costTiedBaseUsd,
 }: {
   value: PricingDraft;
   onChange: (next: PricingDraft) => void;
   usdToBobRate?: string | null;
   disabled: boolean;
   testIdPrefix: string;
-  /** Only given when this variant may follow its cost: the cost in USD (`null` = no rate). */
-  costTiedBaseUsd?: string | null;
 }) {
   const id = useId();
-  const costTied = value.baseMode === "derived";
-  const base = costTied ? (costTiedBaseUsd ?? "") : value.baseUsd;
 
   return (
     <fieldset className="space-y-2.5 border-t border-surface pt-4">
       <legend className="text-sm font-semibold text-text">Precios por audiencia</legend>
       <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-2">
-        {costTiedBaseUsd !== undefined ? (
-          <label className="flex flex-col gap-1 text-xs text-muted">
-            Tipo de base
-            <select
-              value={value.baseMode}
-              onChange={(event) => onChange({ ...value, baseMode: event.target.value === "derived" ? "derived" : "manual" })}
-              disabled={disabled}
-              className={ADMIN_INPUT_CLASS}
-            >
-              <option value="derived">Atada al costo</option>
-              <option value="manual">Fija (monto en USD)</option>
-            </select>
-          </label>
-        ) : null}
         <label className="flex flex-col gap-1 text-xs text-muted">
-          Precio base (USD)
+          <span>
+            Costo base (USD) {value.syncedCost ? null : <span className="text-danger" aria-hidden="true">*</span>}
+          </span>
           <input
-            value={base}
+            value={value.baseUsd}
             onChange={(event) => onChange({ ...value, baseUsd: event.target.value })}
             inputMode="decimal"
-            placeholder={costTied ? "Sin costo en USD" : "Obligatorio, mayor a 0"}
-            disabled={disabled || costTied}
+            placeholder={value.syncedCost ? "Sin costo del proveedor" : "Obligatorio, mayor a 0"}
+            aria-required={!value.syncedCost}
+            readOnly={value.syncedCost}
+            disabled={disabled}
             className={`${ADMIN_INPUT_CLASS} tabular-nums`}
             data-testid={`${testIdPrefix}-base`}
           />
         </label>
       </div>
       {PRICING_FIELDS.map(({ key, label }) => {
-        const preview = previewFinalPrice({ base, markupPct: value.markups[key], usdToBobRate });
+        const preview = previewFinalPrice({ base: value.baseUsd, markupPct: value.markups[key], usdToBobRate });
         return (
           <div key={key} className="grid grid-cols-1 items-end gap-2 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-xs text-muted">
@@ -87,14 +72,14 @@ export function AdminPricingFields({
               }`}
             >
               {preview === null ? (
-                costTied ? "Falta el costo en USD para ver el precio" : "Cargá el precio base"
+                value.syncedCost ? "Falta el costo del proveedor para ver el precio" : "Cargá el costo base"
               ) : preview.ok ? (
                 <>
                   Final: {formatPreviewMoney(preview.usd, "USD")}
                   {preview.bob ? ` · ≈ ${formatPreviewMoney(preview.bob, "BOB")}` : " · Falta tasa USD→BOB"}
                 </>
               ) : preview.reason === "invalid_amount" ? (
-                "Precio base inválido"
+                "Costo base inválido"
               ) : (
                 "Margen inválido: entre 0 y 1000, hasta 4 decimales"
               )}
@@ -103,8 +88,8 @@ export function AdminPricingFields({
         );
       })}
       <p className="text-xs leading-relaxed text-muted">
-        Cada % se suma al precio base; vacío o 0 cobra la base. La vista en Bs se calcula con la tasa vigente.
-        {costTied ? " La base sigue al costo: el importe final se calcula al leer." : ""}
+        Cada % se suma al costo base; vacío o 0 cobra el costo base. La vista en Bs se calcula con la tasa vigente.
+        {value.syncedCost ? " El costo base lo actualiza el proveedor." : ""}
       </p>
     </fieldset>
   );

@@ -34,7 +34,7 @@ export const PRICING_CONTRACT = {
     markups: { boliviaClient: "10", boliviaReseller: "2", foreignClient: "20.5", foreignReseller: "" },
   },
   response: {
-    baseMode: "manual",
+    baseMode: "derived",
     baseUsd: "100.00",
     markups: {
       boliviaClient: "10.0000",

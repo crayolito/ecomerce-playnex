@@ -1,6 +1,6 @@
 /** S2/S4/S10 — admin and provider pricing contract, validation, authz and preview parity. */
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import type { Pool, PoolClient } from "pg";
@@ -20,6 +20,7 @@ let shared: Pool | null = null;
 after(async () => {
   await shared?.end();
 });
+process.env.PLAYNEX_DATA_KEYRING = Buffer.concat([Buffer.from([1]), Buffer.from([1]), randomBytes(32)]).toString("base64");
 const ID = "11111111-1111-4111-8111-111111111111";
 const withAdmin = async (fn: (h: AdminHarness & { cmd: ReturnType<typeof catalogCommands> }) => Promise<void>) =>
   withAdminHarness((shared ??= await openPricingPool()), (h) => fn({ ...h, cmd: catalogCommands(h.deps) }));
@@ -55,6 +56,10 @@ test("S2 validation: required base, 0..1000 with 4 decimals, strict allowlist", 
   assert.equal(accepts({ baseUsd: "1", markups: { other: "1" } }), false);
   assert.equal(accepts({ baseUsd: "1", finalUsd: "1" }), false);
   assert.equal(accepts({ baseMode: "derived", markups: {} }), false);
+  assert.equal(accepts({ baseMode: "manual", baseUsd: "1" }), false);
+  const costPair = { costAmount: "1", costCurrency: "USD" };
+  assert.equal(variantCreateSchema.safeParse({ productId: ID, name: "v", pricing: { baseUsd: "1" }, ...costPair }).success, false);
+  assert.equal(variantUpdateSchema.safeParse({ id: ID, ...costPair }).success, false);
   assert.equal(variantUpdateSchema.safeParse({ id: ID, slots: { clientUsd: { mode: "manual", amount: "1" } } }).success, false);
   assert.equal(variantUpdateSchema.safeParse({ id: ID, pricing: { markups: {} } }).success, false);
   assert.equal(linkProviderVariantSchema.safeParse({ productVariantId: ID, providerVariantId: ID, markups: { boliviaClient: "1000.5" } }).success, false);
@@ -77,7 +82,7 @@ test("S10 consumer: the form builds the contract request and reads the contract 
   assert.ok(built.ok);
   assert.deepEqual(built.payload.pricing, PRICING_CONTRACT.request);
   assert.ok(variantCreateSchema.safeParse({ productId: ID, ...built.payload }).success);
-  const initial = buildInitialVariantPayload(draft, "own_stock");
+  const initial = buildInitialVariantPayload(draft, "own_stock", "PRICE-1");
   assert.ok(initial.ok);
   assert.deepEqual(initial.payload.pricing, PRICING_CONTRACT.request);
   assert.equal(buildVariantPayload({ ...emptyVariantDraft(), name: "v" }).ok, false);
@@ -110,17 +115,19 @@ dbTest("S10 provider: the server stores the contract request and answers the con
     const row = ok(await cmd.listVariants({ productId })).find((v) => v.id === id);
     assert.deepEqual(row?.pricing, PRICING_CONTRACT.response);
     const audit = (await c.query(`SELECT after FROM audit_log WHERE entity_id = $1`, [id])).rows[0];
-    assert.equal(audit.after.price_base_usd, "100.00");
+    assert.equal(audit.after.cost_amount, "100.0000");
 
     ok(await cmd.updateVariant({ id, name: "renamed" }));
     assert.equal((await stored(c, id)).a, "10.0000");
     ok(await cmd.updateVariant({ id, pricing: fixedPricing("50") }));
-    assert.deepEqual(await stored(c, id), { mode: "manual", base: "50.00", a: "0.0000", b: "0.0000", c: "0.0000", d: "0.0000" });
+    assert.deepEqual(await stored(c, id), { mode: "derived", base: null, a: "0.0000", b: "0.0000", c: "0.0000", d: "0.0000" });
+    const cost = (await c.query(`SELECT cost_amount::text AS amount, cost_currency AS currency FROM product_variants WHERE id = $1`, [id])).rows[0];
+    assert.deepEqual(cost, { amount: "50.0000", currency: "USD" }, "the cost base is the stored cost");
     fails(await cmd.updateVariant({ id, pricing: { baseMode: "derived" } }), "VARIANT_POLICY_VIOLATION");
 
     const slug = `c-${randomUUID().slice(0, 8)}`;
-    const created = ok(await cmd.createProduct({ title: "C", slug, manualFulfillmentType: "code_pool", initialVariant: { fulfillmentType: "own_stock", pricing: fixedPricing("3") } }));
-    assert.deepEqual(ok(await cmd.listVariants({ productId: String(created.id) }))[0].pricing, { baseMode: "manual", baseUsd: "3.00", markups: ZERO_MARKUPS });
+    const created = ok(await cmd.createProduct({ title: "C", slug, manualFulfillmentType: "code_pool", initialVariant: { fulfillmentType: "own_stock", pricing: fixedPricing("3"), stockText: "PRICE-1" } }));
+    assert.deepEqual(ok(await cmd.listVariants({ productId: String(created.id) }))[0].pricing, { baseMode: "derived", baseUsd: "3.00", markups: ZERO_MARKUPS });
   }));
 
 dbTest("S10: pricing writes need an admin and roll back when the audit fails", () =>
@@ -160,6 +167,7 @@ dbTest("S2 provider: import, link, cost-tied edit and unlink", () =>
     assert.ok(built.ok);
     assert.equal("baseUsd" in (built.payload.pricing ?? {}), false);
     ok(await cmd.updateVariant({ id: variantId, pricing: { ...built.payload.pricing, markups: { boliviaClient: "50" } } }));
+    fails(await cmd.updateVariant({ id: variantId, pricing: fixedPricing("5") }), "VARIANT_POLICY_VIOLATION");
     await c.query(`UPDATE product_variants SET cost_amount = 30 WHERE id = $1`, [variantId]);
     const [price] = await resolveUnitPricesBatch({ variantIds: [variantId], session: null, currency: "USD", region: "bolivia", db: c });
     assert.ok(price.ok);

@@ -459,8 +459,6 @@ test("S2: createProduct persiste manual_fulfillment_type y Códigos/Cuentas nace
         initialVariant: {
           fulfillmentType: "manual_chat",
           pricing: { baseUsd: "5", markups: { boliviaClient: "20" } },
-          costAmount: "5",
-          costCurrency: "USD",
         },
       });
       assert.equal(created.manual_fulfillment_type, type);
@@ -471,11 +469,11 @@ test("S2: createProduct persiste manual_fulfillment_type y Códigos/Cuentas nace
         stock_quantity: number | null;
         position: number;
         price_base_mode: string; markup_bolivia_client_pct: string;
-        price_base_usd: string | null;
+        cost_amount: string | null;
         input_schema: unknown;
       }>(
         `SELECT name, fulfillment_type, is_enabled, stock_quantity, position,
-                price_base_mode, markup_bolivia_client_pct::text, price_base_usd::text AS price_base_usd,
+                price_base_mode, markup_bolivia_client_pct::text, cost_amount::text AS cost_amount,
                 input_schema
            FROM product_variants
           WHERE product_id = $1 AND deleted_at IS NULL`,
@@ -488,8 +486,8 @@ test("S2: createProduct persiste manual_fulfillment_type y Códigos/Cuentas nace
           is_enabled: false,
           stock_quantity: null,
           position: 0,
-          price_base_mode: "manual", markup_bolivia_client_pct: "20.0000",
-          price_base_usd: "5.00",
+          price_base_mode: "derived", markup_bolivia_client_pct: "20.0000",
+          cost_amount: "5.0000",
           input_schema: [],
         },
       ]);
@@ -657,7 +655,7 @@ test("S2: createVariant deriva fulfillment, nace deshabilitada y al final de la 
       pricing: { baseMode: "manual" | "derived"; baseUsd: string | null } | null;
     }>;
     assert.equal(legacyListed[0]!.stockQuantity, null);
-    assert.deepEqual([legacyListed[0]!.pricing?.baseMode, legacyListed[0]!.pricing?.baseUsd], ["manual", "55.00"]);
+    assert.deepEqual([legacyListed[0]!.pricing?.baseMode, legacyListed[0]!.pricing?.baseUsd], ["derived", "55.00"]);
     assert.equal(
       errorOf(await h.commands.updateVariant({ id: legacyVariant.id, stockQuantity: null })).code,
       "VARIANT_POLICY_VIOLATION",
@@ -682,42 +680,24 @@ test("S2: createVariant deriva fulfillment, nace deshabilitada y al final de la 
 // S3 — costo USD y variantes: eliminar / reordenar
 // ---------------------------------------------------------------------------
 
-test("S3: createVariant y updateVariant rechazan costo BOB y aceptan USD", async (t) => {
+test("S3: el costo base siempre se guarda en USD; el costo por separado se rechaza en cualquier moneda", async (t) => {
   await withAdmin(t, async (h) => {
     const product = await seedProduct(h);
-    assert.equal(
-      errorOf(
-        await h.commands.createVariant({ pricing: { baseUsd: "100" },
-          productId: product.id,
-          name: `V ${uniq()}`,
-          costAmount: "5.0000",
-          costCurrency: "BOB",
-        }),
-      ).code,
-      VALIDATION_FAILED,
-    );
-    const created = okData(
-      await h.commands.createVariant({ pricing: { baseUsd: "100" },
-        productId: product.id,
-        name: `V ${uniq()}`,
-        costAmount: "5.0000",
-        costCurrency: "USD",
-        fulfillmentType: "own_stock",
-      }),
-    ) as { id: string; cost_currency: string };
-    assert.equal(created.cost_currency, "USD");
+    const base = { productId: product.id, name: `V ${uniq()}`, fulfillmentType: "own_stock", pricing: { baseUsd: "5" } };
+    const created = okData(await h.commands.createVariant(base)) as {
+      id: string; cost_amount: string; cost_currency: string;
+    };
+    assert.deepEqual([created.cost_amount, created.cost_currency], ["5.0000", "USD"]);
 
-    assert.equal(
-      errorOf(
-        await h.commands.updateVariant({ id: created.id, costAmount: "6.0000", costCurrency: "BOB" }),
-      ).code,
-      VALIDATION_FAILED,
-    );
-    const updated = okData(
-      await h.commands.updateVariant({ id: created.id, costAmount: "6.0000", costCurrency: "USD" }),
-    ) as { cost_amount: string; cost_currency: string };
-    assert.equal(updated.cost_currency, "USD");
-    assert.equal(updated.cost_amount, "6.0000");
+    for (const costCurrency of ["BOB", "USD"]) {
+      const cost = { costAmount: "6.0000", costCurrency };
+      assert.equal(errorOf(await h.commands.createVariant({ ...base, ...cost })).code, VALIDATION_FAILED);
+      assert.equal(errorOf(await h.commands.updateVariant({ id: created.id, ...cost })).code, VALIDATION_FAILED);
+    }
+    const updated = okData(await h.commands.updateVariant({ id: created.id, pricing: { baseUsd: "6" } })) as {
+      cost_amount: string; cost_currency: string;
+    };
+    assert.deepEqual([updated.cost_amount, updated.cost_currency], ["6.0000", "USD"]);
   });
 });
 

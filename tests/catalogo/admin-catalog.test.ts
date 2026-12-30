@@ -587,7 +587,7 @@ async function tieToCost(c: PoolClient, id: string, pct: string) {
   );
 }
 
-test("A3: crear con precios USD — persiste base fija y recargos", async (t) => {
+test("A3: crear con costo base USD — se guarda como costo, con sus recargos", async (t) => {
   await withAdmin(t, async (h) => {
     const productId = await seedProduct(h);
     const variant = okData(
@@ -595,8 +595,6 @@ test("A3: crear con precios USD — persiste base fija y recargos", async (t) =>
         productId,
         name: `V ${uniq()}`,
         fulfillmentType: "manual_chat",
-        costAmount: "10.0000",
-        costCurrency: "USD",
         pricing: { baseUsd: "100.00", markups: roleMarkups("0", "10.5") },
         inputSchema: [{ key: "uid", label: "ID", required: true }],
       }),
@@ -605,8 +603,8 @@ test("A3: crear con precios USD — persiste base fija y recargos", async (t) =>
     assert.equal(variant.price_mode, "fixed");
     assert.equal(variant.is_enabled, false, "nace deshabilitada");
     assert.deepEqual(
-      [variant.price_base_mode, variant.price_base_usd, variant.markup_bolivia_client_pct],
-      ["manual", "100.00", "0.0000"],
+      [variant.price_base_mode, variant.price_base_usd, variant.cost_amount, variant.cost_currency, variant.markup_bolivia_client_pct],
+      ["derived", null, "100.0000", "USD", "0.0000"],
     );
     const bobLegacy = await h.c.query(
       `SELECT price_client_bob_mode, price_client_bob_amount,
@@ -624,11 +622,11 @@ test("A3: crear con precios USD — persiste base fija y recargos", async (t) =>
       ["10.5000", "10.5000"],
     );
     const legacy = await h.c.query(`SELECT list_price::text AS list_price FROM product_variants WHERE id = $1`, [variant.id]);
-    assert.equal(legacy.rows[0].list_price, "100.00", "list_price legado sigue al slot cliente-USD manual");
+    assert.equal(legacy.rows[0].list_price, "100.00", "list_price legado sigue al costo base");
 
     const [audit] = await auditRows(h.c, "catalog.variant.create", h.adminId);
     assert.equal(audit.before, null);
-    assert.equal(audit.after?.price_base_usd, "100.00");
+    assert.equal(audit.after?.cost_amount, "100.0000");
     assert.deepEqual(h.invalidations, ["price"]);
   });
 });
@@ -647,6 +645,7 @@ test("A3: un slot derivado que trae `amount` (monto calculado) se rechaza; monto
       { ...base, pricing: { baseUsd: "1", otherSlot: "1" } },
       { ...base, slots: { clientBob: { mode: "manual", amount: "80.00" } } },
       { ...base, costAmount: "10.0000", pricing: { baseUsd: "12.00" } },
+      { ...base, costAmount: "10.0000", costCurrency: "USD", pricing: { baseUsd: "12.00" } },
     ];
     for (const raw of rejected) {
       assert.equal(errorOf(await h.commands.createVariant(raw)).code, VALIDATION_FAILED, JSON.stringify(raw));
@@ -846,7 +845,7 @@ test("A3: listVariants expone inputSchema v1 de cada variante y arreglo vacío s
       }),
     ) as { id: string };
     // Legacy row that never had a price.
-    await h.c.query(`UPDATE product_variants SET price_base_usd = NULL WHERE id = $1`, [withoutFields.id]);
+    await h.c.query(`UPDATE product_variants SET price_base_mode = 'manual' WHERE id = $1`, [withoutFields.id]);
 
     const variants = okData(await h.commands.listVariants({ productId })) as Array<{
       id: string;
@@ -867,7 +866,7 @@ test("A3: listVariants expone inputSchema v1 de cada variante y arreglo vacío s
   });
 });
 
-test("A3: editar precios reemplaza base y recargos; costo y moneda deben viajar juntos", async (t) => {
+test("A3: editar precios reemplaza costo base y recargos; el costo por separado se rechaza", async (t) => {
   await withAdmin(t, async (h) => {
     const productId = await seedProduct(h);
     const created = okData(
@@ -879,21 +878,22 @@ test("A3: editar precios reemplaza base y recargos; costo y moneda deben viajar 
 
     const updated = okData(
       await h.commands.updateVariant({
-        id: created.id, isEnabled: true, costAmount: "10.0000", costCurrency: "USD",
+        id: created.id, isEnabled: true,
         pricing: { baseUsd: "90.00", markups: roleMarkups("20", "0") },
       }),
     ) as Record<string, unknown>;
     assert.deepEqual(
-      [updated.price_base_mode, updated.price_base_usd, updated.markup_bolivia_client_pct, updated.is_enabled],
-      ["manual", "90.00", "20.0000", true],
+      [updated.price_base_mode, updated.cost_amount, updated.markup_bolivia_client_pct, updated.is_enabled],
+      ["derived", "90.0000", "20.0000", true],
     );
     const [audit] = await auditRows(h.c, "catalog.variant.update", h.adminId);
-    assert.equal(audit.before?.price_base_usd, "100.00");
-    assert.equal(audit.after?.price_base_usd, "90.00");
+    assert.equal(audit.before?.cost_amount, "100.0000");
+    assert.equal(audit.after?.cost_amount, "90.0000");
 
     for (const raw of [
       { id: created.id, costAmount: "10.0000" },
       { id: created.id, costCurrency: "USD" },
+      { id: created.id, costAmount: "10.0000", costCurrency: "USD" },
       { id: created.id, costAmount: "10.0000", costCurrency: null },
     ]) {
       assert.equal(errorOf(await h.commands.updateVariant(raw)).code, VALIDATION_FAILED, JSON.stringify(raw));
@@ -908,8 +908,7 @@ test("A3 + resolver: el derivado USD se calcula al leer (monto nunca guardado) y
     const variant = okData(
       await h.commands.createVariant({
         productId, name: `V ${uniq()}`, fulfillmentType: "own_stock", isEnabled: true,
-        costAmount: "10.0000", costCurrency: "USD",
-        pricing: { baseUsd: "9.00" },
+        pricing: { baseUsd: "10.00" },
       }),
     ) as { id: string };
     await tieToCost(h.c, variant.id, "20");
@@ -1023,7 +1022,7 @@ test("AC-PRECIOS-1: en variante de proveedor se editan datos de catálogo y se p
         name: "Nombre de catálogo",
         position: 7,
         isEnabled: true,
-        pricing: { baseUsd: "9.99", markups: roleMarkups("0", "15") },
+        pricing: { baseMode: "derived", markups: roleMarkups("0", "15") },
       }),
     );
     const row = await h.c.query<{
@@ -1044,22 +1043,24 @@ test("AC-PRECIOS-1: en variante de proveedor se editan datos de catálogo y se p
     assert.equal(row.rows[0].name, "Nombre de catálogo");
     assert.equal(row.rows[0].position, 7);
     assert.equal(row.rows[0].is_enabled, true);
-    assert.equal(row.rows[0].amt, "9.99");
+    assert.equal(row.rows[0].amt, null, "sin base fija: el precio sale del costo sincronizado");
     assert.equal(row.rows[0].margin, "15.0000");
     assert.equal(row.rows[0].cost, "5.0000", "el costo no se toca");
     assert.equal(row.rows[0].currency, "USD", "la moneda no se toca");
 
     for (const raw of [
-      { id, costAmount: "0.0001", costCurrency: "USD" },
+      { id, pricing: { baseUsd: "0.01" } },
       { id, stockQuantity: 0 },
     ]) {
       assert.equal(errorOf(await h.commands.updateVariant(raw)).code, VARIANT_POLICY_VIOLATION, JSON.stringify(raw));
     }
-    assert.equal(
-      errorOf(await h.commands.updateVariant({ id, costAmount: "0.0001", costCurrency: "BOB" })).code,
-      VALIDATION_FAILED,
-      "el admin solo acepta costo en USD",
-    );
+    for (const costCurrency of ["USD", "BOB"]) {
+      assert.equal(
+        errorOf(await h.commands.updateVariant({ id, costAmount: "0.0001", costCurrency })).code,
+        VALIDATION_FAILED,
+        "el admin no manda costo por separado",
+      );
+    }
   });
 });
 
@@ -1123,15 +1124,19 @@ test("AC-PRECIOS-5: reseller_discount_pct no cambia el resolver; min_margin_pct 
     const variant = okData(
       await h.commands.createVariant({
         productId, name: `V ${uniq()}`, fulfillmentType: "own_stock", isEnabled: true,
-        costAmount: "10.0000", costCurrency: "USD",
         pricing: { baseUsd: "80.00" },
       }),
     ) as { id: string };
+    // Fixed base left from the old model: the only mode the minimum margin applies to.
+    await h.c.query(
+      `UPDATE product_variants SET price_base_mode = 'manual', price_base_usd = 80, cost_amount = 10 WHERE id = $1`,
+      [variant.id],
+    );
     // One mode per variant now: the cost-tied client price lives in a second variant.
     const tied = okData(
       await h.commands.createVariant({
         productId, name: `V ${uniq()}`, fulfillmentType: "own_stock", isEnabled: true,
-        costAmount: "10.0000", costCurrency: "USD", pricing: { baseUsd: "80.00" },
+        pricing: { baseUsd: "10.00" },
       }),
     ) as { id: string };
     await tieToCost(h.c, tied.id, "1");
@@ -1200,8 +1205,7 @@ test("A-FX: append-only (UPDATE/DELETE prohibidos por trigger) y la siguiente le
     const variant = okData(
       await h.commands.createVariant({
         productId, name: `V ${uniq()}`, fulfillmentType: "own_stock", isEnabled: true,
-        costAmount: "696.0000", costCurrency: "USD",
-        pricing: { baseUsd: "100.00" },
+        pricing: { baseUsd: "696.00" },
       }),
     ) as { id: string };
     await tieToCost(h.c, variant.id, "0");

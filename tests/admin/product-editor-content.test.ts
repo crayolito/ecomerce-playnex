@@ -141,8 +141,6 @@ test("schema: manual fulfillment type is allowlisted on product creation", () =>
       initialVariant: {
         fulfillmentType: "manual_chat",
         pricing: { baseUsd: "10" },
-        costAmount: "5",
-        costCurrency: "USD",
       },
     });
     assert.equal(ok.success, true);
@@ -284,8 +282,6 @@ test("S2 PG: Códigos/Cuentas nacen con su variante única manual_chat; manual_t
           initialVariant: {
             fulfillmentType: "manual_chat",
             pricing: { baseUsd: "5", markups: { boliviaClient: "20" } },
-            costAmount: "5",
-            costCurrency: "USD",
           },
         }),
       ) as { id: string; manual_fulfillment_type: string | null };
@@ -299,12 +295,12 @@ test("S2 PG: Códigos/Cuentas nacen con su variante única manual_chat; manual_t
         position: number;
         price_client_bob_amount: string | null;
         price_base_mode: string; markup_bolivia_client_pct: string;
-        price_base_usd: string | null;
+        cost_amount: string | null;
       }>(
         `SELECT name, fulfillment_type, is_enabled, stock_quantity, position,
                 price_client_bob_amount::text AS price_client_bob_amount,
                 price_base_mode, markup_bolivia_client_pct::text,
-                price_base_usd::text AS price_base_usd
+                cost_amount::text AS cost_amount
            FROM product_variants
           WHERE product_id = $1::uuid AND deleted_at IS NULL`,
         [created.id],
@@ -317,8 +313,8 @@ test("S2 PG: Códigos/Cuentas nacen con su variante única manual_chat; manual_t
           stock_quantity: null,
           position: 0,
           price_client_bob_amount: null,
-          price_base_mode: "manual", markup_bolivia_client_pct: "20.0000",
-          price_base_usd: "5.00",
+          price_base_mode: "derived", markup_bolivia_client_pct: "20.0000",
+          cost_amount: "5.0000",
         },
       ]);
 
@@ -353,9 +349,9 @@ test("S2 PG: Códigos/Cuentas nacen con su variante única manual_chat; manual_t
           stockQuantity: 0,
           pricing: { baseUsd: "9.99" },
         }),
-      ) as { stock_quantity: number | null; price_base_usd: string | null };
+      ) as { stock_quantity: number | null; cost_amount: string | null };
       assert.equal(edited.stock_quantity, 0);
-      assert.equal(edited.price_base_usd, "9.99");
+      assert.equal(edited.cost_amount, "9.9900");
       const unlimited = okData(
         await commands.updateVariant({ id: variantId, stockQuantity: null }),
       ) as { stock_quantity: number | null };

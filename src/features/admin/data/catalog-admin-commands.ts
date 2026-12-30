@@ -7,6 +7,7 @@ import {
   type ActionResult,
   type AdminDeps,
 } from "./admin-mutation";
+import { createProduct } from "../application/create-product";
 import * as ops from "./catalog-admin-ops";
 import {
   assertVariantPolicy,
@@ -18,7 +19,6 @@ import {
   productCoverImportSchema,
   productCoverSchema,
   productCoverSignSchema,
-  productCreateSchema,
   productListSchema,
   productProviderImagesListSchema,
   productUpdateSchema,
@@ -69,16 +69,7 @@ export function catalogCommands(deps: AdminDeps) {
       runAdminRead(deps, "catalog.category.options", (db) => ops.listCategoryOptions(db)),
 
     // A2 — productos (+ cover por public_id)
-    createProduct: (raw: unknown) =>
-      runAdminMutation(deps, raw, {
-        action: "catalog.product.create", entityType: "product", invalidate: null,
-        precheck: (input) => {
-          assertHtmlBytesWithinLimit(input, "descriptionHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES);
-          assertHtmlBytesWithinLimit(input, "requirementsHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES);
-          assertHtmlBytesWithinLimit(input, "instructionsHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES);
-        },
-        schema: productCreateSchema, mutate: (c, input) => ops.createProduct(c, input),
-      }),
+    createProduct: (raw: unknown) => createProduct(deps, raw),
     updateProduct: (raw: unknown) =>
       runAdminMutation(deps, raw, {
         action: "catalog.product.update", entityType: "product", invalidate: null,

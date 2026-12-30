@@ -1229,7 +1229,7 @@ async function seedMixedItem(
       title: slug,
       slug,
       manualFulfillmentType: "code_pool",
-      initialVariant: { pricing: { baseUsd: "100" }, fulfillmentType: "own_stock" },
+      initialVariant: { pricing: { baseUsd: "100" }, fulfillmentType: "own_stock", stockText: "MIX-1" },
     });
     assert.ok(parsed.success, "el alta acepta entrega inmediata");
     const created = await createProduct(c, parsed.data);

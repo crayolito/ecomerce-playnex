@@ -73,8 +73,8 @@ function stockLabel(variant: VariantRowDTO): string {
 
 /**
  * AC-PROD-07..09 — variantes del producto estilo Shopify: listado real con orden por
- * arrastre (persistido con `reorderVariantsAction`), alta/edición limpia (costo USD y
- * margen con precio en vivo), habilitar/deshabilitar, eliminar con confirmación e
+ * arrastre (persistido con `reorderVariantsAction`), alta/edición limpia (costo base USD y
+ * porcentajes con precio en vivo), habilitar/deshabilitar, eliminar con confirmación e
  * importar stock. El tipo de entrega lo define el producto; las variantes nuevas
  * nacen deshabilitadas.
  */
@@ -168,8 +168,9 @@ export function AdminProductVariants({
     setFieldErrors({});
     const built = buildVariantPayload(draft, {
       withStockQuantity: usesStockQuantity,
-      // A variant that never had a price can still be edited without setting one.
-      allowUnpriced: editing !== "new" && editing.pricing === null,
+      keepPricing:
+        editing !== "new" &&
+        JSON.stringify(draft.pricing) === JSON.stringify(variantDraftFromRow(editing).pricing),
     });
     if (!built.ok) {
       setError(built.message);
@@ -199,13 +200,7 @@ export function AdminProductVariants({
       name: payload.name,
       isEnabled: payload.isEnabled,
       ...(payload.pricing ? { pricing: payload.pricing } : {}),
-      ...(editing.isProvider
-        ? {}
-        : {
-            costAmount: payload.costAmount,
-            costCurrency: payload.costCurrency,
-            ...(payload.stockQuantity !== undefined ? { stockQuantity: payload.stockQuantity } : {}),
-          }),
+      ...(payload.stockQuantity !== undefined ? { stockQuantity: payload.stockQuantity } : {}),
     });
     if (!result.ok) {
       setFieldErrors(result.error.fields ?? {});
@@ -336,18 +331,8 @@ export function AdminProductVariants({
     });
   };
 
-  const canTieToCost =
-    editing !== null &&
-    editing !== "new" &&
-    editing.costAmount !== null &&
-    (editing.isProvider || editing.pricing?.baseMode === "derived");
-  const costTiedBaseUsd = !canTieToCost
-    ? undefined
-    : editing.costCurrency === "USD"
-      ? draft.costAmount
-      : editing.pricing?.baseMode === "derived"
-        ? editing.pricing.baseUsd
-        : null;
+  const hasOlderFixedBase =
+    editing !== null && editing !== "new" && editing.isProvider && editing.pricing?.baseMode === "manual";
 
   async function handleImport(input: ImportSubmitInput) {
     const result = await importStockAction(input);
@@ -372,7 +357,7 @@ export function AdminProductVariants({
           <p className="text-xs leading-relaxed text-muted">
             {isSingleAutomatic
               ? "Variante única «Estándar»: el modo de entrega es fijo. No se crean, eliminan ni reordenan variantes."
-              : "Costo en USD, precios por mercado/audiencia, stock y estado. El tipo de entrega lo define el producto."}
+              : "Costo base en USD, porcentajes por mercado/audiencia, stock y estado. El tipo de entrega lo define el producto."}
           </p>
         </div>
         {canCreate ? (
@@ -397,7 +382,7 @@ export function AdminProductVariants({
           <p className="mx-auto max-w-md text-xs leading-relaxed text-muted">
             {isSingleAutomatic
               ? "Códigos y Cuentas crean su variante «Estándar» junto con el producto. Si es un producto legado sin variante, no se puede agregar desde acá."
-              : "Creá la primera con “Nueva variante” para definir costo, precio y stock. Las variantes nuevas nacen deshabilitadas."}
+              : "Creá la primera con “Nueva variante” para definir costo base, porcentajes y stock. Las variantes nuevas nacen deshabilitadas."}
           </p>
           {canCreate ? (
             <button type="button" onClick={openCreate} className={ADMIN_CTA_CLASS} disabled={pending}>
@@ -545,7 +530,7 @@ export function AdminProductVariants({
                   <p className="text-xs text-muted">Habilitá la variante para que se pueda comprar.</p>
                 ) : null}
                 {variant.isEnabled && !variant.pricing ? (
-                  <p className="text-xs text-warning">No se podrá cotizar hasta definir un precio base.</p>
+                  <p className="text-xs text-warning">No se podrá cotizar hasta definir el costo base.</p>
                 ) : null}
               </li>
             );
@@ -568,10 +553,10 @@ export function AdminProductVariants({
               {editing === "new"
                 ? "La variante nace deshabilitada; podés habilitarla cuando esté lista."
                 : isProviderEditing
-                  ? "Podés ajustar nombre, precios y estado. Costo y stock se sincronizan del proveedor."
+                  ? "Podés ajustar nombre, porcentajes y estado. Costo base y stock se sincronizan del proveedor."
                   : isSingleAutomatic
-                    ? "Variante única automática: ajustá costo, precio y estado."
-                    : "Ajustá costo (USD), precio base y porcentajes, stock y estado."}
+                    ? "Variante única automática: ajustá costo base, porcentajes y estado."
+                    : "Ajustá costo base (USD), porcentajes, stock y estado."}
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -594,20 +579,6 @@ export function AdminProductVariants({
                 </span>
               ) : null}
               {fieldErrors.name ? <span className="text-xs text-danger">Nombre inválido.</span> : null}
-            </label>
-            <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
-              Costo (USD)
-              <input
-                value={draft.costAmount}
-                onChange={(event) => setDraft((prev) => ({ ...prev, costAmount: event.target.value }))}
-                inputMode="decimal"
-                placeholder="Costo en dólares"
-                disabled={pending || isProviderEditing}
-                className={`${ADMIN_INPUT_CLASS} tabular-nums`}
-              />
-              <span className="text-xs font-normal normal-case tracking-normal text-muted">
-                Costo en dólares; el margen se calcula sobre este valor.
-              </span>
             </label>
             {usesStockQuantity ? (
               <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
@@ -659,8 +630,13 @@ export function AdminProductVariants({
             usdToBobRate={usdToBobRate}
             disabled={pending}
             testIdPrefix="admin-pricing"
-            costTiedBaseUsd={costTiedBaseUsd}
           />
+          {hasOlderFixedBase ? (
+            <p className="text-xs leading-relaxed text-warning">
+              Hoy se vende con un precio fijo anterior (USD {editing.pricing?.baseUsd}). Al cambiar un %, los cuatro
+              precios pasan a calcularse sobre el costo base.
+            </p>
+          ) : null}
 
           <div className="flex flex-wrap justify-end gap-2 border-t border-surface pt-4">
             <button type="button" onClick={() => setEditing(null)} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>

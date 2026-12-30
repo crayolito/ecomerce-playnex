@@ -53,6 +53,151 @@ function countUnits(value: string): number {
   return tokens.length;
 }
 
+/** Una fila = una cuenta = una unidad de stock. También la usa el alta de producto inmediato. */
+export function AdminAccountRowsField({
+  rows,
+  onChange,
+  disabled,
+}: {
+  rows: AccountPoolRow[];
+  onChange: (next: AccountPoolRow[]) => void;
+  disabled: boolean;
+}) {
+  const ready = accountPoolReadyCount(rows);
+
+  function updateAccountRow(index: number, patch: Partial<AccountPoolRow>) {
+    onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  }
+
+  function addAccountRow() {
+    onChange([...rows, emptyAccountPoolRow()]);
+  }
+
+  function duplicateAccountRow(index: number) {
+    const source = rows[index];
+    if (!source) return;
+    onChange([...rows.slice(0, index + 1), { ...source }, ...rows.slice(index + 1)]);
+  }
+
+  function removeAccountRow(index: number) {
+    onChange(rows.filter((_, i) => i !== index));
+  }
+
+  return (
+    <section className="space-y-2.5" aria-label="Unidades de cuentas">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-medium uppercase tracking-wide text-muted">Cuentas</span>
+        <span className="text-xs tabular-nums text-muted" role="status" aria-live="polite">
+          {ready} cuenta{ready === 1 ? "" : "s"} lista{ready === 1 ? "" : "s"}
+        </span>
+      </div>
+      {rows.length === 0 ? (
+        <p className="text-xs leading-relaxed text-muted">
+          Todavía no hay cuentas. Agregá al menos una.
+        </p>
+      ) : (
+        <ul className="space-y-2.5">
+          {rows.map((row, index) => (
+            <li key={index} className="space-y-3 rounded-lg border border-surface bg-bg p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium uppercase tracking-wide text-muted">
+                  Cuenta {index + 1}
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => duplicateAccountRow(index)}
+                    disabled={disabled}
+                    className={ADMIN_SECONDARY_CTA_CLASS}
+                  >
+                    Duplicar fila
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeAccountRow(index)}
+                    disabled={disabled}
+                    aria-label={`Quitar cuenta ${index + 1}`}
+                    className={ADMIN_SECONDARY_CTA_CLASS}
+                  >
+                    Quitar
+                  </button>
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+                  Correo
+                  <input
+                    value={row.correo}
+                    onChange={(event) => updateAccountRow(index, { correo: event.target.value })}
+                    autoComplete="off"
+                    disabled={disabled}
+                    className={ADMIN_INPUT_CLASS}
+                  />
+                </label>
+                <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+                  Contraseña
+                  <input
+                    value={row.contrasena}
+                    onChange={(event) => updateAccountRow(index, { contrasena: event.target.value })}
+                    autoComplete="off"
+                    disabled={disabled}
+                    className={ADMIN_INPUT_CLASS}
+                  />
+                </label>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {accountPoolHasPartialRow(rows) ? (
+        <p role="alert" className="text-sm text-danger">
+          {ACCOUNT_POOL_PARTIAL_ROW_MESSAGE}
+        </p>
+      ) : null}
+      <button
+        type="button"
+        onClick={addAccountRow}
+        disabled={disabled}
+        className={ADMIN_SECONDARY_CTA_CLASS}
+      >
+        Agregar cuenta
+      </button>
+    </section>
+  );
+}
+
+/** Una línea = un código = una unidad de stock. */
+export function AdminCodeLinesField({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  disabled: boolean;
+}) {
+  const lines = countCodePoolLines(value);
+  return (
+    <label className="block space-y-1.5">
+      <span className="text-xs font-medium uppercase tracking-wide text-muted">Un código por línea</span>
+      <textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        rows={8}
+        disabled={disabled}
+        placeholder="Un código por línea."
+        autoComplete="off"
+        spellCheck={false}
+        className={`${ADMIN_INPUT_CLASS} resize-y font-mono text-xs`}
+      />
+      <span className="text-xs tabular-nums text-muted" role="status" aria-live="polite">
+        {lines} línea{lines === 1 ? "" : "s"} no vacía{lines === 1 ? "" : "s"} = {lines} código
+        {lines === 1 ? "" : "s"}
+      </span>
+    </label>
+  );
+}
+
 /**
  * Importación real de unidades (AC-INV-3/4): carga el lote según el tipo de entrega
  * manual y muestra el resultado del servidor con rechazos por fila (sin el valor
@@ -115,29 +260,6 @@ export function AdminImportModal({
         ? manualTopupUnits
         : countUnits(text);
   const canSubmit = !pending && selected !== "" && lines > 0 && !(isAccountMode && accountPartial);
-
-  function updateAccountRow(index: number, patch: Partial<AccountPoolRow>) {
-    setAccountRows((current) =>
-      current.map((row, i) => (i === index ? { ...row, ...patch } : row)),
-    );
-  }
-
-  function addAccountRow() {
-    setAccountRows((current) => [...current, emptyAccountPoolRow()]);
-  }
-
-  function duplicateAccountRow(index: number) {
-    setAccountRows((current) => {
-      const source = current[index];
-      if (!source) return current;
-      const copy: AccountPoolRow = { correo: source.correo, contrasena: source.contrasena };
-      return [...current.slice(0, index + 1), copy, ...current.slice(index + 1)];
-    });
-  }
-
-  function removeAccountRow(index: number) {
-    setAccountRows((current) => current.filter((_, i) => i !== index));
-  }
 
   async function handleSubmit() {
     if (!canSubmit) return;
@@ -241,85 +363,9 @@ export function AdminImportModal({
         )}
 
         {isAccountMode ? (
-          <section className="space-y-2.5" aria-label="Unidades de cuentas">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium uppercase tracking-wide text-muted">Cuentas</span>
-              <span className="text-xs tabular-nums text-muted" role="status" aria-live="polite">
-                {accountReady} cuenta{accountReady === 1 ? "" : "s"} lista{accountReady === 1 ? "" : "s"}
-              </span>
-            </div>
-            {accountRows.length === 0 ? (
-              <p className="text-xs leading-relaxed text-muted">
-                Todavía no hay cuentas. Agregá una para importar.
-              </p>
-            ) : (
-              <ul className="space-y-2.5">
-                {accountRows.map((row, index) => (
-                  <li key={index} className="space-y-3 rounded-lg border border-surface bg-bg p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-medium uppercase tracking-wide text-muted">
-                        Cuenta {index + 1}
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => duplicateAccountRow(index)}
-                          disabled={pending}
-                          className={ADMIN_SECONDARY_CTA_CLASS}
-                        >
-                          Duplicar fila
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeAccountRow(index)}
-                          disabled={pending}
-                          aria-label={`Quitar cuenta ${index + 1}`}
-                          className={ADMIN_SECONDARY_CTA_CLASS}
-                        >
-                          Quitar
-                        </button>
-                      </div>
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
-                        Correo
-                        <input
-                          value={row.correo}
-                          onChange={(event) => updateAccountRow(index, { correo: event.target.value })}
-                          autoComplete="off"
-                          disabled={pending}
-                          className={ADMIN_INPUT_CLASS}
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
-                        Contraseña
-                        <input
-                          value={row.contrasena}
-                          onChange={(event) => updateAccountRow(index, { contrasena: event.target.value })}
-                          autoComplete="off"
-                          disabled={pending}
-                          className={ADMIN_INPUT_CLASS}
-                        />
-                      </label>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {accountPartial ? (
-              <p role="alert" className="text-sm text-danger">
-                {ACCOUNT_POOL_PARTIAL_ROW_MESSAGE}
-              </p>
-            ) : null}
-            <button
-              type="button"
-              onClick={addAccountRow}
-              disabled={pending}
-              className={ADMIN_SECONDARY_CTA_CLASS}
-            >
-              Agregar cuenta
-            </button>
-          </section>
+          <AdminAccountRowsField rows={accountRows} onChange={setAccountRows} disabled={pending} />
+        ) : isCodeMode ? (
+          <AdminCodeLinesField value={text} onChange={setText} disabled={pending} />
         ) : isManualTopup ? (
           <label className="block space-y-1.5">
             <span className="text-xs font-medium uppercase tracking-wide text-muted">
@@ -340,30 +386,19 @@ export function AdminImportModal({
         ) : (
           <label className="block space-y-1.5">
             <span className="text-xs font-medium uppercase tracking-wide text-muted">
-              {isCodeMode ? "Un código por línea" : "Datos de las unidades"}
+              Datos de las unidades
             </span>
             <textarea
               value={text}
               onChange={(e) => setText(e.target.value)}
               rows={8}
               disabled={pending}
-              placeholder={
-                isCodeMode
-                  ? "Un código por línea."
-                  : "Una unidad por línea o separadas por coma."
-              }
+              placeholder="Una unidad por línea o separadas por coma."
               className={`${ADMIN_INPUT_CLASS} resize-y font-mono text-xs`}
             />
-            {isCodeMode ? (
-              <span className="text-xs tabular-nums text-muted" role="status" aria-live="polite">
-                {lines} línea{lines === 1 ? "" : "s"} no vacía{lines === 1 ? "" : "s"} = {lines} código
-                {lines === 1 ? "" : "s"}
-              </span>
-            ) : (
-              <span className="text-xs tabular-nums text-muted" role="status" aria-live="polite">
-                {lines} unidad{lines === 1 ? "" : "es"}
-              </span>
-            )}
+            <span className="text-xs tabular-nums text-muted" role="status" aria-live="polite">
+              {lines} unidad{lines === 1 ? "" : "es"}
+            </span>
           </label>
         )}
 
