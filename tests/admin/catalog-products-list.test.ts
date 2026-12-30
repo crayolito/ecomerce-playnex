@@ -284,7 +284,7 @@ test("variantes: precios camelCase, costo y lectura de proveedor", { skip: !avai
     const providerVariantId = randomUUID();
     await c.query(
       `INSERT INTO provider_variants (id, provider, external_price_id, cost)
-       VALUES ($1, 'vemper', $2, '3.0000')`,
+       VALUES ($1, 'centralone', $2, '3.0000')`,
       [providerVariantId, `ext-${randomUUID()}`],
     );
     const providerId = randomUUID();
@@ -367,7 +367,7 @@ test("create/updateVariant persiste stockQuantity en manual_chat", { skip: !avai
 });
 
 test(
-  "updateVariant permits catalog edits for Vemper providers but keeps ZoneMovie input schema empty",
+  "updateVariant permits catalog edits for Central One providers but keeps ZoneMovie input schema empty",
   { skip: !available },
   async () => {
   const pool = await testPool();
@@ -382,7 +382,7 @@ test(
     const zonamovieMirrorId = randomUUID();
     await c.query(
       `INSERT INTO provider_variants (id, provider, external_price_id, cost, stock)
-       VALUES ($1, 'vemper', $2, '3.0000', 10), ($3, 'zonamovie', $4, '2.0000', 5)`,
+       VALUES ($1, 'centralone', $2, '3.0000', 10), ($3, 'zonamovie', $4, '2.0000', 5)`,
       [vemperMirrorId, `vemper-${randomUUID()}`, zonamovieMirrorId, `zm-${randomUUID()}`],
     );
     const vemperVariantId = randomUUID();
@@ -392,7 +392,7 @@ test(
          (id, product_id, name, fulfillment_type, provider_variant_id, price_mode, list_price,
           is_enabled, position, cost_amount, cost_currency)
        VALUES
-         ($1, $3, 'Original Vemper name', 'provider_code', $2, 'commission', 0, true, 1, '3.0000', 'USD'),
+         ($1, $3, 'Original Central One name', 'provider_code', $2, 'commission', 0, true, 1, '3.0000', 'USD'),
          ($4, $3, 'Original ZoneMovie name', 'provider_code', $5, 'commission', 0, true, 2, '2.0000', 'USD')`,
       [vemperVariantId, vemperMirrorId, productId, zonamovieVariantId, zonamovieMirrorId],
     );
@@ -400,7 +400,7 @@ test(
 
     const updated = await commands.updateVariant({
       id: vemperVariantId,
-      name: "Vemper admin name",
+      name: "Central One admin name",
       position: 4,
       isEnabled: false,
       pricing: { baseMode: "derived", markups: roleMarkups("6.00", "4.00") },
@@ -413,8 +413,8 @@ test(
     if (!listed.ok) return;
     const vemper = listed.data.find((row) => row.id === vemperVariantId);
     assert.ok(vemper);
-    assert.equal(vemper.provider, "vemper");
-    assert.equal(vemper.name, "Vemper admin name");
+    assert.equal(vemper.provider, "centralone");
+    assert.equal(vemper.name, "Central One admin name");
     assert.equal(vemper.position, 4);
     assert.equal(vemper.isEnabled, false);
     assert.equal(vemper.pricing?.baseMode, "derived");

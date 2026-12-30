@@ -34,7 +34,9 @@ export type RequiredField = {
   required: boolean;
   placeholder?: string;
   /** Presentación del input; la validación real ocurre en el servidor. */
-  inputType?: "text" | "number" | "email" | "textarea";
+  inputType?: "text" | "number" | "email" | "textarea" | "select";
+  /** Opciones de un campo `select` (`value` es lo que viaja como `input_data`). */
+  options?: { value: string; label: string }[];
 };
 
 export type Product = {

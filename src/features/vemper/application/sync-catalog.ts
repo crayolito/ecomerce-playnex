@@ -1,14 +1,15 @@
 import type { PoolClient } from "pg";
 import type { Queryable } from "../../entrega";
 import type { ZonaMovieClient } from "../ports/zonamovie-client";
-import type { VemperClient } from "../ports/vemper-client";
+import type { CentralOneClient } from "../ports/centralone-client";
+import type { HexzClient } from "../ports/hexz-client";
 import { normalizeCreditsBalance, normalizePlans, asRecord } from "../domain/zonamovie-shape";
 import {
-  normalizeVemperBalance,
-  normalizeVemperCategories,
-  normalizeVemperProductsPage,
-  type NormalizedVemperProduct,
-} from "../domain/vemper-shape";
+  normalizeCentralOneBalance,
+  normalizeCentralOneCatalog,
+} from "../domain/centralone-shape";
+import { normalizeHexzBalance, normalizeHexzCatalog } from "../domain/hexz-shape";
+import type { NormalizedProviderCatalogItem } from "../domain/provider-shape";
 import { creditsToUsd } from "../domain/credit-cost";
 import { isSyncDue } from "../domain/sync-schedule";
 import { buildInputSchemaFromProviderFields } from "../domain/input-schema-from-provider";
@@ -39,7 +40,8 @@ export type SyncDeps = {
   pool: { connect(): Promise<PoolClient> };
   client:
     | Pick<ZonaMovieClient, "plans" | "credits">
-    | Pick<VemperClient, "listProducts" | "getBalance" | "listCategories">;
+    | Pick<CentralOneClient, "getBalance" | "listCatalog">
+    | Pick<HexzClient, "getBalance" | "listCatalog">;
   provider?: string;
   correlationId: string;
   now?: () => Date;
@@ -64,9 +66,9 @@ export type SyncResult = {
   error: string | null;
 };
 
-/** Tope anti-bucle de la paginación de `/products` (50 × 100 = 5000 ítems). */
-const VEMPER_MAX_PAGES = 50;
-const VEMPER_PAGE_SIZE = 100;
+/** Tope de seguridad de paginación de catálogo (S3): 10 páginas × 1000 ítems. */
+const CATALOG_MAX_PAGES = 10;
+const CATALOG_PAGE_SIZE = 1000;
 
 /**
  * Sync del catálogo + saldo por proveedor (Z2 / U3, AC-V2 … AC-V4, AC-V26, AC-V28).
@@ -76,7 +78,7 @@ const VEMPER_PAGE_SIZE = 100;
  * - `AC-SYNC-2`: si no toca (intervalo por proveedor), no se llama al proveedor.
  * - Catálogo caído = sync fallido sin escribir (el espejo queda como estaba).
  * - Saldo caído = sync ok con saldo `null`: desconocido ≠ cero.
- * - La moneda del costo decide la rama: `CREDITS` (ZonaMovie) o `USD` (Vemper).
+ * - La moneda del costo decide la rama: `CREDITS` (ZonaMovie) o `USD` (Central One / Hexz).
  */
 export async function runProviderSync(deps: SyncDeps): Promise<SyncResult> {
   const provider = deps.provider ?? "zonamovie";
@@ -301,7 +303,7 @@ async function runCreditsSync(
   }
 }
 
-/** Rama Vemper: `/balance` + `/products` paginado (§4.1: `page` y `limit` juntos). */
+/** Rama USD (Central One / Hexz): `/balance` + `/catalog` paginado por cursor. */
 async function runUsdSync(
   deps: SyncDeps,
   connection: PoolClient,
@@ -313,78 +315,63 @@ async function runUsdSync(
   syncStartedAt: number,
   monotonicNow: () => number,
 ): Promise<SyncResult> {
-  const client = deps.client as Pick<VemperClient, "listProducts" | "getBalance" | "listCategories">;
+  if (provider !== "centralone" && provider !== "hexz") {
+    return { ...base, status: "failed", error: `proveedor USD no soportado: ${provider}` };
+  }
+  const client = deps.client as Pick<CentralOneClient, "getBalance" | "listCatalog">;
 
   const runId = await startSyncRun(connection, provider, runOptions);
   const startedAt = now();
   try {
-    // 3.3 — lecturas HTTP fuera de TX; el espejo se escribe en una TX corta.
+    // Lecturas HTTP fuera de TX; el espejo se escribe en una TX corta.
     const balanceCall = await client.getBalance();
-    const balance = balanceCall.ok ? normalizeVemperBalance(balanceCall.body).balance : null;
+    const normalizedBalance = balanceCall.ok
+      ? provider === "centralone"
+        ? normalizeCentralOneBalance(balanceCall.body)
+        : normalizeHexzBalance(balanceCall.body)
+      : { balance: null };
+    const balance = normalizedBalance.balance;
     const balanceError = balanceCall.ok ? null : `GET /balance ${balanceCall.kind}`;
 
-    // AC-CAT-1: la taxonomía se espeja; un fallo de /categories no tumba el catálogo.
-    const categoriesCall = await client.listCategories();
-    const categories: ProviderCategoryRow[] = categoriesCall.ok
-      ? normalizeVemperCategories(categoriesCall.body).map((category) => ({
-          provider,
-          externalId: category.externalCategoryId,
-          name: category.name,
-          slug: category.slug,
-          state: category.state,
-          productCount: category.productCount,
-        }))
-      : [];
-    const categoriesError = categoriesCall.ok ? null : `GET /categories ${categoriesCall.kind}`;
-
-    const fetched = await fetchAllVemperProducts(client);
-    if (fetched.pagesVisited < (fetched.totalPagesSeen ?? 1)) {
-      throw new SyncFailure("GET /products paginación incompleta", "transient");
-    }
+    const items = await fetchAllProviderCatalog(client, provider);
+    const categories = categoriesFromItems(provider, items);
 
     const candidates: ValidationCandidate[] = [];
     let skippedPrices = 0;
-    for (const product of fetched.products) {
-      for (const price of product.prices) {
-        if (price.cost === null) {
-          skippedPrices += 1;
-          continue;
-        }
-        const draft: ValidationCandidate["draft"] = {
-          externalPriceId: price.externalPriceId,
-          externalProductId: product.externalProductId,
-          externalTitle: product.title,
-          externalName: price.name,
-          cost: String(price.cost),
-          // §4.3: `stock: null` = ilimitado; `0` = sin stock (se marca inactivo).
-          stock: price.stock,
-          isActive: price.stock === null || price.stock > 0,
-          additionalFields: product.additionalFieldsRequired,
-          raw: {
-            product: product.raw,
-            price: { id: price.externalPriceId, name: price.name, price: price.cost, stock: price.stock },
-          },
-          costSourceAmount: String(price.cost),
-          costSourceCurrency: "USD",
-          categoryExternalIds: product.categoryExternalIds,
-        };
-        candidates.push({
-          draft,
-          base: {
-            externalPriceId: price.externalPriceId,
-            externalProductId: product.externalProductId,
-            title: product.title,
-            cost: String(price.cost),
-            sourceCurrency: "USD",
-            // `normalizeImage` ya convierte `http://` a https; si no hay, es null.
-            imageUrl: product.imageUrl,
-            additionalFields: product.additionalFieldsRequired,
-            inputSchema: buildInputSchemaFromProviderFields(product.additionalFieldsRequired),
-            isTrial: false,
-            duration: { days: null, hours: null, months: null },
-          },
-        });
+    for (const item of items) {
+      if (item.cost === null) {
+        skippedPrices += 1;
+        continue;
       }
+      const draft: ValidationCandidate["draft"] = {
+        externalPriceId: item.externalPriceId,
+        externalProductId: item.externalProductId,
+        externalTitle: item.title,
+        externalName: item.externalName,
+        cost: item.cost,
+        stock: item.stock,
+        isActive: item.isActive,
+        additionalFields: item.additionalFields,
+        raw: item.raw,
+        costSourceAmount: item.cost,
+        costSourceCurrency: "USD",
+        categoryExternalIds: item.categoryExternalIds,
+      };
+      candidates.push({
+        draft,
+        base: {
+          externalPriceId: item.externalPriceId,
+          externalProductId: item.externalProductId,
+          title: item.title,
+          cost: item.cost,
+          sourceCurrency: "USD",
+          imageUrl: item.imageUrl,
+          additionalFields: item.additionalFields,
+          inputSchema: buildInputSchemaFromProviderFields(item.additionalFields),
+          isTrial: false,
+          duration: { days: null, hours: null, months: null },
+        },
+      });
     }
 
     const upserts = applyValidation(provider, candidates);
@@ -399,7 +386,7 @@ async function runUsdSync(
       runId,
       itemsSeen: upserts.length + skippedPrices,
       finishedAt: now(),
-      error: balanceError ?? categoriesError,
+      error: balanceError,
       correlationId: deps.correlationId,
     });
 
@@ -422,12 +409,35 @@ async function runUsdSync(
       propagated: outcome.propagated,
       skippedPlans: skippedPrices,
       balance,
-      error: balanceError ?? categoriesError,
+      error: balanceError,
     };
   } catch (error) {
     await failSyncRun(connection, runId, error, now());
     throw error;
   }
+}
+
+/** Categorías derivadas del catálogo (`category` Central One; `section` Hexz). */
+function categoriesFromItems(
+  provider: string,
+  items: NormalizedProviderCatalogItem[],
+): ProviderCategoryRow[] {
+  const counts = new Map<string, { name: string | null; count: number }>();
+  for (const item of items) {
+    for (const id of item.categoryExternalIds) {
+      const entry = counts.get(id) ?? { name: item.categoryName, count: 0 };
+      entry.count += 1;
+      counts.set(id, entry);
+    }
+  }
+  return Array.from(counts.entries()).map(([externalId, entry]) => ({
+    provider,
+    externalId,
+    name: entry.name,
+    slug: null,
+    state: true,
+    productCount: entry.count,
+  }));
 }
 
 type MirrorCommitInput = {
@@ -563,24 +573,25 @@ async function writeBalanceWithAlert(
   }
 }
 
-/** Todas las páginas de `/products` (§4.1). Una página fallida aborta el sync. */
-async function fetchAllVemperProducts(
-  client: Pick<VemperClient, "listProducts">,
-): Promise<{ products: NormalizedVemperProduct[]; pagesVisited: number; totalPagesSeen: number | null }> {
-  const products: NormalizedVemperProduct[] = [];
-  let totalPages: number | null = null;
-  let visited = 0;
-  for (let page = 1; page <= VEMPER_MAX_PAGES; page += 1) {
-    const call = await client.listProducts({ page, limit: VEMPER_PAGE_SIZE });
-    if (!call.ok) throw new SyncFailure(`GET /products ${call.kind}`, call.kind);
-    const normalized = normalizeVemperProductsPage(call.body);
-    products.push(...normalized.products);
-    visited = page;
-    if (page === 1) totalPages = normalized.totalPages ?? 1;
-    if (totalPages !== null && page >= totalPages) break;
-    if (normalized.products.length === 0) break;
+/** Todas las páginas de `/catalog` por cursor (máx. 10). Una página fallida aborta. */
+async function fetchAllProviderCatalog(
+  client: Pick<CentralOneClient, "listCatalog">,
+  provider: string,
+): Promise<NormalizedProviderCatalogItem[]> {
+  const items: NormalizedProviderCatalogItem[] = [];
+  let cursor: string | null = null;
+  for (let page = 1; page <= CATALOG_MAX_PAGES; page += 1) {
+    const call = await client.listCatalog({ limit: CATALOG_PAGE_SIZE, cursor });
+    if (!call.ok) throw new SyncFailure(`GET /catalog ${call.kind}`, call.kind);
+    const normalized =
+      provider === "centralone"
+        ? normalizeCentralOneCatalog(call.body)
+        : normalizeHexzCatalog(call.body);
+    items.push(...normalized.items);
+    if (!normalized.nextCursor) break;
+    cursor = normalized.nextCursor;
   }
-  return { products, pagesVisited: visited, totalPagesSeen: totalPages };
+  return items;
 }
 
 /** Lee un duration_* de `additional_fields` como número o `null` (nunca inventa). */

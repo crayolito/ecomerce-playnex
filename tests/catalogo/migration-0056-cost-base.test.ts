@@ -44,7 +44,7 @@ async function seed(c: PoolClient, opts: Seed): Promise<string> {
 async function seedProviderVariant(c: PoolClient): Promise<string> {
   const variant = await c.query<{ id: string }>(
     `INSERT INTO provider_variants (provider, external_price_id, cost, currency)
-     VALUES ('vemper', $1, 5, 'USD') RETURNING id`,
+     VALUES ('centralone', $1, 5, 'USD') RETURNING id`,
     [`p56-${randomUUID()}`],
   );
   return variant.rows[0].id;

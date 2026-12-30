@@ -86,7 +86,7 @@ test("contrato 0018: una fila sin body_sha256 viola el NOT NULL (23502)", { skip
       () =>
         client.query(
           `INSERT INTO webhook_events (source, event_id)
-           VALUES ('vemper', $1)`,
+           VALUES ('centralone', $1)`,
           [`u9-${randomUUID()}`],
         ),
       (err: unknown) => errorCode(err) === "23502",

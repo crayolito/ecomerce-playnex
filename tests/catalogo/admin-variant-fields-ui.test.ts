@@ -101,7 +101,7 @@ test("payload de variante: costo base, recargos, stock opcional y sin campos leg
 
 test("proveedor: el costo sincronizado se muestra y nunca se envía", () => {
   const markups = { boliviaClient: "10", boliviaReseller: "0", foreignClient: "0", foreignReseller: "0" };
-  const provider = { isProvider: true, provider: "vemper", costAmount: "4.0000", costCurrency: "USD" as const };
+  const provider = { isProvider: true, provider: "centralone", costAmount: "4.0000", costCurrency: "USD" as const };
   const tied = variantDraftFromRow(variantRow({ ...provider, pricing: { baseMode: "derived", baseUsd: "4.00", markups } }));
   // An older fixed base is not the cost: the form shows the synced one.
   const fixed = variantDraftFromRow(variantRow({ ...provider, pricing: { baseMode: "manual", baseUsd: "15.00", markups } }));

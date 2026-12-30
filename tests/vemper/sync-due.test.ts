@@ -14,10 +14,11 @@ import {
   resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
 import { runProviderSync } from "../../src/features/vemper/application/sync-catalog.ts";
-import type { VemperClient } from "../../src/features/vemper/ports/vemper-client.ts";
+import type { CentralOneClient } from "../../src/features/vemper/ports/centralone-client.ts";
 import type { ProviderCall } from "../../src/features/vemper/domain/error-classification.ts";
 
 const hasDb = isHappyPathAvailable();
+const PROVIDER = "centralone";
 let sharedPool: Pool | null = null;
 
 async function db(): Promise<Pool> {
@@ -36,12 +37,11 @@ after(async () => {
 
 const ok = (body: unknown): ProviderCall<unknown> => ({ ok: true, status: 200, body });
 
-function newProvider(): string {
-  return `vdue_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
-}
-
 /** Cliente que cuenta llamadas: si el due-check corta, no hay ninguna. */
-function countingClient(): { client: Pick<VemperClient, "listProducts" | "getBalance" | "listCategories">; calls: () => number } {
+function countingClient(): {
+  client: Pick<CentralOneClient, "listCatalog" | "getBalance">;
+  calls: () => number;
+} {
   let calls = 0;
   const count = () => {
     calls += 1;
@@ -54,23 +54,32 @@ function countingClient(): { client: Pick<VemperClient, "listProducts" | "getBal
         count();
         return ok({ balance: 1 });
       },
-      listCategories: async () => {
+      listCatalog: async () => {
         count();
-        return ok([]);
-      },
-      listProducts: async () => {
-        count();
-        return ok({ products: [], pagination: { total: 0, page: 1, limit: 100, totalPages: 1 } });
+        return ok({ items: [] });
       },
     },
   };
 }
 
-async function seedAccount(c: Pool, provider: string, options: { enabled?: boolean; interval?: number } = {}): Promise<void> {
+async function cleanup(c: Pool, provider: string): Promise<void> {
+  await c.query(`DELETE FROM provider_sync_runs WHERE provider = $1`, [provider]);
+  await c.query(`DELETE FROM provider_variants WHERE provider = $1`, [provider]);
+  await c.query(`DELETE FROM provider_categories WHERE provider = $1`, [provider]).catch(() => undefined);
+  await c.query(`DELETE FROM provider_accounts WHERE provider = $1`, [provider]);
+}
+
+async function seedAccount(
+  c: Pool,
+  provider: string,
+  options: { enabled?: boolean; interval?: number } = {},
+): Promise<void> {
   await c.query(
     `INSERT INTO provider_accounts
        (provider, display_name, enabled, cost_currency, sync_interval_minutes)
-     VALUES ($1, $1, $2, 'USD', $3)`,
+     VALUES ($1, $1, $2, 'USD', $3)
+     ON CONFLICT (provider) DO UPDATE
+       SET enabled = EXCLUDED.enabled, sync_interval_minutes = EXCLUDED.sync_interval_minutes`,
     [provider, options.enabled ?? true, options.interval ?? 30],
   );
 }
@@ -83,16 +92,11 @@ async function seedOkRun(c: Pool, provider: string, finishedAt: Date): Promise<v
   );
 }
 
-async function cleanup(c: Pool, provider: string): Promise<void> {
-  await c.query(`DELETE FROM provider_sync_runs WHERE provider = $1`, [provider]);
-  await c.query(`DELETE FROM provider_variants WHERE provider = $1`, [provider]);
-  await c.query(`DELETE FROM provider_accounts WHERE provider = $1`, [provider]);
-}
-
 test("AC-SYNC-2: a los 29 min no hay request; a los 30 sí", { skip: !hasDb }, async () => {
-  const provider = newProvider();
+  const provider = PROVIDER;
   const c = await db();
   try {
+    await cleanup(c, provider);
     await seedAccount(c, provider, { interval: 30 });
     const lastOk = new Date("2026-12-12T10:00:00.000Z");
     await seedOkRun(c, provider, lastOk);
@@ -125,9 +129,10 @@ test("AC-SYNC-2: a los 29 min no hay request; a los 30 sí", { skip: !hasDb }, a
 });
 
 test("AC-SYNC-2: intervalo 8 h no dispara a los 7 h 59", { skip: !hasDb }, async () => {
-  const provider = newProvider();
+  const provider = PROVIDER;
   const c = await db();
   try {
+    await cleanup(c, provider);
     await seedAccount(c, provider, { interval: 480 });
     const lastOk = new Date("2026-12-12T10:00:00.000Z");
     await seedOkRun(c, provider, lastOk);
@@ -159,17 +164,29 @@ test("AC-SYNC-2: intervalo 8 h no dispara a los 7 h 59", { skip: !hasDb }, async
 });
 
 test("AC-SYNC-4: un sync fallido no actualiza last_ok", { skip: !hasDb }, async () => {
-  const provider = newProvider();
+  const provider = PROVIDER;
   const c = await db();
   try {
+    await cleanup(c, provider);
     await seedAccount(c, provider, { interval: 30 });
     const lastOk = new Date("2026-12-12T10:00:00.000Z");
     await seedOkRun(c, provider, lastOk);
 
-    const failing: Pick<VemperClient, "listProducts" | "getBalance" | "listCategories"> = {
-      getBalance: async () => ({ ok: false, kind: "transient", status: 500, detail: null, retryAfterMs: null }),
-      listCategories: async () => ok([]),
-      listProducts: async () => ({ ok: false, kind: "transient", status: 500, detail: null, retryAfterMs: null }),
+    const failing: Pick<CentralOneClient, "listCatalog" | "getBalance"> = {
+      getBalance: async () => ({
+        ok: false,
+        kind: "transient",
+        status: 500,
+        detail: null,
+        retryAfterMs: null,
+      }),
+      listCatalog: async () => ({
+        ok: false,
+        kind: "transient",
+        status: 500,
+        detail: null,
+        retryAfterMs: null,
+      }),
     };
     const failed = await runProviderSync({
       pool: c,
@@ -181,7 +198,7 @@ test("AC-SYNC-4: un sync fallido no actualiza last_ok", { skip: !hasDb }, async 
     assert.equal(failed.status, "failed");
 
     const runs = await c.query<{ status: string; finished_at: string | null }>(
-      `SELECT status, finished_at FROM provider_sync_runs WHERE provider = $1 ORDER BY started_at`,
+      `SELECT status, finished_at FROM provider_sync_runs WHERE provider = $1 ORDER BY started_at, id`,
       [provider],
     );
     assert.deepEqual(
@@ -200,9 +217,10 @@ test("AC-SYNC-4: un sync fallido no actualiza last_ok", { skip: !hasDb }, async 
 });
 
 test("AC-SYNC-3: proveedor deshabilitado no llama al proveedor", { skip: !hasDb }, async () => {
-  const provider = newProvider();
+  const provider = PROVIDER;
   const c = await db();
   try {
+    await cleanup(c, provider);
     await seedAccount(c, provider, { enabled: false });
     const fake = countingClient();
     const result = await runProviderSync({
@@ -213,6 +231,26 @@ test("AC-SYNC-3: proveedor deshabilitado no llama al proveedor", { skip: !hasDb 
     });
     assert.equal(result.status, "skipped");
     assert.equal(result.reason, "disabled");
+    assert.equal(fake.calls(), 0);
+  } finally {
+    await cleanup(c, provider);
+  }
+});
+
+test("S6: proveedor USD desconocido falla de forma controlada (no se despacha por moneda)", { skip: !hasDb }, async () => {
+  const provider = `usd_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
+  const c = await db();
+  try {
+    await cleanup(c, provider);
+    await seedAccount(c, provider, { interval: 30 });
+    const fake = countingClient();
+    const result = await runProviderSync({
+      pool: c,
+      client: fake.client,
+      provider,
+      correlationId: "test-due-unknown",
+    });
+    assert.equal(result.status, "failed");
     assert.equal(fake.calls(), 0);
   } finally {
     await cleanup(c, provider);

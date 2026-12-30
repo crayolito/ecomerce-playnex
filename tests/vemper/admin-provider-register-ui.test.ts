@@ -143,8 +143,8 @@ test("draft: proveedor CREDITS válido arma payload con tasa e intervalo", () =>
 test("draft: USD omite la tasa; ventana vacía ⇒ null", () => {
   const draft = {
     ...emptyProviderDraft(),
-    provider: "vemper",
-    displayName: "Vemper",
+    provider: "centralone",
+    displayName: "Central One",
     costCurrency: "USD",
     idempotencyWindowSeconds: "",
   };

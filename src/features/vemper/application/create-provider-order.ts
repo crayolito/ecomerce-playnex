@@ -27,8 +27,20 @@ import { hasRecentProviderAudit, insertProviderAudit } from "../data/audit";
 import { scanForLine } from "./reconcile-line";
 import type { ReconcileScanner } from "./reconcile-scan-cache";
 import type { WorkClient, ZonaMovieWorkMethods } from "../ports/work-client";
-import { buildVemperCreateOrderPayload, vemperDeliveryContent } from "../domain/vemper-fulfillment";
-import { normalizeVemperOrder } from "../domain/vemper-shape";
+import type { ProviderWorkMethods } from "../ports/provider-types";
+import { normalizeDecimal4 } from "../domain/provider-shape";
+import { extractCentralOneCodes, normalizeCentralOneOrder } from "../domain/centralone-shape";
+import { extractHexzCodes, normalizeHexzOrder } from "../domain/hexz-shape";
+import {
+  actionRequiredReasonFor,
+  buildProviderDeliveryContent,
+  isOrderDelivered,
+  orderExpectsCodes,
+  pickOrderLine,
+  stableFailureCode,
+  terminalFailureCodeFor,
+} from "../domain/provider-order-decision";
+import { completeProviderDelivery, failProviderDelivery } from "../../entrega";
 
 /**
  * Ejecuta el intent de Entrega (Z3): reclamo atómico, saldo, ventana de
@@ -104,31 +116,11 @@ export async function createProviderOrder(
     return defer(deps, intent, LOW_BALANCE, nowMs);
   }
 
-  // Rama por proveedor del DATO (INV-16): Vemper crea pedidos idempotentes por
-  // `order_id`; ZonaMovie crea líneas y usa ventana de idempotencia. El
-  // proveedor lo fija el intent, no el caller.
-  if (deps.client.kind === "vemper") {
-    // Vemper no tiene scan público (NV-1 abierto): sin ventana documentada,
-    // el re-intento con el mismo order_id ES la reconciliación (§5).
-    const payload = buildVemperCreateOrderPayload({
-      orderId: intent.idempotencyKey,
-      externalPriceId: intent.externalPriceId ?? "",
-      quantity: intent.quantity,
-      inputData: intent.inputData,
-    });
-    if (!payload.products[0].price_id) {
-      return fail(deps, intent, "precio externo inválido en el vínculo");
-    }
-    const call = await deps.client.client.createOrder({
-      orderId: payload.order_id,
-      products: payload.products.map((p) => ({
-        priceId: p.price_id,
-        quantity: p.quantity,
-        additionalFields: (p.additional_fields ?? undefined) as Record<string, string> | undefined,
-      })),
-      correlationId: deps.correlationId,
-    });
-    return handleVemperCreate(deps, intent, call, nowMs);
+  // Rama por proveedor del DATO (INV-16): Central One / Hexz crean órdenes
+  // idempotentes por `Idempotency-Key`; ZonaMovie crea líneas y usa ventana de
+  // idempotencia. El proveedor lo fija el intent, no el caller.
+  if (deps.client.kind === "centralone" || deps.client.kind === "hexz") {
+    return createProviderApiOrder(deps.client.kind, deps.client.client, deps, intent, nowMs);
   }
   const planId = parsePlanId(intent.externalPriceId);
   if (planId === null) {
@@ -164,109 +156,267 @@ export async function createProviderOrder(
 }
 
 /**
- * Resultado de `POST /orders` de Vemper (U5): 201 trae `data.order` con `id`
- * (uuid interno) + `external_order_id` (= nuestro order_id) y estado inicial.
- * `normalizeVemperOrder` es laxo (§6): el cuerpo puede venir plano o anidado.
- * `business` (400) = rechazo con datos adicionales inválidos o saldo insuficiente
- * del proveedor: terminal para ESTE intent, se audita; el comprador no pierde.
+ * Creación de orden en Central One / Hexz (S4): `Idempotency-Key` = intent,
+ * `expected_unit_price` / `max_unit_price` = costo del espejo. Un 409
+ * `price_changed` NO se acepta solo: ítem fallido, pedido con atención y motivo
+ * estable. Timeout/5xx/429 ⇒ `unknown` y el siguiente intento reusa la misma
+ * Idempotency-Key (reconciliación sin duplicar).
  */
-async function handleVemperCreate(
+async function createProviderApiOrder(
+  kind: "centralone" | "hexz",
+  client: ProviderWorkMethods,
   deps: CreateProviderOrderDeps,
   intent: ProviderIntent,
-  call: ProviderCall<unknown>,
   nowMs: number,
 ): Promise<CreateProviderOrderResult> {
   const base = { providerOrderId: intent.id, externalLineId: null };
+  const externalPriceId = intent.externalPriceId;
+  if (!externalPriceId) {
+    return failProviderApi(deps, intent, "precio externo inválido en el vínculo", null);
+  }
+  const expectedUnitPrice = normalizeDecimal4(intent.externalCost);
+  if (!expectedUnitPrice || Number(expectedUnitPrice) <= 0) {
+    return failProviderApi(deps, intent, "precio externo inválido en el vínculo", null);
+  }
+
+  const call = await client.createOrder({
+    idempotencyKey: intent.idempotencyKey,
+    items: [
+      {
+        catalogItemId: externalPriceId,
+        quantity: intent.quantity,
+        targetPayload: intent.inputData,
+        expectedUnitPrice,
+      },
+    ],
+    note: `playnex:${intent.orderItemId}`,
+    correlationId: deps.correlationId,
+  });
+
   if (!call.ok) {
-    if (call.kind === "business" || call.kind === "config") {
+    if (call.kind === "business") {
+      const detail = (call.detail ?? "").toLowerCase();
+      let code = stableFailureCode(call.detail, call.status);
+      if (call.status === 409 && detail.includes("price_changed")) code = "price_changed";
+      const failed = await failProviderApi(deps, intent, code, null);
       await saveIntent(deps.db, intent.id, {
-        status: "failed",
-        lastError:
-          call.kind === "config"
-            ? "configuración del proveedor inválida (401/403)"
-            : "creación rechazada por el proveedor (business)",
+        responsePayload: {
+          status: call.status,
+          reason: code,
+          edge: "create",
+        },
         correlationId: deps.correlationId,
       });
-      await insertProviderAudit(deps.db, {
-        action: "provider.fulfillment.failed",
-        entityType: "provider_order",
-        entityId: intent.id,
-        after: { kind: call.kind, status: call.status },
-        correlationId: deps.correlationId,
-      });
-      return { ...base, outcome: "failed", reason: call.kind };
+      return failed;
     }
-    // timeout/5xx/429: no sabemos si la orden se creó; el proveedor garantiza
-    // idempotencia por order_id ⇒ el reintento ES seguro (no duplica).
+    if (call.kind === "config") {
+      return failProviderConfig(deps, intent);
+    }
     return markUnknown(deps, intent, `POST /orders ${call.kind}`, nowMs);
   }
 
-  const order = normalizeVemperOrder(call.body);
-  if (!order || !order.id) {
+  const order =
+    kind === "centralone"
+      ? normalizeCentralOneOrder(call.body)
+      : normalizeHexzOrder(call.body);
+  if (!order.id && !order.referenceCode) {
     return markUnknown(deps, intent, "POST /orders respuesta ambigua", nowMs);
   }
-  if (order.status === "failed") {
-    await saveIntent(deps.db, intent.id, {
-      status: "failed",
-      externalOrderId: order.id,
-      lastError: "orden rechazada por el proveedor (failed)",
-      responsePayload: { external_order_id: order.id, status: order.status },
-      correlationId: deps.correlationId,
-    });
-    return { ...base, outcome: "failed", reason: "provider_failed" };
-  }
-  if (order.status !== "completed") {
-    // pending/processing: se sondea con GET /orders/:id (tick o webhook).
-    await saveIntent(deps.db, intent.id, {
-      status: "unknown",
-      externalOrderId: order.id,
-      lastError: null,
-      retryCount: intent.retryCount,
-      correlationId: deps.correlationId,
-    });
-    return { ...base, outcome: "unknown", reason: `order_${order.status ?? "pending"}` };
-  }
-  // completed en línea (raro en 201, posible en recargas): entrega directa si
-  // trae gift cards; si no, el sondeo hará la entrega.
-  const content = vemperDeliveryContent(order, null);
-  if (!content) {
-    await saveIntent(deps.db, intent.id, {
-      status: "unknown",
-      externalOrderId: order.id,
-      lastError: null,
-      retryCount: intent.retryCount,
-      correlationId: deps.correlationId,
-    });
-    return { ...base, outcome: "unknown", reason: "completed_without_content" };
-  }
-  await saveIntent(deps.db, intent.id, {
-    status: "completed",
-    externalOrderId: order.id,
-    lastError: null,
-    costTotalUsd: intent.externalCost,
-    responsePayload: { external_order_id: order.id, status: order.status },
-    correlationId: deps.correlationId,
-  });
-  await completeVemperDelivery(deps, intent, order.id, content);
-  return { outcome: "created", reason: "created", providerOrderId: intent.id, externalLineId: order.id };
-}
+  const externalId = order.id ?? order.referenceCode ?? null;
+  const line = pickOrderLine(order, intent);
 
-/** Entrega cifrada de Vemper delegada en Entrega (idempotente). */
-async function completeVemperDelivery(
-  deps: CreateProviderOrderDeps,
-  intent: ProviderIntent,
-  externalOrderId: string,
-  content: { kind: string; code: string | null; pin: string | null; serialNumber: string | null; redeem: string | null },
-): Promise<void> {
-  const { completeProviderDelivery } = await import("../../entrega");
+  const required = actionRequiredReasonFor(order);
+  if (required) {
+    await markRequiresActionCreate(deps, intent, required, externalId);
+    return { ...base, outcome: "failed", reason: required, externalLineId: externalId };
+  }
+
+  const failureCode = terminalFailureCodeFor(order, line);
+  if (failureCode) {
+    const failed = await failProviderApi(deps, intent, failureCode, externalId);
+    await saveIntent(deps.db, intent.id, {
+      responsePayload: { external_order_id: externalId, status: order.status, reason: failureCode },
+      correlationId: deps.correlationId,
+    });
+    return { ...failed, externalLineId: externalId };
+  }
+
+  if (!isOrderDelivered(order, line)) {
+    await saveIntent(deps.db, intent.id, {
+      status: "unknown",
+      externalOrderId: externalId,
+      lastError: null,
+      retryCount: intent.retryCount,
+      nextRetryAt: new Date(nowMs),
+      responsePayload: { external_order_id: externalId, status: order.status },
+      correlationId: deps.correlationId,
+    });
+    return {
+      ...base,
+      outcome: "unknown",
+      reason: `order_${order.status ?? "pending"}`,
+      externalLineId: externalId,
+    };
+  }
+
+  let codes: string[] = [...(line?.codes ?? []), ...order.codes];
+  if (orderExpectsCodes(order, line)) {
+    if (typeof client.getOrderCodes === "function" && externalId) {
+      const codesCall = await client.getOrderCodes(externalId);
+      if (!codesCall.ok) {
+        if (
+          codesCall.kind === "transient" ||
+          codesCall.kind === "timeout" ||
+          codesCall.kind === "rate_limited"
+        ) {
+          await saveIntent(deps.db, intent.id, {
+            status: "unknown",
+            externalOrderId: externalId,
+            lastError: `GET /orders/{id}/codes ${codesCall.kind}`,
+            retryCount: intent.retryCount,
+            nextRetryAt: new Date(nowMs),
+            correlationId: deps.correlationId,
+          });
+          return { ...base, outcome: "unknown", reason: "codes_pending", externalLineId: externalId };
+        }
+        await markRequiresActionCreate(deps, intent, "codes_unavailable", externalId);
+        return {
+          ...base,
+          outcome: "failed",
+          reason: "codes_unavailable",
+          externalLineId: externalId,
+        };
+      }
+      const extracted =
+        kind === "centralone"
+          ? extractCentralOneCodes(codesCall.body)
+          : extractHexzCodes(codesCall.body);
+      if (extracted.length > 0) codes = extracted;
+    }
+    codes = Array.from(new Set(codes));
+    if (codes.length === 0) {
+      await saveIntent(deps.db, intent.id, {
+        status: "unknown",
+        externalOrderId: externalId,
+        lastError: "orden completed sin códigos todavía",
+        retryCount: intent.retryCount,
+        nextRetryAt: new Date(nowMs),
+        correlationId: deps.correlationId,
+      });
+      return { ...base, outcome: "unknown", reason: "no_codes", externalLineId: externalId };
+    }
+  }
+
+  const content = buildProviderDeliveryContent(codes);
   await withTx(deps.db, (c) =>
     completeProviderDelivery(c, {
       providerOrderId: intent.id,
       content,
-      externalOrderId,
+      externalOrderId: externalId,
       costTotalUsd: intent.externalCost,
     }),
   );
+  await saveIntent(deps.db, intent.id, {
+    externalOrderId: externalId,
+    lastError: null,
+    responsePayload: { external_order_id: externalId, status: order.status },
+    correlationId: deps.correlationId,
+  });
+  return {
+    outcome: "created",
+    reason: "created",
+    providerOrderId: intent.id,
+    externalLineId: externalId,
+  };
+}
+
+async function failProviderApi(
+  deps: CreateProviderOrderDeps,
+  intent: ProviderIntent,
+  reason: string,
+  externalOrderId: string | null,
+): Promise<CreateProviderOrderResult> {
+  await withTx(deps.db, async (c) => {
+    await failProviderDelivery(c, {
+      providerOrderId: intent.id,
+      reason,
+      externalOrderId,
+      status: "failed",
+    });
+    await saveIntent(c, intent.id, {
+      status: "failed",
+      externalOrderId,
+      lastError: reason,
+      nextRetryAt: null,
+      correlationId: deps.correlationId,
+    });
+    await insertProviderAudit(c, {
+      action: "provider.fulfillment.failed",
+      entityType: "provider_order",
+      entityId: intent.id,
+      after: { reason, provider: intent.provider },
+      correlationId: deps.correlationId,
+    });
+  });
+  return { outcome: "failed", reason, providerOrderId: intent.id, externalLineId: externalOrderId };
+}
+
+async function failProviderConfig(
+  deps: CreateProviderOrderDeps,
+  intent: ProviderIntent,
+): Promise<CreateProviderOrderResult> {
+  await withTx(deps.db, async (c) => {
+    await failProviderDelivery(c, {
+      providerOrderId: intent.id,
+      reason: "config",
+      externalOrderId: null,
+      status: "failed",
+    });
+    await saveIntent(c, intent.id, {
+      status: "failed",
+      lastError: "configuración del proveedor inválida (401/403)",
+      nextRetryAt: null,
+      correlationId: deps.correlationId,
+    });
+    await insertProviderAudit(c, {
+      action: "provider.fulfillment.failed",
+      entityType: "provider_order",
+      entityId: intent.id,
+      after: { kind: "config", provider: intent.provider },
+      correlationId: deps.correlationId,
+    });
+  });
+  return { outcome: "failed", reason: "config", providerOrderId: intent.id, externalLineId: null };
+}
+
+async function markRequiresActionCreate(
+  deps: CreateProviderOrderDeps,
+  intent: ProviderIntent,
+  reason: string,
+  externalOrderId: string | null,
+): Promise<void> {
+  await withTx(deps.db, async (c) => {
+    await failProviderDelivery(c, {
+      providerOrderId: intent.id,
+      reason,
+      externalOrderId,
+      status: "requires_action",
+    });
+    await saveIntent(c, intent.id, {
+      externalOrderId,
+      lastError: reason,
+      nextRetryAt: null,
+      correlationId: deps.correlationId,
+      responsePayload: { external_order_id: externalOrderId, reason },
+    });
+    await insertProviderAudit(c, {
+      action: "provider.order.requires_action",
+      entityType: "provider_order",
+      entityId: intent.id,
+      after: { reason, provider: intent.provider },
+      correlationId: deps.correlationId,
+    });
+  });
 }
 
 async function withTx<T>(db: Queryable, fn: (c: Queryable) => Promise<T>): Promise<T> {

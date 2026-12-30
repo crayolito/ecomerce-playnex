@@ -396,14 +396,14 @@ test("T3 provider image cover selection lists only product-owned images and pres
     const sourceImage = await h.c.query<{ id: string }>(
       `INSERT INTO provider_product_images
          (provider, external_product_id, image_key, source_url, image_hash, image_public_id)
-       VALUES ('vemper', $1, 'square', $2, $3, $4)
+       VALUES ('centralone', $1, 'square', $2, $3, $4)
        RETURNING id`,
       [`external-${uniq()}`, sourceUrl, randomUUID().replaceAll("-", "").repeat(2), `provider/${randomUUID()}`],
     );
     const otherSourceImage = await h.c.query<{ id: string }>(
       `INSERT INTO provider_product_images
          (provider, external_product_id, image_key, source_url, image_hash, image_public_id)
-       VALUES ('vemper', $1, 'square', $2, $3, $4)
+       VALUES ('centralone', $1, 'square', $2, $3, $4)
        RETURNING id`,
       [`external-${uniq()}`, sourceUrl, randomUUID().replaceAll("-", "").repeat(2), `provider/${randomUUID()}`],
     );
@@ -692,7 +692,7 @@ test("A3: editar campos de catálogo en una variante de proveedor; inexistente s
   await withAdmin(t, async (h) => {
     const productId = await seedProduct(h);
     const provider = await h.c.query<{ id: string }>(
-      `INSERT INTO provider_variants (provider, external_price_id, cost) VALUES ('vemper', $1, 5) RETURNING id`,
+      `INSERT INTO provider_variants (provider, external_price_id, cost) VALUES ('centralone', $1, 5) RETURNING id`,
       [`ext-${uniq()}`],
     );
     const variant = await h.c.query<{ id: string }>(
@@ -1005,7 +1005,7 @@ test("AC-PRECIOS-1: en variante de proveedor se editan datos de catálogo y se p
   await withAdmin(t, async (h) => {
     const productId = await seedProduct(h);
     const provider = await h.c.query<{ id: string }>(
-      `INSERT INTO provider_variants (provider, external_price_id, cost) VALUES ('vemper', $1, 5) RETURNING id`,
+      `INSERT INTO provider_variants (provider, external_price_id, cost) VALUES ('centralone', $1, 5) RETURNING id`,
       [`ext-${uniq()}`],
     );
     const variant = await h.c.query<{ id: string }>(
@@ -1064,18 +1064,18 @@ test("AC-PRECIOS-1: en variante de proveedor se editan datos de catálogo y se p
   });
 });
 
-test("provider variant inputSchema: Vemper persists it; ZonaMovie rejects it and keeps it empty", async (t) => {
+test("provider variant inputSchema: Central One persists it; ZonaMovie rejects it and keeps it empty", async (t) => {
   await withAdmin(t, async (h) => {
     const productId = await seedProduct(h);
     const vemperProvider = await h.c.query<{ id: string }>(
-      `INSERT INTO provider_variants (provider, external_price_id, cost) VALUES ('vemper', $1, 5) RETURNING id`,
-      [`ext-vemper-${uniq()}`],
+      `INSERT INTO provider_variants (provider, external_price_id, cost) VALUES ('centralone', $1, 5) RETURNING id`,
+      [`ext-centralone-${uniq()}`],
     );
     const vemperVariant = await h.c.query<{ id: string }>(
       `INSERT INTO product_variants
          (product_id, name, fulfillment_type, provider_variant_id, price_mode, list_price, cost_amount, cost_currency)
        VALUES ($1, $2, 'provider_code', $3, 'commission', 1, 5, 'USD') RETURNING id`,
-      [productId, `Vemper ${uniq()}`, vemperProvider.rows[0].id],
+      [productId, `Central One ${uniq()}`, vemperProvider.rows[0].id],
     );
     okData(
       await h.commands.updateVariant({

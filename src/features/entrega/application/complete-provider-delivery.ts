@@ -27,7 +27,7 @@ export type CompleteProviderOutcome =
   | { kind: "noop"; deliveryId: string | null };
 
 /**
- * TX-ProviderResult (design §6.4): idempotente. Vemper la invoca al `completed`.
+ * TX-ProviderResult (design §6.4): idempotente. El proveedor la invoca al `completed`.
  * La llamada externa ya ocurrió fuera de esta TX.
  */
 export async function completeProviderDelivery(

@@ -349,14 +349,14 @@ test("E-3: visible=false cuando la vista oculta y true cuando publica", { skip: 
 });
 
 /** S1: alta de proveedor desde el admin, fail-closed, auditada y con rol. */
-test("S1: admin registra proveedor USD/Vemper con audit; customer no puede", { skip: !hasDb }, async () => {
+test("S1: admin registra proveedor USD/Central One con audit; customer no puede", { skip: !hasDb }, async () => {
   await seedActors();
   const provider = `vem_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
   const c = await pool();
   try {
     const denied = await registerProvider(await deps({ userId: customerId, role: "customer" }), {
       provider,
-      displayName: "Vemper",
+      displayName: "Central One",
       costCurrency: "USD",
     });
     assert.equal(denied.ok, false);
@@ -364,7 +364,7 @@ test("S1: admin registra proveedor USD/Vemper con audit; customer no puede", { s
 
     const created = await registerProvider(await deps({ userId: adminId, role: "admin" }), {
       provider,
-      displayName: "Vemper",
+      displayName: "Central One",
       costCurrency: "USD",
       hasWebhooks: false,
       idempotencyWindowSeconds: 600,
@@ -389,7 +389,7 @@ test("S1: admin registra proveedor USD/Vemper con audit; customer no puede", { s
        FROM provider_accounts WHERE provider = $1`,
       [provider],
     );
-    assert.equal(row.rows[0].display_name, "Vemper");
+    assert.equal(row.rows[0].display_name, "Central One");
     assert.equal(row.rows[0].enabled, false);
     assert.equal(row.rows[0].cost_currency, "USD");
     assert.equal(row.rows[0].balance_amount, null);

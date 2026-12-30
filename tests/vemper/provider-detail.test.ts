@@ -178,7 +178,7 @@ test("lectura: proveedor real con catálogo y filtros; inexistente ⇒ 404 de ne
 });
 
 test("lectura: sesión no admin ⇒ FORBIDDEN (authz en servidor)", { skip: !hasDb }, async () => {
-  const result = await getProviderDetail(await adminDeps("customer"), "vemper", normalizeProviderFilters({}));
+  const result = await getProviderDetail(await adminDeps("customer"), "centralone", normalizeProviderFilters({}));
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(result.error.code, "FORBIDDEN");
 });

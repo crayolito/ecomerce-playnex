@@ -14,8 +14,8 @@ const MARGIN_FIELDS = MARKUP_KEYS.map((key) => ({ key, label: MARKUP_LABELS[key]
 
 /**
  * AC-LINK-1..3 — vincular / desvincular plan ↔ variante con la action existente
- * (sin lógica duplicada). Vemper aparece deshabilitado con la explicación real:
- * sus recargas piden datos por producto y ese mapeo no está verificado.
+ * (sin lógica duplicada). Los proveedores con datos por producto aparecen
+ * deshabilitados con la explicación real: ese mapeo no está verificado.
  */
 export function ProviderLinkPanel({
   view,
@@ -85,7 +85,7 @@ export function ProviderLinkPanel({
         <h2 className="text-lg font-semibold text-text">Vinculación de planes</h2>
         <p className="text-sm text-muted">
           {account.displayName} no admite vinculación desde acá: sus recargas piden datos por producto y ese
-          mapeo todavía no está verificado. Para Vemper, importá los ítems y administrá la entrega por producto.
+          mapeo todavía no está verificado. Importá los ítems y administrá la entrega por producto.
         </p>
         <button type="button" className={ADMIN_CTA_CLASS} disabled aria-describedby="link-disabled-reason">
           Vincular plan

@@ -140,7 +140,25 @@ export function RequiredFieldsForm({
               </p>
             ) : null}
 
-            {inputType === "textarea" ? (
+            {inputType === "select" ? (
+              <select
+                id={inputId}
+                name={field.id}
+                value={value}
+                aria-invalid={showError || undefined}
+                aria-describedby={describedBy || undefined}
+                onChange={(event) => onChange(field.id, event.target.value)}
+                onBlur={() => onBlur(field.id)}
+                className={["min-h-11", sharedClassName].join(" ")}
+              >
+                {!field.required ? <option value="">Seleccioná una opción</option> : null}
+                {(field.options ?? []).map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            ) : inputType === "textarea" ? (
               <textarea
                 id={inputId}
                 name={field.id}

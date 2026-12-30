@@ -3,7 +3,7 @@ import type { Queryable } from "./db";
 export type LockedProviderOrder = {
   id: string;
   orderItemId: string;
-  status: "pending" | "processing" | "completed" | "failed" | "unknown";
+  status: "pending" | "processing" | "completed" | "failed" | "unknown" | "requires_action";
   idempotencyKey: string;
 };
 
@@ -67,6 +67,8 @@ export async function markProviderOrderCompleted(
      SET status = 'completed',
          external_order_id = COALESCE($2, external_order_id),
          cost_total_usd = COALESCE($3::numeric, cost_total_usd),
+         last_error = NULL,
+         next_retry_at = NULL,
          updated_at = now()
      WHERE id = $1`,
     [providerOrderId, input.externalOrderId, input.costTotalUsd],
@@ -80,8 +82,29 @@ export async function markProviderOrderFailed(
 ): Promise<void> {
   await db.query(
     `UPDATE provider_orders
-     SET status = 'failed', last_error = $2, updated_at = now()
+     SET status = 'failed', last_error = $2, next_retry_at = NULL, updated_at = now()
      WHERE id = $1`,
     [providerOrderId, message],
+  );
+}
+
+export async function markProviderOrderAttention(
+  db: Queryable,
+  providerOrderId: string,
+  input: {
+    status: "failed" | "requires_action";
+    lastError: string;
+    externalOrderId?: string | null;
+  },
+): Promise<void> {
+  await db.query(
+    `UPDATE provider_orders
+     SET status = $2,
+         last_error = $3,
+         external_order_id = COALESCE($4, external_order_id),
+         next_retry_at = NULL,
+         updated_at = now()
+     WHERE id = $1`,
+    [providerOrderId, input.status, input.lastError, input.externalOrderId ?? null],
   );
 }

@@ -30,7 +30,8 @@ const STATUS_OPTIONS: { value: OrderStatus; label: string }[] = [
 ];
 
 const PROVIDER_OPTIONS = [
-  { value: "vemper", label: "Vemper" },
+  { value: "centralone", label: "Central One" },
+  { value: "hexz", label: "Hexz Recargas" },
   { value: "zonamovie", label: "Zonamovie" },
 ] as const;
 

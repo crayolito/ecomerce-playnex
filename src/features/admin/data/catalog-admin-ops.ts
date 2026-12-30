@@ -841,7 +841,7 @@ function toProductRowDTO(row: ProductListRow): ProductRowDTO {
   const buyerFieldsMode: BuyerFieldsMode =
     manualType === "manual_topup"
       ? "manual_topup"
-      : manualType === null && provider === "vemper"
+      : manualType === null && (provider === "centralone" || provider === "hexz")
         ? "provider"
         : "none";
   const productImageSrc = row.coverPublicId
@@ -1152,7 +1152,11 @@ export async function updateVariant(c: PoolClient, input: VariantUpdate): Promis
   // El proveedor sigue siendo dueño del costo, moneda y stock; el catálogo administra lo visible.
   if (isProvider) {
     if (input.stockQuantity !== undefined) throw new BusinessError(VARIANT_POLICY_VIOLATION);
-    if (current.provider !== "vemper" && inputSchema?.length) {
+    if (
+      current.provider !== "centralone" &&
+      current.provider !== "hexz" &&
+      inputSchema?.length
+    ) {
       throw new BusinessError(VARIANT_POLICY_VIOLATION);
     }
   }

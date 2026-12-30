@@ -58,7 +58,7 @@ async function seedVariant(c: PoolClient, type: FulfillmentType): Promise<string
     const providerVariantId = randomUUID();
     await c.query(
       `INSERT INTO provider_variants (id, provider, external_price_id, cost, is_active)
-       VALUES ($1, 'vemper', $2, 1, true)`,
+       VALUES ($1, 'centralone', $2, 1, true)`,
       [providerVariantId, `ext-${providerVariantId}`],
     );
     await c.query(
@@ -214,7 +214,7 @@ test("completeProviderDelivery: automático listo una sola vez", { skip: !hasDb 
     await c.query(
       `INSERT INTO provider_orders
          (id, order_item_id, provider, attempt_no, idempotency_key, status)
-       VALUES ($1, $2, 'vemper', 1, $3, 'processing')`,
+       VALUES ($1, $2, 'centralone', 1, $3, 'processing')`,
       [providerOrderId, itemId, `${itemId}-1`],
     );
 

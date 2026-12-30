@@ -196,11 +196,11 @@ test("7.2 + 7.6: el agotamiento falla el encargo y dedupa la alerta (6 corridas 
     const { retryPendingOrders } = await import(
       "../../src/features/vemper/application/retry-pending-orders.ts"
     );
-    const { vemperWork } = await import("../../src/features/vemper/ports/work-client.ts");
+    const { hexzWork } = await import("../../src/features/vemper/ports/work-client.ts");
     const batch = await retryPendingOrders({
       db: p,
       pool: p,
-      client: vemperWork({
+      client: hexzWork({
         async createOrder() {
           return timeout();
         },

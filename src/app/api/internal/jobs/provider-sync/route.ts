@@ -44,7 +44,7 @@ export async function POST(req: Request): Promise<Response> {
     const result = await runProviderSync({
       pool: db,
       // Default sin cuenta: cliente neutro (ZonaMovie). Con cuenta: la moneda de
-      // costo elige el adapter (Vemper/USD vs ZonaMovie/CREDITS).
+      // costo elige el adapter (Central One o Hexz/USD vs ZonaMovie/CREDITS).
       client: account
         ? providerSyncClientForPool(account, correlationId, db)
         : providerSyncClientForPool({ costCurrency: "CREDITS" }, correlationId, db),

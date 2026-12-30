@@ -324,7 +324,7 @@ export const variantReorderSchema = z.strictObject({
 });
 
 /**
- * Política de variantes (A3): lo de proveedor/comisión es de la superficie Vemper. Se revisa sobre el
+ * Política de variantes (A3): lo de proveedor/comisión es de la superficie de proveedores. Se revisa sobre el
  * input CRUDO para devolver VARIANT_POLICY_VIOLATION (y no un genérico "campo desconocido").
  */
 export function assertVariantPolicy(raw: unknown): void {

@@ -114,6 +114,11 @@ function toRequiredFields(raw: unknown, allowNumber: boolean): RequiredField[] |
     required: field.required,
     inputType: field.type,
     ...(field.placeholder ? { placeholder: field.placeholder } : {}),
+    ...(field.options
+      ? {
+          options: field.options.map((option) => ({ value: option.value, label: option.label })),
+        }
+      : {}),
   }));
 }
 

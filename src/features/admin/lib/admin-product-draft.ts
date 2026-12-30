@@ -1,4 +1,7 @@
-import type { InputSchemaFieldV1 } from "../../product-detail/lib/input-schema";
+import type {
+  InputSchemaFieldOptionV1,
+  InputSchemaFieldV1,
+} from "../../product-detail/lib/input-schema";
 import type { ProductRowDTO, VariantRowDTO } from "../data/catalog-admin-ops";
 import { bobEquivalentFromUsd } from "../../../lib/currency/bob-equivalent";
 import {
@@ -16,19 +19,27 @@ import {
  * autoridad de validación (`inputSchemaV1`); esto solo prepara y pre-valida la UI.
  */
 
-/** Espejo de `INPUT_SCHEMA_MAX_FIELDS` (product-detail/input-schema) para no traer zod al cliente. */
+/** Espejo de `INPUT_SCHEMA_MAX_FIELDS` / `INPUT_SCHEMA_MAX_OPTIONS` (product-detail/input-schema) para no traer zod al cliente. */
 export const VARIANT_INPUT_FIELDS_MAX = 10;
+export const VARIANT_INPUT_OPTIONS_MAX = 100;
+const OPTION_VALUE_MAX = 120;
+const OPTION_LABEL_MAX = 120;
 
 /** Mismo patrón que `input_schema` v1 en servidor. */
 const FIELD_KEY_RE = /^[a-z][a-z0-9_-]{0,39}$/;
 
 export type InputFieldType = InputSchemaFieldV1["type"];
+/** Par valor/etiqueta de un campo `select`; `value` es lo que viaja en `input_data`. */
+export type InputFieldOptionDraft = { value: string; label: string };
+
 export type InputFieldDraft = {
   key: string;
   label: string;
   required: boolean;
   type: InputFieldType;
   placeholder: string;
+  /** Solo aplica cuando `type === "select"`; el payload lo incluye únicamente en ese caso. */
+  options?: InputFieldOptionDraft[];
 };
 
 export type InputSchemaFieldInput = {
@@ -37,6 +48,7 @@ export type InputSchemaFieldInput = {
   required: boolean;
   type: InputFieldType;
   placeholder?: string;
+  options?: InputSchemaFieldOptionV1[];
 };
 
 export const PRICING_FIELDS: { key: MarkupKey; label: string }[] = MARKUP_KEYS.map((key) => ({
@@ -49,6 +61,7 @@ export const INPUT_FIELD_TYPES: ReadonlyArray<{ value: InputFieldType; label: st
   { value: "number", label: "Número" },
   { value: "email", label: "Email" },
   { value: "textarea", label: "Texto largo" },
+  { value: "select", label: "Selección" },
 ];
 
 export function inputFieldTypeLabel(type: InputFieldType): string {
@@ -135,6 +148,7 @@ export function inputFieldDraftOf(field: InputSchemaFieldV1): InputFieldDraft {
     required: field.required,
     type: field.type,
     placeholder: field.placeholder ?? "",
+    options: field.options?.map((option) => ({ value: option.value, label: option.label })) ?? [],
   };
 }
 
@@ -177,6 +191,33 @@ export function inputSchemaClientError(fields: InputFieldDraft[]): string | null
     }
     if (label.length > 80) return "La etiqueta admite hasta 80 caracteres.";
     if (field.placeholder.trim().length > 120) return "El placeholder admite hasta 120 caracteres.";
+    const options = field.options ?? [];
+    if (field.type === "select") {
+      if (options.length === 0) return "Un campo de selección necesita al menos una opción.";
+      if (options.length > VARIANT_INPUT_OPTIONS_MAX) {
+        return `Cada campo de selección admite hasta ${VARIANT_INPUT_OPTIONS_MAX} opciones.`;
+      }
+      const optionValues = new Set<string>();
+      for (const option of options) {
+        const optionValue = option.value.trim();
+        const optionLabel = option.label.trim();
+        if (optionValue === "" || optionLabel === "") {
+          return "Completá valor y etiqueta de cada opción.";
+        }
+        if (optionValue.length > OPTION_VALUE_MAX) {
+          return `El valor de una opción admite hasta ${OPTION_VALUE_MAX} caracteres.`;
+        }
+        if (optionLabel.length > OPTION_LABEL_MAX) {
+          return `La etiqueta de una opción admite hasta ${OPTION_LABEL_MAX} caracteres.`;
+        }
+        if (optionValues.has(optionValue)) {
+          return "Los valores de las opciones no pueden repetirse.";
+        }
+        optionValues.add(optionValue);
+      }
+    } else if (options.some((option) => option.value.trim() !== "" || option.label.trim() !== "")) {
+      return "Las opciones solo aplican a campos de selección.";
+    }
     if (keys.has(key)) return "Las claves de los campos no pueden repetirse.";
     keys.add(key);
   }
@@ -192,6 +233,14 @@ export function normalizedInputSchema(fields: InputFieldDraft[]): InputSchemaFie
       required: field.required,
       type: field.type,
       ...(placeholder === "" ? {} : { placeholder }),
+      ...(field.type === "select"
+        ? {
+            options: (field.options ?? []).map((option) => ({
+              value: option.value.trim(),
+              label: option.label.trim(),
+            })),
+          }
+        : {}),
     };
   });
 }

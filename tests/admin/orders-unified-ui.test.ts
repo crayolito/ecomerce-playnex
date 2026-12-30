@@ -16,7 +16,7 @@ test("S1/S4: parsea filtros válidos de la URL y descarta valores inválidos o a
     currency: "USD",
     buyerType: "guest",
     origin: "admin",
-    provider: "vemper",
+    provider: "centralone",
     productId,
     needsAttention: "1",
     junk: "x",
@@ -28,7 +28,7 @@ test("S1/S4: parsea filtros válidos de la URL y descarta valores inválidos o a
     currency: "USD",
     buyerType: "guest",
     origin: "admin",
-    provider: "vemper",
+    provider: "centralone",
     productId,
     needsAttention: true,
   });

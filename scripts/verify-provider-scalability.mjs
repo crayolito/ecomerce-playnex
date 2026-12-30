@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Verificación de escalabilidad (encargo C6): EXPLAIN de las queries calientes
- * con datos inflados en `playnex_vemper_test`. Los índices de 0015 deben
+ * con datos inflados en la BD de test. Los índices de 0015 deben
  * aparecer en los planes: claim del tick (provider, next_retry_at),
  * espejo admin keyset (provider, missing_since NULLS FIRST, …) y cola del
  * webhook (source, received_at) WHERE processed_at IS NULL.
@@ -22,7 +22,7 @@ const client = new Client({ connectionString: resolveTestDatabaseUrl() });
 await client.connect();
 
 const N = 200_000; // filas infladas por corrida
-const PROVIDER = "vemper";
+const PROVIDER = "centralone";
 
 // Tabla de inflado efímera en el esquema público (la prueba conecta sin TX);
 // se elimina en finally.

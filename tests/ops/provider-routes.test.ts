@@ -72,12 +72,17 @@ test("AC-OPS45: ?provider= ausente ⇒ default; válido ⇒ explícito; formato 
     provider: "zonamovie",
     explicit: false,
   });
-  assert.deepEqual(readProviderParam("http://x/api?provider=vemper"), {
+  assert.deepEqual(readProviderParam("http://x/api?provider=centralone"), {
     ok: true,
-    provider: "vemper",
+    provider: "centralone",
     explicit: true,
   });
-  for (const bad of ["", "Vemper", "a", "-x", "con espacio", "ñandu"]) {
+  assert.deepEqual(readProviderParam("http://x/api?provider=hexz"), {
+    ok: true,
+    provider: "hexz",
+    explicit: true,
+  });
+  for (const bad of ["", "CentralOne", "a", "-x", "con espacio", "ñandu"]) {
     assert.deepEqual(readProviderParam(`http://x/api?provider=${encodeURIComponent(bad)}`), {
       ok: false,
     }, bad);
@@ -146,19 +151,23 @@ test("AC-OPS45: default sin cuenta ⇒ 200 { data: SyncResult } con provider zon
   assert.equal(body.data.reason, "not_configured");
 });
 
-test("S2/S5: cuenta USD/Vemper sin VEMPER_* ⇒ 200 failed controlado (no 500)", { skip: !hasDb }, async () => {
+test("S2/S5: cuenta Central One sin CENTRALONE_* ⇒ 200 failed controlado (no 500)", { skip: !hasDb }, async () => {
   assert.ok(pool);
-  const provider = `vem_ops_${Date.now().toString(36).slice(-8)}`;
-  // Sin credenciales Vemper en el entorno: el cliente despachado por USD falla
-  // cerrado con `config` y el sync termina `failed` sin lanzar 500.
-  const savedPrefix = process.env.CRON_SECRET;
-  delete process.env.VEMPER_API_KEY;
-  delete process.env.VEMPER_SECRET_KEY;
-  delete process.env.VEMPER_API_BASE_URL;
+  const provider = "centralone";
+  // Sin credenciales del proveedor en el entorno: el cliente despachado por
+  // `provider` falla cerrado con `config` y el sync termina `failed` sin 500.
+  const saved = {
+    CENTRALONE_API_KEY: process.env.CENTRALONE_API_KEY,
+    CENTRALONE_API_BASE_URL: process.env.CENTRALONE_API_BASE_URL,
+  };
+  delete process.env.CENTRALONE_API_KEY;
+  delete process.env.CENTRALONE_API_BASE_URL;
+  await pool.query(`DELETE FROM provider_sync_runs WHERE provider = $1`, [provider]);
+  await pool.query(`DELETE FROM provider_accounts WHERE provider = $1`, [provider]);
   await pool.query(
     `INSERT INTO provider_accounts
        (provider, display_name, enabled, cost_currency, has_webhooks)
-     VALUES ($1, 'Vemper Ops', true, 'USD', false)`,
+     VALUES ($1, 'Central One Ops', true, 'USD', false)`,
     [provider],
   );
   try {
@@ -173,6 +182,9 @@ test("S2/S5: cuenta USD/Vemper sin VEMPER_* ⇒ 200 failed controlado (no 500)",
   } finally {
     await pool.query(`DELETE FROM provider_sync_runs WHERE provider = $1`, [provider]);
     await pool.query(`DELETE FROM provider_accounts WHERE provider = $1`, [provider]);
-    if (savedPrefix !== undefined) process.env.CRON_SECRET = savedPrefix;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });

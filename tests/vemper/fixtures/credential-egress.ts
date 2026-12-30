@@ -1,8 +1,8 @@
 /**
- * Helpers compartidos de los tests de egreso de credenciales del webhook
- * (`secretos-en-reposo`). Vive fuera de `*.test.ts` para que el contrato de
- * persistencia y la sección de seguridad usen la MISMA semilla, el MISMO
- * keyring efímero y el MISMO barrido: dos copias medirían cosas distintas.
+ * Helpers compartidos de los tests de egreso de credenciales de proveedores
+ * (`secretos-en-reposo`, adaptado a Central One / Hexz). Vive fuera de
+ * `*.test.ts` para que el contrato de persistencia y la sección de seguridad
+ * usen la MISMA semilla y el MISMO keyring efímero.
  *
  * El keyring se genera en el proceso y se setea/restaura en
  * `PLAYNEX_DATA_KEYRING`; nunca se lee `.env` (regla dura).
@@ -17,7 +17,7 @@ import {
   resolveTestDatabaseUrl,
 } from "../../../scripts/pg-test-harness.mjs";
 
-export const VEMPER = "vemper";
+export const PROVIDER = "hexz";
 
 /** Keyring efímero: misma forma que `PLAYNEX_DATA_KEYRING` (v1 + kid + 32 bytes). */
 export const KEYRING = Buffer.concat([Buffer.from([1]), Buffer.from([1]), randomBytes(32)]).toString("base64");
@@ -71,7 +71,7 @@ export type SeededIntent = {
   providerOrderId: string;
 };
 
-/** Semilla mínima de un intent de proveedor Vemper listo para webhook `completed`. */
+/** Semilla mínima de un intent de proveedor listo para webhook o sondeo. */
 export async function seedIntent(c: PoolClient, externalOrderId: string): Promise<SeededIntent> {
   const productId = randomUUID();
   await c.query(`INSERT INTO products (id, title, slug, status) VALUES ($1, 'P', $2, 'active')`, [
@@ -82,7 +82,7 @@ export async function seedIntent(c: PoolClient, externalOrderId: string): Promis
   await c.query(
     `INSERT INTO provider_variants (id, provider, external_price_id, cost, is_active)
      VALUES ($1, $2, $3, 0.1, true)`,
-    [providerVariantId, VEMPER, `price-${providerVariantId}`],
+    [providerVariantId, PROVIDER, `price-${providerVariantId}`],
   );
   const variantId = randomUUID();
   await c.query(
@@ -111,17 +111,9 @@ export async function seedIntent(c: PoolClient, externalOrderId: string): Promis
     `INSERT INTO provider_orders
        (id, order_item_id, provider, status, idempotency_key, external_order_id, retry_count)
      VALUES ($1, $2, $3, 'unknown', $4, $5, 1)`,
-    [providerOrderId, orderItemId, VEMPER, `${orderItemId}-1`, externalOrderId],
+    [providerOrderId, orderItemId, PROVIDER, `${orderItemId}-1`, externalOrderId],
   );
   return { productId, providerVariantId, variantId, orderId, orderItemId, providerOrderId };
-}
-
-export function completedBody(externalOrderId: string, code: string, pin: string): string {
-  return JSON.stringify({
-    order_id: externalOrderId,
-    status: "completed",
-    gift_cards: [{ code, pin, value: "10.00", currency: "USD" }],
-  });
 }
 
 /**
@@ -163,7 +155,7 @@ export async function withConsoleSpy<T>(fn: () => Promise<T>): Promise<{ out: T;
 
 /** Borra lo sembrado por un test con datos COMMITEADOS (la concurrencia no usa TX de test). */
 export async function cleanupSeed(pool: Pool, seed: SeededIntent, eventId: string): Promise<void> {
-  await pool.query(`DELETE FROM webhook_events WHERE source = $1 AND event_id = $2`, [VEMPER, eventId]);
+  await pool.query(`DELETE FROM webhook_events WHERE source = $1 AND event_id = $2`, [PROVIDER, eventId]);
   await pool.query(`DELETE FROM deliveries WHERE order_item_id = $1`, [seed.orderItemId]);
   await pool.query(`DELETE FROM provider_orders WHERE id = $1`, [seed.providerOrderId]);
   await pool.query(`DELETE FROM order_items WHERE id = $1`, [seed.orderItemId]);

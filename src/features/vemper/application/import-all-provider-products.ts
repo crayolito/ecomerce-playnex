@@ -263,7 +263,7 @@ async function resolveLocalCategory(
   return created;
 }
 
-/** Input schema por proveedor: Vemper desde las keys reales; ZonaMovie vacío (AC-VAL-4). */
+/** Input schema por proveedor: Central One/Hexz desde las keys reales; ZonaMovie vacío (AC-VAL-4). */
 function inputSchemaFor(item: BulkImportMirrorItem): unknown {
   if (item.provider === "zonamovie") return [];
   const parsed = parseInputSchema(buildInputSchemaFromProviderFields(item.additionalFields));

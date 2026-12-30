@@ -925,25 +925,25 @@ test("S4: account_pool/code_pool rechazan campos no vacíos y productos legacy s
   });
 });
 
-test("S4: DTO expone provider de la primera variante viva y buyerFieldsMode provider solo para vemper", async (t) => {
+test("S4: DTO expone provider de la primera variante viva y buyerFieldsMode provider para Central One y Hexz", async (t) => {
   await withAdmin(t, async (h) => {
     const product = await seedProduct(h);
     const vemperProvider = await h.c.query<{ id: string }>(
-      `INSERT INTO provider_variants (provider, external_price_id, cost) VALUES ('vemper', $1, 5) RETURNING id`,
-      [`vemper-${uniq()}`],
+      `INSERT INTO provider_variants (provider, external_price_id, cost) VALUES ('centralone', $1, 5) RETURNING id`,
+      [`centralone-${uniq()}`],
     );
     await h.c.query(
       `INSERT INTO product_variants
          (product_id, name, fulfillment_type, provider_variant_id, price_mode, list_price, position, cost_amount, cost_currency)
        VALUES ($1, $2, 'provider_code', $3, 'commission', 0, 0, 5, 'USD')`,
-      [product.id, `Vemper ${uniq()}`, vemperProvider.rows[0].id],
+      [product.id, `Central One ${uniq()}`, vemperProvider.rows[0].id],
     );
-    const withVemper = okData(await h.commands.getProduct({ id: product.id })) as {
+    const withCentralOne = okData(await h.commands.getProduct({ id: product.id })) as {
       provider: string | null;
       buyerFieldsMode: string;
     };
-    assert.equal(withVemper.provider, "vemper");
-    assert.equal(withVemper.buyerFieldsMode, "provider");
+    assert.equal(withCentralOne.provider, "centralone");
+    assert.equal(withCentralOne.buyerFieldsMode, "provider");
 
     const zoneProduct = await seedProduct(h);
     const zoneProvider = await h.c.query<{ id: string }>(

@@ -285,7 +285,8 @@ test("no se afectan ticks, webhooks, API admin, admin-preview ni páginas públi
   for (const path of [
     "/api/cron/pagos-tick",
     "/api/internal/jobs/email-tick",
-    "/api/webhooks/vemper",
+    "/api/webhooks/centralone",
+    "/api/webhooks/hexz",
     "/api/webhooks/binance-pay",
     "/api/admin/payment-config/qr/preview",
     "/login",

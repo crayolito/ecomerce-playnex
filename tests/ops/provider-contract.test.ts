@@ -22,7 +22,7 @@ import { __endPoolForTests } from "../../src/lib/db/pool.ts";
 
 process.env.PLAYNEX_DB_HARNESS = "1";
 
-const PROVIDER = "ops_contract";
+const PROVIDER = "hexz";
 const hasDb = isHappyPathAvailable();
 
 let pool: Pool | null = null;
@@ -50,6 +50,8 @@ before(async () => {
   process.env.CRON_SECRET = "contract-secret";
   delete process.env.ZONAMOVIE_API_KEY;
   delete process.env.ZONAMOVIE_API_BASE_URL;
+  delete process.env.HEXZ_API_KEY;
+  delete process.env.HEXZ_API_BASE_URL;
   pool = await openHarnessPool(url);
   await pool.query(`DELETE FROM provider_accounts WHERE provider = $1`, [PROVIDER]);
   await pool.query(
@@ -106,6 +108,8 @@ test("AC-OPS41: reserved vacío en el registro", () => {
 test("AC-OPS8: sync sin cuenta ⇒ { data: SyncResult } con las llaves del registro", { skip: !hasDb }, async () => {
   delete process.env.ZONAMOVIE_API_KEY;
   delete process.env.ZONAMOVIE_API_BASE_URL;
+  delete process.env.HEXZ_API_KEY;
+  delete process.env.HEXZ_API_BASE_URL;
   const res = await syncPost(request("/api/internal/jobs/provider-sync"));
   assert.equal(res.status, 200);
   const body = await res.json();
@@ -118,6 +122,8 @@ test("AC-OPS8: sync sin cuenta ⇒ { data: SyncResult } con las llaves del regis
 test("AC-OPS8: sync con cuenta y proveedor caído ⇒ { data: { status: 'failed' } }", { skip: !hasDb }, async () => {
   delete process.env.ZONAMOVIE_API_KEY;
   delete process.env.ZONAMOVIE_API_BASE_URL;
+  delete process.env.HEXZ_API_KEY;
+  delete process.env.HEXZ_API_BASE_URL;
   const res = await syncPost(request("/api/internal/jobs/provider-sync", `?provider=${PROVIDER}`));
   assert.equal(res.status, 200);
   const body = await res.json();

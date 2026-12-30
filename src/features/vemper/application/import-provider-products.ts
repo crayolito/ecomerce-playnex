@@ -38,7 +38,7 @@ export const providerImportSchema = z.strictObject({
   provider: providerId,
   /** Categoría local: obligatoria al importar (AC-CAT-3). */
   categoryId: z.string().uuid(),
-  /** IDs únicos del proveedor (`price_id` de Vemper / plan `id` de ZonaMovie). */
+  /** IDs únicos del proveedor (ítem comprable de Central One/Hexz / plan `id` de ZonaMovie). */
   externalPriceIds: z.array(z.string().trim().min(1).max(120)).min(1).max(200),
 });
 
@@ -161,7 +161,7 @@ function skipReasonFor(row: ImportableMirrorVariant): string | null {
   return null;
 }
 
-/** Input schema por proveedor: Vemper desde las keys reales; ZonaMovie vacío (AC-VAL-4). */
+/** Input schema por proveedor: Central One/Hexz desde las keys reales; ZonaMovie vacío (AC-VAL-4). */
 function inputSchemaFor(row: ImportableMirrorVariant): unknown {
   if (row.provider === "zonamovie") return [];
   const parsed = parseInputSchema(buildInputSchemaFromProviderFields(row.additionalFields));

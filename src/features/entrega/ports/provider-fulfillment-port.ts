@@ -1,5 +1,5 @@
 /**
- * Contrato canónico de provisión (dueño: Entrega; implementación: Vemper/ZonaMovie).
+ * Contrato canónico de provisión (dueño: Entrega; implementación: Central One/Hexz/ZonaMovie).
  * Entrega NO ejecuta `fulfill` en su tick: inserta el intent `provider_orders`.
  *
  * Enmienda A-1/A-3 de `specs/entrega-chat` (Proveedores v2): el puerto es POR
@@ -10,7 +10,7 @@
 export type ProviderFulfillmentRequest = {
   orderItemId: string;
   orderId: string;
-  /** A-1: `vemper` | `zonamovie` | …; sale de `provider_variants.provider`, nunca de un literal. */
+  /** A-1: `centralone` | `hexz` | `zonamovie` | …; sale de `provider_variants.provider`, nunca de un literal. */
   provider: string;
   providerVariantId: string;
   externalPriceId: string;

@@ -1239,7 +1239,7 @@ async function seedMixedItem(
     const providerVariantId = randomUUID();
     await c.query(`INSERT INTO products (id, title, slug, status) VALUES ($1, 'Prov', $2, 'active')`, [productId, slug]);
     await c.query(
-      `INSERT INTO provider_variants (id, provider, external_price_id, cost, is_active) VALUES ($1, 'vemper', $2, 1, true)`,
+      `INSERT INTO provider_variants (id, provider, external_price_id, cost, is_active) VALUES ($1, 'centralone', $2, 1, true)`,
       [providerVariantId, `ext-${providerVariantId}`],
     );
     await c.query(

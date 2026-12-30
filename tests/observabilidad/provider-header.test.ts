@@ -1,17 +1,20 @@
 /**
  * AC-OBS-06 (D9) — cabecera `x-correlation-id` saliente hacia los proveedores de
- * negocio (Vemper, ZonaMovie, Binance Pay); se omite si no hay correlación y no
- * altera cabeceras secretas ni la firma de Binance. Fetch fake, sin red.
+ * negocio (Central One, Hexz, ZonaMovie, Binance Pay); se omite si no hay
+ * correlación y no altera cabeceras secretas ni la firma de Binance. Fetch
+ * fake, sin red.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createVemperClient } from "../../src/features/vemper/adapters/vemper/http-vemper-client.ts";
+import { createCentralOneClient } from "../../src/features/vemper/adapters/centralone/http-centralone-client.ts";
+import { createHexzClient } from "../../src/features/vemper/adapters/hexz/http-hexz-client.ts";
 import { createZonaMovieClient } from "../../src/features/vemper/adapters/zonamovie/http-zonamovie-client.ts";
 import { createBinancePayClient } from "../../src/features/payments/lib/binance-client.ts";
 import { binancePaySign } from "../../src/features/payments/lib/binance-hmac.ts";
 import type { BinancePayConfig } from "../../src/features/payments/lib/binance-config.ts";
 
 const CORRELATION_ID = "abcdef01-2345-4789-abcd-ef0123456789";
+const HEXZ_API_KEY = `hxd_test_hexzkey_${"a".repeat(43)}`;
 
 type Recorded = { url: string; init: RequestInit };
 
@@ -40,15 +43,13 @@ function headersOf(call: Recorded): Record<string, string> {
   return call.init.headers as Record<string, string>;
 }
 
-test("AC-OBS-06: Vemper envía x-correlation-id del contexto y conserva sus secretos", async () => {
-  const { fetchImpl, calls } = scriptedFetch([json(200, { data: { balance: 1 } })]);
-  const client = createVemperClient({
+test("AC-OBS-06: Central One envía x-correlation-id del contexto y conserva Bearer", async () => {
+  const { fetchImpl, calls } = scriptedFetch([json(200, { balance: "1.0000" })]);
+  const client = createCentralOneClient({
     config: {
-      baseUrl: "https://api.vemper.example/api/v2",
-      apiKey: "vpg_test_key",
-      secretKey: "secret_test_value",
+      baseUrl: "https://portal.centralone.example/api/v1",
+      apiKey: "co_test_key",
       timeoutMs: 50,
-      connectTimeoutMs: 40,
     },
     fetchImpl,
     context: { correlationId: CORRELATION_ID },
@@ -59,21 +60,61 @@ test("AC-OBS-06: Vemper envía x-correlation-id del contexto y conserva sus secr
   assert.equal(calls.length, 1);
   const headers = headersOf(calls[0]!);
   assert.equal(headers["x-correlation-id"], CORRELATION_ID);
-  assert.equal(headers["X-API-Key"], "vpg_test_key");
-  assert.equal(headers["X-Secret-Key"], "secret_test_value");
+  assert.equal(headers.Authorization, "Bearer co_test_key");
 });
 
-test("AC-OBS-06: Vemper omite x-correlation-id si no hay correlación", async () => {
-  const { fetchImpl, calls } = scriptedFetch([json(200, { data: { balance: 1 } })]);
-  const client = createVemperClient({
+test("AC-OBS-06: Central One omite x-correlation-id si no hay correlación", async () => {
+  const { fetchImpl, calls } = scriptedFetch([json(200, { balance: "1.0000" })]);
+  const client = createCentralOneClient({
     config: {
-      baseUrl: "https://api.vemper.example/api/v2",
-      apiKey: "vpg_test_key",
-      secretKey: "secret_test_value",
+      baseUrl: "https://portal.centralone.example/api/v1",
+      apiKey: "co_test_key",
       timeoutMs: 50,
-      connectTimeoutMs: 40,
     },
     fetchImpl,
+  });
+
+  const result = await client.getBalance();
+  assert.equal(result.ok, true);
+  assert.equal("x-correlation-id" in headersOf(calls[0]!), false);
+});
+
+test("AC-OBS-06: Hexz envía x-correlation-id del contexto y conserva la firma canónica", async () => {
+  const { fetchImpl, calls } = scriptedFetch([json(200, { balance: "1.0000" })]);
+  const client = createHexzClient({
+    config: {
+      baseUrl: "https://distribution.hexz.example/api/v1",
+      apiKey: HEXZ_API_KEY,
+      keyId: "hxd_test_hexzkey",
+      secret: "a".repeat(43),
+      timeoutMs: 50,
+    },
+    fetchImpl,
+    context: { correlationId: CORRELATION_ID },
+    now: () => 1_700_000_000_000,
+  });
+
+  const result = await client.getBalance();
+  assert.equal(result.ok, true);
+  const headers = headersOf(calls[0]!);
+  assert.equal(headers["x-correlation-id"], CORRELATION_ID);
+  assert.equal(headers["X-Hexz-Key"], "hxd_test_hexzkey");
+  assert.match(headers["X-Hexz-Signature"] ?? "", /^[0-9a-f]{64}$/);
+  assert.equal(typeof headers["X-Hexz-Nonce"], "string");
+});
+
+test("AC-OBS-06: Hexz omite x-correlation-id si no hay correlación", async () => {
+  const { fetchImpl, calls } = scriptedFetch([json(200, { balance: "1.0000" })]);
+  const client = createHexzClient({
+    config: {
+      baseUrl: "https://distribution.hexz.example/api/v1",
+      apiKey: HEXZ_API_KEY,
+      keyId: "hxd_test_hexzkey",
+      secret: "a".repeat(43),
+      timeoutMs: 50,
+    },
+    fetchImpl,
+    now: () => 1_700_000_000_000,
   });
 
   const result = await client.getBalance();

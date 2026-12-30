@@ -36,7 +36,7 @@ test("AC-OPS18: sin --providers ni --purge-time no inventa jobs", () => {
 });
 
 test("AC-OPS18/19: cada job emitido apunta a la ruta y al fan-out del registro", async () => {
-  const result = run(["--application-id=app", "--providers=zonamovie,vemper", "--purge-time=04:00"]);
+  const result = run(["--application-id=app", "--providers=zonamovie,centralone", "--purge-time=04:00"]);
   assert.equal(result.status, 0, result.stderr);
 
   const jobs = result.stdout

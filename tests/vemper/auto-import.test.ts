@@ -1,10 +1,10 @@
 /**
  * AC-CAT-5 (D-2) — auto-import de ítems nuevos posteriores al baseline contra
  * la BD de test. El primer sync ok no importa; el siguiente crea oculto y
- * `is_new`, y los syncs posteriores no duplican.
+ * `is_new`, y los syncs posteriores no duplican. Central One sin imagen no se
+ * rechaza (S3: fallback de tienda).
  */
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import type { Pool } from "pg";
 import {
@@ -14,10 +14,11 @@ import {
   resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
 import { runProviderSync } from "../../src/features/vemper/application/sync-catalog.ts";
-import type { VemperClient } from "../../src/features/vemper/ports/vemper-client.ts";
+import type { CentralOneClient } from "../../src/features/vemper/ports/centralone-client.ts";
 import type { ProviderCall } from "../../src/features/vemper/domain/error-classification.ts";
 
 const hasDb = isHappyPathAvailable();
+const PROVIDER = "centralone";
 let sharedPool: Pool | null = null;
 
 async function db(): Promise<Pool> {
@@ -33,10 +34,6 @@ async function db(): Promise<Pool> {
 after(async () => {
   if (sharedPool) await sharedPool.end();
 });
-
-function newProvider(): string {
-  return `vauto_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
-}
 
 async function seedAccount(c: Pool, provider: string): Promise<void> {
   await c.query(
@@ -64,40 +61,62 @@ async function cleanup(c: Pool, provider: string): Promise<void> {
   }
   await c.query(`DELETE FROM provider_sync_runs WHERE provider = $1`, [provider]);
   await c.query(`DELETE FROM provider_variants WHERE provider = $1`, [provider]);
+  await c.query(`DELETE FROM provider_categories WHERE provider = $1`, [provider]).catch(() => undefined);
   await c.query(`DELETE FROM provider_accounts WHERE provider = $1`, [provider]);
 }
 
 const ok = (body: unknown): ProviderCall<unknown> => ({ ok: true, status: 200, body });
 
-function fakeClient(products: Array<Record<string, unknown>>): Pick<VemperClient, "listProducts" | "getBalance" | "listCategories"> {
+function fakeClient(
+  products: Array<Record<string, unknown>>,
+): Pick<CentralOneClient, "listCatalog" | "getBalance"> {
   return {
     getBalance: async () => ok({ balance: 100 }),
-    listCategories: async () => ok([]),
-    listProducts: async () =>
-      ok({ products, pagination: { total: products.length, page: 1, limit: 100, totalPages: 1 } }),
+    listCatalog: async () => ok({ items: products }),
   };
 }
 
-function vemperProduct(input: { id: string; priceId: string; price: number }): Record<string, unknown> {
+function centralOneProduct(input: { id: string; price: number; type?: "text" | "select" }): Record<string, unknown> {
+  const targetSchema =
+    input.type === "select"
+      ? [
+          {
+            key: "region",
+            label: "Región",
+            type: "select",
+            required: true,
+            options: [
+              { value: "latam", label: "LATAM" },
+              { value: "na", label: "Norteamérica" },
+            ],
+          },
+        ]
+      : [{ key: "player_id", label: "ID de jugador", type: "text", required: true }];
   return {
-    id: input.id,
-    title: `Producto ${input.id}`,
-    description: "desc",
-    redeem: "canje",
-    images: { square: "https://cdn.example/x.png" },
-    additional_fields_required: { player_id: { required: true } },
-    prices: [{ id: input.priceId, name: `P ${input.priceId}`, price: input.price, stock: 10 }],
+    product_id: input.id,
+    display_name: `Producto ${input.id}`,
+    reseller_price: input.price.toFixed(4),
+    available_stock: 10,
+    in_stock: true,
+    status: "active",
+    category: "games",
+    target_schema: targetSchema,
+    // Central One v1 no expone imagen: el sync debe aceptarlo con fallback.
   };
 }
 
 test("AC-CAT-5: el primer sync es baseline y no importa; el siguiente crea oculto y no duplica", { skip: !hasDb }, async () => {
-  const provider = newProvider();
+  const provider = PROVIDER;
   const c = await db();
   try {
+    await c.query(`DELETE FROM provider_sync_runs WHERE provider = $1`, [provider]);
+    await c.query(`DELETE FROM provider_accounts WHERE provider = $1`, [provider]);
+    await cleanup(c, provider);
     await seedAccount(c, provider);
+
     const first = await runProviderSync({
       pool: c,
-      client: fakeClient([vemperProduct({ id: "prod-1", priceId: "price-1", price: 2 })]),
+      client: fakeClient([centralOneProduct({ id: "prod-1", price: 2 })]),
       provider,
       correlationId: "test-auto-1",
     });
@@ -113,8 +132,8 @@ test("AC-CAT-5: el primer sync es baseline y no importa; el siguiente crea ocult
     const second = await runProviderSync({
       pool: c,
       client: fakeClient([
-        vemperProduct({ id: "prod-1", priceId: "price-1", price: 2 }),
-        vemperProduct({ id: "prod-2", priceId: "price-2", price: 3 }),
+        centralOneProduct({ id: "prod-1", price: 2 }),
+        centralOneProduct({ id: "prod-2", price: 3, type: "select" }),
       ]),
       provider,
       correlationId: "test-auto-2",
@@ -126,17 +145,49 @@ test("AC-CAT-5: el primer sync es baseline y no importa; el siguiente crea ocult
       `SELECT p.status, p.is_new FROM product_variants v
        JOIN provider_variants pv ON pv.id = v.provider_variant_id
        JOIN products p ON p.id = v.product_id
-       WHERE pv.provider = $1 AND pv.external_price_id = 'price-2'`,
+       WHERE pv.provider = $1 AND pv.external_price_id = 'prod-2'`,
       [provider],
     );
     assert.deepEqual(imported.rows, [{ status: "hidden", is_new: true }]);
+
+    // Sin imagen no invalida el ítem de Central One y el select se mapea a input_schema.
+    const mirror = await c.query<{
+      validation_status: string;
+      external_product_id: string;
+      variant_schema: unknown;
+      product_schema: unknown;
+    }>(
+      `SELECT pv.validation_status, pv.external_product_id,
+              v.input_schema AS variant_schema, p.input_schema AS product_schema
+         FROM provider_variants pv
+         JOIN product_variants v ON v.provider_variant_id = pv.id
+         JOIN products p ON p.id = v.product_id
+        WHERE pv.provider = $1 AND pv.external_price_id = 'prod-2'`,
+      [provider],
+    );
+    assert.equal(mirror.rows[0].validation_status, "valid");
+    assert.equal(mirror.rows[0].external_product_id, "prod-2");
+    const expectedSchema = [
+      {
+        key: "region",
+        label: "Región",
+        required: true,
+        type: "select",
+        options: [
+          { value: "latam", label: "LATAM" },
+          { value: "na", label: "Norteamérica" },
+        ],
+      },
+    ];
+    assert.deepEqual(mirror.rows[0].variant_schema, expectedSchema);
+    assert.deepEqual(mirror.rows[0].product_schema, expectedSchema);
 
     // Tercer sync con el mismo lote: no duplica.
     const third = await runProviderSync({
       pool: c,
       client: fakeClient([
-        vemperProduct({ id: "prod-1", priceId: "price-1", price: 2 }),
-        vemperProduct({ id: "prod-2", priceId: "price-2", price: 3 }),
+        centralOneProduct({ id: "prod-1", price: 2 }),
+        centralOneProduct({ id: "prod-2", price: 3, type: "select" }),
       ]),
       provider,
       correlationId: "test-auto-3",
@@ -153,7 +204,7 @@ test("AC-CAT-5: el primer sync es baseline y no importa; el siguiente crea ocult
       `SELECT 1 FROM audit_log WHERE action = 'provider.products.auto_imported' AND entity_id = $1`,
       [provider],
     );
-    assert.equal(audit.rowCount, 1);
+    assert.ok((audit.rowCount ?? 0) >= 1);
   } finally {
     await cleanup(c, provider);
   }

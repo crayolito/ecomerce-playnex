@@ -46,7 +46,7 @@ export async function autoImportNewVariants(
   const productByGroup = new Map<string, string>();
 
   for (const row of fresh) {
-    // Un producto del proveedor puede traer varios precios (Vemper: un producto,
+    // Un producto del proveedor puede traer varios precios (Central One/Hexz: un producto,
     // N `price_id`): todos comparten el mismo producto local (AC-CRUCE-1). Sin
     // `external_product_id` (ZonaMovie) cada plan es su propio producto.
     const groupKey = row.externalProductId ?? `price:${row.externalPriceId}`;
@@ -99,7 +99,7 @@ async function providerVariantIdOf(
   return id;
 }
 
-/** Input schema por proveedor: Vemper desde las keys reales; ZonaMovie vacío (AC-VAL-4). */
+/** Input schema por proveedor: Central One/Hexz desde las keys reales; ZonaMovie vacío (AC-VAL-4). */
 function inputSchemaFor(provider: string, row: ProviderVariantUpsert): unknown {
   if (provider === "zonamovie") return [];
   const parsed = parseInputSchema(buildInputSchemaFromProviderFields(row.additionalFields));

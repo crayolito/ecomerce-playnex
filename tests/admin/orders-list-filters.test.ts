@@ -185,7 +185,7 @@ test("filtra por proveedor y por producto/variante sin duplicar pedidos", { skip
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
     const admin = await seedAdmin(c);
-    const vemper = await seedProviderVariant(c, "vemper");
+    const vemper = await seedProviderVariant(c, "centralone");
     const zonamovie = await seedProviderVariant(c, "zonamovie");
     const orderVemper = await seedOrder(c, { createdAt: at(20) });
     const orderZona = await seedOrder(c, { createdAt: at(21) });
@@ -196,7 +196,7 @@ test("filtra por proveedor y por producto/variante sin duplicar pedidos", { skip
     await seedOrderItem(c, orderBoth, vemper.variantId);
     await seedOrderItem(c, orderBoth, zonamovie.variantId);
 
-    const byVemper = await listOrders(depsFor(c, admin), { provider: "vemper", limit: 50 });
+    const byVemper = await listOrders(depsFor(c, admin), { provider: "centralone", limit: 50 });
     assert.equal(byVemper.ok, true);
     if (byVemper.ok) {
       const ids = byVemper.data.items.map((i) => i.id);
@@ -244,7 +244,7 @@ test("keyset estable también con filtros nuevos", { skip: !available }, async (
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
     const admin = await seedAdmin(c);
-    const provider = await seedProviderVariant(c, "vemper");
+    const provider = await seedProviderVariant(c, "centralone");
     const ids: string[] = [];
     for (const minute of [30, 31, 32]) {
       const id = await seedOrder(c, { createdAt: at(minute), origin: "admin" });
@@ -255,7 +255,7 @@ test("keyset estable también con filtros nuevos", { skip: !available }, async (
     let cursor: string | undefined;
     for (let page = 0; page < 10; page += 1) {
       const result = await listOrders(depsFor(c, admin), {
-        provider: "vemper",
+        provider: "centralone",
         origin: "admin",
         limit: 2,
         cursor,

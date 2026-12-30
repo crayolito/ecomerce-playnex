@@ -115,7 +115,7 @@ export function AdminProviderRegisterDrawer({
             className={ADMIN_INPUT_CLASS}
             value={draft.provider}
             onChange={(event) => patch("provider", event.target.value)}
-            placeholder="vemper"
+            placeholder="centralone"
             autoComplete="off"
             aria-label="Clave del proveedor"
             aria-invalid={Boolean(fieldErrors.provider)}
@@ -133,7 +133,7 @@ export function AdminProviderRegisterDrawer({
             className={ADMIN_INPUT_CLASS}
             value={draft.displayName}
             onChange={(event) => patch("displayName", event.target.value)}
-            placeholder="Vemper"
+            placeholder="Central One"
             autoComplete="off"
             aria-label="Nombre visible"
             aria-invalid={Boolean(fieldErrors.displayName)}
@@ -156,7 +156,7 @@ export function AdminProviderRegisterDrawer({
             aria-label="Moneda de costo"
           >
             <option value="CREDITS">CREDITS (ZonaMovie)</option>
-            <option value="USD">USD (Vemper)</option>
+            <option value="USD">USD (Central One / Hexz)</option>
           </select>
         </label>
 

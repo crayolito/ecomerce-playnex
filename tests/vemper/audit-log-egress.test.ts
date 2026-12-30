@@ -28,9 +28,11 @@ import {
 } from "./fixtures/credential-egress.ts";
 import type { AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
 import type { SessionDTO } from "../../src/lib/session/types.ts";
+import { hexzWork } from "../../src/features/vemper/ports/work-client.ts";
+import type { ProviderCall } from "../../src/features/vemper/domain/error-classification.ts";
 
-const { handleVemperWebhook } = await import(
-  "../../src/features/vemper/application/handle-webhook.ts"
+const { handleProviderWebhook } = await import(
+  "../../src/features/vemper/application/handle-provider-webhook.ts"
 );
 const { importStock } = await import("../../src/features/admin/application/import-stock.ts");
 const { voidStockUnit } = await import("../../src/features/admin/application/void-stock-unit.ts");
@@ -39,6 +41,8 @@ const { decryptUnitPayload } = await import("../../src/features/admin/infra/cryp
 after(async () => {
   await closePool();
 });
+
+const ok = (body: unknown): ProviderCall<unknown> => ({ ok: true, status: 200, body });
 
 /** `runAdminMutation` hace BEGIN/COMMIT: dentro del test se traduce a savepoints. */
 function savepointPool(c: PoolClient): AdminDeps["pool"] {
@@ -97,23 +101,44 @@ test("T5.2 AC-AUD-1: webhook failed + importación/anulación admin no dejan sen
     const contentSentinel = `GIFT-STOCK-${randomUUID()}`;
 
     // (1) `insertProviderAudit` por webhook `failed`: el centinela viaja en el
-    //     body (error_message y gift cards), nunca debe llegar a `audit_log`.
+    //     cuerpo del aviso y en la respuesta del proveedor, nunca debe llegar a
+    //     `audit_log` ni a `webhook_events`.
     const externalOrderId = `aud-webhook-${randomUUID()}`;
     const seed = await seedIntent(c, externalOrderId);
+    const eventId = `evt-${randomUUID()}`;
     const failedBody = JSON.stringify({
-      order_id: externalOrderId,
-      status: "failed",
-      error_message: errorSentinel,
-      gift_cards: [{ code: orderSentinel, pin: pinSentinel, value: "1.00", currency: "USD" }],
+      event: "order.failed",
+      event_id: eventId,
+      order: {
+        id: externalOrderId,
+        status: "failed",
+        error_message: errorSentinel,
+        gift_cards: [{ code: orderSentinel, pin: pinSentinel, value: "1.00", currency: "USD" }],
+      },
+    });
+    const client = hexzWork({
+      createOrder: async () => ok({}),
+      getOrder: async () =>
+        ok({
+          order: {
+            id: externalOrderId,
+            status: "failed",
+            failure: { code: "provider_failed" },
+            error_message: errorSentinel,
+            gift_cards: [{ code: orderSentinel, pin: pinSentinel }],
+          },
+        }),
+      getOrderCodes: async () => ok({ order: { id: externalOrderId, items: [] } }),
     });
     const webhookResult = await withKeyring(KEYRING, () =>
-      handleVemperWebhook(
-        { db: dbAdapter(c), correlationId: "aud-webhook" },
-        { rawBody: failedBody },
+      handleProviderWebhook(
+        { db: dbAdapter(c), client, correlationId: "aud-webhook" },
+        { provider: "hexz", rawBody: failedBody, eventIdHeader: eventId },
       ),
     );
     assert.equal(webhookResult.outcome, "stored");
     assert.equal(webhookResult.orderStatus, "failed");
+    assert.equal(webhookResult.reconcile, "failed");
 
     // (2) Mutación admin: el centinela es el CONTENIDO importado (se cifra en
     //     `stock_units.payload_enc`). El motivo de anulación es metadato de

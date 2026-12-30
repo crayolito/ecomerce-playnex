@@ -16,7 +16,7 @@ import {
   resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
 import { insertProviderIntent } from "../../src/features/entrega/data/provider-orders.ts";
-import { vemperWork } from "../../src/features/vemper/ports/work-client.ts";
+import { hexzWork } from "../../src/features/vemper/ports/work-client.ts";
 import { runProviderTick } from "../../src/features/vemper/infra/tick.ts";
 
 const hasDb = isHappyPathAvailable();
@@ -37,16 +37,16 @@ const created = {
   items: [] as string[],
 };
 
-/** Cliente Vemper fake: crea en memoria y deja el pedido en `pending` (unknown). */
+/** Cliente Hexz fake: crea en memoria y deja el pedido en `pending` (unknown). */
 function fakeClient(calls: Calls, probeOk = true) {
-  return vemperWork(
+  return hexzWork(
     {
-      createOrder: async (input: { orderId: string }) => {
-        calls.created.push(input.orderId);
+      createOrder: async (input: { idempotencyKey: string }) => {
+        calls.created.push(input.idempotencyKey);
         return {
           ok: true as const,
           status: 201,
-          body: { order: { id: `ext-${input.orderId}`, status: "pending" } },
+          body: { order: { id: `ext-${input.idempotencyKey}`, status: "pending" } },
         };
       },
       getOrder: async () => ({ ok: true as const, status: 200, body: {} }),
@@ -245,7 +245,7 @@ test("AC-OPS46: max_orders_per_minute recorta el lote efectivo", { skip: !hasDb 
   ]);
   // Vuelve a dejar los 100 reclamables para medir sólo el tope de ritmo.
   await pool.query(
-    `UPDATE provider_orders SET status = 'pending', next_retry_at = now() WHERE provider = $1`,
+    `UPDATE provider_orders SET status = 'pending', external_order_id = NULL, last_error = NULL, response_payload = NULL, next_retry_at = now() WHERE provider = $1`,
     [BURST],
   );
   const calls: Calls = { created: [], probes: 0 };

@@ -166,7 +166,7 @@ async function seedOrder(
         ? (
             await db.query<{ id: string }>(
               `INSERT INTO provider_variants (provider, external_price_id, cost)
-               VALUES ('vemper', $1, '1.0000')
+               VALUES ('centralone', $1, '1.0000')
                RETURNING id`,
               [`ext-${randomUUID()}`],
             )
@@ -742,7 +742,7 @@ test("S9 panel de fallos: DTO allowlist expone ítem, producto y capacidad de re
       userId: null,
       items: [{ fulfillmentType: "provider_topup", lineTotal: "12.00", productTitle: "Saldo" }],
     });
-    const seedProviderFailure = async (orderItemId: string, provider = "vemper") => {
+    const seedProviderFailure = async (orderItemId: string, provider = "centralone") => {
       const inserted = await c.query<{ id: string }>(
         `INSERT INTO provider_orders (
            order_item_id, provider, idempotency_key, status, last_error, retry_count

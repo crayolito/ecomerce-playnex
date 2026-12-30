@@ -96,7 +96,7 @@ async function seed(fixture: Partial<Fixture> = {}): Promise<Fixture> {
     productVariantId: fixture.productVariantId ?? (await seedProductVariant()),
     zonamoviePlanId:
       fixture.zonamoviePlanId ?? (await seedFixture("zonamovie", `plan-${randomUUID()}`, "1.2500")),
-    vemperPlanId: fixture.vemperPlanId ?? (await seedFixture("vemper", `vp-${randomUUID()}`, "2.0000")),
+    vemperPlanId: fixture.vemperPlanId ?? (await seedFixture("centralone", `vp-${randomUUID()}`, "2.0000")),
   };
 }
 

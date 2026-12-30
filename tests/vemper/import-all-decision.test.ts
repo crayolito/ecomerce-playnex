@@ -14,7 +14,7 @@ import {
 function item(overrides: Partial<BulkImportMirrorItem> = {}): BulkImportMirrorItem {
   return {
     id: "mirror-1",
-    provider: "vemper",
+    provider: "centralone",
     externalPriceId: "price-1",
     externalProductId: "prod-1",
     externalTitle: "Free Fire 210",
@@ -70,6 +70,6 @@ test("categoría: toma la primera categoría del proveedor y normaliza slug", ()
   assert.equal(bulkCategoryExternalId(item({ categoryExternalIds: ["cat-1", "cat-2"] })), "cat-1");
   assert.equal(bulkCategoryExternalId(item({ categoryExternalIds: [] })), null);
   assert.equal(categorySlugBase("Juegos Móviles", "fallback"), "juegos-moviles");
-  assert.equal(categorySlugBase(null, "Vemper CAT_9"), "cat-vemper-cat-9");
+  assert.equal(categorySlugBase(null, "Central One CAT_9"), "cat-central-one-cat-9");
   assert.equal(categorySlugBase("", "Abc"), "cat-abc");
 });

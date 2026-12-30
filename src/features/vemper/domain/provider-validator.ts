@@ -36,14 +36,14 @@ export type ValidationReason = {
 
 export type ProviderItemInput = {
   provider: string;
-  /** `price_id` (Vemper) / plan `id` (ZonaMovie): la identidad del ítem. */
+  /** ítem comprable (Central One/Hexz) / plan `id` (ZonaMovie): la identidad del ítem. */
   externalPriceId: string | null;
   /** `product_id` del proveedor, cuando existe. */
   externalProductId: string | null;
   title: string | null;
   /** Costo canónico en USD (ya convertido por el sync). */
   cost: string | null;
-  /** Moneda en la que el proveedor cobra el ítem (`USD` en Vemper, `CREDITS` en ZonaMovie). */
+  /** Moneda en la que el proveedor cobra el ítem (`USD` en Central One/Hexz, `CREDITS` en ZonaMovie). */
   sourceCurrency: string | null;
   imageUrl: string | null;
   /** Keys reales que el proveedor exige (`additional_fields_required`). */
@@ -67,8 +67,7 @@ function reason(code: ValidationReasonCode, field: string): ValidationReason {
 
 /**
  * Reglas por proveedor:
- * - Vemper: exige `price_id` + `product_id`, costo > 0 en USD e imagen https; el
- *   `input_schema` sólo puede usar keys que el proveedor ofrece y debe incluir las requeridas.
+ * - Central One / Hexz: exigen `product_id`, costo > 0 en USD; la imagen es opcional (fallback) y se valida https si viene; el `input_schema` sólo puede usar keys que el proveedor ofrece y debe incluir las requeridas.
  * - ZonaMovie: plan de prueba y plan sin duración son inválidos; el `input_schema` debe ir
  *   vacío (el proveedor genera usuario/contraseña) — un schema con campos se rechaza.
  */
@@ -85,10 +84,13 @@ export function validateProviderItem(item: ProviderItemInput): ProviderItemValid
 
   if (item.sourceCurrency !== "USD") reasons.push(reason("CURRENCY_NOT_USD", "currency"));
 
-  if (item.provider === "vemper") {
+  if (item.provider === "centralone" || item.provider === "hexz") {
+    // Central One no expone imagen y Hexz puede no traer logo: el fallback de
+    // tienda cubre el hueco; sólo se valida HTTPS si la URL viene presente.
     if (!item.externalProductId) reasons.push(reason("PRODUCT_ID_MISSING", "external_product_id"));
-    if (!item.imageUrl) reasons.push(reason("IMAGE_MISSING", "image"));
-    else if (!item.imageUrl.startsWith("https://")) reasons.push(reason("IMAGE_NOT_HTTPS", "image"));
+    if (item.imageUrl && !item.imageUrl.startsWith("https://")) {
+      reasons.push(reason("IMAGE_NOT_HTTPS", "image"));
+    }
   }
 
   if (item.additionalFields !== null) {
@@ -104,15 +106,17 @@ export function validateProviderItem(item: ProviderItemInput): ProviderItemValid
   const parsed = parseInputSchema(item.inputSchema ?? []);
   if (!parsed.ok) {
     reasons.push(reason("INPUT_SCHEMA_INVALID", "input_schema"));
-  } else if (item.provider === "vemper") {
+  } else if (item.provider === "centralone" || item.provider === "hexz") {
     const offered = new Set(Object.keys(item.additionalFields ?? {}));
     for (const field of parsed.fields) {
-      if (!offered.has(field.key)) reasons.push(reason("INPUT_SCHEMA_KEY_NOT_OFFERED", `input_schema.${field.key}`));
+      if (!offered.has(field.key)) {
+        reasons.push(reason("INPUT_SCHEMA_KEY_NOT_OFFERED", `input_schema.${field.key}`));
+      }
     }
-    const present = new Set(parsed.fields.map((field) => field.key));
     for (const [key, spec] of Object.entries(item.additionalFields ?? {})) {
       const required =
         typeof spec === "object" && spec !== null && (spec as { required?: unknown }).required === true;
+      const present = new Set(parsed.fields.map((field) => field.key));
       if (required && !present.has(key)) {
         reasons.push(reason("INPUT_SCHEMA_REQUIRED_MISSING", `input_schema.${key}`));
       }

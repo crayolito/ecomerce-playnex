@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, test } from "node:test";
+import { after, afterEach, test } from "node:test";
 import type { Pool } from "pg";
 import {
   ensureSchemaOnce,
@@ -30,6 +30,12 @@ async function db(): Promise<Pool> {
   }
   return sharedPool;
 }
+
+afterEach(async () => {
+  if (!hasDb) return;
+  const c = await db();
+  await cleanupProvider(c, "zonamovie");
+});
 
 after(async () => {
   if (sharedPool) await sharedPool.end();
@@ -61,7 +67,12 @@ async function adminDeps(): Promise<{ deps: AdminDeps; userId: string }> {
 }
 
 function newProvider(): string {
-  return `fsync_${randomUUID().replace(/-/g, "").slice(0, 8)}`;
+  return "zonamovie";
+}
+
+async function cleanupProvider(c: Pool, provider: string): Promise<void> {
+  await c.query(`DELETE FROM provider_sync_runs WHERE provider = $1`, [provider]);
+  await c.query(`DELETE FROM provider_accounts WHERE provider = $1`, [provider]);
 }
 
 async function seedAccount(c: Pool, provider: string, enabled = true): Promise<void> {
@@ -115,6 +126,7 @@ test("proveedor deshabilitado ⇒ PROVIDER_DISABLED", { skip: !hasDb }, async ()
   const { deps } = await adminDeps();
   const c = await db();
   const provider = newProvider();
+  await cleanupProvider(c, provider);
   await seedAccount(c, provider, false);
   const result = await forceProviderSync(deps, { provider });
   assert.equal(result.ok, false);
@@ -125,6 +137,7 @@ test("último intento hace menos de 5 min ⇒ PROVIDER_SYNC_COOLDOWN", { skip: !
   const { deps, userId } = await adminDeps();
   const c = await db();
   const provider = newProvider();
+  await cleanupProvider(c, provider);
   await seedAccount(c, provider);
   await seedForcedRuns(c, provider, userId, [2]);
   const result = await forceProviderSync(deps, { provider });
@@ -136,6 +149,7 @@ test("11 syncs forzados del mismo admin en la hora ⇒ PROVIDER_SYNC_RATE_LIMITE
   const { deps, userId } = await adminDeps();
   const c = await db();
   const provider = newProvider();
+  await cleanupProvider(c, provider);
   await seedAccount(c, provider);
   // Cooldown vencido (el más reciente hace 6 min) pero 10 corridas manuales en la ventana.
   await seedForcedRuns(c, provider, userId, [6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
@@ -148,6 +162,7 @@ test("click válido ⇒ corrida con trigger manual, audit y sync fuera de la res
   const { deps, userId } = await adminDeps();
   const c = await db();
   const provider = newProvider();
+  await cleanupProvider(c, provider);
   await seedAccount(c, provider);
   await seedForcedRuns(c, provider, userId, [6]);
 

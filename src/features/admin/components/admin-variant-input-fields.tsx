@@ -1,6 +1,9 @@
 import {
+  INPUT_FIELD_TYPES,
   VARIANT_INPUT_FIELDS_MAX,
+  VARIANT_INPUT_OPTIONS_MAX,
   type InputFieldDraft,
+  type InputFieldOptionDraft,
   type InputFieldType,
 } from "../lib/admin-product-draft";
 import { ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
@@ -17,13 +20,6 @@ type AdminVariantInputFieldsProps = {
   /** Copy contextual: por defecto explica que es a nivel producto y lo heredan las variantes. */
   description?: string;
 };
-
-const FIELD_TYPE_OPTIONS: { value: InputFieldType; label: string }[] = [
-  { value: "text", label: "Texto" },
-  { value: "number", label: "Número" },
-  { value: "email", label: "Email" },
-  { value: "textarea", label: "Texto largo" },
-];
 
 const DEFAULT_DESCRIPTION =
   "Se piden una vez por producto: todas las variantes los heredan. Se muestran en la tienda antes de comprar y el admin los ve en el pedido.";
@@ -44,11 +40,54 @@ export function AdminVariantInputFields({
   const titleId = `${idPrefix}-input-fields-title`;
   const canAdd = !disabled && fields.length < VARIANT_INPUT_FIELDS_MAX;
   const fieldTypeOptions = allowNumber
-    ? FIELD_TYPE_OPTIONS
-    : FIELD_TYPE_OPTIONS.filter((option) => option.value !== "number");
+    ? INPUT_FIELD_TYPES
+    : INPUT_FIELD_TYPES.filter((option) => option.value !== "number");
 
   const updateField = (index: number, patch: Partial<InputFieldDraft>) => {
     onChange(fields.map((field, i) => (i === index ? { ...field, ...patch } : field)));
+  };
+
+  const updateType = (index: number, nextType: InputFieldType) => {
+    const current = fields[index];
+    if (!current || current.type === nextType) return;
+    if (nextType === "select") {
+      const options =
+        current.options && current.options.length > 0
+          ? current.options
+          : [{ value: "", label: "" }];
+      updateField(index, { type: nextType, options });
+    } else {
+      updateField(index, { type: nextType, options: [] });
+    }
+  };
+
+  const updateOption = (
+    fieldIndex: number,
+    optionIndex: number,
+    patch: Partial<InputFieldOptionDraft>,
+  ) => {
+    const field = fields[fieldIndex];
+    if (!field) return;
+    const options = (field.options ?? []).map((option, index) =>
+      index === optionIndex ? { ...option, ...patch } : option,
+    );
+    updateField(fieldIndex, { options });
+  };
+
+  const addOption = (fieldIndex: number) => {
+    const field = fields[fieldIndex];
+    if (!field || disabled) return;
+    const options = field.options ?? [];
+    if (options.length >= VARIANT_INPUT_OPTIONS_MAX) return;
+    updateField(fieldIndex, { options: [...options, { value: "", label: "" }] });
+  };
+
+  const removeOption = (fieldIndex: number, optionIndex: number) => {
+    const field = fields[fieldIndex];
+    if (!field || disabled) return;
+    updateField(fieldIndex, {
+      options: (field.options ?? []).filter((_, index) => index !== optionIndex),
+    });
   };
 
   const removeField = (index: number) => {
@@ -130,7 +169,7 @@ export function AdminVariantInputFields({
                   <select
                     id={`${idPrefix}-field-${index}-type`}
                     value={field.type}
-                    onChange={(event) => updateField(index, { type: event.target.value as InputFieldType })}
+                    onChange={(event) => updateType(index, event.target.value as InputFieldType)}
                     disabled={disabled}
                     className={ADMIN_INPUT_CLASS}
                   >
@@ -163,6 +202,77 @@ export function AdminVariantInputFields({
                   />
                 </label>
               </div>
+              {field.type === "select" ? (
+                <div className="space-y-2" data-testid={`${idPrefix}-field-${index}-options`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium uppercase tracking-wide text-muted">
+                      Opciones
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => addOption(index)}
+                      disabled={
+                        disabled || (field.options?.length ?? 0) >= VARIANT_INPUT_OPTIONS_MAX
+                      }
+                      className={ADMIN_SECONDARY_CTA_CLASS}
+                    >
+                      Agregar opción
+                    </button>
+                  </div>
+                  {(field.options ?? []).length === 0 ? (
+                    <p className="text-xs leading-relaxed text-muted">
+                      Agregá al menos una opción para este campo.
+                    </p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {(field.options ?? []).map((option, optionIndex) => (
+                        <li
+                          key={optionIndex}
+                          className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+                        >
+                          <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+                            Valor
+                            <input
+                              value={option.value}
+                              onChange={(event) =>
+                                updateOption(index, optionIndex, { value: event.target.value })
+                              }
+                              maxLength={120}
+                              required
+                              disabled={disabled}
+                              placeholder="Ej: eu"
+                              className={ADMIN_INPUT_CLASS}
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+                            Etiqueta
+                            <input
+                              value={option.label}
+                              onChange={(event) =>
+                                updateOption(index, optionIndex, { label: event.target.value })
+                              }
+                              maxLength={120}
+                              required
+                              disabled={disabled}
+                              placeholder="Ej: Europa"
+                              className={ADMIN_INPUT_CLASS}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => removeOption(index, optionIndex)}
+                            disabled={disabled}
+                            aria-label={`Quitar opción ${optionIndex + 1}`}
+                            className={QUITAR_FIELD_CLASS}
+                          >
+                            Quitar
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>

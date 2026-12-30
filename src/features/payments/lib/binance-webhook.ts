@@ -26,7 +26,7 @@ export type BinanceWebhookRedacted = {
  * la señal de que vino carga útil. `data` queda afuera ENTERO — ahí viajan los
  * datos del pago y nada de eso se necesita para deduplicar ni diagnosticar.
  *
- * Allowlist propia de Pagos (no se importa la de Vemper): cada proveedor
+ * Allowlist propia de Pagos (no se importa la de proveedores): cada proveedor
  * define qué de SU evento es seguro guardar.
  */
 export function redactBinanceWebhookPayload(

@@ -20,7 +20,7 @@ export type OrderListFilters = {
   email: string | null;
   buyerType: OrderBuyerType | null;
   origin: OrderOrigin | null;
-  /** Filtro por proveedor (vemper | zonamovie): EXISTS sobre ítems → variante → provider_variants. */
+  /** Filtro por proveedor (centralone | hexz | zonamovie): EXISTS sobre ítems → variante → provider_variants. */
   provider: string | null;
   /** UUID de producto o de variante: EXISTS por `product_id` o `variant_id`. */
   productId: string | null;

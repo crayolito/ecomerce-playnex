@@ -1,8 +1,8 @@
 /**
- * S2/S5 — el tick despacha el WorkClient por moneda de la cuenta: una cuenta
- * `USD` (Vemper) usa `vemperWork` cuando no se inyecta `deps.client`. Sin
- * `VEMPER_*` en el entorno la sonda del breaker (`GET /balance`) falla cerrada
- * con `config`, sin red, y el tick reporta `probe_failed`.
+ * S2/S5/S6 — el tick despacha el WorkClient por `provider` de la cuenta: una
+ * cuenta Central One usa `centraloneWork` cuando no se inyecta `deps.client`.
+ * Sin `CENTRALONE_*` en el entorno la sonda del breaker (`GET /balance`) falla
+ * cerrada con `config`, sin red, y el tick reporta `probe_failed`.
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -16,7 +16,7 @@ import {
 import { runProviderTick } from "../../src/features/vemper/infra/tick.ts";
 
 const hasDb = isHappyPathAvailable();
-const PROVIDER = "vem_tick_dispatch";
+const PROVIDER = "centralone";
 
 let pool: Pool | null = null;
 
@@ -39,9 +39,9 @@ after(async () => {
   delete process.env.PLAYNEX_DB_HARNESS;
 });
 
-test("S2: tick sin client inyectado con cuenta USD usa el work client Vemper (probe sin red)", { skip: !hasDb }, async () => {
+test("S2/S6: tick sin client inyectado con cuenta Central One usa su work client (probe sin red)", { skip: !hasDb }, async () => {
   assert.ok(pool);
-  for (const key of ["VEMPER_API_KEY", "VEMPER_SECRET_KEY", "VEMPER_API_BASE_URL"]) {
+  for (const key of ["CENTRALONE_API_KEY", "CENTRALONE_API_BASE_URL"]) {
     delete process.env[key];
   }
   // Breaker abierto con sonda vencida: el tick entra a `client.probe()`.
@@ -50,7 +50,7 @@ test("S2: tick sin client inyectado con cuenta USD usa el work client Vemper (pr
        (provider, display_name, enabled, cost_currency, has_webhooks,
         breaker_consecutive_failures, breaker_failure_threshold,
         breaker_opened_at, breaker_probe_at)
-     VALUES ($1, 'Vemper Tick', true, 'USD', false,
+     VALUES ($1, 'Central One Tick', true, 'USD', false,
             5, 5, now() - interval '2 hours', now() - interval '1 hour')
      ON CONFLICT (provider) DO UPDATE SET
        cost_currency = 'USD',
@@ -65,7 +65,7 @@ test("S2: tick sin client inyectado con cuenta USD usa el work client Vemper (pr
   let fetchCalls = 0;
   globalThis.fetch = (async () => {
     fetchCalls += 1;
-    throw new Error("fetch no debe llamarse sin credenciales Vemper");
+    throw new Error("fetch no debe llamarse sin credenciales Central One");
   }) as typeof fetch;
 
   try {

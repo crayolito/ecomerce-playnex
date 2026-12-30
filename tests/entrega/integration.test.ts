@@ -62,7 +62,7 @@ async function seedUser(c: PoolClient, role: "customer" | "admin" = "customer"):
 async function seedVariant(
   c: PoolClient,
   type: FulfillmentType,
-  provider = "vemper",
+  provider = "centralone",
   manualFulfillmentType: "account_pool" | "code_pool" | "manual_topup" | null = null,
 ): Promise<string> {
   const productId = randomUUID();
@@ -401,7 +401,7 @@ test("recarga manual: referencia se guarda y publica en pedido/chat", { skip: !h
     const user = await seedUser(c);
     const admin = await seedUser(c, "admin");
     const orderId = await seedOrder(c, { userId: user });
-    const variantId = await seedVariant(c, "manual_chat", "vemper", "manual_topup");
+    const variantId = await seedVariant(c, "manual_chat", "centralone", "manual_topup");
     const itemId = await seedItem(c, { orderId, variantId, type: "manual_chat" });
     await c.query(
       `UPDATE order_items SET input_data = $2::jsonb WHERE id = $1`,
@@ -728,7 +728,7 @@ test("cola admin: awaiting_manual, retry allowlist y liberar solo own_stock", { 
       status: "awaiting_manual",
     });
 
-    const poolVariant = await seedVariant(c, "manual_chat", "vemper", "account_pool");
+    const poolVariant = await seedVariant(c, "manual_chat", "centralone", "account_pool");
     const poolItem = await seedItem(c, {
       orderId,
       variantId: poolVariant,
@@ -779,7 +779,7 @@ test("provider result: completeProviderDelivery idempotente (una sola delivery)"
     await c.query(
       `INSERT INTO provider_orders
          (id, order_item_id, provider, attempt_no, idempotency_key, status)
-       VALUES ($1, $2, 'vemper', 1, $3, 'processing')`,
+       VALUES ($1, $2, 'centralone', 1, $3, 'processing')`,
       [providerOrderId, itemId, `${itemId}-1`],
     );
 

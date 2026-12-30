@@ -49,7 +49,7 @@ export async function insertEvent(
   const r = await client.query<{ id: string }>(
     `INSERT INTO webhook_events
        (source, event_id, body_sha256, body_bytes, received_at, processed_at, processing_error)
-     VALUES ('vemper', $1, $2, $3,
+     VALUES ('centralone', $1, $2, $3,
              now() - ($4::int * interval '1 day'),
              CASE WHEN $5::boolean THEN now() - interval '1 day' ELSE NULL END,
              $6)

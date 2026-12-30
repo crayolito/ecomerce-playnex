@@ -6,16 +6,24 @@
  * métodos que cada flujo consume.
  */
 import type { ZonaMovieClient } from "../ports/zonamovie-client";
-import type { VemperClient } from "../ports/vemper-client";
+import type { CentralOneClient } from "../ports/centralone-client";
+import type { HexzClient } from "../ports/hexz-client";
+import type { ProviderWorkMethods } from "../ports/provider-types";
 
 /** Métodos que consume el flujo de creación/reconciliación de ZonaMovie. */
 export type ZonaMovieWorkMethods = Pick<ZonaMovieClient, "lines" | "line" | "createLine">;
-/** Métodos que consume el flujo de creación/reconciliación de Vemper. */
-export type VemperWorkMethods = Pick<VemperClient, "createOrder" | "getOrder">;
+/** Métodos que consume el flujo de creación/reconciliación de proveedores por orden. */
+export type ProviderOrderWorkMethods = ProviderWorkMethods;
 
-export type VemperWorkClient = {
-  kind: "vemper";
-  client: VemperWorkMethods;
+export type CentralOneWorkClient = {
+  kind: "centralone";
+  client: ProviderOrderWorkMethods;
+  /** Sonda del breaker: UNA petición barata (`GET /balance`). */
+  probe: () => Promise<boolean>;
+};
+export type HexzWorkClient = {
+  kind: "hexz";
+  client: ProviderOrderWorkMethods;
   /** Sonda del breaker: UNA petición barata (`GET /balance`). */
   probe: () => Promise<boolean>;
 };
@@ -25,7 +33,7 @@ export type ZonaMovieWorkClient = {
   /** Sonda del breaker: UNA petición barata (`GET /credits`). */
   probe: () => Promise<boolean>;
 };
-export type WorkClient = VemperWorkClient | ZonaMovieWorkClient;
+export type WorkClient = CentralOneWorkClient | HexzWorkClient | ZonaMovieWorkClient;
 
 /** Ensambla el work client de ZonaMovie (composition root y fakes de test). */
 export function zonaMovieWork(
@@ -38,7 +46,6 @@ export function zonaMovieWork(
     probe:
       probe ??
       (async () => {
-        // El cliente completo tiene `credits`; los fakes podrían no tenerlo.
         const full = client as ZonaMovieWorkMethods & Pick<ZonaMovieClient, "credits">;
         if (typeof full.credits === "function") return full.credits().then((c) => c.ok);
         return true;
@@ -46,19 +53,35 @@ export function zonaMovieWork(
   };
 }
 
-/** Ensambla el work client de Vemper (composition root y fakes de test). */
-export function vemperWork(
-  client: VemperWorkMethods,
+/** Ensambla el work client de Central One (composition root y fakes de test). */
+export function centraloneWork(
+  client: ProviderOrderWorkMethods & Partial<Pick<CentralOneClient, "getBalance">>,
   probe?: () => Promise<boolean>,
-): VemperWorkClient {
+): CentralOneWorkClient {
   return {
-    kind: "vemper",
+    kind: "centralone",
     client,
     probe:
       probe ??
       (async () => {
-        const full = client as VemperWorkMethods & Pick<VemperClient, "getBalance">;
-        if (typeof full.getBalance === "function") return full.getBalance().then((c) => c.ok);
+        if (typeof client.getBalance === "function") return client.getBalance().then((c) => c.ok);
+        return true;
+      }),
+  };
+}
+
+/** Ensambla el work client de Hexz (composition root y fakes de test). */
+export function hexzWork(
+  client: ProviderOrderWorkMethods & Partial<Pick<HexzClient, "getBalance">>,
+  probe?: () => Promise<boolean>,
+): HexzWorkClient {
+  return {
+    kind: "hexz",
+    client,
+    probe:
+      probe ??
+      (async () => {
+        if (typeof client.getBalance === "function") return client.getBalance().then((c) => c.ok);
         return true;
       }),
   };

@@ -23,7 +23,7 @@ async function capture(run: () => Response | Promise<Response>): Promise<{ res: 
 test("internalFailure(request): conserva x-correlation-id y x-request-id en body/header y log", async () => {
   const correlationId = "corr-verifier-fix-01";
   const requestId = "req-verifier-fix-01";
-  const request = new Request("https://example.test/api/webhooks/vemper?token=secreto", {
+  const request = new Request("https://example.test/api/webhooks/centralone?token=secreto", {
     method: "POST",
     headers: {
       [CORRELATION_HEADER]: correlationId,
@@ -33,8 +33,8 @@ test("internalFailure(request): conserva x-correlation-id y x-request-id en body
 
   const { res, lines } = await capture(() =>
     internalFailure(
-      "/api/webhooks/vemper",
-      "webhook_vemper_failed",
+      "/api/webhooks/centralone",
+      "webhook_centralone_failed",
       new Error("fallo interno postgres://user:sentinel@db.internal:5432/playnex"),
       request,
     ),
@@ -51,10 +51,10 @@ test("internalFailure(request): conserva x-correlation-id y x-request-id en body
   assert.equal(lines.length, 1);
   const line = JSON.parse(lines[0]!) as Record<string, unknown>;
   assert.equal(line.level, "error");
-  assert.equal(line.event, "webhook_vemper_failed");
+  assert.equal(line.event, "webhook_centralone_failed");
   assert.equal(line.correlationId, correlationId);
   assert.equal(line.requestId, requestId);
-  assert.equal(line.route, "/api/webhooks/vemper");
+  assert.equal(line.route, "/api/webhooks/centralone");
   assert.equal(line.method, "POST");
   assert.equal(line.status, 500);
   assert.equal(String(line.error).includes("sentinel"), false);

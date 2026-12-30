@@ -4,11 +4,10 @@
  * NULL.
  *
  * Se ejerce el camino real (caso de uso + BD efímera) para los tres flujos que
- * la spec nombra: webhook `completed`, `create-provider-order` y
- * `reconcile-provider-order`. El proveedor es un boundary HTTP, no un
- * repositorio: se simula el puerto `WorkClient`, nunca la persistencia. Si el
- * flujo real no escribiera lo que el AC supone, el assert falla — no hay mock
- * que tape el hueco.
+ * la spec nombra: webhook, `create-provider-order` y `reconcile-provider-order`.
+ * El proveedor es un boundary HTTP, no un repositorio: se simula el puerto
+ * `WorkClient`, nunca la persistencia. Si el flujo real no escribiera lo que el
+ * AC supone, el assert falla — no hay mock que tape el hueco.
  *
  * El barrido vive en `tests/support/sentinel-sweep.ts` (única fuente, T5.3).
  * `bytea` queda fuera del barrido: `deliveries.content_enc` se verifica cifrado
@@ -23,9 +22,8 @@ import { withTestTransaction } from "../../scripts/pg-test-harness.mjs";
 import { sweepSentinels } from "../support/sentinel-sweep.ts";
 import {
   KEYRING,
-  VEMPER,
+  PROVIDER,
   closePool,
-  completedBody,
   dbAdapter,
   getPool,
   hasDb,
@@ -34,10 +32,10 @@ import {
 } from "./fixtures/credential-egress.ts";
 import type { ProviderCall } from "../../src/features/vemper/domain/error-classification.ts";
 import { getIntentById } from "../../src/features/vemper/data/provider-orders.ts";
-import { vemperWork, type VemperWorkMethods } from "../../src/features/vemper/ports/work-client.ts";
+import { hexzWork, type ProviderOrderWorkMethods } from "../../src/features/vemper/ports/work-client.ts";
 
-const { handleVemperWebhook } = await import(
-  "../../src/features/vemper/application/handle-webhook.ts"
+const { handleProviderWebhook } = await import(
+  "../../src/features/vemper/application/handle-provider-webhook.ts"
 );
 const { createProviderOrder } = await import(
   "../../src/features/vemper/application/create-provider-order.ts"
@@ -54,22 +52,27 @@ after(async () => {
 const ok = (body: unknown): ProviderCall<unknown> => ({ ok: true, status: 200, body });
 
 /** Puerto del proveedor: la respuesta HTTP es lo único simulado. */
-function fakeVemper(input: { create?: unknown; get?: unknown }): VemperWorkMethods {
+function fakeProvider(input: {
+  create?: unknown;
+  get?: unknown;
+  codes?: unknown;
+}): ProviderOrderWorkMethods {
   return {
     createOrder: async () => ok(input.create ?? {}),
     getOrder: async () => ok(input.get ?? {}),
+    getOrderCodes: async () => ok(input.codes ?? { order: { items: [] } }),
   };
 }
 
 /** Cuenta habilitada con saldo: el create real exige saldo conocido. */
-async function seedVemperAccount(c: PoolClient): Promise<void> {
+async function seedProviderAccount(c: PoolClient): Promise<void> {
   await c.query(
     `INSERT INTO provider_accounts
        (provider, display_name, enabled, cost_currency, balance_amount, low_balance_threshold)
-     VALUES ($1, 'Vemper', true, 'USD', '100', NULL)
+     VALUES ($1, 'Hexz', true, 'USD', '100', NULL)
      ON CONFLICT (provider) DO UPDATE
        SET enabled = true, balance_amount = '100', low_balance_threshold = NULL`,
-    [VEMPER],
+    [PROVIDER],
   );
 }
 
@@ -80,7 +83,7 @@ async function seedVemperAccount(c: PoolClient): Promise<void> {
  */
 async function assertNoProviderEgress(
   c: PoolClient,
-  input: { sentinels: string[]; orderItems: string[]; code: string; pin: string },
+  input: { sentinels: string[]; orderItems: string[]; code: string },
 ): Promise<void> {
   // (a) Barrido de todas las columnas text/varchar/json/jsonb de `public`.
   assert.deepEqual(await sweepSentinels(c, input.sentinels), []);
@@ -107,7 +110,7 @@ async function assertNoProviderEgress(
   );
   assert.equal(payloads.rows[0].n, "0");
 
-  // Falsabilidad: el centinela SÍ entró al flujo y solo existe cifrado en
+  // Falsabilidad: el código SÍ entró al flujo y solo existe cifrado en
   // `deliveries.content_enc` (bytea, fuera del barrido).
   const deliveries = await c.query<{ order_item_id: string; content_enc: Buffer }>(
     `SELECT order_item_id, content_enc FROM deliveries WHERE order_item_id = ANY($1::uuid[])`,
@@ -119,31 +122,74 @@ async function assertNoProviderEgress(
     const opened = await withKeyring(KEYRING, async () => openContent(delivery.content_enc));
     const clear = JSON.stringify(opened.value);
     assert.ok(clear.includes(input.code), `la entrega de ${delivery.order_item_id} no trae el código`);
-    assert.ok(clear.includes(input.pin), `la entrega de ${delivery.order_item_id} no trae el pin`);
   }
 }
 
-test("T5.1 AC-ORD-1 webhook: completed con gift cards no deja sentinels en provider_orders", { skip: !hasDb }, async () => {
+function completedOrderBody(externalOrderId: string, code: string, extra: Record<string, unknown> = {}) {
+  return {
+    order: {
+      id: externalOrderId,
+      status: "completed",
+      items: [
+        {
+          id: `line-${externalOrderId}`,
+          product_id: "prod-1",
+          status: "completed",
+          quantity: 1,
+          delivered_count: 1,
+          codes: [{ code }],
+        },
+      ],
+      ...extra,
+    },
+  };
+}
+
+test("T5.1 AC-ORD-1 webhook: completed no deja sentinels del aviso en provider_orders", { skip: !hasDb }, async () => {
   await withTestTransaction(await getPool(), async (c) => {
     const code = `GIFT-ORD-${randomUUID()}`;
-    const pin = `PIN-ORD-${randomUUID()}`;
+    const bodySentinel = `BODY-ORD-${randomUUID()}`;
+    const pinSentinel = `PIN-ORD-${randomUUID()}`;
     const externalOrderId = `ord-webhook-${randomUUID()}`;
+    const eventId = `evt-${randomUUID()}`;
     const seed = await seedIntent(c, externalOrderId);
+    const rawBody = JSON.stringify({
+      event: "order.completed",
+      event_id: eventId,
+      order: {
+        id: externalOrderId,
+        status: "completed",
+        gift_cards: [{ code: bodySentinel, pin: pinSentinel, value: "10.00", currency: "USD" }],
+      },
+    });
 
     const result = await withKeyring(KEYRING, () =>
-      handleVemperWebhook(
-        // El caso de uso solo usa `query`; `dbAdapter` evita abrir otra conexión.
-        { db: dbAdapter(c), correlationId: "ord-webhook" },
-        { rawBody: completedBody(externalOrderId, code, pin) },
+      handleProviderWebhook(
+        {
+          db: dbAdapter(c),
+          client: hexzWork(
+            fakeProvider({
+              get: completedOrderBody(externalOrderId, code),
+              codes: {
+                order: {
+                  id: externalOrderId,
+                  items: [{ codes: [{ code }], credentials: { user: bodySentinel } }],
+                },
+              },
+            }),
+          ),
+          correlationId: "ord-webhook",
+        },
+        { provider: "hexz", rawBody, eventIdHeader: eventId },
       ),
     );
     assert.equal(result.outcome, "stored");
+    assert.equal(result.reconcile, "delivered");
 
     await assertNoProviderEgress(c, {
-      sentinels: [code, pin],
+      sentinels: [bodySentinel, pinSentinel],
       orderItems: [seed.orderItemId],
       code,
-      pin,
     });
   });
 });
@@ -151,9 +197,8 @@ test("T5.1 AC-ORD-1 webhook: completed con gift cards no deja sentinels en provi
 test("T5.1 AC-ORD-1 create: credenciales en la respuesta del proveedor no llegan a provider_orders", { skip: !hasDb }, async () => {
   await withTestTransaction(await getPool(), async (c) => {
     const code = `GIFT-ORD-${randomUUID()}`;
-    const pin = `PIN-ORD-${randomUUID()}`;
     const providerCredential = `PROV-ORD-${randomUUID()}`;
-    await seedVemperAccount(c);
+    await seedProviderAccount(c);
     const externalOrderId = `ord-create-${randomUUID()}`;
     const seed = await seedIntent(c, externalOrderId);
     // El intent nace `unknown` en la semilla; el create solo reclama `pending`.
@@ -165,17 +210,20 @@ test("T5.1 AC-ORD-1 create: credenciales en la respuesta del proveedor no llegan
       createProviderOrder(
         {
           db: c,
-          client: vemperWork(
-            fakeVemper({
-              create: {
-                id: `prov-${randomUUID()}`,
-                status: "completed",
-                gift_cards: [{ code, pin, value: "5.00", currency: "USD" }],
+          client: hexzWork(
+            fakeProvider({
+              create: completedOrderBody(externalOrderId, code, {
                 credentials: { user: providerCredential, pass: providerCredential },
+              }),
+              codes: {
+                order: {
+                  id: externalOrderId,
+                  items: [{ codes: [{ code }], credentials: { user: providerCredential } }],
+                },
               },
             }),
           ),
-          provider: VEMPER,
+          provider: PROVIDER,
           correlationId: "ord-create",
           now: () => Date.now(),
         },
@@ -185,10 +233,9 @@ test("T5.1 AC-ORD-1 create: credenciales en la respuesta del proveedor no llegan
     assert.equal(result.outcome, "created");
 
     await assertNoProviderEgress(c, {
-      sentinels: [code, pin, providerCredential],
+      sentinels: [code, providerCredential],
       orderItems: [seed.orderItemId],
       code,
-      pin,
     });
   });
 });
@@ -196,7 +243,6 @@ test("T5.1 AC-ORD-1 create: credenciales en la respuesta del proveedor no llegan
 test("T5.1 AC-ORD-1 reconcile: credenciales en la respuesta del sondeo no llegan a provider_orders", { skip: !hasDb }, async () => {
   await withTestTransaction(await getPool(), async (c) => {
     const code = `GIFT-ORD-${randomUUID()}`;
-    const pin = `PIN-ORD-${randomUUID()}`;
     const providerCredential = `PROV-ORD-${randomUUID()}`;
     const externalOrderId = `ord-reconcile-${randomUUID()}`;
     const seed = await seedIntent(c, externalOrderId);
@@ -207,17 +253,20 @@ test("T5.1 AC-ORD-1 reconcile: credenciales en la respuesta del sondeo no llegan
       reconcileProviderOrder(
         {
           db: c,
-          client: vemperWork(
-            fakeVemper({
-              get: {
-                id: externalOrderId,
-                status: "completed",
-                gift_cards: [{ code, pin, value: "5.00", currency: "USD" }],
+          client: hexzWork(
+            fakeProvider({
+              get: completedOrderBody(externalOrderId, code, {
                 credentials: { user: providerCredential, pass: providerCredential },
+              }),
+              codes: {
+                order: {
+                  id: externalOrderId,
+                  items: [{ codes: [{ code }], credentials: { user: providerCredential } }],
+                },
               },
             }),
           ),
-          provider: VEMPER,
+          provider: PROVIDER,
           correlationId: "ord-reconcile",
           now: () => Date.now(),
         },
@@ -227,11 +276,9 @@ test("T5.1 AC-ORD-1 reconcile: credenciales en la respuesta del sondeo no llegan
     assert.equal(result.outcome, "delivered");
 
     await assertNoProviderEgress(c, {
-      sentinels: [code, pin, providerCredential],
+      sentinels: [code, providerCredential],
       orderItems: [seed.orderItemId],
       code,
-      pin,
     });
   });
 });
-

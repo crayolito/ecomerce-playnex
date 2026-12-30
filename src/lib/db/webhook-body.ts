@@ -1,6 +1,6 @@
 /**
  * Digest del cuerpo de un webhook entrante, compartido por los escritores de
- * `webhook_events` (Vemper y Binance) para que el hash tenga una sola
+ * `webhook_events` (Central One, Hexz y Binance) para que el hash tenga una sola
  * semántica.
  *
  * Se hashean los BYTES EXACTOS que verificó el HMAC (AC-HASH-1), no

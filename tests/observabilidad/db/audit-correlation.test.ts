@@ -99,7 +99,7 @@ test(
 );
 
 test(
-  "AC-OBS-18: escritor directo de Vemper persiste correlation_id o NULL",
+  "AC-OBS-18: escritor directo de proveedor persiste correlation_id o NULL",
   { skip: !available },
   async () => {
     const pool = await testPool();

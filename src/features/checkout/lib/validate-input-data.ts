@@ -65,6 +65,13 @@ export function validateCheckoutInputData(
       if (field.required) fieldErrors.set(field.key, [INPUT_DATA_INVALID]);
       continue;
     }
+    if (field.type === "select") {
+      const allowedValues = new Set((field.options ?? []).map((option) => option.value));
+      if (!allowedValues.has(value)) {
+        fieldErrors.set(field.key, [INPUT_DATA_INVALID]);
+        continue;
+      }
+    }
     if (
       validateFormat &&
       ((field.type === "email" && !z.email().safeParse(value).success) ||

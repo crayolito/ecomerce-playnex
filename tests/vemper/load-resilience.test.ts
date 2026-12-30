@@ -28,7 +28,7 @@ const { retryPendingOrders } = await import(
 );
 const { runProviderTick } = await import("../../src/features/vemper/infra/tick.ts");
 import type { ProviderCall } from "../../src/features/vemper/domain/error-classification.ts";
-import { vemperWork, type VemperWorkMethods } from "../../src/features/vemper/ports/work-client";
+import { hexzWork, type ProviderOrderWorkMethods } from "../../src/features/vemper/ports/work-client";
 
 const hasDb = isHappyPathAvailable();
 let sharedPool: Pool | null = null;
@@ -47,7 +47,7 @@ after(async () => {
   if (sharedPool) await sharedPool.end();
 });
 
-const PROVIDER = "vemper";
+const PROVIDER = "hexz";
 const N = 100;
 const ok = (body: unknown, status = 200): ProviderCall<unknown> => ({ ok: true, status, body });
 const timeout = (): ProviderCall<unknown> => ({ ok: false, kind: "timeout", status: null, detail: null, retryAfterMs: null });
@@ -63,35 +63,51 @@ test("C8 IDs del fake son inyectivos aunque compartan prefijo UUID", () => {
   assert.notEqual(a.code, b.code);
 });
 
+function completedHexzOrder(id: string, code: string) {
+  return {
+    order: {
+      id,
+      status: "completed",
+      items: [
+        {
+          id: `line-${id}`,
+          product_id: "prod-c8",
+          status: "completed",
+          quantity: 1,
+          delivered_count: 1,
+          codes: [{ code }],
+        },
+      ],
+    },
+  };
+}
+
 function fakeVemperStateful() {
   const calls = { create: 0, probe: 0 };
   let healthy = false;
-  const client: VemperWorkMethods & { getBalance(): Promise<ProviderCall<unknown>> } = {
-    creates: [],
-    gets: [],
-    async createOrder(req: { orderId: string; products: { priceId: string; quantity: number }[] }) {
+  const client: ProviderOrderWorkMethods & { getBalance(): Promise<ProviderCall<unknown>> } = {
+    async createOrder(req: { idempotencyKey: string }) {
       calls.create += 1;
       if (!healthy) return timeout();
-      const ids = providerOrderIdentifiers(req.orderId);
-      return ok({ id: ids.id, external_order_id: req.orderId, status: "completed", gift_cards: [{ code: ids.code, pin: "1", value: "1.9", currency: "USD" }] });
+      const ids = providerOrderIdentifiers(req.idempotencyKey);
+      return ok(completedHexzOrder(ids.id, ids.code), 201);
     },
     async getOrder(id: string) {
-      return ok({ id, status: "completed" });
+      const ids = providerOrderIdentifiers(id);
+      return ok(completedHexzOrder(id, ids.code));
     },
     async getBalance() {
       calls.probe += 1;
       return healthy ? ok({ balance: 50 }) : timeout();
     },
-  } as never as VemperWorkMethods & { getBalance(): Promise<ProviderCall<unknown>>; creates: string[]; gets: string[] };
-  (client as unknown as { creates: string[] }).creates = [];
-  (client as unknown as { gets: string[] }).gets = [];
+  };
   return {
     client,
     calls,
     setHealthy(v: boolean) {
       healthy = v;
     },
-    work: () => vemperWork(client, async () => healthy),
+    work: () => hexzWork(client, async () => healthy),
   };
 }
 
@@ -190,7 +206,7 @@ async function setAccount(c: PoolClient, enabled: boolean, balance: string, thre
        (provider, display_name, enabled, cost_currency, balance_amount,
         low_balance_threshold, sync_interval_minutes, stale_after_intervals, has_webhooks,
         breaker_failure_threshold, max_orders_per_minute)
-     VALUES ($1, 'Vemper', $2, 'USD', $3, $4, 30, 3, false, $5, $6)`,
+     VALUES ($1, 'Hexz', $2, 'USD', $3, $4, 30, 3, false, $5, $6)`,
     [PROVIDER, enabled, balance, threshold, breakerThreshold, maxPerMinute],
   );
 }
@@ -334,14 +350,6 @@ test("C8 fase 2: proveedor recuperado → sonda cierra breaker y el lote drena",
     } finally {
       check.release();
     }
-    const diag = await p.connect();
-    try {
-      const d = await diag.query(`SELECT breaker_consecutive_failures AS cf, breaker_opened_at AS po FROM provider_accounts WHERE provider = $1`, [PROVIDER]);
-      const st = await diag.query(`SELECT status, count(*)::int AS n FROM provider_orders WHERE provider = $1 AND idempotency_key LIKE $2 GROUP BY status`, [PROVIDER, keyLike]);
-      console.error("DIAG2", JSON.stringify(d.rows[0]), JSON.stringify(st.rows));
-    } finally {
-      diag.release();
-    }
     assert.ok(opened !== null, "breaker debe estar abierto");
 
     // El proveedor vuelve: el tick (con sonda) cierra y drena. Los unknown
@@ -440,8 +448,6 @@ test("C8 fase 3: saldo bajo umbral → deferred retenido sin vender (nunca faile
          WHERE provider = $1 AND idempotency_key LIKE $2 AND status = 'pending' AND last_error = 'low_balance'`,
         [PROVIDER, keyLike],
       );
-      const diag3 = await c.query(`SELECT status, last_error, count(*)::int AS n FROM provider_orders WHERE idempotency_key LIKE $1 GROUP BY status, last_error`, [keyLike]);
-      console.error("DIAG3", JSON.stringify(diag3.rows));
       assert.equal(deferredC8.rows[0].n, "5");
       const statuses = await c.query<{ status: string; n: string }>(
         `SELECT status, count(*)::text AS n FROM provider_orders
