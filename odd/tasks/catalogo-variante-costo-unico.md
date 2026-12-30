@@ -73,7 +73,7 @@ Aprobado por dev: 2026-12-30 sha256:a055bfb69965 (sellado por agente; dev dijo: 
 - [x] **T2** (S1) — Prueba de compra de punta a punta como red de seguridad. Ruta: delegado, en paralelo con T1 y T3. Rollback: revert.
 - [x] **T3** (S2, S3, S6) — Costo base único en servidor y formularios. Ruta: inline. Rollback: revert.
 - [x] **T4** (S4, S5) — Credenciales en el alta Inmediata, después de T3 porque comparten archivos. Ruta: inline. Rollback: revert.
-- [ ] **T5** (S8) — Verificador independiente, `sdd:verify` y cierre. Ruta: delegado + inline.
+- [x] **T5** (S8) — Verificador independiente, `sdd:verify` y cierre. Ruta: delegado + inline.
 
 ## Log
 
@@ -85,3 +85,38 @@ Aprobado por dev: 2026-12-30 sha256:a055bfb69965 (sellado por agente; dev dijo: 
 - **L6** — T1 y T2 revisadas. La `0056` deja los 8 precios (4 % × USD/BOB) iguales tras `up` y tras `down`. **Aviso para el deploy:** una variante con base fija que hoy está bloqueada por vender bajo su costo viejo o bajo el margen mínimo queda vendible a ese mismo precio; hay que listarlas antes. La prueba de compra de T2 ahora carga la credencial en el alta (S5): `test:checkout` 220/220 y `test:entrega` 141/141.
 - **L7** — Verificador independiente: compra, precios, migración, atomicidad y fugas sin hallazgos. Un bloqueante: `tests/paginas/product-description-admin.test.ts` contaba 2 usos de `assertHtmlBytesWithinLimit` en `catalog-admin-commands.ts`, y el alta se mudó a `create-product.ts`. Antes de tocarlo: el assert pasa a exigir la protección en cada archivo (edición y alta), no se relaja.
 - **L8** — Segundo hallazgo (S5, «un código por línea»): el importador parte por coma, `;` o tabulador, así que `AAAA,BBBB` se vendía como dos medios códigos aunque la pantalla decía «1 código». El alta ahora rechaza esa línea sin mostrarla. «Cargar stock» sigue partiendo, porque un test existente lo exige: lo decide el dev.
+- **L9** — Recheck del verificador: los dos hallazgos resueltos. Recibo completo en verde (26 gates), con `NEXT_PUBLIC_APP_URL=https://playnexstore.com` en el proceso porque el `.env` local apunta a localhost y el build lo rechaza. Sin revisión visual en navegador. `Estado` sigue abierta hasta el merge, que decide el dev.
+
+```
+=== RECIBO SDD ===
+tree 53a264b3253ad4e18be9489efcfb730ba38a429c
+head 3e20465bb3a1bf4ee2d36d66794fa587c8d387d8
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node .cursor/scripts/sdd/kit-self-test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+escrito /root/proyectos/ecommerce/.sdd/receipt.json
+==================
+```
