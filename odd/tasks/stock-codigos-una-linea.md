@@ -4,7 +4,7 @@ Objetivo: en productos de códigos, «Cargar stock» guarda cada línea como un 
 Rama: `feat/catalogo-variante-costo-unico`. Entrega: `ask-on-risk`. Runner: `npm run sdd:verify`. Solo local: sin push, merge ni deploy.
 
 Paths: src/features/admin/domain/stock-import.ts, src/features/admin/components/admin-import-modal.tsx, src/features/admin/lib/admin-product-draft.ts, tests/admin/stock-domain.test.ts, tests/admin/stock-import.test.ts, tests/admin/delivery-mode-ui.test.ts, odd/tasks/stock-codigos-una-linea.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 792e262d
 Aprobado por dev: 2026-12-30 sha256:0b7fdef38851 (sellado por agente; dev dijo: "ok dale")
 
@@ -111,3 +111,4 @@ test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run 
 escrito /root/proyectos/ecommerce/.sdd/receipt.json
 ==================
 ```
+- **L5** — Cerrada junto con el mismo deploy `6d824e4`. El arreglo de un código por línea quedó en producción con el resto del alta.

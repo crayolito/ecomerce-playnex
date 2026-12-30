@@ -4,7 +4,7 @@ Objetivo: el admin carga un solo número en USD por variante y los 4 % salen de 
 Rama: `feat/catalogo-variante-costo-unico`. Entrega: `ask-on-risk`. Runner: `npm run sdd:verify`. Solo local: sin push, merge ni deploy.
 
 Paths: db/migrations/0056_variant_single_cost_base.sql, db/schema.sql, .cursor/skills/database/schema/**, src/features/admin/**, src/features/vemper/**, tests/admin/**, tests/catalogo/**, tests/chat/**, tests/checkout/**, tests/entrega/**, tests/helpers/**, tests/paginas/product-description-admin.test.ts, tests/vemper/**, odd/tasks/catalogo-variante-costo-unico.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 792e262d
 Aprobado por dev: 2026-12-30 sha256:a055bfb69965 (sellado por agente; dev dijo: "ok acepto el plan toma encunta lo sigueiten | quedo claro dale empieza | como dice en la A una sola variante como producto me quedo con esto esa varaibe tendaor un preio y los 4 % enteinde  ?")
 
@@ -120,3 +120,4 @@ test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run 
 escrito /root/proyectos/ecommerce/.sdd/receipt.json
 ==================
 ```
+- **L10** — Cerrada tras el deploy. Merge `6d824e4` en `main`, migración `0056` aplicada en `playnex_pgprod` (`applied=54 pending=0`) y deploy `10gZYrywAeItYSJFazMLp` en `done` con ese commit. Las 2 variantes del admin pasaron a costo base; los 1.724 porcentajes no cambiaron. El precio visible de Apex sigue en Bs 246,80.
