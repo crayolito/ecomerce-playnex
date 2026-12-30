@@ -20,7 +20,7 @@ export const SINGLE_COLUMN_LABEL = "Código";
 export type ParsedRow = { row: number; payload: UnitPayloadV1 };
 export type RejectedRow = {
   row: number;
-  reason: UnitRejectReason | "COLUMNS_MISMATCH";
+  reason: UnitRejectReason | "COLUMNS_MISMATCH" | "SPLIT_CODE";
   detail?: string;
 };
 export type ParseResult = {
@@ -201,38 +201,46 @@ function delimiterTokenCount(line: string, delimiter: string): number {
   return line.split(delimiter).length;
 }
 
-/**
- * Carga en lote de códigos/licencias (`code_pool`): acepta códigos separados por
- * coma, punto y coma, tabulador o salto de línea. Ignora vacíos y permite una
- * cabecera `Código` al inicio. Cada token es una unidad de stock; los duplicados
- * exactos los descarta el importador (`DUPLICATE`).
- */
-export function parseCodeBatchText(
-  text: string,
-  maxRows: number = DEFAULT_MAX_ROWS,
-): ParseResult {
-  const rawTokens = text.split(/[,\t;\r\n]+/).map((token) => token.trim());
-  const tokens = rawTokens.filter((token) => token !== "");
-  if (tokens.length > 1 && CODE_HEADER_RE.test(tokens[0])) tokens.shift();
+const CODE_SPLIT_RE = /[,;\t]/;
 
+/**
+ * `code_pool`: one non-empty line is one code. A line that still carries a comma,
+ * semicolon or tab is rejected whole, so one code is never stored as two units.
+ * The first content line may be a header such as `Código`.
+ */
+function parseCodeLines(text: string, maxRows: number): ParseResult {
   const rows: ParsedRow[] = [];
   const rejected: RejectedRow[] = [];
+  const lines = text.split(/\r?\n/);
   let totalRows = 0;
-  for (let index = 0; index < tokens.length; index += 1) {
+  let seenContent = false;
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const value = lines[index].trim();
+    if (value === "") continue;
+    const row = index + 1;
+    if (!seenContent) {
+      seenContent = true;
+      if (CODE_HEADER_RE.test(value)) continue;
+    }
     totalRows += 1;
     if (totalRows > maxRows) tooLarge(maxRows);
-    const validation = validateUnitPayload([{ label: SINGLE_COLUMN_LABEL, value: tokens[index] }]);
-    const row = index + 1;
+    if (CODE_SPLIT_RE.test(value)) {
+      rejected.push({ row, reason: "SPLIT_CODE", detail: "one code per line" });
+      continue;
+    }
+    const validation = validateUnitPayload([{ label: SINGLE_COLUMN_LABEL, value }]);
     if (validation.ok) rows.push({ row, payload: validation.payload });
     else rejected.push({ row, reason: validation.reason, detail: validation.detail });
   }
+
   return { rows, rejected, totalRows };
 }
 
 /**
  * Parser específico para variantes `code_pool`: si el texto pegado es una tabla
  * CSV de varias columnas (p. ej. `Código,Extra`) mantiene el rechazo por forma;
- * si es un lote de códigos separados por coma o uno por línea, los expande.
+ * si no, cada línea es un código.
  */
 export function parseCodePoolImportText(
   text: string,
@@ -251,7 +259,7 @@ export function parseCodePoolImportText(
       }
     }
   }
-  return parseCodeBatchText(text, maxRows);
+  return parseCodeLines(text, maxRows);
 }
 
 const ACCOUNT_EMAIL_LABEL = "Correo";

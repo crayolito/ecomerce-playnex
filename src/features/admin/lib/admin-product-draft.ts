@@ -504,7 +504,7 @@ export function initialStockText(
   }
   const codes = codePoolLines(stock.codes);
   if (codes.length === 0) return { ok: false, message: "Agregá al menos un código." };
-  // The importer splits on these, so one code would be sold as two broken units.
+  // The importer rejects these lines, so creation stops before a split code is stored.
   const splitIndex = codes.findIndex((code) => /[,;\t]/.test(code.trim()));
   if (splitIndex !== -1) {
     return {

@@ -449,19 +449,32 @@ test("estado: motivo obligatorio y ≤ 500 (AC-INV-12)", () => {
 });
 
 
-test("code_pool: lote de códigos separados por coma descarta vacíos y cabecera", () => {
-  const batch = parseCodePoolImportText(" CÓD-1 , CÓD-2,, \n CÓD-3 ; CÓD-1\tCÓD-4 ");
-  assert.equal(batch.totalRows, 5);
-  assert.equal(batch.rejected.length, 0);
+test("code_pool: each non-empty line is one code; a split line is rejected without its content", () => {
+  const batch = parseCodePoolImportText(" CÓD-1 \n\n CÓD-2 \n CÓD-1 , CÓD-3 \n CÓD-4\tCÓD-5 ; CÓD-6 ");
+  assert.equal(batch.totalRows, 4);
   assert.deepEqual(
     batch.rows.map((row) => row.payload.fields[0].value),
-    ["CÓD-1", "CÓD-2", "CÓD-3", "CÓD-1", "CÓD-4"],
+    ["CÓD-1", "CÓD-2"],
   );
-  const withHeader = parseCodePoolImportText("Código,LIC-1,LIC-2");
+  assert.deepEqual(
+    batch.rejected.map((row) => ({ row: row.row, reason: row.reason })),
+    [
+      { row: 4, reason: "SPLIT_CODE" },
+      { row: 5, reason: "SPLIT_CODE" },
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(batch.rejected), /CÓD-/);
+
+  const withHeader = parseCodePoolImportText("Código\nLIC-1\nLIC-2");
   assert.deepEqual(
     withHeader.rows.map((row) => row.payload.fields[0].value),
     ["LIC-1", "LIC-2"],
   );
+
+  const commaHeader = parseCodePoolImportText("Código,LIC-1,LIC-2");
+  assert.equal(commaHeader.rows.length, 0);
+  assert.equal(commaHeader.rejected[0]?.reason, "SPLIT_CODE");
+  assert.doesNotMatch(JSON.stringify(commaHeader), /LIC-1|LIC-2/);
 });
 
 test("code_pool: CSV de varias columnas sigue rechazándose por forma", () => {

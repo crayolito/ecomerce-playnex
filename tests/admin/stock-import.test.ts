@@ -597,23 +597,39 @@ test("concurrencia: dos importaciones simultáneas dejan exactamente una unidad"
   }
 });
 
-test("code_pool: códigos separados por coma crean una unidad por código y descartan vacíos/duplicados", { skip: !available }, async () => {
+test("code_pool: one code per line; a line with comma is rejected and the other lines are stored", { skip: !available }, async () => {
   const pool = await testPool();
   await withTestTransaction(pool, async (c) => {
     const admin = await seedAdmin(c);
     const code = await seedVariant(c, "own_stock", "code_pool");
     const result = await importStock(depsFor(c, admin), {
       variantId: code.variantId,
-      text: "COD-1, COD-2,, COD-2 ,COD-3\n",
+      text: "COD-1\nCOD-2\nCOD-2\nCOD-3\nAAAA,BBBB\n",
     });
     assert.equal(result.ok, true, JSON.stringify(result));
     if (!result.ok) return;
-    assert.equal(result.data.total, 4);
+    assert.equal(result.data.total, 5);
     assert.equal(result.data.valid, 3);
-    assert.equal(result.data.rejected, 1);
-    assert.equal(result.data.errors[0]?.reason, "DUPLICATE");
+    assert.equal(result.data.rejected, 2);
+    assert.deepEqual(
+      result.data.errors.map((error) => error.reason).sort(),
+      ["DUPLICATE", "SPLIT_CODE"],
+    );
+    assert.equal(result.data.errors.find((error) => error.reason === "SPLIT_CODE")?.row, 5);
     assert.equal(await unitCount(c, code.variantId), 3);
-    assert.doesNotMatch(JSON.stringify(result), /COD-1|COD-2|COD-3/);
+    assert.doesNotMatch(JSON.stringify(result), /COD-1|COD-2|COD-3|AAAA|BBBB/);
+
+    const splitOnly = await importStock(depsFor(c, admin), {
+      variantId: code.variantId,
+      text: "COD-1, COD-2,, COD-2 ,COD-3\n",
+    });
+    assert.equal(splitOnly.ok, true, JSON.stringify(splitOnly));
+    if (!splitOnly.ok) return;
+    assert.equal(splitOnly.data.valid, 0);
+    assert.equal(splitOnly.data.rejected, 1);
+    assert.equal(splitOnly.data.errors[0]?.reason, "SPLIT_CODE");
+    assert.equal(await unitCount(c, code.variantId), 3);
+    assert.doesNotMatch(JSON.stringify(splitOnly), /COD-1|COD-2|COD-3/);
   });
 });
 
