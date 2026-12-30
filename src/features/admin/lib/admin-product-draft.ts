@@ -70,7 +70,7 @@ export const DELIVERY_MODE_OPTIONS: ReadonlyArray<{ value: DeliveryMode; label: 
   {
     value: "own_stock",
     label: "Inmediata",
-    hint: "Se entrega sola tras el pago. Cada unidad cargada suma 1 de stock; después de guardar vas a cargarla.",
+    hint: "Se entrega sola tras el pago. Cada credencial que cargues abajo suma 1 de stock.",
   },
 ];
 
@@ -98,17 +98,15 @@ export function productStockLabel(
   return isSingleAutomaticManualType(row.manualFulfillmentType) && row.variantCount > 0 ? "Ilimitado" : "—";
 }
 
-/** With `derived` the base is the cost and is never sent. */
-export type PricingDraft = { baseMode: "manual" | "derived"; baseUsd: string; markups: PriceMarkups };
+/** `syncedCost`: the provider sync owns the cost base, so it is shown but never sent. */
+export type PricingDraft = { syncedCost: boolean; baseUsd: string; markups: PriceMarkups };
 
-type FixedPricingPayload = { baseUsd: string; markups: PriceMarkups };
-export type PricingPayload = FixedPricingPayload | { baseMode: "derived"; markups: PriceMarkups };
+type CostBasePricingPayload = { baseUsd: string; markups: PriceMarkups };
+export type PricingPayload = CostBasePricingPayload | { baseMode: "derived"; markups: PriceMarkups };
 
 export type VariantDraft = {
   name: string;
   isEnabled: boolean;
-  /** Costo siempre en USD; vacío = sin costo. */
-  costAmount: string;
   /** Solo recargas manuales (`manual_topup`); vacío = null (sin tope). */
   stockQuantity: string;
   pricing: PricingDraft;
@@ -118,8 +116,6 @@ export type VariantPayload = {
   name: string;
   isEnabled: boolean;
   pricing?: PricingPayload;
-  costAmount: string | null;
-  costCurrency: "USD" | null;
   stockQuantity?: number | null;
 };
 
@@ -127,9 +123,8 @@ export function emptyVariantDraft(): VariantDraft {
   return {
     name: "",
     isEnabled: false,
-    costAmount: "",
     stockQuantity: "",
-    pricing: { baseMode: "manual", baseUsd: "", markups: emptyMarkups() },
+    pricing: { syncedCost: false, baseUsd: "", markups: emptyMarkups() },
   };
 }
 
@@ -147,15 +142,23 @@ export function inputSchemaDraftFromFields(fields: readonly InputSchemaFieldV1[]
   return fields.map(inputFieldDraftOf);
 }
 
+/** Provider variants show the synced cost even when they still sell with an older fixed base. */
+function costBaseOf(variant: VariantRowDTO): string {
+  if (variant.isProvider && variant.costCurrency === "USD") return variant.costAmount ?? "";
+  if (variant.isProvider && variant.pricing?.baseMode !== "derived") return "";
+  return variant.pricing?.baseUsd ?? "";
+}
+
 export function variantDraftFromRow(variant: VariantRowDTO): VariantDraft {
   return {
     name: variant.name,
     isEnabled: variant.isEnabled,
-    costAmount: variant.costAmount ?? "",
     stockQuantity: variant.stockQuantity !== null ? String(variant.stockQuantity) : "",
-    pricing: variant.pricing
-      ? { baseMode: variant.pricing.baseMode, baseUsd: variant.pricing.baseUsd ?? "", markups: { ...variant.pricing.markups } }
-      : { baseMode: "manual", baseUsd: "", markups: emptyMarkups() },
+    pricing: {
+      syncedCost: variant.isProvider,
+      baseUsd: costBaseOf(variant),
+      markups: variant.pricing ? { ...variant.pricing.markups } : emptyMarkups(),
+    },
   };
 }
 
@@ -193,8 +196,7 @@ export function normalizedInputSchema(fields: InputFieldDraft[]): InputSchemaFie
   });
 }
 
-const DECIMAL_INPUT_RE = /^\d+(?:\.\d+)?$/;
-const BASE_INPUT_RE = /^\d{1,12}(?:\.\d{1,2})?$/;
+const COST_BASE_INPUT_RE = /^\d{1,10}(?:\.\d{1,2})?$/;
 
 function trimmedMarkups(markups: PriceMarkups): PriceMarkups {
   const result = emptyMarkups();
@@ -204,18 +206,13 @@ function trimmedMarkups(markups: PriceMarkups): PriceMarkups {
 
 /**
  * Payload de variante para el flujo admin: sin `fulfillmentType`/`inputSchema`/`position`
- * (el servidor deriva el tipo del producto y ubica la variante al final). El costo es
- * siempre USD: `costCurrency` viaja `"USD"` con costo y `null` sin costo.
+ * (el servidor deriva el tipo del producto y ubica la variante al final). `keepPricing` omite
+ * los precios: guardar otro campo no debe reescribir el costo base ni mover el precio de venta.
  */
 export function buildVariantPayload(
   draft: VariantDraft,
-  options?: { withStockQuantity?: boolean; requireStockQuantity?: boolean; allowUnpriced?: boolean },
+  options?: { withStockQuantity?: boolean; requireStockQuantity?: boolean; keepPricing?: boolean },
 ): { ok: true; payload: VariantPayload } | { ok: false; message: string } {
-  const costAmount = draft.costAmount.trim();
-  if (costAmount !== "" && !DECIMAL_INPUT_RE.test(costAmount)) {
-    return { ok: false, message: "Costo inválido: usá un número en dólares (ej. 10.50)." };
-  }
-
   let stockQuantity: number | null | undefined;
   if (options?.withStockQuantity) {
     const raw = draft.stockQuantity.trim();
@@ -245,12 +242,14 @@ export function buildVariantPayload(
     return { ok: false, message: `${invalid.label}: usá un % entre 0 y 1000, con hasta 4 decimales.` };
   }
   let pricing: PricingPayload | undefined;
-  if (draft.pricing.baseMode === "derived") {
-    if (costAmount === "") return { ok: false, message: "Una base atada al costo necesita un costo cargado." };
+  if (options?.keepPricing) {
+    pricing = undefined;
+  } else if (draft.pricing.syncedCost) {
+    if (baseUsd === "") return { ok: false, message: "El proveedor todavía no informó el costo de esta variante." };
     pricing = { baseMode: "derived", markups };
-  } else if (!(options?.allowUnpriced && baseUsd === "" && MARKUP_KEYS.every((key) => markups[key] === ""))) {
-    if (!BASE_INPUT_RE.test(baseUsd) || !/[1-9]/.test(baseUsd)) {
-      return { ok: false, message: "Precio base obligatorio: usá un monto en dólares mayor a 0, con hasta 2 decimales." };
+  } else {
+    if (!COST_BASE_INPUT_RE.test(baseUsd) || !/[1-9]/.test(baseUsd)) {
+      return { ok: false, message: "Costo base obligatorio: usá un monto en dólares mayor a 0, con hasta 2 decimales." };
     }
     pricing = { baseUsd, markups };
   }
@@ -261,8 +260,6 @@ export function buildVariantPayload(
       name: draft.name.trim(),
       isEnabled: draft.isEnabled,
       ...(pricing ? { pricing } : {}),
-      costAmount: costAmount === "" ? null : costAmount,
-      costCurrency: costAmount === "" ? null : "USD",
       ...(stockQuantity !== undefined ? { stockQuantity } : {}),
     },
   };
@@ -270,9 +267,9 @@ export function buildVariantPayload(
 
 export type InitialVariantPayload = {
   fulfillmentType: DeliveryMode;
-  pricing: FixedPricingPayload;
-  costAmount: string | null;
-  costCurrency: "USD" | null;
+  pricing: CostBasePricingPayload;
+  /** Solo inmediata: las credenciales con las que nace el producto. */
+  stockText?: string;
 };
 
 /**
@@ -282,6 +279,7 @@ export type InitialVariantPayload = {
 export function buildInitialVariantPayload(
   draft: VariantDraft,
   mode: DeliveryMode | "",
+  stockText?: string,
 ):
   | { ok: true; payload: InitialVariantPayload }
   | { ok: false; message: string } {
@@ -290,7 +288,6 @@ export function buildInitialVariantPayload(
     ...draft,
     name: SINGLE_VARIANT_NAME,
     isEnabled: false,
-    pricing: { ...draft.pricing, baseMode: "manual" },
   });
   if (!built.ok) return built;
   return {
@@ -298,8 +295,7 @@ export function buildInitialVariantPayload(
     payload: {
       fulfillmentType: mode,
       pricing: { baseUsd: draft.pricing.baseUsd.trim(), markups: trimmedMarkups(draft.pricing.markups) },
-      costAmount: built.payload.costAmount,
-      costCurrency: built.payload.costCurrency,
+      ...(mode === "own_stock" && stockText !== undefined ? { stockText } : {}),
     },
   };
 }
@@ -482,9 +478,58 @@ export function serializeAccountPoolRows(
   };
 }
 
+function codePoolLines(text: string): string[] {
+  return text.split(/\r?\n/).filter((line) => line.trim() !== "");
+}
+
 /** `code_pool` cuenta líneas no vacías: una línea es un código. */
 export function countCodePoolLines(text: string): number {
-  return text.split(/\r?\n/).filter((line) => line.trim() !== "").length;
+  return codePoolLines(text).length;
+}
+
+export type InitialStockDraft = { accounts: AccountPoolRow[]; codes: string };
+
+export function emptyInitialStock(): InitialStockDraft {
+  return { accounts: [emptyAccountPoolRow()], codes: "" };
+}
+
+/** Credenciales del alta inmediata, en el mismo texto que espera el importador. Mínimo una. */
+export function initialStockText(
+  manualType: ProductRowDTO["manualFulfillmentType"],
+  stock: InitialStockDraft,
+): { ok: true; text: string } | { ok: false; message: string } {
+  if (manualType === "account_pool") {
+    const built = serializeAccountPoolRows(stock.accounts);
+    return built.ok ? { ok: true, text: built.text } : built;
+  }
+  const codes = codePoolLines(stock.codes);
+  if (codes.length === 0) return { ok: false, message: "Agregá al menos un código." };
+  // The importer splits on these, so one code would be sold as two broken units.
+  const splitIndex = codes.findIndex((code) => /[,;\t]/.test(code.trim()));
+  if (splitIndex !== -1) {
+    return {
+      ok: false,
+      message: `Código ${splitIndex + 1}: tiene coma, punto y coma o tabulador. Poné un solo código por línea.`,
+    };
+  }
+  return { ok: true, text: stock.codes };
+}
+
+/** Traduce los `fila:motivo` del servidor a la cuenta o código que el admin ve en pantalla. */
+export function stockRejectionLines(
+  manualType: ProductRowDTO["manualFulfillmentType"],
+  stock: InitialStockDraft,
+  rejections: readonly string[],
+): string[] {
+  const isAccounts = manualType === "account_pool";
+  // The first line is the CSV header and empty rows are never sent.
+  const sentAccounts = stock.accounts.flatMap((row, index) => (accountPoolRowState(row) === "ready" ? [index + 1] : []));
+  return rejections.flatMap((rejection) => {
+    const [row, reason] = rejection.split(":");
+    if (!reason) return [];
+    const position = isAccounts ? (sentAccounts[Number(row) - 2] ?? Number(row) - 1) : Number(row);
+    return `${isAccounts ? "Cuenta" : "Código"} ${position}: ${reason === "DUPLICATE" ? "está repetid" + (isAccounts ? "a" : "o") : "no es " + (isAccounts ? "válida" : "válido")}.`;
+  });
 }
 
 export type ProviderImageCoverState = { isCover: boolean; isEffectiveCover: boolean };

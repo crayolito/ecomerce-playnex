@@ -20,6 +20,7 @@ import { PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "../../src/lib/html/constants
 const DRAWER = readFileSync("src/features/admin/components/admin-product-drawer.tsx", "utf8");
 const SCHEMAS = readFileSync("src/features/admin/data/catalog-schemas.ts", "utf8");
 const COMMANDS = readFileSync("src/features/admin/data/catalog-admin-commands.ts", "utf8");
+const CREATE = readFileSync("src/features/admin/application/create-product.ts", "utf8");
 const OPS = readFileSync("src/features/admin/data/catalog-admin-ops.ts", "utf8");
 
 test("U-21 estático: esquemas strict con descriptionHtml, precheck y auditoría acotada", () => {
@@ -28,7 +29,8 @@ test("U-21 estático: esquemas strict con descriptionHtml, precheck y auditoría
   assert.equal(productUpdateSchema.safeParse({ id: randomUUID(), description: "plano" }).success, false);
   assert.equal(productCreateSchema.safeParse({ title: "X", slug: "x", descriptionHtml: "<b>Hola</b>" }).success, true);
   assert.match(COMMANDS, /assertHtmlBytesWithinLimit\(input, "descriptionHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES\)/);
-  assert.equal((COMMANDS.match(/assertHtmlBytesWithinLimit\(input, "descriptionHtml"/g) ?? []).length, 2);
+  assert.equal((COMMANDS.match(/assertHtmlBytesWithinLimit\(input, "descriptionHtml"/g) ?? []).length, 1);
+  assert.match(CREATE, /\["descriptionHtml", [^\]]*\]\) \{\s+assertHtmlBytesWithinLimit\(input, field, PRODUCT_DESCRIPTION_HTML_MAX_BYTES\)/);
   assert.match(OPS, /descriptionAuditMeta/);
   assert.match(OPS, /htmlSha256: createHash\("sha256"\)/);
   assert.match(OPS, /version: null,\n\s+publishedVersion: null/);

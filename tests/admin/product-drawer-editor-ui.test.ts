@@ -190,7 +190,7 @@ test("S2: variantes nuevas nacen deshabilitadas y el alta inicia vacía", () => 
   const draft = emptyVariantDraft();
   assert.equal(draft.isEnabled, false);
   assert.equal(draft.name, "");
-  assert.equal(draft.costAmount, "");
+  assert.equal("costAmount" in draft, false);
   assert.equal(draft.stockQuantity, "");
   assert.doesNotMatch(JSON.stringify(draft), /fulfillmentType|inputSchema/);
 
@@ -200,8 +200,8 @@ test("S2: variantes nuevas nacen deshabilitadas y el alta inicia vacía", () => 
   assert.equal(built.ok, true);
   if (!built.ok) return;
   assert.equal(built.payload.isEnabled, false);
-  assert.equal(built.payload.costAmount, null);
-  assert.equal(built.payload.costCurrency, null);
+  assert.equal("costAmount" in built.payload, false);
+  assert.equal("costCurrency" in built.payload, false);
   assert.equal("slots" in built.payload, false);
   assert.equal("stockQuantity" in built.payload, false);
   assert.equal("fulfillmentType" in built.payload, false);
@@ -241,9 +241,11 @@ test("S3: orden por arrastre HTML5 + teclado persistido con reorderVariantsActio
   assert.doesNotMatch(VARIANTS, /updateVariantAction\(\{ id: variant\.id, position/);
 });
 
-test("S3: formulario de variante limpio (Costo USD, margen con precio en vivo, sin campos del comprador)", () => {
-  assert.match(VARIANTS, /Costo \(USD\)/);
-  assert.match(VARIANTS, /Costo en dólares/);
+test("S3: formulario de variante limpio (un solo Costo base USD, precio en vivo, sin campos del comprador)", () => {
+  assert.match(PRICING, /Costo base \(USD\)/);
+  for (const source of [VARIANTS, DRAWER, PRICING]) {
+    assert.doesNotMatch(source, /Costo \(USD\)|Precio base|precio base|Tipo de base/);
+  }
   assert.match(VARIANTS, /<AdminPricingFields/);
   assert.match(PRICING, /previewFinalPrice/);
   assert.match(PRICING, /formatPreviewMoney/);
@@ -296,11 +298,10 @@ test("S3 helper previewDerivedPrice: USD half-up, vista Bs half-up con tasa vige
   assert.equal(formatPreviewMoney("77.00", "BOB"), "Bs 77.00");
 });
 
-test("S2/S3: payload de variante admin con costo USD, slots y stock numérico", () => {
+test("S2/S3: payload de variante admin con costo base USD, recargos y stock numérico", () => {
   const draft = emptyVariantDraft();
   draft.name = "  Recarga 100 WC  ";
   draft.isEnabled = true;
-  draft.costAmount = " 10.50 ";
   draft.stockQuantity = " 3 ";
   draft.pricing.baseUsd = " 15.00 ";
   draft.pricing.markups.boliviaClient = " 25 ";
@@ -309,8 +310,6 @@ test("S2/S3: payload de variante admin con costo USD, slots y stock numérico", 
   if (!built.ok) return;
   assert.equal(built.payload.name, "Recarga 100 WC");
   assert.equal(built.payload.isEnabled, true);
-  assert.equal(built.payload.costAmount, "10.50");
-  assert.equal(built.payload.costCurrency, "USD");
   assert.equal(built.payload.stockQuantity, 3);
   assert.deepEqual(built.payload.pricing, { baseUsd: "15.00", markups: { boliviaClient: "25", boliviaReseller: "", foreignClient: "", foreignReseller: "" } });
 
@@ -322,7 +321,7 @@ test("S2/S3: payload de variante admin con costo USD, slots y stock numérico", 
   assert.equal(ownStock.ok, true);
   if (ownStock.ok) assert.equal("stockQuantity" in ownStock.payload, false);
 
-  const badCost = buildVariantPayload({ ...draft, costAmount: "-1" });
+  const badCost = buildVariantPayload({ ...draft, pricing: { ...draft.pricing, baseUsd: "-1" } });
   assert.equal(badCost.ok, false);
   const badStock = buildVariantPayload({ ...draft, stockQuantity: "-1" }, { withStockQuantity: true });
   assert.equal(badStock.ok, false);

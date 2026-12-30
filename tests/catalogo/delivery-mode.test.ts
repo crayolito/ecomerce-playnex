@@ -14,7 +14,11 @@ import {
   resolveTestDatabaseUrl,
 } from "../../scripts/pg-test-harness.mjs";
 import { withSavepointPool } from "../helpers/pg-savepoint-pool.ts";
-import { importStock } from "../../src/features/admin/application/import-stock.ts";
+import {
+  STOCK_IMPORT_LIMIT,
+  STOCK_IMPORT_WINDOW_MS,
+  importStock,
+} from "../../src/features/admin/application/import-stock.ts";
 import { listStockUnits } from "../../src/features/admin/application/list-inventory.ts";
 import { voidStockUnit } from "../../src/features/admin/application/void-stock-unit.ts";
 import type { ActionResult, AdminDeps } from "../../src/features/admin/data/admin-mutation.ts";
@@ -22,13 +26,15 @@ import { catalogCommands, type CatalogCommands } from "../../src/features/admin/
 import { productCreateSchema } from "../../src/features/admin/data/catalog-schemas.ts";
 import { decryptUnitPayload } from "../../src/features/admin/infra/crypto.ts";
 import { serializeAccountPoolRows } from "../../src/features/admin/lib/admin-product-draft.ts";
-import { FORBIDDEN, UNAUTHENTICATED, VALIDATION_FAILED, VARIANT_POLICY_VIOLATION } from "../../src/lib/errors/codes.ts";
+import { checkRateLimit } from "../../src/lib/rate-limit/memory-rate-limit.ts";
+import { FORBIDDEN, RATE_LIMITED, STOCK_IMPORT_INVALID, UNAUTHENTICATED, VALIDATION_FAILED, VARIANT_POLICY_VIOLATION } from "../../src/lib/errors/codes.ts";
 
 process.env.PLAYNEX_DATA_KEYRING = Buffer.concat([Buffer.from([1]), Buffer.from([1]), randomBytes(32)]).toString("base64");
 
 const dbTest = isHappyPathAvailable() ? test : test.skip;
 const POOL_TYPES = ["account_pool", "code_pool"] as const;
 const PRICING = { baseUsd: "12" };
+const STOCK_TEXT = { account_pool: "Correo,Contraseña\nseed@test.local,seed-pass", code_pool: "SEED-1" };
 
 let sharedPool: Pool | null = null;
 async function testPool(): Promise<Pool> {
@@ -88,8 +94,17 @@ function productInput(type: string | null, initialVariant?: unknown) {
   };
 }
 
-async function createPool(h: Harness, type: string, fulfillmentType?: "manual_chat" | "own_stock") {
-  const input = productInput(type, { ...(fulfillmentType ? { fulfillmentType } : {}), pricing: PRICING });
+async function createPool(
+  h: Harness,
+  type: (typeof POOL_TYPES)[number],
+  fulfillmentType?: "manual_chat" | "own_stock",
+  stockText = STOCK_TEXT[type],
+) {
+  const input = productInput(type, {
+    ...(fulfillmentType ? { fulfillmentType } : {}),
+    ...(fulfillmentType === "own_stock" ? { stockText } : {}),
+    pricing: PRICING,
+  });
   const productId = String(okData(await h.commands.createProduct(input)).id);
   const [variant] = okData(await h.commands.listVariants({ productId }));
   assert.ok(variant);
@@ -125,8 +140,15 @@ async function payloads(c: PoolClient, variantId: string): Promise<Array<Record<
 
 test("S6 contrato: initialVariant acepta solo los dos modos propios", () => {
   for (const type of POOL_TYPES) {
-    for (const fulfillmentType of ["manual_chat", "own_stock"]) {
-      assert.equal(productCreateSchema.safeParse(productInput(type, { pricing: PRICING, fulfillmentType })).success, true);
+    const accepts = (extra: object) =>
+      productCreateSchema.safeParse(productInput(type, { pricing: PRICING, ...extra })).success;
+    assert.equal(accepts({ fulfillmentType: "manual_chat" }), true);
+    assert.equal(accepts({ fulfillmentType: "own_stock", stockText: STOCK_TEXT[type] }), true);
+    for (const stockText of [undefined, null, "", "  \n "]) {
+      assert.equal(accepts({ fulfillmentType: "own_stock", stockText }), false, "inmediata exige credenciales");
+    }
+    for (const fulfillmentType of ["manual_chat", undefined]) {
+      assert.equal(accepts({ fulfillmentType, stockText: "X-1" }), false, "manual no carga credenciales");
     }
     for (const fulfillmentType of ["provider_code", "immediate", "", null]) {
       assert.equal(productCreateSchema.safeParse(productInput(type, { pricing: PRICING, fulfillmentType })).success, false);
@@ -161,7 +183,7 @@ dbTest("S6: el modo elegido queda en la variante única y omitirlo conserva manu
         assert.equal(okData(await h.commands.listVariants({ productId })).length, 1);
         assert.equal(variant.name, "Estándar");
         assert.equal(variant.fulfillmentType, expected);
-        assert.deepEqual(variant.pricing, { baseMode: "manual", baseUsd: "12.00", markups: ZERO_MARKUPS });
+        assert.deepEqual(variant.pricing, { baseMode: "derived", baseUsd: "12.00", markups: ZERO_MARKUPS });
         assert.deepEqual(await storedVariant(h.c, variant.id), {
           fulfillment_type: expected,
           stock_quantity: null,
@@ -177,7 +199,7 @@ dbTest("S6: el modo elegido queda en la variante única y omitirlo conserva manu
   }),
 );
 
-dbTest("S6: manual nace ilimitado y disponible; inmediata nace agotada", () =>
+dbTest("S6: manual nace ilimitado y disponible; inmediata nace con sus unidades y se agota al quedar en 0", () =>
   withAdmin(async (h) => {
     const manual = await createPool(h, "code_pool", "manual_chat");
     const immediate = await createPool(h, "code_pool", "own_stock");
@@ -185,6 +207,12 @@ dbTest("S6: manual nace ilimitado y disponible; inmediata nace agotada", () =>
       okData(await h.commands.updateVariant({ id: variant.id, isEnabled: true }));
     }
     assert.equal(await isAvailable(h.c, manual.variant.id), true);
+    assert.equal(await isAvailable(h.c, immediate.variant.id), true);
+    const units = okData(
+      await listStockUnits({ ...h.deps, enterRequestScope: async () => {} }, { variantId: immediate.variant.id }),
+    );
+    assert.equal(units.length, 1);
+    okData(await voidStockUnit(h.deps, { unitId: units[0].id, reason: "sin unidades" }));
     assert.equal(await isAvailable(h.c, immediate.variant.id), false);
 
     const [manualRow] = okData(await h.commands.listProducts({ q: manual.slug })).items;
@@ -250,7 +278,7 @@ dbTest("S6: editar manual solo admite tope si ya lo tenía; se puede pasar a ili
 
 dbTest("S6: la variante inmediata se edita y su stock sale solo de las unidades", () =>
   withAdmin(async (h) => {
-    const { productId, variant } = await createPool(h, "code_pool", "own_stock");
+    const { productId, variant } = await createPool(h, "code_pool", "own_stock", "ONE-1");
     okData(
       await h.commands.updateVariant({
         id: variant.id,
@@ -263,7 +291,6 @@ dbTest("S6: la variante inmediata se edita y su stock sale solo de las unidades"
       VARIANT_POLICY_VIOLATION,
     );
 
-    assert.equal(okData(await importStock(h.deps, { variantId: variant.id, text: "ONE-1" })).valid, 1);
     const batch = okData(await importStock(h.deps, { variantId: variant.id, text: "ONE-1\nTWO-2\nTHREE-3\nFOUR-4" }));
     assert.deepEqual([batch.valid, batch.rejected, batch.errors[0].reason], [3, 1, "DUPLICATE"]);
     assert.equal(await isAvailable(h.c, variant.id), true);
@@ -296,7 +323,7 @@ dbTest("S6: la variante inmediata se edita y su stock sale solo de las unidades"
     assert.equal(row.stockQuantity, null);
     assert.equal(row.availableUnits, 1);
     assert.deepEqual([row.reservedUnits, row.deliveredUnits], [1, 1]);
-    assert.deepEqual(row.pricing, { baseMode: "manual", baseUsd: "20.00", markups: ZERO_MARKUPS });
+    assert.deepEqual(row.pricing, { baseMode: "derived", baseUsd: "20.00", markups: ZERO_MARKUPS });
     assert.equal(okData(await h.commands.getProduct({ id: productId }))?.stockAvailable, 1);
     assert.doesNotMatch(JSON.stringify([row, units, batch]), /ONE-1|TWO-2|payload/);
   }),
@@ -323,8 +350,7 @@ dbTest("S6: contraseñas con comas, comillas, ; y tab llegan intactas con etique
 
 dbTest("S6: el servidor fija Correo/Contraseña y rechaza cabeceras desconocidas en Cuentas", () =>
   withAdmin(async (h) => {
-    const { variant } = await createPool(h, "account_pool", "own_stock");
-    okData(await importStock(h.deps, { variantId: variant.id, text: "PASSWORD;Email\nclave1;a@test.local" }));
+    const { variant } = await createPool(h, "account_pool", "own_stock", "PASSWORD;Email\nclave1;a@test.local");
     assert.deepEqual(await payloads(h.c, variant.id), [{ Correo: "a@test.local", Contraseña: "clave1" }]);
     assert.equal(
       errorCode(await importStock(h.deps, { variantId: variant.id, text: "b@test.local,clave2\nc@test.local,clave3" })),
@@ -339,7 +365,7 @@ dbTest("S6: un fallo al crear la variante revierte el producto", () =>
     await h.c.query(
       `ALTER TABLE product_variants ADD CONSTRAINT tmp_fail_own_stock CHECK (fulfillment_type <> 'own_stock') NOT VALID`,
     );
-    const input = productInput("code_pool", { fulfillmentType: "own_stock", pricing: PRICING });
+    const input = productInput("code_pool", { fulfillmentType: "own_stock", pricing: PRICING, stockText: "ROLL-1" });
     assert.equal(productCreateSchema.safeParse(input).success, true);
     const result = await h.commands.createProduct(input);
     errorCode(result);
@@ -348,9 +374,77 @@ dbTest("S6: un fallo al crear la variante revierte el producto", () =>
   }),
 );
 
+async function leftovers(c: PoolClient, slug: string) {
+  const { rows } = await c.query<{ products: number; batches: number; units: number }>(
+    `SELECT (SELECT count(*)::int FROM products WHERE slug = $1) AS products,
+            (SELECT count(*)::int FROM stock_import_batches) AS batches,
+            (SELECT count(*)::int FROM stock_units) AS units`,
+    [slug],
+  );
+  return rows[0];
+}
+
+dbTest("S5 alta inmediata: las credenciales quedan cargadas, cifradas y fuera de auditoría y respuesta", () =>
+  withAdmin(async (h) => {
+    const cases = [
+      ["code_pool", "ALTA-1\n\nALTA-2\n", [{ Código: "ALTA-1" }, { Código: "ALTA-2" }]],
+      ["account_pool", 'Correo,Contraseña\nalta@test.local,"cl,ave"', [{ Correo: "alta@test.local", Contraseña: "cl,ave" }]],
+    ] as const;
+    for (const [type, stockText, expected] of cases) {
+      const input = productInput(type, { fulfillmentType: "own_stock", pricing: PRICING, stockText });
+      const created = okData(await h.commands.createProduct(input));
+      assert.equal(created.initial_stock_units, expected.length);
+      const [variant] = okData(await h.commands.listVariants({ productId: String(created.id) }));
+      assert.deepEqual([variant.isEnabled, variant.availableUnits], [false, expected.length]);
+      assert.deepEqual(await payloads(h.c, variant.id), expected);
+      const audit = await h.c.query(`SELECT "before", after FROM audit_log WHERE actor_user_id = $1`, [h.adminId]);
+      assert.equal(audit.rows.at(-1)?.after.stockUnits, expected.length);
+      assert.doesNotMatch(JSON.stringify([audit.rows, created, variant]), /ALTA-|alta@test|cl,ave|payload/);
+    }
+  }),
+);
+
+dbTest("S5 alta inmediata: una fila inválida o repetida no crea nada e informa la fila sin su contenido", () =>
+  withAdmin(async (h) => {
+    const cases = [
+      ["code_pool", "REP-1\nREP-2\nREP-1", ["3:DUPLICATE"]],
+      ["account_pool", "Correo,Contraseña\nrep@test.local,uno\nrep@test.local", ["3:COLUMNS_MISMATCH"]],
+      ["account_pool", "rep@test.local,uno\nrep2@test.local,dos", undefined],
+    ] as const;
+    for (const [type, stockText, rows] of cases) {
+      const input = productInput(type, { fulfillmentType: "own_stock", pricing: PRICING, stockText });
+      const before = await leftovers(h.c, input.slug);
+      const result = await h.commands.createProduct(input);
+      assert.equal(errorCode(result), STOCK_IMPORT_INVALID);
+      assert.ok(!result.ok);
+      assert.deepEqual(result.error.fields?.["initialVariant.stockText"], rows);
+      assert.doesNotMatch(JSON.stringify(result), /REP-|rep2?@test|uno|dos/);
+      assert.deepEqual(await leftovers(h.c, input.slug), before);
+    }
+  }),
+);
+
+dbTest("S5 alta inmediata: si falla guardar las credenciales o se pasa el límite, no queda el producto", () =>
+  withAdmin(async (h) => {
+    const input = productInput("code_pool", { fulfillmentType: "own_stock", pricing: PRICING, stockText: "FALLA-1" });
+    const before = await leftovers(h.c, input.slug);
+    await h.c.query(`ALTER TABLE stock_units ADD CONSTRAINT tmp_fail_units CHECK (false) NOT VALID`);
+    errorCode(await h.commands.createProduct(input));
+    assert.deepEqual(await leftovers(h.c, input.slug), before);
+    await h.c.query(`ALTER TABLE stock_units DROP CONSTRAINT tmp_fail_units`);
+
+    const key = `admin:stock-import:${h.adminId}` as const;
+    for (let i = 0; i < STOCK_IMPORT_LIMIT; i += 1) {
+      checkRateLimit({ key, limit: STOCK_IMPORT_LIMIT, windowMs: STOCK_IMPORT_WINDOW_MS });
+    }
+    assert.equal(errorCode(await h.commands.createProduct(input)), RATE_LIMITED);
+    assert.deepEqual(await leftovers(h.c, input.slug), before);
+  }),
+);
+
 dbTest("S10: sin sesión o sin rol admin no se crea un producto inmediato", () =>
   withAdmin(async (h) => {
-    const input = productInput("code_pool", { pricing: PRICING, fulfillmentType: "own_stock" });
+    const input = productInput("code_pool", { pricing: PRICING, fulfillmentType: "own_stock", stockText: "AUTH-1" });
     assert.equal(errorCode(await catalogCommands({ ...h.deps, getSession: async () => null }).createProduct(input)), UNAUTHENTICATED);
     const customer = catalogCommands({ ...h.deps, getSession: async () => ({ userId: h.adminId, role: "customer" }) });
     assert.equal(errorCode(await customer.createProduct(input)), FORBIDDEN);

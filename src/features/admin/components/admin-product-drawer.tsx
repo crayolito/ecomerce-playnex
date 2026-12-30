@@ -31,14 +31,18 @@ import {
   DELIVERY_MODE_OPTIONS,
   buildInitialVariantPayload,
   createdProductTab,
+  emptyInitialStock,
   emptyVariantDraft,
+  initialStockText,
   inputSchemaClientError,
   inputSchemaDraftFromFields,
   isSingleAutomaticManualType,
   normalizedInputSchema,
   productRowFromCreatedData,
   providerImageCoverLabel,
+  stockRejectionLines,
   type DeliveryMode,
+  type InitialStockDraft,
   type InputFieldDraft,
   type InitialVariantPayload,
   type VariantDraft,
@@ -47,6 +51,7 @@ import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from ".
 import { AdminCategoryCombobox } from "./admin-category-combobox";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminDrawer } from "./admin-drawer";
+import { AdminAccountRowsField, AdminCodeLinesField } from "./admin-import-modal";
 import { AdminPricingFields } from "./admin-pricing-fields";
 import { AdminProductVariants } from "./admin-product-variants";
 import { AdminUnsavedChangesGuard } from "./admin-unsaved-changes-guard";
@@ -74,6 +79,8 @@ type ProductDraft = {
   initialVariant: VariantDraft;
   /** Vacío hasta que el admin elige: la elección es irreversible. */
   deliveryMode: DeliveryMode | "";
+  /** Credenciales del alta inmediata: viven solo en memoria hasta guardar. */
+  initialStock: InitialStockDraft;
 };
 
 type FieldErrors = Record<string, string[]>;
@@ -93,6 +100,7 @@ const EMPTY_DRAFT: ProductDraft = {
   inputSchema: [],
   initialVariant: emptyVariantDraft(),
   deliveryMode: "",
+  initialStock: emptyInitialStock(),
 };
 
 function escapeHtmlText(value: string): string {
@@ -137,6 +145,7 @@ function draftOf(row: ProductRowDTO): ProductDraft {
     inputSchema: inputSchemaDraftFromFields(row.inputSchema),
     initialVariant: emptyVariantDraft(),
     deliveryMode: "",
+    initialStock: emptyInitialStock(),
   };
 }
 
@@ -300,6 +309,11 @@ export function AdminProductEditor({
       : draft.manualFulfillmentType === "manual_topup";
   const showInitialVariant =
     currentRow === null && isSingleAutomaticManualType(draft.manualFulfillmentType);
+  const stockRejections = stockRejectionLines(
+    draft.manualFulfillmentType || null,
+    draft.initialStock,
+    fieldErrors["initialVariant.stockText"] ?? [],
+  );
   const singleVariantProduct = isSingleAutomaticManualType(currentRow?.manualFulfillmentType);
   const currentRowId = currentRow?.id ?? null;
   const providerRequestKey = currentRowId === null ? null : `${currentRowId}:${providerImagesReloadKey}`;
@@ -437,7 +451,15 @@ export function AdminProductEditor({
 
     let initialVariantPayload: InitialVariantPayload | null = null;
     if (isSingleAutomaticManualType(next.manualFulfillmentType)) {
-      const builtInitial = buildInitialVariantPayload(draft.initialVariant, draft.deliveryMode);
+      const stock =
+        draft.deliveryMode === "own_stock"
+          ? initialStockText(next.manualFulfillmentType, draft.initialStock)
+          : undefined;
+      if (stock && !stock.ok) {
+        setError(stock.message);
+        return false;
+      }
+      const builtInitial = buildInitialVariantPayload(draft.initialVariant, draft.deliveryMode, stock?.text);
       if (!builtInitial.ok) {
         setError(builtInitial.message);
         return false;
@@ -457,6 +479,8 @@ export function AdminProductEditor({
     const assigned = next.categoryIds
       .map((id) => categories.find((item) => item.id === id))
       .filter((item): item is CategoryOptionDTO => item !== undefined);
+    const initialStockUnits =
+      typeof result.data.initial_stock_units === "number" ? result.data.initial_stock_units : null;
     const created = productRowFromCreatedData(result.data, {
       categoryName: assigned[0]?.name ?? null,
       categoryIds: next.categoryIds,
@@ -467,7 +491,7 @@ export function AdminProductEditor({
       ...(initialVariantPayload
         ? {
             variantCount: 1,
-            stockAvailable: initialVariantPayload.fulfillmentType === "own_stock" ? 0 : null,
+            stockAvailable: initialStockUnits,
           }
         : {}),
     });
@@ -490,7 +514,9 @@ export function AdminProductEditor({
     }
     const createdMode = initialVariantPayload?.fulfillmentType ?? null;
     const nextTab = createdProductTab(createdMode);
-    const createdMessage = createdMode === "own_stock" ? "Producto creado. Ahora cargá el stock." : "Producto creado";
+    const createdMessage = initialStockUnits !== null
+        ? `Producto creado con ${initialStockUnits} en stock. Habilitá la variante para venderla.`
+        : "Producto creado";
     setCreatedRow(created);
     setDraft(draftOf(created));
     setTab(nextTab);
@@ -748,9 +774,7 @@ export function AdminProductEditor({
     ? "Guardando…"
     : mode === "page" && !currentRow
       ? showInitialVariant
-        ? draft.deliveryMode === "own_stock"
-          ? "Guardar y cargar stock"
-          : "Guardar producto"
+        ? "Guardar producto"
         : "Guardar y continuar al paso 2"
       : "Guardar";
 
@@ -1311,25 +1335,6 @@ export function AdminProductEditor({
                     <span className="block text-xs text-danger">Modo de entrega inválido.</span>
                   ) : null}
                 </label>
-                <label className={FIELD_LABEL_CLASS}>
-                  Costo (USD)
-                  <input
-                    value={draft.initialVariant.costAmount}
-                    onChange={(event) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        initialVariant: { ...prev.initialVariant, costAmount: event.target.value },
-                      }))
-                    }
-                    inputMode="decimal"
-                    placeholder="Costo en dólares"
-                    disabled={pending}
-                    className={`${ADMIN_INPUT_CLASS} tabular-nums`}
-                  />
-                  <span className="block text-xs font-normal normal-case leading-relaxed tracking-normal text-muted">
-                    Opcional. El margen se calcula sobre este valor.
-                  </span>
-                </label>
               </div>
               <AdminPricingFields
                 value={draft.initialVariant.pricing}
@@ -1340,6 +1345,38 @@ export function AdminProductEditor({
                 disabled={pending}
                 testIdPrefix="admin-initial-pricing"
               />
+              {draft.deliveryMode === "own_stock" ? (
+                <div className="space-y-2.5 border-t border-surface pt-4" data-testid="admin-product-credentials">
+                  <p className="text-xs leading-relaxed text-muted">
+                    Cargá al menos una. Es lo que recibe el comprador al pagar; cada una suma 1 de stock y después
+                    podés agregar más en Variantes.
+                  </p>
+                  {draft.manualFulfillmentType === "account_pool" ? (
+                    <AdminAccountRowsField
+                      rows={draft.initialStock.accounts}
+                      onChange={(accounts) =>
+                        setDraft((prev) => ({ ...prev, initialStock: { ...prev.initialStock, accounts } }))
+                      }
+                      disabled={pending}
+                    />
+                  ) : (
+                    <AdminCodeLinesField
+                      value={draft.initialStock.codes}
+                      onChange={(codes) =>
+                        setDraft((prev) => ({ ...prev, initialStock: { ...prev.initialStock, codes } }))
+                      }
+                      disabled={pending}
+                    />
+                  )}
+                  {stockRejections.length > 0 ? (
+                    <ul role="alert" className="space-y-1 text-xs text-danger">
+                      {stockRejections.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
             </section>
           ) : null}
 

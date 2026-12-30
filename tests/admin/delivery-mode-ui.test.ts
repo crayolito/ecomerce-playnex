@@ -12,6 +12,8 @@ import {
   buildVariantPayload,
   createdProductTab,
   editsStockQuantity,
+  initialStockText,
+  stockRejectionLines,
   emptyVariantDraft,
   productStockLabel,
   variantDraftFromRow,
@@ -48,7 +50,7 @@ test("S6 contrato UI→servidor: el alta manda siempre un modo explícito y nunc
   const draft = { ...emptyVariantDraft(), stockQuantity: "9" };
   draft.pricing.baseUsd = "10";
   for (const { value } of DELIVERY_MODE_OPTIONS) {
-    const built = buildInitialVariantPayload(draft, value);
+    const built = buildInitialVariantPayload(draft, value, value === "own_stock" ? "UI-1" : undefined);
     assert.ok(built.ok);
     assert.equal(built.payload.fulfillmentType, value);
     assert.equal("stockQuantity" in built.payload, false);
@@ -59,6 +61,7 @@ test("S6 contrato UI→servidor: el alta manda siempre un modo explícito y nunc
       initialVariant: built.payload,
     });
     assert.equal(parsed.initialVariant?.fulfillmentType, value);
+    assert.equal(parsed.initialVariant?.stockText, value === "own_stock" ? "UI-1" : undefined);
   }
   assert.equal(buildInitialVariantPayload(draft, "").ok, false);
 });
@@ -80,11 +83,11 @@ test("S6 UI: solo se edita el tope manual que ya existía; recargas siguen igual
   assert.equal(variantUpdateSchema.parse({ id: capped.id, ...cleared.payload }).stockQuantity, null);
 });
 
-test("S6 UI: tras crear un producto inmediato se va a cargar stock", () => {
+test("S6 UI: tras crear un producto inmediato se va a la variante para habilitarla", () => {
   assert.equal(createdProductTab("own_stock"), "variants");
   assert.equal(createdProductTab("manual_chat"), "product");
   assert.equal(createdProductTab(null), "variants");
-  assert.match(DRAWER, /buildInitialVariantPayload\(draft\.initialVariant, draft\.deliveryMode\)/);
+  assert.match(DRAWER, /buildInitialVariantPayload\(draft\.initialVariant, draft\.deliveryMode, /);
   assert.match(DRAWER, /createdProductTab\(/);
   assert.match(DRAWER, /admin-product-delivery-mode/);
 });
@@ -102,4 +105,32 @@ test("S6 UI: own_stock único tiene carga, unidades y conteos", () => {
   assert.match(VARIANTS, /reservedUnits/);
   assert.match(VARIANTS, /deliveredUnits/);
   assert.match(VARIANTS, /Cargar stock/);
+});
+
+test("S5 UI: credenciales del alta según el tipo, con mínimo 1 y filas completas", () => {
+  const accounts = [{ correo: "", contrasena: "" }, { correo: "a@test.local", contrasena: "x" }];
+  const ok = initialStockText("account_pool", { accounts, codes: "" });
+  assert.ok(ok.ok);
+  assert.equal(ok.text, "Correo,Contraseña\na@test.local,x");
+  assert.equal(initialStockText("account_pool", { accounts: [accounts[0]], codes: "IGNORED" }).ok, false);
+  assert.equal(initialStockText("account_pool", { accounts: [{ correo: "a", contrasena: "" }], codes: "" }).ok, false);
+  assert.deepEqual(initialStockText("code_pool", { accounts, codes: "A-1\nA-2" }), { ok: true, text: "A-1\nA-2" });
+  assert.equal(initialStockText("code_pool", { accounts, codes: " \n" }).ok, false);
+});
+
+test("S5 UI: a code the importer would split is rejected by position, never by content", () => {
+  for (const code of ["AAAA,BBBB", "user;pass", "AAAA\tBBBB"]) {
+    assert.deepEqual(initialStockText("code_pool", { accounts: [], codes: `A-1\n\n${code}\nA-3` }), {
+      ok: false,
+      message: "Código 2: tiene coma, punto y coma o tabulador. Poné un solo código por línea.",
+    });
+  }
+});
+
+test("S5 UI: el rechazo del servidor señala la cuenta o el código de la pantalla", () => {
+  const accounts = [{ correo: "", contrasena: "" }, { correo: "a", contrasena: "x" }, { correo: "a", contrasena: "x" }];
+  assert.deepEqual(stockRejectionLines("account_pool", { accounts, codes: "" }, ["3:DUPLICATE"]), ["Cuenta 3: está repetida."]);
+  assert.deepEqual(stockRejectionLines("code_pool", { accounts, codes: "" }, ["2:VALUE_TOO_LONG"]), ["Código 2: no es válido."]);
+  assert.match(DRAWER, /AdminAccountRowsField/);
+  assert.match(DRAWER, /AdminCodeLinesField/);
 });

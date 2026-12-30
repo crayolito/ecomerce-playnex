@@ -13,6 +13,8 @@ import {
 } from "./stock-payload";
 
 export const DEFAULT_MAX_ROWS = 1000;
+/** Techo de entrada (defensa, no dato de negocio): 4 MiB de texto pegado/CSV. */
+export const MAX_IMPORT_TEXT_CHARS = 4_000_000;
 export const SINGLE_COLUMN_LABEL = "Código";
 
 export type ParsedRow = { row: number; payload: UnitPayloadV1 };

@@ -83,7 +83,7 @@ test("S2: creación de Códigos/Cuentas pide precio y modo de entrega y crea la 
   assert.match(DRAWER, /Variante única \(precio y stock\)/);
   assert.doesNotMatch(DRAWER, /min=\{0\}/);
   assert.match(DRAWER, /required\s*\n?\s*aria-required="true"/);
-  assert.match(DRAWER, /buildInitialVariantPayload\(draft\.initialVariant, draft\.deliveryMode\)/);
+  assert.match(DRAWER, /buildInitialVariantPayload\(draft\.initialVariant, draft\.deliveryMode, /);
   assert.match(DRAWER, /initialVariant: initialVariantPayload/);
   assert.match(PRICING, /PRICING_FIELDS\.map/);
   assert.match(DRAWER, /<AdminPricingFields/);
@@ -122,12 +122,11 @@ test("S2: UI de variantes para Códigos/Cuentas oculta alta/baja/orden y ya no e
   assert.match(VARIANTS, /Vacío deja el stock sin tope/);
 });
 
-test("S2: payload de variante única exige modo de entrega, omite stock y normaliza slots/costo", () => {
+test("S2: payload de variante única exige modo de entrega, omite stock y normaliza costo base y recargos", () => {
   const draft = emptyVariantDraft();
   draft.name = "Ignorado";
   draft.pricing.baseUsd = " 70 ";
   draft.pricing.markups.boliviaReseller = " 15 ";
-  draft.costAmount = " 5.00 ";
 
   const missing = buildInitialVariantPayload(draft, "");
   assert.equal(missing.ok, false);
@@ -145,8 +144,7 @@ test("S2: payload de variante única exige modo de entrega, omite stock y normal
   if (!zero.ok) return;
   assert.equal("stockQuantity" in zero.payload, false);
   assert.equal(zero.payload.fulfillmentType, "manual_chat");
-  assert.equal(zero.payload.costAmount, "5.00");
-  assert.equal(zero.payload.costCurrency, "USD");
+  assert.equal("costAmount" in zero.payload, false);
   assert.deepEqual(zero.payload.pricing, { baseUsd: "70", markups: { boliviaClient: "", boliviaReseller: "15", foreignClient: "", foreignReseller: "" } });
   assert.equal("name" in zero.payload, false, "el servidor fija el nombre «Estándar»");
   assert.equal("isEnabled" in zero.payload, false);

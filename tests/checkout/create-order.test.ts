@@ -1163,6 +1163,7 @@ async function seedAdminPoolProduct(
     manualFulfillmentType,
     initialVariant: {
       fulfillmentType,
+      ...(fulfillmentType === "own_stock" ? { stockText: "DM-1" } : {}),
       pricing: { baseUsd: "10.00", markups: { boliviaClient: "0", foreignClient: "0", boliviaReseller: "0", foreignReseller: "0" } },
     },
   });

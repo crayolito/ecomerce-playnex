@@ -19,6 +19,10 @@ import { loadComponent, React, renderToHtml } from "../home-editable/render-help
 const { AdminVariantInputFields } = loadComponent(
   "src/features/admin/components/admin-variant-input-fields.tsx",
 );
+const { AdminPricingFields } = loadComponent("src/features/admin/components/admin-pricing-fields.tsx");
+const { AdminAccountRowsField, AdminCodeLinesField } = loadComponent(
+  "src/features/admin/components/admin-import-modal.tsx",
+);
 const { RequiredFieldsForm } = loadComponent(
   "src/features/product-detail/components/required-fields-form.tsx",
 );
@@ -57,19 +61,18 @@ test("draft de variante: solo datos propios de la variante (sin fulfillmentType/
   const draft = variantDraftFromRow(variantRow({ inputSchema: fields }));
   assert.equal(draft.name, "Recarga 100 WC");
   assert.equal(draft.isEnabled, true);
-  assert.equal(draft.costAmount, "10.0000");
   assert.equal(draft.stockQuantity, "5");
-  assert.deepEqual(draft.pricing, { baseMode: "manual", baseUsd: "15.00", markups: { boliviaClient: "0", boliviaReseller: "0", foreignClient: "0", foreignReseller: "0" } });
+  assert.deepEqual(draft.pricing, { syncedCost: false, baseUsd: "15.00", markups: { boliviaClient: "0", boliviaReseller: "0", foreignClient: "0", foreignReseller: "0" } });
   assert.equal("fulfillmentType" in draft, false);
   assert.equal("inputSchema" in draft, false);
+  assert.equal("costAmount" in draft, false);
   assert.equal("costCurrency" in draft, false);
 });
 
-test("payload de variante: costo USD automático, slots, stock opcional y sin campos legados", () => {
+test("payload de variante: costo base, recargos, stock opcional y sin campos legados", () => {
   const draft = emptyVariantDraft();
   draft.name = "  Recarga 100 WC  ";
   draft.isEnabled = true;
-  draft.costAmount = " 10.0000 ";
   draft.stockQuantity = " 12 ";
   draft.pricing.baseUsd = " 15.00 ";
   draft.pricing.markups.boliviaReseller = " 25 ";
@@ -79,8 +82,8 @@ test("payload de variante: costo USD automático, slots, stock opcional y sin ca
   if (!built.ok) return;
   assert.equal(built.payload.name, "Recarga 100 WC");
   assert.equal(built.payload.isEnabled, true);
-  assert.equal(built.payload.costAmount, "10.0000");
-  assert.equal(built.payload.costCurrency, "USD");
+  assert.equal("costAmount" in built.payload, false);
+  assert.equal("costCurrency" in built.payload, false);
   assert.equal(built.payload.stockQuantity, 12);
   assert.deepEqual(built.payload.pricing, { baseUsd: "15.00", markups: { boliviaClient: "", boliviaReseller: "25", foreignClient: "", foreignReseller: "" } });
   assert.equal("fulfillmentType" in built.payload, false);
@@ -92,27 +95,37 @@ test("payload de variante: costo USD automático, slots, stock opcional y sin ca
   assert.equal(noFields.ok, true);
   if (!noFields.ok) return;
   assert.equal(noFields.payload.isEnabled, false);
-  assert.equal(noFields.payload.costAmount, null);
-  assert.equal(noFields.payload.costCurrency, null);
   assert.equal("slots" in noFields.payload, false);
   assert.equal("stockQuantity" in noFields.payload, false);
 });
 
-test("payload de variante: costo inválido o vacío y stock numérico inválido se informan en cliente", () => {
+test("proveedor: el costo sincronizado se muestra y nunca se envía", () => {
+  const markups = { boliviaClient: "10", boliviaReseller: "0", foreignClient: "0", foreignReseller: "0" };
+  const provider = { isProvider: true, provider: "vemper", costAmount: "4.0000", costCurrency: "USD" as const };
+  const tied = variantDraftFromRow(variantRow({ ...provider, pricing: { baseMode: "derived", baseUsd: "4.00", markups } }));
+  // An older fixed base is not the cost: the form shows the synced one.
+  const fixed = variantDraftFromRow(variantRow({ ...provider, pricing: { baseMode: "manual", baseUsd: "15.00", markups } }));
+  for (const draft of [tied, fixed]) {
+    assert.deepEqual([draft.pricing.syncedCost, draft.pricing.baseUsd], [true, "4.0000"]);
+    const built = buildVariantPayload(draft);
+    assert.ok(built.ok);
+    assert.deepEqual(built.payload.pricing, { baseMode: "derived", markups });
+    const kept = buildVariantPayload(draft, { keepPricing: true });
+    assert.ok(kept.ok);
+    assert.equal("pricing" in kept.payload, false, "renaming never rewrites the price");
+  }
+  const unknown = variantDraftFromRow(variantRow({ ...provider, costAmount: null, costCurrency: null, pricing: null }));
+  assert.equal(buildVariantPayload(unknown).ok, false);
+});
+
+test("payload de variante: costo base inválido o vacío y stock numérico inválido se informan en cliente", () => {
   const draft = emptyVariantDraft();
   draft.name = "Variante";
-  draft.pricing.baseUsd = "10";
-  draft.costAmount = "abc";
-  assert.equal(buildVariantPayload(draft).ok, false);
-
-  const emptyCost = emptyVariantDraft();
-  emptyCost.name = "Variante";
-  emptyCost.pricing.baseUsd = "10";
-  const built = buildVariantPayload(emptyCost);
-  assert.equal(built.ok, true);
-  if (built.ok) {
-    assert.equal(built.payload.costAmount, null);
-    assert.equal(built.payload.costCurrency, null);
+  for (const baseUsd of ["", "abc", "0", "-1", "1.234"]) {
+    draft.pricing.baseUsd = baseUsd;
+    const built = buildVariantPayload(draft);
+    assert.equal(built.ok, false, baseUsd);
+    if (!built.ok) assert.match(built.message, /Costo base obligatorio/);
   }
 
   const badStock = emptyVariantDraft();
@@ -330,6 +343,49 @@ test("variantes proveedor: edición disponible, sin link ni badge duplicado, y d
     /rounded-full border border-action bg-bg px-2 py-0\.5 text-xs font-medium text-action-text">Proveedor/,
   );
   assert.match(variants, /onClick=\{\(\) => openEdit\(variant\)\}/);
-  assert.match(variants, /disabled=\{pending \|\| isProviderEditing\}/);
+  const pricing = readFileSync("src/features/admin/components/admin-pricing-fields.tsx", "utf8");
+  assert.match(pricing, /readOnly=\{value\.syncedCost\}/);
   assert.match(variants, /const isProviderEditing = editing !== null && editing !== "new" && editing\.isProvider/);
+});
+
+test("precio en pantalla: un solo costo base, cuatro % y el final calculado", () => {
+  const markups = { boliviaClient: "10", boliviaReseller: "", foreignClient: "20.5", foreignReseller: "2" };
+  const render = (syncedCost: boolean, baseUsd: string) =>
+    renderToHtml(
+      React.createElement(AdminPricingFields, {
+        value: { syncedCost, baseUsd, markups },
+        onChange: () => {},
+        usdToBobRate: "10",
+        disabled: false,
+        testIdPrefix: "p",
+      }),
+    );
+  const admin = render(false, "100");
+  assert.equal(admin.match(/<input/g)?.length, 5, "one cost base plus four percentages");
+  assert.equal(admin.match(/<select/g), null);
+  assert.match(admin, /Costo base \(USD\)/);
+  assert.doesNotMatch(admin, /readonly/i);
+  for (const final of ["110.00", "100.00", "120.50", "102.00"]) assert.ok(admin.includes(`US$ ${final}`), final);
+
+  const provider = render(true, "4.0000");
+  assert.match(provider, /<input[^>]*readonly[^>]*value="4\.0000"|<input[^>]*value="4\.0000"[^>]*readonly/i);
+  assert.match(provider, /lo actualiza el proveedor/);
+  assert.match(render(false, ""), /Cargá el costo base/);
+});
+
+test("credenciales en pantalla: cuentas por fila y códigos por línea con su conteo", () => {
+  const accounts = renderToHtml(
+    React.createElement(AdminAccountRowsField, {
+      rows: [{ correo: "a@test.local", contrasena: "x" }, { correo: "b@test.local", contrasena: "" }],
+      onChange: () => {},
+      disabled: false,
+    }),
+  );
+  assert.equal(accounts.match(/<input/g)?.length, 4);
+  assert.match(accounts, /Completá correo y contraseña/);
+  const codes = renderToHtml(
+    React.createElement(AdminCodeLinesField, { value: "A-1\n\nA-2", onChange: () => {}, disabled: false }),
+  );
+  assert.match(codes, /<textarea/);
+  assert.match(codes.replace(/<!-- -->/g, ""), /= 2 códigos/);
 });

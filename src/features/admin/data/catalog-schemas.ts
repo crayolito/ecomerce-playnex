@@ -4,6 +4,7 @@ import { VARIANT_POLICY_VIOLATION } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import { PRODUCT_DESCRIPTION_HTML_MAX_BYTES } from "../../../lib/html/constants";
 import { CATEGORY_ICON_IDS } from "../../../../data/home-editable";
+import { MAX_IMPORT_TEXT_CHARS } from "../domain/stock-import";
 
 /**
  * Allowlist de escritura del catálogo: `strictObject` en todo — un campo no listado es un error
@@ -44,9 +45,9 @@ const categoryImageUrl = z
   .nullable()
   .optional();
 
-// numeric(14,2) monto de venta; numeric(14,4) costo; numeric(14,6) tasa.
-const amount = z.string().regex(/^\d{1,12}(\.\d{1,2})?$/);
-const costAmount = z.string().regex(/^\d{1,10}(\.\d{1,4})?$/);
+/** Goes to `cost_amount` numeric(14,4); 2 decimals so rounding never lands below the cost. */
+const costBaseUsd = z.string().regex(/^\d{1,10}(\.\d{1,2})?$/);
+// numeric(14,6)
 const fxRate = z.string().regex(/^\d{1,8}(\.\d{1,6})?$/);
 const roundingStep = z.string().regex(/^\d{1,4}(\.\d{1,2})?$/);
 
@@ -66,21 +67,20 @@ export const markupsSchema = z.strictObject({
   foreignReseller: markupPct,
 });
 
-/** Fixed base. A pricing write replaces the base and all four markups. */
-export const fixedPricingSchema = z.strictObject({
-  baseMode: z.literal("manual").optional(),
-  baseUsd: amount.refine(isPositive, "monto > 0"),
+/** Admin variants: one cost base in USD, stored as the variant cost. A write replaces it and all four markups. */
+const costBasePricingSchema = z.strictObject({
+  baseUsd: costBaseUsd.refine(isPositive, "monto > 0"),
   markups: markupsSchema.optional(),
 });
-export type FixedPricingInput = z.infer<typeof fixedPricingSchema>;
+export type CostBasePricingInput = z.infer<typeof costBasePricingSchema>;
 
-/** Base tied to the cost: no amount is accepted or stored. */
-const costTiedPricingSchema = z.strictObject({
+/** Provider variants: the sync owns the cost, so only the markups are accepted. */
+const providerPricingSchema = z.strictObject({
   baseMode: z.literal("derived"),
   markups: markupsSchema.optional(),
 });
 
-export const pricingSchema = z.union([fixedPricingSchema, costTiedPricingSchema]);
+const pricingSchema = z.union([costBasePricingSchema, providerPricingSchema]);
 export type PricingInput = z.infer<typeof pricingSchema>;
 
 // ---- A1 categorías ----------------------------------------------------------
@@ -158,18 +158,17 @@ const fulfillment = z.enum(["own_stock", "manual_chat"]);
 /**
  * Variante única de `account_pool`/`code_pool`. El modo de entrega se elige solo acá (omitido =
  * `manual_chat`) y queda fijo: los esquemas de edición no lo admiten. Sin `stockQuantity`:
- * manual nace ilimitado e inmediata cuenta las unidades cargadas.
+ * manual nace ilimitado e inmediata cuenta las credenciales de `stockText` (mínimo una).
  */
 const initialVariantSchema = z
   .strictObject({
     fulfillmentType: fulfillment.optional(),
-    pricing: fixedPricingSchema,
-    costAmount: costAmount.nullable().optional(),
-    costCurrency: z.literal("USD").nullable().optional(),
+    pricing: costBasePricingSchema,
+    stockText: z.string().max(MAX_IMPORT_TEXT_CHARS).regex(/\S/).optional(),
   })
-  .refine((v) => (v.costAmount == null) === (v.costCurrency == null), {
-    path: ["costAmount"],
-    message: "cost pair",
+  .refine((v) => (v.fulfillmentType === "own_stock") === (v.stockText !== undefined), {
+    path: ["stockText"],
+    message: "solo y siempre con own_stock",
   });
 
 export const productCreateSchema = z
@@ -271,7 +270,6 @@ export const selectProductProviderImageSchema = z.strictObject({
 
 // ---- A3 variantes -----------------------------------------------------------
 
-const costCurrency = z.literal("USD");
 /** Stock numérico de entrega manual; NULL = sin tope. Entero ≥ 0. */
 const stockQuantity = z.number().int().min(0).nullable();
 
@@ -283,8 +281,6 @@ const variantBase = {
   pricing: pricingSchema,
   // `unknown` + chequeo aparte: un input_schema roto debe salir como INPUT_SCHEMA_INVALID, no VALIDATION_FAILED.
   inputSchema: z.unknown(),
-  costAmount: costAmount.nullable(),
-  costCurrency: costCurrency.nullable(),
   stockQuantity,
 };
 
@@ -295,15 +291,9 @@ export const variantCreateSchema = z
     fulfillmentType: variantBase.fulfillmentType.optional(),
     isEnabled: variantBase.isEnabled.optional(),
     position: variantBase.position.optional(),
-    pricing: fixedPricingSchema,
+    pricing: costBasePricingSchema,
     inputSchema: variantBase.inputSchema.optional(),
-    costAmount: variantBase.costAmount.optional(),
-    costCurrency: variantBase.costCurrency.optional(),
     stockQuantity: variantBase.stockQuantity.optional(),
-  })
-  .refine((v) => (v.costAmount == null) === (v.costCurrency == null), {
-    path: ["costAmount"],
-    message: "cost pair",
   })
   .refine(
     (v) =>
@@ -314,25 +304,15 @@ export const variantCreateSchema = z
     { path: ["stockQuantity"], message: "solo manual_chat" },
   );
 
-export const variantUpdateSchema = z
-  .strictObject({
-    id: uuid,
-    name: variantBase.name.optional(),
-    isEnabled: variantBase.isEnabled.optional(),
-    position: variantBase.position.optional(),
-    pricing: variantBase.pricing.optional(),
-    inputSchema: variantBase.inputSchema.optional(),
-    costAmount: variantBase.costAmount.optional(),
-    costCurrency: variantBase.costCurrency.optional(),
-    stockQuantity: variantBase.stockQuantity.optional(),
-  })
-  // Costo y moneda viajan juntos y ambos null o ambos con valor (ck_variant_cost_pair).
-  .refine(
-    (v) =>
-      (v.costAmount === undefined) === (v.costCurrency === undefined) &&
-      (v.costAmount == null) === (v.costCurrency == null),
-    { path: ["costAmount"], message: "cost pair" },
-  );
+export const variantUpdateSchema = z.strictObject({
+  id: uuid,
+  name: variantBase.name.optional(),
+  isEnabled: variantBase.isEnabled.optional(),
+  position: variantBase.position.optional(),
+  pricing: variantBase.pricing.optional(),
+  inputSchema: variantBase.inputSchema.optional(),
+  stockQuantity: variantBase.stockQuantity.optional(),
+});
 
 export const variantListSchema = z.strictObject({ productId: uuid });
 
