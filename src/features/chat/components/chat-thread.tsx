@@ -14,6 +14,8 @@ import {
   chatStatusLabel,
   chatTopicLabel,
 } from "../../cuenta/lib/status-labels";
+import { copyTextToClipboard } from "../../checkout/lib/binance-payment-format";
+import { deliveryFieldsToRows } from "../domain/delivery";
 import {
   CHAT_IMAGE_ACCEPT,
   CHAT_MESSAGE_MAX_LENGTH,
@@ -76,6 +78,53 @@ type PendingImage = {
   size: number;
 };
 
+function DeliveryFieldRow({
+  field,
+}: {
+  field: { label: string; value: string };
+}) {
+  const [status, setStatus] = useState<"idle" | "copied" | "error">("idle");
+
+  async function handleCopy() {
+    const ok = await copyTextToClipboard(navigator.clipboard, field.value);
+    setStatus(ok ? "copied" : "error");
+  }
+
+  return (
+    <li
+      data-testid="chat-delivery-field"
+      className="flex items-start justify-between gap-2 rounded-xl border border-surface bg-bg/60 px-2.5 py-1.5"
+    >
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] font-medium text-muted">{field.label}</p>
+        <p className="break-all text-sm leading-snug text-text">{field.value}</p>
+      </div>
+      <div className="flex shrink-0 flex-col items-end gap-1">
+        <button
+          type="button"
+          data-testid="chat-delivery-copy"
+          onClick={() => void handleCopy()}
+          className="inline-flex min-h-8 items-center rounded-lg border border-surface bg-surface px-2 py-1 text-xs font-medium text-text transition-colors hover:border-action/40 hover:text-action-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
+        >
+          Copiar
+        </button>
+        <span
+          role="status"
+          aria-live="polite"
+          data-testid="chat-delivery-copy-status"
+          className="min-h-4 text-[10px] leading-none text-muted"
+        >
+          {status === "copied"
+            ? "Copiado"
+            : status === "error"
+              ? "No se pudo copiar"
+              : ""}
+        </span>
+      </div>
+    </li>
+  );
+}
+
 function MessageBubble({
   message,
   viewerRole,
@@ -111,11 +160,13 @@ function MessageBubble({
   const initials = senderInitials(message.senderType);
   const isDelivery = message.kind === "delivery";
   const isImage = message.kind === "image" && message.imageSrc !== null;
-  const tone = isDelivery
-    ? "rounded-br-md border-warning/40 bg-warning/10"
-    : own
-      ? "rounded-br-md border-action/30 bg-action/20"
-      : "rounded-bl-md border-surface bg-bg/70";
+  const deliveryRows =
+    isDelivery && message.deliveryFields
+      ? deliveryFieldsToRows(message.deliveryFields)
+      : [];
+  const tone = own
+    ? "rounded-br-md border-action/30 bg-action/20"
+    : "rounded-bl-md border-surface bg-bg/70";
 
   return (
     <li
@@ -145,15 +196,6 @@ function MessageBubble({
           <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
             {label}
           </p>
-          {isDelivery ? (
-            <span
-              data-testid="chat-delivery-badge"
-              className="inline-flex items-center gap-1 rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning"
-            >
-              <LockIcon size={16} />
-              Entrega manual
-            </span>
-          ) : null}
         </div>
 
         {isImage && message.imageSrc ? (
@@ -181,7 +223,16 @@ function MessageBubble({
           </a>
         ) : null}
 
-        {message.body.length > 0 ? (
+        {deliveryRows.length > 0 ? (
+          <ul data-testid="chat-delivery-fields" className="mt-1 space-y-1.5">
+            {deliveryRows.map((field, index) => (
+              <DeliveryFieldRow
+                key={`${index}-${field.label}`}
+                field={field}
+              />
+            ))}
+          </ul>
+        ) : message.body.length > 0 ? (
           <p
             className={`whitespace-pre-wrap break-words text-sm leading-relaxed text-text ${
               isImage ? "mt-2" : "mt-0.5"

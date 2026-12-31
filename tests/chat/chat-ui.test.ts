@@ -33,7 +33,12 @@ test("ChatThread: carga inicial server-side, cursor after/before, polling con se
   assert.match(thread, /data-testid="chat-avatar"/);
   assert.match(thread, /data-testid="chat-time"/);
   assert.match(thread, /data-testid="chat-date-separator"/);
-  assert.match(thread, /data-testid="chat-delivery-badge"/);
+  assert.equal(/data-testid="chat-delivery-badge"/.test(thread), false);
+  assert.match(thread, /data-testid="chat-delivery-fields"/);
+  assert.match(thread, /data-testid="chat-delivery-field"/);
+  assert.match(thread, /data-testid="chat-delivery-copy"/);
+  assert.match(thread, /copyTextToClipboard/);
+  assert.match(thread, /role="status"/);
   assert.match(thread, /data-testid="chat-image-input"/);
   assert.match(thread, /accept=\{CHAT_IMAGE_ACCEPT\}/);
   assert.match(thread, /data-testid="chat-image-preview"/);

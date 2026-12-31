@@ -5,7 +5,7 @@ type WordMarkProps = {
 };
 
 /**
- * Lockup de marca: "PlayNex" (text) + "Store" (action).
+ * Lockup de marca: "Playnex" (text) + "Store" (action).
  * Un solo componente — no repetir texto suelto en cada superficie.
  */
 export function WordMark({
@@ -15,9 +15,9 @@ export function WordMark({
   return (
     <span
       className={[sizeClassName, className].filter(Boolean).join(" ")}
-      aria-label="PlayNexStore"
+      aria-label="PlaynexStore"
     >
-      <span className="text-text">PlayNex</span>
+      <span className="text-text">Playnex</span>
       <span className="text-action-text">Store</span>
     </span>
   );

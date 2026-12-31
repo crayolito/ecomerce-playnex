@@ -239,7 +239,7 @@ export async function resolveHomeView(
 
   const footerLogo = resolveImageSource(
     { kind: "asset", path: "/brand/logo.jpeg" },
-    { alt: "PlayNexStore", cloudName: input.cloudName },
+    { alt: "PlaynexStore", cloudName: input.cloudName },
   );
 
   let categoryTiles: ResolvedCategoryTile[] | undefined;

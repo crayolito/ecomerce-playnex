@@ -14,7 +14,7 @@ import type {
 
 const CONTEXT: RenderInput["context"] = {
   appUrl: "https://playnexstore.com",
-  storeName: "PlayNexStore",
+  storeName: "PlaynexStore",
   supportEmail: "soporte@playnexstore.com",
   supportUrl: "https://playnexstore.com/soporte",
   year: 2026,
@@ -195,7 +195,7 @@ test("AC-EM-07: HTML con doctype, lang, shell, logo con alt, links con rel y foo
   assert.ok(html.includes('lang="es"'));
   assert.ok(html.includes('<meta charset="utf-8">'));
   assert.ok(html.includes("<img "));
-  assert.ok(html.includes('alt="PlayNexStore"'));
+  assert.ok(html.includes('alt="PlaynexStore"'));
   assert.ok(html.includes("https://playnexstore.com/brand/logo.jpeg"));
   assert.ok(
     html.includes(
@@ -205,10 +205,10 @@ test("AC-EM-07: HTML con doctype, lang, shell, logo con alt, links con rel y foo
   assert.ok(!html.includes("<script"));
   assert.ok(!html.includes("<style"));
   assert.ok(!html.includes('href="#"'));
-  assert.ok(html.includes(`© ${CONTEXT.year} PlayNexStore`));
+  assert.ok(html.includes(`© ${CONTEXT.year} PlaynexStore`));
   assert.ok(
     html.includes(
-      "Recibes este correo porque hiciste una compra o una acción en PlayNexStore.",
+      "Recibes este correo porque hiciste una compra o una acción en PlaynexStore.",
     ),
   );
 

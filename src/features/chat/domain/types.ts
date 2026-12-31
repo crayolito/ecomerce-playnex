@@ -70,9 +70,15 @@ export type ChatDeliveryAccount = {
   cutoffDate?: string;
 };
 
+export type ChatDeliveryField = {
+  label: string;
+  value: string;
+};
+
 export type ChatDeliveryFields =
   | { kind: "code_pool"; codes: string[] }
-  | { kind: "account_pool"; accounts: ChatDeliveryAccount[] };
+  | { kind: "account_pool"; accounts: ChatDeliveryAccount[] }
+  | { kind: "fields"; fields: ChatDeliveryField[] };
 
 export type ChatDeliveryDraftDTO = {
   messageId: string;
@@ -82,9 +88,10 @@ export type ChatDeliveryDraftDTO = {
 
 /**
  * DTO allowlist de mensaje: sin `sender_user_id`, tokens, emails de terceros ni
- * `image_public_id`. `deliveryFields` viaja solo al admin; el cliente ve el
- * `body` legible de la entrega. `editable` solo es true para el admin sobre el
- * mensaje `delivery` de un ítem aún `awaiting_manual` con la conversación abierta.
+ * `image_public_id`. `deliveryFields` viaja al admin y al participante del hilo
+ * (cliente/invitado) para renderizar los campos estructurados de la entrega.
+ * `editable` solo es true para el admin sobre el mensaje `delivery` de un ítem
+ * aún `awaiting_manual` con la conversación abierta.
  */
 export type ChatMessageDTO = {
   id: string;

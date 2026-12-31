@@ -11,10 +11,6 @@ export async function updateProductAction(raw: unknown) {
   return catalogCommands(adminDeps()).updateProduct(raw);
 }
 
-export async function deleteProductAction(raw: unknown) {
-  return catalogCommands(adminDeps()).deleteProduct(raw);
-}
-
 export async function setProductCoverAction(raw: unknown) {
   return catalogCommands(adminDeps()).setProductCover(raw);
 }
@@ -33,6 +29,10 @@ export async function importProductCoverFromUrlAction(raw: unknown) {
 
 export async function listProductsAction(raw: unknown) {
   return catalogCommands(adminDeps()).listProducts(raw);
+}
+
+export async function listProductProvidersAction() {
+  return catalogCommands(adminDeps()).listProductProviders();
 }
 
 export async function getProductAction(raw: unknown) {

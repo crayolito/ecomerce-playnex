@@ -53,7 +53,7 @@ const SMTP_ENV: NodeJS.ProcessEnv = {
   SMTP_USER: "no-reply@playnexstore.com",
   SMTP_PASS: "secreto-smtp",
   SMTP_FROM: "pedidos@playnexstore.com",
-  SMTP_FROM_NAME: "PlayNexStore",
+  SMTP_FROM_NAME: "PlaynexStore",
   SMTP_REPLY_TO: "soporte@playnexstore.com",
   NEXT_PUBLIC_APP_URL: "https://playnexstore.com",
 };

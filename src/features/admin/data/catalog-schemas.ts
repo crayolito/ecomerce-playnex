@@ -121,6 +121,9 @@ export const productListSchema = z.strictObject({
   q: z.string().trim().min(1).max(120).optional(),
   status: z.enum(["active", "hidden"]).optional(),
   category: z.union([z.literal("all"), z.literal("none"), uuid]).optional(),
+  provider: z.union([z.literal("all"), z.literal("admin"), z.string().trim().min(1).max(100)]).optional(),
+  stock: z.enum(["all", "in", "out"]).optional(),
+  variants: z.enum(["all", "0", "1", "2", "3plus"]).optional(),
 });
 
 // ---- A2 productos -----------------------------------------------------------

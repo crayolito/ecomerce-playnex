@@ -282,17 +282,17 @@ test("T-03 límites exactos (0/máx/exceso)", () => {
   });
   assertInvalid(cats, "categories");
 
-  // Promociones: 8 ok, 9 falla.
+  // Promociones: 12 ok, 13 falla.
   const promos = cloneDefault();
   const promo = promos.sections.find((s) => s.type === "promotions");
   assert.ok(promo && promo.type === "promotions");
-  promo.items = Array.from({ length: 8 }, (_, i) => ({
+  promo.items = Array.from({ length: 12 }, (_, i) => ({
     id: `promo-item-${i}`,
     productId: UUID_A,
     ribbon: null,
   }));
   assert.equal(validateHomeContent(promos).ok, true);
-  promo.items.push({ id: "promo-item-8", productId: UUID_A, ribbon: null });
+  promo.items.push({ id: "promo-item-12", productId: UUID_A, ribbon: null });
   assertInvalid(promos, "items");
 
   // Features: visible requiere 1..6.

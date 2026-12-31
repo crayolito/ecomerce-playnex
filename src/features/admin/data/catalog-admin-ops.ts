@@ -24,6 +24,7 @@ import { sanitizeProductDescriptionHtml } from "../../../lib/html/sanitize";
 import { htmlToPlainText } from "../../../lib/html/plain-text";
 import { parseInputSchema, type InputSchemaFieldV1 } from "../../product-detail/lib/input-schema";
 import { AdminValidationError, type AdminActor, type MutationOutcome } from "./admin-mutation";
+import { removeHomePromoProductTx } from "./home-write";
 import type {
   categoryCreateSchema,
   CostBasePricingInput,
@@ -470,7 +471,11 @@ async function lockProduct(c: PoolClient, id: string): Promise<Row> {
   return result.rows[0];
 }
 
-export async function updateProduct(c: PoolClient, input: ProductUpdate): Promise<MutationOutcome<Row>> {
+export async function updateProduct(
+  c: PoolClient,
+  input: ProductUpdate,
+  actor: AdminActor,
+): Promise<MutationOutcome<Row>> {
   const before = await lockProduct(c, input.id);
   if (
     input.manualFulfillmentType !== undefined &&
@@ -549,6 +554,9 @@ export async function updateProduct(c: PoolClient, input: ProductUpdate): Promis
     await replaceProductCategories(c, input.id, requestedCategoryIds);
   }
   const after = result.rows[0];
+  if (after.status === "hidden") {
+    await removeHomePromoProductTx(c, input.id, actor);
+  }
   const hasNewHtml =
     input.requirementsHtml !== undefined || input.instructionsHtml !== undefined;
   if (hasNewHtml) {
@@ -585,13 +593,6 @@ export async function updateProduct(c: PoolClient, input: ProductUpdate): Promis
     after: productAuditMeta(after),
     data: after,
   };
-}
-
-export async function softDeleteProduct(c: PoolClient, input: { id: string }): Promise<MutationOutcome<{ id: string }>> {
-  const before = await lockProduct(c, input.id);
-  await c.query(`UPDATE products SET deleted_at = now() WHERE id = $1`, [input.id]);
-  const meta = productAuditMeta(before);
-  return { entityId: input.id, before: meta, after: { ...meta, deleted: true }, data: { id: input.id } };
 }
 
 type ProductCover = z.output<typeof productCoverSchema>;
@@ -762,6 +763,56 @@ export type ProductListInput = {
   q?: string;
   status?: "active" | "hidden";
   category?: "all" | "none" | string;
+  provider?: "all" | string;
+  stock?: "all" | "in" | "out";
+  variants?: "all" | "0" | "1" | "2" | "3plus";
+};
+
+/** Origen visible del producto: proveedor de la primera variante viva. */
+const PRODUCT_PROVIDER_SQL = `(SELECT pv.provider
+   FROM product_variants v
+   JOIN provider_variants pv ON pv.id = v.provider_variant_id
+  WHERE v.product_id = p.id AND v.deleted_at IS NULL
+  ORDER BY v.position, v.created_at, v.id
+  LIMIT 1)`;
+
+const PRODUCT_VARIANT_COUNT_SQL = `(SELECT count(*)::int FROM product_variants v
+  WHERE v.product_id = p.id AND v.deleted_at IS NULL)`;
+
+const PRODUCT_STOCK_AVAILABLE_SQL = `(SELECT CASE
+   WHEN count(*) = 0 THEN NULL
+   WHEN p.manual_fulfillment_type IN ('account_pool', 'code_pool')
+    AND bool_and(v.fulfillment_type = 'manual_chat' AND v.stock_quantity IS NULL) THEN NULL
+   ELSE COALESCE(SUM(
+     CASE v.fulfillment_type
+       WHEN 'own_stock' THEN (
+         SELECT count(*)::int FROM stock_units su
+         WHERE su.variant_id = v.id AND su.status = 'available'
+       )
+       WHEN 'manual_chat' THEN COALESCE(v.stock_quantity, 0)
+       WHEN 'provider_code' THEN COALESCE(pv.stock, 0)
+       WHEN 'provider_topup' THEN COALESCE(pv.stock, 0)
+       ELSE 0
+     END
+   ), 0)::int
+ END
+ FROM product_variants v
+ LEFT JOIN provider_variants pv ON pv.id = v.provider_variant_id
+ WHERE v.product_id = p.id AND v.deleted_at IS NULL)`;
+
+const PRODUCT_HAS_VARIANTS_SQL = `EXISTS (SELECT 1 FROM product_variants v
+  WHERE v.product_id = p.id AND v.deleted_at IS NULL)`;
+
+const PRODUCT_IN_STOCK_SQL = `(COALESCE(${PRODUCT_STOCK_AVAILABLE_SQL}, 0) > 0
+  OR (${PRODUCT_STOCK_AVAILABLE_SQL} IS NULL
+      AND p.manual_fulfillment_type IN ('account_pool', 'code_pool')
+      AND ${PRODUCT_HAS_VARIANTS_SQL}))`;
+
+const PRODUCT_VARIANT_COUNT_CLAUSES: Record<"0" | "1" | "2" | "3plus", string> = {
+  "0": `${PRODUCT_VARIANT_COUNT_SQL} = 0`,
+  "1": `${PRODUCT_VARIANT_COUNT_SQL} = 1`,
+  "2": `${PRODUCT_VARIANT_COUNT_SQL} = 2`,
+  "3plus": `${PRODUCT_VARIANT_COUNT_SQL} >= 3`,
 };
 
 /** Filtro por vínculos vivos en `product_categories`; `none` = sin vínculos vivos. */
@@ -770,9 +821,14 @@ function productWhere(input: ProductListInput): { where: string; params: unknown
   const params: unknown[] = [];
   if (input.q) {
     params.push(input.q);
-    clauses.push(
-      `(strpos(lower(p.title), lower($${params.length})) > 0 OR strpos(lower(p.slug), lower($${params.length})) > 0)`,
-    );
+    const placeholder = `$${params.length}`;
+    clauses.push(`(strpos(lower(p.title), lower(${placeholder})) > 0
+      OR strpos(lower(p.slug), lower(${placeholder})) > 0
+      OR EXISTS (
+        SELECT 1 FROM product_variants v
+        WHERE v.product_id = p.id AND v.deleted_at IS NULL
+          AND strpos(lower(v.name), lower(${placeholder})) > 0
+      ))`);
   }
   if (input.status) {
     params.push(input.status);
@@ -804,7 +860,37 @@ function productWhere(input: ProductListInput): { where: string; params: unknown
       )`);
     }
   }
+  if (input.provider && input.provider !== "all") {
+    if (input.provider === "admin") {
+      clauses.push(`${PRODUCT_PROVIDER_SQL} IS NULL`);
+    } else {
+      params.push(input.provider);
+      clauses.push(`${PRODUCT_PROVIDER_SQL} = $${params.length}`);
+    }
+  }
+  if (input.stock === "in") {
+    clauses.push(PRODUCT_IN_STOCK_SQL);
+  } else if (input.stock === "out") {
+    clauses.push(`NOT ${PRODUCT_IN_STOCK_SQL}`);
+  }
+  if (input.variants && input.variants !== "all") {
+    clauses.push(PRODUCT_VARIANT_COUNT_CLAUSES[input.variants]);
+  }
   return { where: clauses.join(" AND "), params };
+}
+
+/** Proveedores distintos presentes en variantes vivas del catálogo (orden alfabético). */
+export async function listProductProviders(db: Pick<Pool, "query">): Promise<string[]> {
+  const result = await db.query<{ provider: string }>(
+    `SELECT pv.provider
+       FROM product_variants v
+       JOIN provider_variants pv ON pv.id = v.provider_variant_id
+       JOIN products p ON p.id = v.product_id AND p.deleted_at IS NULL
+      WHERE v.deleted_at IS NULL AND btrim(pv.provider) <> ''
+      GROUP BY pv.provider
+      ORDER BY lower(pv.provider), pv.provider`,
+  );
+  return result.rows.map((row) => row.provider);
 }
 
 type ProductListRow = {
@@ -909,37 +995,12 @@ const PRODUCT_LIST_SELECT = `SELECT p.id, p.title, p.slug, p.status,
             p.cover_category_id AS "coverCategoryId",
             cover_cat.image_url AS "coverImageUrl",
             p.input_schema AS "inputSchema",
-            (SELECT pv.provider
-               FROM product_variants v
-               JOIN provider_variants pv ON pv.id = v.provider_variant_id
-              WHERE v.product_id = p.id AND v.deleted_at IS NULL
-              ORDER BY v.position, v.created_at, v.id
-              LIMIT 1) AS "provider",
+            ${PRODUCT_PROVIDER_SQL} AS "provider",
             p.is_featured AS "isFeatured", p.position,
             p.description, p.description_html, p.requirements, p.requirements_html, p.requirements_title,
             p.instructions, p.instructions_html, p.instructions_title,
-            (SELECT count(*)::int FROM product_variants v
-              WHERE v.product_id = p.id AND v.deleted_at IS NULL) AS "variantCount",
-            (SELECT CASE
-               WHEN count(*) = 0 THEN NULL
-               WHEN p.manual_fulfillment_type IN ('account_pool', 'code_pool')
-                AND bool_and(v.fulfillment_type = 'manual_chat' AND v.stock_quantity IS NULL) THEN NULL
-               ELSE COALESCE(SUM(
-                 CASE v.fulfillment_type
-                   WHEN 'own_stock' THEN (
-                     SELECT count(*)::int FROM stock_units su
-                     WHERE su.variant_id = v.id AND su.status = 'available'
-                   )
-                   WHEN 'manual_chat' THEN COALESCE(v.stock_quantity, 0)
-                   WHEN 'provider_code' THEN COALESCE(pv.stock, 0)
-                   WHEN 'provider_topup' THEN COALESCE(pv.stock, 0)
-                   ELSE 0
-                 END
-               ), 0)::int
-             END
-             FROM product_variants v
-             LEFT JOIN provider_variants pv ON pv.id = v.provider_variant_id
-             WHERE v.product_id = p.id AND v.deleted_at IS NULL) AS "stockAvailable",
+            ${PRODUCT_VARIANT_COUNT_SQL} AS "variantCount",
+            ${PRODUCT_STOCK_AVAILABLE_SQL} AS "stockAvailable",
             img.public_id AS "coverPublicId", img.version AS "coverVersion",
             p.updated_at::text AS "updatedAt"
      FROM products p

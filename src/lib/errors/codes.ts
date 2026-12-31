@@ -451,7 +451,7 @@ const DEFAULT_TITLES: Record<string, string> = {
   [HOME_VERSION_NOT_FOUND]: "Versión del home no encontrada",
   [HOME_UPLOAD_UNAVAILABLE]: "La subida de imágenes del home no está disponible",
   [HOME_IMAGE_INVALID]: "La imagen del home no es válida",
-  [HOME_PROMO_LIMIT]: "Ya hay 8 ofertas destacadas en el home",
+  [HOME_PROMO_LIMIT]: "Ya hay 12 ofertas destacadas en el home",
   [THEME_INVALID]: "El tema del sitio no es válido",
   [THEME_CONTRAST_FAILED]: "El tema no cumple el contraste mínimo",
   [THEME_CONFLICT]: "Otra persona cambió el tema del sitio",

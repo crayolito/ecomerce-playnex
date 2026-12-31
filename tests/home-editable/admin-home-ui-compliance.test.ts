@@ -103,7 +103,7 @@ test("T-26 XSS: URLs peligrosas rechazadas y sin HTML crudo en content", () => {
     chrome: {
       header: {
         logo: null,
-        logoAlt: "PlayNexStore",
+        logoAlt: "PlaynexStore",
         menu: [],
         promo: null,
         categories: { visible: false, items: [] },

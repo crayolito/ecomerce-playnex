@@ -179,7 +179,7 @@ function contextFor(env: NodeJS.ProcessEnv): RenderInput["context"] {
   const appUrl = getAppUrl(env);
   return {
     appUrl,
-    storeName: "PlayNexStore",
+    storeName: "PlaynexStore",
     supportEmail: null,
     supportUrl: `${appUrl}/soporte`,
     year: new Date().getFullYear(),

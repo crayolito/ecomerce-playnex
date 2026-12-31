@@ -127,7 +127,7 @@ test("T-10 fallback: BD caída no rompe resolveHomeView, default seguro y sin ca
   );
   assert.equal(
     view.chrome.footer.copyright,
-    "© 2030 PlayNexStore. Todos los derechos reservados.",
+    "© 2030 PlaynexStore. Todos los derechos reservados.",
   );
   assert.ok(view.warnings.some((w) => w.code === "PROMOTIONS_ERROR"));
   assert.ok(events.some((e) => e.event === "home.promotions.error"));

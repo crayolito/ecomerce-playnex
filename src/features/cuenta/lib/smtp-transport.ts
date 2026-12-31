@@ -50,7 +50,7 @@ export type SmtpTransportConfig = {
 };
 
 export type SmtpSendInput = {
-  /** Ya formateado por el adapter: `"PlayNexStore <pedidos@dominio>"` o el email pelado. */
+  /** Ya formateado por el adapter: `"PlaynexStore <pedidos@dominio>"` o el email pelado. */
   from: string;
   to: string;
   subject: string;

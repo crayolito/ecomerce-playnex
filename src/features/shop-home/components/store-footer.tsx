@@ -151,7 +151,7 @@ export function StoreFooterView({
   const logoSrc = safePublicHref(logo?.src) ?? FALLBACK_LOGO_SRC;
   const logoWidth = logo && logo.width > 0 ? logo.width : 48;
   const logoHeight = logo && logo.height > 0 ? logo.height : 48;
-  const logoAlt = logo?.alt ?? "PlayNexStore";
+  const logoAlt = logo?.alt ?? "PlaynexStore";
   const whatsappHref = normalizeWhatsappHref(supportWhatsapp);
   const copyrightText = copyright.replaceAll("{year}", String(currentYear));
 
@@ -212,7 +212,7 @@ export function StoreFooterView({
             <ul className="flex flex-wrap items-center gap-2" aria-label="Redes sociales">
               {socials.map((social) => {
                 const socialHref = safePublicHref(social.url);
-                const label = `${social.label} de PlayNexStore`;
+                const label = `${social.label} de PlaynexStore`;
                 const iconClass =
                   "inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted transition-[filter] duration-150 ease-out hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action";
                 return (

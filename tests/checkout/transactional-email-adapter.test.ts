@@ -29,7 +29,7 @@ const ENV: NodeJS.ProcessEnv = {
   SMTP_USER: "no-reply@playnexstore.com",
   SMTP_PASS: "secreto-smtp",
   SMTP_FROM: "pedidos@playnexstore.com",
-  SMTP_FROM_NAME: "PlayNexStore",
+  SMTP_FROM_NAME: "PlaynexStore",
   SMTP_REPLY_TO: "soporte@playnexstore.com",
   NEXT_PUBLIC_APP_URL: "https://playnexstore.com",
 };
@@ -198,7 +198,7 @@ test("AC-EM-07/24: los 8 eventos renderizan y llegan al transporte con texto y H
   assert.equal(sent.length, MESSAGES.length);
   for (const [index, input] of sent.entries()) {
     assert.equal(input.to, TO);
-    assert.equal(input.from, "PlayNexStore <pedidos@playnexstore.com>");
+    assert.equal(input.from, "PlaynexStore <pedidos@playnexstore.com>");
     assert.equal(input.replyTo, "soporte@playnexstore.com");
     assert.ok(input.subject.length > 0, "asunto de la plantilla");
     assert.ok(input.text.length > 0, "parte de texto");

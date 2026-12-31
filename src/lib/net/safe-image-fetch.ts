@@ -238,7 +238,7 @@ const defaultOpen: OpenImageRequest = ({ url, lookup, timeoutMs }) =>
         method: "GET",
         headers: {
           Accept: "image/avif,image/webp,image/png,image/jpeg;q=0.9,*/*;q=0.1",
-          "User-Agent": "PlayNexStore-image-import/1.0",
+          "User-Agent": "PlaynexStore-image-import/1.0",
         },
         lookup: lookupFn,
         timeout: timeoutMs,

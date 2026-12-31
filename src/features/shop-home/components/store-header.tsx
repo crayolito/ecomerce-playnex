@@ -186,7 +186,7 @@ export function StoreHeader({
   const logoSrc = logoFailed ? FALLBACK_LOGO_SRC : resolvedLogoSrc;
   const logoWidth = logo && logo.width > 0 ? logo.width : 40;
   const logoHeight = logo && logo.height > 0 ? logo.height : 40;
-  const displayedLogoAlt = logoAlt ?? logo?.alt ?? "PlayNexStore";
+  const displayedLogoAlt = logoAlt ?? logo?.alt ?? "PlaynexStore";
 
   useEffect(() => {
     if (!isSearchOpen) return;
@@ -334,7 +334,7 @@ export function StoreHeader({
       <div className="mx-auto flex max-w-6xl items-center gap-1.5 px-4 py-2.5 sm:gap-2">
         <Link
           href="/"
-          aria-label="PlayNexStore"
+          aria-label="PlaynexStore"
           className="inline-flex min-h-11 shrink-0 items-center gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         >
           <Image

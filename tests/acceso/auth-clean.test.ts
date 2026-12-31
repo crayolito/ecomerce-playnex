@@ -28,7 +28,7 @@ test("S12: MarketingPanel es un bloque de marca sobrio sin juegos ni arte", () =
       },
     }),
   );
-  assert.match(html, /PlayNexStore/);
+  assert.match(html, /PlaynexStore/);
   assert.match(html, /Recargas y gift cards/);
   assert.equal(html.includes("auth-games"), false);
   assert.equal(html.includes("<img"), false);

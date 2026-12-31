@@ -6,9 +6,9 @@ import { loadComponent, renderToHtml, React } from "../home-editable/render-help
 const sidebarModule = loadComponent("src/features/admin/components/admin-sidebar.tsx");
 const { AdminSidebar, sectionTitleForPath } = sidebarModule;
 
-test("S2: sidebar muestra una sola marca PlayNex Admin", () => {
+test("S2: sidebar muestra una sola marca Playnex Admin", () => {
   const html = renderToHtml(React.createElement(AdminSidebar, {}));
-  assert.equal((html.match(/PlayNex Admin/g) ?? []).length, 1);
+  assert.equal((html.match(/Playnex Admin/g) ?? []).length, 1);
   assert.match(html, /id: "dashboard"|Dashboard/);
   assert.match(html, /href="\/admin\/productos"/);
   assert.equal(html.includes("Entregas manuales"), false);
@@ -39,7 +39,7 @@ test("S2: shell usa topbar con título y menú de usuario sin repetir la marca",
   );
   assert.match(html, /data-testid="admin-shell"/);
   assert.match(html, /data-testid="admin-topbar"/);
-  assert.equal((html.match(/PlayNex Admin/g) ?? []).length, 1);
+  assert.equal((html.match(/Playnex Admin/g) ?? []).length, 1);
   assert.match(html, /Ana Admin/);
   assert.match(html, /ana@test\.local/);
   assert.match(html, /aria-haspopup="menu"/);

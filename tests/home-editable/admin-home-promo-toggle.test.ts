@@ -7,6 +7,7 @@ import { test } from "node:test";
 import pg from "pg";
 import { HOME_LIMITS } from "../../data/home-editable";
 import type { AdminDeps } from "../../src/features/admin/data/admin-mutation";
+import { catalogCommands } from "../../src/features/admin/data/catalog-admin-commands";
 import {
   getHomeEditorData,
   getHomePromoProductIds,
@@ -99,7 +100,7 @@ async function publishedPromoIds(pool: pg.Pool): Promise<string[]> {
   return promotions?.items?.map((item) => item.productId) ?? [];
 }
 
-test("S2/S5: alta y baja publican el home; tope 8; producto inexistente", async () => {
+test("S2/S5: alta y baja publican el home; tope 12; producto inexistente", async () => {
   const h = await setup();
   if (!h) return;
   try {
@@ -153,6 +154,27 @@ test("S2/S5: alta y baja publican el home; tope 8; producto inexistente", async 
 
     const editor = await getHomeEditorData(h.admin);
     assert.equal(editor.ok, true);
+  } finally {
+    await h.pool.end();
+  }
+});
+
+test("S3: ocultar un producto lo quita de ofertas del home en la misma mutación", async () => {
+  const h = await setup();
+  if (!h) return;
+  try {
+    const productId = await seedProduct(h.pool, "Se oculta");
+    const added = await toggleHomePromoProduct(h.admin, { productId, featured: true });
+    assert.equal(added.ok, true, JSON.stringify(added));
+    assert.equal((await publishedPromoIds(h.pool)).includes(productId), true);
+
+    const hidden = await catalogCommands(h.admin).updateProduct({ id: productId, status: "hidden" });
+    assert.equal(hidden.ok, true, JSON.stringify(hidden));
+    assert.equal((await publishedPromoIds(h.pool)).includes(productId), false);
+
+    const shown = await catalogCommands(h.admin).updateProduct({ id: productId, status: "active" });
+    assert.equal(shown.ok, true, JSON.stringify(shown));
+    assert.equal((await publishedPromoIds(h.pool)).includes(productId), false);
   } finally {
     await h.pool.end();
   }

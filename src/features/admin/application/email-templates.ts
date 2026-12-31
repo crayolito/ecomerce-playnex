@@ -108,7 +108,7 @@ function renderContext(): Parameters<typeof renderEmail>[0]["context"] {
   const appUrl = getAppUrl();
   return {
     appUrl,
-    storeName: "PlayNexStore",
+    storeName: "PlaynexStore",
     supportEmail: null,
     supportUrl: `${appUrl}/soporte`,
     year: new Date().getFullYear(),

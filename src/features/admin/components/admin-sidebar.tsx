@@ -193,7 +193,7 @@ export function AdminSidebar({ onNavigate }: AdminSidebarProps) {
           data-testid="admin-brand"
           className="text-xs font-medium uppercase tracking-wide text-muted"
         >
-          PlayNex Admin
+          Playnex Admin
         </p>
       </div>
 

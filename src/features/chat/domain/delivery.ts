@@ -96,13 +96,17 @@ export function formatDeliveryBody(
     fields.codes.forEach((code, index) => {
       lines.push(`Código ${index + 1}: ${code}`);
     });
-  } else {
+  } else if (fields.kind === "account_pool") {
     fields.accounts.forEach((account, index) => {
       const unit = `Unidad ${index + 1}`;
       lines.push(`${unit} · Correo: ${account.email}`);
       lines.push(`${unit} · Contraseña: ${account.password}`);
       if (account.profile) lines.push(`${unit} · Perfil: ${account.profile}`);
       if (account.cutoffDate) lines.push(`${unit} · Fecha de corte: ${account.cutoffDate}`);
+    });
+  } else {
+    fields.fields.forEach((field) => {
+      lines.push(`${field.label}: ${field.value}`);
     });
   }
   return lines.join("\n");
@@ -116,6 +120,12 @@ export function deliveryFieldsToRows(
     return fields.codes.map((code, index) => ({
       label: `Código ${index + 1}`,
       value: code,
+    }));
+  }
+  if (fields.kind === "fields") {
+    return fields.fields.map((field) => ({
+      label: field.label,
+      value: field.value,
     }));
   }
   const rows: DeliveryField[] = [];

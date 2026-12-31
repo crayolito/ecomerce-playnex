@@ -33,7 +33,7 @@ test("U-19 estático: página pública valida slug, 404 uniforme y único sink",
 
 test("U-19 metadata: title, description 160, canonical, robots y sin borrador", () => {
   assert.match(PAGE, /export async function generateMetadata/);
-  assert.match(PAGE, /`\$\{page\.title\} \| PlayNexStore`/);
+  assert.match(PAGE, /`\$\{page\.title\} \| PlaynexStore`/);
   assert.match(PAGE, /htmlToPlainText\(page\.html, 160\)/);
   assert.match(PAGE, /alternates: \{ canonical: `\/\$\{slug\}` \}/);
   assert.match(PAGE, /robots: \{ index: true, follow: true \}/);

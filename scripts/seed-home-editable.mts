@@ -159,7 +159,7 @@ export function buildSeedHomeContent({
     chrome: {
       header: {
         logo: null,
-        logoAlt: "PlayNexStore",
+        logoAlt: "PlaynexStore",
         menu: [],
         promo: promoContent,
         utilityBar: {
@@ -177,13 +177,13 @@ export function buildSeedHomeContent({
         socials: [
           {
             network: "instagram",
-            label: "Instagram de PlayNexStore",
+            label: "Instagram de PlaynexStore",
             url: null,
           },
-          { network: "x", label: "X de PlayNexStore", url: null },
+          { network: "x", label: "X de PlaynexStore", url: null },
           {
             network: "youtube",
-            label: "YouTube de PlayNexStore",
+            label: "YouTube de PlaynexStore",
             url: null,
           },
         ],

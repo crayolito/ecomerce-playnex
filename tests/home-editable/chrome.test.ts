@@ -83,7 +83,7 @@ test("T-16 chrome resolución: default seguro sin queries, categorías activas, 
     resolved.footer.groups.flatMap((group) => group.links.map((link) => link.href)),
     ["/catalogo", "/soporte", "/login", "/cuenta"],
   );
-  assert.equal(resolved.footer.copyright, "© 2031 PlayNexStore. Todos los derechos reservados.");
+  assert.equal(resolved.footer.copyright, "© 2031 PlaynexStore. Todos los derechos reservados.");
   assert.equal(resolved.currency.label, "BOB");
   assert.deepEqual(resolved.currency.sellable, ["BOB", "USD"]);
   assert.equal(resolved.walletBalanceUsd, "1255.00");
@@ -274,7 +274,7 @@ test("T-16 chrome: si la BD falla NO se cae (default seguro, logs y recuperació
   assert.equal(recovered.legalWarning, null);
   assert.equal(recovered.walletBalanceUsd, "9.00");
   assert.equal(recovered.currency.label, "USD");
-  assert.equal(recovered.footer.copyright, "© 2033 PlayNexStore. Todos los derechos reservados.");
+  assert.equal(recovered.footer.copyright, "© 2033 PlaynexStore. Todos los derechos reservados.");
 });
 
 test("T-16 snapshot: una query de settings/moneda/soporte/saldo; guest null y logged real", async () => {

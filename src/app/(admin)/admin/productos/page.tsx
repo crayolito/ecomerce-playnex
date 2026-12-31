@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { listCategoryOptionsAction } from "@/features/admin/actions/category-actions";
 import { getHomePromoProductIds } from "@/features/admin/actions/home";
-import { listProductsAction } from "@/features/admin/actions/product-actions";
+import { listProductProvidersAction, listProductsAction } from "@/features/admin/actions/product-actions";
 import { ConfigAlert } from "@/features/admin/components/admin-config-cards";
 import { AdminProductsView } from "@/features/admin/components/admin-products-view";
 import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
@@ -37,16 +37,23 @@ async function ProductsData({ searchParams }: { searchParams: SearchParams }) {
   const q = single(searchParams.q)?.trim() ?? "";
   const status = single(searchParams.status) ?? "";
   const category = single(searchParams.category) ?? "";
+  const provider = single(searchParams.provider) ?? "";
+  const stock = single(searchParams.stock) ?? "";
+  const variants = single(searchParams.variants) ?? "";
   const page = toPage(single(searchParams.page));
 
-  const [products, categories, homePromo] = await Promise.all([
+  const [products, categories, providers, homePromo] = await Promise.all([
     listProductsAction({
       page,
       q: q === "" ? undefined : q,
       status: status === "" ? undefined : status,
       category: category === "" ? undefined : category,
+      provider: provider === "" ? undefined : provider,
+      stock: stock === "" ? undefined : stock,
+      variants: variants === "" ? undefined : variants,
     }),
     listCategoryOptionsAction(),
+    listProductProvidersAction(),
     getHomePromoProductIds(),
   ]);
 
@@ -65,8 +72,9 @@ async function ProductsData({ searchParams }: { searchParams: SearchParams }) {
     <AdminProductsView
       initial={products.data}
       categories={categories.ok ? categories.data : []}
+      providers={providers.ok ? providers.data : []}
       homeFeaturedIds={homePromo.ok ? homePromo.data : []}
-      filters={{ q, status, category }}
+      filters={{ q, status, category, provider, stock, variants }}
       cloudName={process.env.CLOUDINARY_CLOUD_NAME ?? null}
     />
   );

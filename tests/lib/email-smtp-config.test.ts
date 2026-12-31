@@ -59,7 +59,7 @@ test("AC-EM-14: remitente, nombre, reply-to y EHLO salen de env", () => {
   const config = readSmtpConfig(
     baseEnv({
       SMTP_FROM: "pedidos@playnexstore.com",
-      SMTP_FROM_NAME: "PlayNexStore Pedidos",
+      SMTP_FROM_NAME: "PlaynexStore Pedidos",
       SMTP_REPLY_TO: "soporte@playnexstore.com",
       SMTP_HELO: "mail.playnexstore.com",
       SMTP_PORT: "587",
@@ -68,7 +68,7 @@ test("AC-EM-14: remitente, nombre, reply-to y EHLO salen de env", () => {
   );
   assert.ok(config);
   assert.equal(config.from, "pedidos@playnexstore.com");
-  assert.equal(config.fromName, "PlayNexStore Pedidos");
+  assert.equal(config.fromName, "PlaynexStore Pedidos");
   assert.equal(config.replyTo, "soporte@playnexstore.com");
   assert.equal(config.helo, "mail.playnexstore.com");
   assert.equal(config.port, 587);

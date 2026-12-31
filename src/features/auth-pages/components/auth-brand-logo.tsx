@@ -5,7 +5,7 @@ type AuthBrandLogoProps = {
   priority?: boolean;
 };
 
-/** Logo PlayNexStore — mismo asset que StoreHeader (`/brand/logo.jpeg`). */
+/** Logo PlaynexStore — mismo asset que StoreHeader (`/brand/logo.jpeg`). */
 export function AuthBrandLogo({
   className = "h-12 w-12 object-contain",
   priority = true,
@@ -13,7 +13,7 @@ export function AuthBrandLogo({
   return (
     <Image
       src="/brand/logo.jpeg"
-      alt="PlayNexStore"
+      alt="PlaynexStore"
       width={48}
       height={48}
       priority={priority}

@@ -13,11 +13,11 @@ export function MarketingPanel({ message }: MarketingPanelProps) {
     <aside
       data-testid="marketing-panel"
       className="hidden min-h-dvh overflow-hidden bg-brand lg:flex lg:flex-col"
-      aria-label="PlayNexStore"
+      aria-label="PlaynexStore"
     >
       <div className="flex flex-1 flex-col justify-between gap-10 p-10 xl:p-14">
         <span className="text-h3 font-bold tracking-tight text-text">
-          PlayNexStore
+          PlaynexStore
         </span>
         <div className="max-w-xl">
           <p className="text-display font-bold leading-[1.05] tracking-tight text-text">

@@ -3,11 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
-import { AlertModal } from "@/components/alert-modal";
 import { toast } from "@/components/toast";
 import { defaultTitleForCode } from "@/lib/errors/codes";
 import { toggleHomePromoProduct } from "../actions/home";
-import { deleteProductAction, updateProductAction } from "../actions/product-actions";
+import { updateProductAction } from "../actions/product-actions";
 import type { AdminPage, CategoryOptionDTO, ProductRowDTO } from "../data/catalog-admin-ops";
 import { ADMIN_CTA_CLASS, ADMIN_PAGE_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import { ConfigAlert } from "./admin-config-cards";
@@ -20,24 +19,25 @@ function errorLine(error: { code: string; correlationId: string }): string {
 
 /**
  * AC-PROD-01..13 — listado real con filtros server-side (URL), paginación offset,
- * alta/edición en páginas dedicadas (`/admin/productos/nuevo` y `/admin/productos/[id]`)
- * y archivo con confirmación. Columna Stock agregada; sin precio, proveedor, SKU ni
- * acciones masivas (D2/D3). El enlace de vuelta conserva filtros, búsqueda y página.
+ * alta/edición en páginas dedicadas (`/admin/productos/nuevo` y `/admin/productos/[id]`).
+ * Columna Stock agregada; sin precio, proveedor, SKU ni acciones masivas (D2/D3).
+ * El enlace de vuelta conserva filtros, búsqueda y página.
  */
 export function AdminProductsView({
   initial,
   categories,
+  providers,
   filters,
   homeFeaturedIds,
 }: {
   initial: AdminPage<ProductRowDTO>;
   categories: CategoryOptionDTO[];
+  providers: string[];
   filters: ProductFilters;
   homeFeaturedIds: readonly string[];
   cloudName?: string | null;
 }) {
   const router = useRouter();
-  const [deleteTarget, setDeleteTarget] = useState<ProductRowDTO | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const featuredIds = homeFeaturedIds;
@@ -47,6 +47,9 @@ export function AdminProductsView({
     if (next.q.trim() !== "") params.set("q", next.q.trim());
     if (next.status !== "") params.set("status", next.status);
     if (next.category !== "" && next.category !== "all") params.set("category", next.category);
+    if (next.provider !== "" && next.provider !== "all") params.set("provider", next.provider);
+    if (next.stock !== "" && next.stock !== "all") params.set("stock", next.stock);
+    if (next.variants !== "" && next.variants !== "all") params.set("variants", next.variants);
     if (page > 1) params.set("page", String(page));
     return params.toString();
   }, []);
@@ -68,21 +71,6 @@ export function AdminProductsView({
     [currentQuery],
   );
 
-  const confirmDelete = () => {
-    if (!deleteTarget) return;
-    startTransition(async () => {
-      const result = await deleteProductAction({ id: deleteTarget.id });
-      if (!result.ok) {
-        setActionError(errorLine(result.error));
-        setDeleteTarget(null);
-        return;
-      }
-      toast.success("Producto archivado");
-      setDeleteTarget(null);
-      router.refresh();
-    });
-  };
-
   const toggleHomeOffer = (row: ProductRowDTO) => {
     if (pending) return;
     const featured = !featuredIds.includes(row.id);
@@ -98,16 +86,17 @@ export function AdminProductsView({
     });
   };
 
-  const saveCategories = (row: ProductRowDTO, categoryIds: string[]) => {
+  const toggleStatus = (row: ProductRowDTO) => {
     if (pending) return;
+    const nextStatus = row.status === "active" ? "hidden" : "active";
     startTransition(async () => {
-      const result = await updateProductAction({ id: row.id, categoryIds });
+      const result = await updateProductAction({ id: row.id, status: nextStatus });
       if (!result.ok) {
         setActionError(errorLine(result.error));
         return;
       }
       setActionError(null);
-      toast.success("Categorías actualizadas");
+      toast.success(nextStatus === "hidden" ? "Producto oculto" : "Producto visible");
       router.refresh();
     });
   };
@@ -136,6 +125,7 @@ export function AdminProductsView({
       <AdminProductFilters
         initial={filters}
         categories={categories}
+        providers={providers}
         onApply={(next) => pushList(next, 1)}
       />
 
@@ -143,12 +133,10 @@ export function AdminProductsView({
         <>
           <AdminProductsTable
             items={initial.items}
-            categories={categories}
             editHref={(row) => dedicatedHref(`/admin/productos/${row.id}`)}
-            onArchive={(row) => setDeleteTarget(row)}
             homeFeaturedIds={featuredIds}
             onToggleHomeOffer={toggleHomeOffer}
-            onSaveCategories={saveCategories}
+            onToggleStatus={toggleStatus}
             pending={pending}
           />
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -176,15 +164,7 @@ export function AdminProductsView({
         </p>
       )}
 
-      <AlertModal
-        open={deleteTarget !== null}
-        title="Archivar producto"
-        description={`Se archiva “${deleteTarget?.title ?? ""}” (soft-delete). No se borra en duro ni afecta a otros productos.`}
-        confirmLabel="Archivar"
-        onCancel={() => setDeleteTarget(null)}
-        onConfirm={confirmDelete}
-      />
-      {pending ? <p role="status" aria-live="polite" className="sr-only">Archivando…</p> : null}
+      {pending ? <p role="status" aria-live="polite" className="sr-only">Actualizando…</p> : null}
     </main>
   );
 }

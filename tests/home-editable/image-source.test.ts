@@ -92,7 +92,7 @@ test("T-08 URL externa: solo https absoluta sin userinfo/#/protocol-relative/esq
 test("T-08 validateImageSource: allowlist, public_id, dimensiones y alt", () => {
   const okAsset = validateImageSource(
     { kind: "asset", path: "/brand/logo.jpeg" },
-    "Logo de PlayNexStore",
+    "Logo de PlaynexStore",
   );
   assert.equal(okAsset.ok, true);
 

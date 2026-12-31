@@ -24,7 +24,7 @@ export function HomeView({ data }: HomeViewProps) {
       key: "sr-heading",
       node: (
         <h1 className="sr-only">
-          PlayNexStore — tienda de productos digitales
+          PlaynexStore — tienda de productos digitales
         </h1>
       ),
     },

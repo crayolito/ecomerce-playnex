@@ -151,6 +151,7 @@ export async function deliverManual(
       orderId: item.orderId,
       orderItemId: item.id,
       fields,
+      actorUserId: input.actorUserId,
     });
   }
 

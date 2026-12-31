@@ -11,7 +11,7 @@ import { FakeSmtpSocket, smtpResponder } from "./smtp-transport.fake.ts";
  * y verifica MIME multipart, headers de entregabilidad y `EHLO` del dominio.
  */
 
-const FROM = "PlayNexStore Atención al Cliente <pedidos@playnexstore.com>";
+const FROM = "PlaynexStore Atención al Cliente <pedidos@playnexstore.com>";
 const TO = "cliente@test.local";
 const REPLY_TO = "soporte@playnexstore.com";
 const TEXT = "Hola Ana,\n\nTu pedido está listo.";
@@ -151,7 +151,7 @@ test("AC-EM-20: orden de headers, Subject RFC 2047 y From con display name", asy
   assert.ok(fromMatch, `From con display name RFC 2047: ${from}`);
   assert.equal(
     decodeRfc2047(fromMatch[1]),
-    "PlayNexStore Atención al Cliente",
+    "PlaynexStore Atención al Cliente",
     "el nombre se decodifica",
   );
 

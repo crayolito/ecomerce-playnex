@@ -56,7 +56,7 @@ export function EmailShell({ children }: EmailShellProps) {
                 src={getLogoUrl()}
                 width="48"
                 height="48"
-                alt="PlayNexStore"
+                alt="PlaynexStore"
                 style={{
                   display: "block",
                   marginBottom: "12px",
@@ -72,7 +72,7 @@ export function EmailShell({ children }: EmailShellProps) {
                   letterSpacing: "-0.02em",
                 }}
               >
-                <span style={{ color: emailBrand.text }}>PlayNex</span>
+                <span style={{ color: emailBrand.text }}>Playnex</span>
                 <span style={{ color: emailBrand.action }}>Store</span>
               </Text>
             </Section>
@@ -95,7 +95,7 @@ export function EmailShell({ children }: EmailShellProps) {
                 color: emailBrand.text,
               }}
             >
-              PlayNex Store
+              PlaynexStore
             </Text>
             <Text
               style={{
@@ -121,7 +121,7 @@ export function EmailShell({ children }: EmailShellProps) {
                 color: emailBrand.muted,
               }}
             >
-              © {year} PlayNex Store
+              © {year} PlaynexStore
             </Text>
             <Text
               style={{
@@ -132,7 +132,7 @@ export function EmailShell({ children }: EmailShellProps) {
               }}
             >
               Recibís este correo porque hiciste una compra o una acción en
-              PlayNexStore.
+              PlaynexStore.
             </Text>
           </Section>
         </Container>

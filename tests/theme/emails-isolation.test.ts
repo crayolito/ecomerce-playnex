@@ -58,7 +58,7 @@ test("C6/AC-17: snapshot de render del email sin cambios", () => {
     },
     context: {
       appUrl: "https://playnexstore.com",
-      storeName: "PlayNexStore",
+      storeName: "PlaynexStore",
       supportEmail: "soporte@playnexstore.com",
       supportUrl: "https://playnexstore.com/soporte",
       year: 2026,
@@ -76,7 +76,7 @@ test("C6/AC-17: snapshot de render del email sin cambios", () => {
     .digest("hex");
   assert.equal(
     digest,
-    "30e9b03977255402cd1a98539f1f2ee6d03671fde8f8b7ca3a46b0e04926545b",
+    "efb5f5fd958b89e52bae0550e3104bcd93595bb5fba1b0645cf538c9ce7ff266",
   );
   assert.ok(result.html.includes("background:#F4F7FB"));
   assert.ok(result.html.includes("#2563EB"));

@@ -13,7 +13,7 @@ import "server-only";
 export const SMTP_DEFAULTS = {
   port: 465,
   secure: true,
-  fromName: "PlayNexStore",
+  fromName: "PlaynexStore",
 } as const;
 
 /**

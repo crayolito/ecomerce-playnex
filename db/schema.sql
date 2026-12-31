@@ -4456,4 +4456,6 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0054'),
     ('0055'),
     ('0056'),
-    ('0057');
+    ('0057'),
+    ('0058'),
+    ('0059');

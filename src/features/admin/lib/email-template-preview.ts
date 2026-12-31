@@ -32,7 +32,7 @@ export function buildTemplatePreview(input: {
     system: sampleOrderSystemBlock(),
     context: {
       appUrl: input.appUrl,
-      storeName: "PlayNexStore",
+      storeName: "PlaynexStore",
       supportEmail: null,
       supportUrl: `${input.appUrl}/soporte`,
       year: input.year,

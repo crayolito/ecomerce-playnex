@@ -91,13 +91,15 @@ type SeedProduct = {
   categoryId?: string | null;
   position?: number;
   isFeatured?: boolean;
+  manualFulfillmentType?: "account_pool" | "code_pool" | "manual_topup" | null;
 };
 
 async function seedProduct(c: PoolClient, input: SeedProduct): Promise<string> {
   const id = randomUUID();
   await c.query(
-    `INSERT INTO products (id, category_id, title, slug, status, position, is_featured, description)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    `INSERT INTO products
+       (id, category_id, title, slug, status, position, is_featured, description, manual_fulfillment_type)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
     [
       id,
       input.categoryId ?? null,
@@ -107,6 +109,7 @@ async function seedProduct(c: PoolClient, input: SeedProduct): Promise<string> {
       input.position ?? 0,
       input.isFeatured ?? false,
       `desc ${id.slice(0, 8)}`,
+      input.manualFulfillmentType ?? null,
     ],
   );
   return id;
@@ -503,6 +506,228 @@ test("categorías: productCount cuenta solo productos vivos (AC-PROD-13)", { ski
     assert.equal(row.productCount, 2);
     assert.equal(row.status, "active");
     assert.ok(!("updated_at" in row));
+  });
+});
+
+test("S4: q busca también por nombre de variante viva (sin distinguir mayúsculas) e ignora borradas", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const token = randomUUID().slice(0, 8);
+    const withVariant = await seedProduct(c, {
+      title: `Busca variante ${token}`,
+      slug: `busca-variante-${token}`,
+      status: "active",
+    });
+    const variantName = `Recarga Premium ${token}`;
+    await c.query(
+      `INSERT INTO product_variants
+         (id, product_id, name, fulfillment_type, price_mode, list_price, is_enabled)
+       VALUES ($1, $2, $3, 'own_stock', 'fixed', '10.00', true)`,
+      [randomUUID(), withVariant, variantName],
+    );
+    const withDeletedVariant = await seedProduct(c, {
+      title: `Busca variante ${token} b`,
+      slug: `busca-variante-${token}-b`,
+      status: "active",
+    });
+    await c.query(
+      `INSERT INTO product_variants
+         (id, product_id, name, fulfillment_type, price_mode, list_price, is_enabled, deleted_at)
+       VALUES ($1, $2, $3, 'own_stock', 'fixed', '10.00', true, now())`,
+      [randomUUID(), withDeletedVariant, `Borrada ${token}`],
+    );
+
+    const commands = catalogCommands(depsFor(c, admin));
+    const byVariant = await commands.listProducts({ q: `premium ${token}`.toLowerCase() });
+    assert.equal(byVariant.ok, true, JSON.stringify(byVariant));
+    if (!byVariant.ok) return;
+    assert.deepEqual(byVariant.data.items.map((row) => row.id), [withVariant]);
+
+    const deletedOnly = await commands.listProducts({ q: `Borrada ${token}` });
+    assert.equal(deletedOnly.ok, true);
+    if (!deletedOnly.ok) return;
+    assert.equal(deletedOnly.data.total, 0);
+  });
+});
+
+test("S4: filtros provider (Admin/proveedor) y listProductProviders coinciden con el origen mostrado", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const token = randomUUID().slice(0, 8);
+    const adminProduct = await seedProduct(c, {
+      title: `Prov ${token} admin`,
+      slug: `prov-${token}-admin`,
+      status: "active",
+    });
+    await seedVariant(c, adminProduct);
+    const centralProduct = await seedProduct(c, {
+      title: `Prov ${token} central`,
+      slug: `prov-${token}-central`,
+      status: "active",
+    });
+    const zoneProduct = await seedProduct(c, {
+      title: `Prov ${token} zone`,
+      slug: `prov-${token}-zone`,
+      status: "active",
+    });
+    const centralPv = randomUUID();
+    const zonePv = randomUUID();
+    await c.query(
+      `INSERT INTO provider_variants (id, provider, external_price_id, cost)
+       VALUES ($1, 'centralone', $2, 5), ($3, 'zonamovie', $4, 5)`,
+      [centralPv, `central-${token}`, zonePv, `zone-${token}`],
+    );
+    await c.query(
+      `INSERT INTO product_variants
+         (id, product_id, name, fulfillment_type, provider_variant_id, price_mode, list_price, is_enabled, position, cost_amount, cost_currency)
+       VALUES
+         ($1, $2, 'Central', 'provider_code', $3, 'commission', 0, true, 0, 5, 'USD'),
+         ($4, $5, 'Zone', 'provider_code', $6, 'commission', 0, true, 0, 5, 'USD')`,
+      [randomUUID(), centralProduct, centralPv, randomUUID(), zoneProduct, zonePv],
+    );
+
+    const commands = catalogCommands(depsFor(c, admin));
+    const admins = await commands.listProducts({ q: token, provider: "admin" });
+    assert.equal(admins.ok, true, JSON.stringify(admins));
+    if (!admins.ok) return;
+    assert.deepEqual(admins.data.items.map((row) => row.id), [adminProduct]);
+    assert.equal(admins.data.items[0]?.provider, null);
+
+    const byCentral = await commands.listProducts({ q: token, provider: "centralone" });
+    assert.equal(byCentral.ok, true);
+    if (!byCentral.ok) return;
+    assert.deepEqual(byCentral.data.items.map((row) => row.id), [centralProduct]);
+    assert.equal(byCentral.data.items[0]?.provider, "centralone");
+
+    const byZone = await commands.listProducts({ q: token, provider: "zonamovie" });
+    assert.equal(byZone.ok, true);
+    if (!byZone.ok) return;
+    assert.deepEqual(byZone.data.items.map((row) => row.id), [zoneProduct]);
+
+    const providers = await commands.listProductProviders();
+    assert.equal(providers.ok, true, JSON.stringify(providers));
+    if (!providers.ok) return;
+    assert.ok(providers.data.includes("centralone"));
+    assert.ok(providers.data.includes("zonamovie"));
+    assert.deepEqual(providers.data, [...new Set(providers.data)]);
+  });
+});
+
+test("S4: stock Con stock incluye ilimitados y Sin stock incluye cero y sin variantes", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const token = randomUUID().slice(0, 8);
+    const withStock = await seedProduct(c, {
+      title: `Stock ${token} disponible`,
+      slug: `stock-${token}-disponible`,
+      status: "active",
+    });
+    const variantId = randomUUID();
+    await c.query(
+      `INSERT INTO product_variants
+         (id, product_id, name, fulfillment_type, price_mode, list_price, is_enabled)
+       VALUES ($1, $2, 'Con unidades', 'own_stock', 'fixed', '10.00', true)`,
+      [variantId, withStock],
+    );
+    await c.query(
+      `INSERT INTO stock_units (id, variant_id, payload_enc, content_hash, status)
+       VALUES ($1, $2, '\\x01'::bytea, '\\x02'::bytea, 'available')`,
+      [randomUUID(), variantId],
+    );
+    const unlimited = await seedProduct(c, {
+      title: `Stock ${token} ilimitado`,
+      slug: `stock-${token}-ilimitado`,
+      status: "active",
+      manualFulfillmentType: "account_pool",
+    });
+    await c.query(
+      `INSERT INTO product_variants
+         (id, product_id, name, fulfillment_type, price_mode, list_price, is_enabled, stock_quantity)
+       VALUES ($1, $2, 'Ilimitado', 'manual_chat', 'fixed', '10.00', true, NULL)`,
+      [randomUUID(), unlimited],
+    );
+    const zero = await seedProduct(c, {
+      title: `Stock ${token} cero`,
+      slug: `stock-${token}-cero`,
+      status: "active",
+    });
+    await c.query(
+      `INSERT INTO product_variants
+         (id, product_id, name, fulfillment_type, price_mode, list_price, is_enabled)
+       VALUES ($1, $2, 'Sin unidades', 'own_stock', 'fixed', '10.00', true)`,
+      [randomUUID(), zero],
+    );
+    const noVariants = await seedProduct(c, {
+      title: `Stock ${token} sin variantes`,
+      slug: `stock-${token}-sin-variantes`,
+      status: "active",
+    });
+
+    const commands = catalogCommands(depsFor(c, admin));
+    const inStock = await commands.listProducts({ q: token, stock: "in" });
+    assert.equal(inStock.ok, true, JSON.stringify(inStock));
+    if (!inStock.ok) return;
+    assert.deepEqual(
+      inStock.data.items.map((row) => row.id).sort(),
+      [withStock, unlimited].sort(),
+    );
+    const outStock = await commands.listProducts({ q: token, stock: "out" });
+    assert.equal(outStock.ok, true);
+    if (!outStock.ok) return;
+    assert.deepEqual(
+      outStock.data.items.map((row) => row.id).sort(),
+      [zero, noVariants].sort(),
+    );
+  });
+});
+
+test("S4: cantidad de variantes (0/1/2/3 o más) y combinación con otros filtros", { skip: !available }, async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (c) => {
+    const admin = await seedAdmin(c);
+    const token = randomUUID().slice(0, 8);
+    const seedCount = async (suffix: string, live: number, deleted = 0) => {
+      const productId = await seedProduct(c, {
+        title: `Cantidad ${token} ${suffix}`,
+        slug: `cantidad-${token}-${suffix}`,
+        status: "active",
+      });
+      for (let i = 0; i < live; i += 1) await seedVariant(c, productId);
+      for (let i = 0; i < deleted; i += 1) await seedVariant(c, productId, true);
+      return productId;
+    };
+    const p0 = await seedCount("cero", 0, 1);
+    const p1 = await seedCount("uno", 1);
+    const p2 = await seedCount("dos", 2);
+    const p3 = await seedCount("tres", 3);
+
+    const commands = catalogCommands(depsFor(c, admin));
+    const expectations: Array<[string, string[]]> = [
+      ["0", [p0]],
+      ["1", [p1]],
+      ["2", [p2]],
+      ["3plus", [p3]],
+    ];
+    for (const [variants, ids] of expectations) {
+      const result = await commands.listProducts({ q: token, variants });
+      assert.equal(result.ok, true, `${variants}: ${JSON.stringify(result)}`);
+      if (!result.ok) return;
+      assert.deepEqual(result.data.items.map((row) => row.id), ids, `variants=${variants}`);
+    }
+
+    const combined = await commands.listProducts({
+      q: token,
+      status: "active",
+      provider: "admin",
+      stock: "out",
+      variants: "1",
+    });
+    assert.equal(combined.ok, true);
+    if (!combined.ok) return;
+    assert.deepEqual(combined.data.items.map((row) => row.id), [p1]);
   });
 });
 

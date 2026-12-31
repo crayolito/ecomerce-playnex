@@ -47,7 +47,7 @@ test("U6.1: evento registrado, default renderiza y override de plantilla es comp
     variables: sampleVariablesFor("seguridad.payment_config_changed"),
     context: {
       appUrl: "https://playnexstore.com",
-      storeName: "PlayNexStore",
+      storeName: "PlaynexStore",
       supportEmail: "soporte@playnexstore.com",
       supportUrl: "https://playnexstore.com/soporte",
       year: 2026,
@@ -85,7 +85,7 @@ test("U6.1: evento registrado, default renderiza y override de plantilla es comp
     variables: sampleVariablesFor("seguridad.payment_config_changed"),
     context: {
       appUrl: "https://playnexstore.com",
-      storeName: "PlayNexStore",
+      storeName: "PlaynexStore",
       supportEmail: null,
       supportUrl: "https://playnexstore.com/soporte",
       year: 2026,

@@ -15,7 +15,7 @@ export const EMAIL_DEFAULTS: Record<EmailEventId, EmailDefault> = {
     bodyText: [
       "Hola {{fullName}},",
       "",
-      "Gracias por crear tu cuenta en PlayNexStore. Para activarla, confirma tu email con este enlace:",
+      "Gracias por crear tu cuenta en PlaynexStore. Para activarla, confirma tu email con este enlace:",
       "",
       "{{verifyUrl}}",
       "",
@@ -55,7 +55,7 @@ export const EMAIL_DEFAULTS: Record<EmailEventId, EmailDefault> = {
     bodyText: [
       "Hola {{fullName}},",
       "",
-      "Alguien intentó crear una cuenta con este email, pero ya tienes una en PlayNexStore. Puedes ingresar acá:",
+      "Alguien intentó crear una cuenta con este email, pero ya tienes una en PlaynexStore. Puedes ingresar acá:",
       "",
       "{{loginUrl}}",
       "",
@@ -91,7 +91,7 @@ export const EMAIL_DEFAULTS: Record<EmailEventId, EmailDefault> = {
       "",
       "Tu pedido {{orderCode}} por {{orderTotal}} ya está listo. Revisa abajo cómo se entrega cada ítem.",
       "",
-      "Gracias por comprar en PlayNexStore.",
+      "Gracias por comprar en PlaynexStore.",
     ].join("\n"),
   },
   "seguridad.payment_config_changed": {
@@ -99,7 +99,7 @@ export const EMAIL_DEFAULTS: Record<EmailEventId, EmailDefault> = {
     bodyText: [
       "Hola,",
       "",
-      "Se registró un cambio en la configuración de pagos de PlayNexStore.",
+      "Se registró un cambio en la configuración de pagos de PlaynexStore.",
       "",
       "Método: {{methodLabel}}",
       "Tipo de configuración: {{entityKind}}",

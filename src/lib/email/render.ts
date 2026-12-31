@@ -162,7 +162,7 @@ function renderFooterHtml(context: RenderInput["context"]): string {
             <p style="margin:0 0 8px;font-size:13px;line-height:18px;font-weight:600;color:${emailBrand.text}">${escapeHtml(context.storeName)}</p>
             <p style="margin:0 0 8px;font-size:12px;line-height:18px;color:${emailBrand.muted}">Soporte: ${support}</p>
             <p style="margin:0 0 8px;font-size:12px;line-height:18px;color:${emailBrand.muted}">© ${context.year} ${escapeHtml(context.storeName)}</p>
-            <p style="margin:0;font-size:12px;line-height:18px;color:${emailBrand.muted}">Recibes este correo porque hiciste una compra o una acción en PlayNexStore.</p>`;
+            <p style="margin:0;font-size:12px;line-height:18px;color:${emailBrand.muted}">Recibes este correo porque hiciste una compra o una acción en PlaynexStore.</p>`;
 }
 
 function renderFooterText(context: RenderInput["context"]): string {
@@ -173,7 +173,7 @@ function renderFooterText(context: RenderInput["context"]): string {
     context.storeName,
     support,
     `© ${context.year} ${context.storeName}`,
-    "Recibes este correo porque hiciste una compra o una acción en PlayNexStore.",
+    "Recibes este correo porque hiciste una compra o una acción en PlaynexStore.",
   ].join("\n");
 }
 
@@ -201,7 +201,7 @@ function buildHtmlDocument(params: {
             <tr>
               <td style="padding:28px 24px">
                 <img src="${escapeHtml(logoUrl)}" width="48" height="48" alt="${escapeHtml(context.storeName)}" style="display:block;margin:0 0 12px;border-radius:8px">
-                <p style="margin:0 0 24px;font-size:18px;font-weight:600;line-height:24px;color:${emailBrand.text}"><span style="color:${emailBrand.text}">PlayNex</span><span style="color:${emailBrand.action}">Store</span></p>
+                <p style="margin:0 0 24px;font-size:18px;font-weight:600;line-height:24px;color:${emailBrand.text}"><span style="color:${emailBrand.text}">Playnex</span><span style="color:${emailBrand.action}">Store</span></p>
                 ${params.bodyHtml}${params.orderHtml}${params.footerHtml}
               </td>
             </tr>

@@ -286,8 +286,13 @@ test("S5/S6/S7 UI estática: burbujas, adjunto con preview, límite 4000 y regla
   assert.match(thread, /image: uploaded\.attachment/);
   assert.match(thread, /imageSrc/);
   assert.match(thread, /imageWidth \?\? 640/);
-  assert.match(thread, /data-testid="chat-delivery-badge"/);
+  assert.equal(/data-testid="chat-delivery-badge"/.test(thread), false);
+  assert.equal(/Entrega manual<\/span>/.test(thread), false);
   assert.match(thread, /chat-delivery-message/);
+  assert.match(thread, /data-testid="chat-delivery-fields"/);
+  assert.match(thread, /data-testid="chat-delivery-copy"/);
+  assert.match(thread, /copyTextToClipboard/);
+  assert.match(thread, /deliveryFieldsToRows/);
   assert.match(thread, /message\.editable/);
   assert.match(thread, /data-testid="chat-close"/);
   assert.match(thread, /data-testid="chat-close-blocked"/);

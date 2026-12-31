@@ -169,7 +169,7 @@ export function HeroCarousel({
     >
       {withSrHeading ? (
         <h1 className="sr-only">
-          PlayNexStore — tienda de productos digitales
+          PlaynexStore — tienda de productos digitales
         </h1>
       ) : null}
 

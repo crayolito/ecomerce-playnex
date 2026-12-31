@@ -85,7 +85,7 @@ export const shopHomeMocks: ShopHomeMocks = {
     {
       id: "slide-1",
       imageSrc: "/placeholders/slide-gift.svg",
-      imageAlt: "Promoción de gift cards digitales PlayNexStore",
+      imageAlt: "Promoción de gift cards digitales PlaynexStore",
       href: "#",
       imageWidth: 1200,
       imageHeight: 480,
@@ -675,6 +675,6 @@ export const shopHomeMocks: ShopHomeMocks = {
     },
   ],
   footerDescription:
-    "PlayNexStore — gift cards y recargas para juegos en Bolivia, con entrega digital y pago por QR o Binance Pay.",
-  copyright: "© 2026 PlayNexStore. Todos los derechos reservados.",
+    "PlaynexStore — gift cards y recargas para juegos en Bolivia, con entrega digital y pago por QR o Binance Pay.",
+  copyright: "© 2026 PlaynexStore. Todos los derechos reservados.",
 };

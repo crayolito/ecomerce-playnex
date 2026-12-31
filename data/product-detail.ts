@@ -68,7 +68,7 @@ function thinProduct(input: {
     howItWorks:
       "1) Selecciona la variante. 2) Completa los campos requeridos. 3) Continúa al pedido (mock). Las instrucciones de canje llegan al dato de contacto indicado.",
     terms:
-      "Producto digital de mock PlayNexStore. No reembolsable una vez entregado. El comprador es responsable de los datos cargados. Copy genérico; sin marcas de terceros.",
+      "Producto digital de mock PlaynexStore. No reembolsable una vez entregado. El comprador es responsable de los datos cargados. Copy genérico; sin marcas de terceros.",
     serviceFeeCentavos: 50,
     requiredFields: input.requiredFields ?? [emailField],
     variants: denominationVariants(input.variantPrefix, amounts),
@@ -101,7 +101,7 @@ export const productDetailMocks: ProductDetailMocks = {
       howItWorks:
         "1) Selecciona la denominación. 2) Completa correo e ID si aplica. 3) Continúa al pedido (mock). El código llega al correo indicado una vez confirmado.",
       terms:
-        "Producto digital no reembolsable una vez entregado el código. El comprador es responsable de la dirección de correo. PlayNexStore no se asocia a marcas de terceros; el mock usa denominaciones genéricas del mismo producto.",
+        "Producto digital no reembolsable una vez entregado el código. El comprador es responsable de la dirección de correo. PlaynexStore no se asocia a marcas de terceros; el mock usa denominaciones genéricas del mismo producto.",
       serviceFeeCentavos: 50,
       requiredFields: [emailField, userIdField],
       variants: denominationVariants("gift", SIX_AMOUNTS),
@@ -184,7 +184,7 @@ export const productDetailMocks: ProductDetailMocks = {
       howItWorks:
         "1) Selecciona el plan. 2) Indica el correo de la cuenta. 3) Continúa al pedido (mock). Las instrucciones llegan al correo indicado.",
       terms:
-        "Producto digital sujeto a los términos del proveedor de contenido. PlayNexStore usa copy genérico; no representa marcas de terceros.",
+        "Producto digital sujeto a los términos del proveedor de contenido. PlaynexStore usa copy genérico; no representa marcas de terceros.",
       serviceFeeCentavos: 50,
       requiredFields: [emailField],
       variants: [

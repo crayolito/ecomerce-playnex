@@ -44,7 +44,7 @@ export const HOME_LIMITS = {
   maxCategories: 8,
   maxMenuLinks: 6,
   maxUtilityMessages: 5,
-  maxPromoItems: 8,
+  maxPromoItems: 12,
   minFeatures: 1,
   maxFeatures: 6,
   maxFooterGroups: 6,
@@ -119,7 +119,7 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
         {
           id: "default-slide-1",
           image: { kind: "asset", path: "/placeholders/slide-gift.svg" },
-          alt: "Promoción de gift cards digitales PlayNexStore",
+          alt: "Promoción de gift cards digitales PlaynexStore",
           destination: { type: "none" },
           durationMs: 6000,
           active: true,
@@ -156,7 +156,7 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
   chrome: {
     header: {
       logo: null,
-      logoAlt: "PlayNexStore",
+      logoAlt: "PlaynexStore",
       menu: [
         {
           id: "default-menu-catalogo",
@@ -210,7 +210,7 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
         },
       ],
       socials: [],
-      copyrightText: "© {year} PlayNexStore. Todos los derechos reservados.",
+      copyrightText: "© {year} PlaynexStore. Todos los derechos reservados.",
     },
   },
 };

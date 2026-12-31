@@ -497,15 +497,38 @@ test("entrega manual: publica el contenido como mensaje system en la conversaci√
     assert.equal(conv.rows[0].status, "closed");
     assert.equal(conv.rows[0].order_item_id, null);
 
-    const messages = await c.query<{ sender_type: string; body: string; kind: string }>(
-      `SELECT sender_type, body, kind FROM messages WHERE conversation_id = $1 ORDER BY id ASC`,
+    const messages = await c.query<{
+      sender_type: string;
+      sender_user_id: string | null;
+      body: string;
+      kind: string;
+      order_item_id: string | null;
+      delivery_fields: unknown;
+    }>(
+      `SELECT sender_type, sender_user_id, body, kind, order_item_id, delivery_fields
+       FROM messages WHERE conversation_id = $1 ORDER BY id ASC`,
       [conv.rows[0].id],
     );
     assert.equal(messages.rows.length, 1);
-    assert.equal(messages.rows[0].sender_type, "system");
-    assert.equal(messages.rows[0].kind, "text");
+    assert.equal(messages.rows[0].sender_type, "admin");
+    assert.equal(messages.rows[0].sender_user_id, admin);
+    assert.equal(messages.rows[0].kind, "delivery");
+    assert.equal(messages.rows[0].order_item_id, itemId);
+    assert.deepEqual(messages.rows[0].delivery_fields, {
+      kind: "fields",
+      fields: [
+        { label: "Usuario", value: "cuenta@test.local" },
+        { label: "Clave", value: "secreto-entrega" },
+      ],
+    });
     assert.match(messages.rows[0].body, /Usuario: cuenta@test\.local/);
     assert.match(messages.rows[0].body, /Clave: secreto-entrega/);
+    assert.equal(messages.rows[0].body.startsWith("Entrega manual entregada:"), false);
+    const systemRows = await c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM messages WHERE conversation_id = $1 AND sender_type = 'system'`,
+      [conv.rows[0].id],
+    );
+    assert.equal(systemRows.rows[0].n, 0);
 
     // La fuente de verdad sigue siendo deliveries.content_enc.
     const delivery = await c.query<{ content_enc: Buffer | null }>(

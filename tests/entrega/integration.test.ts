@@ -435,16 +435,23 @@ test("recarga manual: referencia se guarda y publica en pedido/chat", { skip: !h
     });
 
     // S5: la entrega manual publica en el hilo `manual_request` por pedido
-    // (`order_item_id` NULL), no en un hilo por ítem.
-    const chat = await c.query<{ body: string }>(
-      `SELECT m.body FROM messages m
+    // como mensaje `delivery` admin con los campos estructurados del ítem.
+    const chat = await c.query<{ body: string; kind: string; sender_type: string; order_item_id: string | null; delivery_fields: unknown }>(
+      `SELECT m.body, m.kind, m.sender_type, m.order_item_id, m.delivery_fields FROM messages m
        JOIN conversations co ON co.id = m.conversation_id
        WHERE co.order_id = $1 AND co.topic = 'manual_request'
-         AND m.sender_type = 'system'`,
-      [orderId],
+         AND m.order_item_id = $2`,
+      [orderId, itemId],
     );
     assert.equal(chat.rows.length, 1);
+    assert.equal(chat.rows[0].kind, "delivery");
+    assert.equal(chat.rows[0].sender_type, "admin");
+    assert.deepEqual(chat.rows[0].delivery_fields, {
+      kind: "fields",
+      fields: [{ label: "Referencia de recarga", value: "recarga-ref-2026-001" }],
+    });
     assert.match(chat.rows[0].body, /Referencia de recarga: recarga-ref-2026-001/);
+    assert.equal(chat.rows[0].body.startsWith("Entrega manual entregada:"), false);
     const delivery = await c.query<{ source: string; delivered_by: string }>(
       `SELECT source, delivered_by FROM deliveries WHERE id = $1`,
       [delivered.deliveryId],

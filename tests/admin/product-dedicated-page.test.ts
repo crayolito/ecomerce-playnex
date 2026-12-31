@@ -63,7 +63,7 @@ test("S8: el listado enlaza a las páginas dedicadas y preserva filtros/búsqued
   assert.match(TABLE, /<Link href=\{editHref\(row\)\}/);
   assert.doesNotMatch(TABLE, /onEdit\(row\)/);
   const listPage = readFileSync(LIST_PAGE, "utf8");
-  assert.match(listPage, /filters=\{\{ q, status, category \}\}/);
+  assert.match(listPage, /filters=\{\{ q, status, category, provider, stock, variants \}\}/);
 });
 
 test("S10: los precios se rotulan por región y audiencia (BOB es vista calculada)", () => {

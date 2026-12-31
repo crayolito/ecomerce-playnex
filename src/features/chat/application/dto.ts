@@ -85,7 +85,7 @@ export function toMessageDTO(
     imageHeight: row.kind === "image" ? row.imageHeight : null,
     imageFormat: row.kind === "image" ? row.imageFormat : null,
     orderItemId: row.kind === "delivery" ? row.orderItemId : null,
-    deliveryFields: options.isAdmin && row.kind === "delivery" ? row.deliveryFields : null,
+    deliveryFields: row.kind === "delivery" ? row.deliveryFields : null,
     editable: options.editable === true,
   };
 }

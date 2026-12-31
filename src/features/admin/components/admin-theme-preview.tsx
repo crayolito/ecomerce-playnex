@@ -61,7 +61,7 @@ export function AdminThemePreview({ theme, actionText, contrast }: AdminThemePre
       >
         <div aria-hidden="true" className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-base font-semibold text-text">PlayNexStore</span>
+            <span className="text-base font-semibold text-text">PlaynexStore</span>
             <span className="rounded-full bg-brand px-2.5 py-1 text-xs font-medium text-text">
               Selección de marca
             </span>

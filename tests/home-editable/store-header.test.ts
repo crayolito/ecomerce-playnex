@@ -27,7 +27,7 @@ function renderHeader(overrides: Record<string, unknown> = {}): string {
       promo: null,
       menu: [],
       logo: null,
-      logoAlt: "PlayNexStore",
+      logoAlt: "PlaynexStore",
       ...overrides,
     }),
   );

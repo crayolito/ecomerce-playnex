@@ -34,7 +34,7 @@ const manrope = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "PlayNexStore",
+  title: "PlaynexStore",
   description: "Gift cards y recargas para juegos en Bolivia, pago por QR y Binance Pay.",
 };
 

@@ -18,7 +18,7 @@ test("T-01 códigos HOME mapean status y título (contrato RFC 9457)", () => {
     [HOME_VERSION_NOT_FOUND, 404, "Versión del home no encontrada"],
     [HOME_UPLOAD_UNAVAILABLE, 503, "La subida de imágenes del home no está disponible"],
     [HOME_IMAGE_INVALID, 422, "La imagen del home no es válida"],
-    [HOME_PROMO_LIMIT, 422, "Ya hay 8 ofertas destacadas en el home"],
+    [HOME_PROMO_LIMIT, 422, "Ya hay 12 ofertas destacadas en el home"],
   ] as const;
   for (const [code, status, title] of expected) {
     assert.equal(ERROR_HTTP_STATUS[code], status, code);

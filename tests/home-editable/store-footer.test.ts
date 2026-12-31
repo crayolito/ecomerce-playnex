@@ -16,9 +16,9 @@ function renderFooter(overrides: Record<string, unknown> = {}): string {
         src: "/brand/logo.jpeg",
         width: 1254,
         height: 1254,
-        alt: "PlayNexStore",
+        alt: "PlaynexStore",
       },
-      description: "Tienda digital de PlayNexStore.",
+      description: "Tienda digital de PlaynexStore.",
       groups: [
         {
           title: "Tienda",
@@ -35,7 +35,7 @@ function renderFooter(overrides: Record<string, unknown> = {}): string {
         { network: "instagram", label: "Instagram", url: "https://instagram.com/playnex" },
         { network: "x", label: "X", url: null },
       ],
-      copyright: "© {year} PlayNexStore. Todos los derechos reservados.",
+      copyright: "© {year} PlaynexStore. Todos los derechos reservados.",
       supportWhatsapp: "+591 70000000",
       legalLinks: [],
       currentYear: 2030,
@@ -66,9 +66,9 @@ test("T-15 footer: sociales (null sin anchor, externo con rel) y WhatsApp E.164/
   const html = renderFooter();
   assert.match(
     html,
-    /href="https:\/\/instagram\.com\/playnex"[^>]*aria-label="Instagram de PlayNexStore"[^>]*rel="noopener noreferrer"/,
+    /href="https:\/\/instagram\.com\/playnex"[^>]*aria-label="Instagram de PlaynexStore"[^>]*rel="noopener noreferrer"/,
   );
-  const xStart = html.indexOf("X de PlayNexStore");
+  const xStart = html.indexOf("X de PlaynexStore");
   assert.ok(xStart > 0);
   const xSlice = html.slice(xStart - 220, xStart + 40);
   assert.equal(xSlice.includes("<a "), false, "red sin URL no es ancla");
@@ -94,7 +94,7 @@ test("T-15 footer: sociales (null sin anchor, externo con rel) y WhatsApp E.164/
     ],
   });
   for (const label of ["Instagram", "X", "YouTube", "Facebook", "TikTok"]) {
-    assert.match(allNetworks, new RegExp(`aria-label="${label} de PlayNexStore"`));
+    assert.match(allNetworks, new RegExp(`aria-label="${label} de PlaynexStore"`));
   }
   assert.equal(allNetworks.includes("<a href=\"https://instagram"), false);
 });
@@ -133,8 +133,8 @@ test("T-15 footer: legales 2/1/0 publicados, dedupe con content y {year} reempla
   assert.equal((deduped.match(/>Términos</g) ?? []).length, 1);
   assert.equal((deduped.match(/>Privacidad</g) ?? []).length, 1);
 
-  const withYear = renderFooter({ copyright: "© {year} PlayNexStore", currentYear: 2031 });
-  assert.match(withYear, /© 2031 PlayNexStore/);
+  const withYear = renderFooter({ copyright: "© {year} PlaynexStore", currentYear: 2031 });
+  assert.match(withYear, /© 2031 PlaynexStore/);
   assert.equal(withYear.includes("{year}"), false);
 });
 

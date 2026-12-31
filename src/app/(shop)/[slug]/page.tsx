@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: PublicPageProps): Promise<Met
   if (!page) return { robots: { index: false, follow: false } };
   const description = htmlToPlainText(page.html, 160);
   return {
-    title: `${page.title} | PlayNexStore`,
+    title: `${page.title} | PlaynexStore`,
     ...(description === "" ? {} : { description }),
     alternates: { canonical: `/${slug}` },
     robots: { index: true, follow: true },

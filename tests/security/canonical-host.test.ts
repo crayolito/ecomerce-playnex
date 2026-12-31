@@ -30,7 +30,7 @@ test("helper: www con ruta y query redirige al apex de NEXT_PUBLIC_APP_URL", () 
 test("helper: normaliza mayúsculas y puerto; conserva la query de API", () => {
   assert.equal(
     canonicalHostRedirectUrl({
-      host: "WWW.PlayNexStore.com:443",
+      host: "WWW.PlaynexStore.com:443",
       pathname: "/api/auth/google/start",
       search: "?intent=login",
       appUrl: APP_URL,

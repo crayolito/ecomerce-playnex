@@ -365,6 +365,57 @@ function applyPromoToggle(
   return next;
 }
 
+function withoutPromoProduct(content: HomeContent, productId: string): HomeContent {
+  const next = structuredClone(content);
+  const promotions = promotionsOf(next);
+  promotions.items = promotions.items.filter((item) => item.productId !== productId);
+  return next;
+}
+
+/**
+ * Quita un producto de Ofertas destacadas tanto del home publicado como del borrador,
+ * dentro de la TX que lo ocultó. No publica si el producto no estaba en la oferta publicada.
+ */
+export async function removeHomePromoProductTx(
+  client: PoolClient,
+  productId: string,
+  actor: AdminActor,
+): Promise<void> {
+  const { pageId } = await lockHome(client);
+  let draft = await lockDraft(client, pageId);
+  if (!draft) {
+    draft = await createInitialDraft(client, pageId, actor.userId);
+  }
+  const published = await lockPublished(client, pageId);
+  const draftContent = validateContentOrThrow(draft.content);
+  const publishedContent = published ? validateContentOrThrow(published.content) : null;
+  const source = publishedContent ?? draftContent;
+  const inSource = promoProductIds(source).includes(productId);
+  const inDraft = promoProductIds(draftContent).includes(productId);
+  if (!inSource && !inDraft) return;
+
+  if (!inSource) {
+    await saveHomeDraftTx(
+      client,
+      { content: withoutPromoProduct(draftContent, productId), revision: draft.revision },
+      actor,
+    );
+    return;
+  }
+
+  const nextPublished = withoutPromoProduct(source, productId);
+  const nextDraft = withoutPromoProduct(draftContent, productId);
+  const saved = await saveHomeDraftTx(
+    client,
+    { content: nextPublished, revision: draft.revision },
+    actor,
+  );
+  await publishHomeTx(client, { revision: saved.data.revision }, actor);
+  if (contentHash(nextDraft) !== contentHash(nextPublished)) {
+    await saveHomeDraftTx(client, { content: nextDraft, revision: 1 }, actor);
+  }
+}
+
 /**
  * Mete o saca un producto de Ofertas destacadas sobre lo publicado y deja
  * el home publicado en la misma TX. Si el borrador divergía, reaplica solo

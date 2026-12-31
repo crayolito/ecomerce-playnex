@@ -12,7 +12,7 @@ import type {
 
 const CONTEXT = {
   appUrl: "https://playnexstore.com",
-  storeName: "PlayNexStore",
+  storeName: "PlaynexStore",
   supportEmail: "soporte@playnexstore.com",
   supportUrl: "https://playnexstore.com/soporte",
   year: 2026,

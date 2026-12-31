@@ -130,7 +130,7 @@ function makeView(overrides: Partial<HomeViewData> = {}): HomeViewData {
 test("T-11 HomeView: orden respetado, ocultas/vacías omitidas y h1 accesible siempre", () => {
   const html = renderToHtml(React.createElement(HomeView, { data: makeView() }));
 
-  assert.match(html, /<h1[^>]*class="sr-only"[^>]*>PlayNexStore — tienda de productos digitales<\/h1>/);
+  assert.match(html, /<h1[^>]*class="sr-only"[^>]*>PlaynexStore — tienda de productos digitales<\/h1>/);
   const paymentsIndex = html.indexOf("Métodos de pago");
   const heroIndex = html.indexOf('data-testid="hero-carousel"');
   const offersIndex = html.indexOf("Ofertas</h2>");

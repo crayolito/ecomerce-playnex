@@ -78,12 +78,7 @@ export function catalogCommands(deps: AdminDeps) {
           assertHtmlBytesWithinLimit(input, "requirementsHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES);
           assertHtmlBytesWithinLimit(input, "instructionsHtml", PRODUCT_DESCRIPTION_HTML_MAX_BYTES);
         },
-        schema: productUpdateSchema, mutate: (c, input) => ops.updateProduct(c, input),
-      }),
-    deleteProduct: (raw: unknown) =>
-      runAdminMutation(deps, raw, {
-        action: "catalog.product.delete", entityType: "product", invalidate: null,
-        schema: idSchema, mutate: (c, input) => ops.softDeleteProduct(c, input),
+        schema: productUpdateSchema, mutate: (c, input, actor) => ops.updateProduct(c, input, actor),
       }),
     setProductCover: (raw: unknown) =>
       runAdminMutation(deps, raw, {
@@ -178,6 +173,8 @@ export function catalogCommands(deps: AdminDeps) {
     },
     listProducts: (raw: unknown) =>
       listWithInput(deps, "catalog.product.list", raw, productListSchema, (db, input) => ops.listProducts(db, input)),
+    listProductProviders: () =>
+      runAdminRead(deps, "catalog.product.providers", (db) => ops.listProductProviders(db)),
     getProduct: (raw: unknown) =>
       listWithInput(deps, "catalog.product.get", raw, idSchema, (db, input) => ops.getProduct(db, input)),
     listProductProviderImages: (raw: unknown) =>

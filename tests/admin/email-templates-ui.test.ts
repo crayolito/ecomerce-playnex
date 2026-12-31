@@ -136,7 +136,7 @@ test("preview válida: HTML con muestras, sin scripts y con bloque de sistema", 
   assert.doesNotMatch(result.html, /<script/i, "el cuerpo no genera scripts");
   assert.match(result.html, /Ana Pérez/, "usa la muestra de fullName");
   assert.match(result.html, /PRUEBA-NO-REAL/, "usa el token de mentira, no uno real");
-  assert.match(result.text, /PlayNexStore/, "el texto plano incluye el footer");
+  assert.match(result.text, /PlaynexStore/, "el texto plano incluye el footer");
 });
 
 test("un error del renderer no produce HTML (la vista no arma srcDoc)", () => {

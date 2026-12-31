@@ -221,6 +221,18 @@ test("delivery domain: validación por tipo/cantidad y body legible", () => {
       { label: "Unidad 1 · Contraseña", value: "b" },
     ],
   );
+  const genericFields = {
+    kind: "fields" as const,
+    fields: [
+      { label: "Correo", value: "a@test.local" },
+      { label: "Contraseña", value: "secreta" },
+    ],
+  };
+  assert.equal(
+    formatDeliveryBody("Producto", genericFields),
+    "Entrega — Producto\nCorreo: a@test.local\nContraseña: secreta",
+  );
+  assert.deepEqual(deliveryFieldsToRows(genericFields), genericFields.fields);
   assert.deepEqual(
     validateTopic({ topic: "manual_request", hasSession: true, orderStatus: "fulfilling", hasAwaitingManual: true }),
     { ok: true },
@@ -628,14 +640,14 @@ test("S7: borrador de entrega (code/account), upsert editable, contexto admin y 
       accounts: [{ email: "cuenta@test.local", password: "secreta", profile: "Perfil 1" }],
     });
 
-    // Cliente ve body y orderItemId pero no deliveryFields ni editable.
+    // Cliente ve body y deliveryFields (campos estructurados), pero no editable.
     const clientPage = await listMessagesForConversation(c, {
       conversationId: conv.request.id,
       viewer: customerViewer,
     });
     assert.equal(clientPage.items.length, 2);
     for (const item of clientPage.items) {
-      assert.equal(item.deliveryFields, null);
+      assert.ok(item.deliveryFields);
       assert.equal(item.editable, false);
     }
     const adminPage = await listMessagesForConversation(c, {
@@ -643,7 +655,10 @@ test("S7: borrador de entrega (code/account), upsert editable, contexto admin y 
       viewer: adminViewer,
     });
     assert.equal(adminPage.items.every((item) => item.editable === true), true);
-    assert.ok(adminPage.items[0].deliveryFields);
+    assert.deepEqual(
+      adminPage.items.map((item) => item.deliveryFields),
+      clientPage.items.map((item) => item.deliveryFields),
+    );
 
     const context = await getManualDeliveryContext(c, {
       conversationId: conv.request.id,
