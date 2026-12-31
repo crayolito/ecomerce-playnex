@@ -45,8 +45,8 @@ const CREDITS_RATE = /^\d{1,8}(\.\d{1,6})?$/;
 const MIN_SYNC_INTERVAL = 30;
 const MAX_SYNC_INTERVAL = 480;
 const MAX_IDEMPOTENCY_SECONDS = 86_400;
-/** Default documentado del schema/aplicación. */
-export const DEFAULT_SYNC_INTERVAL_MINUTES = 30;
+/** Default documentado del schema/aplicación (2 horas). */
+export const DEFAULT_SYNC_INTERVAL_MINUTES = 120;
 
 export function emptyProviderDraft(): ProviderRegisterDraft {
   return {

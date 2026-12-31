@@ -154,8 +154,26 @@ test("draft: USD omite la tasa; ventana vacía ⇒ null", () => {
   assert.equal(result.payload.costCurrency, "USD");
   assert.equal("creditsUsdRate" in result.payload, false);
   assert.equal(result.payload.idempotencyWindowSeconds, null);
-  assert.equal(result.payload.syncIntervalMinutes, 30);
+  assert.equal(result.payload.syncIntervalMinutes, 120);
   assert.equal(result.payload.hasWebhooks, false);
+});
+
+test("draft: el intervalo de sync admite mínimo 30 min y máximo 480 min", () => {
+  const base = {
+    ...emptyProviderDraft(),
+    provider: "centralone",
+    displayName: "Central One",
+    costCurrency: "USD",
+  };
+  const valid30 = buildProviderRegisterPayload({ ...base, syncIntervalMinutes: "30" });
+  assert.equal(valid30.ok, true);
+  if (valid30.ok) assert.equal(valid30.payload.syncIntervalMinutes, 30);
+  const valid480 = buildProviderRegisterPayload({ ...base, syncIntervalMinutes: "480" });
+  assert.equal(valid480.ok, true);
+  if (valid480.ok) assert.equal(valid480.payload.syncIntervalMinutes, 480);
+  const invalid29 = buildProviderRegisterPayload({ ...base, syncIntervalMinutes: "29" });
+  assert.equal(invalid29.ok, false);
+  if (!invalid29.ok) assert.ok(invalid29.errors.syncIntervalMinutes);
 });
 
 test("draft: CREDITS sin tasa, clave inválida e intervalo fuera de rango ⇒ errores de campo", () => {

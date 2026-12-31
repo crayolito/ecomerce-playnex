@@ -102,7 +102,7 @@ export async function registerProvider(
         creditsUsdRate: input.creditsUsdRate ?? null,
         hasWebhooks: input.hasWebhooks ?? false,
         idempotencyWindowSeconds: input.idempotencyWindowSeconds ?? null,
-        syncIntervalMinutes: input.syncIntervalMinutes ?? 30,
+        syncIntervalMinutes: input.syncIntervalMinutes ?? 120,
       });
       return {
         entityId: input.provider,

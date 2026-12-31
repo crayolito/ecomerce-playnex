@@ -13,6 +13,7 @@ import {
   insertImportedVariant,
   loadImportMarginPct,
   uniqueProductSlug,
+  uniqueProductTitle,
 } from "../data/provider-import";
 import {
   assignCategoryIfEmpty,
@@ -146,7 +147,10 @@ export async function importAllProviderProducts(
               result,
               providerLabel,
             );
-            const title = item.externalTitle ?? item.externalName ?? item.externalPriceId;
+            const title = await uniqueProductTitle(
+              client,
+              item.externalTitle ?? item.externalName ?? item.externalPriceId,
+            );
             const state = bulkNewProductState();
             productId = await insertImportedProduct(client, {
               categoryId,

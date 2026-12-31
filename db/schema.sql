@@ -1289,7 +1289,7 @@ CREATE TABLE public.provider_accounts (
     low_balance_threshold numeric(14,4),
     balance_checked_at timestamp with time zone,
     low_balance_alerted_at timestamp with time zone,
-    sync_interval_minutes integer DEFAULT 30 NOT NULL,
+    sync_interval_minutes integer DEFAULT 120 NOT NULL,
     stale_after_intervals integer DEFAULT 3 NOT NULL,
     has_webhooks boolean DEFAULT false NOT NULL,
     idempotency_window_seconds integer,
@@ -4455,4 +4455,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0053'),
     ('0054'),
     ('0055'),
-    ('0056');
+    ('0056'),
+    ('0057');

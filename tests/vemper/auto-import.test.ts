@@ -5,6 +5,7 @@
  * rechaza (S3: fallback de tienda).
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import type { Pool } from "pg";
 import {
@@ -206,6 +207,60 @@ test("AC-CAT-5: el primer sync es baseline y no importa; el siguiente crea ocult
     );
     assert.ok((audit.rowCount ?? 0) >= 1);
   } finally {
+    await cleanup(c, provider);
+  }
+});
+
+test("AC-CAT-5: un ítem nuevo con título ya usado no rompe el sync; se importa con sufijo", { skip: !hasDb }, async () => {
+  const provider = PROVIDER;
+  const c = await db();
+  let existingProductId: string | null = null;
+  try {
+    await c.query(`DELETE FROM provider_sync_runs WHERE provider = $1`, [provider]);
+    await c.query(`DELETE FROM provider_accounts WHERE provider = $1`, [provider]);
+    await cleanup(c, provider);
+    await seedAccount(c, provider);
+
+    const first = await runProviderSync({
+      pool: c,
+      client: fakeClient([centralOneProduct({ id: "col-baseline", price: 2 })]),
+      provider,
+      correlationId: "test-colision-1",
+    });
+    assert.equal(first.status, "ok", first.error ?? "");
+
+    const inserted = await c.query<{ id: string }>(
+      `INSERT INTO products (title, slug, status, is_new)
+       VALUES ($1, $2, 'hidden', false) RETURNING id`,
+      ["Producto colision", `colision-${randomUUID().slice(0, 8)}`],
+    );
+    existingProductId = inserted.rows[0].id;
+
+    const colliding = centralOneProduct({ id: "col-2", price: 3 });
+    const second = await runProviderSync({
+      pool: c,
+      client: fakeClient([
+        centralOneProduct({ id: "col-baseline", price: 2 }),
+        { ...colliding, display_name: "Producto colision" },
+      ]),
+      provider,
+      correlationId: "test-colision-2",
+      forced: true,
+    });
+    assert.equal(second.status, "ok", second.error ?? "");
+
+    const imported = await c.query<{ title: string; status: string }>(
+      `SELECT p.title, p.status FROM product_variants v
+       JOIN provider_variants pv ON pv.id = v.provider_variant_id
+       JOIN products p ON p.id = v.product_id
+       WHERE pv.provider = $1 AND pv.external_price_id = 'col-2'`,
+      [provider],
+    );
+    assert.deepEqual(imported.rows, [{ title: "Producto colision (2)", status: "hidden" }]);
+  } finally {
+    if (existingProductId) {
+      await c.query(`DELETE FROM products WHERE id = $1`, [existingProductId]);
+    }
     await cleanup(c, provider);
   }
 });

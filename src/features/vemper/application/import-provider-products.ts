@@ -18,6 +18,7 @@ import {
   loadImportableVariants,
   loadImportMarginPct,
   uniqueProductSlug,
+  uniqueProductTitle,
   type ImportableMirrorVariant,
 } from "../data/provider-import";
 import { associateProviderProductImages } from "../data/provider-images";
@@ -127,7 +128,10 @@ async function importOne(
       : await findImportedProductId(client, input.provider, row.externalProductId);
 
   if (productId === null) {
-    const title = row.externalTitle ?? row.externalName ?? row.externalPriceId;
+    const title = await uniqueProductTitle(
+      client,
+      row.externalTitle ?? row.externalName ?? row.externalPriceId,
+    );
     const description = readRawString(row.raw, ["product", "description"]);
     const instructions = readRawString(row.raw, ["product", "redeem"]);
     productId = await insertImportedProduct(client, {

@@ -1,6 +1,6 @@
 -- tabla: provider_accounts
 
--- generado de db/schema.sql (última migración 0056) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0057) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.provider_accounts (
     provider text NOT NULL,
@@ -12,7 +12,7 @@ CREATE TABLE public.provider_accounts (
     low_balance_threshold numeric(14,4),
     balance_checked_at timestamp with time zone,
     low_balance_alerted_at timestamp with time zone,
-    sync_interval_minutes integer DEFAULT 30 NOT NULL,
+    sync_interval_minutes integer DEFAULT 120 NOT NULL,
     stale_after_intervals integer DEFAULT 3 NOT NULL,
     has_webhooks boolean DEFAULT false NOT NULL,
     idempotency_window_seconds integer,

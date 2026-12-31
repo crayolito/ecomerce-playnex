@@ -368,7 +368,6 @@ test("S1: admin registra proveedor USD/Central One con audit; customer no puede"
       costCurrency: "USD",
       hasWebhooks: false,
       idempotencyWindowSeconds: 600,
-      syncIntervalMinutes: 30,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -395,7 +394,7 @@ test("S1: admin registra proveedor USD/Central One con audit; customer no puede"
     assert.equal(row.rows[0].balance_amount, null);
     assert.equal(row.rows[0].low_balance_threshold, null);
     assert.equal(row.rows[0].idempotency_window_seconds, 600);
-    assert.equal(row.rows[0].sync_interval_minutes, 30);
+    assert.equal(row.rows[0].sync_interval_minutes, 120);
 
     const audit = await c.query<{ id: string }>(
       `SELECT id FROM audit_log WHERE action = 'provider.register' AND entity_id = $1`,

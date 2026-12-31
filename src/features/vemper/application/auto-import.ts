@@ -8,6 +8,7 @@ import {
   insertImportedVariant,
   loadImportMarginPct,
   uniqueProductSlug,
+  uniqueProductTitle,
 } from "../data/provider-import";
 
 /**
@@ -57,7 +58,10 @@ export async function autoImportNewVariants(
           ? null
           : await findImportedProductId(connection, input.provider, row.externalProductId);
       if (productId === null) {
-        const title = row.externalTitle ?? row.externalName ?? row.externalPriceId;
+        const title = await uniqueProductTitle(
+          connection,
+          row.externalTitle ?? row.externalName ?? row.externalPriceId,
+        );
         productId = await insertImportedProduct(connection, {
           // Sin admin no hay categoría elegida: el producto nace sin categoría (hidden).
           categoryId: null,

@@ -94,6 +94,24 @@ export async function findImportedProductId(
   return result.rows[0]?.product_id ?? null;
 }
 
+/** Título libre con sufijo ante colisión con otro producto activo (`uq_products_title_active`). */
+export async function uniqueProductTitle(db: Queryable, base: string): Promise<string> {
+  const escaped = base.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const result = await db.query<{ title: string }>(
+    `SELECT lower(title) AS title FROM products
+      WHERE deleted_at IS NULL
+        AND (lower(title) = lower($1) OR lower(title) ~ $2)`,
+    [base, `^${escaped} \\([0-9]+\\)$`],
+  );
+  const taken = new Set(result.rows.map((row) => row.title));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let suffix = 2; suffix < 1000; suffix += 1) {
+    const candidate = `${base} (${suffix})`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+  return `${base} (${Date.now()})`;
+}
+
 /** Slug libre con sufijo ante colisión (AC-CAT-3). La base ya viene normalizada. */
 export async function uniqueProductSlug(db: Queryable, base: string): Promise<string> {
   const result = await db.query<{ slug: string }>(
