@@ -150,6 +150,7 @@ export const HOME_CONFLICT = "HOME_CONFLICT";
 export const HOME_VERSION_NOT_FOUND = "HOME_VERSION_NOT_FOUND";
 export const HOME_UPLOAD_UNAVAILABLE = "HOME_UPLOAD_UNAVAILABLE";
 export const HOME_IMAGE_INVALID = "HOME_IMAGE_INVALID";
+export const HOME_PROMO_LIMIT = "HOME_PROMO_LIMIT";
 
 // Tema del sitio (specs/tema-sitio D7)
 export const THEME_INVALID = "THEME_INVALID";
@@ -296,6 +297,7 @@ export const ERROR_HTTP_STATUS: Record<string, number> = {
   [HOME_VERSION_NOT_FOUND]: 404,
   [HOME_UPLOAD_UNAVAILABLE]: 503,
   [HOME_IMAGE_INVALID]: 422,
+  [HOME_PROMO_LIMIT]: 422,
   [THEME_INVALID]: 422,
   [THEME_CONTRAST_FAILED]: 422,
   [THEME_CONFLICT]: 409,
@@ -449,6 +451,7 @@ const DEFAULT_TITLES: Record<string, string> = {
   [HOME_VERSION_NOT_FOUND]: "Versión del home no encontrada",
   [HOME_UPLOAD_UNAVAILABLE]: "La subida de imágenes del home no está disponible",
   [HOME_IMAGE_INVALID]: "La imagen del home no es válida",
+  [HOME_PROMO_LIMIT]: "Ya hay 8 ofertas destacadas en el home",
   [THEME_INVALID]: "El tema del sitio no es válido",
   [THEME_CONTRAST_FAILED]: "El tema no cumple el contraste mínimo",
   [THEME_CONFLICT]: "Otra persona cambió el tema del sitio",

@@ -4,23 +4,15 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { DEFAULT_HOME_CONTENT, HOME_LIMITS } from "../../../../data/home-editable";
 import type { HomeContent, HomeSection } from "../../../../data/home-editable.types";
+import { StatusBadge } from "@/features/account/components/status-badge";
 import {
-  StatusBadge,
-  type StatusBadgeTone,
-} from "@/features/account/components/status-badge";
-import {
-  BadgeCheckIcon,
   BadgeClockIcon,
   BadgeDotIcon,
 } from "@/features/account/components/status-badge-icons";
 import { getHomeEditorData, publishHome, saveHomeDraft } from "../actions/home";
 import type { HomeEditorData } from "../data/home-read";
 import { useUnsavedChangesGuard } from "../hooks/use-unsaved-changes-guard";
-import {
-  ADMIN_CTA_CLASS,
-  ADMIN_INPUT_CLASS,
-  ADMIN_SECONDARY_CTA_CLASS,
-} from "../lib/admin-ui";
+import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS } from "../lib/admin-ui";
 import { AdminHomeFooterEditor } from "./admin-home-footer-editor";
 import {
   AdminHomeToggle,
@@ -86,14 +78,8 @@ function navItemClass(active: boolean): string {
   ].join(" ");
 }
 
-function statusIcon(kind: "published" | "draft" | "dirty", active: boolean) {
-  if (!active) return <BadgeDotIcon />;
-  if (kind === "published") return <BadgeCheckIcon />;
-  return kind === "dirty" ? <BadgeClockIcon /> : <BadgeDotIcon />;
-}
-
-function publishedTone(active: boolean): StatusBadgeTone {
-  return active ? "success" : "muted";
+function dirtyIcon(dirty: boolean) {
+  return dirty ? <BadgeClockIcon /> : <BadgeDotIcon />;
 }
 
 export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
@@ -158,15 +144,15 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
     });
   };
 
-  const persistDraft = useCallback(async (): Promise<boolean> => {
+  const persistCurrent = useCallback(async (announce: boolean): Promise<number | null> => {
     setBanner(null);
-    setActionLabel("Guardar");
+    if (announce) setActionLabel("Guardar");
     try {
       const result = await saveHomeDraft({ content, revision });
       if (!result.ok) {
         if (result.error.code === "HOME_CONFLICT" && !result.error.fields) setErrors({});
-        handleFailure(result.error, "No se pudo guardar el borrador");
-        return false;
+        handleFailure(result.error, "No se pudo guardar");
+        return null;
       }
       setRevision(result.data.revision);
       setSavedSnapshot(JSON.stringify(content));
@@ -177,14 +163,21 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
           : prev.draft,
       }));
       setErrors({});
-      setBanner({ tone: "ok", text: `Borrador guardado · revisión ${result.data.revision}` });
+      if (announce) setBanner({ tone: "ok", text: "Cambios guardados" });
       const fresh = await getHomeEditorData();
-      if (fresh.ok) applyFresh(fresh.data);
-      return true;
+      if (fresh.ok) {
+        applyFresh(fresh.data);
+        return fresh.data.draft?.revision ?? result.data.revision;
+      }
+      return result.data.revision;
     } finally {
-      setActionLabel(null);
+      if (announce) setActionLabel(null);
     }
   }, [content, revision]);
+
+  const persistDraft = useCallback(async (): Promise<boolean> => {
+    return (await persistCurrent(true)) !== null;
+  }, [persistCurrent]);
 
   const guard = useUnsavedChangesGuard({
     dirty,
@@ -212,29 +205,26 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
     return () => document.removeEventListener("click", onClick, true);
   }, [dirty, requestLeave]);
 
-  const handleSave = () => {
-    if (pending) return;
-    startTransition(async () => {
-      await persistDraft();
-    });
-  };
-
   const handlePublish = () => {
-    if (pending || dirty || hasErrors) return;
+    if (pending || hasErrors) return;
+    if (!dirty && noChangesVsPublished) return;
     setBanner(null);
     startTransition(async () => {
       setActionLabel("Publicar");
       try {
-        const result = await publishHome({ revision });
+        let nextRevision = revision;
+        if (dirty) {
+          const savedRevision = await persistCurrent(false);
+          if (savedRevision === null) return;
+          nextRevision = savedRevision;
+        }
+        const result = await publishHome({ revision: nextRevision });
         if (!result.ok) {
           handleFailure(result.error, "No se pudo publicar");
           return;
         }
         setErrors({});
-        setBanner({
-          tone: "ok",
-          text: `Publicado v${result.data.publishedVersion} · nuevo borrador v${result.data.newDraftVersion}`,
-        });
+        setBanner({ tone: "ok", text: "Publicado" });
         await refresh();
       } finally {
         setActionLabel(null);
@@ -242,7 +232,12 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
     });
   };
 
+  const markEdited = () => {
+    setErrors({});
+  };
+
   const updateSection = (index: number, next: HomeSection) => {
+    markEdited();
     setContent((prev) => ({
       ...prev,
       sections: prev.sections.map((section, i) => (i === index ? next : section)),
@@ -259,16 +254,11 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
 
   const publishReason = pending
     ? "Procesando…"
-    : dirty
-      ? "Guardá el borrador antes de publicar."
-      : hasErrors
-        ? "Corregí los errores antes de publicar."
-        : noChangesVsPublished
-          ? "El borrador no tiene cambios respecto de lo publicado."
-          : null;
-
-  const publishedActive = Boolean(data.published);
-  const draftActive = Boolean(data.draft);
+    : hasErrors
+      ? "Corregí los errores antes de publicar."
+      : !dirty && noChangesVsPublished
+        ? "No hay cambios respecto de lo publicado."
+        : null;
 
   const activeTitle = activeSection
     ? SECTION_LABELS[activeSection.type]
@@ -340,9 +330,10 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
         categories={data.categories}
         cloudName={data.cloudinaryCloudName}
         errors={errors}
-        onChange={(header) =>
-          setContent((prev) => ({ ...prev, chrome: { ...prev.chrome, header } }))
-        }
+        onChange={(header) => {
+          markEdited();
+          setContent((prev) => ({ ...prev, chrome: { ...prev.chrome, header } }));
+        }}
       />
     );
   } else {
@@ -352,9 +343,10 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
         products={data.products}
         categories={data.categories}
         errors={errors}
-        onChange={(footer) =>
-          setContent((prev) => ({ ...prev, chrome: { ...prev.chrome, footer } }))
-        }
+        onChange={(footer) => {
+          markEdited();
+          setContent((prev) => ({ ...prev, chrome: { ...prev.chrome, footer } }));
+        }}
       />
     );
   }
@@ -388,19 +380,9 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
             <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">Home</h1>
             <div className="flex flex-wrap items-center gap-2" data-testid="admin-home-status">
               <StatusBadge
-                label={data.published ? `Publicado v${data.published.version}` : "Sin versión publicada"}
-                tone={publishedTone(publishedActive)}
-                icon={statusIcon("published", publishedActive)}
-              />
-              <StatusBadge
-                label={data.draft ? `Borrador (revisión ${data.draft.revision})` : "Sin borrador"}
-                tone={draftActive ? "action" : "muted"}
-                icon={statusIcon("draft", draftActive)}
-              />
-              <StatusBadge
                 label={dirty ? "Cambios sin guardar" : "Sin cambios"}
                 tone={dirty ? "warning" : "muted"}
-                icon={statusIcon("dirty", dirty)}
+                icon={dirtyIcon(dirty)}
               />
             </div>
             {data.lastEditor ? (
@@ -420,15 +402,7 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
           <button
             type="button"
             className={ADMIN_CTA_CLASS}
-            disabled={pending || !dirty}
-            onClick={handleSave}
-          >
-            {actionLabel === "Guardar" ? "Guardando…" : "Guardar borrador"}
-          </button>
-          <button
-            type="button"
-            className={ADMIN_SECONDARY_CTA_CLASS}
-            disabled={pending || dirty || hasErrors || noChangesVsPublished}
+            disabled={pending || hasErrors || (!dirty && noChangesVsPublished)}
             onClick={handlePublish}
             title={publishReason ?? undefined}
           >
@@ -636,8 +610,7 @@ export function AdminHomeView({ initial }: { initial: HomeEditorData }) {
           </Link>
         </p>
         <p className="text-xs text-muted">
-          Límite de contenido: {HOME_LIMITS.maxContentBytes} bytes · versión actual del editor:{" "}
-          {data.nextVersion}
+          Límite de contenido: {HOME_LIMITS.maxContentBytes} bytes
         </p>
       </div>
     </div>

@@ -13,18 +13,24 @@ import {
   type ActionResult,
   type AdminDeps,
 } from "./admin-mutation";
-import { readHomeEditorData, type HomeEditorData } from "./home-read";
+import {
+  readHomeEditorData,
+  readHomePromoProductIds,
+  type HomeEditorData,
+} from "./home-read";
 import { readHomeProductSearch, type HomeSearchProduct } from "./home-search";
 import {
   publishHomeInputSchema,
   restoreHomeVersionInputSchema,
   saveHomeDraftInputSchema,
   searchHomeProductsInputSchema,
+  toggleHomePromoProductInputSchema,
 } from "./home-schemas";
 import {
   publishHomeTx,
   restoreHomeVersionTx,
   saveHomeDraftTx,
+  toggleHomePromoProductTx,
 } from "./home-write";
 
 export type { HomeEditorData, HomeEditorVersion } from "./home-read";
@@ -112,6 +118,27 @@ export function publishHome(
     errorCodes: HOME_MUTATION_ERRORS,
     afterCommit: revalidatePublishedHome,
     mutate: (client, input, actor) => publishHomeTx(client, input, actor),
+  });
+}
+
+export function getHomePromoProductIds(
+  deps: AdminDeps,
+): Promise<ActionResult<string[]>> {
+  return runAdminRead(deps, "home.promo.read", (db) => readHomePromoProductIds(db));
+}
+
+export function toggleHomePromoProduct(
+  deps: AdminDeps,
+  raw: unknown,
+): Promise<ActionResult<{ featured: boolean; productIds: string[] }>> {
+  return runAdminMutation(deps, raw, {
+    action: "home.promo_toggle",
+    entityType: "storefront_page",
+    invalidate: null,
+    schema: toggleHomePromoProductInputSchema,
+    errorCodes: HOME_MUTATION_ERRORS,
+    afterCommit: revalidatePublishedHome,
+    mutate: (client, input, actor) => toggleHomePromoProductTx(client, input, actor),
   });
 }
 

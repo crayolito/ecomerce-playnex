@@ -425,13 +425,16 @@ test("S1: category options incluye slug e imageUrl de categorías vivas", async 
       name: string;
       slug: string;
       imageUrl: string | null;
+      status: "active" | "hidden";
     }>;
     const found = options.find((option) => option.id === cat.id);
+    // S3 admin-tabla-home-rapido: el DTO incluye status para priorizar activas.
     assert.deepEqual(found, {
       id: cat.id,
       name: cat.name,
       slug: cat.slug,
       imageUrl: "https://images.example.test/option.jpg",
+      status: "active",
     });
     assert.equal(options.some((option) => option.id === deleted.id), false);
   });

@@ -6,7 +6,8 @@ import { useCallback, useState, useTransition } from "react";
 import { AlertModal } from "@/components/alert-modal";
 import { toast } from "@/components/toast";
 import { defaultTitleForCode } from "@/lib/errors/codes";
-import { deleteProductAction } from "../actions/product-actions";
+import { toggleHomePromoProduct } from "../actions/home";
+import { deleteProductAction, updateProductAction } from "../actions/product-actions";
 import type { AdminPage, CategoryOptionDTO, ProductRowDTO } from "../data/catalog-admin-ops";
 import { ADMIN_CTA_CLASS, ADMIN_PAGE_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import { ConfigAlert } from "./admin-config-cards";
@@ -27,16 +28,19 @@ export function AdminProductsView({
   initial,
   categories,
   filters,
+  homeFeaturedIds,
 }: {
   initial: AdminPage<ProductRowDTO>;
   categories: CategoryOptionDTO[];
   filters: ProductFilters;
+  homeFeaturedIds: readonly string[];
   cloudName?: string | null;
 }) {
   const router = useRouter();
   const [deleteTarget, setDeleteTarget] = useState<ProductRowDTO | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const featuredIds = homeFeaturedIds;
 
   const listQuery = useCallback((next: ProductFilters, page: number) => {
     const params = new URLSearchParams();
@@ -79,6 +83,35 @@ export function AdminProductsView({
     });
   };
 
+  const toggleHomeOffer = (row: ProductRowDTO) => {
+    if (pending) return;
+    const featured = !featuredIds.includes(row.id);
+    startTransition(async () => {
+      const result = await toggleHomePromoProduct({ productId: row.id, featured });
+      if (!result.ok) {
+        setActionError(errorLine(result.error));
+        return;
+      }
+      setActionError(null);
+      toast.success(featured ? "Agregado a ofertas del home" : "Sacado de ofertas del home");
+      router.refresh();
+    });
+  };
+
+  const saveCategories = (row: ProductRowDTO, categoryIds: string[]) => {
+    if (pending) return;
+    startTransition(async () => {
+      const result = await updateProductAction({ id: row.id, categoryIds });
+      if (!result.ok) {
+        setActionError(errorLine(result.error));
+        return;
+      }
+      setActionError(null);
+      toast.success("Categorías actualizadas");
+      router.refresh();
+    });
+  };
+
   return (
     <main data-testid="admin-products" className={ADMIN_PAGE_CLASS}>
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -110,8 +143,13 @@ export function AdminProductsView({
         <>
           <AdminProductsTable
             items={initial.items}
+            categories={categories}
             editHref={(row) => dedicatedHref(`/admin/productos/${row.id}`)}
             onArchive={(row) => setDeleteTarget(row)}
+            homeFeaturedIds={featuredIds}
+            onToggleHomeOffer={toggleHomeOffer}
+            onSaveCategories={saveCategories}
+            pending={pending}
           />
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button

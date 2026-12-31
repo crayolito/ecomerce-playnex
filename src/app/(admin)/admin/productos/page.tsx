@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { listCategoryOptionsAction } from "@/features/admin/actions/category-actions";
+import { getHomePromoProductIds } from "@/features/admin/actions/home";
 import { listProductsAction } from "@/features/admin/actions/product-actions";
 import { ConfigAlert } from "@/features/admin/components/admin-config-cards";
 import { AdminProductsView } from "@/features/admin/components/admin-products-view";
@@ -38,7 +39,7 @@ async function ProductsData({ searchParams }: { searchParams: SearchParams }) {
   const category = single(searchParams.category) ?? "";
   const page = toPage(single(searchParams.page));
 
-  const [products, categories] = await Promise.all([
+  const [products, categories, homePromo] = await Promise.all([
     listProductsAction({
       page,
       q: q === "" ? undefined : q,
@@ -46,6 +47,7 @@ async function ProductsData({ searchParams }: { searchParams: SearchParams }) {
       category: category === "" ? undefined : category,
     }),
     listCategoryOptionsAction(),
+    getHomePromoProductIds(),
   ]);
 
   if (!products.ok) {
@@ -63,6 +65,7 @@ async function ProductsData({ searchParams }: { searchParams: SearchParams }) {
     <AdminProductsView
       initial={products.data}
       categories={categories.ok ? categories.data : []}
+      homeFeaturedIds={homePromo.ok ? homePromo.data : []}
       filters={{ q, status, category }}
       cloudName={process.env.CLOUDINARY_CLOUD_NAME ?? null}
     />
