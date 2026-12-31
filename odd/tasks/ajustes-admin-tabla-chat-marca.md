@@ -3,7 +3,7 @@
 Objetivo: dejar `/admin/productos` operativa sin asignación de categorías ni archivado, con oferta del home en botón chico Sí/No (tope 12), ocultar con un clic y filtros completos; mostrar la entrega en el chat como burbuja admin con campos y Copiar; y corregir la marca visible a `PlaynexStore` en código, correos y datos publicados. Branch: pendiente de confirmar base (el árbol actual `feat/admin-tabla-home-rapido` tiene trabajo sin mergear). Entrega: `ask-on-risk`. Runner: `npm run test:admin-suite`, `npm run test:home-editable`, `npm run test:catalogo`, `npm run test:entrega`, `npm run test:chat`/`test:cuenta`, `npm run typecheck`, `npm run lint`, `npm run sdd:verify`.
 
 Paths: src/features/admin/**, src/app/(admin)/admin/productos/**, src/features/chat/**, src/features/entrega/**, src/features/shop-home/**, src/features/auth-pages/**, src/features/checkout/**, src/features/cuenta/**, src/lib/email/**, src/lib/net/**, src/components/word-mark.tsx, src/app/layout.tsx, src/app/(shop)/[slug]/page.tsx, data/home-editable.ts, data/shop-home.ts, data/product-detail.ts, db/migrations/**, tests/admin/**, tests/home-editable/**, tests/catalogo/**, tests/chat/**, tests/entrega/**, tests/acceso/**, tests/checkout/**, tests/cuenta/**, tests/lib/**, tests/paginas/**, tests/pagos/**, tests/security/**, tests/theme/**, odd/tasks/ajustes-admin-tabla-chat-marca.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 792e262d
 Aprobado por dev: 2026-12-31 sha256:b9a8e2986ce2 (sellado por agente; dev dijo: "Sí, aprobado; arrancá")
 
@@ -77,3 +77,5 @@ test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run 
 escrito /root/proyectos/ecommerce/.sdd/receipt.json
 ==================
 ```
+
+- **L7** — Cierre (2026-12-31): commit de unidad `42c7e0f` en `feat/ajustes-admin-tabla-chat-marca` (144 archivos; 1768+/436−), mergeado por fast-forward a `main` (`6a83210`) y pusheado a `origin/main`. Pedido del dev: «subilo todo no quier nada local pednie todo a prod». En producción se aplicaron `0058` y `0059` (dump previo `pre-prod-migrate-0058-0059-0060-20261231T212333Z.dump`) y el deploy Dokploy `svTL5NnKVdZM-qO9s46g0` quedó `done` con el commit `6a83210`; ver detalle en `categorias-home-pedidos-toast.md` L7.
