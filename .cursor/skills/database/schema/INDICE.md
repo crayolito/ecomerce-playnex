@@ -1,6 +1,6 @@
 # Índice del esquema
 
-> generado de db/schema.sql (última migración 0059) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+> generado de db/schema.sql (última migración 0060) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 > 60 objetos. Cómo se usa: elegí acá las tablas que toca la tarea y leé SOLO `tablas/<tabla>.sql` (trae columnas, constraints, FKs, índices, triggers y sus funciones). `→` = a quién apunta por FK, `←` = quién la apunta. Nunca leas el dump completo.
 
 - `admin_reauth_proofs` — 7 col: id, user_id, session_id, scope, created_at, expires_at, consumed_at | PK id | → sessions, users | 2 idx | ~303 tok
@@ -10,7 +10,7 @@
 - `audit_log` — 11 col: id, actor_type, actor_user_id, action, entity_type, entity_id, before, after, ip, created_at, correlation_id | PK id | → users | 3 idx | 1 trg | ~364 tok
 - `auth_attempt_failures` — 4 col: id, scope, key_hash, failed_at | PK id | 1 idx | ~255 tok
 - `binance_sapi_sync_state` — 7 col: id, last_success_at, last_attempt_at, window_started_at, calls_in_window, retry_after_until, updated_at | PK id | 1 trg | ~323 tok
-- `categories` — 12 col: id, name, slug, image_public_id, position, status, created_at, updated_at, deleted_at, description, image_url, icon | PK id | ← product_categories, products | 2 idx | 1 trg | ~344 tok
+- `categories` — 15 col: id, name, slug, image_public_id, position, status, created_at, updated_at, deleted_at, description, image_url, icon, is_home_featured, origin_source, origin_provider | PK id | ← product_categories, products | 2 idx | 1 trg | ~412 tok
 - `checkout_device_context` — 4 col: id, order_id, fingerprint_hash, created_at | PK id | → orders | 2 idx | ~276 tok
 - `content_page_versions` — 8 col: id, page_id, version, title, html, restored_from_version, created_by, created_at | PK id | → content_pages, users | ← content_pages | 1 idx | 1 trg | ~494 tok
 - `content_pages` — 11 col: id, slug, title, html, status, version, published_version_id, created_by, updated_by, created_at, updated_at | PK id | → content_page_versions, users | ← content_page_versions | 1 idx | 1 trg | ~592 tok

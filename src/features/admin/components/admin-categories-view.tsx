@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition, type ChangeEvent, type FormEvent } from "react";
-import { AlertModal } from "@/components/alert-modal";
 import { toast } from "@/components/toast";
 import { defaultTitleForCode } from "@/lib/errors/codes";
 import type { CategoryIconId } from "../../../../data/home-editable.types";
@@ -10,7 +9,6 @@ import { categoryIconFromDb, categoryIconForSlug } from "../../shop-home/lib/cat
 import { isHttpsImageUrl } from "../lib/html-editor-insert";
 import {
   createCategoryAction,
-  deleteCategoryAction,
   listCategoriesAction,
   updateCategoryAction,
 } from "../actions/category-actions";
@@ -59,16 +57,37 @@ function errorLine(error: { code: string; correlationId: string }): string {
   return `${error.code}: ${defaultTitleForCode(error.code)} · ref. ${error.correlationId}`;
 }
 
-function StatusPill({ status }: { status: "active" | "hidden" }) {
+function StatusPill({
+  status,
+  onClick,
+  pending,
+}: {
+  status: "active" | "hidden";
+  onClick: () => void;
+  pending: boolean;
+}) {
+  const label = status === "active" ? "Activa" : "Oculta";
   return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={pending}
+      aria-pressed={status === "active"}
+      aria-label={`${label}: clic para ${status === "active" ? "ocultar" : "mostrar"}`}
+      title={status === "active" ? "Clic para ocultar" : "Clic para mostrar"}
+      className={`inline-flex cursor-pointer items-center rounded-full px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-wait disabled:opacity-60 ${
         status === "active" ? "border border-action bg-bg text-action-text" : "bg-bg text-muted"
       }`}
     >
-      {status === "active" ? "Activa" : "Oculta"}
-    </span>
+      {label}
+    </button>
   );
+}
+
+function originLabel(category: CategoryRowDTO): string {
+  if (category.originSource === "admin") return "Admin";
+  if (category.originSource === "provider") return category.originProvider?.trim() || "Proveedor";
+  return "Sin dato";
 }
 
 function draftFromRow(category: CategoryRowDTO): Draft {
@@ -92,7 +111,6 @@ function draftFromRow(category: CategoryRowDTO): Draft {
 export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRowDTO> }) {
   const [page, setPage] = useState(initial);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<CategoryRowDTO | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [error, setError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -157,18 +175,45 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
     });
   };
 
-  const confirmDelete = () => {
-    if (!deleteTarget) return;
+  const toggleStatus = (category: CategoryRowDTO) => {
+    if (pending) return;
+    const nextStatus = category.status === "active" ? "hidden" : "active";
     startTransition(async () => {
-      const result = await deleteCategoryAction({ id: deleteTarget.id });
+      const result = await updateCategoryAction({ id: category.id, status: nextStatus });
       if (!result.ok) {
         setError(errorLine(result.error));
-        setDeleteTarget(null);
         return;
       }
-      toast.success("Categoría archivada");
-      setDeleteTarget(null);
-      load(page.page);
+      setError(null);
+      setPage((prev) => ({
+        ...prev,
+        items: prev.items.map((item) =>
+          item.id === category.id ? { ...item, status: nextStatus } : item,
+        ),
+      }));
+      toast.success(nextStatus === "hidden" ? "Categoría oculta" : "Categoría visible");
+    });
+  };
+
+  const toggleHomeFeatured = (category: CategoryRowDTO) => {
+    if (pending) return;
+    const nextFeatured = !category.isHomeFeatured;
+    startTransition(async () => {
+      const result = await updateCategoryAction({ id: category.id, isHomeFeatured: nextFeatured });
+      if (!result.ok) {
+        setError(errorLine(result.error));
+        return;
+      }
+      setError(null);
+      setPage((prev) => ({
+        ...prev,
+        items: prev.items.map((item) =>
+          item.id === category.id ? { ...item, isHomeFeatured: nextFeatured } : item,
+        ),
+      }));
+      toast.success(
+        nextFeatured ? "Categoría destacada en el home" : "Categoría quitada del home",
+      );
     });
   };
 
@@ -287,13 +332,13 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
               <thead className="border-b border-surface bg-bg/40 text-xs uppercase tracking-wide text-muted">
                 <tr>
                   <th scope="col" className="px-3 py-3 font-medium">
-                    Categoría
+                    Categoría y proveedor
                   </th>
                   <th scope="col" className="px-3 py-3 font-medium">
                     Descripción
                   </th>
                   <th scope="col" className="px-3 py-3 font-medium">
-                    Posición
+                    Home
                   </th>
                   <th scope="col" className="px-3 py-3 font-medium">
                     Estado
@@ -321,6 +366,7 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
                         <span className="min-w-0">
                           <span className="block font-medium text-text">{category.name}</span>
                           <span className="block text-xs text-muted">{category.slug}</span>
+                          <span className="block text-xs text-muted">{originLabel(category)}</span>
                         </span>
                       </span>
                     </td>
@@ -329,9 +375,28 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
                         {category.description?.trim() ? category.description : "—"}
                       </span>
                     </td>
-                    <td className="px-3 py-2.5 tabular-nums text-text">{category.position}</td>
+                    <td className="px-3 py-2.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleHomeFeatured(category)}
+                        disabled={pending}
+                        aria-pressed={category.isHomeFeatured}
+                        aria-label={`Home: ${category.isHomeFeatured ? "Sí" : "No"}`}
+                        className={`inline-flex min-h-7 min-w-10 cursor-pointer items-center justify-center rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-wait disabled:opacity-60 ${
+                          category.isHomeFeatured
+                            ? "border-action bg-bg text-action-text"
+                            : "border-surface bg-bg text-muted"
+                        }`}
+                      >
+                        {category.isHomeFeatured ? "Sí" : "No"}
+                      </button>
+                    </td>
                     <td className="px-3 py-3">
-                      <StatusPill status={category.status} />
+                      <StatusPill
+                        status={category.status}
+                        onClick={() => toggleStatus(category)}
+                        pending={pending}
+                      />
                     </td>
                     <td className="px-3 py-2.5 tabular-nums text-text">{category.productCount}</td>
                     <td className="px-3 py-3">
@@ -348,14 +413,6 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
                           disabled={pending}
                         >
                           Editar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(category)}
-                          className={ADMIN_SECONDARY_CTA_CLASS}
-                          disabled={pending}
-                        >
-                          Archivar
                         </button>
                       </div>
                     </td>
@@ -572,19 +629,6 @@ export function AdminCategoriesView({ initial }: { initial: AdminPage<CategoryRo
           </form>
         </AdminDrawer>
       ) : null}
-
-      <AlertModal
-        open={deleteTarget !== null}
-        title="Archivar categoría"
-        description={
-          (deleteTarget?.productCount ?? 0) > 0
-            ? `Se archiva “${deleteTarget?.name ?? ""}”. ${deleteTarget?.productCount} producto(s) quedarán sin categoría (soft-delete).`
-            : `Se archiva “${deleteTarget?.name ?? ""}” (soft-delete).`
-        }
-        confirmLabel="Archivar"
-        onCancel={() => setDeleteTarget(null)}
-        onConfirm={confirmDelete}
-      />
     </main>
   );
 }

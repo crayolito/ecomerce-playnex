@@ -94,6 +94,11 @@ export async function CatalogListing({ categorySlug, page, q = null }: CatalogLi
           >
             {title}
           </h1>
+          {loaded?.category?.description ? (
+            <p data-testid="category-description" className="mt-3 max-w-2xl text-sm text-text/90">
+              {loaded.category.description}
+            </p>
+          ) : null}
           {q ? (
             <p data-testid="catalog-search-query" className="mt-3 text-sm text-text/90">
               Resultados para <span className="font-medium text-text">«{q}»</span>{" "}

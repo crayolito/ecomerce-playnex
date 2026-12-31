@@ -221,13 +221,21 @@ test("F6: trae todos los válidos no vinculados, crea categoría local oculta y 
       { category_id: product.rows[0].category_id, position: 0 },
     ]);
 
-    const category = await c.query<{ status: string; name: string; slug: string }>(
-      `SELECT status, name, slug FROM categories WHERE id = $1`,
+    const category = await c.query<{
+      status: string;
+      name: string;
+      slug: string;
+      origin_source: string;
+      origin_provider: string | null;
+    }>(
+      `SELECT status, name, slug, origin_source, origin_provider FROM categories WHERE id = $1`,
       [product.rows[0].category_id],
     );
     assert.equal(category.rows[0].status, "hidden");
     assert.equal(category.rows[0].name, `Juegos ${provider}`);
     assert.equal(category.rows[0].slug, `juegos-${provider.replace(/_/g, "-")}`);
+    assert.equal(category.rows[0].origin_source, "provider");
+    assert.equal(category.rows[0].origin_provider, provider);
 
     const variant = await c.query<{ is_enabled: boolean; cost_amount: string; fulfillment_type: string }>(
       `SELECT v.is_enabled, v.cost_amount, v.fulfillment_type

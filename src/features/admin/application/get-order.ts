@@ -41,6 +41,8 @@ export type OrderDetailDTO = {
     quantity: number;
     unitPrice: string;
     lineTotal: string;
+    fulfillmentType: "own_stock" | "manual_chat" | "provider_code" | "provider_topup";
+    provider: string | null;
     fulfillmentStatus: string;
     failureReason: string | null;
     isProviderFailure: boolean;

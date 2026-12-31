@@ -1,6 +1,28 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CatalogListing } from "@/features/category-listing/components/catalog-listing";
+import { loadCategoryOrThrow } from "@/features/category-listing/data";
 import { parsePageParam } from "@/features/category-listing/lib/catalog-queries";
+import { CATALOG_UNAVAILABLE, CATEGORY_NOT_FOUND } from "@/lib/errors/codes";
+import { BusinessError } from "@/lib/errors/problem";
+
+export async function generateMetadata({
+  params,
+}: Pick<PageProps<"/categoria/[slug]">, "params">): Promise<Metadata> {
+  const { slug } = await params;
+  try {
+    const category = await loadCategoryOrThrow(slug);
+    return category.description ? { description: category.description } : {};
+  } catch (error) {
+    if (
+      error instanceof BusinessError &&
+      (error.code === CATEGORY_NOT_FOUND || error.code === CATALOG_UNAVAILABLE)
+    ) {
+      return {};
+    }
+    throw error;
+  }
+}
 
 export default function CategoriaPage({
   params,

@@ -99,16 +99,16 @@ export async function uniqueCategorySlug(db: Queryable, base: string): Promise<s
   return `${base}-${Date.now()}`;
 }
 
-/** Categoría local nueva del proveedor: nace oculta y sin posición asignada. */
+/** Categoría local nueva del proveedor: nace oculta, sin posición y con origen proveedor. */
 export async function insertHiddenCategory(
   db: Queryable,
-  input: { name: string; slug: string },
+  input: { name: string; slug: string; provider: string },
 ): Promise<string> {
   const result = await db.query<{ id: string }>(
-    `INSERT INTO categories (name, slug, status, position)
-     VALUES ($1, $2, 'hidden', 0)
+    `INSERT INTO categories (name, slug, status, position, origin_source, origin_provider)
+     VALUES ($1, $2, 'hidden', 0, 'provider', $3)
      RETURNING id`,
-    [input.name, input.slug],
+    [input.name, input.slug, input.provider],
   );
   const id = result.rows[0]?.id;
   if (!id) throw new Error("import-all: categoría sin id");

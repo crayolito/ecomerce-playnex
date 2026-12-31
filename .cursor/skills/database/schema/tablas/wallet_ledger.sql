@@ -1,6 +1,6 @@
 -- tabla: wallet_ledger
 
--- generado de db/schema.sql (última migración 0059) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0060) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.wallet_ledger (
     id bigint NOT NULL,

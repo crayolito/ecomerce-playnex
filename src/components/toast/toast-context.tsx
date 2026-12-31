@@ -24,6 +24,15 @@ type ToastApi = {
   error: (message: string) => void;
   info: (message: string) => void;
   dismiss: (id: string) => void;
+  pause: (id: string) => void;
+  resume: (id: string) => void;
+};
+
+type ToastTimer = {
+  timeoutId: number | null;
+  startedAt: number;
+  remaining: number;
+  paused: boolean;
 };
 
 type ToastContextValue = {
@@ -33,7 +42,7 @@ type ToastContextValue = {
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
-const AUTO_DISMISS_MS = 3000;
+export const AUTO_DISMISS_MS = 3000;
 
 let toastBridge: ToastApi | null = null;
 
@@ -43,29 +52,67 @@ export const toast: ToastApi = {
   error: (message) => toastBridge?.error(message),
   info: (message) => toastBridge?.info(message),
   dismiss: (id) => toastBridge?.dismiss(id),
+  pause: (id) => toastBridge?.pause(id),
+  resume: (id) => toastBridge?.resume(id),
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const timersRef = useRef<Map<string, number>>(new Map());
+  const timersRef = useRef<Map<string, ToastTimer>>(new Map());
 
   const dismiss = useCallback((id: string) => {
     const timer = timersRef.current.get(id);
-    if (timer !== undefined) {
-      window.clearTimeout(timer);
-      timersRef.current.delete(id);
+    if (timer?.timeoutId != null) {
+      window.clearTimeout(timer.timeoutId);
     }
+    timersRef.current.delete(id);
     setToasts((current) => current.filter((item) => item.id !== id));
   }, []);
+
+  const scheduleTimer = useCallback(
+    (id: string) => {
+      const entry = timersRef.current.get(id);
+      if (!entry || entry.paused) return;
+      entry.startedAt = Date.now();
+      entry.timeoutId = window.setTimeout(() => dismiss(id), entry.remaining);
+    },
+    [dismiss],
+  );
+
+  const pause = useCallback((id: string) => {
+    const entry = timersRef.current.get(id);
+    if (!entry || entry.paused) return;
+    if (entry.timeoutId != null) {
+      window.clearTimeout(entry.timeoutId);
+      entry.timeoutId = null;
+    }
+    entry.remaining = Math.max(0, entry.remaining - (Date.now() - entry.startedAt));
+    entry.paused = true;
+  }, []);
+
+  const resume = useCallback(
+    (id: string) => {
+      const entry = timersRef.current.get(id);
+      if (!entry || !entry.paused) return;
+      entry.paused = false;
+      scheduleTimer(id);
+    },
+    [scheduleTimer],
+  );
 
   const push = useCallback(
     (variant: ToastVariant, message: string) => {
       const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       setToasts((current) => [...current, { id, message, variant }]);
-      const timer = window.setTimeout(() => dismiss(id), AUTO_DISMISS_MS);
-      timersRef.current.set(id, timer);
+      timersRef.current.set(id, {
+        timeoutId: null,
+        startedAt: Date.now(),
+        remaining: AUTO_DISMISS_MS,
+        paused: false,
+      });
+      scheduleTimer(id);
     },
-    [dismiss],
+    [scheduleTimer],
   );
 
   const api = useMemo<ToastApi>(
@@ -74,8 +121,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       error: (message) => push("error", message),
       info: (message) => push("info", message),
       dismiss,
+      pause,
+      resume,
     }),
-    [dismiss, push],
+    [dismiss, pause, push, resume],
   );
 
   useEffect(() => {
@@ -84,6 +133,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       if (toastBridge === api) toastBridge = null;
     };
   }, [api]);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const entry of timers.values()) {
+        if (entry.timeoutId != null) window.clearTimeout(entry.timeoutId);
+      }
+      timers.clear();
+    };
+  }, []);
 
   const value = useMemo(() => ({ toasts, api }), [toasts, api]);
 

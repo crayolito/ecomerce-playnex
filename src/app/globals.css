@@ -79,6 +79,15 @@ body {
   }
 }
 
+@keyframes pns-toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   @keyframes pns-panel-in {
     from {

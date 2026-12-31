@@ -195,13 +195,25 @@ const uniq = (): string => `${Date.now().toString(36)}${(counter++).toString(36)
 
 async function seedCategory(
   c: PoolClient,
-  opts: { status?: "active" | "hidden"; deleted?: boolean; position?: number } = {},
+  opts: {
+    status?: "active" | "hidden";
+    deleted?: boolean;
+    position?: number;
+    description?: string | null;
+  } = {},
 ): Promise<{ id: string; slug: string; name: string }> {
   const key = uniq();
   const row = await c.query<{ id: string }>(
-    `INSERT INTO categories (name, slug, status, position, deleted_at)
-     VALUES ($1, $2, $3, $4, CASE WHEN $5::boolean THEN now() END) RETURNING id`,
-    [`Cat ${key}`, `cat-${key}`, opts.status ?? "active", opts.position ?? 0, opts.deleted ?? false],
+    `INSERT INTO categories (name, slug, status, position, deleted_at, description)
+     VALUES ($1, $2, $3, $4, CASE WHEN $6::boolean THEN now() END, $5) RETURNING id`,
+    [
+      `Cat ${key}`,
+      `cat-${key}`,
+      opts.status ?? "active",
+      opts.position ?? 0,
+      opts.description ?? null,
+      opts.deleted ?? false,
+    ],
   );
   return { id: row.rows[0].id, slug: `cat-${key}`, name: `Cat ${key}` };
 }
@@ -410,6 +422,25 @@ test("categorías: solo activas; por slug devuelve null si es hidden, borrada, i
 
     const forbidden = { query: async () => { throw new Error("slug inválido no debe tocar BD"); } } as unknown as Pool;
     assert.equal(await queryCategoryBySlug(forbidden, "../etc/passwd"), null);
+  });
+});
+
+test("categorías: queryCategoryBySlug expone description recortada solo cuando existe", async (t) => {
+  await inTx(t, async (c) => {
+    const withDescription = await seedCategory(c, { description: "  Texto SEO de categoría  " });
+    const withoutDescription = await seedCategory(c, { description: "   " });
+
+    assert.deepEqual(await queryCategoryBySlug(c, withDescription.slug), {
+      id: withDescription.id,
+      slug: withDescription.slug,
+      name: withDescription.name,
+      description: "Texto SEO de categoría",
+    });
+    assert.deepEqual(await queryCategoryBySlug(c, withoutDescription.slug), {
+      id: withoutDescription.id,
+      slug: withoutDescription.slug,
+      name: withoutDescription.name,
+    });
   });
 });
 

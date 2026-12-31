@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
-import { listOrdersAction } from "../actions/orders";
+import { getOrderAction, listOrdersAction } from "../actions/orders";
+import type { OrderDetailDTO } from "../application/get-order";
 import type {
   OrderBuyerType,
   OrderDeliveryFilter,
@@ -12,6 +13,10 @@ import type {
 } from "../application/list-orders";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import { ORDER_BUYER_TYPE_LABEL, ORDER_ORIGIN_LABEL } from "../lib/manual-order-labels";
+import {
+  DELIVERY_GROUP_LABEL,
+  groupOrderItemsByOrigin,
+} from "../lib/order-delivery-groups";
 import { formatOrderAmount, formatOrderDay } from "../lib/order-format";
 import type { OrdersSearchFilters } from "../lib/orders-search-params";
 import { ConfigAlert } from "./admin-config-cards";
@@ -19,6 +24,7 @@ import { AdminOrderDrawer } from "./admin-order-drawer";
 import { AdminManualOrderModal } from "./admin-manual-order-modal";
 import { AdminDeliveryActions, adminDeliveryStatusLabel } from "./admin-entregas-view";
 import { OrderStatusBadge } from "./admin-estado-badge";
+import { AdminCloseIcon } from "./admin-nav-icons";
 
 const STATUS_OPTIONS: { value: OrderStatus; label: string }[] = [
   { value: "pending_payment", label: "Pendiente de pago" },
@@ -394,6 +400,7 @@ function OrderRow({
   onChanged: () => void;
 }) {
   const total = formatOrderAmount(row.total, row.currency);
+  const [deliveryOpen, setDeliveryOpen] = useState(false);
   return (
     <tr className="border-b border-surface/80 last:border-0 align-top">
       <td className="px-3 py-2.5">
@@ -419,22 +426,30 @@ function OrderRow({
         {row.deliveryItems.length === 0 ? (
           <span className="text-xs text-muted">—</span>
         ) : (
-          <ul className="space-y-2">
-            {row.deliveryItems.map((item) => (
-              <li key={item.id} className="space-y-1">
-                <p className="text-xs font-medium text-text">{item.productTitle}</p>
-                <p className="text-xs text-muted">
-                  {adminDeliveryStatusLabel(item)}
-                </p>
-                <AdminDeliveryActions
-                  item={item}
-                  orderCode={row.publicCode}
-                  clientLabel={row.clientLabel || "Sin contacto"}
-                  onChanged={onChanged}
-                />
-              </li>
-            ))}
-          </ul>
+          <div className="flex flex-col items-start gap-1.5">
+            <span className="text-xs text-muted tabular-nums">
+              {row.deliveryItems.length === 1
+                ? "1 ítem operativo"
+                : `${row.deliveryItems.length} ítems operativos`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setDeliveryOpen(true)}
+              className={ADMIN_SECONDARY_CTA_CLASS}
+            >
+              Ver / Entregar
+            </button>
+            {deliveryOpen ? (
+              <AdminOrderDeliveryModal
+                orderId={row.id}
+                publicCode={row.publicCode}
+                clientLabel={row.clientLabel || "Sin contacto"}
+                deliveryItems={row.deliveryItems}
+                onClose={() => setDeliveryOpen(false)}
+                onChanged={onChanged}
+              />
+            ) : null}
+          </div>
         )}
       </td>
       <td className="px-3 py-2.5 tabular-nums text-text">{total}</td>
@@ -449,5 +464,229 @@ function OrderRow({
         )}
       </td>
     </tr>
+  );
+}
+
+function AdminOrderDeliveryModal({
+  orderId,
+  publicCode,
+  clientLabel,
+  deliveryItems,
+  onClose,
+  onChanged,
+}: {
+  orderId: string;
+  publicCode: string;
+  clientLabel: string;
+  deliveryItems: OrderRowDTO["deliveryItems"];
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [detail, setDetail] = useState<OrderDetailDTO | null>(null);
+  const [error, setError] = useState<{ code: string; correlationId: string } | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [, startTransition] = useTransition();
+
+  useEffect(() => {
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    panelRef.current?.focus();
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, []);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    let cancelled = false;
+    startTransition(async () => {
+      const result = await getOrderAction({ orderId });
+      if (cancelled) return;
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setError(null);
+      setDetail(result.data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [orderId, refreshTick]);
+
+  const handleChanged = () => {
+    setRefreshTick((value) => value + 1);
+    onChanged();
+  };
+
+  const grouped = detail ? groupOrderItemsByOrigin(detail.items) : null;
+  const operationalById = new Map(deliveryItems.map((item) => [item.id, item]));
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex min-h-dvh items-center justify-center bg-bg/80 p-4 sm:p-6"
+      data-testid="admin-order-delivery-modal"
+    >
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="mx-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col rounded-2xl border border-surface bg-surface p-5 shadow-elevate-lg outline-none sm:p-6"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <h2 id={titleId} className="text-lg font-semibold text-text">
+              Entrega del pedido {publicCode}
+            </h2>
+            <p className="text-sm text-muted">{detail?.order.clientEmail || clientLabel}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-muted"
+          >
+            <AdminCloseIcon />
+          </button>
+        </div>
+
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1">
+          {error ? (
+            <ConfigAlert tone="error">
+              No se pudo cargar el detalle ({error.code} · ref. {error.correlationId}).
+            </ConfigAlert>
+          ) : null}
+
+          {!detail && !error ? (
+            <p className="py-6 text-center text-sm text-muted">Cargando detalle del pedido…</p>
+          ) : null}
+
+          {detail && grouped ? (
+            <div className="space-y-5">
+              <dl className="grid gap-3 rounded-lg border border-surface bg-bg px-3 py-3 text-sm sm:grid-cols-3">
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-muted">Estado</dt>
+                  <dd className="mt-1">
+                    <OrderStatusBadge status={detail.order.status} />
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-muted">Total</dt>
+                  <dd className="mt-1 tabular-nums text-text">
+                    {formatOrderAmount(detail.order.total, detail.order.currency)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-muted">Cliente</dt>
+                  <dd className="mt-1 truncate text-text">
+                    {detail.order.clientEmail || "Sin contacto"}
+                  </dd>
+                </div>
+              </dl>
+
+              <section aria-label="Pagos del pedido" className="space-y-2">
+                <h3 className="text-xs font-medium uppercase tracking-wide text-muted">Pagos</h3>
+                {detail.payments.length === 0 ? (
+                  <p className="text-sm text-muted">Sin pagos registrados.</p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {detail.payments.map((payment) => (
+                      <li
+                        key={payment.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface bg-bg px-3 py-2 text-sm"
+                      >
+                        <span className="text-text">
+                          {payment.methodCode} · {payment.status}
+                        </span>
+                        <span className="tabular-nums text-text">
+                          {formatOrderAmount(payment.amountExpected, payment.currency)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              {(["admin", "provider"] as const).map((group) => {
+                const items = grouped[group];
+                if (items.length === 0) return null;
+                return (
+                  <section
+                    key={group}
+                    aria-label={`Ítems de ${DELIVERY_GROUP_LABEL[group]}`}
+                    data-testid={`delivery-group-${group}`}
+                    className="space-y-2"
+                  >
+                    <h3 className="text-xs font-medium uppercase tracking-wide text-muted">
+                      {DELIVERY_GROUP_LABEL[group]} · {items.length}
+                    </h3>
+                    <ul className="space-y-2">
+                      {items.map((item) => {
+                        const operational = operationalById.get(item.id);
+                        return (
+                          <li
+                            key={item.id}
+                            className="space-y-2 rounded-lg border border-surface bg-bg px-3 py-2.5"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium text-text">
+                                  {item.productTitle} · {item.variantName}
+                                </p>
+                                <p className="text-xs text-muted tabular-nums">
+                                  {item.quantity} ×{" "}
+                                  {formatOrderAmount(item.unitPrice, detail.order.currency)} ={" "}
+                                  {formatOrderAmount(item.lineTotal, detail.order.currency)}
+                                </p>
+                                <p className="text-xs text-muted">
+                                  {adminDeliveryStatusLabel(item)}
+                                  {group === "provider" && item.provider
+                                    ? ` · ${item.provider}`
+                                    : ""}
+                                </p>
+                                {item.failureReason ? (
+                                  <p className="text-xs text-danger">
+                                    Motivo interno: {item.failureReason}
+                                  </p>
+                                ) : null}
+                              </div>
+                            </div>
+                            {operational ? (
+                              <AdminDeliveryActions
+                                item={operational}
+                                orderCode={publicCode}
+                                clientLabel={clientLabel}
+                                onChanged={handleChanged}
+                              />
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="mt-4 flex justify-end border-t border-surface pt-4">
+          <button type="button" onClick={onClose} className={ADMIN_SECONDARY_CTA_CLASS}>
+            Cerrar
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

@@ -38,6 +38,8 @@ export type OrderDetailRow = {
     quantity: number;
     unitPrice: string;
     lineTotal: string;
+    fulfillmentType: "own_stock" | "manual_chat" | "provider_code" | "provider_topup";
+    provider: string | null;
     fulfillmentStatus: string;
     failureReason: string | null;
     isProviderFailure: boolean;
@@ -95,6 +97,12 @@ export async function readOrderDetail(db: DB, orderId: string): Promise<OrderDet
               i.quantity,
               i.unit_price::text AS "unitPrice",
               i.line_total::text AS "lineTotal",
+              i.fulfillment_type AS "fulfillmentType",
+              CASE
+                WHEN i.fulfillment_type IN ('provider_code', 'provider_topup')
+                  THEN prv.provider
+                ELSE NULL
+              END AS "provider",
               i.fulfillment_status AS "fulfillmentStatus",
               i.failure_reason AS "failureReason",
               (
@@ -114,6 +122,8 @@ export async function readOrderDetail(db: DB, orderId: string): Promise<OrderDet
               rf.status AS "refundStatus"
          FROM order_items i
          JOIN orders o ON o.id = i.order_id
+         LEFT JOIN product_variants pvar ON pvar.id = i.variant_id
+         LEFT JOIN provider_variants prv ON prv.id = pvar.provider_variant_id
          LEFT JOIN LATERAL (
            SELECT r.status FROM refunds r
            WHERE r.order_item_id = i.id

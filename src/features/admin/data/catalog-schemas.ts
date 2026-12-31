@@ -102,6 +102,7 @@ export const categoryUpdateSchema = z.strictObject({
   slug: slug.optional(),
   position: position.optional(),
   status: status.optional(),
+  isHomeFeatured: z.boolean().optional(),
   description: categoryDescription,
   imageUrl: categoryImageUrl,
   imagePublicId: z.string().regex(PUBLIC_ID_RE).nullable().optional(),

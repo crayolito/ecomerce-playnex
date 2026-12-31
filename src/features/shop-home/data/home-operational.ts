@@ -25,7 +25,6 @@ import { categoryIconForSlug, categoryIconFromDb } from "../lib/category-icons";
 
 const CATEGORY_TILE_FALLBACK = { width: 640, height: 800 };
 const HERO_GAME_LIMIT = 5;
-const CATEGORY_TILE_LIMIT = 6;
 
 type OperationalInput = {
   db: Queryable;
@@ -70,8 +69,6 @@ export async function resolveOperationalHome(
     ]);
     return {
       categoryTiles: categoryRows
-        .filter((row) => Number(row.product_count) > 0)
-        .slice(0, CATEGORY_TILE_LIMIT)
         .map((row) => {
           const cover = resolveCover(
             { ...row, public_id: row.public_id },
@@ -129,7 +126,7 @@ async function queryCategoryTiles(db: Queryable): Promise<CategoryTileRow[]> {
        ORDER BY p.is_featured DESC, i.is_cover DESC, p.position, i.position, i.id
        LIMIT 1
      ) cover ON true
-     WHERE c.deleted_at IS NULL AND c.status = 'active'
+     WHERE c.deleted_at IS NULL AND c.status = 'active' AND c.is_home_featured
      ORDER BY c.position, lower(c.name), c.id`,
   );
   return result.rows;

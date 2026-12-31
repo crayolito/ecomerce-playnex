@@ -18,7 +18,7 @@ const AUTHZ_MATRIX: ReadonlySet<string> = new Set([
   "setProductCoverAction", "selectProductProviderImageAction", "signProductCoverUploadAction",
   "importProductCoverFromUrlAction", "listProductsAction", "listProductProvidersAction", "getProductAction", "listProductProviderImagesAction",
   "createVariantAction", "updateVariantAction", "deleteVariantAction", "reorderVariantsAction", "listVariantsAction",
-  "createCategoryAction", "updateCategoryAction", "deleteCategoryAction",
+  "createCategoryAction", "updateCategoryAction",
   "listCategoriesAction", "listCategoryOptionsAction", "publishFxRateAction", "listFxRatesAction",
   "readFraudSettingsAction", "updateFraudSettingsAction", "listFraudQueueAction",
   "approveFraudHoldAction", "rejectFraudHoldAction",

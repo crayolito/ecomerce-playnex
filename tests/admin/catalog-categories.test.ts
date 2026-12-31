@@ -163,6 +163,9 @@ test("create/list categorías persisten description e imageUrl", { skip: !availa
     assert.equal(row.image_url, imageUrl);
     assert.equal(row.image_public_id, `playnexstore/content/cat-${token}`);
     assert.equal(row.icon, "game");
+    assert.equal(row.origin_source, "admin");
+    assert.equal(row.origin_provider, null);
+    assert.equal(row.is_home_featured, false);
 
     const db = await c.query<{
       description: string | null;
@@ -188,6 +191,9 @@ test("create/list categorías persisten description e imageUrl", { skip: !availa
     assert.equal(listed.imageUrl, imageUrl);
     assert.equal(listed.imagePublicId, `playnexstore/content/cat-${token}`);
     assert.equal(listed.icon, "game");
+    assert.equal(listed.isHomeFeatured, false);
+    assert.equal(listed.originSource, "admin");
+    assert.equal(listed.originProvider, null);
 
     const updated = await commands.updateCategory({
       id: String(row.id),
@@ -195,6 +201,7 @@ test("create/list categorías persisten description e imageUrl", { skip: !availa
       imageUrl: null,
       imagePublicId: null,
       icon: "music",
+      isHomeFeatured: true,
     });
     assert.equal(updated.ok, true);
     if (!updated.ok) return;
@@ -203,5 +210,22 @@ test("create/list categorías persisten description e imageUrl", { skip: !availa
     assert.equal(after.image_url, null);
     assert.equal(after.image_public_id, null);
     assert.equal(after.icon, "music");
+    assert.equal(after.is_home_featured, true);
+    assert.equal(after.origin_source, "admin", "editar no pisa el origen");
+    assert.equal(after.origin_provider, null);
+
+    const raw = await c.query<{
+      id: string;
+      origin_source: string;
+      origin_provider: string | null;
+      is_home_featured: boolean;
+    }>(
+      `INSERT INTO categories (name, slug) VALUES ($1, $2)
+       RETURNING id, origin_source, origin_provider, is_home_featured`,
+      [`Legacy ${token}`, `legacy-${token}`],
+    );
+    assert.equal(raw.rows[0].origin_source, "unknown");
+    assert.equal(raw.rows[0].origin_provider, null);
+    assert.equal(raw.rows[0].is_home_featured, false);
   });
 });

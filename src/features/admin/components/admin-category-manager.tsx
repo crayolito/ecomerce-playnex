@@ -1,12 +1,10 @@
 "use client";
 
 import { useState, useTransition, type FormEvent } from "react";
-import { AlertModal } from "@/components/alert-modal";
 import { toast } from "@/components/toast";
 import { defaultTitleForCode } from "@/lib/errors/codes";
 import {
   createCategoryAction,
-  deleteCategoryAction,
   listCategoriesAction,
   updateCategoryAction,
 } from "../actions/category-actions";
@@ -47,7 +45,6 @@ export function AdminCategoryManager({
 }) {
   const [page, setPage] = useState(initial);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<CategoryRowDTO | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -93,21 +90,6 @@ export function AdminCategoryManager({
       toast.success(draft.id ? "Categoría actualizada" : "Categoría creada");
       setDraft(null);
       load(draft.id ? page.page : 1);
-    });
-  };
-
-  const confirmDelete = () => {
-    if (!deleteTarget) return;
-    startTransition(async () => {
-      const result = await deleteCategoryAction({ id: deleteTarget.id });
-      if (!result.ok) {
-        setError(errorLine(result.error));
-        setDeleteTarget(null);
-        return;
-      }
-      toast.success("Categoría archivada");
-      setDeleteTarget(null);
-      load(page.page);
     });
   };
 
@@ -159,9 +141,6 @@ export function AdminCategoryManager({
                       disabled={pending}
                     >
                       Editar
-                    </button>
-                    <button type="button" onClick={() => setDeleteTarget(category)} className={ADMIN_SECONDARY_CTA_CLASS} disabled={pending}>
-                      Archivar
                     </button>
                   </div>
                 </div>
@@ -254,19 +233,6 @@ export function AdminCategoryManager({
           </form>
         ) : null}
       </section>
-
-      <AlertModal
-        open={deleteTarget !== null}
-        title="Archivar categoría"
-        description={
-          (deleteTarget?.productCount ?? 0) > 0
-            ? `Se archiva “${deleteTarget?.name ?? ""}”. ${deleteTarget?.productCount} producto(s) quedarán sin categoría (soft-delete).`
-            : `Se archiva “${deleteTarget?.name ?? ""}” (soft-delete).`
-        }
-        confirmLabel="Archivar"
-        onCancel={() => setDeleteTarget(null)}
-        onConfirm={confirmDelete}
-      />
     </AdminDrawer>
   );
 }

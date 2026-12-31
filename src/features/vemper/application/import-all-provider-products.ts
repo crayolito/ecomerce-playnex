@@ -261,7 +261,11 @@ async function resolveLocalCategory(
   // no declara categoría; nunca inventado.
   const categoryName = externalId === null ? providerLabel : (meta?.name ?? externalId);
   const uniqueSlug = await uniqueCategorySlug(client, slugBase);
-  const created = await insertHiddenCategory(client, { name: categoryName, slug: uniqueSlug });
+  const created = await insertHiddenCategory(client, {
+    name: categoryName,
+    slug: uniqueSlug,
+    provider: item.provider,
+  });
   result.categoriesCreated += 1;
   cache.set(cacheKey, created);
   return created;

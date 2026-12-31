@@ -1,6 +1,6 @@
 -- tabla: categories
 
--- generado de db/schema.sql (última migración 0059) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0060) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.categories (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -15,6 +15,10 @@ CREATE TABLE public.categories (
     description text,
     image_url text,
     icon text DEFAULT 'gift'::text NOT NULL,
+    is_home_featured boolean DEFAULT false NOT NULL,
+    origin_source text DEFAULT 'unknown'::text NOT NULL,
+    origin_provider text,
+    CONSTRAINT categories_origin_source_check CHECK ((origin_source = ANY (ARRAY['admin'::text, 'provider'::text, 'unknown'::text]))),
     CONSTRAINT categories_status_check CHECK ((status = ANY (ARRAY['active'::text, 'hidden'::text])))
 );
 

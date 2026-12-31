@@ -11,10 +11,6 @@ export async function updateCategoryAction(raw: unknown) {
   return catalogCommands(adminDeps()).updateCategory(raw);
 }
 
-export async function deleteCategoryAction(raw: unknown) {
-  return catalogCommands(adminDeps()).deleteCategory(raw);
-}
-
 export async function listCategoriesAction(raw: unknown) {
   return catalogCommands(adminDeps()).listCategories(raw);
 }

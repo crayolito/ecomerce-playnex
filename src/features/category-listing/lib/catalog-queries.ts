@@ -35,7 +35,7 @@ export function parsePageParam(raw: string | string[] | undefined): number {
   return page >= 1 && page <= CATALOG_MAX_PAGE ? page : 1;
 }
 
-export type CatalogCategory = { id: string; slug: string; name: string };
+export type CatalogCategory = { id: string; slug: string; name: string; description?: string };
 
 export type CatalogPage = {
   items: CatalogCardProduct[];
@@ -268,12 +268,19 @@ export async function queryCategoryBySlug(
   slug: string,
 ): Promise<CatalogCategory | null> {
   if (!isValidSlug(slug)) return null;
-  const result = await db.query<CatalogCategory>(
-    `SELECT id, slug, name
+  const result = await db.query<CatalogCategory & { description: string | null }>(
+    `SELECT id, slug, name, description
      FROM categories
      WHERE slug = $1 AND deleted_at IS NULL AND status = 'active'`,
     [slug],
   );
   const row = result.rows[0];
-  return row ? { ...row, name: categoryDisplayName(row.name) } : null;
+  if (!row) return null;
+  const description = row.description?.trim();
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: categoryDisplayName(row.name),
+    ...(description ? { description } : {}),
+  };
 }

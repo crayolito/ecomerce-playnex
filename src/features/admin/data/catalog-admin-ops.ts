@@ -79,15 +79,16 @@ function buildSet(
 // ---------------------------------------------------------------------------
 
 const CATEGORY_COLUMNS =
-  "id, name, slug, image_public_id, description, image_url, icon, position, status";
+  "id, name, slug, image_public_id, description, image_url, icon, position, status, is_home_featured, origin_source, origin_provider";
 
 type CategoryCreate = z.output<typeof categoryCreateSchema>;
 type CategoryUpdate = z.output<typeof categoryUpdateSchema>;
 
 export async function createCategory(c: PoolClient, input: CategoryCreate): Promise<MutationOutcome<Row>> {
   const result = await c.query<Row>(
-    `INSERT INTO categories (name, slug, position, status, image_public_id, description, image_url, icon)
-     VALUES ($1, $2, COALESCE($3, 0), COALESCE($4, 'active'), $5, $6, $7, $8)
+    `INSERT INTO categories
+       (name, slug, position, status, image_public_id, description, image_url, icon, origin_source, origin_provider)
+     VALUES ($1, $2, COALESCE($3, 0), COALESCE($4, 'active'), $5, $6, $7, $8, 'admin', NULL)
      RETURNING ${CATEGORY_COLUMNS}`,
     [
       input.name,
@@ -121,6 +122,7 @@ export async function updateCategory(c: PoolClient, input: CategoryUpdate): Prom
       ["slug", input.slug],
       ["position", input.position],
       ["status", input.status],
+      ["is_home_featured", input.isHomeFeatured],
       ["image_public_id", input.imagePublicId],
       ["description", input.description],
       ["image_url", input.imageUrl],
@@ -191,6 +193,8 @@ export async function listCategoryOptions(db: Pick<Pool, "query">): Promise<Cate
   });
 }
 
+export type CategoryOriginSource = "admin" | "provider" | "unknown";
+
 export type CategoryRowDTO = {
   id: string;
   name: string;
@@ -201,6 +205,9 @@ export type CategoryRowDTO = {
   icon: string;
   position: number;
   status: "active" | "hidden";
+  isHomeFeatured: boolean;
+  originSource: CategoryOriginSource;
+  originProvider: string | null;
   productCount: number;
   updatedAt: string;
 };
@@ -216,6 +223,8 @@ export function listCategories(
     `SELECT count(*)::text AS total FROM categories WHERE deleted_at IS NULL`,
     `SELECT c.id, c.name, c.slug, c.image_public_id AS "imagePublicId",
             c.description, c.image_url AS "imageUrl", c.icon, c.position, c.status,
+            c.is_home_featured AS "isHomeFeatured",
+            c.origin_source AS "originSource", c.origin_provider AS "originProvider",
             (SELECT count(DISTINCT p.id)::int FROM products p
               WHERE p.deleted_at IS NULL
                 AND (EXISTS (SELECT 1 FROM product_categories pc
