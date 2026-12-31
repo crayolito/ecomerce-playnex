@@ -69,3 +69,5 @@ test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run 
 escrito /root/proyectos/ecommerce/.sdd/receipt.json
 ==================
 ```
+
+- **L9** — Commit de unidad `a7af7be` en `feat/admin-tabla-home-rapido`. Recibo del árbol commiteado: `tree c6ab2c7f7cd1f317490d65f36a60e066f8e6630a`, `head 8884fe2196fb7e6b96d452b62f3cdee7d499258f`, 26/26 gates exit 0. 907 líneas stageadas > guía de 400: no se partió porque Publicar, el botón de ofertas, categorías/origen en la fila y sus tests son un solo flujo admin pedido junto. Sin push, PR, merge ni deploy. `Estado: abierta` hasta que el dev decida el merge.
