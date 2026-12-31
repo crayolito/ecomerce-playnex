@@ -9,6 +9,8 @@ import {
   saveHomeDraft,
   searchHomeProducts,
   getHomeEditorData,
+  getHomePromoProductIds,
+  toggleHomePromoProduct,
 } from "../../src/features/admin/data/home";
 import {
   FORBIDDEN,
@@ -40,6 +42,8 @@ test("T-21 actions: authz 401/403 sin escritura y 422 con fields sin internals",
       saveHomeDraft(deps, { content: {}, revision: 1 }),
       publishHome(deps, { revision: 1 }),
       restoreHomeVersion(deps, { version: 1, revision: 1 }),
+      toggleHomePromoProduct(deps, { productId: randomUUID(), featured: true }),
+      getHomePromoProductIds(deps),
     ]);
     for (const result of results) {
       assert.equal(result.ok, false);
@@ -78,6 +82,8 @@ test("T-21 actions: server actions exportan las seis operaciones", () => {
     "publishHome",
     "restoreHomeVersion",
     "signHomeImageUpload",
+    "getHomePromoProductIds",
+    "toggleHomePromoProduct",
   ]) {
     assert.match(src, new RegExp(`export async function ${name}\\(`));
   }

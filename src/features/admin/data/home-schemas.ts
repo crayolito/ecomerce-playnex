@@ -29,7 +29,16 @@ export const searchHomeProductsInputSchema = z.strictObject({
   limit: z.number().int().min(1).max(20).default(10),
 });
 
+const PRODUCT_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const toggleHomePromoProductInputSchema = z.strictObject({
+  productId: z.string().regex(PRODUCT_UUID_RE),
+  featured: z.boolean(),
+});
+
 export type SaveHomeDraftInput = z.output<typeof saveHomeDraftInputSchema>;
 export type PublishHomeInput = z.output<typeof publishHomeInputSchema>;
 export type RestoreHomeVersionInput = z.output<typeof restoreHomeVersionInputSchema>;
 export type SearchHomeProductsInput = z.output<typeof searchHomeProductsInputSchema>;
+export type ToggleHomePromoProductInput = z.output<typeof toggleHomePromoProductInputSchema>;

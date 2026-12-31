@@ -59,6 +59,7 @@ export const LAST_EDITOR_ACTION_LABELS: Record<string, string> = {
   "home.draft_save": "Borrador guardado",
   "home.publish": "Publicación",
   "home.restore": "Restauración",
+  "home.promo_toggle": "Oferta del home",
 };
 
 export function formatAdminDate(value: string): string {

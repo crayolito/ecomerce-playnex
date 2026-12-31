@@ -27,8 +27,19 @@ test("editor del home: 2 zonas, sin vista previa ni historial, con guard de camb
   assert.match(source, /lg:grid-cols-\[13rem_minmax\(0,1fr\)\]/);
   assert.match(source, /useUnsavedChangesGuard/);
   assert.match(source, /AdminUnsavedChangesGuard/);
-  assert.match(source, /Guardar borrador/);
+  // S1: un solo Publicar; sin borrador ni versión visible.
+  assert.equal(source.includes("Guardar borrador"), false);
+  assert.equal(source.includes("Publicado v"), false);
+  assert.equal(source.includes("Borrador (revisión"), false);
+  assert.equal(source.includes("versión actual del editor"), false);
+  assert.equal(source.includes("Guardá el borrador antes de publicar"), false);
   assert.match(source, /Publicar/);
+  assert.match(source, /saveHomeDraft/);
+  assert.match(source, /publishHome/);
+  // S1: si el guardado falló, editar el contenido limpia errores viejos y
+  // Publicar puede reintentar. Sin esto el CTA queda trabado.
+  assert.match(source, /const markEdited = \(\) => \{\s*setErrors\(\{\}\);/);
+  assert.match(source, /markEdited\(\);\s*setContent/);
 });
 
 test("guard de cambios sin guardar: modal con Guardar / Descartar / Seguir editando", () => {

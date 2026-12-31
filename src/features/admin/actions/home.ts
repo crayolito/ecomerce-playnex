@@ -3,10 +3,12 @@ import { adminDeps } from "../data/admin-runtime";
 import type { ActionResult } from "../data/admin-mutation";
 import {
   getHomeEditorData as getHomeEditorDataAction,
+  getHomePromoProductIds as getHomePromoProductIdsAction,
   publishHome as publishHomeAction,
   restoreHomeVersion as restoreHomeVersionAction,
   saveHomeDraft as saveHomeDraftAction,
   searchHomeProducts as searchHomeProductsAction,
+  toggleHomePromoProduct as toggleHomePromoProductAction,
 } from "../data/home";
 import type {
   HomeEditorData,
@@ -47,4 +49,14 @@ export async function restoreHomeVersion(
 
 export async function signHomeImageUpload(): Promise<ActionResult<HomeImageSignature>> {
   return signHomeImageUploadAction(adminDeps());
+}
+
+export async function getHomePromoProductIds(): Promise<ActionResult<string[]>> {
+  return getHomePromoProductIdsAction(adminDeps());
+}
+
+export async function toggleHomePromoProduct(
+  raw: unknown,
+): Promise<ActionResult<{ featured: boolean; productIds: string[] }>> {
+  return toggleHomePromoProductAction(adminDeps(), raw);
 }

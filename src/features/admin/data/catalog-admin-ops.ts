@@ -163,21 +163,31 @@ export type CategoryOptionDTO = {
   name: string;
   slug: string;
   imageUrl: string | null;
+  status: "active" | "hidden";
 };
 
-/** Todas las categorías no borradas (id, nombre, slug, imagen) para selects/comboboxes; recorre todas las páginas. */
+/** Todas las categorías no borradas (id, nombre, slug, imagen, estado) para selects/comboboxes; recorre todas las páginas. Activas primero. */
 export async function listCategoryOptions(db: Pick<Pool, "query">): Promise<CategoryOptionDTO[]> {
   const options: CategoryOptionDTO[] = [];
   let page = 1;
   for (;;) {
     const result = await listCategories(db, page);
     for (const item of result.items) {
-      options.push({ id: item.id, name: item.name, slug: item.slug, imageUrl: item.imageUrl });
+      options.push({
+        id: item.id,
+        name: item.name,
+        slug: item.slug,
+        imageUrl: item.imageUrl,
+        status: item.status,
+      });
     }
     if (page >= result.totalPages) break;
     page += 1;
   }
-  return options;
+  return options.sort((a, b) => {
+    if (a.status !== b.status) return a.status === "active" ? -1 : 1;
+    return a.name.localeCompare(b.name, "es");
+  });
 }
 
 export type CategoryRowDTO = {

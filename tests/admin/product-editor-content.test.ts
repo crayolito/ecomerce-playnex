@@ -636,7 +636,8 @@ test("T1 PG: listCategoryOptions recorre todas las páginas y excluye borradas",
     const mine = options.filter((option) => option.name.includes(token));
     assert.equal(mine.length, 23);
     assert.equal(mine.some((option) => option.name.includes("Cat borrada")), false);
-    assert.ok(mine.every((option) => Object.keys(option).sort().join(",") === "id,imageUrl,name,slug"));
+    // S3 admin-tabla-home-rapido: el selector de la tabla prioriza categorías activas.
+    assert.ok(mine.every((option) => Object.keys(option).sort().join(",") === "id,imageUrl,name,slug,status"));
     assert.deepEqual(mine.map((option) => option.name), [...mine.map((option) => option.name)].sort());
   });
 });

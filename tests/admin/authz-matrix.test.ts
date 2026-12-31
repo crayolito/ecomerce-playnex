@@ -61,6 +61,7 @@ const AUTHZ_MATRIX: ReadonlySet<string> = new Set([
   "signContentImageUploadAction",
   "getHomeEditorData", "searchHomeProducts", "saveHomeDraft",
   "publishHome", "restoreHomeVersion", "signHomeImageUpload",
+  "getHomePromoProductIds", "toggleHomePromoProduct",
   "publishSiteThemeAction", "restoreSiteThemeAction", "resetSiteThemeAction",
   "readSiteThemeAction", "listSiteThemeVersionsAction",
 ]);

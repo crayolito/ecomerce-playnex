@@ -304,7 +304,7 @@ export async function readHomeEditorData(
            FROM audit_log a
            LEFT JOIN users u ON u.id = a.actor_user_id
            WHERE a.entity_type = 'storefront_page' AND a.entity_id = $1
-             AND a.action IN ('home.draft_save', 'home.publish', 'home.restore')
+             AND a.action IN ('home.draft_save', 'home.publish', 'home.restore', 'home.promo_toggle')
            ORDER BY a.created_at DESC, a.id DESC
            LIMIT 1`,
           [page.id],
@@ -379,4 +379,20 @@ export async function readHomeEditorData(
     nextVersion:
       versionsResult.rows.reduce((max, row) => Math.max(max, row.version), 0) + 1,
   };
+}
+
+/** Ids de Ofertas destacadas ya publicadas (máx. HOME_LIMITS.maxPromoItems). */
+export async function readHomePromoProductIds(db: Queryable): Promise<string[]> {
+  const result = await db.query<{ content: unknown }>(
+    `SELECT v.content
+     FROM page_versions v
+     JOIN storefront_pages p ON p.id = v.page_id
+     WHERE p.slug = 'home' AND v.status = 'published'
+     LIMIT 1`,
+  );
+  const raw = result.rows[0]?.content;
+  if (raw === undefined) return [];
+  const parsed = validateHomeContent(raw);
+  if (!parsed.ok) return [];
+  return promoProductIds(parsed.value);
 }

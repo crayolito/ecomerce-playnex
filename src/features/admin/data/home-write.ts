@@ -1,11 +1,14 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
-import { DEFAULT_HOME_CONTENT } from "../../../../data/home-editable";
+import { DEFAULT_HOME_CONTENT, HOME_LIMITS } from "../../../../data/home-editable";
 import type { HomeContent } from "../../../../data/home-editable.types";
 import {
   HOME_CONFLICT,
   HOME_INVALID,
+  HOME_PROMO_LIMIT,
   HOME_VERSION_NOT_FOUND,
+  PRODUCT_NOT_FOUND,
 } from "../../../lib/errors/codes";
 import { BusinessError } from "../../../lib/errors/problem";
 import { contentHash } from "../../shop-home/content/canonical";
@@ -21,6 +24,7 @@ import type {
   PublishHomeInput,
   RestoreHomeVersionInput,
   SaveHomeDraftInput,
+  ToggleHomePromoProductInput,
 } from "./home-schemas";
 
 type PageRow = { id: string };
@@ -313,5 +317,119 @@ export async function restoreHomeVersionTx(
       sections: summary.sections,
     },
     data: { draftVersion, restoredFrom: source.version },
+  };
+}
+
+type PromotionsSection = Extract<HomeContent["sections"][number], { type: "promotions" }>;
+
+function promotionsOf(content: HomeContent): PromotionsSection {
+  const promotions = content.sections.find(
+    (section): section is PromotionsSection => section.type === "promotions",
+  );
+  if (!promotions) {
+    throw new AdminValidationError({ promotions: ["missing"] }, HOME_INVALID);
+  }
+  return promotions;
+}
+
+function promoProductIds(content: HomeContent): string[] {
+  const promotions = content.sections.find(
+    (section): section is PromotionsSection => section.type === "promotions",
+  );
+  if (!promotions) return [];
+  return promotions.items.map((item) => item.productId);
+}
+
+function applyPromoToggle(
+  content: HomeContent,
+  input: ToggleHomePromoProductInput,
+  enforceLimit: boolean,
+): HomeContent {
+  const next = structuredClone(content);
+  const promotions = promotionsOf(next);
+  const already = promotions.items.some((item) => item.productId === input.productId);
+  if (already === input.featured) return next;
+  if (input.featured) {
+    if (promotions.items.length >= HOME_LIMITS.maxPromoItems) {
+      if (enforceLimit) throw new BusinessError(HOME_PROMO_LIMIT);
+      return next;
+    }
+    promotions.items.push({
+      id: randomUUID(),
+      productId: input.productId,
+      ribbon: null,
+    });
+    return next;
+  }
+  promotions.items = promotions.items.filter((item) => item.productId !== input.productId);
+  return next;
+}
+
+/**
+ * Mete o saca un producto de Ofertas destacadas sobre lo publicado y deja
+ * el home publicado en la misma TX. Si el borrador divergía, reaplica solo
+ * esa alta/baja sobre el borrador para no perder ediciones sin publicar.
+ * No toca `products.is_featured`.
+ */
+export async function toggleHomePromoProductTx(
+  client: PoolClient,
+  input: ToggleHomePromoProductInput,
+  actor: AdminActor,
+): Promise<MutationOutcome<{ featured: boolean; productIds: string[] }>> {
+  const { pageId } = await lockHome(client);
+  let draft = await lockDraft(client, pageId);
+  if (!draft) {
+    draft = await createInitialDraft(client, pageId, actor.userId);
+  }
+  const published = await lockPublished(client, pageId);
+
+  const product = await client.query<{ id: string }>(
+    `SELECT id::text AS id FROM products WHERE id = $1::uuid AND deleted_at IS NULL`,
+    [input.productId],
+  );
+  if (!product.rows[0]) throw new BusinessError(PRODUCT_NOT_FOUND);
+
+  const draftContent = validateContentOrThrow(draft.content);
+  const publishedContent = published ? validateContentOrThrow(published.content) : null;
+  const source = publishedContent ?? draftContent;
+  const already = promoProductIds(source).includes(input.productId);
+  if (already === input.featured) {
+    return {
+      entityId: pageId,
+      before: published
+        ? summarizeMaybe(published.version, published.revision, published.content)
+        : summarizeMaybe(draft.version, draft.revision, draft.content),
+      after: published
+        ? summarizeMaybe(published.version, published.revision, published.content)
+        : summarizeMaybe(draft.version, draft.revision, draft.content),
+      data: { featured: already, productIds: promoProductIds(source) },
+    };
+  }
+
+  const nextPublished = applyPromoToggle(source, input, true);
+  const draftDiverged =
+    publishedContent !== null && contentHash(draftContent) !== contentHash(publishedContent);
+  const nextDraft = draftDiverged ? applyPromoToggle(draftContent, input, false) : nextPublished;
+
+  const saved = await saveHomeDraftTx(
+    client,
+    { content: nextPublished, revision: draft.revision },
+    actor,
+  );
+  const publishedResult = await publishHomeTx(
+    client,
+    { revision: saved.data.revision },
+    actor,
+  );
+
+  if (draftDiverged && contentHash(nextDraft) !== contentHash(nextPublished)) {
+    await saveHomeDraftTx(client, { content: nextDraft, revision: 1 }, actor);
+  }
+
+  return {
+    entityId: pageId,
+    before: publishedResult.before,
+    after: publishedResult.after,
+    data: { featured: input.featured, productIds: promoProductIds(nextPublished) },
   };
 }
