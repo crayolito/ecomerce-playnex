@@ -274,6 +274,30 @@ dbTest("U4: view con credenciales de BD, fallback env, keyring roto y QR publica
   });
 });
 
+dbTest("U4/env: vista expone binanceSapiConfigured booleano sin exponer secretos SAPI", async () => {
+  const pool = await testPool();
+  await withTestTransaction(pool, async (client) => {
+    const sapiKey = `sapi-key-CENT-${randomUUID()}`;
+    const sapiSecret = `sapi-secret-CENT-${randomUUID()}`;
+    const withSapi = await getPaymentConfigView({
+      db: client,
+      env: {
+        ...CLOUDINARY_ENV,
+        BINANCE_SAPI_API_KEY: sapiKey,
+        BINANCE_SAPI_API_SECRET: sapiSecret,
+        BINANCE_SAPI_BASE_URL: "https://api.binance.com",
+      },
+    });
+    assert.equal(withSapi.binanceSapiConfigured, true);
+    const serialized = JSON.stringify(withSapi);
+    assert.ok(!serialized.includes(sapiKey));
+    assert.ok(!serialized.includes(sapiSecret));
+
+    const withoutSapi = await getPaymentConfigView({ db: client, env: CLOUDINARY_ENV });
+    assert.equal(withoutSapi.binanceSapiConfigured, false);
+  });
+});
+
 function makeBadKeyring(): string {
   return Buffer.concat([Buffer.from([1]), Buffer.from([1]), randomBytes(32)]).toString("base64");
 }

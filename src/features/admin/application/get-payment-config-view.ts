@@ -13,6 +13,7 @@ import {
   type PaymentCheckoutMode,
 } from "../../payments/domain/method-registry";
 import { loadBinancePayConfig, type EnvLike } from "../../payments/lib/binance-config";
+import { isBinanceSapiConfigured } from "../../payments/lib/binance-sapi-config";
 import {
   readCredentialRows,
   readQrStatusSummary,
@@ -57,6 +58,8 @@ export type PaymentConfigView = {
   methods: PaymentConfigMethodView[];
   supportEmailConfigured: boolean;
   cloudinaryConfigured: boolean;
+  /** Flag booleano de credenciales SAPI en entorno; nunca expone valores. */
+  binanceSapiConfigured: boolean;
 };
 
 export type OpenSecretFn = (
@@ -246,9 +249,11 @@ export async function getPaymentConfigView(
   }
 
   const supportEmail = await readSupportEmail(deps.db);
+  const binanceSapiConfigured = isBinanceSapiConfigured(env);
   return {
     methods,
     supportEmailConfigured: supportEmail !== null,
     cloudinaryConfigured,
+    binanceSapiConfigured,
   };
 }
