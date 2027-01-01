@@ -19,8 +19,9 @@ const LIB = read("src/features/admin/lib/payment-config-ui.ts");
 const SIDEBAR = read("src/features/admin/components/admin-sidebar.tsx");
 const ICONS = read("src/features/admin/components/admin-nav-icons.tsx");
 
-test("NAV_ITEMS integra /admin/configuracion/pagos con icono del set", () => {
-  assert.match(SIDEBAR, /href: "\/admin\/configuracion\/pagos"/);
+test("NAV_ITEMS integra /admin/pagos como ítem raíz con icono del set", () => {
+  assert.match(SIDEBAR, /href: "\/admin\/pagos"/);
+  assert.doesNotMatch(SIDEBAR, /href: "\/admin\/configuracion\/pagos"/);
   assert.match(SIDEBAR, /AdminPaymentsIcon/);
   assert.match(ICONS, /export function AdminPaymentsIcon/);
 });

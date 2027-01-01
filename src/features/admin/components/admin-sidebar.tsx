@@ -91,13 +91,11 @@ const CONFIG_CHILDREN: readonly NavItem[] = [
     href: "/admin/configuracion/antifraude",
     icon: <AdminShieldIcon className="h-5 w-5" />,
   },
-  {
-    id: "pagos",
-    label: "Pagos",
-    sectionTitle: "Configuración de pagos",
-    href: "/admin/configuracion/pagos",
-    icon: <AdminPaymentsIcon className="h-5 w-5" />,
-  },
+];
+
+/** Títulos del topbar que ya no salen de un ítem visible del menú. */
+const SECTION_TITLE_OVERRIDES: readonly { prefix: string; title: string }[] = [
+  { prefix: "/admin/configuracion/pagos", title: "Configuración de pagos" },
 ];
 
 const NAV_ITEMS: NavItem[] = [
@@ -130,6 +128,12 @@ const NAV_ITEMS: NavItem[] = [
     label: "Pedidos",
     href: "/admin/pedidos",
     icon: <AdminOrdersIcon className="h-5 w-5" />,
+  },
+  {
+    id: "pagos",
+    label: "Pagos",
+    href: "/admin/pagos",
+    icon: <AdminPaymentsIcon className="h-5 w-5" />,
   },
   {
     id: "clientes",
@@ -207,6 +211,11 @@ function navItemClass(active: boolean): string {
 }
 
 export function sectionTitleForPath(pathname: string): string {
+  const override = SECTION_TITLE_OVERRIDES.find(
+    (item) => pathname === item.prefix || pathname.startsWith(`${item.prefix}/`),
+  );
+  if (override) return override.title;
+
   const matches: NavItem[] = [];
   const visit = (items: readonly NavItem[]) => {
     for (const item of items) {

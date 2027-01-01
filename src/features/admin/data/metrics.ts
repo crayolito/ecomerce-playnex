@@ -81,7 +81,7 @@ export type MetricsWindow =
  * Filtro SQL de ventana sobre `created_at`. Para rango, `to` se toma como día
  * calendario UTC completo (`< to + 1 día`) y `from` inclusive.
  */
-function windowSql(column: string, window: MetricsWindow, startIndex: number): {
+export function windowSql(column: string, window: MetricsWindow, startIndex: number): {
   sql: string;
   params: unknown[];
   nextIndex: number;

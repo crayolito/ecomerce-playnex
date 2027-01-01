@@ -1,6 +1,7 @@
 /**
  * S1 — Configuración en el sidebar admin como grupo desplegable con
- * Antifraude y Pagos como hijos, conservando los títulos de sección del topbar.
+ * Antifraude como hijo; Pagos pasa a ítem raíz (`/admin/pagos`) y se
+ * conservan los títulos de sección del topbar.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -30,22 +31,25 @@ test("S1: sectionTitleForPath conserva los títulos de Configuración y sus subp
     sectionTitleForPath("/admin/configuracion/pagos/algo"),
     "Configuración de pagos",
   );
+  assert.equal(sectionTitleForPath("/admin/pagos"), "Pagos");
 });
 
-test("S1: sidebar muestra Configuración con toggle colapsado y sin hijos planos en la raíz", () => {
+test("S1: sidebar muestra Configuración con toggle colapsado y Pagos como ítem raíz", () => {
   const html = renderToHtml(React.createElement(AdminSidebar, {}));
   assert.match(html, /href="\/admin\/configuracion"/);
   assert.match(html, /Configuración/);
   assert.match(html, /aria-expanded="false"/);
   assert.match(html, /aria-controls="admin-nav-group-configuracion"/);
   assert.match(html, /Mostrar opciones de Configuración/);
+  assert.match(html, /href="\/admin\/pagos"/);
   assert.equal(html.includes('href="/admin/configuracion/antifraude"'), false);
   assert.equal(html.includes('href="/admin/configuracion/pagos"'), false);
 });
 
 test("S1: submenú declara hijos con iconos del set y toggle accesible que no cierra el drawer", () => {
   assert.match(SIDEBAR, /href: "\/admin\/configuracion\/antifraude"/);
-  assert.match(SIDEBAR, /href: "\/admin\/configuracion\/pagos"/);
+  assert.doesNotMatch(SIDEBAR, /href: "\/admin\/configuracion\/pagos"/);
+  assert.match(SIDEBAR, /href: "\/admin\/pagos"/);
   assert.match(SIDEBAR, /AdminShieldIcon/);
   assert.match(SIDEBAR, /AdminPaymentsIcon/);
   assert.match(SIDEBAR, /AdminChevronDownIcon/);

@@ -59,7 +59,7 @@ export function inclusiveRangeDays(from: string, to: string): number | null {
  * (node_modules/next/dist/docs/01-app/03-api-reference/04-functions/connection.md).
  * Vive acá y no en `data/metrics.ts`: la SQL no conoce Next.
  */
-async function defaultEnterRequestScope(): Promise<void> {
+export async function defaultEnterRequestScope(): Promise<void> {
   // Import dinámico: node:test no resuelve el subpath ESM de Next y en tests se
   // inyecta `enterRequestScope`. En Next, `connection()` existe siempre.
   const { connection } = await import("next/server");
@@ -89,19 +89,33 @@ function resolveWindow(parsed: ParsedInput):
   };
 }
 
+export type ResolvedAdminMetricsWindow =
+  | { ok: true; window: MetricsWindow; days: number; range: { from: string; to: string } | null }
+  | { ok: false; days?: string[] };
+
+/** Validación compartida de la ventana admin (`?days=` o `?from=&to=`) con Zod. */
+export function resolveAdminMetricsWindow(input: {
+  days?: number;
+  from?: string;
+  to?: string;
+}): ResolvedAdminMetricsWindow {
+  const parsed = dashboardInputSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      days: parsed.error.issues.map((issue) => issue.code),
+    };
+  }
+  return resolveWindow(parsed.data);
+}
+
 export async function getDashboardMetrics(
   deps: DashboardDeps,
   input: { days?: number; from?: string; to?: string } = {},
 ): Promise<ActionResult<DashboardDTO>> {
   await (deps.enterRequestScope ?? defaultEnterRequestScope)();
   return runAdminRead(deps, "dashboard.read", async (db) => {
-    const parsed = dashboardInputSchema.safeParse(input);
-    if (!parsed.success) {
-      throw new AdminValidationError({
-        days: parsed.error.issues.map((issue) => issue.code),
-      });
-    }
-    const resolved = resolveWindow(parsed.data);
+    const resolved = resolveAdminMetricsWindow(input);
     if (!resolved.ok) {
       throw new AdminValidationError({ days: resolved.days ?? ["invalid_range"] });
     }
