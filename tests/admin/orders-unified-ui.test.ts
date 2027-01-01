@@ -151,3 +151,21 @@ test("S1/S3/S4: UI unificada con filtro de entrega, acciones directas y ruta vie
   assert.match(failuresView, /Resolver por chat/);
   assert.match(failuresView, /AdminRefundFailedItemModal/);
 });
+
+test("S1/S2/S3: el modal «Ver detalle» no muestra Comprador, Origen ni Atención y usa labels en español", () => {
+  const table = readFileSync("src/features/admin/components/admin-orders-table.tsx", "utf8");
+  const modalStart = table.indexOf("function AdminOrderDeliveryModal");
+  const modal = table.slice(modalStart);
+  assert.ok(modalStart >= 0 && modal.length > 0);
+
+  assert.doesNotMatch(modal, /Comprador/);
+  assert.doesNotMatch(modal, /Origen/);
+  assert.doesNotMatch(modal, /Atención/);
+  assert.match(modal, /Detalle del pedido|Pedido/);
+  assert.match(modal, /paymentMethodLabel/);
+  assert.match(modal, /paymentStatusLabel/);
+
+  const deliveryUi = readFileSync("src/features/admin/components/admin-entregas-view.tsx", "utf8");
+  assert.match(deliveryUi, /delivered: "Entregado"/);
+  assert.match(deliveryUi, /pending: "Pendiente"/);
+});
