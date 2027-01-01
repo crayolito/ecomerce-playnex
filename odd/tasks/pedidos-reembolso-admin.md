@@ -3,7 +3,7 @@
 Objetivo: desde «Ver detalle» en `/admin/pedidos`, el admin puede reembolsar a la billetera un ítem puntual o todos los ítems no reembolsados de un pedido, únicamente cuando el comprador es un cliente registrado. Los invitados no tienen botón de reembolso (el reembolso se coordina por el medio original).
 
 Paths: src/features/admin/application/refund-order-to-wallet.ts, src/features/admin/actions/refund-order-to-wallet.ts, src/features/admin/components/admin-orders-table.tsx, src/features/admin/components/admin-order-refund-modal.tsx, src/features/admin/components/admin-entregas-view.tsx, src/features/admin/lib/order-refund-eligibility.ts, tests/admin/refund-order-to-wallet.test.ts, tests/admin/order-refund-eligibility.test.ts, tests/admin/orders-unified-ui.test.ts, tests/admin/authz-matrix.test.ts, odd/tasks/pedidos-reembolso-admin.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 792e262d
 Aprobado por dev: 2027-01-01 sha256:7df47310b38c (sellado por agente; dev dijo: "A solamente a los cleinte que estan regisator por que hay cleintes no estan registraod recuerda seos")
 
@@ -30,11 +30,45 @@ Aprobado por dev: 2027-01-01 sha256:7df47310b38c (sellado por agente; dev dijo: 
 
 ## Tasks
 
-- [ ] T1 — S4 — escribir tests unitarios de elegibilidad y test PG de la action; observar RED.
-- [ ] T2 — S2 — implementar `refund-order-to-wallet.ts` y la action; observar GREEN en tests PG.
-- [ ] T3 — S1, S3 — helpers de elegibilidad, modal de confirmación, botones en «Ver detalle», labels de reembolso activo; tests UI en verde.
-- [ ] T4 — Verificación completa (`sdd:verify`) + verificador independiente; registrar recibo.
+- [x] T1 — S4 — escribir tests unitarios de elegibilidad y test PG de la action; observar RED.
+- [x] T2 — S2 — implementar `refund-order-to-wallet.ts` y la action; observar GREEN en tests PG.
+- [x] T3 — S1, S3 — helpers de elegibilidad, modal de confirmación, botones en «Ver detalle», labels de reembolso activo; tests UI en verde.
+- [x] T4 — Verificación completa (`sdd:verify`) + verificador independiente; registrar recibo.
 
 ## Log
 
 - **L1** — Pedido original (2026-12-31): «aparte por que no ay bootn reembosolo pedio totaom o reembolsar por produco dentor fel pedido ?» y respuesta del dev: «A solamente a los cleinte que estan regisator por que hay cleintes no estan registraod recuerda seos».
+- **L2** — RED/GREEN: helper de elegibilidad y tests unitarios (`order-refund-eligibility.test.ts`, 4/4); action y tests PG reales (`refund-order-to-wallet.test.ts`, 6/6 con `pg-test-preflight --require`: authz 401/403, input extra 422, ítem ajeno 404, invitado/pedido no pagado/ítem no elegible 409 sin escrituras, ítem `delivered` y fallo de proveedor, pedido total con salto de `done`, doble llamada `REFUND_ALREADY_DONE` y concurrencia real con un solo crédito). Tests focales de UI/labels/authz en verde (19 + authz-matrix) y `npm run typecheck` exit 0. El primer `sdd:verify` falló por `.env.local` con `NEXT_PUBLIC_APP_URL=http://localhost:3000` en `next build`; los siguientes corrieron con `NEXT_PUBLIC_APP_URL=https://playnexstore.com`. Dos corridas intermedias tuvieron fallas flakies ajenas al diff (`email-templates-data.test.ts` y `delivery-mode.test.ts`, ambas pasaron solas y en la corrida final).
+- **L3** — Verificación independiente (subagente solo lectura): S1-S4 ✅, sin blockers. `sdd:verify` final en verde con el override de `NEXT_PUBLIC_APP_URL`; commit de unidad `feat(admin): reembolsar producto o pedido total a billetera desde Ver detalle`.
+
+=== RECIBO SDD ===
+tree b0ed336c063d4c0b9749426c0bd2012a36afbd71
+head 9ac2c2483037aa845fd31ec200cbb2942f5abc53
+schema-index: exit 0 · node .cursor/scripts/db/schema-index.mjs --check
+typecheck: exit 0 · npm run typecheck
+lint: exit 0 · npm run lint
+arch: exit 0 · node .cursor/scripts/sdd/arch-guard.mjs src
+unit: exit 0 · npm run test:unit
+sdd-self-test: exit 0 · node .cursor/scripts/sdd/kit-self-test.mjs
+build: exit 0 · npm run build
+test:pg-db-integration: exit 0 · node scripts/pg-test-preflight.mjs --require --run "node --test scripts/pg-test-db.integration.test.mjs"
+test:cuenta: exit 0 · npm run test:cuenta
+test:email: exit 0 · npm run test:email
+test:theme: exit 0 · npm run test:theme
+test:vemper: exit 0 · node scripts/run-vemper-tests.mjs
+test:pg: exit 0 · npm run test:pg
+test:entrega: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:entrega"
+test:pagos: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pagos"
+test:antifraude: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:antifraud"
+test:admin: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:admin-suite"
+test:storefront: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:storefront"
+test:checkout: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:checkout"
+test:acceso: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:acceso"
+test:ops: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:ops"
+test:paginas: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:paginas"
+test:home-editable: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:home-editable"
+test:migrations: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:migrations"
+test:catalogo: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:catalogo"
+test:pg-isolation: exit 0 · node scripts/pg-test-preflight.mjs --require --run "npm run test:pg-isolation"
+escrito /root/proyectos/ecommerce/.sdd/receipt.json
+==================
