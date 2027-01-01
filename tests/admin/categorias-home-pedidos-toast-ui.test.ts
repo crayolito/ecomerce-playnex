@@ -66,7 +66,7 @@ test("S5: agrupado mixto Admin/Proveedor por fulfillment type", () => {
 test("S5: tabla de pedidos compacta con modal centrado y detalle con fulfillment/provider", () => {
   const table = read("src/features/admin/components/admin-orders-table.tsx");
   assert.doesNotMatch(table, /row\.deliveryItems\.map/);
-  assert.match(table, /Ver \/ Entregar/);
+  assert.match(table, /Ver detalle/);
   assert.match(table, /function AdminOrderDeliveryModal/);
   assert.match(table, /admin-order-delivery-modal/);
   assert.match(table, /delivery-group-/);

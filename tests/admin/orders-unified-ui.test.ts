@@ -112,7 +112,14 @@ test("S1/S3/S4: UI unificada con filtro de entrega, acciones directas y ruta vie
   assert.match(table, /value="failed"/);
   assert.match(table, /Pendiente de entrega manual/);
   assert.match(table, /Entrega fallida/);
-  assert.match(table, /Entrega<\/th>/);
+  assert.match(table, />Pedido<\/th>/);
+  assert.match(table, />Cliente<\/th>/);
+  assert.match(table, />Estado<\/th>/);
+  assert.match(table, />Total<\/th>/);
+  assert.match(table, />Acciones<\/th>/);
+  assert.doesNotMatch(table, />Comprador<\/th>/);
+  assert.doesNotMatch(table, />Origen<\/th>/);
+  assert.doesNotMatch(table, />Atención<\/th>/);
   assert.equal(table.includes("admin-entregas-table"), false);
   assert.match(table, /AdminDeliveryActions/);
 

@@ -327,19 +327,15 @@ export function AdminOrdersTable({
       {hasRows ? (
         <>
           <div className="overflow-x-auto rounded-xl border border-surface">
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table className="w-full min-w-[560px] text-left text-sm">
               <caption className="sr-only">Pedidos con los filtros aplicados</caption>
               <thead className="border-b border-surface bg-bg/40 text-xs uppercase tracking-wide text-muted">
                 <tr>
                   <th scope="col" className="px-3 py-2 font-medium">Pedido</th>
                   <th scope="col" className="px-3 py-2 font-medium">Cliente</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Comprador</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Origen</th>
                   <th scope="col" className="px-3 py-2 font-medium">Estado</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Entrega</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Total</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Fecha</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Atención</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Total</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Acciones</th>
                 </tr>
               </thead>
               <tbody>
@@ -400,68 +396,36 @@ function OrderRow({
   onChanged: () => void;
 }) {
   const total = formatOrderAmount(row.total, row.currency);
-  const [deliveryOpen, setDeliveryOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
   return (
-    <tr className="border-b border-surface/80 last:border-0 align-top">
-      <td className="px-3 py-2.5">
+    <tr className="border-b border-surface/80 last:border-0 align-middle">
+      <td className="px-3 py-3">
         <button type="button" onClick={onSelect} className="text-left font-medium text-action-text hover:underline">
           {row.publicCode}
         </button>
+        <span className="mt-0.5 block text-xs tabular-nums text-muted">{formatOrderDay(row.createdAt)}</span>
       </td>
-      <td className="px-3 py-2.5 text-text">{row.clientLabel || "Sin contacto"}</td>
-      <td className="px-3 py-2.5 text-text">{ORDER_BUYER_TYPE_LABEL[row.buyerType] ?? row.buyerType}</td>
-      <td className="px-3 py-2.5">
-        <span
-          className={
-            row.origin === "admin"
-              ? "inline-flex items-center rounded-full bg-action/15 px-2.5 py-1 text-xs font-medium text-action-text"
-              : "inline-flex items-center rounded-full bg-bg px-2.5 py-1 text-xs font-medium text-muted"
-          }
+      <td className="max-w-[16rem] truncate px-3 py-3 text-text">{row.clientLabel || "Sin contacto"}</td>
+      <td className="px-3 py-3"><OrderStatusBadge status={row.status} /></td>
+      <td className="px-3 py-3 text-right tabular-nums text-text">{total}</td>
+      <td className="px-3 py-3 text-right">
+        <button
+          type="button"
+          onClick={() => setDetailOpen(true)}
+          className="inline-flex min-h-9 items-center justify-center rounded-lg border border-surface bg-bg px-3 py-1.5 text-xs font-medium text-text hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
         >
-          {ORDER_ORIGIN_LABEL[row.origin] ?? row.origin}
-        </span>
-      </td>
-      <td className="px-3 py-2.5"><OrderStatusBadge status={row.status} /></td>
-      <td className="px-3 py-2.5">
-        {row.deliveryItems.length === 0 ? (
-          <span className="text-xs text-muted">—</span>
-        ) : (
-          <div className="flex flex-col items-start gap-1.5">
-            <span className="text-xs text-muted tabular-nums">
-              {row.deliveryItems.length === 1
-                ? "1 ítem operativo"
-                : `${row.deliveryItems.length} ítems operativos`}
-            </span>
-            <button
-              type="button"
-              onClick={() => setDeliveryOpen(true)}
-              className={ADMIN_SECONDARY_CTA_CLASS}
-            >
-              Ver / Entregar
-            </button>
-            {deliveryOpen ? (
-              <AdminOrderDeliveryModal
-                orderId={row.id}
-                publicCode={row.publicCode}
-                clientLabel={row.clientLabel || "Sin contacto"}
-                deliveryItems={row.deliveryItems}
-                onClose={() => setDeliveryOpen(false)}
-                onChanged={onChanged}
-              />
-            ) : null}
-          </div>
-        )}
-      </td>
-      <td className="px-3 py-2.5 tabular-nums text-text">{total}</td>
-      <td className="px-3 py-2.5 tabular-nums text-muted">{formatOrderDay(row.createdAt)}</td>
-      <td className="px-3 py-2.5">
-        {row.needsAttention ? (
-          <span className="inline-flex items-center rounded-full bg-warning/15 px-2.5 py-1 text-xs font-medium text-warning">
-            Requiere revisión
-          </span>
-        ) : (
-          <span className="text-xs text-muted">—</span>
-        )}
+          Ver detalle
+        </button>
+        {detailOpen ? (
+          <AdminOrderDeliveryModal
+            orderId={row.id}
+            publicCode={row.publicCode}
+            clientLabel={row.clientLabel || "Sin contacto"}
+            deliveryItems={row.deliveryItems}
+            onClose={() => setDetailOpen(false)}
+            onChanged={onChanged}
+          />
+        ) : null}
       </td>
     </tr>
   );
@@ -547,7 +511,7 @@ function AdminOrderDeliveryModal({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <h2 id={titleId} className="text-lg font-semibold text-text">
-              Entrega del pedido {publicCode}
+              Detalle del pedido {publicCode}
             </h2>
             <p className="text-sm text-muted">{detail?.order.clientEmail || clientLabel}</p>
           </div>
@@ -591,6 +555,30 @@ function AdminOrderDeliveryModal({
                   <dt className="text-xs font-medium uppercase tracking-wide text-muted">Cliente</dt>
                   <dd className="mt-1 truncate text-text">
                     {detail.order.clientEmail || "Sin contacto"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-muted">Comprador</dt>
+                  <dd className="mt-1 text-text">
+                    {ORDER_BUYER_TYPE_LABEL[detail.order.buyerType] ?? detail.order.buyerType}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-muted">Origen</dt>
+                  <dd className="mt-1 text-text">
+                    {ORDER_ORIGIN_LABEL[detail.order.origin] ?? detail.order.origin}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-muted">Atención</dt>
+                  <dd className="mt-1 text-text">
+                    {detail.order.needsAttention ? (
+                      <span className="inline-flex items-center rounded-full bg-warning/15 px-2.5 py-1 text-xs font-medium text-warning">
+                        Requiere revisión
+                      </span>
+                    ) : (
+                      <span className="text-xs text-muted">—</span>
+                    )}
                   </dd>
                 </div>
               </dl>
