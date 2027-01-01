@@ -422,23 +422,25 @@ export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: Ad
 
       {pendingQr}
 
-      <div className="flex flex-col gap-2 rounded-xl border border-surface bg-surface p-4 text-sm text-text">
-        <p>Agregar un método nuevo requiere desarrollo.</p>
-        <p>API Binance Pay: apagada por defecto (no verificada); modo actual: QR fijo con confirmación manual.</p>
-        {!config.supportEmailConfigured ? (
-          <p role="alert" className="text-danger">
-            Falta configurar el correo de soporte; guardar o publicar cambios de pagos fallará hasta configurarlo.
-          </p>
-        ) : null}
-        {!config.cloudinaryConfigured ? (
-          <p role="alert" className="text-danger">
-            Cloudinary no está configurado; la subida del QR está deshabilitada.
-          </p>
-        ) : null}
-      </div>
+      {!config.supportEmailConfigured || !config.cloudinaryConfigured ? (
+        <div className="flex flex-col gap-2 rounded-xl border border-surface bg-surface p-4 text-sm text-text">
+          {!config.supportEmailConfigured ? (
+            <p role="alert" className="text-danger">
+              Falta configurar el correo de soporte; guardar o publicar cambios de pagos fallará hasta configurarlo.
+            </p>
+          ) : null}
+          {!config.cloudinaryConfigured ? (
+            <p role="alert" className="text-danger">
+              Cloudinary no está configurado; la subida del QR está deshabilitada.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       <section className="space-y-4" aria-label="Métodos de pago">
-        {config.methods.map((method) => (
+        {config.methods
+          .filter((method) => !(method.methodCode === "binance_pay" && method.mode === "fixed_qr"))
+          .map((method) => (
           <article
             key={method.methodCode}
             className="rounded-xl bg-surface p-4 shadow-elevate-sm sm:p-5"
@@ -474,23 +476,7 @@ export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: Ad
               </p>
             ) : null}
 
-            {method.methodCode === "binance_pay" && method.mode === "fixed_qr" ? (
-              <div
-                data-testid="admin-payment-credentials-env"
-                className="mt-4 space-y-1 rounded-lg border border-surface bg-bg px-3 py-2 text-sm text-text"
-              >
-                <p>
-                  Las credenciales de Binance se configuran solo en el entorno del servidor (.env) por el desarrollador; no se cargan desde el admin.
-                </p>
-                <p className="text-xs text-muted">
-                  API SAPI de Binance (verificación automática de pagos):{" "}
-                  {config.binanceSapiConfigured
-                    ? "configurada en el entorno"
-                    : "sin configurar en el entorno"}
-                  .
-                </p>
-              </div>
-            ) : method.fields.length === 0 ? (
+            {method.fields.length === 0 ? (
               <p className="mt-4 text-sm text-muted">
                 {method.pendingDocumentation
                   ? "No hay campos de credenciales habilitados para este método."
@@ -585,6 +571,24 @@ export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: Ad
             Subí un QR nuevo (JPG o PNG, hasta 5 MB) para crear un borrador. Publicar o restaurar verifica los bytes en el servidor.
           </p>
         </div>
+
+        {config.methods.some((method) => method.methodCode === "binance_pay" && method.mode === "fixed_qr") ? (
+          <div
+            data-testid="admin-payment-credentials-env"
+            className="space-y-1 rounded-lg border border-surface bg-bg px-3 py-2 text-sm text-text"
+          >
+            <p>
+              Las credenciales de Binance se configuran solo en el entorno del servidor (.env) por el desarrollador; no se cargan desde el admin.
+            </p>
+            <p className="text-xs text-muted">
+              API SAPI de Binance (verificación automática de pagos):{" "}
+              {config.binanceSapiConfigured
+                ? "configurada en el entorno"
+                : "sin configurar en el entorno"}
+              .
+            </p>
+          </div>
+        ) : null}
 
         {publishedVersion > 0 ? (
           <div

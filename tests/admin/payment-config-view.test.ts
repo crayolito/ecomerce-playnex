@@ -9,10 +9,12 @@ const VIEW = read("src/features/admin/components/admin-payment-config-view.tsx")
 const MODAL = read("src/features/admin/components/admin-reauth-modal.tsx");
 const DTO = read("src/features/admin/application/get-payment-config-view.ts");
 
-test("la vista muestra avisos de alcance y modo Binance por defecto", () => {
-  assert.match(VIEW, /Agregar un método nuevo requiere desarrollo/);
-  assert.match(VIEW, /API Binance Pay: apagada por defecto \(no verificada\)/);
-  assert.match(VIEW, /QR fijo con confirmación manual/);
+test("S1: la vista quita avisos fijos de alcance/modo y conserva alertas condicionales", () => {
+  assert.doesNotMatch(VIEW, /Agregar un método nuevo requiere desarrollo/);
+  assert.doesNotMatch(VIEW, /API Binance Pay: apagada por defecto \(no verificada\)/);
+  assert.match(VIEW, /!config\.supportEmailConfigured \|\| !config\.cloudinaryConfigured/);
+  assert.match(VIEW, /Falta configurar el correo de soporte/);
+  assert.match(VIEW, /Cloudinary no está configurado/);
 });
 
 test("credenciales: allowlist de metadata, sin prefills/reveal/copiar y password+autocomplete off", () => {
