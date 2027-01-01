@@ -23,7 +23,10 @@ import { useCheckoutQuote } from "../lib/use-checkout-quote";
 import { AccountStep } from "./account-step";
 import { CheckoutStepper } from "./checkout-stepper";
 import { CheckoutOrderSummary } from "./checkout-order-summary";
-import { CheckoutLegalNotice } from "./checkout-legal-notice";
+import {
+  CheckoutLegalNotice,
+  hasCompleteLegalContract,
+} from "./checkout-legal-notice";
 import { CheckoutWarningBanner } from "./checkout-warning-banner";
 
 type CheckoutViewClientProps = {
@@ -94,13 +97,15 @@ export function CheckoutViewClient({
       );
 
   const errorCopy = quote.errorCode ? checkoutErrorCopy(quote.errorCode) : null;
+  const legalContractReady = hasCompleteLegalContract(termsHref, privacyHref);
   const canPay =
     !quote.isLoading &&
     !quote.isStale &&
     errorCopy === null &&
     quote.data !== null &&
     hasPriced &&
-    !hasUnavailable;
+    !hasUnavailable &&
+    legalContractReady;
 
   const countLabel =
     itemCount === 1

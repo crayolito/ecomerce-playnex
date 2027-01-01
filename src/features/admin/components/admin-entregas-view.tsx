@@ -31,8 +31,17 @@ export type AdminDeliveryStatusItem = {
   refundStatus?: string | null;
 };
 
+const FULFILLMENT_STATUS_LABELS: Record<string, string> = {
+  pending: "Pendiente",
+  reserved: "Reservado",
+  processing: "Procesando",
+  delivered: "Entregado",
+};
+
 /** Copy operativo de entrega compartido por tabla, drawer y panel de fallos. */
 export function adminDeliveryStatusLabel(item: AdminDeliveryStatusItem): string {
+  if (item.refundStatus === "requested") return "Reembolso solicitado";
+  if (item.refundStatus === "approved") return "Reembolso aprobado";
   if (item.refundStatus === "done") return "Reembolsado";
   if (item.fulfillmentStatus === "cancelled") return "Cancelado";
   if (item.fulfillmentStatus === "awaiting_manual") return "Pendiente manual";
@@ -41,7 +50,7 @@ export function adminDeliveryStatusLabel(item: AdminDeliveryStatusItem): string 
       ? "Fallo de proveedor · requiere reembolso"
       : "Fallo de entrega";
   }
-  return item.fulfillmentStatus;
+  return FULFILLMENT_STATUS_LABELS[item.fulfillmentStatus] ?? item.fulfillmentStatus;
 }
 
 function AdminManualDeliveryDrawer({

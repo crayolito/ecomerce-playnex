@@ -94,10 +94,12 @@ test("UI-020: métodos de pago salen de payment_methods habilitados y sin placeh
   assert.match(checkoutPage, /toCheckoutPaymentMethods\(paymentMethodRows\)/);
   assert.doesNotMatch(checkoutPage, /toCheckoutPaymentMethods\([^)]*currency/);
   const home = toHomePaymentMethodItems(rows);
+  // S3: qr_bob queda oculto para el comprador aunque esté habilitado en BD.
   assert.deepEqual(
     home.map((m) => m.id),
-    ["qr_bob", "wallet", "binance_pay"],
+    ["wallet", "binance_pay"],
   );
+  assert.equal(home.some((m) => m.id === "qr_bob"), false);
   assert.equal(home.every((m) => m.imageSrc === ""), true);
 
   const homeData = read("data/shop-home.ts");

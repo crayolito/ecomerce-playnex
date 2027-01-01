@@ -150,12 +150,8 @@ export async function startPaymentInTx(
   let binanceAvailability: BinanceCheckoutAvailability | null = null;
   if (command.methodCode === "binance_pay") {
     binanceAvailability = await resolveBinancePayCheckoutAvailability(client, env);
-    const enabled = binanceAvailability.available;
-    await client.query(
-      `UPDATE payment_methods SET is_enabled = $1 WHERE code = 'binance_pay'`,
-      [enabled],
-    );
-    if (!enabled) {
+    // Un fallo/transient de inicio no muta la configuración del método (is_enabled).
+    if (!binanceAvailability.available) {
       return { ok: false, code: PAYMENT_METHOD_DISABLED, retryable: false };
     }
   }

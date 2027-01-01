@@ -8,6 +8,7 @@ import {
   type AdminDeps,
 } from "./admin-mutation";
 import { createProduct } from "../application/create-product";
+import { createVariant } from "../application/create-variant";
 import * as ops from "./catalog-admin-ops";
 import {
   assertVariantPolicy,
@@ -24,7 +25,6 @@ import {
   productUpdateSchema,
   selectProductProviderImageSchema,
   settingsUpdateSchema,
-  variantCreateSchema,
   variantDeleteSchema,
   variantListSchema,
   variantReorderSchema,
@@ -187,11 +187,7 @@ export function catalogCommands(deps: AdminDeps) {
       ),
 
     // A3 — variantes: precios cambian lo que ven los compradores → invalida catalog:price
-    createVariant: (raw: unknown) =>
-      runAdminMutation(deps, raw, {
-        action: "catalog.variant.create", entityType: "variant", invalidate: "price",
-        precheck: assertVariantPolicy, schema: variantCreateSchema, mutate: (c, input) => ops.createVariant(c, input),
-      }),
+    createVariant: (raw: unknown) => createVariant(deps, raw),
     updateVariant: (raw: unknown) =>
       runAdminMutation(deps, raw, {
         action: "catalog.variant.update", entityType: "variant", invalidate: "price",

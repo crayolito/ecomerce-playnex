@@ -28,6 +28,17 @@ Requisito constitucional (`data-safety` / Must #11 / AC-A5): **dump diario autom
   `odd/tasks/deploy-prod-binance-recarga-catalogo-usd.md`). Riesgo de pérdida total
   aceptado; RPO/RTO no definidos. No declara backup, no marca el checklist DEV y no
   habilita otras operaciones.
+- **Excepción E registrada (2027-01-01):** operación nombrada
+  `deploy-prod-observaciones-ene` (deploy de `main` en Dokploy y configuración
+  mínima de pagos/legales en `playnex_pgprod`: QR de `binance_pay` publicado,
+  método habilitado y páginas `terminos`/`privacidad` publicadas con el texto
+  placeholder existente). Ejecutada **sin dump/backup previo** por autorización
+  explícita del dueño final («no quiero dump de nada… no quiero backups ni
+  nada… carga con deuda», registrada en
+  `odd/tasks/deploy-prod-observaciones-ene.md`). Riesgo de pérdida total
+  aceptado; RPO/RTO no definidos. No declara backup, no marca el checklist DEV,
+  no habilita otras operaciones y deja como deuda los textos legales
+  placeholder pendientes de aprobación legal.
 - **Operación registrada (2026-12-29):** `deploy-prod-precios-region-billetera-usd`
   (migraciones `0053`–`0055` y deploy de `main` `ad2d354`), con dump local previo en
   `/root/playnex-dumps` del VPS. Es la mitigación C: no es backup externo, no se

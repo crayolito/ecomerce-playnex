@@ -11,6 +11,7 @@ import { priceRegionFromRequest } from "../../../lib/currency/request-geo";
 import { getSession } from "../../../lib/session/get-session";
 import { createOrderRequestSchema } from "../../../features/checkout/lib/contract";
 import { createOrder } from "../../../features/checkout/lib/create-order";
+import { assertPublishedLegalContract } from "../../../features/checkout/lib/legal-contract-server";
 import {
   assertRateLimit,
   CHECKOUT_RL,
@@ -93,6 +94,7 @@ export async function POST(request: Request): Promise<Response> {
 
     const session = await getSession();
     const pool = getPool();
+    await assertPublishedLegalContract(pool);
     const data = await createOrder(
       {
         lines: parsed.data.lines,

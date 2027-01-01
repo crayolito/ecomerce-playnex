@@ -81,7 +81,17 @@ const ELIGIBLE_PRODUCTS_CTE = `
     SELECT p.id, p.slug, p.title, p.description, p.position,
            c.name AS category_name, c.slug AS category_slug,
            ${PRODUCT_COVER_IMAGE_URL_SQL} AS category_image_url,
-           array_agg(v.id::text ORDER BY v.position, v.created_at, v.id) AS variant_ids,
+           CASE
+             WHEN p.manual_fulfillment_type IN ('account_pool', 'code_pool')
+               AND bool_and(v.fulfillment_type IN ('manual_chat', 'own_stock'))
+             THEN ARRAY[(
+               array_agg(
+                 v.id::text
+                 ORDER BY COALESCE(a.is_available, false) DESC, v.position, v.created_at, v.id
+               )
+             )[1]]
+             ELSE array_agg(v.id::text ORDER BY v.position, v.created_at, v.id)
+           END AS variant_ids,
            bool_or(COALESCE(a.is_available, false)) AS is_available
     FROM products p
     ${coverCategoryLateralJoinSql("c")}

@@ -8,6 +8,7 @@ import {
 } from "../data/admin-mutation";
 import { readOrderDetail } from "../data/order-detail";
 import { maskEmail } from "../../../lib/pii/mask-email";
+import { normalizeExpectedAmount } from "../../payments/lib/payment-amount";
 import type { OrderBuyerType, OrderOrigin, OrderStatus } from "./list-orders";
 
 /**
@@ -116,7 +117,10 @@ export async function getOrder(
         createdByAdmin,
       },
       items: row.items,
-      payments: row.payments,
+      payments: row.payments.map((payment) => ({
+        ...payment,
+        amountExpected: normalizeExpectedAmount(payment.amountExpected),
+      })),
       refundIds: row.refundIds,
       conversationId: row.conversationId,
     };

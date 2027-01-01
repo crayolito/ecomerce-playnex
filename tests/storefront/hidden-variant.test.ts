@@ -132,13 +132,24 @@ test("S7: a sold-out or unpriced product without selector still explains it", ()
   assert.match(unpriced, /Precio no disponible por ahora/);
 });
 
-dbTest("S7: more than one visible variant on a pool product keeps the selector", () =>
+dbTest("S5: hidden Accounts/Codes keep the variant hidden and resolve the first available by position", () =>
   inStore(async (c) => {
-    const { productId, slug } = await seed(c, "code_pool");
-    await c.query(`INSERT INTO product_variants (product_id, name, fulfillment_type, price_mode, list_price, is_enabled)
-      VALUES ($1, 'Otra', 'manual_chat', 'fixed', 10, true)`, [productId]);
-    assert.equal((await queryProductShell(c, slug, undefined))?.shell.hideVariant, undefined);
-    assert.match(pdp({ hideVariant: true, variants: [variant, { ...variant, id: "v-2", name: "Otra" }] }), /Elige tu paquete/);
+    const { productId, slug, variantId } = await seed(c, "code_pool");
+    const second = await c.query<{ id: string }>(
+      `INSERT INTO product_variants (product_id, name, fulfillment_type, price_mode, list_price, is_enabled, position)
+       VALUES ($1, 'Otra', 'manual_chat', 'fixed', 10, true, 1) RETURNING id`,
+      [productId],
+    );
+    const firstPage = await queryProductShell(c, slug, undefined);
+    assert.equal(firstPage?.shell.hideVariant, true);
+    assert.deepEqual(firstPage?.shell.variants.map((v) => v.id), [variantId], "first available by position");
+
+    // The first variant runs out: the page resolves the next available one, still hidden.
+    await c.query(`UPDATE product_variants SET stock_quantity = 0 WHERE id = $1`, [variantId]);
+    const nextPage = await queryProductShell(c, slug, undefined);
+    assert.equal(nextPage?.shell.hideVariant, true);
+    assert.deepEqual(nextPage?.shell.variants.map((v) => v.id), [second.rows[0].id]);
+    assert.equal(nextPage?.shell.variants.length, 1);
   }));
 
 test("S7: cart and checkout lines omit the hidden variant without dangling separators", () => {

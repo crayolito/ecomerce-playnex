@@ -174,13 +174,13 @@ async function buyAndReceiveOne(h: AdminHarness, product: Created, loadedUnits: 
 
 dbTest("S1: an Immediate code created by the admin is quoted, bought, reserved and delivered", () =>
   withAdmin(async (h) => {
-    const codes = ["CODE-AAA-1", "CODE-BBB-2"];
-    const product = await createImmediateProduct(h, "code_pool", codes.join("\n"));
+    const code = "CODE-AAA-1";
+    const product = await createImmediateProduct(h, "code_pool", code);
     await setEnabled(h, product.variantId, true);
-    const content = await buyAndReceiveOne(h, product, codes.length);
+    const content = await buyAndReceiveOne(h, product, 1);
     assert.equal(content?.length, 1);
     assert.equal(content[0].label, "Código");
-    assert.ok(codes.includes(content[0].value));
+    assert.equal(content[0].value, code);
   }));
 
 dbTest("S1: an Immediate account created by the admin reaches the buyer as Correo and Contraseña", () =>
@@ -191,7 +191,10 @@ dbTest("S1: an Immediate account created by the admin reaches the buyer as Corre
       { label: "Correo", value: "buyer-account@test.local" },
       { label: "Contraseña", value: "s3cret-pass" },
     ]);
-    await assert.rejects(buy(h.db, [{ variantId: product.variantId, quantity: 1 }]), hasCode(INSUFFICIENT_STOCK));
+    await assert.rejects(
+      buy(h.db, [{ variantId: product.variantId, quantity: 1 }]),
+      hasCode(VARIANT_UNAVAILABLE),
+    );
   }));
 
 dbTest("S1/S4: a Manual account sells without a stock limit and waits for the manual delivery", () =>
@@ -262,7 +265,7 @@ dbTest("S4/S6: a variant cannot be bought until the admin enables it, nor after 
   withAdmin(async (h) => {
     const topup = await createTopup(h);
     const products = [
-      { ...(await createImmediateProduct(h, "code_pool", "CODE-OFF-1\nCODE-OFF-2")), inputData: {} },
+      { ...(await createImmediateProduct(h, "code_pool", "CODE-OFF-1")), inputData: {} },
       { ...(await createManualProduct(h, "account_pool")), inputData: {} },
       { ...topup, variantId: await addTopupVariant(h, topup.productId, "100 gems"), inputData: PLAYER },
     ];
@@ -280,6 +283,54 @@ dbTest("S4/S6: a variant cannot be bought until the admin enables it, nor after 
       await setEnabled(h, variantId, false);
       await assertNotForSale();
     }
+  }));
+
+dbTest("S4/S5: unit variants stay hidden, reorder picks the first by position and a manipulated variantId is ignored", () =>
+  withAdmin(async (h) => {
+    const product = await createImmediateProduct(h, "code_pool", "CODE-FIRST");
+    const second = String(
+      okData(
+        await catalogCommands(h.deps).createVariant({
+          productId: product.productId,
+          name: "Copia interna",
+          fulfillmentType: "own_stock",
+          pricing: pricing("25"),
+          stockText: "CODE-SECOND",
+        }),
+      ).id,
+    );
+    await setEnabled(h, product.variantId, true);
+    await setEnabled(h, second, true);
+
+    const firstPage = await queryProductShell(h.c, product.slug, undefined);
+    assert.equal(firstPage?.shell.hideVariant, true);
+    assert.deepEqual(firstPage?.shell.variants.map((variant) => variant.id), [product.variantId]);
+    assert.equal(okData(await catalogCommands(h.deps).listVariants({ productId: product.productId })).length, 2);
+
+    okData(
+      await catalogCommands(h.deps).reorderVariants({
+        productId: product.productId,
+        variantIds: [second, product.variantId],
+      }),
+    );
+    const reordered = await queryProductShell(h.c, product.slug, undefined);
+    assert.deepEqual(reordered?.shell.variants.map((variant) => variant.id), [second]);
+
+    // The buyer cannot pick the cheaper first variant by manipulating variantId.
+    const charged = await buy(h.db, [{ variantId: product.variantId, quantity: 1 }]);
+    assert.equal(charged.total, "25.00");
+    const lines = await orderLines(h.c, charged.orderId);
+    assert.deepEqual(lines.get(second), {
+      unit_price: "25.00",
+      line_total: "25.00",
+      fulfillment_status: "reserved",
+    });
+    assert.equal(lines.has(product.variantId), false);
+
+    // The reordered first variant ran out: the next available one takes over.
+    const fallback = await buy(h.db, [{ variantId: second, quantity: 1 }]);
+    assert.equal(fallback.total, "10.00");
+    assert.equal((await orderLines(h.c, fallback.orderId)).get(product.variantId)?.unit_price, "10.00");
   }));
 
 dbTest("S4/S6: the product page hides the variant of accounts and codes and shows the top-up ones", () =>

@@ -7,7 +7,7 @@ import { toast } from "@/components/toast";
 import { formatAccountDate } from "@/features/account/lib/format-account-date";
 import { StatusBadge } from "@/features/account/components/status-badge";
 import { BadgeXIcon } from "@/features/account/components/status-badge-icons";
-import { amountToCents, formatCents } from "@/lib/currency/money";
+import { formatStoreMoney } from "@/lib/currency/money";
 import { isStoreCurrency } from "@/lib/currency/store-currency";
 import { defaultTitleForCode } from "@/lib/errors/codes";
 import { confirmQrBobPaymentAction } from "../actions/confirm-qr-payment";
@@ -33,7 +33,7 @@ function formatDay(iso: string | null): string {
 
 /** Moneda explícita junto al importe; nunca convierte ni suma monedas. */
 function formatAmount(amount: string, currency: string): string {
-  return isStoreCurrency(currency) ? formatCents(amountToCents(amount), currency) : `${currency} ${amount}`;
+  return isStoreCurrency(currency) ? formatStoreMoney(amount, currency) : `${currency} ${amount}`;
 }
 
 /** Código + texto de catálogo + correlación; nunca stack, SQL ni internals. */

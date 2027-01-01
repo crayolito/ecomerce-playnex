@@ -10,7 +10,7 @@ import {
   productInCategoryIdsCondition,
 } from "../../category-listing/lib/product-category-sql";
 import { parseInputSchema } from "./input-schema";
-import { buyerVariantVisibility } from "../../../lib/catalog/buyer-variant";
+import { buyerVariantVisibility, isInternalPoolProductType } from "../../../lib/catalog/buyer-variant";
 import type { Queryable } from "./price-fx";
 
 /** Lecturas de la PDP sin importes: el precio por variante lo resuelve `resolveUnitPrice`. */
@@ -23,6 +23,8 @@ export type ShellVariant = {
   id: string;
   name: string;
   isAvailable: boolean;
+  /** Hidden unit variants of Accounts/Codes sell one unit per line. */
+  maxQuantity?: number;
   /** `null` si el `input_schema` guardado no cumple v1: la variante no se puede vender. */
   requiredFields: RequiredField[] | null;
 };
@@ -165,6 +167,25 @@ export async function queryProductShell(
     row.input_schema,
     row.manual_fulfillment_type === "manual_topup",
   );
+  // Hidden Accounts/Codes variants: the buyer buys the first enabled available variant by
+  // admin position; when all are sold out the first enabled one still renders as out of stock.
+  const allHiddenPool =
+    isInternalPoolProductType(row.manual_fulfillment_type) &&
+    variants.rows.every(
+      (variant) =>
+        buyerVariantVisibility(row.manual_fulfillment_type, variant.fulfillment_type).hideVariant === true,
+    );
+  const hidden = allHiddenPool
+    ? (variants.rows.find((variant) => variant.is_available) ?? variants.rows[0])
+    : null;
+  const resolvedVariants: Array<VariantRow & { maxQuantity?: number }> = hidden
+    ? [
+        {
+          ...hidden,
+          ...(hidden.fulfillment_type === "own_stock" ? { maxQuantity: 1 } : {}),
+        },
+      ]
+    : variants.rows;
   return {
     categoryId: row.category_id,
     categoryIds: row.category_ids ?? [],
@@ -188,13 +209,16 @@ export async function queryProductShell(
       imageHeight: cover.height,
       requiredFields,
       // With several visible variants the selector must stay, or the buyer could not choose.
-      ...(variants.rows.length === 1
-        ? buyerVariantVisibility(row.manual_fulfillment_type, variants.rows[0].fulfillment_type)
-        : {}),
-      variants: variants.rows.map((variant) => ({
+      ...(allHiddenPool
+        ? { hideVariant: true }
+        : variants.rows.length === 1
+          ? buyerVariantVisibility(row.manual_fulfillment_type, variants.rows[0].fulfillment_type)
+          : {}),
+      variants: resolvedVariants.map((variant) => ({
         id: variant.id,
         name: variant.name,
         isAvailable: variant.is_available,
+        ...(variant.maxQuantity !== undefined ? { maxQuantity: variant.maxQuantity } : {}),
         // Las variantes heredan los campos del comprador del producto.
         requiredFields,
       })),

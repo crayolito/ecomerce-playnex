@@ -120,6 +120,7 @@ test("detalle con ítems, pagos y referencias, sin contenido entregado", { skip:
     assert.equal(items[0]?.fulfillmentType, "manual_chat");
     assert.equal(items[0]?.provider, null);
     assert.equal(payments[0]?.methodCode, "qr_bob");
+    assert.equal(payments[0]?.amountExpected, "30.00");
     assert.deepEqual(refundIds, [seeded.refundId]);
     assert.equal(conversationId, seeded.conversationId);
     // AC-ORD-2: ningún campo de contenido ni de token de acceso en el DTO.

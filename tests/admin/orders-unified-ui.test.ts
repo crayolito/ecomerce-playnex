@@ -112,7 +112,14 @@ test("S1/S3/S4: UI unificada con filtro de entrega, acciones directas y ruta vie
   assert.match(table, /value="failed"/);
   assert.match(table, /Pendiente de entrega manual/);
   assert.match(table, /Entrega fallida/);
-  assert.match(table, /Entrega<\/th>/);
+  assert.match(table, />Pedido<\/th>/);
+  assert.match(table, />Cliente<\/th>/);
+  assert.match(table, />Estado<\/th>/);
+  assert.match(table, />Total<\/th>/);
+  assert.match(table, />Acciones<\/th>/);
+  assert.doesNotMatch(table, />Comprador<\/th>/);
+  assert.doesNotMatch(table, />Origen<\/th>/);
+  assert.doesNotMatch(table, />Atención<\/th>/);
   assert.equal(table.includes("admin-entregas-table"), false);
   assert.match(table, /AdminDeliveryActions/);
 
@@ -143,4 +150,50 @@ test("S1/S3/S4: UI unificada con filtro de entrega, acciones directas y ruta vie
   assert.match(failuresView, /Reembolsar a billetera/);
   assert.match(failuresView, /Resolver por chat/);
   assert.match(failuresView, /AdminRefundFailedItemModal/);
+});
+
+test("S1/S2/S3: el modal «Ver detalle» no muestra Comprador, Origen ni Atención y usa labels en español", () => {
+  const table = readFileSync("src/features/admin/components/admin-orders-table.tsx", "utf8");
+  const modalStart = table.indexOf("function AdminOrderDeliveryModal");
+  const modal = table.slice(modalStart);
+  assert.ok(modalStart >= 0 && modal.length > 0);
+
+  assert.doesNotMatch(modal, /Comprador/);
+  assert.doesNotMatch(modal, /Origen/);
+  assert.doesNotMatch(modal, /Atención/);
+  assert.match(modal, /Detalle del pedido|Pedido/);
+  assert.match(modal, /paymentMethodLabel/);
+  assert.match(modal, /paymentStatusLabel/);
+
+  const deliveryUi = readFileSync("src/features/admin/components/admin-entregas-view.tsx", "utf8");
+  assert.match(deliveryUi, /delivered: "Entregado"/);
+  assert.match(deliveryUi, /pending: "Pendiente"/);
+  assert.match(deliveryUi, /Reembolso solicitado/);
+  assert.match(deliveryUi, /Reembolso aprobado/);
+});
+
+test("S1/S3: «Ver detalle» muestra reembolso por producto/pedido total solo a registrados y avisa a invitados", () => {
+  const table = readFileSync("src/features/admin/components/admin-orders-table.tsx", "utf8");
+  const modalStart = table.indexOf("function AdminOrderDeliveryModal");
+  const modal = table.slice(modalStart);
+  assert.ok(modalStart >= 0 && modal.length > 0);
+
+  assert.match(modal, /AdminOrderRefundModal/);
+  assert.match(modal, /canRefundItemFromModal/);
+  assert.match(modal, /canRefundOrderToWallet/);
+  assert.match(modal, /canRefundWholeOrderFromModal/);
+  assert.match(modal, /Reembolsar producto/);
+  assert.match(modal, /Reembolsar pedido total/);
+  assert.match(modal, /Pedido de invitado: el reembolso se coordina por el medio original/);
+  assert.match(modal, /hasOperationalWalletRefundAction/);
+
+  const refundModal = readFileSync(
+    "src/features/admin/components/admin-order-refund-modal.tsx",
+    "utf8",
+  );
+  assert.match(refundModal, /refundOrderToWalletAction/);
+  assert.match(refundModal, /no se puede deshacer/);
+  assert.match(refundModal, /orderItemId/);
+  assert.match(refundModal, /error\.code/);
+  assert.match(refundModal, /admin-order-refund-modal/);
 });

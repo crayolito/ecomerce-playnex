@@ -456,9 +456,9 @@ test("T7 chrome: snapshot expone métodos de pago reales habilitados en footer (
     readCurrencyCookie: async () => "BOB",
   });
   assert.match(sql, /payment_methods/);
+  // S3: el snapshot público excluye qr_bob aunque la fila venga habilitada.
   assert.deepEqual(chrome.footer.paymentMethods, [
     { code: "binance_pay", name: "Binance Pay" },
-    { code: "qr_bob", name: "QR en Bolivianos" },
     { code: "wallet", name: "Saldo de la tienda" },
   ]);
 });

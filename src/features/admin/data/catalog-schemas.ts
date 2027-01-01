@@ -162,7 +162,7 @@ const fulfillment = z.enum(["own_stock", "manual_chat"]);
 /**
  * Variante única de `account_pool`/`code_pool`. El modo de entrega se elige solo acá (omitido =
  * `manual_chat`) y queda fijo: los esquemas de edición no lo admiten. Sin `stockQuantity`:
- * manual nace ilimitado e inmediata cuenta las credenciales de `stockText` (mínimo una).
+ * manual nace ilimitado e inmediata exige exactamente una credencial en `stockText`.
  */
 const initialVariantSchema = z
   .strictObject({
@@ -298,6 +298,7 @@ export const variantCreateSchema = z
     pricing: costBasePricingSchema,
     inputSchema: variantBase.inputSchema.optional(),
     stockQuantity: variantBase.stockQuantity.optional(),
+    stockText: z.string().max(MAX_IMPORT_TEXT_CHARS).regex(/\S/).optional(),
   })
   .refine(
     (v) =>

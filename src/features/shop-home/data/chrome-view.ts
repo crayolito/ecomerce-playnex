@@ -28,6 +28,7 @@ export async function resolveShopChromeData(
   const content = input.content ?? DEFAULT_HOME_CONTENT;
   const currentYear = input.currentYear ?? new Date().getFullYear();
   const warnings: HomeViewWarning[] = [];
+  const hasSession = input.hasSession ?? false;
   const header = content.chrome.header;
 
   const destinations: Destination[] = [];
@@ -139,6 +140,9 @@ export async function resolveShopChromeData(
           });
           return;
         }
+        if (hasSession && isLoginLink(link.destination, resolved.href, link.label)) {
+          return;
+        }
         links.push({
           label: link.label,
           href: resolved.href,
@@ -156,7 +160,7 @@ export async function resolveShopChromeData(
 
   return {
     header: {
-      hasSession: input.hasSession ?? false,
+      hasSession,
       logo,
       logoAlt: header.logoAlt,
       menu,
@@ -197,5 +201,16 @@ export async function resolveShopChromeData(
     currentYear,
     warnings,
   };
+}
+
+/** Con sesión activa el footer no repite «Iniciar sesión» (/login o configurado sin destino). */
+function isLoginLink(
+  destination: Destination,
+  href: string | null,
+  label: string,
+): boolean {
+  if (destination.type === "page" && destination.page === "login") return true;
+  if (href === "/login") return true;
+  return label.trim().toLocaleLowerCase("es") === "iniciar sesión";
 }
 

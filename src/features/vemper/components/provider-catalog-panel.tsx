@@ -13,6 +13,7 @@ import type { ProviderCatalogItem } from "../data/provider-catalog";
 import { importProviderProductsAction } from "../actions/import-provider-products";
 import { publishProviderProductAction } from "../actions/publish-provider-product";
 import { money } from "./admin-provider-card";
+import { ProviderVariantDetailDrawer } from "./provider-variant-detail-drawer";
 import {
   actionErrorMessage,
   importSummaryText,
@@ -37,6 +38,7 @@ export function ProviderCatalogPanel({
   const [pending, startTransition] = useTransition();
   const [selected, setSelected] = useState<string[]>([]);
   const [categoryId, setCategoryId] = useState("");
+  const [detailItem, setDetailItem] = useState<ProviderCatalogItem | null>(null);
   const { account, catalog, filters, credits } = view;
 
   const selectableIds = useMemo(() => catalog.items.map((item) => item.externalPriceId), [catalog.items]);
@@ -206,6 +208,7 @@ export function ProviderCatalogPanel({
                 <th scope="col" className="p-2">Costo</th>
                 <th scope="col" className="p-2">Validación</th>
                 <th scope="col" className="p-2">Vinculado</th>
+                <th scope="col" className="p-2">Detalle</th>
               </tr>
             </thead>
             <tbody>
@@ -218,6 +221,7 @@ export function ProviderCatalogPanel({
                   checked={selected.includes(item.externalPriceId)}
                   onToggle={() => toggle(item.externalPriceId)}
                   onPublish={publish}
+                  onOpenDetail={setDetailItem}
                   pending={pending}
                 />
               ))}
@@ -277,6 +281,13 @@ export function ProviderCatalogPanel({
           Nacen ocultos y marcados como nuevos; los ítems inválidos se omiten con su motivo.
         </p>
       </section>
+
+      <ProviderVariantDetailDrawer
+        provider={account.provider}
+        item={detailItem}
+        credits={credits}
+        onClose={() => setDetailItem(null)}
+      />
     </div>
   );
 }
@@ -288,6 +299,7 @@ function CatalogRow({
   checked,
   onToggle,
   onPublish,
+  onOpenDetail,
   pending,
 }: {
   item: ProviderCatalogItem;
@@ -296,6 +308,7 @@ function CatalogRow({
   checked: boolean;
   onToggle: () => void;
   onPublish: (productId: string) => void;
+  onOpenDetail: (item: ProviderCatalogItem) => void;
   pending: boolean;
 }) {
   const publishable =
@@ -387,6 +400,16 @@ function CatalogRow({
         ) : (
           <span className="text-xs text-muted">sin vincular</span>
         )}
+      </td>
+      <td className="p-2">
+        <button
+          type="button"
+          className={ADMIN_SECONDARY_CTA_CLASS}
+          onClick={() => onOpenDetail(item)}
+          aria-label={`Ver detalle de ${item.externalTitle ?? item.externalPriceId}`}
+        >
+          Ver detalle
+        </button>
       </td>
     </tr>
   );

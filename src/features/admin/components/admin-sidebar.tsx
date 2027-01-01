@@ -6,13 +6,16 @@ import { useState, type ReactNode } from "react";
 import {
   AdminCategoriesIcon,
   AdminChevronDownIcon,
+  AdminColumnsIcon,
   AdminCustomersIcon,
   AdminDashboardIcon,
   AdminEmailIcon,
   AdminHomeIcon,
+  AdminInventoryIcon,
   AdminOrdersIcon,
   AdminPagesIcon,
   AdminPaymentsIcon,
+  AdminPendingIcon,
   AdminProductsIcon,
   AdminSettingsIcon,
   AdminShieldIcon,
@@ -36,6 +39,49 @@ type NavItem = {
   /** Hijos opcionales: el ítem pasa a ser un grupo desplegable. */
   children?: readonly NavItem[];
 };
+
+/**
+ * Hijos del grupo Proveedores. Debe reflejar los proveedores configurados en
+ * `provider_accounts` (centralone, hexz, zonamovie): al registrar uno nuevo,
+ * se agrega su entrada acá para que tenga apartado en el submenú.
+ */
+const PROVIDER_CHILDREN: readonly NavItem[] = [
+  {
+    id: "proveedores-todos",
+    label: "Todos",
+    sectionTitle: "Proveedores",
+    href: "/admin/proveedores",
+    icon: <AdminColumnsIcon className="h-5 w-5" />,
+  },
+  {
+    id: "proveedor-centralone",
+    label: "Central One",
+    sectionTitle: "Proveedor: Central One",
+    href: "/admin/proveedores/centralone",
+    icon: <AdminInventoryIcon className="h-5 w-5" />,
+  },
+  {
+    id: "proveedor-hexz",
+    label: "Hexz Recargas",
+    sectionTitle: "Proveedor: Hexz Recargas",
+    href: "/admin/proveedores/hexz",
+    icon: <AdminInventoryIcon className="h-5 w-5" />,
+  },
+  {
+    id: "proveedor-zonamovie",
+    label: "ZonaMovie",
+    sectionTitle: "Proveedor: ZonaMovie",
+    href: "/admin/proveedores/zonamovie",
+    icon: <AdminInventoryIcon className="h-5 w-5" />,
+  },
+  {
+    id: "proveedores-fallos",
+    label: "Fallos",
+    sectionTitle: "Fallos de proveedores",
+    href: "/admin/proveedores/fallos",
+    icon: <AdminPendingIcon className="h-5 w-5" />,
+  },
+];
 
 const CONFIG_CHILDREN: readonly NavItem[] = [
   {
@@ -96,6 +142,7 @@ const NAV_ITEMS: NavItem[] = [
     label: "Proveedores",
     href: "/admin/proveedores",
     icon: <AdminSuppliersIcon className="h-5 w-5" />,
+    children: PROVIDER_CHILDREN,
   },
   {
     id: "soporte",
@@ -137,10 +184,15 @@ function isActivePath(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** Un grupo padre solo se marca activo en su ruta exacta; en subrutas se marca el hijo. */
+/**
+ * Un grupo padre solo se marca activo en su ruta exacta; en subrutas se marca
+ * el hijo. Si un hijo comparte el href del padre (p. ej. "Todos"), el activo
+ * es el hijo para no duplicar `aria-current`.
+ */
 function isItemActive(pathname: string, item: NavItem): boolean {
   if (item.children && item.children.length > 0) {
-    return pathname === item.href;
+    const childOwnsExactPath = item.children.some((child) => child.href === item.href);
+    return pathname === item.href && !childOwnsExactPath;
   }
   return isActivePath(pathname, item.href);
 }

@@ -80,7 +80,10 @@ test("S2: creación de Códigos/Cuentas pide precio y modo de entrega y crea la 
   assert.match(DRAWER, /admin-product-initial-variant/);
   assert.doesNotMatch(DRAWER, /admin-product-initial-stock/);
   assert.match(DRAWER, /admin-product-delivery-mode/);
-  assert.match(DRAWER, /Variante única \(precio y stock\)/);
+  assert.match(DRAWER, /Paso 1 de 2 · Publicación y entrega/);
+  assert.match(DRAWER, /Paso 2 de 2 · Variante y stock/);
+  assert.match(DRAWER, /Paso 2 · Variante y stock/);
+  assert.match(DRAWER, /AdminSingleCredentialField/);
   assert.doesNotMatch(DRAWER, /min=\{0\}/);
   assert.match(DRAWER, /required\s*\n?\s*aria-required="true"/);
   assert.match(DRAWER, /buildInitialVariantPayload\(draft\.initialVariant, draft\.deliveryMode, /);
@@ -101,20 +104,22 @@ test("S2: creación de Códigos/Cuentas pide precio y modo de entrega y crea la 
   assert.match(OPS, /initialVariant\.fulfillmentType \?\? "manual_chat"/);
   assert.match(OPS, /isEnabled: false/);
   assert.match(OPS, /stockQuantity: null,\s+pricing: initialVariant\.pricing/);
-  assert.match(OPS, /hasSingleAutomaticVariant\(manualType\)\) throw new BusinessError\(VARIANT_POLICY_VIOLATION\)/);
-  assert.match(OPS, /hasSingleAutomaticVariant\(product\.rows\[0\]\.manual_fulfillment_type\)/);
-  assert.match(OPS, /hasSingleAutomaticVariant\(locked\.rows\[0\]\.manual_fulfillment_type\)/);
+  assert.match(OPS, /if \(active\.rows\.some\(\(row\) => row\.fulfillment_type === "manual_chat"\)\) \{\s+throw new BusinessError\(VARIANT_POLICY_VIOLATION\);/);
+  assert.match(OPS, /isInternalPoolProductType\(product\.rows\[0\]\.manual_fulfillment_type\)/);
+  assert.match(OPS, /isInternalPoolProductType\(locked\.rows\[0\]\.manual_fulfillment_type\)/);
 });
 
-test("S2: UI de variantes para Códigos/Cuentas oculta alta/baja/orden y ya no exige stock", () => {
+test("S2/S4/S6: UI de variantes para Códigos/Cuentas manuales conserva «Estándar» y permite variantes-unidad en inmediatos", () => {
   assert.match(VARIANTS, /const isSingleAutomatic =/);
   assert.doesNotMatch(VARIANTS, /stockRequired/);
   assert.match(VARIANTS, /editsStockQuantity\(manualFulfillmentType, editing\)/);
-  assert.match(VARIANTS, /const canCreate = !isSingleAutomatic/);
+  assert.match(VARIANTS, /const canCreate =[\s\S]{0,80}!isSingleAutomatic/);
   assert.match(VARIANTS, /draggable=\{!isSingleAutomatic\}/);
   assert.match(VARIANTS, /\{!isSingleAutomatic \? \(/);
   assert.doesNotMatch(VARIANTS, /!isSingleAutomatic && variant\.fulfillmentType === "own_stock"/);
   assert.match(VARIANTS, /Variante única «Estándar»/);
+  assert.match(VARIANTS, /Duplicar/);
+  assert.match(VARIANTS, /AdminSingleCredentialField/);
   assert.match(VARIANTS, /admin-variant-stock-quantity/);
   assert.match(VARIANTS, /placeholder="Vacío = sin tope"/);
   assert.doesNotMatch(VARIANTS, /required=\{stockRequired\}/);

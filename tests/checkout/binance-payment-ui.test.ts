@@ -23,6 +23,11 @@ import {
 } from "../../src/features/checkout/lib/binance-payment-poll.ts";
 import type { PaymentStatus } from "../../src/features/checkout/lib/contract.ts";
 import { INTERNAL_ERROR, RATE_LIMITED } from "../../src/lib/errors/codes.ts";
+import {
+  loadComponent,
+  React,
+  renderToHtml,
+} from "../home-editable/render-helper.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (relativePath: string) =>
@@ -477,6 +482,45 @@ test("S9: la página QR usa BinancePaymentView solo con fixedQr + noteCode; lega
   assert.match(source, /<QrPaymentView/);
   assert.match(source, /methodCode=\{payment\.methodCode\}/);
   assert.equal(source.includes("dangerouslySetInnerHTML"), false);
+});
+
+test("S2: BinancePaymentView renderiza QR, monto exacto, timer, código y Verificar", () => {
+  const { BinancePaymentView } = loadComponent(
+    "src/features/checkout/components/binance-payment-view.tsx",
+  );
+  const html = renderToHtml(
+    React.createElement(BinancePaymentView, {
+      token: "tok",
+      amount: "10.00371",
+      currency: "USD",
+      displayAmount: "69.60",
+      displayCurrency: "BOB",
+      publicCode: "PNX-BIN",
+      paymentId: "pay-1",
+      fixedQr: {
+        version: 1,
+        publicId: "payments/qr",
+        format: "png",
+        sha256: "a".repeat(64),
+        src: "https://res.cloudinary.com/demo/image/upload/v1/payments/qr.png",
+      },
+      noteCode: "PX7K2",
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      paymentStatus: "pending",
+      orderStatus: "pending_payment",
+    }),
+  );
+  assert.match(html, /data-testid="qr-fixed-image"/);
+  assert.match(
+    html,
+    /src="https:\/\/res\.cloudinary\.com\/demo\/image\/upload\/v1\/payments\/qr\.png"/,
+  );
+  assert.match(html, /data-testid="binance-amount"[^>]*>10\.00371 USD</);
+  assert.match(html, /data-testid="binance-note-code"[^>]*>PX7K2</);
+  assert.match(html, /data-testid="binance-copy-amount"/);
+  assert.match(html, /data-testid="binance-copy-code"/);
+  assert.match(html, /data-testid="binance-verify-button"/);
+  assert.match(html, /data-testid="qr-countdown"/);
 });
 
 test("S9: módulos cliente nuevos no importan credenciales SAPI ni server-only", () => {

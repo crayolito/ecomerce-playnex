@@ -57,6 +57,8 @@ test("U7: order-access-panel y checkout-payment-client enrutan fixed QR a la pan
   );
   assert.match(client, /fixedQrBinance/);
   assert.match(client, /result\.startPayment\.providerRef === null/);
-  assert.match(client, /router\.push\(`\/checkout\/pago\/\$\{token\}\/qr`\)/);
-  assert.match(client, /router\.push\(`\/pedido\/\$\{token\}`\)/);
+  // S6: la navegación post-create usa replace (no push).
+  assert.match(client, /router\.replace\(`\/checkout\/pago\/\$\{token\}\/qr`\)/);
+  assert.match(client, /router\.replace\(`\/pedido\/\$\{token\}`\)/);
+  assert.equal(client.includes("router.push("), false);
 });

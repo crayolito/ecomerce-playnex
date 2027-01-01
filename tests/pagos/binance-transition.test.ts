@@ -3,6 +3,7 @@
  */
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -96,6 +97,14 @@ const CLOUDINARY_ENV = {
   BINANCE_SAPI_API_KEY: "sapi-key",
   BINANCE_SAPI_API_SECRET: "sapi-secret",
 };
+
+test("S2: startPaymentInTx no muta payment_methods ante fallo/transient", () => {
+  const source = readFileSync(
+    new URL("../../src/features/payments/lib/start-payment.ts", import.meta.url),
+    "utf8",
+  );
+  assert.equal(/UPDATE\s+payment_methods/i.test(source), false);
+});
 
 const PAYMENT_ENV_KEYS = [
   ...Object.keys(ENV_A),
@@ -372,7 +381,11 @@ dbTest("U2/U7: startPaymentInTx fail-closed sin QR y snapshot fixed_qr con QR", 
     const methodRow = await client.query<{ is_enabled: boolean }>(
       `SELECT is_enabled FROM payment_methods WHERE code = 'binance_pay'`,
     );
-    assert.equal(methodRow.rows[0]!.is_enabled, false);
+    assert.equal(
+      methodRow.rows[0]!.is_enabled,
+      true,
+      "un fallo de disponibilidad no deshabilita el método en BD",
+    );
     const paymentsAfterDisable = await client.query<{ count: string }>(
       `SELECT count(*)::text AS count FROM payments WHERE order_id = $1`,
       [orderId],
@@ -380,9 +393,6 @@ dbTest("U2/U7: startPaymentInTx fail-closed sin QR y snapshot fixed_qr con QR", 
     assert.equal(paymentsAfterDisable.rows[0]!.count, "0");
 
     // Con QR published + Cloudinary + credenciales SAPI y SIN credenciales merchant → crea pago y snapshot.
-    await client.query(
-      `UPDATE payment_methods SET is_enabled = true WHERE code = 'binance_pay'`,
-    );
     await seedPublishedQr(client, { version: 2 });
     const created = await withEnvAsync(cleanEnv({ PLAYNEX_DATA_KEYRING: keyring }), () =>
       startPaymentInTx(client, base, env),

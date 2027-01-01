@@ -25,6 +25,7 @@ import type { ProductRowDTO, VariantRowDTO } from "../data/catalog-admin-ops";
 import {
   PRICING_FIELDS,
   buildVariantPayload,
+  duplicateVariantDraft,
   editsStockQuantity,
   emptyVariantDraft,
   previewFinalPrice,
@@ -39,13 +40,22 @@ import {
   ADMIN_SECONDARY_CTA_CLASS,
 } from "../lib/admin-ui";
 import { ConfigAlert } from "./admin-config-cards";
-import { AdminImportModal, type ImportSubmitInput } from "./admin-import-modal";
+import { AdminImportModal, AdminSingleCredentialField } from "./admin-import-modal";
 import { AdminSortIcon } from "./admin-nav-icons";
 import { AdminPricingFields } from "./admin-pricing-fields";
 import { AdminStockUnitsModal } from "./admin-stock-units-modal";
 
 function errorLine(error: { code: string; correlationId: string }): string {
   return `${error.code}: ${defaultTitleForCode(error.code)} · ref. ${error.correlationId}`;
+}
+
+/** Server rejections arrive as `row:reason`; never echo the imported value. */
+function credentialErrorMessage(rejections: readonly string[] | undefined): string | null {
+  if (!rejections || rejections.length === 0) return null;
+  const reasons = new Set(rejections.map((entry) => entry.split(":")[1] ?? entry));
+  if (reasons.has("DUPLICATE")) return "La credencial está repetida: no se guardó la variante.";
+  if (reasons.has("COLUMNS_MISMATCH")) return "Cargá exactamente una credencial válida (correo y contraseña, o un código).";
+  return "La credencial no es válida: no se guardó la variante.";
 }
 
 function priceLabel(pricing: VariantRowDTO["pricing"], key: (typeof PRICING_FIELDS)[number]["key"]): string | null {
@@ -102,7 +112,7 @@ export function AdminProductVariants({
   const [reloadKey, setReloadKey] = useState(0);
   const [pending, startTransition] = useTransition();
   const [unitsFor, setUnitsFor] = useState<{ variantId: string; label: string } | null>(null);
-  const [importFor, setImportFor] = useState<{ variantId: string; label: string } | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<VariantRowDTO | null>(null);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
@@ -116,8 +126,14 @@ export function AdminProductVariants({
   const dirty = editing !== null && baseline !== null && !draftsEqual(draft, baseline);
 
   const isProviderEditing = editing !== null && editing !== "new" && editing.isProvider;
-  const isSingleAutomatic =
+  const isPoolProduct =
     manualFulfillmentType === "account_pool" || manualFulfillmentType === "code_pool";
+  const hasManualRows = rows?.some((row) => row.fulfillmentType === "manual_chat") ?? false;
+  // Manual Accounts/Codes keep their single automatic variant; immediate ones add unit variants
+  // (including after deleting every variant: the product is still immediate, not manual).
+  const isImmediatePool = isPoolProduct && rows !== null && !hasManualRows;
+  const isSingleAutomatic = isPoolProduct && hasManualRows;
+  const usesUnitCredential = isImmediatePool && editing === "new";
   const usesStockQuantity = editsStockQuantity(manualFulfillmentType, editing);
   const autoOpenedRef = useRef(false);
 
@@ -140,7 +156,11 @@ export function AdminProductVariants({
       }
       setLoadError(null);
       setRows(result.data);
-      if (isSingleAutomatic && !autoOpenedRef.current && result.data[0]) {
+      if (
+        isPoolProduct &&
+        !autoOpenedRef.current &&
+        result.data[0]?.fulfillmentType === "manual_chat"
+      ) {
         autoOpenedRef.current = true;
         setEditing(result.data[0]);
         setDraft(variantDraftFromRow(result.data[0]));
@@ -151,7 +171,7 @@ export function AdminProductVariants({
     return () => {
       active = false;
     };
-  }, [productId, reloadKey, isSingleAutomatic]);
+  }, [productId, reloadKey, isPoolProduct]);
 
   const reload = () => setReloadKey((value) => value + 1);
 
@@ -171,6 +191,11 @@ export function AdminProductVariants({
       keepPricing:
         editing !== "new" &&
         JSON.stringify(draft.pricing) === JSON.stringify(variantDraftFromRow(editing).pricing),
+      singleCredential: usesUnitCredential
+        ? manualFulfillmentType === "account_pool"
+          ? "account"
+          : "code"
+        : undefined,
     });
     if (!built.ok) {
       setError(built.message);
@@ -228,6 +253,13 @@ export function AdminProductVariants({
   const openCreate = () => {
     setEditing("new");
     setDraft(emptyVariantDraft());
+    setError(null);
+    setFieldErrors({});
+  };
+
+  const openDuplicate = (variant: VariantRowDTO) => {
+    setEditing("new");
+    setDraft(duplicateVariantDraft(variant));
     setError(null);
     setFieldErrors({});
   };
@@ -334,18 +366,10 @@ export function AdminProductVariants({
   const hasOlderFixedBase =
     editing !== null && editing !== "new" && editing.isProvider && editing.pricing?.baseMode === "manual";
 
-  async function handleImport(input: ImportSubmitInput) {
-    const result = await importStockAction(input);
-    if (result.ok) {
-      toast.success(
-        `Importación: ${result.data.valid} de ${result.data.total} unidades guardadas`,
-      );
-      reload();
-    }
-    return result;
-  }
-
-  const canCreate = !isSingleAutomatic && (manualFulfillmentType !== null || (rows?.length ?? 0) === 0);
+  const canCreate =
+    !isSingleAutomatic &&
+    (!isPoolProduct || rows !== null) &&
+    (manualFulfillmentType !== null || (rows?.length ?? 0) === 0);
 
   return (
     <section aria-labelledby="admin-variants-title" className="space-y-4">
@@ -357,7 +381,9 @@ export function AdminProductVariants({
           <p className="text-xs leading-relaxed text-muted">
             {isSingleAutomatic
               ? "Variante única «Estándar»: el modo de entrega es fijo. No se crean, eliminan ni reordenan variantes."
-              : "Costo base en USD, porcentajes por mercado/audiencia, stock y estado. El tipo de entrega lo define el producto."}
+              : isImmediatePool
+                ? "Cada variante es 1 unidad de stock con una sola credencial. Podés duplicar, reordenar o eliminar."
+                : "Costo base en USD, porcentajes por mercado/audiencia, stock y estado. El tipo de entrega lo define el producto."}
           </p>
         </div>
         {canCreate ? (
@@ -382,7 +408,9 @@ export function AdminProductVariants({
           <p className="mx-auto max-w-md text-xs leading-relaxed text-muted">
             {isSingleAutomatic
               ? "Códigos y Cuentas crean su variante «Estándar» junto con el producto. Si es un producto legado sin variante, no se puede agregar desde acá."
-              : "Creá la primera con “Nueva variante” para definir costo base, porcentajes y stock. Las variantes nuevas nacen deshabilitadas."}
+              : isImmediatePool
+                ? "Creá la primera con “Nueva variante” y cargá su única credencial, precio y estado."
+                : "Creá la primera con “Nueva variante” para definir costo base, porcentajes y stock. Las variantes nuevas nacen deshabilitadas."}
           </p>
           {canCreate ? (
             <button type="button" onClick={openCreate} className={ADMIN_CTA_CLASS} disabled={pending}>
@@ -464,6 +492,16 @@ export function AdminProductVariants({
                     >
                       Editar
                     </button>
+                    {isImmediatePool ? (
+                      <button
+                        type="button"
+                        onClick={() => openDuplicate(variant)}
+                        className={ADMIN_SECONDARY_CTA_CLASS}
+                        disabled={pending}
+                      >
+                        Duplicar
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       onClick={() => toggle(variant)}
@@ -485,19 +523,7 @@ export function AdminProductVariants({
                   </div>
                 </div>
                 {variant.fulfillmentType === "own_stock" ? (
-                  <div className="flex flex-wrap gap-2 border-t border-surface pt-2.5">
-                    <button
-                      type="button"
-                      className={isSingleAutomatic ? ADMIN_CTA_CLASS : ADMIN_SECONDARY_CTA_CLASS}
-                      onClick={() =>
-                        setImportFor({
-                          variantId: variant.id,
-                          label: variant.name,
-                        })
-                      }
-                    >
-                      {isSingleAutomatic ? "Cargar stock" : "Importar stock"}
-                    </button>
+                  <div className="flex flex-wrap items-center gap-2 border-t border-surface pt-2.5">
                     <button
                       type="button"
                       className={ADMIN_SECONDARY_CTA_CLASS}
@@ -511,6 +537,19 @@ export function AdminProductVariants({
                     >
                       Ver unidades
                     </button>
+                    {!isImmediatePool ? (
+                      <button
+                        type="button"
+                        className={ADMIN_SECONDARY_CTA_CLASS}
+                        onClick={() => setImportOpen(true)}
+                        data-testid={`admin-variant-import-${variant.id}`}
+                      >
+                        Importar stock
+                      </button>
+                    ) : null}
+                    <span className="text-xs text-muted" data-testid="admin-variant-masked-credential">
+                      Credencial: •••••••• (oculta)
+                    </span>
                   </div>
                 ) : null}
                 <ul className="flex flex-wrap gap-1.5 text-xs">
@@ -523,10 +562,10 @@ export function AdminProductVariants({
                     ) : null;
                   })}
                 </ul>
-                {isSingleAutomatic && variant.availableUnits === 0 ? (
+                {variant.fulfillmentType === "own_stock" && variant.availableUnits === 0 ? (
                   <p className="text-xs text-warning">Sin unidades disponibles: figura agotado en la tienda.</p>
                 ) : null}
-                {isSingleAutomatic && variant.fulfillmentType === "own_stock" && !variant.isEnabled ? (
+                {variant.fulfillmentType === "own_stock" && !variant.isEnabled ? (
                   <p className="text-xs text-muted">Habilitá la variante para que se pueda comprar.</p>
                 ) : null}
                 {variant.isEnabled && !variant.pricing ? (
@@ -551,12 +590,16 @@ export function AdminProductVariants({
             </h4>
             <p className="text-xs leading-relaxed text-muted">
               {editing === "new"
-                ? "La variante nace deshabilitada; podés habilitarla cuando esté lista."
+                ? isImmediatePool
+                  ? "Cargá nombre interno, precio y exactamente una credencial. La variante nace deshabilitada y disponible como 1 unidad de stock."
+                  : "La variante nace deshabilitada; podés habilitarla cuando esté lista."
                 : isProviderEditing
                   ? "Podés ajustar nombre, porcentajes y estado. Costo base y stock se sincronizan del proveedor."
                   : isSingleAutomatic
                     ? "Variante única automática: ajustá costo base, porcentajes y estado."
-                    : "Ajustá costo base (USD), porcentajes, stock y estado."}
+                    : isImmediatePool
+                      ? "Ajustá nombre, precio y estado. La credencial guardada no se muestra."
+                      : "Ajustá costo base (USD), porcentajes, stock y estado."}
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -624,6 +667,27 @@ export function AdminProductVariants({
             )}
           </div>
 
+          {usesUnitCredential ? (
+            <div className="space-y-2">
+              <AdminSingleCredentialField
+                manualType={manualFulfillmentType}
+                value={draft.credential}
+                onChange={(credential) => setDraft((prev) => ({ ...prev, credential }))}
+                disabled={pending}
+              />
+              {credentialErrorMessage(fieldErrors.stockText) ? (
+                <p role="alert" className="text-sm text-danger">
+                  {credentialErrorMessage(fieldErrors.stockText)}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {editing !== "new" && isPoolProduct && editing.fulfillmentType === "own_stock" ? (
+            <p className="text-xs leading-relaxed text-muted" data-testid="admin-variant-masked-credential">
+              Credencial guardada: •••••••• (oculta). Para cargar otra usá Duplicar o creá una variante nueva.
+            </p>
+          ) : null}
+
           <AdminPricingFields
             value={draft.pricing}
             onChange={(pricing) => setDraft((prev) => ({ ...prev, pricing }))}
@@ -649,20 +713,30 @@ export function AdminProductVariants({
         </form>
       ) : null}
 
-      <AdminImportModal
-        open={importFor !== null}
-        onClose={() => setImportFor(null)}
-        variants={importFor ? [{ variantId: importFor.variantId, label: importFor.label }] : []}
-        manualFulfillmentType={manualFulfillmentType}
-        onSubmit={handleImport}
-      />
-
       <AdminStockUnitsModal
         key={unitsFor?.variantId ?? "closed"}
         open={unitsFor !== null}
         variant={unitsFor}
         onClose={() => setUnitsFor(null)}
         onVoided={reload}
+      />
+
+      <AdminImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        variants={(rows ?? [])
+          .filter((row) => row.fulfillmentType === "own_stock")
+          .map((row) => ({
+            variantId: row.id,
+            label: row.name,
+            manualFulfillmentType,
+          }))}
+        manualFulfillmentType={manualFulfillmentType}
+        onSubmit={async (input) => {
+          const result = await importStockAction(input);
+          if (result.ok) reload();
+          return result;
+        }}
       />
 
       <AlertModal

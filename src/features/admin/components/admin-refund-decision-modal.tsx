@@ -21,25 +21,25 @@ export const REFUND_DECISION_COPY: Record<RefundDecisionKind, DecisionCopy> = {
   wallet: {
     title: "Acreditar a saldo",
     description: (row) =>
-      `Se acredita ${formatRefundAmount(row.amountUsd, row.amountBob)} al saldo del cliente registrado. El importe lo fijó Pagos al solicitar el reembolso; no se recalcula.`,
+      `Se acredita ${formatRefundAmount(row.amountUsd, row.amountBob)} al saldo del comprador registrado. El importe lo fijó Pagos al solicitar el reembolso; no se recalcula.`,
     confirm: "Acreditar",
   },
   coordinate: {
     title: "Coordinar devolución",
     description: (row) =>
-      `La solicitud de ${manualAmount(row)} queda aprobada y la transferencia se coordina fuera del sistema con el cliente. Ningún dinero se acredita automáticamente.`,
+      `La solicitud de ${manualAmount(row)} queda aprobada y la transferencia se coordina fuera del sistema con el comprador. Ningún dinero se acredita automáticamente.`,
     confirm: "Coordinar",
   },
   done: {
     title: "Marcar devuelto",
     description: (row) =>
-      `Confirmá que la devolución de ${manualAmount(row)} ya se realizó. La solicitud pasa a devuelta y se notifica al cliente.`,
+      `Confirmá que la devolución de ${manualAmount(row)} ya se realizó. La solicitud pasa a devuelta y se notifica al comprador.`,
     confirm: "Marcar devuelto",
   },
   reject: {
     title: "Rechazar solicitud",
     description: (row) =>
-      `La solicitud de ${formatRefundAmount(row.amountUsd, row.amountBob)} queda rechazada sin mover dinero. El motivo queda en la auditoría y no se muestra al cliente.`,
+      `La solicitud de ${formatRefundAmount(row.amountUsd, row.amountBob)} queda rechazada sin mover dinero. El motivo queda en la auditoría y no se muestra al comprador.`,
     confirm: "Rechazar",
   },
 };
@@ -139,7 +139,7 @@ export function AdminRefundDecisionModal({
             <dd className="tabular-nums text-text">{row.orderCode}</dd>
           </div>
           <div>
-            <dt className="text-xs uppercase tracking-wide text-muted">Cliente</dt>
+            <dt className="text-xs uppercase tracking-wide text-muted">Comprador</dt>
             <dd className="text-text">{row.clientLabel}{row.clientEmail ? ` · ${row.clientEmail}` : ""}</dd>
           </div>
         </dl>
@@ -205,7 +205,7 @@ type AdminRefundFailedItemModalProps = {
 
 /**
  * S9: confirmación de "Reembolsar a billetera" para un ítem con falla de
- * proveedor de un cliente registrado. Self-contained (llama la action admin),
+ * proveedor de un comprador registrado. Self-contained (llama la action admin),
  * con error inline y estado loading; reutiliza el patrón visual de los modales
  * de reembolso.
  */
@@ -290,7 +290,7 @@ export function AdminRefundFailedItemModal({
               Reembolsar a billetera
             </h2>
             <p className="text-sm leading-relaxed text-muted">
-              Fallo de proveedor · requiere reembolso. Se acreditará a la billetera del cliente
+              Fallo de proveedor · requiere reembolso. Se acreditará a la billetera del comprador
               el monto pagado por este ítem. El ítem quedará como Reembolsado y esta acción no
               se puede deshacer.
             </p>
