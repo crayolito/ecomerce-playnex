@@ -49,6 +49,7 @@ const AUTHZ_MATRIX: ReadonlySet<string> = new Set([
   "approveRefundToWalletAction", "approveRefundToOriginalMethodAction",
   "adminMarkRefundDoneAction", "rejectRefundAction",
   "refundFailedItemToWalletAction",
+  "refundOrderToWalletAction",
   "importStockAction", "voidStockUnitAction",
   "listInventoryAction", "listStockUnitsAction",
   "listCustomersAction",

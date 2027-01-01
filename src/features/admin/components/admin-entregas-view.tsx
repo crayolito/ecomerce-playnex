@@ -40,6 +40,8 @@ const FULFILLMENT_STATUS_LABELS: Record<string, string> = {
 
 /** Copy operativo de entrega compartido por tabla, drawer y panel de fallos. */
 export function adminDeliveryStatusLabel(item: AdminDeliveryStatusItem): string {
+  if (item.refundStatus === "requested") return "Reembolso solicitado";
+  if (item.refundStatus === "approved") return "Reembolso aprobado";
   if (item.refundStatus === "done") return "Reembolsado";
   if (item.fulfillmentStatus === "cancelled") return "Cancelado";
   if (item.fulfillmentStatus === "awaiting_manual") return "Pendiente manual";

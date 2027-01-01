@@ -15,6 +15,7 @@ import {
   ADMIN_CTA_CLASS,
   ADMIN_ICON_BTN_CLASS,
   ADMIN_INPUT_CLASS,
+  ADMIN_LINK_CLASS,
   ADMIN_SECONDARY_CTA_CLASS,
 } from "../lib/admin-ui";
 import { ORDER_BUYER_TYPE_LABEL, ORDER_ORIGIN_LABEL } from "../lib/manual-order-labels";
@@ -33,7 +34,13 @@ import type { OrdersSearchFilters } from "../lib/orders-search-params";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminOrderDrawer } from "./admin-order-drawer";
 import { AdminManualOrderModal } from "./admin-manual-order-modal";
+import { AdminOrderRefundModal } from "./admin-order-refund-modal";
 import { AdminDeliveryActions, adminDeliveryStatusLabel } from "./admin-entregas-view";
+import {
+  canRefundItemFromModal,
+  canRefundOrderToWallet,
+  canRefundWholeOrderFromModal,
+} from "../lib/order-refund-eligibility";
 import { OrderStatusBadge } from "./admin-estado-badge";
 import { AdminCloseIcon } from "./admin-nav-icons";
 
@@ -72,6 +79,7 @@ const DETAIL_TONE_CLASS: Record<PaymentStatusTone, string> = {
 };
 
 function detailItemStatusTone(item: OrderDetailDTO["items"][number]): PaymentStatusTone {
+  if (item.refundStatus === "requested" || item.refundStatus === "approved") return "warning";
   if (item.refundStatus === "done" || item.fulfillmentStatus === "delivered") return "success";
   if (item.fulfillmentStatus === "failed") return "danger";
   if (
@@ -483,6 +491,8 @@ function AdminOrderDeliveryModal({
   const [detail, setDetail] = useState<OrderDetailDTO | null>(null);
   const [error, setError] = useState<{ code: string; correlationId: string } | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [refundItem, setRefundItem] = useState<{ id: string; title: string } | null>(null);
+  const [refundWhole, setRefundWhole] = useState(false);
   const [, startTransition] = useTransition();
 
   useEffect(() => {
@@ -526,6 +536,22 @@ function AdminOrderDeliveryModal({
 
   const grouped = detail ? groupOrderItemsByOrigin(detail.items) : null;
   const operationalById = new Map(deliveryItems.map((item) => [item.id, item]));
+  const buyerType = detail?.order.buyerType ?? "";
+  const orderStatus = detail?.order.status ?? "";
+  const hasConfirmedPayment = detail?.payments.some((payment) => payment.status === "confirmed") ?? false;
+  const isGuestOrder = detail?.order.buyerType === "guest";
+  const refundContext = { buyerType, orderStatus, hasConfirmedPayment };
+  const canWholeOrderRefund = detail
+    ? canRefundWholeOrderFromModal({
+        ...refundContext,
+        items: detail.items.map((item) => ({
+          fulfillmentStatus: item.fulfillmentStatus,
+          fulfillmentType: item.fulfillmentType,
+          refundStatus: item.refundStatus,
+        })),
+      })
+    : false;
+  const canWalletRefund = detail ? canRefundOrderToWallet(refundContext) : false;
 
   return (
     <div
@@ -589,6 +615,12 @@ function AdminOrderDeliveryModal({
 
           {detail && grouped ? (
             <div className="space-y-6">
+              {isGuestOrder ? (
+                <ConfigAlert tone="warning">
+                  Pedido de invitado: el reembolso se coordina por el medio original; no se acredita a
+                  billetera desde acá.
+                </ConfigAlert>
+              ) : null}
               <section aria-label="Ítems del pedido" className="space-y-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <h3 className="text-sm font-semibold text-text">Productos</h3>
@@ -623,6 +655,17 @@ function AdminOrderDeliveryModal({
                         {items.map((item) => {
                           const operational = operationalById.get(item.id);
                           const tone = detailItemStatusTone(item);
+                          const canRefundItem =
+                            canWalletRefund &&
+                            canRefundItemFromModal({
+                              ...refundContext,
+                              item: {
+                                fulfillmentStatus: item.fulfillmentStatus,
+                                fulfillmentType: item.fulfillmentType,
+                                refundStatus: item.refundStatus,
+                              },
+                              hasOperationalWalletRefundAction: Boolean(operational?.canWalletRefund),
+                            });
                           return (
                             <li key={item.id} className="space-y-3 px-4 py-3.5">
                               <div className="flex items-start justify-between gap-3">
@@ -666,6 +709,17 @@ function AdminOrderDeliveryModal({
                                   clientLabel={clientLabel}
                                   onChanged={handleChanged}
                                 />
+                              ) : null}
+                              {canRefundItem ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRefundItem({ id: item.id, title: item.productTitle })
+                                  }
+                                  className={ADMIN_LINK_CLASS}
+                                >
+                                  Reembolsar producto
+                                </button>
                               ) : null}
                             </li>
                           );
@@ -724,12 +778,43 @@ function AdminOrderDeliveryModal({
           ) : null}
         </div>
 
-        <footer className="flex justify-end border-t border-surface px-5 py-3.5 sm:px-6">
+        <footer className="flex flex-col-reverse gap-2 border-t border-surface px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div>
+            {canWholeOrderRefund ? (
+              <button
+                type="button"
+                onClick={() => setRefundWhole(true)}
+                className={ADMIN_SECONDARY_CTA_CLASS}
+              >
+                Reembolsar pedido total
+              </button>
+            ) : null}
+          </div>
           <button type="button" onClick={onClose} className={ADMIN_SECONDARY_CTA_CLASS}>
             Cerrar
           </button>
         </footer>
       </div>
+      {detail && refundItem ? (
+        <AdminOrderRefundModal
+          open
+          orderId={orderId}
+          orderCode={publicCode}
+          orderItemId={refundItem.id}
+          productTitle={refundItem.title}
+          onClose={() => setRefundItem(null)}
+          onRefunded={handleChanged}
+        />
+      ) : null}
+      {detail && refundWhole ? (
+        <AdminOrderRefundModal
+          open
+          orderId={orderId}
+          orderCode={publicCode}
+          onClose={() => setRefundWhole(false)}
+          onRefunded={handleChanged}
+        />
+      ) : null}
     </div>
   );
 }
