@@ -24,6 +24,7 @@ import { sanitizeProductDescriptionHtml } from "../../../lib/html/sanitize";
 import { htmlToPlainText } from "../../../lib/html/plain-text";
 import { parseInputSchema, type InputSchemaFieldV1 } from "../../product-detail/lib/input-schema";
 import { AdminValidationError, type AdminActor, type MutationOutcome } from "./admin-mutation";
+import { isInternalPoolProductType } from "../../../lib/catalog/buyer-variant";
 import { removeHomePromoProductTx } from "./home-write";
 import type {
   categoryCreateSchema,
@@ -58,7 +59,7 @@ function emptyUpdate(): never {
 
 /** `account_pool`/`code_pool` usan una única variante interna creada junto con el producto. */
 function hasSingleAutomaticVariant(manualType: string | null | undefined): boolean {
-  return manualType === "account_pool" || manualType === "code_pool";
+  return isInternalPoolProductType(manualType);
 }
 
 /** SET dinámico solo con columnas de la allowlist y valores ya validados por Zod. */
@@ -1167,13 +1168,30 @@ export async function createVariant(c: PoolClient, input: VariantCreate): Promis
   const product = await c.query<{ manual_fulfillment_type: string | null }>(
     `SELECT manual_fulfillment_type
        FROM products
-      WHERE id = $1 AND deleted_at IS NULL`,
+      WHERE id = $1 AND deleted_at IS NULL
+      FOR UPDATE`,
     [input.productId],
   );
   if (product.rowCount === 0) throw new BusinessError(PRODUCT_NOT_FOUND);
   const manualType = product.rows[0].manual_fulfillment_type;
-  if (hasSingleAutomaticVariant(manualType)) throw new BusinessError(VARIANT_POLICY_VIOLATION);
-  const fulfillmentType = derivedFulfillmentType(manualType, input.fulfillmentType);
+  let fulfillmentType: "own_stock" | "manual_chat";
+  if (isInternalPoolProductType(manualType)) {
+    const active = await c.query<{ fulfillment_type: string }>(
+      `SELECT fulfillment_type FROM product_variants
+        WHERE product_id = $1 AND deleted_at IS NULL`,
+      [input.productId],
+    );
+    // Manual Accounts/Codes keep their single «Estándar» variant; immediate Accounts/Codes add unit variants.
+    if (active.rows.some((row) => row.fulfillment_type === "manual_chat")) {
+      throw new BusinessError(VARIANT_POLICY_VIOLATION);
+    }
+    if (input.fulfillmentType !== undefined && input.fulfillmentType !== "own_stock") {
+      throw new BusinessError(VARIANT_POLICY_VIOLATION);
+    }
+    fulfillmentType = "own_stock";
+  } else {
+    fulfillmentType = derivedFulfillmentType(manualType, input.fulfillmentType);
+  }
 
   if (
     fulfillmentType !== "manual_chat" &&
@@ -1280,8 +1298,12 @@ export async function deleteVariant(
   c: PoolClient,
   input: { id: string },
 ): Promise<MutationOutcome<{ id: string }>> {
-  const locked = await c.query<{ id: string; manual_fulfillment_type: string | null }>(
-    `SELECT v.id, p.manual_fulfillment_type
+  const locked = await c.query<{
+    id: string;
+    fulfillment_type: string;
+    manual_fulfillment_type: string | null;
+  }>(
+    `SELECT v.id, v.fulfillment_type, p.manual_fulfillment_type
        FROM product_variants v
        JOIN products p ON p.id = v.product_id
       WHERE v.id = $1 AND v.deleted_at IS NULL
@@ -1289,7 +1311,10 @@ export async function deleteVariant(
     [input.id],
   );
   if (!locked.rows[0]) throw new BusinessError(VARIANT_NOT_FOUND);
-  if (hasSingleAutomaticVariant(locked.rows[0].manual_fulfillment_type)) {
+  if (
+    isInternalPoolProductType(locked.rows[0].manual_fulfillment_type) &&
+    locked.rows[0].fulfillment_type === "manual_chat"
+  ) {
     throw new BusinessError(VARIANT_POLICY_VIOLATION);
   }
   const before = await readVariant(c, input.id);
@@ -1306,16 +1331,19 @@ export async function reorderVariants(
     [input.productId],
   );
   if (product.rowCount === 0) throw new BusinessError(PRODUCT_NOT_FOUND);
-  if (hasSingleAutomaticVariant(product.rows[0].manual_fulfillment_type)) {
-    throw new BusinessError(VARIANT_POLICY_VIOLATION);
-  }
-  const current = await c.query<{ id: string }>(
-    `SELECT id FROM product_variants
+  const current = await c.query<{ id: string; fulfillment_type: string }>(
+    `SELECT id, fulfillment_type FROM product_variants
       WHERE product_id = $1 AND deleted_at IS NULL
       ORDER BY position, created_at, id
       FOR UPDATE`,
     [input.productId],
   );
+  if (
+    isInternalPoolProductType(product.rows[0].manual_fulfillment_type) &&
+    current.rows.some((row) => row.fulfillment_type === "manual_chat")
+  ) {
+    throw new BusinessError(VARIANT_POLICY_VIOLATION);
+  }
   const currentIds = current.rows.map((row) => row.id);
   const requested = input.variantIds;
   const requestedSet = new Set(requested);
@@ -1482,7 +1510,7 @@ export async function listVariants(
       costCurrency: row.costCurrency,
       stockQuantity: row.fulfillmentType === "manual_chat" ? row.stockQuantity : null,
       availableUnits: row.fulfillmentType === "own_stock" ? row.availableUnits : null,
-      ...(isSingleVariantProduct && row.fulfillmentType === "own_stock"
+      ...(row.fulfillmentType === "own_stock" && isSingleVariantProduct
         ? { reservedUnits: row.reservedUnits, deliveredUnits: row.deliveredUnits }
         : {}),
       providerStock: isProvider ? row.providerStock : null,
@@ -1494,6 +1522,19 @@ export async function listVariants(
       updatedAt: row.updatedAt,
     };
   });
+}
+
+/** Product delivery family; null when the product does not exist or was archived. */
+export async function productManualFulfillmentType(
+  c: PoolClient,
+  productId: string,
+): Promise<string | null> {
+  const result = await c.query<{ manual_fulfillment_type: string | null }>(
+    `SELECT manual_fulfillment_type FROM products WHERE id = $1 AND deleted_at IS NULL`,
+    [productId],
+  );
+  if (result.rowCount === 0) throw new BusinessError(PRODUCT_NOT_FOUND);
+  return result.rows[0].manual_fulfillment_type;
 }
 
 // ---------------------------------------------------------------------------

@@ -25,7 +25,10 @@ import type { CreateOrderResult } from "../lib/create-order";
 import { useCheckoutQuote } from "../lib/use-checkout-quote";
 import { useTurnstileChallenge } from "@/components/turnstile";
 import { CheckoutOrderSummary } from "./checkout-order-summary";
-import { CheckoutLegalNotice } from "./checkout-legal-notice";
+import {
+  CheckoutLegalNotice,
+  hasCompleteLegalContract,
+} from "./checkout-legal-notice";
 import { CheckoutStepper } from "./checkout-stepper";
 import { CheckoutWarningBanner } from "./checkout-warning-banner";
 import { GuestTurnstileSlot } from "./guest-turnstile-slot";
@@ -107,7 +110,7 @@ export function CheckoutPaymentClient({
     );
   }
 
-  if (cart.lines.length === 0) {
+  if (cart.lines.length === 0 && !submitting) {
     return <EmptyCart />;
   }
 
@@ -116,6 +119,7 @@ export function CheckoutPaymentClient({
   const showEmailError = isGuest && emailTouched && !emailValid;
   const unavailable = quote.data?.lines.some((line) => line.status === "unavailable") ?? false;
   const captchaOk = !isGuest || captchaToken.length > 0;
+  const legalContractReady = hasCompleteLegalContract(termsHref, privacyHref);
   const canSubmit =
     !submitting &&
     !quote.isStale &&
@@ -123,7 +127,8 @@ export function CheckoutPaymentClient({
     quote.data !== null &&
     !unavailable &&
     emailValid &&
-    captchaOk;
+    captchaOk &&
+    legalContractReady;
 
   const subtotalCentavos = quote.data
     ? amountToCents(quote.data.subtotal)
@@ -191,6 +196,7 @@ export function CheckoutPaymentClient({
     }
     const idempotencyKey = idempotencyRef.current.key;
     let receivedResponse = false;
+    let navigating = false;
 
     try {
       const response = await fetch("/api/orders", {
@@ -236,18 +242,19 @@ export function CheckoutPaymentClient({
         methodCode === "binance_pay" &&
         result.startPayment.ok &&
         result.startPayment.providerRef === null;
+      navigating = true;
       if ((methodCode === "qr_bob" && result.startPayment.ok) || fixedQrBinance) {
-        router.push(`/checkout/pago/${token}/qr`);
+        router.replace(`/checkout/pago/${token}/qr`);
         return;
       }
       // Wallet, Binance API y reintento: la página del pedido muestra el estado real.
-      router.push(`/pedido/${token}`);
+      router.replace(`/pedido/${token}`);
     } catch {
       setErrorCode("NETWORK_ERROR");
     } finally {
       if (receivedResponse) resetCaptchaAfterResponse();
       else resetCaptchaAfterNetworkError();
-      setSubmitting(false);
+      if (!navigating) setSubmitting(false);
     }
   }
 

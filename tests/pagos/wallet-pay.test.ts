@@ -120,11 +120,12 @@ test(
       });
       assert.equal(result.alreadyConfirmed, false);
 
-      const order = await c.query<{ status: string }>(
-        `SELECT status FROM orders WHERE id = $1`,
+      const order = await c.query<{ status: string; paid_at: Date | string | null }>(
+        `SELECT status, paid_at FROM orders WHERE id = $1`,
         [orderId],
       );
       assert.equal(order.rows[0].status, "paid");
+      assert.notEqual(order.rows[0].paid_at, null, "paid_at se setea al confirmar");
 
       const wallet = await c.query<{ balance: string }>(
         `SELECT balance_usd::text AS balance FROM wallets WHERE user_id = $1`,
@@ -636,11 +637,26 @@ test(
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
         correlationId: "corr-idemp-1",
       });
+      const firstOrder = await c.query<{ paid_at: Date | string | null }>(
+        `SELECT paid_at FROM orders WHERE id = $1`,
+        [orderId],
+      );
+      assert.notEqual(firstOrder.rows[0].paid_at, null);
       const second = await confirmPayment(c, {
         paymentId: first.paymentId,
         amountReceived: "10.00",
       });
       assert.equal(second.alreadyConfirmed, true);
+      const secondOrder = await c.query<{ paid_at: Date | string | null }>(
+        `SELECT paid_at FROM orders WHERE id = $1`,
+        [orderId],
+      );
+      assert.notEqual(secondOrder.rows[0].paid_at, null);
+      assert.deepEqual(
+        secondOrder.rows[0].paid_at,
+        firstOrder.rows[0].paid_at,
+        "re-confirmar no cambia paid_at",
+      );
       const jobs = await c.query(
         `SELECT 1 FROM jobs WHERE dedup_key = $1`,
         [`order.paid:${orderId}`],

@@ -4,7 +4,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { useCallback, useId, useMemo, useState, useTransition } from "react";
 import { toast } from "@/components/toast";
 import { formatAccountDate } from "@/features/account/lib/format-account-date";
-import { amountToCents, formatCents } from "@/lib/currency/money";
+import { formatStoreMoney } from "@/lib/currency/money";
 import { isStoreCurrency } from "@/lib/currency/store-currency";
 import { defaultTitleForCode } from "@/lib/errors/codes";
 import {
@@ -44,7 +44,7 @@ function formatDay(iso: string | null): string {
 
 function formatAmount(amount: string, currency: string): string {
   return isStoreCurrency(currency)
-    ? formatCents(amountToCents(amount), currency)
+    ? formatStoreMoney(amount, currency)
     : `${currency} ${amount}`;
 }
 

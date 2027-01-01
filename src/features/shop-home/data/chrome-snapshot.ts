@@ -66,7 +66,7 @@ SELECT
   COALESCE((
     SELECT json_agg(json_build_object('code', pm.code, 'name', pm.display_name) ORDER BY pm.position ASC, pm.code ASC)
     FROM payment_methods pm
-    WHERE pm.is_enabled = true AND pm.code IN ('binance_pay', 'qr_bob', 'wallet')
+    WHERE pm.is_enabled = true AND pm.code IN ('binance_pay', 'wallet')
   ), '[]'::json) AS payment_methods,
   EXISTS(
     SELECT 1 FROM exchange_rates
@@ -100,7 +100,8 @@ function parseAlertMinutes(value: number | null): number | null {
   return Math.round(value);
 }
 
-const KNOWN_PAYMENT_CODES = new Set(["binance_pay", "qr_bob", "wallet"]);
+// `qr_bob` queda oculto para el comprador (solo admin) aunque esté habilitado en BD.
+const BUYER_VISIBLE_PAYMENT_CODES = new Set(["binance_pay", "wallet"]);
 
 function parsePaymentMethods(value: unknown): ChromePaymentMethod[] {
   if (!Array.isArray(value)) return [];
@@ -110,7 +111,7 @@ function parsePaymentMethods(value: unknown): ChromePaymentMethod[] {
     const record = entry as Record<string, unknown>;
     const code = record.code;
     const name = record.name;
-    if (typeof code !== "string" || !KNOWN_PAYMENT_CODES.has(code)) continue;
+    if (typeof code !== "string" || !BUYER_VISIBLE_PAYMENT_CODES.has(code)) continue;
     if (typeof name !== "string" || name.trim().length === 0) continue;
     methods.push({ code, name });
   }

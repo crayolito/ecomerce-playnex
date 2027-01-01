@@ -35,6 +35,7 @@ function toVariant(
     id: shell.id,
     name: shell.name,
     stock: shell.isAvailable ? ("available" as const) : ("out_of_stock" as const),
+    ...(shell.maxQuantity !== undefined ? { maxQuantity: shell.maxQuantity } : {}),
   };
 
   // input_schema inválido = no se sabe qué pedir al comprador: la variante no se puede elegir.

@@ -50,6 +50,30 @@ export function formatMoney(amount: string, currency: StoreCurrency): string {
   return formatCents(amountToCents(amount), currency);
 }
 
+const EXTENDED_AMOUNT_RE = /^(\d+)(?:\.(\d+))?$/;
+
+/**
+ * Normaliza un monto decimal extendido (p. ej. `numeric(20,8)` de pagos) a 2
+ * decimales para display de tienda, con redondeo half-up determinista en
+ * BigInt (sin float). Un valor no numérico sigue siendo error.
+ */
+export function normalizeStoreAmount(amount: string): string {
+  const match = EXTENDED_AMOUNT_RE.exec(amount);
+  if (!match) throw new Error("normalizeStoreAmount: monto decimal inválido");
+  const whole = BigInt(match[1]!);
+  const fraction = match[2] ?? "";
+  let cents = whole * BigInt(100) + BigInt(fraction.slice(0, 2).padEnd(2, "0"));
+  if (fraction.length > 2 && fraction[2]! >= "5") cents += BigInt(1);
+  const wholeOut = cents / BigInt(100);
+  const fractionOut = cents % BigInt(100);
+  return `${wholeOut.toString()}.${fractionOut.toString().padStart(2, "0")}`;
+}
+
+/** Formatea para display de tienda tolerando escalas extendidas de pagos. */
+export function formatStoreMoney(amount: string, currency: StoreCurrency): string {
+  return `${CURRENCY_DISPLAY[currency]} ${groupEsBo(normalizeStoreAmount(amount))}`;
+}
+
 /** Total de línea: monto unitario × cantidad entera (aritmética entera sobre centavos). */
 export function multiplyAmountByQuantity(amount: string, quantity: number): number {
   if (!Number.isSafeInteger(quantity) || quantity < 1) {

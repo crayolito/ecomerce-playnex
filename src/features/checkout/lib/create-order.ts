@@ -18,6 +18,7 @@ import {
   type StoreCurrency,
 } from "../../product-detail/lib/price-fx";
 import { resolveUnitPrice } from "../../product-detail/lib/price-resolver";
+import { isInternalPoolProductType } from "../../../lib/catalog/buyer-variant";
 import {
   addLineToSubtotal,
   costSnapshot,
@@ -189,6 +190,70 @@ async function loadVariantSnap(
   return row;
 }
 
+type HiddenLineResolution = { variantId: string; hidden: boolean };
+
+/**
+ * Hidden Accounts/Codes lines ignore a manipulated `variantId` and resolve the first enabled
+ * available variant by admin position. Locking the product row serializes concurrent buyers of
+ * the same product: after the first commits, the next re-reads availability and either takes the
+ * remaining units of the same variant or moves to the next one, never overselling.
+ */
+async function resolveHiddenLineVariant(
+  db: PoolClient,
+  requestedVariantId: string,
+): Promise<HiddenLineResolution> {
+  const ref = await db.query<{
+    product_id: string;
+    manual_fulfillment_type: string | null;
+    fulfillment_type: string;
+  }>(
+    `SELECT p.id AS product_id, p.manual_fulfillment_type, v.fulfillment_type
+       FROM product_variants v
+       JOIN products p ON p.id = v.product_id
+      WHERE v.id = $1`,
+    [requestedVariantId],
+  );
+  const row = ref.rows[0];
+  if (!row) throw new BusinessError(VARIANT_UNAVAILABLE);
+  const hidden =
+    isInternalPoolProductType(row.manual_fulfillment_type) &&
+    (row.fulfillment_type === "manual_chat" || row.fulfillment_type === "own_stock");
+  if (!hidden) return { variantId: requestedVariantId, hidden: false };
+
+  const product = await db.query<{ id: string }>(
+    `SELECT id
+       FROM products
+      WHERE id = $1
+        AND deleted_at IS NULL
+        AND status = 'active'
+      FOR UPDATE`,
+    [row.product_id],
+  );
+  if (!product.rows[0]) throw new BusinessError(VARIANT_UNAVAILABLE);
+
+  const resolved = await db.query<{ id: string }>(
+    `SELECT v.id
+       FROM product_variants v
+      WHERE v.product_id = $1
+        AND v.deleted_at IS NULL
+        AND v.is_enabled
+        AND (
+          (v.fulfillment_type = 'own_stock' AND EXISTS (
+             SELECT 1 FROM stock_units su
+              WHERE su.variant_id = v.id AND su.status = 'available'
+          ))
+          OR (v.fulfillment_type = 'manual_chat' AND (v.stock_quantity IS NULL OR v.stock_quantity > 0))
+        )
+      ORDER BY v.position, v.created_at, v.id
+      LIMIT 1
+      FOR UPDATE`,
+    [row.product_id],
+  );
+  const selected = resolved.rows[0];
+  if (!selected) throw new BusinessError(VARIANT_UNAVAILABLE);
+  return { variantId: selected.id, hidden: true };
+}
+
 /**
  * Crea pedido + freeze + reserva stock. Turnstile/FX pre-TX. StartPayment post-commit fail-closed.
  */
@@ -321,7 +386,17 @@ export async function createOrder(
       if (!Number.isSafeInteger(line.quantity) || line.quantity < 1) {
         throw new BusinessError(VALIDATION_FAILED);
       }
-      const snap = await loadVariantSnap(client, line.variantId);
+      const hiddenLine = await resolveHiddenLineVariant(client, line.variantId);
+      const variantId = hiddenLine.variantId;
+      const snap = await loadVariantSnap(client, variantId);
+      // Internal Accounts/Codes immediate variants are one stock unit: one unit per line.
+      if (
+        hiddenLine.hidden &&
+        snap.fulfillment_type === "own_stock" &&
+        line.quantity !== 1
+      ) {
+        throw new BusinessError(VALIDATION_FAILED);
+      }
       const inputData = validateCheckoutInputData(
         line.inputData ?? {},
         snap.input_schema,
@@ -334,7 +409,7 @@ export async function createOrder(
         },
       );
       const price = await prices.resolve({
-        variantId: line.variantId,
+        variantId,
         session: input.session,
         currency: ORDER_CURRENCY,
         region: priceRegion,
@@ -354,7 +429,7 @@ export async function createOrder(
         orderCurrency: ORDER_CURRENCY,
       });
       lines.push({
-        variantId: line.variantId,
+        variantId,
         quantity: line.quantity,
         inputData,
         listPrice: price.amount,

@@ -83,7 +83,7 @@ export const DELIVERY_MODE_OPTIONS: ReadonlyArray<{ value: DeliveryMode; label: 
   {
     value: "own_stock",
     label: "Inmediata",
-    hint: "Se entrega sola tras el pago. Cada credencial que cargues abajo suma 1 de stock.",
+    hint: "Se entrega sola tras el pago. Cada variante es 1 unidad de stock con su credencial.",
   },
 ];
 
@@ -117,12 +117,56 @@ export type PricingDraft = { syncedCost: boolean; baseUsd: string; markups: Pric
 type CostBasePricingPayload = { baseUsd: string; markups: PriceMarkups };
 export type PricingPayload = CostBasePricingPayload | { baseMode: "derived"; markups: PriceMarkups };
 
+export type SingleCredentialDraft = {
+  code: string;
+  email: string;
+  password: string;
+};
+
+export function emptySingleCredential(): SingleCredentialDraft {
+  return { code: "", email: "", password: "" };
+}
+
+export function singleCredentialHasValue(credential: SingleCredentialDraft): boolean {
+  return credential.code.trim() !== "" || credential.email.trim() !== "" || credential.password.trim() !== "";
+}
+
+/**
+ * Exactly one credential for an `own_stock` variant of `account_pool`/`code_pool`.
+ * Returns the import text expected by the server importer.
+ */
+export function serializeSingleCredential(
+  manualType: ProductRowDTO["manualFulfillmentType"],
+  credential: SingleCredentialDraft,
+): { ok: true; text: string } | { ok: false; message: string } {
+  if (manualType === "account_pool") {
+    const email = credential.email.trim();
+    const password = credential.password.trim();
+    if (email === "" || password === "") {
+      return { ok: false, message: "Completá correo y contraseña de la cuenta." };
+    }
+    return {
+      ok: true,
+      text: ["Correo,Contraseña", `${csvField(email)},${csvField(password)}`].join("\n"),
+    };
+  }
+  const code = credential.code.trim();
+  if (code === "") return { ok: false, message: "Cargá un código." };
+  if (/[\r\n]/.test(code)) return { ok: false, message: "Cargá un solo código." };
+  if (/[,;\t]/.test(code)) {
+    return { ok: false, message: "El código no puede tener coma, punto y coma ni tabulador." };
+  }
+  return { ok: true, text: code };
+}
+
 export type VariantDraft = {
   name: string;
   isEnabled: boolean;
   /** Solo recargas manuales (`manual_topup`); vacío = null (sin tope). */
   stockQuantity: string;
   pricing: PricingDraft;
+  /** Solo alta/duplicado de variante `own_stock` en Códigos/Cuentas. */
+  credential: SingleCredentialDraft;
 };
 
 export type VariantPayload = {
@@ -130,6 +174,7 @@ export type VariantPayload = {
   isEnabled: boolean;
   pricing?: PricingPayload;
   stockQuantity?: number | null;
+  stockText?: string;
 };
 
 export function emptyVariantDraft(): VariantDraft {
@@ -138,6 +183,7 @@ export function emptyVariantDraft(): VariantDraft {
     isEnabled: false,
     stockQuantity: "",
     pricing: { syncedCost: false, baseUsd: "", markups: emptyMarkups() },
+    credential: emptySingleCredential(),
   };
 }
 
@@ -173,6 +219,17 @@ export function variantDraftFromRow(variant: VariantRowDTO): VariantDraft {
       baseUsd: costBaseOf(variant),
       markups: variant.pricing ? { ...variant.pricing.markups } : emptyMarkups(),
     },
+    credential: emptySingleCredential(),
+  };
+}
+
+/** Duplicar: precarga nombre y precios; nunca copia credenciales y nace deshabilitada. */
+export function duplicateVariantDraft(variant: VariantRowDTO): VariantDraft {
+  const source = variantDraftFromRow(variant);
+  return {
+    ...source,
+    isEnabled: false,
+    credential: emptySingleCredential(),
   };
 }
 
@@ -260,8 +317,22 @@ function trimmedMarkups(markups: PriceMarkups): PriceMarkups {
  */
 export function buildVariantPayload(
   draft: VariantDraft,
-  options?: { withStockQuantity?: boolean; requireStockQuantity?: boolean; keepPricing?: boolean },
+  options?: {
+    withStockQuantity?: boolean;
+    requireStockQuantity?: boolean;
+    keepPricing?: boolean;
+    singleCredential?: "account" | "code";
+  },
 ): { ok: true; payload: VariantPayload } | { ok: false; message: string } {
+  let stockText: string | undefined;
+  if (options?.singleCredential) {
+    const credential = serializeSingleCredential(
+      options.singleCredential === "account" ? "account_pool" : "code_pool",
+      draft.credential,
+    );
+    if (!credential.ok) return credential;
+    stockText = credential.text;
+  }
   let stockQuantity: number | null | undefined;
   if (options?.withStockQuantity) {
     const raw = draft.stockQuantity.trim();
@@ -310,6 +381,7 @@ export function buildVariantPayload(
       isEnabled: draft.isEnabled,
       ...(pricing ? { pricing } : {}),
       ...(stockQuantity !== undefined ? { stockQuantity } : {}),
+      ...(stockText !== undefined ? { stockText } : {}),
     },
   };
 }

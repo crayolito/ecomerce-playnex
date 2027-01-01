@@ -14,17 +14,24 @@ import { loadStockUnits, type ImportResultDTO } from "./import-stock";
 /** Enough to fix a pasted batch without returning thousands of rows. */
 const MAX_REPORTED_ROWS = 50;
 
-/** Unlike a later import, creation is all or nothing: row and reason travel, the content never does. */
+/** Creation is all or nothing and an immediate variant is one unit: exactly one credential. */
 function assertEveryUnitStored(result: ImportResultDTO): void {
-  if (result.rejected === 0) return;
-  throw new AdminValidationError(
-    {
-      "initialVariant.stockText": result.errors
-        .slice(0, MAX_REPORTED_ROWS)
-        .map((error) => `${error.row}:${error.reason}`),
-    },
-    STOCK_IMPORT_INVALID,
-  );
+  if (result.rejected > 0) {
+    throw new AdminValidationError(
+      {
+        "initialVariant.stockText": result.errors
+          .slice(0, MAX_REPORTED_ROWS)
+          .map((error) => `${error.row}:${error.reason}`),
+      },
+      STOCK_IMPORT_INVALID,
+    );
+  }
+  if (result.valid !== 1) {
+    throw new AdminValidationError(
+      { "initialVariant.stockText": ["expected exactly one credential"] },
+      STOCK_IMPORT_INVALID,
+    );
+  }
 }
 
 /**

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { StatCard } from "@/features/account/components/stat-card";
-import { amountToCents, formatCents } from "@/lib/currency/money";
+import { amountToCents, formatCents, formatStoreMoney } from "@/lib/currency/money";
 import { isStoreCurrency } from "@/lib/currency/store-currency";
 import type { DashboardDTO } from "../application/get-dashboard-metrics";
 import {
@@ -27,7 +27,7 @@ const WINDOW_DAYS = [7, 30, 90] as const;
 
 /** Moneda explícita junto al importe; nunca suma ni convierte monedas. */
 function formatAmount(amount: string, currency: string): string {
-  return isStoreCurrency(currency) ? formatCents(amountToCents(amount), currency) : `${currency} ${amount}`;
+  return isStoreCurrency(currency) ? formatStoreMoney(amount, currency) : `${currency} ${amount}`;
 }
 
 function CardShell({ label, icon, children, footer, testId }: { label: string; icon: ReactNode; children: ReactNode; footer?: ReactNode; testId: string }) {

@@ -28,6 +28,8 @@ export type EnabledPaymentMethodRow = {
 type Queryable = Pick<Pool, "query">;
 
 const KNOWN_CODES = new Set(["binance_pay", "qr_bob", "wallet"]);
+/** `qr_bob` está oculto para el comprador (home/footer/carrito/checkout); solo admin lo ve. */
+const BUYER_HIDDEN_CODES = new Set(["qr_bob"]);
 
 const CHECKOUT_DESCRIPTIONS: Record<string, string> = {
   binance_pay: "Pagar con saldo de Binance.",
@@ -93,7 +95,12 @@ export function toCheckoutPaymentMethods(
 ): CheckoutPaymentMethod[] {
   const allowed = new Set<string>(methodsOfCurrency(CHECKOUT_ORDER_CURRENCY));
   return rows
-    .filter((row) => KNOWN_CODES.has(row.code) && allowed.has(row.code))
+    .filter(
+      (row) =>
+        KNOWN_CODES.has(row.code) &&
+        !BUYER_HIDDEN_CODES.has(row.code) &&
+        allowed.has(row.code),
+    )
     .map((row) => {
       const code = row.code as "binance_pay" | "qr_bob" | "wallet";
       return {
@@ -112,7 +119,7 @@ export function toHomePaymentMethodItems(
   rows: readonly EnabledPaymentMethodRow[],
 ): PaymentMethodItem[] {
   return rows
-    .filter((row) => KNOWN_CODES.has(row.code))
+    .filter((row) => KNOWN_CODES.has(row.code) && !BUYER_HIDDEN_CODES.has(row.code))
     .map((row) => ({
       id: row.code,
       name: row.displayName,

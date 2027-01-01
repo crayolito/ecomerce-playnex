@@ -1,5 +1,6 @@
 import type { ItemStatus, ManualFulfillmentType } from "../domain/types";
 import type { Queryable } from "./db";
+import { mapBuyerInputFields } from "../domain/buyer-input-fields";
 import {
   isRetryableFailureReason,
 } from "../domain/retry-policy";
@@ -64,19 +65,6 @@ type RawRow = {
   created_at: Date;
 };
 
-function mapBuyerInputFields(
-  input: Record<string, unknown> | null,
-): Array<{ label: string; value: string }> {
-  const fields: Array<{ label: string; value: string }> = [];
-  for (const [label, rawValue] of Object.entries(input ?? {})) {
-    if (fields.length >= 20) break;
-    if (typeof rawValue !== "string") continue;
-    const safeLabel = label.trim().slice(0, 40);
-    const value = rawValue.trim().slice(0, 2000);
-    if (safeLabel && value) fields.push({ label: safeLabel, value });
-  }
-  return fields;
-}
 
 /**
  * Cola operativa: ítems `awaiting_manual` y `failed` de pedidos vivos.
@@ -101,6 +89,7 @@ export async function listAdminDeliveryItemsByOrderIds(
     manual_fulfillment_type: ManualFulfillmentType | null;
     fulfillment_status: "awaiting_manual" | "failed" | "cancelled";
     input_data: Record<string, unknown>;
+    input_schema: unknown;
     quantity: number;
     failure_reason: string | null;
     order_status: string;
@@ -108,7 +97,7 @@ export async function listAdminDeliveryItemsByOrderIds(
     refund_status: string | null;
   }>(
     `SELECT oi.id, oi.order_id, oi.product_title, oi.fulfillment_type,
-            p.manual_fulfillment_type, oi.fulfillment_status, oi.quantity,
+            p.manual_fulfillment_type, p.input_schema, oi.fulfillment_status, oi.quantity,
             oi.input_data,
             oi.failure_reason,
             o.status AS order_status,
@@ -164,7 +153,7 @@ export async function listAdminDeliveryItemsByOrderIds(
       manualFulfillmentType: row.manual_fulfillment_type,
       buyerInputFields:
         row.manual_fulfillment_type === "manual_topup"
-          ? mapBuyerInputFields(row.input_data)
+          ? mapBuyerInputFields(row.input_data, row.input_schema)
           : [],
       quantity: row.quantity,
       canRetry: failed && isRetryableFailureReason(row.failure_reason),

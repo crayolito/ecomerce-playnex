@@ -155,11 +155,12 @@ test("pending⇒confirmed: pago, pedido, 1 job y audits de Pagos+Admin", { skip:
     assert.equal(pay.rows[0].same_amount, true, "monto recibido = amount_expected de la DB");
     assert.doesNotMatch(JSON.stringify(pay.rows[0].raw_confirmation), /qr_payload/i);
 
-    const order = await client.query<{ status: string }>(
-      `SELECT status FROM orders WHERE id = $1`,
+    const order = await client.query<{ status: string; paid_at: Date | string | null }>(
+      `SELECT status, paid_at FROM orders WHERE id = $1`,
       [orderId],
     );
     assert.equal(order.rows[0].status, "paid");
+    assert.notEqual(order.rows[0].paid_at, null, "paid_at se setea al confirmar");
     const jobs = await client.query(`SELECT 1 FROM jobs WHERE dedup_key = $1`, [
       `order.paid:${orderId}`,
     ]);
@@ -211,9 +212,24 @@ test("doble confirmación ⇒ alreadyConfirmed:true y 1 solo job", { skip: !avai
     const { orderId, paymentId } = await seedPayment(client);
 
     assert.ok((await confirm(deps, paymentId)).ok);
+    const firstOrder = await client.query<{ paid_at: Date | string | null }>(
+      `SELECT paid_at FROM orders WHERE id = $1`,
+      [orderId],
+    );
+    assert.notEqual(firstOrder.rows[0].paid_at, null);
     const second = await confirm(deps, paymentId);
     assert.ok(second.ok);
     assert.equal(second.data.alreadyConfirmed, true);
+    const secondOrder = await client.query<{ paid_at: Date | string | null }>(
+      `SELECT paid_at FROM orders WHERE id = $1`,
+      [orderId],
+    );
+    assert.notEqual(secondOrder.rows[0].paid_at, null);
+    assert.deepEqual(
+      secondOrder.rows[0].paid_at,
+      firstOrder.rows[0].paid_at,
+      "re-confirmar no cambia paid_at",
+    );
 
     const jobs = await client.query(`SELECT 1 FROM jobs WHERE dedup_key = $1`, [
       `order.paid:${orderId}`,

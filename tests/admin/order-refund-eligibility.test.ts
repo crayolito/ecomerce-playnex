@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { test } from "node:test";
 import {
   canRefundItemFromModal,
@@ -6,6 +8,8 @@ import {
   canRefundWholeOrderFromModal,
   isItemEligibleForWalletRefund,
 } from "../../src/features/admin/lib/order-refund-eligibility.ts";
+import type { RefundQueueRowDTO } from "../../src/features/admin/application/list-refund-queue.ts";
+import { loadComponent, renderToHtml, React } from "../home-editable/render-helper.mjs";
 
 const baseOrder = {
   buyerType: "customer",
@@ -124,6 +128,100 @@ test("S1: botón por producto — no duplica acción operativa ni reembolsa done
     }),
     false,
   );
+});
+
+test("S2: modales de reembolso usan «comprador» y nunca «cliente»", () => {
+  const files = [
+    "src/features/admin/components/admin-refund-decision-modal.tsx",
+    "src/features/admin/components/admin-order-refund-modal.tsx",
+  ];
+  for (const file of files) {
+    const source = readFileSync(resolve(process.cwd(), file), "utf8");
+    assert.doesNotMatch(source, /\bcliente(s)?\b/i, `${file} conserva «cliente»`);
+    assert.match(source, /comprador/i, `${file} no usa «comprador»`);
+  }
+
+  const { AdminRefundDecisionModal, AdminRefundFailedItemModal, REFUND_DECISION_COPY } =
+    loadComponent("src/features/admin/components/admin-refund-decision-modal.tsx");
+  const { AdminOrderRefundModal } = loadComponent(
+    "src/features/admin/components/admin-order-refund-modal.tsx",
+  );
+
+  const row: RefundQueueRowDTO = {
+    refundId: "r1",
+    orderId: "o1",
+    orderCode: "ORD-1",
+    clientLabel: "Comprador",
+    clientEmail: null,
+    guestWhatsapp: null,
+    amountBob: "69.60",
+    amountUsd: "10.00",
+    destination: "wallet",
+    requestedAt: "2027-01-01T00:00:00.000Z",
+    itemTitle: "Recarga",
+    itemStatus: "failed",
+    itemDelivered: false,
+    clientRegistered: true,
+  };
+  for (const kind of ["wallet", "coordinate", "done", "reject"] as const) {
+    const description: string = REFUND_DECISION_COPY[kind].description(row);
+    assert.match(description, /comprador/);
+    assert.doesNotMatch(description, /\bcliente(s)?\b/i);
+  }
+
+  const walletModal = renderToHtml(
+    React.createElement(AdminRefundDecisionModal, {
+      open: true,
+      kind: "wallet",
+      row,
+      pending: false,
+      error: null,
+      onClose: () => {},
+      onConfirm: () => {},
+    }),
+  );
+  assert.match(walletModal, /comprador registrado/);
+  assert.doesNotMatch(walletModal, /\bcliente(s)?\b/i);
+
+  const failedModal = renderToHtml(
+    React.createElement(AdminRefundFailedItemModal, {
+      open: true,
+      orderItemId: "item-1",
+      orderCode: "ORD-1",
+      productTitle: "Recarga",
+      onClose: () => {},
+      onRefunded: () => {},
+    }),
+  );
+  assert.match(failedModal, /billetera del comprador/);
+  assert.doesNotMatch(failedModal, /\bcliente(s)?\b/i);
+
+  const orderModal = renderToHtml(
+    React.createElement(AdminOrderRefundModal, {
+      open: true,
+      orderId: "o1",
+      orderCode: "ORD-1",
+      onClose: () => {},
+      onRefunded: () => {},
+    }),
+  );
+  assert.match(orderModal, /billetera del comprador/);
+  assert.doesNotMatch(orderModal, /\bcliente(s)?\b/i);
+
+  const itemModal = renderToHtml(
+    React.createElement(AdminOrderRefundModal, {
+      open: true,
+      orderId: "o1",
+      orderCode: "ORD-1",
+      orderItemId: "item-1",
+      productTitle: "Recarga",
+      onClose: () => {},
+      onRefunded: () => {},
+    }),
+  );
+  assert.match(itemModal, /billetera del comprador/);
+  assert.equal(itemModal.includes("no se puede deshacer"), true);
+  assert.doesNotMatch(itemModal, /\bcliente(s)?\b/i);
 });
 
 test("S1: pedido total — exige todos los ítems no reembolsados elegibles y sin reembolso activo", () => {

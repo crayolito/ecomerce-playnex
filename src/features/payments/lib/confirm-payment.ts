@@ -233,7 +233,7 @@ export async function confirmPayment(
 
   const updatedOrder = await db.query<{ id: string }>(
     `UPDATE orders
-     SET status = 'paid', updated_at = $2::timestamptz
+     SET status = 'paid', paid_at = $2::timestamptz, updated_at = $2::timestamptz
      WHERE id = $1 AND status = 'pending_payment'
      RETURNING id`,
     [order.id, now],

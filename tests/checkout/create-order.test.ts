@@ -20,6 +20,8 @@ import {
   INPUT_DATA_INVALID,
   INSUFFICIENT_STOCK,
   START_PAYMENT_FAILED,
+  VALIDATION_FAILED,
+  VARIANT_UNAVAILABLE,
   WALLET_NOT_FOR_GUEST,
 } from "../../src/lib/errors/codes.ts";
 import {
@@ -512,7 +514,7 @@ test("account_pool/code_pool: products.input_schema=[] no pide campos aunque la 
             deps,
           ),
         (error: unknown) =>
-          error instanceof BusinessError && error.code === INSUFFICIENT_STOCK,
+          error instanceof BusinessError && error.code === VARIANT_UNAVAILABLE,
       );
     }
   });
@@ -939,7 +941,7 @@ test("stock insuficiente + concurrencia SKIP LOCKED: una gana", async (t) => {
   }
 });
 
-test("manual_chat con stock_quantity (code_pool/account_pool): descuenta, insuficiente revierte y expire restaura", async (t) => {
+test("manual_chat con stock_quantity (code_pool/account_pool): descuenta, agotado devuelve VARIANT_UNAVAILABLE y expire restaura", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -993,7 +995,7 @@ test("manual_chat con stock_quantity (code_pool/account_pool): descuenta, insufi
           deps,
         ),
       (error: unknown) =>
-        error instanceof BusinessError && error.code === INSUFFICIENT_STOCK,
+        error instanceof BusinessError && error.code === VARIANT_UNAVAILABLE,
     );
     const noOrder = await c.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM orders WHERE guest_email = $1`,
@@ -1025,7 +1027,7 @@ test("manual_chat con stock_quantity (code_pool/account_pool): descuenta, insufi
   });
 });
 
-test("manual_chat con stock_quantity (account_pool): concurrencia real ⇒ una gana, una INSUFFICIENT_STOCK", async (t) => {
+test("manual_chat con stock_quantity (account_pool): concurrencia real ⇒ una gana, una VARIANT_UNAVAILABLE", async (t) => {
   if (!isHappyPathAvailable()) {
     t.skip("playnex_test no disponible");
     return;
@@ -1092,7 +1094,7 @@ test("manual_chat con stock_quantity (account_pool): concurrencia real ⇒ una g
     assert.equal(losses.length, 1);
     const err = (losses[0] as PromiseRejectedResult).reason;
     assert.ok(err instanceof BusinessError);
-    assert.equal(err.code, INSUFFICIENT_STOCK);
+    assert.equal(err.code, VARIANT_UNAVAILABLE);
     for (const w of wins) {
       if (w.status === "fulfilled") orderIds.push(w.value.orderId);
     }
@@ -1219,7 +1221,9 @@ test("S8: pedido mixto reserva la unidad inmediata, no descuenta el manual ilimi
           ],
           `dm-fail-${randomUUID()}`,
         ),
-      (error: unknown) => error instanceof BusinessError && error.code === INSUFFICIENT_STOCK,
+      // La variante inmediata es de stock unitario: cantidad 2 se rechaza en validación
+      // antes de reservar, y el descuento manual previo debe revertirse igual.
+      (error: unknown) => error instanceof BusinessError && error.code === VALIDATION_FAILED,
     );
     const untouched = await c.query<{ stock_quantity: number }>(
       `SELECT stock_quantity FROM product_variants WHERE id = $1`,
@@ -1288,7 +1292,7 @@ test("S10: concurrencia real por la última unidad de un producto inmediato ⇒ 
     for (const result of settled) {
       if (result.status === "rejected") {
         assert.ok(result.reason instanceof BusinessError);
-        assert.equal(result.reason.code, INSUFFICIENT_STOCK);
+        assert.equal(result.reason.code, VARIANT_UNAVAILABLE);
       }
     }
     const reserved = await pool.query<{ status: string; items: number }>(

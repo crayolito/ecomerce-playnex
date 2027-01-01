@@ -19,7 +19,7 @@ type AdminOrderRefundModalProps = {
 
 /**
  * Confirmación de «Reembolsar producto» / «Reembolsar pedido total» a la
- * billetera de un cliente registrado desde el detalle del pedido. El monto lo
+ * billetera de un comprador registrado desde el detalle del pedido. El monto lo
  * calcula el servidor (prorrateo de Pagos); acá solo se advierte que es
  * irreversible.
  */
@@ -68,8 +68,8 @@ export function AdminOrderRefundModal({
   const isWholeOrder = !orderItemId;
   const title = isWholeOrder ? "Reembolsar pedido total" : "Reembolsar producto";
   const description = isWholeOrder
-    ? "Se acreditará a la billetera del cliente el monto pagado por todos los ítems aún no reembolsados del pedido. Esta acción no se puede deshacer."
-    : `Se acreditará a la billetera del cliente el monto pagado por «${productTitle ?? "este producto"}». Esta acción no se puede deshacer.`;
+    ? "Se acreditará a la billetera del comprador el monto pagado por todos los ítems aún no reembolsados del pedido. Esta acción no se puede deshacer."
+    : `Se acreditará a la billetera del comprador el monto pagado por «${productTitle ?? "este producto"}». Esta acción no se puede deshacer.`;
 
   const handleConfirm = () => {
     if (pending) return;

@@ -31,9 +31,9 @@ import {
   DELIVERY_MODE_OPTIONS,
   buildInitialVariantPayload,
   createdProductTab,
-  emptyInitialStock,
+  emptySingleCredential,
   emptyVariantDraft,
-  initialStockText,
+  serializeSingleCredential,
   inputSchemaClientError,
   inputSchemaDraftFromFields,
   isSingleAutomaticManualType,
@@ -42,16 +42,16 @@ import {
   providerImageCoverLabel,
   stockRejectionLines,
   type DeliveryMode,
-  type InitialStockDraft,
   type InputFieldDraft,
   type InitialVariantPayload,
+  type SingleCredentialDraft,
   type VariantDraft,
 } from "../lib/admin-product-draft";
 import { ADMIN_CTA_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECONDARY_CTA_CLASS } from "../lib/admin-ui";
 import { AdminCategoryCombobox } from "./admin-category-combobox";
 import { ConfigAlert } from "./admin-config-cards";
 import { AdminDrawer } from "./admin-drawer";
-import { AdminAccountRowsField, AdminCodeLinesField } from "./admin-import-modal";
+import { AdminSingleCredentialField } from "./admin-import-modal";
 import { AdminPricingFields } from "./admin-pricing-fields";
 import { AdminProductVariants } from "./admin-product-variants";
 import { AdminUnsavedChangesGuard } from "./admin-unsaved-changes-guard";
@@ -79,8 +79,8 @@ type ProductDraft = {
   initialVariant: VariantDraft;
   /** Vacío hasta que el admin elige: la elección es irreversible. */
   deliveryMode: DeliveryMode | "";
-  /** Credenciales del alta inmediata: viven solo en memoria hasta guardar. */
-  initialStock: InitialStockDraft;
+  /** Credencial única del alta inmediata: vive solo en memoria hasta guardar. */
+  initialCredential: SingleCredentialDraft;
 };
 
 type FieldErrors = Record<string, string[]>;
@@ -100,7 +100,7 @@ const EMPTY_DRAFT: ProductDraft = {
   inputSchema: [],
   initialVariant: emptyVariantDraft(),
   deliveryMode: "",
-  initialStock: emptyInitialStock(),
+  initialCredential: emptySingleCredential(),
 };
 
 function escapeHtmlText(value: string): string {
@@ -145,7 +145,7 @@ function draftOf(row: ProductRowDTO): ProductDraft {
     inputSchema: inputSchemaDraftFromFields(row.inputSchema),
     initialVariant: emptyVariantDraft(),
     deliveryMode: "",
-    initialStock: emptyInitialStock(),
+    initialCredential: emptySingleCredential(),
   };
 }
 
@@ -279,6 +279,7 @@ export function AdminProductEditor({
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"product" | "variants">(initialTab);
+  const [createStep, setCreateStep] = useState<1 | 2>(1);
   const [pending, startTransition] = useTransition();
   const [variantsDirty, setVariantsDirty] = useState(false);
   const saveVariantsRef = useRef<(() => Promise<boolean>) | null>(null);
@@ -309,9 +310,17 @@ export function AdminProductEditor({
       : draft.manualFulfillmentType === "manual_topup";
   const showInitialVariant =
     currentRow === null && isSingleAutomaticManualType(draft.manualFulfillmentType);
+  const wizardStep2 = showInitialVariant && createStep === 2;
+  const initialStockDraft = {
+    accounts: [{
+      correo: draft.initialCredential.email,
+      contrasena: draft.initialCredential.password,
+    }],
+    codes: draft.initialCredential.code,
+  };
   const stockRejections = stockRejectionLines(
     draft.manualFulfillmentType || null,
-    draft.initialStock,
+    initialStockDraft,
     fieldErrors["initialVariant.stockText"] ?? [],
   );
   const singleVariantProduct = isSingleAutomaticManualType(currentRow?.manualFulfillmentType);
@@ -453,7 +462,7 @@ export function AdminProductEditor({
     if (isSingleAutomaticManualType(next.manualFulfillmentType)) {
       const stock =
         draft.deliveryMode === "own_stock"
-          ? initialStockText(next.manualFulfillmentType, draft.initialStock)
+          ? serializeSingleCredential(next.manualFulfillmentType, draft.initialCredential)
           : undefined;
       if (stock && !stock.ok) {
         setError(stock.message);
@@ -580,8 +589,30 @@ export function AdminProductEditor({
     return false;
   }, [dirty, guardOpen, requestLeave, closeEditor]);
 
+  const goToStep2 = () => {
+    setError(null);
+    setFieldErrors({});
+    if (draft.manualFulfillmentType === "") {
+      setError("Elegí el tipo de entrega manual.");
+      return;
+    }
+    if (showInitialVariant && draft.deliveryMode === "") {
+      setError("Elegí el modo de entrega: Manual o Inmediata.");
+      return;
+    }
+    if (draft.title.trim() === "" || draft.slug.trim() === "") {
+      setError("Completá título y slug antes de continuar.");
+      return;
+    }
+    setCreateStep(2);
+  };
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (currentRow === null && showInitialVariant && createStep === 1) {
+      goToStep2();
+      return;
+    }
     startTransition(async () => {
       const ok = await persistProductForm();
       if (!ok) return;
@@ -762,19 +793,23 @@ export function AdminProductEditor({
     mode === "page"
       ? !currentRow
         ? showInitialVariant
-          ? "Alta de producto · Entrega y precio de la variante única"
+          ? createStep === 1
+            ? "Paso 1 de 2 · Publicación y entrega"
+            : "Paso 2 de 2 · Variante y stock"
           : "Paso 1 de 2 · Datos del producto"
         : tab === "variants"
           ? singleVariantProduct
-            ? "Stock, precio y estado"
+            ? "Paso 2 de 2 · Stock, precio y estado"
             : "Paso 2 de 2 · Stock y variantes"
-          : null
+          : "Paso 1 de 2 · Datos del producto"
       : null;
   const primarySubmitLabel = pending
     ? "Guardando…"
     : mode === "page" && !currentRow
       ? showInitialVariant
-        ? "Guardar producto"
+        ? createStep === 1
+          ? "Continuar al paso 2"
+          : "Guardar producto"
         : "Guardar y continuar al paso 2"
       : "Guardar";
 
@@ -788,7 +823,25 @@ export function AdminProductEditor({
       >
         Cancelar
       </button>
-      {currentRow && tab === "variants" ? null : (
+      {wizardStep2 ? (
+        <button
+          type="button"
+          onClick={() => setCreateStep(1)}
+          className={ADMIN_SECONDARY_CTA_CLASS}
+          disabled={pending}
+        >
+          Volver al paso 1
+        </button>
+      ) : null}
+      {currentRow && tab === "variants" ? null : wizardStep2 ? (
+        <button type="submit" form={`${baseId}-product-form`} className={ADMIN_CTA_CLASS} disabled={pending}>
+          {primarySubmitLabel}
+        </button>
+      ) : !currentRow && showInitialVariant && createStep === 1 ? (
+        <button type="button" onClick={goToStep2} className={ADMIN_CTA_CLASS} disabled={pending}>
+          {primarySubmitLabel}
+        </button>
+      ) : (
         <button type="submit" form={`${baseId}-product-form`} className={ADMIN_CTA_CLASS} disabled={pending}>
           {primarySubmitLabel}
         </button>
@@ -843,6 +896,7 @@ export function AdminProductEditor({
       ) : (
         <form id={`${baseId}-product-form`} onSubmit={submit} className="space-y-4" aria-busy={pending}>
           {error ? <ConfigAlert tone="error">{error}</ConfigAlert> : null}
+          <div className={wizardStep2 ? "hidden" : "space-y-4"}>
 
           <section className={CARD_CLASS} aria-labelledby={`${baseId}-basic-title`}>
             <div className="space-y-0.5">
@@ -1262,42 +1316,7 @@ export function AdminProductEditor({
                   <span className="block text-xs text-danger">Tipo de entrega inválido.</span>
                 ) : null}
               </label>
-              <label className={FIELD_LABEL_CLASS}>
-                Estado
-                <select
-                  value={draft.status}
-                  onChange={(event) =>
-                    setDraft((prev) => ({ ...prev, status: event.target.value as "active" | "hidden" }))
-                  }
-                  disabled={pending}
-                  className={ADMIN_INPUT_CLASS}
-                >
-                  <option value="active">Activo</option>
-                  <option value="hidden">Oculto</option>
-                </select>
-                <span className="block text-xs font-normal normal-case leading-relaxed tracking-normal text-muted">
-                  Activo = visible; Oculto = borrador no visible en la tienda.
-                </span>
-              </label>
-            </div>
-          </section>
-
-          {showInitialVariant ? (
-            <section
-              className={CARD_CLASS}
-              aria-labelledby={`${baseId}-initial-variant-title`}
-              data-testid="admin-product-initial-variant"
-            >
-              <div className="space-y-0.5">
-                <h3 id={`${baseId}-initial-variant-title`} className="text-base font-semibold text-text">
-                  Variante única (precio y stock)
-                </h3>
-                <p className="text-xs leading-relaxed text-muted">
-                  Códigos y Cuentas usan una sola variante interna «Estándar». Después podés ajustar el precio en la
-                  pestaña Variantes.
-                </p>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
+              {showInitialVariant ? (
                 <label className={FIELD_LABEL_CLASS}>
                   <span>
                     Modo de entrega <span className="text-danger" aria-hidden="true">*</span>
@@ -1335,7 +1354,44 @@ export function AdminProductEditor({
                     <span className="block text-xs text-danger">Modo de entrega inválido.</span>
                   ) : null}
                 </label>
+              ) : null}
+              <label className={FIELD_LABEL_CLASS}>
+                Estado
+                <select
+                  value={draft.status}
+                  onChange={(event) =>
+                    setDraft((prev) => ({ ...prev, status: event.target.value as "active" | "hidden" }))
+                  }
+                  disabled={pending}
+                  className={ADMIN_INPUT_CLASS}
+                >
+                  <option value="active">Activo</option>
+                  <option value="hidden">Oculto</option>
+                </select>
+                <span className="block text-xs font-normal normal-case leading-relaxed tracking-normal text-muted">
+                  Activo = visible; Oculto = borrador no visible en la tienda.
+                </span>
+              </label>
+            </div>
+          </section>
+
+          </div>
+          {wizardStep2 ? (
+            <section
+              className={CARD_CLASS}
+              aria-labelledby={`${baseId}-initial-variant-title`}
+              data-testid="admin-product-initial-variant"
+            >
+              <div className="space-y-0.5">
+                <h3 id={`${baseId}-initial-variant-title`} className="text-base font-semibold text-text">
+                  Paso 2 · Variante y stock
+                </h3>
+                <p className="text-xs leading-relaxed text-muted">
+                  Códigos y Cuentas usan una variante interna «Estándar» al crear. En entrega manual es una sola con
+                  stock ilimitado; en inmediata cargá una credencial y queda disponible como 1 unidad de stock.
+                </p>
               </div>
+
               <AdminPricingFields
                 value={draft.initialVariant.pricing}
                 onChange={(pricing) =>
@@ -1348,26 +1404,15 @@ export function AdminProductEditor({
               {draft.deliveryMode === "own_stock" ? (
                 <div className="space-y-2.5 border-t border-surface pt-4" data-testid="admin-product-credentials">
                   <p className="text-xs leading-relaxed text-muted">
-                    Cargá al menos una. Es lo que recibe el comprador al pagar; cada una suma 1 de stock y después
-                    podés agregar más en Variantes.
+                    Cargá exactamente una credencial: esta variante es 1 unidad de stock. Después podés agregar o
+                    duplicar más en la pestaña Variantes.
                   </p>
-                  {draft.manualFulfillmentType === "account_pool" ? (
-                    <AdminAccountRowsField
-                      rows={draft.initialStock.accounts}
-                      onChange={(accounts) =>
-                        setDraft((prev) => ({ ...prev, initialStock: { ...prev.initialStock, accounts } }))
-                      }
-                      disabled={pending}
-                    />
-                  ) : (
-                    <AdminCodeLinesField
-                      value={draft.initialStock.codes}
-                      onChange={(codes) =>
-                        setDraft((prev) => ({ ...prev, initialStock: { ...prev.initialStock, codes } }))
-                      }
-                      disabled={pending}
-                    />
-                  )}
+                  <AdminSingleCredentialField
+                    manualType={draft.manualFulfillmentType === "" ? null : draft.manualFulfillmentType}
+                    value={draft.initialCredential}
+                    onChange={(initialCredential) => setDraft((prev) => ({ ...prev, initialCredential }))}
+                    disabled={pending}
+                  />
                   {stockRejections.length > 0 ? (
                     <ul role="alert" className="space-y-1 text-xs text-danger">
                       {stockRejections.map((line) => (
@@ -1379,7 +1424,7 @@ export function AdminProductEditor({
               ) : null}
             </section>
           ) : null}
-
+          <div className={wizardStep2 ? "hidden" : "space-y-4"}>
           <section className={CARD_CLASS} aria-labelledby={`${baseId}-description-title`}>
             <div className="space-y-0.5">
               <h3 id={`${baseId}-description-title`} className="text-base font-semibold text-text">
@@ -1500,6 +1545,7 @@ export function AdminProductEditor({
               ) : null}
             </section>
           ) : null}
+          </div>
         </form>
       )}
     </>
@@ -1521,7 +1567,7 @@ export function AdminProductEditor({
                     ? "Actualizá los datos del producto; el precio y stock de la variante única se editan en la pestaña Variantes."
                     : "Actualizá el contenido y las variantes del producto."
                   : showInitialVariant
-                    ? "Completá los datos, el modo de entrega y los precios de la variante única; se crean juntos al guardar."
+                    ? "Paso 1: datos, publicación y entrega. Paso 2: precio y, si es inmediata, su única credencial."
                     : "Completá los datos del producto; después vas a poder cargar sus variantes."}
               </p>
             </div>

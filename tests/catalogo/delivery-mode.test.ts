@@ -384,23 +384,82 @@ async function leftovers(c: PoolClient, slug: string) {
   return rows[0];
 }
 
-dbTest("S5 alta inmediata: las credenciales quedan cargadas, cifradas y fuera de auditoría y respuesta", () =>
+dbTest("S3/S5 alta inmediata: exactamente una credencial queda cargada, cifrada y fuera de auditoría y respuesta", () =>
   withAdmin(async (h) => {
     const cases = [
-      ["code_pool", "ALTA-1\n\nALTA-2\n", [{ Código: "ALTA-1" }, { Código: "ALTA-2" }]],
+      ["code_pool", "ALTA-1", [{ Código: "ALTA-1" }]],
       ["account_pool", 'Correo,Contraseña\nalta@test.local,"cl,ave"', [{ Correo: "alta@test.local", Contraseña: "cl,ave" }]],
     ] as const;
     for (const [type, stockText, expected] of cases) {
       const input = productInput(type, { fulfillmentType: "own_stock", pricing: PRICING, stockText });
       const created = okData(await h.commands.createProduct(input));
-      assert.equal(created.initial_stock_units, expected.length);
+      assert.equal(created.initial_stock_units, 1);
       const [variant] = okData(await h.commands.listVariants({ productId: String(created.id) }));
-      assert.deepEqual([variant.isEnabled, variant.availableUnits], [false, expected.length]);
+      assert.deepEqual([variant.isEnabled, variant.availableUnits], [false, 1]);
       assert.deepEqual(await payloads(h.c, variant.id), expected);
       const audit = await h.c.query(`SELECT "before", after FROM audit_log WHERE actor_user_id = $1`, [h.adminId]);
-      assert.equal(audit.rows.at(-1)?.after.stockUnits, expected.length);
+      assert.equal(audit.rows.at(-1)?.after.stockUnits, 1);
       assert.doesNotMatch(JSON.stringify([audit.rows, created, variant]), /ALTA-|alta@test|cl,ave|payload/);
     }
+  }),
+);
+
+dbTest("S3/S4 alta inmediata: cero o más de una credencial se rechaza sin guardar parcial ni filtrar contenido", () =>
+  withAdmin(async (h) => {
+    const rejected = [
+      ["code_pool", "EXTRA-1\nEXTRA-2"],
+      ["account_pool", "Correo,Contraseña\na@test.local,uno\nb@test.local,dos"],
+    ] as const;
+    for (const [type, stockText] of rejected) {
+      const input = productInput(type, { fulfillmentType: "own_stock", pricing: PRICING, stockText });
+      const before = await leftovers(h.c, input.slug);
+      const result = await h.commands.createProduct(input);
+      assert.equal(errorCode(result), STOCK_IMPORT_INVALID);
+      assert.ok(!result.ok);
+      assert.doesNotMatch(JSON.stringify(result), /EXTRA-|a@test|b@test|uno|dos/);
+      assert.deepEqual(await leftovers(h.c, input.slug), before);
+    }
+
+    const product = await createPool(h, "code_pool", "own_stock", "BASE-1");
+    const beforeVariant = await h.c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM product_variants WHERE product_id = $1 AND deleted_at IS NULL`,
+      [product.productId],
+    );
+    for (const extra of [
+      {},
+      { stockText: "NUEVO-1\nNUEVO-2" },
+      { stockText: "BASE-1" },
+    ]) {
+      const result = await h.commands.createVariant({
+        productId: product.productId,
+        name: "Otra",
+        pricing: PRICING,
+        fulfillmentType: "own_stock",
+        ...extra,
+      });
+      assert.equal(errorCode(result), STOCK_IMPORT_INVALID);
+      assert.ok(!result.ok);
+      assert.doesNotMatch(JSON.stringify(result), /NUEVO-|BASE-1/);
+    }
+    const afterVariant = await h.c.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM product_variants WHERE product_id = $1 AND deleted_at IS NULL`,
+      [product.productId],
+    );
+    assert.equal(afterVariant.rows[0].n, beforeVariant.rows[0].n, "sin variante parcial");
+
+    const added = okData(
+      await h.commands.createVariant({
+        productId: product.productId,
+        name: "Otra",
+        pricing: { baseUsd: "25" },
+        fulfillmentType: "own_stock",
+        stockText: "NUEVO-3",
+      }),
+    );
+    assert.equal(added.fulfillment_type, "own_stock");
+    const variants = okData(await h.commands.listVariants({ productId: product.productId }));
+    assert.deepEqual(variants.map((variant) => variant.availableUnits), [1, 1]);
+    assert.deepEqual(await payloads(h.c, String(added.id)), [{ Código: "NUEVO-3" }]);
   }),
 );
 

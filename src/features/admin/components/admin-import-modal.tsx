@@ -12,6 +12,7 @@ import {
   emptyAccountPoolRow,
   serializeAccountPoolRows,
   type AccountPoolRow,
+  type SingleCredentialDraft,
 } from "../lib/admin-product-draft";
 import {
   ADMIN_CTA_CLASS,
@@ -163,6 +164,84 @@ export function AdminAccountRowsField({
         Agregar cuenta
       </button>
     </section>
+  );
+}
+
+/** Exactly one credential for an immediate unit variant (`account_pool` or `code_pool`). */
+export function AdminSingleCredentialField({
+  manualType,
+  value,
+  onChange,
+  disabled,
+}: {
+  manualType: ProductRowDTO["manualFulfillmentType"];
+  value: SingleCredentialDraft;
+  onChange: (next: SingleCredentialDraft) => void;
+  disabled: boolean;
+}) {
+  if (manualType === "account_pool") {
+    return (
+      <section className="space-y-2.5" aria-label="Credencial de la cuenta" data-testid="admin-single-credential">
+        <span className="text-xs font-medium uppercase tracking-wide text-muted">
+          Credencial <span className="text-danger" aria-hidden="true">*</span>
+        </span>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+            Correo
+            <input
+              value={value.email}
+              onChange={(event) => onChange({ ...value, email: event.target.value })}
+              autoComplete="off"
+              spellCheck={false}
+              disabled={disabled}
+              required
+              aria-required="true"
+              className={ADMIN_INPUT_CLASS}
+              data-testid="admin-credential-email"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
+            Contraseña
+            <input
+              value={value.password}
+              onChange={(event) => onChange({ ...value, password: event.target.value })}
+              autoComplete="off"
+              spellCheck={false}
+              disabled={disabled}
+              required
+              aria-required="true"
+              className={ADMIN_INPUT_CLASS}
+              data-testid="admin-credential-password"
+            />
+          </label>
+        </div>
+        <p className="text-xs leading-relaxed text-muted">
+          Una sola cuenta por variante. Se cifra y no se muestra después de guardar.
+        </p>
+      </section>
+    );
+  }
+  return (
+    <label className="block space-y-1.5" data-testid="admin-single-credential">
+      <span className="text-xs font-medium uppercase tracking-wide text-muted">
+        Código <span className="text-danger" aria-hidden="true">*</span>
+      </span>
+      <input
+        value={value.code}
+        onChange={(event) => onChange({ ...value, code: event.target.value })}
+        autoComplete="off"
+        spellCheck={false}
+        disabled={disabled}
+        required
+        aria-required="true"
+        placeholder="Un solo código"
+        className={`${ADMIN_INPUT_CLASS} font-mono text-xs`}
+        data-testid="admin-credential-code"
+      />
+      <span className="block text-xs normal-case leading-relaxed tracking-normal text-muted">
+        Un solo código por variante, sin comas, punto y coma ni tabulador. Se cifra y no se muestra después de guardar.
+      </span>
+    </label>
   );
 }
 
