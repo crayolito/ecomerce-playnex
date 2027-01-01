@@ -98,3 +98,13 @@ test("DTO expone versión optimista para expectedVersion", () => {
   assert.match(DTO, /version: number/);
   assert.match(DTO, /version: row\?\.version \?\? 0/);
 });
+
+test("QR publicado visible inline y credenciales Binance solo en .env en fixed_qr", () => {
+  assert.match(VIEW, /data-testid="admin-payment-qr-published"/);
+  assert.match(VIEW, /paymentQrPreviewUrl\("binance_pay", publishedVersion\)/);
+  assert.match(VIEW, /se configuran solo en el entorno del servidor \(\.env\)/);
+  assert.match(VIEW, /binanceSapiConfigured/);
+  assert.match(VIEW, /method\.methodCode === "binance_pay" && method\.mode === "fixed_qr"/);
+  assert.match(DTO, /binanceSapiConfigured: boolean/);
+  assert.match(DTO, /isBinanceSapiConfigured\(env\)/);
+});

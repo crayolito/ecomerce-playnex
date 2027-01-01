@@ -462,19 +462,35 @@ export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: Ad
               </p>
             ) : null}
 
-            {method.source === "environment" ? (
+            {method.mode !== "fixed_qr" && method.source === "environment" ? (
               <p className="mt-3 rounded-lg border border-surface bg-bg px-3 py-2 text-sm text-text">
                 Usa variables de entorno legadas ({method.methodCode === "binance_pay" ? "BINANCE_PAY_*" : "entorno"}).
                 Guardar una credencial en la base la reemplaza para ese campo.
               </p>
             ) : null}
-            {method.source === "unavailable" ? (
+            {method.mode !== "fixed_qr" && method.source === "unavailable" ? (
               <p role="alert" className="mt-3 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2.5 text-sm leading-relaxed text-danger">
                 No se pudieron descifrar las credenciales guardadas (fail-closed); no se muestran secretos ni se permite guardar.
               </p>
             ) : null}
 
-            {method.fields.length === 0 ? (
+            {method.methodCode === "binance_pay" && method.mode === "fixed_qr" ? (
+              <div
+                data-testid="admin-payment-credentials-env"
+                className="mt-4 space-y-1 rounded-lg border border-surface bg-bg px-3 py-2 text-sm text-text"
+              >
+                <p>
+                  Las credenciales de Binance se configuran solo en el entorno del servidor (.env) por el desarrollador; no se cargan desde el admin.
+                </p>
+                <p className="text-xs text-muted">
+                  API SAPI de Binance (verificación automática de pagos):{" "}
+                  {config.binanceSapiConfigured
+                    ? "configurada en el entorno"
+                    : "sin configurar en el entorno"}
+                  .
+                </p>
+              </div>
+            ) : method.fields.length === 0 ? (
               <p className="mt-4 text-sm text-muted">
                 {method.pendingDocumentation
                   ? "No hay campos de credenciales habilitados para este método."
@@ -569,6 +585,30 @@ export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: Ad
             Subí un QR nuevo (JPG o PNG, hasta 5 MB) para crear un borrador. Publicar o restaurar verifica los bytes en el servidor.
           </p>
         </div>
+
+        {publishedVersion > 0 ? (
+          <div
+            data-testid="admin-payment-qr-published"
+            className="flex flex-wrap items-center gap-4 rounded-lg border border-surface bg-bg p-3"
+          >
+            {/* Preview admin-only: la URL pasa por la ruta protegida no-store/noindex. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={paymentQrPreviewUrl("binance_pay", publishedVersion)}
+              width={192}
+              height={192}
+              alt={`QR publicado vigente de Binance Pay (versión ${publishedVersion})`}
+              decoding="async"
+              className="h-48 w-48 rounded-lg border border-surface bg-bg object-contain"
+            />
+            <div className="space-y-1 text-sm">
+              <p className="font-medium text-text">QR publicado vigente · v{publishedVersion}</p>
+              <p className="text-xs text-muted">
+                Esta es la imagen que ve el comprador en el checkout. Se sirve por la ruta admin protegida.
+              </p>
+            </div>
+          </div>
+        ) : null}
 
         <ImageField
           id={`${qrUploadId}-qr-image`}
