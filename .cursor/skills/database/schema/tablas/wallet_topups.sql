@@ -1,6 +1,6 @@
 -- tabla: wallet_topups
 
--- generado de db/schema.sql (última migración 0060) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0061) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.wallet_topups (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -43,6 +43,8 @@ ALTER TABLE ONLY public.wallet_topups
     ADD CONSTRAINT wallet_topups_token_hash_key UNIQUE (token_hash);
 
 CREATE INDEX ix_wallet_topups_binance_match ON public.wallet_topups USING btree (amount_usdt_expected) WHERE (status = ANY (ARRAY['created'::text, 'pending'::text, 'expired'::text]));
+
+CREATE INDEX ix_wallet_topups_review_queue ON public.wallet_topups USING btree (created_at, id) WHERE (status = 'review'::text);
 
 CREATE INDEX ix_wallet_topups_user_created ON public.wallet_topups USING btree (user_id, created_at DESC);
 

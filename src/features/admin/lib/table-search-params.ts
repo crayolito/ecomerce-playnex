@@ -22,23 +22,34 @@ function parsePositiveInt(raw: string | null, fallback: number): number {
   return n;
 }
 
+/** Clave con prefijo opcional para tablas que comparten página (`rt.page`). */
+function prefixedKey(prefix: string, key: string): string {
+  return prefix ? `${prefix}.${key}` : key;
+}
+
+function facetPrefixOf(prefix: string): string {
+  return prefixedKey(prefix, FACET_PREFIX);
+}
+
 /**
  * Lee el estado de tabla desde URLSearchParams.
- * Claves: q, page, sort, dir, f.<col>, cols (csv).
+ * Claves: q, page, sort, dir, f.<col>, cols (csv); con prefijo `rt.` si se indica.
  */
 export function parseTableSearchParams(
   params: URLSearchParams,
+  prefix = "",
 ): TableUrlState {
-  const q = params.get("q") ?? "";
-  const page = parsePositiveInt(params.get("page"), 1);
-  const sort = params.get("sort");
-  const dirRaw = params.get("dir");
+  const q = params.get(prefixedKey(prefix, "q")) ?? "";
+  const page = parsePositiveInt(params.get(prefixedKey(prefix, "page")), 1);
+  const sort = params.get(prefixedKey(prefix, "sort"));
+  const dirRaw = params.get(prefixedKey(prefix, "dir"));
   const dir: TableSortDir = dirRaw === "desc" ? "desc" : "asc";
 
+  const facetPrefix = facetPrefixOf(prefix);
   const facets: Record<string, string[]> = {};
   for (const [key, value] of params.entries()) {
-    if (!key.startsWith(FACET_PREFIX) || value === "") continue;
-    const col = key.slice(FACET_PREFIX.length);
+    if (!key.startsWith(facetPrefix) || value === "") continue;
+    const col = key.slice(facetPrefix.length);
     if (!col) continue;
     const values = value
       .split(",")
@@ -49,7 +60,7 @@ export function parseTableSearchParams(
     }
   }
 
-  const colsRaw = params.get("cols");
+  const colsRaw = params.get(prefixedKey(prefix, "cols"));
   const cols =
     colsRaw == null || colsRaw === ""
       ? null
@@ -70,45 +81,47 @@ export function parseTableSearchParams(
 
 /**
  * Serializa el estado a URLSearchParams (solo claves con valor).
- * No muta params ajenos que no sean de tabla.
+ * No muta params ajenos al prefijo indicado.
  */
 export function serializeTableSearchParams(
   state: TableUrlState,
   base?: URLSearchParams,
+  prefix = "",
 ): URLSearchParams {
   const next = new URLSearchParams(base?.toString() ?? "");
 
   const tableKeys = ["q", "page", "sort", "dir", "cols"];
   for (const key of tableKeys) {
-    next.delete(key);
+    next.delete(prefixedKey(prefix, key));
   }
+  const facetPrefix = facetPrefixOf(prefix);
   for (const key of [...next.keys()]) {
-    if (key.startsWith(FACET_PREFIX)) {
+    if (key.startsWith(facetPrefix)) {
       next.delete(key);
     }
   }
 
   if (state.q.trim()) {
-    next.set("q", state.q.trim());
+    next.set(prefixedKey(prefix, "q"), state.q.trim());
   }
   if (state.page > 1) {
-    next.set("page", String(state.page));
+    next.set(prefixedKey(prefix, "page"), String(state.page));
   }
   if (state.sort) {
-    next.set("sort", state.sort);
+    next.set(prefixedKey(prefix, "sort"), state.sort);
     if (state.dir === "desc") {
-      next.set("dir", "desc");
+      next.set(prefixedKey(prefix, "dir"), "desc");
     }
   }
   for (const [col, values] of Object.entries(state.facets)) {
     if (values.length === 0) continue;
     next.set(
-      `${FACET_PREFIX}${col}`,
+      `${facetPrefix}${col}`,
       values.map((v) => encodeURIComponent(v)).join(","),
     );
   }
   if (state.cols != null && state.cols.length > 0) {
-    next.set("cols", state.cols.join(","));
+    next.set(prefixedKey(prefix, "cols"), state.cols.join(","));
   }
 
   return next;

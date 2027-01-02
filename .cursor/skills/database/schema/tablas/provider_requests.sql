@@ -1,6 +1,6 @@
 -- tabla: provider_requests
 
--- generado de db/schema.sql (última migración 0060) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0061) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.provider_requests (
     id bigint NOT NULL,
@@ -17,6 +17,8 @@ CREATE TABLE public.provider_requests (
 
 ALTER TABLE ONLY public.provider_requests
     ADD CONSTRAINT provider_requests_pkey PRIMARY KEY (id);
+
+CREATE INDEX ix_provider_requests_provider_time ON public.provider_requests USING btree (provider, created_at DESC);
 
 CREATE INDEX ix_provider_requests_time ON public.provider_requests USING btree (created_at);
 

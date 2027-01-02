@@ -1,6 +1,6 @@
 -- tabla: jobs
 
--- generado de db/schema.sql (última migración 0060) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0061) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.jobs (
     id bigint NOT NULL,
@@ -22,6 +22,8 @@ CREATE TABLE public.jobs (
 
 ALTER TABLE ONLY public.jobs
     ADD CONSTRAINT jobs_pkey PRIMARY KEY (id);
+
+CREATE INDEX ix_jobs_dedup_key ON public.jobs USING btree (dedup_key) WHERE (dedup_key IS NOT NULL);
 
 CREATE INDEX ix_jobs_ready ON public.jobs USING btree (queue, run_at) WHERE (status = 'pending'::text);
 

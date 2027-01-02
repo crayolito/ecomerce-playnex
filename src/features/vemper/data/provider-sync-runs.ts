@@ -108,6 +108,24 @@ export async function listRecentSyncRuns(
   return result.rows.map(toRun);
 }
 
+/** Corridas fallidas del proveedor para su pestaña de fallos (sin mezclar otros). */
+export async function listFailedSyncRuns(
+  db: Queryable,
+  provider: string,
+  limit = 20,
+): Promise<ProviderSyncRun[]> {
+  const result = await db.query<Row>(
+    `SELECT id, provider, status, "trigger", requested_by, items_seen, items_changed,
+            balance, error, started_at, finished_at
+     FROM provider_sync_runs
+     WHERE provider = $1 AND status = 'failed'
+     ORDER BY started_at DESC
+     LIMIT $2`,
+    [provider, Math.min(50, Math.max(1, limit))],
+  );
+  return result.rows.map(toRun);
+}
+
 /** `started_at` de la última corrida `ok`; `null` = el proveedor nunca sincronizó bien. */
 export async function lastOkSyncAt(db: Queryable, provider: string): Promise<Date | null> {
   const result = await db.query<{ started_at: string | null }>(

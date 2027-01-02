@@ -1,6 +1,6 @@
 -- tabla: webhook_events
 
--- generado de db/schema.sql (última migración 0060) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0061) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.webhook_events (
     id bigint NOT NULL,
@@ -24,6 +24,8 @@ ALTER TABLE ONLY public.webhook_events
     ADD CONSTRAINT webhook_events_source_event_id_key UNIQUE (source, event_id);
 
 CREATE INDEX ix_webhook_events_pending ON public.webhook_events USING btree (received_at) WHERE (processed_at IS NULL);
+
+CREATE INDEX ix_webhook_events_purgeable ON public.webhook_events USING btree (received_at) WHERE ((processed_at IS NOT NULL) OR (processing_error IS NOT NULL));
 
 CREATE INDEX ix_webhook_events_source_pending ON public.webhook_events USING btree (source, received_at) WHERE (processed_at IS NULL);
 

@@ -14,8 +14,10 @@ import type { ProviderDetailView as View } from "../application/admin-provider-d
 import { forceProviderSyncAction } from "../actions/force-provider-sync";
 import { ResultMessage } from "./admin-provider-card";
 import { ProviderCatalogPanel } from "./provider-catalog-panel";
+import { ProviderFailuresPanel } from "./provider-failures-panel";
 import { ProviderHistoryPanel } from "./provider-history-panel";
 import { ProviderLinkPanel } from "./provider-link-panel";
+import { ProviderPurchasesPanel } from "./provider-purchases-panel";
 import { ProviderSummaryPanel } from "./provider-summary-panel";
 import { isSyncStale } from "../lib/provider-stale";
 import { actionErrorMessage, type ResultState } from "./provider-detail-copy";
@@ -23,13 +25,15 @@ import { actionErrorMessage, type ResultState } from "./provider-detail-copy";
 const TABS: Array<{ id: View["filters"]["tab"]; label: string }> = [
   { id: "resumen", label: "Resumen" },
   { id: "catalogo", label: "Catálogo" },
+  { id: "pedidos", label: "Productos comprados" },
+  { id: "fallos", label: "Fallos" },
   { id: "vinculacion", label: "Vinculación" },
   { id: "historial", label: "Historial" },
 ];
 
 /**
  * `/admin/proveedores/[provider]` (AC-PAN-1..4). El RSC entrega la lectura
- * (authz + 8 queries fijas); esta vista solo compone y dispara acciones.
+ * (authz + queries fijas); esta vista solo compone y dispara acciones.
  */
 export function ProviderDetailView({ view }: { view: View }) {
   const router = useRouter();
@@ -137,6 +141,14 @@ export function ProviderDetailView({ view }: { view: View }) {
 
       {filters.tab === "resumen" ? <ProviderSummaryPanel view={view} onResult={setResult} /> : null}
       {filters.tab === "catalogo" ? <ProviderCatalogPanel view={view} onResult={setResult} /> : null}
+      {filters.tab === "pedidos" ? <ProviderPurchasesPanel view={view} /> : null}
+      {filters.tab === "fallos" ? (
+        <ProviderFailuresPanel
+          providerName={account.displayName}
+          failures={view.failures}
+          syncFailures={view.syncFailures}
+        />
+      ) : null}
       {filters.tab === "vinculacion" ? <ProviderLinkPanel view={view} onResult={setResult} /> : null}
       {filters.tab === "historial" ? <ProviderHistoryPanel view={view} /> : null}
     </main>
@@ -153,5 +165,6 @@ function searchParamsFor(filters: View["filters"], tab: View["filters"]["tab"]):
   if (filters.stock && filters.stock !== "all") params.push(["stock", filters.stock]);
   if (filters.validation && filters.validation !== "all") params.push(["validation", filters.validation]);
   if (filters.cursor) params.push(["cursor", filters.cursor]);
+  if (filters.purchasePage > 1) params.push(["page", String(filters.purchasePage)]);
   return params;
 }

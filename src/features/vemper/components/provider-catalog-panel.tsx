@@ -21,6 +21,9 @@ import {
   type ResultState,
 } from "./provider-detail-copy";
 
+const TABLE_ACTION_CLASS =
+  "inline-flex min-h-9 items-center justify-center rounded-lg border border-surface bg-bg px-3 py-1.5 text-xs font-medium text-text transition-[filter] duration-150 ease-out hover:brightness-125 active:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action disabled:cursor-not-allowed disabled:opacity-40";
+
 /**
  * AC-CAT-2, AC-CAT-3/4, AC-PAN-2 — catálogo del proveedor con filtros
  * **server-side** (el form es GET: cada filtro viaja en la URL y se pagina con
@@ -91,109 +94,131 @@ export function ProviderCatalogPanel({
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <form method="get" className="flex flex-wrap items-end gap-2 rounded-xl border border-surface bg-bg p-3">
-        <input type="hidden" name="tab" value="catalogo" />
-        <label className="flex flex-col gap-1 text-xs text-muted">
-          Buscar
-          <input
-            name="q"
-            defaultValue={filters.search ?? ""}
-            className={`${ADMIN_INPUT_CLASS} w-52`}
-            placeholder="título o id"
-            aria-label="Buscar en el catálogo del proveedor"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted">
-          Categoría del proveedor
-          <select
-            name="category"
-            defaultValue={filters.categoryExternalId ?? ""}
-            className={`${ADMIN_INPUT_CLASS} w-52`}
-            aria-label="Categoría del proveedor"
-          >
-            <option value="">Todas</option>
-            {view.categories.map((category) => (
-              <option key={category.externalId} value={category.externalId}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted">
-          Validación
-          <select
-            name="validation"
-            defaultValue={filters.validation}
-            className={`${ADMIN_INPUT_CLASS} w-40`}
-            aria-label="Estado de validación"
-          >
-            <option value="all">Todas</option>
-            <option value="valid">Válidas</option>
-            <option value="invalid">Inválidas</option>
-            <option value="pending">Pendientes</option>
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted">
-          Stock
-          <select
-            name="stock"
-            defaultValue={filters.stock}
-            className={`${ADMIN_INPUT_CLASS} w-36`}
-            aria-label="Stock del ítem"
-          >
-            <option value="all">Todos</option>
-            <option value="in">Con stock</option>
-            <option value="out">Sin stock</option>
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted">
-          Costo desde
-          <input
-            name="minPrice"
-            inputMode="decimal"
-            defaultValue={filters.minPrice ?? ""}
-            className={`${ADMIN_INPUT_CLASS} w-28`}
-            aria-label="Costo mínimo"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted">
-          Costo hasta
-          <input
-            name="maxPrice"
-            inputMode="decimal"
-            defaultValue={filters.maxPrice ?? ""}
-            className={`${ADMIN_INPUT_CLASS} w-28`}
-            aria-label="Costo máximo"
-          />
-        </label>
-        <button type="submit" className={ADMIN_SECONDARY_CTA_CLASS}>
-          Filtrar
-        </button>
-        <a
-          className="text-sm text-muted underline-offset-2 hover:text-text hover:underline"
-          href={`/admin/proveedores/${account.provider}?tab=catalogo`}
-        >
-          Limpiar
-        </a>
-      </form>
+    <div className="flex flex-col gap-5">
+      <section className="rounded-xl border border-surface bg-bg p-4 sm:p-5" aria-labelledby="catalog-filters-heading">
+        <div className="space-y-1">
+          <h2 id="catalog-filters-heading" className="text-base font-semibold text-text">
+            Filtrar el catálogo
+          </h2>
+          <p className="text-xs text-muted">
+            Los filtros se aplican en el servidor y quedan en la URL para poder compartir o recargar la búsqueda.
+          </p>
+        </div>
+        <form method="get" className="mt-4 flex flex-col gap-4">
+          <input type="hidden" name="tab" value="catalogo" />
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+            <label className="flex flex-col gap-1 text-xs text-muted sm:col-span-2 lg:col-span-2 xl:col-span-2">
+              Buscar
+              <input
+                name="q"
+                defaultValue={filters.search ?? ""}
+                className={ADMIN_INPUT_CLASS}
+                placeholder="Título o ID externo"
+                aria-label="Buscar en el catálogo del proveedor"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted sm:col-span-2 lg:col-span-2 xl:col-span-2">
+              Categoría del proveedor
+              <select
+                name="category"
+                defaultValue={filters.categoryExternalId ?? ""}
+                className={ADMIN_INPUT_CLASS}
+                aria-label="Categoría del proveedor"
+              >
+                <option value="">Todas</option>
+                {view.categories.map((category) => (
+                  <option key={category.externalId} value={category.externalId}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted">
+              Validación
+              <select
+                name="validation"
+                defaultValue={filters.validation}
+                className={ADMIN_INPUT_CLASS}
+                aria-label="Estado de validación"
+              >
+                <option value="all">Todas</option>
+                <option value="valid">Válidas</option>
+                <option value="invalid">Inválidas</option>
+                <option value="pending">Pendientes</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted">
+              Stock
+              <select
+                name="stock"
+                defaultValue={filters.stock}
+                className={ADMIN_INPUT_CLASS}
+                aria-label="Stock del ítem"
+              >
+                <option value="all">Todos</option>
+                <option value="in">Con stock</option>
+                <option value="out">Sin stock</option>
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1 text-xs text-muted">
+                Costo desde
+                <input
+                  name="minPrice"
+                  inputMode="decimal"
+                  defaultValue={filters.minPrice ?? ""}
+                  className={ADMIN_INPUT_CLASS}
+                  aria-label="Costo mínimo"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-muted">
+                Costo hasta
+                <input
+                  name="maxPrice"
+                  inputMode="decimal"
+                  defaultValue={filters.maxPrice ?? ""}
+                  className={ADMIN_INPUT_CLASS}
+                  aria-label="Costo máximo"
+                />
+              </label>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="submit" className={ADMIN_CTA_CLASS}>
+              Aplicar filtros
+            </button>
+            <a
+              className={`${ADMIN_SECONDARY_CTA_CLASS} w-auto`}
+              href={`/admin/proveedores/${account.provider}?tab=catalogo`}
+            >
+              Limpiar
+            </a>
+          </div>
+        </form>
+      </section>
 
-      <p className="text-xs text-muted">
-        {catalog.total} ítems con estos filtros · esta página muestra {catalog.items.length}
-        {credits ? " · el costo está en créditos y el saldo se descuenta por plan" : " · stock por precio"}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+        <p>
+          <span className="font-medium text-text">{catalog.total}</span> ítems con estos filtros · esta página muestra{" "}
+          <span className="font-medium text-text">{catalog.items.length}</span>
+          {credits ? " · el costo está en créditos y el saldo se descuenta por plan" : " · stock por precio"}
+        </p>
+        <span className="rounded-full border border-surface bg-bg px-3 py-1 tabular-nums">
+          {selected.length} seleccionados
+        </span>
+      </div>
 
       {catalog.items.length === 0 ? (
         <p className="rounded-xl border border-surface bg-bg p-6 text-sm text-muted">
           No hay ítems que cumplan los filtros. Traé el catálogo con “Sincronizar ahora” o ampliá la búsqueda.
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-xl bg-surface shadow-elevate-sm">
-          <table className="w-full min-w-3xl border-collapse text-sm" data-testid="provider-catalog-table">
+        <div className="overflow-x-auto rounded-xl border border-surface bg-surface shadow-elevate-sm">
+          <table className="w-full min-w-[56rem] border-collapse text-sm" data-testid="provider-catalog-table">
             <caption className="sr-only">Catálogo del proveedor {account.displayName}</caption>
-            <thead className="border-b border-surface bg-bg/40 text-left text-xs uppercase tracking-wide text-muted">
+            <thead className="border-b border-surface bg-bg/50 text-left text-xs uppercase tracking-wide text-muted">
               <tr>
-                <th scope="col" className="w-10 p-2">
+                <th scope="col" className="w-10 px-3 py-3 text-center">
                   <input
                     type="checkbox"
                     checked={allSelected}
@@ -201,14 +226,15 @@ export function ProviderCatalogPanel({
                       setSelected(allSelected ? [] : selectableIds)
                     }
                     aria-label="Seleccionar todos los ítems de la página"
+                    className="h-4 w-4 accent-action"
                   />
                 </th>
-                <th scope="col" className="p-2">Ítem</th>
-                <th scope="col" className="p-2">{credits ? "Plan" : "Stock"}</th>
-                <th scope="col" className="p-2">Costo</th>
-                <th scope="col" className="p-2">Validación</th>
-                <th scope="col" className="p-2">Vinculado</th>
-                <th scope="col" className="p-2">Detalle</th>
+                <th scope="col" className="px-3 py-3 font-medium">Ítem</th>
+                <th scope="col" className="px-3 py-3 text-right font-medium">{credits ? "Plan" : "Stock"}</th>
+                <th scope="col" className="px-3 py-3 text-right font-medium">Costo</th>
+                <th scope="col" className="px-3 py-3 font-medium">Validación</th>
+                <th scope="col" className="px-3 py-3 font-medium">Vinculado</th>
+                <th scope="col" className="px-3 py-3 text-right font-medium">Acciones</th>
               </tr>
             </thead>
             <tbody>
@@ -230,9 +256,9 @@ export function ProviderCatalogPanel({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <span className="text-muted">
-          {selected.length} seleccionados
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-surface bg-surface px-4 py-3 text-sm">
+        <span className="text-xs text-muted">
+          {selected.length} seleccionados en esta página
         </span>
         <div className="flex items-center gap-2">
           <a
@@ -252,33 +278,63 @@ export function ProviderCatalogPanel({
         </div>
       </div>
 
-      <section className="flex flex-wrap items-end gap-3 rounded-xl border border-surface bg-bg p-4">
-        <label className="flex flex-col gap-1 text-xs text-muted">
-          Categoría local para lo importado
-          <select
-            className={`${ADMIN_INPUT_CLASS} w-64`}
-            value={categoryId}
-            onChange={(event) => setCategoryId(event.target.value)}
-            aria-label="Categoría local para los productos importados"
+      <section
+        className="rounded-xl border border-action/40 bg-action/5 p-4 sm:p-5"
+        aria-labelledby="catalog-import-heading"
+        data-testid="provider-catalog-import"
+      >
+        <div className="space-y-1">
+          <h2 id="catalog-import-heading" className="text-base font-semibold text-text">
+            Importar ítems seleccionados a productos de tu tienda
+          </h2>
+          <p className="text-xs text-muted">
+            Marcá arriba los ítems que querés vender, elegí a qué categoría de <strong>tu tienda</strong> van a
+            pertenecer y presioná «Importar seleccionados». Se crean como productos locales nuevos y ocultos; los
+            ítems inválidos se omiten con su motivo.
+          </p>
+        </div>
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <label className="flex min-w-[16rem] flex-col gap-1 text-xs text-muted">
+            Categoría local para lo importado
+            <select
+              className={ADMIN_INPUT_CLASS}
+              value={categoryId}
+              onChange={(event) => setCategoryId(event.target.value)}
+              aria-label="Categoría local para los productos importados"
+            >
+              <option value="">Elegí una categoría</option>
+              {view.localCategories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className={ADMIN_CTA_CLASS}
+            disabled={!canImport}
+            onClick={importSelection}
           >
-            <option value="">Elegí una categoría</option>
-            {view.localCategories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          className={ADMIN_CTA_CLASS}
-          disabled={!canImport}
-          onClick={importSelection}
-        >
-          Importar seleccionados
-        </button>
-        <p className="text-xs text-muted">
-          Nacen ocultos y marcados como nuevos; los ítems inválidos se omiten con su motivo.
+            Importar seleccionados
+          </button>
+          {selected.length > 0 ? (
+            <button
+              type="button"
+              className={ADMIN_SECONDARY_CTA_CLASS}
+              disabled={pending}
+              onClick={() => setSelected([])}
+            >
+              Quitar selección ({selected.length})
+            </button>
+          ) : null}
+        </div>
+        <p className="mt-3 text-xs text-muted">
+          {selected.length === 0
+            ? "Todavía no marcaste ningún ítem en la tabla."
+            : categoryId === ""
+              ? `Tenés ${selected.length} ítem(s) marcados; falta elegir la categoría local para importarlos.`
+              : `Listo para importar ${selected.length} ítem(s) a la categoría elegida.`}
         </p>
       </section>
 
@@ -324,24 +380,25 @@ function CatalogRow({
           : "Publicar el producto local";
 
   return (
-    <tr className="border-b border-surface/80 last:border-0 align-top">
-      <td className="p-2">
+    <tr className="border-b border-surface/80 align-top transition-colors last:border-0 hover:bg-bg/30">
+      <td className="px-3 py-3 text-center align-middle">
         <input
           type="checkbox"
           checked={checked}
           onChange={onToggle}
           aria-label={`Seleccionar ${item.externalTitle ?? item.externalPriceId}`}
+          className="h-4 w-4 accent-action"
         />
       </td>
-      <td className="p-2">
-        <span className="block text-text">{item.externalTitle ?? item.externalPriceId}</span>
-        <span className="block font-mono text-xs text-muted">{item.externalPriceId}</span>
+      <td className="px-3 py-3">
+        <span className="block font-medium text-text">{item.externalTitle ?? item.externalPriceId}</span>
+        <span className="block font-mono text-[11px] text-muted">{item.externalPriceId}</span>
         {item.categoryExternalIds.length > 0 ? (
           <span className="mt-1 flex flex-wrap gap-1">
             {item.categoryExternalIds.map((id) => (
               <span
                 key={id}
-                className="rounded-full border border-surface px-2 text-[11px] text-muted"
+                className="rounded-full border border-surface bg-bg px-2 py-0.5 text-[11px] text-muted"
                 title={id}
               >
                 {categoryNames.get(id) ?? id}
@@ -350,7 +407,7 @@ function CatalogRow({
           </span>
         ) : null}
       </td>
-      <td className="p-2 tabular-nums text-text">
+      <td className="px-3 py-3 text-right tabular-nums text-text">
         {credits ? (
           <span className="text-xs text-muted">{item.externalProductId ?? "plan"}</span>
         ) : item.stock === null ? (
@@ -359,10 +416,10 @@ function CatalogRow({
           item.stock
         )}
       </td>
-      <td className="p-2 tabular-nums text-text">
+      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-text">
         {money(item.costSourceAmount ?? item.cost, item.costSourceCurrency ?? (credits ? "CREDITS" : "USD"))}
       </td>
-      <td className="p-2">
+      <td className="px-3 py-3">
         {item.validationStatus === "valid" ? (
           <StatusBadge label="Válido" tone="success" icon={<BadgeCheckIcon />} />
         ) : item.validationStatus === "pending" ? (
@@ -381,15 +438,15 @@ function CatalogRow({
         )}
         {item.missingSince ? <span className="mt-1 block text-xs text-danger">faltante</span> : null}
       </td>
-      <td className="p-2">
+      <td className="px-3 py-3">
         {item.linkedProductIds.length > 0 ? (
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col items-start gap-1.5">
             <span className="text-xs text-success" data-testid="catalog-linked">
               {item.linkedProductIds.length} producto(s)
             </span>
             <button
               type="button"
-              className={ADMIN_SECONDARY_CTA_CLASS}
+              className={TABLE_ACTION_CLASS}
               disabled={!publishable || pending}
               onClick={() => onPublish(item.linkedProductIds[0] as string)}
               title={publishHint}
@@ -401,10 +458,10 @@ function CatalogRow({
           <span className="text-xs text-muted">sin vincular</span>
         )}
       </td>
-      <td className="p-2">
+      <td className="px-3 py-3 text-right">
         <button
           type="button"
-          className={ADMIN_SECONDARY_CTA_CLASS}
+          className={TABLE_ACTION_CLASS}
           onClick={() => onOpenDetail(item)}
           aria-label={`Ver detalle de ${item.externalTitle ?? item.externalPriceId}`}
         >

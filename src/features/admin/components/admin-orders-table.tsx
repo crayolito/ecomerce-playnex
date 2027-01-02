@@ -144,14 +144,17 @@ function buildInput(filters: Filters, cursor: string | null) {
 export function AdminOrdersTable({
   initial,
   initialFilters,
+  initialOrderId = null,
 }: {
   initial: OrderListDTO;
   initialFilters?: OrdersSearchFilters;
+  /** Deep link (`?orderId=`) para abrir directo el detalle lateral. */
+  initialOrderId?: string | null;
 }) {
   const [data, setData] = useState<OrderListDTO>(initial);
   const [filters, setFilters] = useState<Filters>(() => toFilters(initialFilters));
   const [pending, setPending] = useState<Filters>(() => toFilters(initialFilters));
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialOrderId);
   const [manualOpen, setManualOpen] = useState(false);
   const [error, setError] = useState<{ code: string; correlationId: string } | null>(null);
   const [announcement, setAnnouncement] = useState("");

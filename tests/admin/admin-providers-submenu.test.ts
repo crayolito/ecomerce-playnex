@@ -1,7 +1,8 @@
 /**
- * S1 — Proveedores en el sidebar admin como grupo desplegable con Todos, cada
- * proveedor configurado y Fallos; auto-expandido en `/admin/proveedores...`,
- * hijo activo marcado y títulos de sección del topbar actualizados.
+ * S2 — Proveedores en el sidebar admin como grupo desplegable solo con cada
+ * proveedor configurado (sin «Todos» ni «Fallos»: los fallos viven en cada
+ * proveedor); auto-expandido en `/admin/proveedores...`, hijo activo marcado
+ * y títulos de sección del topbar actualizados.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -127,6 +128,7 @@ test("S1: Proveedores está colapsado fuera de su ruta y declara sus hijos", () 
   ]) {
     assert.equal(html.includes(`href="${href}"`), false, href);
   }
+  assert.equal(html.includes('id="admin-nav-group-proveedores"'), false);
   // El submenú de Configuración sigue presente y colapsado.
   assert.match(html, /aria-controls="admin-nav-group-configuracion"/);
   assert.equal(html.includes('href="/admin/configuracion/pagos"'), false);
@@ -141,46 +143,56 @@ test("S1: Proveedores se auto-expande en subrutas y marca el hijo activo", () =>
     "/admin/proveedores/centralone",
     "/admin/proveedores/hexz",
     "/admin/proveedores/zonamovie",
-    "/admin/proveedores/fallos",
   ]) {
     assert.ok(html.includes(`href="${href}"`), href);
   }
+  assert.equal(html.includes('href="/admin/proveedores/fallos"'), false);
   assert.match(anchorTag(html, "/admin/proveedores/hexz"), /aria-current="page"/);
   assert.doesNotMatch(anchorTag(html, "/admin/proveedores/centralone"), /aria-current="page"/);
   assert.doesNotMatch(anchorTag(html, "/admin/proveedores"), /aria-current="page"/);
   assert.match(html, /Proveedores/);
 });
 
-test("S1: en la ruta exacta de Proveedores se marca Todos y en fallos se marca Fallos", () => {
+test("S2: sin hijos Todos/Fallos; en la raíz se marca Proveedores y en fallos el padre", () => {
   const listHtml = renderAt("/admin/proveedores");
   assert.match(listHtml, /aria-expanded="true"/);
   const listAnchors = anchorTags(listHtml, "/admin/proveedores");
-  assert.equal(listAnchors.length, 2, "padre + hijo Todos");
-  assert.doesNotMatch(listAnchors[0], /aria-current="page"/, "el padre no duplica el activo");
-  assert.match(listAnchors[1], /aria-current="page"/, "el hijo Todos es el activo");
-  assert.doesNotMatch(anchorTag(listHtml, "/admin/proveedores/fallos"), /aria-current="page"/);
+  assert.equal(listAnchors.length, 1, "solo el enlace padre");
+  assert.match(listAnchors[0], /aria-current="page"/, "el padre es el activo");
+  const groupStart = listHtml.indexOf('id="admin-nav-group-proveedores"');
+  assert.ok(groupStart >= 0, "submenú desplegado");
+  const groupHtml = listHtml.slice(groupStart);
+  assert.doesNotMatch(groupHtml, />Todos</);
+  assert.doesNotMatch(groupHtml, />Fallos</);
+  assert.equal(listHtml.includes('href="/admin/proveedores/fallos"'), false);
   assert.equal((listHtml.match(/aria-current="page"/g) ?? []).length, 1);
 
   const failuresHtml = renderAt("/admin/proveedores/fallos");
   assert.match(failuresHtml, /aria-expanded="true"/);
-  assert.match(anchorTag(failuresHtml, "/admin/proveedores/fallos"), /aria-current="page"/);
-  assert.match(failuresHtml, /Fallos/);
+  assert.equal(failuresHtml.includes('href="/admin/proveedores/fallos"'), false);
   assert.doesNotMatch(anchorTag(failuresHtml, "/admin/proveedores"), /aria-current="page"/);
+  assert.match(failuresHtml, /Central One/);
 });
 
-test("S1: el submenú usa el mismo toggle accesible e iconos del set", () => {
+test("S1/S2: el submenú usa el mismo toggle accesible e iconos del set, solo proveedores", () => {
   assert.match(SIDEBAR_SOURCE, /const PROVIDER_CHILDREN/);
+  const childrenStart = SIDEBAR_SOURCE.indexOf("const PROVIDER_CHILDREN");
+  const childrenEnd = SIDEBAR_SOURCE.indexOf("const CONFIG_CHILDREN");
+  assert.ok(childrenStart >= 0 && childrenEnd > childrenStart);
+  const childrenSource = SIDEBAR_SOURCE.slice(childrenStart, childrenEnd);
   for (const href of [
-    "/admin/proveedores",
     "/admin/proveedores/centralone",
     "/admin/proveedores/hexz",
     "/admin/proveedores/zonamovie",
-    "/admin/proveedores/fallos",
   ]) {
-    assert.ok(SIDEBAR_SOURCE.includes(`href: "${href}"`), href);
+    assert.ok(childrenSource.includes(`href: "${href}"`), href);
   }
+  assert.equal(childrenSource.includes("/admin/proveedores/fallos"), false);
+  assert.equal(childrenSource.includes("proveedores-todos"), false);
+  assert.equal(childrenSource.includes('label: "Todos"'), false);
+  assert.equal(childrenSource.includes('label: "Fallos"'), false);
   assert.match(SIDEBAR_SOURCE, /AdminInventoryIcon/);
-  assert.match(SIDEBAR_SOURCE, /AdminPendingIcon/);
+  assert.doesNotMatch(SIDEBAR_SOURCE, /AdminPendingIcon/);
   assert.match(SIDEBAR_SOURCE, /aria-expanded=\{open\}/);
   assert.match(SIDEBAR_SOURCE, /aria-controls=\{`admin-nav-group-\$\{item\.id\}`\}/);
 });

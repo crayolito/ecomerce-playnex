@@ -2682,6 +2682,13 @@ CREATE INDEX ix_audit_time ON public.audit_log USING btree (created_at DESC);
 
 
 --
+-- Name: ix_auth_attempt_failures_failed_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_auth_attempt_failures_failed_at ON public.auth_attempt_failures USING btree (failed_at);
+
+
+--
 -- Name: ix_auth_attempt_failures_scope_key_failed_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2794,6 +2801,13 @@ CREATE INDEX ix_idempotency_keys_expires_at ON public.idempotency_keys USING btr
 
 
 --
+-- Name: ix_jobs_dedup_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_jobs_dedup_key ON public.jobs USING btree (dedup_key) WHERE (dedup_key IS NOT NULL);
+
+
+--
 -- Name: ix_jobs_ready; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2885,6 +2899,13 @@ CREATE INDEX ix_orders_created_by_admin ON public.orders USING btree (created_by
 
 
 --
+-- Name: ix_orders_created_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_orders_created_id ON public.orders USING btree (created_at DESC, id DESC);
+
+
+--
 -- Name: ix_orders_guest_email; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2899,6 +2920,13 @@ CREATE INDEX ix_orders_origin ON public.orders USING btree (origin);
 
 
 --
+-- Name: ix_orders_paid_effective_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_orders_paid_effective_time ON public.orders USING btree (COALESCE(paid_at, created_at) DESC) WHERE (status = ANY (ARRAY['paid'::text, 'fulfilling'::text, 'completed'::text]));
+
+
+--
 -- Name: ix_orders_pending_expiry; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2906,10 +2934,10 @@ CREATE INDEX ix_orders_pending_expiry ON public.orders USING btree (expires_at) 
 
 
 --
--- Name: ix_orders_status_time; Type: INDEX; Schema: public; Owner: -
+-- Name: ix_orders_status_created_id; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX ix_orders_status_time ON public.orders USING btree (status, created_at DESC);
+CREATE INDEX ix_orders_status_created_id ON public.orders USING btree (status, created_at DESC, id DESC);
 
 
 --
@@ -2934,10 +2962,24 @@ CREATE INDEX ix_payments_binance_sapi_match ON public.payments USING btree (amou
 
 
 --
+-- Name: ix_payments_confirmed_method_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_payments_confirmed_method_time ON public.payments USING btree (method_code, confirmed_at DESC) WHERE (status = 'confirmed'::text);
+
+
+--
 -- Name: ix_payments_open; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_payments_open ON public.payments USING btree (expires_at) WHERE (status = ANY (ARRAY['created'::text, 'pending'::text]));
+
+
+--
+-- Name: ix_payments_open_method_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_payments_open_method_time ON public.payments USING btree (method_code, created_at, id) WHERE (status = ANY (ARRAY['created'::text, 'pending'::text]));
 
 
 --
@@ -2983,6 +3025,34 @@ CREATE INDEX ix_provider_categories_provider_name ON public.provider_categories 
 
 
 --
+-- Name: ix_provider_orders_failures; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_orders_failures ON public.provider_orders USING btree (provider, updated_at DESC) WHERE (status = ANY (ARRAY['failed'::text, 'requires_action'::text]));
+
+
+--
+-- Name: ix_provider_orders_failures_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_orders_failures_time ON public.provider_orders USING btree (updated_at DESC) WHERE (status = ANY (ARRAY['failed'::text, 'requires_action'::text]));
+
+
+--
+-- Name: ix_provider_orders_provider_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_orders_provider_created ON public.provider_orders USING btree (provider, created_at DESC, id DESC);
+
+
+--
+-- Name: ix_provider_orders_provider_item_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_orders_provider_item_created ON public.provider_orders USING btree (provider, order_item_id, created_at DESC);
+
+
+--
 -- Name: ix_provider_orders_work; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3004,6 +3074,13 @@ CREATE INDEX ix_provider_product_images_pending ON public.provider_product_image
 
 
 --
+-- Name: ix_provider_requests_provider_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_requests_provider_time ON public.provider_requests USING btree (provider, created_at DESC);
+
+
+--
 -- Name: ix_provider_requests_time; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3011,10 +3088,31 @@ CREATE INDEX ix_provider_requests_time ON public.provider_requests USING btree (
 
 
 --
+-- Name: ix_provider_sync_runs_failed_started; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_sync_runs_failed_started ON public.provider_sync_runs USING btree (provider, started_at DESC) WHERE (status = 'failed'::text);
+
+
+--
+-- Name: ix_provider_sync_runs_ok_finished; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_sync_runs_ok_finished ON public.provider_sync_runs USING btree (provider, finished_at DESC) WHERE (status = 'ok'::text);
+
+
+--
 -- Name: ix_provider_sync_runs_provider_trigger_started; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_provider_sync_runs_provider_trigger_started ON public.provider_sync_runs USING btree (provider, trigger, started_at DESC);
+
+
+--
+-- Name: ix_provider_sync_runs_running; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_provider_sync_runs_running ON public.provider_sync_runs USING btree (provider) WHERE (status = 'running'::text);
 
 
 --
@@ -3060,10 +3158,24 @@ CREATE INDEX ix_refunds_item_active ON public.refunds USING btree (order_item_id
 
 
 --
+-- Name: ix_refunds_item_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_refunds_item_created ON public.refunds USING btree (order_item_id, created_at DESC, id DESC);
+
+
+--
 -- Name: ix_refunds_order; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_refunds_order ON public.refunds USING btree (order_id);
+
+
+--
+-- Name: ix_refunds_pending_queue; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_refunds_pending_queue ON public.refunds USING btree (status, created_at, id) WHERE (status = ANY (ARRAY['requested'::text, 'approved'::text]));
 
 
 --
@@ -3172,6 +3284,13 @@ CREATE INDEX ix_wallet_topups_binance_match ON public.wallet_topups USING btree 
 
 
 --
+-- Name: ix_wallet_topups_review_queue; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_wallet_topups_review_queue ON public.wallet_topups USING btree (created_at, id) WHERE (status = 'review'::text);
+
+
+--
 -- Name: ix_wallet_topups_user_created; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3183,6 +3302,13 @@ CREATE INDEX ix_wallet_topups_user_created ON public.wallet_topups USING btree (
 --
 
 CREATE INDEX ix_webhook_events_pending ON public.webhook_events USING btree (received_at) WHERE (processed_at IS NULL);
+
+
+--
+-- Name: ix_webhook_events_purgeable; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_webhook_events_purgeable ON public.webhook_events USING btree (received_at) WHERE ((processed_at IS NOT NULL) OR (processing_error IS NOT NULL));
 
 
 --
@@ -4463,4 +4589,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('0057'),
     ('0058'),
     ('0059'),
-    ('0060');
+    ('0060'),
+    ('0061');

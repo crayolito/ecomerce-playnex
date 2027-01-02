@@ -1,5 +1,5 @@
 import { formatAccountDate } from "../../account/lib/format-account-date";
-import { formatMoney } from "../../../lib/currency/money";
+import { formatStoreMoney } from "../../../lib/currency/money";
 import { isStoreCurrency } from "../../../lib/currency/store-currency";
 
 /**
@@ -13,5 +13,5 @@ export function formatOrderDay(iso: string): string {
 
 /** Moneda explícita junto al importe; nunca convierte ni suma monedas. */
 export function formatOrderAmount(amount: string, currency: string): string {
-  return isStoreCurrency(currency) ? formatMoney(amount, currency) : `${currency} ${amount}`;
+  return isStoreCurrency(currency) ? formatStoreMoney(amount, currency) : `${currency} ${amount}`;
 }

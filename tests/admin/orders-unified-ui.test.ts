@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   buildLegacyEntregasRedirectUrl,
+  parseOrderIdParam,
   parseOrdersSearchParams,
 } from "../../src/features/admin/lib/orders-search-params.ts";
 
@@ -47,6 +48,14 @@ test("S1/S4: parsea filtros válidos de la URL y descarta valores inválidos o a
     { needsAttention: false },
   );
   assert.deepEqual(parseOrdersSearchParams({ delivery: ["failed", "manual_pending"] }), {});
+});
+
+test("S3: deep link de pedido acepta solo UUID y rechaza basura", () => {
+  const orderId = "11111111-1111-4111-8111-111111111111";
+  assert.equal(parseOrderIdParam(orderId), orderId);
+  assert.equal(parseOrderIdParam([orderId]), null);
+  assert.equal(parseOrderIdParam("no-es-uuid"), null);
+  assert.equal(parseOrderIdParam(undefined), null);
 });
 
 test("S1: /entregas-manuales redirige a /admin/pedidos preservando filtros útiles y agregando delivery", () => {

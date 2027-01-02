@@ -291,33 +291,37 @@ test("productos: agrupa por variante+método, suma costo/ganancia y no inventa c
     const deps = depsFor(client, await seedAdmin(client));
     const variantA = await seedVariant(client, "Juego A");
     const variantB = await seedVariant(client, "Juego B");
+    const window = { from: "2002-02-02", to: "2002-02-03" };
+    const at = "2002-02-02T12:00:00.000Z";
+    const orderTime = { createdAt: at, paidAt: at };
+    const paymentTime = { confirmedAt: at, createdAt: at };
 
-    const orderA1 = await seedOrder(client, { total: "20.00" });
+    const orderA1 = await seedOrder(client, { total: "20.00", ...orderTime });
     await seedItem(client, orderA1, variantA, {
       quantity: 2,
       unitPrice: "10.00",
       lineTotal: "20.00",
       costBob: "6.00",
     });
-    await seedPayment(client, { orderId: orderA1, methodCode: "qr_bob", amountBob: "20.00" });
+    await seedPayment(client, { orderId: orderA1, methodCode: "qr_bob", amountBob: "20.00", ...paymentTime });
 
-    const orderA2 = await seedOrder(client, { total: "10.00" });
+    const orderA2 = await seedOrder(client, { total: "10.00", ...orderTime });
     await seedItem(client, orderA2, variantA, { quantity: 1, lineTotal: "10.00", costBob: "6.00" });
-    await seedPayment(client, { orderId: orderA2, methodCode: "qr_bob", amountBob: "10.00" });
+    await seedPayment(client, { orderId: orderA2, methodCode: "qr_bob", amountBob: "10.00", ...paymentTime });
 
-    const orderA3 = await seedOrder(client, { total: "10.00" });
+    const orderA3 = await seedOrder(client, { total: "10.00", ...orderTime });
     await seedItem(client, orderA3, variantA, { quantity: 1, lineTotal: "10.00", costBob: "6.00" });
-    await seedPayment(client, { orderId: orderA3, methodCode: "binance_pay", amountBob: "10.00" });
+    await seedPayment(client, { orderId: orderA3, methodCode: "binance_pay", amountBob: "10.00", ...paymentTime });
 
-    const orderB = await seedOrder(client, { total: "15.00" });
+    const orderB = await seedOrder(client, { total: "15.00", ...orderTime });
     await seedItem(client, orderB, variantB, { quantity: 1, lineTotal: "15.00", costBob: null });
-    await seedPayment(client, { orderId: orderB, methodCode: "qr_bob", amountBob: "15.00" });
+    await seedPayment(client, { orderId: orderB, methodCode: "qr_bob", amountBob: "15.00", ...paymentTime });
 
     // Pedido pagado sin fila de pago confirmada (alta manual): aparece sin método.
-    const orderManual = await seedOrder(client, { total: "5.00" });
+    const orderManual = await seedOrder(client, { total: "5.00", ...orderTime });
     await seedItem(client, orderManual, variantA, { quantity: 1, lineTotal: "5.00", costBob: "2.00" });
 
-    const result = await getPaymentsDashboard(deps, { days: 7 });
+    const result = await getPaymentsDashboard(deps, window);
     assert.ok(result.ok);
     const rows = result.data.products;
 

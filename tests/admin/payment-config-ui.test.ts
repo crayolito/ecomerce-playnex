@@ -14,6 +14,7 @@ const read = (path: string): string => readFileSync(new URL(path, ROOT), "utf8")
 
 const MODAL = read("src/features/admin/components/admin-reauth-modal.tsx");
 const PAGE = read("src/app/(admin)/admin/configuracion/pagos/page.tsx");
+const METHOD_PAGE = read("src/app/(admin)/admin/pagos/[method]/page.tsx");
 const VIEW = read("src/features/admin/components/admin-payment-config-view.tsx");
 const LIB = read("src/features/admin/lib/payment-config-ui.ts");
 const SIDEBAR = read("src/features/admin/components/admin-sidebar.tsx");
@@ -26,16 +27,21 @@ test("NAV_ITEMS integra /admin/pagos como ítem raíz con icono del set", () => 
   assert.match(ICONS, /export function AdminPaymentsIcon/);
 });
 
-test("la página resuelve sesión admin en servidor y muestra error con correlación", () => {
+test("configuración en el apartado de cada método; la ruta legacy /admin/configuracion/pagos redirige", () => {
   assert.match(PAGE, /getSession\(\)/);
   assert.match(PAGE, /redirect\("\/login"\)/);
   assert.match(PAGE, /redirect\("\/"\)/);
   assert.match(PAGE, /if \(session\.role !== "admin"\) redirect\("\/"\)/);
-  assert.match(PAGE, /getPaymentConfigView\(\{ db: getPool\(\), env: process\.env \}\)/);
-  assert.match(PAGE, /listPaymentQrVersions\(/);
-  assert.match(PAGE, /AdminPaymentConfigView/);
-  assert.match(PAGE, /correlationId/);
-  assert.match(PAGE, /PAYMENT_CONFIG_UNAVAILABLE/);
+  assert.match(PAGE, /paymentSectionHref\(DEFAULT_PAYMENT_SECTION_KEY\)/);
+  assert.doesNotMatch(PAGE, /AdminPaymentConfigView|getPaymentConfigView/);
+  assert.match(METHOD_PAGE, /getSession\(\)/);
+  assert.match(METHOD_PAGE, /getPaymentConfigView\(\{ db: getPool\(\), env: process\.env \}\)/);
+  assert.match(METHOD_PAGE, /listPaymentQrVersions\(/);
+  assert.match(METHOD_PAGE, /AdminPaymentConfigView/);
+  assert.match(METHOD_PAGE, /onlyMethod=\{configurableMethod\}/);
+  assert.match(METHOD_PAGE, /correlationId/);
+  assert.match(METHOD_PAGE, /PAYMENT_CONFIG_UNAVAILABLE/);
+  assert.match(VIEW, /onlyMethod: "binance_pay" \| "qr_bob"/);
 });
 
 test("modal re-auth: dialog accesible, focus trap, Esc, retorno de foco y Enter", () => {

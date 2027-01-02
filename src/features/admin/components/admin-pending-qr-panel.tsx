@@ -48,7 +48,7 @@ function mergePages(prev: PendingQrPaymentDTO[], next: PendingQrPaymentDTO[]): P
 }
 
 /**
- * AC-ORD-17 / design §10 — cola "Pagos por confirmar" en `/admin/configuracion/pagos`.
+ * AC-ORD-17 / design §10 — cola "Pagos por confirmar" en `/admin/pagos/qr-bob`.
  * El monto sale del DTO (`amount_expected` de la DB); la pantalla nunca lo edita ni lo calcula.
  */
 export function AdminPendingQrPanel({ initial, count: initialCount }: PendingQrPanelProps) {

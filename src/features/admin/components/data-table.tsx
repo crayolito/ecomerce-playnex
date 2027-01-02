@@ -66,6 +66,32 @@ export type DataTableEmptyCopy = {
   onCtaClick?: () => void;
 };
 
+/** Parche de estado de una tabla en modo servidor (se traduce a la URL). */
+export type DataTableServerPatch = Partial<{
+  q: string;
+  page: number;
+  sort: string | null;
+  dir: "asc" | "desc";
+  facets: Record<string, string[]>;
+  cols: string[] | null;
+}>;
+
+/**
+ * Modo servidor: filtros, orden, facetas, columnas y paginación los calcula
+ * el backend a partir de la URL; la tabla solo pinta la página recibida.
+ */
+export type DataTableServerConfig = {
+  total: number;
+  page: number;
+  pageSize: number;
+  q: string;
+  sort: string | null;
+  dir: "asc" | "desc";
+  facets: Record<string, string[]>;
+  cols: string[] | null;
+  onPatch: (patch: DataTableServerPatch) => void;
+};
+
 type DataTableProps<TData> = {
   data: TData[];
   columns: ColumnDef<TData, unknown>[];
@@ -79,6 +105,8 @@ type DataTableProps<TData> = {
   /** Dashboard: 5 filas, sin toolbar/selección/paginación/URL. */
   compact?: boolean;
   compactLimit?: number;
+  /** Filtros, orden y paginación resueltos en el servidor (URL como fuente). */
+  server?: DataTableServerConfig;
   globalFilterFn?: (
     row: { original: TData },
     columnId: string,
@@ -182,10 +210,28 @@ export function DataTable<TData>({
   toolbarExtra,
   compact = false,
   compactLimit = 5,
+  server,
   globalFilterFn,
   onRetry,
   testId = "admin-data-table",
 }: DataTableProps<TData>) {
+  if (server) {
+    return (
+      <ServerTable
+        data={data}
+        columns={columns}
+        getRowId={getRowId}
+        status={status}
+        empty={empty}
+        facets={facets}
+        onRowClick={onRowClick}
+        onRetry={onRetry}
+        server={server}
+        testId={testId}
+      />
+    );
+  }
+
   if (compact) {
     return (
       <CompactTable
@@ -712,6 +758,289 @@ function FullTableMounted<TData>({
               </button>
             </div>
           </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function ServerTable<TData>({
+  data,
+  columns,
+  getRowId,
+  status,
+  empty,
+  facets,
+  onRowClick,
+  onRetry,
+  server,
+  testId,
+}: SharedProps<TData> & {
+  facets: DataTableFacet[];
+  server: DataTableServerConfig;
+}) {
+  const [openFacet, setOpenFacet] = useState<string | null>(null);
+  const [colsOpen, setColsOpen] = useState(false);
+
+  const sorting: SortingState = useMemo(
+    () => (server.sort ? [{ id: server.sort, desc: server.dir === "desc" }] : []),
+    [server.sort, server.dir],
+  );
+
+  const columnVisibility: VisibilityState = useMemo(() => {
+    if (!server.cols) return {};
+    const visible = new Set(server.cols);
+    const visibility: VisibilityState = {};
+    for (const col of columns) {
+      const id = col.id ?? ("accessorKey" in col ? String(col.accessorKey) : null);
+      if (!id) continue;
+      visibility[id] = visible.has(id);
+    }
+    return visibility;
+  }, [server.cols, columns]);
+
+  const pageCount = Math.max(1, Math.ceil(server.total / server.pageSize));
+
+  const table = useReactTable({
+    data,
+    columns,
+    state: {
+      sorting,
+      columnVisibility,
+      pagination: {
+        pageIndex: Math.max(0, server.page - 1),
+        pageSize: server.pageSize,
+      },
+    },
+    manualSorting: true,
+    manualFiltering: true,
+    manualPagination: true,
+    pageCount,
+    onSortingChange: (updater) => {
+      const next = typeof updater === "function" ? updater(sorting) : updater;
+      const first = next[0];
+      if (!first) {
+        server.onPatch({ sort: null, dir: "asc", page: 1 });
+        return;
+      }
+      server.onPatch({
+        sort: first.id,
+        dir: first.desc ? "desc" : "asc",
+        page: 1,
+      });
+    },
+    onColumnVisibilityChange: (updater) => {
+      const next =
+        typeof updater === "function" ? updater(columnVisibility) : updater;
+      const ids = columns
+        .map((c) => c.id ?? ("accessorKey" in c ? String(c.accessorKey) : null))
+        .filter((id): id is string => Boolean(id));
+      const visible = ids.filter((id) => next[id] !== false);
+      server.onPatch({ cols: visible.length === ids.length ? null : visible });
+    },
+    onPaginationChange: (updater) => {
+      const current = {
+        pageIndex: Math.max(0, server.page - 1),
+        pageSize: server.pageSize,
+      };
+      const next = typeof updater === "function" ? updater(current) : updater;
+      server.onPatch({ page: next.pageIndex + 1 });
+    },
+    getCoreRowModel: getCoreRowModel(),
+    getRowId: (row) => getRowId(row),
+  });
+
+  const hasActiveFilters =
+    server.q.trim() !== "" || Object.keys(server.facets).length > 0;
+
+  return (
+    <div data-testid={testId} className="space-y-3">
+      <div className="flex flex-col gap-3 rounded-xl bg-surface p-3 shadow-elevate-sm sm:p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <label className="relative min-w-0 flex-1">
+            <span className="sr-only">Buscar</span>
+            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted">
+              <AdminSearchIcon className="h-4 w-4" />
+            </span>
+            <input
+              type="search"
+              value={server.q}
+              onChange={(event) =>
+                server.onPatch({ q: event.target.value, page: 1 })
+              }
+              placeholder="Buscar…"
+              className={`${ADMIN_INPUT_CLASS} pl-10`}
+            />
+          </label>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {facets.map((facet) => {
+              const selected = server.facets[facet.columnId] ?? [];
+              const options = facet.options ?? [];
+              return (
+                <div key={facet.columnId} className="relative">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenFacet((cur) =>
+                        cur === facet.columnId ? null : facet.columnId,
+                      )
+                    }
+                    className={ADMIN_SECONDARY_CTA_CLASS}
+                  >
+                    {facet.label}
+                    {selected.length > 0 ? ` (${selected.length})` : ""}
+                    <AdminChevronDownIcon className="ml-1.5 h-4 w-4" />
+                  </button>
+                  {openFacet === facet.columnId ? (
+                    <div className="absolute left-0 z-30 mt-2 w-56 max-w-[calc(100vw-2rem)] rounded-lg border border-surface bg-bg p-2 shadow-elevate-md">
+                      <ul className="max-h-56 space-y-1 overflow-y-auto">
+                        {options.map((opt) => {
+                          const checked = selected.includes(opt.value);
+                          return (
+                            <li key={opt.value}>
+                              <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 text-sm text-text hover:bg-surface">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => {
+                                    const next = checked
+                                      ? selected.filter((v) => v !== opt.value)
+                                      : [...selected, opt.value];
+                                    server.onPatch({
+                                      facets: {
+                                        ...server.facets,
+                                        [facet.columnId]: next,
+                                      },
+                                      page: 1,
+                                    });
+                                  }}
+                                  className="h-4 w-4 accent-[var(--color-action)]"
+                                />
+                                <span className="min-w-0 truncate">
+                                  {opt.label}
+                                </span>
+                              </label>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setColsOpen((v) => !v)}
+                className={ADMIN_SECONDARY_CTA_CLASS}
+              >
+                <AdminColumnsIcon className="mr-1.5 h-4 w-4" />
+                Columnas
+              </button>
+              {colsOpen ? (
+                <div className="absolute left-0 z-30 mt-2 w-56 max-w-[calc(100vw-2rem)] rounded-lg border border-surface bg-bg p-2 shadow-elevate-md md:left-auto md:right-0">
+                  <ul className="max-h-56 space-y-1 overflow-y-auto">
+                    {table
+                      .getAllLeafColumns()
+                      .map((col) => (
+                        <li key={col.id}>
+                          <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 text-sm text-text hover:bg-surface">
+                            <input
+                              type="checkbox"
+                              checked={col.getIsVisible()}
+                              onChange={col.getToggleVisibilityHandler()}
+                              className="h-4 w-4 accent-[var(--color-action)]"
+                            />
+                            <span className="min-w-0 truncate">
+                              {col.columnDef.meta?.label ?? col.id}
+                            </span>
+                          </label>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                onClick={() => server.onPatch({ q: "", facets: {}, page: 1 })}
+                className={ADMIN_SECONDARY_CTA_CLASS}
+              >
+                Limpiar filtros
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      <StatusBlock
+        status={status}
+        empty={empty}
+        hasRows={server.total > 0}
+        onRetry={onRetry}
+        skeletonRows={server.pageSize}
+      />
+
+      {status === "ready" && server.total > 0 ? (
+        <>
+          <DesktopTableBody table={table} onRowClick={onRowClick} selectable={false} />
+          <MobileCards table={table} onRowClick={onRowClick} selectable={false} />
+
+          <nav
+            aria-label="Paginación de la tabla"
+            className="flex flex-col gap-3 rounded-xl bg-surface px-3 py-3 shadow-elevate-sm sm:flex-row sm:items-center sm:justify-between sm:px-4"
+          >
+            <p className="text-xs text-muted tabular-nums">
+              {`${server.total} resultado${server.total === 1 ? "" : "s"} · página ${server.page} de ${pageCount}`}
+            </p>
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                disabled={server.page <= 1}
+                onClick={() => server.onPatch({ page: server.page - 1 })}
+                className={ADMIN_SECONDARY_CTA_CLASS}
+              >
+                Anterior
+              </button>
+              {pageNumbers(server.page - 1, pageCount).map((idx, i, arr) => {
+                const prev = arr[i - 1];
+                const showEllipsis = prev != null && idx - prev > 1;
+                return (
+                  <span key={idx} className="inline-flex items-center gap-1">
+                    {showEllipsis ? (
+                      <span className="px-1 text-muted">…</span>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => server.onPatch({ page: idx + 1 })}
+                      aria-current={server.page === idx + 1 ? "page" : undefined}
+                      className={[
+                        "inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action",
+                        server.page === idx + 1
+                          ? "bg-action text-text"
+                          : "text-muted hover:bg-bg hover:text-text",
+                      ].join(" ")}
+                    >
+                      {idx + 1}
+                    </button>
+                  </span>
+                );
+              })}
+              <button
+                type="button"
+                disabled={server.page >= pageCount}
+                onClick={() => server.onPatch({ page: server.page + 1 })}
+                className={ADMIN_SECONDARY_CTA_CLASS}
+              >
+                Siguiente
+              </button>
+            </div>
+          </nav>
         </>
       ) : null}
     </div>

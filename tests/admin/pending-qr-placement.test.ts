@@ -6,18 +6,21 @@ const ROOT = new URL("../../", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, ROOT), "utf8");
 
 const PEDIDOS_PAGE = read("src/app/(admin)/admin/pedidos/page.tsx");
-const PAGOS_PAGE = read("src/app/(admin)/admin/configuracion/pagos/page.tsx");
+const PAGOS_PAGE = read("src/app/(admin)/admin/pagos/[method]/page.tsx");
+const LEGACY_CONFIG_PAGE = read("src/app/(admin)/admin/configuracion/pagos/page.tsx");
 const VIEW = read("src/features/admin/components/admin-payment-config-view.tsx");
 const PANEL = read("src/features/admin/components/admin-pending-qr-panel.tsx");
 
-test("F5: la cola «Pagos por confirmar» se carga en Suspense dentro de /admin/configuracion/pagos", () => {
-  assert.match(PAGOS_PAGE, /import \{ Suspense \} from "react"/);
+test("F5: la cola «Pagos por confirmar» se carga en Suspense dentro del apartado de QR Boliviano", () => {
+  assert.match(PAGOS_PAGE, /import \{ Suspense, type ReactNode \} from "react"/);
   assert.match(PAGOS_PAGE, /listPendingQrPayments\(adminDeps\(\)\)/);
-  assert.match(PAGOS_PAGE, /<Suspense fallback=\{<PendingQrFallback \/>\}/);
+  assert.match(PAGOS_PAGE, /<Suspense fallback=\{<PendingQrFallback \/>\}>/);
   assert.match(PAGOS_PAGE, /<AdminPendingQrPanel/);
   assert.match(PAGOS_PAGE, /pendingQr=\{/);
+  assert.match(PAGOS_PAGE, /configurableMethod === "qr_bob"/);
   assert.match(VIEW, /pendingQr\?: ReactNode/);
   assert.match(VIEW, /\{pendingQr\}/);
+  assert.match(LEGACY_CONFIG_PAGE, /paymentSectionHref\(DEFAULT_PAYMENT_SECTION_KEY\)/);
 });
 
 test("F5: /admin/pedidos ya no carga ni renderiza el panel QR", () => {

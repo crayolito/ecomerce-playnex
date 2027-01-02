@@ -1,6 +1,6 @@
 -- tabla: refunds
 
--- generado de db/schema.sql (última migración 0060) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0061) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.refunds (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -39,7 +39,11 @@ ALTER TABLE ONLY public.refunds
 
 CREATE INDEX ix_refunds_item_active ON public.refunds USING btree (order_item_id) WHERE ((order_item_id IS NOT NULL) AND (status = ANY (ARRAY['requested'::text, 'approved'::text, 'done'::text])));
 
+CREATE INDEX ix_refunds_item_created ON public.refunds USING btree (order_item_id, created_at DESC, id DESC);
+
 CREATE INDEX ix_refunds_order ON public.refunds USING btree (order_id);
+
+CREATE INDEX ix_refunds_pending_queue ON public.refunds USING btree (status, created_at, id) WHERE (status = ANY (ARRAY['requested'::text, 'approved'::text]));
 
 CREATE UNIQUE INDEX uq_refunds_one_active_per_item ON public.refunds USING btree (order_item_id) WHERE ((order_item_id IS NOT NULL) AND (status = ANY (ARRAY['requested'::text, 'approved'::text])));
 
