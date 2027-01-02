@@ -3,7 +3,7 @@
 Objetivo: corregir el detalle de pedido del admin con pagos Binance de más de 2 decimales, permitir que el cliente cree un ticket/conversación con motivo bajo su pedido, y limpiar categorías duplicadas visibles en local. Cambios solo locales, sin deploy.
 
 Paths: src/features/admin/lib/order-format.ts, src/features/admin/components/admin-product-filters.tsx, src/features/cuenta/components/order-chat-button.tsx, src/app/(cuenta)/cuenta/ordenes/page.tsx, tests/admin/order-format.test.ts, tests/cuenta/order-chat-ticket.test.ts, odd/tasks/pedidos-montos-ticket-categorias.md
-Estado: abierta
+Estado: cerrada
 Lectura: .cursor/rules/constitution-fases.mdc 792e262d
 Aprobado por dev: 2027-01-01 sha256:45726f23e7b4 (sellado por agente; dev dijo: "local que esta oednei a produciin quiero subit odo mgariicon todo limoiez atido")
 
@@ -43,3 +43,4 @@ Aprobado por dev: 2027-01-01 sha256:45726f23e7b4 (sellado por agente; dev dijo: 
 - L3 — T2: `OrderChatButton` con `promptNote` pide motivo (1–280) y lo envía como `note` en `POST /api/chat/conversations` con `topic: "order_issue"` + `orderId`; `/cuenta/ordenes` lo activa para el botón de soporte, mantiene el chat de entrega manual directo. Verificado en navegador: el formulario aparece con textarea maxlength 280, contador y botón «Crear ticket». Tests `tests/cuenta/order-chat-ticket.test.ts` y `tests/cuenta/account-ui.test.ts` verdes (15/15 con los nuevos).
 - L4 — T3: dump de `categories` en `.sdd/backups/categories-20270101T205111Z.json`; ocultadas en BD local `gif-card` y `software-apps` (status `hidden`). Filtro de categorías del admin solo muestra activas y sin duplicados (`Gift Cards` una sola vez; sin categorías técnicas). Verificado en `/admin/productos` y home.
 - L5 — T4: typecheck OK; eslint de archivos tocados OK; sin commit/push/deploy por pedido explícito de mantenerlo local.
+- L6 — Cierre, merge y deploy a producción (2027-01-01/02): por pedido posterior del dev («local que esta oednei a produciin quiero subit odo mgariicon todo limoiez atido») se subió junto con `admin-proveedores-pagos-bd` (spec S4 actualizada y re-aprobada): commit `68fd5402`, merge `6888344d` en `main`, push a `origin/main`, migración `0061` aplicada en `playnex_pgprod` con dump previo y deploy Dokploy `Vg-uA3n09Zko6G3-KaAoO` `done`; producción verificada (smokes 200, `/admin` 404, contenedor 1/1 sin errores). La limpieza de categorías de S3 quedó solo en la BD local. Recibo completo en `odd/tasks/deploy-prod-enero-2027.md`.
