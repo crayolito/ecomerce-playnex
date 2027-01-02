@@ -11,6 +11,7 @@ export type AdminProviderFailure = {
   status: "failed" | "requires_action";
   lastError: string | null;
   retryCount: number;
+  orderId: string | null;
   orderPublicCode: string | null;
   updatedAt: string;
   /** S9: ítem de pedido asociado para mostrar copy y reembolsar a billetera. */
@@ -29,6 +30,7 @@ type Row = {
   status: AdminProviderFailure["status"];
   last_error: string | null;
   retry_count: number;
+  order_id: string | null;
   order_public_code: string | null;
   updated_at: string;
   order_item_id: string | null;
@@ -63,6 +65,7 @@ function toFailure(row: Row): AdminProviderFailure {
     status: row.status,
     lastError: row.last_error,
     retryCount: row.retry_count,
+    orderId: row.order_id,
     orderPublicCode: row.order_public_code,
     updatedAt: row.updated_at,
     orderItemId: row.order_item_id,
@@ -78,6 +81,7 @@ function toFailure(row: Row): AdminProviderFailure {
 
 const FAILURE_SELECT = `
   SELECT po.id, po.provider, po.status, po.last_error, po.retry_count,
+         o.id::text AS order_id,
          o.public_code AS order_public_code, po.updated_at::text AS updated_at,
          oi.id::text AS order_item_id,
          oi.product_title,
@@ -107,15 +111,21 @@ const FAILURE_SELECT = `
  */
 export async function listProviderFailures(
   db: Queryable,
-  input: { limit?: number } = {},
+  input: { limit?: number; provider?: string } = {},
 ): Promise<AdminProviderFailure[]> {
   const limit = Math.min(100, Math.max(1, input.limit ?? 50));
+  const params: unknown[] = [limit];
+  let providerClause = "";
+  if (input.provider) {
+    params.push(input.provider);
+    providerClause = ` AND po.provider = $${params.length}`;
+  }
   const result = await db.query<Row>(
     `${FAILURE_SELECT}
-     WHERE po.status IN ('failed', 'requires_action')
+     WHERE po.status IN ('failed', 'requires_action')${providerClause}
      ORDER BY po.updated_at DESC
      LIMIT $1::int`,
-    [limit],
+    params,
   );
   return result.rows.map(toFailure);
 }

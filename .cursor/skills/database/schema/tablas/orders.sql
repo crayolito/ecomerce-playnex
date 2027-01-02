@@ -1,6 +1,6 @@
 -- tabla: orders
 
--- generado de db/schema.sql (última migración 0060) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0061) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.orders (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -54,13 +54,17 @@ CREATE INDEX ix_orders_attention ON public.orders USING btree (created_at) WHERE
 
 CREATE INDEX ix_orders_created_by_admin ON public.orders USING btree (created_by_admin_id) WHERE (created_by_admin_id IS NOT NULL);
 
+CREATE INDEX ix_orders_created_id ON public.orders USING btree (created_at DESC, id DESC);
+
 CREATE INDEX ix_orders_guest_email ON public.orders USING btree (guest_email) WHERE (guest_email IS NOT NULL);
 
 CREATE INDEX ix_orders_origin ON public.orders USING btree (origin);
 
+CREATE INDEX ix_orders_paid_effective_time ON public.orders USING btree (COALESCE(paid_at, created_at) DESC) WHERE (status = ANY (ARRAY['paid'::text, 'fulfilling'::text, 'completed'::text]));
+
 CREATE INDEX ix_orders_pending_expiry ON public.orders USING btree (expires_at) WHERE (status = 'pending_payment'::text);
 
-CREATE INDEX ix_orders_status_time ON public.orders USING btree (status, created_at DESC);
+CREATE INDEX ix_orders_status_created_id ON public.orders USING btree (status, created_at DESC, id DESC);
 
 CREATE INDEX ix_orders_user ON public.orders USING btree (user_id, created_at DESC);
 

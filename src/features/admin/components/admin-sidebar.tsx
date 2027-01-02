@@ -6,7 +6,6 @@ import { useState, type ReactNode } from "react";
 import {
   AdminCategoriesIcon,
   AdminChevronDownIcon,
-  AdminColumnsIcon,
   AdminCustomersIcon,
   AdminDashboardIcon,
   AdminEmailIcon,
@@ -15,7 +14,6 @@ import {
   AdminOrdersIcon,
   AdminPagesIcon,
   AdminPaymentsIcon,
-  AdminPendingIcon,
   AdminProductsIcon,
   AdminSettingsIcon,
   AdminShieldIcon,
@@ -47,13 +45,6 @@ type NavItem = {
  */
 const PROVIDER_CHILDREN: readonly NavItem[] = [
   {
-    id: "proveedores-todos",
-    label: "Todos",
-    sectionTitle: "Proveedores",
-    href: "/admin/proveedores",
-    icon: <AdminColumnsIcon className="h-5 w-5" />,
-  },
-  {
     id: "proveedor-centralone",
     label: "Central One",
     sectionTitle: "Proveedor: Central One",
@@ -74,12 +65,34 @@ const PROVIDER_CHILDREN: readonly NavItem[] = [
     href: "/admin/proveedores/zonamovie",
     icon: <AdminInventoryIcon className="h-5 w-5" />,
   },
+];
+
+/**
+ * Hijos del grupo Pagos: un ítem por método de pago, igual que Proveedores.
+ * Debe reflejar los métodos configurados (binance_pay, qr_bob, wallet): cada
+ * uno tiene su propia página con sus productos pagados y su total.
+ */
+const PAYMENT_CHILDREN: readonly NavItem[] = [
   {
-    id: "proveedores-fallos",
-    label: "Fallos",
-    sectionTitle: "Fallos de proveedores",
-    href: "/admin/proveedores/fallos",
-    icon: <AdminPendingIcon className="h-5 w-5" />,
+    id: "pagos-binance-pay",
+    label: "Binance Pay",
+    sectionTitle: "Pagos: Binance Pay",
+    href: "/admin/pagos/binance-pay",
+    icon: <AdminPaymentsIcon className="h-5 w-5" />,
+  },
+  {
+    id: "pagos-qr-bob",
+    label: "QR Boliviano",
+    sectionTitle: "Pagos: QR Boliviano",
+    href: "/admin/pagos/qr-bob",
+    icon: <AdminPaymentsIcon className="h-5 w-5" />,
+  },
+  {
+    id: "pagos-wallet",
+    label: "Saldo de la tienda",
+    sectionTitle: "Pagos: Saldo de la tienda",
+    href: "/admin/pagos/wallet",
+    icon: <AdminPaymentsIcon className="h-5 w-5" />,
   },
 ];
 
@@ -96,6 +109,7 @@ const CONFIG_CHILDREN: readonly NavItem[] = [
 /** Títulos del topbar que ya no salen de un ítem visible del menú. */
 const SECTION_TITLE_OVERRIDES: readonly { prefix: string; title: string }[] = [
   { prefix: "/admin/configuracion/pagos", title: "Configuración de pagos" },
+  { prefix: "/admin/proveedores/fallos", title: "Fallos de proveedores" },
 ];
 
 const NAV_ITEMS: NavItem[] = [
@@ -134,6 +148,7 @@ const NAV_ITEMS: NavItem[] = [
     label: "Pagos",
     href: "/admin/pagos",
     icon: <AdminPaymentsIcon className="h-5 w-5" />,
+    children: PAYMENT_CHILDREN,
   },
   {
     id: "clientes",

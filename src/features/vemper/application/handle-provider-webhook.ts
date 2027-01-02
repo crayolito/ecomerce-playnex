@@ -137,18 +137,33 @@ async function markProcessed(
   );
 }
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function findIntentByIdentifiers(
   db: Queryable,
+  provider: ProviderWebhookKind,
   identifiers: string[],
 ): Promise<{ id: string } | null> {
   if (identifiers.length === 0) return null;
+  const uuidIdentifiers = identifiers.filter((value) => UUID_PATTERN.test(value));
+  // Cada rama usa un índice distinto (provider+idempotency, provider+external o PK)
+  // en vez de `id::text = ANY(...)`, que anulaba el índice de igualdad por uuid.
   const result = await db.query<{ id: string }>(
-    `SELECT id FROM provider_orders
-     WHERE idempotency_key = ANY($1::text[])
-        OR external_order_id = ANY($1::text[])
-        OR id::text = ANY($1::text[])
-     ORDER BY created_at ASC LIMIT 1`,
-    [identifiers],
+    `SELECT id FROM (
+       SELECT id, created_at FROM provider_orders
+        WHERE provider = $1 AND idempotency_key = ANY($2::text[])
+       UNION ALL
+       SELECT id, created_at FROM provider_orders
+        WHERE provider = $1 AND external_order_id IS NOT NULL
+          AND external_order_id = ANY($2::text[])
+       UNION ALL
+       SELECT id, created_at FROM provider_orders
+        WHERE provider = $1 AND id = ANY($3::uuid[])
+     ) matches
+     ORDER BY created_at ASC
+     LIMIT 1`,
+    [provider, identifiers, uuidIdentifiers],
   );
   const id = result.rows[0]?.id;
   return id ? { id } : null;
@@ -223,7 +238,7 @@ export async function handleProviderWebhook(
   const orderPayload = extractOrderPayload(payload);
   const bodyOrderStatus = str(orderPayload?.status) ?? null;
 
-  const found = await findIntentByIdentifiers(deps.db, identifiers);
+  const found = await findIntentByIdentifiers(deps.db, source, identifiers);
   if (!found) {
     await markProcessed(deps.db, source, eventId, "intent_not_found");
     return {

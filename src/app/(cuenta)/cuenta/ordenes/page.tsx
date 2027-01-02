@@ -298,6 +298,7 @@ async function OrdenesBody({ searchParams }: OrdenesPageProps) {
                             target={{ topic: "order_issue", orderId: order.id }}
                             label="Abrir chat de soporte"
                             testId={`cuenta-chat-pedido-${order.id}`}
+                            promptNote
                           />
                         ) : null}
                       </div>

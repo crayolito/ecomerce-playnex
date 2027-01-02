@@ -11,9 +11,12 @@ export function ProviderHistoryPanel({ view }: { view: View }) {
     <section className="flex flex-col gap-2 rounded-xl border border-surface bg-bg p-4 sm:p-5">
       <h2 className="text-lg font-semibold text-text">Historial de sync</h2>
       <p className="text-xs text-muted">
-        Últimas {view.runs.length} corridas (programadas y manuales). El detalle de fallos vive en{" "}
-        <Link className="underline-offset-2 hover:underline" href="/admin/proveedores/fallos">
-          Fallos de proveedores
+        Últimas {view.runs.length} corridas (programadas y manuales). Los fallos solo de este proveedor viven en{" "}
+        <Link
+          className="underline-offset-2 hover:underline"
+          href={`/admin/proveedores/${encodeURIComponent(view.account.provider)}?tab=fallos`}
+        >
+          su pestaña de Fallos
         </Link>
         .
       </p>

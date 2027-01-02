@@ -1,6 +1,6 @@
 -- tabla: provider_orders
 
--- generado de db/schema.sql (última migración 0060) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0061) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.provider_orders (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -28,6 +28,14 @@ ALTER TABLE ONLY public.provider_orders
 
 ALTER TABLE ONLY public.provider_orders
     ADD CONSTRAINT provider_orders_provider_idempotency_key_key UNIQUE (provider, idempotency_key);
+
+CREATE INDEX ix_provider_orders_failures ON public.provider_orders USING btree (provider, updated_at DESC) WHERE (status = ANY (ARRAY['failed'::text, 'requires_action'::text]));
+
+CREATE INDEX ix_provider_orders_failures_time ON public.provider_orders USING btree (updated_at DESC) WHERE (status = ANY (ARRAY['failed'::text, 'requires_action'::text]));
+
+CREATE INDEX ix_provider_orders_provider_created ON public.provider_orders USING btree (provider, created_at DESC, id DESC);
+
+CREATE INDEX ix_provider_orders_provider_item_created ON public.provider_orders USING btree (provider, order_item_id, created_at DESC);
 
 CREATE INDEX ix_provider_orders_work ON public.provider_orders USING btree (provider, next_retry_at) WHERE (status = ANY (ARRAY['pending'::text, 'processing'::text, 'unknown'::text]));
 

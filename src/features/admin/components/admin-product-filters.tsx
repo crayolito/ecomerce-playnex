@@ -79,11 +79,13 @@ export function AdminProductFilters({
         >
           <option value="">Todas</option>
           <option value="none">Sin categoría</option>
-          {categories.map((category) => (
-            <option key={category.id} value={category.id}>
-              {category.name}
-            </option>
-          ))}
+          {categories
+            .filter((category) => category.status === "active")
+            .map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
         </select>
       </label>
       <label className="flex flex-col gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">

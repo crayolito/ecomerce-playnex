@@ -1,6 +1,6 @@
 -- tabla: auth_attempt_failures
 
--- generado de db/schema.sql (última migración 0060) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0061) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.auth_attempt_failures (
     id bigint NOT NULL,
@@ -17,5 +17,7 @@ ALTER TABLE ONLY public.auth_attempt_failures ALTER COLUMN id SET DEFAULT nextva
 
 ALTER TABLE ONLY public.auth_attempt_failures
     ADD CONSTRAINT auth_attempt_failures_pkey PRIMARY KEY (id);
+
+CREATE INDEX ix_auth_attempt_failures_failed_at ON public.auth_attempt_failures USING btree (failed_at);
 
 CREATE INDEX ix_auth_attempt_failures_scope_key_failed_at ON public.auth_attempt_failures USING btree (scope, key_hash, failed_at DESC);

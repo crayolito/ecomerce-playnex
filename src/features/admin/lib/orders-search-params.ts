@@ -63,6 +63,13 @@ export function parseOrdersSearchParams(raw: RawOrdersSearchParams): OrdersSearc
   return filters;
 }
 
+/** Deep link al detalle de un pedido (`/admin/pedidos?orderId=<uuid>`). */
+export function parseOrderIdParam(raw: string | string[] | undefined): string | null {
+  const value = single(raw);
+  if (!value) return null;
+  return z.uuid().safeParse(value).success ? value : null;
+}
+
 /**
  * Ruta vieja `/admin/entregas-manuales` → `/admin/pedidos`: conserva solo los
  * filtros soportados por la tabla unificada y garantiza un filtro de entrega.

@@ -1,6 +1,6 @@
 -- tabla: provider_sync_runs
 
--- generado de db/schema.sql (última migración 0060) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0061) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.provider_sync_runs (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -21,7 +21,13 @@ CREATE TABLE public.provider_sync_runs (
 ALTER TABLE ONLY public.provider_sync_runs
     ADD CONSTRAINT provider_sync_runs_pkey PRIMARY KEY (id);
 
+CREATE INDEX ix_provider_sync_runs_failed_started ON public.provider_sync_runs USING btree (provider, started_at DESC) WHERE (status = 'failed'::text);
+
+CREATE INDEX ix_provider_sync_runs_ok_finished ON public.provider_sync_runs USING btree (provider, finished_at DESC) WHERE (status = 'ok'::text);
+
 CREATE INDEX ix_provider_sync_runs_provider_trigger_started ON public.provider_sync_runs USING btree (provider, trigger, started_at DESC);
+
+CREATE INDEX ix_provider_sync_runs_running ON public.provider_sync_runs USING btree (provider) WHERE (status = 'running'::text);
 
 CREATE INDEX ix_provider_sync_runs_time ON public.provider_sync_runs USING btree (provider, started_at DESC);
 

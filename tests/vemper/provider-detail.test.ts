@@ -54,6 +54,7 @@ test("filtros: default seguro y query string laxo", () => {
     stock: "all",
     validation: "all",
     cursor: null,
+    purchasePage: 1,
   });
 
   const parsed = normalizeProviderFilters({
@@ -72,6 +73,10 @@ test("filtros: default seguro y query string laxo", () => {
   assert.equal(parsed.minPrice, "1.5");
   assert.equal(parsed.stock, "out");
   assert.equal(parsed.validation, "invalid");
+  assert.equal(parsed.purchasePage, 1);
+  assert.equal(normalizeProviderFilters({ tab: "pedidos", page: "3" }).purchasePage, 3);
+  assert.equal(normalizeProviderFilters({ tab: "fallos", page: "0" }).purchasePage, 1);
+  assert.equal(normalizeProviderFilters({ tab: "rm -rf", page: "999999" }).tab, "resumen");
 
   const hostile = normalizeProviderFilters({
     tab: "rm -rf",

@@ -14,9 +14,19 @@ import {
 } from "../data/provider-catalog";
 import {
   lastOkSyncAt,
+  listFailedSyncRuns,
   listRecentSyncRuns,
   type ProviderSyncRun,
 } from "../data/provider-sync-runs";
+import {
+  listProviderFailures,
+  type AdminProviderFailure,
+} from "../data/admin-failures";
+import {
+  loadProviderPurchases,
+  PROVIDER_PURCHASES_PAGE_SIZE,
+  type ProviderPurchasesPage,
+} from "../data/provider-purchases";
 import {
   listLinkableProductVariants,
   listLinkedProviderVariants,
@@ -33,9 +43,21 @@ const stockValues = new Set<ProviderStockFilter>(["all", "in", "out"]);
 const validationValues = new Set<ProviderValidationFilter>(["all", "valid", "invalid", "pending"]);
 const numericFilter = z.string().regex(/^\d{1,10}(\.\d{1,4})?$/);
 
-export type ProviderDetailFilters = ProviderCatalogFilters & { tab: "resumen" | "catalogo" | "vinculacion" | "historial" };
+export type ProviderDetailFilters = ProviderCatalogFilters & {
+  tab: "resumen" | "catalogo" | "pedidos" | "fallos" | "vinculacion" | "historial";
+  purchasePage: number;
+};
 
-const TABS = new Set<ProviderDetailFilters["tab"]>(["resumen", "catalogo", "vinculacion", "historial"]);
+const TABS = new Set<ProviderDetailFilters["tab"]>([
+  "resumen",
+  "catalogo",
+  "pedidos",
+  "fallos",
+  "vinculacion",
+  "historial",
+]);
+
+const PAGE_PATTERN = /^\d{1,6}$/;
 
 /** Normaliza el query string: valores inválidos caen al default, nunca a un error 500. */
 export function normalizeProviderFilters(
@@ -50,6 +72,11 @@ export function normalizeProviderFilters(
   const validationRaw = first(raw.validation);
   const minPrice = first(raw.minPrice);
   const maxPrice = first(raw.maxPrice);
+  const pageRaw = first(raw.page);
+  const purchasePage =
+    pageRaw && PAGE_PATTERN.test(pageRaw) && Number(pageRaw) >= 1 && Number(pageRaw) <= 100_000
+      ? Number(pageRaw)
+      : 1;
   return {
     tab: tabRaw && TABS.has(tabRaw as ProviderDetailFilters["tab"])
       ? (tabRaw as ProviderDetailFilters["tab"])
@@ -64,6 +91,7 @@ export function normalizeProviderFilters(
         ? (validationRaw as ProviderValidationFilter)
         : "all",
     cursor: first(raw.cursor),
+    purchasePage,
   };
 }
 
@@ -81,6 +109,12 @@ export type ProviderDetailView = {
   linkable: LinkableProductVariant[];
   /** Vínculos vigentes del proveedor (AC-LINK-2: desvincular con aviso). */
   linked: LinkedProviderVariant[];
+  /** Productos comprados a este proveedor (pestaña Pedidos). */
+  purchases: ProviderPurchasesPage;
+  /** Fallos de producto del proveedor (solo los de este proveedor). */
+  failures: AdminProviderFailure[];
+  /** Corridas de sync fallidas del proveedor. */
+  syncFailures: ProviderSyncRun[];
   filters: ProviderDetailFilters;
   /** `true` si el proveedor es de créditos: la pantalla cambia de moneda y columnas. */
   credits: boolean;
@@ -95,7 +129,8 @@ export async function getProviderDetail(
     const account = await getProviderAccount(db, provider);
     if (!account) throw new BusinessError(PROVIDER_ACCOUNT_NOT_FOUND);
 
-    // Presupuesto AC-CAT-2: 9 queries fijas por página, independientes del tamaño del catálogo.
+    // Presupuesto AC-CAT-2: base fija de queries por página, independiente del tamaño del catálogo.
+    // Las lecturas de compras/fallos se agregan solo en su pestaña (3 y 2 queries fijas).
     const [categories, summary, catalog, runs, linkable, linked, localCategories, lastOk] = await Promise.all([
       listProviderCategories(db, provider),
       loadProviderCatalogSummary(db, provider),
@@ -109,6 +144,36 @@ export async function getProviderDetail(
       lastOkSyncAt(db, provider),
     ]);
 
+    let purchases: ProviderPurchasesPage = {
+      totals: {
+        products: 0,
+        quantity: 0,
+        revenueBob: "0.00",
+        costBob: null,
+        profitBob: null,
+        orders: 0,
+        itemsTotal: 0,
+        failed: 0,
+      },
+      products: [],
+      orders: [],
+      itemsTotal: 0,
+      page: filters.purchasePage,
+      pageSize: PROVIDER_PURCHASES_PAGE_SIZE,
+    };
+    if (filters.tab === "pedidos") {
+      purchases = await loadProviderPurchases(db, provider, { page: filters.purchasePage });
+    }
+
+    let failures: AdminProviderFailure[] = [];
+    let syncFailures: ProviderSyncRun[] = [];
+    if (filters.tab === "fallos") {
+      [failures, syncFailures] = await Promise.all([
+        listProviderFailures(db, { provider, limit: 50 }),
+        listFailedSyncRuns(db, provider, 20),
+      ]);
+    }
+
     return {
       account,
       categories,
@@ -119,6 +184,9 @@ export async function getProviderDetail(
       lastOkSyncAt: lastOk === null ? null : lastOk.toISOString(),
       linkable,
       linked,
+      purchases,
+      failures,
+      syncFailures,
       filters,
       credits: account.costCurrency === "CREDITS",
     };

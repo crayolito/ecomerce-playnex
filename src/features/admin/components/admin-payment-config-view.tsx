@@ -23,7 +23,6 @@ import {
   ADMIN_CTA_CLASS,
   ADMIN_INPUT_CLASS,
   ADMIN_LINK_CLASS,
-  ADMIN_PAGE_CLASS,
   ADMIN_SECONDARY_CTA_CLASS,
 } from "../lib/admin-ui";
 import {
@@ -43,6 +42,8 @@ import { AdminReauthModal, type ReauthProofResult } from "./admin-reauth-modal";
 export type AdminPaymentConfigViewProps = {
   config: PaymentConfigView;
   initialHistory: PaymentQrHistoryPage | null;
+  /** Configuración a mostrar: solo la del método dueño de la página. */
+  onlyMethod: "binance_pay" | "qr_bob";
   /** Cola «Pagos por confirmar» (QR BOB), cargada en Suspense desde la página. */
   pendingQr?: ReactNode;
 };
@@ -114,11 +115,17 @@ async function digestUploadedImage(value: CloudinaryImageValue): Promise<{ sha25
 }
 
 /**
- * `/admin/configuracion/pagos` (U8): credenciales enmascaradas + QR versionado.
- * El proof de re-auth vive sólo en memoria (ref) y se consume en cada action;
- * nunca se guarda en storage, DOM oculto ni logs.
+ * Configuración de pagos dentro del apartado de cada método (U8): credenciales
+ * enmascaradas + QR versionado solo de `onlyMethod`. El proof de re-auth vive
+ * sólo en memoria (ref) y se consume en cada action; nunca se guarda en
+ * storage, DOM oculto ni logs.
  */
-export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: AdminPaymentConfigViewProps) {
+export function AdminPaymentConfigView({
+  config,
+  initialHistory,
+  onlyMethod,
+  pendingQr,
+}: AdminPaymentConfigViewProps) {
   const router = useRouter();
   const qrUploadId = useId();
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
@@ -408,13 +415,27 @@ export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: Ad
   }
 
   const qrDisabled = !config.cloudinaryConfigured || qrBusy !== null || qrUploadBusy;
+  const heading =
+    onlyMethod === "binance_pay"
+      ? "Configuración de Binance Pay"
+      : "Configuración de QR Boliviano";
+  const showQrSection = onlyMethod === "binance_pay";
+  const visibleMethods = config.methods.filter(
+    (method) =>
+      method.methodCode === onlyMethod &&
+      !(method.methodCode === "binance_pay" && method.mode === "fixed_qr"),
+  );
 
   return (
-    <main data-testid="admin-payment-config" className={ADMIN_PAGE_CLASS}>
+    <section
+      data-testid="admin-payment-config"
+      aria-label={heading}
+      className="space-y-4"
+    >
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">
-          Configuración de pagos
-        </h1>
+        <h2 className="text-xl font-semibold tracking-tight text-text">
+          {heading}
+        </h2>
         <p className="text-sm text-muted">
           Credenciales de pasarela enmascaradas y versionado del QR de pago. Cada cambio requiere confirmar tu contraseña.
         </p>
@@ -437,9 +458,9 @@ export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: Ad
         </div>
       ) : null}
 
+      {visibleMethods.length > 0 ? (
       <section className="space-y-4" aria-label="Métodos de pago">
-        {config.methods
-          .filter((method) => !(method.methodCode === "binance_pay" && method.mode === "fixed_qr"))
+        {visibleMethods
           .map((method) => (
           <article
             key={method.methodCode}
@@ -557,7 +578,9 @@ export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: Ad
           </article>
         ))}
       </section>
+      ) : null}
 
+      {showQrSection ? (
       <section
         data-testid="admin-payment-qr"
         aria-labelledby={`${qrUploadId}-qr-title`}
@@ -756,6 +779,7 @@ export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: Ad
           ) : null}
         </div>
       </section>
+      ) : null}
 
       <AdminReauthModal
         open={reauthPrompt !== null}
@@ -764,6 +788,6 @@ export function AdminPaymentConfigView({ config, initialHistory, pendingQr }: Ad
         onClose={cancelReauth}
         onSuccess={finishReauth}
       />
-    </main>
+    </section>
   );
 }

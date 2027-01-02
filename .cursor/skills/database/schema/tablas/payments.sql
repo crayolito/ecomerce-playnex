@@ -1,6 +1,6 @@
 -- tabla: payments
 
--- generado de db/schema.sql (última migración 0060) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
+-- generado de db/schema.sql (última migración 0061) — no editar a mano: node .cursor/scripts/db/schema-index.mjs
 
 CREATE TABLE public.payments (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -34,7 +34,11 @@ ALTER TABLE ONLY public.payments
 
 CREATE INDEX ix_payments_binance_sapi_match ON public.payments USING btree (amount_expected) WHERE ((method_code = 'binance_pay'::text) AND (note_code IS NOT NULL));
 
+CREATE INDEX ix_payments_confirmed_method_time ON public.payments USING btree (method_code, confirmed_at DESC) WHERE (status = 'confirmed'::text);
+
 CREATE INDEX ix_payments_open ON public.payments USING btree (expires_at) WHERE (status = ANY (ARRAY['created'::text, 'pending'::text]));
+
+CREATE INDEX ix_payments_open_method_time ON public.payments USING btree (method_code, created_at, id) WHERE (status = ANY (ARRAY['created'::text, 'pending'::text]));
 
 CREATE INDEX ix_payments_order ON public.payments USING btree (order_id);
 

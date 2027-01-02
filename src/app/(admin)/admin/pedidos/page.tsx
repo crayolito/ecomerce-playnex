@@ -8,6 +8,7 @@ import { AdminOrdersTable } from "@/features/admin/components/admin-orders-table
 import { adminDeps } from "@/features/admin/data/admin-runtime";
 import { ADMIN_PAGE_CLASS } from "@/features/admin/lib/admin-ui";
 import {
+  parseOrderIdParam,
   parseOrdersSearchParams,
   type RawOrdersSearchParams,
 } from "@/features/admin/lib/orders-search-params";
@@ -62,7 +63,9 @@ async function LatePaymentsData() {
 }
 
 async function OrdersData({ searchParams }: { searchParams: Promise<RawOrdersSearchParams> }) {
-  const initialFilters = parseOrdersSearchParams(await searchParams);
+  const raw = await searchParams;
+  const initialFilters = parseOrdersSearchParams(raw);
+  const initialOrderId = parseOrderIdParam(raw.orderId);
   const result = await listOrders(adminDeps(), initialFilters);
   if (!result.ok) {
     return (
@@ -71,7 +74,13 @@ async function OrdersData({ searchParams }: { searchParams: Promise<RawOrdersSea
       </ConfigAlert>
     );
   }
-  return <AdminOrdersTable initial={result.data} initialFilters={initialFilters} />;
+  return (
+    <AdminOrdersTable
+      initial={result.data}
+      initialFilters={initialFilters}
+      initialOrderId={initialOrderId}
+    />
+  );
 }
 
 /**
